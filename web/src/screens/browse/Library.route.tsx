@@ -52,7 +52,7 @@ import {LibraryDiscoveryScreen} from './Discovery';
 import {discoverySections} from './discovery-selection';
 import {useCommittedLibraryScreenContext, type ProtectedLibraryScreen} from './screen-context';
 import {useScreenAppearance} from './screen-preferences';
-import {browseConjunction, libraryContentRoute, libraryTabAddress, parseLibraryScreenSearch, selectedLibraryTab, type LibraryScreenSearch} from './route-search';
+import {browseConjunction, defaultLibraryView, libraryContentRoute, libraryTabAddress, parseLibraryScreenSearch, selectedLibraryTab, type LibraryScreenSearch} from './route-search';
 import {addressCacheKey, addressedSearch, appliedSorts, libraryAddressKey} from './address-query';
 import type {BrowseSource, BrowseState, BrowseController, BrowseMember} from './controller';
 import {useBrowseController} from './browse-cache';
@@ -290,10 +290,11 @@ function useBoundLibraryFrame({captured, library, search, tabs: offered, musicLo
   // must not reuse a previous true before its own read, including on early lifetime refusal.
   const onlineAttention = agentFact?.key === agentKey && agentFact.context === context && context.isCurrent() && agentFact.online === true;
   const tabs = offered ?? libraryTabs(library.kind, {owner: context.identity?.capabilities?.manageServer === true, onlineAttention});
-  const selectedTab = selectedLibraryTab(tabs, search, library.defaultView ?? 'discover');
+  const defaultView = defaultLibraryView(tabs, library.defaultView);
+  const selectedTab = selectedLibraryTab(tabs, search, defaultView);
   // ReadingLibrary owns periodical screens; only real browse tabs supply sorts.
   const requested = selectedTab?.shows === 'periodicals' ? undefined : selectedTab;
-  const view: ContentView = search.view ?? (search.pivot ? 'browse' : library.defaultView ?? 'discover');
+  const view: ContentView = search.view ?? (search.pivot ? 'browse' : defaultView);
   const musicMixes = useMusicMixes(captured, library.kind === 'music' && view === 'discover');
   const musicRead = useMusicLibrarySummary(captured, library.id, library.kind === 'music' && !musicLookup);
   const audiobookRead = useMusicLibrarySummary(captured, library.id, library.kind === 'audiobook', 'audiobook');

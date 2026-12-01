@@ -29,11 +29,11 @@ export function homeFactStrong(theme: Theme): string {
 
 /** tv.html 1 `.why`: the hero's reason line ("S1 E1  When You're Lost in the Darkness") is the accent eyebrow over the title,
  *  not a card caption; kit.css `.gap` between its parts (12, 16 on TV), 14 under it (16 on TV). It wraps in full. */
-export function HomeHeroReason({parts}: {parts: readonly FactPart[]}) {
+export function HomeHeroReason({parts, marginBottom}: {parts: readonly FactPart[]; marginBottom?: number}) {
   const theme = useTheme();
   if (!parts.length) return null;
-  return <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: theme.isTV ? 16 : 12, marginBottom: theme.isTV ? 16 : 14}}>
-    {parts.map(part => <Text key={part.id} style={[theme.type.eyebrow, {includeFontPadding: false, color: theme.colors.accentStrong}]}>{part.text}</Text>)}
+  return <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: theme.isTV ? 16 : 12, marginBottom: marginBottom ?? (theme.isTV ? 16 : 14)}}>
+    {parts.map(part => <Text key={part.id} numberOfLines={1} ellipsizeMode="tail" style={[theme.type.eyebrow, {includeFontPadding: false, color: theme.colors.accentStrong}]}>{part.text}</Text>)}
   </View>;
 }
 
@@ -46,7 +46,7 @@ export function HomeHeroFacts({facts, continuation, centered, size}: {facts: rea
   const remaining = continuation?.detail.find(part => part.id === 'remaining');
   return <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: (centered ?? theme.layoutMode === 'phone') ? 'center' : 'flex-start', columnGap: size ? size.columnGap : theme.spec.hero.facts.gap[theme.column], rowGap: size ? size.rowGap : theme.spec.hero.facts.rowGap[theme.column]}}>
     {facts.map(fact => {
-      const badge = fact.id === 'duration' || fact.id === 'season-count';
+      const badge = fact.id === 'duration' || fact.id === 'season-count' || fact.id === 'content-rating';
       const text = <Text style={[badge ? theme.type.tag : theme.type.meta, {...size?.text, includeFontPadding: false, color: badge || fact.id === 'year' ? theme.colors.text : theme.colors.textSecondary, ...(!badge && fact.id === 'year' ? {fontFamily: homeFactStrong(theme)} : {})}]}>{fact.text}</Text>;
       return badge ? <View key={fact.id} style={homeFactTag(theme)}>{text}</View> : <React.Fragment key={fact.id}>{text}</React.Fragment>;
     })}

@@ -36,3 +36,23 @@ test('a library address for a view the rebuilt server has no read for opens Disc
   assert.deepEqual(libraryContentRoute('lib', 'discover', {}), {libraryId: 'lib', view: 'discover'});
   assert.deepEqual(libraryContentRoute('lib', 'album', {entityId: 'a1'}), {libraryId: 'lib', view: 'album', entityId: 'a1'});
 });
+
+test('UX-17: libraries with a Discover tab default to Discover on web navigation while honoring explicit tabs and deep links', async () => {
+  const {libraryTabs} = await import('../../packages/client-core/src/presentation/library-tabs.ts');
+  const {defaultLibraryView, selectedLibraryTab} = await import('../src/screens/browse/route-search.ts');
+  for (const kind of ['movie', 'tv', 'anime', 'music', 'audiobook', 'book', 'comic']) {
+    const tabs = libraryTabs(kind);
+    for (const serverDefault of [undefined, '', 'browse', 'discover']) {
+      const def = defaultLibraryView(tabs, serverDefault);
+      assert.equal(def, 'discover', `${kind} with serverDefault=${String(serverDefault)} defaults to discover`);
+      assert.equal(selectedLibraryTab(tabs, {}, def)?.id, 'discover', `${kind} plain navigation selects discover`);
+    }
+  }
+  const tvTabs = libraryTabs('tv');
+  const tvDefault = defaultLibraryView(tvTabs, 'browse');
+  assert.equal(selectedLibraryTab(tvTabs, {view: 'browse', pivot: 'shows'}, tvDefault)?.id, 'browse', 'explicit Shows tab deep link wins');
+  assert.equal(selectedLibraryTab(tvTabs, {view: 'browse', pivot: 'shows', tab: 'aired'}, tvDefault)?.id, 'aired', 'explicit Recently aired tab deep link wins');
+  assert.equal(selectedLibraryTab(tvTabs, {pivot: 'collections'}, tvDefault)?.id, 'collections', 'explicit Collections pivot deep link wins');
+  const gridOnly = [{id: 'browse', pivot: 'movies', shows: 'titles'}];
+  assert.equal(defaultLibraryView(gridOnly, 'browse'), 'browse', 'libraries without Discover still default to browse');
+});

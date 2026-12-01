@@ -1,12 +1,11 @@
 import React, {useRef, type ReactNode} from 'react';
 import {heroSpec} from '@portico/design';
-import {Artwork} from '../../../kit/artwork';
 import {FocusItem, FocusRegion} from '../../../kit/focus';
 import {BrowseFrame} from '../../../kit/frames';
 import {HomeCard, HomeCardSlot, HomeCollectionCard, HomeCollectionRow, HomeHeroArt, HomeHeroFacts, HomeHeroReason,
-  HomeLiveRow, HomePendingRow, HomeRemoteHint, HomeRowPlace, HomeWindow} from '../../../kit/home';
-import {TVHomeCustomize, TVHomeRow, TVHomeSpotlight} from '../../../kit/home/HomeTVParts';
-import {Hero, FocusPreviewHero, Row, type ArtworkRenderContext, type LayoutItemContext} from '../../../kit/layout';
+  HomeLiveRow, HomePendingRow, HomeRemoteHint, HomeRowPlace, HomeWindow, type TVFocusHeroCandidate} from '../../../kit/home';
+import {TVHomeCustomize, TVHomeRow} from '../../../kit/home/HomeTVParts';
+import {Row, TVFocusHero, TVFocusHeroBackdrop, tvFocusHeroSpec, useTVFocusHero, type ArtworkRenderContext, type LayoutItemContext} from '../../../kit/layout';
 import {Banner} from '../../../kit/overlays';
 import {HomeSkeleton, LoadingPaint, StateView, TVHomeRecovery} from '../../../kit/states';
 import {MusicMixesRow} from '../../../kit/music/MusicMixesRow';
@@ -21,8 +20,15 @@ const homeCardKey = (item: HomeCardModel) => item.entry.id;
 export function TVHomePage(props: TVHomeProps) {
   const {runtime, authority, active = true} = props, home = useTVHome(props), {t} = home;
   const renderers = useRef(new Map<string, {deps: readonly unknown[]; renderItem: (item: HomeCardModel, context: LayoutItemContext) => ReactNode}>());
+  const stagedHero = useTVFocusHero<TVFocusHeroCandidate>({
+    focusedEntry: home.preview,
+    fallbackEntry: home.candidates[0],
+    repeating: home.repeating,
+    resetKey: authorityKey(authority),
+  });
   const mixes = runtime.mixes && <MusicMixesRow focusScope={`home:${authorityKey(authority)}.mixes`} port={runtime.mixes}
     artwork={runtime.artwork} reportError={runtime.reportError} title={t('music.mixesForYou')} onOpen={runtime.musicDiscover} active={active}
+    onCardFocus={home.onMixesFocus} onLayout={home.onMixesLayout}
     focus={home.mixesRegion ? {id: home.mixesRegion.id, up: home.mixesRegion.edges.up!, down: home.mixesRegion.edges.down, left: home.ids.rail} : undefined}/>;
   if (!home.document) return home.recovery.visible && home.recovery.session
     ? <HomeRecovery session={home.recovery.session} onRetryNow={home.recovery.retryNow} onSwitchServer={home.recovery.switchServer}
@@ -34,27 +40,35 @@ export function TVHomePage(props: TVHomeProps) {
   if (home.startModel.actionless) return <LoadingPaint ready immediate={home.cachedAtMount} skeleton={null}>
     {notice ? <BrowseFrame testID="home-frame" hero={null} notice={notice}/> : runtime.renderHomeEmpty()}{mixes}
   </LoadingPaint>;
-  const renderArtwork = (candidate: typeof home.candidates[number], context: ArtworkRenderContext) =>
-    <HomeHeroArt ambient={runtime.ambient(candidate.entry.backdropUrl ?? candidate.entry.posterUrl)}
-      picture={home.showBackdrops ? runtime.artwork(candidate.entry.backdropUrl ?? candidate.entry.posterUrl) : undefined}
-      context={context} width={home.width} height={heroSpec.tvHome.artwork} visible={home.visible}/>;
-  const spotlight = <Hero candidates={home.candidates} activeIndex={home.activeIndex} onIndexChange={home.setActiveIndex}
-    heroFocused={home.heroFocused} testID={home.ids.surface('hero')} active={home.heroActive && !home.preview}
-    visible={home.visible && home.heroVisible} variant="tv" height={home.heroHeight}
-    copyTop={home.preview ? heroSpec.tvHome.previewCopyTop : undefined}
-    renderArtwork={renderArtwork} renderMetadata={candidate => <HomeHeroFacts facts={candidate.facts ?? []}/>}
-    renderActions={() => null}
-    renderThumbnail={candidate => <Artwork source={runtime.artwork(candidate.entry.backdropUrl ?? candidate.entry.posterUrl)}
-      width={heroSpec.thumbnail.width} height={heroSpec.thumbnail.height}/>}
-    onArtworkError={(error, candidate) => runtime.onArtworkError(error, candidate.entry)}/>;
-  const preview = home.preview && <FocusPreviewHero focusedEntry={home.preview} repeating={home.repeating} active={home.heroActive} visible={home.visible && home.heroVisible}
-    renderArtwork={renderArtwork} renderReason={candidate => <HomeHeroReason parts={homeCardText(candidate.entry, true, runtime.text).caption}/>}
-    renderMetadata={candidate => <HomeHeroFacts facts={candidate.facts ?? []} continuation={homeCardText(candidate.entry, true, runtime.text)}/>}
-    renderHint={candidate => <HomeRemoteHint resume={!!candidate.target?.progressSeconds} text={runtime.text}/>}
-    onPreviewError={(error, candidate) => runtime.onArtworkError(error, candidate.entry)}/>;
+  const renderArtwork = (candidate: TVFocusHeroCandidate, context: ArtworkRenderContext) => {
+    const artPath = candidate.entry.backdropUrl ?? candidate.entry.stillUrl ?? candidate.entry.posterUrl;
+    return <HomeHeroArt ambient={runtime.ambient(artPath)}
+      picture={home.showBackdrops ? runtime.artwork(artPath) : undefined}
+      context={context} width={home.width} height={tvFocusHeroSpec.backdropHeight} visible={home.visible}/>;
+  };
+  const renderReason = (candidate: TVFocusHeroCandidate) => {
+    const caption = homeCardText(candidate.entry, true, runtime.text).caption;
+    return caption.length ? <HomeHeroReason parts={caption} marginBottom={0}/> : null;
+  };
+  const renderMetadata = (candidate: TVFocusHeroCandidate) => (
+    <HomeHeroFacts facts={candidate.facts ?? []} continuation={homeCardText(candidate.entry, true, runtime.text)}/>
+  );
+  const renderHint = (candidate: TVFocusHeroCandidate) => (
+    <HomeRemoteHint resume={!!candidate.target?.progressSeconds} text={runtime.text}/>
+  );
+  const backdrop = stagedHero ? (
+    <TVFocusHeroBackdrop testID={`${home.ids.surface('hero')}-backdrop`} entry={stagedHero}
+      visible={home.visible && home.heroVisible} renderArtwork={renderArtwork}
+      onArtworkError={(error, candidate) => runtime.onArtworkError(error, candidate.entry)}/>
+  ) : undefined;
+  const pinnedHero = (
+    <TVFocusHero testID={home.ids.surface('hero')} stage="home" entry={stagedHero}
+      renderReason={renderReason} renderMetadata={renderMetadata} renderHint={renderHint}/>
+  );
   return <LoadingPaint ready immediate={home.cachedAtMount} skeleton={null}>
-    <BrowseFrame testID="home-frame" hero={<TVHomeSpotlight hero={spotlight} preview={preview}/>} notice={notice}
-      scroll={home.scroll} onRowsLayout={event => home.setRowsTop(event.nativeEvent.layout.y)}>
+    <BrowseFrame testID="home-frame" hero={null} backdrop={backdrop} pinnedHero={pinnedHero} notice={notice}
+      scroll={home.scroll} onRowsLayout={event => home.setRowsTop(event.nativeEvent.layout.y)}
+      onViewportLayout={event => home.setViewportHeight(event.nativeEvent.layout.height)}>
       {home.rows.map((row, index) => {
         const model = home.rowModel(index), {source} = model;
         if (!source) return null;
@@ -91,7 +105,7 @@ export function TVHomePage(props: TVHomeProps) {
       {home.pendingRows.map(row => <HomePendingRow key={`pending:${row.id}`} row={row} labels={home.labels} viewportWidth={home.width}/>)}
       {mixes}
       <TVHomeCustomize focus={home.customizeRegion} label={t('home.customize.action')} description={t('next.home.customizeDescriptionTV')}
-        onPress={home.customize} disabled={home.holdCustomize}/>
+        onPress={home.customize} onFocus={home.onCustomizeFocus} onLayout={home.onCustomizeLayout} disabled={home.holdCustomize}/>
     </BrowseFrame>
   </LoadingPaint>;
 }

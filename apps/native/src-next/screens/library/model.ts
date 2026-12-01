@@ -101,7 +101,9 @@ export class NativeLibraryDestination {
     const tabs = libraryTabs(options.library.kind);
     const offered = options.initial ? tabs.find(value => value.pivot === options.initial!.definition.pivot) : undefined;
     this.initialOffered = !!offered;
-    const tab = options.tab ?? offered ?? tabs.find(value => value.id === 'browse') ?? tabs[0]!;
+    // UX-17: Every library that offers a Discover tab opens on Discover by default;
+    // explicit tab routes and saved-view openings still land on their requested tab.
+    const tab = options.tab ?? offered ?? tabs.find(value => value.id === 'discover') ?? tabs[0]!;
     this.state = Object.freeze({library: options.library, tab, phase: 'idle', predicates: [], queryRevision: 0, discover: this.discover.getSnapshot(), memory: {firstVisibleIndex: 0, offset: 0}});
     this.unsubscribe = this.discover.subscribe(() => this.publish({discover: this.discover.getSnapshot()}));
   }

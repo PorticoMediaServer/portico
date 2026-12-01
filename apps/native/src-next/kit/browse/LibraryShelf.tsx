@@ -10,10 +10,11 @@ import type {LayoutItemContext} from '../layout/types';
 
 const noSelection = {active: false, isSelected: () => false, onToggle: () => {}, onEnter: () => {}};
 
-export function LibraryShelf<T>({title, items, shape, getKey, onVisibleRange, onSeeAll, focus, renderItem}: {
+export function LibraryShelf<T>({title, items, shape, getKey, onVisibleRange, onSeeAll, onRepeatingChange, focus, renderItem}: {
   title: string; items: readonly T[]; shape: 'wide' | 'square' | 'poster'; getKey: (item: T) => string;
   focus?: RowProps<T>['focus'];
   onVisibleRange: (first: number, last: number) => void; onSeeAll?: () => void;
+  onRepeatingChange?: (repeating: boolean) => void;
   renderItem: (item: T, context: LayoutItemContext, width: number, onCaptionLayout?: (height: number) => void) => ReactNode;
 }) {
   const theme = useTheme(), card = theme.spec.card, width = card.width[shape][theme.column];
@@ -21,7 +22,7 @@ export function LibraryShelf<T>({title, items, shape, getKey, onVisibleRange, on
   const onCaptionLayout = React.useCallback((height: number) => setMeasuredCaption(previous => Math.max(previous, height)), []);
   const caption = Math.max(cardCaptionHeight(theme, 2), measuredCaption);
   return <Row title={title} items={items} selection={noSelection} itemWidth={width} itemHeight={width / card.aspect[shape] + caption} captionHeight={caption}
-    getKey={getKey} focus={focus} onVisibleRange={onVisibleRange} onSeeAll={onSeeAll}
+    getKey={getKey} focus={focus} onVisibleRange={onVisibleRange} onSeeAll={onSeeAll} onRepeatingChange={onRepeatingChange}
     renderItem={(item, context) => renderItem(item, context, width, onCaptionLayout)}/>;
 }
 

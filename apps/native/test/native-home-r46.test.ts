@@ -304,8 +304,8 @@ test('TV Home passes the current runtime translator into the focused preview hin
     const {HomeScreen} = await homeModule(tvTheme, [row], h.react);
     descendants(h.render(() => HomeScreen({runtime, authority}))).find(node => node.type === 'Row').props.onItemFocus({entry});
     current = translated('GB');
-    const preview = descendants(h.render(() => HomeScreen({runtime, authority}))).find(node => node.type === 'FocusPreviewHero');
-    assert.ok(preview, 'the focused TV row draws its preview hero');
+    const preview = descendants(h.render(() => HomeScreen({runtime, authority}))).find(node => node.type === 'TVFocusHero');
+    assert.ok(preview, 'the focused TV row draws its pinned Focus-Stage Hero');
     const candidate = {id: entry.id, title: entry.title, entry, target: {...entry, playback: {itemId: entry.id}, progressSeconds: 120}};
     const hint = preview.props.renderHint(candidate);
     assert.equal(hint.props.text, text, 'the drawn hint reads the runtime translator, not the module default');

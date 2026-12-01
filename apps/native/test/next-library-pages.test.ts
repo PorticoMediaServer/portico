@@ -71,11 +71,18 @@ test('TV Library connects Filters to its grid and jumps from the letter rail bes
     region: {id: 'grid', edges: {up: 'toolbar', right: 'grid.alphabet'}}, alphabet: {id: 'grid.alphabet', edges: {left: 'grid'}},
     onJump: (index: number) => actions.push(`jump ${index}`)};
   const {LibraryPage} = await screenModule(new URL('../src-next/pages/tv/library/LibraryPage.tsx', import.meta.url), {
-    ...modules, '../../../kit/focus': {FocusItem: 'FocusItem'}, '../../../kit/music/MusicMixesRow': {MusicMixesRow: 'MusicMixesRow'},
+    ...modules, 'react-native': {View: 'View'}, '@portico/design': {heroSpec: {tvHome: {canvasWidth: 1920, artwork: 900}}},
+    '../../../kit/layout': {AlphabetRail: 'Alphabet', TVFocusHero: 'TVFocusHero', TVFocusHeroBackdrop: 'TVFocusHeroBackdrop',
+      tvFocusHeroSpec: {backdropHeight: 900, discover: {height: 320}}, useTVFocusHero: ({focusedEntry}: any) => focusedEntry},
+    '../../../kit/home': {HomeHeroArt: 'HomeHeroArt', HomeHeroFacts: 'HomeHeroFacts', HomeHeroReason: 'HomeHeroReason', HomeRemoteHint: 'HomeRemoteHint'},
+    '../../../screens/home/model': {homeCardText: () => ({title: '', caption: [], detail: []})},
+    '../../../kit/focus': {FocusItem: 'FocusItem'}, '../../../kit/music/MusicMixesRow': {MusicMixesRow: 'MusicMixesRow'},
     '../../shared/library/useLibrary': {useTVLibrary: () => view, useTVLibraryGrid: () => grid},
   });
   const page = LibraryPage({runtime: {}, destination: {}, actions: {}}) as Node;
   const frame = (page.type as (props: Node['props']) => Node)(page.props);
+  assert.equal(frame.props.pinnedHero, undefined, 'dense grid tabs do not render the Focus-Stage Hero');
+  assert.equal(frame.props.backdrop, undefined, 'dense grid tabs do not render the Discover hero backdrop');
   const toolbar = frame.props.toolbar.props.children[1];
   toolbar.props.onFilters();
   assert.equal(toolbar.props.onJump, undefined);
@@ -83,6 +90,38 @@ test('TV Library connects Filters to its grid and jumps from the letter rail bes
   frame.props.alphabet.props.onJump(40);
   assert.deepEqual(actions, ['filters', 'jump 40']);
   assert.equal(frame.props.grid.props.children[0].props.region.edges.right, 'grid.alphabet');
+});
+
+test('TV Library Discover renders the pinned Focus-Stage Hero and backdrop above its clipped rows viewport', async () => {
+  const entry = {id: 'show-1', libraryId: 'tv-lib', kind: 'show', title: 'Andor', overview: 'Rebellion rises.', backdropUrl: '/bd.jpg'};
+  const preview = {id: entry.id, title: entry.title, entry, facts: [{id: 'year', text: '2022', role: 'value'}], overview: entry.overview};
+  const focused: unknown[] = [];
+  const state = {library: {id: 'tv-lib', name: 'TV Shows', kind: 'tv'}, tab: {id: 'discover', shows: 'rows'}, phase: 'ready', discover: {}};
+  const view = {
+    state, t: defaultI18n.t, active: {visible: true}, choices: [], tabs: {items: [], value: 'discover', onValueChange: () => {}},
+    switcher: {id: 'switcher'}, rememberShelf: () => {},
+    shelves: [{id: 'popular', title: 'Popular', entries: [entry], shape: 'poster', focus: {id: 'row-0', edges: {up: 'tabs', left: 'rail'}},
+      onVisibleRange: () => {}, onLayout: () => {}, onCardFocus: (item: unknown) => focused.push(item)}],
+    discoverHero: {preview, repeating: false, setRepeating: () => {}, scroll: {testID: 'tv-library-discover-scroll'},
+      setRowsTop: () => {}, setViewportHeight: () => {}, showBackdrops: true},
+  };
+  const {LibraryPage} = await screenModule(new URL('../src-next/pages/tv/library/LibraryPage.tsx', import.meta.url), {
+    ...modules, 'react-native': {View: 'View'}, '@portico/design': {heroSpec: {tvHome: {canvasWidth: 1920, artwork: 900}}},
+    '../../../kit/layout': {AlphabetRail: 'Alphabet', TVFocusHero: 'TVFocusHero', TVFocusHeroBackdrop: 'TVFocusHeroBackdrop',
+      tvFocusHeroSpec: {backdropHeight: 900, discover: {height: 320}}, useTVFocusHero: ({focusedEntry}: any) => focusedEntry},
+    '../../../kit/home': {HomeHeroArt: 'HomeHeroArt', HomeHeroFacts: 'HomeHeroFacts', HomeHeroReason: 'HomeHeroReason', HomeRemoteHint: 'HomeRemoteHint'},
+    '../../../screens/home/model': {homeCardText: () => ({title: entry.title, caption: [], detail: []})},
+    '../../../kit/focus': {FocusItem: 'FocusItem'}, '../../../kit/music/MusicMixesRow': {MusicMixesRow: 'MusicMixesRow'},
+    '../../shared/library/useLibrary': {useTVLibrary: () => view, useTVLibraryGrid: () => ({})},
+  });
+  const frame = LibraryPage({runtime: {text: defaultI18n, artwork: (p: string) => ({uri: p}), ambient: (p: string) => ({uri: p}), onArtworkError: () => {}}, destination: {}, actions: {}}) as Node;
+  assert.equal(frame.type, 'BrowseFrame');
+  assert.equal(frame.props.pinnedHero.type, 'TVFocusHero');
+  assert.equal(frame.props.pinnedHero.props.stage, 'discover');
+  assert.equal(frame.props.pinnedHero.props.entry.id, 'show-1');
+  assert.equal(frame.props.backdrop.type, 'TVFocusHeroBackdrop');
+  assert.equal(frame.props.backdrop.props.topScrim, true);
+  assert.equal(frame.props.scroll.testID, 'tv-library-discover-scroll');
 });
 
 test('TV See all starts on Play and provides an on-screen Back action', async () => {

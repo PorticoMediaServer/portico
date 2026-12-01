@@ -103,11 +103,10 @@ async function fixture() {
     async foreign() {await act(async () => {currentAuthority = {...authority, epoch: 'different'}; await host.rerender();});},
     async selection(value: boolean) {await act(async () => {selectionActive = value; await host.rerender();});},
     async mountGuide() {
-      const drawn = nodes(expandFrames(tree)), hero = drawn.find(node => node.type === 'Hero');
-      const candidate = hero.props.candidates[0];
-      assert.equal(candidate.overview, entry.overview, 'genuine server overview reaches Hero unchanged');
-      assert.notEqual(hero.props.showOverview, false, 'Home never suppresses the available overview');
-      assert.equal(hero.props.renderActions(candidate), null, 'the TV spotlight has no buttons (owner, 18 Nov)');
+      const drawn = nodes(expandFrames(tree)), hero = drawn.find(node => node.type === 'TVFocusHero');
+      const candidate = hero.props.entry;
+      assert.equal(candidate.overview, entry.overview, 'genuine server overview reaches TVFocusHero unchanged');
+      assert.equal(hero.props.stage, 'home', 'TV Home uses the fixed-height home Focus-Stage Hero');
       const shelf = drawn.find(node => node.type === 'Row');
       card = shelf.props.getFocusId(shelf.props.items[0]);
       const region = {props: {...shelf.props.focus, orientation: 'horizontal'}};

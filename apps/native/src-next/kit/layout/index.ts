@@ -6,6 +6,8 @@ export {Hero, HeroMetadata, HeroProgress, HeroSurface, HeroWordsTop} from './Her
 export type {HeroProps} from './Hero';
 export {FocusPreviewHero} from './FocusPreviewHero';
 export type {FocusPreviewHeroProps} from './FocusPreviewHero';
+export {TVFocusHero, TVFocusHeroBackdrop, tvFocusHeroSpec, useTVFocusHero} from './TVFocusHero';
+export type {TVFocusHeroBackdropProps, TVFocusHeroProps, TVFocusHeroStage, TVFocusHeroStateOptions} from './TVFocusHero';
 export {Row, Shelf, SeeAllLink} from './Row';
 export {PosterColumn, PosterRow} from './PosterRow';
 export type {PosterRowItem, PosterRowProps} from './PosterRow';

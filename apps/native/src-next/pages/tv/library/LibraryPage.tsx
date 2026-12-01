@@ -1,22 +1,32 @@
 import React from 'react';
+import {View} from 'react-native';
+import {heroSpec} from '@portico/design';
 import {BrowseFrame, type BrowseHeaderProps} from '../../../kit/frames';
 import {BrowseGrid} from '../../../kit/frames/BrowseGrid';
 import {BrowseToolbar, FilteredEmpty, LibrarySwitcher} from '../../../kit/browse';
-import {AlphabetRail} from '../../../kit/layout';
+import {AlphabetRail, TVFocusHero, TVFocusHeroBackdrop, tvFocusHeroSpec, useTVFocusHero, type ArtworkRenderContext} from '../../../kit/layout';
 import {LibraryCard} from '../../../kit/browse/LibraryCard';
 import {LibraryShelf} from '../../../kit/browse/LibraryShelf';
 import {useLibraryFrameFilters} from '../../../kit/browse/LibraryFilterFields';
+import {HomeHeroArt, HomeHeroFacts, HomeHeroReason, HomeRemoteHint, type TVFocusHeroCandidate} from '../../../kit/home';
 import {StateView} from '../../../kit/states';
 import {Artwork} from '../../../kit/artwork';
 import {Banner} from '../../../kit/overlays';
 import {FocusItem} from '../../../kit/focus';
 import {MusicMixesRow} from '../../../kit/music/MusicMixesRow';
+import {homeCardText} from '../../../screens/home/model';
 import {nativeLibraryEntryKey, useTVLibrary, useTVLibraryGrid, type LibraryProps} from '../../shared/library/useLibrary';
 
 export function LibraryPage(props: LibraryProps) {
   const view = useTVLibrary(props), {state, active, t} = view;
   const {runtime, destination, actions, labels, owner, shelfSelection} = props;
   const filters = useLibraryFrameFilters({draft: view.filters, generation: view.generation, source: state, runtime, labels, owner, live: false});
+  const discoverHero = view.discoverHero;
+  const stagedHero = useTVFocusHero<TVFocusHeroCandidate>({
+    focusedEntry: discoverHero?.preview,
+    repeating: discoverHero?.repeating,
+    resetKey: `${state.library.id}:${state.tab.id}`,
+  });
   const header: BrowseHeaderProps = {title: state.library.name, tabs: view.tabs,
     switcher: <LibrarySwitcher libraries={view.choices} value={state.library.id} focusRegion={view.switcher}
       onValueChange={id => runtime.onDestination({kind: 'library', libraryId: id})}/>};
@@ -28,9 +38,37 @@ export function LibraryPage(props: LibraryProps) {
   const shelfBar = shelfSelection?.render(path => path && <Artwork source={runtime.artwork(path)}/>);
   const mix = view.mix;
   const mixRow = mix && <MusicMixesRow port={mix.port} artwork={runtime.artwork} reportError={runtime.reportError}
-    active={active.visible} focus={mix.focus} onCardFocus={mix.onCardFocus}/>;
-  return <BrowseFrame testID="library-frame" header={header} notice={view.musicDiscover ? undefined : notice}
-    toolbar={view.musicDiscover ? <>{notice}{shelfBar}</> : undefined}
+    active={active.visible} focus={mix.focus} onCardFocus={mix.onCardFocus} onLayout={mix.onLayout}/>;
+  const renderArtwork = (candidate: TVFocusHeroCandidate, context: ArtworkRenderContext) => {
+    const artPath = candidate.entry.backdropUrl ?? candidate.entry.stillUrl ?? candidate.entry.posterUrl;
+    return <HomeHeroArt ambient={runtime.ambient(artPath)}
+      picture={discoverHero?.showBackdrops !== false ? runtime.artwork(artPath) : undefined}
+      context={context} width={heroSpec.tvHome.canvasWidth} height={tvFocusHeroSpec.backdropHeight} visible={active.visible}/>;
+  };
+  const renderReason = (candidate: TVFocusHeroCandidate) => {
+    const caption = homeCardText(candidate.entry, true, runtime.text).caption;
+    return caption.length ? <HomeHeroReason parts={caption} marginBottom={0}/> : null;
+  };
+  const renderMetadata = (candidate: TVFocusHeroCandidate) => (
+    <HomeHeroFacts facts={candidate.facts ?? []} continuation={homeCardText(candidate.entry, true, runtime.text)}/>
+  );
+  const renderHint = (candidate: TVFocusHeroCandidate) => (
+    <HomeRemoteHint resume={!!candidate.target?.progressSeconds} text={runtime.text}/>
+  );
+  const backdrop = discoverHero && stagedHero ? (
+    <TVFocusHeroBackdrop testID="tv-library-discover-hero-backdrop" entry={stagedHero} visible={active.visible} topScrim
+      renderArtwork={renderArtwork} onArtworkError={(error, candidate) => runtime.onArtworkError(error, candidate.entry)}/>
+  ) : undefined;
+  const pinnedHero = discoverHero ? (
+    <TVFocusHero testID="tv-library-discover-hero" stage="discover" entry={stagedHero}
+      renderReason={renderReason} renderMetadata={renderMetadata} renderHint={renderHint}/>
+  ) : undefined;
+  return <BrowseFrame testID="library-frame" header={header} backdrop={backdrop} pinnedHero={pinnedHero}
+    scroll={discoverHero?.scroll}
+    onRowsLayout={discoverHero ? event => discoverHero.setRowsTop(event.nativeEvent.layout.y) : undefined}
+    onViewportLayout={discoverHero ? event => discoverHero.setViewportHeight(event.nativeEvent.layout.height) : undefined}
+    notice={view.musicDiscover ? undefined : notice}
+    toolbar={view.musicDiscover && (notice || shelfBar) ? <>{notice}{shelfBar}</> : undefined}
     state={pageState ? {...pageState, focus: view.pageState} : loading ? {kind: 'loading'} : undefined}
     grid={loading && state.tab.shows !== 'rows'}>
     {!view.musicDiscover && shelfBar}
@@ -39,14 +77,17 @@ export function LibraryPage(props: LibraryProps) {
     {view.discoverEmpty && <StateView title={view.discoverEmpty}/>}
     {!mix?.after && mixRow}
     {view.shelves.map(row => <React.Fragment key={row.id}>
-      <LibraryShelf title={row.title} items={row.entries}
-        shape={row.shape === 'landscape' ? 'wide' : row.shape ?? 'poster'} focus={row.focus} getKey={nativeLibraryEntryKey} onVisibleRange={row.onVisibleRange}
-        renderItem={(entry, cell, width, onCaptionLayout) => {
-          const selected = shelfSelection?.item(entry);
-          return <LibraryCard entry={entry} family={state.library.kind} width={width} wide={row.shape === 'landscape'} runtime={runtime} actions={actions}
-            focusId={cell.focusId} onFocus={() => {cell.onFocus(); view.rememberShelf(row.focus.id, cell.focusId ?? cell.id);}}
-            onBlur={cell.onBlur} selected={selected} onSelect={selected?.onEnter} onCaptionLayout={onCaptionLayout} disabled={!active.visible}/>;
-        }}/>
+      <View collapsable={false} onLayout={row.onLayout}>
+        <LibraryShelf title={row.title} items={row.entries}
+          shape={row.shape === 'landscape' ? 'wide' : row.shape ?? 'poster'} focus={row.focus} getKey={nativeLibraryEntryKey}
+          onVisibleRange={row.onVisibleRange} onRepeatingChange={discoverHero?.setRepeating}
+          renderItem={(entry, cell, width, onCaptionLayout) => {
+            const selected = shelfSelection?.item(entry);
+            return <LibraryCard entry={entry} family={state.library.kind} width={width} wide={row.shape === 'landscape'} runtime={runtime} actions={actions}
+              focusId={cell.focusId} onFocus={() => {cell.onFocus(); view.rememberShelf(row.focus.id, cell.focusId ?? cell.id); row.onCardFocus(entry);}}
+              onBlur={cell.onBlur} selected={selected} onSelect={selected?.onEnter} onCaptionLayout={onCaptionLayout} disabled={!active.visible}/>;
+          }}/>
+      </View>
       {mix?.after === row.id && mixRow}
     </React.Fragment>)}
   </BrowseFrame>;
