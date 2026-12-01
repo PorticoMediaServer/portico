@@ -38,7 +38,7 @@ export function useLibrarySettingsRows({tab, document, busy, save, fetchLyrics}:
     if (row.id === 'libraries.titlesFrom') return false;
     if (row.control.type === 'action') return row.id === 'libraries.fetchLyrics' && !!fetchLyrics && document.libraryKind === 'music' && document.eligibleControls.includes('libraries.lyrics') && document.settings.lyricsSource === 'lrclib';
     if (!libraryRowVisible(row.id, document) || read(row.id) === undefined) return false;
-    if (tab === 'general' && row.id !== 'libraries.collections') return false;
+    if (tab === 'general' && row.id !== 'libraries.collections' && row.id !== 'libraries.includeOnHome') return false;
     if (row.id === 'libraries.analysisSteps') return custom.has('libraries.scanDepth') || read('libraries.scanDepth') === 'custom';
     if (['libraries.scrubSpacing', 'libraries.scrubWidth', 'libraries.scrubMax'].includes(row.id)) return custom.has('libraries.scrub') || read('libraries.scrub') === 'custom';
     return true;

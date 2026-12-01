@@ -1073,6 +1073,8 @@ export const settingsSpecMessages = {
   "next.settingsSpec.server.libraries.panels.library.tabs.0.groups.0.rows.2.help": "Set for each person in People.",
   "next.settingsSpec.server.libraries.panels.library.tabs.0.groups.1.rows.0.label": "Collections",
   "next.settingsSpec.server.libraries.panels.library.tabs.0.groups.1.rows.0.help": "Groups films from the same series. Movies only.",
+  "next.settingsSpec.server.libraries.panels.library.tabs.0.groups.1.rows.includeOnHome.label": "Show on Home",
+  "next.settingsSpec.server.libraries.panels.library.tabs.0.groups.1.rows.includeOnHome.help": "Includes this library’s titles on Home and in recommendations. When off, titles stay in this library, Search, and Continue Watching.",
   "next.settingsSpec.server.libraries.panels.library.tabs.0.groups.1.rows.1.label": "Deleting files",
   "next.settingsSpec.server.libraries.panels.library.tabs.0.groups.1.rows.1.help": "Adds Delete to a title’s menu, for you only.",
   "next.settingsSpec.server.libraries.panels.library.tabs.0.groups.2.rows.0.label": "Remove library",

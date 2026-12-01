@@ -5407,6 +5407,17 @@ export const settingsSpec: readonly SettingsSection[] = [
               {
                 "rows": [
                   {
+                    "id": "libraries.includeOnHome",
+                    "scope": "server",
+                    "key": "library.include_on_home",
+                    "label": "next.settingsSpec.server.libraries.panels.library.tabs.0.groups.1.rows.includeOnHome.label",
+                    "help": "next.settingsSpec.server.libraries.panels.library.tabs.0.groups.1.rows.includeOnHome.help",
+                    "control": {
+                      "type": "toggle",
+                      "default": true
+                    }
+                  },
+                  {
                     "id": "libraries.collections",
                     "scope": "server",
                     "key": "library.group_collections",

@@ -27,6 +27,9 @@ func (d *DB) popularCrossLibrary(ctx context.Context, v Viewer, asOf int64) ([]s
 	if err != nil {
 		return nil, err
 	}
+	if acc, err = acc.forHome(ctx, tx); err != nil {
+		return nil, err
+	}
 	title := fmt.Sprintf(`CASE WHEN leaf.kind=%d THEN ifnull(leaf.root_id,leaf.id)
   WHEN leaf.kind=%d THEN ifnull(leaf.parent_id,leaf.id) ELSE leaf.id END`, KindEpisode, KindTrack)
 	type row struct {

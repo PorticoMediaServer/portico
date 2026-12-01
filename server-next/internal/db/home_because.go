@@ -26,6 +26,9 @@ func (d *DB) BecauseSeeds(ctx context.Context, v Viewer, named string) ([]Becaus
 	if err != nil {
 		return nil, err
 	}
+	if acc, err = acc.forHome(ctx, tx); err != nil {
+		return nil, err
+	}
 	type play struct {
 		BecauseSeed
 		at, history int64
@@ -89,6 +92,7 @@ func (d *DB) BecauseWatchedPage(ctx context.Context, v Viewer, row string, q Ite
 	}
 	seed := seeds[0].ID
 	q.homeBecause = seed
+	q.homeOnly = q.Library == ""
 	if q.Sort == "" {
 		q.Sort, q.Desc = SortOrder, true
 	}
@@ -109,6 +113,11 @@ func (d *DB) becauseCandidateIDs(ctx context.Context, v Viewer, seed int64, libr
 	acc, err := loadAccess(ctx, tx, v)
 	if err != nil {
 		return nil, err
+	}
+	if library == "" {
+		if acc, err = acc.forHome(ctx, tx); err != nil {
+			return nil, err
+		}
 	}
 	within := ""
 	if library != "" {

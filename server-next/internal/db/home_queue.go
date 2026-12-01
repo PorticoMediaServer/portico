@@ -16,11 +16,12 @@ type HomeQueueSource struct {
 	Popular  int64   `json:",omitempty"`
 	Unplayed bool    `json:",omitempty"`
 	Dedup    bool    `json:",omitempty"`
+	HomeOnly bool    `json:",omitempty"`
 }
 
 func (s HomeQueueSource) ItemQuery() ItemQuery {
 	q := s.Query
-	q.homeIDs, q.homeRecent, q.homeReleased, q.homeUnplayed, q.homeDedup = s.IDs, s.Recent, s.Released, s.Unplayed, s.Dedup
+	q.homeIDs, q.homeRecent, q.homeReleased, q.homeUnplayed, q.homeDedup, q.homeOnly = s.IDs, s.Recent, s.Released, s.Unplayed, s.Dedup, s.HomeOnly
 	q.homePopular = s.Popular
 	return q
 }
@@ -61,7 +62,7 @@ func (d *DB) HomeQueueSource(ctx context.Context, v Viewer, row string, q ItemQu
 	if len(q.Kinds) == 0 {
 		q.Kinds = []ItemKind{KindMovie, KindShow, KindSeason, KindArtist, KindAlbum, KindEpisode, KindTrack, KindAudiobook}
 	}
-	return HomeQueueSource{Query: q, IDs: q.homeIDs, Recent: q.homeRecent, Released: q.homeReleased, Popular: q.homePopular, Unplayed: q.homeUnplayed, Dedup: q.homeDedup}, nil
+	return HomeQueueSource{Query: q, IDs: q.homeIDs, Recent: q.homeRecent, Released: q.homeReleased, Popular: q.homePopular, Unplayed: q.homeUnplayed, Dedup: q.homeDedup, HomeOnly: q.homeOnly}, nil
 }
 
 // queueCard reads one ranked Home card using only a short run of the kept ids. A CASE over

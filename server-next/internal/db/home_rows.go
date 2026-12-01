@@ -154,6 +154,7 @@ func (d *DB) homeRowQuery(ctx context.Context, v Viewer, row string, q ItemQuery
 			q.homePopular = after.AsOf
 		}
 		if q.Library == "" {
+			q.homeOnly = true
 			scored, err := d.popularCrossLibrary(ctx, v, q.homePopular)
 			if err != nil {
 				return q, nil, nil, err
@@ -163,12 +164,14 @@ func (d *DB) homeRowQuery(ctx context.Context, v Viewer, row string, q ItemQuery
 	case "recently_released":
 		q.homeRecent, q.homeReleased = true, true
 		q.homeDedup = q.Library == ""
+		q.homeOnly = q.Library == ""
 		if q.Sort == "" {
 			q.Sort, q.Desc = SortRelease, true
 		}
 	case "recently_added":
 		q.homeRecent = true
 		q.homeDedup = q.Library == ""
+		q.homeOnly = q.Library == ""
 		if q.Sort == "" {
 			q.Sort, q.Desc = SortAdded, true
 		}
@@ -202,7 +205,14 @@ func (d *DB) homeRowQuery(ctx context.Context, v Viewer, row string, q ItemQuery
 			q.Collection = strings.TrimPrefix(row, "collection:")
 			return q, nil, nil, nil
 		}
-		choice, err := d.MoodRow(ctx, v, row)
+		var choice MoodRow
+		var err error
+		if q.Library != "" {
+			choice, err = d.MoodRowForLibrary(ctx, v, row)
+		} else {
+			choice, err = d.MoodRow(ctx, v, row)
+			q.homeOnly = true
+		}
 		if err != nil {
 			return q, nil, nil, err
 		}

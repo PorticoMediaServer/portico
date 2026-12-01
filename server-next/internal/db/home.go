@@ -247,6 +247,11 @@ func (d *DB) RecentlyAddedIn(ctx context.Context, v Viewer, library string) ([]I
 	if err != nil {
 		return nil, err
 	}
+	if library == "" {
+		if acc, err = acc.forHome(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
 	type newest struct {
 		id, leafID, addedAt int64
 	}

@@ -88,6 +88,7 @@ func (d *DB) SaveTMDBTrending(ctx context.Context, titles []TMDBTrendingTitle, n
 
 func (d *DB) TrendingPage(ctx context.Context, v Viewer, q ItemQuery) (ItemPage, error) {
 	q.homeTrending = true
+	q.homeOnly = q.Library == ""
 	if q.Sort == "" {
 		q.Sort, q.Desc = SortOrder, false
 	}
@@ -130,6 +131,11 @@ func (d *DB) trendingIDsFor(ctx context.Context, v Viewer, library string) ([]in
 	acc, err := loadAccess(ctx, tx, v)
 	if err != nil {
 		return nil, err
+	}
+	if library == "" {
+		if acc, err = acc.forHome(ctx, tx); err != nil {
+			return nil, err
+		}
 	}
 	within := ""
 	if library != "" {

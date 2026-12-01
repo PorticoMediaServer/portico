@@ -277,6 +277,9 @@ func (d *DB) EditLibrary(ctx context.Context, publicID string, edit LibraryEdit)
 		}
 		return appendChange(tx, Change{At: now, Topic: TopicLibrary, Op: OpUpdated, RefID: id, LibraryID: id})
 	})
+	if err == nil && edit.Options != nil {
+		d.moods.stale(0)
+	}
 	return added, removed, err
 }
 

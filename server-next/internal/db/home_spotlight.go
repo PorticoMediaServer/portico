@@ -22,6 +22,9 @@ func (d *DB) Spotlight(ctx context.Context, v Viewer) ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
+	if acc, err = acc.forHome(ctx, tx); err != nil {
+		return nil, err
+	}
 	libraries, err := ids(ctx, tx, `SELECT id FROM libraries WHERE `+acc.libraryVisible("id"))
 	if err != nil {
 		return nil, err

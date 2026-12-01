@@ -123,3 +123,20 @@ test('a quiet read cannot overwrite a General save that completes while its answ
     assert.equal(f.source.read('selected', 'libraries.watch')?.current, false);
   } finally {f.source.dispose();}
 });
+
+test('Show on Home reads from AdminLibrary options and saves includeOnHome through PATCH', async () => {
+  let server = {...library(), options: {...library().options, includeOnHome: true}};
+  const writes: unknown[] = [];
+  const f = fixture({request: async <T>() => server as T, requestRaw: async (_path, _method, options) => {
+    writes.push(options?.body);
+    server = {...server, revision: '8', options: {...server.options, includeOnHome: false}};
+    return {status: 200, headers: {}, body: server};
+  }});
+  try {
+    await f.source.select('selected');
+    assert.equal(f.source.read('selected', 'libraries.includeOnHome')?.current, true);
+    assert.equal(await f.source.change('selected', 'libraries.includeOnHome', false), true);
+    assert.deepEqual(writes, [{options: {...library().options, includeOnHome: false}}]);
+    assert.equal(f.source.read('selected', 'libraries.includeOnHome')?.current, false);
+  } finally {f.source.dispose();}
+});

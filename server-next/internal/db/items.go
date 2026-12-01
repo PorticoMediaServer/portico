@@ -142,6 +142,7 @@ type ItemQuery struct {
 	homeRecent, homeReleased bool
 	homeUnplayed             bool
 	homeDedup                bool // cross-library Home row: deduplicate canonical copies across libraries
+	homeOnly                 bool // cross-library Home row: exclude libraries with options.includeOnHome == false
 
 	entries bool // the rows are a list's entries, already narrowed to a list the viewer may read
 }
@@ -359,6 +360,11 @@ func (d *DB) Items(ctx context.Context, v Viewer, q ItemQuery) (ItemPage, error)
 	acc, err := loadAccess(ctx, tx, v)
 	if err != nil {
 		return page, err
+	}
+	if q.homeOnly && q.Library == "" {
+		if acc, err = acc.forHome(ctx, tx); err != nil {
+			return page, err
+		}
 	}
 	if q.Sort == SortFileSize && !acc.manager {
 		return page, invalid("This list cannot be sorted that way.")

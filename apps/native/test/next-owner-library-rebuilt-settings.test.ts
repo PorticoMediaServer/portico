@@ -15,7 +15,7 @@ async function fixture(shows = false) {
   let library: any = {id: 'films', name: 'Films', kind: 'movies', revision: '7', language: 'en', region: 'GB', metadataProvider: 'tmdb', scanning: false,
     metadataProviders: [{id: 'tmdb', available: true}, {id: 'local', available: true}],
     folders: [{id: 'folder-1', path: '/media/films', available: true, watched: true, scanEveryMinutes: 0}],
-    options: {depth: 'basic', watch: true, allowDelete: false, groupSeries: true, rescanMinutes: 0, trash: {mode: 'days', days: 30}, segmentDetection: 'server'}};
+    options: {depth: 'basic', watch: true, allowDelete: false, groupSeries: true, includeOnHome: true, rescanMinutes: 0, trash: {mode: 'days', days: 30}, segmentDetection: 'server'}};
   // A show library carries Episode thumbnails (definition area 4, rule 46), as the rebuilt server sends it.
   if (shows) library = {...library, kind: 'shows', options: {...library.options, groupSeries: undefined, episodeThumbnails: 'provider_then_made'}};
   const api: LibraryContentApi = {
@@ -101,5 +101,17 @@ test('a show library offers Episode thumbnails and saves the choice to the libra
     assert.equal(f.writes.length, 1);
     assert.deepEqual(f.writes[0].body, {options: {...document.serverLibrary.options, episodeThumbnails: 'off'}});
     assert.equal(bindings.readLibrarySettingsBinding('libraries.episodeThumbs', f.controller.getSnapshot().document)?.current, 'off');
+  } finally {f.controller.dispose();}
+});
+
+test('Show on Home reads from library options and saves includeOnHome through PATCH', async () => {
+  const f = await fixture();
+  try {
+    await f.controller.load('films'); const document = f.controller.getSnapshot().document;
+    assert.equal(bindings.readLibrarySettingsBinding('libraries.includeOnHome', document)?.current, true);
+    assert.equal(await f.controller.save(bindings.patchLibrarySettingsBinding('libraries.includeOnHome', false, document)), true);
+    assert.equal(f.writes.length, 1);
+    assert.deepEqual(f.writes[0].body, {options: {...document.serverLibrary.options, includeOnHome: false}});
+    assert.equal(bindings.readLibrarySettingsBinding('libraries.includeOnHome', f.controller.getSnapshot().document)?.current, false);
   } finally {f.controller.dispose();}
 });

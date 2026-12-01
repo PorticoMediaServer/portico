@@ -225,8 +225,8 @@ func (d *DB) RefreshMoodRows(ctx context.Context) error {
 		}
 		for _, c := range changes {
 			// A play, favourite, rating or Not interested changes the taste; a restriction
-			// changes what may count towards it.
-			if c.Topic == TopicState || c.Topic == TopicAccess {
+			// or library Home visibility change changes what may count towards it.
+			if c.Topic == TopicState || c.Topic == TopicAccess || c.Topic == TopicLibrary {
 				k.stale(c.ProfileID)
 			}
 			k.cursor = c.ID
@@ -256,12 +256,12 @@ func (d *DB) RefreshMoodRows(ctx context.Context) error {
 // it asks for a new one and Home shows it on its next read. With no title data in use there
 // are none.
 func (d *DB) MoodRows(ctx context.Context, v Viewer) ([]MoodRow, error) {
-	return d.moodRows(ctx, v, "")
+	return d.moodRows(ctx, v, "", true)
 }
 
-// MoodRow opens a kept source even when fewer than a Home preview remain.
+// MoodRow opens a kept source for Home even when fewer than a Home preview remain.
 func (d *DB) MoodRow(ctx context.Context, v Viewer, key string) (MoodRow, error) {
-	rows, err := d.moodRows(ctx, v, key)
+	rows, err := d.moodRows(ctx, v, key, true)
 	if err == nil && len(rows) == 0 {
 		err = ErrNotFound
 	}
@@ -271,7 +271,20 @@ func (d *DB) MoodRow(ctx context.Context, v Viewer, key string) (MoodRow, error)
 	return rows[0], err
 }
 
-func (d *DB) moodRows(ctx context.Context, v Viewer, key string) ([]MoodRow, error) {
+// MoodRowForLibrary opens a kept mood source for one library's Discover/See all view,
+// including libraries excluded from cross-library Home.
+func (d *DB) MoodRowForLibrary(ctx context.Context, v Viewer, key string) (MoodRow, error) {
+	rows, err := d.moodRows(ctx, v, key, false)
+	if err == nil && len(rows) == 0 {
+		err = ErrNotFound
+	}
+	if len(rows) == 0 {
+		return MoodRow{}, err
+	}
+	return rows[0], err
+}
+
+func (d *DB) moodRows(ctx context.Context, v Viewer, key string, homeOnly bool) ([]MoodRow, error) {
 	if d.titleData.Load() == nil {
 		return nil, nil
 	}
@@ -287,6 +300,11 @@ func (d *DB) moodRows(ctx context.Context, v Viewer, key string) ([]MoodRow, err
 	acc, err := loadAccess(ctx, tx, v)
 	if err != nil {
 		return nil, err
+	}
+	if homeOnly {
+		if acc, err = acc.forHome(ctx, tx); err != nil {
+			return nil, err
+		}
 	}
 	var out []MoodRow
 	for _, k := range kept {
@@ -361,9 +379,13 @@ func (d *DB) chooseMoodRows(ctx context.Context, v Viewer) ([]keptMoodRow, error
 	if err != nil {
 		return nil, err
 	}
+	homeAcc, err := acc.forHome(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
 	// The taste: titles (an episode counts as its show) the profile played, started or liked
 	// since it last reset its recommendations, newest first, read from its two state indexes. Both the item played and the title it
-	// belongs to must be visible now; a low rating or Not interested is not a liking.
+	// belongs to must be visible on Home now; a low rating or Not interested is not a liking.
 	type tasteTitle struct {
 		id      int64
 		at      int64
@@ -378,7 +400,7 @@ func (d *DB) chooseMoodRows(ctx context.Context, v Viewer) ([]keptMoodRow, error
 		CROSS JOIN user_item_state s ON s.profile_id = @viewer_profile AND s.item_id = r.item_id
 		CROSS JOIN items i ON i.id = s.item_id CROSS JOIN items t ON t.id = ifnull(i.root_id, i.id)
 		WHERE s.hidden = 0 AND ifnull(s.rating, 10) > 4 AND (s.played = 1 OR s.favorite = 1 OR s.position_ms > 0)
-		AND t.kind IN `+intList([]int64{int64(KindMovie), int64(KindShow)})+` AND `+acc.visible("i")+` AND `+acc.visible("t")+`
+		AND t.kind IN `+intList([]int64{int64(KindMovie), int64(KindShow)})+` AND `+homeAcc.visible("i")+` AND `+homeAcc.visible("t")+`
 		GROUP BY t.id ORDER BY at DESC, t.id DESC`, v.args(),
 		func(l *tasteTitle) []any { return []any{&l.id, &l.at, &l.watched} })
 	if err != nil || len(taste) < moodLiked {
@@ -497,8 +519,9 @@ func (d *DB) chooseMoodRows(ctx context.Context, v Viewer) ([]keptMoodRow, error
 		return int64(hash.Sum64() >> 1)
 	}
 	type moodCandidate struct {
-		id       int64
-		eligible bool
+		id        int64
+		libraryID int64
+		eligible  bool
 	}
 	var out []keptMoodRow
 	for _, tc := range liked {
@@ -511,7 +534,7 @@ func (d *DB) chooseMoodRows(ctx context.Context, v Viewer) ([]keptMoodRow, error
 		}
 		// With no rating known (no provider match yet, or local metadata only) the newest
 		// releases come first. Ties prefer available, higher-resolution, primary-library copies.
-		cands, err := queryAll(ctx, tx, `SELECT i.id, (ifnull(s.played, 0) = 0 AND ifnull(s.favorite, 0) = 0 AND ifnull(s.hidden, 0) = 0)
+		cands, err := queryAll(ctx, tx, `SELECT i.id, i.library_id, (ifnull(s.played, 0) = 0 AND ifnull(s.favorite, 0) = 0 AND ifnull(s.hidden, 0) = 0)
 			FROM item_tags m
 			CROSS JOIN items i ON i.id = m.item_id
 			JOIN libraries l ON l.id = i.library_id
@@ -519,7 +542,7 @@ func (d *DB) chooseMoodRows(ctx context.Context, v Viewer) ([]keptMoodRow, error
 			WHERE m.tag_id = `+fmt.Sprint(tc.id)+` AND i.parent_id IS NULL AND `+acc.visible("i")+`
 			ORDER BY i.community_rating IS NULL, i.community_rating DESC, ifnull(i.year, 0) DESC, i.sort_title,
 				i.available DESC, ifnull(i.best_width, 0) DESC, l.position ASC, i.id ASC`,
-			v.args(), func(c *moodCandidate) []any { return []any{&c.id, &c.eligible} })
+			v.args(), func(c *moodCandidate) []any { return []any{&c.id, &c.libraryID, &c.eligible} })
 		if err != nil {
 			return nil, err
 		}
@@ -549,7 +572,7 @@ func (d *DB) chooseMoodRows(ctx context.Context, v Viewer) ([]keptMoodRow, error
 				continue
 			}
 			row.allItems = append(row.allItems, c.id)
-			if rowSeen.addIfNew(cid) {
+			if homeAcc.libraryAllowed(c.libraryID) && rowSeen.addIfNew(cid) {
 				row.items = append(row.items, c.id)
 			}
 		}

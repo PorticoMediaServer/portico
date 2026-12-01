@@ -84,7 +84,13 @@ func (s *Server) homeRow(r *http.Request, _ None) (HomeRow, error) {
 			page, err := s.db.Items(r.Context(), viewer(r), q)
 			return homePage(row, page, q.WithTotal), refuse(err)
 		}
-		mood, err := s.db.MoodRow(r.Context(), viewer(r), id)
+		var mood db.MoodRow
+		var err error
+		if values.Get("library") != "" {
+			mood, err = s.db.MoodRowForLibrary(r.Context(), viewer(r), id)
+		} else {
+			mood, err = s.db.MoodRow(r.Context(), viewer(r), id)
+		}
 		if err != nil {
 			return row, refuse(err)
 		}

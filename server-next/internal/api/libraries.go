@@ -56,6 +56,9 @@ type LibraryOptions struct {
 	SoundAnalysis *bool `json:"soundAnalysis,omitempty"`
 	// EpisodeThumbnails is "Episode thumbnails": provider_then_made (the default), provider or off.
 	EpisodeThumbnails string `json:"episodeThumbnails,omitempty"`
+	// IncludeOnHome puts this library's titles on Home and in Home recommendations. On unless
+	// turned off; left out of an edit, it stays as saved.
+	IncludeOnHome *bool `json:"includeOnHome,omitempty"`
 }
 
 // TrashRule is days (the default, with Days from 1 to 3,650, starting at 30), scan (after
@@ -652,6 +655,9 @@ func (s *Server) editLibrary(r *http.Request, req LibraryEdit) (AdminLibrary, er
 		}
 		if req.Options.SegmentDetection == "" {
 			options.SegmentDetection = lib.Options.SegmentDetection
+		}
+		if req.Options.IncludeOnHome == nil {
+			options.IncludeOnHome = lib.Options.IncludeOnHome
 		}
 		edit.Options = &options
 	}
