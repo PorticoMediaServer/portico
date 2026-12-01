@@ -12,12 +12,13 @@ async function shelf() {
   return {module, render: (itemWidth: number) => h.render(() => module.TVShelf({items: [], getKey: () => 'k', renderItem: () => null, itemWidth, itemHeight: 320})) as any};
 }
 
-test('W-11: a TV shelf reserves the focused card\'s growth and ring on both sides without moving its cards', async () => {
+test('W-11: a TV shelf reserves the focused card\'s growth, ring, and glow on both sides without moving its cards', async () => {
   const {module, render} = await shelf();
   const bleed = module.tvShelfBleed(theme, 384);
-  // 1.08 scale on a 384 card grows 15.36 a side, plus the 4 + 4 ring at that scale.
-  assert.equal(bleed, Math.ceil(384 * (focusSpec.scale.card.tv - 1) / 2 + (focusSpec.offsetOuter.tv + focusSpec.ringWidth.tv) * focusSpec.scale.card.tv));
-  assert.ok(bleed >= 24, 'room for the episode card\'s ring');
+  const reach = Math.max(0, focusSpec.glow.blur * 1.25 + focusSpec.glow.spread) + Math.abs(focusSpec.glow.x);
+  // 1.08 scale on a 384 card grows 15.36 a side, plus the 4 + 4 ring and centered glow tail at that scale.
+  assert.equal(bleed, Math.ceil(384 * (focusSpec.scale.card.tv - 1) / 2 + (focusSpec.offsetOuter.tv + focusSpec.ringWidth.tv + reach) * focusSpec.scale.card.tv));
+  assert.ok(bleed >= 48, 'room for the episode card\'s ring and focus glow');
   const tree = render(384), row = [tree.props.children].flat(Infinity).find((child: any) => child?.type === 'Row');
   assert.equal(tree.type, 'View'); assert.equal(tree.props.style.marginHorizontal, -bleed, 'the track is pulled out by the bleed');
   assert.ok(row, 'the row is inside the bleed');

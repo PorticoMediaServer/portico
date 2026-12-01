@@ -228,11 +228,11 @@ export function SeasonListRow({label, detail, progress, current, focusId, testID
   /** The watched part (0 to 1), drawn as the short bar before `detail`. */
   progress?: number;
   current: boolean; focusId: string; testID?: string; onFocus?: () => void; onPress: () => void; onLongPress?: () => void}>) {
-  const theme = useTheme(), track = theme.spec.card.progress.height[theme.column];
+  const theme = useTheme(), track = theme.spec.card.progress.height[theme.column], indicatorInset = theme.spec.focus.rowIndicatorInset;
   return <Focusable focusId={focusId} testID={testID} focusKind="row" focusRadius={theme.baseRadii.overlay} accessibilityRole="button" accessibilityState={{selected: current}}
     onFocus={onFocus} onPress={onPress} onLongPress={onLongPress} onLongPressAction={onLongPress}
-    style={{minHeight: rowHeight, paddingHorizontal: theme.space.md, paddingVertical: theme.space.controlGap, borderRadius: theme.baseRadii.overlay, justifyContent: 'center', overflow: 'hidden', backgroundColor: current ? alpha(theme.colors.accent, .16) : 'transparent'}}>
-    {current && <View pointerEvents="none" style={{position: 'absolute', left: 0, top: theme.space.controlGap, bottom: theme.space.controlGap, width: 3, borderTopRightRadius: 3, borderBottomRightRadius: 3, backgroundColor: theme.colors.accent}}/>}
+    style={{minHeight: rowHeight, paddingLeft: theme.isTV ? 28 : theme.space.md, paddingRight: theme.space.md, paddingVertical: theme.space.controlGap, borderRadius: theme.baseRadii.overlay, justifyContent: 'center', overflow: theme.isTV ? 'visible' : 'hidden', backgroundColor: current ? alpha(theme.colors.accent, .16) : 'transparent'}}>
+    {current && <View pointerEvents="none" style={{position: 'absolute', left: theme.isTV ? indicatorInset : 0, top: theme.isTV ? indicatorInset : theme.space.controlGap, bottom: theme.isTV ? indicatorInset : theme.space.controlGap, width: theme.isTV ? 4 : 3, borderRadius: theme.isTV ? 2 : 0, ...(theme.isTV ? {} : {borderTopRightRadius: 3, borderBottomRightRadius: 3}), backgroundColor: theme.colors.accent}}/>}
     <Text style={[theme.type.rowLabel, {color: theme.colors.text}]}>{label}</Text>
     {detail !== undefined && <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.controlGap, marginTop: theme.space.tight / 2}}>
       {progress !== undefined && <View style={{width: 72, height: track, borderRadius: track, backgroundColor: alpha(theme.colors.text, theme.spec.card.progress.trackAlpha)}}>
@@ -392,10 +392,10 @@ export function TVSeasonList({items, hint, onEnd, focusKey}: Readonly<{items: re
   const current = items.find(item => item.current)?.id ?? items[0]?.id;
   // Free, not vertical: a vertical region holds Up and Down at its ends, and the column has to let Up go back to the
   // buttons (through the frame's guide on tvOS) and Down on to the rows under it.
-  const generated = useId();
+  const generated = useId(), room = tvFocusRoom(seasonColumn.width, rowHeight, 'row');
   return <FocusWithin onChange={setFocused}><FocusRegion id={`tv-seasons.${focusKey ?? generated}`} orientation="free" order={items.map(item => item.id)} entry={current}>
-    <View style={{maxHeight: seasonColumn.window * (rowHeight + seasonColumn.rowGap)}}>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{gap: seasonColumn.rowGap}} {...scroll}>
+    <View style={{maxHeight: seasonColumn.window * (rowHeight + seasonColumn.rowGap) + room.top + room.bottom, marginVertical: -room.top}}>
+      <ScrollView showsVerticalScrollIndicator={false} style={{marginHorizontal: -room.side}} contentContainerStyle={{gap: seasonColumn.rowGap, paddingHorizontal: room.side, paddingTop: room.top, paddingBottom: room.bottom}} {...scroll}>
         {items.map((item, index) => <SeasonListRow key={item.id} focusId={item.id} testID={`tv-season-${item.id}`} label={item.label} detail={item.detail} progress={item.progress} current={item.current}
           onFocus={() => {item.onFocus(); if (onEnd && index >= items.length - 3) onEnd();}} onPress={item.onFocus} onLongPress={item.onLongPress}/>)}
       </ScrollView>

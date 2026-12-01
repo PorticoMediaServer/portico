@@ -1,6 +1,7 @@
 import React, {useCallback, useEffect, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {View, type StyleProp, type ViewStyle} from 'react-native';
 import Animated, {runOnJS, useAnimatedScrollHandler, useSharedValue} from 'react-native-reanimated';
+import {tvFocusRoom} from '@portico/design';
 import type {WindowedCollection} from '../../../../../packages/client-core/src/collections/windowed';
 import {useTheme} from '../theme';
 import {useFocusAnchor} from './FocusAnchor';
@@ -41,9 +42,10 @@ function Row<T>({collection, getKey, renderItem, renderPlaceholder, itemWidth, i
   const [width, setWidth] = useState(0), [scroll, setScroll] = useState(0), [focused, setFocused] = useState<number>();
   // tv-focus "Rows and grids": on TV the focused card holds the left slot and the row slides under it, as Row does.
   const anchor = useFocusAnchor(true, focused !== undefined, theme.isTV ? 'start' : 'visible');
-  // A horizontal ScrollView clips its content. On TV reserve the focused card's 1.08 scale and
-  // outer ring above and below the track without moving the drawn card edge (as Row does).
-  const ringRoom = theme.isTV ? Math.ceil(itemHeight * (theme.spec.focus.scale.card.tv - 1) / 2 + (theme.spec.focus.offsetOuter.tv + theme.spec.focus.ringWidth.tv) * theme.spec.focus.scale.card.tv) : 0;
+  // A horizontal ScrollView clips its content. On TV reserve the focused card's 1.08 scale,
+  // outer ring, and glow above and below the track without moving the drawn card edge (as Row does).
+  const focusRoom = theme.isTV ? tvFocusRoom(itemWidth, itemHeight, 'card') : undefined;
+  const topRoom = focusRoom?.top ?? 0, bottomRoom = focusRoom?.bottom ?? 0;
   const snapshot = useSyncExternalStore(collection.subscribe, collection.getSnapshot, collection.getSnapshot);
   // Before the first page answers, the cells that fit stand in as placeholders.
   const total = snapshot.total ?? Math.max(1, Math.ceil(width / stride));
@@ -77,10 +79,10 @@ function Row<T>({collection, getKey, renderItem, renderPlaceholder, itemWidth, i
   const indices: number[] = [];
   for (let index = first; index <= last; index++) indices.push(index);
   if (focused !== undefined && focused < total && !indices.includes(focused)) indices.push(focused);
-  return <TVRow><Animated.ScrollView ref={anchor.scrollRef} horizontal testID={testID} style={[style, ringRoom ? {marginVertical: -ringRoom} : undefined, anchor.scrollStyle]} showsHorizontalScrollIndicator={false}
+  return <TVRow><Animated.ScrollView ref={anchor.scrollRef} horizontal testID={testID} style={[style, focusRoom ? {marginTop: -topRoom, marginBottom: -bottomRoom} : undefined, anchor.scrollStyle]} showsHorizontalScrollIndicator={false}
     onLayout={event => setWidth(event.nativeEvent.layout.width)} onScroll={onScroll} scrollEventThrottle={16}
     onScrollBeginDrag={anchor.stop} onTouchStart={anchor.stop} scrollAnimationEnabled={false} removeClippedSubviews={false}>
-    <View style={{width: extent, height: itemHeight + 2 * ringRoom}}>
+    <View style={{width: extent, height: itemHeight + topRoom + bottomRoom}}>
       {indices.map(index => {
         const slot = collection.slotAt(index), id = slot.kind === 'item' ? getKey(slot.item) : slot.key;
         const focus = () => {
@@ -89,7 +91,7 @@ function Row<T>({collection, getKey, renderItem, renderPlaceholder, itemWidth, i
           if (slot.kind === 'item') onItemFocus?.(slot.item, index);
         };
         return <View key={id} testID={testID ? `${testID}-cell-${id}` : undefined}
-          style={{position: 'absolute', top: ringRoom, left: leading + index * stride, width: itemWidth, height: itemHeight}}>
+          style={{position: 'absolute', top: topRoom, left: leading + index * stride, width: itemWidth, height: itemHeight}}>
           {slot.kind === 'item' ? renderItem(slot.item, {index, id, selection: itemSelection(selection, id), onFocus: focus,
             onBlur: () => setFocused(current => current === index ? undefined : current)}) : renderPlaceholder(index)}
         </View>;

@@ -166,7 +166,7 @@ function EqualizerBand({target, value, height, disabled, horizontal = false, lab
     accessibilityActions={[{name: 'increment'}, {name: 'decrement'}]} onAccessibilityAction={event => {if (!disabled) {if (event.nativeEvent.actionName === 'increment') onNudge(1); else if (event.nativeEvent.actionName === 'decrement') onNudge(-1);}}}
     style={horizontal ? {alignSelf: 'stretch', opacity: disabled ? .35 : 1} : {flex: 1, minWidth: 0, opacity: disabled ? .35 : 1}}>
     <Animated.View style={[horizontal ? {flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12} : {alignItems: 'center', width: '100%'}, focusFace]}>
-      {theme.isTV && focused && <View pointerEvents="none" style={{position: 'absolute', left: -8, right: -8, top: -24, bottom: -22, borderRadius: 26, borderWidth: 4, borderColor: theme.colors.focus, shadowColor: theme.colors.accentStrong, shadowOffset: {width: 0, height: 26}, shadowOpacity: .5, shadowRadius: 32}}>
+      {theme.isTV && focused && <View pointerEvents="none" style={{position: 'absolute', left: -8, right: -8, top: -24, bottom: -22, borderRadius: 26, borderWidth: 4, borderColor: theme.colors.focus, boxShadow: [{offsetX: theme.spec.focus.glow.x, offsetY: theme.spec.focus.glow.y, blurRadius: theme.spec.focus.glow.blur, spreadDistance: theme.spec.focus.glow.spread, color: `${theme.colors.accentStrong}${Math.round(theme.spec.focus.glow.alpha * 255).toString(16).padStart(2, '0')}`}]}}>
         <View style={{position: 'absolute', inset: 0, borderRadius: 22, borderWidth: 4, borderColor: theme.colors.ink, backgroundColor: '#1d384899'}}/>
       </View>}
       {horizontal && <Text style={[browseType(theme, 15.5, 600), {color: theme.colors.text}]}>{label}</Text>}

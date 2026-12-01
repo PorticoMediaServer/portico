@@ -19,12 +19,12 @@ import {profileReturn} from './tv-profile-return';
 
 type RailEntry = {key: string; label: string; icon: IconName; destination: ShellDestination};
 
-export function TVRail({libraries, hasLiveTV, destination, profile, unread = false, onNavigate, onProfile, profileRef, onExpandedChange, authority, returnTo, dimmed}: {
+export function TVRail({libraries, hasLiveTV, destination, profile, unread = false, onNavigate, onProfile, profileRef, onExpandedChange, expanded: externalExpanded, authority, returnTo, dimmed}: {
   authority: ShellAuthority; returnTo?: FocusAddress; libraries: readonly Library[]; hasLiveTV: boolean; destination: ShellDestination; profile: ProfileOption;
   /** The authorised Inbox unread flag already used by the phone and desktop rails. */
   unread?: boolean;
   onNavigate: (destination: ShellDestination) => void; onProfile: () => void;
-  profileRef: React.RefObject<View | null>; onExpandedChange: (expanded: boolean) => void; dimmed?: boolean;
+  profileRef: React.RefObject<View | null>; onExpandedChange: (expanded: boolean) => void; expanded?: boolean; dimmed?: boolean;
 }) {
   const theme = useTheme(), motion = useMotion(), spec = theme.spec.navigation.tv;
   const registry = useFocusRegistry();
@@ -56,13 +56,20 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
   // Without its live host, keep the region guide's normal memory/fallback path.
   const returnProps = returnHandle == null ? {} : {nextFocusRight: returnHandle};
   const expanded = useSharedValue(0), labelOpacity = useSharedValue(0), [open, setOpen] = React.useState(false);
-  const change = (value: boolean) => {
-    setOpen(value); onExpandedChange(value);
+  const openRef = useRef(false);
+  const change = (value: boolean, notify = true) => {
+    if (openRef.current === value) return;
+    openRef.current = value;
+    setOpen(value);
+    if (notify) onExpandedChange(value);
     // motion.html 4.2: panel/page share standard/out; labels use token delay.
     expanded.value = motion.transforms ? withTiming(value ? 1 : 0, motion.timing('standard')) : value ? 1 : 0;
     labelOpacity.value = value ? withDelay(motion.transforms ? motionRules.staggerMs[0] : 0, withTiming(1, motion.timing('standard'))) : withTiming(0, motion.timing('quick'));
   };
   const changeRef = useRef(change); changeRef.current = change;
+  React.useEffect(() => {
+    if (externalExpanded === false && openRef.current) changeRef.current(false, false);
+  }, [externalExpanded]);
   // Apple TV enters the closed rail by geometry (react-native-tvos places a nextFocusLeft guide inside a focused card that has
   // grown, so it is never used): Left lands on whichever item is level with the card. Entering from the page goes to the
   // current page's item, as Android TV's nextFocusLeft does.
@@ -105,9 +112,9 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
     }
     opened.current = owns; changeRef.current(owns);
   }, [registry, ids.rail, ids.profile]);
-  React.useEffect(() => {if (!motion.transforms) expanded.value = open ? 1 : 0;}, [expanded, motion.transforms, open]);
-  const panel = useAnimatedStyle(() => ({transform: [{translateX: (expanded.value - 1) * (spec.openWidth - spec.width)}]}));
-  const counter = useAnimatedStyle(() => ({transform: [{translateX: (1 - expanded.value) * (spec.openWidth - spec.width)}]}));
+  React.useEffect(() => {if (!motion.transforms) {expanded.value = open ? 1 : 0; labelOpacity.value = open ? 1 : 0;}}, [expanded, labelOpacity, motion.transforms, open]);
+  const symbolStyle = useAnimatedStyle(() => ({opacity: 1 - expanded.value}));
+  const wordmarkStyle = useAnimatedStyle(() => ({opacity: labelOpacity.value}));
   const labels = useAnimatedStyle(() => ({opacity: labelOpacity.value, transform: motion.transforms ? [{translateX: -8 * (1 - labelOpacity.value)}] : []}));
   // Search and Home are pinned at the top, Live TV and Saved above Settings: destinations never need a scroll to find.
   // Only the libraries scroll, between them, fading at whichever end has more (lead ruling, 16 Nov).
@@ -122,11 +129,12 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
   ];
   const entries = [...pinnedTop, ...libraryEntries, ...pinnedBottom], {edges, scroll} = useListEdges();
   const whole = useWholeItems('y', 'blank', libraryEntries.map(entry => entry.key), spec.itemGap, spec.itemGap);
+  const railGlow = tvRailGlowRoom(theme.spec.focus, spec.openItemWidth), closedFade = railGlow + 17 + 30 + 8;
   const item = (entry: RailEntry, onFocus?: () => void, blank = false) => {
     const selected = sameDestination(entry.destination, destination);
-    return <Focusable key={entry.key} {...returnProps} focusId={entry.key} testID={focusTestID(ids.rail, entry.key)} accessibilityRole="button" accessibilityLabel={entry.label} accessibilityState={{selected}} onPress={() => onNavigate(entry.destination)} onFocus={onFocus} focusRadius={spec.itemRadius} focusKind="button"
+    return <Focusable key={entry.key} {...returnProps} focusId={entry.key} testID={focusTestID(ids.rail, entry.key)} accessibilityRole="button" accessibilityLabel={entry.label} accessibilityState={{selected}} onPress={() => {change(false); onNavigate(entry.destination);}} onFocus={onFocus} focusRadius={spec.itemRadius} focusKind="button"
       style={({focused}) => ({height: spec.itemSize, width: spec.openItemWidth, paddingHorizontal: 17, flexDirection: 'row', alignItems: 'center', gap: spec.labelGap, borderRadius: spec.itemRadius, backgroundColor: focused ? `${theme.colors.text}0F` : undefined})}>
-      {({focused}) => <>{selected && !blank && <View pointerEvents="none" style={{position: 'absolute', left: -16, top: 18, bottom: 18, width: 4, borderRadius: 2, backgroundColor: theme.colors.accent}}/>}
+      {({focused}) => <>{selected && !blank && !focused && <View pointerEvents="none" style={{position: 'absolute', left: -16, top: 18, bottom: 18, width: 4, borderRadius: 2, backgroundColor: theme.colors.accent}}/>}
         <Icon name={entry.icon} size={30} color={blank && !focused ? 'transparent' : selected || focused ? theme.colors.text : theme.colors.textTertiary}/>
         {/* The mock's 320-wide item fits short names; a long library name shrinks to 80% before it truncates. */}
         <Animated.Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} style={[theme.type.bodyStrong, {color: blank && !focused ? 'transparent' : selected || focused ? theme.colors.text : theme.colors.textTertiary, flexShrink: 1}, labels]}>{entry.label}</Animated.Text></>}
@@ -137,14 +145,15 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
     <FocusRegion id={ids.rail} entry={ids.destination(destination)} entryPolicy="entry" orientation="vertical"
       order={[...entries.map(entry => entry.key), 'settings', ids.profile]} edges={{right: returnRegion}} onFocusChange={focusChanged}
       accessibilityLabel={defaultI18n.t('next.home.native.mainNavigation')} style={{flex: 1}}>
-    <Animated.View style={[{flex: 1, width: spec.openWidth, paddingLeft: spec.insetLeft, paddingTop: spec.paddingTop, paddingBottom: spec.paddingBottom}, panel]}>
+    <View style={{flex: 1, width: spec.openWidth, paddingLeft: spec.insetLeft, paddingTop: spec.paddingTop, paddingBottom: spec.paddingBottom}}>
       {/* Closed, the column ends at the page's 200 gutter: anything wider (the 512-wide entry list) lies over the page's first
           column, and tvOS refuses focus to what it covers. Open, it takes the panel's width. */}
       {/* Its clip starts left of the items by the current mark's room, so the current page's accent bar (tv.html: 3 px, left
           of the icon) shows on every page with the rail closed, not only open (r7 S6). */}
-      <Animated.View style={[{flex: 1}, counter, open ? null : {width: tvRailClosedColumn + spec.markRoom, marginLeft: -spec.markRoom, paddingLeft: spec.markRoom, overflow: 'hidden'}, dimmed && !open ? {opacity: .5} : null]}>
+      <View style={[{flex: 1}, open ? null : {width: tvRailClosedColumn + spec.markRoom, marginLeft: -spec.markRoom, paddingLeft: spec.markRoom, overflow: 'hidden'}, dimmed && !open ? {opacity: .5} : null]}>
         <View accessible={false} style={{height: 40, marginLeft: 16, marginBottom: 64}}>
-          {open ? <Image source={require('../../assets/wordmark.png')} resizeMode="contain" style={{...headerWordmark.tvRail, flexShrink: 0, position: 'absolute', top: (40 - headerWordmark.tvRail.height) / 2}}/> : <BrandSymbol width={28} height={40}/>}
+          <Animated.View pointerEvents="none" style={[{position: 'absolute', left: 0, top: 0}, symbolStyle]}><BrandSymbol width={28} height={40}/></Animated.View>
+          <Animated.View pointerEvents="none" style={[{position: 'absolute', left: 0, top: (40 - headerWordmark.tvRail.height) / 2}, wordmarkStyle]}><Image source={tvRailWordmark} resizeMode="contain" style={{...headerWordmark.tvRail, flexShrink: 0}}/></Animated.View>
         </View>
         {/* The list starts again from its first library when focus is above it, so Down from Home lands on the first library,
             not on whichever was in view after an earlier visit further down. */}
@@ -153,13 +162,13 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
         {/* The libraries scroll, so they clip. The list owns the item gaps above and below it (room for the focus ring) and
             glow room at the sides, and reaches no further: past the gaps it would paint under the pinned entries. Where it
             continues, the kit's edge fade says so. */}
-        {libraryEntries.length > 0 && <View testID="tv-rail-libraries" style={{flexShrink: 1, marginLeft: -24, marginRight: -tvRailGlow}}>
+        {libraryEntries.length > 0 && <View testID="tv-rail-libraries" style={{flexShrink: 1, marginLeft: -railGlow, marginRight: -railGlow}}>
           <ScrollView {...scroll} ref={whole.scroll.ref} scrollEventThrottle={whole.scroll.scrollEventThrottle} onScroll={event => {scroll.onScroll?.(event); whole.scroll.onScroll(event);}}
             onLayout={event => {scroll.onLayout?.(event); whole.scroll.onLayout?.(event);}}
-            onContentSizeChange={(width, height) => {scroll.onContentSizeChange?.(width, height); whole.scroll.onContentSizeChange(width, height);}} style={{flexGrow: 0, flexShrink: 1}} contentContainerStyle={{gap: spec.itemGap, paddingLeft: 24, paddingRight: tvRailGlow, paddingVertical: spec.itemGap}} showsVerticalScrollIndicator={false}>{libraryEntries.map(entry => <View key={entry.key} {...whole.item(entry.key)}>{item(entry, () => whole.focus(entry.key), whole.cut(entry.key))}</View>)}</ScrollView>
+            onContentSizeChange={(width, height) => {scroll.onContentSizeChange?.(width, height); whole.scroll.onContentSizeChange(width, height);}} style={{flexGrow: 0, flexShrink: 1}} contentContainerStyle={{gap: spec.itemGap, paddingLeft: railGlow, paddingRight: railGlow, paddingVertical: spec.itemGap}} showsVerticalScrollIndicator={false}>{libraryEntries.map(entry => <View key={entry.key} {...whole.item(entry.key)}>{item(entry, () => whole.focus(entry.key), whole.cut(entry.key))}</View>)}</ScrollView>
           {/* Closed, the fades cover the icons only: the list's box runs on under the page's first column (its glow room and
               the column's last pixels), and a fade there drew a dark block with a hard foot across a focused card's glow. */}
-          {(edges.top || edges.bottom) && <View pointerEvents="none" style={{position: 'absolute', top: 0, bottom: 0, left: 0, ...(open ? {right: tvRailGlow} : {width: tvRailClosedFade})}}>
+          {(edges.top || edges.bottom) && <View pointerEvents="none" style={{position: 'absolute', top: 0, bottom: 0, left: 0, ...(open ? {right: railGlow} : {width: closedFade})}}>
             {edges.top && <ListEdgeFade testID="tv-rail-fade-top" edge="top" length={spec.itemSize} opacity={0.9}/>}
             {edges.bottom && <ListEdgeFade testID="tv-rail-fade-bottom" edge="bottom" length={spec.itemSize} opacity={0.9}/>}
           </View>}
@@ -177,15 +186,19 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
             </View><Animated.View style={[{flex: 1}, labels]}><Text numberOfLines={1} style={[theme.type.bodyStrong, {color: theme.colors.text}]}>{profile.name}</Text><Text style={[theme.type.caption, {color: theme.colors.textTertiary, marginTop: 2}]}>{defaultI18n.t('next.home.native.profileAndServer')}</Text></Animated.View>
           </Focusable>
         </View>
-      </Animated.View>
-    </Animated.View></FocusRegion>
+      </View>
+    </View></FocusRegion>
   </View>;
 }
 
+/** Metro resolves the static require in native bundles; ESM test harnesses leave require undefined. */
+const tvRailWordmark = typeof require === 'function' ? require('../../assets/wordmark.png') : undefined;
 /** Closed, the rail's column (from its 72 inset) ends at the page's 200 gutter. */
 const tvRailClosedColumn = 200 - 72; // the page gutter less the rail's insetLeft (spec.navigation.tv)
-/** Room around the rail list for a focused item's glow. */
-const tvRailGlow = 40;
-/** Closed, the edge fades' width from the list's left edge: its 24 of glow room, an item's 17 padding and 30 icon, and 8 more. */
-const tvRailClosedFade = 24 + 17 + 30 + 8;
+/** Room around the rail list for a focused item's scale, ring, and centered glow. */
+export function tvRailGlowRoom(focus: Readonly<{scale: {button: {tv: number}}; offsetOuter: {tv: number}; ringWidth: {tv: number}; glow: {x: number; blur: number; spread: number}}>, itemWidth: number): number {
+  const scale = focus.scale.button.tv, ring = (focus.offsetOuter.tv + focus.ringWidth.tv) * scale;
+  const reach = Math.max(0, focus.glow.blur * 1.25 + focus.glow.spread) + Math.abs(focus.glow.x);
+  return Math.ceil(itemWidth * (scale - 1) / 2 + ring + reach * scale);
+}
 

@@ -1,6 +1,7 @@
 import React, {forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {View, type RefreshControlProps, type StyleProp, type ViewStyle} from 'react-native';
 import Animated, {runOnJS, useAnimatedScrollHandler, useSharedValue} from 'react-native-reanimated';
+import {tvFocusRoom} from '@portico/design';
 import type {WindowedCollection} from '../../../../../packages/client-core/src/collections/windowed';
 import {useTheme} from '../theme';
 import {useFocusAnchor} from './FocusAnchor';
@@ -53,9 +54,9 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
   const itemHeight = captionItemHeight(authoredItemHeight, captionHeight, theme.fontScale);
   const committedSlots = useRef<NativeSlotProjection | undefined>(undefined);
   const pendingOpening = useRef({});
-  // The scroller clips its content. On TV reserve the focused card's scale and outer ring above the first row
+  // The scroller clips its content. On TV reserve the focused card's scale, outer ring, and glow above the first row
   // with padding, and pull the scroller up by the same amount so the drawn cards do not move (as WindowedRow does).
-  const ringRoom = theme.isTV ? Math.ceil(itemHeight * (theme.spec.focus.scale.card.tv - 1) / 2 + (theme.spec.focus.offsetOuter.tv + theme.spec.focus.ringWidth.tv) * theme.spec.focus.scale.card.tv) : 0;
+  const ringRoom = theme.isTV ? tvFocusRoom(itemWidth, itemHeight, 'card').top : 0;
   const contentPaddingTop = authoredPaddingTop + ringRoom;
   const columnGap = gap ?? (theme.isTV ? 28 : 12), verticalGap = rowGap ?? (theme.isTV ? 36 : 22);
   const leading = gutter ?? theme.gutter, trailing = rightGutter ?? (theme.isTV ? theme.layout.gutter.tvRight : theme.gutter);

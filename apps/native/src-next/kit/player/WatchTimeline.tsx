@@ -229,7 +229,7 @@ export function NativeWatchTimeline({source, playback, controls, compact, enable
       {tv && preview !== undefined && <Animated.View style={[upright, {position: 'absolute', top: '50%', left: `${played * 100}%`, width: 4, height: 26, marginTop: -13, marginLeft: -2, borderRadius: 2, backgroundColor: 'rgba(237,245,250,.9)'}]}/>}
       {tv
         ? <Animated.View style={[knobScale, {position: 'absolute', top: '50%', left: `${progress * 100}%`, width: knob, height: knob, marginTop: -knob / 2, marginLeft: -knob / 2, borderRadius: knob / 2,
-            backgroundColor: theme.colors.white, boxShadow: ring ? `0 0 0 4px ${theme.colors.ink}, 0 0 0 8px ${theme.colors.focus}, 0 10px 40px 4px rgba(92,179,226,.45)` : '0 2px 10px rgba(0,0,0,.55)'}]}/>
+            backgroundColor: theme.colors.white, boxShadow: ring ? `0 0 0 4px ${theme.colors.ink}, 0 0 0 8px ${theme.colors.focus}, 0 0 24px 0 rgba(92,179,226,.45)` : '0 2px 10px rgba(0,0,0,.55)'}]}/>
         : <Animated.View style={[{position: 'absolute', top: '50%', left: 0, width: knob, height: knob, marginTop: -knob / 2, marginLeft: -knob / 2, borderRadius: knob / 2,
             backgroundColor: theme.colors.white, boxShadow: '0 2px 10px rgba(0,0,0,.55)'}, knobPaint]}/>}
     </Animated.View>}

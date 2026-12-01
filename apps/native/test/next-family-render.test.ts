@@ -375,8 +375,10 @@ test('TV art focus paints an outer ring and soft shadow without an elevated inte
     assert.equal(ring.props.style[0].elevation, undefined);
     assert.equal(ring.props.style[0].backgroundColor, undefined);
     assert.equal(ring.props.style[0].top, -8);
-    assert.equal(ring.props.style[0].boxShadow[0].spreadDistance, -12);
-    assert.equal(ring.props.style[0].boxShadow[0].blurRadius, 64);
+    assert.equal(ring.props.style[0].boxShadow[0].offsetX, 0);
+    assert.equal(ring.props.style[0].boxShadow[0].offsetY, 0);
+    assert.equal(ring.props.style[0].boxShadow[0].spreadDistance, 0);
+    assert.equal(ring.props.style[0].boxShadow[0].blurRadius, 20);
   } finally {await art.host.unmount();}
 });
 

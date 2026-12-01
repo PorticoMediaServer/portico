@@ -54,8 +54,10 @@ export function SettingsListFrame({startFocus, ...props}: SettingsListFrameProps
 }
 function SettingsListBody({bar, backdrop, search, list, profile, shortcuts, page, hints, testID, searching, closing}: Omit<SettingsListFrameProps, 'startFocus'>) {
   const frame = useFrameMetrics(), {form} = frame, phone = form === 'phone', width = searching && form === 'tv' ? frameSpec.settings.tvSearchWidth : frameSpec.settings.listWidth[form];
-  // A TV row's focus ring is drawn outside the row: the list's scroll box leaves it that room so it is never cut.
-  const theme = useTheme(), column = useContext(FrameColumn), tv = form === 'tv', ring = tv ? theme.spec.focus.offsetOuter.tv + theme.spec.focus.ringWidth.tv : 0;
+  // A TV row's focus glow extends past the row (and search keys grow with an outer ring): reserve full glow bleed on both sides so the scroller never slices the glow vertically.
+  const theme = useTheme(), column = useContext(FrameColumn), tv = form === 'tv';
+  const listRoom = tv ? tvFocusRoom(width, frameSpec.settings.navigationRow.tv, 'row') : undefined;
+  const listBleed = listRoom ? Math.max(listRoom.side, searching ? tvFocusRoom(56, 56, 'button').side : 0) : 0;
   const dockTop = useDockClearance();
   const phoneSheetBottom = dockTop > 0 ? Math.max(frameSpec.sheet.footerClear, dockTop + frameSpec.rhythm.bottomClear.phone) : frameSpec.sheet.footerClear;
   // A phone shows one of the two columns; the other stays mounted, hidden.
@@ -65,8 +67,8 @@ function SettingsListBody({bar, backdrop, search, list, profile, shortcuts, page
     {/* The list's column is already placed from the gutter, so the cards in it start at the column's own edges. */}
     <View style={phone ? page ? hidden : shown : {width}}>
       {phone && <SheetBar {...bar}/>}
-      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" style={phone ? undefined : {flex: 1, width: width + 2 * ring, marginLeft: -ring}}
-        contentContainerStyle={phone ? {paddingBottom: phoneSheetBottom} : {paddingTop: tv ? frameSpec.settings.tvTop : frame.titleTop || frame.headerGap, paddingBottom: hints ? frame.headerGap : frame.bottomClear, paddingHorizontal: ring}}>
+      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" style={phone ? undefined : {flex: 1, width: width + 2 * listBleed, marginLeft: -listBleed}}
+        contentContainerStyle={phone ? {paddingBottom: phoneSheetBottom} : {paddingTop: tv ? frameSpec.settings.tvTop : frame.titleTop || frame.headerGap, paddingBottom: Math.max(hints ? frame.headerGap : frame.bottomClear, listRoom?.bottom ?? 0), paddingHorizontal: listBleed}}>
         <FrameColumn.Provider value={!phone || column}>
           {!phone && !searching && <Text accessibilityRole="header" style={[theme.type.pageTitle, {color: theme.colors.text, marginBottom: tv ? frameSpec.settings.tvTitleGap : frame.headerGap}]}>{bar.title}</Text>}
           {phone ? <View style={{marginHorizontal: frame.cardInset, marginBottom: theme.space.xs}}>{search}</View> : tv && search ? <View style={{marginBottom: frameSpec.settings.tvFindGap}}>{search}</View> : search}{phone && profile}{phone && shortcuts}{list}
@@ -150,9 +152,10 @@ function SettingsPageBody({title, back, action, status, actions, server, intro, 
   </>;
   // A page shown alone on a tablet or TV is held to the page's column, as it is beside the list.
   const ring = frame.form === 'tv' ? theme.spec.focus.offsetOuter.tv + theme.spec.focus.ringWidth.tv : 0;
-  // The column's left edge leaves room for a focused button that grows there, with its ring (Switch server's Refresh
+  // The column's left and top edges leave room for a focused button/row's growth, ring, and glow (Switch server's Refresh
   // servers and Link a TV were cut on their left, Apple TV 22 Nov). The room sits in the gap beside the list (80 on TV).
-  const room = ring ? tvFocusRoom(400, 72, 'button').side : 0;
+  const pageRoom = ring ? tvFocusRoom(400, 72, 'button') : undefined;
+  const room = pageRoom?.side ?? 0, topRoom = pageRoom?.top ?? 0;
   const column = !beside && frame.form !== 'phone' && !inSheet ? {maxWidth: frameSpec.settings.pageMax + 2 * frame.gutter} : undefined;
   return <View testID={testID} style={[{flex: 1}, column]}>
     {beside && strip}
@@ -160,8 +163,8 @@ function SettingsPageBody({title, back, action, status, actions, server, intro, 
     {!beside && strip}
     {panel ?? (state ? <PageStateFrame {...state}/> : <FormScrollView ref={scrollRef} onLayout={onScrollLayout && (event => onScrollLayout(event.nativeEvent.layout.height))}
       onScroll={onScrollY && (event => onScrollY(event.nativeEvent.contentOffset.y))} scrollEventThrottle={onScrollY ? 100 : undefined} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
-      fadingEdgeLength={ring ? frame.bottomClear : undefined} style={{flex: 1, marginLeft: -room}}
-      contentContainerStyle={{paddingBottom: inSheet ? sheetBottom : frame.bottomClear, paddingLeft: room, paddingRight: beside ? frame.rightGutter : 0, gap: frame.sectionGap}}>
+      fadingEdgeLength={ring ? frame.bottomClear : undefined} style={{flex: 1, marginLeft: -room, marginTop: -topRoom}}
+      contentContainerStyle={{paddingTop: topRoom, paddingBottom: inSheet ? sheetBottom : Math.max(frame.bottomClear, pageRoom?.bottom ?? 0), paddingLeft: room, paddingRight: beside ? frame.rightGutter : 0, gap: frame.sectionGap}}>
       {/* Beside the list the frame has already placed this column's edges, so its sections start at the column. One
           provider on every form, so a form change restyles the body and never remounts it. */}
       <FrameColumn.Provider value={beside || parentColumn}>{body}</FrameColumn.Provider>

@@ -101,6 +101,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   useLayoutEffect(() => {if (!runtime.retirementSignal?.aborted) layers.sync(layerSpecs);}, [layers, layerSpecs, runtime]);
   useEffect(() => () => {railRelease.current?.();}, []);
   const [accountOpen, setAccountOpen] = useState(false), [railExpanded, setRailExpanded] = useState(false);
+  const railExpandedRef = useRef(false);
   // A mounted page state may dim the rail while its own copy is the only thing to read. The
   // lease is the caller's own object, so a stale release can never clear a successor's lease.
   const [railDim, setRailDim] = useState<Readonly<{retired: boolean}>>();
@@ -190,6 +191,8 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     navigate({kind: 'library', libraryId: id});
   };
   const expanded = useCallback((value: boolean) => {
+    if (railExpandedRef.current === value) return;
+    railExpandedRef.current = value;
     setRailExpanded(value);
     const owner = pageOwner.current(), saved = owner === undefined ? undefined : pageFocus.current.get(owner);
     if (value && !railRelease.current && saved) railRelease.current = registry.retain(saved);
@@ -259,7 +262,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     expanded(false);
     if (next.kind === 'library') openLibrary(next.libraryId); else navigate(next);
   }}
-  onProfile={() => setAccountOpen(true)} profileRef={avatarRef} onExpandedChange={expanded}/>;
+  onProfile={() => setAccountOpen(true)} profileRef={avatarRef} onExpandedChange={expanded} expanded={railExpanded}/>;
   /** The rail and its dim sit in the route layer, above the page under them and under that page's own sheets: a rail
    * page (Search is kept alive there) or a pushed page that keeps the rail. */
   const railShown = topLayer === 'page' ? snapshot.contentVisible !== false : routeRail;

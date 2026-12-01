@@ -23,12 +23,13 @@ export function SettingsPageLink({id, testID, title, icon, selected, server, onP
   // TV (tv-more 21-29 `.s-item`): 22/600, the other pages' names in the secondary colour and their glyphs in the tertiary, 18 apart.
   const quiet = list || tv;
   const tint = selected || (server && !quiet) ? theme.colors.accentStrong : quiet ? theme.colors.textTertiary : theme.colors.textSecondary;
+  const indicatorInset = theme.spec.focus.rowIndicatorInset;
   return <Focusable focusId={id} testID={testID ?? `settings-page-${id}`} accessibilityRole="button" accessibilityLabel={title}
     accessibilityState={{selected}} onFocus={onFocus} onPress={onPress} focusKind="row" focusRadius={frame.cardRadius}
     style={{minHeight: frameSpec.settings.navigationRow[frame.form], paddingVertical: theme.space.tight, paddingHorizontal: frame.cardPadding,
       gap: tv ? theme.space.metaGap : theme.space.controlGap, borderRadius: frame.cardRadius, flexDirection: 'row', alignItems: 'center',
       backgroundColor: selected && !phone ? list ? alpha(theme.colors.text, .1) : alpha(theme.colors.accent, .16) : undefined}}>
-    {(tv || list) && selected && <View pointerEvents="none" style={{position: 'absolute', left: 0, top: theme.space.xs, bottom: theme.space.xs,
+    {(tv || list) && selected && <View pointerEvents="none" style={{position: 'absolute', left: tv ? indicatorInset : 0, top: tv ? indicatorInset : theme.space.xs, bottom: tv ? indicatorInset : theme.space.xs,
       width: theme.space.hairline * (tv ? 4 : 3), borderRadius: theme.space.hairline * 2, backgroundColor: theme.colors.accent}}/>}
     <View style={tv || list ? undefined : {width: frameSpec.stateRow.tile[frame.form], height: frameSpec.stateRow.tile[frame.form], borderRadius: theme.baseRadii.control,
       backgroundColor: server ? alpha(theme.colors.accent, .16) : theme.colors.raisedBright, alignItems: 'center', justifyContent: 'center'}}>
