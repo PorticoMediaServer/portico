@@ -27,7 +27,7 @@ const panelsModule = async (react: any) => {
   '../../shell/model': {sameAuthority: () => false},
   '../../kit/artwork': {Artwork: 'Artwork'},
   '../../kit/controls': {Button: 'Button', Focusable: 'Row'}, '../../kit/focus': {FocusRegion: 'Focus', useFocusRegistry: () => ({focus: () => false})},
-  '../../kit/overlays/OverlayHost': {useOverlayLifecycle() {}}, '../../kit/overlays/surface': {PanelBackground: 'Background'},
+  '../../kit/overlays/OverlayHost': {OverlayLayer: {Provider: ({children}: any) => children}, useOverlayLifecycle() {}}, '../../kit/overlays/surface': {PanelBackground: 'Background'},
   '../../kit/Icon': {Icon: 'Icon'}, '../../kit/theme': {textLines: (count: number) => ({numberOfLines: count, ellipsizeMode: 'tail'}), nativeType: () => ({}), useTheme: () => ({isTV, colors: {}, type: {bodyStrong: {}, caption: {}}})},
   './track-identity': {nativeWatchTracks}, './panel-model': {nativeWatchPanelRows},
   './subtitle-timing': {nativeWatchSubtitleTiming},

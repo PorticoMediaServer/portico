@@ -24,7 +24,7 @@ export function useTVGroupPill({onHost, onSheetChange}: {onHost?: (host: number 
   const snapshot = useSyncExternalStore(subscribeOwner, readOwner, () => undefined);
   // An opening owns its original registration, group and viewer. Never rebind an existing
   // opening to the next render's tuple, even when the same group later returns.
-  const [sheet, setSheet] = useState<Opening | undefined>(), sheetRef = useRef<Opening | undefined>(undefined), mounted = useRef(false), pill = useRef<View>(null);
+  const [sheet, setSheet] = useState<Opening | undefined>(), sheetRef = useRef<Opening | undefined>(undefined), mounted = useRef(false), pill = useRef<View>(null), claimButton = useRef<View>(null);
   const group = snapshot?.phase === 'live' || snapshot?.phase === 'reconnecting' ? snapshot.group : undefined;
   if (sheetRef.current && (sheetRef.current.owner !== owner || sheetRef.current.groupId !== group?.id || sheetRef.current.viewer !== group?.you.memberId)) sheetRef.current = undefined;
   const currentSheet = sheet && sheetRef.current === sheet ? sheet : undefined;
@@ -90,6 +90,6 @@ export function useTVGroupPill({onHost, onSheetChange}: {onHost?: (host: number 
       if (!stillOurs()) closeSheet(opening);
     }, () => {});
   };
-  return {group, joined, pill, pillState, statusColor, memberState, rowNames, you, canClaim, sheetOpen: currentSheet !== undefined,
+  return {group, joined, pill, claimButton, pillState, statusColor, memberState, rowNames, you, canClaim, sheetOpen: currentSheet !== undefined,
     openSheet, closeSheet: () => closeSheet(currentSheet), makeHost: (memberId: string) => makeHost(memberId, currentSheet)};
 }

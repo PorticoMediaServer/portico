@@ -7,6 +7,7 @@ import {codecName} from '../../../../../packages/client-core/src/presentation/pl
 import type {PlaybackInfoWords} from '../../../../../packages/client-core/src/playback-info-projection';
 import type {NativePlaybackReadLifetime} from '../../platform/playback/types';
 import {Button} from '../controls';
+import {useTVPanelInteractive} from '../overlays/TVPanelMotion';
 import {PlaybackInfoComparison} from './PlaybackInfo';
 import {useTheme} from '../theme';
 import type {NativeWatchHostContext} from '../../pages/shared/player/useWatchHost';
@@ -51,7 +52,7 @@ export function NativePlaybackInfoPanel({context, read, renderError}: {
   context: NativeWatchHostContext; read: NativePlaybackInfoReader;
   renderError: (error: unknown, retry: () => void) => React.ReactNode;
 }) {
-  const theme = useTheme(), latest = useRef(context), retryTarget = useRef<View>(null); latest.current = context;
+  const theme = useTheme(), panelInteractive = useTVPanelInteractive(), latest = useRef(context), retryTarget = useRef<View>(null); latest.current = context;
   const [retry, setRetry] = useState(0), [result, setResult] = useState<{identity: string; runtime: NativeWatchHostContext['runtime']; value?: NativePlaybackInfo; error?: unknown}>();
   // The host remembers a panel's offset only for that panel and its fence; take it
   // once, when this panel opens, and let its own content apply it after layout.
@@ -79,14 +80,14 @@ export function NativePlaybackInfoPanel({context, read, renderError}: {
     return () => {clearTimeout(deadline); abort.abort();};
   }, [identity, runtime, read, retry]);
   useEffect(() => {
-    if (theme.isTV && result?.identity === identity && result.runtime === runtime && result.error === undefined && !result.value?.comparison
+    if (theme.isTV && panelInteractive && result?.identity === identity && result.runtime === runtime && result.error === undefined && !result.value?.comparison
       && latest.current.state.panel === 'playback-info' && sameFence(latest.current.state.fence, latest.current.fence) && latest.current.panelCurrent()) retryTarget.current?.requestTVFocus?.();
-  }, [theme.isTV, result, identity, runtime]);
+  }, [theme.isTV, panelInteractive, result, identity, runtime]);
   if (!result || result.identity !== identity || result.runtime !== runtime) return <Quiet><ActivityIndicator accessibilityLabel={t('player.opt.info')}/></Quiet>;
   if (result.error !== undefined) return <>{renderError(result.error, () => setRetry(value => value + 1))}</>;
   const comparison = result.value?.comparison;
   if (!comparison) return <View style={{gap: 12}}><Text style={[theme.type.body, {color: theme.colors.textSecondary}]}>{t('next.watch.info.unavailable')}</Text>
-    <Button ref={retryTarget} focusId="watch-info-retry" testID="watch-info-retry" variant="glass" onPress={() => setRetry(value => value + 1)}>{t('action.tryAgain')}</Button></View>;
+    <Button ref={retryTarget} focusId="watch-info-retry" testID="watch-info-retry" preferredFocus={theme.isTV && panelInteractive} variant="glass" onPress={() => setRetry(value => value + 1)}>{t('action.tryAgain')}</Button></View>;
   const entry = context.source.entry;
   return <PlaybackInfoComparison comparison={comparison} title={theme.isTV && entry ? entry.displayTitle ?? entry.title : undefined} restoreOffset={restoreOffset}
     canRestore={() => latest.current.state.panel === 'playback-info' && sameFence(latest.current.state.fence, latest.current.fence)} onScroll={offset => latest.current.rememberPanel(offset)}/>;

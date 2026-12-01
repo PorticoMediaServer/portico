@@ -49,7 +49,7 @@ export async function tvKitOverlays(kit, {wait = 60} = {}) {
     '../../platform/native-blur': {glassRecipe: () => ({nativeBlur: false}), BlurView: none}, './anchored-menu-geometry': {rightEndMenuRect: () => ({x: 0, y: 0, width: 300, height: 300})},
     '../browse/touch-menu-geometry': {touchMenuRect: () => undefined}});
   const panels = await screenModule(src('kit/overlays/TVPanelMotion.tsx'), {react, 'react-native': native, 'react-native-reanimated': animated,
-    '../useMotion': motion, './native-dismissal': dismissal});
+    '../useMotion': motion, './native-dismissal': dismissal, './OverlayPaintContext': paint});
   const guideParts = await screenModule(src('kit/live/MiniGuide.tsx'), {react, 'react-native': native, '../../../../../packages/i18n/src': i18n,
     '../../../../../packages/client-core/src/presentation/kit-model/index': {channelTint: () => '#123'}, '../controls': {Focusable, Button},
     '../artwork/Artwork': {Artwork: none}, '../Icon': {Icon: none}, '../theme': themed});

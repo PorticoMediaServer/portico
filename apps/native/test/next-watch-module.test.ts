@@ -27,7 +27,7 @@ const infoPanel = await screenModule(new URL('../src-next/kit/player/PlaybackInf
   '../../../../../packages/i18n/src': {defaultI18n}, '../../../../../packages/player-core/src': {sameFence},
   '../../../../../packages/client-core/src/video-track-labels': {videoTrackWords},
   '../../../../../packages/client-core/src/presentation/playback-info': {codecName},
-  '../controls': {Button: 'Button', Focusable: 'Focusable'}, '../theme': {nativeType: (value: unknown) => value, useTheme: () => ({})},
+  '../controls': {Button: 'Button', Focusable: 'Focusable'}, '../overlays/TVPanelMotion': {useTVPanelInteractive: () => true}, '../theme': {nativeType: (value: unknown) => value, useTheme: () => ({})},
   './PlaybackInfo': {PlaybackInfoComparison: 'PlaybackInfoComparison'}, '../../screens/watch/playback-info': {lossSentence},
 });
 const menuCalls: any[][] = [];

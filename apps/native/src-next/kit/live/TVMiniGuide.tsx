@@ -80,17 +80,18 @@ function MiniGuideSurface(props: NativeMiniGuideProps & {open: boolean; onExited
     return () => {completion.cancel(ticket); cancelAnimation(opacity);};
   }, [open, motion, opacity, exited, completion]);
   const fade = useAnimatedStyle(() => ({opacity: opacity.value}));
+  // Cross-source channels can share an id, so a row is named by kind, source and id.
+  const rowKey = (row: NativeMiniGuideRow) => `${row.channel.kind}/${row.channel.sourceId ?? ''}/${row.channel.id}`;
   // The frame's own limit; supplied rows are never stretched to fill it.
   const rows = props.rows.slice(0, 5);
   const tuneable = (row: NativeMiniGuideRow) => row.channel.tuneAvailable;
   const watching = rows.findIndex(row => row.watching && tuneable(row));
   const entry = watching >= 0 ? watching : rows.findIndex(tuneable);
+  const entryId = entry >= 0 ? `tv-mini-guide-${rowKey(rows[entry]!)}` : 'tv-mini-guide-all';
   const first = useRef<View>(null);
-  useOverlayLifecycle(theme.isTV && props.open, true, () => props.onClose(), first, undefined, 0, 'tv-mini-guide', false);
+  const layer = useOverlayLifecycle(theme.isTV && props.open, true, () => props.onClose(), first, undefined, 0, 'tv-mini-guide', false);
   if (!theme.isTV) return null;
   const canvas = shellLayout(window.width, window.height, true), glass = glassRecipe(), radius = 24;
-  // Cross-source channels can share an id, so a row is named by kind, source and id.
-  const rowKey = (row: NativeMiniGuideRow) => `${row.channel.kind}/${row.channel.sourceId ?? ''}/${row.channel.id}`;
   const progress = (row: NativeMiniGuideRow): number | undefined => {
     const start = row.now?.start, end = row.now?.end;
     if (!Number.isFinite(props.now) || typeof start !== 'number' || typeof end !== 'number' || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) return undefined;
@@ -106,14 +107,14 @@ function MiniGuideSurface(props: NativeMiniGuideProps & {open: boolean; onExited
             {glass.nativeBlur && <BlurView style={StyleSheet.absoluteFill} blurType="dark" blurAmount={30} reducedTransparencyFallbackColor={theme.colors.ink}/>}
             <View style={[StyleSheet.absoluteFill, {backgroundColor: 'rgba(11,23,32,.86)'}]}/>
           </View>
-          <FocusBoundary modal testID="tv-mini-guide" style={{padding: 18}}>
+          <FocusBoundary modal testID="tv-mini-guide" layer={layer} entry={entryId} entryPolicy="entry" style={{padding: 18}}>
             <MiniGuideHead/>
             {!!props.error && <View style={{paddingHorizontal: 12, paddingBottom: 12}}>{props.error}</View>}
             {props.loading && <Text style={[theme.type.tvMiniGuideNote, {color: theme.colors.textTertiary, paddingHorizontal: 12, paddingBottom: 12}]}>{t('next.browse.native.markAllPreparing')}</Text>}
             {rows.map((row, index) => <MiniGuideRow key={rowKey(row)} ref={index === entry ? first : undefined} id={rowKey(row)} channel={row.channel} title={row.now?.title ?? (props.loading ? '' : undefined)} progress={progress(row)}
               logo={row.channel.logoUrl ? props.artwork?.(row.channel.logoUrl) : undefined} next={row.next && {title: row.next.title, at: clock(row.next.start, locale, props.timezone)}}
               watching={row.watching} preferredFocus={props.open && index === entry} disabled={!props.open || !!props.busy || !tuneable(row)} onPress={() => props.onSelect(row.channel)}/>)}
-            <MiniGuideAll ref={entry < 0 ? first : undefined} disabled={!props.open || !!props.busy} onPress={props.onFullGuide}/>
+            <MiniGuideAll ref={entry < 0 ? first : undefined} preferredFocus={props.open && entry < 0} disabled={!props.open || !!props.busy} onPress={props.onFullGuide}/>
           </FocusBoundary>
         </View>
       </View>

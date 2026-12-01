@@ -9,6 +9,7 @@ import {Artwork} from '../artwork';
 import {Button, Focusable} from '../controls';
 import {FocusRegion} from '../focus';
 import {Dialog} from '../overlays';
+import {OverlayLayer} from '../overlays/OverlayHost';
 import {PanelBackground} from '../overlays/surface';
 import {Icon, type IconName} from '../Icon';
 import {textLines} from '../theme';
@@ -25,10 +26,16 @@ export type WatchPanelsViewProps = Pick<NativeWatchPanelsProps, 'context' | 'opt
 
 /** The real Options/Audio/Subtitles/Quality/Speed/Chapters renderer. The host positions it inside its accepted pane/canvas.
  * It owns no Surface or engine; its state and commands are `useWatchPanels`'. */
-export function WatchPanelsView({context, options, playback, names, copy, renderError, playbackInfo, episodes, subtitleControls, sleep, style, source, fence, state, theme, t, panelInteractive, tablet, choices, first, scroll, busy, reportCancel, pending, subtitleSearching, setSubtitleSearching, subtitleReasonText, setSubtitleReasonText, reportAsk, reportBusy, reportFailure, reportSent, reportCurrent, closeReport, openReport, sendReport, current, back, run}: WatchPanelsViewProps) {
+export function WatchPanelsView({context, options, playback, names, copy, renderError, playbackInfo, episodes, subtitleControls, sleep, style, source, fence, state, theme, t, panelInteractive, overlayLayer, lockEntryTarget, tablet, choices, first, scroll, busy, reportCancel, pending, subtitleSearching, setSubtitleSearching, subtitleReasonText, setSubtitleReasonText, reportAsk, reportBusy, reportFailure, reportSent, reportCurrent, closeReport, openReport, sendReport, current, back, run}: WatchPanelsViewProps) {
   if (!state.panel || !sameFence(state.fence, fence)) return null;
-  if (state.panel === 'episodes') return <FocusRegion ref={first} id="watch-panel" hold orientation="vertical" entryRegion="watch-episodes" enabled={panelInteractive} style={{flex: 1}}>{episodes?.(context)}</FocusRegion>;
-  const ready = choices.phase === 'ready' && sameFence(choices.fence, fence) ? choices.options : undefined;
+  if (state.panel === 'episodes') {
+    const episodesRegion = <FocusRegion ref={first} id="watch-panel" hold orientation="vertical" entryRegion="watch-episodes" entryPolicy="entry" enabled={panelInteractive} style={{flex: 1}}>{episodes?.(context)}</FocusRegion>;
+    return overlayLayer ? <OverlayLayer.Provider value={overlayLayer}>{episodesRegion}</OverlayLayer.Provider> : episodesRegion;
+  }
+  const sourceOptions = fence.kind === 'queue' && source.options && source.options.itemId === fence.itemId
+    && source.options.versions.some(version => version.id === fence.sourceId) ? source.options : undefined;
+  const ready = choices.phase === 'ready' && sameFence(choices.fence, fence) ? choices.options
+    : choices.phase !== 'failed' ? sourceOptions : undefined;
   const onlineSubtitles = fence.kind === 'queue' ? source.subtitles : undefined;
   const subtitlePlan = onlineSubtitles?.plan, subtitleProvider = onlineSubtitles?.provider, subtitleCandidates = onlineSubtitles?.candidates ?? [];
   const subtitleDiscovered = subtitlePlan ? subtitlePlan.discovered.filter(track => !subtitlePlan.resources.some(resource => resource.discoveryId === track.id && resource.enabled)) : [];
@@ -67,7 +74,48 @@ export function WatchPanelsView({context, options, playback, names, copy, render
   const labels: Record<Exclude<NativeWatchPanel, 'episodes'>, string> = {options: t('player.opt.menu'), audio: t('title.audio'), subtitles: t('player.opt.subtitles'),
     quality: t('player.opt.quality'), speed: t('player.opt.speed'), sleep: t('player.opt.sleepTimer'), style: t('player.opt.subtitleStyle'),
     chapters: t('player.opt.chapters'), 'up-next': t('player.post.upNext'), 'playback-info': t('player.opt.info')};
-  const chooseRow = <T,>(row: NativeWatchChoiceRow<T>, action: (value: T) => Promise<void>, preferred: boolean) => <Focusable key={row.id} ref={preferred ? first : undefined}
+  const renderedOptions: NativeWatchPanel[] = ['subtitles', ...(style?.fields.length && theme.isTV ? ['style' as const] : []), 'audio', ...(fence.kind !== 'local' ? ['quality' as const] : []), 'speed',
+    ...(sleep ? ['sleep' as const] : []), ...(following.length ? ['up-next' as const] : []), ...(ready?.chapters.length ? ['chapters' as const] : []), ...(playbackInfo ? ['playback-info' as const] : [])];
+  const initialOption = state.panelFocus && renderedOptions.includes(state.panelFocus) ? state.panelFocus : renderedOptions[0];
+  const preferredChoice = <T,>(values: readonly NativeWatchChoiceRow<T>[]) =>
+    values.find(value => value.selected && (theme.isTV || !value.unavailable)) ?? values[0];
+  const subtitleRows: readonly NativeWatchChoiceRow<typeof rows extends undefined ? never : NonNullable<typeof rows>['subtitles'][number]['value'] | null>[] | undefined = rows
+    ? [{id: 'subtitle-off', primary: t('player.opt.off'), selected: selected.subtitlesOff, value: null}, ...rows.subtitles] : undefined;
+  const speedRows = state.panel === 'speed' ? source.supportedRates.map(rate => ({id: String(rate), primary: rateLabel(rate), selected: source.effectiveRate === rate, value: rate})) : undefined;
+  const sleepRows = state.panel === 'sleep' ? [null, 15, 30, 45, 60, 90].map(minutes => ({
+    id: minutes === null ? 'off' : String(minutes), primary: minutes === null ? t('player.opt.off') : t('player.opt.minutes', {count: minutes}),
+    selected: minutes === null ? sleep?.minutes == null : sleep?.minutes === minutes, value: minutes})) : undefined;
+  const chapterRows = state.panel === 'chapters' && ready ? ready.chapters.map((chapter, index) => ({
+    id: `${index}:${chapter.startMs}`, primary: chapter.title || t('player.chapter.numbered', {number: index + 1}), secondary: clockText(chapter.startMs / 1000),
+    selected: source.playback.positionSeconds * 1000 >= chapter.startMs && (!ready.chapters[index + 1] || source.playback.positionSeconds * 1000 < ready.chapters[index + 1]!.startMs), value: chapter})) : undefined;
+  const computedEntryId = ((): string | undefined => {
+    if (state.returnTarget?.regionId === 'watch-panel') return state.returnTarget.childId;
+    if (state.panel === 'options') return initialOption ? `watch-option-${initialOption}` : undefined;
+    if (state.panel === 'playback-info') return 'watch-info-picture';
+    if (state.panel === 'up-next') return following[0] ? `watch-up-next-entry-${following[0].item.entryId}` : 'watch-option-up-next';
+    if (!localTracks && choices.phase === 'failed') return state.panel === 'audio' ? 'watch-choices-retry' : undefined;
+    if (state.panel === 'style' && style?.fields.length) {
+      const field = style.fields[0]!;
+      const value = field.values.find(entry => entry.value === field.current) ?? field.values[0];
+      return value ? `watch-style-${field.key}-${value.value}` : undefined;
+    }
+    if ((!ready && !localTracks) || !rows) return undefined;
+    if (state.panel === 'audio') {const pick = preferredChoice(rows.audio); return pick ? `watch-choice-${pick.id}` : 'watch-option-audio';}
+    if (state.panel === 'subtitles' && subtitleRows) {const pick = preferredChoice(subtitleRows); return pick ? `watch-choice-${pick.id}` : 'watch-option-subtitles';}
+    if (state.panel === 'quality') {const pick = preferredChoice(rows.qualities); return pick ? `watch-choice-${pick.id}` : 'watch-option-quality';}
+    if (state.panel === 'speed' && speedRows) {const pick = preferredChoice(speedRows); return pick ? `watch-choice-${pick.id}` : 'watch-option-speed';}
+    if (state.panel === 'sleep' && sleepRows) {const pick = preferredChoice(sleepRows); return pick ? `watch-choice-${pick.id}` : 'watch-option-sleep';}
+    if (state.panel === 'chapters' && chapterRows) {const pick = preferredChoice(chapterRows); return pick ? `watch-choice-${pick.id}` : 'watch-option-chapters';}
+    return undefined;
+  })();
+  const initialEntryId = lockEntryTarget(computedEntryId);
+  const fallbackEntryId = state.panel !== 'options' && state.panel !== 'style' && state.panel !== 'playback-info' ? `watch-option-${state.panel}` : undefined;
+  const panelEntry = initialEntryId ?? fallbackEntryId;
+  const entryProps = (focusId: string) => {
+    const target = initialEntryId === focusId;
+    return {ref: target ? first : undefined, ...(theme.isTV ? {preferredFocus: panelInteractive && target} : {})};
+  };
+  const chooseRow = <T,>(row: NativeWatchChoiceRow<T>, action: (value: T) => Promise<void>) => <Focusable key={row.id} {...entryProps(`watch-choice-${row.id}`)}
     focusId={`watch-choice-${row.id}`} testID={`watch-choice-${row.id}`} focusKind="row" focusRadius={theme.isTV ? 12 : 0}
     accessibilityRole="button" accessibilityLabel={[row.primary, row.secondary, row.unavailable ? t('player.opt.unavailable') : undefined].filter(Boolean).join(', ')}
     accessibilityState={{selected: row.selected, busy: pending, disabled: pending || row.unavailable === true}} disabled={!current() || !theme.isTV && (pending || row.unavailable === true)}
@@ -84,9 +132,9 @@ export function WatchPanelsView({context, options, playback, names, copy, render
     </>}
   </Focusable>;
   const list = <T,>(values: readonly NativeWatchChoiceRow<T>[], action: (value: T) => Promise<void>) => <View style={theme.isTV ? {padding: 4, borderRadius: 14, backgroundColor: '#edf5fa0d'} : {marginHorizontal: 12, borderRadius: 14, backgroundColor: theme.colors.raisedHigh, overflow: 'hidden'}}>
-    {values.map((row, index) => chooseRow(row, action, values.some(value => value.selected && (theme.isTV || !value.unavailable)) ? row.selected && (theme.isTV || !row.unavailable) : index === 0))}
+    {values.map(row => chooseRow(row, action))}
   </View>;
-  const actionRow = (id: string, primary: string, secondary: string | undefined, onPress: () => void, disabled = false, readable = false) => <Focusable key={id} focusId={`watch-action-${id}`} testID={`watch-action-${id}`}
+  const actionRow = (id: string, primary: string, secondary: string | undefined, onPress: () => void, disabled = false, readable = false) => <Focusable key={id} {...entryProps(`watch-action-${id}`)} focusId={`watch-action-${id}`} testID={`watch-action-${id}`}
     focusKind="row" focusRadius={theme.isTV ? 12 : 0} accessibilityRole="button" accessibilityLabel={[primary, secondary].filter(Boolean).join(', ')}
     accessibilityState={{disabled: pending || disabled, busy: pending}}
     disabled={!current() || !(theme.isTV && readable) && (pending || disabled)} onPress={pending || disabled ? undefined : onPress}
@@ -168,10 +216,10 @@ export function WatchPanelsView({context, options, playback, names, copy, render
   let body: React.ReactNode = null;
   if (state.panel === 'playback-info') body = playbackInfo?.(context);
   else if (state.panel === 'up-next') body = <View style={theme.isTV ? {padding: 4, borderRadius: 14, backgroundColor: '#edf5fa0d'} : {marginHorizontal: 12, borderRadius: 14, backgroundColor: theme.colors.raisedHigh, overflow: 'hidden'}}>
-    {following.map(({item, opening}, index) => {
+    {following.map(({item, opening}) => {
       const code = item.episode ? t('next.kit.episodeCode', {season: item.episode.seasonNumber, episode: item.episode.number}) : undefined;
       const minutes = item.durationMs && item.durationMs > 0 ? t('next.kit.duration.minutes', {minutes: Math.round(item.durationMs / 60_000)}) : undefined;
-      return <Focusable key={item.entryId} ref={index === 0 ? first : undefined} focusId={`watch-up-next-entry-${item.entryId}`} testID={`watch-up-next-entry-${item.entryId}`}
+      return <Focusable key={item.entryId} {...entryProps(`watch-up-next-entry-${item.entryId}`)} focusId={`watch-up-next-entry-${item.entryId}`} testID={`watch-up-next-entry-${item.entryId}`}
         focusKind="row" focusRadius={theme.isTV ? 12 : 0} accessibilityRole="button" accessibilityLabel={[item.title, code, minutes].filter(Boolean).join(', ')}
         disabled={!current() || pending} onPress={() => {if (current()) selectUpNext(opening);}}
         style={({focused}) => ({minHeight: theme.isTV ? 72 : 64, paddingVertical: 8, paddingHorizontal: theme.isTV ? 14 : 12, flexDirection: 'row', alignItems: 'center', gap: 12,
@@ -190,12 +238,12 @@ export function WatchPanelsView({context, options, playback, names, copy, render
   else if (!localTracks && choices.phase === 'failed') body = <View style={{padding: theme.isTV ? 14 : 24, alignItems: 'center', gap: 12}}>
     <Icon name="i-audio" size={theme.isTV ? 36 : 22}/><Text style={[theme.type.bodyStrong, {color: theme.colors.text}]}>{t('player.opt.audioLoadFailed')}</Text>
     {!theme.isTV && <Text style={[theme.type.caption, {color: theme.colors.textTertiary}]}>{copy.audioContinues}</Text>}
-    <Button ref={first} focusId="watch-choices-retry" variant="glass" icon="i-restart" onPress={retry}>{t('action.tryAgain')}</Button>
+    <Button {...entryProps('watch-choices-retry')} focusId="watch-choices-retry" variant="glass" icon="i-restart" onPress={retry}>{t('action.tryAgain')}</Button>
   </View>;
   else if ((!ready && !localTracks) || !rows) body = <Quiet><ActivityIndicator accessibilityLabel={t('player.opt.loadingAudio')}/></Quiet>;
   else if (state.panel === 'audio') body = <>{list(rows.audio, track => playback.change(fence, {audioTrackId: track.id}))}{footer(names.audioFooter(source))}</>;
-  else if (state.panel === 'subtitles') body = <>
-    {list([{id: 'subtitle-off', primary: t('player.opt.off'), selected: selected.subtitlesOff, value: null}, ...rows.subtitles], track => playback.change(fence, {subtitleTrackId: track?.id ?? null}))}
+  else if (state.panel === 'subtitles' && subtitleRows) body = <>
+    {list(subtitleRows, track => playback.change(fence, {subtitleTrackId: track?.id ?? null}))}
     {(localTracks?.subtitleError || source.subtitleUnavailable) && <View style={{marginHorizontal: theme.isTV ? 14 : 18, marginVertical: 10}}>
       <Text testID="watch-subtitle-local-error" accessibilityRole="alert" style={[theme.type.body, {color: theme.colors.textSecondary}]}>{t('player.opt.unavailable')}</Text>
     </View>}
@@ -242,14 +290,12 @@ export function WatchPanelsView({context, options, playback, names, copy, render
     </View>}
   </>;
   else if (state.panel === 'quality') body = <>{list(rows.qualities, quality => playback.chooseQuality(fence, quality))}{footer(names.qualityFooter(source))}</>;
-  else if (state.panel === 'speed') body = list(source.supportedRates.map(rate => ({id: String(rate), primary: rateLabel(rate), selected: source.effectiveRate === rate, value: rate})), async rate => {playback.setRate(fence, rate);});
-  else if (state.panel === 'sleep') body = list<number | null>([null, 15, 30, 45, 60, 90].map(minutes => ({
-      id: minutes === null ? 'off' : String(minutes), primary: minutes === null ? t('player.opt.off') : t('player.opt.minutes', {count: minutes}),
-      selected: minutes === null ? sleep?.minutes == null : sleep?.minutes === minutes, value: minutes})), async minutes => {if (sleep) await sleep.set(fence, minutes);});
+  else if (state.panel === 'speed' && speedRows) body = list(speedRows, async rate => {playback.setRate(fence, rate);});
+  else if (state.panel === 'sleep' && sleepRows) body = list<number | null>(sleepRows, async minutes => {if (sleep) await sleep.set(fence, minutes);});
   else if (state.panel === 'style' && style) body = <View style={{gap: 18}}>{style.fields.map(field => <View key={field.key} style={{marginHorizontal: theme.isTV ? 0 : 12}}>
       <Text style={[shellType(theme.isTV ? 22 : 13, 700, 'normal', 0, theme.textScale), {color: theme.colors.textSecondary}]}>{field.label}</Text>
       <View style={{flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 8}}>
-        {field.values.map(value => <Focusable key={value.value} focusId={`watch-style-${field.key}-${value.value}`} testID={`watch-style-${field.key}-${value.value}`}
+        {field.values.map(value => <Focusable key={value.value} {...entryProps(`watch-style-${field.key}-${value.value}`)} focusId={`watch-style-${field.key}-${value.value}`} testID={`watch-style-${field.key}-${value.value}`}
           focusKind="row" accessibilityRole="button" accessibilityState={{selected: field.current === value.value}} disabled={!current() || pending}
           onPress={() => {if (!current() || field.current === value.value) return; void run(() => style.apply(field.key, value.value));}}
           style={({focused}) => ({minHeight: 48, paddingHorizontal: 16, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
@@ -258,13 +304,10 @@ export function WatchPanelsView({context, options, playback, names, copy, render
         </Focusable>)}
       </View>
     </View>)}</View>;
-  else if (state.panel === 'chapters' && ready) body = list(ready.chapters.map((chapter, index) => ({id: `${index}:${chapter.startMs}`, primary: chapter.title || t('player.chapter.numbered', {number: index + 1}), secondary: clockText(chapter.startMs / 1000), selected: source.playback.positionSeconds * 1000 >= chapter.startMs && (!ready.chapters[index + 1] || source.playback.positionSeconds * 1000 < ready.chapters[index + 1]!.startMs), value: chapter})), chapter => playback.seek(fence, chapter.startMs / 1000));
-  const renderedOptions: NativeWatchPanel[] = ['subtitles', ...(style?.fields.length && theme.isTV ? ['style' as const] : []), 'audio', ...(fence.kind !== 'local' ? ['quality' as const] : []), 'speed',
-    ...(sleep ? ['sleep' as const] : []), ...(following.length ? ['up-next' as const] : []), ...(ready?.chapters.length ? ['chapters' as const] : []), ...(playbackInfo ? ['playback-info' as const] : [])];
-  const initialOption = state.panelFocus && renderedOptions.includes(state.panelFocus) ? state.panelFocus : renderedOptions[0];
+  else if (state.panel === 'chapters' && chapterRows) body = list(chapterRows, chapter => playback.seek(fence, chapter.startMs / 1000));
   const option = (panel: NativeWatchPanel, icon: IconName, value?: string) => {
     const open = state.panel === panel;
-    return <Focusable key={panel} ref={state.panel === 'options' && panel === initialOption ? first : undefined}
+    return <Focusable key={panel} {...entryProps(`watch-option-${panel}`)}
       focusId={`watch-option-${panel}`} testID={`watch-option-${panel}`} focusKind="row" accessibilityRole="button" accessibilityState={{expanded: open}} onPress={() => {if (current()) context.openPanel(panel);}}
       style={({focused}) => ({minHeight: theme.isTV ? 60 : 44, paddingHorizontal: theme.isTV ? 20 : 12, flexDirection: 'row', alignItems: 'center', gap: 12,
         borderRadius: theme.isTV ? open ? 0 : 14 : 0, ...(theme.isTV && open ? {borderTopLeftRadius: 14, borderTopRightRadius: 14} : {}),
@@ -313,11 +356,7 @@ export function WatchPanelsView({context, options, playback, names, copy, render
   // foldable3d: a panel on a physical page is square to the crease and uses the
   // frame's own fill; the sheet and the floating phone panel keep the raised card.
   const paged = context.layout.panelPaged === true;
-  return <View testID="watch-panels" style={{flex: 1, backgroundColor: paged ? 'rgba(22,44,58,.98)' : theme.colors.raised, borderRadius: theme.isTV || paged ? 0 : 20, overflow: 'hidden',
-    paddingTop: theme.isTV ? 60 : paged ? 14 : 8, paddingLeft: theme.isTV ? 56 : 0, paddingRight: theme.isTV ? 96 : 0, paddingBottom: theme.isTV ? 56 : 20}}>
-    {theme.isTV && <PanelBackground/>}
-    {upright && <View pointerEvents="none" style={{height: 5, width: 36, borderRadius: 3, backgroundColor: '#9bbdce66', alignSelf: 'center', marginBottom: 10}}/>}
-    <FocusRegion id="watch-panel" hold orientation="vertical" style={{flex: 1}}>
+  const panelRegion = <FocusRegion id="watch-panel" hold orientation="vertical" entry={panelEntry} entryPolicy="entry" enabled={panelInteractive} style={{flex: 1}}>
       <View style={{flexDirection: 'row', alignItems: 'center', paddingHorizontal: theme.isTV ? 0 : 6, paddingBottom: theme.isTV ? 0 : 8}}>
         {!theme.isTV && state.panel !== 'options' && <Button focusId="watch-panel-back" variant="text" iconOnly icon="i-left" accessibilityLabel={t('player.opt.menu')} onPress={back}/>}
         <Text accessibilityRole="header" style={[shellType(theme.isTV ? 44 : upright ? 19 : 18, 800, 'normal', theme.isTV ? -.03 : -.02, theme.textScale), {color: theme.colors.text, flex: 1}]}>{theme.isTV && state.panel !== 'playback-info' ? t('player.opt.menu') : labels[state.panel]}</Text>
@@ -329,7 +368,12 @@ export function WatchPanelsView({context, options, playback, names, copy, render
       {theme.isTV && state.panel === 'playback-info' ? <View style={{flex: 1, minHeight: 0, paddingTop: 4}}>{body}</View>
         : <ScrollView ref={scroll} contentContainerStyle={{paddingTop: theme.isTV ? 4 : 0, paddingBottom: theme.isTV ? 72 : 12}} onScroll={event => {if (current()) context.rememberPanel(event.nativeEvent.contentOffset.y);}} scrollEventThrottle={32}>{body}</ScrollView>}
       {theme.isTV && <View style={{flexDirection: 'row', gap: 12, alignItems: 'center', marginTop: 14}}><Text style={[theme.type.caption, {color: theme.colors.textSecondary, borderWidth: 1, borderColor: theme.colors.textTertiary, borderRadius: 6, padding: 4}]}>{t('action.back')}</Text><Text style={[theme.type.caption, {color: theme.colors.textTertiary}]}>{t('action.close')}</Text></View>}
-    </FocusRegion>
+    </FocusRegion>;
+  return <View testID="watch-panels" style={{flex: 1, backgroundColor: paged ? 'rgba(22,44,58,.98)' : theme.colors.raised, borderRadius: theme.isTV || paged ? 0 : 20, overflow: 'hidden',
+    paddingTop: theme.isTV ? 60 : paged ? 14 : 8, paddingLeft: theme.isTV ? 56 : 0, paddingRight: theme.isTV ? 96 : 0, paddingBottom: theme.isTV ? 56 : 20}}>
+    {theme.isTV && <PanelBackground/>}
+    {upright && <View pointerEvents="none" style={{height: 5, width: 36, borderRadius: 3, backgroundColor: '#9bbdce66', alignSelf: 'center', marginBottom: 10}}/>}
+    {overlayLayer ? <OverlayLayer.Provider value={overlayLayer}>{panelRegion}</OverlayLayer.Provider> : panelRegion}
     <Dialog testID="watch-report-consent" open={reportCurrent(reportAsk)} initialFocusRef={reportCancel}
       onOpenChange={next => {if (!next && reportAsk) closeReport(reportAsk);}}
       title={t('about.report.confirmTitle', {server: context.runtime.getSnapshot().serverName ?? ''})} description={t('about.report.confirmBody')}

@@ -32,7 +32,7 @@ export function WatchHostView({surface, authority, playback, outlet, runtime, co
         width={television?.canvas.width ?? chromePane.width} height={television?.canvas.height ?? chromePane.height} compact={layout.mode === 'watch' || layout.mode === 'book'} fullWindowRequest={fullWindowRequest} tablet={!isTV && Math.min(window.width, window.height) >= 600}
         tabletop={!isTV && layout.mode === 'tabletop' && layout.episodes && layout.controls ? (layout.controls.width < window.width ? 'column' : 'stacked') : undefined}
         bar={!isTV && layout.mode === 'full-window' && window.width >= 1024}
-        tvPanelRight={television?.backdropRight} failureAction={failureAction}
+        failureAction={failureAction}
         edgeInsets={layout.mode === 'book' && layout.controls ? {right: surface.width - layout.controls.width} : undefined}/>
     </View>}
     {/* Over the picture and the controls’ gradient, below panels: "Getting ready" while the server converts the stream, or the connection
