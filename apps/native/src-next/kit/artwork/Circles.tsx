@@ -58,7 +58,7 @@ export function PersonCircle({source, covers = [], ambientCovers = [], palette, 
     <CircleBase size={size}/>
     {palette ? <PaletteWash palette={palette}/> : null}
     {samples.length ? <View style={[StyleSheet.absoluteFillObject, {left: -size * 0.25, right: -size * 0.25, top: -size * 0.25, bottom: -size * 0.25, flexDirection: 'row'}]}>
-      {samples.map((cover, i) => <View key={`${cover.cacheKey}-${i}`} style={{flex: 1}}><Artwork source={cover} visible={visible} sized={isTV} blurRadius={isTV ? undefined : 20} imageStyle={isTV ? {opacity: 0.56} : undefined}/></View>)}
+      {samples.map((cover, i) => <View key={`${cover.cacheKey}-${i}`} style={{flex: 1}}><Artwork source={cover} visible={visible} sized={isTV} shimmer={false} blurRadius={isTV ? undefined : 20} imageStyle={isTV ? {opacity: 0.56} : undefined}/></View>)}
     </View> : null}
     {/* Touch darkens the blur with this layer alone: a CSS filter (brightness) on the art left it unpainted on Android under a
         title page (the cover reported ready, nothing drew), so a single-album author showed a plain dark circle. 0.63 is the old

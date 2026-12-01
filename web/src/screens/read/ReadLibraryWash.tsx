@@ -9,5 +9,5 @@ import styles from './wash.module.css';
 export function ReadLibraryWash({covers}: {covers: readonly ArtworkSource[]}) {
   if (!covers.length) return null;
   return <div className={styles.wash} aria-hidden="true">{covers.slice(0, 3).map((cover, index) =>
-    <span key={`${cover.key}-${index}`} className={styles.frame}><Artwork source={cover} alt="" visible/></span>)}</div>;
+    <span key={`${cover.key}-${index}`} className={styles.frame}><Artwork source={cover} alt="" visible shimmer={false}/></span>)}</div>;
 }

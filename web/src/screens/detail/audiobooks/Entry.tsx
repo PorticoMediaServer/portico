@@ -177,8 +177,7 @@ function AudiobookBody({binding, onMore}: {binding: AudiobookBindings; onMore?: 
   const title = entity.displayTitle ?? entity.title;
   const coverNode = author ? <PersonCircle width="100%" height="100%" initialsSize={phone ? 44 : 80} alt={entity.title}
       covers={cover ? [binding.context.artwork.foreground(cover, 464, 1)].filter(source => !!source) as ArtworkSource[] : []} initials={nameInitials(entity.title)}/>
-    : cover ? <Artwork source={binding.context.artwork.foreground(cover, 464, 1)} alt="" />
-    : <GeneratedCover title={entity.title} author={entity.author} glyph={Array.from(entity.title.trim())[0] ?? ''} tint={generatedCoverTint(entity.title)}/>;
+    : <Artwork source={cover ? binding.context.artwork.foreground(cover, 464, 1) : undefined} alt="" fallback={<GeneratedCover title={entity.title} author={entity.author} glyph={Array.from(entity.title.trim())[0] ?? ''} tint={generatedCoverTint(entity.title)}/>}/>;
   const openSeries = () => run(() => series && (filters.series && seriesTarget ? binding.openSeries(page, series, seriesTarget.name) : open(series)));
   const kicker = book ? series ? {label: series.title, ...(seriesTarget?.position ? {detail: t('title.bookInSeries', {number: seriesTarget.position})} : {}), onPress: openSeries} : undefined
     : {label: t(author ? 'filter.field.author' : 'library.tab.series')};

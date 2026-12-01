@@ -165,7 +165,7 @@ export function AmbientArt({source, sources, foreground, palette, treatment = 'h
   // ambient-v1 is already blurred by the server. Android TV never runs a live blur filter.
   const allowLiveBlur = !theme.isTV;
   const sharp = <Reanimated.View style={[StyleSheet.absoluteFillObject, foregroundStyle]}>
-    <Artwork source={foreground} visible={visible} priority={priority} arrivalDurationMs={arrivalDurationMs} position={position ?? (desktop && treatment === 'title' ? {x: 0.3, y: 0.25} : {x: phone ? 0.38 : 0.5, y: 0.3})}
+    <Artwork source={foreground} visible={visible} priority={priority} arrivalDurationMs={arrivalDurationMs} shimmer={false} position={position ?? (desktop && treatment === 'title' ? {x: 0.3, y: 0.25} : {x: phone ? 0.38 : 0.5, y: 0.3})}
       onReady={onReady} onError={onError} onStatusChange={onStatusChange}/>
   </Reanimated.View>;
   const fallback = <>
@@ -183,7 +183,7 @@ export function AmbientArt({source, sources, foreground, palette, treatment = 'h
       height: person ? '140%' : music ? '150%' : cover ? '160%' : wash ? '130%' : '124%',
       opacity: index === 1 && wash ? 0.34 : alpha,
     }]}>
-      <Artwork source={ambient} visible={visible} sized priority={priority} arrivalDurationMs={arrivalDurationMs} onReady={decoded => {
+      <Artwork source={ambient} visible={visible} sized priority={priority} arrivalDurationMs={arrivalDurationMs} shimmer={false} onReady={decoded => {
         if (index === 0) {
           fallbackOpacity.stopAnimation();
           Animated.timing(fallbackOpacity, {toValue: 0, duration: artworkArrivalDuration(arrivalDurationMs, theme.motion.standard, reduce, false), useNativeDriver: true}).start();

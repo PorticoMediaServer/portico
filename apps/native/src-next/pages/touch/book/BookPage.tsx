@@ -18,7 +18,7 @@ export function BookPage(props: BookPageProps) {
     topAction={{icon: 'i-more', label: t('card.more', {title: view.title}), onPress: view.more, testID: 'book-more'}}
     art={<AmbientArt treatment="page" source={view.glow}/>}
     cover={{shape: 'square', node: size => <Artwork source={view.cover} width={size} height={size} priority
-      fallback={view.cover ? undefined : missingArt({title: view.title, author: view.author, shape: 'square', width: size, height: size})}/>}}
+      fallback={missingArt({title: view.title, author: view.author, shape: 'square', width: size, height: size})}/>}}
     kicker={view.kicker} title={view.title} byline={view.byline} metadata={<HeroMetadata facts={view.facts}/>}
     primary={{icon: 'i-play', label: view.primary.label, progress: view.primary.progress, remaining: view.primary.remaining, onPress: view.primary.onPress, testID: 'book-resume'}}
     actions={[{icon: 'i-check', label: t('title.markFinished'), active: view.finished.active, onPress: view.finished.onPress, testID: 'book-finished'},

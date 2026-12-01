@@ -17,7 +17,7 @@ export function AuthorSeriesPage(props: AuthorSeriesPageProps) {
     art={<AmbientArt treatment="cover" source={view.glow}/>}
     cover={view.series
       ? {shape: 'square', node: size => <Artwork source={view.cover} width={size} height={size} priority
-        fallback={view.cover ? undefined : missingArt({title: view.title, shape: 'square', width: size, height: size})}/>}
+        fallback={missingArt({title: view.title, shape: 'square', width: size, height: size})}/>}
       : {shape: 'circle', node: size => <PersonCircle size={size} initials={view.initials} ambientCovers={view.ambientCovers} alt={view.title} visible/>}}
     kicker={{label: view.kicker, accent: true}} title={view.title} byline={view.byline} metadata={<HeroMetadata facts={view.facts}/>}
     primary={{icon: 'i-play', label: view.primary.label, disabled: view.primary.disabled, onPress: view.primary.onPress, testID: 'audiobook-collection-resume'}}

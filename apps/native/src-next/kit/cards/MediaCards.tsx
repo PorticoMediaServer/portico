@@ -62,10 +62,11 @@ function useBadgeClearance(isNew: boolean | undefined) {
   return [isNew && bottom > 0 ? bottom + t.spec.card.badge.inset[t.column] / 2 : 0, setBottom] as const;
 }
 
-/** A card with no picture served draws its generated cover (mock.html "No artwork"), unless the surface chose its own
- * fallback (null keeps the frame plain). A card that has a picture draws nothing under it. */
+/** A card with no picture served (or whose picture fails to load) draws its generated cover (mock.html "No artwork"),
+ * unless the surface chose its own fallback (null keeps the frame plain). While a picture loads, Artwork draws only
+ * its loading shimmer, never the fallback. */
 function fallbackFor(props: Media & {title: string}, shape: MissingArtShape, width: number, height: number): ReactNode {
-  return props.artworkFallback !== undefined || props.artwork ? props.artworkFallback : missingArt({title: props.title, shape, width, height});
+  return props.artworkFallback !== undefined ? props.artworkFallback : missingArt({title: props.title, shape, width, height});
 }
 
 function Portrait({kind = 'poster', next, titleLines: suppliedLines, ...props}: PosterCardProps & {kind?: 'poster' | 'book' | 'periodical' | 'newspaper'; next?: boolean}) {
@@ -83,7 +84,7 @@ function Portrait({kind = 'poster', next, titleLines: suppliedLines, ...props}: 
   return <Frame {...props} width={width} overlay={state => <Overlays props={props} hovered={state.hovered} holding={state.holding} height={height} />}>
     {state => <>
       <ArtFrame height={height} focused={state.focused} hovered={state.hovered} holding={state.holding} selected={props.selection?.selected || next}>
-        {whole && <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, {borderRadius: t.radii.artwork, overflow: 'hidden'}]}><Artwork source={art} alt="" blurRadius={18} brightness={.72} style={StyleSheet.absoluteFillObject}/></View>}
+        {whole && <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, {borderRadius: t.radii.artwork, overflow: 'hidden'}]}><Artwork source={art} alt="" blurRadius={18} brightness={.72} shimmer={false} style={StyleSheet.absoluteFillObject}/></View>}
         <GeneratedCoverClearance.Provider value={clearance}>
           <MediaArt {...props.artworkProps} fit={whole ? 'contain' : props.artworkProps?.fit} style={whole ? {backgroundColor: 'transparent'} : undefined} onSize={art ? size => setNatural({key: art.cacheKey, aspect: size.width / size.height}) : undefined} visible={props.visible ?? props.artworkProps?.visible} priority={props.priority ?? props.artworkProps?.priority} source={props.artwork} fallback={whole ? undefined : fallbackFor(props, kind, width, height)} kind={kind} width={width} height={height} />
         </GeneratedCoverClearance.Provider>

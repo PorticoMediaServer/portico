@@ -29,7 +29,7 @@ export function LibraryCard({entry, family, width, wide = false, placeholderHeig
     return renderCard(SquareCard, {focusId, disabled,
       title: defaultI18n.t('music.radioNamed', {name: entry.title}), width, titleLines: 2, onCaptionLayout,
       caption: [{id: 'radio', role: 'value' as const, text: defaultI18n.t('music.radio')}], artwork,
-      artworkFallback: artwork ? undefined : <GeneratedArt glyph={Array.from(entry.title.trim())[0] ?? ''}
+      artworkFallback: <GeneratedArt glyph={Array.from(entry.title.trim())[0] ?? ''}
         palette={generatedCoverTint(entry.title)} width={width} height={width}/>,
       onNavigate: () => actions.play(entry), onFocus, onBlur});
   }

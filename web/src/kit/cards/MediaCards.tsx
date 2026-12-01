@@ -1,20 +1,14 @@
-import {useCallback, useRef, useState, type ReactNode, type CSSProperties} from 'react';
+import {useRef, type ReactNode, type CSSProperties} from 'react';
 import {defaultI18n} from '@i18n';
 import {Icon} from '../Icon';
 import type {FactPart} from '@portico/client-core/kit-model';
-import {Artwork, AmbientArt, CircleArt, PersonCircle, GeneratedCover, CoverMosaic, useCoverAspect, wholeCoverBox, type AmbientArtTreatment, type ArtworkSource, type ArtworkStatus} from '../artwork';
+import {Artwork, AmbientArt, CircleArt, PersonCircle, GeneratedCover, CoverMosaic, useCoverAspect, wholeCoverBox, type AmbientArtTreatment, type ArtworkSource} from '../artwork';
 import {CardBadges, CardCaption, CardFrame, Facts, Progress, cx} from './CardFrame';
 import type {MediaCardProps} from './types';
 import styles from './cards.module.css';
 
-export function CardArtwork({artwork, fallback, position, visible, arrivalDurationMs, onReady, fit}: Pick<MediaCardProps, 'artwork' | 'fallback' | 'position' | 'visible' | 'arrivalDurationMs'> & {onReady?: (source: ArtworkSource) => void; fit?: 'cover' | 'contain'}) {
-  const [read, setRead] = useState<{key?: string; status: ArtworkStatus}>({status: artwork ? 'loading' : 'empty'});
-  const key = artwork?.key;
-  const onStatusChange = useCallback((status: ArtworkStatus) => setRead(previous => previous.key === key && previous.status === status ? previous : {key, status}), [key]);
-  // J-25: while an image loads or waits for its retry, a card with placeholder art (the generated cover)
-  // shows it instead of a blank tile; only a card without one draws the loading surface.
-  const loading = !!artwork && (read.key !== key || read.status === 'loading');
-  return <Artwork source={artwork} visible={visible} arrivalDurationMs={arrivalDurationMs} alt="" fit={fit} position={position} onStatusChange={onStatusChange} onReady={onReady} fallback={loading && fallback == null ? <span className={styles.loadingArt} /> : fallback} />;
+export function CardArtwork({artwork, fallback, position, visible, arrivalDurationMs, onReady, fit, shimmer}: Pick<MediaCardProps, 'artwork' | 'fallback' | 'position' | 'visible' | 'arrivalDurationMs'> & {onReady?: (source: ArtworkSource) => void; fit?: 'cover' | 'contain'; shimmer?: boolean}) {
+  return <Artwork source={artwork} visible={visible} arrivalDurationMs={arrivalDurationMs} alt="" fit={fit} position={position} onReady={onReady} fallback={fallback} shimmer={shimmer} />;
 }
 
 /** Art within this share of the 2:3 slot's shape is a poster and fills it as before. */
@@ -24,7 +18,7 @@ export function PosterCard({titleLines, progressPlacement = 'edge', ...props}: M
   // Real art is never cut (owner): art of another shape than the slot (an audiobook's square cover in a mixed row) is drawn
   // whole and centred over its own blurred wash: the server's ambient for the item when the card has it, else the art itself.
   const whole = cover.aspect !== undefined && Math.abs(cover.aspect / posterShape - 1) > sameShape;
-  return <CardFrame {...props} artworkRef={artworkRef} playIconSize={20} className={cx(progressPlacement === 'inset' && styles.insetProgress, props.className)} kind="poster"><span ref={artworkRef} className={styles.art}><CardArtwork {...props} fit={whole ? 'contain' : 'cover'} onReady={cover.onReady} />{whole && <span className={styles.artWash} aria-hidden="true"><Artwork source={props.ambient ?? props.artwork} alt="" /></span>}<CardBadges watched={props.watched} isNew={props.isNew} progress={props.model.progress} /></span><CardCaption model={props.model} extraCaption={props.extraCaption} textPresentation={props.textPresentation} titleLines={titleLines} /></CardFrame>;
+  return <CardFrame {...props} artworkRef={artworkRef} playIconSize={20} className={cx(progressPlacement === 'inset' && styles.insetProgress, props.className)} kind="poster"><span ref={artworkRef} className={styles.art}><CardArtwork {...props} fit={whole ? 'contain' : 'cover'} onReady={cover.onReady} />{whole && <span className={styles.artWash} aria-hidden="true"><Artwork source={props.ambient ?? props.artwork} alt="" shimmer={false} /></span>}<CardBadges watched={props.watched} isNew={props.isNew} progress={props.model.progress} /></span><CardCaption model={props.model} extraCaption={props.extraCaption} textPresentation={props.textPresentation} titleLines={titleLines} /></CardFrame>;
 }
 
 export function WideCard(props: MediaCardProps) {

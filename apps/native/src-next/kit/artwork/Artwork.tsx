@@ -1,12 +1,12 @@
 import React, {createContext, useContext, useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {Animated, Image, PixelRatio, StyleSheet, View, type LayoutChangeEvent} from 'react-native';
+import {Animated, Easing, Image, PixelRatio, StyleSheet, View, type LayoutChangeEvent} from 'react-native';
 import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import {sizedUri, useArtworkPlacement, useArtworkSlot} from '../../platform/ArtworkPipeline';
 import {artworkArrivalScreen, type createArtworkArrivals} from '../../platform/artwork-arrival';
 import {useTheme} from '../theme';
-import {useReducedMotion} from '../useMotion';
+import {useLiteEffects, useReducedMotion} from '../useMotion';
 import {artworkDescriptor} from '../../../../../packages/client-core/src/artwork/index';
-import {artworkArrivalDuration, artworkAttemptSource, artworkFrame} from './model';
+import {artworkArrivalDuration, artworkAttemptSource, artworkFrame, artworkPlaceholderState} from './model';
 import type {ArtworkProps, ArtworkSource} from './types';
 import {Picture} from './Picture';
 
@@ -15,7 +15,49 @@ type ScheduledProps = ArtworkProps & {source: ArtworkSource; boxWidth: number; b
  * reduced motion and cached art keep their own timing. */
 export const ArtworkArrivalContext = createContext<number | undefined>(undefined);
 
-function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resizeMode, position, zoom = 1, saturation = 1, brightness = 1, blurRadius, filter, priority = false, arrivalDurationMs, sized = false, imageStyle, imageOverlay, onReady, onLoad, onSize, onError, onStatusChange}: ScheduledProps) {
+/** Lightweight native-driver skeleton shimmer while a real artwork URL is loading.
+ *  Falls back to a calm static raised surface under reduced motion or the lite hardware tier. */
+export function ArtworkShimmer({width, animate, testID}: {width: number; animate: boolean; testID?: string}) {
+  const {colors} = useTheme();
+  const progress = useRef(new Animated.Value(0)).current;
+  const bandWidth = Math.max(48, Math.round(width * 0.65));
+  useEffect(() => {
+    if (!animate || width <= 0) {
+      progress.stopAnimation();
+      progress.setValue(0);
+      return;
+    }
+    progress.setValue(0);
+    const easing = typeof Easing.inOut === 'function' && typeof Easing.ease === 'function' ? Easing.inOut(Easing.ease) : Easing.linear;
+    const sweep = Animated.timing(progress, {toValue: 1, duration: 1350, easing, useNativeDriver: true});
+    const cycle = typeof Animated.sequence === 'function' && typeof Animated.delay === 'function'
+      ? Animated.sequence([sweep, Animated.delay(250)])
+      : sweep;
+    const loop = typeof Animated.loop === 'function' ? Animated.loop(cycle) : cycle;
+    loop.start();
+    return () => {
+      loop.stop?.();
+      progress.stopAnimation();
+    };
+  }, [animate, width, progress]);
+  const translateX = typeof progress.interpolate === 'function'
+    ? progress.interpolate({inputRange: [0, 1], outputRange: [-bandWidth, width + bandWidth]})
+    : 0;
+  return <View testID={testID} pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+    style={[StyleSheet.absoluteFillObject, {backgroundColor: colors.raised, overflow: 'hidden'}]}>
+    {animate && width > 0 ? <Animated.View pointerEvents="none" style={{position: 'absolute', top: -24, bottom: -24, left: 0, width: bandWidth, transform: [{translateX}]}}>
+      <View pointerEvents="none" style={{flex: 1, flexDirection: 'row', transform: [{skewX: '-16deg'}]}}>
+        <View style={{flex: 1, backgroundColor: colors.raisedBright, opacity: 0.08}}/>
+        <View style={{flex: 1, backgroundColor: colors.raisedBright, opacity: 0.22}}/>
+        <View style={{flex: 1.4, backgroundColor: colors.raisedBright, opacity: 0.42}}/>
+        <View style={{flex: 1, backgroundColor: colors.raisedBright, opacity: 0.22}}/>
+        <View style={{flex: 1, backgroundColor: colors.raisedBright, opacity: 0.08}}/>
+      </View>
+    </Animated.View> : null}
+  </View>;
+}
+
+function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resizeMode, position, zoom = 1, saturation = 1, brightness = 1, blurRadius, filter, priority = false, arrivalDurationMs, sized = false, imageStyle, imageOverlay, fallback, shimmer = true, testID, onReady, onLoad, onSize, onError, onStatusChange}: ScheduledProps) {
   const placement = useArtworkPlacement();
   // The request URL is chosen before anything is keyed on it: two boxes that need different
   // slots of one picture are two images, and one slot is one image wherever it appears.
@@ -23,12 +65,14 @@ function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resize
   const uri = sized ? source.uri : sizedUri(source.uri, boxWidth, boxHeight, scale, (resizeMode ?? fit) === 'contain' ? 'contain' : 'cover', zoom);
   const slot = useArtworkSlot(uri === source.uri ? source.cacheKey : JSON.stringify([source.cacheKey, uri]), placement, priority);
   const reduced = useReducedMotion();
+  const lite = useLiteEffects();
   const theme = useTheme();
   const surfaceArrival = useContext(ArtworkArrivalContext), arrivalMs = arrivalDurationMs ?? surfaceArrival;
   const arrivalMotion = useRef({arrivalDurationMs: arrivalMs, standard: theme.motion.standard, reduced});
   arrivalMotion.current = {arrivalDurationMs: arrivalMs, standard: theme.motion.standard, reduced};
   const [decoded, setDecoded] = useState(false);
   const [admitted, setAdmitted] = useState(slot.cached);
+  const [settled, setSettled] = useState(slot.cached);
   const cachedAtMount = useRef(slot.cached).current;
   const arrivalQueue = useRef(artworkArrivalScreen()).current;
   const arrival = useRef<ReturnType<ReturnType<typeof createArtworkArrivals>['register']> | undefined>(undefined);
@@ -49,6 +93,7 @@ function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resize
   useEffect(() => {
     if (!slot.active || slot.recovering && status !== 'ready') {
       setDecoded(false);
+      setSettled(false);
       opacity.stopAnimation();
       opacity.setValue(0);
     }
@@ -92,34 +137,50 @@ function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resize
       callbacks.current.onLoad?.(source);
       opacity.stopAnimation();
       const policy = arrivalMotion.current;
-      Animated.timing(opacity, {toValue: 1, duration: artworkArrivalDuration(policy.arrivalDurationMs, policy.standard, policy.reduced, cachedAtMount), useNativeDriver: true}).start();
+      const duration = artworkArrivalDuration(policy.arrivalDurationMs, policy.standard, policy.reduced, cachedAtMount);
+      if (duration === 0) {
+        opacity.setValue(1);
+        setSettled(true);
+      } else {
+        Animated.timing(opacity, {toValue: 1, duration, useNativeDriver: true}).start((result?: {finished?: boolean}) => {
+          if ((result?.finished ?? true) && live.current && currentAttempt.current === attemptIdentity) setSettled(true);
+        });
+      }
     };
     if (arrival.current) arrival.current.ready(reveal); else reveal();
   };
-  return slot.active ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFillObject, {opacity, filter: filter ?? (saturation !== 1 || brightness !== 1 ? [{saturate: saturation}, {brightness}] : undefined)}]}>
-    <Picture key={requestAttempt} source={artworkAttemptSource(source, uri, requestAttempt, sized ? undefined : {width: frame.width, height: frame.height, scale})}
-      accessible={Boolean(alt)} accessibilityLabel={alt} fadeDuration={0} blurRadius={blurRadius}
-      // Decode at display size. iOS and tvOS decode to the declared painted
-      // size × scale (the source's width, height and scale). Android decodes
-      // oversized art near twice its displayed dimensions before GPU scaling;
-      // its full-size scaling path visibly aliases detail. Already-sized
-      // ambient64 keeps its original decoded representation.
-      resizeMethod={sized ? 'scale' : 'resize'} resizeMultiplier={2}
-      resizeMode={intrinsic && crop ? 'stretch' : mode}
-      style={[{position: 'absolute'}, frame, !intrinsic && zoom !== 1 ? {transform: [{scale: zoom}]} : undefined, imageStyle]}
-      onLoad={loaded} onError={() => {
-        if (!live.current || currentAttempt.current !== attemptIdentity) return;
-        setDecoded(false); opacity.stopAnimation(); opacity.setValue(0);
-        setAdmitted(false); arrival.current?.retire(); arrival.current = undefined;
-        slot.failed();
-        if (!reportedFailure.current) {reportedFailure.current = true; callbacks.current.onError?.(source);}
-      }}/>
-    {imageOverlay}
-  </Animated.View> : null;
+  const placeholder = artworkPlaceholderState(true, status, cachedAtMount && !slot.recovering, shimmer);
+  const showFallback = placeholder === 'fallback';
+  const showShimmer = placeholder === 'shimmer' || (shimmer && status === 'ready' && !settled);
+  return <>
+    {showFallback ? fallback : null}
+    {showShimmer ? <ArtworkShimmer width={boxWidth} animate={placeholder === 'shimmer' && !reduced && !lite} testID={testID ? `${testID}-shimmer` : 'artwork-shimmer'}/> : null}
+    {slot.active ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFillObject, {opacity, filter: filter ?? (saturation !== 1 || brightness !== 1 ? [{saturate: saturation}, {brightness}] : undefined)}]}>
+      <Picture key={requestAttempt} source={artworkAttemptSource(source, uri, requestAttempt, sized ? undefined : {width: frame.width, height: frame.height, scale})}
+        accessible={Boolean(alt)} accessibilityLabel={alt} fadeDuration={0} blurRadius={blurRadius}
+        // Decode at display size. iOS and tvOS decode to the declared painted
+        // size × scale (the source's width, height and scale). Android decodes
+        // oversized art near twice its displayed dimensions before GPU scaling;
+        // its full-size scaling path visibly aliases detail. Already-sized
+        // ambient64 keeps its original decoded representation.
+        resizeMethod={sized ? 'scale' : 'resize'} resizeMultiplier={2}
+        resizeMode={intrinsic && crop ? 'stretch' : mode}
+        style={[{position: 'absolute'}, frame, !intrinsic && zoom !== 1 ? {transform: [{scale: zoom}]} : undefined, imageStyle]}
+        onLoad={loaded} onError={() => {
+          if (!live.current || currentAttempt.current !== attemptIdentity) return;
+          setDecoded(false); setSettled(false); opacity.stopAnimation(); opacity.setValue(0);
+          setAdmitted(false); arrival.current?.retire(); arrival.current = undefined;
+          slot.failed();
+          if (!reportedFailure.current) {reportedFailure.current = true; callbacks.current.onError?.(source);}
+        }}/>
+      {imageOverlay}
+    </Animated.View> : null}
+  </>;
 }
 
 /** The platform queue controls Image mounts, retries and offscreen cancellation. No I/O lives here. */
-export function Artwork({source, width, height, style, fallback, visible = true, testID, ...props}: ArtworkProps) {
+export function Artwork({source, width, height, style, fallback, visible = true, shimmer = true, testID, ...props}: ArtworkProps) {
+  const theme = useTheme();
   const [box, setBox] = useState({width: width ?? 0, height: height ?? 0});
   const onLayout = (event: LayoutChangeEvent) => {
     const next = event.nativeEvent.layout;
@@ -127,8 +188,9 @@ export function Artwork({source, width, height, style, fallback, visible = true,
   };
   const w = width ?? box.width, h = height ?? box.height;
   return <View testID={testID} onLayout={onLayout} style={[styles.box, width === undefined && height === undefined ? StyleSheet.absoluteFillObject : undefined, {width, height}, style]}>
-    {fallback}
-    {visible && source && w > 0 && h > 0 ? <ScheduledImage key={JSON.stringify([source.cacheKey, source.uri])} {...props} source={source} boxWidth={w} boxHeight={h}/> : null}
+    {!source ? fallback
+      : visible && w > 0 && h > 0 ? <ScheduledImage key={JSON.stringify([source.cacheKey, source.uri])} {...props} source={source} boxWidth={w} boxHeight={h} fallback={fallback} shimmer={shimmer} testID={testID}/>
+      : shimmer ? <View testID={testID ? `${testID}-shimmer` : 'artwork-shimmer'} pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFillObject, {backgroundColor: theme.colors.raised}]}/> : null}
   </View>;
 }
 
