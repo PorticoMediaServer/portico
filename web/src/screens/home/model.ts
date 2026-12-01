@@ -1,6 +1,7 @@
 import type {ContentEntry} from '@core/library-content.ts';
 import type {HomeDocument, HomeLive, HomeRow} from '@core/home.ts';
-import {homeSpotlightModels, homeRowPresentation, homeTitleFactParts} from '@core/presentation/home-spotlight.ts';
+import {homeSpotlightModels, homeRowPresentation} from '@core/presentation/home-spotlight.ts';
+import {curateCardModel, curateHeroFacts} from '@core/presentation/curated-metadata.ts';
 import {contentEntrySubject} from '@core/presentation/content-entry-subject.ts';
 import {cardText, type CardSubject, type TextEnvironment} from '@portico/client-core/kit-model';
 import {homeEntryCapabilities, homeEntrySelection} from '@core/home-selection.ts';
@@ -26,15 +27,15 @@ export function homeCardSubject(entry: ContentEntry): CardSubject {
   return contentEntrySubject(entry);
 }
 export function homeCardModel(entry: ContentEntry, continuing: boolean, env: TextEnvironment) {
-  return cardText(homeCardSubject(entry), continuing ? 'continuation' : 'ordinary', env);
+  return curateCardModel(cardText(homeCardSubject(entry), continuing ? 'continuation' : 'ordinary', env), entry, env.locale);
 }
 /** A Saved card names what the title is: "1982 · Movie", "Show · 1 season" (W2-A13). */
 export function savedCardModel(entry: ContentEntry, env: TextEnvironment) {
-  return cardText(homeCardSubject(entry), 'saved', env);
+  return curateCardModel(cardText(homeCardSubject(entry), 'saved', env), entry, env.locale);
 }
 export function homeSpotlights(document: HomeDocument, env: TextEnvironment) {
   return homeSpotlightModels(document).map(slide => ({...slide, id: slide.entry.id, title: slide.entry.displayTitle ?? slide.entry.title,
-    facts: homeTitleFactParts(slide.entry, env)}));
+    facts: curateHeroFacts(slide.entry, env)}));
 }
 export type HeroArtworkTreatment = 'colour' | 'generated' | 'poster' | 'panel' | 'backdrop';
 /**

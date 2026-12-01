@@ -170,16 +170,17 @@ function FilmTitle({binding, data, artworkClaim, showBackdrops, tabs, tab, child
       onPress: command(() => binding.context.effects.openEntry({id: episode.showId, libraryId: data.scope.libraryId, kind: 'show', title: episode.showTitle, navigation: {view: 'show', entityId: episode.showId}}))}
     : collection && {icon: 'i-layers' as const, label: collection.name, detail: t('lib.count', {count: collection.memberCount, pivot: 'other'}),
       onPress: command(() => binding.context.effects.openEntry({id: collection.id, libraryId: data.scope.libraryId, kind: 'collection', title: collection.name, navigation: {view: 'collection', entityId: collection.id}}))};
-  const genres = <GenreNames names={metadata.genres.map(value => value.name)} onOpen={binding.context.effects.openBrowse ? genre => runScreenCommand(binding.context, () => binding.browseGenre(data, genre)) : undefined} />;
+  const genres = <GenreNames names={metadata.genres.map(value => value.name)} limit={3} middot onOpen={binding.context.effects.openBrowse ? genre => runScreenCommand(binding.context, () => binding.browseGenre(data, genre)) : undefined} />;
   const phone = width < 1024;
   // Up to 1024 the year and genres lead (phone-detail d1), as the page had them.
   const parts = phone ? [...all.filter(part => part.id === 'year' || part.id === 'genres'), ...all.filter(part => part.id !== 'year' && part.id !== 'genres')] : all;
   const picture = item.stillUrl ?? item.backdropUrl ?? item.posterUrl, foreground = art.foreground(picture, phone ? 800 : 1920, 16 / 9);
+  const logo = item.logoUrl ? art.foreground(item.logoUrl, phone ? 640 : 920, 3, {priority: 'high'}) : undefined;
   return <TitleFrame
     art={showBackdrops && <TitleArtwork key={phone ? 'phone' : 'desktop'} artworkClaim={artworkClaim} titleKey={item.id} reduced={reduced} treatment={phone ? 'phone' : 'title'} source={art.ambient(picture)} foreground={foreground} />}
     back={binding.context.effects.back ? {label: t('next.states.back'), onPress: command(() => binding.context.effects.back?.())} : undefined}
     kicker={kicker || undefined}
-    title={item.title} metadata={<TitleFactsLine parts={parts} genres={genres} />} primary={primary} actions={actions}
+    title={item.title} logo={logo} metadata={<TitleFactsLine parts={parts} genres={genres} />} primary={primary} actions={actions}
     tagline={facts?.tagline} synopsis={item.overview} credits={credits}
     tabs={{items: tabs, value: tab, onValueChange: value => runScreenCommand(binding.context, () => { binding.current(data); if (value === 'related' || value === 'details' || value === 'extras') binding.view.tab(value); })}}>{children}</TitleFrame>;
 }
@@ -195,7 +196,7 @@ function TitleHero({binding, data, artworkClaim, showBackdrops}: {binding: Detai
   const directed = metadata.credits.filter(credit => credit.role.toLowerCase() === 'director');
   const starring = metadata.credits.filter(credit => credit.department.toLowerCase() === 'acting' || credit.role.toLowerCase() === 'cast').slice(0, 4);
   const parts = titlePageFacts({year: item.year, durationSeconds: item.duration, genres: metadata.genres.map(genre => genre.name), contentRating: facts?.contentRating}, env);
-  const genres = <GenreNames names={metadata.genres.map(value => value.name)} onOpen={binding.context.effects.openBrowse ? genre => runScreenCommand(binding.context, () => binding.browseGenre(data, genre)) : undefined} />;
+  const genres = <GenreNames names={metadata.genres.map(value => value.name)} limit={3} middot onOpen={binding.context.effects.openBrowse ? genre => runScreenCommand(binding.context, () => binding.browseGenre(data, genre)) : undefined} />;
   if (phone) {
     const phoneParts = [...parts.filter(part => part.id === 'year' || part.id === 'genres'), ...parts.filter(part => part.id !== 'year' && part.id !== 'genres')];
     return <header className={styles.phoneHero}>

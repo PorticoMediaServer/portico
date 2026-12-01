@@ -16,17 +16,31 @@
 /* A hero's wash keeps the drawn lower hero, then fades out at its own bottom edge, so the page's backdrop runs on with no line.
    A full-screen listening wash (music Now Playing, audiobook listening) fills the whole screen and never fades. */
 .listening .washLayer { -webkit-mask-image: none; mask-image: none; }
-.hero .washLayer { -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent 100%); mask-image: linear-gradient(180deg, #000 55%, transparent 100%); }
-.foreground { position: absolute; top: 0; right: 0; width: 76%; height: 100%;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 38%), linear-gradient(0deg, transparent 0, #000 42%); -webkit-mask-composite: source-in;
-  mask-image: linear-gradient(90deg, transparent 0, #000 38%), linear-gradient(0deg, transparent 0, #000 42%); mask-composite: intersect; }
+.hero .washLayer { -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 50%, rgba(0,0,0,.64) 74%, rgba(0,0,0,.18) 90%, transparent 100%); mask-image: linear-gradient(180deg, #000 0%, #000 50%, rgba(0,0,0,.64) 74%, rgba(0,0,0,.18) 90%, transparent 100%); }
+.foreground { position: absolute; top: 0; right: 0; width: 92%; height: 100%;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0,0,0,.22) 8%, rgba(0,0,0,.72) 20%, #000 34%),
+    linear-gradient(0deg, transparent 0%, rgba(0,0,0,.18) 9%, rgba(0,0,0,.6) 22%, rgba(0,0,0,.92) 36%, #000 48%);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(90deg, transparent 0%, rgba(0,0,0,.22) 8%, rgba(0,0,0,.72) 20%, #000 34%),
+    linear-gradient(0deg, transparent 0%, rgba(0,0,0,.18) 9%, rgba(0,0,0,.6) 22%, rgba(0,0,0,.92) 36%, #000 48%);
+  mask-composite: intersect; }
 .foregroundArt { border-radius: inherit; position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
-.foreground .image { object-position: center 30%; }
-.title .foreground { width: 72%; }
-.title .foreground .image { object-position: 30% 25%; }
-.phone .foreground { inset: 0; width: 100%; -webkit-mask-image: linear-gradient(0deg, transparent 0, #000 48%); mask-image: linear-gradient(0deg, transparent 0, #000 48%); }
-.phone .foreground .image { object-position: 38% 30%; }
-.phone::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 38%, rgba(7,16,24,.7) 62%, rgba(7,16,24,.96) 100%); }
+.foreground .image { object-position: center 22%; }
+/* Targeted lower-left editorial protection + continuous multi-stop bottom dissolve into Portico's deep ink (#071018),
+   keeping the upper stage bright and cinematic. */
+.hero::after, .title::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(62% 72% at 14% 82%, rgba(7,16,24,.82) 0%, rgba(7,16,24,.46) 46%, rgba(7,16,24,0) 78%),
+    linear-gradient(90deg, rgba(7,16,24,.66) 0%, rgba(7,16,24,.26) 24%, rgba(7,16,24,0) 52%),
+    linear-gradient(180deg, rgba(7,16,24,0) 46%, rgba(7,16,24,.22) 64%, rgba(7,16,24,.68) 82%, rgba(7,16,24,.95) 93%, var(--color-ink) 100%); }
+.title .foreground { width: 86%; }
+.title .foreground .image { object-position: 34% 22%; }
+.phone .foreground { inset: 0; width: 100%;
+  -webkit-mask-image: linear-gradient(0deg, transparent 0%, rgba(0,0,0,.2) 12%, rgba(0,0,0,.66) 28%, #000 48%);
+  mask-image: linear-gradient(0deg, transparent 0%, rgba(0,0,0,.2) 12%, rgba(0,0,0,.66) 28%, #000 48%); }
+.phone .foreground .image { object-position: 38% 24%; }
+.phone::after { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(7,16,24,.46) 0%, rgba(7,16,24,0) 24%, rgba(7,16,24,0) 42%, rgba(7,16,24,.56) 66%, rgba(7,16,24,.9) 85%, var(--color-ink) 100%); }
 .wash { bottom: auto; height: 900px; }
 .wash .ambientImage { left: -15%; top: -50%; width: 130%; height: 160%; filter: blur(120px) saturate(1.8); opacity: .62; }
 .wash .washLayer::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(7,16,24,.15), rgba(7,16,24,.5)); }

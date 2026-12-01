@@ -19,6 +19,7 @@
 
 .credits { display: flex; flex-wrap: wrap; gap: 0 24px; margin: -12px 0 26px; font-size: var(--type-starring-size); color: var(--color-text-tertiary); }
 .inlineLink { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; box-shadow: 0 1px color-mix(in srgb,var(--color-text-tertiary) 35%,transparent); }
+.factDot { display: inline-block; margin-inline: 8px; color: color-mix(in srgb, var(--color-text) 38%, transparent); font-weight: var(--type-body-weight); }
 .copy .inlineLink { box-shadow: inset 0 -1px transparent; }
 .inlineLink:hover { color: var(--color-text); box-shadow: inset 0 -1px color-mix(in srgb,var(--color-text) 70%,transparent); }
 .inlineLink:focus-visible { outline: var(--spec-focus-ring-width-web) solid var(--color-focus); outline-offset: 2px; border-radius: 3px; }

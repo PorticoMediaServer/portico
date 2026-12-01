@@ -25,6 +25,7 @@ import {BrowseFrame, HomeHero} from '../../kit/frames';
 import {Button} from '../../kit/controls';
 import {Icon} from '../../kit/Icon';
 import {CollectionBanner, LiveCard, PosterCard, RankedCard, ReadResumeCard, ResumeCard, SquareCard, WideCard, type CardSelection} from '../../kit/cards';
+import {curateCardModel} from '@core/presentation/curated-metadata.ts';
 import {HomeSkeleton, StateLayout, StateView} from '../../kit/states';
 import type {ShellArtwork} from '../../shell/artwork';
 import {useShellWidth} from '../../shell/viewport';
@@ -207,14 +208,16 @@ export function HomeView({service, customization, document, nowMs, onMore, refre
   return <div className={styles.home} data-home-document=""><BrowseFrame hero={candidates.length > 0 ? <div ref={hero.ref}><HomeHero<Spotlight> candidates={candidates} visible={hero.visible} reducedMotion={appearance?.reducedMotion ?? reducedMotion}
       renderReason={slide => slide.reason}
       titleLink={slide => { const href = effects.entryHref?.(slide.entry); return href ? {href, open: () => effects.openEntry(slide.entry)} : undefined; }}
-      renderMetadata={slide => <HeroFacts parts={slide.facts} platform={platform} sizeClass={sizeClass} runtimeChip />}
+      logoSource={(slide, context) => slide.artwork.logoUrl ? artwork.foreground(slide.artwork.logoUrl, 920 * devicePixelRatio, 3, {group: 'home-hero-logo', order: context.index, priority: 'high'}) : undefined}
+      renderMetadata={slide => <HeroFacts parts={slide.facts} platform={platform} sizeClass={sizeClass} />}
       renderArtwork={(slide, context) => <HomeHeroArtwork slide={slide} context={context} platform={platform} artwork={artwork} appearance={appearance} heroPixels={heroPixels} />}
-      renderThumbnail={(slide, context) => <Artwork source={artwork.foreground(slide.artwork.backdropUrl ?? slide.artwork.posterUrl, 132 * devicePixelRatio, 16 / 9, {group: 'home-thumbnails', order: context.index})} alt="" visible={context.visible} />}
+      renderThumbnail={(slide, context) => <Artwork source={artwork.foreground(slide.artwork.backdropUrl ?? slide.artwork.posterUrl, 160 * devicePixelRatio, 16 / 9, {group: 'home-thumbnails', order: context.index})} alt="" visible={context.visible} />}
       renderActions={slide => <>
         {slide.primary && homePlaybackTarget(slide.entry, slide.primary.entry) && <Button variant="primary" size="hero" phone={platform !== 'desktop'} icon="i-play" onClick={() => play(slide.entry, slide.primary!.entry)}>{t(slide.primary.label.key, slide.primary.label.params)}</Button>}
         {homeEntryCapabilities(slide.entry, {platform: 'web', playbackAvailable: true, queueAvailable: true}).watchlisted !== undefined && <Button variant="glass" size="hero" phone={platform !== 'desktop'} icon={slide.entry.watchlisted ? 'i-check' : 'i-plus'} aria-pressed={slide.entry.watchlisted === true}
           aria-label={t(slide.entry.watchlisted ? 'next.home.removeMyList' : 'next.home.addMyList')}
           onClick={() => { void effects.setMyList(slide.source).catch(effects.reportError); }}>{t('next.home.myList')}</Button>}
+        {platform === 'desktop' && <Button variant="glass" size="hero" icon="i-info" onClick={() => effects.openEntry(slide.entry)}>{t('next.controls.details')}</Button>}
       </>} /></div> : null}>
     {notice}
     {selection.toolbar}
@@ -258,7 +261,9 @@ function HomeRowContents({row, rowIndex, platform, layout, nowMs, onMore, onRang
   // The On now row's drawn trailing link is "Guide", not "See all", and it stays visible
   // beside the heading instead of waiting for the row's hover (mock.html#home).
   const guide = !phone && row.seeAll?.type === 'guide';
-  const header = {heading: serverTextLabel(i18n, row.titleText, row.title),
+  const rawHeading = serverTextLabel(i18n, row.titleText, row.title);
+  const heading = row.id === 'continue_books' && rawHeading === 'Continue your books' ? 'Continue Your Books' : rawHeading;
+  const header = {heading,
     subtitle: !phone || ['on_now', 'listen_next', 'continue_listening'].includes(row.id) ? serverTextLabel(i18n, row.subtitleText) : undefined, platform, sizeClass: layout.sizeClass,
     actions: guide ? <button type="button" className={styles.rowGuide} onClick={() => bindings.effects.openSeeAll(row.seeAll!)}>{t('next.controls.guide')}<Icon name="i-right" size={18} /></button> : undefined,
     onSeeAll: row.seeAll && !guide && (!phone || !['continue', 'continue_books', 'community_watching'].includes(row.id)) ? () => bindings.effects.openSeeAll(row.seeAll!) : undefined};
@@ -267,9 +272,9 @@ function HomeRowContents({row, rowIndex, platform, layout, nowMs, onMore, onRang
   const scale = cardScale(bindings.appearance);
   // The ranked slot is the number plus the poster less the drawn overlap:
   // 240px on desktop and 170px on phone (92+170-22 / 70+116-16), matching the frame slot.
-  // Continue your books draws the Read lane's resume card, smaller (tablet-read.html frame 11: 360 wide).
   const books = row.id === 'continue_books';
-  const cardWidth = (books ? 360 : ranked ? platform === 'desktop' ? 240 : 170 : wide ? layout.wide : square ? layout.square : layout.poster) * scale;
+  const bookHeight = (platform === 'desktop' ? 140 : 124) * scale;
+  const cardWidth = (books ? (platform === 'desktop' ? 360 : 296) : ranked ? platform === 'desktop' ? 240 : 170 : wide ? layout.wide : square ? layout.square : layout.poster) * scale;
   const live = currentHomeLive(row.live, nowMs);
   if (row.live) {
     if (!live) return null;
@@ -284,7 +289,7 @@ function HomeRowContents({row, rowIndex, platform, layout, nowMs, onMore, onRang
   }
   // A deferred row draws its heading and the shelf's one pending card until its titles arrive (HomeService.demand).
   if (!row.entries.length && !row.deferred) return null;
-  return <PagedShelf {...header} focusScope={focusScope} items={row.entries} hasMore={!!row.nextCursor || !!row.deferred} continuation={row.nextCursor} onMore={row.deferred ? noMore : onMore} cardWidth={cardWidth} artworkRatio={books ? cardWidth / (180 * scale) : ranked ? cardWidth / ((platform === 'desktop' ? 255 : 174) * scale) : wide ? 16 / 9 : square ? 1 : 2 / 3} getKey={entry => entry.id} reducedMotion={bindings.reducedMotion} onVisibleRange={onRange}
+  return <PagedShelf {...header} focusScope={focusScope} items={row.entries} hasMore={!!row.nextCursor || !!row.deferred} continuation={row.nextCursor} onMore={row.deferred ? noMore : onMore} cardWidth={cardWidth} artworkRatio={books ? cardWidth / bookHeight : ranked ? cardWidth / ((platform === 'desktop' ? 255 : 174) * scale) : wide ? 16 / 9 : square ? 1 : 2 / 3} getKey={entry => entry.id} reducedMotion={bindings.reducedMotion} onVisibleRange={onRange}
     renderItem={(entry, context) => books ? <VisibleBookCard entry={entry} row={row} rowIndex={rowIndex} index={context.index} {...bindings} /> : <VisibleCard entry={entry} row={row} rowIndex={rowIndex} index={context.index} layout={layout} {...bindings} />} />;
 }
 
@@ -333,13 +338,16 @@ function VisibleBookCard({entry, row, rowIndex, index, artwork, effects, selecti
   const i18n = useI18n() ?? defaultI18n, t = i18n.t, locale = i18n === defaultI18n ? time.locale : i18n.region.formatLocale;
   const resume = row.resumes?.find(value => value.entryId === entry.id)?.target ?? entry;
   // An audiobook's chapter and time left follow the shared Home continuation rule (HM-4).
-  const interest = useVisible(), facts = continueBookFacts(entry, t, homeCardModel(homeContinuationSource(entry, resume), true, {t, locale})), title = entry.displayTitle ?? entry.title;
+  const interest = useVisible(), facts = continueBookFacts(entry, t, homeCardModel(homeContinuationSource(entry, resume), true, {t, locale})), rawTitle = entry.displayTitle ?? entry.title;
   const author = entry.author ?? (facts.reading ? undefined : entry.subtitle);
-  const card = {model: {title, caption: author ? [{id: 'author', text: author, role: 'identity' as const}] : [], progress: facts.progress},
+  const curated = curateCardModel({id: entry.id, title: rawTitle, caption: author ? [{id: 'author', text: author, role: 'identity' as const}] : [], detail: [], ...(facts.progress === undefined ? {} : {progress: facts.progress})}, entry, locale);
+  const title = curated.title;
+  const card = {model: curated,
     ...(facts.where ? {location: {id: 'where', text: facts.where, role: 'context' as const}} : {}),
     ...(facts.left ? {remaining: {id: 'left', text: facts.left, role: 'context' as const}} : {}),
     visible: interest.visible, arrivalDurationMs: 240, style: {width: '100%'},
     artwork: artwork.foreground(entry.posterUrl, 380, facts.shape === 'audiobook' ? 1 : facts.shape === 'book' ? 2 / 3 : 3 / 4, {order: rowIndex * 1000 + index, group: row.id}),
+    palette: generatedCoverTint(title),
     fallback: <GeneratedCover title={title} glyph={Array.from(title.trim())[0] ?? ''} tint={generatedCoverTint(title)} />,
     onNavigate: facts.reading ? () => effects.openReader ? effects.openReader(entry) : effects.openEntry(entry) : () => { void effects.play(entry, resume).catch(effects.reportError); },
     selection: selection.card(row, entry),

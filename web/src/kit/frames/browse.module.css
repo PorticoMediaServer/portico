@@ -6,8 +6,9 @@
 .browse[data-header] > .rows { margin-top: var(--frame-header-gap); }
 /* A row slot with nothing drawn yet (Home's deferred rows keep an empty box for their visibility watch) adds no gap. */
 .rows > :empty { margin-bottom: calc(-1 * var(--frame-row-section)); }
-/* After the hero the first row starts at the rule's own offset from the art's bottom edge. */
-.browse[data-hero] > .rows { position: relative; margin-top: var(--frame-hero-home-row-offset); }
+/* Unify Hero -> First Shelf into one continuous cinema canvas: the hero backdrop dissolves smoothly behind the first row heading. */
+.browse[data-hero] > .rows { position: relative; z-index: 3; margin-top: var(--frame-hero-home-row-offset); }
+@media (min-width: 1024px) { .browse[data-hero] > .rows { margin-top: -88px; } }
 .tabsInset { padding-left: var(--g); padding-right: var(--g); }
 .intro { margin: calc(-1 * var(--frame-header-gap) + var(--space-xs)) var(--g) 0; max-width: var(--frame-paragraph-max); color: var(--color-text-secondary); }
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-control-gap); margin: var(--frame-header-gap) var(--g) var(--space-xs); }

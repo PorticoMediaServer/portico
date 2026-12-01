@@ -77,7 +77,16 @@ function Resume({read, location, remaining, kind = 'book', generated, ambientTre
   const coverRef = useRef<HTMLSpanElement>(null), cover = useCoverAspect(props.artwork, coverRef);
   const slot = !read ? 1 : kind === 'book' ? 2 / 3 : 3 / 4;
   const phone = usePhone();
-  return <CardFrame {...props} additionalDescription={[location?.text, remaining?.text]} kind={read ? 'readResume' : 'resume'} playIcon={read ? 'i-book' : 'i-play'} className={cx(read && kind === 'book' && !generated && styles.resumeSpine, kind !== 'book' && styles.resumePeriodical, props.className)}><CardAmbient {...props} treatment={ambientTreatment ?? (phone ? 'resume-phone' : 'resume')} /><span ref={coverRef} className={styles.resumeCover} style={wholeCoverBox(cover.aspect, 'var(--resume-cover)', {slot})}><CardArtwork {...props} fallback={generated ?? props.fallback} position={kind === 'newspaper' ? 'top' : props.position} onReady={cover.onReady} /></span><span className={styles.resumeCopy}><span className={styles.resumeTitle}>{props.model.title}</span><Facts parts={props.model.caption} className={styles.resumeByline} /><span className={styles.resumeWhere}>{location && <span>{location.text}</span>}{remaining && <span>{remaining.text}</span>}</span><Progress value={props.model.progress} /></span></CardFrame>;
+  const hasFooter = !!(location || remaining || boundedProgress(props.model.progress) !== undefined);
+  return <CardFrame {...props} additionalDescription={[location?.text, remaining?.text]} kind={read ? 'readResume' : 'resume'} playIcon={read ? 'i-book' : 'i-play'} className={cx(read && kind === 'book' && !generated && styles.resumeSpine, kind !== 'book' && styles.resumePeriodical, props.className)}>
+    {props.artwork ? <span className={styles.resumeWash} aria-hidden="true"><Artwork source={props.artwork} alt="" visible={props.visible} /></span>
+      : <CardAmbient {...props} treatment={ambientTreatment ?? (phone ? 'resume-phone' : 'resume')} />}
+    <span ref={coverRef} className={styles.resumeCover} style={wholeCoverBox(cover.aspect, 'var(--resume-cover)', {slot})}><CardArtwork {...props} fallback={generated ?? props.fallback} position={kind === 'newspaper' ? 'top' : props.position} onReady={cover.onReady} /></span>
+    <span className={styles.resumeCopy} data-has-footer={hasFooter || undefined}>
+      <span className={styles.resumeHeader}><span className={styles.resumeTitle}>{props.model.title}</span><Facts parts={props.model.caption} className={styles.resumeByline} /></span>
+      {hasFooter && <span className={styles.resumeFooter}>{(location || remaining) && <span className={styles.resumeWhere}>{location && <span>{location.text}</span>}{remaining && <span>{remaining.text}</span>}</span>}<Progress value={props.model.progress} /></span>}
+    </span>
+  </CardFrame>;
 }
 export function ResumeCard(props: ResumeCardProps) { return <Resume {...props} read={false} />; }
 export function ReadResumeCard(props: ResumeCardProps) { return <Resume {...props} read />; }
