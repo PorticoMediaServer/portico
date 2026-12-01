@@ -318,9 +318,16 @@ func writeErrorRetry(w http.ResponseWriter, status int, code, message string) {
 }
 
 func writeErrorAs(w http.ResponseWriter, status int, code, message string, retry bool) {
+	requestID := w.Header().Get("X-Request-Id")
+	if requestID == "" {
+		requestID = db.NewID("req")
+		w.Header().Set("X-Request-Id", requestID)
+	}
 	w.Header().Del("Content-Security-Policy")
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message": message, "retry": retry}})
+	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+		"code": code, "message": message, "retry": retry, "requestId": requestID,
+	}})
 }

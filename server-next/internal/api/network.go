@@ -615,14 +615,36 @@ func errStale() *Error {
 	return refusal(http.StatusPreconditionFailed, "changed_elsewhere", "These settings were changed somewhere else. Read them again.", false)
 }
 
+// parseIfMatchTag parses an If-Match header carrying an integer revision ETag (such as
+// "3", W/"3" or bare 3). Empty headers return present=false and "*" returns wildcard=true.
+func parseIfMatchTag(raw string) (rev int64, present, wildcard bool, err error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return 0, false, false, nil
+	}
+	if s == "*" {
+		return 0, true, true, nil
+	}
+	if strings.HasPrefix(s, "W/") {
+		s = strings.TrimSpace(strings.TrimPrefix(s, "W/"))
+	}
+	if strings.HasPrefix(s, `"`) || strings.HasSuffix(s, `"`) {
+		if len(s) < 2 || !strings.HasPrefix(s, `"`) || !strings.HasSuffix(s, `"`) {
+			return 0, true, false, strconv.ErrSyntax
+		}
+		s = s[1 : len(s)-1]
+	}
+	rev, err = strconv.ParseInt(s, 10, 64)
+	return rev, true, false, err
+}
+
 func settingsIfMatch(r *http.Request) (int64, error) {
-	raw := r.Header.Get("If-Match")
-	if raw == "" || raw == "*" {
+	rev, present, wildcard, err := parseIfMatchTag(r.Header.Get("If-Match"))
+	if !present || wildcard {
 		return -1, nil
 	}
-	revision, err := strconv.ParseInt(strings.Trim(raw, `"`), 10, 64)
-	if err != nil || revision < 0 {
+	if err != nil || rev < 0 {
 		return 0, errStale()
 	}
-	return revision, nil
+	return rev, nil
 }

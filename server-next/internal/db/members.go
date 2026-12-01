@@ -169,6 +169,7 @@ type NewMember struct {
 	Role         string
 	ProfileName  string
 	// IdempotencyKey and RequestHash make a repeated request return what it made the first time.
+	ActorProfileID int64
 	IdempotencyKey string
 	RequestHash    string
 	Now            time.Time
@@ -182,7 +183,7 @@ func (d *DB) CreateMember(ctx context.Context, n NewMember) (Member, error) {
 		if !Manages(n.ActorRole, n.Role) {
 			return ErrNotPermitted
 		}
-		ref, err := createdBefore(tx, n.ActorID, n.IdempotencyKey, n.RequestHash)
+		ref, err := createdBefore(tx, n.ActorID, n.ActorProfileID, n.IdempotencyKey, n.RequestHash)
 		if err != nil {
 			return err
 		}
@@ -203,7 +204,7 @@ func (d *DB) CreateMember(ctx context.Context, n NewMember) (Member, error) {
 		if err := audit(tx, n.ActorID, "member.create", out.PublicID, out.Username+" as "+n.Role, n.Now); err != nil {
 			return err
 		}
-		return rememberCreated(tx, n.ActorID, n.IdempotencyKey, n.RequestHash, out.PublicID, n.Now)
+		return rememberCreated(tx, n.ActorID, n.ActorProfileID, n.IdempotencyKey, n.RequestHash, out.PublicID, n.Now)
 	})
 	return out, err
 }

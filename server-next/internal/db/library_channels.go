@@ -70,6 +70,7 @@ type LibraryChannelSave struct {
 	Name, Description, TimeZone, Builder string
 	Libraries                            []string
 	On                                   bool
+	ActorProfileID                       int64
 	IdempotencyKey, RequestHash          string
 	Now                                  time.Time
 }
@@ -123,7 +124,7 @@ func checkLibraries(tx *sql.Tx, publicIDs []string) error {
 func (d *DB) CreateLibraryChannel(ctx context.Context, actorID int64, s LibraryChannelSave) (LibraryChannel, error) {
 	var publicID string
 	err := d.write(ctx, User, func(tx *sql.Tx) error {
-		ref, err := createdBefore(tx, actorID, s.IdempotencyKey, s.RequestHash)
+		ref, err := createdBefore(tx, actorID, s.ActorProfileID, s.IdempotencyKey, s.RequestHash)
 		if err != nil || ref != "" {
 			publicID = ref
 			return err
@@ -154,7 +155,7 @@ func (d *DB) CreateLibraryChannel(ctx context.Context, actorID int64, s LibraryC
 		if err := audit(tx, actorID, "library_channel.create", publicID, s.Name, s.Now); err != nil {
 			return err
 		}
-		return rememberCreated(tx, actorID, s.IdempotencyKey, s.RequestHash, publicID, s.Now)
+		return rememberCreated(tx, actorID, s.ActorProfileID, s.IdempotencyKey, s.RequestHash, publicID, s.Now)
 	})
 	if err != nil {
 		return LibraryChannel{}, err
@@ -388,6 +389,7 @@ type BlockPreset struct {
 // BlockPresetSave is what the owner saves for a preset.
 type BlockPresetSave struct {
 	Name, Description, Library, Recipe string
+	ActorProfileID                     int64
 	IdempotencyKey, RequestHash        string
 	Now                                time.Time
 }
@@ -440,7 +442,7 @@ func (d *DB) BlockPreset(ctx context.Context, publicID string) (BlockPreset, err
 func (d *DB) CreateBlockPreset(ctx context.Context, actorID int64, s BlockPresetSave) (BlockPreset, error) {
 	var publicID string
 	err := d.write(ctx, User, func(tx *sql.Tx) error {
-		ref, err := createdBefore(tx, actorID, s.IdempotencyKey, s.RequestHash)
+		ref, err := createdBefore(tx, actorID, s.ActorProfileID, s.IdempotencyKey, s.RequestHash)
 		if err != nil || ref != "" {
 			publicID = ref
 			return err
@@ -462,7 +464,7 @@ func (d *DB) CreateBlockPreset(ctx context.Context, actorID int64, s BlockPreset
 			VALUES (?, ?, nullif(?, ''), ?, ?, ?, ?)`, publicID, s.Name, s.Description, library, s.Recipe, now, now); err != nil {
 			return err
 		}
-		return rememberCreated(tx, actorID, s.IdempotencyKey, s.RequestHash, publicID, s.Now)
+		return rememberCreated(tx, actorID, s.ActorProfileID, s.IdempotencyKey, s.RequestHash, publicID, s.Now)
 	})
 	if err != nil {
 		return BlockPreset{}, err

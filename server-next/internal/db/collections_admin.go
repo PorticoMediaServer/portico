@@ -72,7 +72,7 @@ func (d *DB) CreateCollection(ctx context.Context, n NewCollection) (string, err
 	}
 	var publicID string
 	err = d.write(ctx, User, func(tx *sql.Tx) error {
-		if publicID, err = createdBefore(tx, n.Viewer.UserID, n.IdempotencyKey, n.RequestHash); err != nil || publicID != "" {
+		if publicID, err = createdBefore(tx, n.Viewer.UserID, n.Viewer.ProfileID, n.IdempotencyKey, n.RequestHash); err != nil || publicID != "" {
 			return err
 		}
 		acc, err := loadAccess(ctx, tx, n.Viewer)
@@ -106,7 +106,7 @@ func (d *DB) CreateCollection(ctx context.Context, n NewCollection) (string, err
 		if err := appendChange(tx, Change{At: now.UnixMilli(), Topic: TopicItem, Op: OpCreated, RefID: id, LibraryID: library}); err != nil {
 			return err
 		}
-		return rememberCreated(tx, n.Viewer.UserID, n.IdempotencyKey, n.RequestHash, publicID, now)
+		return rememberCreated(tx, n.Viewer.UserID, n.Viewer.ProfileID, n.IdempotencyKey, n.RequestHash, publicID, now)
 	})
 	return publicID, err
 }

@@ -307,18 +307,20 @@ func entriesOut(q db.Queue, entries []db.QueueEntry) []QueueEntry {
 // ifMatch reads the revision an edit was made on. With required, an edit that names none is
 // refused: it could land in the wrong place.
 func ifMatch(r *http.Request, required bool) (int64, error) {
-	header := strings.Trim(strings.TrimPrefix(r.Header.Get("If-Match"), "W/"), `"`)
-	if header == "" || header == "*" {
-		if required && header == "" {
+	rev, present, wildcard, err := parseIfMatchTag(r.Header.Get("If-Match"))
+	if !present {
+		if required {
 			return 0, refusal(http.StatusPreconditionRequired, "if_match_required", "Send the queue's revision in If-Match.", false)
 		}
 		return 0, nil
 	}
-	revision, err := strconv.ParseInt(header, 10, 64)
-	if err != nil || revision <= 0 {
+	if wildcard {
+		return 0, nil
+	}
+	if err != nil || rev <= 0 {
 		return 0, queueError(db.ErrStale)
 	}
-	return revision, nil
+	return rev, nil
 }
 
 // The entries around the current one: twenty before it and fifty after.
@@ -347,7 +349,7 @@ func (s *Server) createQueue(r *http.Request, req QueueCreate) (QueueCreated, er
 		return QueueCreated{}, err
 	}
 	q, err := s.queues.Create(r.Context(), s.playbackCaller(r), playqueue.CreateInput{Source: source, Shuffle: req.Shuffle,
-		StartAt: req.StartAt, Resume: req.Resume, Key: key, Hash: requestHash(req)})
+		StartAt: req.StartAt, Resume: req.Resume, Key: key, Hash: requestHashFor(r, req)})
 	if err != nil {
 		return QueueCreated{}, queueError(err)
 	}
@@ -504,13 +506,13 @@ func (s *Server) saveQueue(r *http.Request, req QueueSave) (SavedPlaylist, error
 	if name == "" || len(name) > 200 {
 		return SavedPlaylist{}, ErrField("name", "A playlist name has 1 to 200 characters.")
 	}
-	key := r.Header.Get("Idempotency-Key")
-	if len(key) > 128 {
-		return SavedPlaylist{}, ErrInvalid("The Idempotency-Key is at most 128 characters.")
+	key, err := idempotencyKey(r)
+	if err != nil {
+		return SavedPlaylist{}, err
 	}
 	c := s.playbackCaller(r)
 	id, entries, err := s.db.SaveQueueAsPlaylist(r.Context(), c.Viewer, r.PathValue("id"), name, sorttext.Key(name, "", ""), key,
-		requestHash(struct{ Queue, Name string }{r.PathValue("id"), name}), s.now())
+		requestHashFor(r, struct{ Name string }{name}), s.now())
 	if errors.Is(err, db.ErrKeyReused) {
 		return SavedPlaylist{}, errKeyReused()
 	}

@@ -202,8 +202,8 @@ func (s *Server) createMember(r *http.Request, req MemberCreate) (Member, error)
 	if err != nil {
 		return Member{}, err
 	}
-	m, err := s.db.CreateMember(r.Context(), db.NewMember{ActorID: caller.UserID, ActorRole: caller.Role, Username: username,
-		PasswordHash: hash, Role: req.Role, ProfileName: req.ProfileName, IdempotencyKey: key, RequestHash: requestHash(withoutPassword), Now: s.now()})
+	m, err := s.db.CreateMember(r.Context(), db.NewMember{ActorID: caller.UserID, ActorProfileID: caller.ProfileID, ActorRole: caller.Role, Username: username,
+		PasswordHash: hash, Role: req.Role, ProfileName: req.ProfileName, IdempotencyKey: key, RequestHash: requestHashFor(r, withoutPassword), Now: s.now()})
 	return memberOut(m), memberError(err)
 }
 

@@ -139,6 +139,7 @@ type NewLibrary struct {
 	RemoteFolders            []RemoteFolder
 	Options                  LibraryOptions
 	UserID                   int64
+	ProfileID                int64
 	IdempotencyKey           string
 	RequestHash              string
 }
@@ -163,7 +164,7 @@ func (d *DB) NewLibrary(ctx context.Context, n NewLibrary) (Library, error) {
 	err := d.write(ctx, User, func(tx *sql.Tx) error {
 		lib = Library{PublicID: NewID("lib"), Name: name, Kind: n.Kind, Language: n.Language, MetadataProvider: n.MetadataProvider, Region: n.Region, Options: n.Options,
 			CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli()}
-		before, err := createdBefore(tx, n.UserID, n.IdempotencyKey, n.RequestHash)
+		before, err := createdBefore(tx, n.UserID, n.ProfileID, n.IdempotencyKey, n.RequestHash)
 		if err != nil {
 			return err
 		}
@@ -197,7 +198,7 @@ func (d *DB) NewLibrary(ctx context.Context, n NewLibrary) (Library, error) {
 		if len(lib.Paths) == 0 {
 			return invalid("a library needs at least one folder")
 		}
-		if err := rememberCreated(tx, n.UserID, n.IdempotencyKey, n.RequestHash, lib.PublicID, now); err != nil {
+		if err := rememberCreated(tx, n.UserID, n.ProfileID, n.IdempotencyKey, n.RequestHash, lib.PublicID, now); err != nil {
 			return err
 		}
 		return appendChange(tx, Change{At: lib.CreatedAt, Topic: TopicLibrary, Op: OpCreated, RefID: lib.ID, LibraryID: lib.ID})

@@ -325,8 +325,12 @@ func (s *Server) askDownload(r *http.Request, req DownloadAsk) (Download, error)
 	case req.VersionID != "" && req.ListID != "":
 		return Download{}, ErrField("versionId", "A version is chosen for one title.")
 	}
+	hash := requestHashFor(r, struct {
+		DeviceID int64 `json:"deviceId"`
+		DownloadAsk
+	}{device.ID, req})
 	dl, created, err := s.downloads.Create(r.Context(), downloads.Ask{Viewer: v, DeviceID: device.ID, Item: req.ItemID, List: req.ListID,
-		Version: req.VersionID, Quality: req.Quality, Selection: req.Selection, KeepNext: req.KeepNext, Key: key, Hash: requestHash(req)})
+		Version: req.VersionID, Quality: req.Quality, Selection: req.Selection, KeepNext: req.KeepNext, Key: key, Hash: hash})
 	if err != nil {
 		return Download{}, downloadError(err)
 	}

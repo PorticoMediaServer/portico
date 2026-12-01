@@ -88,6 +88,11 @@ type Request struct {
 	// IdempotencyKey, when the request came with one, makes a repeat of the same request
 	// answer with the job the first one started, even after that job has ended.
 	IdempotencyKey string `json:"-"`
+	// IdempotencyProfileID scopes IdempotencyKey to the calling profile; defaults to ProfileID.
+	IdempotencyProfileID int64 `json:"-"`
+	// RequestHash, when set, identifies the HTTP request for Idempotency-Key replay checks;
+	// when empty, Start hashes kind and payload.
+	RequestHash string `json:"-"`
 }
 
 // Work is one run of a job.
@@ -190,6 +195,10 @@ func (r *Runner) Start(ctx context.Context, kind string, req Request) (db.Job, e
 	if err != nil {
 		return db.Job{}, err
 	}
+	idempotencyProfileID := req.IdempotencyProfileID
+	if idempotencyProfileID == 0 {
+		idempotencyProfileID = req.ProfileID
+	}
 	if k.Access == AnyProfile {
 		target = fmt.Sprintf("%s@%d", target, req.ProfileID)
 	} else {
@@ -207,9 +216,13 @@ func (r *Runner) Start(ctx context.Context, kind string, req Request) (db.Job, e
 	if err != nil {
 		return db.Job{}, err
 	}
-	sum := sha256.Sum256(append([]byte(kind+"\n"), payload...))
+	hash := req.RequestHash
+	if hash == "" {
+		sum := sha256.Sum256(append([]byte(kind+"\n"), payload...))
+		hash = hex.EncodeToString(sum[:])
+	}
 	job, err := r.db.StartJob(ctx, db.NewJob{Kind: kind, Target: target, Payload: string(payload), OwnerID: req.UserID,
-		IdempotencyKey: req.IdempotencyKey, RequestHash: hex.EncodeToString(sum[:])})
+		ProfileID: idempotencyProfileID, IdempotencyKey: req.IdempotencyKey, RequestHash: hash})
 	if err == nil && job.State == db.JobWaiting {
 		r.enqueue(k, job)
 	}

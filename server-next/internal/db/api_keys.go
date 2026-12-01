@@ -71,7 +71,7 @@ const liveKey = `revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)`
 func (d *DB) CreateAPIKey(ctx context.Context, n NewAPIKey) (out APIKey, secretIsNew bool, err error) {
 	err = d.write(ctx, User, func(tx *sql.Tx) error {
 		at := n.Now.UnixMilli()
-		ref, err := createdBefore(tx, n.UserID, n.IdempotencyKey, n.RequestHash)
+		ref, err := createdBefore(tx, n.UserID, n.ProfileID, n.IdempotencyKey, n.RequestHash)
 		if err != nil {
 			return err
 		}
@@ -118,7 +118,7 @@ func (d *DB) CreateAPIKey(ctx context.Context, n NewAPIKey) (out APIKey, secretI
 			return err
 		}
 		secretIsNew = true
-		return rememberCreated(tx, n.UserID, n.IdempotencyKey, n.RequestHash, out.PublicID, n.Now)
+		return rememberCreated(tx, n.UserID, n.ProfileID, n.IdempotencyKey, n.RequestHash, out.PublicID, n.Now)
 	})
 	return out, secretIsNew, err
 }

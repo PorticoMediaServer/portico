@@ -58,7 +58,7 @@ func TestListJobPartialPagesAreSafeToReplay(t *testing.T) {
 	// Force a failure after the write has added one title but before its second title can
 	// be processed. The whole write, including the first title's key, must roll back.
 	key := "list-view:" + job.PublicID + ":" + films[4].PublicID
-	if err := l.d.RememberCreated(ctx, l.all.UserID, key, "another request", "0 0", now); err != nil {
+	if err := l.d.RememberCreated(ctx, l.all.UserID, 0, key, "another request", "0 0", now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := l.d.AddJobToList(ctx, l.all, list.PublicID, []string{films[3].PublicID, films[4].PublicID}, job, now); !errors.Is(err, db.ErrKeyReused) {
@@ -73,7 +73,7 @@ func TestListJobPartialPagesAreSafeToReplay(t *testing.T) {
 	want = append(want, films[3].PublicID)
 	// An unrelated creating request ages ordinary keys out, as after a long shutdown.
 	now = now.Add(40 * 24 * time.Hour)
-	if err := l.d.RememberCreated(ctx, l.all.UserID, "ordinary", "ordinary", "ordinary", now); err != nil {
+	if err := l.d.RememberCreated(ctx, l.all.UserID, l.all.ProfileID, "ordinary", "ordinary", "ordinary", now); err != nil {
 		t.Fatal(err)
 	}
 	add(want...)

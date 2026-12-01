@@ -368,7 +368,8 @@ func (s *Server) createLibraryChannel(r *http.Request, req LibraryChannelSave) (
 	if err != nil {
 		return LibraryChannel{}, err
 	}
-	save := db.LibraryChannelSave{TimeZone: s.serverZone(), On: true, IdempotencyKey: key, RequestHash: requestHash(req), Now: s.now()}
+	save := db.LibraryChannelSave{TimeZone: s.serverZone(), On: true, ActorProfileID: CallerFrom(r.Context()).ProfileID,
+		IdempotencyKey: key, RequestHash: requestHashFor(r, req), Now: s.now()}
 	if req.Name != nil {
 		save.Name = *req.Name
 	}
@@ -661,7 +662,7 @@ func (s *Server) createBlockPreset(r *http.Request, req LibraryChannelBlockPrese
 	if err != nil {
 		return LibraryChannelBlockPreset{}, err
 	}
-	save := db.BlockPresetSave{IdempotencyKey: key, RequestHash: requestHash(req), Now: s.now()}
+	save := db.BlockPresetSave{ActorProfileID: CallerFrom(r.Context()).ProfileID, IdempotencyKey: key, RequestHash: requestHashFor(r, req), Now: s.now()}
 	if req.Name != nil {
 		save.Name = *req.Name
 	}

@@ -55,15 +55,15 @@ CREATE TABLE jobs (
 CREATE INDEX jobs_next ON jobs (state, priority DESC, run_after_at);
 CREATE INDEX jobs_owner ON jobs (owner_user_id) WHERE owner_user_id IS NOT NULL;
 
--- A creating request sent twice with the same Idempotency-Key creates one thing.
--- Rows are kept 35 days; clients drop an unsent edit at 30.
+-- Keyed creating requests (kept 35 days; clients drop unsent edits at 30).
 CREATE TABLE idempotency_keys (
   user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  profile_id    INTEGER NOT NULL DEFAULT 0,
   key           TEXT    NOT NULL,
   request_hash  TEXT    NOT NULL,
   created_ref   TEXT    NOT NULL,
   created_at    INTEGER NOT NULL,
-  PRIMARY KEY (user_id, key)
+  PRIMARY KEY (user_id, profile_id, key)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX idempotency_keys_age ON idempotency_keys (created_at);
 

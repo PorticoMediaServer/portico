@@ -258,11 +258,13 @@ func (s *Server) editMetadata(r *http.Request, req MetadataPatch) (MetadataDocum
 	if err != nil {
 		return MetadataDocument{}, err
 	}
-	header := strings.Trim(strings.TrimPrefix(r.Header.Get("If-Match"), "W/"), `"`)
-	if header == "" {
+	revision, present, wildcard, err := parseIfMatchTag(r.Header.Get("If-Match"))
+	if !present {
 		return MetadataDocument{}, refusal(http.StatusPreconditionRequired, "if_match_required", "Send the title's revision in If-Match.", false)
 	}
-	revision, _ := strconv.ParseInt(header, 10, 64)
+	if wildcard || err != nil || revision <= 0 {
+		return MetadataDocument{}, refusal(http.StatusPreconditionFailed, "stale", "This title changed. Reload and try again.", false)
+	}
 	edit := db.MetadataEdit{PublicationType: req.PublicationType, Title: req.Title, SortTitle: req.SortTitle, OriginalTitle: req.OriginalTitle, Edition: req.Edition, Tagline: req.Tagline,
 		Summary: req.Summary, Year: req.Year, Number: req.Number, ReleaseDate: req.ReleaseDate, ContentRating: req.ContentRating, Genres: req.Genres, Studios: req.Studios,
 		Networks: req.Networks, Countries: req.Countries, Labels: req.Labels, Lock: req.Lock, Unlock: req.Unlock, LockAll: req.LockAll, UnlockAll: req.UnlockAll,

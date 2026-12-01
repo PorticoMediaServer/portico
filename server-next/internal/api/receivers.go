@@ -286,7 +286,7 @@ func (s *Server) askReceiver(r *http.Request, req ReceiverAsk) (ReceiverRequest,
 	default:
 		return ReceiverRequest{}, ErrField("kind", "The kind is play or control.")
 	}
-	made, created, err := s.receivers.Ask(from, r.PathValue("id"), req.Kind, req.Play, req.SessionID, key, requestHash(req))
+	made, created, err := s.receivers.Ask(from, r.PathValue("id"), req.Kind, req.Play, req.SessionID, key, requestHashFor(r, req))
 	out := requestOut(made)
 	if created {
 		out.status = http.StatusCreated
@@ -360,7 +360,11 @@ func (s *Server) remoteChange(r *http.Request, id string, req PlaybackChange) (P
 			cmd.SubtitleID = req.Subtitles.TrackID
 		}
 	}
-	target, err = s.playback.SendCommand(id, c.UserID, cmd, r.Header.Get("Idempotency-Key"))
+	key, err := idempotencyKey(r)
+	if err != nil {
+		return PlaybackSession{}, err
+	}
+	target, err = s.playback.SendCommand(id, c.UserID, cmd, key)
 	if err != nil {
 		return PlaybackSession{}, playbackError(err)
 	}
