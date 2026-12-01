@@ -42,7 +42,7 @@ export function PhoneFindServer({busy, error, address, found, searching, failed,
     details={<>
       {section(t('accounts.find.withAccount'))}
       <SettingsGroup><SettingsRow first testID="accounts-find-portico" icon="i-user" label={t('accounts.find.everyServer')}
-        description={t('accounts.find.signInOnce')} navigates onPress={busy ? undefined : onPortico}/></SettingsGroup>
+        navigates onPress={busy ? undefined : onPortico}/></SettingsGroup>
       {localNetworkNote && <Text style={[quiet, {marginTop: 14}]}>{t('accounts.find.permission')}</Text>}
       <Button testID="accounts-find-invitation" variant="link" size="compact" disabled={busy} style={{alignSelf: 'flex-start', marginTop: 10}}
         onPress={onInvitation}>{t('services.start.join')}</Button>

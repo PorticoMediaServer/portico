@@ -11,8 +11,8 @@ const entry = (reason: string) => ({entityId: reason, kind: 'item' as const, ite
 
 test('a reason is a sentence, and one this app does not know is never shown as a code', () => {
   assert.equal(attentionReason(t, has, 'unmatched'), 'No close match was found, so it shows under its file name.');
-  assert.equal(attentionReason(t, has, 'low_confidence'), 'There is one possible match. You can check it is the right one.');
-  assert.equal(attentionReason(t, has, 'flux_capacitor'), 'This title needs a look.');
+  assert.equal(attentionReason(t, has, 'low_confidence'), 'One possible match found. Review to confirm it’s right.');
+  assert.equal(attentionReason(t, has, 'flux_capacitor'), 'This title needs review.');
 });
 
 test('why a match was suggested is a few short facts, each once', () => {

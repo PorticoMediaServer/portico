@@ -28,7 +28,7 @@ export const receiverMessages = {
   "cast.receiver.key.back": "Back",
   "cast.receiver.allow": "Allow",
   "cast.receiver.deny": "Don’t allow",
-  "cast.receiver.notice.seekFailed": "That seek couldn’t be made.",
+  "cast.receiver.notice.seekFailed": "Couldn’t jump to that position.",
   "cast.receiver.notice.stopFailed": "Stop couldn’t be confirmed.",
   "cast.receiver.pair.label": "Pairing code",
   "cast.receiver.pair.connect": "Connect",

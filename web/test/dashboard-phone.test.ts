@@ -114,7 +114,7 @@ test('a phone stream card draws the drawn lines: artwork shape, username first, 
   assert.match(html, />Original</);
   assert.match(html, />At 31:55 of 1:16:00</);
   assert.match(html, /class="button phoneStop"[^>]*>.*buttonLabel">Stop<\/span>/s);
-  assert.match(html, /aria-label="Options for sam_k&#x27;s stream"/);
+  assert.match(html, /aria-label="Options for sam_k’s stream"/);
   assert.match(html, /class="phoneProgress"[^>]*><i style="width:41\.99/);
   for (const desktopOnly of ['class="session"', 'class="sessionArt"', 'class="sessionHover"']) assert.doesNotMatch(html, new RegExp(desktopOnly.replace(/["/]/g, '\\$&')));
   const desktop = renderToStaticMarkup(createElement(SessionCard, {session: session() as never, bindings: bindings() as never, refresh: () => {}}));

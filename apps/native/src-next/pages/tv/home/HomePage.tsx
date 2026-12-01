@@ -90,7 +90,7 @@ export function TVHomePage(props: TVHomeProps) {
       })}
       {home.pendingRows.map(row => <HomePendingRow key={`pending:${row.id}`} row={row} labels={home.labels} viewportWidth={home.width}/>)}
       {mixes}
-      <TVHomeCustomize focus={home.customizeRegion} label={t('home.customize.action')} description={t('next.home.customizeDescriptionTV')}
+      <TVHomeCustomize focus={home.customizeRegion} label={t('home.customize.action')}
         onPress={home.customize} disabled={home.holdCustomize}/>
     </BrowseFrame>
   </LoadingPaint>;

@@ -30,7 +30,7 @@ test('states.html#12: the not-found page names the page and offers only Home and
 test('states.html#24: the last-resort page reloads, copies named facts, and never prints the error', () => {
   const markup = renderToStaticMarkup(createElement(LastResort, {details}));
   assert.match(markup, /Something went wrong/);
-  assert.match(markup, /Portico ran into a problem it couldn&#x27;t recover from/);
+  assert.match(markup, /Portico ran into an unexpected error/);
   assert.match(markup, />Reload</);
   assert.match(markup, />Copy details</);
   for (const label of ['What Copy details includes', 'When', 'App', 'Browser', 'Where']) assert.match(markup, new RegExp(label));

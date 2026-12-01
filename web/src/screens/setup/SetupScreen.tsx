@@ -77,7 +77,6 @@ function Stage({view, controller, form, setForm, name, mode, wantLocal}: {view: 
         {view.declined && <p className={styles.quiet} role="status">{t('web.setup.declined')}</p>}
         <div className={styles.field}><TextField variant="auth" label={t('web.general.serverName')} value={view.name || name} readOnly/></div>
         <div className={styles.btnRow}><Button variant="primary" size="hero" onClick={controller.retry}>{t('accounts.signIn.handoff')}</Button>{back}</div>
-        <p className={styles.quiet}>{t('web.setup.tabTrip')}</p>
       </AuthStage>;
     case 'finishing':
       return <AuthStage legal={false} shape="round" layout="center" contentClassName={styles.loadingContent}>
@@ -203,7 +202,7 @@ function SetupForm({controller, view, form, setForm, name, mode}: {controller: S
     <p className={styles.lede}>{t('web.setup.welcomeLede')}</p>
     {view.kind === 'form' && view.earlierExpired && <p className={styles.quiet}>{t('web.setup.earlierExpired')}</p>}
     <div className={styles.field}><TextField variant="auth" autoFocus label={t('web.general.serverName')} value={name} maxLength={80} required
-      description={t('web.setup.serverNameHelp')} onChange={event => {const value = event.currentTarget.value; setForm(old => ({...old, name: value}));}} disabled={busy}/></div>
+      onChange={event => {const value = event.currentTarget.value; setForm(old => ({...old, name: value}));}} disabled={busy}/></div>
     <div className={styles.legend}>{t('web.setup.howSignIn')}</div>
     <RadioGroup.Root orientation="vertical" aria-label={t('web.setup.howSignIn')} value={mode} disabled={busy}
       onValueChange={value => {if (value === 'hosted' || value === 'local') controller.chooseKind(value);}}>
@@ -221,7 +220,6 @@ function SetupForm({controller, view, form, setForm, name, mode}: {controller: S
     </RadioGroup.Root>
     {local && <>
       <div className={[styles.legend, styles.formLegend].join(' ')}>{t('web.setup.ownerTitle')}</div>
-      <p className={styles.para}>{t('web.setup.ownerLede')}</p>
       <div className={styles.field}><TextField variant="auth" label={t('web.direct.username')} value={form.username} autoComplete="username"
         autoCapitalize="off" spellCheck={false} maxLength={64} required disabled={busy} description={t('web.setup.usernameHelp')}
         onChange={event => {const value = event.currentTarget.value; setForm(old => ({...old, username: value}));}}/></div>
@@ -257,7 +255,7 @@ function SetupForm({controller, view, form, setForm, name, mode}: {controller: S
       </Button>
       {busy && <Button variant="glass" size="hero" onClick={controller.back}>{t('action.back')}</Button>}
     </div>
-    <p className={styles.quiet}>{hosted ? t('web.setup.tabTrip') : t('web.setup.plainHttp')}</p>
+    {!hosted && <p className={styles.quiet}>{t('web.setup.plainHttp')}</p>}
     {hosted && globalThis.location?.protocol === 'http:' && <p className={styles.quiet}>{t('web.setup.plainHttpPortico')}</p>}
   </form>;
 }
@@ -266,7 +264,7 @@ function SetupSteps({steps, label}: {steps: ReturnType<typeof setupSteps>; label
   return <div className={styles.steps} aria-label={label}>
     {steps.map((step, index) => <div key={step.id} className={styles.step} data-state={step.state}>
       <span className={styles.stepNumber}>{step.state === 'done' ? <Icon name="i-check" size={18}/> : index + 1}</span>
-      <span>{step.title}<small>{step.body}</small></span>
+      <span>{step.title}{step.body && <small>{step.body}</small>}</span>
     </div>)}
   </div>;
 }

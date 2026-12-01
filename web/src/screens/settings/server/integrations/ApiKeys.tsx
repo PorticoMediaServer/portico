@@ -112,7 +112,7 @@ export function IntegrationsPage({source, webhooks, baseUrl, isCurrent, reportEr
       footer={<><Button variant="glass" size="compact" disabled={state.busy} onClick={closeForm}>{t('action.cancel')}</Button><Button variant="primary" size="compact" disabled={state.busy || (!state.pendingCreate && (!name.trim() || !chosen.length))} onClick={() => {void submit();}}>{t(state.pendingCreate ? 'action.tryAgain' : 'web.saved.create')}</Button></>}>
       <div className={styles.form}>
         {state.error === 'create' && <p className={styles.failure} role="alert">{t('error.unconfirmedChange')}</p>}
-        <TextField label={t('profile.name')} description={t('web.access.keyNameHelp')} maxLength={120} disabled={frozen} value={name} onChange={event => setName(event.target.value)} />
+        <TextField label={t('profile.name')} maxLength={120} disabled={frozen} value={name} onChange={event => setName(event.target.value)} />
         <fieldset className={styles.scopes} disabled={frozen}><legend>{t('web.access.scopeLabel')}</legend>{offered.map(scope => <label key={scope} className={styles.scope}>
           <input type="checkbox" checked={scopeTicked(ticked, scope)} disabled={scope !== 'admin' && ticked.has('admin')} onChange={event => setTicked(previous => {const next = new Set(previous);if (event.target.checked) next.add(scope);else next.delete(scope);return next;})} />
           <span><b>{t(`api.scope.${scope}` as MessageId)}</b><small>{t(`api.scope.${scope}.help` as MessageId)}</small></span>

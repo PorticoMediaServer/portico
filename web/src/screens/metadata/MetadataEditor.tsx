@@ -241,7 +241,7 @@ function TagList({spec, values, locked, onValues, onLock, busy}: {spec: RepairFi
 }) {
   const [text, setText] = useState(''), [error, setError] = useState(''), errorId = useId();
   const label = fieldLabel(spec), genre = spec.field === 'genres' || spec.field === 'genre';
-  const placeholder = genre ? t('web.metadata.addGenreHelp') : spec.field === 'tags' ? t('web.metadata.addTagChip') : spec.field === 'labels' ? t(values.length ? 'web.metadata.addLabelChip' : 'web.metadata.emptyLabelsChip') : t('web.metadata.addListChip', {label});
+  const placeholder = spec.field === 'tags' ? t('web.metadata.addTagChip') : spec.field === 'labels' ? t(values.length ? 'web.metadata.addLabelChip' : 'web.metadata.emptyLabelsChip') : t('web.metadata.addListChip', {label});
   const add = () => {
     if (busy) return;
     const value = text.trim();
@@ -251,7 +251,7 @@ function TagList({spec, values, locked, onValues, onLock, busy}: {spec: RepairFi
     onValues(next); setText(''); setError('');
   };
   return <section className={styles.tagGroup} aria-label={label}>
-    <header><h3>{label}</h3>{genre ? <small>{t(locked ? 'web.metadata.genresLocked' : 'web.metadata.genresUnlocked')}</small> : spec.field === 'tags' ? <small>{t('web.metadata.tagsFiling')}</small> : null}
+    <header><h3>{label}</h3>{genre ? <small>{t(locked ? 'web.metadata.genresLocked' : 'web.metadata.genresUnlocked')}</small> : null}
       <button type="button" className={styles.lock} disabled={busy} aria-pressed={locked} onClick={() => onLock(!locked)}>{t(locked ? 'web.metadata.locked' : 'web.metadata.unlocked')}</button></header>
     <div className={styles.tagChips} data-invalid={!!error || undefined}>{values.map((value, index) => <span className={styles.tagChip} key={index}>
       {value}<button type="button" disabled={busy} aria-label={t('web.metadata.removeLabel', {label: value})} onClick={() => onValues(values.filter((_, at) => at !== index))}><Icon name="i-x" size={12}/></button>

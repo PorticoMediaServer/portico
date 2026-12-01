@@ -48,7 +48,7 @@ function StorageSpace({context, runtime}: {context: NativeShellBootstrapContext;
         help={t('next.settingsSpec.server.storage.groups.0.rows.1.help')}/>}
     </SectionCard>
     <SectionCard plain label={t('next.settingsSpec.server.storage.groups.0.rows.2.label')}>
-      <StorageUsage totalLabel={t('web.maintenance.totalLabel')} total={space.totalText} lede={t('web.maintenance.storageLede')} rows={space.rows}/>
+      <StorageUsage totalLabel={t('web.maintenance.totalLabel')} total={space.totalText} rows={space.rows}/>
     </SectionCard>
   </>;
 }

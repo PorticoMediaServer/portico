@@ -56,7 +56,7 @@ export function OwnAddressControl({source}: {source: OwnerRemoteSettings}) {
  const [draft, setDraft] = useState(saved);
  if (!saved) return null;
  const value = draft ?? saved, locked = state.busy || !!state.confirmation, changed = JSON.stringify(value) !== JSON.stringify(saved);
- const field = (index: 0 | 1 | 2, key: 'domain' | 'certificateFile' | 'keyFile') => <SettingsRow dependent label={t(`${C}.children.${index}.label`)} help={t(`${C}.children.${index}.help`)}>
+ const field = (index: 0 | 1 | 2, key: 'domain' | 'certificateFile' | 'keyFile') => <SettingsRow dependent label={t(`${C}.children.${index}.label`)} help={index === 0 ? undefined : t(`${C}.children.${index}.help`)}>
   <TextField aria-label={t(`${C}.children.${index}.label`)} placeholder={t(`${C}.children.${index}.control.placeholder`)} value={value[key]} disabled={locked} onChange={event => setDraft({...value, [key]: event.currentTarget.value})}/></SettingsRow>;
  const certificate = state.status?.certificate;
  return <form className={styles.ownAddress} onSubmit={event => {event.preventDefault();void source.saveOwnAddress(value);}}>

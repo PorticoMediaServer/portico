@@ -133,7 +133,6 @@ export function NativeFileInfoContent({model, locations, identity, disc: discFac
       })}
       <More more={trackMore?.(file.id)} label={t('next.overlays.fileInfoMoreTracks')} focusId={`watch-file-more-tracks-${file.id}`}/>
     </View>)}<More more={earlier} label={t('next.overlays.fileInfoFirstVersion')} focusId="watch-file-first-version"/><More more={more} label={t('next.overlays.fileInfoMoreVersions')} focusId="watch-file-more-versions"/></>}
-    <Text style={[label, shellType(theme.isTV ? 20 : 12.5, 400, theme.isTV ? 28 : 19, 0, 1), {marginTop: theme.isTV ? 14 : 2}]}>{t('next.overlays.native.fileInfoNote')}</Text>
     {model.owner && theme.isTV ? <OwnerSurface>
       <View style={{flexDirection: 'row', alignItems: 'center', gap: 14, paddingBottom: 14}}>
         <Icon name="i-server" size={26} color={theme.colors.textTertiary}/>

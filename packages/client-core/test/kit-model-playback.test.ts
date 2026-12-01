@@ -97,7 +97,7 @@ test('Playback info retains row order and structured conversion from/to; unknown
   const rows = playbackInfoModel(facts, 'viewer', env);
   assert.deepEqual(rows.map(r => r.id), ['delivery', 'why', 'video', 'hdr', 'audio', 'container', 'bitrate', 'dropped', 'buffer', 'subtitle-origin']);
   assert.deepEqual(rows[1]!.parts.map(p => p.role), ['reason', 'reason', 'reason']);
-  assert.deepEqual(texts(rows[1]!.parts), ['This device needs a different video format.', 'These subtitles need to be drawn into the picture.', 'This device needs a different audio format.']);
+  assert.deepEqual(texts(rows[1]!.parts), ['This device needs a different video format.', 'Subtitles must be burned into the video.', 'This device needs a different audio format.']);
   assert.deepEqual(rows.find(r => r.id === 'video'), {id: 'video', label: 'Video', parts: [], from: [{id: 'codec', text: 'HEVC', role: 'value'}, {id: 'dimensions', text: '3840 × 2160', role: 'value'}], to: [{id: 'codec', text: 'H.264', role: 'value'}, {id: 'dimensions', text: '1920 × 1080', role: 'value'}]});
   assert.deepEqual(texts(rows.find(r => r.id === 'audio')!.to!), ['AAC', '2 channels']);
   assert.deepEqual(texts(rows.find(r => r.id === 'dropped')!.parts), ['0 of 100']);

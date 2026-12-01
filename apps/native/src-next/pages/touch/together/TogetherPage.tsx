@@ -72,7 +72,7 @@ function TogetherLobbyPage({lobby, back, controller, ports, runtime}: TogetherPr
             onChangeText={value => {if (viewCurrent(form)) {controller.clearJoinFailure(); setCode(value.toUpperCase());}}}/>
         : <TextField ref={lobby.firstField} focusId="name" testID="together-name" label={t('profile.name')} value={name} maxLength={80}
             onChangeText={value => {if (viewCurrent(form)) setName(value);}}/>}
-      <TextField focusId="who" testID="together-display-name" label={t('web.together.yourName')} description={t('web.together.shownToOthers')}
+      <TextField focusId="who" testID="together-display-name" label={t('web.together.yourName')}
         value={who} maxLength={64} onChangeText={value => {if (viewCurrent(form)) setWho(value);}}/>
       </SectionCard>
       {sheet === 'start' && <SectionCard plain label={t('web.together.whoControls')}>

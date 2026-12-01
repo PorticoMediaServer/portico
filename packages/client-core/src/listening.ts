@@ -16,6 +16,7 @@ export type ListeningViewerScope = Readonly<Pick<QueueScope, 'serverId' | 'autho
 import {itemChapters,type ItemChapterSpan} from './book-chapters.ts';
 import {defaultAudiobookPreferences,type AudiobookPreferences} from './audiobook-preferences.ts';
 import {requireSessionChangeCurrent,type SessionChangeContext} from './playback-v1/change-context.ts';
+import {serviceText} from './presentation/service-text.ts';
 
 export const listeningRates=[.5,.75,1,1.25,1.5,1.75,2] as const;
 export const audiobookRates=[...listeningRates,2.5,3] as const;
@@ -213,24 +214,24 @@ export class ListeningService {
   const check=()=>{requireSessionChangeCurrent(context);if(this.disposed||original&&!this.sameOccurrence(original,this.occurrence()))throw Object.assign(new Error('Listening timer source retired'),{name:'AbortError'});};
   check();this.interact();check();this.clearTimer();check();if(choice==='off')return;
   const p=this.playback.getSnapshot(),c=this.state.context;if(!c||!p.session||!original||p.channel||!['song','audiobook_file'].includes(c.kind))throw new Error('Start a music or audiobook item before setting a timer.');
-  if(typeof choice==='number'){if(![15,30,45,60,90].includes(choice))throw new Error('Invalid timer choice.');check();await this.installTimer(Object.freeze({choice,label:`${choice} minutes`,deadline:this.now()+choice*60000,wallDeadline:Date.now()+choice*60000,libraryId:c.libraryId}),context);return;}
-  if(choice==='item'){check();await this.installTimer(Object.freeze({choice,label:'End of this item',itemId:c.itemId,libraryId:c.libraryId,occurrence:original}),context);return;}
+  if(typeof choice==='number'){if(![15,30,45,60,90].includes(choice))throw new Error('Invalid timer choice.');check();await this.installTimer(Object.freeze({choice,label:serviceText('player.opt.minutes',{count:choice}),deadline:this.now()+choice*60000,wallDeadline:Date.now()+choice*60000,libraryId:c.libraryId}),context);return;}
+  if(choice==='item'){check();await this.installTimer(Object.freeze({choice,label:serviceText('player.opt.sleepEndOfItem'),itemId:c.itemId,libraryId:c.libraryId,occurrence:original}),context);return;}
   if(choice==='book'){
    // A book is one item on the rebuilt server: its end is the end of this item.
    if(!c.bookId||c.lastBookItemId!==c.itemId||c.bookEndAvailable!==true)throw new Error('The final book part is unavailable. Choose a minute, item or verified chapter timer instead.');
-   check();await this.installTimer(Object.freeze({choice,label:'End of this book',bookId:c.bookId,itemId:c.itemId,libraryId:c.libraryId,occurrence:original}),context);return;
+   check();await this.installTimer(Object.freeze({choice,label:serviceText('player.opt.sleepEndOfBook'),bookId:c.bookId,itemId:c.itemId,libraryId:c.libraryId,occurrence:original}),context);return;
   }
   if(choice!=='chapter')throw new Error('Invalid timer choice.');
   const position=p.positionSeconds*1000,chapter=this.spans.find(span=>position>=span.startMs&&position<span.endMs);
   if(!chapter){const message=this.spans.length?'No verified chapter contains the current position.':'Verified chapter timing is unavailable for this source.';this.publish({timerLoading:false,error:message});throw new Error(message);}
-  check();await this.installTimer(Object.freeze({choice,label:`End of chapter: ${chapter.title}`,itemId:c.itemId,sessionId:p.session.id,generation:p.session.generation,endSeconds:chapter.endMs/1000,libraryId:c.libraryId,occurrence:original}),context);
+  check();await this.installTimer(Object.freeze({choice,label:serviceText('player.opt.sleepEndOfChapterNamed',{title:chapter.title}),itemId:c.itemId,sessionId:p.session.id,generation:p.session.generation,endSeconds:chapter.endMs/1000,libraryId:c.libraryId,occurrence:original}),context);
  }
  /** Called before natural advancement, and on foreground ticks/observations. */
  tick(){if(this.disposed)return;const p=this.playback.getSnapshot(),c=this.state.context;
   if(!p.session||p.session.mode==='local'||p.channel)return;
   if(p.nativeListening){
    const native=p.nativeListening;
-   if(native.timerStopped&&!this.state.stopped){this.publish({stopped:true,message:'The listening timer paused playback.'});}
+   if(native.timerStopped&&!this.state.stopped){this.publish({stopped:true,message:serviceText('player.opt.sleepPaused')});}
    if(!native.timerStopped&&this.state.stopped)this.publish({stopped:false,message:null});
    if(this.state.timer&&native.expiredTimerRevision===this.timerGeneration){this.publish({timer:null,timerLoading:false});}
    return;

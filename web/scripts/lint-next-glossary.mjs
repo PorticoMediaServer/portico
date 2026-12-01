@@ -29,7 +29,6 @@ const approvedSettingsCopy = {
   'next.settingsSpec.server.segments.advanced.groups.1.rows.1.control.options.1.hint': 'Slower, finds late intros',
   'next.settingsSpec.server.segments.advanced.groups.1.rows.2.control.options.1.hint': 'Slower, finds long credits',
   'next.settingsSpec.server.segments.advanced.groups.1.rows.3.control.options.1.hint': 'Slower, finds scenes after the credits',
-  'next.settingsSpec.server.integrations.advanced.groups.0.rows.1.help': 'Slower answers count as not arrived.',
   'next.settingsSpec.server.integrations.advanced.groups.1.rows.2.label': 'Member token scope',
   'next.settingsSpec.server.streaming.advanced.groups.2.rows.0.help': 'Slower is smaller and cleaner, but heavier.',
   'next.settingsSpec.server.storage.groups.0.rows.3.help': 'Pages and videos start slower for a while.',
@@ -42,7 +41,7 @@ const approvedSettingsCopy = {
 const contextCopy = {
   'next.reader.bookmarks': 'Bookmarks',
   'next.reader.bookmarkCount': '{count, plural, one {# bookmark} other {# bookmarks}}',
-  'next.reader.marksBoth': '{highlights} and {bookmarks}, the same on every device you read on.',
+  'next.reader.marksBoth': '{highlights} and {bookmarks} sync across your devices.',
   'next.tvPeople.local': 'Local account',
   'next.settings.librarySonic.retryUnavailable': 'Still can’t load. The log in Troubleshooting has the reason.',
 };

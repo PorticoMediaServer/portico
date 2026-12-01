@@ -71,7 +71,7 @@ export function TogetherScreen({binding}: {binding: TogetherBindings}) {
     <Button type="submit" variant="primary" disabled={room.busy || !code.trim() || !displayName.trim()}>{t('web.together.join')}</Button></>;
   const startFields = <>
     <TextField label={t('builder.name')} value={name} onChange={event => setName(event.target.value)} maxLength={128} required />
-    {phone && <TextField label={t('web.together.yourName')} description={t('web.together.shownToOthers')} value={displayName} onChange={event => setDisplayName(event.target.value)} maxLength={80} required />}
+    {phone && <TextField label={t('web.together.yourName')} value={displayName} onChange={event => setDisplayName(event.target.value)} maxLength={80} required />}
     <div className={styles.field}><span className={styles.fieldLabel} id="together-control">{t(phone ? 'web.together.whoControlsPhone' : 'web.together.whoControls')}</span>
       <Segmented aria-labelledby="together-control" value={authority} onValueChange={value => setAuthority(value === 'everyone' ? 'everyone' : 'host')} items={[{value: 'host', label: t('web.together.onlyMe')}, {value: 'everyone', label: t('web.together.everyone')}]} /></div>
     <Button type="submit" variant="primary" disabled={room.busy || !name.trim() || !displayName.trim()}>{t('web.together.start')}</Button></>;
@@ -141,7 +141,7 @@ export function TogetherScreen({binding}: {binding: TogetherBindings}) {
               {group.you.host && <Button variant="text" onClick={event => ask('end', event.currentTarget)}>{t('web.together.endAll')}</Button>}</div>
           </div>
         </div> : <>
-          {!phone && <SectionCard><SettingsRow label={<span className={styles.you}><ProfileFace initial={displayName.trim().slice(0, 1).toUpperCase()} art={binding.profileArt} size={36} />{t('web.together.yourName')}</span>} help={t('web.together.shownToOthers')}>
+          {!phone && <SectionCard><SettingsRow label={<span className={styles.you}><ProfileFace initial={displayName.trim().slice(0, 1).toUpperCase()} art={binding.profileArt} size={36} />{t('web.together.yourName')}</span>}>
             <TextField aria-label={t('web.together.yourName')} value={displayName} onChange={event => setDisplayName(event.target.value)} maxLength={80} /></SettingsRow></SectionCard>}
           {phone ? <SectionCard><div className={styles.phoneIntro}><b>{t('web.together.tagline')}</b><p>{t('web.together.taglineBody')}</p>
             <Button variant="primary" icon="i-together" onClick={() => setSheet('start')}>{t('web.together.startTitle')}</Button><Button icon="i-kbd" onClick={() => setSheet('join')}>{t('web.together.joinWithCode')}</Button></div></SectionCard>

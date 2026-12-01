@@ -1,7 +1,7 @@
 /** Exact desktop-player f1s / phone-player 7b text, with the binding 23 October web ruling. */
 export const castPlayerMessages = {
   'next.cast.browserDevices': 'Chrome lists the devices it finds',
-  'next.cast.browserFootnote': 'Playback carries on here until the other device has taken over.',
+  'next.cast.browserFootnote': 'Playback continues here until the other device takes over.',
   'next.cast.onThisNetwork': 'On this network',
   'next.cast.receiverOn': 'Portico on {platform}',
   'next.cast.receiverOnly': 'Portico',

@@ -45,7 +45,7 @@ const refused = Object.assign(new Error('not found'), {status: 404, code: 'not_f
 test('a notice is worded in the app from its kind and facts; a person\'s own words are shown as they are', () => {
   assert.deepEqual([noticeOf(notice('m') as never).title, noticeOf(notice('m') as never).body], ['A message from the server owner', 'Server maintenance tonight at 11.']);
   const remote = noticeOf({id: 'r', kind: 'remote_unreachable', params: {source: 'Cloud films', problem: 'The login was refused.'}, createdAt: '2026-11-12T10:00:00Z', read: false, archived: false});
-  assert.deepEqual([remote.title, remote.body, remote.severity], ["Cloud films can't be reached", 'The login was refused.', 'critical']);
+  assert.deepEqual([remote.title, remote.body, remote.severity], ['Can’t reach Cloud films', 'The login was refused.', 'critical']);
   const update = noticeOf({id: 'u', kind: 'update_available', params: {current: '1.2', latest: '1.3'}, createdAt: '2026-11-12T10:00:00Z', read: true, archived: false});
   assert.deepEqual([update.title, update.body, update.read], ['An update is available', 'Portico 1.3 is ready to install. This server runs 1.2.', true]);
   assert.equal(noticeOf({id: 'x', kind: 'something_new', createdAt: '2026-11-12T10:00:00Z', read: false, archived: false}).title, 'Something on your server needs a look', 'a kind this build does not know is said plainly, not dropped');

@@ -43,7 +43,7 @@ test('a management PIN refusal asks for the PIN behind the shell\'s dialog, on a
 
 test('a refusal on an account page, and any other failure, stays the page failure', () => {
   for (const html of [page({code: 'forbidden'}, false), page(new Error('network')), page(undefined)]) {
-    assert.match(html, /This page ran into a problem/);
+    assert.match(html, /Something went wrong loading this page/);
     assert.doesNotMatch(html, /Only the owner/);
   }
 });

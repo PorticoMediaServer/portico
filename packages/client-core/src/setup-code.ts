@@ -4,6 +4,7 @@ import {serverNow} from './server-clock.ts';
 import type {DeviceAuthorization} from './device-authorization.ts';
 import {routeOrigin} from './route-identity.ts';
 import {hostedGate, type HostedGate, type HostedRequestKind} from './hosted-gate.ts';
+import {serviceText} from './presentation/service-text.ts';
 
 export const setupCodeAlphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export function normalizeSetupCode(value: string): string {
@@ -208,7 +209,7 @@ export class SetupCodeService<T> {
         // Any of the authority's own answers ends a run of unanswered polls.
         if (error instanceof ApiError && ['access_denied', 'expired_token', 'invalid_grant', 'authorization_pending', 'slow_down'].includes(error.code)) this.pollFailures = 0;
         if (error instanceof ApiError && error.code === 'access_denied') {
-          await this.retireCurrent(); this.pause(); this.emit({phase: 'denied', message: 'The request was denied or cancelled. Start a new code to try again.'}); return;
+          await this.retireCurrent(); this.pause(); this.emit({phase: 'denied', message: serviceText('activation.requestDeclined')}); return;
         }
         if (error instanceof ApiError && ['expired_token', 'invalid_grant'].includes(error.code)) {
           await this.retireCurrent(); this.createAfter = 0;
