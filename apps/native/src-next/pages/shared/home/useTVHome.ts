@@ -28,7 +28,7 @@ import {authorizedHome, homeCardText, homePlayTarget, homeRowHasContent, pageAtV
 import {tvHomeRows} from '../../../screens/home/tv-presentation';
 import {useTvHomeRecovery} from '../../../screens/home/useTvHomeRecovery';
 
-type HomeCandidate = HeroCandidate & {entry: ContentEntry; target?: ContentEntry; primaryLabel?: string};
+type HomeCandidate = HeroCandidate & {entry: ContentEntry; target?: ContentEntry; primaryLabel?: string; primaryAction?: 'play' | 'navigate'};
 type HomeCardModel = ReturnType<typeof homeRowPresentation>['cards'][number];
 const noMixesSubscription = () => () => {};
 const noMixesSnapshot = () => undefined;
@@ -287,12 +287,14 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
   const focusedEntry = useMemo(() => focusedRow?.entries.find(entry => entry.id === heroFocus?.entryId), [focusedRow, heroFocus?.entryId]);
   const preview = useMemo(() => {
     void t;
+    const target = focusedEntry && focusedRow ? homePlayTarget(focusedRow, focusedEntry) : undefined;
+    const primaryAction = focusedRow?.kind === 'continue' && !!runtime.playback && !!target?.playback ? 'play' as const : 'navigate' as const;
     return focusedEntry ? {
       id: focusedEntry.id, title: homeCardText(focusedEntry, true, runtime.text).title, entry: focusedEntry,
       facts: homeTitleFactParts(focusedEntry, runtime.text), overview: focusedEntry.overview,
-      target: focusedRow && homePlayTarget(focusedRow, focusedEntry),
+      target, primaryAction,
     } satisfies HomeCandidate : undefined;
-  }, [focusedEntry, focusedRow, runtime.text, t]);
+  }, [focusedEntry, focusedRow, runtime.playback, runtime.text, t]);
   const candidates: readonly HomeCandidate[] = useMemo(() => document ? homeSpotlightModels(document).map(model => ({
     id: model.entry.id, title: model.entry.displayTitle || model.entry.title, entry: model.entry, overview: model.overview,
     reason: serverTextLabel(labels, model.reason.text), facts: homeTitleFactParts(model.entry, runtime.text),

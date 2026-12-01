@@ -6,6 +6,28 @@ export function captionItemHeight(itemHeight: number, captionHeight: number, fon
   return itemHeight + Math.max(0, captionHeight) * (scale - 1);
 }
 
+/**
+ * Focus-room inset kept between the collapsed TV left rail clip boundary and the TV page gutter (200).
+ * Collapsed rail icons end at x = 119..124 (button pill at 136); clipping horizontal tracks at 160 keeps
+ * 24 px clear of the rail while preserving 40 px of unclipped left scale, ring, and glow room for cards
+ * anchored at x = 200 (matching TV Search's tvFocusRoom and TVRail's tvRailGlow).
+ */
+export const tvCollapsedRailInset = 40;
+
+/**
+ * 3-layer TV rail clip calculation for full-width horizontal tracks:
+ * - Layer 0 (left: 0): ambient backdrop / hero artwork stays full-bleed behind the collapsed rail.
+ * - Layer 1 (left: clipLeft, overflow: 'hidden'): scrolled row cards clip cleanly before the rail icons
+ *   while keeping `trackLeading` inset so focused cards' left rings/glows do not clip.
+ * - Layer 2 (left: 0): TVRail sits over Layer 0 when collapsed and expands over Layer 1 when focused.
+ * Rows already inset inside a column (`leading < tvGutter`, e.g. TVShelf / TVSearchSection) stay unshifted.
+ */
+export function tvRowRailClip(isTV: boolean, leading: number, tvGutter: number): Readonly<{clipLeft: number; trackLeading: number}> {
+  if (!isTV || tvGutter <= tvCollapsedRailInset || leading < tvGutter) return {clipLeft: 0, trackLeading: leading};
+  const clipLeft = tvGutter - tvCollapsedRailInset;
+  return {clipLeft, trackLeading: leading - clipLeft};
+}
+
 /** All calculations are O(visible), including a collection with an unknown tail. */
 export function gridWindow(total: number, columns: number, rowHeight: number, offset: number, viewport: number, overscan = 2): VisibleRange & {startRow: number; endRow: number; height: number} {
   const count = Math.max(0, Math.floor(total)), cols = Math.max(1, Math.floor(columns));

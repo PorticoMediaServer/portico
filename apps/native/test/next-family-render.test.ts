@@ -356,8 +356,11 @@ test('TV shelves reserve focus overflow without shifting the card edge and prese
     scroll = find(row.tree, 'AnimatedScrollView');
     const first = nodes(scroll).find(node => node.props.testID === 'first')!;
     const placed = nodes(scroll).find(node => node.props.style?.position === 'absolute')!;
-    assert.equal(placed.props.style.left, 200);
-    assert.equal(placed.props.style.top + Object.assign({}, ...scroll.props.style).marginTop, 0, 'ring clearance does not add space below the heading');
+    const scrollStyle = Object.assign({}, ...scroll.props.style);
+    assert.equal(scrollStyle.marginLeft, 160, 'TV horizontal track clips cleanly right of the collapsed left rail');
+    assert.equal(scrollStyle.overflow, 'hidden');
+    assert.equal(placed.props.style.left + scrollStyle.marginLeft, 200, 'clipping at the rail preserves the 200px drawn card edge');
+    assert.equal(placed.props.style.top + scrollStyle.marginTop, 0, 'ring clearance does not add space below the heading');
     assert.ok(placed.props.style.top >= 18, 'the 1.08 scale and 8px outer ring fit above the track');
     first.props.onFocus(); await row.host.flush(); assert.deepEqual(focused, ['first', 'first']);
     assert.deepEqual(ranges.at(-1), [0, 1]);

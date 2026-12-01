@@ -9,6 +9,7 @@ import {FocusRegion, FocusWithin} from '../focus';
 import {Icon, type IconName} from '../Icon';
 import {alpha} from '../shell/visual';
 import {TVRow} from '../layout/TVRow';
+import {tvCollapsedRailInset} from '../layout/model';
 import {Row, SeeAllLink} from '../layout/Row';
 import {HeroMetadata} from '../layout/Hero';
 import type {FactPart} from '../../../../../packages/client-core/src/presentation/kit-model';
@@ -135,9 +136,10 @@ export function CastRow({groups, wrap = false, onEnd}: Readonly<{groups: readonl
   // R1, TV: the scroller gives a focused person its growth, ring and glow (`tvFocusRoom`) and takes it back, so the row
   // does not move. Height: the circle; the glow's room covers the name's share of the growth.
   const room = frame.form === 'tv' ? tvFocusRoom(width, size, 'card') : undefined;
+  const leftRoom = room ? Math.min(room.side, tvCollapsedRailInset) : 0;
   // A phone's row runs to the screen's edges, out of its block's gutter, so the last person shown is cut by the screen (phone-detail d1).
-  if (scroll) return <TVRow><ScrollView horizontal showsHorizontalScrollIndicator={false} style={[room && {marginTop: -room.top, marginBottom: -room.bottom, marginHorizontal: -room.side}, phone && {marginLeft: -frame.gutter, marginRight: -frame.rightGutter}]}
-    contentContainerStyle={[{gap: rowPad, alignItems: 'flex-start'}, room && {paddingTop: room.top, paddingBottom: room.bottom, paddingHorizontal: room.side}, phone && {paddingLeft: frame.gutter, paddingRight: frame.rightGutter}]}>{lists.flat().map(person)}</ScrollView></TVRow>;
+  if (scroll) return <TVRow><ScrollView horizontal showsHorizontalScrollIndicator={false} style={[room && {marginTop: -room.top, marginBottom: -room.bottom, marginLeft: -leftRoom, marginRight: -room.side, overflow: 'hidden'}, phone && {marginLeft: -frame.gutter, marginRight: -frame.rightGutter}]}
+    contentContainerStyle={[{gap: rowPad, alignItems: 'flex-start'}, room && {paddingTop: room.top, paddingBottom: room.bottom, paddingLeft: leftRoom, paddingRight: room.side}, phone && {paddingLeft: frame.gutter, paddingRight: frame.rightGutter}]}>{lists.flat().map(person)}</ScrollView></TVRow>;
   return <View style={{gap: theme.space.md}}>{lists.map((group, index) => <View key={index} style={{flexDirection: 'row', flexWrap: 'wrap', rowGap: theme.space.md, columnGap: theme.space.sm,
     paddingTop: index > 0 ? theme.space.md : 0, borderTopWidth: index > 0 ? 1 : 0, borderTopColor: theme.colors.line}}>{group.map(person)}</View>)}</View>;
 }

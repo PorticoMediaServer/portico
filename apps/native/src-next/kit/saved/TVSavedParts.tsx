@@ -27,7 +27,7 @@ export function TVSavedHistoryRow({entry, updatedAt, positionSeconds, completed,
   const remaining = entry.duration && positionSeconds !== undefined ? durationText(Math.max(0, entry.duration - positionSeconds), runtime.text.t) : undefined;
   const video = ['movie', 'episode', 'show', 'season', 'extra'].includes(entry.kind), art = runtime.artwork(video ? entry.backdropUrl ?? entry.stillUrl : entry.posterUrl);
   return <Focusable disabled={disabled} onFocus={onFocus} testID={`saved-history-${encodeURIComponent(entry.id)}`} accessibilityRole="button" accessibilityLabel={entry.show?.name ?? entry.displayTitle ?? entry.title}
-    onPress={() => entry.playback ? actions.play(entry) : openEntry(entry)} onLongPressAction={() => actions.menu(entry)} focusKind="row" focusRadius={16} style={{minHeight: 104, marginBottom: 8}}>
+    onPress={() => openEntry(entry)} onLongPressAction={() => actions.menu(entry)} focusKind="row" focusRadius={16} style={{minHeight: 104, marginBottom: 8}}>
     {/* A TV row's focus fill and ring are Focusable's own, drawn under the row (tv-more 4); a fill here would hide the ring. */}
     <View style={{minHeight: 104, flexDirection: 'row', alignItems: 'center', gap: 26, paddingLeft: 14, paddingRight: 28}}>
       <View style={{width: 156, height: 88, borderRadius: 10, overflow: 'hidden', backgroundColor: theme.colors.raised, flexShrink: 0}}>

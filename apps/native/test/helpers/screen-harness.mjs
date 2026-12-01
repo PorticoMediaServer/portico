@@ -26,6 +26,7 @@ import * as captionMetrics from '../../src-next/kit/cards/caption-metrics.ts';
 import * as touchFocus from '../../src-next/kit/controls/touch-focus.ts';
 import * as playbackWaitingRule from '../../../../packages/client-core/src/presentation/playback-waiting.ts';
 import * as listEdgesModule from '../../src-next/kit/layout/list-edges.ts';
+import * as layoutModelModule from '../../src-next/kit/layout/model.ts';
 import * as personalHistoryActions from '../../../../packages/client-core/src/personal-history-actions.ts';
 import * as failureWords from '../../src-next/screens/watch/failure-words.ts';
 import * as tvPlayPause from '../../src-next/platform/tv-play-pause.ts';
@@ -147,6 +148,7 @@ const leaf = (source, react, native) => source === '@portico/design' ? design : 
   : /client-core\/src\/presentation\/playback-waiting(\.ts)?$/.test(source) ? playbackWaitingRule
   // Which ends of a list continue is plain arithmetic: the real module.
   : /(^|\/)kit\/layout\/list-edges$|^\.\/list-edges$/.test(source) ? listEdgesModule
+  : /(^|\/)kit\/layout\/model(?:\.ts)?$|^\.\.\/layout\/model(?:\.ts)?$/.test(source) ? layoutModelModule
   // The shell's one top-bar Play on button draws as a named element; next-play-on-top-bar tests it.
   : /(^|\/)PlayOnButton$/.test(source) ? {PlayOnButton: 'PlayOnButton'}
   : /(^|\/)control-model$/.test(source) ? controlModel

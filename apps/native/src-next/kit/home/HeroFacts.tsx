@@ -57,11 +57,12 @@ export function HomeHeroFacts({facts, continuation, centered, size}: {facts: rea
   </View>;
 }
 
-export function HomeRemoteHint({resume, text = defaultI18n}: {resume: boolean; text?: Pick<I18n, 't'>}) {
+export function HomeRemoteHint({resume, action, text = defaultI18n}: {resume: boolean; action?: 'details' | 'play' | 'resume'; text?: Pick<I18n, 't'>}) {
   const theme = useTheme(), t = text.t;
+  const primary = action === 'details' ? 'action.details' : action === 'resume' ? 'next.home.resume' : action === 'play' ? 'next.home.play' : resume ? 'next.home.resume' : 'next.home.play';
   const key = (label: string) => <View style={{height: 36, minWidth: 44, paddingHorizontal: 10, borderRadius: 9, borderWidth: 1.5, borderColor: `${theme.colors.text}4D`, alignItems: 'center', justifyContent: 'center'}}><Text style={[theme.type.badge, {includeFontPadding: false, color: theme.colors.textSecondary}]}>{label}</Text></View>;
   return <View style={{flexDirection: 'row', alignItems: 'center', columnGap: 68}}>
-    <View style={{flexDirection: 'row', alignItems: 'center', gap: 12}}>{key(t('next.layout.ok'))}<Text style={[theme.type.captionStrong, {includeFontPadding: false, color: theme.colors.textTertiary}]}>{t(resume ? 'next.home.resume' : 'next.home.play')}</Text></View>
+    <View style={{flexDirection: 'row', alignItems: 'center', gap: 12}}>{key(t('next.layout.ok'))}<Text style={[theme.type.captionStrong, {includeFontPadding: false, color: theme.colors.textTertiary}]}>{t(primary)}</Text></View>
     <View style={{flexDirection: 'row', alignItems: 'center', gap: 12}}>{key(t('next.layout.holdOk'))}<Text style={[theme.type.captionStrong, {includeFontPadding: false, color: theme.colors.textTertiary}]}>{t('next.layout.moreOptions')}</Text></View>
   </View>;
 }

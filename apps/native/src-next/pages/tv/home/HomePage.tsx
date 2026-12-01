@@ -50,7 +50,9 @@ export function TVHomePage(props: TVHomeProps) {
   const preview = home.preview && <FocusPreviewHero focusedEntry={home.preview} repeating={home.repeating} active={home.heroActive} visible={home.visible && home.heroVisible}
     renderArtwork={renderArtwork} renderReason={candidate => <HomeHeroReason parts={homeCardText(candidate.entry, true, runtime.text).caption}/>}
     renderMetadata={candidate => <HomeHeroFacts facts={candidate.facts ?? []} continuation={homeCardText(candidate.entry, true, runtime.text)}/>}
-    renderHint={candidate => <HomeRemoteHint resume={!!candidate.target?.progressSeconds} text={runtime.text}/>}
+    renderHint={candidate => <HomeRemoteHint resume={!!candidate.target?.progressSeconds}
+      action={candidate.primaryAction === 'play' ? (candidate.target?.progressSeconds ? 'resume' : 'play') : candidate.primaryAction === 'navigate' ? 'details' : undefined}
+      text={runtime.text}/>}
     onPreviewError={(error, candidate) => runtime.onArtworkError(error, candidate.entry)}/>;
   return <LoadingPaint ready immediate={home.cachedAtMount} skeleton={null}>
     <BrowseFrame testID="home-frame" hero={<TVHomeSpotlight hero={spotlight} preview={preview}/>} notice={notice}
