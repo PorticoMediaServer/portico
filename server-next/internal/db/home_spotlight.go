@@ -44,7 +44,7 @@ func (d *DB) Spotlight(ctx context.Context, v Viewer) ([]Item, error) {
     LEFT JOIN user_item_state s ON s.item_id = i.id AND s.profile_id = @viewer_profile
     WHERE i.library_id = @library AND i.kind = @kind AND `+may+`
     AND i.available = 1 AND (i.kind != @show OR i.leaf_count > 0) AND ifnull(s.hidden, 0) = 0
-    ORDER BY i.added_at DESC, i.id DESC LIMIT 5`,
+    ORDER BY i.added_at DESC, i.id DESC LIMIT 15`,
 				append(v.args(), sql.Named("library", library), sql.Named("kind", kind), sql.Named("show", KindShow))...)
 			if err != nil {
 				return nil, err
@@ -70,6 +70,11 @@ func (d *DB) Spotlight(ctx context.Context, v Viewer) ([]Item, error) {
 		}
 		return cmp.Compare(b.ID, a.ID)
 	})
+	if len(libraries) > 1 {
+		if items, err = dedupItemsCanonical(ctx, tx, items); err != nil {
+			return nil, err
+		}
+	}
 	items = items[:min(len(items), 5)]
 	return items, nil
 }

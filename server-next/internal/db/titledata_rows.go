@@ -39,13 +39,15 @@ const (
 
 // MoodRow is one Home row of titles carrying a tag from the title data.
 type MoodRow struct {
-	Source     []int64 // the kept choice, in its own order, for See all
-	Version    int64   // changes only when that order changes
-	NextCursor string
-	Key        string       // the tag's key in the data set, "mood:cozy"
-	Label      string       // its row label, "cozy stories"
-	Because    []MoodReason // up to two titles the profile watched or liked that carry it, newest first
-	Items      []Item
+	Source         []int64 // the kept cross-library choice (canonically deduplicated), in its own order, for See all
+	Version        int64   // changes only when Source changes
+	LibrarySource  []int64 // all eligible copies across libraries, for single-library Discover/See all
+	LibraryVersion int64   // changes only when LibrarySource changes
+	NextCursor     string
+	Key            string       // the tag's key in the data set, "mood:cozy"
+	Label          string       // its row label, "cozy stories"
+	Because        []MoodReason // up to two titles the profile watched or liked that carry it, newest first
+	Items          []Item
 }
 
 // MoodReason is a title a mood row comes from, and whether the profile watched it (played or
@@ -59,9 +61,11 @@ type MoodReason struct {
 type keptMoodRow struct {
 	key, label string
 	version    int64
+	allVersion int64
 	because    []int64 // newest first
 	watched    map[int64]bool
-	items      []int64 // best first, more than a row shows, so titles hidden since leave enough
+	items      []int64 // cross-library deduplicated, best first
+	allItems   []int64 // all eligible library copies, best first, for single-library views
 }
 
 type moodChoice struct {
@@ -296,12 +300,20 @@ func (d *DB) moodRows(ctx context.Context, v Viewer, key string) ([]MoodRow, err
 		if len(because) == 0 {
 			continue // every title it came from is hidden now
 		}
-		items, err := itemsByID(ctx, tx, v, acc, k.items[:min(len(k.items), homeRowSize*2)],
-			` AND ifnull(s.played, 0) = 0 AND ifnull(s.favorite, 0) = 0 AND ifnull(s.hidden, 0) = 0`)
-		if err != nil {
-			return nil, err
+		var items []Item
+		for start := 0; start < len(k.items) && len(items) < homeRowSize; start += homeRowSize * 2 {
+			part, err := itemsByID(ctx, tx, v, acc, k.items[start:min(len(k.items), start+homeRowSize*2)],
+				` AND ifnull(s.played, 0) = 0 AND ifnull(s.favorite, 0) = 0 AND ifnull(s.hidden, 0) = 0`)
+			if err != nil {
+				return nil, err
+			}
+			items = append(items, part...)
 		}
-		row := MoodRow{Key: k.key, Label: k.label, Source: k.items, Version: k.version}
+		row := MoodRow{
+			Key: k.key, Label: k.label,
+			Source: k.items, Version: k.version,
+			LibrarySource: k.allItems, LibraryVersion: k.allVersion,
+		}
 		row.Items = items[:min(len(items), homeRowSize)]
 		if key == "" && len(row.Items) < moodRowMin {
 			continue
@@ -372,10 +384,30 @@ func (d *DB) chooseMoodRows(ctx context.Context, v Viewer) ([]keptMoodRow, error
 	if err != nil || len(taste) < moodLiked {
 		return nil, err
 	}
-	tasteIDs := make([]int64, len(taste))
+	rawTasteIDs := make([]int64, len(taste))
+	for n, l := range taste {
+		rawTasteIDs[n] = l.id
+	}
+	tasteCIDs, err := loadCanonicalIdentitiesByID(ctx, tx, rawTasteIDs)
+	if err != nil {
+		return nil, err
+	}
+	// Deduplicate taste by canonical identity so playing two library copies of one
+	// title counts once toward moodLiked and never names the same title twice.
+	tasteSeen := newCanonicalSet()
+	dedupTaste := make([]tasteTitle, 0, len(taste))
+	for _, l := range taste {
+		if tasteSeen.addIfNew(tasteCIDs[l.id]) {
+			dedupTaste = append(dedupTaste, l)
+		}
+	}
+	if len(dedupTaste) < moodLiked {
+		return nil, nil
+	}
+	tasteIDs := make([]int64, len(dedupTaste))
 	newest := map[int64]int{}
 	watched := map[int64]bool{}
-	for n, l := range taste {
+	for n, l := range dedupTaste {
 		tasteIDs[n], newest[l.id], watched[l.id] = l.id, n, l.watched
 	}
 	// How many liked titles carry each mood tag, and which, newest first.
@@ -404,14 +436,39 @@ func (d *DB) chooseMoodRows(ctx context.Context, v Viewer) ([]keptMoodRow, error
 	}
 	// Not interested makes similar titles less likely (personal state rule 12): each title so
 	// marked since the last reset counts once against every mood tag it carries: the newest 100.
-	against, err := ids(ctx, tx, `SELECT it.tag_id FROM (SELECT item_id FROM user_item_state WHERE profile_id = @viewer_profile AND hidden = 1
-		AND hidden_at > `+tasteSince+` ORDER BY hidden_at DESC LIMIT `+fmt.Sprint(tasteFavorites)+`) s CROSS JOIN item_tags it ON it.item_id = s.item_id`, v.args()...)
+	type hiddenTag struct {
+		item int64
+		tag  int64
+	}
+	against, err := queryAll(ctx, tx, `SELECT s.item_id, it.tag_id FROM (SELECT item_id FROM user_item_state WHERE profile_id = @viewer_profile AND hidden = 1
+		AND hidden_at > `+tasteSince+` ORDER BY hidden_at DESC LIMIT `+fmt.Sprint(tasteFavorites)+`) s CROSS JOIN item_tags it ON it.item_id = s.item_id`,
+		v.args(), func(h *hiddenTag) []any { return []any{&h.item, &h.tag} })
+	if err != nil {
+		return nil, err
+	}
+	hiddenItemIDs := make([]int64, 0, len(against))
+	hiddenSeenID := map[int64]bool{}
+	for _, h := range against {
+		if !hiddenSeenID[h.item] {
+			hiddenSeenID[h.item] = true
+			hiddenItemIDs = append(hiddenItemIDs, h.item)
+		}
+	}
+	hiddenCIDs, err := loadCanonicalIdentitiesByID(ctx, tx, hiddenItemIDs)
 	if err != nil {
 		return nil, err
 	}
 	unliked := map[int64]int{}
-	for _, tag := range against {
-		unliked[tag]++
+	unlikedPerTag := map[int64]*canonicalSet{}
+	for _, h := range against {
+		set := unlikedPerTag[h.tag]
+		if set == nil {
+			set = newCanonicalSet()
+			unlikedPerTag[h.tag] = set
+		}
+		if set.addIfNew(hiddenCIDs[h.item]) {
+			unliked[h.tag]++
+		}
 	}
 	weight := func(tc *tagCount) int { return len(tc.items) - unliked[tc.id] }
 	var liked []*tagCount
@@ -428,9 +485,20 @@ func (d *DB) chooseMoodRows(ctx context.Context, v Viewer) ([]keptMoodRow, error
 	if err != nil {
 		return nil, err
 	}
-	used := map[int64]bool{}
-	for _, id := range tasteIDs {
-		used[id] = true // what the profile already watched or liked is not offered
+	used := newCanonicalSet()
+	for _, id := range rawTasteIDs {
+		used.add(tasteCIDs[id]) // what the profile already watched or liked is not offered (any library copy)
+	}
+	hashIDs := func(list []int64) int64 {
+		hash := fnv.New64a()
+		for _, id := range list {
+			fmt.Fprintln(hash, id)
+		}
+		return int64(hash.Sum64() >> 1)
+	}
+	type moodCandidate struct {
+		id       int64
+		eligible bool
 	}
 	var out []keptMoodRow
 	for _, tc := range liked {
@@ -442,32 +510,57 @@ func (d *DB) chooseMoodRows(ctx context.Context, v Viewer) ([]keptMoodRow, error
 			continue // the tag left the vocabulary; the daily pass takes it off
 		}
 		// With no rating known (no provider match yet, or local metadata only) the newest
-		// releases come first.
-		ids, err := queryAll(ctx, tx, `SELECT i.id FROM item_tags m
-			CROSS JOIN items i ON i.id = m.item_id LEFT JOIN user_item_state s ON s.profile_id = @viewer_profile AND s.item_id = i.id
-			WHERE m.tag_id = `+fmt.Sprint(tc.id)+` AND i.parent_id IS NULL AND ifnull(s.played, 0) = 0
-			AND ifnull(s.favorite, 0) = 0 AND ifnull(s.hidden, 0) = 0 AND `+acc.visible("i")+`
-			ORDER BY i.community_rating IS NULL, i.community_rating DESC, ifnull(i.year, 0) DESC, i.sort_title, i.id`, v.args(), func(id *int64) []any { return []any{id} })
+		// releases come first. Ties prefer available, higher-resolution, primary-library copies.
+		cands, err := queryAll(ctx, tx, `SELECT i.id, (ifnull(s.played, 0) = 0 AND ifnull(s.favorite, 0) = 0 AND ifnull(s.hidden, 0) = 0)
+			FROM item_tags m
+			CROSS JOIN items i ON i.id = m.item_id
+			JOIN libraries l ON l.id = i.library_id
+			LEFT JOIN user_item_state s ON s.profile_id = @viewer_profile AND s.item_id = i.id
+			WHERE m.tag_id = `+fmt.Sprint(tc.id)+` AND i.parent_id IS NULL AND `+acc.visible("i")+`
+			ORDER BY i.community_rating IS NULL, i.community_rating DESC, ifnull(i.year, 0) DESC, i.sort_title,
+				i.available DESC, ifnull(i.best_width, 0) DESC, l.position ASC, i.id ASC`,
+			v.args(), func(c *moodCandidate) []any { return []any{&c.id, &c.eligible} })
 		if err != nil {
 			return nil, err
 		}
+		candIDs := make([]int64, len(cands))
+		for n, c := range cands {
+			candIDs[n] = c.id
+		}
+		cids, err := loadCanonicalIdentitiesByID(ctx, tx, candIDs)
+		if err != nil {
+			return nil, err
+		}
+		// Any copy already played, favorited or hidden excludes all library copies of that title.
+		rowExcluded := newCanonicalSet()
+		for _, c := range cands {
+			if !c.eligible {
+				rowExcluded.add(cids[c.id])
+			}
+		}
 		row := keptMoodRow{key: tc.key, label: label, watched: map[int64]bool{}}
-		for _, id := range ids {
-			if !used[id] {
-				row.items = append(row.items, id)
+		rowSeen := newCanonicalSet()
+		for _, c := range cands {
+			if !c.eligible {
+				continue
+			}
+			cid := cids[c.id]
+			if used.seen(cid) || rowExcluded.seen(cid) {
+				continue
+			}
+			row.allItems = append(row.allItems, c.id)
+			if rowSeen.addIfNew(cid) {
+				row.items = append(row.items, c.id)
 			}
 		}
 		if len(row.items) < moodRowMin {
 			continue
 		}
 		for _, id := range row.items[:min(homeRowSize*2, len(row.items))] {
-			used[id] = true
+			used.add(cids[id])
 		}
-		hash := fnv.New64a()
-		for _, id := range row.items {
-			fmt.Fprintln(hash, id)
-		}
-		row.version = int64(hash.Sum64() >> 1)
+		row.version = hashIDs(row.items)
+		row.allVersion = hashIDs(row.allItems)
 		row.because = tc.items[:min(moodBecause, len(tc.items))]
 		for _, id := range row.because {
 			row.watched[id] = watched[id]

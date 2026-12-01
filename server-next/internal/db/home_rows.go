@@ -153,13 +153,22 @@ func (d *DB) homeRowQuery(ctx context.Context, v Viewer, row string, q ItemQuery
 			}
 			q.homePopular = after.AsOf
 		}
+		if q.Library == "" {
+			scored, err := d.popularCrossLibrary(ctx, v, q.homePopular)
+			if err != nil {
+				return q, nil, nil, err
+			}
+			q.homePopularDedup, q.homePopularScored = true, scored
+		}
 	case "recently_released":
 		q.homeRecent, q.homeReleased = true, true
+		q.homeDedup = q.Library == ""
 		if q.Sort == "" {
 			q.Sort, q.Desc = SortRelease, true
 		}
 	case "recently_added":
 		q.homeRecent = true
+		q.homeDedup = q.Library == ""
 		if q.Sort == "" {
 			q.Sort, q.Desc = SortAdded, true
 		}
@@ -196,6 +205,9 @@ func (d *DB) homeRowQuery(ctx context.Context, v Viewer, row string, q ItemQuery
 		choice, err := d.MoodRow(ctx, v, row)
 		if err != nil {
 			return q, nil, nil, err
+		}
+		if q.Library != "" {
+			choice.Source, choice.Version = choice.LibrarySource, choice.LibraryVersion
 		}
 		mood = &choice
 		q.homeIDs, q.homeUnplayed = choice.Source, true

@@ -124,20 +124,24 @@ type ItemQuery struct {
 	Cursor     string
 	// At opens the list at a position instead of a cursor: 0 is the first item. It is how a
 	// screen jumps to wherever a scroll bar or a letter points.
-	At          int
-	Limit       int
-	WithTotal   bool
-	HomeAt      time.Time // server clock for an initial Home activity window
-	HomeFirst   bool      // Home's own first page of a row: a Continue source is read only as far as the page
-	homePopular int64     // end of the seven-day ranking window, kept in its cursor
+	At                int
+	Limit             int
+	WithTotal         bool
+	HomeAt            time.Time // server clock for an initial Home activity window
+	HomeFirst         bool      // Home's own first page of a row: a Continue source is read only as far as the page
+	homePopular       int64     // end of the seven-day ranking window, kept in its cursor
+	homePopularDedup  bool
+	homePopularScored []scoredItem
 
 	trendingVersion          int64
 	homeTrending             bool
 	trendingIDs              []int64 // with homeTrending: the trending titles, in TMDB's order
 	homeIDs                  []int64 // a Continue row, in its own order; nil for other lists
 	homeBecause              int64
+	homeBecauseIDs           []int64
 	homeRecent, homeReleased bool
 	homeUnplayed             bool
+	homeDedup                bool // cross-library Home row: deduplicate canonical copies across libraries
 
 	entries bool // the rows are a list's entries, already narrowed to a list the viewer may read
 }
@@ -368,31 +372,46 @@ func (d *DB) Items(ctx context.Context, v Viewer, q ItemQuery) (ItemPage, error)
 		return page, err
 	}
 
+	dedupCrossLib := false
+	if q.homeDedup && q.Library == "" {
+		if dedupCrossLib, err = hasMultipleVisibleLibraries(ctx, tx, acc); err != nil {
+			return page, err
+		}
+	}
+
 	tail := false
 	if q.At > 0 {
 		if cursor != nil {
 			return page, invalid("open a list at a position or at a cursor, not both")
 		}
-		var past bool
-		if cursor, tail, past, err = positionCursor(ctx, tx, where, spec, q); err != nil {
-			return page, err
-		}
-		if past {
-			// A position past the end is an empty page, with the total if it was asked for.
-			return page, listTotal(ctx, tx, where, q, acc, &page)
+		if !dedupCrossLib {
+			var past bool
+			if cursor, tail, past, err = positionCursor(ctx, tx, where, spec, q); err != nil {
+				return page, err
+			}
+			if past {
+				// A position past the end is an empty page, with the total if it was asked for.
+				return page, listTotal(ctx, tx, where, q, acc, &page)
+			}
 		}
 	}
 	// Rows with a sort value first, then the rows without one.
 	nulls := tail || cursor != nil && cursor.Nulls
-	if !nulls {
-		if err := listRun(ctx, tx, acc, where, spec, q, cursor, false, &page); err != nil {
+	if dedupCrossLib {
+		if err := listRunDedup(ctx, tx, acc, where, spec, q, cursor, nulls, q.At, &page); err != nil {
 			return page, err
 		}
-		cursor = nil
-	}
-	if spec.nullable && len(page.Items) <= q.Limit {
-		if err := listRun(ctx, tx, acc, where, spec, q, cursor, true, &page); err != nil {
-			return page, err
+	} else {
+		if !nulls {
+			if err := listRun(ctx, tx, acc, where, spec, q, cursor, false, &page); err != nil {
+				return page, err
+			}
+			cursor = nil
+		}
+		if spec.nullable && len(page.Items) <= q.Limit {
+			if err := listRun(ctx, tx, acc, where, spec, q, cursor, true, &page); err != nil {
+				return page, err
+			}
 		}
 	}
 	if len(page.Items) > q.Limit {
@@ -415,7 +434,11 @@ func (d *DB) Items(ctx context.Context, v Viewer, q ItemQuery) (ItemPage, error)
 		}
 		page.NextCursor = next.encode()
 	}
-	if err := listTotal(ctx, tx, where, q, acc, &page); err != nil {
+	if dedupCrossLib && q.WithTotal {
+		if page.Total, err = dedupTotal(ctx, tx, where); err != nil {
+			return page, err
+		}
+	} else if err := listTotal(ctx, tx, where, q, acc, &page); err != nil {
 		return page, err
 	}
 	if err := loadImages(ctx, tx, page.Items); err != nil {
@@ -917,10 +940,16 @@ func (q ItemQuery) filters(ctx context.Context, tx *sql.Tx, w *query, acc access
 		return false, err
 	}
 	if q.homePopular != 0 {
+		if q.homePopularDedup && len(q.homePopularScored) == 0 {
+			return false, nil
+		}
 		q.popularSource(w, acc)
 		scoped = true
 	}
 	if q.homeBecause != 0 {
+		if len(q.homeBecauseIDs) == 0 {
+			return false, nil
+		}
 		q.becauseSource(w, acc)
 		scoped = true
 	}
