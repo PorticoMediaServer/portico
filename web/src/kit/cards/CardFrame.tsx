@@ -12,12 +12,13 @@ import styles from './cards.module.css';
 import {useCardInteractionAdmission} from './use-interaction-admission';
 import {useRetainedLayoutPaint} from '../layout/retained-paint';
 import {cardDescription} from './accessibility';
+import {formatInlineIsoDates} from '@core/presentation/curated-metadata.ts';
 
 export const cx = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ');
 
 /** Presentation can decorate canonical text, never replace it or introduce arbitrary markup. */
 function CardText({text, runs}: {text: string; runs?: readonly CardTextRun[]}) {
-  if (!Array.isArray(runs) || !runs.every(run => run && typeof run.text === 'string' && (run.emphasis === undefined || run.emphasis === 'match' || run.emphasis === 'secondary')) || runs.map(run => run.text).join('') !== text) return text;
+  if (!Array.isArray(runs) || !runs.every(run => run && typeof run.text === 'string' && (run.emphasis === undefined || run.emphasis === 'match' || run.emphasis === 'secondary')) || runs.map(run => run.text).join('') !== text) return formatInlineIsoDates(text);
   return runs.map((run, index) => run.emphasis === 'match' ? <mark key={index} className={styles.textMatch}>{run.text}</mark> : run.emphasis === 'secondary' ? <b key={index} className={styles.textSecondary}>{run.text}</b> : run.text);
 }
 

@@ -2,7 +2,8 @@ import {useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, typ
 import {heroSpec} from '@design';
 import type {FactPart} from '@portico/client-core/kit-model';
 import {defaultI18n} from '@i18n';
-import {Lockup, layoutType, platformType, type LayoutPlatform} from './Lockup';
+import type {ArtworkSource} from '../artwork';
+import {HeroTitleLogo, Lockup, layoutType, platformType, type LayoutPlatform} from './Lockup';
 import {boundedIndex} from './geometry';
 import {useLayoutMotion} from './motion';
 import styles from './layout.module.css';
@@ -13,6 +14,7 @@ export type HeroProps<T extends HeroCandidate> = Omit<HTMLAttributes<HTMLElement
   /** A bounded, server-authored spotlight set. This primitive never chooses library entries. */
   candidates: readonly T[];
   renderArtwork: (candidate: T, context: HeroRenderContext) => ReactNode;
+  logoSource?: (candidate: T, context: HeroRenderContext) => ArtworkSource | undefined;
   renderThumbnail?: (candidate: T, context: HeroRenderContext) => ReactNode;
   renderActions?: (candidate: T, context: HeroRenderContext) => ReactNode;
   renderMetadata?: (candidate: T, context: HeroRenderContext) => ReactNode;
@@ -32,10 +34,10 @@ export type HeroProps<T extends HeroCandidate> = Omit<HTMLAttributes<HTMLElement
   onArtworkError?: (candidate: T) => void;
 };
 
-/** `runtimeChip`: Home's hero outlines the runtime too (mock.html home); a title page draws it as plain text (desktop-detail f1, f2). */
-export function HeroFacts({parts, platform = 'desktop', sizeClass, runtimeChip = false, children}: {parts: readonly FactPart[]; platform?: LayoutPlatform; sizeClass?: 'medium'; runtimeChip?: boolean; children?: ReactNode}) {
+/** Official content ratings keep a frosted micro-pill; inline editorial facts (year, genres, duration, seasons) flow with clean middot separators. */
+export function HeroFacts({parts, platform = 'desktop', sizeClass, children}: {parts: readonly FactPart[]; platform?: LayoutPlatform; sizeClass?: 'medium'; runtimeChip?: boolean; children?: ReactNode}) {
   return <div className={styles.facts} style={{...layoutType(platformType(platform).meta), ...(sizeClass === 'medium' ? {fontSize: 15} : {})}}>{parts.map(part =>
-    <span key={part.id} className={part.id === 'content-rating' || part.id === 'season-count' || (runtimeChip && part.id === 'duration') ? styles.tag : undefined} data-fact-role={part.role}>{part.text}</span>)}{children}</div>;
+    <span key={part.id} className={part.id === 'content-rating' ? styles.tag : undefined} data-fact-id={part.id} data-fact-role={part.role}>{part.text}</span>)}{children}</div>;
 }
 
 export function HeroProgress({progress, remaining, label = defaultI18n.t('next.layout.progress')}: {progress: number; remaining: ReactNode; label?: string}) {
@@ -44,7 +46,7 @@ export function HeroProgress({progress, remaining, label = defaultI18n.t('next.l
   return <span className={styles.heroProgress}><span className={styles.progressTrack} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={1} aria-valuenow={value}><i style={{transform: `scaleX(${value})`}} /></span>{remaining}</span>;
 }
 
-export function Hero<T extends HeroCandidate>({candidates, renderArtwork, renderThumbnail, renderActions, renderMetadata, renderReason, renderSupplement, titleLink, activeIndex, defaultIndex = 0, onIndexChange,
+export function Hero<T extends HeroCandidate>({candidates, renderArtwork, logoSource, renderThumbnail, renderActions, renderMetadata, renderReason, renderSupplement, titleLink, activeIndex, defaultIndex = 0, onIndexChange,
   active = true, visible = true, heroFocused = false, reducedMotion = false, showNavigation = true, contentVisible = true, onArtworkReady, onArtworkError, platform = 'desktop', sizeClass, moderate = false, className, onMouseEnter, onMouseLeave, onFocusCapture, onBlurCapture, ...props}: HeroProps<T>) {
   const [ownIndex, setOwnIndex] = useState(defaultIndex), [hovered, setHovered] = useState(false), [focused, setFocused] = useState(false);
   const motion = useLayoutMotion(reducedMotion), index = boundedIndex(activeIndex ?? ownIndex, candidates.length), id = useId();
@@ -85,10 +87,13 @@ export function Hero<T extends HeroCandidate>({candidates, renderArtwork, render
   const entry = candidates[index], context = entry ? contextFor(entry, index) : undefined;
   const reason = entry && context ? renderReason ? renderReason(entry, context) : entry.reason : undefined;
   const link = entry ? titleLink?.(entry) : undefined;
-  const title = entry && link ? <a className={styles.titleLink} href={link.href} onClick={event => {
+  const wrapTitleLink = link ? (content: ReactNode) => <a className={styles.titleLink} href={link.href} onClick={event => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault(); link.open();
-  }}>{entry.title}</a> : entry?.title;
+  }}>{content}</a> : undefined;
+  const title = entry && wrapTitleLink ? wrapTitleLink(entry.title) : entry?.title;
+  const logo = entry && context ? logoSource?.(entry, context) : undefined;
+  const lockup = <Lockup title={title} long={entry?.long} platform={platform} style={moderate ? {fontSize: 'var(--hero-lockup)', lineHeight: 'var(--frame-hero-lockup-line)'} : sizeClass === 'medium' ? {fontSize: 62, lineHeight: .94} : undefined} />;
   return <section {...props} className={[styles.hero, className].filter(Boolean).join(' ')} data-platform={platform} data-size-class={sizeClass} data-size={moderate ? 'moderate' : undefined} data-paused={paused} data-reduced-motion={motion.reduced} data-navigation={showNavigation && candidates.length > 1}
     aria-label={props['aria-label'] ?? defaultI18n.t('next.layout.featured')} aria-roledescription={defaultI18n.t('next.layout.carousel')}
     onMouseEnter={event => { setHovered(true); onMouseEnter?.(event); }} onMouseLeave={event => { setHovered(false); onMouseLeave?.(event); }}
@@ -102,7 +107,7 @@ export function Hero<T extends HeroCandidate>({candidates, renderArtwork, render
     {entry && context && <div id={`${id}-panel`} className={styles.copy} data-active={contentVisible && copyId === currentId} inert={!contentVisible} aria-hidden={!contentVisible || undefined}
       role={platform !== 'tv' && showNavigation && candidates.length > 1 ? 'tabpanel' : undefined} aria-labelledby={platform !== 'tv' && showNavigation && candidates.length > 1 ? `${id}-tab-${index}` : undefined}>
       {reason && <p className={styles.reason} style={{...layoutType(type.eyebrow), ...(sizeClass === 'medium' ? {fontSize: 15} : {})}}>{reason}</p>}
-      <Lockup title={title} long={entry.long} platform={platform} style={moderate ? {fontSize: 'var(--hero-lockup)', lineHeight: 'var(--frame-hero-lockup-line)'} : sizeClass === 'medium' ? {fontSize: 62, lineHeight: .94} : undefined} />
+      <HeroTitleLogo source={logo} title={entry.title} visible={context.visible} align={phone || sizeClass === 'medium' ? 'center' : 'left'} wrap={wrapTitleLink} fallback={lockup} />
       {renderMetadata ? renderMetadata(entry, context) : entry.facts?.length ? <HeroFacts parts={entry.facts} platform={platform} runtimeChip /> : null}
       {entry.overview && <p className={styles.overview} style={layoutType(type.synopsis)}>{entry.overview}</p>}
       {renderActions && <div className={styles.actions}>{renderActions(entry, context)}</div>}
@@ -112,7 +117,7 @@ export function Hero<T extends HeroCandidate>({candidates, renderArtwork, render
     {platform !== 'tv' && showNavigation && candidates.length > 1 && <div className={phone ? styles.dots : styles.thumbnails} role="tablist" aria-label={defaultI18n.t('next.layout.featuredTitles')}>
       {candidates.map((candidate, candidateIndex) => <button type="button" key={candidate.id} ref={element => { thumbRefs.current[candidateIndex] = element; }}
         id={`${id}-tab-${candidateIndex}`} className={phone ? styles.dot : styles.thumbnail} role="tab" tabIndex={candidateIndex === index ? 0 : -1}
-        aria-label={candidate.title} aria-controls={`${id}-panel`} aria-selected={candidateIndex === index} data-active={candidateIndex === index} data-compact-hit-target={phone || undefined}
+        aria-label={candidate.title} title={!phone ? candidate.title : undefined} aria-controls={`${id}-panel`} aria-selected={candidateIndex === index} data-active={candidateIndex === index} data-compact-hit-target={phone || undefined}
         onClick={() => choose(candidateIndex)} onKeyDown={event => {
           let next = candidateIndex;
           if (event.key === 'ArrowRight') next = (candidateIndex + 1) % candidates.length;
@@ -122,7 +127,7 @@ export function Hero<T extends HeroCandidate>({candidates, renderArtwork, render
           else return;
           event.preventDefault(); choose(next); thumbRefs.current[next]?.focus();
         }}>
-        {!phone && <>{renderThumbnail && <span className={styles.thumbnailImage}>{renderThumbnail(candidate, {index: candidateIndex, active: candidateIndex === index, visible: visible && motion.visible, paused, reducedMotion: motion.reduced, platform})}</span>}<span className={styles.timer}><i key={currentId} /></span><span className={styles.thumbnailTitle}>{candidate.navigationLabel ?? candidate.title}</span></>}
+        {!phone && <span className={styles.thumbnailImage}>{renderThumbnail?.(candidate, {index: candidateIndex, active: candidateIndex === index, visible: visible && motion.visible, paused, reducedMotion: motion.reduced, platform})}<span className={styles.timer} aria-hidden="true"><i key={currentId} /></span></span>}
       </button>)}
     </div>}
   </section>;

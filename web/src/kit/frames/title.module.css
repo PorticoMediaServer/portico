@@ -23,7 +23,12 @@
 .kicker > button:first-child { cursor: pointer; }
 .kicker > button:first-child:focus-visible { outline: var(--spec-focus-ring-width-web) solid var(--color-focus); outline-offset: 2px; border-radius: 4px; }
 .kickerDetail { color: var(--color-text); }
-.lockup { margin: 0; font-size: var(--frame-hero-title-lockup); line-height: var(--frame-hero-lockup-line); font-weight: var(--type-lockup-weight); letter-spacing: var(--frame-hero-lockup-tracking); text-wrap: balance; text-shadow: 0 2px 30px color-mix(in srgb, var(--color-ink) 50%, transparent); }
+.lockup { margin: 0; font-size: var(--frame-hero-title-lockup); line-height: 0.96; font-weight: var(--type-lockup-weight); letter-spacing: -0.048em; text-wrap: balance; text-shadow: 0 4px 36px rgba(7,16,24,.78), 0 1px 4px rgba(7,16,24,.6); }
+.logoSlot { margin: 0; }
+@media (max-width: 1023px) {
+  .logoSlot [data-align] { margin-inline: auto; width: min(340px, 84%); height: 76px; }
+  .logoSlot img { object-position: center bottom !important; }
+}
 .meta { min-height: var(--type-row-label-line); margin-top: var(--space-control-gap); display: flex; justify-content: center; align-items: center; }
 .meta > * { margin: 0; flex-wrap: wrap; justify-content: inherit; }
 /* Up to 1024 a link in the facts line (a genre) is plain words with no rule under it (phone-detail d1, d2): the rule sat below a

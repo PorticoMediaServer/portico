@@ -163,7 +163,7 @@ export function ShowBody({binding, compact = false, selection}: {binding: ShowBi
   // phone-player 4: under the playing video, the episode stays on one line.
   const episodeLine = compact ? watchEpisodeLine(watch?.subject, env) : [];
   const starring = showPeople(show.credits).cast.slice(0, 4), [starringBefore] = t('title.starring', {names: '\uFFF0'}).split('\uFFF0');
-  const titleFacts = <TitleFactsLine parts={facts} genres={<GenreNames names={show.genres ?? []} onOpen={binding.context.effects.openBrowse ? genre => runScreenCommand(binding.context, () => binding.browseGenre(data, genre)) : undefined} />} />;
+  const titleFacts = <TitleFactsLine parts={facts} genres={<GenreNames names={show.genres ?? []} limit={3} middot onOpen={binding.context.effects.openBrowse ? genre => runScreenCommand(binding.context, () => binding.browseGenre(data, genre)) : undefined} />} />;
   // Phone frames always list episodes; retain the desktop choice across rotation.
   const episodeLayout = phone ? 'list' : layout, columns = 4;
   // The season's view choices, in its ⋯ (desktop-detail f4, f5: the bar itself is Season, the count and Hide watched).
@@ -242,10 +242,11 @@ export function ShowBody({binding, compact = false, selection}: {binding: ShowBi
     const person = (credit: WorkspaceShowCredit) => ({text: credit.name, ...(credit.id ? {onPress: () => runScreenCommand(binding.context, () => { binding.current(data); binding.context.effects.openEntry({id: credit.id!, kind: 'person', title: credit.name, navigation: {view: 'person', entityId: credit.id!}}); })} : {})});
     const frameCredits: TitleCredit[] = starring.length ? [{label: (starringBefore ?? '').trim(), names: starring.map(person)}] : [];
     const source = show.backdropUrl ?? show.posterUrl;
+    const logo = show.logoUrl ? art.foreground(show.logoUrl, phone ? 640 : 920, 3, {priority: 'high'}) : undefined;
     return <div data-show-id={show.id}><TitleFrame
       art={showBackdrops && <AmbientArt treatment={phone ? 'phone' : 'title'} source={art.ambient(source)} foreground={art.foreground(source, phone ? 800 : 1920, 16 / 9)} />}
       back={binding.context.effects.back ? {label: t('next.states.back'), onPress: () => runScreenCommand(binding.context, () => { binding.current(data); binding.context.effects.back?.(); })} : undefined}
-      title={show.title} metadata={titleFacts} primary={framePrimary} actions={frameActions} synopsis={show.overview} credits={frameCredits}
+      title={show.title} logo={logo} metadata={titleFacts} primary={framePrimary} actions={frameActions} synopsis={show.overview} credits={frameCredits}
       tabs={{items: tabItems, value: tab, onValueChange: onTab}}>{panel}</TitleFrame></div>;
   }
   return <article className={`${detail.page} ${styles.showPage}`} data-show-id={show.id} data-compact>

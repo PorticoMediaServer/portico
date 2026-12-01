@@ -128,8 +128,8 @@ test('Home hero facts format the displayed parent with canonical order and prese
   const target = {id: 'episode', kind: 'episode' as const, title: f.episode, duration: 1200, playback: {itemId: 'file', startSeconds: 120}};
   const document = {spotlight: [{entry, resumeTarget: target, reason: {kind: 'featured', text: {code: 'featured', fallback: f.reason}}}]} as HomeDocument;
   const slide = homeSpotlights(document, env)[0];
-  assert.deepEqual(slide.facts.map(part => [part.id, part.role]), [['year', 'value'], ['genres', 'supplement'], ['season-count', 'supplement']]);
-  assert.equal(slide.facts[1].text, `${f.genre}, ${f.secondGenre}`);
+  assert.deepEqual(slide.facts.map(part => [part.id, part.role]), [['year', 'value'], ['genre-0', 'supplement'], ['genre-1', 'supplement'], ['season-count', 'supplement']]);
+  assert.equal(slide.facts[1].text, f.genre); assert.equal(slide.facts[2].text, f.secondGenre);
   assert.equal(slide.primary?.entry, target); assert.equal(slide.entry, entry);
   assert.ok(!slide.facts.some(part => part.text.includes('TV-14') || part.id === 'duration'));
   const focusedEpisode = {...target, show: {id: 'show', name: f.show}};
