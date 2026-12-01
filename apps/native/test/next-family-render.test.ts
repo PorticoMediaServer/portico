@@ -74,8 +74,8 @@ const {Parts} = await import('../src-next/kit/cards/primitives.tsx');
 const {WideCard} = await import('../src-next/kit/cards/MediaCards.tsx');
 const {SelectionHoldFeedback} = await import('../src-next/kit/selection/SelectionHoldFeedback.tsx');
 const {Artwork} = await import('../src-next/kit/artwork/Artwork.tsx');
-const {AmbientArt} = await import('../src-next/kit/artwork/Surfaces.tsx');
-const {ArtworkAlphaMask} = await import('../src-next/platform/ArtworkAlphaMask.tsx');
+const {AmbientArt, HERO_FADE} = await import('../src-next/kit/artwork/Surfaces.tsx');
+const {ArtworkAlphaMask, easedAlphaStops} = await import('../src-next/platform/ArtworkAlphaMask.tsx');
 const {BlurView: MaterialBlurView} = await import('../src-next/platform/native-blur.tsx');
 const {OverlayPortal} = await import('../src-next/kit/overlays/OverlayHost.tsx');
 const {default: browseGalleries} = await import('../src-next/dev/families/browse/browse.gallery.tsx');
@@ -220,29 +220,42 @@ test('ambient staging forwards visibility independently and only the actual shar
   } finally {await surface.host.unmount();}
 });
 
-test('TV Home uses an alpha mask at the fixed sharp frame and the authored scrim over the whole canvas', async () => {
+test('TV Home uses alpha masks on wash and sharp frame and dissolves the left scrim to 0 at the bottom', async () => {
   state.theme = createTheme({isTV: true, width: 1920});
   const surface = await mount(AmbientArt, {foreground: {uri: 'https://current.example/sharp', cacheKey: 'sharp'}, treatment: 'hero', width: 1920, height: 900});
   try {
-    const mask = nodes(surface.tree).find(node => node.props.leftOpaqueAt !== undefined);
-    assert.ok(mask, 'sharp artwork must reveal ambient at its left edge instead of painting opaque ink at x420');
+    const masks = nodes(surface.tree).filter(node => node.props.leftOpaqueAt !== undefined);
+    assert.equal(masks.length, 2, 'both the ambient wash and sharp artwork dissolve by alpha');
+    assert.equal(masks[0]!.props.leftOpaqueAt, 0);
+    assert.equal(masks[0]!.props.bottomOpaqueAt, HERO_FADE.washBottomOpaqueAt);
+    const mask = masks[1]!;
     assert.equal(mask.props.leftOpaqueAt, state.theme.spec.hero.mask.leftOpaqueAt);
-    assert.equal(mask.props.bottomOpaqueAt, state.theme.spec.hero.mask.bottomOpaqueAt);
+    assert.equal(mask.props.bottomOpaqueAt, HERO_FADE.foregroundBottomOpaqueAt);
     const frame = nodes(surface.tree).find(node => node.props.style?.[0]?.width === '78.125%');
     assert.equal(frame!.props.style[0].right, 0); assert.equal(frame!.props.style[0].height, '100%');
     const scrim = nodes(surface.tree).find(node => node.props.tvSide === true);
     assert.ok(scrim, 'TV left scrim spans the full canvas after the foreground frame');
+    assert.equal(scrim.props.bottom, false, 'no solid-ink bottom scrim terminates the hero against StandardBackdrop');
+    assert.equal(scrim.props.tvSideBottomFade, HERO_FADE.sideScrimBottomFade);
     const actualScrim = await mount(scrim.type, scrim.props);
     try {
+      assert.equal(nodes(actualScrim.tree).some(node => node.props.id === 'art-bottom'), false, 'no solid-ink bottom gradient');
       const gradient = nodes(actualScrim.tree).find(node => node.props.id === 'art-tv-side');
       assert.deepEqual(nodes(gradient!.props.children).map(stop => [stop.props.offset, stop.props.stopOpacity]), [[0, .86], [.3, .62], [.56, .12], [.7, 0]]);
+      const sideBottom = nodes(actualScrim.tree).find(node => node.props.id === 'art-tv-side-bottom');
+      assert.ok(sideBottom, 'TV left scrim fades vertically to alpha 0 before the hero foot');
+      const sideStops = nodes(sideBottom.props.children).map(stop => [stop.props.offset, stop.props.stopOpacity]);
+      assert.deepEqual(sideStops[0], [0, 0]);
+      assert.deepEqual(sideStops.at(-1), [HERO_FADE.sideScrimBottomFade, 1]);
+      const sideRect = nodes(actualScrim.tree).find(node => node.props.fill === 'url(#art-tv-side)');
+      assert.equal(sideRect!.props.mask, 'url(#art-tv-side-mask)');
     } finally {await actualScrim.host.unmount();}
   } finally {await surface.host.unmount();}
 });
 
-test('actual maskElement intersects exact left/bottom alpha ramps, stationary outside foreground drift', async () => {
+test('actual maskElement intersects eased multi-stop left/bottom alpha ramps, stationary outside foreground drift', async () => {
   const child = React.createElement('ActualAuthenticatedArtwork', {headers: {Authorization: 'Bearer fixture_only'}});
-  const mask = await mount(ArtworkAlphaMask, {leftOpaqueAt: .38, bottomOpaqueAt: .42, children: child});
+  const mask = await mount(ArtworkAlphaMask, {leftOpaqueAt: .38, bottomOpaqueAt: .58, children: child});
   try {
     const native = mask.tree as Element;
     assert.equal(native.type, 'MaskedView'); assert.equal(native.props.androidRenderingMode, 'hardware');
@@ -250,7 +263,10 @@ test('actual maskElement intersects exact left/bottom alpha ramps, stationary ou
     const svg = native.props.maskElement;
     assert.equal(svg.type, 'Svg'); assert.equal(svg.props.preserveAspectRatio, 'none');
     const gradients = nodes(svg).filter(node => node.type === 'LinearGradient');
-    assert.deepEqual(gradients.map(gradient => nodes(gradient.props.children).map(stop => [stop.props.offset, stop.props.stopOpacity])), [[[0, 0], [.38, 1]], [[0, 0], [.42, 1]]]);
+    assert.deepEqual(
+      gradients.map(gradient => nodes(gradient.props.children).map(stop => [stop.props.offset, stop.props.stopOpacity])),
+      [easedAlphaStops(.38).map(s => [s.offset, s.opacity]), easedAlphaStops(.58).map(s => [s.offset, s.opacity])],
+    );
     assert.equal(gradients[0]!.props.x2, '100%'); assert.equal(gradients[1]!.props.y1, '100%'); assert.equal(gradients[1]!.props.y2, '0%');
     const intersection = nodes(svg).find(node => node.type === 'Mask')!;
     assert.equal(intersection.props.maskType, 'alpha');

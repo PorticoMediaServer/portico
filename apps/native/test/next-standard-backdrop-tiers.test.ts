@@ -13,7 +13,7 @@ test('the standard backdrop draws all three glows in every effects tier', async 
       react: {...reactModule, default: reactModule},
       'react-native': {Animated: {}, StyleSheet: {absoluteFillObject: {}, flatten: (value: unknown) => value}, View: 'View'},
       'react-native-reanimated': {default: {}},
-      'react-native-svg': {default: 'Svg', Defs: 'Defs', LinearGradient: 'LinearGradient', RadialGradient: 'RadialGradient', Rect: 'Rect', Stop: 'Stop'},
+      'react-native-svg': {default: 'Svg', Defs: 'Defs', LinearGradient: 'LinearGradient', Mask: 'Mask', RadialGradient: 'RadialGradient', Rect: 'Rect', Stop: 'Stop'},
       '../theme': {useTheme: () => ({colors: {ink: '#000', accentDeep: '#00f', generatedGreen: '#0f0', ambient: '#0aa'}, width, layout: {breakpoint: {phone: 600}}})},
       '../useMotion': {useEffectsPolicy: () => effects, useReducedMotion: () => false}, // the tier no longer reaches the backdrop
       '../dev-observation': {useNativeObservation: () => ({ref: undefined})},
