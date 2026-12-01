@@ -62,6 +62,13 @@ type Store struct {
 	once   sync.Once
 	box    *secrets.Box
 	keyErr error
+
+	fallbackOnce  sync.Once
+	fallbackByID  map[string]FallbackSpec
+	fallbackIDs   map[FallbackSpec]string
+	fallbackErr   error
+	fallbackMu    sync.RWMutex
+	fallbackCache map[fallbackCacheKey][]byte
 }
 
 // New returns the store inside the server's data folder.
@@ -200,6 +207,9 @@ func (s *Store) Read(id string, w, h int) (data []byte, contentType string, err 
 	if !ValidID(id) {
 		return nil, "", ErrNotFound
 	}
+	if spec, ok := s.lookupFallback(id); ok {
+		return s.readFallback(spec, w, h)
+	}
 	data, err = os.ReadFile(s.place(id, "small"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, "", ErrNotFound
@@ -294,9 +304,8 @@ func (s *Store) Sweep(ctx context.Context, before time.Time, used func(id string
 // Hash is the picture's stable name on this server. Equal content still shares one file,
 // but holding a public provider picture cannot reveal whether this server has it.
 func (s *Store) Hash(data []byte) (string, error) {
-	s.once.Do(func() { s.box, s.keyErr = secrets.Open(filepath.Dir(s.dir)) })
-	if s.keyErr != nil {
-		return "", s.keyErr
+	if err := s.openKey(); err != nil {
+		return "", err
 	}
 	sum := sha256.Sum256(data)
 	return s.box.PublicID("artwork", sum[:]), nil

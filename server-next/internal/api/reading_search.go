@@ -9,6 +9,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 	"github.com/PorticoMediaServer/portico/server-next/internal/reading"
 )
 
@@ -85,8 +86,12 @@ func (s *Server) searchBooks(r *http.Request, _ None) (BookSearchPage, error) {
 	}
 	out := BookSearchPage{IndexedOnly: true, IndexRevision: found.Revision, Anchor: bookSearchAnchor, Hits: []BookSearchHit{}, Next: found.Next}
 	for _, h := range found.Hits {
+		cover := imageAddress(h.Owner.CoverHash)
+		if cover == "" {
+			cover = s.fallbackForKind(db.KindBook, h.Owner.ItemID)
+		}
 		out.Hits = append(out.Hits, BookSearchHit{LibraryID: h.Owner.LibraryID, ItemID: h.Owner.ItemID, SourceID: h.Owner.VersionID,
-			SourceRevision: h.Revision, Title: h.Owner.Title, CoverURL: imageAddress(h.Owner.CoverHash), SectionPath: h.SectionPath,
+			SourceRevision: h.Revision, Title: h.Owner.Title, CoverURL: cover, SectionPath: h.SectionPath,
 			SectionIndex: h.SectionIndex, UTF16Offset: h.Offset, Excerpt: h.Excerpt, MatchStart: h.MatchStart, MatchLength: h.MatchLength})
 	}
 	return out, nil

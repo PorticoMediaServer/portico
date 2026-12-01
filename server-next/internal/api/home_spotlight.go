@@ -28,7 +28,7 @@ func (s *Server) homeSpotlight(r *http.Request, continuing []db.Item) ([]HomeSpo
 		if !detail.Available || detail.State.Hidden {
 			continue
 		}
-		entry := detailShape(detail)
+		entry := s.detailShape(detail)
 		// Home needs the short synopsis and genre facts, not versions, credits or external ids,
 		// which ItemSummary does not read.
 		if utf8.RuneCountInString(entry.Summary) > 300 {
@@ -63,7 +63,7 @@ func (s *Server) homeSpotlight(r *http.Request, continuing []db.Item) ([]HomeSpo
 			if !target.Available {
 				continue
 			}
-			shaped := itemShape(target.Item)
+			shaped := s.itemShape(target.Item)
 			available := true
 			shaped.Available = &available
 			slide.ResumeTarget = &shaped

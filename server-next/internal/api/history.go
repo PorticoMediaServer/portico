@@ -57,7 +57,7 @@ func (s *Server) historyRoutes() {
 			out.Items[n] = HistoryEntry{ID: e.ID, PlayedAt: timeString(e.PlayedAt), WatchedMs: e.WatchedMS, Kind: e.Kind.String(),
 				Title: e.Title, Subtitle: e.Subtitle}
 			if e.Item != nil {
-				item := itemShape(*e.Item)
+				item := s.itemShape(*e.Item)
 				out.Items[n].Item = &item
 			}
 		}

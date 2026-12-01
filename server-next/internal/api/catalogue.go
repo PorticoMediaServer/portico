@@ -161,7 +161,7 @@ func (s *Server) catalogueRoutes() {
 		if err != nil {
 			return ItemPage{}, refuse(err)
 		}
-		out := ItemPage{Items: itemShapes(page.Items), NextCursor: page.NextCursor}
+		out := ItemPage{Items: s.itemShapes(page.Items), NextCursor: page.NextCursor}
 		if q.WithTotal {
 			out.Total = &page.Total
 		}
@@ -176,7 +176,7 @@ func (s *Server) catalogueRoutes() {
 		if err != nil {
 			return ItemPage{}, refuse(err)
 		}
-		out := ItemPage{Items: itemShapes(page.Items), NextCursor: page.NextCursor}
+		out := ItemPage{Items: s.itemShapes(page.Items), NextCursor: page.NextCursor}
 		if q.WithTotal {
 			out.Total = &page.Total
 		}
@@ -187,7 +187,7 @@ func (s *Server) catalogueRoutes() {
 		if err != nil {
 			return Item{}, refuse(err)
 		}
-		return detailShape(detail), nil
+		return s.detailShape(detail), nil
 	})
 	Handle(s, "GET /v1/items/{id}/credits", WithProfile, func(r *http.Request, _ None) (CreditPage, error) {
 		query := r.URL.Query()
@@ -204,7 +204,7 @@ func (s *Server) catalogueRoutes() {
 		if err != nil {
 			return CreditPage{}, refuse(err)
 		}
-		out := CreditPage{Items: creditShapes(credits), Total: total}
+		out := CreditPage{Items: s.creditShapes(credits), Total: total}
 		if offset+len(credits) < total && len(credits) > 0 {
 			out.NextCursor = strconv.Itoa(offset + len(credits))
 		}
@@ -226,7 +226,7 @@ func (s *Server) catalogueRoutes() {
 		if err != nil {
 			return Related{}, refuse(err)
 		}
-		likeGroup := RelatedGroup{Relation: "more_like_this", Items: itemShapes(like.Items), NextCursor: like.NextCursor}
+		likeGroup := RelatedGroup{Relation: "more_like_this", Items: s.itemShapes(like.Items), NextCursor: like.NextCursor}
 		if relation != "" {
 			return Related{Groups: []RelatedGroup{likeGroup}}, nil
 		}
@@ -237,7 +237,7 @@ func (s *Server) catalogueRoutes() {
 		out := Related{Groups: []RelatedGroup{}}
 		for _, kind := range []db.RelationKind{db.RelationCollectionMember, db.RelationSeriesMember, db.RelationExtra, db.RelationTrailer, db.RelationGuestArtist} {
 			if items := related[kind]; len(items) > 0 {
-				out.Groups = append(out.Groups, RelatedGroup{Relation: kind.String(), Items: itemShapes(items)})
+				out.Groups = append(out.Groups, RelatedGroup{Relation: kind.String(), Items: s.itemShapes(items)})
 			}
 		}
 		if len(like.Items) > 0 {
@@ -248,7 +248,7 @@ func (s *Server) catalogueRoutes() {
 			return Related{}, refuse(err)
 		}
 		for _, row := range rows {
-			group := RelatedGroup{Relation: row.Relation, Items: itemShapes(row.Items)}
+			group := RelatedGroup{Relation: row.Relation, Items: s.itemShapes(row.Items)}
 			if row.PersonID != "" {
 				group.Person = &RelatedPerson{ID: row.PersonID, Name: row.PersonName}
 			} else {
@@ -261,7 +261,7 @@ func (s *Server) catalogueRoutes() {
 			return Related{}, refuse(err)
 		}
 		if len(more) > 0 {
-			out.Groups = append(out.Groups, RelatedGroup{Relation: "more_audiobooks", Items: itemShapes(more)})
+			out.Groups = append(out.Groups, RelatedGroup{Relation: "more_audiobooks", Items: s.itemShapes(more)})
 		}
 		return out, nil
 	})
@@ -285,7 +285,7 @@ func (s *Server) catalogueRoutes() {
 		}
 		out := PersonPage{Items: make([]Person, len(page.People)), NextCursor: page.NextCursor}
 		for n, p := range page.People {
-			out.Items[n] = Person{ID: p.PublicID, Name: p.Name, Images: imageMap(p.Images), TitleCount: &p.Titles}
+			out.Items[n] = Person{ID: p.PublicID, Name: p.Name, Images: s.personImages(p.PublicID, p.Images), TitleCount: &p.Titles}
 		}
 		if total != nil && *total {
 			out.Total = &page.Total
@@ -298,8 +298,8 @@ func (s *Server) catalogueRoutes() {
 			return Person{}, refuse(err)
 		}
 		out := Person{ID: p.PublicID, Name: p.Name, Biography: p.Biography, BirthDate: p.BirthDate, DeathDate: p.DeathDate,
-			Birthplace: p.Birthplace, Images: imageMap(p.Images), TitleCount: &p.Titles, CrewTitleCount: &p.CrewTitles,
-			KindCounts: p.KindCounts, KnownFor: itemShapes(p.KnownFor)}
+			Birthplace: p.Birthplace, Images: s.personImages(p.PublicID, p.Images), TitleCount: &p.Titles, CrewTitleCount: &p.CrewTitles,
+			KindCounts: p.KindCounts, KnownFor: s.itemShapes(p.KnownFor)}
 		for _, role := range p.Roles {
 			out.Roles = append(out.Roles, PersonRole{Role: role.Role.String(), TitleCount: role.Titles})
 		}
@@ -405,7 +405,7 @@ func (s *Server) homeRows(r *http.Request, withHidden bool) ([]HomeRow, []db.Ite
 	home = append(home, collections...)
 	for _, mood := range moods {
 		home = append(home, HomeRow{ID: mood.Key, Title: moodRowTitle(mood.Label), Reason: because(mood.Because),
-			Shape: "poster", Items: itemShapes(mood.Items), NextCursor: mood.NextCursor})
+			Shape: "poster", Items: s.itemShapes(mood.Items), NextCursor: mood.NextCursor})
 	}
 	becauseRows, err := s.becauseHomeRows(r, "")
 	if err != nil {
@@ -828,7 +828,7 @@ func (s *Server) authorsRow(r *http.Request, library string) (HomeRow, error) {
 	row := HomeRow{ID: "authors", Title: "Authors", Shape: "circle", Items: []Item{}}
 	page, err := s.db.People(r.Context(), viewer(r), library, "author", "", 40, false)
 	for _, p := range page.People {
-		row.People = append(row.People, Person{ID: p.PublicID, Name: p.Name, Images: imageMap(p.Images), TitleCount: &p.Titles})
+		row.People = append(row.People, Person{ID: p.PublicID, Name: p.Name, Images: s.personImages(p.PublicID, p.Images), TitleCount: &p.Titles})
 	}
 	return row, err
 }

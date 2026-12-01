@@ -712,7 +712,7 @@ func (s *Server) downloadedItem(r *http.Request, _ None) (DownloadedItem, error)
 	grant := s.downloads.Grant(v, CallerFrom(ctx).SessionID, dl.PublicID, title.ItemPublicID)
 	base := "/v1/media/" + grant + "/"
 	shaped := versionOut(version)
-	out := DownloadedItem{Item: detailShape(detail), VersionID: version.PublicID, Quality: dl.Quality, Files: []DownloadFile{},
+	out := DownloadedItem{Item: s.detailShape(detail), VersionID: version.PublicID, Quality: dl.Quality, Files: []DownloadFile{},
 		Audio: shaped.Audio, Subtitles: []DownloadSubtitle{}, Chapters: []PlaybackChapter{}, Markers: []PlaybackMarker{}}
 	var copied bool
 	if dl.Quality == downloads.Original && detail.Kind.Reading() {

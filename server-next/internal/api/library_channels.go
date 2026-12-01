@@ -593,10 +593,13 @@ func (s *Server) previewLibraryChannel(r *http.Request, req LibraryChannelPrevie
 		return LibraryChannelPreview{}, err
 	}
 	for n := range p.Sample {
-		title := *previewTitle(&p.Sample[n])
-		if images := imageMap(pictures[shown(p.Sample[n])]); len(images) > 0 {
-			title.Images = images
+		sample := p.Sample[n]
+		title := *previewTitle(&sample)
+		kind := db.KindMovie
+		if sample.ShowID != 0 {
+			kind = db.KindShow
 		}
+		title.Images = s.itemImages(db.Item{PublicID: title.ID, Kind: kind, Images: pictures[shown(sample)]})
 		out.Sample = append(out.Sample, title)
 	}
 	for _, row := range p.Today {
