@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -40,7 +41,11 @@ type DB struct {
 	sessionWatch func(ended, changed []int64)
 	// changed is signalled after every commit, to wake the search indexer. See search_index.go.
 	changed chan struct{}
-	search  *searchIndex
+	// commitMu guards commitCh, which is closed and replaced after every successful commit
+	// so any number of listeners (such as /v1/events streams) wake up without polling SQLite.
+	commitMu sync.Mutex
+	commitCh chan struct{}
+	search   *searchIndex
 
 	// See checkpoint.go.
 	path       string
@@ -82,7 +87,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &DB{writeConn: write, closed: make(chan struct{}), path: path, helperDone: make(chan struct{}), changed: make(chan struct{}, 1)}
+	d := &DB{writeConn: write, closed: make(chan struct{}), path: path, helperDone: make(chan struct{}), changed: make(chan struct{}, 1), commitCh: make(chan struct{})}
 	d.upgradesDone = make(chan struct{})
 	d.queues[User], d.queues[Background] = make(chan writeRequest), make(chan writeRequest)
 	if err := d.ensureSchema(ctx); err != nil {

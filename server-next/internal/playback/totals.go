@@ -44,3 +44,19 @@ func (s *Service) StreamFacts(grant string) (metricSplit string, away, ok bool) 
 	}
 	return "", false, false
 }
+
+// GrantUser returns the account id behind an active playback grant, or 0 when no live
+// session holds it.
+func (s *Service) GrantUser(grant string) int64 {
+	if grant == "" {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, sess := range s.sessions {
+		if sess.State != StateEnded && sess.Stream.Grant == grant {
+			return sess.UserID
+		}
+	}
+	return 0
+}

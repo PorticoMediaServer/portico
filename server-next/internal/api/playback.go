@@ -47,10 +47,17 @@ func (s *Server) playbackRoutes() {
 			return
 		}
 		grant := r.PathValue("grant")
+		playbackGrant := grant
 		if grant == "subtitles" {
-			playbackGrant, _, _ := strings.Cut(r.PathValue("file"), "/")
+			playbackGrant, _, _ = strings.Cut(r.PathValue("file"), "/")
 			if !s.playback.SubtitleMediaVisible(r.Context(), playbackGrant) {
 				s.writeError(w, r, ErrNotFound())
+				return
+			}
+		}
+		if userID := s.playback.GrantUser(playbackGrant); userID != 0 {
+			if err := s.refuseNonOwnerAway(r, userID); err != nil {
+				s.writeError(w, r, err)
 				return
 			}
 		}

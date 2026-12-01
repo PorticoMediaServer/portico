@@ -80,6 +80,23 @@ func (d *DB) writeThen(ctx context.Context, p Priority, fn func(tx *sql.Tx) erro
 	}
 }
 
+// NextCommit returns a channel that closes as soon as the next database write commits
+// (or when the database closes). Call it before reading state so no commit between the
+// read and waiting is ever missed.
+func (d *DB) NextCommit() <-chan struct{} {
+	d.commitMu.Lock()
+	ch := d.commitCh
+	d.commitMu.Unlock()
+	return ch
+}
+
+func (d *DB) notifyCommit() {
+	d.commitMu.Lock()
+	close(d.commitCh)
+	d.commitCh = make(chan struct{})
+	d.commitMu.Unlock()
+}
+
 func (d *DB) writer() {
 	streak := 0
 	var lastBackground time.Time // when background work last finished
@@ -131,6 +148,7 @@ func (d *DB) writer() {
 			req.after()
 		}
 		if err == nil {
+			d.notifyCommit()
 			select {
 			case d.changed <- struct{}{}:
 			default:

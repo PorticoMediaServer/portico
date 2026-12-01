@@ -23,10 +23,10 @@ import (
 	"os"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
+	"github.com/PorticoMediaServer/portico/server-next/internal/dialguard"
 	"github.com/PorticoMediaServer/portico/server-next/internal/secrets"
 )
 
@@ -107,10 +107,10 @@ type Service struct {
 	server func() (id, name string)
 	client *http.Client
 	// allow is checkDial; tests replace it to reach a test receiver on loopback.
-	allow   func(address string) error
-	ownPort atomic.Int32
-	queue   chan pending
-	wake    chan struct{}
+	allow func(address string) error
+	guard dialguard.Guard
+	queue chan pending
+	wake  chan struct{}
 }
 
 // New makes the service. server names this server in every message.
@@ -137,7 +137,7 @@ func New(d *db.DB, box *secrets.Box, log *slog.Logger, now func() time.Time, ser
 }
 
 // ListensOn tells the sender which port Portico itself serves on, so no webhook can call it.
-func (s *Service) ListensOn(port int) { s.ownPort.Store(int32(port)) }
+func (s *Service) ListensOn(port int) { s.guard.ListensOn(port) }
 
 // NewSecret makes a webhook secret and seals it to the webhook.
 func (s *Service) NewSecret(webhookID string) (plain string, sealed []byte) {

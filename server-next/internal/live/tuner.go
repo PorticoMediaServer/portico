@@ -7,13 +7,16 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
+	"github.com/PorticoMediaServer/portico/server-next/internal/dialguard"
 	"github.com/PorticoMediaServer/portico/server-next/internal/diskspace"
 )
 
@@ -58,7 +61,15 @@ const (
 // StreamClient reads a channel's stream: a connection that lasts as long as anyone watches,
 // so it has no overall time limit, only one on connecting and on the first answer.
 func StreamClient() *http.Client {
+	var guard dialguard.Guard
+	return streamClientWith(guard.Control)
+}
+
+func streamClientWith(control func(network, address string, c syscall.RawConn) error) *http.Client {
+	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second, Control: control}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	transport.DialContext = dialer.DialContext
 	transport.ResponseHeaderTimeout = 15 * time.Second
 	return &http.Client{Transport: transport}
 }

@@ -62,6 +62,9 @@ type Service struct {
 	// FromHome says whether a request came from the home network. With it set, a book's
 	// address is held to its account's home-only limit; viewing hours are held either way.
 	FromHome func(*http.Request) bool
+	// OwnerOnlyAway reports whether this request came from outside the home network while
+	// only the server's owner may use the server from away.
+	OwnerOnlyAway func(*http.Request) bool
 
 	mu    sync.Mutex
 	books map[string]*epub     // EPUB package documents already read, by file and fingerprint

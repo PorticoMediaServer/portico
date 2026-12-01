@@ -33,9 +33,9 @@ import (
 
 func main() {
 	useParentConsole()
-	// The sandbox around ffmpeg and ffprobe starts this same binary again as its helper.
-	// That must be answered before anything else, flags included.
-	for _, helper := range []func([]string) (bool, error){reading.RunHelper, decoder.RunHelper, mediaexec.RunHelper} {
+	// The sandbox around ffmpeg and ffprobe, and the Windows restart waiter, start this same
+	// binary again as a helper. That must be answered before anything else, flags included.
+	for _, helper := range []func([]string) (bool, error){runRestartHelper, reading.RunHelper, decoder.RunHelper, mediaexec.RunHelper} {
 		if handled, err := helper(os.Args[1:]); handled {
 			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
@@ -126,16 +126,28 @@ func run(log *slog.Logger) (err error) {
 	useTMDBStandIn(handler)
 	// rclone, which remote sources run, stops with the server.
 	defer handler.RemoteSources().Close()
+	// Work of the program's own that uses the database or runtime services, waited for before
+	// the database closes.
+	var background sync.WaitGroup
+	goBackground := func(run func()) {
+		background.Add(1)
+		go func() {
+			defer background.Done()
+			run()
+		}()
+	}
 	// Scans start by themselves from here on: watched folders and rescan intervals.
-	go handler.RunSchedules(ctx)
-	// No webhook may call Portico's own API.
+	goBackground(func() { handler.RunSchedules(ctx) })
+	// No outbound webhook, live TV source, or .strm fetch may call Portico's own API.
 	if _, port, err := net.SplitHostPort(*listen); err == nil {
 		if n, err := strconv.Atoi(port); err == nil {
 			handler.Webhooks().ListensOn(n)
+			handler.LiveSources().ListensOn(n)
+			handler.STRMSources().ListensOn(n)
 		}
 	}
 	// While the owner has DLNA on, TVs at home are told the server is here.
-	go handler.AnnounceDLNA(ctx, *listen)
+	goBackground(func() { handler.AnnounceDLNA(ctx, *listen) })
 	// The media engine plans and runs the streams. Its conversions folder is emptied at start:
 	// no stream outlives a restart.
 	conversions := conversionFolder(*data, log)
@@ -176,16 +188,7 @@ func run(log *slog.Logger) (err error) {
 	} else if webapp.Find(*web) == "" {
 		log.Warn("no web app to serve: only the API is answered. Give its folder with -web, or put it in a folder named web beside this binary")
 	}
-	go engine.Run(ctx)
-	// Work of the program's own that writes to the database, waited for before it closes.
-	var background sync.WaitGroup
-	goBackground := func(run func()) {
-		background.Add(1)
-		go func() {
-			defer background.Done()
-			run()
-		}()
-	}
+	goBackground(func() { engine.Run(ctx) })
 	goBackground(func() { handler.Totals().Run(ctx) })
 	// The list of changes behind the events feed is kept short. A reader further behind than
 	// what is kept is told to read everything again.
@@ -228,7 +231,11 @@ func run(log *slog.Logger) (err error) {
 	failed := make(chan error, 1)
 	// The port, its certificates, the announcement to apps at home and the router's port mapping.
 	mapped := serveNetwork(ctx, srv, handler, failed)
-	log.Info("portico-server is serving", "listen", *listen, "data", *data, "version", buildinfo.Version)
+	localURL := localServerURL(*listen)
+	log.Info("portico-server is serving", "url", localURL, "listen", *listen, "data", *data, "version", buildinfo.Version)
+	if code, file, pending := handler.SetupPending(); pending {
+		log.Info("first-run setup: open Portico in your browser and enter the setup code", "url", localURL, "setupCode", code, "setupCodeFile", file)
+	}
 
 	restart := false
 	select {
@@ -277,6 +284,18 @@ func run(log *slog.Logger) (err error) {
 		return errRestart
 	}
 	return nil
+}
+
+// localServerURL formats a clickable local HTTP URL for the server's listen address.
+func localServerURL(listen string) string {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil || port == "" {
+		return "http://127.0.0.1:32500/"
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port) + "/"
 }
 
 // waitFor waits for a group of goroutines, or until ctx ends.

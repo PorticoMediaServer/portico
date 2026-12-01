@@ -27,6 +27,7 @@ func TestHomeNetworkTargetsOpen(t *testing.T) {
 	}))
 	defer nas.Close()
 	c := New()
+	c.AllowLoopbackForTest()
 	locked := strings.Replace(nas.URL, "http://", "http://nas:word@", 1) + "/locked"
 	for _, address := range []string{nas.URL + "/film.mkv", locked} {
 		if _, err := Parse([]byte(address)); err != nil {
@@ -95,6 +96,7 @@ func TestPointersAndCheckedRanges(t *testing.T) {
 	}))
 	defer server.Close()
 	c, base := New(), server.URL
+	c.AllowLoopbackForTest()
 	for _, test := range []struct {
 		path string
 		want error
@@ -159,6 +161,7 @@ func TestPausedSTRMReaderKeepsItsChunk(t *testing.T) {
 	}))
 	defer outside.Close()
 	client, address := New(), outside.URL
+	client.AllowLoopbackForTest()
 	file, err := client.Open(context.Background(), address)
 	if err != nil {
 		t.Fatal(err)

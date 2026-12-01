@@ -172,3 +172,71 @@ func TestPorticoZoneGetsThePorticoCertificate(t *testing.T) {
 		t.Error("the Portico certificate is still served after the zone was removed")
 	}
 }
+
+func TestSniffBoundsConcurrentSlowConnections(t *testing.T) {
+	origMax, origTimeout := maxInFlightSniffs, sniffTimeout
+	maxInFlightSniffs = 2
+	sniffTimeout = 150 * time.Millisecond
+	t.Cleanup(func() {
+		maxInFlightSniffs = origMax
+		sniffTimeout = origTimeout
+	})
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{
+		Handler:           http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok") }),
+		ReadHeaderTimeout: 2 * time.Second,
+	}
+	wrapped := Listen(ln, &tls.Config{MinVersion: tls.VersionTLS12}).(*listener)
+	go srv.Serve(wrapped)
+	t.Cleanup(func() { srv.Close() })
+	addr := ln.Addr().String()
+
+	// Occupy all sniff slots with silent TCP connections that send no bytes.
+	var slow []net.Conn
+	for range maxInFlightSniffs {
+		c, err := net.DialTimeout("tcp", addr, time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		slow = append(slow, c)
+	}
+
+	// Wait until both sniff slots are occupied.
+	deadline := time.Now().Add(time.Second)
+	for len(wrapped.sem) < maxInFlightSniffs && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if len(wrapped.sem) != maxInFlightSniffs {
+		t.Fatalf("expected %d in-flight sniffers, got %d", maxInFlightSniffs, len(wrapped.sem))
+	}
+
+	// An excess connection while all sniff slots are full is closed immediately rather than
+	// spawning an unbounded goroutine.
+	extra, err := net.DialTimeout("tcp", addr, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer extra.Close()
+	extra.SetReadDeadline(time.Now().Add(time.Second))
+	var one [1]byte
+	if _, err := extra.Read(one[:]); err == nil {
+		t.Fatal("expected excess connection to be closed immediately when sniff slots are full")
+	}
+
+	// After sniffTimeout expires, the slow connections are dropped and normal requests succeed.
+	time.Sleep(sniffTimeout + 100*time.Millisecond)
+	resp, err := (&http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}).Get("http://" + addr + "/")
+	if err != nil {
+		t.Fatalf("normal request after sniff timeout failed: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(body) != "ok" {
+		t.Fatalf("body = %q, want ok", body)
+	}
+}

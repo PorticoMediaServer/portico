@@ -70,13 +70,23 @@ type Publisher struct {
 	accounts map[int64]*ring
 	profiles map[int64]*ring
 	swept    time.Time
+	notify   chan struct{}
 }
 
 // New returns a publisher. now is the server's clock.
 func New(now func() time.Time) *Publisher {
-	p := &Publisher{now: now, accounts: map[int64]*ring{}, profiles: map[int64]*ring{}}
+	p := &Publisher{now: now, accounts: map[int64]*ring{}, profiles: map[int64]*ring{}, notify: make(chan struct{})}
 	p.start = p.next()
 	return p
+}
+
+// NextPublish returns a channel that closes as soon as any new event is published.
+// Call it before After so no publish between reading and waiting can be missed.
+func (p *Publisher) NextPublish() <-chan struct{} {
+	p.mu.Lock()
+	ch := p.notify
+	p.mu.Unlock()
+	return ch
 }
 
 // next is a new sequence number. Numbers are microseconds of the clock, so a cursor says when
@@ -110,6 +120,8 @@ func (p *Publisher) publish(rings map[int64]*ring, key int64, topic, op, id stri
 	}
 	r.events = append(r.events, Event{Seq: p.next(), Topic: topic, Op: op, ID: id})
 	p.sweepLocked()
+	close(p.notify)
+	p.notify = make(chan struct{})
 }
 
 // sweepLocked lets go of rings whose newest event is older than keep, at most every so often.

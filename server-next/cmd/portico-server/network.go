@@ -6,9 +6,24 @@ import (
 	"net"
 	"net/http"
 
+	"golang.org/x/net/http2"
+
 	"github.com/PorticoMediaServer/portico/server-next/internal/api"
 	"github.com/PorticoMediaServer/portico/server-next/internal/tlsport"
 )
+
+// configureTLS enables HTTP/2 alongside HTTP/1.1 on srv for the custom tlsport listener
+// and returns the TLS configuration used by tlsport.Listen.
+func configureTLS(srv *http.Server, getCert func(*tls.ClientHelloInfo) (*tls.Certificate, error)) (*tls.Config, error) {
+	if err := http2.ConfigureServer(srv, &http2.Server{}); err != nil {
+		return nil, err
+	}
+	return &tls.Config{
+		GetCertificate: getCert,
+		MinVersion:     tls.VersionTLS12,
+		NextProtos:     []string{"h2", "http/1.1"},
+	}, nil
+}
 
 // serveNetwork opens the server's port and starts what the owner's remote access settings
 // ask of the network. A failure to open the port or to keep serving is sent on failed. The
@@ -27,7 +42,13 @@ func serveNetwork(ctx context.Context, srv *http.Server, handler *api.Server, fa
 	handler.ListeningOn(ln.Addr())
 	certs := handler.Certificates()
 	go certs.Run(ctx.Done())
-	tlsConfig := &tls.Config{GetCertificate: certs.GetCertificate, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}
+	tlsConfig, err := configureTLS(srv, certs.GetCertificate)
+	if err != nil {
+		ln.Close()
+		failed <- err
+		close(mapped)
+		return mapped
+	}
 	go func() { failed <- srv.Serve(tlsport.Listen(ln, tlsConfig)) }()
 	// Apps at home are told where the server is, and the home router is asked to forward the
 	// public port to this one, while the owner's remote access settings want each; both stop

@@ -150,8 +150,20 @@ func (s *Server) loadSetupCode(ctx context.Context, dataDir string) error {
 			return err
 		}
 	}
-	s.log.Info("this server has no owner yet: set it up with this setup code", "setupCode", s.setupCode, "file", s.setupFile)
+	s.log.Info("this server has no owner yet: open Portico in your browser and enter this setup code (also saved in setup-code.txt)", "setupCode", s.setupCode, "file", s.setupFile)
 	return nil
+}
+
+// SetupPending reports the one-time setup code and its file path while the server still has
+// no owner, so the startup log can present a clear local URL and code once the port is open.
+func (s *Server) SetupPending() (code, file string, pending bool) {
+	if s.setupCode == "" {
+		return "", "", false
+	}
+	if _, err := os.Stat(s.setupFile); err != nil {
+		return "", "", false
+	}
+	return s.setupCode, s.setupFile, true
 }
 
 func validSetupCode(code string) bool { return auth.IsCode(code, 4) }
