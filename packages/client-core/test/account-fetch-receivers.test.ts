@@ -30,9 +30,9 @@ for (const bound of [false, true]) {
     const fetcher = async function(this: unknown, input: RequestInfo | URL, init?: RequestInit) {
       calls++;
       if (this !== (bound ? receiver : undefined)) throw new TypeError('Unexpected injected fetch receiver');
-      assert.equal(String(input), origin + '/v1/server-list/d2F0Y2g.mac/7');
+      assert.equal(String(input), origin + '/v1/server-list/d2F0Y2g.mac?have=7');
       assert.equal(init?.credentials, 'omit'); assert.equal(init?.redirect, 'error'); assert.equal(init?.referrerPolicy, 'no-referrer');
-      return new Response(null, {status: 304});
+      return new Response(null, {status: 204});
     };
     const answer = {items: [], version: '7', watch: 'd2F0Y2g.mac'};
     const watcher = new ServerListWatcher({hostedOrigin: origin, fetcher: bound ? fetcher.bind(receiver) : fetcher,

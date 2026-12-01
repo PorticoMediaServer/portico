@@ -433,11 +433,18 @@ async function approvedAccounts() {
   await credentials.synchronize();
   const modules: Record<string, unknown> = {
     'react-native': {NativeModules: {}},
-    '../../../../packages/client-core/src': {HttpLocalApi: class {token: string; constructor(_origin: string, token: string) {this.token = token;} async request() {tokens.push(this.token); calls.push('verify'); if (verificationHold) await verificationHold.promise; if (verificationError) throw verificationError; return {account: {id: 'account'}};}}},
+    '../../../../packages/client-core/src': {},
+    '../../../../packages/client-core/src/portico-services-native': {
+      readPorticoAccount: async (accessToken: string, origin: string) => {
+        assert.equal(origin, 'https://accounts.example');
+        tokens.push(accessToken); calls.push('verify');
+        if (verificationHold) await verificationHold.promise;
+        if (verificationError) throw verificationError;
+        return {id: 'account'};
+      },
+    },
     '../../../../packages/client-core/src/sign-in': {ServerSignInProbe: class {cancel() {}}},
     './tv-approval-grant': tvApprovalGrant, './credentials': {createCredentials: () => credentials}, './account-authority': {hostedUrl: 'https://accounts.example'},
-    '../../../../packages/contracts/src/hosted/routes': {routePath: () => '/v1/me'},
-    '../../../../packages/contracts/src/hosted/decoders': {decodeMeGetResponse: (value: unknown) => value},
   };
   const {NativeAccounts} = await screenModule(new URL('../src-next/platform/accounts.ts', import.meta.url), new Proxy(modules, {get: (all, key: string) => all[key] ?? {}}));
   const native = new NativeAccounts(), actualAdopt = native.adoptPorticoTVSession.bind(native); let uncertainOnce: unknown;

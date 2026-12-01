@@ -252,12 +252,30 @@ export class NativeServerSignIn {
       const account = captureAccount(await credentials.accessSession()); this.assertCurrent();
       this.admission = await this.owner.admission('portico', {origin: hostedUrl, accountId: account.account.id});
       const env = nativeServerEnvironment(server.id);
-      const pin = await inspectDirectServer(server.baseUrl, env, this.controller.signal); this.assertCurrent();
-      // In place of the old server's signed challenge proof: a server answering at the listed
-      // address with any other id or key is refused here, before any note is asked for.
-      if (pin.serverId !== server.id || pin.publicKey !== server.publicKey) throw new CodedError('challenge_not_proven', challengeNotProven);
-      assertFirstContactIdentity(server.baseUrl, pin, {knownRoutes: knownServerRoutes(await nativeAppSessions.read())}); this.assertCurrent();
-      const connected = await connectPairedServer(server.baseUrl, pin, env, this.controller.signal);
+      const candidates = [...new Set([server.baseUrl, ...(server.addresses ?? [])].filter(Boolean))];
+      if (!candidates.length) throw new CodedError('route_unavailable', 'This server has no reachable address yet.');
+      const fatal = (error: unknown) => {
+        if (!error || typeof error !== 'object') return false;
+        const {name, code} = error as {name?: unknown; code?: unknown};
+        return name === 'AbortError' || code === 'cancelled' || code === 'challenge_not_proven' || code === 'identity_mismatch'
+          || code === 'first_contact_required' || code === 'certificate_untrusted' || code === 'certificate_changed';
+      };
+      let connected: Awaited<ReturnType<typeof connectPairedServer>> | undefined, lastError: unknown;
+      for (const address of candidates) {
+        try {
+          const pin = await inspectDirectServer(address, env, this.controller.signal); this.assertCurrent();
+          // In place of the old server's signed challenge proof: a server answering at the listed
+          // address with any other id or key is refused here, before any note is asked for.
+          if (pin.serverId !== server.id || pin.publicKey !== server.publicKey) throw new CodedError('challenge_not_proven', challengeNotProven);
+          assertFirstContactIdentity(address, pin, {knownRoutes: knownServerRoutes(await nativeAppSessions.read())}); this.assertCurrent();
+          connected = await connectPairedServer(address, pin, env, this.controller.signal);
+          break;
+        } catch (error) {
+          if (fatal(error) || !this.current() || this.controller.signal.aborted) throw error;
+          lastError = error;
+        }
+      }
+      if (!connected) throw lastError ?? new CodedError('route_unavailable', 'The server did not answer.');
       // Remembered under its Portico Account (for Portico sign-out); the new service has no route-signing key.
       this.api = connected.api; this.hosted = {origin: hostedUrl, accountId: account.account.id}; this.assertCurrent();
       this.server = await rememberNativeServerDisplay(connected.api, {serverId: server.id, signIn: 'portico',

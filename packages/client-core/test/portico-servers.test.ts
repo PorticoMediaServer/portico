@@ -9,9 +9,9 @@ const memory=()=>{let v:ServerListRecord|null=null;return{load:()=>v,save:(r:Ser
 
 let origins=0;const origin=()=>`https://hosted-${++origins}.example`;
 
-test('a device checks on foreground only when due, and a 304 costs nothing more',async()=>{
+test('a device checks on foreground only when due, and a 204 costs nothing more',async()=>{
  const c=clock(),o=origin(),calls:string[]=[];let lists=0;
- const w=new ServerListWatcher({hostedOrigin:o,clock:c,storage:memory(),listServers:async()=>{lists++;return answer('7');},onServers:()=>{},fetcher:async input=>{calls.push(String(input));return new Response(null,{status:304});}});
+ const w=new ServerListWatcher({hostedOrigin:o,clock:c,storage:memory(),listServers:async()=>{lists++;return answer('7');},onServers:()=>{},fetcher:async input=>{calls.push(String(input));return new Response(null,{status:204});}});
  assert.equal(await w.foreground(),'changed','no record yet: the list is fetched once');
  assert.equal(lists,1);
  assert.equal(await w.foreground(),'not-due');
@@ -19,13 +19,13 @@ test('a device checks on foreground only when due, and a 304 costs nothing more'
  assert.equal(await w.foreground(),'not-due','nothing is checked within the interval');
  c.advance(2*SERVER_LIST_SPREAD_MS+2);
  assert.equal(await w.foreground(),'unchanged');
- assert.deepEqual(calls,[o+'/v1/server-list/d2F0Y2g.mac/7']);
+ assert.deepEqual(calls,[o+'/v1/server-list/d2F0Y2g.mac?have=7']);
  assert.equal(lists,1,'an unchanged list is not fetched');
 });
 
 test('a moved version fetches the list once and hands it over; Refresh Servers checks now',async()=>{
  const c=clock(),o=origin();let version='1',seen:unknown[]=[];
- const w=new ServerListWatcher({hostedOrigin:o,clock:c,listServers:async()=>answer(version,[{id:'srv_a'}]),onServers:a=>{seen=[...a.items];},fetcher:async input=>String(input).endsWith('/'+version)?new Response(null,{status:304}):new Response(JSON.stringify({version}),{status:200})});
+ const w=new ServerListWatcher({hostedOrigin:o,clock:c,listServers:async()=>answer(version,[{id:'srv_a'}]),onServers:a=>{seen=[...a.items];},fetcher:async input=>String(input).endsWith('?have='+version)?new Response(null,{status:204}):new Response(JSON.stringify({version}),{status:200})});
  w.adopt(answer('1'));
  assert.equal(await w.refresh(),'unchanged','Refresh Servers ignores the schedule');
  version='2';
@@ -60,7 +60,7 @@ test('a check that never answers is abandoned, so later checks are not left wait
  const w=new ServerListWatcher({hostedOrigin:o,clock:c,timeoutMs:20,listServers:async()=>answer('1'),onServers:()=>{},fetcher:(_input,init)=>{
   // The first request stalls in the transport and does not even honour its signal.
   if(++hits===1){init?.signal?.addEventListener('abort',()=>{aborted++;});return new Promise<Response>(()=>{});}
-  return Promise.resolve(new Response(null,{status:304}));
+  return Promise.resolve(new Response(null,{status:204}));
  }});
  w.adopt(answer('1'));c.advance(SERVER_LIST_INTERVAL_MS+SERVER_LIST_SPREAD_MS);
  const first=w.foreground(),joined=w.refresh();
@@ -74,10 +74,16 @@ test('a check that never answers is abandoned, so later checks are not left wait
 
 test('a list fetch that never answers is abandoned too',{timeout:5000},async()=>{
  const c=clock(),o=origin();let lists=0;
- const w=new ServerListWatcher({hostedOrigin:o,clock:c,timeoutMs:20,listServers:()=>++lists===1?new Promise(()=>{}):Promise.resolve(answer('2')),onServers:()=>{},fetcher:async()=>new Response(null,{status:304})});
+ const w=new ServerListWatcher({hostedOrigin:o,clock:c,timeoutMs:20,listServers:()=>++lists===1?new Promise(()=>{}):Promise.resolve(answer('2')),onServers:()=>{},fetcher:async()=>new Response(null,{status:204})});
  await assert.rejects(w.refresh(),(e:unknown)=>e instanceof ApiError&&e.retryable);
  assert.equal(await w.refresh(),'changed');
  assert.equal(w.getRecord()?.version,'2');
+});
+
+test('leavePorticoServer calls DELETE /v1/servers/{id}/membership without a body',async()=>{
+ const calls:unknown[][]=[],o=origin();
+ await leavePorticoServer({request:async<T,>(...args:unknown[])=>{calls.push(args);return undefined as T;}},o,'srv_member');
+ assert.deepEqual(calls,[['/v1/servers/srv_member/membership','DELETE',undefined,undefined]]);
 });
 
 test('a refused member and a migrated session are told apart',()=>{

@@ -7,6 +7,7 @@ import {Dialog} from '../kit/overlays';
 import {goTo} from '../platform/hosted-navigation';
 import {servicesI18n} from './i18n';
 import {account as services} from './account-session';
+import {ServicesError} from './services-api';
 import {problemMessage} from './account-problem';
 import {startProvider, type Provider} from './AccountProviders';
 import {codeInput} from './AccountSignUp';
@@ -14,7 +15,7 @@ import type {Account} from './AccountWorkspace';
 import styles from './services.module.css';
 
 type Task =
-  | {kind: 'password' | 'email' | 'twoStepOff' | 'newCodes' | 'delete' | 'twoStepOn'}
+  | {kind: 'password' | 'email' | 'twoStepOff' | 'newCodes' | 'export' | 'delete' | 'twoStepOn'}
   | {kind: 'emailCode'; email: string}
   | {kind: 'connect' | 'disconnect'; provider: Provider}
   | {kind: 'scan'; secret: string; uri: string}
@@ -98,6 +99,12 @@ export function AccountSecurity({account, reload}: {account: Account; reload: ()
         setTask({kind: 'codes', codes: answer.recoveryCodes});
         return;
       }
+      case 'export': {
+        const data = await services.exportData(proof());
+        if (!data || data.account?.id !== account.id) throw new ServicesError(502, 'internal');
+        downloadExport(data);
+        return finish(t('next.account.export.done'));
+      }
       case 'delete':
         await services.deleteAccount(proof());
         goTo('/sign-in', {replace: true});
@@ -109,6 +116,13 @@ export function AccountSecurity({account, reload}: {account: Account; reload: ()
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob([codes.join('\n') + '\n'], {type: 'text/plain'}));
     link.download = t('next.account.twoStepDialog.fileName');
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+  const downloadExport = (data: unknown) => {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2) + '\n'], {type: 'application/json'}));
+    link.download = t('next.account.export.fileName');
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   };
@@ -138,6 +152,7 @@ export function AccountSecurity({account, reload}: {account: Account; reload: ()
         <ServicesRecoveryCodes codes={task.codes} onCopy={() => copyCodes(task.codes)} onDownload={() => downloadCodes(task.codes)} />};
       case 'twoStepOff': return {title: t('next.account.twoStepDialog.offTitle'), description: t('next.account.twoStepDialog.offBody'), footer: actions(t('next.account.twoStep.turnOff'), proven, true), body: proofFields()};
       case 'newCodes': return {title: t('next.account.twoStepDialog.newCodesTitle'), description: t('next.account.twoStepDialog.newCodesBody'), footer: actions(t('next.account.twoStep.newCodes'), proven), body: proofFields()};
+      case 'export': return {title: t('next.account.export.dialogTitle'), description: t('next.account.export.dialogBody'), footer: actions(t('next.account.export.submit'), account.hasPassword && proven), body: proofFields()};
       case 'delete': return {title: t('next.account.delete.title'), description: t('next.account.delete.body'), footer: actions(t('next.account.delete.submit'), proven, true), body: proofFields()};
     }
   })();
@@ -171,6 +186,11 @@ export function AccountSecurity({account, reload}: {account: Account; reload: ()
       {account.twoStep && <ServicesWorkspaceRow title={t('next.account.twoStep.recoveryRow')} help={t('next.account.twoStep.recoveryRowHelp')}>
         <Button size="small" onClick={() => open({kind: 'newCodes'})}>{t('next.account.twoStep.newCodes')}</Button>
       </ServicesWorkspaceRow>}
+    </ServicesGroup>
+    <ServicesGroup title={t('next.account.export.groupTitle')}>
+      <ServicesWorkspaceRow title={t('next.account.export.row')} help={account.hasPassword ? t('next.account.export.rowHelp') : t('next.account.export.noPassword')}>
+        <Button size="small" disabled={!account.hasPassword} onClick={() => open({kind: 'export'})}>{t('next.account.export.action')}</Button>
+      </ServicesWorkspaceRow>
     </ServicesGroup>
     <ServicesGroup title={t('next.account.delete.groupTitle')} danger>
       <ServicesWorkspaceRow title={t('next.account.delete.row')} help={t('next.account.delete.rowHelp')}>

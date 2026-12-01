@@ -64,20 +64,17 @@ export function useAccountSecuritySheet({security, source, onFinished}: {securit
   const close = () => {if (!current() || state.busy) return; const refresh = state.step !== 'form'; clear(); source!.close(); if (refresh) onFinished();};
   const credentials = !!state.kind && !['export', 'delete'].includes(state.kind) && state.step === 'form';
   const deleting = state.kind === 'delete' && state.step === 'form';
-  const providerForm = credentials && !security.hasPassword;
-  const providerInput = state.kind === 'password' ? !!newPassword : state.kind === 'email' ? !!email.trim() : true;
   const complete = state.step === 'codes' || state.step === 'done' || state.step === 'export';
-  const submitDisabled = deleting ? !password || security.mfaEnabled && !factor.trim()
+  const submitDisabled = deleting ? (security.hasPassword && !password) || security.mfaEnabled && !factor.trim()
     : state.step === 'email' || state.step === 'mfa' || state.step === 'factor' ? !code.trim()
-      : credentials ? !password || security.mfaEnabled && !factor.trim()
+      : credentials ? (security.hasPassword && !password) || security.mfaEnabled && !factor.trim()
         || state.kind === 'password' && !newPassword || state.kind === 'email' && !email.trim() : false;
-  return {state, close, credentials, deleting, providerForm, providerInput, complete, submitDisabled, editable: !state.busy && !state.locked,
+  return {state, close, credentials, deleting, complete, submitDisabled, editable: !state.busy && !state.locked,
     password, setPassword, factor, setFactor, newPassword, setNewPassword, email, setEmail, code, setCode, copyFailure, finalDelete,
     title: state.kind ? (state.kind === 'password' && !security.hasPassword ? 'account.setPassword' as const : accountSecurityTitles[state.kind]) : undefined,
     toFinalDelete: () => {if (current()) setFinalDelete(true);},
     deleteAccount: () => {if (!current()) return; void source!.deleteAccount(password, factor.trim());},
     submit: () => {if (!current()) return; void source!.submit({password, factor, newPassword, email, code});},
-    confirmWithProvider: (id: string) => {if (!current()) return; void source!.confirmWithProvider(id, {newPassword, email});},
     copyCodes: () => {
       if (!current()) return;
       const captured = state.result;

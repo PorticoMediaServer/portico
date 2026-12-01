@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {generateKeyPairSync, sign, createHash, type KeyObject} from 'node:crypto';
-import {PORTICO_ROOT_PUBLIC_KEY, openEnvelope, openServerList, readPorticoServerList, ServerListRefused, type Certificate} from '../src/portico-server-list.ts';
+import {PORTICO_ROOT_PUBLIC_KEY, listedServerAddresses, listedServers, openEnvelope, openServerList, readPorticoServerList, ServerListRefused, type Certificate} from '../src/portico-server-list.ts';
 import {webRouteCrypto} from '../src/route-identity.ts';
 
 // A Portico Account's server list is checked the way server-next/internal/hosted/trust checks it.
@@ -65,6 +65,14 @@ test('the apps read their list from GET /v1/servers with the access token, and g
   const verify = crypto.verify; crypto.verify = (key, signature, payload) => verify(Buffer.from(key).equals(Buffer.from(PORTICO_ROOT_PUBLIC_KEY, 'base64').subarray(-32)) ? services.root : key, signature, payload);
   const answer = await readPorticoServerList('https://services.test', 'pat_1', 'acct_1', crypto, {fetcher, now});
   assert.deepEqual(calls, ['GET /v1/servers Bearer pat_1']);
-  assert.deepEqual(answer.items, [{id: living.serverId, name: 'Living room', baseUrl: 'https://a1.ns.portico.direct:32400', publicKey: living.publicKey, policyRevision: 0, role: 'owner', ownedByMe: true}]);
+  assert.deepEqual(answer.items, [{id: living.serverId, name: 'Living room', baseUrl: 'https://a1.ns.portico.direct:32400', addresses: ['https://a1.ns.portico.direct:32400'], publicKey: living.publicKey, policyRevision: 0, role: 'owner', ownedByMe: true}]);
   assert.equal(answer.listToken, 'lt_1'); assert.equal(answer.version, 3);
+});
+
+test('listedServers preserves all addresses in order for failover, deduplicated', () => {
+  const living = {...server(), addresses: ['https://lan.ns.portico.direct:32400', 'https://wan.ns.portico.direct:32400', 'https://lan.ns.portico.direct:32400']};
+  const [row] = listedServers(list([living]) as never);
+  assert.equal(row.baseUrl, 'https://lan.ns.portico.direct:32400');
+  assert.deepEqual(row.addresses, ['https://lan.ns.portico.direct:32400', 'https://wan.ns.portico.direct:32400']);
+  assert.deepEqual(listedServerAddresses(row), ['https://lan.ns.portico.direct:32400', 'https://wan.ns.portico.direct:32400']);
 });

@@ -14,6 +14,7 @@ import {assertFirstContactIdentity, RouteError, sameServerPin, type ServerPin} f
 import type {LocalMoveCustody} from './local-move';
 import {knownServerRoutes, type AppSessionStore, type AppServerSession, type SignInKind} from '@core/app-sessions.ts';
 import {challengeNotProven} from '@core/portico-servers.ts';
+import {listedServerAddresses} from '@core/portico-server-list.ts';
 import {askPorticoChallenge, checkPorticoMove, notedAccount, peekPorticoMoveTicket, porticoMove, porticoReturnedSignIn, porticoServerSignIn, type PorticoMoveProof} from '@core/portico-server-sign-in.ts';
 import {accountReturnStart, httpsOrigin, keepAccountReturn, readReturnFragment, takeAccountReturn} from './portico-account-return';
 import {porticoHandoffUrl} from './portico-handoff';
@@ -38,8 +39,8 @@ type InvitationCapability=Readonly<{code:string}|{shortCode:string}>;
 /** The owner's reset in progress: the username typed when the file was asked for. The code is held privately and
  * proved only when the new password is set (`POST /v1/auth/owner-reset/confirm`). */
 export type OwnerResetDetails=Readonly<{username:string}>;
-/** A server from the Portico Account's signed list: its id, name, key and the address to try. */
-export type HostedDirectoryServer=Readonly<Pick<HostedServer,'id'|'name'|'publicKey'|'baseUrl'>>;
+/** A server from the Portico Account's signed list: its id, name, key and the addresses to try. */
+export type HostedDirectoryServer=Readonly<Pick<HostedServer,'id'|'name'|'publicKey'|'baseUrl'|'addresses'>>;
 // Rotation may update the bearer while the original recovery view is open.
 // A different private admission, viewer or authorization horizon never joins it.
 const sameRecoveryAdmission=(original:LocalSession,current:LocalSession|undefined)=>!!current&&
@@ -156,29 +157,42 @@ export class BrowserAccountEntry {
   * account in with the note Portico Services gives for its challenge (the apps' path, #2901). The
   * server still decides membership. */
  async openHostedServer(input:HostedDirectoryServer,account:PorticoServerAccess,expectedRevision?:number):Promise<boolean>{
-  const server=Object.freeze({id:input.id,name:input.name,publicKey:input.publicKey,baseUrl:input.baseUrl});
+  const server=Object.freeze({id:input.id,name:input.name,publicKey:input.publicKey,baseUrl:input.baseUrl,...(input.addresses?{addresses:Object.freeze([...input.addresses])}:{})});
   this.cancel();const op=this.operation();this.publish({phase:'checking',busy:true});
   return this.signInWithPortico(server,account,op,expectedRevision);
  }
  /** The ways in with a Portico Account: a listed server, a server joined by invitation, and a waiting
   * member's move to the account with the owner's code. */
- private async signInWithPortico(server:Readonly<{id:string;name?:string;publicKey?:string;baseUrl:string}>,account:PorticoServerAccess,op:ReturnType<BrowserAccountEntry['operation']>,expectedRevision?:number,invitation?:string,move?:PorticoMoveProof):Promise<boolean>{
+ private async signInWithPortico(server:Readonly<{id:string;name?:string;publicKey?:string;baseUrl:string;addresses?:readonly string[]}>,account:PorticoServerAccess,op:ReturnType<BrowserAccountEntry['operation']>,expectedRevision?:number,invitation?:string,move?:PorticoMoveProof):Promise<boolean>{
   const guard={...op,current:()=>op.current()&&account.isCurrent()},stays=invitation!==undefined||move!==undefined;
   const cancelled=()=>new CodedError('cancelled','The Portico Account changed.');
+  const fatal=(error:unknown)=>{if(!error||typeof error!=='object')return false;const {name,code}=error as {name?:unknown;code?:unknown};return name==='AbortError'||code==='cancelled'||code==='challenge_not_proven'||code==='identity_mismatch'||code==='first_contact_required'||code==='certificate_untrusted'||code==='certificate_changed';};
   let connected:Awaited<ReturnType<typeof connectPairedServer>>|undefined;
   try{
    if(!guard.current())throw cancelled();
    const revision=(await this.ports.store.read()).revision;if(!guard.current())return false;
    if(expectedRevision!==undefined&&(!Number.isSafeInteger(expectedRevision)||expectedRevision<0||revision!==expectedRevision))throw new CodedError('cancelled','The server selection changed.');
    const env=this.ports.environment(server.id);
-   const pin=await this.ports.inspect(server.baseUrl,env,op.signal);if(!guard.current())return false;
-   // In place of the old server's signed challenge proof: a server answering at this address with
-   // any other id or key is refused here, before any note is asked for.
-   if(pin.serverId!==server.id||server.publicKey!==undefined&&pin.publicKey!==server.publicKey)throw new CodedError('challenge_not_proven',challengeNotProven);
-   const saved=await this.ports.store.read();if(!guard.current())return false;
-   if(saved.revision!==revision)throw new CodedError('cancelled','The server selection changed.');
-   assertFirstContactIdentity(server.baseUrl,pin,{linkId:server.id,knownRoutes:knownServerRoutes(saved)});
-   connected=await this.ports.connect(server.baseUrl,pin,env,op.signal);if(!guard.current())return false;
+   const candidates=listedServerAddresses(server);
+   if(!candidates.length)throw new RouteError('route_unavailable','This server has no reachable address yet.');
+   let pin:ServerPin|undefined,lastError:unknown;
+   for(const address of candidates){
+    try{
+     const inspected=await this.ports.inspect(address,env,op.signal);if(!guard.current())return false;
+     // In place of the old server's signed challenge proof: a server answering at this address with
+     // any other id or key is refused here, before any note is asked for.
+     if(inspected.serverId!==server.id||server.publicKey!==undefined&&inspected.publicKey!==server.publicKey)throw new CodedError('challenge_not_proven',challengeNotProven);
+     const saved=await this.ports.store.read();if(!guard.current())return false;
+     if(saved.revision!==revision)throw new CodedError('cancelled','The server selection changed.');
+     assertFirstContactIdentity(address,inspected,{linkId:server.id,knownRoutes:knownServerRoutes(saved)});
+     connected=await this.ports.connect(address,inspected,env,op.signal);if(!guard.current())return false;
+     pin=inspected;break;
+    }catch(error){
+     if(fatal(error)||!guard.current()||op.signal.aborted)throw error;
+     lastError=error;
+    }
+   }
+   if(!connected||!pin)throw lastError??new RouteError('route_unavailable','The server did not answer.');
    const api=connected.api,origin=api.baseUrl;
    const verified=parseServerSignIn(await readServerSystem(api, op.signal),true);
    if(!guard.current())return false;

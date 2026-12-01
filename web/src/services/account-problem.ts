@@ -48,6 +48,7 @@ export function problemMessage(error: unknown, place: ProblemPlace): MessageId {
     case 'password_wrong': return 'next.account.problem.passwordWrong';
     case 'sign_in_again': return 'next.account.problem.signInAgain';
     case 'no_password': return 'next.account.problem.noPassword';
+    case 'account_password_required': return 'next.account.problem.passwordRequired';
     case 'email_limit': return 'next.account.problem.emailLimit';
     case 'email_in_use': return 'next.account.problem.emailInUse';
     case 'owns_server': return 'next.account.delete.ownsServer';
