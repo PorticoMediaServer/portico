@@ -2,10 +2,10 @@ import {serverNow} from '../../../../packages/client-core/src/server-clock';
 import {savedServerRows} from './saved-server-rows';
 import {clearNativeAppLog} from './app-log';
 import {createHostedAccountApi} from '../../../../packages/client-core/src/query/hosted-account-transport';
-import {readHostedAccountIdentity, readViewerIdentity} from '../../../../packages/client-core/src/query/connection-operations.ts';
+import {readViewerIdentity} from '../../../../packages/client-core/src/query/connection-operations.ts';
 import {captureTVApprovalGrant} from './tv-approval-grant';
 import {NativeModules, Platform} from 'react-native';
-import {PorticoServicesAccountClient, heldFor, porticoApiError} from '../../../../packages/client-core/src/portico-services-native';
+import {PorticoServicesAccountClient, heldFor, porticoApiError, readPorticoAccount} from '../../../../packages/client-core/src/portico-services-native';
 import {providerPINIdentity} from '../../../../packages/client-core/src/portico-pin-provider';
 import {porticoAccount} from '../../../../packages/client-core/src/portico-account';
 import {HttpLocalApi, type HostedSession, type LocalSession} from '../../../../packages/client-core/src';
@@ -22,7 +22,6 @@ import {forgetSessionRoute, sessionRoute, type RouteConnection} from '../../../.
 import {revokeInBackground} from './session-revocation';
 import {forgetStoredNativeServer, type NativeServerBinding} from './forget-server';
 import {hostedUrl} from './account-authority';
-import {decodeMeGetResponse} from '../../../../packages/contracts/src/hosted/decoders';
 import {readNativeServerDisplays, rememberNativeServerDisplay} from './server-display';
 import type {PickTrace} from './pick-deadline';
 import type {PorticoPINProofSource} from '../../../../packages/client-core/src/profile-recovery';
@@ -250,8 +249,8 @@ export class NativeAccounts {
     const original = captureTVApprovalGrant(session), admitted = original.session;
     const current = () => original.current() && (!callerCurrent || callerCurrent()) && original.current();
     return this.authenticatePorticoAccount(async signal => {
-      const me = decodeMeGetResponse(await readHostedAccountIdentity(createHostedAccountApi(this.accountCredentials(), admitted, nativeNetworkFetch), signal));
-      if (me.account.id !== admitted.account.id) throw Object.assign(new Error('native_account_identity_mismatch'), {code: 'identity_mismatch'});
+      const me = await readPorticoAccount(admitted.accessToken, hostedUrl, nativeNetworkFetch, signal);
+      if (!me || me.id !== admitted.account.id) throw Object.assign(new Error('native_account_identity_mismatch'), {code: 'identity_mismatch'});
       // The canonical coordinator receives the original immutable issued family,
       // even when current() now refuses it, so its exact compensation still runs.
       return admitted;

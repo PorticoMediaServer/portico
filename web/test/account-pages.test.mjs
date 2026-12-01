@@ -52,7 +52,8 @@ async function pages() {
   const reset = await componentModule(new URL('../src/services/AccountReset.tsx', import.meta.url), {...common, './AccountSignIn': signIn, './AccountSignUp': signUp});
   const approve = await componentModule(new URL('../src/services/ApproveServer.tsx', import.meta.url), {...common, './AccountSignIn': signIn, './AccountSignUp': signUp});
   const tv = await componentModule(new URL('../src/services/LinkTV.tsx', import.meta.url), {...common, './AccountSignIn': signIn, './AccountSignUp': signUp});
-  return {h, went, signIn, signUp, reset, approve, tv};
+  const security = await componentModule(new URL('../src/services/AccountSecurity.tsx', import.meta.url), {...common, '../kit/accounts/ServicesWorkspace': named, '../kit/overlays': named, './AccountSignUp': signUp});
+  return {h, went, signIn, signUp, reset, approve, tv, security};
 }
 const nodes = rendered => tree(rendered);
 const field = (rendered, name) => nodes(rendered).find(node => node.props?.name === name);
@@ -221,7 +222,7 @@ test("a TV's code leaves the address at once, is never stored, and is looked up 
 test('every refusal these pages can meet has its own sentence, and every sentence exists', () => {
   const codes = ['unreachable', 'busy', 'slow_down', 'wait', 'signed_out', 'credentials', 'username_taken', 'email_unavailable', 'code_wrong',
     'two_step_wrong', 'challenge_gone', 'approval_gone', 'already_answered', 'server_owned', 'too_many_servers', 'server_not_linked', 'confirm_email',
-    'password_wrong', 'sign_in_again', 'no_password', 'email_limit', 'email_in_use', 'owns_server', 'last_way_in', 'two_step_on',
+    'password_wrong', 'sign_in_again', 'no_password', 'account_password_required', 'email_limit', 'email_in_use', 'owns_server', 'last_way_in', 'two_step_on',
     'two_step_not_started', 'provider_in_use', 'provider_unavailable', 'not_owner', 'owner_cannot_leave'];
   for (const code of codes) {
     const id = problems.problemMessage(new api.ServicesError(400, code), 'account');
@@ -367,4 +368,45 @@ test('two tabs renewing at once both stay signed in, a lost renewal is sent agai
     assert.equal(four.accountSession.signedIn(), false);
     assert.equal(localStorage.getItem('portico.account.signedIn'), null, 'every tab now shows sign-in');
   } finally { globalThis.fetch = saved; }
+});
+
+test('AccountSecurity wires GDPR export via POST /v1/account/export and downloads portico-account.json', async () => {
+  fresh();
+  session.accountSession.keep(tokens);
+  const {h, security} = await pages();
+  routes['GET /v1/account/two-step'] = () => [200, {on: false, recoveryCodesLeft: 0}];
+  routes['POST /v1/account/export'] = body => body.currentPassword === 'typed-secret'
+    ? [200, {format: 'portico.account-export.v2', account: {id: 'acct_1', username: 'ada'}}]
+    : [403, refusal('password_wrong')];
+  const downloaded = [];
+  const savedDocument = globalThis.document, savedCreate = URL.createObjectURL, savedRevoke = URL.revokeObjectURL;
+  globalThis.document = {createElement: () => ({href: '', download: '', click() { downloaded.push({href: this.href, download: this.download}); }})};
+  URL.createObjectURL = () => 'blob:portico-export';
+  URL.revokeObjectURL = () => {};
+  try {
+    const account = {id: 'acct_1', email: 'ada@example.test', username: 'ada', displayName: 'Ada', hasPassword: true, providers: [], twoStep: false, ownsServer: false};
+    const draw = (acc = account) => h.render(() => h.react.createElement(security.AccountSecurity, {account: acc, reload: async () => {}}));
+    let page = draw(); await settle(); page = draw();
+    await press(page, 'next.account.export.action');
+    page = draw();
+    type(page, 'current-password', 'typed-secret');
+    page = draw();
+    await submit(page); await settle();
+    page = draw();
+    const call = calls.find(entry => entry.route === 'POST /v1/account/export');
+    assert.ok(call, 'called POST /v1/account/export');
+    assert.deepEqual(call.body, {currentPassword: 'typed-secret'});
+    assert.deepEqual(downloaded, [{href: 'blob:portico-export', download: 'next.account.export.fileName'}]);
+    assert.match(text(page), /next\.account\.export\.done/);
+
+    // Passwordless account disables the export button because hosted-next requires a password.
+    const noPass = draw({...account, hasPassword: false});
+    const exportButton = nodes(noPass).find(node => node.props?.onClick && textOf(node.props?.children) === 'next.account.export.action');
+    assert.equal(exportButton.props.disabled, true);
+  } finally {
+    globalThis.document = savedDocument;
+    URL.createObjectURL = savedCreate;
+    URL.revokeObjectURL = savedRevoke;
+    h.dispose();
+  }
 });

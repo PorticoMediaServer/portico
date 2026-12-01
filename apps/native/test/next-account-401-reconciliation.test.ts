@@ -76,7 +76,7 @@ for (const kind of ['routes', 'workspace'] as const) {
     transport(t, async (_url, method, headers) => {calls.push(method + ':' + new Headers(headers).get('Authorization')); return response(401);});
     const view = workspace(f); t.after(() => view.dispose());
     if (kind === 'routes') await assert.rejects(source(f).request('/v1/servers/server/routes', new AbortController().signal));
-    else {await view.open('notifications'); assert.equal(view.getSnapshot().phase, 'ended');}
+    else {await view.open('devices'); assert.equal(view.getSnapshot().phase, 'ended');}
     assert.equal(f.owner.getSnapshot().phase, 'signedOut'); assert.equal(f.renewals.length, 1);
     assert.deepEqual(calls, ['GET:Bearer old-access']);
   });
@@ -86,7 +86,7 @@ for (const kind of ['routes', 'workspace'] as const) {
       return tokens.length === 1 ? response(401) : response();});
     const view = workspace(f); t.after(() => view.dispose());
     if (kind === 'routes') await source(f).request('/v1/servers/server/routes', new AbortController().signal);
-    else {await view.open('notifications'); assert.equal(view.getSnapshot().phase, 'ready');}
+    else {await view.open('devices'); assert.equal(view.getSnapshot().phase, 'ready');}
     assert.deepEqual(tokens, ['Bearer old-access', 'Bearer renewed-access']); assert.equal(paths[0], paths[1]); assert.equal(f.renewals.length, 1);
   });
   test(`${kind}: second 401 stops, and 403/network/429 never rotate or sign out`, async t => {
@@ -96,7 +96,7 @@ for (const kind of ['routes', 'workspace'] as const) {
       const view = workspace(f);
       try {
         if (kind === 'routes') await assert.rejects(source(f).request('/v1/servers/server/routes', new AbortController().signal));
-        else {await view.open('notifications'); assert.equal(view.getSnapshot().phase, 'failed');}
+        else {await view.open('devices'); assert.equal(view.getSnapshot().phase, 'failed');}
         assert.equal(calls, status === 401 ? 2 : 1); assert.equal(f.renewals.length, status === 401 ? 1 : 0);
         assert.equal(f.owner.getSnapshot().session?.familyId, 'family');
       } finally {view.dispose();}
@@ -107,7 +107,7 @@ for (const kind of ['routes', 'workspace'] as const) {
       const f = await fixture(), arrived = deferred<void>(), release = deferred<void>(); let calls = 0;
       transport(t, async () => {calls++; arrived.resolve(); await release.promise; return response(401);});
       const view = workspace(f), abort = new AbortController();
-      const pending = kind === 'routes' ? source(f).request('/v1/servers/server/routes', abort.signal) : view.open('notifications');
+      const pending = kind === 'routes' ? source(f).request('/v1/servers/server/routes', abort.signal) : view.open('devices');
       const settled = Promise.allSettled([pending]); await arrived.promise;
       let storage: Awaited<ReturnType<typeof storageHold>> | undefined;
       if (replacement === 'unmount') {abort.abort(); view.dispose();}

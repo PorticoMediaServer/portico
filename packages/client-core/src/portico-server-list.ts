@@ -86,11 +86,20 @@ export async function openServerList(e: Envelope, accountId: string, held: numbe
   return list;
 }
 
-/** A checked list's servers in the shape the apps' server lists read. The first address is the one
- * to try first; signing in to a listed server is its own step. */
+/** A checked list's servers in the shape the apps' server lists read. All listed addresses are
+ * preserved in order (`addresses`), with the first as `baseUrl` for callers that read one address;
+ * signing in to a listed server is its own step. */
 export function listedServers(list: ServerList): HostedServer[] {
-  return list.servers.map(server => ({id: server.serverId, name: server.name, baseUrl: server.addresses[0] ?? '', publicKey: server.publicKey,
-    policyRevision: 0, ...(['owner', 'admin', 'member'].includes(server.role) ? {role: server.role as 'owner' | 'admin' | 'member', ownedByMe: server.owner} : {})}));
+  return list.servers.map(server => {
+    const addresses = Object.freeze([...new Set(server.addresses.filter(address => address.length > 0))]);
+    return {id: server.serverId, name: server.name, baseUrl: addresses[0] ?? '', addresses, publicKey: server.publicKey,
+      policyRevision: 0, ...(['owner', 'admin', 'member'].includes(server.role) ? {role: server.role as 'owner' | 'admin' | 'member', ownedByMe: server.owner} : {})};
+  });
+}
+
+/** Ordered, deduplicated addresses for a listed server: `baseUrl` first, then any fallback addresses. */
+export function listedServerAddresses(server: Pick<HostedServer, 'baseUrl' | 'addresses'>): string[] {
+  return [...new Set([server.baseUrl, ...(server.addresses ?? [])].filter((value): value is string => typeof value === 'string' && value.length > 0))];
 }
 
 /** `GET /v1/servers` with the person's access token, checked. */

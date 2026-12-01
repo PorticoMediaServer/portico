@@ -133,7 +133,8 @@ test('revocation uses only the issuer, no cookies, five-second deadline and no r
   assert.equal(last().withCredentials, false); assert.equal(last().timeout, 5000);
   last().respond(204, ''); assert.equal(await revocation, true);
   const redirected = revokeExposedSessions({origin: 'https://issuer.test', sessions: [{accessToken: 'old', refreshToken: 'hosted-refresh', hosted: true}]});
-  assert.equal(last().url, 'https://issuer.test/v1/sessions/revoke'); assert.equal(last().body, '{"refreshToken":"hosted-refresh"}');
+  assert.equal(last().url, 'https://issuer.test/v1/sessions/current'); assert.equal(last().method, 'DELETE');
+  assert.equal(last().headers.Authorization, 'Bearer old'); assert.equal(last().body, undefined);
   last().respond(200, '{}', 'https://capture.test/revoke'); assert.equal(await redirected, false);
 });
 

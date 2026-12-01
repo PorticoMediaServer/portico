@@ -34,7 +34,6 @@ export function AccountWorkspacePage({createSource, username, onDone, onFind, on
           <Button variant="glass" onPress={workspace.open('security')}>{t('account.security')}</Button>
           <Button variant="glass" onPress={workspace.open('devices')}>{t('devices.title')}</Button>
           <Button variant="glass" onPress={workspace.open('servers')}>{t('web.servers.title')}</Button>
-          <Button variant="glass" onPress={workspace.open('notifications')}>{t('web.account.notifications')}</Button>
           <Button variant="glass" onPress={workspace.join}>{t('services.start.join')}</Button>
           <Button variant="glass" onPress={workspace.find}>{t('connection.discovery.find')}</Button>
           <Button variant="text" onPress={workspace.signOut}>{t('action.signOut')}</Button>

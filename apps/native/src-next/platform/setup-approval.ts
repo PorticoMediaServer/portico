@@ -1,22 +1,19 @@
-import {createHostedAccountApi} from '../../../../packages/client-core/src/query/hosted-account-transport';
-import {lookupHostedClaim, approveHostedClaim} from '../../../../packages/client-core/src/query/connection-operations.ts';
 import {serverNow} from '../../../../packages/client-core/src/server-clock';
-import {HttpLocalApi, throwIfAborted} from '../../../../packages/client-core/src';
-import {currentUTCTimestamp} from '../../../../packages/client-core/src/local-session';
-import {routeBytes, routeOrigin} from '../../../../packages/client-core/src/route-identity';
+import {throwIfAborted} from '../../../../packages/client-core/src';
+import {porticoAccountForCall, porticoApiError} from '../../../../packages/client-core/src/portico-services-native';
+import type {Approval} from '../../../../packages/client-core/src/portico-account';
+import {routeBytes} from '../../../../packages/client-core/src/route-identity';
 import {CodedError} from '../../../../packages/client-core/src/server-messages';
-import {decodeServerClaimLookupResponse, decodeServerClaimApproveCodeResponse} from '../../../../packages/contracts/src/hosted/decoders';
-import {routePath} from '../../../../packages/contracts/src/hosted/routes';
 import {nativeAccounts} from './accounts';
 import {nativeNetworkFetch} from './server-connections';
 import {hostedUrl} from './account-authority';
 
 const invalid = () => new CodedError('invalid_return', 'This setup approval no longer matches its original request.');
-type Claim = ReturnType<typeof decodeServerClaimLookupResponse>;
-/** In-app approval uses the same official lookup/decision as the Hosted page.
- * Public display never carries the claim code, token, state or verifier. */
+const normalCode = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+/** In-app approval uses Portico Services' `POST /v1/approvals/lookup` and `POST /v1/approvals/{id}/decision`.
+ * Public display never carries the approval code, token, state or verifier. */
 export class NativeSetupApproval {
-  private claim?: Claim;
+  private approval?: Approval;
   private deciding = false;
   private readonly controller = new AbortController();
   private readonly signal: AbortSignal;
@@ -50,44 +47,42 @@ export class NativeSetupApproval {
     if (!this.account || session?.account.id !== this.account.id || session.familyId !== this.account.family
       || Date.parse(this.expected.expiresAt) <= serverNow()) throw invalid();
   }
-  private async lookup(): Promise<Claim> {
+  private async lookup(): Promise<Approval> {
     const session = await this.access();
     this.account ??= {id: session.account.id, family: session.familyId, name: session.account.displayName || session.account.username};
     await this.current();
-    const raw = await lookupHostedClaim(createHostedAccountApi(nativeAccounts.accountCredentials(), session, nativeNetworkFetch), this.expected.code, this.signal);
+    const value = await porticoAccountForCall(session.accessToken, hostedUrl, nativeNetworkFetch, this.signal)
+      .lookupApproval(this.expected.code)
+      .catch(error => {throw porticoApiError(error);});
     await this.current();
-    const value = decodeServerClaimLookupResponse(raw), expected = this.expected, now = serverNow();
-    if (value.code !== expected.code || value.purpose !== 'setup' || value.ownerTransactionId !== undefined
-      || value.setupTransactionId !== expected.transactionId || value.serverId !== expected.serverId
-      || value.name !== expected.name || value.address !== expected.origin || routeOrigin(value.address) !== expected.origin
-      || !currentUTCTimestamp(value.requestedAt)
-      || !currentUTCTimestamp(value.expiresAt) || Date.parse(value.expiresAt) !== Date.parse(expected.expiresAt)
-      || Date.parse(value.expiresAt) <= now || Date.parse(value.expiresAt) <= Date.parse(value.requestedAt)
-      || value.currentOwnerUsername !== undefined || value.previousOwnerRole !== undefined || value.otherPeopleCount !== undefined) throw invalid();
+    const expected = this.expected;
+    if (!value || typeof value.id !== 'string' || !value.id || value.id.length > 128
+      || value.purpose !== 'setup' || value.serverId !== expected.serverId || value.serverName !== expected.name
+      || value.code !== undefined && normalCode(value.code) !== normalCode(expected.code)) throw invalid();
     routeBytes(value.serverId.slice(4), 32);
-    // Setup has no return registration (O-163); `setupInstalled` is strictly true, only on approval.
-    if (value.returnRegistration !== undefined || value.setupInstalled !== undefined && (value.setupInstalled !== true || value.status !== 'approved')) throw invalid();
-    if (value.status === 'denied') {this.declined(); throw new CodedError('setup_denied', 'This server was declined.');}
-    if (value.status !== 'pending' && value.status !== 'approved') throw invalid();
+    if (value.state === 'declined') {this.declined(); throw new CodedError('setup_denied', 'This server was declined.');}
+    if (value.state !== undefined && value.state !== 'waiting' && value.state !== 'approved') throw invalid();
     return value;
   }
   async review() {
-    this.claim = await this.lookup();
-    return {approved: this.claim.status === 'approved', serverName: this.claim.name, address: this.claim.address, accountName: this.account!.name};
+    this.approval = await this.lookup();
+    return {approved: this.approval.state === 'approved', serverName: this.approval.serverName, address: this.expected.origin, accountName: this.account!.name};
   }
   async approve() {
     if (this.deciding || !this.opening.canApprove()) throw invalid();
     this.deciding = true;
     try {
-    const previous = this.claim;
-    if (!previous) throw invalid();
-    const value = await this.lookup();
-    if (value.status !== 'pending' || value.requestedAt !== previous.requestedAt || value.expiresAt !== previous.expiresAt) throw invalid();
-    const session = await this.access(); await this.current();
-    const raw = await approveHostedClaim(createHostedAccountApi(nativeAccounts.accountCredentials(), session, nativeNetworkFetch), this.expected.code, this.signal);
-    await this.current();
-    const result = decodeServerClaimApproveCodeResponse(raw);
-    if (result.status !== 'decided' || result.code !== 'claim_decided') throw invalid();
+      const previous = this.approval;
+      if (!previous) throw invalid();
+      const value = await this.lookup();
+      if (value.id !== previous.id || value.state === 'approved') throw invalid();
+      const session = await this.access(); await this.current();
+      const result = await porticoAccountForCall(session.accessToken, hostedUrl, nativeNetworkFetch, this.signal)
+        .decideApproval(value.id, true)
+        .catch(error => {throw porticoApiError(error);});
+      await this.current();
+      if (result?.state === 'declined') {this.declined(); throw new CodedError('setup_denied', 'This server was declined.');}
+      if (result?.state !== 'approved') throw invalid();
     } finally {this.deciding = false;}
   }
 }

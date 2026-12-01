@@ -1,13 +1,11 @@
 import {linkNativeAbortSignals} from '../../../../packages/client-core/src/native-abort-signals';
 import {deletePorticoAccount, porticoAccountEmail, porticoAccountForCall, porticoApiError} from '../../../../packages/client-core/src/portico-services-native';
-import {NativeModules} from 'react-native';
-import {ApiError, HttpLocalApi} from '../../../../packages/client-core/src';
+import {ApiError} from '../../../../packages/client-core/src';
 import type {AccountExportJob} from '../../../../packages/client-core/src/account-notifications';
-import {securityPurposeNeedsProof, parseSecurityResult, type AccountScope, type DeletionPreview, type HostedAccountClient, type SecurityIntent, type SecurityResult, type SecurityState} from '../../../../packages/client-core/src/hosted-security';
+import {parseSecurityResult, type AccountScope, type DeletionPreview, type SecurityResult, type SecurityState} from '../../../../packages/client-core/src/hosted-security';
 import {presentError} from '../../../../packages/client-core/src/presentation/errors';
-import {providerRecentProof, reconfirmWithProvider, type ProviderReconfirmation} from '../../../../packages/client-core/src/provider-security-proof';
 import type {NativeAccounts} from './accounts';
-import {accountExpectation, nativeAccountRead, nativeAccountWork} from './account-work';
+import {accountExpectation, nativeAccountWork} from './account-work';
 import {hostedUrl} from './account-authority';
 import {nativeNetworkFetch} from './server-connections';
 import {openNativeAccountPasswordReset} from './account-password-reset';
@@ -19,10 +17,8 @@ export type NativeAccountSecuritySnapshot = Readonly<{
   exportFile?: Readonly<{filename: 'portico-account.json'; contentType: 'application/json'; contents: string}>;
   failure?: string; locked?: boolean; result?: SecurityResult; preview?: DeletionPreview; exportJob?: AccountExportJob;
 }>;
-type Opening = {pendingEmail?: string; kind: NativeAccountSecurityKind; controller: AbortController; operationId?: string; client?: HostedAccountClient;
-  input?: NativeAccountSecurityInput; intent?: SecurityIntent; busy: boolean; result?: SecurityResult; preview?: DeletionPreview;
-  /** Root §70: the provider re-confirmation that came back, and the proof made from it. */
-  reconfirmed?: ProviderReconfirmation; proof?: string};
+type Opening = {pendingEmail?: string; kind: NativeAccountSecurityKind; controller: AbortController;
+  input?: NativeAccountSecurityInput; busy: boolean; result?: SecurityResult};
 const changed = () => Object.assign(new Error('native_account_security_retired'), {code: 'account_changed'});
 const closed: NativeAccountSecuritySnapshot = Object.freeze({step: 'form', busy: false});
 
@@ -51,8 +47,7 @@ export class NativeAccountSecurity {
   private publish(value: NativeAccountSecuritySnapshot) {if (!this.current()) return; this.state = Object.freeze(value); this.listeners.forEach(listener => listener());}
   private clear() {
     const opening = this.opening; this.opening = undefined;
-    if (opening) {opening.controller.abort(); opening.input = undefined; opening.intent = undefined; opening.result = undefined; opening.preview = undefined;
-      opening.reconfirmed = undefined; opening.proof = undefined; opening.pendingEmail = undefined;}
+    if (opening) {opening.controller.abort(); opening.input = undefined; opening.result = undefined; opening.pendingEmail = undefined;}
     this.state = closed;
   }
   close() {const notify = this.current(); this.clear(); if (notify) this.listeners.forEach(listener => listener());}
@@ -61,9 +56,6 @@ export class NativeAccountSecurity {
     if (!this.current()) throw changed(); this.close();
     this.opening = {kind, controller: new AbortController(), busy: false};
     this.publish({kind, step: 'form', busy: false});
-  }
-  private directSecurity(opening: Opening) {
-    return opening.kind === 'export' || this.security.hasPassword && ['password', 'mfa-on', 'mfa-off', 'codes'].includes(opening.kind);
   }
   private async directCommand(opening: Opening, input: NativeAccountSecurityInput) {
     this.assert(opening); const session = this.credentials.getSnapshot().session;
@@ -75,7 +67,10 @@ export class NativeAccountSecurity {
     const timer = setTimeout(() => request.abort(), 15000), signal = linked.signal;
     const confirming = opening.kind === 'mfa-on' && this.state.step === 'mfa';
     opening.input ??= Object.freeze({...input});
-    const chosen = opening.input, proof = {currentPassword: chosen.password ?? '', twoStepCode: chosen.factor ?? ''};
+    const chosen = opening.input;
+    const proof = this.security.hasPassword
+      ? {currentPassword: chosen.password ?? '', twoStepCode: chosen.factor ?? ''}
+      : {...(chosen.factor?.trim() ? {twoStepCode: chosen.factor.trim()} : {})};
     this.publish({...this.state, locked: !exporting});
     const answer = await nativeAccountWork(this.credentials, async issued => {
       const account = porticoAccountForCall(issued.accessToken, hostedUrl, nativeNetworkFetch, signal);
@@ -109,6 +104,7 @@ export class NativeAccountSecurity {
   private async emailCommand(opening: Opening, input: NativeAccountSecurityInput) {
     this.assert(opening); const session = this.credentials.getSnapshot().session;
     if (!session) throw changed();
+    if (!this.security.hasPassword) throw new ApiError(409, 'no_password', 'portico_services_password_required');
     const confirming = this.state.step === 'email', pending = opening.pendingEmail;
     if (confirming && !pending) throw changed();
     const chosen = Object.freeze({...input}), email = (pending ?? chosen.email ?? '').trim().toLowerCase();
@@ -124,61 +120,36 @@ export class NativeAccountSecurity {
     opening.pendingEmail = confirming ? undefined : email;
     this.publish({kind: 'email', step: confirming ? 'done' : 'email', busy: true});
   }
-  private async prepare(opening: Opening) {
-    this.assert(opening);
-    if (opening.kind === 'email' && this.security.hasPassword || opening.kind === 'delete' || this.directSecurity(opening) || opening.client && opening.operationId) return;
-    const bridge = NativeModules.PorticoAccountAuth;
-    if (!opening.client) {
-      const binding: unknown = await bridge.newBinding(); this.assert(opening);
-      if (typeof binding !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(binding)) throw new Error('native_account_operation_invalid');
-      opening.client = this.owner.accountClient(binding, () => this.owns(opening));
-    }
-    if (!opening.operationId) {
-      const operationId: unknown = await bridge.newRequestId(); this.assert(opening);
-      if (typeof operationId !== 'string' || operationId.length < 16 || operationId.length > 128) throw new Error('native_account_operation_invalid');
-      opening.operationId = operationId;
-    }
-  }
-  private work<T>(opening: Opening, callback: (token: string, client: HostedAccountClient) => Promise<T>, read = false): Promise<T> {
-    this.assert(opening); const session = this.credentials.getSnapshot().session;
-    if (!session || !opening.client) throw changed();
-    const run = read ? nativeAccountRead : nativeAccountWork;
-    return run(this.credentials, value => callback(value.accessToken, opening.client!),
-      {expected: accountExpectation(session), signal: opening.controller.signal, isCurrent: () => this.owns(opening)});
-  }
   private async run(work: (opening: Opening) => Promise<void>) {
     const opening = this.opening;
     if (!opening || !this.owns(opening) || opening.busy) return;
     opening.busy = true; this.publish({...this.state, busy: true, failure: undefined});
-    try {await this.prepare(opening); this.assert(opening); await work(opening);}
+    try {this.assert(opening); await work(opening);}
     catch (error) {if (this.owns(opening)) {
       const refused = error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408;
-      // A wrong factor leaves the verified transaction and callback code usable.
-      // Retain only this pending proof attempt; other refusals still restart.
-      const retryFactor = refused && error.status === 400 && error.code === 'challenge_invalid' && this.state.step === 'factor' && !!opening.reconfirmed && !opening.proof;
-      const restart = refused && !retryFactor && this.state.step === 'factor';
-      if (refused && !retryFactor) {opening.input = undefined; opening.intent = undefined; opening.operationId = undefined; opening.reconfirmed = undefined; opening.proof = undefined;}
+      if (refused) opening.input = undefined;
       // Confirmation retries keep the address; a refused first step keeps no draft.
       if (refused && opening.kind === 'email' && this.state.step !== 'email') opening.pendingEmail = undefined;
-      this.publish({...this.state, ...(restart ? {step: 'form' as const} : {}), ...(refused && !retryFactor ? {locked: false} : {}), failure: presentError(error, 'portico-account').body});
+      this.publish({...this.state, ...(refused ? {locked: false} : {}), failure: presentError(error, 'portico-account').body});
     }}
     finally {opening.busy = false; if (this.owns(opening)) this.publish({...this.state, busy: false});}
   }
   /** Add a password (an account without one): the hosted reset page, as on the web; the adapter reads the session on return. */
   openPasswordReset() {if (!this.current()) throw changed(); return openNativeAccountPasswordReset(this.credentials, this.scope);}
-  /** Called only by the deletion confirmation after these inputs have been typed for it. */
-  deleteAccount(password: string, twoStepCode = '') {
+  /** Called only by the deletion confirmation after the required proof has been supplied. */
+  deleteAccount(password = '', twoStepCode = '') {
     if (this.opening?.kind !== 'delete') throw changed();
     return this.submit({password, factor: twoStepCode});
   }
   private async deleteCommand(opening: Opening, password: string, twoStepCode: string) {
     this.assert(opening); const session = this.credentials.getSnapshot().session;
     if (!session) throw changed();
-    if (!this.security.hasPassword || !password || this.security.mfaEnabled && !twoStepCode.trim()) throw new ApiError(422, 'invalid_input', 'portico_services_deletion_proof_required');
+    if (this.security.hasPassword && !password || this.security.mfaEnabled && !twoStepCode.trim())
+      throw new ApiError(422, 'invalid_input', 'portico_services_deletion_proof_required');
     const request = new AbortController(), linked = linkNativeAbortSignals([opening.controller.signal, request.signal]);
     const timer = setTimeout(() => request.abort(), 15000);
     await nativeAccountWork(this.credentials, issued => deletePorticoAccount(issued.accessToken, hostedUrl, nativeNetworkFetch,
-      password, twoStepCode, linked.signal), {expected: accountExpectation(session), signal: linked.signal, isCurrent: () => this.owns(opening)})
+      this.security.hasPassword ? password : '', twoStepCode.trim(), linked.signal), {expected: accountExpectation(session), signal: linked.signal, isCurrent: () => this.owns(opening)})
       .finally(() => {clearTimeout(timer); linked.dispose();});
     this.assert(opening); await this.owner.signOutPorticoAccount(this.scope);
   }
@@ -192,86 +163,18 @@ export class NativeAccountSecurity {
     const deletionInput = Object.freeze({...input});
     if (this.state.step === 'codes' || this.state.step === 'done' || this.state.step === 'export') return;
     return this.run(async opening => {
-      const signal = opening.controller.signal, kind = opening.kind;
-      if (kind === 'email' && this.security.hasPassword) {await this.emailCommand(opening, emailInput); return;}
-      if (this.directSecurity(opening)) {await this.directCommand(opening, input); return;}
+      const kind = opening.kind;
+      if (kind === 'email') {await this.emailCommand(opening, emailInput); return;}
       if (kind === 'delete') {await this.deleteCommand(opening, deletionInput.password ?? '', deletionInput.factor ?? ''); return;}
-      if (this.state.step === 'email' || this.state.step === 'mfa') {
-        const challenge = opening.result?.challengeId, phase = this.state.step;
-        if (!challenge) throw changed();
-        const result = await this.work(opening, (token, client) => client.confirm(phase, challenge, input.code ?? '', opening.operationId!, this.scope, token, signal));
-        this.assert(opening); await this.accept(opening, result); return;
-      }
-      if (this.state.step === 'factor') {await this.finishProvider(opening, input.code?.trim() ?? ''); return;}
-      // A provider-only account proves itself with its provider (confirmWithProvider);
-      // an empty password is never proof.
-      if (!this.security.hasPassword) throw new Error('native_account_provider_proof_unavailable');
-      opening.input ??= Object.freeze({...input});
-      const chosen = opening.input;
-      opening.intent ??= this.intent(kind, chosen, opening.operationId!);
-      this.publish({...this.state, locked: true});
-      const result = await this.work(opening, async (token, client) => {
-        const intent = opening.intent!;
-        const proof = securityPurposeNeedsProof(intent.purpose)
-          ? await client.passwordProof(intent, chosen.password ?? '', chosen.factor ?? '', this.scope, token, signal) : undefined;
-        this.assert(opening);
-        return client.action(intent, proof?.proof, chosen.newPassword ?? '', this.scope, token, signal);
-      });
-      this.assert(opening); await this.accept(opening, result);
+      await this.directCommand(opening, input);
     });
-  }
-  private intent(kind: NativeAccountSecurityKind, chosen: NativeAccountSecurityInput, operationId: string): SecurityIntent {
-    return {purpose: kind === 'password' ? 'password_set_or_change' : kind === 'email' ? 'email_change'
-      : kind === 'mfa-on' ? 'mfa_enroll' : kind === 'mfa-off' ? 'mfa_disable' : 'recovery_codes',
-      target: kind === 'email' ? chosen.email?.trim() ?? '' : '', operationId};
-  }
-  /** Root §70 / A80: an account that signs in only with Google or Apple confirms this one
-   * credential change with that provider. The opening, its new password or email and the
-   * intent stay in memory; only the transaction and its one-use code come back. */
-  async confirmWithProvider(providerId: string, input: NativeAccountSecurityInput = {}) {
-    if (this.security.hasPassword || this.state.step !== 'form') return;
-    const link = this.security.providers.find(value => value.id === providerId);
-    const expectedIdentity = link?.revision ? Object.freeze({id: link.id, revision: link.revision}) : undefined;
-    return this.run(async opening => {
-      const kind = opening.kind, signal = opening.controller.signal, bridge = NativeModules.PorticoAccountAuth;
-      if (!link || !expectedIdentity || kind === 'export' || kind === 'delete') throw new Error('native_account_provider_unavailable');
-      opening.input ??= Object.freeze({...input});
-      opening.intent ??= this.intent(kind, opening.input, opening.operationId!);
-      this.publish({...this.state, locked: true});
-      // Already confirmed, and the answer to the change itself was lost: ask again with the same proof.
-      if (opening.reconfirmed) {await this.finishProvider(opening, ''); return;}
-      const options = await opening.client!.options(signal); this.assert(opening);
-      const offered = options.providers.find(value => value.id === link.provider && value.enabled);
-      const nativeApple = link.provider === 'apple' && bridge.canSignInApple === true && !!offered?.native && offered.nativeClientIds.includes(bridge.bundleId);
-      if (!offered || !nativeApple && bridge.canOpenBrowser !== true) throw new Error('native_account_provider_unavailable');
-      const intent = opening.intent;
-      opening.reconfirmed = await this.work(opening, (token, client) => reconfirmWithProvider(client, {provider: link.provider, intent, nativeApple, accountOrigin: hostedUrl, expectedIdentity}, token, {
-        newRequestId: async () => {const id: unknown = await bridge.newRequestId(); if (typeof id !== 'string' || id.length < 16 || id.length > 128) throw new Error('native_account_operation_invalid'); return id;},
-        openBrowser: (url, transactionId) => bridge.openBrowser(url, transactionId),
-        ...(nativeApple ? {signInApple: (nonce: string | undefined) => bridge.signInApple(nonce)} : {}),
-      }, signal));
-      this.assert(opening);
-      if (this.security.mfaEnabled) {this.publish({kind, step: 'factor', busy: true, locked: true}); return;}
-      await this.finishProvider(opening, '');
-    });
-  }
-  /** The proof is made once; a lost action answer is asked again with the same proof and operation. */
-  private async finishProvider(opening: Opening, factor: string) {
-    const pending = opening.reconfirmed;
-    if (!pending) throw changed();
-    const result = await this.work(opening, async (token, client) => {
-      opening.proof ??= (await providerRecentProof(client, pending, factor, this.scope, token, opening.controller.signal)).proof;
-      this.assert(opening);
-      return client.action(pending.intent, opening.proof, opening.input?.newPassword ?? '', this.scope, token, opening.controller.signal);
-    });
-    this.assert(opening); opening.reconfirmed = undefined; opening.proof = undefined; await this.accept(opening, result);
   }
   private async accept(opening: Opening, result: SecurityResult) {
     this.assert(opening); opening.result = result;
     if (result.signOut) {await this.owner.signOutPorticoAccount(this.scope); return;}
     const step = result.recoveryCodes ? 'codes' : result.challengeId && opening.kind === 'email' ? 'email'
       : result.challengeId && opening.kind === 'mfa-on' ? 'mfa' : 'done';
-    opening.input = undefined; if (step === 'email' || step === 'mfa') opening.operationId = undefined;
+    opening.input = undefined;
     this.publish({kind: opening.kind, step, busy: true, result});
   }
 }

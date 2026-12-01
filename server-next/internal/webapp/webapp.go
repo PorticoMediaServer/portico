@@ -21,7 +21,8 @@ import (
 // the reading fonts it loaded as blob: addresses.
 const policy = "default-src 'self'; font-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval' https://www.gstatic.com/cv/js/sender/ " +
 	"https://www.gstatic.com/eureka/clank/ https://www.gstatic.com/cast/sdk/libs/sender/; style-src 'self'; " +
-	"connect-src 'self' https://*.direct.getportico.tv https://web.getportico.tv; img-src 'self' blob: data: https://*.direct.getportico.tv; " +
+	"connect-src 'self' https://*.portico.direct https://*.direct.getportico.tv https://web.getportico.tv; " +
+	"img-src 'self' blob: data: https://*.portico.direct https://*.direct.getportico.tv https://pictures.getportico.tv; " +
 	"media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; " +
 	"form-action 'self'"
 

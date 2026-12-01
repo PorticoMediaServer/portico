@@ -37,9 +37,27 @@ test('deletion requires freshly supplied proof, uses Services and signs out only
     signOutPorticoAccount: async (which: unknown) => {signouts.push(which);},
     accountClient: () => {throw new Error('retired deletion API');}};
   const service = new NativeAccountSecurity(owner, scope, {hasPassword: true, mfaEnabled: true}, () => active);
+  // Passwordless (Google/Apple) accounts support deletion using hosted-next's <10m recent provider sign-in proof.
   const providerOnly = new NativeAccountSecurity(owner, scope, {hasPassword: false, mfaEnabled: false}, () => active);
-  providerOnly.open('delete'); await providerOnly.deleteAccount('not-an-account-password');
-  assert.equal(calls.length, 0); providerOnly.dispose();
+  failure = 'sign_in_again';
+  providerOnly.open('delete'); await providerOnly.deleteAccount('');
+  assert.deepEqual(calls[0], {}, 'passwordless deletion sends empty proof body without a bogus password');
+  assert(providerOnly.getSnapshot().failure);
+  assert.equal(signouts.length, 0, 'stale provider session refusal never signs out');
+  failure = undefined;
+  await providerOnly.deleteAccount('ignored-password');
+  assert.deepEqual(calls[1], {}, 'passwordless account never sends a password field');
+  assert.deepEqual(signouts, [scope]);
+  providerOnly.dispose();
+  // Passwordless account with two-step enabled still requires the two-step code.
+  const providerMfa = new NativeAccountSecurity(owner, scope, {hasPassword: false, mfaEnabled: true}, () => active);
+  providerMfa.open('delete'); await providerMfa.deleteAccount('', '');
+  assert.equal(calls.length, 2, 'passwordless + two-step requires a two-step code');
+  await providerMfa.deleteAccount('', '112233');
+  assert.deepEqual(calls[2], {twoStepCode: '112233'});
+  assert.equal(signouts.length, 2);
+  providerMfa.dispose();
+  calls.length = 0; signouts.length = 0; failure = 'password_wrong';
   service.open('delete'); await service.submit({confirmation: 'fixture@example.invalid'});
   await service.deleteAccount('', '123456'); await service.deleteAccount('typed-now');
   assert.equal(calls.length, 0, 'neither an email confirmation nor incomplete proof sends deletion');

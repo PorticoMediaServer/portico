@@ -1,19 +1,18 @@
 import {createNativeAccountWorkspaceRequest} from '../../../../packages/client-core/src/query/hosted-account-transport';
-import {readHostedServers} from '../../../../packages/client-core/src/query/connection-operations';
 import {parseServerPresence, type HostedServer} from '../../../../packages/client-core/src';
 import type {AccountSessionScope} from '../../../../packages/client-core/src/account-sessions';
-import {porticoAccountSessions, readPorticoAccountSecurity, type PorticoSessionRow} from '../../../../packages/client-core/src/portico-services-native';
-import {AccountNotificationsClient, type AccountNotification} from '../../../../packages/client-core/src/account-notifications';
+import {porticoAccountSessions, porticoApiError, readPorticoAccountSecurity, type PorticoSessionRow} from '../../../../packages/client-core/src/portico-services-native';
+import {readPorticoServerList} from '../../../../packages/client-core/src/portico-server-list';
+import type {AccountNotification} from '../../../../packages/client-core/src/account-notifications';
 import {type SecurityState} from '../../../../packages/client-core/src/hosted-security';
 import {presentError} from '../../../../packages/client-core/src/presentation/errors';
 import {leavePorticoServer} from '../../../../packages/client-core/src/portico-servers';
 import {hostedUrl} from './account-authority';
-import {nativeNetworkFetch} from './server-connections';
+import {nativeNetworkFetch, nativeRouteCrypto} from './server-connections';
 import type {NativeAccounts} from './accounts';
 import {accountExpectation, nativeAccountRead, nativeAccountWork} from './account-work';
 import {NativeAccountSecurity} from './account-security';
 
-type NotificationView = {epoch: number; cursors: (string | undefined)[]; index: number; next?: string};
 type SessionView = {epoch: number};
 type Sessions = ReturnType<typeof porticoAccountSessions>;
 export type AccountWorkspacePage = 'menu' | 'security' | 'devices' | 'servers' | 'notifications';
@@ -31,7 +30,6 @@ export class NativeAccountWorkspace {
   private readonly controller = new AbortController();
   private readonly listeners = new Set<() => void>();
   private readonly off: () => void;
-  private notificationView?: NotificationView;
   private sessionView?: SessionView;
   private securityView?: NativeAccountSecurity;
   private mutation = false;
@@ -50,7 +48,7 @@ export class NativeAccountWorkspace {
   private publish(state: AccountWorkspaceSnapshot) {this.state = Object.freeze(state); this.listeners.forEach(listener => listener());}
   private end() {if (this.controller.signal.aborted) return; ++this.epoch; this.retireReads(); this.controller.abort(); this.publish({page: 'menu', phase: 'ended'});}
   dispose() {this.listeners.clear(); this.end(); this.off();}
-  private retireReads() {this.notificationView = undefined; this.sessionView = undefined; this.securityView?.dispose(); this.securityView = undefined; this.requests.forEach(request => request.abort()); this.requests.clear(); this.mutation = false;}
+  private retireReads() {this.sessionView = undefined; this.securityView?.dispose(); this.securityView = undefined; this.requests.forEach(request => request.abort()); this.requests.clear(); this.mutation = false;}
   menu() {this.assert(); ++this.epoch; this.retireReads(); this.publish({page: 'menu', phase: 'idle'});}
   private assertEpoch(epoch: number) {this.assert(); if (epoch !== this.epoch) throw changed();}
   private requestFor = (epoch: number, commands = false) => createNativeAccountWorkspaceRequest(this.credentials, nativeNetworkFetch, {
@@ -60,7 +58,7 @@ export class NativeAccountWorkspace {
   async open(page: Exclude<AccountWorkspacePage, 'menu'>) {
     this.assert(); const epoch = ++this.epoch; this.retireReads(); this.publish({page, phase: 'loading'});
     try {
-      this.assertEpoch(epoch); const request = this.requestFor(epoch);
+      this.assertEpoch(epoch);
       let content: Pick<AccountWorkspaceSnapshot, 'security' | 'sessions' | 'servers' | 'notifications'>;
       if (page === 'security') {
         const session = this.credentials.getSnapshot().session; if (!session) throw changed();
@@ -72,13 +70,21 @@ export class NativeAccountWorkspace {
         } finally {clearTimeout(timer); this.requests.delete(request);}
       }
       else if (page === 'servers') {
-        const answer = await readHostedServers<{items: HostedServer[]}>({request});
-        if (!answer || !Array.isArray(answer.items) || answer.items.some(row => !row || typeof row.id !== 'string' || !row.id || typeof row.name !== 'string' || !row.name)) throw new Error('native_account_servers_invalid');
-        content = {servers: Object.freeze(answer.items.map(row => Object.freeze({...row, presence: parseServerPresence(row.presence)})))};
+        const session = this.credentials.getSnapshot().session; if (!session) throw changed();
+        const request = new AbortController(), timer = setTimeout(() => request.abort(), 15000); this.requests.add(request);
+        try {
+          const answer = await nativeAccountRead(this.credentials,
+            issued => readPorticoServerList(hostedUrl, issued.accessToken, this.scope.accountId, nativeRouteCrypto, {fetcher: nativeNetworkFetch, signal: request.signal})
+              .catch(error => {throw porticoApiError(error);}),
+            {expected: accountExpectation(session), signal: request.signal, isCurrent: () => this.current() && epoch === this.epoch});
+          if (!answer || !Array.isArray(answer.items) || answer.items.some(row => !row || typeof row.id !== 'string' || !row.id || typeof row.name !== 'string' || !row.name)) throw new Error('native_account_servers_invalid');
+          content = {servers: Object.freeze(answer.items.map(row => Object.freeze({...row, presence: parseServerPresence(row.presence)})))};
+        } finally {clearTimeout(timer); this.requests.delete(request);}
       }
       else if (page === 'notifications') {
-        const view: NotificationView = {epoch, cursors: [undefined], index: 0}; this.notificationView = view;
-        await this.readNotifications(view, 0, undefined); return;
+        // Portico Services (hosted-next) retired the account notification feed; return empty without hitting 404 routes.
+        this.publish({page: 'notifications', phase: 'ready', notifications: Object.freeze([]), notificationsPrevious: false, notificationsNext: false});
+        return;
       }
       else {
         const view: SessionView = {epoch}; this.sessionView = view;
@@ -154,23 +160,8 @@ export class NativeAccountWorkspace {
       if (this.current() && this.epoch === epoch) this.publish({...this.state, pending: null, mutationFailure: presentError(error, 'portico-account').body});
     } finally {if (this.current() && this.epoch === epoch) this.mutation = false;}
   }
-  private async readNotifications(view: NotificationView, index: number, cursor: string | undefined) {
-    this.assertEpoch(view.epoch); if (this.notificationView !== view) throw changed();
-    const value = await new AccountNotificationsClient(this.requestFor(view.epoch)).page(cursor, this.controller.signal);
-    this.assertEpoch(view.epoch); if (this.notificationView !== view) throw changed();
-    view.index = index; view.cursors = view.cursors.slice(0, index + 1); view.cursors[index] = cursor; view.next = value.nextCursor;
-    this.publish({page: 'notifications', phase: 'ready', notifications: value.items,
-      notificationsPrevious: index > 0, notificationsNext: !!value.nextCursor});
-  }
-  async pageNotifications(direction: 'next' | 'previous') {
-    this.assert(); const view = this.notificationView;
-    if (!view || this.state.page !== 'notifications' || this.state.phase !== 'ready') return;
-    if (direction === 'next' ? !view.next : view.index === 0) return;
-    const epoch = view.epoch, index = view.index + (direction === 'next' ? 1 : -1);
-    const cursor = direction === 'next' ? view.next : view.cursors[index];
-    this.assertEpoch(epoch); this.publish({...this.state, page: 'notifications', phase: 'loading'});
-    try {this.assertEpoch(epoch); await this.readNotifications(view, index, cursor);}
-    catch (error) {if (this.current() && epoch === this.epoch) this.publish({page: 'notifications', phase: 'failed', failure: presentError(error, 'portico-account').body}); else if (!this.current()) this.end();}
+  async pageNotifications(_direction: 'next' | 'previous') {
+    this.assert();
   }
 
 }
