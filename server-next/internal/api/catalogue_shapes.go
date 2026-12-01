@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/PorticoMediaServer/portico/server-next/internal/artwork"
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 	"github.com/PorticoMediaServer/portico/server-next/internal/mediafacts"
 )
@@ -586,10 +587,10 @@ func stateShape(s db.State) ItemState {
 		UpdatedAt: timeString(s.UpdatedAt)}
 }
 
-func itemShape(it db.Item) Item {
+func (s *Server) itemShape(it db.Item) Item {
 	out := Item{ID: it.PublicID, Kind: it.Kind.String(), Title: it.Title, Year: it.Year, ReleaseDate: it.ReleaseDate,
 		ParentID: it.ParentPublicID, RootID: it.RootPublicID, RootTitle: it.RootTitle, Index: it.IndexNumber, ParentIndex: it.ParentIndex,
-		DurationMs: it.DurationMS, ContentRating: it.ContentRating, AddedAt: timeString(it.AddedAt), Images: imageMap(it.Images),
+		DurationMs: it.DurationMS, ContentRating: it.ContentRating, AddedAt: timeString(it.AddedAt), Images: s.itemImages(it),
 		State: stateShape(it.State), LibraryID: it.LibraryID}
 	out.DateBased = datedEpisode(it)
 	if c := it.Chapter; c != nil {
@@ -599,9 +600,9 @@ func itemShape(it db.Item) Item {
 		out.PublicationType, out.WordCount = db.PublicationName(it.Publication), it.WordCount
 	}
 	// A book or comic library's series names its publication too (a book library's run by its issues,
-	// G6: periodicals live only in Books), so every client opens it as a reading series or a periodical;
+	// periodicals live only in Books), so every client opens it as a reading series or a periodical;
 	// an audiobook series is unchanged.
-	if it.Kind == db.KindSeries && (it.SeriesLibraryKind == db.LibraryBooks || it.SeriesLibraryKind == db.LibraryComics) {
+	if it.Kind == db.KindSeries && (it.LibraryKind == db.LibraryBooks || it.LibraryKind == db.LibraryComics) {
 		out.PublicationType = db.PublicationName(it.Publication)
 	}
 	if it.EntryID != 0 {
@@ -611,7 +612,7 @@ func itemShape(it db.Item) Item {
 		out.Ratings = &Ratings{Community: it.CommunityRating}
 	}
 	if len(it.Credits) > 0 {
-		out.Credits = creditShapes(it.Credits)
+		out.Credits = s.creditShapes(it.Credits)
 	}
 	out.Summary = it.Summary
 	out.Author = it.Author
@@ -621,23 +622,23 @@ func itemShape(it db.Item) Item {
 	return out
 }
 
-func itemShapes(items []db.Item) []Item {
+func (s *Server) itemShapes(items []db.Item) []Item {
 	out := make([]Item, len(items))
 	for n, it := range items {
-		out[n] = itemShape(it)
+		out[n] = s.itemShape(it)
 	}
 	return out
 }
 
-func detailShape(d db.ItemDetail) Item {
-	out := itemShape(d.Item)
+func (s *Server) detailShape(d db.ItemDetail) Item {
+	out := s.itemShape(d.Item)
 	out.EpisodeDisplay = d.EpisodeDisplay
 	out.Collections = d.Collections
 	out.OriginalTitle, out.Summary, out.Tagline, out.Edition = d.OriginalTitle, d.Summary, d.Tagline, d.Edition
 	out.Publisher, out.Frequency = d.Publisher, d.Frequency
 	out.Available, out.CreditTotal = &d.Available, &d.CreditTotal
 	if d.NextEpisode != nil {
-		target := itemShape(*d.NextEpisode)
+		target := s.itemShape(*d.NextEpisode)
 		out.NextEpisode = &target
 	}
 	if a := d.AlbumAudio; a != nil {
@@ -667,7 +668,7 @@ func detailShape(d db.ItemDetail) Item {
 			out.ExternalIDs[ext.Provider] = ext.ID
 		}
 	}
-	out.Credits = creditShapes(d.Credits)
+	out.Credits = s.creditShapes(d.Credits)
 	for _, v := range d.Versions {
 		m := Media{ID: v.PublicID, Available: v.Available, Name: v.Name, Edition: v.Edition, Container: v.Container, DurationMs: v.DurationMS, Bitrate: v.Bitrate,
 			Size: v.Size, Width: v.Width, Height: v.Height, VideoCodec: v.VideoCodec, AudioCodec: v.AudioCodec,
@@ -699,12 +700,14 @@ func streamShapes(streams []db.Stream) []Stream {
 	return out
 }
 
-func creditShapes(credits []db.Credit) []Credit {
+func (s *Server) creditShapes(credits []db.Credit) []Credit {
 	out := make([]Credit, len(credits))
 	for n, c := range credits {
 		out[n] = Credit{PersonID: c.PersonID, Name: c.Name, Role: c.Role.String(), Character: c.Character}
 		if c.Image != nil && c.Image.FileHash != "" {
 			out[n].Image = "/v1/images/" + c.Image.FileHash
+		} else if c.PersonID != "" {
+			out[n].Image = s.fallbackAddress(artwork.FallbackPerson, artwork.AspectPoster, c.PersonID)
 		}
 	}
 	return out

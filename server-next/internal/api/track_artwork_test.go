@@ -80,7 +80,7 @@ func TestTracksUseAlbumArtworkAcrossReads(t *testing.T) {
 	if pictures, err := s.db.Pictures(ctx, tracks[1], db.ImagePoster); err != nil || len(pictures) != 0 {
 		t.Fatalf("a borrowed album image was stored on the track: %+v, %v", pictures, err)
 	}
-	if item := get[Item](t, s, token, "/v1/items/"+th.song); len(item.Images) != 0 {
+	if item := get[Item](t, s, token, "/v1/items/"+th.song); len(item.Images) != 1 || !s.isFallbackAddress(item.Images["poster"]) {
 		t.Fatalf("a track without an album borrowed another title's image: %+v", item.Images)
 	}
 }
@@ -110,7 +110,7 @@ func TestTracksDoNotBorrowArtworkFromAHiddenAlbum(t *testing.T) {
 	if w := call(t, s, "GET", "/v1/items/"+album, child.AccessToken, nil, nil); w.Code != 404 {
 		t.Fatalf("album should be hidden: %d %s", w.Code, w.Body)
 	}
-	if item := get[Item](t, s, child.AccessToken, "/v1/items/"+tracks[0]); len(item.Images) != 0 {
+	if item := get[Item](t, s, child.AccessToken, "/v1/items/"+tracks[0]); len(item.Images) != 1 || !s.isFallbackAddress(item.Images["poster"]) {
 		t.Fatalf("visible track leaked its hidden album's image: %+v", item.Images)
 	}
 	page := get[ItemPage](t, s, child.AccessToken, "/v1/items?library="+th.libs[db.LibraryMusic].PublicID+"&kind=track")
@@ -118,7 +118,7 @@ func TestTracksDoNotBorrowArtworkFromAHiddenAlbum(t *testing.T) {
 	for _, item := range page.Items {
 		if item.ID == tracks[0] {
 			seen = true
-			if len(item.Images) != 0 {
+			if len(item.Images) != 1 || !s.isFallbackAddress(item.Images["poster"]) {
 				t.Fatalf("track list leaked hidden album artwork: %+v", item.Images)
 			}
 		}

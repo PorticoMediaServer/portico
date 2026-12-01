@@ -279,19 +279,14 @@ func (s *Server) queueOut(r *http.Request, q db.Queue) Queue {
 	return out
 }
 
-func entriesOut(q db.Queue, entries []db.QueueEntry) []QueueEntry {
+func (s *Server) entriesOut(q db.Queue, entries []db.QueueEntry) []QueueEntry {
 	out := make([]QueueEntry, 0, len(entries))
 	segment := ""
 	if q.Source.Kind != "" {
 		segment = sourceSegment
 	}
 	for _, e := range entries {
-		images := map[string]string{}
-		for _, image := range e.Item.Images {
-			if image.FileHash != "" {
-				images[image.Role.String()] = "/v1/images/" + image.FileHash
-			}
-		}
+		images := s.itemImages(e.Item)
 		out = append(out, QueueEntry{EntryID: playqueue.EntryID(e.EntryID), Position: e.Index, ItemID: e.Item.PublicID,
 			Kind: e.Item.Kind.String(), Title: e.Item.Title, Added: e.Added, Available: e.Available, DurationMs: e.Item.DurationMS,
 			Year: e.Item.Year, Index: e.Item.IndexNumber, ParentIndex: e.Item.ParentIndex, ParentID: e.Item.ParentPublicID,
@@ -330,7 +325,7 @@ const (
 func (s *Server) window(r *http.Request, q db.Queue, before, after int) ([]QueueEntry, int, error) {
 	from := max(q.CurrentIndex-before, 0)
 	entries, _, err := s.db.QueueEntries(r.Context(), s.playbackCaller(r).Viewer, q.PublicID, from, before+after+1)
-	return entriesOut(q, entries), from, err
+	return s.entriesOut(q, entries), from, err
 }
 
 func (s *Server) createQueue(r *http.Request, req QueueCreate) (QueueCreated, error) {
@@ -398,7 +393,7 @@ func (s *Server) queueEntries(r *http.Request, _ None) (QueueEntries, error) {
 	}
 	out.Start = number("from", 0)
 	entries, _, err := s.db.QueueEntries(r.Context(), viewer, q.PublicID, out.Start, max(number("limit", 50), 1))
-	out.Items = entriesOut(q, entries)
+	out.Items = s.entriesOut(q, entries)
 	return out, err
 }
 
