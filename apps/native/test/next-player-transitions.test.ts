@@ -1,0 +1,509 @@
+// @fabric-react
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as React from 'react';
+import {PlaybackDock, playbackFence, sameFence, type DockPlayback, type QueuePlaybackFence, type QueueScope} from '../../../packages/player-core/src/index.ts';
+import {defaultI18n} from '../../../packages/i18n/src/index.ts';
+import {listeningNoticeKey} from '../../../packages/client-core/src/audio-effects.ts';
+import * as dockModel from '../src-next/kit/dock/model.ts';
+import {currentMorphFence} from '../src-next/kit/dock/morph-fence.ts';
+import {playerPostureCrossFadeMs, resolvePlayerPresentation, playerControlsRevealDeadline} from '../src-next/platform/layout/player-presentation.ts';
+import {captureListeningOpening, expandedListeningOccupant, localListeningOccupant} from '../src-next/shell/listening-presentation.ts';
+import {authorityKey, sameAuthority} from '../src-next/shell/model.ts';
+import {nativeShellBackTransition} from '../src-next/shell/playback.ts';
+import * as watchSlotLayout from '../src-next/shell/watch-slot-layout.ts';
+import {focusTestID} from '../src-next/kit/focus/registry.ts';
+import {tvFocusIds} from '../src-next/shell/tv-focus.ts';
+import * as signalPath from '../src-next/screens/destinations/music/signal-path-model.ts';
+import {nativeEqualizer} from '../src-next/platform/playback/equalizer.ts';
+import {useListeningSong} from '../src-next/shell/use-listening-song.ts';
+import {NativeWatchControls} from '../src-next/screens/watch/controls.ts';
+import {nativeWatchTVPresentation} from '../src-next/screens/watch/tv-presentation.ts';
+import {showsOwnEnd} from '../src-next/screens/watch/post-play-gate.ts';
+import {act, createFabricHookHost} from './helpers/fabric-hooks.mjs';
+import {dockHandoverFixture, listeningCoverFixture, screenModule} from './helpers/screen-harness.mjs';
+import {stubsFrom} from './helpers/stubs-from.mjs';
+
+const scope: QueueScope = {serverId: 'server', authority: 'local', accountId: 'account', profileId: 'profile', controllerId: 'controller', controllerEpoch: 'epoch', commandLaneId: 'lane'};
+const authority = {serverId: 'server', accountId: 'account', profileId: 'profile', epoch: 'epoch', viewerFence: 'viewer'};
+const videoFence: QueuePlaybackFence = playbackFence({kind: 'queue', playback: {scope, run: 1}, sessionId: 'video-session', sourceId: 'video-source', itemId: 'movie-1', entryId: 'entry-1', generation: 1});
+const songFence: QueuePlaybackFence = playbackFence({kind: 'queue', playback: {scope, run: 2}, sessionId: 'song-session', sourceId: 'song-source', itemId: 'song-1', entryId: 'entry-2', generation: 1});
+const secondVideoFence: QueuePlaybackFence = playbackFence({kind: 'queue', playback: {scope, run: 3}, sessionId: 'video-session-2', sourceId: 'video-source-2', itemId: 'movie-2', entryId: 'entry-3', generation: 1});
+
+function nodes(node: any): any[] {
+  if (Array.isArray(node)) return node.flatMap(nodes);
+  return React.isValidElement<any>(node) ? [node, ...['children', 'row', 'opener', 'art', 'words', 'controls', 'tools', 'line'].flatMap(key => nodes(node.props[key]))] : [];
+}
+
+function makeAnimatedRig() {
+  type Anim = {to: any; config?: any; complete?: (finished: boolean) => void; apply?: () => void; sample?: (v: any) => void; owner?: any; cancelled?: boolean};
+  const animations: Anim[] = [], ui: (() => void)[] = [], js: (() => void)[] = [], reactions: any[] = [];
+  const useSharedValue = (initialValue: any) => {
+    const ref = React.useRef<any>(null);
+    if (!ref.current) {
+      let value = initialValue, pending: Anim | undefined;
+      const cell = {
+        get value() {return value;},
+        set value(next: any) {
+          if (pending) pending.cancelled = true;
+          pending = undefined;
+          if (next && typeof next === 'object' && '__animation' in next) {
+            pending = next; next.owner = cell; next.apply = () => {value = next.to;}; next.sample = (s: any) => {value = s;};
+          } else value = next;
+        },
+        cancel() {if (pending) pending.cancelled = true; pending = undefined;},
+      };
+      ref.current = cell;
+    }
+    return ref.current;
+  };
+  const animate = (to: any, config: any, complete?: Anim['complete']) => {
+    const anim: Anim = {to, config, complete};
+    Object.defineProperty(anim, '__animation', {value: true});
+    animations.push(anim);
+    return anim;
+  };
+  const animated = {
+    default: {View: 'AnimatedView'},
+    useSharedValue,
+    useAnimatedStyle: (read: () => any) => ({read}),
+    withTiming: animate,
+    withSpring: animate,
+    withDelay: (_ms: number, inner: any) => inner,
+    cancelAnimation: (cell: any) => {cell?.cancel?.();},
+    runOnUI: (fn: (...args: any[]) => void) => (...args: any[]) => ui.push(() => fn(...args)),
+    runOnJS: (fn: (...args: any[]) => void) => (...args: any[]) => js.push(() => fn(...args)),
+    useAnimatedReaction: (read: () => any, callback: (next: any, previous: any) => void) => {
+      const cell = React.useRef<any>({previous: null});
+      cell.current.read = read; cell.current.callback = callback;
+      React.useEffect(() => {
+        const reaction = cell.current;
+        reactions.push(reaction);
+        return () => {const index = reactions.indexOf(reaction); if (index >= 0) reactions.splice(index, 1);};
+      }, []);
+    },
+  };
+  return {
+    animated, animations, reactions,
+    flushUI: () => {while (ui.length) ui.shift()!();},
+    flushJS: () => {while (js.length) js.shift()!();},
+    stepReactions: () => {
+      for (const reaction of reactions) {
+        const next = reaction.read();
+        reaction.callback(next, reaction.previous);
+        reaction.previous = next;
+      }
+    },
+  };
+}
+
+async function layerHarness({initialWindow = {width: 393, height: 852}, platform = 'phone' as 'phone' | 'tablet' | 'web', os = 'ios', withWatch = true} = {}) {
+  const anim = makeAnimatedRig();
+  const publishedCoverProgress: {progress: number; goal: number; fence: any}[] = [];
+  const publishedMorphFences: any[] = [];
+  const watchCallbacks: ((x: number, y: number) => void)[] = [];
+  let watchSlot: any = undefined;
+  const watchListeners = new Set<() => void>();
+  const watch = withWatch ? {
+    getSnapshot: () => watchSlot,
+    subscribe: (listener: () => void) => {watchListeners.add(listener); return () => {watchListeners.delete(listener);};},
+  } : undefined;
+  let dimensions = initialWindow;
+  const pan = () => {
+    const callbacks: any = {}, config: any = {};
+    const result: any = {callbacks, config};
+    for (const name of ['onBegin', 'onStart', 'onUpdate', 'onEnd', 'onFinalize']) result[name] = (fn: any) => {callbacks[name] = fn; return result;};
+    for (const name of ['activeOffsetX', 'activeOffsetY', 'failOffsetX', 'failOffsetY', 'enabled', 'minDistance']) result[name] = (value: any) => {config[name] = value; return result;};
+    return result;
+  };
+  const Gesture = {Pan: pan, Race: (...gestures: any[]) => ({gestures})};
+  const motion = {reduce: false, transforms: true, duration: () => 180, timing: () => ({duration: 180}), spring: () => ({damping: 24, stiffness: 200, mass: 1})};
+  const theme = {isTV: false, platform, layers: {player: 30}, colors: {text: '#fff', shadow: '#000', dim: '#000', ink: '#08121b'}, layout: {gutter: {tvRight: 96}}};
+  const react = {...React, default: React};
+  const native = {
+    View: 'View', Text: 'Text', Image: 'Image', ActivityIndicator: 'ActivityIndicator',
+    Platform: {OS: os, isTV: false},
+    BackHandler: {addEventListener: () => ({remove() {}})},
+    useWindowDimensions: () => dimensions,
+  };
+  const visual = {alpha: () => '#000', DockFacts: 'DockFacts', dockStyles: {fill: {position: 'absolute', inset: 0}}, dockType: () => ({})};
+  const common = {
+    './ListeningCoverBridge': listeningCoverFixture,
+    './DockHandover': dockHandoverFixture,
+    react, 'react-native': native, 'react-native-reanimated': anim.animated,
+    'react-native-gesture-handler': {Gesture, GestureDetector: 'GestureDetector'},
+    '../../../../../packages/player-core/src/index': {sameFence},
+    '../theme': {useTheme: () => theme},
+    '../useMotion': {useMotion: () => motion},
+    '../Icon': {Icon: 'Icon'}, './visual': visual, './model': dockModel,
+    '../../platform/layout/player-presentation': {playerPostureCrossFadeMs},
+  };
+  const {usePlayerMorph, PlayerMorph} = await screenModule(new URL('../src-next/kit/dock/PlayerMorph.tsx', import.meta.url), {
+    ...common, './morph-fence': {currentMorphFence},
+  });
+  const signalFacts = await screenModule(new URL('../src-next/screens/destinations/music/signal-facts.ts', import.meta.url), {
+    react, 'react-native': native, '../../../platform/device-platform': {isTablet: platform !== 'phone'},
+  });
+  const {NativePlaybackLayer} = await screenModule(new URL('../src-next/shell/NativePlaybackLayer.tsx', import.meta.url), {
+    '../platform/tv-keys': {useTVKeyEvent() {}},
+    './StartTimedOut': {StartTimedOut: 'StartTimedOut'},
+    '../kit/dock/StartingDock': {StartingDock: 'StartingDock'},
+    './listening-presentation': {captureListeningOpening, expandedListeningOccupant, localListeningOccupant},
+    '../kit/dock/InitialPicturePresentation': {InitialPicturePresentation: 'InitialPicturePresentation'},
+    '../kit/dock/initial-picture-model': {initialPictureKey: () => 'initial-picture'},
+    '../kit/dock/ListeningCoverBridge': {
+      ...listeningCoverFixture,
+      useListeningCoverPublication: (value: any) => {
+        React.useLayoutEffect(() => {
+          if (value) publishedCoverProgress.push({progress: value.controller.progress.value, goal: value.controller.presentationGoal.value, fence: value.fence});
+        }, [value]);
+      },
+    },
+    '../kit/dock/PlayerMorphBridge': {
+      PlayerMorphProvider: 'PlayerMorphProvider',
+      useInitialPlayerPagePaint: () => undefined,
+      usePlayerMorphPublication: (_controller: any, fence: any) => {
+        React.useLayoutEffect(() => {publishedMorphFences.push(fence);}, [fence]);
+      },
+    },
+    ...common,
+    '../../../../packages/player-core/src': {sameFence},
+    '../kit/theme': {useTheme: () => theme},
+    '../kit/focus': {focusTestID}, './tv-focus': {tvFocusIds},
+    '../kit/dock/model': dockModel,
+    'react-native-safe-area-context': {useSafeAreaInsets: () => ({top: 59, right: 0, bottom: 34, left: 0})},
+    '../kit/player/ListeningSurface': {ListeningPagePreview: 'ListeningPagePreview', ListeningPageBackground: 'ListeningPageBackground'},
+    '../pages/touch/player/AudioPlayerPage': {AudioPlayerPage: 'NowPlayingScreen'},
+    '../pages/tv/player/ListeningRoute': {TVListeningRoute: 'TVListeningRoute'},
+    '../kit/player/NowPlayingLyrics': {NowPlayingLyrics: 'NowPlayingLyrics'},
+    '../kit/player/ListeningNotice': {NativeListeningNotice: 'ListeningNotice'},
+    '../screens/destinations/music/signal-path-model': signalPath,
+    '../screens/destinations/music/signal-facts': signalFacts,
+    '../kit/player/PlayOnSheets': {NativePlayOnSheets: 'PlayOnSheets'},
+    './use-listening-song': {useListeningSong},
+    './TouchPlaybackPreparation': {TouchPlaybackPreparation: 'TouchPlaybackPreparation'},
+    './TVPlaybackPreparation': {TVPlaybackPreparation: 'TVPlaybackPreparation'},
+    '../platform/playback/equalizer': {nativeEqualizer},
+    '../../../../packages/client-core/src/audio-effects': {listeningNoticeKey},
+    '../kit/dock': {DockHost: 'DockHost', PlayerMorph, usePlayerMorph, bindNativeDock: () => async () => true},
+    '../../../../packages/client-core/src/presentation/kit-model': {playbackIdentity: () => ({id: 'item', kind: 'video', title: 'Media', subtitle: []})},
+    './model': {authorityKey, sameAuthority},
+    './playback': {nativeShellBackTransition},
+    './watch-slot-layout': watchSlotLayout,
+    './TVStartFailure': {TVStartFailure: 'TVStartFailure'},
+    './TouchStartFailure': {TouchStartFailure: 'TouchStartFailure'},
+  });
+
+  const dock = new PlaybackDock(scope);
+  const Surface = () => null;
+  let snapshot: any;
+  const refresh = () => {
+    const local = dock.getSnapshot().local;
+    snapshot = {
+      retired: false, authority, dock: dock.getSnapshot(), fence: local?.fence,
+      subject: local ? {} : undefined, playback: {duration: 200, phase: local ? 'ready' : 'idle'},
+      capabilities: {play: true, pause: true, stop: true, seek: true, previous: true, next: true, cast: false},
+    };
+  };
+  refresh();
+  const adapter = {dock, Surface, subscribe: () => () => {}, getSnapshot: () => snapshot, onTransition: async () => {}};
+  const runtime = {text: {t: defaultI18n.t}, reportError: (e: unknown) => {throw e;}, artwork: () => undefined, ambient: () => undefined, watch};
+  let tree: any, pictureTree: any, pictureProps: any;
+  const hostRef = {measureInWindow: (cb: (x: number, y: number) => void) => {watchCallbacks.push(cb);}};
+  const layerHost = createFabricHookHost(() => {
+    tree = NativePlaybackLayer({adapter, runtime, authority});
+    const persistent = nodes(tree).find(n => n.props.testID === 'native-persistent-playback');
+    if (persistent) persistent.props.ref.current = hostRef;
+  });
+  const pictureHost = createFabricHookHost(() => {pictureTree = PlayerMorph(pictureProps);});
+  await layerHost.mount();
+  pictureProps = nodes(tree).find(n => n.type === PlayerMorph).props;
+  await pictureHost.mount();
+  const sync = async () => {
+    anim.flushUI();
+    await act(() => {});
+    pictureProps = nodes(tree).find(n => n.type === PlayerMorph).props;
+    await pictureHost.rerender();
+    await act(() => {});
+  };
+  await sync();
+
+  return {
+    dock, anim, publishedCoverProgress, publishedMorphFences, watchCallbacks, Surface,
+    get tree() {return tree;},
+    get pictureTree() {return pictureTree;},
+    pictureProps: () => nodes(tree).find(n => n.type === PlayerMorph).props,
+    controller: () => nodes(tree).find(n => n.type === PlayerMorph).props.controller,
+    surface: () => nodes(pictureTree).find(n => n.type === Surface),
+    dockHostProps: () => nodes(tree).find(n => n.type === 'DockHost')?.props,
+    async render() {refresh(); await layerHost.rerender(); await sync();},
+    async resize(next: {width: number; height: number}) {dimensions = next; await layerHost.rerender(); await sync();},
+    async publishWatchSlot(frameInWindow: {x: number; y: number; width: number; height: number}) {
+      watchSlot = {authority, fence: snapshot.fence, layoutRevision: (watchSlot?.layoutRevision ?? 0) + 1, window: dimensions, frameInWindow};
+      await act(() => {for (const listener of watchListeners) listener();});
+      await sync();
+    },
+    async clearWatchSlot() {
+      watchSlot = undefined;
+      await act(() => {for (const listener of watchListeners) listener();});
+      await sync();
+    },
+    async deliverHostOrigin(x = 0, y = 0) {
+      await act(() => {while (watchCallbacks.length) watchCallbacks.shift()!(x, y);});
+      await sync();
+    },
+    async close() {await pictureHost.unmount(); await layerHost.unmount();},
+  };
+}
+
+test('tapping a song from idle snaps morph to docked (progress=1) BEFORE publishing listening cover — zero full-screen player flash', async () => {
+  const r = await layerHarness();
+  try {
+    // App boots idle with nothing playing.
+    assert.equal(r.dock.getSnapshot().local, null);
+    const animCountBefore = r.anim.animations.length;
+
+    // User taps a song (starts docked in mini bar, never expanded).
+    const song: DockPlayback = {fence: songFence, kind: 'music', queue: null, positionSeconds: 0, playing: true, expanded: false};
+    r.dock.start(song);
+    await r.render();
+
+    // ListeningCoverPublication must observe progress=1 and presentationGoal=1 synchronously
+    // on its very first publication — never progress=0 (which flashed ListeningPageBackground full-screen).
+    assert.equal(r.publishedCoverProgress.length, 1);
+    assert.deepEqual(r.publishedCoverProgress[0], {progress: 1, goal: 1, fence: songFence});
+    assert.equal(r.controller().progress.value, 1);
+    assert.equal(r.controller().presentationGoal.value, 1);
+    const progressAnims = r.anim.animations.slice(animCountBefore).filter(a => a.owner === r.controller().progress);
+    assert.equal(progressAnims.length, 0, 'starting a docked song from idle must not animate progress 0→1');
+
+    // Expanding that same song afterward still animates smoothly 1→0.
+    r.dock.expand(songFence);
+    await r.render();
+    const expandAnims = r.anim.animations.slice(animCountBefore).filter(a => a.owner === r.controller().progress);
+    assert.equal(expandAnims.length, 1);
+    assert.equal(expandAnims[0]!.to, 0);
+  } finally {await r.close();}
+});
+
+test('switching posture across sources (expanded video → docked song, and docked song → expanded video) snaps cleanly without stray morphs', async () => {
+  const r = await layerHarness();
+  try {
+    // 1. Start an expanded video.
+    r.dock.start({fence: videoFence, kind: 'video', queue: null, positionSeconds: 10, playing: true, expanded: true});
+    await r.render();
+    assert.equal(r.controller().progress.value, 0);
+    assert.equal(r.controller().presentationGoal.value, 0);
+
+    // 2. User taps a song while video was expanded: must snap straight to docked (1), never flash 0→1.
+    const beforeSong = r.anim.animations.length;
+    r.dock.start({fence: songFence, kind: 'music', queue: null, positionSeconds: 0, playing: true, expanded: false});
+    await r.render();
+    assert.equal(r.controller().progress.value, 1);
+    assert.equal(r.controller().presentationGoal.value, 1);
+    assert.deepEqual(r.publishedCoverProgress.at(-1), {progress: 1, goal: 1, fence: songFence});
+    assert.equal(r.anim.animations.slice(beforeSong).filter(a => a.owner === r.controller().progress).length, 0);
+
+    // 3. User taps a movie while song was docked: must snap straight to expanded (0), never spring 1→0.
+    const beforeMovie = r.anim.animations.length;
+    r.dock.start({fence: secondVideoFence, kind: 'video', queue: null, positionSeconds: 0, playing: true, expanded: true});
+    await r.render();
+    assert.equal(r.controller().progress.value, 0);
+    assert.equal(r.controller().presentationGoal.value, 0);
+    assert.equal(r.anim.animations.slice(beforeMovie).filter(a => a.owner === r.controller().progress).length, 0);
+  } finally {await r.close();}
+});
+
+test('first-time video collapse keeps Surface visible and glides to estimated dock slot without a 200ms blackout or iOS settlement blink', async () => {
+  const r = await layerHarness({initialWindow: {width: 393, height: 852}, platform: 'phone', os: 'ios'});
+  try {
+    // Start expanded video and deliver its watch slot measurement.
+    r.dock.start({fence: videoFence, kind: 'video', queue: null, positionSeconds: 42, playing: true, expanded: true});
+    await r.render();
+    await r.publishWatchSlot({x: 0, y: 59, width: 393, height: 221.0625});
+    await r.deliverHostOrigin(0, 0);
+
+    // Before the first collapse, dockFrame already points to the estimated mini-bar art slot
+    // (NOT fullFrame), so a first swipe-down moves the video continuously under the finger.
+    const estimate = dockModel.dockVideoArtEstimate('phone', {width: 393, height: 852}, 34, undefined);
+    assert.ok(estimate);
+    assert.deepEqual(r.pictureProps().dockFrame, estimate);
+    assert.notDeepEqual(r.pictureProps().dockFrame, r.pictureProps().fullFrame);
+
+    // Collapse to mini-player BEFORE MediaBar has delivered onVideoSlot.
+    const beforeCollapse = r.anim.animations.length;
+    r.dock.collapse(videoFence);
+    await r.render();
+
+    // pictureFence and Surface must stay active (no 200ms display:none blackout).
+    assert.ok(sameFence(r.pictureProps().fence, videoFence));
+    assert.equal(r.surface().props.surfaceActive, true);
+    assert.ok(r.surface().props.dockBounds, 'Surface keeps valid dockBounds during first collapse flight');
+    assert.deepEqual(r.pictureProps().dockFrame, estimate);
+
+    // Spring completes at progress=1: iOS normal motion must NOT blink surfaceFade 0→1.
+    const progressAnim = r.anim.animations.slice(beforeCollapse).filter(a => a.owner === r.controller().progress).at(-1)!;
+    assert.equal(progressAnim.to, 1);
+    progressAnim.apply?.();
+    r.controller().velocity.value = 0;
+    r.anim.stepReactions();
+    await act(() => {r.anim.flushJS();});
+    const fadeAnims = r.anim.animations.slice(beforeCollapse).filter(a => a.owner !== r.controller().progress && a.to === 1 && !a.complete);
+    assert.equal(fadeAnims.length, 0, 'normal-motion iOS collapse settlement must not blink surfaceFade to 0');
+
+    // Now MediaBar delivers the exact measured dockSlot (e.g. 0.5px refined): adopts seamlessly with no blink.
+    const measuredSlot = {x: 15, y: 749.5, width: 80, height: 45};
+    r.dockHostProps().onVideoSlot(measuredSlot);
+    await r.deliverHostOrigin(0, 0);
+    assert.deepEqual(r.pictureProps().dockFrame, measuredSlot);
+    const fadesAfterMeasure = r.anim.animations.slice(beforeCollapse).filter(a => a.owner !== r.controller().progress && a.to === 1 && !a.complete);
+    assert.equal(fadesAfterMeasure.length, 0, 'refining docked slot measurement must not trigger a posture cross-fade blink');
+  } finally {await r.close();}
+});
+
+test('expanding a docked video keeps Surface visible before expandedBounds arrives and invalidates stale orientation frames', async () => {
+  const r = await layerHarness({initialWindow: {width: 852, height: 393}, platform: 'phone', os: 'ios'});
+  try {
+    // 1. Start expanded video in landscape and measure its landscape watch slot.
+    r.dock.start({fence: videoFence, kind: 'video', queue: null, positionSeconds: 30, playing: true, expanded: true});
+    await r.render();
+    await r.publishWatchSlot({x: 0, y: 0, width: 852, height: 393});
+    await r.deliverHostOrigin(0, 0);
+    assert.deepEqual(r.pictureProps().fullFrame, {x: 0, y: 0, width: 852, height: 393});
+
+    // 2. Collapse, rotate phone back to portrait (as nativePlayerOpen(false) does), and measure portrait dock slot.
+    r.dock.collapse(videoFence);
+    await r.clearWatchSlot();
+    await r.resize({width: 393, height: 852});
+    const portraitDock = {x: 15, y: 750, width: 80, height: 45};
+    r.dockHostProps().onVideoSlot(portraitDock);
+    await r.deliverHostOrigin(0, 0);
+    assert.deepEqual(r.pictureProps().dockFrame, portraitDock);
+
+    // 3. Tap mini-bar to expand in portrait BEFORE WatchHost has delivered expandedBounds.
+    r.dock.expand(videoFence);
+    await r.render();
+
+    // fullFrame must use the portrait estimate (393x221 under safeTop=59), NEVER the stale 852x393 landscape rect.
+    assert.deepEqual(r.pictureProps().fullFrame, {x: 0, y: 59, width: 393, height: 393 * 9 / 16});
+    // Surface stays visible via dockBounds during the 1-2 frames while waiting for expandedBounds (no 0x0 display:none flash).
+    assert.equal(r.surface().props.docked, true);
+    assert.ok(r.surface().props.dockBounds);
+    assert.equal(r.surface().props.surfaceActive, true);
+    // Morph controller is published immediately on expand (not withheld until expandedReady), so WatchChrome/WatchHost
+    // start from progress=1 instead of flashing opacity=1 on frame 1.
+    assert.ok(sameFence(r.publishedMorphFences.at(-1), videoFence));
+
+    // 4. WatchHost measures expanded portrait slot: Surface transitions cleanly to expandedBounds.
+    await r.publishWatchSlot({x: 0, y: 59, width: 393, height: 393 * 9 / 16});
+    await r.deliverHostOrigin(0, 0);
+    assert.equal(r.surface().props.docked, false);
+    assert.ok(r.surface().props.expandedBounds);
+  } finally {await r.close();}
+});
+
+test('WatchHost panes and status band track morph progress so expand/collapse has no opaque pop-in or frozen panes', async () => {
+  const progress = {value: 1};
+  const window = {width: 393, height: 852};
+  const {WatchHostPage} = await screenModule(new URL('../src-next/pages/shared/player/WatchHostPage.tsx', import.meta.url), stubsFrom('screens/watch', 'pages/shared/player', {
+    '../../platform/layout/full-window': {nativePlayerOpen: () => {}},
+    '../../kit/theme': {useTheme: () => ({colors: {ink: '#08121b'}})},
+    '../../kit/dock/PlayerMorphBridge': {
+      useInitialPlayerPaint: () => undefined,
+      usePublishedPlayerMorph: (f: any) => f && sameFence(f, videoFence) ? {progress} : undefined,
+    },
+    '../settings-live/group-port': {groupPort: () => undefined, subscribeGroupPort: () => () => {}},
+    './post-play-gate': {showsOwnEnd},
+    '../../kit/focus': {useOptionalFocusRegistry: () => undefined},
+    '../../kit/useScreenReader': {useScreenReader: () => false},
+    'react-native-safe-area-context': {useSafeAreaInsets: () => ({top: 59, bottom: 34, left: 0, right: 0})},
+    react: {...React, default: React},
+    'react-native': {StatusBar: {pushStackEntry: () => ({}), popStackEntry() {}}, View: 'View', useWindowDimensions: () => window, Dimensions: {get: () => window}},
+    '../../../../../packages/player-core/src': {sameFence},
+    '../../shell/model': {sameAuthority},
+    '../../platform/layout/player-presentation': {resolvePlayerPresentation, playerControlsRevealDeadline, playerPostureCrossFadeMs},
+    '../../platform/platformPosture': {usePlatformPosture: () => ({status: 'unavailable', window: null, folds: []})},
+    '../../pages/shared/player/WatchChromePage': {WatchChromePage: 'Chrome'},
+    '../../shell/watch-picture': {NativeWatchPicture: 'Picture'},
+    '../../kit/player/HandheldMiniGuide': {NativeHandheldMiniGuide: 'HandheldMiniGuide'},
+    './live-guide': {noLiveGuideSubscription: () => () => {}, emptyLiveGuide: (() => {const s = {open: false, rows: []}; return () => s;})()},
+    '../../kit/overlays/TVPanelMotion': {TVPanelTransition: 'Transition', TVPanelSlide: 'Slide', TVPanelScrim: 'Scrim', useTVPanelPresence: (v: unknown) => ({value: v, open: v !== undefined})},
+    './tv-presentation': {nativeWatchTVPresentation},
+    'react-native-reanimated': {
+      default: {View: 'AnimatedView'},
+      useSharedValue: (value: any) => React.useRef({value}).current,
+      useAnimatedStyle: (run: () => any) => ({read: run}),
+      withTiming: (value: any) => value,
+      cancelAnimation: () => {},
+    },
+    '../../kit/useMotion': {useMotion: () => ({reduce: false, timing: () => ({duration: 180})})},
+  }));
+  const controls = new NativeWatchControls(false);
+  const source: any = {authority, fence: videoFence, retired: false, dock: {local: {fence: videoFence, expanded: true, kind: 'video'}}, playback: {intent: 'playing'}};
+  const playback = {getSnapshot: () => source, subscribe: () => () => {}};
+  const bindings = {chrome: () => ({quality: 'Original', onMinimize() {}}), panel: () => null, content: () => null};
+  let tree: any;
+  const host = createFabricHookHost(() => {
+    const view: any = WatchHostPage({authority, current: () => authority, playback, outlet: {}, runtime: {text: {}}, controls, bindings, setPresentation() {}, isTV: false});
+    tree = typeof view?.type === 'function' ? view.type(view.props) : view;
+  });
+  await host.mount();
+  try {
+    const panes = nodes(tree).find(n => n.props.testID === 'watch-panes');
+    const panesStyle = panes.props.style.find((s: any) => typeof s?.read === 'function').read;
+    const bandWrapper = nodes(tree).find(n => n.type === 'AnimatedView' && nodes(n.props.children).some(c => c.props.testID === 'watch-status-band'));
+    const bandStyle = bandWrapper.props.style.find((s: any) => typeof s?.read === 'function').read;
+
+    // At progress=1 (start of expand from mini-bar): opaque watch panes and status band start invisible.
+    assert.equal(panesStyle().opacity, 0);
+    assert.equal(panesStyle().transform[0].translateY, 28);
+    assert.equal(bandStyle().opacity, 0);
+
+    // Mid-transition (progress=0.5): partially visible and gliding up.
+    progress.value = 0.5;
+    assert.ok(Math.abs(panesStyle().opacity - 0.3) < 1e-6);
+    assert.equal(panesStyle().transform[0].translateY, 14);
+    assert.ok(Math.abs(bandStyle().opacity - 0.3) < 1e-6);
+
+    // Settled expanded (progress=0): fully opaque and at rest.
+    progress.value = 0;
+    assert.equal(panesStyle().opacity, 1);
+    assert.equal(panesStyle().transform[0].translateY, 0);
+    assert.equal(bandStyle().opacity, 1);
+  } finally {await host.unmount(); controls.dispose();}
+});
+
+test('ListeningSurface animates opacity from pageAlpha without translating the measured cover slot', async () => {
+  const progress = {value: 1};
+  const pageAlpha = {value: 0};
+  const {ListeningSurface} = await screenModule(new URL('../src-next/kit/player/ListeningSurface.tsx', import.meta.url), {
+    react: {...React, default: React},
+    'react-native': {ScrollView: 'ScrollView', StyleSheet: {absoluteFill: {}}, Text: 'Text', View: 'View'},
+    'react-native-gesture-handler': {GestureDetector: 'GestureDetector'},
+    'react-native-reanimated': {default: {View: 'AnimatedView'}, useSharedValue: (v: any) => React.useRef({value: v}).current},
+    '../../../../../packages/i18n/src': {defaultI18n},
+    '../artwork': {Artwork: 'Artwork'},
+    '../shell/Layer': {Layer: 'Layer'},
+    '../theme': {useTheme: () => ({layers: {player: 30}, radii: {artwork: 10}, colors: {ink: '#08121b', textSecondary: '#aaa'}, type: {rowHelp: {}, caption: {}}})},
+    '../dock/ListeningCoverBridge': {
+      ...listeningCoverFixture,
+      useListeningPageStyle: (_f: any, _h: number, _fallback: boolean, translate = true) => ({
+        read: () => translate ? {opacity: pageAlpha.value, transform: [{translateY: 852 * progress.value}]} : {opacity: pageAlpha.value},
+      }),
+    },
+    '../dock/PlayerMorphBridge': {usePublishedPlayerMorph: () => undefined},
+    '../overlays/OverlayPaintContext': {useOverlayPaintMode: () => ({visible: true, interactive: true})},
+    '../../pages/shared/player/useNowPlayingQueue': {nowPlayingSource: () => undefined},
+  });
+  let tree: any;
+  const host = createFabricHookHost(() => {tree = ListeningSurface({fence: songFence, testID: 'now-playing', children: React.createElement('View')});});
+  await host.mount();
+  try {
+    const surface = nodes(tree).find(n => n.props.testID === 'now-playing');
+    assert.equal(surface.type, 'AnimatedView');
+    const style = surface.props.style.find((s: any) => typeof s?.read === 'function').read;
+    assert.deepEqual(style(), {opacity: 0}, 'no transform on ListeningSurface so ListeningCover slot measurement stays untransformed');
+    pageAlpha.value = 1; progress.value = 0;
+    assert.deepEqual(style(), {opacity: 1});
+  } finally {await host.unmount();}
+});

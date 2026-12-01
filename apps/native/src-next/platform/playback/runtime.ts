@@ -455,7 +455,9 @@ export class NativePlaybackRuntime {
       rememberCurrent: () => this.rememberCurrent(),
       prepareStartState: (entry, epoch) => {
         this.entry = entry; this.subject = entry ? subjectOf(entry) : undefined; this.options = undefined;
-        this.expanded = entry ? !audioKind(entry.kind) : true;
+        // Never speculatively expand an untitled catalogue/group start before the
+        // queue or session proves whether its first entry is audio or video.
+        this.expanded = entry ? !audioKind(entry.kind) : false;
         this.expandAtStart = epoch; this.preparing = true; this.startAdmission = true;
       },
       finishStartState: epoch => {if (epoch === this.startEpoch) {this.preparing = false; this.startAdmission = false; this.changed();}},
@@ -712,7 +714,10 @@ export class NativePlaybackRuntime {
     // A building window is not a completed server-authoritative queue projection.
     let readyQueue: DockPlayback['queue'] = null;
     if (queue) {try {readyQueue = parseQueueSnapshot(queue, this.scope);} catch { /* Keep the validated v1 window in snapshot.queue; never invent a stricter projection. */ }}
-    const kind = this.entry?.id === fence.itemId ? this.entry.kind : this.options?.itemId === fence.itemId ? this.options.kind : this.queue.getSnapshot().view?.items.find(item => item.entryId === fence.entryId)?.kind;
+    const kind = this.entry?.id === fence.itemId ? this.entry.kind
+      : this.options?.itemId === fence.itemId ? this.options.kind
+      : this.queue.getSnapshot().view?.items.find(item => item.entryId === fence.entryId)?.kind
+        ?? (this.currentSession()?.kind === 'audio' || state.session?.audio ? 'song' : undefined);
     return {...common, fence, kind: kindOf(kind) as 'video' | 'music' | 'audiobook', queue: readyQueue};
   }
   private changed(): void {
@@ -738,7 +743,10 @@ export class NativePlaybackRuntime {
           && fence.sessionId === accepted.id && fence.generation === accepted.presentation.generation
           && fence.sourceId === accepted.versionId && fence.entryId === accepted.queue?.entryId) opening.owner.bind(fence, false);
         if (fence.kind === 'queue' && this.expandAtStart === this.startEpoch) {
-          this.expanded = !audioKind(this.queue.getSnapshot().view?.items.find(item => item.entryId === fence.entryId)?.kind);
+          const resolvedKind = (this.entry?.id === fence.itemId ? this.entry.kind : undefined)
+            ?? (this.options?.itemId === fence.itemId ? this.options.kind : undefined)
+            ?? this.queue.getSnapshot().view?.items.find(item => item.entryId === fence.entryId)?.kind;
+          this.expanded = !(audioKind(resolvedKind) || this.currentSession()?.kind === 'audio' || !!state.session?.audio);
           this.expandAtStart = undefined;
         }
         this.choices.begin(fence.playback); this.choices.bindSource(fence); this.subtitleStyles.bind(fence);
@@ -1198,7 +1206,11 @@ export class NativePlaybackRuntime {
     return choice === 'item' || choice === 'chapter' || choice === 'book' ? choice : undefined;
   };
   stop = async (fence: PlaybackFence): Promise<void> => {if (this.matches(fence)) await this.onTransition(this.dock.close(fence));};
-  open = (fence: PlaybackFence): void => {if (this.matches(fence)) {this.expanded = true; this.dock.expand(fence); this.applyOptions(); this.publish();}};
+  open = (fence: PlaybackFence): void => {
+    if (!this.matches(fence)) return;
+    if (this.expanded && this.dock.getSnapshot().local?.expanded === true) return;
+    this.expanded = true; this.dock.expand(fence); this.applyOptions(); this.publish();
+  };
   collapse = (fence: PlaybackFence): void => {if (this.matches(fence)) {this.expanded = false; this.dock.collapse(fence); this.applyOptions(); this.publish();}};
   setSubtitleDisplay(visible: boolean): void {if (this.displaySubtitles !== visible) {this.displaySubtitles = visible; this.applyOptions();}}
   subtitleControls = (fence: PlaybackFence): NativePlaybackSubtitleControls | undefined => {

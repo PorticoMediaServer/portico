@@ -18,7 +18,7 @@ let window = {width: 890, height: 626}, safeTop = 0;
 let posture: any = {status: 'unavailable', window: null, folds: []};
 const {WatchHostPage} = await screenModule(new URL('../src-next/pages/shared/player/WatchHostPage.tsx', import.meta.url), stubsFrom('screens/watch', 'pages/shared/player', { '../../platform/layout/full-window': {nativePlayerOpen: () => {}},
   '../../kit/theme': {useTheme: () => ({colors: {ink: '#08121b'}})},
-    '../../kit/dock/PlayerMorphBridge': {useInitialPlayerPaint: () => undefined},
+    '../../kit/dock/PlayerMorphBridge': {useInitialPlayerPaint: () => undefined, usePublishedPlayerMorph: () => undefined},
   '../settings-live/group-port': {groupPort: () => undefined, subscribeGroupPort: () => () => {}},
   './post-play-gate': {showsOwnEnd},
   '../../kit/focus': {useOptionalFocusRegistry: () => undefined},

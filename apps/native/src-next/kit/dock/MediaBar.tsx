@@ -187,12 +187,16 @@ export function MediaBar({occupant, onAction, visible = true, onVideoSlot, slotA
   useAnimatedReaction(() => sharedPicture && transforms
     ? Math.max(0, Math.min(1, 1 - Math.abs(x.value) / Math.max(1, width.value))) : 1,
   value => {if (sharedTravelFade) sharedTravelFade.value = value;}, [sharedPicture, transforms, sharedTravelFade]);
+  const morphProgress = morph?.progress, morphDragging = morph?.dragging;
   const animated = useAnimatedStyle(() => {
     // Opacity follows the bar's actual travel while it can transform; reduced
     // motion has no displacement and uses its own linear fade.
     const travel = transforms && !sharedPicture ? Math.max(0, Math.min(1, 1 - Math.abs(x.value) / Math.max(1, width.value))) : 1;
-    return {opacity: sharedPicture ? 1 : Math.min(travel, fade.value), transform: [{translateX: sharedPicture ? 0 : x.value}, {scale: held.value}]};
-  }, [transforms, sharedPicture]);
+    // When lifting a docked video upward with a finger, fade out the empty bar
+    // chrome beneath it so a hollow thumbnail slot doesn't sit behind the drag.
+    const lift = video && morphProgress && morphDragging?.value ? Math.max(0, Math.min(1, 1 - Math.max(0, 1 - morphProgress.value) * 3)) : 1;
+    return {opacity: (sharedPicture ? 1 : Math.min(travel, fade.value)) * lift, transform: [{translateX: sharedPicture ? 0 : x.value}, {scale: held.value}]};
+  }, [transforms, sharedPicture, video, morphProgress, morphDragging]);
   const beginHold = useCallback(() => {
     if (!currentInteraction()) return;
     hold.current = {source: gestureSource, used: false};

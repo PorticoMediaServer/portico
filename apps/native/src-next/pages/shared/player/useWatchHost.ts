@@ -8,7 +8,7 @@ import {resolvePlayerPresentation, playerControlsRevealDeadline, playerPostureCr
 import {usePlatformPosture} from '../../../platform/platformPosture';
 import {useMotion} from '../../../kit/useMotion';
 import {useTheme} from '../../../kit/theme';
-import {useInitialPlayerPaint} from '../../../kit/dock/PlayerMorphBridge';
+import {useInitialPlayerPaint, usePublishedPlayerMorph} from '../../../kit/dock/PlayerMorphBridge';
 import {useOptionalFocusRegistry} from '../../../kit/focus';
 import {useScreenReader} from '../../../kit/useScreenReader';
 import type {NativePlaybackAdapter, NativePlaybackReadLifetime, NativePlaybackRuntimeSnapshot} from '../../../platform/playback/types';
@@ -186,10 +186,27 @@ export function useWatchHost({authority, current, playback, outlet, runtime, con
   }, [layoutKey, motion, paneFade, isTV]);
   useEffect(() => () => {cancelAnimation(paneFade);}, [paneFade]);
   const initialPlayer = useInitialPlayerPaint(isTV ? undefined : fence), initialPage = initialPlayer?.page, reduced = motion.reduce;
+  const pictureMorph = usePublishedPlayerMorph?.(isTV ? undefined : fence);
+  const morphProgress = pictureMorph?.progress;
   // The measured picture slot remains fixed; only the surrounding watch page
-  // rises. Moving the slot would change the very target the artwork is using.
-  const paneFadeStyle = useAnimatedStyle(() => initialPage ? {opacity: paneFade.value * initialPage.value,
-    transform: [{translateY: reduced ? 0 : 24 * (1 - initialPage.value)}]} : {opacity: paneFade.value});
+  // rises and fades in lockstep with the player morph (or initial launch).
+  const paneFadeStyle = useAnimatedStyle(() => {
+    if (initialPage) return {opacity: paneFade.value * initialPage.value, transform: [{translateY: reduced ? 0 : 24 * (1 - initialPage.value)}]};
+    if (morphProgress) {
+      const p = Math.max(0, Math.min(1, morphProgress.value));
+      const open = Math.max(0, Math.min(1, 1 - p * 1.4));
+      return {opacity: paneFade.value * open, transform: [{translateY: reduced ? 0 : 28 * p}]};
+    }
+    return {opacity: paneFade.value};
+  });
+  const statusBandStyle = useAnimatedStyle(() => {
+    if (initialPage) return {opacity: initialPage.value};
+    if (morphProgress) {
+      const p = Math.max(0, Math.min(1, morphProgress.value));
+      return {opacity: Math.max(0, Math.min(1, 1 - p * 1.4))};
+    }
+    return {opacity: 1};
+  });
   // states 11: one failure names one exact fence, session and place. The hook is
   // declared above every conditional return; it only ever captures with a valid fence.
   const failureRef = useRef<{key: string; failure: NativePlaybackFailure} | undefined>(undefined);
@@ -226,5 +243,5 @@ export function useWatchHost({authority, current, playback, outlet, runtime, con
   const waiting = playbackWaiting(true, {playback: source.playback, problem: failed});
   // The surface this render draws over, narrowed by the return above.
   const surface = layout.surface;
-  return {surface, noticesEnabled, source, liveGuide, window, safeTop, fence, expanded, guideOpen, panelOpen, lossNotice, waitingBottomInset, setWaitingBottomInset, noticeKey, television, layout, fullWindow, fullWindowRequest, measuredCurrent, ink, initialPlayer, paneFadeStyle, context, chromePane, postPlay, failureAction, failed, waiting};
+  return {surface, noticesEnabled, source, liveGuide, window, safeTop, fence, expanded, guideOpen, panelOpen, lossNotice, waitingBottomInset, setWaitingBottomInset, noticeKey, television, layout, fullWindow, fullWindowRequest, measuredCurrent, ink, initialPlayer, paneFadeStyle, statusBandStyle, context, chromePane, postPlay, failureAction, failed, waiting};
 }

@@ -12,7 +12,7 @@ import {useTheme} from '../kit/theme';
 import {focusTestID} from '../kit/focus';
 import {tvFocusIds} from './tv-focus';
 import {DockHost, PlayerMorph, bindNativeDock, usePlayerMorph, type DockPresentation,type CastDockBinding} from '../kit/dock';
-import {commandIsCurrent, currentOccupant, dockBarFrame, listeningPlayPauseCommand, liveWaitingIdentity, playbackPosition} from '../kit/dock/model';
+import {commandIsCurrent, currentOccupant, dockBarFrame, dockVideoArtEstimate, expandedVideoFrameEstimate, listeningPlayPauseCommand, liveWaitingIdentity, playbackPosition} from '../kit/dock/model';
 import type {DockHostProps} from '../kit/dock/types';
 import {useTVKeyEvent} from '../platform/tv-keys';
 import {tvPlayPauseTogglesPlayback} from '../platform/tv-play-pause';
@@ -73,27 +73,45 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
   const navigation = runtime.navigation;
   const navigationState = useSyncExternalStore(navigation?.subscribe ?? noListeningSubscribe, navigation?.getSnapshot ?? noListeningNavigation);
   const dockSuppressed = !theme.isTV && (typeof dockSuppressedForRoute === 'function' ? dockSuppressedForRoute(navigationState?.route) : false);
-  const [dockMeasurement, setDockMeasurement] = useState<Readonly<{fence: PlaybackFence; bounds: NativeShellBounds}>>();
-  // A docked picture is only real at a slot measured for THIS fence. An old
-  // slot or the full-window fallback must never stand in for current geometry.
-  const dockSlot = dockMeasurement && fence && sameFence(dockMeasurement.fence, fence) ? dockMeasurement.bounds : undefined;
+  const [dockMeasurement, setDockMeasurement] = useState<Readonly<{fence: PlaybackFence; window: Readonly<{width: number; height: number}>; bounds: NativeShellBounds}>>();
+  const isVideo = !!fence && !!local && sameFence(local.fence, fence) && (local.kind === 'video' || local.kind === 'live');
+  const expandedVideoFence = useRef<PlaybackFence | undefined>(undefined);
+  if (isVideo && !docked) expandedVideoFence.current = fence;
+  else if (!isVideo || !sameFence(expandedVideoFence.current, fence)) expandedVideoFence.current = undefined;
+  // A docked picture is only real at a slot measured for THIS fence and window
+  // size. An old slot from another orientation or source must never stand in.
+  const dockSlot = dockMeasurement && fence && sameFence(dockMeasurement.fence, fence)
+    && dockMeasurement.window.width === window.width && dockMeasurement.window.height === window.height ? dockMeasurement.bounds : undefined;
+  const estimatedDockFrame = useMemo(
+    () => dockVideoArtEstimate(theme.isTV ? 'tv' : theme.platform ?? 'phone', window, insets.bottom, contentInset),
+    [theme.isTV, theme.platform, window, insets.bottom, contentInset],
+  );
+  // While collapsing an already-expanded video on touch, keep the live picture
+  // visible and glide smoothly toward the estimated dock art slot until MediaBar
+  // measures its settled native art slot. A video that starts docked from idle
+  // (never expanded) still waits for its measured dockSlot.
+  const collapsingVideo = isVideo && docked && !theme.isTV && !dockSuppressed && dockSlot === undefined
+    && !!expandedVideoFence.current && sameFence(expandedVideoFence.current, fence) && estimatedDockFrame !== undefined;
   // Only the current occupant's own video/live item has a picture. Audio and an
   // empty dock keep the SAME mounted Surface, ref and owner (unmounting disposes
   // the runtime), but they have no picture to paint, measure, produce or drag.
   // Suppressed touch routes (PIN keypad, reader, live channel, server switch) also
   // hide the docked picture while keeping the persistent Surface mounted.
-  const pictureFence = fence && local && sameFence(local.fence, fence) && (local.kind === 'video' || local.kind === 'live')
-    && (!docked || dockSlot !== undefined) && !(docked && dockSuppressed) ? fence : undefined;
+  const pictureFence = isVideo && (!docked || dockSlot !== undefined || collapsingVideo) && !(docked && dockSuppressed) ? fence : undefined;
   const [hostLayout, setHostLayout] = useState(0), hostLayoutNow = useRef(0);
   const host = useRef<View>(null), slot = useRef<NativeShellBounds | undefined>(undefined), slotRevision = useRef(0);
-  const watchRevision = useRef(0), lastExpandedFrame = useRef<NativeShellBounds | undefined>(undefined);
+  const watchRevision = useRef(0), lastExpandedFrame = useRef<Readonly<{window: Readonly<{width: number; height: number}>; bounds: NativeShellBounds}> | undefined>(undefined);
   const [expandedMeasurement, setExpandedMeasurement] = useState<Readonly<{reader: NativeWatchReader; slot: NativeExpandedVideoSlot; host: View; bounds: NativeShellBounds}>>();
   const expandedBounds = watch && expandedMeasurement?.reader === watch && expandedMeasurement.slot === watchSlot
     && expandedMeasurement.host === host.current && watchSlotIsCurrent(watchSlot, authority, snapshot.fence, window) ? expandedMeasurement.bounds : undefined;
-  if (expandedBounds) lastExpandedFrame.current = expandedBounds;
+  if (expandedBounds) lastExpandedFrame.current = {window, bounds: expandedBounds};
+  const matchedLastExpanded = lastExpandedFrame.current && lastExpandedFrame.current.window.width === window.width
+    && lastExpandedFrame.current.window.height === window.height ? lastExpandedFrame.current.bounds : undefined;
+  const fallbackExpandedFrame = useMemo(() => expandedVideoFrameEstimate(window, insets.top, theme.isTV), [window, insets.top, theme.isTV]);
   // A real outlet with no current measurement must never promote a watch
-  // picture to the full window. Retain internal morph geometry while hidden.
-  const fullFrame = watch ? expandedBounds ?? lastExpandedFrame.current ?? windowFrame : windowFrame;
+  // picture to the full window. Retain internal morph geometry scoped to the
+  // current window size so orientation changes while docked never reuse a stale rect.
+  const fullFrame = watch ? expandedBounds ?? matchedLastExpanded ?? fallbackExpandedFrame : windowFrame;
   const expandedReady = !watch || expandedBounds !== undefined;
   const initialGeometry = useRef<{key: object; frame: NativeShellBounds} | undefined>(undefined);
   const offeredInitial = snapshot.initialPresentation;
@@ -234,7 +252,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
     controller: morph, scope: coverScope, opening: coverOpeningKey, pageOpen: listeningOpen, current: coverCurrent, subscribe: coverSubscribe} : undefined,
     [audioFence, audioArtwork, morph, coverScope, coverOpeningKey, listeningOpen, coverCurrent, coverSubscribe]);
   useListeningCoverPublication(coverPublication);
-  usePlayerMorphPublication(morph, sameAuthority(snapshot.authority, authority) && !theme.isTV ? audioFence ?? (expandedReady ? pictureFence : undefined) : undefined);
+  usePlayerMorphPublication(morph, sameAuthority(snapshot.authority, authority) && !theme.isTV ? audioFence ?? pictureFence : undefined);
   const {dockX, dockFade, dockTravelFade} = morph;
   useEffect(() => {alive.current = true; return () => {alive.current = false;};}, []);
   useEffect(() => {
@@ -269,9 +287,11 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
         || !sameFence(current.fence, source) || !Number.isFinite(x) || !Number.isFinite(y)) return;
       const next = {...bounds, x: bounds.x - x, y: bounds.y - y};
       if (navigation && navigation.getSnapshot() !== navigationState) return;
+      const measuredWindow = currentWindow.current;
       setDockMeasurement(previous => previous && sameFence(previous.fence, source)
+        && previous.window.width === measuredWindow.width && previous.window.height === measuredWindow.height
         && Object.keys(next).every(key => previous.bounds[key as keyof NativeShellBounds] === next[key as keyof NativeShellBounds])
-        ? previous : {fence: source, bounds: next});
+        ? previous : {fence: source, window: measuredWindow, bounds: next});
     });
   }, [adapter, authority, dockX, dockFade, navigation, navigationState, runtime.retirementSignal, hostLayout]);
   const measureExpandedSlot = useCallback(() => {
@@ -382,8 +402,8 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
   } : undefined;
   return <View ref={host} collapsable={false} onLayout={() => {setHostLayout(++hostLayoutNow.current); if (slot.current) onSlot(slot.current); measureExpandedSlot();}} pointerEvents="box-none" testID="native-persistent-playback" style={{position: 'absolute', inset: 0, zIndex: theme.layers.player}}>
     <Animated.View pointerEvents="box-none" style={[{position: 'absolute', inset: 0}, dockMotion]}>
-      <PlayerMorph controller={morph} fence={pictureFence} docked={docked} fullFrame={fullFrame} dockFrame={dockSlot ?? fullFrame}>
-        {context => <Surface dockBounds={pictureFence && dockSlot ? context.bounds : undefined} expandedBounds={pictureFence && expandedReady ? context.bounds : undefined} docked={context.docked} subtitlesVisible={context.subtitlesVisible} surfaceActive={!!pictureFence && context.surfaceActive}/>}
+      <PlayerMorph controller={morph} fence={pictureFence} docked={docked} fullFrame={fullFrame} dockFrame={dockSlot ?? (pictureFence ? estimatedDockFrame : undefined) ?? fullFrame}>
+        {context => <Surface dockBounds={pictureFence && (dockSlot || collapsingVideo) ? context.bounds : undefined} expandedBounds={pictureFence && expandedReady ? context.bounds : undefined} docked={context.docked || (!expandedReady && !!dockSlot)} subtitlesVisible={context.subtitlesVisible} surfaceActive={!!pictureFence && context.surfaceActive}/>}
       </PlayerMorph>
       {pictureFence && local?.expanded && !theme.isTV && expandedReady && <GestureDetector gesture={morph.gesture}>
         <View accessible={false} style={watch ? {position: 'absolute', left: fullFrame.x, top: fullFrame.y, width: fullFrame.width, height: fullFrame.height} : {position: 'absolute', inset: 0}}/>
