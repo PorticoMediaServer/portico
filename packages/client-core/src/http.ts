@@ -76,6 +76,7 @@ export type MediaItem = {
   overview?: string;
   posterUrl?: string;
   backdropUrl?: string;
+  logoUrl?: string;
   progressSeconds: number;
   available: boolean;
 };

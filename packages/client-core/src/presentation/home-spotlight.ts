@@ -38,7 +38,7 @@ export type HomeMessage = Readonly<{key:HomeContractsMessageId;params?:Readonly<
 export type HomeSpotlightModel = Readonly<{
   entry:ContentEntry; reason:HomeSpotlight['reason']; overview?:string;
   facts:Readonly<{year?:number;genres:readonly string[];runtimeSeconds?:number;seasonCount?:number}>;
-  artwork:Readonly<{backdropUrl?:string;posterUrl?:string}>;
+  artwork:Readonly<{backdropUrl?:string;posterUrl?:string;logoUrl?:string}>;
   primary?:Readonly<{target:NonNullable<ContentEntry['playback']>;entry:ContentEntry;label:HomeMessage}>;
   actions:readonly HomeMessage[];
 }>;
@@ -53,7 +53,7 @@ export function homeSpotlightModels(document:Pick<HomeDocument,'spotlight'>):rea
       : {key:resume?'next.home.resume':'next.home.play'};
     return Object.freeze({entry,reason:slide.reason,...(entry.overview?{overview:entry.overview}:{}),
       facts:Object.freeze({...(entry.year===undefined?{}:{year:entry.year}),genres:entry.genres??Object.freeze([]),...(entry.duration===undefined?{}:{runtimeSeconds:entry.duration}),...(entry.seasonCount===undefined?{}:{seasonCount:entry.seasonCount})}),
-      artwork:Object.freeze({...(entry.backdropUrl?{backdropUrl:entry.backdropUrl}:{}),...(entry.posterUrl?{posterUrl:entry.posterUrl}:{})}),
+      artwork:Object.freeze({...(entry.backdropUrl?{backdropUrl:entry.backdropUrl}:{}),...(entry.posterUrl?{posterUrl:entry.posterUrl}:{}),...(entry.logoUrl?{logoUrl:entry.logoUrl}:{})}),
       ...(target.playback&&target.available!==false&&!target.missing?{primary:Object.freeze({target:target.playback,entry:target,label:Object.freeze(label)})}:{}),
       actions:Object.freeze([{key:'next.home.myList'}] as const)});
   }));

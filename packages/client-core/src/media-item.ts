@@ -23,6 +23,7 @@ export function parseMediaItem(raw:unknown):MediaItem {
  const images=object(raw.images)?raw.images:undefined;
  item.posterUrl=images?.poster??images?.cover??images?.thumb??item.posterUrl;
  item.backdropUrl=images?.backdrop??item.backdropUrl;
+ item.logoUrl=images?.logo??item.logoUrl;
  item.overview=raw.summary??item.overview;
  const audioFacts=item.kind==='song'?parseMusicTechnicalFacts(item.audioFacts):undefined;
  if(audioFacts)item.audioFacts=audioFacts;else delete item.audioFacts;

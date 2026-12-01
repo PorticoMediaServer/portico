@@ -115,7 +115,7 @@ export function detailProjection(item: Item, scope: DetailScope): DetailProjecti
   const card = entryFromItem(item), kind = card?.kind ?? item.kind, state = item.state, plays = !item.counts;
   const media: DetailItem = {id: item.id, libraryId: item.libraryId, title: item.title, kind, progressSeconds: seconds(state.positionMs), available: item.available !== false,
     ...(item.durationMs ? {duration: seconds(item.durationMs)} : {}), ...(item.summary ? {overview: item.summary} : {}), ...(item.year ? {year: item.year} : {}), addedAt: item.addedAt || null,
-    ...(card?.posterUrl ? {posterUrl: card.posterUrl} : {}), ...(card?.backdropUrl ? {backdropUrl: card.backdropUrl} : {}), ...(card?.stillUrl ? {stillUrl: card.stillUrl} : {})};
+    ...(card?.posterUrl ? {posterUrl: card.posterUrl} : {}), ...(card?.backdropUrl ? {backdropUrl: card.backdropUrl} : {}), ...(card?.logoUrl ? {logoUrl: card.logoUrl} : {}), ...(card?.stillUrl ? {stillUrl: card.stillUrl} : {})};
   if (item.kind === 'episode' && item.root) media.episode = Object.freeze({showId: item.root.id, showTitle: item.root.title, ...(item.parent ? {seasonId: item.parent.id} : {}), ...(item.releaseDate ? {airDate: item.releaseDate} : {}),
     seasonNumber: item.parentIndex ?? null, numbering: item.dateBased ? 'date' : '', number: item.index ?? 0, localIdentityStatus: '', providerMatchStatus: '', orderingBasis: '', sourceBoundary: ''});
   if (item.kind === 'track' && item.parent) media.song = Object.freeze({albumId: item.parent.id, albumTitle: item.parent.title, albumArtist: item.root?.title ?? '', artist: item.root?.title ?? '',
