@@ -231,7 +231,8 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
   const card = (slot: (typeof visible)[number], itemTestID: string | undefined): ReactNode => {
     const {item, id, focusId, waiting, position} = slot;
     const itemSelected = itemSelection(selection, id);
-    const inputs = [renderItem, item, id, itemTestID, waiting, position, selection, itemSelected?.active, itemSelected?.selected] as const;
+    const menuOpen = (selection as {isMenuOpen?: (key: string) => boolean} | undefined)?.isMenuOpen?.(id);
+    const inputs = [renderItem, item, id, itemTestID, waiting, position, selection, itemSelected?.active, itemSelected?.selected, menuOpen] as const;
     const kept = cards.current.get(focusId);
     if (kept && kept.inputs.every((value, index) => Object.is(value, inputs[index]))) return kept.element;
     const element = renderItem(item, {id, focusId, testID: itemTestID, waiting, index: position, selection: itemSelected,
@@ -272,7 +273,7 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
         {visible.map(slot => {
           const {item, id, focusId, waiting, position} = slot;
           const itemTestID = focus ? focusTestID(focus.id, focusId) : testID ? `${testID}-item-${encodeURIComponent(focusId)}` : undefined;
-          return <MotionItem key={focusId} enter={!!seen.current && !seen.current.has(focusId)} onLayout={growItems ? measureCard : undefined}
+          return <MotionItem key={focusId} enter={!!seen.current && !seen.current.has(focusId)} exit={false} onLayout={growItems ? measureCard : undefined}
             style={{position: 'absolute', left: leading + position * stride, top, width: itemWidth, height: growItems ? undefined : itemHeight}}>
             <FocusItem focusId={focusId} testID={itemTestID} waiting={waiting}>{card(slot, itemTestID)}</FocusItem>
           </MotionItem>;

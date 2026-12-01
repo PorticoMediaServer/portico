@@ -37,9 +37,11 @@ export type TVHomeProps = {
   runtime: NativeShellRuntime; authority: ShellAuthority;
   active?: boolean; heroObscured?: boolean; railExpanded?: boolean; bottomInset?: number; onScrolledChange?: (scrolled: boolean) => void;
   holdRailDim?: (lease: Readonly<{retired: boolean}>) => void; releaseRailDim?: (lease: Readonly<{retired: boolean}>) => void;
+  /** Incremented by TVShell when returning to a retained Home from another rail destination so initial focus re-enters cleanly. */
+  entryEpoch?: number;
 };
 
-export function useTVHome({runtime, authority, active = true, heroObscured = false, railExpanded = false, bottomInset = 0, onScrolledChange, holdRailDim, releaseRailDim}: TVHomeProps) {
+export function useTVHome({runtime, authority, active = true, heroObscured = false, railExpanded = false, bottomInset = 0, onScrolledChange, holdRailDim, releaseRailDim, entryEpoch = 0}: TVHomeProps) {
   const registry = useFocusRegistry();
   const ids = useMemo(() => tvFocusIds(authority), [authority]);
   const homeCardFocusId = useCallback((item: HomeCardModel) => ids.entry(item.entry), [ids]);
@@ -99,7 +101,7 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
   }, []);
   const [activeIndex, setActiveIndex] = useState(0);
   const scrolled = useRef(false);
-  const initialEntry = useMemo(() => createInitialRegionEntry(registry, ids.spotlight), [registry, ids.spotlight]);
+  const initialEntry = useMemo(() => {void entryEpoch; return createInitialRegionEntry(registry, ids.spotlight);}, [entryEpoch, registry, ids.spotlight]);
   const rowPositions = useRef(new Map<string, {y: number; height: number}>());
   // TV: a focused row's top sits under the 520 preview hero, whichever way focus came. A row (492) never fits between that
   // and a bottom margin, so keeping it merely visible put it 96 px higher when focus arrived from below, as at the first landing.

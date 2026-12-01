@@ -4,8 +4,9 @@ import Animated, {cancelAnimation, useAnimatedStyle, useSharedValue, withTiming,
 import {useMotion} from '../useMotion';
 
 /** Yoga adopts the final geometry; only the retained visual translation animates. */
-/** `enter` fades a genuinely inserted item; cached or windowed mounts appear at once (motion.html 2.14). */
-export function MotionItem({mode = 'row', enter: animateEnter = true, style, ...props}: ViewProps & {mode?: 'row' | 'section'; enter?: boolean}) {
+/** `enter` fades a genuinely inserted item; cached or windowed mounts appear at once (motion.html 2.14).
+ * `exit` is opt-out for windowed rows where unmounting on scroll or page tear-down must not hold zombie views. */
+export function MotionItem({mode = 'row', enter: animateEnter = true, exit: animateExit = true, style, ...props}: ViewProps & {mode?: 'row' | 'section'; enter?: boolean; exit?: boolean}) {
   const motion = useMotion(), x = useSharedValue(0), y = useSharedValue(0);
   const transforms = motion.transforms;
   const shift = useMemo(() => motion.timing(mode === 'row' ? 'slow' : 'standard', 'inOut'), [mode, motion]);
@@ -33,5 +34,6 @@ export function MotionItem({mode = 'row', enter: animateEnter = true, style, ...
   }, [leave, mode, transforms, x, y]);
   useLayoutEffect(() => {if (!transforms) {cancelAnimation(x); cancelAnimation(y); x.value = 0; y.value = 0;}}, [transforms, x, y]);
   const position = useAnimatedStyle(() => ({transform: [{translateX: x.value}, {translateY: y.value}]}));
-  return <Animated.View {...props} collapsable={false} entering={animateEnter && motion.effects?.enterFades !== false ? entering : undefined} exiting={exiting} layout={layout} style={[style, position]} />;
+  const fades = motion.effects?.enterFades !== false;
+  return <Animated.View {...props} collapsable={false} entering={animateEnter && fades ? entering : undefined} exiting={animateExit && fades ? exiting : undefined} layout={transforms ? layout : undefined} style={[style, position]} />;
 }

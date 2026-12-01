@@ -81,7 +81,10 @@ function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resize
   const loaded = (event: Parameters<NonNullable<React.ComponentProps<typeof Image>['onLoad']>>[0]) => {
     if (!live.current || currentAttempt.current !== attemptIdentity) return;
     const natural = event.nativeEvent.source;
-    if (natural?.width > 0 && natural.height > 0) {setIntrinsic({width: natural.width, height: natural.height}); callbacks.current.onSize?.({width: natural.width, height: natural.height});}
+    if (natural?.width > 0 && natural.height > 0) {
+      setIntrinsic(previous => previous?.width === natural.width && previous.height === natural.height ? previous : {width: natural.width, height: natural.height});
+      callbacks.current.onSize?.({width: natural.width, height: natural.height});
+    }
     slot.loaded();
     reportedFailure.current = false;
     setDecoded(true);
@@ -90,9 +93,11 @@ function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resize
       setAdmitted(true);
       callbacks.current.onReady?.(source);
       callbacks.current.onLoad?.(source);
-      opacity.stopAnimation();
       const policy = arrivalMotion.current;
-      Animated.timing(opacity, {toValue: 1, duration: artworkArrivalDuration(policy.arrivalDurationMs, policy.standard, policy.reduced, cachedAtMount), useNativeDriver: true}).start();
+      const duration = artworkArrivalDuration(policy.arrivalDurationMs, policy.standard, policy.reduced, cachedAtMount);
+      opacity.stopAnimation();
+      if (duration <= 0) {opacity.setValue(1); return;}
+      Animated.timing(opacity, {toValue: 1, duration, useNativeDriver: true}).start();
     };
     if (arrival.current) arrival.current.ready(reveal); else reveal();
   };
@@ -120,8 +125,9 @@ function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resize
 
 /** The platform queue controls Image mounts, retries and offscreen cancellation. No I/O lives here. */
 export function Artwork({source, width, height, style, fallback, visible = true, testID, ...props}: ArtworkProps) {
+  const sizedBox = typeof width === 'number' && width > 0 && typeof height === 'number' && height > 0;
   const [box, setBox] = useState({width: width ?? 0, height: height ?? 0});
-  const onLayout = (event: LayoutChangeEvent) => {
+  const onLayout = sizedBox ? undefined : (event: LayoutChangeEvent) => {
     const next = event.nativeEvent.layout;
     setBox(previous => previous.width === next.width && previous.height === next.height ? previous : {width: next.width, height: next.height});
   };
@@ -140,8 +146,9 @@ export function MediaArt({kind, backdropFallback = false, style, width, height, 
   const theme = useTheme();
   const aspectRatio = kind === 'poster' || kind === 'book' ? 2 / 3 : kind === 'wide' || kind === 'still' ? 16 / 9 : kind === 'square' ? 1 : 3 / 4;
   const fallback = kind === 'still' && backdropFallback;
+  const resolvedHeight = height ?? (width !== undefined ? width / aspectRatio : undefined);
   return <View style={[{width, height, aspectRatio: height === undefined ? aspectRatio : undefined, overflow: 'hidden', borderRadius: theme.radii.artwork, backgroundColor: theme.colors.raised}, style]}>
-    <Artwork {...props} style={StyleSheet.absoluteFillObject} position={position ?? (kind === 'newspaper' ? {x: 0.5, y: 0} : undefined)}
+    <Artwork {...props} width={width} height={resolvedHeight} style={StyleSheet.absoluteFillObject} position={position ?? (kind === 'newspaper' ? {x: 0.5, y: 0} : undefined)}
       zoom={zoom ?? (fallback ? theme.spec.episode.fallback.cropScale : 1)}
       saturation={saturation ?? (fallback ? theme.spec.episode.fallback.saturation : 1)}
       brightness={brightness ?? (fallback ? theme.spec.episode.fallback.brightness : 1)}

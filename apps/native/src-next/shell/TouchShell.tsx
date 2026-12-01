@@ -34,6 +34,12 @@ const topRoute = (stacks: NativeShellRuntime['stacks']): NativeShellRoute | unde
 /** Pages that take the whole screen, without the tab bar. */
 const immersiveRoute = (route: NativeShellRoute | undefined) => route?.kind === 'read' || route?.kind === 'channel';
 
+type ScrolledStore = Readonly<{subscribe: (listener: () => void) => () => void; getSnapshot: () => boolean}>;
+function TouchHomeHeader({scrolledStore, ...props}: Omit<React.ComponentProps<typeof PhoneHomeHeader>, 'scrolled'> & {scrolledStore: ScrolledStore}) {
+  const scrolled = useSyncExternalStore(scrolledStore.subscribe, scrolledStore.getSnapshot, scrolledStore.getSnapshot);
+  return <PhoneHomeHeader {...props} scrolled={scrolled}/>;
+}
+
 export function TouchShell({runtime, snapshot}: {runtime: NativeShellRuntime; snapshot: NativeShellSnapshot}) {
   const initialPlayer = useInitialPlayerPagePaint();
   const listeningTabBar = useListeningTabBarPaint();
@@ -57,7 +63,18 @@ export function TouchShell({runtime, snapshot}: {runtime: NativeShellRuntime; sn
   const [remembered, setRemembered] = useState<string>(), [memoryReady, setMemoryReady] = useState(false);
   const lastOpenedLibrary = useRef<string | undefined>(undefined);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [homeScrolled, setHomeScrolled] = useState(false);
+  // Isolate Home's scrolled flag so crossing y = 0 only re-renders PhoneHomeHeader, never TouchShell/TouchStacks.
+  const homeScrolled = useRef(false);
+  const homeScrolledListeners = useRef(new Set<() => void>());
+  const setHomeScrolled = useCallback((value: boolean) => {
+    if (homeScrolled.current === value) return;
+    homeScrolled.current = value;
+    for (const listener of [...homeScrolledListeners.current]) listener();
+  }, []);
+  const homeScrolledStore = useMemo<ScrolledStore>(() => ({
+    subscribe: listener => {homeScrolledListeners.current.add(listener); return () => {homeScrolledListeners.current.delete(listener);};},
+    getSnapshot: () => homeScrolled.current,
+  }), []);
   const [sidebarExpanded, setSidebarExpanded] = useState(true);
   // tablet-play6: a page's open side panel folds the sidebar to the rail; the remembered choice stays.
   const railHeld = useRailHeld();
@@ -150,7 +167,7 @@ export function TouchShell({runtime, snapshot}: {runtime: NativeShellRuntime; sn
   // host's visible title/episode panes remain siblings in their own outlet.
   const baseHidden = snapshot.contentVisible === false || !!snapshot.mediaExpanded;
   const homePage = (active: boolean, obscured: boolean) => <HomeScreen runtime={runtime} authority={snapshot.authority} playOnHidden={!!snapshot.selectionActive || chromeHidden} active={active} heroObscured={obscured} railExpanded={false} bottomInset={homeBottom} onScrolledChange={setHomeScrolled}/>;
-  const phoneHomeHeader = <PhoneHomeHeader profile={snapshot.profile} unread={snapshot.unreadNotifications} avatarRef={avatarRef} onProfile={() => navigate({kind: 'settings'})} viewerRole={snapshot.account.viewerRole} serverAction={snapshot.account.serverAction} castControl={<PlayOnButton playOn={runtime.playOn} variant="plain"/>} activity={runtime.ownerActivity} scrolled={homeScrolled}/>;
+  const phoneHomeHeader = <TouchHomeHeader profile={snapshot.profile} unread={snapshot.unreadNotifications} avatarRef={avatarRef} onProfile={() => navigate({kind: 'settings'})} viewerRole={snapshot.account.viewerRole} serverAction={snapshot.account.serverAction} castControl={<PlayOnButton playOn={runtime.playOn} variant="plain"/>} activity={runtime.ownerActivity} scrolledStore={homeScrolledStore}/>;
   /** One shell destination inside its stack screen: a tab's first screen, a library opened
    * from Libraries, or Settings (the modal stack's transparent root over the live page). */
   // A shell page sits beside the sidebar or rail, as a pushed page does, so it is told that width (usePageWidth): without
@@ -201,7 +218,7 @@ export function TouchShell({runtime, snapshot}: {runtime: NativeShellRuntime; sn
           else if (next.kind === 'library') openLibrary(next.libraryId); else navigate(next, next.kind !== 'libraries');
         }}
         onProfile={() => setAccountOpen(true)}/>}
-      {!stacks && destination.kind === 'home' && layout.kind === 'phone' && <PhoneHomeHeader profile={snapshot.profile} unread={snapshot.unreadNotifications} avatarRef={avatarRef} onProfile={() => navigate({kind: 'settings'})} viewerRole={snapshot.account.viewerRole} serverAction={snapshot.account.serverAction} castControl={<PlayOnButton playOn={runtime.playOn} variant="plain"/>} activity={runtime.ownerActivity} scrolled={homeScrolled}/>}
+      {!stacks && destination.kind === 'home' && layout.kind === 'phone' && <TouchHomeHeader profile={snapshot.profile} unread={snapshot.unreadNotifications} avatarRef={avatarRef} onProfile={() => navigate({kind: 'settings'})} viewerRole={snapshot.account.viewerRole} serverAction={snapshot.account.serverAction} castControl={<PlayOnButton playOn={runtime.playOn} variant="plain"/>} activity={runtime.ownerActivity} scrolledStore={homeScrolledStore}/>}
       {layout.tabs && <Animated.View pointerEvents={snapshot.mediaExpanded ? 'none' : 'box-none'} accessibilityElementsHidden={snapshot.mediaExpanded}
         importantForAccessibility={snapshot.mediaExpanded ? 'no-hide-descendants' : 'auto'} onLayout={event => listeningTabBar.measure(event.nativeEvent.layout.height)}
         style={[{position: 'absolute', left: 0, right: 0, bottom: 0, height: barHeight, zIndex: theme.layers.sticky}, listeningTabBar.style]}>

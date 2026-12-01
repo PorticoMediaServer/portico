@@ -29,12 +29,16 @@ export function TVHomeRow({onLayout, children}: {onLayout: ViewProps['onLayout']
     'worklet';
     const moved = values.currentOriginY + y.value - values.targetOriginY;
     cancelAnimation(y);
-    y.value = transforms && Math.abs(Math.abs(moved) - delta) < 1 ? moved : 0;
-    y.value = withTiming(0, shift);
+    if (transforms && Math.abs(Math.abs(moved) - delta) < 1) {
+      y.value = moved;
+      y.value = withTiming(0, shift);
+    } else {
+      y.value = 0;
+    }
     return {initialValues: {originX: values.targetOriginX, originY: values.targetOriginY, width: values.targetWidth, height: values.targetHeight}, animations: {}};
   }, [delta, shift, transforms, y]);
   const position = useAnimatedStyle(() => ({transform: [{translateY: y.value}]}));
-  return <Animated.View collapsable={false} layout={layout} onLayout={onLayout} style={position}>{children}</Animated.View>;
+  return <Animated.View collapsable={false} layout={transforms ? layout : undefined} onLayout={onLayout} style={position}>{children}</Animated.View>;
 }
 
 export function TVHomeCustomize({focus, label, description, onPress, disabled}: {

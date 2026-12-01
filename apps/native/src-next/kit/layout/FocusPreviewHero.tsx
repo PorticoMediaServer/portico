@@ -5,7 +5,7 @@ import Animated, {useAnimatedStyle, useSharedValue, withTiming} from 'react-nati
 import {useTheme} from '../theme';
 import {useMotion} from '../useMotion';
 import {HeroSurface, type HeroProps} from './Hero';
-import {useFocusPreviewDebounce} from './PreviewDebounce';
+import {usePreviewDebounce} from './PreviewDebounce';
 import type {HeroCandidate} from './types';
 
 export type FocusPreviewHeroProps<T extends HeroCandidate> = Omit<HeroProps<T>, 'candidates' | 'activeIndex' | 'onIndexChange' | 'heroFocused' | 'renderActions'> & {
@@ -32,7 +32,9 @@ export function FocusPreviewHero<T extends HeroCandidate>({focusedEntry, repeati
     covered.value = withTiming(1, motion.timing('slow'));
     onReady?.(entry);
   }, [covered, motion, onReady]);
-  const settled = useFocusPreviewDebounce(focusedEntry, repeating, debounceMs);
+  // Stage the initial entry immediately so the TV hero never waits 250 ms blank on mount;
+  // subsequent D-pad focus changes still dwell for debounceMs and pause during key repeat.
+  const settled = usePreviewDebounce(focusedEntry, repeating, debounceMs);
   const staged = focusedEntry && settled?.id === focusedEntry.id ? focusedEntry : settled;
   return <View testID={testID} style={[{height: height ?? heroSpec.homeHeight.tv, position: 'relative'}, style]}>
     <Animated.View pointerEvents="none" style={[{position: 'absolute', inset: 0, backgroundColor: theme.colors.ink}, coverStyle]}/>

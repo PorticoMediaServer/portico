@@ -1,4 +1,4 @@
-import React from 'react';
+import React, {useCallback} from 'react';
 import {BrowseFrame, type BrowseHeaderProps} from '../../../kit/frames';
 import {BrowseGrid} from '../../../kit/frames/BrowseGrid';
 import {BrowseToolbar, FilteredEmpty, LibrarySwitcher} from '../../../kit/browse';
@@ -57,6 +57,20 @@ function TVCatalogue(props: LibraryProps & {
 }) {
   const {view, header, filters, notice, runtime, destination, labels, actions} = props;
   const {state, active} = view, grid = useTVLibraryGrid(props, view, view.gridId, view.toolbarId);
+  const libraryKind = state.library.kind, visible = active.visible, startSelection = grid.selection?.start;
+  const renderGridItem = useCallback((entry: Parameters<typeof nativeLibraryEntryKey>[0], cell: {focusId?: string; onFocus: () => void; onBlur: () => void; selection?: Parameters<typeof LibraryCard>[0]['selected']}, width: number, onCaptionLayout?: (height: number) => void) =>
+    <LibraryCard entry={entry} family={libraryKind} width={width} runtime={runtime} actions={actions}
+      focusId={cell.focusId} onFocus={cell.onFocus} onBlur={cell.onBlur} selected={cell.selection}
+      onSelect={cell.selection?.onEnter ?? startSelection} onCaptionLayout={onCaptionLayout} disabled={!visible}/>,
+  [actions, libraryKind, runtime, startSelection, visible]);
+  const renderNativeSlot = useCallback((entry: Parameters<typeof nativeLibraryEntryKey>[0] | undefined, cell: {index: number; focusId: string; entityId?: string; waiting: boolean; source: string; onFocus: () => void; onBlur: () => void; selection?: Parameters<typeof LibraryCard>[0]['selected']}, width: number, height: number, onCaptionLayout?: (height: number) => void) =>
+    <FocusItem focusId={cell.focusId} entityId={cell.entityId} waiting={cell.waiting}
+      cell={{index: cell.index, pending: cell.waiting, generation: cell.source}}>
+      <LibraryCard entry={entry} family={libraryKind} width={width} placeholderHeight={height} runtime={runtime} actions={actions}
+        focusId={cell.focusId} onFocus={cell.onFocus} onBlur={cell.onBlur} selected={cell.selection}
+        onSelect={cell.selection?.onEnter ?? startSelection} onCaptionLayout={onCaptionLayout} disabled={!visible}/>
+    </FocusItem>,
+  [actions, libraryKind, runtime, startSelection, visible]);
   const toolbar = <>{notice}<BrowseToolbar model={grid.model} labels={labels} onFilters={view.openFilters} filtersOpen={filters?.open}
     resultCount={grid.count} onQuickChange={destination.setQuick} onSortChange={grid.setSort} onReshuffle={grid.reshuffle}
     applied={grid.appliedChips} onRemoveFilter={grid.remove} onClearFilters={grid.clear}
@@ -74,14 +88,6 @@ function TVCatalogue(props: LibraryProps & {
         : <BrowseGrid gridRef={grid.grid} testID="library-grid" shape={grid.shape} region={grid.region} initialIndex={grid.initialIndex}
           collection={grid.collection} getKey={nativeLibraryEntryKey} selection={grid.selected}
           onVisibleRange={grid.onVisibleRange} onScrollOffset={grid.onScrollOffset} onItemFocus={grid.onItemFocus}
-          renderItem={(entry, cell, width, onCaptionLayout) => <LibraryCard entry={entry} family={state.library.kind} width={width} runtime={runtime} actions={actions}
-            focusId={cell.focusId} onFocus={cell.onFocus} onBlur={cell.onBlur} selected={cell.selection}
-            onSelect={cell.selection?.onEnter ?? grid.selection?.start} onCaptionLayout={onCaptionLayout} disabled={!active.visible}/>}
-          renderNativeSlot={(entry, cell, width, height, onCaptionLayout) => <FocusItem focusId={cell.focusId} entityId={cell.entityId} waiting={cell.waiting}
-            cell={{index: cell.index, pending: cell.waiting, generation: cell.source}}>
-            <LibraryCard entry={entry} family={state.library.kind} width={width} placeholderHeight={height} runtime={runtime} actions={actions}
-              focusId={cell.focusId} onFocus={cell.onFocus} onBlur={cell.onBlur} selected={cell.selection}
-              onSelect={cell.selection?.onEnter ?? grid.selection?.start} onCaptionLayout={onCaptionLayout} disabled={!active.visible}/>
-          </FocusItem>}/>}
+          renderItem={renderGridItem} renderNativeSlot={renderNativeSlot}/>}
     </>}/>;
 }

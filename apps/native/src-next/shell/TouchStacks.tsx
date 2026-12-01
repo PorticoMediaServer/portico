@@ -65,10 +65,19 @@ function TabStack({stack, active, port, slots, tier, background, renderShell, ro
   stack: NativeTabStack; active: boolean; port: NativeTouchStacksPort; slots: NativeStackSlots; tier: NativeStackMotionTier; background: string;
   renderShell: (page: NativeStackPage) => ReactNode; routeStyle?: (route: NativeShellRoute, content: ReactNode) => ReactNode; onResync?: () => void; shellInset: number;
 }) {
-  const presentations = stack.presentations, modalAt = presentations.findIndex(value => isModalRoot(value.route));
+  // Parked inactive tabs stay mounted to preserve native state, but skip re-rendering their entire
+  // hidden subtrees whenever the active tab scrolls or shell chrome updates.
+  const parked = useRef<{presentations: readonly NativeRoutePresentation[]; tier: NativeStackMotionTier; background: string; shellInset: number; port: NativeTouchStacksPort; slots: NativeStackSlots; tree: ReactNode} | undefined>(undefined);
+  const presentations = stack.presentations;
+  if (!active && parked.current && parked.current.presentations === presentations && parked.current.tier === tier
+    && parked.current.background === background && parked.current.shellInset === shellInset
+    && parked.current.port === port && parked.current.slots === slots) {
+    return parked.current.tree;
+  }
+  const modalAt = presentations.findIndex(value => isModalRoot(value.route));
   const base = modalAt > 0 ? presentations.slice(0, modalAt) : presentations, modal = modalAt > 0 ? presentations.slice(modalAt) : [];
   const covered = !active || modal.length > 0;
-  return <View pointerEvents={active ? 'box-none' : 'none'} style={[StyleSheet.absoluteFill, active ? null : {display: 'none'}]}>
+  const tree = <View pointerEvents={active ? 'box-none' : 'none'} style={[StyleSheet.absoluteFill, active ? null : {display: 'none'}]}>
     <FadeIn run={active} ms={nativeTabFadeMs(tier)}>
     <View pointerEvents={covered ? 'none' : 'box-none'} accessibilityElementsHidden={covered} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'} style={StyleSheet.absoluteFill}>
       <Stack id={`${stack.tab}:base`} presentations={base} modal={false} tabActive={active} active={active && !modal.length} port={port} slots={slots} tier={tier}
@@ -80,6 +89,9 @@ function TabStack({stack, active, port, slots, tier, background, renderShell, ro
     </View>}
     </FadeIn>
   </View>;
+  if (!active) parked.current = {presentations, tier, background, shellInset, port, slots, tree};
+  else parked.current = undefined;
+  return tree;
 }
 
 function Stack({id, presentations, modal, tabActive, active, port, slots, tier, background, renderShell, routeStyle, onResync, shellInset}: {

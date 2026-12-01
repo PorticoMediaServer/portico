@@ -4,7 +4,7 @@ import {defaultI18n} from '../../../packages/i18n/src';
 import {screenModule} from './helpers/screen-harness.mjs';
 
 type Node = {type: unknown; props: Record<string, any>};
-const react = {default: {Fragment: 'Fragment', createElement: (type: unknown, props: object, ...children: unknown[]): Node => ({type, props: {...props, children}})}};
+const react = {useCallback: <T,>(fn: T) => fn, default: {Fragment: 'Fragment', createElement: (type: unknown, props: object, ...children: unknown[]): Node => ({type, props: {...props, children}})}};
 const modules = {react, '../../../kit/frames': {BrowseFrame: 'BrowseFrame'},
   '../../../kit/artwork': {Artwork: 'Artwork', AmbientArt: 'AmbientArt'},
   '../../../kit/browse': {LibraryMenu: 'Menu', LibrarySwitcher: 'Switcher', BrowseToolbar: 'Toolbar', FilteredEmpty: 'FilteredEmpty'},

@@ -14,6 +14,7 @@ import {BottomSheet, SidePanel} from '../overlays';
 import {SkeletonBlock} from '../states/SkeletonBlock';
 import {useTheme} from '../theme';
 import {FrameRhythm, useFrameMetrics, type FrameMetrics} from './metrics';
+import {useFrameLoading} from './loading';
 import {PageHeader, type PageHeaderProps} from './PageHeader';
 import {PageStateFrame, type PageStateProps} from './PageStateFrame';
 import {HeroWordsTop} from '../layout/Hero';
@@ -116,6 +117,7 @@ function BrowsePage({header, hero, toolbar, grid, alphabet, filters, state, grid
   const theme = useTheme(), frame = useFrameMetrics(), insets = useSafeAreaInsets(), form = frame.form, pageInset = usePageInset();
   const docked = !!filters?.open && form === 'expanded';
   const failure = state && 'title' in state ? state : undefined, loading = !!state && !failure;
+  const {showSkeleton, arrivalStyle} = useFrameLoading(loading, form === 'tv');
   // A library's header and toolbar stay put while its grid or rows scroll under them; a plain page's title scrolls away.
   const pinned = !!header && (!!header.switcher || !!toolbar || !!grid);
   // The hero's words start a header gap under the status bar and, on a phone and an upright tablet, the wordmark bar over it.
@@ -125,21 +127,21 @@ function BrowsePage({header, hero, toolbar, grid, alphabet, filters, state, grid
   if (failure) return <View testID={testID} style={{flex: 1}}>{top}<PageStateFrame {...failure}/></View>;
   const loadingMessage = state && 'message' in state && state.message ?
     <Text accessibilityLiveRegion="polite" style={[theme.type.caption, {color: theme.colors.textSecondary, paddingHorizontal: frame.gutter}]}>{state.message}</Text> : null;
-  const rows = <FrameRhythm.Provider value><View onLayout={onRowsLayout} style={{gap: frame.rowSection, marginTop: hero ? frameSpec.hero.home.rowOffset[form] : header ? frame.headerGap : 0}}>{loading ? <>{loadingMessage}<RowsSkeleton/></> : <>
+  const rows = <FrameRhythm.Provider value><Animated.View onLayout={onRowsLayout} style={[{gap: frame.rowSection, marginTop: hero ? frameSpec.hero.home.rowOffset[form] : header ? frame.headerGap : 0}, !loading && arrivalStyle]}>{loading ? (showSkeleton ? <>{loadingMessage}<RowsSkeleton/></> : loadingMessage) : <>
     {notice ? <View style={{paddingHorizontal: frame.gutter}}>{notice}</View> : null}
     {children}
     {foot ? <BrowseFoot {...foot}/> : null}
-  </>}</View></FrameRhythm.Provider>;
+  </>}</Animated.View></FrameRhythm.Provider>;
   const body = grid || (loading && toolbar)
     ? <View style={{flex: 1, marginTop: frameSpec.browse.gridGap[form]}}>
-      {loading ? <>{loadingMessage}<GridSkeleton/></> : grid}
+      {loading ? (showSkeleton ? <>{loadingMessage}<GridSkeleton/></> : loadingMessage) : <Animated.View style={[{flex: 1}, arrivalStyle]}>{grid}</Animated.View>}
       {gridState && <View style={{position: 'absolute', inset: 0, backgroundColor: theme.colors.ink}}><PageStateFrame {...gridState}/></View>}
-      {alphabet && !loading && <View pointerEvents="box-none" style={{position: 'absolute', top: 0, bottom: frame.bottomClear, right: 0, width: frame.rightGutter, alignItems: 'center', justifyContent: 'center'}}>{alphabet}</View>}
+      {alphabet && !loading && <Animated.View pointerEvents="box-none" style={[{position: 'absolute', top: 0, bottom: frame.bottomClear, right: 0, width: frame.rightGutter, alignItems: 'center', justifyContent: 'center'}, arrivalStyle]}>{alphabet}</Animated.View>}
     </View>
-    : scroll && !loading ? <Animated.ScrollView ref={scroll.ref} testID={scroll.testID ?? (testID ? `${testID}-scroll` : undefined)} style={scroll.style} scrollEventThrottle={16}
+    : scroll ? <Animated.ScrollView ref={scroll.ref} testID={scroll.testID ?? (testID ? `${testID}-scroll` : undefined)} style={scroll.style} scrollEnabled={!loading} scrollEventThrottle={16}
       onContentSizeChange={scroll.onContentHeight && ((_width, height) => scroll.onContentHeight?.(height))}
       onScroll={scroll.onScroll as never} onScrollBeginDrag={scroll.onScrollBeginDrag} showsVerticalScrollIndicator={false}
-      refreshControl={scroll.refresh ? <RefreshControl refreshing={scroll.refresh.refreshing} tintColor={theme.colors.text} onRefresh={scroll.refresh.onRefresh}/> : undefined}
+      refreshControl={!loading && scroll.refresh ? <RefreshControl refreshing={scroll.refresh.refreshing} tintColor={theme.colors.text} onRefresh={scroll.refresh.onRefresh}/> : undefined}
       contentContainerStyle={{paddingBottom: form === 'phone' ? frame.bottomClear + (scroll.bottomInset ?? 0) : Math.max(frame.bottomClear, frameSpec.rhythm.bottomClear[form] + (scroll.bottomInset ?? 0))}}>{!pinned && top}{rows}</Animated.ScrollView>
     : scroller && !loading ? scroller(<>{!pinned && top}{rows}</>, {paddingBottom: frame.bottomClear})
     : <ScrollView style={{flex: 1}} scrollEnabled={!loading} contentContainerStyle={{paddingBottom: frame.bottomClear}}>{!pinned && top}{rows}</ScrollView>;

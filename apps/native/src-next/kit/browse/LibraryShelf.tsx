@@ -20,9 +20,10 @@ export function LibraryShelf<T>({title, items, shape, getKey, onVisibleRange, on
   const [measuredCaption, setMeasuredCaption] = React.useState(0);
   const onCaptionLayout = React.useCallback((height: number) => setMeasuredCaption(previous => Math.max(previous, height)), []);
   const caption = Math.max(cardCaptionHeight(theme, 2), measuredCaption);
+  const renderShelfItem = React.useCallback((item: T, context: LayoutItemContext) => renderItem(item, context, width, onCaptionLayout), [onCaptionLayout, renderItem, width]);
   return <Row title={title} items={items} selection={noSelection} itemWidth={width} itemHeight={width / card.aspect[shape] + caption} captionHeight={caption}
     getKey={getKey} focus={focus} onVisibleRange={onVisibleRange} onSeeAll={onSeeAll}
-    renderItem={(item, context) => renderItem(item, context, width, onCaptionLayout)}/>;
+    renderItem={renderShelfItem}/>;
 }
 
 export function useLibraryMixAnchor(scroll: AnimatedRef<Animated.ScrollView>, enabled: boolean) {

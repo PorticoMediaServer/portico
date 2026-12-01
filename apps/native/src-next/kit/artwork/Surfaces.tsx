@@ -164,8 +164,14 @@ export function AmbientArt({source, sources, foreground, palette, treatment = 'h
   const defaultPalette = {first: theme.colors.accentDeep, second: theme.colors.generatedGreen};
   // ambient-v1 is already blurred by the server. Android TV never runs a live blur filter.
   const allowLiveBlur = !theme.isTV;
+  const fgFraction = foregroundFraction !== undefined ? foregroundFraction : phone ? 1 : foregroundWidth;
+  const sharpWidth = width !== undefined && !(phoneTitle || pageWash) ? width * fgFraction : width;
+  const washWidthFactor = person ? 1.4 : music ? 1.5 : wash && list.length > 1 ? 0.7 : cover ? 1.3 : 1.24;
+  const washHeightFactor = person ? 1.4 : music ? 1.5 : cover ? 1.6 : wash ? 1.3 : 1.24;
+  const washWidth = width !== undefined ? width * washWidthFactor : undefined;
+  const washHeight = height !== undefined ? height * washHeightFactor : undefined;
   const sharp = <Reanimated.View style={[StyleSheet.absoluteFillObject, foregroundStyle]}>
-    <Artwork source={foreground} visible={visible} priority={priority} arrivalDurationMs={arrivalDurationMs} position={position ?? (desktop && treatment === 'title' ? {x: 0.3, y: 0.25} : {x: phone ? 0.38 : 0.5, y: 0.3})}
+    <Artwork source={foreground} width={sharpWidth} height={height} style={StyleSheet.absoluteFillObject} visible={visible} priority={priority} arrivalDurationMs={arrivalDurationMs} position={position ?? (desktop && treatment === 'title' ? {x: 0.3, y: 0.25} : {x: phone ? 0.38 : 0.5, y: 0.3})}
       onReady={onReady} onError={onError} onStatusChange={onStatusChange}/>
   </Reanimated.View>;
   const fallback = <>
@@ -183,7 +189,7 @@ export function AmbientArt({source, sources, foreground, palette, treatment = 'h
       height: person ? '140%' : music ? '150%' : cover ? '160%' : wash ? '130%' : '124%',
       opacity: index === 1 && wash ? 0.34 : alpha,
     }]}>
-      <Artwork source={ambient} visible={visible} sized priority={priority} arrivalDurationMs={arrivalDurationMs} onReady={decoded => {
+      <Artwork source={ambient} width={washWidth} height={washHeight} style={StyleSheet.absoluteFillObject} visible={visible} sized priority={priority} arrivalDurationMs={arrivalDurationMs} onReady={decoded => {
         if (index === 0) {
           fallbackOpacity.stopAnimation();
           Animated.timing(fallbackOpacity, {toValue: 0, duration: artworkArrivalDuration(arrivalDurationMs, theme.motion.standard, reduce, false), useNativeDriver: true}).start();

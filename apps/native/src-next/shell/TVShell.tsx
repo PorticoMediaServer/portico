@@ -20,6 +20,8 @@ import {NativePlaybackLayer} from './NativePlaybackLayer';
 import {ShellUnreachableLine} from './UnreachableLine';
 
 const noNavigation = () => () => {};
+const fullFlex = {flex: 1} as const;
+const hiddenHomeStyle = {position: 'absolute', inset: 0, display: 'none'} as const;
 
 export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snapshot: NativeShellSnapshot}) {
   const theme = useTheme(), motion = useMotion(), dimensions = useWindowDimensions();
@@ -106,7 +108,13 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   const [railDim, setRailDim] = useState<Readonly<{retired: boolean}>>();
   const holdRailDim = useCallback((lease: Readonly<{retired: boolean}>) => setRailDim(lease), []);
   const releaseRailDim = useCallback((lease: Readonly<{retired: boolean}>) => setRailDim(current => current === lease ? undefined : current), []);
-  const [homeScrolled, setHomeScrolled] = useState(false);
+  const homeScrolled = useRef(false);
+  const homeScrolledListeners = useRef(new Set<() => void>());
+  const onHomeScrolledChange = useCallback((value: boolean) => {
+    if (homeScrolled.current === value) return;
+    homeScrolled.current = value;
+    for (const listener of [...homeScrolledListeners.current]) listener();
+  }, []);
   const homeStartNow = useCallback(() => {
     const document = runtime.home.getSnapshot().document, mixes = runtime.mixes?.getSnapshot();
     return resolveTVHomeStart(registry, homeStartModel(document, snapshot.authority, {
@@ -124,7 +132,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
         && snapshot.contentVisible !== false) {
         const start = homeStartNow();
         homeStart = canYieldTVHomeMenu(start, focused, {home: true, visible: snapshot.homeVisible, obscured: snapshot.homeObscured,
-          expanded: snapshot.mediaExpanded, listening: tvListeningPresent, scrolled: homeScrolled, account: accountOpen,
+          expanded: snapshot.mediaExpanded, listening: tvListeningPresent, scrolled: homeScrolled.current, account: accountOpen,
           rail: railExpanded || focused?.regionId === ids.rail, chromeHidden, contentVisible: true,
           // The existing return lease is reactive and lasts through actual overlay exit.
           // Keyboard/overlay Menu-capture leases retain their independent precedence.
@@ -133,7 +141,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
       if (previous && previous.regionId === focused?.regionId && previous.childId === focused?.childId && previous.homeStart === homeStart) return previous;
       return previous = {regionId: focused?.regionId, childId: focused?.childId, homeStart};
     };
-  }, [accountOpen, chromeHidden, homeScrolled, homeStartNow, ids.rail, railExpanded, registry, runtime, snapshot, tvListeningPresent]);
+  }, [accountOpen, chromeHidden, homeStartNow, ids.rail, railExpanded, registry, runtime, snapshot, tvListeningPresent]);
   // DS-427 (4 Nov amendment): a page that changed while a TV page `Modal` covered it (a profile switch, a route or
   // the player opened under it) opens on its own entry once the Modal goes, not the old page's element. Asked when
   // the Modal's hold ends, before this shell uncovers its layers: Home's declared start (#636), else the top layer's
@@ -153,11 +161,15 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   useEffect(() => provideTVPage({identity: () => pageIdentity.current, enter: () => enterPage.current()}), []);
   const subscribeFocus = useCallback((listener: () => void) => {
     let previous = getFocusSnapshot();
-    return registry.subscribe(() => {
+    const check = () => {
       const next = getFocusSnapshot();
       if (next === previous) return;
       previous = next; listener();
-    });
+    };
+    const offRegistry = registry.subscribe(check);
+    const scrolledSet = homeScrolledListeners.current;
+    scrolledSet.add(check);
+    return () => {offRegistry(); scrolledSet.delete(check);};
   }, [getFocusSnapshot, registry]);
   // Exact page focus still updates the rail opener; unrelated host/config changes do not render
   // the entire shell. Menu yield remains reactive to actual start readiness and retained overlays.
@@ -247,11 +259,21 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   const closedScrim = useAnimatedStyle(() => ({opacity: 1 - opened.value}));
   // On TV the page is covered whenever another layer is on top (the stack's one answer).
   const baseHidden = topLayer !== 'page';
+  // Keep TV Home mounted across rail switches so returning to Home avoids full subtree remount,
+  // re-measurement cascades, and hero decode/fade pop-in; increment entryEpoch on rail return.
+  const onHome = destination.kind === 'home';
+  const [homeVisit, setHomeVisit] = useState({onHome, epoch: 0});
+  if (homeVisit.onHome !== onHome) setHomeVisit({onHome, epoch: onHome ? homeVisit.epoch + 1 : homeVisit.epoch});
   const basePage = <>
-    {destination.kind === 'home' ? <HomeScreen runtime={runtime} authority={snapshot.authority} playOnHidden={!!snapshot.selectionActive || chromeHidden} active={!snapshot.mediaExpanded && snapshot.homeVisible} heroObscured={snapshot.homeObscured} railExpanded={railExpanded} bottomInset={0} onScrolledChange={setHomeScrolled} holdRailDim={holdRailDim} releaseRailDim={releaseRailDim}/>
-      : <View style={{flex: 1}}>
-        {runtime.renderDestination(destination, openLibrary)}
-      </View>}
+    <View pointerEvents={onHome ? 'auto' : 'none'} accessibilityElementsHidden={!onHome} importantForAccessibility={onHome ? 'auto' : 'no-hide-descendants'}
+      style={onHome ? fullFlex : hiddenHomeStyle}>
+      <CoveredLayer covered={!onHome} style={fullFlex}>
+        <HomeScreen runtime={runtime} authority={snapshot.authority} playOnHidden={!!snapshot.selectionActive || chromeHidden} active={onHome && !snapshot.mediaExpanded && snapshot.homeVisible} heroObscured={snapshot.homeObscured} railExpanded={railExpanded} bottomInset={0} onScrolledChange={onHomeScrolledChange} holdRailDim={holdRailDim} releaseRailDim={releaseRailDim} entryEpoch={homeVisit.epoch}/>
+      </CoveredLayer>
+    </View>
+    {!onHome && <View style={fullFlex}>
+      {runtime.renderDestination(destination, openLibrary)}
+    </View>}
   </>;
   const tvRail = <TVRail authority={snapshot.authority} returnTo={currentPageFocus} libraries={snapshot.libraries} hasLiveTV={snapshot.hasLiveTV} destination={snapshot.railDestination ?? destination} profile={snapshot.profile} unread={snapshot.unreadNotifications} dimmed={destination.kind === 'home' && snapshot.homeVisible && !snapshot.mediaExpanded && !!railDim && !railDim.retired} onNavigate={next => {
     if (snapshot.contentVisible !== false && sameDestination(next, destination)) {expanded(false); runtime.scrollToTop(destination); return;}

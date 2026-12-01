@@ -1,4 +1,4 @@
-import React, {useEffect, useRef, useSyncExternalStore} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useSyncExternalStore} from 'react';
 import {Text, View} from 'react-native';
 import {serverNow} from '../../../../../packages/client-core/src/server-clock';
 import {defaultI18n} from '../../../../../packages/i18n/src';
@@ -95,11 +95,14 @@ export function HomeCard({runtime, row, entry, rank, context, width, rowIndex, v
   const play = offers.playable && target?.playback ? () => {homeActionDiagnostics.action('home-card', 'primary-play'); if (current()) runtime.actions.play(entry, target.playback!);} : undefined;
   const actions = play && (theme.isTV || row.kind === 'continue') ? {primaryAction: 'play' as const, onPlay: play, onNavigate: navigate}
     : {primaryAction: 'navigate' as const, onNavigate: navigate, ...(play ? {onPlay: play} : {})};
+  const rowSelection = runtime.selection(row.id);
+  const menuOpen = rowSelection.isMenuOpen?.(entry.id);
   const props: CardProps = {...cardText, ...actions, width, visible, onFocus: context.onFocus, onBlur: context.onBlur, selection: context.selection, preferredFocus: preferred, testID: context.testID,
     ...(cardType ? {titleTextStyle: cardType.title, captionTextStyle: cardType.caption, titleMargin: cardType.titleMargin} : {}),
-    menuAnchorRef: anchor, moreExpanded: runtime.selection(row.id).isMenuOpen?.(entry.id),
-    accessibilityState: {expanded: !!runtime.selection(row.id).isMenuOpen?.(entry.id)},
+    menuAnchorRef: anchor, moreExpanded: menuOpen,
+    accessibilityState: {expanded: !!menuOpen},
     onMore: () => {if (current()) runtime.actions.more(entry, row.id, anchor);}};
+  const placement = useMemo(() => ({row: rowIndex + 1, column: context.index, group: row.id}), [rowIndex, context.index, row.id]);
   const art = runtime.artwork(row.artworkShape === 'landscape' ? entry.backdropUrl ?? entry.posterUrl : entry.posterUrl);
   if (row.id === 'continue_books') {
     // Continue your books (Q24): the Read lane's resume card. A book, comic or magazine opens
@@ -112,12 +115,12 @@ export function HomeCard({runtime, row, entry, rank, context, width, rowIndex, v
       visible, onFocus: context.onFocus, onBlur: context.onBlur, selection: context.selection, testID: context.testID, artwork: art,
       primaryAction: 'navigate' as const, onNavigate: !facts.reading && play ? play : navigate,
       // A book, comic or magazine to read has no Home menu (client-core homeEntrySelection), so its card offers no ⋯ or hold.
-      menuAnchorRef: anchor, moreExpanded: runtime.selection(row.id).isMenuOpen?.(entry.id), onMore: facts.reading ? undefined : () => {if (current()) runtime.actions.more(entry, row.id, anchor);},
+      menuAnchorRef: anchor, moreExpanded: menuOpen, onMore: facts.reading ? undefined : () => {if (current()) runtime.actions.more(entry, row.id, anchor);},
       artworkFallback: generatedPoster(entry.title, width)};
     return facts.reading ? <ReadResumeCard {...card} kind={facts.shape === 'magazine' ? 'periodical' : facts.shape === 'newspaper' ? 'newspaper' : 'book'}/> : <ResumeCard {...card}/>;
   }
   // BOOT-014: Home card art fades in over the approved 240 ms.
-  return <ArtworkPlacementContext.Provider value={{row: rowIndex + 1, column: context.index, group: row.id}}><ArtworkArrivalContext.Provider value={240}>
+  return <ArtworkPlacementContext.Provider value={placement}><ArtworkArrivalContext.Provider value={240}>
     {rank ? <RankedCard {...props} rank={rank} artwork={art} isNew={entry.new} watched={entry.watched}/>
       : row.artworkShape === 'landscape' ? <WideCard {...props} artwork={art} progress={cardText.progress} watched={entry.watched}/>
       : row.artworkShape === 'square' ? <SquareCard {...props} artwork={art} progress={cardText.progress} watched={entry.watched} isNew={entry.new}/>
@@ -148,6 +151,9 @@ export function HomeLiveRow({row, runtime, visible, itemWidth, onRange, onVisibl
   const theme = useTheme(), live = row.live!, labels = {t: runtime.text.t, has: defaultI18n.has}, medium = theme.platform === 'tablet' && !theme.isTV, mediumGutter = tabletMedium ? homeRowsSpec.medium.gutter.uprightTablet : homeRowsSpec.medium.gutter.other;
   // Projection time, expiry and server-issued marks define the bounded row. No lineup scan.
   const observed = Date.parse(live.observedAt);
+  const renderLiveCard = useCallback((item: HomeChannel, context: LayoutItemContext) =>
+    <HomeChannelCard rowId={row.id} item={item} context={context} runtime={runtime} current={current} visible={visible} observed={observed} width={itemWidth}/>,
+  [current, itemWidth, observed, row.id, runtime, visible]);
   if (serverNow() >= Date.parse(live.expiresAt)) return null;
   // The drawn live row carries its server-authored sub-line ("Synthetic Live TV").
   const subtitle = serverTextLabel(labels, row.subtitleText);
@@ -160,7 +166,7 @@ export function HomeLiveRow({row, runtime, visible, itemWidth, onRange, onVisibl
     itemWidth={itemWidth} itemHeight={theme.isTV ? 225 : theme.layoutMode === 'desktop' ? theme.spec.card.live.height.web : theme.spec.card.live.height.phone} selection={runtime.selection(row.id)} onVisibleRange={onRange} onVisibleKeys={onVisibleKeys} onItemFocus={onItemFocus}
     gutter={medium ? mediumGutter : undefined} rightGutter={medium ? mediumGutter : undefined} gap={medium ? homeRowsSpec.medium.gap : undefined} headingStyle={medium ? headingStyle : undefined}
     onSeeAll={row.seeAll ? () => {if (current()) runtime.actions.seeAll(row.seeAll!, title);} : undefined}
-    renderItem={(item: HomeChannel, context) => <HomeChannelCard rowId={row.id} item={item} context={context} runtime={runtime} current={current} visible={visible} observed={observed} width={itemWidth}/>}/>;
+    renderItem={renderLiveCard}/>;
 }
 
 export function HomeChannelCard({rowId, item, context, runtime, current, visible, observed, width}: {rowId: string; item: HomeChannel; context: LayoutItemContext; runtime: NativeShellRuntime; current: () => boolean; visible: boolean; observed: number; width: number}) {
