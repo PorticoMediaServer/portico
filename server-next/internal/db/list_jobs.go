@@ -19,7 +19,7 @@ func (d *DB) AddJobToList(ctx context.Context, v Viewer, list string, items []st
 			for next < len(items) && written < 300 {
 				id := items[next]
 				key := "list-view:" + job.PublicID + ":" + id
-				before, err := createdBefore(e.tx, v.UserID, key, key)
+				before, err := createdBefore(e.tx, v.UserID, 0, key, key)
 				if err != nil {
 					return err
 				}
@@ -42,8 +42,8 @@ func (d *DB) AddJobToList(ctx context.Context, v Viewer, list string, items []st
 					default:
 						// Ordinary creating requests prune old keys; a job need not run that
 						// sweep once for every title it adds.
-						_, err := e.tx.Exec(`INSERT INTO idempotency_keys (user_id, key, request_hash, created_ref, created_at)
-							VALUES (?, ?, ?, ?, ?)`, v.UserID, key, key, fmt.Sprintf("%d %d", n, already), now.UnixMilli())
+						_, err := e.tx.Exec(`INSERT INTO idempotency_keys (user_id, profile_id, key, request_hash, created_ref, created_at)
+							VALUES (?, 0, ?, ?, ?, ?)`, v.UserID, key, key, fmt.Sprintf("%d %d", n, already), now.UnixMilli())
 						if err != nil {
 							return err
 						}

@@ -271,14 +271,14 @@ func (s *Server) playbackOptions(r *http.Request, _ None) (PlaybackOptions, erro
 // startPlayback answers 201 with the session, 200 for a start that was sent before, or 202
 // with retryAfterMs while the stream gets ready: the app then sends the same request again.
 func (s *Server) startPlayback(r *http.Request, req PlaybackStart) (PlaybackSession, error) {
-	key := r.Header.Get("Idempotency-Key")
-	if len(key) > 128 {
-		return PlaybackSession{}, ErrInvalid("The Idempotency-Key is at most 128 characters.")
+	key, err := idempotencyKey(r)
+	if err != nil {
+		return PlaybackSession{}, err
 	}
 	if key == "" {
 		key = db.NewID("once") // a start sent without a key is never taken for a repeat
 	}
-	hash := requestHash(req) // of the request as sent: joining a channel fills in its title below
+	hash := requestHashFor(r, req) // of the request as sent: joining a channel fills in its title below
 	var channel *playback.LibraryChannelLink
 	if req.Channel != "" {
 		if req.ItemID != "" || req.Queue != nil {
@@ -349,7 +349,6 @@ func (s *Server) startPlayback(r *http.Request, req PlaybackStart) (PlaybackSess
 	if req.Audio != nil {
 		in.Ask.Audio = &req.Audio.TrackID
 	}
-	var err error
 	if in.Ask.Subtitle, in.Ask.SubtitleDelivery, err = subtitleAsk(req.Subtitles); err != nil {
 		return PlaybackSession{}, err
 	}

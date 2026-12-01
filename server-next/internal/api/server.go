@@ -456,6 +456,23 @@ func Handle[Req, Resp any](s *Server, pattern string, access Access, fn func(r *
 // Returning 0 leaves the status alone.
 type replier interface{ reply(h http.Header) int }
 
+// ReturnsETag reports whether responses of type t emit an ETag header via replier.
+func ReturnsETag(t reflect.Type) bool {
+	if t == nil {
+		return false
+	}
+	v := reflect.New(t)
+	if f := v.Elem().FieldByName("Revision"); f.IsValid() && f.CanSet() && f.Kind() == reflect.String {
+		f.SetString("1")
+	}
+	if rep, ok := v.Elem().Interface().(replier); ok {
+		h := http.Header{}
+		rep.reply(h)
+		return h.Get("ETag") != ""
+	}
+	return false
+}
+
 // JSON is a value this server passes through as it is: a device's capability document, or
 // facts the media engine writes for the player. The contract calls it unknown.
 type JSON = json.RawMessage

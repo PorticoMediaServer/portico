@@ -53,10 +53,11 @@ func (j *Job) dest() []any {
 
 // NewJob is a piece of work being asked for.
 type NewJob struct {
-	Kind    string
-	Target  string
-	Payload string
-	OwnerID int64
+	Kind      string
+	Target    string
+	Payload   string
+	OwnerID   int64
+	ProfileID int64
 	// IdempotencyKey and RequestHash, when a request came with a key: the same request sent
 	// again answers with the job the first one started, and starts nothing.
 	IdempotencyKey string
@@ -68,7 +69,7 @@ type NewJob struct {
 func (d *DB) StartJob(ctx context.Context, n NewJob) (Job, error) {
 	var job Job
 	err := d.write(ctx, User, func(tx *sql.Tx) error {
-		before, err := createdBefore(tx, n.OwnerID, n.IdempotencyKey, n.RequestHash)
+		before, err := createdBefore(tx, n.OwnerID, n.ProfileID, n.IdempotencyKey, n.RequestHash)
 		if err != nil {
 			return err
 		}
@@ -98,7 +99,7 @@ func (d *DB) StartJob(ctx context.Context, n NewJob) (Job, error) {
 		if before != "" || n.OwnerID == 0 {
 			return nil
 		}
-		return rememberCreated(tx, n.OwnerID, n.IdempotencyKey, n.RequestHash, job.PublicID, now)
+		return rememberCreated(tx, n.OwnerID, n.ProfileID, n.IdempotencyKey, n.RequestHash, job.PublicID, now)
 	})
 	return job, err
 }

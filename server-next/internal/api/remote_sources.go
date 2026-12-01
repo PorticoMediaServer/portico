@@ -376,9 +376,9 @@ func (s *Server) createRemoteSource(r *http.Request, req RemoteSourceCreate) (Re
 			return RemoteSource{}, err
 		}
 	}
-	key := r.Header.Get("Idempotency-Key")
-	if len(key) > 128 {
-		return RemoteSource{}, ErrInvalid("The Idempotency-Key is at most 128 characters.")
+	key, err := idempotencyKey(r)
+	if err != nil {
+		return RemoteSource{}, err
 	}
 	if err := s.testSource(ctx, req.Kind, c, &secret); err != nil {
 		return RemoteSource{}, err
@@ -406,8 +406,9 @@ func (s *Server) createRemoteSource(r *http.Request, req RemoteSourceCreate) (Re
 		d.ServiceAccountKey, d.RedirectedURL = "", ""
 		hashed.Drive = &d
 	}
-	row, err := s.db.CreateRemoteSource(ctx, publicID, db.NewRemoteSource{UserID: CallerFrom(ctx).UserID, Kind: req.Kind, Name: req.Name,
-		Config: string(config), Secret: sealed, IdempotencyKey: key, RequestID: requestHash(hashed), Now: s.now()})
+	caller := CallerFrom(ctx)
+	row, err := s.db.CreateRemoteSource(ctx, publicID, db.NewRemoteSource{UserID: caller.UserID, ProfileID: caller.ProfileID, Kind: req.Kind, Name: req.Name,
+		Config: string(config), Secret: sealed, IdempotencyKey: key, RequestID: requestHashFor(r, hashed), Now: s.now()})
 	if errors.Is(err, db.ErrKeyReused) {
 		return RemoteSource{}, errKeyReused()
 	}

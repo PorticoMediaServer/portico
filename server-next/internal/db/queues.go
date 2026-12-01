@@ -312,7 +312,7 @@ func (d *DB) CreateQueue(ctx context.Context, n NewQueue) (Queue, error) {
 	}
 	publicID := NewID("que")
 	err := d.write(ctx, User, func(tx *sql.Tx) error {
-		ref, err := createdBefore(tx, n.Viewer.UserID, n.IdempotencyKey, n.RequestHash)
+		ref, err := createdBefore(tx, n.Viewer.UserID, n.Viewer.ProfileID, n.IdempotencyKey, n.RequestHash)
 		if err != nil {
 			return err
 		}
@@ -377,7 +377,7 @@ func insertQueue(tx *sql.Tx, n NewQueue, publicID string) error {
 	if _, err := tx.Exec(`UPDATE play_queues SET current_entry_id = ? WHERE id = ?`, current, queueID); err != nil {
 		return err
 	}
-	return rememberCreated(tx, n.Viewer.UserID, n.IdempotencyKey, n.RequestHash, publicID, n.Now)
+	return rememberCreated(tx, n.Viewer.UserID, n.Viewer.ProfileID, n.IdempotencyKey, n.RequestHash, publicID, n.Now)
 }
 
 // queueEdit is one change to a queue, run inside the transaction that checks the revision.
@@ -786,7 +786,7 @@ func (d *DB) SaveQueueAsPlaylist(ctx context.Context, v Viewer, publicID, name, 
 		if err != nil {
 			return err
 		}
-		if listID, err = createdBefore(tx, v.UserID, key, requestHash); err != nil {
+		if listID, err = createdBefore(tx, v.UserID, v.ProfileID, key, requestHash); err != nil {
 			return err
 		}
 		if listID != "" {
@@ -817,7 +817,7 @@ func (d *DB) SaveQueueAsPlaylist(ctx context.Context, v Viewer, publicID, name, 
 		if err := appendChange(tx, Change{At: at, Topic: TopicList, Op: OpCreated, RefID: list, ProfileID: v.ProfileID}); err != nil {
 			return err
 		}
-		return rememberCreated(tx, v.UserID, key, requestHash, listID, now)
+		return rememberCreated(tx, v.UserID, v.ProfileID, key, requestHash, listID, now)
 	})
 	return listID, entries, err
 }

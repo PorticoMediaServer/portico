@@ -55,12 +55,12 @@ func (s *Server) startJob(r *http.Request, req JobStart) (Job, error) {
 	case kind.Access == jobs.AnyProfile && c.ProfileID == 0:
 		return Job{}, ErrConflict("profile_selection_required", "Choose a profile to continue.")
 	}
-	key := r.Header.Get("Idempotency-Key")
-	if len(key) > 128 {
-		return Job{}, ErrInvalid("The Idempotency-Key is at most 128 characters.")
+	key, err := idempotencyKey(r)
+	if err != nil {
+		return Job{}, err
 	}
 	job, err := s.jobs.Start(r.Context(), req.Kind, jobs.Request{Target: jobs.Target(req.Target), Params: json.RawMessage(req.Params),
-		UserID: c.UserID, ProfileID: c.ProfileID, IdempotencyKey: key})
+		UserID: c.UserID, ProfileID: c.ProfileID, IdempotencyKey: key, IdempotencyProfileID: c.ProfileID, RequestHash: requestHashFor(r, req)})
 	if err != nil {
 		return Job{}, libraryError(err)
 	}

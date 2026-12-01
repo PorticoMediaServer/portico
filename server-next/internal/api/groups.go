@@ -331,7 +331,7 @@ func (s *Server) createGroup(r *http.Request, req GroupCreate) (Room, error) {
 	if err != nil {
 		return Room{}, err
 	}
-	g, created, err := s.groups.Create(m, name, req.Control, key, requestHash(req))
+	g, created, err := s.groups.Create(m, name, req.Control, key, requestHashFor(r, req))
 	if err == nil {
 		err = s.stillAllowed(r, g.ID)
 	}

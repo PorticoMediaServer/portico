@@ -188,13 +188,18 @@ func (s *Server) createReport(r *http.Request, req ReportCreate) (ProblemReport,
 	if err != nil {
 		return ProblemReport{}, err
 	}
+	v := viewer(r)
+	reqHash := requestHashFor(r, req)
 	// Checked before the log is written: a profile past its day's reports writes nothing.
-	repeat, err := s.db.CreatedBefore(r.Context(), viewer(r).UserID, key, requestHash(req))
-	if err != nil && !errors.Is(err, db.ErrKeyReused) {
+	repeat, err := s.db.CreatedBefore(r.Context(), v.UserID, v.ProfileID, key, reqHash)
+	if errors.Is(err, db.ErrKeyReused) {
+		return ProblemReport{}, errKeyReused()
+	}
+	if err != nil {
 		return ProblemReport{}, err
 	}
 	if repeat == "" {
-		if today, err := s.db.ReportsToday(r.Context(), viewer(r), s.now()); err != nil {
+		if today, err := s.db.ReportsToday(r.Context(), v, s.now()); err != nil {
 			return ProblemReport{}, err
 		} else if today >= db.ReportsPerDay {
 			return ProblemReport{}, errTooManyReports()
@@ -216,8 +221,8 @@ func (s *Server) createReport(r *http.Request, req ReportCreate) (ProblemReport,
 			return ProblemReport{}, err
 		}
 	}
-	report, err := s.db.CreateReport(r.Context(), db.NewReport{Viewer: viewer(r), SignInID: CallerFrom(r.Context()).SessionID, Kind: req.Kind, Message: req.Message,
-		Context: string(req.Context), LogHash: hash, IdempotencyKey: key, RequestHash: requestHash(req), Now: s.now()})
+	report, err := s.db.CreateReport(r.Context(), db.NewReport{Viewer: v, SignInID: CallerFrom(r.Context()).SessionID, Kind: req.Kind, Message: req.Message,
+		Context: string(req.Context), LogHash: hash, IdempotencyKey: key, RequestHash: reqHash, Now: s.now()})
 	switch {
 	case errors.Is(err, db.ErrKeyReused):
 		return ProblemReport{}, errKeyReused()

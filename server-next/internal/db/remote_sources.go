@@ -27,6 +27,7 @@ type RemoteSource struct {
 // NewRemoteSource is a source to add, with its secret already sealed.
 type NewRemoteSource struct {
 	UserID                    int64
+	ProfileID                 int64
 	Kind, Name, Config        string
 	Secret                    []byte
 	IdempotencyKey, RequestID string
@@ -91,7 +92,7 @@ func (d *DB) RemoteSourceSecret(ctx context.Context, id int64) ([]byte, int64, e
 func (d *DB) CreateRemoteSource(ctx context.Context, publicID string, n NewRemoteSource) (RemoteSource, error) {
 	var created string
 	err := d.write(ctx, User, func(tx *sql.Tx) error {
-		before, err := createdBefore(tx, n.UserID, n.IdempotencyKey, n.RequestID)
+		before, err := createdBefore(tx, n.UserID, n.ProfileID, n.IdempotencyKey, n.RequestID)
 		if err != nil || before != "" {
 			created = before
 			return err
@@ -102,7 +103,7 @@ func (d *DB) CreateRemoteSource(ctx context.Context, publicID string, n NewRemot
 			return err
 		}
 		created = publicID
-		return rememberCreated(tx, n.UserID, n.IdempotencyKey, n.RequestID, publicID, n.Now)
+		return rememberCreated(tx, n.UserID, n.ProfileID, n.IdempotencyKey, n.RequestID, publicID, n.Now)
 	})
 	if err != nil {
 		return RemoteSource{}, err

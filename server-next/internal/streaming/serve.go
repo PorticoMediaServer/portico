@@ -3,6 +3,8 @@ package streaming
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -192,8 +194,17 @@ func mediaError(w http.ResponseWriter, err error) {
 }
 
 func writeMediaError(w http.ResponseWriter, status int, code, message string, retry bool) {
+	requestID := w.Header().Get("X-Request-Id")
+	if requestID == "" {
+		var b [10]byte
+		_, _ = rand.Read(b[:])
+		requestID = "req_" + hex.EncodeToString(b[:])
+		w.Header().Set("X-Request-Id", requestID)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message": message, "retry": retry}})
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+		"code": code, "message": message, "retry": retry, "requestId": requestID,
+	}})
 }

@@ -234,15 +234,14 @@ func listShape(l db.List) List {
 // listIfMatch reads the revision an edit was made on, or 0 when the edit names none. Adding
 // from a title's page names none: an addition at the end cannot land in the wrong place.
 func listIfMatch(r *http.Request) (int64, error) {
-	header := strings.Trim(strings.TrimPrefix(r.Header.Get("If-Match"), "W/"), `"`)
-	if header == "" || header == "*" {
+	rev, present, wildcard, err := parseIfMatchTag(r.Header.Get("If-Match"))
+	if !present || wildcard {
 		return 0, nil
 	}
-	revision, err := strconv.ParseInt(header, 10, 64)
-	if err != nil || revision <= 0 {
+	if err != nil || rev <= 0 {
 		return 0, listError(db.ErrStale)
 	}
-	return revision, nil
+	return rev, nil
 }
 
 // checkName checks a list's name and description: a name of 1 to 200 characters and a
@@ -341,7 +340,7 @@ func (s *Server) createList(r *http.Request, req ListCreate) (ListCreated, error
 		return ListCreated{}, err
 	}
 	l, err := s.db.CreateList(r.Context(), viewer(r), db.NewList{Kind: req.Kind, Name: req.Name, SortName: sorttext.Key(req.Name, "", ""),
-		Description: req.Description, Items: req.Items, Everyone: req.Everyone, Library: req.Library, Query: req.Query}, key, requestHash(req), s.now())
+		Description: req.Description, Items: req.Items, Everyone: req.Everyone, Library: req.Library, Query: req.Query}, key, requestHashFor(r, req), s.now())
 	if err == nil {
 		err = s.viewTiles(r, &l)
 	}
@@ -416,11 +415,7 @@ func (s *Server) addToList(r *http.Request, req ListAdd) (ListAdded, error) {
 			return ListAdded{}, ErrField("after", "This entry is not in this list.")
 		}
 	}
-	added, err := s.db.AddToList(r.Context(), viewer(r), r.PathValue("id"), revision, req.Items, after, key,
-		requestHash(struct {
-			List string
-			ListAdd
-		}{r.PathValue("id"), req}), s.now())
+	added, err := s.db.AddToList(r.Context(), viewer(r), r.PathValue("id"), revision, req.Items, after, key, requestHashFor(r, req), s.now())
 	return ListAdded{List: listShape(added.List), Added: added.Added, Already: added.Already}, listError(err)
 }
 

@@ -54,12 +54,12 @@ func (s *Server) collectionRoutes() {
 }
 
 func (s *Server) createCollection(r *http.Request, req CollectionCreate) (CollectionCreated, error) {
-	key := r.Header.Get("Idempotency-Key")
-	if len(key) > 128 {
-		return CollectionCreated{}, ErrInvalid("The Idempotency-Key is at most 128 characters.")
+	key, err := idempotencyKey(r)
+	if err != nil {
+		return CollectionCreated{}, err
 	}
 	id, err := s.db.CreateCollection(r.Context(), db.NewCollection{Viewer: viewer(r), Library: r.PathValue("id"), Title: req.Title,
-		Items: req.ItemIDs, IdempotencyKey: key, RequestHash: requestHash(req)})
+		Items: req.ItemIDs, IdempotencyKey: key, RequestHash: requestHashFor(r, req)})
 	if errors.Is(err, db.ErrKeyReused) {
 		return CollectionCreated{}, errKeyReused()
 	}

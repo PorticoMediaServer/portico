@@ -87,6 +87,7 @@ func (d *DB) WebhookByID(ctx context.Context, publicID string) (Webhook, error) 
 // sealed to it before the row exists.
 type NewWebhook struct {
 	ActorID        int64
+	ActorProfileID int64
 	PublicID       string
 	Name           string
 	URL            string
@@ -102,7 +103,7 @@ type NewWebhook struct {
 func (d *DB) CreateWebhook(ctx context.Context, n NewWebhook) (Webhook, error) {
 	var out Webhook
 	err := d.write(ctx, User, func(tx *sql.Tx) error {
-		ref, err := createdBefore(tx, n.ActorID, n.IdempotencyKey, n.RequestHash)
+		ref, err := createdBefore(tx, n.ActorID, n.ActorProfileID, n.IdempotencyKey, n.RequestHash)
 		if err != nil {
 			return err
 		}
@@ -126,7 +127,7 @@ func (d *DB) CreateWebhook(ctx context.Context, n NewWebhook) (Webhook, error) {
 		if err := audit(tx, n.ActorID, "webhook.create", n.PublicID, n.URL, n.Now); err != nil {
 			return err
 		}
-		if err := rememberCreated(tx, n.ActorID, n.IdempotencyKey, n.RequestHash, n.PublicID, n.Now); err != nil {
+		if err := rememberCreated(tx, n.ActorID, n.ActorProfileID, n.IdempotencyKey, n.RequestHash, n.PublicID, n.Now); err != nil {
 			return err
 		}
 		out, err = scanWebhook(tx.QueryRow(`SELECT `+webhookColumns+` FROM webhooks w WHERE w.public_id = ?`, n.PublicID))

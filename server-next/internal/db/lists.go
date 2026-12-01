@@ -373,7 +373,7 @@ func (d *DB) CreateList(ctx context.Context, v Viewer, n NewList, key, requestHa
 		if err != nil {
 			return err
 		}
-		made, err := createdBefore(tx, v.UserID, key, requestHash)
+		made, err := createdBefore(tx, v.UserID, v.ProfileID, key, requestHash)
 		if err != nil {
 			return err
 		}
@@ -408,7 +408,7 @@ func (d *DB) CreateList(ctx context.Context, v Viewer, n NewList, key, requestHa
 		if err := appendChange(tx, Change{At: at, Topic: TopicList, Op: OpCreated, RefID: id}); err != nil {
 			return err
 		}
-		if err := rememberCreated(tx, v.UserID, key, requestHash, publicID, now); err != nil {
+		if err := rememberCreated(tx, v.UserID, v.ProfileID, key, requestHash, publicID, now); err != nil {
 			return err
 		}
 		out, err = readList(ctx, tx, v, acc, publicID)
@@ -523,7 +523,7 @@ type ListAdded struct {
 func (d *DB) AddToList(ctx context.Context, v Viewer, publicID string, revision int64, items []string, after int64, key, requestHash string,
 	now time.Time) (out ListAdded, err error) {
 	err = d.listWrite(ctx, User, v, publicID, revision, false, now, func(e *listEdit) error {
-		made, err := createdBefore(e.tx, v.UserID, key, requestHash)
+		made, err := createdBefore(e.tx, v.UserID, v.ProfileID, key, requestHash)
 		if err != nil {
 			return err
 		}
@@ -536,7 +536,7 @@ func (d *DB) AddToList(ctx context.Context, v Viewer, publicID string, revision 
 		if out.Added, out.Already, err = e.add(items, after); err != nil {
 			return err
 		}
-		return rememberCreated(e.tx, v.UserID, key, requestHash, fmt.Sprintf("%d %d %s", out.Added, out.Already, e.additionKey), now)
+		return rememberCreated(e.tx, v.UserID, v.ProfileID, key, requestHash, fmt.Sprintf("%d %d %s", out.Added, out.Already, e.additionKey), now)
 	}, &out.List)
 	return out, err
 }

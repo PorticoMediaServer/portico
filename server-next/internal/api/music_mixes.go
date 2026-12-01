@@ -90,12 +90,9 @@ func (s *Server) saveMix(r *http.Request, music *musicanalysis.Mixer, req MusicM
 		return ListCreated{}, err
 	}
 	ctx, v := r.Context(), viewer(r)
-	hash := requestHash(struct {
-		Mix string
-		MusicMixSave
-	}{r.PathValue("id"), req})
+	hash := requestHashFor(r, req)
 	if key != "" {
-		if made, err := s.db.CreatedBefore(ctx, v.UserID, key, hash); err != nil {
+		if made, err := s.db.CreatedBefore(ctx, v.UserID, v.ProfileID, key, hash); err != nil {
 			return ListCreated{}, listError(err)
 		} else if made != "" {
 			l, err := s.db.List(ctx, v, made)

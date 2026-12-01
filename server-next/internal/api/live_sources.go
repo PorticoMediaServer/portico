@@ -218,8 +218,8 @@ func (s *Server) createLiveSource(r *http.Request, req LiveSourceSave) (LiveSour
 	if err != nil {
 		return LiveSource{}, err
 	}
-	save := db.LiveSourceSave{PublicID: db.NewID("lsr"), Kind: req.Kind, Audience: "everyone", TunerCount: 1, IdempotencyKey: key,
-		RequestHash: requestHash(req), Now: s.now()}
+	save := db.LiveSourceSave{PublicID: db.NewID("lsr"), Kind: req.Kind, Audience: "everyone", TunerCount: 1,
+		ActorProfileID: CallerFrom(r.Context()).ProfileID, IdempotencyKey: key, RequestHash: requestHashFor(r, req), Now: s.now()}
 	if req.Name != nil {
 		save.Name = *req.Name
 	}

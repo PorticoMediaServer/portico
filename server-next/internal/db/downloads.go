@@ -197,7 +197,7 @@ func (d *DB) Watched(ctx context.Context, profileID int64, itemIDs []int64) (map
 // same keyed request.
 func (d *DB) CreateDownload(ctx context.Context, n NewDownload, now time.Time) (out Download, created bool, err error) {
 	err = d.write(ctx, User, func(tx *sql.Tx) error {
-		ref, err := createdBefore(tx, n.UserID, n.IdempotencyKey, n.Hash)
+		ref, err := createdBefore(tx, n.UserID, n.ProfileID, n.IdempotencyKey, n.Hash)
 		if err != nil {
 			return err
 		}
@@ -232,7 +232,7 @@ func (d *DB) CreateDownload(ctx context.Context, n NewDownload, now time.Time) (
 		if err := insertDownloadTitles(ctx, tx, id, n.Titles); err != nil {
 			return err
 		}
-		if err := rememberCreated(tx, n.UserID, n.IdempotencyKey, n.Hash, publicID, now); err != nil {
+		if err := rememberCreated(tx, n.UserID, n.ProfileID, n.IdempotencyKey, n.Hash, publicID, now); err != nil {
 			return err
 		}
 		out, err = scanDownload(tx.QueryRowContext(ctx, `SELECT `+downloadColumns+downloadFrom+` WHERE d.id = ?`, id))

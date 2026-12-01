@@ -2,8 +2,6 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
@@ -256,9 +254,9 @@ func (s *Server) editSegmentMarker(r *http.Request, req SegmentMarkerEdit) (None
 		}
 		marker.Kind, marker.StartMS, marker.EndMS = kind, start/1000, (end+999)/1000
 	}
-	raw, _ := json.Marshal(req)
-	err = s.db.ChangeSegmentMarker(r.Context(), db.SegmentChange{Entry: e, SourceKey: e.Key(), Revision: req.ExpectedRevision, UserID: CallerFrom(r.Context()).UserID,
-		RequestID: "segment:" + req.RequestID, RequestHash: fmt.Sprintf("%x", sha256.Sum256(raw)), Action: req.Action, Marker: marker})
+	caller := CallerFrom(r.Context())
+	err = s.db.ChangeSegmentMarker(r.Context(), db.SegmentChange{Entry: e, SourceKey: e.Key(), Revision: req.ExpectedRevision, UserID: caller.UserID,
+		ProfileID: caller.ProfileID, RequestID: "segment:" + req.RequestID, RequestHash: requestHashFor(r, req), Action: req.Action, Marker: marker})
 	if errors.Is(err, db.ErrConflict) {
 		return None{}, errStale()
 	}

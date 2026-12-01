@@ -86,6 +86,7 @@ type NewInvitation struct {
 	// Limits are what the account is held to from its first sign-in; NoAccountLimits for none.
 	Limits AccountLimits
 	// IdempotencyKey and RequestHash make a repeated request return what it made the first time.
+	ActorProfileID int64
 	IdempotencyKey string
 	RequestHash    string
 	Now            time.Time
@@ -99,7 +100,7 @@ func (d *DB) CreateInvitation(ctx context.Context, n NewInvitation) (Invitation,
 		if !Manages(n.ActorRole, n.Role) {
 			return ErrNotPermitted
 		}
-		ref, err := createdBefore(tx, n.ActorID, n.IdempotencyKey, n.RequestHash)
+		ref, err := createdBefore(tx, n.ActorID, n.ActorProfileID, n.IdempotencyKey, n.RequestHash)
 		if err != nil {
 			return err
 		}
@@ -138,7 +139,7 @@ func (d *DB) CreateInvitation(ctx context.Context, n NewInvitation) (Invitation,
 		if err := audit(tx, n.ActorID, "invitation.create", out.PublicID, "as "+n.Role, n.Now); err != nil {
 			return err
 		}
-		return rememberCreated(tx, n.ActorID, n.IdempotencyKey, n.RequestHash, out.PublicID, n.Now)
+		return rememberCreated(tx, n.ActorID, n.ActorProfileID, n.IdempotencyKey, n.RequestHash, out.PublicID, n.Now)
 	})
 	return out, err
 }
