@@ -64,6 +64,22 @@ export function nativeShellBackTransition(dock: PlaybackDock, snapshot: Pick<Nat
   return isTV && video ? dock.close(snapshot.fence) : dock.collapse(snapshot.fence);
 }
 
+/** True while a TV start is showing its full-screen starting surface before a real dock exists. */
+export function tvStartingFullScreen(
+  snapshot: Pick<NativeShellPlaybackSnapshot, 'retired' | 'starting' | 'dock' | 'startFailure' | 'capacityWait'>,
+  isTV: boolean,
+): boolean {
+  return isTV && !snapshot.retired && !!snapshot.starting && !snapshot.dock.local && !snapshot.startFailure && !snapshot.capacityWait;
+}
+
+/** True when playback owns the full screen (expanded local player, or TV full-screen starting surface). */
+export function shellMediaExpanded(
+  snapshot: Pick<NativeShellPlaybackSnapshot, 'retired' | 'starting' | 'dock' | 'startFailure' | 'capacityWait'>,
+  isTV: boolean,
+): boolean {
+  return snapshot.dock.local?.expanded === true || tvStartingFullScreen(snapshot, isTV);
+}
+
 /** Touch routes whose full-screen controls (PIN keypad, reader, live channel, server switch)
  * would be overlapped by the floating mini-player. Playback stays mounted while suppressed. */
 export function dockSuppressedForRoute(route: NativeShellRoute | undefined): boolean {

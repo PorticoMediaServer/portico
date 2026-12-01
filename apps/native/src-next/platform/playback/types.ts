@@ -207,6 +207,8 @@ export type NativePlaybackRuntimeOptions = Readonly<{
   /** Platform-owned picker only; upload stays in the one current-source SubtitleService. */
   /** The platform factory actually wires the retained view's existing request props. */
   pictureInPictureControls?: true;
+  /** Television shell: video and audio starts open full-screen immediately; video never collapses to a dock. */
+  isTV?: boolean;
 }>;
 
 export interface NativePlaybackAdapter {

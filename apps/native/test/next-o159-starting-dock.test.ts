@@ -42,6 +42,15 @@ test('O-159 StartingDock: spinner + Stop only (no Play/Pause/progress/scrub) and
     try {
       await act(() => host.mount());
       const all = nodes(tree);
+      if (isTV) {
+        assert.equal(tree.props.style.position, 'absolute', 'TV starting surface fills the screen');
+        assert.equal(tree.props.style.inset, 0, 'TV starting surface renders full-screen, never a top-right mini-pill');
+        assert.equal(tree.props.style.top, undefined);
+        assert.equal(tree.props.style.right, undefined);
+      } else {
+        assert.equal(tree.props.style.position, 'absolute');
+        assert.equal(typeof tree.props.style.bottom, 'number', 'touch starting dock stays anchored to the bottom bar');
+      }
       assert.ok(all.some(n => n.type === 'ActivityIndicator'), 'renders ActivityIndicator spinner');
       const focusables = all.filter(n => n.type === 'Focusable');
       assert.equal(focusables.length, 1, 'Stop is the only focusable control');

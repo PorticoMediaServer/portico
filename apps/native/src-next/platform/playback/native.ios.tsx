@@ -83,7 +83,7 @@ export function createNativeShellPlaybackAdapter(options: NativePlaybackFactoryO
   const offlineDevice = !Platform.isTV && offlineDownloads.getSnapshot().supported
     && typeof NativeModules.PorticoDownloads?.localFile === 'function' ? options.offlineDevice ?? offlineDownloads : undefined;
   let runtime: NativePlaybackRuntime;
-  runtime = new NativePlaybackRuntime({...options, nativeLocalSubtitleTiming: true, offlineDevice,
+  runtime = new NativePlaybackRuntime({...options, isTV: options.isTV ?? Platform.isTV, nativeLocalSubtitleTiming: true, offlineDevice,
     ...(nativeDynamicRangeMatchingAvailable() ? {nativeDynamicRangeMatching: true as const} : {}),
     ...(pipSupported ? {pictureInPictureControls: true as const} : {}), engineFeatures: () => nativeFeatures,
     requestId, transport: nativeTransport, nativeListening: listening, capabilitiesReady: ready,

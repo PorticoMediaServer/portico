@@ -10,7 +10,10 @@ import {currentMorphFence} from '../src-next/kit/dock/morph-fence.ts';
 import {playerPostureCrossFadeMs, resolvePlayerPresentation, playerControlsRevealDeadline} from '../src-next/platform/layout/player-presentation.ts';
 import {captureListeningOpening, expandedListeningOccupant, localListeningOccupant} from '../src-next/shell/listening-presentation.ts';
 import {authorityKey, sameAuthority} from '../src-next/shell/model.ts';
-import {nativeShellBackTransition} from '../src-next/shell/playback.ts';
+import {FakePlaybackServer} from '../../../packages/client-core/src/playback-v1/testing/fake-server.ts';
+import {NativePlaybackRuntime} from '../src-next/platform/playback/runtime.ts';
+import type {NativePlaybackTransport} from '../src-next/platform/playback/NativePlaybackCoordinator.ts';
+import {nativeShellBackTransition, shellMediaExpanded, tvStartingFullScreen} from '../src-next/shell/playback.ts';
 import * as watchSlotLayout from '../src-next/shell/watch-slot-layout.ts';
 import {focusTestID} from '../src-next/kit/focus/registry.ts';
 import {tvFocusIds} from '../src-next/shell/tv-focus.ts';
@@ -506,4 +509,384 @@ test('ListeningSurface animates opacity from pageAlpha without translating the m
     pageAlpha.value = 1; progress.value = 0;
     assert.deepEqual(style(), {opacity: 1});
   } finally {await host.unmount();}
+});
+
+function runtimeStartHarness(isTV: boolean) {
+  const viewer = {authority: 'local' as const, serverId: 'srv_1', accountId: 'acc_1', profileId: 'prof_1', role: 'member' as const};
+  const runtimeAuthority = {serverId: 'srv_1', accountId: 'acc_1', profileId: 'prof_1', epoch: '["fam_1",false]', viewerFence: 'vf_1', privacyFence: 'pf_1'};
+  const backend = new FakePlaybackServer({viewer, deviceId: 'dev_1', reportEveryMs: 1000});
+  let leases = 0, reqId = 0;
+  let holdNextOptions: (() => void) | undefined;
+  const transport: NativePlaybackTransport = {
+    acquire: async () => ({lease: `lease_${++leases}`, instanceId: `inst_${leases}`}),
+    command: async () => {},
+    release: async () => {},
+    subscribe: () => () => {},
+  };
+  const api: any = {
+    baseUrl: 'https://server.invalid',
+    requestRaw: async (path: string, method = 'GET', opts: {headers?: Record<string, string>; body?: any} = {}) => {
+      if (path === '/v1/capabilities') return {status: 200, headers: {}, body: {features: {playback_v1_kinds: 'movie,episode,song,audiobook_file'}}};
+      if (holdNextOptions && path.includes('/playback-options')) {
+        const release = holdNextOptions;
+        holdNextOptions = undefined;
+        await new Promise<void>(resolve => {
+          const prev = release;
+          holdNextOptions = () => {prev(); resolve();};
+        });
+      }
+      if (method === 'POST' && path === '/v1/queues') {
+        const segments = opts.body?.segments;
+        const items: string[] = Array.isArray(segments)
+          ? segments.flatMap((seg: any) => seg?.source?.items?.ids ?? ['song_album_1'])
+          : opts.body?.source?.items ?? ['movie_avatar'];
+        const created = await backend.handle({
+          method: 'POST',
+          path: '/v1/queues',
+          headers: opts.headers ?? {},
+          body: {segments: [{source: {items: {ids: items}}}]},
+        } as any);
+        const q = (created.body as any)?.queue;
+        const rawWin = (created.body as any)?.window;
+        const win: any[] = Array.isArray(rawWin) ? rawWin : Array.isArray(rawWin?.entries) ? rawWin.entries : Array.isArray(rawWin?.items) ? rawWin.items : [];
+        const entries = (win.length ? win : items.map((itemId, position) => ({entryId: `${q.id}_e${position}`, position, itemId}))).map((e: any, position: number) => {
+          const itemId = e.itemId ?? items[position] ?? 'movie_avatar';
+          const isSong = itemId.startsWith('song');
+          return {
+            entryId: e.entryId ?? e.id,
+            position: e.position ?? position,
+            itemId,
+            kind: isSong ? 'song' : 'movie',
+            title: isSong ? 'Midnight City' : 'Avatar',
+            ...(isSong ? {artist: 'M83', album: 'Hurry Up'} : {}),
+            available: true,
+            durationMs: 180_000,
+          };
+        });
+        const medium = entries[0]?.kind === 'song' ? 'audio' : 'video';
+        return {
+          status: 201,
+          headers: {},
+          body: {
+            queue: {id: q.id, revision: String(q.revision ?? '1'), total: entries.length, medium, current: {entryId: entries[0]!.entryId, position: 0}, repeat: 'off', shuffle: false},
+            window: entries,
+          },
+        };
+      }
+      const res = await backend.handle({method, path, body: opts.body, headers: opts.headers ?? {}} as any);
+      if (path.includes('/playback-options') && res.body && typeof res.body === 'object' && typeof (res.body as any).itemId === 'string' && (res.body as any).itemId.startsWith('song')) {
+        return {status: res.status, headers: res.headers ?? {}, body: {...(res.body as any), kind: 'song'}};
+      }
+      return {status: res.status, headers: res.headers ?? {}, body: res.body};
+    },
+    request: async (path: string, method = 'GET', body?: unknown) => {
+      const res = await api.requestRaw(path, method, {body});
+      if (res.status >= 400) throw Object.assign(new Error(res.body?.error?.message ?? 'http_error'), {status: res.status, code: res.body?.error?.code});
+      return res.body;
+    },
+    mediaUrl: (p: string) => `https://server.invalid${p}`,
+    getRouteConnection: () => undefined,
+    getRouteSnapshot: () => ({phase: 'ready'}),
+    getCertificateSessionEpoch: () => 0,
+    recoverRoute: async () => {},
+    subscribeRoute: () => () => {},
+  };
+  const runtime = new NativePlaybackRuntime({
+    isTV,
+    api,
+    authority: () => runtimeAuthority,
+    session: () => ({accessToken: 'a', installationId: 'dev_1', expiresAt: '2099-01-01T00:00:00Z', sessionFamilyId: 'fam_1', tokenGeneration: '1', authorizationHorizon: '2099-01-02T00:00:00Z', viewer}),
+    subscribeAuthority: () => () => {},
+    events: {on: () => () => {}, onResync: () => () => {}, subscribe: () => () => {}, prime: async () => {}} as any,
+    settings: () => ({engine: 'native', videoRate: 1, audiobookRate: 1, skips: {intro: 'off', recap: 'off', credits: 'off'}, subtitles: {size: 'medium', background: 'translucent', color: 'white', position: 'bottom', font: 'default', keepStyling: true, useSystemCaptionStyle: false}, autoPictureInPicture: false}),
+    subscribeSettings: () => () => {},
+    requestId: () => `req_${++reqId}`,
+    transport,
+    engines: {initial: 'native', transport: () => transport, choose: () => 'native'},
+    engineFeatures: () => ({airPlayVideo: false, subtitleRendering: 'native'} as any),
+    capabilitiesReady: async () => {},
+    disposeCapabilities: () => {},
+  });
+  return {
+    runtime,
+    authority: runtimeAuthority,
+    pauseNextOptions() {
+      holdNextOptions = () => {};
+      return () => {const r = holdNextOptions; holdNextOptions = undefined; r?.();};
+    },
+  };
+}
+
+test('UX-12 runtime: TV video start opens full-screen immediately (even during starting) and never collapses to dock', async () => {
+  const {runtime, authority: auth, pauseNextOptions} = runtimeStartHarness(true);
+  const detach = runtime.attachSurface({});
+  try {
+    const releaseOptions = pauseNextOptions();
+    const movie: any = {id: 'movie_avatar', libraryId: 'movies', kind: 'movie', title: 'Avatar', playback: {itemId: 'movie_avatar'}};
+    const startPromise = runtime.start({entry: movie, target: movie.playback});
+
+    // While negotiating with server, TV immediately claims full-screen starting state.
+    const startingSnap = runtime.getSnapshot();
+    assert.equal(startingSnap.starting?.display.title, 'Avatar');
+    assert.equal(startingSnap.dock.local, null);
+    assert.equal(tvStartingFullScreen(startingSnap, true), true);
+    assert.equal(shellMediaExpanded(startingSnap, true), true);
+
+    releaseOptions();
+    await startPromise;
+
+    const active = runtime.getSnapshot();
+    assert.equal(active.starting, undefined);
+    assert.equal(active.dock.local?.kind, 'video');
+    assert.equal(active.dock.local?.expanded, true, 'TV video starts expanded full-screen');
+    assert.equal(runtime.dock.occupant(), null, 'expanded TV video is never a dock occupant');
+    assert.equal(shellMediaExpanded(active, true), true);
+
+    // Direct collapse on TV video is refused; Back closes video instead of docking it.
+    runtime.collapse(active.fence!);
+    assert.equal(runtime.getSnapshot().dock.local?.expanded, true, 'TV video refuses collapse');
+    const back = nativeShellBackTransition(runtime.dock, runtime.getSnapshot(), auth, true);
+    assert.ok(back);
+    await runtime.onTransition(back);
+    assert.equal(runtime.getSnapshot().dock.local, null, 'backing out of TV video stops playback rather than docking');
+    assert.equal(runtime.dock.occupant(), null);
+  } finally {detach(); runtime.dispose();}
+});
+
+test('UX-12 runtime: TV music/audio starts full-screen immediately and only enters the dock occupant after minimize; touch audio stays docked', async () => {
+  // 1. TV: single song and untitled album/catalogue start both open full-screen immediately.
+  const tv = runtimeStartHarness(true);
+  const detachTV = tv.runtime.attachSurface({});
+  try {
+    const song: any = {id: 'song_1', libraryId: 'music', kind: 'song', title: 'Midnight City', playback: {itemId: 'song_1'}};
+    await tv.runtime.start({entry: song, target: song.playback});
+    const tvSong = tv.runtime.getSnapshot();
+    assert.equal(tvSong.dock.local?.kind, 'music');
+    assert.equal(tvSong.dock.local?.expanded, true, 'TV single song opens full-screen immediately');
+    assert.equal(tv.runtime.dock.occupant(), null, 'TV audio is not in NowPlayingCard on start');
+
+    // Backing out / minimizing TV audio collapses into the top-right audio mini-pill occupant.
+    const minimize = nativeShellBackTransition(tv.runtime.dock, tvSong, tv.authority, true);
+    assert.ok(minimize);
+    await tv.runtime.onTransition(minimize);
+    const minimized = tv.runtime.getSnapshot();
+    assert.equal(minimized.dock.local?.kind, 'music');
+    assert.equal(minimized.dock.local?.expanded, false);
+    assert.equal(tv.runtime.dock.occupant()?.mode, 'music', 'TV mini-pill occupant appears only after minimizing audio');
+
+    // Untitled album/radio catalogue start on TV also opens full-screen immediately with subject populated.
+    const ac = new AbortController();
+    await tv.runtime.cataloguePlayback().playSegments([{source: {items: {ids: ['song_album_1']}}}], {signal: ac.signal, isCurrent: () => true});
+    const tvAlbum = tv.runtime.getSnapshot();
+    assert.equal(tvAlbum.dock.local?.kind, 'music');
+    assert.equal(tvAlbum.dock.local?.expanded, true, 'TV album/catalogue start opens full-screen immediately');
+    assert.equal(tvAlbum.subject?.kind, 'music', 'TV catalogue start provides immediate subject for TVAudioPlayerPage');
+    assert.equal(tv.runtime.dock.occupant(), null);
+  } finally {detachTV(); tv.runtime.dispose();}
+
+  // 2. Touch (iPhone/iPad): song and album starts still start docked with zero full-screen expansion.
+  const touch = runtimeStartHarness(false);
+  const detachTouch = touch.runtime.attachSurface({});
+  const expandedOnTouch: boolean[] = [];
+  const unsubTouch = touch.runtime.subscribe(() => {
+    const local = touch.runtime.getSnapshot().dock.local;
+    if (local) expandedOnTouch.push(local.expanded);
+  });
+  try {
+    const song: any = {id: 'song_2', libraryId: 'music', kind: 'song', title: 'Midnight City', playback: {itemId: 'song_2'}};
+    await touch.runtime.start({entry: song, target: song.playback});
+    assert.equal(touch.runtime.getSnapshot().dock.local?.kind, 'music');
+    assert.equal(touch.runtime.getSnapshot().dock.local?.expanded, false, 'touch song starts docked in MediaBar');
+    assert.equal(expandedOnTouch.includes(true), false, 'touch song never flashes expanded=true');
+
+    const ac = new AbortController();
+    await touch.runtime.cataloguePlayback().playSegments([{source: {items: {ids: ['song_album_2']}}}], {signal: ac.signal, isCurrent: () => true});
+    assert.equal(touch.runtime.getSnapshot().dock.local?.kind, 'music');
+    assert.equal(touch.runtime.getSnapshot().dock.local?.expanded, false, 'touch album/catalogue starts docked');
+    assert.equal(expandedOnTouch.includes(true), false, 'touch album never flashes expanded=true');
+  } finally {unsubTouch(); detachTouch(); touch.runtime.dispose();}
+});
+
+test('UX-12 TV NativePlaybackLayer: full-screen start (never top-right pill), video never shows NowPlayingCard, audio shows NowPlayingCard only after minimize', async () => {
+  const anim = makeAnimatedRig();
+  const theme = {isTV: true, platform: 'tv' as const, layers: {player: 30}, colors: {text: '#fff', textSecondary: '#aaa', shadow: '#000', dim: '#000', ink: '#08121b', raisedBright: '#162430'}, layout: {gutter: {tvRight: 96}}};
+  const motion = {reduce: false, transforms: true, duration: () => 180, timing: () => ({duration: 180}), spring: () => ({damping: 24, stiffness: 200, mass: 1})};
+  const backHandlers: (() => boolean)[] = [];
+  const react = {...React, default: React};
+  const native = {
+    View: 'View', Text: 'Text', Image: 'Image', ActivityIndicator: 'ActivityIndicator',
+    Platform: {OS: 'ios', isTV: true},
+    BackHandler: {addEventListener: () => ({remove() {}})},
+    useWindowDimensions: () => ({width: 1920, height: 1080}),
+  };
+  const visual = {alpha: (c: string) => c, DockFacts: 'DockFacts', dockStyles: {fill: {position: 'absolute', inset: 0}, center: {}, art: {}, text: {}, tvQuiet: {width: 360}, phone: {}, tvButton: {}, phoneButton: {}}, dockType: () => ({})};
+  const pan = () => {
+    const callbacks: any = {}, config: any = {};
+    const result: any = {callbacks, config};
+    for (const name of ['onBegin', 'onStart', 'onUpdate', 'onEnd', 'onFinalize']) result[name] = (fn: any) => {callbacks[name] = fn; return result;};
+    for (const name of ['activeOffsetX', 'activeOffsetY', 'failOffsetX', 'failOffsetY', 'enabled', 'minDistance']) result[name] = (value: any) => {config[name] = value; return result;};
+    return result;
+  };
+  const common = {
+    './ListeningCoverBridge': listeningCoverFixture,
+    './DockHandover': dockHandoverFixture,
+    react, 'react-native': native, 'react-native-reanimated': anim.animated,
+    'react-native-gesture-handler': {Gesture: {Pan: pan, Race: (...gestures: any[]) => ({gestures})}, GestureDetector: 'GestureDetector'},
+    '../../../../../packages/player-core/src/index': {sameFence},
+    '../../../../../packages/i18n/src/index': {defaultI18n},
+    '../theme': {useTheme: () => theme},
+    '../useMotion': {useMotion: () => motion},
+    '../Icon': {Icon: 'Icon'},
+    '../artwork': {Artwork: 'Artwork'},
+    '../controls': {Focusable: 'Focusable'},
+    '../../platform/native-blur': {BlurView: 'BlurView'},
+    './visual': visual, './model': dockModel,
+    '../../platform/layout/player-presentation': {playerPostureCrossFadeMs},
+  };
+  const {StartingDock} = await screenModule(new URL('../src-next/kit/dock/StartingDock.tsx', import.meta.url), common);
+  const {DockHost} = await screenModule(new URL('../src-next/kit/dock/DockHost.tsx', import.meta.url), {
+    ...common,
+    'react-native-safe-area-context': {useSafeAreaInsets: () => ({top: 0, right: 0, bottom: 0, left: 0})},
+    './MediaBar': {MediaBar: 'MediaBar'},
+    './NowPlayingCard': {NowPlayingCard: 'NowPlayingCard'},
+    './DockNotice': {DockNotice: 'DockNotice'},
+    './useDockPresence': {useDockPresence: (wanted: any) => ({shown: wanted, style: {}, slotAdmission: null})},
+    './DockClearance': {useDockClearanceReport() {}},
+  });
+  const {usePlayerMorph, PlayerMorph} = await screenModule(new URL('../src-next/kit/dock/PlayerMorph.tsx', import.meta.url), {
+    ...common, './morph-fence': {currentMorphFence},
+  });
+  const {NativePlaybackLayer} = await screenModule(new URL('../src-next/shell/NativePlaybackLayer.tsx', import.meta.url), {
+    ...common,
+    '../platform/tv-keys': {useTVKeyEvent() {}},
+    '../platform/tv-play-pause': {tvPlayPauseTogglesPlayback: () => false},
+    '../platform/tv-play-pause-owner': {useTVPlayPauseOwner: () => () => false},
+    './StartTimedOut': {StartTimedOut: 'StartTimedOut'},
+    '../kit/dock/StartingDock': {StartingDock},
+    './listening-presentation': {captureListeningOpening, expandedListeningOccupant, localListeningOccupant},
+    '../kit/dock/InitialPicturePresentation': {InitialPicturePresentation: 'InitialPicturePresentation'},
+    '../kit/dock/initial-picture-model': {initialPictureKey: () => 'init'},
+    '../kit/dock/ListeningCoverBridge': listeningCoverFixture,
+    '../kit/dock/PlayerMorphBridge': {usePlayerMorphPublication() {}},
+    '../../../../packages/player-core/src': {sameFence},
+    '../kit/theme': {useTheme: () => theme},
+    '../kit/focus': {focusTestID}, './tv-focus': {tvFocusIds},
+    '../kit/dock/model': dockModel,
+    'react-native-safe-area-context': {useSafeAreaInsets: () => ({top: 0, right: 0, bottom: 0, left: 0})},
+    '../kit/player/ListeningSurface': {ListeningPagePreview: 'ListeningPagePreview', ListeningPageBackground: 'ListeningPageBackground'},
+    '../pages/touch/player/AudioPlayerPage': {AudioPlayerPage: 'AudioPlayerPage'},
+    '../pages/tv/player/ListeningRoute': {TVListeningRoute: 'TVListeningRoute'},
+    '../kit/player/NowPlayingLyrics': {NowPlayingLyrics: 'NowPlayingLyrics'},
+    '../kit/player/ListeningNotice': {NativeListeningNotice: 'ListeningNotice'},
+    '../screens/destinations/music/signal-path-model': signalPath,
+    '../screens/destinations/music/signal-facts': {nativeMusicSignal: () => undefined},
+    '../kit/player/PlayOnSheets': {NativePlayOnSheets: 'PlayOnSheets'},
+    './use-listening-song': {useListeningSong: () => ({song: undefined, pending: false, favorite: false})},
+    './TouchPlaybackPreparation': {TouchPlaybackPreparation: 'TouchPlaybackPreparation'},
+    './TVPlaybackPreparation': {TVPlaybackPreparation: 'TVPlaybackPreparation'},
+    '../platform/playback/equalizer': {nativeEqualizer},
+    '../../../../packages/client-core/src/audio-effects': {listeningNoticeKey},
+    '../kit/dock': {DockHost, PlayerMorph, usePlayerMorph, bindNativeDock: () => async () => true},
+    '../../../../packages/client-core/src/presentation/kit-model': {playbackIdentity: (_s: any) => ({id: 'item', kind: 'music', title: 'Track', subtitle: []})},
+    './model': {authorityKey, sameAuthority},
+    './playback': {nativeShellBackTransition, tvStartingFullScreen},
+    './watch-slot-layout': watchSlotLayout,
+    './TVStartFailure': {TVStartFailure: 'TVStartFailure'},
+    './TouchStartFailure': {TouchStartFailure: 'TouchStartFailure'},
+    '../kit/navigation/back': {registerBack: (fn: () => boolean) => {backHandlers.push(fn); return () => {const i = backHandlers.indexOf(fn); if (i >= 0) backHandlers.splice(i, 1);};}},
+  });
+
+  const dock = new PlaybackDock(scope);
+  const listeners = new Set<() => void>();
+  let starting: any = undefined;
+  let snapshot: any;
+  const rebuild = () => {
+    const local = dock.getSnapshot().local;
+    snapshot = {
+      retired: false, authority, dock: dock.getSnapshot(), fence: local?.fence,
+      subject: local ? {kind: local.kind === 'video' ? 'video' : 'music', item: {id: 'item', kind: local.kind === 'video' ? 'movie' : 'song', title: local.kind === 'video' ? 'Avatar' : 'Midnight City'}} : undefined,
+      playback: {duration: 200, phase: local ? 'ready' : 'idle'},
+      capabilities: {play: true, pause: true, stop: true, seek: true, previous: true, next: true, cast: false},
+      starting,
+    };
+  };
+  const notify = () => {rebuild(); for (const l of [...listeners]) l();};
+  rebuild();
+  const adapter: any = {
+    dock, Surface: () => null,
+    subscribe: (l: () => void) => {listeners.add(l); return () => {listeners.delete(l);};},
+    getSnapshot: () => snapshot,
+    onTransition: async () => {notify();},
+  };
+  const runtime: any = {text: {t: defaultI18n.t}, reportError: (e: unknown) => {throw e;}, artwork: () => undefined, ambient: () => undefined, getSnapshot: () => ({})};
+
+  let tree: any, dockTree: any, startTree: any, dockProps: any;
+  const layerHost = createFabricHookHost(() => {
+    tree = NativePlaybackLayer({adapter, runtime, authority});
+    const sd = nodes(tree).find(n => n.type === StartingDock);
+    startTree = sd ? StartingDock(sd.props) : null;
+  });
+  const dockHost = createFabricHookHost(() => {
+    dockTree = dockProps ? DockHost(dockProps) : null;
+  });
+  let dockMounted = false;
+  const sync = async () => {
+    await layerHost.rerender();
+    const dh = nodes(tree).find(n => n.type === DockHost);
+    dockProps = dh?.props;
+    if (dockProps) {
+      if (!dockMounted) {await dockHost.mount(); dockMounted = true;}
+      else await dockHost.rerender();
+    } else if (dockMounted) {
+      await dockHost.unmount(); dockMounted = false; dockTree = null;
+    }
+  };
+  await layerHost.mount();
+  await sync();
+  try {
+    // 1. TV starts video "Avatar": full-screen StartingDock, NO DockHost / NowPlayingCard pill!
+    let stopped = 0;
+    starting = {key: 's-video', display: {title: 'Avatar'}, stop: () => {stopped++; starting = undefined; notify();}};
+    await act(() => notify());
+    await sync();
+    assert.ok(startTree, 'TV starting video renders full-screen StartingDock');
+    assert.equal(startTree.props.style.inset, 0, 'TV starting video is full-screen, never a top-right mini-pill');
+    assert.equal(nodes(tree).some(n => n.type === DockHost), false, 'DockHost is not mounted while TV video is starting');
+    assert.equal(nodes(dockTree).some(n => n.type === 'NowPlayingCard'), false, 'NowPlayingCard never renders for starting video');
+    // Back during TV starting cancels the start cleanly.
+    assert.equal(backHandlers.at(-1)!(), true);
+    assert.equal(stopped, 1);
+
+    // 2. Video mounts expanded full-screen: no StartingDock and no NowPlayingCard.
+    dock.start({fence: videoFence, kind: 'video', queue: null, positionSeconds: 0, playing: true, expanded: true});
+    await act(() => notify());
+    await sync();
+    assert.equal(startTree, null);
+    assert.equal(nodes(tree).some(n => n.type === DockHost), false, 'expanded TV video never mounts DockHost');
+    assert.equal(nodes(dockTree).some(n => n.type === 'NowPlayingCard'), false);
+
+    // Even if a collapsed video somehow existed on TV, DockHost still refuses NowPlayingCard for video.
+    dock.collapse(videoFence);
+    await act(() => notify());
+    await sync();
+    assert.equal(nodes(dockTree).some(n => n.type === 'NowPlayingCard'), false, 'NowPlayingCard never renders video even if collapsed');
+
+    // 3. TV starts music: opens TVListeningRoute full-screen immediately with no NowPlayingCard.
+    dock.start({fence: songFence, kind: 'music', queue: null, positionSeconds: 0, playing: true, expanded: true});
+    await act(() => notify());
+    await sync();
+    const tvListening = nodes(tree).find(n => n.type === 'TVListeningRoute');
+    assert.ok(tvListening?.props.value, 'TV music start opens full-screen TVListeningRoute immediately');
+    assert.equal(nodes(tree).some(n => n.type === DockHost), false, 'DockHost/NowPlayingCard stays hidden while TV audio player is open');
+
+    // 4. User backs out / minimizes TV audio player: NowPlayingCard appears in the top-right exclusively for audio!
+    await act(() => {tvListening.props.value.onClose();});
+    await sync();
+    const tvListeningAfter = nodes(tree).find(n => n.type === 'TVListeningRoute');
+    assert.equal(tvListeningAfter?.props.value, undefined, 'TVListeningRoute closes after minimize');
+    const card = nodes(dockTree).find(n => n.type === 'NowPlayingCard');
+    assert.ok(card, 'NowPlayingCard appears only after minimizing TV audio');
+    assert.equal(card.props.occupant.mode, 'music');
+    assert.equal(card.props.returningFromPlayer, true);
+  } finally {if (dockMounted) await dockHost.unmount(); await layerHost.unmount();}
 });

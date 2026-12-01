@@ -38,7 +38,7 @@ import {listeningNoticeKey} from '../../../../packages/client-core/src/audio-eff
 import {playbackIdentity} from '../../../../packages/client-core/src/presentation/kit-model';
 import type {NativeShellRuntime} from './runtime';
 import {authorityKey, sameAuthority, type ShellAuthority} from './model';
-import {dockSuppressedForRoute, nativeShellBackTransition, type NativeShellBounds, type NativeShellPlaybackAdapter, type NativeShellPlaybackSnapshot} from './playback';
+import {dockSuppressedForRoute, nativeShellBackTransition, tvStartingFullScreen, type NativeShellBounds, type NativeShellPlaybackAdapter, type NativeShellPlaybackSnapshot} from './playback';
 import {watchSlotInHost, watchSlotIsCurrent} from './watch-slot-layout';
 import type {NativeExpandedVideoSlot, NativeWatchReader} from './watch-outlet';
 import {TVStartFailure} from './TVStartFailure';
@@ -263,6 +263,13 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
       const current = adapter.getSnapshot();
       const shell = runtime.getSnapshot();
       if (shell.selectionActive || shell.homeObscured) return false;
+      const startingFull = typeof tvStartingFullScreen === 'function'
+        ? tvStartingFullScreen(current, theme.isTV)
+        : theme.isTV && !current.retired && !!current.starting && !current.dock.local && !current.startFailure && !current.capacityWait;
+      if (startingFull && sameAuthority(current.authority, authority) && current.starting) {
+        current.starting.stop();
+        return true;
+      }
       const transition = nativeShellBackTransition(adapter.dock, current, authority, theme.isTV);
       if (!transition) return false;
       void adapter.onTransition(transition).catch(runtime.reportError);
@@ -374,6 +381,10 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
   // listening surface, drawn from the same dock occupant and the listening owner's
   // queue. The dock stays underneath; this never starts a second session.
   const dockedLocal = snapshot.dock.local;
+  const tvStarting = (typeof tvStartingFullScreen === 'function'
+    ? tvStartingFullScreen(snapshot, theme.isTV)
+    : theme.isTV && !snapshot.retired && !!snapshot.starting && !snapshot.dock.local && !snapshot.startFailure && !snapshot.capacityWait)
+    && sameAuthority(snapshot.authority, authority);
   const listeningPaint = !theme.isTV ? localListeningOccupant(adapter.dock, snapshot.dock, presentation) : null;
   const nowPlaying = expandedListeningOccupant(adapter.dock, snapshot.dock, presentation);
   const previewListening = !nowPlaying ? listeningPaint : null;
@@ -409,7 +420,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
         <View accessible={false} style={watch ? {position: 'absolute', left: fullFrame.x, top: fullFrame.y, width: fullFrame.width, height: fullFrame.height} : {position: 'absolute', inset: 0}}/>
       </GestureDetector>}
       <View pointerEvents="box-none" style={{position: 'absolute', inset: 0}}>
-        {(!theme.isTV || !nowPlaying) && <DockHost testID={theme.isTV && fence ? focusTestID(tvFocusIds(authority).surface('playback'), JSON.stringify(fence)) : undefined} dock={adapter.dock} snapshot={snapshot.dock} presentation={{local: presentation,remote:remotePresentation}} castView={castView} morph={morph} onVideoSlot={onSlot} contentInset={contentInset}
+        {(!theme.isTV || (!nowPlaying && !dockedLocal?.expanded && !tvStarting)) && <DockHost testID={theme.isTV && fence ? focusTestID(tvFocusIds(authority).surface('playback'), JSON.stringify(fence)) : undefined} dock={adapter.dock} snapshot={snapshot.dock} presentation={{local: presentation,remote:remotePresentation}} castView={castView} morph={morph} onVideoSlot={onSlot} contentInset={contentInset}
           visible={snapshot.pictureInPicture?.active !== true && !dockSuppressed}
           tvExpanded={!!dockedLocal?.expanded} returningFromPlayer={!!fence && !!returnedListening.current && sameFence(fence, returnedListening.current)}
           onTVExpandedChange={open => {
@@ -418,8 +429,8 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
             void action({type: open ? 'expand' : 'collapse', fence}).catch(runtime.reportError);
           }}
           onAction={command => {void action(command).catch(runtime.reportError);}}/>}
-        {/* O-159: an accepted Play is drawn at once; the real dock replaces this in place. */}
-        {!dockSuppressed && snapshot.starting && !snapshot.dock.local && !snapshot.retired && sameAuthority(snapshot.authority, authority) && <StartingDock key={snapshot.starting.key}
+        {/* O-159 / UX-12: an accepted Play is drawn at once; full-screen on TV, bottom dock on touch. */}
+        {!dockSuppressed && snapshot.starting && !snapshot.dock.local && !snapshot.retired && sameAuthority(snapshot.authority, authority) && (!theme.isTV || (!snapshot.startFailure && !snapshot.capacityWait)) && <StartingDock key={snapshot.starting.key}
           title={snapshot.starting.display.title} icon={snapshot.starting.display.icon}
           reason={snapshot.starting.reason === 'channel_source' ? runtime.text.t('next.dock.channelSourceWaiting') : undefined}
           artwork={snapshot.starting.display.localArtwork ? {uri: snapshot.starting.display.localArtwork, cacheKey: snapshot.starting.display.localArtwork} : snapshot.starting.display.posterUrl ? runtime.artwork(snapshot.starting.display.posterUrl) : undefined}
