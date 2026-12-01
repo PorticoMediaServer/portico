@@ -35,11 +35,11 @@ const noMixesSnapshot = () => undefined;
 
 export type TVHomeProps = {
   runtime: NativeShellRuntime; authority: ShellAuthority;
-  active?: boolean; heroObscured?: boolean; railExpanded?: boolean; bottomInset?: number; onScrolledChange?: (scrolled: boolean) => void;
+  active?: boolean; heroObscured?: boolean; railExpanded?: boolean; enteringFromRail?: boolean; bottomInset?: number; onScrolledChange?: (scrolled: boolean) => void;
   holdRailDim?: (lease: Readonly<{retired: boolean}>) => void; releaseRailDim?: (lease: Readonly<{retired: boolean}>) => void;
 };
 
-export function useTVHome({runtime, authority, active = true, heroObscured = false, railExpanded = false, bottomInset = 0, onScrolledChange, holdRailDim, releaseRailDim}: TVHomeProps) {
+export function useTVHome({runtime, authority, active = true, heroObscured = false, railExpanded = false, enteringFromRail = false, bottomInset = 0, onScrolledChange, holdRailDim, releaseRailDim}: TVHomeProps) {
   const registry = useFocusRegistry();
   const ids = useMemo(() => tvFocusIds(authority), [authority]);
   const homeCardFocusId = useCallback((item: HomeCardModel) => ids.entry(item.entry), [ids]);
@@ -298,11 +298,17 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     reason: serverTextLabel(labels, model.reason.text), facts: homeTitleFactParts(model.entry, runtime.text),
     target: model.primary?.entry, primaryLabel: model.primary ? t(model.primary.label.key, model.primary.label.params) : undefined,
   })) : [], [document, runtime.text, labels, t]);
+  const enteringFromRailRef = useRef(enteringFromRail);
+  enteringFromRailRef.current = enteringFromRail;
   useEffect(() => {
     const request = () => {
       const start = resolveStart();
-      return initialEntry.request({active: heroActive && foreground && !railExpanded && !recovery.visible && current() && start.kind === 'ready',
-        primary: start.address?.regionId ?? ids.spotlight});
+      return initialEntry.request({
+        active: heroActive && foreground && (!railExpanded || enteringFromRail) && !recovery.visible && current() && start.kind === 'ready',
+        primary: start.address?.regionId ?? ids.spotlight,
+        ignoreFocusRegion: enteringFromRail ? ids.rail : undefined,
+        canReask: () => currentRef.current() && enteringFromRailRef.current,
+      });
     };
     if (request() !== 'waiting') return;
     let live = true, pending = false;
@@ -313,7 +319,8 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
       queueMicrotask(() => {pending = false; if (live && request() !== 'waiting') off();});
     });
     return () => {live = false; off();};
-  }, [initialEntry, heroActive, foreground, railExpanded, recovery.visible, current, ids.spotlight, registry, resolveStart]);
+  }, [initialEntry, heroActive, foreground, railExpanded, enteringFromRail, recovery.visible, current, ids.spotlight, ids.rail, registry, resolveStart]);
+  useEffect(() => () => initialEntry.stop?.(), [initialEntry]);
 
 
   const contentHeight = useRef<number>(viewportHeight);

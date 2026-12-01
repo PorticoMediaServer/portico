@@ -74,7 +74,7 @@ export function createFocusRegistry() {
   const hostListeners = new Map<string, Set<() => void>>(), hostRevisions = new Map<string, number>();
   const entryDependents = new Map<string, Set<string>>();
   const retained = new Map<object, FocusSnapshot[]>(), memory = new Map<string, string>();
-  let active: FocusSnapshot | undefined, lastFocus: FocusAddress | undefined, revision = 0, epoch = 0, recoveredEpoch = -1;
+  let active: FocusSnapshot | undefined, lastFocus: FocusAddress | undefined, revision = 0, epoch = 0, recoveredEpoch = -1, requestSeq = 0;
   const emit = (ids: readonly (string | undefined)[], hostId?: string, kind: 'structure' | 'focus' = 'structure', focused?: FocusAddress) => {
     revision++;
     const affected = new Set<string>();
@@ -202,7 +202,8 @@ export function createFocusRegistry() {
     if (options?.resetCellMemory && r) {
       r.cellMemory = cellFocusMemory(cellOf(r, childId), undefined, r.config, {}); r.resetCellFocus = childId; r.navigate = undefined;
     }
-    return requestNativeFocus(child.host);
+    if (requestNativeFocus(child.host)) {requestSeq++; return true;}
+    return false;
   };
   const belongsTo = (child: string, ancestor: string): boolean => {
     const visited = new Set<string>();
@@ -251,7 +252,9 @@ export function createFocusRegistry() {
   const entryAddress = (id: string): FocusAddress | undefined => resolveEntry(id, new Set(), false)?.address;
   const focusRegion = (id: string): boolean => {
     const r = regions.get(id);
-    return r?.config.enabled !== false && (requestNativeFocus(entryTarget(id)) || requestNativeFocus(r?.host));
+    if (r?.config.enabled === false) return false;
+    if (requestNativeFocus(entryTarget(id)) || requestNativeFocus(r?.host)) {requestSeq++; return true;}
+    return false;
   };
   const restore = (saved: FocusSnapshot | undefined, visited = new Set<string>()): boolean => {
     if (!saved || visited.has(saved.regionId)) return false;
@@ -328,6 +331,8 @@ export function createFocusRegistry() {
     capture: (): FocusSnapshot | undefined => active && {...currentSnapshot(active), order: [...currentSnapshot(active).order]},
     /** Counts native focus events: a caller that asked for focus can tell a real arrival from the registry's last record. */
     focusEpoch: (): number => epoch,
+    /** Counts native focus requests dispatched through focus() or focusRegion(). */
+    requestCount: (): number => requestSeq,
     focus, focusRegion, entryTarget, entryAddress, restore,
     /** capture() also retains historical return proof; this requires a still-attached enabled leaf. */
     attachedFocus: (): FocusSnapshot | undefined => active && enabledPath(active.regionId) && regions.get(active.regionId)?.children.has(active.childId) ? snapshot(active) : undefined,

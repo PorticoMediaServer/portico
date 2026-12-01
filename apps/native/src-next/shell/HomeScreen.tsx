@@ -11,7 +11,7 @@ type HomeScreenProps = {
   runtime: NativeShellRuntime; authority: ShellAuthority;
   /** The shell hides Play on while Home is selecting or its chrome is hidden. */
   playOnHidden?: boolean; active?: boolean; heroObscured?: boolean; bottomInset?: number; onScrolledChange?: (scrolled: boolean) => void;
-} & Pick<React.ComponentProps<typeof TVHomePage>, 'railExpanded' | 'holdRailDim' | 'releaseRailDim'>;
+} & Pick<React.ComponentProps<typeof TVHomePage>, 'railExpanded' | 'enteringFromRail' | 'holdRailDim' | 'releaseRailDim'>;
 
 /** Home on every form: the TV page, or the touch page (phones either way up, folds and tablets). */
 export function HomeScreen(props: HomeScreenProps) {

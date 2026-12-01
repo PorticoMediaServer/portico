@@ -19,8 +19,11 @@ import {profileReturn} from './tv-profile-return';
 
 type RailEntry = {key: string; label: string; icon: IconName; destination: ShellDestination};
 
-export function TVRail({libraries, hasLiveTV, destination, profile, unread = false, onNavigate, onProfile, profileRef, onExpandedChange, authority, returnTo, dimmed}: {
-  authority: ShellAuthority; returnTo?: FocusAddress; libraries: readonly Library[]; hasLiveTV: boolean; destination: ShellDestination; profile: ProfileOption;
+export function TVRail({libraries, hasLiveTV, destination, profile, unread = false, onNavigate, onProfile, profileRef, onExpandedChange, authority, returnTo, fallbackReturn, expanded: controlledExpanded, dimmed}: {
+  authority: ShellAuthority; returnTo?: FocusAddress; fallbackReturn?: () => FocusAddress | undefined;
+  /** Controlled expansion state from TVShell (single source of truth). Omit only in standalone previews/tests. */
+  expanded?: boolean;
+  libraries: readonly Library[]; hasLiveTV: boolean; destination: ShellDestination; profile: ProfileOption;
   /** The authorised Inbox unread flag already used by the phone and desktop rails. */
   unread?: boolean;
   onNavigate: (destination: ShellDestination) => void; onProfile: () => void;
@@ -29,38 +32,74 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
   const theme = useTheme(), motion = useMotion(), spec = theme.spec.navigation.tv;
   const registry = useFocusRegistry();
   const ids = tvFocusIds(authority);
+  const expanded = useSharedValue(controlledExpanded ? 1 : 0), labelOpacity = useSharedValue(controlledExpanded ? 1 : 0);
+  const [localOpen, setLocalOpen] = React.useState(false);
+  const open = controlledExpanded ?? localOpen;
   const returnRegionId = returnTo?.regionId, returnChildId = returnTo?.childId;
+  const fallbackReturnRef = useRef(fallbackReturn); fallbackReturnRef.current = fallbackReturn;
   const getReturnSnapshot = useMemo(() => {
-    let previous: Readonly<{enabled: boolean; host?: FocusHost}> | undefined;
+    let previous: Readonly<{regionId?: string; host?: FocusHost}> | undefined;
     return () => {
-      const enabled = returnRegionId === undefined || registry.config(returnRegionId)?.enabled !== false;
-      const host = enabled && returnRegionId !== undefined && returnChildId !== undefined ? registry.child({regionId: returnRegionId, childId: returnChildId}) : undefined;
-      if (previous && previous.enabled === enabled && previous.host === host) return previous;
-      return previous = {enabled, host};
+      let regionId: string | undefined, host: FocusHost | undefined;
+      if (returnRegionId !== undefined) {
+        if (registry.config(returnRegionId)?.enabled !== false) {
+          regionId = returnRegionId;
+          host = returnChildId !== undefined ? registry.child({regionId: returnRegionId, childId: returnChildId}) : undefined;
+        }
+      } else if (fallbackReturnRef.current) {
+        const fallback = fallbackReturnRef.current();
+        if (fallback && registry.config(fallback.regionId)?.enabled !== false) {
+          regionId = fallback.regionId;
+          host = registry.child(fallback);
+        }
+      } else if (destination.kind === 'home' && (registry.entryTarget(ids.spotlight) || registry.host(ids.spotlight))) {
+        regionId = ids.spotlight;
+      }
+      if (previous && previous.regionId === regionId && previous.host === host) return previous;
+      return previous = {regionId, host};
     };
-  }, [registry, returnChildId, returnRegionId]);
+  }, [destination.kind, ids.spotlight, registry, returnChildId, returnRegionId]);
   const subscribeReturn = useCallback((listener: () => void) => {
-    if (returnRegionId === undefined) return () => {};
+    if (returnRegionId !== undefined) {
+      let previous = getReturnSnapshot();
+      return registry.subscribeRegion(returnRegionId, () => {
+        const next = getReturnSnapshot();
+        if (next === previous) return;
+        previous = next; listener();
+      });
+    }
+    if (!fallbackReturn || !open) return () => {};
     let previous = getReturnSnapshot();
-    return registry.subscribeRegion(returnRegionId, () => {
+    return registry.subscribe(() => {
       const next = getReturnSnapshot();
       if (next === previous) return;
       previous = next; listener();
     });
-  }, [getReturnSnapshot, registry, returnRegionId]);
-  const {enabled: returnEnabled, host: returnHost} = useSyncExternalStore(subscribeReturn, getReturnSnapshot, getReturnSnapshot);
-  // Without a remembered element: Home's spotlight on Home; elsewhere the platform's own search to the right.
-  const returnRegion = returnTo ? returnEnabled ? returnTo.regionId : undefined : destination.kind === 'home' ? ids.spotlight : undefined;
+  }, [fallbackReturn, getReturnSnapshot, open, registry, returnRegionId]);
+  const {regionId: returnRegion, host: returnHost} = useSyncExternalStore(subscribeReturn, getReturnSnapshot, getReturnSnapshot);
   const returnHandle = returnHost ? findNodeHandle(returnHost as View) : null;
   // The native engine handles Right directly, including the remembered child.
   // Without its live host, keep the region guide's normal memory/fallback path.
   const returnProps = returnHandle == null ? {} : {nextFocusRight: returnHandle};
-  const expanded = useSharedValue(0), labelOpacity = useSharedValue(0), [open, setOpen] = React.useState(false);
-  const change = (value: boolean) => {
-    setOpen(value); onExpandedChange(value);
+  const syncMotion = useCallback((value: boolean) => {
     // motion.html 4.2: panel/page share standard/out; labels use token delay.
     expanded.value = motion.transforms ? withTiming(value ? 1 : 0, motion.timing('standard')) : value ? 1 : 0;
     labelOpacity.value = value ? withDelay(motion.transforms ? motionRules.staggerMs[0] : 0, withTiming(1, motion.timing('standard'))) : withTiming(0, motion.timing('quick'));
+  }, [expanded, labelOpacity, motion]);
+  const previousOpen = useRef(open);
+  React.useEffect(() => {
+    if (previousOpen.current !== open) {
+      previousOpen.current = open;
+      syncMotion(open);
+    }
+  }, [open, syncMotion]);
+  const change = (value: boolean) => {
+    if (controlledExpanded === undefined) {
+      setLocalOpen(value);
+      previousOpen.current = value;
+      syncMotion(value);
+    }
+    onExpandedChange(value);
   };
   const changeRef = useRef(change); changeRef.current = change;
   // Apple TV enters the closed rail by geometry (react-native-tvos places a nextFocusLeft guide inside a focused card that has
@@ -106,8 +145,11 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
     opened.current = owns; changeRef.current(owns);
   }, [registry, ids.rail, ids.profile]);
   React.useEffect(() => {if (!motion.transforms) expanded.value = open ? 1 : 0;}, [expanded, motion.transforms, open]);
-  const panel = useAnimatedStyle(() => ({transform: [{translateX: (expanded.value - 1) * (spec.openWidth - spec.width)}]}));
-  const counter = useAnimatedStyle(() => ({transform: [{translateX: (1 - expanded.value) * (spec.openWidth - spec.width)}]}));
+  const closedWidth = spec.insetLeft + tvRailClosedColumn;
+  const innerOpenWidth = spec.insetLeft + spec.openItemWidth;
+  const openWidth = innerOpenWidth + tvRailGlow;
+  const panel = useAnimatedStyle(() => ({transform: [{translateX: (expanded.value - 1) * (openWidth - closedWidth)}]}));
+  const counter = useAnimatedStyle(() => ({transform: [{translateX: (1 - expanded.value) * (openWidth - closedWidth)}]}));
   const labels = useAnimatedStyle(() => ({opacity: labelOpacity.value, transform: motion.transforms ? [{translateX: -8 * (1 - labelOpacity.value)}] : []}));
   // Search and Home are pinned at the top, Live TV and Saved above Settings: destinations never need a scroll to find.
   // Only the libraries scroll, between them, fading at whichever end has more (lead ruling, 16 Nov).
@@ -132,12 +174,12 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
         <Animated.Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} style={[theme.type.bodyStrong, {color: blank && !focused ? 'transparent' : selected || focused ? theme.colors.text : theme.colors.textTertiary, flexShrink: 1}, labels]}>{entry.label}</Animated.Text></>}
     </Focusable>;
   };
-  return <View pointerEvents="box-none" style={{position: 'absolute', left: 0, top: 0, bottom: 0, width: open ? spec.openWidth : spec.width, zIndex: theme.layers.navigation}}>
+  return <View pointerEvents="box-none" style={{position: 'absolute', left: 0, top: 0, bottom: 0, width: open ? openWidth : closedWidth, zIndex: theme.layers.navigation}}>
     {/* The rail's scrim is the shell's one rail scrim (NativeShell `tvRailScrim`), not drawn here. */}
     <FocusRegion id={ids.rail} entry={ids.destination(destination)} entryPolicy="entry" orientation="vertical"
       order={[...entries.map(entry => entry.key), 'settings', ids.profile]} edges={{right: returnRegion}} onFocusChange={focusChanged}
       accessibilityLabel={defaultI18n.t('next.home.native.mainNavigation')} style={{flex: 1}}>
-    <Animated.View style={[{flex: 1, width: spec.openWidth, paddingLeft: spec.insetLeft, paddingTop: spec.paddingTop, paddingBottom: spec.paddingBottom}, panel]}>
+    <Animated.View style={[{flex: 1, width: innerOpenWidth, paddingLeft: spec.insetLeft, paddingTop: spec.paddingTop, paddingBottom: spec.paddingBottom}, panel]}>
       {/* Closed, the column ends at the page's 200 gutter: anything wider (the 512-wide entry list) lies over the page's first
           column, and tvOS refuses focus to what it covers. Open, it takes the panel's width. */}
       {/* Its clip starts left of the items by the current mark's room, so the current page's accent bar (tv.html: 3 px, left

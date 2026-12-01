@@ -131,6 +131,8 @@ export function createTVLayerStack(registry: Registry, clock: Clock = realClock,
     isTop: (key: string): boolean => layers.at(-1)?.key === key,
     /** The focus a covered layer is owed (tests and diagnostics). */
     opener: (key: string): FocusSnapshot | undefined => openers.get(key)?.snapshot,
+    /** Drop a covered layer's remembered opener when the page beneath changed destination (e.g. rail navigation out of a pushed route). */
+    dropOpener(key: string) {drop(key);},
     subscribe(listener: () => void) {listeners.add(listener); return () => {listeners.delete(listener);};},
     getSnapshot: () => revision,
     dispose() {disposed = true; pending?.(); offRecent(); for (const key of [...openers.keys()]) drop(key); listeners.clear();},
@@ -159,8 +161,8 @@ export function provideTVLayerClaim(key: 'listening', claim: () => boolean): () 
 /** The full-screen TV layers, bottom first: the page, each route over it, the player, the listening screen. A TV page
  * drawn over all of them (the refused-link page) is a native `Modal`, not a layer (`tv-page-modal`). */
 export function tvLayerSpecs(routes: readonly string[], expanded: boolean, listening: boolean,
-  page: () => FocusHost | null, route: () => FocusHost | null): readonly TVLayerSpec[] {
-  return [{key: 'page', host: page}, ...routes.map(key => ({key, host: route})),
+  page: () => FocusHost | null, route: () => FocusHost | null, pageClaim?: () => boolean): readonly TVLayerSpec[] {
+  return [{key: 'page', host: page, ...(pageClaim ? {claim: pageClaim} : {})}, ...routes.map(key => ({key, host: route})),
     // The player takes focus itself (its preferred control); the listening screen tells the stack which control it
     // opens on. Either way the stack covers what is under them and gives the layer below its focus back when they go.
     ...expanded ? [{key: 'player', owns: (snapshot: FocusSnapshot) => snapshot.regionId.startsWith('watch-')}] : [], ...listening ? [{key: 'listening', claim: () => layerClaims.get('listening')?.() ?? false}] : []];

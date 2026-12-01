@@ -161,6 +161,20 @@ test('a rail visit that still holds attached focus when async content lands owns
   } finally {await f.dispose();}
 });
 
+test('OK on Home in the rail (enteringFromRail) claims the first Continue Watching card even while the rail still holds focus', async () => {
+  const f = await fixture();
+  try {
+    const rail = {regionId: f.ids.rail, childId: 'home'};
+    f.registry.attach(rail, {requestTVFocus() {}});
+    await act(() => f.registry.didFocus(rail));
+    await f.update({railExpanded: true, enteringFromRail: true});
+    await f.publish();
+    await f.mountGuide(); await f.mountPlay(); await act(() => {});
+    assert.equal(f.requests, 1, 'rail navigation handoff claims Home entry focus off the departing rail item');
+    assert.equal(f.registry.capture()?.childId, f.card);
+  } finally {await f.dispose();}
+});
+
 test('a rail focus already blurred before async content lands leaves no attached ownership, so arrival requests entry', async () => {
   const f = await fixture();
   try {

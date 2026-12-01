@@ -391,9 +391,11 @@ export function useTVLibrary(props: LibraryProps) {
   const startRegion = remembered && firstChild(remembered.regionId) ? remembered.regionId
     : anchor && musicRows.length ? mixId : regions[0];
   const startChild = startRegion && (remembered?.regionId === startRegion && registry.child(remembered) ? remembered.childId : firstChild(startRegion));
-  const allowShelfFocus = musicDiscover && settled && !waitingForMix && !failure && !emptyState && tabChosen.current !== active.revision;
+  const discoverShelves = !state.collection && state.tab.shows === 'rows';
+  const allowShelfFocus = discoverShelves && settled && !waitingForMix && !failure && !emptyState && tabChosen.current !== active.revision;
+  const shelfEntry = startRegion && startChild ? {regionId: startRegion, childId: startChild} : {regionId: tabsId, childId: state.tab.id};
   useDestinationEntryFocus({...active, intent: active.intent === 'restore' ? 'enter' : active.intent},
-    allowShelfFocus && startRegion && startChild ? {regionId: startRegion, childId: startChild} : undefined);
+    allowShelfFocus ? shelfEntry : undefined);
   const rememberShelf = (regionId: string, childId: string) => {
     if (!musicDiscover || !props.activation.getSnapshot().visible) return;
     rememberedMusicShelf.set(props.destination, {regionId, childId});
