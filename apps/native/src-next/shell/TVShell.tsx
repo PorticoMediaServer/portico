@@ -134,6 +134,8 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   }, [destinationKey, layers, layerSpecs, runtime, topLayer]);
   useEffect(() => () => {railRelease.current?.();}, []);
   const [accountOpen, setAccountOpen] = useState(false), [railExpanded, setRailExpanded] = useState(false);
+  const [settledLayer, setSettledLayer] = useState<string | undefined>(topLayer);
+  const layerSettling = useSyncExternalStore(layers.subscribe, () => layers.isSettling?.() ?? false, () => false);
   // A mounted page state may dim the rail while its own copy is the only thing to read. The
   // lease is the caller's own object, so a stale release can never clear a successor's lease.
   const [railDim, setRailDim] = useState<Readonly<{retired: boolean}>>();
@@ -141,9 +143,9 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   const releaseRailDim = useCallback((lease: Readonly<{retired: boolean}>) => setRailDim(current => current === lease ? undefined : current), []);
   const [homeScrolled, setHomeScrolled] = useState(false);
   const getFocusSnapshot = useMemo(() => {
-    let previous: Readonly<{regionId?: string; childId?: string; homeStart: boolean}> | undefined;
+    let previous: Readonly<{regionId?: string; childId?: string; homeStart: boolean; hasLoadingHold: boolean; focusedInContent: boolean}> | undefined;
     return () => {
-      if (runtime.retirementSignal?.aborted) return previous ??= {homeStart: false};
+      if (runtime.retirementSignal?.aborted) return previous ??= {homeStart: false, hasLoadingHold: false, focusedInContent: false};
       const focused = registry.capture();
       let homeStart = false;
       if (snapshot.destination.kind === 'home' && snapshot.homeVisible && !snapshot.mediaExpanded && !tvListeningPresent
@@ -156,8 +158,13 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
           // Keyboard/overlay Menu-capture leases retain their independent precedence.
           overlay: !!snapshot.selectionActive || registry.hasRetainedFocus()});
       }
-      if (previous && previous.regionId === focused?.regionId && previous.childId === focused?.childId && previous.homeStart === homeStart) return previous;
-      return previous = {regionId: focused?.regionId, childId: focused?.childId, homeStart};
+      const hasLoadingHold = registry.hasLoadingHold?.() ?? false;
+      const focusedConfig = focused ? registry.config(focused.regionId) : undefined;
+      const focusedInContent = !!focused && focused.regionId !== ids.rail && focusedConfig?.loadingHold !== true && focusedConfig?.hold !== true;
+      if (previous && previous.regionId === focused?.regionId && previous.childId === focused?.childId
+        && previous.homeStart === homeStart && previous.hasLoadingHold === hasLoadingHold
+        && previous.focusedInContent === focusedInContent) return previous;
+      return previous = {regionId: focused?.regionId, childId: focused?.childId, homeStart, hasLoadingHold, focusedInContent};
     };
   }, [accountOpen, chromeHidden, homeScrolled, homeStartNow, ids.rail, railExpanded, registry, runtime, snapshot, tvListeningPresent]);
   // DS-427 (4 Nov amendment): a page that changed while a TV page `Modal` covered it (a profile switch, a route or
@@ -187,7 +194,22 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   }, [getFocusSnapshot, registry]);
   // Exact page focus still updates the rail opener; unrelated host/config changes do not render
   // the entire shell. Menu yield remains reactive to actual start readiness and retained overlays.
-  const {homeStart} = useSyncExternalStore(subscribeFocus, getFocusSnapshot, getFocusSnapshot);
+  const {homeStart, hasLoadingHold, focusedInContent} = useSyncExternalStore(subscribeFocus, getFocusSnapshot, getFocusSnapshot);
+  // UX-18: Guard the left rail synchronously during any TV layer transition (route push or Back restore) and
+  // while a pushed route is still loading its primary CTA so UIKit cannot fall back to Search and pop the rail open.
+  const onPushedRoute = !!topLayer?.startsWith('route:');
+  const railRouteLoading = onPushedRoute && hasLoadingHold;
+  const layerTransitioning = topLayer !== settledLayer;
+  const railGuarded = !railExpanded && !railHandoff && (layerTransitioning || layerSettling || railRouteLoading);
+  useEffect(() => {
+    if (topLayer === settledLayer) return;
+    if (layerSettling || railRouteLoading) return;
+    if (onPushedRoute && !focusedInContent) {
+      const timer = setTimeout(() => setSettledLayer(topLayer), 450);
+      return () => clearTimeout(timer);
+    }
+    setSettledLayer(topLayer);
+  }, [focusedInContent, layerSettling, onPushedRoute, railRouteLoading, settledLayer, topLayer]);
   useTVMenuCapture(!homeStart);
   const avatarRef = useRef<View>(null), alive = useRef<{runtime: NativeShellRuntime} | undefined>(undefined);
   const shift = useSharedValue(0), opened = useSharedValue(0);
@@ -309,7 +331,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
         {runtime.renderDestination(destination, openLibrary)}
       </View>}
   </>;
-  const tvRail = <TVRail authority={snapshot.authority} expanded={railExpanded} returnTo={currentPageFocus} fallbackReturn={destination.kind === 'home' && !routeRail ? fallbackHomeReturn : undefined} libraries={snapshot.libraries} hasLiveTV={snapshot.hasLiveTV} destination={snapshot.railDestination ?? destination} profile={snapshot.profile} unread={snapshot.unreadNotifications} dimmed={destination.kind === 'home' && snapshot.homeVisible && !snapshot.mediaExpanded && !!railDim && !railDim.retired} onNavigate={next => {
+  const tvRail = <TVRail authority={snapshot.authority} expanded={railExpanded} enabled={!railGuarded} returnTo={currentPageFocus} fallbackReturn={destination.kind === 'home' && !routeRail ? fallbackHomeReturn : undefined} libraries={snapshot.libraries} hasLiveTV={snapshot.hasLiveTV} destination={snapshot.railDestination ?? destination} profile={snapshot.profile} unread={snapshot.unreadNotifications} dimmed={destination.kind === 'home' && snapshot.homeVisible && !snapshot.mediaExpanded && !!railDim && !railDim.retired} onNavigate={next => {
     railRelease.current?.(); railRelease.current = undefined;
     const focused = registry.capture(), inRail = focused?.regionId === ids.rail;
     const nextKey = JSON.stringify(next);

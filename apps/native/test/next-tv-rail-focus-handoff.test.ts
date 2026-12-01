@@ -46,6 +46,8 @@ async function createTVShellHarness(options: {
   initialDestination?: shellModel.ShellDestination;
   initialHomeDoc?: any;
   libraries?: readonly any[];
+  platform?: 'tvos' | 'android';
+  initialTitleLoading?: boolean;
 } = {}) {
   const initialDestination = options.initialDestination ?? ({kind: 'settings'} as shellModel.ShellDestination);
   const initialHomeDoc = 'initialHomeDoc' in options
@@ -64,12 +66,24 @@ async function createTVShellHarness(options: {
     frames.clear();
     for (const cb of batch) cb(0);
   };
-  const engine = await tvFocusEngine({platform: 'tvos', width: 1920, height: 1080});
+  const engine = await tvFocusEngine({platform: options.platform ?? 'tvos', width: 1920, height: 1080});
   const R = engine.React;
   const react = {...R, default: R};
   const e = R.createElement;
   const theme = createTheme({isTV: true, width: 1920});
   const motion = {reduce: false, transforms: true, timing: () => ({duration: 0})};
+
+  const railGuideTestID = `portico.region.${encodeURIComponent(ids.rail)}`;
+  let railGuideProps: Record<string, any> | undefined;
+  const observedRailDestinations: Array<readonly unknown[] | undefined> = [];
+  const SpiedTVFocusGuideView = R.forwardRef(function SpiedTVFocusGuideView(props: any, ref: any) {
+    if (props.testID === railGuideTestID) {
+      railGuideProps = props;
+      observedRailDestinations.push(props.destinations);
+    }
+    return e(engine.native.TVFocusGuideView, {...props, ref});
+  });
+  const nativeWithGuideSpy = {...engine.native, TVFocusGuideView: SpiedTVFocusGuideView};
 
   const styleTag = Symbol('animatedStyle');
   const readStyle = (value: unknown): Record<string, any> => {
@@ -118,16 +132,20 @@ async function createTVShellHarness(options: {
   const back = await screenModule(new URL('../src-next/kit/navigation/back.ts', import.meta.url), {
     react, 'react-native': {BackHandler: {addEventListener: () => ({remove() {}})}},
   });
-  const focusRegionMod = await screenModule(new URL('../src-next/kit/focus/FocusRegion.tsx', import.meta.url), {
-    react, 'react-native': engine.native, 'react-native-reanimated': animated,
-    '../theme': {useTheme: () => theme}, './registry': registryModule, './cell-navigation': {},
-    './CoveredLayer': {useLayerCovered: () => false}, './useHostRef': useHostRefModule,
-  });
   const coveredMod = await screenModule(new URL('../src-next/kit/focus/CoveredLayer.tsx', import.meta.url), {
-    react, 'react-native': engine.native, 'react-native-reanimated': animated, '../theme': {useTheme: () => theme},
+    react, 'react-native': nativeWithGuideSpy, 'react-native-reanimated': animated, '../theme': {useTheme: () => theme},
+  });
+  const focusRegionMod = await screenModule(new URL('../src-next/kit/focus/FocusRegion.tsx', import.meta.url), {
+    react, 'react-native': nativeWithGuideSpy, 'react-native-reanimated': animated,
+    '../theme': {useTheme: () => theme}, './registry': registryModule, './cell-navigation': {},
+    './CoveredLayer': coveredMod, './useHostRef': useHostRefModule,
+  });
+  const loadingHoldMod = await screenModule(new URL('../src-next/kit/focus/TVLoadingFocusHold.tsx', import.meta.url), {
+    react, 'react-native': nativeWithGuideSpy, '../theme': {useTheme: () => theme},
+    './CoveredLayer': coveredMod, './FocusRegion': focusRegionMod,
   });
   const focus = {
-    ...registryModule, ...layerStack, ...pageModal, ...focusRegionMod, ...coveredMod,
+    ...registryModule, ...layerStack, ...pageModal, ...focusRegionMod, ...coveredMod, ...loadingHoldMod,
   };
   const {Focusable} = await screenModule(new URL('../src-next/kit/controls/Focusable.tsx', import.meta.url), {
     react, 'react-native': engine.native, 'react-native-reanimated': animated,
@@ -158,6 +176,8 @@ async function createTVShellHarness(options: {
 
   const registry = registryModule.createFocusRegistry();
   let homeDoc: any = initialHomeDoc;
+  let titleLoading = options.initialTitleLoading ?? false;
+  let discoverDisabled = false;
   let routeRailNode: any = null;
   let routeHostRef: any = null;
   let routeLayerCovered = true;
@@ -222,7 +242,7 @@ async function createTVShellHarness(options: {
       }
       if (dest.kind === 'library') {
         const shelfId = `tv.${shellModel.authorityKey(authority)}.library.${JSON.stringify(dest.libraryId)}.grid."discover".row.recent`;
-        return e(FakeDiscoverLibrary, {regionId: shelfId, cardId: 'film-1', testID: 'films-card-1'});
+        return e(FakeDiscoverLibrary, {regionId: shelfId, cardId: 'film-1', testID: 'films-card-1', disabled: discoverDisabled});
       }
       return e(engine.native.View, {testID: `dest-${dest.kind}`, style: {flex: 1}});
     },
@@ -232,10 +252,13 @@ async function createTVShellHarness(options: {
       routeLayerCovered = options?.covered ?? true;
       const topRoute = navStack.at(-1)!.route;
       const pages = topRoute.kind === 'title'
-        ? e(focus.FocusRegion, {
-            id: 'title.actions', entry: 'title-play', orientation: 'horizontal', order: ['title-play'],
-            edges: {left: ids.rail}, style: {position: 'absolute', left: 200, top: 200, width: 400, height: 100},
-          }, e(Focusable, {focusId: 'title-play', testID: 'title-play', style: {width: 240, height: 64}}, 'Play'))
+        ? e(focus.StartFocusScope, {id: titleLoading ? undefined : 'title-play'},
+            titleLoading
+              ? e(focus.TVLoadingFocusHold, {id: 'title.loading.watch-title-screen', testID: 'title-loading-hold'})
+              : e(focus.FocusRegion, {
+                  id: 'title.actions', entry: 'title-play', orientation: 'horizontal', order: ['title-play'],
+                  edges: {left: ids.rail}, style: {position: 'absolute', left: 200, top: 200, width: 400, height: 100},
+                }, e(Focusable, {focusId: 'title-play', testID: 'title-play', style: {width: 240, height: 64}}, 'Play')))
         : null;
       const wrapped = (options?.wrapPages ?? ((v: any) => v))(
         e(focus.CoveredLayer, {covered: routeLayerCovered, hostRef: routeHostRef, testID: 'native-shell-routes', style: {position: 'absolute', inset: 0}}, pages),
@@ -244,15 +267,15 @@ async function createTVShellHarness(options: {
     },
   };
 
-  function FakeDiscoverLibrary({regionId, cardId, testID}: {regionId: string; cardId: string; testID: string}) {
+  function FakeDiscoverLibrary({regionId, cardId, testID, disabled}: {regionId: string; cardId: string; testID: string; disabled: boolean}) {
     const request = R.useMemo(() => createDestinationEntryFocus(registry), []);
     R.useLayoutEffect(() => {
-      request({visible: true, intent: 'enter', revision: occurrences}, {regionId, childId: cardId});
-    }, [cardId, regionId, request]);
+      if (!disabled) request({visible: true, intent: 'enter', revision: occurrences}, {regionId, childId: cardId});
+    }, [cardId, disabled, regionId, request]);
     return e(focus.FocusRegion, {
-      id: regionId, entry: cardId, orientation: 'horizontal', order: [cardId],
+      id: regionId, entry: cardId, orientation: 'horizontal', order: [cardId], enabled: !disabled,
       edges: {left: ids.rail}, style: {position: 'absolute', left: 200, top: 260, width: 400, height: 200},
-    }, e(Focusable, {focusId: cardId, testID, style: {width: 300, height: 170}}, 'Film 1'));
+    }, e(Focusable, {focusId: cardId, testID, disabled, style: {width: 300, height: 170}}, 'Film 1'));
   }
 
   function FakeHomeScreen({railExpanded, enteringFromRail}: {railExpanded?: boolean; enteringFromRail?: boolean}) {
@@ -367,12 +390,25 @@ async function createTVShellHarness(options: {
   return {
     engine, registry, back,
     setHomeDoc: async (doc: any) => {homeDoc = doc; emitHome(); await engine.settle();},
-    openRoute: async (route: any) => {
+    setTitleLoading: async (loading: boolean) => {titleLoading = loading; rerenderShell?.(); await engine.settle();},
+    setDiscoverDisabled: async (disabled: boolean) => {discoverDisabled = disabled; rerenderShell?.(); await engine.settle();},
+    openRoute: async (route: any, opts: {loading?: boolean} = {}) => {
+      if (opts.loading !== undefined) titleLoading = opts.loading;
       navStack = [...navStack, {occurrence: String(++occurrences), route}];
       snapshot = {...snapshot, contentVisible: false, homeVisible: false};
       emitNav();
       await engine.settle();
     },
+    popRoute: async (opts: {disableDiscoverDuringPop?: boolean} = {}) => {
+      if (opts.disableDiscoverDuringPop) discoverDisabled = true;
+      navStack = navStack.slice(0, -1);
+      const top = navStack.at(-1)!.route;
+      snapshot = {...snapshot, contentVisible: top.kind === 'shell', homeVisible: top.kind === 'shell' && top.destination.kind === 'home'};
+      emitNav();
+      await engine.settle();
+    },
+    railGuideProps: () => railGuideProps,
+    observedRailDestinations: () => observedRailDestinations,
     railVisualState,
     assertRailLockstep,
     flushFrames,
@@ -630,5 +666,166 @@ test('useScreenEntry retries once on the next frame if tvOS drops the initial fo
     await host.unmount();
     globalThis.requestAnimationFrame = prevRaf;
     globalThis.cancelAnimationFrame = prevCancel;
+  }
+});
+
+test('UX-9 (tvOS): collapsed TVRail wires native destinations to active route item (Home), eliminates Owner flash on Left from Customize Home, and clears destinations inside rail for free Up/Down', async () => {
+  const h = await createTVShellHarness({initialDestination: {kind: 'home'}, platform: 'tvos'});
+  try {
+    await h.engine.focus('home-customize');
+    await h.engine.settle();
+    h.assertRailLockstep(false, 'initially closed on Customize Home');
+
+    const homeRailTestID = registryModule.focusTestID(ids.rail, 'home');
+    const searchRailTestID = registryModule.focusTestID(ids.rail, 'search');
+    const filmsRailTestID = registryModule.focusTestID(ids.rail, 'library:films');
+    const savedRailTestID = registryModule.focusTestID(ids.rail, 'saved');
+    const settingsRailTestID = registryModule.focusTestID(ids.rail, 'settings');
+    const profileRailTestID = registryModule.focusTestID(ids.rail, ids.profile);
+
+    // Collapsed rail MUST expose native `destinations` pointing directly at the mounted Home node, never `[]`.
+    const closedDests = h.railGuideProps()?.destinations as Array<{tag?: number}> | undefined;
+    assert.ok(Array.isArray(closedDests) && closedDests.length === 1, 'collapsed rail passes single-element destinations array');
+    assert.equal(closedDests[0]?.tag, h.engine.tag(homeRailTestID), 'collapsed rail native destination targets active Home item');
+    assert.ok(h.observedRailDestinations().every(d => d === undefined || d.length > 0), 'TVFocusGuideView destinations prop is never passed as empty []');
+
+    // Clear focus log right before pressing Left from Customize Home (at y=920, horizontally aligned with Owner).
+    const logStart = h.engine.log.length;
+    await h.engine.press('left');
+    h.flushFrames();
+    await h.engine.settle();
+
+    // Atomic single-frame entry directly onto Home — Owner MUST NEVER receive focus!
+    assert.equal(h.engine.focused, homeRailTestID, 'Left from Customize Home lands directly on Home');
+    const enteredTags = h.engine.log.slice(logStart).map((entry: any) => entry.to).filter((tag: unknown) => tag !== undefined);
+    assert.equal(enteredTags.includes(h.engine.tag(profileRailTestID)), false, 'Owner (profile) NEVER receives focus during Left entry');
+    assert.equal(enteredTags.includes(h.engine.tag(searchRailTestID)), false, 'Search NEVER receives focus during Left entry');
+    h.assertRailLockstep(true, 'rail opened cleanly on Home');
+
+    // Once focus is inside the rail, native `destinations` prop is cleared (undefined, never []) so Up/Down work freely.
+    assert.equal(h.railGuideProps()?.destinations, undefined, 'destinations prop clears once focus enters rail');
+
+    // Verify full Up/Down traversal across every rail item.
+    await h.engine.press('up');
+    assert.equal(h.engine.focused, searchRailTestID, 'Up from Home reaches Search');
+    await h.engine.press('down');
+    assert.equal(h.engine.focused, homeRailTestID, 'Down from Search returns to Home');
+    await h.engine.press('down');
+    assert.equal(h.engine.focused, filmsRailTestID, 'Down from Home reaches Films');
+    await h.engine.press('down');
+    assert.equal(h.engine.focused, savedRailTestID, 'Down from Films reaches Saved');
+    await h.engine.press('down');
+    assert.equal(h.engine.focused, settingsRailTestID, 'Down from Saved reaches Settings');
+    await h.engine.press('down');
+    assert.equal(h.engine.focused, profileRailTestID, 'Down from Settings reaches Owner');
+
+    // Right returns to Customize Home, collapses rail, and restores native `destinations` -> [Home].
+    await h.engine.press('right');
+    assert.equal(h.engine.focused, 'home-customize', 'Right returns cleanly to Customize Home');
+    h.assertRailLockstep(false, 'rail closed cleanly after Right');
+    const restoredDests = h.railGuideProps()?.destinations as Array<{tag?: number}> | undefined;
+    assert.equal(restoredDests?.length, 1);
+    assert.equal(restoredDests?.[0]?.tag, h.engine.tag(homeRailTestID), 'collapsed rail restores native destination to Home');
+    assert.ok(h.observedRailDestinations().every(d => d === undefined || d.length > 0), 'destinations prop is never [] across open/close cycle');
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('UX-9 (Android TV): collapsed TVRail targets active destination and allows free Up/Down traversal once open', async () => {
+  const h = await createTVShellHarness({initialDestination: {kind: 'home'}, platform: 'android'});
+  try {
+    await h.engine.focus('home-customize');
+    await h.engine.settle();
+    const homeRailTestID = registryModule.focusTestID(ids.rail, 'home');
+    const searchRailTestID = registryModule.focusTestID(ids.rail, 'search');
+    const closedDests = h.railGuideProps()?.destinations as Array<{tag?: number}> | undefined;
+    assert.equal(closedDests?.[0]?.tag, h.engine.tag(homeRailTestID), 'Android TV collapsed rail targets active Home item');
+
+    await h.engine.press('left');
+    assert.equal(h.engine.focused, homeRailTestID, 'Android TV Left from Customize Home lands on Home');
+    assert.equal(h.railGuideProps()?.destinations, undefined, 'Android TV clears destinations once rail owns focus');
+    await h.engine.press('up');
+    assert.equal(h.engine.focused, searchRailTestID, 'Android TV Up traverses freely inside rail');
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('UX-18 (tvOS): pushing from Library Discover to a loading Detail page keeps focus out of left rail (Search never focused), lands on Play once hydrated, and Back returns cleanly to the card', async () => {
+  const simpsons = {id: 'the-simpsons', libraryId: 'tv', kind: 'show' as const, title: 'The Simpsons'};
+  const h = await createTVShellHarness({
+    initialDestination: {kind: 'library', libraryId: 'tv'},
+    libraries: [{id: 'tv', name: 'TV Shows', kind: 'show'}],
+    platform: 'tvos',
+  });
+  try {
+    const searchRailTestID = registryModule.focusTestID(ids.rail, 'search');
+    const tvRailTestID = registryModule.focusTestID(ids.rail, 'library:tv');
+    const railItemTags = () => [searchRailTestID, registryModule.focusTestID(ids.rail, 'home'), tvRailTestID,
+      registryModule.focusTestID(ids.rail, 'saved'), registryModule.focusTestID(ids.rail, 'settings'),
+      registryModule.focusTestID(ids.rail, ids.profile)].map(id => h.engine.tag(id)).filter((t): t is number => t !== undefined);
+
+    await h.engine.focus('films-card-1');
+    await h.engine.settle();
+    h.assertRailLockstep(false, 'on TV Shows Discover before pushing Detail');
+
+    // Push Detail page for The Simpsons in LOADING state (no Play button mounted yet).
+    const beforePushLog = h.engine.log.length;
+    await h.openRoute({kind: 'title', entry: simpsons}, {loading: true});
+    h.flushFrames();
+    await h.engine.settle();
+
+    // CRITICAL UX-18 INVARIANTS during loading:
+    // 1. Focus MUST stay inside the content pane's loading hold, NEVER escaping to Search or popping the rail open.
+    assert.equal(h.engine.focused, 'title-loading-hold', 'loading Detail page holds focus inside the content pane');
+    assert.notEqual(h.registry.capture()?.regionId, ids.rail, 'registry focus is NOT in the left rail while Detail loads');
+    h.assertRailLockstep(false, 'left rail stays closed while Detail page loads');
+    assert.equal(h.engine.focusable(searchRailTestID), false, 'rail Search is non-focusable while pushed Detail page loads');
+    const railTags = new Set(railItemTags());
+    const pushEvents = h.engine.log.slice(beforePushLog).map((entry: any) => entry.to).filter((tag: unknown): tag is number => typeof tag === 'number');
+    assert.equal(pushEvents.some(tag => railTags.has(tag)), false, 'NO rail item (including Search) ever received focus during push/loading');
+
+    // Detail page finishes hydrating -> Play CTA mounts and takes focus directly; rail stays closed!
+    const beforeHydrateLog = h.engine.log.length;
+    await h.setTitleLoading(false);
+    h.flushFrames();
+    await h.engine.settle();
+
+    assert.equal(h.engine.focused, 'title-play', 'hydrated Detail page hands focus directly to Play CTA');
+    h.assertRailLockstep(false, 'left rail stays closed after Detail hydration');
+    const hydrateEvents = h.engine.log.slice(beforeHydrateLog).map((entry: any) => entry.to).filter((tag: unknown): tag is number => typeof tag === 'number');
+    assert.equal(hydrateEvents.some(tag => railTags.has(tag)), false, 'NO rail item received focus during loading -> Play handoff');
+
+    // Once hydrated and Play owns focus, intentional Left from Play can still open the rail cleanly (and Right returns to Play).
+    assert.equal(h.engine.focusable(tvRailTestID), true, 'rail re-enables cleanly once hydrated Play holds focus');
+    await h.engine.press('left');
+    assert.equal(h.engine.focused, tvRailTestID, 'intentional Left from hydrated Detail opens rail on TV Shows');
+    h.assertRailLockstep(true, 'rail opened intentionally from Detail');
+    await h.engine.press('right');
+    assert.equal(h.engine.focused, 'title-play', 'Right returns cleanly to Detail Play CTA');
+    h.assertRailLockstep(false, 'rail closed cleanly back to Play');
+
+    // Press Back from Detail -> Discover while Discover cards take a commit to re-enable (simulating disabled={!active.visible}).
+    const beforeBackLog = h.engine.log.length;
+    await h.popRoute({disableDiscoverDuringPop: true});
+    h.flushFrames();
+    await h.engine.settle();
+
+    // Even while Discover cards are re-enabling, rail stays closed and Search NEVER gets focus!
+    h.assertRailLockstep(false, 'left rail stays closed during Back transition before Discover cards re-enable');
+    assert.equal(h.engine.focusable(searchRailTestID), false, 'rail Search stays guarded while Back restore waits on Discover card');
+
+    // Discover cards re-enable -> focus returns cleanly to the remembered Simpsons card!
+    await h.setDiscoverDisabled(false);
+    h.flushFrames();
+    await h.engine.settle();
+
+    assert.equal(h.engine.focused, 'films-card-1', 'Back from Detail returns focus directly to remembered Discover card');
+    h.assertRailLockstep(false, 'left rail stayed closed throughout Back return');
+    const backEvents = h.engine.log.slice(beforeBackLog).map((entry: any) => entry.to).filter((tag: unknown): tag is number => typeof tag === 'number');
+    assert.equal(backEvents.some(tag => railTags.has(tag)), false, 'NO rail item (including Search) ever received focus during Back');
+  } finally {
+    await h.dispose();
   }
 });

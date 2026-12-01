@@ -5,7 +5,7 @@ import Animated, {type AnimatedRef} from 'react-native-reanimated';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {frameSpec} from '@portico/design';
 import type {FactPart} from '../../../../../packages/client-core/src/presentation/kit-model';
-import {FocusRegion, StartFocusScope, useOptionalFocusRegistry, type FocusRegionProps} from '../focus';
+import {FocusRegion, StartFocusScope, TVLoadingFocusHold, useOptionalFocusRegistry, type FocusRegionProps} from '../focus';
 import {defaultI18n} from '../../../../../packages/i18n/src';
 import {FiltersDock, FiltersOver, FiltersPane, LibraryExpandedHeader, LibraryHeader, LibraryMediumHeader, StickyBrowseHeader, libraryFiltersTabletPane} from '../browse';
 import {Button, Tabs, type TabsProps} from '../controls';
@@ -149,6 +149,9 @@ function BrowsePage({header, hero, toolbar, grid, alphabet, filters, state, grid
     {form === 'tv' && Platform.OS === 'ios' && !toolbar && !grid && header?.tabs?.region && header.tabs.value !== undefined ? <View style={{flex: 1}}>
       {body}<TVTabsUpGuide region={header.tabs.region} value={header.tabs.value}/></View> : body}</View>;
   return <View testID={testID} style={{flex: 1}}>
+    {/* Pushed TV browse routes (See all, Genre, All genres) hold focus inside the content pane while loading
+        so UIKit cannot fall back to the left rail; root pages (Home, Library) keep the rail navigable while loading. */}
+    {form === 'tv' && loading && !!header?.back && <TVLoadingFocusHold id={`browse.loading.${testID ?? 'page'}`}/>}
     {/* Docked filters take their width from the page, so the page is told (as a sidebar's width is): otherwise the grid sized
         its cards for the whole room and drew fewer columns, leaving a gap before the letters (iPad, 21 Nov). */}
     <View style={{flex: 1, flexDirection: 'row'}}>{docked ? pageInsetElement(pageInset + frameSpec.browse.filtersWidth.expanded, page) : page}{docked && <FiltersDock testID={testID && `${testID}-filters`}><Pane filters={filters}/></FiltersDock>}</View>

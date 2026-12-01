@@ -7,7 +7,7 @@ export type FocusRegionConfig = Readonly<{
   id: string; entry?: string; entryRegion?: string; parent?: string; entryPolicy?: 'memory' | 'entry'; order?: readonly string[];
   neighbors?: Readonly<{next?: string; previous?: string}>; screenStart?: FocusAddress;
   grid?: CellNavigation['grid']; timeGrid?: CellNavigation['timeGrid'];
-  edges?: FocusEdges; stops?: Readonly<Partial<Record<'up' | 'down' | 'left' | 'right', boolean>>>; orientation?: 'horizontal' | 'vertical' | 'free'; hold?: boolean; enabled?: boolean;
+  edges?: FocusEdges; stops?: Readonly<Partial<Record<'up' | 'down' | 'left' | 'right', boolean>>>; orientation?: 'horizontal' | 'vertical' | 'free'; hold?: boolean; loadingHold?: boolean; enabled?: boolean;
 }>;
 export type FocusSnapshot = FocusAddress & Readonly<{
   /** W-12: the title the child showed when captured. In a natively windowed grid a child id names a
@@ -56,7 +56,7 @@ export function createFocusHandleResolver(resolve: (host: FocusHost) => number |
   };
 }
 const configKey = (c: FocusRegionConfig) => JSON.stringify([c.entry, c.entryRegion, c.parent, c.entryPolicy, c.order, c.neighbors?.next, c.neighbors?.previous,
-  c.screenStart?.regionId, c.screenStart?.childId, c.edges?.up, c.edges?.down, c.edges?.left, c.edges?.right, c.grid, c.timeGrid, c.stops, c.orientation, c.hold, c.enabled]);
+  c.screenStart?.regionId, c.screenStart?.childId, c.edges?.up, c.edges?.down, c.edges?.left, c.edges?.right, c.grid, c.timeGrid, c.stops, c.orientation, c.hold, c.loadingHold, c.enabled]);
 
 export function createFocusRegistry() {
   type Child = {host: FocusHost; owner?: object; cell?: FocusCell; entityId?: string};
@@ -337,6 +337,13 @@ export function createFocusRegistry() {
     /** capture() also retains historical return proof; this requires a still-attached enabled leaf. */
     attachedFocus: (): FocusSnapshot | undefined => active && enabledPath(active.regionId) && regions.get(active.regionId)?.children.has(active.childId) ? snapshot(active) : undefined,
     hasRetainedFocus: () => retained.size > 0,
+    /** Whether any mounted, enabled region is currently holding focus for an async loading pushed route. */
+    hasLoadingHold: (): boolean => {
+      for (const [id, r] of regions) {
+        if (r.owner && r.config.loadingHold === true && enabledPath(id)) return true;
+      }
+      return false;
+    },
     cellPosition: (id: string) => regions.get(id)?.cellMemory,
     destinations(address: FocusAddress) {
       const r = regions.get(address.regionId);

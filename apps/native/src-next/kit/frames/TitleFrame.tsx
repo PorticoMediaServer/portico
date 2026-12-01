@@ -20,7 +20,7 @@ import {alpha} from '../shell/visual';
 import {SkeletonBlock} from '../states/SkeletonBlock';
 import {buttonGeometry} from '../controls/control-model';
 import {useTheme} from '../theme';
-import {FocusRegion, FocusWithin, StartFocusScope} from '../focus';
+import {FocusRegion, FocusWithin, StartFocusScope, TVLoadingFocusHold} from '../focus';
 import {useMotion} from '../useMotion';
 import {FrameReveal, useFrameMetrics} from './metrics';
 import {PageStateFrame, type PageStateProps} from './PageStateFrame';
@@ -147,7 +147,15 @@ export type TitleFrameProps = Readonly<{
  * foldable on its side is two pages; a tablet on its side and TV put the words over the art at the left. The frame
  * draws no page colour: the layer's backdrop shows through it (R10). Loading draws the same boxes. */
 export function TitleFrame({startFocus, ...props}: TitleFrameProps) {
-  return <StartFocusScope id={startFocus ?? props.primary?.testID ?? titlePrimaryId}><TitlePage {...props}/></StartFocusScope>;
+  const failure = props.state && 'title' in props.state ? props.state : undefined;
+  const loading = !!props.state && !failure;
+  const fallbackAction = loading ? undefined : props.actions?.find(action => !action.disabled);
+  const defaultStart = props.primary
+    ? (props.primary.testID ?? titlePrimaryId)
+    : fallbackAction
+      ? (fallbackAction.testID ?? fallbackAction.label)
+      : undefined;
+  return <StartFocusScope id={startFocus ?? defaultStart}><TitlePage {...props}/></StartFocusScope>;
 }
 
 /** One section of a title page's panel (More like this, Details, a related row), named by the tab it belongs to. On TV,
@@ -323,7 +331,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   // side menu returns to it; without a region nothing on a pushed title page was remembered and Right went nowhere. Named
   // by page and title like the head links: pages kept mounted in the back stack (two collections) must not share it.
   const actionsId = `title.actions.${testID ?? 'page'}.${title}`;
-  const row = actionRow && tv ? <FocusRegion id={actionsId} orientation="horizontal">{actionRow}</FocusRegion> : actionRow;
+  const row = actionRow && tv ? <FocusRegion id={actionsId} orientation="horizontal" loadingHold={loading}>{actionRow}</FocusRegion> : actionRow;
   const track = theme.spec.card.progress.height[theme.column];
   const resumeBar = lineUnder ? <View accessibilityRole="progressbar" accessibilityValue={{min: 0, max: 1, now: primary!.progress}} style={{flex: 1, height: track, borderRadius: track, overflow: 'hidden', backgroundColor: alpha(theme.colors.text, theme.spec.card.progress.trackAlpha)}}>
     <View style={{width: `${primary!.progress! * 100}%`, height: track, backgroundColor: theme.colors.accentStrong}}/></View> : null;
@@ -492,6 +500,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     {tabs && <View style={{position: 'absolute', left: 0, right: 0, top: spec.tvFoldedTabsTop}}>{tabBar()}</View>}
   </Animated.View>;
   return <View testID={testID} style={{flex: 1}}>
+    {tv && loading && !primary && <TVLoadingFocusHold id={`title.loading.${testID ?? 'page'}`}/>}
     {held && bar}
     {tv && art && !cover && <View pointerEvents="none" style={{position: 'absolute', left: 0, right: 0, top: 0, height}}>{art}</View>}
     {tv && !scroller && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, {backgroundColor: theme.colors.ink}, scrimStyle]}/>}

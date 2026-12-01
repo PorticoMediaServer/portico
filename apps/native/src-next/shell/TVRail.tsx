@@ -19,10 +19,12 @@ import {profileReturn} from './tv-profile-return';
 
 type RailEntry = {key: string; label: string; icon: IconName; destination: ShellDestination};
 
-export function TVRail({libraries, hasLiveTV, destination, profile, unread = false, onNavigate, onProfile, profileRef, onExpandedChange, authority, returnTo, fallbackReturn, expanded: controlledExpanded, dimmed}: {
+export function TVRail({libraries, hasLiveTV, destination, profile, unread = false, onNavigate, onProfile, profileRef, onExpandedChange, authority, returnTo, fallbackReturn, expanded: controlledExpanded, enabled = true, dimmed}: {
   authority: ShellAuthority; returnTo?: FocusAddress; fallbackReturn?: () => FocusAddress | undefined;
   /** Controlled expansion state from TVShell (single source of truth). Omit only in standalone previews/tests. */
   expanded?: boolean;
+  /** False while a TV route push/pop transition or async loading route is settling focus so UIKit cannot fall back into the rail. */
+  enabled?: boolean;
   libraries: readonly Library[]; hasLiveTV: boolean; destination: ShellDestination; profile: ProfileOption;
   /** The authorised Inbox unread flag already used by the phone and desktop rails. */
   unread?: boolean;
@@ -106,6 +108,31 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
   // grown, so it is never used): Left lands on whichever item is level with the card. Entering from the page goes to the
   // current page's item, as Android TV's nextFocusLeft does.
   const opened = useRef(false);
+  // Track mounted native item nodes so the collapsed rail's TVFocusGuideView passes native `destinations`
+  // pointing straight at the active destination item (UX-9 zero-flash native rail entry on tvOS).
+  const itemNodes = useRef(new Map<string, View>());
+  const itemRefCallbacks = useRef(new Map<string, (node: View | null) => void>());
+  const [, setNodeVersion] = React.useState(0);
+  const entryKeyRef = useRef<string>(ids.destination(destination));
+  const bindItemNode = useCallback((key: string) => {
+    let cb = itemRefCallbacks.current.get(key);
+    if (!cb) {
+      cb = (node: View | null) => {
+        const prev = itemNodes.current.get(key) ?? null;
+        if (node) itemNodes.current.set(key, node);
+        else itemNodes.current.delete(key);
+        if (prev !== node && key === entryKeyRef.current) setNodeVersion(v => v + 1);
+      };
+      itemRefCallbacks.current.set(key, cb);
+    }
+    return cb;
+  }, []);
+  const profileRefLatest = useRef(profileRef);
+  profileRefLatest.current = profileRef;
+  const setProfileNode = useCallback((node: View | null) => {
+    profileRefLatest.current.current = node;
+    bindItemNode(ids.profile)(node);
+  }, [bindItemNode, ids.profile]);
   // The profile menu was opened from Profile and server: focus coming back to that item (the menu closed, or the page it
   // opened went Back) is a return, not an entry, and stays there (tv-focus "Choices made": Back returns to the rail's
   // profile item). Used once; kept in `profileReturn` (shell/tv-profile-return.ts).
@@ -124,18 +151,24 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
     if (owns) profileReturn.pending = false;
     const landed = registry.capture();
     const toProfile = returning && landed?.regionId === ids.rail && landed.childId === ids.profile;
+    const toEntry = !returning && landed?.regionId === ids.rail && landed.childId === entryKeyRef.current;
+    // Silent safety fallback only: on tvOS, native `destinations` + collapsed entry focusability land Left
+    // straight on the active destination in one native frame; this only runs if focus somehow entered elsewhere.
     // A frame later and only if focus is still in the rail: focus that only passed through it (dropped there while a page
     // opened, then asked onto that page's start) must not be pulled back to the rail.
     // On Apple TV the profile item can't take focus while the page the menu opened still covers it, so Back lands the rail
     // elsewhere (its current page's item): a return then asks for the profile item once the rail has focus.
     // The item may still be covered for a few frames while the page leaves, so the return asks again (at most about a
     // third of a second) while focus stays in the rail elsewhere.
-    if (owns && !opened.current && Platform.OS === 'ios' && !toProfile) {
+    if (owns && !opened.current && Platform.OS === 'ios' && !toProfile && !toEntry) {
       let frames = 0;
       const ask = () => {
         const at = registry.capture();
         if (at?.regionId !== ids.rail) return;
-        if (!returning) {registry.focusRegion(ids.rail); return;}
+        if (!returning) {
+          if (at.childId !== entryKeyRef.current) registry.focusRegion(ids.rail);
+          return;
+        }
         if (at.childId === ids.profile) return;
         registry.focus({regionId: ids.rail, childId: ids.profile});
         if (++frames < 20) requestAnimationFrame(ask);
@@ -164,9 +197,24 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
   ];
   const entries = [...pinnedTop, ...libraryEntries, ...pinnedBottom], {edges, scroll} = useListEdges();
   const whole = useWholeItems('y', 'blank', libraryEntries.map(entry => entry.key), spec.itemGap, spec.itemGap);
+  const destinationId = ids.destination(destination);
+  const hasDestinationEntry = destinationId === 'settings' || entries.some(entry => entry.key === destinationId);
+  const activeDestinationKey = hasDestinationEntry ? destinationId : 'home';
+  const entryKey = profileReturn.pending ? ids.profile : activeDestinationKey;
+  entryKeyRef.current = entryKey;
+  const activeEntryNode = itemNodes.current.get(entryKey) ?? null;
+  const railDestinations = useMemo(
+    () => (enabled && !open && activeEntryNode ? [activeEntryNode] : undefined),
+    [activeEntryNode, enabled, open],
+  );
+  // On tvOS, UIKit prefers a directly-focusable subview aligned with the beam (e.g. Owner across from
+  // Customize Home) over the enclosing UIFocusGuide. Keeping non-entry items unfocusable while the rail
+  // is closed lets the outer TVFocusGuideView redirect Left straight to the active destination in 1 frame.
+  const restrictClosedToEntry = enabled && !open && !!activeEntryNode && Platform.OS === 'ios';
   const item = (entry: RailEntry, onFocus?: () => void, blank = false) => {
     const selected = sameDestination(entry.destination, destination);
-    return <Focusable key={entry.key} {...returnProps} focusId={entry.key} testID={focusTestID(ids.rail, entry.key)} accessibilityRole="button" accessibilityLabel={entry.label} accessibilityState={{selected}} onPress={() => onNavigate(entry.destination)} onFocus={onFocus} focusRadius={spec.itemRadius} focusKind="button"
+    const focusable = !enabled || (restrictClosedToEntry && entry.key !== entryKey) ? false : undefined;
+    return <Focusable key={entry.key} ref={bindItemNode(entry.key)} {...returnProps} focusable={focusable} focusId={entry.key} testID={focusTestID(ids.rail, entry.key)} accessibilityRole="button" accessibilityLabel={entry.label} accessibilityState={{selected}} onPress={() => onNavigate(entry.destination)} onFocus={onFocus} focusRadius={spec.itemRadius} focusKind="button"
       style={({focused}) => ({height: spec.itemSize, width: spec.openItemWidth, paddingHorizontal: 17, flexDirection: 'row', alignItems: 'center', gap: spec.labelGap, borderRadius: spec.itemRadius, backgroundColor: focused ? `${theme.colors.text}0F` : undefined})}>
       {({focused}) => <>{selected && !blank && <View pointerEvents="none" style={{position: 'absolute', left: -16, top: 18, bottom: 18, width: 4, borderRadius: 2, backgroundColor: theme.colors.accent}}/>}
         <Icon name={entry.icon} size={30} color={blank && !focused ? 'transparent' : selected || focused ? theme.colors.text : theme.colors.textTertiary}/>
@@ -176,7 +224,8 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
   };
   return <View pointerEvents="box-none" style={{position: 'absolute', left: 0, top: 0, bottom: 0, width: open ? openWidth : closedWidth, zIndex: theme.layers.navigation}}>
     {/* The rail's scrim is the shell's one rail scrim (NativeShell `tvRailScrim`), not drawn here. */}
-    <FocusRegion id={ids.rail} entry={ids.destination(destination)} entryPolicy="entry" orientation="vertical"
+    <FocusRegion id={ids.rail} enabled={enabled} entry={entryKey} entryPolicy="entry" orientation="vertical"
+      destinations={railDestinations}
       order={[...entries.map(entry => entry.key), 'settings', ids.profile]} edges={{right: returnRegion}} onFocusChange={focusChanged}
       accessibilityLabel={defaultI18n.t('next.home.native.mainNavigation')} style={{flex: 1}}>
     <Animated.View style={[{flex: 1, width: innerOpenWidth, paddingLeft: spec.insetLeft, paddingTop: spec.paddingTop, paddingBottom: spec.paddingBottom}, panel]}>
@@ -210,7 +259,7 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
         <View style={{flex: 1}}/>
         <View style={{gap: spec.itemGap, paddingTop: 8}}>
           {item({key: 'settings', label: defaultI18n.t('settings.title'), icon: 'i-settings', destination: {kind: 'settings'}})}
-          <Focusable ref={profileRef} {...returnProps} focusId={ids.profile} testID={focusTestID(ids.rail, ids.profile)} accessibilityRole="button" accessibilityLabel={defaultI18n.t('next.home.native.profileAndServer')} onPress={openProfile} focusRadius={14}
+          <Focusable ref={setProfileNode} {...returnProps} focusable={!enabled || (restrictClosedToEntry && ids.profile !== entryKey) ? false : undefined} focusId={ids.profile} testID={focusTestID(ids.rail, ids.profile)} accessibilityRole="button" accessibilityLabel={defaultI18n.t('next.home.native.profileAndServer')} onPress={openProfile} focusRadius={14}
             style={{height: 76, width: spec.openItemWidth, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 22}}>
             <View style={{width: 40, height: 40}}>
               <ProfileFace {...profile} size={40} scaleOnFocus={false}/>
