@@ -130,7 +130,12 @@ func (d *DB) afterWrite() {
 // emptyWAL runs on the writer: every walDrainInterval while background work is held back and
 // no person is writing, with no wait, and from afterWrite with a wait when the file is far
 // too large. It copies what is left to copy and, if no read still uses the file, empties it.
+// While an online backup is running, truncation is skipped so the backup is not restarted;
+// the helper's PASSIVE checkpoints still keep the WAL bounded by reusing frames in place.
 func (d *DB) emptyWAL(wait time.Duration) {
+	if d.backingUp.Load() {
+		return
+	}
 	ctx := context.Background()
 	d.writeConn.ExecContext(ctx, `PRAGMA busy_timeout = `+strconv.FormatInt(wait.Milliseconds(), 10))
 	d.writeConn.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)

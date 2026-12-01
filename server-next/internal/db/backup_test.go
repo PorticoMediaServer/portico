@@ -144,3 +144,47 @@ func TestBackupIsNotStartedAgainAfterAQuietWrite(t *testing.T) {
 		t.Errorf("the copy's check: %v", err)
 	}
 }
+
+// Even when writes during an online backup push the WAL past the drain and insist limits,
+// emptyWAL skips truncation while backingUp is set so the backup never restarts from page 1.
+func TestBackupSkipsWALTruncationAboveDrainLimit(t *testing.T) {
+	t.Cleanup(SetWALLimits(64<<10, 128<<10, 50*time.Millisecond))
+	ctx := context.Background()
+	dir := t.TempDir()
+	d, err := Open(ctx, dir+"/main.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	put := func(key string, size int) {
+		t.Helper()
+		if err := d.write(ctx, User, func(tx *sql.Tx) error {
+			_, err := tx.Exec(`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, 0)
+				ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, strings.Repeat("x", size))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for n := range 12 {
+		put(fmt.Sprintf("seed-%d", n), 1<<20)
+	}
+	steps, last, wentBack := 0, 1<<30, false
+	err = d.BackupTo(ctx, dir+"/copy.db", func(left int) {
+		if steps++; steps == 2 {
+			// Push WAL well past both walDrainBytes (64 KiB) and walInsistBytes (128 KiB).
+			for i := range 4 {
+				put(fmt.Sprintf("during-%d", i), 256<<10)
+			}
+		}
+		wentBack = wentBack || left > last
+		last = left
+		time.Sleep(20 * time.Millisecond)
+	})
+	if err != nil || wentBack {
+		t.Fatalf("backup ended with %v after %d steps; restarted: %v", err, steps, wentBack)
+	}
+	if err := CheckCopy(ctx, dir+"/copy.db"); err != nil {
+		t.Errorf("the copy's check: %v", err)
+	}
+}

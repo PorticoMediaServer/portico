@@ -52,6 +52,12 @@ func (d *DB) ChangesHead(ctx context.Context) (int64, error) {
 // after the cursor have already been pruned: the reader has missed something it can no longer
 // be told about and must read everything again, then carry on from head.
 func (d *DB) Changes(ctx context.Context, after int64, limit int) (changes []Change, reread bool, head int64, err error) {
+	return d.changesForEpoch(ctx, "", after, limit)
+}
+
+// changesForEpoch is Changes guarded by main.db's epoch: when epoch is set and does not match
+// the current database epoch, reread is true even if after <= head.
+func (d *DB) changesForEpoch(ctx context.Context, epoch string, after int64, limit int) (changes []Change, reread bool, head int64, err error) {
 	tx, err := d.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, false, 0, err
@@ -61,6 +67,15 @@ func (d *DB) Changes(ctx context.Context, after int64, limit int) (changes []Cha
 	if err = tx.QueryRowContext(ctx, `SELECT ifnull((SELECT seq FROM sqlite_sequence WHERE name = 'changes'), 0),
 		ifnull((SELECT min(id) FROM changes), 0)`).Scan(&head, &oldest); err != nil {
 		return nil, false, 0, err
+	}
+	if epoch != "" {
+		var current string
+		if err = tx.QueryRowContext(ctx, `SELECT ifnull((SELECT value FROM settings WHERE key = ?), '')`, dbEpochKey).Scan(&current); err != nil {
+			return nil, false, 0, err
+		}
+		if current == "" || current != epoch {
+			return nil, true, head, nil
+		}
 	}
 	// Ids are never reused, so with nothing kept the next id to expect is head+1.
 	if oldest == 0 {

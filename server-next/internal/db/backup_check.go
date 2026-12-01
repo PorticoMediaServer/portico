@@ -37,10 +37,26 @@ func CheckCopy(ctx context.Context, path string) error {
 	return nil
 }
 
+// BackupUploadedPictures are the pictures people uploaded (artwork and profile pictures)
+// named by the copied database. Reading the copy keeps the archived files consistent with
+// the database snapshot even when pictures change while the backup runs.
+func BackupUploadedPictures(ctx context.Context, path string) ([]string, error) {
+	copied, err := sql.Open("sqlite", "file:"+url.PathEscape(path)+"?mode=ro&immutable=1")
+	if err != nil {
+		return nil, err
+	}
+	defer copied.Close()
+	return uploadedPictures(ctx, copied)
+}
+
 // UploadedPictures are the pictures people uploaded (artwork and profile pictures), by the
 // name the picture store keeps them under: what a backup holds of the picture store.
 func (d *DB) UploadedPictures(ctx context.Context) ([]string, error) {
-	rows, err := d.read.QueryContext(ctx, `SELECT DISTINCT file_hash FROM images WHERE source = ? AND file_hash IS NOT NULL`, ImageFromUpload)
+	return uploadedPictures(ctx, d.read)
+}
+
+func uploadedPictures(ctx context.Context, q *sql.DB) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT DISTINCT file_hash FROM images WHERE source = ? AND file_hash IS NOT NULL`, ImageFromUpload)
 	if err != nil {
 		return nil, err
 	}
