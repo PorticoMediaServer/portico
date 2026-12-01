@@ -27,6 +27,8 @@ test('Library keeps its header while loading and pins Filters, Sort and both vie
   const props = {runtime: {}, destination: {}, actions: {}};
   const frame = (LibraryPage(props) as Node).props.children[0] as Node;
   assert.equal(frame.props.header.title, 'Films');
+  assert.equal(frame.props.header.library, true);
+  assert.equal(frame.props.header.switcher, undefined);
   assert.equal(frame.props.state.kind, 'loading');
   Object.assign(state, {phase: 'ready', collection: {}});
   const catalogue = (LibraryPage(props) as Node).props.children[0] as Node;
@@ -76,6 +78,8 @@ test('TV Library connects Filters to its grid and jumps from the letter rail bes
   });
   const page = LibraryPage({runtime: {}, destination: {}, actions: {}}) as Node;
   const frame = (page.type as (props: Node['props']) => Node)(page.props);
+  assert.equal(frame.props.header.library, true);
+  assert.equal(frame.props.header.switcher, undefined);
   const toolbar = frame.props.toolbar.props.children[1];
   toolbar.props.onFilters();
   assert.equal(toolbar.props.onJump, undefined);

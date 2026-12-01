@@ -11,9 +11,11 @@ import {PageHeader, PageStateFrame, type PageHeaderProps, type PageStateProps} f
 import frames from './frames.module.css';
 import styles from './browse.module.css';
 
-/** The header regions (`frameRegions.browse`): a library's title is its switcher; a pushed list has Back and a plain title. */
+/** The header regions (`frameRegions.browse`): a library draws `StickyBrowseHeader` at phone width and `LibraryHeader` wide; a pushed list has Back and a plain title. */
 export type BrowseHeaderProps = PageHeaderProps & Readonly<{
-  /** The kit `LibrarySwitcher`: a round chevron beside the title, the centred name at phone width (`compact`). */
+  /** A library page: draws `StickyBrowseHeader` at phone width and `LibraryHeader` wide. */
+  library?: boolean;
+  /** Optional control beside the title (legacy / gallery). */
   switcher?: ReactNode;
   /** The kit `LibraryMenu` (⋯): Save this view, Mark all as watched, Edit pins, and the owner's Library settings and Scan. */
   menu?: ReactNode;
@@ -80,11 +82,11 @@ export function BrowseFrame({header, hero, toolbar, grid, alphabet, filters, sta
   </div>;
 }
 
-/** The header (frameRegions.browse `header.*`): a library is the phone's compact bar (‹ Libraries, the switcher centred, ⋯, the
- * tabs inside it) or the wide title with its switcher, Select and ⋯ at the right, and the tabs under it; a plain page is rule 3's header. */
-function BrowseHeader({title, back, trailing, switcher, menu, counts, ambient, tabs: tabItems, intro, actions, phone}: BrowseHeaderProps & {phone: boolean}) {
+/** The header (frameRegions.browse `header.*`): a library is the phone's compact bar (‹ Libraries, the title centred, ⋯, the
+ * tabs inside it) or the wide title with Select and ⋯ at the right, and the tabs under it; a plain page is rule 3's header. */
+function BrowseHeader({title, back, trailing, library, switcher, menu, counts, ambient, tabs: tabItems, intro, actions, phone}: BrowseHeaderProps & {phone: boolean}) {
   const tabs = tabItems && <Tabs items={tabItems.items} value={tabItems.value} onValueChange={tabItems.onValueChange} phone={phone} listClassName={styles.tabsInset} />;
-  if (!switcher) return <><PageHeader title={title} back={back} trailing={trailing} />{intro && <p className={`${frames.intro} ${styles.intro}`}>{intro}</p>}{actions && <div className={styles.actions}>{actions}</div>}{tabs}</>;
+  if (!library && !switcher) return <><PageHeader title={title} back={back} trailing={trailing} />{intro && <p className={`${frames.intro} ${styles.intro}`}>{intro}</p>}{actions && <div className={styles.actions}>{actions}</div>}{tabs}</>;
   if (phone) return <StickyBrowseHeader name={title} switcher={switcher} menu={menu} onLibraries={back?.onPress ?? (() => {})} sticky={false}>{tabs}</StickyBrowseHeader>;
   return <LibraryHeader name={title} counts={counts} ambient={ambient} switcher={switcher} menu={trailing || menu ? <>{trailing}{menu}</> : undefined}>{tabs}</LibraryHeader>;
 }

@@ -147,11 +147,9 @@ function LiveReadingLibrary({captured, library, search, onMarked, context, life}
     && capabilitySnapshot.attempt.life === life && capabilitySnapshot.attempt.libraryId === library.id && capabilitySnapshot.attempt.kind === library.kind
     ? capabilitySnapshot : undefined;
   const capabilities = snapshot?.phase === 'ready' ? snapshot.data : undefined;
-  /** desktop-read 1b/2/2c draw the library's own wash and its classified count line, and
-   *  phone-read 1b lists every library in the switcher with its own count. */
-  const {wash, counts, libraryCounts} = useReadLibrarySummary({context: captured.context, libraryId: library.id, artwork: context.artwork,
+  /** desktop-read 1b/2/2c draw the library's own wash and its classified count line. */
+  const {wash, counts} = useReadLibrarySummary({context: captured.context, libraryId: library.id, artwork: context.artwork,
     api: life.api, signal: life.signal, isCurrent: life.current, reportError: context.effects.reportError, enabled: true});
-  const libraryChoices = (context.identity?.libraries ?? []).map(choice => ({...choice, count: libraryCounts.find(row => row.id === choice.id)?.text}));
   useLayoutEffect(() => {
     const original: Attempt = {context: captured.context, screen: context, life, libraryId: library.id, kind: library.kind, controller: new AbortController(), active: true, phase: 'loading'};
     attempt.current = original;
@@ -186,14 +184,13 @@ function LiveReadingLibrary({captured, library, search, onMarked, context, life}
   const selected = tabs.find(tab => tab.id === (periodicalPivot ?? search.view ?? 'discover')) ?? tabs[0]!;
   const gridPivot = tabs.find(tab => tab.id === 'browse')?.pivot;
   const navigate = (value: LibraryScreenSearch, options?: {replace?: boolean}) => {if (context.isCurrent()) void router.navigate({to: '/library/$libraryId', params: {libraryId: library.id}, search: value, ...options}).catch(context.effects.reportError);};
-  const header = <LibraryIdentity library={library} libraries={libraryChoices} pivot={periodicalPivot ?? selected.id}
+  const header = <LibraryIdentity library={library} pivot={periodicalPivot ?? selected.id}
     tabs={tabs.map(tab => ({value: tab.id, label: t(tab.label)}))}
     appearance={{view: appearance.libraryView, cardWidth: width < 600 ? 108 : 190, cardSize: 'medium', backdrops: appearance.showBackdrops}}
     preferences={appearance} artwork={context.artwork} libraryMenu={<>{pins.element}{withLinkToast(libraryMenu({life}, context, library, false, () => {}, scan, markAll, copyLibraryLink, pins.open), linkToast, () => setLinkToast(null))}</>} wash={wash} counts={counts}
     onPivot={id => {const tab = tabs.find(tab => tab.id === id); if (!tab) return;
       if (tab.shows === 'periodicals') {navigate({view: 'series', pivot: tab.id}); return;}
       navigate({view: tab.id === 'discover' ? 'discover' : 'browse', ...(tab.pivot ? {pivot: tab.pivot} : {})});}}
-    onLibrary={libraryId => {if (context.isCurrent()) void router.navigate({to: '/library/$libraryId', params: {libraryId}, search: {}}).catch(context.effects.reportError);}}
     onLibraries={() => {if (context.isCurrent()) void router.navigate({to: '/libraries'}).catch(context.effects.reportError);}}/>;
   if (periodicalPivot) {
     if (!capabilities) return <>{header}{snapshot?.phase === 'error' ? <StateView title={t('next.states.pageFailed')} body={t('next.states.pageFailedBody')} primary={{id: 'retry', label: t('next.states.tryAgain'), onPress: retryCapabilities}}/> : <Skeleton height={320}/>}</>;
@@ -297,7 +294,7 @@ function useBoundLibraryFrame({captured, library, search, tabs: offered, musicLo
   const musicMixes = useMusicMixes(captured, library.kind === 'music' && view === 'discover');
   const musicRead = useMusicLibrarySummary(captured, library.id, library.kind === 'music' && !musicLookup);
   const audiobookRead = useMusicLibrarySummary(captured, library.id, library.kind === 'audiobook', 'audiobook');
-  const musicSummary = musicLookup?.library ?? musicRead.library, musicLibraries = musicLookup?.libraries ?? musicRead.libraries;
+  const musicSummary = musicLookup?.library ?? musicRead.library;
   const pivot = search.pivot ?? requested?.pivot;
   const browse = !!pivot && !search.entityId && !search.category && !search.q && view !== 'discover';
   // The grid is the address's, filters and order included (LB-1): one grid per query in the
@@ -308,7 +305,7 @@ function useBoundLibraryFrame({captured, library, search, tabs: offered, musicLo
   const gridSource: BrowseSource = {libraryId: library.id, pivot: pivot ?? '', ...(defaultSorts ? {defaultSorts} : {}),
     ...(search.query ? {predicates: browseConjunction(search.query)} : {}), ...(search.sort ?? defaultSorts ? {sorts: search.sort ?? defaultSorts} : {})};
   const audiobookSummary = audiobookRead.library;
-  return {context, appearance, width, ...presentation, onlineAttention, agentKey, setAgentFact, tabs, requested, view, musicMixes, musicSummary, musicLibraries, audiobookSummary, browse, gridKey, gridSource};
+  return {context, appearance, width, ...presentation, onlineAttention, agentKey, setAgentFact, tabs, requested, view, musicMixes, musicSummary, audiobookSummary, browse, gridKey, gridSource};
 }
 type BoundPresentation = Readonly<{choice?: Readonly<{defaultView: 'grid' | 'list'; view: 'grid' | 'list'}>; setChoice: (choice: Readonly<{defaultView: 'grid' | 'list'; view: 'grid' | 'list'}>) => void; size: 'small' | 'medium' | 'large'; setSize: (size: 'small' | 'medium' | 'large') => void}>;
 function BoundLibrary(props: BoundLibraryProps) {
@@ -347,7 +344,7 @@ function ContextLibrary(props: BoundLibraryProps & {context: ScreenContext; pres
   return resources ? <CommittedLibrary key={resources.id} {...props} frame={frame} resources={resources} href={href}/> : <Skeleton height={320}/>;
 }
 function CommittedLibrary({captured, library, search, readingMarkAll, frame, resources, href}: BoundLibraryProps & {frame: ReturnType<typeof useBoundLibraryFrame>; resources: BrowseLease; href: string}) {
-  const {context, appearance, width, choice, setChoice, size, setSize, onlineAttention, tabs, requested, view, musicMixes, musicSummary, musicLibraries, audiobookSummary, browse} = frame;
+  const {context, appearance, width, choice, setChoice, size, setSize, onlineAttention, tabs, requested, view, musicMixes, musicSummary, audiobookSummary, browse} = frame;
   // The grid for this address's filters and order, from the viewer's cache; the one shown before
   // stays until a new query's first page arrives.
   // A test's or a guarded screen's API may have no raw reader; the grid then reads without one.
@@ -514,7 +511,6 @@ function CommittedLibrary({captured, library, search, readingMarkAll, frame, res
   const scan = useLibraryScan(context, library, resources.life);
   const readingHeader = useReadLibrarySummary({context: captured.context, libraryId: library.id, artwork: context.artwork,
     api: resources.life.api, signal: resources.life.signal, isCurrent: resources.life.current, reportError: context.effects.reportError, enabled: isReadingLibrary(library.kind)});
-  const libraryChoices = (context.identity?.libraries ?? []).map(choice => ({...choice, count: readingHeader.libraryCounts.find(row => row.id === choice.id)?.text}));
   /** The drawn view summary is the presentation this screen is showing, not the stored default. */
   const shownView = choice?.defaultView === appearance.libraryView ? choice.view : appearance.libraryView;
   const save = () => {
@@ -535,7 +531,7 @@ function CommittedLibrary({captured, library, search, readingMarkAll, frame, res
     void playRuntime.playFromQueue({query: {libraryId: library.id, pivot: 'songs'}}, {signal: resources.life.signal(), isCurrent: () => resources.life.current() && context.isCurrent()}, {shuffle: true}).catch(context.effects.reportError);
   }}>{t('next.browse.shuffleAll')}</Button> : undefined;
   const header = {library: musicSummary ? {...library, name: musicSummary.name, latestArtwork: musicSummary.summary.latestArtwork} : library,
-    libraries: musicLibraries?.map(value => ({id: value.id, name: value.name})) ?? libraryChoices, pivot: requested?.id ?? 'discover', tabs: tabs.map(tab => ({value: tab.id, label: t(tab.label)})),
+    pivot: requested?.id ?? 'discover', tabs: tabs.map(tab => ({value: tab.id, label: t(tab.label)})),
     wash: readingHeader.wash, counts: library.kind === 'music' ? musicCounts : library.kind === 'audiobook' ? audiobookCounts : readingHeader.counts,
     appearance: appearanceBase, preferences: appearance, libraryViewOverride: choice?.defaultView === appearance.libraryView ? choice.view : undefined,
     artwork: context.artwork,
@@ -543,7 +539,7 @@ function CommittedLibrary({captured, library, search, readingMarkAll, frame, res
     // current view, the owner's Unmatched entry, the owner's Library settings page, and Scan
     // from its own lease, plus the ready original-profile Mark all read action.
     libraryMenu: <>{pins.element}{withLinkToast(libraryMenu({life: resources.life, controller}, context, library, onlineAttention, save, scan, isReadingLibrary(library.kind) ? readingMarkAll : undefined, copyLibraryLink, pins.open), linkToast, () => setLinkToast(null))}</>,
-    onLibrary: (id: string) => navigate({}, id), onLibraries: () => {if (resources.life.current()) void router.navigate({to: '/libraries'}).catch(context.effects.reportError);},
+    onLibraries: () => {if (resources.life.current()) void router.navigate({to: '/libraries'}).catch(context.effects.reportError);},
     onPivot: (id: string) => {if (!resources.life.current()) return;const tab = tabs.find(tab => tab.id === id);if (!tab) return;
       if (tab.shows === 'periodicals') {navigate({view: 'series', pivot: tab.id});return;}
       if (tab.shows === 'unmatched') {navigate({unmatched: true});return;}

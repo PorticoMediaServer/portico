@@ -28,7 +28,7 @@ export function LibraryHeader({name, counts, switcher, menu, ambient, children, 
       <View style={{flex: theme.isTV ? undefined : 1, minWidth: 0}}>
         <View style={{flexDirection: 'row', alignItems: 'center', gap: 10}}>
           <Text accessibilityRole="header" textBreakStrategy="balanced" style={[browseType(theme, theme.isTV ? 44 : 56, 800, -.045, theme.isTV ? 'normal' : 56), {color: theme.colors.text, flexShrink: 1}]}>{name}</Text>
-          <SwitcherSlot.Provider value="chevron">{switcher}</SwitcherSlot.Provider>
+          {switcher && <SwitcherSlot.Provider value="chevron">{switcher}</SwitcherSlot.Provider>}
         </View>
         <LibraryCounts counts={counts} style={{marginTop: 12}}/>
       </View>
@@ -63,7 +63,7 @@ export function LibraryExpandedHeader({name, counts, switcher, menu, ambient, se
     <BarSurface/>
     <View style={{flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: theme.gutter, paddingTop: 22}}>
       <Text accessibilityRole="header" textBreakStrategy="balanced" style={[browseType(theme, 44, 800, -.045, 44), {color: theme.colors.text, flexShrink: 1}]}>{name}</Text>
-      <View style={{width: 44, height: 44, borderRadius: 22, marginTop: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(theme.colors.text, .12)}}><SwitcherSlot.Provider value="chevron">{switcher}</SwitcherSlot.Provider></View>
+      {switcher && <View style={{width: 44, height: 44, borderRadius: 22, marginTop: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(theme.colors.text, .12)}}><SwitcherSlot.Provider value="chevron">{switcher}</SwitcherSlot.Provider></View>}
       <View style={{marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 8}}>{selection}{menu}</View>
     </View>
     <LibraryCounts counts={counts} style={{paddingHorizontal: theme.gutter, marginTop: 8}}/>
@@ -83,7 +83,7 @@ export function LibraryMediumHeader({name, counts, switcher, menu, selection, am
     <BarSurface/>
     <View style={{height: 46, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 28}}>
       <Text accessibilityRole="header" textBreakStrategy="balanced" style={[browseType(theme, 24, 800, -.03), {color: theme.colors.text, flexShrink: 1}]}>{name}</Text>
-      <View style={{width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(theme.colors.text, .12)}}><SwitcherSlot.Provider value="chevron">{switcher}</SwitcherSlot.Provider></View>
+      {switcher && <View style={{width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(theme.colors.text, .12)}}><SwitcherSlot.Provider value="chevron">{switcher}</SwitcherSlot.Provider></View>}
       <View style={{marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 8}}>{selection}{menu}</View>
     </View>
     <LibraryCounts counts={counts} style={{paddingHorizontal: 28, marginTop: 4}}/>

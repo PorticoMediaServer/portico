@@ -1,7 +1,7 @@
 import React from 'react';
 import {BrowseFrame, type BrowseHeaderProps} from '../../../kit/frames';
 import {BrowseGrid} from '../../../kit/frames/BrowseGrid';
-import {BrowseToolbar, FilteredEmpty, LibrarySwitcher} from '../../../kit/browse';
+import {BrowseToolbar, FilteredEmpty} from '../../../kit/browse';
 import {AlphabetRail} from '../../../kit/layout';
 import {LibraryCard} from '../../../kit/browse/LibraryCard';
 import {LibraryShelf} from '../../../kit/browse/LibraryShelf';
@@ -17,9 +17,7 @@ export function LibraryPage(props: LibraryProps) {
   const view = useTVLibrary(props), {state, active, t} = view;
   const {runtime, destination, actions, labels, owner, shelfSelection} = props;
   const filters = useLibraryFrameFilters({draft: view.filters, generation: view.generation, source: state, runtime, labels, owner, live: false});
-  const header: BrowseHeaderProps = {title: state.library.name, tabs: view.tabs,
-    switcher: <LibrarySwitcher libraries={view.choices} value={state.library.id} focusRegion={view.switcher}
-      onValueChange={id => runtime.onDestination({kind: 'library', libraryId: id})}/>};
+  const header: BrowseHeaderProps = {title: state.library.name, library: true, tabs: view.tabs};
   const notice = view.summaryError && <Banner placement="inline" variant="notice" tone="warning" icon="i-alert"
     message={t('next.browse.librarySummariesUnavailable')} action={{label: t('next.states.tryAgain'), onPress: view.retrySummaries}}/>;
   if (state.collection && !view.failure) return <TVCatalogue {...props} view={view} header={header} filters={filters} notice={notice}/>;

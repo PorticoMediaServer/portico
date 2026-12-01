@@ -622,6 +622,20 @@ test('a wide library header draws its switcher as the round chevron alone; the p
     }
     const chooser = await mount(LibrarySwitcher, props);
     try {assert.equal(named(chooser.tree), true, 'outside a header the switcher draws what it is given');} finally {await chooser.host.unmount();}
+    for (const [Header, width, isTV] of [[LibraryMediumHeader, 820, false], [LibraryExpandedHeader, 1180, false],
+      [LibraryHeader, 1920, true], [StickyBrowseHeader, 390, false]] as const) {
+      state.theme = createTheme({isTV, width});
+      const plain = await mount(Header, {name: 'Films'});
+      try {
+        if (Header === StickyBrowseHeader) {
+          assert.equal((plain.tree as any).props.title, 'Films');
+          assert.equal((plain.tree as any).props.center, undefined);
+        } else {
+          assert.equal(named(plain.tree), true, `${Header.name} renders plain title without a switcher`);
+          assert.equal(nodes(plain.tree).some(node => node.props?.style?.borderRadius === 22), false, `${Header.name} omits empty switcher circle when no switcher is passed`);
+        }
+      } finally {await plain.host.unmount();}
+    }
   } finally {state.theme = previous;}
 });
 

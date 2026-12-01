@@ -21,7 +21,7 @@ export type LibrariesBindings = Readonly<{
 export function LibrariesScreen({libraries, artwork, onOpen, notice, action}: LibrariesBindings) {
   const compact = useShellWidth() < 600;
   const title = defaultI18n.t('next.browse.libraries');
-  return <section className={styles.libraries}>{compact ? <div className={styles.librariesHead}><h1>{title}</h1>{action}</div> : <LibraryHeader name={title} switcher={null} menu={action}/>}
+  return <section className={styles.libraries}>{compact ? <div className={styles.librariesHead}><h1>{title}</h1>{action}</div> : <LibraryHeader name={title} menu={action}/>}
     <div className={styles.librariesBody}>{notice}<div className={styles.libraryCards} data-compact={compact}>
     {libraries.map((library, index) => {
       const model = {title: library.name, caption: library.summary.counts.map(count => ({id: count.kind, role: 'supplement' as const,

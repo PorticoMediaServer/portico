@@ -1,5 +1,5 @@
 import React from 'react';
-import {LibraryMenu, LibrarySwitcher, BrowseToolbar, FilteredEmpty} from '../../../kit/browse';
+import {LibraryMenu, BrowseToolbar, FilteredEmpty} from '../../../kit/browse';
 import {LibraryCard} from '../../../kit/browse/LibraryCard';
 import {LibraryListRow} from '../../../kit/browse/LibraryListRow';
 import {LibraryShelf} from '../../../kit/browse/LibraryShelf';
@@ -23,8 +23,7 @@ export function LibraryPage(props: LibraryProps) {
   const mixes = discover && props.mixes?.({onReady: anchor.reveal, onLayout: anchor.layout});
   const filters = useLibraryFrameFilters({draft: view.filters, generation: view.generation, source: state, runtime, labels, owner,
     live: false, onSave: draft => actions.saveView(destination, draft)});
-  const header = {title: state.library.name, tabs: view.tabs,
-    switcher: <LibrarySwitcher libraries={view.choices} value={state.library.id} onValueChange={id => runtime.onDestination({kind: 'library', libraryId: id})}/>,
+  const header = {title: state.library.name, library: true, tabs: view.tabs,
     menu: view.menu && <LibraryMenu {...view.menu}/>,
     ambient: view.ambient ? <AmbientArt source={view.ambient} treatment="library"/> : undefined,
     back: {label: t('next.browse.native.libraries'), onPress: () => runtime.onDestination({kind: 'libraries'})},

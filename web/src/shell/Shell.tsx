@@ -186,6 +186,7 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
   const activeLibrary = activeLibraryId(pathname, opened);
   useEffect(() => { setAccountOpen(false); setMoreOpen(false); setBellOpen(false); }, [pathname, navigation]);
   const openLibraries = () => {
+    if (pathname.startsWith('/library/')) { void navigate({to: '/libraries'}); return; }
     const id = rememberedLibrary(libraryMemory(), viewer, identity.libraries);
     if (id) void navigate({to: '/library/$libraryId', params: {libraryId: id}});
     else void navigate({to: '/libraries'});

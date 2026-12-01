@@ -19,9 +19,11 @@ import {PageStateFrame, type PageStateProps} from './PageStateFrame';
 import {HeroWordsTop} from '../layout/Hero';
 import {pageInsetElement, usePageInset} from '../layout/page-inset';
 
-/** The header regions (`frameRegions.browse`): a library's title is its switcher; a pushed list has Back and a plain title. */
+/** The header regions (`frameRegions.browse`): a library draws its form's library header; a pushed list has Back and a plain title. */
 export type BrowseHeaderProps = PageHeaderProps & Readonly<{
-  /** The kit `LibrarySwitcher`: the title switches library (a round chevron beside it wide, the centred name on a phone). */
+  /** A library page: draws `StickyBrowseHeader` on a phone, `LibraryMediumHeader`/`LibraryExpandedHeader` on a tablet, and `LibraryHeader` on TV. */
+  library?: boolean;
+  /** Optional control beside the title (legacy / gallery). */
   switcher?: ReactNode;
   /** The kit `LibraryMenu` (⋯): Save this view, Mark all as watched, Edit pins, and the owner's Library settings and Scan. Not on TV. */
   menu?: ReactNode;
@@ -117,7 +119,8 @@ function BrowsePage({header, hero, toolbar, grid, alphabet, filters, state, grid
   const docked = !!filters?.open && form === 'expanded';
   const failure = state && 'title' in state ? state : undefined, loading = !!state && !failure;
   // A library's header and toolbar stay put while its grid or rows scroll under them; a plain page's title scrolls away.
-  const pinned = !!header && (!!header.switcher || !!toolbar || !!grid);
+  const isLibrary = !!(header?.library || header?.switcher);
+  const pinned = !!header && (isLibrary || !!toolbar || !!grid);
   // The hero's words start a header gap under the status bar and, on a phone and an upright tablet, the wordmark bar over it.
   const wordsTop = insets.top + (form === 'phone' || form === 'medium' ? frameSpec.header.wordmarkBar : 0) + frame.headerGap;
   const top = header ? <BrowseHeader {...header}/> : hero ? <HeroWordsTop.Provider value={wordsTop}>{hero}</HeroWordsTop.Provider>
@@ -144,7 +147,7 @@ function BrowsePage({header, hero, toolbar, grid, alphabet, filters, state, grid
     : scroller && !loading ? scroller(<>{!pinned && top}{rows}</>, {paddingBottom: frame.bottomClear})
     : <ScrollView style={{flex: 1}} scrollEnabled={!loading} contentContainerStyle={{paddingBottom: frame.bottomClear}}>{!pinned && top}{rows}</ScrollView>;
   const page = <View style={{flex: 1}}>
-    {header?.ambient && (form === 'phone' || !header.switcher) && <View pointerEvents="none" style={{position: 'absolute', inset: 0}}>{header.ambient}</View>}
+    {header?.ambient && (form === 'phone' || !isLibrary) && <View pointerEvents="none" style={{position: 'absolute', inset: 0}}>{header.ambient}</View>}
     {pinned && top}{toolbar}
     {form === 'tv' && Platform.OS === 'ios' && !toolbar && !grid && header?.tabs?.region && header.tabs.value !== undefined ? <View style={{flex: 1}}>
       {body}<TVTabsUpGuide region={header.tabs.region} value={header.tabs.value}/></View> : body}</View>;
@@ -187,20 +190,20 @@ function IntroPart({part}: {part: RowReasonPart}) {
   return <Text style={{color: theme.colors.text, fontFamily: theme.type.groupLabel.fontFamily}}>{part.text}</Text>;
 }
 
-/** The header per form (frameRegions.browse `header.*`). A library: the phone's top bar with the switcher centred and ⋯, the
+/** The header per form (frameRegions.browse `header.*`). A library: the phone's top bar with the title centred and ⋯, the
  * upright tablet's 24 pt name, the landscape tablet's large title, TV's title with its tabs beside it. A plain page: rule 3's header. */
-function BrowseHeader({title, back, trailing, switcher, menu, counts, ambient, tabs: tabItems, intro, introParts, actions}: BrowseHeaderProps) {
+function BrowseHeader({title, back, trailing, library, switcher, menu, counts, ambient, tabs: tabItems, intro, introParts, actions}: BrowseHeaderProps) {
   const frame = useFrameMetrics(), form = frame.form;
   // TV sets the tabs beside the title, in the header's own row; elsewhere they run from the gutter under it.
   const strip = tabItems && <Tabs items={tabItems.items} value={tabItems.value} onValueChange={tabItems.onValueChange} pivots={form === 'tv'}
     disabled={tabItems.disabled} itemProps={tabItems.itemProps} style={form === 'tv' ? undefined : {marginTop: form === 'phone' ? 0 : frame.headerGap}}
     contentContainerStyle={form === 'tv' ? {paddingHorizontal: 0} : {paddingLeft: frame.gutter, paddingRight: frame.rightGutter}}/>;
   const tabs = tabItems?.region ? <FocusRegion {...tabItems.region} orientation="horizontal" entry={tabItems.value}>{strip}</FocusRegion> : strip;
-  const theme = useTheme();
-  if (form === 'tv' && tabs && !switcher && !back && !intro && !actions) {
-    return <LibraryHeader name={title} switcher={undefined} menu={trailing}>{tabs}</LibraryHeader>;
+  const theme = useTheme(), isLibrary = !!(library || switcher);
+  if (form === 'tv' && tabs && !isLibrary && !back && !intro && !actions) {
+    return <LibraryHeader name={title} menu={trailing}>{tabs}</LibraryHeader>;
   }
-  if (!switcher) return <>
+  if (!isLibrary) return <>
     <PageHeader title={title} back={back} trailing={trailing} showTVBack list={!!(intro || actions)}/>
     {intro && <Text style={[theme.type.intro, {color: theme.colors.textSecondary, marginHorizontal: frame.gutter, maxWidth: frameSpec.settings.paragraphMax}, form === 'tv' ? {marginTop: frameSpec.browse.listHeadTV.introGap - frame.headerGap} : undefined]}>
       {introParts ? introParts.map((part, index) => <IntroPart key={index} part={part}/>) : intro}

@@ -22,6 +22,7 @@
 .phoneHeaderRow { position: relative; display: flex; align-items: center; height: 44px; padding: 0 10px 0 12px; }
 .phoneHeaderRow > button { padding-inline: 0; gap: 2px; font-size: 15px; }
 .phoneSwitcher { position: absolute; left: 50%; transform: translateX(-50%); max-width: calc(100% - 210px); }
+.phoneTitle { margin: 0; font-size: 17px; font-weight: 700; line-height: 44px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .compactSwitcher { display: flex; align-items: center; gap: 4px; font-size: 17px; font-weight: 700; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0; }
 .compactSwitcher svg { flex: none; }
 .compactSwitcher[aria-expanded=true] svg { transform: rotate(180deg); }

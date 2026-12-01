@@ -20,7 +20,6 @@ import {useFocusRegistry} from '../../../kit/focus';
 import type {NativeShellRuntime} from '../../../shell/runtime';
 import type {NativeLibraryFilterDraft} from '../../../screens/library/filters';
 import type {HomeSeeAll} from '../../../../../../packages/client-core/src/home';
-import {hiddenReadingLibraryOnTV} from '../../../screens/read/platform';
 import type {NativeLibraryScreenProps} from '../../../screens/library/types';
 import type {PageStateProps} from '../../../kit/frames';
 import type {StateViewProps} from '../../../kit/states';
@@ -44,7 +43,7 @@ export function browseFailure(view: StateViewProps): PageStateProps {
 }
 
 export function useLibrary(props: LibraryProps, tv = false) {
-  const {activation, destination, directory, runtime, libraries, actions, shelfSelection, owner, firstScan} = props;
+  const {activation, destination, directory, runtime, actions, shelfSelection, owner, firstScan} = props;
   const state = useSyncExternalStore(destination.subscribe, destination.getSnapshot);
   const active = useSyncExternalStore(activation.subscribe, activation.getSnapshot);
   const summaries = useSyncExternalStore(directory.subscribe, directory.getSnapshot);
@@ -66,10 +65,6 @@ export function useLibrary(props: LibraryProps, tv = false) {
     setFilters(next);
   }, [closeFilters, destination]);
 
-  const choices = useMemo(() => libraries.filter(library => !tv || !hiddenReadingLibraryOnTV(library.kind)).map(library => {
-    const summary = summaries.libraries.find(value => value.id === library.id)?.summary;
-    return {id: library.id, name: library.name, count: summary && libraryCounts(summary.counts).map(part => part.text).join(' · ')};
-  }), [libraries, summaries.libraries, tv]);
   const artwork = summaries.libraries.find(library => library.id === state.library.id)?.summary.latestArtwork;
   const canSave = !!state.sort && nativeLibraryCanSave(state, {predicates: state.predicates, sort: state.sort});
   const save = useCallback(() => {
@@ -120,7 +115,7 @@ export function useLibrary(props: LibraryProps, tv = false) {
     body: t(state.tab.shows === 'genres' ? 'library.genres.emptyBody' : state.tab.shows === 'playlists' ? 'web.saved.playlistEmptyBody' : 'library.emptyLibraryBody'),
     primaryAction: {id: 'browse-home', label: t('saved.browseHome'), onPress: () => runtime.onDestination({kind: 'home'})}} : undefined;
 
-  return {t, state, active, choices, ambient: artwork && ['music', 'audiobook'].includes(state.library.kind) ? runtime.ambient(artwork) : undefined,
+  return {t, state, active, ambient: artwork && ['music', 'audiobook'].includes(state.library.kind) ? runtime.ambient(artwork) : undefined,
     filters, generation, openFilters, emptyState,
     failure: state.phase === 'error' ? browseFailure(runtime.error(state.error, destination.retry, 'library')) : undefined,
     summaryError: summaries.phase === 'error',
@@ -326,7 +321,7 @@ export function useTVLibrary(props: LibraryProps) {
   const view = useLibrary(props, true), {state, active} = view;
   const ids = nativeDestinationFocusIds(props.runtime.getSnapshot().authority);
   const id = state.library.id, tabsId = ids.libraryTabs(id), toolbarId = ids.libraryToolbar(id);
-  const gridId = ids.libraryGrid(id, state.tab.id), switcherId = `${tabsId}.switcher`, stateId = `${gridId}.state`;
+  const gridId = ids.libraryGrid(id, state.tab.id), stateId = `${gridId}.state`;
   const registry = useFocusRegistry(), [retryEpoch, setRetryEpoch] = useState(0), retryPressed = useRef(false);
   const subscribeStateFocus = useCallback((listener: () => void) => registry.subscribeRegion(stateId, listener), [registry, stateId]);
   const stateFocused = useCallback(() => registry.attachedFocus()?.regionId === stateId, [registry, stateId]);
@@ -400,8 +395,7 @@ export function useTVLibrary(props: LibraryProps) {
     if (refocusTab) setRefocusTab(undefined);
   };
   return {...view, failure, emptyState, gridId, toolbarId, tabsId, stateId, tabChosen: tabChosen.current === active.revision,
-    switcher: {id: switcherId, enabled: active.visible, edges: {left: ids.rail, right: tabsId, down: tabsId}},
-    tabs: {...view.tabs, region: {id: tabsId, enabled: active.visible, edges: {left: switcherId, up: switcherId,
+    tabs: {...view.tabs, region: {id: tabsId, enabled: active.visible, edges: {left: ids.rail,
       down: firstAction ? stateId : state.collection ? toolbarId : regions[0]}},
       itemProps: (item: {value: string}) => ({focusId: item.value, preferredFocus: refocusTab === item.value, onFocus: () => {
         if (state.tab.id !== item.value) {tabChosen.current = active.revision; setRefocusTab(item.value); view.tabs.onValueChange(item.value);}

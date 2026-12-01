@@ -9,23 +9,22 @@ import styles from '../../kit/reader/library.module.css';
 export type ReadPivot = Readonly<{id: string; label: string}>;
 export type ReadLibraryHeaderProps = Readonly<{
   name: string; counts: readonly FactPart[]; pivots: readonly ReadPivot[]; selectedPivot: string;
-  onPivot: (id: string) => void; onBack: () => void; onSwitchLibrary: (anchor: HTMLButtonElement) => void;
-  onMore: (anchor: HTMLButtonElement) => void; switchExpanded?: boolean; moreExpanded?: boolean;
+  onPivot: (id: string) => void; onBack: () => void;
+  onMore: (anchor: HTMLButtonElement) => void; moreExpanded?: boolean;
   /** Verbatim frame copy, localized by assembly. No label is inferred from library kind. */
-  copy: Readonly<{libraries: string; switchLibrary: string; options: string}>;
+  copy: Readonly<{libraries: string; options: string}>;
   /** Actual library artwork/palette, bounded by the artwork pipeline. Never a design fixture. */
   wash?: ReactNode;
 }>;
 
 /** desktop-read 1/1b/2/2c; phone-read 1/2; tablet-read 1/1b. Shell stays Settings-owned. */
-export function ReadLibraryHeader({name, counts, pivots, selectedPivot, onPivot, onBack, onSwitchLibrary, onMore, switchExpanded, moreExpanded, copy, wash}: ReadLibraryHeaderProps) {
+export function ReadLibraryHeader({name, counts, pivots, selectedPivot, onPivot, onBack, onMore, moreExpanded, copy, wash}: ReadLibraryHeaderProps) {
   const id = useId();
   return <div className={styles.heading}>
     {wash && <div className={styles.wash} aria-hidden="true">{wash}</div>}
     <header className={styles.header}>
       <button type="button" className={styles.back} onClick={onBack}><Icon name="i-left" size={20} />{copy.libraries}</button>
-      <div className={styles.identity}><h1>{name}<button type="button" className={styles.switch} aria-label={copy.switchLibrary} aria-haspopup="dialog" aria-expanded={switchExpanded}
-        onClick={event => onSwitchLibrary(event.currentTarget)}><Icon name="i-down" size={20} /></button></h1>
+      <div className={styles.identity}><h1>{name}</h1>
         {counts.length > 0 && <p className={styles.counts}>{counts.map(part => <span key={part.id} data-fact={part.id}>{part.text}</span>)}</p>}
       </div>
       <button type="button" className={styles.more} aria-label={copy.options} aria-haspopup="menu" aria-expanded={moreExpanded} onClick={event => onMore(event.currentTarget)}><Icon name="i-more" size={22} /></button>
