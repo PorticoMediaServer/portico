@@ -7,7 +7,7 @@
 -- memory. Setup, remote access and the Portico Account link need no table either: their
 -- state is settings rows, columns on users, auth_codes kinds and key files.
 
--- Titles processed by a profile job; names and visibility are read from the current item.
+-- large. Titles processed by a profile job; names and visibility are read from the current item.
 -- These go with the job at its existing 30-day tidy-up, or with a deleted title.
 CREATE TABLE job_item_outcomes (
   job_id  INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
@@ -18,7 +18,7 @@ CREATE TABLE job_item_outcomes (
   code    TEXT    NOT NULL DEFAULT '',
   message TEXT    NOT NULL DEFAULT '',
   PRIMARY KEY (job_id, item_id)
-) STRICT, WITHOUT ROWID;
+) WITHOUT ROWID;
 CREATE INDEX job_item_outcomes_item ON job_item_outcomes (item_id);
 
 -- ---------------------------------------------------------------------------------------
@@ -530,7 +530,7 @@ CREATE TABLE track_embeddings (
   tags        BLOB,
   failed      TEXT,
   analysed_at INTEGER NOT NULL
-) STRICT;
+);
 
 -- One bounded measurement per playable version. Owner marker decisions live in
 -- media_markers and survive replacement of these measurements.
@@ -545,7 +545,7 @@ CREATE TABLE segment_analysis (
   updated_at INTEGER NOT NULL
 );
 
--- Scrub previews belong to a playable version and its exact source. Empty geometry records
+-- large. Scrub previews belong to a playable version and its exact source. Empty geometry records
 -- a source that could not be decoded; a changed file is tried again. Sheets are picture-store files.
 CREATE TABLE scrub_previews (
   media_id INTEGER PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE,
@@ -557,13 +557,14 @@ CREATE TABLE scrub_previews (
   columns INTEGER NOT NULL,
   rows INTEGER NOT NULL,
   frame_count INTEGER NOT NULL
-) STRICT;
+);
+-- large.
 CREATE TABLE scrub_preview_sheets (
   media_id INTEGER NOT NULL REFERENCES scrub_previews(media_id) ON DELETE CASCADE,
   position INTEGER NOT NULL,
   file_hash TEXT NOT NULL,
   PRIMARY KEY (media_id, position)
-) STRICT, WITHOUT ROWID;
+) WITHOUT ROWID;
 
 -- TMDB's published daily film/show order. No library or viewing facts are sent to fetch it.
 CREATE TABLE tmdb_trending (

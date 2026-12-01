@@ -313,24 +313,104 @@ func (o LibraryOptions) check() error {
 	return nil
 }
 
-// RemoveFolder takes a folder out of a library: its titles leave with what each person had on
-// them kept, in case they are added again, and then its file list goes. Files on disk are not
-// touched. It works a few titles at a time.
-func (d *DB) RemoveFolder(ctx context.Context, libraryID, pathID int64) error {
-	return d.removeTitles(ctx, libraryID, `SELECT DISTINCT m.item_id FROM directories d JOIN files f ON f.directory_id = d.id
-		JOIN media_parts p ON p.file_id = f.id JOIN media m ON m.id = p.media_id WHERE d.library_path_id = ? LIMIT 50`, []any{pathID},
-		`DELETE FROM library_paths WHERE id = ?`, pathID)
+// batchDeleteLimit is the number of child rows cleared in one background transaction before
+// deleting a library, folder or account.
+var batchDeleteLimit = 500
+
+// runBatched repeats a single background write statement with batchDeleteLimit appended to
+// args until a batch affects fewer than batchDeleteLimit rows.
+func (d *DB) runBatched(ctx context.Context, query string, args ...any) error {
+	for {
+		limit := batchDeleteLimit
+		if limit < 1 {
+			limit = 1
+		}
+		var n int64
+		err := d.write(ctx, Background, func(tx *sql.Tx) error {
+			res, err := tx.Exec(query, append(append([]any{}, args...), limit)...)
+			if err != nil {
+				return err
+			}
+			n, err = res.RowsAffected()
+			return err
+		})
+		if err != nil || n < int64(limit) {
+			return err
+		}
+	}
 }
 
-// DeleteLibrary removes a library: its titles a few at a time, then the library itself. Files
-// on disk are not touched.
-func (d *DB) DeleteLibrary(ctx context.Context, libraryID int64) error {
-	err := d.removeTitles(ctx, libraryID, `SELECT id FROM items WHERE library_id = ? AND parent_id IS NULL LIMIT 20`, []any{libraryID},
-		`DELETE FROM library_paths WHERE library_id = ?`, libraryID)
+// clearPathFiles deletes a library path's files and directories in background batches,
+// leaves first, so deleting the library_paths row never triggers one large cascade.
+func (d *DB) clearPathFiles(ctx context.Context, pathID int64) error {
+	if err := d.runBatched(ctx, `DELETE FROM files WHERE id IN (
+		SELECT f.id FROM files f JOIN directories d ON d.id = f.directory_id
+		WHERE d.library_path_id = ? LIMIT ?)`, pathID); err != nil {
+		return err
+	}
+	return d.runBatched(ctx, `DELETE FROM directories WHERE id IN (
+		SELECT id FROM directories WHERE library_path_id = ? ORDER BY rel_path DESC LIMIT ?)`, pathID)
+}
+
+func (d *DB) clearLibraryFiles(ctx context.Context, libraryID int64) error {
+	rows, err := d.read.QueryContext(ctx, `SELECT id FROM library_paths WHERE library_id = ?`, libraryID)
 	if err != nil {
 		return err
 	}
+	var pathIDs []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		pathIDs = append(pathIDs, id)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, pathID := range pathIDs {
+		if err := d.clearPathFiles(ctx, pathID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// RemoveFolder takes a folder out of a library: its titles leave with what each person had on
+// them kept, in case they are added again, and then its file list goes. Files on disk are not
+// touched. It works a few titles and files at a time.
+func (d *DB) RemoveFolder(ctx context.Context, libraryID, pathID int64) error {
+	if err := d.removeTitles(ctx, libraryID, `SELECT DISTINCT m.item_id FROM directories d JOIN files f ON f.directory_id = d.id
+		JOIN media_parts p ON p.file_id = f.id JOIN media m ON m.id = p.media_id WHERE d.library_path_id = ? LIMIT 50`, []any{pathID}); err != nil {
+		return err
+	}
+	if err := d.clearPathFiles(ctx, pathID); err != nil {
+		return err
+	}
 	return d.write(ctx, Background, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`DELETE FROM library_paths WHERE id = ?`, pathID)
+		return err
+	})
+}
+
+// DeleteLibrary removes a library: its titles, files, directories and play-history references
+// in background batches, then the library itself. Files on disk are not touched.
+func (d *DB) DeleteLibrary(ctx context.Context, libraryID int64) error {
+	if err := d.removeTitles(ctx, libraryID, `SELECT id FROM items WHERE library_id = ? AND parent_id IS NULL LIMIT 20`, []any{libraryID}); err != nil {
+		return err
+	}
+	if err := d.clearLibraryFiles(ctx, libraryID); err != nil {
+		return err
+	}
+	if err := d.runBatched(ctx, `UPDATE play_history SET library_id = NULL WHERE id IN (
+		SELECT id FROM play_history WHERE library_id = ? LIMIT ?)`, libraryID); err != nil {
+		return err
+	}
+	return d.write(ctx, Background, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`DELETE FROM library_paths WHERE library_id = ?`, libraryID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`DELETE FROM libraries WHERE id = ?`, libraryID); err != nil {
 			return err
 		}
@@ -338,9 +418,8 @@ func (d *DB) DeleteLibrary(ctx context.Context, libraryID int64) error {
 	})
 }
 
-// removeTitles removes the items a query picks, a batch for each transaction, until it picks
-// none, and then runs the last statement.
-func (d *DB) removeTitles(ctx context.Context, libraryID int64, pick string, args []any, last string, lastArg int64) error {
+// removeTitles removes the items a query picks, a batch for each transaction, until it picks none.
+func (d *DB) removeTitles(ctx context.Context, libraryID int64, pick string, args []any) error {
 	for {
 		done := false
 		err := d.write(ctx, Background, func(tx *sql.Tx) (err error) {
@@ -349,8 +428,7 @@ func (d *DB) removeTitles(ctx context.Context, libraryID int64, pick string, arg
 				return err
 			}
 			if done = len(picked) == 0; done {
-				_, err := tx.Exec(last, lastArg)
-				return err
+				return nil
 			}
 			b := newBatchTx(tx)
 			defer b.close()

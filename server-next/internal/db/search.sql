@@ -9,7 +9,8 @@
 -- one mark longer than the word, and a word of up to three letters is what matches most.
 
 -- format: what build of this schema wrote the file. folding: the word rules and Unicode tables
--- its text was folded with. cursor: the last row of main.db's changes table the index reflects.
+-- its text was folded with. epoch: main.db's instance/restore epoch. cursor: the last row of
+-- main.db's changes table the index reflects.
 CREATE TABLE meta (
   key   TEXT NOT NULL PRIMARY KEY,
   value TEXT NOT NULL

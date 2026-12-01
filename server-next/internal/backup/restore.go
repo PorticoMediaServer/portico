@@ -248,6 +248,28 @@ func exists(name string) bool { _, err := os.Stat(name); return err == nil }
 // databaseFiles are the database and the files SQLite keeps beside it.
 var databaseFiles = []string{"main.db", "main.db-wal", "main.db-shm"}
 
+// throwawayDatabases are rebuildable sidecar databases that belong to the current main.db.
+var throwawayDatabases = []string{"search.db", "guide.db", "booktext.db"}
+
+// removeThrowawayDatabases removes rebuildable sidecar databases and their SQLite journals
+// so the next start rebuilds them cleanly from the restored or put-back main.db.
+func removeThrowawayDatabases(dataDir string) error {
+	var errs []error
+	for _, base := range throwawayDatabases {
+		matches, err := filepath.Glob(filepath.Join(dataDir, base+"*"))
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		for _, path := range matches {
+			if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				errs = append(errs, err)
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // Prepare makes a staged restore, or finishes or undoes one a stop cut short, before the
 // database opens. It answers the backup a restore was made from when one is waiting for its
 // sign-ins to be ended ("" otherwise) and what it dropped and why, for the log.
@@ -408,6 +430,9 @@ func finish(dataDir string) error {
 			return err
 		}
 	}
+	if err := removeThrowawayDatabases(dataDir); err != nil {
+		return err
+	}
 	if err := writeSynced(filepath.Join(dataDir, madeFile), raw); err != nil {
 		return err
 	}
@@ -451,6 +476,12 @@ func PutBack(dataDir string) (bool, error) {
 		return false, nil
 	}
 	if err := moveBack(dataDir, true); err != nil {
+		return false, err
+	}
+	if err := removeThrowawayDatabases(dataDir); err != nil {
+		return false, err
+	}
+	if err := dirsync.Sync(dataDir); err != nil {
 		return false, err
 	}
 	// The original already holds what was to be kept.

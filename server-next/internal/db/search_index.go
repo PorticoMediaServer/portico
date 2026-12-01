@@ -45,6 +45,31 @@ var searchSQL string
 // of another format cannot answer today's queries, so it is discarded at once.
 const searchFormat = "3"
 
+// dbEpochKey holds an opaque token unique to this main.db instance and rotated on every
+// restore, so search.db can detect a restored or swapped database even when changes.head >= cursor.
+const dbEpochKey = "db.epoch"
+
+func newDBEpoch() string { return NewID("epc") }
+
+// searchSnapshot returns main.db's current epoch and changes head from one read transaction.
+func (d *DB) searchSnapshot(ctx context.Context) (epoch string, head int64, err error) {
+	if _, err := d.SettingOrCreate(ctx, dbEpochKey, newDBEpoch); err != nil {
+		return "", 0, err
+	}
+	tx, err := d.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return "", 0, err
+	}
+	defer tx.Rollback()
+	if err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, dbEpochKey).Scan(&epoch); err != nil {
+		return "", 0, err
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT ifnull((SELECT seq FROM sqlite_sequence WHERE name = 'changes'), 0)`).Scan(&head); err != nil {
+		return "", 0, err
+	}
+	return epoch, head, nil
+}
+
 // searchFolding is the word rules the text is folded with. A file folded under other rules
 // still answers, a little wrongly, while its replacement is built.
 var searchFolding = searchtext.Stamp()
@@ -140,6 +165,7 @@ type searchIndex struct {
 	write *sql.DB // the indexer's own connection
 
 	cursor   atomic.Int64 // the last change the file being searched reflects; -1 with no file
+	epoch    string       // main.db's epoch for the file currently open on write/read
 	rebuilds chan chan error
 	ctx      context.Context
 	cancel   context.CancelFunc
@@ -200,6 +226,7 @@ func (ix *searchIndex) close() {
 		ix.write.Close()
 		ix.read, ix.write = nil, nil
 	}
+	ix.epoch = ""
 	ix.cursor.Store(-1)
 }
 
@@ -209,19 +236,21 @@ func (ix *searchIndex) adopt() (current bool) {
 	if _, err := os.Stat(ix.path); err != nil {
 		return false
 	}
-	var format, folding string
+	var format, folding, epoch string
 	var cursor int64
 	err := ix.open()
 	if err == nil {
 		err = ix.write.QueryRow(`SELECT (SELECT value FROM meta WHERE key = 'format'), (SELECT value FROM meta WHERE key = 'folding'),
-			(SELECT value FROM meta WHERE key = 'cursor')`).Scan(&format, &folding, &cursor)
+			(SELECT value FROM meta WHERE key = 'epoch'), (SELECT value FROM meta WHERE key = 'cursor')`).Scan(&format, &folding, &epoch, &cursor)
 	}
-	if err != nil || format != searchFormat {
+	mainEpoch, head, epochErr := ix.d.searchSnapshot(ix.ctx)
+	if err != nil || epochErr != nil || format != searchFormat || epoch == "" || epoch != mainEpoch || cursor > head {
 		ix.close()
 		removeSearchFile(ix.path)
-		ix.log.Info("the search index cannot be used and will be rebuilt", "error", err, "format", format)
+		ix.log.Info("the search index cannot be used and will be rebuilt", "error", errors.Join(err, epochErr), "format", format, "epoch", epoch)
 		return false
 	}
+	ix.epoch = epoch
 	ix.cursor.Store(cursor)
 	return folding == searchFolding
 }
@@ -275,10 +304,11 @@ func (ix *searchIndex) pause() {
 }
 
 // follow applies the changes after the cursor until none are left. It reports true when
-// changes it needed have been pruned, so that only a rebuild can make the index right.
+// changes it needed have been pruned or main.db's epoch changed, so that only a rebuild can
+// make the index right.
 func (ix *searchIndex) follow() (rebuild bool, err error) {
 	for ix.ctx.Err() == nil {
-		changes, reread, _, err := ix.d.Changes(ix.ctx, ix.cursor.Load(), searchFollowBatch)
+		changes, reread, _, err := ix.d.changesForEpoch(ix.ctx, ix.epoch, ix.cursor.Load(), searchFollowBatch)
 		if err != nil || reread || len(changes) == 0 {
 			return reread, err
 		}
@@ -653,7 +683,7 @@ func (ix *searchIndex) build() error {
 	started := time.Now()
 	// Changes after this one are applied again once the new file is in place. Whatever the
 	// walk below already saw of them is simply written twice.
-	head, err := ix.d.ChangesHead(ix.ctx)
+	epoch, head, err := ix.d.searchSnapshot(ix.ctx)
 	if err != nil {
 		return err
 	}
@@ -729,8 +759,8 @@ func (ix *searchIndex) build() error {
 			return err
 		}
 	}
-	if _, err := conn.ExecContext(ix.ctx, `INSERT INTO meta (key, value) VALUES ('format', ?), ('folding', ?), ('cursor', ?)`,
-		searchFormat, searchFolding, strconv.FormatInt(head, 10)); err != nil {
+	if _, err := conn.ExecContext(ix.ctx, `INSERT INTO meta (key, value) VALUES ('format', ?), ('folding', ?), ('epoch', ?), ('cursor', ?)`,
+		searchFormat, searchFolding, epoch, strconv.FormatInt(head, 10)); err != nil {
 		return err
 	}
 	if err := conn.Close(); err != nil {
@@ -749,6 +779,7 @@ func (ix *searchIndex) build() error {
 	if err := ix.open(); err != nil {
 		return err
 	}
+	ix.epoch = epoch
 	ix.cursor.Store(head)
 	ix.log.Info("the search index was rebuilt", "items", items, "people", people, "took", time.Since(started).Round(time.Millisecond))
 	return nil

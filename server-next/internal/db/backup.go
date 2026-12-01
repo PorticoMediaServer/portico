@@ -125,6 +125,9 @@ func (d *DB) Restored(ctx context.Context, keep []byte, now time.Time) error {
 		if err := revoke(tx, c, now, "restored", `1 = 1`); err != nil {
 			return err
 		}
+		if err := putSetting(tx, dbEpochKey, newDBEpoch(), now.UnixMilli()); err != nil {
+			return err
+		}
 		if len(keep) == 0 {
 			return nil
 		}

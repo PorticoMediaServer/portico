@@ -382,9 +382,40 @@ func setAccountLimits(tx *sql.Tx, userID int64, l AccountLimits) error {
 }
 
 // DeleteMember removes an account the actor may manage, with its profiles and everything
-// saved for them, and ends its sessions in the same commit. Removing one that is already
+// saved for them, and ends its sessions. Large per-user tables and play-history references
+// are cleared in background batches before the final row delete. Removing one that is already
 // gone changes nothing.
 func (d *DB) DeleteMember(ctx context.Context, actorID int64, actorRole, publicID string, now time.Time) error {
+	var userID int64
+	var profiles []int64
+	found := false
+	// First disable the account and end its sessions so it cannot keep writing while its
+	// large tables are cleared in background batches.
+	if err := d.writeSessions(ctx, func(tx *sql.Tx, c *changes) error {
+		found = false
+		m, err := managed(tx, actorID, actorRole, publicID)
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		found = true
+		userID = m.ID
+		if _, err := tx.Exec(`UPDATE users SET disabled_at = ifnull(disabled_at, ?) WHERE id = ?`, now.UnixMilli(), m.ID); err != nil {
+			return err
+		}
+		if err := revoke(tx, c, now, "account_removed", `user_id = ?`, m.ID); err != nil {
+			return err
+		}
+		profiles, err = ids(context.Background(), tx, `SELECT id FROM profiles WHERE user_id = ?`, m.ID)
+		return err
+	}); err != nil || !found {
+		return err
+	}
+	if err := d.clearMemberData(ctx, userID, profiles); err != nil {
+		return err
+	}
 	return d.writeSessions(ctx, func(tx *sql.Tx, c *changes) error {
 		m, err := managed(tx, actorID, actorRole, publicID)
 		if errors.Is(err, ErrNotFound) {
@@ -397,11 +428,11 @@ func (d *DB) DeleteMember(ctx context.Context, actorID int64, actorRole, publicI
 			return err
 		}
 		// Each profile's bookings pass to the next person who asked, exactly as a cancel does.
-		profiles, err := ids(context.Background(), tx, `SELECT id FROM profiles WHERE user_id = ?`, m.ID)
+		currentProfiles, err := ids(context.Background(), tx, `SELECT id FROM profiles WHERE user_id = ?`, m.ID)
 		if err != nil {
 			return err
 		}
-		for _, id := range profiles {
+		for _, id := range currentProfiles {
 			if err := letGoOfBookings(tx, id, now); err != nil {
 				return err
 			}
@@ -411,6 +442,49 @@ func (d *DB) DeleteMember(ctx context.Context, actorID int64, actorRole, publicI
 		}
 		return audit(tx, actorID, "member.remove", m.PublicID, m.Username, now)
 	})
+}
+
+// clearMemberData clears play_history references and deletes the account's large
+// profile-owned tables in background chunks before the final DELETE FROM users.
+func (d *DB) clearMemberData(ctx context.Context, userID int64, profiles []int64) error {
+	if err := d.runBatched(ctx, `UPDATE play_history SET user_id = NULL WHERE id IN (
+		SELECT id FROM play_history WHERE user_id = ? LIMIT ?)`, userID); err != nil {
+		return err
+	}
+	for _, pid := range profiles {
+		if err := d.runBatched(ctx, `UPDATE play_history SET profile_id = NULL WHERE id IN (
+			SELECT id FROM play_history WHERE profile_id = ? LIMIT ?)`, pid); err != nil {
+			return err
+		}
+		if err := d.runBatched(ctx, `DELETE FROM user_item_state WHERE profile_id = ? AND item_id IN (
+			SELECT item_id FROM user_item_state WHERE profile_id = ? LIMIT ?)`, pid, pid); err != nil {
+			return err
+		}
+		if err := d.runBatched(ctx, `DELETE FROM list_entries WHERE id IN (
+			SELECT e.id FROM list_entries e JOIN lists l ON l.id = e.list_id
+			WHERE l.owner_profile_id = ? LIMIT ?)`, pid); err != nil {
+			return err
+		}
+		if err := d.runBatched(ctx, `DELETE FROM annotations WHERE id IN (
+			SELECT id FROM annotations WHERE profile_id = ? LIMIT ?)`, pid); err != nil {
+			return err
+		}
+		if err := d.runBatched(ctx, `DELETE FROM queue_entries WHERE id IN (
+			SELECT e.id FROM queue_entries e JOIN play_queues q ON q.id = e.queue_id
+			WHERE q.profile_id = ? LIMIT ?)`, pid); err != nil {
+			return err
+		}
+		if err := d.runBatched(ctx, `DELETE FROM profile_channels WHERE profile_id = ? AND channel_id IN (
+			SELECT channel_id FROM profile_channels WHERE profile_id = ? LIMIT ?)`, pid, pid); err != nil {
+			return err
+		}
+		if err := d.runBatched(ctx, `DELETE FROM download_items WHERE (download_id, item_id) IN (
+			SELECT di.download_id, di.item_id FROM download_items di JOIN downloads dl ON dl.id = di.download_id
+			WHERE dl.profile_id = ? LIMIT ?)`, pid); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // PasswordReset is a code an admin makes for a member who cannot sign in.

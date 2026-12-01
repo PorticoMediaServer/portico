@@ -396,7 +396,6 @@ CREATE TABLE media_markers (
 );
 CREATE INDEX media_markers_media ON media_markers (media_id, start_ms);
 
-
 -- Genres, studios, networks, countries, labels, moods.
 CREATE TABLE tags (
   id        INTEGER NOT NULL PRIMARY KEY,
@@ -914,8 +913,7 @@ CREATE INDEX lists_owner ON lists (owner_profile_id, kind, sort_name);
 CREATE INDEX lists_library ON lists (library_id) WHERE library_id IS NOT NULL;
 CREATE INDEX lists_everyone ON lists (kind, sort_name) WHERE everyone = 1;
 
--- large. Ordered entries. Positions are unique in a list and leave gaps, so a move rewrites
--- one row and a page starts after the last position sent.
+-- large. Ordered entries. Positions are unique in a list and leave gaps, so a move rewrites one row and a page starts after the last position sent.
 CREATE TABLE list_entries (
   id       INTEGER NOT NULL PRIMARY KEY,
   list_id  INTEGER NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
@@ -926,6 +924,7 @@ CREATE TABLE list_entries (
 );
 CREATE UNIQUE INDEX list_entries_order ON list_entries (list_id, position);
 CREATE INDEX list_entries_item ON list_entries (item_id, list_id);
+CREATE INDEX list_entries_addition ON list_entries (list_id, addition_key) WHERE addition_key IS NOT NULL;
 
 -- Who a list is shared with, and whether they may edit it.
 CREATE TABLE list_shares (
@@ -954,7 +953,8 @@ CREATE TABLE play_queues (
   source           TEXT, -- what it was started from, for "Playing from" (queue_source.go)
   revision         INTEGER NOT NULL DEFAULT 1,
   created_at       INTEGER NOT NULL,
-  played_at        INTEGER NOT NULL
+  played_at        INTEGER NOT NULL,
+  UNIQUE (profile_id, device_id, medium)
 ) STRICT;
 CREATE INDEX play_queues_profile ON play_queues (profile_id);
 CREATE INDEX play_queues_device ON play_queues (device_id);
