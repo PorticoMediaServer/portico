@@ -19,7 +19,7 @@ import {channelMonograms, type TimeEnvironment} from '@portico/client-core/kit-m
 import {wallClockText} from '@core/presentation/kit-model/channels.ts';
 import type {FactPart} from '@core/presentation/kit-model/text.ts';
 import {useFreshness, useRecovering} from '../../platform/freshness';
-import {Artwork, AmbientArt, GeneratedArt, GeneratedCover, coverTitle} from '../../kit/artwork';
+import {Artwork, GeneratedCover, coverTitle} from '../../kit/artwork';
 import {HeroFacts, longTitle, type HeroCandidate, type LayoutPlatform} from '../../kit/layout';
 import {BrowseFrame, HomeHero} from '../../kit/frames';
 import {Button} from '../../kit/controls';
@@ -28,7 +28,8 @@ import {CollectionBanner, LiveCard, PosterCard, RankedCard, ReadResumeCard, Resu
 import {HomeSkeleton, StateLayout, StateView} from '../../kit/states';
 import type {ShellArtwork} from '../../shell/artwork';
 import {useShellWidth} from '../../shell/viewport';
-import {currentHomeLive, heroArtworkTreatment, homeCardModel, homeLiveDeadline, homeLiveDelay, homePlaybackTarget, homeSpotlights, HOME_LIVE_MIN_MS, type HomeLiveSchedule} from './model';
+import {currentHomeLive, homeCardModel, homeLiveDeadline, homeLiveDelay, homePlaybackTarget, homeSpotlights, HOME_LIVE_MIN_MS, type HomeLiveSchedule} from './model';
+import {HomeHeroArtwork} from './HeroArtwork';
 import {PagedShelf} from '../browse/PagedShelf';
 import {cardScale, type ScreenAppearance} from '../browse/appearance';
 import styles from './home.module.css';
@@ -69,30 +70,7 @@ export type HomeBindings = Readonly<{/** One quiet line above the rows, such as 
 type HomePresentation = Pick<HomeBindings, 'artwork' | 'effects' | 'selection' | 'time' | 'reducedMotion' | 'appearance'>;
 const pageSubscribe = (listener: () => void) => subscribePageVisibility(listener);
 /** The frame draws a long hero title at the long lockup size; no shorter drawn rule decides it (mock.html#home). */
-
-type HeroArtworkSlide = Readonly<{title: string; artwork: Readonly<{backdropUrl?: string; posterUrl?: string}>}>;
-type HeroArtworkContext = Readonly<{index: number; visible: boolean; onReady?: () => void; onError?: () => void}>;
-/**
- * The drawn hero uses only the artwork the entry actually has: a backdrop, a poster only
- * (mock.html#extras poster treatment) or no artwork (the generated title letter).
- */
-export function HomeHeroArtwork({slide, context, platform, artwork, appearance, heroPixels, variant = 'hero'}: {slide: HeroArtworkSlide; context: HeroArtworkContext; platform: LayoutPlatform; artwork: ShellArtwork; appearance?: ScreenAppearance; heroPixels: number; variant?: 'hero' | 'panel'}) {
-  const backdrop = slide.artwork.backdropUrl, poster = slide.artwork.posterUrl;
-  const treatment = heroArtworkTreatment(slide.artwork, appearance?.showBackdrops !== false, variant);
-  // No artwork: the hero is transparent over the window's standard backdrop.
-  if (treatment === 'colour') return null;
-  // No backdrop: the generated art fades into the page at its foot, as every art edge does (no hard band above the rows).
-  if (treatment === 'generated') return <GeneratedArt className={styles.heroGenerated} glyph={Array.from(slide.title.trim())[0] ?? ''}/>;
-  if (treatment === 'poster') return <div className={styles.heroPoster}>
-    <span className={styles.heroPosterWash}><Artwork source={artwork.foreground(poster, heroPixels, 2 / 3, {group: 'home-hero-poster', order: context.index, priority: 'high'})} alt="" visible={context.visible} onReady={context.onReady} onError={context.onError}/></span>
-    <span className={styles.heroPosterShade}/>
-    <span className={styles.heroPosterArt}><Artwork source={artwork.foreground(poster, 740 * devicePixelRatio, 2 / 3, {group: 'home-hero-poster-art', order: context.index, priority: 'high', large: true})} alt="" visible={context.visible}/></span>
-  </div>;
-  if (treatment === 'panel') return <span className={styles.heroPanelBackdrop}><Artwork source={artwork.foreground(backdrop, heroPixels, 16 / 9, {group: 'home-hero-panel', order: context.index})} alt="" visible={context.visible} onReady={context.onReady} onError={context.onError}/></span>;
-  return <AmbientArt source={artwork.ambient(backdrop, {group: 'home-hero', order: context.index, priority: 'high'})}
-    foreground={artwork.foreground(backdrop, heroPixels, 16 / 9, {group: 'home-hero', order: context.index, priority: 'high', large: true})}
-    treatment={platform === 'desktop' ? 'hero' : 'phone'} visible={context.visible} onReady={context.onReady} onError={context.onError} />;
-}
+export {HomeHeroArtwork, type HeroArtworkSlide, type HeroArtworkContext} from './HeroArtwork';
 
 function useVisible() {
   const ref = useRef<HTMLDivElement>(null), [intersects, setIntersects] = useState(false);

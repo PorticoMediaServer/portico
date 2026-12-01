@@ -5,6 +5,7 @@
 .heroPosterWash img { filter: blur(70px) saturate(1.5); }
 .heroPosterShade { position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--color-ink) 85%, transparent), color-mix(in srgb, var(--color-ink) 35%, transparent)); }
 .heroPosterArt { position: absolute; right: 44px; top: 11%; height: 78%; aspect-ratio: 2/3; border-radius: 10px; overflow: hidden; box-shadow: 0 24px 40px -14px var(--color-shadow); }
+.heroPosterArt[data-shape='square'] { aspect-ratio: 1; }
 /* The authored extras panel draws the backdrop at 72% with only the left mask. */
 .heroPanelBackdrop { position: absolute; inset: 0 0 0 auto; width: 72%; overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, black 40%); mask-image: linear-gradient(90deg, transparent, black 40%); }
 .heroPanelBackdrop img { object-position: center 30%; }
@@ -20,7 +21,7 @@
 .slowNotice b { color: var(--color-text); font-weight: var(--type-row-heading-weight); }
 .waitingDot { width: 9px; height: 9px; border-radius: 50%; background: var(--color-amber); box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-amber) 16%, transparent); flex: none; }
 @media (max-width: 1023px) {
-  .heroPosterArt { right: 0; top: 0; width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; }
+  .heroPosterArt, .heroPosterArt[data-shape='square'] { right: 0; top: 0; width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; }
   .heroPosterShade { background: linear-gradient(180deg, color-mix(in srgb, var(--color-ink) 35%, transparent), color-mix(in srgb, var(--color-ink) 85%, transparent)); }
   .scaledRanked > div > span { width: calc(70px * var(--home-card-scale)); height: calc(172px * var(--home-card-scale)); margin-right: calc(-16px * var(--home-card-scale)); font-size: calc(120px * var(--home-card-scale)); }
   .scaledRanked [data-card-kind='poster'] { width: calc(116px * var(--home-card-scale)); }
