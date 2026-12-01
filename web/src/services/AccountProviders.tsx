@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState, type FormEvent} from 'react';
 import {AuthLinks} from '../kit/accounts/AuthStage';
-import {ServicesActions, ServicesAuthStage, ServicesDivider, ServicesHeading, ServicesLabel, ServicesLead, ServicesNotice, ServicesProviderButton, ServicesProviderContext, ServicesQuiet, ServicesTerms, ServicesAgeTerms} from '../kit/accounts/ServicesAuth';
+import {ServicesActions, ServicesAuthStage, ServicesDivider, ServicesHeading, ServicesLabel, ServicesLead, ServicesNotice, ServicesProviderButton, ServicesProviderContext, ServicesTerms, ServicesAgeTerms} from '../kit/accounts/ServicesAuth';
 import {Button, TextField} from '../kit/controls';
 import {goTo} from '../platform/hosted-navigation';
 import {returnToOpener} from '../platform/pin-provider-popup';
@@ -159,7 +159,6 @@ function ProviderSignInReturn({arrival}: {arrival: {id?: string; code?: string; 
         <ServicesAgeTerms checked={accepted} disabled={busy} onChange={setAccepted} />
         <ServicesActions><Button variant="primary" type="submit" loading={busy} disabled={!accepted || username.trim().length < 3}>{t('action.continue')}</Button></ServicesActions>
       </form>
-      <ServicesQuiet>{t('next.account.provider.usernameTime')}</ServicesQuiet>
       <ServicesTerms provider={flow.provider} />
     </ServicesAuthStage>;
   }

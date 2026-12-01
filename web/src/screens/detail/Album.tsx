@@ -208,7 +208,7 @@ export function AlbumScreen({context, libraryId, albumId, onBack, onArtist, play
           {t('music.onlyAlbumBy', {title: album.displayTitle ?? album.title, name: album.artist.name})}</Banner>
       </section>)}
     {recommendations && <SimilarTitleRow first={recommendations.value} scope={recommendations.scope} heading={t('music.moreLikeThis')}
-      subtitle={t(recommendations.value.bySound ? 'music.moreLikeThisBySound' : 'music.moreLikeThisHint')} binding={{context}}/>}
+      subtitle={recommendations.value.bySound ? t('music.moreLikeThisBySound') : undefined} binding={{context}}/>}
   </TitleFrame>
     {menu && <Menu open={menuCurrent()} onOpenChange={open => {if (!open) setMenu(undefined);}} anchorRef={menuAnchor} returnFocusRef={menuAnchor} title={menu.seed.title} placement="bottom-end">
       <MusicEntryMenu context={context} seed={menu.seed} signal={menu.page.life.signal()} current={menuCurrent}>

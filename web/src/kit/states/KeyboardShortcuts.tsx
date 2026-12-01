@@ -40,6 +40,6 @@ export function KeyboardShortcuts({open, onOpenChange, skipBackSeconds, skipForw
       <div><Section section={sections[0]!} headingRef={player}/></div>
       <div>{sections.slice(1).map(section => <Section key={section.id} section={section} headingRef={refs[section.id]}/>)}</div>
     </div>
-    <p className={styles.footer}><span>{defaultI18n.t('next.states.shortcut.settings')}</span><span>{defaultI18n.t('next.states.shortcut.omits')}</span></p>
+    <p className={styles.footer}><span>{defaultI18n.t('next.states.shortcut.settings')}</span></p>
   </Dialog>;
 }

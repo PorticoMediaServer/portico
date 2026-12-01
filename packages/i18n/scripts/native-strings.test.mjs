@@ -6,7 +6,7 @@ import os from 'node:os';
 import {nativeText,nativeTables,nativeOutputs,shortcutStrings,androidText,appleLocale,androidFolder,generateNativeStrings} from './native-strings.mjs';
 
 // Expected text is independently copied from the binding system-copy note, not generated.
-const ios='Portico looks for servers, TVs and Google Cast devices on your network. Without it, addresses and TV codes still work.';
+const ios='Portico searches for servers, TVs, and Google Cast devices on your network. Without this, server addresses and TV codes still work.';
 const tvos='Portico looks for servers and TVs on your network. Without it, addresses and sign-in codes still work.';
 const swift=String.raw`
 static var typeDisplayRepresentation: TypeDisplayRepresentation = "Title"

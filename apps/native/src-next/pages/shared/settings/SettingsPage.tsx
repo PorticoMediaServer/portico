@@ -133,7 +133,6 @@ export function NativeSettingsPage(props: SettingsProps) {
             column={keyboard} verticalEdges={matchEdges(ids.surface(`settings.matches.${value.id}`))}/>
         </SettingsRowTargetContext.Provider>
       </SettingsSearchGroup>)}
-      <SettingsHelp testID="settings-search-help">{t('next.shell.tvSettingsSearchHelp')}</SettingsHelp>
     </> : !custom && <SettingsRowTargetContext.Provider value={rowTargeting}>
       <SettingsPreferences key={page.id} {...preferenceProps} page={page} region={rows} column={column} aimedRow={aimed}/>
     </SettingsRowTargetContext.Provider>}

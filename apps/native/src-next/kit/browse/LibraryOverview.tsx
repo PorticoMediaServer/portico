@@ -43,7 +43,6 @@ export function NativeLibraryOverview({directory, runtime, activation, openLibra
             text: defaultI18n.t(part.atLeast ? 'lib.countAtLeast' : 'lib.count', {count: part.count, pivot: pivots[part.kind]})}))}
           onNavigate={() => openLibrary(library.id)}/>)}
       </View>
-      <Text style={[browseType(theme, 13, 400, 0, 19.5), {color: theme.colors.textTertiary, marginHorizontal: 24, marginTop: 18}]}>{defaultI18n.t('next.browse.native.libraryOrderHint')}</Text>
     </ScrollView>
   </View>;
 }

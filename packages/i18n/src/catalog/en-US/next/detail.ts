@@ -7,7 +7,7 @@ export const detailMessages = {
   // The server's collection total counts every visible member, with no film-only predicate,
   // so the sentence keeps the neutral title noun the hero link already uses.
   'next.detail.collectionSummary': '{count, plural, one {# title} other {# titles}} on your server, from {from, number, ::group-off} to {to, number, ::group-off}.',
-  'next.detail.filmsInOrder': 'Films in order',
+  'next.detail.filmsInOrder': 'Movies in order',
   'next.detail.collectionFilms': 'Films',
   'next.detail.collectionYears': 'Years',
   'next.detail.playAgain': 'Play again',
@@ -24,7 +24,7 @@ export const detailMessages = {
   'next.detail.seasonOptions': '{season} options',
   'next.detail.playSeason': 'Play season',
   'next.detail.markSeasonWatched': 'Mark season as watched',
-  'next.detail.markSeasonUnwatched': 'Mark season as unplayed',
+  'next.detail.markSeasonUnwatched': 'Mark season as unwatched',
   'next.detail.episodeDisplay': 'Episode display…',
   'next.detail.episodeOrder': 'Episode order',
   'next.detail.reverseEpisodeOrder': 'Reverse episode order',

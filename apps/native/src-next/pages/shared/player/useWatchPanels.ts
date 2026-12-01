@@ -20,7 +20,7 @@ export type NativeWatchPanelsProps = Readonly<{
   playback: NativePlaybackAdapter;
   names: NativeWatchPanelNames;
   /** Exact localized frame copy; supplied by the genuine locale binding. */
-  copy: Readonly<{sessionLead: string; sessionDefaults: string; audioContinues: string}>;
+  copy: Readonly<{sessionLead: string; sessionDefaults?: string; audioContinues: string}>;
   reportError: (error: unknown) => void;
   renderError: (error: unknown, retry: () => void) => React.ReactNode;
   /** Rich current-fence producer content, never the old generic File info/title details. */

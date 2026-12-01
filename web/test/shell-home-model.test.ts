@@ -143,7 +143,7 @@ test('Home collection caption consumes authoritative collection facts and never 
   const collection = {collection: {itemCount: 4}, mediaKind: 'movie', firstYear: 1995, lastTitle: f.lastFilm};
   const caption = homeCollectionCaption(collection, env);
   assert.equal(caption.length, 1); assert.equal(caption[0].id, 'collection-summary');
-  assert.ok(caption[0].text.includes('Four films')); assert.ok(caption[0].text.includes('1995')); assert.ok(caption[0].text.includes(f.lastFilm));
+  assert.ok(caption[0].text.includes('4 movies')); assert.ok(caption[0].text.includes('1995')); assert.ok(caption[0].text.includes(f.lastFilm));
   assert.ok(!homeCollectionCaption({...collection, firstYear: undefined}, env)[0].text.includes(f.lastFilm));
   assert.deepEqual(homeCollectionCaption({...collection, mediaKind: undefined}, env), []);
 });

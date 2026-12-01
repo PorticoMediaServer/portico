@@ -94,12 +94,12 @@ test('a refused version preview has its own sentence, no title field or Delete; 
     assert.equal(nodes.find(node => node.type === 'StateView')?.props.body, reason);
     assert.equal(nodes.find(node => node.props.testID === 'watch-delete-version')?.props.variant, 'danger');
     // Every impact the preview carries (rule 65, as the web's #3407): this title goes (its only version), list entries, other people's marks.
-    for (const line of [/This title goes too/, /3 list entries go/, /4 saved places and marks of other people go/, /deleted from disk/]) assert.ok(copy().some(text => line.test(text)), String(line));
-    assert.ok(copy().some(text => text.includes(entry.title) && /goes too/.test(text)));
+    for (const line of [/This title will also be removed/, /3 list entries will also be removed/, /4 saved progress entries from other profiles will also be removed/, /deleted from disk/]) assert.ok(copy().some(text => line.test(text)), String(line));
+    assert.ok(copy().some(text => text.includes(entry.title) && /will also be removed/.test(text)));
   } finally {await host.unmount();}
 });
 
-test('File info draws the real version cards, the informational note and the owner part', () => {
+test('File info draws the real version cards and the owner part', () => {
   const texts = (node: any): string[] => Array.isArray(node) ? node.flatMap(texts)
     : node?.props ? [typeof node.props.children === 'string' ? node.props.children : '', ...texts(node.props.children)] : [];
   const model = {files: [{id: 'v1', display: {heading: {text: 'Version 1'}, summary: [{text: '4K HDR'}],
@@ -109,6 +109,5 @@ test('File info draws the real version cards, the informational note and the own
     owner: {heading: 'Location and manage', locations: [], actions: []}} as any;
   const tree = NativeFileInfoContent({model, onManage() {}}), words = texts(tree);
   assert.ok(words.includes('Version 1'));
-  assert.ok(words.includes(defaultI18n.t('next.overlays.native.fileInfoNote')));
   assert.ok(words.includes('Location and manage'));
 });

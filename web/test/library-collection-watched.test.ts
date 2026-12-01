@@ -38,7 +38,7 @@ test('a collection draws the watched share only from exact compatible counts', (
 
 test('the collection tile names the watched films and bars the exact share', () => {
   const html = render(collection({watchedCount: 1, unwatchedCount: 1}));
-  assert.match(html, /2 films/);
+  assert.match(html, /2 movies/);
   assert.match(html, /1979 to 1986|1979 – 1986|1979–1986/);
   assert.match(html, /1 of 2 watched/);
   assert.match(html, /width:50%/);

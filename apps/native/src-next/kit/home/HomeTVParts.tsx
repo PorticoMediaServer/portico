@@ -38,13 +38,13 @@ export function TVHomeRow({onLayout, children}: {onLayout: ViewProps['onLayout']
 }
 
 export function TVHomeCustomize({focus, label, description, onPress, disabled}: {
-  focus: FocusRegionProps; label: string; description: string; onPress: () => void; disabled: boolean;
+  focus: FocusRegionProps; label: string; description?: string; onPress: () => void; disabled: boolean;
 }) {
   const theme = useTheme(), frame = useFrameMetrics();
   return <FocusRegion {...focus} order={['customize']} enabled={!disabled}
     style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: theme.space.lg, rowGap: theme.space.controlGap,
       paddingLeft: frame.gutter, paddingRight: frame.rightGutter, paddingVertical: theme.space.md}}>
     <Button focusId="customize" disabled={disabled} variant="glass" icon="i-sliders" onPress={onPress}>{label}</Button>
-    <Text style={[theme.type.intro, {color: theme.colors.textTertiary, flexShrink: 1}]}>{description}</Text>
+    {description ? <Text style={[theme.type.intro, {color: theme.colors.textTertiary, flexShrink: 1}]}>{description}</Text> : null}
   </FocusRegion>;
 }

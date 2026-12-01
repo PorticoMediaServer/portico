@@ -17,7 +17,7 @@ export const channelMessages = {
   'live.import.programmeEndMissing': 'A program without an end time had no following program.',
   'live.handover.later': 'A recording needs this tuner at {time}. Live TV stops then.',
   'live.handover.countdown': '{seconds, plural, one {A recording needs this tuner. Live TV stops in # second.} other {A recording needs this tuner. Live TV stops in # seconds.}}',
-  'live.handover.next': 'The recording carries on. Watch this channel again when a tuner is free.',
+  'live.handover.next': 'The recording will continue. Tune back in once a tuner is free.',
   'live.handover.stoppedTitle': 'Live TV stopped',
   'live.handover.stopped': 'A recording needed this tuner. Watch this channel again when a tuner is free.',
 

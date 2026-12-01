@@ -205,7 +205,7 @@ export function TVChoiceGallery() {
   return <Frame title="next.controls.native.selectTitle" start="controls-select-tv-choice">
     <Select label={t('pref.label.playback.introSkip')} options={options} value={value} onValueChange={setValue}
       pickerContext={<Text style={[nativeType({size: 22, weight: 700, tracking: 0, lineHeight: 'normal'}, theme.textScale), {color: theme.colors.textSecondary}]}>{t('settings.section.skipping')}</Text>}
-      pickerDescription={t('pref.help.playback.introSkip')} testID="controls-select-tv-choice" />
+      testID="controls-select-tv-choice" />
   </Frame>;
 }
 

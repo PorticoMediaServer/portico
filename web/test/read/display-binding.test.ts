@@ -64,7 +64,7 @@ test('Display copy retains the drawn platform differences without a preference d
   assert.equal(desktop.size.valueText(5), '5'); assert.equal(phone.size.valueText(5), '5 of 7');
   assert.equal(desktop.fonts.options.publisher.label, 'Publisher’s font'); assert.equal(phone.fonts.options.publisher.compactLabel, 'Publisher’s');
   assert.equal(desktop.columns?.label, 'Columns'); assert.equal(phone.columns, undefined);
-  assert.equal(tablet.twoPages?.description, 'Held upright, a book always shows one page.'); assert.equal(phone.twoPages, undefined);
+  assert.equal(tablet.twoPages?.label, 'Two pages side by side in landscape'); assert.equal(tablet.twoPages?.description, undefined); assert.equal(phone.twoPages, undefined);
   assert.equal(phone.note.openSettings, undefined); assert.equal(tablet.note.openSettings, 'Open Settings');
 });
 

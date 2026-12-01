@@ -49,25 +49,25 @@ test('Home omissions retain the surviving semantic order and arbitrary provider 
 });
 
 // mock#1 :427–435: this is a complete sentence, not artwork-preview statistics.
-test('Home collection uses the exact drawn film sentence from authoritative count and endpoints',()=>{
+test('Home collection uses the exact drawn movie sentence from authoritative count and endpoints',()=>{
   assert.deepEqual(parts(collectionCaptionParts({mediaKind:'movie',itemCount:4,firstYear:1995,lastTitle:'Toy Story 5'},env)),[
-    ['collection-summary','Four films on your server, from 1995 to Toy Story 5.','context'],
+    ['collection-summary','4 movies on your server, from 1995 to Toy Story 5.','context'],
   ]);
   assert.deepEqual(parts(collectionCaptionParts({mediaKind:'movie',itemCount:1,firstYear:2001,lastTitle:'A supplied title'},env)),[
-    ['collection-summary','One film on your server, from 2001 to A supplied title.','context'],
+    ['collection-summary','1 movie on your server, from 2001 to A supplied title.','context'],
   ]);
   assert.equal(collectionCaptionParts({mediaKind:'movie',itemCount:12,firstYear:1901,lastTitle:'A long final title · unchanged'},env)[0]?.text,
-    '12 films on your server, from 1901 to A long final title · unchanged.');
+    '12 movies on your server, from 1901 to A long final title · unchanged.');
 });
 
 test('collection caption omits incomplete ranges without guessing endpoints or media kind',()=>{
   for(const range of [{},{firstYear:1995},{lastTitle:'Last title'},{firstYear:NaN,lastTitle:'Last title'},{firstYear:0,lastTitle:'Last title'},{firstYear:1995.5,lastTitle:'Last title'},{firstYear:1995,lastTitle:'  '}]){
     assert.deepEqual(parts(collectionCaptionParts({mediaKind:'movie',itemCount:4,...range},env)),[
-      ['collection-summary','Four films on your server.','context'],
+      ['collection-summary','4 movies on your server.','context'],
     ]);
   }
-  assert.equal(collectionCaptionParts({mediaKind:'movie',itemCount:1},env)[0]?.text,'One film on your server.');
-  assert.equal(collectionCaptionParts({mediaKind:'movie',itemCount:2},env)[0]?.text,'2 films on your server.');
+  assert.equal(collectionCaptionParts({mediaKind:'movie',itemCount:1},env)[0]?.text,'1 movie on your server.');
+  assert.equal(collectionCaptionParts({mediaKind:'movie',itemCount:2},env)[0]?.text,'2 movies on your server.');
   for(const mediaKind of [undefined,'','show','book','music','Movie'])assert.deepEqual(collectionCaptionParts({mediaKind,itemCount:4,firstYear:1995,lastTitle:'Last title'},env),[]);
   for(const itemCount of [undefined,0,-1,NaN,Infinity,-Infinity,1.5])assert.deepEqual(collectionCaptionParts({mediaKind:'movie',itemCount,firstYear:1995,lastTitle:'Last title'},env),[]);
   const result=collectionCaptionParts({mediaKind:'movie',itemCount:4},env);

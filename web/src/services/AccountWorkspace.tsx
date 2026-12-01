@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useState, useSyncExternalStore, type ReactNode} from 'react';
+import {useCallback, useEffect, useState, useSyncExternalStore} from 'react';
 import {ServicesHeader, ServicesWorkspace, type ServicesSection} from '../kit/accounts/ServicesWorkspace';
 import {ServicesAuthStage, ServicesActions, ServicesHeading, ServicesNotice} from '../kit/accounts/ServicesAuth';
 import {ProfileAvatarFace} from '../kit/shell/AccountSurfaces';
@@ -50,9 +50,8 @@ function SignedInWorkspace() {
   if (!account) return <ServicesAuthStage><></></ServicesAuthStage>;
   const name = account.displayName || account.username;
   const initial = Array.from(name)[0]?.toLocaleUpperCase() ?? '';
-  const lead: Record<ServicesSection, ReactNode> = {devices: t('next.account.workspace.devicesLead'), security: t('next.account.workspace.securityLead'), servers: t('next.account.workspace.serversLead'), notifications: null};
   return <ServicesWorkspace header={<ServicesHeader notifications={false} avatar={<ProfileAvatarFace initial={initial} size={40} />} />}
-    account={{name, email: account.email, initial}} section={section} onSection={open} shown={shown} onSignOut={() => void services.signOut()} description={lead[section]}>
+    account={{name, email: account.email, initial}} section={section} onSection={open} shown={shown} onSignOut={() => void services.signOut()}>
     {section === 'devices' ? <AccountDevices /> : section === 'servers' ? <AccountServers /> : <AccountSecurity account={account} reload={reload} />}
   </ServicesWorkspace>;
 }

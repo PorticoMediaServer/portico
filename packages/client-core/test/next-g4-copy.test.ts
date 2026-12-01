@@ -15,13 +15,13 @@ for (const id of ['next.shell.editorAudience.owner', 'next.shell.editorAudience.
   });
 }
 
-test('removed title copy keeps "any more" and substitutes title and server in every supported region', () => {
+test('removed title copy substitutes title and server in every supported region', () => {
   const id = 'next.states.removed';
-  assert.equal(enUS[id], "{title} isn't on {server} any more");
+  assert.equal(enUS[id], '{title} is no longer on {server}');
   assert.deepEqual(messageArguments(enUS[id]), ['server', 'title']);
   for (const locale of supportedLocales) {
     const i18n = createI18n(resolveRegion({locale}, {locales: ['en-US']}));
-    assert.equal(i18n.t(id, {title: 'World Tonight', server: 'Summit'}), "World Tonight isn't on Summit any more", locale);
+    assert.equal(i18n.t(id, {title: 'World Tonight', server: 'Summit'}), 'World Tonight is no longer on Summit', locale);
     if (locale !== 'en-US') assert.equal(catalogue(locale)[id], undefined, locale);
   }
 });

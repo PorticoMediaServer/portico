@@ -9,19 +9,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Portico looks for servers, TVs and Google Cast devices on your network. Without it, addresses and TV codes still work."
+            "value" : "Portico searches for servers, TVs, and Google Cast devices on your network. Without this, server addresses and TV codes still work."
           }
         },
         "en-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Portico looks for servers, TVs and Google Cast devices on your network. Without it, addresses and TV codes still work."
+            "value" : "Portico searches for servers, TVs, and Google Cast devices on your network. Without this, server addresses and TV codes still work."
           }
         },
         "en-GB" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Portico looks for servers, TVs and Google Cast devices on your network. Without it, addresses and TV codes still work."
+            "value" : "Portico searches for servers, TVs, and Google Cast devices on your network. Without this, server addresses and TV codes still work."
           }
         }
       }

@@ -23,7 +23,7 @@ function view(issues: readonly unknown[], openIssue: (value: {kind: string; targ
 test('a parsed qualified library issue becomes one row with approved words and its real destination', () => {
   const calls: {kind: string; target: string}[] = [];
   const issueView = view([issue('library_unreachable', {kind: 'library-source', target: 'source-1'}, {library: 'Archive'})], value => calls.push(value)).majorIssue;
-  assert.equal(issueView?.title, "Archive can't be reached");
+  assert.equal(issueView?.title, 'Can’t reach Archive');
   assert.equal(issueView?.description, defaultI18n.t('next.shell.issue.libraryDetail'));
   assert.equal(issueView?.since, undefined);
   issueView!.onOpen();
