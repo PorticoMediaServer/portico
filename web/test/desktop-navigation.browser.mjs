@@ -13,8 +13,14 @@ export async function checkDesktopNavigationFit(page, origin, onCase = async () 
     });
     return {width: innerWidth, navigation: document.querySelector('[data-navigation]').dataset.navigation,
       pointer: document.querySelector('[data-pointer]').dataset.pointer, list: rect(list), controls,
-      libraries: [...list.querySelectorAll(':scope > li > a')].filter(element => element.getAttribute('href')?.startsWith('/library/')).map(element => ({name: element.textContent, href: element.getAttribute('href')})),
-      expected: window.sizeShellProof.bindings.shell.identity.libraries.map(({id,name}) => ({id,name})),
+      libraries: [...list.querySelectorAll(':scope > li > a')].filter(element => {
+        const href = element.getAttribute('href');
+        return href?.startsWith('/library/') || href === '/live';
+      }).map(element => ({name: element.textContent, href: element.getAttribute('href')})),
+      expected: [
+        ...window.sizeShellProof.bindings.shell.identity.libraries.map(({id,name}) => ({id,name})),
+        ...(window.sizeShellProof.bindings.shell.identity.liveAvailable ? [{id: 'live', name: 'Live TV'}] : []),
+      ],
       documentWidth: document.documentElement.scrollWidth, sameHome: !window.fitHome || window.fitHome === document.querySelector('[data-home-document]')};
   });
   const check = async () => {
@@ -29,9 +35,10 @@ export async function checkDesktopNavigationFit(page, origin, onCase = async () 
     }
     assert.deepEqual(value.libraries.map(item => item.name), value.expected.slice(0, value.libraries.length).map(item => item.name));
     const nav = page.getByRole('navigation', {name:'Main', exact:true});
-    for (const [name,path] of [['Home','/'],['Live TV','/live'],['Search','/search'],['Saved','/saved'],['Notifications, 3 unread','/notifications']]) {
+    for (const [name,path] of [['Home','/'],['Search','/search'],['Saved','/saved']]) {
       assert.equal(new URL(await nav.getByRole('link',{name,exact:true}).getAttribute('href'),origin).pathname,path);
     }
+    await nav.getByRole('button',{name:'Notifications, 3 unread',exact:true}).waitFor();
     await nav.getByRole('button',{name:'Test profile, account menu',exact:true}).waitFor();
     await nav.getByRole('button',{name:'Server activity: 2 streams',exact:true}).waitFor();
     return value;
@@ -74,10 +81,10 @@ export async function checkDesktopNavigationFit(page, origin, onCase = async () 
   await page.waitForFunction(id=>window.sizeShellProof.router.state.location.pathname==='/library/'+encodeURIComponent(id),overflow[0].id);
   const route=await page.evaluate(()=>window.sizeShellProof.router.state.location.pathname);
   await page.goto(`${origin}/test/size-shell.html?libraryTitles=short`,{waitUntil:'networkidle'});
-  const short=await check(); assert.deepEqual(short.libraries.map(item=>item.name),['A','B']);await checkMore(short);
+  const short=await check(); assert.deepEqual(short.libraries.map(item=>item.name),['A','B','Live TV']);await checkMore(short);
   results.push(short); await onCase({id:'short-1024',result:short});
   await page.goto(`${origin}/test/size-shell.html?libraryTitles=long`,{waitUntil:'networkidle'});
-  const long=await check();assert.equal(long.libraries.length,0);const longOverflow=await checkMore(long);assert.equal(longOverflow.length,3);
+  const long=await check();assert.equal(long.libraries.length,0);const longOverflow=await checkMore(long);assert.equal(longOverflow.length,4);
   results.push(long);await onCase({id:'long-more-1024',result:long});await page.keyboard.press('Escape');
   return {results,overflowRoute:route,realReact:true,syntheticBoundary:true,actualAuthenticationVerified:false};
 }

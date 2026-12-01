@@ -10,9 +10,12 @@
 .shell[data-navigation='tabs'] :global([data-home-document]:has([data-with-hero='false'])) { padding-top: 56px; }
 .shell[data-navigation='topbar'] :global([data-home-document]:has([data-with-hero='false'])) { padding-top: 76px; }
 .shell[data-navigation='rail'][data-has-dock='true'], .shell[data-navigation='sidebar'][data-has-dock='true'] { padding-bottom: 92px; }
-/* Pinned navigation surrounds one shrinking library scroller. */
+/* One unified vertical scroller below the rail/sidebar brand header. */
 .rail { position: fixed; inset: 0 auto 0 0; width: var(--shell-nav-width); z-index: var(--layer-navigation); display: flex; flex-direction: column; align-items: center; gap: 2px; padding: max(16px, env(safe-area-inset-top, 0px)) 0 max(12px, env(safe-area-inset-bottom, 0px)); background: color-mix(in srgb, var(--color-ink) 72%, transparent); backdrop-filter: blur(18px); border-right: 1px solid color-mix(in srgb, var(--color-text) 8%, transparent); }
-.railPrimary, .railFixed, .railBottom, .railBrand { flex: none; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.railScroll { flex: 1 1 auto; min-height: 0; width: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; display: flex; flex-direction: column; align-items: center; gap: 2px; scrollbar-width: none; --nav-fade-start: 0px; --nav-fade-end: 0px; mask-image: linear-gradient(to bottom, transparent, black var(--nav-fade-start), black calc(100% - var(--nav-fade-end)), transparent); }
+.railScroll[data-fade-start='true'] { --nav-fade-start: 14px; }
+.railScroll[data-fade-end='true'] { --nav-fade-end: 14px; }
+.railPrimary, .railBottom, .railBrand { flex: none; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .railItem { position: relative; flex: none; min-height: 56px; width: 72px; min-width: 44px; border: 0; border-radius: 14px; background: none; color: var(--color-text-tertiary); display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 3px; padding: 6px 0 5px; text-decoration: none; cursor: pointer; font-size: var(--type-tab-bar-size); font-weight: var(--type-tab-bar-weight); line-height: var(--type-tab-bar-line); }
 .railItem svg { flex: none; }
 .railItem [data-nav-label] { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -22,10 +25,8 @@
 .railBrand .brand { min-height: 44px; display: flex; align-items: center; }
 .railBrand .brand img { height: calc(17px * var(--spec-navigation-web-wordmark-scale)); }
 .railDivider { flex: none; height: 1px; width: 36px; margin: 5px auto; background: color-mix(in srgb, var(--color-text) 8%, transparent); }
-.libraryGroup { flex: 0 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; }
-.railLibraries { min-height: 0; width: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; display: flex; flex-direction: column; align-items: center; gap: 2px; scrollbar-width: none; --nav-fade-start: 0px; --nav-fade-end: 0px; mask-image: linear-gradient(to bottom, transparent, black var(--nav-fade-start), black calc(100% - var(--nav-fade-end)), transparent); }
-.railLibraries[data-fade-start='true'] { --nav-fade-start: 14px; }
-.railLibraries[data-fade-end='true'] { --nav-fade-end: 14px; }
+.libraryGroup { flex: none; width: 100%; display: flex; flex-direction: column; }
+.railLibraries { flex: none; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .libraryHeading { margin: 14px 12px 4px; color: var(--color-text-tertiary); font-size: var(--type-label-size); font-weight: var(--type-button-weight); }
 .railBottom { margin-top: auto; padding-top: 4px; }
 .railBottom .avatar { margin: 4px 0 0; min-width: 44px; min-height: 44px; display: grid; place-items: center; }
