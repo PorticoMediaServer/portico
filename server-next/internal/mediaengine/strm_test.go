@@ -45,6 +45,7 @@ func TestSTRMPlaysThroughExistingSessionPath(t *testing.T) {
 	}))
 	defer outside.Close()
 	client, address := strm.New(), outside.URL
+	client.AllowLoopbackForTest()
 	h, d, _ := newHouseWithSTRM(t, ffmpeg, ffprobe, client)
 	root := t.TempDir()
 	os.WriteFile(filepath.Join(root, "Small Film (2020).strm"), []byte(address+"/target?token=secret"), 0600)

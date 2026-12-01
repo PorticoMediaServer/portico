@@ -12,6 +12,9 @@ import (
 	"time"
 )
 
+// runRestartHelper is only used on Windows, where exec cannot replace the current process.
+func runRestartHelper([]string) (bool, error) { return false, nil }
+
 // restartSelf replaces this process with a new run of the same program: the same process id,
 // so a service manager or a container sees no change. Children are ended first: a child
 // that dies with the server (converters, probe workers) is told so only when the process

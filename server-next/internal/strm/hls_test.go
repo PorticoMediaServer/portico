@@ -38,10 +38,12 @@ func TestPlaylistNamesOnlyBridgePieces(t *testing.T) {
 	}))
 	defer server.Close()
 	origin = server.URL
-	if _, err := New().Open(context.Background(), server.URL+"/live.m3u8"); err != ErrRange {
+	c := New()
+	c.AllowLoopbackForTest()
+	if _, err := c.Open(context.Background(), server.URL+"/live.m3u8"); err != ErrRange {
 		t.Fatalf("live playlist: %v", err)
 	}
-	target, err := New().Open(context.Background(), server.URL+"/master.m3u8")
+	target, err := c.Open(context.Background(), server.URL+"/master.m3u8")
 	if err != nil {
 		t.Fatal(err)
 	}

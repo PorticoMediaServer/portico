@@ -31,6 +31,7 @@ func (s *Server) startReading(ctx context.Context) error {
 	// A book on remote storage is read through its source, as playback reads a film there.
 	s.reading = reading.New(s.db, bookKey, func() time.Time { return s.now() }, s.remote.Open)
 	s.reading.FromHome = s.fromHome
+	s.reading.OwnerOnlyAway = s.ownerOnlyAway
 	s.reading.Copies = filepath.Join(s.dataDir, "download-copies")
 	s.readingRoutes()
 	openBookText := func() *reading.BookText {

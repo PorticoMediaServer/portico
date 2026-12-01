@@ -47,7 +47,7 @@ func (s *Server) startLiveTV(ctx context.Context) error {
 	s.liveContext = ctx
 	s.goBackground(func() { s.sources.Run(ctx) })
 	s.liveSourceRoutes()
-	s.tuners = live.NewTuners(filepath.Join(s.dataDir, "transcodes", "live"), live.StreamClient(), s.log, func() time.Time { return s.now() },
+	s.tuners = live.NewTuners(filepath.Join(s.dataDir, "transcodes", "live"), s.sources.StreamClient(), s.log, func() time.Time { return s.now() },
 		func() live.Tuning { return live.Document.Get(s.settings).Tuning() })
 	s.viewings = live.NewViewings(func() time.Time { return s.now() })
 	s.viewings.Check = s.liveViewingAllowed
@@ -75,6 +75,9 @@ func (s *Server) startLiveTV(ctx context.Context) error {
 	s.liveProgrammeRoutes()
 	return nil
 }
+
+// LiveSources returns the live TV source service, for wiring its listen port or test hooks.
+func (s *Server) LiveSources() *live.Service { return s.sources }
 
 // dvrOptions are the recording settings in force. A save replaces them; the recorder
 // reads them as it goes.

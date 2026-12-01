@@ -608,11 +608,31 @@ const undoOffered = db.UndoLifetime / 2
 // browser with several tabs shares a sign-in. One more than this closes the oldest.
 const feedsPerSignIn = 4
 
-// feeds tracks the open change feeds of each sign-in, oldest first.
+// feeds tracks the open change feeds of each sign-in, oldest first, and fans out
+// policy-change wakeups (such as SignInFromOutside switching to owner-only).
 type feeds struct {
 	mu   sync.Mutex
 	next int
 	open map[string][]feed
+	wake chan struct{}
+}
+
+func (f *feeds) nextWake() <-chan struct{} {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.wake == nil {
+		f.wake = make(chan struct{})
+	}
+	return f.wake
+}
+
+func (f *feeds) notify() {
+	f.mu.Lock()
+	if f.wake != nil {
+		close(f.wake)
+		f.wake = make(chan struct{})
+	}
+	f.mu.Unlock()
 }
 
 type feed struct {
@@ -652,13 +672,34 @@ func (f *feeds) join(ctx context.Context, c Caller) (context.Context, func()) {
 }
 
 // How the change feed behaves. An app reconnects with the id of the last event it saw.
-const (
-	eventsPoll      = time.Second      // how often a stream looks for new changes
-	eventsHeartbeat = 20 * time.Second // a comment line, so proxies keep the stream open
-	eventsLifetime  = 10 * time.Minute // a stream ends before its access token does; the app reconnects
-	eventsBurst     = 500              // more changes than this at once are sent as one "read everything again"
-	eventsPerPoll   = 20               // more item changes than this in one look are sent as one event per library
+// Streams wake up directly from database commits, livefeed publishes, and remote-access
+// policy changes; eventsFallback is a slow safety tick for clock-only transitions such as
+// viewing-hours boundaries.
+var (
+	eventsFallback  = 15 * time.Second
+	eventsHeartbeat = 20 * time.Second
+	eventsLifetime  = 10 * time.Minute
 )
+
+const (
+	eventsBurst   = 500 // more changes than this at once are sent as one "read everything again"
+	eventsPerPoll = 20  // more item changes than this in one look are sent as one event per library
+)
+
+// eventCallerStillAllowed re-checks session revocation, home-only / viewing-hours limits,
+// and owner-only away policy while an event stream is open.
+func (s *Server) eventCallerStillAllowed(ctx context.Context, r *http.Request, c Caller) bool {
+	if c.SessionID != 0 && s.db.TokenRefused(c.SessionID, c.Stamp) {
+		return false
+	}
+	if err := s.db.AccountOpen(ctx, c.UserID, s.fromHome(r), s.now()); err != nil {
+		return false
+	}
+	if err := s.refuseNonOwnerAway(r.WithContext(ctx), c.UserID); err != nil {
+		return false
+	}
+	return true
+}
 
 // events is GET /v1/events: a server-sent event stream. A "change" event names one thing to
 // read again and never carries it. A "resync" event means read again everything on screen;
@@ -671,7 +712,12 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, route *Route) {
 		s.writeError(w, r, err)
 		return
 	}
-	ctx, leave := s.feeds.join(r.Context(), CallerFrom(r.Context()))
+	c := CallerFrom(r.Context())
+	if err := s.db.AccountOpen(r.Context(), c.UserID, s.fromHome(r), s.now()); err != nil {
+		s.writeError(w, r, err)
+		return
+	}
+	ctx, leave := s.feeds.join(r.Context(), c)
 	defer leave()
 	v := viewer(r)
 	cursor, given := r.Header.Get("Last-Event-ID"), true
@@ -706,21 +752,34 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, route *Route) {
 		// Tells the app where it starts, so its first reconnect has a cursor.
 		send(after, "ready", struct{}{})
 	}
-	poll, heartbeat, end := time.NewTicker(eventsPoll), time.NewTicker(eventsHeartbeat), time.NewTimer(eventsLifetime)
-	defer poll.Stop()
+	fallback, heartbeat, end := time.NewTicker(eventsFallback), time.NewTicker(eventsHeartbeat), time.NewTimer(eventsLifetime)
+	defer fallback.Stop()
 	defer heartbeat.Stop()
 	defer end.Stop()
 	for {
-		events, next, reread, err := s.db.Events(ctx, v, after, eventsBurst)
-		switch {
-		case err != nil:
+		// Capture wakeup channels before reading state so no commit, publish, or policy
+		// change occurring during this iteration can be missed.
+		dbWake := s.db.NextCommit()
+		liveWake := s.live.NextPublish()
+		policyWake := s.feeds.nextWake()
+		if !s.eventCallerStillAllowed(ctx, r, c) {
 			return
-		case reread || next-after >= eventsBurst:
+		}
+		events, next, reread, err := s.db.Events(ctx, v, after, eventsBurst)
+		if err != nil {
+			return
+		}
+		dbResync := reread || next-after >= eventsBurst
+		memory, nextLive, lost := s.live.After(v.UserID, v.ProfileID, live)
+		if dbResync || lost {
+			// Coalesce simultaneous DB reread/burst and livefeed loss into one resync.
 			if next, err = s.db.ChangesHead(ctx); err != nil {
 				return
 			}
-			send(next, "resync", struct{}{})
-		default:
+			after = next
+			live = nextLive
+			send(after, "resync", struct{}{})
+		} else {
 			// During an import items change faster than a screen should redraw. Then the
 			// feed says once per library that its lists changed, instead of naming every item.
 			items, libraries := 0, map[string]int64{}
@@ -738,35 +797,43 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, route *Route) {
 					send(e.ID, "change", Event{Topic: db.TopicLibrary.String(), Op: db.OpUpdated.String(), LibraryID: e.LibraryID})
 				}
 			}
-		}
-		after = next
-		// Then what lives only in memory, in the order it happened.
-		memory, nextLive, lost := s.live.After(v.UserID, v.ProfileID, live)
-		live = nextLive
-		if lost {
-			if after, err = s.db.ChangesHead(ctx); err != nil {
-				return
+			after = next
+			// Then what lives only in memory, in the order it happened.
+			for _, e := range memory {
+				live = e.Seq
+				send(after, "change", Event{Topic: e.Topic, Op: e.Op, ID: e.ID})
 			}
-			send(after, "resync", struct{}{})
+			live = nextLive
 		}
-		for _, e := range memory {
-			live = e.Seq
-			send(after, "change", Event{Topic: e.Topic, Op: e.Op, ID: e.ID})
-		}
-		live = nextLive
 		if flusher != nil {
 			flusher.Flush()
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-s.stopping:
-			return
-		case <-end.C:
-			return
-		case <-heartbeat.C:
-			fmt.Fprint(w, ": still here\n\n")
-		case <-poll.C:
+	wait:
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-s.stopping:
+				return
+			case <-end.C:
+				return
+			case <-dbWake:
+				break wait
+			case <-liveWake:
+				break wait
+			case <-policyWake:
+				break wait
+			case <-fallback.C:
+				break wait
+			case <-heartbeat.C:
+				if !s.eventCallerStillAllowed(ctx, r, c) {
+					return
+				}
+				fmt.Fprint(w, ": still here\n\n")
+				if flusher != nil {
+					flusher.Flush()
+				}
+			}
 		}
 	}
 }

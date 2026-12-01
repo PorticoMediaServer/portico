@@ -32,7 +32,7 @@ func logoClient(kind string, cfg LiveSourceConfig) *http.Client {
 	}
 	transport := fetch.InternetTransport(func(host string) bool { return own == "" || strings.ToLower(strings.TrimSuffix(host, ".")) != own })
 	transport.Proxy = nil
-	client := newClient(5 * time.Second)
+	client := newClient(5*time.Second, nil)
 	client.Transport = transport
 	return client
 }

@@ -192,6 +192,7 @@ func TestFailedSourceLogosCannotKeepNewLogosBehindTheBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	service.Settings = s.settings
+	service.AllowLoopbackForTest()
 	refresh := func() {
 		t.Helper()
 		budget, cancel := context.WithCancel(ctx)

@@ -55,6 +55,10 @@ func (s *Server) liveStreamRoute() {
 			s.writeError(w, r, ErrNotFound())
 			return
 		}
+		if err := s.refuseNonOwnerAway(r, v.UserID); err != nil {
+			s.writeError(w, r, err)
+			return
+		}
 		s.liveHLS.ServeLive(w, r, v.ID, r.PathValue("file"))
 	})
 	route := &Route{Pattern: "GET /v1/live/streams/{grant}", Access: Public, Scope: ScopeOpen}
@@ -63,6 +67,10 @@ func (s *Server) liveStreamRoute() {
 		v, ok := s.viewings.ByGrant(r.PathValue("grant"))
 		if !ok {
 			s.writeError(w, r, ErrNotFound())
+			return
+		}
+		if err := s.refuseNonOwnerAway(r, v.UserID); err != nil {
+			s.writeError(w, r, err)
 			return
 		}
 		in := v.Input

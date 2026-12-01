@@ -112,3 +112,17 @@ func TestHealthCheckAsksTheRunningServer(t *testing.T) {
 		t.Fatal("no server passed")
 	}
 }
+
+func TestLocalServerURL(t *testing.T) {
+	for listen, want := range map[string]string{
+		":32500":         "http://127.0.0.1:32500/",
+		"0.0.0.0:32500":  "http://127.0.0.1:32500/",
+		"[::]:32500":     "http://127.0.0.1:32500/",
+		"127.0.0.1:8080": "http://127.0.0.1:8080/",
+		"[::1]:32500":    "http://[::1]:32500/",
+	} {
+		if got := localServerURL(listen); got != want {
+			t.Errorf("localServerURL(%q) = %q, want %q", listen, got, want)
+		}
+	}
+}

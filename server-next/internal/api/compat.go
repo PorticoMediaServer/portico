@@ -11,7 +11,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
@@ -214,6 +213,44 @@ func (s *Server) callAs(r *http.Request, c Caller, method, path string, query ur
 	return s.callAsWith(r, c, method, path, query, nil, out)
 }
 
+// maxCompatCapture bounds the JSON body buffered by an in-process /v1 route call.
+const maxCompatCapture = 16 << 20
+
+// memoryResponse is a small bounded in-process http.ResponseWriter so production
+// portico-server does not import net/http/httptest.
+type memoryResponse struct {
+	header      http.Header
+	code        int
+	wroteHeader bool
+	body        bytes.Buffer
+	limit       int
+	overflow    bool
+}
+
+func newMemoryResponse(limit int) *memoryResponse {
+	return &memoryResponse{header: make(http.Header), code: http.StatusOK, limit: limit}
+}
+
+func (m *memoryResponse) Header() http.Header { return m.header }
+
+func (m *memoryResponse) WriteHeader(code int) {
+	if !m.wroteHeader {
+		m.code = code
+		m.wroteHeader = true
+	}
+}
+
+func (m *memoryResponse) Write(p []byte) (int, error) {
+	if !m.wroteHeader {
+		m.WriteHeader(http.StatusOK)
+	}
+	if m.body.Len()+len(p) > m.limit {
+		m.overflow = true
+		return 0, errors.New("in-process response exceeded capture limit")
+	}
+	return m.body.Write(p)
+}
+
 // callAsWith is callAs with a JSON body.
 func (s *Server) callAsWith(r *http.Request, c Caller, method, path string, query url.Values, body, out any) error {
 	target := path
@@ -235,25 +272,28 @@ func (s *Server) callAsWith(r *http.Request, c Caller, method, path string, quer
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	rec := httptest.NewRecorder()
+	rec := newMemoryResponse(maxCompatCapture)
 	s.mux.ServeHTTP(rec, req)
+	if rec.overflow {
+		return errors.New("in-process response exceeded capture limit")
+	}
 	// Only a 2xx means it was done. The router redirects an address it cleans up (an id of
 	// "..", say) without doing anything, so a redirect is not found, never success.
-	if rec.Code >= 300 && rec.Code < 400 {
+	if rec.code >= 300 && rec.code < 400 {
 		return ErrNotFound()
 	}
-	if rec.Code < 200 || rec.Code >= 400 {
+	if rec.code < 200 || rec.code >= 400 {
 		var refused errorBody
-		if json.Unmarshal(rec.Body.Bytes(), &refused) == nil && refused.Error.Code != "" {
-			refused.Error.Status = rec.Code
+		if json.Unmarshal(rec.body.Bytes(), &refused) == nil && refused.Error.Code != "" {
+			refused.Error.Status = rec.code
 			return &refused.Error
 		}
-		return errors.New("the route answered " + strconv.Itoa(rec.Code))
+		return errors.New("the route answered " + strconv.Itoa(rec.code))
 	}
-	if out == nil || rec.Code == http.StatusNoContent {
+	if out == nil || rec.code == http.StatusNoContent {
 		return nil
 	}
-	return json.Unmarshal(rec.Body.Bytes(), out)
+	return json.Unmarshal(rec.body.Bytes(), out)
 }
 
 func (s *Server) compatInfo(r *http.Request, signedIn bool) (any, error) {

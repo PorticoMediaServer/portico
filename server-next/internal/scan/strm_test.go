@@ -42,6 +42,7 @@ func TestSTRMOptInNamesSidecarsAndRescans(t *testing.T) {
 	}))
 	defer outside.Close()
 	client, address := strm.New(), outside.URL
+	client.AllowLoopbackForTest()
 	f.s.STRM, f.s.ReaderProber = client, strmProber{t, content}
 	pointer := filepath.Join(f.root, "Heat (1995).strm")
 	if err := os.WriteFile(pointer, []byte(address+"/different-target-name?token=secret"), 0600); err != nil {

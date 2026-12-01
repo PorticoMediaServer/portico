@@ -94,6 +94,19 @@ func (s *Service) Grant(v db.Viewer, session int64, download, item string) strin
 	return token
 }
 
+// GrantUser returns the account id behind an unexpired download grant, or 0 when unknown
+// or expired. It does not extend the grant's lifetime.
+func (s *Service) GrantUser(token string) int64 {
+	g := &s.grants
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	held := g.byToken[token]
+	if held == nil || s.Now().After(held.expires) {
+		return 0
+	}
+	return held.viewer.UserID
+}
+
 func (s *Service) take(token string) (*grant, bool) {
 	g := &s.grants
 	g.mu.Lock()
