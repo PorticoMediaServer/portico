@@ -41,11 +41,11 @@ export async function withHomeCards(stubs, actualSpotlight = false) {
   // The mixes row moved into the kit: a test's stub for it (keyed from screens/home) also answers the pages' kit path.
   const mixesStub = stubs['../destinations/music/MusicMixesRow'] ?? {MusicMixesRow: 'MusicMixesRow'};
   const tvFocusHeroSpec = {
-    home: {height: 440, copyTop: 52, titleSize: 64, titleLineRatio: 1.06, titleGap: 14, eyebrowGap: 8, factsGap: 12, synopsisSize: 22, synopsisLineHeight: 30, synopsisGap: 18, copyWidth: 920, synopsisMaxWidth: 800},
-    discover: {height: 320, copyTop: 12, titleSize: 52, titleLineRatio: 1.06, titleGap: 10, eyebrowGap: 6, factsGap: 10, synopsisSize: 21, synopsisLineHeight: 28, synopsisGap: 14, copyWidth: 920, synopsisMaxWidth: 800},
+    home: {height: 376, copyTop: 36, titleSize: 64, titleLineRatio: 1.06, titleGap: 14, eyebrowGap: 8, factsGap: 12, synopsisSize: 22, synopsisLineHeight: 30, synopsisGap: 18, copyWidth: 920, synopsisMaxWidth: 800},
+    discover: {height: 272, copyTop: 8, titleSize: 52, titleLineRatio: 1.06, titleGap: 10, eyebrowGap: 6, factsGap: 10, synopsisSize: 21, synopsisLineHeight: 28, synopsisGap: 14, copyWidth: 920, synopsisMaxWidth: 800},
     backdropHeight: design.heroSpec.tvHome.artwork,
     topScrimHeight: 180,
-    rowsTopBleed: design.frameSpec.rhythm.rowBleed.tv,
+    rowsTopBleed: 24,
     rowsBottomClear: 240,
   };
   const useTVFocusHero = ({focusedEntry, fallbackEntry, resetKey}) => {

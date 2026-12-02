@@ -43,14 +43,25 @@ test('TVFocusHero renders a fixed-height stage with 2-line title/overview clamps
   const longHome = h.render(() => tvHeroMod.TVFocusHero({entry: longEntry, stage: 'home', testID: 'tv-hero'}));
   assert.equal(shortHome.props.style[0].height, tvHeroMod.tvFocusHeroSpec.home.height);
   assert.equal(longHome.props.style[0].height, tvHeroMod.tvFocusHeroSpec.home.height, 'fixed height prevents vertical layout shift between 1-line and 2-line titles');
-  assert.equal(shortHome.props.style[0].height, 440);
+  assert.equal(shortHome.props.style[0].height, 376, 'UX-24: tightened Home hero height');
+  assert.equal(tvHeroMod.tvFocusHeroSpec.home.copyTop, 36, 'UX-24: tightened Home copyTop');
+  assert.equal(tvHeroMod.tvFocusHeroSpec.rowsTopBleed, 24, 'UX-24: tightened rowsTopBleed');
+  const copyBox = descendants(shortHome).find(node => node.type === 'AnimatedView');
+  assert.equal(copyBox.props.style[0].justifyContent, 'flex-end', 'UX-24: hero copy is bottom-anchored');
+  assert.equal(copyBox.props.style[0].bottom, 12, 'UX-24: hero copy rests consistently 12px above the bottom edge');
+  assert.equal(copyBox.props.style[0].top, 36);
   const lockup = descendants(longHome).find(node => node.type === 'Lockup');
   assert.equal(lockup.props.lines, 2, 'title clamps cleanly to 2 lines');
   const overview = descendants(longHome).find(node => node.type === 'Text' && (node.props.children === longEntry.overview || node.props.children?.[0] === longEntry.overview));
   assert.equal(overview.props.numberOfLines, 2, 'overview clamps cleanly to 2 lines');
 
   const discoverHero = h.render(() => tvHeroMod.TVFocusHero({entry: longEntry, stage: 'discover', testID: 'discover-hero'}));
-  assert.equal(discoverHero.props.style[0].height, 320, 'Discover hero uses its fixed 320px stage under the pinned LibraryHeader');
+  assert.equal(discoverHero.props.style[0].height, 272, 'UX-24: Discover hero uses its tightened 272px stage under the pinned LibraryHeader');
+  assert.equal(tvHeroMod.tvFocusHeroSpec.discover.copyTop, 8, 'UX-24: tightened Discover copyTop');
+  const discoverCopyBox = descendants(discoverHero).find(node => node.type === 'AnimatedView');
+  assert.equal(discoverCopyBox.props.style[0].justifyContent, 'flex-end', 'UX-24: Discover hero copy is bottom-anchored');
+  assert.equal(discoverCopyBox.props.style[0].bottom, 12);
+  assert.equal(discoverCopyBox.props.style[0].top, 8);
 
   // Verify useTVFocusHero keeps the last-focused media item when focus moves onto non-media chrome,
   // and resets cleanly when switching libraries (resetKey change).
@@ -108,7 +119,7 @@ test('BrowseFrame pins TVFocusHero outside the clipped ScrollView viewport with 
     './PageHeader': {PageHeader: 'PageHeader'},
     './PageStateFrame': {PageStateFrame: 'PageStateFrame'},
     '../layout/Hero': {HeroWordsTop: {Provider: ({children}: any) => children}},
-    '../layout/TVFocusHero': {tvFocusHeroSpec: {rowsTopBleed: 28, rowsBottomClear: 240}},
+    '../layout/TVFocusHero': {tvFocusHeroSpec: {rowsTopBleed: 24, rowsBottomClear: 240}},
     '../layout/page-inset': {pageInsetElement: (_inset: number, node: unknown) => node, usePageInset: () => 0},
   });
 
@@ -135,7 +146,7 @@ test('BrowseFrame pins TVFocusHero outside the clipped ScrollView viewport with 
   assert.ok(all.some(node => node.type === 'TVFocusHero'), 'pinnedHero is rendered at the page level');
   assert.ok(all.some(node => node.type === 'TVFocusHeroBackdrop'), 'Layer 0 backdrop is rendered at the page level');
   const scroller = descendants(viewport).find(node => node.type === 'AnimatedScrollView');
-  assert.equal(scroller.props.contentContainerStyle[0].paddingTop, 28, 'inner top focus-ring bleed room is preserved inside the clipped viewport');
+  assert.equal(scroller.props.contentContainerStyle[0].paddingTop, 24, 'inner top focus-ring bleed room is preserved inside the clipped viewport');
 });
 
 test('tvFocusHeroCandidate includes year, contentRating badge, genres, and duration/seasons cleanly', async () => {
@@ -201,7 +212,7 @@ test('useTVLibrary provides Discover Focus-Stage Hero with D-pad focus integrity
       '../../../screens/read/platform': {hiddenReadingLibraryOnTV: () => false},
       '../../../kit/home/tv-focus-candidate': await import('../src-next/kit/home/tv-focus-candidate.ts'),
       '../../../kit/layout': {
-        tvFocusHeroSpec: {home: {height: 440}, discover: {height: 320}, rowsTopBleed: 28, rowsBottomClear: 240},
+        tvFocusHeroSpec: {home: {height: 376}, discover: {height: 272}, rowsTopBleed: 24, rowsBottomClear: 240},
         useFocusAnchor: () => ({
           scrollRef: {}, scrollStyle: {}, offset: {value: 0}, repeating: false, onScroll: () => {}, stop: () => {},
           anchor: (...args: number[]) => anchorCalls.push(args),
@@ -231,7 +242,7 @@ test('useTVLibrary provides Discover Focus-Stage Hero with D-pad focus integrity
     view.shelves[1].onCardFocus(showB);
     frames.shift()!(0);
     assert.equal(anchorCalls.length, 1);
-    assert.equal(anchorCalls[0][0], 340 + 28);
+    assert.equal(anchorCalls[0][0], 340 + 24);
     view = h.render(() => useTVLibrary(props));
     assert.equal(view.discoverHero.preview.id, 'show-2', 'Discover hero updates live as focus moves across rows');
     // Switching to a dense grid tab (Shows) removes the Focus-Stage Hero so the grid gets full height.

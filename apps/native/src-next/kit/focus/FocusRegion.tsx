@@ -1,4 +1,4 @@
-import React, {createContext, forwardRef, useCallback, useContext, useLayoutEffect, useMemo, useRef, useSyncExternalStore} from 'react';
+import React, {createContext, forwardRef, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {findNodeHandle, Platform, TVFocusGuideView, View, type FocusGuideMethods, type ViewProps} from 'react-native';
 import {useTheme} from '../theme';
 import {createFocusHandleResolver, createFocusRegistry, deferStartFocus, focusTestID, requestStartFocus, type FocusAddress, type FocusHost, type FocusRegionConfig, type FocusRegistry} from './registry';
@@ -81,6 +81,7 @@ const noopUnsubscribe = () => {};
 const noopSubscribe = () => noopUnsubscribe;
 const zeroSnapshot = () => 0;
 const emptyDeps: readonly string[] = [];
+const emptyDestinations: readonly View[] = [];
 
 export const FocusRegion = forwardRef<View, FocusRegionProps>(function FocusRegion({children, onFocusChange, ...props}, ref) {
   const {isTV} = useTheme();
@@ -107,6 +108,9 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
   const revision = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   const sentEnabled = useRef(enabled);
   const sentDestination = useRef<Readonly<{host: Guide; handle: number | null}> | undefined>(undefined);
+  const nativeGuideLive = useRef(true);
+  const lastLiveDestinations = useRef<readonly View[] | undefined>(undefined);
+  const [, setGuideClearTick] = useState(0);
   const config = {id, entry, entryRegion, parent: configuredParent ?? parent, entryPolicy, order, neighbors, screenStart, edges, grid, timeGrid, stops, orientation, hold, loadingHold, enabled};
   useLayoutEffect(() => {registry.configure(config);});
   useLayoutEffect(() => {
@@ -120,6 +124,24 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
   useLayoutEffect(() => {onFocusChange?.(ownsFocus);}, [ownsFocus, onFocusChange]);
   // Native destinations prop is only passed when non-empty and unfocused (never `[]`, which can trap focus on tvOS).
   const liveDestinations = enabled && !ownsFocus && destinations && destinations.length > 0 ? destinations : undefined;
+  if (liveDestinations) {
+    lastLiveDestinations.current = liveDestinations;
+    nativeGuideLive.current = true;
+  } else if (!enabled || entryPolicy !== 'entry' || !ownsFocus) {
+    nativeGuideLive.current = true;
+  }
+  // UX-25: on tvOS Fabric (`RCTViewComponentView.mm`), leaving `autoFocus` active on an `entryPolicy="entry"` guide
+  // causes `setDestinations([])` on focus entry to set `preferredFocusEnvironments = @[self]` instead of calling
+  // `[self removeFocusGuide]`, jumping focus to the top-most subview (`Search`) when the rail expands.
+  // However, dropping `destinations` and `autoFocus` together in the same commit flips `isTVSelectable` to `false`
+  // during `updateProps` BEFORE `useLayoutEffect` runs `setDestinations([])`, which makes `isUserInteractionEnabled`
+  // momentarily `NO` while `self.focusGuide != nil` and evicts focus out of the region.
+  // Keeping the prior `destinations` prop for the single commit where `useLayoutEffect` clears the native guide
+  // (with `autoFocus={false}`) removes `self.focusGuide` first, then synchronously drops `destinations` so
+  // `isUserInteractionEnabled` stays `YES` and `canBecomeFocused` stays `NO`.
+  const clearingEntryGuide = isTV && enabled && entryPolicy === 'entry' && ownsFocus && nativeGuideLive.current;
+  const autoFocus = !(entryPolicy === 'entry' && (ownsFocus || !!liveDestinations));
+  const guideDestinations = liveDestinations ?? (clearingEntryGuide ? (lastLiveDestinations.current ?? emptyDestinations) : undefined);
   useLayoutEffect(() => {
     if (!isTV) return;
     if (liveDestinations) {
@@ -134,12 +156,20 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
     // TVFocusGuideView clears its destinations when `focusable` goes false and never restores
     // them, so a region that was disabled (a retained, hidden page) must send them again.
     if (sentEnabled.current !== enabled) {sentEnabled.current = enabled; sentDestination.current = undefined;}
-    if (!host || sentDestination.current?.host === host && sentDestination.current.handle === handle) return;
-    sentDestination.current = {host, handle};
-    host.setDestinations(handle == null ? [] : [handle]);
-  }, [enabled, entryPolicy, id, isTV, liveDestinations, native, ownsFocus, registry, revision]);
+    if (!host) return;
+    const needsSend = !(sentDestination.current?.host === host && sentDestination.current.handle === handle);
+    if (needsSend) {
+      sentDestination.current = {host, handle};
+      host.setDestinations(handle == null ? [] : [handle]);
+    }
+    if (clearingEntryGuide) {
+      nativeGuideLive.current = false;
+      lastLiveDestinations.current = undefined;
+      setGuideClearTick(tick => tick + 1);
+    }
+  }, [clearingEntryGuide, enabled, entryPolicy, id, isTV, liveDestinations, native, ownsFocus, registry, revision]);
   const body = <RegionContext.Provider value={id}>{children}</RegionContext.Provider>;
-  return isTV ? <TVFocusGuideView {...view} {...(liveDestinations ? {destinations: liveDestinations as View[]} : {})} testID={testID ?? `portico.region.${encodeURIComponent(id)}`} ref={setRef} autoFocus
+  return isTV ? <TVFocusGuideView {...view} {...(guideDestinations ? {destinations: guideDestinations as View[]} : {})} testID={testID ?? `portico.region.${encodeURIComponent(id)}`} ref={setRef} autoFocus={autoFocus}
     focusable={enabled} trapFocusUp={hold || stops?.up || orientation === 'vertical' && !edges?.up}
     trapFocusDown={hold || stops?.down || orientation === 'vertical' && !edges?.down}
     trapFocusLeft={hold || stops?.left} trapFocusRight={hold || stops?.right || orientation === 'horizontal' && !edges?.right}>{body}</TVFocusGuideView>

@@ -35,9 +35,19 @@ test('G14 renders only the owner glyph and invokes the genuine existing Dashboar
       assert.equal(!!account.serverAction, role !== 'member', 'administrators retain their account-menu Dashboard card');
       if (role === 'owner') {
         assert.equal(glyphs[0].props.onPress, account.serverAction!.onPress);
-        const icon = elements(glyphs[0].props.children({hovered: false})).find(node => node.type === 'Icon')!;
+        const pill = glyphs[0].props.children({hovered: false});
+        assert.equal(pill.props.style.backgroundColor, 'rgba(7,16,24,0.48)', 'UX-27: unscrolled activity button has translucent dark circular backing');
+        assert.equal(pill.props.style.borderWidth, 1);
+        assert.equal(pill.props.style.borderColor, 'rgba(255,255,255,0.12)');
+        const icon = elements(pill).find(node => node.type === 'Icon')!;
         assert.equal(icon.props.name, 'i-activity'); assert.equal(icon.props.size, 22);
-        assert.equal(icon.props.color, theme.colors.textSecondary);
+        assert.equal(icon.props.color, theme.colors.text, 'UX-27: unscrolled activity icon is crisp white over hero artwork');
+        // When scrolled onto the solid bar, the button drops its over-artwork backing and returns to textSecondary.
+        const scrolledTree = PhoneHomeHeader({profile: {}, unread: false, avatarRef: {current: null}, onProfile() {}, scrolled: true, ...account});
+        const scrolledGlyph = elements(scrolledTree).find(node => node.type === 'Focusable')!;
+        const scrolledPill = scrolledGlyph.props.children({hovered: false});
+        assert.equal(scrolledPill.props.style.backgroundColor, 'transparent');
+        assert.equal(elements(scrolledPill).find(node => node.type === 'Icon')!.props.color, theme.colors.textSecondary);
         glyphs[0].props.onPress();
         assert.deepEqual(opened, [{kind: 'server-dashboard'}]);
       } else assert.deepEqual(opened, []);
@@ -48,7 +58,11 @@ test('G14 renders only the owner glyph and invokes the genuine existing Dashboar
       const buttons = live.filter(node => typeof node.type === 'function' && node.type.name === 'ActivityButton');
       assert.equal(buttons.length, role === 'owner' ? 1 : 0, role);
       assert.equal(live.filter(node => node.type === 'Focusable').length, 0);
-      if (role === 'owner') {assert.equal(buttons[0].props.onPress, account.serverAction!.onPress); assert.equal(buttons[0].props.activity, activity);}
+      if (role === 'owner') {
+        assert.equal(buttons[0].props.onPress, account.serverAction!.onPress);
+        assert.equal(buttons[0].props.activity, activity);
+        assert.equal(buttons[0].props.overArtwork, true);
+      }
     }
     assert.equal(defaultI18n.t(phoneTabs(true).find(tab => tab.id === 'libraries')!.message), 'Libraries', 'G56 retains the plural phone label');
   } finally {

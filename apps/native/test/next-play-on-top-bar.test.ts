@@ -9,7 +9,7 @@ async function button() {
   return screenModule(new URL('../src-next/shell/PlayOnButton.tsx', import.meta.url), {
     react: {default: {createElement: (type: unknown, props: any, ...children: unknown[]) => ({type, props: {...props, children: children.length > 1 ? children : children[0]}})}, useEffect() {}, useRef: () => ({current: null}), useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read()}, 'react-native': {View: 'View'},
     '../../../../packages/i18n/src': {defaultI18n: {t}}, '../kit/controls': {Focusable: 'Focusable'}, '../kit/Icon': {Icon: 'Icon'},
-    '../kit/layout/TopBar': {RoundBarButton: 'RoundBarButton'}, '../kit/theme': {useTheme: () => ({colors: {}})},
+    '../kit/layout/TopBar': {RoundBarButton: 'RoundBarButton'}, '../kit/theme': {useTheme: () => ({colors: {text: '#edf5fa', accentStrong: '#6fd3ff'}})},
   });
 }
 const base = {open: false, receivers: [], directoryPhase: 'ready', phase: 'idle', sending: false, remoteOpen: false, cast: {cast: {available: false, phase: 'off'}}};
@@ -46,4 +46,17 @@ test('the button opens the one Play on sheet from itself, round over art and pla
   state = {...state, remote: undefined};
   const plain = PlayOnButton({playOn: live, variant: 'plain'});
   assert.deepEqual([plain.type, plain.props.accessibilityLabel], ['Focusable', 'playOn.nextPlaysOn:Living room TV']);
+  const plainCircle = plain.props.children({hovered: false});
+  assert.equal(plainCircle.props.style.backgroundColor, 'transparent');
+
+  // UX-27: over bright hero artwork, plain PlayOnButton draws a translucent dark circular backing + hairline rim.
+  const overArt = PlayOnButton({playOn: live, variant: 'plain', overArtwork: true});
+  const overArtCircle = overArt.props.children({hovered: false});
+  assert.equal(overArtCircle.props.style.backgroundColor, 'rgba(7,16,24,0.48)');
+  assert.equal(overArtCircle.props.style.borderWidth, 1);
+  assert.equal(overArtCircle.props.style.borderColor, 'rgba(255,255,255,0.12)');
+  assert.equal(overArtCircle.props.children.props.color, '#6fd3ff', 'active cast device keeps accent tint');
+  state = {...base, receivers: [tv]};
+  const overArtIdle = PlayOnButton({playOn: live, variant: 'plain', overArtwork: true});
+  assert.equal(overArtIdle.props.children({hovered: false}).props.children.props.color, '#edf5fa', 'idle over-artwork icon is crisp white');
 });

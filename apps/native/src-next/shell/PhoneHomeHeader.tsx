@@ -20,25 +20,31 @@ export function PhoneHomeHeader({profile, unread, avatarRef, onProfile, viewerRo
 }) {
   const theme = useTheme(), insets = useSafeAreaInsets();
   const geometry = phoneHeaderGeometry(insets.top, scrolled);
-  // Clip the backdrop to the header like the tab bar: Android's BlurView otherwise dims the
-  // whole screen under it once Home scrolls (walk, 1 Nov).
-  return <View pointerEvents="box-none" style={{position: 'absolute', left: 0, right: 0, top: 0, paddingTop: geometry.top, paddingHorizontal: 20, height: geometry.height, overflow: 'hidden', zIndex: theme.layers.navigation, flexDirection: 'row', alignItems: 'center'}}>
-    {!scrolled && <BarScrim/>}
+  const overArtwork = !scrolled;
+  // Clip the blurred backdrop to the header once scrolled: Android's BlurView otherwise dims the
+  // whole screen under it once Home scrolls (walk, 1 Nov). Unscrolled, overflow stays visible so
+  // the top BarScrim can taper gracefully 32px below the bar over bright hero artwork (UX-27).
+  return <View pointerEvents="box-none" style={{position: 'absolute', left: 0, right: 0, top: 0, paddingTop: geometry.top, paddingHorizontal: 20, height: geometry.height, overflow: scrolled ? 'hidden' : 'visible', zIndex: theme.layers.navigation, flexDirection: 'row', alignItems: 'center'}}>
+    {!scrolled && <BarScrim extendBottom={32}/>}
     {scrolled && <BarSurface/>}
     <Image accessible accessibilityLabel={defaultI18n.t('next.platform.appName')} source={require('../../assets/wordmark.png')} resizeMode="contain" style={{...headerWordmark.phone, flexShrink: 0}}/>
-    <View style={{marginLeft: 'auto', flexDirection: 'row', gap: 16, alignItems: 'center'}}>{castControl}
-      {viewerRole === 'owner' && serverAction && (activity ? <ActivityButton activity={activity} onPress={serverAction.onPress}/> : <Focusable accessibilityRole="button" accessibilityLabel={defaultI18n.t('next.shell.activity')} onPress={serverAction.onPress} focusRadius={20}
+    <View style={{marginLeft: 'auto', flexDirection: 'row', gap: 12, alignItems: 'center'}}>{castControl}
+      {viewerRole === 'owner' && serverAction && (activity ? <ActivityButton activity={activity} onPress={serverAction.onPress} overArtwork={overArtwork}/> : <Focusable accessibilityRole="button" accessibilityLabel={defaultI18n.t('next.shell.activity')} onPress={serverAction.onPress} focusRadius={20}
         style={{width: 40, height: 40, borderRadius: 20}}>
-        {({hovered}) => <View style={{width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: hovered ? `${theme.colors.text}1A` : 'transparent'}}><Icon name="i-activity" size={22} color={hovered ? theme.colors.text : theme.colors.textSecondary}/></View>}
+        {({hovered}) => <View style={{width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+          backgroundColor: overArtwork ? (hovered ? 'rgba(7,16,24,0.64)' : 'rgba(7,16,24,0.48)') : hovered ? `${theme.colors.text}1A` : 'transparent',
+          ...(overArtwork ? {borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)'} : null)}}>
+          <Icon name="i-activity" size={22} color={overArtwork || hovered ? theme.colors.text : theme.colors.textSecondary}/>
+        </View>}
       </Focusable>)}
       <ProfileAvatar ref={avatarRef} profile={profile} size={30} unread={unread} accessibilityLabel={defaultI18n.t('next.shell.settings')} onPress={onProfile}/></View>
   </View>;
 }
 
 /** One tap opens the Dashboard (owner-dashboard 1a: no popover on a phone; the page is the summary). */
-function ActivityButton({activity, onPress}: {activity: NativeOwnerActivity; onPress: () => void}) {
+function ActivityButton({activity, onPress, overArtwork}: {activity: NativeOwnerActivity; onPress: () => void; overArtwork: boolean}) {
   const label = useSyncExternalStore(activity.subscribe, () => activityGlyphLabel(activity));
   return <Focusable testID="phone-home-activity" accessibilityRole="button" accessibilityLabel={label} onPress={onPress} focusRadius={20} style={{minWidth: 40, height: 40, borderRadius: 20}}>
-    {({hovered}) => <ActivityGlyph activity={activity} hovered={hovered}/>}
+    {({hovered}) => <ActivityGlyph activity={activity} hovered={hovered} overArtwork={overArtwork}/>}
   </Focusable>;
 }
