@@ -26,7 +26,7 @@ import {listeningCoverFixture, screenModule} from './helpers/screen-harness.mjs'
 const flush = () => new Promise<void>(resolve => setTimeout(resolve, 15));
 
 function channelRuntimeHarness(sessionFactory: () => Record<string, unknown>) {
-  const viewer = {authority: 'local' as const, serverId: 'srv_1', accountId: 'acc_1', profileId: 'prof_1'};
+  const viewer = {authority: 'local' as const, serverId: 'srv_1', accountId: 'acc_1', profileId: 'prof_1', role: 'owner'};
   const runtimeAuthority = {serverId: 'srv_1', accountId: 'acc_1', profileId: 'prof_1', epoch: 'ep_1', viewerFence: 'vf_1'};
   const commands: Record<string, unknown>[] = [];
   let factListener: ((fact: any) => void) | undefined;
