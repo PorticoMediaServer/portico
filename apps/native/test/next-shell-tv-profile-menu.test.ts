@@ -12,8 +12,8 @@ import {screenModule} from './helpers/screen-harness.mjs';
 import {fabricHost, React} from './helpers/fabric-host.mjs';
 
 const profile = {id: 'profile', name: 'Demo', primary: true, position: 0, art: 'blue' as const, accessMarker: 'a', pinRequired: false};
-const otherProfile = {id: 'other', name: 'Alex', primary: false, position: 1, art: 'purple' as const, accessMarker: 'b', pinRequired: true};
-const kidsProfile = {id: 'kids', name: 'Kids', primary: false, position: 2, art: 'green' as const, accessMarker: 'c', pinRequired: false};
+const otherProfile = {id: 'other', name: 'Alex', primary: false, position: 1, art: 'violet' as const, accessMarker: 'b', pinRequired: true};
+const kidsProfile = {id: 'kids', name: 'Kids', primary: false, position: 2, art: 'mint' as const, accessMarker: 'c', pinRequired: false};
 const account: DirectSnapshot = {authority: 'local', serverId: 'server', account: {id: 'account', username: 'demo', primaryProfileId: profile.id,
   role: 'owner', disabled: false, allowedLibraries: []}, profiles: [profile], canManage: true,
   capabilities: {manageAccount: true, managePeople: true, manageServer: true, manageSignIn: true}};
@@ -53,7 +53,7 @@ async function loadTVProfileMenu(options: {os?: 'android' | 'ios'} = {}) {
     'react-native': {Platform: {OS: os, isTV: true}},
     '../focus/layer-stack': {LAYER_FOCUS_WAIT_MS: 1000},
   });
-  const OverlayLayer = React.createContext<object | undefined>(undefined);
+  const OverlayLayer = React.createContext(undefined);
   const Focusable = React.forwardRef((props: any, ref: any) => {
     const child = typeof props.children === 'function' ? props.children({focused: false, pressed: false, hovered: false}) : props.children;
     const style = typeof props.style === 'function' ? props.style({focused: false, pressed: false, hovered: false}) : props.style;
