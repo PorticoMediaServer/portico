@@ -142,7 +142,7 @@ export function dockBarFrame(platform: 'phone' | 'tablet' | 'web' | 'tv', bottom
   // sidebar; the medium one floats above the home indicator, 16 in from it.
   if (platform === 'web') return {left: contentInset, right: 0, bottom: 0};
   if (platform === 'tablet') return {left: contentInset + 16, right: 16, bottom: 18, maxWidth: mediumDockMetrics.maxWidth};
-  return {left: 8, right: 8, bottom: bottomInset ?? Math.max(84, safeBottom) + 8};
+  return {left: 8, right: 8, bottom: bottomInset ?? Math.max(84, 50 + Math.max(0, safeBottom)) + 8};
 }
 
 /** Estimated video thumbnail slot inside MediaBar, used only for in-flight drag/collapse
@@ -160,7 +160,9 @@ export function dockVideoArtEstimate(
   const artWidth = expanded ? expandedDockMetrics.cardWidth : 80;
   const artHeight = expanded ? expandedDockMetrics.cardHeight : 45;
   const padLeft = expanded ? expandedDockMetrics.sideLeft : 7;
-  const x = bar.left + padLeft;
+  // MediaBar draws a 1 pt border around the bar chrome; DockPaintRow sits inside it.
+  const border = 1;
+  const x = bar.left + border + padLeft;
   const y = window.height - bar.bottom - barHeight + (barHeight - artHeight) / 2;
   return validRect({x, y, width: artWidth, height: artHeight}) ? {x, y, width: artWidth, height: artHeight} : undefined;
 }

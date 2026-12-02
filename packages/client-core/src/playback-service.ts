@@ -640,7 +640,7 @@ export class PlaybackService {
       }
       if(linear.acknowledgedSeekCommandId===seek.seekCommandId&&this.channelSubmittedSeek===seek.seekCommandId&&this.channelObservedSeek!==seek.seekCommandId&&!linear.seekError){
         this.channelObservedSeek=seek.seekCommandId;this.clearSeek();patch.pendingSeek=undefined;patch.seekError=undefined;patch.failedSeek=undefined;
-        if(linear.confirmedPositionUs!==null)patch.positionSeconds=channelSeconds(linear.confirmedPositionUs);
+        if(linear.confirmedPositionUs!==null){const confirmed=channelSeconds(linear.confirmedPositionUs);if(Number.isFinite(confirmed)&&confirmed<=1e9)patch.positionSeconds=Math.max(0,confirmed);}
       }
     }else if(changed&&this.snapshot.session){
       this.clearSeek();patch.session=undefined;patch.pendingSeek=undefined;patch.phase='starting';patch.seekError='The retained window changed. Choose Go Live to rejoin.';
@@ -1147,9 +1147,10 @@ export class PlaybackService {
     state: "playing" | "paused" | "ended"
   ) {
     if(this.snapshot.channel){
-      if(intentId!==this.snapshot.intentId||!this.snapshot.session||this.snapshot.pendingSeek||this.snapshot.failedSeek||!Number.isFinite(positionSeconds))return;
+      if(intentId!==this.snapshot.intentId||!this.snapshot.session||this.snapshot.pendingSeek||this.snapshot.failedSeek||!Number.isFinite(positionSeconds)||positionSeconds>1e9)return;
       if(state==='ended'){this.update({error:'The channel stream ended. Retry or choose Go Live.'});return;}
-      this.update({positionSeconds});void this.channels?.observe(positionSeconds);return;
+      const clamped=positionSeconds<0?0:positionSeconds;
+      this.update({positionSeconds:clamped});void this.channels?.observe(clamped);return;
     }
     if (
       intentId !== this.snapshot.intentId ||
@@ -1158,7 +1159,8 @@ export class PlaybackService {
       !!this.snapshot.failedSeek ||
       !["starting", "ready"].includes(this.snapshot.phase) ||
       !Number.isFinite(positionSeconds) ||
-      positionSeconds < 0
+      positionSeconds < 0 ||
+      positionSeconds > 1e9
     )
       return;
     if (

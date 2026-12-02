@@ -275,6 +275,11 @@ export class NativePlaybackCoordinator {
     const candidate=this.connected()?this.source(state):'';
     if(candidate) { this.routeSource=typeof candidate==='string'?candidate:candidate.url; this.routeParts=typeof candidate==='string'?undefined:candidate.localParts; }
     if(!this.routeSource)return;
+    // Only dated live streams (HLS with program dates and a positive origin) use
+    // timelineOriginMs. Media-clock channels (Library Channels, direct live TS)
+    // and streams without a positive origin seek and report in media time (null).
+    const rawOrigin = state.linear?.media.clock === 'media' ? null : state.linear?.media.originMs;
+    const timelineOriginMs = typeof rawOrigin === 'number' && Number.isSafeInteger(rawOrigin) && rawOrigin > 0 ? rawOrigin : null;
     const semantic = {
       binding,
       ...(this.matchFrameRate ? {matchFrameRate: this.matchFrameRate} : {}),
@@ -291,11 +296,11 @@ export class NativePlaybackCoordinator {
         state.phase === 'ended' ||
         !!state.failedSeek || !!state.seekError,
       rate: state.channel?1:this.rate,
-      timelineOriginMs:state.linear?.media.originMs??null,
+      timelineOriginMs,
       // mpv places itself on a channel by the server's clock epochs rather than program dates.
       // Only the start of each epoch after the first is sent, so the command changes when an
       // epoch begins, not with every segment.
-      ...(this.engine==='mpv'&&state.linear?.media.clocks?.length?{linearClock:state.linear.media.clocks.map((c,i)=>i===0?{offsetMs:c.offsetMs}:{startMs:c.startMs,offsetMs:c.offsetMs})}:{}),
+      ...(this.engine==='mpv'&&timelineOriginMs!==null&&state.linear?.media.clocks?.length?{linearClock:state.linear.media.clocks.map((c,i)=>i===0?{offsetMs:c.offsetMs}:{startMs:c.startMs,offsetMs:c.offsetMs})}:{}),
       pendingSeek: listening?null:state.pendingSeek ?? null,
       audio,
       audioRender: null,
@@ -422,6 +427,7 @@ export class NativePlaybackCoordinator {
     if(f.type==='audioBoundary'){this.service.audioBoundary(f.token,f.position);return;}
     if(f.type==='audioPreparationFailed'){this.service.audioPreparationFailed();return;}
     if(f.type==='audioRenderFailed'){this.service.audioRenderFailed(serviceText('queuePlayer.startFailed'));return;}
-    this.accept(f);
+    try { this.accept(f); }
+    catch (error) { if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('[playback] fact dispatch failed', f?.type, error); }
   };
 }
