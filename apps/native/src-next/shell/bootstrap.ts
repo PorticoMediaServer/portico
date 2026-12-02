@@ -411,11 +411,25 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
     const bound = bindings;
     const publish = () => {
       if (!current()) return;
-      const avatar = avatars.find(value => value.profileId === profile.id), picture = profilePictureSource(local, session!.accessToken, avatar, Platform.isTV ? 80 : 90);
+      const profilePicture = (profileId: string) => {
+        const avatar = avatars.find(value => value.profileId === profileId);
+        const picture = profilePictureSource(local, session!.accessToken, avatar, Platform.isTV ? 80 : 90);
+        return picture && typeof picture === 'object' && 'uri' in picture && picture.uri
+          ? {source: {uri: picture.uri, headers: picture.headers, cacheKey: JSON.stringify([scopeIdentity, avatar?.version, picture.uri])}}
+          : {};
+      };
       // Frame 28: "Show a dot for new notifications" turns the dot off without hiding the count.
       const badges = preferences?.effective['notifications.badges'];
+      const boundAccount = bound.account;
+      const accountWithAvatars = boundAccount.profiles ? Object.freeze({
+        ...boundAccount,
+        profiles: Object.freeze({
+          ...boundAccount.profiles,
+          profiles: Object.freeze(boundAccount.profiles.profiles.map(entry => Object.freeze({...entry, ...profilePicture(entry.id)}))),
+        }),
+      }) : boundAccount;
       snapshot = Object.freeze({authority, ...bound.getState(), mediaExpanded: shellMediaExpanded(playback!.getSnapshot(), Platform.isTV), libraries, librariesUnavailable, hasLiveTV, serverName: server.name, unreadNotificationCount: unread,
-        profile: {...profileOption, ...(picture && typeof picture === 'object' && 'uri' in picture && picture.uri ? {source: {uri: picture.uri, headers: picture.headers, cacheKey: JSON.stringify([scopeIdentity, avatar?.version, picture.uri])}} : {})}, unreadNotifications: unread > 0 && badges !== false, account: bound.account});
+        profile: {...profileOption, ...profilePicture(profile.id)}, unreadNotifications: unread > 0 && badges !== false, account: accountWithAvatars});
       for (const listener of [...listeners]) listener();
     };
     publish();
