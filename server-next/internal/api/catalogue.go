@@ -144,8 +144,14 @@ func (s *Server) catalogueRoutes() {
 			}
 			rows = append(rows, moodRows...)
 		}
-		err = s.fillViewRows(r, rows)
-		return Home{Rows: shownRows(rows)}, err
+		if err := s.fillViewRows(r, rows); err != nil {
+			return Home{}, err
+		}
+		shown := shownRows(rows)
+		if err := s.addRowSummaries(r, shown); err != nil && r.Context().Err() == nil {
+			s.log.Warn("Library landing rows were sent without item summaries", "library", l.PublicID, "error", err)
+		}
+		return Home{Rows: shown}, nil
 	})
 	Handle(s, "GET /v1/items", WithProfile, func(r *http.Request, _ None) (ItemPage, error) {
 		q, err := itemQuery(r.URL.Query())
@@ -337,8 +343,12 @@ func (s *Server) catalogueRoutes() {
 		if err != nil {
 			return Home{}, err
 		}
+		shown := shownRows(rows)
+		if err := s.addRowSummaries(r, shown); err != nil && r.Context().Err() == nil {
+			s.log.Warn("Home rows were sent without item summaries", "error", err)
+		}
 		spotlight, err := s.homeSpotlight(r, continuing)
-		return Home{Rows: shownRows(rows), Spotlight: spotlight}, err
+		return Home{Rows: shown, Spotlight: spotlight}, err
 	})
 	Handle(s, "PUT /v1/items/{id}/state", WithProfile, func(r *http.Request, req StateRequest) (StateReply, error) {
 		if req.MadeAgoMs < 0 || req.MadeAgoMs > db.MaxEditAge.Milliseconds() {

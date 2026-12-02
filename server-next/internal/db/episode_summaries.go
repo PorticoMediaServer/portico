@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
 // loadListExtras adds what some lists carry beyond the card: on a list of one person's titles,
@@ -42,4 +43,60 @@ func loadEpisodeSummaries(ctx context.Context, tx *sql.Tx, items []Item) error {
 		items[at[id]].Summary = summary
 	}
 	return rows.Err()
+}
+
+// ItemSummaries reads non-empty summaries for the named items (public ids) that the viewer may see.
+func (d *DB) ItemSummaries(ctx context.Context, v Viewer, publicIDs []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(publicIDs) == 0 {
+		return out, nil
+	}
+	seen := make(map[string]bool, len(publicIDs))
+	unique := make([]string, 0, len(publicIDs))
+	for _, id := range publicIDs {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			unique = append(unique, id)
+		}
+	}
+	if len(unique) == 0 {
+		return out, nil
+	}
+	tx, err := d.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	acc, err := loadAccess(ctx, tx, v)
+	if err != nil {
+		return nil, err
+	}
+	const chunkSize = 500
+	for start := 0; start < len(unique); start += chunkSize {
+		chunk := unique[start:min(len(unique), start+chunkSize)]
+		args := make([]any, len(chunk))
+		for n, id := range chunk {
+			args[n] = id
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT i.public_id, i.summary FROM items i
+			WHERE i.public_id IN (?`+strings.Repeat(", ?", len(chunk)-1)+`)
+			AND i.summary IS NOT NULL AND i.summary != '' AND `+acc.visible("i"), args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id, summary string
+			if err := rows.Scan(&id, &summary); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[id] = summary
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }

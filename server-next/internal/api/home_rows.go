@@ -4,9 +4,29 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 )
+
+const homeSummaryMaxRunes = 300
+
+// trimSummary trims surrounding whitespace and caps a synopsis to maxRunes runes
+// without splitting UTF-8 sequences or leaving trailing whitespace.
+func trimSummary(s string, maxRunes int) string {
+	s = strings.TrimSpace(s)
+	if s == "" || maxRunes <= 0 || utf8.RuneCountInString(s) <= maxRunes {
+		return s
+	}
+	count := 0
+	for i := range s {
+		if count == maxRunes {
+			return strings.TrimSpace(s[:i])
+		}
+		count++
+	}
+	return s
+}
 
 func (s *Server) homeRowRoutes() {
 	Handle(s, "GET /v1/home/rows/{id}", WithProfile, s.homeRow)
@@ -24,7 +44,7 @@ func (s *Server) homeRow(r *http.Request, _ None) (HomeRow, error) {
 			return row, err
 		}
 		page, err := s.db.BecauseWatchedPage(r.Context(), viewer(r), id, q)
-		return s.homePage(row, page, q.WithTotal), refuse(err)
+		return s.homeRowPage(r, row, page, q.WithTotal, err)
 	}
 	row := HomeRow{ID: id, Shape: "poster"}
 	switch id {
@@ -82,7 +102,7 @@ func (s *Server) homeRow(r *http.Request, _ None) (HomeRow, error) {
 				return row, err
 			}
 			page, err := s.db.Items(r.Context(), viewer(r), q)
-			return s.homePage(row, page, q.WithTotal), refuse(err)
+			return s.homeRowPage(r, row, page, q.WithTotal, err)
 		}
 		var mood db.MoodRow
 		var err error
@@ -102,7 +122,18 @@ func (s *Server) homeRow(r *http.Request, _ None) (HomeRow, error) {
 	}
 	q.HomeAt = s.now()
 	page, err := s.db.HomeRowItems(r.Context(), viewer(r), id, q)
-	return s.homePage(row, page, q.WithTotal), refuse(err)
+	return s.homeRowPage(r, row, page, q.WithTotal, err)
+}
+
+func (s *Server) homeRowPage(r *http.Request, row HomeRow, page db.ItemPage, total bool, err error) (HomeRow, error) {
+	if err != nil {
+		return row, refuse(err)
+	}
+	rows := []HomeRow{s.homePage(row, page, total)}
+	if sErr := s.addRowSummaries(r, rows); sErr != nil && r.Context().Err() == nil {
+		s.log.Warn("Home row was sent without item summaries", "row", row.ID, "error", sErr)
+	}
+	return rows[0], nil
 }
 
 func (s *Server) homePage(row HomeRow, page db.ItemPage, total bool) HomeRow {
@@ -155,9 +186,42 @@ func (s *Server) addEpisodeContext(r *http.Request, items []Item) error {
 	found, err := s.db.EpisodeContexts(r.Context(), viewer(r), episodes)
 	for n, it := range items {
 		if c, ok := found[it.ID]; ok {
-			items[n].Summary = c.Summary
+			items[n].Summary = trimSummary(c.Summary, homeSummaryMaxRunes)
 			items[n].HomeTitleContext = &HomeTitleContext{Kind: "show", Year: c.ShowYear, Genres: append([]string{}, c.Genres...), SeasonCount: c.Seasons}
 		}
 	}
 	return err
+}
+
+// addRowSummaries batches capped (<=300-rune) item summaries onto Home and Discover row items
+// so TV's Focus-Stage Hero displays real overviews for any focused card.
+func (s *Server) addRowSummaries(r *http.Request, rows []HomeRow) error {
+	var ids []string
+	for rn := range rows {
+		for in := range rows[rn].Items {
+			if rows[rn].Items[in].Summary != "" {
+				rows[rn].Items[in].Summary = trimSummary(rows[rn].Items[in].Summary, homeSummaryMaxRunes)
+				continue
+			}
+			ids = append(ids, rows[rn].Items[in].ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	found, err := s.db.ItemSummaries(r.Context(), viewer(r), ids)
+	if err != nil {
+		return err
+	}
+	for rn := range rows {
+		for in := range rows[rn].Items {
+			if rows[rn].Items[in].Summary != "" {
+				continue
+			}
+			if summary, ok := found[rows[rn].Items[in].ID]; ok {
+				rows[rn].Items[in].Summary = trimSummary(summary, homeSummaryMaxRunes)
+			}
+		}
+	}
+	return nil
 }

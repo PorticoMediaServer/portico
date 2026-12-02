@@ -3,7 +3,6 @@ package api
 import (
 	"errors"
 	"net/http"
-	"unicode/utf8"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 )
@@ -31,9 +30,7 @@ func (s *Server) homeSpotlight(r *http.Request, continuing []db.Item) ([]HomeSpo
 		entry := s.detailShape(detail)
 		// Home needs the short synopsis and genre facts, not versions, credits or external ids,
 		// which ItemSummary does not read.
-		if utf8.RuneCountInString(entry.Summary) > 300 {
-			entry.Summary = string([]rune(entry.Summary)[:300])
-		}
+		entry.Summary = trimSummary(entry.Summary, homeSummaryMaxRunes)
 		slide := HomeSpotlight{Entry: entry, Play: true, MyList: true, Reason: HomeSpotlightReason{Kind: "recent", Text: HomeSpotlightText{
 			Code: "home.row.recentlyAdded", Fallback: "Recently added"}}}
 		if pick.Kind == db.KindShow {
