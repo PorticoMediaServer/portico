@@ -260,6 +260,17 @@ function TagList({spec, values, locked, onValues, onLock, busy}: {spec: RepairFi
   </section>;
 }
 
+function artworkSourceName(source: string): string {
+  switch (source) {
+    case 'file': return t('web.metadata.sourceLocal');
+    case 'embedded': return t('web.metadata.sourceEmbedded');
+    case 'provider': return t('web.metadata.sourceProvider');
+    case 'upload': return t('web.metadata.sourceUpload');
+    case 'frame': return t('web.metadata.sourceFrame');
+    default: return providerName(source);
+  }
+}
+
 function Artwork({data, busy, portraitCover, onUse, onLock, onFindMore, onRefetch, onUpload, onRemove, isDataCurrent, onMakeFromVideo, localOnly, artwork}: {
   artwork?: ShellArtwork; localOnly: boolean;
   isDataCurrent: (data: RepairData) => boolean;
@@ -327,8 +338,8 @@ function Artwork({data, busy, portraitCover, onUse, onLock, onFindMore, onRefetc
       {data.artworkFallbackUrl && (role === 'still' || role === 'thumbnail') ? <figure className={styles.backdropFallback}><Picture source={artwork?.foreground(data.artworkFallbackUrl, 800, 16 / 9)} alt=""/><figcaption>{t('web.metadata.showBackdropFallback')}</figcaption></figure> : null}
       {!candidates.length ? <p className={styles.working}>{t('web.metadata.noCandidates')}</p> : null}
       <div className={styles.choices} data-shape={portraitCover && role === 'cover' ? 'poster' : role === 'cover' || role === 'square' ? 'square' : role === 'backdrop' || role === 'still' || role === 'thumbnail' || role === 'logo' ? 'landscape' : role === 'banner' ? 'banner' : 'poster'}>{candidates.map(candidate => <figure key={candidate.id} data-current={candidate.current || undefined}>
-        {candidate.previewUrl ? <img src={candidate.previewUrl} alt={t('web.metadata.artAlt', {role: t('web.metadata.artRole', {role}), provider: providerName(candidate.provider)})} loading="lazy" /> : <div className={styles.placeholder} />}
-        <figcaption><small>{providerName(candidate.provider)}{candidate.locale ? ` · ${candidate.locale}` : ''}{candidate.votes != null ? ` · ${t('web.metadata.votes', {count: candidate.votes})}` : ''}</small></figcaption>
+        {candidate.previewUrl ? <img src={candidate.previewUrl} alt={t('web.metadata.artAlt', {role: t('web.metadata.artRole', {role}), provider: artworkSourceName(candidate.provider)})} loading="lazy" /> : <div className={styles.placeholder} />}
+        <figcaption><small>{artworkSourceName(candidate.provider)}{candidate.locale ? ` · ${candidate.locale}` : ''}{candidate.votes != null ? ` · ${t('web.metadata.votes', {count: candidate.votes})}` : ''}</small></figcaption>
         {candidate.current ? <span className={styles.badge}>{t('web.metadata.inUse')}</span>
           : <Button size="small" disabled={busy} onClick={() => onUse(role, candidate.id)}>{t('web.liveSource.useThis')}</Button>}
         {candidate.provider === 'upload' ? <Button size="small" disabled={busy} onClick={() => {if (removal.current) retireRemoval(removal.current); const attempt: Removal = {data, candidate, handler: onRemove, live: true, started: false}; removal.current = attempt; setRemoveFailed(false); setRemoving(attempt);}}>{t('web.metadata.removeUpload')}</Button> : null}

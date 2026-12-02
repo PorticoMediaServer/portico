@@ -12,6 +12,6 @@ test('recording notices read from the catalogue in the viewer language; others k
  assert.equal(late.title,'Recording started late');
  assert.match(late.body,/^The News started late.*programme is missing\.$/);
  const plain=noticeWords(notice({arguments:{title:'The News'}}),gb);
- assert.equal(plain.body,'Portico could not record The News because no tuner was free.');
+ assert.equal(plain.body,'Portico couldn’t record The News because no tuner was available.');
  assert.deepEqual(noticeWords(notice({category:'download.finished'}),gb),{title:'Server words',body:'Server body'});
 });
