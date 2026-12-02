@@ -12,6 +12,7 @@ import {createInitialRegionEntry} from '../../../kit/focus/initial-entry';
 import {homeRowMetrics, type HomeHeroAction} from '../../../kit/home';
 import {useFocusAnchor} from '../../../kit/layout/FocusAnchor';
 import type {HeroCandidate} from '../../../kit/layout';
+import {extractLogoUrl} from '../../../kit/layout/cinematic';
 import {skeletonTiming} from '../../../kit/states';
 import {useTheme} from '../../../kit/theme';
 import {noteHomeRead} from '../../../shell/home-read-log';
@@ -287,17 +288,32 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
   const focusedEntry = useMemo(() => focusedRow?.entries.find(entry => entry.id === heroFocus?.entryId), [focusedRow, heroFocus?.entryId]);
   const preview = useMemo(() => {
     void t;
-    return focusedEntry ? {
+    if (!focusedEntry) return undefined;
+    const baseFacts = homeTitleFactParts(focusedEntry, runtime.text);
+    const facts = focusedEntry.contentRating && !baseFacts.some(fact => fact.id === 'content-rating')
+      ? [...baseFacts, {id: 'content-rating', text: focusedEntry.contentRating, role: 'context' as const}]
+      : baseFacts;
+    const logoUrl = extractLogoUrl(focusedEntry);
+    return {
       id: focusedEntry.id, title: homeCardText(focusedEntry, true, runtime.text).title, entry: focusedEntry,
-      facts: homeTitleFactParts(focusedEntry, runtime.text), overview: focusedEntry.overview,
+      ...(logoUrl ? {logo: runtime.artwork(logoUrl)} : {}),
+      facts, overview: focusedEntry.overview,
       target: focusedRow && homePlayTarget(focusedRow, focusedEntry),
-    } satisfies HomeCandidate : undefined;
-  }, [focusedEntry, focusedRow, runtime.text, t]);
-  const candidates: readonly HomeCandidate[] = useMemo(() => document ? homeSpotlightModels(document).map(model => ({
-    id: model.entry.id, title: model.entry.displayTitle || model.entry.title, entry: model.entry, overview: model.overview,
-    reason: serverTextLabel(labels, model.reason.text), facts: homeTitleFactParts(model.entry, runtime.text),
-    target: model.primary?.entry, primaryLabel: model.primary ? t(model.primary.label.key, model.primary.label.params) : undefined,
-  })) : [], [document, runtime.text, labels, t]);
+    } satisfies HomeCandidate;
+  }, [focusedEntry, focusedRow, runtime, t]);
+  const candidates: readonly HomeCandidate[] = useMemo(() => document ? homeSpotlightModels(document).map(model => {
+    const baseFacts = homeTitleFactParts(model.entry, runtime.text);
+    const facts = model.entry.contentRating && !baseFacts.some(fact => fact.id === 'content-rating')
+      ? [...baseFacts, {id: 'content-rating', text: model.entry.contentRating, role: 'context' as const}]
+      : baseFacts;
+    const logoUrl = extractLogoUrl(model.entry);
+    return {
+      id: model.entry.id, title: model.entry.displayTitle || model.entry.title, entry: model.entry, overview: model.overview,
+      ...(logoUrl ? {logo: runtime.artwork(logoUrl)} : {}),
+      reason: serverTextLabel(labels, model.reason.text), facts,
+      target: model.primary?.entry, primaryLabel: model.primary ? t(model.primary.label.key, model.primary.label.params) : undefined,
+    };
+  }) : [], [document, runtime, labels, t]);
   useEffect(() => {
     const request = () => {
       const start = resolveStart();

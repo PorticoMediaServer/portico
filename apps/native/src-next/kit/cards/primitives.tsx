@@ -14,6 +14,7 @@ import {useMotion} from '../useMotion';
 import {useCovered, useFocusTarget, useFocusWaiting, useLayerCovered} from '../focus';
 import {focusFromTouch, noteTouch} from '../controls/touch-focus';
 import {GuideProgrammeTitle} from '../live/GuideProgrammeTitle';
+import {formatHumanIsoDatesInText} from '../layout/cinematic';
 import {useInTopLayer} from '../overlays/OverlayHost';
 import {activateCard, cardAccessibilityLabel, cardProgress, holdCard, type CardActions} from './model';
 
@@ -155,7 +156,7 @@ export function ArtFrame({children, width, height, radius, focused, selected, ho
   const selectionStyle = useAnimatedStyle(() => ({opacity: selectionOpacity.value}));
   const r = circle && height !== undefined ? height / 2 : radius ?? t.spec.card.radius[t.column];
   const offset = t.spec.focus.offsetOuter[t.column], ring = t.spec.focus.ringWidth[t.column];
-  return <Animated.View style={[{width, height, borderRadius: r, backgroundColor: t.colors.raised}, style, artStyle]}>
+  return <Animated.View style={[{width, height, borderRadius: r, borderWidth: 0, backgroundColor: t.colors.raised}, style, artStyle]}>
     <View style={[height === undefined ? undefined : StyleSheet.absoluteFill, {overflow: 'hidden', borderRadius: r}]}>{waiting ? <View style={[StyleSheet.absoluteFill, {backgroundColor: t.colors.raisedHigh}]} /> : children}</View>
     <Animated.View pointerEvents="none" style={[{position: 'absolute', top: -3, left: -3, right: -3, bottom: -3, borderRadius: r + 3, borderWidth: 3, borderColor: holding ? t.colors.text : t.colors.accentStrong,
       ...(holding ? {shadowColor: t.colors.ink, shadowOpacity: 0.9, shadowOffset: {width: 0, height: 24}, shadowRadius: 20, elevation: 8} : {})}, selectionStyle]} />
@@ -176,8 +177,12 @@ export function ArtFrame({children, width, height, radius, focused, selected, ho
 export function Parts({parts = [], style, gap = 8, strong = false, fit = 'cut', lines = 1}: {parts?: readonly FactPart[]; style?: StyleProp<TextStyle>; gap?: number; strong?: boolean; fit?: 'cut' | 'wrap' | 'drop'; lines?: number}) {
   const t = useTheme();
   if (!parts.length) return null;
+  const formatted = parts.map(part => {
+    const next = formatHumanIsoDatesInText(part.text, defaultI18n.locale);
+    return next === part.text ? part : {...part, text: next};
+  });
   // On one line the longest fact gives way: a year or an episode number ("S1 E1") is never cut for an episode's name.
-  const longest = parts.reduce((a, b) => b.text.length > a.text.length ? b : a);
+  const longest = formatted.reduce((a, b) => b.text.length > a.text.length ? b : a);
   const textStyle = (part: FactPart): StyleProp<TextStyle> => [
     t.type.cardSubtitle, {color: t.colors.textTertiary, flexShrink: part === longest ? 1 : 0},
     (strong || part.role === 'identity' || part.role === 'status') && {fontFamily: t.type.captionStrong.fontFamily, color: part.role === 'status' ? t.colors.accentStrong : t.colors.textSecondary}, style,
@@ -185,10 +190,10 @@ export function Parts({parts = [], style, gap = 8, strong = false, fit = 'cut', 
   if (fit === 'drop') {
     // The caption token's size sets one line for every fact; the system text size scales a Text's line height and this box alike.
     const line = Math.ceil((StyleSheet.flatten([t.type.cardSubtitle, style]).fontSize ?? 12) * factLineRatio);
-    return <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: gap, minWidth: 0, overflow: 'hidden', height: line * t.fontScale}}>{parts.map((part, index) =>
+    return <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: gap, minWidth: 0, overflow: 'hidden', height: line * t.fontScale}}>{formatted.map((part, index) =>
       <Text key={part.id} numberOfLines={1} ellipsizeMode="tail" style={[textStyle(part), {lineHeight: line, flexShrink: index === 0 ? 1 : 0}]}>{part.text}</Text>)}</View>;
   }
-  return <View style={{flexDirection: 'row', alignItems: 'baseline', minWidth: 0, overflow: 'hidden', ...(fit === 'wrap' ? {flexWrap: 'wrap', columnGap: gap, rowGap: 2} : {gap})}}>{parts.map(part =>
+  return <View style={{flexDirection: 'row', alignItems: 'baseline', minWidth: 0, overflow: 'hidden', ...(fit === 'wrap' ? {flexWrap: 'wrap', columnGap: gap, rowGap: 2} : {gap})}}>{formatted.map(part =>
     <Text key={part.id} numberOfLines={lines} ellipsizeMode="tail" style={[textStyle(part), lines > 1 && {textAlign: 'center'}]}>{part.text}</Text>)}</View>;
 }
 /** A fact line's height as a share of its size in `drop` mode: room for a bold, status or fallback-font (CJK, emoji) fact. */
@@ -196,6 +201,7 @@ const factLineRatio = 1.4;
 
 export function Caption({title, titleLines, onCaptionLayout, captionLines, caption, detail, density, titleTextStyle, titleMargin, captionTextStyle, selected, centered, focused, tvRestingSecondary, lines = titleLines ?? 1}: Pick<CardProps, 'title' | 'titleLines' | 'onCaptionLayout' | 'captionLines' | 'caption' | 'detail' | 'density' | 'titleTextStyle' | 'titleMargin' | 'captionTextStyle'> & {selected?: boolean; centered?: boolean; focused?: boolean; tvRestingSecondary?: boolean; lines?: number}) {
   const t = useTheme(), waiting = useFocusWaiting();
+  const displayTitle = formatHumanIsoDatesInText(title, defaultI18n.locale);
   const compact = density === 'grid' && !t.isTV, slot = t.scale.card.caption, top = titleMargin ?? (compact ? 7 : slot.gap);
   // R5: a reserved slot. The title and the line under it keep their boxes when the card has no second line (and when a
   // title that may take two lines takes one), so the cards of a row line up and the row's height includes its captions.
@@ -207,8 +213,8 @@ export function Caption({title, titleLines, onCaptionLayout, captionLines, capti
     {/* A grid or shelf (it measures its captions, `onCaptionLayout`) keeps one row height: the title takes its lines at most
         and ends in "…" on a whole word (owner, 20 Nov); the card's own label still reads the whole title. */}
     {/* `titleLines={0}` is no cap (Search's result rows wrap the whole title, as before): the fitter is for a cap only. */}
-    {onCaptionLayout && lines > 0 ? <View style={{alignSelf: 'stretch', flexDirection: 'row'}}><GuideProgrammeTitle title={title} lines={lines} style={titleTextStyles}/></View>
-      : <Text numberOfLines={lines} ellipsizeMode="tail" style={titleTextStyles}>{title}</Text>}
+    {onCaptionLayout && lines > 0 ? <View style={{alignSelf: 'stretch', flexDirection: 'row'}}><GuideProgrammeTitle title={displayTitle} lines={lines} style={titleTextStyles}/></View>
+      : <Text numberOfLines={lines} ellipsizeMode="tail" style={titleTextStyles}>{displayTitle}</Text>}
     <Parts parts={caption} fit={captionLines === 2 ? 'wrap' : t.isTV ? 'cut' : 'drop'} lines={captionLines} style={[compact && titleStyle(t, 11.5, 600), captionTextStyle]} /><Parts parts={detail} fit={t.isTV ? 'cut' : 'drop'} style={[compact && titleStyle(t, 11.5, 600), captionTextStyle]} />
   </View>;
 }
@@ -223,8 +229,16 @@ export function Progress({value, height, radius = 4, paused = false, style}: {va
 
 export function Scrim({horizontal = false, start = 0.45, opacity = 0.85}: {horizontal?: boolean; start?: number; opacity?: number}) {
   const t = useTheme();
+  const clampedStart = Math.max(0, Math.min(0.85, start));
+  const span = 1 - clampedStart;
+  const mid = Number((clampedStart + span * 0.45).toFixed(3));
+  const deep = Number((clampedStart + span * 0.78).toFixed(3));
   return <Svg pointerEvents="none" style={StyleSheet.absoluteFill} width="100%" height="100%"><Defs><LinearGradient id="card-scrim" x1="0" y1="0" x2={horizontal ? '1' : '0'} y2={horizontal ? '0' : '1'}>
-    <Stop offset="0" stopColor={t.colors.ink} stopOpacity={0} /><Stop offset={start} stopColor={t.colors.ink} stopOpacity={0} /><Stop offset="1" stopColor={t.colors.ink} stopOpacity={opacity} />
+    <Stop offset="0" stopColor={t.colors.ink} stopOpacity={0} />
+    <Stop offset={clampedStart} stopColor={t.colors.ink} stopOpacity={clampedStart > 0 ? Number((opacity * 0.08).toFixed(3)) : 0} />
+    <Stop offset={mid} stopColor={t.colors.ink} stopOpacity={Number((opacity * 0.52).toFixed(3))} />
+    <Stop offset={deep} stopColor={t.colors.ink} stopOpacity={Number((opacity * 0.86).toFixed(3))} />
+    <Stop offset="1" stopColor={t.colors.ink} stopOpacity={opacity} />
   </LinearGradient></Defs><Rect width="100%" height="100%" fill="url(#card-scrim)" /></Svg>;
 }
 

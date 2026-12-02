@@ -294,22 +294,27 @@ test('registered browse filters use real controlled search/facet actions and pre
   } finally {await surface.host.unmount(); await toolbar.host.unmount(); await filterCase.host.unmount();}
 });
 
-test('phone continuation facts stay on one quiet line while TV retains its full episode identity', async () => {
+test('wide continuation cards align episode context left and remaining time right inside identical-height cards with a flush 3px bar', async () => {
   const caption = [{id: 'episode-label', text: 'S1 E1', role: 'context' as const}, {id: 'episode-title', text: 'Actual episode title', role: 'identity' as const}];
   const detail = [{id: 'remaining', text: '1 h 4 min left', role: 'supplement' as const}];
-  const props = {title: 'Actual show', onNavigate() {}, caption, detail};
+  const props = {title: 'Actual show', progress: 0.42, onNavigate() {}, caption, detail};
   for (const isTV of [false, true]) {
     state.theme = createTheme({isTV, width: isTV ? 1920 : 390});
     const card = await mount(WideCard, props);
     try {
       const content = (card.tree as Element).props.children({focused: false, hovered: false, pressed: false, holding: false});
-      const parts = nodes(content).filter(node => node.type === Parts);
-      assert.equal(parts.length, 1);
-      assert.deepEqual(parts[0]!.props.parts, isTV ? caption : [caption[0], detail[0]]);
+      const texts = nodes(content).filter(node => node.type === 'Text').map(node => node.props.children);
+      assert.deepEqual(texts, ['Actual show', 'S1 E1 · Actual episode title', '1 h 4 min left']);
+      const bar = nodes(content).find(node => (node.type as {name?: string})?.name === 'Progress');
+      assert.ok(bar, 'flush progress bar renders on the card bottom edge');
+      assert.equal(bar.props.height, 3);
+      assert.equal(bar.props.radius, 0);
+      assert.deepEqual(bar.props.style, {position: 'absolute', left: 0, right: 0, bottom: 0});
       if (!isTV) {
         await card.update({...props, caption: [{id: 'year', text: '2015', role: 'context'}]});
         const film = (card.tree as Element).props.children({focused: false, hovered: false, pressed: false, holding: false});
-        assert.deepEqual(find(film, Parts).props.parts, detail, 'phone film continuation shows remaining time without a second year line');
+        const filmTexts = nodes(film).filter(node => node.type === 'Text').map(node => node.props.children);
+        assert.deepEqual(filmTexts, ['Actual show', '2015', '1 h 4 min left']);
       }
     } finally {await card.host.unmount();}
   }

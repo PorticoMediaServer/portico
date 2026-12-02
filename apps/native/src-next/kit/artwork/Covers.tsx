@@ -27,7 +27,6 @@ export function CoverFan({covers, shape, variant = 'library', spine = false, wid
       shadowColor: theme.colors.shadow, shadowOpacity: 0.85, shadowOffset: {width: 0, height: 12 * scale}, shadowRadius: 11 * scale}}>
       <View style={[StyleSheet.absoluteFillObject, {borderRadius: 5 * scale, overflow: 'hidden'}]}>
         <Artwork source={samples[index]} visible={visible} fallback={renderFallback?.(index)} imageOverlay={spine ? <BookSpine/> : undefined}/>
-        <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, {borderWidth: 1, borderColor: theme.colors.text, opacity: 0.16, borderRadius: 5 * scale}]}/>
       </View>
     </View>)}
   </View>;

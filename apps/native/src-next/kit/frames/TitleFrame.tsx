@@ -12,8 +12,10 @@ import {Tabs, type TabItem} from '../controls/Tabs';
 import {Focusable} from '../controls/Focusable';
 import {Chip} from '../controls/Chip';
 import {PersonCircle} from '../artwork/Circles';
+import type {ArtworkSource} from '../artwork/types';
 import {Icon, type IconName} from '../Icon';
 import {Lockup} from '../layout/Lockup';
+import {HeroTitleLogo} from '../layout/HeroTitleLogo';
 import {HeroFactsCentred} from '../layout/Hero';
 import {BarSurface, RoundBarButton, roundBarSize, type TopBarBack} from '../layout/TopBar';
 import {alpha} from '../shell/visual';
@@ -88,6 +90,8 @@ export type TitleFrameProps = Readonly<{
    * 535", "About 7 h left"). */
   place?: Readonly<{version?: Readonly<{label: string; value: string; onPress: () => void}>; facts?: readonly string[]}>;
   title: string;
+  /** Optional transparent clearlogo (`images.logo` / `logoUrl`) rendered via `HeroTitleLogo` with automatic Lockup fallback. */
+  logo?: ArtworkSource;
   /** The metadata line (`HeroMetadata`). Its line is kept when there is nothing to show. */
   metadata?: ReactNode;
   /** The audio and subtitles for the next play (`TrackPicker`), under the synopsis on a phone and an upright tablet. */
@@ -158,7 +162,7 @@ export function TitleSection({children}: Readonly<{tab: string; children?: React
 const titlePrimaryId = 'title-primary';
 /** How far the folded head's words fade: almost away, never to zero (tvOS will not focus a transparent view). */
 const tvFoldedCopy = .03;
-function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, place, title, metadata, picker, primary, actions = [], tagline, synopsis, note, quote, readMore, credits, cast, beside, tabs, seasons, children, aside, collapsed, state, scroller, topControl, artRef, scrollMemory, onEnd, selectionBar, testID}: Omit<TitleFrameProps, 'startFocus'>) {
+function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, place, title, logo, metadata, picker, primary, actions = [], tagline, synopsis, note, quote, readMore, credits, cast, beside, tabs, seasons, children, aside, collapsed, state, scroller, topControl, artRef, scrollMemory, onEnd, selectionBar, testID}: Omit<TitleFrameProps, 'startFocus'>) {
   const theme = useTheme(), frame = useFrameMetrics(), insets = useSafeAreaInsets(), window = useWindowDimensions(), spec = frameSpec.hero.title;
   const [synopsisOpen, setSynopsisOpen] = useState(false);
   const {form} = frame, tv = form === 'tv', split = form === 'medium' && window.width > window.height, stacked = form === 'phone' || form === 'medium';
@@ -261,7 +265,9 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     <Text style={[theme.type.meta, {fontFamily: theme.type.listLabel.fontFamily, color: theme.colors.text}]}>{value.text}</Text></View>;
   const identity = <>
     {kickerLine}
-    {loading && !title ? <SkeletonBlock width="70%" height={lockup}/> : <Lockup title={title} size={lockup} lineRatio={frameSpec.hero.lockupLine} tracking={frameSpec.hero.lockupTracking} style={{textAlign: stacked ? 'center' : 'left'}}/>}
+    {loading && !title ? <SkeletonBlock width="70%" height={lockup}/>
+      : logo ? <HeroTitleLogo title={title} logo={logo} align={stacked ? 'center' : 'left'} size={lockup} lineRatio={frameSpec.hero.lockupLine} tracking={frameSpec.hero.lockupTracking} lockupStyle={{textAlign: stacked ? 'center' : 'left'}}/>
+      : <Lockup title={title} size={lockup} lineRatio={frameSpec.hero.lockupLine} tracking={frameSpec.hero.lockupTracking} style={{textAlign: stacked ? 'center' : 'left'}}/>}
     {byline && tvCover ? <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spec.parts.bylineRowTV.gap, rowGap: theme.space.controlGap, marginTop: theme.space.lg}}>
       {/* tv-more 6 `.mrow`: the artist (a 44 circle and the name in bold) and the facts on one line, in the line's colours. */}
       {byline.onPress ? headLink('byline', <Focusable focusId="title-byline" accessibilityRole="link" accessibilityLabel={byline.text} onPress={byline.onPress} focusRadius={spec.parts.bylineRowTV.circle / 2}>{tvByline(byline)}</Focusable>) : tvByline(byline)}

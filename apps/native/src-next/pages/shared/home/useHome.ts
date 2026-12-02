@@ -10,6 +10,7 @@ import {homeRowPresentation, homeSpotlightModels, homeTitleFactParts} from '../.
 import {presentError} from '../../../../../../packages/client-core/src/presentation/errors';
 import {serverTextLabel} from '../../../../../../packages/client-core/src/presentation/server-text';
 import type {HeroCandidate} from '../../../kit/layout';
+import {extractLogoUrl} from '../../../kit/layout/cinematic';
 import {useFocusAnchor} from '../../../kit/layout/FocusAnchor';
 import {homeRowMetrics, type HomeHeroAction} from '../../../kit/home';
 import type {PageStateProps} from '../../../kit/frames';
@@ -166,12 +167,20 @@ export function useHome({runtime, authority, active = true, heroObscured = false
     const next = `${range[0]}:${range[1]}:${y < heroHeight}:${y > 0}`;
     if (reportedRange.value !== next) {reportedRange.value = next; runOnJS(updateViewport)(y);}
   });
-  const candidates: readonly HomeCandidate[] = useMemo(() => document ? homeSpotlightModels(document).map(model => ({
-    id: model.entry.id, title: model.entry.displayTitle || model.entry.title,
-    long: form === 'expanded' && (model.entry.displayTitle || model.entry.title).length > 20, entry: model.entry, overview: model.overview,
-    reason: serverTextLabel(labels, model.reason.text), facts: homeTitleFactParts(model.entry, runtime.text),
-    target: model.primary?.entry, primaryLabel: model.primary ? t(model.primary.label.key, model.primary.label.params) : undefined,
-  })) : [], [document, form, runtime.text, labels, t]);
+  const candidates: readonly HomeCandidate[] = useMemo(() => document ? homeSpotlightModels(document).map(model => {
+    const baseFacts = homeTitleFactParts(model.entry, runtime.text);
+    const facts = model.entry.contentRating && !baseFacts.some(fact => fact.id === 'content-rating')
+      ? [...baseFacts, {id: 'content-rating', text: model.entry.contentRating, role: 'context' as const}]
+      : baseFacts;
+    const logoUrl = extractLogoUrl(model.entry);
+    return {
+      id: model.entry.id, title: model.entry.displayTitle || model.entry.title,
+      ...(logoUrl ? {logo: runtime.artwork(logoUrl)} : {}),
+      long: form === 'expanded' && (model.entry.displayTitle || model.entry.title).length > 20, entry: model.entry, overview: model.overview,
+      reason: serverTextLabel(labels, model.reason.text), facts,
+      target: model.primary?.entry, primaryLabel: model.primary ? t(model.primary.label.key, model.primary.label.params) : undefined,
+    };
+  }) : [], [document, form, runtime, labels, t]);
   const guarded = useCallback((run: () => void) => {if (current()) run();}, [current]);
   const makeSeeAll = useCallback((row: HomeRow, title: string) => row.seeAll ? () => guarded(() => runtime.actions.seeAll(row.seeAll!, title)) : undefined, [guarded, runtime]);
   const rowHandlers = useRef(new Map<string, {

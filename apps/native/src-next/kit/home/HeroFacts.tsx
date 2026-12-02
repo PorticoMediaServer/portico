@@ -2,6 +2,7 @@ import React from 'react';
 import {Text, View, type TextStyle} from 'react-native';
 import {defaultI18n, type I18n} from '../../../../../packages/i18n/src';
 import type {CardTextModel, FactPart} from '../../../../../packages/client-core/src/presentation/kit-model';
+import {curateHeroFacts} from '../layout/cinematic';
 import {useTheme, type Theme} from '../theme';
 
 /** A hex colour with the drawn alpha; `rgba(237,245,250,.28)` is the same paint. */
@@ -44,13 +45,19 @@ export type HomeHeroFactsSize = Readonly<{text: TextStyle; columnGap: number; ro
 export function HomeHeroFacts({facts, continuation, centered, size}: {facts: readonly FactPart[]; continuation?: CardTextModel; centered?: boolean; size?: HomeHeroFactsSize}) {
   const theme = useTheme();
   const remaining = continuation?.detail.find(part => part.id === 'remaining');
-  return <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: (centered ?? theme.layoutMode === 'phone') ? 'center' : 'flex-start', columnGap: size ? size.columnGap : theme.spec.hero.facts.gap[theme.column], rowGap: size ? size.rowGap : theme.spec.hero.facts.rowGap[theme.column]}}>
-    {facts.map(fact => {
-      const badge = fact.id === 'duration' || fact.id === 'season-count';
-      const text = <Text style={[badge ? theme.type.tag : theme.type.meta, {...size?.text, includeFontPadding: false, color: badge || fact.id === 'year' ? theme.colors.text : theme.colors.textSecondary, ...(!badge && fact.id === 'year' ? {fontFamily: homeFactStrong(theme)} : {})}]}>{fact.text}</Text>;
-      return badge ? <View key={fact.id} style={homeFactTag(theme)}>{text}</View> : <React.Fragment key={fact.id}>{text}</React.Fragment>;
+  const curated = curateHeroFacts(facts, theme.form === 'phone' ? 2 : 3);
+  const gap = size ? size.columnGap : theme.isTV ? 12 : 8;
+  return <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: (centered ?? theme.layoutMode === 'phone') ? 'center' : 'flex-start', columnGap: gap, rowGap: size ? size.rowGap : theme.spec.hero.facts.rowGap[theme.column]}}>
+    {curated.map((fact, index) => {
+      const prev = index > 0 ? curated[index - 1] : undefined;
+      const showDot = !!prev && !prev.badge && !fact.badge;
+      const text = <Text style={[fact.badge ? theme.type.tag : theme.type.meta, {...size?.text, includeFontPadding: false, color: fact.badge || fact.id === 'year' ? theme.colors.text : theme.colors.textSecondary, ...(!fact.badge && fact.id === 'year' ? {fontFamily: homeFactStrong(theme)} : {})}]}>{fact.text}</Text>;
+      return <React.Fragment key={fact.id}>
+        {showDot && <Text accessible={false} importantForAccessibility="no-hide-descendants" style={[theme.type.meta, {...size?.text, includeFontPadding: false, color: theme.colors.textTertiary, opacity: 0.65}]}>·</Text>}
+        {fact.badge ? <View style={homeFactTag(theme)}>{text}</View> : text}
+      </React.Fragment>;
     })}
-    {theme.isTV && continuation?.progress !== undefined && remaining && <View style={{flexDirection: 'row', alignItems: 'center', gap: 14}}>
+    {theme.isTV && continuation?.progress !== undefined && remaining && <View style={{flexDirection: 'row', alignItems: 'center', gap: 14, marginLeft: curated.length ? 8 : 0}}>
       <View accessible={false} style={{width: 160, height: 6, borderRadius: 6, overflow: 'hidden', backgroundColor: `${theme.colors.text}38`}}><View style={{width: `${continuation.progress * 100}%`, height: '100%', backgroundColor: theme.colors.accentStrong}}/></View>
       <Text style={[theme.type.meta, {includeFontPadding: false, color: theme.colors.text, fontFamily: theme.type.bodyStrong.fontFamily}]}>{remaining.text}</Text>
     </View>}

@@ -20,7 +20,7 @@ export function TitlePage(props: NativeTitleScreenProps) {
     topControl={props.onPlayOn ? <PlayOnButton playOn={props.playOn} variant="round" testID="watch-title-play-on" onPress={anchor => props.onPlayOn?.(anchor)}/> : undefined}
     art={<AmbientArt treatment="title" source={view.art.source} foreground={view.art.foreground} onReady={view.art.onReady} onError={view.art.onError}/>} artRef={view.art.ref}
     scrollMemory={view.scroll} onEnd={view.onEnd} selectionBar={props.selectionBar}
-    kicker={view.kicker} title={view.title} metadata={<HeroMetadata facts={view.facts}/>}
+    kicker={view.kicker} title={view.title} logo={view.logo} metadata={<HeroMetadata facts={view.facts}/>}
     primary={view.primary} actions={view.actions} tagline={view.tagline} synopsis={view.synopsis} credits={view.credits}
     tabs={view.tabs} state={view.state}>
     {view.tabs.value === 'episodes' && view.episodes ? <><PanelBlock><SeasonBar {...view.episodes.bar}/></PanelBlock><EpisodeList {...view.episodes.list}/></>

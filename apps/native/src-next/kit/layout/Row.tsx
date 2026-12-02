@@ -14,6 +14,7 @@ import {frameSpec, tvFocusRoom} from '@portico/design';
 import {FrameRhythm} from '../frames/metrics';
 import {captionItemHeight} from './model';
 import {MotionItem} from './MotionItem';
+import {formatShelfHeading} from './cinematic';
 import {itemSelection, type LayoutItemContext, type LayoutSelection} from './types';
 import {TVRow} from './TVRow';
 
@@ -245,17 +246,19 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
     for (const focusId of [...cards.current.keys()]) if (!shown.has(focusId)) cards.current.delete(focusId);
   });
   const controlStyle = (selected: boolean) => ({borderWidth: selected ? theme.spec.focus.ringWidth[theme.column] : 0, borderColor: theme.colors.focus, borderRadius: theme.baseRadii.control});
+  const displayTitle = formatShelfHeading(title);
+  const headingTracking = {letterSpacing: (theme.type.rowHeading.fontSize ?? 18) * -0.025};
   return <View testID={testID} onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)} style={style}>
     {/* A heading is never cut or squeezed: it wraps, and its subtitle moves under it when the two do not fit on one line. */}
     {showHeading && <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: theme.spec.shelf.headingGap[theme.column], rowGap: 2, paddingLeft: leading, paddingRight: trailing, marginBottom: framed ? frameSpec.rhythm.rowHeadingGap[theme.form] : theme.spec.shelf.headingMargin[theme.column]}}>
-      {/* A phone's See all is the chevron after the heading (phone-app 2: "On now ›"); a wider row draws the labelled
-          "See all ›" at its end (tablet 1b, desktop-browse), as web does. TV has no See all control. */}
-      {onSeeAll && !theme.isTV && theme.form === 'phone' ? <Pressable testID={testID ? `${testID}-see-all` : undefined} accessibilityRole="button" accessibilityLabel={title} accessibilityHint={defaultI18n.t('shelf.seeAll')} onPress={onSeeAll}
-        onFocus={() => setArrowFocus('all')} onBlur={() => setArrowFocus(undefined)} style={[{minHeight: 24, flexDirection: 'row', alignItems: 'center', flexShrink: 1}, controlStyle(arrowFocus === 'all')]}>
-        <Text accessibilityRole="header" style={[theme.type.rowHeading, headingStyle, {color: theme.colors.text, flexShrink: 1, includeFontPadding: false}]}>{title}</Text><Icon name="i-right" size={18} color={theme.colors.textTertiary} />
-      </Pressable> : <Text accessibilityRole="header" style={[theme.type.rowHeading, headingStyle, {color: theme.colors.text, flexShrink: 1, includeFontPadding: false}]}>{title}</Text>}
+      {/* Clickable shelf headings carry a subtle › browse chevron cue; wider forms also retain SeeAllLink at the trailing edge. TV has no See all control. */}
+      {onSeeAll && !theme.isTV ? <Pressable testID={testID && theme.form === 'phone' ? `${testID}-see-all` : undefined} accessibilityRole="button" accessibilityLabel={displayTitle} accessibilityHint={defaultI18n.t('shelf.seeAll')} onPress={onSeeAll}
+        onFocus={() => setArrowFocus('all')} onBlur={() => setArrowFocus(undefined)} style={[{minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1}, controlStyle(arrowFocus === 'all')]}>
+        <Text accessibilityRole="header" style={[theme.type.rowHeading, headingTracking, headingStyle, {color: theme.colors.text, flexShrink: 1, includeFontPadding: false}]}>{displayTitle}</Text>
+        <View style={{opacity: 0.72}}><Icon name="i-right" size={18} color={theme.colors.textTertiary} /></View>
+      </Pressable> : <Text accessibilityRole="header" style={[theme.type.rowHeading, headingTracking, headingStyle, {color: theme.colors.text, flexShrink: 1, includeFontPadding: false}]}>{displayTitle}</Text>}
       {subtitle && <View style={{flexShrink: 1}}>{typeof subtitle === 'string' ? <Text style={[theme.layoutMode === 'phone' ? theme.type.caption : theme.type.rowSubtitle, {color: theme.colors.textTertiary, includeFontPadding: false}]}>{subtitle}</Text> : subtitle}</View>}
-      {onSeeAll && !theme.isTV && theme.form !== 'phone' && <SeeAllLink testID={testID ? `${testID}-see-all` : undefined} label={defaultI18n.t('next.layout.seeAll')} accessibilityHint={title} onPress={onSeeAll}
+      {onSeeAll && !theme.isTV && theme.form !== 'phone' && <SeeAllLink testID={testID ? `${testID}-see-all` : undefined} label={defaultI18n.t('next.layout.seeAll')} accessibilityHint={displayTitle} onPress={onSeeAll}
         onFocus={() => setArrowFocus('all')} onBlur={() => setArrowFocus(undefined)} style={controlStyle(arrowFocus === 'all')}/>}
 
     </View>}

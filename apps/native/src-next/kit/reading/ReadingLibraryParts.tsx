@@ -19,6 +19,7 @@ import {Icon} from '../Icon';
 import {StateView} from '../states';
 import {WindowedGrid} from '../layout';
 import {TVRow} from '../layout/TVRow';
+import {formatShelfHeading} from '../layout/cinematic';
 import {usePageWidth} from '../layout/page-inset';
 import {useTheme} from '../theme';
 
@@ -65,11 +66,11 @@ export function ReadingDiscovery({model, runtime, metrics}: {model: LibraryView;
     {discoveryState.phase === 'error' ? <StateView testID="reading-library-error" variant="inline" {...runtime.error(discoveryState.error, model.retry, 'library')}/> : null}
     {discoveryState.phase === 'loading' && !discoveryState.continueItems.length && !discoveryState.recent.length ? <ReadingLibraryLoading metrics={metrics}/> : null}
     {discoveryState.continueItems.length ? <DiscoveryRow first title={defaultI18n.t('next.cards.read')}>
-      {discoveryState.continueItems.map(row => <ReadingMenuAnchor key={row.item.id}>{anchorRef => {const offered = readingOffer(row.item, 'discover'); return <ReadResumeCard testID={`reading-continue-${row.item.id}`} width={tablet ? 392 : 296} height={tablet ? 176 : 150}
+      {discoveryState.continueItems.map(row => <ReadingMenuAnchor key={row.item.id}>{anchorRef => {const offered = readingOffer(row.item, 'discover'); return <ReadResumeCard testID={`reading-continue-${row.item.id}`} width={tablet ? 320 : 272} height={tablet ? 152 : 138}
         title={row.item.title} caption={authorPart(row.item)} detail={resumeDetail(row.progress)}
         progress={Math.min(0.999, Math.max(0, row.progress.location.progression))} palette={tint(row.item.title)}
         artwork={runtime.artwork(row.item.coverUrl)}
-        artworkFallback={<View accessible={false} importantForAccessibility="no-hide-descendants">{cover(row.item, tablet ? 99 : 81, tablet ? 148 : 122)}</View>}
+        artworkFallback={<View accessible={false} importantForAccessibility="no-hide-descendants">{cover(row.item, tablet ? 84 : 74, tablet ? 126 : 111)}</View>}
         disabled={row.item.inventoryAvailable !== true} onNavigate={() => openDiscover(row.item)} menuAnchorRef={anchorRef} selection={offered ? readingActions.selection(offered) : undefined}
         onMore={offered ? () => readingActions.actions.show({...offered, anchorRef}) : undefined}/>;}}</ReadingMenuAnchor>)}
     </DiscoveryRow> : null}
@@ -108,14 +109,16 @@ export function ReadingFallbackGrid({model, runtime, metrics}: {model: LibraryVi
 // 28 above, 4 under the heading, the track 8 / 10 round its cards and 12 between them on a phone); the first sits 14 down.
 function DiscoveryRow({title, sub, first = false, onSeeAll, onNearEnd, children}: {title: string; sub?: string; first?: boolean; onSeeAll?: () => void; onNearEnd?: () => void; children?: ReactNode}) {
   const theme = useTheme(), shelf = theme.spec.shelf, phone = theme.platform === 'phone';
+  const displayTitle = formatShelfHeading(title);
+  const headingTracking = {letterSpacing: (theme.type.rowHeading.fontSize ?? 18) * -0.025};
   return <View style={{marginTop: first ? 14 : shelf.marginTop[theme.column]}}>
     <View style={{flexDirection: 'row', alignItems: 'baseline', gap: shelf.headingGap[theme.column], paddingHorizontal: theme.gutter, marginBottom: shelf.headingMargin[theme.column]}}>
-      <Text accessibilityRole="header" style={[theme.type.rowHeading, {color: theme.colors.text}]}>{title}</Text>
+      {onSeeAll ? <Focusable accessibilityRole="button" accessibilityLabel={displayTitle} focusKind="row" onPress={onSeeAll}
+        style={{minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1}}>
+        <Text accessibilityRole="header" style={[theme.type.rowHeading, headingTracking, {color: theme.colors.text, flexShrink: 1}]}>{displayTitle}</Text>
+        <View style={{opacity: 0.72}}><Icon name="i-right" size={18} color={theme.colors.textTertiary}/></View>
+      </Focusable> : <Text accessibilityRole="header" style={[theme.type.rowHeading, headingTracking, {color: theme.colors.text}]}>{displayTitle}</Text>}
       {sub ? <Text style={[theme.type.rowHelp, {color: theme.colors.textTertiary, flexShrink: 1}]}>{sub}</Text> : null}
-      {onSeeAll ? <Focusable accessibilityRole="button" accessibilityLabel={title} focusKind="row" onPress={onSeeAll}
-        style={{width: 44, height: 44, marginLeft: -8, alignItems: 'flex-start', justifyContent: 'center'}}>
-        <Icon name="i-right" size={18} color={theme.colors.textTertiary}/>
-      </Focusable> : null}
     </View>
     {/* Within about two screens of the end, the row asks for its next page (WEB-053). */}
     <TVRow><ScrollView horizontal showsHorizontalScrollIndicator={false} scrollEventThrottle={200}

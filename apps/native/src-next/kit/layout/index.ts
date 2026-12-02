@@ -1,4 +1,8 @@
 export {Lockup} from './Lockup';
+export {HeroTitleLogo} from './HeroTitleLogo';
+export type {HeroTitleLogoProps} from './HeroTitleLogo';
+export {curateHeroFacts, extractLogoUrl, fittedLogoSize, formatHumanIsoDate, formatHumanIsoDatesInText, formatShelfHeading, heroTitleLogoBounds, homeHeroRowOffset} from './cinematic';
+export type {CuratedHeroFact, HeroLogoBounds} from './cinematic';
 export {CoverHero} from './CoverHero';
 export type {CoverHeroProps, CoverHeroLayout, CoverHeroShape, CoverHeroCover, CoverHeroLink} from './CoverHero';
 export type {LockupProps} from './Lockup';

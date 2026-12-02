@@ -17,6 +17,7 @@ import {FrameRhythm, useFrameMetrics, type FrameMetrics} from './metrics';
 import {PageHeader, type PageHeaderProps} from './PageHeader';
 import {PageStateFrame, type PageStateProps} from './PageStateFrame';
 import {HeroWordsTop} from '../layout/Hero';
+import {homeHeroRowOffset} from '../layout/cinematic';
 import {pageInsetElement, usePageInset} from '../layout/page-inset';
 
 /** The header regions (`frameRegions.browse`): a library's title is its switcher; a pushed list has Back and a plain title. */
@@ -125,7 +126,7 @@ function BrowsePage({header, hero, toolbar, grid, alphabet, filters, state, grid
   if (failure) return <View testID={testID} style={{flex: 1}}>{top}<PageStateFrame {...failure}/></View>;
   const loadingMessage = state && 'message' in state && state.message ?
     <Text accessibilityLiveRegion="polite" style={[theme.type.caption, {color: theme.colors.textSecondary, paddingHorizontal: frame.gutter}]}>{state.message}</Text> : null;
-  const rows = <FrameRhythm.Provider value><View onLayout={onRowsLayout} style={{gap: frame.rowSection, marginTop: hero ? frameSpec.hero.home.rowOffset[form] : header ? frame.headerGap : 0}}>{loading ? <>{loadingMessage}<RowsSkeleton/></> : <>
+  const rows = <FrameRhythm.Provider value><View onLayout={onRowsLayout} style={{gap: frame.rowSection, marginTop: hero ? homeHeroRowOffset(form, frameSpec.hero.home.rowOffset[form]) : header ? frame.headerGap : 0}}>{loading ? <>{loadingMessage}<RowsSkeleton/></> : <>
     {notice ? <View style={{paddingHorizontal: frame.gutter}}>{notice}</View> : null}
     {children}
     {foot ? <BrowseFoot {...foot}/> : null}

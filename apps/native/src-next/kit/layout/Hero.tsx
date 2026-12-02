@@ -11,6 +11,8 @@ import {focusTestID} from '../focus/registry';
 import {useMotion} from '../useMotion';
 import {useOverlayOpen} from '../overlays/OverlayHost';
 import {Lockup} from './Lockup';
+import {HeroTitleLogo} from './HeroTitleLogo';
+import {curateHeroFacts} from './cinematic';
 import {useFrameMetrics} from '../frames/metrics';
 import {createArtworkReadiness, createRotationClock} from './model';
 import type {ArtworkRenderContext, HeroCandidate, LayoutVariant, ThumbnailRenderContext} from './types';
@@ -68,12 +70,21 @@ export type HeroProps<T extends HeroCandidate> = {
 /** Set by a frame whose head is centred (a stacked title page): the facts under it centre too, also when they wrap. */
 export const HeroFactsCentred = createContext(false);
 
-export function HeroMetadata({facts, centered: given, runtimeChip = false, children}: {facts: readonly FactPart[]; centered?: boolean; runtimeChip?: boolean; children?: ReactNode}) {
+export function HeroMetadata({facts, centered: given, runtimeChip: _runtimeChip = false, children}: {facts: readonly FactPart[]; centered?: boolean; runtimeChip?: boolean; children?: ReactNode}) {
   const theme = useTheme(), frameCentred = useContext(HeroFactsCentred), centered = given ?? frameCentred;
-  return <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: centered ? 'center' : 'flex-start', columnGap: heroSpec.facts.gap[theme.column], rowGap: heroSpec.facts.rowGap[theme.column]}}>
-    {/* A rating and a season count are outlined chips, and on Home a runtime (phone-detail 1, mock.html home); the rest is plain text. */}
-    {facts.map(fact => <Text key={fact.id} style={[theme.type.meta, {includeFontPadding: false, color: fact.id === 'year' || fact.role === 'identity' ? theme.colors.text : theme.colors.textSecondary, fontFamily: fact.id === 'year' || fact.role === 'identity' ? theme.type.bodyStrong.fontFamily : theme.type.meta.fontFamily},
-      (fact.id === 'content-rating' || (runtimeChip && fact.id === 'duration') || fact.id === 'season-count') && {paddingHorizontal: theme.space.tight, paddingVertical: theme.space.hairline, borderWidth: theme.space.hairline, borderColor: theme.colors.textTertiary, borderRadius: theme.baseRadii.control / 2, overflow: 'hidden'}]}>{fact.text}</Text>)}
+  const curated = curateHeroFacts(facts, theme.form === 'phone' ? 2 : 3);
+  const gap = theme.isTV ? 12 : 8;
+  return <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: centered ? 'center' : 'flex-start', columnGap: gap, rowGap: heroSpec.facts.rowGap[theme.column]}}>
+    {/* Pill badges are reserved strictly for official content ratings; other facts flow with subtle middot separators. */}
+    {curated.map((fact, index) => {
+      const prev = index > 0 ? curated[index - 1] : undefined;
+      const showDot = !!prev && !prev.badge && !fact.badge;
+      return <React.Fragment key={fact.id}>
+        {showDot && <Text accessible={false} importantForAccessibility="no-hide-descendants" style={[theme.type.meta, {includeFontPadding: false, color: theme.colors.textTertiary, opacity: 0.65}]}>·</Text>}
+        <Text style={[fact.badge ? theme.type.tag : theme.type.meta, {includeFontPadding: false, color: fact.badge || fact.id === 'year' || fact.role === 'identity' ? theme.colors.text : theme.colors.textSecondary, fontFamily: fact.id === 'year' || fact.role === 'identity' ? theme.type.bodyStrong.fontFamily : (fact.badge ? theme.type.tag : theme.type.meta).fontFamily},
+          fact.badge && {paddingHorizontal: theme.space.tight, paddingVertical: theme.space.hairline, borderWidth: theme.space.hairline, borderColor: `${theme.colors.text}47`, borderRadius: theme.baseRadii.control / 2, overflow: 'hidden'}]}>{fact.text}</Text>
+      </React.Fragment>;
+    })}
     {children}
   </View>;
 }
@@ -155,7 +166,13 @@ function HeroCopy<T extends HeroCandidate>({entry, fade, variant, renderActions,
       right: phone ? theme.layout.gutter.phone : undefined, width: phone ? undefined : tv ? heroSpec.copy.width.tv : heroSpec.copy.width.web,
       top: copyTop ?? (tv ? 220 : undefined), bottom: copyTop !== undefined || tv ? undefined : phone ? heroSpec.copy.homeBottom.phone : heroSpec.copy.homeBottom.web}, copyStyle]}>
     {(renderReason || entry.reason) ? <CopyPart {...partProps} step={step++}>{renderReason ? renderReason(entry) : <Text style={[theme.type.eyebrow, {includeFontPadding: false, textAlign: side ? 'left' : phone ? 'center' : 'left', color: theme.colors.accentStrong, marginBottom: phone ? 8 : tv ? 16 : 14}, reasonTextStyle]}>{entry.reason}</Text>}</CopyPart> : null}
-    <CopyPart {...partProps} step={step++}><Lockup title={entry.title} long={longTitle} variant={variant} lines={tv ? 2 : undefined} style={[{textAlign: side ? 'left' : phone ? 'center' : 'left', marginBottom: phone ? 10 : tv ? 22 : 20}, lockupStyle, longTitle && longLockupStyle]} /></CopyPart>
+    <CopyPart {...partProps} step={step++}>
+      {entry.logo
+        ? <HeroTitleLogo title={entry.title} logo={entry.logo} align={side ? 'left' : phone ? 'center' : 'left'} variant={variant} long={longTitle} lines={tv ? 2 : undefined}
+            lockupStyle={[{textAlign: side ? 'left' : phone ? 'center' : 'left'}, lockupStyle, longTitle && longLockupStyle]}
+            style={{marginBottom: phone ? 10 : tv ? 22 : 20}} />
+        : <Lockup title={entry.title} long={longTitle} variant={variant} lines={tv ? 2 : undefined} style={[{textAlign: side ? 'left' : phone ? 'center' : 'left', marginBottom: phone ? 10 : tv ? 22 : 20}, lockupStyle, longTitle && longLockupStyle]} />}
+    </CopyPart>
     {(renderMetadata || entry.facts?.length) ? <CopyPart {...partProps} step={step++}><View style={[{marginBottom: phone ? 18 : tv ? 18 : 16}, metadataStyle]}>{renderMetadata ? renderMetadata(entry) : <HeroMetadata runtimeChip facts={entry.facts ?? []} centered={side ? false : phone} />}</View></CopyPart> : null}
     {showOverview && !phone && entry.overview && overviewLines > 0 ? <CopyPart {...partProps} step={step++}><PreviewText lines={overviewLines} text={entry.overview} style={[theme.type.synopsis, {includeFontPadding: false, color: theme.colors.textSecondary, maxWidth: tv ? 800 : 540, marginBottom: tv ? 30 : 28}, overviewTextStyle]}/></CopyPart> : null}
     {/* tv-focus F-HOME-11: on TV the controls hold native focus through a rotation, so they

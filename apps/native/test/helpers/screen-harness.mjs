@@ -26,6 +26,7 @@ import * as captionMetrics from '../../src-next/kit/cards/caption-metrics.ts';
 import * as touchFocus from '../../src-next/kit/controls/touch-focus.ts';
 import * as playbackWaitingRule from '../../../../packages/client-core/src/presentation/playback-waiting.ts';
 import * as listEdgesModule from '../../src-next/kit/layout/list-edges.ts';
+import * as cinematicModule from '../../src-next/kit/layout/cinematic.ts';
 import * as personalHistoryActions from '../../../../packages/client-core/src/personal-history-actions.ts';
 import * as failureWords from '../../src-next/screens/watch/failure-words.ts';
 import * as tvPlayPause from '../../src-next/platform/tv-play-pause.ts';
@@ -155,6 +156,8 @@ const leaf = (source, react, native) => source === '@portico/design' ? design : 
   : /(^|\/)TVTextField$/.test(source) ? {TVTextField: 'TVTextField'}
   // The one page title (kit/layout/Lockup) draws as a named element.
   : /(^|\/)kit\/layout\/Lockup$/.test(source) ? {Lockup: 'Lockup', pageTitleLines: 3, lockupStep: () => 'lockup'}
+  : /(^|\/)HeroTitleLogo$/.test(source) ? {HeroTitleLogo: 'HeroTitleLogo'}
+  : /(^|\/)cinematic$/.test(source) ? cinematicModule
   : /(^|\/)server\/PhoneServerPageHeader$/.test(source) ? {PhoneServerPageHeader: 'PhoneServerPageHeader'}
   : /(^|\/)navigation\/rail-hold$/.test(source) ? railHoldLeaf(react)
   : /(^|\/)focus\/replacement-refocus$/.test(source) ? {useReplacementRefocus: replacementRefocusHook(react)}

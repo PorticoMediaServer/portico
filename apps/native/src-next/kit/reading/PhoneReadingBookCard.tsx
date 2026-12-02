@@ -2,7 +2,9 @@ import {GuideProgrammeTitle} from '../live/GuideProgrammeTitle';
 import React, {useRef, type RefObject} from 'react';
 import {Text, View} from 'react-native';
 import {generatedCoverTint} from '@portico/design';
+import {defaultI18n} from '../../../../../packages/i18n/src';
 import {cardAccessibilityLabel} from '../cards/model';
+import {formatHumanIsoDatesInText} from '../layout/cinematic';
 import {GeneratedCover, MediaArt} from '../artwork';
 import type {ArtworkSource} from '../artwork';
 import {Focusable} from '../controls';
@@ -36,20 +38,23 @@ export function PhoneReadingBookCard({testID, title, author, detail, width, artw
 }>) {
   const anchor = useRef<View>(null);
   const theme = useTheme(), height = periodical ? width * 4 / 3 : width * 3 / 2;
-  return <Focusable testID={testID} accessibilityRole="button" accessibilityLabel={cardAccessibilityLabel(title, [], [], [author, detail])} focusKind="row"
+  const displayTitle = formatHumanIsoDatesInText(title, defaultI18n.locale);
+  const displayAuthor = author ? formatHumanIsoDatesInText(author, defaultI18n.locale) : undefined;
+  const displayDetail = detail ? formatHumanIsoDatesInText(detail, defaultI18n.locale) : undefined;
+  return <Focusable testID={testID} accessibilityRole="button" accessibilityLabel={cardAccessibilityLabel(displayTitle, [], [], [displayAuthor, displayDetail])} focusKind="row"
     ref={anchor} disabled={disabled} accessibilityState={selection?.active ? {selected: selection.selected} : undefined}
     onPress={selection?.active ? selection.onToggle : onOpen} onLongPressAction={onMenu ? () => onMenu(anchor) : undefined} style={{width}}>
     <View accessible={false} importantForAccessibility="no-hide-descendants" style={{width, height, borderRadius: 10, overflow: 'hidden', borderWidth: selection?.selected ? 2 : 0, borderColor: theme.colors.accentStrong}}>
-      <PhoneReadingBookCover title={title} author={author} width={width} height={height} artwork={artwork} periodical={periodical}/>
-      {selection?.active ? <SelectionCircle selected={selection.selected} selecting interactive={false} accessibilityLabel={title}
+      <PhoneReadingBookCover title={displayTitle} author={displayAuthor} width={width} height={height} artwork={artwork} periodical={periodical}/>
+      {selection?.active ? <SelectionCircle selected={selection.selected} selecting interactive={false} accessibilityLabel={displayTitle}
         style={{position: 'absolute', right: 7, bottom: 7}}/> : null}
     </View>
     <View style={{paddingTop: theme.space.tight, gap: theme.space.hairline}}
       onLayout={onCaptionLayout && (event => onCaptionLayout(event.nativeEvent.layout.height))}>
       {/* A card in a grid or shelf: two lines, then "…" on a whole word (owner, 20 Nov); the card's label reads the whole title. */}
-      <View style={{flexDirection: 'row'}}><GuideProgrammeTitle title={title} lines={2} style={[theme.type.cardTitle, {color: theme.colors.text}]}/></View>
-      {author && <Text style={[theme.type.cardSubtitle, {color: theme.colors.textTertiary}]}>{author}</Text>}
-      {detail && <Text style={[theme.type.cardSubtitle, {color: theme.colors.textTertiary}]}>{detail}</Text>}
+      <View style={{flexDirection: 'row'}}><GuideProgrammeTitle title={displayTitle} lines={2} style={[theme.type.cardTitle, {color: theme.colors.text}]}/></View>
+      {displayAuthor && <Text style={[theme.type.cardSubtitle, {color: theme.colors.textTertiary}]}>{displayAuthor}</Text>}
+      {displayDetail && <Text style={[theme.type.cardSubtitle, {color: theme.colors.textTertiary}]}>{displayDetail}</Text>}
     </View>
   </Focusable>;
 }
