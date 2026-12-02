@@ -46,6 +46,7 @@ type NewNotice struct {
 	Ref string
 	// ActorID is who sent it, for the idempotency key; 0 for the server itself.
 	ActorID                     int64
+	ActorProfileID              int64
 	IdempotencyKey, RequestHash string
 	Now                         time.Time
 }
@@ -68,7 +69,7 @@ type Notice struct {
 // answers the first sending and writes nothing.
 func (d *DB) SendNotice(ctx context.Context, n NewNotice) (id string, sent int, err error) {
 	err = d.write(ctx, User, func(tx *sql.Tx) error {
-		ref, err := createdBefore(tx, n.ActorID, n.IdempotencyKey, n.RequestHash)
+		ref, err := createdBefore(tx, n.ActorID, n.ActorProfileID, n.IdempotencyKey, n.RequestHash)
 		if err != nil {
 			return err
 		}
@@ -81,7 +82,7 @@ func (d *DB) SendNotice(ctx context.Context, n NewNotice) (id string, sent int, 
 		if id, sent, err = sendNotice(tx, n); err != nil {
 			return err
 		}
-		return rememberCreated(tx, n.ActorID, n.IdempotencyKey, n.RequestHash, id+" "+strconv.Itoa(sent), n.Now)
+		return rememberCreated(tx, n.ActorID, n.ActorProfileID, n.IdempotencyKey, n.RequestHash, id+" "+strconv.Itoa(sent), n.Now)
 	})
 	return id, sent, err
 }

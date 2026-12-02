@@ -513,9 +513,9 @@ func (s *Server) createLibrary(r *http.Request, req LibraryCreate) (AdminLibrary
 	if err != nil {
 		return AdminLibrary{}, err
 	}
-	key := r.Header.Get("Idempotency-Key")
-	if len(key) > 128 {
-		return AdminLibrary{}, ErrInvalid("The Idempotency-Key is at most 128 characters.")
+	key, err := idempotencyKey(r)
+	if err != nil {
+		return AdminLibrary{}, err
 	}
 	if len(req.Folders) > 0 || len(req.RemoteFolders) == 0 {
 		if err := s.checkFolders(req.Folders, "folders"); err != nil {
@@ -528,7 +528,7 @@ func (s *Server) createLibrary(r *http.Request, req LibraryCreate) (AdminLibrary
 	}
 	caller := CallerFrom(r.Context())
 	n := db.NewLibrary{Name: req.Name, Kind: req.Kind, Language: language, Folders: req.Folders, RemoteFolders: remoteFolders,
-		UserID: caller.UserID, IdempotencyKey: key, RequestHash: requestHash(req)}
+		UserID: caller.UserID, ProfileID: caller.ProfileID, IdempotencyKey: key, RequestHash: requestHashFor(r, req)}
 	n.MetadataProvider, n.Region = req.MetadataProvider, req.Region
 	if req.Options != nil {
 		n.Options = optionsIn(*req.Options)
@@ -584,10 +584,11 @@ func (s *Server) editLibrary(r *http.Request, req LibraryEdit) (AdminLibrary, er
 	}
 	// An edit made on a copy of the library that has since changed is refused, when the app
 	// says which copy it was made on.
-	if header := strings.Trim(strings.TrimPrefix(r.Header.Get("If-Match"), "W/"), `"`); header != "" && header != "*" {
-		if edit.Revision, err = strconv.ParseInt(header, 10, 64); err != nil || edit.Revision <= 0 {
+	if rev, present, wildcard, err := parseIfMatchTag(r.Header.Get("If-Match")); present && !wildcard {
+		if err != nil || rev <= 0 {
 			return AdminLibrary{}, libraryError(db.ErrStale)
 		}
+		edit.Revision = rev
 	}
 	if req.RemoteFolders != nil {
 		// Only folders being added are listed: one already in the library may be away just now.

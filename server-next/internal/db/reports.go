@@ -103,7 +103,7 @@ func (d *DB) ReportLogs(ctx context.Context) (map[string]bool, error) {
 func (d *DB) CreateReport(ctx context.Context, n NewReport) (Report, error) {
 	var out Report
 	err := d.write(ctx, User, func(tx *sql.Tx) error {
-		ref, err := createdBefore(tx, n.Viewer.UserID, n.IdempotencyKey, n.RequestHash)
+		ref, err := createdBefore(tx, n.Viewer.UserID, n.Viewer.ProfileID, n.IdempotencyKey, n.RequestHash)
 		if err != nil {
 			return err
 		}
@@ -124,7 +124,7 @@ func (d *DB) CreateReport(ctx context.Context, n NewReport) (Report, error) {
 				ref, n.Kind, n.Message, n.Context, n.LogHash, n.Now.UnixMilli(), n.Now.UnixMilli(), n.SignInID, n.Viewer.UserID, n.Viewer.ProfileID); err != nil {
 				return err
 			}
-			if err := rememberCreated(tx, n.Viewer.UserID, n.IdempotencyKey, n.RequestHash, ref, n.Now); err != nil {
+			if err := rememberCreated(tx, n.Viewer.UserID, n.Viewer.ProfileID, n.IdempotencyKey, n.RequestHash, ref, n.Now); err != nil {
 				return err
 			}
 		}

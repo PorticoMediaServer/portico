@@ -1,5 +1,5 @@
 import {reviewLocalTVAuthorization, decideLocalTVAuthorization} from './query/connection-operations.ts';
-import {routePath as hostedPath, routeBody as hostedBody} from '../../contracts/src/hosted/routes.ts';
+import {servicesRoute} from '../../contracts/src/services/routes.ts';
 import {currentUTCTimestamp} from './local-session.ts';
 import type {ProfileAPI} from './profile-management.ts';
 import {normalizeSetupCode, type SetupPreview} from './setup-code.ts';
@@ -58,9 +58,19 @@ export class TVConsentApprover {
   }
   async review(code: string): Promise<Readonly<SetupPreview>> {
     this.cancel(); const userCode = normalizeSetupCode(code);
-    const raw = await this.run(signal => this.authority.kind === 'portico'
-      ? this.api.request<SetupPreview>(hostedPath('device_authorization_review'), 'POST', hostedBody('device_authorization_review', {userCode}), signal)
-      : reviewLocalTVAuthorization(this.api, userCode, signal));
+    if (this.authority.kind === 'portico') {
+      const {method, path} = servicesRoute('tvLookup');
+      const raw = await this.run(signal => this.api.request<{id?: unknown; device?: {name?: unknown; kind?: unknown}; expiresAt?: unknown}>(path, method, {code: userCode}, signal));
+      const device = raw && typeof raw === 'object' ? raw.device : undefined;
+      const optionalText = (v: unknown, max: number): string | null => v === undefined || v === '' ? '' : text(v, max) ? v.trim() : null;
+      const deviceName = optionalText(device?.name, 100);
+      const platform = optionalText(device?.kind, 32);
+      if (!raw || !text(raw.id, 128) || !device || typeof device !== 'object' || deviceName === null || platform === null || !currentUTCTimestamp(raw.expiresAt))
+        throw new RouteError('invalid_consent', 'This TV sign-in request is no longer available.');
+      const preview = Object.freeze({requestId: raw.id, userCode, deviceName: deviceName || 'TV', platform, appVersion: '', expiresAt: raw.expiresAt});
+      this.preview = preview; return preview;
+    }
+    const raw = await this.run(signal => reviewLocalTVAuthorization(this.api, userCode, signal));
     if (!raw || !text(raw.requestId, 128) || normalizeSetupCode(raw.userCode) !== userCode || !text(raw.deviceName, 100) || !text(raw.platform, 32) || !text(raw.appVersion, 40) || !currentUTCTimestamp(raw.expiresAt)) throw new RouteError('invalid_consent', 'This TV sign-in request is no longer available.');
     const preview = Object.freeze({...raw}); this.preview = preview; return preview;
   }
@@ -69,8 +79,12 @@ export class TVConsentApprover {
     if (preview !== this.preview || !['approve', 'deny'].includes(decision)) throw new RouteError('consent_retired', 'Review the current TV code before deciding.');
     // One decision per reviewed request; uncertain transport outcomes require a fresh review.
     this.preview = undefined;
-    await this.run(signal => this.authority.kind === 'portico'
-      ? this.api.request<void>(hostedPath('device_authorization_decide'), 'POST', hostedBody('device_authorization_decide', {requestId: preview.requestId, userCode: preview.userCode, decision}), signal)
-      : decideLocalTVAuthorization(this.api, preview.userCode, decision, signal));
+    await this.run(signal => {
+      if (this.authority.kind === 'portico') {
+        const {method, path} = servicesRoute('tvDecision', {id: preview.requestId});
+        return this.api.request<void>(path, method, {approve: decision === 'approve'}, signal);
+      }
+      return decideLocalTVAuthorization(this.api, preview.userCode, decision, signal);
+    });
   }
 }

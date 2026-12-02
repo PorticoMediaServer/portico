@@ -10,16 +10,24 @@ import (
 	"time"
 )
 
-// sniffTimeout is how long a new connection has to send its first byte. It matches the
-// server's limit on slow request headers.
-const sniffTimeout = 10 * time.Second
+// sniffTimeout is how long a new connection has to send its first byte. Tightened below the
+// header timeout so slow-connect floods cannot hold file descriptors or sniff goroutines open.
+var sniffTimeout = 3 * time.Second
+
+// maxInFlightSniffs bounds how many connections may be peeking their first byte concurrently.
+// Excess connections are closed immediately instead of spawning unbounded goroutines.
+var maxInFlightSniffs = 256
 
 // Listen wraps ln so that a connection that opens with a TLS handshake is answered over TLS
 // with config, and any other is plain HTTP. The first byte of a TLS connection is always 22
 // (a handshake record), which no HTTP request starts with. Each new connection is looked at in
-// its own goroutine, so a slow one never holds up the others.
+// its own bounded goroutine, so a slow one never holds up the others or exhausts resources.
 func Listen(ln net.Listener, config *tls.Config) net.Listener {
-	l := &listener{Listener: ln, config: config, ready: make(chan net.Conn), done: make(chan struct{})}
+	limit := maxInFlightSniffs
+	if limit < 1 {
+		limit = 1
+	}
+	l := &listener{Listener: ln, config: config, ready: make(chan net.Conn), done: make(chan struct{}), sem: make(chan struct{}, limit)}
 	go l.acceptLoop()
 	return l
 }
@@ -29,6 +37,7 @@ type listener struct {
 	config *tls.Config
 	ready  chan net.Conn
 	done   chan struct{}
+	sem    chan struct{}
 	once   sync.Once
 	mu     sync.Mutex
 	err    error
@@ -49,11 +58,17 @@ func (l *listener) acceptLoop() {
 			l.Close()
 			return
 		}
-		go l.sniff(c)
+		select {
+		case l.sem <- struct{}{}:
+			go l.sniff(c)
+		default:
+			c.Close()
+		}
 	}
 }
 
 func (l *listener) sniff(c net.Conn) {
+	defer func() { <-l.sem }()
 	c.SetReadDeadline(time.Now().Add(sniffTimeout))
 	br := bufio.NewReaderSize(c, 1024)
 	first, err := br.Peek(1)

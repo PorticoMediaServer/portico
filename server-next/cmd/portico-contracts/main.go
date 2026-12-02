@@ -73,14 +73,20 @@ func generate() (types, openAPI []byte, err error) {
 		if r.Status != 0 {
 			status = fmt.Sprint(r.Status)
 		}
-		routes = append(routes, route{r.Pattern, method, path, accessNames[r.Access], g.use(r.Request), g.use(r.Response), status, string(r.Scope), r.Confirm})
+		routes = append(routes, route{r.Pattern, method, path, accessNames[r.Access], g.use(r.Request), g.use(r.Response),
+			status, string(r.Scope), r.Confirm, api.ReturnsETag(r.Response)})
 	}
 	// Every refusal has this one shape, whichever route it comes from.
 	g.use(reflect.TypeFor[api.Error]())
 	if g.err != nil {
 		return nil, nil, g.err
 	}
-	return g.typeScript(routes), g.openAPI(routes), nil
+	types = g.typeScript(routes)
+	openAPI = g.openAPI(routes)
+	if g.err != nil {
+		return nil, nil, g.err
+	}
+	return types, openAPI, nil
 }
 
 var accessNames = map[api.Access]string{
@@ -94,6 +100,7 @@ type route struct {
 	status            string // the status of a reply with a body
 	scope             string
 	confirm           string
+	etag              bool
 }
 
 type generator struct {
@@ -360,7 +367,31 @@ func schema(t reflect.Type) object {
 
 var pathParam = regexp.MustCompile(`\{(\w+)\}`)
 
+// routeTier classifies each route into the two API tiers defined by API.md:
+// Console API for /v1/admin paths and Client API for everything else.
+func routeTier(path string) string {
+	if path == "/v1/admin" || strings.HasPrefix(path, "/v1/admin/") {
+		return "Console API"
+	}
+	return "Client API"
+}
+
 func (g *generator) openAPI(routes []route) []byte {
+	extraParams, rawETag := routeMetadata()
+	registered := make(map[string]bool, len(routes))
+	for _, r := range routes {
+		registered[r.pattern] = true
+	}
+	for pattern := range extraParams {
+		if !registered[pattern] {
+			g.fail("metadata.go references unknown route %q", pattern)
+		}
+	}
+	for pattern := range rawETag {
+		if !registered[pattern] {
+			g.fail("metadata.go rawETag references unknown route %q", pattern)
+		}
+	}
 	schemas := object{"ErrorBody": object{"type": "object", "required": []string{"error"}, "properties": object{"error": ref("Error")}}}
 	for n, t := range g.shapes {
 		if t == jsonType {
@@ -394,19 +425,38 @@ func (g *generator) openAPI(routes []route) []byte {
 	}
 	paths := object{}
 	for _, r := range routes {
-		audience := "Integrations"
-		if r.scope == string(api.ScopeSession) {
-			audience = "Clients"
+		tier := routeTier(r.path)
+		audience := "Clients"
+		if tier == "Client API" && r.scope != string(api.ScopeSession) {
+			audience = "Integrations"
 		}
 		id := strings.NewReplacer("/", "_", "{", "", "}", "", "-", "_").Replace(strings.ToLower(r.method) + r.path)
-		op := object{"operationId": id, "tags": []string{audience}, "x-audience": audience, "x-access": r.access, "x-scope": r.scope}
+		op := object{
+			"operationId": id,
+			"tags":        []string{tier, audience},
+			"x-tier":      tier,
+			"x-audience":  audience,
+			"x-access":    r.access,
+			"x-scope":     r.scope,
+		}
 		params := []object{}
+		seenParam := map[string]bool{}
 		for _, m := range pathParam.FindAllStringSubmatch(r.path, -1) {
 			params = append(params, object{"name": m[1], "in": "path", "required": true, "schema": object{"type": "string"}})
+			seenParam["path:"+m[1]] = true
 		}
 		if r.confirm != "" {
 			params = append(params, object{"name": "confirm", "in": "query", "required": true,
 				"description": r.confirm, "schema": object{"type": "string"}})
+			seenParam["query:confirm"] = true
+		}
+		for _, p := range extraParams[r.pattern] {
+			key := p.in + ":" + p.name
+			if seenParam[key] {
+				continue
+			}
+			seenParam[key] = true
+			params = append(params, p.openAPI())
 		}
 		if len(params) > 0 {
 			op["parameters"] = params
@@ -417,11 +467,27 @@ func (g *generator) openAPI(routes []route) []byte {
 		if r.request != "" {
 			op["requestBody"] = object{"required": true, "content": object{"application/json": object{"schema": ref(r.request)}}}
 		}
-		answer := object{"204": object{"description": "Done"}}
+		okResp := object{"description": "Done"}
+		okStatus := "204"
 		if r.response != "" {
-			answer = object{r.status: object{"description": "OK", "content": object{"application/json": object{"schema": ref(r.response)}}}}
+			okStatus = r.status
+			okResp = object{"description": "OK", "content": object{"application/json": object{"schema": ref(r.response)}}}
+		} else if rawETag[r.pattern] {
+			okStatus = "200"
+			okResp = object{"description": "OK"}
 		}
-		answer["default"] = object{"description": "A refusal", "content": object{"application/json": object{"schema": ref("ErrorBody")}}}
+		if r.etag || rawETag[r.pattern] {
+			okResp["headers"] = object{
+				"ETag": object{
+					"description": "Entity tag for optimistic concurrency (send back in If-Match) or caching.",
+					"schema":      object{"type": "string"},
+				},
+			}
+		}
+		answer := object{
+			okStatus:  okResp,
+			"default": object{"description": "A refusal", "content": object{"application/json": object{"schema": ref("ErrorBody")}}},
+		}
 		op["responses"] = answer
 		item, _ := paths[r.path].(object)
 		if item == nil {
@@ -431,8 +497,12 @@ func (g *generator) openAPI(routes []route) []byte {
 		item[strings.ToLower(r.method)] = op
 	}
 	doc := object{
-		"openapi":  "3.1.0",
-		"info":     object{"title": "Portico", "version": fmt.Sprint(api.APIMajor)},
+		"openapi": "3.1.0",
+		"info":    object{"title": "Portico", "version": fmt.Sprint(api.APIMajor)},
+		"tags": []object{
+			{"name": "Client API", "description": "Operations for player and browsing apps."},
+			{"name": "Console API", "description": "Operations under /v1/admin for the owner console."},
+		},
 		"paths":    paths,
 		"security": []object{{"bearer": []string{}}},
 		"components": object{

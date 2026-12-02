@@ -3,6 +3,8 @@ Portico Media Server portable package
 Unpack the entire archive into a directory where your account can write.
 On Linux run ./start-portico.sh. On Windows run start-portico.cmd.
 Open http://127.0.0.1:32500/ in your browser.
+On first run, Portico prints a one-time setup code in its terminal/log and
+writes it to setup-code.txt in its data folder.
 
 The launcher finds the web interface and FFmpeg beside the server. Data uses
 ~/.local/share/portico on Linux, ~/Library/Application Support/Portico on macOS,

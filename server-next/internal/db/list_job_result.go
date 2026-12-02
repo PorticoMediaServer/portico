@@ -33,7 +33,7 @@ func (d *DB) ListJobResult(ctx context.Context, v Viewer, job Job) (ListJobResul
 		SELECT CAST(k.created_ref AS INTEGER) AS added,
 			CAST(substr(k.created_ref, instr(k.created_ref, ' ') + 1) AS INTEGER) AS already, 0 AS failed
 		FROM idempotency_keys k CROSS JOIN items i ON i.public_id = substr(k.key, @start)
-		WHERE k.user_id = @owner AND k.key GLOB @keys AND `+a.visible("i")+`
+		WHERE k.user_id = @owner AND k.profile_id = 0 AND k.key GLOB @keys AND `+a.visible("i")+`
 		UNION ALL
 		SELECT 0, 0, 1 FROM job_item_outcomes f CROSS JOIN items i ON i.id = f.item_id
 		WHERE f.job_id = @job AND f.code <> '' AND `+a.visible("i")+`)`,

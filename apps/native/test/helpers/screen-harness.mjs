@@ -35,6 +35,7 @@ import {railHoldHooks} from '../../src-next/kit/navigation/rail-hold-hooks.ts';
 
 import * as connectionRoutes from '../../../../packages/contracts/src/routes.ts';
 import * as hostedConnectionRoutes from '../../../../packages/contracts/src/hosted/routes.ts';
+import * as servicesConnectionRoutes from '../../../../packages/contracts/src/services/routes.ts';
 import * as routeIdentity from '../../../../packages/client-core/src/route-identity.ts';
 import * as installation from '../../../../packages/client-core/src/installation.ts';
 import * as serverApi from '../../../../packages/client-core/src/query/server-api.ts';
@@ -206,6 +207,7 @@ export async function screenModule(file, modules) {
       '../index.ts': {...core, ...(modules['../../../../packages/client-core/src'] ?? modules['../../../../packages/client-core/src/index.ts'])},
       '../../../contracts/src/routes.ts': modules['../../../../packages/contracts/src/routes'] ?? connectionRoutes,
       '../../../contracts/src/hosted/routes.ts': modules['../../../../packages/contracts/src/hosted/routes'] ?? hostedConnectionRoutes,
+      '../../../contracts/src/services/routes.ts': modules['../../../../packages/contracts/src/services/routes'] ?? servicesConnectionRoutes,
       '../route-identity.ts': routeIdentity, '../server-clock.ts': serverClock, './server-api.ts': serverApi, '../abort-lifetime.ts': abortLifetime,
       '../installation.ts': modules['../../../../packages/client-core/src/installation'] ?? installation,
     });

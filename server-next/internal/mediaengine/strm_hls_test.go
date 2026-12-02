@@ -57,6 +57,7 @@ func TestSTRMPlaylistPlaysThroughExistingSessionPath(t *testing.T) {
 	}))
 	defer outside.Close()
 	client := strm.New()
+	client.AllowLoopbackForTest()
 	h, d, _ := newHouseWithSTRM(t, ffmpeg, ffprobe, client)
 	root := t.TempDir()
 	os.WriteFile(filepath.Join(root, "Small Film (2020).strm"), []byte(outside.URL+"/master.m3u8?token=secret"), 0o600)

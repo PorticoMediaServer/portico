@@ -32,6 +32,15 @@ func (s *Server) ListeningOn(addr net.Addr) {
 		s.access.mu.Lock()
 		s.access.listener = &RemoteListenerFacts{Address: tcp.AddrPort().Addr().Unmap().String(), Port: tcp.Port}
 		s.access.mu.Unlock()
+		if s.webhooks != nil {
+			s.webhooks.ListensOn(tcp.Port)
+		}
+		if s.sources != nil {
+			s.sources.ListensOn(tcp.Port)
+		}
+		if s.strm != nil {
+			s.strm.ListensOn(tcp.Port)
+		}
 	}
 }
 

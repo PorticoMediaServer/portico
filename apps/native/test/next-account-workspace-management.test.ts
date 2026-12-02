@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {leavePorticoServer} from '../../../packages/client-core/src/portico-servers.ts';
 import {screenModule} from './helpers/screen-harness.mjs';
 
 async function fixture() {
   let active = true;
   let session = {account: {id: 'account'}, familyId: 'family', accessToken: 'fixture-token'};
   const listeners = new Set<() => void>(), calls: unknown[][] = [];
-  const ownerRow = {id: 'owned', name: 'Owned server', ownedByMe: true, role: 'owner'};
-  const memberRow = {id: 'joined', name: 'Joined server', ownedByMe: false, role: 'member', presence: {online: false, lastSeenAt: '2026-01-01T00:00:00Z'}};
+  const ownerRow = {id: 'owned', name: 'Owned server', baseUrl: 'https://a1.ns.portico.direct:32400', addresses: ['https://a1.ns.portico.direct:32400'], publicKey: 'k1', policyRevision: 0, ownedByMe: true, role: 'owner'};
+  const memberRow = {id: 'joined', name: 'Joined server', baseUrl: 'https://a2.ns.portico.direct:32400', addresses: ['https://a2.ns.portico.direct:32400'], publicKey: 'k2', policyRevision: 0, ownedByMe: false, role: 'member', presence: {online: false, lastSeenAt: '2026-01-01T00:00:00Z'}};
   // Portico Services' sign-ins of the account, as `porticoAccountSessions` gives them.
   const row = (id: string, current = false) => ({id, current, mode: 'native', status: 'active', createdAt: '2026-01-01T00:00:00Z', lastUsedAt: null, deviceName: null, platform: null, app: null});
   let listed: any[] = [row('this-sign-in', true), row('other-sign-in')], refusal: unknown, lost = false;
@@ -19,20 +20,21 @@ async function fixture() {
   const {NativeAccountWorkspace} = await screenModule(new URL('../src-next/platform/account-workspace.ts', import.meta.url), {
     react: {default: {}},
     '../../../../packages/client-core/src': {parseServerPresence: (value: unknown) => value,
-      HttpLocalApi: class {async request(path: string, method: string) {calls.push(['http', path, method]); if (path === 'servers_list') return {items: [ownerRow, memberRow]}; return {};}}},
-    '../../../../packages/client-core/src/portico-services-native': {porticoAccountSessions: (token: string, origin: string) => ({
+      HttpLocalApi: class {async request(path: string, method: string, body?: unknown) {calls.push(['http', path, method, body]); return {};}}},
+    '../../../../packages/client-core/src/portico-services-native': {porticoApiError: (error: unknown) => error, porticoAccountSessions: (token: string, origin: string) => ({
       list: async () => {calls.push(['list', token, origin]); return listed;},
       end: async (id: string) => {calls.push(['end', id]); if (!refusal || lost) listed = listed.filter(value => value.id !== id); if (refusal) throw refusal;},
       endOthers: async () => {calls.push(['end-others']); if (!refusal || lost) listed = listed.filter(value => value.current); if (refusal) throw refusal;},
     })},
-    '../../../../packages/client-core/src/account-notifications': {AccountNotificationsClient: class {}},
+    '../../../../packages/client-core/src/portico-server-list': {readPorticoServerList: async (origin: string, token: string, accountId: string) => {
+      calls.push(['servers', origin, token, accountId]);
+      return {items: [ownerRow, memberRow], version: 3, listToken: 'lt_1'};
+    }},
+    '../../../../packages/client-core/src/account-notifications': {},
     '../../../../packages/client-core/src/hosted-security': {parseSecurityState: (value: unknown) => value},
     '../../../../packages/client-core/src/presentation/errors': {presentError: (error: Error) => ({body: error.message})},
-    '../../../../packages/contracts/src/hosted/routes': {routePath: (id: string) => id},
-    '../../../../packages/client-core/src/portico-servers': {leavePorticoServer: async (api: any, origin: string, id: string, signal: AbortSignal) => {
-      calls.push(['leave', origin, id]); await api.request(`server/${id}/leave`, 'POST', {}, signal);
-    }},
-    './account-authority': {hostedUrl: 'https://accounts.example.invalid'}, './server-connections': {nativeNetworkFetch: () => {throw new Error('unexpected transport');}},
+    '../../../../packages/client-core/src/portico-servers': {leavePorticoServer},
+    './account-authority': {hostedUrl: 'https://accounts.example.invalid'}, './server-connections': {nativeNetworkFetch: () => {throw new Error('unexpected transport');}, nativeRouteCrypto: {}},
     './account-work': {accountExpectation: (value: typeof session) => ({accountId: value.account.id, familyId: value.familyId}),
       nativeAccountRead: (...args: Parameters<typeof guard>) => {calls.push(['read']); return guard(...args);},
       nativeAccountWork: (...args: Parameters<typeof guard>) => {calls.push(['command']); return guard(...args);}},
@@ -43,18 +45,22 @@ async function fixture() {
     replace: () => {session = {...session, familyId: 'replacement'}; listeners.forEach(listener => listener());}, retire: () => {active = false;}};
 }
 
-test('workspace Servers stays in the workspace and admits Leave only for a current non-owner row', async () => {
+test('workspace Servers stays in the workspace, uses signed hosted-next list, and admits Leave via DELETE /v1/servers/{id}/membership', async () => {
   const f = await fixture(); await f.service.open('servers');
   const state = f.service.getSnapshot(); assert.equal(state.page, 'servers'); assert.equal(state.phase, 'ready');
+  assert.deepEqual(f.calls.find(value => value[0] === 'servers'), ['servers', 'https://accounts.example.invalid', 'fixture-token', 'account']);
   assert.equal(state.servers[1].presence.lastSeenAt, '2026-01-01T00:00:00Z');
   await assert.rejects(f.service.leaveServer(state.servers[0]), /changed/);
   await assert.rejects(f.service.leaveServer({...state.servers[1]}), /changed/, 'a copied/stale row is not an opening witness');
-  assert.equal(f.calls.filter(value => value[0] === 'leave').length, 0);
+  assert.equal(f.calls.filter(value => value[0] === 'http').length, 0);
   await f.service.leaveServer(state.servers[1]);
-  assert.deepEqual(f.calls.find(value => value[0] === 'leave'), ['leave', 'https://accounts.example.invalid', 'joined']);
+  assert.deepEqual(f.calls.find(value => value[0] === 'http'), ['http', '/v1/servers/joined/membership', 'DELETE', undefined]);
   assert.deepEqual(f.service.getSnapshot().servers.map((row: any) => row.id), ['owned']);
   assert.equal(f.calls.filter(value => value[0] === 'command').length, 1);
   await assert.rejects(f.service.leaveServer(state.servers[1]), /changed/);
+  await f.service.open('notifications');
+  assert.equal(f.service.getSnapshot().phase, 'ready');
+  assert.deepEqual(f.service.getSnapshot().notifications, []);
   f.service.dispose();
 });
 

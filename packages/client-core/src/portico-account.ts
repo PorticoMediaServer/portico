@@ -26,7 +26,7 @@ export type Account = Readonly<{
 }>;
 export type SignedInDevice = Readonly<{id: string; name: string; kind: string; createdAt: string; lastUsedAt: string; current: boolean}>;
 export type ApprovalPurpose = 'setup' | 'switch' | 'change_owner';
-export type Approval = Readonly<{id: string; serverId: string; serverName: string; purpose: ApprovalPurpose; state?: 'waiting' | 'approved' | 'declined'}>;
+export type Approval = Readonly<{id: string; serverId: string; serverName: string; purpose: ApprovalPurpose; state?: 'waiting' | 'approved' | 'declined'; code?: string}>;
 export type ApprovalDecision = Readonly<{state: 'approved' | 'declined'; returnUrl: string; approval?: string}>;
 export type ListedServer = Readonly<{serverId: string; name: string; role: string; owner: boolean}>;
 export type ProviderCompletion = Readonly<{tokens?: Tokens; twoStep?: {challengeId: string}; connected?: Provider; created?: boolean}>;
@@ -158,11 +158,11 @@ export function porticoAccount(held: HeldSignIn, origin = '', {cookie = false, f
     startPINProvider: (provider: Provider, secretHash: string, pin: {serverId: string; challenge: string}, signal?: AbortSignal) =>
       person<{id: string; authorizeUrl: string}>('providerStart', {}, {provider, secretHash, pin}, {signal}),
     completePINProvider: (id: string, code: string, secret: string, twoStepCode: string, signal?: AbortSignal) =>
-      anyone<{identity: unknown}>('providerComplete', {}, {id, code, secret, ...(twoStepCode ? {twoStepCode} : {})}, {signal}),
+      anyone<{identity: unknown}>('providerComplete', {}, {id, code, secret, ...(twoStepCode ? {twoStepCode} : {})}, {create: true, signal}),
     startPINApple: (pin: {serverId: string; challenge: string}, signal?: AbortSignal) =>
       person<{id: string; nonce: string}>('providerStart', {}, {provider: 'apple', kind: 'app', pin}, {signal}),
     completePINApple: (id: string, identityToken: string, twoStepCode: string, signal?: AbortSignal) =>
-      anyone<{identity: unknown}>('providerApple', {}, {id, identityToken, ...(twoStepCode ? {twoStepCode} : {})}, {signal}),
+      anyone<{identity: unknown}>('providerApple', {}, {id, identityToken, ...(twoStepCode ? {twoStepCode} : {})}, {create: true, signal}),
     /** For an app's own sign-in store, which renews and ends the sign-ins it keeps itself. */
     renewWith: (refreshToken: string, signal?: AbortSignal) => anyone<Tokens>('refresh', {}, {refreshToken}, {signal}),
     endWith: (accessToken: string, signal?: AbortSignal) => anyone<void>('signOut', {}, undefined, {token: accessToken, signal}),

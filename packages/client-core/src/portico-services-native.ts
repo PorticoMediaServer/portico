@@ -195,12 +195,13 @@ export function readPorticoAccount(accessToken: string, origin: string, fetcher:
   return refused(porticoAccount(heldFor(accessToken), origin, {fetcher}).account(signal));
 }
 
-/** Delete only after the password and, when enabled, the two-step code typed for this action. */
+/** Delete the Portico Account: sends the typed password (when present) and two-step code (when
+ * enabled). Passwordless Google/Apple accounts omit `currentPassword` and rely on Services'
+ * recent-sign-in proof (<10m); Services refuses with `sign_in_again` if the sign-in is stale. */
 export async function deletePorticoAccount(accessToken: string, origin: string, fetcher: typeof fetch,
   password: string, twoStepCode: string, signal: AbortSignal): Promise<void> {
-  if (!password) throw new ApiError(422, 'invalid_password', 'portico_services_password_required');
   const account = porticoAccount(heldFor(accessToken), origin, {fetcher: (url, init) => fetcher(url, {...init, signal})});
-  await refused(account.deleteAccount({currentPassword: password, twoStepCode}));
+  await refused(account.deleteAccount({...(password ? {currentPassword: password} : {}), ...(twoStepCode ? {twoStepCode} : {})}));
 }
 
 /** An address change uses inline proof, then the code emailed to that new address. */

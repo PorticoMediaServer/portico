@@ -2,19 +2,37 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {TVConsentApprover, type TVConsentAuthority} from '../src/tv-consent.ts';
 const localPreview = () => ({device: {name: 'Living room', platform: 'tv', appVersion: '1'}, expiresAt: new Date(Date.now() + 60000).toISOString()});
-const preview = () => ({requestId: 'request', userCode: '2345-ABCD', deviceName: 'Living room', platform: 'tv', appVersion: '1', expiresAt: new Date(Date.now() + 60000).toISOString()});
+const porticoPreview = () => ({id: 'tvc_1', device: {name: 'Living room', kind: 'Apple TV'}, expiresAt: new Date(Date.now() + 60000).toISOString()});
 test('one generated review/decision path per kind, on captured account service only', async () => {
   for (const kind of ['local', 'portico'] as const) {
     const authority = {kind, origin: 'https://' + kind + '.test', accountId: 'member', sessionFamilyId: 'family', ...(kind === 'local' ? {serverId: 'server'} : {})};
     const calls: unknown[][] = [];
-    const approver = new TVConsentApprover({baseUrl: authority.origin, request: async <T>(...args: unknown[]) => {calls.push(args); return (calls.length === 1 ? kind === 'local' ? localPreview() : preview() : undefined) as T;}}, authority, () => authority);
+    const approver = new TVConsentApprover({baseUrl: authority.origin, request: async <T>(...args: unknown[]) => {calls.push(args); return (calls.length === 1 ? kind === 'local' ? localPreview() : porticoPreview() : undefined) as T;}}, authority, () => authority);
     const reviewed = await approver.review('2345abcd'); await approver.decide(reviewed, 'approve');
-    assert.equal(calls[0][0], kind === 'local' ? '/v1/auth/codes/2345-ABCD' : '/v1/device-authorizations/review');
+    assert.equal(calls[0][0], kind === 'local' ? '/v1/auth/codes/2345-ABCD' : '/v1/tv-codes/lookup');
     assert.equal(calls[0][1], kind === 'local' ? 'GET' : 'POST');
-    assert.equal(calls[1][0], kind === 'local' ? '/v1/auth/codes/2345-ABCD/approve' : '/v1/device-authorizations/decision');
-    assert.deepEqual(calls[1][2], kind === 'local' ? {deny: false} : {requestId: 'request', userCode: '2345-ABCD', decision: 'approve'});
+    if (kind === 'portico') assert.deepEqual(calls[0][2], {code: '2345-ABCD'});
+    assert.equal(calls[1][0], kind === 'local' ? '/v1/auth/codes/2345-ABCD/approve' : '/v1/tv-codes/tvc_1/decision');
+    assert.deepEqual(calls[1][2], kind === 'local' ? {deny: false} : {approve: true});
     await assert.rejects(approver.decide(reviewed, 'approve'), {code: 'consent_retired'}); approver.dispose();
   }
+});
+test('portico TV consent handles deny and optional device fields cleanly', async () => {
+  const authority: TVConsentAuthority = {kind: 'portico', origin: 'https://portico.test', accountId: 'member', sessionFamilyId: 'family'};
+  const calls: unknown[][] = [];
+  const approver = new TVConsentApprover({baseUrl: authority.origin, request: async <T>(...args: unknown[]) => {
+    calls.push(args);
+    return (calls.length === 1 ? {id: 'tvc_2', device: {name: '', kind: ''}, expiresAt: new Date(Date.now() + 60000).toISOString()} : {state: 'denied'}) as T;
+  }}, authority, () => authority);
+  const reviewed = await approver.review('2345-ABCD');
+  assert.equal(reviewed.requestId, 'tvc_2');
+  assert.equal(reviewed.deviceName, 'TV');
+  assert.equal(reviewed.platform, '');
+  assert.equal(reviewed.appVersion, '');
+  await approver.decide(reviewed, 'deny');
+  assert.equal(calls[1][0], '/v1/tv-codes/tvc_2/decision');
+  assert.deepEqual(calls[1][2], {approve: false});
+  approver.dispose();
 });
 test('account/family/server retirement, forged preview, cancellation and expired review never approve', async () => {
   const authority: TVConsentAuthority = {kind: 'local', origin: 'http://server.test', serverId: 'server', accountId: 'account', sessionFamilyId: 'family'};

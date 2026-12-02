@@ -126,10 +126,12 @@ func accessChanged(tx *sql.Tx, now time.Time, where string, args ...any) error {
 
 // NewProfile is a profile to add to an account.
 type NewProfile struct {
-	UserID  int64
-	Name    string
-	Color   string
-	PINHash string
+	UserID         int64
+	ActorUserID    int64
+	ActorProfileID int64
+	Name           string
+	Color          string
+	PINHash        string
 	// IdempotencyKey and RequestHash make a repeated request return the profile it made the first time.
 	IdempotencyKey string
 	RequestHash    string
@@ -146,8 +148,12 @@ func (e *ProfileLimitError) Unwrap() error { return ErrProfileLimit }
 // an admin has lowered the account's number. Lowering it never removes a profile.
 func (d *DB) CreateProfile(ctx context.Context, n NewProfile) (Profile, error) {
 	var out Profile
+	actorUserID := n.ActorUserID
+	if actorUserID == 0 {
+		actorUserID = n.UserID
+	}
 	err := d.write(ctx, User, func(tx *sql.Tx) error {
-		ref, err := createdBefore(tx, n.UserID, n.IdempotencyKey, n.RequestHash)
+		ref, err := createdBefore(tx, actorUserID, n.ActorProfileID, n.IdempotencyKey, n.RequestHash)
 		if err != nil {
 			return err
 		}
@@ -189,7 +195,7 @@ func (d *DB) CreateProfile(ctx context.Context, n NewProfile) (Profile, error) {
 		if err != nil {
 			return err
 		}
-		return rememberCreated(tx, n.UserID, n.IdempotencyKey, n.RequestHash, out.PublicID, n.Now)
+		return rememberCreated(tx, actorUserID, n.ActorProfileID, n.IdempotencyKey, n.RequestHash, out.PublicID, n.Now)
 	})
 	return out, err
 }
@@ -283,6 +289,9 @@ func (d *DB) DeleteProfile(ctx context.Context, userID int64, publicID string, n
 		}
 		// The profile's bookings pass to the next person who asked, exactly as a cancel does.
 		if err := letGoOfBookings(tx, p.ID, now); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM idempotency_keys WHERE user_id = ? AND profile_id = ?`, userID, p.ID); err != nil {
 			return err
 		}
 		_, err = tx.Exec(`DELETE FROM profiles WHERE id = ?`, p.ID)

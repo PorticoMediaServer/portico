@@ -144,8 +144,9 @@ func (s *Server) createWebhook(r *http.Request, req WebhookCreate) (WebhookSecre
 	}
 	id := db.NewID("whk")
 	_, sealed := s.webhooks.NewSecret(id)
-	w, err := s.db.CreateWebhook(r.Context(), db.NewWebhook{ActorID: CallerFrom(r.Context()).UserID, PublicID: id, Name: req.Name, URL: req.URL,
-		Events: req.Events, Secret: sealed, IdempotencyKey: key, RequestHash: requestHash(req), Now: s.now()})
+	caller := CallerFrom(r.Context())
+	w, err := s.db.CreateWebhook(r.Context(), db.NewWebhook{ActorID: caller.UserID, ActorProfileID: caller.ProfileID, PublicID: id, Name: req.Name, URL: req.URL,
+		Events: req.Events, Secret: sealed, IdempotencyKey: key, RequestHash: requestHashFor(r, req), Now: s.now()})
 	switch {
 	case errors.Is(err, db.ErrWebhookLimit):
 		return WebhookSecret{}, ErrConflict("webhook_limit", "There are 20 webhooks already. Delete one first.")

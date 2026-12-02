@@ -11,17 +11,22 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/artwork"
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
+	"github.com/PorticoMediaServer/portico/server-next/internal/dialguard"
 	"github.com/PorticoMediaServer/portico/server-next/internal/secrets"
 	"github.com/PorticoMediaServer/portico/server-next/internal/settings"
 )
@@ -79,13 +84,15 @@ type Service struct {
 	db       *db.DB
 	log      *slog.Logger
 	now      func() time.Time
-	dir      string // where uploaded playlists and guides are kept
-	client   *http.Client
-	box      *secrets.Box
-	wake     chan struct{}
-	mu       sync.Mutex
-	tried    map[int64]time.Time // when each source was last tried, so a failing one waits
-	running  map[int64]chan struct{}
+	dir           string // where uploaded playlists and guides are kept
+	client        *http.Client
+	guard         dialguard.Guard
+	allowLoopback atomic.Bool
+	box           *secrets.Box
+	wake          chan struct{}
+	mu            sync.Mutex
+	tried         map[int64]time.Time // when each source was last tried, so a failing one waits
+	running       map[int64]chan struct{}
 
 	logoFailures map[string]map[string]time.Time // source public id -> URL -> last failure; memory only
 }
@@ -97,20 +104,48 @@ func New(d *db.DB, log *slog.Logger, now func() time.Time, dataDir string) (*Ser
 	if err != nil {
 		return nil, err
 	}
-	return &Service{pictures: artwork.New(dataDir), db: d, log: log, now: now, dir: filepath.Join(dataDir, "live"), client: newClient(10 * time.Minute), box: box,
-		wake: make(chan struct{}, 1), tried: map[int64]time.Time{}, running: map[int64]chan struct{}{}}, nil
+	s := &Service{pictures: artwork.New(dataDir), db: d, log: log, now: now, dir: filepath.Join(dataDir, "live"), box: box,
+		wake: make(chan struct{}, 1), tried: map[int64]time.Time{}, running: map[int64]chan struct{}{}}
+	s.client = newClient(10*time.Minute, s.control)
+	return s, nil
+}
+
+// ListensOn records the port Portico itself serves on so Live TV source fetches cannot call
+// Portico's own API.
+func (s *Service) ListensOn(port int) { s.guard.ListensOn(port) }
+
+// AllowLoopbackForTest permits loopback destinations for local httptest-based tests while
+// still blocking link-local, unspecified, multicast, and self-port addresses.
+func (s *Service) AllowLoopbackForTest() { s.allowLoopback.Store(true) }
+
+func (s *Service) control(network, address string, c syscall.RawConn) error {
+	if s.allowLoopback.Load() {
+		if ap, err := netip.ParseAddrPort(address); err == nil && ap.Addr().Unmap().IsLoopback() {
+			return nil
+		}
+	}
+	return s.guard.Control(network, address, c)
 }
 
 // Client is the HTTP client sources are read with; tuners read streams with it too.
 func (s *Service) Client() *http.Client { return s.client }
+
+// StreamClient returns a stream HTTP client protected by this service's dial guard.
+func (s *Service) StreamClient() *http.Client { return streamClientWith(s.control) }
 
 // SetClient replaces the HTTP client, for tests that answer from fake servers.
 func (s *Service) SetClient(c *http.Client) { s.client = c }
 
 // newClient reads what sources send. A redirect may not leave http and https, nor go from
 // https to plain http, where an address carrying a sign-in would travel in clear.
-func newClient(timeout time.Duration) *http.Client {
-	return &http.Client{Timeout: timeout, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+// Every TCP dial passes through control (dialguard), blocking loopback, link-local,
+// unspecified, multicast, and Portico's own port while permitting RFC1918 LAN devices.
+func newClient(timeout time.Duration, control func(network, address string, c syscall.RawConn) error) *http.Client {
+	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second, Control: control}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	transport.DialContext = dialer.DialContext
+	return &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: func(r *http.Request, via []*http.Request) error {
 		switch {
 		case len(via) >= 5:
 			return errors.New("too many redirects")

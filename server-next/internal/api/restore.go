@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
-	"runtime"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/backup"
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
@@ -59,9 +58,9 @@ type Restart struct {
 	Restarting bool `json:"restarting"`
 }
 
-// canRestart says the server can start itself again: it replaces its own process, which
-// Windows cannot do.
-var canRestart = runtime.GOOS != "windows"
+// canRestart says the server can start itself again: in-place exec on Unix, or a detached
+// self-relaunch helper waiting on parent exit on Windows.
+var canRestart = true
 
 // RestartRequested is closed when the owner asks for a restart. The server stops cleanly and
 // starts itself again.

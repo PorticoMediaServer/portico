@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/auth"
@@ -190,11 +191,17 @@ func (s *Server) createProfile(r *http.Request, req ProfileCreate) (Profile, err
 	if err := checkProfileFields(&req.Name, color, &req.PIN); err != nil {
 		return Profile{}, err
 	}
-	key := r.Header.Get("Idempotency-Key")
-	if len(key) > 128 {
-		return Profile{}, ErrInvalid("The Idempotency-Key is at most 128 characters.")
+	key, err := idempotencyKey(r)
+	if err != nil {
+		return Profile{}, err
 	}
-	n := db.NewProfile{UserID: userID, Name: req.Name, Color: req.Color, IdempotencyKey: key, RequestHash: requestHash(req), Now: s.now()}
+	caller := CallerFrom(ctx)
+	hash := requestHashFor(r, struct {
+		TargetUserID int64 `json:"targetUserId"`
+		ProfileCreate
+	}{userID, req})
+	n := db.NewProfile{UserID: userID, ActorUserID: caller.UserID, ActorProfileID: caller.ProfileID,
+		Name: req.Name, Color: req.Color, IdempotencyKey: key, RequestHash: hash, Now: s.now()}
 	if req.PIN != "" {
 		if n.PINHash, err = s.passwords.HashPIN(ctx, req.PIN); err != nil {
 			return Profile{}, err
@@ -210,6 +217,10 @@ func (s *Server) createProfile(r *http.Request, req ProfileCreate) (Profile, err
 	return profileOut(p), err
 }
 
+// reservedIdempotencyPrefixes are key namespaces kept for internal server replay rows
+// so external Idempotency-Key headers cannot collide with them.
+var reservedIdempotencyPrefixes = []string{"list-view:", "segment:", "internal:"}
+
 // requestHash identifies a request body, so an Idempotency-Key cannot be reused for a different one.
 func requestHash(req any) string {
 	raw, _ := json.Marshal(req)
@@ -217,11 +228,42 @@ func requestHash(req any) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// idempotencyKey reads the Idempotency-Key a creating request may carry.
+// requestHashFor identifies a keyed request by its HTTP method, concrete URL path and
+// query, and request body, so reusing an Idempotency-Key across different routes or {id}
+// targets fails with idempotency_key_reused instead of replaying the wrong resource.
+func requestHashFor(r *http.Request, req any) string {
+	return requestHash(struct {
+		Method string `json:"method"`
+		Path   string `json:"path"`
+		Query  string `json:"query,omitempty"`
+		Body   any    `json:"body,omitempty"`
+	}{
+		Method: r.Method,
+		Path:   r.URL.Path,
+		Query:  r.URL.Query().Encode(),
+		Body:   req,
+	})
+}
+
+// idempotencyKey reads and validates the Idempotency-Key a creating request may carry.
 func idempotencyKey(r *http.Request) (string, error) {
 	key := r.Header.Get("Idempotency-Key")
+	if key == "" {
+		return "", nil
+	}
 	if len(key) > 128 {
 		return "", ErrInvalid("The Idempotency-Key is at most 128 characters.")
+	}
+	for i := 0; i < len(key); i++ {
+		if key[i] < 0x21 || key[i] > 0x7e {
+			return "", ErrInvalid("The Idempotency-Key uses only visible ASCII characters without spaces.")
+		}
+	}
+	lower := strings.ToLower(key)
+	for _, prefix := range reservedIdempotencyPrefixes {
+		if strings.HasPrefix(lower, prefix) {
+			return "", ErrInvalid("This Idempotency-Key prefix is reserved.")
+		}
 	}
 	return key, nil
 }

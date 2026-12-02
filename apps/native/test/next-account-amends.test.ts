@@ -115,34 +115,19 @@ test('deletion asks for the password (and a code when two-step is on) typed for 
   assert.equal(byTestID('account-security-delete-confirm').props.children, defaultI18n.t('web.deleteAccount.confirmAction'));
 });
 
-test('the shared sheet keeps provider password input through factor verification and refreshes on Done', async context => {
-  let state: any = {kind: 'password', step: 'form', busy: false}, tree: any, finished = 0;
-  const listeners = new Set<() => void>(), calls: any[] = [];
-  const publish = (value: any) => {state = value; for (const listener of [...listeners]) listener();};
-  const source = {
-    current: () => true, getSnapshot: () => state,
-    subscribe: (listener: () => void) => {listeners.add(listener); return () => listeners.delete(listener);},
-    close: () => publish({step: 'form', busy: false}),
-    confirmWithProvider: async (...input: any[]) => {calls.push(['provider', ...input]); publish({kind: 'password', step: 'factor', busy: false, locked: true});},
-    submit: async (input: any) => {calls.push(['submit', input]); publish({kind: 'password', step: 'done', busy: false});},
-  };
-  const {AccountSecuritySheet} = await securityModule({presentError: () => {throw new Error('unexpected presentation');}}, {type: {body: {}}, colors: {text: '#fff'}});
-  const security = {hasPassword: false, mfaEnabled: true, providers: [{id: 'google-link', provider: 'google'}]};
-  const host = createFabricHookHost(() => {tree = AccountSecuritySheet({security, source, onFinished: () => {finished++;}});});
-  context.after(() => host.unmount()); await act(() => host.mount());
-  const provider = () => nodes(tree).find(node => node.props.testID === 'account-security-provider-google');
-  assert.equal(provider().props.disabled, true);
-  const field = (key: any) => nodes(tree).find(node => node.type === 'TextField' && node.props.label === defaultI18n.t(key));
-  await act(() => field('accounts.recovery.newPassword').props.onChangeText('new-password-fixture'));
-  await act(() => provider().props.onPress());
-  assert.deepEqual(calls, [['provider', 'google-link', {newPassword: 'new-password-fixture', email: ''}]]);
-  assert.equal(provider(), undefined);
-  const submit = () => nodes(tree.props.footer).find(node => node.type === 'Button');
-  assert.equal(submit().props.disabled, true);
-  await act(() => field('web.reset.factor').props.onChangeText('fixture-factor'));
-  assert.equal(submit().props.disabled, false); await act(() => submit().props.onPress());
-  assert.deepEqual(calls[1], ['submit', {password: '', factor: '', newPassword: 'new-password-fixture', email: '', code: 'fixture-factor'}]);
-  await act(() => submit().props.onPress()); assert.equal(finished, 1); assert.equal(tree.props.open, false);
+test('passwordless (Google/Apple) accounts can delete without a password using hosted-next recent sign-in proof', async context => {
+  const f = await securityFixture(context, {hasPassword: false, mfaEnabled: false, providers: [{id: 'google', provider: 'google'}], recoveryCodesRemaining: 0});
+  await f.recover();
+  const deleteButton = nodes(f.tree()).find(node => node.props.testID === 'account-security-delete');
+  assert.equal(deleteButton.props.disabled, false, 'App Store 5.1.1(v): passwordless accounts must not be blocked from deletion');
+  await f.state({kind: 'delete', step: 'form', busy: false});
+  const sheet = () => nodes(f.tree()).find(node => node.props.testID === 'account-security-sheet');
+  const byTestID = (id: string) => nodes(sheet()).concat(nodes(sheet().props.footer)).find(node => node.props.testID === id);
+  assert.equal(byTestID('account-security-delete-password'), undefined, 'no password field for a passwordless account');
+  assert.ok(words(sheet()).includes(defaultI18n.t('next.account.proof.noPassword')));
+  assert.equal(byTestID('account-security-delete-next').props.disabled, false);
+  await act(() => byTestID('account-security-delete-next').props.onPress());
+  assert.equal(byTestID('account-security-delete-confirm').props.disabled, false);
 });
 
 // Justin, 1 Nov: a Google- or Apple-only Portico Account never sees Set a password. Its Password row

@@ -42,9 +42,7 @@ export function AccountSecurityPage({workspace, security}: {workspace: NativeAcc
     </SecurityGroup>
     <SecurityStack after>
       <SecurityText>{t('web.deleteAccount.title')}</SecurityText>
-      {/* Deletion needs the password typed for it (#3392): an account without one sets it first. */}
-      {!security.hasPassword && <SecurityText secondary>{t('account.security.appUnavailable')}</SecurityText>}
-      <SecurityDangerButton testID="account-security-delete" variant="glass" disabled={!source || !security.hasPassword} onPress={() => page.open('delete')}>{t('web.deleteAccount.action')}</SecurityDangerButton>
+      <SecurityDangerButton testID="account-security-delete" variant="glass" disabled={!source} onPress={() => page.open('delete')}>{t('web.deleteAccount.action')}</SecurityDangerButton>
     </SecurityStack>
     <AccountSecuritySheet security={security} source={source} onFinished={page.finished}/>
     <PasswordResetSheet source={source} open={page.resetAsk} onClose={page.closeReset} onFinished={page.finished}/>
@@ -73,7 +71,7 @@ export function AccountSecuritySheet({security, source, onFinished}: {security: 
   return (
     <BottomSheet testID="account-security-sheet" open={!!state.kind} onOpenChange={value => {if (!value) sheet.close();}} title={sheet.title ? t(sheet.title) : ''}
       footer={<SecurityFooter>
-        {sheet.complete ? <Button onPress={sheet.close}>{t('action.done')}</Button> : sheet.providerForm ? null
+        {sheet.complete ? <Button onPress={sheet.close}>{t('action.done')}</Button>
           // Deleting can't be undone: the destructive button, never the default, and only it sends the command.
           : sheet.deleting && sheet.finalDelete ? <SecurityDangerButton testID="account-security-delete-confirm" loading={state.busy} variant="glass"
             disabled={sheet.submitDisabled} onPress={sheet.deleteAccount}>{t('web.deleteAccount.confirmAction')}</SecurityDangerButton>
@@ -85,24 +83,14 @@ export function AccountSecuritySheet({security, source, onFinished}: {security: 
       </SecurityFooter>}>
       <SecurityStack>
         {state.failure && <FormError placement="inline">{state.failure}</FormError>}
-        {sheet.providerForm && <>
-          {state.kind === 'password' && <SecurityText secondary>{t('web.hostedSecurity.othersSignedOut')}</SecurityText>}
-          {state.kind === 'email' && <SecurityText secondary>{t('services.security.emailPending')}</SecurityText>}
-          {state.kind === 'mfa-off' && <SecurityText secondary>{t('services.security.disableBody')}</SecurityText>}
-          {state.kind === 'codes' && <SecurityText secondary>{t('web.hostedSecurity.recoveryCodesHelp')}</SecurityText>}
-          {state.kind === 'password' && <TextField label={t('accounts.recovery.newPassword')} value={sheet.newPassword} onChangeText={sheet.setNewPassword} secureTextEntry editable={sheet.editable} autoComplete="new-password" textContentType="newPassword"/>}
-          {state.kind === 'password' && <PasswordStrengthMeter password={sheet.newPassword}/>}
-          {state.kind === 'email' && <TextField label={t('web.hostedSecurity.newEmail')} value={sheet.email} onChangeText={sheet.setEmail} editable={sheet.editable} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" autoComplete="email" textContentType="emailAddress"/>}
-          {security.providers.map(link => <Button key={link.id} testID={`account-security-provider-${link.provider}`} variant="glass" disabled={state.busy || !sheet.providerInput}
-            onPress={() => sheet.confirmWithProvider(link.id)}>
-            {t(link.provider === 'apple' ? 'services.provider.apple' : 'services.provider.google')}</Button>)}
-        </>}
         {state.step === 'factor' && <TextField label={t('web.reset.factor')} value={sheet.code} onChangeText={sheet.setCode} editable={!state.busy} autoCapitalize="none" autoCorrect={false} autoComplete="one-time-code" textContentType="oneTimeCode"/>}
-        {sheet.credentials && security.hasPassword && <>
+        {sheet.credentials && <>
           {state.kind === 'password' && <SecurityText secondary>{t('web.hostedSecurity.othersSignedOut')}</SecurityText>}
           {state.kind === 'mfa-off' && <SecurityText secondary>{t('web.hostedSecurity.passwordAlone')}</SecurityText>}
           {state.kind === 'codes' && <SecurityText secondary>{t('web.hostedSecurity.recoveryCodesHelp')}</SecurityText>}
-          <TextField label={t('account.currentPassword')} value={sheet.password} onChangeText={sheet.setPassword} secureTextEntry editable={sheet.editable} autoComplete="current-password" textContentType="password"/>
+          {security.hasPassword
+            ? <TextField label={t('account.currentPassword')} value={sheet.password} onChangeText={sheet.setPassword} secureTextEntry editable={sheet.editable} autoComplete="current-password" textContentType="password"/>
+            : <SecurityText secondary>{t('next.account.proof.noPassword')}</SecurityText>}
           {state.kind === 'password' && <TextField label={t('accounts.recovery.newPassword')} value={sheet.newPassword} onChangeText={sheet.setNewPassword} secureTextEntry editable={sheet.editable} autoComplete="new-password" textContentType="newPassword"/>}
           {state.kind === 'password' && <PasswordStrengthMeter password={sheet.newPassword}/>}
           {state.kind === 'email' && <TextField label={t('web.hostedSecurity.newEmail')} value={sheet.email} onChangeText={sheet.setEmail} editable={sheet.editable} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" autoComplete="email" textContentType="emailAddress"/>}
@@ -121,7 +109,9 @@ export function AccountSecuritySheet({security, source, onFinished}: {security: 
         </>}
         {sheet.deleting && !sheet.finalDelete && <>
           <SecurityText secondary>{t('account.delete.consequence')}</SecurityText>
-          <TextField testID="account-security-delete-password" label={t('account.currentPassword')} value={sheet.password} onChangeText={sheet.setPassword} secureTextEntry editable={!state.busy} autoComplete="current-password" textContentType="password"/>
+          {security.hasPassword
+            ? <TextField testID="account-security-delete-password" label={t('account.currentPassword')} value={sheet.password} onChangeText={sheet.setPassword} secureTextEntry editable={!state.busy} autoComplete="current-password" textContentType="password"/>
+            : <SecurityText secondary>{t('next.account.proof.noPassword')}</SecurityText>}
           {security.mfaEnabled && <TextField testID="account-security-delete-code" label={t('web.reset.factor')} value={sheet.factor} onChangeText={sheet.setFactor} editable={!state.busy} autoCapitalize="none" autoCorrect={false} autoComplete="one-time-code" textContentType="oneTimeCode"/>}
         </>}
         {sheet.deleting && sheet.finalDelete && <>

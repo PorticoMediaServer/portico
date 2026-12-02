@@ -846,6 +846,7 @@ export type HostedServer = {
   id: string;
   name: string;
   baseUrl: string;
+  addresses?: readonly string[];
   publicKey: string;
   policyRevision: number;
   presence?: ServerPresence;

@@ -109,6 +109,7 @@ func fakeProvider(t *testing.T, now time.Time) *httptest.Server {
 
 func addSource(t *testing.T, s *Server, owner string, save LiveSourceSave) LiveSource {
 	t.Helper()
+	s.sources.AllowLoopbackForTest()
 	var src LiveSource
 	if w := call(t, s, "POST", "/v1/admin/live/sources", owner, save, &src); w.Code != 201 {
 		t.Fatalf("adding a source answered %d: %s", w.Code, w.Body)
@@ -125,6 +126,7 @@ func addSource(t *testing.T, s *Server, owner string, save LiveSourceSave) LiveS
 // survive the next refresh.
 func TestAPlaylistAndItsGuideComeIn(t *testing.T) {
 	s, owner, members := seededWith(t, 50, 4)
+	s.sources.AllowLoopbackForTest()
 	everything, thirteen := members[0], members[3]
 	fake := fakeProvider(t, s.now())
 

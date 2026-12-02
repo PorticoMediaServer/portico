@@ -325,8 +325,12 @@ func (s *Server) askDownload(r *http.Request, req DownloadAsk) (Download, error)
 	case req.VersionID != "" && req.ListID != "":
 		return Download{}, ErrField("versionId", "A version is chosen for one title.")
 	}
+	hash := requestHashFor(r, struct {
+		DeviceID int64 `json:"deviceId"`
+		DownloadAsk
+	}{device.ID, req})
 	dl, created, err := s.downloads.Create(r.Context(), downloads.Ask{Viewer: v, DeviceID: device.ID, Item: req.ItemID, List: req.ListID,
-		Version: req.VersionID, Quality: req.Quality, Selection: req.Selection, KeepNext: req.KeepNext, Key: key, Hash: requestHash(req)})
+		Version: req.VersionID, Quality: req.Quality, Selection: req.Selection, KeepNext: req.KeepNext, Key: key, Hash: hash})
 	if err != nil {
 		return Download{}, downloadError(err)
 	}
@@ -839,6 +843,12 @@ func extensionOf(name string) string {
 // serveDownload answers a download's media address: the bytes of one file, by range, so a
 // transfer carries on where it stopped. With ?save=1 a browser saves it as a file.
 func (s *Server) serveDownload(w http.ResponseWriter, r *http.Request, grant, file string) {
+	if userID := s.downloads.GrantUser(grant); userID != 0 {
+		if err := s.refuseNonOwnerAway(r, userID); err != nil {
+			s.writeError(w, r, err)
+			return
+		}
+	}
 	f, err := s.downloads.Open(r.Context(), grant, file, s.fromHome(r))
 	switch {
 	case errors.Is(err, db.ErrAwayFromHome), errors.Is(err, db.ErrOutsideHours):

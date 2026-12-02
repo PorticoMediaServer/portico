@@ -30,8 +30,10 @@ var processSpawns = map[string]string{
 	"internal/decoder/hardware_nvidia.go:runNVIDIADiscovery": "fixed read-only nvidia-smi UUID/PCI/index/name/driver query; 5-second context, bounded output, minimal environment and " +
 		"childprocess group retirement; no media input or codec availability inference",
 	"cmd/portico-crash/main.go:command":              "a test tool starting the server binary, and itself to run an import, so it can kill them; no media",
-	"cmd/portico-server/restart_unix.go:childPIDs":   "lists the server's own child processes before a restart; no media",
-	"cmd/portico-server/restart_unix.go:restartSelf": "the server starting its own program again in place; no media",
+	"cmd/portico-server/restart_unix.go:childPIDs":           "lists the server's own child processes before a restart; no media",
+	"cmd/portico-server/restart_unix.go:restartSelf":         "the server starting its own program again in place; no media",
+	"cmd/portico-server/restart_windows.go:restartSelf":      "the server starting a detached copy of itself to relaunch after exit on Windows; no media",
+	"cmd/portico-server/restart_windows.go:runRestartHelper": "the Windows restart helper relaunching portico-server.exe after the parent exits; no media",
 
 	"internal/remote/rclone_new.go:rcloneTool": "rclone config providers and rclone obscure, input on stdin, while the owner makes a new remote; no media",
 

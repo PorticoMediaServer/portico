@@ -97,11 +97,13 @@ test('one-time Security results are cleared on close, retirement and disposal wi
   }
 });
 
-test('provider-only credential changes do not substitute an empty password proof', async () => {
+test('provider-only credential changes go straight to Services with recent-sign-in proof and never call retired proof endpoints', async () => {
   const f = await fixture({...initialSecurity, hasPassword: false});
   f.service.open('password'); await f.service.submit({newPassword: 'fixture-new'});
   assert.equal(f.calls.filter(value => value[0] === 'proof' || value[0] === 'action').length, 0);
-  assert.match(f.service.getSnapshot().failure, /provider_proof_unavailable/);
+  const change = f.calls.find(value => value[0] === 'password')!;
+  assert.deepEqual(change, ['password', {}, 'fixture-new']);
+  assert.equal(f.service.getSnapshot().step, 'done');
   f.service.dispose();
 });
 

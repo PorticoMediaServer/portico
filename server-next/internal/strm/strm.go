@@ -11,12 +11,17 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/PorticoMediaServer/portico/server-next/internal/dialguard"
 )
 
 const PointerLimit = 8 << 10
@@ -62,15 +67,36 @@ func allowedURL(u *url.URL) bool {
 
 // Client has no proxy, cookies or shared credentials.
 type Client struct {
-	http *http.Client
+	http          *http.Client
+	guard         dialguard.Guard
+	allowLoopback atomic.Bool
+}
+
+// ListensOn records the TCP port Portico itself serves on so .strm reads cannot call
+// Portico's own API.
+func (c *Client) ListensOn(port int) { c.guard.ListensOn(port) }
+
+// AllowLoopbackForTest permits loopback destinations for local httptest-based tests while
+// still blocking link-local, unspecified, multicast, and self-port addresses.
+func (c *Client) AllowLoopbackForTest() { c.allowLoopback.Store(true) }
+
+func (c *Client) control(network, address string, raw syscall.RawConn) error {
+	if c.allowLoopback.Load() {
+		if ap, err := netip.ParseAddrPort(address); err == nil && ap.Addr().Unmap().IsLoopback() {
+			return nil
+		}
+	}
+	return c.guard.Control(network, address, raw)
 }
 
 func New() *Client {
+	c := &Client{}
 	// A bounded chunk has its own deadline; connections are not kept between chunks.
-	tr := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 10 * time.Second}).DialContext, DisableKeepAlives: true,
+	dialer := &net.Dialer{Timeout: 10 * time.Second, Control: c.control}
+	tr := &http.Transport{Proxy: nil, DialContext: dialer.DialContext, DisableKeepAlives: true,
 		TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 15 * time.Second,
 		MaxResponseHeaderBytes: 64 << 10, DisableCompression: true}
-	return &Client{http: &http.Client{Transport: tr, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	c.http = &http.Client{Transport: tr, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 {
 			return ErrRedirects
 		}
@@ -81,7 +107,8 @@ func New() *Client {
 		}
 		req.Header.Del("Referer")
 		return nil
-	}}}
+	}}
+	return c
 }
 
 // File holds one finite target, fetched by checked byte ranges. Size comes from
@@ -204,6 +231,9 @@ func (f *File) request(start, end int64, streaming bool) (*http.Response, contex
 func (c *Client) do(req *http.Request) (*http.Response, error) {
 	resp, err := c.http.Do(req)
 	if err != nil {
+		if errors.Is(err, dialguard.ErrForbidden) {
+			return nil, ErrRefused
+		}
 		for _, safe := range []error{ErrRefused, ErrRedirects} {
 			if errors.Is(err, safe) {
 				return nil, safe

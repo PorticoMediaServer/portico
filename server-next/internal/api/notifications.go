@@ -111,7 +111,7 @@ func (s *Server) sendServerMessage(r *http.Request, req ServerMessage) (ServerMe
 	if req.Message == "" || utf8.RuneCountInString(req.Message) > 2000 {
 		return ServerMessageSent{}, ErrField("message", "Write a message of up to 2,000 characters.")
 	}
-	n := db.NewNotice{Kind: "message", Body: req.Message, ActorID: c.UserID, RequestHash: requestHash(req), Now: s.now()}
+	n := db.NewNotice{Kind: "message", Body: req.Message, ActorID: c.UserID, ActorProfileID: c.ProfileID, RequestHash: requestHashFor(r, req), Now: s.now()}
 	switch req.Audience {
 	case "everyone":
 		// Only the owner messages everyone.

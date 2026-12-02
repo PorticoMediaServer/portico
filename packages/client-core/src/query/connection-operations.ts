@@ -5,6 +5,7 @@ import {serverNow} from '../server-clock.ts';
  * cancellation, parsers and recovery; they deliberately do not enter the viewer query cache. */
 import {routePath, routeBody, type RouteResponse} from '../../../contracts/src/routes.ts';
 import {routePath as hostedPath, routeBody as hostedBody, encodedRoutePath as hostedEncodedPath} from '../../../contracts/src/hosted/routes.ts';
+import {servicesRoute} from '../../../contracts/src/services/routes.ts';
 import {routeOrigin, routeJSON} from '../route-identity.ts';
 import {clockOrigin, observeResponseClock} from '../server-clock.ts';
 import {ApiError, HttpLocalApi, type Viewer} from '../index.ts';
@@ -86,16 +87,20 @@ export function createLocalDeviceApprovalTransport(request: HttpLocalApi['reques
   }});
 }
 export function leaveHostedServer(api: {request(path: string, method: string, body?: unknown, signal?: AbortSignal): Promise<unknown>}, serverId: string, signal: AbortSignal): Promise<unknown> {
-  return api.request(hostedEncodedPath('server_leave', {id: encodeURIComponent(serverId)}), 'POST', hostedBody('server_leave', {}), signal);
+  const {method, path} = servicesRoute('leaveServer', {id: serverId});
+  return api.request(path, method, undefined, signal);
 }
 export function readHostedAccountIdentity<T = unknown>(api: ViewerRequester, signal?: AbortSignal): Promise<T> {
-  return api.request<T>(hostedPath('me_get'), 'GET', undefined, signal);
+  const {method, path} = servicesRoute('account');
+  return api.request<T>(path, method, undefined, signal);
 }
 export function lookupHostedClaim<T = unknown>(api: ViewerRequester, code: string, signal?: AbortSignal): Promise<T> {
-  return api.request<T>(hostedPath('server_claim_lookup'), 'POST', {code}, signal);
+  const {method, path} = servicesRoute('approvalLookup');
+  return api.request<T>(path, method, {code}, signal);
 }
-export function approveHostedClaim<T = unknown>(api: ViewerRequester, code: string, signal?: AbortSignal): Promise<T> {
-  return api.request<T>(hostedPath('server_claim_approve_code'), 'POST', {code}, signal);
+export function approveHostedClaim<T = unknown>(api: ViewerRequester, approvalId: string, signal?: AbortSignal): Promise<T> {
+  const {method, path} = servicesRoute('approvalDecision', {id: approvalId});
+  return api.request<T>(path, method, {approve: true}, signal);
 }
 /** Browser account transport keeps the captured token argument and cookie/CSRF policy. */
 export type HostedSender = {send<T>(path: string, method: string, body?: unknown, signal?: AbortSignal, token?: string): Promise<T>};

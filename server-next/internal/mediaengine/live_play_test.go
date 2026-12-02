@@ -23,6 +23,7 @@ import (
 func TestAnOverTheAirChannelPlaysInABrowser(t *testing.T) {
 	ffmpeg, ffprobe := decodertest.QualifiedFFmpeg(t), decodertest.QualifiedFFprobe(t)
 	h, _ := newHouse(t, ffmpeg, ffprobe)
+	h.server.LiveSources().AllowLoopbackForTest()
 	air := filepath.Join(t.TempDir(), "air.ts")
 	if out, err := exec.Command(ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
 		"-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",

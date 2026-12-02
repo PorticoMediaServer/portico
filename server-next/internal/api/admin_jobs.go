@@ -129,15 +129,16 @@ func (s *Server) retryJob(r *http.Request, _ None) (Job, error) {
 		}
 		return Job{}, ErrConflict("job_not_retryable", "This task can't be run again from here. Ask for it again where it was started.")
 	}
-	key := r.Header.Get("Idempotency-Key")
-	if len(key) > 128 {
-		return Job{}, ErrInvalid("The Idempotency-Key is at most 128 characters.")
+	key, err := idempotencyKey(r)
+	if err != nil {
+		return Job{}, err
 	}
 	var req jobs.Request
 	if err := json.Unmarshal([]byte(job.Payload), &req); err != nil {
 		return Job{}, ErrConflict("job_not_retryable", "This task can't be run again from here. Ask for it again where it was started.")
 	}
-	req.UserID, req.IdempotencyKey = CallerFrom(r.Context()).UserID, key
+	c := CallerFrom(r.Context())
+	req.UserID, req.IdempotencyKey, req.IdempotencyProfileID, req.RequestHash = c.UserID, key, c.ProfileID, requestHashFor(r, nil)
 	started, err := s.jobs.Start(r.Context(), job.Kind, req)
 	if err != nil {
 		return Job{}, libraryError(err)

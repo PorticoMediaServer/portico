@@ -13,6 +13,7 @@ type SegmentChange struct {
 	SourceKey              string
 	Revision               int64
 	UserID                 int64
+	ProfileID              int64
 	RequestID, RequestHash string
 	Action                 string
 	Marker                 SegmentMarker
@@ -20,7 +21,7 @@ type SegmentChange struct {
 
 func (d *DB) ChangeSegmentMarker(ctx context.Context, c SegmentChange) error {
 	return d.write(ctx, User, func(tx *sql.Tx) error {
-		if ref, err := createdBefore(tx, c.UserID, c.RequestID, c.RequestHash); err != nil || ref != "" {
+		if ref, err := createdBefore(tx, c.UserID, c.ProfileID, c.RequestID, c.RequestHash); err != nil || ref != "" {
 			return err
 		}
 		e := c.Entry
@@ -80,7 +81,7 @@ func (d *DB) ChangeSegmentMarker(ctx context.Context, c SegmentChange) error {
 		if _, err = tx.Exec(`UPDATE segment_analysis SET revision=revision+1 WHERE media_id=?`, e.MediaID); err != nil {
 			return err
 		}
-		return rememberCreated(tx, c.UserID, c.RequestID, c.RequestHash, fmt.Sprint(e.MediaID), time.Now())
+		return rememberCreated(tx, c.UserID, c.ProfileID, c.RequestID, c.RequestHash, fmt.Sprint(e.MediaID), time.Now())
 	})
 }
 

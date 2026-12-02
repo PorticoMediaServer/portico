@@ -33,6 +33,7 @@ test('native Password and Two-step use current Services routes and inline proof'
   const modules = {
     react: {default: {}},
     '../../../../packages/client-core/src/account-notifications': {},
+    '../../../../packages/client-core/src/portico-server-list': {},
     '../../../../packages/client-core/src/portico-servers': {},
     '../../../../packages/client-core/src/provider-security-proof': {},
     'react-native': {NativeModules: {}}, '../../../../packages/client-core/src': {ApiError},

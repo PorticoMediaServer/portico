@@ -48,6 +48,17 @@ func (s *Service) ServeMedia(w http.ResponseWriter, r *http.Request, token, file
 		writeError(w, http.StatusNotFound, "not_found", "This is not available.")
 		return
 	}
+	if s.OwnerOnlyAway != nil && s.OwnerOnlyAway(r) {
+		account, err := s.db.Account(ctx, g.reader.Viewer.UserID)
+		if err != nil && !errors.Is(err, db.ErrNotFound) {
+			writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
+			return
+		}
+		if account.Role != "owner" {
+			writeError(w, http.StatusForbidden, "owner_only_away", "Only the server's owner can use it from outside its home network.")
+			return
+		}
+	}
 	// An address lives for hours. An account held to the home network, or to viewing hours,
 	// reads nothing outside them with an address it was given inside them.
 	switch err := s.db.AccountOpen(ctx, g.reader.Viewer.UserID, s.FromHome == nil || s.FromHome(r), s.now()); {
@@ -318,9 +329,16 @@ func writeErrorRetry(w http.ResponseWriter, status int, code, message string) {
 }
 
 func writeErrorAs(w http.ResponseWriter, status int, code, message string, retry bool) {
+	requestID := w.Header().Get("X-Request-Id")
+	if requestID == "" {
+		requestID = db.NewID("req")
+		w.Header().Set("X-Request-Id", requestID)
+	}
 	w.Header().Del("Content-Security-Policy")
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message": message, "retry": retry}})
+	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+		"code": code, "message": message, "retry": retry, "requestId": requestID,
+	}})
 }

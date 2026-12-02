@@ -40,6 +40,7 @@ type LiveSourceSave struct {
 	KeepSecret                   bool // a change that does not send the sign-in keeps the one stored
 	TunerCount                   int
 	Paused                       bool
+	ActorProfileID               int64
 	IdempotencyKey, RequestHash  string
 	Now                          time.Time
 }
@@ -94,7 +95,7 @@ func (d *DB) LiveSource(ctx context.Context, publicID string) (LiveSource, error
 func (d *DB) CreateLiveSource(ctx context.Context, actorID int64, s LiveSourceSave) (LiveSource, error) {
 	var publicID string
 	err := d.write(ctx, User, func(tx *sql.Tx) error {
-		ref, err := createdBefore(tx, actorID, s.IdempotencyKey, s.RequestHash)
+		ref, err := createdBefore(tx, actorID, s.ActorProfileID, s.IdempotencyKey, s.RequestHash)
 		if err != nil || ref != "" {
 			publicID = ref
 			return err
@@ -111,7 +112,7 @@ func (d *DB) CreateLiveSource(ctx context.Context, actorID int64, s LiveSourceSa
 		if err := audit(tx, actorID, "live_source.create", publicID, s.Name, s.Now); err != nil {
 			return err
 		}
-		return rememberCreated(tx, actorID, s.IdempotencyKey, s.RequestHash, publicID, s.Now)
+		return rememberCreated(tx, actorID, s.ActorProfileID, s.IdempotencyKey, s.RequestHash, publicID, s.Now)
 	})
 	if err != nil {
 		return LiveSource{}, err

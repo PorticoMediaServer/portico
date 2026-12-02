@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/backup"
+	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 )
 
 // Storage & backups: the owner's backups. Their schedule, how many are kept, the folder and
@@ -109,8 +110,14 @@ func (s *Server) backupRoutes() {
 		if err != nil {
 			return BackupStarted{}, err
 		}
-		if id, err := s.db.CreatedBefore(r.Context(), c.UserID, key, "backup"); err != nil || id != "" {
-			return BackupStarted{ID: id}, err
+		hash := requestHashFor(r, nil)
+		if id, err := s.db.CreatedBefore(r.Context(), c.UserID, c.ProfileID, key, hash); err != nil {
+			if errors.Is(err, db.ErrKeyReused) {
+				return BackupStarted{}, errKeyReused()
+			}
+			return BackupStarted{}, err
+		} else if id != "" {
+			return BackupStarted{ID: id}, nil
 		}
 		id, err := s.backups.Start(false)
 		if errors.Is(err, backup.ErrPaused) {
@@ -125,7 +132,7 @@ func (s *Server) backupRoutes() {
 		if err := s.db.RecordBackup(r.Context(), c.UserID, "backup.create", id, s.now()); err != nil {
 			return BackupStarted{}, err
 		}
-		return BackupStarted{ID: id}, s.db.RememberCreated(r.Context(), c.UserID, key, "backup", id, s.now())
+		return BackupStarted{ID: id}, s.db.RememberCreated(r.Context(), c.UserID, c.ProfileID, key, hash, id, s.now())
 	})
 	Handle(s, "DELETE /v1/admin/backups/{id}", Owner, func(r *http.Request, _ None) (None, error) {
 		id := r.PathValue("id")

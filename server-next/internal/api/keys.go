@@ -152,7 +152,7 @@ func (s *Server) createKey(r *http.Request, k keyKind, req KeyCreate) (KeyCreate
 	}
 	// A repeat answers the key made the first time: see KeyCreated and db.CreateAPIKey.
 	n := db.NewAPIKey{UserID: caller.UserID, ProfileID: caller.ProfileID, Kind: k.kind, Name: req.Name, Limit: k.limit, IdempotencyKey: key,
-		RequestHash: requestHash(struct {
+		RequestHash: requestHashFor(r, struct {
 			Kind string
 			KeyCreate
 		}{k.kind, req}), Now: now}

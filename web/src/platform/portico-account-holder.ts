@@ -7,7 +7,7 @@ import {porticoServerAccess} from './portico-server-access';
 /** One of the account's servers, as its signed list gives it (`portico-server-list.ts`). The list
  * says nothing about whether a server is up, so a row is `listed`: neither online nor offline. */
 export type ListedServerRow = Readonly<{
-  id: string; name: string; baseUrl: string; publicKey: string;
+  id: string; name: string; baseUrl: string; addresses?: readonly string[]; publicKey: string;
   role?: 'owner' | 'admin' | 'member'; ownedByMe: boolean;
   status: 'listed'; presence: Readonly<{lastSeenAt: null}>;
 }>;
@@ -30,7 +30,8 @@ export const porticoAccountHolder = Object.freeze({
   /** The account's checked server list. */
   servers: async (signal?: AbortSignal): Promise<ListedServers> => {
     const list = await openAccountServerList(account, webRouteCrypto, {signal});
-    return {accountId: list.accountId, items: list.items.map(item => Object.freeze({id: item.id, name: item.name, baseUrl: item.baseUrl, publicKey: item.publicKey,
+    return {accountId: list.accountId, items: list.items.map(item => Object.freeze({id: item.id, name: item.name, baseUrl: item.baseUrl,
+      ...(item.addresses?.length ? {addresses: item.addresses} : {}), publicKey: item.publicKey,
       ...(item.role ? {role: item.role} : {}), ownedByMe: item.ownedByMe === true, status: 'listed' as const, presence: Object.freeze({lastSeenAt: null})}))};
   },
   access: (accountId: string) => porticoServerAccess(accountId),

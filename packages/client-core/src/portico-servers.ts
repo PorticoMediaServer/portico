@@ -1,5 +1,6 @@
 import {routeBody as hostedRouteBody} from "../../contracts/src/hosted/routes.ts";
 import {encodedRoutePath as hostedEncodedRoutePath} from "../../contracts/src/hosted/routes.ts";
+import {servicesRoute} from "../../contracts/src/services/routes.ts";
 import type {OwnerChangeRequest} from '../../contracts/src/next/api.ts';
 import {serverPath} from './query/server-api.ts';
 /** Portico Account members of user servers (Spec — Hosted at Scale).
@@ -102,11 +103,12 @@ export async function transferLocalOwnershipToNewAccount(server:ProfileAPI,newAc
  await server.request<unknown>(localOwnerChangePath,'POST',body,signal);
 }
 
-/** Removes a server from this account's list at Hosted (`POST /v1/servers/{id}/leave`). The server
- * ends the membership at its next check-in; the owner cannot leave (409). */
+/** Removes this account from a server at Portico Services (`DELETE /v1/servers/{id}/membership`).
+ * The server ends the membership at its next check-in; the owner cannot leave (409). */
 export async function leavePorticoServer(hosted:HostedRequestApi,hostedOrigin:string,serverId:string,signal?:AbortSignal):Promise<void>{
  if(!text(serverId,128))throw new CodedError('not_portico_server','This server is not a Portico server.');
- await hostedGate(hostedOrigin).run('interactive',()=>hosted.request(hostedEncodedRoutePath("server_leave", {"id": encodeURIComponent(serverId)}),'POST',hostedRouteBody("server_leave", {}),signal));
+ const {method,path}=servicesRoute('leaveServer',{id:serverId});
+ await hostedGate(hostedOrigin).run('interactive',()=>hosted.request(path,method,undefined,signal));
 }
 
 /** The exact claim of an owned server, as the account's own server list showed it. */
@@ -208,9 +210,10 @@ export class ServerListWatcher{
    let moved:boolean;
    try{
     moved=await gate.run(kind,()=>this.bounded(signal,async bound=>{
-     const response=await this.fetcher((this.origin) + hostedEncodedRoutePath("server_list_version", {"watch": encodeURIComponent(record.watch), "version": encodeURIComponent(record.version)}),{method:'GET',cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:bound});
-     if(response.status===304)return false;
-     if(response.status===200||response.status===404)return true; // 404: the watch token no longer verifies; the list answer brings a new one.
+     const {path}=servicesRoute('serverListCheck',{token:record.watch});
+     const response=await this.fetcher(`${this.origin}${path}?have=${encodeURIComponent(record.version)}`,{method:'GET',cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:bound});
+     if(response.status===204)return false;
+     if(response.status===200||response.status===404)return true; // 404: the token is not known here; the list answer brings a new one.
      throw new ApiError(response.status,'server_list_unavailable','Your server list could not be checked.',true,retryAfterSecondsFrom(response.headers.get('Retry-After')));
     }),'server-list-check');
    }catch(e){
