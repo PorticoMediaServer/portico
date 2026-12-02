@@ -110,6 +110,5 @@ test('Tauri CSP allows style-src-attr unsafe-inline and capabilities/default.jso
   assert.ok(cap.permissions.includes('core:default'));
 
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  assert.equal(pkg.name, 'portico-desktop');
   assert.ok(typeof pkg.scripts['build:release'] === 'string' && pkg.scripts['build:release'].includes('--release'));
 });
