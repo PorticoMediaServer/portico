@@ -5,7 +5,7 @@ import Animated, {type AnimatedRef} from 'react-native-reanimated';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {frameSpec} from '@portico/design';
 import type {FactPart} from '../../../../../packages/client-core/src/presentation/kit-model';
-import {FocusRegion, StartFocusScope, useOptionalFocusRegistry, type FocusRegionProps} from '../focus';
+import {FocusRegion, StartFocusScope, TVLoadingFocusHold, useOptionalFocusRegistry, type FocusRegionProps} from '../focus';
 import {defaultI18n} from '../../../../../packages/i18n/src';
 import {FiltersDock, FiltersOver, FiltersPane, LibraryExpandedHeader, LibraryHeader, LibraryMediumHeader, StickyBrowseHeader, libraryFiltersTabletPane} from '../browse';
 import {Button, Tabs, type TabsProps} from '../controls';
@@ -14,14 +14,19 @@ import {BottomSheet, SidePanel} from '../overlays';
 import {SkeletonBlock} from '../states/SkeletonBlock';
 import {useTheme} from '../theme';
 import {FrameRhythm, useFrameMetrics, type FrameMetrics} from './metrics';
+import {useFrameLoading} from './loading';
 import {PageHeader, type PageHeaderProps} from './PageHeader';
 import {PageStateFrame, type PageStateProps} from './PageStateFrame';
 import {HeroWordsTop} from '../layout/Hero';
+import {tvFocusHeroSpec} from '../layout/TVFocusHero';
+import {homeHeroRowOffset} from '../layout/cinematic';
 import {pageInsetElement, usePageInset} from '../layout/page-inset';
 
-/** The header regions (`frameRegions.browse`): a library's title is its switcher; a pushed list has Back and a plain title. */
+/** The header regions (`frameRegions.browse`): a library draws its form's library header; a pushed list has Back and a plain title. */
 export type BrowseHeaderProps = PageHeaderProps & Readonly<{
-  /** The kit `LibrarySwitcher`: the title switches library (a round chevron beside it wide, the centred name on a phone). */
+  /** A library page: draws `StickyBrowseHeader` on a phone, `LibraryMediumHeader`/`LibraryExpandedHeader` on a tablet, and `LibraryHeader` on TV. */
+  library?: boolean;
+  /** Optional control beside the title (legacy / gallery). */
   switcher?: ReactNode;
   /** The kit `LibraryMenu` (⋯): Save this view, Mark all as watched, Edit pins, and the owner's Library settings and Scan. Not on TV. */
   menu?: ReactNode;
@@ -92,6 +97,12 @@ export type BrowseFrameProps = Readonly<{
   }>;
   /** Where the rows start in the scrolled content, for a page that measures its rows against the scroll offset. */
   onRowsLayout?: (event: LayoutChangeEvent) => void;
+  /** TV: full-bleed Layer 0 backdrop spanning behind the rail, header, pinned Focus-Stage Hero, and upper rows. */
+  backdrop?: ReactNode;
+  /** TV: fixed-height Focus-Stage Hero pinned above a cleanly clipped active-row viewport (Home and Library Discover). */
+  pinnedHero?: ReactNode;
+  /** TV: reports the clipped active-row viewport layout when `pinnedHero` is active. */
+  onViewportLayout?: (event: LayoutChangeEvent) => void;
   /** TV: the `focusId` or `testID` of the control the page starts on (R1): Home's first Continue Watching card, a
    * list's first card. Never in the rail. */
   startFocus?: string;
@@ -112,12 +123,16 @@ export function BrowseFrame({startFocus, focus, ...props}: BrowseFrameProps) {
     {focus ? <FocusRegion {...focus} style={{flex: 1}}>{page}</FocusRegion> : page}
   </StartFocusScope>;
 }
-function BrowsePage({header, hero, toolbar, grid, alphabet, filters, state, gridState, children, testID, scroller, onRowsLayout, notice, foot, scroll}: Omit<BrowseFrameProps, 'startFocus' | 'focus'>) {
+function BrowsePage({header, hero, backdrop, pinnedHero, toolbar, grid, alphabet, filters, state, gridState, children, testID, scroller, onRowsLayout, onViewportLayout, notice, foot, scroll}: Omit<BrowseFrameProps, 'startFocus' | 'focus'>) {
   const theme = useTheme(), frame = useFrameMetrics(), insets = useSafeAreaInsets(), form = frame.form, pageInset = usePageInset();
   const docked = !!filters?.open && form === 'expanded';
   const failure = state && 'title' in state ? state : undefined, loading = !!state && !failure;
+  const {showSkeleton, arrivalStyle} = useFrameLoading(loading, form === 'tv');
   // A library's header and toolbar stay put while its grid or rows scroll under them; a plain page's title scrolls away.
-  const pinned = !!header && (!!header.switcher || !!toolbar || !!grid);
+  const isLibrary = !!(header?.library || header?.switcher);
+  const pinned = !!header && (isLibrary || !!toolbar || !!grid);
+  // TV Home and TV Library Discover pin a fixed-height Focus-Stage Hero above a cleanly clipped active-row viewport.
+  const pinnedStage = form === 'tv' && !!pinnedHero && !grid && !failure && !loading;
   // The hero's words start a header gap under the status bar and, on a phone and an upright tablet, the wordmark bar over it.
   const wordsTop = insets.top + (form === 'phone' || form === 'medium' ? frameSpec.header.wordmarkBar : 0) + frame.headerGap;
   const top = header ? <BrowseHeader {...header}/> : hero ? <HeroWordsTop.Provider value={wordsTop}>{hero}</HeroWordsTop.Provider>
@@ -125,30 +140,42 @@ function BrowsePage({header, hero, toolbar, grid, alphabet, filters, state, grid
   if (failure) return <View testID={testID} style={{flex: 1}}>{top}<PageStateFrame {...failure}/></View>;
   const loadingMessage = state && 'message' in state && state.message ?
     <Text accessibilityLiveRegion="polite" style={[theme.type.caption, {color: theme.colors.textSecondary, paddingHorizontal: frame.gutter}]}>{state.message}</Text> : null;
-  const rows = <FrameRhythm.Provider value><View onLayout={onRowsLayout} style={{gap: frame.rowSection, marginTop: hero ? frameSpec.hero.home.rowOffset[form] : header ? frame.headerGap : 0}}>{loading ? <>{loadingMessage}<RowsSkeleton/></> : <>
+  const rows = <FrameRhythm.Provider value><Animated.View onLayout={onRowsLayout} style={[{gap: frame.rowSection, marginTop: pinnedStage ? 0 : hero ? homeHeroRowOffset(form, frameSpec.hero.home.rowOffset[form]) : header ? frame.headerGap : 0}, !loading && arrivalStyle]}>{loading ? (showSkeleton ? <>{loadingMessage}<RowsSkeleton/></> : loadingMessage) : <>
     {notice ? <View style={{paddingHorizontal: frame.gutter}}>{notice}</View> : null}
     {children}
     {foot ? <BrowseFoot {...foot}/> : null}
-  </>}</View></FrameRhythm.Provider>;
+  </>}</Animated.View></FrameRhythm.Provider>;
+  const inlineTop = !pinned && !pinnedStage ? top : null;
+  const pinnedPadding: ViewStyle | undefined = pinnedStage ? {paddingTop: tvFocusHeroSpec.rowsTopBleed} : undefined;
+  const pinnedBottom = pinnedStage ? Math.max(frame.bottomClear, tvFocusHeroSpec.rowsBottomClear) : undefined;
   const body = grid || (loading && toolbar)
     ? <View style={{flex: 1, marginTop: frameSpec.browse.gridGap[form]}}>
-      {loading ? <>{loadingMessage}<GridSkeleton/></> : grid}
+      {loading ? (showSkeleton ? <>{loadingMessage}<GridSkeleton/></> : loadingMessage) : <Animated.View style={[{flex: 1}, arrivalStyle]}>{grid}</Animated.View>}
       {gridState && <View style={{position: 'absolute', inset: 0, backgroundColor: theme.colors.ink}}><PageStateFrame {...gridState}/></View>}
-      {alphabet && !loading && <View pointerEvents="box-none" style={{position: 'absolute', top: 0, bottom: frame.bottomClear, right: 0, width: frame.rightGutter, alignItems: 'center', justifyContent: 'center'}}>{alphabet}</View>}
+      {alphabet && !loading && <Animated.View pointerEvents="box-none" style={[{position: 'absolute', top: 0, bottom: frame.bottomClear, right: 0, width: frame.rightGutter, alignItems: 'center', justifyContent: 'center'}, arrivalStyle]}>{alphabet}</Animated.View>}
     </View>
-    : scroll && !loading ? <Animated.ScrollView ref={scroll.ref} testID={scroll.testID ?? (testID ? `${testID}-scroll` : undefined)} style={scroll.style} scrollEventThrottle={16}
+    : scroll ? <Animated.ScrollView ref={scroll.ref} testID={scroll.testID ?? (testID ? `${testID}-scroll` : undefined)} style={scroll.style} scrollEnabled={!loading} scrollEventThrottle={16}
       onContentSizeChange={scroll.onContentHeight && ((_width, height) => scroll.onContentHeight?.(height))}
       onScroll={scroll.onScroll as never} onScrollBeginDrag={scroll.onScrollBeginDrag} showsVerticalScrollIndicator={false}
-      refreshControl={scroll.refresh ? <RefreshControl refreshing={scroll.refresh.refreshing} tintColor={theme.colors.text} onRefresh={scroll.refresh.onRefresh}/> : undefined}
-      contentContainerStyle={{paddingBottom: form === 'phone' ? frame.bottomClear + (scroll.bottomInset ?? 0) : Math.max(frame.bottomClear, frameSpec.rhythm.bottomClear[form] + (scroll.bottomInset ?? 0))}}>{!pinned && top}{rows}</Animated.ScrollView>
-    : scroller && !loading ? scroller(<>{!pinned && top}{rows}</>, {paddingBottom: frame.bottomClear})
-    : <ScrollView style={{flex: 1}} scrollEnabled={!loading} contentContainerStyle={{paddingBottom: frame.bottomClear}}>{!pinned && top}{rows}</ScrollView>;
+      refreshControl={!loading && scroll.refresh ? <RefreshControl refreshing={scroll.refresh.refreshing} tintColor={theme.colors.text} onRefresh={scroll.refresh.onRefresh}/> : undefined}
+      contentContainerStyle={[pinnedPadding, {paddingBottom: form === 'phone' ? frame.bottomClear + (scroll.bottomInset ?? 0) : Math.max(pinnedBottom ?? frame.bottomClear, frameSpec.rhythm.bottomClear[form] + (scroll.bottomInset ?? 0))}]}>{inlineTop}{rows}</Animated.ScrollView>
+    : scroller && !loading ? scroller(<>{inlineTop}{rows}</>, {...pinnedPadding, paddingBottom: pinnedBottom ?? frame.bottomClear})
+    : <ScrollView style={{flex: 1}} scrollEnabled={!loading} contentContainerStyle={[pinnedPadding, {paddingBottom: pinnedBottom ?? frame.bottomClear}]}>{inlineTop}{rows}</ScrollView>;
+  const tabsUpGuide = form === 'tv' && Platform.OS === 'ios' && !toolbar && !grid && header?.tabs?.region && header.tabs.value !== undefined
+    ? <TVTabsUpGuide region={header.tabs.region} value={header.tabs.value}/> : null;
+  const rowsViewport = pinnedStage
+    ? <View testID={testID ? `${testID}-rows-viewport` : undefined} onLayout={onViewportLayout} style={{flex: 1, overflow: 'hidden'}}>{body}{tabsUpGuide}</View>
+    : tabsUpGuide ? <View style={{flex: 1}}>{body}{tabsUpGuide}</View> : body;
   const page = <View style={{flex: 1}}>
-    {header?.ambient && (form === 'phone' || !header.switcher) && <View pointerEvents="none" style={{position: 'absolute', inset: 0}}>{header.ambient}</View>}
+    {backdrop}
+    {header?.ambient && (form === 'phone' || !isLibrary) && <View pointerEvents="none" style={{position: 'absolute', inset: 0}}>{header.ambient}</View>}
     {pinned && top}{toolbar}
-    {form === 'tv' && Platform.OS === 'ios' && !toolbar && !grid && header?.tabs?.region && header.tabs.value !== undefined ? <View style={{flex: 1}}>
-      {body}<TVTabsUpGuide region={header.tabs.region} value={header.tabs.value}/></View> : body}</View>;
+    {pinnedStage && pinnedHero}
+    {rowsViewport}</View>;
   return <View testID={testID} style={{flex: 1}}>
+    {/* Pushed TV browse routes (See all, Genre, All genres) hold focus inside the content pane while loading
+        so UIKit cannot fall back to the left rail; root pages (Home, Library) keep the rail navigable while loading. */}
+    {form === 'tv' && loading && !!header?.back && <TVLoadingFocusHold id={`browse.loading.${testID ?? 'page'}`}/>}
     {/* Docked filters take their width from the page, so the page is told (as a sidebar's width is): otherwise the grid sized
         its cards for the whole room and drew fewer columns, leaving a gap before the letters (iPad, 21 Nov). */}
     <View style={{flex: 1, flexDirection: 'row'}}>{docked ? pageInsetElement(pageInset + frameSpec.browse.filtersWidth.expanded, page) : page}{docked && <FiltersDock testID={testID && `${testID}-filters`}><Pane filters={filters}/></FiltersDock>}</View>
@@ -187,20 +214,20 @@ function IntroPart({part}: {part: RowReasonPart}) {
   return <Text style={{color: theme.colors.text, fontFamily: theme.type.groupLabel.fontFamily}}>{part.text}</Text>;
 }
 
-/** The header per form (frameRegions.browse `header.*`). A library: the phone's top bar with the switcher centred and ⋯, the
+/** The header per form (frameRegions.browse `header.*`). A library: the phone's top bar with the title centred and ⋯, the
  * upright tablet's 24 pt name, the landscape tablet's large title, TV's title with its tabs beside it. A plain page: rule 3's header. */
-function BrowseHeader({title, back, trailing, switcher, menu, counts, ambient, tabs: tabItems, intro, introParts, actions}: BrowseHeaderProps) {
+function BrowseHeader({title, back, trailing, library, switcher, menu, counts, ambient, tabs: tabItems, intro, introParts, actions}: BrowseHeaderProps) {
   const frame = useFrameMetrics(), form = frame.form;
   // TV sets the tabs beside the title, in the header's own row; elsewhere they run from the gutter under it.
   const strip = tabItems && <Tabs items={tabItems.items} value={tabItems.value} onValueChange={tabItems.onValueChange} pivots={form === 'tv'}
     disabled={tabItems.disabled} itemProps={tabItems.itemProps} style={form === 'tv' ? undefined : {marginTop: form === 'phone' ? 0 : frame.headerGap}}
     contentContainerStyle={form === 'tv' ? {paddingHorizontal: 0} : {paddingLeft: frame.gutter, paddingRight: frame.rightGutter}}/>;
   const tabs = tabItems?.region ? <FocusRegion {...tabItems.region} orientation="horizontal" entry={tabItems.value}>{strip}</FocusRegion> : strip;
-  const theme = useTheme();
-  if (form === 'tv' && tabs && !switcher && !back && !intro && !actions) {
-    return <LibraryHeader name={title} switcher={undefined} menu={trailing}>{tabs}</LibraryHeader>;
+  const theme = useTheme(), isLibrary = !!(library || switcher);
+  if (form === 'tv' && tabs && !isLibrary && !back && !intro && !actions) {
+    return <LibraryHeader name={title} menu={trailing}>{tabs}</LibraryHeader>;
   }
-  if (!switcher) return <>
+  if (!isLibrary) return <>
     <PageHeader title={title} back={back} trailing={trailing} showTVBack list={!!(intro || actions)}/>
     {intro && <Text style={[theme.type.intro, {color: theme.colors.textSecondary, marginHorizontal: frame.gutter, maxWidth: frameSpec.settings.paragraphMax}, form === 'tv' ? {marginTop: frameSpec.browse.listHeadTV.introGap - frame.headerGap} : undefined]}>
       {introParts ? introParts.map((part, index) => <IntroPart key={index} part={part}/>) : intro}

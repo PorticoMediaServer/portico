@@ -87,7 +87,7 @@ function SkipIcon({seconds, forward, size, color}: {seconds: number; forward?: b
 }
 
 /** Portico controls over the shell's one retained surface, from what `useWatchChrome` returns. This component owns no video view. */
-export function WatchChromeView({props, dismissUndo, source, controls, width, height, compact, t, wallClock, theme, motion, state, playback, registry, focus, toggle, picture, guideButton, castButton, liveGuide, liveActions, landingStore, scrubbing, setLanding, returnAt, now, fence, current, visible, liveCurrent, miniOpen, actionsCurrent, liveOverlayOpen, miniExited, controlsEnabled, controlsCurrent, initialPlayer, minimizeSwipe, chromeMorphStyle, seekFocused, groupPillPresent, groupPillHost, groupSheetChange, policy, segments, setHeldUndo, held, undoKey, notice, undoLineStyle, view, nextItem, endCard, prompt, visibleOffer, countdown, sceneAfter, credits, promptMotion, promptEntry, skipNoticeLabel, fade}: WatchChromeViewProps) {
+export function WatchChromeView({props, dismissUndo, source, controls, width, height, compact, t, wallClock, theme, motion, state, playback, registry, focus, toggle, picture, guideButton, castButton, liveGuide, liveActions, landingStore, scrubbing, setLanding, returnAt, now, fence, current, visible, liveCurrent, miniOpen, miniPaintPresent, actionsCurrent, liveOverlayOpen, miniExited, tvChromeVisible, controlsEnabled, controlsCurrent, initialPlayer, minimizeSwipe, chromeMorphStyle, seekFocused, groupPillPresent, groupSheetOpen, groupPillHost, groupSheetChange, policy, segments, setHeldUndo, held, undoKey, notice, undoLineStyle, view, nextItem, endCard, prompt, visibleOffer, countdown, sceneAfter, credits, promptMotion, promptEntry, skipNoticeLabel, fade}: WatchChromeViewProps) {
   if (!fence || !current() || source.dock.local?.expanded !== true) return null;
   const act = (command: (expected: PlaybackFence) => Promise<void>) => {if (controlsCurrent()) {controls.reveal(fence); void command(fence).catch(props.reportError);}};
   const skipSegment = (marker: Pick<SegmentMarker, 'id'>) => {if (!controlsCurrent() || !playback.policySkip) return; if (theme.isTV) controls.hide(fence); if (controlsCurrent()) void playback.policySkip(fence, marker.id).catch(props.reportError);};
@@ -135,20 +135,9 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     ? <Artwork source={props.artwork?.(linear.media.logoUrl)} width={64} height={64} style={{borderRadius: 15, overflow: 'hidden', marginRight: 24}}/>
     : <View style={{width: 64, height: 64, borderRadius: 15, alignItems: 'center', justifyContent: 'center', marginRight: 24, backgroundColor: theme.colors.accentDeep}}>
         <Text style={[shellType(21, 800, 'normal', 0, theme.textScale), {color: '#fff'}]}>{initials(liveName)}</Text></View>) : null;
-  if (theme.isTV && state.panel && props.tvPanelRight !== undefined) return <View testID="watch-tv-panel-backdrop" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{width, height}}>
-    {identity && <View style={{position: 'absolute', left: 96, right: props.tvPanelRight, top: 80}}>
-      <Text {...textLines(1)} style={[shellType(44, 800, 52, -.015, theme.textScale), {color: theme.colors.text}]}>{identity.title}</Text>
-      <Text {...textLines(1)} style={[shellType(24, 600, 32, 0, theme.textScale), {color: theme.colors.textSecondary}]}>{identity.subtitle.map(part => part.text).join(' ')}</Text>
-    </View>}
-    <View style={{position: 'absolute', left: 96, right: props.tvPanelRight, bottom: 118}}>
-      <NativeWatchTimeline source={source} controls={controls} playback={playback} compact={false} enabled={false} tv reportError={props.reportError} skipBackSeconds={props.skipBackSeconds} skipForwardSeconds={props.skipForwardSeconds}/>
-    </View>
-    <View style={{position: 'absolute', left: 96, right: props.tvPanelRight, bottom: 80, flexDirection: 'row', justifyContent: 'space-between'}}>
-      <Text style={[shellType(24, 600, 32, 0, theme.textScale), {color: theme.colors.textSecondary}]}>{clockText(source.playback.positionSeconds)}</Text>
-      <Text style={[shellType(24, 600, 32, 0, theme.textScale), {color: theme.colors.textSecondary}]}>{clockText(Math.max(0, source.playback.duration - source.playback.positionSeconds))}</Text>
-    </View>
-    <View style={{position: 'absolute', inset: 0, backgroundColor: '#04090d80'}}/>
-  </View>;
+  // Hide all TV player overlay chrome whenever a player panel is open so the video stays clean beside the panel
+  // and no background controls remain focusable for UIKit during panel entry.
+  if (theme.isTV && state.panel) return null;
   // The retained view answers whether it can start PiP; an admitted `unavailable`
   // (a television, an unsupported engine) hides the tool it cannot honour.
   const pipOffered = !!props.onPictureInPicture && !!source.pictureInPicture && source.pictureInPicture.state !== 'unavailable';
@@ -475,7 +464,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     const held = scrubbing && seekFocused;
     const remainingSeconds = Math.max(0, source.playback.duration - source.playback.positionSeconds);
     const remaining = clockText(remainingSeconds);
-    const seek = <FocusRegion id="watch-seek-region" entry="watch-seek" stops={{left: true, right: true, up: !groupPillPresent && !liveTools}}
+    const seek = <FocusRegion id="watch-seek-region" entry="watch-seek" enabled={controlsEnabled} stops={{left: true, right: true, up: !groupPillPresent && !liveTools}}
       edges={{up: groupPillPresent ? 'watch-group' : liveTools ? 'watch-live-actions' : undefined, down: liveEdgeAction ? 'watch-live-edge' : 'watch-transport'}}>
       <NativeWatchTimeline source={source} controls={controls} playback={playback} artwork={props.artwork} compact={compact} enabled={controlsEnabled} tv
         focused={seekFocused} onPreview={setLanding} liveEdge={liveEdge} reportError={props.reportError} skipBackSeconds={props.skipBackSeconds} skipForwardSeconds={props.skipForwardSeconds}/>
@@ -502,10 +491,10 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     return <GestureDetector gesture={minimizeSwipe}><Animated.View testID="watch-chrome" pointerEvents={initialPlayer && !initialPlayer.controlsAdmitted ? 'none' : 'box-none'}
       accessibilityElementsHidden={!!initialPlayer && !initialPlayer.controlsAdmitted}
       importantForAccessibility={initialPlayer && !initialPlayer.controlsAdmitted ? 'no-hide-descendants' : 'auto'} style={[{width, height}, chromeMorphStyle]}>
-      <TVPlayerPage testID="watch-tv-frame" chromeVisible={visible} identity={titleData} tools={liveTools} picture={<FocusRegion id="watch-surface" entry="watch-picture" style={{position: 'absolute', inset: 0}}><Focusable ref={picture} focusId="watch-picture" testID="watch-picture" focusTreatment="none" accessibilityRole="button" accessibilityLabel={identity?.title ?? t('player.opt.menu')}
-      preferredFocus={!visible && !liveOverlayOpen && !promptEntry} focusable={!visible && !state.panel && !liveOverlayOpen} onPress={() => {if (controlsCurrent()) controls.key(fence);}} style={{position: 'absolute', inset: 0}}/></FocusRegion>}
-        focus={{controls: {id: 'watch-controls', entryRegion: 'watch-transport'},
-          transport: {id: 'watch-transport', orientation: 'horizontal', entry: barEntry, stops: {down: true},
+      <TVPlayerPage testID="watch-tv-frame" chromeVisible={tvChromeVisible} identity={titleData} tools={liveTools} picture={<FocusRegion id="watch-surface" entry="watch-picture" style={{position: 'absolute', inset: 0}}><Focusable ref={picture} focusId="watch-picture" testID="watch-picture" focusTreatment="none" accessibilityRole="button" accessibilityLabel={identity?.title ?? t('player.opt.menu')}
+      preferredFocus={!visible && !state.panel && !state.panelReturning && !liveOverlayOpen && !miniPaintPresent && !groupSheetOpen && !promptEntry} focusable={!visible && !state.panel && !state.panelReturning && !liveOverlayOpen && !miniPaintPresent && !groupSheetOpen} onPress={() => {if (controlsCurrent()) controls.key(fence);}} style={{position: 'absolute', inset: 0}}/></FocusRegion>}
+        focus={{controls: {id: 'watch-controls', entryRegion: 'watch-transport', enabled: controlsEnabled},
+          transport: {id: 'watch-transport', orientation: 'horizontal', entry: barEntry, enabled: controlsEnabled, stops: {down: true},
             edges: {up: barUp ? 'watch-failed' : liveEdgeAction ? 'watch-live-edge' : 'watch-seek-region', right: promptEntry ? 'watch-skip' : undefined}}}}
         scrubber={seek} scrubbing={held} markers={markers} hints={hints}
         times={{position: clockText(source.playback.positionSeconds) ?? '',

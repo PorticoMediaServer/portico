@@ -207,7 +207,7 @@ function useListeningCoverPaint(fence: PlaybackFence | undefined, kind: Slot) {
 
 /** The page paint follows the same admitted player's UI progress. The measured
  * cover slot itself stays untransformed; only its painted image/background move. */
-export function useListeningPageStyle(fence: PlaybackFence | undefined, height: number, fallbackVisible = false) {
+export function useListeningPageStyle(fence: PlaybackFence | undefined, height: number, fallbackVisible = false, translate = true) {
   const context = useContext(Context), motion = useMotion();
   const binding = context?.binding;
   const hasBinding = !!binding;
@@ -217,8 +217,9 @@ export function useListeningPageStyle(fence: PlaybackFence | undefined, height: 
     if (!hasBinding) return {opacity: fallbackVisible ? 1 : 0};
     if (!current || !progress) return {opacity: 0};
     const open = Math.max(0, Math.min(1, 1 - progress.value));
-    return {opacity: pageAlpha?.value ?? Math.min(1, open * 2.5), transform: [{translateY: motion.transforms || dragging?.value ? (measuredHeight?.value ?? height) * (1 - open) : 0}]};
-  }, [hasBinding, current, progress, dragging, pageAlpha, measuredHeight, height, fallbackVisible, motion.transforms]);
+    const opacity = pageAlpha?.value ?? Math.min(1, open * 2.5);
+    return translate ? {opacity, transform: [{translateY: motion.transforms || dragging?.value ? (measuredHeight?.value ?? height) * (1 - open) : 0}]} : {opacity};
+  }, [hasBinding, current, progress, dragging, pageAlpha, measuredHeight, height, fallbackVisible, translate, motion.transforms]);
 }
 
 

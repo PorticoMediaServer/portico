@@ -489,7 +489,7 @@ export function TitleDetails({binding, data}: {binding: DetailBindings; data: De
     {collection && (phone
       ? <section className={styles.phoneCollectionWrap}>
         <button type="button" className={styles.phoneCollection} aria-label={`${collection.name} ${t('next.detail.collection')}`} onClick={() => openCollection(binding, data, collection)}>
-          {collection.posterUrls[0] && <span className={styles.phoneCollectionGlow} aria-hidden="true"><Artwork source={artwork.foreground(collection.posterUrls[0], 780, 16 / 9)} alt="" /></span>}
+          {collection.posterUrls[0] && <span className={styles.phoneCollectionGlow} aria-hidden="true"><Artwork source={artwork.foreground(collection.posterUrls[0], 780, 16 / 9)} alt="" shimmer={false} /></span>}
           {collection.posterUrls.length > 0 && <span className={styles.phoneCollectionFan} aria-hidden="true">{collection.posterUrls.slice(0, 2).map((poster, index) => <span key={`${poster}:${index}`}><Artwork source={artwork.foreground(poster, 96, 2 / 3)} alt="" /></span>)}</span>}
           <span className={styles.phoneCollectionCopy}><i>{t('next.detail.collection')}</i><b>{collection.name}</b><small>{t('lib.count', {count: collection.memberCount, pivot: 'other'})}</small></span>
           <Icon name="i-right" size={18} />

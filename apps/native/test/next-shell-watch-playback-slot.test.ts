@@ -192,7 +192,7 @@ test('actual WatchHost panel/control geometry reaches the persistent layer throu
   const measurements: ((x: number, y: number, width: number, height: number) => void)[] = [];
   const {WatchHostPage} = await screenModule(new URL('../src-next/pages/shared/player/WatchHostPage.tsx', import.meta.url), stubsFrom('screens/watch', 'pages/shared/player', { '../../platform/layout/full-window': {nativePlayerOpen: () => {}},
   '../../kit/theme': {useTheme: () => ({colors: {ink: '#08121b'}})},
-    '../../kit/dock/PlayerMorphBridge': {useInitialPlayerPaint: () => undefined},
+    '../../kit/dock/PlayerMorphBridge': {useInitialPlayerPaint: () => undefined, usePublishedPlayerMorph: () => undefined},
     'react-native-safe-area-context': {useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}, react: {...React, default: React}, 'react-native': {View: 'View', useWindowDimensions: () => wide, Dimensions: {get: () => wide},
       StatusBar: {pushStackEntry: () => ({}), popStackEntry() {}}},
     '../../../../../packages/player-core/src': {sameFence}, '../../shell/model': {sameAuthority},

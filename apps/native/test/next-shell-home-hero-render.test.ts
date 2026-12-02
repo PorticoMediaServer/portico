@@ -22,16 +22,16 @@ const episode: HomeTitlePresentationEntry = {id: 'episode', libraryId: 'tv', kin
   year: 2026, genres: ['Episode genre'], seasonNumber: 1, episodeNumber: 2, duration: 4200, progressSeconds: 600,
   homeTitleContext: {kind: 'show', year: 2023, genres: ['Drama', 'Mystery'], seasonCount: 1}};
 
-test('TV focus renders genuine parent facts whole and separate actual continuation timing', async () => {
+test('TV focus renders curated middot-separated parent facts and separate actual continuation timing', async () => {
   const {HomeHeroFacts} = await renderer();
   const facts = homeTitleFactParts(episode, env), continuation = homeCardText(episode, true, env);
   const tree = HomeHeroFacts({facts, continuation}), labels = text(tree);
-  assert.deepEqual(labels.slice(0, facts.length), facts.map(part => part.text));
+  assert.deepEqual(labels.slice(0, 7), ['2023', '·', 'Drama', '·', 'Mystery', '·', '1 season']);
   assert.equal(labels.includes('2026'), false);
   assert.equal(labels.includes('Episode genre'), false);
-  assert.equal(labels.filter(value => value === 'Drama, Mystery').length, 1);
   assert.equal(labels.includes(continuation.detail.find(part => part.id === 'remaining')!.text), true);
   assert.equal(elements(tree).filter(node => node.props.style?.width === 160).length, 1);
+  assert.equal(elements(tree).filter(node => node.props.style?.borderWidth === 1.5).length, 0, 'season count renders as plain text, not a pill badge');
 });
 
 test('sparse display context never invents parent fields or a progress/remaining row', async () => {
@@ -42,11 +42,11 @@ test('sparse display context never invents parent fields or a progress/remaining
   assert.equal(elements(tree).some(node => node.props.style?.width === 160), false);
 });
 
-test('phone hero retains canonical badges without adding the TV continuation row', async () => {
+test('phone hero renders middot facts and reserves pill badges strictly for official content ratings', async () => {
   const {HomeHeroFacts} = await renderer(false);
-  const facts = homeTitleFactParts(episode, env);
+  const facts = [...homeTitleFactParts(episode, env), {id: 'content-rating', text: 'TV-MA', role: 'context' as const}];
   const tree = HomeHeroFacts({facts, continuation: homeCardText(episode, true, env)});
-  assert.deepEqual(text(tree), facts.map(part => part.text));
+  assert.deepEqual(text(tree), ['2023', '·', 'Drama', '·', 'Mystery', '·', '1 season', 'TV-MA']);
   assert.equal(elements(tree).some(node => node.props.style?.width === 160), false);
   assert.equal(elements(tree).filter(node => node.props.style?.borderWidth === 1).length, 1);
 });

@@ -35,8 +35,8 @@ export function AmbientArt({source, sources, foreground, palette, treatment, vis
   return <div aria-hidden="true" className={artClass(styles.ambient, styles[treatment], className)} style={artSize({width, height, style: {...colourStyle, ...style}})}>
     <div className={styles.washLayer}>
       {palette && <span className={styles.palette} />}
-      {ambient.map((item, index) => <Artwork key={item.key} source={item} visible={visible} arrivalDurationMs={arrivalDurationMs} alt="" className={styles.ambientImage} style={{'--art-order': index} as CSSProperties} onStatusChange={!foreground && index === 0 ? onStatusChange : undefined} onReady={!foreground && index === 0 ? onReady : undefined} onError={!foreground && index === 0 ? onError : undefined} />)}
+      {ambient.map((item, index) => <Artwork key={item.key} source={item} visible={visible} arrivalDurationMs={arrivalDurationMs} shimmer={false} alt="" className={styles.ambientImage} style={{'--art-order': index} as CSSProperties} onStatusChange={!foreground && index === 0 ? onStatusChange : undefined} onReady={!foreground && index === 0 ? onReady : undefined} onError={!foreground && index === 0 ? onError : undefined} />)}
     </div>
-    {foreground && <span className={styles.foreground} style={foregroundFrameStyle}><span data-foreground-art className={styles.foregroundArt} style={foregroundStyle}><Artwork source={foreground} visible={visible} arrivalDurationMs={arrivalDurationMs} alt="" position={position} onReady={onReady} onError={onError} onStatusChange={onStatusChange} /></span></span>}
+    {foreground && <span className={styles.foreground} style={foregroundFrameStyle}><span data-foreground-art className={styles.foregroundArt} style={foregroundStyle}><Artwork source={foreground} visible={visible} arrivalDurationMs={arrivalDurationMs} shimmer={false} alt="" position={position} onReady={onReady} onError={onError} onStatusChange={onStatusChange} /></span></span>}
   </div>;
 }

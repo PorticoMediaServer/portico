@@ -1,4 +1,4 @@
-export {Artwork, ArtworkArrivalContext, MediaArt, BookSpine} from './Artwork';
+export {Artwork, ArtworkArrivalContext, ArtworkShimmer, MediaArt, BookSpine} from './Artwork';
 export type {MediaArtProps, MediaArtKind} from './Artwork';
 export {AmbientArt} from './Surfaces';
 export {GeneratedArt, GeneratedCover, GeneratedCoverClearance} from './Generated';

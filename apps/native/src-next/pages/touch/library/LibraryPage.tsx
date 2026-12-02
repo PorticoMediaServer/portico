@@ -1,5 +1,5 @@
-import React from 'react';
-import {LibraryMenu, LibrarySwitcher, BrowseToolbar, FilteredEmpty} from '../../../kit/browse';
+import React, {useCallback} from 'react';
+import {LibraryMenu, BrowseToolbar, FilteredEmpty} from '../../../kit/browse';
 import {LibraryCard} from '../../../kit/browse/LibraryCard';
 import {LibraryListRow} from '../../../kit/browse/LibraryListRow';
 import {LibraryShelf} from '../../../kit/browse/LibraryShelf';
@@ -23,8 +23,7 @@ export function LibraryPage(props: LibraryProps) {
   const mixes = discover && props.mixes?.({onReady: anchor.reveal, onLayout: anchor.layout});
   const filters = useLibraryFrameFilters({draft: view.filters, generation: view.generation, source: state, runtime, labels, owner,
     live: false, onSave: draft => actions.saveView(destination, draft)});
-  const header = {title: state.library.name, tabs: view.tabs,
-    switcher: <LibrarySwitcher libraries={view.choices} value={state.library.id} onValueChange={id => runtime.onDestination({kind: 'library', libraryId: id})}/>,
+  const header = {title: state.library.name, library: true, tabs: view.tabs,
     menu: view.menu && <LibraryMenu {...view.menu}/>,
     ambient: view.ambient ? <AmbientArt source={view.ambient} treatment="library"/> : undefined,
     back: {label: t('next.browse.native.libraries'), onPress: () => runtime.onDestination({kind: 'libraries'})},
@@ -61,6 +60,12 @@ function LibraryCatalogue(props: LibraryProps & {
   const {view, header, filters, notice, runtime, destination, labels, actions} = props;
   const {state} = view, grid = useLibraryGrid(props, state);
   const list = grid.view.value === 'list', alphabet = grid.hasAlphabet && !list;
+  const libraryKind = state.library.kind, visible = view.active.visible, startSelection = grid.selection?.start;
+  const renderGridItem = useCallback((entry: Parameters<typeof nativeLibraryEntryKey>[0], cell: {focusId?: string; onFocus: () => void; onBlur: () => void; selection?: Parameters<typeof LibraryCard>[0]['selected']}, width: number, onCaptionLayout?: (height: number) => void) => {
+    const item = {entry, width, runtime, actions, focusId: cell.focusId ?? nativeLibraryEntryKey(entry), onFocus: cell.onFocus, onBlur: cell.onBlur,
+      selected: cell.selection, onSelect: cell.selection?.onEnter ?? startSelection, disabled: !visible};
+    return list ? <LibraryListRow {...item} onCaptionLayout={onCaptionLayout}/> : <LibraryCard {...item} family={libraryKind} onCaptionLayout={onCaptionLayout}/>;
+  }, [actions, libraryKind, list, runtime, startSelection, visible]);
   const toolbar = <>{notice}<BrowseToolbar model={grid.model} labels={labels} onFilters={view.openFilters} filtersOpen={filters?.open}
     resultCount={undefined} resultTotal={grid.data.total} onQuickChange={destination.setQuick} onSortChange={grid.setSort} onReshuffle={grid.reshuffle}
     applied={grid.appliedChips} onRemoveFilter={grid.remove} onClearFilters={grid.clear}
@@ -75,9 +80,5 @@ function LibraryCatalogue(props: LibraryProps & {
       testID={list ? 'library-list' : 'library-grid'} shape={list ? 'list' : grid.shape} alphabet={alphabet}
       collection={grid.collection} getKey={nativeLibraryEntryKey} selection={grid.selected}
       onVisibleRange={grid.onVisibleRange} onScrollOffset={grid.onScrollOffset} refreshControl={grid.refresh}
-      initialIndex={grid.initialIndex} renderItem={(entry, cell, width, onCaptionLayout) => {
-        const item = {entry, width, runtime, actions, focusId: cell.focusId ?? nativeLibraryEntryKey(entry), onFocus: cell.onFocus, onBlur: cell.onBlur,
-          selected: cell.selection, onSelect: cell.selection?.onEnter ?? grid.selection?.start, disabled: !view.active.visible};
-        return list ? <LibraryListRow {...item} onCaptionLayout={onCaptionLayout}/> : <LibraryCard {...item} family={state.library.kind} onCaptionLayout={onCaptionLayout}/>;
-      }}/>}/>;
+      initialIndex={grid.initialIndex} renderItem={renderGridItem}/>}/>;
 }

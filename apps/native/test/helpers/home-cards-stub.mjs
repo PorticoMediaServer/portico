@@ -29,17 +29,34 @@ export async function withHomeCards(stubs, actualSpotlight = false) {
   kit['../focus'] ??= {};
   const rows = await screenModule(new URL('../../src-next/kit/home/HomeRows.tsx', import.meta.url), kit);
   const facts = await screenModule(new URL('../../src-next/kit/home/HeroFacts.tsx', import.meta.url), kit);
+  const focusCandidate = await screenModule(new URL('../../src-next/kit/home/tv-focus-candidate.ts', import.meta.url), kit);
   kit['../frames/HomeHero'] ??= {homeLockupStyle: () => ({})};
   const parts = await screenModule(new URL('../../src-next/kit/home/HomeParts.tsx', import.meta.url), kit);
   const metrics = await screenModule(new URL('../../src-next/kit/home/metrics.ts', import.meta.url), {...kit, './HomeRows': rows});
-  const home = {...rows, ...facts, ...parts, ...metrics, HomeSpotlight: actualSpotlight ? parts.HomeSpotlight : 'Hero'};
+  const home = {...rows, ...facts, ...focusCandidate, ...parts, ...metrics, HomeSpotlight: actualSpotlight ? parts.HomeSpotlight : 'Hero'};
   // The upright phone's page (pages/touch/home) and its hook (pages/shared/home) sit one folder deeper than HomeScreen.
   const deeper = key => key.replace(/^\.\.\/\.\.\/\.\.\/\.\.\/\.\.\/packages\//, '../../../../../../packages/')
     .replace(/^\.\.\/\.\.\/(kit|platform|shell)(\/|$)/, '../../../$1$2').replace(/^\.\.\/destinations\//, '../../../screens/destinations/')
     .replace(/^\.\/([\w-]+)$/, '../../../screens/home/$1');
   // The mixes row moved into the kit: a test's stub for it (keyed from screens/home) also answers the pages' kit path.
   const mixesStub = stubs['../destinations/music/MusicMixesRow'] ?? {MusicMixesRow: 'MusicMixesRow'};
+  const tvFocusHeroSpec = {
+    home: {height: 440, copyTop: 52, titleSize: 64, titleLineRatio: 1.06, titleGap: 14, eyebrowGap: 8, factsGap: 12, synopsisSize: 22, synopsisLineHeight: 30, synopsisGap: 18, copyWidth: 920, synopsisMaxWidth: 800},
+    discover: {height: 320, copyTop: 12, titleSize: 52, titleLineRatio: 1.06, titleGap: 10, eyebrowGap: 6, factsGap: 10, synopsisSize: 21, synopsisLineHeight: 28, synopsisGap: 14, copyWidth: 920, synopsisMaxWidth: 800},
+    backdropHeight: design.heroSpec.tvHome.artwork,
+    topScrimHeight: 180,
+    rowsTopBleed: design.frameSpec.rhythm.rowBleed.tv,
+    rowsBottomClear: 240,
+  };
+  const useTVFocusHero = ({focusedEntry, fallbackEntry, resetKey}) => {
+    const retained = stubs.react.useRef(undefined);
+    if (retained.current && retained.current.resetKey !== resetKey) retained.current = undefined;
+    if (focusedEntry) retained.current = {resetKey, entry: focusedEntry};
+    return focusedEntry ?? retained.current?.entry ?? fallbackEntry;
+  };
+  const pageLayout = {TVFocusHero: 'TVFocusHero', TVFocusHeroBackdrop: 'TVFocusHeroBackdrop', tvFocusHeroSpec, useTVFocusHero, ...(stubs['../../kit/layout'] ?? {})};
   const page = {...Object.fromEntries(Object.entries(stubs).map(([key, value]) => [deeper(key), value])),
+    '../../../kit/layout': pageLayout,
     '../../../kit/music/MusicMixesRow': mixesStub,
     '@portico/design': {...design, ...stubs['@portico/design']}, '../../../kit/home': home, '../../../kit/frames/metrics': layout,
     '../../../kit/home/HomeTVParts': {TVHomeSpotlight: 'TVHomeSpotlight',

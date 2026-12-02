@@ -1,6 +1,7 @@
 import React, {useState, type ReactNode} from 'react';
 import {GuideProgrammeTitle} from '../live/GuideProgrammeTitle';
 import {PreviewText} from '../layout/PreviewText';
+import {formatHumanIsoDatesInText} from '../layout/cinematic';
 import {StyleSheet, Text, View} from 'react-native';
 import Svg, {Text as SvgText} from 'react-native-svg';
 import type {FactPart} from '../../../../../packages/client-core/src/presentation/kit-model/index';
@@ -8,7 +9,7 @@ import {defaultI18n} from '../../../../../packages/i18n/src/index';
 import {Artwork, MediaArt, CircleArt, PersonCircle, GeneratedCoverClearance, missingArt, useWholeBox, type MissingArtShape, type ArtworkProps, type ArtworkSource, type CircleArtProps, type PersonCircleProps} from '../artwork/index';
 import {Focusable} from '../controls/Focusable';
 import {SelectionCircle} from '../selection/index';
-import {useTheme} from '../theme';
+import {textLines, useTheme} from '../theme';
 import {alpha, ArtFrame, Badge, Caption, CardAction, CardFrame, Parts, Progress, Scrim, titleStyle, WatchedDisc, type CardProps} from './primitives';
 
 type Media = Readonly<{
@@ -62,10 +63,11 @@ function useBadgeClearance(isNew: boolean | undefined) {
   return [isNew && bottom > 0 ? bottom + t.spec.card.badge.inset[t.column] / 2 : 0, setBottom] as const;
 }
 
-/** A card with no picture served draws its generated cover (mock.html "No artwork"), unless the surface chose its own
- * fallback (null keeps the frame plain). A card that has a picture draws nothing under it. */
+/** A card with no picture served (or whose picture fails to load) draws its generated cover (mock.html "No artwork"),
+ * unless the surface chose its own fallback (null keeps the frame plain). While a picture loads, Artwork draws only
+ * its loading shimmer, never the fallback. */
 function fallbackFor(props: Media & {title: string}, shape: MissingArtShape, width: number, height: number): ReactNode {
-  return props.artworkFallback !== undefined || props.artwork ? props.artworkFallback : missingArt({title: props.title, shape, width, height});
+  return props.artworkFallback !== undefined ? props.artworkFallback : missingArt({title: props.title, shape, width, height});
 }
 
 function Portrait({kind = 'poster', next, titleLines: suppliedLines, ...props}: PosterCardProps & {kind?: 'poster' | 'book' | 'periodical' | 'newspaper'; next?: boolean}) {
@@ -83,7 +85,7 @@ function Portrait({kind = 'poster', next, titleLines: suppliedLines, ...props}: 
   return <Frame {...props} width={width} overlay={state => <Overlays props={props} hovered={state.hovered} holding={state.holding} height={height} />}>
     {state => <>
       <ArtFrame height={height} focused={state.focused} hovered={state.hovered} holding={state.holding} selected={props.selection?.selected || next}>
-        {whole && <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, {borderRadius: t.radii.artwork, overflow: 'hidden'}]}><Artwork source={art} alt="" blurRadius={18} brightness={.72} style={StyleSheet.absoluteFillObject}/></View>}
+        {whole && <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, {borderRadius: t.radii.artwork, overflow: 'hidden'}]}><Artwork source={art} alt="" blurRadius={18} brightness={.72} shimmer={false} style={StyleSheet.absoluteFillObject}/></View>}
         <GeneratedCoverClearance.Provider value={clearance}>
           <MediaArt {...props.artworkProps} fit={whole ? 'contain' : props.artworkProps?.fit} style={whole ? {backgroundColor: 'transparent'} : undefined} onSize={art ? size => setNatural({key: art.cacheKey, aspect: size.width / size.height}) : undefined} visible={props.visible ?? props.artworkProps?.visible} priority={props.priority ?? props.artworkProps?.priority} source={props.artwork} fallback={whole ? undefined : fallbackFor(props, kind, width, height)} kind={kind} width={width} height={height} />
         </GeneratedCoverClearance.Provider>
@@ -127,12 +129,45 @@ export function SquareCard(props: SquareCardProps) {
  * still sit inside the card's art (a 60-character title takes three on a phone's 262 pt card). */
 export const wideTitleLines = 3;
 
+/** Formats Continue Watching metadata into a single aligned bottom row:
+ * episode/context on the left (`S1 E1 · Episode 1`) and time remaining on the right (`20 min left`). */
+export function formatWideCardMeta(
+  caption: readonly FactPart[] | undefined,
+  detail: readonly FactPart[] | undefined,
+  locale = defaultI18n.locale,
+): Readonly<{leading?: string; trailing?: string; status?: string}> {
+  const all = [...(caption ?? []), ...(detail ?? [])];
+  const leftParts: string[] = [];
+  let trailing: string | undefined;
+  let status: string | undefined;
+  const seen = new Set<string>();
+  for (const part of all) {
+    const text = formatHumanIsoDatesInText(part.text, locale).trim();
+    if (!text) continue;
+    if (part.id === 'remaining') {
+      trailing ??= text;
+      continue;
+    }
+    if (part.id === 'picture-in-picture' || part.role === 'status') {
+      status ??= text;
+      continue;
+    }
+    if (!seen.has(text)) {
+      seen.add(text);
+      leftParts.push(text);
+    }
+  }
+  return {
+    ...(leftParts.length ? {leading: leftParts.join(' · ')} : {}),
+    ...(trailing ? {trailing} : {}),
+    ...(status ? {status} : {}),
+  };
+}
+
 export function WideCard(props: WideCardProps) {
   const t = useTheme(), width = props.width ?? t.spec.card.width.wide[t.column], height = width * 9 / 16;
-  const handheld = t.layoutMode === 'phone', under = !handheld && !t.isTV && !!props.detail?.length;
-  // kit.css draws the on-art fact separator (.gap) at 12 px, 16 px on TV.
-  const factsGap = t.isTV ? 16 : 12;
-  const compactFacts = handheld ? [...(props.caption ?? []), ...(props.detail ?? [])].filter(part => part.id === 'episode-label' || part.id === 'remaining' || part.id === 'picture-in-picture') : undefined;
+  const meta = formatWideCardMeta(props.caption, props.detail, defaultI18n.locale);
+  const displayTitle = formatHumanIsoDatesInText(props.title, defaultI18n.locale);
   // The scrim grows with the words on it: when the title takes two lines (or text is larger), the shade starts 20 pt above
   // them rather than at the card's middle, so the first line is not left on bright art. Never shorter than the drawn .45.
   const [copyTop, setCopyTop] = useState<number>();
@@ -140,27 +175,31 @@ export function WideCard(props: WideCardProps) {
   // TV's sparse frame owns the one focus host and hands its paint frame in `frame` (as every card does): drawing a second
   // CardFrame here put two live hosts with one id in a row, and TV red-screened on a library's Continue row (#5070 look).
   const Frame = props.frame ?? CardFrame;
+  const copyBottom = t.isTV ? 16 : 12;
   return <Frame {...props} width={width} overlay={s => <Overlays props={props} hovered={s.hovered} holding={s.holding} height={height} playSize={52} centered />}>
     {s => <><ArtFrame height={height} focused={s.focused} hovered={s.hovered} holding={s.holding} selected={props.selection?.selected}>
       <MediaArt {...props.artworkProps} visible={props.visible ?? props.artworkProps?.visible} priority={props.priority ?? props.artworkProps?.priority} kind="wide" source={props.artwork} fallback={fallbackFor(props, 'wide', width, height)} width={width} height={height} />
-      {props.captionBelow ? <View style={{position: 'absolute', left: 0, right: 0, bottom: 0}}><Progress value={props.progress}/></View> : <>
-      <Scrim start={scrimStart} />
-      <View onLayout={t.isTV ? undefined : event => {const top = event.nativeEvent.layout.y; if (top !== copyTop) setCopyTop(top);}} style={{position: 'absolute', left: t.spec.card.wide.insetX[t.column], right: t.spec.card.wide.insetX[t.column], bottom: t.spec.card.wide.insetBottom[t.column]}}>
-        <Text numberOfLines={t.isTV ? 1 : wideTitleLines} style={[t.type.wideTitle, {color: props.selection?.selected ? t.colors.accentStrong : t.colors.text}]}>{props.title}</Text>
-        <View style={{marginTop: t.isTV ? 4 : 2}}><Parts parts={handheld ? compactFacts : props.caption} gap={factsGap} style={{color: t.colors.textSecondary}} /></View>
-        <Progress value={props.progress} style={{marginTop: t.spec.card.progress.marginTop[t.column]}} />
-      </View></>}
-    </ArtFrame>{props.captionBelow ? <Caption {...props} titleLines={2} caption={[...(props.caption ?? []), ...(props.detail ?? [])]} detail={undefined} selected={props.selection?.selected}/>
-      : under && <View style={{marginTop: wideDetailGap}}><Parts parts={props.detail} gap={factsGap} /></View>}</>}
+      {props.captionBelow ? <View style={{position: 'absolute', left: 0, right: 0, bottom: 0}}><Progress value={props.progress} height={3} radius={0}/></View> : <>
+      <Scrim start={scrimStart} opacity={0.94} />
+      <View onLayout={t.isTV ? undefined : event => {const top = event.nativeEvent.layout.y; if (top !== copyTop) setCopyTop(top);}} style={{position: 'absolute', left: t.spec.card.wide.insetX[t.column], right: t.spec.card.wide.insetX[t.column], bottom: copyBottom}}>
+        <Text numberOfLines={t.isTV ? 1 : wideTitleLines} style={[t.type.wideTitle, {color: props.selection?.selected ? t.colors.accentStrong : t.colors.text}]}>{displayTitle}</Text>
+        {(meta.leading || meta.trailing || meta.status) && <View style={{marginTop: t.isTV ? 4 : 2, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 10}}>
+          <View style={{flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'baseline', gap: 8}}>
+            {meta.leading && <Text {...textLines(1)} style={[t.type.cardSubtitle, {color: t.colors.textSecondary, flexShrink: 1}]}>{meta.leading}</Text>}
+            {meta.status && <Text {...textLines(1)} style={[t.type.cardSubtitle, {fontFamily: t.type.captionStrong.fontFamily, color: t.colors.accentStrong, flexShrink: 0}]}>{meta.status}</Text>}
+          </View>
+          {meta.trailing && <Text {...textLines(1)} style={[t.type.cardSubtitle, {color: t.colors.textSecondary, flexShrink: 0}]}>{meta.trailing}</Text>}
+        </View>}
+      </View>
+      <Progress value={props.progress} height={3} radius={0} style={{position: 'absolute', left: 0, right: 0, bottom: 0}} />
+      </>}
+    </ArtFrame>{props.captionBelow ? <Caption {...props} titleLines={2} caption={[...(props.caption ?? []), ...(props.detail ?? [])]} detail={undefined} selected={props.selection?.selected}/> : null}</>}
   </Frame>;
 }
-/** A wide card's detail (Continue Watching's time left) sits under the picture on a tablet, in the caption grey, as on the web
- * (tablet 1, desktop-browse f1); a phone keeps it inside with the number (phone-app 4b), TV leaves it to the hero. A row of
- * wide cards adds this to its item height when its cards carry a detail. */
-export function wideDetailHeight(t: ReturnType<typeof useTheme>) {
-  return t.layoutMode === 'phone' || t.isTV ? 0 : wideDetailGap + Math.ceil(t.type.cardSubtitle.lineHeight ?? (t.type.cardSubtitle.fontSize ?? 13) * 1.4);
+/** Continue Watching cards place episode + time-left inside the 16:9 card so every card shares identical height. */
+export function wideDetailHeight(_t: ReturnType<typeof useTheme>) {
+  return 0;
 }
-const wideDetailGap = 8;
 
 export function CircleCard(props: CircleCardProps) {
   const t = useTheme(), width = props.width ?? (t.isTV ? t.spec.card.width.artist.tv : 104), art = props.circle ?? width;

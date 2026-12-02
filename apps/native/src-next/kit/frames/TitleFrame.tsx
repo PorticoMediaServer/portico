@@ -12,17 +12,20 @@ import {Tabs, type TabItem} from '../controls/Tabs';
 import {Focusable} from '../controls/Focusable';
 import {Chip} from '../controls/Chip';
 import {PersonCircle} from '../artwork/Circles';
+import type {ArtworkSource} from '../artwork/types';
 import {Icon, type IconName} from '../Icon';
 import {Lockup} from '../layout/Lockup';
+import {HeroTitleLogo} from '../layout/HeroTitleLogo';
 import {HeroFactsCentred} from '../layout/Hero';
 import {BarSurface, RoundBarButton, roundBarSize, type TopBarBack} from '../layout/TopBar';
 import {alpha} from '../shell/visual';
 import {SkeletonBlock} from '../states/SkeletonBlock';
 import {buttonGeometry} from '../controls/control-model';
 import {useTheme} from '../theme';
-import {FocusRegion, FocusWithin, StartFocusScope} from '../focus';
+import {FocusRegion, FocusWithin, StartFocusScope, TVLoadingFocusHold} from '../focus';
 import {useMotion} from '../useMotion';
 import {FrameReveal, useFrameMetrics} from './metrics';
+import {useFrameLoading} from './loading';
 import {PageStateFrame, type PageStateProps} from './PageStateFrame';
 import {QuoteBlock, seasonColumn, type AboutValue} from './title-parts';
 
@@ -88,6 +91,8 @@ export type TitleFrameProps = Readonly<{
    * 535", "About 7 h left"). */
   place?: Readonly<{version?: Readonly<{label: string; value: string; onPress: () => void}>; facts?: readonly string[]}>;
   title: string;
+  /** Optional transparent clearlogo (`images.logo` / `logoUrl`) rendered via `HeroTitleLogo` with automatic Lockup fallback. */
+  logo?: ArtworkSource;
   /** The metadata line (`HeroMetadata`). Its line is kept when there is nothing to show. */
   metadata?: ReactNode;
   /** The audio and subtitles for the next play (`TrackPicker`), under the synopsis on a phone and an upright tablet. */
@@ -147,7 +152,15 @@ export type TitleFrameProps = Readonly<{
  * foldable on its side is two pages; a tablet on its side and TV put the words over the art at the left. The frame
  * draws no page colour: the layer's backdrop shows through it (R10). Loading draws the same boxes. */
 export function TitleFrame({startFocus, ...props}: TitleFrameProps) {
-  return <StartFocusScope id={startFocus ?? props.primary?.testID ?? titlePrimaryId}><TitlePage {...props}/></StartFocusScope>;
+  const failure = props.state && 'title' in props.state ? props.state : undefined;
+  const loading = !!props.state && !failure;
+  const fallbackAction = loading ? undefined : props.actions?.find(action => !action.disabled);
+  const defaultStart = props.primary
+    ? (props.primary.testID ?? titlePrimaryId)
+    : fallbackAction
+      ? (fallbackAction.testID ?? fallbackAction.label)
+      : undefined;
+  return <StartFocusScope id={startFocus ?? defaultStart}><TitlePage {...props}/></StartFocusScope>;
 }
 
 /** One section of a title page's panel (More like this, Details, a related row), named by the tab it belongs to. On TV,
@@ -158,7 +171,7 @@ export function TitleSection({children}: Readonly<{tab: string; children?: React
 const titlePrimaryId = 'title-primary';
 /** How far the folded head's words fade: almost away, never to zero (tvOS will not focus a transparent view). */
 const tvFoldedCopy = .03;
-function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, place, title, metadata, picker, primary, actions = [], tagline, synopsis, note, quote, readMore, credits, cast, beside, tabs, seasons, children, aside, collapsed, state, scroller, topControl, artRef, scrollMemory, onEnd, selectionBar, testID}: Omit<TitleFrameProps, 'startFocus'>) {
+function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, place, title, logo, metadata, picker, primary, actions = [], tagline, synopsis, note, quote, readMore, credits, cast, beside, tabs, seasons, children, aside, collapsed, state, scroller, topControl, artRef, scrollMemory, onEnd, selectionBar, testID}: Omit<TitleFrameProps, 'startFocus'>) {
   const theme = useTheme(), frame = useFrameMetrics(), insets = useSafeAreaInsets(), window = useWindowDimensions(), spec = frameSpec.hero.title;
   const [synopsisOpen, setSynopsisOpen] = useState(false);
   const {form} = frame, tv = form === 'tv', split = form === 'medium' && window.width > window.height, stacked = form === 'phone' || form === 'medium';
@@ -228,6 +241,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [where, tabs?.value]);
   const failure = state && 'title' in state ? state : undefined, loading = !!state && !failure;
+  const {showSkeleton, arrivalStyle} = useFrameLoading(loading, tv);
   if (failure) return <View testID={testID} style={{flex: 1}}>
     {!tv && <View style={{position: 'absolute', zIndex: theme.layers.sticky, left: theme.space.sm, top: insets.top + theme.space.tight}}><RoundBarButton icon="i-left" label={back.label} onPress={back.onPress} testID={back.testID}/></View>}
     <PageStateFrame {...failure}/>
@@ -261,11 +275,13 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     <Text style={[theme.type.meta, {fontFamily: theme.type.listLabel.fontFamily, color: theme.colors.text}]}>{value.text}</Text></View>;
   const identity = <>
     {kickerLine}
-    {loading && !title ? <SkeletonBlock width="70%" height={lockup}/> : <Lockup title={title} size={lockup} lineRatio={frameSpec.hero.lockupLine} tracking={frameSpec.hero.lockupTracking} style={{textAlign: stacked ? 'center' : 'left'}}/>}
+    {loading && !title ? (showSkeleton ? <SkeletonBlock width="70%" height={lockup}/> : <View style={{height: lockup}}/>)
+      : logo ? <HeroTitleLogo title={title} logo={logo} align={stacked ? 'center' : 'left'} size={lockup} lineRatio={frameSpec.hero.lockupLine} tracking={frameSpec.hero.lockupTracking} lockupStyle={{textAlign: stacked ? 'center' : 'left'}}/>
+      : <Lockup title={title} size={lockup} lineRatio={frameSpec.hero.lockupLine} tracking={frameSpec.hero.lockupTracking} style={{textAlign: stacked ? 'center' : 'left'}}/>}
     {byline && tvCover ? <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spec.parts.bylineRowTV.gap, rowGap: theme.space.controlGap, marginTop: theme.space.lg}}>
       {/* tv-more 6 `.mrow`: the artist (a 44 circle and the name in bold) and the facts on one line, in the line's colours. */}
       {byline.onPress ? headLink('byline', <Focusable focusId="title-byline" accessibilityRole="link" accessibilityLabel={byline.text} onPress={byline.onPress} focusRadius={spec.parts.bylineRowTV.circle / 2}>{tvByline(byline)}</Focusable>) : tvByline(byline)}
-      {!loading && metadata}
+      {!loading && metadata && <Animated.View style={arrivalStyle}>{metadata}</Animated.View>}
     </View> : <>
       {byline && (byline.onPress
         ? headLink('byline', <Focusable focusId="title-byline" accessibilityRole="link" accessibilityLabel={byline.text} onPress={byline.onPress} style={{alignSelf: stacked ? 'center' : 'flex-start', marginTop: theme.space.hairline * 2}}>
@@ -274,9 +290,9 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
         : <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.xs, alignSelf: stacked ? 'center' : 'flex-start', marginTop: theme.space.hairline * 2}}>
           {byline.initials && <PersonCircle size={spec.parts.bylineCircle} initials={byline.initials}/>}
           <Text style={[theme.type.wideTitle, {color: theme.colors.accentStrong, textAlign: stacked ? 'center' : 'left'}]}>{byline.text}</Text></View>)}
-      <View style={{minHeight: theme.type.rowLabel.lineHeight, marginTop: theme.space.controlGap, alignItems: centre, justifyContent: 'center'}}>{loading ? <SkeletonBlock width="40%" height={theme.type.meta.fontSize}/>
+      <View style={{minHeight: theme.type.rowLabel.lineHeight, marginTop: theme.space.controlGap, alignItems: centre, justifyContent: 'center'}}>{loading ? (showSkeleton ? <SkeletonBlock width="40%" height={theme.type.meta.fontSize}/> : null)
         // A stacked head is centred, so its facts are too, line by line when they wrap: the page passes facts, never alignment.
-        : <HeroFactsCentred.Provider value={stacked}>{metadata}</HeroFactsCentred.Provider>}</View>
+        : <Animated.View style={arrivalStyle}><HeroFactsCentred.Provider value={stacked}>{metadata}</HeroFactsCentred.Provider></Animated.View>}</View>
     </>}
   </>;
   const names = (value: TitleCredit['names']) => typeof value === 'string' ? value : value.map((name, index) => <Text key={index}>{index > 0 ? ', ' : ''}
@@ -287,9 +303,11 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   // held to rule 14's two lines (owner, 17 Nov). A page with no Read more of its own opens the rest by a press on the paragraph,
   // so nothing is lost and the page keeps the frame's two lines.
   const synopsisStyle = [theme.type.synopsis, {color: theme.colors.textSecondary, maxWidth: frameSpec.settings.paragraphMax}];
-  const words = loading ? <View style={{gap: tv ? spec.tvCreditsGap : spec.creditsGap}}>
-    {Array.from({length: spec.synopsisLines[form]}, (_, index) => <SkeletonBlock key={index} width={index === 0 ? '96%' : '70%'} height={theme.type.intro.lineHeight ?? theme.type.intro.fontSize}/>)}
-  </View> : (note !== undefined || tagline !== undefined || synopsis !== undefined || quote !== undefined || credits?.length) ? <View style={{alignSelf: 'stretch', gap: tv ? spec.tvCreditsGap : spec.creditsGap, maxWidth: stacked ? undefined : tv ? theme.spec.hero.copy.titleWidth.tv : spec.copyWidth}}>
+  const synopsisLineHeight = theme.type.intro.lineHeight ?? theme.type.intro.fontSize ?? 20;
+  const wordsGap = tv ? spec.tvCreditsGap : spec.creditsGap;
+  const words = loading ? <View style={{gap: wordsGap, minHeight: spec.synopsisLines[form] * synopsisLineHeight + Math.max(0, spec.synopsisLines[form] - 1) * wordsGap}}>
+    {showSkeleton && Array.from({length: spec.synopsisLines[form]}, (_, index) => <SkeletonBlock key={index} width={index === 0 ? '96%' : '70%'} height={synopsisLineHeight}/>)}
+  </View> : (note !== undefined || tagline !== undefined || synopsis !== undefined || quote !== undefined || credits?.length) ? <Animated.View style={[{alignSelf: 'stretch', gap: wordsGap, maxWidth: stacked ? undefined : tv ? theme.spec.hero.copy.titleWidth.tv : spec.copyWidth}, arrivalStyle]}>
     {note !== undefined && <View style={{alignSelf: 'stretch', flexDirection: 'row', alignItems: 'flex-start', gap: theme.space.controlGap}}>
       <Icon name="i-info" size={frameSpec.hero.title.parts.listRow.check} color={theme.colors.textTertiary}/>
       <Text style={[theme.type.rowHelp, {flex: 1, color: theme.colors.textTertiary}]}>{note}</Text></View>}
@@ -311,7 +329,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     {quote && <QuoteBlock label={quote.label} text={quote.text}/>}
     {!stacked && credits && credits.length > 0 && <Text style={[theme.type.rowHelp, {color: theme.colors.textTertiary}]}>
       {credits.map((credit, index) => <Text key={credit.label}>{index > 0 ? '    ' : ''}{credit.label} <Text style={{color: theme.colors.textSecondary}}>{names(credit.names)}</Text></Text>)}</Text>}
-  </View> : null;
+  </Animated.View> : null;
 
   // The played part and the time left are in the button on a tablet on its side and TV; under the row elsewhere, with Start over.
   // A reading book's place line (phone-read 7) carries where the reader is, so its progress stays in the button.
@@ -323,7 +341,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   // side menu returns to it; without a region nothing on a pushed title page was remembered and Right went nowhere. Named
   // by page and title like the head links: pages kept mounted in the back stack (two collections) must not share it.
   const actionsId = `title.actions.${testID ?? 'page'}.${title}`;
-  const row = actionRow && tv ? <FocusRegion id={actionsId} orientation="horizontal">{actionRow}</FocusRegion> : actionRow;
+  const row = actionRow && tv ? <FocusRegion id={actionsId} orientation="horizontal" loadingHold={loading}>{actionRow}</FocusRegion> : actionRow;
   const track = theme.spec.card.progress.height[theme.column];
   const resumeBar = lineUnder ? <View accessibilityRole="progressbar" accessibilityValue={{min: 0, max: 1, now: primary!.progress}} style={{flex: 1, height: track, borderRadius: track, overflow: 'hidden', backgroundColor: alpha(theme.colors.text, theme.spec.card.progress.trackAlpha)}}>
     <View style={{width: `${primary!.progress! * 100}%`, height: track, backgroundColor: theme.colors.accentStrong}}/></View> : null;
@@ -388,15 +406,15 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     {stacked && <View style={{paddingHorizontal: frame.gutter, marginTop: spec.actionGap[form]}}>{body}</View>}</>;
 
   const posterWidth = theme.spec.card.width.poster[theme.column];
-  const panel = loading ? <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{flexDirection: 'row', gap: theme.space.sm, paddingLeft: frame.gutter, overflow: 'hidden'}}>
-    {Array.from({length: 6}, (_, index) => <SkeletonBlock key={index} width={posterWidth} height={posterWidth * 1.5} shine={index === 0}/>)}</View> : !besideCoverTV && beside ? <>{beside}{children}</> : children;
+  const panel = loading ? (showSkeleton ? <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{flexDirection: 'row', gap: theme.space.sm, paddingLeft: frame.gutter, overflow: 'hidden'}}>
+    {Array.from({length: 6}, (_, index) => <SkeletonBlock key={index} width={posterWidth} height={posterWidth * 1.5} shine={index === 0}/>)}</View> : null) : !besideCoverTV && beside ? <>{beside}{children}</> : children;
   const besideAside = !!aside && !stacked && !loading;
   // TV: the seasons and each of the panel's sections, in the order focus walks them.
   const sections = !tv ? [] : [...(seasons ? [{tab: seasons.tab, node: <View style={{flexDirection: 'row', gap: seasonColumn.gap, paddingLeft: frame.gutter, paddingRight: frame.rightGutter}}>
     <View style={{width: seasonColumn.width}}>{seasons.column}</View><View style={{flex: 1, minWidth: 0}}>{seasons.episodes}</View></View>}] : []),
     ...Children.toArray(children).map(node => ({tab: isValidElement<{tab?: string}>(node) && node.type === TitleSection ? node.props.tab : undefined, node}))];
   sectionTabs.current = sections.map(section => section.tab);
-  const content = <View onLayout={event => {ys.current.content = event.nativeEvent.layout.y;}} style={{marginTop: tabs ? frame.headerGap + frame.headingGap : frame.sectionGap, flexDirection: besideAside ? 'row' : 'column', alignItems: 'flex-start', gap: besideAside ? theme.space.xl : frame.sectionGap}}>
+  const content = <Animated.View onLayout={event => {ys.current.content = event.nativeEvent.layout.y;}} style={[{marginTop: tabs ? frame.headerGap + frame.headingGap : frame.sectionGap, flexDirection: besideAside ? 'row' : 'column', alignItems: 'flex-start', gap: besideAside ? theme.space.xl : frame.sectionGap}, !loading && arrivalStyle]}>
     <View onLayout={event => {ys.current.column = event.nativeEvent.layout.y;}} style={{flex: besideAside ? 1 : undefined, alignSelf: besideAside ? undefined : 'stretch', minWidth: 0, gap: frame.sectionGap}}>
       {selectionBar}
       {tv && !scroller && !loading && <TVFocusGuideView destinations={upDestinations} autoFocus={!!upTarget} focusable={!!upTarget} style={{position: 'absolute', left: 0, right: 0, top: 0, height: 1}}/>}
@@ -415,7 +433,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
         <View style={{gap: frame.sectionGap}} onLayout={event => {ys.current.sections[index] = event.nativeEvent.layout.y; if (where === index) align();}}>{section.node}</View></FocusWithin>)
         : panel}</View>
     {aside && !loading && <View style={{width: besideAside ? form === 'expanded' ? spec.tabletSide : spec.side : undefined, alignSelf: besideAside ? undefined : 'stretch', marginRight: besideAside ? frame.rightGutter : 0, paddingHorizontal: besideAside ? 0 : frame.gutter, gap: frame.sectionGap}}>{aside}</View>}
-  </View>;
+  </Animated.View>;
   // On TV the strip marks the section that holds focus and takes no focus itself: Down from the buttons goes straight into
   // the first row and Up from it back to the buttons (detail-tv-3).
   // TV: the rule under the tabs runs from the gutter to the safe edge (detail-tv 1 to 5), so the strip's box is set in, not its row.
@@ -492,6 +510,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     {tabs && <View style={{position: 'absolute', left: 0, right: 0, top: spec.tvFoldedTabsTop}}>{tabBar()}</View>}
   </Animated.View>;
   return <View testID={testID} style={{flex: 1}}>
+    {tv && loading && !primary && <TVLoadingFocusHold id={`title.loading.${testID ?? 'page'}`}/>}
     {held && bar}
     {tv && art && !cover && <View pointerEvents="none" style={{position: 'absolute', left: 0, right: 0, top: 0, height}}>{art}</View>}
     {tv && !scroller && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, {backgroundColor: theme.colors.ink}, scrimStyle]}/>}

@@ -8,7 +8,7 @@ import {Artwork, ChannelMark} from '../../../kit/artwork/index';
 import {CircleCard, GenreTile, LiveCard, PosterCard, QuickTile, ResumeCard, SquareCard, WideCard} from '../../../kit/cards';
 import {cardCaptionHeight} from '../../../kit/cards/caption-metrics';
 import {Button, Chip, Segmented, Switch, Tabs, TextField} from '../../../kit/controls';
-import {BrowseToolbar, LibraryMenu, LibrarySwitcher} from '../../../kit/browse';
+import {BrowseToolbar, LibraryMenu} from '../../../kit/browse';
 import {SongRow} from '../../../kit/browse/Tracks';
 import {BrowseFrame, LiveFrame, SearchFrame, Section, SectionCard, SplitFrame, type FramePane} from '../../../kit/frames';
 import {useFrameMetrics} from '../../../kit/frames/metrics';
@@ -395,12 +395,11 @@ function Downloads() {
   return <Page destination={{kind: 'saved'}}><SplitFrame pane={phone ? undefined : {title: f('rules'), close: {label: f('close'), onPress: none}, children: <Rules/>}}>{page}</SplitFrame></Page>;
 }
 
-/** A library's header (frameRegions.browse `header.*`): the switcher in the title (the centred name on a phone), ⋯, the tabs the
+/** A library's header (frameRegions.browse `header.*`): the title (centred on a phone), ⋯, the tabs the
  * library's kind has (client-core `libraryTabs`), and Shuffle all for Music from tablet width. */
 function useListenHeader(kind: 'music' | 'audiobook', tab: string) {
-  const {phone} = useScale(), [library, setLibrary] = useState<string>(kind), [current, setCurrent] = useState(tab);
-  return {title: libraries.find(entry => entry.id === library)?.name ?? f(kind === 'music' ? 'music' : 'audiobooks'), back: {label: f('libraries'), onPress: none},
-    switcher: <LibrarySwitcher libraries={libraries} value={library} onValueChange={setLibrary} trigger={phone ? 'name' : 'chevron'}/>,
+  const {phone} = useScale(), [current, setCurrent] = useState(tab);
+  return {title: f(kind === 'music' ? 'music' : 'audiobooks'), library: true, back: {label: f('libraries'), onPress: none},
     menu: <LibraryMenu owner ownerTag={<OwnerTag compact/>} onSaveView={none} onMarkAll={none} onEditPins={none} onLibrarySettings={none} onScan={none}/>,
     trailing: kind === 'music' && !phone ? <Button variant="glass" size="small" icon="i-shuffle" onPress={none}>{f('shuffleAll')}</Button> : undefined,
     counts: f(kind === 'music' ? 'musicCounts' : 'bookCounts').split(' · ').map((text, index) => fact(`count${index}`, text)),

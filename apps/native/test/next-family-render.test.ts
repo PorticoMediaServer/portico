@@ -74,8 +74,8 @@ const {Parts} = await import('../src-next/kit/cards/primitives.tsx');
 const {WideCard} = await import('../src-next/kit/cards/MediaCards.tsx');
 const {SelectionHoldFeedback} = await import('../src-next/kit/selection/SelectionHoldFeedback.tsx');
 const {Artwork} = await import('../src-next/kit/artwork/Artwork.tsx');
-const {AmbientArt} = await import('../src-next/kit/artwork/Surfaces.tsx');
-const {ArtworkAlphaMask} = await import('../src-next/platform/ArtworkAlphaMask.tsx');
+const {AmbientArt, HERO_FADE} = await import('../src-next/kit/artwork/Surfaces.tsx');
+const {ArtworkAlphaMask, easedAlphaStops} = await import('../src-next/platform/ArtworkAlphaMask.tsx');
 const {BlurView: MaterialBlurView} = await import('../src-next/platform/native-blur.tsx');
 const {OverlayPortal} = await import('../src-next/kit/overlays/OverlayHost.tsx');
 const {default: browseGalleries} = await import('../src-next/dev/families/browse/browse.gallery.tsx');
@@ -220,29 +220,42 @@ test('ambient staging forwards visibility independently and only the actual shar
   } finally {await surface.host.unmount();}
 });
 
-test('TV Home uses an alpha mask at the fixed sharp frame and the authored scrim over the whole canvas', async () => {
+test('TV Home uses alpha masks on wash and sharp frame and dissolves the left scrim to 0 at the bottom', async () => {
   state.theme = createTheme({isTV: true, width: 1920});
   const surface = await mount(AmbientArt, {foreground: {uri: 'https://current.example/sharp', cacheKey: 'sharp'}, treatment: 'hero', width: 1920, height: 900});
   try {
-    const mask = nodes(surface.tree).find(node => node.props.leftOpaqueAt !== undefined);
-    assert.ok(mask, 'sharp artwork must reveal ambient at its left edge instead of painting opaque ink at x420');
+    const masks = nodes(surface.tree).filter(node => node.props.leftOpaqueAt !== undefined);
+    assert.equal(masks.length, 2, 'both the ambient wash and sharp artwork dissolve by alpha');
+    assert.equal(masks[0]!.props.leftOpaqueAt, 0);
+    assert.equal(masks[0]!.props.bottomOpaqueAt, HERO_FADE.washBottomOpaqueAt);
+    const mask = masks[1]!;
     assert.equal(mask.props.leftOpaqueAt, state.theme.spec.hero.mask.leftOpaqueAt);
-    assert.equal(mask.props.bottomOpaqueAt, state.theme.spec.hero.mask.bottomOpaqueAt);
+    assert.equal(mask.props.bottomOpaqueAt, HERO_FADE.foregroundBottomOpaqueAt);
     const frame = nodes(surface.tree).find(node => node.props.style?.[0]?.width === '78.125%');
     assert.equal(frame!.props.style[0].right, 0); assert.equal(frame!.props.style[0].height, '100%');
     const scrim = nodes(surface.tree).find(node => node.props.tvSide === true);
     assert.ok(scrim, 'TV left scrim spans the full canvas after the foreground frame');
+    assert.equal(scrim.props.bottom, false, 'no solid-ink bottom scrim terminates the hero against StandardBackdrop');
+    assert.equal(scrim.props.tvSideBottomFade, HERO_FADE.sideScrimBottomFade);
     const actualScrim = await mount(scrim.type, scrim.props);
     try {
+      assert.equal(nodes(actualScrim.tree).some(node => node.props.id === 'art-bottom'), false, 'no solid-ink bottom gradient');
       const gradient = nodes(actualScrim.tree).find(node => node.props.id === 'art-tv-side');
       assert.deepEqual(nodes(gradient!.props.children).map(stop => [stop.props.offset, stop.props.stopOpacity]), [[0, .86], [.3, .62], [.56, .12], [.7, 0]]);
+      const sideBottom = nodes(actualScrim.tree).find(node => node.props.id === 'art-tv-side-bottom');
+      assert.ok(sideBottom, 'TV left scrim fades vertically to alpha 0 before the hero foot');
+      const sideStops = nodes(sideBottom.props.children).map(stop => [stop.props.offset, stop.props.stopOpacity]);
+      assert.deepEqual(sideStops[0], [0, 0]);
+      assert.deepEqual(sideStops.at(-1), [HERO_FADE.sideScrimBottomFade, 1]);
+      const sideRect = nodes(actualScrim.tree).find(node => node.props.fill === 'url(#art-tv-side)');
+      assert.equal(sideRect!.props.mask, 'url(#art-tv-side-mask)');
     } finally {await actualScrim.host.unmount();}
   } finally {await surface.host.unmount();}
 });
 
-test('actual maskElement intersects exact left/bottom alpha ramps, stationary outside foreground drift', async () => {
+test('actual maskElement intersects eased multi-stop left/bottom alpha ramps, stationary outside foreground drift', async () => {
   const child = React.createElement('ActualAuthenticatedArtwork', {headers: {Authorization: 'Bearer fixture_only'}});
-  const mask = await mount(ArtworkAlphaMask, {leftOpaqueAt: .38, bottomOpaqueAt: .42, children: child});
+  const mask = await mount(ArtworkAlphaMask, {leftOpaqueAt: .38, bottomOpaqueAt: .58, children: child});
   try {
     const native = mask.tree as Element;
     assert.equal(native.type, 'MaskedView'); assert.equal(native.props.androidRenderingMode, 'hardware');
@@ -250,7 +263,10 @@ test('actual maskElement intersects exact left/bottom alpha ramps, stationary ou
     const svg = native.props.maskElement;
     assert.equal(svg.type, 'Svg'); assert.equal(svg.props.preserveAspectRatio, 'none');
     const gradients = nodes(svg).filter(node => node.type === 'LinearGradient');
-    assert.deepEqual(gradients.map(gradient => nodes(gradient.props.children).map(stop => [stop.props.offset, stop.props.stopOpacity])), [[[0, 0], [.38, 1]], [[0, 0], [.42, 1]]]);
+    assert.deepEqual(
+      gradients.map(gradient => nodes(gradient.props.children).map(stop => [stop.props.offset, stop.props.stopOpacity])),
+      [easedAlphaStops(.38).map(s => [s.offset, s.opacity]), easedAlphaStops(.58).map(s => [s.offset, s.opacity])],
+    );
     assert.equal(gradients[0]!.props.x2, '100%'); assert.equal(gradients[1]!.props.y1, '100%'); assert.equal(gradients[1]!.props.y2, '0%');
     const intersection = nodes(svg).find(node => node.type === 'Mask')!;
     assert.equal(intersection.props.maskType, 'alpha');
@@ -294,22 +310,27 @@ test('registered browse filters use real controlled search/facet actions and pre
   } finally {await surface.host.unmount(); await toolbar.host.unmount(); await filterCase.host.unmount();}
 });
 
-test('phone continuation facts stay on one quiet line while TV retains its full episode identity', async () => {
+test('wide continuation cards align episode context left and remaining time right inside identical-height cards with a flush 3px bar', async () => {
   const caption = [{id: 'episode-label', text: 'S1 E1', role: 'context' as const}, {id: 'episode-title', text: 'Actual episode title', role: 'identity' as const}];
   const detail = [{id: 'remaining', text: '1 h 4 min left', role: 'supplement' as const}];
-  const props = {title: 'Actual show', onNavigate() {}, caption, detail};
+  const props = {title: 'Actual show', progress: 0.42, onNavigate() {}, caption, detail};
   for (const isTV of [false, true]) {
     state.theme = createTheme({isTV, width: isTV ? 1920 : 390});
     const card = await mount(WideCard, props);
     try {
       const content = (card.tree as Element).props.children({focused: false, hovered: false, pressed: false, holding: false});
-      const parts = nodes(content).filter(node => node.type === Parts);
-      assert.equal(parts.length, 1);
-      assert.deepEqual(parts[0]!.props.parts, isTV ? caption : [caption[0], detail[0]]);
+      const texts = nodes(content).filter(node => node.type === 'Text').map(node => node.props.children);
+      assert.deepEqual(texts, ['Actual show', 'S1 E1 · Actual episode title', '1 h 4 min left']);
+      const bar = nodes(content).find(node => (node.type as {name?: string})?.name === 'Progress');
+      assert.ok(bar, 'flush progress bar renders on the card bottom edge');
+      assert.equal(bar.props.height, 3);
+      assert.equal(bar.props.radius, 0);
+      assert.deepEqual(bar.props.style, {position: 'absolute', left: 0, right: 0, bottom: 0});
       if (!isTV) {
         await card.update({...props, caption: [{id: 'year', text: '2015', role: 'context'}]});
         const film = (card.tree as Element).props.children({focused: false, hovered: false, pressed: false, holding: false});
-        assert.deepEqual(find(film, Parts).props.parts, detail, 'phone film continuation shows remaining time without a second year line');
+        const filmTexts = nodes(film).filter(node => node.type === 'Text').map(node => node.props.children);
+        assert.deepEqual(filmTexts, ['Actual show', '2015', '1 h 4 min left']);
       }
     } finally {await card.host.unmount();}
   }
@@ -356,8 +377,11 @@ test('TV shelves reserve focus overflow without shifting the card edge and prese
     scroll = find(row.tree, 'AnimatedScrollView');
     const first = nodes(scroll).find(node => node.props.testID === 'first')!;
     const placed = nodes(scroll).find(node => node.props.style?.position === 'absolute')!;
-    assert.equal(placed.props.style.left, 200);
-    assert.equal(placed.props.style.top + Object.assign({}, ...scroll.props.style).marginTop, 0, 'ring clearance does not add space below the heading');
+    const scrollStyle = Object.assign({}, ...scroll.props.style);
+    assert.equal(scrollStyle.marginLeft, 160, 'TV horizontal track clips cleanly right of the collapsed left rail');
+    assert.equal(scrollStyle.overflow, 'hidden');
+    assert.equal(placed.props.style.left + scrollStyle.marginLeft, 200, 'clipping at the rail preserves the 200px drawn card edge');
+    assert.equal(placed.props.style.top + scrollStyle.marginTop, 0, 'ring clearance does not add space below the heading');
     assert.ok(placed.props.style.top >= 18, 'the 1.08 scale and 8px outer ring fit above the track');
     first.props.onFocus(); await row.host.flush(); assert.deepEqual(focused, ['first', 'first']);
     assert.deepEqual(ranges.at(-1), [0, 1]);
@@ -375,8 +399,10 @@ test('TV art focus paints an outer ring and soft shadow without an elevated inte
     assert.equal(ring.props.style[0].elevation, undefined);
     assert.equal(ring.props.style[0].backgroundColor, undefined);
     assert.equal(ring.props.style[0].top, -8);
-    assert.equal(ring.props.style[0].boxShadow[0].spreadDistance, -12);
-    assert.equal(ring.props.style[0].boxShadow[0].blurRadius, 64);
+    assert.equal(ring.props.style[0].boxShadow[0].offsetX, 0);
+    assert.equal(ring.props.style[0].boxShadow[0].offsetY, 0);
+    assert.equal(ring.props.style[0].boxShadow[0].spreadDistance, 0);
+    assert.equal(ring.props.style[0].boxShadow[0].blurRadius, 20);
   } finally {await art.host.unmount();}
 });
 
@@ -622,6 +648,20 @@ test('a wide library header draws its switcher as the round chevron alone; the p
     }
     const chooser = await mount(LibrarySwitcher, props);
     try {assert.equal(named(chooser.tree), true, 'outside a header the switcher draws what it is given');} finally {await chooser.host.unmount();}
+    for (const [Header, width, isTV] of [[LibraryMediumHeader, 820, false], [LibraryExpandedHeader, 1180, false],
+      [LibraryHeader, 1920, true], [StickyBrowseHeader, 390, false]] as const) {
+      state.theme = createTheme({isTV, width});
+      const plain = await mount(Header, {name: 'Films'});
+      try {
+        if (Header === StickyBrowseHeader) {
+          assert.equal((plain.tree as any).props.title, 'Films');
+          assert.equal((plain.tree as any).props.center, undefined);
+        } else {
+          assert.equal(named(plain.tree), true, `${Header.name} renders plain title without a switcher`);
+          assert.equal(nodes(plain.tree).some(node => node.props?.style?.borderRadius === 22), false, `${Header.name} omits empty switcher circle when no switcher is passed`);
+        }
+      } finally {await plain.host.unmount();}
+    }
   } finally {state.theme = previous;}
 });
 

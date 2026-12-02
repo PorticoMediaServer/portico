@@ -175,7 +175,7 @@ test('Playback Info missing comparison settles on a named, focused Retry and ret
   const {NativePlaybackInfoPanel} = await screenModule(new URL('../src-next/kit/player/PlaybackInfoPanel.tsx', import.meta.url), {'../states': {Quiet: ({children}: any) => children}, 
     react: h.react, 'react-native': nativeAtoms, '../../../../../packages/i18n/src': i18n, '../../../../../packages/player-core/src': playerCore,
     '../../../../../packages/client-core/src/video-track-labels': {videoTrackWords: () => ({})}, '../../../../../packages/client-core/src/presentation/playback-info': {codecName: String},
-    '../controls': controlsAtoms, '../theme': themed, './PlaybackInfo': {PlaybackInfoComparison: 'PlaybackInfoComparison'}, '../../screens/watch/playback-info': {lossSentence: () => undefined},
+    '../controls': controlsAtoms, '../overlays/TVPanelMotion': {useTVPanelInteractive: () => true}, '../theme': themed, './PlaybackInfo': {PlaybackInfoComparison: 'PlaybackInfoComparison'}, '../../screens/watch/playback-info': {lossSentence: () => undefined},
   });
   const context: any = {fence, source: {lease: 'lease', fence}, state: {panel: 'playback-info', fence}, runtime: {}, panelCurrent: () => true};
   const read = async () => {reads++; return undefined;};
@@ -192,7 +192,7 @@ test('Playback Info timeout settles on the same focused recovery without a rende
   const {NativePlaybackInfoPanel} = await screenModule(new URL('../src-next/kit/player/PlaybackInfoPanel.tsx', import.meta.url), {'../states': {Quiet: ({children}: any) => children}, 
     react: h.react, 'react-native': nativeAtoms, '../../../../../packages/i18n/src': i18n, '../../../../../packages/player-core/src': playerCore,
     '../../../../../packages/client-core/src/video-track-labels': {videoTrackWords: () => ({})}, '../../../../../packages/client-core/src/presentation/playback-info': {codecName: String},
-    '../controls': controlsAtoms, '../theme': themed, './PlaybackInfo': {PlaybackInfoComparison: 'PlaybackInfoComparison'}, '../../screens/watch/playback-info': {lossSentence: () => undefined},
+    '../controls': controlsAtoms, '../overlays/TVPanelMotion': {useTVPanelInteractive: () => true}, '../theme': themed, './PlaybackInfo': {PlaybackInfoComparison: 'PlaybackInfoComparison'}, '../../screens/watch/playback-info': {lossSentence: () => undefined},
   });
   const host: any = {fence, source: {lease: 'lease', fence}, state: {panel: 'playback-info', fence}, runtime: {}, panelCurrent: () => true};
   const read = () => new Promise(() => {});
@@ -284,7 +284,7 @@ test('Episodes is contained by the held watch panel and an absent remembered opt
       '../../../../../packages/client-core/src/presentation/kit-model/text': {clockText: String, durationText: (seconds: number) => `${Math.round(seconds / 60)} min`}, '../../../../../packages/client-core/src/playback-v1/v1-queue-player': {queueVideoKind: () => undefined},
       '../../../../../packages/client-core/src/subtitles': {subtitleReason: () => ''}, '../../kit/artwork': {Artwork: 'Artwork'}, '../../kit/controls': controlsAtoms,
       '../../kit/focus': {FocusRegion: 'FocusRegion', useFocusRegistry: () => registry}, '../../kit/overlays': {Dialog: 'Dialog'}, '../../kit/overlays/TVPanelMotion': {useTVPanelInteractive: () => true},
-      '../../kit/overlays/OverlayHost': {useOverlayLifecycle() {}}, '../../kit/overlays/surface': {PanelBackground: 'PanelBackground'}, '../../kit/Icon': {Icon: 'Icon'}, '../../kit/theme': themed,
+      '../../kit/overlays/OverlayHost': {OverlayLayer: {Provider: ({children}: any) => children}, useOverlayLifecycle() {}}, '../../kit/overlays/surface': {PanelBackground: 'PanelBackground'}, '../../kit/Icon': {Icon: 'Icon'}, '../../kit/theme': themed,
       '../../shell/model': {sameAuthority}, './minimize': {minimizeTarget: (dock: any, pressed: any) => dock.local?.expanded ? dock.local.fence : pressed}, './track-identity': {nativeWatchTracks: () => ({subtitlesOff: true})}, './panel-model': {nativeWatchPanelRows: () => ({})}, './subtitle-timing': {nativeWatchSubtitleTiming: () => undefined}, '../../kit/shell/visual': {shellType: () => ({})}}));
     const NativeWatchPanels = (props: any) => {const tree: any = WatchPanelsPage(props); return typeof tree?.type === 'function' ? tree.type(tree.props) : tree;};
     const source: any = {fence, capabilities: {}, queue: {}, playback: {positionSeconds: 0}, effectiveRate: 1};
@@ -309,7 +309,7 @@ test('W-16: an options row keeps its label beside a long value, and Subtitle sty
       '../../../../../packages/client-core/src/presentation/kit-model/text': {clockText: String, durationText: (seconds: number) => `${Math.round(seconds / 60)} min`}, '../../../../../packages/client-core/src/playback-v1/v1-queue-player': {queueVideoKind: () => undefined},
       '../../../../../packages/client-core/src/subtitles': {subtitleReason: () => ''}, '../../kit/artwork': {Artwork: 'Artwork'}, '../../kit/controls': controlsAtoms,
       '../../kit/focus': {FocusRegion: 'FocusRegion', useFocusRegistry: () => registry}, '../../kit/overlays': {Dialog: 'Dialog'}, '../../kit/overlays/TVPanelMotion': {useTVPanelInteractive: () => true},
-      '../../kit/overlays/OverlayHost': {useOverlayLifecycle() {}}, '../../kit/overlays/surface': {PanelBackground: 'PanelBackground'}, '../../kit/Icon': {Icon: 'Icon'}, '../../kit/theme': themed,
+      '../../kit/overlays/OverlayHost': {OverlayLayer: {Provider: ({children}: any) => children}, useOverlayLifecycle() {}}, '../../kit/overlays/surface': {PanelBackground: 'PanelBackground'}, '../../kit/Icon': {Icon: 'Icon'}, '../../kit/theme': themed,
       '../../shell/model': {sameAuthority}, './minimize': {minimizeTarget: (dock: any, pressed: any) => dock.local?.expanded ? dock.local.fence : pressed}, './track-identity': {nativeWatchTracks: () => ({subtitlesOff: true})}, './panel-model': {nativeWatchPanelRows: () => ({})}, './subtitle-timing': {nativeWatchSubtitleTiming: () => undefined}, '../../kit/shell/visual': {shellType: () => ({})}}));
     const NativeWatchPanels = (props: any) => {const tree: any = WatchPanelsPage(props); return typeof tree?.type === 'function' ? tree.type(tree.props) : tree;};
   const field = (key: string, label: string, current: string, valueLabel: string) => ({key, label, current, values: [{value: current, label: valueLabel}]});

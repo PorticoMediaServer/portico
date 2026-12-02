@@ -11,6 +11,8 @@ import {focusTestID} from '../focus/registry';
 import {useMotion} from '../useMotion';
 import {useOverlayOpen} from '../overlays/OverlayHost';
 import {Lockup} from './Lockup';
+import {HeroTitleLogo} from './HeroTitleLogo';
+import {curateHeroFacts} from './cinematic';
 import {useFrameMetrics} from '../frames/metrics';
 import {createArtworkReadiness, createRotationClock} from './model';
 import type {ArtworkRenderContext, HeroCandidate, LayoutVariant, ThumbnailRenderContext} from './types';
@@ -68,12 +70,21 @@ export type HeroProps<T extends HeroCandidate> = {
 /** Set by a frame whose head is centred (a stacked title page): the facts under it centre too, also when they wrap. */
 export const HeroFactsCentred = createContext(false);
 
-export function HeroMetadata({facts, centered: given, runtimeChip = false, children}: {facts: readonly FactPart[]; centered?: boolean; runtimeChip?: boolean; children?: ReactNode}) {
+export function HeroMetadata({facts, centered: given, runtimeChip: _runtimeChip = false, children}: {facts: readonly FactPart[]; centered?: boolean; runtimeChip?: boolean; children?: ReactNode}) {
   const theme = useTheme(), frameCentred = useContext(HeroFactsCentred), centered = given ?? frameCentred;
-  return <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: centered ? 'center' : 'flex-start', columnGap: heroSpec.facts.gap[theme.column], rowGap: heroSpec.facts.rowGap[theme.column]}}>
-    {/* A rating and a season count are outlined chips, and on Home a runtime (phone-detail 1, mock.html home); the rest is plain text. */}
-    {facts.map(fact => <Text key={fact.id} style={[theme.type.meta, {includeFontPadding: false, color: fact.id === 'year' || fact.role === 'identity' ? theme.colors.text : theme.colors.textSecondary, fontFamily: fact.id === 'year' || fact.role === 'identity' ? theme.type.bodyStrong.fontFamily : theme.type.meta.fontFamily},
-      (fact.id === 'content-rating' || (runtimeChip && fact.id === 'duration') || fact.id === 'season-count') && {paddingHorizontal: theme.space.tight, paddingVertical: theme.space.hairline, borderWidth: theme.space.hairline, borderColor: theme.colors.textTertiary, borderRadius: theme.baseRadii.control / 2, overflow: 'hidden'}]}>{fact.text}</Text>)}
+  const curated = curateHeroFacts(facts, theme.form === 'phone' ? 2 : 3);
+  const gap = theme.isTV ? 12 : 8;
+  return <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: centered ? 'center' : 'flex-start', columnGap: gap, rowGap: heroSpec.facts.rowGap[theme.column]}}>
+    {/* Pill badges are reserved strictly for official content ratings; other facts flow with subtle middot separators. */}
+    {curated.map((fact, index) => {
+      const prev = index > 0 ? curated[index - 1] : undefined;
+      const showDot = !!prev && !prev.badge && !fact.badge;
+      return <React.Fragment key={fact.id}>
+        {showDot && <Text accessible={false} importantForAccessibility="no-hide-descendants" style={[theme.type.meta, {includeFontPadding: false, color: theme.colors.textTertiary, opacity: 0.65}]}>·</Text>}
+        <Text style={[fact.badge ? theme.type.tag : theme.type.meta, {includeFontPadding: false, color: fact.badge || fact.id === 'year' || fact.role === 'identity' ? theme.colors.text : theme.colors.textSecondary, fontFamily: fact.id === 'year' || fact.role === 'identity' ? theme.type.bodyStrong.fontFamily : (fact.badge ? theme.type.tag : theme.type.meta).fontFamily},
+          fact.badge && {paddingHorizontal: theme.space.tight, paddingVertical: theme.space.hairline, borderWidth: theme.space.hairline, borderColor: `${theme.colors.text}47`, borderRadius: theme.baseRadii.control / 2, overflow: 'hidden'}]}>{fact.text}</Text>
+      </React.Fragment>;
+    })}
     {children}
   </View>;
 }
@@ -132,7 +143,10 @@ function HeroCopy<T extends HeroCandidate>({entry, fade, variant, renderActions,
   const theme = useTheme(), motion = useMotion();
   const reduced = motion.reduce || !!reducedMotion;
   const phone = variant === 'phone-app' || variant === 'phone-web' || (!variant && theme.layoutMode === 'phone'), tv = variant === 'tv' || (!variant && theme.isTV);
-  const timing = useMemo(() => ({...motion.timing('standard'), duration: reduced ? heroSpec.rotation.reducedMs : fade === 'hero' ? heroSpec.rotation.copyMs : theme.motion.standard}), [fade, motion, reduced, theme.motion.standard]);
+  const timing = useMemo(() => {
+    const base = motion.timing('standard');
+    return {...base, duration: reduced ? heroSpec.rotation.reducedMs : fade === 'hero' ? heroSpec.rotation.copyMs : (theme.motion?.standard ?? base.duration)};
+  }, [fade, motion, reduced, theme.motion?.standard]);
   // kit.css draws .actions at 12 px (18 px under .tv); the phone/tablet spec column said 10.
   const actionsGap = theme.isTV ? 18 : 12;
   const side = !!copySide;
@@ -151,11 +165,17 @@ function HeroCopy<T extends HeroCandidate>({entry, fade, variant, renderActions,
   const partProps = {still: wordsOnly, identity: entry.id, stagger: reduced || fade !== 'hero' ? 0 : heroSpec.rotation.copyStaggerMs, translate: reduced || tv || phone ? 0 : heroSpec.rotation.copyTranslate, timing};
   let step = 0;
   return <View onLayout={fit} style={[copySide ? {position: 'absolute', left: copySide.inset, right: undefined, width: copySide.width, top: undefined, bottom: copySide.bottom}
-    : {position: 'absolute', left: tv ? theme.layout.gutter.tv : phone ? theme.layout.gutter.phone : theme.gutter,
-      right: phone ? theme.layout.gutter.phone : undefined, width: phone ? undefined : tv ? heroSpec.copy.width.tv : heroSpec.copy.width.web,
+    : {position: 'absolute', left: tv ? (theme.layout?.gutter.tv ?? theme.gutter ?? 0) : phone ? (theme.layout?.gutter.phone ?? theme.gutter ?? 0) : (theme.gutter ?? 0),
+      right: phone ? (theme.layout?.gutter.phone ?? theme.gutter ?? 0) : undefined, width: phone ? undefined : tv ? heroSpec.copy.width.tv : heroSpec.copy.width.web,
       top: copyTop ?? (tv ? 220 : undefined), bottom: copyTop !== undefined || tv ? undefined : phone ? heroSpec.copy.homeBottom.phone : heroSpec.copy.homeBottom.web}, copyStyle]}>
     {(renderReason || entry.reason) ? <CopyPart {...partProps} step={step++}>{renderReason ? renderReason(entry) : <Text style={[theme.type.eyebrow, {includeFontPadding: false, textAlign: side ? 'left' : phone ? 'center' : 'left', color: theme.colors.accentStrong, marginBottom: phone ? 8 : tv ? 16 : 14}, reasonTextStyle]}>{entry.reason}</Text>}</CopyPart> : null}
-    <CopyPart {...partProps} step={step++}><Lockup title={entry.title} long={longTitle} variant={variant} lines={tv ? 2 : undefined} style={[{textAlign: side ? 'left' : phone ? 'center' : 'left', marginBottom: phone ? 10 : tv ? 22 : 20}, lockupStyle, longTitle && longLockupStyle]} /></CopyPart>
+    <CopyPart {...partProps} step={step++}>
+      {entry.logo
+        ? <HeroTitleLogo title={entry.title} logo={entry.logo} align={side ? 'left' : phone ? 'center' : 'left'} variant={variant} long={longTitle} lines={tv ? 2 : undefined}
+            lockupStyle={[{textAlign: side ? 'left' : phone ? 'center' : 'left'}, lockupStyle, longTitle && longLockupStyle]}
+            style={{marginBottom: phone ? 10 : tv ? 22 : 20}} />
+        : <Lockup title={entry.title} long={longTitle} variant={variant} lines={tv ? 2 : undefined} style={[{textAlign: side ? 'left' : phone ? 'center' : 'left', marginBottom: phone ? 10 : tv ? 22 : 20}, lockupStyle, longTitle && longLockupStyle]} />}
+    </CopyPart>
     {(renderMetadata || entry.facts?.length) ? <CopyPart {...partProps} step={step++}><View style={[{marginBottom: phone ? 18 : tv ? 18 : 16}, metadataStyle]}>{renderMetadata ? renderMetadata(entry) : <HeroMetadata runtimeChip facts={entry.facts ?? []} centered={side ? false : phone} />}</View></CopyPart> : null}
     {showOverview && !phone && entry.overview && overviewLines > 0 ? <CopyPart {...partProps} step={step++}><PreviewText lines={overviewLines} text={entry.overview} style={[theme.type.synopsis, {includeFontPadding: false, color: theme.colors.textSecondary, maxWidth: tv ? 800 : 540, marginBottom: tv ? 30 : 28}, overviewTextStyle]}/></CopyPart> : null}
     {/* tv-focus F-HOME-11: on TV the controls hold native focus through a rotation, so they
@@ -194,17 +214,21 @@ function StagedHeroLayer<T extends HeroCandidate>({layer, ready, failed, departe
 
 /** The shown foreground and one actual incoming foreground are the only mounted layers. */
 export function HeroSurface<T extends HeroCandidate>({entry, fade = 'hero', ...props}: Omit<HeroProps<T>, 'candidates' | 'activeIndex' | 'onIndexChange'> & {entry: T | undefined; fade?: 'hero' | 'slow'}) {
-  const [layers, setLayers] = useState<readonly StagedEntry<T>[]>([]), [shown, setShown] = useState<number>();
-  const layersRef = useRef(layers), shownRef = useRef(shown), target = useRef<number | undefined>(undefined), generation = useRef(0);
+  const [layers, setLayers] = useState<readonly StagedEntry<T>[]>(() => entry ? [{entry, generation: 1}] : []), [shown, setShown] = useState<number>();
+  const layersRef = useRef(layers), shownRef = useRef(shown), target = useRef<number | undefined>(entry ? 1 : undefined), generation = useRef(entry ? 1 : 0);
   const onErrorRef = useRef(props.onArtworkError), onReadyRef = useRef(props.onArtworkReady);
   onReadyRef.current = props.onArtworkReady;
   onErrorRef.current = props.onArtworkError;
   shownRef.current = shown; layersRef.current = layers;
-  const [gate] = useState(() => createArtworkReadiness<number>(setShown, (failedGeneration, error) => {
-    const failedLayer = layersRef.current.find(layer => layer.generation === failedGeneration);
-    if (failedGeneration !== shownRef.current) setLayers(current => current.filter(layer => layer.generation !== failedGeneration));
-    if (failedLayer) onErrorRef.current?.(error, failedLayer.entry);
-  }));
+  const [gate] = useState(() => {
+    const readiness = createArtworkReadiness<number>(setShown, (failedGeneration, error) => {
+      const failedLayer = layersRef.current.find(layer => layer.generation === failedGeneration);
+      if (failedGeneration !== shownRef.current) setLayers(current => current.filter(layer => layer.generation !== failedGeneration));
+      if (failedLayer) onErrorRef.current?.(error, failedLayer.entry);
+    });
+    if (entry) readiness.stage(1);
+    return readiness;
+  });
   useEffect(() => {
     if (!entry) {target.current = undefined; setLayers([]); setShown(undefined); gate.clear(); return;}
     const currentTarget = layersRef.current.find(layer => layer.generation === target.current);
@@ -235,21 +259,24 @@ export function HeroSurface<T extends HeroCandidate>({entry, fade = 'hero', ...p
     setLayers(current => current.filter(layer => layer.generation !== layerGeneration));
   }, []);
   const shownLayer = layers.find(layer => layer.generation === shown);
+  // Render the initial entry's copy immediately instead of leaving the hero text and buttons blank
+  // until remote backdrop decode finishes; transitions between entries still wait for shownLayer.
+  const copyLayer = shownLayer ?? layers[0];
   const theme = useTheme();
   const tv = props.variant === 'tv' || (!props.variant && theme.isTV);
   const lastCopy = useRef<StagedEntry<T> | undefined>(undefined);
   const [outgoing, setOutgoing] = useState<StagedEntry<T>>();
   useLayoutEffect(() => {
     const previous = lastCopy.current;
-    lastCopy.current = shownLayer;
-    if (!shownLayer || !tv) {setOutgoing(undefined); return;}
-    if (previous && previous.generation !== shownLayer.generation) setOutgoing(previous);
-  }, [shownLayer, tv]);
+    lastCopy.current = copyLayer;
+    if (!copyLayer || !tv) {setOutgoing(undefined); return;}
+    if (previous && previous.generation !== copyLayer.generation) setOutgoing(previous);
+  }, [copyLayer, tv]);
   const retireWords = useCallback(() => {setOutgoing(current => current?.generation === outgoing?.generation ? undefined : current);}, [outgoing?.generation]);
   return <>{layers.map(layer => <StagedHeroLayer key={`${layer.entry.id}:${layer.generation}`} layer={layer} renderArtwork={props.renderArtwork} visible={props.visible} reducedMotion={props.reducedMotion}
     shown={shown === layer.generation} pending={target.current === layer.generation && shown !== layer.generation} ready={ready} failed={failed} departed={departed} fade={fade} />)}
     {outgoing && <OutgoingHeroWords key={outgoing.generation} {...props} entry={outgoing.entry} fade={fade} retire={retireWords}/>}
-    {shownLayer && <HeroCopy {...props} entry={shownLayer.entry} fade={fade} />}
+    {copyLayer && <HeroCopy {...props} entry={copyLayer.entry} fade={fade} />}
   </>;
 }
 

@@ -103,11 +103,10 @@ async function fixture() {
     async foreign() {await act(async () => {currentAuthority = {...authority, epoch: 'different'}; await host.rerender();});},
     async selection(value: boolean) {await act(async () => {selectionActive = value; await host.rerender();});},
     async mountGuide() {
-      const drawn = nodes(expandFrames(tree)), hero = drawn.find(node => node.type === 'Hero');
-      const candidate = hero.props.candidates[0];
-      assert.equal(candidate.overview, entry.overview, 'genuine server overview reaches Hero unchanged');
-      assert.notEqual(hero.props.showOverview, false, 'Home never suppresses the available overview');
-      assert.equal(hero.props.renderActions(candidate), null, 'the TV spotlight has no buttons (owner, 18 Nov)');
+      const drawn = nodes(expandFrames(tree)), hero = drawn.find(node => node.type === 'TVFocusHero');
+      const candidate = hero.props.entry;
+      assert.equal(candidate.overview, entry.overview, 'genuine server overview reaches TVFocusHero unchanged');
+      assert.equal(hero.props.stage, 'home', 'TV Home uses the fixed-height home Focus-Stage Hero');
       const shelf = drawn.find(node => node.type === 'Row');
       card = shelf.props.getFocusId(shelf.props.items[0]);
       const region = {props: {...shelf.props.focus, orientation: 'horizontal'}};
@@ -158,6 +157,20 @@ test('a rail visit that still holds attached focus when async content lands owns
     await act(() => f.registry.didBlur(rail));
     await act(() => {});
     assert.equal(f.requests, 0, 'content arriving after user navigation cannot steal focus');
+  } finally {await f.dispose();}
+});
+
+test('OK on Home in the rail (enteringFromRail) claims the first Continue Watching card even while the rail still holds focus', async () => {
+  const f = await fixture();
+  try {
+    const rail = {regionId: f.ids.rail, childId: 'home'};
+    f.registry.attach(rail, {requestTVFocus() {}});
+    await act(() => f.registry.didFocus(rail));
+    await f.update({railExpanded: true, enteringFromRail: true});
+    await f.publish();
+    await f.mountGuide(); await f.mountPlay(); await act(() => {});
+    assert.equal(f.requests, 1, 'rail navigation handoff claims Home entry focus off the departing rail item');
+    assert.equal(f.registry.capture()?.childId, f.card);
   } finally {await f.dispose();}
 });
 

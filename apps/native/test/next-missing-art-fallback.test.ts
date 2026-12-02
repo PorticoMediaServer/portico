@@ -69,10 +69,10 @@ test('W-15: a poster, square, wide or episode card with no picture draws the gen
   assert.deepEqual([episode.fallback.props.width, episode.fallback.props.height], [384, 216]);
 });
 
-test('W-15: a card with a picture, its own fallback, or no title keeps what it had', async () => {
+test('W-15: a card with a picture keeps a fallback for error recovery; explicit fallback, null, or no title keep what they had', async () => {
   const {cards} = await modules();
   const picture = {uri: 'https://server/art.jpg', cacheKey: 'art'};
-  assert.equal(mediaArt(cards.PosterCard({title: 'Has art', width: 214, artwork: picture})).fallback, undefined, 'art present: nothing drawn under it');
+  assert.equal(mediaArt(cards.PosterCard({title: 'Has art', width: 214, artwork: picture})).fallback.type, 'GeneratedCover', 'art present: generated cover is supplied for error recovery (Artwork hides it while loading)');
   assert.equal(mediaArt(cards.PosterCard({title: 'Own', width: 214, artworkFallback: 'OWN'})).fallback, 'OWN', 'a surface chooses its own');
   assert.equal(mediaArt(cards.PosterCard({title: 'Plain', width: 214, artworkFallback: null})).fallback, null, 'null keeps the frame plain');
   assert.equal(mediaArt(cards.PosterCard({title: '', width: 214})).fallback, undefined, 'a waiting card draws no cover');
@@ -87,5 +87,5 @@ test('art of another shape drawn whole has only its own blurred wash behind it: 
   assert.equal(whole.fit, 'contain'); assert.equal(whole.fallback, undefined, 'no generated cover under art drawn whole');
   const poster = await modules({key: 'cover', aspect: 2 / 3});
   const filled = mediaArt(poster.cards.PosterCard({title: 'Persuasion', width: 214, artwork: picture, artworkFallback: 'GENERATED'}));
-  assert.equal(filled.fit, undefined); assert.equal(filled.fallback, 'GENERATED', 'art of the slot\'s shape keeps the surface\'s own fallback while it loads');
+  assert.equal(filled.fit, undefined); assert.equal(filled.fallback, 'GENERATED', 'art of the slot\'s shape retains the surface\'s fallback for error recovery');
 });

@@ -117,10 +117,10 @@ export function MiniGuideRow({id, channel, logo, title, progress, next, watching
 }
 
 /** "Open the full guide", after the rows. */
-export function MiniGuideAll({disabled, docked = false, onPress, ref}: Readonly<{disabled: boolean; docked?: boolean; onPress: () => void; ref?: Ref<View>}>) {
+export function MiniGuideAll({disabled, docked = false, onPress, preferredFocus, ref}: Readonly<{disabled: boolean; docked?: boolean; onPress: () => void; preferredFocus?: boolean; ref?: Ref<View>}>) {
   const theme = useTheme(), t = defaultI18n.t, tv = theme.isTV, name = `${prefix(tv)}-all`;
   const label = (size: number) => <Text style={[nativeType({size, weight: 700, tracking: 0, lineHeight: 'normal'}, theme.textScale), {color: theme.colors.textSecondary}]}>{t('next.live.openFullGuide')}</Text>;
-  if (tv) return <Focusable ref={ref} focusId={name} testID={name} focusKind="row" focusRadius={12} disabled={disabled}
+  if (tv) return <Focusable ref={ref} focusId={name} testID={name} focusKind="row" focusRadius={12} preferredFocus={preferredFocus} disabled={disabled}
     onPress={() => {if (!disabled) onPress();}} style={({focused}) => ({flexDirection: 'row', alignItems: 'center', gap: 6,
       paddingTop: 14, paddingHorizontal: 16, paddingBottom: 4, borderRadius: 12, backgroundColor: focused ? 'rgba(237,245,250,.12)' : 'transparent'})}>
     {label(22)}<Icon name="i-right" size={22} color={theme.colors.textSecondary}/>

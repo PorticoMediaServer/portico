@@ -11,7 +11,7 @@ export type BrowseLabels = Readonly<{
 }>;
 export type LibraryChoice = Readonly<{id: string; name: string; count?: ReactNode; tv?: boolean}>;
 export type LibraryHeaderProps = Readonly<{
-  name: string; counts?: readonly FactPart[]; switcher: ReactNode;
+  name: string; counts?: readonly FactPart[]; switcher?: ReactNode;
   menu?: ReactNode; ambient?: ReactNode; children?: ReactNode; testID?: string;
 }>;
 export type AppliedFilterChip = Readonly<{id: string; parts: AppliedFilterModel}>;

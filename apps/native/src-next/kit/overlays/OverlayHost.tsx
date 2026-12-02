@@ -69,12 +69,16 @@ export function focusTarget(target: FocusTarget | null | undefined) {
 const stack = createOverlayStack();
 /** The open overlay a control sits in (its stack id); undefined on the page. */
 export const OverlayLayer = createContext<object | undefined>(undefined);
+const noopOverlaySubscribe = () => () => {};
+const undefinedLayer = () => undefined;
 /** R1, TV: whether this control is in the top layer: inside the topmost open overlay, or on the page while none is open.
  * Only the top layer draws a focus ring. An Android TV sheet is its own window, and the view focused in the window under
- * it is never blurred (a card the page started on, or the opener), so without this two rings showed. */
-export function useInTopLayer(): boolean {
-  const layer = useContext(OverlayLayer), top = useSyncExternalStore(stack.subscribe, stack.top, () => undefined);
-  return top === layer;
+ * it is never blurred (a card the page started on, or the opener), so without this two rings showed.
+ * Non-TV callers pass `enabled = false` to avoid subscribing every mounted card/button to overlay open/close events. */
+export function useInTopLayer(enabled = true): boolean {
+  const layer = useContext(OverlayLayer);
+  const top = useSyncExternalStore(enabled ? stack.subscribe : noopOverlaySubscribe, enabled ? stack.top : undefinedLayer, undefinedLayer);
+  return !enabled || top === layer;
 }
 let keyUsers = 0;
 let unregisterKeys: (() => void) | undefined;

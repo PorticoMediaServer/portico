@@ -19,16 +19,34 @@ export function Screen({children, title, style}: {children: ReactNode; title?: s
 
 /** First entry is requested only after the real target's native layout exists. */
 export function useScreenEntry(target: FocusAddress | undefined, current: () => boolean) {
-  const registry = useFocusRegistry(), entered = useRef(false), laidOut = useRef(false), frame = useRef<number | undefined>(undefined);
+  const registry = useFocusRegistry(), entered = useRef(false), laidOut = useRef(false);
+  const frame = useRef<number | undefined>(undefined), reaskFrame = useRef<number | undefined>(undefined);
   const regionId = target?.regionId, childId = target?.childId;
   const request = useCallback(() => {
     if (!laidOut.current || !regionId || !childId || entered.current || frame.current !== undefined) return;
-    frame.current = requestAnimationFrame(() => {frame.current = undefined; if (current() && !entered.current) entered.current = registry.focus({regionId, childId});});
+    frame.current = requestAnimationFrame(() => {
+      frame.current = undefined;
+      if (!current() || entered.current) return;
+      const before = registry.capture();
+      if (!registry.focus({regionId, childId})) return;
+      entered.current = true;
+      if (before && (before.regionId !== regionId || before.childId !== childId)) {
+        reaskFrame.current = requestAnimationFrame(() => {
+          reaskFrame.current = undefined;
+          if (!current()) return;
+          const now = registry.capture();
+          if (now?.regionId === before.regionId && now.childId === before.childId) registry.focus({regionId, childId});
+        });
+      }
+    });
   }, [current, registry, regionId, childId]);
   // Guide data and native child refs may arrive after the region's first layout. Retry only
   // for that real registration, and stop requesting as soon as a native host accepted entry.
   useEffect(() => {request(); return registry.subscribe(request);}, [registry, request]);
-  useEffect(() => () => {if (frame.current !== undefined) cancelAnimationFrame(frame.current);}, []);
+  useEffect(() => () => {
+    if (frame.current !== undefined) cancelAnimationFrame(frame.current);
+    if (reaskFrame.current !== undefined) cancelAnimationFrame(reaskFrame.current);
+  }, []);
   return useCallback(() => {laidOut.current = true; request();}, [request]);
 }
 

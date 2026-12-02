@@ -88,7 +88,10 @@ const ButtonContent = forwardRef<View, ButtonContentProps>(function ButtonConten
     }}>
     {state => {
       const suppliedStyle = StyleSheet.flatten(typeof style === 'function' ? style(state) : style);
-      const fillStyle = [StyleSheet.absoluteFill, {backgroundColor: tvDisabledPrimary ? colorAlpha(theme.colors[buttonSpec.tvDisabledPrimary.background], buttonSpec.tvDisabledPrimary.backgroundAlpha ?? 1) : white ? state.hovered && !blocked ? theme.colors.white : theme.colors.text : danger ? theme.colors.record : glass ? colorAlpha(theme.colors.text, state.focused && theme.isTV ? buttonSpec.glass.focusedTvAlpha : state.hovered && !blocked ? buttonSpec.glass.hoverAlpha : buttonSpec.glass.alpha) : 'transparent'}];
+      const glassAlpha = size === 'hero'
+        ? (state.focused && theme.isTV ? 0.24 : state.hovered && !blocked ? 0.16 : 0.10)
+        : (state.focused && theme.isTV ? buttonSpec.glass.focusedTvAlpha : state.hovered && !blocked ? buttonSpec.glass.hoverAlpha : buttonSpec.glass.alpha);
+      const fillStyle = [StyleSheet.absoluteFill, {backgroundColor: tvDisabledPrimary ? colorAlpha(theme.colors[buttonSpec.tvDisabledPrimary.background], buttonSpec.tvDisabledPrimary.backgroundAlpha ?? 1) : white ? state.hovered && !blocked ? theme.colors.white : theme.colors.text : danger ? theme.colors.record : glass ? colorAlpha(theme.colors.text, glassAlpha) : 'transparent'}];
       if (typeof __DEV__ !== 'undefined' && __DEV__) fillObservation.recordDeclaredStyle(StyleSheet.flatten(fillStyle));
       const fill = <View ref={fillObservation.ref} style={fillStyle} />;
       const content = <View pointerEvents="none" style={[styles.content, {gap: suppliedStyle?.columnGap ?? suppliedStyle?.gap ?? geometry.gap}]}>

@@ -326,7 +326,7 @@ for (const os of ['android', 'ios']) {
       assert.equal(d.contexts.at(-1).moving, false);
       assert.equal(d.contexts.at(-1).subtitlesVisible, true);
       assert.equal(d.presentations.at(-1).hideSubtitles, false);
-      assert.equal(d.fades.length, os === 'ios' ? 1 : 0);
+      assert.equal(d.fades.length, 0, 'continuous spatial morph settles at opacity 1 without a post-morph black blink');
       assertChild(d);
     } finally {await d.morph.unmount();}
   });

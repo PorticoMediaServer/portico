@@ -21,7 +21,7 @@ export function TVHomeLayoutPanel({title, description, onBack, initialFocusRef, 
     initialFocusRef={initialFocusRef} footer={footer} style={{paddingTop: 46, paddingLeft: 60, paddingRight: 96}}>{children}</SidePanel>;
 }
 
-const LIFT_ROOM = 24;
+const LIFT_ROOM = 36;
 
 /** The rows' own scroller; while a row is lifted, the line where it would land is drawn across it. */
 export function TVHomeLayoutList({scrollRef, dropAt, children}: {scrollRef?: React.Ref<ScrollView>; /** From the list's top. */ dropAt?: number; children: ReactNode}) {

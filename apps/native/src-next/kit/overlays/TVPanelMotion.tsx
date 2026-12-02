@@ -3,6 +3,7 @@ import {StyleSheet, TVFocusGuideView, type StyleProp, type ViewStyle} from 'reac
 import Animated, {cancelAnimation, runOnJS, useAnimatedStyle, useSharedValue, withTiming, type SharedValue} from 'react-native-reanimated';
 import {useMotion} from '../useMotion';
 import {useNativeModalPresence} from './native-dismissal';
+import {OverlayPaintProvider, useOverlayPaintMode, useOverlayPaintReturnCurrent, type OverlayPaintMode} from './OverlayPaintContext';
 
 /** Retain presentation only. Controllers retire their actions as soon as they close. */
 export function useTVPanelPresence<T>(value: T | undefined, scope: unknown) {
@@ -74,10 +75,18 @@ export function TVPanelScrim({color = '#0710189e'}: {color?: string}) {
 /** An ancestor guide gates native admission until landing; it chooses no targets. */
 export function TVPanelSlide({width, children, style}: {width: number; children: ReactNode; style?: StyleProp<ViewStyle>}) {
   const context = useContext(Context), interactive = context?.interactive ?? true;
+  const parentPaint = useOverlayPaintMode(), parentReturnCurrent = useOverlayPaintReturnCurrent();
+  const paintMode = useMemo<OverlayPaintMode>(() => Object.freeze({
+    visible: parentPaint.visible,
+    interactive: parentPaint.interactive && interactive,
+    root: parentPaint.root,
+  }), [parentPaint.visible, parentPaint.interactive, parentPaint.root, interactive]);
   const slide = useAnimatedStyle(() => ({opacity: context?.reduced ? context.progress.value : 1,
     transform: [{translateX: context && !context.reduced ? (1 - context.progress.value) * width : 0}]}));
   return <Animated.View pointerEvents={interactive ? 'box-none' : 'none'} accessibilityElementsHidden={!interactive}
     importantForAccessibility={interactive ? 'auto' : 'no-hide-descendants'} style={[{flex: 1}, style, slide]}>
-    <TVFocusGuideView autoFocus focusable={interactive} style={{flex: 1}}>{children}</TVFocusGuideView>
+    <TVFocusGuideView focusable={interactive} style={{flex: 1}}>
+      <OverlayPaintProvider mode={paintMode} returnCurrent={parentReturnCurrent}>{children}</OverlayPaintProvider>
+    </TVFocusGuideView>
   </Animated.View>;
 }

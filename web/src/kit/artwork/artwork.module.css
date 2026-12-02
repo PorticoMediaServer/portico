@@ -1,8 +1,25 @@
 .artwork { position: relative; display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; border-radius: inherit; line-height: normal; }
 .artworkFallback { position: absolute; inset: 0; display: block; border-radius: inherit; isolation: isolate; transition: opacity var(--art-arrival-duration, var(--motion-standard)) var(--ease-out); }
-/* A fallback is drawn only while there is no picture: whatever it holds (initials, a generated cover) never rises
-   above the picture, and it fades out as the picture fades in, so a picture with transparent parts shows nothing behind. */
+/* A fallback is drawn only when no artwork URL exists or loading fails; never while a real image is pending. */
 .artwork:has(> .image[data-artwork-admitted]) > .artworkFallback { opacity: 0; }
+/* GPU-composited skeleton shimmer shown while a real artwork source is loading/decoding. */
+.artworkShimmer { position: absolute; inset: 0; display: block; border-radius: inherit; background: var(--color-raised); overflow: hidden; pointer-events: none; transition: opacity var(--art-arrival-duration, var(--motion-standard)) var(--ease-out); }
+.artworkShimmer[data-artwork-shimmer="animated"]::after {
+  content: '';
+  position: absolute;
+  inset: -24px 0;
+  width: 65%;
+  background: linear-gradient(100deg, transparent 0%, color-mix(in srgb, var(--color-raised-bright) 18%, transparent) 30%, color-mix(in srgb, var(--color-raised-bright) 48%, transparent) 50%, color-mix(in srgb, var(--color-raised-bright) 18%, transparent) 70%, transparent 100%);
+  transform: translate3d(-160%, 0, 0) skewX(-16deg);
+  will-change: transform;
+  animation: artwork-shimmer-sweep 1.5s var(--ease-in-out) infinite;
+}
+@keyframes artwork-shimmer-sweep {
+  0% { transform: translate3d(-160%, 0, 0) skewX(-16deg); }
+  82%, 100% { transform: translate3d(260%, 0, 0) skewX(-16deg); }
+}
+.artwork:has(> .image[data-artwork-admitted]) > .artworkShimmer { opacity: 0; }
+.artwork:has(> .image[data-artwork-admitted]) > .artworkShimmer::after { animation: none; will-change: auto; }
 /* WholeArtwork: the bound a whole cover sits in; the cover itself is sized to its own shape. */
 .whole { display: flex; width: 100%; height: 100%; align-items: var(--whole-valign, center); justify-content: var(--whole-align, center); border-radius: inherit; }
 .image { position: absolute; inset: 0; display: block; width: 100%; height: 100%; opacity: 0; transition: opacity var(--art-arrival-duration, var(--motion-standard)) var(--ease-out); }
@@ -206,8 +223,9 @@
   .pickerauto .fullPin { display: none; }
   .pickerauto .shortPin { display: inline; }
 }
-@media (prefers-reduced-motion: reduce) { .image { transition-duration: var(--motion-reduced); transition-timing-function: linear; } .profileTile, .profileTile > .profileFace, .profileFace::after { transition: opacity var(--motion-reduced) linear; } .profileTile:hover > .profileFace, .profileTile:focus-visible > .profileFace, .profileTile[data-selected] > .profileFace, .profileTile:active > .profileFace, .pickertv .profileTile:focus-visible { transform: none; } }
-:global([data-reduce-motion="true"]) .image { transition-duration: var(--motion-reduced); transition-timing-function: linear; }
+@media (prefers-reduced-motion: reduce) { .image, .artworkShimmer { transition-duration: var(--motion-reduced); transition-timing-function: linear; } .artworkShimmer::after { display: none; animation: none; will-change: auto; } .profileTile, .profileTile > .profileFace, .profileFace::after { transition: opacity var(--motion-reduced) linear; } .profileTile:hover > .profileFace, .profileTile:focus-visible > .profileFace, .profileTile[data-selected] > .profileFace, .profileTile:active > .profileFace, .pickertv .profileTile:focus-visible { transform: none; } }
+:global([data-reduce-motion="true"]) .image, :global([data-reduce-motion="true"]) .artworkShimmer { transition-duration: var(--motion-reduced); transition-timing-function: linear; }
+:global([data-reduce-motion="true"]) .artworkShimmer::after { display: none; animation: none; will-change: auto; }
 .artwork[data-artwork-cached="true"] .image { transition-duration: 0ms; }
 :global([data-reduce-motion="true"]) .profileTile > .profileFace, :global([data-reduce-motion="true"]) .profileFace::after { transition: opacity var(--motion-reduced) linear; }
 :global([data-reduce-motion="true"]) .profileTile > .profileFace { transform: none; }

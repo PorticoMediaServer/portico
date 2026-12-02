@@ -1,6 +1,7 @@
 import React, {forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {View, type RefreshControlProps, type StyleProp, type ViewStyle} from 'react-native';
 import Animated, {runOnJS, useAnimatedScrollHandler, useSharedValue} from 'react-native-reanimated';
+import {tvFocusRoom} from '@portico/design';
 import type {WindowedCollection} from '../../../../../packages/client-core/src/collections/windowed';
 import {useTheme} from '../theme';
 import {useFocusAnchor} from './FocusAnchor';
@@ -53,9 +54,9 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
   const itemHeight = captionItemHeight(authoredItemHeight, captionHeight, theme.fontScale);
   const committedSlots = useRef<NativeSlotProjection | undefined>(undefined);
   const pendingOpening = useRef({});
-  // The scroller clips its content. On TV reserve the focused card's scale and outer ring above the first row
+  // The scroller clips its content. On TV reserve the focused card's scale, outer ring, and glow above the first row
   // with padding, and pull the scroller up by the same amount so the drawn cards do not move (as WindowedRow does).
-  const ringRoom = theme.isTV ? Math.ceil(itemHeight * (theme.spec.focus.scale.card.tv - 1) / 2 + (theme.spec.focus.offsetOuter.tv + theme.spec.focus.ringWidth.tv) * theme.spec.focus.scale.card.tv) : 0;
+  const ringRoom = theme.isTV ? tvFocusRoom(itemWidth, itemHeight, 'card').top : 0;
   const contentPaddingTop = authoredPaddingTop + ringRoom;
   const columnGap = gap ?? (theme.isTV ? 28 : 12), verticalGap = rowGap ?? (theme.isTV ? 36 : 22);
   const leading = gutter ?? theme.gutter, trailing = rightGutter ?? (theme.isTV ? theme.layout.gutter.tvRight : theme.gutter);
@@ -177,6 +178,52 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
   const projectedSlots = nativeRows ? projectNativeSlots(committedSlots.current, collection, nativeSlotOwnerKey(collection), snapshot.generation,
     nativeRows.map(({slot, entityId}) => ({index: slot.index, entityId, waiting: slot.kind !== 'item'})), nativeSlotOwnerKey(pendingOpening.current)) : undefined;
   useLayoutEffect(() => {committedSlots.current = projectedSlots;}, [projectedSlots]);
+  // A focus move or scroll step renders the grid again; keep each unchanged cell's rendered element
+  // (mirroring Row.tsx) so moving focus across a 40-card grid never re-renders unaffected cards.
+  const latestFocus = useRef({anchor: anchor.anchor, columns, height, itemHeight, onItemFocus, paddingTop, stickyOffset, stride, isTV: theme.isTV, viewportHeight: viewport.height});
+  latestFocus.current = {anchor: anchor.anchor, columns, height, itemHeight, onItemFocus, paddingTop, stickyOffset, stride, isTV: theme.isTV, viewportHeight: viewport.height};
+  const onCellFocus = useCallback((index: number, item: T | undefined) => {
+    const f = latestFocus.current;
+    setFocused(index);
+    f.anchor(f.paddingTop + Math.floor(index / f.columns) * f.stride, f.itemHeight, f.viewportHeight, f.height, f.stickyOffset + (f.isTV ? 24 : 0), f.isTV ? 24 : 0);
+    if (item !== undefined) f.onItemFocus?.(item, index);
+  }, []);
+  const onCellBlur = useCallback((index: number) => setFocused(current => current === index ? undefined : current), []);
+  const cells = useRef(new Map<string, {inputs: readonly unknown[]; element: ReactNode}>());
+  const activeCellKeys: string[] = [];
+  const renderedCells = indices.map((index, position) => {
+    const slot = nativeRows?.[position]?.slot ?? collection.slotAt(index), nativeSlot = projectedSlots?.slots[position], id = slot.kind === 'item' ? getKey(slot.item) : slot.key;
+    const cellKey = nativeSlot?.key ?? id;
+    activeCellKeys.push(cellKey);
+    const item = slot.kind === 'item' ? slot.item : undefined;
+    const itemSelected = item !== undefined ? itemSelection(selection, id) : undefined;
+    const inputs = nativeSlot && renderNativeSlot
+      ? [0, renderNativeSlot, item, index, id, nativeSlot.focusId, nativeSlot.entityId, nativeSlot.source, nativeSlot.waiting, selection, itemSelected?.active, itemSelected?.selected] as const
+      : item !== undefined
+        ? [1, renderItem, item, index, id, selection, itemSelected?.active, itemSelected?.selected] as const
+        : [2, renderPlaceholder, index] as const;
+    const kept = cells.current.get(cellKey);
+    let child: ReactNode;
+    if (kept && kept.inputs.length === inputs.length && kept.inputs.every((value, at) => Object.is(value, inputs[at]))) {
+      child = kept.element;
+    } else {
+      const focus = () => onCellFocus(index, item);
+      const blur = () => onCellBlur(index);
+      child = nativeSlot && renderNativeSlot
+        ? renderNativeSlot(item, {index, id, focusId: nativeSlot.focusId, entityId: nativeSlot.entityId, source: nativeSlot.source, waiting: nativeSlot.waiting, selection: itemSelected, onFocus: focus, onBlur: blur})
+        : item !== undefined
+          ? renderItem(item, {index, id, selection: itemSelected, onFocus: focus, onBlur: blur})
+          : renderPlaceholder(index);
+      cells.current.set(cellKey, {inputs, element: child});
+    }
+    return <View key={cellKey} testID={testID ? `${testID}-cell-${id}` : undefined} style={{position: 'absolute', top: contentPaddingTop + Math.floor(index / columns) * stride, left: leading + index % columns * (itemWidth + columnGap), width: itemWidth, ...(measureItemHeight ? {minHeight: itemHeight} : {height: itemHeight})}}>
+      {child}
+    </View>;
+  });
+  useEffect(() => {
+    const shown = new Set(activeCellKeys);
+    for (const key of [...cells.current.keys()]) if (!shown.has(key)) cells.current.delete(key);
+  });
   return <Animated.ScrollView ref={anchor.scrollRef} testID={testID} style={[style, ringRoom ? {marginTop: -ringRoom} : undefined, anchor.scrollStyle]} refreshControl={theme.isTV ? undefined : refreshControl}
     stickyHeaderIndices={stickyHeader ? [header ? 1 : 0] : undefined}
     onLayout={event => {captureBeforeLayout(); setViewport(event.nativeEvent.layout);}} onScroll={onScroll} scrollEventThrottle={16}
@@ -186,20 +233,7 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
     {header && <View onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}>{header}</View>}
     {stickyHeader && <View onLayout={event => setToolbarHeight(event.nativeEvent.layout.height)}>{stickyHeader}</View>}
     <View style={{height: Math.max(0, height - leadingHeight), position: 'relative'}}>
-      {indices.map((index, position) => {
-        const slot = nativeRows?.[position]?.slot ?? collection.slotAt(index), nativeSlot = projectedSlots?.slots[position], id = slot.kind === 'item' ? getKey(slot.item) : slot.key;
-        const focus = () => {
-          setFocused(index);
-          anchor.anchor(paddingTop + Math.floor(index / columns) * stride, itemHeight, viewport.height, height, stickyOffset + (theme.isTV ? 24 : 0), theme.isTV ? 24 : 0);
-          if (slot.kind === 'item') onItemFocus?.(slot.item, index);
-        };
-        return <View key={nativeSlot?.key ?? id} testID={testID ? `${testID}-cell-${id}` : undefined} style={{position: 'absolute', top: contentPaddingTop + Math.floor(index / columns) * stride, left: leading + index % columns * (itemWidth + columnGap), width: itemWidth, ...(measureItemHeight ? {minHeight: itemHeight} : {height: itemHeight})}}>
-          {nativeSlot && renderNativeSlot ? renderNativeSlot(slot.kind === 'item' ? slot.item : undefined,
-            {index, id, focusId: nativeSlot.focusId, entityId: nativeSlot.entityId, source: nativeSlot.source, waiting: nativeSlot.waiting,
-              selection: slot.kind === 'item' ? itemSelection(selection, id) : undefined, onFocus: focus, onBlur: () => setFocused(current => current === index ? undefined : current)})
-            : slot.kind === 'item' ? renderItem(slot.item, {index, id, selection: itemSelection(selection, id), onFocus: focus, onBlur: () => setFocused(current => current === index ? undefined : current)}) : renderPlaceholder(index)}
-        </View>;
-      })}
+      {renderedCells}
     </View>
   </Animated.ScrollView>;
 }

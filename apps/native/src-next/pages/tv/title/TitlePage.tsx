@@ -28,7 +28,7 @@ export function TitlePage(props: NativeTitleScreenProps) {
   return <>
     <TitleFrame testID="watch-title-screen" startFocus={landing} back={{label: t('action.back'), onPress: props.back, testID: 'watch-title-back'}}
       art={<AmbientArt treatment="title" source={view.art.source} foreground={view.art.foreground}/>}
-      kicker={view.kicker} title={view.title} metadata={<HeroMetadata facts={view.facts}/>}
+      kicker={view.kicker} title={view.title} logo={view.logo} metadata={<HeroMetadata facts={view.facts}/>}
       // tv-detail 1 and 2 name it My List whether it is on or off; on, it carries the accent tick.
       primary={view.primary} actions={view.actions.map(action => action.testID === 'watch-title-my-list' ? {...action, label: t('next.controls.myList')} : action)}
       tagline={view.tagline} synopsis={view.synopsis} credits={view.credits} tabs={view.tabs} state={view.state}

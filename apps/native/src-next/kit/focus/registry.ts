@@ -7,7 +7,7 @@ export type FocusRegionConfig = Readonly<{
   id: string; entry?: string; entryRegion?: string; parent?: string; entryPolicy?: 'memory' | 'entry'; order?: readonly string[];
   neighbors?: Readonly<{next?: string; previous?: string}>; screenStart?: FocusAddress;
   grid?: CellNavigation['grid']; timeGrid?: CellNavigation['timeGrid'];
-  edges?: FocusEdges; stops?: Readonly<Partial<Record<'up' | 'down' | 'left' | 'right', boolean>>>; orientation?: 'horizontal' | 'vertical' | 'free'; hold?: boolean; enabled?: boolean;
+  edges?: FocusEdges; stops?: Readonly<Partial<Record<'up' | 'down' | 'left' | 'right', boolean>>>; orientation?: 'horizontal' | 'vertical' | 'free'; hold?: boolean; loadingHold?: boolean; enabled?: boolean;
 }>;
 export type FocusSnapshot = FocusAddress & Readonly<{
   /** W-12: the title the child showed when captured. In a natively windowed grid a child id names a
@@ -56,7 +56,7 @@ export function createFocusHandleResolver(resolve: (host: FocusHost) => number |
   };
 }
 const configKey = (c: FocusRegionConfig) => JSON.stringify([c.entry, c.entryRegion, c.parent, c.entryPolicy, c.order, c.neighbors?.next, c.neighbors?.previous,
-  c.screenStart?.regionId, c.screenStart?.childId, c.edges?.up, c.edges?.down, c.edges?.left, c.edges?.right, c.grid, c.timeGrid, c.stops, c.orientation, c.hold, c.enabled]);
+  c.screenStart?.regionId, c.screenStart?.childId, c.edges?.up, c.edges?.down, c.edges?.left, c.edges?.right, c.grid, c.timeGrid, c.stops, c.orientation, c.hold, c.loadingHold, c.enabled]);
 
 export function createFocusRegistry() {
   type Child = {host: FocusHost; owner?: object; cell?: FocusCell; entityId?: string};
@@ -74,7 +74,7 @@ export function createFocusRegistry() {
   const hostListeners = new Map<string, Set<() => void>>(), hostRevisions = new Map<string, number>();
   const entryDependents = new Map<string, Set<string>>();
   const retained = new Map<object, FocusSnapshot[]>(), memory = new Map<string, string>();
-  let active: FocusSnapshot | undefined, lastFocus: FocusAddress | undefined, revision = 0, epoch = 0, recoveredEpoch = -1;
+  let active: FocusSnapshot | undefined, lastFocus: FocusAddress | undefined, revision = 0, epoch = 0, recoveredEpoch = -1, requestSeq = 0;
   const emit = (ids: readonly (string | undefined)[], hostId?: string, kind: 'structure' | 'focus' = 'structure', focused?: FocusAddress) => {
     revision++;
     const affected = new Set<string>();
@@ -202,7 +202,8 @@ export function createFocusRegistry() {
     if (options?.resetCellMemory && r) {
       r.cellMemory = cellFocusMemory(cellOf(r, childId), undefined, r.config, {}); r.resetCellFocus = childId; r.navigate = undefined;
     }
-    return requestNativeFocus(child.host);
+    if (requestNativeFocus(child.host)) {requestSeq++; return true;}
+    return false;
   };
   const belongsTo = (child: string, ancestor: string): boolean => {
     const visited = new Set<string>();
@@ -251,7 +252,9 @@ export function createFocusRegistry() {
   const entryAddress = (id: string): FocusAddress | undefined => resolveEntry(id, new Set(), false)?.address;
   const focusRegion = (id: string): boolean => {
     const r = regions.get(id);
-    return r?.config.enabled !== false && (requestNativeFocus(entryTarget(id)) || requestNativeFocus(r?.host));
+    if (r?.config.enabled === false) return false;
+    if (requestNativeFocus(entryTarget(id)) || requestNativeFocus(r?.host)) {requestSeq++; return true;}
+    return false;
   };
   const restore = (saved: FocusSnapshot | undefined, visited = new Set<string>()): boolean => {
     if (!saved || visited.has(saved.regionId)) return false;
@@ -328,10 +331,19 @@ export function createFocusRegistry() {
     capture: (): FocusSnapshot | undefined => active && {...currentSnapshot(active), order: [...currentSnapshot(active).order]},
     /** Counts native focus events: a caller that asked for focus can tell a real arrival from the registry's last record. */
     focusEpoch: (): number => epoch,
+    /** Counts native focus requests dispatched through focus() or focusRegion(). */
+    requestCount: (): number => requestSeq,
     focus, focusRegion, entryTarget, entryAddress, restore,
     /** capture() also retains historical return proof; this requires a still-attached enabled leaf. */
     attachedFocus: (): FocusSnapshot | undefined => active && enabledPath(active.regionId) && regions.get(active.regionId)?.children.has(active.childId) ? snapshot(active) : undefined,
     hasRetainedFocus: () => retained.size > 0,
+    /** Whether any mounted, enabled region is currently holding focus for an async loading pushed route. */
+    hasLoadingHold: (): boolean => {
+      for (const [id, r] of regions) {
+        if (r.owner && r.config.loadingHold === true && enabledPath(id)) return true;
+      }
+      return false;
+    },
     cellPosition: (id: string) => regions.get(id)?.cellMemory,
     destinations(address: FocusAddress) {
       const r = regions.get(address.regionId);

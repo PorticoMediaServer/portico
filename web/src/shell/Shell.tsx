@@ -23,7 +23,7 @@ import type {SignInKind} from '@core/app-sessions.ts';
 import styles from './shell.module.css';
 import wordmark from './wordmark.svg';
 import type {OwnerActivityProps} from './Activity';
-import {LibraryNavigation} from './LibraryNavigation';
+import {LibraryNavigation, RailScroll} from './LibraryNavigation';
 import {DesktopNavigation} from './DesktopNavigation';
 import {usePageWindowChrome} from './window-chrome';
 import {SwitchProfileServerHost, HostedServerOpening, type SwitchProfileServerOpening, type HostedSwitchSelection} from './SwitchProfileServerHost';
@@ -186,6 +186,7 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
   const activeLibrary = activeLibraryId(pathname, opened);
   useEffect(() => { setAccountOpen(false); setMoreOpen(false); setBellOpen(false); }, [pathname, navigation]);
   const openLibraries = () => {
+    if (pathname.startsWith('/library/')) { void navigate({to: '/libraries'}); return; }
     const id = rememberedLibrary(libraryMemory(), viewer, identity.libraries);
     if (id) void navigate({to: '/library/$libraryId', params: {libraryId: id}});
     else void navigate({to: '/libraries'});
@@ -237,7 +238,7 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
     <div className={styles.navigation} data-shell-navigation>
       {desktop ? <nav className={styles.topnav} data-solid={scrolled} data-window-drag-region="page-topbar" aria-label={t('next.home.shell.main')}>
         <Link className={styles.brand} to="/" data-window-no-drag aria-label={t('next.platform.appName')}><img src={wordmark} alt="" /></Link>
-        <DesktopNavigation libraries={identity.libraries} liveAvailable={identity.liveAvailable} activeLibraryId={activeLibrary} moreOpen={moreOpen} onMoreOpenChange={setMoreOpen} />
+        <DesktopNavigation libraries={identity.libraries} liveAvailable={identity.liveAvailable} activeLibraryId={activeLibrary} liveActive={pathname === '/live' || pathname.startsWith('/live/')} moreOpen={moreOpen} onMoreOpenChange={setMoreOpen} />
         <div className={styles.tools} data-window-no-drag>
           {pending}
           <Link className={styles.icon} to="/search" search={{q: lastSearch.current}} aria-label={t('next.home.shell.search')} activeOptions={{includeSearch: false}} activeProps={{'aria-current': 'page'}}><Icon name="i-search" size={22} /></Link>
@@ -255,23 +256,22 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
           {navigation === 'sidebar' && <Link className={styles.brand} to="/" aria-label={t('next.platform.appName')}><img src={wordmark} alt="" /></Link>}
           <button type="button" className={styles.collapse} aria-label={t(sidebarCollapsed ? 'web.shell.expand' : 'web.shell.collapse')} aria-expanded={!sidebarCollapsed} onClick={toggleSidebar}><Icon name="i-panels" size={22} /></button>
         </div>}
-        <div className={styles.railPrimary} data-window-no-drag>
-          <Link className={styles.railItem} to="/search" search={{q: lastSearch.current}} activeOptions={{includeSearch: false}} activeProps={{'aria-current': 'page'}}><Icon name="i-search" size={22} /><span data-nav-label>{t('next.home.shell.search')}</span></Link>
-          <Link className={styles.railItem} to="/" activeOptions={{exact: true}} activeProps={{'aria-current': 'page'}}><Icon name="i-home" size={22} /><span data-nav-label>{t('next.home.shell.home')}</span></Link>
-        </div>
-        <LibraryNavigation libraries={identity.libraries} sidebar={navigation === 'sidebar'} activeLibraryId={activeLibrary} />
-        <div className={styles.railFixed} data-window-no-drag>
-          <div className={styles.railDivider} />
-          {identity.liveAvailable && <Link className={styles.railItem} to="/live" activeProps={{'aria-current': 'page'}}><Icon name="i-live" size={22} /><span data-nav-label>{t('next.home.shell.live')}</span></Link>}
-          <Link className={styles.railItem} to="/saved" activeProps={{'aria-current': 'page'}}><Icon name="i-bookmark" size={22} /><span data-nav-label>{t('next.home.shell.saved')}</span></Link>
-        </div>
-        <div className={styles.railBottom} data-window-no-drag>
-          {pending}
-          <Link className={styles.railItem} to="/notifications" data-icon-only={navigation === 'rail' || undefined} aria-label={identity.unread > 0 ? t('next.home.shell.unread', {count: identity.unread}) : t('next.home.shell.notifications')} activeProps={{'aria-current': 'page'}}><Icon name="i-bell" size={22} />{navigation === 'sidebar' && <span data-nav-label>{t('next.home.shell.notifications')}</span>}{identity.showNotificationDot && identity.unread > 0 && <span data-nav-count aria-hidden="true">{identity.unread}</span>}</Link>
-          {identity.capabilities?.manageServer === true && !manageLocked && viewer.role === 'owner' && !awayShown && <OwnerActivity presentation={navigation === 'sidebar' ? 'sidebar' : 'rail'} className={styles.railItem} />}
-          <Link className={styles.railItem} to="/settings" activeProps={{'aria-current': 'page'}}><Icon name="i-settings" size={22} /><span data-nav-label>{t('next.shell.settings')}</span></Link>
-          {account}
-        </div>
+        <RailScroll scrollKey={`${navigation}:${identity.libraries.length}:${identity.liveAvailable}:${waiting > 0}`}>
+          <div className={styles.railPrimary} data-window-no-drag>
+            <Link className={styles.railItem} to="/search" search={{q: lastSearch.current}} activeOptions={{includeSearch: false}} activeProps={{'aria-current': 'page'}}><Icon name="i-search" size={22} /><span data-nav-label>{t('next.home.shell.search')}</span></Link>
+            <Link className={styles.railItem} to="/" activeOptions={{exact: true}} activeProps={{'aria-current': 'page'}}><Icon name="i-home" size={22} /><span data-nav-label>{t('next.home.shell.home')}</span></Link>
+            <Link className={styles.railItem} to="/saved" activeProps={{'aria-current': 'page'}}><Icon name="i-bookmark" size={22} /><span data-nav-label>{t('next.home.shell.saved')}</span></Link>
+          </div>
+          <LibraryNavigation libraries={identity.libraries} liveAvailable={identity.liveAvailable} sidebar={navigation === 'sidebar'} activeLibraryId={activeLibrary} />
+          <div className={styles.railBottom} data-window-no-drag>
+            <div className={styles.railDivider} />
+            {pending}
+            <Link className={styles.railItem} to="/notifications" data-icon-only={navigation === 'rail' || undefined} aria-label={identity.unread > 0 ? t('next.home.shell.unread', {count: identity.unread}) : t('next.home.shell.notifications')} activeProps={{'aria-current': 'page'}}><Icon name="i-bell" size={22} />{navigation === 'sidebar' && <span data-nav-label>{t('next.home.shell.notifications')}</span>}{identity.showNotificationDot && identity.unread > 0 && <span data-nav-count aria-hidden="true">{identity.unread}</span>}</Link>
+            {identity.capabilities?.manageServer === true && !manageLocked && viewer.role === 'owner' && !awayShown && <OwnerActivity presentation={navigation === 'sidebar' ? 'sidebar' : 'rail'} className={styles.railItem} />}
+            <Link className={styles.railItem} to="/settings" activeProps={{'aria-current': 'page'}}><Icon name="i-settings" size={22} /><span data-nav-label>{t('next.shell.settings')}</span></Link>
+            {account}
+          </div>
+        </RailScroll>
       </nav> : <>
         <header className={styles.phoneHeader}><Link className={styles.brand} to="/" aria-label={t('next.platform.appName')}><img src={wordmark} alt="" /></Link><div className={styles.phoneTools}>
           {pending}

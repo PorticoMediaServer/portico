@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import {screenModule} from './helpers/screen-harness.mjs';
 
-const react = {...React, default: React, useRef: () => ({current: null}), useSyncExternalStore: (_s: unknown, get: () => unknown) => get(), useEffect: () => {}};
+const react = {...React, default: React, useMemo: <T,>(fn: () => T) => fn(), useRef: () => ({current: null}), useSyncExternalStore: (_s: unknown, get: () => unknown) => get(), useEffect: () => {}};
 
 async function card(reading: boolean) {
   const {HomeCard} = await screenModule(new URL('../src-next/kit/home/HomeRows.tsx', import.meta.url), {

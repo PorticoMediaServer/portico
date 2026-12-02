@@ -1,6 +1,7 @@
 import {TVShelf, tvItemKey} from '../../tv/layout/TVShelf';
 import React, {useEffect, useRef, useState} from 'react';
 import {ScrollView, Text, View} from 'react-native';
+import {tvFocusRoom} from '@portico/design';
 import {ListEdgeFade} from '../../kit/layout/ListEdgeFade';
 import {listEdges, noListEdges, type ListEdges} from '../../kit/layout/list-edges';
 import type {ContentEntry} from '../../../../../packages/client-core/src/library-content';
@@ -110,10 +111,11 @@ export function TVEpisodeBrowser(props: TVEpisodeBrowserProps) {
     {id: 'mark-season', label: t(menu.watchedCount !== undefined && menu.episodeCount !== undefined && menu.watchedCount >= menu.episodeCount ? 'title.markSeasonUnwatched' : 'title.markSeasonWatched'),
       icon: 'i-check', onSelect: () => props.onMarkSeason(menu.id, !(menu.watchedCount !== undefined && menu.episodeCount !== undefined && menu.watchedCount >= menu.episodeCount))},
   ] : [];
+  const seasonBleed = tvFocusRoom(330, 84, 'row');
   return <FocusRegion {...regions.section} style={{flexDirection: 'row', gap: 70}}>
     <FocusRegion {...regions.seasons} order={[...props.seasons.map(season => season.id), ...groups.map(group => tvEpisodeGroupKey(group.id))]} style={{width: 330}}>
-      <View style={{maxHeight: seasonListHeight}}>
-      <ScrollView showsVerticalScrollIndicator={false} onScroll={event => {const {contentOffset, contentSize, layoutMeasurement} = event.nativeEvent;
+      <View style={{maxHeight: seasonListHeight + seasonBleed.top + seasonBleed.bottom, marginVertical: -seasonBleed.top}}>
+      <ScrollView showsVerticalScrollIndicator={false} style={{marginHorizontal: -seasonBleed.side}} contentContainerStyle={{paddingHorizontal: seasonBleed.side, paddingTop: seasonBleed.top, paddingBottom: seasonBleed.bottom}} onScroll={event => {const {contentOffset, contentSize, layoutMeasurement} = event.nativeEvent;
         offset.current = contentOffset.y; showEdges(seasonListEdges(contentOffset.y, contentSize.height, layoutMeasurement.height));
         if (contentSize.height - contentOffset.y - layoutMeasurement.height < layoutMeasurement.height) props.onMoreSeasons();}} scrollEventThrottle={64}
         onLayout={event => {viewport.current = event.nativeEvent.layout.height; showEdges(seasonListEdges(offset.current, content.current, viewport.current));}}

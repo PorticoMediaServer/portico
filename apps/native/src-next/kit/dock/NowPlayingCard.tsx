@@ -75,9 +75,13 @@ export function NowPlayingCard({occupant, onAction, expanded = false, onExpanded
     const release = registerOverlayKeys(key => {if (key === 'escape' || key === 'menu') {fold(); return true;} return false;});
     return () => {releaseBack(); release();};
   }, [expanded, fold]);
+  const fadedExpanded = useRef(expanded);
   useEffect(() => {
-    fade.value = 0;
-    fade.value = withTiming(1, motion.timing('standard'));
+    if (fadedExpanded.current !== expanded) {
+      fadedExpanded.current = expanded;
+      fade.value = 0;
+      fade.value = withTiming(1, motion.timing('standard'));
+    }
     if (!expanded) return;
     const timer = setTimeout(() => pause.current?.requestTVFocus?.(), motion.duration('standard'));
     return () => clearTimeout(timer);

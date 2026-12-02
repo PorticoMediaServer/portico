@@ -5,7 +5,7 @@ import {AmbientArt} from './Surfaces';
 import type {AmbientArtSource, ArtworkSource} from './types';
 import {useTheme} from '../theme';
 
-/** One cover: its picture, and what is drawn when there is none or while it loads or if it fails (the generated cover). */
+/** One cover: its picture, and what is drawn when there is none or if it fails (the generated cover). */
 export type WholeCoverSource = Readonly<{key: string; source?: ArtworkSource | null; fallback: ReactNode}>;
 /** The cover's corners and its shadow, as the page's shape names them. */
 export type WholeCoverLook = Readonly<{radius: number; shadow: Readonly<Pick<ViewStyle, 'shadowOpacity' | 'shadowRadius' | 'shadowOffset' | 'elevation'>>}>;
@@ -37,7 +37,7 @@ export function WholeCover({cover, width, height, look, priority = false, elevat
     </View> : null}
     <View style={{...box, borderRadius: look.radius, shadowColor: theme.colors.shadow, ...look.shadow, ...(elevation === undefined ? {} : {elevation})}}>
       <View style={{...box, borderRadius: look.radius, overflow: 'hidden', backgroundColor: theme.colors.raised}}>
-        {/* The generated cover stays under the picture while it loads, and shows if it is refused or broken. */}
+        {/* Artwork shows only the loading shimmer while fetching, and falls back to the generated cover if refused or broken. */}
         {source ? <Artwork source={source} width={box.width} height={box.height} priority={priority} fallback={cover.fallback}
           onSize={onSize}/> : cover.fallback}
       </View>

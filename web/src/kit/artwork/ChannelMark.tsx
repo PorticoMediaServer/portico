@@ -12,6 +12,6 @@ export type ChannelMarkProps = ArtStyleProps & Readonly<{
 export function ChannelMark({mark, source, size = 34, alt = '', visible = true, onStatusChange, className, style, width = size, height = size}: ChannelMarkProps) {
   return <span className={artClass(styles.channelMark, className)} style={artSize({width, height, style: {...style, '--channel-tint': channelTint(mark.seed)} as CSSProperties})} role={alt ? 'img' : undefined} aria-label={alt || undefined} aria-hidden={alt ? undefined : true}>
     <span className={styles.monogram}>{mark.text}</span>
-    {source && <Artwork source={source} alt="" fit="contain" visible={visible} className={styles.channelLogo} onStatusChange={onStatusChange} />}
+    {source && <Artwork source={source} alt="" fit="contain" visible={visible} shimmer={false} className={styles.channelLogo} onStatusChange={onStatusChange} />}
   </span>;
 }

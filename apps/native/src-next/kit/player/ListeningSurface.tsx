@@ -81,11 +81,12 @@ export function ListeningPagePreview({occupant, queue, sidePane = false, width, 
  * command, playback lease, queue or song controller. */
 export function ListeningSurface({fence, testID, children, blocked = false}: {fence: PlaybackFence; testID?: string; children: React.ReactNode; blocked?: boolean}) {
   const mode = useOverlayPaintMode(), theme = useTheme(), active = useListeningPageActive(fence);
+  const surfaceStyle = useListeningPageStyle(fence, 0, true, false);
   useListeningPageOwner(fence);
   if (!mode.visible || !active) return null;
-  return <ListeningChromeGate.Provider value={blocked}><View testID={testID} pointerEvents={mode.interactive ? 'box-none' : 'none'} accessible={false}
+  return <ListeningChromeGate.Provider value={blocked}><Animated.View testID={testID} pointerEvents={mode.interactive ? 'box-none' : 'none'} accessible={false}
     accessibilityElementsHidden={!mode.interactive} importantForAccessibility={mode.interactive ? 'auto' : 'no-hide-descendants'}
-    style={{position: 'absolute', inset: 0, zIndex: theme.layers.player}}>{children}</View></ListeningChromeGate.Provider>;
+    style={[{position: 'absolute', inset: 0, zIndex: theme.layers.player}, surfaceStyle]}>{children}</Animated.View></ListeningChromeGate.Provider>;
 }
 
 

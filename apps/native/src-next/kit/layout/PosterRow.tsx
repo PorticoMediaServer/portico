@@ -1,4 +1,4 @@
-import React, {useId, useRef} from 'react';
+import React, {useCallback, useId, useRef} from 'react';
 import {View} from 'react-native';
 import type {ArtworkSource} from '../artwork';
 import {CircleCard, PosterCard, SquareCard} from '../cards';
@@ -38,6 +38,7 @@ export type PosterRowProps = Readonly<{title: string; items: readonly PosterRowI
   focusKey?: string}>;
 
 const resting: LayoutSelection = {active: false, isSelected: () => false, onToggle: () => {}, onEnter: () => {}};
+const posterItemKey = (item: PosterRowItem) => item.key;
 
 /** A heading and a row of poster cards at the form's poster width (rule 14, `theme.spec.card.width.poster`): More like
  * this on a title page (phone-detail d1, tablet f6), and any other row of titles a page shows. The kit `Row` places and
@@ -51,8 +52,9 @@ export function PosterRow({title, items, paging, small, shape, subtitle, onSeeAl
   // TV: the row is a focus region of its own, so it keeps its card when focus leaves it and comes back (tv-focus 3: "rows
   // keep their remembered card"), instead of landing on whichever poster lies nearest.
   const generated = useId(), region = `poster-row.${focusKey ?? generated}`;
-  return <Row testID={testID} title={title} subtitle={subtitle} onSeeAll={onSeeAll} items={items} focus={theme.isTV ? {id: region} : undefined} getKey={item => item.key} itemWidth={width} itemHeight={artHeight + caption} captionHeight={caption} selection={resting} paging={paging}
-    renderItem={(item, context) => <PosterItem item={item} context={context} width={width} shape={shape}/>}/>;
+  const renderPosterItem = useCallback((item: PosterRowItem, context: LayoutItemContext) => <PosterItem item={item} context={context} width={width} shape={shape}/>, [shape, width]);
+  return <Row testID={testID} title={title} subtitle={subtitle} onSeeAll={onSeeAll} items={items} focus={theme.isTV ? {id: region} : undefined} getKey={posterItemKey} itemWidth={width} itemHeight={artHeight + caption} captionHeight={caption} selection={resting} paging={paging}
+    renderItem={renderPosterItem}/>;
 }
 
 /** A column of square covers beside a page's panel, each card as in a row (tv-more frame 8: an artist's Albums beside Top

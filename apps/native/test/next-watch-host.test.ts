@@ -18,7 +18,7 @@ let window = {width: 890, height: 626}, safeTop = 0;
 let posture: any = {status: 'unavailable', window: null, folds: []};
 const {WatchHostPage} = await screenModule(new URL('../src-next/pages/shared/player/WatchHostPage.tsx', import.meta.url), stubsFrom('screens/watch', 'pages/shared/player', { '../../platform/layout/full-window': {nativePlayerOpen: () => {}},
   '../../kit/theme': {useTheme: () => ({colors: {ink: '#08121b'}})},
-    '../../kit/dock/PlayerMorphBridge': {useInitialPlayerPaint: () => undefined},
+    '../../kit/dock/PlayerMorphBridge': {useInitialPlayerPaint: () => undefined, usePublishedPlayerMorph: () => undefined},
   '../settings-live/group-port': {groupPort: () => undefined, subscribeGroupPort: () => () => {}},
   './post-play-gate': {showsOwnEnd},
   '../../kit/focus': {useOptionalFocusRegistry: () => undefined},
@@ -130,11 +130,12 @@ test('TV uses one logical canvas while its actual native pane remains whole and 
     const canvas = child(d.tree(), 'watch-tv-canvas');
     assert.equal(canvas.props.style.width, 1920); assert.equal(canvas.props.style.height, 1080);
     assert.deepEqual(canvas.props.style.transform, [{scale: .5}]);
-    for (const [panel, width, right] of [['audio', 680, 780], ['playback-info', 960, 1056]] as const) {
+    for (const [panel, width] of [['audio', 680], ['playback-info', 960]] as const) {
       await act(() => {d.controls.open(panel, fence);});
       const drawn = child(d.tree(), 'watch-tv-canvas').props.children;
       assert.equal(child(drawn, 'watch-panel-pane').props.style.width, width);
-      assert.equal(child(drawn, 'watch-controls-pane').props.children.props.tvPanelRight, right);
+      assert.equal(d.controls.getSnapshot().visible, false, `${panel} hides TV chrome`);
+      assert.equal(child(drawn, 'watch-controls-pane').props.children.props.tvPanelRight, undefined);
       assert.equal(d.tree().props.children[0].type, picture.type);
       assert.deepEqual(d.tree().props.children[0].props.style, picture.props.style);
     }

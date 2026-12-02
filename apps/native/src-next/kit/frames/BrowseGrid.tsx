@@ -33,13 +33,19 @@ export function BrowseGrid<T>({gridRef, shape, alphabet, cardSizePercent = 100, 
   const art = list ? spec.listRow[frame.form] : shape === 'genre' ? width / theme.spec.card.aspect.wide : width / theme.spec.card.aspect[shape];
   const caption = list ? Math.max(art, measuredCaption / theme.fontScale) : shape === 'genre' ? 0 : Math.max(measuredCaption, cardCaptionHeight({...theme, fontScale: 1}, 2));
   const onCaptionLayout = shape === 'genre' ? undefined : reserveCaption;
+  const renderPlaceholder = React.useCallback(() => <SkeletonBlock width={width} height={art} radius={theme.radii.artwork}/>, [art, theme.radii.artwork, width]);
+  const renderGridItem = React.useCallback((item: T, context: Parameters<WindowedGridProps<T>['renderItem']>[1]) => renderItem(item, context, width, onCaptionLayout), [onCaptionLayout, renderItem, width]);
+  const renderGridNativeSlot = React.useMemo(
+    () => renderNativeSlot ? (item: T | undefined, context: Parameters<NonNullable<WindowedGridProps<T>['renderNativeSlot']>>[1]) => renderNativeSlot(item, context, width, art, onCaptionLayout) : undefined,
+    [art, onCaptionLayout, renderNativeSlot, width],
+  );
   const content = <WindowedGrid<T> {...props} ref={gridRef} itemWidth={width} itemHeight={list ? caption : art + caption} captionHeight={caption} measureItemHeight={list}
     onGeometry={region ? setColumns : props.onGeometry}
     gap={list ? 0 : spec.grid.columnGap[frame.form]} rowGap={list ? 0 : spec.grid.rowGap[frame.form]}
     gutter={frame.gutter} rightGutter={rightGutter} paddingBottom={frame.bottomClear} style={{flex: 1}}
-    renderPlaceholder={() => <SkeletonBlock width={width} height={art} radius={theme.radii.artwork}/>}
-    renderItem={(item, context) => renderItem(item, context, width, onCaptionLayout)}
-    renderNativeSlot={renderNativeSlot && ((item, context) => renderNativeSlot(item, context, width, art, onCaptionLayout))}/>;
+    renderPlaceholder={renderPlaceholder}
+    renderItem={renderGridItem}
+    renderNativeSlot={renderGridNativeSlot}/>;
   if (!region) return content;
   const {count, ...focus} = region;
   return <FocusRegion {...focus} grid={{columns, count}} style={{flex: 1}}>{content}</FocusRegion>;

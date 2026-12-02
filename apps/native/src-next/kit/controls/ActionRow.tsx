@@ -55,7 +55,7 @@ export function ActionRow({primary, actions = [], loading = false, primaryRef}: 
       accessibilityLabel={action.shortLabel ? action.label : undefined}>{action.shortLabel ?? action.label}</Button>
     : <Button key={action.testID ?? action.label} ref={action.anchorRef} focusId={action.testID ?? action.label}
       variant="glass" size="hero" iconOnly icon={action.icon} accessibilityLabel={action.label} accessibilityState={{selected: action.active}} iconColor={action.active ? theme.colors.accentStrong : undefined} disabled={action.disabled || loading} onPress={action.onPress} testID={action.testID}
-      style={[{width: height, height}, action.active && {backgroundColor: alpha(theme.colors.accentStrong, theme.spec.card.progress.trackAlpha), borderWidth: 1, borderColor: alpha(theme.colors.accentStrong, spec.activeEdge)}]}/>;
+      style={[{width: height, height}, action.active && {backgroundColor: alpha(theme.colors.accentStrong, 0.18)}]}/>;
   const width = spec.primaryWidth[form];
   // A split row (frames 13, 15b) halves its width between the primary and the split action, whatever their labels say.
   // No side padding on either: their words are centred, and padding would count towards one half (on Android a glass

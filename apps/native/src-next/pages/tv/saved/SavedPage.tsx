@@ -27,10 +27,10 @@ export function TVSavedPage(props: TVSavedPageProps) {
   const measure = (section: 'posters' | 'squares', entry: ContentEntry, child: React.ReactNode, top?: number) => <TVSavedCardCell key={`${scope}:${entry.id}`} onTop={y => {measurement.cards.set(entry.id, {section, y: top ?? y});}}>{child}</TVSavedCardCell>;
   const card = (entry: ContentEntry, onFocus?: () => void, top?: number) => measure('posters', entry, <PosterCard disabled={!active.visible} onFocus={onFocus} testID={`saved-poster-${encodeURIComponent(entry.id)}`} width={savedCardWidth} title={entry.displayTitle ?? entry.title} caption={factLine(historyLine(entry))} artwork={runtime.artwork(entry.posterUrl)}
     onNavigate={() => openEntry(entry)} onMore={() => actions.menu(entry, undefined, select?.(entry))} moreExpanded={actions.isMenuOpen(entry)} selection={selection?.item(entry)}/>, top);
-  // tv-more3: on a saved album or audiobook, OK plays it; hold OK still opens its menu. A square
-  // that has nothing to play keeps opening its own page.
+  // Pressing OK on a saved album or audiobook opens its Detail page (consistent with posters and touch);
+  // hold OK still opens its menu with Play/Resume.
   const square = (entry: ContentEntry, onFocus?: () => void, top?: number) => measure('squares', entry, <SquareCard disabled={!active.visible} onFocus={onFocus} testID={`saved-square-${encodeURIComponent(entry.id)}`} width={savedCardWidth} title={entry.displayTitle ?? entry.title} caption={factLine(entry.artist?.name ?? entry.author ?? '')} artwork={runtime.artwork(entry.posterUrl)}
-    {...(entry.playback ? {primaryAction: 'play' as const, onPlay: () => actions.play(entry)} : {onNavigate: () => openEntry(entry)})}
+    onNavigate={() => openEntry(entry)} onPlay={entry.playback ? () => actions.play(entry) : undefined}
     onMore={() => actions.menu(entry, undefined, select?.(entry))} moreExpanded={actions.isMenuOpen(entry)} selection={selection?.item(entry)}/>, top);
   /** The menu's Select starts this screen's own canonical Saved selection on that title. */
   const select = selection ? (entry: ContentEntry) => () => {void selection.item(entry)?.onEnter();} : undefined;

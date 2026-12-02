@@ -147,20 +147,37 @@ export function useWatchPanels({context, options, playback, reportError}: Native
   }, [context.runtime.reportPlaybackProblem, reportAsk, reportDetach, reportCurrent]);
   const fenceKey = JSON.stringify(fence);
   const entered = useRef<{key: string; target: typeof state.returnTarget} | undefined>(undefined);
-  const entryKey = JSON.stringify([fence, state.panel]);
+  const lockedEntry = useRef<{key: string; id: string} | undefined>(undefined);
+  const entryKey = JSON.stringify([fence, state.panel, state.returnTarget ?? null]);
+  const lockEntryTarget = (candidate: string | undefined): string | undefined => {
+    if (lockedEntry.current?.key === entryKey) return lockedEntry.current.id;
+    if (candidate !== undefined) lockedEntry.current = {key: entryKey, id: candidate};
+    return candidate;
+  };
   const current = useCallback(() => !playback.getSnapshot().retired && sameFence(playback.getSnapshot().fence, fence)
     && sameFence(latest.current.fence, fence) && sameFence(latest.current.state.fence, fence)
     && latest.current.state.panel === state.panel && !!state.panel && latest.current.panelCurrent(), [playback, fence, state.panel]);
   const back = () => {if (current()) context.backPanel();};
-  useOverlayLifecycle(!!state.panel, true, back, theme.isTV ? undefined : first, undefined, 0, 'watch-panel', !theme.isTV);
+  // On TV, the panel owns its own focus entry once its slide lands (via FocusRegion entry + preferredFocus);
+  // passing regionId here previously triggered a t=0ms focusRegion() jump to the first row before landing.
+  const overlayLayer = useOverlayLifecycle(!!state.panel, true, back, theme.isTV ? undefined : first, undefined, 0, theme.isTV ? undefined : 'watch-panel', !theme.isTV);
   useEffect(() => {const expected = latest.current.fence; if (expected.kind === 'queue') void options.load(expected); else options.clear(); return () => options.clear();}, [options, fenceKey]);
   useEffect(() => {const epoch = commandEpoch.current + 1; commandEpoch.current = epoch; busy.current = false; setPending(false);
     return () => {commandEpoch.current = epoch + 1;};}, [fenceKey, state.panel]);
   useEffect(() => {scroll.current?.scrollTo({y: state.panelOffset, animated: false});}, [state.panel, state.panelOffset]);
   useEffect(() => {
     if (!panelInteractive || !current() || entered.current?.key === entryKey && entered.current.target === state.returnTarget) return;
-    if (state.returnTarget && registry.focus(state.returnTarget)) {entered.current = {key: entryKey, target: state.returnTarget}; return;}
-    if (first.current?.requestTVFocus) {first.current.requestTVFocus(); entered.current = {key: entryKey, target: state.returnTarget};}
+    if (state.returnTarget) {
+      const targetHost = registry.child?.(state.returnTarget);
+      if (targetHost && targetHost === registry.preferredAsk?.()?.host || registry.focus(state.returnTarget)) {
+        entered.current = {key: entryKey, target: state.returnTarget};
+        return;
+      }
+    }
+    if (first.current) {
+      if (registry.preferredAsk?.()?.host !== first.current) first.current.requestTVFocus?.();
+      entered.current = {key: entryKey, target: state.returnTarget};
+    }
   }, [entryKey, state.returnTarget, choices.phase, panelInteractive, current, registry]);
   useEffect(() => {setReportSent(false);}, [fenceKey]);
   // Unmount retirement writes no state at all, and the setup restores the mounted
@@ -189,5 +206,5 @@ export function useWatchPanels({context, options, playback, reportError}: Native
     try {await command();} catch (error) {if (epoch === commandEpoch.current && current()) reportError(error);}
     finally {if (epoch === commandEpoch.current) {busy.current = false; if (current()) setPending(false);}}
   };
-  return {source, fence, state, theme, t, panelInteractive, tablet, choices, first, scroll, busy, reportCancel, pending, subtitleSearching, setSubtitleSearching, subtitleReasonText, setSubtitleReasonText, reportAsk, reportBusy, reportFailure, reportSent, reportCurrent, closeReport, openReport, sendReport, current, back, run};
+  return {source, fence, state, theme, t, panelInteractive, overlayLayer, lockEntryTarget, tablet, choices, first, scroll, busy, reportCancel, pending, subtitleSearching, setSubtitleSearching, subtitleReasonText, setSubtitleReasonText, reportAsk, reportBusy, reportFailure, reportSent, reportCurrent, closeReport, openReport, sendReport, current, back, run};
 }

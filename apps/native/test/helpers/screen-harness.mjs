@@ -26,6 +26,8 @@ import * as captionMetrics from '../../src-next/kit/cards/caption-metrics.ts';
 import * as touchFocus from '../../src-next/kit/controls/touch-focus.ts';
 import * as playbackWaitingRule from '../../../../packages/client-core/src/presentation/playback-waiting.ts';
 import * as listEdgesModule from '../../src-next/kit/layout/list-edges.ts';
+import * as layoutModelModule from '../../src-next/kit/layout/model.ts';
+import * as cinematicModule from '../../src-next/kit/layout/cinematic.ts';
 import * as personalHistoryActions from '../../../../packages/client-core/src/personal-history-actions.ts';
 import * as failureWords from '../../src-next/screens/watch/failure-words.ts';
 import * as tvPlayPause from '../../src-next/platform/tv-play-pause.ts';
@@ -101,6 +103,10 @@ function frameMetricsLeaf(react) {
 }
 // Moved core operations execute against the fixture's captured API; no request is mocked here.
 // The layer host (the one backdrop) is a plain host element in every shallow fixture.
+const defaultTextLines = count => ({numberOfLines: Math.max(1, Math.floor(count)), ellipsizeMode: 'tail'});
+const augment = (source, ns) => ns && typeof ns === 'object' && /(^|\/)theme(?:\.ts)?$/.test(source) && !('textLines' in ns)
+  ? new Proxy(ns, {get: (target, key, receiver) => key === 'textLines' ? defaultTextLines : Reflect.get(target, key, receiver)})
+  : ns;
 const layerHost = {Layer: 'Layer', LayerStatusBar: 'LayerStatusBar'};
 const leaf = (source, react, native) => source === '@portico/design' ? design : /(^|\/)kit\/shell\/Layer$|^\.\.\/shell\/Layer$/.test(source) ? layerHost : /client-core\/src\/query\/playback(\.ts)?$/.test(source) ? playbackQueries
   : /client-core\/src\/query\/catalogue-query-delete(?:\.ts)?$/.test(source) ? catalogueQueryDelete
@@ -148,6 +154,7 @@ const leaf = (source, react, native) => source === '@portico/design' ? design : 
   : /client-core\/src\/presentation\/playback-waiting(\.ts)?$/.test(source) ? playbackWaitingRule
   // Which ends of a list continue is plain arithmetic: the real module.
   : /(^|\/)kit\/layout\/list-edges$|^\.\/list-edges$/.test(source) ? listEdgesModule
+  : /(^|\/)kit\/layout\/model(?:\.ts)?$|^\.\.\/layout\/model(?:\.ts)?$/.test(source) ? layoutModelModule
   // The shell's one top-bar Play on button draws as a named element; next-play-on-top-bar tests it.
   : /(^|\/)PlayOnButton$/.test(source) ? {PlayOnButton: 'PlayOnButton'}
   : /(^|\/)control-model$/.test(source) ? controlModel
@@ -156,6 +163,8 @@ const leaf = (source, react, native) => source === '@portico/design' ? design : 
   : /(^|\/)TVTextField$/.test(source) ? {TVTextField: 'TVTextField'}
   // The one page title (kit/layout/Lockup) draws as a named element.
   : /(^|\/)kit\/layout\/Lockup$/.test(source) ? {Lockup: 'Lockup', pageTitleLines: 3, lockupStep: () => 'lockup'}
+  : /(^|\/)HeroTitleLogo$/.test(source) ? {HeroTitleLogo: 'HeroTitleLogo'}
+  : /(^|\/)cinematic$/.test(source) ? cinematicModule
   : /(^|\/)server\/PhoneServerPageHeader$/.test(source) ? {PhoneServerPageHeader: 'PhoneServerPageHeader'}
   : /(^|\/)navigation\/rail-hold$/.test(source) ? railHoldLeaf(react)
   : /(^|\/)focus\/replacement-refocus$/.test(source) ? {useReplacementRefocus: replacementRefocusHook(react)}
@@ -268,7 +277,7 @@ export async function screenModule(file, modules) {
     const namespace = `__screenModuleImport${declaration.start}`;
     const missing = declaration.specifiers.length ? `${namespace} == null`
       : `!Object.hasOwn(modules, ${source}) || ${namespace} == null`;
-    const required = `const ${namespace} = Object.hasOwn(modules, ${source}) ? modules[${source}] : __leaf(${source}, modules.react?.default ?? modules.react, modules['react-native']) ?? modules[${source}] ?? __leaf(${JSON.stringify(landed(declaration.source.value))}, modules.react?.default ?? modules.react, modules['react-native']); if (${missing}) throw new Error(${JSON.stringify(`screenModule(${file.pathname}): no namespace for `)} + ${source});`;
+    const required = `const ${namespace} = __augment(${source}, Object.hasOwn(modules, ${source}) ? modules[${source}] : __leaf(${source}, modules.react?.default ?? modules.react, modules['react-native']) ?? modules[${source}] ?? __leaf(${JSON.stringify(landed(declaration.source.value))}, modules.react?.default ?? modules.react, modules['react-native'])); if (${missing}) throw new Error(${JSON.stringify(`screenModule(${file.pathname}): no namespace for `)} + ${source});`;
     const bindings = declaration.specifiers.map(specifier => {
       const value = specifier.type === 'ImportNamespaceSpecifier' ? namespace
         : `${namespace}[${JSON.stringify(specifier.type === 'ImportDefaultSpecifier' ? 'default' : specifier.imported.name ?? specifier.imported.value)}]`;
@@ -283,7 +292,7 @@ export async function screenModule(file, modules) {
       return alias ? `const ${alias} = ${local};` : '';
     }).join('\n'))
     .replaceAll('import.meta.env', '({DEV:false})');
-  return compileFunction((/const React\s*=/.test(code) ? '' : 'const React = modules.react.default;\n') + code + '\nreturn {' + exported.join(',') + '};', ['modules', '__leaf'], {filename: file.pathname})(modules, leaf);
+  return compileFunction((/const React\s*=/.test(code) ? '' : 'const React = modules.react.default;\n') + code + '\nreturn {' + exported.join(',') + '};', ['modules', '__leaf', '__augment'], {filename: file.pathname})(modules, leaf, augment);
 }
 
 // P2-73: the touch shell's native stack. Off a stack host, retained pages render in

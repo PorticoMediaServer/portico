@@ -109,13 +109,14 @@ test('a row with nothing under its heading is not drawn at all', async () => {
   assert.equal(labels(tree).includes('On now'), false);
 });
 
-test('the drawn phone facts badge is 9 px padding, .28 border and a 700 year; TV paint is unchanged', async () => {
+test('the drawn phone facts badge is 9 px padding, .28 border on official content ratings and a 700 year; TV paint is unchanged', async () => {
   const facts = [{id: 'year', text: '2001', role: 'value'}, {id: 'genres', text: 'Animation, Family', role: 'supplement'},
-    {id: 'duration', text: '2 h 5 min', role: 'value'}];
+    {id: 'duration', text: '2 h 5 min', role: 'value'}, {id: 'content-rating', text: 'PG', role: 'context'}];
   const phone = await factsModule(phoneTheme);
   const phoneTree = phone.HomeHeroFacts({facts});
   const phoneBadge = descendants(phoneTree).find(node => node.type === 'View' && node.props.style?.paddingHorizontal !== undefined);
   assert.deepEqual(phoneBadge.props.style, {paddingHorizontal: 9, paddingVertical: 3, borderWidth: 1, borderRadius: 6, borderColor: '#edf5fa47'});
+  assert.deepEqual(labels(phoneBadge), ['PG'], 'pill badge is reserved strictly for official content ratings');
   const phoneYear = descendants(phoneTree).find(node => node.type === 'Text' && labels(node)[0] === '2001');
   assert.equal(phoneYear.props.style[1].fontFamily, phoneTheme.type.rowHeading.fontFamily, 'kit.css .meta strong is 700');
 
@@ -304,8 +305,8 @@ test('TV Home passes the current runtime translator into the focused preview hin
     const {HomeScreen} = await homeModule(tvTheme, [row], h.react);
     descendants(h.render(() => HomeScreen({runtime, authority}))).find(node => node.type === 'Row').props.onItemFocus({entry});
     current = translated('GB');
-    const preview = descendants(h.render(() => HomeScreen({runtime, authority}))).find(node => node.type === 'FocusPreviewHero');
-    assert.ok(preview, 'the focused TV row draws its preview hero');
+    const preview = descendants(h.render(() => HomeScreen({runtime, authority}))).find(node => node.type === 'TVFocusHero');
+    assert.ok(preview, 'the focused TV row draws its pinned Focus-Stage Hero');
     const candidate = {id: entry.id, title: entry.title, entry, target: {...entry, playback: {itemId: entry.id}, progressSeconds: 120}};
     const hint = preview.props.renderHint(candidate);
     assert.equal(hint.props.text, text, 'the drawn hint reads the runtime translator, not the module default');

@@ -60,6 +60,7 @@ test('the Library descriptor requires the actual authorized ID and never supplie
     assert.equal(renderer.render({kind: 'shell', destination: {kind: 'library', libraryId: 'Movies'}}, {}), null, 'a name cannot substitute for the actual ID');
     const element = renderer.render({kind: 'shell', destination: {kind: 'library', libraryId: 'real-id'}}, {});
     assert.equal(element.props.destination.getSnapshot().library.id, 'real-id'); assert.equal(element.props.selection, undefined);
+    assert.equal(element.props.destination.getSnapshot().tab.id, 'discover', 'Touch library navigation defaults to Discover');
     assert.equal(element.props.activation, activation); assert.equal(element.props.owner, true);
     libraries = [{id: 'real-id', name: 'Actual renamed library', kind: 'movie'}];
     const renamed = renderer.render({kind: 'shell', destination: {kind: 'library', libraryId: 'real-id'}}, {});
@@ -87,6 +88,9 @@ test('the Library descriptor requires the actual authorized ID and never supplie
     const tvAudio = renderer.render({kind: 'shell', destination: {kind: 'library', libraryId: 'audio'}}, {});
     assert.equal(tvAudio.props.panelId, 'tv."audio".naming');
     assert.equal(tvAudio.props.library.props.destination.getSnapshot().library.id, 'audio');
+    assert.equal(tvAudio.props.library.props.destination.getSnapshot().tab.id, 'discover', 'TV library navigation defaults to Discover');
+    const explicitTab = renderer.render({kind: 'shell', destination: {kind: 'library', libraryId: 'audio', tab: 'browse'}}, {});
+    assert.equal(explicitTab.props.library.props.destination.getSnapshot().tab.id, 'browse', 'explicit tab deep links still open the requested tab');
     libraries = []; assert.equal(renderer.render({kind: 'shell', destination: {kind: 'library', libraryId: 'real-id'}}, {}), null);
     current = false; assert.equal(renderer.render({kind: 'shell', destination: {kind: 'library', libraryId: 'real-id'}}, {}), null);
   } finally {renderer.dispose();}

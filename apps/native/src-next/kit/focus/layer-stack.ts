@@ -67,15 +67,21 @@ export function createTVLayerStack(registry: Registry, clock: Clock = realClock,
       return strict ? onOwed && (registry.focusEpoch?.() ?? 0) !== askedAt : !!now && (!same(now, before) && !outside(now) || onOwed);
     };
     let finished = false, asking = false, granted = false, askedAt = -1;
-    const finish = () => {if (finished) return; finished = true; off(); clock.cancel(timer); if (pending === finish) pending = undefined;};
+    const finish = () => {
+      if (finished) return;
+      finished = true; off(); clock.cancel(timer);
+      const wasPending = pending === finish;
+      if (wasPending) pending = undefined;
+      if (wasPending && !disposed) emit();
+    };
     const tryAsk = () => {if (asking || finished) return; asking = true; askedAt = registry.focusEpoch?.() ?? -1; try {granted = ask() || granted;} finally {asking = false;} if (done()) finish();};
     // A claim on a page's named start (`once`) is sent again only if focus fell outside every layer: repeating it on every
     // registry change floods the native side with requests that race the page's own. Other claims ask again as elements attach.
     const off = registry.subscribe(() => {if (finished || asking) return; if (done()) finish(); else {const now = registry.capture(); if (!once || !granted || now && outside(now)) tryAsk();}});
     const timer = clock.later(() => {if (finished) return; finish(); if (!done()) last();}, wait);
-    pending = finish;
     // Always ask once: the registry can still name the old element when focus went somewhere it does not track.
     tryAsk();
+    if (!finished) {pending = finish; if (!disposed) emit();}
   };
   const host = (key: string) => layers.find(layer => layer.key === key)?.host?.();
   const claim = (key: string) => {
@@ -129,8 +135,12 @@ export function createTVLayerStack(registry: Registry, clock: Clock = realClock,
     },
     top: (): string | undefined => layers.at(-1)?.key,
     isTop: (key: string): boolean => layers.at(-1)?.key === key,
+    /** Whether a layer push claim or Back restore is actively settling focus into the top layer. */
+    isSettling: (): boolean => pending !== undefined,
     /** The focus a covered layer is owed (tests and diagnostics). */
     opener: (key: string): FocusSnapshot | undefined => openers.get(key)?.snapshot,
+    /** Drop a covered layer's remembered opener when the page beneath changed destination (e.g. rail navigation out of a pushed route). */
+    dropOpener(key: string) {drop(key);},
     subscribe(listener: () => void) {listeners.add(listener); return () => {listeners.delete(listener);};},
     getSnapshot: () => revision,
     dispose() {disposed = true; pending?.(); offRecent(); for (const key of [...openers.keys()]) drop(key); listeners.clear();},
@@ -159,8 +169,8 @@ export function provideTVLayerClaim(key: 'listening', claim: () => boolean): () 
 /** The full-screen TV layers, bottom first: the page, each route over it, the player, the listening screen. A TV page
  * drawn over all of them (the refused-link page) is a native `Modal`, not a layer (`tv-page-modal`). */
 export function tvLayerSpecs(routes: readonly string[], expanded: boolean, listening: boolean,
-  page: () => FocusHost | null, route: () => FocusHost | null): readonly TVLayerSpec[] {
-  return [{key: 'page', host: page}, ...routes.map(key => ({key, host: route})),
+  page: () => FocusHost | null, route: () => FocusHost | null, pageClaim?: () => boolean): readonly TVLayerSpec[] {
+  return [{key: 'page', host: page, ...(pageClaim ? {claim: pageClaim} : {})}, ...routes.map(key => ({key, host: route})),
     // The player takes focus itself (its preferred control); the listening screen tells the stack which control it
     // opens on. Either way the stack covers what is under them and gives the layer below its focus back when they go.
     ...expanded ? [{key: 'player', owns: (snapshot: FocusSnapshot) => snapshot.regionId.startsWith('watch-')}] : [], ...listening ? [{key: 'listening', claim: () => layerClaims.get('listening')?.() ?? false}] : []];

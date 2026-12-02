@@ -9,7 +9,7 @@ import styles from './browse.module.css';
 
 const t = defaultI18n.t;
 export type LibraryHeaderProps = Readonly<{
-  name: string; counts?: readonly FactPart[]; switcher: ReactNode; menu?: ReactNode;
+  name: string; counts?: readonly FactPart[]; switcher?: ReactNode; menu?: ReactNode;
   ambient?: ReactNode; children?: ReactNode; platform?: BrowsePlatform; className?: string;
 }>;
 export function LibraryHeader({name, counts, switcher, menu, ambient, children, platform = 'desktop', className}: LibraryHeaderProps) {
@@ -25,7 +25,7 @@ export function StickyBrowseHeader({name, switcher, menu, ambient, children, onL
   return <header className={[styles.phoneHeader, className].filter(Boolean).join(' ')} data-sticky={sticky || undefined} style={{top: topInset}}>
     {ambient && <div className={styles.headerAmbient} aria-hidden="true">{ambient}</div>}
     <div className={styles.phoneHeaderRow}><Button variant="text" size="small" icon="i-left" onClick={onLibraries}>{t('next.browse.libraries')}</Button>
-      <div className={styles.phoneSwitcher} aria-label={name}>{switcher}</div><div className={styles.phoneMenu}>{menu}</div></div>{children}
+      <div className={styles.phoneSwitcher} aria-label={switcher ? name : undefined}>{switcher ?? <h1 className={styles.phoneTitle}>{name}</h1>}</div><div className={styles.phoneMenu}>{menu}</div></div>{children}
   </header>;
 }
 export type LibraryChoice = Readonly<{id: string; name: string; count?: ReactNode}>;

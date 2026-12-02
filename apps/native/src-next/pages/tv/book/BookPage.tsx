@@ -17,7 +17,7 @@ export function BookPage(props: BookPageProps) {
   return <TitleFrame testID="native-tv-book" back={{label: t('action.back'), onPress: () => props.onBack?.(), testID: 'book-back'}}
     art={<AmbientArt treatment="cover" source={view.glow}/>}
     cover={{shape: 'square', node: size => <Artwork source={view.cover} width={size} height={size} priority
-      fallback={view.cover ? undefined : missingArt({title: view.title, author: view.author, shape: 'square', width: size, height: size})}/>}}
+      fallback={missingArt({title: view.title, author: view.author, shape: 'square', width: size, height: size})}/>}}
     kicker={view.kicker} title={view.title} byline={view.byline} metadata={<HeroMetadata facts={view.facts}/>}
     primary={{icon: 'i-play', label: view.primary.label, progress: view.primary.progress, remaining: view.primary.remaining, onPress: view.primary.onPress, testID: 'book-resume'}}
     // Start over only once there is a place to start over from (a book in progress); an unstarted book has Play alone.

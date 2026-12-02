@@ -1,4 +1,4 @@
-import React, {useRef, useSyncExternalStore} from 'react';
+import React, {useCallback, useRef, useSyncExternalStore} from 'react';
 import type {View} from 'react-native';
 import {generatedCoverTint} from '@portico/design';
 import {GeneratedArt} from '../artwork';
@@ -13,11 +13,19 @@ import type {NativeShellRuntime} from '../../shell/runtime';
 import {homeCardText} from '../../screens/home/model';
 import type {NativeLibraryActions} from '../../screens/library/types';
 
+const noPlaybackSubscribe = () => () => {};
+const notPlayingAlbum = () => false;
+
 export function LibraryCard({entry, family, width, wide = false, placeholderHeight, runtime, actions, selected, disabled, focusId, onFocus, onBlur, onSelect, onCaptionLayout}: {entry?: ContentEntry; /** The grid's own library kind (the server does not put it on each entry); the shared shape rule's family. */ family?: string; width: number; wide?: boolean; placeholderHeight?: number; runtime: NativeShellRuntime; actions: NativeLibraryActions; selected?: CardSelection; disabled?: boolean; focusId?: string; onFocus?: () => void; onBlur?: () => void; onSelect?: () => void; onCaptionLayout?: CardProps['onCaptionLayout']}) {
   const menuAnchorRef = useRef<View>(null);
   const theme = useTheme();
-  const adapter = entry ? runtime.playback : undefined;
-  const playing = useSyncExternalStore(adapter?.subscribe ?? (() => () => {}), adapter?.getSnapshot ?? (() => undefined));
+  // Only album cards display the playing badge; subscribing with a boolean selector avoids re-rendering
+  // every non-album card (and unaffected albums) on every playback snapshot update.
+  const albumId = entry?.kind === 'album' ? entry.id : undefined;
+  const adapter = albumId ? runtime.playback : undefined;
+  const subscribePlayback = useCallback((listener: () => void) => adapter ? adapter.subscribe(listener) : noPlaybackSubscribe(), [adapter]);
+  const getPlayingAlbum = useCallback(() => !!albumId && adapter?.getSnapshot()?.entry?.album?.id === albumId, [adapter, albumId]);
+  const playingAlbum = useSyncExternalStore(adapter ? subscribePlayback : noPlaybackSubscribe, adapter ? getPlayingAlbum : notPlayingAlbum, notPlayingAlbum);
   const renderCard = <P extends CardProps & React.Attributes,>(Component: React.ComponentType<P>, props: P) => theme.isTV
     ? <TVSparseCardFrame {...props}><Component {...props} frame={TVCardPaintFrame}/></TVSparseCardFrame> : <Component {...props}/>;
   if (!entry) return <TVSparseCardFrame title="" width={width} disabled={disabled} focusId={focusId} onFocus={onFocus} onBlur={onBlur} menuAnchorRef={menuAnchorRef}>
@@ -29,7 +37,7 @@ export function LibraryCard({entry, family, width, wide = false, placeholderHeig
     return renderCard(SquareCard, {focusId, disabled,
       title: defaultI18n.t('music.radioNamed', {name: entry.title}), width, titleLines: 2, onCaptionLayout,
       caption: [{id: 'radio', role: 'value' as const, text: defaultI18n.t('music.radio')}], artwork,
-      artworkFallback: artwork ? undefined : <GeneratedArt glyph={Array.from(entry.title.trim())[0] ?? ''}
+      artworkFallback: <GeneratedArt glyph={Array.from(entry.title.trim())[0] ?? ''}
         palette={generatedCoverTint(entry.title)} width={width} height={width}/>,
       onNavigate: () => actions.play(entry), onFocus, onBlur});
   }
@@ -43,7 +51,6 @@ export function LibraryCard({entry, family, width, wide = false, placeholderHeig
       : renderCard(GenreTile, {...resource, variant: 'music' as const, height: theme.isTV ? 180 : 84});
   }
   const text = homeCardText(entry, false, runtime.text);
-  const playingAlbum = entry.kind === 'album' && playing?.entry?.album?.id === entry.id;
   const listening = entry.kind === 'album' || entry.kind === 'song';
   const artworkFallback = listening ? <GeneratedArt glyph={Array.from(entry.title.trim())[0] ?? ''}
     palette={generatedCoverTint(entry.title)} width={width} height={width}/> : undefined;

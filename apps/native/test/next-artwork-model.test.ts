@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {artworkArrivalDuration, artworkAttemptSource, artworkFrame, boundedCovers, circleArtworkFrames, coverAspect, mixColour} from '../src-next/kit/artwork/model.ts';
+import {artworkArrivalDuration, artworkAttemptSource, artworkFrame, artworkPlaceholderState, boundedCovers, circleArtworkFrames, coverAspect, mixColour} from '../src-next/kit/artwork/model.ts';
 import {ambientArtworkSourceV2} from '../../../packages/client-core/src/artwork/ambient.ts';
 import {nativeAmbientSource} from '../src-next/kit/artwork/source.ts';
 import type {AmbientArtworkSource} from '../../../packages/client-core/src/artwork/index.ts';
@@ -72,6 +72,18 @@ test('generated covers mix their supplied colours without deriving a platform pa
 test('three newest-first covers fill one half and two quarters, with bounded TV seams', () => {
   const frames = circleArtworkFrames(3, 323, 3);
   assert.deepEqual(frames, [{left: 0, top: 0, width: 160, height: 323}, {left: 163, top: 0, width: 160, height: 160}, {left: 163, top: 163, width: 160, height: 160}]);
+  assert.deepEqual(frames.length, 3);
   assert.deepEqual(circleArtworkFrames(2, 323, 3), [{left: 163, top: 0, width: 160, height: 323}, {left: 0, top: 0, width: 160, height: 323}]);
   assert.equal(circleArtworkFrames(40, 320, 3).length, 4);
+});
+
+test('UX-15A placeholder state strictly separates loading shimmer from missing/errored fallback', () => {
+  assert.equal(artworkPlaceholderState(false, 'queued', false, true), 'fallback');
+  assert.equal(artworkPlaceholderState(true, 'queued', false, true), 'shimmer');
+  assert.equal(artworkPlaceholderState(true, 'loading', false, true), 'shimmer');
+  assert.equal(artworkPlaceholderState(true, 'loading', true, true), 'none', 'cached artwork skips shimmer');
+  assert.equal(artworkPlaceholderState(true, 'ready', false, true), 'none');
+  assert.equal(artworkPlaceholderState(true, 'error', false, true), 'fallback', 'error reveals missing-art fallback');
+  assert.equal(artworkPlaceholderState(true, 'loading', false, false), 'none', 'shimmer opt-out renders neither shimmer nor fallback');
+  assert.equal(artworkPlaceholderState(true, 'error', false, false), 'fallback');
 });

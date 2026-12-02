@@ -43,6 +43,8 @@ export type ArtworkProps = Readonly<{
   imageStyle?: StyleProp<ImageStyle>;
   imageOverlay?: ReactNode;
   fallback?: ReactNode;
+  /** Show the loading skeleton shimmer while a supplied source is loading; false for ambient washes and transparent marks. */
+  shimmer?: boolean;
   onStatusChange?: (status: ArtworkStatus) => void;
   onReady?: (source: ArtworkSource) => void;
   onLoad?: (source: ArtworkSource) => void;

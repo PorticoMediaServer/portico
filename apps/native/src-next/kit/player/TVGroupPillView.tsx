@@ -13,7 +13,7 @@ export type TVGroupPillViewProps = NonNullable<ReturnType<typeof useTVGroupPill>
 
 /** tv-more18: the player's top-row group pill (faces, the group's name and its state) and its people sheet (each member,
  * host status, Make host, Become host). Draws only what `useTVGroupPill` reads from the live owner. */
-export function TVGroupPillView({group, joined, pill, pillState, statusColor, memberState, rowNames, you, canClaim, sheetOpen, openSheet, closeSheet, makeHost}: TVGroupPillViewProps) {
+export function TVGroupPillView({group, joined, pill, claimButton, pillState, statusColor, memberState, rowNames, you, canClaim, sheetOpen, openSheet, closeSheet, makeHost}: TVGroupPillViewProps) {
   const theme = useTheme(), t = defaultI18n.t;
   const face = (member: TVGroupPillMember, size: number) => member.private
     ? <View style={{width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.raisedHigh}}><Icon name="i-user" size={size / 2} color={theme.colors.textSecondary}/></View>
@@ -34,7 +34,7 @@ export function TVGroupPillView({group, joined, pill, pillState, statusColor, me
       </View>
     </Focusable>
     <SidePanel open={sheetOpen} onOpenChange={next => {if (!next) closeSheet();}} title={group.name}
-      testID="player-group-sheet" width={620} topInset={0} returnFocusRef={pill}
+      testID="player-group-sheet" width={620} topInset={0} initialFocusRef={canClaim ? claimButton : undefined} returnFocusRef={pill}
       style={{paddingTop: 46, paddingLeft: 56, paddingRight: 96}}>
       <View style={{gap: 18}}>
         <Text testID="player-group-people" style={[browseType(theme, 20, 600), {color: theme.colors.textSecondary}]}>
@@ -58,7 +58,7 @@ export function TVGroupPillView({group, joined, pill, pillState, statusColor, me
             {you.host && !member.host && member.status === 'in_step' && <Button variant="glass" size="small" focusId={`group-host-${member.id}`}
               onPress={() => makeHost(member.id)}>{t('web.together.makeHost')}</Button>}
           </View>;})}
-        {canClaim && <Button variant="primary" focusId="group-claim-host" preferredFocus onPress={() => makeHost(you.memberId)}>
+        {canClaim && <Button ref={claimButton} variant="primary" focusId="group-claim-host" preferredFocus={sheetOpen} onPress={() => makeHost(you.memberId)}>
           {t('web.together.becomeHost')}</Button>}
         {!you.mayControl && <Text testID="player-group-host-controls" style={[browseType(theme, 18, 600), {color: theme.colors.textTertiary}]}>
           {t('web.together.pill.hostControls')}</Text>}

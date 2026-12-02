@@ -12,8 +12,9 @@ import {useReplacementRefocus} from '../focus/replacement-refocus';
 import {useFocusAnchor} from './FocusAnchor';
 import {frameSpec, tvFocusRoom} from '@portico/design';
 import {FrameRhythm} from '../frames/metrics';
-import {captionItemHeight} from './model';
+import {captionItemHeight, tvRowRailClip} from './model';
 import {MotionItem} from './MotionItem';
+import {formatShelfHeading} from './cinematic';
 import {itemSelection, type LayoutItemContext, type LayoutSelection} from './types';
 import {TVRow} from './TVRow';
 
@@ -98,7 +99,9 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
     setMeasured(previous => previous?.layout === layout && previous.height >= height ? previous : {layout, height});
   };
   const initialOffset = useRef(scrollMemory?.offset ?? 0);
-  const [width, setWidth] = useState(initialViewportWidth), [offset, setOffset] = useState(initialOffset.current), [hovered, setHovered] = useState(false), [focused, setFocused] = useState<string>();
+  const leading = gutter ?? theme.gutter, trailing = rightGutter ?? (theme.isTV ? theme.layout.gutter.tvRight : theme.gutter);
+  const {clipLeft, trackLeading} = tvRowRailClip(theme.isTV, leading, theme.layout?.gutter?.tv ?? theme.gutter);
+  const [width, setWidth] = useState(Math.max(0, initialViewportWidth - clipLeft)), [offset, setOffset] = useState(initialOffset.current), [hovered, setHovered] = useState(false), [focused, setFocused] = useState<string>();
   const publishOffset = useCallback((value: number) => {if (scrollMemory) scrollMemory.offset = value; setOffset(value);}, [scrollMemory]);
   const registry = useOptionalFocusRegistry();
   const regionId = focus?.id;
@@ -146,7 +149,6 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
   }, [anchor.offset, scrollMemory]);
   const anchorItem = anchor.anchor;
   const stride = itemWidth + (gap ?? theme.spec.shelf.gap[theme.column]);
-  const leading = gutter ?? theme.gutter, trailing = rightGutter ?? (theme.isTV ? theme.layout.gutter.tvRight : theme.gutter);
   // The TV track starts directly below the heading margin. Reserve room above
   // its viewport for the scaled outer ring without moving the drawn card edge.
   // R5: on a frame, the frame owns the space between rows. The room the track keeps round its cards (a TV card's focus
@@ -161,12 +163,12 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
   const kept = room ? Math.max(bleed ?? 14, Math.ceil(itemHeight * (theme.spec.focus.scale.card.tv - 1) / 2 + (theme.spec.focus.offsetOuter.tv + theme.spec.focus.ringWidth.tv) * theme.spec.focus.scale.card.tv)) : 0;
   const top = room ? room.top : bleed ?? theme.spec.shelf.phonePaddingTop;
   const bottom = room ? room.bottom : bleed ?? theme.spec.shelf.phonePaddingBottom;
-  const naturalExtent = leading + Math.max(0, rowIndex.length * stride - (stride - itemWidth)) + trailing;
+  const naturalExtent = trackLeading + Math.max(0, rowIndex.length * stride - (stride - itemWidth)) + trailing;
   // Every real TV slot, including a short row's last card, must be able to
   // reach the left safe edge. This is blank track space, never a focus target.
   const extent = theme.isTV && rowIndex.length ? Math.max(naturalExtent, width + (rowIndex.length - 1) * stride) : naturalExtent;
-  const first = Math.max(0, Math.floor((offset - leading) / stride));
-  const last = Math.min(rowIndex.length - 1, Math.max(first, Math.ceil((offset + width - leading) / stride) - 1));
+  const first = Math.max(0, Math.floor((offset - trackLeading) / stride));
+  const last = Math.min(rowIndex.length - 1, Math.max(first, Math.ceil((offset + width - trackLeading) / stride) - 1));
   const recovery = focus ? registry?.recovery(focus.id) ?? [] : focused ? [{childId: focused, order: previous.current?.index.order ?? []}] : [];
   const visible = visibleRowSlots(rowIndex, first, last, focused, remembered, refocusId && lostFocus !== undefined ? [...recovery, {childId: refocusId, order: []}] : recovery);
   // Only an item added after this row's first paint fades in; scrolling into the window never does.
@@ -177,20 +179,20 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
     const keys: string[] = [];
     if (width) for (let position = first; position <= last; position++) {
       const slot = rowIndex.byPosition.get(position);
-      if (slot && !slot.waiting && leading + position * stride < offset + width && leading + position * stride + itemWidth > offset) keys.push(slot.id);
+      if (slot && !slot.waiting && trackLeading + position * stride < offset + width && trackLeading + position * stride + itemWidth > offset) keys.push(slot.id);
     }
     return keys;
-  }, [first, itemWidth, last, leading, offset, rowIndex, stride, width]);
+  }, [first, itemWidth, last, offset, rowIndex, stride, trackLeading, width]);
   useEffect(() => {onVisibleKeys?.(visibleKeys);}, [onVisibleKeys, visibleKeys]);
   const anchorIntent = useRef('');
   useEffect(() => {
     if (!focusedSlot || !width) {anchorIntent.current = ''; return;}
-    const intent = `${focused}:${focusedSlot?.position}:${width}:${itemWidth}:${leading}:${trailing}:${stride}`;
+    const intent = `${focused}:${focusedSlot?.position}:${width}:${itemWidth}:${trackLeading}:${trailing}:${stride}`;
     if (intent === anchorIntent.current) return;
     anchorIntent.current = intent;
     // motion.html 4.1: content arrivals alone never retarget a focused slot.
-    anchorItem(leading + focusedSlot.position * stride, itemWidth, width, extent, leading, trailing);
-  }, [anchorItem, extent, focused, focusedSlot, itemWidth, leading, stride, trailing, width]);
+    anchorItem(trackLeading + focusedSlot.position * stride, itemWidth, width, extent, trackLeading, trailing);
+  }, [anchorItem, extent, focused, focusedSlot, itemWidth, stride, trackLeading, trailing, width]);
   const requestedPage = useRef<string | undefined>(undefined);
   useEffect(() => {
     const requestId = paging?.waitingId;
@@ -215,7 +217,7 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
   const onScroll = useAnimatedScrollHandler(event => {
     const x = event.contentOffset.x;
     scrollOffset.value = x;
-    const next = `${Math.floor((x - leading) / stride)}:${Math.ceil((x + width - leading) / stride)}`;
+    const next = `${Math.floor((x - trackLeading) / stride)}:${Math.ceil((x + width - trackLeading) / stride)}`;
     if (reported.value !== next) {reported.value = next; runOnJS(publishOffset)(x);}
   });
   // A focus move or a scroll renders the row again; a card whose own values did not change keeps the
@@ -231,7 +233,8 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
   const card = (slot: (typeof visible)[number], itemTestID: string | undefined): ReactNode => {
     const {item, id, focusId, waiting, position} = slot;
     const itemSelected = itemSelection(selection, id);
-    const inputs = [renderItem, item, id, itemTestID, waiting, position, selection, itemSelected?.active, itemSelected?.selected] as const;
+    const menuOpen = (selection as {isMenuOpen?: (key: string) => boolean} | undefined)?.isMenuOpen?.(id);
+    const inputs = [renderItem, item, id, itemTestID, waiting, position, selection, itemSelected?.active, itemSelected?.selected, menuOpen] as const;
     const kept = cards.current.get(focusId);
     if (kept && kept.inputs.every((value, index) => Object.is(value, inputs[index]))) return kept.element;
     const element = renderItem(item, {id, focusId, testID: itemTestID, waiting, index: position, selection: itemSelected,
@@ -245,23 +248,25 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
     for (const focusId of [...cards.current.keys()]) if (!shown.has(focusId)) cards.current.delete(focusId);
   });
   const controlStyle = (selected: boolean) => ({borderWidth: selected ? theme.spec.focus.ringWidth[theme.column] : 0, borderColor: theme.colors.focus, borderRadius: theme.baseRadii.control});
+  const displayTitle = formatShelfHeading(title);
+  const headingTracking = {letterSpacing: (theme.type.rowHeading.fontSize ?? 18) * -0.025};
   return <View testID={testID} onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)} style={style}>
     {/* A heading is never cut or squeezed: it wraps, and its subtitle moves under it when the two do not fit on one line. */}
     {showHeading && <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: theme.spec.shelf.headingGap[theme.column], rowGap: 2, paddingLeft: leading, paddingRight: trailing, marginBottom: framed ? frameSpec.rhythm.rowHeadingGap[theme.form] : theme.spec.shelf.headingMargin[theme.column]}}>
-      {/* A phone's See all is the chevron after the heading (phone-app 2: "On now ›"); a wider row draws the labelled
-          "See all ›" at its end (tablet 1b, desktop-browse), as web does. TV has no See all control. */}
-      {onSeeAll && !theme.isTV && theme.form === 'phone' ? <Pressable testID={testID ? `${testID}-see-all` : undefined} accessibilityRole="button" accessibilityLabel={title} accessibilityHint={defaultI18n.t('shelf.seeAll')} onPress={onSeeAll}
-        onFocus={() => setArrowFocus('all')} onBlur={() => setArrowFocus(undefined)} style={[{minHeight: 24, flexDirection: 'row', alignItems: 'center', flexShrink: 1}, controlStyle(arrowFocus === 'all')]}>
-        <Text accessibilityRole="header" style={[theme.type.rowHeading, headingStyle, {color: theme.colors.text, flexShrink: 1, includeFontPadding: false}]}>{title}</Text><Icon name="i-right" size={18} color={theme.colors.textTertiary} />
-      </Pressable> : <Text accessibilityRole="header" style={[theme.type.rowHeading, headingStyle, {color: theme.colors.text, flexShrink: 1, includeFontPadding: false}]}>{title}</Text>}
+      {/* Clickable shelf headings carry a subtle › browse chevron cue; wider forms also retain SeeAllLink at the trailing edge. TV has no See all control. */}
+      {onSeeAll && !theme.isTV ? <Pressable testID={testID && theme.form === 'phone' ? `${testID}-see-all` : undefined} accessibilityRole="button" accessibilityLabel={displayTitle} accessibilityHint={defaultI18n.t('shelf.seeAll')} onPress={onSeeAll}
+        onFocus={() => setArrowFocus('all')} onBlur={() => setArrowFocus(undefined)} style={[{minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1}, controlStyle(arrowFocus === 'all')]}>
+        <Text accessibilityRole="header" style={[theme.type.rowHeading, headingTracking, headingStyle, {color: theme.colors.text, flexShrink: 1, includeFontPadding: false}]}>{displayTitle}</Text>
+        <View style={{opacity: 0.72}}><Icon name="i-right" size={18} color={theme.colors.textTertiary} /></View>
+      </Pressable> : <Text accessibilityRole="header" style={[theme.type.rowHeading, headingTracking, headingStyle, {color: theme.colors.text, flexShrink: 1, includeFontPadding: false}]}>{displayTitle}</Text>}
       {subtitle && <View style={{flexShrink: 1}}>{typeof subtitle === 'string' ? <Text style={[theme.layoutMode === 'phone' ? theme.type.caption : theme.type.rowSubtitle, {color: theme.colors.textTertiary, includeFontPadding: false}]}>{subtitle}</Text> : subtitle}</View>}
-      {onSeeAll && !theme.isTV && theme.form !== 'phone' && <SeeAllLink testID={testID ? `${testID}-see-all` : undefined} label={defaultI18n.t('next.layout.seeAll')} accessibilityHint={title} onPress={onSeeAll}
+      {onSeeAll && !theme.isTV && theme.form !== 'phone' && <SeeAllLink testID={testID ? `${testID}-see-all` : undefined} label={defaultI18n.t('next.layout.seeAll')} accessibilityHint={displayTitle} onPress={onSeeAll}
         onFocus={() => setArrowFocus('all')} onBlur={() => setArrowFocus(undefined)} style={controlStyle(arrowFocus === 'all')}/>}
 
     </View>}
     <RowRegion focus={theme.isTV ? focus : undefined} order={activeOrder} entry={activeEntry}
       enabled={isFocusable && activeOrder.length === 0 ? false : undefined}>
-    <TVRow><Animated.ScrollView horizontal ref={anchor.scrollRef} style={[framed ? {marginTop: -top, marginBottom: -bottom} : theme.isTV ? {marginTop: -top, marginBottom: kept - bottom} : undefined, anchor.scrollStyle]} onLayout={event => setWidth(event.nativeEvent.layout.width)}
+    <TVRow><Animated.ScrollView horizontal ref={anchor.scrollRef} style={[framed ? {marginTop: -top, marginBottom: -bottom} : theme.isTV ? {marginTop: -top, marginBottom: kept - bottom} : undefined, clipLeft ? {marginLeft: clipLeft, overflow: 'hidden'} : undefined, anchor.scrollStyle]} onLayout={event => setWidth(event.nativeEvent.layout.width)}
       onScroll={onScroll} scrollEventThrottle={16} showsHorizontalScrollIndicator={false} onScrollBeginDrag={anchor.stop}
       contentOffset={scrollMemory ? {x: initialOffset.current, y: 0} : undefined}
       onScrollEndDrag={scrollMemory ? event => publishOffset(event.nativeEvent.contentOffset.x) : undefined}
@@ -272,8 +277,8 @@ function RowContent<T>({title, showHeading = true, headingStyle, subtitle, items
         {visible.map(slot => {
           const {item, id, focusId, waiting, position} = slot;
           const itemTestID = focus ? focusTestID(focus.id, focusId) : testID ? `${testID}-item-${encodeURIComponent(focusId)}` : undefined;
-          return <MotionItem key={focusId} enter={!!seen.current && !seen.current.has(focusId)} onLayout={growItems ? measureCard : undefined}
-            style={{position: 'absolute', left: leading + position * stride, top, width: itemWidth, height: growItems ? undefined : itemHeight}}>
+          return <MotionItem key={focusId} enter={!!seen.current && !seen.current.has(focusId)} exit={false} onLayout={growItems ? measureCard : undefined}
+            style={{position: 'absolute', left: trackLeading + position * stride, top, width: itemWidth, height: growItems ? undefined : itemHeight}}>
             <FocusItem focusId={focusId} testID={itemTestID} waiting={waiting}>{card(slot, itemTestID)}</FocusItem>
           </MotionItem>;
         })}

@@ -6,7 +6,7 @@ import {TVRow} from '../layout/TVRow';
 import {ChipRail} from '../browse/Toolbar';
 import {useFrameMetrics} from './metrics';
 import {NativePageInsetProvider, usePageInset} from '../layout/page-inset';
-import {frameSpec} from '@portico/design';
+import {frameSpec, tvFocusRoom as focusRoomFor} from '@portico/design';
 
 export type SearchNone = Readonly<{title: string; body?: string; action?: ReactNode; testID?: string}>;
 export type SearchFrameProps = Readonly<{
@@ -54,8 +54,9 @@ export function SearchFrame({title, field, cancel, keyboard, scopes, notice, non
     </View>}
     {children}
   </ScrollView>;
+  const chipBleed = tv ? focusRoomFor(180, theme.spec.chip.height.tv, 'chip') : undefined;
   const chips = scopes && (tv
-    ? <TVRow><ScrollView horizontal showsHorizontalScrollIndicator={false} style={{flexGrow: 0}} contentContainerStyle={[edge, {gap: theme.space.xs, alignItems: 'center'}]}>{scopes}</ScrollView></TVRow>
+    ? <TVRow><ScrollView horizontal showsHorizontalScrollIndicator={false} style={{flexGrow: 0, marginVertical: -(chipBleed?.top ?? 0)}} contentContainerStyle={[edge, {gap: theme.space.xs, alignItems: 'center', paddingVertical: chipBleed?.top ?? 0}]}>{scopes}</ScrollView></TVRow>
     : <View style={[edge, {flexDirection: 'row'}]}><ChipRail>{scopes}</ChipRail></View>);
   // TV: the results column runs to the window's right edge and starts a gutter early, so its rows and sections, which
   // keep their own gutters, line up with the column's edge.

@@ -7,7 +7,7 @@ import {appliedFilterParts, browseToolbarModel, type AppliedFilter} from '../../
 import {libraryTabs} from '../../../../../../packages/client-core/src/presentation/library-tabs';
 import type {BrowseNode, BrowseSortSelection} from '../../../../../../packages/client-core/src/browse';
 import {AmbientArt} from '../../../kit/artwork/index';
-import {BrowseToolbar, FilterBuilder, FilteredEmpty, LibraryMenu, LibrarySwitcher, type FilterFieldState} from '../../../kit/browse';
+import {BrowseToolbar, FilterBuilder, FilteredEmpty, LibraryMenu, type FilterFieldState} from '../../../kit/browse';
 import {CollectionTile, LiveCard, PosterCard, SquareCard, WideCard, wideDetailHeight} from '../../../kit/cards';
 import {cardCaptionHeight} from '../../../kit/cards/caption-metrics';
 import {Button, KeyHints} from '../../../kit/controls';
@@ -34,14 +34,14 @@ const watched = new Set(['alien', 'blade-runner']), progress: Readonly<Record<st
 const animated = posters.filter(poster => ['how-to-train-your-dragon', 'incredibles-2', 'inside-out', 'moana', 'monsters-inc', 'interstellar'].includes(poster.id)), recent = posters.slice(20);
 const count = (n: number) => t('lib.count', {count: n, pivot: 'movies'});
 
-/** The library's own header regions: the switcher in the title, ⋯, Select (tablet) and the tabs. */
+/** The library's own header regions: the title, ⋯, Select (tablet) and the tabs. */
 function useLibraryHeader({tab = 'browse', kind = 'movie', menuOpen = false}: {tab?: string; kind?: string; menuOpen?: boolean} = {}) {
-  const {form} = useFrameMetrics(), [library, setLibrary] = useState(kind === 'music' ? 'music' : 'movie'), [current, setCurrent] = useState(tab);
+  const library = kind === 'music' ? 'music' : 'movie', [current, setCurrent] = useState(tab);
   const name = libraries.find(entry => entry.id === library)?.name ?? f('movies');
   return {
     title: name,
+    library: true,
     back: {label: f('libraries'), onPress: none},
-    switcher: <LibrarySwitcher libraries={libraries} value={library} onValueChange={setLibrary} trigger={form === 'phone' ? 'name' : 'chevron'}/>,
     menu: <LibraryMenu owner ownerTag={<OwnerTag compact/>} open={menuOpen || undefined} onSaveView={none} onMarkAll={none} onEditPins={none} onLibrarySettings={none} onScan={none} count={count(80)}/>,
     trailing: <Button variant="text" size="compact" icon="i-check" onPress={none}>{t('next.selection.select')}</Button>,
     tabs: {value: current, onValueChange: setCurrent, items: libraryTabs(kind).map(item => ({value: item.id, label: t(item.label as MessageId)}))},

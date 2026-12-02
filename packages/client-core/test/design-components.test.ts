@@ -120,7 +120,7 @@ test('hover and focus are distinct, with the TV ring, scale and soft glow', () =
   assert.equal(focus.ringWidth.tv, 4); assert.equal(focus.offsetOuter.tv, 4);
   assert.equal(focus.scale.card.web, 1); assert.equal(focus.scale.card.tv, 1.08);
   assert.equal(focus.scale.row.tv, 1.02);
-  assert.deepEqual(focus.glow, {color: 'accentStrong', alpha: .6, x: 0, y: 26, blur: 64, spread: -12});
+  assert.deepEqual(focus.glow, {color: 'accentStrong', alpha: 0.45, x: 0, y: 0, blur: 20, spread: 0});
   assert.equal(focus.exactlyOneOnTv, true);
 });
 

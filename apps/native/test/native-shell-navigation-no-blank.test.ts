@@ -138,7 +138,7 @@ test('H14b: TVShell navigation animates nothing page-wide and pageStyle keeps on
     '../kit/focus': {
       CoveredLayer: 'CoveredLayer',
       CoveredSignal: ({children}: any) => children,
-      createTVLayerStack: () => ({sync() {}, dispose() {}}),
+      createTVLayerStack: () => ({sync() {}, dispose() {}, subscribe: () => () => {}, isSettling: () => false, dropOpener() {}}),
       provideTVPage: () => () => {},
       requestNativeFocus() {},
       tvLayerSpecs: () => [{key: 'page'}],

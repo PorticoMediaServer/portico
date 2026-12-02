@@ -1,5 +1,7 @@
 import {shapeFor, type ShapeFamily} from '../../../../../../packages/client-core/src/presentation/card-shape';
 import type {ComponentProps, ReactNode} from 'react';
+import type {ViewProps} from 'react-native';
+import {heroSpec} from '@portico/design';
 import type {MusicMixesRow} from '../../../kit/music/MusicMixesRow';
 import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {defaultI18n} from '../../../../../../packages/i18n/src';
@@ -20,11 +22,11 @@ import {useFocusRegistry} from '../../../kit/focus';
 import type {NativeShellRuntime} from '../../../shell/runtime';
 import type {NativeLibraryFilterDraft} from '../../../screens/library/filters';
 import type {HomeSeeAll} from '../../../../../../packages/client-core/src/home';
-import {hiddenReadingLibraryOnTV} from '../../../screens/read/platform';
 import type {NativeLibraryScreenProps} from '../../../screens/library/types';
 import type {PageStateProps} from '../../../kit/frames';
 import type {StateViewProps} from '../../../kit/states';
-import type {WindowedGridHandle} from '../../../kit/layout';
+import {tvFocusHeroCandidate} from '../../../kit/home/tv-focus-candidate';
+import {tvFocusHeroSpec, useFocusAnchor, type WindowedGridHandle} from '../../../kit/layout';
 import {usePullRefresh} from '../../../kit/states/usePullRefresh';
 import {useFirstScanning} from './useFirstScanning';
 
@@ -44,7 +46,7 @@ export function browseFailure(view: StateViewProps): PageStateProps {
 }
 
 export function useLibrary(props: LibraryProps, tv = false) {
-  const {activation, destination, directory, runtime, libraries, actions, shelfSelection, owner, firstScan} = props;
+  const {activation, destination, directory, runtime, actions, shelfSelection, owner, firstScan} = props;
   const state = useSyncExternalStore(destination.subscribe, destination.getSnapshot);
   const active = useSyncExternalStore(activation.subscribe, activation.getSnapshot);
   const summaries = useSyncExternalStore(directory.subscribe, directory.getSnapshot);
@@ -66,10 +68,6 @@ export function useLibrary(props: LibraryProps, tv = false) {
     setFilters(next);
   }, [closeFilters, destination]);
 
-  const choices = useMemo(() => libraries.filter(library => !tv || !hiddenReadingLibraryOnTV(library.kind)).map(library => {
-    const summary = summaries.libraries.find(value => value.id === library.id)?.summary;
-    return {id: library.id, name: library.name, count: summary && libraryCounts(summary.counts).map(part => part.text).join(' · ')};
-  }), [libraries, summaries.libraries, tv]);
   const artwork = summaries.libraries.find(library => library.id === state.library.id)?.summary.latestArtwork;
   const canSave = !!state.sort && nativeLibraryCanSave(state, {predicates: state.predicates, sort: state.sort});
   const save = useCallback(() => {
@@ -120,7 +118,7 @@ export function useLibrary(props: LibraryProps, tv = false) {
     body: t(state.tab.shows === 'genres' ? 'library.genres.emptyBody' : state.tab.shows === 'playlists' ? 'web.saved.playlistEmptyBody' : 'library.emptyLibraryBody'),
     primaryAction: {id: 'browse-home', label: t('saved.browseHome'), onPress: () => runtime.onDestination({kind: 'home'})}} : undefined;
 
-  return {t, state, active, choices, ambient: artwork && ['music', 'audiobook'].includes(state.library.kind) ? runtime.ambient(artwork) : undefined,
+  return {t, state, active, ambient: artwork && ['music', 'audiobook'].includes(state.library.kind) ? runtime.ambient(artwork) : undefined,
     filters, generation, openFilters, emptyState,
     failure: state.phase === 'error' ? browseFailure(runtime.error(state.error, destination.retry, 'library')) : undefined,
     summaryError: summaries.phase === 'error',
@@ -326,7 +324,7 @@ export function useTVLibrary(props: LibraryProps) {
   const view = useLibrary(props, true), {state, active} = view;
   const ids = nativeDestinationFocusIds(props.runtime.getSnapshot().authority);
   const id = state.library.id, tabsId = ids.libraryTabs(id), toolbarId = ids.libraryToolbar(id);
-  const gridId = ids.libraryGrid(id, state.tab.id), switcherId = `${tabsId}.switcher`, stateId = `${gridId}.state`;
+  const gridId = ids.libraryGrid(id, state.tab.id), stateId = `${gridId}.state`;
   const registry = useFocusRegistry(), [retryEpoch, setRetryEpoch] = useState(0), retryPressed = useRef(false);
   const subscribeStateFocus = useCallback((listener: () => void) => registry.subscribeRegion(stateId, listener), [registry, stateId]);
   const stateFocused = useCallback(() => registry.attachedFocus()?.regionId === stateId, [registry, stateId]);
@@ -363,12 +361,16 @@ export function useTVLibrary(props: LibraryProps) {
   // tab has focus on the loaded page.
   const tabChosen = useRef<number | undefined>(undefined), [refocusTab, setRefocusTab] = useState<string>();
   const settled = state.phase !== 'loading' && state.phase !== 'idle';
+  const discoverRows = state.tab.shows === 'rows';
   const musicDiscover = state.library.kind === 'music' && state.tab.id === 'discover';
   const mixPort = musicDiscover ? props.runtime.mixes : undefined;
   const mixes = useSyncExternalStore(mixPort?.subscribe ?? subscribeEmpty, mixPort?.getSnapshot ?? getEmpty);
   const musicRows = mixes?.phase === 'ready' ? mixes.rows : [];
   const mixId = `${gridId}.mixes`, recent = view.rows.findIndex(row => row.id === 'recently_played');
-  const rows = musicDiscover && recent > 0 ? [view.rows[recent]!, ...view.rows.filter((_, index) => index !== recent)] : view.rows;
+  const rows = useMemo(
+    () => musicDiscover && recent > 0 ? [view.rows[recent]!, ...view.rows.filter((_, index) => index !== recent)] : view.rows,
+    [musicDiscover, recent, view.rows],
+  );
   // A row's region is named by its row, not its place: a row arriving above (Continue Watching on a fresh launch) took the
   // place-named region while the row it pushed down still held the same title there, and TV red-screened on the duplicate
   // live card (Apple TV, Films › Discover, 21 Nov).
@@ -391,28 +393,126 @@ export function useTVLibrary(props: LibraryProps) {
   const startRegion = remembered && firstChild(remembered.regionId) ? remembered.regionId
     : anchor && musicRows.length ? mixId : regions[0];
   const startChild = startRegion && (remembered?.regionId === startRegion && registry.child(remembered) ? remembered.childId : firstChild(startRegion));
-  const allowShelfFocus = musicDiscover && settled && !waitingForMix && !failure && !emptyState && tabChosen.current !== active.revision;
+  const discoverShelves = !state.collection && discoverRows;
+  const allowShelfFocus = discoverShelves && settled && !waitingForMix && !failure && !emptyState && tabChosen.current !== active.revision;
+  const shelfEntry = startRegion && startChild ? {regionId: startRegion, childId: startChild} : {regionId: tabsId, childId: state.tab.id};
   useDestinationEntryFocus({...active, intent: active.intent === 'restore' ? 'enter' : active.intent},
-    allowShelfFocus && startRegion && startChild ? {regionId: startRegion, childId: startChild} : undefined);
-  const rememberShelf = (regionId: string, childId: string) => {
-    if (!musicDiscover || !props.activation.getSnapshot().visible) return;
+    allowShelfFocus ? shelfEntry : undefined);
+  const rememberShelf = useCallback((regionId: string, childId: string) => {
+    if (!discoverRows || !props.activation.getSnapshot().visible) return;
     rememberedMusicShelf.set(props.destination, {regionId, childId});
-    if (refocusTab) setRefocusTab(undefined);
-  };
+    setRefocusTab(current => current ? undefined : current);
+  }, [discoverRows, props.activation, props.destination]);
+  // Pinned Focus-Stage Hero + clipped active-row viewport for TV Library Discover (UX-16).
+  const [focusedDiscover, setFocusedDiscover] = useState<Readonly<{libraryId: string; rowId: string; entryId: string}>>();
+  const [repeating, setRepeating] = useState(false);
+  const vertical = useFocusAnchor(false, active.visible && discoverRows, 'start');
+  const {anchor: anchorVertical, move: moveVertical} = vertical;
+  const topBleed = tvFocusHeroSpec.rowsTopBleed;
+  const defaultViewportHeight = heroSpec.tvHome.canvasHeight - tvFocusHeroSpec.home.height;
+  const shelfPositions = useRef(new Map<string, {y: number; height: number}>());
+  const rowsTopRef = useRef<number | undefined>(undefined);
+  const contentHeightRef = useRef<number>(defaultViewportHeight);
+  const viewportHeightRef = useRef<number>(defaultViewportHeight);
+  const focusedShelfRef = useRef<string | undefined>(undefined);
+  const anchorShelf = useCallback((shelfId: string) => {
+    const box = shelfPositions.current.get(shelfId);
+    if (!box) return;
+    anchorVertical(box.y + (rowsTopRef.current ?? topBleed), box.height, viewportHeightRef.current, contentHeightRef.current, topBleed, heroSpec.tvHome.bottomClear);
+  }, [anchorVertical, topBleed]);
+  const anchorShelfRef = useRef(anchorShelf);
+  anchorShelfRef.current = anchorShelf;
+  useEffect(() => {
+    focusedShelfRef.current = undefined;
+    shelfPositions.current.clear();
+    if (discoverRows) moveVertical(0, true);
+  }, [discoverRows, id, moveVertical, state.tab.id]);
+  const onShelfCardFocus = useCallback((shelfRowId: string, entry: ContentEntry) => {
+    const entryId = nativeLibraryEntryKey(entry);
+    setFocusedDiscover(previous => previous?.libraryId === id && previous.rowId === shelfRowId && previous.entryId === entryId
+      ? previous : {libraryId: id, rowId: shelfRowId, entryId});
+    focusedShelfRef.current = shelfRowId;
+    requestAnimationFrame(() => {
+      if (props.activation.getSnapshot().visible && focusedShelfRef.current === shelfRowId) anchorShelfRef.current(shelfRowId);
+    });
+  }, [id, props.activation]);
+  const onMixFocus = useCallback((cardId: string) => {
+    rememberShelf(mixId, cardId);
+    // Keep last-focused media item's hero intact when focusing the mixes row; still anchor the row into view.
+    focusedShelfRef.current = mixId;
+    requestAnimationFrame(() => {
+      if (props.activation.getSnapshot().visible && focusedShelfRef.current === mixId) anchorShelfRef.current(mixId);
+    });
+  }, [mixId, props.activation, rememberShelf]);
+  const onShelfLayout = useCallback((shelfId: string): ViewProps['onLayout'] => event => {
+    const relative = event.nativeEvent.layout;
+    shelfPositions.current.set(shelfId, relative);
+    if (props.activation.getSnapshot().visible && focusedShelfRef.current === shelfId) anchorShelfRef.current(shelfId);
+  }, [props.activation]);
+  const setDiscoverRowsTop = useCallback((top: number) => {
+    rowsTopRef.current = top;
+    if (props.activation.getSnapshot().visible && focusedShelfRef.current) anchorShelfRef.current(focusedShelfRef.current);
+  }, [props.activation]);
+  const setDiscoverViewportHeight = useCallback((height: number) => {
+    if (!Number.isFinite(height) || height <= 0) return;
+    viewportHeightRef.current = height;
+    if (props.activation.getSnapshot().visible && focusedShelfRef.current) anchorShelfRef.current(focusedShelfRef.current);
+  }, [props.activation]);
+  useTVPageBack(props.runtime, {kind: 'library', libraryId: id}, discoverRows && !state.collection, {
+    registerTop: true, scope: JSON.stringify([active.revision, state.tab.id, 'discover']),
+    current: () => props.activation.getSnapshot().visible && discoverRows && !state.collection && !emptyState && !failure,
+    start: () => {
+      const firstRegion = regions[0], childId = firstRegion && firstChild(firstRegion);
+      return firstRegion && childId ? {regionId: firstRegion, childId} : undefined;
+    },
+    atTop: () => vertical.offset.value <= 0,
+    scrollTop: () => moveVertical(0, true),
+  });
+  const hasDiscoverMedia = discoverRows && !state.collection && settled && !failure && !emptyState && rows.some(row => row.entries.length > 0);
+  const focusedDiscoverEntry = useMemo(() => {
+    if (!hasDiscoverMedia) return undefined;
+    if (focusedDiscover && focusedDiscover.libraryId === id) {
+      const row = rows.find(value => value.id === focusedDiscover.rowId);
+      const match = row?.entries.find(entry => nativeLibraryEntryKey(entry) === focusedDiscover.entryId);
+      if (match) return match;
+    }
+    return rows.find(row => row.entries.length > 0)?.entries[0];
+  }, [focusedDiscover, hasDiscoverMedia, id, rows]);
+  const discoverPreview = useMemo(
+    () => focusedDiscoverEntry ? tvFocusHeroCandidate(focusedDiscoverEntry, props.runtime.text, undefined, props.runtime.artwork) : undefined,
+    [focusedDiscoverEntry, props.runtime.artwork, props.runtime.text],
+  );
+  const discoverScroll = useMemo(() => hasDiscoverMedia ? {
+    testID: 'tv-library-discover-scroll',
+    ref: vertical.scrollRef,
+    style: vertical.scrollStyle,
+    onScroll: vertical.onScroll,
+    onScrollBeginDrag: vertical.stop,
+    onContentHeight: (height: number) => {contentHeightRef.current = height;},
+  } : undefined, [hasDiscoverMedia, vertical.onScroll, vertical.scrollRef, vertical.scrollStyle, vertical.stop]);
   return {...view, failure, emptyState, gridId, toolbarId, tabsId, stateId, tabChosen: tabChosen.current === active.revision,
-    switcher: {id: switcherId, enabled: active.visible, edges: {left: ids.rail, right: tabsId, down: tabsId}},
-    tabs: {...view.tabs, region: {id: tabsId, enabled: active.visible, edges: {left: switcherId, up: switcherId,
+    tabs: {...view.tabs, region: {id: tabsId, enabled: active.visible, edges: {left: ids.rail,
       down: firstAction ? stateId : state.collection ? toolbarId : regions[0]}},
       itemProps: (item: {value: string}) => ({focusId: item.value, preferredFocus: refocusTab === item.value, onFocus: () => {
         if (state.tab.id !== item.value) {tabChosen.current = active.revision; setRefocusTab(item.value); view.tabs.onValueChange(item.value);}
         else if (refocusTab && settled) setRefocusTab(undefined);
       }})},
-    shelves: rows.map((row, index) => ({...row, focus: {id: rowId(index), enabled: active.visible, edges: edges(rowId(index))}})),
+    shelves: rows.map((row, index) => ({...row, focus: {id: rowId(index), enabled: active.visible, edges: edges(rowId(index))},
+      onLayout: onShelfLayout(row.id), onCardFocus: (entry: ContentEntry) => onShelfCardFocus(row.id, entry)})),
     mix: mixPort && {port: mixPort, after: mixAfter, focus: {id: mixId, ...edges(mixId)},
       error: anchor && mixes?.phase === 'error' ? mixes.error : undefined,
-      onCardFocus: (id: string) => rememberShelf(mixId, id)},
+      onCardFocus: onMixFocus, onLayout: onShelfLayout(mixId)},
     discoverEmpty: musicDiscover && !regions.length && state.discover.projection?.empty
       ? serverTextLabel(defaultI18n, state.discover.projection.empty) : undefined,
+    discoverHero: hasDiscoverMedia ? {
+      preview: discoverPreview,
+      repeating: repeating || vertical.repeating,
+      setRepeating,
+      scroll: discoverScroll,
+      setRowsTop: setDiscoverRowsTop,
+      setViewportHeight: setDiscoverViewportHeight,
+      showBackdrops: props.runtime.appearanceShowBackdrops !== false,
+    } : undefined,
     musicDiscover, rememberShelf,
     pageState: firstAction ? {id: stateId, entry: firstAction,
       edges: {left: ids.rail, up: tabsId, ...(!view.emptyState && heldEmpty && state.collection ? {down: gridId, right: gridId} : {})}} : undefined,

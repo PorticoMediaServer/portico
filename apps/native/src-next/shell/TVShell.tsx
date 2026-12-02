@@ -20,6 +20,8 @@ import {NativePlaybackLayer} from './NativePlaybackLayer';
 import {ShellUnreachableLine} from './UnreachableLine';
 
 const noNavigation = () => () => {};
+const fullFlex = {flex: 1} as const;
+const hiddenHomeStyle = {position: 'absolute', inset: 0, display: 'none'} as const;
 
 export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snapshot: NativeShellSnapshot}) {
   const theme = useTheme(), motion = useMotion(), dimensions = useWindowDimensions();
@@ -31,6 +33,15 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   /** The element the rail returns to, per page (a rail page, or a pushed page that keeps the rail). */
   const pageFocus = useRef(new Map<string, FocusSnapshot>());
   const railRelease = useRef<(() => void) | undefined>(undefined);
+  /** Pending focus handoff after OK on a rail item: lets the incoming destination claim focus off
+   * the departing rail item and cancels immediately if focus leaves the rail or moves to another item. */
+  const [railHandoff, setRailHandoff] = useState<Readonly<{destinationKey: string; railChildId?: string}> | undefined>(undefined);
+  const railHandoffRef = useRef(railHandoff); railHandoffRef.current = railHandoff;
+  const clearRailHandoff = useCallback(() => {
+    if (!railHandoffRef.current) return;
+    railHandoffRef.current = undefined;
+    setRailHandoff(undefined);
+  }, []);
   /** Whose element the rail returns to: the rail page, or a pushed page that keeps the rail. Read from navigation when
    * asked, because a pushed page's first element is focused before this shell renders again. */
   const pageOwner = useRef((): string | undefined => undefined);
@@ -55,6 +66,8 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
       const moved = saved?.regionId !== lastSeen?.regionId || saved?.childId !== lastSeen?.childId;
       lastSeen = saved;
       if (!moved) return;
+      const handoff = railHandoffRef.current;
+      if (handoff && (saved?.regionId !== ids.rail || saved.childId !== handoff.railChildId)) clearRailHandoff();
       // A pushed page that keeps the rail is the rail's page: its element is the one to return to.
       const owner = pageOwner.current();
       if (!owner || now.mediaExpanded || tvListeningPresent || !owner.startsWith('route:') && (now.contentVisible === false || now.homeObscured
@@ -71,7 +84,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     original?.addEventListener('abort', off, {once: true});
     if (original?.aborted) off();
     return () => {original?.removeEventListener('abort', off); off();};
-  }, [ids, registry, runtime, tvListeningPresent]);
+  }, [clearRailHandoff, ids, registry, runtime, tvListeningPresent]);
   /** The page's and the routes' own layers (CoveredLayer hosts): a layer that takes focus asks its host, which
    * lands on the element last focused there or its first focusable. */
   const baseLayer = useRef<View>(null), routeLayer = useRef<View>(null);
@@ -87,53 +100,82 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   const routeLayerKeys = useSyncExternalStore(navigationPort?.subscribe ?? noNavigation, () => tvRouteLayerKeys(navigationPort), () => '[]');
   // A TV page `Modal` over the shell (a refused content link): every layer under it is covered (context only).
   const pageModalOpen = useSyncExternalStore(tvPageModal.subscribe, tvPageModal.getSnapshot, () => false);
-  const layerSpecs = useMemo(() => {
-    const routes = JSON.parse(routeLayerKeys) as string[];
-    // A runtime without the Back stack still says whether a route covers the page.
-    if (!routes.length && snapshot.contentVisible === false) routes.push('route:current');
-    return tvLayerSpecs(routes, snapshot.mediaExpanded === true, tvListeningPresent, () => pageInRouteLayer.current ? routeLayer.current : baseLayer.current, () => routeLayer.current);
-  }, [routeLayerKeys, snapshot.contentVisible, snapshot.mediaExpanded, tvListeningPresent]);
-  const topLayer = layerSpecs.at(-1)?.key;
-  /** Choice 16: a title, person, collection or See all page pushed over a rail page keeps the closed rail. */
-  const routeRail = !!topLayer?.startsWith('route:') && !!navigationPort && tvRouteKeepsRail(navigationPort.getSnapshot().route);
-  const focusOwner = pageOwner.current();
-  const currentPageFocus = focusOwner === undefined ? undefined : pageFocus.current.get(focusOwner);
-  useLayoutEffect(() => {if (!runtime.retirementSignal?.aborted) layers.sync(layerSpecs);}, [layers, layerSpecs, runtime]);
-  useEffect(() => () => {railRelease.current?.();}, []);
-  const [accountOpen, setAccountOpen] = useState(false), [railExpanded, setRailExpanded] = useState(false);
-  // A mounted page state may dim the rail while its own copy is the only thing to read. The
-  // lease is the caller's own object, so a stale release can never clear a successor's lease.
-  const [railDim, setRailDim] = useState<Readonly<{retired: boolean}>>();
-  const holdRailDim = useCallback((lease: Readonly<{retired: boolean}>) => setRailDim(lease), []);
-  const releaseRailDim = useCallback((lease: Readonly<{retired: boolean}>) => setRailDim(current => current === lease ? undefined : current), []);
-  const [homeScrolled, setHomeScrolled] = useState(false);
+  const destinationKey = JSON.stringify(destination);
   const homeStartNow = useCallback(() => {
     const document = runtime.home.getSnapshot().document, mixes = runtime.mixes?.getSnapshot();
     return resolveTVHomeStart(registry, homeStartModel(document, snapshot.authority, {
       readLibraryIds: new Set(snapshot.libraries.filter(library => library.kind === 'books').map(library => library.id)),
       mixesReady: mixes?.phase === 'ready' && mixes.rows.length > 0, playbackAvailable: !!runtime.playback,
+      spotlight: false,
     }));
   }, [registry, runtime, snapshot.authority, snapshot.libraries]);
+  const homeStartNowRef = useRef(homeStartNow); homeStartNowRef.current = homeStartNow;
+  const layerSpecs = useMemo(() => {
+    const routes = JSON.parse(routeLayerKeys) as string[];
+    // A runtime without the Back stack still says whether a route covers the page.
+    if (!routes.length && snapshot.contentVisible === false) routes.push('route:current');
+    const homeClaim = destination.kind === 'home' ? () => {
+      const start = homeStartNowRef.current();
+      return start.kind === 'ready' && registry.focus(start.address);
+    } : undefined;
+    return tvLayerSpecs(routes, snapshot.mediaExpanded === true, tvListeningPresent, () => pageInRouteLayer.current ? routeLayer.current : baseLayer.current, () => routeLayer.current, homeClaim);
+  }, [destination.kind, registry, routeLayerKeys, snapshot.contentVisible, snapshot.mediaExpanded, tvListeningPresent]);
+  const topLayer = layerSpecs.at(-1)?.key;
+  /** Choice 16: a title, person, collection or See all page pushed over a rail page keeps the closed rail. */
+  const routeRail = !!topLayer?.startsWith('route:') && !!navigationPort && tvRouteKeepsRail(navigationPort.getSnapshot().route);
+  const focusOwner = pageOwner.current();
+  const currentPageFocus = focusOwner === undefined ? undefined : pageFocus.current.get(focusOwner);
+  const lastPageDestination = useRef(destinationKey);
+  useLayoutEffect(() => {
+    if (runtime.retirementSignal?.aborted) return;
+    if (topLayer === 'page') {
+      if (lastPageDestination.current !== destinationKey) layers.dropOpener('page');
+      lastPageDestination.current = destinationKey;
+    }
+    layers.sync(layerSpecs);
+  }, [destinationKey, layers, layerSpecs, runtime, topLayer]);
+  useEffect(() => () => {railRelease.current?.();}, []);
+  const [accountOpen, setAccountOpen] = useState(false), [railExpanded, setRailExpanded] = useState(false);
+  const railExpandedRef = useRef(false);
+  const [settledLayer, setSettledLayer] = useState<string | undefined>(topLayer);
+  const layerSettling = useSyncExternalStore(layers.subscribe, () => layers.isSettling?.() ?? false, () => false);
+  // A mounted page state may dim the rail while its own copy is the only thing to read. The
+  // lease is the caller's own object, so a stale release can never clear a successor's lease.
+  const [railDim, setRailDim] = useState<Readonly<{retired: boolean}>>();
+  const holdRailDim = useCallback((lease: Readonly<{retired: boolean}>) => setRailDim(lease), []);
+  const releaseRailDim = useCallback((lease: Readonly<{retired: boolean}>) => setRailDim(current => current === lease ? undefined : current), []);
+  const homeScrolled = useRef(false);
+  const homeScrolledListeners = useRef(new Set<() => void>());
+  const onHomeScrolledChange = useCallback((value: boolean) => {
+    if (homeScrolled.current === value) return;
+    homeScrolled.current = value;
+    for (const listener of [...homeScrolledListeners.current]) listener();
+  }, []);
   const getFocusSnapshot = useMemo(() => {
-    let previous: Readonly<{regionId?: string; childId?: string; homeStart: boolean}> | undefined;
+    let previous: Readonly<{regionId?: string; childId?: string; homeStart: boolean; hasLoadingHold: boolean; focusedInContent: boolean}> | undefined;
     return () => {
-      if (runtime.retirementSignal?.aborted) return previous ??= {homeStart: false};
+      if (runtime.retirementSignal?.aborted) return previous ??= {homeStart: false, hasLoadingHold: false, focusedInContent: false};
       const focused = registry.capture();
       let homeStart = false;
       if (snapshot.destination.kind === 'home' && snapshot.homeVisible && !snapshot.mediaExpanded && !tvListeningPresent
         && snapshot.contentVisible !== false) {
         const start = homeStartNow();
         homeStart = canYieldTVHomeMenu(start, focused, {home: true, visible: snapshot.homeVisible, obscured: snapshot.homeObscured,
-          expanded: snapshot.mediaExpanded, listening: tvListeningPresent, scrolled: homeScrolled, account: accountOpen,
+          expanded: snapshot.mediaExpanded, listening: tvListeningPresent, scrolled: homeScrolled.current, account: accountOpen,
           rail: railExpanded || focused?.regionId === ids.rail, chromeHidden, contentVisible: true,
           // The existing return lease is reactive and lasts through actual overlay exit.
           // Keyboard/overlay Menu-capture leases retain their independent precedence.
           overlay: !!snapshot.selectionActive || registry.hasRetainedFocus()});
       }
-      if (previous && previous.regionId === focused?.regionId && previous.childId === focused?.childId && previous.homeStart === homeStart) return previous;
-      return previous = {regionId: focused?.regionId, childId: focused?.childId, homeStart};
+      const hasLoadingHold = registry.hasLoadingHold?.() ?? false;
+      const focusedConfig = focused ? registry.config(focused.regionId) : undefined;
+      const focusedInContent = !!focused && focused.regionId !== ids.rail && focusedConfig?.loadingHold !== true && focusedConfig?.hold !== true;
+      if (previous && previous.regionId === focused?.regionId && previous.childId === focused?.childId
+        && previous.homeStart === homeStart && previous.hasLoadingHold === hasLoadingHold
+        && previous.focusedInContent === focusedInContent) return previous;
+      return previous = {regionId: focused?.regionId, childId: focused?.childId, homeStart, hasLoadingHold, focusedInContent};
     };
-  }, [accountOpen, chromeHidden, homeScrolled, homeStartNow, ids.rail, railExpanded, registry, runtime, snapshot, tvListeningPresent]);
+  }, [accountOpen, chromeHidden, homeStartNow, ids.rail, railExpanded, registry, runtime, snapshot, tvListeningPresent]);
   // DS-427 (4 Nov amendment): a page that changed while a TV page `Modal` covered it (a profile switch, a route or
   // the player opened under it) opens on its own entry once the Modal goes, not the old page's element. Asked when
   // the Modal's hold ends, before this shell uncovers its layers: Home's declared start (#636), else the top layer's
@@ -153,15 +195,34 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   useEffect(() => provideTVPage({identity: () => pageIdentity.current, enter: () => enterPage.current()}), []);
   const subscribeFocus = useCallback((listener: () => void) => {
     let previous = getFocusSnapshot();
-    return registry.subscribe(() => {
+    const check = () => {
       const next = getFocusSnapshot();
       if (next === previous) return;
       previous = next; listener();
-    });
+    };
+    const offRegistry = registry.subscribe(check);
+    const scrolledSet = homeScrolledListeners.current;
+    scrolledSet.add(check);
+    return () => {offRegistry(); scrolledSet.delete(check);};
   }, [getFocusSnapshot, registry]);
   // Exact page focus still updates the rail opener; unrelated host/config changes do not render
   // the entire shell. Menu yield remains reactive to actual start readiness and retained overlays.
-  const {homeStart} = useSyncExternalStore(subscribeFocus, getFocusSnapshot, getFocusSnapshot);
+  const {homeStart, hasLoadingHold, focusedInContent} = useSyncExternalStore(subscribeFocus, getFocusSnapshot, getFocusSnapshot);
+  // UX-18: Guard the left rail synchronously during any TV layer transition (route push or Back restore) and
+  // while a pushed route is still loading its primary CTA so UIKit cannot fall back to Search and pop the rail open.
+  const onPushedRoute = !!topLayer?.startsWith('route:');
+  const railRouteLoading = onPushedRoute && hasLoadingHold;
+  const layerTransitioning = topLayer !== settledLayer;
+  const railGuarded = !railExpanded && !railHandoff && (layerTransitioning || layerSettling || railRouteLoading);
+  useEffect(() => {
+    if (topLayer === settledLayer) return;
+    if (layerSettling || railRouteLoading) return;
+    if (onPushedRoute && !focusedInContent) {
+      const timer = setTimeout(() => setSettledLayer(topLayer), 450);
+      return () => clearTimeout(timer);
+    }
+    setSettledLayer(topLayer);
+  }, [focusedInContent, layerSettling, onPushedRoute, railRouteLoading, settledLayer, topLayer]);
   useTVMenuCapture(!homeStart);
   const avatarRef = useRef<View>(null), alive = useRef<{runtime: NativeShellRuntime} | undefined>(undefined);
   const shift = useSharedValue(0), opened = useSharedValue(0);
@@ -190,6 +251,8 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     navigate({kind: 'library', libraryId: id});
   };
   const expanded = useCallback((value: boolean) => {
+    if (railExpandedRef.current === value) return;
+    railExpandedRef.current = value;
     setRailExpanded(value);
     const owner = pageOwner.current(), saved = owner === undefined ? undefined : pageFocus.current.get(owner);
     if (value && !railRelease.current && saved) railRelease.current = registry.retain(saved);
@@ -206,10 +269,30 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     // so overlays and expanded media take precedence and the rail still closes before any page Back handler.
     const off = registerBack(() => {
       if (original?.aborted || registry.capture()?.regionId !== ids.rail) return false;
+      clearRailHandoff();
+      railRelease.current?.(); railRelease.current = undefined;
       const owner = pageOwner.current(), saved = owner === undefined ? undefined : pageFocus.current.get(owner);
-      expanded(false);
+      const now = runtime.getSnapshot();
+      let requested = registry.restore(saved);
       // A pushed page whose element wasn't recorded gets focus back through its layer, which remembers it natively.
-      if (!registry.restore(saved)) {if (owner?.startsWith('route:')) requestNativeFocus(routeLayer.current); else runtime.scrollToTop(runtime.getSnapshot().destination);}
+      if (!requested) {
+        if (owner?.startsWith('route:')) requested = requestNativeFocus(routeLayer.current);
+        else if (now.destination.kind === 'home') {
+          const start = homeStartNow();
+          requested = start.kind === 'ready' && registry.focus(start.address);
+          if (!requested) runtime.scrollToTop(now.destination);
+        } else {
+          const beforeRequests = registry.requestCount?.() ?? 0;
+          runtime.scrollToTop(now.destination);
+          requested = (registry.requestCount?.() ?? 0) > beforeRequests;
+        }
+      }
+      if (!requested && registry.capture()?.regionId === ids.rail) {
+        requestNativeFocus(pageInRouteLayer.current ? routeLayer.current : baseLayer.current);
+      }
+      // Collapse immediately when focus already left the rail synchronously; otherwise TVRail's onFocusChange(false)
+      // collapses both shell and rail in lockstep once native focus arrives on the page.
+      if (registry.capture()?.regionId !== ids.rail) expanded(false);
       return true;
     }, {
       scope: 'surface',
@@ -223,7 +306,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     original?.addEventListener('abort', off, {once: true});
     if (original?.aborted) off();
     return () => {original?.removeEventListener('abort', off); off();};
-  }, [runtime, registry, ids, expanded]);
+  }, [clearRailHandoff, expanded, homeStartNow, ids, registry, runtime]);
   useEffect(() => {
     const original = runtime.retirementSignal;
     if (original?.aborted) return;
@@ -245,25 +328,74 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   const pageStyle = useAnimatedStyle(() => ({transform: [{translateX: shift.value}]}));
   const openScrim = useAnimatedStyle(() => ({opacity: opened.value}));
   const closedScrim = useAnimatedStyle(() => ({opacity: 1 - opened.value}));
-  // On TV the page is covered whenever another layer is on top (the stack's one answer).
-  const baseHidden = topLayer !== 'page';
-  const basePage = <>
-    {destination.kind === 'home' ? <HomeScreen runtime={runtime} authority={snapshot.authority} playOnHidden={!!snapshot.selectionActive || chromeHidden} active={!snapshot.mediaExpanded && snapshot.homeVisible} heroObscured={snapshot.homeObscured} railExpanded={railExpanded} bottomInset={0} onScrolledChange={setHomeScrolled} holdRailDim={holdRailDim} releaseRailDim={releaseRailDim}/>
-      : <View style={{flex: 1}}>
-        {runtime.renderDestination(destination, openLibrary)}
-      </View>}
-  </>;
-  const tvRail = <TVRail authority={snapshot.authority} returnTo={currentPageFocus} libraries={snapshot.libraries} hasLiveTV={snapshot.hasLiveTV} destination={snapshot.railDestination ?? destination} profile={snapshot.profile} unread={snapshot.unreadNotifications} dimmed={destination.kind === 'home' && snapshot.homeVisible && !snapshot.mediaExpanded && !!railDim && !railDim.retired} onNavigate={next => {
-    if (snapshot.contentVisible !== false && sameDestination(next, destination)) {expanded(false); runtime.scrollToTop(destination); return;}
-    // F-RAIL: OK opens that page and the rail closes; the page's own entry takes focus (its starting focus).
-    expanded(false);
-    if (next.kind === 'library') openLibrary(next.libraryId); else navigate(next);
-  }}
-  onProfile={() => setAccountOpen(true)} profileRef={avatarRef} onExpandedChange={expanded}/>;
   /** The rail and its dim sit in the route layer, above the page under them and under that page's own sheets: a rail
    * page (Search is kept alive there) or a pushed page that keeps the rail. */
   const railShown = topLayer === 'page' ? snapshot.contentVisible !== false : routeRail;
-  const routeRailLayer = railShown && !snapshot.selectionActive && !chromeHidden ? <View pointerEvents="box-none" style={{position: 'absolute', left: layout.left, top: layout.top,
+  const railVisible = railShown && !snapshot.selectionActive && !chromeHidden;
+  useLayoutEffect(() => {
+    if (railVisible) return;
+    clearRailHandoff();
+    if (railExpanded) expanded(false);
+  }, [clearRailHandoff, expanded, railExpanded, railVisible]);
+  const fallbackHomeReturn = useCallback(() => homeStartNow().address, [homeStartNow]);
+  // On TV the page is covered whenever another layer is on top (the stack's one answer).
+  const baseHidden = topLayer !== 'page';
+  // Keep TV Home mounted across rail switches so returning to Home avoids full subtree remount,
+  // re-measurement cascades, and hero decode/fade pop-in; increment entryEpoch on rail return.
+  const onHome = destination.kind === 'home';
+  const [homeVisit, setHomeVisit] = useState({onHome, epoch: 0});
+  if (homeVisit.onHome !== onHome) setHomeVisit({onHome, epoch: onHome ? homeVisit.epoch + 1 : homeVisit.epoch});
+  const basePage = <>
+    <View pointerEvents={onHome ? 'auto' : 'none'} accessibilityElementsHidden={!onHome} importantForAccessibility={onHome ? 'auto' : 'no-hide-descendants'}
+      style={onHome ? fullFlex : hiddenHomeStyle}>
+      <CoveredLayer covered={!onHome} style={fullFlex}>
+        <HomeScreen runtime={runtime} authority={snapshot.authority} playOnHidden={!!snapshot.selectionActive || chromeHidden} active={onHome && !snapshot.mediaExpanded && snapshot.homeVisible} heroObscured={snapshot.homeObscured} railExpanded={railExpanded} enteringFromRail={railHandoff?.destinationKey === destinationKey} bottomInset={0} onScrolledChange={onHomeScrolledChange} holdRailDim={holdRailDim} releaseRailDim={releaseRailDim} entryEpoch={homeVisit.epoch}/>
+      </CoveredLayer>
+    </View>
+    {!onHome && <View style={fullFlex}>
+      {runtime.renderDestination(destination, openLibrary)}
+    </View>}
+  </>;
+  const tvRail = <TVRail authority={snapshot.authority} expanded={railExpanded} enabled={!railGuarded} returnTo={currentPageFocus} fallbackReturn={destination.kind === 'home' && !routeRail ? fallbackHomeReturn : undefined} libraries={snapshot.libraries} hasLiveTV={snapshot.hasLiveTV} destination={snapshot.railDestination ?? destination} profile={snapshot.profile} unread={snapshot.unreadNotifications} dimmed={destination.kind === 'home' && snapshot.homeVisible && !snapshot.mediaExpanded && !!railDim && !railDim.retired} onNavigate={next => {
+    railRelease.current?.(); railRelease.current = undefined;
+    const focused = registry.capture(), inRail = focused?.regionId === ids.rail;
+    const nextKey = JSON.stringify(next);
+    if (snapshot.contentVisible !== false && sameDestination(next, destination)) {
+      if (inRail) {
+        const handoff = {destinationKey: nextKey, railChildId: focused.childId};
+        railHandoffRef.current = handoff; setRailHandoff(handoff);
+        const beforeRequests = registry.requestCount?.() ?? 0;
+        runtime.scrollToTop(destination);
+        if (registry.capture()?.regionId === ids.rail && (registry.requestCount?.() ?? 0) === beforeRequests) {
+          const owner = pageOwner.current(), saved = owner === undefined ? undefined : pageFocus.current.get(owner);
+          if (!registry.restore(saved)) {
+            if (destination.kind === 'home') {
+              const start = homeStartNow();
+              if (start.kind === 'ready') registry.focus(start.address);
+            } else requestNativeFocus(pageInRouteLayer.current ? routeLayer.current : baseLayer.current);
+          }
+        }
+        if (registry.capture()?.regionId !== ids.rail) {clearRailHandoff(); expanded(false);}
+      } else {
+        clearRailHandoff();
+        expanded(false);
+        runtime.scrollToTop(destination);
+      }
+      return;
+    }
+    // F-RAIL: OK opens that page and hands focus to its entry; the shell and rail collapse together
+    // once focus actually leaves the rail (never prematurely shifting the page under an open rail).
+    if (inRail) {
+      const handoff = {destinationKey: nextKey, railChildId: focused.childId};
+      railHandoffRef.current = handoff; setRailHandoff(handoff);
+    } else {
+      clearRailHandoff();
+      expanded(false);
+    }
+    if (next.kind === 'library') openLibrary(next.libraryId); else navigate(next);
+  }}
+  onProfile={() => setAccountOpen(true)} profileRef={avatarRef} onExpandedChange={expanded}/>;
+  const routeRailLayer = railVisible ? <View pointerEvents="box-none" style={{position: 'absolute', left: layout.left, top: layout.top,
     width: layout.width, height: layout.height, transformOrigin: 'top left', transform: [{scale: layout.scale}]}}>
     {/* The rail's one scrim: the closed rail's own fade, cross-fading to the open panel running into one even dim over the page
         (tv.html f2). Plain views with a gradient and no input: tvOS's focus engine looks through them. */}
@@ -288,7 +420,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     {runtime.renderWatch && <View pointerEvents="box-none" style={{position: 'absolute', inset: 0, zIndex: theme.layers.player + 1}}>
       <CoveredSignal covered={pageModalOpen}>{runtime.renderWatch()}</CoveredSignal>
     </View>}
-    <CoveredSignal covered={pageModalOpen}>{runtime.renderRoutes({covered: !topLayer?.startsWith('route:') && !pageInRouteLayer.current, hostRef: routeLayer, rail: routeRailLayer, wrapPages: routeRail ? pages => <Animated.View pointerEvents="box-none" style={[{position: 'absolute', inset: 0}, pageStyle]}>{pages}</Animated.View> : undefined})}</CoveredSignal>
+    <CoveredSignal covered={pageModalOpen}>{runtime.renderRoutes({covered: !topLayer?.startsWith('route:') && !pageInRouteLayer.current, hostRef: routeLayer, rail: routeRailLayer, wrapPages: routeRail || pageInRouteLayer.current ? pages => <Animated.View pointerEvents="box-none" style={[{position: 'absolute', inset: 0}, pageStyle]}>{pages}</Animated.View> : undefined})}</CoveredSignal>
     <ShellUnreachableLine reachability={runtime.reachability} serverName={snapshot.serverName} layout={layout}
       hidden={!!snapshot.mediaExpanded || tvListeningPresent}/>
     {runtime.renderSelection()}

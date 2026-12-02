@@ -63,8 +63,6 @@ export type NativeWatchChromeProps = Readonly<{
   /** The current authority's artwork resolver, for the next episode's still. */
   artwork?: (path?: string) => ArtworkSource | undefined;
   onPanel?: (panel: NativeWatchPanel, fence: PlaybackFence) => void;
-  /** TV4 keeps only identity/seek dimmed behind the authored overlay. */
-  tvPanelRight?: number;
   reportError: (error: unknown) => void;
   onPictureInPicture?: (fence: PlaybackFence) => void;
   onCast?: (fence: PlaybackFence, anchorRef?: React.RefObject<View | null>) => void;
@@ -130,11 +128,17 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
   const miniPaintPresent = theme.isTV && (miniOpen || !!miniScope && miniPresenceScope === miniScope);
   useLayoutEffect(() => {if (theme.isTV && miniOpen) setMiniPresenceScope(miniScope);}, [miniOpen, miniScope, theme.isTV]);
   const miniExited = useCallback(() => {setMiniPresenceScope(value => value === miniScope ? undefined : value);}, [miniScope]);
-  const controlsEnabled = visible && !liveOverlayOpen && !miniPaintPresent && !state.panelReturning;
+  const [groupPillPresent, setGroupPillPresent] = useState(false);
+  const [groupSheetOpen, setGroupSheetOpen] = useState(false);
+  const wasGroupSheetOpen = useRef(false);
+  const groupPillHost = useCallback((host: number | undefined) => setGroupPillPresent(host !== undefined), []);
+  const groupSheetChange = useCallback((open: boolean) => {setGroupSheetOpen(open); if (fence) controls.holdOverlay(fence, open);}, [controls, fence]);
+  const tvChromeVisible = visible && !state.panel && !liveOverlayOpen && !miniPaintPresent && !groupSheetOpen && !state.panelReturning;
+  const controlsEnabled = tvChromeVisible;
   const controlsCurrent = useCallback(() => {
     const owner = playback.getSnapshot(), live = props.liveGuide?.getSnapshot(), actions = props.liveActions?.getSnapshot();
-    return current() && !owner.retired && owner.dock.local?.expanded === true && !controls.getSnapshot().panel && !controls.getSnapshot().panelReturning && !miniPaintPresent && !(fence && ((theme.isTV || !compact) && live?.open && sameFence(live.fence, fence) || actions?.sheet && sameFence(actions.fence, fence)));
-  }, [current, playback, fence, props.liveGuide, props.liveActions, controls, miniPaintPresent, theme.isTV, compact]);
+    return current() && !owner.retired && owner.dock.local?.expanded === true && !controls.getSnapshot().panel && !controls.getSnapshot().panelReturning && !miniPaintPresent && !groupSheetOpen && !(fence && ((theme.isTV || !compact) && live?.open && sameFence(live.fence, fence) || actions?.sheet && sameFence(actions.fence, fence)));
+  }, [current, playback, fence, props.liveGuide, props.liveActions, controls, miniPaintPresent, groupSheetOpen, theme.isTV, compact]);
   useLayoutEffect(() => {
     if (!liveOverlayOpen || !fence) return;
     miniReturn.current = {fence, current: miniOpen ? miniRestoreProof : actionsRestoreProof, target: miniOpen ? 'guide' : 'more'};
@@ -159,10 +163,7 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
     ?? Gesture.Pan().enabled(false), [pictureMorph, theme.isTV, state.panel, liveOverlayOpen]);
   const pictureProgress = pictureMorph?.progress;
   const chromeMorphStyle = useAnimatedStyle(() => ({opacity: (pictureProgress ? 1 - Math.max(0, Math.min(1, pictureProgress.value)) : 1) * (initialControls?.value ?? 1)}));
-  const seekFocused = theme.isTV && visible && !state.panel && focus?.regionId === 'watch-seek-region' && focus.childId === 'watch-seek';
-  const [groupPillPresent, setGroupPillPresent] = useState(false);
-  const groupPillHost = useCallback((host: number | undefined) => setGroupPillPresent(host !== undefined), []);
-  const groupSheetChange = useCallback((open: boolean) => {if (fence) controls.holdOverlay(fence, open);}, [controls, fence]);
+  const seekFocused = theme.isTV && visible && !state.panel && !groupSheetOpen && focus?.regionId === 'watch-seek-region' && focus.childId === 'watch-seek';
   // The retained playback owner supplies the shared policy's prompts, Undo and
   // countdown. Chrome paints those facts; it never infers a skip from a seek or
   // advances a separate wall clock while playback is paused.
@@ -259,6 +260,8 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
   useEffect(() => {
     const raised = visible && !lastChromeVisible.current;
     lastChromeVisible.current = visible;
+    if (groupSheetOpen) {wasGroupSheetOpen.current = true; return;}
+    if (wasGroupSheetOpen.current) {wasGroupSheetOpen.current = false; return;}
     if (!theme.isTV || !fence || !current() || state.panel || state.panelReturning || liveOverlayOpen || miniPaintPresent) return;
     const returning = miniReturn.current;miniReturn.current = undefined;
     if (returning) {
@@ -283,9 +286,9 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
     // Wait for the new target to become focusable before Android chooses the nearest control.
     const frame = requestAnimationFrame(() => node?.requestTVFocus?.());
     return () => cancelAnimationFrame(frame);
-  }, [visible, fence, theme.isTV, current, state.panel, state.panelReturning, state.returnTarget, liveOverlayOpen, miniPaintPresent, registry]); // The native focus engine owns movement inside the region.
+  }, [visible, fence, theme.isTV, current, state.panel, state.panelReturning, state.returnTarget, liveOverlayOpen, miniPaintPresent, groupSheetOpen, registry]); // The native focus engine owns movement inside the region.
   // The full player gives Play/Pause its meaning while it is up and nothing over it does (a PIN pad).
-  const playerKeys = () => theme.isTV && !!fence && current() && source.dock.local?.expanded === true && !state.panel && !state.panelReturning && !liveOverlayOpen && !miniPaintPresent;
+  const playerKeys = () => theme.isTV && !!fence && current() && source.dock.local?.expanded === true && !state.panel && !state.panelReturning && !liveOverlayOpen && !miniPaintPresent && !groupSheetOpen;
   const ownsPlayPause = useTVPlayPauseOwner('surface', playerKeys);
   useTVKeyEvent(event => {
     if (!playerKeys() || !fence || event.phase === 'long-end') return;
@@ -319,5 +322,5 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
     }
   });
   const dismissUndo = () => {if (undoKey) setDismissedUndo(undoKey); setHeldUndo(undefined);};
-  return {props, dismissUndo, source, controls, width, height, compact, t, wallClock, theme, motion, state, playback, registry, focus, toggle, picture, guideButton, castButton, liveGuide, liveActions, landingStore, scrubbing, setLanding, returnAt, now, fence, current, visible, liveCurrent, miniOpen, actionsCurrent, liveOverlayOpen, miniExited, controlsEnabled, controlsCurrent, initialPlayer, minimizeSwipe, chromeMorphStyle, seekFocused, groupPillPresent, groupPillHost, groupSheetChange, policy, segments, setHeldUndo, held, undoKey, notice, undoLineStyle, view, nextItem, endCard, prompt, visibleOffer, countdown, sceneAfter, credits, promptMotion, promptEntry, skipNoticeLabel, fade};
+  return {props, dismissUndo, source, controls, width, height, compact, t, wallClock, theme, motion, state, playback, registry, focus, toggle, picture, guideButton, castButton, liveGuide, liveActions, landingStore, scrubbing, setLanding, returnAt, now, fence, current, visible, liveCurrent, miniOpen, miniPaintPresent, actionsCurrent, liveOverlayOpen, miniExited, tvChromeVisible, controlsEnabled, controlsCurrent, initialPlayer, minimizeSwipe, chromeMorphStyle, seekFocused, groupPillPresent, groupSheetOpen, groupPillHost, groupSheetChange, policy, segments, setHeldUndo, held, undoKey, notice, undoLineStyle, view, nextItem, endCard, prompt, visibleOffer, countdown, sceneAfter, credits, promptMotion, promptEntry, skipNoticeLabel, fade};
 }

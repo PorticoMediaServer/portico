@@ -35,24 +35,28 @@ export const focus = {
   /** R1, TV: a focused row (settings, panel, menu, queue) keeps its size and draws the ring inside its own edges over this
    * much of the text colour. */
   rowFillAlpha: .1,
+  /** R1, TV: inset for an active indicator pill inside a TV row so it clears the 4px white inner focus ring + 4px ink gap (8px total) with a 4px margin. */
+  rowIndicatorInset: 12,
   scale: {button: same(1, 1.05), row: same(1, 1.02), card: same(1, 1.08), chip: same(1, 1.05), field: same(1, 1)},
   /** Never add a fill as well as the ring on keyboard focus; hover may change the fill. */
   fillOnFocus: false,
-  glow: {color: 'accentStrong' as ColorToken, alpha: 0.6, x: 0, y: 26, blur: 64, spread: -12},
+  glow: {color: 'accentStrong' as ColorToken, alpha: 0.45, x: 0, y: 0, blur: 20, spread: 0},
   durationMs: 120,
   exactlyOneOnTv: true,
 } as const;
 
 /** R1, TV: the room a focused control needs round its own box so no scroller or clipping card cuts its focus: its growth
- * on focus, plus the wider of its ring and its glow on each side. The glow reaches blur + spread past the box, shifted down
- * by its offset (78 below, 26 above, 52 at the sides with today's token). Every TV scroller or card that holds focusables
+ * on focus, plus its outer ring and its glow's visible tail on each side. Every TV scroller or card that holds focusables
  * gives this room and takes it back with negative margins, so the layout does not move. A row (`kind: 'row'`) draws its
- * ring inside itself and does not grow, so only its glow needs room. */
+ * ring inside itself and does not grow, so only its glow needs room; a field suppresses glow, so only its ring does. */
 export function tvFocusRoom(width: number, height: number, kind: keyof typeof focus.scale): Readonly<{side: number; top: number; bottom: number}> {
   const scale = kind === 'row' ? 1 : focus.scale[kind].tv, ring = kind === 'row' ? 0 : (focus.offsetOuter.tv + focus.ringWidth.tv) * scale;
-  const reach = focus.glow.blur + focus.glow.spread, growX = width * (scale - 1) / 2, growY = height * (scale - 1) / 2;
-  return {side: Math.ceil(growX + Math.max(ring, reach + Math.abs(focus.glow.x))), top: Math.ceil(growY + Math.max(ring, reach - focus.glow.y)),
-    bottom: Math.ceil(growY + Math.max(ring, reach + focus.glow.y))};
+  const glow = kind === 'field' && !field.focusGlow ? 0 : Math.max(0, focus.glow.blur * 1.25 + focus.glow.spread) * scale;
+  const growX = width * (scale - 1) / 2, growY = height * (scale - 1) / 2;
+  const edgeX = ring + glow + Math.abs(focus.glow.x) * scale;
+  const edgeTop = ring + Math.max(0, glow - focus.glow.y * scale);
+  const edgeBottom = ring + Math.max(0, glow + focus.glow.y * scale);
+  return {side: Math.ceil(growX + edgeX), top: Math.ceil(growY + edgeTop), bottom: Math.ceil(growY + edgeBottom)};
 }
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive' | 'link';
