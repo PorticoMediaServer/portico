@@ -1,4 +1,4 @@
-import React, {useCallback} from 'react';
+import React, {useCallback, useRef} from 'react';
 import {LibraryMenu, BrowseToolbar, FilteredEmpty} from '../../../kit/browse';
 import {LibraryCard} from '../../../kit/browse/LibraryCard';
 import {LibraryListRow} from '../../../kit/browse/LibraryListRow';
@@ -17,6 +17,7 @@ import {useLibrary, useLibraryGrid, nativeLibraryEntryKey, type LibraryProps} fr
 export function LibraryPage(props: LibraryProps) {
   const {runtime, destination, actions, labels, owner, shelfSelection, mixAnchor} = props;
   const view = useLibrary(props), {state, t} = view;
+  const shelfRenderers = useRef(new Map<string, {deps: readonly unknown[]; renderItem: React.ComponentProps<typeof LibraryShelf<Parameters<typeof nativeLibraryEntryKey>[0]>>['renderItem']}>());
   const discover = state.tab.shows === 'rows';
   const scroll = useBrowseScroll(runtime, {kind: 'library', libraryId: state.library.id}, discover);
   const anchor = useLibraryMixAnchor(scroll.ref, !!mixAnchor && view.active.visible && view.active.intent !== 'restore');
@@ -38,14 +39,26 @@ export function LibraryPage(props: LibraryProps) {
           state={view.failure ?? view.emptyState ?? (state.phase === 'loading' || state.phase === 'idle' ? {kind: 'loading'} : undefined)}>
         {shelfSelection?.render(path => path && <Artwork source={runtime.artwork(path)}/>)}
         {state.discover.error ? <StateView {...runtime.error(state.discover.error, destination.retry, 'library')}/> : null}
-        {view.rows.map((row, index) => <React.Fragment key={row.id}><LibraryShelf key={row.id} title={row.title} items={row.entries}
-          shape={row.shape === 'landscape' ? 'wide' : row.shape ?? 'poster'}
-          getKey={nativeLibraryEntryKey} onVisibleRange={row.onVisibleRange} onSeeAll={row.onSeeAll}
-          renderItem={(entry, cell, width, onCaptionLayout) => {
-            const selected = shelfSelection?.item(entry);
-            return <LibraryCard entry={entry} family={state.library.kind} width={width} wide={row.shape === 'landscape'} runtime={runtime} actions={actions}
-              focusId={cell.focusId} onFocus={cell.onFocus} onBlur={cell.onBlur} selected={selected} onSelect={selected?.onEnter} onCaptionLayout={onCaptionLayout}/>;
-          }}/>{index === 0 ? mixes : null}</React.Fragment>)}
+        {view.rows.map((row, index) => {
+          const wide = row.shape === 'landscape';
+          const deps = [state.library.kind, wide, runtime, actions, shelfSelection] as const;
+          let cached = shelfRenderers.current.get(row.id);
+          if (!cached || deps.some((value, at) => !Object.is(value, cached!.deps[at]))) {
+            cached = {
+              deps,
+              renderItem: (entry, cell, width, onCaptionLayout) => {
+                const selected = shelfSelection?.item(entry);
+                return <LibraryCard entry={entry} family={state.library.kind} width={width} wide={wide} runtime={runtime} actions={actions}
+                  focusId={cell.focusId} onFocus={cell.onFocus} onBlur={cell.onBlur} selected={selected} onSelect={selected?.onEnter} onCaptionLayout={onCaptionLayout}/>;
+              },
+            };
+            shelfRenderers.current.set(row.id, cached);
+          }
+          return <React.Fragment key={row.id}><LibraryShelf key={row.id} title={row.title} items={row.entries}
+            shape={row.shape === 'landscape' ? 'wide' : row.shape ?? 'poster'}
+            getKey={nativeLibraryEntryKey} onVisibleRange={row.onVisibleRange} onSeeAll={row.onSeeAll}
+            renderItem={cached.renderItem}/>{index === 0 ? mixes : null}</React.Fragment>;
+        })}
         {!view.rows.length ? mixes : null}
       </BrowseFrame>}
   </>;

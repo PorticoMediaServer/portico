@@ -11,7 +11,8 @@ export function useFocusAnchor(horizontal: boolean, ownsFocus = true, alignment:
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
   const offset = useSharedValue(0), target = useSharedValue(0), driving = useSharedValue(false), requests = useSharedValue(0);
   const opacity = useSharedValue(1);
-  const scrollStyle = useAnimatedStyle(() => ({opacity: opacity.value}));
+  const opacityStyle = useAnimatedStyle(() => ({opacity: opacity.value}));
+  const scrollStyle = motion.reduce ? opacityStyle : undefined;
   const [repeating, setRepeating] = useState(false);
   // Native repeat and focus notifications may arrive before React commits.
   // The timing decision must follow that stroke, not the previous render.
@@ -32,8 +33,9 @@ export function useFocusAnchor(horizontal: boolean, ownsFocus = true, alignment:
   });
   // `requests` makes every move() observable: false→true on `driving` and an unchanged target coalesce within a frame, so a
   // jump to the offset the JS side believes it holds (E-tv-25: a stale 0 while native sits lower) never reached scrollTo.
-  useAnimatedReaction(() => ({value: target.value, active: driving.value, requests: requests.value}), next => {
-    if (next.active) scrollTo(scrollRef, horizontal ? next.value : 0, horizontal ? 0 : next.value, false);
+  // Return null when idle to avoid per-frame object allocations on the UI thread.
+  useAnimatedReaction(() => driving.value ? {value: target.value, requests: requests.value} : null, next => {
+    if (next) scrollTo(scrollRef, horizontal ? next.value : 0, horizontal ? 0 : next.value, false);
   }, [horizontal]);
   const onScroll = useAnimatedScrollHandler(event => {offset.value = horizontal ? event.contentOffset.x : event.contentOffset.y;});
   const move = useCallback((next: number, immediate = false) => {

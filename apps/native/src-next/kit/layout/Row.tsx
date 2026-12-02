@@ -1,6 +1,5 @@
-import React, {useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
+import React, {useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {Pressable, Text, View, type StyleProp, type TextStyle, type ViewProps, type ViewStyle} from 'react-native';
-import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import Animated, {runOnJS, useAnimatedScrollHandler, useSharedValue} from 'react-native-reanimated';
 import {defaultI18n} from '../../../../../packages/i18n/src';
 import {Icon} from '../Icon';
@@ -77,12 +76,10 @@ export function SeeAllLink({label, onPress, accessibilityHint, testID, onFocus, 
 }
 
 function ArrowBackdrop({back}: {back: boolean}) {
-  const {colors} = useTheme(), id = useId();
-  return <Svg pointerEvents="none" accessible={false} width="100%" height="100%" style={{position: 'absolute', inset: 0}}>
-    <Defs><LinearGradient id={id} x1={back ? '0' : '100%'} x2={back ? '100%' : '0'} y1="0" y2="0">
-      <Stop offset="0" stopColor={colors.ink} stopOpacity={.9} /><Stop offset="1" stopColor={colors.ink} stopOpacity={0} />
-    </LinearGradient></Defs><Rect width="100%" height="100%" fill={`url(#${id})`} />
-  </Svg>;
+  const {colors} = useTheme();
+  const base = colors.ink.slice(0, 7);
+  const backgroundImage = `linear-gradient(${back ? 'to right' : 'to left'}, ${base}e6 0%, ${base}00 100%)`;
+  return <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={{position: 'absolute', inset: 0, experimental_backgroundImage: backgroundImage}}/>;
 }
 
 export function Row<T>(props: RowProps<T>) {

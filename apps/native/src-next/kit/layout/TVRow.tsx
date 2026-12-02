@@ -1,6 +1,8 @@
-import React, {cloneElement, useCallback, useState, type ReactElement} from 'react';
+import React, {cloneElement, useCallback, useRef, useState, type ReactElement} from 'react';
 import {useTheme} from '../theme';
 import {FocusScrollRowScope} from '../focus';
+
+const noopCount = () => {};
 
 /**
  * Every horizontal scroller goes through a TVRow (TV-FOCUS-REVIEW step 5, W-17).
@@ -16,8 +18,15 @@ import {FocusScrollRowScope} from '../focus';
  */
 export function TVRow({children}: {children: ReactElement<{scrollEnabled?: boolean | null}>}) {
   const {isTV} = useTheme();
-  const [stops, setStops] = useState(0);
-  const count = useCallback((change: 1 | -1) => setStops(value => value + change), []);
+  const stopsRef = useRef(0);
+  const [hasStops, setHasStops] = useState(false);
+  const count = useCallback((change: 1 | -1) => {
+    const prev = stopsRef.current;
+    const next = prev + change;
+    stopsRef.current = next;
+    // Only transition React state on 0 <-> >=1 crossings; card mount/unmount during scrolling stays off React.
+    if ((prev > 0) !== (next > 0)) setHasStops(next > 0);
+  }, []);
   const own = children.props.scrollEnabled;
-  return <FocusScrollRowScope count={count}>{isTV ? cloneElement(children, {scrollEnabled: stops > 0 && own !== false}) : children}</FocusScrollRowScope>;
+  return <FocusScrollRowScope count={isTV ? count : noopCount}>{isTV ? cloneElement(children, {scrollEnabled: hasStops && own !== false}) : children}</FocusScrollRowScope>;
 }

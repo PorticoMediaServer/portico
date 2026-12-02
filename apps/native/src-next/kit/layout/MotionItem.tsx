@@ -9,24 +9,26 @@ import {useMotion} from '../useMotion';
 export function MotionItem({mode = 'row', enter: animateEnter = true, exit: animateExit = true, style, ...props}: ViewProps & {mode?: 'row' | 'section'; enter?: boolean; exit?: boolean}) {
   const motion = useMotion(), x = useSharedValue(0), y = useSharedValue(0);
   const transforms = motion.transforms;
-  const shift = useMemo(() => motion.timing(mode === 'row' ? 'slow' : 'standard', 'inOut'), [mode, motion]);
-  const enter = useMemo(() => motion.timing('quick'), [motion]);
-  const leave = useMemo(() => motion.timing(mode === 'row' ? 'standard' : 'quick'), [mode, motion]);
-  const layout = useMemo<LayoutAnimationFunction>(() => values => {
+  const fades = motion.effects?.enterFades !== false;
+  const needEnter = animateEnter && fades, needExit = animateExit && fades;
+  const shift = useMemo(() => transforms ? motion.timing(mode === 'row' ? 'slow' : 'standard', 'inOut') : undefined, [mode, motion, transforms]);
+  const enter = useMemo(() => needEnter ? motion.timing('quick') : undefined, [motion, needEnter]);
+  const leave = useMemo(() => needExit ? motion.timing(mode === 'row' ? 'standard' : 'quick') : undefined, [mode, motion, needExit]);
+  const layout = useMemo<LayoutAnimationFunction | undefined>(() => !transforms || !shift ? undefined : values => {
     'worklet';
     // Add the currently animated translation before retargeting an interrupted move.
-    const dx = transforms ? values.currentOriginX + x.value - values.targetOriginX : 0;
-    const dy = transforms ? values.currentOriginY + y.value - values.targetOriginY : 0;
+    const dx = values.currentOriginX + x.value - values.targetOriginX;
+    const dy = values.currentOriginY + y.value - values.targetOriginY;
     cancelAnimation(x); cancelAnimation(y);
     x.value = dx; y.value = dy;
     x.value = withTiming(0, shift); y.value = withTiming(0, shift);
     return {initialValues: {originX: values.targetOriginX, originY: values.targetOriginY, width: values.targetWidth, height: values.targetHeight}, animations: {}};
   }, [shift, transforms, x, y]);
-  const entering = useMemo<EntryExitAnimationFunction>(() => () => {
+  const entering = useMemo<EntryExitAnimationFunction | undefined>(() => !enter ? undefined : () => {
     'worklet';
     return {initialValues: {opacity: 0}, animations: {opacity: withTiming(1, enter)}};
   }, [enter]);
-  const exiting = useMemo<EntryExitAnimationFunction>(() => () => {
+  const exiting = useMemo<EntryExitAnimationFunction | undefined>(() => !leave ? undefined : () => {
     'worklet';
     cancelAnimation(x); cancelAnimation(y);
     return {initialValues: {opacity: 1, transform: [{translateX: x.value}, {translateY: y.value}, {scale: 1}]},
@@ -34,6 +36,5 @@ export function MotionItem({mode = 'row', enter: animateEnter = true, exit: anim
   }, [leave, mode, transforms, x, y]);
   useLayoutEffect(() => {if (!transforms) {cancelAnimation(x); cancelAnimation(y); x.value = 0; y.value = 0;}}, [transforms, x, y]);
   const position = useAnimatedStyle(() => ({transform: [{translateX: x.value}, {translateY: y.value}]}));
-  const fades = motion.effects?.enterFades !== false;
-  return <Animated.View {...props} collapsable={false} entering={animateEnter && fades ? entering : undefined} exiting={animateExit && fades ? exiting : undefined} layout={transforms ? layout : undefined} style={[style, position]} />;
+  return <Animated.View {...props} collapsable={transforms || needEnter || needExit ? false : undefined} entering={entering} exiting={exiting} layout={layout} style={transforms ? [style, position] : style} />;
 }

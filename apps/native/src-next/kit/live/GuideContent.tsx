@@ -180,7 +180,9 @@ export function guideFrame(props: GuidePageProps, model: ReturnType<typeof useLi
             initialNumToRender: 12, maxToRenderPerBatch: 12, windowSize: 5, removeClippedSubviews: false,
             getItemLayout: view === 'list' && !theme.isTV ? undefined : (_, index) => ({index, length: rowHeight + rowGap, offset: index * (rowHeight + rowGap)}),
             onLayout: () => list.current?.scrollToOffset({offset: guideOffset.current, animated: false}),
-            onScroll: event => {guideOffset.current = event.nativeEvent.contentOffset.y;}, scrollEventThrottle: 16,
+            onScroll: event => {guideOffset.current = event.nativeEvent.contentOffset.y;}, scrollEventThrottle: 64,
+            onScrollEndDrag: event => {guideOffset.current = event.nativeEvent.contentOffset.y;},
+            onMomentumScrollEnd: event => {guideOffset.current = event.nativeEvent.contentOffset.y;},
             onViewableItemsChanged,
             renderItem: ({item: index}) => {
               const rowChannel = twoPane && selected ? guide.channelAt(index) : undefined;

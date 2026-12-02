@@ -152,28 +152,29 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     for (const listener of [...homeScrolledListeners.current]) listener();
   }, []);
   const getFocusSnapshot = useMemo(() => {
-    let previous: Readonly<{regionId?: string; childId?: string; homeStart: boolean; hasLoadingHold: boolean; focusedInContent: boolean}> | undefined;
+    let previous: Readonly<{inRail: boolean; homeStart: boolean; hasLoadingHold: boolean; focusedInContent: boolean}> | undefined;
     return () => {
-      if (runtime.retirementSignal?.aborted) return previous ??= {homeStart: false, hasLoadingHold: false, focusedInContent: false};
+      if (runtime.retirementSignal?.aborted) return previous ??= {inRail: false, homeStart: false, hasLoadingHold: false, focusedInContent: false};
       const focused = registry.capture();
+      const inRail = focused?.regionId === ids.rail;
       let homeStart = false;
       if (snapshot.destination.kind === 'home' && snapshot.homeVisible && !snapshot.mediaExpanded && !tvListeningPresent
         && snapshot.contentVisible !== false) {
         const start = homeStartNow();
         homeStart = canYieldTVHomeMenu(start, focused, {home: true, visible: snapshot.homeVisible, obscured: snapshot.homeObscured,
           expanded: snapshot.mediaExpanded, listening: tvListeningPresent, scrolled: homeScrolled.current, account: accountOpen,
-          rail: railExpanded || focused?.regionId === ids.rail, chromeHidden, contentVisible: true,
+          rail: railExpanded || inRail, chromeHidden, contentVisible: true,
           // The existing return lease is reactive and lasts through actual overlay exit.
           // Keyboard/overlay Menu-capture leases retain their independent precedence.
           overlay: !!snapshot.selectionActive || registry.hasRetainedFocus()});
       }
       const hasLoadingHold = registry.hasLoadingHold?.() ?? false;
       const focusedConfig = focused ? registry.config(focused.regionId) : undefined;
-      const focusedInContent = !!focused && focused.regionId !== ids.rail && focusedConfig?.loadingHold !== true && focusedConfig?.hold !== true;
-      if (previous && previous.regionId === focused?.regionId && previous.childId === focused?.childId
+      const focusedInContent = !!focused && !inRail && focusedConfig?.loadingHold !== true && focusedConfig?.hold !== true;
+      if (previous && previous.inRail === inRail
         && previous.homeStart === homeStart && previous.hasLoadingHold === hasLoadingHold
         && previous.focusedInContent === focusedInContent) return previous;
-      return previous = {regionId: focused?.regionId, childId: focused?.childId, homeStart, hasLoadingHold, focusedInContent};
+      return previous = {inRail, homeStart, hasLoadingHold, focusedInContent};
     };
   }, [accountOpen, chromeHidden, homeStartNow, ids.rail, railExpanded, registry, runtime, snapshot, tvListeningPresent]);
   // DS-427 (4 Nov amendment): a page that changed while a TV page `Modal` covered it (a profile switch, a route or
