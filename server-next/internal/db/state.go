@@ -20,6 +20,8 @@ type State struct {
 	PlayCount    int
 	LastPlayedAt int64
 	UpdatedAt    int64
+	// NewlyWatched is true when this write flipped watched from false to true.
+	NewlyWatched bool
 }
 
 const stateColumns = `ifnull(s.played, 0), ifnull(s.position_ms, 0), ifnull(s.position_text, ''), ifnull(s.favorite, 0),
@@ -378,6 +380,10 @@ func (w *stateWriter) apply(itemID string, edit StateEdit) (State, *undoOffer, e
 		offer.libraryID = libraryID
 	}
 	state, err = w.read(id, kind)
+	if err == nil {
+		state.NewlyWatched = (kind.Playable() && !wasPlayed && row.played) ||
+			(!kind.Playable() && edit.Watched != nil && *edit.Watched && offer != nil && len(offer.leaves) > 0)
+	}
 	return state, offer, err
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -147,7 +148,7 @@ func TestSetupWithPorticoAccounts(t *testing.T) {
 	}
 	var system System
 	call(t, s, "GET", "/v1/system", "", nil, &system)
-	if system.SignIn != "portico" || system.Name != "Cabin" || len(system.SignInMethods) != 1 || system.SignInMethods[0] != "portico" {
+	if system.SignIn != "portico" || system.Name != "Cabin" || !slices.Equal(system.SignInMethods, []string{"portico", "code"}) {
 		t.Fatalf("after a Portico setup the server says %+v", system)
 	}
 	if kind, _, _ := s.db.Setting(t.Context(), db.SignInKindKey); kind != db.SignInPortico {

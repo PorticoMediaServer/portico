@@ -80,11 +80,14 @@ func (s *Server) saveFinalPlayback(r *http.Request, req PlaybackStop) error {
 	if furthest, ok := s.playback.Furthest(claim.PlayID, claim.Viewer.UserID); ok {
 		opening.FurthestMS, opening.Exact = max(furthest, opening.FurthestMS), true
 	}
-	_, err = s.db.SaveProgress(context.WithoutCancel(r.Context()), db.User, []db.Progress{{Viewer: claim.Viewer,
+	finished, err := s.db.SaveProgress(context.WithoutCancel(r.Context()), db.User, []db.Progress{{Viewer: claim.Viewer,
 		ProfilePublicID: claim.Profile, DeviceID: claim.DeviceID, ItemID: claim.ItemID, PlayID: claim.PlayID, At: at, PositionMS: *req.PositionMs,
 		WatchedMS: min(req.PlayClockMs, elapsed), Away: claim.Away, Delivery: claim.Delivery, OwnerOnly: claim.OwnerOnly,
 		// A final position sent later has no record of how far the playing went: it went no
 		// further than where it began plus the time it played, unless it ends further on.
 		Opening: opening}})
+	if err == nil && len(finished) > 0 && finished[0] {
+		s.emitItemWatched(claim.Viewer, claim.ItemID, "playback")
+	}
 	return err
 }

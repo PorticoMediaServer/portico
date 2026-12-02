@@ -804,8 +804,11 @@ func (s *Server) emptyTrash(r *http.Request, _ None) (TrashEmptied, error) {
 	if err := confirmed(r, strconv.Itoa(total)); err != nil {
 		return TrashEmptied{}, err
 	}
-	removed, err := s.db.EmptyTrash(r.Context(), lib.ID, s.now())
-	return TrashEmptied{Removed: removed}, err
+	removed, err := s.db.EmptyTrashItems(r.Context(), lib.ID, s.now())
+	for _, item := range removed {
+		s.emitTitleRemoved(lib.PublicID, item)
+	}
+	return TrashEmptied{Removed: len(removed)}, err
 }
 
 func (s *Server) viewer(r *http.Request) db.Viewer {
@@ -944,6 +947,10 @@ func (s *Server) deleteFiles(r *http.Request, del db.Deletion) (DeletionResult, 
 		}
 		deleted = append(deleted, f.ID)
 	}
+	var removedFacts db.WebhookItem
+	if del.MediaID == 0 {
+		removedFacts, _ = s.db.WebhookItemFacts(r.Context(), del.ItemID)
+	}
 	// The files are gone from disk whatever becomes of the request: the record of it is
 	// written even if the browser, or a proxy on the way, gave up waiting meanwhile. A title
 	// would otherwise stay listed with no files until the next scan.
@@ -952,6 +959,12 @@ func (s *Server) deleteFiles(r *http.Request, del db.Deletion) (DeletionResult, 
 	}
 	if out.Removed = len(out.Kept) == 0; out.Removed {
 		out.AlsoRemoved = alsoRemovedTitles(del)
+		if del.MediaID == 0 && removedFacts.PublicID != "" {
+			s.emitTitleRemoved(removedFacts.LibraryID, db.RemovedItem{PublicID: removedFacts.PublicID, Title: removedFacts.Title, Kind: removedFacts.Kind})
+		}
+		for _, other := range out.AlsoRemoved {
+			s.emitTitleRemoved(removedFacts.LibraryID, db.RemovedItem{PublicID: other.ID, Title: other.Title})
+		}
 	}
 	return out, nil
 }

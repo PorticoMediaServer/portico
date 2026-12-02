@@ -75,9 +75,9 @@ func (s *Server) systemRoutes() {
 		if err != nil {
 			return System{}, err
 		}
-		methods := []string{"password"}
+		methods := []string{"password", "code"}
 		if kind == "portico" {
-			methods = []string{"portico"}
+			methods = []string{"portico", "code"}
 		}
 		out := System{ID: s.id, Name: s.serverName(), APIMajor: APIMajor, Capabilities: []string{"queue-transitions", "scrub-previews"},
 			SetupRequired: !hasUsers, SignInMethods: methods, SignIn: kind, AtHome: s.fromHome(r)}

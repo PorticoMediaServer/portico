@@ -78,6 +78,8 @@ type Service struct {
 	// Deleted is told the title of each recording deleted, so anyone playing it is stopped,
 	// whether the owner deleted it or a keep rule did.
 	Deleted func(ctx context.Context, itemID int64)
+	// OnFinished, when set, is called whenever a recording finishes (recorded, partial, or failed).
+	OnFinished func(r db.Recording, state, reason string)
 	// busy holds the bookings this run of the server tried and found every tuner taken: one
 	// whose time passed without being tried was missed because the server was off.
 	busy map[int64]bool
@@ -179,6 +181,16 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
+// finishRecording records a recording's final state and notifies OnFinished.
+func (s *Service) finishRecording(ctx context.Context, r db.Recording, state, reason string, at time.Time) {
+	if err := s.db.RecordingFinished(ctx, r.ID, state, reason, at); err != nil {
+		return
+	}
+	if s.OnFinished != nil && (state == db.RecordingRecorded || state == db.RecordingPartial || state == db.RecordingFailed) {
+		s.OnFinished(r, state, reason)
+	}
+}
+
 // Resume settles what a stop of the server left: see Run.
 func (s *Service) Resume(ctx context.Context) {
 	upcoming, err := s.db.Upcoming(ctx, s.now().Add(time.Minute))
@@ -189,9 +201,9 @@ func (s *Service) Resume(ctx context.Context) {
 		end := r.EndsAt.Add(r.PadAfter)
 		switch {
 		case r.State == db.RecordingScheduled && end.Before(s.now()):
-			s.db.RecordingFinished(ctx, r.ID, db.RecordingFailed, "The server was off", s.now())
+			s.finishRecording(ctx, r, db.RecordingFailed, "The server was off", s.now())
 		case r.State == db.RecordingRecording && end.Before(s.now()):
-			s.db.RecordingFinished(ctx, r.ID, db.RecordingPartial, "The server was restarted", s.now())
+			s.finishRecording(ctx, r, db.RecordingPartial, "The server was restarted", s.now())
 		case r.State == db.RecordingRecording:
 			s.db.RecordingNote(ctx, r.ID, "The server was restarted", s.now())
 		}
@@ -219,9 +231,9 @@ func (s *Service) Tick(ctx context.Context) {
 		switch {
 		case busy, start.After(now):
 		case r.Choice == "skip":
-			s.db.RecordingFinished(ctx, r.ID, db.RecordingSkipped, "Skipped", now)
+			s.finishRecording(ctx, r, db.RecordingSkipped, "Skipped", now)
 		case !r.InGuide && r.State == db.RecordingScheduled && !end.After(now):
-			s.db.RecordingFinished(ctx, r.ID, db.RecordingFailed, "No longer in the guide", now)
+			s.finishRecording(ctx, r, db.RecordingFailed, "No longer in the guide", now)
 		case !r.InGuide && r.State == db.RecordingScheduled:
 			// The guide no longer lists it: nothing is recorded in its place.
 		case !end.After(now):
@@ -239,7 +251,7 @@ func (s *Service) Tick(ctx context.Context) {
 			if r.State == db.RecordingRecording {
 				state = db.RecordingPartial
 			}
-			s.db.RecordingFinished(ctx, r.ID, state, reason, now)
+			s.finishRecording(ctx, r, state, reason, now)
 		case losers[r.ID] && r.State == db.RecordingScheduled:
 			// Lost a clash: it waits for a tuner and is partly recorded if one comes free.
 			s.mu.Lock()
@@ -261,17 +273,17 @@ func (s *Service) start(ctx context.Context, r db.Recording, end time.Time) {
 	}
 	opts := s.options()
 	if s.full(ctx, opts.Folder) {
-		s.db.RecordingFinished(ctx, r.ID, db.RecordingFailed, "Space ran out", s.now())
+		s.finishRecording(ctx, r, db.RecordingFailed, "Space ran out", s.now())
 		return
 	}
 	locator, sourceID, tuners, err := s.db.ChannelLocator(ctx, r.ChannelID)
 	if err != nil {
-		s.db.RecordingFinished(ctx, r.ID, db.RecordingFailed, "The channel is no longer available", s.now())
+		s.finishRecording(ctx, r, db.RecordingFailed, "The channel is no longer available", s.now())
 		return
 	}
 	address, err := s.address(ctx, sourceID, locator)
 	if err != nil {
-		s.db.RecordingFinished(ctx, r.ID, db.RecordingFailed, "The source needs its sign-in again", s.now())
+		s.finishRecording(ctx, r, db.RecordingFailed, "The source needs its sign-in again", s.now())
 		return
 	}
 	use := &live.Use{Record: true, Name: r.Title}
@@ -290,14 +302,14 @@ func (s *Service) start(ctx context.Context, r db.Recording, end time.Time) {
 	lib, err := s.Library(ctx)
 	if err != nil {
 		in.Leave(use)
-		s.db.RecordingFinished(ctx, r.ID, db.RecordingFailed, "The recordings folder can't be written", s.now())
+		s.finishRecording(ctx, r, db.RecordingFailed, "The recordings folder can't be written", s.now())
 		return
 	}
 	dir, name := Layout(r)
 	file, err := s.openFile(opts.Folder, dir, name, r)
 	if err != nil {
 		in.Leave(use)
-		s.db.RecordingFinished(ctx, r.ID, db.RecordingFailed, "The recordings folder can't be written", s.now())
+		s.finishRecording(ctx, r, db.RecordingFailed, "The recordings folder can't be written", s.now())
 		return
 	}
 	reason := ""
@@ -363,7 +375,7 @@ func (s *Service) start(ctx context.Context, r db.Recording, end time.Time) {
 			return
 		}
 		title()
-		s.db.RecordingFinished(context.WithoutCancel(ctx), r.ID, state, why, s.now())
+		s.finishRecording(context.WithoutCancel(ctx), r, state, why, s.now())
 	}()
 }
 
@@ -867,7 +879,7 @@ func (s *Service) discardEmpty(ctx context.Context, r db.Recording, why string) 
 		}
 		s.db.RecordingTitle(ctx, r.ID, 0)
 	}
-	s.db.RecordingFinished(ctx, r.ID, db.RecordingFailed, why, s.now())
+	s.finishRecording(ctx, r, db.RecordingFailed, why, s.now())
 	go s.Rescan(ctx)
 }
 

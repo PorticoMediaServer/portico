@@ -436,6 +436,7 @@ func trimWebhookLog(tx *sql.Tx, webhookID int64) error {
 // Delivery is one line of a webhook's log.
 type Delivery struct {
 	Event      string
+	Payload    string
 	State      string
 	Attempts   int
 	Status     int
@@ -448,7 +449,7 @@ type Delivery struct {
 // WebhookDeliveries is a webhook's log, newest first: the messages still waiting and the
 // last webhookLog finished.
 func (d *DB) WebhookDeliveries(ctx context.Context, publicID string) ([]Delivery, error) {
-	rows, err := d.read.QueryContext(ctx, `SELECT o.event, o.state, o.attempts, ifnull(o.last_status, 0), ifnull(o.last_error, ''),
+	rows, err := d.read.QueryContext(ctx, `SELECT o.event, o.payload, o.state, o.attempts, ifnull(o.last_status, 0), ifnull(o.last_error, ''),
 		o.created_at, ifnull(o.finished_at, 0), ifnull(o.next_attempt_at, 0)
 		FROM webhooks w JOIN outbox o ON o.webhook_id = w.id WHERE w.public_id = ? ORDER BY o.id DESC LIMIT ?`, publicID, webhookLog+webhookWaiting)
 	if err != nil {
@@ -459,7 +460,7 @@ func (d *DB) WebhookDeliveries(ctx context.Context, publicID string) ([]Delivery
 	for rows.Next() {
 		var l Delivery
 		var created, finished, next int64
-		if err := rows.Scan(&l.Event, &l.State, &l.Attempts, &l.Status, &l.Error, &created, &finished, &next); err != nil {
+		if err := rows.Scan(&l.Event, &l.Payload, &l.State, &l.Attempts, &l.Status, &l.Error, &created, &finished, &next); err != nil {
 			return nil, err
 		}
 		l.CreatedAt = time.UnixMilli(created)
@@ -480,4 +481,93 @@ func (d *DB) AccountNames(ctx context.Context, userID, profileID int64) (userPub
 		FROM users u LEFT JOIN profiles p ON p.id = ? AND p.user_id = u.id WHERE u.id = ?`, profileID, userID).
 		Scan(&userPublicID, &username, &profilePublicID, &profileName)
 	return userPublicID, username, profilePublicID, profileName, notFound(err)
+}
+
+// WebhookItem holds the identifying metadata a webhook message carries for a title.
+type WebhookItem struct {
+	ID            int64
+	PublicID      string
+	Kind          ItemKind
+	Title         string
+	Year          int
+	DurationMS    int64
+	LibraryID     string
+	LibraryName   string
+	SeasonNumber  *int
+	EpisodeNumber *int
+	Parent        *ItemRef
+	Root          *ItemRef
+	ExternalIDs   map[string]string
+}
+
+// WebhookItemFacts reads identifying title facts by internal item row ID.
+func (d *DB) WebhookItemFacts(ctx context.Context, itemID int64) (WebhookItem, error) {
+	return d.webhookItemFacts(ctx, "i.id = ?", itemID)
+}
+
+// WebhookItemByPublicID reads identifying title facts by public item ID.
+func (d *DB) WebhookItemByPublicID(ctx context.Context, publicID string) (WebhookItem, error) {
+	return d.webhookItemFacts(ctx, "i.public_id = ?", publicID)
+}
+
+func (d *DB) webhookItemFacts(ctx context.Context, where string, arg any) (WebhookItem, error) {
+	var out WebhookItem
+	var parentID, rootID int64
+	var indexNumber, parentIndex sql.NullInt64
+	err := d.read.QueryRowContext(ctx, `SELECT i.id, i.public_id, i.kind, i.title, ifnull(i.year, 0), ifnull(i.duration_ms, 0),
+			ifnull(i.parent_id, 0), ifnull(i.root_id, 0), i.index_number, i.parent_index, l.public_id, l.name
+		FROM items i JOIN libraries l ON l.id = i.library_id
+		WHERE `+where, arg).
+		Scan(&out.ID, &out.PublicID, &out.Kind, &out.Title, &out.Year, &out.DurationMS,
+			&parentID, &rootID, &indexNumber, &parentIndex, &out.LibraryID, &out.LibraryName)
+	if err != nil {
+		return out, notFound(err)
+	}
+	for _, pair := range []struct {
+		id   int64
+		into **ItemRef
+	}{{parentID, &out.Parent}, {rootID, &out.Root}} {
+		if pair.id == 0 {
+			continue
+		}
+		r := &ItemRef{}
+		err := d.read.QueryRowContext(ctx, `SELECT public_id, kind, title, index_number FROM items WHERE id = ?`, pair.id).
+			Scan(&r.PublicID, &r.Kind, &r.Title, &r.Index)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return out, err
+		}
+		*pair.into = r
+	}
+	if out.Kind == KindEpisode {
+		if parentIndex.Valid {
+			v := int(parentIndex.Int64)
+			out.SeasonNumber = &v
+		} else if out.Parent != nil && out.Parent.Index != nil {
+			v := *out.Parent.Index
+			out.SeasonNumber = &v
+		}
+		if indexNumber.Valid {
+			v := int(indexNumber.Int64)
+			out.EpisodeNumber = &v
+		}
+	}
+	rows, err := d.read.QueryContext(ctx, `SELECT provider, external_id FROM item_external_ids WHERE item_id = ?`, out.ID)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var provider, externalID string
+		if err := rows.Scan(&provider, &externalID); err != nil {
+			return out, err
+		}
+		if out.ExternalIDs == nil {
+			out.ExternalIDs = map[string]string{}
+		}
+		out.ExternalIDs[provider] = externalID
+	}
+	return out, rows.Err()
 }

@@ -29,6 +29,12 @@ type Manager struct {
 	// without error: what the scan found is then looked up.
 	// startedAt is when the scan started: what it added was added since.
 	AfterScan func(ctx context.Context, library string, startedAt time.Time)
+	// OnScanStart, when set, is called as a library scan begins.
+	OnScanStart func(lib db.Library, params ScanParams)
+	// OnScanFinish, when set, is called after a library scan finishes without error.
+	OnScanFinish func(ctx context.Context, lib db.Library, stats Stats, took time.Duration)
+	// OnItemsRemoved, when set, is called when scheduled trash cleanup removes missing titles.
+	OnItemsRemoved func(lib db.Library, items []db.RemovedItem)
 }
 
 // library is the lane scans and library removals share, so that a library is never removed
@@ -203,6 +209,9 @@ func (m *Manager) scan(ctx context.Context, work jobs.Work) error {
 		work.Progress(int64(stats.Files), 0)
 	}
 	started := time.Now()
+	if m.OnScanStart != nil {
+		m.OnScanStart(lib, params)
+	}
 	stats, err := scanner.Scan(ctx, lib)
 	m.mu.Lock()
 	m.stats[lib.PublicID] = stats
@@ -213,6 +222,9 @@ func (m *Manager) scan(ctx context.Context, work jobs.Work) error {
 	if err == nil {
 		// Folders the scan found are watched from now on.
 		m.rewatch(ctx, lib, false)
+		if m.OnScanFinish != nil {
+			m.OnScanFinish(ctx, lib, stats, time.Since(started))
+		}
 		if m.AfterScan != nil {
 			m.AfterScan(ctx, lib.PublicID, started)
 		}
