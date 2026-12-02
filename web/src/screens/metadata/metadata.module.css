@@ -56,7 +56,7 @@
 .editorFooter { display: flex; justify-content: flex-end; gap: 8px; padding-top: 6px; }
 .artwork { display: flex; flex-direction: column; gap: 16px; }
 .role header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.role header b { margin-right: auto; font-size: var(--type-synopsis-size); text-transform: capitalize; }
+.role header b { margin-right: auto; font-size: var(--type-synopsis-size); }
 .choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
 .choices figure { margin: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; background: color-mix(in srgb, var(--color-text) 4%, transparent); }
 .choices figure[data-current] { box-shadow: inset 0 0 0 2px var(--color-accent-strong); }

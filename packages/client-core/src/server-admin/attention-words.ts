@@ -34,7 +34,7 @@ export function candidateFacts(t: Translate, has: Has, candidate: Pick<Attention
   return out;
 }
 
-const PROVIDERS: Readonly<Record<string, string>> = {tmdb: 'TMDB', tvdb: 'TheTVDB', anilist: 'AniList'};
+const PROVIDERS: Readonly<Record<string, string>> = {tmdb: 'TMDB', tvdb: 'TheTVDB', anilist: 'AniList', musicbrainz: 'MusicBrainz', imdb: 'IMDb'};
 /** A provider by its own name. */
 export const providerName = (provider: string): string => PROVIDERS[provider] ?? provider.toUpperCase();
 
