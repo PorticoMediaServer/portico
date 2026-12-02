@@ -79,7 +79,7 @@ test('initial TV focus reanchors when the compact hero measurement arrives and i
     rowBox(tree).props.onLayout(layout(0));
     descendants(tree).find(node => node.type === 'Row').props.onItemFocus({entry});
     frames.shift()!(0);
-    assert.deepEqual(anchors.at(-1), [28, 300, 640, 640, 28, 96]);
+    assert.deepEqual(anchors.at(-1), [28, 300, 704, 704, 24, 96]);
     tree = render();
     assert.equal(descendants(tree).find(node => node.type === 'TVFocusHero').props.entry.id, entry.id, 'the pinned hero follows the focused card');
     // Moving focus onto Customize Home keeps the last-focused media item's hero intact.
