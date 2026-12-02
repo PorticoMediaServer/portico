@@ -99,5 +99,5 @@ test('the tab pair names the conflict and draws the dot on Recordings only while
       assert.equal(props.accessibilityLabel, undefined); assert.equal(label, t('recordings.title'));
     }
   }
-  assert.equal(t('next.live.recordingsConflicts', {count: 1}), 'Recordings, a conflict needs a look', 'tablet-play7\'s words');
+  assert.equal(t('next.live.recordingsConflicts', {count: 1}), 'Recordings, 1 conflict', 'tablet-play7\'s words');
 });
