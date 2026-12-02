@@ -75,7 +75,7 @@ test('releases are a row per kind; one opens only while it is still this page\'s
 
 test('similar artists are circles of their covers with the server\'s reason; a failed read offers Try again', async () => {
   const {view, calls} = await artist();
-  assert.deepEqual([view.similar.title, view.similar.subtitle, view.similar.shape], [t('music.similarArtists'), t('music.moreLikeThisHint'), 'circle']);
+  assert.deepEqual([view.similar.title, view.similar.subtitle, view.similar.shape], [t('music.similarArtists'), undefined, 'circle']);
   assert.deepEqual(view.similar.items.map((item: any) => [item.title, item.covers]), [['Prince', [{uri: '/p1.jpg'}, {uri: '/p2.jpg'}]]]);
   view.similar.items[0].onNavigate(); assert.deepEqual(calls.at(-1), ['open', similar[0]]);
   const failed = await artist({phase: 'error', error: {code: 'unavailable', message: 'x', retryable: true}});

@@ -1,6 +1,5 @@
-' Rows are 72 px apart. When the libraries are more than fit, the list shows whole rows, the next
-' one peeks in half faded, and each end that has more says how many in words ("2 more below"), as
-' the season list does: an entry is never faded, so none looks switched off.
+' Left Rail (UX-4): one unified single-scroll list.
+' Order: Search -> Home -> Saved, then [Libraries + Live TV] as peer libraries, then Settings -> Profile.
 sub init()
     c = colours()
     m.dim = m.top.findNode("dim")
@@ -14,24 +13,32 @@ sub init()
     m.ring = m.top.findNode("ring")
     m.window = m.top.findNode("window")
     m.list = m.top.findNode("list")
-    m.foot = m.top.findNode("foot")
-    m.fixed = m.top.findNode("fixed")
     m.fadeBottom = m.top.findNode("fadeBottom")
     m.fadeBottom.blendColor = c.railPanel      ' it lies on the open rail's panel, the only place it shows
     m.moreAbove = m.top.findNode("moreAbove")
     m.moreBelow = m.top.findNode("moreBelow")
     setType(m.moreAbove, "micro", c.textTertiary)
     setType(m.moreBelow, "micro", c.textTertiary)
-    m.rows = []       ' every focus stop in order: Search, Home, the libraries, Live TV, Saved, Settings, the profile
-    m.count = 0       ' how many libraries there are
-    m.fits = 0        ' how many of them show whole at once
-    m.lift = 0        ' room above the list for its "more above" words, once it has moved
-    m.listFirst = 0   ' where the libraries start in m.rows
-    m.listTop = 302
+    m.panelSlide = m.top.findNode("panelSlide")
+    m.panelSlideTo = m.top.findNode("panelSlideTo")
+    m.dimFadeTo = m.top.findNode("dimFadeTo")
+    m.rows = []       ' every focus stop in order: Search, Home, Saved, libraries, Live TV, Settings, Profile
+    m.dividers = []   ' subtle horizontal rules separating top, libraries, and bottom sections
+    m.listTop = 148
+    m.viewportH = 888 ' 148..1036 leaves safe margin at top and bottom
+    m.totalH = 0
+    m.lift = 0
+    m.scrollY = 0
     m.focus = 0
     m.open = false
-    m.scroll = 0
+    m.profileRow = invalid
+    m.profileUnder = invalid
+    m.top.observeField("visible", "onVisible")
     onEntries()
+end sub
+
+sub onVisible()
+    if m.top.visible = false and m.open = true then close()
 end sub
 
 function makeRow(parent as object, y as integer, entry as object) as object
@@ -69,81 +76,99 @@ function makeRow(parent as object, y as integer, entry as object) as object
     label.vertAlign = "center"
     label.text = entry.label
     setType(label, "nav")
-    return {id: entry.id, node: row, bar: bar, icon: row.getChild(1), label: label}
+    return {id: entry.id, node: row, bar: bar, icon: row.getChild(1), label: label, y: y, h: 72}
 end function
 
-' Search and Home are pinned at the top, Live TV and Saved above Settings (they are destinations,
-' never something to scroll for); the libraries scroll between them when there are more than fit.
-sub onEntries()
-    m.list.removeChildrenIndex(m.list.getChildCount(), 0)
-    m.foot.removeChildrenIndex(m.foot.getChildCount(), 0)
-    m.fixed.removeChildrenIndex(m.fixed.getChildCount(), 0)
-    entries = m.top.entries
+' Canonical UX-4 grouping: Search -> Home -> Saved at top, [Libraries + Live TV] as peers in the middle.
+function orderRailEntries(entries as dynamic) as object
     if entries = invalid then entries = []
-    tops = []
+    byTop = {}
     libraries = []
-    bottoms = []
+    liveEntry = invalid
     for each entry in entries
-        if entry.id = "search" or entry.id = "home"
-            tops.push(entry)
-        else if entry.id = "live" or entry.id = "saved"
-            bottoms.push(entry)
-        else
+        if entry.id = "search" or entry.id = "home" or entry.id = "saved"
+            byTop[entry.id] = entry
+        else if entry.id = "live"
+            liveEntry = entry
+        else if entry.id <> "settings" and entry.id <> "profile"
             libraries.push(entry)
         end if
     end for
+    tops = []
+    for each id in ["search", "home", "saved"]
+        if byTop[id] <> invalid then tops.push(byTop[id])
+    end for
+    middle = []
+    middle.append(libraries)
+    if liveEntry <> invalid then middle.push(liveEntry)
+    return {tops: tops, middle: middle}
+end function
+
+sub addDivider(y as integer)
+    line = m.list.createChild("Rectangle")
+    line.color = colours().separator
+    line.height = 1
+    line.width = 32
+    line.translation = [88, y]
+    m.dividers.push(line)
+end sub
+
+sub onEntries()
+    focusedId = ""
+    if m.open and m.focus >= 0 and m.focus < m.rows.count() then focusedId = m.rows[m.focus].id
+    m.list.removeChildrenIndex(m.list.getChildCount(), 0)
     m.rows = []
-    y = 158
-    for each entry in tops
-        row = makeRow(m.fixed, y, entry)
-        row.y = y
-        m.rows.push(row)
+    m.dividers = []
+    groups = orderRailEntries(m.top.entries)
+    y = 0
+    for each entry in groups.tops
+        m.rows.push(makeRow(m.list, y, entry))
         y = y + 72
     end for
-    m.listTop = y
-    m.listFirst = m.rows.count()
-    m.count = libraries.count()
-    room = 868 - y - 72 * bottoms.count()     ' between Home and Live TV
-    m.fits = m.count
-    used = m.count * 72
-    if used > room
-        ' a 28 px line of words at each end and half a row peeking in below the whole rows
-        m.fits = int((room - 28 * 2 - 36) / 72)
-        used = 28 * 2 + m.fits * 72 + 36
+    if groups.middle.count() > 0
+        if y > 0
+            addDivider(y + 8)
+            y = y + 17
+        end if
+        for each entry in groups.middle
+            m.rows.push(makeRow(m.list, y, entry))
+            y = y + 72
+        end for
     end if
-    for i = 0 to libraries.count() - 1
-        row = makeRow(m.list, i * 72, libraries[i])
-        row.y = -1
-        m.rows.push(row)
-    end for
-    m.window.translation = [0, m.listTop]
-    y = m.listTop + used
-    for each entry in bottoms
-        row = makeRow(m.fixed, y, entry)
-        row.y = y
-        m.rows.push(row)
-        y = y + 72
-    end for
-    row = makeRow(m.foot, 0, {id: "settings", icon: "settings", label: "Settings"})
-    row.y = 884
-    m.rows.push(row)
-    row = makeRow(m.foot, 72, {id: "profile", icon: "profile", label: ""})
-    row.y = 956
-    m.rows.push(row)
-    under = m.foot.createChild("Label")
+    if y > 0
+        addDivider(y + 8)
+        y = y + 17
+    end if
+    m.rows.push(makeRow(m.list, y, {id: "settings", icon: "settings", label: "Settings"}))
+    y = y + 72
+    profileRow = makeRow(m.list, y, {id: "profile", icon: "profile", label: ""})
+    profileRow.label.height = 46
+    profileRow.label.translation = [141, 4]
+    under = profileRow.node.createChild("Label")
     under.text = "Profile and server"
-    under.translation = [141, 118]
+    under.translation = [141, 44]
     setType(under, "micro", colours().textTertiary)
+    m.profileRow = profileRow
     m.profileUnder = under
-    row.label.height = 56
-    row.label.translation = [141, 2]
+    m.rows.push(profileRow)
+    y = y + 72
+    m.totalH = y
+    m.window.translation = [0, m.listTop]
     onProfile()
-    onCurrent()
+    if m.open and focusedId <> ""
+        for i = 0 to m.rows.count() - 1
+            if m.rows[i].id = focusedId then m.focus = i
+        end for
+        if m.focus >= m.rows.count() then m.focus = m.rows.count() - 1
+        paint()
+    else
+        onCurrent()
+    end if
 end sub
 
 sub onProfile()
-    if m.rows.count() = 0 then return
-    row = m.rows[m.rows.count() - 1]
+    if m.profileRow = invalid then return
+    row = m.profileRow
     name = m.top.profileName
     row.label.text = name
     row.node.getChild(1).visible = (name <> "")       ' no face until the profile is known
@@ -155,24 +180,45 @@ sub onCurrent()
     for i = 0 to m.rows.count() - 1
         if m.rows[i].id = m.top.current then m.focus = i
     end for
+    if m.focus >= m.rows.count() then m.focus = m.rows.count() - 1
+    if m.focus < 0 then m.focus = 0
     paint()
 end sub
 
 sub onActive()
     if not m.top.active then return
+    wasOpen = m.open
     m.open = true
     onCurrent()
-    for i = 0 to m.rows.count() - 1
-        if m.rows[i].id = m.top.enterOn then m.focus = i
-    end for
-    m.top.enterOn = ""
+    if m.top.enterOn <> ""
+        for i = 0 to m.rows.count() - 1
+            if m.rows[i].id = m.top.enterOn then m.focus = i
+        end for
+        m.top.enterOn = ""
+    end if
     m.top.setFocus(true)
+    if not wasOpen then animateOpen()
     paint()
 end sub
 
+sub animateOpen()
+    if m.panelSlide = invalid then return
+    m.panelSlide.control = "stop"
+    reduceMotion = (m.global <> invalid and m.global.looks <> invalid and m.global.looks.reduceMotion = true)
+    if reduceMotion
+        m.panel.translation = [0, 0]
+        m.dim.opacity = 0.5
+        return
+    end if
+    m.panelSlideTo.keyValue = [[-290, 0], [0, 0]]
+    m.dimFadeTo.keyValue = [0.0, 0.5]
+    m.panelSlide.control = "start"
+end sub
+
 sub close()
+    if m.panelSlide <> invalid then m.panelSlide.control = "stop"
     m.open = false
-    m.scroll = 0
+    m.scrollY = 0
     onCurrent()
 end sub
 
@@ -183,33 +229,72 @@ sub paint()
     m.panel.visible = m.open
     m.wordmark.visible = m.open
     m.mark.visible = not m.open
-    ' keep the library in focus inside those shown whole; closed, the window is the first one that
-    ' holds the current page's library, so it is the same on every page with the same current entry
-    if not m.open then m.scroll = 0
-    at = m.focus - m.listFirst
-    if at >= 0 and at < m.count
-        if at < m.scroll then m.scroll = at
-        if at > m.scroll + m.fits - 1 then m.scroll = at - m.fits + 1
+    if m.rows.count() = 0
+        m.plate.visible = false
+        m.ring.visible = false
+        m.moreAbove.visible = false
+        m.moreBelow.visible = false
+        m.fadeBottom.visible = false
+        return
     end if
-    if m.scroll > m.count - m.fits then m.scroll = m.count - m.fits
-    if m.scroll < 0 then m.scroll = 0
-    rest = m.count - m.scroll - m.fits
-    ' the "more" cue is the open rail's, beside the names: closed, a half-shown icon would read as a
-    ' dash, so the closed rail is whole icons only
-    m.lift = 0
-    if m.open and m.scroll > 0 then m.lift = 28
+    if m.focus < 0 then m.focus = 0
+    if m.focus >= m.rows.count() then m.focus = m.rows.count() - 1
+
+    ' Unified single-scroll viewport math: keep the focused row (or current row when closed) visible.
+    activeIdx = m.focus
+    if not m.open
+        m.scrollY = 0
+        for i = 0 to m.rows.count() - 1
+            if m.rows[i].id = m.top.current then activeIdx = i
+        end for
+    end if
+    overflow = (m.totalH > m.viewportH)
+    if not overflow
+        m.scrollY = 0
+        m.lift = 0
+        visibleH = m.viewportH
+        aboveCount = 0
+        belowCount = 0
+    else
+        ' Reserve room for top/bottom overflow cues and peek when open so nothing leaves the safe zone.
+        cue = 0
+        if m.open then cue = 28
+        reserveBottom = cue
+        if m.open then reserveBottom = cue + 36
+        visibleH = m.viewportH - cue - reserveBottom
+        row = m.rows[activeIdx]
+        if row.y < m.scrollY then m.scrollY = row.y
+        if row.y + row.h > m.scrollY + visibleH then m.scrollY = row.y + row.h - visibleH
+        maxScroll = m.totalH - visibleH
+        if maxScroll < 0 then maxScroll = 0
+        if m.scrollY > maxScroll then m.scrollY = maxScroll
+        if m.scrollY < 0 then m.scrollY = 0
+        aboveCount = 0
+        belowCount = 0
+        for each r in m.rows
+            if r.y + r.h <= m.scrollY then aboveCount = aboveCount + 1
+            if r.y >= m.scrollY + visibleH then belowCount = belowCount + 1
+        end for
+        m.lift = 0
+        if m.open and aboveCount > 0 then m.lift = cue
+    end if
+
     peek = 0
-    if m.open and rest > 0 then peek = 36
-    m.list.translation = [0, m.lift - 72 * m.scroll]
-    m.window.clippingRect = [0, m.lift, 440, m.fits * 72 + peek]
+    if m.open and belowCount > 0 then peek = 36
+    m.list.translation = [0, m.lift - m.scrollY]
+    m.window.clippingRect = [0, m.lift, 440, visibleH + peek]
     m.fadeBottom.visible = (peek > 0)
-    m.fadeBottom.translation = [0, m.listTop + m.lift + m.fits * 72]
-    m.moreAbove.visible = (m.open and m.scroll > 0)
-    m.moreAbove.text = m.scroll.toStr() + " more above"
+    m.fadeBottom.translation = [0, m.listTop + m.lift + visibleH]
+    m.moreAbove.visible = (m.open and aboveCount > 0)
+    m.moreAbove.text = aboveCount.toStr() + " more above"
     m.moreAbove.translation = [141, m.listTop]
-    m.moreBelow.visible = (m.open and rest > 0)
-    m.moreBelow.text = rest.toStr() + " more below"
-    m.moreBelow.translation = [141, m.listTop + m.lift + m.fits * 72 + peek]
+    m.moreBelow.visible = (m.open and belowCount > 0)
+    m.moreBelow.text = belowCount.toStr() + " more below"
+    m.moreBelow.translation = [141, m.listTop + m.lift + visibleH + peek]
+
+    for each line in m.dividers
+        if m.open then line.width = 280 else line.width = 32
+    end for
     for i = 0 to m.rows.count() - 1
         row = m.rows[i]
         isCurrent = (row.id = m.top.current)
@@ -225,8 +310,7 @@ sub paint()
     m.plate.visible = m.open
     m.ring.visible = m.open
     if m.open
-        y = m.rows[m.focus].y
-        if y < 0 then y = m.listTop + m.lift + 72 * (m.focus - m.listFirst - m.scroll)
+        y = m.listTop + m.lift + m.rows[m.focus].y - m.scrollY
         m.plate.translation = [60, y]
         m.ring.translation = [24, y - 36]
     end if

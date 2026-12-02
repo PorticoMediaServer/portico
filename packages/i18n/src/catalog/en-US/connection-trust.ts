@@ -20,11 +20,14 @@ export const connectionTrustMessages = {
   'connection.identity.forgetAction': 'Forget',
   // Before the code matches, {server} is the address AS TYPED (69f2d45 frames 2a/2b/5).
   // No name or other route is requested before matching; only the proof exchange is allowed.
-  'connection.identity.checkTitle': 'Check this is {server}',
+  'connection.identity.checkTitle': 'Confirm this is {server}',
   'connection.identity.checkBody': 'Ask its owner for the identity code in Settings › Remote access.',
   'connection.identity.codeLabel': 'Identity code',
   'connection.identity.checkHome': 'Or connect once at home instead.',
   'connection.identity.codeWrong': 'That code doesn’t match this server, so nothing was sent. Check it with its owner.',
   'connection.certificate.unsupported': 'If this server uses its own certificate: this TV accepts only certificates from a public authority. Use the server’s http:// address on your home network, or turn on its secure connection.',
   'connection.plainHttp.appleRemote': 'On Apple devices, plain HTTP works only on your home network. Use this server’s https:// address.',
+  'connection.route.verifying': 'Verifying server connection…',
+  'connection.route.networkChanged': 'Network changed. Verifying server before reconnecting…',
+  'connection.route.finding': 'Finding a secure connection…',
 } as const;

@@ -190,5 +190,5 @@ test('a command refused with 403 (someone else\'s recording) is said on its row,
   assert.equal(after.accessDenied, false);
   assert.equal(after.page?.recordings.length, 2, 'the list stays');
   assert.equal(after.commandRecordingId, 'u2');
-  assert.equal(after.commandError, 'Only the person who booked this, the owner or an administrator can change it.');
+  assert.equal(after.commandError, 'Only the person who scheduled this, the owner, or an administrator can change it.');
 });

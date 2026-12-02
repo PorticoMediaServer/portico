@@ -1,4 +1,5 @@
 import {serverPath} from './query/server-api.ts';
+import {serviceText} from './presentation/service-text.ts';
 import {candidateAllowed,DEFAULT_CONNECTION_POLICY,derivedLocalOrigin,insecureNeedsLocalConfirmation,type CandidateSource,type ConnectionPolicy} from './connection-policy.ts';
 import {addressClass,hostAddress,isLocalHost,parseCIDR,type ServerNetworkPolicy} from './network-locality.ts';
 import {RouteError,SECURE_CONNECTION_REQUIRED,probeRoute,routeJSON,routeOrigin,routeBytes,observedRouteTLSLeaf,privateRouteHost,sameServerPin,webRouteCrypto,type RouteCrypto,type RouteCandidate,type RouteProof,type ServerPin,type VerifiedRoutes} from './route-identity.ts';
@@ -143,7 +144,7 @@ export class RouteConnection {
   this.options=options;this.pin=options.pin;this.logicalOrigin=routeOrigin(options.logicalOrigin);
   this.memory=options.memory??{paired:[]};for(const doc of [this.memory.current,this.memory.previous])if(doc&&!sameServerPin(doc.document,this.pin))throw new RouteError('identity_mismatch','Remembered routes belong to a different server.');
   if(this.memory.paired.length>8)throw new RouteError('invalid_routes','Too many remembered addresses.');this.memory={...this.memory,paired:this.memory.paired.map(routeOrigin)};
-  this.state=Object.freeze({phase:'idle',origin:null,revision:0,network:'launch',message:'Verifying the server connection.',discovery:options.discover?'unknown':'unsupported'});
+  this.state=Object.freeze({phase:'idle',origin:null,revision:0,network:'launch',message:serviceText('connection.route.verifying'),discovery:options.discover?'unknown':'unsupported'});
  }
  getSnapshot=():RouteSnapshot=>this.state;
  getMemory=():RouteMemory=>this.memory;
@@ -263,12 +264,12 @@ export class RouteConnection {
   this.retry=setTimeout(()=>{this.retry=undefined;void this.resolve().catch(()=>{});},delay);
  }
  networkChanged(network:string){if(this.disposed||network===this.state.network)return;this.rejected.clear();this.invalidate(network);void this.resolve().catch(()=>{});}
- private invalidate(network=this.state.network){this.promotion?.abort();this.promotion=undefined;this.serial++;this.run?.controller.abort();this.run=undefined;if(this.retry)clearTimeout(this.retry);this.retry=undefined;this.publish({phase:'probing',errorCode:undefined,origin:null,network,message:'The network changed. Verifying the same server before reconnecting.'});}
+ private invalidate(network=this.state.network){this.promotion?.abort();this.promotion=undefined;this.serial++;this.run?.controller.abort();this.run=undefined;if(this.retry)clearTimeout(this.retry);this.retry=undefined;this.publish({phase:'probing',errorCode:undefined,origin:null,network,message:serviceText('connection.route.networkChanged')});}
  recover(signal?:AbortSignal):Promise<string>{if(!this.run)this.invalidate();return this.resolve(signal);}
  async resolve(signal?:AbortSignal):Promise<string>{
   if(this.disposed)throw new RouteError('cancelled','This server connection is closed.');if(signal?.aborted)throw new RouteError('cancelled','Connection request cancelled.');
   if(this.state.phase==='ready'&&this.state.origin)return this.state.origin;
-  if(!this.run){const generation=++this.serial,controller=new AbortController();this.publish({phase:'probing',errorCode:undefined,origin:null,message:'Finding a verified connection to your server.'});
+  if(!this.run){const generation=++this.serial,controller=new AbortController();this.publish({phase:'probing',errorCode:undefined,origin:null,message:serviceText('connection.route.finding')});
    const promise=this.race(controller.signal).then(async origin=>{if(this.disposed||generation!==this.serial)throw new RouteError('cancelled','A newer connection check replaced this one.');this.recent.add(origin);while(this.recent.size>8)this.recent.delete(this.recent.values().next().value!);this.memory={...this.memory,lastGood:origin};this.save();this.attempts=0;const confirmed=this.confirmedLocal===origin;this.confirmedLocal=undefined;this.factsAt=0;this.publish({phase:'ready',errorCode:undefined,origin,remote:undefined,message:''});this.refreshFacts(origin,confirmed?false:undefined);return origin;}).catch(error=>{if(!this.disposed&&generation===this.serial){const code=routeFailureCode(error),mismatch=code==='identity_mismatch',unconfirmed=certificateFailure(code);this.publish({phase:mismatch?'identity_mismatch':unconfirmed?'unconfirmed':'offline',errorCode:code,origin:null,message:mismatch?'An address answered with a different server identity. No credentials were sent.':failureMessage});this.scheduleRecovery();}throw error;}).finally(()=>{controller.abort();if(this.run?.controller===controller)this.run=undefined;});this.run={controller,promise};
   }
   if(!signal)return this.run.promise;

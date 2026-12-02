@@ -170,30 +170,6 @@
         }
       }
     },
-    "home.row.moodForYou" : {
-      "comment" : "home.row.moodForYou. Generated from packages/i18n; do not edit.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "{mood} picks for you"
-          }
-        },
-        "en-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "{mood} picks for you"
-          }
-        },
-        "en-GB" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "{mood} picks for you"
-          }
-        }
-      }
-    },
     "home.row.moreByAuthor" : {
       "comment" : "home.row.moreByAuthor. Generated from packages/i18n; do not edit.",
       "extractionState" : "manual",
@@ -554,26 +530,26 @@
         }
       }
     },
-    "home.row.themeForYou" : {
-      "comment" : "home.row.themeForYou. Generated from packages/i18n; do not edit.",
+    "home.row.tagForYou" : {
+      "comment" : "home.row.tagForYou. Generated from packages/i18n; do not edit.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{theme} for you"
+            "value" : "{label} for you"
           }
         },
         "en-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{theme} for you"
+            "value" : "{label} for you"
           }
         },
         "en-GB" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{theme} for you"
+            "value" : "{label} for you"
           }
         }
       }
@@ -890,6 +866,30 @@
         }
       }
     },
+    "next.home.continueListening" : {
+      "comment" : "next.home.continueListening. Generated from packages/i18n; do not edit.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue Listening"
+          }
+        },
+        "en-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue Listening"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue Listening"
+          }
+        }
+      }
+    },
     "next.home.continueWatching" : {
       "comment" : "next.home.continueWatching. Generated from packages/i18n; do not edit.",
       "extractionState" : "manual",
@@ -921,19 +921,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose which rows appear on Home, and in what order. This is only for this profile."
+            "value" : "Choose which rows appear on Home and their order. Changes apply to this profile only."
           }
         },
         "en-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose which rows appear on Home, and in what order. This is only for this profile."
+            "value" : "Choose which rows appear on Home and their order. Changes apply to this profile only."
           }
         },
         "en-GB" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose which rows appear on Home, and in what order. This is only for this profile."
+            "value" : "Choose which rows appear on Home and their order. Changes apply to this profile only."
           }
         }
       }
@@ -958,6 +958,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Edit selected titles"
+          }
+        }
+      }
+    },
+    "next.home.emptyBody" : {
+      "comment" : "next.home.emptyBody. Generated from packages/i18n; do not edit.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Titles from your libraries will appear here."
+          }
+        },
+        "en-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Titles from your libraries will appear here."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Titles from your libraries will appear here."
+          }
+        }
+      }
+    },
+    "next.home.emptyTitle" : {
+      "comment" : "next.home.emptyTitle. Generated from packages/i18n; do not edit.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing to watch yet"
+          }
+        },
+        "en-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing to watch yet"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing to watch yet"
           }
         }
       }
@@ -1137,19 +1185,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The list of rows didn’t arrive. Try again."
+            "value" : "Couldn’t load your Home rows. Try again."
           }
         },
         "en-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The list of rows didn’t arrive. Try again."
+            "value" : "Couldn’t load your Home rows. Try again."
           }
         },
         "en-GB" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The list of rows didn’t arrive. Try again."
+            "value" : "Couldn’t load your Home rows. Try again."
           }
         }
       }
@@ -1274,26 +1322,26 @@
         }
       }
     },
-    "next.home.listenNext" : {
-      "comment" : "next.home.listenNext. Generated from packages/i18n; do not edit.",
+    "next.home.librariesUnavailable" : {
+      "comment" : "next.home.librariesUnavailable. Generated from packages/i18n; do not edit.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Listen next"
+            "value" : "Your libraries didn’t load. Portico will keep trying."
           }
         },
         "en-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Listen next"
+            "value" : "Your libraries didn’t load. Portico will keep trying."
           }
         },
         "en-GB" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Listen next"
+            "value" : "Your libraries didn’t load. Portico will keep trying."
           }
         }
       }
@@ -1318,30 +1366,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "More for {title}"
-          }
-        }
-      }
-    },
-    "next.home.mostWatched" : {
-      "comment" : "next.home.mostWatched. Generated from packages/i18n; do not edit.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Most watched on this server"
-          }
-        },
-        "en-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Most watched on this server"
-          }
-        },
-        "en-GB" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Most watched on this server"
           }
         }
       }
@@ -1634,26 +1658,26 @@
         }
       }
     },
-    "next.home.playEpisode" : {
-      "comment" : "next.home.playEpisode. Generated from packages/i18n; do not edit.",
+    "next.home.popularOnServer" : {
+      "comment" : "next.home.popularOnServer. Generated from packages/i18n; do not edit.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Play S{season} E{episode}"
+            "value" : "Popular on this server"
           }
         },
         "en-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Play S{season} E{episode}"
+            "value" : "Popular on this server"
           }
         },
         "en-GB" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Play S{season} E{episode}"
+            "value" : "Popular on this server"
           }
         }
       }
@@ -1802,6 +1826,30 @@
         }
       }
     },
+    "next.home.removedFromContinue" : {
+      "comment" : "next.home.removedFromContinue. Generated from packages/i18n; do not edit.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removed “{title}” from Continue Watching."
+          }
+        },
+        "en-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removed “{title}” from Continue Watching."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removed “{title}” from Continue Watching."
+          }
+        }
+      }
+    },
     "next.home.resume" : {
       "comment" : "next.home.resume. Generated from packages/i18n; do not edit.",
       "extractionState" : "manual",
@@ -1822,30 +1870,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Resume"
-          }
-        }
-      }
-    },
-    "next.home.resumeEpisode" : {
-      "comment" : "next.home.resumeEpisode. Generated from packages/i18n; do not edit.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Resume S{season} E{episode}"
-          }
-        },
-        "en-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Resume S{season} E{episode}"
-          }
-        },
-        "en-GB" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Resume S{season} E{episode}"
           }
         }
       }
@@ -2378,6 +2402,126 @@
         }
       }
     },
+    "next.home.whyFacet" : {
+      "comment" : "next.home.whyFacet. Generated from packages/i18n; do not edit.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Because you often watch {label}."
+          }
+        },
+        "en-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Because you often watch {label}."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Because you often watch {label}."
+          }
+        }
+      }
+    },
+    "next.home.whyFacetTitles" : {
+      "comment" : "next.home.whyFacetTitles. Generated from packages/i18n; do not edit.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Because you often watch {label}, like {titles}."
+          }
+        },
+        "en-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Because you often watch {label}, like {titles}."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Because you often watch {label}, like {titles}."
+          }
+        }
+      }
+    },
+    "next.home.whyLikes" : {
+      "comment" : "next.home.whyLikes. Generated from packages/i18n; do not edit.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Based on what you like."
+          }
+        },
+        "en-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Based on what you like."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Based on what you like."
+          }
+        }
+      }
+    },
+    "next.home.whyNext" : {
+      "comment" : "next.home.whyNext. Generated from packages/i18n; do not edit.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next after what you’ve finished."
+          }
+        },
+        "en-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next after what you’ve finished."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next after what you’ve finished."
+          }
+        }
+      }
+    },
+    "next.home.whyPersonTitles" : {
+      "comment" : "next.home.whyPersonTitles. Generated from packages/i18n; do not edit.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Because you’ve watched {titles} with {name}."
+          }
+        },
+        "en-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Because you’ve watched {titles} with {name}."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Because you’ve watched {titles} with {name}."
+          }
+        }
+      }
+    },
     "next.home.whyPopular" : {
       "comment" : "next.home.whyPopular. Generated from packages/i18n; do not edit.",
       "extractionState" : "manual",
@@ -2446,6 +2590,30 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Because you’ve been watching {titles}. Titles you’ve finished are left out."
+          }
+        }
+      }
+    },
+    "next.home.whyRediscover" : {
+      "comment" : "next.home.whyRediscover. Generated from packages/i18n; do not edit.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favorites you haven’t watched in a while."
+          }
+        },
+        "en-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favourites you haven’t watched in a while."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favourites you haven’t watched in a while."
           }
         }
       }

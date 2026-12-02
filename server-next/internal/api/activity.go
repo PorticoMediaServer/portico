@@ -168,6 +168,9 @@ func (s *Server) nowPlaying(r *http.Request, _ None) (Page[NowPlaying], error) {
 		if title, ok := titles[v.Item.ID]; ok {
 			item.ItemID, item.Title, item.DurationMs = v.Item.PublicID, title, v.Item.DurationMS
 			item.Image = imageAddress(pictures[v.Item.ID])
+			if item.Image == "" {
+				item.Image = s.fallbackForKind(v.Item.Kind, v.Item.PublicID)
+			}
 			if v.Item.Kind == db.KindEpisode && v.Item.Root != nil {
 				item.ShowID, item.ShowTitle = v.Item.Root.PublicID, v.Item.Root.Title
 				if v.Item.Parent != nil && v.Item.Parent.Kind == db.KindSeason {

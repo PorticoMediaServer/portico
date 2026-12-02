@@ -32,7 +32,7 @@ export function AccessTokensPanel(props: AccessTokensProps) {
       onPress={() => model.pickToken(token)}/>)}</SettingsGroup> : null}
     {page?.nextCursor && <Button testID="access-token-more" size="compact" variant="glass" disabled={busy} onPress={model.more}>{t('action.showMore')}</Button>}
   </> : view === 'create' ? <>
-    <TextField testID="access-token-name" label={t('builder.name')} description={t('api.tokens.nameHelp')}
+    <TextField testID="access-token-name" label={t('builder.name')}
       value={name} onChangeText={model.setName} maxLength={80} editable={!busy}/>
     {apiScopes.filter(scope => !options || options.scopes.includes(scope)).map(scopeRow)}
     <Select testID="access-token-expiry" label={t('api.credential.expiryLabel')} value={String(days)} disabled={busy}

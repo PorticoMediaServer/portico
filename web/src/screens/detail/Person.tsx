@@ -3,7 +3,6 @@ import {useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExter
 import {personSectionLabel, type PersonPage, type PersonCredit} from '@core/people.ts';
 import type {ContentEntry} from '@core/library-content.ts';
 import {Chip} from '../../kit/controls';
-import {Icon} from '../../kit/Icon';
 import {PersonCircle, nameInitials} from '../../kit/artwork';
 import {TitleFrame} from '../../kit/frames';
 import {PosterCard, SquareCard} from '../../kit/cards';
@@ -62,7 +61,6 @@ export function PersonScreen({binding, personId}: PersonScreenProps) {
       : page.groups.some(group => group.kind && group.total > 0) && snapshot.role === 'all'
         ? <div className={styles.groups} data-person-groups>{page.groups.filter(group => group.kind && group.total > 0).map(group => <PersonCredits key={group.id} binding={binding} page={page} kind={group.kind} total={group.total} heading={t(personSectionLabel(group.kind))} phone={false} />)}</div>
         : titles > 0 && <div className={styles.credits} data-person-credits><PersonCredits binding={binding} page={page} total={titles} heading={t('web.person.credits')} phone={false} /></div>}
-    {!phone && titles > 0 && <p className={styles.note} data-person-note><Icon name="i-info" size={18} />{t('web.person.serverNote')}</p>}
     </div>
   </TitleFrame></div>;
 }

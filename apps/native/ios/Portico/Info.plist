@@ -78,7 +78,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Scan a QR code you choose. Camera images stay on this device.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Portico looks for servers, TVs and Google Cast devices on your network. Without it, addresses and TV codes still work.</string>
+	<string>Portico searches for servers, TVs, and Google Cast devices on your network. Without this, server addresses and TV codes still work.</string>
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>tv.getportico.app.title</string>

@@ -142,12 +142,12 @@ func (s *Server) searchRoutes() {
 				group.Total = &g.Total
 			}
 			for _, item := range g.Items {
-				shape := itemShape(item)
+				shape := s.itemShape(item)
 				shape.Parent, shape.Root = refShape(found.Above, item.ParentPublicID), refShape(found.Above, item.RootPublicID)
 				group.Items = append(group.Items, shape)
 			}
 			for _, p := range g.People {
-				group.People = append(group.People, Person{ID: p.PublicID, Name: p.Name, Images: imageMap(p.Images)})
+				group.People = append(group.People, Person{ID: p.PublicID, Name: p.Name, Images: s.personImages(p.PublicID, p.Images)})
 			}
 			out.Groups[n] = group
 		}

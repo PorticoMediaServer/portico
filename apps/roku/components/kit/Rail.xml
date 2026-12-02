@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The side rail: icons when closed, an opaque panel with names when open (focus is in it). -->
+<!-- The side rail: icons when closed, an opaque panel with names when open (focus is in it).
+     One unified single-scroll list (UX-4): Search, Home, Saved; Libraries + Live TV; Settings, Profile. -->
 <component name="Rail" extends="Group">
   <interface>
-    <!-- The destinations between the mark and Settings: [{id, icon, label}]. -->
+    <!-- The destinations above Settings and Profile: [{id, icon, label}]. -->
     <field id="entries" type="array" onChange="onEntries"/>
     <field id="current" type="string" onChange="onCurrent"/>
     <field id="profileName" type="string" onChange="onProfile"/>
@@ -29,15 +30,16 @@
     <Poster id="wordmark" uri="pkg:/images/wordmark.png" width="149" height="34" translation="[88,61]" visible="false"/>
     <Poster id="plate" uri="pkg:/images/round-14.9.png" width="344" height="72" visible="false"/>
     <Poster id="ring" uri="pkg:/images/focus-14.9.png" width="416" height="144" visible="false"/>
-    <Group id="fixed"/>
-    <Group id="window" translation="[0,302]">
+    <Group id="window" translation="[0,148]">
       <Group id="list"/>
     </Group>
-    <!-- more libraries above or below (the season list's cue): the next row peeks in half faded,
-         and the words say how many -->
+    <!-- More items above or below when the unified list overflows the viewport. -->
     <Poster id="fadeBottom" uri="pkg:/images/fade-white-down.png" width="440" height="36" visible="false"/>
     <Label id="moreAbove" height="28" vertAlign="center" visible="false"/>
     <Label id="moreBelow" height="28" vertAlign="center" visible="false"/>
-    <Group id="foot" translation="[0,884]"/>
+    <Animation id="panelSlide" duration="0.18" easeFunction="outCubic">
+      <Vector2DFieldInterpolator id="panelSlideTo" key="[0.0, 1.0]" fieldToInterp="panel.translation"/>
+      <FloatFieldInterpolator id="dimFadeTo" key="[0.0, 1.0]" fieldToInterp="dim.opacity"/>
+    </Animation>
   </children>
 </component>

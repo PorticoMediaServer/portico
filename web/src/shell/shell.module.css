@@ -69,8 +69,14 @@
 .navigation { position: relative; z-index: var(--layer-navigation); }
 .topnav, .rail { view-transition-name: nav; }
 .tabbar { view-transition-name: nav-tabs; }
-.topnav { position: fixed; z-index: var(--layer-navigation); inset: 0 0 auto; height: 76px; display: flex; align-items: center; gap: 40px; padding: 0 var(--shell-gutter); background: linear-gradient(180deg, color-mix(in srgb, var(--color-ink) 78%, transparent), transparent); }
-.topnav[data-solid='true'] { background: color-mix(in srgb, var(--color-ink) 88%, transparent); -webkit-backdrop-filter: blur(22px) saturate(1.2); backdrop-filter: blur(22px) saturate(1.2); box-shadow: 0 1px 0 color-mix(in srgb, var(--color-text) 8%, transparent); }
+.topnav { position: fixed; z-index: var(--layer-navigation); inset: 0 0 auto; height: 76px; display: flex; align-items: center; gap: 40px; padding: 0 var(--shell-gutter); background: transparent; transition: background 220ms var(--ease-out), box-shadow 220ms var(--ease-out); }
+.topnav::before { content: ''; position: absolute; z-index: -1; inset: 0 0 auto; height: 128px; pointer-events: none;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--color-ink) 90%, transparent) 0%, color-mix(in srgb, var(--color-ink) 62%, transparent) 38%, color-mix(in srgb, var(--color-ink) 22%, transparent) 72%, transparent 100%);
+  transition: opacity 220ms var(--ease-out); }
+.topnav[data-solid='true']::before { opacity: 0; }
+.topnav[data-solid='true'] { background: color-mix(in srgb, var(--color-ink) 88%, transparent); -webkit-backdrop-filter: blur(24px) saturate(1.25); backdrop-filter: blur(24px) saturate(1.25); box-shadow: 0 1px 0 color-mix(in srgb, var(--color-text) 6%, transparent); }
+.topnav:not([data-solid='true']) .destinations a, .topnav:not([data-solid='true']) .more { text-shadow: 0 1px 12px color-mix(in srgb, var(--color-ink) 85%, transparent); }
+.topnav:not([data-solid='true']) .brand { filter: drop-shadow(0 1px 10px color-mix(in srgb, var(--color-ink) 78%, transparent)); }
 .topnav .avatar[data-current] { box-shadow: 0 0 0 2px var(--color-ink), 0 0 0 4px var(--color-accent); }
 /* Only the installed native host supplies these OS/fullscreen facts. Shared media siblings inherit the clearances. */
 :global(:root:has([data-window-os='macos'][data-window-fullscreen='false'])) { --window-chrome-left-clearance: 104px; }
@@ -86,22 +92,21 @@
 .phoneHeader .brand img { height: calc(16px * var(--spec-navigation-web-wordmark-scale)); }
 .destinations { position: relative; display: flex; flex: 1; gap: 26px; list-style: none; margin: 0; padding: 0; min-width: 0; align-items: center; }
 .destinations > li { flex: none; }
-.destinations a, .more, .destinationMeasure { position: relative; transition: color 160ms var(--ease-out); color: var(--color-text-secondary); font-size: var(--type-nav-size); font-weight: var(--type-nav-weight); line-height: var(--type-nav-line); text-decoration: none; padding: 6px 0; white-space: nowrap; display: flex; align-items: center; gap: 4px; }
+.destinations a, .more, .destinationMeasure { position: relative; transition: color 180ms var(--ease-out); color: color-mix(in srgb, var(--color-white) 58%, transparent); font-size: var(--type-nav-size); font-weight: var(--type-micro-weight); line-height: var(--type-nav-line); text-decoration: none; padding: 6px 0; white-space: nowrap; display: flex; align-items: center; gap: 4px; }
 .destinationMeasurements { position: fixed; inset: 0 auto auto 0; width: 0; height: 0; overflow: hidden; visibility: hidden; display: flex; pointer-events: none; }
 .destinationMeasure { flex: none; }
 .more { border: 0; background: none; cursor: pointer; }
 .underlineAnchor { display: contents; }
-.navUnderline { position: absolute; z-index: 1; height: 2px; border-radius: 2px; background: var(--color-accent); pointer-events: none; opacity: 0; transform-origin: left center; }
+.navUnderline { display: none; }
 .libraryMenu [data-menu-item] { height: auto; min-height: 38px; padding-block: 9px; }
 .libraryMenu [data-menu-item] > span { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
-.destinations a:hover, .more:hover, .destinations [aria-current='page'], .more[data-active='true'] { color: var(--color-text); }
-/* The current section is underlined in the accent (mock kit .nav a.on::after: 2px, 2px under the words). */
-.destinations [aria-current='page']::after, .more[data-active='true']::after { content: ''; position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; border-radius: 2px; background: var(--color-accent); pointer-events: none; }
+.destinations a:hover, .more:hover { color: color-mix(in srgb, var(--color-white) 90%, transparent); }
+.destinations [aria-current='page'], .more[data-active='true'] { color: var(--color-white); font-weight: var(--type-nav-weight); }
 .tools { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
-.icon { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--color-text-secondary); position: relative; text-decoration: none;
+.icon { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: color-mix(in srgb, var(--color-white) 76%, transparent); position: relative; text-decoration: none; transition: color 160ms var(--ease-out), background 160ms var(--ease-out);
   /* The bell is a button among links: it takes no browser border or fill. */ border: 0; padding: 0; background: none; font: inherit; cursor: pointer; }
-.icon:hover, .icon[aria-current='page'], .icon[aria-expanded='true'] { color: var(--color-text); background: color-mix(in srgb, var(--color-text) 10%, transparent); }
-.icon[aria-current='page']::after { content: ''; position: absolute; width: 16px; height: 2px; bottom: -3px; left: 12px; border-radius: 2px; background: var(--color-accent); }
+.icon:hover, .icon[aria-current='page'], .icon[aria-expanded='true'] { color: var(--color-white); background: color-mix(in srgb, var(--color-white) 12%, transparent); }
+.topnav:not([data-solid='true']) .tools .icon { filter: drop-shadow(0 1px 8px color-mix(in srgb, var(--color-ink) 85%, transparent)); }
 .dot { position: absolute; top: 9px; right: 10px; width: 7px; height: 7px; border-radius: 50%; background: var(--color-accent-strong); box-shadow: 0 0 0 2px var(--color-ink); }
 .avatar { position: relative; background: none; border: 0; padding: 0; border-radius: 50%; margin-left: 8px; cursor: pointer; }
 .phoneHeader { position: absolute; z-index: var(--layer-hero-navigation); inset: 0 0 auto; height: 56px; padding: 0 16px 0 20px; display: flex; align-items: center; justify-content: space-between; background: linear-gradient(180deg, color-mix(in srgb, var(--color-ink) 72%, transparent), transparent); }

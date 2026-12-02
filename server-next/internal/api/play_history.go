@@ -107,6 +107,9 @@ func (s *Server) playHistoryRoutes() {
 				LibraryID: p.LibraryID, LibraryName: p.LibraryName, ItemID: p.ItemID, Kind: p.Kind.String(), Title: p.Title,
 				Subtitle: p.Subtitle, WatchedMs: p.WatchedMS, Away: p.Away, Delivery: p.Delivery.String(), Withheld: p.Withheld}
 			entry.Image = imageAddress(pictures[p.ItemRow])
+			if entry.Image == "" && !p.Withheld && p.ItemID != "" {
+				entry.Image = s.fallbackForKind(p.Kind, p.ItemID)
+			}
 			if !strings.EqualFold(p.ProfileName, p.AccountName) {
 				entry.Profile = p.ProfileName
 			}

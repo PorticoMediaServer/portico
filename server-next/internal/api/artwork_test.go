@@ -44,9 +44,10 @@ func TestArtwork(t *testing.T) {
 	sh.do("GET", "/v1/items?kind=movie&library="+sh.library, nil, &films, 200)
 	heat := films.Items[0].ID
 	// The lookup gives the film its details at once and only records its pictures: the picture
-	// pass fetches them after, so details never wait for pictures.
-	if item := sh.detail(heat); item.Title != "Heat" || len(item.Images) != 0 {
-		t.Fatalf("straight after the lookup: %q with pictures %v; want its details and no pictures yet", item.Title, item.Images)
+	// pass fetches them after, so details never wait for pictures. Before the pass, the poster
+	// is the server's editorial fallback and backdrop/logo are absent.
+	if item := sh.detail(heat); item.Title != "Heat" || len(item.Images) != 1 || !sh.s.isFallbackAddress(item.Images["poster"]) {
+		t.Fatalf("straight after the lookup: %q with pictures %v; want its details and only a fallback poster", item.Title, item.Images)
 	}
 	library, err := sh.s.db.LibraryID(context.Background(), sh.library)
 	if err != nil {
@@ -56,7 +57,7 @@ func TestArtwork(t *testing.T) {
 		t.Fatalf("the picture pass stored %d: %v; want the poster, backdrop and logo", stored, err)
 	}
 	item := sh.detail(heat)
-	if item.Images["poster"] == "" || item.Images["backdrop"] == "" || item.Images["logo"] == "" {
+	if item.Images["poster"] == "" || sh.s.isFallbackAddress(item.Images["poster"]) || item.Images["backdrop"] == "" || item.Images["logo"] == "" {
 		t.Fatalf("a matched film's pictures after the pass: %v", item.Images)
 	}
 	if w := call(t, sh.s, "GET", item.Images["poster"], "", nil, nil); w.Code != 200 || w.Header().Get("Content-Type") != "image/png" {
@@ -214,8 +215,8 @@ func TestPicturesFillInAfterTheDetails(t *testing.T) {
 	var films ItemPage
 	sh.do("GET", "/v1/items?kind=movie&library="+sh.library, nil, &films, 200)
 	heat := films.Items[0].ID
-	if item := sh.detail(heat); item.Title != "Heat" || len(item.Images) != 0 {
-		t.Fatalf("after the lookup: %q with pictures %v; want details and no pictures yet", item.Title, item.Images)
+	if item := sh.detail(heat); item.Title != "Heat" || len(item.Images) != 1 || !sh.s.isFallbackAddress(item.Images["poster"]) {
+		t.Fatalf("after the lookup: %q with pictures %v; want details and only a fallback poster yet", item.Title, item.Images)
 	}
 	if job := sh.startJob(JobStart{Kind: "refresh_library", Target: JobTarget{Library: sh.library}}); job.State != "done" {
 		t.Fatalf("refresh: %+v", job)
@@ -224,12 +225,12 @@ func TestPicturesFillInAfterTheDetails(t *testing.T) {
 	// not the first, before reading them.
 	var item Item
 	for range 500 {
-		if item = sh.detail(heat); item.Images["poster"] != "" && item.Images["backdrop"] != "" && item.Images["logo"] != "" {
+		if item = sh.detail(heat); item.Images["poster"] != "" && !sh.s.isFallbackAddress(item.Images["poster"]) && item.Images["backdrop"] != "" && item.Images["logo"] != "" {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if item.Images["poster"] == "" || item.Images["backdrop"] == "" || item.Images["logo"] == "" {
+	if item.Images["poster"] == "" || sh.s.isFallbackAddress(item.Images["poster"]) || item.Images["backdrop"] == "" || item.Images["logo"] == "" {
 		t.Fatalf("the picture pass did not fill in the film's pictures: %v", item.Images)
 	}
 }

@@ -72,7 +72,7 @@ function TogetherLobby({lobby, controller, ports, runtime}: TogetherProps & {lob
       <TogetherTVForm region={{id: fieldsRegion, entry: sheet === 'join' ? 'code' : 'name', edges: typing ? {right: keyboard} : undefined}} fields={<>
         <TogetherTVField ref={lobby.firstTVField} focusId={sheet === 'join' ? 'code' : 'name'} testID={sheet === 'join' ? 'together-code' : 'together-name'}
           label={t(sheet === 'join' ? 'web.together.hostCode' : 'profile.name')} value={sheet === 'join' ? code : name} onPress={() => type(sheet === 'join' ? 'code' : 'name')}/>
-        <TogetherTVField focusId="who" testID="together-display-name" label={t('web.together.yourName')} description={t('web.together.shownToOthers')} value={who} onPress={() => type('who')}/>
+        <TogetherTVField focusId="who" testID="together-display-name" label={t('web.together.yourName')} value={who} onPress={() => type('who')}/>
         {sheet === 'start' && <TogetherTVChoice label={t('web.together.whoControls')}>
           <Segmented testID="together-authority" accessibilityLabel={t('web.together.whoControls')} value={authority} onValueChange={value => {if (viewCurrent(form)) setAuthority(value as GroupControl);}}
             items={(['host', 'everyone'] as const).map(value => ({value, label: t(value === 'host' ? 'web.together.onlyMe' : 'web.together.everyone')}))}

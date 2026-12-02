@@ -35,7 +35,7 @@ function FileContent() {
     <View style={{flexDirection: 'row', gap: 8, flexWrap: 'wrap'}}>{file.version.name.map(part => <Text key={part.id} style={[theme.type.bodyStrong, {color: theme.colors.text}]}>{part.text}</Text>)}</View>
     {file.rows.map(row => <View key={row.id} style={{flexDirection: 'row', gap: 10, marginTop: 6}}><Text style={[theme.type.caption, {color: theme.colors.textTertiary, width: theme.isTV ? 160 : 76}]}>{row.label}</Text><View style={{flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 8}}>{row.parts.map(part => <Text key={part.id} style={[theme.type.captionStrong, {color: theme.colors.text}]}>{part.text}</Text>)}</View></View>)}
     {([{label: t('next.kit.audio'), tracks: file.audio}, {label: t('next.kit.subtitles'), tracks: file.subtitles}]).map(group => group.tracks.length > 0 && <View key={group.label} style={{flexDirection: 'row', gap: 10, marginTop: 6}}><Text style={[theme.type.caption, {color: theme.colors.textTertiary, width: theme.isTV ? 160 : 76}]}>{group.label}</Text><View style={{flex: 1, gap: 4}}>{group.tracks.map(track => <View key={track.id} style={{flexDirection: 'row', flexWrap: 'wrap', gap: 8}}>{[track.name, ...track.detail, ...track.technical].map(part => <Text key={part.id} style={[theme.type.captionStrong, {color: theme.colors.text}]}>{part.text}</Text>)}</View>)}</View></View>)}
-  </View>)}<Text style={[theme.type.caption, {color: theme.colors.textTertiary}]}>{t('next.overlays.native.fileInfoNote')}</Text></View>;
+  </View>)}</View>;
 }
 function MenuCase({owner = false}: {owner?: boolean}) {
   const theme = useTheme();

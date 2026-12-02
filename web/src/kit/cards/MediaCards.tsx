@@ -29,7 +29,7 @@ export function PosterCard({titleLines, progressPlacement = 'edge', ...props}: M
 
 export function WideCard(props: MediaCardProps) {
   const artworkRef = useRef<HTMLSpanElement>(null);
-  return <CardFrame {...props} artworkRef={artworkRef} kind="wide"><span ref={artworkRef} className={styles.art}><CardArtwork {...props} /><span className={styles.wideCopy}><span className={styles.wideTitle}>{props.model.title}</span><Facts parts={props.model.caption} className={styles.wideSubtitle} /><Progress value={props.model.progress} /></span></span><Facts parts={props.model.detail} className={styles.wideDetail} /></CardFrame>;
+  return <CardFrame {...props} artworkRef={artworkRef} kind="wide"><span ref={artworkRef} className={styles.art}><CardArtwork {...props} /><span className={styles.wideCopy}><span className={styles.wideTitle}>{props.model.title}</span><span className={styles.wideMeta}><Facts parts={props.model.caption} className={styles.wideSubtitle} /><Facts parts={props.model.detail} className={styles.wideDetail} /></span></span><Progress value={props.model.progress} edge className={styles.wideProgress} /></span></CardFrame>;
 }
 
 export function SquareCard({variant = 'music', progressPlacement = 'edge', ...props}: MediaCardProps & {variant?: 'music' | 'audiobook'; progressPlacement?: 'edge' | 'below' | 'inset'}) {

@@ -152,7 +152,7 @@ export function AccountSecurity({account, reload}: {account: Account; reload: ()
   return <>
     {notice && !task ? <ServicesNotice tone="success">{notice}</ServicesNotice> : null}
     <ServicesGroup title={t('next.account.security.signingIn')}>
-      <ServicesWorkspaceRow title={t('next.account.security.password')} help={account.hasPassword ? t('next.account.security.passwordHelp') : t('next.account.security.noPassword')}>
+      <ServicesWorkspaceRow title={t('next.account.security.password')} help={account.hasPassword ? undefined : t('next.account.security.noPassword')}>
         {account.hasPassword ? <Button size="small" onClick={() => open({kind: 'password'})}>{t('next.account.security.change')}</Button>
           : <Button size="small" onClick={() => goTo('/reset?next=%2Faccount%3Ftab%3Dsecurity')}>{t('next.account.security.setPassword')}</Button>}
       </ServicesWorkspaceRow>

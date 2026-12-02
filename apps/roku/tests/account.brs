@@ -15,9 +15,10 @@ sub main()
     start()
     first = lastSent()
     check("a code is asked of Portico Services", first.origin = s and first.method = "POST" and first.path = "/v1/tv-codes")
+    check("default verification URL is web.getportico.tv/tv", m.nodes.card.address = "web.getportico.tv/tv" and instr(1, m.nodes.codeHow.text, "web.getportico.tv/tv") > 0)
     check("with the digest of the TV's secret, never the secret", len(first.body.secretHash) = 43 and first.body.secretHash <> m.secret and len(m.secret) = 43)
-    answer(first, {ok: true, status: 200, data: {id: "tv1", code: "ABCD-EFGH", verifyUrl: "https://web.getportico.tv/device", verifyUrlWithCode: "https://web.getportico.tv/device?code=ABCD-EFGH", pollAfterMs: 5000}})
-    check("the code and its QR address show", m.nodes.card.code = "ABCD-EFGH" and m.nodes.card.link = "https://web.getportico.tv/device?code=ABCD-EFGH")
+    answer(first, {ok: true, status: 200, data: {id: "tv1", code: "ABCD-EFGH", verifyUrl: "https://web.getportico.tv/tv", verifyUrlWithCode: "https://web.getportico.tv/tv?code=ABCD-EFGH", pollAfterMs: 5000}})
+    check("the code and its QR address show", m.nodes.card.code = "ABCD-EFGH" and m.nodes.card.link = "https://web.getportico.tv/tv?code=ABCD-EFGH" and m.nodes.card.address = "web.getportico.tv/tv")
     onPoll()
     redeem = lastSent()
     check("the code is collected from Services with the secret", redeem.origin = s and redeem.path = "/v1/tv-codes/tv1/redeem" and redeem.body.secret = m.secret)
@@ -182,6 +183,12 @@ sub main()
     answer(lastSent(), {ok: true, status: 200, data: {serverId: "srv_home", challenge: "c5"}})
     answer(lastSent(), {ok: false, status: 0, error: {code: "unreachable", message: ""}})
     check("Services away while opening shows Waiting for Portico Accounts", m.stage = "accounts")
+
+    ' Unknown server-list signing key (key rotation before app update) shows update prompt instead of generic error
+    fresh()
+    signedInToServices()
+    answer(lastSent(), {ok: false, status: 200, error: {code: "list_key_unknown", message: "Update Portico on this TV to sign in with your Portico Account."}})
+    check("unknown signing key shows update stage", m.stage = "update")
 
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub

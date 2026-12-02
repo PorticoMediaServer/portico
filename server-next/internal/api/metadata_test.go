@@ -251,7 +251,8 @@ func TestKeepAsIsTakesAWrongMatchOff(t *testing.T) {
 	var page ItemPage
 	sh.do("GET", "/v1/items?library="+sh.library+"&kind=movie", nil, &page, 200)
 	film := page.Items[0].ID
-	if before := sh.detail(film); before.ExternalIDs["tmdb"] != "603" || len(before.Credits) == 0 || before.Images["poster"] == "" {
+	before := sh.detail(film)
+	if before.ExternalIDs["tmdb"] != "603" || len(before.Credits) == 0 || before.Images["poster"] == "" || sh.s.isFallbackAddress(before.Images["poster"]) {
 		t.Fatalf("the film before: ids %v, %d credits, poster %q", before.ExternalIDs, len(before.Credits), before.Images["poster"])
 	}
 	sh.do("PUT", "/v1/admin/items/"+film+"/match", MatchRequest{KeepAsIs: true}, nil, 200)
@@ -259,10 +260,10 @@ func TestKeepAsIsTakesAWrongMatchOff(t *testing.T) {
 	check := func(when string) {
 		t.Helper()
 		after := sh.detail(film)
-		if len(after.ExternalIDs) != 0 || len(after.Credits) != 0 || after.Images["poster"] != "" || after.Summary != "" ||
+		if len(after.ExternalIDs) != 0 || len(after.Credits) != 0 || !sh.s.isFallbackAddress(after.Images["poster"]) || after.Images["backdrop"] != "" || after.Summary != "" ||
 			after.Title != title || after.Year != year {
-			t.Fatalf("%s: %q (%d), ids %v, %d credits, poster %q, summary %q; want %q (%d) with nothing from the provider",
-				when, after.Title, after.Year, after.ExternalIDs, len(after.Credits), after.Images["poster"], after.Summary, title, year)
+			t.Fatalf("%s: %q (%d), ids %v, %d credits, images %v, summary %q; want %q (%d) with nothing from the provider",
+				when, after.Title, after.Year, after.ExternalIDs, len(after.Credits), after.Images, after.Summary, title, year)
 		}
 	}
 	check("after Keep as is")

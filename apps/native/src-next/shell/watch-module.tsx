@@ -85,7 +85,7 @@ export function createNativeWatchModule(context: NativeShellBootstrapContext, bi
   const authority = context.authority(), viewer = context.session()!.viewer;
   const detailScope = {serverId: viewer.serverId, viewerId: JSON.stringify([viewer.authority, viewer.accountId, viewer.profileId])};
   const options = new NativeWatchPanelOptions(context.api, context.playback);
-  const copy = bindings.copy ?? {sessionLead: defaultI18n.t('player.opt.temporaryChanges'), sessionDefaults: defaultI18n.t('player.opt.defaultsUnchanged'), audioContinues: defaultI18n.t('player.opt.hearingContinues')};
+  const copy = bindings.copy ?? {sessionLead: defaultI18n.t('player.opt.temporaryChanges'), audioContinues: defaultI18n.t('player.opt.hearingContinues')};
   let disposed = false;
   const current = () => !disposed && context.current();
   const stopSystemMedia = bindNativeVideoSystemMedia(context, bindings.title.reportError);

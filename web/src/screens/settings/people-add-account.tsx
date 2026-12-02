@@ -58,7 +58,7 @@ export function AddAccountDialog({open, onOpenChange, libraries, add, onAdded, r
       <TextField label={t('accounts.signIn.username')} description={t('next.settings.people.usernameHelp')} autoComplete="off" autoCapitalize="none" spellCheck={false}
         value={username} disabled={busy} error={failure === 'taken' ? t('web.directJoin.error.taken') : undefined}
         onChange={event => {setUsername(event.currentTarget.value); if (failure === 'taken') setFailure(undefined);}} />
-      <TextField label={t('web.people.profileName')} description={t('web.people.profileNameHelp')} value={name} disabled={busy} onChange={event => setName(event.currentTarget.value)} />
+      <TextField label={t('web.people.profileName')} value={name} disabled={busy} onChange={event => setName(event.currentTarget.value)} />
       <div>
         <AuthPasswordField label={t('accounts.signIn.password')} autoComplete="new-password" value={password} disabled={busy} aria-describedby={strength}
           onChange={event => setPassword(event.currentTarget.value)} />

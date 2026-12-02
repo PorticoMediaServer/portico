@@ -442,7 +442,7 @@ func (s *Service) make(ctx context.Context, id string, scheduled bool) error {
 			}
 		}
 	}
-	pictures, err := s.pictures(ctx, desc.Artwork)
+	pictures, err := s.pictures(ctx, copyPath, desc.Artwork)
 	if err != nil {
 		return err
 	}
@@ -555,9 +555,9 @@ func (s *Service) removeLeftovers() {
 
 type archived struct{ name, path string }
 
-// pictures are the picture files a backup holds: those people uploaded, or with artwork,
-// the whole picture store.
-func (s *Service) pictures(ctx context.Context, all bool) ([]archived, error) {
+// pictures are the picture files a backup holds: those people uploaded in the copied
+// database snapshot, or with artwork, the whole picture store.
+func (s *Service) pictures(ctx context.Context, copyPath string, all bool) ([]archived, error) {
 	store := filepath.Join(s.DataDir, "artwork")
 	var out []archived
 	if all {
@@ -571,7 +571,7 @@ func (s *Service) pictures(ctx context.Context, all bool) ([]archived, error) {
 		})
 		return out, err
 	}
-	hashes, err := s.DB.UploadedPictures(ctx)
+	hashes, err := db.BackupUploadedPictures(ctx, copyPath)
 	if err != nil {
 		return nil, err
 	}

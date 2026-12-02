@@ -115,7 +115,7 @@ export function useAlbum({controller, entry, runtime, actions, selection, openEn
     },
     // The old screen's row: only albums (an artist's similar artists are its own page's), each opened only while it is still
     // this page's row, paging on as it scrolls.
-    similar: albums.length ? {title: t('next.controls.moreLikeThis'), subtitle: t(snapshot.similarBySound ? 'music.moreLikeThisBySound' : 'music.moreLikeThisHint'), shape: 'square',
+    similar: albums.length ? {title: t('next.controls.moreLikeThis'), subtitle: snapshot.similarBySound ? t('music.moreLikeThisBySound') : undefined, shape: 'square',
       testID: `music-similar-${entry.id}`,
       items: albums.map(value => ({key: value.id, title: value.displayTitle ?? value.title, year: year(value.year), artwork: runtime.artwork(value.posterUrl), selection: selection?.item(value),
         onNavigate: () => {if (controller.similarCurrent(snapshot, value)) openEntry(value);},

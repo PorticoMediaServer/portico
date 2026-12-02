@@ -1,6 +1,8 @@
 import {Fragment, useEffect, useId, useRef, useState, type ReactElement, type ReactNode} from 'react';
 import {inlineMarkup} from '@core/presentation/inline-markup.ts';
 import {Button, ResumeButton, Tabs, type ChoiceItem} from '../controls';
+import type {ArtworkSource} from '../artwork';
+import {HeroTitleLogo} from '../layout';
 import {Icon, type IconName} from '../Icon';
 import {usePhone} from '../overlays/shared';
 import {Skeleton} from '../states';
@@ -45,6 +47,8 @@ export type TitleFrameProps = Readonly<{
   topAction?: TitleAction;
   kicker?: TitleKicker;
   title: string;
+  /** Optional transparent title clearlogo rendered in place of the display title when loaded. */
+  logo?: ArtworkSource;
   /** The metadata line (`HeroFacts`). Its line is kept when there is nothing to show. */
   metadata?: ReactNode;
   /** The audio and subtitles for the next play (`TrackPicker`), under the synopsis on a phone and tablet. */
@@ -101,7 +105,7 @@ const names = (value: TitleCredit['names']) => typeof value === 'string' ? value
  * on its bottom edge and grows upward), the metadata line, the action row, the tabs and the collapsed bar; flexible are
  * the words and the tab panel. Forms: a phone and a tablet upright are one centred column; from 600 on its side the
  * window is two pages (the title, and the tabs with their panel); from 1024 the words sit over the art at the left. */
-export function TitleFrame({art, cover, back, topAction, kicker, title, metadata, picker, primary, actions = [], tagline, synopsis, opening, readMore, credits, cast, tabs, children, aside, collapsed, state}: TitleFrameProps) {
+export function TitleFrame({art, cover, back, topAction, kicker, title, logo, metadata, picker, primary, actions = [], tagline, synopsis, opening, readMore, credits, cast, tabs, children, aside, collapsed, state}: TitleFrameProps) {
   const phone = usePhone(), failure = state && 'title' in state ? state : undefined, loading = !!state && !failure;
   const tabsTop = useRef<HTMLDivElement>(null), slot = useRef<HTMLDivElement>(null), shown = useCollapsed(tabsTop, slot, collapsed);
   // A disc whose action is a menu (a playlist's ⋯ beside Back, collections-11) is handed to the screen to wrap, as a round action is.
@@ -175,7 +179,8 @@ export function TitleFrame({art, cover, back, topAction, kicker, title, metadata
           <div className={styles.copy}>
             <div className={styles.ident}>
               {kickerLine}
-              {loading && !title ? <Skeleton width="70%" height="var(--frame-hero-title-lockup)" /> : <h1 className={styles.lockup}>{title}</h1>}
+              {loading && !title ? <Skeleton width="70%" height="var(--frame-hero-title-lockup)" />
+                : <HeroTitleLogo source={logo} title={title} align={phone ? 'center' : 'left'} className={styles.logoSlot} fallback={<h1 className={styles.lockup}>{title}</h1>} />}
               <div className={styles.meta}>{loading ? <Skeleton line small width="40%" /> : metadata}</div>
             </div>
             <div className={styles.body}>

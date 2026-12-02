@@ -77,7 +77,7 @@ export const nextMessages = {
   ...settingsSpecMessages,
   ...readerMessages,
   'next.reading.savedOnlySettingsTitle': 'Reading settings',
-  'next.reading.savedOnlySettingsBody': 'Reading settings aren’t available in this saved-only opening.',
+  'next.reading.savedOnlySettingsBody': 'Reading settings aren’t available while viewing an offline copy.',
   ...searchMessages,
   ...showMessages,
   ...remoteSourcesMessages,

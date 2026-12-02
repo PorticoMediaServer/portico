@@ -59,6 +59,7 @@
     <!-- A song's own actions under the transport (tv-07-f7): Lyrics, Add to playlist, More. -->
     <ButtonRow id="actions" visible="false"/>
     <Audio id="audio"/>
+    <PageState id="notice" visible="false"/>
     <Timer id="report" duration="10" repeat="true"/>
     <Timer id="again" duration="1"/>
   </children>

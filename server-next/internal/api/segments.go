@@ -170,6 +170,8 @@ func (s *Server) segmentTitles(r *http.Request, _ None) (SegmentTitlePage, error
 		summary := SegmentTitleSummary{ID: t.ID, Title: t.Title, Kind: t.Kind.String(), Files: segmentFiles(c), Markers: segmentCounts(m)}
 		if t.PosterHash != "" {
 			summary.Poster = "/v1/images/" + t.PosterHash
+		} else {
+			summary.Poster = s.fallbackForKind(t.Kind, t.ID)
 		}
 		out.Titles = append(out.Titles, summary)
 	}

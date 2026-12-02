@@ -16,6 +16,7 @@ import type {AdminLibrary, Job, JobStart, MetadataDocument} from '../../contract
 import type {BulkMetadataField, BulkMetadataPreview, BulkMetadataPreviewTarget, BulkMetadataValueCount} from './home-selection/metadata-preview.ts';
 import type {BulkEdit, BulkListEdit} from './metadata-bulk.ts';
 import type {RepairFieldSpec} from './metadata-repair.ts';
+import {serviceText} from './presentation/service-text.ts';
 import {serverPath} from './query/server-api.ts';
 
 export interface BulkMetadataApi {request<T>(path: string, method?: string, body?: unknown, signal?: AbortSignal): Promise<T>}
@@ -28,20 +29,26 @@ export const bulkEditLimit = 1000;
 const shown = 64;
 
 /** What `edit_items` changes, in the editor's words (labels are Tags). */
-const scalarFields: readonly RepairFieldSpec[] = [
-  {field: 'contentRating', label: 'Content rating', group: 'general', type: 'text', bulk: true, maxLength: 64},
-  {field: 'year', label: 'Year', group: 'numbers', type: 'integer', bulk: true, min: 0, max: 9999},
-  {field: 'edition', label: 'Edition', group: 'general', type: 'text', bulk: true, maxLength: 128},
+const scalarFields = (): readonly RepairFieldSpec[] => [
+  {field: 'contentRating', label: serviceText('web.metadata.field.contentRating'), group: 'general', type: 'text', bulk: true, maxLength: 64},
+  {field: 'year', label: serviceText('web.metadata.field.year'), group: 'numbers', type: 'integer', bulk: true, min: 0, max: 9999},
+  {field: 'edition', label: serviceText('web.metadata.field.edition'), group: 'general', type: 'text', bulk: true, maxLength: 128},
 ];
-const listFields: readonly RepairFieldSpec[] = [
-  {field: 'genres', label: 'Genres', group: 'general', type: 'list', bulk: true},
-  {field: 'studios', label: 'Studio', group: 'general', type: 'list', bulk: true},
-  {field: 'networks', label: 'Network', group: 'general', type: 'list', bulk: true},
-  {field: 'countries', label: 'Country', group: 'general', type: 'list', bulk: true},
-  {field: 'tags', label: 'Tags', group: 'general', type: 'list', bulk: true},
+const listFields = (): readonly RepairFieldSpec[] => [
+  {field: 'genres', label: serviceText('web.metadata.genres'), group: 'general', type: 'list', bulk: true},
+  {field: 'studios', label: serviceText('web.metadata.field.studio'), group: 'general', type: 'list', bulk: true},
+  {field: 'networks', label: serviceText('web.metadata.field.network'), group: 'general', type: 'list', bulk: true},
+  {field: 'countries', label: serviceText('web.metadata.field.country'), group: 'general', type: 'list', bulk: true},
+  {field: 'tags', label: serviceText('web.metadata.field.tags'), group: 'general', type: 'list', bulk: true},
 ];
-const oneAtTime: readonly RepairFieldSpec[] = Object.entries({title: 'Title', sortTitle: 'Sort title', originalTitle: 'Original title', tagline: 'Tagline', summary: 'Description', releaseDate: 'Release date'})
-  .map(([field, label]) => ({field, label, group: 'general', type: 'text', bulk: false}));
+const oneAtTime = (): readonly RepairFieldSpec[] => ([
+  ['title', 'web.metadata.field.title'],
+  ['sortTitle', 'web.metadata.field.sortTitle'],
+  ['originalTitle', 'web.metadata.field.originalTitle'],
+  ['tagline', 'web.metadata.field.tagline'],
+  ['summary', 'web.saved.summary'],
+  ['releaseDate', 'web.metadata.field.releaseDate'],
+] as const).map(([field, key]) => ({field, label: serviceText(key), group: 'general', type: 'text', bulk: false}));
 const listField = (field: string) => field === 'tags' ? 'labels' : field;
 const fail = (code: string) => Object.assign(new Error(code), {code});
 const asText = (value: unknown): string => value === undefined || value === null ? '' : String(value);
@@ -95,7 +102,7 @@ async function languageField(api: BulkMetadataApi, targets: readonly BulkMetadat
   }
   const choices = libraries.map(library => library.metadataProviders.find(provider => provider.id === library.metadataProvider)?.languages ?? []);
   const common = [...new Set(choices[0] ?? [])].filter(value => choices.every(values => values.includes(value)));
-  return {field: 'metadataLanguage', label: 'Metadata language', group: 'general', type: 'enum', bulk: true, allowed: ['', ...common]};
+  return {field: 'metadataLanguage', label: serviceText('web.libraries.metadataLanguage'), group: 'general', type: 'enum', bulk: true, allowed: ['', ...common]};
 }
 
 /** The bulk editor's preview of the chosen titles. */
@@ -109,8 +116,8 @@ export async function readBulkMetadataPreview(api: BulkMetadataApi, targets: rea
   const language = docs[0]!.kind === 'movie' && docs.every(doc => doc.fields && 'metadataLanguage' in doc.fields)
     ? await languageField(api, targets, signal) : undefined;
   if (signal?.aborted || isCurrent && !isCurrent()) throw fail('cancelled');
-  const schema = [...scalarFields.filter(spec => docs.every(doc => doc.fields && spec.field in doc.fields)), ...(language ? [language] : []),
-    ...listFields.filter(spec => docs.every(doc => doc.lists && listField(spec.field) in doc.lists))];
+  const schema = [...scalarFields().filter(spec => docs.every(doc => doc.fields && spec.field in doc.fields)), ...(language ? [language] : []),
+    ...listFields().filter(spec => docs.every(doc => doc.lists && listField(spec.field) in doc.lists))];
   const fields: Record<string, BulkMetadataField> = {};
   for (const spec of schema) {
     if (spec.type === 'list') {
@@ -118,7 +125,7 @@ export async function readBulkMetadataPreview(api: BulkMetadataApi, targets: rea
       fields[spec.field] = aggregate(lists.map(list => [...list].sort().join(', ')), titles, lists, docs.filter(doc => doc.lists[listField(spec.field)]?.locked).length);
     } else fields[spec.field] = aggregate(docs.map(doc => asText(doc.fields[spec.field]?.value)), titles, undefined, docs.filter(doc => doc.fields[spec.field]?.locked).length);
   }
-  const excluded = oneAtTime.filter(spec => docs.every(doc => doc.fields && spec.field in doc.fields));
+  const excluded = oneAtTime().filter(spec => docs.every(doc => doc.fields && spec.field in doc.fields));
   const first = targets[0]!;
   return Object.freeze({serverId, viewerFence: fence, contentKind: first.contentKind, kind: first.kind, total: targets.length,
     schema: Object.freeze(schema), singleItemFields: Object.freeze([...schema, ...excluded]), excludedFields: Object.freeze(excluded), fields: Object.freeze(fields),

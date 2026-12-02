@@ -24,7 +24,7 @@ func (s *Server) homeRow(r *http.Request, _ None) (HomeRow, error) {
 			return row, err
 		}
 		page, err := s.db.BecauseWatchedPage(r.Context(), viewer(r), id, q)
-		return homePage(row, page, q.WithTotal), refuse(err)
+		return s.homePage(row, page, q.WithTotal), refuse(err)
 	}
 	row := HomeRow{ID: id, Shape: "poster"}
 	switch id {
@@ -82,7 +82,7 @@ func (s *Server) homeRow(r *http.Request, _ None) (HomeRow, error) {
 				return row, err
 			}
 			page, err := s.db.Items(r.Context(), viewer(r), q)
-			return homePage(row, page, q.WithTotal), refuse(err)
+			return s.homePage(row, page, q.WithTotal), refuse(err)
 		}
 		var mood db.MoodRow
 		var err error
@@ -102,11 +102,11 @@ func (s *Server) homeRow(r *http.Request, _ None) (HomeRow, error) {
 	}
 	q.HomeAt = s.now()
 	page, err := s.db.HomeRowItems(r.Context(), viewer(r), id, q)
-	return homePage(row, page, q.WithTotal), refuse(err)
+	return s.homePage(row, page, q.WithTotal), refuse(err)
 }
 
-func homePage(row HomeRow, page db.ItemPage, total bool) HomeRow {
-	row.Items, row.NextCursor, row.Deferred = itemShapes(page.Items), page.NextCursor, false
+func (s *Server) homePage(row HomeRow, page db.ItemPage, total bool) HomeRow {
+	row.Items, row.NextCursor, row.Deferred = s.itemShapes(page.Items), page.NextCursor, false
 	if total {
 		row.Total = &page.Total
 	}
@@ -122,7 +122,7 @@ func (s *Server) pageHomeRows(r *http.Request, rows []HomeRow, library string) (
 			if err != nil {
 				return nil, err
 			}
-			rows[n].Items, rows[n].NextCursor = itemShapes(items), db.RecentlyAddedCursor(items)
+			rows[n].Items, rows[n].NextCursor = s.itemShapes(items), db.RecentlyAddedCursor(items)
 			continue
 		}
 		page, err := s.db.HomeRowItems(r.Context(), viewer(r), rows[n].ID, db.ItemQuery{Library: library, Limit: 40, HomeAt: s.now(), HomeFirst: true})
@@ -132,7 +132,7 @@ func (s *Server) pageHomeRows(r *http.Request, rows []HomeRow, library string) (
 		if rows[n].ID == "continue" {
 			continuing = page.Items
 		}
-		rows[n] = homePage(rows[n], page, false)
+		rows[n] = s.homePage(rows[n], page, false)
 		if rows[n].ID == "continue" {
 			// The hero's extra facts are a nicety: Home is served without them if they can't be read.
 			if err := s.addEpisodeContext(r, rows[n].Items); err != nil && r.Context().Err() == nil {

@@ -493,13 +493,22 @@ sub reportChosen(chosen as string, a as object)
     m.asking = invalid
     body = {kind: "problem", message: "Sent from Settings on this TV.", context: {app: "Portico for Roku", version: createObject("roAppInfo").getVersion(), screen: "Settings"}}
     if a.include then body.log = m.global.appLog.join(chr(10))
+    if m.reportKey = invalid or m.reportKeyInclude <> a.include
+        m.reportKey = createObject("roDeviceInfo").getRandomUUID()
+        m.reportKeyInclude = a.include
+    end if
     m.reportSaid = "Sending…"
     redraw()
-    api("POST", "/v1/reports", body, "onReported", invalid, false, createObject("roDeviceInfo").getRandomUUID())
+    api("POST", "/v1/reports", body, "onReported", invalid, false, m.reportKey)
 end sub
 
 sub onReported(event as object)
-    if event.getData().ok then m.reportSaid = "Sent to the server owner." else m.reportSaid = "Couldn't send it. Try again in a moment."
+    if event.getData().ok
+        m.reportKey = invalid
+        m.reportSaid = "Sent to the server owner."
+    else
+        m.reportSaid = "Couldn't send it. Try again in a moment."
+    end if
     redraw()
 end sub
 
@@ -891,11 +900,13 @@ sub onConfirmed()
         redraw()
         return
     end if
-    api("POST", "/v1/me/recommendations:reset", {}, "onReset", invalid, false, createObject("roDeviceInfo").getRandomUUID())
+    if m.resetKey = invalid then m.resetKey = createObject("roDeviceInfo").getRandomUUID()
+    api("POST", "/v1/me/recommendations:reset", {}, "onReset", invalid, false, m.resetKey)
 end sub
 
 sub onReset(event as object)
     m.resetDone = event.getData().ok
+    if m.resetDone then m.resetKey = invalid
     redraw()
 end sub
 

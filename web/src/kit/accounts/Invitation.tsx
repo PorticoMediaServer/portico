@@ -38,7 +38,7 @@ export function LocalInvitationForm({serverName, inviter, libraries, busy, error
     </div>}
     {errorContent ?? <AuthError error={usernameTaken ? undefined : error} />}
     <form className={[styles.form, styles.invitationForm].join(' ')} onSubmit={event => {event.preventDefault(); setConfirmed(true); setChangedUsername(false); if (valid && !busy) onJoin(trimmed, password, name.trim());}}>
-      <TextField variant="auth" containerClassName={styles.invitationName} label={<>{t('web.directJoin.name')}{' '}<small>{t('field.optional')}</small></>} name="name" autoComplete="name" description={t('web.directJoin.nameHelp')} value={name} onChange={event => setName(event.currentTarget.value)} disabled={busy} />
+      <TextField variant="auth" containerClassName={styles.invitationName} label={<>{t('web.directJoin.name')}{' '}<small>{t('field.optional')}</small></>} name="name" autoComplete="name" value={name} onChange={event => setName(event.currentTarget.value)} disabled={busy} />
       <TextField variant="auth" label={t('web.directJoin.username')} name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} description={usernameTaken && !changedUsername ? undefined : t('web.directJoin.usernameHelp')} error={usernameTaken && !changedUsername ? t('web.directJoin.error.taken') : undefined} value={username} onChange={event => {setUsername(event.currentTarget.value); setChangedUsername(true);}} disabled={busy} required minLength={3} maxLength={64} pattern={'[^\\s@]{3,64}'} />
       <div className={styles.invitationPair}>
         <div className={styles.invitationPassword}>

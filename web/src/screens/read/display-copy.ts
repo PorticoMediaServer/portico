@@ -12,8 +12,7 @@ export function readingDisplayCopy(i18n: I18n, presentation: 'desktop' | 'phone'
       light: t('next.settingsSpec.account.reading.groups.0.rows.0.control.options.3.label'),
     }},
     fonts: {label: t('next.reader.font'), options: {
-      publisher: {label: t('next.settingsSpec.account.reading.groups.0.rows.1.control.options.0.label'), compactLabel: t('next.reader.publisherCompact'),
-        description: t('next.settingsSpec.account.reading.groups.0.rows.1.control.options.0.hint')},
+      publisher: {label: t('next.settingsSpec.account.reading.groups.0.rows.1.control.options.0.label'), compactLabel: t('next.reader.publisherCompact')},
       literata: {label: t('next.settingsSpec.account.reading.groups.0.rows.1.control.options.1.label'), compactLabel: t('next.settingsSpec.account.reading.groups.0.rows.1.control.options.1.label')},
       manrope: {label: t('next.settingsSpec.account.reading.groups.0.rows.1.control.options.2.label'), compactLabel: t('next.settingsSpec.account.reading.groups.0.rows.1.control.options.2.label')},
     }},
@@ -38,7 +37,7 @@ export function readingDisplayCopy(i18n: I18n, presentation: 'desktop' | 'phone'
       scroll: t('next.settingsSpec.account.reading.groups.1.rows.3.control.options.1.label'),
     }},
     columns: presentation === 'desktop' ? {label: t('next.reader.columns'), options: {auto: t('next.reader.columnsAuto'), one: t('next.reader.columnsOne')}} : undefined,
-    twoPages: presentation === 'tablet' ? {label: t('next.reader.twoPagesLandscape'), description: t('next.reader.twoPagesPortrait')} : undefined,
+    twoPages: presentation === 'tablet' ? {label: t('next.reader.twoPagesLandscape')} : undefined,
     note: {sample: t('next.reader.sample'), sizeSample: t('next.reader.sizeSample'), sessionNote: t('next.reader.sessionNote'), defaultsNote: t('next.reader.defaultsNote'),
       openSettings: presentation === 'phone' ? undefined : t('next.reader.openSettings')},
   };

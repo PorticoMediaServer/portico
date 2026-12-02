@@ -146,7 +146,7 @@ export function PlayerOptions({model,context,i18n,reportError,openSettings,info}
   ...(context.reportProblem?[{id:'report',label:context.reportProblem.label,icon:'i-flag' as const,action:context.reportProblem.action}]:[]),
  ];
  const list=<div ref={root} className={styles.phoneRows} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();context.close();}}}>
-  <p className={styles.phoneNote}><Icon name="i-info" size={18}/><span>{t('player.opt.temporaryChanges')}{' '}{t('player.opt.defaultsUnchanged')}</span></p>
+  <p className={styles.phoneNote}><Icon name="i-info" size={18}/><span>{t('player.opt.temporaryChanges')}</span></p>
   {sections.map(row=><button key={row.id} type="button" className={styles.phoneRow}
    ref={node=>{if(node)rowRefs.current.set(row.id,node);else rowRefs.current.delete(row.id);}}
    onClick={()=>context.show(row.id)}>
@@ -197,7 +197,7 @@ export function PlayerOptions({model,context,i18n,reportError,openSettings,info}
      onSelect:()=>invoke(()=>model.sleepTimer?.set(minutes))}))}/>
   </div>}
  </div>}
- </div><div className={styles.note}><Icon name="i-info" size={20}/><span><b>{t('player.opt.temporaryChanges')}</b>{' '}{t('player.opt.defaultsUnchanged')}</span><a href="/settings" onClick={event=>{if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();invoke(()=>{context.close();return openSettings();});}}>{t('next.reader.openSettings')}<Icon name="i-right" size={16}/></a></div></>;
+ </div><div className={styles.note}><Icon name="i-info" size={20}/><span><b>{t('player.opt.temporaryChanges')}</b></span><a href="/settings" onClick={event=>{if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();invoke(()=>{context.close();return openSettings();});}}>{t('next.reader.openSettings')}<Icon name="i-right" size={16}/></a></div></>;
  const phoneSleep=sleepOpen&&model.sleepTimer?<div ref={sleepRoot} className={styles.subBody} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeSleep();}}}>
   <RadioRows label={t('player.opt.sleepTimer')} rows={[0,15,30,45,60,90].map(minutes=>({id:String(minutes),label:minutes?t('player.opt.minutes',{count:minutes}):t('player.opt.off'),selected:model.sleepTimer?.minutes===minutes,enabled:true}))}
    select={id=>{if(!model.isCurrent())return;return model.sleepTimer?.set(Number(id));}} reportError={reportError}/>

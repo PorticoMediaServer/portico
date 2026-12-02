@@ -85,10 +85,11 @@ func (d *DB) writer() {
 	var lastBackground time.Time // when background work last finished
 	for {
 		// While the WAL is being emptied, background work waits and the writer looks in on
-		// the WAL whenever it has nothing else to do. See checkpoint.go.
+		// the WAL whenever it has nothing else to do. While an online backup runs, emptyWAL
+		// skips truncation so background work (including the backup's own steps) keeps moving.
 		background := d.queues[Background]
 		var lookIn <-chan time.Time
-		if d.draining.Load() {
+		if d.draining.Load() && !d.backingUp.Load() {
 			background, lookIn = nil, time.After(walDrainInterval)
 		}
 		var req writeRequest

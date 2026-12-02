@@ -164,7 +164,6 @@ export const settingsSpec: readonly SettingsSection[] = [
             "scope": "profile",
             "key": "pin",
             "label": "next.settingsSpec.account.profile.groups.2.rows.0.label",
-            "help": "next.settingsSpec.account.profile.groups.2.rows.0.help",
             "control": {
               "type": "toggle",
               "default": false
@@ -196,7 +195,6 @@ export const settingsSpec: readonly SettingsSection[] = [
                   ]
                 },
                 "label": "next.settingsSpec.account.profile.groups.2.rows.0.children.1.label",
-                "help": "next.settingsSpec.account.profile.groups.2.rows.0.children.1.help",
                 "control": {
                   "type": "action",
                   "style": "glass",
@@ -238,8 +236,7 @@ export const settingsSpec: readonly SettingsSection[] = [
               "options": [
                 {
                   "value": "none",
-                  "label": "next.settingsSpec.account.profile.groups.3.rows.0.control.options.0.label",
-                  "hint": "next.settingsSpec.account.profile.groups.3.rows.0.control.options.0.hint"
+                  "label": "next.settingsSpec.account.profile.groups.3.rows.0.control.options.0.label"
                 },
                 {
                   "value": "G",
@@ -380,7 +377,6 @@ export const settingsSpec: readonly SettingsSection[] = [
             "id": "profile.twoStep",
             "scope": "account",
             "label": "next.settingsSpec.account.profile.groups.5.rows.2.label",
-            "help": "next.settingsSpec.account.profile.groups.5.rows.2.help",
             "control": {
               "type": "toggle",
               "default": false
@@ -585,8 +581,7 @@ export const settingsSpec: readonly SettingsSection[] = [
                 "options": [
                   {
                     "value": "read",
-                    "label": "next.settingsSpec.account.profile.advanced.groups.1.rows.1.control.options.0.label",
-                    "hint": "next.settingsSpec.account.profile.advanced.groups.1.rows.1.control.options.0.hint"
+                    "label": "next.settingsSpec.account.profile.advanced.groups.1.rows.1.control.options.0.label"
                   },
                   {
                     "value": "play",
@@ -600,8 +595,7 @@ export const settingsSpec: readonly SettingsSection[] = [
                   },
                   {
                     "value": "all",
-                    "label": "next.settingsSpec.account.profile.advanced.groups.1.rows.1.control.options.3.label",
-                    "hint": "next.settingsSpec.account.profile.advanced.groups.1.rows.1.control.options.3.hint"
+                    "label": "next.settingsSpec.account.profile.advanced.groups.1.rows.1.control.options.3.label"
                   }
                 ]
               }
@@ -747,8 +741,7 @@ export const settingsSpec: readonly SettingsSection[] = [
                 },
                 {
                   "value": "custom",
-                  "label": "next.settingsSpec.account.privacy.groups.0.rows.0.control.options.3.label",
-                  "hint": "next.settingsSpec.account.privacy.groups.0.rows.0.control.options.3.hint"
+                  "label": "next.settingsSpec.account.privacy.groups.0.rows.0.control.options.3.label"
                 }
               ]
             }
@@ -980,8 +973,7 @@ export const settingsSpec: readonly SettingsSection[] = [
                 },
                 {
                   "value": "auto",
-                  "label": "next.settingsSpec.account.playback.groups.1.rows.0.control.columns.1.label",
-                  "hint": "next.settingsSpec.account.playback.groups.1.rows.0.control.columns.1.hint"
+                  "label": "next.settingsSpec.account.playback.groups.1.rows.0.control.columns.1.label"
                 },
                 {
                   "value": "off",
@@ -2057,8 +2049,7 @@ export const settingsSpec: readonly SettingsSection[] = [
                 },
                 {
                   "value": "custom",
-                  "label": "next.settingsSpec.account.quality.groups.2.rows.1.control.options.2.label",
-                  "hint": "next.settingsSpec.account.quality.groups.2.rows.1.control.options.2.hint"
+                  "label": "next.settingsSpec.account.quality.groups.2.rows.1.control.options.2.label"
                 }
               ]
             }
@@ -2113,8 +2104,7 @@ export const settingsSpec: readonly SettingsSection[] = [
                   },
                   {
                     "value": "custom",
-                    "label": "next.settingsSpec.account.quality.advanced.groups.0.rows.0.control.options.3.label",
-                    "hint": "next.settingsSpec.account.quality.advanced.groups.0.rows.0.control.options.3.hint"
+                    "label": "next.settingsSpec.account.quality.advanced.groups.0.rows.0.control.options.3.label"
                   }
                 ]
               }
@@ -2146,13 +2136,11 @@ export const settingsSpec: readonly SettingsSection[] = [
                   },
                   {
                     "value": "never",
-                    "label": "next.settingsSpec.account.quality.advanced.groups.1.rows.0.control.options.2.label",
-                    "hint": "next.settingsSpec.account.quality.advanced.groups.1.rows.0.control.options.2.hint"
+                    "label": "next.settingsSpec.account.quality.advanced.groups.1.rows.0.control.options.2.label"
                   },
                   {
                     "value": "require",
-                    "label": "next.settingsSpec.account.quality.advanced.groups.1.rows.0.control.options.3.label",
-                    "hint": "next.settingsSpec.account.quality.advanced.groups.1.rows.0.control.options.3.hint"
+                    "label": "next.settingsSpec.account.quality.advanced.groups.1.rows.0.control.options.3.label"
                   }
                 ]
               }
@@ -2179,13 +2167,11 @@ export const settingsSpec: readonly SettingsSection[] = [
                   },
                   {
                     "value": "never",
-                    "label": "next.settingsSpec.account.quality.advanced.groups.1.rows.1.control.options.2.label",
-                    "hint": "next.settingsSpec.account.quality.advanced.groups.1.rows.1.control.options.2.hint"
+                    "label": "next.settingsSpec.account.quality.advanced.groups.1.rows.1.control.options.2.label"
                   },
                   {
                     "value": "require",
-                    "label": "next.settingsSpec.account.quality.advanced.groups.1.rows.1.control.options.3.label",
-                    "hint": "next.settingsSpec.account.quality.advanced.groups.1.rows.1.control.options.3.hint"
+                    "label": "next.settingsSpec.account.quality.advanced.groups.1.rows.1.control.options.3.label"
                   }
                 ]
               }
@@ -2212,13 +2198,11 @@ export const settingsSpec: readonly SettingsSection[] = [
                   },
                   {
                     "value": "never",
-                    "label": "next.settingsSpec.account.quality.advanced.groups.1.rows.2.control.options.2.label",
-                    "hint": "next.settingsSpec.account.quality.advanced.groups.1.rows.2.control.options.2.hint"
+                    "label": "next.settingsSpec.account.quality.advanced.groups.1.rows.2.control.options.2.label"
                   },
                   {
                     "value": "require",
-                    "label": "next.settingsSpec.account.quality.advanced.groups.1.rows.2.control.options.3.label",
-                    "hint": "next.settingsSpec.account.quality.advanced.groups.1.rows.2.control.options.3.hint"
+                    "label": "next.settingsSpec.account.quality.advanced.groups.1.rows.2.control.options.3.label"
                   }
                 ]
               }
@@ -2858,8 +2842,7 @@ export const settingsSpec: readonly SettingsSection[] = [
               "options": [
                 {
                   "value": "publisher",
-                  "label": "next.settingsSpec.account.reading.groups.0.rows.1.control.options.0.label",
-                  "hint": "next.settingsSpec.account.reading.groups.0.rows.1.control.options.0.hint"
+                  "label": "next.settingsSpec.account.reading.groups.0.rows.1.control.options.0.label"
                 },
                 {
                   "value": "literata",
@@ -3257,8 +3240,7 @@ export const settingsSpec: readonly SettingsSection[] = [
                 },
                 {
                   "value": "custom",
-                  "label": "next.settingsSpec.account.appearance.groups.1.rows.0.control.options.3.label",
-                  "hint": "next.settingsSpec.account.appearance.groups.1.rows.0.control.options.3.hint"
+                  "label": "next.settingsSpec.account.appearance.groups.1.rows.0.control.options.3.label"
                 }
               ]
             }
@@ -3328,7 +3310,6 @@ export const settingsSpec: readonly SettingsSection[] = [
               "scope": "device",
               "key": "appearance.cardSizePercent",
               "label": "next.settingsSpec.account.appearance.advanced.groups.0.rows.0.label",
-              "help": "next.settingsSpec.account.appearance.advanced.groups.0.rows.0.help",
               "control": {
                 "type": "number",
                 "default": 100,
@@ -3453,8 +3434,7 @@ export const settingsSpec: readonly SettingsSection[] = [
               "options": [
                 {
                   "value": "auto",
-                  "label": "next.settingsSpec.account.language.groups.0.rows.0.control.options.0.label",
-                  "hint": "next.settingsSpec.account.language.groups.0.rows.0.control.options.0.hint"
+                  "label": "next.settingsSpec.account.language.groups.0.rows.0.control.options.0.label"
                 },
                 {
                   "value": "en-US",
@@ -3462,13 +3442,11 @@ export const settingsSpec: readonly SettingsSection[] = [
                 },
                 {
                   "value": "en-CA",
-                  "label": "next.settingsSpec.account.language.groups.0.rows.0.control.options.2.label",
-                  "hint": "next.settingsSpec.account.language.groups.0.rows.0.control.options.2.hint"
+                  "label": "next.settingsSpec.account.language.groups.0.rows.0.control.options.2.label"
                 },
                 {
                   "value": "en-GB",
-                  "label": "next.settingsSpec.account.language.groups.0.rows.0.control.options.3.label",
-                  "hint": "next.settingsSpec.account.language.groups.0.rows.0.control.options.3.hint"
+                  "label": "next.settingsSpec.account.language.groups.0.rows.0.control.options.3.label"
                 },
                 {
                   "value": "fr",
@@ -3703,7 +3681,6 @@ export const settingsSpec: readonly SettingsSection[] = [
               "phone"
             ],
             "label": "next.settingsSpec.account.device.groups.0.rows.1.label",
-            "help": "next.settingsSpec.account.device.groups.0.rows.1.help",
             "control": {
               "type": "link",
               "label": "next.settingsSpec.account.device.groups.0.rows.1.control.label"
@@ -4553,8 +4530,7 @@ export const settingsSpec: readonly SettingsSection[] = [
                 },
                 {
                   "value": "custom",
-                  "label": "next.settingsSpec.server.general.groups.1.rows.1.control.options.2.label",
-                  "hint": "next.settingsSpec.server.general.groups.1.rows.1.control.options.2.hint"
+                  "label": "next.settingsSpec.server.general.groups.1.rows.1.control.options.2.label"
                 }
               ]
             }
@@ -4603,8 +4579,7 @@ export const settingsSpec: readonly SettingsSection[] = [
                 },
                 {
                   "value": "custom",
-                  "label": "next.settingsSpec.server.general.groups.2.rows.0.control.options.2.label",
-                  "hint": "next.settingsSpec.server.general.groups.2.rows.0.control.options.2.hint"
+                  "label": "next.settingsSpec.server.general.groups.2.rows.0.control.options.2.label"
                 }
               ]
             }
@@ -6193,8 +6168,7 @@ export const settingsSpec: readonly SettingsSection[] = [
                         },
                         {
                           "value": "custom",
-                          "label": "next.settingsSpec.server.libraries.panels.library.tabs.3.groups.0.rows.2.control.options.3.label",
-                          "hint": "next.settingsSpec.server.libraries.panels.library.tabs.3.groups.0.rows.2.control.options.3.hint"
+                          "label": "next.settingsSpec.server.libraries.panels.library.tabs.3.groups.0.rows.2.control.options.3.label"
                         }
                       ]
                     }
@@ -6417,8 +6391,7 @@ export const settingsSpec: readonly SettingsSection[] = [
                         },
                         {
                           "value": "custom",
-                          "label": "next.settingsSpec.server.libraries.panels.library.tabs.3.groups.1.rows.0.control.options.4.label",
-                          "hint": "next.settingsSpec.server.libraries.panels.library.tabs.3.groups.1.rows.0.control.options.4.hint"
+                          "label": "next.settingsSpec.server.libraries.panels.library.tabs.3.groups.1.rows.0.control.options.4.label"
                         }
                       ]
                     }
@@ -6453,8 +6426,7 @@ export const settingsSpec: readonly SettingsSection[] = [
                         },
                         {
                           "value": "custom",
-                          "label": "next.settingsSpec.server.libraries.panels.library.tabs.3.groups.1.rows.1.control.options.2.label",
-                          "hint": "next.settingsSpec.server.libraries.panels.library.tabs.3.groups.1.rows.1.control.options.2.hint"
+                          "label": "next.settingsSpec.server.libraries.panels.library.tabs.3.groups.1.rows.1.control.options.2.label"
                         }
                       ]
                     }
@@ -10656,7 +10628,6 @@ export const settingsSpec: readonly SettingsSection[] = [
                         {
                           "value": "owner",
                           "label": "next.settingsSpec.server.people.panels.person.tabs.0.groups.0.rows.3.control.options.2.label",
-                          "hint": "next.settingsSpec.server.people.panels.person.tabs.0.groups.0.rows.3.control.options.2.hint",
                           "locked": true
                         }
                       ]
@@ -10721,8 +10692,7 @@ export const settingsSpec: readonly SettingsSection[] = [
                         },
                         {
                           "value": "some",
-                          "label": "next.settingsSpec.server.people.panels.person.tabs.1.groups.0.rows.0.control.options.1.label",
-                          "hint": "next.settingsSpec.server.people.panels.person.tabs.1.groups.0.rows.0.control.options.1.hint"
+                          "label": "next.settingsSpec.server.people.panels.person.tabs.1.groups.0.rows.0.control.options.1.label"
                         }
                       ]
                     },
@@ -10914,8 +10884,7 @@ export const settingsSpec: readonly SettingsSection[] = [
                         },
                         {
                           "value": "set",
-                          "label": "next.settingsSpec.server.people.panels.person.tabs.1.groups.1.rows.4.control.options.1.label",
-                          "hint": "next.settingsSpec.server.people.panels.person.tabs.1.groups.1.rows.4.control.options.1.hint"
+                          "label": "next.settingsSpec.server.people.panels.person.tabs.1.groups.1.rows.4.control.options.1.label"
                         }
                       ]
                     },
@@ -12646,7 +12615,6 @@ export const settingsSpec: readonly SettingsSection[] = [
                   ]
                 },
                 "label": "next.settingsSpec.server.remote.groups.1.rows.0.children.0.label",
-                "help": "next.settingsSpec.server.remote.groups.1.rows.0.children.0.help",
                 "control": {
                   "type": "text",
                   "placeholder": "next.settingsSpec.server.remote.groups.1.rows.0.children.0.control.placeholder"
@@ -13244,8 +13212,7 @@ export const settingsSpec: readonly SettingsSection[] = [
                   },
                   {
                     "value": "none",
-                    "label": "next.settingsSpec.server.integrations.advanced.groups.0.rows.0.control.options.2.label",
-                    "hint": "next.settingsSpec.server.integrations.advanced.groups.0.rows.0.control.options.2.hint"
+                    "label": "next.settingsSpec.server.integrations.advanced.groups.0.rows.0.control.options.2.label"
                   }
                 ]
               }
@@ -13636,7 +13603,6 @@ export const settingsSpec: readonly SettingsSection[] = [
             "scope": "server",
             "key": "downloads.max_quality",
             "label": "next.settingsSpec.server.streaming.groups.1.rows.0.label",
-            "help": "next.settingsSpec.server.streaming.groups.1.rows.0.help",
             "control": {
               "type": "select",
               "default": "original",
@@ -15185,8 +15151,7 @@ export const settingsSpec: readonly SettingsSection[] = [
                 "options": [
                   {
                     "value": "error",
-                    "label": "next.settingsSpec.server.troubleshooting.advanced.groups.0.rows.0.control.options.0.label",
-                    "hint": "next.settingsSpec.server.troubleshooting.advanced.groups.0.rows.0.control.options.0.hint"
+                    "label": "next.settingsSpec.server.troubleshooting.advanced.groups.0.rows.0.control.options.0.label"
                   },
                   {
                     "value": "warn",
@@ -15247,7 +15212,6 @@ export const settingsSpec: readonly SettingsSection[] = [
               "scope": "server",
               "key": "support.export_window",
               "label": "next.settingsSpec.server.troubleshooting.advanced.groups.1.rows.0.label",
-              "help": "next.settingsSpec.server.troubleshooting.advanced.groups.1.rows.0.help",
               "control": {
                 "type": "select",
                 "default": "24h",

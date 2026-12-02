@@ -24,7 +24,7 @@ export function StoragePath({label, path, help, warning, tone = 'default', child
 
 /** What uses space (owner-server 8, Disk usage): the Total large, a line about it, then each kind of file the server keeps
  * with its size, its share of the total as a thin bar, and its help. */
-export function StorageUsage({totalLabel, total, lede, rows, testID}: {totalLabel: string; total: string; lede: string;
+export function StorageUsage({totalLabel, total, lede, rows, testID}: {totalLabel: string; total: string; lede?: string;
   rows: readonly Readonly<{id: string; name: string; size: string; share?: number; help?: string}>[]; testID?: string}) {
   const theme = useTheme();
   return <View testID={testID} style={{borderRadius: 14, overflow: 'hidden', backgroundColor: theme.colors.raised}}>
@@ -33,7 +33,7 @@ export function StorageUsage({totalLabel, total, lede, rows, testID}: {totalLabe
         <Text style={[theme.type.rowHeading, {color: theme.colors.text}]}>{totalLabel}</Text>
         <Text style={[theme.type.heading, {color: theme.colors.text}]}>{total}</Text>
       </View>
-      <Text style={[theme.type.rowHelp, {color: theme.colors.textSecondary}]}>{lede}</Text>
+      {lede ? <Text style={[theme.type.rowHelp, {color: theme.colors.textSecondary}]}>{lede}</Text> : null}
     </View>
     {rows.map(row => <View key={row.id} style={{paddingHorizontal: theme.space.sm - 2, paddingVertical: theme.space.controlGap + 1, borderTopWidth: 1, borderTopColor: theme.colors.lineSoft}}>
       <View style={{flexDirection: 'row', justifyContent: 'space-between', gap: theme.space.controlGap}}>

@@ -98,7 +98,7 @@ function SetupStates({controller, target, onAdmitted, onLeave}: {controller: Set
       return <Layout testID="accounts-setup" title={t('accounts.setup.title')} body={t('accounts.setup.at', {address: new URL(target.origin).host})}
         beforeActions={<SetupFields>
           <SetupField label={t('web.general.serverName')} value={name} onChange={setup.setName} editable={!busy}/>
-          <SetupCaption>{t('web.setup.serverNameHelp')}</SetupCaption><SetupCaption>{t('web.setup.howSignIn')}</SetupCaption>
+          <SetupCaption>{t('web.setup.howSignIn')}</SetupCaption>
           <SetupChoices>{(['hosted', 'local'] as const).filter(mode => mode === 'local' || target.server.hostedConfigured).map(mode =>
             <SetupChoice key={mode} checked={setup.chosen === mode} disabled={busy || starting} onPress={() => setup.setChosen(mode)}
               title={t(mode === 'hosted' ? 'accounts.settings.portico' : 'web.setup.localSignIn') + (mode === 'hosted' ? ' · ' + t('web.setup.recommended') : '')}

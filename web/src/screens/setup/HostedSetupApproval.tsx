@@ -37,7 +37,7 @@ export function HostedSetupApproval({phase, serverName, address, accountName, re
     <Step state="done" number={<Icon name="i-check" size={18}/>} title={t('web.setup.stepServer')} body={serverName}/>
     <Step state={approved ? 'done' : 'current'} number={approved ? <Icon name="i-check" size={18}/> : 2} title={t('web.setup.stepAccount')}
       body={approved ? t('web.claim.approved') : t('web.claim.approvalStep')}/>
-    <Step state="next" number={3} title={t('web.setup.stepLibrary')} body={t('web.setup.stepLibraryBody')}/>
+    <Step state="next" number={3} title={t('web.setup.stepLibrary')}/>
   </div>;
   if (phase === 'denied') return <div className={styles.host}>
     <AuthStage service contentClassName={styles.approvalContent}>
@@ -103,6 +103,6 @@ export function HostedSetupApproval({phase, serverName, address, accountName, re
   </div>;
 }
 
-function Step({state, number, title, body}: {state: 'done' | 'current' | 'next'; number: ReactNode; title: string; body: string}) {
-  return <div className={styles.step} data-state={state}><span className={styles.stepNumber}>{number}</span><span>{title}<small>{body}</small></span></div>;
+function Step({state, number, title, body}: {state: 'done' | 'current' | 'next'; number: ReactNode; title: string; body?: string}) {
+  return <div className={styles.step} data-state={state}><span className={styles.stepNumber}>{number}</span><span>{title}{body && <small>{body}</small>}</span></div>;
 }

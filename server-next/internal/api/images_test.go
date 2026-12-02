@@ -15,7 +15,7 @@ func TestAnItemsPictureCanBeFetched(t *testing.T) {
 	library := get[Libraries](t, s, token, "/v1/libraries").Items[0].ID
 	var address string
 	for _, film := range get[ItemPage](t, s, token, "/v1/items?library="+library+"&kind=movie&limit=200").Items {
-		if address = film.Images["poster"]; address != "" {
+		if address = film.Images["poster"]; address != "" && !s.isFallbackAddress(address) {
 			break
 		}
 	}

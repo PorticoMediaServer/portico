@@ -33,7 +33,7 @@ func (s *Server) newIssuesRow(r *http.Request, l db.Library) HomeRow {
 	page, err := s.db.Items(r.Context(), viewer(r), db.ItemQuery{Library: l.PublicID, Publication: &magazine,
 		Kinds: []db.ItemKind{db.KindBook, db.KindComic, db.KindIssue}, Sort: db.SortRelease, Desc: true, Limit: 20})
 	if err == nil {
-		row.Items = itemShapes(page.Items)
+		row.Items = s.itemShapes(page.Items)
 	}
 	return row
 }

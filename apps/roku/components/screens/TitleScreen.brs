@@ -119,7 +119,7 @@ function stripKey(key as string) as boolean
         m.onStrip = false
         m.stop = 0
     else
-        return key = "left" or key = "right"       ' the strip's ends stop
+        return key = "right"                       ' Right stops at the strip's end; Left reaches the rail
     end if
     place()
     focusStop()
