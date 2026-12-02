@@ -28,6 +28,9 @@ export class EngineSwitch implements PlaybackMediaPort {
   pause(): void { this.active.pause(); }
   seek(positionMs: number): void { this.active.seek(positionMs); }
   setRate(rate: number): void { this.active.setRate(rate); }
+  setVolume(volume: number): void { this.active.setVolume?.(volume); }
+  setMuted(muted: boolean): void { this.active.setMuted?.(muted); }
+  get usesExternalVolume(): boolean { return this.active === this.second && typeof this.second.setVolume === 'function'; }
   selectSidecarSubtitle(trackId: string | null): void { this.active.selectSidecarSubtitle(trackId); }
   /** AirPlay is the page's own player's (Safari's engine in the macOS app). */
   setAirPlaySource(source: AirPlaySource | null): void { this.own.setAirPlaySource?.(source); }

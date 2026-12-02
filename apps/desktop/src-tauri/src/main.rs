@@ -1,7 +1,8 @@
 // No console window behind the app on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use tauri::{Manager, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
@@ -32,13 +33,16 @@ fn server_save(url: &Url) -> bool {
 
 /// Downloads go to the person's Downloads folder under the name the page gave, as in a browser,
 /// numbered when that name is taken.
-fn download_destination(folder: &std::path::Path, suggested: &std::path::Path) -> std::path::PathBuf {
-    let name = suggested.file_name().map(|name| std::path::PathBuf::from(name)).unwrap_or_else(|| "Portico download".into());
+fn download_destination(folder: &std::path::Path, suggested: &std::path::Path) -> PathBuf {
+    let name = suggested.file_name().map(PathBuf::from).unwrap_or_else(|| "Portico download".into());
     let (stem, extension) = (name.file_stem().unwrap_or_default().to_string_lossy().into_owned(), name.extension().map(|e| e.to_string_lossy().into_owned()));
-    (0..).map(|n| {
-        let base = if n == 0 { stem.clone() } else { format!("{stem} ({n})") };
-        folder.join(match &extension { Some(extension) => format!("{base}.{extension}"), None => base })
-    }).find(|path| !path.exists()).expect("a free name")
+    (0..)
+        .map(|n| {
+            let base = if n == 0 { stem.clone() } else { format!("{stem} ({n})") };
+            folder.join(match &extension { Some(extension) => format!("{base}.{extension}"), None => base })
+        })
+        .find(|path| !path.exists())
+        .expect("a free name")
 }
 
 /// A link to anywhere else (the terms, help, web.getportico.tv) opens in the person's browser,
@@ -47,17 +51,49 @@ fn outside(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https" | "mailto")
 }
 
+/// Tracks active offline-play follower threads so app exit flushes play progress to disk.
+#[derive(Default)]
+struct OfflinePlayTracker(Mutex<Vec<std::thread::JoinHandle<()>>>);
+
+impl OfflinePlayTracker {
+    fn track(&self, handle: std::thread::JoinHandle<()>) {
+        if let Ok(mut handles) = self.0.lock() {
+            handles.retain(|h| !h.is_finished());
+            handles.push(handle);
+        }
+    }
+
+    fn flush(&self) {
+        let handles = self.0.lock().map(|mut list| std::mem::take(&mut *list)).unwrap_or_default();
+        for handle in handles {
+            let _ = handle.join();
+        }
+    }
+}
+
 type Player<'a> = tauri::State<'a, Arc<mpv::Mpv>>;
+type PlayTracker<'a> = tauri::State<'a, Arc<OfflinePlayTracker>>;
 
 /// mpv's IPC answers block, so each command runs off the window's thread.
 async fn blocking<T: Send + 'static>(run: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(run).await.map_err(|_| "mpv_unavailable".to_string())?
 }
 
+/// Opens a validated external http(s)/mailto URL in the system browser without relying on
+/// `window.open` after an async boundary (which WKWebView/WebKitGTK popup-block).
 #[tauri::command]
-async fn mpv_load(player: Player<'_>, url: String, start_ms: f64, autoplay: bool) -> Result<(), String> {
+fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    let parsed = Url::parse(&url).map_err(|_| "invalid_url")?;
+    if !outside(&parsed) {
+        return Err("forbidden".into());
+    }
+    app.opener().open_url(parsed.as_str(), None::<&str>).map_err(|_| "opener_unavailable".to_string())
+}
+
+#[tauri::command]
+async fn mpv_load(player: Player<'_>, url: String, start_ms: f64, autoplay: bool, title: Option<String>, fullscreen: Option<bool>) -> Result<(), String> {
     let mpv = player.inner().clone();
-    blocking(move || mpv.load(&url, start_ms, autoplay, &[])).await
+    blocking(move || mpv.load_with_options(&url, start_ms, autoplay, title.as_deref(), fullscreen, &[])).await
 }
 
 #[tauri::command]
@@ -117,26 +153,64 @@ fn downloads_permission(store: Store<'_>, server_id: String, profile_id: String,
     store.permission(&server_id, &profile_id, until_ms)
 }
 
-/// Plays a downloaded title in mpv, and keeps where it got to for the server (the state batch),
-/// with or without the server: mpv is followed until its window closes or it is given anything else.
+/// Plays a downloaded video title in mpv, and keeps where it got to for the server (the state batch),
+/// with or without the server. Non-video downloads (books, audiobooks, music) are never routed to mpv.
 #[tauri::command]
-async fn downloads_play(store: Store<'_>, player: Player<'_>, key: DownloadKey, play_id: String) -> Result<(), String> {
+async fn downloads_play(store: Store<'_>, player: Player<'_>, tracker: PlayTracker<'_>, key: DownloadKey, play_id: String) -> Result<(), String> {
+    if store.media_kind(key.parts())? != downloads::MediaKind::Video {
+        return Err("non_video_download".into());
+    }
     let (files, subtitles) = (store.files(key.parts())?, store.subtitles(key.parts())?);
+    let title = store.title_name(key.parts())?;
     // Where this computer last left it, else where the person was when it was downloaded.
     let start_ms = store.position(key.parts())? as f64;
     let (mpv, downloads) = (player.inner().clone(), store.inner().clone());
     let follower = mpv.clone();
-    let opening = blocking(move || mpv.load_files(&files, &subtitles, start_ms, &[])).await?;
+    let opening = blocking(move || mpv.load_files_with_title(&files, &subtitles, start_ms, title.as_deref(), &[])).await?;
     let started = std::time::Instant::now();
-    std::thread::spawn(move || {
-        // Until the window closes, or mpv is given anything else (whose position is not this title's).
+    let handle = std::thread::spawn(move || {
+        // Until the window closes, the app exits, or mpv is given anything else.
         if let Some((position, ended)) = follower.follow(opening, std::time::Duration::from_secs(1)) {
-            let _ = downloads.record_play(downloads::Play { server_id: key.server_id, profile_id: key.profile_id, item_id: key.item_id, play_id,
-                position_ms: position as u64, played_ms: started.elapsed().as_millis() as u64,
-                made_at_ms: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0) }, ended);
+            let _ = downloads.record_play(
+                downloads::Play {
+                    server_id: key.server_id,
+                    profile_id: key.profile_id,
+                    item_id: key.item_id,
+                    play_id,
+                    position_ms: position as u64,
+                    played_ms: started.elapsed().as_millis() as u64,
+                    made_at_ms: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0),
+                },
+                ended,
+            );
         }
     });
+    tracker.track(handle);
     Ok(())
+}
+
+/// Serves one finished downloaded file's bytes for in-webview offline audio/reader playback.
+#[tauri::command]
+async fn downloads_file(store: Store<'_>, key: DownloadKey, index: usize) -> Result<tauri::ipc::Response, String> {
+    let store = store.inner().clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || store.read_file(key.parts(), index))
+        .await
+        .map_err(|_| "storage_unavailable".to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Opens a downloaded non-video file (such as an offline ebook/PDF) with the system's default viewer.
+#[tauri::command]
+fn downloads_open_file(app: tauri::AppHandle, store: Store<'_>, key: DownloadKey, index: usize) -> Result<(), String> {
+    let files = store.files(key.parts())?;
+    let path = files.get(index).ok_or("download_not_found")?;
+    app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|_| "opener_unavailable".to_string())
+}
+
+/// Records an offline play made inside the web audio/reader path so it syncs at next contact.
+#[tauri::command]
+fn downloads_record_play(store: Store<'_>, play: downloads::Play, ended: bool) -> Result<(), String> {
+    store.record_play(play, ended)
 }
 
 /// The disk the downloads are on, and what they take of it.
@@ -172,10 +246,79 @@ fn downloads_sent(store: Store<'_>, play_ids: Vec<String>) -> Result<(), String>
     store.sent(&play_ids)
 }
 
+#[tauri::command]
+fn downloads_set_rules(store: Store<'_>, expected_revision: u64, rules: downloads::Rules) -> Result<u64, String> {
+    store.set_rules(expected_revision, rules)
+}
+
 /// Opens the downloads folder in the system's file manager.
 #[tauri::command]
 fn downloads_open_folder(app: tauri::AppHandle, store: Store<'_>) -> Result<(), String> {
     app.opener().open_path(store.folder_root().to_string_lossy(), None::<&str>).map_err(|_| "folder_unavailable".to_string())
+}
+
+/// Opens the OS native folder picker from Rust (never trusting a path from the page).
+fn pick_folder_native() -> Result<Option<PathBuf>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("osascript")
+            .args(["-e", r#"POSIX path of (choose folder with prompt "Choose downloads folder")"#])
+            .output()
+            .map_err(|_| "folder_picker_unavailable".to_string())?;
+        if !out.status.success() {
+            return Ok(None);
+        }
+        let picked = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        return Ok((!picked.is_empty()).then(|| PathBuf::from(picked)));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let out = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-STA",
+                "-Command",
+                "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write($d.SelectedPath) }",
+            ])
+            .output()
+            .map_err(|_| "folder_picker_unavailable".to_string())?;
+        if !out.status.success() {
+            return Ok(None);
+        }
+        let picked = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        return Ok((!picked.is_empty()).then(|| PathBuf::from(picked)));
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        for (bin, args) in [
+            ("zenity", &["--file-selection", "--directory", "--title=Choose downloads folder"][..]),
+            ("kdialog", &["--getexistingdirectory", "."][..]),
+        ] {
+            if let Ok(out) = std::process::Command::new(bin).args(args).output() {
+                if !out.status.success() {
+                    return Ok(None);
+                }
+                let picked = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+                return Ok((!picked.is_empty()).then(|| PathBuf::from(picked)));
+            }
+        }
+        Err("folder_picker_unavailable".into())
+    }
+}
+
+#[tauri::command]
+async fn downloads_choose_folder(store: Store<'_>) -> Result<bool, String> {
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || match pick_folder_native()? {
+        Some(path) => {
+            store.set_folder(path)?;
+            Ok(true)
+        }
+        None => Ok(false),
+    })
+    .await
+    .map_err(|_| "folder_unavailable".to_string())?
 }
 
 #[tauri::command]
@@ -195,38 +338,82 @@ async fn mpv_observe(player: Player<'_>) -> Result<mpv::Reading, String> {
     blocking(move || Ok(mpv.observe())).await
 }
 
+#[cfg(debug_assertions)]
+fn attach_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    builder.invoke_handler(tauri::generate_handler![
+        smoke::report,
+        open_external_url,
+        services_request,
+        mpv_available,
+        mpv_load,
+        mpv_command,
+        mpv_subtitle,
+        mpv_tracks,
+        mpv_observe,
+        downloads_list,
+        downloads_fetch,
+        downloads_change,
+        downloads_permission,
+        downloads_play,
+        downloads_file,
+        downloads_open_file,
+        downloads_record_play,
+        downloads_artwork,
+        downloads_storage,
+        downloads_others,
+        downloads_remove_others,
+        downloads_plays,
+        downloads_sent,
+        downloads_set_rules,
+        downloads_open_folder,
+        downloads_choose_folder,
+    ])
+}
+
+#[cfg(not(debug_assertions))]
+fn attach_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    builder.invoke_handler(tauri::generate_handler![
+        open_external_url,
+        services_request,
+        mpv_available,
+        mpv_load,
+        mpv_command,
+        mpv_subtitle,
+        mpv_tracks,
+        mpv_observe,
+        downloads_list,
+        downloads_fetch,
+        downloads_change,
+        downloads_permission,
+        downloads_play,
+        downloads_file,
+        downloads_open_file,
+        downloads_record_play,
+        downloads_artwork,
+        downloads_storage,
+        downloads_others,
+        downloads_remove_others,
+        downloads_plays,
+        downloads_sent,
+        downloads_set_rules,
+        downloads_open_folder,
+        downloads_choose_folder,
+    ])
+}
+
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(Arc::new(mpv::Mpv::default()))
-        .invoke_handler(tauri::generate_handler![
-            smoke::report,
-            services_request,
-            mpv_available,
-            mpv_load,
-            mpv_command,
-            mpv_subtitle,
-            mpv_tracks,
-            mpv_observe,
-            downloads_list,
-            downloads_fetch,
-            downloads_change,
-            downloads_permission,
-            downloads_play,
-            downloads_artwork,
-            downloads_storage,
-            downloads_others,
-            downloads_remove_others,
-            downloads_plays,
-            downloads_sent,
-            downloads_open_folder,
-        ])
+        .manage(Arc::new(OfflinePlayTracker::default()));
+
+    attach_commands(builder)
         .setup(|app| {
             // The app's own data folder (LocalAppData on Windows), never a folder the page names.
             app.manage(downloads::Downloads::open(app.path().app_local_data_dir()?.join("downloads")));
             let handle = app.handle().clone();
             let browser = app.handle().clone();
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Portico")
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(600.0, 600.0)
@@ -250,15 +437,21 @@ fn main() {
                     if let tauri::webview::DownloadEvent::Requested { destination, .. } = event {
                         let paths = webview.app_handle().path();
                         // Without a desktop's folder settings, the usual Downloads in the home folder.
-                        let Some(folder) = paths.download_dir().or_else(|_| paths.home_dir().map(|home| home.join("Downloads"))).ok() else { return false };
+                        let Some(folder) = paths.download_dir().or_else(|_| paths.home_dir().map(|home| home.join("Downloads"))).ok() else {
+                            return false;
+                        };
                         let _ = std::fs::create_dir_all(&folder);
                         *destination = download_destination(&folder, destination);
                     }
                     true
-                })
+                });
+
+            #[cfg(debug_assertions)]
+            let window = window
                 .initialization_script(smoke::collect())
-                .on_page_load(|window, payload| smoke::loaded(&window, payload.event()))
-                .build()?;
+                .on_page_load(|window, payload| smoke::loaded(&window, payload.event()));
+
+            window.build()?;
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -266,6 +459,7 @@ fn main() {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 app.state::<Arc<mpv::Mpv>>().quit();
+                app.state::<Arc<OfflinePlayTracker>>().flush();
             }
         });
 }
@@ -274,11 +468,12 @@ fn main() {
 /// to a file): the page's errors are collected from its first script on; once the web app has
 /// handed over from its boot screen to a page (or 30 seconds have passed) the result is written
 /// to that file and the app quits. `scripts/smoke.mjs` reads it.
+#[cfg(debug_assertions)]
 mod smoke {
     use tauri::{Manager, WebviewWindow, webview::PageLoadEvent};
 
     fn on() -> bool {
-        cfg!(debug_assertions) && std::env::var_os("PORTICO_DESKTOP_SMOKE").is_some()
+        std::env::var_os("PORTICO_DESKTOP_SMOKE").is_some()
     }
 
     pub fn collect() -> &'static str {
@@ -303,7 +498,7 @@ mod smoke {
 
     #[tauri::command]
     pub fn report(window: WebviewWindow, ready: bool, path: String, errors: Vec<String>, text: String) {
-        let Some(file) = std::env::var_os("PORTICO_DESKTOP_SMOKE").filter(|_| cfg!(debug_assertions)) else { return };
+        let Some(file) = std::env::var_os("PORTICO_DESKTOP_SMOKE") else { return };
         let body = serde_json::json!({"ready": ready, "path": path, "errors": errors, "text": text, "mpv": super::mpv::available()});
         let _ = std::fs::write(file, body.to_string());
         window.app_handle().exit(0);
@@ -319,8 +514,14 @@ mod tests {
         for page in ["tauri://localhost/", "tauri://localhost/home", "http://tauri.localhost/servers"] {
             assert!(own_page(&Url::parse(page).unwrap()), "{page}");
         }
-        for page in ["https://getportico.tv/terms", "https://web.getportico.tv/servers?open=x", "http://tauri.localhost:8080/",
-            "https://tauri.localhost/", "tauri://evil.example/", "http://192.168.1.5:32400/"] {
+        for page in [
+            "https://getportico.tv/terms",
+            "https://web.getportico.tv/servers?open=x",
+            "http://tauri.localhost:8080/",
+            "https://tauri.localhost/",
+            "tauri://evil.example/",
+            "http://192.168.1.5:32400/",
+        ] {
             assert!(!own_page(&Url::parse(page).unwrap()), "{page}");
         }
     }

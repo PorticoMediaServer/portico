@@ -1,11 +1,12 @@
 {
-  "name": "portico-desktop-spike",
+  "name": "portico-desktop",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build:web": "node scripts/build-web.mjs",
-    "build:unsigned": "npm run build:web && cargo build --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol"
+    "build:unsigned": "npm run build:web && cargo build --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol",
+    "build:release": "npm run build:web && cargo build --release --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol"
   },
   "dependencies": {
     "@tauri-apps/api": "2.11.1"

@@ -294,6 +294,7 @@ export class WebShellPlaybackRuntime {
       nativeHls: this.env.nativeHls ?? browserNativeHlsPolicy(), timers: this.env.timers, playerTimers: this.env.playerTimers, key: this.env.key,
       deviceMemory: typeof navigator === 'undefined' ? undefined : (navigator as Navigator & {deviceMemory?: number}).deviceMemory,
       createPlayer: this.env.createPlayer, secondEngine: this.env.secondEngine,
+      currentTitle: () => { const s = stackReference.subject; return s ? (s.kind === 'channel' ? (s.programmeTitle || s.channelName) : s.item.title) : undefined; },
       createRender: this.env.createRender === null ? undefined : this.env.createRender ?? ((service, element) => new DecodeAudioRender(service, this.mediaUrl, element as HTMLVideoElement, (current, next) => !!current && (service.getQueueController()?.sameAlbum?.(current, next) ?? false), this.audioCache, this.recordDiagnostic)),
     });
     const service = new PlaybackService({...web.transport, progressPlayback: async (id, payload) => {
@@ -924,7 +925,8 @@ export class WebShellPlaybackRuntime {
             if (group.queue.slice(0, index).some(entry => entry.available && entry.itemId) && !controls.includes('previous')) controls.push('previous');
           }
         }
-        presentation = {fence, subject: stack.subject, kind: stack.subject.kind === 'channel' ? 'video' : stack.subject.kind, posterUrl: stack.posterUrl, backdropUrl: stack.backdropUrl, durationSeconds: playback.duration, positionSeconds: local.positionSeconds, playing: local.playing, expanded: stack.expanded, finished, controls, volume: this.video?.volume ?? 1, muted: this.video?.muted ?? false, rate: speed, policy: this.policyView, ...(playback.channel && playback.linear ? {seekWindow: {startSeconds: Number(playback.linear.media.windowStartUs) / 1e6, endSeconds: Number(playback.linear.media.windowEndUs) / 1e6}} : {})};
+        const externalAudio = stack.web.slot.usesExternalVolume ? stack.web.slot.observe() : undefined;
+        presentation = {fence, subject: stack.subject, kind: stack.subject.kind === 'channel' ? 'video' : stack.subject.kind, posterUrl: stack.posterUrl, backdropUrl: stack.backdropUrl, durationSeconds: playback.duration, positionSeconds: local.positionSeconds, playing: local.playing, expanded: stack.expanded, finished, controls, volume: externalAudio?.volume ?? this.video?.volume ?? 1, muted: externalAudio?.muted ?? this.video?.muted ?? false, rate: speed, policy: this.policyView, ...(playback.channel && playback.linear ? {seekWindow: {startSeconds: Number(playback.linear.media.windowStartUs) / 1e6, endSeconds: Number(playback.linear.media.windowEndUs) / 1e6}} : {})};
         this.renderSubtitles(stack);
       }
       this.snapshot = Object.freeze({nativeVideoSurfaceActive: !!fence && stack.subject?.kind === 'video' && stack.web.slot.nativeSurfaceActive, authority: this.authority, sequence: ++this.sequence, playback, dock: this.dock.getSnapshot(), fence, subject: stack.subject, presentation, presentations: this.presentations(presentation), queueView: stack.queue.getSnapshot().view, bookChapters: fence?.kind === 'queue' ? stack.queue.bookChaptersView() : null, session, offers, options: stack.options, problem: this.runtimeProblem, disposed: false,
@@ -1325,13 +1327,19 @@ export class WebShellPlaybackRuntime {
         this.offered(action.fence, 'volume');
         const video = this.video, volume = action.volume;
         if (volume === undefined || !Number.isFinite(volume) || volume < 0 || volume > 1 || !video) problem('invalid_playback_volume');
-        video.volume = volume; this.sync(); return;
+        video.volume = volume;
+        this.stack.web.setVolume(volume);
+        this.sync(); return;
       }
       case 'mute': {
         this.offered(action.fence, 'volume');
         const video = this.video;
         if (!video) problem('invalid_playback_volume');
-        video.muted = !video.muted; this.sync(); return;
+        const currentMuted = this.stack.web.slot.usesExternalVolume ? (this.stack.web.slot.observe().muted ?? video.muted) : video.muted;
+        const nextMuted = !currentMuted;
+        video.muted = nextMuted;
+        this.stack.web.setMuted(nextMuted);
+        this.sync(); return;
       }
       default: problem('playback_command_unavailable');
     }

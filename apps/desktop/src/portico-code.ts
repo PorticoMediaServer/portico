@@ -1,7 +1,7 @@
-import {porticoAccount, type Device} from '../../../packages/client-core/src/portico-account.ts';
+import {porticoAccount, ServicesError, type Device} from '../../../packages/client-core/src/portico-account.ts';
 import {heldFor} from '../../../packages/client-core/src/portico-services-native.ts';
 import {routeBase64} from '../../../packages/client-core/src/route-identity.ts';
-import type {PorticoServerAccess} from '../../../web/src/platform/portico-server-access.ts';
+import type {PorticoCodeAccess, PorticoCodeChallenge} from '../../../web/src/platform/portico-code-sign-in.ts';
 import type {Invoke} from './mpv-player.ts';
 
 /** Portico Services, as the apps reach it (src-tauri/src/services.rs). */
@@ -24,32 +24,97 @@ export function servicesFetch(invoke: Invoke): typeof fetch {
 }
 
 const wait = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+  if (signal.aborted) { reject(signal.reason); return; }
   const timer = setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, ms);
   const stop = () => { clearTimeout(timer); reject(signal.reason); };
   signal.addEventListener('abort', stop, {once: true});
 });
 
+export type SignInWithCodeOptions = Readonly<{
+  onCode?: (challenge: PorticoCodeChallenge) => void;
+  random?: (bytes: number) => Uint8Array;
+}>;
+
 /**
- * Signs in with a Portico Account the TV apps' way: Services makes a code for this computer, the
- * person's browser opens on it to approve, and the app collects the sign-in once approved. The
- * account is held only for the server sign-in that asked; nothing of it is saved here.
+ * Signs in with a Portico Account the TV apps' way: Services makes a code for this computer,
+ * the verification code (`XXXX-XXXX`) is surfaced in the desktop UI while the person's browser
+ * opens to approve it, and the app collects the sign-in once approved.
+ *
+ * The short-lived Services session is ended via `DELETE /v1/sessions/current` once the one-shot
+ * server identity note is minted (or on cancellation/error) so 90-day Services sessions are never leaked.
  */
-export async function signInWithCode(invoke: Invoke, openBrowser: (url: string) => void, device: Device, signal: AbortSignal,
-  random: (bytes: number) => Uint8Array = bytes => crypto.getRandomValues(new Uint8Array(bytes))): Promise<PorticoServerAccess> {
+export async function signInWithCode(
+  invoke: Invoke,
+  openBrowser: (url: string) => unknown,
+  device: Device,
+  signal: AbortSignal,
+  optionsOrRandom?: SignInWithCodeOptions | ((bytes: number) => Uint8Array),
+): Promise<PorticoCodeAccess> {
+  const options: SignInWithCodeOptions = typeof optionsOrRandom === 'function' ? {random: optionsOrRandom} : (optionsOrRandom ?? {});
+  const random = options.random ?? (bytes => crypto.getRandomValues(new Uint8Array(bytes)));
   const fetcher = servicesFetch(invoke), anyone = porticoAccount(heldFor(''), SERVICES, {fetcher});
   const secret = routeBase64(random(32));
   const secretHash = routeBase64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret))));
   const code = await anyone.createTV(device, secretHash, crypto.randomUUID(), signal);
-  openBrowser(code.verifyUrlWithCode);
+  options.onCode?.(Object.freeze({
+    code: code.code,
+    verifyUrl: code.verifyUrl,
+    verifyUrlWithCode: code.verifyUrlWithCode,
+    expiresAt: code.expiresAt,
+  }));
+  // Launching the browser must not abort sign-in if the opener fails; the user still sees the code and URL.
+  await Promise.resolve(openBrowser(code.verifyUrlWithCode)).catch(() => {});
   let pause = code.pollAfterMs;
   for (;;) {
     await wait(pause, signal);
-    const answer = await anyone.redeemTV(code.id, secret, signal);
+    let answer: Awaited<ReturnType<typeof anyone.redeemTV>>;
+    try {
+      answer = await anyone.redeemTV(code.id, secret, signal);
+    } catch (error) {
+      if (error instanceof ServicesError && (error.status === 429 || error.status === 503) && !signal.aborted) {
+        pause = error.retryAfterSeconds !== undefined
+          ? Math.max(code.pollAfterMs, Math.ceil(error.retryAfterSeconds * 1000))
+          : Math.min(60_000, Math.max(code.pollAfterMs, pause * 2));
+        continue;
+      }
+      throw error;
+    }
     if (answer.state === 'approved' && answer.tokens) {
       const held = porticoAccount(heldFor(answer.tokens.accessToken), SERVICES, {fetcher});
-      const person = await held.account(signal);
-      return Object.freeze({origin: SERVICES, accountId: person.id, isCurrent: () => !signal.aborted, observe: () => () => {},
-        identity: (serverId: string, challenge: string, given?: AbortSignal) => held.serverIdentity(serverId, challenge, given)});
+      let ended = false;
+      const endSession = () => {
+        if (ended) return Promise.resolve();
+        ended = true;
+        return held.signOut().catch(() => {});
+      };
+      const onAbort = () => { void endSession(); };
+      signal.addEventListener('abort', onAbort, {once: true});
+      let person: Awaited<ReturnType<typeof held.account>>;
+      try {
+        person = await held.account(signal);
+      } catch (error) {
+        signal.removeEventListener('abort', onAbort);
+        await endSession();
+        throw error;
+      }
+      const dispose = async () => {
+        signal.removeEventListener('abort', onAbort);
+        await endSession();
+      };
+      return Object.freeze({
+        origin: SERVICES,
+        accountId: person.id,
+        isCurrent: () => !signal.aborted,
+        observe: () => () => {},
+        identity: async (serverId: string, challenge: string, given?: AbortSignal) => {
+          try {
+            return await held.serverIdentity(serverId, challenge, given);
+          } finally {
+            await dispose();
+          }
+        },
+        dispose,
+      });
     }
     pause = answer.pollAfterMs ?? code.pollAfterMs;
   }
