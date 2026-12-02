@@ -47,6 +47,7 @@ import {nativeAmbientSource, type ProfileOption} from '../kit/artwork';
 import {LastLibraryMemory} from './library-memory';
 import {createNativeShellPlaybackAdapter} from '../platform/playback';
 import {nativePlaybackSettings} from './playback-settings';
+import {shellMediaExpanded} from './playback';
 import {rememberNativePlaybackPreferences} from './remembered-playback-settings';
 import {rememberNativeReadingPreferences} from './remembered-reading-settings';
 import {LyricsService} from '../../../../packages/client-core/src/lyrics';
@@ -413,7 +414,7 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
       const avatar = avatars.find(value => value.profileId === profile.id), picture = profilePictureSource(local, session!.accessToken, avatar, Platform.isTV ? 80 : 90);
       // Frame 28: "Show a dot for new notifications" turns the dot off without hiding the count.
       const badges = preferences?.effective['notifications.badges'];
-      snapshot = Object.freeze({authority, ...bound.getState(), mediaExpanded: playback!.getSnapshot().dock.local?.expanded === true, libraries, librariesUnavailable, hasLiveTV, serverName: server.name, unreadNotificationCount: unread,
+      snapshot = Object.freeze({authority, ...bound.getState(), mediaExpanded: shellMediaExpanded(playback!.getSnapshot(), Platform.isTV), libraries, librariesUnavailable, hasLiveTV, serverName: server.name, unreadNotificationCount: unread,
         profile: {...profileOption, ...(picture && typeof picture === 'object' && 'uri' in picture && picture.uri ? {source: {uri: picture.uri, headers: picture.headers, cacheKey: JSON.stringify([scopeIdentity, avatar?.version, picture.uri])}} : {})}, unreadNotifications: unread > 0 && badges !== false, account: bound.account});
       for (const listener of [...listeners]) listener();
     };
@@ -474,7 +475,7 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
         // Revalidate Home before committing the other private facts. Same-scope read failures
         // retain the entire published body; a changed Home fence retires it in the transport.
         // A sheet over Home still leaves its document on screen; only a hidden Home waits.
-        if (AppState.currentState === 'active' && bound.getState().homeVisible && !playback!.getSnapshot().dock.local?.expanded) {
+        if (AppState.currentState === 'active' && bound.getState().homeVisible && !shellMediaExpanded(playback!.getSnapshot(), Platform.isTV)) {
           noteHomeRead('refresh-round'); await documentService.revalidate({signal: round.signal}); assertCurrent();
         } else freshness.invalidateHome();
         const selectedBeforeRefreshPublish = await readNativeSelectedViewer(); assertCurrent();
@@ -552,7 +553,7 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
     const updateHomeFreshness = () => {
       if (!current()) return;
       const state = bound.getState();
-      freshness.setHomeOpen(state.homeVisible && !playback!.getSnapshot().dock.local?.expanded);
+      freshness.setHomeOpen(state.homeVisible && !shellMediaExpanded(playback!.getSnapshot(), Platform.isTV));
     };
     freshness.setActive(AppState.currentState === 'active'); updateHomeFreshness(); freshness.attach(events);
     // The directory did not answer at sign-in: one automatic try after a short wait; after that the
@@ -570,8 +571,8 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
       publish();
     };
     cleanups.push(bound.subscribe(publish), local.subscribeRoute(routeChanged));
-    let expanded = playback.getSnapshot().dock.local?.expanded === true;
-    cleanups.push(playback.subscribe(() => {const next = playback!.getSnapshot().dock.local?.expanded === true; if (next !== expanded) {expanded = next; publish();}}));
+    let expanded = shellMediaExpanded(playback.getSnapshot(), Platform.isTV);
+    cleanups.push(playback.subscribe(() => {const next = shellMediaExpanded(playback!.getSnapshot(), Platform.isTV); if (next !== expanded) {expanded = next; publish();}}));
     const refreshQuietly = () => {if (current()) void refresh().catch(error => {if (current()) bound.reportError(error);});};
     const app = AppState.addEventListener('change', value => {
       freshness.setActive(value === 'active');

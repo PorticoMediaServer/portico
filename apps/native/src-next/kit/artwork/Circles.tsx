@@ -26,7 +26,7 @@ export function CircleArt({covers, initials: given, alt, size = 100, visible = t
   return <View accessible={Boolean(alt)} accessibilityRole={alt ? 'image' : undefined} accessibilityLabel={alt} style={[{width: size, height: size, borderRadius: size / 2, overflow: 'hidden', backgroundColor: samples.length > 1 ? colors.ink : colors.raised}, style]}>
     {!samples.length ? <CircleBase size={size}/> : null}
     {initials ? <Text accessible={false} allowFontScaling={false} style={{position: 'absolute', width: size, top: 0, bottom: 0, textAlign: 'center', textAlignVertical: 'center', fontFamily: fontFamilies[800], fontSize: size * 0.3125, lineHeight: size, color: colors.textSecondary, letterSpacing: -size * 0.015}}>{initials}</Text> : null}
-    {samples.length === 1 ? <Artwork source={samples[0]} visible={visible} zoom={isTV ? 1 : 1.22}/> : samples.map((source, index) => {
+    {samples.length === 1 ? <Artwork source={samples[0]} width={size} height={size} style={StyleSheet.absoluteFillObject} visible={visible} zoom={isTV ? 1 : 1.22}/> : samples.map((source, index) => {
       const split = samples.length === 2;
       const frame = frames[index]!;
       return <Artwork key={`${source.cacheKey}-${index}`} source={source} visible={visible} width={frame.width} height={frame.height}
@@ -58,14 +58,14 @@ export function PersonCircle({source, covers = [], ambientCovers = [], palette, 
     <CircleBase size={size}/>
     {palette ? <PaletteWash palette={palette}/> : null}
     {samples.length ? <View style={[StyleSheet.absoluteFillObject, {left: -size * 0.25, right: -size * 0.25, top: -size * 0.25, bottom: -size * 0.25, flexDirection: 'row'}]}>
-      {samples.map((cover, i) => <View key={`${cover.cacheKey}-${i}`} style={{flex: 1}}><Artwork source={cover} visible={visible} sized={isTV} blurRadius={isTV ? undefined : 20} imageStyle={isTV ? {opacity: 0.56} : undefined}/></View>)}
+      {samples.map((cover, i) => <View key={`${cover.cacheKey}-${i}`} style={{flex: 1}}><Artwork source={cover} width={size * 1.5 / samples.length} height={size * 1.5} style={StyleSheet.absoluteFillObject} visible={visible} sized={isTV} shimmer={false} blurRadius={isTV ? undefined : 20} imageStyle={isTV ? {opacity: 0.56} : undefined}/></View>)}
     </View> : null}
     {/* Touch darkens the blur with this layer alone: a CSS filter (brightness) on the art left it unpainted on Android under a
         title page (the cover reported ready, nothing drew), so a single-album author showed a plain dark circle. 0.63 is the old
         brightness 0.56 under the 0.34 ink. */}
     {samples.length ? <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, {backgroundColor: colors.ink, opacity: isTV ? 0.34 : 0.63}]}/> : null}
     <View style={[StyleSheet.absoluteFillObject, {alignItems: 'center', justifyContent: 'center'}]}><Text accessible={false} allowFontScaling={false} style={{fontFamily: fontFamilies[800], fontSize: size * (samples.length ? 50 / 172 : 30 / 96), letterSpacing: -size * 0.0145, color: samples.length ? colors.text : colors.textSecondary}}>{initials}</Text></View>
-    {source ? <Artwork source={source} visible={visible} fallback={null}/> : null}
+    {source ? <Artwork source={source} width={size} height={size} style={StyleSheet.absoluteFillObject} visible={visible} fallback={null}/> : null}
     <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, {borderRadius: size / 2, borderWidth: 1, borderColor: colors.text, opacity: 0.12}]}/>
   </View>;
 }

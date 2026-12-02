@@ -1,4 +1,8 @@
 export {Lockup} from './Lockup';
+export {HeroTitleLogo} from './HeroTitleLogo';
+export type {HeroTitleLogoProps} from './HeroTitleLogo';
+export {curateHeroFacts, extractLogoUrl, fittedLogoSize, formatHumanIsoDate, formatHumanIsoDatesInText, formatShelfHeading, heroTitleLogoBounds, homeHeroRowOffset} from './cinematic';
+export type {CuratedHeroFact, HeroLogoBounds} from './cinematic';
 export {CoverHero} from './CoverHero';
 export type {CoverHeroProps, CoverHeroLayout, CoverHeroShape, CoverHeroCover, CoverHeroLink} from './CoverHero';
 export type {LockupProps} from './Lockup';
@@ -6,6 +10,8 @@ export {Hero, HeroMetadata, HeroProgress, HeroSurface, HeroWordsTop} from './Her
 export type {HeroProps} from './Hero';
 export {FocusPreviewHero} from './FocusPreviewHero';
 export type {FocusPreviewHeroProps} from './FocusPreviewHero';
+export {TVFocusHero, TVFocusHeroBackdrop, tvFocusHeroSpec, useTVFocusHero} from './TVFocusHero';
+export type {TVFocusHeroBackdropProps, TVFocusHeroProps, TVFocusHeroStage, TVFocusHeroStateOptions} from './TVFocusHero';
 export {Row, Shelf, SeeAllLink} from './Row';
 export {PosterColumn, PosterRow} from './PosterRow';
 export type {PosterRowItem, PosterRowProps} from './PosterRow';

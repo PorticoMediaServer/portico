@@ -22,7 +22,7 @@ export type PersonCircleProps = ArtStyleProps & Readonly<{
 }>;
 export function PersonCircle({covers = [], initials, alt, size, initialsSize, visible = true, className, style, width = size, height = size}: PersonCircleProps) {
   return <span role={alt ? 'img' : undefined} aria-label={alt || undefined} aria-hidden={alt ? undefined : true} className={artClass(styles.circle, styles.personCircle, covers.length > 0 && styles.personCovers, className)} style={artSize({width, height, style: {...(initialsSize === undefined ? {} : {'--circle-initials-size': `${initialsSize}px`}), ...style} as CSSProperties})}>
-    {covers.length > 0 && <span className={styles.personBlend}>{covers.slice(0, 4).map((source, index) => <Artwork key={`${source.key}:${index}`} source={source} visible={visible} alt="" />)}</span>}
+    {covers.length > 0 && <span className={styles.personBlend}>{covers.slice(0, 4).map((source, index) => <Artwork key={`${source.key}:${index}`} source={source} visible={visible} shimmer={false} alt="" />)}</span>}
     <b className={styles.initials}>{initials}</b>
   </span>;
 }

@@ -1,8 +1,9 @@
-import React, {useEffect, useRef} from 'react';
+import React, {useRef} from 'react';
 import {ScrollView, Text, View} from 'react-native';
 import {defaultI18n, type MessageId} from '../../../../../packages/i18n/src';
 import type {PlaybackComparisonProjection, PlaybackInfoField} from '../../../../../packages/client-core/src/playback-info-projection';
 import {Focusable} from '../controls';
+import {useTVPanelInteractive} from '../overlays/TVPanelMotion';
 import {nativeType, useTheme} from '../theme';
 
 const t = defaultI18n.t;
@@ -53,11 +54,10 @@ export function PlaybackInfoComparison(props: PlaybackInfoComparisonProps) {
 
 /** playback-info frames 3 and 4: the TV panel keeps the route and the column heads still, and each section is one focus stop. */
 function TvComparison({comparison, title, restoreOffset = 0, canRestore, onScroll}: PlaybackInfoComparisonProps) {
-  const theme = useTheme(), first = useRef<View>(null), scroll = useRef<ScrollView>(null), pending = useRef(restoreOffset);
+  const theme = useTheme(), panelInteractive = useTVPanelInteractive(), scroll = useRef<ScrollView>(null), pending = useRef(restoreOffset);
   const label = nativeType({size: 20, weight: 600, tracking: 0, lineHeight: 'normal'}, theme.textScale);
   const valueType = nativeType({size: 22, weight: 500, tracking: 0, lineHeight: 29}, theme.textScale);
   const routeColour = (route: (typeof routes)[number]) => route === 'original' ? theme.colors.healthy : route === 'repackaged' ? theme.colors.accentStrong : '#e8bc6a';
-  useEffect(() => {if (theme.isTV) first.current?.requestTVFocus?.();}, [comparison.route, theme.isTV]);
   return <View testID="watch-playback-info-comparison" style={{flex: 1, minHeight: 0}}>
     {!!title && <Text style={[nativeType({size: 22, weight: 400, tracking: 0, lineHeight: 31.9}, theme.textScale), {color: theme.colors.textSecondary, marginTop: 10, marginBottom: 14}]}>
       <Text style={{fontFamily: theme.type.bodyStrong.fontFamily}}>{title}</Text></Text>}
@@ -93,8 +93,8 @@ function TvComparison({comparison, title, restoreOffset = 0, canRestore, onScrol
         if (canRestore?.()) scroll.current?.scrollTo({y: offset, animated: false});
       }}
       onScroll={event => onScroll?.(event.nativeEvent.contentOffset.y)}>
-      {comparison.sections.map((section, index) => <Focusable key={section.kind} ref={index === 0 ? first : undefined} focusId={`watch-info-${section.kind}`} testID={`watch-info-${section.kind}`}
-        focusKind="row" focusRadius={18} preferredFocus={index === 0} accessibilityLabel={t(sectionLabels[section.kind])}
+      {comparison.sections.map((section, index) => <Focusable key={section.kind} focusId={`watch-info-${section.kind}`} testID={`watch-info-${section.kind}`}
+        focusKind="row" focusRadius={18} preferredFocus={index === 0 && panelInteractive} accessibilityLabel={t(sectionLabels[section.kind])}
         style={({focused}) => ({borderRadius: 18, paddingVertical: 16, paddingHorizontal: 24, marginBottom: 10, backgroundColor: focused ? theme.colors.raisedHigh : 'transparent'})}>
         <View style={{flexDirection: 'row', alignItems: 'center', gap: 18, marginBottom: 8}}>
           <Text accessibilityRole="header" style={[nativeType({size: 26, weight: 800, tracking: -.015, lineHeight: 'normal'}, theme.textScale), {color: theme.colors.text}]}>{t(sectionLabels[section.kind])}</Text>

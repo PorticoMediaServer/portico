@@ -20,7 +20,7 @@ Primary buttons use `text` fill and `ink` text; hover uses white. Accent is rese
 
 Hero buttons are 54 high with radius 12, horizontal padding 26 and gap 10 on desktop; phone 46/radius 10/padding 20/gap 8; TV 72/radius 14/padding 38/gap 14. `buttonSpec.hero` is separate from ordinary control sizes. The phone title action group shares its row. Round icon buttons keep the same height, and carry an accessible name. Normal press scale is 0.97. Loading preserves both label and geometry.
 
-Keyboard focus is a 3-pixel pale focus outline, offset 3 on desktop and 2 on phone controls. Container rows use an inset ring. TV uses a 4-pixel ink gap, 4-pixel pale ring and a fixed soft blue glow (26 down, blur 64, spread −12, accent-strong at 60%). Exactly one element has TV focus. Cards scale to 1.08, buttons/chips to 1.05 and rows to 1.02; neighbours never move. Hover is separate: card art scales to 1.045; live cards and episode stills to 1.03, over 260 ms. Labels stay still. Fade a prepared shadow layer; never animate box-shadow or blur.
+Keyboard focus is a 3-pixel pale focus outline, offset 3 on desktop and 2 on phone controls. Container rows use an inset ring. TV uses a 4-pixel ink gap, 4-pixel pale ring and a centered soft blue glow (0 offset, blur 20, spread 0, accent-strong at 45%). Exactly one element has TV focus. Cards scale to 1.08, buttons/chips to 1.05 and rows to 1.02; neighbours never move. Hover is separate: card art scales to 1.045; live cards and episode stills to 1.03, over 260 ms. Labels stay still. Fade a prepared shadow layer; never animate box-shadow or blur.
 
 ## Artwork, heroes and rows
 

@@ -266,7 +266,7 @@ test('unified dispatchBack() preserves exact precedence: Home overlays -> Watch 
     '../../../../packages/client-core/src/home-selection': {homeEntrySelection: () => undefined, homeEntryCapabilities: () => ({})},
     '../../../../packages/client-core/src/library-management': {},
     '../../../../packages/client-core/src/presentation/home-spotlight': {homeSpotlightModels: () => []},
-    '../platform/haptics': {}, '../platform/home-action-diagnostics': {homeActionDiagnostics: {action() {}, error() {}, libraryMenu() {}}},
+    '../platform/haptics': {}, '../platform/ArtworkPipeline': {beginArtworkScreen() {}}, '../platform/home-action-diagnostics': {homeActionDiagnostics: {action() {}, error() {}, libraryMenu() {}}},
     '../screens/native-screen-services': {nativeScreenServices: () => ({reportError() {}, notice() {}, requestId: async () => 'r'}), NativeScreenFeedbackHost: 'Feedback'},
     '../kit/shell': {OwnerTag: 'OwnerTag'}, './HomeSelectionBars': {HomeSelectionBars: 'Bars'}, './HomeSelectionOverlays': {HomeSelectionOverlays: 'Overlays'},
     './owner-activity': {createNativeOwnerActivity: () => undefined}, './account': {nativeAccountMenu: () => ({actions: []}), nativeAccountOpenTransition: () => undefined, nativeMenuRouteAvailable: () => false},

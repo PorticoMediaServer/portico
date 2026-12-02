@@ -12,6 +12,18 @@ export function artSize({width, height, style}: {width?: number | string; height
   return {...(width === undefined ? {} : {width}), ...(height === undefined ? {} : {height}), ...style};
 }
 
+export type ArtworkPlaceholderState = 'shimmer' | 'fallback' | 'none';
+
+/** Strict separation between loading and missing/errored artwork:
+ *  - Missing source or terminal error -> fallback artwork.
+ *  - Cached -> no loading shimmer flash.
+ *  - Pending/loading (or awaiting admission) with a real source -> shimmer (unless opted out), never fallback. */
+export function artworkPlaceholderState(hasSource: boolean, status: ArtworkStatus, cached: boolean, shimmer: boolean): ArtworkPlaceholderState {
+  if (!hasSource || status === 'error') return 'fallback';
+  if (cached) return 'none';
+  return shimmer ? 'shimmer' : 'none';
+}
+
 type ArtworkCallbacks = Pick<ArtworkProps, 'onReady' | 'onError' | 'onStatusChange'>;
 type OriginalArtwork = {id: number; live: boolean; identity: ArtworkIdentity; source: ArtworkSource; callbacks: ArtworkCallbacks; reportedStatus?: ArtworkStatus};
 type MountedArtwork = ArtworkRead & {lease?: OriginalArtwork};
@@ -58,7 +70,7 @@ let imageMountSequence = 0;
 // scheduler/group when the last registration leaves.
 const paintAdmission = createPaintAdmission();
 
-export function Artwork({source, alt, fit = 'cover', position, zoom = 1, saturation = 1, brightness = 1, visible = true, arrivalDurationMs, fallback, className, style, width, height, onStatusChange, onReady, onError}: ArtworkProps) {
+export function Artwork({source, alt, fit = 'cover', position, zoom = 1, saturation = 1, brightness = 1, visible = true, arrivalDurationMs, fallback, shimmer = true, className, style, width, height, onStatusChange, onReady, onError}: ArtworkProps) {
   const read = useArtwork(source, visible, {onStatusChange, onReady, onError});
   const element = useRef<HTMLImageElement>(null), container = useRef<HTMLSpanElement>(null), visualOwner = useRef<VisualOwner | undefined>(undefined);
   // A same-key new image or original request gets its own DOM node: a queued
@@ -137,10 +149,13 @@ export function Artwork({source, alt, fit = 'cover', position, zoom = 1, saturat
     }
   }, [ready, status, read.lease, read.image, mount, onStatusChange]);
   const arrivalStyle = typeof arrivalDurationMs === 'number' && Number.isFinite(arrivalDurationMs) && arrivalDurationMs >= 0 ? {'--art-arrival-duration': `${arrivalDurationMs}ms`} as CSSProperties : undefined;
+  const hasSource = !!(source?.scheduler && source?.key);
+  const placeholder = artworkPlaceholderState(hasSource, status, read.cached === true, shimmer);
   // A source lease also owns its observed DOM target. Queued observations of an
   // old target cannot be adopted by its replacement, even with coarse clocks.
   return <span key={read.lease?.id ?? 'empty'} ref={container} className={artClass(styles.artwork, className)} style={artSize({width, height, style: {...arrivalStyle, ...style}})} data-artwork-status={status} data-artwork-cached={read.cached || undefined} role={alt ? 'img' : undefined} aria-label={alt || undefined} aria-hidden={alt ? undefined : true}>
-    {fallback != null && <span className={styles.artworkFallback}>{fallback}</span>}
+    {placeholder === 'fallback' && fallback != null && <span className={styles.artworkFallback}>{fallback}</span>}
+    {placeholder === 'shimmer' && <span className={styles.artworkShimmer} data-artwork-shimmer={visible ? 'animated' : 'static'} aria-hidden="true" />}
     {read.image && !failed && <img ref={element} key={mount.id} src={read.image.src} alt="" draggable={false} className={styles.image}
       style={{objectFit: fit, objectPosition: position, transform: zoom === 1 ? undefined : `scale(${zoom})`, filter: saturation === 1 && brightness === 1 ? undefined : `saturate(${saturation}) brightness(${brightness})`}}
       onError={event => {if (mount.image) mount.owner?.decoder.fail(mount.image, event.currentTarget);}} />}

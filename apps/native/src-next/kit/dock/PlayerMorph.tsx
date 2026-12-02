@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Platform, View} from 'react-native';
 import {Gesture} from 'react-native-gesture-handler';
 import Animated, {cancelAnimation, runOnJS, runOnUI, useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue} from 'react-native-reanimated';
@@ -28,11 +28,20 @@ export function usePlayerMorph({docked, travel, fence, dockMotionHosted = false,
   const presentationGoal = useSharedValue(docked ? 1 : 0);
   const dockX = useSharedValue(0), dockFade = useSharedValue(1), dockTravelFade = useSharedValue(1);
   const origin = useSharedValue(0), span = useSharedValue(travel), lastTime = useSharedValue(0);
-  const intent = useRef({fence, docked, epoch: 1});
+  const intent = useRef({fence, docked, epoch: 1, sourceChanged: false, previousFence: fence, previousDocked: docked});
   if (intent.current.docked !== docked || (intent.current.fence !== fence && !currentMorphFence(intent.current.fence, fence))) {
-    intent.current = {fence, docked, epoch: intent.current.epoch + 1};
+    const sourceChanged = !currentMorphFence(intent.current.fence, fence);
+    intent.current = {
+      fence, docked, epoch: intent.current.epoch + 1, sourceChanged,
+      previousFence: intent.current.fence, previousDocked: intent.current.docked,
+    };
   }
   const source = intent.current;
+  // A brand-new source starting from idle, switching posture across sources (e.g. expanded video → docked song,
+  // or docked song → expanded video), or clearing to idle snaps directly to its endpoint BEFORE layout-effect
+  // publishers (ListeningCoverPublication / PlayerMorphPublication) expose this controller. That prevents a
+  // newly tapped song from flashing progress=0 (full-screen audio backdrop) and springing 0→1 into the mini bar.
+  const snapToGoal = source.fence === undefined || (source.sourceChanged && (source.previousFence === undefined || source.previousDocked !== source.docked));
   const epoch = useSharedValue(source.epoch), run = useSharedValue(0), started = useSharedValue(0);
   const animationRun = useSharedValue(0);
   const completed = useSharedValue<{epoch: number; run: number; animation: number; goal: number} | null>(null);
@@ -70,12 +79,24 @@ export function usePlayerMorph({docked, travel, fence, dockMotionHosted = false,
       progress.value = spring ? withSpring(goal, {...spring, velocity: inherited}, finish) : withTiming(goal, timing, finish);
     })(target ? 1 : 0, speed);
   }, [progress, velocity, releaseVelocity, spring, timing, completionFor, presentationGoal]);
+  useLayoutEffect(() => {
+    if (!snapToGoal) return;
+    const goal = source.docked ? 1 : 0;
+    epoch.value = source.epoch; run.value++; dragging.value = false; completed.value = null;
+    cancelAnimation(progress); cancelAnimation(dockX); cancelAnimation(dockFade);
+    progress.value = goal;
+    presentationGoal.value = goal;
+    velocity.value = 0;
+    releaseVelocity.value = 0;
+    dockX.value = 0; dockFade.value = 1; dockTravelFade.value = 1;
+  }, [snapToGoal, source, epoch, run, dragging, completed, progress, presentationGoal, velocity, releaseVelocity, dockX, dockFade, dockTravelFade]);
   useEffect(() => {
+    if (snapToGoal) return;
     epoch.value = source.epoch; run.value++; dragging.value = false;
     cancelAnimation(progress); cancelAnimation(dockX); cancelAnimation(dockFade);
     dockX.value = 0; dockFade.value = 1; dockTravelFade.value = 1;
     request(source.docked);
-  }, [source, request, epoch, run, dragging, progress, dockX, dockFade, dockTravelFade]);
+  }, [snapToGoal, source, request, epoch, run, dragging, progress, dockX, dockFade, dockTravelFade]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -185,6 +206,11 @@ export function PlayerMorph({controller, fence, docked, fullFrame, dockFrame, ch
   useEffect(() => {mounted.current = true; return () => {mounted.current = false; cancelAnimation(surfaceFade);};}, [surfaceFade]);
   const currentFence = useRef(fence), previousFence = useRef<PlaybackFence | undefined>(undefined);
   currentFence.current = fence;
+  useLayoutEffect(() => {
+    // Sync the transform baseline atomically with the committed layout frame so
+    // settling never flashes 1 frame of identity transform over the old frame.
+    if (validRect(frame)) base.value = frame;
+  }, [frame, base]);
   useEffect(() => {if (validRect(fullFrame)) full.value = fullFrame; if (validRect(dockFrame)) dock.value = dockFrame;}, [fullFrame, dockFrame, full, dock]);
   useEffect(() => {target.value = docked ? 1 : 0;}, [docked, target]);
   useEffect(() => {
@@ -196,8 +222,8 @@ export function PlayerMorph({controller, fence, docked, fullFrame, dockFrame, ch
     surfaceFade.value = fence ? 1 : 0;
     // A new source starts at its own actual layout; an idle gap retains no previous fence.
     const nextFrame = docked && validRect(dockFrame) ? dockFrame : fullFrame;
-    if (validRect(nextFrame)) {setFrame(nextFrame); base.value = nextFrame;}
-  }, [fence, docked, dockFrame, fullFrame, active, surfaceFade, base, transition, dragRun]);
+    if (validRect(nextFrame)) setFrame(nextFrame);
+  }, [fence, docked, dockFrame, fullFrame, active, surfaceFade, transition, dragRun]);
   const settle = useCallback((value: number, observedDragRun: number) => {
     if (!mounted.current || lifetime.current !== transition || !currentMorphFence(currentFence.current, fence)
       || dragging.value || dragRun.value !== observedDragRun) return;
@@ -206,14 +232,16 @@ export function PlayerMorph({controller, fence, docked, fullFrame, dockFrame, ch
     const previous = settledTransition.current;
     const geometryOnly = previous.docked === transition.docked && currentMorphFence(previous.fence, transition.fence) && !sameRect(previous.frame, transition.frame);
     setFrame(prev => prev.x === finalFrame.x && prev.y === finalFrame.y && prev.width === finalFrame.width && prev.height === finalFrame.height ? prev : finalFrame);
-    base.value = finalFrame;
     setMovingFor(undefined);
     // Reduced layout settles immediately, before its progress timing finishes.
     // That timing's intermediate samples must not re-arm its consumed fade;
     // a genuine new drag can still fade once on return to the same goal.
+    // Normal-motion expand/collapse already morphed continuously to finalFrame,
+    // so keep opacity at 1 instead of blinking to 0 on iOS settlement.
     if (settledTransition.current !== transition || (motion.reduce ? settledDragRun.current !== observedDragRun : wasMoving.current)) {
       const fade = geometryOnly ? {...motion.timing(), duration: playerPostureCrossFadeMs} : motion.timing();
-      if (geometryOnly && motion.reduce || Platform.OS === 'android') {
+      const needsCrossFade = Platform.OS !== 'android' && (geometryOnly ? !motion.reduce && !docked : motion.reduce);
+      if (!needsCrossFade) {
         cancelAnimation(surfaceFade); surfaceFade.value = 1;
       } else {
         cancelAnimation(surfaceFade);
@@ -222,7 +250,7 @@ export function PlayerMorph({controller, fence, docked, fullFrame, dockFrame, ch
       }
     }
     settledTransition.current = transition; settledDragRun.current = observedDragRun; wasMoving.current = false;
-  }, [fence, fullFrame, dockFrame, base, surfaceFade, motion, transition, dragging, dragRun]);
+  }, [fence, docked, fullFrame, dockFrame, surfaceFade, motion, transition, dragging, dragRun]);
   const updateMoving = useCallback((value: boolean, observedDragRun: number) => {
     if (mounted.current && lifetime.current === transition && currentMorphFence(currentFence.current, fence) && dragRun.value === observedDragRun) {
       wasMoving.current = value; setMovingFor(value ? fence : undefined);
@@ -258,7 +286,8 @@ export function PlayerMorph({controller, fence, docked, fullFrame, dockFrame, ch
   const surfaceStyle = useAnimatedStyle(() => {
     const rect = interpolateFrame();
     const transform = (motion.transforms || dragging.value) && Platform.OS !== 'android';
-    return {opacity: surfaceFade.value, transform: transform ? [{translateX: rect.x - base.value.x + (rect.width - base.value.width) / 2}, {translateY: rect.y - base.value.y + (rect.height - base.value.height) / 2}, {scaleX: rect.width / base.value.width}, {scaleY: rect.height / base.value.height}] : []};
+    const bw = Math.max(1, base.value.width), bh = Math.max(1, base.value.height);
+    return {opacity: surfaceFade.value, transform: transform ? [{translateX: rect.x - base.value.x + (rect.width - base.value.width) / 2}, {translateY: rect.y - base.value.y + (rect.height - base.value.height) / 2}, {scaleX: rect.width / bw}, {scaleY: rect.height / bh}] : []};
   });
   // Android SurfaceView punches a native composition hole even beneath an alpha-zero
   // ancestor. Hide the idle host from native layout while retaining the SAME child.

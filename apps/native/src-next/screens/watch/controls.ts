@@ -222,7 +222,7 @@ export class NativeWatchControls {
       if (this.state.panel && this.state.panel !== panel) this.panelParents.push({panel: this.state.panel, offset: this.offsets.get(this.state.panel) ?? this.state.panelOffset, target: opener && {...opener}});
       else if (!this.state.panel) {this.panelParents = []; this.panelOpener = opener && {...opener};}
     }
-    this.publish({panel, panelFocus: undefined, panelReturning: false, panelExitRevision: undefined, returnTarget: undefined, panelOffset: this.offsets.get(panel) ?? 0, visible: !this.context.hiddenByPanel, focus: 'panel'}); return true;
+    this.publish({panel, panelFocus: undefined, panelReturning: false, panelExitRevision: undefined, returnTarget: undefined, panelOffset: this.offsets.get(panel) ?? 0, visible: this.isTV ? false : !this.context.hiddenByPanel, focus: 'panel'}); return true;
   }
   /** Recorded, not published: a scroll is the panel's own, and publishing every scroll event
    * re-rendered the whole player chrome (P2-71-PERF). Reopening the panel publishes it. */

@@ -7,7 +7,7 @@ import {homeCardSubject} from '../home/model';
 import {cardText} from '@portico/client-core/kit-model';
 import type {TextEnvironment} from '@portico/client-core/kit-model';
 import {GeneratedCover, coverTitle, nameInitials} from '../../kit/artwork';
-import {CircleCard, CollectionTile, CoverCard, GenreTile, PosterCard, ResumeCard, SquareCard, type CardSelection} from '../../kit/cards';
+import {CircleCard, CollectionTile, CoverCard, GenreTile, PosterCard, ResumeCard, SquareCard, WideCard, type CardSelection} from '../../kit/cards';
 import {curateCardModel} from '@core/presentation/curated-metadata.ts';
 import {continueBookFacts} from '@core/presentation/continue-books.ts';
 import {homeContinuationCard} from '@core/presentation/home-continuation.ts';
@@ -26,11 +26,13 @@ export type BrowseEntryCardProps = Readonly<{entry: ContentEntry; actions: Brows
   width: number; family?: string; mixed?: boolean; order: number; group: string; visible: boolean; backdrops: boolean;
   /** A Continue listening card (phone-app, audiobook library): its time left stands where the author sits. */
   continuing?: boolean;
+  /** A 16:9 landscape continuation card (Library Discover Continue Watching for video/episodes). */
+  wide?: boolean;
   /** A grid's one card shape (the row's server shape, the one kind's, or poster for mixed items). Every card in the grid takes it,
    * so its rows are uniform; art of another shape is drawn whole inside the slot (the card art rule). */
   slot?: 'poster' | 'square'}>;
 /** Display fields never stand in for a navigation target or a permission offer. */
-export function BrowseEntryCard({entry, actions, artwork, env, width, family, mixed, order, group, visible, backdrops, continuing, slot}: BrowseEntryCardProps) {
+export function BrowseEntryCard({entry, actions, artwork, env, width, family, mixed, order, group, visible, backdrops, continuing, wide, slot}: BrowseEntryCardProps) {
   const title = entry.displayTitle ?? entry.title;
   const own = shapeFor(entry.kind, 'grid', family as ShapeFamily | undefined);
   // In a grid every card takes the grid's one shape; a circle (an artist) keeps its own.
@@ -47,20 +49,22 @@ export function BrowseEntryCard({entry, actions, artwork, env, width, family, mi
       ...(watched !== undefined && watched > 0 && entry.count !== undefined ? [{id: 'watched', role: 'supplement' as const, text: defaultI18n.t('next.browse.watchedOf', {watched, count: entry.count})}] : [])],
     ...(watchedProgress === undefined ? {} : {progress: watchedProgress})} :
     mixed && kind ? {...ordinary, caption: [...(entry.year !== undefined ? [{id: 'year', role: 'supplement' as const, text: String(entry.year)}] : []), {id: 'kind', role: 'supplement' as const, text: defaultI18n.t(kind)}]} :
+    wide ? cardText(homeCardSubject(entry), 'continuation', env) :
     continuing ? homeContinuationCard('listen_next', ordinary, cardText(homeCardSubject(entry), 'continuation', env)) : ordinary;
   const props = {model, context: 'grid' as const, visible, watched: entry.watched, isNew: entry.new,
     onNavigate: actions.onOpen, onPlay: actions.onPlay, onMore: actions.onMore, moreExpanded: actions.moreExpanded,
     onNotInterested: actions.onNotInterested, selection: actions.selection, style: {'--cards-width': `${width}px`} as CSSProperties,
     fallback: <GeneratedCover title={coverTitle(entry)} glyph={Array.from(coverTitle(entry).trim())[0] ?? ''} tint={generatedCoverTint(coverTitle(entry))}/>};
+  const dpr = globalThis.devicePixelRatio ?? 1;
   // The art is asked for in its own shape, never the slot's: a slot of another shape draws it whole, uncropped.
-  const source = artwork.foreground(entry.posterUrl, width * devicePixelRatio, own === 'poster' ? 2 / 3 : 1, {group, order});
+  const source = artwork.foreground(entry.posterUrl, width * dpr, own === 'poster' ? 2 / 3 : 1, {group, order});
   if (entry.kind === 'category' && family === 'music') return <GenreTile variant="music" context="grid" visible={visible} onNavigate={actions.onOpen} selection={actions.selection} style={props.style}
     model={{title, caption: entry.count === undefined ? [] : [{id: 'album-count', role: 'supplement', text: defaultI18n.t(entry.countIsLowerBound ? 'lib.countAtLeast' : 'lib.count', {count: entry.count, pivot: 'albums'})}]}}
-    covers={(entry.artworkPaths ?? []).slice(0, 3).flatMap((path, index) => {const cover = artwork.foreground(path, 76 * devicePixelRatio, 1, {group, order: order * 3 + index});return cover ? [cover] : [];})}/>;
-  if (entry.kind === 'collection') return <CollectionTile {...props} artwork={backdrops ? artwork.foreground(entry.backdropUrl, width * devicePixelRatio, 16 / 9, {group, order}) : undefined}
+    covers={(entry.artworkPaths ?? []).slice(0, 3).flatMap((path, index) => {const cover = artwork.foreground(path, 76 * dpr, 1, {group, order: order * 3 + index});return cover ? [cover] : [];})}/>;
+  if (entry.kind === 'collection') return <CollectionTile {...props} artwork={backdrops ? artwork.foreground(entry.backdropUrl, width * dpr, 16 / 9, {group, order}) : undefined}
     ambient={backdrops ? artwork.ambient(entry.backdropUrl, {group, order}) : undefined}
-    covers={(entry.artworkPaths ?? []).slice(0, 4).flatMap((path, index) => {const cover = artwork.foreground(path, 90 * devicePixelRatio, 2 / 3, {group, order: order * 4 + index});return cover ? [cover] : [];})}/>;
-  if (entry.kind === 'artist' || shape === 'circle') return <CircleCard {...props} covers={(entry.artworkPaths?.length ? entry.artworkPaths : entry.posterUrl ? [entry.posterUrl] : []).slice(0, 4).flatMap(path => {const cover = artwork.foreground(path, width * devicePixelRatio, 1, {group, order});return cover ? [cover] : [];})} initials={nameInitials(title)} variant={entry.kind === 'artist' ? 'artist' : 'person'}/>;
+    covers={(entry.artworkPaths ?? []).slice(0, 4).flatMap((path, index) => {const cover = artwork.foreground(path, 90 * dpr, 2 / 3, {group, order: order * 4 + index});return cover ? [cover] : [];})}/>;
+  if (entry.kind === 'artist' || shape === 'circle') return <CircleCard {...props} covers={(entry.artworkPaths?.length ? entry.artworkPaths : entry.posterUrl ? [entry.posterUrl] : []).slice(0, 4).flatMap(path => {const cover = artwork.foreground(path, width * dpr, 1, {group, order});return cover ? [cover] : [];})} initials={nameInitials(title)} variant={entry.kind === 'artist' ? 'artist' : 'person'}/>;
   // desktop-read 2/2c: a Reading title is drawn as a book cover — 2:3, its own left spine, and
   // the typographic generated cover when the file carries no artwork. It never takes a play
   // action: an ebook or comic has no playback, and opening it is the detail page's own action.
@@ -77,6 +81,10 @@ export function BrowseEntryCard({entry, actions, artwork, env, width, family, mi
   if (reading) return <CoverCard {...props} onPlay={undefined} watched={entry.readingMark?.read === true}
     watchedLabel={entry.readingMark?.read === true ? defaultI18n.t('next.cards.finished') : undefined} kind={entry.kind === 'comic' || family === 'comic' ? 'comic' : 'book'} artwork={source}
     generated={{title, glyph: Array.from(title.trim())[0] ?? '', tint: generatedCoverTint(title)}}/>;
+  if (wide) {
+    const wideSource = entry.stillUrl ?? entry.backdropUrl ?? entry.posterUrl;
+    return <WideCard {...props} artwork={artwork.foreground(wideSource, width * dpr, 16 / 9, {group, order})}/>;
+  }
   return shape === 'square' ? <SquareCard {...props} artwork={source} variant={entry.kind === 'book' || entry.kind === 'audiobook_file' ? 'audiobook' : 'music'}/> : <PosterCard {...props} artwork={source}/>;
 }
 

@@ -1,7 +1,7 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {Animated, StyleSheet, View} from 'react-native';
 import Reanimated from 'react-native-reanimated';
-import Svg, {Defs, LinearGradient, RadialGradient, Rect, Stop} from 'react-native-svg';
+import Svg, {Defs, LinearGradient, Mask, RadialGradient, Rect, Stop} from 'react-native-svg';
 import {useTheme} from '../theme';
 import {useReducedMotion} from '../useMotion';
 import {useNativeObservation} from '../dev-observation';
@@ -9,6 +9,34 @@ import {ArtworkAlphaMask} from '../../platform/ArtworkAlphaMask';
 import {Artwork} from './Artwork';
 import {artworkArrivalDuration} from './model';
 import type {AmbientArtProps, ArtworkPalette} from './types';
+
+/** Generous eased bottom alpha-dissolve spans so hero artwork, washes, and side scrims
+ * dissolve completely into StandardBackdrop well before the container edge. */
+export const HERO_FADE = Object.freeze({
+  foregroundBottomOpaqueAt: 0.58,
+  phoneHeroBottomOpaqueAt: 0.58,
+  washBottomOpaqueAt: 0.72,
+  sideScrimBottomFade: 0.42,
+} as const);
+
+/** Phone & upright tablet Home hero readability cushion: darkens behind the centred copy/actions
+ * and returns smoothly to alpha 0 before the bottom edge so no solid-ink seam meets StandardBackdrop. */
+export const PHONE_HERO_OVERLAY = Object.freeze([
+  {at: 0, alpha: 0.42},
+  {at: 0.16, alpha: 0},
+  {at: 0.36, alpha: 0},
+  {at: 0.58, alpha: 0.52},
+  {at: 0.72, alpha: 0.68},
+  {at: 0.84, alpha: 0.42},
+  {at: 0.93, alpha: 0.14},
+  {at: 1, alpha: 0},
+] as const);
+
+const EASE_SAMPLES = [0, 0.14, 0.28, 0.44, 0.62, 0.8, 1] as const;
+const easedFadeStops = (opaqueAt: number) => EASE_SAMPLES.map(t => ({
+  offset: Math.round(t * opaqueAt * 1000) / 1000,
+  opacity: Math.round(t * t * t * (t * (6 * t - 15) + 10) * 1000) / 1000,
+}));
 
 type Glow = Readonly<{x: number; y: number; rx: number; ry: number; colour: string; stops: readonly (readonly [number, number])[]}>;
 
@@ -57,35 +85,49 @@ export function PaletteWash({palette, generated = false}: {palette: ArtworkPalet
   ]}/>;
 }
 
-function ArtScrims({phone, side, bottomAt, top = false, phoneOverlay = false, tvSide = false}: {phone: boolean; side: boolean; bottomAt: number; top?: boolean; phoneOverlay?: boolean; tvSide?: boolean}) {
+function ArtScrims({phone, side, bottom = true, bottomAt = 0.42, top = false, phoneOverlay = false, tvSide = false, tvSideBottomFade = 0}: {
+  phone: boolean; side: boolean; bottom?: boolean; bottomAt?: number; top?: boolean; phoneOverlay?: boolean; tvSide?: boolean; tvSideBottomFade?: number;
+}) {
   const {colors, spec} = useTheme();
   // Drawn at its measured size once laid out: a percent-sized Svg kept its first height when its box grew (a tablet title page
   // whose words run longer), and the unfaded wash showed as a band under the fade.
   const [size, setSize] = useState<Readonly<{width: number; height: number}>>();
-  return <View pointerEvents="none" style={StyleSheet.absoluteFillObject} onLayout={event => {const {width, height} = event.nativeEvent.layout; setSize(size?.width === width && size.height === height ? size : {width, height});}}>
-    <Svg accessible={false} pointerEvents="none" width={size?.width ?? '100%'} height={size?.height ?? '100%'}>
+  const tvFadeStops = tvSide && tvSideBottomFade > 0 ? easedFadeStops(tvSideBottomFade) : undefined;
+  return <View pointerEvents="none" style={StyleSheet.absoluteFillObject} onLayout={event => {const {width, height} = event.nativeEvent.layout; if (width > 0 && height > 0) setSize(size?.width === width && size.height === height ? size : {width, height});}}>
+    <Svg accessible={false} pointerEvents="none" width={size?.width ?? '100%'} height={size?.height ?? '100%'} viewBox="0 0 1000 1000" preserveAspectRatio="none">
     <Defs>
-      <LinearGradient id="art-bottom" x1="0" y1="100%" x2="0" y2="0"><Stop offset="0" stopColor={colors.ink}/><Stop offset={bottomAt} stopColor={colors.ink} stopOpacity={0}/></LinearGradient>
-      <LinearGradient id="art-side"><Stop offset="0" stopColor={colors.ink}/><Stop offset={phone ? 0.48 : 0.38} stopColor={colors.ink} stopOpacity={0}/></LinearGradient>
-      <LinearGradient id="art-top" x1="0" y1="0" x2="0" y2="100%"><Stop offset="0" stopColor={colors.ink} stopOpacity={0.4}/><Stop offset="0.35" stopColor={colors.ink} stopOpacity={0}/></LinearGradient>
-      <LinearGradient id="phone-overlay" x1="0" y1="0" x2="0" y2="100%">{spec.hero.scrim.phoneOverlay.map(stop => <Stop key={stop.at} offset={stop.at} stopColor={colors.ink} stopOpacity={stop.alpha}/>)}</LinearGradient>
-      <LinearGradient id="art-tv-side" x1="0%" y1="0%" x2="100%" y2="0%">{spec.hero.scrim.tvLeft.map(stop => <Stop key={stop.at} offset={stop.at} stopColor={colors.ink} stopOpacity={stop.alpha}/>)}</LinearGradient>
+      {bottom ? <LinearGradient id="art-bottom" x1="0" y1="100%" x2="0" y2="0"><Stop offset="0" stopColor={colors.ink}/><Stop offset={bottomAt} stopColor={colors.ink} stopOpacity={0}/></LinearGradient> : null}
+      {side ? <LinearGradient id="art-side"><Stop offset="0" stopColor={colors.ink}/><Stop offset={phone ? 0.48 : 0.38} stopColor={colors.ink} stopOpacity={0}/></LinearGradient> : null}
+      {top ? <LinearGradient id="art-top" x1="0" y1="0" x2="0" y2="100%"><Stop offset="0" stopColor={colors.ink} stopOpacity={0.4}/><Stop offset="0.35" stopColor={colors.ink} stopOpacity={0}/></LinearGradient> : null}
+      {phoneOverlay ? <LinearGradient id="phone-overlay" x1="0" y1="0" x2="0" y2="100%">{spec.hero.scrim.phoneOverlay.map(stop => <Stop key={stop.at} offset={stop.at} stopColor={colors.ink} stopOpacity={stop.alpha}/>)}</LinearGradient> : null}
+      {tvSide ? <LinearGradient id="art-tv-side" x1="0%" y1="0%" x2="100%" y2="0%">{spec.hero.scrim.tvLeft.map(stop => <Stop key={stop.at} offset={stop.at} stopColor={colors.ink} stopOpacity={stop.alpha}/>)}</LinearGradient> : null}
+      {tvFadeStops ? <>
+        <LinearGradient id="art-tv-side-bottom" x1="0%" y1="100%" x2="0%" y2="0%">
+          {tvFadeStops.map(stop => <Stop key={stop.offset} offset={stop.offset} stopColor="#fff" stopOpacity={stop.opacity}/>)}
+        </LinearGradient>
+        <Mask id="art-tv-side-mask" x="0" y="0" width="1000" height="1000" maskUnits="userSpaceOnUse" maskType="alpha">
+          <Rect width="1000" height="1000" fill="url(#art-tv-side-bottom)"/>
+        </Mask>
+      </> : null}
     </Defs>
-    <Rect width="100%" height="100%" fill="url(#art-bottom)"/>
-    {side ? <Rect width="100%" height="100%" fill="url(#art-side)"/> : null}
-    {top ? <Rect width="100%" height="100%" fill="url(#art-top)"/> : null}
-    {phoneOverlay ? <Rect width="100%" height="100%" fill="url(#phone-overlay)"/> : null}
-    {tvSide ? <Rect width="100%" height="100%" fill="url(#art-tv-side)"/> : null}
+    {bottom ? <Rect width="1000" height="1000" fill="url(#art-bottom)"/> : null}
+    {side ? <Rect width="1000" height="1000" fill="url(#art-side)"/> : null}
+    {top ? <Rect width="1000" height="1000" fill="url(#art-top)"/> : null}
+    {phoneOverlay ? <Rect width="1000" height="1000" fill="url(#phone-overlay)"/> : null}
+    {tvSide ? <Rect width="1000" height="1000" fill="url(#art-tv-side)" mask={tvFadeStops ? 'url(#art-tv-side-mask)' : undefined}/> : null}
   </Svg></View>;
 }
 
-/** An ink overlay drawn from a token's stops, top to bottom. */
+/** An ink overlay drawn from a token's stops, top to bottom. Re-measures on layout so rotation never leaves a stale SVG height. */
 function OverlayStops({id, stops}: {id: string; stops: readonly Readonly<{at: number; alpha: number}>[]}) {
   const {colors} = useTheme();
-  return <Svg accessible={false} pointerEvents="none" width="100%" height="100%" style={StyleSheet.absoluteFillObject}>
-    <Defs><LinearGradient id={id} x1="0" y1="0" x2="0" y2="100%">{stops.map(stop => <Stop key={stop.at} offset={stop.at} stopColor={colors.ink} stopOpacity={stop.alpha}/>)}</LinearGradient></Defs>
-    <Rect width="100%" height="100%" fill={`url(#${id})`}/>
-  </Svg>;
+  const [size, setSize] = useState<Readonly<{width: number; height: number}>>();
+  return <View pointerEvents="none" style={StyleSheet.absoluteFillObject} onLayout={event => {const {width, height} = event.nativeEvent.layout; if (width > 0 && height > 0) setSize(size?.width === width && size.height === height ? size : {width, height});}}>
+    <Svg accessible={false} pointerEvents="none" width={size?.width ?? '100%'} height={size?.height ?? '100%'} viewBox="0 0 1000 1000" preserveAspectRatio="none">
+      <Defs><LinearGradient id={id} x1="0" y1="0" x2="0" y2="100%">{stops.map(stop => <Stop key={stop.at} offset={stop.at} stopColor={colors.ink} stopOpacity={stop.alpha}/>)}</LinearGradient></Defs>
+      <Rect width="1000" height="1000" fill={`url(#${id})`}/>
+    </Svg>
+  </View>;
 }
 
 /** tv.html .np-shade, over Q43's served ambient image or the real palette. */
@@ -102,16 +144,6 @@ function MusicScrims() {
       <LinearGradient id="music-right" x1="0" y1="0" x2="100%" y2="0"><Stop offset="0.5" stopColor={colors.ink} stopOpacity={0}/><Stop offset="1" stopColor={colors.ink} stopOpacity={.6}/></LinearGradient>
     </Defs>
     <Rect width="1000" height="1000" fill="url(#music-right)"/><Rect width="1000" height="1000" fill="url(#music-bottom)"/><Rect width="1000" height="1000" fill="url(#music-radial)"/>
-  </Svg>;
-}
-
-function PersonScrim() {
-  const {colors} = useTheme();
-  return <Svg accessible={false} pointerEvents="none" width="100%" height="100%" style={StyleSheet.absoluteFillObject}>
-    <Defs><LinearGradient id="person-shade" x1="0" y1="0" x2="0" y2="100%">
-      <Stop offset="0" stopColor={colors.ink} stopOpacity={.05}/><Stop offset="0.44" stopColor={colors.ink} stopOpacity={.6}/>
-      <Stop offset="0.7" stopColor={colors.ink} stopOpacity={.94}/><Stop offset="0.88" stopColor={colors.ink}/>
-    </LinearGradient></Defs><Rect width="100%" height="100%" fill="url(#person-shade)"/>
   </Svg>;
 }
 
@@ -142,6 +174,9 @@ export function AmbientArt({source, sources, foreground, palette, treatment = 'h
   const phoneTitle = (theme.form === 'phone' || theme.form === 'medium') && treatment === 'title' && !!foreground;
   // phone-app `.amb-l` with no backdrop (album and artist pages): the same wash, nothing over it.
   const pageWash = theme.platform === 'phone' && treatment === 'page';
+  // Home hero on phone and upright tablet (`medium`): fades both its wash and sharp foreground out by alpha over
+  // StandardBackdrop with a readability cushion that returns to alpha 0 before the bottom edge.
+  const phoneHero = !!foreground && (treatment === 'phone' || (theme.layoutMode === 'phone' && treatment === 'hero'));
   const list = (sources ?? (source ? [source] : [])).slice(0, 3).map(ambient => {
     if (ambient.variant !== 'ambient-v2' || !ambientV1Servers.has(new URL(ambient.uri).origin)) return ambient;
     return {...ambient, variant: 'ambient-v1' as const, url: ambient.url.replace('size=ambient-v2', 'size=ambient-v1'),
@@ -160,12 +195,18 @@ export function AmbientArt({source, sources, foreground, palette, treatment = 'h
   });
   useEffect(() => {fallbackOpacity.stopAnimation(); fallbackOpacity.setValue(1);}, [sourceIdentity, fallbackOpacity]);
   useEffect(() => () => fallbackOpacity.stopAnimation(), [fallbackOpacity]);
-  const alpha = phoneTitle || pageWash ? theme.spec.hero.phoneTitle.wash.alpha : person ? .55 : music ? .85 : wash ? 0.42 : cover ? 0.62 : theme.spec.hero.ambient.alpha[theme.column];
+  const alpha = phoneTitle || pageWash || treatment === 'page' ? theme.spec.hero.phoneTitle.wash.alpha : person ? .55 : music ? .85 : wash ? 0.42 : cover ? 0.62 : theme.spec.hero.ambient.alpha[theme.column];
   const defaultPalette = {first: theme.colors.accentDeep, second: theme.colors.generatedGreen};
   // ambient-v1 is already blurred by the server. Android TV never runs a live blur filter.
   const allowLiveBlur = !theme.isTV;
+  const fgFraction = foregroundFraction !== undefined ? foregroundFraction : phone ? 1 : foregroundWidth;
+  const sharpWidth = width !== undefined && !(phoneTitle || pageWash) ? width * fgFraction : width;
+  const washWidthFactor = person ? 1.4 : music ? 1.5 : wash && list.length > 1 ? 0.7 : cover ? 1.3 : 1.24;
+  const washHeightFactor = person ? 1.4 : music ? 1.5 : cover ? 1.6 : wash ? 1.3 : 1.24;
+  const washWidth = width !== undefined ? width * washWidthFactor : undefined;
+  const washHeight = height !== undefined ? height * washHeightFactor : undefined;
   const sharp = <Reanimated.View style={[StyleSheet.absoluteFillObject, foregroundStyle]}>
-    <Artwork source={foreground} visible={visible} priority={priority} arrivalDurationMs={arrivalDurationMs} position={position ?? (desktop && treatment === 'title' ? {x: 0.3, y: 0.25} : {x: phone ? 0.38 : 0.5, y: 0.3})}
+    <Artwork source={foreground} width={sharpWidth} height={height} style={StyleSheet.absoluteFillObject} visible={visible} priority={priority} arrivalDurationMs={arrivalDurationMs} shimmer={false} position={position ?? (desktop && treatment === 'title' ? {x: 0.3, y: 0.25} : {x: phone ? 0.38 : 0.5, y: 0.3})}
       onReady={onReady} onError={onError} onStatusChange={onStatusChange}/>
   </Reanimated.View>;
   const fallback = <>
@@ -183,7 +224,7 @@ export function AmbientArt({source, sources, foreground, palette, treatment = 'h
       height: person ? '140%' : music ? '150%' : cover ? '160%' : wash ? '130%' : '124%',
       opacity: index === 1 && wash ? 0.34 : alpha,
     }]}>
-      <Artwork source={ambient} visible={visible} sized priority={priority} arrivalDurationMs={arrivalDurationMs} onReady={decoded => {
+      <Artwork source={ambient} width={washWidth} height={washHeight} style={StyleSheet.absoluteFillObject} visible={visible} sized priority={priority} arrivalDurationMs={arrivalDurationMs} shimmer={false} onReady={decoded => {
         if (index === 0) {
           fallbackOpacity.stopAnimation();
           Animated.timing(fallbackOpacity, {toValue: 0, duration: artworkArrivalDuration(arrivalDurationMs, theme.motion.standard, reduce, false), useNativeDriver: true}).start();
@@ -215,19 +256,36 @@ export function AmbientArt({source, sources, foreground, palette, treatment = 'h
       </>}
     </View>;
   }
-  // A wash with no picture over it (a library's or Saved header, a person's page) fades out by alpha to its box's foot, as the
-  // phone's page wash does, so the page's own backdrop shows through below it. It faded to solid ink, and where the page under
-  // it is lighter than ink (the cinematic glow) that left a straight line at the box's foot (iPad, a person's page).
-  if (wash && !foreground) return <View pointerEvents="none" accessible={false} testID={testID} style={[StyleSheet.absoluteFillObject, {width, height}, style]}>
-    <ArtworkAlphaMask leftOpaqueAt={0} bottomOpaqueAt={theme.spec.hero.mask.bottomOpaqueAt}><View style={[StyleSheet.absoluteFillObject, {overflow: 'hidden'}]}>{fallback}{washes}</View></ArtworkAlphaMask>
+  // Any page/hero wash without a sharp foreground over StandardBackdrop (library/Saved headers, tablet album/artist/book/
+  // person/series washes, or heroes with backdrops disabled) dissolves out by alpha to 0 at its box's foot instead of
+  // painting solid ink over the lighter teal-navy ambient canvas.
+  if (!foreground && !music && treatment !== 'cover') return <View pointerEvents="none" accessible={false} testID={testID} style={[StyleSheet.absoluteFillObject, {width, height}, style]}>
+    <ArtworkAlphaMask leftOpaqueAt={0} bottomOpaqueAt={HERO_FADE.washBottomOpaqueAt}><View style={[StyleSheet.absoluteFillObject, {overflow: 'hidden'}]}>{fallback}{washes}</View></ArtworkAlphaMask>
+  </View>;
+  if (phoneHero) return <View pointerEvents="none" accessible={false} testID={testID} style={[StyleSheet.absoluteFillObject, {overflow: 'hidden', width, height}, style]}>
+    <ArtworkAlphaMask leftOpaqueAt={0} bottomOpaqueAt={HERO_FADE.washBottomOpaqueAt}><View style={[StyleSheet.absoluteFillObject, {overflow: 'hidden'}]}>{fallback}{washes}</View></ArtworkAlphaMask>
+    <View style={[{position: 'absolute', top: 0, right: 0, height: '100%',
+      width: foregroundFraction !== undefined ? `${foregroundFraction * 100}%` : '100%', overflow: 'hidden'}, foregroundFrameStyle]}>
+      <ArtworkAlphaMask leftOpaqueAt={foregroundFade === 'left' ? theme.spec.hero.mask.leftOpaqueAt : 0} bottomOpaqueAt={HERO_FADE.phoneHeroBottomOpaqueAt}>{sharp}</ArtworkAlphaMask>
+    </View>
+    <OverlayStops id="phone-hero-overlay" stops={PHONE_HERO_OVERLAY}/>
+  </View>;
+  // Wide tablet & TV heroes (Home, Title, Collection): wash, foreground art, and the left readability scrim all dissolve
+  // smoothly to alpha 0 before the hero's foot so StandardBackdrop continues underneath with zero horizontal seam.
+  if (maskedHero) return <View pointerEvents="none" accessible={false} testID={testID} style={[StyleSheet.absoluteFillObject, {overflow: 'hidden', width, height}, style]}>
+    <ArtworkAlphaMask leftOpaqueAt={0} bottomOpaqueAt={HERO_FADE.washBottomOpaqueAt}><View style={[StyleSheet.absoluteFillObject, {overflow: 'hidden'}]}>{fallback}{washes}</View></ArtworkAlphaMask>
+    <View style={[{position: 'absolute', top: 0, right: 0, height: '100%',
+      width: foregroundFraction !== undefined ? `${foregroundFraction * 100}%` : `${foregroundWidth * 100}%`, overflow: 'hidden'}, foregroundFrameStyle]}>
+      <ArtworkAlphaMask leftOpaqueAt={theme.spec.hero.mask.leftOpaqueAt} bottomOpaqueAt={HERO_FADE.foregroundBottomOpaqueAt}>{sharp}</ArtworkAlphaMask>
+    </View>
+    <ArtScrims phone={false} side={false} bottom={false} tvSide tvSideBottomFade={HERO_FADE.sideScrimBottomFade}/>
   </View>;
   return <View pointerEvents="none" accessible={false} testID={testID} style={[StyleSheet.absoluteFillObject, {overflow: 'hidden', width, height}, style]}>
     {fallback}{washes}
     {foreground ? <View style={[{position: 'absolute', top: 0, right: 0, height: '100%',
       width: foregroundFraction !== undefined ? `${foregroundFraction * 100}%` : phone ? '100%' : `${foregroundWidth * 100}%`}, foregroundFrameStyle]}>
-      {maskedHero ? <ArtworkAlphaMask leftOpaqueAt={theme.spec.hero.mask.leftOpaqueAt} bottomOpaqueAt={theme.spec.hero.mask.bottomOpaqueAt}>{sharp}</ArtworkAlphaMask>
-        : <>{sharp}<ArtScrims phone={phone} side={!phone || foregroundFade === 'left'} bottomAt={phone ? theme.spec.hero.mask.phoneBottomOpaqueAt : theme.spec.hero.mask.bottomOpaqueAt} phoneOverlay={phone}/></>}
+      <>{sharp}<ArtScrims phone={phone} side={!phone || foregroundFade === 'left'} bottomAt={phone ? theme.spec.hero.mask.phoneBottomOpaqueAt : theme.spec.hero.mask.bottomOpaqueAt} phoneOverlay={phone}/></>
     </View> : null}
-    {person ? <PersonScrim/> : music ? <MusicScrims/> : <ArtScrims phone={phone} side={false} bottomAt={wash ? 1 : cover ? 0.7 : 0.42} tvSide={maskedHero}/>}
+    {music ? <MusicScrims/> : <ArtScrims phone={phone} side={false} bottomAt={cover ? 0.7 : 0.42}/>}
   </View>;
 }

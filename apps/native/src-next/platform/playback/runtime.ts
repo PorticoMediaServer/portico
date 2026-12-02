@@ -75,6 +75,22 @@ const subjectOf = (entry: ContentEntry, detail?: DetailProjection): PlaybackSubj
   const kind = kindOf(entry.kind);
   return {kind, item: card};
 };
+type QueueViewItem = NonNullable<NativePlaybackRuntimeSnapshot['queue']['view']>['items'][number];
+const queueItemKind = (kind: string): CardSubject['kind'] =>
+  kind === 'song' || kind === 'track' ? 'song'
+    : kind === 'audiobook' || kind === 'audiobook_file' ? 'audiobook_file'
+    : kind === 'episode' ? 'episode'
+    : kind === 'extra' ? 'extra'
+    : 'movie';
+const queueItemSubject = (item: QueueViewItem): PlaybackSubject => {
+  const card: CardSubject = {
+    id: item.itemId, kind: queueItemKind(item.kind), title: item.title,
+    artist: item.artist, album: item.album,
+    durationSeconds: item.durationMs !== undefined ? item.durationMs / 1000 : undefined,
+    ...(item.episode ? {episode: {mode: 'seasonal' as const, season: item.episode.seasonNumber, episode: item.episode.number}} : {}),
+  };
+  return {kind: kindOf(item.kind), item: card};
+};
 type Bookmark = Readonly<{playback: DockPlayback; entry?: ContentEntry; subject?: PlaybackSubject; queueId?: string; entryId?: string; channel?: ChannelReference; offline?: NativeOfflineSource}>;
 type SourceDetail = {
   service: DetailService; sourceEpoch: number; sourceKey: string;
@@ -96,6 +112,7 @@ export class NativePlaybackRuntime {
   private readonly channels: NativeChannelRunner;
   private readonly external: NativeExternalPresentation;
   private readonly o: NativePlaybackRuntimeOptions;
+  private readonly isTV: boolean;
   private readonly bound: PlaybackAuthority;
   private readonly sessionFamilyId: string;
   private readonly scope: QueueScope;
@@ -174,6 +191,7 @@ export class NativePlaybackRuntime {
 
   constructor(options: NativePlaybackRuntimeOptions) {
     this.o = options;
+    this.isTV = options.isTV === true;
     this.recovery = new NativePlaybackRecovery(options.timers);
     this.bound = Object.freeze({...options.authority()});
     const session = options.session(), viewer = session?.viewer;
@@ -263,7 +281,13 @@ export class NativePlaybackRuntime {
       currentSession: () => this.currentSession(),
       hasOptions: () => !!this.options,
       localDock: () => this.dock.getSnapshot().local,
-      fallbackDisplay: () => this.entry ? entryDisplay(this.entry) : this.subject?.kind === 'channel' && this.subject.channelName ? {title: this.subject.channelName} : undefined,
+      fallbackDisplay: () => {
+        if (this.entry) return entryDisplay(this.entry);
+        if (this.subject?.kind === 'channel' && this.subject.channelName) return {title: this.subject.channelName};
+        const fence = this.fence();
+        const queued = fence?.kind === 'queue' ? this.queue.getSnapshot().view?.items.find(item => item.entryId === fence.entryId) : undefined;
+        return queued?.title ? {title: queued.title, ...(queued.posterUrl ?? queued.backdropUrl ? {posterUrl: queued.posterUrl ?? queued.backdropUrl} : {})} : undefined;
+      },
       diagnosticKind: () => this.entry?.kind ?? this.subject?.kind ?? 'unknown',
       isChannelStalled: () => {const playback = this.playback.getSnapshot(); return !!playback.channel && !!playback.linearStalled;},
       stop: fence => this.stop(fence),
@@ -455,7 +479,9 @@ export class NativePlaybackRuntime {
       rememberCurrent: () => this.rememberCurrent(),
       prepareStartState: (entry, epoch) => {
         this.entry = entry; this.subject = entry ? subjectOf(entry) : undefined; this.options = undefined;
-        this.expanded = entry ? !audioKind(entry.kind) : true;
+        // On TV, both video and audio starts open full-screen immediately. On touch, never
+        // speculatively expand an untitled catalogue/group start before its first entry is known.
+        this.expanded = this.isTV ? true : (entry ? !audioKind(entry.kind) : false);
         this.expandAtStart = epoch; this.preparing = true; this.startAdmission = true;
       },
       finishStartState: epoch => {if (epoch === this.startEpoch) {this.preparing = false; this.startAdmission = false; this.changed();}},
@@ -475,7 +501,7 @@ export class NativePlaybackRuntime {
       rememberCurrent: () => this.rememberCurrent(), cancelQueue: () => this.queue.cancel(),
       getOfflineSource: () => this.offlineSource,
       bindOffline: (source, subject) => {this.offlineSource = source; this.entry = undefined; this.options = undefined; this.subject = subject;},
-      setExpanded: value => {this.expanded = value;}, setPreparing: value => {this.preparing = value;},
+      setExpanded: value => {this.expanded = this.isTV ? true : value;}, setPreparing: value => {this.preparing = value;},
       changed: () => this.changed(), fence: () => this.fence(), retryLifetime: () => this.retryLifetime(),
     };
   }
@@ -536,7 +562,7 @@ export class NativePlaybackRuntime {
       remember: playback => this.remember(playback),
       prepareOfferedStart: (entry, offered, expanded) => {
         this.preparing = true; this.startAdmission = true; this.entry = entry;
-        this.subject = entry ? subjectOf(entry) : undefined; this.options = offered; this.expanded = expanded;
+        this.subject = entry ? subjectOf(entry) : undefined; this.options = offered; this.expanded = this.isTV ? true : expanded;
       },
       finishOfferedStart: epoch => {if (epoch === this.startEpoch) {this.preparing = false; this.startAdmission = false; this.changed();}},
       snapshotFence: () => this.snapshot.fence, fence: () => this.fence(), currentSession: () => this.currentSession(),
@@ -554,7 +580,7 @@ export class NativePlaybackRuntime {
       startOperationCurrent: epoch => this.startOperationCurrent(epoch), beginOperation: () => this.beginOperation(),
       matches: fence => this.matches(fence), fence: () => this.fence(), currentSession: () => this.currentSession(),
       selectionScope: (signal, current) => this.selectionScope(signal, current),
-      setExpanded: value => {this.expanded = value;}, setPreparing: value => {this.preparing = value;},
+      setExpanded: value => {this.expanded = this.isTV ? true : value;}, setPreparing: value => {this.preparing = value;},
       applyOptions: () => this.applyOptions(), publish: () => this.publish(), changed: () => this.changed(),
     };
   }
@@ -706,14 +732,21 @@ export class NativePlaybackRuntime {
   }
   private local(fence: PlaybackFence): DockPlayback {
     const state = this.playback.getSnapshot(), queue = this.queue.getSnapshot().view?.queue;
-    const common = {positionSeconds: state.positionSeconds, playing: state.intent === 'playing' && state.phase !== 'error' && state.phase !== 'ended', expanded: this.expanded};
-    if (fence.kind === 'channel') return {...common, fence, kind: 'live', queue: null};
-    if (fence.kind === 'local') return {...common, fence, kind: kindOf(this.offlineSource?.metadata.kind), queue: null};
+    const base = {positionSeconds: state.positionSeconds, playing: state.intent === 'playing' && state.phase !== 'error' && state.phase !== 'ended'};
+    if (fence.kind === 'channel') return {...base, expanded: this.isTV ? true : this.expanded, fence, kind: 'live', queue: null};
+    if (fence.kind === 'local') {
+      const localKind = kindOf(this.offlineSource?.metadata.kind);
+      return {...base, expanded: this.isTV && localKind === 'video' ? true : this.expanded, fence, kind: localKind, queue: null};
+    }
     // A building window is not a completed server-authoritative queue projection.
     let readyQueue: DockPlayback['queue'] = null;
     if (queue) {try {readyQueue = parseQueueSnapshot(queue, this.scope);} catch { /* Keep the validated v1 window in snapshot.queue; never invent a stricter projection. */ }}
-    const kind = this.entry?.id === fence.itemId ? this.entry.kind : this.options?.itemId === fence.itemId ? this.options.kind : this.queue.getSnapshot().view?.items.find(item => item.entryId === fence.entryId)?.kind;
-    return {...common, fence, kind: kindOf(kind) as 'video' | 'music' | 'audiobook', queue: readyQueue};
+    const kind = this.entry?.id === fence.itemId ? this.entry.kind
+      : this.options?.itemId === fence.itemId ? this.options.kind
+      : this.queue.getSnapshot().view?.items.find(item => item.entryId === fence.entryId)?.kind
+        ?? (this.currentSession()?.kind === 'audio' || state.session?.audio ? 'song' : undefined);
+    const resolvedKind = kindOf(kind) as 'video' | 'music' | 'audiobook';
+    return {...base, expanded: this.isTV && resolvedKind === 'video' ? true : this.expanded, fence, kind: resolvedKind, queue: readyQueue};
   }
   private changed(): void {
     if (!this.active()) return;
@@ -738,7 +771,10 @@ export class NativePlaybackRuntime {
           && fence.sessionId === accepted.id && fence.generation === accepted.presentation.generation
           && fence.sourceId === accepted.versionId && fence.entryId === accepted.queue?.entryId) opening.owner.bind(fence, false);
         if (fence.kind === 'queue' && this.expandAtStart === this.startEpoch) {
-          this.expanded = !audioKind(this.queue.getSnapshot().view?.items.find(item => item.entryId === fence.entryId)?.kind);
+          const resolvedKind = (this.entry?.id === fence.itemId ? this.entry.kind : undefined)
+            ?? (this.options?.itemId === fence.itemId ? this.options.kind : undefined)
+            ?? this.queue.getSnapshot().view?.items.find(item => item.entryId === fence.entryId)?.kind;
+          this.expanded = this.isTV || !(audioKind(resolvedKind) || this.currentSession()?.kind === 'audio' || !!state.session?.audio);
           this.expandAtStart = undefined;
         }
         this.choices.begin(fence.playback); this.choices.bindSource(fence); this.subtitleStyles.bind(fence);
@@ -939,7 +975,9 @@ export class NativePlaybackRuntime {
     const externalFields = this.external?.snapshotFields(playback, fence, nativeBinding) ?? {};
     const seekWindow = playback.channel && playback.linear ? {startSeconds: channelSeconds(playback.linear.media.windowStartUs), endSeconds: channelSeconds(playback.linear.media.windowEndUs)} : undefined;
     const channelGuide = this.channels?.guideFor(fence);
-    return Object.freeze({authority: this.bound, sequence, dock: this.dock.getSnapshot(), playback, fence, subject: this.subject, entry: this.entry, queue, session, policy: this.videoPolicy.getSnapshot(),
+    const queuedItem = fence?.kind === 'queue' ? view?.items.find(item => item.entryId === fence.entryId) : undefined;
+    const subject = this.subject ?? (queuedItem ? queueItemSubject(queuedItem) : undefined);
+    return Object.freeze({authority: this.bound, sequence, dock: this.dock.getSnapshot(), playback, fence, subject, entry: this.entry, queue, session, policy: this.videoPolicy.getSnapshot(),
       ...(channelGuide ? {channelGuide} : {}),
       ...(this.failure && playback.phase === 'error' && this.failure.intentId === playback.intentId && this.failure.run === playback.playbackRun ? {failureReason: this.failure.reason} : {}),
       ...(this.streamSubtitleFailure && this.streamSubtitleFailure === this.subtitleService?.getSnapshot().plan ? {subtitleUnavailable: true as const} : {}),
@@ -1198,8 +1236,17 @@ export class NativePlaybackRuntime {
     return choice === 'item' || choice === 'chapter' || choice === 'book' ? choice : undefined;
   };
   stop = async (fence: PlaybackFence): Promise<void> => {if (this.matches(fence)) await this.onTransition(this.dock.close(fence));};
-  open = (fence: PlaybackFence): void => {if (this.matches(fence)) {this.expanded = true; this.dock.expand(fence); this.applyOptions(); this.publish();}};
-  collapse = (fence: PlaybackFence): void => {if (this.matches(fence)) {this.expanded = false; this.dock.collapse(fence); this.applyOptions(); this.publish();}};
+  open = (fence: PlaybackFence): void => {
+    if (!this.matches(fence)) return;
+    if (this.expanded && this.dock.getSnapshot().local?.expanded === true) return;
+    this.expanded = true; this.dock.expand(fence); this.applyOptions(); this.publish();
+  };
+  collapse = (fence: PlaybackFence): void => {
+    if (!this.matches(fence)) return;
+    const local = this.dock.getSnapshot().local;
+    if (this.isTV && local && (local.kind === 'video' || local.kind === 'live')) return;
+    this.expanded = false; this.dock.collapse(fence); this.applyOptions(); this.publish();
+  };
   setSubtitleDisplay(visible: boolean): void {if (this.displaySubtitles !== visible) {this.displaySubtitles = visible; this.applyOptions();}}
   subtitleControls = (fence: PlaybackFence): NativePlaybackSubtitleControls | undefined => {
     const service = this.subtitleService, epoch = this.sourceEpoch, key = this.sourceKey;

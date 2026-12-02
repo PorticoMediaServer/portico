@@ -145,4 +145,38 @@ export function dockBarFrame(platform: 'phone' | 'tablet' | 'web' | 'tv', bottom
   return {left: 8, right: 8, bottom: bottomInset ?? Math.max(84, safeBottom) + 8};
 }
 
+/** Estimated video thumbnail slot inside MediaBar, used only for in-flight drag/collapse
+ * morphing before MediaBar's native art slot measurement arrives (never to admit a docked-from-idle surface). */
+export function dockVideoArtEstimate(
+  platform: 'phone' | 'tablet' | 'web' | 'tv',
+  window: Readonly<{width: number; height: number}>,
+  safeBottom: number,
+  contentInset = 84,
+): Readonly<{x: number; y: number; width: number; height: number}> | undefined {
+  if (platform === 'tv' || !Number.isFinite(window.width) || !Number.isFinite(window.height) || window.width <= 0 || window.height <= 0) return undefined;
+  const bar = dockBarFrame(platform, undefined, safeBottom, contentInset);
+  const expanded = platform === 'web';
+  const barHeight = expanded ? expandedDockMetrics.height : platform === 'tablet' ? mediumDockMetrics.height : 62;
+  const artWidth = expanded ? expandedDockMetrics.cardWidth : 80;
+  const artHeight = expanded ? expandedDockMetrics.cardHeight : 45;
+  const padLeft = expanded ? expandedDockMetrics.sideLeft : 7;
+  const x = bar.left + padLeft;
+  const y = window.height - bar.bottom - barHeight + (barHeight - artHeight) / 2;
+  return validRect({x, y, width: artWidth, height: artHeight}) ? {x, y, width: artWidth, height: artHeight} : undefined;
+}
+
+/** Fallback expanded video frame matching resolvePlayerPresentation when watch hasn't measured
+ * for the current window size yet (e.g. expanding in portrait after minimizing from landscape). */
+export function expandedVideoFrameEstimate(
+  window: Readonly<{width: number; height: number}>,
+  safeTop: number,
+  isTV: boolean,
+): Readonly<{x: number; y: number; width: number; height: number}> {
+  if (!isTV && window.width > 0 && window.height > 0 && window.width <= window.height) {
+    const top = Math.max(0, Math.min(safeTop, window.height));
+    return {x: 0, y: top, width: window.width, height: Math.min(window.height - top, window.width * 9 / 16)};
+  }
+  return {x: 0, y: 0, width: window.width, height: window.height};
+}
+
 export const GestureRelease = Object.freeze({dock: releaseDock, aside: releaseAside});

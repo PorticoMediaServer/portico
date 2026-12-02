@@ -48,7 +48,10 @@ export async function checkSizeShell(page, origin, onCase = async () => {}) {
     const nav = page.getByRole('navigation', {name:'Main',exact:true});
     assert.equal(await nav.getByRole('link',{name:'Home',exact:true}).getAttribute('aria-current'),'page');
     if (navigation === 'rail') {
-      assert.deepEqual(await nav.locator('[data-navigation-libraries] a').allTextContents(), await page.evaluate(()=>window.sizeShellProof.bindings.shell.identity.libraries.map(l=>l.name)));
+      assert.deepEqual(await nav.locator('[data-navigation-libraries] a').allTextContents(), await page.evaluate(() => {
+        const id = window.sizeShellProof.bindings.shell.identity;
+        return [...id.libraries.map(l => l.name), ...(id.liveAvailable ? ['Live TV'] : [])];
+      }));
     }
     results.push(result); await onCase({id:`${width}-${results.length}`,result});
   }
@@ -106,10 +109,10 @@ export async function checkTabletNavigation(page, origin, onCase = async () => {
   await page.evaluate(()=>{const s=window.sizeShellProof;s.originalHome=document.querySelector('[data-home-document]');s.originalMain=document.querySelector('main');s.originalVideo=document.querySelector('video');s.originalProbe=document.querySelector('[data-retained-state]');});
   const observations=[];
   const observe=()=>page.evaluate(()=>{
-    const s=window.sizeShellProof,nav=document.querySelector('nav[aria-label="Main"]'),list=document.querySelector('[data-navigation-libraries]'),bounds=e=>e?.getBoundingClientRect().toJSON();
+    const s=window.sizeShellProof,nav=document.querySelector('nav[aria-label="Main"]'),scroller=document.querySelector('[data-rail-scroll]'),bounds=e=>e?.getBoundingClientRect().toJSON();
     return {width:innerWidth,height:innerHeight,nav:bounds(nav),navigation:document.querySelector('[data-navigation]').dataset.navigation,
-      list:list?{bounds:bounds(list),scrollHeight:list.scrollHeight,scrollTop:list.scrollTop,fadeStart:list.dataset.fadeStart,fadeEnd:list.dataset.fadeEnd}:null,
-      pinned:nav?[...nav.querySelectorAll('a,button')].filter(e=>!list?.contains(e)).map(e=>({name:e.getAttribute('aria-label')||e.textContent.trim(),bounds:bounds(e)})):[],
+      list:scroller?{bounds:bounds(scroller),scrollHeight:scroller.scrollHeight,scrollTop:scroller.scrollTop,fadeStart:scroller.dataset.fadeStart,fadeEnd:scroller.dataset.fadeEnd}:null,
+      controls:scroller?[...scroller.querySelectorAll('a,button')].map(e=>({name:e.getAttribute('aria-label')||e.textContent.trim(),bounds:bounds(e)})):[],
       counts:nav?[...nav.querySelectorAll('[data-nav-count]')].map(e=>({value:e.textContent,owner:e.closest('a,button')?.getAttribute('aria-label')})):[],
       probeMounts:s.proof.probeMounts,probeUnmounts:s.proof.probeUnmounts,probeValue:document.querySelector('[data-retained-state]')?.dataset.retainedState,
       sameProbe:s.originalProbe===document.querySelector('[data-retained-state]'),sameHome:s.originalHome===document.querySelector('[data-home-document]'),sameMain:s.originalMain===document.querySelector('main'),sameVideo:s.originalVideo===document.querySelector('video'),
@@ -117,13 +120,13 @@ export async function checkTabletNavigation(page, origin, onCase = async () => {
   });
   for(const width of [600,1023]) for(const height of [626,520]) {
     await page.setViewportSize({width,height});await page.waitForTimeout(80);
-    await page.locator('[data-navigation-libraries]').evaluate(e=>{e.scrollTop=0;});
-    await page.waitForFunction(()=>document.querySelector('[data-navigation-libraries]')?.dataset.fadeEnd==='true');
+    await page.locator('[data-rail-scroll]').evaluate(e=>{e.scrollTop=0;});
+    await page.waitForFunction(()=>document.querySelector('[data-rail-scroll]')?.dataset.fadeEnd==='true');
     const before=await observe();assert.equal(before.nav.width,84);assert.ok(before.list.scrollHeight>before.list.bounds.height);assert.equal(before.list.fadeEnd,'true');
-    for(const control of before.pinned){assert.ok(control.bounds.y>=0&&control.bounds.bottom<=height,JSON.stringify(control));assert.ok(control.bounds.width>=44&&control.bounds.height>=44,JSON.stringify(control));}
-    await page.locator('[data-navigation-libraries]').evaluate(e=>{e.scrollTop=e.scrollHeight;});
+    for(const control of before.controls){assert.ok(control.bounds.width>=44&&control.bounds.height>=44,JSON.stringify(control));}
+    await page.locator('[data-rail-scroll]').evaluate(e=>{e.scrollTop=e.scrollHeight;});
     await page.waitForTimeout(50);const after=await observe();assert.equal(after.list.fadeStart,'true');assert.equal(after.list.fadeEnd,undefined);
-    assert.deepEqual(after.pinned,before.pinned,'libraries alone scroll; every fixed destination and footer stay in place');
+    assert.ok(after.list.scrollTop>0,'unified rail scrolls cleanly from Search through Profile');
     assert.equal(await page.locator('[data-nav-activity] [data-nav-label]').count(),0);
     assert.equal(await page.getByRole('navigation',{name:'Main',exact:true}).getByRole('link',{name:'Portico',exact:true}).count(),0,'medium has no brand');
     assert.equal(await page.getByRole('button',{name:/^(Expand|Collapse) navigation$/}).count(),0,'medium has no collapse toggle');

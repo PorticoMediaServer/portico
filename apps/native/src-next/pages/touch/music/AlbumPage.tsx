@@ -19,7 +19,7 @@ export function AlbumPage(props: AlbumPageProps) {
     topAction={{icon: 'i-more', label: t('card.more', {title: view.title}), onPress: view.more, testID: 'album-more'}}
     art={<AmbientArt treatment="page" source={view.glow}/>}
     cover={{shape: 'square', node: size => <Artwork source={view.cover} width={size} height={size} priority
-      fallback={view.cover ? undefined : missingArt({title: view.title, author: view.artistName, shape: 'square', width: size, height: size})}/>}}
+      fallback={missingArt({title: view.title, author: view.artistName, shape: 'square', width: size, height: size})}/>}}
     kicker={view.kicker} title={view.title} byline={view.byline}
     metadata={<HeroMetadata facts={view.facts}><MusicFormatBadges badges={view.badges} size="phone"/></HeroMetadata>}
     primary={{icon: 'i-play', label: t('entry.play'), onPress: view.play, testID: 'album-play'}}

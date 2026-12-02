@@ -78,7 +78,7 @@ export function TitleListRow({item, kickerRoom = !!item.kicker, longPressOnly, o
       {item.selection?.active && <SelectionCircle selected={item.selection.selected} selecting interactive={false} variant="row" size={theme.space.md} accessibilityLabel={t('card.select', {title: item.title})}/>}
       <View>
         <Artwork source={item.artwork} width={artWidth} height={artHeight} style={{borderRadius: theme.radii.artwork}}
-          fallback={!item.artwork && item.square ? missingArt({title: item.title, shape: 'square', width: artWidth, height: artHeight}) : undefined}/>
+          fallback={item.square ? missingArt({title: item.title, shape: 'square', width: artWidth, height: artHeight}) : undefined}/>
         {coverProgress && <Progress value={item.progress} style={{position: 'absolute', bottom: theme.space.xs, left: theme.space.xs, right: theme.space.xs}}/>}
       </View>
       <View style={{flex: 1, minWidth: 0, gap: theme.space.hairline * 2}}>
@@ -116,7 +116,7 @@ function TVListRow({item, onFocus}: Readonly<{item: TitleListItem; onFocus?: () 
       {item.selection?.active && <SelectionCircle selected={item.selection.selected} selecting interactive={false} variant="row" size={theme.space.md} accessibilityLabel={t('card.select', {title: item.title})}/>}
       <View style={{width: tvRow.box, height: tvRow.box, alignItems: 'center', justifyContent: 'center'}}>
         <Artwork source={item.artwork} width={artWidth} height={tvRow.box} style={{borderRadius: theme.radii.artwork}}
-          fallback={!item.artwork ? missingArt({title: item.title, shape: item.square ? 'square' : 'poster', width: artWidth, height: tvRow.box}) : undefined}/>
+          fallback={missingArt({title: item.title, shape: item.square ? 'square' : 'poster', width: artWidth, height: tvRow.box})}/>
         {!item.watched && item.progress !== undefined && <View style={{position: 'absolute', bottom: 0, width: tvRow.bar, height: theme.spec.card.progress.height[theme.column], borderRadius: theme.space.hairline * 3, backgroundColor: theme.colors.ink, overflow: 'hidden'}}>
           <View style={{width: `${Math.min(1, item.progress) * 100}%`, height: '100%', backgroundColor: theme.colors.accentStrong}}/></View>}
       </View>

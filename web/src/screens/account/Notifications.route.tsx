@@ -204,7 +204,7 @@ function NotificationsFeed({captured, mode, limit, onDone, service: given, secti
   if (section) return <section className={styles.phoneSection} aria-label={typeof section.title === 'string' ? section.title : undefined}>
     <h2>{section.title}</h2>{body}{state.more && <Button variant="text" size="small" onClick={() => {if (state.more) opening.run(state, () => {void service.more();});}}>{t('web.pager.next')}</Button>}
     {report && <OwnFeedbackReport api={context.api} reportId={report} onClose={() => setReport(undefined)} />}</section>;
-  const page = head ? <><LibraryHeader name={t('notifications.title')} switcher={null} menu={<Button variant="glass" size="small" icon="i-check"
+  const page = head ? <><LibraryHeader name={t('notifications.title')} menu={<Button variant="glass" size="small" icon="i-check"
     disabled={state.phase !== 'ready' || state.counts.unread === 0} onClick={readAll}>{t('notifications.markAllRead')}</Button>}/><div className={styles.pageBody}>{panel}</div></> : panel;
   return <>{page}{report && <OwnFeedbackReport api={context.api} reportId={report} onClose={() => setReport(undefined)} />}</>;
 }

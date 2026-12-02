@@ -9,7 +9,7 @@ import {libraryFramesCapabilities, libraryFramesFixtureMessages, libraryFramesPo
 import {defineGalleryFamily, type GalleryCase} from '../gallery-registry';
 import {frameForm, frameSpec} from '@design';
 import {AmbientArt, Artwork} from '../../kit/artwork';
-import {BrowseToolbar, FilterBuilder, FilteredEmpty, LibraryMenu, LibrarySwitcher, type BrowseLabels, type FilterFieldChange, type FilterFieldState} from '../../kit/browse';
+import {BrowseToolbar, FilterBuilder, FilteredEmpty, LibraryMenu, type BrowseLabels, type FilterFieldChange, type FilterFieldState} from '../../kit/browse';
 import {CollectionTile, LiveCard, PosterCard, SquareCard, WideCard} from '../../kit/cards';
 import {Button} from '../../kit/controls';
 import {BrowseFrame, HomeHero} from '../../kit/frames';
@@ -35,13 +35,13 @@ export const labels: BrowseLabels = {field: name, sort: name, quick: quick => de
 export const env = {t, locale: 'en-US', owner: true};
 const libraries = (['movies', 'tvShows', 'anime', 'music', 'audiobooks'] as const).map(id => ({id, name: f(id)}));
 
-/** The library's header regions: the switcher in the title (centred at phone width), ⋯, Select and the tabs. */
+/** The library's header regions: the title (centred at phone width), ⋯, Select and the tabs. */
 function useLibraryHeader({tab = 'browse', kind = 'movie', menuOpen = false}: {tab?: string; kind?: string; menuOpen?: boolean} = {}) {
-  const phone = usePhone(), [library, setLibrary] = useState(kind === 'music' ? 'music' : 'movies'), [current, setCurrent] = useState(tab), [open, setOpen] = useState(menuOpen);
+  const library = kind === 'music' ? 'music' : 'movies', [current, setCurrent] = useState(tab), [open, setOpen] = useState(menuOpen);
   return {
     title: libraries.find(entry => entry.id === library)!.name,
+    library: true,
     back: {label: f('libraries'), onPress: none},
-    switcher: <LibrarySwitcher libraries={libraries} value={library} onValueChange={setLibrary} compact={phone} />,
     menu: <LibraryMenu owner ownerMark={<OwnerTag />} open={open} onOpenChange={setOpen} onSaveView={none} onMarkAll={none} onEditPins={none} onLibrarySettings={none} onScan={none} countSummary={count(80)} />,
     tabs: {value: current, onValueChange: setCurrent, items: libraryTabs(kind).map(item => ({value: item.id, label: t(item.label as MessageId)}))},
   };

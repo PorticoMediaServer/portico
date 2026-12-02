@@ -17,7 +17,7 @@ const positioned = (pane: PlayerRect) => ({position: 'absolute' as const, left: 
 
 /** The watch host's drawing: the measured picture slot, the TV canvas or the page panes (content, details, episodes,
  * controls, waiting, panel, failure, post-play) and the player's status bar, from what `useWatchHost` returns. */
-export function WatchHostView({surface, authority, playback, outlet, runtime, controls, bindings, isTV, noticesEnabled, source, liveGuide, window, safeTop, fence, expanded, guideOpen, panelOpen, lossNotice, waitingBottomInset, setWaitingBottomInset, noticeKey, television, layout, fullWindow, fullWindowRequest, measuredCurrent, ink, initialPlayer, paneFadeStyle, context, chromePane, postPlay, failureAction, failed, waiting}: WatchHostViewProps) {
+export function WatchHostView({surface, authority, playback, outlet, runtime, controls, bindings, isTV, noticesEnabled, source, liveGuide, window, safeTop, fence, expanded, guideOpen, panelOpen, lossNotice, waitingBottomInset, setWaitingBottomInset, noticeKey, television, layout, fullWindow, fullWindowRequest, measuredCurrent, ink, initialPlayer, paneFadeStyle, statusBandStyle, context, chromePane, postPlay, failureAction, failed, waiting}: WatchHostViewProps) {
   // The watch page sits over the route stack, which keeps its own pages (the title page that started playback, or
   // wherever the viewer went). Its panes are opaque ink, as the shell is under its routes, so no page shows through (W3 F7, F8).
   const pagePane = (rect: Parameters<typeof positioned>[0]) => isTV ? positioned(rect) : {...positioned(rect), backgroundColor: ink};
@@ -32,7 +32,7 @@ export function WatchHostView({surface, authority, playback, outlet, runtime, co
         width={television?.canvas.width ?? chromePane.width} height={television?.canvas.height ?? chromePane.height} compact={layout.mode === 'watch' || layout.mode === 'book'} fullWindowRequest={fullWindowRequest} tablet={!isTV && Math.min(window.width, window.height) >= 600}
         tabletop={!isTV && layout.mode === 'tabletop' && layout.episodes && layout.controls ? (layout.controls.width < window.width ? 'column' : 'stacked') : undefined}
         bar={!isTV && layout.mode === 'full-window' && window.width >= 1024}
-        tvPanelRight={television?.backdropRight} failureAction={failureAction}
+        failureAction={failureAction}
         edgeInsets={layout.mode === 'book' && layout.controls ? {right: surface.width - layout.controls.width} : undefined}/>
     </View>}
     {/* Over the picture and the controls’ gradient, below panels: "Getting ready" while the server converts the stream, or the connection
@@ -49,8 +49,9 @@ export function WatchHostView({surface, authority, playback, outlet, runtime, co
   return <View testID="watch-host" pointerEvents="box-none" style={{position: 'absolute', inset: 0}}>
     <NativeWatchPicture authority={authority} fence={fence} outlet={outlet} current={measuredCurrent} style={positioned(surface)}/>
     {/* phone-player 4: upright, the picture starts under the status bar, which sits on a black band of its own, solid from the first frame. */}
-    {layout.mode === 'watch' && !isTV && layout.surface && layout.surface.y > 0 && <View testID="watch-status-band" pointerEvents="none"
-      style={{position: 'absolute', left: 0, top: 0, width: layout.surface.width, height: layout.surface.y, backgroundColor: '#000'}}/>}
+    {layout.mode === 'watch' && !isTV && layout.surface && layout.surface.y > 0 && <Animated.View pointerEvents="none" style={[{position: 'absolute', inset: 0}, statusBandStyle]}>
+      <View testID="watch-status-band" pointerEvents="none" style={{position: 'absolute', left: 0, top: 0, width: layout.surface.width, height: layout.surface.y, backgroundColor: '#000'}}/>
+    </Animated.View>}
     {television ? <View testID="watch-tv-canvas" pointerEvents="box-none" style={{position: 'absolute', left: television.canvas.left, top: television.canvas.top,
       width: television.canvas.width, height: television.canvas.height, transformOrigin: 'top left', transform: [{scale: television.canvas.scale}]}}>{content}</View> : content}
     {fullWindow && !isTV && <LayerStatusBar kind="player"/>}

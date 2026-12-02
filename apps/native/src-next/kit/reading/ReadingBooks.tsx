@@ -16,6 +16,7 @@ import {cardTitleLine} from '../cards/caption-metrics';
 import {Parts} from '../cards/primitives';
 import {cardAccessibilityLabel} from '../cards/model';
 import {AlphabetRail, WindowedGrid, type WindowedGridHandle} from '../layout';
+import {formatHumanIsoDatesInText} from '../layout/cinematic';
 import {StateView} from '../states';
 import {ReadingLoading, ReadingGridSkeleton} from './ReadingLoading';
 import {ReadingItemMenu, ReadingSelectionToolbar, ReadingMenuAnchor} from './ReadingActions';
@@ -276,7 +277,7 @@ export function NativeReadingBooks({context, runtime, library, tab, owner, label
  * browse page itself carries it, so nothing here is inferred from the file. */
 function ReadingListRow({entry, width, runtime, onOpen, onMenu, selection, phone}: {entry: ContentEntry; width: number; runtime: NativeShellRuntime; onOpen: () => void; onMenu?: (anchor: React.RefObject<View | null>) => void; selection?: CardSelection; phone?: boolean}) {
   const anchor = useRef<View>(null);
-  const theme = useTheme(), text = homeCardText(entry, false, runtime.text), title = entry.displayTitle || text.title;
+  const theme = useTheme(), text = homeCardText(entry, false, runtime.text), title = formatHumanIsoDatesInText(entry.displayTitle || text.title, runtime.text.locale);
   return <Focusable accessibilityRole="button" accessibilityLabel={cardAccessibilityLabel(title, text.caption, text.detail)} focusKind="row" ref={anchor} onPress={selection?.active ? selection.onToggle : onOpen} onLongPressAction={onMenu ? () => onMenu(anchor) : undefined} testID={`reading-list-${entry.id}`}
     style={{width, height: 70 * (theme.fontScale ?? 1), flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 12}}>
     {selection?.active ? <SelectionCircle selected={selection.selected} selecting interactive={false} variant="row" accessibilityLabel={title}/> : null}

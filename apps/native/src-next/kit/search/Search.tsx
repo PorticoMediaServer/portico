@@ -99,7 +99,7 @@ export function TopResult({eyebrow, title, facts, details, synopsis, artwork, ac
       menuAnchorRef={anchor} moreExpanded={menuOpen} onNavigate={onPress} onMore={onMenu && (() => onMenu(anchor))}
       style={{marginTop: 44, transformOrigin: 'left center'}} pressableStyle={{flexDirection: 'row', gap: 36, alignItems: 'center'}}>
       {state => <><ArtFrame width={art} height={artHeight} radius={14} focused={state.focused} hovered={state.hovered} holding={state.holding} selected={selection?.selected}>
-        <Artwork source={artwork} width={art} height={artHeight} fallback={artwork ? undefined : missingArt({title, shape: 'wide', width: art, height: artHeight})}/>
+        <Artwork source={artwork} width={art} height={artHeight} fallback={missingArt({title, shape: 'wide', width: art, height: artHeight})}/>
       </ArtFrame><View style={{flex: 1}}>
         <Text style={[theme.type.listLabel, {color: theme.colors.accentStrong, marginBottom: 10}]}>{eyebrow}</Text>
         <Text accessibilityRole="header" style={[theme.type.pageTitle, {color: theme.colors.text, marginBottom: 14}]}>{title}</Text>

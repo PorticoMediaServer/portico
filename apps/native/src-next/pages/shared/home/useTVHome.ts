@@ -4,14 +4,13 @@ import {runOnJS, useAnimatedScrollHandler, useSharedValue} from 'react-native-re
 import {frameSpec} from '@portico/design';
 import {defaultI18n} from '../../../../../../packages/i18n/src';
 import type {HomeRow} from '../../../../../../packages/client-core/src/home';
-import type {ContentEntry} from '../../../../../../packages/client-core/src/library-content';
-import {homeRowPresentation, homeSpotlightModels, homeTitleFactParts} from '../../../../../../packages/client-core/src/presentation/home-spotlight';
+import {homeRowPresentation, homeSpotlightModels} from '../../../../../../packages/client-core/src/presentation/home-spotlight';
 import {serverTextLabel} from '../../../../../../packages/client-core/src/presentation/server-text';
 import {useFocusRegistry, type FocusRegionProps} from '../../../kit/focus';
 import {createInitialRegionEntry} from '../../../kit/focus/initial-entry';
-import {homeRowMetrics, type HomeHeroAction} from '../../../kit/home';
+import {homeRowMetrics, tvFocusHeroCandidate, type HomeHeroAction, type TVFocusHeroCandidate} from '../../../kit/home';
 import {useFocusAnchor} from '../../../kit/layout/FocusAnchor';
-import type {HeroCandidate} from '../../../kit/layout';
+import {tvFocusHeroSpec} from '../../../kit/layout';
 import {skeletonTiming} from '../../../kit/states';
 import {useTheme} from '../../../kit/theme';
 import {noteHomeRead} from '../../../shell/home-read-log';
@@ -24,22 +23,25 @@ import {useTVPageBack} from '../../../screens/destinations/useTVPageBack';
 import {homeMixesFocusRow as mixesFocusRow, homeSpotlightFocusActions, homeStartModel, resolveTVHomeStart} from '../../../screens/home/home-start';
 import {homeMountedRows, homeVisibleRange, type HomeRowBox} from '../../../screens/home/home-window';
 import {liveRereadPlan, type LiveRereadMemory} from '../../../screens/home/live-expiry';
-import {authorizedHome, homeCardText, homePlayTarget, homeRowHasContent, pageAtVisibleEnd, platformRows} from '../../../screens/home/model';
+import {authorizedHome, homePlayTarget, homeRowHasContent, pageAtVisibleEnd, platformRows} from '../../../screens/home/model';
 import {tvHomeRows} from '../../../screens/home/tv-presentation';
 import {useTvHomeRecovery} from '../../../screens/home/useTvHomeRecovery';
 
-type HomeCandidate = HeroCandidate & {entry: ContentEntry; target?: ContentEntry; primaryLabel?: string};
+export type TVHomeCandidate = TVFocusHeroCandidate & {primaryLabel?: string; primaryAction?: 'play' | 'navigate'};
+type HomeCandidate = TVHomeCandidate;
 type HomeCardModel = ReturnType<typeof homeRowPresentation>['cards'][number];
 const noMixesSubscription = () => () => {};
 const noMixesSnapshot = () => undefined;
 
 export type TVHomeProps = {
   runtime: NativeShellRuntime; authority: ShellAuthority;
-  active?: boolean; heroObscured?: boolean; railExpanded?: boolean; bottomInset?: number; onScrolledChange?: (scrolled: boolean) => void;
+  active?: boolean; heroObscured?: boolean; railExpanded?: boolean; enteringFromRail?: boolean; bottomInset?: number; onScrolledChange?: (scrolled: boolean) => void;
   holdRailDim?: (lease: Readonly<{retired: boolean}>) => void; releaseRailDim?: (lease: Readonly<{retired: boolean}>) => void;
+  /** Incremented by TVShell when returning to a retained Home from another rail destination so initial focus re-enters cleanly. */
+  entryEpoch?: number;
 };
 
-export function useTVHome({runtime, authority, active = true, heroObscured = false, railExpanded = false, bottomInset = 0, onScrolledChange, holdRailDim, releaseRailDim}: TVHomeProps) {
+export function useTVHome({runtime, authority, active = true, heroObscured = false, railExpanded = false, enteringFromRail = false, bottomInset = 0, onScrolledChange, holdRailDim, releaseRailDim, entryEpoch = 0}: TVHomeProps) {
   const registry = useFocusRegistry();
   const ids = useMemo(() => tvFocusIds(authority), [authority]);
   const homeCardFocusId = useCallback((item: HomeCardModel) => ids.entry(item.entry), [ids]);
@@ -52,7 +54,8 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     try {return runtime.getSnapshot?.().librariesUnavailable === true;}
     catch {return false;}
   });
-  const heroHeight = spec.spotlight;
+  const heroHeight = tvFocusHeroSpec.home.height;
+  const topBleed = tvFocusHeroSpec.rowsTopBleed;
   const heroActive = active && !heroObscured && !runtime.getSnapshot().selectionActive;
   const document = authorizedHome(snapshot.document, authority);
   const ownershipIds = useMemo(() => [ids.spotlight, ...(document?.rows ?? []).map(row => ids.row(row.id))], [document, ids]);
@@ -85,24 +88,27 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     holdRailDim?.(railLease);
     return () => {releaseRailDim?.(railLease);};
   }, [railLease, holdRailDim, releaseRailDim]);
-  const [heroVisible, setHeroVisible] = useState(true), [visibleRows, setVisibleRows] = useState<ReadonlySet<string>>(new Set());
+  const heroVisible = true, [visibleRows, setVisibleRows] = useState<ReadonlySet<string>>(new Set());
   const [visibleRange, setVisibleRange] = useState<readonly [number, number]>([0, 0]);
   const [measuredRows, setMeasuredRows] = useState<Readonly<{layout: string; boxes: ReadonlyMap<string, {y: number; height: number}>}>>({layout: '', boxes: new Map()});
-  // Phone and tablet: where the frame starts the rows in the scrolled content (a row measures itself from there).
+  // Where the frame starts the rows inside the clipped lower rows viewport (paddingTop = topBleed).
   const [rowsTop, publishRowsTop] = useState<number>(), rowsTopRef = useRef<number | undefined>(undefined);
-  const [focus, setFocusState] = useState<{rowId: string; entryId: string}>(), [heroFocused, setHeroFocused] = useState(false), [repeating, setRepeating] = useState(false);
+  const [focus, setFocusState] = useState<{rowId: string; entryId: string}>(), [mediaFocus, setMediaFocusState] = useState<{rowId: string; entryId: string}>();
+  const [heroFocused, setHeroFocused] = useState(false), [repeating, setRepeating] = useState(false);
   const focusTarget = useRef<typeof focus>(undefined), canAnchor = useRef(false);
   canAnchor.current = active && !railExpanded;
   const setFocus = useCallback((next: typeof focus) => {
     if (focusTarget.current?.rowId === next?.rowId && focusTarget.current?.entryId === next?.entryId) return;
     focusTarget.current = next; setFocusState(next);
   }, []);
+  const setMediaFocus = useCallback((next: {rowId: string; entryId: string}) => {
+    setMediaFocusState(previous => previous?.rowId === next.rowId && previous?.entryId === next.entryId ? previous : next);
+  }, []);
   const [activeIndex, setActiveIndex] = useState(0);
   const scrolled = useRef(false);
-  const initialEntry = useMemo(() => createInitialRegionEntry(registry, ids.spotlight), [registry, ids.spotlight]);
+  const initialEntry = useMemo(() => {void entryEpoch; return createInitialRegionEntry(registry, ids.spotlight);}, [entryEpoch, registry, ids.spotlight]);
   const rowPositions = useRef(new Map<string, {y: number; height: number}>());
-  // TV: a focused row's top sits under the 520 preview hero, whichever way focus came. A row (492) never fits between that
-  // and a bottom margin, so keeping it merely visible put it 96 px higher when focus arrived from below, as at the first landing.
+  // TV: the focused row's top anchors cleanly to the top of the clipped lower rows viewport directly beneath the pinned hero.
   const vertical = useFocusAnchor(false, active, 'start');
   const moveToTop = vertical.move;
   const current = useCallback(() => {
@@ -119,9 +125,10 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     const entryId = fulfilled?.firstItemId;
     if (row && entryId && saved?.childId === page?.hostId) {
       setFocus({rowId: row.id, entryId});
+      if (row.entries.some(entry => entry.id === entryId)) setMediaFocus({rowId: row.id, entryId});
       setHeroFocused(false);
     }
-  }, [document, ids, pages, pagingRevision, registry, setFocus]);
+  }, [document, ids, pages, pagingRevision, registry, setFocus, setMediaFocus]);
   const guarded = useCallback((run: () => void) => {if (current()) run();}, [current]);
   const libraries = runtime.getSnapshot().libraries;
   const readLibraryKey = JSON.stringify(libraries.filter(library => library.kind === 'books').map(library => library.id));
@@ -165,21 +172,20 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     slotHeight: measuredRows.layout === rowLayoutKey ? measuredRows.boxes.get(model.row.id)?.height ?? model.estimate : model.estimate,
   })), [baseRowModels, measuredRows, rowLayoutKey]);
   const sourceById = useMemo(() => new Map((document?.rows ?? []).map(row => [row.id, row])), [document]);
-  // Owner, 18 Nov: no rotating spotlight. Until a card reports focus (at launch, and on coming back to Home) the hero shows
-  // the start card, the first card of the first row of titles, so the spotlight never flashes up before the focused card.
-  const focusShown = focus && rows.some(row => row.id === focus.rowId && row.entries.some(entry => entry.id === focus.entryId)) ? focus : undefined;
+  // Keep the last-focused media item's hero intact when focus moves onto non-media chrome (Customize Home, live/collection rows, mixes).
+  // Until a card reports focus, show the first card of the first media row so the pinned hero never flashes blank.
+  const focusShown = mediaFocus && rows.some(row => row.id === mediaFocus.rowId && row.entries.some(entry => entry.id === mediaFocus.entryId)) ? mediaFocus : undefined;
   const startRow = rows.find(row => !row.live && !row.collection && row.entries.length > 0);
   const heroFocus = focusShown ?? (startRow && {rowId: startRow.id, entryId: startRow.entries[0]!.id});
-  const heroBlock = heroFocus ? spec.preview : spec.spotlight;
   const rowBoxes: readonly HomeRowBox[] = useMemo(() => {
-    let rowY = rowsTop ?? heroBlock;
+    let rowY = rowsTop ?? topBleed;
     return rowModels.map(({row, slotHeight}) => {
       const measured = measuredRows.layout === rowLayoutKey ? measuredRows.boxes.get(row.id) : undefined;
       const box = {id: row.id, y: measured && rowsTop !== undefined ? measured.y + rowsTop : rowY, height: slotHeight};
       rowY = box.y + slotHeight + frameSpec.rhythm.rowSection.tv;
       return box;
     });
-  }, [heroBlock, measuredRows, rowLayoutKey, rowModels, rowsTop]);
+  }, [measuredRows, rowLayoutKey, rowModels, rowsTop, topBleed]);
   const boxesRef = useRef(rowBoxes), scrollBoxes = useSharedValue<readonly HomeRowBox[]>([]), reportedRange = useSharedValue('');
   boxesRef.current = rowBoxes;
   const capturedRegion = registry.capture()?.regionId;
@@ -228,6 +234,8 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
   }, [current, onScrolledChange, runtime, startModel.actionless]);
   const ranges = useRef(new Map<string, {first: number; last: number; keys?: readonly string[]}>());
   const viewportHeight = spec.canvasHeight, viewportWidth = spec.canvasWidth;
+  const rowsViewportHeight = useSharedValue(viewportHeight - heroHeight);
+  const rowsViewportHeightRef = useRef(viewportHeight - heroHeight);
 
   // Cold-launch timing (P2-74 4b): the first commit with Home's document on screen, once per process.
   useEffect(() => {if (document && current()) logBootMilestone('home-painted', {rows: document.rows.length});}, [document, current]);
@@ -268,41 +276,49 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
   useEffect(() => {runtime.home.demand(active && foreground && current() ? JSON.parse(rowDemand) as string[] : []);}, [active, current, foreground, rowDemand, runtime]);
   const updateViewport = useCallback((y: number) => {
     if (startModel.actionless) return;
-    setHeroVisible(y < heroHeight);
     if (scrolled.current !== (y > 0)) {scrolled.current = y > 0; onScrolledChange?.(scrolled.current);}
-    const boxes = boxesRef.current, range = homeVisibleRange(boxes, y, viewportHeight - bottomInset);
+    const boxes = boxesRef.current, range = homeVisibleRange(boxes, y, rowsViewportHeightRef.current - bottomInset);
     const visible = new Set(boxes.slice(range[0], range[1] + 1).map(box => box.id));
     setVisibleRange(previous => previous[0] === range[0] && previous[1] === range[1] ? previous : range);
     setVisibleRows(previous => previous.size === visible.size && [...visible].every(id => previous.has(id)) ? previous : visible);
-  }, [bottomInset, heroHeight, onScrolledChange, startModel.actionless, viewportHeight]);
+  }, [bottomInset, onScrolledChange, startModel.actionless]);
   useLayoutEffect(() => {scrollBoxes.value = rowBoxes; reportedRange.value = ''; updateViewport(vertical.offset.value);}, [rowBoxes, scrollBoxes, reportedRange, updateViewport, vertical.offset]);
   const onScroll = useAnimatedScrollHandler(event => {
     const y = event.contentOffset.y;
     vertical.offset.value = y;
-    const range = homeVisibleRange(scrollBoxes.value, y, viewportHeight - bottomInset);
-    const next = `${range[0]}:${range[1]}:${y < heroHeight}:${y > 0}`;
+    const range = homeVisibleRange(scrollBoxes.value, y, rowsViewportHeight.value - bottomInset);
+    const next = `${range[0]}:${range[1]}:${y > 0}`;
     if (reportedRange.value !== next) {reportedRange.value = next; runOnJS(updateViewport)(y);}
   });
   const focusedRow = useMemo(() => rows.find(row => row.id === heroFocus?.rowId), [heroFocus?.rowId, rows]);
   const focusedEntry = useMemo(() => focusedRow?.entries.find(entry => entry.id === heroFocus?.entryId), [focusedRow, heroFocus?.entryId]);
   const preview = useMemo(() => {
     void t;
+    const target = focusedEntry && focusedRow ? homePlayTarget(focusedRow, focusedEntry) : undefined;
+    const primaryAction = focusedRow?.kind === 'continue' && !!runtime.playback && !!target?.playback ? 'play' as const : 'navigate' as const;
     return focusedEntry ? {
-      id: focusedEntry.id, title: homeCardText(focusedEntry, true, runtime.text).title, entry: focusedEntry,
-      facts: homeTitleFactParts(focusedEntry, runtime.text), overview: focusedEntry.overview,
-      target: focusedRow && homePlayTarget(focusedRow, focusedEntry),
+      ...tvFocusHeroCandidate(focusedEntry, runtime.text, target, runtime.artwork),
+      primaryAction,
     } satisfies HomeCandidate : undefined;
-  }, [focusedEntry, focusedRow, runtime.text, t]);
+  }, [focusedEntry, focusedRow, runtime.artwork, runtime.playback, runtime.text, t]);
   const candidates: readonly HomeCandidate[] = useMemo(() => document ? homeSpotlightModels(document).map(model => ({
-    id: model.entry.id, title: model.entry.displayTitle || model.entry.title, entry: model.entry, overview: model.overview,
-    reason: serverTextLabel(labels, model.reason.text), facts: homeTitleFactParts(model.entry, runtime.text),
-    target: model.primary?.entry, primaryLabel: model.primary ? t(model.primary.label.key, model.primary.label.params) : undefined,
-  })) : [], [document, runtime.text, labels, t]);
+    ...tvFocusHeroCandidate(model.entry, runtime.text, model.primary?.entry, runtime.artwork),
+    title: model.entry.displayTitle || model.entry.title,
+    overview: model.overview,
+    reason: serverTextLabel(labels, model.reason.text),
+    primaryLabel: model.primary ? t(model.primary.label.key, model.primary.label.params) : undefined,
+  })) : [], [document, runtime.artwork, runtime.text, labels, t]);
+  const enteringFromRailRef = useRef(enteringFromRail);
+  enteringFromRailRef.current = enteringFromRail;
   useEffect(() => {
     const request = () => {
       const start = resolveStart();
-      return initialEntry.request({active: heroActive && foreground && !railExpanded && !recovery.visible && current() && start.kind === 'ready',
-        primary: start.address?.regionId ?? ids.spotlight});
+      return initialEntry.request({
+        active: heroActive && foreground && (!railExpanded || enteringFromRail) && !recovery.visible && current() && start.kind === 'ready',
+        primary: start.address?.regionId ?? ids.spotlight,
+        ignoreFocusRegion: enteringFromRail ? ids.rail : undefined,
+        canReask: () => currentRef.current() && enteringFromRailRef.current,
+      });
     };
     if (request() !== 'waiting') return;
     let live = true, pending = false;
@@ -313,11 +329,12 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
       queueMicrotask(() => {pending = false; if (live && request() !== 'waiting') off();});
     });
     return () => {live = false; off();};
-  }, [initialEntry, heroActive, foreground, railExpanded, recovery.visible, current, ids.spotlight, registry, resolveStart]);
+  }, [initialEntry, heroActive, foreground, railExpanded, enteringFromRail, recovery.visible, current, ids.spotlight, ids.rail, registry, resolveStart]);
+  useEffect(() => () => initialEntry.stop?.(), [initialEntry]);
 
 
-  const contentHeight = useRef<number>(viewportHeight);
-  const anchorRow = useCallback((box: {y: number; height: number}) => vertical.anchor(box.y + (rowsTopRef.current ?? heroBlock), box.height, viewportHeight, contentHeight.current, spec.preview, spec.bottomClear), [heroBlock, spec.bottomClear, spec.preview, vertical, viewportHeight]);
+  const contentHeight = useRef<number>(rowsViewportHeightRef.current);
+  const anchorRow = useCallback((box: {y: number; height: number}) => vertical.anchor(box.y + (rowsTopRef.current ?? topBleed), box.height, rowsViewportHeightRef.current, contentHeight.current, topBleed, spec.bottomClear), [spec.bottomClear, topBleed, vertical]);
   const anchorRowRef = useRef(anchorRow);
   anchorRowRef.current = anchorRow;
   const currentRef = useRef(current);
@@ -326,6 +343,7 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     initialEntry.finish();
     const alreadyFocused = focusTarget.current?.rowId === row.id && focusTarget.current?.entryId === entryId;
     setFocus({rowId: row.id, entryId}); setHeroFocused(false);
+    if (row.entries.some(entry => entry.id === entryId)) setMediaFocus({rowId: row.id, entryId});
     if (alreadyFocused) return;
     const target = focusTarget.current;
     requestAnimationFrame(() => {
@@ -333,9 +351,41 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
       const box = rowPositions.current.get(row.id);
       if (box) anchorRowRef.current(box);
     });
-  }, [initialEntry, setFocus]);
+  }, [initialEntry, setFocus, setMediaFocus]);
   const onRowFocusRef = useRef(onRowFocus);
   onRowFocusRef.current = onRowFocus;
+  const onChromeFocus = useCallback((chromeId: string) => {
+    initialEntry.finish();
+    // Moving focus onto non-media chrome (Customize Home, Mixes) anchors it into the clipped rows viewport
+    // while keeping `mediaFocus` (the last-focused media item's hero) gracefully intact.
+    setFocus({rowId: chromeId, entryId: chromeId});
+    setHeroFocused(false);
+    const target = focusTarget.current;
+    requestAnimationFrame(() => {
+      if (!currentRef.current() || !canAnchor.current || focusTarget.current !== target) return;
+      const box = rowPositions.current.get(chromeId);
+      if (box) anchorRowRef.current(box);
+    });
+  }, [initialEntry, setFocus]);
+  const onCustomizeLayout: ViewProps['onLayout'] = useCallback((event: Parameters<NonNullable<ViewProps['onLayout']>>[0]) => {
+    const relative = event.nativeEvent.layout;
+    rowPositions.current.set('__customize__', relative);
+    if (canAnchor.current && focusTarget.current?.rowId === '__customize__' && currentRef.current()) anchorRowRef.current(relative);
+  }, []);
+  const onCustomizeFocus = useCallback(() => onChromeFocus('__customize__'), [onChromeFocus]);
+  const onMixesLayout: ViewProps['onLayout'] = useCallback((event: Parameters<NonNullable<ViewProps['onLayout']>>[0]) => {
+    const relative = event.nativeEvent.layout;
+    rowPositions.current.set(mixesFocusRow, relative);
+    if (canAnchor.current && focusTarget.current?.rowId === mixesFocusRow && currentRef.current()) anchorRowRef.current(relative);
+  }, []);
+  const onMixesFocus = useCallback(() => onChromeFocus(mixesFocusRow), [onChromeFocus]);
+  const setViewportHeight = useCallback((height: number) => {
+    if (!Number.isFinite(height) || height <= 0) return;
+    rowsViewportHeightRef.current = height;
+    rowsViewportHeight.value = height;
+    const target = focusTarget.current, box = target && rowPositions.current.get(target.rowId);
+    if (box && canAnchor.current && currentRef.current()) anchorRowRef.current(box);
+  }, [rowsViewportHeight]);
   const rowHandlers = useRef(new Map<string, {
     row: HomeRow;
     onLayout: ViewProps['onLayout'];
@@ -436,6 +486,7 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     preview, candidates, activeIndex, setActiveIndex, actions, showBackdrops, repeating: repeating || vertical.repeating, startModel,
     rows, rowModels, rowBoxes, rowModel, pendingRows, width: viewportWidth, mixesRegion, customizeRegion: regionMap.customize, holdCustomize, current,
     cardFocusId: homeCardFocusId, setRepeating, retry, customize: () => guarded(runtime.actions.customize),
+    onCustomizeFocus, onCustomizeLayout, onMixesFocus, onMixesLayout, setViewportHeight,
     setRowsTop, scroll: {testID: 'native-home', ref: vertical.scrollRef, style: vertical.scrollStyle, onScroll, onScrollBeginDrag: vertical.stop,
       bottomInset, onContentHeight: (height: number) => {contentHeight.current = height;}}};
 }

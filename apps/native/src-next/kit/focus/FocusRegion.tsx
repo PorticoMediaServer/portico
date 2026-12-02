@@ -69,7 +69,12 @@ export function FocusItem({focusId, testID, waiting, cell, entityId, children}: 
   return <ItemContext.Provider value={{focusId, testID, waiting, cell, entityId}}>{children}</ItemContext.Provider>;
 }
 export function useFocusWaiting(): boolean {return useContext(ItemContext)?.waiting ?? false;}
-export type FocusRegionProps = Omit<ViewProps, 'id' | 'onFocus' | 'onBlur'> & FocusRegionConfig & {onFocusChange?: (ownsFocus: boolean) => void};
+export type FocusRegionProps = Omit<ViewProps, 'id' | 'onFocus' | 'onBlur'> & FocusRegionConfig & {
+  onFocusChange?: (ownsFocus: boolean) => void;
+  /** Optional native TVFocusGuideView destinations while this region is unfocused (e.g. collapsed TVRail
+   * redirecting Left directly to its active destination). Never pass an empty array: omit/undefined clears it. */
+  destinations?: readonly View[];
+};
 type Guide = View & FocusGuideMethods;
 
 const noopUnsubscribe = () => {};
@@ -83,13 +88,14 @@ export const FocusRegion = forwardRef<View, FocusRegionProps>(function FocusRegi
   if (!isTV) {
     const {id, entry: _entry, entryRegion: _entryRegion, parent: _parent, entryPolicy: _entryPolicy, order: _order,
       neighbors: _neighbors, screenStart: _screenStart, edges: _edges, grid: _grid, timeGrid: _timeGrid,
-      stops: _stops, orientation: _orientation, hold: _hold, enabled: _enabled, testID, ...view} = props;
+      stops: _stops, orientation: _orientation, hold: _hold, loadingHold: _loadingHold, enabled: _enabled,
+      destinations: _destinations, testID, ...view} = props;
     return <View {...view} testID={testID} ref={ref}><RegionContext.Provider value={id}>{children}</RegionContext.Provider></View>;
   }
   return parent ? <Region {...props} onFocusChange={onFocusChange} ref={ref}>{children}</Region>
     : <FocusProvider><Region {...props} onFocusChange={onFocusChange} ref={ref}>{children}</Region></FocusProvider>;
 });
-const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, entryRegion, parent: configuredParent, entryPolicy = 'memory', order, neighbors, screenStart, edges, grid, timeGrid, stops, orientation = 'free', hold = false, enabled: declared = true, onFocusChange, children, testID, ...view}, ref) {
+const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, entryRegion, parent: configuredParent, entryPolicy = 'memory', order, neighbors, screenStart, edges, grid, timeGrid, stops, orientation = 'free', hold = false, loadingHold = false, enabled: declared = true, destinations, onFocusChange, children, testID, ...view}, ref) {
   // A region in a layer a route or the player covers takes no focus either (nor do its controls: `Focusable`, `CardFrame`).
   const layerCovered = useLayerCovered(), enabled = declared && !layerCovered;
   const parent = useContext(RegionContext);
@@ -101,7 +107,7 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
   const revision = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   const sentEnabled = useRef(enabled);
   const sentDestination = useRef<Readonly<{host: Guide; handle: number | null}> | undefined>(undefined);
-  const config = {id, entry, entryRegion, parent: configuredParent ?? parent, entryPolicy, order, neighbors, screenStart, edges, grid, timeGrid, stops, orientation, hold, enabled};
+  const config = {id, entry, entryRegion, parent: configuredParent ?? parent, entryPolicy, order, neighbors, screenStart, edges, grid, timeGrid, stops, orientation, hold, loadingHold, enabled};
   useLayoutEffect(() => {registry.configure(config);});
   useLayoutEffect(() => {
     const registrationOwner = owner.current;
@@ -112,9 +118,17 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
   if (isTV && !id.trim()) throw new Error('A TV focus region requires a stable caller identity.');
   const ownsFocus = registry.isRegionActive(id);
   useLayoutEffect(() => {onFocusChange?.(ownsFocus);}, [ownsFocus, onFocusChange]);
+  // Native destinations prop is only passed when non-empty and unfocused (never `[]`, which can trap focus on tvOS).
+  const liveDestinations = enabled && !ownsFocus && destinations && destinations.length > 0 ? destinations : undefined;
   useLayoutEffect(() => {
     if (!isTV) return;
-    const target = registry.entryTarget(id);
+    if (liveDestinations) {
+      // TVFocusGuideView applies the non-empty `destinations` prop natively; reset our imperative cache
+      // so clearing it when focus enters the region sends `[]` to restore free traversal.
+      sentDestination.current = undefined;
+      return;
+    }
+    const target = entryPolicy === 'entry' && ownsFocus ? undefined : registry.entryTarget(id);
     // Imperative destination API accepts real host handles (installed RN TV types).
     const handle = nativeHandle(target), host = native.current;
     // TVFocusGuideView clears its destinations when `focusable` goes false and never restores
@@ -123,9 +137,9 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
     if (!host || sentDestination.current?.host === host && sentDestination.current.handle === handle) return;
     sentDestination.current = {host, handle};
     host.setDestinations(handle == null ? [] : [handle]);
-  }, [enabled, id, isTV, native, registry, revision]);
+  }, [enabled, entryPolicy, id, isTV, liveDestinations, native, ownsFocus, registry, revision]);
   const body = <RegionContext.Provider value={id}>{children}</RegionContext.Provider>;
-  return isTV ? <TVFocusGuideView {...view} testID={testID ?? `portico.region.${encodeURIComponent(id)}`} ref={setRef} autoFocus
+  return isTV ? <TVFocusGuideView {...view} {...(liveDestinations ? {destinations: liveDestinations as View[]} : {})} testID={testID ?? `portico.region.${encodeURIComponent(id)}`} ref={setRef} autoFocus
     focusable={enabled} trapFocusUp={hold || stops?.up || orientation === 'vertical' && !edges?.up}
     trapFocusDown={hold || stops?.down || orientation === 'vertical' && !edges?.down}
     trapFocusLeft={hold || stops?.left} trapFocusRight={hold || stops?.right || orientation === 'horizontal' && !edges?.right}>{body}</TVFocusGuideView>

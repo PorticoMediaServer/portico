@@ -71,12 +71,12 @@ export function useOverlayRegion(testID?: string): string {
   const id = useId();
   return testID ?? `overlay:${id}`;
 }
-export function FocusBoundary({modal, children, style, testID, layer}: {modal: boolean; children: React.ReactNode; style?: StyleProp<ViewStyle>; testID: string;
+export function FocusBoundary({modal, children, style, testID, layer, entry, entryPolicy}: {modal: boolean; children: React.ReactNode; style?: StyleProp<ViewStyle>; testID: string;
   /** The open overlay's layer (`useOverlayLifecycle`): its controls draw their ring only while it is the top one. */
-  layer?: object}) {
+  layer?: object; entry?: string; entryPolicy?: 'memory' | 'entry'}) {
   const {isTV} = useTheme();
   if (!isTV) return <View style={style}>{children}</View>;
-  return <FocusRegion id={testID} hold={modal} style={style}>{layer ? <OverlayLayer.Provider value={layer}>{children}</OverlayLayer.Provider> : children}</FocusRegion>;
+  return <FocusRegion id={testID} hold={modal} entry={entry} entryPolicy={entryPolicy} style={style}>{layer ? <OverlayLayer.Provider value={layer}>{children}</OverlayLayer.Provider> : children}</FocusRegion>;
 }
 export function SurfaceHeader({title, description, action, side = false, inset = true, dialog = false, titleType: suppliedType, titleTextStyle, descriptionTextStyle, style}: Pick<SurfaceProps, 'title' | 'description' | 'titleType' | 'titleTextStyle' | 'descriptionTextStyle'> & {action?: React.ReactNode; side?: boolean; inset?: boolean; dialog?: boolean; style?: StyleProp<ViewStyle>}) {
   const theme = useTheme();

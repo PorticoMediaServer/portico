@@ -1,9 +1,11 @@
 import React, {type ReactNode} from 'react';
 import {ScrollView, Text, View, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {tvFocusRoom} from '@portico/design';
 import {TopBar, type TopBarBack} from '../layout/TopBar';
 import {useTheme} from '../theme';
 import {TVRow} from '../layout/TVRow';
+import {tvRowRailClip} from '../layout/model';
 import {useFrameMetrics} from './metrics';
 import {PageStateFrame, type PageStateProps} from './PageStateFrame';
 import {SplitFrame, type FramePane} from './SplitFrame';
@@ -51,8 +53,12 @@ export type LiveFrameProps = Readonly<{
 export function LiveFrame({title, back, switcher, facts, actions, tabs, chips, lead, toolbar, children, list, details, flushList, hints, state, footer, overlay, testID}: LiveFrameProps) {
   const theme = useTheme(), frame = useFrameMetrics(), insets = useSafeAreaInsets(), window = useWindowDimensions(), {form} = frame;
   const edge = {paddingLeft: frame.gutter, paddingRight: frame.rightGutter};
+  const chipBleed = form === 'tv' ? tvFocusRoom(180, theme.spec.chip.height.tv, 'chip') : undefined;
+  const {clipLeft, trackLeading} = tvRowRailClip(form === 'tv', frame.gutter, theme.layout?.gutter?.tv ?? frame.gutter);
   // On a phone the source picker heads the chips, so the title row keeps List | Guide beside the title (phone-guide g1, as the web).
-  const chipsLine = (inRow: boolean) => (chips || form === 'phone' && switcher) && <TVRow><ScrollView horizontal showsHorizontalScrollIndicator={false} style={{flexGrow: 0}} contentContainerStyle={[inRow ? undefined : edge, {gap: theme.space.xs, alignItems: 'center'}]}>{form === 'phone' && !back && switcher}{chips}</ScrollView></TVRow>;
+  const chipsLine = (inRow: boolean) => (chips || form === 'phone' && switcher) && <TVRow><ScrollView horizontal showsHorizontalScrollIndicator={false}
+    style={[{flexGrow: 0}, chipBleed && {marginVertical: -chipBleed.top, ...(inRow ? {marginHorizontal: -chipBleed.side} : {})}, !inRow && clipLeft ? {marginLeft: clipLeft, overflow: 'hidden'} : undefined]}
+    contentContainerStyle={[inRow ? chipBleed ? {paddingHorizontal: chipBleed.side} : undefined : clipLeft ? {paddingLeft: trackLeading, paddingRight: frame.rightGutter} : edge, {gap: theme.space.xs, alignItems: 'center', ...(chipBleed ? {paddingVertical: chipBleed.top} : {})}]}>{form === 'phone' && !back && switcher}{chips}</ScrollView></TVRow>;
   // A phone on its side (600 wide or more, under 600 tall): the title, its buttons, the chips and the toolbar share one row
   // under the status bar and the tabs and facts give way, so the guide keeps the height (as the web's).
   const shortWide = form === 'phone' && !back && window.width >= 600;

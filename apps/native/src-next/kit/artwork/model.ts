@@ -1,6 +1,18 @@
-import type {ArtworkPosition, ArtworkSource, CoverShape} from './types';
+import type {ArtworkPosition, ArtworkSource, ArtworkStatus, CoverShape} from './types';
 
 export const unit = (value: number): number => Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0.5));
+
+export type ArtworkPlaceholderState = 'shimmer' | 'fallback' | 'none';
+
+/** Strict separation between loading and missing/errored artwork:
+ *  - Missing source or terminal error -> fallback artwork.
+ *  - Cached or ready -> no loading placeholder.
+ *  - Queued / loading with a real source -> shimmer (unless opted out), never fallback. */
+export function artworkPlaceholderState(hasSource: boolean, status: ArtworkStatus, cached: boolean, shimmer: boolean): ArtworkPlaceholderState {
+  if (!hasSource || status === 'error') return 'fallback';
+  if (status === 'ready' || cached) return 'none';
+  return shimmer ? 'shimmer' : 'none';
+}
 
 /** A caller's picture timing cannot override system/app reduction or cached immediacy. */
 export function artworkArrivalDuration(requested: number | undefined, standard: number, reduced: boolean, cached: boolean): number {

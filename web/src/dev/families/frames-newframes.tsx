@@ -10,7 +10,7 @@ import {defineGalleryFamily, type GalleryCase} from '../gallery-registry';
 import {AmbientArt, ChannelMark} from '../../kit/artwork';
 import {Icon} from '../../kit/Icon';
 import {CircleCard, EpisodeTile, GenreTile, LiveCard, PosterCard, QuickTile, ResumeCard, SquareCard} from '../../kit/cards';
-import {BrowseToolbar, LibraryMenu, LibrarySwitcher, SongRow} from '../../kit/browse';
+import {BrowseToolbar, LibraryMenu, SongRow} from '../../kit/browse';
 import {Button, Chip, Segmented, Switch, Tabs, TextField} from '../../kit/controls';
 import {RecordingStorage} from '../../kit/dvr/RecordingStorage';
 import {RuleCard} from '../../kit/dvr/RuleCard';
@@ -24,7 +24,7 @@ import {DirectoryRows, DownloadRow, StorageMeter} from '../../kit/saved';
 import {SearchHistory, TopResultCard} from '../../kit/search';
 import {SettingsRow, WaitingNotice} from '../../kit/shell';
 import {SearchResultHero, TitleFactsLine} from '../../kit/title/TitleParts';
-import {Page, f as framesText, useReferenceArtwork} from './frames';
+import {Page, useReferenceArtwork} from './frames';
 import {capabilities as libraryCapabilities, env as libraryEnv, labels as libraryLabels} from './frames-library';
 import page from './frames-newframes.module.css';
 
@@ -334,13 +334,11 @@ function Downloads() {
   </BrowseFrame></Page>;
 }
 
-/** A library's header (frameRegions.browse `header.*`): the switcher in the title (centred at phone width), ⋯, the tabs the
+/** A library's header (frameRegions.browse `header.*`): the title (centred at phone width), ⋯, the tabs the
  * library's kind has (client-core `libraryTabs`), and Shuffle all for Music. */
 function useListenHeader(kind: 'music' | 'audiobook', tab: string) {
-  const phone = usePhone(), [library, setLibrary] = useState(kind === 'music' ? 'music' : 'audiobooks'), [current, setCurrent] = useState(tab);
-  const libraries = (['movies', 'tvShows', 'anime', 'music', 'audiobooks'] as const).map(id => ({id, name: id === 'music' ? f('music') : id === 'audiobooks' ? f('audiobooks') : framesText(id)}));
-  return {title: libraries.find(entry => entry.id === library)!.name, back: {label: f('libraries'), onPress: none},
-    switcher: <LibrarySwitcher libraries={libraries} value={library} onValueChange={setLibrary} compact={phone}/>,
+  const phone = usePhone(), [current, setCurrent] = useState(tab);
+  return {title: f(kind === 'music' ? 'music' : 'audiobooks'), library: true, back: {label: f('libraries'), onPress: none},
     menu: <LibraryMenu owner onSaveView={none} onMarkAll={none} onEditPins={none} onLibrarySettings={none} onScan={none}/>,
     trailing: kind === 'music' && !phone ? <Button icon="i-shuffle" onClick={none}>{f('shuffleAll')}</Button> : undefined,
     counts: f(kind === 'music' ? 'musicCounts' : 'bookCounts').split(' · ').map((text, index) => fact(`count${index}`, text)),

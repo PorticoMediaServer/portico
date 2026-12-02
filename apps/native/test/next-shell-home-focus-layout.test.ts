@@ -64,31 +64,34 @@ test('initial TV focus reanchors when the compact hero measurement arrives and i
     const rowsBox = (tree: any) => descendants(tree).find(node => node.type === 'BrowseFrameRows');
     const layout = (y: number, height = 300) => ({nativeEvent: {layout: {y, height}}});
     let tree = render();
-    const hero = descendants(tree).find(node => node.type === 'Hero');
-    const candidate = {entry, target: {...entry, playback: {itemId: entry.id}}};
-    // Owner, 18 Nov: TV Home opens on the first Continue Watching card; the spotlight has no buttons, and the first row
-    // stops Up.
-    assert.equal(hero.props.renderActions(candidate), null, 'the TV spotlight has no buttons');
+    const hero = descendants(tree).find(node => node.type === 'TVFocusHero');
+    assert.ok(hero, 'TV Home draws the pinned Focus-Stage Hero');
+    assert.equal(hero.props.stage, 'home');
+    const scroller = descendants(tree).find(node => node.type === 'ScrollView');
+    assert.equal(descendants(scroller).some(node => node.type === 'TVFocusHero'), false, 'the pinned Focus-Stage Hero sits outside the rows ScrollView so it never scrolls off-screen');
+    const viewport = descendants(tree).find(node => node.type === 'BrowseFrameViewport');
+    assert.equal(viewport.props.style.overflow, 'hidden', 'the lower rows viewport clips cleanly');
     const renderedRow = descendants(tree).find(node => node.type === 'Row');
     assert.equal(renderedRow.props.focus.stops?.up, true, 'Up from the first row stays in it');
     assert.equal(descendants(renderedRow.props.renderItem({entry}, {index: 0})).find(node => node.props.preferred !== undefined).props.preferred, false,
       'the start is the registry\'s one entry request, not a card asking for itself');
-    rowsBox(tree).props.onLayout(layout(820));
+    rowsBox(tree).props.onLayout(layout(28));
     rowBox(tree).props.onLayout(layout(0));
     descendants(tree).find(node => node.type === 'Row').props.onItemFocus({entry});
-    frames.shift()!(0); // Focus may see the old, expanded hero box.
-    assert.equal(anchors.at(-1)?.[0], 820);
+    frames.shift()!(0);
+    assert.deepEqual(anchors.at(-1), [28, 300, 640, 640, 28, 96]);
     tree = render();
-    assert.ok(descendants(tree).some(node => node.type === 'FocusPreviewHero'), 'the hero follows the focused card');
-    rowsBox(tree).props.onLayout(layout(520));
-    assert.deepEqual(anchors.at(-1), [520, 300, 1080, 1080, 520, 96]);
-    // A TV row (492) never fits between the 520 preview hero and a 96 bottom margin; kept merely visible, focus arriving
-    // from below (the first landing) left Home 96 px higher than focus arriving from above.
-    assert.equal(anchorOptions[2], 'start', 'the focused row\'s top sits under the preview hero whichever way focus came');
+    assert.equal(descendants(tree).find(node => node.type === 'TVFocusHero').props.entry.id, entry.id, 'the pinned hero follows the focused card');
+    // Moving focus onto Customize Home keeps the last-focused media item's hero intact.
+    descendants(tree).find(node => node.type === 'TVHomeCustomize').props.onFocus();
+    tree = render();
+    assert.equal(descendants(tree).find(node => node.type === 'TVFocusHero').props.entry.id, entry.id, 'Customize Home keeps the last-focused media item in the hero');
+    // A focused row's top always anchors to the top of the clipped lower rows viewport directly beneath the pinned hero.
+    assert.equal(anchorOptions[2], 'start', 'the focused row\'s top anchors to the start of the clipped viewport whichever way focus came');
     const count = anchors.length;
-    for (const props of [{railExpanded: true}, {active: false}]) rowsBox(render(props)).props.onLayout(layout(820));
+    for (const props of [{railExpanded: true}, {active: false}]) rowsBox(render(props)).props.onLayout(layout(28));
     currentAuthority = {...authority, serverId: 'foreign'};
-    rowsBox(render()).props.onLayout(layout(520));
+    rowsBox(render()).props.onLayout(layout(28));
     assert.equal(anchors.length, count, 'rail, hidden Home and stale authorities cannot move the focused page');
   } finally {globalThis.requestAnimationFrame = previousFrame;}
 });

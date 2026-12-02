@@ -50,6 +50,13 @@ export function parseLibraryScreenSearch(raw: Record<string, unknown>): LibraryS
 /** The drawn tab an address opens. Two tabs can read one pivot (Shows and Recently aired), so the
  * address names the tab itself whenever it is not the first on its pivot (LB-2). */
 type TabShape = Readonly<{id: string; pivot?: string; shows: string}>;
+/** UX-17: any library that offers a Discover tab defaults to Discover on plain navigation,
+ *  regardless of legacy server `defaultView` values; explicit tab/pivot/view deep links still win. */
+export function defaultLibraryView<T extends TabShape>(tabs: readonly T[], serverDefault?: string): ContentView {
+  if (tabs.some(tab => tab.id === 'discover')) return 'discover';
+  const offered = serverDefault ? views.find(view => view === serverDefault) : undefined;
+  return offered ?? (tabs[0]?.id === 'discover' ? 'discover' : 'browse');
+}
 export function selectedLibraryTab<T extends TabShape>(tabs: readonly T[], search: LibraryScreenSearch, defaultView: string): T | undefined {
   if (search.unmatched) return tabs.find(tab => tab.shows === 'unmatched');
   const named = search.tab ? tabs.find(tab => tab.id === search.tab && (!search.pivot || tab.pivot === search.pivot)) : undefined;

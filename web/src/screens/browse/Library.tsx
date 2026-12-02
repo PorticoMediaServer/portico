@@ -7,7 +7,7 @@ import type {Library} from '@core/index.ts';
 import {browseNameId} from '@core/presentation/browse-toolbar.ts';
 import {filterValueName, namedFilterFields} from '@core/filter-value-names.ts';
 import {appliedFilterParts, browseToolbarModel, type FactPart, type TextEnvironment} from '@portico/client-core/kit-model';
-import {LibraryHeader, LibrarySwitcher, StickyBrowseHeader, BrowseToolbar, type LibraryChoice, type BrowseLabels} from '../../kit/browse';
+import {LibraryHeader, StickyBrowseHeader, BrowseToolbar, type BrowseLabels} from '../../kit/browse';
 import {Tabs} from '../../kit/controls';
 import {AmbientArt} from '../../kit/artwork';
 import {BrowseFrame, type BrowseHeaderProps} from '../../kit/frames';
@@ -30,7 +30,6 @@ export type LibraryBindings = Readonly<{
   controller: BrowseController;
   /** The screen's captured context: the title menu's effects, authority and currentness. */
   menuContext: ScreenContext;
-  libraries: readonly LibraryChoice[];
   library: Readonly<{id: string; name: string; kind: string; latestArtwork?: string}>;
   pivot: string;
   tabs: readonly Readonly<{value: string; label: string}>[];
@@ -39,7 +38,6 @@ export type LibraryBindings = Readonly<{
   /** Only an actual per-library choice overrides the confirmed device default. */
   libraryViewOverride?: 'grid' | 'list';
   onAppearanceChange: (change: Partial<Pick<BrowsePresentation, 'view' | 'cardSize'>>) => void;
-  onLibrary: (id: string) => void;
   onLibraries: () => void;
   onPivot?: (pivot: string) => void;
   libraryMenu: ReactNode;
@@ -66,7 +64,7 @@ export type LibraryBindings = Readonly<{
   /** Quiet owner guidance for the ordinary unmatched filter, never a badge or warning. */
   unmatchedHelp?: string;
 }>;
-export type LibraryBrowseBindings = Omit<LibraryBindings, 'libraries' | 'tabs' | 'onLibrary' | 'onLibraries' | 'onPivot' | 'libraryMenu'>;
+export type LibraryBrowseBindings = Omit<LibraryBindings, 'tabs' | 'onLibraries' | 'onPivot' | 'libraryMenu'>;
 const noSelectionSubscribe = () => () => {};
 const kindShape = (kind: string): 'square' | 'poster' => ['music', 'audiobook'].includes(kind) ? 'square' : 'poster';
 const noSelectionSnapshot = () => undefined;
@@ -91,14 +89,14 @@ function LoadedLibraryScreen(bindings: LibraryBindings) {
   const {controller} = bindings;
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const header = useLibraryHeader(bindings);
-  // A failed browse answer keeps the library the viewer is already in: its name, switcher
-  // and tabs are known facts, and losing them would move the viewer out of context.
+  // A failed browse answer keeps the library the viewer is already in: its name and tabs
+  // are known facts, and losing them would move the viewer out of context.
   if (state.phase === 'error') return <BrowseFrame header={header} state={{icon: 'i-warn', tone: 'warning', title: t('next.states.pageFailed'), body: t('next.states.pageFailedBody'), primaryAction: {id: 'retry', label: t('next.states.tryAgain'), onPress: controller.retry}}}/>;
   if (state.phase !== 'ready' || !state.capabilities || !state.sort) return <BrowseFrame header={header} grid state={{kind: 'loading'}}/>;
   return <LibraryBrowse {...bindings} header={header} help={bindings.unmatchedHelp && state.predicates.some(node => 'field' in node && node.field === 'match' && node.operator === 'equals' && node.value === 'unmatched')
     ? <p className={styles.unmatchedHelp}>{bindings.unmatchedHelp}</p> : undefined}/>;
 }
-type LibraryHeaderInputs = Pick<LibraryBindings, 'library' | 'libraries' | 'pivot' | 'tabs' | 'onPivot' | 'onLibrary' | 'onLibraries' | 'libraryMenu' | 'appearance' | 'preferences' | 'libraryViewOverride' | 'artwork'> & Readonly<{
+type LibraryHeaderInputs = Pick<LibraryBindings, 'library' | 'pivot' | 'tabs' | 'onPivot' | 'onLibraries' | 'libraryMenu' | 'appearance' | 'preferences' | 'libraryViewOverride' | 'artwork'> & Readonly<{
   /** A surface's own drawn wash, in place of the single latest-artwork ambient. */
   wash?: ReactNode;
   /** The drawn count line under the library name; absent draws none. */
@@ -106,13 +104,12 @@ type LibraryHeaderInputs = Pick<LibraryBindings, 'library' | 'libraries' | 'pivo
   /** A drawn header action before the ⋯ (Music Discover's Shuffle all); wide headers only, as phone-web 6 and phone-app draw none. */
   action?: ReactNode;
 }>;
-/** A library's header regions for `BrowseFrame`: its name is the switcher, ‹ Libraries on a phone, ⋯, the tabs, the counts and
+/** A library's header regions for `BrowseFrame`: its title, ‹ Libraries on a phone, ⋯, the tabs, the counts and
  *  its wash. One place builds them; `LibraryIdentity` draws the same header for the library pages not yet on the frame. */
-export function useLibraryHeader({library, libraries, pivot, tabs, onPivot, onLibrary, onLibraries, libraryMenu, appearance: base, preferences, libraryViewOverride, artwork, wash, counts, action}: LibraryHeaderInputs): BrowseHeaderProps {
+export function useLibraryHeader({library, pivot, tabs, onPivot, onLibraries, libraryMenu, appearance: base, preferences, libraryViewOverride, artwork, wash, counts, action}: LibraryHeaderInputs): BrowseHeaderProps {
   const {t} = useI18n() ?? defaultI18n;
   const appearance = browsePresentation(base, preferences, libraryViewOverride);
-  return {title: library.name, back: {label: t('next.browse.libraries'), onPress: onLibraries}, counts, trailing: action, menu: libraryMenu,
-    switcher: <LibrarySwitcher libraries={libraries} value={library.id} onValueChange={onLibrary} compact={useShellWidth() < 600}/>,
+  return {title: library.name, library: true, back: {label: t('next.browse.libraries'), onPress: onLibraries}, counts, trailing: action, menu: libraryMenu,
     tabs: tabs.length && onPivot ? {items: tabs, value: pivot, onValueChange: onPivot} : undefined,
     ambient: appearance.backdrops ? wash ?? (library.latestArtwork ? <AmbientArt source={artwork.ambient(library.latestArtwork, {group: library.id, order: 0})} treatment="library" width="100%" height={560}/> : undefined) : undefined};
 }
@@ -120,8 +117,8 @@ export function useLibraryHeader({library, libraries, pivot, tabs, onPivot, onLi
 export function LibraryIdentity(props: LibraryHeaderInputs) {
   const header = useLibraryHeader(props), compact = useShellWidth() < 600;
   const navigation = header.tabs && <Tabs className={compact ? styles.phoneTabs : styles.headerTabs} value={header.tabs.value} onValueChange={header.tabs.onValueChange} items={header.tabs.items} phone={compact}/>;
-  return compact ? <StickyBrowseHeader name={header.title} switcher={header.switcher} menu={header.menu} onLibraries={props.onLibraries} topInset={0}>{navigation}</StickyBrowseHeader> :
-    <LibraryHeader name={header.title} counts={header.counts} switcher={header.switcher} menu={header.trailing ? <>{header.trailing}{header.menu}</> : header.menu} ambient={header.ambient}>{navigation}</LibraryHeader>;
+  return compact ? <StickyBrowseHeader name={header.title} menu={header.menu} onLibraries={props.onLibraries} topInset={0}>{navigation}</StickyBrowseHeader> :
+    <LibraryHeader name={header.title} counts={header.counts} menu={header.trailing ? <>{header.trailing}{header.menu}</> : header.menu} ambient={header.ambient}>{navigation}</LibraryHeader>;
 }
 export type LibraryBrowseFrameBindings = LibraryBrowseBindings & Readonly<{
   /** The frame's header: the library's (`useLibraryHeader`), or a pushed list's Back, title, intro and Play / Shuffle. */

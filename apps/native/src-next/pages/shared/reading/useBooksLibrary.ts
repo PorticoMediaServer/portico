@@ -14,7 +14,6 @@ import type {NativeShellRuntime} from '../../../shell/runtime';
 import {useReadingActions} from '../read/useReadingActions';
 import type {NativeReadingActionOffer} from '../../../screens/read/reading-actions';
 import {NativeReadingWindow} from '../../../screens/read/reading-window';
-import {isReadingLibraryKind} from '../../../screens/read/platform';
 import {nativePublicationReadsAvailable} from '../../../platform/offline-reading';
 import {askNativeDownload} from '../../../screens/downloads/request';
 import {NativeReadingDownloads, nativeReadingPageOpening, nativeReadingDownloadOffer, type NativeReadingPageOpening, type NativeReadingDownloadOffer, type NativeReadingOfferLifetime} from '../../../screens/read/reading-page-opening';
@@ -129,7 +128,6 @@ export function useBooksLibrary(props: BooksPageProps) {
     if (opening?.isCurrent() && tab === 'discover' && fellBack.current !== opening && discoveryState.phase === 'ready' && !discoveryState.continueItems.length
       && !discoveryState.recent.length && !discoveryState.shortReads.length) {fellBack.current = opening; setTab('browse');}
   }, [tab, discoveryState, opening]);
-  const readingLibraries = context.libraries().filter(value => isReadingLibraryKind(value.kind));
   const openDiscover = (item: ReadingItem) => {void discovery.open(item).catch(runtime.reportError);};
   const openBooks = (item: ReadingItem) => {void books.open(item).catch(runtime.reportError);};
   const offerDiscoverDownload = (item: ReadingItem) => {downloads.offer(() => opening && visibleLife ? nativeReadingDownloadOffer(opening, item, () => {
@@ -152,7 +150,6 @@ export function useBooksLibrary(props: BooksPageProps) {
   const pivots: Readonly<Record<string, string>> = {book: 'books', ebook: 'books', comic: 'titles', magazine: 'titles', newspaper: 'titles'};
   const counts = (summary?.opening === opening ? summary?.value?.counts ?? [] : []).filter(part => pivots[part.kind]).map(part =>
     defaultI18n.t(part.atLeast ? 'lib.countAtLeast' : 'lib.count', {count: part.count, pivot: pivots[part.kind]!}));
-  const openLibrary = (id: string) => {if (id !== libraryId) runtime.onDestination({kind: 'library', libraryId: id});};
   const selectAuthor = gridSelected?.id === 'authors' && opening ? (personId: string) => {
     if (opening.isCurrent()) {setAuthorOpen({opening, personId}); setTab('browse');}
   } : undefined;
@@ -166,7 +163,7 @@ export function useBooksLibrary(props: BooksPageProps) {
     onDownload: offerDownload, onAuthor: selectAuthor,
     startQuery: (gridSelected ?? gridTab).id === 'browse' && currentAuthor ? [authorPredicate(currentAuthor)] : undefined,
   } : undefined;
-  return {name, tab, tabs, selectTab, openLibrary, readingLibraries, grid, periodical,
+  return {name, tab, tabs, selectTab, grid, periodical,
     counts: gridCount && gridCount.libraryId === libraryId && gridCount.opening === opening ? [gridCount.text] : counts,
     waiting: !opening || tab !== 'discover' && !theme.isTV && !capability, showSelection: !gridTab || tab === 'discover',
     discoveryState, booksState, readingActions, booksWindow, openDiscover, openBooks, readingOffer,

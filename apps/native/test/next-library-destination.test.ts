@@ -36,11 +36,23 @@ function page(body: BrowseRequestBody, total = 50000) {
     pageInfo: {start, total, revision: 'catalogue-1', totalIsLowerBound: false, hasMore: start + count < total, nextCursor: ''}, positionIndex: [{key: 'M', index: 48000}]};
 }
 
+test('Library defaults to Discover for every library kind that supports Discover while honoring explicit tabs', () => {
+  const api: LibraryContentApi = {request: async () => {throw new Error('unused');}};
+  for (const kind of ['movie', 'tv', 'anime', 'music', 'audiobook', 'book', 'comic']) {
+    const destination = new NativeLibraryDestination({api, scope, library: {id: `lib-${kind}`, name: kind, kind}, current: () => true});
+    try {assert.equal(destination.getSnapshot().tab.id, 'discover', `${kind} opens on Discover by default`);}
+    finally {destination.dispose();}
+  }
+  const explicit = new NativeLibraryDestination({api, scope, library, tab: {id: 'collections', label: 'library.tab.collections', pivot: 'collections', shows: 'titles'}, current: () => true});
+  try {assert.equal(explicit.getSnapshot().tab.id, 'collections', 'explicit opening tabs still win');}
+  finally {explicit.dispose();}
+});
+
 test('Library refuses another library vocabulary and never falls back by name or list index', async () => {
   let requests = 0;
   const api: LibraryContentApi = {request: async <T>() => {requests++; return {...capabilities, library: {...capabilities.library, id: 'other-library'}} as T;}};
   const destination = new NativeLibraryDestination({api, scope, library, current: () => true});
-  try {await destination.load(); assert.equal(destination.getSnapshot().phase, 'error'); assert.equal(destination.getSnapshot().collection, undefined); assert.equal(requests, 1);}
+  try {await destination.load('browse'); assert.equal(destination.getSnapshot().phase, 'error'); assert.equal(destination.getSnapshot().collection, undefined); assert.equal(requests, 1);}
   finally {destination.dispose();}
 });
 
@@ -115,7 +127,7 @@ async function firstPageRefusals(refusals: number, refusal: {status: number; cod
     return page(body as BrowseRequestBody, 3) as T;
   }};
   const destination = new NativeLibraryDestination({api, scope, library, current: () => true});
-  await destination.load();
+  await destination.load('browse');
   for (let i = 0; i < 20; i++) await tick();
   return {destination, browse: () => browse};
 }

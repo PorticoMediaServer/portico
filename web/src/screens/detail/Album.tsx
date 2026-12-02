@@ -166,7 +166,7 @@ export function AlbumScreen({context, libraryId, albumId, onBack, onArtist, play
     href={onArtist && album.artist.id ? `/library/${encodeURIComponent(libraryId)}?${new URLSearchParams({view: 'artist', entityId: album.artist.id})}` : undefined}
     onOpen={onArtist && album.artist.id ? () => {const artistId = album.artist!.id!; runScreenCommand(context, () => {if (life.current()) onArtist(artistId);});} : undefined}>{album.artist.name}</CoverHeroLink> : null;
   return <><TitleFrame back={onBack ? {label: t('next.states.back'), onPress: () => runScreenCommand(context, () => {if (life.current()) onBack();})} : undefined}
-    cover={{shape: 'square', node: album.posterUrl ? <Artwork source={context.artwork.foreground(album.posterUrl, 760, 1)} alt="" /> : <GeneratedCover title={album.title} author={album.artist?.name} glyph={Array.from(album.title.trim())[0] ?? ''} tint={generatedCoverTint(album.title)}/>}}
+    cover={{shape: 'square', node: <Artwork source={album.posterUrl ? context.artwork.foreground(album.posterUrl, 760, 1) : undefined} alt="" fallback={<GeneratedCover title={album.title} author={album.artist?.name} glyph={Array.from(album.title.trim())[0] ?? ''} tint={generatedCoverTint(album.title)}/>}/>}}
     kicker={{label: t('next.browse.album')}}
     title={album.title} metadata={<><TitleFactsLine lead={artist} parts={metaParts} />{badges.length > 0 && <span className={styles.badges}>{badges.map(badge => {
         const label = typeof badge === 'string' ? badge : formatSignalText(badge, t);

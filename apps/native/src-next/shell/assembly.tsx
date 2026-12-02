@@ -17,6 +17,7 @@ import type {SelectionContext} from '../../../../packages/client-core/src/select
 import {LibraryManagementService} from '../../../../packages/client-core/src/library-management';
 import {homeSpotlightModels} from '../../../../packages/client-core/src/presentation/home-spotlight';
 import {selectionHaptic} from '../platform/haptics';
+import {beginArtworkScreen} from '../platform/ArtworkPipeline';
 import {homeActionDiagnostics} from '../platform/home-action-diagnostics';
 import {nativeScreenServices, NativeScreenFeedbackHost} from '../screens/native-screen-services';
 import {OwnerTag} from '../kit/shell';
@@ -261,11 +262,17 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
   const management = context.account.account.role === 'owner' ? new LibraryManagementService({api: context.api, scope: scopeForServices, queries: viewerQueriesFor(context.api, {serverId: scope.serverId})}) : undefined;
   // owner-dashboard 1a: the glyph beside the avatar (phone) and the rail's activity button (tablet) read the owner's summary.
   const ownerActivity = createNativeOwnerActivity(context, Platform.isTV);
+  let lastArtworkRoute: NativeShellRoute | undefined = context.navigation.getSnapshot().route;
   const cleanups = [context.home.subscribe(onDocument), controller.subscribe(() => {if (capturedMenu?.menu !== controller.getSnapshot().menu) capturedMenu = undefined; publish();}), context.navigation.subscribe(() => {
+    const nextRoute = context.navigation.getSnapshot().route;
+    if (nextRoute !== lastArtworkRoute) {
+      lastArtworkRoute = nextRoute;
+      beginArtworkScreen(nextRoute.kind === 'shell' ? nextRoute.destination.kind : nextRoute.kind);
+    }
     controller.clear();
     if (!currentHome()) homeTopPending = false;
     if (currentHome()) onDocument();
-    publish();
+    else publish();
   }), nativeShellRoutes.subscribe(publish)];
   const releaseOverlayBack = registerBack(() => {
     if (!alive || !context.current()) return false;
@@ -357,6 +364,28 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
           .catch(error => reportDispatchedPlayFailure(error, () => alive && context.current(), reportError))
           .finally(() => {operation.dispose(); operations.delete(signal);});
   };
+  // Cache selection handles per (rowId, active) so Row's per-card element cache keeps a 100% hit rate
+  // across focus moves and scroll ticks instead of allocating a fresh object every render.
+  const selectionHandles = new Map<string, {active: boolean; value: ReturnType<NativeShellRuntime['selection']>}>();
+  const selectionForRow: NativeShellRuntime['selection'] = rowId => {
+    const active = controller.getSnapshot().selection.active;
+    const cached = selectionHandles.get(rowId);
+    if (cached && cached.active === active) return cached.value;
+    const value: ReturnType<NativeShellRuntime['selection']> = Object.freeze({
+      active,
+      isMenuOpen: id => {const capture = currentMenuCapture(), window = windows.get(rowId);
+        return !!capture && !!window && window.keys.get(id) === capture.menu.key && window.memberWindows.get(id) === capture.menu.windowId;},
+      isSelected: id => {const key = windows.get(rowId)?.keys.get(id); return !!key && controller.selection.isSelected(key);},
+      onToggle: id => {const key = windows.get(rowId)?.keys.get(id); if (key && currentHome()) controller.toggle(windows.get(rowId)!.memberWindows.get(id)!, key);},
+      onEnter: id => {
+        const key = windows.get(rowId)?.keys.get(id); if (!key || !currentHome()) return;
+        const before = controller.getSnapshot().selection.active, changed = controller.toggle(windows.get(rowId)!.memberWindows.get(id)!, key);
+        if (changed.ok && !before && controller.getSnapshot().selection.active) void selectionHaptic().catch(reportError);
+      },
+    });
+    selectionHandles.set(rowId, {active, value});
+    return value;
+  };
   return {get account() {
     const remembered = context.rememberedProfile;
     const account = nativeAccountMenu(context.account, openFromAccount, Platform.isTV, nativeMenuRouteAvailable, remembered?.remembered() ? forgetRemembered : undefined);
@@ -425,16 +454,7 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
       seeAll: (destination, title) => open(homeSeeAllRoute(destination, title)), customize: () => open({kind: 'home-customize'}),
       openCollection: collection => open({kind: 'collection', libraryId: collection.collection.libraryId, collectionId: collection.collection.id, title: collection.collection.name}),
     },
-    selection: rowId => ({active: controller.getSnapshot().selection.active,
-      isMenuOpen: id => {const capture = currentMenuCapture(), window = windows.get(rowId);
-        return !!capture && !!window && window.keys.get(id) === capture.menu.key && window.memberWindows.get(id) === capture.menu.windowId;},
-      isSelected: id => {const key = windows.get(rowId)?.keys.get(id); return !!key && controller.selection.isSelected(key);},
-      onToggle: id => {const key = windows.get(rowId)?.keys.get(id); if (key && currentHome()) controller.toggle(windows.get(rowId)!.memberWindows.get(id)!, key);},
-      onEnter: id => {
-        const key = windows.get(rowId)?.keys.get(id); if (!key || !currentHome()) return;
-        const before = controller.getSnapshot().selection.active, changed = controller.toggle(windows.get(rowId)!.memberWindows.get(id)!, key);
-        if (changed.ok && !before && controller.getSnapshot().selection.active) void selectionHaptic().catch(reportError);
-      }}),
+    selection: selectionForRow,
     setHomeWindow: (row, order, first, last, visible, physicalIds, retainedIds, visibleIds) => {
       const before = windows.get(row.id);
       if ((!visible && !retainedIds?.length) || !currentHome()) {
@@ -507,7 +527,7 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
     mixes,
     musicDiscover: musicNavigation.open,
     onArtworkError: error => reportError(error, 'artwork-error'),
-    dispose: () => {if (!alive) return; alive = false; offDropped(); capturedMenu = undefined; listeningPlaylist?.dispose(); listeningQueuePolicy?.dispose(); listeningSongDetail?.dispose(); musicNavigation.dispose(); mixesLife.abort(); mixes.dispose(); routes.dispose(); for (const operation of operations) operation.abort(); operations.clear(); for (const cleanup of cleanups) cleanup(); for (const member of members.values()) member.cleanup(); members.clear(); for (const window of windows.values()) window.cleanup?.(); for (const spotlight of spotlights.values()) spotlight.cleanup(); windows.clear(); spotlights.clear(); controller.dispose(); management?.dispose(); ownerActivity?.dispose(); scroll.clear(); runtime = undefined; listeners.clear();},
+    dispose: () => {if (!alive) return; alive = false; offDropped(); capturedMenu = undefined; selectionHandles.clear(); listeningPlaylist?.dispose(); listeningQueuePolicy?.dispose(); listeningSongDetail?.dispose(); musicNavigation.dispose(); mixesLife.abort(); mixes.dispose(); routes.dispose(); for (const operation of operations) operation.abort(); operations.clear(); for (const cleanup of cleanups) cleanup(); for (const member of members.values()) member.cleanup(); members.clear(); for (const window of windows.values()) window.cleanup?.(); for (const spotlight of spotlights.values()) spotlight.cleanup(); windows.clear(); spotlights.clear(); controller.dispose(); management?.dispose(); ownerActivity?.dispose(); scroll.clear(); runtime = undefined; listeners.clear();},
   };
 }
 

@@ -23,8 +23,9 @@ export function TVShelf<T>({items, getKey, renderItem, itemWidth, itemHeight, ga
 }
 
 /** How far a focused card of this width reaches past its own edge: half its growth, plus the
- * ring's offset and stroke at the focused scale. */
-export function tvShelfBleed(theme: Readonly<{spec: {focus: {scale: {card: {tv: number}}; offsetOuter: {tv: number}; ringWidth: {tv: number}}}}>, itemWidth: number): number {
-  const {scale, offsetOuter, ringWidth} = theme.spec.focus;
-  return Math.ceil(itemWidth * (scale.card.tv - 1) / 2 + (offsetOuter.tv + ringWidth.tv) * scale.card.tv);
+ * ring's offset and stroke and its focus glow tail at the focused scale. */
+export function tvShelfBleed(theme: Readonly<{spec: {focus: {scale: {card: {tv: number}}; offsetOuter: {tv: number}; ringWidth: {tv: number}; glow: {x: number; blur: number; spread: number}}}}>, itemWidth: number): number {
+  const {scale, offsetOuter, ringWidth, glow} = theme.spec.focus, cardScale = scale.card.tv;
+  const reach = Math.max(0, glow.blur * 1.25 + glow.spread) + Math.abs(glow.x);
+  return Math.ceil(itemWidth * (cardScale - 1) / 2 + (offsetOuter.tv + ringWidth.tv + reach) * cardScale);
 }

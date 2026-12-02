@@ -32,7 +32,7 @@ for (const [name, window, expectedPane, expectedPicture] of [
     'react-native-reanimated': {default: {View: 'Animated'}, useSharedValue: (value: unknown) => h.react.useRef({value}).current, useAnimatedStyle: (run: () => unknown) => run(), withTiming: (value: unknown) => value, cancelAnimation() {}},
     '../../../../../packages/player-core/src': {sameFence}, '../../shell/model': {sameAuthority},
     '../../platform/layout/player-presentation': {resolvePlayerPresentation, playerControlsRevealDeadline, playerPostureCrossFadeMs}, '../../platform/platformPosture': {usePlatformPosture: () => posture},
-    '../../kit/useMotion': {useMotion: () => ({reduce: true})}, '../../kit/dock/PlayerMorphBridge': {useInitialPlayerPaint: () => undefined}, '../../kit/focus': {useOptionalFocusRegistry: () => undefined}, '../../kit/useScreenReader': {useScreenReader: () => false},
+    '../../kit/useMotion': {useMotion: () => ({reduce: true})}, '../../kit/dock/PlayerMorphBridge': {useInitialPlayerPaint: () => undefined, usePublishedPlayerMorph: () => undefined}, '../../kit/focus': {useOptionalFocusRegistry: () => undefined}, '../../kit/useScreenReader': {useScreenReader: () => false},
     '../../kit/overlays/TVPanelMotion': {TVPanelTransition: 'Transition', TVPanelSlide: 'Slide', TVPanelScrim: 'Scrim', useTVPanelPresence: () => ({open: false})},
     '../../pages/shared/player/WatchChromePage': {WatchChromePage: 'Chrome'}, '../../shell/watch-picture': {NativeWatchPicture: 'Picture'}, '../../kit/player/HandheldMiniGuide': {NativeHandheldMiniGuide: 'HandheldMiniGuide'},
     './live-guide': {emptyLiveGuide: () => ({}), noLiveGuideSubscription: subscribe}, './tv-presentation': {nativeWatchTVPresentation},

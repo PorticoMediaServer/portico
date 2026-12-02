@@ -85,7 +85,7 @@ async function homeBindings(spotlight: readonly unknown[], libraries: () => read
   const selection = (value: any) => value.kind === 'ebook' || value.kind === 'comic' ? undefined : {kind: value.kind, id: value.id, libraryId: value.libraryId};
   const inactiveOverlay = () => ({dispose() {}});
   const {createNativeShellBindings} = await screenModule(new URL('../src-next/shell/assembly.tsx', import.meta.url), {
-    '../platform/offline-downloads': {}, './selection-display': {},
+    '../platform/offline-downloads': {}, '../platform/ArtworkPipeline': {beginArtworkScreen() {}}, './selection-display': {},
     react, 'react-native': {Platform: {isTV: false}, BackHandler: {addEventListener: () => ({remove() {}})}},
     '../../../../packages/i18n/src': {defaultI18n: {t: (key: string) => key}},
     '../../../../packages/client-core/src/home-selection/index': {homeSelectionContext: selectionContext,

@@ -18,7 +18,7 @@ async function render(width: number, treatment: string, backdrop = true) {
     react: {...React, default: React}, 'react-native': {View: 'View', StyleSheet: {absoluteFillObject: {}, create: (value: any) => value},
       Animated: {View: 'AnimatedView', Value: class {constructor(public value: number) {} stopAnimation() {} setValue(next: number) {this.value = next;}}, timing: () => ({start() {}})}},
     'react-native-reanimated': {default: {View: 'ReanimatedView'}},
-    'react-native-svg': {default: 'Svg', Defs: 'Defs', LinearGradient: 'LinearGradient', RadialGradient: 'RadialGradient', Rect: 'Rect', Stop: 'Stop'},
+    'react-native-svg': {default: 'Svg', Defs: 'Defs', LinearGradient: 'LinearGradient', Mask: 'Mask', RadialGradient: 'RadialGradient', Rect: 'Rect', Stop: 'Stop'},
     '../theme': {useTheme: () => theme}, '../useMotion': {useReducedMotion: () => false}, '../dev-observation': {useNativeObservation() {}},
     '../../platform/ArtworkAlphaMask': {ArtworkAlphaMask: 'ArtworkAlphaMask'}, './Artwork': {Artwork: 'Artwork'},
     './model': {artworkArrivalDuration: () => 180},

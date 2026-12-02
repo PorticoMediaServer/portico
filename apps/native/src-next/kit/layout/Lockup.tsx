@@ -69,5 +69,5 @@ export function Lockup({title, long = false, lines, size, lineRatio, tracking = 
       if (split || (shown.length > pageTitleLines && current > floor)) setFit({key, size: next});
     } : undefined}
     textBreakStrategy="balanced" android_hyphenationFrequency="none"
-    style={[nativeType(type, theme.textScale), {color: theme.colors.text, flexShrink: 1, includeFontPadding: false, textShadowColor: `${theme.colors.ink}80`, textShadowOffset: {width: 0, height: 2}, textShadowRadius: 30}, style, scaled, giveBack ? {marginTop: giveBack, marginBottom: giveBack + (StyleSheet.flatten(style)?.marginBottom as number ?? 0)} : undefined]}>{title}</Text>;
+    style={[nativeType(type, theme.textScale), {color: theme.colors.text, flexShrink: 1, includeFontPadding: false, textShadowColor: `${theme.colors.ink}B3`, textShadowOffset: {width: 0, height: 2}, textShadowRadius: 22}, style, scaled, giveBack ? {marginTop: giveBack, marginBottom: giveBack + (StyleSheet.flatten(style)?.marginBottom as number ?? 0)} : undefined]}>{title}</Text>;
 }

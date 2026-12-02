@@ -88,7 +88,7 @@ export const Focusable = forwardRef<View, FocusableProps>(function Focusable({
   // The ring is derived from native focus alone: every native focus and blur is recorded, and the ring shows only
   // while native focus is here, on a live (interactive, uncovered) control. It can never show where focus is not.
   // R1, TV: only the top layer draws a ring (`useInTopLayer`); a control left focused under an open sheet draws none.
-  const topLayer = useInTopLayer(), focused = nativeFocused && !inert && (!isTV || topLayer);
+  const topLayer = useInTopLayer(isTV), focused = nativeFocused && !inert && (!isTV || topLayer);
   const [hovered, setHovered] = useState(false);
   const scale = useSharedValue(1);
   const halo = useSharedValue(0);

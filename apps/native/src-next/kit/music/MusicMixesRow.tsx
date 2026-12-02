@@ -11,6 +11,7 @@ import {MenuRow, SidePanel} from '../overlays';
 import type {NativeMusicMixRow, NativeMusicMixesCaller, NativeMusicMixesPort} from '../../screens/destinations/music/mixes';
 import {mixSaveOnServer} from '../../../../../packages/client-core/src/music-mixes-controller';
 import {TVRow} from '../layout/TVRow';
+import {tvRowRailClip} from '../layout/model';
 
 const t = defaultI18n.t;
 /** music-plus 15: three covers fanned at the top right, each a little smaller than the card's
@@ -103,19 +104,23 @@ export function MusicMixesRow({port, artwork, reportError, title = t('music.mixe
       .finally(() => {if (opening.caller.lifetime.isCurrent()) setBusy(false);});
   };
   // W-17: the tiles are disabled until the route's caller is captured and whenever the row is not active.
-  const cards = <TVRow><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{paddingHorizontal: marginHorizontal ?? (theme.isTV ? 96 : 16), paddingVertical: theme.isTV ? 16 : 0}}>
+  const leading = marginHorizontal ?? (theme.isTV ? theme.gutter : 16);
+  const trailing = marginHorizontal ?? (theme.isTV ? theme.layout?.gutter?.tvRight ?? 96 : 16);
+  const {clipLeft, trackLeading} = tvRowRailClip(theme.isTV, leading, theme.layout?.gutter?.tv ?? theme.gutter);
+  const cards = <TVRow><ScrollView horizontal showsHorizontalScrollIndicator={false} style={clipLeft ? {marginLeft: clipLeft, overflow: 'hidden'} : undefined}
+    contentContainerStyle={{paddingLeft: trackLeading, paddingRight: trailing, paddingVertical: theme.isTV ? 16 : 0}}>
     {snapshot.rows.map(row => <MusicMixTile key={row.id} row={row} artwork={artwork} width={theme.isTV ? 200 : theme.platform === 'tablet' ? 210 : 186}
       disabled={!active || !caller} onFocus={() => onCardFocus?.(`music-mix:${row.id}`)} onPlay={() => play(row)}
       onMenu={ref => {if (caller?.lifetime.isCurrent()) setMenu({row, caller, ref, scope: focus?.id ?? focusScope});}}/>)}
   </ScrollView></TVRow>;
   const headingButton = onOpen && <Focusable disabled={!active} focusId="music-mixes-open" testID="music-mixes-open" accessibilityRole="button" accessibilityLabel={title} onPress={onOpen}
-    style={{marginHorizontal: marginHorizontal ?? (theme.isTV ? 96 : 16), marginBottom: 12, flexDirection: 'row', alignItems: 'baseline', gap: 16}}>
+    style={{marginLeft: leading, marginRight: trailing, marginBottom: 12, flexDirection: 'row', alignItems: 'baseline', gap: 16}}>
     <Text style={[heading, {color: theme.colors.text}]}>{title}</Text>
     <Text style={[sub, {color: theme.colors.textTertiary}]}>{t('music.mixesFromListening')}</Text>
   </Focusable>;
   return <View onLayout={onLayout} testID="music-mixes-row" style={{marginTop: theme.isTV ? 44 : theme.layoutMode === 'phone' ? 28 : 26}}>
     {onOpen ? focus ? <FocusRegion id={`${focus.id}.more`} enabled={active} entry="music-mixes-open" order={['music-mixes-open']}
-      edges={{up: focus.up, down: focus.id, left: focus.left}}>{headingButton}</FocusRegion> : headingButton : <View style={{marginHorizontal: theme.isTV ? 96 : 16, marginBottom: 12, flexDirection: 'row', alignItems: 'baseline', gap: 16}}>
+      edges={{up: focus.up, down: focus.id, left: focus.left}}>{headingButton}</FocusRegion> : headingButton : <View style={{marginLeft: leading, marginRight: trailing, marginBottom: 12, flexDirection: 'row', alignItems: 'baseline', gap: 16}}>
       <Text style={[heading, {color: theme.colors.text}]}>{title}</Text>
       <Text style={[sub, {color: theme.colors.textTertiary}]}>{t('music.mixesFromListening')}</Text>
     </View>}

@@ -362,10 +362,10 @@ test('the real rail declares current-page entry and semantic Right return; nativ
     'react-native-svg': {default: 'Svg', Defs: 'Defs', LinearGradient: 'Gradient', Rect: 'Rect', Stop: 'Stop', Path: 'Path'},
     'react-native-reanimated': {default: {View: 'AnimatedView', Text: 'AnimatedText'}, useAnimatedStyle: (fn: () => unknown) => fn(), useSharedValue: (value: number) => ({value}), withTiming: (value: unknown) => value, withDelay: (_delay: unknown, value: unknown) => value},
     '../../../../packages/i18n/src': {defaultI18n}, '../kit/controls': {Focusable: 'Focusable'},
-    '../kit/focus': {...layerStack, ...pageModal, CoveredLayer: 'CoveredLayer', CoveredSignal: ({children}: any) => children, FocusRegion: 'FocusRegion', useFocusRegistry: () => registry, focusTestID: (await import('../src-next/kit/focus/registry')).focusTestID}, './tv-focus': focusModel,
+    '../kit/focus': {...layerStack, ...pageModal, CoveredLayer: 'CoveredLayer', CoveredSignal: ({children}: any) => children, FocusRegion: 'FocusRegion', FocusWithin: 'FocusWithin', useFocusRegistry: () => registry, focusTestID: (await import('../src-next/kit/focus/registry')).focusTestID}, './tv-focus': focusModel,
     '../kit/artwork': {ProfileFace: 'ProfileFace'}, '../kit/Icon': {Icon: 'Icon'}, '../kit/shell/brand': {headerWordmark}, '../kit/shell/BrandSymbol': {BrandSymbol: 'BrandSymbol'}, '../kit/theme': {useTheme: () => theme},
     '../kit/useMotion': {useMotion: () => ({transforms: false, timing: () => ({duration: 0})})}, './model': shellModel,
-    '../kit/layout/ListEdgeFade': {ListEdgeFade: 'ListEdgeFade', useListEdges: () => ({edges: {top: false, bottom: false}, scroll: {}}), useWholeItems: () => ({scroll: {}, container: {}, pad: 0, focus() {}, cut: () => false, item: () => ({})})}, './tv-profile-return': await import('../src-next/shell/tv-profile-return.ts'),
+    '../kit/layout/ListEdgeFade': {ListEdgeFade: 'ListEdgeFade', useListEdges: () => ({edges: {top: false, bottom: false}, scroll: {}})}, './tv-profile-return': await import('../src-next/shell/tv-profile-return.ts'),
     });
   const render = () => h.render(() => TVRail({authority, libraries: [], hasLiveTV: false, destination: {kind: 'home'}, profile: {id: 'p', name: 'Actual'},
     onNavigate: (next: unknown) => navigations.push(next), onProfile() {}, profileRef: {current: null}, onExpandedChange: (open: boolean) => changes.push(open),
@@ -428,37 +428,145 @@ test('the real rail declares current-page entry and semantic Right return; nativ
   search.props.onPress(); assert.deepEqual(navigations, [{kind: 'search'}]);
 });
 
-test('the rail pins Search and Home above and Live TV and Saved over Settings; only libraries scroll, fading where they continue', async () => {
+test('the TV rail uses one unified scroll container with Search/Home/Saved at top, Live TV as a library item, and Settings/Profile at bottom', async () => {
   const {hooks} = await import('./helpers/screen-harness.mjs');
   const {motionRules} = await import('../../../packages/design/src/index');
   const {defaultI18n} = await import('../../../packages/i18n/src');
   const h = hooks(), registry = createFocusRegistry(), theme = createTheme({isTV: true, width: 1920}), ids = focusModel.tvFocusIds(authority);
   let edges = {top: false, bottom: true};
-  const {TVRail} = await screenModule(new URL('../src-next/shell/TVRail.tsx', import.meta.url), {
+  const {TVRail, tvRailSections} = await screenModule(new URL('../src-next/shell/TVRail.tsx', import.meta.url), {
     react: h.react, '@portico/design': {motionRules}, 'react-native': {Image: 'Image', Platform: {OS: 'android'}, ScrollView: 'ScrollView', Text: 'Text', View: 'View', findNodeHandle: () => null},
     'react-native-svg': {default: 'Svg', Path: 'Path'}, '../kit/shell/BrandSymbol': {BrandSymbol: 'BrandSymbol'},
     'react-native-reanimated': {default: {View: 'AnimatedView', Text: 'AnimatedText'}, useAnimatedStyle: (fn: () => unknown) => fn(), useSharedValue: (value: number) => ({value}), withTiming: (value: unknown) => value, withDelay: (_delay: unknown, value: unknown) => value},
     '../../../../packages/i18n/src': {defaultI18n}, '../kit/controls': {Focusable: 'Focusable'},
-    '../kit/focus': {FocusRegion: 'FocusRegion', useFocusRegistry: () => registry, focusTestID: (await import('../src-next/kit/focus/registry')).focusTestID}, './tv-focus': focusModel,
+    '../kit/focus': {FocusRegion: 'FocusRegion', FocusWithin: 'FocusWithin', useFocusRegistry: () => registry, focusTestID: (await import('../src-next/kit/focus/registry')).focusTestID}, './tv-focus': focusModel,
     '../kit/artwork': {ProfileFace: 'ProfileFace'}, '../kit/Icon': {Icon: 'Icon'}, '../kit/shell/brand': {headerWordmark}, '../kit/theme': {useTheme: () => theme},
     '../kit/useMotion': {useMotion: () => ({transforms: false, timing: () => ({duration: 0})})}, './model': shellModel,
-    '../kit/layout/ListEdgeFade': {ListEdgeFade: 'ListEdgeFade', useListEdges: () => ({edges, scroll: {}}), useWholeItems: () => ({scroll: {}, container: {}, pad: 0, focus() {}, cut: () => false, item: () => ({})})}, './tv-profile-return': await import('../src-next/shell/tv-profile-return.ts'),
-    });
-  const libraries = Array.from({length: 10}, (_, index) => ({id: `lib${index}`, name: `Library ${index}`, kind: 'movies'}));
-  const render = (live: boolean) => nodes(h.render(() => TVRail({authority, libraries, hasLiveTV: live, destination: {kind: 'home'}, profile: {id: 'p', name: 'Actual'},
+    '../kit/layout/ListEdgeFade': {ListEdgeFade: 'ListEdgeFade', useListEdges: () => ({edges, scroll: {}})}, './tv-profile-return': await import('../src-next/shell/tv-profile-return.ts'),
+  });
+  const libraries = Array.from({length: 15}, (_, index) => ({id: `lib${index}`, name: `Library ${index}`, kind: index % 2 === 0 ? 'movie' : 'tv'}));
+  const render = (live: boolean, libs = libraries, destination: shellModel.ShellDestination = {kind: 'home'}) => nodes(h.render(() => TVRail({authority, libraries: libs, hasLiveTV: live, destination, profile: {id: 'p', name: 'Actual'},
     onNavigate() {}, onProfile() {}, profileRef: {current: null}, onExpandedChange() {}})));
-  const tree = render(true), focusIds = (list: any[]) => list.filter(node => node.type === 'Focusable').map(node => node.props.focusId);
+  const focusIds = (list: any[]) => list.filter(node => node.type === 'Focusable').map(node => node.props.focusId);
   const libraryKeys = libraries.map(library => 'library:' + library.id);
-  const scroller = tree.find(node => node.type === 'ScrollView');
-  assert.deepEqual(focusIds(nodes(scroller)), libraryKeys, 'only the libraries scroll');
-  assert.deepEqual(focusIds(tree), ['search', 'home', ...libraryKeys, 'live', 'saved', 'settings', ids.profile], 'drawn top to bottom in three groups');
-  const at = (focusId: string) => tree.findIndex(node => node.props?.focusId === focusId), list = tree.indexOf(scroller);
-  assert.ok(at('home') < list && at('live') > list + libraryKeys.length && at('saved') > at('live'), 'Search and Home above the list; Live TV and Saved below it');
-  assert.deepEqual(tree.find(node => node.type === 'FocusRegion').props.order, ['search', 'home', ...libraryKeys, 'live', 'saved', 'settings', ids.profile], 'focus order runs top to bottom through all three groups');
-  assert.deepEqual(tree.filter(node => node.type === 'ListEdgeFade').map(node => node.props.edge), ['bottom'], 'at the top of a list that continues: the bottom fades');
+
+  // Pure section model keeps Saved in core and Live TV with libraries.
+  const sectionsWithLive = tvRailSections(libraries, true);
+  assert.deepEqual(sectionsWithLive.core.map((entry: any) => entry.key), ['search', 'home', 'saved']);
+  assert.deepEqual(sectionsWithLive.libraries.map((entry: any) => entry.key), [...libraryKeys, 'live']);
+  const sectionsNoLive = tvRailSections(libraries, false);
+  assert.deepEqual(sectionsNoLive.core.map((entry: any) => entry.key), ['search', 'home', 'saved']);
+  assert.deepEqual(sectionsNoLive.libraries.map((entry: any) => entry.key), libraryKeys);
+
+  // Single unified ScrollView contains all rail items (no separate nested library scroller).
+  const tree = render(true);
+  const scrollers = tree.filter(node => node.type === 'ScrollView');
+  assert.equal(scrollers.length, 1, 'exactly one unified ScrollView for the whole rail');
+  const scroller = scrollers[0];
+  assert.equal(scroller.props.contentContainerStyle.flexGrow, 1, 'content container grows to viewport so Settings/Profile rest at the bottom when space allows');
+  const expectedOrder = ['search', 'home', 'saved', ...libraryKeys, 'live', 'settings', ids.profile];
+  assert.deepEqual(focusIds(nodes(scroller)), expectedOrder, 'all destinations, libraries, Live TV, Settings, and Profile live inside the one unified ScrollView');
+  assert.deepEqual(focusIds(tree), expectedOrder, 'no Focusable rail items live outside the unified ScrollView');
+  assert.deepEqual(tree.find(node => node.type === 'FocusRegion').props.order, expectedOrder, 'FocusRegion order matches visual top-to-bottom order');
+
+  // Verify section grouping inside the unified scroller.
+  const coreGroup = tree.find(node => node.props?.testID === 'tv-rail-core');
+  const librariesGroup = tree.find(node => node.props?.testID === 'tv-rail-libraries');
+  const spacer = tree.find(node => node.props?.testID === 'tv-rail-spacer');
+  const bottomGroup = tree.find(node => node.props?.testID === 'tv-rail-bottom');
+  assert.deepEqual(focusIds(nodes(coreGroup)), ['search', 'home', 'saved'], 'Saved sits with Search and Home at the top, not mixed into libraries');
+  assert.deepEqual(focusIds(nodes(librariesGroup)), [...libraryKeys, 'live'], 'Live TV is rendered alongside libraries as a regular library item');
+  assert.equal(spacer.props.style.flexGrow, 1, 'flexible spacer pushes Settings and Profile to the bottom when un-overflowed');
+  assert.ok(spacer.props.style.minHeight > 0, 'spacer preserves breathing room when overflowing');
+  assert.deepEqual(focusIds(nodes(bottomGroup)), ['settings', ids.profile], 'Settings and Profile sit together at the bottom');
+
+  // Edge fades follow unified ScrollView edges.
+  assert.deepEqual(tree.filter(node => node.type === 'ListEdgeFade').map(node => node.props.edge), ['bottom'], 'at the top of an overflowing rail: bottom fades');
   edges = {top: true, bottom: false};
-  assert.deepEqual(render(true).filter(node => node.type === 'ListEdgeFade').map(node => node.props.edge), ['top'], 'scrolled to its end: the top fades');
-  assert.deepEqual(focusIds(render(false)).slice(-3), ['saved', 'settings', ids.profile], 'without Live TV, Saved sits over Settings');
+  assert.deepEqual(render(true).filter(node => node.type === 'ListEdgeFade').map(node => node.props.edge), ['top'], 'scrolled to the bottom of an overflowing rail: top fades');
+  edges = {top: false, bottom: false};
+  assert.deepEqual(render(true).filter(node => node.type === 'ListEdgeFade'), [], 'when everything fits on screen (e.g. 3-5 libraries): no fades');
+
+  // Omitting Live TV when the server does not have it, and handling empty libraries cleanly.
+  const withoutLive = render(false);
+  assert.deepEqual(focusIds(withoutLive), ['search', 'home', 'saved', ...libraryKeys, 'settings', ids.profile], 'Live TV is omitted when hasLiveTV is false');
+  assert.deepEqual(focusIds(nodes(withoutLive.find(node => node.props?.testID === 'tv-rail-libraries'))), libraryKeys);
+  const onlyLive = render(true, []);
+  assert.deepEqual(focusIds(nodes(onlyLive.find(node => node.props?.testID === 'tv-rail-libraries'))), ['live'], 'Live TV still renders in the libraries section when no other libraries exist');
+  const emptyLibsNoLive = render(false, []);
+  assert.equal(emptyLibsNoLive.find(node => node.props?.testID === 'tv-rail-libraries'), undefined, 'empty libraries section is omitted when neither libraries nor Live TV exist');
+  assert.deepEqual(focusIds(emptyLibsNoLive), ['search', 'home', 'saved', 'settings', ids.profile]);
+
+  // Active indicator bar and FocusRegion entry work for Saved, Live TV, Libraries, and Settings.
+  for (const [dest, expectedEntry] of [
+    [{kind: 'saved'}, 'saved'],
+    [{kind: 'live'}, 'live'],
+    [{kind: 'library', libraryId: 'lib12'}, 'library:lib12'],
+    [{kind: 'settings'}, 'settings'],
+  ] as const) {
+    const activeTree = render(true, libraries, dest);
+    assert.equal(activeTree.find(node => node.type === 'FocusRegion').props.entry, expectedEntry);
+    const activeItem = activeTree.find(node => node.type === 'Focusable' && node.props.focusId === expectedEntry);
+    assert.equal(activeItem.props.accessibilityState.selected, true, `${expectedEntry} marks selected`);
+    const renderChild = Array.isArray(activeItem.props.children) ? activeItem.props.children[0] : activeItem.props.children;
+    const renderedChildren = nodes(renderChild({focused: false}));
+    assert.ok(renderedChildren.some(node => node.type === 'View' && node.props?.style?.left === -16 && node.props?.style?.width === 4),
+      `${expectedEntry} renders the active accent bar`);
+  }
+});
+
+test('the unified TV rail smoothly scrolls focused items into view when overflowing and is a no-op when everything fits', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const {hooks} = await import('./helpers/screen-harness.mjs');
+  const {motionRules} = await import('../../../packages/design/src/index');
+  const {defaultI18n} = await import('../../../packages/i18n/src');
+  const h = hooks(), registry = createFocusRegistry(), theme = createTheme({isTV: true, width: 1920});
+  const {TVRail, tvRailRevealOffset} = await screenModule(new URL('../src-next/shell/TVRail.tsx', import.meta.url), {
+    react: h.react, '@portico/design': {motionRules}, 'react-native': {Image: 'Image', Platform: {OS: 'ios'}, ScrollView: 'ScrollView', Text: 'Text', View: 'View', findNodeHandle: () => null},
+    'react-native-svg': {default: 'Svg', Path: 'Path'}, '../kit/shell/BrandSymbol': {BrandSymbol: 'BrandSymbol'},
+    'react-native-reanimated': {default: {View: 'AnimatedView', Text: 'AnimatedText'}, useAnimatedStyle: (fn: () => unknown) => fn(), useSharedValue: (value: number) => ({value}), withTiming: (value: unknown) => value, withDelay: (_delay: unknown, value: unknown) => value},
+    '../../../../packages/i18n/src': {defaultI18n}, '../kit/controls': {Focusable: 'Focusable'},
+    '../kit/focus': {FocusRegion: 'FocusRegion', FocusWithin: 'FocusWithin', useFocusRegistry: () => registry, focusTestID: (await import('../src-next/kit/focus/registry')).focusTestID}, './tv-focus': focusModel,
+    '../kit/artwork': {ProfileFace: 'ProfileFace'}, '../kit/Icon': {Icon: 'Icon'}, '../kit/shell/brand': {headerWordmark}, '../kit/theme': {useTheme: () => theme},
+    '../kit/useMotion': {useMotion: () => ({transforms: false, reduce: false, timing: () => ({duration: 0})})}, './model': shellModel,
+    '../kit/layout/ListEdgeFade': {ListEdgeFade: 'ListEdgeFade', useListEdges: () => ({edges: {top: false, bottom: true}, scroll: {}})}, './tv-profile-return': await import('../src-next/shell/tv-profile-return.ts'),
+  });
+
+  // Pure reveal-offset checks: non-overflowing rail never scrolls; overflowing rail clears top/bottom fades and clamps cleanly.
+  assert.equal(tvRailRevealOffset({y: 600, height: 76, offset: 0, viewport: 898, contentHeight: 898, clear: 64}), undefined, 'no scroll when content fits viewport');
+  assert.equal(tvRailRevealOffset({y: 16, height: 64, offset: 0, viewport: 898, contentHeight: 1576, clear: 64}), undefined, 'top item already visible at offset 0');
+  assert.equal(tvRailRevealOffset({y: 16, height: 64, offset: 240, viewport: 898, contentHeight: 1576, clear: 64}), 0, 'focusing Search scrolls cleanly back to top');
+  assert.equal(tvRailRevealOffset({y: 950, height: 64, offset: 0, viewport: 898, contentHeight: 1576, clear: 64}), 180, 'focusing a lower library reveals it clear of the bottom fade');
+  assert.equal(tvRailRevealOffset({y: 1480, height: 76, offset: 500, viewport: 898, contentHeight: 1576, clear: 64}), 678, 'focusing Profile clamps at max scroll offset');
+  assert.equal(tvRailRevealOffset({y: 500, height: 64, offset: 200, viewport: 898, contentHeight: 1576, clear: 64}), undefined, 'item already clear of both fades does not scroll');
+
+  // Live ScrollView + FocusWithin integration on a 15-library rail.
+  const libraries = Array.from({length: 15}, (_, index) => ({id: `lib${index}`, name: `Library ${index}`, kind: 'movie'}));
+  const tree = nodes(h.render(() => TVRail({authority, libraries, hasLiveTV: true, destination: {kind: 'home'}, profile: {id: 'p', name: 'Actual'},
+    onNavigate() {}, onProfile() {}, profileRef: {current: null}, onExpandedChange() {}})));
+  const scroller = tree.find(node => node.type === 'ScrollView');
+  const within = tree.find(node => node.type === 'FocusWithin');
+  const contentView = Array.isArray(within.props.children) ? within.props.children[0] : within.props.children;
+  const scrollCalls: unknown[] = [];
+  scroller.props.ref.current = {scrollTo: (args: unknown) => scrollCalls.push(args)};
+  contentView.props.ref.current = {};
+  scroller.props.onLayout({nativeEvent: {layout: {height: 898}}});
+  scroller.props.onContentSizeChange(384, 1576);
+  scroller.props.onScroll({nativeEvent: {contentOffset: {y: 0}, contentSize: {height: 1576}, layoutMeasurement: {height: 898}}});
+
+  const makeHost = (innerY: number, height: number) => ({
+    measureLayout(_target: unknown, onSuccess: (x: number, y: number, w: number, h: number) => void) {onSuccess(0, innerY, 320, height);},
+  });
+  within.props.onChange(true, makeHost(934, 64));
+  t.mock.timers.tick(120);
+  assert.deepEqual(scrollCalls, [{y: 180, animated: true}], 'FocusWithin scrolls focused lower library clear of bottom edge fade');
+
+  // Closing the rail cancels any pending scroll timer.
+  const region = tree.find(node => node.type === 'FocusRegion');
+  within.props.onChange(true, makeHost(1464, 76));
+  region.props.onFocusChange(false);
+  t.mock.timers.tick(200);
+  assert.equal(scrollCalls.length, 1, 'blurring the rail cancels pending scroll-into-view');
 });
 
 test('Apple TV: focus coming back to Profile and server after its menu stays there; an entry by position still goes to the page item', async () => {
@@ -475,10 +583,10 @@ test('Apple TV: focus coming back to Profile and server after its menu stays the
       'react-native-svg': {default: 'Svg', Path: 'Path'}, '../kit/shell/BrandSymbol': {BrandSymbol: 'BrandSymbol'},
       'react-native-reanimated': {default: {View: 'AnimatedView', Text: 'AnimatedText'}, useAnimatedStyle: (fn: () => unknown) => fn(), useSharedValue: (value: number) => ({value}), withTiming: (value: unknown) => value, withDelay: (_delay: unknown, value: unknown) => value},
       '../../../../packages/i18n/src': {defaultI18n}, '../kit/controls': {Focusable: 'Focusable'},
-      '../kit/focus': {FocusRegion: 'FocusRegion', useFocusRegistry: () => registry, focusTestID: (await import('../src-next/kit/focus/registry')).focusTestID}, './tv-focus': focusModel,
+      '../kit/focus': {FocusRegion: 'FocusRegion', FocusWithin: 'FocusWithin', useFocusRegistry: () => registry, focusTestID: (await import('../src-next/kit/focus/registry')).focusTestID}, './tv-focus': focusModel,
       '../kit/artwork': {ProfileFace: 'ProfileFace'}, '../kit/Icon': {Icon: 'Icon'}, '../kit/shell/brand': {headerWordmark}, '../kit/theme': {useTheme: () => theme},
       '../kit/useMotion': {useMotion: () => ({transforms: false, timing: () => ({duration: 0})})}, './model': shellModel,
-      '../kit/layout/ListEdgeFade': {ListEdgeFade: 'ListEdgeFade', useListEdges: () => ({edges: {top: false, bottom: false}, scroll: {}}), useWholeItems: () => ({scroll: {}, container: {}, pad: 0, focus() {}, cut: () => false, item: () => ({})})},
+      '../kit/layout/ListEdgeFade': {ListEdgeFade: 'ListEdgeFade', useListEdges: () => ({edges: {top: false, bottom: false}, scroll: {}})},
       './tv-profile-return': returns,
     });
     let menus = 0;

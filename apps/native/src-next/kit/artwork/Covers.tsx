@@ -26,8 +26,7 @@ export function CoverFan({covers, shape, variant = 'library', spine = false, wid
       borderRadius: 5 * scale, backgroundColor: theme.colors.raised,
       shadowColor: theme.colors.shadow, shadowOpacity: 0.85, shadowOffset: {width: 0, height: 12 * scale}, shadowRadius: 11 * scale}}>
       <View style={[StyleSheet.absoluteFillObject, {borderRadius: 5 * scale, overflow: 'hidden'}]}>
-        <Artwork source={samples[index]} visible={visible} fallback={renderFallback?.(index)} imageOverlay={spine ? <BookSpine/> : undefined}/>
-        <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, {borderWidth: 1, borderColor: theme.colors.text, opacity: 0.16, borderRadius: 5 * scale}]}/>
+        <Artwork source={samples[index]} width={cw} height={ch} style={StyleSheet.absoluteFillObject} visible={visible} fallback={renderFallback?.(index)} imageOverlay={spine ? <BookSpine/> : undefined}/>
       </View>
     </View>)}
   </View>;
@@ -41,7 +40,7 @@ export function CoverMosaic({covers, shape, width = 120, height = width / coverA
   return <View accessible={Boolean(alt)} accessibilityRole={alt ? 'image' : undefined} accessibilityLabel={alt} style={[{width, height, backgroundColor: colors.raised, overflow: 'hidden'}, style]}>
     {Array.from({length: count}, (_, index) => <View key={index} style={{position: 'absolute', width: width / columns, height: height / rows,
       left: index % columns * width / columns, top: Math.floor(index / columns) * height / rows}}>
-      <Artwork source={samples[index]} visible={visible} fallback={renderFallback?.(index)}/>
+      <Artwork source={samples[index]} width={width / columns} height={height / rows} style={StyleSheet.absoluteFillObject} visible={visible} fallback={renderFallback?.(index)}/>
     </View>)}
   </View>;
 }

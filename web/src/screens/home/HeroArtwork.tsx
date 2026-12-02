@@ -1,0 +1,49 @@
+import {Artwork, AmbientArt, GeneratedArt} from '../../kit/artwork';
+import type {LayoutPlatform} from '../../kit/layout';
+import type {ShellArtwork} from '../../shell/artwork';
+import type {ScreenAppearance} from '../browse/appearance';
+import {heroArtworkTreatment} from './model';
+import styles from './home.module.css';
+
+export type HeroArtworkSlide = Readonly<{
+  title: string;
+  artwork: Readonly<{backdropUrl?: string; posterUrl?: string; logoUrl?: string}>;
+  /** Square covers (music albums, audiobooks) keep a 1:1 side cover when no wide backdrop exists. */
+  coverShape?: 'poster' | 'square';
+}>;
+export type HeroArtworkContext = Readonly<{index: number; visible: boolean; onReady?: () => void; onError?: () => void}>;
+
+/**
+ * The drawn hero uses only the artwork the entry actually has: a backdrop, a poster/cover only
+ * (mock.html#extras poster treatment) or no artwork (the generated title letter).
+ */
+export function HomeHeroArtwork({slide, context, platform, artwork, appearance, heroPixels, variant = 'hero', group = 'home-hero'}: {
+  slide: HeroArtworkSlide;
+  context: HeroArtworkContext;
+  platform: LayoutPlatform;
+  artwork: ShellArtwork;
+  appearance?: Pick<ScreenAppearance, 'showBackdrops'>;
+  heroPixels: number;
+  variant?: 'hero' | 'panel';
+  group?: string;
+}) {
+  const backdrop = slide.artwork.backdropUrl, poster = slide.artwork.posterUrl;
+  const treatment = heroArtworkTreatment(slide.artwork, appearance?.showBackdrops !== false, variant);
+  const dpr = globalThis.devicePixelRatio ?? 1;
+  // No artwork: the hero is transparent over the window's standard backdrop.
+  if (treatment === 'colour') return null;
+  // No backdrop: the generated art fades into the page at its foot, as every art edge does (no hard band above the rows).
+  if (treatment === 'generated') return <GeneratedArt className={styles.heroGenerated} glyph={Array.from(slide.title.trim())[0] ?? ''}/>;
+  if (treatment === 'poster') {
+    const ratio = slide.coverShape === 'square' ? 1 : 2 / 3;
+    return <div className={styles.heroPoster}>
+      <span className={styles.heroPosterWash}><Artwork source={artwork.foreground(poster, heroPixels, ratio, {group: `${group}-poster`, order: context.index, priority: 'high'})} alt="" visible={context.visible} onReady={context.onReady} onError={context.onError}/></span>
+      <span className={styles.heroPosterShade}/>
+      <span className={styles.heroPosterArt} data-shape={slide.coverShape === 'square' ? 'square' : undefined}><Artwork source={artwork.foreground(poster, 740 * dpr, ratio, {group: `${group}-poster-art`, order: context.index, priority: 'high', large: true})} alt="" visible={context.visible}/></span>
+    </div>;
+  }
+  if (treatment === 'panel') return <span className={styles.heroPanelBackdrop}><Artwork source={artwork.foreground(backdrop, heroPixels, 16 / 9, {group: `${group}-panel`, order: context.index})} alt="" visible={context.visible} onReady={context.onReady} onError={context.onError}/></span>;
+  return <AmbientArt source={artwork.ambient(backdrop, {group, order: context.index, priority: 'high'})}
+    foreground={artwork.foreground(backdrop, heroPixels, 16 / 9, {group, order: context.index, priority: 'high', large: true})}
+    treatment={platform === 'desktop' ? 'hero' : 'phone'} visible={context.visible} onReady={context.onReady} onError={context.onError} />;
+}

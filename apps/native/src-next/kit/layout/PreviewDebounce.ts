@@ -4,11 +4,12 @@ import {createPreviewDebounce} from './model';
 function usePreviewValue<T>(entry: T | undefined, repeating: boolean, delay: number, initial: T | undefined): T | undefined {
   const [shown, setShown] = useState(initial);
   useEffect(() => {
+    if (entry === undefined) {setShown(undefined); return;}
+    if (shown === entry) return;
     const controller = createPreviewDebounce<T>(setShown, delay);
-    if (entry !== undefined) controller.request(entry, repeating);
-    else setShown(undefined);
+    controller.request(entry, repeating);
     return () => controller.dispose();
-  }, [delay, entry, repeating]);
+  }, [delay, entry, repeating, shown]);
   return entry === undefined ? undefined : shown;
 }
 

@@ -19,7 +19,7 @@ export function DockHost({dock, snapshot, presentation, castView, onAction, bott
   const [expanded, setExpanded] = useState(false), [menu, setMenu] = useState(false);
   const readOccupant=useCallback(():DockRenderOccupant|null=>castView?.isCurrent(castView.occupant.playback.fence)?castView.occupant:currentOccupant(dock,dock.getSnapshot(),presentation),[castView,dock,presentation]);
   const occupant = useMemo(() => castView?.isCurrent(castView.occupant.playback.fence)?castView.occupant:currentOccupant(dock,snapshot,presentation), [castView,dock,snapshot,presentation]);
-  const wanted = visible && (!theme.isTV || occupant?.mode === 'music' || occupant?.mode === 'audiobook') ? occupant : null;
+  const wanted = visible && (!theme.isTV || ((occupant?.mode === 'music' || occupant?.mode === 'audiobook') && !occupant.playback.expanded)) ? occupant : null;
   const presence = useDockPresence(wanted, theme.isTV);
   const reportVideoSlot = useCallback((rect: DockRect, slotCurrent?: () => boolean) => {
     const latest = readOccupant();

@@ -71,6 +71,5 @@ export function GeneratedCover({title, author, tint, fontScale = 12.6, glyph, wi
       </View>
     </> : null}
     <BookSpine/>
-    <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, {borderWidth: 1, borderColor: theme.colors.text, opacity: 0.07}]}/>
   </View>;
 }
