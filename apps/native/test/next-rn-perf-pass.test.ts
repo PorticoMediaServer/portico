@@ -450,3 +450,58 @@ test('Artwork keeps Picture source referentially stable across re-renders and Bo
     assert.match(flatten(spineTree.props.style).experimental_backgroundImage, /^linear-gradient\(to right,/);
   } finally {await spineHost.unmount();}
 });
+
+test('TV LibraryPage keeps per-shelf renderItem stable across hero updates without hooks on LibraryPage', async () => {
+  const minimalReact = {
+    useCallback: <T,>(fn: T) => fn,
+    default: {Fragment: 'Fragment', createElement: (type: unknown, props: object, ...children: unknown[]) => ({type, props: {...props, children}})},
+  };
+  const focusCalls: string[] = [];
+  const rememberCalls: string[] = [];
+  const entryA = {id: 'show-1', libraryId: 'tv-lib', kind: 'show', title: 'Andor'};
+  const entryB = {id: 'show-2', libraryId: 'tv-lib', kind: 'show', title: 'Severance'};
+  let currentPreview: any = entryA;
+  let focusHandler = (item: any) => focusCalls.push(`v1:${item.id}`);
+  let rememberHandler = (rowId: string, focusId: string) => rememberCalls.push(`r1:${rowId}:${focusId}`);
+  const state = {library: {id: 'tv-lib', name: 'TV Shows', kind: 'tv'}, tab: {id: 'discover', shows: 'rows'}, phase: 'ready', discover: {}};
+  const makeView = () => ({
+    state, t: (k: string) => k, active: {visible: true}, tabs: {items: [], value: 'discover', onValueChange: () => {}},
+    rememberShelf: rememberHandler,
+    shelves: [{id: 'popular', title: 'Popular', entries: [entryA, entryB], shape: 'poster', focus: {id: 'row-0', edges: {}},
+      onVisibleRange: () => {}, onLayout: () => {}, onCardFocus: focusHandler}],
+    discoverHero: {preview: {id: currentPreview.id, title: currentPreview.title, entry: currentPreview}, repeating: false, setRepeating: () => {},
+      scroll: {}, setRowsTop: () => {}, setViewportHeight: () => {}, showBackdrops: true},
+  });
+  const {LibraryPage} = await screenModule(new URL('../src-next/pages/tv/library/LibraryPage.tsx', import.meta.url), {
+    react: minimalReact, 'react-native': {View: 'View'}, '@portico/design': {heroSpec: {tvHome: {canvasWidth: 1920, artwork: 900}}},
+    '../../../kit/frames': {BrowseFrame: 'BrowseFrame'}, '../../../kit/frames/BrowseGrid': {BrowseGrid: 'BrowseGrid'},
+    '../../../kit/browse': {BrowseToolbar: 'Toolbar', FilteredEmpty: 'FilteredEmpty'},
+    '../../../kit/browse/LibraryCard': {LibraryCard: 'LibraryCard'}, '../../../kit/browse/LibraryShelf': {LibraryShelf: 'LibraryShelf'},
+    '../../../kit/browse/LibraryFilterFields': {useLibraryFrameFilters: () => ({open: false})},
+    '../../../kit/layout': {AlphabetRail: 'Alphabet', TVFocusHero: 'TVFocusHero', TVFocusHeroBackdrop: 'TVFocusHeroBackdrop',
+      tvFocusHeroSpec: {backdropHeight: 900}, useTVFocusHero: ({focusedEntry}: any) => focusedEntry},
+    '../../../kit/home': {HomeHeroArt: 'HomeHeroArt', HomeHeroFacts: 'HomeHeroFacts', HomeHeroReason: 'HomeHeroReason', HomeRemoteHint: 'HomeRemoteHint'},
+    '../../../kit/states': {StateView: 'StateView'}, '../../../kit/artwork': {Artwork: 'Artwork'}, '../../../kit/overlays': {Banner: 'Banner'},
+    '../../../kit/focus': {FocusItem: 'FocusItem'}, '../../../kit/music/MusicMixesRow': {MusicMixesRow: 'MusicMixesRow'},
+    '../../../screens/home/model': {homeCardText: () => ({title: '', caption: [], detail: []})},
+    '../../shared/library/useLibrary': {useTVLibrary: makeView, useTVLibraryGrid: () => ({}), nativeLibraryEntryKey: (e: any) => e.id},
+  });
+
+  const runtime = {text: {}, artwork: (p: string) => ({uri: p}), ambient: (p: string) => ({uri: p}), onArtworkError: () => {}};
+  const props = {runtime, destination: {}, actions: {}};
+  const frame1 = LibraryPage(props);
+  const shelf1 = nodes(frame1).find(n => n.type === 'LibraryShelf');
+  assert.ok(shelf1);
+
+  currentPreview = entryB;
+  focusHandler = (item: any) => focusCalls.push(`v2:${item.id}`);
+  rememberHandler = (rowId: string, focusId: string) => rememberCalls.push(`r2:${rowId}:${focusId}`);
+  const frame2 = LibraryPage(props);
+  const shelf2 = nodes(frame2).find(n => n.type === 'LibraryShelf');
+  assert.equal(shelf1.props.renderItem, shelf2.props.renderItem, 'shelf renderItem keeps identity across hero preview re-renders');
+
+  const card = shelf2.props.renderItem(entryB, {id: 'c2', focusId: 'f2', onFocus() {}, onBlur() {}}, 180);
+  card.props.onFocus();
+  assert.deepEqual(focusCalls, ['v2:show-2'], 'cached renderItem forwards latest onCardFocus handler');
+  assert.deepEqual(rememberCalls, ['r2:row-0:f2'], 'cached renderItem forwards latest rememberShelf handler');
+});
