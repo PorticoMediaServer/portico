@@ -1,4 +1,4 @@
-import React, {useCallback, useRef} from 'react';
+import React, {useCallback} from 'react';
 import {LibraryMenu, BrowseToolbar, FilteredEmpty} from '../../../kit/browse';
 import {LibraryCard} from '../../../kit/browse/LibraryCard';
 import {LibraryListRow} from '../../../kit/browse/LibraryListRow';
@@ -14,10 +14,23 @@ import {Banner} from '../../../kit/overlays';
 import {StateView} from '../../../kit/states';
 import {useLibrary, useLibraryGrid, nativeLibraryEntryKey, type LibraryProps} from '../../shared/library/useLibrary';
 
+type ShelfRenderItem = React.ComponentProps<typeof LibraryShelf<Parameters<typeof nativeLibraryEntryKey>[0]>>['renderItem'];
+type CachedShelfRenderer = {deps: readonly unknown[]; renderItem: ShelfRenderItem};
+const shelfRenderersByRuntime = new WeakMap<object, Map<string, CachedShelfRenderer>>();
+
+function shelfRendererCache(runtime: object) {
+  let cache = shelfRenderersByRuntime.get(runtime);
+  if (!cache) {
+    cache = new Map();
+    shelfRenderersByRuntime.set(runtime, cache);
+  }
+  return cache;
+}
+
 export function LibraryPage(props: LibraryProps) {
   const {runtime, destination, actions, labels, owner, shelfSelection, mixAnchor} = props;
   const view = useLibrary(props), {state, t} = view;
-  const shelfRenderers = useRef(new Map<string, {deps: readonly unknown[]; renderItem: React.ComponentProps<typeof LibraryShelf<Parameters<typeof nativeLibraryEntryKey>[0]>>['renderItem']}>());
+  const shelfRenderers = shelfRendererCache(runtime);
   const discover = state.tab.shows === 'rows';
   const scroll = useBrowseScroll(runtime, {kind: 'library', libraryId: state.library.id}, discover);
   const anchor = useLibraryMixAnchor(scroll.ref, !!mixAnchor && view.active.visible && view.active.intent !== 'restore');
@@ -40,9 +53,10 @@ export function LibraryPage(props: LibraryProps) {
         {shelfSelection?.render(path => path && <Artwork source={runtime.artwork(path)}/>)}
         {state.discover.error ? <StateView {...runtime.error(state.discover.error, destination.retry, 'library')}/> : null}
         {view.rows.map((row, index) => {
+          const cacheKey = `${state.library.id}:${row.id}`;
           const wide = row.shape === 'landscape';
           const deps = [state.library.kind, wide, runtime, actions, shelfSelection] as const;
-          let cached = shelfRenderers.current.get(row.id);
+          let cached = shelfRenderers.get(cacheKey);
           if (!cached || deps.some((value, at) => !Object.is(value, cached!.deps[at]))) {
             cached = {
               deps,
@@ -52,7 +66,7 @@ export function LibraryPage(props: LibraryProps) {
                   focusId={cell.focusId} onFocus={cell.onFocus} onBlur={cell.onBlur} selected={selected} onSelect={selected?.onEnter} onCaptionLayout={onCaptionLayout}/>;
               },
             };
-            shelfRenderers.current.set(row.id, cached);
+            shelfRenderers.set(cacheKey, cached);
           }
           return <React.Fragment key={row.id}><LibraryShelf key={row.id} title={row.title} items={row.entries}
             shape={row.shape === 'landscape' ? 'wide' : row.shape ?? 'poster'}
