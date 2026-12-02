@@ -215,6 +215,16 @@ func (s *Service) AccountLimit(ctx context.Context, signInID int64) (int, error)
 	return limits.forAccount(device.UserPublicID), err
 }
 
+// AccountLimitForUser is AccountLimit for a caller without a device sign-in (an API key or personal token).
+func (s *Service) AccountLimitForUser(ctx context.Context, userID int64) (int, error) {
+	account, err := s.db.Account(ctx, userID)
+	if err != nil {
+		return 0, err
+	}
+	limits, err := s.Limits(ctx)
+	return limits.forAccount(account.PublicID), err
+}
+
 // awaitReady waits a moment for a new session's stream. A stream that fails ends the session.
 func (s *Service) awaitReady(ctx context.Context, sess *session) (Session, bool, error) {
 	s.mu.Lock()
@@ -503,6 +513,7 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 		}
 		s.mu.Unlock()
 		s.Save(ctx, db.User, id)
+		s.tellEnded(sess)
 		s.streams.Stop(id)
 		return Session{}, err
 	}

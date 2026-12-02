@@ -122,12 +122,14 @@ func (s *Server) stateBatchRoutes() {
 				return StateBatchReply{}, err
 			}
 			for i, n := range at {
+				edits[n].ItemID = again[i].ItemID
 				states[n], refusals[n] = retried[i], retriedRefusals[i]
 			}
 		}
 		if out.Plays, err = s.offlinePlays(r, req.Plays); err != nil {
 			return StateBatchReply{}, err
 		}
+		v := viewer(r)
 		for n, refusal := range refusals {
 			result := &out.Items[positions[n]]
 			switch {
@@ -139,6 +141,9 @@ func (s *Server) stateBatchRoutes() {
 			default:
 				state := stateShape(states[n])
 				result.State = &state
+				if states[n].NewlyWatched {
+					s.emitItemWatched(v, edits[n].ItemID, "manual")
+				}
 			}
 		}
 		return out, nil
@@ -179,11 +184,15 @@ func (s *Server) offlinePlays(r *http.Request, plays []OfflinePlay) ([]OfflinePl
 			At: now.Add(-time.Duration(p.MadeAgoMs) * time.Millisecond), WatchedMS: max(p.PlayedMs, 0)})
 	}
 	finished, gone, err := s.db.SavePlays(r.Context(), db.User, batch)
+	v := viewer(r)
 	for n, at := range positions {
 		if gone[n] {
 			out[at].Error = &BatchError{Code: "not_found", Message: "This title is no longer here."}
 		}
 		out[at].Finished = finished[n]
+		if finished[n] && !gone[n] {
+			s.emitItemWatched(v, batch[n].ItemID, "playback")
+		}
 	}
 	return out, err
 }

@@ -187,6 +187,8 @@ type Service struct {
 	// Stopping ends when the server begins to stop: a backup being made is then cut off, and
 	// Wait returns once it has let go of the database. Without it a backup is never cut off.
 	Stopping context.Context
+	// OnFinished, when set, is called after a backup succeeds or fails (not when cut off by stop).
+	OnFinished func(id string, scheduled bool, err error)
 
 	making  sync.WaitGroup // the backups being made
 	mu      sync.Mutex
@@ -378,10 +380,16 @@ func (s *Service) Start(scheduled bool) (string, error) {
 		s.mu.Unlock()
 		if err != nil {
 			s.Log.Error("a backup failed", "backup", id, "error", err)
+			if s.OnFinished != nil {
+				s.OnFinished(id, scheduled, err)
+			}
 			return
 		}
 		if scheduled {
 			s.removeOld()
+		}
+		if s.OnFinished != nil {
+			s.OnFinished(id, scheduled, nil)
 		}
 	})
 	return id, nil

@@ -341,6 +341,13 @@ func (im *importer) rename(id int64, it *ImportItem, parent *importedItem) (*imp
 	return item, appendChange(im.tx, Change{At: im.now, Topic: TopicItem, Op: OpUpdated, RefID: id, LibraryID: im.batch.LibraryID})
 }
 
+// recordAdded notes a newly inserted title's row ID for post-scan title.added webhooks.
+func (im *importer) recordAdded(stats *ImportStats, kind ItemKind, id int64) {
+	if stats != nil && kind != KindSeason && kind != KindExtra {
+		stats.AddedIDs = append(stats.AddedIDs, id)
+	}
+}
+
 // relate ties an extra to the title it belongs to.
 func (im *importer) relate(id int64, it *ImportItem) error {
 	if len(it.ExtraOf) == 0 {

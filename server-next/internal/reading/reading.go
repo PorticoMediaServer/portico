@@ -355,7 +355,7 @@ type checked struct {
 // an ended sign-in is dropped after 16 minutes; an address lives for hours), are read from the
 // database at most once every few seconds per address.
 func (s *Service) allowed(ctx context.Context, token string, g grant) (ok, maySave bool, err error) {
-	if g.reader.SessionID == 0 || s.db.TokenRefused(g.reader.SessionID, g.reader.Stamp) {
+	if g.reader.SessionID == 0 || (g.reader.SessionID > 0 && s.db.TokenRefused(g.reader.SessionID, g.reader.Stamp)) {
 		return false, false, nil
 	}
 	now := s.now()

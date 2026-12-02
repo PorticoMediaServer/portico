@@ -70,6 +70,7 @@ func (s *Server) startLiveTV(ctx context.Context) error {
 	dvr.Document.Watch(s.settings, func(v dvr.RecordingSettings) { s.setDVROptions(v.Options(home)) })
 	s.recorder = dvr.New(s.db, s.tuners, s.sources, s.viewings, s.log, func() time.Time { return s.now() }, s.dvrOptions)
 	s.recorder.Deleted = s.stopPlaying
+	s.recorder.OnFinished = s.emitRecordingOutcome
 	s.goBackground(func() { s.recorder.Run(ctx) })
 	s.dvrRoutes()
 	s.liveProgrammeRoutes()

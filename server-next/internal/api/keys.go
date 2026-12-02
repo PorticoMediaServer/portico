@@ -24,7 +24,9 @@ type Key struct {
 	ID        string     `json:"id"`
 	Name      string     `json:"name"`
 	// Scopes are read, playback, library and admin; admin includes the others.
-	Scopes     []string   `json:"scopes"`
+	Scopes []string `json:"scopes"`
+	// ProfileID is the profile this key acts as, when bound to a specific profile.
+	ProfileID  string     `json:"profileId,omitempty"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 	// ExpiresAt is absent for a key that does not expire.
@@ -37,6 +39,9 @@ type KeyCreate struct {
 	Scopes []string `json:"scopes"`
 	// ExpiresAt is optional: more than a minute and at most ten years from now.
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	// ProfileID is optional on personal tokens: the profile of this account the token acts
+	// as. Omitted defaults to the caller's main profile.
+	ProfileID string `json:"profileId,omitempty"`
 }
 
 // KeyCreated carries the secret, which is shown once and cannot be read again. A repeat of
@@ -96,7 +101,7 @@ func (s *Server) listPersonalTokens(r *http.Request, _ None) (PersonalTokenList,
 }
 
 func keyOut(k db.APIKey) Key {
-	out := Key{ID: k.PublicID, Name: k.Name, Scopes: k.Scopes, CreatedAt: k.CreatedAt.UTC()}
+	out := Key{ID: k.PublicID, Name: k.Name, Scopes: k.Scopes, ProfileID: k.ProfilePublicID, CreatedAt: k.CreatedAt.UTC()}
 	if out.Scopes == nil {
 		out.Scopes = []string{}
 	}
@@ -150,8 +155,22 @@ func (s *Server) createKey(r *http.Request, k keyKind, req KeyCreate) (KeyCreate
 	if err != nil {
 		return KeyCreated{}, err
 	}
+	profileID := caller.ProfileID
+	if req.ProfileID != "" {
+		if k != personalTokens {
+			return KeyCreated{}, ErrField("profileId", "Only personal tokens can choose a profile.")
+		}
+		p, err := s.db.Profile(r.Context(), caller.UserID, req.ProfileID)
+		if errors.Is(err, db.ErrNotFound) {
+			return KeyCreated{}, ErrField("profileId", "That profile does not belong to this account.")
+		}
+		if err != nil {
+			return KeyCreated{}, err
+		}
+		profileID = p.ID
+	}
 	// A repeat answers the key made the first time: see KeyCreated and db.CreateAPIKey.
-	n := db.NewAPIKey{UserID: caller.UserID, ProfileID: caller.ProfileID, Kind: k.kind, Name: req.Name, Limit: k.limit, IdempotencyKey: key,
+	n := db.NewAPIKey{UserID: caller.UserID, ProfileID: profileID, ActorProfileID: caller.ProfileID, Kind: k.kind, Name: req.Name, Limit: k.limit, IdempotencyKey: key,
 		RequestHash: requestHashFor(r, struct {
 			Kind string
 			KeyCreate

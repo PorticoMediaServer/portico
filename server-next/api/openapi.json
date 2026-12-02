@@ -1428,6 +1428,12 @@
           },
           "intervalMs": {
             "type": "integer"
+          },
+          "verificationUrl": {
+            "type": "string"
+          },
+          "verificationUrlComplete": {
+            "type": "string"
           }
         },
         "required": [
@@ -5152,6 +5158,9 @@
           "name": {
             "type": "string"
           },
+          "profileId": {
+            "type": "string"
+          },
           "revokedAt": {
             "format": "date-time",
             "type": "string"
@@ -5181,6 +5190,9 @@
             "type": "string"
           },
           "name": {
+            "type": "string"
+          },
+          "profileId": {
             "type": "string"
           },
           "scopes": {
@@ -30583,11 +30595,11 @@
         },
         "tags": [
           "Client API",
-          "Clients"
+          "Integrations"
         ],
         "x-access": "withProfile",
-        "x-audience": "Clients",
-        "x-scope": "session",
+        "x-audience": "Integrations",
+        "x-scope": "playback",
         "x-tier": "Client API"
       }
     },
@@ -30916,11 +30928,11 @@
         },
         "tags": [
           "Client API",
-          "Clients"
+          "Integrations"
         ],
         "x-access": "withProfile",
-        "x-audience": "Clients",
-        "x-scope": "session",
+        "x-audience": "Integrations",
+        "x-scope": "read",
         "x-tier": "Client API"
       }
     },
@@ -34149,11 +34161,11 @@
         },
         "tags": [
           "Client API",
-          "Clients"
+          "Integrations"
         ],
         "x-access": "withProfile",
-        "x-audience": "Clients",
-        "x-scope": "session",
+        "x-audience": "Integrations",
+        "x-scope": "read",
         "x-tier": "Client API"
       },
       "post": {
@@ -34252,11 +34264,11 @@
         },
         "tags": [
           "Client API",
-          "Clients"
+          "Integrations"
         ],
         "x-access": "withProfile",
-        "x-audience": "Clients",
-        "x-scope": "session",
+        "x-audience": "Integrations",
+        "x-scope": "playback",
         "x-tier": "Client API"
       },
       "get": {
@@ -34358,11 +34370,11 @@
         },
         "tags": [
           "Client API",
-          "Clients"
+          "Integrations"
         ],
         "x-access": "withProfile",
-        "x-audience": "Clients",
-        "x-scope": "session",
+        "x-audience": "Integrations",
+        "x-scope": "playback",
         "x-tier": "Client API"
       }
     },
@@ -36162,11 +36174,11 @@
         },
         "tags": [
           "Client API",
-          "Clients"
+          "Integrations"
         ],
         "x-access": "withProfile",
-        "x-audience": "Clients",
-        "x-scope": "session",
+        "x-audience": "Integrations",
+        "x-scope": "read",
         "x-tier": "Client API"
       }
     },
@@ -36378,11 +36390,11 @@
         },
         "tags": [
           "Client API",
-          "Clients"
+          "Integrations"
         ],
         "x-access": "withProfile",
-        "x-audience": "Clients",
-        "x-scope": "session",
+        "x-audience": "Integrations",
+        "x-scope": "playback",
         "x-tier": "Client API"
       }
     },
@@ -36431,11 +36443,11 @@
         },
         "tags": [
           "Client API",
-          "Clients"
+          "Integrations"
         ],
         "x-access": "withProfile",
-        "x-audience": "Clients",
-        "x-scope": "session",
+        "x-audience": "Integrations",
+        "x-scope": "playback",
         "x-tier": "Client API"
       },
       "get": {
@@ -36482,11 +36494,11 @@
         },
         "tags": [
           "Client API",
-          "Clients"
+          "Integrations"
         ],
         "x-access": "withProfile",
-        "x-audience": "Clients",
-        "x-scope": "session",
+        "x-audience": "Integrations",
+        "x-scope": "read",
         "x-tier": "Client API"
       }
     },

@@ -3,6 +3,8 @@ package api
 import (
 	"errors"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/auth"
@@ -32,6 +34,10 @@ type CodeStarted struct {
 	ExpiresAt    time.Time `json:"expiresAt"`
 	// IntervalMs is how long to wait between asks.
 	IntervalMs int64 `json:"intervalMs"`
+	// VerificationURL is the web page where a signed-in person enters Code to approve this device.
+	VerificationURL string `json:"verificationUrl,omitempty"`
+	// VerificationURLComplete is VerificationURL with Code pre-filled as a fragment hint (suitable for a QR code).
+	VerificationURLComplete string `json:"verificationUrlComplete,omitempty"`
 }
 
 // CodeReview is the device waiting behind a code, shown to the person before they approve it.
@@ -72,13 +78,42 @@ func (s *Server) codeRoutes() {
 
 func tvCodeHash(typed string) string { return auth.Hash("tv|" + auth.CodeKey(typed)) }
 
+// requestOrigin returns this server's scheme and host as reached by r, or its published
+// Portico HTTPS origin when r has no valid host.
+func (s *Server) requestOrigin(r *http.Request) string {
+	host := strings.TrimSpace(r.Host)
+	if forwarded := r.Header.Get("X-Forwarded-Host"); forwarded != "" && s.fromTrustedProxy(r) {
+		host, _, _ = strings.Cut(forwarded, ",")
+		host = strings.TrimSpace(host)
+	}
+	if host != "" {
+		scheme := "http"
+		if s.secure(r) {
+			scheme = "https"
+		}
+		if u, err := url.Parse(scheme + "://" + host); err == nil && u.Host != "" && u.User == nil && u.Path == "" && u.RawQuery == "" && u.Fragment == "" {
+			return scheme + "://" + u.Host
+		}
+	}
+	return s.publicPorticoOrigin()
+}
+
 func (s *Server) startCode(r *http.Request, req CodeStart) (CodeStarted, error) {
 	device, err := checkDevice(req.Device)
 	if err != nil {
 		return CodeStarted{}, err
 	}
 	now := s.now()
-	out := CodeStarted{Code: auth.NewCode(2), DeviceSecret: auth.NewSecret(), ExpiresAt: now.Add(tvCodeLife).UTC(), IntervalMs: tvPollInterval.Milliseconds()}
+	code := auth.NewCode(2)
+	verificationURL := s.requestOrigin(r) + "/device"
+	out := CodeStarted{
+		Code:                    code,
+		DeviceSecret:            auth.NewSecret(),
+		ExpiresAt:               now.Add(tvCodeLife).UTC(),
+		IntervalMs:              tvPollInterval.Milliseconds(),
+		VerificationURL:         verificationURL,
+		VerificationURLComplete: verificationURL + "#code=" + code,
+	}
 	err = s.db.StartTVSignIn(r.Context(), db.TVRequest{CodeHash: tvCodeHash(out.Code), PollHash: auth.Hash(out.DeviceSecret),
 		Device: device, ExpiresAt: out.ExpiresAt}, now)
 	return out, err

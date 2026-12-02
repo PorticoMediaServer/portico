@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -60,10 +61,16 @@ func (s *Server) keyCheck(r *http.Request, key db.KeyCaller, err error, scope Sc
 	case scope != "" && !slices.Contains(key.Scopes, string(scope)) && !slices.Contains(key.Scopes, string(ScopeAdmin)):
 		return Caller{}, refusal(http.StatusForbidden, "insufficient_scope", "This key was not given the scope this needs.", false)
 	}
-	if wait := s.keyRequests.take(key.KeyID, s.now()); wait > 0 {
+	remaining, wait := s.keyRequests.take(key.KeyID, s.now())
+	if h, ok := r.Context().Value(responseHeaderKey).(http.Header); ok {
+		h.Set("RateLimit-Limit", strconv.Itoa(keyRate))
+		h.Set("RateLimit-Remaining", strconv.Itoa(remaining))
+	}
+	if wait > 0 {
 		return Caller{}, ErrTooMany("key_rate_limited", "This key is making too many requests. Wait a moment.", wait)
 	}
-	c := Caller{UserID: key.UserID, ProfileID: key.ProfileID, Role: key.Role, Key: true, KeyScopes: key.Scopes, KeyID: key.KeyID}
+	c := Caller{UserID: key.UserID, ProfileID: key.ProfileID, Role: key.Role, Key: true, KeyScopes: key.Scopes, KeyID: key.KeyID,
+		KeyPublicID: key.PublicID, KeyName: key.Name}
 	if c.KeyScopes == nil {
 		c.KeyScopes = []string{} // never nil for a key, so its scopes are always checked
 	}
@@ -85,8 +92,8 @@ type bucket struct {
 	at   time.Time
 }
 
-// take spends one request of the key's bucket, or says how long to wait for one.
-func (k *keyRequests) take(keyID int64, now time.Time) time.Duration {
+// take spends one request of the key's bucket and reports how many remain, or says how long to wait for one.
+func (k *keyRequests) take(keyID int64, now time.Time) (remaining int, wait time.Duration) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.buckets == nil {
@@ -104,10 +111,10 @@ func (k *keyRequests) take(keyID int64, now time.Time) time.Duration {
 	b.left = min(keyRate, b.left+now.Sub(b.at).Seconds()*perSecond)
 	b.at = now
 	if b.left < 1 {
-		return time.Duration((1 - b.left) / perSecond * float64(time.Second))
+		return 0, time.Duration((1 - b.left) / perSecond * float64(time.Second))
 	}
 	b.left--
-	return 0
+	return int(b.left), 0
 }
 
 // keyHash is how a key's secret is looked up.

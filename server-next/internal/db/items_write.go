@@ -210,6 +210,7 @@ type ImportStats struct {
 	FilesChanged int
 	Items        int
 	ItemsNew     int
+	AddedIDs     []int64
 	RowsWritten  int64
 	Took         time.Duration // how long the transaction held the writer, before its commit
 }
@@ -521,7 +522,7 @@ func (im *importer) importItem(it *ImportItem, stats *ImportStats) error {
 	}
 	if found == nil {
 		stats.ItemsNew++
-		return im.createItem(it, parent, keys)
+		return im.createItem(it, parent, keys, stats)
 	}
 	if it.Reread {
 		if err := im.reread(found, it, parent, keys); err != nil {
@@ -705,7 +706,7 @@ func (im *importer) itemByKey(key ItemKey) (*importedItem, error) {
 	return item, nil
 }
 
-func (im *importer) createItem(it *ImportItem, parent *importedItem, keys []ItemKey) error {
+func (im *importer) createItem(it *ImportItem, parent *importedItem, keys []ItemKey, stats *ImportStats) error {
 	row := itemRow{ImportItem: it, libraryID: im.batch.LibraryID, publicID: NewID("itm"), addedAt: it.AddedAt, ratingAge: it.RatingAge}
 	if row.addedAt == 0 {
 		row.addedAt = im.now
@@ -756,6 +757,7 @@ func (im *importer) createItem(it *ImportItem, parent *importedItem, keys []Item
 	}
 	stored := &importedItem{id: id, rootID: row.rootID, parentID: row.parentID, ratingAge: row.ratingAge}
 	im.rows = append(im.rows, stored)
+	im.recordAdded(stats, it.Kind, id)
 	if it.Kind.Playable() {
 		// Whoever had finished its season or its show, and can see it, has not any more.
 		im.leavesArrived(row.parentID, id)

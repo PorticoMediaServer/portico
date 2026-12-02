@@ -10,6 +10,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/auth"
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 	"github.com/PorticoMediaServer/portico/server-next/internal/playback"
+	"github.com/PorticoMediaServer/portico/server-next/internal/scan"
 	"github.com/PorticoMediaServer/portico/server-next/internal/webhooks"
 )
 
@@ -242,20 +243,72 @@ func (s *Server) webhookDeliveries(r *http.Request, _ None) (Page[WebhookDeliver
 // Webhooks is the webhook sender, for the server's start-up to tell it Portico's own port.
 func (s *Server) Webhooks() *webhooks.Service { return s.webhooks }
 
-// startWebhooks starts the sender, announces the start, and sends playback events. Playback
-// events go for everyone, a person who paused their history included: the owner sees every
-// play anyway.
+// startWebhooks starts the sender, announces the start, and wires playback, scan, and backup
+// events. Playback events go for everyone, a person who paused their history included: the
+// owner sees every play anyway.
 func (s *Server) startWebhooks(ctx context.Context) {
 	s.goBackground(func() { s.webhooks.Run(ctx) })
 	s.webhooks.Emit(webhooks.ServerStarted, map[string]string{"version": s.version})
 	s.playback.Notify(func(event string, p playback.Session) {
+		if event == "completed" {
+			s.emitItemWatchedByID(p.Viewer(), p.Item.ID, "playback")
+			return
+		}
 		name := map[string]string{playback.StatePlaying: webhooks.PlaybackStarted, playback.StatePaused: webhooks.PlaybackPaused,
 			"resumed": webhooks.PlaybackResumed, playback.StateEnded: webhooks.PlaybackStopped}[event]
 		if name == "" {
 			return
 		}
-		s.webhooks.EmitWith(name, func(ctx context.Context) (any, error) { return s.playbackFacts(ctx, p) })
+		s.webhooks.EmitWith(name, func(ctx context.Context) (any, error) { return s.playbackFacts(ctx, name, p) })
 	})
+	if s.scans != nil {
+		s.scans.OnScanStart = func(lib db.Library, params scan.ScanParams) {
+			s.webhooks.Emit(webhooks.ScanStarted, map[string]any{
+				"library":   ref{ID: lib.PublicID, Name: lib.Name},
+				"kind":      string(lib.Kind),
+				"allFiles":  params.AllFiles,
+				"scheduled": params.Scheduled,
+			})
+		}
+		s.scans.OnScanFinish = func(_ context.Context, lib db.Library, stats scan.Stats, took time.Duration) {
+			for _, id := range stats.AddedIDs {
+				s.emitTitleAdded(id)
+			}
+			for _, item := range stats.RemovedItems {
+				s.emitTitleRemoved(lib.PublicID, item)
+			}
+			s.webhooks.Emit(webhooks.ScanFinished, map[string]any{
+				"library":      ref{ID: lib.PublicID, Name: lib.Name},
+				"kind":         string(lib.Kind),
+				"itemsAdded":   stats.ItemsNew,
+				"itemsRemoved": stats.Removed,
+				"filesScanned": stats.Files,
+				"durationMs":   took.Milliseconds(),
+			})
+		}
+		s.scans.OnItemsRemoved = func(lib db.Library, items []db.RemovedItem) {
+			for _, item := range items {
+				s.emitTitleRemoved(lib.PublicID, item)
+			}
+		}
+	}
+	if s.backups != nil {
+		s.backups.OnFinished = func(id string, scheduled bool, err error) {
+			if err != nil {
+				s.webhooks.Emit(webhooks.BackupFailed, map[string]any{
+					"backupId":  id,
+					"scheduled": scheduled,
+					"error":     err.Error(),
+				})
+				return
+			}
+			s.webhooks.Emit(webhooks.BackupSucceeded, map[string]any{
+				"backupId":  id,
+				"scheduled": scheduled,
+				"version":   s.version,
+			})
+		}
+	}
 }
 
 // ref is a named thing in a webhook message.
@@ -264,22 +317,247 @@ type ref struct {
 	Name string `json:"name"`
 }
 
-// playbackFacts is what a playback message says: the title, who is watching and where.
-func (s *Server) playbackFacts(ctx context.Context, p playback.Session) (any, error) {
-	type message struct {
-		Title      ref    `json:"title"`
-		Kind       string `json:"kind"`
-		Show       *ref   `json:"show,omitempty"`
-		Person     ref    `json:"person"`
-		Profile    ref    `json:"profile"`
-		Device     ref    `json:"device"`
-		PositionMs int64  `json:"positionMs"`
+// titleWebhookFields carries the common scrobbler-ready identifying metadata for a title.
+type titleWebhookFields struct {
+	Title         ref               `json:"title"`
+	Kind          string            `json:"kind"`
+	Year          int               `json:"year,omitempty"`
+	LibraryID     string            `json:"libraryId,omitempty"`
+	Show          *ref              `json:"show,omitempty"`
+	SeasonNumber  *int              `json:"seasonNumber,omitempty"`
+	EpisodeNumber *int              `json:"episodeNumber,omitempty"`
+	Artist        *ref              `json:"artist,omitempty"`
+	Album         *ref              `json:"album,omitempty"`
+	Root          *ref              `json:"root,omitempty"`
+	ExternalIDs   map[string]string `json:"externalIds,omitempty"`
+}
+
+func fillTitleHierarchy(dst *titleWebhookFields, kind db.ItemKind, parent, root *db.ItemRef) {
+	if root != nil {
+		switch root.Kind {
+		case db.KindShow:
+			dst.Show = &ref{ID: root.PublicID, Name: root.Title}
+		case db.KindArtist:
+			dst.Artist = &ref{ID: root.PublicID, Name: root.Title}
+		default:
+			dst.Root = &ref{ID: root.PublicID, Name: root.Title}
+		}
 	}
-	m := message{Title: ref{p.Item.PublicID, p.Item.Title}, Kind: p.Item.Kind.String(), Device: ref{p.Device.PublicID, p.Device.Name}, PositionMs: p.PositionMs}
-	if p.Item.Root != nil {
-		m.Show = &ref{p.Item.Root.PublicID, p.Item.Root.Title}
+	if parent != nil {
+		switch parent.Kind {
+		case db.KindAlbum:
+			dst.Album = &ref{ID: parent.PublicID, Name: parent.Title}
+		case db.KindArtist:
+			if dst.Artist == nil {
+				dst.Artist = &ref{ID: parent.PublicID, Name: parent.Title}
+			}
+		case db.KindShow:
+			if dst.Show == nil {
+				dst.Show = &ref{ID: parent.PublicID, Name: parent.Title}
+			}
+		}
+	}
+	// Never label non-TV items under "show".
+	if kind != db.KindEpisode && kind != db.KindSeason {
+		if dst.Show != nil && dst.Root == nil {
+			dst.Root = dst.Show
+		}
+		dst.Show = nil
+	}
+}
+
+func titleWebhookFieldsFrom(item db.WebhookItem) titleWebhookFields {
+	out := titleWebhookFields{
+		Title:         ref{ID: item.PublicID, Name: item.Title},
+		Kind:          item.Kind.String(),
+		Year:          item.Year,
+		LibraryID:     item.LibraryID,
+		SeasonNumber:  item.SeasonNumber,
+		EpisodeNumber: item.EpisodeNumber,
+		ExternalIDs:   item.ExternalIDs,
+	}
+	fillTitleHierarchy(&out, item.Kind, item.Parent, item.Root)
+	return out
+}
+
+// playbackFacts is what a playback message says: the title with scrobbler-ready metadata, who
+// is watching, where, how far along, and on stop whether it crossed completion.
+func (s *Server) playbackFacts(ctx context.Context, event string, p playback.Session) (any, error) {
+	type message struct {
+		titleWebhookFields
+		Person     ref   `json:"person"`
+		Profile    ref   `json:"profile"`
+		Device     ref   `json:"device"`
+		PositionMs int64 `json:"positionMs"`
+		DurationMs int64 `json:"durationMs,omitempty"`
+		Completed  *bool `json:"completed,omitempty"`
+	}
+	m := message{
+		Device:     ref{ID: p.Device.PublicID, Name: p.Device.Name},
+		PositionMs: p.PositionMs,
+		DurationMs: p.Item.DurationMS,
+	}
+	if item, err := s.db.WebhookItemFacts(ctx, p.Item.ID); err == nil {
+		m.titleWebhookFields = titleWebhookFieldsFrom(item)
+		if m.DurationMs == 0 {
+			m.DurationMs = item.DurationMS
+		}
+	} else {
+		m.Title = ref{ID: p.Item.PublicID, Name: p.Item.Title}
+		m.Kind = p.Item.Kind.String()
+		fillTitleHierarchy(&m.titleWebhookFields, p.Item.Kind, p.Item.Parent, p.Item.Root)
+	}
+	if event == webhooks.PlaybackStopped {
+		completed := p.Completed
+		m.Completed = &completed
 	}
 	var err error
 	m.Person.ID, m.Person.Name, m.Profile.ID, m.Profile.Name, err = s.db.AccountNames(ctx, p.UserID, p.ProfileID)
 	return m, err
+}
+
+func (s *Server) emitItemWatched(v db.Viewer, itemPublicID, source string) {
+	if s.webhooks == nil || itemPublicID == "" {
+		return
+	}
+	s.webhooks.EmitWith(webhooks.ItemWatched, func(ctx context.Context) (any, error) {
+		item, err := s.db.WebhookItemByPublicID(ctx, itemPublicID)
+		if err != nil {
+			return nil, err
+		}
+		return s.itemWatchedFacts(ctx, v, item, source)
+	})
+}
+
+func (s *Server) emitItemWatchedByID(v db.Viewer, itemID int64, source string) {
+	if s.webhooks == nil || itemID == 0 {
+		return
+	}
+	s.webhooks.EmitWith(webhooks.ItemWatched, func(ctx context.Context) (any, error) {
+		item, err := s.db.WebhookItemFacts(ctx, itemID)
+		if err != nil {
+			return nil, err
+		}
+		return s.itemWatchedFacts(ctx, v, item, source)
+	})
+}
+
+func (s *Server) itemWatchedFacts(ctx context.Context, v db.Viewer, item db.WebhookItem, source string) (any, error) {
+	type message struct {
+		titleWebhookFields
+		DurationMs int64  `json:"durationMs,omitempty"`
+		Person     ref    `json:"person"`
+		Profile    ref    `json:"profile"`
+		Source     string `json:"source"`
+	}
+	m := message{
+		titleWebhookFields: titleWebhookFieldsFrom(item),
+		DurationMs:         item.DurationMS,
+		Source:             source,
+	}
+	var err error
+	m.Person.ID, m.Person.Name, m.Profile.ID, m.Profile.Name, err = s.db.AccountNames(ctx, v.UserID, v.ProfileID)
+	return m, err
+}
+
+func (s *Server) emitTitleAdded(itemID int64) {
+	if s.webhooks == nil || itemID == 0 {
+		return
+	}
+	s.webhooks.EmitWith(webhooks.TitleAdded, func(ctx context.Context) (any, error) {
+		item, err := s.db.WebhookItemFacts(ctx, itemID)
+		if err != nil {
+			return nil, err
+		}
+		type message struct {
+			titleWebhookFields
+			Library ref `json:"library"`
+		}
+		return message{
+			titleWebhookFields: titleWebhookFieldsFrom(item),
+			Library:            ref{ID: item.LibraryID, Name: item.LibraryName},
+		}, nil
+	})
+}
+
+func (s *Server) emitTitleUpdated(itemPublicID string) {
+	if s.webhooks == nil || itemPublicID == "" {
+		return
+	}
+	s.webhooks.EmitWith(webhooks.TitleUpdated, func(ctx context.Context) (any, error) {
+		item, err := s.db.WebhookItemByPublicID(ctx, itemPublicID)
+		if err != nil {
+			return nil, err
+		}
+		type message struct {
+			titleWebhookFields
+			Library ref `json:"library"`
+		}
+		return message{
+			titleWebhookFields: titleWebhookFieldsFrom(item),
+			Library:            ref{ID: item.LibraryID, Name: item.LibraryName},
+		}, nil
+	})
+}
+
+func (s *Server) emitTitleRemoved(libraryPublicID string, item db.RemovedItem) {
+	if s.webhooks == nil || item.PublicID == "" {
+		return
+	}
+	payload := map[string]any{
+		"title": ref{ID: item.PublicID, Name: item.Title},
+	}
+	if item.Kind != 0 {
+		payload["kind"] = item.Kind.String()
+	}
+	if libraryPublicID != "" {
+		payload["libraryId"] = libraryPublicID
+	}
+	s.webhooks.Emit(webhooks.TitleRemoved, payload)
+}
+
+func (s *Server) emitRecordingOutcome(r db.Recording, state, reason string) {
+	if s.webhooks == nil {
+		return
+	}
+	event := webhooks.RecordingFinished
+	if state == db.RecordingFailed {
+		event = webhooks.RecordingFailed
+	}
+	payload := map[string]any{
+		"recording": ref{ID: r.PublicID, Name: r.Title},
+		"channel":   r.ChannelName,
+		"state":     state,
+	}
+	if reason != "" {
+		payload["reason"] = reason
+	}
+	s.webhooks.Emit(event, payload)
+}
+
+func (s *Server) emitMemberSignedIn(account db.Account, st db.SessionState) {
+	if s.webhooks == nil {
+		return
+	}
+	s.webhooks.EmitWith(webhooks.MemberSignedIn, func(ctx context.Context) (any, error) {
+		type deviceRef struct {
+			ID       string `json:"id"`
+			Name     string `json:"name"`
+			Platform string `json:"platform,omitempty"`
+		}
+		type message struct {
+			Person ref       `json:"person"`
+			Role   string    `json:"role"`
+			Device deviceRef `json:"device"`
+		}
+		m := message{
+			Person: ref{ID: account.PublicID, Name: account.Username},
+			Role:   account.Role,
+			Device: deviceRef{ID: st.DevicePublicID},
+		}
+		if d, err := s.db.SessionDevice(ctx, st.ID); err == nil {
+			m.Device.Name, m.Device.Platform = d.Name, d.Platform
+		}
+		return m, nil
+	})
 }

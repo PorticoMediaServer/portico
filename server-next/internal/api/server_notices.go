@@ -9,6 +9,7 @@ import (
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/diskspace"
 	"github.com/PorticoMediaServer/portico/server-next/internal/notices"
+	"github.com/PorticoMediaServer/portico/server-next/internal/webhooks"
 )
 
 // Server notices: when the cause of an alert starts, whoever the owner chose for server notices
@@ -118,6 +119,12 @@ func (s *Server) tellNewAlerts(ctx context.Context) error {
 			// again rather than never.
 			if err := s.notices().Send(ctx, notices.Server, a.Code, a.Params, a.Action.Target); err != nil {
 				return err
+			}
+			switch a.Code {
+			case "storage_nearly_full":
+				s.webhooks.Emit(webhooks.StorageLow, a.Params)
+			case "update_available":
+				s.webhooks.Emit(webhooks.UpdateAvailable, a.Params)
 			}
 			e.Told = true
 		}

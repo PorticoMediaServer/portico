@@ -242,8 +242,11 @@ func (m *Manager) emptyTrash(ctx context.Context, now time.Time) {
 			continue
 		}
 		if cutoff, ok := lib.Options.Trash.Cutoff(now); ok {
-			if _, err := m.scanner.DB.EmptyTrash(ctx, lib.ID, cutoff); err != nil && ctx.Err() == nil {
+			removed, err := m.scanner.DB.EmptyTrashItems(ctx, lib.ID, cutoff)
+			if err != nil && ctx.Err() == nil {
 				m.scanner.log().Warn("the trash was not emptied", "library", lib.Name, "error", err)
+			} else if len(removed) > 0 && m.OnItemsRemoved != nil {
+				m.OnItemsRemoved(lib, removed)
 			}
 		}
 	}
