@@ -48,7 +48,8 @@ test('actual glass and icon Buttons remove only Android dependency tint and reta
         assert.equal(Object.hasOwn(blur[0]!.props, 'overlayColor'), os === 'android');
         if (os === 'android') assert.equal(blur[0]!.props.overlayColor, 'transparent');
       }
-      const alpha = state.focused && isTV ? buttonSpec.glass.focusedTvAlpha : state.hovered ? buttonSpec.glass.hoverAlpha : buttonSpec.glass.alpha;
+      // Default size='hero' uses quieter frosted glass alphas (0.10 rest / 0.16 hover / 0.24 TV focus).
+      const alpha = state.focused && isTV ? 0.24 : state.hovered ? 0.16 : 0.10;
       const fills = nodes.filter(node => node.type === 'View').map(node => flatten(node.props.style).backgroundColor).filter(Boolean);
       assert.deepEqual(fills, [controlModel.colorAlpha(actual.theme.colors.text, alpha)], `${os}/${isTV}/${variant}: retain sole drawn fill`);
     }
