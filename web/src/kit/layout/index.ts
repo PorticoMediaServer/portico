@@ -1,5 +1,5 @@
-export {Lockup, layoutType, longTitle, platformType} from './Lockup';
-export type {LockupProps, LayoutPlatform} from './Lockup';
+export {HeroTitleLogo, Lockup, layoutType, longTitle, platformType} from './Lockup';
+export type {HeroTitleLogoProps, LockupProps, LayoutPlatform} from './Lockup';
 export {Hero, HeroFacts, HeroProgress} from './Hero';
 export type {HeroCandidate, HeroProps, HeroRenderContext} from './Hero';
 export {FocusPreviewHero, PreviewDebounce, usePreviewDebounce} from './FocusPreviewHero';

@@ -11,7 +11,6 @@ export const overlaysNativeMessages = {
   'next.overlays.native.collapseSheet': 'Collapse sheet',
   'next.overlays.native.dismissToast': 'Dismiss notification',
   'next.overlays.native.sheetPosition': '{position, number} of {count, number}',
-  'next.overlays.native.fileInfoNote': 'Portico chooses the version to play from the device and your settings. This list is for information.',
   'next.overlays.native.addedToMyList': 'Added to My List',
   'next.overlays.native.stillLoading': 'Still loading. Your connection to {server} is slow.',
   'next.overlays.native.playDifferentVersion': 'Play a different version…',

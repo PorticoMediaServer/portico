@@ -28,7 +28,8 @@ sub init()
     m.person = m.top.findNode("person")
     ' A page shown again by Back: a cut picture (a MaskGroup) left as it was does not draw again,
     ' so a row showed only the card in focus and its neighbours; each card makes its cut new.
-    m.global.observeField("pageShownAgain", "onShownAgain")
+    ' Scoped so recycled or removed cards never leak observers on m.global.
+    if m.global <> invalid then m.global.observeFieldScoped("pageShownAgain", "onShownAgain")
     setType(m.top.findNode("faceInitials"), "personInitials", c.textSecondary)
     setType(m.top.findNode("faceName"), "cardTitle", c.text)
     setType(m.top.findNode("facePart"), "cardSubtitle", c.textTertiary)
@@ -329,7 +330,7 @@ end sub
 
 ' The cut is made a hundredth of a pixel taller or back again: a real change, so it is drawn anew.
 sub onShownAgain()
-    if m.w = 0 then return
+    if m.w = 0 or m.top.itemContent = invalid then return
     if m.redraw = 0.01 then m.redraw = 0 else m.redraw = 0.01
     onFocus()
 end sub

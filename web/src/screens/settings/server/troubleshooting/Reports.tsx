@@ -158,7 +158,6 @@ function SetAside({failures,more,onCheck,onMore}:{failures:readonly ServerSkippe
 function Records({records, lane, next, onLane, onOlder, onLatest}: Readonly<{records: readonly OwnerRecord[]; lane: RecordLane; next?: string; onLane: (lane: RecordLane) => void; onOlder: () => void; onLatest: () => void}>) {
   return <TabsPrimitive.Root value={lane} onValueChange={value => {const entry = LANES.find(entry => entry.id === value);if (entry) onLane(entry.id);}} asChild><section className={styles.panel}>
     <div className={styles.panelHead}><h3>{t('settings.server.records')}</h3></div>
-    <p className={styles.lede}>{t('next.settings.recordsHelp')}</p>
     <TabsPrimitive.List className={styles.lanes} aria-label={t('settings.server.records')}>{LANES.map(entry => <TabsPrimitive.Trigger key={entry.id} value={entry.id}
       className={styles.lane}>{t(entry.label)}</TabsPrimitive.Trigger>)}</TabsPrimitive.List>
     <TabsPrimitive.Content value={lane} className={styles.lanePanel}>

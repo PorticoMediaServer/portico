@@ -14,7 +14,7 @@ const render = (node: ReturnType<typeof createElement>) => {
 test('a browser\'s line is quiet and takes nothing: the server named in bold, no Downloads (states.html 4b)', async () => {
   const html = await render(createElement(ConnectionAway, {serverName: 'Portico demo', downloads: false}));
   assert.match(html, /role="status"/);
-  assert.match(html, /Can(&#x27;|')t reach <strong>Portico demo<\/strong>\. Trying again\./);
+  assert.match(html, /Can’t reach <strong>Portico demo<\/strong>\. Trying again…/);
   assert.doesNotMatch(html, /<a /);
   assert.doesNotMatch(html, /data-interactive/);
 });

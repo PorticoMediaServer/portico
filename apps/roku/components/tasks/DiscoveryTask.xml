@@ -6,6 +6,8 @@
   <interface>
     <!-- [{id, fp, ip, port}], one per server id, set again each time a new server answers. -->
     <field id="found" type="array"/>
+    <!-- Set true to stop listening early and close the socket. -->
+    <field id="cancel" type="boolean" value="false"/>
     <!-- Set when the round ends. -->
     <field id="done" type="boolean" alwaysNotify="true"/>
   </interface>

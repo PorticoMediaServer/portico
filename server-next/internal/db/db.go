@@ -215,8 +215,12 @@ func (d *DB) ensureSchema(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, schemaSQL); err != nil {
 			return fmt.Errorf("create schema: %w", err)
 		}
+		now := time.Now().UnixMilli()
 		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`,
-			schemaVersion(), time.Now().UnixMilli()); err != nil {
+			schemaVersion(), now); err != nil {
+			return err
+		}
+		if err := putSetting(tx, dbEpochKey, newDBEpoch(), now); err != nil {
 			return err
 		}
 		return tx.Commit()

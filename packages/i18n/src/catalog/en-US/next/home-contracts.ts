@@ -35,7 +35,7 @@ export const homeContractsMessages = {
   'next.home.playEpisode': 'Play S{season, number, ::group-off} E{episode, number, ::group-off}',
   'next.home.resumeEpisode': 'Resume S{season, number, ::group-off} E{episode, number, ::group-off}',
   'next.home.emptyTitle': 'Nothing to watch yet',
-  'next.home.emptyBody': 'When your server has titles you can play, they show up here.',
+  'next.home.emptyBody': 'Titles from your libraries will appear here.',
   'next.home.myList': 'My List',
   'next.home.seeAll': 'See all',
 } as const;

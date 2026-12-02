@@ -5,6 +5,8 @@
  * 72 bytes (bcrypt's input limit). Strength is advice, never a gate: a user who
  * wants a weak password may keep it (Justin, 23 Sep).
  */
+import {serviceText} from './presentation/service-text.ts';
+
 export const passwordMinLength = 8;
 const maxBytes = 72;
 
@@ -26,11 +28,11 @@ const common = new Set([
 
 export function passwordStrength(password: string): PasswordStrength {
   const length = [...password].length;
-  if (length < passwordMinLength) return {acceptable: false, level: 0, label: 'Too short', hint: `Use at least ${passwordMinLength} characters.`};
-  if (new TextEncoder().encode(password).length > maxBytes) return {acceptable: false, level: 0, label: 'Too long', hint: 'Use 72 bytes or fewer.'};
+  if (length < passwordMinLength) return {acceptable: false, level: 0, label: 'Too short', hint: serviceText('accounts.password.hint.tooShort', {count: passwordMinLength})};
+  if (new TextEncoder().encode(password).length > maxBytes) return {acceptable: false, level: 0, label: 'Too long', hint: serviceText('accounts.password.hint.tooLong', {count: maxBytes})};
   const lower = password.toLowerCase();
   if (common.has(lower) || /^(.)\1+$/.test(password) || /^(0123456789|1234567890|abcdefghij)/.test(lower)) {
-    return {acceptable: true, level: 1, label: 'Weak', hint: 'This one is easy to guess. A few unrelated words work well.'};
+    return {acceptable: true, level: 1, label: 'Weak', hint: serviceText('accounts.password.hint.common')};
   }
   const kinds = [/\p{Ll}/u, /\p{Lu}/u, /\p{N}/u, /[^\p{L}\p{N}]/u].filter(r => r.test(password)).length;
   const words = password.split(/[\s\-_.]+/).filter(w => w.length >= 3).length;
@@ -39,6 +41,6 @@ export function passwordStrength(password: string): PasswordStrength {
   if (words >= 4) score += 1;
   const level = Math.min(4, Math.max(1, score)) as 1 | 2 | 3 | 4;
   const label = (['Weak', 'Fair', 'Good', 'Strong'] as const)[level - 1];
-  const hint = level >= 3 ? undefined : length < 12 ? 'Longer is stronger. A few unrelated words work well.' : 'Mix in another word, number or symbol.';
+  const hint = level >= 3 ? undefined : length < 12 ? serviceText('accounts.password.hint.longer') : serviceText('accounts.password.hint.mix');
   return {acceptable: true, level, label, hint};
 }

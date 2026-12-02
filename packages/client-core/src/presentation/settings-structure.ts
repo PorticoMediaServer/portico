@@ -218,7 +218,7 @@ const accountPages: readonly AuthoredPage[] = [
   {
     id: 'playback', title: 'settings.page.playback', icon: 'play', sections: [
       {id: 'next', title: 'settings.section.nextEpisode', rows: [
-        toggle('playback.autoplayNext', 'settings.row.autoplayNext', {help: 'pref.help.playback.autoplayNext'}),
+        toggle('playback.autoplayNext', 'settings.row.autoplayNext'),
         pref('playback.upNextCountdownMs', 'settings.row.countdown', {type: 'choice', choices: [{value: 0, label: 'pref.value.playback.upNextCountdownMs.0'}, ...seconds(5, 10, 15)]}, {when: {key: 'playback.autoplayNext', equals: true}}),
         toggle('playback.startNextDuringCredits', 'settings.row.startNextDuringCredits', {help: 'pref.help.playback.startNextDuringCredits', when: {key: 'playback.autoplayNext', equals: true}}),
         // TV frame 8 composes these existing preferences into one picker; Off
@@ -240,8 +240,8 @@ const accountPages: readonly AuthoredPage[] = [
         pref('playback.introSkip', 'pref.label.playback.introSkip', {type: 'choice', choices: skipChoices('playback.introSkip')}),
         pref('playback.creditsSkip', 'pref.label.playback.creditsSkip', {type: 'choice', choices: skipChoices('playback.creditsSkip')}),
         pref('playback.recapSkip', 'pref.label.playback.recapSkip', {type: 'choice', choices: skipChoices('playback.recapSkip')}),
-        pref('playback.skipBackMs', 'pref.label.playback.skipBackMs', {type: 'choice', choices: seconds(5, 10, 15, 30)}, {help: 'pref.help.playback.skipBackMs'}),
-        pref('playback.skipForwardMs', 'pref.label.playback.skipForwardMs', {type: 'choice', choices: seconds(10, 15, 30, 60)}, {help: 'pref.help.playback.skipForwardMs'}),
+        pref('playback.skipBackMs', 'pref.label.playback.skipBackMs', {type: 'choice', choices: seconds(5, 10, 15, 30)}),
+        pref('playback.skipForwardMs', 'pref.label.playback.skipForwardMs', {type: 'choice', choices: seconds(10, 15, 30, 60)}),
       ]},
       // No music speed: a song plays at the speed it was recorded.
       {id: 'speed', title: 'settings.section.speed', needs: c => c.playbackSpeed !== false, rows: [
@@ -336,7 +336,7 @@ const accountPages: readonly AuthoredPage[] = [
     id: 'music', title: 'settings.page.music', icon: 'music', sections: [
       {id: 'sound', title: 'next.settingsSpec.account.music.groups.0.title', rows: [
         pref('music.audioNormalization', 'settings.row.volumeLeveling', {type: 'choice', choices: (['off', 'track', 'album'] as const).map(value => ({value, label: `pref.value.music.audioNormalization.${value}` as MessageId}))}, {help: 'settings.help.volumeLeveling', needs: c => c.audioEffects !== false}),
-        pref('music.crossfadeMs', 'pref.label.music.crossfadeMs', {type: 'choice', choices: [{value: 0, label: 'pref.value.music.crossfadeMs.0'}, ...seconds(2, 4, 6, 8, 10, 12)]}, {help: 'pref.help.music.crossfadeMs', needs: c => c.audioEffects !== false}),
+        pref('music.crossfadeMs', 'pref.label.music.crossfadeMs', {type: 'choice', choices: [{value: 0, label: 'pref.value.music.crossfadeMs.0'}, ...seconds(2, 4, 6, 8, 10, 12)]}, {needs: c => c.audioEffects !== false}),
         toggle('music.smoothTransitions', 'next.settingsSpec.account.music.groups.0.rows.1.children.0.label', {help: 'next.settingsSpec.account.music.groups.0.rows.1.children.0.help', enableWhen: {key: 'music.crossfadeMs', in: [2000, 4000, 6000, 8000, 10000, 12000]}, needs: c => c.audioEffects !== false}),
         toggle('music.gapless', 'pref.label.music.gapless', {help: 'settings.help.gapless', needs: c => c.audioEffects !== false}),
         custom('equalizer', 'next.settingsSpec.account.music.groups.0.rows.3.label', {platforms: ['phone', 'tv'], needs: c => c.equalizer === true}),
@@ -602,7 +602,7 @@ const serverPages: readonly AuthoredPage[] = [
     tabs: [{id: 'sources', title: 'settings.server.liveSources'}, {id: 'recording', title: 'settings.server.recording'}, {id: 'channels', title: 'settings.server.libraryChannels'}],
     sections: [
       panel('sources', 'server.liveSources', undefined, {tab: 'sources'}),
-      {id: 'liveDefaults', tab: 'sources', title: 'web.dvrSettings.liveDefaults', description: 'web.dvrSettings.liveDefaultsLede', rows: [
+      {id: 'liveDefaults', tab: 'sources', title: 'web.dvrSettings.liveDefaults', rows: [
         setting('liveDefaults', 'streamBufferMs', 'web.dvrSettings.buffer', {type: 'number', min: 0, max: 120, unit: 'settings.unit.seconds', scale: 1000}, {help: 'web.dvrSettings.bufferHelp'}),
         setting('liveDefaults', 'retryWindowMs', 'web.dvrSettings.retryWindow', {type: 'number', min: 5, max: 600, unit: 'settings.unit.seconds', scale: 1000}, {help: 'web.dvrSettings.retryWindowHelp'}),
         setting('liveDefaults', 'guideDays', 'web.dvrSettings.guideDays', {type: 'number', min: 1, max: 21, unit: 'settings.unit.days'}, {help: 'web.dvrSettings.guideDaysHelp'}),
@@ -628,7 +628,7 @@ const serverPages: readonly AuthoredPage[] = [
       // Who may record, and the standing rules.
       panel('recordingRules', 'server.recordingRules', undefined, {tab: 'recording'}),
       // Only what the server honours: the rows that said "not available on this server" are gone.
-      {id: 'recordingDefaults', tab: 'recording', title: 'web.dvrSettings.defaults', description: 'web.dvrSettings.defaultsLede', rows: [
+      {id: 'recordingDefaults', tab: 'recording', title: 'web.dvrSettings.defaults', rows: [
         setting('recording', 'prePaddingMs', 'web.dvr.startEarly', {type: 'number', min: 0, max: 30, unit: 'settings.unit.minutes', scale: 60000}, {help: 'web.dvrSettings.startEarlyHelp'}),
         setting('recording', 'postPaddingMs', 'web.dvrSettings.finishLate', {type: 'number', min: 0, max: 120, unit: 'settings.unit.minutes', scale: 60000}, {help: 'web.dvrSettings.finishLateHelp'}),
         // Justin (15 Oct): live viewing keeps its tuner unless the owner says otherwise.
@@ -716,7 +716,7 @@ const serverPages: readonly AuthoredPage[] = [
     // has it, whatever its sign-in; on a Portico Account server it is an extra route.
     {id: 'ownCertificate', title: 'next.settingsSpec.server.remote.groups.1.title', rows: [
       setting('connectivity', 'ownAddressEnabled', 'next.settingsSpec.server.remote.groups.1.rows.0.label', {type: 'switch'}, {help: 'next.settingsSpec.server.remote.groups.1.rows.0.help'}),
-      setting('connectivity', 'customCertificateDomain', 'next.settingsSpec.server.remote.groups.1.rows.0.children.0.label', {type: 'text', mono: true, example: 'https://media.example.com'}, {help: 'next.settingsSpec.server.remote.groups.1.rows.0.children.0.help', enableWhen: {key: 'ownAddressEnabled', in: [true]}}),
+      setting('connectivity', 'customCertificateDomain', 'next.settingsSpec.server.remote.groups.1.rows.0.children.0.label', {type: 'text', mono: true, example: 'https://media.example.com'}, {enableWhen: {key: 'ownAddressEnabled', in: [true]}}),
       setting('connectivity', 'customCertificatePath', 'next.settingsSpec.server.remote.groups.1.rows.0.children.1.label', {type: 'text', mono: true, example: '/config/certs/fullchain.pem'}, {help: 'next.settingsSpec.server.remote.groups.1.rows.0.children.1.help', enableWhen: {key: 'ownAddressEnabled', in: [true]}}),
       setting('connectivity', 'customCertificateKeyPath', 'next.settingsSpec.server.remote.groups.1.rows.0.children.2.label', {type: 'text', mono: true, example: '/config/certs/privkey.pem'}, {help: 'next.settingsSpec.server.remote.groups.1.rows.0.children.2.help', enableWhen: {key: 'ownAddressEnabled', in: [true]}}),
       custom('server.ownCertificateStatus', 'next.settingsSpec.server.remote.groups.1.rows.0.children.3.label'),
@@ -824,7 +824,7 @@ const serverPages: readonly AuthoredPage[] = [
     ]},
     panel('updates', 'server.updates', 'settings.server.updates'),
     panel('restart', 'server.restart', 'web.maintenance.serverRestart', {platforms: ['web', 'phone']}),
-    {id: 'alerts', title: 'settings.server.alertThresholds', description: 'web.alerts.lede', rows: [
+    {id: 'alerts', title: 'settings.server.alertThresholds', rows: [
       setting('storage', 'warnPercent', 'web.alerts.storageWarning', {type: 'number', min: 1, max: 50, unit: 'settings.unit.percent'}, {help: 'web.alerts.storageWarningHelp'}),
       setting('storage', 'majorPercent', 'web.alerts.storageCritical', {type: 'number', min: 1, max: 50, unit: 'settings.unit.percent'}, {help: 'web.alerts.storageCriticalHelp'}),
       setting('remote-access', 'certificateWarningDays', 'web.alerts.certificateWarning', {type: 'number', min: 1, max: 60, unit: 'settings.unit.days'}, {help: 'web.alerts.certificateWarningHelp'}),

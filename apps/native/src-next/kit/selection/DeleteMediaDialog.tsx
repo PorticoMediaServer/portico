@@ -76,7 +76,6 @@ export function DeleteMediaDialog(props: DeleteMediaDialogProps | QueryDeletePro
             description={preview.confirmationKind === 'title' ? preview.confirmation : undefined} />
         </>}
       {props.error ? <SelectionText style={{color: colors.danger}}>{props.error}</SelectionText> : null}
-      {gate.reason === 'limit' ? <SelectionText size={isTV ? 20 : 12} secondary>{selectionText('next.selection.native.neverSplit')}</SelectionText> : null}
     </View>
   </SelectionSurface>;
 }

@@ -53,7 +53,7 @@ export function ServerApiKeys({group, runtime, createRequest, consumeCreateReque
           loading={state.busy} onPress={() => {void keys.issue();}}>{issueLabel}</Button>
       </OverlayFootRow>}>
       {state.pendingCreate ? <SettingsHelp>{t('error.unconfirmedChange')}</SettingsHelp> : <>
-        <PanelBlock><TextField label={t('builder.name')} description={t('web.access.keyNameHelp')} value={keys.name}
+        <PanelBlock><TextField label={t('builder.name')} value={keys.name}
           maxLength={80} editable={!frozen} onChangeText={keys.changeName}/></PanelBlock>
         {apiScopes.map(scope => <SettingsCheckRow key={scope} label={t(`api.scope.${scope}` as MessageId)}
           description={t(`api.scope.${scope}.help` as MessageId)} checked={scopeTicked(keys.ticked, scope)}

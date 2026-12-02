@@ -878,7 +878,7 @@ test('phone Delete applies its authored context gap and text flow without changi
           assert.equal(ofType(facts, SelectionText)[1].props.weight, 700, 'actual file facts retain their drawn emphasis');
         } finally {await copy.host.unmount();}
         if (phone) {
-          const help = ofType(dialog.tree, SelectionText).find(node => text(node).startsWith('The files are deleted'))!;
+          const help = ofType(dialog.tree, SelectionText).find(node => text(node).startsWith('Files are permanently deleted'))!;
           assert.equal(help.props.weight, 400); assert.equal(help.props.style.lineHeight, 18 * state.theme.textScale);
         }
       } finally {await surface.host.unmount(); await ordinary.host.unmount(); await dialog.host.unmount();}
@@ -1147,7 +1147,7 @@ test('phone Delete says the files go for good, with no switch to keep them, and 
   const dialog = await mount(DeleteMediaDialog, props);
   try {
     assert.equal(ofType(dialog.tree, Switch).length, 0);
-    const help = ofType(dialog.tree, SelectionText).find(node => node.props.size === 12 && /The files are deleted from disk at once/.test(text(node)));
+    const help = ofType(dialog.tree, SelectionText).find(node => node.props.size === 12 && /Files are permanently deleted from disk/.test(text(node)));
     assert.ok(help, 'the consequence is said on its own full-width line');
     assert.equal(flattenStyle((dialog.tree as Element).props.footer.props.style).paddingHorizontal, 4);
     let remove = ofType((dialog.tree as Element).props.footer, Button).at(-1)!;
@@ -1173,11 +1173,11 @@ test('phone multi-delete shows the drawn aggregate while retaining the complete 
         const content = text(dialog.tree);
         assert.match(content, /6 files, 6 KB\./);
         if (phone) {
-          assert.match(content, /Playlist and collection entries and saved places go too\./);
+          assert.match(content, /Watch progress and playlist or collection entries will also be removed\./);
           assert.doesNotMatch(content, /Actual target|Artwork actual-|12 playlists/);
           assert.equal(ofType(dialog.tree, TextField)[0]!.props.keyboardType, 'default', 'the drawn phone count confirmation uses the native text keyboard');
           assert.equal(ofType(dialog.tree, Switch).length, 0);
-          assert.equal(ofType(dialog.tree, SelectionText).some(node => /The files are deleted from disk at once/.test(text(node))), false, 'the compact bulk frame omits the separate removal helper');
+          assert.equal(ofType(dialog.tree, SelectionText).some(node => /Files are permanently deleted from disk/.test(text(node))), false, 'the compact bulk frame omits the separate removal helper');
         } else {
           assert.equal(ofType(dialog.tree, TextField)[0]!.props.keyboardType, 'number-pad');
           assert.match(content, /Actual target 0/);
@@ -1196,8 +1196,8 @@ test('phone multi-delete shows the drawn aggregate while retaining the complete 
           const other = {...preview, targets: [{...targets[0]!, dependents: [{kind: 'library-channel', count: 2, description: 'scheduled library channel slots'}]}, targets[1]!]};
           await dialog.update({...props, preview: other});
           assert.match(text(dialog.tree), /2 scheduled library channel slots/);
-          assert.doesNotMatch(text(dialog.tree), /Playlist and collection entries and saved places go too/);
-          assert.ok(ofType(dialog.tree, SelectionText).some(node => /The files are deleted from disk at once/.test(text(node))), 'other dependency previews retain the existing helper');
+          assert.doesNotMatch(text(dialog.tree), /Watch progress and playlist or collection entries will also be removed/);
+          assert.ok(ofType(dialog.tree, SelectionText).some(node => /Files are permanently deleted from disk/.test(text(node))), 'other dependency previews retain the existing helper');
         }
       } finally {await dialog.host.unmount();}
     }

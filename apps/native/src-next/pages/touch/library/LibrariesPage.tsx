@@ -11,6 +11,6 @@ export function LibrariesPage(props: LibraryOverviewProps) {
   return <BrowseFrame testID="native-libraries-overview" scroll={scroll}
     header={{title: t('pins.libraries'), trailing: <Button testID="libraries-edit-pins" variant="text" onPress={props.editPins}>{t('pins.edit')}</Button>}}
     state={view.failure ?? (view.loading ? {kind: 'loading'} : undefined)}>
-    <LibraryTiles libraries={view.libraries} note={t('next.browse.native.libraryOrderHint')}/>
+    <LibraryTiles libraries={view.libraries}/>
   </BrowseFrame>;
 }

@@ -107,7 +107,7 @@ export function useArtist({controller, entry, runtime, actions, selection, openE
     releasePages: {section: releases, next: () => run(controller.nextReleases(releases)), previous: () => run(controller.previousReleases(releases)),
       retry: () => run(controller.retryReleases(releases)), refresh: () => run(controller.refreshReleases(releases))},
     // Only artists (the similar feed for an artist), each opened only while it is still this page's row, paging on as it scrolls.
-    similar: artists.length ? {title: t('music.similarArtists'), subtitle: t(snapshot.similarBySound ? 'music.moreLikeThisBySound' : 'music.moreLikeThisHint'), shape: 'circle',
+    similar: artists.length ? {title: t('music.similarArtists'), subtitle: snapshot.similarBySound ? t('music.moreLikeThisBySound') : undefined, shape: 'circle',
       testID: `music-similar-${entry.id}`,
       items: artists.map(value => ({key: value.id, title: value.displayTitle ?? value.title, selection: selection?.item(value),
         covers: (value.artworkPaths ?? []).flatMap(path => {const source = runtime.artwork(path); return source ? [source] : [];}),

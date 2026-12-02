@@ -13,9 +13,6 @@ sub init()
     name = m.top.findNode("name")
     setType(name, "title", c.text)
     name.translation = [f.gutter, f.browse.titleY]
-    m.chevron = m.top.findNode("chevron")
-    m.chevron.blendColor = c.textSecondary
-    m.siblings = []
     m.views.translation = [0, f.browse.titleY + 12]
     m.top.findNode("viewMark").color = c.accent
     m.tools.translation = [f.gutter, f.grid.toolsY]
@@ -60,10 +57,18 @@ sub onLibrary()
     m.top.findNode("name").text = library.name
     m.top.art = ""
     m.page.visible = false
-    m.siblings = []
-    m.chevron.visible = false
+    m.detail = invalid
+    m.landingData = invalid
+    m.landingDone = (m.top.view <> invalid)
+    if m.home <> invalid
+        m.discover.removeChild(m.home)
+        m.home = invalid
+    end if
+    m.discover.visible = false
     api("GET", "/v1/libraries/" + library.id, invalid, "onDetail", {id: library.id})
-    api("GET", "/v1/libraries", invalid, "onSiblings", {id: library.id})
+    if m.top.view = invalid
+        api("GET", "/v1/libraries/" + library.id + "/landing", invalid, "onLanding", {id: library.id})
+    end if
 end sub
 
 ' One list as a grid: the page's title and count over it, nothing to sort or filter.
@@ -108,21 +113,36 @@ sub onDetail(event as object)
     m.view = 0
     startFromView()      ' a saved view's kind, sort and quick filters, before the toolbar is built
     buildTools()
-    drawViews()
-    drawChips()
-    loadList()
-    ' Discover is offered when the library's own Home has rows; it sits left of the first view,
-    ' which the page opens on
-    api("GET", "/v1/libraries/" + m.top.library.id + "/landing", invalid, "onLanding", {id: m.top.library.id})
+    finishLibraryOpen()
 end sub
 
 sub onLanding(event as object)
     result = event.getData()
-    if event.getRoSGNode().ctx.id <> m.top.library.id or not result.ok or result.data.rows = invalid then return
-    if result.data.rows.count() = 0 or m.detail.views[0].kind = "discover" then return
-    m.detail.views.unshift({kind: "discover"})
-    m.view = m.view + 1
+    if event.getRoSGNode().ctx.id <> m.top.library.id then return
+    m.landingDone = true
+    if result.ok and result.data <> invalid and result.data.rows <> invalid and result.data.rows.count() > 0
+        m.landingData = result.data
+    end if
+    finishLibraryOpen()
+end sub
+
+' Wait for both detail and landing (when not a saved view) so libraries with a Discover tab default
+' straight to Discover with the already-fetched landing payload and zero wasted grid/double fetches.
+sub finishLibraryOpen()
+    if m.detail = invalid or m.landingDone <> true then return
+    if m.top.view = invalid and m.landingData <> invalid and m.detail.views[0].kind <> "discover"
+        m.detail.views.unshift({kind: "discover"})
+        m.view = 0
+    end if
     drawViews()
+    drawChips()
+    if onDiscover()
+        showDiscover(true)
+        if m.top.isInFocusChain() then focusRegion()
+    else
+        showDiscover(false)
+        loadList()
+    end if
     paint()
 end sub
 
@@ -207,33 +227,11 @@ sub showPageState(result as object)
     if m.top.isInFocusChain() then m.page.active = true
 end sub
 
-' The libraries holding the same kind as this one (Films and Films from TMDB): with more than one,
-' the name carries a chevron and its menu switches between them (tv-focus frame 18).
-sub onSiblings(event as object)
-    result = event.getData()
-    if event.getRoSGNode().ctx.id <> m.top.library.id or not result.ok or result.data.items = invalid then return
-    m.siblings = []
-    for each library in result.data.items
-        if library.kind = m.top.library.kind then m.siblings.push(library)
-    end for
-    if m.siblings.count() < 2 then m.siblings = []
-    m.chevron.visible = (m.siblings.count() > 0)
-    name = m.top.findNode("name")
-    m.chevron.translation = [frames().gutter + name.boundingRect().width + 12, frames().browse.titleY + (name.boundingRect().height - 20) / 2]
-    if m.detail <> invalid then drawViews()
-    paint()
-end sub
-
-function hasSwitcher() as boolean
-    return m.siblings.count() > 0
-end function
-
 ' The views beside the name, with the one shown underlined.
 sub drawViews()
     c = colours()
     m.views.removeChildrenIndex(m.views.getChildCount(), 0)
     x = frames().gutter + m.top.findNode("name").boundingRect().width + 56
-    if hasSwitcher() then x = x + 32       ' past the chevron
     m.viewX = []
     for each view in m.detail.views
         label = m.views.createChild("Label")
@@ -667,17 +665,24 @@ sub onViewNamed()
     if not save or name = "" then return
     path = listPath()
     query = mid(path, instr(1, path, "?") + 1)
-    api("POST", "/v1/lists", {kind: "saved_view", name: name, library: m.top.library.id, query: query}, "onViewSaved", {path: path})
+    sig = path + "|" + name
+    if m.saveViewKey = invalid or m.saveViewSig <> sig
+        m.saveViewKey = createObject("roDeviceInfo").getRandomUUID()
+        m.saveViewSig = sig
+    end if
+    api("POST", "/v1/lists", {kind: "saved_view", name: name, library: m.top.library.id, query: query}, "onViewSaved", {path: path}, false, m.saveViewKey)
 end sub
 
 sub onViewSaved(event as object)
     result = event.getData()
     if not result.ok
-        ' the toolbar's own button says it was not kept; pressing it again asks again
+        ' the toolbar's own button says it was not kept; pressing it again retries with the same key
         m.saveFailed = true
         drawTools()
         return
     end if
+    m.saveViewKey = invalid
+    m.saveViewSig = invalid
     m.saveFailed = false
     m.savedAs = event.getRoSGNode().ctx.path
     drawTools()
@@ -690,7 +695,7 @@ sub focusRegion()
     else if m.region = "head"
         m.top.findNode("viewActions").active = true
     else if m.region = "grid" and onDiscover()
-        m.home.active = true
+        if m.home <> invalid then m.home.active = true else m.tools.setFocus(true)
     else if m.region = "grid" and m.grid.visible
         m.grid.setFocus(true)
     else if m.region = "grid" and m.gridState.visible
@@ -708,6 +713,12 @@ sub onActive()
 end sub
 
 sub onToTop()
+    if onDiscover() and m.home <> invalid
+        m.home.toTop = true
+        m.region = "grid"
+        focusRegion()
+        return
+    end if
     if m.grid.visible and m.items.count() > 0 then m.grid.jumpToItem = 0
     if m.region <> "page" then m.region = "grid"
 end sub
@@ -736,15 +747,6 @@ sub paint()
         mark.translation = [m.viewX[m.view][0], y + 52]
         mark.width = m.viewX[m.view][1]
     end if
-    if has and m.region = "switch"
-        ' the ring round the name and its chevron
-        out = metrics().focusSpread + 6
-        name = m.top.findNode("name")
-        m.viewRing.visible = true
-        m.viewRing.translation = [frames().gutter - 18 - out, y - out]
-        m.viewRing.width = name.boundingRect().width + 32 + 36 + out * 2
-        m.viewRing.height = name.boundingRect().height + out * 2
-    end if
     if has and m.region = "views"
         out = metrics().focusSpread + 6
         m.viewRing.visible = true
@@ -755,13 +757,6 @@ sub paint()
 end sub
 
 sub onMenuChosen(event as object)
-    if left(event.getData(), 4) = "lib:"
-        ' a library from the name's menu: the scene opens it
-        for each library in m.siblings
-            if library.id = mid(event.getData(), 5) and library.id <> m.top.library.id then m.top.switchTo = library.id
-        end for
-        return
-    end if
     id = event.getData()
     if id = "view:pin"
         togglePin()
@@ -869,6 +864,10 @@ sub showDiscover(on as boolean)
             m.home.observeField("art", "onHomeArt")
             m.home.observeField("menu", "onHomeMenu")
             m.home.library = m.top.library.id
+            if m.landingData <> invalid
+                m.home.landing = m.landingData
+                m.landingData = invalid
+            end if
         end if
     else
         m.top.art = ""
@@ -1122,8 +1121,6 @@ function onKeyEvent(key as string, press as boolean) as boolean
                 m.region = "head"           ' a saved view's Play, Shuffle, Pin and More
             else if m.detail.views.count() > 1
                 m.region = "views"
-            else if hasSwitcher()
-                m.region = "switch"
             else
                 return false        ' Up from the top goes on to the scene (the now-playing card)
             end if
@@ -1157,30 +1154,6 @@ function onKeyEvent(key as string, press as boolean) as boolean
         else
             return false
         end if
-        focusRegion()
-        return true
-    end if
-    if m.region = "switch"
-        ' the library's name: OK lists the libraries of its kind; Left is the rail
-        if key = "OK"
-            rows = []
-            for each library in m.siblings
-                rows.push({id: "lib:" + library.id, text: library.name, current: library.id = m.top.library.id})
-            end for
-            m.top.menu = {eyebrow: "", title: "Libraries", status: "", rows: rows}
-            return true
-        else if key = "right" and m.detail.views.count() > 1
-            m.region = "views"
-        else if key = "down"
-            m.region = "tools"
-        else if key = "left"
-            return false
-        end if
-        focusRegion()
-        return true
-    end if
-    if key = "left" and m.view = 0 and hasSwitcher()
-        m.region = "switch"     ' Left from the first view: the library's name
         focusRegion()
         return true
     end if
@@ -1220,7 +1193,6 @@ sub showViewHead()
     head = m.top.findNode("viewHead")
     head.visible = true
     m.top.findNode("name").visible = false
-    m.chevron.visible = false
     cover = m.top.findNode("viewCover")
     cover.size = l.cover
     cover.translation = [f.gutter, l.coverY]

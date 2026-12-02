@@ -111,7 +111,7 @@ test('qualified Activity issue replaces normal health, preserves streams and upd
   const majorIssue = {title: 'Qualified source issue', description: 'Remote source', onOpen() {}};
   const view: ActivityPanelView = {...idle(), phase: 'ready', health: 'normal', streamCount: 24, majorIssue, update: {available: true, onOpen() {}}};
   const html = renderToStaticMarkup(createElement(ActivityPanel, {viewerRole: 'owner', view}));
-  assert.match(html, /A problem to look at/); assert.doesNotMatch(html, /Running normally/);
+  assert.match(html, /Needs attention/); assert.doesNotMatch(html, /Running normally/);
   assert.match(html, /data-major-issue="true"/); assert.match(html, /Qualified source issue/);
   assert.match(html, /24 streams/); assert.match(html, /Server update available/);
   const trigger = renderToStaticMarkup(createElement(TopBarActivity, {viewerRole: 'owner', view, open: false, onOpenChange() {}}));
@@ -120,7 +120,7 @@ test('qualified Activity issue replaces normal health, preserves streams and upd
   assert.match(trigger, /Qualified source issue. Server update available/);
   for (const phase of ['loading', 'error'] as const) {
     const guarded = {...view, phase};
-    assert.doesNotMatch(renderToStaticMarkup(createElement(ActivityPanel, {viewerRole: 'owner', view: guarded})), /data-major-issue|A problem to look at|Qualified source issue/);
+    assert.doesNotMatch(renderToStaticMarkup(createElement(ActivityPanel, {viewerRole: 'owner', view: guarded})), /data-major-issue|Needs attention|Qualified source issue/);
     assert.doesNotMatch(renderToStaticMarkup(createElement(TopBarActivity, {viewerRole: 'owner', view: guarded, open: false, onOpenChange() {}})), /majorDot|Qualified source issue/);
   }
   for (const viewerRole of ['member', 'administrator'] as const) {

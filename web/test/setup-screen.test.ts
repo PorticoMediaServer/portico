@@ -33,7 +33,7 @@ test('each drawn setup state shows its own catalogue words and only the actions 
   has(render({kind: 'connecting'}), t('web.setup.preparing'), '1d-1');
   // 1: the form, Portico Account first.
   const form = render({kind: 'form', mode: 'choose', name: ''});
-  for (const text of [t('web.setup.welcome'), go, t('web.setup.recommended'), t('web.setup.tabTrip')]) has(form, text, '1');
+  for (const text of [t('web.setup.welcome'), go, t('web.setup.recommended')]) has(form, text, '1');
   lacks(form, back, '1 has no Back');
   // 1c: local sign-in asks for the owner.
   const local = render({kind: 'form', mode: 'local', name: 'Den'});

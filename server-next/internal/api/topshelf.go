@@ -198,6 +198,6 @@ func (s *Server) topShelfPoster(r *http.Request, item Item, known map[string]str
 	if err != nil {
 		return "", err
 	}
-	known[item.RootID] = imageMap(show.Images)["poster"]
+	known[item.RootID] = s.itemImages(show.Item)["poster"]
 	return known[item.RootID], nil
 }

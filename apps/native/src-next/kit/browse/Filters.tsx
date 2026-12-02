@@ -77,7 +77,7 @@ function FieldControl({id, label, state, platform, onChange, onSearch, onShowAll
   onChange: (value: FilterFieldValue) => void; onSearch: (query: string) => void; onShowAll?: () => void; onRetry?: () => void; focusPrefix?: string;
 }) {
   const theme = useTheme();
-  const help = state.help ?? (id === 'year' ? t('next.browse.native.decadesHelp') : id === 'genre' && platform === 'phone' ? t('next.browse.native.includeHelp') : undefined);
+  const help = state.help ?? (id === 'genre' && platform === 'phone' ? t('next.browse.native.includeHelp') : undefined);
   const status = state.status === 'loading' || state.status === 'error';
   return <>
     {state.kind === 'values' && <>

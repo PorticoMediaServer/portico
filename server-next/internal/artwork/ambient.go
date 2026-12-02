@@ -94,6 +94,9 @@ func (s *Store) readAmbient(id, variant string) ([]byte, string, error) {
 	if !ValidID(id) {
 		return nil, "", ErrNotFound
 	}
+	if spec, ok := s.lookupFallback(id); ok {
+		return s.readFallbackAmbient(spec, variant)
+	}
 	place := s.place(id, variant)
 	data, err := os.ReadFile(place)
 	if !errors.Is(err, fs.ErrNotExist) {

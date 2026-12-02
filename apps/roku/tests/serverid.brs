@@ -36,6 +36,31 @@ sub main()
     renew()
     check("a sign-in kept with no server id: signed out, nothing sent", m.sent.count() = 0 and m.top.signInEnded = true)
 
+    ' P1 #6b: POST preserves its Idempotency-Key across a 401 token renewal retry
+    fresh("srv_home")
+    m.waiting = []
+    postReply = {result: invalid}
+    send({method: "POST", path: "/v1/lists", body: {name: "Watchlist"}, reply: postReply, public: false}, false)
+    firstKey = m.sent[0].headers["Idempotency-Key"]
+    check("POST attaches an Idempotency-Key", firstKey <> invalid and firstKey <> "")
+    reply(0, 401, {})
+    reply(1, 200, here)
+    reply(2, 200, {accessToken: "fresh-access", refreshToken: "fresh-refresh"})
+    check("401 renewal retry reuses the exact same Idempotency-Key", m.sent.count() = 4 and m.sent[3].headers["Idempotency-Key"] = firstKey)
+
+    ' P0 #6: RSA server list check classifies rotated unknown keyId separately from invalid payload
+    fresh("srv_home")
+    m.waiting = []
+    listReply = {result: invalid, ctx: {accountId: "acc_1"}}
+    send({method: "GET", path: "/v1/servers?signature=rsa", reply: listReply, public: true, origin: "https://web.getportico.tv"}, false)
+    reply(0, 200, {list: {payload: "eyJraW5kIjoicG9ydGljby5zZXJ2ZXItbGlzdCJ9"}, listRsa: {keyId: "rotatedNewKey", signature: "AAAA"}})
+    check("unknown RSA keyId returns list_key_unknown error", listReply.result <> invalid and not listReply.result.ok and listReply.result.error.code = "list_key_unknown")
+
+    listReply2 = {result: invalid, ctx: {accountId: "acc_1"}}
+    send({method: "GET", path: "/v1/servers?signature=rsa", reply: listReply2, public: true, origin: "https://web.getportico.tv"}, false)
+    reply(1, 200, {list: {payload: "not+valid+b64="}, listRsa: {keyId: "eSciPMCuwQAE", signature: "AAAA"}})
+    check("malformed payload returns list_unchecked error", listReply2.result <> invalid and not listReply2.result.ok and listReply2.result.error.code = "list_unchecked")
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 

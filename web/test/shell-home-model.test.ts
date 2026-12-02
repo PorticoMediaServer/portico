@@ -128,8 +128,8 @@ test('Home hero facts format the displayed parent with canonical order and prese
   const target = {id: 'episode', kind: 'episode' as const, title: f.episode, duration: 1200, playback: {itemId: 'file', startSeconds: 120}};
   const document = {spotlight: [{entry, resumeTarget: target, reason: {kind: 'featured', text: {code: 'featured', fallback: f.reason}}}]} as HomeDocument;
   const slide = homeSpotlights(document, env)[0];
-  assert.deepEqual(slide.facts.map(part => [part.id, part.role]), [['year', 'value'], ['genres', 'supplement'], ['season-count', 'supplement']]);
-  assert.equal(slide.facts[1].text, `${f.genre}, ${f.secondGenre}`);
+  assert.deepEqual(slide.facts.map(part => [part.id, part.role]), [['year', 'value'], ['genre-0', 'supplement'], ['genre-1', 'supplement'], ['season-count', 'supplement']]);
+  assert.equal(slide.facts[1].text, f.genre); assert.equal(slide.facts[2].text, f.secondGenre);
   assert.equal(slide.primary?.entry, target); assert.equal(slide.entry, entry);
   assert.ok(!slide.facts.some(part => part.text.includes('TV-14') || part.id === 'duration'));
   const focusedEpisode = {...target, show: {id: 'show', name: f.show}};
@@ -143,7 +143,7 @@ test('Home collection caption consumes authoritative collection facts and never 
   const collection = {collection: {itemCount: 4}, mediaKind: 'movie', firstYear: 1995, lastTitle: f.lastFilm};
   const caption = homeCollectionCaption(collection, env);
   assert.equal(caption.length, 1); assert.equal(caption[0].id, 'collection-summary');
-  assert.ok(caption[0].text.includes('Four films')); assert.ok(caption[0].text.includes('1995')); assert.ok(caption[0].text.includes(f.lastFilm));
+  assert.ok(caption[0].text.includes('4 movies')); assert.ok(caption[0].text.includes('1995')); assert.ok(caption[0].text.includes(f.lastFilm));
   assert.ok(!homeCollectionCaption({...collection, firstYear: undefined}, env)[0].text.includes(f.lastFilm));
   assert.deepEqual(homeCollectionCaption({...collection, mediaKind: undefined}, env), []);
 });

@@ -322,7 +322,6 @@ function onKeyEvent(key as string, press as boolean) as boolean
         rowMenu(m.focus)
         return true
     end if
-    if key = "left" then return true
     return false
 end function
 

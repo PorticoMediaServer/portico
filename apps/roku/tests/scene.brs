@@ -26,6 +26,102 @@ sub main()
     m.store.pintoken = "tok"
     onProfiles({data: {ok: true, data: {items: [{id: "p1"}, {id: "p2", pinRequired: true}]}}, getData: function() as object : return m.data : end function})
     check("the remembered PIN profile is chosen with its token", m.sent.count() = 1 and m.sent[0].path = "/v1/profiles/p2/select" and m.sent[0].body.pinToken = "tok")
+
+    ' P0 #1: migration retains stored serverId instead of clearing it, and switchServer() persists serverId
+    m.store = {origin: "http://first.example", serverid: "srv_first", servername: "First", refreshtoken: "r1", profileid: "p1", servers: ""}
+    m.global = {origin: "http://first.example", together: {ask: invalid}, libraryNames: {}, looks: {showBackdrops: true, reduceMotion: false}, pageShownAgain: 0}
+    m.rail = {profileName: "", profileColour: "", visible: true, open: false, current: "home", entries: [],
+        hasField: function(f as string) as boolean : return false : end function,
+        isInFocusChain: function() as boolean : return false : end function}
+    m.railSlide = {control: ""}
+    m.railSlideKey = {keyValue: []}
+    m.screens = makeScreens()
+    m.sheet = {visible: false, menu: invalid, hasField: function(f as string) as boolean : return false : end function}
+    m.backdrop = {art: "", poster: "", tint: "", quiet: false}
+    m.top = makeSceneTop()
+    m.confirm = {model: invalid, chosen: "", visible: false}
+    m.entered = true
+    m.starting = false
+    onMe({data: {ok: true, data: {profile: {id: "p1", name: "Sam", color: "blue"}}}, getData: function() as object : return m.data : end function})
+    migrated = serverAt(rememberedServers(storeRead("servers")), "http://first.example")
+    check("migration keeps stored serverId in remembered servers", migrated <> invalid and migrated.serverId = "srv_first")
+    rememberServer({origin: "http://second.example", name: "Second", serverId: "srv_second", kind: "local", refreshToken: "r2", profileId: "p2"})
+    m.sent = []
+    switchServer("http://second.example")
+    check("switchServer stores target serverId and passes it to task session", storeRead("serverId") = "srv_second" and m.task.session.serverId = "srv_second")
+    keptFirst = serverAt(rememberedServers(storeRead("servers")), "http://first.example")
+    check("setAsideCurrent keeps previous server's serverId and refreshToken", keptFirst <> invalid and keptFirst.serverId = "srv_first" and keptFirst.refreshToken = "r1")
+
+    ' P0 #2: opening an episode with play = false opens ShowScreen at its season and episode
+    m.screens = makeScreens()
+    m.screen = m.screens.createChild("HomeScreen")
+    m.rail.entries = [{id: "lib_tv", icon: "tv", label: "TV"}]
+    m.rail.current = "home"
+    onOpenAsk({item: {id: "ep_9", kind: "episode", title: "Pilot", rootId: "sh_1", rootTitle: "The Show", parentId: "sea_1", libraryId: "lib_tv"}, play: false})
+    check("episode open (play=false) pushes ShowScreen with seasonId and episodeId", m.screen.subtype() = "ShowScreen" and m.screen.item.id = "sh_1" and m.screen.item.seasonId = "sea_1" and m.screen.item.episodeId = "ep_9" and m.rail.current = "lib_tv")
+
+    ' P0 #5a: AppLaunchComplete fires once
+    m.launchSignalled = false
+    m.top.beacons = []
+    signalLaunchComplete()
+    signalLaunchComplete()
+    check("AppLaunchComplete fires exactly once", m.top.beacons.count() = 1 and m.top.beacons[0] = "AppLaunchComplete")
+
+    ' P0 #5b: roInput deep link works during active playback and supports series deep links
+    m.entered = true
+    m.screens = makeScreens()
+    homeSc = m.screens.createChild("HomeScreen")
+    playerSc = m.screens.createChild("PlayerScreen")
+    m.screen = playerSc
+    m.rail.visible = false
+    m.sent = []
+    m.top.deepLink = {contentId: "sh_42", mediaType: "series"}
+    onDeepLink()
+    check("roInput deep link runs while PlayerScreen is active (rail hidden)", m.sent.count() = 1 and m.sent[0].path = "/v1/items/sh_42")
+    onLinked({data: {ok: true, data: {id: "sh_42", kind: "show", title: "Series", nextEpisode: {id: "ep_42", kind: "episode", title: "Ep 1"}}},
+        node: {ctx: {mediaType: "series"}},
+        getData: function() as object : return m.data : end function,
+        getRoSGNode: function() as object : return m.node : end function})
+    check("series deep link stops prior player and plays nextEpisode directly", playerSc.closeNow = true and m.screen.subtype() = "PlayerScreen" and m.screen.item.id = "ep_42")
+
+    ' P0 #5d: Back at Home asks Exit confirmation and sets exitApp on confirm
+    m.screens = makeScreens()
+    m.screen = m.screens.createChild("HomeScreen")
+    m.rail.visible = true
+    m.rail.current = "home"
+    m.entered = true
+    m.top.exitApp = false
+    m.confirm.model = invalid
+    handled = onKeyEvent("back", true)
+    check("Back on Home opens Exit confirmation dialog", handled = true and m.confirmKind = "exit" and m.confirm.model.verb = "Exit")
+    m.confirm.chosen = "cancel"
+    onConfirmAnswer()
+    check("Cancelling Exit keeps app running", m.top.exitApp = false)
+    onKeyEvent("back", true)
+    m.confirm.chosen = "confirm"
+    onConfirmAnswer()
+    check("Confirming Exit sets exitApp true", m.top.exitApp = true)
+
+    ' P1 #1: Settled Left Rail order and onLibrariesAgain preserves current and never duplicates Live TV
+    m.hasLive = false
+    m.rail.current = "lib_movies"
+    onLibraries({data: {ok: true, data: {items: [{id: "lib_movies", name: "Movies", kind: "movies"}, {id: "lib_books", name: "Books", kind: "books"}, {id: "lib_tv", name: "Shows", kind: "shows"}]}},
+        getData: function() as object : return m.data : end function})
+    ids = []
+    for each e in m.rail.entries
+        ids.push(e.id)
+    end for
+    check("Left Rail order is Search, Home, Saved, then non-reading libraries", ids.join(",") = "search,home,saved,lib_movies,lib_tv")
+    check("onLibraries does not clobber active rail current", m.rail.current = "lib_movies")
+    m.hasLive = true
+    onLibrariesAgain()
+    onLibrariesAgain()
+    ids2 = []
+    for each e in m.rail.entries
+        ids2.push(e.id)
+    end for
+    check("onLibrariesAgain appends Live TV once as peer library without resetting current", ids2.join(",") = "search,home,saved,lib_movies,lib_tv,live" and m.rail.current = "lib_movies")
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 
@@ -39,6 +135,69 @@ sub check(name as string, ok as boolean)
 end sub
 
 ' --- stand-ins for what the scene's other scripts give it ---------------------------------------
+function makeNode(kind as string) as object
+    return {
+        _kind: kind, visible: true, active: false, art: "", item: invalid, closeNow: false,
+        subtype: function() as string : return m._kind : end function,
+        hasField: function(f as string) as boolean : return f = "closeNow" or f = "covered" or f = "quiet" or f = "menu" or f = "cleanup" : end function,
+        observeField: sub(f as string, cb as string) : end sub
+    }
+end function
+
+function makeScreens() as object
+    return {
+        children: [], translation: [0, 0],
+        getChildCount: function() as integer : return m.children.count() : end function,
+        getChild: function(i as integer) as object : return m.children[i] : end function,
+        createChild: function(kind as string) as object
+            n = makeNode(kind)
+            m.children.push(n)
+            return n
+        end function,
+        removeChildIndex: sub(i as integer)
+            m.children.delete(i)
+        end sub,
+        removeChildrenIndex: sub(count as integer, start as integer)
+            m.children = []
+        end sub
+    }
+end function
+
+function makeSceneTop() as object
+    return {
+        deepLink: invalid, exitApp: false, beacons: [],
+        audioPlayer: {visible: false, now: invalid, command: ""},
+        nowPlaying: {visible: false},
+        signalBeacon: sub(name as string)
+            m.beacons.push(name)
+        end sub,
+        findNode: function(id as string) as dynamic
+            if id = "audioPlayer" then return m.audioPlayer
+            if id = "nowPlaying" then return m.nowPlaying
+            return invalid
+        end function
+    }
+end function
+
+function faceColour(name as dynamic) as string
+    return "0x28587AFF"
+end function
+
+function deviceProfile() as object
+    return {}
+end function
+
+function imageUrl(path as dynamic, w as integer, h as integer) as string
+    return ""
+end function
+
+function ambientUrl(path as dynamic) as string
+    return ""
+end function
+
+sub logApp(level as string, area as string, message as string)
+end sub
+
 sub storeWrite(values as object)
     for each key in values
         m.store[lcase(key)] = values[key]

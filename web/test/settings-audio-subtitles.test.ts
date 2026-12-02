@@ -81,7 +81,7 @@ test('the preview uses the player palette at the drawn position and scale', () =
 });
 
 test('the picker copy is in the catalogue', () => {
-  for (const key of ['next.settings.audioSubtitles.search', 'next.settings.audioSubtitles.addHint', 'next.settings.audioSubtitles.noMatch',
+  for (const key of ['next.settings.audioSubtitles.search', 'next.settings.audioSubtitles.noMatch',
     'next.settings.audioSubtitles.allAdded', 'next.settings.audioSubtitles.previewLabel', 'next.settings.cancel'])
     assert.equal(defaultI18n.has(key), true, key);
 });

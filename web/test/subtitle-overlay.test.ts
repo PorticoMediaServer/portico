@@ -283,7 +283,7 @@ test('image subtitles: "Forced only" shows the lines the disc marks forced and n
 test('image subtitles: a file the worker cannot read, and a worker that dies', async () => {
   const context = (failed: (reason: unknown) => void = () => {}) => ({canvas: canvas().element, read: noRead, signal: new AbortController().signal, failed});
   const unreadable = imageWorker({type: 'failed', code: 'no_pictures'});
-  await assert.rejects(new ImageSubtitleRenderer({spawn: () => unreadable.worker}).load({kind: 'dvb', data: new Uint8Array(4)}, context()), /no pictures/);
+  await assert.rejects(new ImageSubtitleRenderer({spawn: () => unreadable.worker}).load({kind: 'dvb', data: new Uint8Array(4)}, context()), /subtitle track can’t be displayed/);
   assert.equal(unreadable.worker.terminated, true);
   const dying = imageWorker(track()), reasons: unknown[] = [];
   const renderer = new ImageSubtitleRenderer({spawn: () => dying.worker});

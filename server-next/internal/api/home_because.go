@@ -20,7 +20,7 @@ func (s *Server) becauseHomeRows(r *http.Request, named string) ([]HomeRow, erro
 			if err != nil {
 				return nil, refuse(err)
 			}
-			row = homePage(row, page, false)
+			row = s.homePage(row, page, false)
 		}
 		rows = append(rows, row)
 	}

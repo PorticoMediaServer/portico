@@ -14,8 +14,7 @@ test('ruling31 TV hand-off uses the genuine server name and exact bounded-state 
 test('player panels retain the exact temporary-change and uninterrupted-listening frame copy', () => {
   const {t} = createI18n('en-US');
   assert.equal(t('player.opt.temporaryChanges'), 'Changes here last until you stop watching.');
-  assert.equal(t('player.opt.defaultsUnchanged'), 'Your defaults stay as they are in Settings.');
-  assert.equal(t('player.opt.hearingContinues'), "What you're hearing keeps playing.");
+  assert.equal(t('player.opt.hearingContinues'), 'Audio continues playing in the background.');
 });
 
 test('catalogue: every en-US message parses, and the regional catalogues keep its arguments', () => {
@@ -213,7 +212,7 @@ test('Hosted-backed surfaces name the Portico Account, never "your server"', () 
   assert.match(presentError(offline, 'link').body, /Portico Account/);
   assert.match(presentError(offline, 'sign-in', {service: 'portico-account'}).body, /Portico Account/);
   assert.match(presentError(offline, 'sign-in').body, /your server/, 'a direct sign-in still means the server');
-  assert.match(presentError(offline, 'portico-account', {retrying: true}).body, /Portico Accounts.*keeps trying/);
+  assert.match(presentError(offline, 'portico-account', {retrying: true}).body, /Portico Accounts.*keep trying/);
   assert.match(presentError(offline, 'portico-account', {deviceOnline: false}).body, /This device is offline/);
   assert.equal(presentError({status: 504, code: 'timeout'}, 'portico-account').messageId, 'error.account.timeout');
   assert.equal(presentError(offline, 'portico-account').title, 'Your Portico Account couldn’t load');
@@ -228,7 +227,7 @@ test('a picture height is a name, not an amount: 1080p, never 1,080p', () => {
 test('credits cards preserve the published after-scene and automatic-countdown text', () => {
   const {t} = createI18n('en-US');
   assert.equal(t('player.upNext.startsAfterScene', {time: '1:28'}), 'Starts in 1:28, after the scene');
-  assert.equal(t('player.upNext.sceneAfterCredits'), "There's a scene after the credits. Skip credits takes you straight to it.");
+  assert.equal(t('player.upNext.sceneAfterCredits'), 'There’s a scene after the credits. Skip credits jumps straight to it.');
   assert.equal(t('player.upNext.playingIn', {seconds: 7}), 'Playing in 7s');
 });
 

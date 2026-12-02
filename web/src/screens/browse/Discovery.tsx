@@ -99,8 +99,8 @@ export function LibraryDiscoveryScreen({menuContext, service, route, header, emp
       // Discover's rows are Home's rows (kit .card: 190 at 1440, 118 / square 132 on a phone);
       // only the full grid keeps the frame's seven fluid columns.
       const rowWidth = homeLayout(width)[square ? 'square' : 'poster'] * (appearance.cardSize === 'small' ? .8 : appearance.cardSize === 'large' ? 1.2 : 1);
-      const cardWidth = resume ? 456 : rowWidth, musicGenres = snapshot.projection!.scope.libraryKind === 'music' && section.id === 'genres';
-      const shape = resume ? 456 / 180 : musicGenres ? cardWidth / 152 : square ? 1 : 2 / 3;
+      const cardWidth = resume ? 368 : rowWidth, musicGenres = snapshot.projection!.scope.libraryKind === 'music' && section.id === 'genres';
+      const shape = resume ? 368 / 140 : musicGenres ? cardWidth / 152 : square ? 1 : 2 / 3;
       return <PagedShelf key={section.id} focusScope={service} heading={discoveryHeading(section)}
         platform={width >= 1024 ? 'desktop' : 'phone-web'} reducedMotion={preferences?.reducedMotion ?? reducedMotion} items={section.entries} getKey={entry => entry.id} cardWidth={cardWidth} artworkRatio={shape}
         hasMore={!!section.nextCursor} continuation={section.nextCursor} onMore={() => {void service.next(section.id);}} onSeeAll={section.seeAll ? () => onSeeAll(section) : undefined}

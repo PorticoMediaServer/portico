@@ -57,7 +57,7 @@ export function entryFromItem(item: Item, libraryId?: string): ContentEntry | un
     : item.kind === 'season' ? {seasonNumber: item.index}
     : item.kind === 'track' ? {trackNumber: item.index, discNumber: item.parentIndex} : {};
   const entry: Record<string, unknown> = {
-    id: item.id, kind, title: item.title, libraryId: library, posterUrl: picture, backdropUrl: item.images?.backdrop,
+    id: item.id, kind, title: item.title, libraryId: library, posterUrl: picture, backdropUrl: item.images?.backdrop, logoUrl: item.images?.logo,
     stillUrl: item.kind === 'episode' ? item.images?.thumb : undefined,
     overview: item.summary, author: item.author, year: item.year, releaseDate: item.releaseDate, airDate: item.kind === 'episode' ? item.releaseDate : undefined,
     contentRating: item.contentRating, addedAt: item.addedAt, rating: item.ratings?.community, userRating: stars(state?.rating),

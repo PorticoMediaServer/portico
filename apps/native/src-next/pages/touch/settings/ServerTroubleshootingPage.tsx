@@ -119,7 +119,7 @@ function Reports({group}: {group: ReportsGroup}) {
       disabled={state.phase !== 'ready'} onPress={row.open}/>)}</PageList>}
     {state.next && <PageActions onPage><Button size="compact" disabled={state.phase !== 'ready'} onPress={view.more}>{t('action.showMore')}</Button></PageActions>}
     {records && <>
-      <PageHeading title={t('settings.server.records')} lede={t('next.settings.recordsHelp')}/>
+      <PageHeading title={t('settings.server.records')}/>
       <Select label={t('settings.server.records')} value={records.lane} options={records.lanes} onValueChange={records.chooseLane}/>
       {records.items.length ? <PageList>{records.items.map((record, index) => <TroubleshootingRow key={record.key} first={index === 0} title={record.title} detail={record.detail}/>)}</PageList>
         : <PageNote onPage>{t('settings.server.records.none')}</PageNote>}

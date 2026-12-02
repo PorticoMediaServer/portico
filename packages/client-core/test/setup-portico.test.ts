@@ -109,7 +109,7 @@ test('the page goes only to the Portico Account site: an approval address anywhe
     await assert.rejects(f.ports.requestApproval(true, f.context()), {code: 'cancelled'}, 'the refused address is not kept to open later');
     assert.deepEqual(f.navigated, []);
   }
-  assert.match(setupErrorMessage({code: 'approval_address_foreign', retryable: false}), /isn’t on Portico’s site, so it wasn’t opened/);
+  assert.match(setupErrorMessage({code: 'approval_address_foreign', retryable: false}), /unrecognized approval link, so Portico blocked it/);
 });
 
 test('a server already set up takes no approval: one that comes back in the address is dropped unread and never sent', async t => {

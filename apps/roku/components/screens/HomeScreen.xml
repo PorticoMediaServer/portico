@@ -17,7 +17,11 @@
     <field id="covered" type="boolean" onChange="onCovered"/>
     <field id="menuChosen" type="string" alwaysNotify="true" onChange="onMenuChosen"/>
     <!-- A library's id, for its Discover tab: the same rows read from the library's own landing. -->
-    <field id="library" type="string" onChange="load"/>
+    <field id="library" type="string"/>
+    <!-- Pre-fetched landing payload from LibraryScreen to avoid double-fetching Discover. -->
+    <field id="landing" type="assocarray" onChange="onLandingData"/>
+    <!-- Set true once the first usable state (rows or notice) renders, for AppLaunchComplete. -->
+    <field id="ready" type="boolean" value="false"/>
   </interface>
   <script type="text/brightscript" uri="HomeScreen.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Theme.brs"/>

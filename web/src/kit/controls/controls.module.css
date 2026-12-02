@@ -16,17 +16,18 @@
      a one-line button keeps the height drawn for it, by the kit or by its caller. */
   height: var(--control-height); min-height: min-content; border-radius: var(--control-radius); padding: 0 var(--control-inset); gap: var(--control-gap);
   font-size: var(--type-button-size); line-height: var(--type-button-line); font-weight: var(--type-button-weight); letter-spacing: var(--type-button-tracking);
-  text-align: center; transition: transform 160ms var(--ease-out), background 160ms var(--ease-out);
+  text-align: center; transition: transform 180ms var(--ease-out), background 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
 }
 .button:active:not(:disabled) {transform: scale(.97);}
-.button[data-variant="primary"] {background: var(--color-text); color: var(--color-ink);}
-.button[data-variant="primary"]:hover:not(:disabled) {background: var(--color-white);}
+.button[data-variant="primary"] {background: #f5f8fc; color: var(--color-ink); box-shadow: 0 10px 26px rgba(0,0,0,.46);}
+.button[data-variant="primary"]:hover:not(:disabled) {background: var(--color-white); transform: translateY(-1px); box-shadow: 0 14px 32px rgba(0,0,0,.62);}
 .button[data-variant="destructive"] {background: var(--color-record); color: #2a0808;}
 .button[data-variant="destructive"]:hover:not(:disabled) {background: #f58a8a;}
-.button[data-variant="glass"] {background: var(--glass-fill); backdrop-filter: blur(var(--glass-blur)); -webkit-backdrop-filter: blur(var(--glass-blur));}
-.button[data-variant="glass"]:hover:not(:disabled) {background: var(--glass-hover-fill);}
+.button[data-variant="glass"] {background: rgba(255,255,255,.12); backdrop-filter: blur(18px) saturate(1.25); -webkit-backdrop-filter: blur(18px) saturate(1.25); box-shadow: 0 8px 24px rgba(0,0,0,.32);}
+.button[data-variant="glass"]:hover:not(:disabled) {background: rgba(255,255,255,.20); transform: translateY(-1px); box-shadow: 0 12px 28px rgba(0,0,0,.44);}
 .buttonLabel {min-width: 0; overflow-wrap: anywhere; text-wrap: balance;}
 .button > .glyph, .spinner {width: var(--control-icon); height: var(--control-icon); flex: none;}
+.button[data-size="hero"]:is([data-variant="primary"], [data-variant="glass"]) {--control-radius: 12px;}
 .button[data-size="compact"] {--control-height: 46px; font-size: var(--type-compact-button-size); line-height: var(--type-compact-button-line);}
 .button[data-size="small"] {--control-height: var(--button-small-height); --control-radius: var(--button-small-radius); --control-inset: var(--button-small-padding-x); --control-gap: var(--button-small-gap); --control-icon: var(--button-small-icon); font-size: var(--type-compact-button-size);}
 .button[data-size="xs"] {--control-height: var(--button-xs-height); --control-radius: var(--button-xs-radius); --control-inset: var(--button-xs-padding-x); --control-gap: var(--button-xs-gap); --control-icon: var(--button-xs-icon); font-size: 14px;}
@@ -275,14 +276,14 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .button, .chip, .segment, .switch, .switch::after {transition: none;}
-  .button:active:not(:disabled) {transform: none;}
+  .button:active:not(:disabled), .button:hover:not(:disabled) {transform: none;}
   .spinner {animation: none;}
   .selectMenu {animation: reducedMenu var(--motion-reduced) linear;}
   .selectMenu[data-state="closed"] {animation: reducedMenuOut var(--motion-reduced) linear;}
   .tabPanel[data-state="active"] {animation-duration: var(--motion-reduced);}
 }
 [data-reduce-motion="true"] :is(.button, .chip, .segment, .switch), [data-reduce-motion="true"] .switch::after {transition: none;}
-[data-reduce-motion="true"] .button:active:not(:disabled) {transform: none;}
+[data-reduce-motion="true"] .button:active:not(:disabled), [data-reduce-motion="true"] .button:hover:not(:disabled) {transform: none;}
 [data-reduce-motion="true"] .spinner {animation: none;}
 [data-reduce-motion="true"] .selectMenu {animation: reducedMenu var(--motion-reduced) linear;}
 [data-reduce-motion="true"] .selectMenu[data-state="closed"] {animation: reducedMenuOut var(--motion-reduced) linear;}

@@ -1,4 +1,5 @@
 import type {ListeningRequest} from './listening.ts';
+import {serviceText} from './presentation/service-text.ts';
 import {unreadableServerResponse} from './server-messages.ts';
 import {serverPath} from './query/server-api.ts';
 
@@ -36,9 +37,9 @@ export function itemChapters(item: unknown, versionId?: string): ItemChapters | 
     .filter(m => m.kind === 'chapter' && ms(m.startMs) && ms(m.endMs) && m.endMs > m.startMs).sort((a, b) => (a.startMs as number) - (b.startMs as number));
   const parts = (Array.isArray(version.parts) ? version.parts : []).filter(obj);
   const raw: {title: string; startMs: number; endMs: number}[] = marks.length
-    ? marks.map((m, n) => ({title: text(m.title) && m.title.trim() ? m.title : `Chapter ${n + 1}`, startMs: m.startMs as number, endMs: m.endMs as number}))
+    ? marks.map((m, n) => ({title: text(m.title) && m.title.trim() ? m.title : serviceText('next.kit.chapter', {number: n + 1}), startMs: m.startMs as number, endMs: m.endMs as number}))
     : parts.length > 1 && parts.every(p => ms(p.offsetMs) && ms(p.durationMs) && p.durationMs > 0)
-      ? parts.map((p, n) => ({title: `Part ${n + 1}`, startMs: p.offsetMs as number, endMs: (p.offsetMs as number) + (p.durationMs as number)}))
+      ? parts.map((p, n) => ({title: serviceText('mediaInfo.part', {number: n + 1}), startMs: p.offsetMs as number, endMs: (p.offsetMs as number) + (p.durationMs as number)}))
       : [];
   // A chapter ends where the next begins and never past the end of the book.
   const spans = raw.map((span, n) => {

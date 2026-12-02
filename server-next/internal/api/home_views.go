@@ -87,7 +87,7 @@ func (s *Server) fillViewRows(r *http.Request, rows []HomeRow) error {
 		if err != nil {
 			return err
 		}
-		row.Items, row.NextCursor, row.Query, row.Deferred = itemShapes(page.Items), page.NextCursor, query, false
+		row.Items, row.NextCursor, row.Query, row.Deferred = s.itemShapes(page.Items), page.NextCursor, query, false
 	}
 	return nil
 }

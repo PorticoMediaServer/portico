@@ -402,6 +402,6 @@ test('a route that cannot restore the retained position never announces ready or
   await until(() => of('ready').length + of('error').length > 0);
   assert.equal(of('ready').length, 0);
   assert.equal(of('firstFrame').length, 0);
-  assert.equal(of('error')[0]?.error, 'The previous playback position is unavailable on this connection. Your position has been retained.');
+  assert.equal(of('error')[0]?.error, 'Couldn’t seek to your previous position on this connection. Your place is still saved.');
   assert.equal(player().paused, true);
 });

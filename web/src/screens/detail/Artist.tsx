@@ -211,7 +211,7 @@ function ArtistBody({context, libraryId, artistId, lease, retry, back}: {context
         {top && <ArtistTopSongs context={context} lease={lease} libraryId={libraryId} top={top} witness={witness} phone={phone} artistId={popular ? undefined : artistId}
           heading={popular ? serverTextLabel(serviceI18n(), popular.heading) : t('music.topSongs')} preview={popular ? undefined : TOP_SONGS_PREVIEW} />}
     </PanelBlock>
-    {similar?.page === projection && similarRead.current === similar.token && <SimilarTitleRow heading={t('music.similarArtists')} subtitle={t(similar.value.bySound ? 'music.moreLikeThisBySound' : 'music.moreLikeThisHint')}
+    {similar?.page === projection && similarRead.current === similar.token && <SimilarTitleRow heading={t('music.similarArtists')} subtitle={similar.value.bySound ? t('music.moreLikeThisBySound') : undefined}
       first={similar.value} scope={similar.scope} binding={{context}} guard={() => {
         if (!witness() || similarRead.current !== similar.token) throw new DOMException('Artist related read changed', 'AbortError');
       }} />}

@@ -1,0 +1,133 @@
+' HomeScreen hardening tests:
+' - P0 #5d: Back returns to top row / first card first, then bubbles false at origin so MainScene can ask Exit
+' - P1 #2: Customize Home hidden & unfocusable on Library Discover (m.top.library <> "")
+' - P1 #6e: makeNear() recycles off-screen shelves beyond [i - 2, i + 2] and remembers focusedIndex
+
+sub main()
+    m.failed = 0
+    m.passed = 0
+
+    ' Build 8 mock rows (each with 6 items so jumpTo=4 is within bounds)
+    m.rows = []
+    for idx = 0 to 7
+        items = []
+        for j = 0 to 5
+            items.push({id: "it_" + idx.toStr() + "_" + j.toStr(), kind: "movie", title: "Movie", images: {}})
+        end for
+        m.rows.push({row: {id: "row_" + idx.toStr(), title: "Row " + idx.toStr(), shape: "poster", items: items}, shelf: invalid, y: idx * 432, asked: false})
+    end for
+    m.memory = {}
+    m.details = {}
+    m.rest = {control: ""}
+    m.focus = 0
+    m.onCustomize = false
+    m.page = {
+        children: [], translation: [0, 0], nextId: 0,
+        createChild: function(kind as string) as object
+            m.nextId = m.nextId + 1
+            s = {
+                _id: m.nextId,
+                translation: [0, 0], shape: "", heading: "", subheading: "", cards: invalid, focusedIndex: 3, active: false, jumpTo: 0,
+                observeField: sub(f as string, cb as string) : end sub,
+                unobserveField: sub(f as string) : end sub
+            }
+            m.children.push(s)
+            return s
+        end function,
+        removeChild: sub(node as object)
+            for k = 0 to m.children.count() - 1
+                if m.children[k]._id = node._id
+                    m.children.delete(k)
+                    exit for
+                end if
+            end for
+        end sub
+    }
+    m.customizeLine = {translation: [0, 0], visible: false}
+    m.slide = {state: "stopped", control: "stop"}
+    m.slideTo = {keyValue: []}
+    m.rowsY = 520
+    m.loadingDelay = {control: ""}
+    m.top = {
+        library: "lib_movies", ready: false, art: "",
+        loadingRow: {visible: false},
+        findNode: function(id as string) as object : return m.loadingRow : end function
+    }
+    m.hero = {item: invalid, folded: false}
+    m.global = {origin: "http://home.example", looks: {reduceMotion: true}}
+
+    ' P1 #2: Customize Home hidden on Library Discover
+    place()
+    check("Customize Home is hidden on Library Discover", m.customizeLine.visible = false)
+    m.focus = 7
+    pressKey("down")
+    check("Down from last row on Library Discover never enters Customize Home", m.onCustomize = false)
+
+    ' On main Home (library = ""), Customize Home is shown
+    m.top.library = ""
+    place()
+    check("Customize Home is shown on main Home", m.customizeLine.visible = true)
+
+    ' P1 #6e: makeNear() creates [i-2..i+2] and recycles off-screen shelves while remembering focusedIndex
+    m.focus = 0
+    makeNear(0)
+    check("at row 0, shelves 0..2 are live and 3..7 are not created", liveShelves() = "0,1,2")
+    m.rows[0].shelf.focusedIndex = 4
+    m.focus = 5
+    makeNear(5)
+    check("at row 5, shelves 3..7 are live and shelves 0..2 were recycled", liveShelves() = "3,4,5,6,7")
+    check("recycled shelf 0 remembered its focusedIndex in m.memory", m.memory["row_0"] = 4)
+    m.focus = 0
+    makeNear(0)
+    check("returning to row 0 recreates shelf 0 and restores jumpTo=4", m.rows[0].shelf <> invalid and m.rows[0].shelf.jumpTo = 4)
+
+    ' P0 #5d: Back returns to row 0 / card 0 first, then bubbles false at origin
+    m.focus = 2
+    m.rows[0].shelf.focusedIndex = 2
+    check("Back from row 2 jumps to row 0 / card 0 and handles key", pressKey("back") = true and m.focus = 0 and m.rows[0].shelf.jumpTo = 0)
+    m.rows[0].shelf.focusedIndex = 0
+    check("Back at row 0 / card 0 bubbles false to MainScene for Exit confirmation", pressKey("back") = false)
+
+    ? "PASSED "; m.passed; " FAILED "; m.failed
+end sub
+
+function liveShelves() as string
+    out = []
+    for i = 0 to m.rows.count() - 1
+        if m.rows[i].shelf <> invalid then out.push(i.toStr())
+    end for
+    return out.join(",")
+end function
+
+sub check(name as string, ok as boolean)
+    if ok
+        m.passed = m.passed + 1
+    else
+        m.failed = m.failed + 1
+        ? "FAIL "; name
+    end if
+end sub
+
+function api(method as string, path as string, body as dynamic, callback as string, ctx = invalid as dynamic) as object
+    return {}
+end function
+
+sub holdKey(key as string, on as boolean)
+end sub
+
+function cardMenu(item as object, extras as object, skip as object) as object
+    return {}
+end function
+
+function cardMenuChosen(which as string) as boolean
+    return false
+end function
+
+function storeRead(k as string) as string
+    return ""
+end function
+
+function imageUrl(path as dynamic, w as integer, h as integer) as string
+    if path = invalid then return ""
+    return path
+end function

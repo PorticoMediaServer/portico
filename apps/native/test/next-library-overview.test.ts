@@ -30,5 +30,4 @@ test('the phone Libraries overview keeps real summary order, count facts, art an
   assert.equal(cards[1].props.ambient, undefined, 'no invented wash when actual art is absent');
   cards[0].props.onNavigate(); nodes(tree).find(node => node.props.testID === 'libraries-edit-pins').props.onPress();
   assert.deepEqual(calls, ['actual-tv', 'pins']);
-  assert.ok(nodes(tree).some(node => node.type === 'Text' && node.props.children.includes(defaultI18n.t('next.browse.native.libraryOrderHint'))));
 });

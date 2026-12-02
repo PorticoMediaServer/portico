@@ -4,6 +4,8 @@
     <field id="launchArgs" type="assocarray" onChange="onLaunchArgs"/>
     <!-- A title Roku asks the running app to open: {contentId, mediaType}. -->
     <field id="deepLink" type="assocarray" alwaysNotify="true" onChange="onDeepLink"/>
+    <!-- Set true when the viewer confirms Exit on Home: main.brs leaves its event loop cleanly. -->
+    <field id="exitApp" type="boolean" value="false"/>
   </interface>
   <script type="text/brightscript" uri="MainScene.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Theme.brs"/>
@@ -40,5 +42,9 @@
     </Animation>
     <!-- A name typed on the TV (a new playlist or collection): asked for by a page, over everything. -->
     <NamePanel id="namePanel"/>
+    <!-- Smooth page shift when the Left Rail opens or closes (honours Reduce motion). -->
+    <Animation id="railSlide" duration="0.18" easeFunction="outCubic">
+      <Vector2DFieldInterpolator id="railSlideTo" key="[0.0, 1.0]" fieldToInterp="screens.translation"/>
+    </Animation>
   </children>
 </component>
