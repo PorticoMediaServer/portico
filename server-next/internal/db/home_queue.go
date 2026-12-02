@@ -15,11 +15,13 @@ type HomeQueueSource struct {
 	Released bool    `json:",omitempty"`
 	Popular  int64   `json:",omitempty"`
 	Unplayed bool    `json:",omitempty"`
+	Dedup    bool    `json:",omitempty"`
+	HomeOnly bool    `json:",omitempty"`
 }
 
 func (s HomeQueueSource) ItemQuery() ItemQuery {
 	q := s.Query
-	q.homeIDs, q.homeRecent, q.homeReleased, q.homeUnplayed = s.IDs, s.Recent, s.Released, s.Unplayed
+	q.homeIDs, q.homeRecent, q.homeReleased, q.homeUnplayed, q.homeDedup, q.homeOnly = s.IDs, s.Recent, s.Released, s.Unplayed, s.Dedup, s.HomeOnly
 	q.homePopular = s.Popular
 	return q
 }
@@ -32,7 +34,7 @@ func (d *DB) HomeQueueSource(ctx context.Context, v Viewer, row string, q ItemQu
 		return HomeQueueSource{Query: q}, nil
 	}
 	var err error
-	if row == "trending" || strings.HasPrefix(row, "because:") {
+	if row == "trending" || strings.HasPrefix(row, "because:") || (row == "popular" && q.Library == "") {
 		// A ranked row is held as the titles See all shows now, in its order and up to the queue's
 		// limit, so playing does not rank it again.
 		page, ids := q, []int64{}
@@ -60,7 +62,7 @@ func (d *DB) HomeQueueSource(ctx context.Context, v Viewer, row string, q ItemQu
 	if len(q.Kinds) == 0 {
 		q.Kinds = []ItemKind{KindMovie, KindShow, KindSeason, KindArtist, KindAlbum, KindEpisode, KindTrack, KindAudiobook}
 	}
-	return HomeQueueSource{Query: q, IDs: q.homeIDs, Recent: q.homeRecent, Released: q.homeReleased, Popular: q.homePopular, Unplayed: q.homeUnplayed}, nil
+	return HomeQueueSource{Query: q, IDs: q.homeIDs, Recent: q.homeRecent, Released: q.homeReleased, Popular: q.homePopular, Unplayed: q.homeUnplayed, Dedup: q.homeDedup, HomeOnly: q.homeOnly}, nil
 }
 
 // queueCard reads one ranked Home card using only a short run of the kept ids. A CASE over

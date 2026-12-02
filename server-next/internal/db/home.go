@@ -247,6 +247,11 @@ func (d *DB) RecentlyAddedIn(ctx context.Context, v Viewer, library string) ([]I
 	if err != nil {
 		return nil, err
 	}
+	if library == "" {
+		if acc, err = acc.forHome(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
 	type newest struct {
 		id, leafID, addedAt int64
 	}
@@ -301,8 +306,11 @@ func (d *DB) RecentlyAddedIn(ctx context.Context, v Viewer, library string) ([]I
 			}
 		}
 	}
+	crossLibrary := library == "" && len(libraries) > 1
 	slices.SortStableFunc(titles, func(a, b newest) int { return cmp.Or(cmp.Compare(b.addedAt, a.addedAt), cmp.Compare(b.id, a.id)) })
-	titles = titles[:min(len(titles), homeRowSize)]
+	if !crossLibrary {
+		titles = titles[:min(len(titles), homeRowSize)]
+	}
 	if len(titles) == 0 {
 		return nil, nil
 	}
@@ -331,6 +339,12 @@ func (d *DB) RecentlyAddedIn(ctx context.Context, v Viewer, library string) ([]I
 	slices.SortFunc(items, func(a, b Item) int {
 		return cmp.Or(cmp.Compare(b.sortValues[0].(int64), a.sortValues[0].(int64)), cmp.Compare(b.ID, a.ID))
 	})
+	if crossLibrary {
+		if items, err = dedupItemsCanonical(ctx, tx, items); err != nil {
+			return nil, err
+		}
+		items = items[:min(len(items), homeRowSize)]
+	}
 	if err := loadImages(ctx, tx, items); err != nil {
 		return nil, err
 	}

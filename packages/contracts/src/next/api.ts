@@ -1838,6 +1838,7 @@ export interface LibraryOptions {
   lyrics?: string;
   soundAnalysis?: boolean;
   episodeThumbnails?: string;
+  includeOnHome?: boolean;
 }
 
 export interface LibraryOrder {

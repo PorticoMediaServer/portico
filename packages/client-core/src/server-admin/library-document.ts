@@ -35,6 +35,7 @@ export function libraryDocument(library: AdminLibrary, audience?: LibraryAdminDo
   if (typeof options.allowDelete === 'boolean') {settings.allowMediaDeletion = options.allowDelete; eligible.push('libraries.allowDelete');}
   if (typeof options.strm === 'boolean') {settings.strmFiles = options.strm; eligible.push('libraries.strm');}
   if (typeof options.watch === 'boolean') {settings.monitorChanges = options.watch; eligible.push('libraries.watch');}
+  if (typeof options.includeOnHome === 'boolean') {settings.includeOnHome = options.includeOnHome; eligible.push('libraries.includeOnHome');}
   if (library.kind === 'movies' && typeof options.groupSeries === 'boolean') {settings.groupCollections = options.groupSeries; eligible.push('libraries.collections');}
   if (library.kind === 'music') {
     // The route defines omitted/empty lyrics as files only.
