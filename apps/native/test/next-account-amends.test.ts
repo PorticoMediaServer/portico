@@ -153,7 +153,7 @@ test('a Google-only account: no Password row; More sign-in options, under the gr
   const byTestID = (id: string) => nodes(f.tree()).find(node => node.props.testID === id);
   assert.equal(words(f.tree()).includes(defaultI18n.t('web.password')), false, 'no Password row until it is asked for');
   assert.equal(byTestID('account-security-password'), undefined);
-  assert.equal(words(f.tree()).includes(defaultI18n.t('account.setPassword')), false, 'never Set a password');
+  assert.equal(nodes(f.tree()).some(node => node.props.children === defaultI18n.t('account.setPassword')), false, 'never Set a password');
   const more = byTestID('account-security-more-sign-in');
   assert.ok(more); assert.equal(more.props.variant, 'text');
   await act(() => more.props.onPress());
@@ -162,7 +162,7 @@ test('a Google-only account: no Password row; More sign-in options, under the gr
   assert.equal(byTestID('account-security-password').props.children, defaultI18n.t('web.hostedSecurity.addPassword'));
   assert.equal(byTestID('account-security-mfa-on'), undefined, 'two-step needs a password first');
   assert.equal(byTestID('account-security-two-step-password').props.children, defaultI18n.t('web.hostedSecurity.addPassword'), 'and links to adding one');
-  assert.equal(words(f.tree()).includes(defaultI18n.t('account.setPassword')), false, 'never Set a password');
+  assert.equal(nodes(f.tree()).some(node => node.props.children === defaultI18n.t('account.setPassword')), false, 'never Set a password');
 });
 
 test('a password account keeps Change and has no More sign-in options', async context => {

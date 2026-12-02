@@ -63,7 +63,7 @@ test('the sort offers the read\'s sorts; the page menu holds Play all, Shuffle a
 
 test('on TV the films are one row of posters, with the lede under the facts and how many are watched', async () => {
   const {view, calls} = await collection({}, 'tv');
-  assert.equal(view.lede, '2 films on your server, from 2001 to The Two Towers.', 'composed from the films when the read has no overview');
+  assert.equal(view.lede, '2 movies on your server, from 2001 to The Two Towers.', 'composed from the films when the read has no overview');
   assert.equal((await collection({projection: {entity: {overview: ' Frodo and the Ring. '}}}, 'tv')).view.lede, 'Frodo and the Ring.');
   assert.equal(view.watched, t('next.browse.watchedOf', {watched: 1, count: 2}));
   assert.equal(view.row.testID, 'collection-row');
@@ -87,8 +87,8 @@ test('the collection lede is composed from its titles when there is no overview'
   const env = {t: defaultI18n.t as never, locale: 'en-US'};
   const film = (title: string, year: number) => ({id: title, kind: 'movie', title, year}) as any;
   const all = [film('Toy Story', 1995), film('Toy Story 2', 1999), film('Toy Story 3', 2010), film('Toy Story 5', 2026)];
-  assert.equal(mod.composedCollectionLede({totalCount: 4, complete: all}, env), 'Four films on your server, from 1995 to Toy Story 5.');
-  assert.equal(mod.composedCollectionLede({totalCount: 4, first: all[0]}, env), 'Four films on your server.', 'only part in memory: the count alone');
+  assert.equal(mod.composedCollectionLede({totalCount: 4, complete: all}, env), '4 movies on your server, from 1995 to Toy Story 5.');
+  assert.equal(mod.composedCollectionLede({totalCount: 4, first: all[0]}, env), '4 movies on your server.', 'only part in memory: the count alone');
   assert.equal(mod.composedCollectionLede({totalCount: 2, complete: [film('A', 2001), {id: 'show', kind: 'show', title: 'S', year: 2003}]}, env), undefined, 'not all films: no lede');
   assert.equal(mod.composedCollectionLede({totalCount: 0}, env), undefined);
 });

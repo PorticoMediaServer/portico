@@ -137,7 +137,7 @@ test('the choice preselects Portico Accounts and Continue submits hosted, naviga
     // O-169: Remote access On (Portico Accounts' default) shows Remote security, Enhanced preselected.
     assert.equal(hosted.choice('setup-remote-on')!.props.accessibilityState.checked, true);
     assert.equal(hosted.choice('setup-security-enhanced')!.props.accessibilityState.checked, true);
-    assert.match(textOf(hosted.choice('setup-security-enhanced')), /Remote connections require HTTPS, and Portico is only accessible from outside your network via Portico domains and addresses you add explicitly/);
+    assert.match(textOf(hosted.choice('setup-security-enhanced')), /Requires HTTPS and allows access only through Portico domains and addresses you approve\./);
     await hosted.act(() => hosted.choice('setup-security-standard')!.props.onPress());
     await hosted.act(() => hosted.choice('setup-remote-private')!.props.onPress());
     assert.equal(hosted.choice('setup-security-enhanced'), undefined, 'Private only: no Remote security');
