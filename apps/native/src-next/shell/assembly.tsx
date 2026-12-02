@@ -388,7 +388,7 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
   };
   return {get account() {
     const remembered = context.rememberedProfile;
-    const account = nativeAccountMenu(context.account, openFromAccount, Platform.isTV, nativeMenuRouteAvailable, remembered?.remembered() ? forgetRemembered : undefined);
+    const account = nativeAccountMenu(context.account, openFromAccount, Platform.isTV, nativeMenuRouteAvailable, remembered?.remembered() ? forgetRemembered : undefined, context.authority().profileId);
     // How many edits wait for the server; choosing the row tries to send them now.
     const outbox = context.api.getOutbox(), waiting = outbox?.waiting() ?? 0;
     return waiting ? {...account, actions: [...account.actions, {id: 'pending-changes', label: defaultI18n.t('sync.waiting', {count: waiting}), icon: 'i-clock' as const, onPress: () => outbox!.wake()}]} : account;

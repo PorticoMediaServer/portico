@@ -16,6 +16,7 @@ const LAYERS: Record<string, string> = {
   'shell/TouchPlaybackPreparation.tsx': 'the wait before playback starts',
   'shell/TVPlaybackPreparation.tsx': 'the wait before playback starts, TV',
   'shell/TVStartFailure.tsx': 'the TV page for a playback that could not start (player layer)',
+  'shell/TVProfileMenu.tsx': 'the TV Profile and server page, a window of its own',
   'tv/auth/TVProfileSwitchPage.tsx': 'the TV profile picker, a window of its own',
   'kit/player/ListeningSurface.tsx': 'the audio player (audio layer)',
   'kit/player/TVAudioSurface.tsx': 'the TV audio player (audio layer) and its equaliser page',
