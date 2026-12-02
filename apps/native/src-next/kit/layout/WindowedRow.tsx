@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useState, useSyncExternalStore, type ReactNode} from 'react';
+import React, {useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {View, type StyleProp, type ViewStyle} from 'react-native';
 import Animated, {runOnJS, useAnimatedScrollHandler, useSharedValue} from 'react-native-reanimated';
 import {tvFocusRoom} from '@portico/design';
@@ -80,23 +80,51 @@ function Row<T>({collection, getKey, renderItem, renderPlaceholder, itemWidth, i
   const indices: number[] = [];
   for (let index = first; index <= last; index++) indices.push(index);
   if (focused !== undefined && focused < total && !indices.includes(focused)) indices.push(focused);
+  // Cache each cell's rendered element (mirroring Row and WindowedGrid) so focus moves and scroll
+  // steps never re-render unaffected cards or allocate fresh focus/blur closures per cell.
+  const latestFocus = useRef({anchor: anchor.anchor, extent, itemWidth, isTV: theme.isTV, onItemFocus, stride, trackLeading, trailing, width});
+  latestFocus.current = {anchor: anchor.anchor, extent, itemWidth, isTV: theme.isTV, onItemFocus, stride, trackLeading, trailing, width};
+  const onCellFocus = useCallback((index: number, item: T | undefined) => {
+    const f = latestFocus.current;
+    setFocused(index);
+    f.anchor(f.trackLeading + index * f.stride, f.itemWidth, f.width, f.extent, f.isTV ? f.trackLeading : 0, f.isTV ? f.trailing : 0);
+    if (item !== undefined) f.onItemFocus?.(item, index);
+  }, []);
+  const onCellBlur = useCallback((index: number) => setFocused(current => current === index ? undefined : current), []);
+  const cells = useRef(new Map<string, {inputs: readonly unknown[]; element: ReactNode}>());
+  const activeCellKeys: string[] = [];
+  const renderedCells = indices.map(index => {
+    const slot = collection.slotAt(index), id = slot.kind === 'item' ? getKey(slot.item) : slot.key;
+    activeCellKeys.push(id);
+    const item = slot.kind === 'item' ? slot.item : undefined;
+    const itemSelected = item !== undefined ? itemSelection(selection, id) : undefined;
+    const inputs = item !== undefined
+      ? [0, renderItem, item, index, id, selection, itemSelected?.active, itemSelected?.selected] as const
+      : [1, renderPlaceholder, index] as const;
+    const kept = cells.current.get(id);
+    let child: ReactNode;
+    if (kept && kept.inputs.length === inputs.length && kept.inputs.every((value, at) => Object.is(value, inputs[at]))) {
+      child = kept.element;
+    } else {
+      child = item !== undefined
+        ? renderItem(item, {index, id, selection: itemSelected, onFocus: () => onCellFocus(index, item), onBlur: () => onCellBlur(index)})
+        : renderPlaceholder(index);
+      cells.current.set(id, {inputs, element: child});
+    }
+    return <View key={id} testID={testID ? `${testID}-cell-${id}` : undefined}
+      style={{position: 'absolute', top: topRoom, left: trackLeading + index * stride, width: itemWidth, height: itemHeight}}>
+      {child}
+    </View>;
+  });
+  useEffect(() => {
+    const shown = new Set(activeCellKeys);
+    for (const key of [...cells.current.keys()]) if (!shown.has(key)) cells.current.delete(key);
+  });
   return <TVRow><Animated.ScrollView ref={anchor.scrollRef} horizontal testID={testID} style={[style, focusRoom ? {marginTop: -topRoom, marginBottom: -bottomRoom} : undefined, clipLeft ? {marginLeft: clipLeft, overflow: 'hidden'} : undefined, anchor.scrollStyle]} showsHorizontalScrollIndicator={false}
     onLayout={event => setWidth(event.nativeEvent.layout.width)} onScroll={onScroll} scrollEventThrottle={16}
     onScrollBeginDrag={anchor.stop} onTouchStart={anchor.stop} scrollAnimationEnabled={false} removeClippedSubviews={false}>
     <View style={{width: extent, height: itemHeight + topRoom + bottomRoom}}>
-      {indices.map(index => {
-        const slot = collection.slotAt(index), id = slot.kind === 'item' ? getKey(slot.item) : slot.key;
-        const focus = () => {
-          setFocused(index);
-          anchor.anchor(trackLeading + index * stride, itemWidth, width, extent, theme.isTV ? trackLeading : 0, theme.isTV ? trailing : 0);
-          if (slot.kind === 'item') onItemFocus?.(slot.item, index);
-        };
-        return <View key={id} testID={testID ? `${testID}-cell-${id}` : undefined}
-          style={{position: 'absolute', top: topRoom, left: trackLeading + index * stride, width: itemWidth, height: itemHeight}}>
-          {slot.kind === 'item' ? renderItem(slot.item, {index, id, selection: itemSelection(selection, id), onFocus: focus,
-            onBlur: () => setFocused(current => current === index ? undefined : current)}) : renderPlaceholder(index)}
-        </View>;
-      })}
+      {renderedCells}
     </View>
   </Animated.ScrollView></TVRow>;
 }

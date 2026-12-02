@@ -176,6 +176,8 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   const [synopsisOpen, setSynopsisOpen] = useState(false);
   const {form} = frame, tv = form === 'tv', split = form === 'medium' && window.width > window.height, stacked = form === 'phone' || form === 'medium';
   const [passed, setPassed] = useState(false), [tabsPinned, setTabsPinned] = useState(false), [tabsY, setTabsY] = useState(Number.POSITIVE_INFINITY), [heroEnd, setHeroEnd] = useState(Number.POSITIVE_INFINITY), [wordsTop, setWordsTop] = useState(Number.POSITIVE_INFINITY);
+  const passedRef = useRef(false), pinnedRef = useRef(false), lastEndHeight = useRef(-1);
+  passedRef.current = passed; pinnedRef.current = tabsPinned;
   // TV (detail-tv-3): focus moving into the panel folds the hero to the title and the tabs at the top, the art dims, and
   // the section that holds focus rises to just under them; focus back on the buttons unfolds it. The head stays laid out
   // (it scrolls under the band, its words faded), so Up from the first row finds the buttons again. `where` is the head or a section's index; focus
@@ -526,8 +528,18 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
           const {contentOffset: {y}, contentSize, layoutMeasurement} = event.nativeEvent;
           scrollY.current = y;
           // An overscroll past the top (an iOS bounce, a fling as the window turns) reports a negative offset: the page remembers 0.
-          if (!tv) {setPassed(y > barAt); setTabsPinned(y > tabsY - barHeight); scrollMemory?.onOffset(Math.max(0, y));}
-          if (onEnd && contentSize.height - y - layoutMeasurement.height < layoutMeasurement.height) onEnd();
+          if (!tv) {
+            const nextPassed = y > barAt, nextPinned = y > tabsY - barHeight;
+            if (nextPassed !== passedRef.current) {passedRef.current = nextPassed; setPassed(nextPassed);}
+            if (nextPinned !== pinnedRef.current) {pinnedRef.current = nextPinned; setTabsPinned(nextPinned);}
+            scrollMemory?.onOffset(Math.max(0, y));
+          }
+          const nearEnd = contentSize.height - y - layoutMeasurement.height < layoutMeasurement.height;
+          if (!nearEnd) lastEndHeight.current = -1;
+          else if (onEnd && contentSize.height !== lastEndHeight.current) {
+            lastEndHeight.current = contentSize.height;
+            onEnd();
+          }
         }}><FrameReveal.Provider value={revealTouch}>{page}</FrameReveal.Provider></ScrollView>}
     {band}
     {/* Back and the top action stay put over the page while the hero scrolls (phone-detail d1); the bar takes their place once it has gone. */}

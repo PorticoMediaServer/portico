@@ -209,7 +209,12 @@ export class NativeTitleController {
     } finally {this.showStateBusy = false; if (this.current()) this.changed();}
   };
   tab = (tab: NativeTitleTab): void => {if (this.current()) {this.memory.select({tab}); this.changed();}};
-  remember = (anchor: NativeTitleAnchor): void => {if (this.current()) {this.memory.remember(anchor); this.snapshot = this.read();}};
+  remember = (anchor: NativeTitleAnchor): void => {
+    if (!this.current()) return;
+    this.memory.remember(anchor);
+    const nextPlace = this.memory.getSnapshot();
+    if (this.snapshot.place !== nextPlace) this.snapshot = Object.freeze({...this.snapshot, place: nextPlace});
+  };
   /** A season pick belongs to the page it was drawn on: a replaced page refuses. */
   season = async (id: string, lease?: NativeTitlePageLease): Promise<void> => {
     const data = this.workspace.getSnapshot().data;

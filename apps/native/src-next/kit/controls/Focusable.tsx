@@ -1,4 +1,4 @@
-import React, {forwardRef, useEffect, useState} from 'react';
+import React, {forwardRef, useEffect, useRef, useState} from 'react';
 import {Pressable, StyleSheet, View, type PressableProps, type PressableStateCallbackType, type StyleProp, type ViewStyle} from 'react-native';
 import Animated, {useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
 import {fieldSpec, focusSpec} from '@portico/design';
@@ -98,11 +98,26 @@ export const Focusable = forwardRef<View, FocusableProps>(function Focusable({
   // inside a card or a column that clips, so it draws that same ring inside its own edges, over the focus fill, and does
   // not grow: a ring drawn outside it, or a row grown past its card, was cut to a line along one edge (r7 S1).
   const inner = isTV && focusKind === 'row' && !focusInset && focusTreatment === 'default';
-  // motion.html 4.1: native focus draws with quick/out tokens.
+  // motion.html 4.1: native focus draws with quick/out tokens. Skip no-op animations on mount.
+  const prevTargets = useRef({scale: 1, halo: 0});
   useEffect(() => {
-    scale.value = motion.transforms && focusTreatment === 'default' && !inner ? withTiming(focused && (!disabled || retainDisabledFocus) ? focusedScale ?? focusScale(focusKind, isTV) : 1, motion.timing('quick')) : 1;
-    halo.value = withTiming(focused && (!disabled || retainDisabledFocus) ? 1 : 0, motion.timing('quick'));
+    const activeFocus = focused && (!disabled || retainDisabledFocus);
+    const nextScale = motion.transforms && focusTreatment === 'default' && !inner && activeFocus ? focusedScale ?? focusScale(focusKind, isTV) : 1;
+    const nextHalo = activeFocus ? 1 : 0;
+    if (nextScale !== prevTargets.current.scale) {
+      prevTargets.current.scale = nextScale;
+      scale.value = motion.transforms && focusTreatment === 'default' && !inner ? withTiming(nextScale, motion.timing('quick')) : 1;
+    }
+    if (nextHalo !== prevTargets.current.halo) {
+      prevTargets.current.halo = nextHalo;
+      halo.value = withTiming(nextHalo, motion.timing('quick'));
+    }
   }, [focused, disabled, retainDisabledFocus, isTV, focusKind, focusTreatment, focusedScale, motion, scale, halo, inner]);
+  // Lazy-mount focus rings on first focus so touch controls and never-focused TV controls avoid
+  // mounting hidden Animated.View ring and boxShadow glow layers.
+  const everFocused = useRef(focused);
+  if (focused) everFocused.current = true;
+  const allowGlow = isTV && motion.effects?.glow !== false;
   useFocusedMenu(isTV, focused, disabled || inert, waiting || inert ? undefined : onLongPressAction);
 
   const animated = useAnimatedStyle(() => ({transform: [{scale: motion.transforms && focusTreatment === 'default' ? scale.value * (isTV && pressScale === undefined ? 1 : 1 - pressed.value * (1 - (pressScale ?? .97))) : 1}]}));
@@ -139,18 +154,18 @@ export const Focusable = forwardRef<View, FocusableProps>(function Focusable({
     observeResolvedStyle={typeof __DEV__ !== 'undefined' && __DEV__ ? observation.recordDeclaredStyle : undefined}
     style={[typeof style === 'function' ? undefined : style, {zIndex: focused ? layers.tvFocus : undefined}, animated]}>
     {(state: PressableStateCallbackType) => <>
-      {inner ? <Animated.View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.ring, {inset: 0, borderRadius: focusRadius}, ring]}>
+      {everFocused.current && inner ? <Animated.View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.ring, {inset: 0, borderRadius: focusRadius}, ring]}>
         <View style={[styles.ring, {inset: 0, borderRadius: focusRadius, backgroundColor: colorAlpha(colors.text, focusSpec.rowFillAlpha)}]}/>
         <View style={[styles.ring, {inset: 0, borderRadius: focusRadius, borderWidth: focusSpec.ringWidth.tv + focusSpec.offsetOuter.tv, borderColor: colors.ink}]}/>
-        <View style={[styles.ring, {inset: 0, borderRadius: focusRadius, borderWidth: focusSpec.ringWidth.tv, borderColor: colors.focus, boxShadow: tvFocusGlow(colors.accentStrong)}]}/>
+        <View style={[styles.ring, {inset: 0, borderRadius: focusRadius, borderWidth: focusSpec.ringWidth.tv, borderColor: colors.focus, ...(allowGlow ? {boxShadow: tvFocusGlow(colors.accentStrong)} : {})}]}/>
       </Animated.View> : null}
-      {focusTreatment === 'default' && isTV && !focusInset && !inner ? <Animated.View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
+      {everFocused.current && focusTreatment === 'default' && isTV && !focusInset && !inner ? <Animated.View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
         style={[styles.ring, {inset: -focusSpec.offsetOuter.tv, borderRadius: focusRadius + focusSpec.offsetOuter.tv,
           borderWidth: focusSpec.offsetOuter.tv, borderColor: colors.ink}, ring]} /> : null}
-      {focusTreatment === 'default' && !inner ? <Animated.View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
+      {everFocused.current && focusTreatment === 'default' && !inner ? <Animated.View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
         style={[styles.ring, {inset: -offset, borderRadius: focusRadius + offset,
           borderWidth: focusSpec.ringWidth[platform], borderColor: colors.focus,
-          ...(isTV && (focusKind !== 'field' || fieldSpec.focusGlow) ? {boxShadow: tvFocusGlow(colors.accentStrong)} : {})}, ring]} /> : null}
+          ...(allowGlow && (focusKind !== 'field' || fieldSpec.focusGlow) ? {boxShadow: tvFocusGlow(colors.accentStrong)} : {})}, ring]} /> : null}
       {typeof children === 'function' ? children({...state, pressed: disabled || inert ? false : state.pressed, focused, hovered}) : children}
     </>}
   </AnimatedPressable>;

@@ -1,4 +1,4 @@
-import React, {useCallback} from 'react';
+import React, {useCallback, useRef} from 'react';
 import {heroSpec} from '@portico/design';
 import {BrowseFrame, type BrowseHeaderProps} from '../../../kit/frames';
 import {BrowseGrid} from '../../../kit/frames/BrowseGrid';
@@ -19,6 +19,9 @@ import {nativeLibraryEntryKey, useTVLibrary, useTVLibraryGrid, type LibraryProps
 export function LibraryPage(props: LibraryProps) {
   const view = useTVLibrary(props), {state, active, t} = view;
   const {runtime, destination, actions, labels, owner, shelfSelection} = props;
+  const rememberShelfRef = useRef(view.rememberShelf);
+  rememberShelfRef.current = view.rememberShelf;
+  const shelfRenderers = useRef(new Map<string, {deps: readonly unknown[]; onCardFocus: (entry: Parameters<typeof nativeLibraryEntryKey>[0]) => void; renderItem: React.ComponentProps<typeof LibraryShelf<Parameters<typeof nativeLibraryEntryKey>[0]>>['renderItem']}>());
   const filters = useLibraryFrameFilters({draft: view.filters, generation: view.generation, source: state, runtime, labels, owner, live: false});
   const discoverHero = view.discoverHero;
   const stagedHero = useTVFocusHero<TVFocusHeroCandidate>({
@@ -73,18 +76,34 @@ export function LibraryPage(props: LibraryProps) {
     {mix?.error !== undefined && <StateView {...runtime.error(mix.error, () => {void mix.port.load().catch(runtime.reportError);}, 'library')}/>}
     {view.discoverEmpty && <StateView title={view.discoverEmpty}/>}
     {!mix?.after && mixRow}
-    {view.shelves.map(row => <React.Fragment key={row.id}>
-      <LibraryShelf title={row.title} items={row.entries} onLayout={row.onLayout}
-        shape={row.shape === 'landscape' ? 'wide' : row.shape ?? 'poster'} focus={row.focus} getKey={nativeLibraryEntryKey}
-        onVisibleRange={row.onVisibleRange} onRepeatingChange={discoverHero?.setRepeating}
-        renderItem={(entry, cell, width, onCaptionLayout) => {
-          const selected = shelfSelection?.item(entry);
-          return <LibraryCard entry={entry} family={state.library.kind} width={width} wide={row.shape === 'landscape'} runtime={runtime} actions={actions}
-            focusId={cell.focusId} onFocus={() => {cell.onFocus(); view.rememberShelf(row.focus.id, cell.focusId ?? cell.id); row.onCardFocus(entry);}}
-            onBlur={cell.onBlur} selected={selected} onSelect={selected?.onEnter} onCaptionLayout={onCaptionLayout} disabled={!active.visible}/>;
-        }}/>
-      {mix?.after === row.id && mixRow}
-    </React.Fragment>)}
+    {view.shelves.map(row => {
+      const wide = row.shape === 'landscape';
+      const deps = [state.library.kind, wide, runtime, actions, shelfSelection, row.focus.id, active.visible] as const;
+      let cached = shelfRenderers.current.get(row.id);
+      if (!cached || deps.some((value, at) => !Object.is(value, cached!.deps[at]))) {
+        const entryCache = {
+          deps,
+          onCardFocus: row.onCardFocus,
+          renderItem: (entry: Parameters<typeof nativeLibraryEntryKey>[0], cell: Parameters<React.ComponentProps<typeof LibraryShelf<Parameters<typeof nativeLibraryEntryKey>[0]>>['renderItem']>[1], width: number, onCaptionLayout?: (height: number) => void) => {
+            const selected = shelfSelection?.item(entry);
+            return <LibraryCard entry={entry} family={state.library.kind} width={width} wide={wide} runtime={runtime} actions={actions}
+              focusId={cell.focusId} onFocus={() => {cell.onFocus(); rememberShelfRef.current(row.focus.id, cell.focusId ?? cell.id); entryCache.onCardFocus(entry);}}
+              onBlur={cell.onBlur} selected={selected} onSelect={selected?.onEnter} onCaptionLayout={onCaptionLayout} disabled={!active.visible}/>;
+          },
+        };
+        cached = entryCache;
+        shelfRenderers.current.set(row.id, cached);
+      } else {
+        cached.onCardFocus = row.onCardFocus;
+      }
+      return <React.Fragment key={row.id}>
+        <LibraryShelf title={row.title} items={row.entries} onLayout={row.onLayout}
+          shape={row.shape === 'landscape' ? 'wide' : row.shape ?? 'poster'} focus={row.focus} getKey={nativeLibraryEntryKey}
+          onVisibleRange={row.onVisibleRange} onRepeatingChange={discoverHero?.setRepeating}
+          renderItem={cached.renderItem}/>
+        {mix?.after === row.id && mixRow}
+      </React.Fragment>;
+    })}
   </BrowseFrame>;
 }
 
