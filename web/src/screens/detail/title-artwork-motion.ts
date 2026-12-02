@@ -1,7 +1,8 @@
-import {useCallback, useLayoutEffect, useRef} from 'react';
+import {useCallback, useLayoutEffect, useRef, type RefObject} from 'react';
 import {easings, motion, reducedMotion} from '@design';
-import {commitTitleArtwork, isTitleArtworkIntent} from '../../platform/card-title-motion';
-import {SOURCE_ART_PREFIX, type SourceArtClaim} from '../../kit/cards/source-art-transition';
+import {commitTitleArtwork, isTitleArtworkIntent, whenTitleArtworkIdle} from '../../platform/card-title-motion';
+import {SOURCE_ART_PREFIX, setSourceArtTransitionClass, type SourceArtClaim} from '../../kit/cards/source-art-transition';
+export {whenTitleArtworkIdle};
 
 /** The destination half of motion 3.3. The one claim (and its exact minted name)
  * comes from the original navigation owner; this module never mints a name or
@@ -58,16 +59,24 @@ export function applyTitleArtworkClaim(art: HTMLElement | null | undefined, clai
   if (current && current !== claim.name) return () => {};
   if (!art.isConnected || !Number.isFinite(bounds.width) || !Number.isFinite(bounds.height) || !(bounds.width > 0) || !(bounds.height > 0) || !realArtwork(art)) return () => {};
   art.style.viewTransitionName = claim.name;
-  return () => {if (art.style.viewTransitionName === claim.name) art.style.viewTransitionName = '';};
+  setSourceArtTransitionClass(art, true);
+  return () => {
+    if (art.style.viewTransitionName === claim.name) {
+      art.style.viewTransitionName = '';
+      setSourceArtTransitionClass(art, false);
+    }
+  };
 }
 
-export function useTitleArtworkClaim(node: HTMLElement | null, claim: SourceArtClaim | undefined, titleKey: string, reduced: boolean): (drawnNode: HTMLElement) => void {
+export function useTitleArtworkClaim(node: HTMLElement | null | RefObject<HTMLElement | null>, claim: SourceArtClaim | undefined, titleKey: string, reduced: boolean): (drawnNode: HTMLElement) => void {
   const committed = useRef<{node: HTMLElement | null; claim: typeof claim; titleKey: string; reduced: boolean} | undefined>(undefined);
+  const direct = node && 'current' in node ? undefined : node;
   useLayoutEffect(() => {
-    const held = {node, claim, titleKey, reduced};committed.current = held;
-    if (!node || claim && isTitleArtworkIntent(claim)) return;
-    return applyTitleArtworkClaim(node, claim, titleMotionReduced(reduced));
-  }, [node, claim, titleKey, reduced]);
+    const element = node && 'current' in node ? node.current : node;
+    const held = {node: element, claim, titleKey, reduced};committed.current = held;
+    if (!element || claim && isTitleArtworkIntent(claim)) return;
+    return applyTitleArtworkClaim(element, claim, titleMotionReduced(reduced));
+  }, [direct, node, claim, titleKey, reduced]);
   useLayoutEffect(() => () => {committed.current = undefined;}, []);
   // Artwork captures this callback with its original resource/decode lease. Only
   // the committed node for this exact title/claim may accept that delivery.
@@ -86,8 +95,9 @@ function painted(element: HTMLElement): Readonly<{opacity: number; transform: st
 
 /** One authored entrance per committed title presentation, owned by the actual
  * copy node. Settled entries stay settled; only active owned animations retarget
- * when motion changes. */
-export function useTitleCopyEntrance(node: HTMLElement | null, titleKey: string, reduced: boolean): void {
+ * when motion changes. When `suppress` is true, an active View Transition owns
+ * the copy entrance so children are never captured at opacity 0 in its snapshot. */
+export function useTitleCopyEntrance(node: HTMLElement | null, titleKey: string, reduced: boolean, suppress = false): void {
   const active = useRef(new Map<HTMLElement, Animation>());
   const played = useRef(new WeakSet<HTMLElement>());
   const effective = titleMotionReduced(reduced);
@@ -110,11 +120,11 @@ export function useTitleCopyEntrance(node: HTMLElement | null, titleKey: string,
     }
   };
   // Publish only at commit, then sample once for this setup's original lifetime.
-  const setupPorts1 = useRef({effective});
-  useLayoutEffect(() => {setupPorts1.current = {effective};});
+  const setupPorts1 = useRef({effective, suppress});
+  useLayoutEffect(() => {setupPorts1.current = {effective, suppress};});
   useLayoutEffect(() => {
-    const {effective} = setupPorts1.current;
-    if (!node) return;
+    const {effective, suppress} = setupPorts1.current;
+    if (!node || suppress) return;
     const children = Array.from(node.children) as HTMLElement[];
     for (const [element, animation] of active.current) {
       if (!children.includes(element)) {animation.cancel(); active.current.delete(element);}

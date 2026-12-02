@@ -1,4 +1,8 @@
-import {captureSourceArt, releaseSourceArt, sourceArtMorph, sourceArtReverseEligible, viewportIntersects, type SourceArtClaim} from '../kit/cards/source-art-transition';
+import {
+  captureSourceArt, releaseSourceArt, resolveSnapshotKeyframes, scopeSourceArtWillChange, setSourceArtTransitionClass,
+  sourceArtMorph, sourceArtOpacityKeyframes, sourceArtReverseEligible, viewportIntersects,
+  type SourceArtClaim, type SourceArtRect,
+} from '../kit/cards/source-art-transition';
 
 export const TITLE_ART_WAIT_MS = 1200;
 export type ArtworkLocation = Readonly<{key: string; href: string; pathname: string}>;
@@ -11,9 +15,55 @@ export type TitleArtworkIntent = Readonly<{
 }>;
 type Original = {
   live: boolean; visual: boolean; dispatched: boolean; intent: TitleArtworkIntent; claim: SourceArtClaim;
-  document: Document; sourceImage: HTMLImageElement; sourceSrc: string; targetImage?: HTMLImageElement; targetSrc?: string; destination?: ArtworkLocation; target?: HTMLElement; clearTarget?: () => void;
-  transition?: ViewTransition; cancelWait?: () => void; reverse?: () => void; finishWait(): void; off: (() => void)[];
+  document: Document; sourceImage: HTMLImageElement; sourceSrc: string; targetImage?: HTMLImageElement; targetSrc?: string; targetRect?: SourceArtRect; destination?: ArtworkLocation; target?: HTMLElement; clearTarget?: () => void;
+  transition?: ViewTransition; cancelWait?: () => void; reverse?: () => void; finishWait(): void; off: (() => void)[]; idle: (() => void)[];
 };
+function readRect(node: HTMLElement): SourceArtRect | undefined {
+  const bounds = node.getBoundingClientRect();
+  return Number.isFinite(bounds.left) && Number.isFinite(bounds.top) && Number.isFinite(bounds.width) && Number.isFinite(bounds.height) && bounds.width > 0 && bounds.height > 0
+    ? Object.freeze({left: bounds.left, top: bounds.top, width: bounds.width, height: bounds.height})
+    : undefined;
+}
+const transitionFlags = new WeakMap<Document, symbol>();
+function markArtworkTransition(document: Document, direction: 'forward' | 'back'): () => void {
+  const dataset = document.documentElement?.dataset;
+  if (!dataset) return () => {};
+  const token = Symbol(direction);
+  transitionFlags.set(document, token);
+  dataset.titleArtworkTransition = direction;
+  return () => {
+    if (transitionFlags.get(document) !== token) return;
+    transitionFlags.delete(document);
+    delete dataset.titleArtworkTransition;
+  };
+}
+function applyArtworkMorphAnimations(document: Document, name: string, from: SourceArtRect | undefined, to: SourceArtRect | undefined): Animation[] {
+  const timing = sourceArtMorph(false);
+  const groupPseudo = `::view-transition-group(${name})`;
+  const oldPseudo = `::view-transition-old(${name})`;
+  const newPseudo = `::view-transition-new(${name})`;
+  const matched: Animation[] = [];
+  for (const animation of document.documentElement.getAnimations({subtree: true})) {
+    const effect = animation.effect as KeyframeEffect | null;
+    if (!effect) continue;
+    if (effect.pseudoElement === groupPseudo) {
+      if (from && to && typeof effect.setKeyframes === 'function') {
+        const uaFrom = typeof effect.getKeyframes === 'function' ? effect.getKeyframes()[0] as Readonly<Record<string, unknown>> | undefined : undefined;
+        const keyframes = resolveSnapshotKeyframes(from, to, uaFrom);
+        if (keyframes) effect.setKeyframes([...keyframes]);
+      }
+      effect.updateTiming(timing);
+      matched.push(animation);
+    } else if (effect.pseudoElement === oldPseudo) {
+      if (typeof effect.setKeyframes === 'function') effect.setKeyframes([...sourceArtOpacityKeyframes('old')]);
+      effect.updateTiming(timing);
+    } else if (effect.pseudoElement === newPseudo) {
+      if (typeof effect.setKeyframes === 'function') effect.setKeyframes([...sourceArtOpacityKeyframes('new')]);
+      effect.updateTiming(timing);
+    }
+  }
+  return matched;
+}
 function decodedImage(node: HTMLElement, foreground = false): HTMLImageElement | undefined {
   const image = node.querySelector<HTMLImageElement>(`${foreground ? '[data-foreground-art] ' : ''}[data-artwork-status="ready"] > img`);
   // The status belongs to Artwork's original resource/decode lease. The exact
@@ -46,11 +96,12 @@ function keepVisual(held: Original, cleanup: () => void): void {
 function endVisual(held: Original, skip: boolean): void {
   if (!held.visual) return;
   held.visual = false;
-  const cleanup = held.off.splice(0), clear = held.clearTarget;
+  const cleanup = held.off.splice(0), clear = held.clearTarget, idle = held.idle.splice(0);
   held.clearTarget = undefined;
   held.finishWait();quiet(() => releaseSourceArt(held.claim));quiet(clear);
   for (const off of cleanup) quiet(off);
   if (skip) {try {held.transition?.skipTransition();} catch { /* Already settled. */ }}
+  for (const run of idle) quiet(run);
 }
 function retire(held: Original): void {
   if (!held.live) return;
@@ -59,6 +110,22 @@ function retire(held: Original): void {
 }
 export function retireTitleArtworkScope(document: Document, scope: string): void {
   const held = owners.get(document);if (held?.intent.scope === scope) retire(held);
+}
+
+/** Runs `task` immediately when no title artwork morph is active, or as soon as the
+ * active morph finishes/skips so below-the-fold fetches and shelf mounts never compete
+ * with the hero transition on the main thread. */
+export function whenTitleArtworkIdle(document: Document | undefined, task: () => void): () => void {
+  const held = document ? owners.get(document) : undefined;
+  if (!held?.visual) {task();return () => {};}
+  let cancelled = false;
+  const run = () => {if (!cancelled) task();};
+  held.idle.push(run);
+  return () => {
+    cancelled = true;
+    const index = held.idle.indexOf(run);
+    if (index >= 0) held.idle.splice(index, 1);
+  };
 }
 
 /** The original effect has already admitted its entry. A physical activation is
@@ -86,7 +153,7 @@ export function navigateTitleArtwork(art: HTMLElement | undefined, input: TitleA
   if (owners.has(document) || !permitted()) {releaseSourceArt(claim);return Promise.reject(new DOMException('Artwork opening superseded', 'AbortError'));}
   let finishWait!: () => void;
   const ready = new Promise<void>(resolve => {finishWait = resolve;});
-  const held: Original = {live: true, visual: true, dispatched: false, intent, claim, document, sourceImage, sourceSrc, finishWait, off: []};
+  const held: Original = {live: true, visual: true, dispatched: false, intent, claim, document, sourceImage, sourceSrc, finishWait, off: [], idle: []};
   owners.set(document, held);claims.set(claim, held);
   let navigation: Promise<void> | undefined;
   const dispatch = () => {
@@ -127,6 +194,7 @@ export function navigateTitleArtwork(art: HTMLElement | undefined, input: TitleA
   const timer = setTimeout(() => endVisual(held, true), TITLE_ART_WAIT_MS);held.cancelWait = () => clearTimeout(timer);keepVisual(held, held.cancelWait);
   } catch {retire(held);return ordinary();}
   if (!held.visual || !owns(held)) {retire(held);return ordinary();}
+  keepVisual(held, markArtworkTransition(document, 'forward'));
   let resolveNavigation!: () => void, rejectNavigation!: (error: unknown) => void;
   const result = new Promise<void>((resolve, reject) => {resolveNavigation = resolve;rejectNavigation = reject;});
   const update = async () => {
@@ -143,11 +211,7 @@ export function navigateTitleArtwork(art: HTMLElement | undefined, input: TitleA
     if (!held.visual) transition.skipTransition();
     void transition.ready.then(() => {
       if (!held.visual || !destinationCurrent(held)) return;
-      const pseudo = `::view-transition-group(${claim.name})`;
-      for (const animation of document.documentElement.getAnimations({subtree: true})) {
-        const effect = animation.effect as KeyframeEffect | null;
-        if (effect?.pseudoElement === pseudo) effect.updateTiming(sourceArtMorph(false));
-      }
+      applyArtworkMorphAnimations(document, claim.name, claim.rect, held.targetRect);
     }, () => {});
     void transition.updateCallbackDone.catch(() => {if (!held.dispatched) void update();});
     void transition.finished.then(() => endVisual(held, false), () => endVisual(held, false));
@@ -171,9 +235,14 @@ export function commitTitleArtwork(claim: SourceArtClaim, node: HTMLElement, ins
   const oldCleanup = held.clearTarget;held.clearTarget = undefined;oldCleanup?.();
   if (!held.visual || !destinationCurrent(held) || !owns(held)) return false;
   releaseSourceArt(claim);
+  const targetRect = readRect(node);
   const cleanup = install();
   if (!held.visual || !destinationCurrent(held) || node.style.viewTransitionName !== claim.name) {cleanup();return false;}
-  held.target = node;held.targetImage = image;held.targetSrc = image.getAttribute('src')!;held.clearTarget = cleanup;held.cancelWait?.();held.finishWait();return true;
+  setSourceArtTransitionClass(node, true);
+  const releaseWillChange = scopeSourceArtWillChange(node);
+  held.target = node;held.targetImage = image;held.targetSrc = image.getAttribute('src')!;held.targetRect = targetRect;
+  held.clearTarget = () => {releaseWillChange();setSourceArtTransitionClass(node, false);cleanup();};
+  held.cancelWait?.();held.finishWait();return true;
 }
 export function isTitleArtworkIntent(claim: SourceArtClaim): boolean {return claims.has(claim);}
 export function releaseTitleArtwork(claim: SourceArtClaim): void {
@@ -218,10 +287,17 @@ export function backTitleArtwork(document: Document, scope: string, back: () => 
   held.reverse?.();
   let live = true, frame: number | undefined, timer: ReturnType<typeof setTimeout> | undefined;
   let off: (() => void) | undefined, offPolicy: (() => void) | undefined;
+  const heroRect = readRect(hero);
+  let sourceRect: SourceArtRect | undefined;
   const animations = new Set<Animation>(), resources: (() => void)[] = [];
   const keep = (off: () => void) => {if (ownsAttempt()) resources.push(off);else quiet(off);};
   const ownsAttempt = () => live && owns(held) && held.reverse === cleanup;
-  const clearName = (node: HTMLElement) => {if (node.style.viewTransitionName === held.claim.name) node.style.viewTransitionName = '';};
+  const clearName = (node: HTMLElement) => {
+    if (node.style.viewTransitionName === held.claim.name) {
+      node.style.viewTransitionName = '';
+      setSourceArtTransitionClass(node, false);
+    }
+  };
   const cleanup = () => {
     if (!live) return;live = false;
     if (held.reverse === cleanup) held.reverse = undefined;
@@ -236,11 +312,8 @@ export function backTitleArtwork(document: Document, scope: string, back: () => 
   const animate = () => {
     frame = undefined;animationFrames++;
     if (!valid() || !same(held.intent.source, held.intent.location())) {cleanup();return;}
-    const pseudo = `::view-transition-group(${held.claim.name})`;
-    for (const animation of document.documentElement.getAnimations({subtree: true})) {
-      const effect = animation.effect as KeyframeEffect | null;
-      if (effect?.pseudoElement !== pseudo) continue;
-      effect.updateTiming(sourceArtMorph(false));animations.add(animation);
+    for (const animation of applyArtworkMorphAnimations(document, held.claim.name, heroRect, sourceRect)) {
+      animations.add(animation);
       void animation.finished.then(cleanup, cleanup);
     }
     if (!animations.size && animationFrames < 3 && ownsAttempt()) frame = view?.requestAnimationFrame(animate);
@@ -254,7 +327,10 @@ export function backTitleArtwork(document: Document, scope: string, back: () => 
     clearName(hero);
     const art = held.claim.art, name = view?.getComputedStyle(art).viewTransitionName;
     if (name && name !== 'none' && name !== held.claim.name || !valid() || !same(to, held.intent.location())) {cleanup();return;}
+    sourceRect = readRect(art);
     art.style.viewTransitionName = held.claim.name;
+    setSourceArtTransitionClass(art, true);
+    keep(scopeSourceArtWillChange(art));
     off?.();off = undefined;
     frame = view?.requestAnimationFrame(animate);
   });
@@ -268,7 +344,10 @@ export function backTitleArtwork(document: Document, scope: string, back: () => 
   offPolicy = () => {media?.removeEventListener('change', policy);observer?.disconnect();};keep(offPolicy);
   timer = setTimeout(cleanup, TITLE_ART_WAIT_MS);
   if (!valid() || !destinationCurrent(held)) {cleanup();ordinary();return;}
+  keep(markArtworkTransition(document, 'back'));
   hero.style.viewTransitionName = held.claim.name;
+  setSourceArtTransitionClass(hero, true);
+  keep(scopeSourceArtWillChange(hero));
   ordinary();
   } catch (error) {quiet(failedCleanup);if (performed) throw error;ordinary();}
 }
