@@ -53,10 +53,6 @@ function settingsPages() as object
             {title: "Subtitles", rows: [
                 {key: "playback.subtitleMode", type: "choice", label: "Show subtitles", help: "Forced subtitles translate only the lines spoken in another language.", choices: [["off", "Off"], ["foreign", "When the audio isn’t in my language"], ["forced", "Forced only"], ["always", "Always"]]},
                 {key: "playback.preferredSubtitleLanguages", type: "languages", label: "Preferred subtitle languages", help: "Portico picks the first of these a title has."}
-            ]},
-            {title: "Subtitle appearance", rows: [
-                {key: "playback.subtitleSize", type: "choice", label: "Size", choices: [["small", "Small"], ["medium", "Medium"], ["large", "Large"], ["extra-large", "Extra large"]]},
-                {key: "playback.subtitleBackground", type: "choice", label: "Background", choices: [["none", "None"], ["outline", "Outline"], ["shadow", "Drop shadow"], ["translucent", "Translucent"], ["opaque", "Solid"]]}
             ]}
         ]},
         {id: "quality", title: "Quality & data", icon: "quality", intro: "", sections: [
@@ -84,20 +80,7 @@ function settingsPages() as object
         {id: "appearance", title: "Appearance", icon: "sliders", gapBefore: true, intro: "", sections: [
             {title: "", rows: [
                 {key: "appearance.showBackdrops", type: "switch", label: "Show backdrops", help: "Artwork behind title pages and Home.", scope: "All TVs"},
-                {key: "appearance.motion", type: "switch", on: "reduce", off: "follow", label: "Reduce motion", help: "No zoom on focus, and quicker fades between pictures.", scope: "This device"},
-                {key: "notifications.badges", type: "switch", label: "Show a dot for new notifications", help: "On the profile item in the rail."}
-            ]}
-        ]},
-        {id: "region", title: "Language & region", icon: "globe", intro: "", sections: [
-            {title: "", rows: [
-                {key: "region.locale", type: "choice", label: "Language", help: "Audio and subtitle languages are in Audio & subtitles.", choices: [["auto", "Same as this device"], ["en-US", "English (United States)"], ["en-CA", "English (Canada)"], ["en-GB", "English (United Kingdom)"]]},
-                {key: "region.hourCycle", type: "choice", label: "Clock", choices: [["auto", "Follow system"], ["h12", "12-hour"], ["h23", "24-hour"]]}
-            ]},
-            {title: "Formats", advanced: true, rows: [
-                {key: "region.formats", type: "choice", label: "Region", choices: [["auto", "Same as language"], ["en-US", "United States"], ["en-CA", "Canada"], ["en-GB", "United Kingdom"], ["en-AU", "Australia"], ["fr-FR", "France"], ["de-DE", "Germany"], ["es-ES", "Spain"], ["ru-RU", "Russia"]]},
-                {key: "region.dateOrder", type: "choice", label: "Date format", choices: [["auto", "Same as region"], ["dmy", "Day, month, year"], ["mdy", "Month, day, year"], ["ymd", "Year, month, day"]]},
-                {key: "region.firstDay", type: "choice", label: "First day of the week", choices: [["auto", "Same as region"], ["mon", "Monday"], ["sun", "Sunday"], ["sat", "Saturday"]]},
-                {key: "region.sizeUnits", type: "choice", label: "File sizes", choices: [["binary", "1 GB is 1,024 MB"], ["decimal", "1 GB is 1,000 MB"]]}
+                {key: "appearance.motion", type: "switch", on: "reduce", off: "follow", label: "Reduce motion", help: "No zoom on focus, and quicker fades between pictures.", scope: "This device"}
             ]}
         ]},
         {id: "device", title: "This device", icon: "tvDevice", intro: "", sections: [

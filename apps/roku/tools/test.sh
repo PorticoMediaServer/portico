@@ -9,7 +9,7 @@ echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED [0-9]* FAILED 0$'
 # The renewal's server check (security finding F9): the refresh token goes only to the server whose id
 # was kept at sign-in, and the scene keeps that id. Task and scene code with stand-ins; no network.
-out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/serverid.brs components/tasks/ApiTask.brs 2>&1) || true
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/serverid.brs components/tasks/ApiTask.brs source/Servers.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/scene.brs components/MainScene.brs source/Servers.brs 2>&1) || true
@@ -42,5 +42,29 @@ if grep -rln 'roUrlTransfer' components source | grep -v '^components/tasks/'; t
 # The Portico Account pages with stand-ins: each request goes to the service or server that issued
 # its step, and late answers are dropped. Nothing calls Portico Services.
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/account.brs components/screens/AccountPages.brs source/Servers.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# PlayerScreen: caption mode non-clobbering, lease recovery, audio track matching, sheet chrome hiding.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/player.brs components/screens/PlayerScreen.brs source/Present.brs source/Live.brs source/Together.brs source/Queue.brs source/Theme.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# AudioScreen: HLS/ogg/opus/aac streamFormat, lease expiry, one-shot startAtMs, error notice, seek keys.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/audio.brs components/screens/AudioScreen.brs source/Present.brs source/Queue.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# Rail: unified ordering (Search -> Home -> Saved, Libraries + Live TV, Settings -> Profile) and dividers.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/rail.brs components/kit/Rail.brs source/Theme.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# Hero: clearlogo loading, aspect-ratio bounds, fallback on failure or folded state.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/hero.brs components/kit/Hero.brs source/Theme.brs source/Api.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# HomeScreen: Back-to-origin, Customize Home hidden in library Discover, off-screen shelf recycling, pre-fetched landing.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/home.brs components/screens/HomeScreen.brs source/Theme.brs source/Present.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# LibraryScreen: Discover default with zero wasted grid fetch, Save view Idempotency-Key preservation.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/library.brs components/screens/LibraryScreen.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'

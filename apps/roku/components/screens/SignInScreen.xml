@@ -14,6 +14,8 @@
     <!-- From Switch server: straight to a local server's address, or to one of the Portico Account's servers by its id. -->
     <function name="askAddress"/>
     <function name="openAccount"/>
+    <!-- Set true when the scene leaves SignInScreen so background tasks and timers stop cleanly. -->
+    <field id="cleanup" type="boolean" alwaysNotify="true" onChange="onCleanup"/>
   </interface>
   <script type="text/brightscript" uri="SignInScreen.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Theme.brs"/>
@@ -62,7 +64,5 @@
     <!-- Sign in with Portico Account: its code, the account's servers, and the pages on the way -->
     <AccountPages id="account" visible="false"/>
     <Timer id="poll" duration="3"/>
-    <!-- Sign in with Portico Account: its code, the account's servers, and the pages on the way -->
-    <AccountPages id="account" visible="false"/>
   </children>
 </component>

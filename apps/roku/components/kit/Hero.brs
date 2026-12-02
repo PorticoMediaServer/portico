@@ -2,7 +2,7 @@
 ' the title's last line sits on `titleBase`, whatever its size or number of lines. The meta line and
 ' the hints are centred on theirs (a LayoutGroup centres what it holds on its own line).
 function heroSlots() as object
-    return {foldedTop: -22, foldedBottom: 70, foldedWidth: 1600, titleBase: 142, metaMid: 188, synopsisY: 220, hintsMid: 340, creditsY: 306, buttonsY: 364, longWidth: 1400}
+    return {foldedTop: -22, foldedBottom: 70, foldedWidth: 1600, titleBase: 142, logoMaxW: 560, logoMaxH: 108, metaMid: 188, synopsisY: 220, hintsMid: 340, creditsY: 306, buttonsY: 364, longWidth: 1400}
 end function
 
 sub init()
@@ -13,6 +13,12 @@ sub init()
     m.linkIcon = m.top.findNode("linkIcon")
     m.linkPlate = m.top.findNode("linkPlate")
     m.linkRing = m.top.findNode("linkRing")
+    m.logo = m.top.findNode("logo")
+    m.logo.loadWidth = m.slots.logoMaxW
+    m.logo.loadHeight = m.slots.logoMaxH
+    m.logo.observeField("loadStatus", "onLogoStatus")
+    m.logoUri = ""
+    m.folded = false
     m.title = m.top.findNode("title")
     m.meta = m.top.findNode("meta")
     m.year = m.top.findNode("year")
@@ -72,9 +78,15 @@ sub onLoading()
         end for
     end if
     outline.visible = m.top.loading
-    for each id in ["eyebrowBox", "title", "details"]
+    for each id in ["eyebrowBox", "details"]
         m.top.findNode(id).visible = not m.top.loading
     end for
+    if m.top.loading
+        m.logo.visible = false
+        m.title.visible = false
+    else
+        updateLogoDisplay()
+    end if
 end sub
 
 sub onModel()
@@ -82,10 +94,12 @@ sub onModel()
     if model = invalid then return
     isTitle = (m.top.mode = "title")
     folded = isTitle and m.top.folded
+    m.folded = folded
     m.top.findNode("eyebrowBox").visible = not folded
     m.top.findNode("details").visible = not folded
     drawEyebrow(model)
     if folded then foldTitle(model.title) else fitTitle(model.title)
+    applyLogo(model, folded)
 
     m.year.text = model.year
     m.facts.text = model.facts
@@ -164,6 +178,64 @@ sub fitTitle(text as string)
     end if
     ' a Label's box runs 0.3 of its size below the baseline (Manrope's descent)
     t.translation = [x, m.slots.titleBase + size * 0.3 - t.boundingRect().height]
+end sub
+
+' Transparent clearlogo (images.logo) replaces the text lockup once loaded; falls back to the
+' title text label whenever absent, folded, or failing to load.
+function logoUrlFor(path as dynamic) as string
+    if path = invalid or path = "" then return ""
+    if left(path, 1) = "/" then return imageUrl(path, m.slots.logoMaxW, m.slots.logoMaxH)
+    return path
+end function
+
+sub applyLogo(model as object, folded as boolean)
+    if folded or model = invalid or model.logo = invalid or model.logo = ""
+        m.logoUri = ""
+        m.logo.uri = ""
+        updateLogoDisplay()
+        return
+    end if
+    uri = logoUrlFor(model.logo)
+    if uri <> m.logoUri
+        m.logoUri = uri
+        m.logo.visible = false
+        m.title.visible = not m.top.loading
+        m.logo.uri = uri
+    end if
+    updateLogoDisplay()
+end sub
+
+sub onLogoStatus()
+    updateLogoDisplay()
+end sub
+
+sub updateLogoDisplay()
+    if m.top.loading
+        m.logo.visible = false
+        m.title.visible = false
+        return
+    end if
+    if not m.folded and m.logoUri <> "" and m.logo.loadStatus = "ready"
+        bw = m.logo.bitmapWidth
+        bh = m.logo.bitmapHeight
+        if bw > 0 and bh > 0
+            scale = m.slots.logoMaxW / bw
+            if m.slots.logoMaxH / bh < scale then scale = m.slots.logoMaxH / bh
+            if scale > 1 then scale = 1
+            w = int(bw * scale)
+            h = int(bh * scale)
+            if w > 0 and h > 0
+                m.logo.width = w
+                m.logo.height = h
+                m.logo.translation = [0, m.slots.titleBase - h]
+                m.logo.visible = true
+                m.title.visible = false
+                return
+            end if
+        end if
+    end if
+    m.logo.visible = false
+    m.title.visible = true
 end sub
 
 ' Folded, the title is a page title (64/800) at the top of the page; a long one steps down to 44

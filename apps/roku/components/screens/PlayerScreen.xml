@@ -20,6 +20,9 @@
     <!-- The side sheet for Subtitles, Audio and Quality: asked of the scene, answered in menuChosen. -->
     <field id="menu" type="assocarray" alwaysNotify="true"/>
     <field id="menuChosen" type="string" alwaysNotify="true" onChange="onMenuChosen"/>
+    <field id="menuClosed" type="boolean" alwaysNotify="true" onChange="onMenuClosed"/>
+    <!-- Set true by MainScene to stop playback immediately before replacing the screen (e.g. deep link). -->
+    <field id="closeNow" type="boolean" alwaysNotify="true" onChange="onCloseNow"/>
   </interface>
   <script type="text/brightscript" uri="PlayerScreen.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Theme.brs"/>

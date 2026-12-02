@@ -159,9 +159,9 @@ function pageArt(item as object) as string
     return "cover|" + coverTint(title).toStr()
 end function
 
-' What the hero shows for an item: {eyebrow, title, year, facts, tag, progress, left, synopsis, art}.
+' What the hero shows for an item: {eyebrow, title, logo, year, facts, tag, progress, left, synopsis, art}.
 function heroFor(item as object) as object
-    h = {eyebrow: "", title: item.title, year: "", facts: tagNames(item, "genre", 2), tag: "", progress: progressOf(item), left: timeLeftText(item), synopsis: "", art: pageArt(item)}
+    h = {eyebrow: "", title: item.title, logo: pick(item.images, ["logo"]), year: "", facts: tagNames(item, "genre", 2), tag: "", progress: progressOf(item), left: timeLeftText(item), synopsis: "", art: pageArt(item)}
     if item.summary <> invalid then h.synopsis = oneParagraph(item.summary)
     if item.year <> invalid then h.year = item.year.toStr()
     if item.kind = "episode"

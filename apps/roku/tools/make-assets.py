@@ -424,6 +424,7 @@ def main():
     poster(540, 405, 360).save(os.path.join(OUT, 'channel-icon-fhd.png'), optimize=True)
     poster(290, 218, 196).save(os.path.join(OUT, 'channel-icon-hd.png'), optimize=True)
     poster(1920, 1080, 480).save(os.path.join(OUT, 'splash-fhd.jpg'), quality=90)
+    poster(1280, 720, 320).save(os.path.join(OUT, 'splash-hd.jpg'), quality=90)
     print('wrote', len(os.listdir(OUT)), 'files to', os.path.relpath(OUT, ROOT))
 
 

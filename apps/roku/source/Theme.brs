@@ -310,10 +310,34 @@ function typeRoles() as object
 end function
 
 function fontFor(role as string) as object
+    if m._fonts = invalid then m._fonts = {}
+    if m._fonts[role] <> invalid then return m._fonts[role]
+    cache = invalid
+    key = "f_" + role
+    if m.global <> invalid and type(m.global) = "roSGNode"
+        if not m.global.hasField("fontCache")
+            node = createObject("roSGNode", "Node")
+            if node <> invalid then m.global.addFields({fontCache: node})
+        end if
+        if m.global.hasField("fontCache") then cache = m.global.fontCache
+        if cache <> invalid and cache.hasField(key)
+            f = cache[key]
+            if f <> invalid
+                m._fonts[role] = f
+                return f
+            end if
+        end if
+    end if
     r = typeRoles()[role]
     f = createObject("roSGNode", "Font")
     f.uri = "pkg:/fonts/manrope-" + r[0].toStr() + ".ttf"
     f.size = r[1]
+    m._fonts[role] = f
+    if cache <> invalid
+        entry = {}
+        entry[key] = f
+        cache.addFields(entry)
+    end if
     return f
 end function
 

@@ -15,9 +15,12 @@ sub main(args as dynamic)
         if t = "roSGScreenEvent"
             if msg.isScreenClosed() then return
         else if t = "roSGNodeEvent"
-            if msg.getField() = "exitApp" then return
+            if msg.getField() = "exitApp" and msg.getData() = true then return
         else if t = "roInputEvent"
-            if msg.isInput() then scene.deepLink = msg.getInfo()
+            if msg.isInput()
+                info = msg.getInfo()
+                if info <> invalid then scene.deepLink = info
+            end if
         end if
     end while
 end sub

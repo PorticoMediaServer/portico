@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Signing in with a Portico Account, as the native TV app does: a code from Portico Services
-     approved at web.getportico.tv/device (auth.html frame 8), the account's servers to choose from
+     approved at web.getportico.tv/tv (auth.html frame 8), the account's servers to choose from
      (connect.html frame 7), then the chosen server's own sign-in, and the pages for what can go
      wrong on the way (frames 8 to 13 and 35). Part of SignInScreen; placed from frames().signIn. -->
 <component name="AccountPages" extends="Group">

@@ -110,7 +110,13 @@ sub go(stage as string)
     m.factor.visible = (stage = "factor")
     m.account.visible = (stage = "account")
     if stage <> "code" then m.poll.control = "stop"
+    if stage <> "local" then stopDiscovery()
     onActive()
+end sub
+
+sub onCleanup()
+    stopDiscovery()
+    if m.poll <> invalid then m.poll.control = "stop"
 end sub
 
 ' --- one sign-in, one server ----------------------------------------------------------------
@@ -196,6 +202,7 @@ sub openAccount(serverId as string)
 end sub
 
 sub onAccountSignedIn(event as object)
+    onCleanup()
     m.top.signedIn = event.getData()
 end sub
 
@@ -227,17 +234,34 @@ end sub
 
 ' One round of asking the network (DiscoveryTask); another starts when a round ends with nothing listed.
 sub discover()
+    stopDiscovery()
     m.discovery = createObject("roSGNode", "DiscoveryTask")
     m.discovery.observeField("found", "onFound")
     m.discovery.observeField("done", "onDiscoveryDone")
     m.discovery.control = "run"
 end sub
 
+sub stopDiscovery()
+    if m.discovery = invalid then return
+    if getInterface(m.discovery, "ifSGNodeField") <> invalid
+        m.discovery.unobserveField("found")
+        m.discovery.unobserveField("done")
+    else if m.discovery.unobserveField <> invalid
+        m.discovery.unobserveField("found")
+        m.discovery.unobserveField("done")
+    end if
+    m.discovery.cancel = true
+    m.discovery.control = "stop"
+    m.discovery = invalid
+end sub
+
 sub onDiscoveryDone(event as object)
-    if m.stage <> "local" or not event.getRoSGNode().isSameNode(m.discovery) then return
+    if m.stage <> "local" or m.discovery = invalid or not event.getRoSGNode().isSameNode(m.discovery) then return
     if m.listed.count() = 0
         m.top.findNode("nearbyLabel").text = "No Portico server has answered on this network yet. Still looking…"
         discover()
+    else
+        stopDiscovery()
     end if
 end sub
 
@@ -251,7 +275,7 @@ end function
 ' Each answer is only a hint: the server is asked at its own address, and listed under the name it
 ' gives there only when it names the same id.
 sub onFound(event as object)
-    if m.stage <> "local" or not event.getRoSGNode().isSameNode(m.discovery) then return
+    if m.stage <> "local" or m.discovery = invalid or not event.getRoSGNode().isSameNode(m.discovery) then return
     ' each answer as it arrives; a server already listed (or being asked) is not asked again
     ' a server this TV knows from its Portico Account's signed list must announce that key's fingerprint
     prints = parseJson(storeRead("porticoPrints:" + storeRead("porticoAccountId")))
@@ -503,7 +527,7 @@ end sub
 
 ' The sign-in is kept under the address its own request was sent to.
 sub finish(event as object, signIn as object)
-    m.poll.control = "stop"
+    onCleanup()
     if signIn.session = invalid then return
     if signIn.session.twoStepSetupRequired = true
         ' The server refuses everything from this sign-in until two-step sign-in is set up, and a

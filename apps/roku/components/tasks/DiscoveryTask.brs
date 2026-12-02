@@ -5,7 +5,9 @@ end sub
 ' The question to the mDNS group (224.0.0.251, port 5353) at 0, 1 and 3 seconds, and every answer that
 ' arrives for 10 seconds; each new server is passed on at once, so a row appears as soon as it answers.
 sub listen()
+    if m.top.cancel = true then return
     port = createObject("roMessagePort")
+    m.top.observeField("cancel", port)
     socket = createObject("roDatagramSocket")
     socket.setMessagePort(port)
     socket.setReuseAddr(true)
@@ -25,12 +27,13 @@ sub listen()
     clock = createObject("roTimespan")
     buffer = createObject("roByteArray")
     buffer[1499] = 0      ' room for one packet
-    while clock.totalMilliseconds() < 10000
+    while clock.totalMilliseconds() < 10000 and m.top.cancel <> true
         if asks.count() > 0 and clock.totalMilliseconds() >= asks[0]
             socket.send(question, 0, question.count())
             asks.shift()
         end if
         msg = wait(250, port)
+        if m.top.cancel = true then exit while
         if type(msg) = "roSocketEvent" and socket.isReadable()
             n = socket.receive(buffer, 0, 1500)
             server = invalid
@@ -42,6 +45,7 @@ sub listen()
             end if
         end if
     end while
+    m.top.unobserveField("cancel")
     socket.close()
-    m.top.done = true
+    if m.top.cancel <> true then m.top.done = true
 end sub
