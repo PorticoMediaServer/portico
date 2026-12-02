@@ -57,6 +57,9 @@ export type PlaybackMediaPort = MediaPlayer & {
    * loaded entry/lifetime as well as this public generation, which can repeat across sessions.
    * Native readiness belongs to the adapter; ordinary observations supply the resulting clock. */
   setAirPlaySource?(source: AirPlaySource | null): void;
+  setVolume?(volume: number): void;
+  setMuted?(muted: boolean): void;
+  readonly usesExternalVolume?: boolean;
   stepFrame?(direction: -1 | 1, generation: number): void | Promise<void>;
   /** Validated session/processing input. Native adapters serialize commands and fence by session+generation. */
   applyAudioEffects?(snapshot: PlaybackSnapshot): void;
@@ -99,7 +102,8 @@ export type WebPlaybackHost = Readonly<{
   recoverRoute?(): Promise<unknown> | void;
   loadHls?: () => Promise<HlsModule>;
   createPlayer?: (video: VideoLike, options: WebMediaPlayerOptions) => PlaybackMediaPort;
-  secondEngine?: (options: Readonly<{resolveUrl(path: string): string}>) => PlaybackMediaPort;
+  secondEngine?: (options: Readonly<{resolveUrl(path: string): string; currentTitle?(): string | undefined}>) => PlaybackMediaPort;
+  currentTitle?(): string | undefined;
   createRender?: (service: PlaybackService, video: VideoLike) => RenderEngine;
   /** A request that outlives the page (`HttpLocalApi.farewell`). */
   farewell?(path: string, method: string, body?: unknown): void;
@@ -174,6 +178,9 @@ export class PlayerSlot implements MediaPlayer {
     else if (this.source) this.source = {...this.source, startPositionMs: Math.max(0, positionMs)};
   }
   setRate(rate: number): void { this.rate = rate; this.real?.setRate(rate); }
+  setVolume(volume: number): void { this.real?.setVolume?.(volume); }
+  setMuted(muted: boolean): void { this.real?.setMuted?.(muted); }
+  get usesExternalVolume(): boolean { return !this.held && this.real?.usesExternalVolume === true; }
   selectSidecarSubtitle(trackId: string | null): void { this.real?.selectSidecarSubtitle(trackId); }
   observe(): PlayerObservation {
     if (this.real && !this.held && this.loaded) return this.real.observe();
@@ -353,7 +360,7 @@ export class WebPlayback implements PlaybackAdapter {
     const own = (this.host.createPlayer ?? ((element, options) => new WebMediaPlayer(element, options)))(video, {
       loadHls: this.host.loadHls, resolveUrl, subtitles, deviceMemory: this.host.deviceMemory, nativeHls: this.host.nativeHls, externalRoute, timers: this.host.playerTimers,
     });
-    const player = this.host.secondEngine ? new EngineSwitch(own, this.host.secondEngine({resolveUrl})) : own;
+    const player = this.host.secondEngine ? new EngineSwitch(own, this.host.secondEngine({resolveUrl, currentTitle: this.host.currentTitle})) : own;
     this.video = video;
     this.slot.mount(player);
     if (this.service) this.apply(this.service.getSnapshot());
@@ -386,6 +393,8 @@ export class WebPlayback implements PlaybackAdapter {
 
   /** The speed the viewer chose for the element (the music engine has its own). */
   setRate(rate: number): void { if (Number.isFinite(rate) && rate >= 0.25 && rate <= 4) this.slot.setRate(rate); }
+  setVolume(volume: number): void { if (Number.isFinite(volume) && volume >= 0 && volume <= 1) this.slot.setVolume(volume); }
+  setMuted(muted: boolean): void { this.slot.setMuted(muted); }
 
   /** Local queues use this same engine slot but no server-session adapter or renderer. */
   beginLocal(): void {if (this.localMode) return;this.localMode = true;this.release();}
