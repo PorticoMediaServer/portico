@@ -76,7 +76,6 @@
 .topnav[data-solid='true']::before { opacity: 0; }
 .topnav[data-solid='true'] { background: color-mix(in srgb, var(--color-ink) 88%, transparent); -webkit-backdrop-filter: blur(24px) saturate(1.25); backdrop-filter: blur(24px) saturate(1.25); box-shadow: 0 1px 0 color-mix(in srgb, var(--color-text) 6%, transparent); }
 .topnav:not([data-solid='true']) .destinations a, .topnav:not([data-solid='true']) .more { text-shadow: 0 1px 12px color-mix(in srgb, var(--color-ink) 85%, transparent); }
-.topnav:not([data-solid='true']) .tools .icon { filter: drop-shadow(0 1px 8px color-mix(in srgb, var(--color-ink) 85%, transparent)); }
 .topnav:not([data-solid='true']) .brand { filter: drop-shadow(0 1px 10px color-mix(in srgb, var(--color-ink) 78%, transparent)); }
 .topnav .avatar[data-current] { box-shadow: 0 0 0 2px var(--color-ink), 0 0 0 4px var(--color-accent); }
 /* Only the installed native host supplies these OS/fullscreen facts. Shared media siblings inherit the clearances. */
@@ -107,6 +106,7 @@
 .icon { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: color-mix(in srgb, var(--color-white) 76%, transparent); position: relative; text-decoration: none; transition: color 160ms var(--ease-out), background 160ms var(--ease-out);
   /* The bell is a button among links: it takes no browser border or fill. */ border: 0; padding: 0; background: none; font: inherit; cursor: pointer; }
 .icon:hover, .icon[aria-current='page'], .icon[aria-expanded='true'] { color: var(--color-white); background: color-mix(in srgb, var(--color-white) 12%, transparent); }
+.topnav:not([data-solid='true']) .tools .icon { filter: drop-shadow(0 1px 8px color-mix(in srgb, var(--color-ink) 85%, transparent)); }
 .dot { position: absolute; top: 9px; right: 10px; width: 7px; height: 7px; border-radius: 50%; background: var(--color-accent-strong); box-shadow: 0 0 0 2px var(--color-ink); }
 .avatar { position: relative; background: none; border: 0; padding: 0; border-radius: 50%; margin-left: 8px; cursor: pointer; }
 .phoneHeader { position: absolute; z-index: var(--layer-hero-navigation); inset: 0 0 auto; height: 56px; padding: 0 16px 0 20px; display: flex; align-items: center; justify-content: space-between; background: linear-gradient(180deg, color-mix(in srgb, var(--color-ink) 72%, transparent), transparent); }

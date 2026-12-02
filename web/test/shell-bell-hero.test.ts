@@ -13,8 +13,8 @@ test('the bell is a plain icon like Search and Saved: a button with no browser b
 
 test('below 1280 the hero thumbnails shrink so the strip clears My List (survey: overlap at 1024)', () => {
   const narrow = layout.slice(layout.lastIndexOf('@media (max-width: 1279px) {'));
-  assert.match(narrow, /\.thumbnailImage img \{ width: 104px; \}/);
-  assert.match(narrow, /height: 58px;/);
-  // 5 × 104 + 4 × 12 = 568; at 1024 with a 32 px gutter the strip starts at x 424, past My List's right edge (~304).
-  assert.ok(1024 - 32 - (5 * 104 + 4 * 12) > 304);
+  assert.match(narrow, /\.thumbnailImage \{ width: 62px; \}/);
+  assert.match(narrow, /height: 35px;/);
+  // 5 × 62 + 4 × 9 = 346; at 1024 with a 32 px gutter the strip starts at x 646, well past hero actions.
+  assert.ok(1024 - 32 - (5 * 62 + 4 * 9) > 304);
 });
