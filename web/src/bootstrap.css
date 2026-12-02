@@ -37,3 +37,70 @@ html:active-view-transition-type(page)::view-transition-old(root), html:active-v
 }
 [data-reduce-motion="true"]::view-transition-old(page), [data-reduce-motion="true"]::view-transition-new(page) { animation: route-fade var(--motion-reduced) linear both; }
 [data-reduce-motion="true"]::view-transition-old(page) { animation-direction: reverse; }
+/* UX-28: Card-to-hero artwork morph. Keep the continuous window backdrop still on root,
+   fade the outgoing page cleanly behind the morphing artwork, lift the hero copy above
+   the artwork once the hero stage fills (never over empty void space), and pin nav/playback
+   chrome on top throughout the transition. */
+html[data-title-artwork-transition] main[data-route-content] { view-transition-name: page; }
+html[data-title-artwork-transition]::view-transition-old(root),
+html[data-title-artwork-transition]::view-transition-new(root) { animation: none; }
+html[data-title-artwork-transition]::view-transition-group(*) { z-index: var(--layer-content); transform-origin: 50% 50%; will-change: transform; }
+html[data-title-artwork-transition]::view-transition-group(root) { z-index: 0; will-change: auto; }
+html[data-title-artwork-transition]::view-transition-group(page) { z-index: 1; animation: none; will-change: auto; }
+html[data-title-artwork-transition]::view-transition-group(title-hero-copy),
+html[data-title-artwork-transition]::view-transition-group(title-hero-top) { z-index: var(--layer-hero-navigation); animation: none; will-change: auto; }
+html[data-title-artwork-transition]::view-transition-group(nav),
+html[data-title-artwork-transition]::view-transition-group(nav-tabs) { z-index: var(--layer-navigation); animation: none; will-change: auto; }
+html[data-title-artwork-transition]::view-transition-group(playback) { z-index: var(--layer-player); animation: none; will-change: auto; }
+html[data-title-artwork-transition]::view-transition-image-pair(*) { overflow: clip; }
+html[data-title-artwork-transition]::view-transition-old(*),
+html[data-title-artwork-transition]::view-transition-new(*) { width: 100%; height: 100%; mix-blend-mode: normal; will-change: opacity; }
+html[data-title-artwork-transition]::view-transition-image-pair(root),
+html[data-title-artwork-transition]::view-transition-image-pair(page),
+html[data-title-artwork-transition]::view-transition-image-pair(nav),
+html[data-title-artwork-transition]::view-transition-image-pair(nav-tabs),
+html[data-title-artwork-transition]::view-transition-image-pair(playback),
+html[data-title-artwork-transition]::view-transition-image-pair(title-hero-copy),
+html[data-title-artwork-transition]::view-transition-image-pair(title-hero-top) { overflow: visible; }
+html[data-title-artwork-transition]::view-transition-old(root),
+html[data-title-artwork-transition]::view-transition-new(root),
+html[data-title-artwork-transition]::view-transition-old(page),
+html[data-title-artwork-transition]::view-transition-new(page),
+html[data-title-artwork-transition]::view-transition-old(nav),
+html[data-title-artwork-transition]::view-transition-new(nav),
+html[data-title-artwork-transition]::view-transition-old(nav-tabs),
+html[data-title-artwork-transition]::view-transition-new(nav-tabs),
+html[data-title-artwork-transition]::view-transition-old(playback),
+html[data-title-artwork-transition]::view-transition-new(playback),
+html[data-title-artwork-transition]::view-transition-old(title-hero-copy),
+html[data-title-artwork-transition]::view-transition-new(title-hero-copy),
+html[data-title-artwork-transition]::view-transition-old(title-hero-top),
+html[data-title-artwork-transition]::view-transition-new(title-hero-top) { height: auto; mix-blend-mode: plus-lighter; will-change: auto; }
+html[data-title-artwork-transition="forward"]::view-transition-old(page) { animation: route-out var(--motion-quick) var(--ease-in) both; }
+html[data-title-artwork-transition="forward"]::view-transition-new(page) { animation: route-in var(--motion-standard) var(--ease-out) 140ms both; }
+html[data-title-artwork-transition="forward"]::view-transition-new(title-hero-copy),
+html[data-title-artwork-transition="forward"]::view-transition-new(title-hero-top) { animation: route-in var(--motion-standard) var(--ease-out) 160ms both; }
+html[data-title-artwork-transition="back"]::view-transition-old(title-hero-copy),
+html[data-title-artwork-transition="back"]::view-transition-old(title-hero-top) { animation: route-out var(--motion-quick) var(--ease-in) both; }
+html[data-title-artwork-transition="back"]::view-transition-old(page) { animation: route-out var(--motion-quick) var(--ease-in) both; }
+html[data-title-artwork-transition="back"]::view-transition-new(page) { animation: route-fade var(--motion-standard) var(--ease-out) 120ms both; }
+@media (prefers-reduced-motion: reduce) {
+  html[data-title-artwork-transition]::view-transition-old(page),
+  html[data-title-artwork-transition]::view-transition-new(page),
+  html[data-title-artwork-transition]::view-transition-new(title-hero-copy),
+  html[data-title-artwork-transition]::view-transition-old(title-hero-copy),
+  html[data-title-artwork-transition]::view-transition-new(title-hero-top),
+  html[data-title-artwork-transition]::view-transition-old(title-hero-top) { animation: route-fade var(--motion-reduced) linear both; }
+  html[data-title-artwork-transition]::view-transition-old(page),
+  html[data-title-artwork-transition]::view-transition-old(title-hero-copy),
+  html[data-title-artwork-transition]::view-transition-old(title-hero-top) { animation-direction: reverse; }
+}
+[data-reduce-motion="true"][data-title-artwork-transition]::view-transition-old(page),
+[data-reduce-motion="true"][data-title-artwork-transition]::view-transition-new(page),
+[data-reduce-motion="true"][data-title-artwork-transition]::view-transition-new(title-hero-copy),
+[data-reduce-motion="true"][data-title-artwork-transition]::view-transition-old(title-hero-copy),
+[data-reduce-motion="true"][data-title-artwork-transition]::view-transition-new(title-hero-top),
+[data-reduce-motion="true"][data-title-artwork-transition]::view-transition-old(title-hero-top) { animation: route-fade var(--motion-reduced) linear both; }
+[data-reduce-motion="true"][data-title-artwork-transition]::view-transition-old(page),
+[data-reduce-motion="true"][data-title-artwork-transition]::view-transition-old(title-hero-copy),
+[data-reduce-motion="true"][data-title-artwork-transition]::view-transition-old(title-hero-top) { animation-direction: reverse; }

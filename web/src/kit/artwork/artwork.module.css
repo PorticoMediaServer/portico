@@ -27,8 +27,12 @@
 
 
 .ambient { --art-first: #2f86bb; --art-second: #1e5b52; position: absolute; inset: 0; pointer-events: none; }
-.washLayer { position: absolute; inset: 0; overflow: hidden; -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent 100%); mask-image: linear-gradient(180deg, #000 30%, transparent 100%); }
+.washLayer { position: absolute; inset: 0; overflow: hidden; contain: layout style; -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent 100%); mask-image: linear-gradient(180deg, #000 30%, transparent 100%); }
 .ambientImage { position: absolute; inset: -12%; width: 124%; height: 124%; filter: blur(90px) saturate(1.4); opacity: .32; }
+/* Hero/title/phone ambient washes use a 64px pre-blurred asset; blurring at 1/4th dimensions
+   and GPU-upscaling 4x yields the same ~88px soft glow at ~1/64th the rasterization cost. */
+.hero .washLayer, .title .washLayer, .phone .washLayer { contain: strict; }
+.hero .ambientImage, .title .ambientImage, .phone .ambientImage { inset: auto; top: 50%; left: 50%; width: 31%; height: 31%; transform: translate3d(-50%, -50%, 0) scale(4); filter: blur(22px) saturate(1.4); }
 .palette { position: absolute; inset: 0; background: radial-gradient(90% 120% at 15% 0%, var(--art-first), transparent 70%), radial-gradient(80% 100% at 90% 110%, var(--art-second), transparent 70%); }
 /* A hero's wash keeps the drawn lower hero, then fades out at its own bottom edge, so the page's backdrop runs on with no line.
    A full-screen listening wash (music Now Playing, audiobook listening) fills the whole screen and never fades. */

@@ -222,7 +222,7 @@ export function ShowBody({binding, compact = false, selection}: {binding: ShowBi
       <div className={styles.paging}>{snapshot.pagination.canPrevious && <Button size="compact" onClick={() => runScreenCommand(binding.context, () => { binding.current(data); return binding.service.previousEpisodes(); })}>{t('title.previousPage')}</Button>}{snapshot.pagination.nextCursor && <Button size="compact" onClick={() => runScreenCommand(binding.context, () => { binding.current(data); return binding.service.nextEpisodes(); })}>{t('title.nextPage')}</Button>}</div>
     </section>}
     {tab === 'details' && <ShowDetails binding={binding} data={data} />}
-    {tab === 'related' && (recommendations.phase === 'error' ? <ScreenFailure retry={() => { void binding.recommendations.select(data, () => binding.service.getSnapshot().data === data); }} /> : recommendations.phase !== 'ready' ? <DetailLoading /> : <div className={styles.relatedRows}>{relatedRows.map(row => <TitleRecommendationRow key={row.id} binding={binding} row={row} owner={{kind: 'show', id: data.show.id}} guard={() => binding.current(data)} />)}</div>)}
+    {tab === 'related' && (recommendations.phase === 'error' ? <ScreenFailure retry={() => { void binding.recommendations.select(data, () => binding.service.getSnapshot().data === data); }} /> : recommendations.phase !== 'ready' ? <DetailLoading shape="panel" /> : <div className={styles.relatedRows}>{relatedRows.map(row => <TitleRecommendationRow key={row.id} binding={binding} row={row} owner={{kind: 'show', id: data.show.id}} guard={() => binding.current(data)} />)}</div>)}
   </>;
   if (!compact) {
     // The show on the title frame (desktop-detail f4, f5; phone-detail d2): the frame places the art, words, actions and
@@ -244,7 +244,7 @@ export function ShowBody({binding, compact = false, selection}: {binding: ShowBi
     const source = show.backdropUrl ?? show.posterUrl;
     const logo = show.logoUrl ? art.foreground(show.logoUrl, phone ? 640 : 920, 3, {priority: 'high'}) : undefined;
     return <div data-show-id={show.id}><TitleFrame
-      art={showBackdrops && <AmbientArt treatment={phone ? 'phone' : 'title'} source={art.ambient(source)} foreground={art.foreground(source, phone ? 800 : 1920, 16 / 9)} />}
+      art={showBackdrops && <AmbientArt treatment={phone ? 'phone' : 'title'} source={art.ambient(source)} foreground={art.foreground(source, phone ? 800 : 1920, 16 / 9, {priority: 'high'})} />}
       back={binding.context.effects.back ? {label: t('next.states.back'), onPress: () => runScreenCommand(binding.context, () => { binding.current(data); binding.context.effects.back?.(); })} : undefined}
       title={show.title} logo={logo} metadata={titleFacts} primary={framePrimary} actions={frameActions} synopsis={show.overview} credits={frameCredits}
       tabs={{items: tabItems, value: tab, onValueChange: onTab}}>{panel}</TitleFrame></div>;
