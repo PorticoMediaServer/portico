@@ -27,6 +27,7 @@
   </interface>
   <script type="text/brightscript" uri="Hero.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Theme.brs"/>
+  <script type="text/brightscript" uri="pkg:/source/Api.brs"/>
   <children>
     <Group id="outline" visible="false"/>
     <Group id="eyebrowBox">
@@ -36,6 +37,7 @@
       <Label id="eyebrow"/>
       <Label id="eyebrowMore"/>
     </Group>
+    <Poster id="logo" loadDisplayMode="scaleToFit" visible="false"/>
     <Label id="title"/>
     <Group id="details">
     <LayoutGroup id="meta" layoutDirection="horiz" vertAlignment="center" itemSpacings="[26]">

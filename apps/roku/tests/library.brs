@@ -1,0 +1,230 @@
+' LibraryScreen's own code (components/screens/LibraryScreen.brs) with stand-ins:
+' - Opens directly on Discover when /landing returns rows, passing pre-fetched landing data to HomeScreen
+'   without a wasted /items grid fetch
+' - Falls back to the library's first browse view when /landing has no rows
+' - Preserves Idempotency-Key across Save view retries and rotates it when the view or name changes
+
+sub main()
+    m.failed = 0
+    m.passed = 0
+
+    ' 1. Library with landing rows opens directly on Discover and does not fire an initial /items request
+    fresh()
+    m.top.library = {id: "lib1", name: "Movies"}
+    onLibrary()
+    check("onLibrary fetches detail and landing in parallel", m.sent.count() = 2 and m.sent[0].path = "/v1/libraries/lib1" and m.sent[1].path = "/v1/libraries/lib1/landing")
+    answerDetail(m.sent[0], {ok: true, status: 200, data: {views: [{kind: "movies"}], sorts: [{id: "title", order: "asc"}], filters: []}})
+    check("waits for landing before drawing or loading grid", m.sent.count() = 2 and m.home = invalid)
+    landing = {rows: [{id: "r1", title: "Recently Added", items: [{id: "m1", kind: "movie", title: "Dune"}]}]}
+    answerLanding(m.sent[1], {ok: true, status: 200, data: landing})
+    check("defaults to Discover tab at index 0", onDiscover() and m.view = 0 and m.detail.views[0].kind = "discover")
+    check("creates HomeScreen with pre-fetched landing payload", m.home <> invalid and m.home.library = "lib1" and m.home.landing <> invalid and m.home.landing.rows.count() = 1)
+    check("fires zero wasted /items grid fetches when opening on Discover", countPaths("/items") = 0)
+    check("toolbar and grid stay hidden while on Discover", m.tools.visible = false and m.grid.visible = false and m.discover.visible = true)
+
+    ' 2. Library without landing rows opens on its first browse view and loads /items
+    fresh()
+    m.top.library = {id: "lib2", name: "Shorts"}
+    onLibrary()
+    answerDetail(m.sent[0], {ok: true, status: 200, data: {views: [{kind: "movies"}], sorts: [{id: "title", order: "asc"}], filters: []}})
+    answerLanding(m.sent[1], {ok: true, status: 200, data: {rows: []}})
+    check("falls back to non-Discover view when landing is empty", not onDiscover() and m.detail.views[0].kind = "movies")
+    check("loads browse items once (page + total)", countPaths("&limit=60") = 1 and countPaths("/items") = 2)
+
+    ' 3. Save view reuses the exact Idempotency-Key on retry and clears it on success
+    m.dialog = {text: "My Shorts", buttonSelected: 0, close: false}
+    onViewNamed()
+    firstSave = m.sent[m.sent.count() - 1]
+    check("Save view posts to /v1/lists with an Idempotency-Key", firstSave.method = "POST" and firstSave.path = "/v1/lists" and firstSave.key <> "")
+    onViewSaved({data: {ok: false, status: 500}, ctx: firstSave.ctx, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m : end function})
+    check("failed Save view keeps key for retry", m.saveFailed = true and m.saveViewKey = firstSave.key)
+    m.dialog = {text: "My Shorts", buttonSelected: 0, close: false}
+    onViewNamed()
+    retrySave = m.sent[m.sent.count() - 1]
+    check("retrying Save view sends the same Idempotency-Key", retrySave.key = firstSave.key)
+    onViewSaved({data: {ok: true, status: 200}, ctx: retrySave.ctx, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m : end function})
+    check("successful Save view clears key and marks view saved", m.saveFailed = false and m.saveViewKey = invalid and m.savedAs <> "")
+
+    ? "PASSED "; m.passed; " FAILED "; m.failed
+end sub
+
+sub fresh()
+    m.sent = []
+    m.nodes = {}
+    m.uuidN = 0
+    m.global = {hasField: function(k as string) as boolean : return false : end function}
+    m.top = {
+        library: invalid,
+        view: invalid,
+        item: invalid,
+        art: "",
+        open: invalid,
+        menu: invalid,
+        choice: "",
+        nodes: m.nodes,
+        isInFocusChain: function() as boolean : return true : end function,
+        observeField: function(f as string, cb as string) as boolean : return true : end function,
+        setFocus: function(on as boolean) as boolean : return true : end function,
+        findNode: function(id as string) as object
+            k = "n_" + id
+            if m.nodes[k] = invalid then m.nodes[k] = mkNode(id)
+            return m.nodes[k]
+        end function
+    }
+    init()
+end sub
+
+function mkNode(id as string) as object
+    return {
+        id: id, text: "", color: "", visible: true, translation: [0, 0], width: 0, height: 0,
+        itemSpacing: [0, 0], clippingRect: [0, 0, 0, 0], itemFocused: 0, children: [],
+        buttonWidth: 120, switchedOn: false, icon: "", detail: "", active: false,
+        library: "", landing: invalid,
+        observeField: function(f as string, cb as string) as boolean : return true : end function,
+        setFocus: function(on as boolean) as boolean : return true : end function,
+        boundingRect: function() as object : return {width: 140, height: 40} : end function,
+        getChildCount: function() as integer : return m.children.count() : end function,
+        getChild: function(i as integer) as object : return m.children[i] : end function,
+        removeChildrenIndex: function(count as integer, at as integer) as boolean : m.children = [] : return true : end function,
+        removeChild: function(c as object) as boolean : m.children = [] : return true : end function,
+        createChild: function(kind as string) as object
+            child = mkNode(kind)
+            m.children.push(child)
+            return child
+        end function
+    }
+end function
+
+sub answerDetail(req as object, result as object)
+    ev = {data: result, ctx: req.ctx, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m : end function}
+    onDetail(ev)
+end sub
+
+sub answerLanding(req as object, result as object)
+    ev = {data: result, ctx: req.ctx, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m : end function}
+    onLanding(ev)
+end sub
+
+function countPaths(needle as string) as integer
+    n = 0
+    for each r in m.sent
+        if instr(1, r.path, needle) > 0 then n = n + 1
+    end for
+    return n
+end function
+
+sub check(name as string, ok as boolean)
+    if ok
+        m.passed = m.passed + 1
+    else
+        m.failed = m.failed + 1
+        ? "FAIL "; name
+    end if
+end sub
+
+' --- stand-ins ---
+
+function api(method as string, path as string, body as dynamic, callback as string, ctx = invalid as dynamic, isPublic = false as boolean, key = "" as string, origin = "" as string, ifMatch = "" as string, token = "" as string) as object
+    m.sent.push({method: method, path: path, body: body, callback: callback, ctx: ctx, key: key})
+    return {}
+end function
+
+function colours() as object
+    return {text: "0xFFFFFFFF", textSecondary: "0xCCCCCCFF", textTertiary: "0x999999FF", accent: "0x0088FFFF", line: "0x333333FF", focus: "0xFFFFFFFF"}
+end function
+
+function frames() as object
+    return {
+        gutter: 120, rightEdge: 1840,
+        browse: {titleY: 70},
+        grid: {toolsY: 140, chipsY: 210, countY: 250, cardsY: 300},
+        state: {width: 720}
+    }
+end function
+
+function metrics() as object
+    return {cardPad: 12, cardGap: 24}
+end function
+
+sub setType(node as object, role as string, colour as string)
+end sub
+
+function filterSpecs(filters as dynamic) as object
+    return []
+end function
+
+function quickFilters(filters as dynamic) as object
+    return []
+end function
+
+function isCover(kind as string) as boolean
+    return false
+end function
+
+function cardSize(shape as string) as object
+    return {w: 220, h: 330, caption: 60}
+end function
+
+function shelfMetrics(shape as string) as object
+    return {card: [220, 390]}
+end function
+
+function filterParams(chosen as object, specs as object) as string
+    return ""
+end function
+
+function viewName(kind as string) as string
+    if kind = "discover" then return "Discover"
+    return "Movies"
+end function
+
+function sortName(id as string) as string
+    return id
+end function
+
+function queryJoin(parts as object) as string
+    return parts.join("&")
+end function
+
+function cardModel(item as object, shape as string, libraryName = "" as string) as object
+    return {id: item.id, title: item.title}
+end function
+
+function imageUrl(path as string, w as integer, h as integer) as string
+    return path
+end function
+
+function pick(images as dynamic, keys as object) as string
+    return ""
+end function
+
+function countText(n as integer, one as string, many as string) as string
+    return n.toStr() + " " + many
+end function
+
+function kindCount(n as integer, kind as string) as string
+    return n.toStr()
+end function
+
+function savedViewName(lib as string, parts as object, sort as string) as string
+    return lib
+end function
+
+function savedViewWords(q as string) as string
+    return ""
+end function
+
+function cardMenu(item as object, a as object, b as object) as object
+    return {}
+end function
+
+function isPinned() as boolean
+    return false
+end function
+
+sub togglePin()
+end sub
+
+function pageError(result as object) as object
+    return {title: "Error", body: ""}
+end function

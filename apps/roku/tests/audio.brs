@@ -1,0 +1,153 @@
+' AudioScreen hardening tests:
+' - P0 #4: audioStreamFormat never overwrites HLS and supports ogg/opus/aac
+' - P1 #5c: onProgress (403/410/404/ended), stop position fallback via m.lastPos, error UI + preserved startKey, remote seek keys
+
+sub main()
+    m.failed = 0
+    m.passed = 0
+
+    ' P0 #4: streamFormat selection
+    check("HLS .m3u8 is never overwritten by container=flac", audioStreamFormat({url: "/stream/master.m3u8", container: "flac"}) = "hls")
+    check("HLS .m3u8 is never overwritten by container=mp4", audioStreamFormat({url: "/stream/master.m3u8", container: "mp4"}) = "hls")
+    check("non-direct mode resolves to hls", audioStreamFormat({url: "/stream/audio", mode: "transcode", container: "aac"}) = "hls")
+    check("ogg container maps to ogg", audioStreamFormat({url: "/stream/a.ogg", mode: "direct", container: "ogg"}) = "ogg")
+    check("opus container maps to ogg", audioStreamFormat({url: "/stream/a.opus", mode: "direct", container: "opus"}) = "ogg")
+    check("raw aac container maps to aac", audioStreamFormat({url: "/stream/a.aac", mode: "direct", container: "aac"}) = "aac")
+    check("m4a container maps to mp4", audioStreamFormat({url: "/stream/a.m4a", mode: "direct", container: "m4a"}) = "mp4")
+    check("flac container maps to flac", audioStreamFormat({url: "/stream/a.flac", mode: "direct", container: "flac"}) = "flac")
+    check("wav container maps to wav", audioStreamFormat({url: "/stream/a.wav", mode: "direct", container: "wav"}) = "wav")
+    check("mp3 default maps to mp3", audioStreamFormat({url: "/stream/a.mp3", mode: "direct", container: "mp3"}) = "mp3")
+
+    ' P1 #5c: stopSession uses m.lastPos when m.audio.position drops to 0
+    setupAudio()
+    m.audio.position = 0.0
+    m.lastPos = 142.5
+    m.session = {id: "ses_1", progressToken: "pt_1"}
+    m.playedMs = 30000
+    m.clockRunning = false
+    stopSession()
+    check("stopSession sends m.lastPos when audio.position is 0", m.sent.count() = 1 and m.sent[0].method = "DELETE" and m.sent[0].body.positionMs = 142500 and m.sent[0].callback = "onStopped")
+
+    ' P1 #5c: onProgress handles 403, 410, 404, and state="ended"
+    setupAudio()
+    m.session = {id: "ses_2"}
+    onProgress(ev({ok: false, status: 403, error: {message: "Viewing hours ended."}}, {id: "ses_2"}))
+    check("onProgress 403 shows error UI with message and clears session", m.notice.visible = true and m.notice.body = "Viewing hours ended." and m.session = invalid)
+
+    setupAudio()
+    m.session = {id: "ses_3"}
+    onProgress(ev({ok: true, status: 200, data: {state: "ended", end: {message: "Stopped elsewhere"}}}, {id: "ses_3"}))
+    check("onProgress state=ended shows error UI", m.notice.visible = true and m.notice.body = "Stopped elsewhere" and m.session = invalid)
+
+    setupAudio()
+    m.session = {id: "ses_4"}
+    m.queue = {id: "q_1", current: {entryId: "e_1"}}
+    m.lastPos = 55.0
+    onProgress(ev({ok: false, status: 404, error: {}}, {id: "ses_4"}))
+    check("onProgress 404 restarts session at last known position", m.sent.count() = 1 and m.sent[0].path = "/v1/playback/sessions" and m.sent[0].body.startPositionMs = 55000)
+
+    ' P1 #5c + P1 #6b: onSession failure shows error UI AND preserves m.startKey across Try again
+    setupAudio()
+    m.queue = {id: "q_1", current: {entryId: "e_1"}}
+    m.ask = {item: {id: "tr_1", kind: "track"}}
+    m.startKey = "idem-audio-1"
+    onSession(ev({ok: false, status: 500, error: {message: "Server busy."}}, invalid))
+    check("onSession error shows error UI and preserves m.startKey", m.notice.visible = true and m.notice.body = "Server busy." and m.startKey = "idem-audio-1")
+    onNotice({getData: function() as string : return "retry" : end function})
+    check("Try again reuses the exact same Idempotency-Key", m.sent.count() = 1 and m.sent[0].key = "idem-audio-1")
+
+    ' P1 #5c: remote rewind / fastforward keys seek cleanly
+    setupAudio()
+    m.queue = {id: "q_1", current: {entryId: "e_1"}}
+    m.session = {id: "ses_5"}
+    m.ask = {item: {id: "bk_1", kind: "audiobook"}}
+    m.item = {id: "bk_1", durationMs: 3600000}
+    m.audio.position = 100.0
+    m.audio.duration = 3600.0
+    m.lastPos = 100.0
+    onKeyEvent("fastforward", true)
+    check("fastforward seeks audiobook forward 30s", m.audio.seek = 130.0)
+    m.audio.position = 130.0
+    onKeyEvent("rewind", true)
+    check("rewind seeks audiobook back 15s", m.audio.seek = 115.0)
+
+    ? "PASSED "; m.passed; " FAILED "; m.failed
+end sub
+
+sub setupAudio()
+    m.sent = []
+    m.notice = {visible: false, active: false, icon: "", title: "", body: "", buttons: []}
+    m.audio = {state: "playing", position: 0.0, duration: 200.0, control: "play", seek: 0.0}
+    m.reportTimer = {control: "stop", duration: 10}
+    m.againTimer = {control: "stop", duration: 1}
+    m.played = {width: 0}
+    m.atLabel = {text: ""}
+    m.lengthLabel = {text: ""}
+    m.transport = {setFocus: sub(v as boolean) : end sub}
+    m.actions = {visible: false, active: false}
+    m.f = {titleWidth: 500}
+    m.top = {
+        visible: true, closed: false, now: {},
+        findNode: function(id as string) as dynamic
+            if id = "report" then return m.reportTimer
+            if id = "again" then return m.againTimer
+            if id = "at" then return m.atLabel
+            if id = "length" then return m.lengthLabel
+            if id = "transport" then return m.transport
+            return invalid
+        end function,
+        reportTimer: m.reportTimer, againTimer: m.againTimer, atLabel: m.atLabel, lengthLabel: m.lengthLabel, transport: m.transport
+    }
+    m.chapters = []
+    m.upNext = []
+    m.focus = 2
+    m.lastPos = 0.0
+    m.restarts = 0
+    m.consecutiveErrors = 0
+    m.parked = false
+    m.playedMs = 0
+    m.clockRunning = false
+    m.session = invalid
+    m.queue = invalid
+    m.ask = invalid
+    m.item = invalid
+    m.startKey = invalid
+    m.queueKey = invalid
+    m.initialStartOver = false
+    m.initialStartAtMs = invalid
+    m.resumeAtMs = invalid
+end sub
+
+function ev(data as object, ctx as dynamic) as object
+    return {
+        data: data, node: {ctx: ctx},
+        getData: function() as object : return m.data : end function,
+        getRoSGNode: function() as object : return m.node : end function
+    }
+end function
+
+sub check(name as string, ok as boolean)
+    if ok
+        m.passed = m.passed + 1
+    else
+        m.failed = m.failed + 1
+        ? "FAIL "; name
+    end if
+end sub
+
+function api(method as string, path as string, body as dynamic, callback as string, ctx = invalid as dynamic, isPublic = false as boolean, key = "" as string) as object
+    m.sent.push({method: method, path: path, body: body, callback: callback, ctx: ctx, key: key})
+    return {}
+end function
+
+function imageUrl(path as dynamic, w as integer, h as integer) as string
+    return ""
+end function
+
+function ambientUrl(path as dynamic) as string
+    return ""
+end function
+
+function cardMenuChosen(which as string) as boolean
+    return false
+end function

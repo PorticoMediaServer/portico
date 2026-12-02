@@ -69,6 +69,8 @@ sub init()
     m.actions.translation = [f.titleX, f.actionsY]
     m.actions.buttons = [{id: "lyrics", text: "Lyrics", icon: "lyrics"}, {id: "playlist", text: "Add to playlist", icon: "listPlus"}, {id: "more", text: "", icon: "more"}]
     m.actions.observeField("pressed", "onAction")
+    m.notice = m.top.findNode("notice")
+    m.notice.observeField("pressed", "onNotice")
     m.showLyrics = false
     m.audio.observeField("state", "onState")
     m.audio.observeField("position", "onPosition")
@@ -80,6 +82,10 @@ sub init()
     m.queue = invalid
     m.upNext = []
     m.chapters = []
+    m.lastPos = 0.0
+    m.restarts = 0
+    m.consecutiveErrors = 0
+    m.queueKey = invalid
     m.focus = 2          ' 0 shuffle, 1 previous, 2 play/pause, 3 next, 4 repeat; -1 is Up next; -2 the actions
     m.row = 0            ' the Up next row in focus, remembered
     m.scroll = 0
@@ -159,10 +165,13 @@ sub paint()
     paintTime()
 end sub
 
-' Where the music is: the place it was set aside at while a video has the screen, else the player's.
+' Where the music is: the place it was set aside at while a video has the screen, else the player's
+' (falling back to the last known position when Roku reports 0 while stopped/buffering).
 function here() as float
     if m.parked = true then return m.parkedAt
-    return m.audio.position
+    at = m.audio.position
+    if at <= 0 and m.lastPos <> invalid and m.lastPos > 0 then return m.lastPos
+    return at
 end function
 
 sub paintTime()
@@ -385,8 +394,11 @@ end sub
 sub onPlay()
     ask = m.top.play
     stopSession()
+    m.notice.visible = false
     m.item = ask.item
     m.ask = ask
+    m.initialStartOver = (ask.startOver = true)
+    m.initialStartAtMs = ask.startAtMs
     m.author = ask.item.rootTitle     ' an entry of the queue does not carry a book's author
     m.chapters = []
     m.showLyrics = false
@@ -399,15 +411,26 @@ sub onPlay()
     m.queue = invalid
     m.prepared = invalid
     m.parked = false
+    m.lastPos = 0.0
+    m.restarts = 0
+    m.consecutiveErrors = 0
+    m.startKey = invalid
+    m.queueKey = invalid
     m.focus = 2
     m.row = 0
     m.top.findNode("from").text = ""
     m.top.findNode("fromIcon").visible = false
     drawItem(queueItemEntry(ask.item))
-    body = ask.queue
-    if body = invalid or body.source = invalid then body = queueBody(ask.item)
-    api("POST", "/v1/queues", body, "onQueue")
+    createQueue()
     paint()
+end sub
+
+sub createQueue()
+    if m.ask = invalid then return
+    body = m.ask.queue
+    if body = invalid or body.source = invalid then body = queueBody(m.ask.item)
+    if m.queueKey = invalid then m.queueKey = createObject("roDeviceInfo").getRandomUUID()
+    api("POST", "/v1/queues", body, "onQueue", invalid, false, m.queueKey)
 end sub
 
 ' An item as the queue's entries carry it, for drawing before the queue answers.
@@ -418,9 +441,12 @@ end function
 sub onQueue(event as object)
     result = event.getData()
     if not result.ok
-        leave()
+        msg = "This audio could not be played on this TV."
+        if result.error <> invalid and result.error.message <> invalid and result.error.message <> "" then msg = result.error.message
+        showError(msg)
         return
     end if
+    m.queueKey = invalid
     m.queue = result.data.queue
     from = m.top.findNode("from")
     entry = queueEntry(result.data.window, m.queue.current.entryId)
@@ -433,14 +459,13 @@ sub startSession()
     if m.queue = invalid or m.queue.current = invalid then return
     if m.startKey = invalid then m.startKey = createObject("roDeviceInfo").getRandomUUID()
     body = {queue: {queueId: m.queue.id, entryId: m.queue.current.entryId}}
-    ' a book from its start, or from a chapter; otherwise the server resumes where it stopped
-    if m.ask <> invalid and m.ask.startOver = true then body.startPositionMs = 0
-    ' back from being set aside for a video: from where it was, in a fresh session
+    ' Initial one-shot start overrides (start over / chapter); resumeAtMs (unpark/404 retry) wins.
+    if m.initialStartOver = true then body.startPositionMs = 0
+    if m.initialStartAtMs <> invalid then body.startPositionMs = m.initialStartAtMs
     if m.resumeAtMs <> invalid
         body.startPositionMs = m.resumeAtMs
         m.resumeAtMs = invalid
     end if
-    if m.ask <> invalid and m.ask.startAtMs <> invalid then body.startPositionMs = m.ask.startAtMs
     api("POST", "/v1/playback/sessions", body, "onSession", invalid, false, m.startKey)
 end sub
 
@@ -452,18 +477,29 @@ sub onSession(event as object)
         again.control = "start"      ' the stream is being made ready
         return
     end if
-    m.startKey = invalid
     if not result.ok
-        leave()
+        ' Keep m.startKey so manual Try again reuses the same Idempotency-Key.
+        msg = "This track could not be played on this TV."
+        if m.ask <> invalid and m.ask.item.kind = "audiobook" then msg = "This audiobook could not be played on this TV."
+        if result.error <> invalid and result.error.message <> invalid and result.error.message <> "" then msg = result.error.message
+        showError(msg)
         return
     end if
+    m.startKey = invalid
+    m.initialStartOver = false
+    m.initialStartAtMs = invalid
+    m.notice.visible = false
     m.session = result.data
     m.playedMs = 0
+    m.lastPos = 0.0
     m.clock.mark()
     content = createObject("roSGNode", "ContentNode")
     song = songNode(m.session.presentation)
     p = m.session.presentation
-    if p.startPositionMs <> invalid and p.startPositionMs > 0 then song.playStart = p.startPositionMs / 1000
+    if p.startPositionMs <> invalid and p.startPositionMs > 0
+        song.playStart = p.startPositionMs / 1000
+        m.lastPos = p.startPositionMs / 1000
+    end if
     content.appendChild(song)
     m.index = 0
     m.audio.contentIsPlaylist = true
@@ -490,22 +526,32 @@ sub onQueueRead(event as object)
     paint()
 end sub
 
+' Choose Roku's ContentNode streamFormat for an audio presentation.
+' HLS (.m3u8 or non-direct mode) must NEVER be overwritten by source container metadata.
+function audioStreamFormat(p as object) as string
+    if p.url <> invalid and instr(1, lcase(p.url), ".m3u8") > 0 then return "hls"
+    if p.mode <> invalid and p.mode <> "" and p.mode <> "direct" then return "hls"
+    container = ""
+    if p.container <> invalid then container = lcase(p.container)
+    if container = "flac" then return "flac"
+    if container = "mp4" or container = "m4a" or container = "m4b" or container = "mov" then return "mp4"
+    if container = "aac" then return "aac"
+    if container = "wav" then return "wav"
+    if container = "ogg" or container = "oga" or container = "opus" then return "ogg"
+    if container = "wma" then return "wma"
+    return "mp3"
+end function
+
 function songNode(p as object) as object
     node = createObject("roSGNode", "ContentNode")
     node.url = m.global.origin + p.url
-    format = "mp3"
-    container = ""
-    if p.container <> invalid then container = lcase(p.container)
-    if instr(1, p.url, ".m3u8") > 0 then format = "hls"
-    if container = "flac" then format = "flac"
-    if container = "mp4" or container = "m4a" or container = "mov" or container = "aac" then format = "mp4"
-    if container = "wav" then format = "wav"
-    node.streamFormat = format
+    node.streamFormat = audioStreamFormat(p)
     return node
 end function
 
 ' Half a minute before the end the next song is got ready and added to the list.
 sub onPosition()
+    if m.audio.position > 0 then m.lastPos = m.audio.position
     paintTime()
     publish()
     followLyrics()
@@ -549,6 +595,7 @@ sub onCommitted(event as object)
     m.session = result.data.session
     m.queue = result.data.queue
     m.playedMs = 0
+    m.lastPos = 0.0
     m.clock.mark()
     readQueue()
 end sub
@@ -556,6 +603,10 @@ end sub
 sub onState()
     state = m.audio.state
     playing = (state = "playing")
+    if playing
+        m.restarts = 0
+        m.consecutiveErrors = 0
+    end if
     if playing and not m.clockRunning
         m.clock.mark()
     else if not playing and m.clockRunning = true
@@ -567,7 +618,14 @@ sub onState()
         ' the end of the list: the queue moves on, or it is over
         advance("completion")
     else if state = "error"
-        if m.queue <> invalid and m.queue.nextEntryId <> invalid then advance("next") else leave()
+        m.consecutiveErrors = m.consecutiveErrors + 1
+        if isSong() and m.queue <> invalid and m.queue.nextEntryId <> invalid and m.consecutiveErrors <= 2
+            advance("next")
+        else
+            msg = "This track could not be played on this TV."
+            if not isSong() then msg = "This audiobook could not be played on this TV."
+            showError(msg)
+        end if
     end if
     paint()
 end sub
@@ -766,30 +824,93 @@ sub sendProgress()
     if m.session = invalid then return
     state = "playing"
     if m.audio.state = "paused" then state = "paused"
-    api("PUT", "/v1/playback/sessions/" + m.session.id + "/progress", {state: state, positionMs: int(m.audio.position * 1000), playClockMs: playClock()}, "onProgress")
+    api("PUT", "/v1/playback/sessions/" + m.session.id + "/progress", {state: state, positionMs: int(here() * 1000), playClockMs: playClock()}, "onProgress", {id: m.session.id})
 end sub
 
-sub onProgress()
+sub onProgress(event as object)
+    result = event.getData()
+    ctx = event.getRoSGNode().ctx
+    if m.session = invalid or ctx = invalid or ctx.id <> m.session.id then return
+    if result.ok and result.data <> invalid and result.data.state = "ended"
+        msg = "This playback session ended."
+        if result.data.end <> invalid and result.data.end.message <> invalid and result.data.end.message <> "" then msg = result.data.end.message
+        m.session = invalid
+        showError(msg)
+    else if result.status = 403 or result.status = 410
+        msg = "This playback session ended."
+        if result.status = 403 then msg = "You can’t play this right now."
+        if result.error <> invalid and result.error.message <> invalid and result.error.message <> "" then msg = result.error.message
+        m.session = invalid
+        showError(msg)
+    else if result.status = 404
+        if m.restarts >= 2
+            m.session = invalid
+            showError("This track could not be played on this TV.")
+            return
+        end if
+        m.restarts = m.restarts + 1
+        m.top.findNode("report").control = "stop"
+        m.resumeAtMs = int(here() * 1000)
+        m.session = invalid
+        m.startKey = invalid
+        m.audio.control = "stop"
+        startSession()
+    end if
+end sub
+
+sub onStopped()
 end sub
 
 ' The session ends with where the song got to and the time played, in one step (as the video player does).
 sub stopSession()
     m.top.findNode("report").control = "stop"
     if m.session = invalid then return
-    body = {positionMs: int(m.audio.position * 1000)}
+    body = {positionMs: int(here() * 1000)}
     if m.session.progressToken <> invalid
         body.progressToken = m.session.progressToken
         body.playClockMs = playClock()
     end if
-    api("DELETE", "/v1/playback/sessions/" + m.session.id, body, "onProgress")
+    api("DELETE", "/v1/playback/sessions/" + m.session.id, body, "onStopped")
     m.session = invalid
+end sub
+
+sub showError(message as string)
+    m.top.findNode("report").control = "stop"
+    m.top.findNode("again").control = "stop"
+    m.audio.control = "stop"
+    m.notice.icon = "warning"
+    m.notice.title = "Playback failed"
+    m.notice.body = message
+    m.notice.buttons = [{id: "retry", text: "Try again", icon: "refresh"}, {id: "close", text: "Close", icon: ""}]
+    m.notice.visible = true
+    if m.top.visible then m.notice.active = true
+end sub
+
+sub onNotice(event as object)
+    if event.getData() = "retry"
+        m.notice.visible = false
+        m.consecutiveErrors = 0
+        m.restarts = 0
+        focusHere()
+        if m.queue = invalid
+            createQueue()
+        else
+            if m.lastPos > 0 then m.resumeAtMs = int(m.lastPos * 1000)
+            startSession()
+        end if
+    else
+        leave()
+    end if
 end sub
 
 sub leave()
     stopSession()
+    m.top.findNode("again").control = "stop"
     m.audio.control = "stop"
+    m.notice.visible = false
     m.queue = invalid
     m.parked = false
+    m.lastPos = 0.0
     m.top.now = {}
     m.top.closed = true
 end sub
@@ -818,7 +939,7 @@ end sub
 ' it paused, and Play brings it back from there in a fresh session.
 sub park()
     if m.queue = invalid or m.parked = true then return
-    m.parkedAt = m.audio.position
+    m.parkedAt = here()
     stopSession()
     m.prepared = invalid
     m.audio.control = "stop"
@@ -859,7 +980,35 @@ end sub
 ' Focus on the action row when it was there, else on the screen (held by the transport, so that
 ' focus leaving the row is a real move: setFocus on this screen would leave it in the row).
 sub focusHere()
-    if m.focus = -2 and m.actions.visible then m.actions.active = true else m.top.findNode("transport").setFocus(true)
+    if m.notice <> invalid and m.notice.visible
+        m.notice.active = true
+    else if m.focus = -2 and m.actions.visible
+        m.actions.active = true
+    else
+        m.top.findNode("transport").setFocus(true)
+    end if
+end sub
+
+' Remote Rewind / Replay / FastForward seek relative to the current position.
+sub seekBy(seconds as float)
+    if m.queue = invalid then return
+    if m.parked = true
+        target = m.parkedAt + seconds
+        if target < 0 then target = 0
+        unpark(target)
+        return
+    end if
+    if m.session = invalid then return
+    duration = m.audio.duration
+    if duration <= 0 and m.item <> invalid and m.item.durationMs <> invalid then duration = m.item.durationMs / 1000
+    target = here() + seconds
+    if target < 0 then target = 0
+    if duration > 0 and target > duration - 1 then target = duration - 1
+    if target < 0 then target = 0
+    m.audio.seek = target
+    m.lastPos = target
+    paintTime()
+    sendProgress()
 end sub
 
 sub pressControl(kind as string)
@@ -920,6 +1069,10 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
+    if m.notice.visible
+        if key = "back" then leave()
+        return true
+    end if
     if key = "back"
         ' the screen goes; the music carries on, with its card on the pages
         m.top.closed = true
@@ -927,6 +1080,16 @@ function onKeyEvent(key as string, press as boolean) as boolean
     end if
     if key = "play"
         pressControl("play")
+    else if key = "rewind" or key = "replay"
+        stepBack = 10
+        if not isSong() then stepBack = 15
+        seekBy(-stepBack)
+        return true
+    else if key = "fastforward"
+        stepForward = 10
+        if not isSong() then stepForward = 30
+        seekBy(stepForward)
+        return true
     else if m.focus = -2
         ' the action row gave the key up: Up goes back to the transport, on Play/Pause
         if key = "up"

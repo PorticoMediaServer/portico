@@ -29,7 +29,9 @@ sub init()
     m.sheet = m.top.findNode("sheet")
     m.sheet.observeField("chosen", "onSheetChosen")
     m.confirm = m.top.findNode("confirm")
-    m.confirm.observeField("chosen", "onSignOutAnswer")
+    m.confirm.observeField("chosen", "onConfirmAnswer")
+    m.confirmKind = ""
+    m.launchSignalled = false
     m.sheet.observeField("dismissed", "onSheetClosed")
     ' each library's name by id, for the words over a title's menu (kit/CardMenu.brs)
     m.global.addFields({libraryNames: {}})
@@ -72,6 +74,7 @@ sub onLaunchArgs()
         if args.devKit <> invalid
             show("KitScreen")
             m.screen.active = true
+            signalLaunchComplete()
             return
         end if
         if args.devOrigin <> invalid and args.devRefresh <> invalid
@@ -90,13 +93,22 @@ sub onLaunchArgs()
     api("GET", "/v1/me", invalid, "onMe")
 end sub
 
+' Signal AppLaunchComplete once when the first usable screen renders (Roku Channel Store cert).
+sub signalLaunchComplete()
+    if m.launchSignalled = true then return
+    m.launchSignalled = true
+    if m.top <> invalid then m.top.signalBeacon("AppLaunchComplete")
+end sub
+
 ' One screen at a time fills the page; the rail shows only once someone is signed in with a profile.
 sub show(component as string)
     logApp("info", "screen", component)
     m.sheet.visible = false     ' a menu belongs to the page that opened it, and goes with it
+    if m.screen <> invalid and m.screen.hasField("cleanup") then m.screen.cleanup = true
     m.screens.removeChildrenIndex(m.screens.getChildCount(), 0)
     m.screen = m.screens.createChild(component)
     m.rail.visible = false
+    resetRailShift()
     m.backdrop.art = ""
     m.backdrop.poster = ""
     m.backdrop.tint = ""
@@ -243,7 +255,28 @@ end sub
 sub askSignOut()
     name = storeRead("serverName")
     if name = "" then name = "the server"
+    m.confirmKind = "signout"
     m.confirm.model = {title: "Sign out of " + name + " on this TV?", body: "You’ll need to sign this TV in again.", verb: "Sign out"}
+end sub
+
+' Back at the opening state of Home asks before leaving the app (Roku Channel Store cert).
+sub askExit()
+    m.confirmKind = "exit"
+    m.confirm.model = {title: "Exit Portico?", body: "Press Exit to close Portico and return to the Roku home screen.", verb: "Exit"}
+end sub
+
+sub onConfirmAnswer()
+    kind = m.confirmKind
+    m.confirmKind = ""
+    if kind = "exit"
+        if m.confirm.chosen = "confirm"
+            m.top.exitApp = true
+        else if m.screen <> invalid
+            m.screen.active = true
+        end if
+        return
+    end if
+    onSignOutAnswer()
 end sub
 
 sub onSignOutAnswer()
@@ -296,6 +329,7 @@ sub playAudio(ask as object)
     player.play = {item: ask.item, queue: ask.queue, startOver: ask.startOver, startAtMs: ask.startAtMs}
     player.visible = true
     m.rail.visible = false
+    resetRailShift()
     player.active = true
 end sub
 
@@ -413,6 +447,7 @@ sub onOpenAsk(ask as object)
         player.startOver = (ask.startOver = true)
         player.together = (ask.together = true)     ' played with the group: it follows the group's clock
         m.rail.visible = false
+        resetRailShift()
         player.active = true
         return
     end if
@@ -423,6 +458,21 @@ sub onOpenAsk(ask as object)
         page.library = {id: ask.item.library, name: ask.item.title}
         page.active = true
         return
+    end if
+    if kind = "episode"
+        ' Opening an episode card (play = false) navigates to its show page on that season & episode.
+        if ask.item.rootId <> invalid and ask.item.rootId <> ""
+            showItem = episodeShowItem(ask.item)
+            page = push("ShowScreen")
+            page.item = showItem
+            setArt(page.art)
+            page.active = true
+            markLibrary(showItem)
+            return
+        else if ask.item.id <> invalid and ask.item.id <> ""
+            api("GET", "/v1/items/" + ask.item.id, invalid, "onEpisodeOpen")
+            return
+        end if
     end if
     page = invalid
     if kind = "album" or kind = "artist" then page = push("MusicScreen")
@@ -447,6 +497,34 @@ sub onOpenAsk(ask as object)
     end if
 end sub
 
+function episodeShowItem(episode as object) as object
+    showTitle = ""
+    if episode.rootTitle <> invalid and episode.rootTitle <> ""
+        showTitle = episode.rootTitle
+    else if episode.title <> invalid
+        showTitle = episode.title
+    end if
+    showItem = {id: episode.rootId, kind: "show", title: showTitle, episodeId: episode.id}
+    if episode.parentId <> invalid and episode.parentId <> "" then showItem.seasonId = episode.parentId
+    if episode.libraryId <> invalid and episode.libraryId <> "" then showItem.libraryId = episode.libraryId
+    return showItem
+end function
+
+sub onEpisodeOpen(event as object)
+    result = event.getData()
+    if not result.ok or result.data = invalid then return
+    item = result.data
+    if item.rootId <> invalid and item.rootId <> ""
+        onOpenAsk({item: episodeShowItem(item), play: false})
+    else
+        page = push("TitleScreen")
+        page.item = item
+        setArt(page.art)
+        page.active = true
+        markLibrary(item)
+    end if
+end sub
+
 ' On a title's page the rail marks the title's library (and Home again once the page is left).
 sub markLibrary(item as object)
     if item.libraryId = invalid then return
@@ -456,11 +534,6 @@ sub markLibrary(item as object)
             m.rail.current = item.libraryId
         end if
     end for
-end sub
-
-' Another library chosen from a library's name: opened as the rail opens it.
-sub onSwitchLibrary(event as object)
-    m.rail.chosen = event.getData()
 end sub
 
 ' The front door. `why` says so when it is not a first run (the server ended the sign-in).
@@ -473,6 +546,7 @@ sub showSignIn(why = "" as string)
     m.screen.address = addressShown(storeRead("origin"))
     m.screen.notice = why
     m.screen.active = true
+    signalLaunchComplete()
 end sub
 
 function signedOutText() as string
@@ -495,6 +569,7 @@ sub onServerChanged(event as object)
     m.screen.buttons = [{id: "again", text: "Try again", icon: "refresh"}, {id: "signin", text: "Sign in again", icon: ""}]
     m.screen.observeField("pressed", "onServerChangedButton")
     m.screen.active = true
+    signalLaunchComplete()
 end sub
 
 sub onServerChangedButton(event as object)
@@ -536,6 +611,7 @@ sub showProfiles(profiles as object)
     m.screen.profiles = profiles
     m.screen.observeField("chosen", "onProfileChosen")
     m.screen.active = true
+    signalLaunchComplete()
     if profiles.count() = 1 and profiles[0].pinRequired <> true then m.screen.callFunc("chooseOnly")
 end sub
 
@@ -626,7 +702,7 @@ sub onMe(event as object)
     if serverAt(rememberedServers(storeRead("servers")), storeRead("origin")) = invalid
         kind = "local"
         if result.data.account <> invalid and result.data.account.hostedAccountId <> invalid then kind = "portico"
-        rememberServer({origin: storeRead("origin"), name: storeRead("serverName"), serverId: "", kind: kind})
+        rememberServer({origin: storeRead("origin"), name: storeRead("serverName"), serverId: storeRead("serverId"), kind: kind})
     end if
     showHome()
 end sub
@@ -639,7 +715,10 @@ end sub
 
 ' The server in use keeps its own sign-in in its entry while another one is used.
 sub setAsideCurrent()
-    rememberServer({origin: storeRead("origin"), refreshToken: storeRead("refreshToken"), profileId: storeRead("profileId")})
+    entry = {origin: storeRead("origin"), refreshToken: storeRead("refreshToken"), profileId: storeRead("profileId")}
+    currentId = storeRead("serverId")
+    if currentId <> "" then entry.serverId = currentId
+    rememberServer(entry)
 end sub
 
 ' Another server this TV is signed in to: its sign-in becomes the one in use, and Home opens there.
@@ -647,10 +726,14 @@ sub switchServer(origin as string)
     target = serverAt(rememberedServers(storeRead("servers")), origin)
     if target = invalid or target.refreshToken = invalid or target.refreshToken = "" then return
     setAsideCurrent()
-    storeWrite({origin: target.origin, serverName: target.name, refreshToken: target.refreshToken, profileId: target.profileId, renewalId: ""})
+    serverId = ""
+    if target.serverId <> invalid then serverId = target.serverId
+    profileId = ""
+    if target.profileId <> invalid then profileId = target.profileId
+    storeWrite({origin: target.origin, serverId: serverId, serverName: target.name, refreshToken: target.refreshToken, profileId: profileId, renewalId: ""})
     m.entered = false
     m.global.origin = target.origin
-    m.task.session = {origin: target.origin, refreshToken: target.refreshToken, installationId: installationId()}
+    m.task.session = {origin: target.origin, serverId: serverId, refreshToken: target.refreshToken, installationId: installationId()}
     api("GET", "/v1/me", invalid, "onMe")
 end sub
 
@@ -681,37 +764,119 @@ sub showHome()
     m.screen.observeField("menu", "onMenu")
     m.screen.observeField("art", "onArt")
     m.screen.observeField("open", "onOpen")
+    m.screen.observeField("ready", "signalLaunchComplete")
     m.rail.visible = true
     m.rail.current = "home"
     m.screen.active = true
     openLinked()
 end sub
 
-' The same while the app is running. Before anyone is signed in it waits for Home.
+function canOpenDeepLink() as boolean
+    if m.entered <> true then return false
+    if m.screen <> invalid
+        st = m.screen.subtype()
+        if st = "SignInScreen" or st = "ProfilesScreen" then return false
+    end if
+    return true
+end function
+
+' The same while the app is running (roInput), including during active video or audio playback.
+' Before anyone is signed in with a profile it waits for Home.
 sub onDeepLink()
     link = m.top.deepLink
-    if link = invalid or link.contentId = invalid then return
+    if link = invalid or link.contentId = invalid or link.contentId = "" then return
     m.linked = link
-    if m.entered = true and m.rail.visible then openLinked()
+    if canOpenDeepLink() then openLinked()
 end sub
 
 sub openLinked()
-    if m.linked = invalid then return
+    if m.linked = invalid or m.linked.contentId = invalid or m.linked.contentId = "" then return
     api("GET", "/v1/items/" + m.linked.contentId, invalid, "onLinked", {mediaType: m.linked.mediaType})
     m.linked = invalid
 end sub
 
-' A film or an episode asked for by its media type plays at once, as Roku expects; anything
-' else opens its page.
+' Dismiss overlays and cleanly stop any active player before opening a deep-linked destination.
+sub prepareDeepLinkOpen()
+    if m.sheet <> invalid
+        m.sheet.visible = false
+        m.sheetIsOwn = false
+        m.sheetFor = invalid
+    end if
+    if m.confirm <> invalid
+        m.confirm.visible = false
+        m.confirmKind = ""
+    end if
+    audioPlayer = invalid
+    if m.top <> invalid then audioPlayer = m.top.findNode("audioPlayer")
+    if audioPlayer <> invalid and audioPlayer.visible = true
+        audioPlayer.visible = false
+        if m.rail <> invalid then m.rail.visible = true
+    end if
+    if m.screen <> invalid and m.screen.subtype() = "PlayerScreen"
+        if m.screen.hasField("closeNow") then m.screen.closeNow = true
+        pop()
+        if m.rail <> invalid then m.rail.visible = true
+    end if
+end sub
+
+' A film, episode, or series asked for by its media type plays at once, as Roku expects;
+' a season or an item with no media type opens its page.
 sub onLinked(event as object)
     result = event.getData()
-    if not result.ok then return
+    if not result.ok or result.data = invalid then return
     item = result.data
     kind = item.kind
-    play = event.getRoSGNode().ctx.mediaType <> invalid and (kind = "movie" or kind = "episode")
-    ' an episode only to look at opens its show's page, on its season, at the episode
-    if kind = "episode" and not play and item.rootId <> invalid then item = {id: item.rootId, kind: "show", title: item.rootTitle, seasonId: item.parentId, episodeId: item.id}
+    mt = ""
+    ctx = event.getRoSGNode().ctx
+    if ctx <> invalid and ctx.mediaType <> invalid then mt = lcase(ctx.mediaType)
+    if kind = "show" and mt = "series"
+        if item.nextEpisode <> invalid
+            prepareDeepLinkOpen()
+            onOpenAsk({item: item.nextEpisode, play: true})
+            return
+        end if
+        api("GET", "/v1/items?parent=" + item.id + "&limit=100", invalid, "onLinkedSeasons", {show: item})
+        return
+    end if
+    if kind = "season" and item.rootId <> invalid and item.rootId <> ""
+        showTitle = ""
+        if item.rootTitle <> invalid then showTitle = item.rootTitle
+        showItem = {id: item.rootId, kind: "show", title: showTitle, seasonId: item.id}
+        if item.libraryId <> invalid then showItem.libraryId = item.libraryId
+        prepareDeepLinkOpen()
+        onOpenAsk({item: showItem, play: false})
+        return
+    end if
+    play = (mt <> "" and mt <> "season" and (kind = "movie" or kind = "episode"))
+    prepareDeepLinkOpen()
     onOpenAsk({item: item, play: play})
+end sub
+
+sub onLinkedSeasons(event as object)
+    result = event.getData()
+    series = event.getRoSGNode().ctx.show
+    if result.ok and result.data <> invalid and result.data.items <> invalid and result.data.items.count() > 0
+        chosen = invalid
+        for each season in result.data.items
+            if chosen = invalid and season.index <> 0 then chosen = season
+        end for
+        if chosen = invalid then chosen = result.data.items[0]
+        api("GET", "/v1/items?parent=" + chosen.id + "&limit=1", invalid, "onLinkedEpisode", {show: series})
+        return
+    end if
+    prepareDeepLinkOpen()
+    onOpenAsk({item: series, play: false})
+end sub
+
+sub onLinkedEpisode(event as object)
+    result = event.getData()
+    series = event.getRoSGNode().ctx.show
+    prepareDeepLinkOpen()
+    if result.ok and result.data <> invalid and result.data.items <> invalid and result.data.items.count() > 0
+        onOpenAsk({item: result.data.items[0], play: true})
+    else
+        onOpenAsk({item: series, play: false})
+    end if
 end sub
 
 ' A page names its art as a picture path, or "poster|<path>" for a title with only a poster, or
@@ -763,17 +928,16 @@ function libraryIcon(kind as string) as string
     return "folder"
 end function
 
-sub onLibraries(event as object)
-    result = event.getData()
-    m.libraries = invalid
-    entries = [{id: "search", icon: "search", label: "Search"}, {id: "home", icon: "home", label: "Home"}]
-    if result.ok and result.data.items <> invalid
-        names = {}
-        for each library in result.data.items
-            names[library.id] = library.name
-        end for
-        m.global.libraryNames = names
-        for each library in result.data.items
+' Settled Left Rail order (UX-4): Search -> Home -> Saved, then [Libraries + Live TV] as peer
+' libraries; Rail appends Settings -> Profile at the bottom of the single-scroll list.
+function buildRailEntries() as object
+    entries = [
+        {id: "search", icon: "search", label: "Search"},
+        {id: "home", icon: "home", label: "Home"},
+        {id: "saved", icon: "bookmark", label: "Saved"}
+    ]
+    if m.libraries <> invalid and m.libraries.ok and m.libraries.data <> invalid and m.libraries.data.items <> invalid
+        for each library in m.libraries.data.items
             ' Reading libraries are not on TV (definition, area 10).
             if library.kind <> "books" and library.kind <> "comics"
                 entries.push({id: library.id, icon: libraryIcon(library.kind), label: library.name})
@@ -781,10 +945,22 @@ sub onLibraries(event as object)
         end for
     end if
     if m.hasLive = true then entries.push({id: "live", icon: "live", label: "Live TV"})
-    entries.push({id: "saved", icon: "bookmark", label: "Saved"})
+    return entries
+end function
+
+sub onLibraries(event as object)
+    result = event.getData()
+    m.libraries = invalid
+    if result.ok and result.data <> invalid and result.data.items <> invalid
+        names = {}
+        for each library in result.data.items
+            names[library.id] = library.name
+        end for
+        m.global.libraryNames = names
+    end if
     m.libraries = result
-    m.rail.entries = entries
-    m.rail.current = "home"
+    m.rail.entries = buildRailEntries()
+    if m.rail.current = invalid or m.rail.current = "" then m.rail.current = "home"
 end sub
 
 ' Live TV is in the rail only when this profile has channels to watch.
@@ -854,12 +1030,7 @@ sub remindNow()
 end sub
 
 sub onLibrariesAgain()
-    entries = m.rail.entries
-    last = entries.pop()
-    entries.push({id: "live", icon: "live", label: "Live TV"})
-    entries.push(last)
-    m.rail.entries = entries
-    m.rail.current = "home"
+    m.rail.entries = buildRailEntries()
 end sub
 
 ' The server ended this sign-in (signed out elsewhere, or it ran out): start again at the front door.
@@ -868,9 +1039,27 @@ sub onSignInEnded()
     showSignIn(signedOutText())
 end sub
 
+sub resetRailShift()
+    slide = invalid
+    if m.top <> invalid then slide = m.top.findNode("railSlide")
+    if slide <> invalid then slide.control = "stop"
+    if m.screens <> invalid then m.screens.translation = [0, 0]
+end sub
+
 ' The open rail pushes the page right, so none of it is covered (tv.html frame 2).
 sub onRailOpen()
-    if m.rail.isOpen then m.screens.translation = [metrics().pageShift, 0] else m.screens.translation = [0, 0]
+    target = [0, 0]
+    if m.rail.isOpen and m.rail.visible then target = [metrics().pageShift, 0]
+    slide = invalid
+    if m.top <> invalid then slide = m.top.findNode("railSlide")
+    if slide = invalid or (m.global <> invalid and m.global.looks <> invalid and m.global.looks.reduceMotion = true)
+        if slide <> invalid then slide.control = "stop"
+        if m.screens <> invalid then m.screens.translation = target
+        return
+    end if
+    slide.control = "stop"
+    m.top.findNode("railSlideTo").keyValue = [m.screens.translation, target]
+    slide.control = "start"
 end sub
 
 ' The Live TV guide, from the rail or from Search's Live TV chip.
@@ -944,7 +1133,6 @@ sub onRailChosen(event as object)
                 m.rail.visible = true
                 m.rail.current = id
                 m.screen.library = library
-                m.screen.observeField("switchTo", "onSwitchLibrary")
                 m.screen.active = true
                 return
             end if
@@ -1007,11 +1195,16 @@ function onKeyEvent(key as string, press as boolean) as boolean
         openProfileMenu("together")
         return true
     end if
-    ' Back at the top of any other rail page goes to Home's opening state; only Home's own Back
-    ' leaves the app (DESIGN.md, "Back, step by step").
-    if key = "back" and m.screen <> invalid and m.entered = true and m.rail.visible and m.rail.current <> "home"
-        showHome()
-        return true
+    ' Back at the top of any other rail page goes to Home's opening state; Back at Home's opening
+    ' state asks before leaving the app (Roku Channel Store cert).
+    if key = "back" and m.screen <> invalid and m.entered = true and m.rail.visible
+        if m.rail.current <> "home"
+            showHome()
+            return true
+        else if m.screen.subtype() = "HomeScreen"
+            askExit()
+            return true
+        end if
     end if
     ' Back from Who's watching while someone is signed in with a profile goes to Home too
     if key = "back" and m.screen <> invalid and m.entered = true and m.screen.subtype() = "ProfilesScreen"

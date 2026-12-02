@@ -40,7 +40,8 @@ sub init()
     ' the held row's key hints go on Home's foot, where the Customize Home button sits
     m.customizer.observeField("holding", "onCustomizeHolding")
     m.onCustomize = false   ' focus is on the Customize Home button, under the row in focus
-    load()
+    m.loaded = false
+    m.memory = {}
 end sub
 
 ' Home's rows, or a library's own (its Discover tab), which have the same shape.
@@ -49,7 +50,14 @@ function homePath() as string
     return "/v1/home"
 end function
 
+sub onLandingData()
+    if m.top.landing = invalid then return
+    m.loaded = true
+    renderHome(m.top.landing)
+end sub
+
 sub load()
+    m.loaded = true
     ' while Home is trying again by itself its notice stays up, saying so, until the server answers
     if m.tries = 0 then m.notice.visible = false else m.notice.status = "Trying again now"
     m.retry.control = "stop"
@@ -71,7 +79,10 @@ sub onHome(event as object)
         end if
         return
     end if
-    home = result.data
+    renderHome(result.data)
+end sub
+
+sub renderHome(home as object)
     if m.tries > 0
         ' the server answers again: the notice goes and Home opens as usual
         m.tries = 0
@@ -83,20 +94,22 @@ sub onHome(event as object)
     ' a late answer never takes focus from the rail or a sheet: only a Home that had it keeps it
     own = m.top.isInFocusChain()
     for each entry in m.rows
-        if entry.shelf <> invalid then m.page.removeChild(entry.shelf)
+        recycleShelf(entry)
     end for
     m.rows = []
     m.focus = -2
-    for each row in home.rows
-        row.items = withoutReading(row.items)
-        ' A row is kept if it has titles, or will read them as it comes near (`deferred`).
-        if row.hidden <> true and row.id <> "continue_reading" and (row.items.count() > 0 or row.deferred = true)
-            ' the row in focus keeps its order, whatever the server now says (tv-focus frame 6)
-            if m.keep <> invalid and m.keep.row = row.id and m.keep.order <> invalid then row.items = keptOrder(m.keep.order, row.items)
-            fitShape(row)
-            m.rows.push({row: row, shelf: invalid, y: 0, asked: false})
-        end if
-    end for
+    if home <> invalid and home.rows <> invalid
+        for each row in home.rows
+            row.items = withoutReading(row.items)
+            ' A row is kept if it has titles, or will read them as it comes near (`deferred`).
+            if row.hidden <> true and row.id <> "continue_reading" and (row.items.count() > 0 or row.deferred = true)
+                ' the row in focus keeps its order, whatever the server now says (tv-focus frame 6)
+                if m.keep <> invalid and m.keep.row = row.id and m.keep.order <> invalid then row.items = keptOrder(m.keep.order, row.items)
+                fitShape(row)
+                m.rows.push({row: row, shelf: invalid, y: 0, asked: false})
+            end if
+        end for
+    end if
     place()
     if rowFrom(0, 1) < 0
         ' only rows that read their titles later: read them in turn until one has some
@@ -114,7 +127,8 @@ sub onHome(event as object)
             for i = 0 to m.rows.count() - 1
                 if m.rows[i].row.id = id and m.rows[i].row.items.count() > 0
                     moveTo(i, own)
-                    if keep.customize = true and id = keep.row then onCustomizeStop(own)
+                    if m.top.library = "" and keep.customize = true and id = keep.row then onCustomizeStop(own)
+                    if m.top.ready <> true then m.top.ready = true
                     return
                 end if
             end for
@@ -122,6 +136,7 @@ sub onHome(event as object)
     end if
     m.keep = invalid
     moveTo(rowFrom(0, 1), own)
+    if m.top.ready <> true then m.top.ready = true
 end sub
 
 ' A row whose titles all have square covers (audiobooks, music) is a row of squares, not posters
@@ -231,6 +246,7 @@ sub say(icon as string, title as string, body as string, buttons as object)
     m.notice.buttons = buttons
     m.notice.visible = true
     if m.top.isInFocusChain() then m.notice.active = true
+    if m.top.ready <> true then m.top.ready = true
 end sub
 
 ' Give each row its place down the page. A row with nothing to show yet takes no room. A row that
@@ -243,7 +259,7 @@ sub place()
         if entry.shelf <> invalid then entry.shelf.translation = [0, entry.y]
     end for
     m.customizeLine.translation = [frames().gutter, y]
-    m.customizeLine.visible = (rowFrom(0, 1) >= 0)
+    m.customizeLine.visible = (m.top.library = "" and rowFrom(0, 1) >= 0)
     if m.focus >= 0 and m.slide.state <> "running" then m.page.translation = [0, m.rowsY - m.rows[m.focus].y]
 end sub
 
@@ -308,6 +324,7 @@ sub onHomeEmpty()
     if first >= 0
         m.hero.visible = true
         moveTo(first, m.top.isInFocusChain())
+        if m.top.ready <> true then m.top.ready = true
     else if not readDeferred()
         say("", "Nothing here yet", "Titles show up on Home as they are added to this server's libraries.", [{id: "retry", text: "Look again", icon: "refresh"}])
     end if
@@ -350,6 +367,7 @@ end sub
 
 sub onActive()
     if not m.top.active then return
+    if m.loaded <> true then load()
     ' back from a title's page or the player: what was played or changed there shows here
     if m.covered = true and not m.notice.visible
         m.covered = false
@@ -362,8 +380,11 @@ sub onActive()
         m.top.setFocus(true)     ' still loading: Home holds focus until a row can take it
     else if m.onCustomize
         m.customize.active = true
-    else
+    else if m.rows[m.focus].shelf <> invalid
         m.rows[m.focus].shelf.active = true
+    else
+        makeNear(m.focus)
+        if m.rows[m.focus].shelf <> invalid then m.rows[m.focus].shelf.active = true
     end if
 end sub
 
@@ -406,13 +427,33 @@ function makeShelf(i as integer) as dynamic
     return shelf
 end function
 
-' Make the rows near focus, and ask for the titles of those that have not read theirs yet.
+sub recycleShelf(entry as object)
+    if entry.shelf = invalid then return
+    if m.memory = invalid then m.memory = {}
+    if entry.row <> invalid and entry.row.id <> invalid then m.memory[entry.row.id] = entry.shelf.focusedIndex
+    entry.shelf.unobserveField("focusedIndex")
+    entry.shelf.unobserveField("selectedIndex")
+    entry.shelf.cards = invalid
+    m.page.removeChild(entry.shelf)
+    entry.shelf = invalid
+    entry.skeleton = false
+end sub
+
+' Make the rows near focus, ask for their titles, and recycle shelves scrolled far off-screen
+' so SceneGraph card and texture memory stays bounded.
 sub makeNear(i as integer)
-    for n = 0 to i + 2
-        if n < m.rows.count()
-            readRow(n)
-            makeShelf(n)
+    firstKeep = i - 2
+    if firstKeep < 0 then firstKeep = 0
+    lastKeep = i + 2
+    if lastKeep >= m.rows.count() then lastKeep = m.rows.count() - 1
+    for n = 0 to m.rows.count() - 1
+        if n < firstKeep or n > lastKeep
+            if n <> m.focus then recycleShelf(m.rows[n])
         end if
+    end for
+    for n = firstKeep to lastKeep
+        readRow(n)
+        makeShelf(n)
     end for
 end sub
 
@@ -431,9 +472,9 @@ sub moveTo(i as integer, grab = true as boolean)
     if i < 0 then return
     stopLoading()
     m.onCustomize = false
-    makeNear(i)
     m.focus = i
-    if grab then m.rows[i].shelf.active = true
+    makeNear(i)
+    if grab and m.rows[i].shelf <> invalid then m.rows[i].shelf.active = true
     describe()
     m.slide.control = "stop"
     m.slideTo.keyValue = [m.page.translation, [0, m.rowsY - m.rows[i].y]]
@@ -465,6 +506,7 @@ sub describe()
         model = heroFor(item)
         if full <> invalid
             show = heroFor(full)
+            model.logo = show.logo
             model.year = show.year
             model.facts = show.facts
             model.tag = show.tag
@@ -607,7 +649,7 @@ sub refresh()
     end for
     ' every row's card, and the rows after the one in focus: if that row has gone (its last
     ' card went), focus moves to the row below it at the card it remembers (tv-focus frame 49)
-    m.memory = {}
+    if m.memory = invalid then m.memory = {}
     for i = 0 to m.rows.count() - 1
         entry = m.rows[i]
         if entry.shelf <> invalid then m.memory[entry.row.id] = entry.shelf.focusedIndex
@@ -624,7 +666,7 @@ function pressKey(key as string) as boolean
         target = rowFrom(m.focus + 1, 1)
         if target >= 0
             moveTo(target)
-        else if not m.onCustomize
+        else if m.top.library = "" and not m.onCustomize
             onCustomizeStop(true)
         end if
         return true
@@ -639,11 +681,15 @@ function pressKey(key as string) as boolean
         moveTo(target)
         return true
     else if key = "back"
-        ' Back from anywhere on Home is the opening state; from there it leaves the app.
+        ' Back from anywhere on Home is the opening state; from there the scene asks to exit.
         first = rowFrom(0, 1)
-        if m.focus <> first or m.onCustomize
-            moveTo(first)
-            return true
+        if first >= 0
+            atFirstCard = (m.rows[first].shelf = invalid or m.rows[first].shelf.focusedIndex <= 0)
+            if m.focus <> first or m.onCustomize or not atFirstCard
+                if m.rows[first].shelf <> invalid and m.rows[first].shelf.focusedIndex > 0 then m.rows[first].shelf.jumpTo = 0
+                moveTo(first)
+                return true
+            end if
         end if
     end if
     return false

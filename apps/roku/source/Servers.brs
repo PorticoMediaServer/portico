@@ -71,6 +71,47 @@ function listKeyIds() as object
     return ["eSciPMCuwQAE"]
 end function
 
+function isKnownListKey(keyId as dynamic) as boolean
+    if not isText(keyId) or keyId = "" then return false
+    for each id in listKeyIds()
+        if keyId = id then return true
+    end for
+    return false
+end function
+
+' Candidate {keyId, signature} entries from /v1/servers?signature=rsa. Supports a single listRsa
+' object as well as an array (or listRsa.signatures) during key-rotation overlap windows.
+function rsaSignaturesOf(data as dynamic) as object
+    out = []
+    if type(data) <> "roAssociativeArray" or data.listRsa = invalid then return out
+    raw = data.listRsa
+    if type(raw) = "roArray"
+        for each entry in raw
+            if type(entry) = "roAssociativeArray" and isText(entry.keyId) and isText(entry.signature) and entry.keyId <> "" and entry.signature <> ""
+                out.push(entry)
+            end if
+        end for
+    else if type(raw) = "roAssociativeArray"
+        if isText(raw.keyId) and isText(raw.signature) and raw.keyId <> "" and raw.signature <> ""
+            out.push(raw)
+        end if
+        if type(raw.signatures) = "roArray"
+            for each entry in raw.signatures
+                if type(entry) = "roAssociativeArray" and isText(entry.keyId) and isText(entry.signature) and entry.keyId <> "" and entry.signature <> ""
+                    out.push(entry)
+                end if
+            end for
+        end if
+    end if
+    return out
+end function
+
+function isValidBase64url(text as dynamic) as boolean
+    if not isText(text) or text = "" then return false
+    if len(text) mod 4 = 1 then return false
+    return createObject("roRegex", "^[A-Za-z0-9_-]+$", "").isMatch(text)
+end function
+
 ' What is wrong with a list whose signature holds, or "" when nothing is: client-core's openServerList
 ' rules (packages/client-core/src/portico-server-list.ts): the signed-in account's list, a whole
 ' version of 1 or more and never lower than the one this TV holds for that account, and each server

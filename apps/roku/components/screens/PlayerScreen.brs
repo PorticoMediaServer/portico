@@ -50,6 +50,8 @@ sub init()
     m.duration = 0
     m.ended = false
     m.failed = false     ' the Playback failed page is up
+    m.sheetOpen = false  ' a side sheet is open over the picture: keep m.controls hidden (UX-10)
+    m.restarts = 0       ' consecutive 404 session restarts since playback last ran
     m.clock = createObject("roTimespan")
     m.playedMs = 0       ' time this session has spent playing, before the stretch running now
     m.clockRunning = false
@@ -351,9 +353,41 @@ sub onActive()
     if m.session = invalid and not m.ended then start()
 end sub
 
+' Open a side sheet over the video with player chrome hidden (UX-10).
+sub openSheet(model as object)
+    m.sheetOpen = true
+    m.hide.control = "stop"
+    m.controls.visible = false
+    m.top.menu = model
+end sub
+
+sub onMenuClosed()
+    m.sheetOpen = false
+    if not m.ended and not m.failed and not m.finished.visible then raise()
+end sub
+
 ' The options panel goes when the title ends under it: what comes next takes the screen.
 sub closeOptions()
+    m.sheetOpen = false
     m.top.menu = {close: true}
+end sub
+
+' Clean immediate teardown when MainScene replaces the player (e.g. incoming roInput deep link).
+sub onCloseNow()
+    if m.ended then return
+    m.ended = true
+    m.sheetOpen = false
+    for each timer in [m.report, m.tick, m.hide, m.settle, m.again, m.retry, m.top.findNode("count"), m.top.findNode("sleep")]
+        timer.control = "stop"
+    end for
+    busy(invalid)
+    if m.group <> invalid
+        m.group.report = {state: "paused", positionMs: m.last * 1000}
+        stopFollowing()
+    end if
+    stopSession()
+    m.video.control = "stop"
+    m.session = invalid
 end sub
 
 ' --- the session with the server -----------------------------------------------------------
@@ -564,8 +598,7 @@ sub openOptions(which as integer)
         end for
     end if
     rows.push({id: "info", text: "Playback info", gapBefore: true})
-    m.hide.control = "stop"
-    m.top.menu = {title: "Playback options", status: "Changes here last until you stop watching. Your defaults stay as they are in Settings.", open: ["h:sub", "h:aud", "h:qua"][which], rows: rows}
+    openSheet({title: "Playback options", status: "Changes here last until you stop watching. Your defaults stay as they are in Settings.", open: ["h:sub", "h:aud", "h:qua"][which], rows: rows})
 end sub
 
 ' The chapter a place falls in: the last one starting at or before it.
@@ -623,8 +656,7 @@ sub openInfo()
             rows.push({id: "inf:" + row.id, text: row.label, detail: row.value})
         end if
     end for
-    m.hide.control = "stop"
-    m.top.menu = {title: "Playback info", status: status, body: body, rows: rows}
+    openSheet({title: "Playback info", status: status, body: body, rows: rows})
 end sub
 
 ' Episodes: the season playing, read from the queue (an episode's queue is its show), the one
@@ -653,10 +685,11 @@ sub onEpisodes(event as object)
     model = {title: "Episodes", rows: rows}
     if playing.parentIndex <> invalid then model.title = "Season " + playing.parentIndex.toStr()
     if playing.rootTitle <> invalid then model.eyebrow = playing.rootTitle
-    m.top.menu = model
+    openSheet(model)
 end sub
 
 sub onMenuChosen(event as object)
+    m.sheetOpen = false
     if m.session = invalid then return
     id = event.getData()
     if m.live = true and liveChoice(id) then return
@@ -664,6 +697,7 @@ sub onMenuChosen(event as object)
     value = mid(id, 5)
     if kind = "slp:"
         setSleep(value.toInt())
+        raise()
         return
     else if kind = "chp:"
         m.pending = m.options.chapters[value.toInt()].startMs / 1000
@@ -673,6 +707,7 @@ sub onMenuChosen(event as object)
         openInfo()
         return
     else if kind = "inf:"
+        raise()
         return
     end if
     if kind = "epi:"
@@ -718,13 +753,75 @@ sub onChanged(event as object)
     raise()
 end sub
 
-' Roku lists a file's audio tracks in the file's order, as the server does.
+' Match a chosen server audio track against Roku's availableAudioTracks (which may omit unsupported
+' codecs or reorder HLS renditions) by ID, language, title, codec, channels, and language ordinal.
+function matchAudioTrack(target as object, index as integer, audioList as object, tracks as object) as string
+    if target = invalid or tracks = invalid or tracks.count() = 0 then return ""
+    for each t in tracks
+        if t.Track <> invalid and target.id <> invalid and t.Track = target.id then return t.Track
+    end for
+    targetLang = languageName(target.language)
+    targetTitle = ""
+    if target.title <> invalid then targetTitle = lcase(target.title.trim())
+    targetCodec = ""
+    if target.codec <> invalid then targetCodec = lcase(target.codec)
+    ' Ordinal of target among tracks of the same language in audioList
+    langOrdinal = 0
+    if targetLang <> "" and audioList <> invalid
+        for i = 0 to index - 1
+            if i < audioList.count() and languageName(audioList[i].language) = targetLang then langOrdinal = langOrdinal + 1
+        end for
+    end if
+    bestScore = -1
+    bestTrack = ""
+    seenLang = 0
+    for j = 0 to tracks.count() - 1
+        t = tracks[j]
+        if t.Track <> invalid
+            score = 0
+            tLang = languageName(t.Language)
+            if targetLang <> "" and tLang <> ""
+                if tLang = targetLang
+                    score = score + 4
+                    if seenLang = langOrdinal then score = score + 2
+                    seenLang = seenLang + 1
+                else
+                    score = score - 4
+                end if
+            end if
+            tName = ""
+            if t.Name <> invalid and t.Name <> "" then tName = lcase(t.Name.trim()) else if t.Description <> invalid then tName = lcase(t.Description.trim())
+            if targetTitle <> "" and tName <> ""
+                if tName = targetTitle or instr(1, tName, targetTitle) > 0 then score = score + 4
+            end if
+            tCodec = ""
+            if t.Format <> invalid and t.Format <> "" then tCodec = lcase(t.Format) else if t.Codec <> invalid then tCodec = lcase(t.Codec)
+            if targetCodec <> "" and tCodec <> ""
+                if tCodec = targetCodec or instr(1, tCodec, targetCodec) > 0 then score = score + 2
+            end if
+            if target.channels <> invalid and t.Channels <> invalid and t.Channels = target.channels then score = score + 1
+            if j = index then score = score + 1
+            if score > bestScore
+                bestScore = score
+                bestTrack = t.Track
+            end if
+        end if
+    end for
+    if bestTrack <> "" and bestScore > 0 then return bestTrack
+    if index >= 0 and index < tracks.count() and tracks[index].Track <> invalid then return tracks[index].Track
+    return ""
+end function
+
 sub switchAudio(trackId as dynamic)
     version = currentVersion()
     tracks = m.video.availableAudioTracks
-    if version = invalid or tracks = invalid then return
+    if version = invalid or version.audio = invalid or tracks = invalid then return
     for i = 0 to version.audio.count() - 1
-        if version.audio[i].id = trackId and i < tracks.count() then m.video.audioTrack = tracks[i].Track
+        if version.audio[i].id = trackId
+            matched = matchAudioTrack(version.audio[i], i, version.audio, tracks)
+            if matched <> "" then m.video.audioTrack = matched
+            return
+        end if
     end for
 end sub
 
@@ -738,15 +835,14 @@ function subtitleUrl(p as object) as string
     return ""
 end function
 
-' Roku draws the chosen text subtitle. Its caption setting is the viewer's for the whole TV, so it
-' is turned off only when they choose Off here, never just because a title starts without one.
+' Select or clear the subtitle track for this playback without modifying the user's system
+' globalCaptionMode (Roku Channel Store certification requirement).
 sub drawSubtitle(p as object, chosenHere as boolean)
     url = subtitleUrl(p)
     if url <> ""
         m.video.subtitleTrack = url
-        m.video.globalCaptionMode = "On"
-    else if chosenHere
-        m.video.globalCaptionMode = "Off"
+    else
+        m.video.subtitleTrack = ""
     end if
 end sub
 
@@ -816,6 +912,68 @@ sub again()
     api("GET", "/v1/playback/sessions/" + m.session.id, invalid, "onRecheck", {id: m.session.id, failed: true})
 end sub
 
+' Shared lease/session error classifier for onProgress, onRecheck (GET), and onFailureAnswer.
+' Returns {action: "none"|"fail"|"restart", message: string}.
+function sessionLeaseOutcome(result as object, isLive as boolean) as object
+    fallback = "This title could not be played on this TV."
+    if isLive then fallback = "This channel could not be played on this TV."
+    if result.ok and result.data <> invalid and result.data.state = "ended"
+        message = ""
+        if result.data.end <> invalid and result.data.end.message <> invalid then message = result.data.end.message
+        if message = ""
+            if isLive then message = "This channel stopped playing." else message = "This playback session ended."
+        end if
+        return {action: "fail", message: message}
+    end if
+    if result.status = 403
+        message = ""
+        if result.error <> invalid and result.error.message <> invalid then message = result.error.message
+        if message = "" then message = "You can’t play this right now."
+        return {action: "fail", message: message}
+    end if
+    if result.status = 410
+        message = ""
+        if result.error <> invalid and result.error.message <> invalid then message = result.error.message
+        if message = ""
+            if isLive then message = "This channel stopped playing." else message = "This playback session ended."
+        end if
+        return {action: "fail", message: message}
+    end if
+    if result.status = 404
+        return {action: "restart", message: fallback}
+    end if
+    return {action: "none", message: ""}
+end function
+
+function handleSessionLease(result as object) as boolean
+    outcome = sessionLeaseOutcome(result, m.live = true)
+    if outcome.action = "none" then return false
+    if outcome.action = "fail"
+        m.session = invalid
+        fail(outcome.message)
+        return true
+    end if
+    ' 404: session vanished (e.g. server restarted) — restart cleanly up to 2 times.
+    if m.restarts = invalid then m.restarts = 0
+    if m.restarts >= 2
+        m.session = invalid
+        fail(outcome.message)
+        return true
+    end if
+    m.restarts = m.restarts + 1
+    m.report.control = "stop"
+    if m.live <> true
+        at = m.video.position
+        if at <= 0 and m.last > 0 then at = m.last
+        m.resumeAt = int(at * 1000)
+    end if
+    m.session = invalid
+    m.startKey = invalid
+    m.video.control = "stop"
+    start()
+    return true
+end function
+
 ' The session as the server has it now. A newer stream than the one loaded is played from where
 ' the picture was. Otherwise, after a failure, the server is told the player could not play this;
 ' it may answer with another way for the title to reach this TV.
@@ -823,6 +981,7 @@ sub onRecheck(event as object)
     result = event.getData()
     ctx = event.getRoSGNode().ctx
     if m.session = invalid or m.ended or ctx.id <> m.session.id then return
+    if handleSessionLease(result) then return
     if result.ok and result.data <> invalid and result.data.presentation <> invalid and result.data.presentation.generation <> m.presentation.generation
         m.session = result.data
         p = m.session.presentation
@@ -839,6 +998,7 @@ end sub
 sub onFailureAnswer(event as object)
     result = event.getData()
     if m.session = invalid or m.ended or event.getRoSGNode().ctx.id <> m.session.id then return
+    if handleSessionLease(result) then return
     if result.ok and result.data <> invalid and result.data.presentation <> invalid
         replaced = (result.data.presentation.url <> m.presentation.url)
         m.session = result.data
@@ -847,9 +1007,6 @@ sub onFailureAnswer(event as object)
             reload()          ' a replacement stream: play it now
             return
         end if
-    else if result.status = 404 or result.status = 410
-        fail("This title could not be played on this TV.")
-        return
     end if
     m.retry.duration = 2 + m.tries
     m.retry.control = "start"
@@ -935,23 +1092,10 @@ end sub
 sub onProgress(event as object)
     result = event.getData()
     if m.session = invalid or event.getRoSGNode().ctx.id <> m.session.id then return
-    if m.live = true and result.ok and result.data <> invalid and result.data.state = "ended" and result.data.end <> invalid
-        ' the channel stopped at its source, or could not be converted for this TV (the server's words when it sends any)
-        message = result.data.end.message
-        if message = invalid or message = "" then message = "This channel could not be played on this TV."
-        fail(message)
-    else if result.ok and result.data <> invalid and result.data.generation <> invalid and result.data.generation <> m.presentation.generation
+    if handleSessionLease(result) then return
+    if result.ok and result.data <> invalid and result.data.generation <> invalid and result.data.generation <> m.presentation.generation
         ' the server moved this title to another stream by itself: read the session and play that
         api("GET", "/v1/playback/sessions/" + m.session.id, invalid, "onRecheck", {id: m.session.id, failed: false})
-    else if result.status = 410
-        ' The server ended this session (stopped from another device, or a limit).
-        leave(false)
-    else if result.status = 404
-        ' The server restarted: start again where the picture is.
-        m.resumeAt = int(m.video.position * 1000)
-        m.session = invalid
-        m.video.control = "stop"
-        start()
     end if
 end sub
 
@@ -999,6 +1143,7 @@ sub onVideoState()
         again()
     else if state = "playing"
         m.loading = false
+        m.restarts = 0
         if m.video.duration > 0 then m.duration = m.video.duration
         ' at the live edge the picture sits a little behind the playlist's end: that much counts as live
         if m.live = true and m.atLiveEdge = true and m.video.duration > 0
@@ -1577,12 +1722,11 @@ end sub
 ' More (tv-player frame 11): the programme's sheet as the guide opens it, with Record series… and
 ' the channel's place in Favorites.
 sub openMore()
-    m.hide.control = "stop"
     row = {channel: m.liveChannel, programmes: m.top.item.programmes}
     model = programmeSheet(row, m.liveProgramme, createObject("roDateTime").asSeconds())
     if m.liveCanRecord and m.liveProgramme <> invalid then model.rows.push({id: "series", text: "Record series…", icon: "repeat"})
     model.rows.push(favoriteRow(m.liveChannel))
-    m.top.menu = model
+    openSheet(model)
 end sub
 
 ' A choice from More: a series rule (its channel choice first), or the channel's Favorites mark.
@@ -1593,8 +1737,12 @@ function liveChoice(id as string) as boolean
         api("POST", "/v1/dvr/rules", {programme: m.liveProgramme.id, anyChannel: id = "rule:any"}, "onLiveRule")
     else if id = "favorite"
         api("PUT", "/v1/live/channels/" + m.liveChannel.id + "/state", {favorite: m.liveChannel.favorite <> true, hidden: m.liveChannel.hidden = true}, "onLiveFavorite", {id: m.liveChannel.id})
+        raise()
+    else if id = "ok"
+        raise()
+        return true
     else
-        return id = "ok"
+        return false
     end if
     return true
 end function
@@ -1602,13 +1750,13 @@ end function
 sub onLiveSeries(event as object)
     result = event.getData()
     if m.liveProgramme = invalid or event.getRoSGNode().ctx.id <> m.liveProgramme.id then return     ' an answer for a programme no longer on
-    if result.ok then m.top.menu = seriesSheet(result.data, m.liveChannel.name, m.liveProgramme.title) else m.top.menu = notRecordedSheet(result.error.message)
+    if result.ok then openSheet(seriesSheet(result.data, m.liveChannel.name, m.liveProgramme.title)) else openSheet(notRecordedSheet(result.error.message))
 end sub
 
 sub onLiveRule(event as object)
     result = event.getData()
     if not result.ok
-        m.top.menu = notRecordedSheet(result.error.message)
+        openSheet(notRecordedSheet(result.error.message))
         return
     end if
     showNote("Series recording set up: " + result.data.title)
@@ -1621,16 +1769,16 @@ sub onLiveFavorite(event as object)
     if result.ok and event.getRoSGNode().ctx.id = m.liveChannel.id then m.liveChannel.favorite = result.data.favorite
 end sub
 
-' Guide (tv-player frame 11, second): the lineup beside the picture, over Record and More.
+' Guide (tv-player frame 11, second): the lineup beside the picture, with player chrome hidden (UX-10).
 sub openMiniGuide()
     m.hide.control = "stop"
+    m.controls.visible = false
     m.tools.visible = false
     m.miniGuide.lineup = m.top.item.lineup
     m.miniGuide.current = ""
     m.miniGuide.current = m.liveChannel.id
     m.miniGuide.visible = true
     m.miniGuide.active = true
-    paint()
 end sub
 
 sub closeMiniGuide()
@@ -1665,12 +1813,12 @@ sub onLiveTracks()
 end sub
 
 sub toggleCaptions()
+    if m.video.availableSubtitleTracks = invalid or m.video.availableSubtitleTracks.count() = 0 then return
     m.captionsOn = not m.captionsOn
     if m.captionsOn
         m.video.subtitleTrack = m.video.availableSubtitleTracks[0].TrackName
-        m.video.globalCaptionMode = "On"
     else
-        m.video.globalCaptionMode = "Off"
+        m.video.subtitleTrack = ""
     end if
     m.pillValues = ""
     raise()
@@ -1755,6 +1903,7 @@ sub fresh()
     m.last = 0
     m.loadedAt = 0
     m.tries = 0
+    m.restarts = 0
     m.dismissed = {}
     m.promptKey = ""
     m.startKey = invalid
@@ -1978,6 +2127,7 @@ end sub
 ' --- the controls ---------------------------------------------------------------------------
 
 sub raise()
+    if m.sheetOpen = true or m.miniGuide.visible then return
     if not m.top.hasFocus() then m.top.setFocus(true)
     m.controls.visible = true
     m.hide.control = "stop"
@@ -1993,7 +2143,7 @@ sub showControls()
 end sub
 
 sub lower()
-    if m.miniGuide.visible then return       ' the guide beside the picture keeps the controls up
+    if m.miniGuide.visible or m.sheetOpen = true then return       ' chrome is already hidden while a sheet or mini-guide is open
     if m.video.state = "paused" or m.scrub or m.failed then return     ' paused, a scrub waiting, or failed: the controls stay
     ' still catching up after a jump: the controls stay, and their time runs again once the picture plays
     if m.video.state = "buffering" or m.pending >= 0 then return
@@ -2672,5 +2822,5 @@ sub openGroupSheet()
     if count = 1 then status = "1 person watching"
     body = ""
     if room.you.mayControl <> true then body = "The host controls playback"
-    m.top.menu = {eyebrow: "Watch Together", title: room.name, status: status, body: body, rows: rows, hints: [{keys: ["Back"], text: "Close"}]}
+    openSheet({eyebrow: "Watch Together", title: room.name, status: status, body: body, rows: rows, hints: [{keys: ["Back"], text: "Close"}]})
 end sub

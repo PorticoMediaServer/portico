@@ -287,7 +287,34 @@ sub main()
     for each match in found[0].rows
         labels.push(match.row.label)
     end for
-    same("settings search", [found.count(), settingsPages()[found[0].page].id, labels.join("|"), settingsMatches(settingsPages(), "  ").count(), settingsMatches(settingsPages(), "privacy")[0].rows.count(), settingsPages()[found[1].page].id], [2, "languages", "Show subtitles|Preferred subtitle languages|Size|Background", 0, 0, "region"])
+    same("settings search", [found.count(), settingsPages()[found[0].page].id, labels.join("|"), settingsMatches(settingsPages(), "  ").count(), settingsMatches(settingsPages(), "privacy")[0].rows.count()], [1, "languages", "Show subtitles|Preferred subtitle languages", 0, 0])
+
+    ' Dead settings rows (Subtitle appearance, notifications.badges, Language & region) are removed on Roku
+    deadFound = []
+    for each page in settingsPages()
+        if page.id = "region" then deadFound.push("region")
+        for each sec in page.sections
+            for each r in sec.rows
+                if r.key = "playback.subtitleSize" or r.key = "playback.subtitleBackground" or r.key = "notifications.badges" then deadFound.push(r.key)
+            end for
+        end for
+    end for
+    same("dead settings removed", deadFound, [])
+
+    ' Hero clearlogo support (images.logo)
+    same("hero logo", [heroFor({title: "Dune", kind: "movie", images: {logo: "/v1/images/logo1"}}).logo, heroFor({title: "Dune", kind: "movie"}).logo], ["/v1/images/logo1", ""])
+
+    ' RSA server-list signature helpers (single object, rotation array, strict base64url)
+    same("rsa signatures", [
+        rsaSignaturesOf({listRsa: {keyId: "eSciPMCuwQAE", signature: "abc"}}).count(),
+        rsaSignaturesOf({listRsa: [{keyId: "old", signature: "s1"}, {keyId: "eSciPMCuwQAE", signature: "s2"}]}).count(),
+        rsaSignaturesOf({listRsa: {signatures: [{keyId: "k1", signature: "s1"}]}}).count(),
+        isKnownListKey("eSciPMCuwQAE"),
+        isKnownListKey("rotated-other"),
+        isValidBase64url("abc_123-XYZ"),
+        isValidBase64url("a"),
+        isValidBase64url("bad+char=")
+    ], [1, 2, 1, true, false, true, false, false])
 
     print "PASSED " + m.passed.toStr() + " FAILED " + m.failed.toStr()
 end sub

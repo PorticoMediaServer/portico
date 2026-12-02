@@ -155,7 +155,7 @@ end sub
 
 sub showCode()
     go("code")
-    m.top.findNode("codeHow").text = "Scan the QR code, or visit <b>web.getportico.tv/device</b> and enter the code. Sign in with Google, Apple, or your Portico Account in the browser."
+    m.top.findNode("codeHow").text = "Scan the QR code, or visit <b>web.getportico.tv/tv</b> and enter the code. Sign in with Google, Apple, or your Portico Account in the browser."
     m.codeNote.text = ""
     newCode()
 end sub
@@ -167,7 +167,7 @@ sub newCode()
     m.tv = invalid
     m.card.code = ""
     m.card.link = ""
-    m.card.address = "web.getportico.tv/device"
+    m.card.address = "web.getportico.tv/tv"
     m.secret = secretText()
     body = {device: {name: "Portico on Roku", kind: "tv"}, secretHash: digestText(m.secret)}
     ask("POST", services(), "/v1/tv-codes", body, "onCode", {}, createObject("roDeviceInfo").getRandomUUID())
@@ -186,7 +186,10 @@ sub onCode(event as object)
     m.tv = {id: result.data.id, code: result.data.code, secret: m.secret}
     m.card.code = result.data.code
     m.card.link = result.data.verifyUrlWithCode
-    m.card.address = printed(result.data.verifyUrl)
+    addr = printed(result.data.verifyUrl)
+    if addr = "" then addr = "web.getportico.tv/tv"
+    m.card.address = addr
+    m.top.findNode("codeHow").text = "Scan the QR code, or visit <b>" + addr + "</b> and enter the code. Sign in with Google, Apple, or your Portico Account in the browser."
     waitFor(result.data.pollAfterMs)
 end sub
 
@@ -272,7 +275,11 @@ sub onServers(event as object)
         return
     end if
     if not result.ok or result.data = invalid or result.data.list = invalid
-        showState("failed")
+        if result.error <> invalid and result.error.code = "list_key_unknown"
+            showState("update", result.error.message)
+        else
+            showState("failed")
+        end if
         return
     end if
     listed = listedServers(result.data.list.payload)
@@ -679,6 +686,8 @@ sub showState(kind as string, why = "" as string)
         setPage("warning", "Portico can’t open " + name, why, [["again", "Try again"], ["choose", "Choose another server"]])
     else if kind = "failed"
         setPage("warning", "Your servers couldn’t be loaded", "Check your connection, then try again.", [["refresh", "Try again"]])
+    else if kind = "update"
+        setPage("warning", "Update Portico to continue", why, [["local", "Use a local server"]])
     end if
     m.page.active = true
 end sub
@@ -771,7 +780,7 @@ end sub
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
     if key = "back"
-        if m.stage = "code" or m.stage = "list" or m.stage = "failed" or m.stage = "start"
+        if m.stage = "code" or m.stage = "list" or m.stage = "failed" or m.stage = "update" or m.stage = "start"
             leave("door")
         else if m.stage = "join"
             showStart(m.notice)

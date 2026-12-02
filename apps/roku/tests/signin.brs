@@ -128,6 +128,27 @@ sub main()
     check("found servers stay listed when the page is shown again", m.listed.count() = 2)
     m.kept = invalid
 
+    ' P0 #3c: leaving local stage or cleanup cancels, unobserves, stops, and releases DiscoveryTask
+    fresh()
+    go("local")
+    unobserved = []
+    task = {
+        cancel: false, control: "run", unobserved: unobserved,
+        isSameNode: function(other as object) as boolean : return true : end function,
+        unobserveField: sub(f as string)
+            m.unobserved.push(f)
+        end sub
+    }
+    m.discovery = task
+    go("door")
+    check("leaving local cancels, stops, unobserves, and releases DiscoveryTask", task.cancel = true and task.control = "stop" and task.unobserved.join(",") = "found,done" and m.discovery = invalid)
+
+    go("local")
+    task2 = {cancel: false, control: "run", unobserved: [], isSameNode: function(other as object) as boolean : return true : end function, unobserveField: sub(f as string) : m.unobserved.push(f) : end sub}
+    m.discovery = task2
+    onCleanup()
+    check("onCleanup cancels and releases DiscoveryTask on screen unmount", task2.cancel = true and task2.control = "stop" and m.discovery = invalid)
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 

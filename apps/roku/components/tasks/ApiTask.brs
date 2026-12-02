@@ -72,6 +72,7 @@ sub send(req as object, retried as boolean)
         if method = "POST"
             key = req.key
             if key = invalid or key = "" then key = createObject("roDeviceInfo").getRandomUUID()
+            req.key = key
             x.addHeader("Idempotency-Key", key)
         else
             x.setRequest(method)
@@ -109,10 +110,17 @@ sub finish(msg as object)
         renew()
         return
     end if
-    if status >= 200 and status < 300 and p.req.path = "/v1/servers?signature=rsa" and not listHolds(data, listAccount(p.req))
-        ' Portico Services' list of the account's servers must hold its second signature (roRSA works only on
-        ' a task's thread, so it is checked here): the screens never see a list that does not
-        answer(p.req, {ok: false, status: status, error: {code: "list_unchecked", message: "This TV could not check the list of servers from Portico Services. Try again later.", retry: true}})
+    if status >= 200 and status < 300 and p.req.path = "/v1/servers?signature=rsa"
+        checkErr = listCheck(data, listAccount(p.req))
+        if checkErr = "unknown_key"
+            answer(p.req, {ok: false, status: status, error: {code: "list_key_unknown", message: "Update Portico on this TV to check your server list.", retry: false}})
+        else if checkErr <> ""
+            ' Portico Services' list of the account's servers must hold its second signature (roRSA works only on
+            ' a task's thread, so it is checked here): the screens never see a list that does not
+            answer(p.req, {ok: false, status: status, error: {code: "list_unchecked", message: "This TV could not check the list of servers from Portico Services. Try again later.", retry: true}})
+        else
+            answer(p.req, {ok: true, status: status, data: data})
+        end if
     else if status >= 200 and status < 300
         answer(p.req, {ok: true, status: status, data: data})
     else
@@ -249,23 +257,49 @@ function listAccount(req as object) as string
 end function
 
 function listHolds(data as dynamic, accountId as string) as boolean
-    if data = invalid or data.list = invalid or data.listRsa = invalid then return false
-    known = false
-    for each id in listKeyIds()
-        if data.listRsa.keyId = id then known = true
+    return listCheck(data, accountId) = ""
+end function
+
+' Returns "" when the RSA signature and list rules hold, "unknown_key" when none of the response's
+' signing keys are pinned in this app build (key rotation), or a short failure code otherwise.
+function listCheck(data as dynamic, accountId as string) as string
+    if type(data) <> "roAssociativeArray" or type(data.list) <> "roAssociativeArray" then return "invalid"
+    if not isValidBase64url(data.list.payload) then return "invalid"
+    if len(data.list.payload) > 1400000 then return "invalid"     ' more than 1 MiB of payload, as client-core refuses
+    sigs = rsaSignaturesOf(data)
+    if sigs.count() = 0 then return "invalid"
+    knownSigs = []
+    seenIds = []
+    for each sig in sigs
+        seenIds.push(sig.keyId)
+        if isKnownListKey(sig.keyId) then knownSigs.push(sig)
     end for
-    if not known or data.list.payload = invalid or data.listRsa.signature = invalid then return false
-    if len(data.list.payload) > 1400000 then return false      ' more than 1 MiB of payload, as client-core refuses
+    if knownSigs.count() = 0
+        logApp("warn", "network", "server list signed with unknown RSA key(s): " + seenIds.join(", "))
+        return "unknown_key"
+    end if
     payload = base64urlBytes(data.list.payload)
-    rsa = createObject("roRSA")
-    if rsa = invalid or rsa.SetPublicKey("pkg:/source/services-list-" + data.listRsa.keyId + ".pem") <> 1 then return false
-    rsa.SetDigestAlgorithm("sha256")
-    if rsa.Verify(digestOf(payload), base64urlBytes(data.listRsa.signature)) <> 1 then return false
+    if payload.count() = 0 or payload.count() > 1048576 then return "invalid"
+    digest = digestOf(payload)
+    verified = false
+    for each sig in knownSigs
+        if isValidBase64url(sig.signature)
+            rsa = createObject("roRSA")
+            if rsa <> invalid and rsa.SetPublicKey("pkg:/source/services-list-" + sig.keyId + ".pem") = 1
+                rsa.SetDigestAlgorithm("sha256")
+                if rsa.Verify(digest, base64urlBytes(sig.signature)) = 1
+                    verified = true
+                    exit for
+                end if
+            end if
+        end if
+    end for
+    if not verified then return "signature"
     list = parseJson(payload.toAsciiString())
     ' held per account, as the native apps keep it: another account's list does not hold this one back
     held = invalid
     if storeRead("porticoListVersion:" + accountId) <> "" then held = storeRead("porticoListVersion:" + accountId).toFloat()
-    if listRules(list, accountId, held, serverIdOf) <> "" then return false
+    if listRules(list, accountId, held, serverIdOf) <> "" then return "rules"
     ' pinned: the version (a lower one is refused from now on) and each server's key fingerprint, which a
     ' server found on the home network must announce (Use a local server)
     prints = {}
@@ -276,7 +310,7 @@ function listHolds(data as dynamic, accountId as string) as boolean
     pinned["porticoListVersion:" + accountId] = list.version.toStr()
     pinned["porticoPrints:" + accountId] = formatJson(prints)
     storeWrite(pinned)
-    return true
+    return ""
 end function
 
 function digestOf(bytes as object) as object
