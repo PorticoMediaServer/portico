@@ -68,6 +68,81 @@ test('audio keeps its page scroll, wide panel actions, and TV lyrics focus retur
   assert.equal(action?.props.ref, ref);
 });
 
+test('UX-34: phone AudioPlayerFrame matches phone-app.html typography, centred heart/header buttons, and compact vertical rhythm', async () => {
+  const {frameSpec} = await import('@portico/design');
+  const {createTheme} = await import('../src-next/kit/theme');
+  const width = 390, height = 844, theme = createTheme({width, height, isTV: false});
+  const {AudioPlayerFrame} = await screenModule(new URL('../src-next/kit/frames/AudioPlayerFrame.tsx', import.meta.url), {
+    react: {...react, useState: (value: unknown) => [value, () => {}]},
+    'react-native': {View: 'View', Text: 'Text', ScrollView: 'ScrollView', StyleSheet: {absoluteFill: {}}, useWindowDimensions: () => ({width, height})},
+    'react-native-safe-area-context': {useSafeAreaInsets: () => ({top: 59, bottom: 34})},
+    '@portico/design': {frameSpec}, '../../../../../packages/i18n/src': {defaultI18n}, '../theme': {useTheme: () => theme},
+    '../controls/Button': {Button: 'Button'}, '../controls/Focusable': {Focusable: 'Focusable'}, '../Icon': {Icon: 'Icon'},
+    '../states/SkeletonBlock': {SkeletonBlock: 'Skeleton'}, '../shell/visual': {alpha: String},
+    '../focus': {StartFocusScope: 'StartFocusScope', FocusRegion: 'FocusRegion'}, '../player/parts': {PlayerControl: 'PlayerControl'},
+    '../player/queue': {AudioChoiceRow: 'AudioChoiceRow'}, './parts': {ArtBox: 'ArtBox'},
+    './metrics': {useFrameMetrics: () => ({form: 'phone', width, gutter: 20, rightGutter: 20, rowTwoLine: 64, bottomClear: 12})},
+  });
+  const expand = (node: any): Node[] => {
+    if (Array.isArray(node)) return node.flatMap(expand);
+    if (!node || typeof node !== 'object' || !('type' in node)) return [];
+    if (typeof node.type === 'function') return expand(node.type(node.props));
+    return [node, ...expand(node.props?.children)];
+  };
+  const flat = (style: any): Record<string, any> => Array.isArray(style) ? Object.assign({}, ...style.map(flat)) : style ?? {};
+  const btn = (icon: string, label: string, testID?: string) => ({icon, label, testID, onPress() {}});
+  const tree = expand(AudioPlayerFrame({
+    close: btn('i-down', 'Close', 'np-close'),
+    more: btn('i-more', 'More', 'np-more'),
+    context: 'Playing from',
+    source: 'After Hours',
+    title: 'Hardest To Love',
+    byline: ['The Weeknd'],
+    favourite: btn('i-heart', 'Add to Favorites', 'np-fav'),
+    signal: {type: 'Signal', props: {testID: 'np-signal', children: []}} as any,
+    icon: 'i-music',
+    scrubber: 'Seek',
+    times: {position: '1:12', end: '-2:19'},
+    transport: [btn('i-shuffle', 'Shuffle'), btn('i-prev', 'Previous'), btn('i-pause', 'Pause'), btn('i-next', 'Next'), btn('i-repeat', 'Repeat')],
+    next: {label: 'Next', title: 'Scared To Live'},
+    lyrics: btn('i-cc', 'Lyrics'),
+    queue: btn('i-queue', 'Up next'),
+  }));
+
+  // 1. Header buttons and heart button opt into align="center" so Button's alignSelf: flex-start does not pin them high.
+  for (const id of ['np-close', 'np-more', 'np-fav']) {
+    const button = tree.find(node => node.type === 'Button' && node.props.testID === id);
+    assert.ok(button, `renders ${id}`);
+    assert.equal(button.props.align, 'center', `${id} vertically centres inside its row`);
+  }
+
+  // 2. Context ("Playing from" / "After Hours") uses compact phone typography (12px + 14.5px with -2 top margin).
+  const contextText = tree.find(node => node.type === 'Text' && node.props.children?.[0] === 'Playing from');
+  const sourceText = tree.find(node => node.type === 'Text' && node.props.children?.[0] === 'After Hours');
+  assert.ok(contextText && sourceText);
+  assert.equal(flat(contextText.props.style).fontSize, 12);
+  assert.equal(flat(contextText.props.style).includeFontPadding, false);
+  assert.equal(flat(sourceText.props.style).fontSize, 14.5);
+  assert.equal(flat(sourceText.props.style).marginTop, -2);
+  assert.equal(flat(sourceText.props.style).includeFontPadding, false);
+
+  // 3. Title + Artist use audioTitle (23/800) + audioByline (16/600), 2px gap, centred row, and 56px minHeight (no 96px dead zone).
+  assert.equal(frameSpec.audio.titleSlot.phone, 56);
+  const titleText = tree.find(node => node.type === 'Text' && node.props.children?.[0] === 'Hardest To Love');
+  const artistText = tree.find(node => node.type === 'Text' && node.props.children?.[0] === 'The Weeknd');
+  assert.ok(titleText && artistText);
+  assert.equal(flat(titleText.props.style).fontSize, theme.type.audioTitle.fontSize);
+  assert.equal(flat(titleText.props.style).fontFamily, theme.type.audioTitle.fontFamily);
+  assert.equal(flat(titleText.props.style).includeFontPadding, false);
+  assert.equal(flat(artistText.props.style).fontSize, theme.type.audioByline.fontSize);
+  assert.equal(flat(artistText.props.style).includeFontPadding, false);
+  const wordsRow = tree.find(node => node.type === 'View' && flat(node.props.style).minHeight === 56 && flat(node.props.style).flexDirection === 'row');
+  assert.ok(wordsRow, 'words row uses compact 56px minHeight');
+  assert.equal(flat(wordsRow.props.style).alignItems, 'center', 'heart centres vertically with title and artist');
+  const wordsColumn = wordsRow.props.children[0];
+  assert.equal(flat(wordsColumn.props.style).gap, 2, 'tight 2px gap between title and artist');
+});
+
 test('closing TV Lyrics returns focus to its opener without starting at Play again', async () => {
   const host = hooks();
   const {useTVAudioPlayer} = await screenModule(new URL('../src-next/pages/shared/player/useTVAudioPlayer.ts', import.meta.url), {

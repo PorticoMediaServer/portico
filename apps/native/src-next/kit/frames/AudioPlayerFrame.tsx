@@ -116,8 +116,9 @@ function Context({context, source, loading, centred}: {context?: string; source?
   const theme = useTheme();
   // Rule 10: "Playing from" and its source wrap to another line; nothing is cut.
   return <View style={{flex: 1, minWidth: 0, alignItems: centred ? 'center' : 'flex-start', flexDirection: centred ? 'column' : 'row', flexWrap: centred ? undefined : 'wrap', columnGap: theme.space.tight}}>
-    <Text style={[theme.type.rowHelp, {color: theme.colors.textSecondary, textAlign: centred ? 'center' : undefined}]}>{loading ? '' : context}</Text>
-    {source !== undefined && !loading && <Text style={[centred ? theme.type.rowLabel : theme.type.rowHelp, {flexShrink: 1, color: theme.colors.text, fontFamily: theme.type.groupLabel.fontFamily, textAlign: centred ? 'center' : undefined}]}>{source}</Text>}
+    <Text style={[centred ? theme.type.label : theme.type.rowHelp, {color: theme.colors.textSecondary, textAlign: centred ? 'center' : undefined, includeFontPadding: false}]}>{loading ? '' : context}</Text>
+    {source !== undefined && !loading && <Text style={[centred ? theme.type.rowLabel : theme.type.rowHelp, {flexShrink: 1, color: theme.colors.text, fontFamily: theme.type.groupLabel.fontFamily, textAlign: centred ? 'center' : undefined, includeFontPadding: false},
+      centred ? {fontSize: 14.5 * theme.textScale, lineHeight: Math.ceil(14.5 * 1.36) * theme.textScale, marginTop: -2} : undefined]}>{source}</Text>}
   </View>;
 }
 
@@ -128,7 +129,7 @@ function Art({artwork, cover, icon, title, size, loading}: {artwork?: ArtworkSou
 const shadow = {shadowColor: '#000', shadowOpacity: .6, shadowRadius: 30, shadowOffset: {width: 0, height: 24}, elevation: 12} as const;
 
 function Times({times, loading, ends}: {times: AudioTimes; loading: boolean; ends?: ReactNode}) {
-  const theme = useTheme(), style = [theme.type.playerTime, {color: theme.colors.textTertiary, fontVariant: ['tabular-nums' as const]}];
+  const theme = useTheme(), style = [theme.type.playerTime, {color: theme.colors.textTertiary, fontVariant: ['tabular-nums' as const], includeFontPadding: false}];
   if (ends !== undefined) return <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.sm}}>
     <Text style={[style, {minWidth: wideSpec.timesWidth}]}>{loading ? '' : times.position}</Text><View style={{flex: 1}}>{ends}</View><Text style={[style, {minWidth: wideSpec.timesWidth, textAlign: 'right'}]}>{loading ? '' : times.end}</Text>
   </View>;
@@ -139,7 +140,7 @@ function Times({times, loading, ends}: {times: AudioTimes; loading: boolean; end
 
 function Glyph({item, loading, size, disc = false}: {item: AudioControl; loading: boolean; size?: number; disc?: boolean}) {
   const theme = useTheme();
-  return <Button ref={item.anchorRef} testID={item.testID} variant={disc ? 'glass' : 'text'} size="small" iconOnly icon={item.icon} iconSize={size} iconColor={theme.colors.text} accessibilityLabel={item.label} accessibilityState={{selected: item.active}} disabled={item.disabled || loading} onPress={item.onPress}/>;
+  return <Button ref={item.anchorRef} testID={item.testID} variant={disc ? 'glass' : 'text'} size="small" align="center" iconOnly icon={item.icon} iconSize={size} iconColor={theme.colors.text} accessibilityLabel={item.label} accessibilityState={{selected: item.active}} disabled={item.disabled || loading} onPress={item.onPress}/>;
 }
 
 function ChapterLine({chapter, loading, wide}: {chapter: NonNullable<AudioPlayerFrameProps['chapter']>; loading: boolean; wide: boolean}) {
@@ -171,15 +172,21 @@ function Slot({item, loading, tile = false, inline = false, end = false}: {item:
 function PhoneAudio({close, more, context, source, device, artwork, cover, icon, title, byline, favourite, chapter, signal, scrubber, times, transport, next: upcoming, lyrics, queue, speed, sleep, chapters, panel, loading = false, testID}: AudioPlayerFrameProps) {
   const theme = useTheme(), frame = useFrameMetrics(), insets = useSafeAreaInsets(), window = useWindowDimensions(), form = 'phone' as const, inset = spec.inset[form];
   const book = chapter !== undefined, tiles = [speed, sleep, chapters, device].filter((item): item is AudioOption => item !== undefined);
+  const titleGap = theme.space.md;
+  const signalGap = theme.space.controlGap + theme.space.hairline * 2;
+  const scrubberGap = chapter ? 0 : signal !== undefined && !loading ? theme.space.hairline * 4 : theme.space.xs;
+  const transportGap = book ? 14 : theme.space.sm;
+  const signalRoom = signal !== undefined ? signalGap + 28 : 0;
+  const chapterRoom = book ? theme.space.metaGap + (theme.type.rowLabel.lineHeight ?? 20) : 0;
   // The artwork is the spec's size where the window has room; a short window gets the largest square that leaves every fixed region its place.
-  const fixed = (book ? frame.rowTwoLine / 2 : 0) + spec.topBar[form] + spec.gap[form] + theme.space.sm + spec.titleSlot[form] + spec.scrubber[form] + spec.transport[form] + spec.nextLine[form] + spec.bottomRow[form] + insets.top + Math.max(insets.bottom, frameSpec.sheet.footerClear);
+  const fixed = spec.topBar[form] + spec.gap[form] + titleGap + spec.titleSlot[form] + signalRoom + chapterRoom + scrubberGap + spec.scrubber[form] + transportGap + spec.transport[form] + (book ? theme.space.sm : spec.nextLine[form] + theme.space.sm) + spec.bottomRow[form] + insets.top + Math.max(insets.bottom, frameSpec.sheet.footerClear);
   const artRoom = Math.max(spec.artwork[form] / 2, window.height - fixed);
   const column = Math.max(0, Math.min(spec.artwork[form], frame.width - 2 * inset, artRoom));
-  const words = <View style={{minHeight: spec.titleSlot[form], flexDirection: 'row', alignItems: 'flex-start', gap: theme.space.xs}}>
-    <View style={{flex: 1, minWidth: 0, gap: theme.space.tight}}>{loading ? <><SkeletonBlock width="64%" height={theme.type.title.fontSize}/><SkeletonBlock width="40%" height={theme.type.intro.fontSize}/></> : <>
+  const words = <View style={{minHeight: spec.titleSlot[form], flexDirection: 'row', alignItems: 'center', gap: theme.space.xs}}>
+    <View style={{flex: 1, minWidth: 0, gap: loading ? theme.space.xs : theme.space.hairline * 2}}>{loading ? <><SkeletonBlock width="64%" height={theme.type.audioTitle.fontSize}/><SkeletonBlock width="40%" height={theme.type.audioByline.fontSize}/></> : <>
       {/* A longer title uses room from the flexible space below the transport. */}
-      <Text accessibilityRole="header" style={[theme.type.title, {color: theme.colors.text, includeFontPadding: false}]}>{title}</Text>
-      <Text style={[theme.type.intro, {color: theme.colors.textSecondary, fontFamily: theme.type.groupLabel.fontFamily}]}>{byline?.[0] ?? ' '}</Text>
+      <Text accessibilityRole="header" style={[theme.type.audioTitle, {color: theme.colors.text, includeFontPadding: false}]}>{title}</Text>
+      <Text style={[theme.type.audioByline, {color: theme.colors.textSecondary, includeFontPadding: false}]}>{byline?.[0] ?? ' '}</Text>
     </>}</View>
     {/* The heart's place is held while it loads, so the title doesn't rewrap and move everything under it when the heart arrives. */}
     {favourite && !loading ? <Glyph item={favourite} loading={loading} size={icons.inlineIcon[form]}/> : <View style={{width: theme.spec.button.height.sm[theme.column]}}/>}
@@ -198,13 +205,13 @@ function PhoneAudio({close, more, context, source, device, artwork, cover, icon,
     <ScrollView style={{flex: 1}} contentContainerStyle={{flexGrow: 1, paddingHorizontal: inset}} keyboardShouldPersistTaps="handled">
       <View style={{height: spec.topBar[form], flexDirection: 'row', alignItems: 'center', gap: theme.space.xs}}><Glyph item={close} loading={false}/><Context context={context} source={source} loading={loading} centred/>{more && <Glyph item={more} loading={loading}/>}</View>
       <View style={{marginTop: spec.gap[form], alignItems: 'center'}}><Art artwork={artwork} cover={cover} icon={icon} title={title} size={book ? column * spec.bookArtShare : column} loading={loading}/></View>
-      <View style={{marginTop: theme.space.sm}}>{words}</View>
-      {signal !== undefined && !loading && <View style={{alignItems: 'center', marginTop: theme.space.xs}}>{signal}</View>}
-      {chapter && <ChapterLine chapter={chapter} loading={loading} wide={false}/>}
-      <View style={{height: spec.scrubber[form], justifyContent: 'center', gap: frameSpec.player.timesGap[form]}}>{scrubber}<Times times={times} loading={loading}/></View>
-      <View style={{height: spec.transport[form], justifyContent: 'center'}}><Transport transport={transport} loading={loading}/></View>
+      <View style={{marginTop: titleGap}}>{words}</View>
+      {signal !== undefined && !loading && <View style={{alignItems: 'center', marginTop: signalGap}}>{signal}</View>}
+      {chapter && <View style={{marginTop: theme.space.metaGap}}><ChapterLine chapter={chapter} loading={loading} wide={false}/></View>}
+      <View style={{minHeight: spec.scrubber[form], marginTop: scrubberGap, justifyContent: 'center', gap: theme.space.hairline * 2}}>{scrubber}<Times times={times} loading={loading}/></View>
+      <View style={{height: spec.transport[form], marginTop: transportGap, justifyContent: 'center'}}><Transport transport={transport} loading={loading}/></View>
       {/* What is left of the height is shared under the transport and under the next line, the same on every phone. */}
-      <View style={{flex: 1}}/>{nextLine}<View style={{flex: 1}}/>
+      {book ? <View style={{flex: 1, minHeight: theme.space.sm}}/> : <><View style={{flex: 1, minHeight: theme.space.xs}}/>{nextLine}<View style={{flex: 1, minHeight: theme.space.xs}}/></>}
       {bottom}
     </ScrollView>
     {panel !== undefined && <View style={[StyleSheet.absoluteFill, {top: frameSpec.sheet.fullTop + insets.top, borderTopLeftRadius: frameSpec.sheet.fullRadius, borderTopRightRadius: frameSpec.sheet.fullRadius, overflow: 'hidden', backgroundColor: theme.colors.raised}]}>{panel}</View>}
