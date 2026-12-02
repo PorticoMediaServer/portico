@@ -25,8 +25,8 @@ export function playOnButtonState(state: PlayOnSnapshot | undefined): Readonly<{
  * glass button over a page's art). It opens the one Play on sheet; while a device is chosen or playing it turns the
  * accent colour and says where (phone-player 7, `.gr.on-tv`).
  */
-export function PlayOnButton({playOn, variant, onPress, testID = 'play-on-top-bar'}: {
-  playOn: NativePlayOn | undefined; variant: 'plain' | 'round'; onPress?: (anchor: React.RefObject<View | null>) => void; testID?: string;
+export function PlayOnButton({playOn, variant, overArtwork = false, onPress, testID = 'play-on-top-bar'}: {
+  playOn: NativePlayOn | undefined; variant: 'plain' | 'round'; overArtwork?: boolean; onPress?: (anchor: React.RefObject<View | null>) => void; testID?: string;
 }) {
   const theme = useTheme(), ref = useRef<View>(null);
   const state = useSyncExternalStore(playOn?.subscribe ?? none, () => playOn?.getSnapshot());
@@ -39,7 +39,9 @@ export function PlayOnButton({playOn, variant, onPress, testID = 'play-on-top-ba
   const open = () => {if (onPress) onPress(ref); else playOn.open(ref);};
   if (variant === 'round') return <RoundBarButton ref={ref} testID={testID} icon="i-cast" label={label} active={!!device} onPress={open}/>;
   return <Focusable ref={ref} testID={testID} accessibilityRole="button" accessibilityLabel={label} onPress={open} focusRadius={19} style={{width: 38, height: 38, borderRadius: 19}}>
-    {({hovered}) => <View style={{width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: hovered ? `${theme.colors.text}1A` : 'transparent'}}>
+    {({hovered}) => <View style={{width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: overArtwork ? (hovered ? 'rgba(7,16,24,0.64)' : 'rgba(7,16,24,0.48)') : hovered ? `${theme.colors.text}1A` : 'transparent',
+      ...(overArtwork ? {borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)'} : null)}}>
       <Icon name="i-cast" size={22} color={device ? theme.colors.accentStrong : theme.colors.text}/>
     </View>}
   </Focusable>;

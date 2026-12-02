@@ -126,6 +126,18 @@ test('The glyph draws grey idle, blue with the count and its tint, and the bell\
   tree = draw();
   assert.equal(tree.find(node => node.props.testID === 'activity-glyph-count'), undefined, 'a scan alone is blue without a count');
   assert.equal(tree[0].props.style.backgroundColor, 'transparent');
+
+  // UX-27: over hero artwork, idle ActivityGlyph uses translucent dark circular backing + hairline rim and crisp white icon; busy keeps accent.
+  state = {known: true, count: 0, busy: false, update: false};
+  const overArtIdle = nodes(host.render(() => ActivityGlyph({activity, overArtwork: true})));
+  assert.equal(overArtIdle[0].props.style.backgroundColor, 'rgba(7,16,24,0.48)');
+  assert.equal(overArtIdle[0].props.style.borderWidth, 1);
+  assert.equal(overArtIdle[0].props.style.borderColor, 'rgba(255,255,255,0.12)');
+  assert.equal(overArtIdle.find(node => node.type === 'Icon').props.color, theme.colors.text);
+  state = {known: true, count: 2, busy: true, update: false};
+  const overArtBusy = nodes(host.render(() => ActivityGlyph({activity, overArtwork: true})));
+  assert.equal(overArtBusy.find(node => node.type === 'Icon').props.color, theme.colors.accentStrong);
+  assert.equal(overArtBusy[0].props.style.borderColor, 'rgba(255,255,255,0.12)');
 });
 
 test('Disposing the store while a glyph still holds it (bootstrap order) erases the indicator and tells the glyph', async () => {

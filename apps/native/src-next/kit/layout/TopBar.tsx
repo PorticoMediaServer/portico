@@ -24,14 +24,17 @@ export function BarSurface({hairline = true}: {hairline?: boolean}) {
 }
 
 /**
- * phone-app `.ph-top` before a page scrolls: ink at .75 fading to clear, so the wordmark and buttons read over the
- * hero and the backdrop. Its own full-bleed layer, so it spans the whole bar whatever padding the bar's row has.
+ * phone-app `.ph-top` before a page scrolls: rich multi-stop ink scrim fading to clear, so the wordmark and buttons
+ * remain legible even over pure-white hero artwork. Its own full-bleed layer, optionally extending below the bar.
  */
-export function BarScrim() {
+export function BarScrim({extendBottom = 0}: {extendBottom?: number} = {}) {
   const theme = useTheme();
-  return <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+  return <View pointerEvents="none" style={extendBottom ? {position: 'absolute', top: 0, left: 0, right: 0, bottom: -extendBottom} : StyleSheet.absoluteFill}>
     <Svg accessible={false} width="100%" height="100%"><Defs><LinearGradient id="portico-bar-scrim" x1="0" y1="0" x2="0" y2="1">
-      <Stop offset="0" stopColor={theme.colors.ink} stopOpacity={.75}/><Stop offset="1" stopColor={theme.colors.ink} stopOpacity={0}/>
+      <Stop offset="0" stopColor={theme.colors.ink} stopOpacity={.86}/>
+      <Stop offset="0.55" stopColor={theme.colors.ink} stopOpacity={.62}/>
+      <Stop offset="0.82" stopColor={theme.colors.ink} stopOpacity={.28}/>
+      <Stop offset="1" stopColor={theme.colors.ink} stopOpacity={0}/>
     </LinearGradient></Defs><Rect width="100%" height="100%" fill="url(#portico-bar-scrim)"/></Svg>
   </View>;
 }

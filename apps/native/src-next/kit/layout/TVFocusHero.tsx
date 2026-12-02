@@ -2,7 +2,7 @@ import React, {useCallback, useEffect, useId, useLayoutEffect, useRef, useState,
 import {Text, View, type StyleProp, type ViewStyle} from 'react-native';
 import Animated, {cancelAnimation, runOnJS, useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
 import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
-import {frameSpec, heroSpec} from '@portico/design';
+import {heroSpec} from '@portico/design';
 import {textLines, useTheme} from '../theme';
 import {useMotion} from '../useMotion';
 import {HeroMetadata} from './Hero';
@@ -15,13 +15,14 @@ import type {ArtworkRenderContext, HeroCandidate} from './types';
 export type TVFocusHeroStage = 'home' | 'discover';
 
 /** Fixed-height Focus-Stage Hero geometry on the 1920x1080 TV canvas.
- *  - Home: 440px hero (~40.7%) + 640px clipped rows viewport (~59.3%).
- *  - Library Discover: ~120px pinned LibraryHeader + 320px hero = 440px top chrome + 640px clipped rows viewport.
- *  Both keep a strictly fixed height so 1-line and 2-line titles never cause vertical layout shift. */
+ *  - Home: 376px hero (~34.8%) + 704px clipped rows viewport (~65.2%).
+ *  - Library Discover: ~128px pinned LibraryHeader + 272px hero = 400px top chrome + 680px clipped rows viewport.
+ *  Both keep a strictly fixed height with bottom-anchored copy so 1-line/2-line titles, clearlogos, and absent synopses
+ *  never cause vertical layout shift or leave dead space above the first row. */
 export const tvFocusHeroSpec = {
   home: {
-    height: 440,
-    copyTop: 52,
+    height: 376,
+    copyTop: 36,
     titleSize: 64,
     titleLineRatio: 1.06,
     titleGap: 14,
@@ -34,8 +35,8 @@ export const tvFocusHeroSpec = {
     synopsisMaxWidth: 800,
   },
   discover: {
-    height: 320,
-    copyTop: 12,
+    height: 272,
+    copyTop: 8,
     titleSize: 52,
     titleLineRatio: 1.06,
     titleGap: 10,
@@ -49,7 +50,7 @@ export const tvFocusHeroSpec = {
   },
   backdropHeight: heroSpec.tvHome.artwork,
   topScrimHeight: 180,
-  rowsTopBleed: frameSpec.rhythm.rowBleed.tv,
+  rowsTopBleed: 24,
   rowsBottomClear: 240,
 } as const;
 
@@ -288,12 +289,13 @@ export function TVFocusHero<T extends HeroCandidate>({
           left: theme.layout.gutter.tv,
           top: spec.copyTop,
           width: spec.copyWidth,
-          bottom: 8,
+          bottom: 12,
+          justifyContent: 'flex-end',
         }, copyFade]}>
           {reason ? <View style={{marginBottom: spec.eyebrowGap}}>{reason}</View> : null}
           {entry.logo ? (
             <HeroTitleLogo title={entry.title} logo={entry.logo} variant="tv" align="left" size={spec.titleSize}
-              lineRatio={spec.titleLineRatio} lines={2} maxWidth={560} maxHeight={stage === 'home' ? 140 : 104}
+              lineRatio={spec.titleLineRatio} lines={2} maxWidth={560} maxHeight={stage === 'home' ? 120 : 88}
               style={{marginBottom: spec.titleGap}} lockupStyle={{textAlign: 'left'}}/>
           ) : (
             <Lockup title={entry.title} variant="tv" size={spec.titleSize} lineRatio={spec.titleLineRatio} lines={2}

@@ -35,9 +35,10 @@ const topRoute = (stacks: NativeShellRuntime['stacks']): NativeShellRoute | unde
 const immersiveRoute = (route: NativeShellRoute | undefined) => route?.kind === 'read' || route?.kind === 'channel';
 
 type ScrolledStore = Readonly<{subscribe: (listener: () => void) => () => void; getSnapshot: () => boolean}>;
-function TouchHomeHeader({scrolledStore, ...props}: Omit<React.ComponentProps<typeof PhoneHomeHeader>, 'scrolled'> & {scrolledStore: ScrolledStore}) {
+function TouchHomeHeader({scrolledStore, playOn, ...props}: Omit<React.ComponentProps<typeof PhoneHomeHeader>, 'scrolled'> & {scrolledStore: ScrolledStore; playOn?: NativeShellRuntime['playOn']}) {
   const scrolled = useSyncExternalStore(scrolledStore.subscribe, scrolledStore.getSnapshot, scrolledStore.getSnapshot);
-  return <PhoneHomeHeader {...props} scrolled={scrolled}/>;
+  const castControl = props.castControl ?? (playOn ? <PlayOnButton playOn={playOn} variant="plain" overArtwork={!scrolled}/> : undefined);
+  return <PhoneHomeHeader {...props} castControl={castControl} scrolled={scrolled}/>;
 }
 
 export function TouchShell({runtime, snapshot}: {runtime: NativeShellRuntime; snapshot: NativeShellSnapshot}) {
@@ -167,7 +168,7 @@ export function TouchShell({runtime, snapshot}: {runtime: NativeShellRuntime; sn
   // host's visible title/episode panes remain siblings in their own outlet.
   const baseHidden = snapshot.contentVisible === false || !!snapshot.mediaExpanded;
   const homePage = (active: boolean, obscured: boolean) => <HomeScreen runtime={runtime} authority={snapshot.authority} playOnHidden={!!snapshot.selectionActive || chromeHidden} active={active} heroObscured={obscured} railExpanded={false} bottomInset={homeBottom} onScrolledChange={setHomeScrolled}/>;
-  const phoneHomeHeader = <TouchHomeHeader profile={snapshot.profile} unread={snapshot.unreadNotifications} avatarRef={avatarRef} onProfile={() => navigate({kind: 'settings'})} viewerRole={snapshot.account.viewerRole} serverAction={snapshot.account.serverAction} castControl={<PlayOnButton playOn={runtime.playOn} variant="plain"/>} activity={runtime.ownerActivity} scrolledStore={homeScrolledStore}/>;
+  const phoneHomeHeader = <TouchHomeHeader profile={snapshot.profile} unread={snapshot.unreadNotifications} avatarRef={avatarRef} onProfile={() => navigate({kind: 'settings'})} viewerRole={snapshot.account.viewerRole} serverAction={snapshot.account.serverAction} playOn={runtime.playOn} activity={runtime.ownerActivity} scrolledStore={homeScrolledStore}/>;
   /** One shell destination inside its stack screen: a tab's first screen, a library opened
    * from Libraries, or Settings (the modal stack's transparent root over the live page). */
   // A shell page sits beside the sidebar or rail, as a pushed page does, so it is told that width (usePageWidth): without
@@ -218,7 +219,7 @@ export function TouchShell({runtime, snapshot}: {runtime: NativeShellRuntime; sn
           else if (next.kind === 'library') openLibrary(next.libraryId); else navigate(next, next.kind !== 'libraries');
         }}
         onProfile={() => setAccountOpen(true)}/>}
-      {!stacks && destination.kind === 'home' && layout.kind === 'phone' && <TouchHomeHeader profile={snapshot.profile} unread={snapshot.unreadNotifications} avatarRef={avatarRef} onProfile={() => navigate({kind: 'settings'})} viewerRole={snapshot.account.viewerRole} serverAction={snapshot.account.serverAction} castControl={<PlayOnButton playOn={runtime.playOn} variant="plain"/>} activity={runtime.ownerActivity} scrolledStore={homeScrolledStore}/>}
+      {!stacks && destination.kind === 'home' && layout.kind === 'phone' && <TouchHomeHeader profile={snapshot.profile} unread={snapshot.unreadNotifications} avatarRef={avatarRef} onProfile={() => navigate({kind: 'settings'})} viewerRole={snapshot.account.viewerRole} serverAction={snapshot.account.serverAction} playOn={runtime.playOn} activity={runtime.ownerActivity} scrolledStore={homeScrolledStore}/>}
       {layout.tabs && <Animated.View pointerEvents={snapshot.mediaExpanded ? 'none' : 'box-none'} accessibilityElementsHidden={snapshot.mediaExpanded}
         importantForAccessibility={snapshot.mediaExpanded ? 'no-hide-descendants' : 'auto'} onLayout={event => listeningTabBar.measure(event.nativeEvent.layout.height)}
         style={[{position: 'absolute', left: 0, right: 0, bottom: 0, height: barHeight, zIndex: theme.layers.sticky}, listeningTabBar.style]}>
