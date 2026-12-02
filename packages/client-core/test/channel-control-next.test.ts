@@ -212,3 +212,29 @@ test('Go to live on a converted live channel goes to live now, not to where live
     assert.equal(Number(rejoined.linear.media.liveEdgeUs) / 1000, clock - oldest);
   } finally {f.c.close();}
 });
+
+test('UX-32: negative or out-of-range channel facts never corrupt PlaybackService positionSeconds', async () => {
+  const observed: number[] = [];
+  const f = control(r => r.method === 'POST' ? {status: 201, body: live({presentation: {...live().presentation, url: '/v1/live/streams/grant/index.m3u8', route: 'repackaged', container: 'mpegts_hls'}})} : {status: 204},
+    {serverNow: () => Date.parse('2026-11-12T20:05:00Z')});
+  const baseObserve = f.c.observe.bind(f.c);
+  f.c.observe = async (seconds, seekId, errorCode) => {observed.push(seconds); return baseObserve(seconds, seekId, errorCode);};
+  const service = new PlaybackService({createPlayback: async () => {throw new Error('Unexpected title start');},
+    stopPlayback: async () => {}, progressPlayback: async () => {}}, () => 'key', {channels: f.c});
+  await service.playChannel(reference('live-source', 'chn_1'));
+  try {
+    const intentId = service.getSnapshot().intentId;
+    // HLS program date slightly before oldestAt emits a negative position; must clamp to 0.
+    service.fact(intentId, -2.5, 'playing');
+    assert.equal(service.getSnapshot().positionSeconds, 0);
+    assert.deepEqual(observed, [0]);
+    // Valid live position updates normally.
+    service.fact(intentId, 42.25, 'playing');
+    assert.equal(service.getSnapshot().positionSeconds, 42.25);
+    // Un-offset Unix epoch timestamp (> 1e9) or NaN must be rejected without corrupting state.
+    service.fact(intentId, 1_796_253_558, 'playing');
+    assert.equal(service.getSnapshot().positionSeconds, 42.25);
+    service.fact(intentId, Number.NaN, 'playing');
+    assert.equal(service.getSnapshot().positionSeconds, 42.25);
+  } finally {service.leave();}
+});
