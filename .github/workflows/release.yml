@@ -673,12 +673,13 @@ jobs:
         env: {VERSION: '${{ needs.identity.outputs.version }}', BUILD: '${{ needs.identity.outputs.build }}'}
         run: |
           set -euo pipefail
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libwebkit2gtk-4.1-dev libmpv-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libwebkit2gtk-4.1-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+          rustup toolchain install 1.99.0 --profile minimal && rustup default 1.99.0
           python3 scripts/release-version.py stamp --version "$VERSION" --build "$BUILD" --product desktop
           npm ci --no-audit --no-fund
-          (cd apps/desktop && npm ci --no-audit --no-fund --legacy-peer-deps --workspaces=false && npm run build:unsigned)
+          (cd apps/desktop && npm ci --no-audit --no-fund --legacy-peer-deps --workspaces=false && npm run build:release)
           mkdir -p dist
-          tar -C apps/desktop/src-tauri/target/debug -czf dist/portico-desktop-linux-x64-UNSIGNED-NOT-FOR-USE.tar.gz portico-desktop
+          tar -C apps/desktop/src-tauri/target/release -czf dist/portico-desktop-linux-x64-UNSIGNED-NOT-FOR-USE.tar.gz portico-desktop
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with: {name: assets-desktop, path: dist/, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
 

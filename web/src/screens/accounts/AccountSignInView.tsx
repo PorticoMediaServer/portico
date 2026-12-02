@@ -1,4 +1,4 @@
-import {porticoCodeSignIn} from '../../platform/portico-code-sign-in';
+import {porticoCodeSignIn, type PorticoCodeChallenge} from '../../platform/portico-code-sign-in';
 import {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {defaultI18n} from '@i18n';
 import {ApiError} from '@core/index.ts';
@@ -55,6 +55,7 @@ export function AccountSignInView({entry, form, takeReturn, takeMove, initialize
   const [recoveryChoice, setRecoveryChoice] = useState(false);
   // Asking the server for its challenge before leaving for web.getportico.tv (option 2).
   const [leaving, setLeaving] = useState(false);
+  const [codeChallenge, setCodeChallenge] = useState<PorticoCodeChallenge>();
   const codeRun = useRef<AbortController>(undefined);
   const [recovery, setRecovery] = useState<RecoveryTarget>();
   const [porticoRecovery, setPorticoRecovery] = useState<RecoveryTarget>();
@@ -157,10 +158,15 @@ export function AccountSignInView({entry, form, takeReturn, takeMove, initialize
       const server = {id: serverId, name: state.server.name, publicKey: pin.publicKey, baseUrl: origin!};
       codeRun.current?.abort();
       const life = codeRun.current = new AbortController();
-      setLeaving(true); setError(undefined);
-      void codeSignIn(life.signal).then(access => entry.openHostedServer(server, access))
-        .catch(failure => {if (alive.current && entry.getSnapshot().pin === pin) setError(failure);})
-        .finally(() => {if (alive.current) setLeaving(false);});
+      setLeaving(true); setError(undefined); setCodeChallenge(undefined);
+      void codeSignIn(life.signal, challenge => {
+        if (alive.current && !life.signal.aborted) setCodeChallenge(challenge);
+      }).then(async access => {
+        try { await entry.openHostedServer(server, access); }
+        finally { await Promise.resolve(access.dispose?.()).catch(() => {}); }
+      })
+        .catch(failure => {if (alive.current && !life.signal.aborted && entry.getSnapshot().pin === pin) setError(failure);})
+        .finally(() => {if (alive.current && codeRun.current === life) {setLeaving(false); setCodeChallenge(undefined);}});
       return;
     }
     // Signing in, and a move with the owner's code, go on at web.getportico.tv, which holds the Portico Account.
@@ -227,6 +233,14 @@ export function AccountSignInView({entry, form, takeReturn, takeMove, initialize
     busy={busy} error={failure} retryAt={input.retryAt} onSignIn={(username, password) => {setError(undefined); void form.signIn(username, password);}} onJoin={join}
     onForgotPassword={state.invitation ? undefined : openRecovery}
     onMoveCode={state.server.move === 'to_local' && !state.invitation ? () => openMember('code') : undefined} />;
+  if (state.phase === 'portico' && state.server?.signIn === 'portico' && codeChallenge) return <AuthStage phoneShape="top">
+    <p>{defaultI18n.t('accounts.signIn.to')}</p>
+    <h1>{state.server.name}</h1>
+    <p>{defaultI18n.t('auth.verificationCode')}</p>
+    <h2 role="status" data-portico-code>{codeChallenge.code}</h2>
+    <p>{codeChallenge.verifyUrl}</p>
+    <AuthActions><Button variant="ghost" onClick={() => {codeRun.current?.abort(); setCodeChallenge(undefined); setLeaving(false);}}>{defaultI18n.t('action.cancel')}</Button></AuthActions>
+  </AuthStage>;
   if (state.phase === 'portico' && state.server?.signIn === 'portico') return <PorticoServerSignIn serverName={state.server.name} busy={busy} error={failure} onContinue={continuePortico}
     plainHttp={location.protocol === 'http:'}
     onSecure={location.protocol === 'http:' && state.server.secureAddress ? () => location.assign(state.server!.secureAddress!) : undefined}

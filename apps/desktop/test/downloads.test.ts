@@ -1,17 +1,39 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {desktopDownloads, downloadArtwork} from '../src/downloads.ts';
+import {bindOfflineDownloadsLifecycle, classifyDownloadMedia, desktopDownloads, downloadArtwork, offlineDownloads, type AudioElementLike} from '../src/downloads.ts';
 
 const item = {downloadId: 'dl_1', itemId: 'itm_1', versionId: 'ver_1', quality: 'original',
   item: {id: 'itm_1', kind: 'movie', title: 'A film', images: {poster: '/v1/images/p', backdrop: '/v1/images/b'}, state: {watched: false, positionMs: 600_000.4, playCount: 0, favorite: false, inList: false, notInterested: false}, durationMs: 60_000, versions: [{id: 'ver_1', durationMs: 60_000, parts: [{durationMs: 60_000}]}]},
-  files: [{url: '/v1/media/g/file/1', sizeBytes: 1000, container: 'mkv'}],
+  files: [{url: '/v1/media/g/file/1', sizeBytes: 1000, container: 'mkv', sha256: 'a'.repeat(64)}],
   subtitles: [{id: 's0', source: 'embedded', format: 'subrip', language: 'en', forced: false, sdh: false, default: false, deliveries: []},
     {id: 'f1', source: 'sidecar', format: 'srt', language: 'fr', forced: false, sdh: false, default: false, deliveries: [], url: '/v1/media/g/subtitles/f1'}], chapters: [], markers: [], audio: []};
+
+function fakeAudio(): AudioElementLike & {trigger(event: string): void; played: boolean} {
+  const listeners = new Map<string, Set<() => void>>();
+  const el = {
+    src: '',
+    currentTime: 0,
+    played: false,
+    play() { el.played = true; el.trigger('playing'); },
+    pause() { el.trigger('pause'); },
+    addEventListener(type: string, listener: () => void) {
+      let set = listeners.get(type);
+      if (!set) { set = new Set(); listeners.set(type, set); }
+      set.add(listener);
+    },
+    removeEventListener(type: string, listener: () => void) { listeners.get(type)?.delete(listener); },
+    trigger(type: string) { for (const fn of [...(listeners.get(type) ?? [])]) fn(); },
+  };
+  return el;
+}
 
 /** The server (sync, the item's files, received, remove) and the app's store, both recorded. */
 function fakes() {
   const server: string[] = [], app: [string, Record<string, unknown> | undefined][] = [];
   let entries: Record<string, unknown>[] = [];
+  let rules = {removeWatched: false, unmeteredOnly: false, limitBytes: 0};
+  let rulesRevision = 1;
+  let folder = '/tmp/portico-downloads';
   let plays = [{itemId: 'itm_1', playId: 'play_1', positionMs: 30_000, playedMs: 31_000, madeAtMs: Date.now() - 5000}];
   const api = {
     mediaUrl: (path: string) => 'http://server.test' + path,
@@ -25,18 +47,33 @@ function fakes() {
   };
   const invoke = async <T,>(command: string, args?: Record<string, unknown>) => {
     app.push([command, args]);
-    if (command === 'downloads_list') return {entries, playableUntilMs: Date.now() + 1000} as T;
+    if (command === 'downloads_list') return {entries, playableUntilMs: Date.now() + 60_000, rules, rulesRevision, folder} as T;
     if (command === 'downloads_plays') return plays as T;
     if (command === 'downloads_sent') plays = plays.filter(p => !(args as {playIds: string[]}).playIds.includes(p.playId));
     if (command === 'downloads_fetch') entries = [{serverId: 'srv_1', profileId: 'prf_1', downloadId: 'dl_1', itemId: 'itm_1', quality: 'original',
       title: {kind: 'movie', title: 'A film', onServer: true}, files: [{name: '1.mkv', bytes: 1000, done: 1000}], state: 'ready', received: false, addedMs: 1}];
     if (command === 'downloads_change' && (args as {action: string}).action === 'remove') entries = [];
+    if (command === 'downloads_change' && (args as {action: string}).action === 'pause') {
+      entries = entries.map(e => ({...e, state: 'paused'}));
+    }
     if (command === 'downloads_artwork') return new Uint8Array([137, 80, 78, 71]).buffer as T;
+    if (command === 'downloads_file') return new Uint8Array([1, 2, 3, 4]).buffer as T;
     if (command === 'downloads_storage') return {totalBytes: 1000_000, freeBytes: 400_000, usedBytes: 3000, otherDownloadsBytes: 2000} as T;
     if (command === 'downloads_others') return {snapshotToken: 'tok_1', bytes: 2000} as T;
+    if (command === 'downloads_set_rules') {
+      const a = args as {expectedRevision: number; rules: typeof rules};
+      if (a.expectedRevision !== rulesRevision) throw new Error('conflict');
+      rules = a.rules;
+      rulesRevision += 1;
+      return rulesRevision as T;
+    }
+    if (command === 'downloads_choose_folder') {
+      folder = '/tmp/portico-custom';
+      return true as T;
+    }
     return undefined as T;
   };
-  return {server, app, api, invoke};
+  return {server, app, api, invoke, setEntries: (next: Record<string, unknown>[]) => { entries = next; }};
 }
 const scope = {authority: 'local' as const, serverId: 'srv_1', accountId: 'acc_1', profileId: 'prf_1', sessionFamilyId: 'fam_1'};
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
@@ -45,11 +82,11 @@ test('what the server says to fetch is fetched into the app, and the server is t
   const f = fakes(), life = new AbortController();
   const binding = await desktopDownloads(f.invoke)({runtime: {scope} as never, api: f.api as never, isCurrent: () => true, signal: life.signal});
   await settle();
-  const fetch = f.app.find(([command]) => command === 'downloads_fetch')![1] as {ask: {files: {url: string; bytes: number}[]; positionMs: number; artwork?: string}};
+  const fetch = f.app.find(([command]) => command === 'downloads_fetch')![1] as {ask: {files: {url: string; bytes: number; container: string; sha256: string}[]; positionMs: number; artwork?: string}};
   assert.deepEqual((fetch.ask as unknown as {subtitles: unknown}).subtitles, [{url: 'http://server.test/v1/media/g/subtitles/f1', format: 'srt', language: 'fr'}],
     'the subtitle beside the file comes along; the one inside it is in the file already');
   assert.equal(fetch.ask.artwork, 'http://server.test/v1/images/p?w=480&h=480', "a film's poster, at the server's small size");
-  assert.deepEqual(fetch.ask.files, [{url: 'http://server.test/v1/media/g/file/1', bytes: 1000, container: 'mkv'}], 'the store gets the whole address, never a path');
+  assert.deepEqual(fetch.ask.files, [{url: 'http://server.test/v1/media/g/file/1', bytes: 1000, container: 'mkv', sha256: 'a'.repeat(64)}], 'the store gets the whole address and sha256');
   assert.equal(fetch.ask.positionMs, 600_000, 'Play starts where the person was when it was downloaded');
   assert.ok(f.server.includes('POST /v1/downloads/dl_1/items/itm_1/received'));
   assert.ok(f.app.some(([command, args]) => command === 'downloads_change' && (args as {action: string}).action === 'received'));
@@ -72,6 +109,142 @@ test('what the server says to fetch is fetched into the app, and the server is t
   assert.ok(f.server.includes('DELETE /v1/downloads/dl_1/items/itm_1'), 'taken out on the server too, so its sync does not bring it back');
   assert.equal(binding.localDownloads.getSnapshot().items.length, 0);
   binding.dispose(); life.abort();
+});
+
+test('paused downloads are not marked held so they remain resumable, and openFolder/chooseFolder/setRules/actionGroup work', async () => {
+  const f = fakes(), life = new AbortController();
+  f.setEntries([
+    {serverId: 'srv_1', profileId: 'prf_1', downloadId: 'dl_s1', itemId: 'song_1', quality: 'original',
+      title: {kind: 'song', title: 'Track 1', parentId: 'alb_1', parentTitle: 'Album A', groupId: '', artist: 'Artist', onServer: true},
+      files: [{name: '1.flac', bytes: 1000, done: 500}], state: 'paused', received: false, addedMs: 1},
+    {serverId: 'srv_1', profileId: 'prf_1', downloadId: 'dl_s2', itemId: 'song_2', quality: 'original',
+      title: {kind: 'song', title: 'Track 2', parentId: 'alb_1', parentTitle: 'Album A', groupId: '', artist: 'Artist', onServer: true},
+      files: [{name: '1.flac', bytes: 1000, done: 500}], state: 'paused', received: false, addedMs: 2},
+  ]);
+  const api = {
+    mediaUrl: (path: string) => 'http://server.test' + path,
+    async request(path: string, method = 'GET') {
+      f.server.push(`${method} ${path}`);
+      if (path === '/v1/downloads/sync') return {remove: [], fetch: [], playableForMs: 86_400_000, playableUntil: '2099-01-01T00:00:00Z'};
+      return undefined;
+    },
+  };
+  const binding = await desktopDownloads(f.invoke)({runtime: {scope} as never, api: api as never, isCurrent: () => true, signal: life.signal});
+  await settle();
+  const snap = binding.localDownloads.getSnapshot();
+  assert.equal(snap.items[0]!.state, 'paused');
+  assert.equal(snap.items[0]!.held, false, 'paused downloads must not set held=true or Resume disappears');
+  assert.equal(snap.groups?.length, 1);
+  assert.equal(snap.groups![0]!.held, false);
+  assert.equal(snap.rules?.revision, 1);
+  assert.equal(snap.folder?.displayPath, '/tmp/portico-downloads');
+
+  await binding.localDownloads.openFolder(life.signal);
+  assert.ok(f.app.some(([c]) => c === 'downloads_open_folder'));
+
+  const updated = await binding.localDownloads.setRules(1, {removeWatched: true, unmeteredOnly: false, limitBytes: 5_000_000_000}, life.signal);
+  assert.equal(updated.revision, 2);
+  assert.equal(binding.localDownloads.getSnapshot().rules?.value.removeWatched, true);
+
+  await binding.localDownloads.chooseFolder(life.signal);
+  assert.equal(binding.localDownloads.getSnapshot().folder?.displayPath, '/tmp/portico-custom');
+
+  await assert.rejects(() => binding.localDownloads.actionGroup({kind: 'songs', parentId: 'alb_1'}, 'stale-rev', 'pause', life.signal));
+  await binding.localDownloads.actionGroup({kind: 'songs', parentId: 'alb_1'}, snap.groups![0]!.revision, 'pause', life.signal);
+  assert.equal(f.app.filter(([c, a]) => c === 'downloads_change' && (a as {action: string}).action === 'pause').length, 2);
+  binding.dispose(); life.abort();
+});
+
+test('non-video downloads never route to mpv: audio plays via web audio and books open via reader/opener', async () => {
+  assert.equal(classifyDownloadMedia({title: {kind: 'movie'} as never, files: [{name: '1.mkv', bytes: 1, done: 1}]}), 'video');
+  assert.equal(classifyDownloadMedia({title: {kind: 'book'} as never, files: [{name: '1.epub', bytes: 1, done: 1}]}), 'book');
+  assert.equal(classifyDownloadMedia({title: {kind: 'audiobook'} as never, files: [{name: '1.m4b', bytes: 1, done: 1}]}), 'audio');
+  assert.equal(classifyDownloadMedia({title: {kind: 'song'} as never, files: [{name: '1.flac', bytes: 1, done: 1}]}), 'audio');
+
+  const calls: [string, Record<string, unknown> | undefined][] = [];
+  const audioEl = fakeAudio();
+  const invoke = async <T,>(command: string, args?: Record<string, unknown>) => {
+    calls.push([command, args]);
+    if (command === 'downloads_list') {
+      return {
+        playableUntilMs: Date.now() + 60_000,
+        entries: [
+          {serverId: 'srv_1', profileId: 'prf_1', downloadId: 'dl_v', itemId: 'vid_1', quality: 'original', title: {kind: 'movie', title: 'Film', onServer: true}, files: [{name: '1.mkv', bytes: 10, done: 10}], state: 'ready', received: true, addedMs: 1},
+          {serverId: 'srv_1', profileId: 'prf_1', downloadId: 'dl_a', itemId: 'aud_1', quality: 'original', title: {kind: 'audiobook', title: 'Book Audio', onServer: true}, files: [{name: '1.m4b', bytes: 10, done: 10}], state: 'ready', received: true, addedMs: 2, positionMs: 12_000},
+          {serverId: 'srv_1', profileId: 'prf_1', downloadId: 'dl_b', itemId: 'bk_1', quality: 'original', title: {kind: 'book', title: 'Novel', onServer: true}, files: [{name: '1.epub', bytes: 10, done: 10}], state: 'ready', received: true, addedMs: 3},
+        ],
+      } as T;
+    }
+    if (command === 'downloads_file') return new Uint8Array([0, 1, 2, 3]).buffer as T;
+    return undefined as T;
+  };
+  const port = offlineDownloads(invoke, 'srv_1', 'prf_1', {createAudio: () => audioEl});
+  await settle();
+  const items = port.snapshot().items;
+  assert.equal(items.length, 3);
+
+  await port.play!(items[0]!.id);
+  assert.equal(calls.filter(([c]) => c === 'downloads_play').length, 1, 'video routes to mpv');
+
+  await port.play!(items[1]!.id);
+  assert.equal(calls.filter(([c]) => c === 'downloads_play').length, 1, 'audio does NOT route to mpv');
+  assert.ok(calls.some(([c]) => c === 'downloads_file'), 'audio loads bytes for web audio playback');
+  assert.equal(audioEl.played, true);
+  assert.equal(audioEl.currentTime, 12);
+  audioEl.currentTime = 45;
+  audioEl.trigger('ended');
+  await settle();
+  assert.ok(calls.some(([c, a]) => c === 'downloads_record_play' && (a as {ended: boolean}).ended === true));
+
+  await port.play!(items[2]!.id);
+  assert.equal(calls.filter(([c]) => c === 'downloads_play').length, 1, 'book does NOT route to mpv');
+  assert.ok(calls.some(([c]) => c === 'downloads_open_file'), 'offline book opens via opener');
+
+  port.retire?.();
+});
+
+test('offline downloads lifecycle re-binds on sign-in, profile switch, external clear, and sign-out', async () => {
+  let viewer: {serverId: string; profileId: string} | null = null;
+  let changeListener: (() => void) | undefined;
+  let installedPort: ReturnType<typeof offlineDownloads> | undefined;
+  const getInstalled = () => installedPort;
+  const invoke = async <T,>(command: string) => {
+    if (command === 'downloads_list') return {entries: [], playableUntilMs: Date.now() + 60_000} as T;
+    return undefined as T;
+  };
+  const lifecycle = bindOfflineDownloadsLifecycle({
+    invoke,
+    readViewer: async () => viewer,
+    observeChanges: cb => { changeListener = cb; return () => { changeListener = undefined; }; },
+    install: port => { installedPort = port; return () => { if (installedPort === port) installedPort = undefined; }; },
+    clear: () => { const p = installedPort; installedPort = undefined; p?.retire?.(); },
+  });
+
+  // Boot signed out -> nothing installed.
+  await lifecycle.sync();
+  assert.equal(getInstalled(), undefined);
+
+  // User signs in -> installs offline downloads for profile 1.
+  viewer = {serverId: 'srv_1', profileId: 'prf_1'};
+  changeListener?.();
+  await settle();
+  const firstPort = getInstalled();
+  assert.ok(firstPort, 'installed on sign-in');
+
+  // External clearOfflineDownloads (as viewer-selection-storage does on profile switch) -> re-binds cleanly!
+  firstPort.retire?.();
+  installedPort = undefined;
+  viewer = {serverId: 'srv_1', profileId: 'prf_2'};
+  changeListener?.();
+  await settle();
+  assert.ok(getInstalled() && getInstalled() !== firstPort, 're-installed after profile switch');
+
+  // User signs out -> clears port.
+  viewer = null;
+  changeListener?.();
+  await settle();
+  assert.equal(getInstalled(), undefined, 'cleared on sign-out');
+  lifecycle.dispose();
 });
 
 test("each tile's picture fits its shape, and a title with none has none", () => {
