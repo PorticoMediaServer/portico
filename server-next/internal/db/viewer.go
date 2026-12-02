@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -113,6 +114,54 @@ func (a access) libraryVisible(library string) string {
 	// The "+" keeps this a check on rows found some other way. Without it SQLite may pick an
 	// index because the library list fits it, and give up the index that orders the list.
 	return "+" + library + " IN " + intList(a.libraries)
+}
+
+// libraryOnHomeSQL is the condition that a library is included on Home and in Home
+// recommendations (absent or true is included; only an explicit false excludes it).
+const libraryOnHomeSQL = `ifnull(json_extract(options, '$.includeOnHome'), 1) <> 0`
+
+// forHome narrows access to libraries included on Home (options.includeOnHome != false).
+// When every library is included, access is returned unchanged so query plans stay identical.
+func (a access) forHome(ctx context.Context, tx *sql.Tx) (access, error) {
+	if !a.known {
+		return a, nil
+	}
+	var excluded bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM libraries WHERE ifnull(json_extract(options, '$.includeOnHome'), 1) = 0)`).Scan(&excluded); err != nil {
+		return a, err
+	}
+	if !excluded {
+		return a, nil
+	}
+	if a.allLibraries {
+		included, err := ids(ctx, tx, `SELECT id FROM libraries WHERE `+libraryOnHomeSQL)
+		if err != nil {
+			return a, err
+		}
+		a.allLibraries = false
+		a.libraries = included
+		return a, nil
+	}
+	if len(a.libraries) == 0 {
+		return a, nil
+	}
+	included, err := ids(ctx, tx, `SELECT id FROM libraries WHERE id IN `+intList(a.libraries)+` AND `+libraryOnHomeSQL)
+	if err != nil {
+		return a, err
+	}
+	a.libraries = included
+	return a, nil
+}
+
+// libraryAllowed reports whether a library id is permitted by this access.
+func (a access) libraryAllowed(libraryID int64) bool {
+	if !a.known {
+		return false
+	}
+	if a.allLibraries {
+		return true
+	}
+	return slices.Contains(a.libraries, libraryID)
 }
 
 // visible is the one condition that says the viewer may see the items row with this alias.

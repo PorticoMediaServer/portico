@@ -127,6 +127,7 @@ const preferenceKeys:Readonly<Record<string,string>>={
  'appearance.backdrops':'appearance.showBackdrops','appearance.cardSizeExact':'appearance.cardSizePercent','appearance.notificationDot':'notifications.badges',
 };
 const libraryScalarBindings:Readonly<Record<string,SettingsBinding>>={
+ 'libraries.includeOnHome':{form:'library',key:'includeOnHome'},
  'libraries.collections':{form:'library',key:'groupCollections'},
  'libraries.allowDelete':{form:'library',key:'allowMediaDeletion'},
  'libraries.strm':{form:'library',key:'strmFiles'},

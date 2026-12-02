@@ -85,3 +85,22 @@ test('the library\'s .strm switch reads from the server and saves as its own opt
  const saved=await saveOwnerLibrarySettings(api as never,doc,{...doc.settings,strmFiles:true},'op');
  assert.equal(sent[0].options.strm,true);assert.equal(saved.settings.strmFiles,true);
 });
+
+test('the library Show on Home switch reads from the server and saves includeOnHome for any library kind',async()=>{
+ for(const kind of ['movies','shows','music'] as const){
+  const library={id:'library',name:'Archive',kind,revision:'7',metadataProvider:'local',metadataProviders:[{id:'local',available:true}],
+   options:{depth:'basic',allowDelete:false,includeOnHome:true,trash:{mode:'manual'},rescanMinutes:0},folders:[{id:'disk',path:'/media',available:true}]};
+  const doc=ownerLibraryDocument(library as never);
+  assert.equal(doc.eligibleControls.includes('libraries.includeOnHome'),true,kind);
+  assert.equal(doc.settings.includeOnHome,true,kind);
+  assert.equal(readLibrarySettingsBinding('libraries.includeOnHome',doc)?.current,true,kind);
+  const patched=patchLibrarySettingsBinding('libraries.includeOnHome',false,doc);
+  assert.equal(patched.includeOnHome,false,kind);
+  const sent:any[]=[];
+  const api={request:async<T>()=>library as T,requestRaw:async(_path:string,_method:string,options:any)=>{sent.push(options.body);
+   return {status:200,headers:{},body:{...library,revision:'8',options:{...library.options,includeOnHome:false}}};}};
+  const saved=await saveOwnerLibrarySettings(api as never,doc,patched,'op');
+  assert.equal(sent[0].options.includeOnHome,false,kind);
+  assert.equal(saved.settings.includeOnHome,false,kind);
+ }
+});

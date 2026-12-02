@@ -67,6 +67,10 @@ type LibraryOptions struct {
 	// rule 46): EpisodeThumbnailsDefault ("" is the same), EpisodeThumbnailsProvider or
 	// EpisodeThumbnailsOff.
 	EpisodeThumbnails string `json:"episodeThumbnails,omitempty"`
+	// IncludeOnHome puts this library's titles on Home and in Home recommendations: nil is on,
+	// the default. When false, the library stays accessible from its own page, Search, and
+	// Continue Watching.
+	IncludeOnHome *bool `json:"includeOnHome,omitempty"`
 }
 
 // The choices for Episode thumbnails: Provider, then made (the default); Provider only; Off.
@@ -294,7 +298,7 @@ func (d *DB) SetLibraryOptions(ctx context.Context, libraryID int64, options Lib
 	if err := options.check(); err != nil {
 		return err
 	}
-	return d.write(ctx, User, func(tx *sql.Tx) error {
+	err := d.write(ctx, User, func(tx *sql.Tx) error {
 		now := time.Now().UnixMilli()
 		res, err := tx.Exec(`UPDATE libraries SET revision = revision + 1, updated_at = ? WHERE id = ?`, now, libraryID)
 		if err != nil {
@@ -316,6 +320,10 @@ func (d *DB) SetLibraryOptions(ctx context.Context, libraryID int64, options Lib
 		}
 		return appendChange(tx, Change{At: now, Topic: TopicLibrary, Op: OpUpdated, RefID: libraryID, LibraryID: libraryID})
 	})
+	if err == nil {
+		d.moods.stale(0)
+	}
+	return err
 }
 
 func (o LibraryOptions) json() string {

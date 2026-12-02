@@ -57,6 +57,11 @@ func (d *DB) Facets(ctx context.Context, v Viewer, q ItemQuery, facet string) ([
 	if err != nil {
 		return nil, err
 	}
+	if q.homeOnly && q.Library == "" {
+		if acc, err = acc.forHome(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
 	// A facet's own filter does not narrow it: with "Drama" chosen, the genre list still
 	// shows what choosing "Comedy" instead would give.
 	// A tag that is all that says which list this is stays: a genre's own page is still that

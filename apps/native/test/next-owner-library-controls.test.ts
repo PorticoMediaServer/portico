@@ -45,6 +45,18 @@ test('movie Collections dispatches its bound setting and remains absent from a T
   const tv = await fixture('general', 'tv', {'libraries.collections': false}); assert.equal(find(tv.render(), 'libraries.collections'), undefined);
 });
 
+test('Show on Home renders on the General tab for every library kind and dispatches its bound setting', async () => {
+  for (const kind of ['movie', 'tv', 'music'] as const) {
+    const f = await fixture('general', kind, {'libraries.includeOnHome': true});
+    const row = find(f.render(), 'libraries.includeOnHome');
+    assert.ok(row, kind);
+    const control = elements(row).find(value => value.type === 'Switch')!;
+    control.props.onCheckedChange(false);
+    assert.deepEqual(f.writes, [['libraries.includeOnHome', false]], kind);
+    assert.deepEqual(f.saves, [{written: 'libraries.includeOnHome', value: false}], kind);
+  }
+});
+
 test('Metadata renders every published field and excludes the music-only controls for TV', async () => {
   const facts = {'libraries.titlesFrom': 'tmdb', 'libraries.language': 'en', 'libraries.region': 'US', 'libraries.localTags': 'prefer', 'libraries.titleSource': 'tags',
     'libraries.episodeNumbering': 'aired', 'libraries.extras': true, 'libraries.sortArticles': true, 'libraries.refreshMode': 'replace_unlocked', 'libraries.lyrics': 'files', 'libraries.acoustid': true};

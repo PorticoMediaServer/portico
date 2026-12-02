@@ -88,6 +88,7 @@ func (d *DB) SaveTMDBTrending(ctx context.Context, titles []TMDBTrendingTitle, n
 
 func (d *DB) TrendingPage(ctx context.Context, v Viewer, q ItemQuery) (ItemPage, error) {
 	q.homeTrending = true
+	q.homeOnly = q.Library == ""
 	if q.Sort == "" {
 		q.Sort, q.Desc = SortOrder, false
 	}
@@ -105,29 +106,105 @@ func (d *DB) TrendingPage(ctx context.Context, v Viewer, q ItemQuery) (ItemPage,
 	if after != nil && after.Version != q.trendingVersion {
 		return ItemPage{}, ErrCursorExpired
 	}
-	if q.trendingIDs, err = d.trendingIDs(ctx); err != nil || len(q.trendingIDs) == 0 {
+	if q.trendingIDs, err = d.trendingIDsFor(ctx, v, q.Library); err != nil || len(q.trendingIDs) == 0 {
 		return ItemPage{Items: []Item{}}, err
 	}
 	return d.Items(ctx, v, q)
 }
 
-// trendingIDs are this server's titles on TMDB's trending lists, in TMDB's order. The joins
-// are written in the order to read them: the few dozen trending rows first, each looked up by
-// its id. Left to choose, SQLite read every TMDB id of the library for each Home (84 ms at
-// 400,000 items with an empty list; 110 ms with forty titles in it).
-func (d *DB) trendingIDs(ctx context.Context) ([]int64, error) {
+// trendingIDsFor reads this server's titles on TMDB's trending lists in TMDB's order,
+// filtered to what the viewer may see and (for cross-library Home) deduplicated by
+// canonical identity so multi-library copies appear once. The joins are written in the
+// order to read them: the few dozen trending rows first, each looked up by its id. Left
+// to choose, SQLite read every TMDB id of the library for each Home (84 ms at 400,000
+// items with an empty list; 110 ms with forty titles in it).
+func (d *DB) trendingIDsFor(ctx context.Context, v Viewer, library string) ([]int64, error) {
 	tx, err := d.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	return ids(ctx, tx, trendingIDsSQL)
+	raw, err := ids(ctx, tx, trendingIDsSQL)
+	if err != nil || len(raw) == 0 {
+		return nil, err
+	}
+	acc, err := loadAccess(ctx, tx, v)
+	if err != nil {
+		return nil, err
+	}
+	if library == "" {
+		if acc, err = acc.forHome(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
+	within := ""
+	if library != "" {
+		libraries, err := librariesInScope(ctx, tx, acc, library)
+		if err != nil {
+			return nil, err
+		}
+		within = " AND i.library_id IN " + intList(libraries)
+	}
+	type vis struct {
+		id     int64
+		hidden bool
+	}
+	visRows, err := queryAll(ctx, tx, `SELECT i.id, ifnull(s.hidden, 0) <> 0 FROM items i
+		LEFT JOIN user_item_state s ON s.profile_id = @viewer_profile AND s.item_id = i.id
+		WHERE i.id IN `+intList(raw)+` AND `+acc.visible("i")+within,
+		v.args(), func(r *vis) []any { return []any{&r.id, &r.hidden} })
+	if err != nil || len(visRows) == 0 {
+		return nil, err
+	}
+	visMap := make(map[int64]bool, len(visRows))
+	hiddenMap := make(map[int64]bool)
+	visIDs := make([]int64, len(visRows))
+	for n, r := range visRows {
+		visMap[r.id] = true
+		if r.hidden {
+			hiddenMap[r.id] = true
+		}
+		visIDs[n] = r.id
+	}
+	if library != "" {
+		out := make([]int64, 0, len(visRows))
+		seenID := map[int64]bool{}
+		for _, id := range raw {
+			if visMap[id] && !hiddenMap[id] && !seenID[id] {
+				seenID[id] = true
+				out = append(out, id)
+			}
+		}
+		return out, nil
+	}
+	cids, err := loadCanonicalIdentitiesByID(ctx, tx, visIDs)
+	if err != nil {
+		return nil, err
+	}
+	excluded := newCanonicalSet()
+	for id := range hiddenMap {
+		excluded.add(cids[id])
+	}
+	seen := newCanonicalSet()
+	out := make([]int64, 0, len(visRows))
+	for _, id := range raw {
+		if !visMap[id] || hiddenMap[id] {
+			continue
+		}
+		cid := cids[id]
+		if excluded.seen(cid) || !seen.addIfNew(cid) {
+			continue
+		}
+		out = append(out, id)
+	}
+	return out, nil
 }
 
 const trendingIDsSQL = `SELECT matched.id FROM tmdb_trending trending
 	CROSS JOIN item_external_ids x ON x.provider='tmdb' AND x.external_id=trending.external_id
 	CROSS JOIN items matched ON matched.id=x.item_id AND matched.kind=trending.kind
-	CROSS JOIN libraries l ON l.id=matched.library_id AND ` + tmdbLibrary + ` ORDER BY trending.position`
+	CROSS JOIN libraries l ON l.id=matched.library_id AND ` + tmdbLibrary + `
+	ORDER BY trending.position, matched.available DESC, ifnull(matched.best_width, 0) DESC, l.position, matched.id`
 
 func (q ItemQuery) trendingSource(w *query) {
 	w.tagTotal, w.plainKinds, w.plainLibrary, w.whole = "", "", 0, false
