@@ -17,13 +17,14 @@ type Manager struct {
 	scanner *Scanner
 	jobs    *jobs.Runner
 
-	mu      sync.Mutex
-	stats   map[string]Stats // by library, for the scan running or last run since the server started
-	watcher *watcher         // set while Run is going, where folders can be watched
-	changed chan string      // libraries with a change to look at, while Run is going
-	watched map[string]bool  // the libraries whose every folder is watched
-	running bool             // Run is going: what is watched is known
-	pending map[string]bool  // library scans not covered by the active job; true follows schedules
+	mu         sync.Mutex
+	stats      map[string]Stats             // by library, for the scan running or last run since the server started
+	watcher    *watcher                     // set while Run is going, where folders can be watched
+	changed    chan string                  // libraries with a change to look at, while Run is going
+	watched    map[string]bool              // the libraries whose every folder is watched
+	watchRoots map[string]map[string]string // library -> root path -> folderID (dev:ino) at watch time
+	running    bool                         // Run is going: what is watched is known
+	pending    map[string]bool              // library scans not covered by the active job; true follows schedules
 
 	// AfterScan, when set, is called with a library's public id after a scan of it ends
 	// without error: what the scan found is then looked up.
@@ -45,7 +46,7 @@ const library = "library"
 // (Scan now, Scan all files); removing a library is started only by its own route, which
 // asks for the library's name first.
 func NewManager(runner *jobs.Runner, scanner *Scanner) *Manager {
-	m := &Manager{scanner: scanner, jobs: runner, stats: map[string]Stats{}, watched: map[string]bool{}, pending: map[string]bool{}}
+	m := &Manager{scanner: scanner, jobs: runner, stats: map[string]Stats{}, watched: map[string]bool{}, watchRoots: map[string]map[string]string{}, pending: map[string]bool{}}
 	exists := func(ctx context.Context, req jobs.Request) error {
 		_, err := m.library(ctx, req.Target.Library)
 		return err

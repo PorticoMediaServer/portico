@@ -27,11 +27,12 @@ const Every = 500 * time.Millisecond
 
 // Client shares a login and request allowance across libraries. A changed key gets a new client.
 type Client struct {
-	key, origin string
-	http        *fetch.Client
-	mu          sync.Mutex
-	token       string
-	expires     time.Time
+	key, origin  string
+	http         *fetch.Client
+	mu           sync.Mutex
+	token        string
+	expires      time.Time
+	artworkTypes map[int]string
 }
 
 func New(key, origin string, every time.Duration) *Client {
@@ -174,10 +175,8 @@ func (c *Client) Search(ctx context.Context, q metadata.Query) ([]metadata.Candi
 		if strings.TrimSpace(q.Title) == "" {
 			return nil, nil
 		}
+		// Omit exact year so Choose() can accept ±1 year matches just like TMDB.
 		params.Set("query", q.Title)
-		if q.Year > 0 {
-			params.Set("year", strconv.Itoa(q.Year))
-		}
 	}
 	var found []struct {
 		TVDBID                     string `json:"tvdb_id"`
@@ -356,25 +355,9 @@ func (c *Client) Details(ctx context.Context, ref metadata.Ref, locale metadata.
 		r.Pictures = append(r.Pictures, metadata.Picture{Role: "poster", URL: image})
 	}
 	if len(w.Artworks) > 0 {
-		var types []struct {
-			ID   int
-			Name string
-		}
-		if _, err := c.get(ctx, "/artwork/types", &types); err != nil {
+		byType, err := c.artworkTypeMap(ctx)
+		if err != nil {
 			return metadata.Record{}, err
-		}
-		if len(types) > 128 {
-			return metadata.Record{}, metadata.StatusError{Provider: "tvdb", Status: 502}
-		}
-		byType := map[int]string{}
-		for _, v := range types {
-			name := strings.ToLower(v.Name)
-			for word, role := range map[string]string{"poster": "poster", "background": "backdrop", "logo": "logo", "banner": "banner"} {
-				if strings.Contains(name, word) {
-					byType[v.ID] = role
-					break
-				}
-			}
 		}
 		counts := map[string]int{}
 		for _, v := range w.Artworks {
@@ -389,6 +372,45 @@ func (c *Client) Details(ctx context.Context, ref metadata.Ref, locale metadata.
 		r.Groups = append(r.Groups, v.Number)
 	}
 	return r, nil
+}
+
+// artworkTypeMap returns TVDB's artwork type id -> role map, cached once per client.
+func (c *Client) artworkTypeMap(ctx context.Context) (map[int]string, error) {
+	c.mu.Lock()
+	cached := c.artworkTypes
+	c.mu.Unlock()
+	if cached != nil {
+		return cached, nil
+	}
+	var types []struct {
+		ID   int
+		Name string
+	}
+	if _, err := c.get(ctx, "/artwork/types", &types); err != nil {
+		return nil, err
+	}
+	if len(types) > 128 {
+		return nil, metadata.StatusError{Provider: "tvdb", Status: 502}
+	}
+	byType := map[int]string{}
+	for _, v := range types {
+		name := strings.ToLower(v.Name)
+		for _, spec := range []struct{ word, role string }{
+			{"poster", "poster"}, {"background", "backdrop"}, {"logo", "logo"}, {"banner", "banner"},
+		} {
+			if strings.Contains(name, spec.word) {
+				byType[v.ID] = spec.role
+				break
+			}
+		}
+	}
+	c.mu.Lock()
+	if c.artworkTypes == nil {
+		c.artworkTypes = byType
+	}
+	cached = c.artworkTypes
+	c.mu.Unlock()
+	return cached, nil
 }
 
 // Children returns the requested season (all episodes for absolute numbering), with a hard

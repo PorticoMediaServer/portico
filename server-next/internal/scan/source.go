@@ -82,8 +82,13 @@ func (l Local) List(ctx context.Context, rel string) ([]Entry, error) {
 			info, err = os.Stat(filepath.Join(dir, e.Name()))
 		}
 		if err != nil {
-			// Gone between the listing and the look, or a link to nowhere: not there.
-			continue
+			// Gone between the listing and the look, or a broken/looping link: not there.
+			// Anything else (EIO, ESTALE, ENOTCONN, EHOSTDOWN) fails the listing so nothing
+			// is marked missing from a partial view of a failing mount.
+			if errors.Is(err, fs.ErrNotExist) || isSymlinkLoop(err) {
+				continue
+			}
+			return nil, err
 		}
 		if !info.IsDir() && !info.Mode().IsRegular() {
 			continue
@@ -104,6 +109,15 @@ func (l Local) FolderID(rel string) string {
 		return ""
 	}
 	return folderID(info)
+}
+
+// ModTime returns the folder's modification time in nanoseconds, or 0 if it cannot be read.
+func (l Local) ModTime(rel string) int64 {
+	info, err := os.Stat(l.LocalPath(rel))
+	if err != nil {
+		return 0
+	}
+	return info.ModTime().UnixNano()
 }
 
 func (l Local) Exists(ctx context.Context, rel string) (bool, error) {

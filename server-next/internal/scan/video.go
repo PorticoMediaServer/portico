@@ -5,6 +5,7 @@ import (
 	"path"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -12,6 +13,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
+	"github.com/PorticoMediaServer/portico/server-next/internal/localmetadata"
 	"github.com/PorticoMediaServer/portico/server-next/internal/naming"
 )
 
@@ -114,7 +116,21 @@ func (v *version) touched() bool {
 
 // order puts a split film's parts in the order they play.
 func (v *version) order() {
-	sort.SliceStable(v.parts, func(a, b int) bool { return v.numbers[a] < v.numbers[b] })
+	if len(v.parts) < 2 {
+		return
+	}
+	type numbered struct {
+		file   *found
+		number int
+	}
+	paired := make([]numbered, len(v.parts))
+	for i := range v.parts {
+		paired[i] = numbered{v.parts[i], v.numbers[i]}
+	}
+	sort.SliceStable(paired, func(a, b int) bool { return paired[a].number < paired[b].number })
+	for i, p := range paired {
+		v.parts[i], v.numbers[i] = p.file, p.number
+	}
 }
 
 func (v *version) files() []*found { return append(append([]*found(nil), v.parts...), v.side...) }
@@ -227,9 +243,11 @@ func (r *run) filmUnits(f *folder) []unit {
 			continue
 		}
 		u := r.filmUnit(v)
-		if item := &u.items[0]; item.Kind == db.KindMovie {
-			item.RereadLocal = reread
-			item.Images = r.pictures(f.files, stem(v.parts[0].entry.Name), db.ImagePoster, alone, reread)
+		for i := range u.items {
+			if item := &u.items[i]; item.Kind == db.KindMovie {
+				item.RereadLocal = reread
+				item.Images = r.pictures(f.files, stem(v.parts[0].entry.Name), db.ImagePoster, alone, reread)
+			}
 		}
 		units = append(units, u)
 	}
@@ -250,7 +268,18 @@ func (r *run) filmUnit(v *version) unit {
 	}
 	item := db.ImportItem{Kind: db.KindMovie, Title: name, Year: year, Keys: keys, ExternalIDs: ids,
 		Versions: []db.ImportVersion{stored}}
-	describe(&item, r.nfo("movie", filmNFOs(r.readPath(lead))...), "movie")
+	nfo := r.nfo("movie", filmNFOs(r.readPath(lead))...)
+	describe(&item, nfo, "movie")
+	if nfo != nil && nfo.Collection != "" {
+		colKey := db.ItemKey{Kind: db.KeyName, Key: "collection|" + fold(nfo.Collection)}
+		col := db.ImportItem{Kind: db.KindCollection, Title: nfo.Collection,
+			Summary: localmetadata.PlainText(nfo.CollectionOverview), Keys: []db.ItemKey{colKey}}
+		if col.Summary != "" {
+			col.LocalFields = []string{db.FieldSummary}
+		}
+		item.ExtraOf, item.ExtraKind = []db.ItemKey{colKey}, db.RelationCollectionMember
+		return unit{files: v.files(), items: []db.ImportItem{col, item}}
+	}
 	return unit{files: v.files(), items: []db.ImportItem{item}}
 }
 
@@ -270,21 +299,26 @@ func (r *run) extra(file *found, stored db.ImportVersion, keys []db.ItemKey) (db
 		name, _ = title(file)
 	}
 	return db.ImportItem{Kind: db.KindExtra, Title: name, Keys: keys, Versions: []db.ImportVersion{stored},
-		ExtraOf: []db.ItemKey{db.FolderKey(r.path.ID, extras[0].Value.ParentPath)}, ExtraKind: relation}, true
+		ExtraOf: []db.ItemKey{db.FolderKey(r.path.ID, extras[0].Value.ParentPath)}, ExtraKind: relation,
+		ExtraSubtype: extras[0].Value.Kind}, true
 }
 
 // episode is where the names put a file in a show.
 type episode struct {
-	show    string
-	year    int
-	season  int
-	numbers []int
-	date    string
-	placed  bool
+	show      string
+	year      int
+	season    int
+	numbers   []int
+	date      string
+	decimal   string // e.g. "12.5" for recap/half episodes, stored under Specials without colliding with 12
+	decSeason int    // season a decimal episode belongs after (for DisplaySeason)
+	absolute  bool   // numbered by absolute episode number (anime)
+	placed    bool
 }
 
-// readEpisode places a file by season and episode number, by air date, or by a lone number
-// for a show without seasons. A file that cannot be placed is still a title.
+// readEpisode places a file by season and episode number, by air date, by a decimal recap
+// number, or by a lone absolute number for a show without seasons. A file that cannot be
+// placed is still a title.
 func readEpisode(file *found) episode {
 	r := file.reading
 	ep := episode{season: -1}
@@ -301,8 +335,16 @@ func readEpisode(file *found) episode {
 		ep.season, ep.numbers = date.Year(), []int{date.YearDay()}
 	case len(r.Episodes) > 0 && len(r.Seasons) > 0:
 		ep.season, ep.numbers = r.Seasons[0].Value, r.Episodes[0].Value
+	case len(r.DecimalEpisodes) > 0:
+		ep.decimal = r.DecimalEpisodes[0].Value
+		ep.season, ep.decSeason = 0, 1
+		if len(r.Seasons) > 0 {
+			ep.decSeason = r.Seasons[0].Value
+		}
+		ep.placed = true
+		return ep
 	case len(r.AbsoluteNumbers) > 0:
-		ep.season, ep.numbers = 1, []int{r.AbsoluteNumbers[0].Value}
+		ep.season, ep.numbers, ep.absolute = 1, []int{r.AbsoluteNumbers[0].Value}, true
 	default:
 		return ep
 	}
@@ -336,14 +378,14 @@ func (r *run) showUnits(f *folder) []unit {
 	versions := r.versions(f, func(file *found) (string, bool) {
 		ep := readEpisode(file)
 		episodes[file] = ep
-		return fmt.Sprintf("%s|%d|%d|%v|%s", fold(ep.show), ep.year, ep.season, ep.numbers, first(file.reading.Editions)), true
+		return fmt.Sprintf("%s|%d|%d|%v|%s|%s", fold(ep.show), ep.year, ep.season, ep.numbers, ep.decimal, first(file.reading.Editions)), true
 	})
 	var units []unit
 	for _, v := range versions {
 		lead := v.parts[0]
 		ep := episodes[lead]
 		// An episode whose own NFO file or picture changed is read again.
-		reread := !v.touched() && ep.placed && len(ep.numbers) == 1 && f.sidecarChanged(stem(lead.entry.Name), false)
+		reread := !v.touched() && ep.placed && f.sidecarChanged(stem(lead.entry.Name), false)
 		if !v.touched() && !reread {
 			continue
 		}
@@ -379,6 +421,12 @@ func (r *run) episodeItems(f *folder, v *version, ep episode) []db.ImportItem {
 		showKeys = append(showKeys, db.FolderKey(r.path.ID, folder))
 	}
 	show := db.ImportItem{Kind: db.KindShow, Title: ep.show, Year: ep.year, Keys: showKeys, ExternalIDs: ids}
+	if ep.absolute {
+		show.AutoOrder = "absolute"
+	}
+	if ed, ok := lead.reading.ShowFolderEdition(); ok {
+		show.Edition = ed.Value
+	}
 	var local showLocal
 	if folder := showFolder(lead.rel); folder != "" {
 		describe(&show, r.nfo("show", path.Join(folder, "tvshow.nfo")), "show")
@@ -409,6 +457,23 @@ func (r *run) episodeItems(f *folder, v *version, ep episode) []db.ImportItem {
 		season.Images = append(season.Images, r.pictures(f.files, "", 0, true, false)...)
 	}
 	items := []db.ImportItem{show, season}
+	if ep.decimal != "" {
+		stored, keys := r.stored(v, false, 0)
+		name := "Episode " + ep.decimal
+		if titles := lead.reading.EpisodeTitles; len(titles) > 0 {
+			name = titles[0].Value
+		}
+		item := db.ImportItem{Kind: db.KindEpisode, Title: name, ParentIndex: &ep.season,
+			ParentRow: 2, ChildKey: "e" + ep.decimal, Keys: keys, Versions: []db.ImportVersion{stored}}
+		if baseStr, _, ok := strings.Cut(ep.decimal, "."); ok {
+			if base, err := strconv.Atoi(baseStr); err == nil {
+				ds, de := ep.decSeason, base+1
+				item.DisplaySeason, item.DisplayEpisode = &ds, &de
+			}
+		}
+		r.episodeLocal(f, lead, &item, ep.season, 0, 0, false, false)
+		return append(items, item)
+	}
 	for n, number := range ep.numbers {
 		place := 0
 		if len(ep.numbers) > 1 {
@@ -433,27 +498,41 @@ func (r *run) episodeItems(f *folder, v *version, ep episode) []db.ImportItem {
 		}
 		item := db.ImportItem{Kind: db.KindEpisode, Title: name, IndexNumber: &number, ParentIndex: &ep.season,
 			ReleaseDate: ep.date, ParentRow: 2, ChildKey: childKey, Keys: keys, Versions: []db.ImportVersion{stored}}
-		if len(ep.numbers) == 1 {
-			r.episodeLocal(f, lead, &item, false)
-		}
+		r.episodeLocal(f, lead, &item, ep.season, number, n, len(ep.numbers) > 1, false)
 		items = append(items, item)
 	}
 	return items
 }
 
-// episodeLocal gives an episode what is beside its file: an NFO file of the same name, and
-// a picture ("<name>-thumb.jpg" or "<name>.jpg").
-func (r *run) episodeLocal(f *folder, lead *found, item *db.ImportItem, changedOnly bool) {
-	describe(item, r.nfo("episode", strings.TrimSuffix(lead.rel, path.Ext(lead.rel))+".nfo"), "episode")
+// episodeLocal gives an episode what is beside its file: an NFO file of the same name
+// (supporting multi-episode <episodedetails> records), and a picture ("<name>-thumb.jpg" or "<name>.jpg").
+func (r *run) episodeLocal(f *folder, lead *found, item *db.ImportItem, season, episode, index int, multi, changedOnly bool) {
+	nfoPath := strings.TrimSuffix(lead.rel, path.Ext(lead.rel)) + ".nfo"
+	describe(item, r.episodeNFO(nfoPath, season, episode, index, multi), "episode")
 	item.Images = r.pictures(f.files, stem(lead.entry.Name), db.ImageThumb, false, changedOnly)
 }
 
-// episodeReread is an episode already stored, found by its file, with what is beside it now.
+// episodeReread is one or more episodes already stored, found by their file, with what is beside it now.
 func (r *run) episodeReread(f *folder, v *version, ep episode) []db.ImportItem {
-	_, keys := r.stored(v, false, 0)
-	item := db.ImportItem{Kind: db.KindEpisode, Keys: keys, RereadLocal: true}
-	r.episodeLocal(f, v.parts[0], &item, true)
-	return []db.ImportItem{item}
+	if ep.decimal != "" {
+		_, keys := r.stored(v, false, 0)
+		item := db.ImportItem{Kind: db.KindEpisode, Keys: keys, RereadLocal: true}
+		r.episodeLocal(f, v.parts[0], &item, ep.season, 0, 0, false, true)
+		return []db.ImportItem{item}
+	}
+	multi := len(ep.numbers) > 1
+	items := make([]db.ImportItem, 0, len(ep.numbers))
+	for n, number := range ep.numbers {
+		place := 0
+		if multi {
+			place = n + 1
+		}
+		_, keys := r.stored(v, multi, place)
+		item := db.ImportItem{Kind: db.KindEpisode, Keys: keys, RereadLocal: true}
+		r.episodeLocal(f, v.parts[0], &item, ep.season, number, n, multi, true)
+		items = append(items, item)
+	}
+	return items
 }
 
 // airedAt finds a time beside a date in a file's name, as a recording is named ("World

@@ -21,9 +21,11 @@ var (
 		".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".ts", ".m2ts", ".mts", ".vob", ".mpg", ".mpeg", ".iso")
 	audioExt = set(".mp3", ".m4a", ".m4b", ".flac", ".ogg", ".opus", ".wav", ".aac", ".aiff", ".aif", ".oga", ".mka", ".wma", ".ape",
 		".wv", ".tta", ".caf", ".w64", ".dsf", ".dff", ".mpc")
-	bookExt     = set(".epub", ".pdf", ".mobi", ".azw3")
-	comicExt    = set(".cbz", ".cbr", ".cb7", ".pdf")
-	subtitleExt = set(".srt", ".vtt", ".ass", ".ssa", ".sub", ".sup", ".idx", ".smi", ".sami", ".ttml", ".dfxp")
+	bookExt             = set(".epub", ".pdf", ".mobi", ".azw3")
+	comicExt            = set(".cbz", ".cbr", ".cb7", ".pdf")
+	unsupportedBookExt  = set(".fb2", ".djvu", ".cbt", ".kfx")
+	unsupportedComicExt = set(".cbt", ".djvu")
+	subtitleExt         = set(".srt", ".vtt", ".ass", ".ssa", ".sub", ".sup", ".idx", ".smi", ".sami", ".ttml", ".dfxp")
 	imageExt    = set(".jpg", ".jpeg", ".png", ".webp", ".tbn")
 )
 
@@ -82,6 +84,19 @@ func role(libraryKind, name string) db.FileRole {
 		return db.FileMedia
 	}
 	return 0
+}
+
+// unsupportedReadingFormat reports whether a file uses a known ebook or comic container that
+// Portico does not support yet, so scans record it as ProblemUnsupported rather than dropping it.
+func unsupportedReadingFormat(libraryKind, name string) bool {
+	ext := strings.ToLower(path.Ext(name))
+	switch libraryKind {
+	case db.LibraryBooks:
+		return unsupportedBookExt[ext]
+	case db.LibraryComics:
+		return unsupportedComicExt[ext]
+	}
+	return false
 }
 
 // stem is a file's name without its extension, in lower case, for pairing sidecars with media.

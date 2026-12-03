@@ -92,6 +92,10 @@ func (s *Service) Refresh(ctx context.Context, itemID string) (bool, error) {
 // priority. A title the provider fails on is passed over and waits before it is due again (see
 // failures); a provider that is down stops the run, and the titles not reached stay due.
 func (s *Service) RefreshLibrary(ctx context.Context, libraryID int64, now time.Time, limit int) (int, error) {
+	return s.refreshLibrary(ctx, libraryID, now, limit, &failures{s: s})
+}
+
+func (s *Service) refreshLibrary(ctx context.Context, libraryID int64, now time.Time, limit int, f *failures) (int, error) {
 	src, err := s.DB.LibrarySource(ctx, libraryID)
 	if err != nil {
 		return 0, err
@@ -105,7 +109,6 @@ func (s *Service) RefreshLibrary(ctx context.Context, libraryID int64, now time.
 		return 0, err
 	}
 	locale := Locale{Language: src.Language, Region: src.Region}
-	f := &failures{s: s}
 	done := 0
 	// A title refreshed in this run falls due later and may come round again in the read: it is
 	// passed over.

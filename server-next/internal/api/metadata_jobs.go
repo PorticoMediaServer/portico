@@ -159,15 +159,15 @@ func (s *Server) metadataJobs() {
 }
 
 // lookUpAndRefresh is the after-scan run for a library: its new titles are looked up, then the
-// titles due at now are refreshed. A lookup that stops, because the provider is down or
-// refusing, does not keep the library's titles from being refreshed.
+// titles due at now are refreshed, sharing outage state so a hard provider outage during lookup
+// skips redundant refresh calls while isolated lookup errors still allow due titles to refresh.
 func (s *Server) lookUpAndRefresh(ctx context.Context, libraryID int64, now time.Time) error {
-	stats, lookup := s.metadata.MatchLibrary(ctx, libraryID)
+	stats, lookup, refresh := s.metadata.LookUpAndRefresh(ctx, libraryID, now, afterScanRefreshes)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if _, err := s.metadata.RefreshLibrary(ctx, libraryID, now, afterScanRefreshes); err != nil {
-		return providerSentence(err)
+	if refresh != nil {
+		return providerSentence(refresh)
 	}
 	return matched(stats, lookup)
 }

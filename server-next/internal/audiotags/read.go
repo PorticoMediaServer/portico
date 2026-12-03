@@ -104,6 +104,9 @@ func Read(r io.ReaderAt, size int64) Tags {
 		if v[125] == 0 && v[126] > 0 && len(p.out.Values["track"]) == 0 {
 			p.add("track", strconv.Itoa(int(v[126])))
 		}
+		if int(v[127]) < len(id3Genres) && len(p.out.Values["genre"]) == 0 {
+			p.add("genre", id3Genres[v[127]])
+		}
 	}
 	return p.out
 }
@@ -199,6 +202,16 @@ func (p *reader) add(k, v string) {
 		}
 		return
 	}
+	if k == "genre" {
+		for _, g := range parseGenres(v) {
+			p.addValue(k, g, limit)
+		}
+		return
+	}
+	p.addValue(k, v, limit)
+}
+
+func (p *reader) addValue(k, v string, limit int) {
 	if len(p.out.Values) >= maxValues || len(p.out.Values[k]) >= 64 || len(v) == 0 || len(v) > limit || !utf8.ValidString(v) || strings.IndexFunc(v,
 		func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) >= 0 {
 		if len(v) > 0 {

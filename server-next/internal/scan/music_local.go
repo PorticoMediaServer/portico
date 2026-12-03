@@ -18,13 +18,14 @@ var albumNFOKeys = []string{"album", "album_artist", "album_artists", "year", "d
 	"musicbrainz_albumid", "musicbrainz_releasegroupid"}
 
 // albumLocal is what an album's folder says about the album besides its files' tags: its
-// album.nfo. The cover is the scanner's own (cover).
+// album.nfo and, for a multi-disc album whose songs sit in disc subfolders, its cover art.
 type albumLocal struct {
-	nfo details
+	nfo   details
+	cover []db.ImportImage
 }
 
-// albumLocal reads an album's album.nfo once a scan. files is
-// the folder's listing when the scan is in that folder now; otherwise the folder is listed.
+// albumLocal reads an album's album.nfo (and cover art when listed from outside) once a scan.
+// files is the folder's listing when the scan is in that folder now; otherwise the folder is listed.
 func (r *run) albumLocal(folder string, files []*found) albumLocal {
 	if cached, ok := r.albums[folder]; ok {
 		return cached
@@ -34,7 +35,8 @@ func (r *run) albumLocal(folder string, files []*found) albumLocal {
 	if folder == "" || r.lib.Options.Depth == db.DepthFiles {
 		return local
 	}
-	if files == nil {
+	listed := files == nil
+	if listed {
 		entries, _ := r.src.List(r.ctx, folder)
 		for _, e := range entries {
 			if !e.Dir {
@@ -60,6 +62,9 @@ func (r *run) albumLocal(folder string, files []*found) albumLocal {
 				}
 			}
 		}
+	}
+	if listed && r.s.Pictures != nil {
+		local.cover = r.pictures(files, "", 0, true, false)
 	}
 	return local
 }

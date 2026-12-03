@@ -24,7 +24,7 @@ func Choose(q Query, candidates []Candidate) (int, string) {
 		return -1, ReasonNoResults
 	}
 	want := foldTitle(q.Title)
-	best, bestScore, tied := -1, 0, false
+	best, bestScore, bestPop, tied := -1, 0, 0.0, false
 	for i, c := range candidates {
 		if c.Exact {
 			return i, ""
@@ -46,9 +46,14 @@ func Choose(q Query, candidates []Candidate) (int, string) {
 		score := name*10 + year
 		switch {
 		case score > bestScore:
-			best, bestScore, tied = i, score, false
+			best, bestScore, bestPop, tied = i, score, c.Popularity, false
 		case score == bestScore:
-			tied = true
+			switch {
+			case q.Year != 0 && c.Popularity > bestPop:
+				best, bestPop, tied = i, c.Popularity, false
+			case q.Year == 0 || c.Popularity == bestPop:
+				tied = true
+			}
 		}
 	}
 	switch {

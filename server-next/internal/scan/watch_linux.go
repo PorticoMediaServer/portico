@@ -36,6 +36,23 @@ func newWatcher() *watcher {
 
 func (w *watcher) close() { unix.Close(w.fd) }
 
+// remove drops every watch belonging to a library, e.g. when a mountpoint becomes a network
+// share or a new drive mounts over it.
+func (w *watcher) remove(library string) {
+	w.mu.Lock()
+	var wds []int32
+	for wd, lib := range w.libraries {
+		if lib == library {
+			wds = append(wds, wd)
+			delete(w.libraries, wd)
+		}
+	}
+	w.mu.Unlock()
+	for _, wd := range wds {
+		_, _ = unix.InotifyRmWatch(w.fd, uint32(wd))
+	}
+}
+
 // add watches one folder for a library. ok is false when the folder cannot be watched: most
 // often the kernel's limit on watches is reached. A folder that is gone is not a failure.
 // fresh says the folder was not watched before, so changes in it until now went unheard.

@@ -49,6 +49,7 @@ type Reading struct {
 	// EpisodeTitles is an episode's own name, from the words after its numbers.
 	EpisodeTitles   []Evidence[string]
 	AbsoluteNumbers []Evidence[int]
+	DecimalEpisodes []Evidence[string]
 	AirDates        []Evidence[string]
 	Parts           []Evidence[int]
 	Editions        []Evidence[string]
@@ -137,7 +138,21 @@ var technicalToken = regexp.MustCompile(`(?i)(?:^|[ ._\[(-])(?:[0-9]{3,4}[pi]|[2
 var hashToken = regexp.MustCompile(`(?i)\[[a-f0-9]{8,64}\]`)
 var bracketYear = regexp.MustCompile(`[\[(]((?:18|19|20)[0-9]{2})(?:-[0-9]{4})?[\])]`)
 var bareYear = regexp.MustCompile(`((?:18|19|20)[0-9]{2})`)
-var partToken = regexp.MustCompile(`(?i)(?:^|[ ._-])(?:pt|part|cd|disc|disk|dvd)[ ._-]*([0-9]{1,3})$`)
+var partToken = regexp.MustCompile(`(?i)(?:^|[ ._-])(?:pt|part|cd|disc|disk|dvd)[ ._-]*([0-9]{1,3}|[a-h])$`)
+
+func parsePartNumber(s string) int {
+	if len(s) == 1 {
+		c := s[0]
+		if c >= 'a' && c <= 'h' {
+			return int(c-'a') + 1
+		}
+		if c >= 'A' && c <= 'H' {
+			return int(c-'A') + 1
+		}
+	}
+	n, _ := strconv.Atoi(s)
+	return n
+}
 var genericName = regexp.MustCompile(`(?i)^(?:movie|film|video|title|untitled|file|main[ ._-]?feature|vts[ ._0-9]+|[0-9]+|[a-f0-9]{8,64})$`)
 var seasonToken = regexp.MustCompile(`(?i)^(?:season|series|saison|staffel|temporada|s)[ ._-]*([0-9]{1,4})(?:[ ._-]*\([0-9]{4}\))?$`)
 var discToken = regexp.MustCompile(`(?i)^(?:disc|disk|cd|vol|volume|part|act|digital[ ._-]+media)[ ._-]*([0-9]{1,3})(?:[ ._()-]+.*)?$`)
@@ -295,15 +310,23 @@ func readComponent(r *Reading, input, raw string, src Source, p string, strength
 	}
 	editions(raw, titleEditionToken)
 	hasPart := false
-	partInput := raw
-	if loc := releaseTokenIndex(partInput); loc != nil {
-		partInput = strings.TrimRight(partInput[:loc[0]], " ._-")
-	}
-	if m := partToken.FindStringSubmatch(partInput); m != nil && isPartSuffix(partInput) {
-		n, _ := strconv.Atoi(m[1])
-		if n > 0 {
+	tryPart := func(candidate string) bool {
+		m := partToken.FindStringSubmatch(candidate)
+		if m == nil || !isPartSuffix(candidate) {
+			return false
+		}
+		if n := parsePartNumber(m[1]); n > 0 {
 			hasPart = true
 			r.Parts = append(r.Parts, ev(n, src, p, .9))
+			return true
+		}
+		return false
+	}
+	// Match part suffix on the full component first so "Film (2003) - 1080p - Part 1"
+	// stacks cleanly; fall back to before the first release token for "Film - Part 1 - 1080p".
+	if !tryPart(raw) {
+		if loc := releaseTokenIndex(raw); loc != nil {
+			tryPart(strings.TrimRight(raw[:loc[0]], " ._-"))
 		}
 	}
 	s := idToken.ReplaceAllString(input, " ")
@@ -401,14 +424,24 @@ func readComponent(r *Reading, input, raw string, src Source, p string, strength
 	if cut >= 0 {
 		s = s[:cut]
 	}
+	versionTail := func(tail string) string {
+		if hasPart {
+			tail = partToken.ReplaceAllString(tail, "")
+		}
+		return clean(tail)
+	}
 	if loc := releaseTokenIndex(s); loc != nil && !ownWords {
 		if src == FileName {
-			r.Versions = append(r.Versions, ev(clean(s[loc[0]:]), src, p, .85))
+			if v := versionTail(s[loc[0]:]); v != "" {
+				r.Versions = append(r.Versions, ev(v, src, p, .85))
+			}
 		}
 		s = s[:loc[0]]
 	} else if src == FileName && cut >= 0 && !ownWords {
 		if loc := releaseTokenIndex(input); loc != nil {
-			r.Versions = append(r.Versions, ev(clean(input[loc[0]:]), src, p, .85))
+			if v := versionTail(input[loc[0]:]); v != "" {
+				r.Versions = append(r.Versions, ev(v, src, p, .85))
+			}
 		}
 	}
 	s = titleEditionToken.ReplaceAllString(s, " ")
@@ -504,6 +537,9 @@ func isPartSuffix(raw string) bool {
 func readVersionLabel(r *Reading, name, p string) {
 	if len(r.Versions) > 0 {
 		return
+	}
+	if len(r.Parts) > 0 {
+		name = strings.TrimRight(partToken.ReplaceAllString(name, ""), " ._-")
 	}
 	at := strings.LastIndex(name, " - ")
 	if at < 0 {

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/contentrating"
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
@@ -158,6 +160,27 @@ type MatchStats struct {
 // down: the run stops (ErrProviderDown) and the titles it failed on or did not reach are as they
 // were, so the next run asks about them again.
 func (s *Service) MatchLibrary(ctx context.Context, libraryID int64) (MatchStats, error) {
+	return s.matchLibrary(ctx, libraryID, &failures{s: s})
+}
+
+// LookUpAndRefresh runs MatchLibrary then RefreshLibrary while sharing provider outage state
+// across both passes. If lookup trips the consecutive-outage breaker, refresh is skipped so a
+// down provider is not hammered twice; otherwise refresh inherits any trailing outage streak.
+func (s *Service) LookUpAndRefresh(ctx context.Context, libraryID int64, now time.Time, limit int) (MatchStats, error, error) {
+	mf := &failures{s: s}
+	stats, lookup := s.matchLibrary(ctx, libraryID, mf)
+	if ctx.Err() != nil {
+		return stats, ctx.Err(), nil
+	}
+	if mf.tripped() {
+		return stats, lookup, nil
+	}
+	rf := &failures{s: s, inARow: mf.inARow}
+	_, refresh := s.refreshLibrary(ctx, libraryID, now, limit, rf)
+	return stats, lookup, refresh
+}
+
+func (s *Service) matchLibrary(ctx context.Context, libraryID int64, f *failures) (MatchStats, error) {
 	var stats MatchStats
 	src, err := s.DB.LibrarySource(ctx, libraryID)
 	if err != nil {
@@ -172,7 +195,6 @@ func (s *Service) MatchLibrary(ctx context.Context, libraryID int64) (MatchStats
 		kinds = append(kinds, kind)
 	}
 	locale := Locale{Language: src.Language, Region: src.Region}
-	f := &failures{s: s}
 	artists := map[int64]bool{} // the artists given details in this run
 	after := int64(0)
 	for {
@@ -207,6 +229,15 @@ func (s *Service) MatchLibrary(ctx context.Context, libraryID int64) (MatchStats
 	}
 }
 
+// albumCreator omits the scanner's placeholder artist name so MusicBrainz queries are not
+// poisoned by a literal "Unknown Artist" artist filter.
+func albumCreator(parentTitle string) string {
+	if strings.EqualFold(strings.TrimSpace(parentTitle), "Unknown Artist") {
+		return ""
+	}
+	return parentTitle
+}
+
 func (s *Service) match(ctx context.Context, p Provider, locale Locale, libraryKind string, item db.MatchItem, artists map[int64]bool) (bool, error) {
 	locale = locale.For(item.Language)
 	title, year, err := s.searchName(ctx, libraryKind, item)
@@ -215,7 +246,7 @@ func (s *Service) match(ctx context.Context, p Provider, locale Locale, libraryK
 	}
 	q := Query{Kind: providerKinds[item.Kind], Title: title, Year: year, Locale: locale, IncludeAdult: s.setting().IncludeAdult}
 	if item.Kind == db.KindAlbum {
-		q.Creator, q.Layout = item.ParentTitle, item.Layout
+		q.Creator, q.Layout = albumCreator(item.ParentTitle), item.Layout
 	}
 	ref := Ref{Provider: p.Name(), Kind: q.Kind}
 	for _, id := range item.ExternalIDs {
@@ -570,6 +601,9 @@ func (s *Service) rematchJob(ctx context.Context, itemID string, jobID int64) (b
 		return false, err
 	}
 	q := Query{Kind: providerKinds[t.Kind], Title: title, Year: year, Locale: locale, IncludeAdult: s.setting().IncludeAdult}
+	if t.Kind == db.KindAlbum {
+		q.Creator, q.Layout = albumCreator(t.ParentTitle), t.Layout
+	}
 	ref := Ref{Provider: p.Name(), Kind: q.Kind}
 	if t.Match != db.MatchFound {
 		// The ids of a title the server has not matched are the ones its name or NFO file

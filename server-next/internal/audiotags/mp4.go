@@ -107,7 +107,9 @@ func (p *reader) item(kind string, b []byte) {
 			}
 		case "gnre":
 			if len(v) >= 2 {
-				p.add("genre", strconv.Itoa(int(binary.BigEndian.Uint16(v))-1))
+				if idx := int(binary.BigEndian.Uint16(v)) - 1; idx >= 0 {
+					p.add("genre", strconv.Itoa(idx))
+				}
 			}
 		case "covr":
 			mime := "image/jpeg"
