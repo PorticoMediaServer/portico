@@ -235,17 +235,17 @@ internal object PorticoDownloadCenter {
         (previous[n]["bytes"] as Number).toLong() == (incoming[n]["bytes"] as Number).toLong() &&
             listOf("sourceId", "sha256", "fileName").all { previous[n][it] == incoming[n][it] }
       }
-      if (!same) { previous.forEach { File(directory(id), safeFileName(it["fileName"] as? String)).delete() }; partial(id).delete(); entry["fileIndex"] = 0 }
+      if (!same) { previous.forEach { File(directory(id), safeFileName(it["fileName"] as? String)).delete() }; deletePartialWithEtag(partial(id)); entry["fileIndex"] = 0 }
       else incoming.indices.forEach { n -> for (key in listOf("actualSha256", "file")) previous[n][key]?.let { incoming[n][key] = it } }
       entry["files"] = incoming
       val missing = incoming.take(fileIndex(entry)).indexOfFirst { part ->
         val file = File(directory(id), safeFileName(part["file"] as? String))
         !file.isFile || file.length() != (part["bytes"] as Number).toLong()
       }
-      if (missing >= 0) { entry["fileIndex"] = missing; partial(id).delete() }
+      if (missing >= 0) { entry["fileIndex"] = missing; deletePartialWithEtag(partial(id)) }
     } else if (files(entry).isNotEmpty()) {
       files(entry).forEach { File(directory(id), safeFileName(it["fileName"] as? String)).delete() }
-      entry.remove("files"); entry.remove("fileIndex"); partial(id).delete()
+      entry.remove("files"); entry.remove("fileIndex"); deletePartialWithEtag(partial(id))
     }
     retirePublicationGeneration(id)
     // Continue and retry both arrive here: an earlier transfer for the same download ends first.
@@ -768,27 +768,41 @@ internal object PorticoDownloadCenter {
       var offset = if (part.isFile) part.length() else 0L
       // Everything is already here (the last attempt died between the last byte and the check).
       if (size > 0 && offset == size) return null
-      if (size > 0 && offset > size) { part.delete(); offset = 0L }
+      if (size > 0 && offset > size) { deletePartialWithEtag(part); offset = 0L }
+      var savedEtag = if (offset > 0) readPartialEtag(part) else ""
+      // For original files (no expected SHA-256), never resume without a persisted ETag from the
+      // initial response so mid-transfer source file mutations cannot silently corrupt the file.
+      if (offset > 0 && expected.isEmpty() && savedEtag.isEmpty()) {
+        deletePartialWithEtag(part)
+        offset = 0L
+      }
       val request = Request.Builder().url(url)
       if (offset > 0) {
         request.header("Range", "bytes=$offset-")
         // The server answers with the rest only if the file is still the one these bytes came
-        // from; otherwise it sends the whole file and the bytes here are replaced.
-        if (expected.isNotEmpty()) request.header("If-Range", "\"sha256-$expected\"")
+        // from; otherwise it sends the whole file (200) and the bytes here are replaced.
+        resumeIfRangeHeader(expected, savedEtag)?.let { request.header("If-Range", it) }
       }
       val call = http.newCall(request.build())
       transfer.call = call
       if (transfer.stopped != null) return "stopped"
       call.execute().use { response ->
         val status = response.code
-        if (status == 416) { part.delete(); return "network" }
+        if (status == 416) { deletePartialWithEtag(part); return "network" }
         if (status == 503 || status == 429) return "network"
         if (status !in 200..299) return if (status == 401 || status == 403 || status == 404 || status == 409 || status == 410) "grant_expired" else "server_refused"
         // 206 must continue exactly where the bytes here end, of the same file.
         val range = response.header("Content-Range") ?: ""
-        val tag = (response.header("ETag") ?: "").lowercase()
-        val appending = status == 206 && offset > 0 && range.startsWith("bytes $offset-") && (expected.isEmpty() || tag.isEmpty() || tag == "\"sha256-$expected\"")
-        if (status == 206 && !appending) { part.delete(); return "network" }
+        val responseEtag = response.header("ETag")?.trim() ?: ""
+        val appending = status == 206 && offset > 0 && range.startsWith("bytes $offset-") && matchesResumeEtag(responseEtag, expected, savedEtag)
+        if (status == 206 && !appending) { deletePartialWithEtag(part); return "network" }
+        if (!appending) {
+          writePartialEtag(part, responseEtag)
+          savedEtag = responseEtag
+        } else if (savedEtag.isEmpty() && isStrongEtag(responseEtag)) {
+          writePartialEtag(part, responseEtag)
+          savedEtag = responseEtag
+        }
         val body = response.body ?: return "transfer_failed"
         val length = body.contentLength()
         var done = if (appending) offset else 0L
@@ -835,12 +849,13 @@ internal object PorticoDownloadCenter {
     if (error == null) {
       if (!SHA256.matches(digest) || transfer.digest.isNotEmpty() && digest != transfer.digest || part.length() != transfer.bytes) error = "verification_failed"
     }
-    if (error == "verification_failed") part.delete()
+    if (error == "verification_failed") deletePartialWithEtag(part)
     if (error == null) {
       val file = currentFile(entry)
       val final = File(directory(id), safeFileName(file["fileName"] as? String))
       if (part != final) final.delete()
       if (part == final || part.renameTo(final)) {
+        partialEtagFile(part).delete()
         val size = final.length().toDouble()
         val ordered = files(entry)
         if (ordered.isNotEmpty()) {

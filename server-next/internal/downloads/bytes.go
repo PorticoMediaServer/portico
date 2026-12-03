@@ -174,6 +174,42 @@ var ErrGone = errors.New("this download address no longer works")
 // ErrNotReady says the copy is still being made, so there is nothing to fetch yet.
 var ErrNotReady = errors.New("this copy is not ready yet")
 
+// authorize checks that a download address's grant, account, session, download permission,
+// download state, and item visibility are all still valid.
+func (s *Service) authorize(ctx context.Context, token string, atHome bool) (*grant, db.Download, db.DownloadTitle, db.DownloadSession, error) {
+	held, ok := s.take(token)
+	if !ok {
+		return nil, db.Download{}, db.DownloadTitle{}, db.DownloadSession{}, ErrGone
+	}
+	if err := s.DB.AccountOpen(ctx, held.viewer.UserID, atHome, s.Now()); err != nil {
+		return nil, db.Download{}, db.DownloadTitle{}, db.DownloadSession{}, err
+	}
+	// The sign-in it was given to must still be live, on the same profile, on the request's
+	// own device: signing out, being signed out, or moving to another profile ends it.
+	session, err := s.DB.DownloadSession(ctx, held.session, s.Now())
+	if err != nil || session.ProfileID != held.viewer.ProfileID {
+		return nil, db.Download{}, db.DownloadTitle{}, db.DownloadSession{}, ErrGone
+	}
+	if err := s.May(ctx, held.viewer, session.Platform); err != nil {
+		return nil, db.Download{}, db.DownloadTitle{}, db.DownloadSession{}, ErrGone
+	}
+	dl, title, err := s.DB.DownloadedTitle(ctx, held.viewer.ProfileID, held.download, held.item)
+	if err != nil || title.State != db.DownloadWanted && title.State != db.DownloadReceived || dl.DeviceID != session.DeviceID {
+		return nil, db.Download{}, db.DownloadTitle{}, db.DownloadSession{}, ErrGone
+	}
+	if visible, err := s.DB.Visible(ctx, held.viewer, title.ItemID); err != nil || !visible {
+		return nil, db.Download{}, db.DownloadTitle{}, db.DownloadSession{}, ErrGone
+	}
+	return held, dl, title, session, nil
+}
+
+// StillAllowed re-verifies that an in-flight download transfer is still authorized for its
+// account, session, profile, download permission, download state, and item visibility.
+func (s *Service) StillAllowed(ctx context.Context, token string, atHome bool) error {
+	_, _, _, _, err := s.authorize(ctx, token, atHome)
+	return err
+}
+
 // Open opens one file of a title by its address. Who may fetch it is checked again on every
 // request, so a person who lost the title or downloads altogether stops at the next range.
 // name is "file/N" for the Nth part, or "subtitles/ID" for a subtitle file beside it.
@@ -181,28 +217,9 @@ var ErrNotReady = errors.New("this copy is not ready yet")
 // its viewing hours, fetches nothing (db.ErrAwayFromHome, db.ErrOutsideHours), however long
 // the address itself still has.
 func (s *Service) Open(ctx context.Context, token, name string, atHome bool) (out *File, err error) {
-	held, ok := s.take(token)
-	if !ok {
-		return nil, ErrGone
-	}
-	if err := s.DB.AccountOpen(ctx, held.viewer.UserID, atHome, s.Now()); err != nil {
+	held, dl, title, session, err := s.authorize(ctx, token, atHome)
+	if err != nil {
 		return nil, err
-	}
-	// The sign-in it was given to must still be live, on the same profile, on the request's
-	// own device: signing out, being signed out, or moving to another profile ends it.
-	session, err := s.DB.DownloadSession(ctx, held.session, s.Now())
-	if err != nil || session.ProfileID != held.viewer.ProfileID {
-		return nil, ErrGone
-	}
-	if err := s.May(ctx, held.viewer, session.Platform); err != nil {
-		return nil, ErrGone
-	}
-	dl, title, err := s.DB.DownloadedTitle(ctx, held.viewer.ProfileID, held.download, held.item)
-	if err != nil || title.State != db.DownloadWanted && title.State != db.DownloadReceived || dl.DeviceID != session.DeviceID {
-		return nil, ErrGone
-	}
-	if visible, err := s.DB.Visible(ctx, held.viewer, title.ItemID); err != nil || !visible {
-		return nil, ErrGone
 	}
 	if title.Prepared != nil && title.Prepared.State == db.PreparedReady && dl.Quality != Original {
 		release, err := s.Prepare.ReadCopy(ctx, title.Prepared.ID)

@@ -15,7 +15,7 @@ export function DownloadsPage(props: DownloadsPageProps) {
   const {runtime, device, back, inline} = props;
   const {expanded, sheetMenu, paneWidth, setPaneWidth, inventoryTop, setInventoryTop, inventoryLayout, copy} = useDownloadsLayout(props.copy);
   const state = useDownloads({...props, copy}, sheetMenu);
-  const {snapshot, inventory, membership, viewport, scroll, limitRef, empty, storage, requests, waiting, cancelWaiting,
+  const {snapshot, inventory, membership, viewport, scroll, limitRef, empty, storage, requests, keepNextRules, updateKeepNext, waiting, cancelWaiting,
     heldBytes, readingBytes, watchingBytes,
     failure, setEntryMenu, entryMenu, menu, menuItems, afterMenu, pickingLimit, setPickingLimit,
     pending, removingOthers, closeRemoveOthers, openRemoveOthers, confirmRemoveOthers,
@@ -42,7 +42,7 @@ export function DownloadsPage(props: DownloadsPageProps) {
       {empty && <DownloadsEmpty copy={copy}/>}
       {!empty && snapshot.ready && <DownloadStorage snapshot={snapshot} copy={copy} expanded={expanded} readingTablet={readingTablet}
         storage={storage} heldBytes={heldBytes} readingBytes={readingBytes} watchingBytes={watchingBytes}/>}
-      <DownloadsTransfers requests={requests} waiting={waiting} pending={pending} cancel={cancelWaiting}/>
+      <DownloadsTransfers requests={requests} keepNextRules={keepNextRules} onUpdateKeepNext={updateKeepNext} waiting={waiting} pending={pending} cancel={cancelWaiting}/>
       <DownloadsInventory beside={rulesBeside} expanded={expanded && !empty} onTop={setInventoryTop} rules={<>
         <DownloadsRules settings={snapshot.settings} pending={pending} copy={copy} save={save} limitRef={limitRef} onLimit={() => setPickingLimit(true)}/>
         {snapshot.otherBytes > 0 && <OtherProfileDownloads size={snapshot.otherBytes} copy={copy} pending={pending} openRemoveOthers={openRemoveOthers}/>}

@@ -55,7 +55,7 @@ export function outboxBody(entry: Readonly<{path: string; method: string; body?:
   const segments = entry.path.split('?')[0]!.split('/');
   if (entry.method === 'POST' && segments.join('/') === playRoute.parts.join('/') && entry.body && typeof entry.body === 'object') {
     const body = entry.body as {items?: unknown; plays?: unknown};
-    const age = (rows: unknown) => Array.isArray(rows) ? rows.map(row => ({...row, madeAgoMs: Math.max(0, Number(row.madeAgoMs) || 0) + Math.max(0, now - entry.createdAt)})) : rows;
+    const age = (rows: unknown) => Array.isArray(rows) ? rows.map(row => ({...row, madeAgoMs: Math.min(maxEditAgeMs, Math.max(0, Number(row.madeAgoMs) || 0) + Math.max(0, Math.round(now - entry.createdAt)))})) : rows;
     return {...body, ...(body.items === undefined ? {} : {items: age(body.items)}), ...(body.plays === undefined ? {} : {plays: age(body.plays)})};
   }
   const stop = outboxKind(entry.path, entry.method) === 'stop' && entry.body && typeof entry.body === 'object'

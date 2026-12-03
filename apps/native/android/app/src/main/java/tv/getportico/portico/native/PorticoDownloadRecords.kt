@@ -121,3 +121,51 @@ internal fun decodeDownloadFiles(value: Any?): List<MutableMap<String, Any?>> {
     HashMap(file as Map<String, Any?>)
   }
 }
+
+/** Strong ETag persisted beside a partial file so Range resumes always validate with `If-Range`. */
+internal fun partialEtagFile(part: File): File = File(part.parentFile, "${part.name}.etag")
+
+internal fun isStrongEtag(etag: String): Boolean =
+    etag.length >= 2 && etag.startsWith("\"") && etag.endsWith("\"") && !etag.startsWith("W/", ignoreCase = true)
+
+internal fun readPartialEtag(part: File): String = try {
+  val file = partialEtagFile(part)
+  if (!file.isFile) "" else file.readText(Charsets.UTF_8).trim().takeIf(::isStrongEtag) ?: ""
+} catch (_: Exception) { "" }
+
+internal fun writePartialEtag(part: File, etag: String) {
+  val file = partialEtagFile(part)
+  val trimmed = etag.trim()
+  try {
+    if (isStrongEtag(trimmed)) {
+      file.parentFile?.mkdirs()
+      file.writeText(trimmed, Charsets.UTF_8)
+    } else {
+      file.delete()
+    }
+  } catch (_: Exception) {}
+}
+
+internal fun deletePartialWithEtag(part: File) {
+  part.delete()
+  partialEtagFile(part).delete()
+}
+
+/** Exact `If-Range` header value for resuming a partial download.
+ *  Server emits `ETag: "<hex>"` for prepared/converted copies and `"<size>-<mtime>"` for originals. */
+internal fun resumeIfRangeHeader(expectedDigest: String, savedEtag: String): String? {
+  val trimmed = savedEtag.trim()
+  if (isStrongEtag(trimmed)) return trimmed
+  if (expectedDigest.isNotEmpty()) return "\"${expectedDigest.lowercase()}\""
+  return null
+}
+
+/** Verifies a 206 Partial Content response ETag against the expected digest or persisted original ETag. */
+internal fun matchesResumeEtag(responseEtag: String?, expectedDigest: String, savedEtag: String): Boolean {
+  val tag = responseEtag?.trim() ?: ""
+  if (tag.isEmpty()) return true
+  if (expectedDigest.isNotEmpty()) return tag.equals("\"${expectedDigest.lowercase()}\"", ignoreCase = true)
+  val saved = savedEtag.trim()
+  if (isStrongEtag(saved)) return tag == saved
+  return false
+}

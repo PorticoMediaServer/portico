@@ -276,12 +276,38 @@ export function DownloadStorage({snapshot, copy, expanded, readingTablet, heldBy
         </View>;
 }
 
-export function DownloadsTransfers({requests, waiting, pending, cancel}: {requests: readonly TrackedDownloadRequest[]; waiting: NonNullable<OfflineSnapshot['pendingDownloads']>; pending: boolean; cancel?: (id: string) => void}) {
+export function DownloadsTransfers({requests, keepNextRules = [], onUpdateKeepNext, waiting, pending, cancel}: {
+  requests: readonly TrackedDownloadRequest[];
+  keepNextRules?: readonly TrackedDownloadRequest[];
+  onUpdateKeepNext?: (downloadId: string, keepNext: number) => void;
+  waiting: NonNullable<OfflineSnapshot['pendingDownloads']>;
+  pending: boolean;
+  cancel?: (id: string) => void;
+}) {
   const theme = useTheme();
   const requestText = (tracked: TrackedDownloadRequest): readonly string[] => downloadRequestLines(tracked.request).map(line =>
     line.key === 'downloads.requestProgress' ? t(line.key, line.values as {ready: number; total: number})
       : line.key === 'downloads.requestFailed' ? t(line.key, line.values as {failed: number}) : t(line.key));
   return <>
+        {keepNextRules.length > 0 && <View testID="downloads-keep-next" style={{marginTop: 18, marginHorizontal: 16}}>
+          <Text accessibilityRole="header" style={[theme.type.captionStrong, {color: theme.colors.textSecondary, marginBottom: 8}]}>{t('downloads.rules')}</Text>
+          <View style={{backgroundColor: theme.colors.raised, borderRadius: 14, overflow: 'hidden'}}>
+            {keepNextRules.map((rule, index) => <View key={rule.downloadId ?? rule.request.requestId} testID={`downloads-keep-next-${rule.downloadId ?? rule.request.requestId}`}
+              style={{paddingHorizontal: 14, paddingVertical: 12, borderTopWidth: index ? 1 : 0, borderTopColor: alpha(theme.colors.lineStrong, .45), gap: 8}}>
+              <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10}}>
+                <Text style={[theme.type.rowLabel, {color: theme.colors.text, flex: 1}]}>{rule.title}</Text>
+                <Text style={[theme.type.captionStrong, {color: theme.colors.textSecondary}]}>{t('downloads.keepNext', {count: rule.keepNext ?? 0})}</Text>
+              </View>
+              {onUpdateKeepNext && rule.downloadId && <View style={{flexDirection: 'row', flexWrap: 'wrap', gap: 8}}>
+                {[1, 3, 5].map(count => <Chip key={count} testID={`downloads-keep-next-${rule.downloadId}-${count}`}
+                  selected={rule.keepNext === count} disabled={pending}
+                  onPress={() => onUpdateKeepNext(rule.downloadId!, count)}>{String(count)}</Chip>)}
+                <Chip testID={`downloads-keep-next-${rule.downloadId}-stop`} disabled={pending}
+                  onPress={() => onUpdateKeepNext(rule.downloadId!, 0)}>{t('web.downloads.stop')}</Chip>
+              </View>}
+            </View>)}
+          </View>
+        </View>}
         {requests.length > 0 && <View testID="downloads-requests" style={{marginTop: 18, marginHorizontal: 16}}>
           <Text accessibilityRole="header" style={[theme.type.captionStrong, {color: theme.colors.textSecondary, marginBottom: 8}]}>{t('downloads.requestsTitle')}</Text>
           <View style={{backgroundColor: theme.colors.raised, borderRadius: 14, overflow: 'hidden'}}>
@@ -350,15 +376,18 @@ export function DownloadEntryMenu({sheetMenu, menu, menuItems, anchor, close, af
 }
 
 /** A short list of downloads in one rounded card under a header (the phone's offline "Your downloads", states 4a): it
- * scrolls itself, and says `empty` when there's nothing. */
-export function DownloadEntryList({ids, header, empty, renderRow, testID}: {ids: readonly string[]; header?: ReactNode; empty: string;
-  renderRow: (id: string, first: boolean) => ReactNode; testID?: string}) {
+ * scrolls itself, and says `empty` when there's nothing. When `fullscreen` is true, only `header` fills the viewport
+ * so an embedded video surface expands in place without unmounting. */
+export function DownloadEntryList({ids, header, empty, renderRow, testID, fullscreen}: {ids: readonly string[]; header?: ReactNode; empty: string;
+  renderRow: (id: string, first: boolean) => ReactNode; testID?: string; fullscreen?: boolean}) {
   const theme = useTheme(), insets = useSafeAreaInsets();
-  return <FlatList testID={testID} data={ids} keyExtractor={id => id} initialNumToRender={12} maxToRenderPerBatch={8} windowSize={5}
-    contentContainerStyle={{paddingTop: theme.space.xs, paddingBottom: Math.max(theme.space.md, insets.bottom)}}
-    ListHeaderComponent={header ? <View style={{marginHorizontal: 16, marginBottom: theme.space.sm, gap: theme.space.sm}}>{header}</View> : null}
+  const data = fullscreen ? [] : ids;
+  return <FlatList testID={testID} data={data} keyExtractor={id => id} initialNumToRender={12} maxToRenderPerBatch={8} windowSize={5}
+    scrollEnabled={!fullscreen}
+    contentContainerStyle={fullscreen ? {flexGrow: 1} : {paddingTop: theme.space.xs, paddingBottom: Math.max(theme.space.md, insets.bottom)}}
+    ListHeaderComponent={header ? <View style={fullscreen ? {flex: 1} : {marginHorizontal: 16, marginBottom: theme.space.sm, gap: theme.space.sm}}>{header}</View> : null}
     renderItem={({item, index}) => <View style={{marginHorizontal: 16, backgroundColor: theme.colors.raised, overflow: 'hidden',
       borderTopLeftRadius: index === 0 ? 14 : 0, borderTopRightRadius: index === 0 ? 14 : 0,
-      borderBottomLeftRadius: index === ids.length - 1 ? 14 : 0, borderBottomRightRadius: index === ids.length - 1 ? 14 : 0}}>{renderRow(item, index === 0)}</View>}
-    ListEmptyComponent={<Text style={[theme.type.body, {color: theme.colors.textSecondary, marginHorizontal: 16}]}>{empty}</Text>}/>;
+      borderBottomLeftRadius: index === data.length - 1 ? 14 : 0, borderBottomRightRadius: index === data.length - 1 ? 14 : 0}}>{renderRow(item, index === 0)}</View>}
+    ListEmptyComponent={fullscreen ? null : <Text style={[theme.type.body, {color: theme.colors.textSecondary, marginHorizontal: 16}]}>{empty}</Text>}/>;
 }

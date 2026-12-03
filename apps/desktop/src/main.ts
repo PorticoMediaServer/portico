@@ -12,7 +12,9 @@ import {installSavedDownloadsBinder} from '../../../web/src/screens/saved/native
 import {bindOfflineDownloadsLifecycle, desktopDownloads, downloadReady} from './downloads.ts';
 import {clearOfflineDownloads, installOfflineDownloads} from '../../../web/src/shell/offline-downloads.ts';
 import {browserViewerStorage} from '../../../web/src/platform/viewer-selection-storage.ts';
-import {observeBrowserSessionChanges} from '../../../web/src/platform/server-connections.ts';
+import {browserAppSessions, observeBrowserSessionChanges} from '../../../web/src/platform/server-connections.ts';
+import {registerSignOutDownloadsCleanup} from '../../../web/src/platform/app-sessions.ts';
+import {rememberedFor} from '../../../packages/client-core/src/remember-marker.ts';
 import {installAppKeptDownloads} from '../../../web/src/platform/browser-download.ts';
 import {desktopInstallationIdentity, desktopSettingsPlatform, detectDesktopOs, withDesktopIdentity} from './desktop-platform.ts';
 
@@ -44,10 +46,35 @@ installPorticoCodeSignIn((signal, onCode) =>
   ),
 );
 
+// Clean up local downloads when the user signs out with removal or forgets a server.
+registerSignOutDownloadsCleanup(async ({serverId, profileId, removeDownloads}) => {
+  if (!removeDownloads) return;
+  await invoke('downloads_remove_scope', {serverId, profileId: profileId ?? null}).catch(() => {});
+});
+
 // Keep the unreachable-launch offline downloads port in step with sign-in, profile switches, and sign-out.
+// Strictly enforce PIN-lock protection offline: only a remembered sign-in or confirmed PIN-free profile
+// may expose its offline downloads on cold launch when the server is unreachable.
 const readCurrentViewer = async () => {
-  const last = await browserViewerStorage.read().catch(() => null);
-  return last ? {serverId: last.session.viewer.serverId, profileId: last.session.viewer.profileId} : null;
+  const [last, selected] = await Promise.all([
+    browserViewerStorage.read().catch(() => null),
+    browserAppSessions().selected().catch(() => undefined),
+  ]);
+  if (!last || !selected) return null;
+  const session = selected.connection.session;
+  if (
+    session.viewer.serverId !== last.session.viewer.serverId ||
+    session.viewer.profileId !== last.session.viewer.profileId ||
+    session.sessionFamilyId !== last.session.sessionFamilyId
+  ) {
+    return null;
+  }
+  const isRemembered = rememberedFor(selected.remembered, {
+    familyId: session.sessionFamilyId,
+    profileId: session.viewer.profileId,
+  });
+  if (!isRemembered && selected.profilePinRequired !== false) return null;
+  return {serverId: last.session.viewer.serverId, profileId: last.session.viewer.profileId};
 };
 // Read once before subscribing so viewer-selection-storage registers its own clear listener first.
 const initialViewer = await readCurrentViewer();

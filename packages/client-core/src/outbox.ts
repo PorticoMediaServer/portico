@@ -1,3 +1,4 @@
+import {outboxKind} from './outbox-routes.ts';
 import {nextDelay, systemScheduler, type Scheduler} from './timer.ts';
 
 /**
@@ -56,6 +57,30 @@ export const sameOutboxScope = (a: OutboxScope, b: OutboxScope) =>
 const settles = (status: number) => status >= 200 && status < 300 || status >= 400 && status < 500 && ![401, 408, 429].includes(status);
 /** What an entry changes: the item, list or other thing its path names (`/v1/items/{id}`, `/v1/playlists/{id}`). */
 const targetOf = (entry: OutboxEntry) => entry.path.split('?')[0]!.split('/').slice(0, 4).join('/');
+const plainObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+const hasConditionalHeader = (headers?: Readonly<Record<string, string>>) =>
+  !!headers && Object.keys(headers).some(k => {const low = k.toLowerCase(); return low === 'if-match' || low === 'if-unmodified-since';});
+/** Whether `newer` completely supersedes `older` so the older queued state write can be coalesced away. */
+function supersedes(older: OutboxEntry, newer: OutboxEntry): boolean {
+  if (!sameOutboxScope(older.scope, newer.scope)) return false;
+  if (older.method !== newer.method || older.path !== newer.path) return false;
+  if (hasConditionalHeader(older.headers) || hasConditionalHeader(newer.headers)) return false;
+  const kind = outboxKind(older.path, older.method);
+  if (older.method === 'PUT' && kind === 'personal') {
+    if (!plainObject(older.body) || !plainObject(newer.body)) return older.body === newer.body;
+    const oldKeys = Object.keys(older.body).filter(k => k !== 'madeAgoMs');
+    return oldKeys.length > 0 && oldKeys.every(k => Object.prototype.hasOwnProperty.call(newer.body, k));
+  }
+  if (older.method === 'PATCH' && kind === 'settings') {
+    if (!plainObject(older.body) || !plainObject(newer.body)) return false;
+    if (older.body.scope !== newer.body.scope || older.body.deviceClass !== newer.body.deviceClass) return false;
+    const oldValues = older.body.values, newValues = newer.body.values;
+    if (!plainObject(oldValues) || !plainObject(newValues)) return false;
+    const oldKeys = Object.keys(oldValues);
+    return oldKeys.length > 0 && oldKeys.every(k => Object.prototype.hasOwnProperty.call(newValues, k));
+  }
+  return false;
+}
 
 export class Outbox {
   private entries: OutboxEntry[] = [];
@@ -70,6 +95,7 @@ export class Outbox {
   /** Entries the server failed on (5xx), and when each is tried again. Kept in memory: after a restart each is simply tried once more. */
   private failed = new Map<string, number>();
   private inFlight?: AbortController;
+  private inFlightId?: string;
   private readonly clock: Scheduler;
   private readonly options: OutboxOptions;
 
@@ -109,7 +135,17 @@ export class Outbox {
       if (this.callers.get(entry.id) === caller) this.callers.delete(entry.id);
       reject(signal.reason ?? Object.assign(new Error('Aborted'), {name: 'AbortError'}));
     }, {once: true});
-    this.options.store.put(entry).then(() => {
+    this.options.store.put(entry).then(async () => {
+      // Coalesce superseded queued state writes for the same item/field so repeated offline
+      // toggles never bloat the single-blob store. The new entry is persisted first so a crash
+      // never loses the latest state.
+      const obsolete = this.entries.filter(existing =>
+        existing.id !== this.inFlightId && !this.callers.has(existing.id) && supersedes(existing, entry));
+      for (const old of obsolete) {
+        try { await this.options.store.delete(old.id); } catch { continue; }
+        this.entries = this.entries.filter(each => each.id !== old.id);
+        this.failed.delete(old.id);
+      }
       this.entries.push(entry);
       this.changed();
       if (this.stopped) this.tellWaiting(); else this.wake();
@@ -197,7 +233,8 @@ export class Outbox {
 
   private async send(entry: OutboxEntry): Promise<OutboxAnswer | undefined> {
     const abort = this.inFlight = new AbortController();
-    try { return await this.options.send(entry, abort.signal); } catch { return undefined; } finally { this.inFlight = undefined; }
+    this.inFlightId = entry.id;
+    try { return await this.options.send(entry, abort.signal); } catch { return undefined; } finally { this.inFlight = undefined; this.inFlightId = undefined; }
   }
 
   /** An entry's end: saved, refused, or too old (no answer). It leaves the store first, so it is never sent or reported again. */

@@ -4,10 +4,10 @@ import * as React from 'react';
 import {screenModule} from './helpers/screen-harness.mjs';
 
 for (const scenario of [
-  {name: 'publication-only without AV settings', kinds: ['ebook', 'comic'], av: false, reading: true, available: true},
+  {name: 'publication-only without AV settings falls back to safe defaults', kinds: ['ebook', 'comic'], av: false, reading: true, available: true},
   {name: 'mixed with independent settings', kinds: ['movie', 'ebook', 'comic'], av: true, reading: true, available: true},
-  {name: 'missing Reading settings never widens a publication-only shortcut', kinds: ['ebook'], av: true, reading: false, available: false},
-  {name: 'missing Reading settings keeps an AV shortcut', kinds: ['movie', 'ebook'], av: true, reading: false, available: true},
+  {name: 'missing Reading settings falls back to safe defaults so offline books stay readable', kinds: ['ebook'], av: true, reading: false, available: true},
+  {name: 'missing both cached settings falls back to safe defaults so offline downloads stay playable', kinds: ['movie', 'ebook'], av: false, reading: false, available: true},
 ] as const) test(`remembered opening admission: ${scenario.name}`, async () => {
   let alive = true, opened = 0;
   const listeners = new Set<() => void>();
@@ -34,6 +34,6 @@ for (const scenario of [
     onOpen: () => {opened++;}, onRetired: () => {}});
   assert.ok(source); assert.equal(source.entry.getSnapshot().available, scenario.available);
   source.entry.open(); assert.equal(opened, scenario.available ? 1 : 0);
-  if (scenario.reading) assert.equal(source.canRead(entries.find((entry: any) => entry.kind === 'ebook')), true);
+  if (scenario.kinds.includes('ebook')) assert.equal(source.canRead(entries.find((entry: any) => entry.kind === 'ebook')), true);
   source.dispose(); assert.equal(source.current(), false);
 });
