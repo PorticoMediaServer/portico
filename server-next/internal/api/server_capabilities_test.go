@@ -199,7 +199,9 @@ func TestCapabilitiesReportStrippedFFmpegAndMissingLibplacebo(t *testing.T) {
 			vulkan = c
 		}
 	}
-	if vulkan.State != "does_not_work" || vulkan.Reason != "libplacebo_missing" || !strings.Contains(vulkan.Detail, "libplacebo") || strings.Contains(vulkan.Detail, "found no working Vulkan graphics device") {
+	if vulkan.State != "does_not_work" || vulkan.Reason != "libplacebo_missing" ||
+		!strings.Contains(vulkan.Detail, "libplacebo") ||
+		strings.Contains(vulkan.Detail, "found no working Vulkan graphics device") {
 		t.Fatalf("missing libplacebo reported inaccurately: %+v", vulkan)
 	}
 

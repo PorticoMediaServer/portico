@@ -87,7 +87,9 @@ func ffmpegCapability(t mediaengine.Capabilities) Capability {
 		c.State, c.Detail = capabilityChecking, "FFmpeg is being asked what it can do."
 	case t.Converter && t.Problem != "":
 		c.State, c.Reason = capabilityBroken, "ffmpeg_missing_components"
-		c.Detail = "FFmpeg " + t.Version + " is missing required components (" + t.Problem + "). Some conversions, HDR tone mapping, or subtitle burn-in will fail. Use Portico's bundled FFmpeg or a full build."
+		c.Detail = "FFmpeg " + t.Version + " is missing required components (" + t.Problem +
+			"). Some conversions, HDR tone mapping, or subtitle burn-in will fail. " +
+			"Use Portico's bundled FFmpeg or a full build."
 	case t.Converter:
 		c.State, c.Detail = capabilityWorks, "FFmpeg "+t.Version
 	case t.Problem == "":
@@ -141,10 +143,14 @@ func graphicsCapabilities(t mediaengine.Capabilities) []Capability {
 		switch t.VulkanProblem {
 		case decoder.VulkanReasonMissingLibplacebo:
 			vulkan.State, vulkan.Reason = capabilityBroken, "libplacebo_missing"
-			vulkan.Detail = "This FFmpeg build does not include the libplacebo filter, which is required for Dolby Vision profile 5 conversion and Vulkan HDR tone mapping. Use Portico's bundled FFmpeg or a build with libplacebo."
+			vulkan.Detail = "This FFmpeg build does not include the libplacebo filter, which is required for " +
+				"Dolby Vision profile 5 conversion and Vulkan HDR tone mapping. " +
+				"Use Portico's bundled FFmpeg or a build with libplacebo."
 		case decoder.VulkanReasonMissingHWAccel:
 			vulkan.State, vulkan.Reason = capabilityBroken, "vulkan_hwaccel_missing"
-			vulkan.Detail = "This FFmpeg build does not include Vulkan hardware acceleration support, which is required for Dolby Vision profile 5 conversion and Vulkan HDR tone mapping. Use Portico's bundled FFmpeg or a build with Vulkan support."
+			vulkan.Detail = "This FFmpeg build does not include Vulkan hardware acceleration support, which is required for " +
+				"Dolby Vision profile 5 conversion and Vulkan HDR tone mapping. " +
+				"Use Portico's bundled FFmpeg or a build with Vulkan support."
 		default:
 			vulkan.State, vulkan.Reason = capabilityBroken, "vulkan_unavailable"
 			vulkan.Detail = "FFmpeg found no working Vulkan graphics device"
