@@ -199,8 +199,8 @@ export const frame = {
     inset: forms(28, 40, 56, 96),
     /** A phone's audiobook cover is narrower than a song's (phone-app 15). */
     bookArtShare: .86,
-    /** Two title lines and a byline, bottom-aligned (the phone; the wide forms let the title take its lines). */
-    titleSlot: forms(96, 104, 104, 200),
+    /** One title line and a byline on a phone (longer titles take room from the flexible space below the transport); the wide forms let the title take its lines. */
+    titleSlot: forms(56, 104, 104, 200),
     /** The scrubber line and the time read-outs under it. */
     scrubber: forms(48, 48, 48, 72),
     transport: forms(80, 80, 80, 120),
