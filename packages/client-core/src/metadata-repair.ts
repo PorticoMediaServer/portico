@@ -74,7 +74,7 @@ const FIELD_SPECS:Readonly<Record<string,Omit<RepairFieldSpec,'field'|'bulk'>>>=
 };
 /** History's kinds in the words the editor has for them. */
 const TRIGGERS:Readonly<Record<string,string>>={fields_edited:'edit',artwork_chosen:'select_artwork',match_changed:'identify',undone:'undo'};
-const PROVIDERS=['tmdb','tvdb','anilist','musicbrainz'];
+const PROVIDERS=['tmdb','tvdb','anilist','musicbrainz','openlibrary','hardcover','audnexus','comicvine'];
 type Pictures=Readonly<Record<string,readonly ArtworkPicture[]>>;
 export function rebuiltRepair(doc:MetadataDocument,pictures:Pictures,history:readonly MetadataHistoryEntry[],candidates:RepairData['candidates'],scope:RepairScope,target:RepairTarget):RepairData{
  const ids=doc.match?.ids??{},provider=PROVIDERS.find(name=>ids[name])??'';
@@ -116,7 +116,7 @@ export function repairPatch(fields:NonNullable<RepairCommand['fields']>,data:Rep
  return {...patch,...(lock.length?{lock}:{}),...(unlock.length?{unlock}:{}),...(useProvider.length?{useProvider}:{})};
 }
 /** A typed search that is an id or an address goes to the provider as one (rule 14). */
-const isRef=(text:string)=>/^(https?:\/\/|tt\d+$|(tmdb|tvdb|anilist)[:=-]\d+$|\d+$)/i.test(text.trim());
+const isRef=(text:string)=>/^(https?:\/\/|tt\d+$|(tmdb|tvdb|anilist|openlibrary|hardcover|audnexus|comicvine)[:=-][A-Za-z0-9_-]+$|\d+$)/i.test(text.trim());
 export class MetadataRepairService {
  private state:RepairView=Object.freeze({phase:'idle',data:null,error:null,preview:null});
  private listeners=new Set<()=>void>();private epoch=0;private controller?:AbortController;private target?:RepairTarget;private disposed=false;

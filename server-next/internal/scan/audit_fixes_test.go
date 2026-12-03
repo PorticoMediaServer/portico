@@ -385,7 +385,7 @@ func TestShowFolderEditionMultiEpisodeNFOAndDecimalEpisode(t *testing.T) {
 func TestUnsupportedBookFormatsSurfacedInSkippedFiles(t *testing.T) {
 	f := newFixture(t, db.LibraryBooks)
 	f.write("Author/Good Book.epub")
-	f.write("Author/Legacy.fb2")
+	f.write("Author/Supported.fb2")
 	f.write("Author/Scan.djvu")
 	f.write("Author/Kindle.kfx")
 	f.scan()
@@ -394,8 +394,8 @@ func TestUnsupportedBookFormatsSurfacedInSkippedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if total != 3 {
-		t.Fatalf("unsupported book files in SkippedFiles = %d (%+v), want 3", total, skipped)
+	if total != 2 {
+		t.Fatalf("unsupported book files in SkippedFiles = %d (%+v), want 2", total, skipped)
 	}
 	for _, s := range skipped {
 		if s.Problem != db.ProblemUnsupported {

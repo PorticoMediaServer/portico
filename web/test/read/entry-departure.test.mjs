@@ -28,7 +28,6 @@ async function fixture(t) {
     react: h.react, '@tanstack/react-router': {useLocation: () => router.state.location, useBlocker: options => {blocker = options;}},
     '../../router': {router}, '../../shell/fact-source': {forwardFacts: (original, extra) => ({...original, ...extra})},
     '../browse/library-route-guard': {useLibraryRouteGuard: () => undefined, useGuardedLibraryContext: value => value},
-    '../search/reading-open-handoff': {indexedReadingOpeningVersion: () => 0, receiveIndexedReadingTarget: () => ({kind: 'ordinary'})},
     './route-search': {readSearch: () => ({})}, './contents-handoff': {takeContentsTarget: () => undefined, retireContentsTarget: () => {}},
     './bindings': {createReadBindings: () => ({authority, client: {versions: async () => ({chosenSourceId: 'src', versions: [{sourceId: 'src', inventoryAvailable: true}]})}, open: async () => session, dispose: async () => {}})},
     '@portico/reader-core': {createPdfAdapter: () => ({}), createReadingPublication: async () => ({format: 'pdf', resumeLocation: () => undefined, dispose: () => {}})},

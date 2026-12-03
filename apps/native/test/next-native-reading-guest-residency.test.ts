@@ -125,7 +125,7 @@ test('twenty original sessions can evict and restore real guest components witho
         progress: async () => progress, close: async () => {closes++;}, headPDF: async () => ({}), readRange: async () => index === 0 ? new Promise<Uint8Array>(resolve => {resolveLate = resolve;}) : new Uint8Array([1]),
         readAsset: async () => new Uint8Array(), page: async () => ({}), saveProgress: async () => ({saved: false, progress: null})};
       sessions.push(session); progresses.push(progress);
-      if (index) {assert.equal(navigation.open({kind: 'search-reading', query: `book ${index}`}, authority), true); await sync();}
+      if (index) {assert.equal(navigation.open({kind: 'settings-page', scope: 'account', page: 'reading'}, authority), true); await sync();}
       const route = {kind: 'read', itemId: `item-${index}`, sourceId: `source-${index}`} as const;
       assert.equal(navigation.open(route, authority), true); renderer.render(route);
       const rendered = renderer.renderRetained();

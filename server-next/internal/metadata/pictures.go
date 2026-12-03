@@ -35,7 +35,8 @@ var pictureRoles = map[string]db.ImageRole{"poster": db.ImagePoster, "backdrop":
 // answers directly. Cover Art Archive's cover address sends the download on to the Internet
 // Archive's numbered download hosts.
 var pictureRedirects = map[string][]string{
-	"coverartarchive.org": {"archive.org", "*.archive.org"},
+	"coverartarchive.org":    {"archive.org", "*.archive.org"},
+	"covers.openlibrary.org": {"archive.org", "*.archive.org", "covers.openlibrary.org"},
 }
 
 // redirectsOverHTTP and redirectsToPrivate let a test's stand-in, on a plain address on this

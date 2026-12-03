@@ -1402,110 +1402,6 @@
         ],
         "type": "object"
       },
-      "BookSearchAnchor": {
-        "description": "BookSearchAnchor names how a hit's place is counted: in the section's text normalised as the reader normalises it (reader-core indexed-text.ts), in UTF-16 units.",
-        "properties": {
-          "matchUnit": {
-            "type": "string"
-          },
-          "normalization": {
-            "type": "string"
-          },
-          "offsetUnit": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "normalization",
-          "offsetUnit",
-          "matchUnit"
-        ],
-        "type": "object"
-      },
-      "BookSearchHit": {
-        "description": "BookSearchHit is one place in one book. SourceID is the book's version and SourceRevision its file's fingerprint, as GET /v1/items/{id}/book gives them. UTF16Offset is where the match begins in the section's normalised text; MatchStart is where it begins in Excerpt.",
-        "properties": {
-          "coverUrl": {
-            "type": "string"
-          },
-          "excerpt": {
-            "type": "string"
-          },
-          "itemId": {
-            "type": "string"
-          },
-          "libraryId": {
-            "type": "string"
-          },
-          "matchLength": {
-            "type": "integer"
-          },
-          "matchStart": {
-            "type": "integer"
-          },
-          "sectionIndex": {
-            "type": "integer"
-          },
-          "sectionPath": {
-            "type": "string"
-          },
-          "sourceId": {
-            "type": "string"
-          },
-          "sourceRevision": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "utf16Offset": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "libraryId",
-          "itemId",
-          "sourceId",
-          "sourceRevision",
-          "sectionPath",
-          "sectionIndex",
-          "utf16Offset",
-          "excerpt",
-          "matchStart",
-          "matchLength"
-        ],
-        "type": "object"
-      },
-      "BookSearchPage": {
-        "description": "BookSearchPage is the answer of GET /v1/reading/search: one page of the places in the viewer's books where what was typed stands. Hits are in the index's own order, a book's sections in reading order. IndexedOnly says only books already read into the index are searched; IndexRevision changes whenever the index does.",
-        "properties": {
-          "anchor": {
-            "$ref": "#/components/schemas/BookSearchAnchor"
-          },
-          "hits": {
-            "items": {
-              "$ref": "#/components/schemas/BookSearchHit"
-            },
-            "type": "array"
-          },
-          "indexRevision": {
-            "type": "integer"
-          },
-          "indexedOnly": {
-            "type": "boolean"
-          },
-          "next": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "indexedOnly",
-          "indexRevision",
-          "anchor",
-          "hits"
-        ],
-        "type": "object"
-      },
       "BookVersion": {
         "description": "BookVersion is one file of a book.",
         "properties": {
@@ -9774,6 +9670,20 @@
       "MetadataSettings": {
         "description": "MetadataSettings is Server › Metadata as the owner's page reads it.",
         "properties": {
+          "comicvineCredentialConfigured": {
+            "description": "ComicVine is available for Comics libraries only while the owner's free API key can be opened.",
+            "type": "boolean"
+          },
+          "comicvineCredentialUnreadable": {
+            "type": "boolean"
+          },
+          "hardcoverCredentialConfigured": {
+            "description": "Hardcover is available for Books libraries only while the owner's personal API token can be opened.",
+            "type": "boolean"
+          },
+          "hardcoverCredentialUnreadable": {
+            "type": "boolean"
+          },
           "includeAdult": {
             "description": "IncludeAdult is \"Include adult titles\", off by default.",
             "type": "boolean"
@@ -9817,6 +9727,8 @@
           "includeAdult",
           "tmdbCredentialConfigured",
           "tvdbCredentialConfigured",
+          "hardcoverCredentialConfigured",
+          "comicvineCredentialConfigured",
           "openSubtitlesKeyConfigured",
           "openSubtitlesUsername",
           "openSubtitlesPasswordConfigured",
@@ -9825,8 +9737,14 @@
         "type": "object"
       },
       "MetadataSettingsChange": {
-        "description": "MetadataSettingsChange is a save of the page. A field left out keeps its value. An empty key removes the owner's own: TMDB uses Portico's key; TheTVDB becomes unavailable. Send the ETag read earlier in If-Match to refuse a save over a newer change (412).",
+        "description": "MetadataSettingsChange is a save of the page. A field left out keeps its value. An empty key removes the owner's own: TMDB uses Portico's key; TheTVDB, Hardcover and ComicVine become unavailable. Send the ETag read earlier in If-Match to refuse a save over a newer change (412).",
         "properties": {
+          "comicvineApiKey": {
+            "type": "string"
+          },
+          "hardcoverApiToken": {
+            "type": "string"
+          },
           "includeAdult": {
             "type": "boolean"
           },
@@ -39418,81 +39336,6 @@
         "x-access": "withProfile",
         "x-audience": "Clients",
         "x-scope": "session",
-        "x-tier": "Client API"
-      }
-    },
-    "/v1/reading/search": {
-      "get": {
-        "operationId": "get_v1_reading_search",
-        "parameters": [
-          {
-            "description": "Search query text.",
-            "in": "query",
-            "name": "q",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Restrict book text search to one library id.",
-            "in": "query",
-            "name": "libraryId",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Opaque pagination cursor from a previous page.",
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Maximum items to return in one page.",
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BookSearchPage"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "A refusal"
-          }
-        },
-        "summary": "Get reading search",
-        "tags": [
-          "Client API",
-          "Integrations",
-          "Reading"
-        ],
-        "x-access": "withProfile",
-        "x-audience": "Integrations",
-        "x-scope": "read",
         "x-tier": "Client API"
       }
     },

@@ -15,7 +15,7 @@ export type CostClassId='metadata-only'|'single-pass-read'|'decode'|'network';
 export type CostClass=Readonly<{id:CostClassId;name:string;description:string;order:number}>;
 export type LibraryAnalysisOperation=Readonly<{id:string;name:string;costClass:CostClassId;description:string;mediaKinds:readonly string[];defaultEnabled:boolean;requires:readonly string[];producesArtifacts:boolean;network:boolean}>;
 export type AnalysisMatrix=Readonly<{costClasses:readonly CostClass[];operations:readonly LibraryAnalysisOperation[]}>;
-export type MetadataProviderId='tmdb'|'tvdb'|'musicbrainz'|'anilist'|'local';
+export type MetadataProviderId='tmdb'|'tvdb'|'musicbrainz'|'anilist'|'openlibrary'|'hardcover'|'audnexus'|'comicvine'|'local';
 export type MetadataProvider=Readonly<{id:MetadataProviderId;name:string;mediaKinds:readonly string[];supportsApiKey:boolean;supportsLocale:boolean;attributionNote:string}>;
 export type ProviderSelection=Readonly<{mediaKind:string;provider:MetadataProviderId;apiKeySet:boolean;language:string;region:string}>;
 export type ChapterThumbnailMode='none'|'embedded'|'generated';
@@ -160,7 +160,7 @@ export function parseAnalysisMatrix(v:unknown):AnalysisMatrix{
  return Object.freeze({costClasses:Object.freeze(classes),operations:Object.freeze(operations)});
 }
 
-const providerIds:readonly MetadataProviderId[]=['tmdb','tvdb','musicbrainz','anilist','local'];
+const providerIds:readonly MetadataProviderId[]=['tmdb','tvdb','musicbrainz','anilist','openlibrary','hardcover','audnexus','comicvine','local'];
 function parseProvider(v:unknown):MetadataProvider{
  if(!object(v)||!filled(v.name,128)||!flag(v.supportsApiKey)||!flag(v.supportsLocale)||!text(v.attributionNote,512))invalid('metadata provider');
  return Object.freeze({id:choice(v.id,providerIds,'metadata provider id'),name:v.name,mediaKinds:strings(v.mediaKinds,32,'metadata provider media kinds'),supportsApiKey:v.supportsApiKey,supportsLocale:v.supportsLocale,attributionNote:v.attributionNote});

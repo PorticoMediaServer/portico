@@ -11,8 +11,10 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/jobs"
 	"github.com/PorticoMediaServer/portico/server-next/internal/metadata"
 	"github.com/PorticoMediaServer/portico/server-next/internal/metadata/anilist"
+	"github.com/PorticoMediaServer/portico/server-next/internal/metadata/audnexus"
 	"github.com/PorticoMediaServer/portico/server-next/internal/metadata/lrclib"
 	"github.com/PorticoMediaServer/portico/server-next/internal/metadata/musicbrainz"
+	"github.com/PorticoMediaServer/portico/server-next/internal/metadata/openlibrary"
 	"github.com/PorticoMediaServer/portico/server-next/internal/segments"
 )
 
@@ -41,6 +43,9 @@ func (s *Server) startMetadata(ctx context.Context) error {
 	// Music libraries look albums and artists up at MusicBrainz, which needs no key and is asked
 	// at its own pace (definition area 4, rules 2 and 8).
 	s.metadata.Use(musicbrainz.New(musicbrainz.Origin, musicbrainz.Every))
+	// Free reading and audiobook providers (no key required), used when an owner selects them.
+	s.metadata.Use(openlibrary.New(openlibrary.Origin, openlibrary.CoversOrigin, openlibrary.Every))
+	s.metadata.Use(audnexus.New(audnexus.Origin, audnexus.SearchOrigin, audnexus.Every))
 	// LRCLIB needs no key (definition area 4, rule 64): lyrics are looked up only in a music
 	// library whose owner chose "Files, then LRCLIB", or by hand.
 	s.metadata.Lyrics = lrclib.New(lrclib.Origin, lrclib.Every)

@@ -121,7 +121,7 @@ test(`actual retained Read components cap guest residency and restore original s
   {
     await fabric.render(React.createElement(Root));
     for (let index = 0; index < 20; index++) {
-      if (index) {assert.equal(navigation.open({kind: 'search-reading', query: `book ${index}`}, authority), true); await settle();}
+      if (index) {assert.equal(navigation.open({kind: 'settings-page', scope: 'account', page: 'reading'}, authority), true); await settle();}
       assert.equal(navigation.open({kind: 'read', itemId: `item-${index}`, sourceId: `source-${index}`}, authority), true); await settle();
       assert.equal(calls.filter(call => call.kind === 'book').length, 2 * (index + 1), 'each book is asked for its versions and opened once');
       assert.ok(views.size <= 2); assert.ok([...views].filter(view => view.active).length <= 1);

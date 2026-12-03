@@ -70,6 +70,7 @@ type Service struct {
 	books    *lruCache[string, *epub]     // EPUB package documents already read, by file and fingerprint
 	comics   *lruCache[string, *comic]    // comic page lists already read, by file and fingerprint
 	mobis    *lruCache[string, *mobiBook] // MOBI and AZW3 books already rebuilt, by file and fingerprint
+	fb2s     *lruCache[string, *fb2Book]  // FictionBook 2.0 books already rebuilt, by file and fingerprint
 	classics *classicCBZCache             // CBR and CB7 comics unpacked once to bounded LRU temp CBZs
 	// Copies is the folder download copies are made in (copies.go); copying makes one at a time.
 	Copies  string
@@ -98,6 +99,7 @@ func New(d *db.DB, key string, now func() time.Time, sources func(context.Contex
 		books:    newLRU[string, *epub](64, nil),
 		comics:   newLRU[string, *comic](64, nil),
 		mobis:    newLRU[string, *mobiBook](8, nil),
+		fb2s:     newLRU[string, *fb2Book](8, nil),
 		classics: newClassicCBZCache(defaultClassicMaxEntries, defaultClassicMaxBytes),
 		checked:  map[string]checked{},
 	}
@@ -151,7 +153,7 @@ func Choose(book db.Book, version string) (db.BookVersion, bool) {
 		}
 		return db.BookVersion{}, false
 	}
-	for _, format := range []string{FormatEPUB, FormatAZW3, FormatMOBI, FormatCBZ, FormatCBR, FormatCB7, FormatImages, FormatPDF} {
+	for _, format := range []string{FormatEPUB, FormatFB2, FormatAZW3, FormatMOBI, FormatCBZ, FormatCBT, FormatCBR, FormatCB7, FormatImages, FormatPDF} {
 		for _, v := range book.Versions {
 			if VersionFormat(v) == format && (format != FormatCBR || rarEnabled) && (format != FormatCB7 || sevenEnabled) {
 				return v, true
@@ -178,7 +180,7 @@ func (s *Service) Open(ctx context.Context, who Reader, book db.Book, v db.BookV
 		}
 	}
 	switch {
-	case out.Format != FormatEPUB && !mobiFormat(out.Format) && out.Format != FormatPDF && !comicFormat(out.Format) && out.Format != FormatImages:
+	case out.Format != FormatEPUB && !mobiFormat(out.Format) && !fb2Format(out.Format) && out.Format != FormatPDF && !comicFormat(out.Format) && out.Format != FormatImages:
 		out.Problem = ErrFormatLater
 	case v.Path == "" && s.remote == nil:
 		out.Problem = ErrRemote
@@ -211,7 +213,7 @@ func (s *Service) Open(ctx context.Context, who Reader, book db.Book, v db.BookV
 	if err != nil {
 		out.Problem, out.Pages = err, nil
 	}
-	if mobiFormat(out.Format) && out.Problem == nil {
+	if (mobiFormat(out.Format) || fb2Format(out.Format)) && out.Problem == nil {
 		// The reader reads the EPUB it is rebuilt into.
 		out.Format = FormatEPUB
 	}
@@ -301,6 +303,25 @@ func (s *Service) bookArchive(ctx context.Context, v db.BookVersion, f *bookFile
 		cache := s.classics
 		s.mu.Unlock()
 		return cache.open(ctx, s.Copies, key, f, format)
+	}
+	if fb2Format(format) {
+		key := fmt.Sprint(v.FileID, ":", Fingerprint(v.Size, v.ModifiedNS))
+		s.mu.Lock()
+		if s.fb2s == nil {
+			s.fb2s = newLRU[string, *fb2Book](8, nil)
+		}
+		book, ok := s.fb2s.get(key)
+		s.mu.Unlock()
+		if !ok || book == nil {
+			var err error
+			if book, err = convertFB2(f.at, f.size); err != nil {
+				return nil, err
+			}
+			s.mu.Lock()
+			s.fb2s.put(key, book)
+			s.mu.Unlock()
+		}
+		return book.archive(), nil
 	}
 	if !mobiFormat(format) {
 		return openBookArchive(ctx, f, format)
@@ -394,31 +415,36 @@ type checked struct {
 }
 
 // allowed reports whether an address may still be used, and whether its profile may save the
-// file. The sign-in is checked every time, in memory: ended, signed out, or changed since the
-// address was given (another profile chosen, access or role changed) all end the address. The
-// profile's right to the book, and to download, and the sign-in itself (the in-memory note of
-// an ended sign-in is dropped after 16 minutes; an address lives for hours), are read from the
-// database at most once every few seconds per address.
+// file. Session-backed sign-ins are checked every time in memory via TokenRefused and cached
+// for a few seconds against database reads; key-backed grants (SessionID < 0) always re-verify
+// live against api_keys and users with no stale cache window so revocation takes effect at once.
 func (s *Service) allowed(ctx context.Context, token string, g grant) (ok, maySave bool, err error) {
 	if g.reader.SessionID == 0 || (g.reader.SessionID > 0 && s.db.TokenRefused(g.reader.SessionID, g.reader.Stamp)) {
 		return false, false, nil
 	}
 	now := s.now()
-	s.mu.Lock()
-	c, found := s.checked[token]
-	s.mu.Unlock()
-	if found && now.Before(c.until) {
-		return true, c.maySave, nil
+	if g.reader.SessionID > 0 {
+		s.mu.Lock()
+		c, found := s.checked[token]
+		s.mu.Unlock()
+		if found && now.Before(c.until) {
+			return true, c.maySave, nil
+		}
 	}
 	visible, maySave, err := s.db.BookAccess(ctx, g.reader.Viewer, g.reader.SessionID, g.itemID, g.fileID, now)
 	if err != nil || !visible {
+		s.mu.Lock()
+		delete(s.checked, token)
+		s.mu.Unlock()
 		return false, false, err
 	}
-	s.mu.Lock()
-	if len(s.checked) >= 10_000 {
-		clear(s.checked)
+	if g.reader.SessionID > 0 {
+		s.mu.Lock()
+		if len(s.checked) >= 10_000 {
+			clear(s.checked)
+		}
+		s.checked[token] = checked{maySave: maySave, until: now.Add(checkFor)}
+		s.mu.Unlock()
 	}
-	s.checked[token] = checked{maySave: maySave, until: now.Add(checkFor)}
-	s.mu.Unlock()
 	return true, maySave, nil
 }

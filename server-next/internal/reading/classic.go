@@ -28,13 +28,16 @@ type comicMember struct {
 }
 
 func comicFormat(format string) bool {
-	return format == FormatCBZ || format == FormatCBR && rarEnabled || format == FormatCB7 && sevenEnabled
+	return format == FormatCBZ || format == FormatCBT || format == FormatCBR && rarEnabled || format == FormatCB7 && sevenEnabled
 }
 
 // RAR and 7z parse untrusted counts and decoder windows in a separate, limited
 // invocation of this executable. Stage once per request, including remote files;
 // no library path, external decoder or extracted member touches the filesystem.
 func openBookArchive(ctx context.Context, f *bookFile, format string) (*archive, error) {
+	if format == FormatCBT {
+		return openTarArchive(f.at, f.size)
+	}
 	if format != FormatCBR && format != FormatCB7 {
 		return openArchive(f.at, f.size)
 	}

@@ -52,7 +52,7 @@ func Cover(r io.ReaderAt, size int64, ext string, limit int64) ([]byte, error) {
 	if ext == ".pdf" {
 		return pdfCover(r, size, limit)
 	}
-	if ext != ".epub" && ext != ".mobi" && ext != ".azw3" {
+	if ext != ".epub" && ext != ".mobi" && ext != ".azw3" && ext != ".fb2" {
 		return nil, nil
 	}
 	a, err := ebookArchive(r, size)

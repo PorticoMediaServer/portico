@@ -18,7 +18,6 @@ export async function shareRoute(target: ServerLinkTarget, read: ShareRead, sign
   switch (target.destination) {
     case 'home': case 'player': case 'homeRow': return undefined;
     case 'search': return shell(params.q ? {kind: 'search', query: params.q} : {kind: 'search'});
-    case 'readingSearch': return Object.freeze({kind: 'search-reading', query: params.q ?? ''});
     case 'libraries': return shell({kind: 'libraries'});
     case 'library': return params.libraryId ? shell({kind: 'library', libraryId: params.libraryId}) : undefined;
     case 'live': return shell({kind: 'live'});

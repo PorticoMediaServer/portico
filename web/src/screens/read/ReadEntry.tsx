@@ -1,6 +1,6 @@
 import {useGuardedLibraryContext, useLibraryRouteGuard} from '../browse/library-route-guard';
 import {forwardFacts} from '../../shell/fact-source';
-import {useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {useBlocker, useLocation} from '@tanstack/react-router';
 import {defaultI18n} from '@i18n';
 import {ReadingError, type ReadingSession} from '@portico/client-core';
@@ -21,7 +21,6 @@ import {ReaderBook, readerNear} from './ReaderBook';
 import type {ReaderTitle} from './ReaderTitleMenu';
 import {readDestination} from './navigation';
 import {readSearch} from './route-search';
-import {indexedReadingOpeningMarker, indexedReadingOpeningVersion, receiveIndexedReadingTarget, retireIndexedReadingOpening, subscribeIndexedReadingOpenings, type IndexedReadingReceiver} from '../search/reading-open-handoff';
 
 import {ReadOpenFailure, readFailureKind, readFailureReported, type ReadFailureKind} from './ReadOpenFailure';
 
@@ -32,17 +31,14 @@ type OpenBook = Readonly<{session: ReadingSession; publication: ReadingPublicati
 type ReadEntryProps = {captured: Captured; itemId: string; sourceId?: string; active?: boolean; onClose?: () => void};
 type ReceiverOpening = {context: Captured['context']; itemId: string; sourceId?: string; location: typeof router.state.location;
   carriedLocation?: typeof router.state.location; settingsLocation?: typeof router.state.location;
-  key: number; live: boolean; received: IndexedReadingReceiver; current: () => boolean; retire: () => void; reportError: (error: unknown) => void};
+  key: number; live: boolean; current: () => boolean; retire: () => void; reportError: (error: unknown) => void};
 const sameHistoryEntry = (left: typeof router.state.location, right: typeof router.state.location) => typeof left.state.__TSR_key === 'string'
-  && left.state.__TSR_key === right.state.__TSR_key && left.state.__TSR_index === right.state.__TSR_index && left.href === right.href
-  && indexedReadingOpeningMarker(left) === indexedReadingOpeningMarker(right);
+  && left.state.__TSR_key === right.state.__TSR_key && left.state.__TSR_index === right.state.__TSR_index && left.href === right.href;
 
 /** Real publication session; services start only inside the captured route lifetime. */
 export function ReadEntry(props: ReadEntryProps) {
   const {captured, itemId, sourceId, active = true, onClose} = props, location = useLocation({select: value => value});
-  const version = useSyncExternalStore(subscribeIndexedReadingOpenings, indexedReadingOpeningVersion, indexedReadingOpeningVersion);
   const [published, publish] = useState<ReceiverOpening>();
-  const [navigationRevision, invalidateNavigation] = useState(0);
   const owned = useRef<ReceiverOpening | undefined>(undefined), generation = useRef(0);
   // The opening keeps this commit's shell reporting port; a later binding identity must
   // not rebuild the received reading target.
@@ -58,8 +54,6 @@ export function ReadEntry(props: ReadEntryProps) {
     if (same && held.live && (held.location === location || held.carriedLocation === location
       || held.carriedLocation && sameHistoryEntry(held.carriedLocation, location))) {held.carriedLocation = location;return;}
     held?.retire();
-    const received = receiveIndexedReadingTarget(context, itemId, sourceId, location);
-    if (received.kind === 'pending') return;
     const session = context.session(), viewer = {...session.viewer}, report = shellEffects.current.reportError;
     let off = () => {};
     const authority = () => {
@@ -67,9 +61,9 @@ export function ReadEntry(props: ReadEntryProps) {
       const now = context.session();
       return now.sessionFamilyId === session.sessionFamilyId && (['serverId', 'authority', 'accountId', 'profileId', 'role'] as const).every(key => now.viewer[key] === viewer[key]);
     };
-    const opening: ReceiverOpening = {context, itemId, sourceId, location, key: ++generation.current, live: true, received,
+    const opening: ReceiverOpening = {context, itemId, sourceId, location, key: ++generation.current, live: true,
       retire: () => {opening.live = false;off();}, reportError: error => {if (opening.current()) report(error);}, current: () => {
-      if (!opening.live || !context.isCurrent() || received.kind === 'accepted' && !received.current()) return false;
+      if (!opening.live || !context.isCurrent()) return false;
       const actual = router.state.location;
       return authority() && (actual === opening.location || actual === opening.carriedLocation
         || !!opening.carriedLocation && sameHistoryEntry(actual, opening.carriedLocation)
@@ -82,14 +76,9 @@ export function ReadEntry(props: ReadEntryProps) {
       const fromSettings = !!from && !!opening.settingsLocation && sameHistoryEntry(from, opening.settingsLocation);
       if (authority() && (fromReader || fromSettings) && event.toLocation.pathname === '/settings') {opening.settingsLocation = event.toLocation;return;}
       if (authority() && fromSettings && sameHistoryEntry(event.toLocation, opening.location)) {opening.carriedLocation = event.toLocation;return;}
-      // A marked Back/Forward or unrelated opening cannot reuse this receiver.
-      if (received.kind !== 'ordinary') {
-        retireIndexedReadingOpening(context, opening.location);opening.retire();
-        queueMicrotask(() => {if (owned.current === opening) invalidateNavigation(value => value + 1);});
-      }
     });
     owned.current = opening;publish(opening);
-  }, [context, itemId, sourceId, active, location, version, navigationRevision]);
+  }, [context, itemId, sourceId, active, location]);
   useLayoutEffect(() => () => {owned.current?.retire();}, []);
   const receiver = published?.live && published.context === context && published.itemId === itemId && published.sourceId === sourceId && published.current()
     && (active ? published.location === location || published.carriedLocation === location || !!published.carriedLocation && sameHistoryEntry(published.carriedLocation, location)
@@ -101,7 +90,7 @@ export function ReadEntry(props: ReadEntryProps) {
 function ReadEntryBody({captured, itemId, sourceId, active = true, onClose, receiver}: ReadEntryProps & {receiver: ReceiverOpening}) {
   const [state, setState] = useState<Readonly<{book?: OpenBook; failed?: ReadFailureKind}>>({});
   const [stagedContents] = useState(() => takeContentsTarget(captured.context, itemId, sourceId));
-  const contentsTarget = receiver.received.kind === 'ordinary' ? stagedContents : undefined;
+  const contentsTarget = stagedContents;
   const [retry, setRetry] = useState(0);
   const progressWriter = useRef<ReturnType<typeof bindReadingProgress> | undefined>(undefined);
   // History waits here before changing location or firing the route's retirement events.
@@ -143,7 +132,6 @@ function ReadEntryBody({captured, itemId, sourceId, active = true, onClose, rece
     setState({});
     void (async () => {
       if (!currentReading()) throw new ReadingError('cancelled');
-      if (receiver.received.kind === 'refused' || receiver.received.kind === 'pending') throw new ReadingError('source_changed');
       const listed = await bindings.client.versions(itemId, life.signal), versions = listed.versions.filter(version => version.inventoryAvailable);
       if (!alive || !currentReading()) return;
       // Without an explicit version, open the one the server chose for this reader.
@@ -155,11 +143,6 @@ function ReadEntryBody({captured, itemId, sourceId, active = true, onClose, rece
       }
       const session = await bindings.open({itemId, sourceId: selected.sourceId});
       if (!alive || !currentReading()) throw new ReadingError('cancelled');
-      if (receiver.received.kind === 'accepted') {
-        const expected = receiver.received.target, manifest = session.manifest;
-        if (manifest.itemId !== expected.itemId || manifest.sourceId !== expected.sourceId || manifest.revision !== expected.sourceRevision)
-          throw new ReadingError('source_changed');
-      }
       publication = await createReadingPublication(session, life.signal);
       if (!alive || !currentReading()) throw new ReadingError('cancelled');
       if (contentsTarget) {

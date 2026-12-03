@@ -87,7 +87,7 @@ export type ReaderBookState = Readonly<{publication: ReadingPublication; control
  * through as it was instead (10-reading rule 14). */
 export const readerNear = (saved: ReadingProgress): number | undefined => saved.progress?.stale ? saved.progress.location.progression : undefined;
 
-export function ReaderBook({book, active, reportError, onBack, onOpenSettings, onSearchAll, environment = 'web', crease, saveHighlights, hintSeen, onHintSeen}: {/** The app's own memory of the first-run hint, where this page's storage is off. */ hintSeen?: boolean; onHintSeen?: () => void; saveHighlights?: (revision: number, signal: AbortSignal) => Promise<'saved' | 'cancelled'>; environment?: ReaderEnvironment; book: ReaderBookState; active: boolean; reportError: (error: unknown) => void; onBack: () => void; onOpenSettings: () => void; onSearchAll?: (query: string) => void; /** Actual vertical book fold for this window, or absent. */ crease?: Readonly<{left: number; right: number}>}) {
+export function ReaderBook({book, active, reportError, onBack, onOpenSettings, environment = 'web', crease, saveHighlights, hintSeen, onHintSeen}: {/** The app's own memory of the first-run hint, where this page's storage is off. */ hintSeen?: boolean; onHintSeen?: () => void; saveHighlights?: (revision: number, signal: AbortSignal) => Promise<'saved' | 'cancelled'>; environment?: ReaderEnvironment; book: ReaderBookState; active: boolean; reportError: (error: unknown) => void; onBack: () => void; onOpenSettings: () => void; /** Actual vertical book fold for this window, or absent. */ crease?: Readonly<{left: number; right: number}>}) {
   const {controller, publication, authority, title} = book;
   const mark = useReaderTitleMark(title, () => authority.isCurrent(), reportError), [versions, setVersions] = useState(false);
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot), width = useShellWidth(), height = useWindowHeight();
@@ -330,14 +330,8 @@ export function ReaderBook({book, active, reportError, onBack, onOpenSettings, o
         retry={searchFailed && searchFailed === searchScope && !searching ? {label: t('next.states.tryAgain'), onPress: () => {
           if (searchScopeRef.current === searchFailed && activeRef.current && authority.isCurrent()) {setSearchFailed(undefined); setSearchRetry(value => value + 1);}
         }} : undefined}
-        onSearchAll={onSearchAll && query.trim() ? () => {
-          const current = controller.getSnapshot(), value = query.trim();
-          if (!value || !active || !authority.isCurrent() || publication.signal.aborted || current.status !== 'ready'
-            || current.sourceId !== publication.source.id || current.sourceRevision !== publication.source.revision) return;
-          onSearchAll(value);
-        } : undefined}
         onStep={visibleHits.some(hit => hit.location !== undefined) ? stepSearch : undefined}
-        copy={{search: t('next.reader.search'), clear: t('next.reader.clear'), move: t('next.reader.move'), wholeWords: t('next.reader.wholeWords'), searchAll: t('next.reader.searchAll')}}/></ReaderPanel>
+        copy={{search: t('next.reader.search'), clear: t('next.reader.clear'), move: t('next.reader.move'), wholeWords: t('next.reader.wholeWords')}}/></ReaderPanel>
       : panel === 'display' ? <ReadingDisplay controller={controller} authority={authority} copy={readingDisplayCopy(defaultI18n, presentation, 7)}
         scale={{min: 1, max: 7, step: 1, ticks: [1, 2, 3, 4, 5, 6, 7]}} presentation={presentation} popover={layout.displayPopover} label={t('next.reader.display')}
         open onOpenChange={open => {if (!open) setPanel(undefined);}} anchorRef={anchor} reportError={code => reportError({code})}

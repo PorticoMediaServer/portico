@@ -12,14 +12,13 @@ export type ReaderSearchHit = Readonly<{
 export type ReaderSearchProps = Readonly<{
   query: string; onQuery: (value: string) => void; hits: readonly ReaderSearchHit[];
   current?: string; loading: boolean; resultSummary?: string; onStep?: (direction: 'previous' | 'next') => void;
-  onSearchAll?: () => void;
   /** A search that couldn't finish: its line is the summary, and this asks again for the same words. */
   retry?: Readonly<{label: string; onPress: () => void}>;
-  copy: Readonly<{search: string; clear: string; move: string; wholeWords: string; searchAll: string}>;
+  copy: Readonly<{search: string; clear: string; move: string; wholeWords: string}>;
 }>;
 
 /** desktop-read 8; phone-read 6. Searching and cancellation belong to the actual core. */
-export function ReaderSearch({query, onQuery, hits, current, loading, resultSummary, onStep, onSearchAll, retry, copy}: ReaderSearchProps) {
+export function ReaderSearch({query, onQuery, hits, current, loading, resultSummary, onStep, retry, copy}: ReaderSearchProps) {
   const id = useId();
   return <div className={styles.search}>
     <div className={styles.field}><Icon name="i-search" size={22} /><input type="search" aria-label={copy.search} value={query} autoFocus
@@ -34,7 +33,7 @@ export function ReaderSearch({query, onQuery, hits, current, loading, resultSumm
       {(hit.chapter || hit.page) && <span className={styles.where}>{hit.chapter && <span>{hit.chapter}</span>}{hit.page && <span>{hit.page}</span>}</span>}
       <p>{hit.context.map((span, index) => span.match ? <mark key={index}>{span.text}</mark> : span.text)}</p>
     </button>)}</div>
-    <footer className={styles.footer}><span>{copy.wholeWords}</span>{onSearchAll && <button type="button" onClick={onSearchAll}>{copy.searchAll}<Icon name="i-right" size={16} /></button>}</footer>
+    <footer className={styles.footer}><span>{copy.wholeWords}</span></footer>
   </div>;
 }
 

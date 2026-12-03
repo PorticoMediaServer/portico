@@ -118,7 +118,7 @@ test('twenty visited Reading occurrences project at most two guest slots while p
   let element: any, residence: Awaited<ReturnType<typeof mountRetained>> | undefined;
   const children = () => residence!.rows();
   for (let index = 0; index < 20; index++) {
-    if (index) {f.context.navigation.open({kind: 'search-reading', query: `book ${index}`}, f.context.authority()); renderer.renderRetained();}
+    if (index) {f.context.navigation.open({kind: 'settings-page', scope: 'account', page: 'reading'}, f.context.authority()); renderer.renderRetained();}
     const route: NativeShellRoute = {kind: 'read', itemId: `item-${index}`, sourceId: `source-${index}`}; original.push(route);
     f.context.navigation.open(route, f.context.authority()); renderer.render(route); element = renderer.renderRetained();
     if (!residence) residence = await mountRetained(element);
@@ -148,10 +148,10 @@ test('a third guest waits for the exact evicted incarnation teardown', async () 
   const residence = await mountRetained(element);
   const rows = () => residence.rows();
   const first = rows()[0]!, firstTicket = {}; first.props.onGuestState(true, firstTicket);
-  f.context.navigation.open({kind: 'search-reading', query: 'second'}, f.context.authority()); renderer.renderRetained();
+  f.context.navigation.open({kind: 'settings-page', scope: 'account', page: 'reading'}, f.context.authority()); renderer.renderRetained();
   f.context.navigation.open(routes[1]!, f.context.authority()); renderer.render(routes[1]!); await residence.update(renderer.renderRetained());
   const second = rows()[1]!, secondTicket = {}; second.props.onGuestState(true, secondTicket);
-  f.context.navigation.open({kind: 'search-reading', query: 'third'}, f.context.authority()); renderer.renderRetained();
+  f.context.navigation.open({kind: 'settings-page', scope: 'account', page: 'reading'}, f.context.authority()); renderer.renderRetained();
   f.context.navigation.open(routes[2]!, f.context.authority()); renderer.render(routes[2]!); await residence.update(renderer.renderRetained());
   assert.equal(rows()[0]!.props.resident, false); assert.equal(rows()[2]!.props.resident, false, 'successor waits for the original guest teardown');
   await residence.act(() => first.props.onGuestState(false, {})); assert.equal(rows()[2]!.props.resident, false, 'a different ticket cannot acknowledge eviction');
@@ -172,7 +172,7 @@ test('repeated openings of the same route object retain distinct presentation ow
   const residence = await mountRetained(element);
   const rows = () => residence.rows();
   const originalKey = residence.keys()[0];
-  f.context.navigation.open({kind: 'search-reading', query: 'same'}, f.context.authority()); renderer.renderRetained();
+  f.context.navigation.open({kind: 'settings-page', scope: 'account', page: 'reading'}, f.context.authority()); renderer.renderRetained();
   f.context.navigation.open(route, f.context.authority()); renderer.render(route); await residence.update(renderer.renderRetained());
   assert.equal(rows().length, 2); assert.equal(rows()[0]!.props.target, route); assert.equal(rows()[1]!.props.target, route);
   assert.equal(residence.keys()[0], originalKey); assert.notEqual(residence.keys()[1], originalKey);

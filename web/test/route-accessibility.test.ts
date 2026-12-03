@@ -6,7 +6,6 @@ import {announceRoute, mutationMayAffectHeading, observeRouteHeading, routeDocum
 test('representative destinations use named routes without copying resource ids or query text', () => {
   assert.equal(routeLabelKey('/'), 'next.home.shell.home');
   assert.equal(routeLabelKey('/search'), 'next.home.shell.search');
-  assert.equal(routeLabelKey('/search/reading'), 'next.home.shell.search');
   assert.equal(routeLabelKey('/library/opaque-id'), 'next.home.shell.libraries');
   assert.equal(routeLabelKey('/item/opaque-id'), 'next.controls.details');
   assert.equal(routeLabelKey('/settings'), 'next.shell.settings');

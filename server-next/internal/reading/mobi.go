@@ -38,8 +38,15 @@ func isMobi(r io.ReaderAt, size int64) bool {
 	return size >= 78 && err == nil && string(kind[:]) == "BOOKMOBI"
 }
 
-// ebookArchive opens an EPUB, or a MOBI or AZW3 as the EPUB it is rebuilt into.
+// ebookArchive opens an EPUB, or a MOBI, AZW3 or FB2 as the EPUB it is rebuilt into.
 func ebookArchive(r io.ReaderAt, size int64) (*archive, error) {
+	if isFB2(r, size) {
+		book, err := convertFB2(r, size)
+		if err != nil {
+			return nil, err
+		}
+		return book.archive(), nil
+	}
 	if !isMobi(r, size) {
 		return openArchive(r, size)
 	}
