@@ -150,15 +150,15 @@ export interface AnnotationBatch {
 
 export interface AnnotationBody {
   kind: string;
-  color: string;
+  color?: string;
   location: string;
-  madeOn: string;
+  madeOn?: string;
   progress: number;
-  chapter: string;
-  text: string;
-  note: string;
-  extra: unknown;
-  madeAgoMs: number;
+  chapter?: string;
+  text?: string;
+  note?: string;
+  extra?: unknown;
+  madeAgoMs?: number;
 }
 
 export interface AnnotationChange extends AnnotationBody {
@@ -203,8 +203,73 @@ export interface ArtworkPicturePage {
   nextCursor?: string;
 }
 
+export interface AudioConversion {
+  truePeakLimit: boolean;
+  sourceBitDepth: number;
+  gainDb: number;
+  codec: string;
+  sourceRate: number;
+  sourceStart: number;
+  sourceFrames: number;
+  rate: number;
+  channels: number;
+  bitDepth: number;
+  bitrateBps: number;
+}
+
+export interface AudioGain {
+  trackDb?: number;
+  albumDb?: number;
+  trackPeak?: number;
+  albumPeak?: number;
+  source: string;
+}
+
+export interface AudioLoudnessEnvelope {
+  intervalMs: number;
+  startLufs: number[];
+  endLufs: number[];
+}
+
 export interface AudioPick {
   trackId: string;
+}
+
+export interface AudioPlan {
+  sourceBitrateBps?: number;
+  conversionGainDb?: number;
+  loudnessAppliedDb?: number;
+  loudnessEnvelope?: AudioLoudnessEnvelope;
+  version: number;
+  mode: string;
+  id: string;
+  reason?: string;
+  url?: string;
+  container?: string;
+  codec?: string;
+  decoderConfig?: string;
+  sampleRate?: number;
+  channels?: number;
+  bitDepth?: number;
+  bytes?: number;
+  prefetchBytes?: number;
+  durationFrames?: number;
+  downmixed?: boolean;
+  trim?: AudioTrim;
+  gain?: AudioGain;
+  generation: number;
+  convert?: AudioConversion;
+  seekIndex?: AudioSeekIndex;
+}
+
+export interface AudioSeekIndex {
+  url: string;
+}
+
+export interface AudioTrim {
+  startFrames: number;
+  endFrames: number;
+  source: string;
 }
 
 export interface BackgroundWorkState {
@@ -367,7 +432,119 @@ export interface Capability {
   path?: string;
 }
 
+export interface CapabilityAudioCodec {
+  codec: string;
+  evidence?: string;
+  maxChannels?: number;
+  maxSampleRate?: number;
+  sampleRates?: number[];
+  maxBitDepth?: number;
+  variants?: string[];
+  objectAudio?: string[];
+}
+
+export interface CapabilityAudioDecode {
+  codec: string;
+  via?: string;
+  containers?: string[];
+  maxSampleRate?: number;
+  sampleRates?: number[];
+  maxChannels?: number;
+  maxBitDepth?: number;
+}
+
+export interface CapabilityAudioOutput {
+  route?: string;
+  maxChannels?: number;
+}
+
+export interface CapabilityClient {
+  family: string;
+  form?: string;
+  platform?: string;
+  platformVersion?: string;
+  os?: string;
+  osVersion?: string;
+  model?: string;
+  app?: string;
+  appVersion?: string;
+}
+
+export interface CapabilityDisplay {
+  dynamicRanges?: string[];
+}
+
 export interface CapabilityDocument {
+  version: number;
+  client: CapabilityClient;
+  engines?: CapabilityEngines;
+  engineSetting?: string;
+  display?: CapabilityDisplay;
+  audioOutput?: CapabilityAudioOutput;
+  maxBitrateBps?: number;
+  overrides?: CapabilityOverrides;
+  audioDecode?: CapabilityAudioDecode[];
+}
+
+export interface CapabilityEngine {
+  name?: string;
+  version?: string;
+  evidence?: string;
+  video?: CapabilityVideoCodec[];
+  audio?: CapabilityAudioCodec[];
+  audioPassthrough?: CapabilityAudioCodec[];
+  transports?: CapabilityTransport[];
+  subtitleRendering?: string[];
+  toneMapsHdr?: boolean;
+  embeddedAudioSwitching?: boolean;
+  liveChannels?: boolean;
+  liveNeedsHls?: boolean;
+}
+
+export interface CapabilityEngines {
+  native?: CapabilityEngine;
+  mpv?: CapabilityEngine;
+}
+
+export interface CapabilityOverrides {
+  forceStereo?: boolean;
+  disablePassthrough?: boolean;
+  disableHdr?: boolean;
+}
+
+export interface CapabilityTransport {
+  transport: string;
+  containers?: string[];
+  video?: string[];
+  audio?: string[];
+}
+
+export interface CapabilityVideoCodec {
+  codec: string;
+  evidence?: string;
+  profiles?: string[];
+  maxLevel?: number;
+  bitDepths?: number[];
+  maxWidth?: number;
+  maxHeight?: number;
+  maxFrameRate?: number;
+  maxBitrateBps?: number;
+  limits?: CapabilityVideoLimit[];
+  dynamicRanges?: string[];
+  dolbyVisionProfiles?: number[];
+  dolbyVisionProfile8Compatibility?: number[];
+  interlaced?: boolean;
+  chromaSubsampling?: string[];
+  frameRateModes?: string[];
+  codecTags?: string[];
+}
+
+export interface CapabilityVideoLimit {
+  maxWidth?: number;
+  maxHeight?: number;
+  maxFrameRate?: number;
+  bitDepths?: number[];
+  maxLevel?: number;
 }
 
 export interface CastCode {
@@ -972,6 +1149,13 @@ export interface ApiError {
   requestId: string;
 }
 
+export interface Event {
+  topic: string;
+  op: string;
+  id?: string;
+  libraryId?: string;
+}
+
 export interface FacetValue {
   value: string;
   label?: string;
@@ -1446,7 +1630,13 @@ export interface ItemQueryRequest {
   library?: string;
   parent?: string;
   person?: string;
+  role?: string;
+  creditGroup?: string;
   tag?: string;
+  list?: string;
+  collection?: string;
+  series?: string;
+  publication?: string;
   kind?: string[];
   filter?: Condition[];
   watched?: boolean;
@@ -1455,8 +1645,10 @@ export interface ItemQueryRequest {
   sort?: string;
   order?: string;
   cursor?: string;
+  at?: number;
   limit?: number;
   total?: boolean;
+  include?: string[];
 }
 
 export interface ItemRef {
@@ -2296,9 +2488,6 @@ export interface LyricsPaste {
   language?: string;
 }
 
-export interface MCPReply {
-}
-
 export interface Marker {
   kind: string;
   startMs: number;
@@ -2532,7 +2721,6 @@ export interface MetadataSettings {
 }
 
 export interface MetadataSettingsChange {
-  expectedRevision?: number;
   includeAdult?: boolean;
   tmdbReadToken?: string;
   tvdbProjectKey?: string;
@@ -2954,10 +3142,27 @@ export interface PlaybackDecisions {
   subtitles?: Decision;
 }
 
+export interface PlaybackInfo {
+  route: string;
+  routes: PlaybackRoutes;
+  reason: PlaybackReason;
+  source: PlaybackMediaFacts;
+  delivered: PlaybackMediaFacts;
+  losses: PlaybackLoss[];
+  network: string;
+  estimatedBitrateKbps?: number;
+  basis: string;
+}
+
 export interface PlaybackLease {
   expiresAt: string;
   reportEveryMs: number;
   generation?: number;
+}
+
+export interface PlaybackLoss {
+  feature: string;
+  replacement: PlaybackReplacement;
 }
 
 export interface PlaybackMarker {
@@ -2967,6 +3172,12 @@ export interface PlaybackMarker {
   endMs: number;
   confidence: string;
   automaticSafe: boolean;
+}
+
+export interface PlaybackMediaFacts {
+  video?: PlaybackPictureFacts;
+  audio?: PlaybackSoundFacts;
+  subtitles?: PlaybackSubtitleFacts;
 }
 
 export interface PlaybackOptions {
@@ -2981,6 +3192,40 @@ export interface PlaybackOptions {
   preferred: PlaybackPreferred;
   plan: PlaybackPlan;
   alternatives: Alternative[];
+}
+
+export interface PlaybackPictureConversion {
+  kind: string;
+  sourceDolbyVisionProfile: number;
+  sourceEnhancementType?: string;
+  enhancementDiscarded: boolean;
+  felResidualDiscarded: boolean;
+}
+
+export interface PlaybackPictureFacts {
+  container?: string;
+  codec: string;
+  profile?: string;
+  bitDepth?: number;
+  width?: number;
+  height?: number;
+  frameRate?: number;
+  frameRateNumerator?: number;
+  frameRateDenominator?: number;
+  frameRateMode?: string;
+  interlaced?: boolean;
+  chromaSubsampling?: string;
+  dynamicRange?: string;
+  dolbyVisionProfile?: number;
+  dolbyVisionCompatibility?: number;
+  dolbyVisionRpu?: boolean;
+  dolbyVisionBaseLayer?: boolean;
+  dolbyVisionEnhancementType?: string;
+  dolbyVisionCmVersion?: string;
+  hdr10Plus?: boolean;
+  masterDisplay?: string;
+  maxCll?: string;
+  conversion?: PlaybackPictureConversion;
 }
 
 export interface PlaybackPlan {
@@ -3006,8 +3251,30 @@ export interface PlaybackProgress {
   playClockMs?: number;
 }
 
+export interface PlaybackReason {
+  kind: string;
+  videoCodec?: string;
+  audioCodec?: string;
+  container?: string;
+  maxHeight?: number;
+  maxBitrateKbps?: number;
+}
+
+export interface PlaybackReplacement {
+  dynamicRange?: string;
+  audioCodec?: string;
+  channels?: number;
+  layout?: string;
+}
+
 export interface PlaybackResume {
   positionMs: number;
+}
+
+export interface PlaybackRoutes {
+  picture?: string;
+  sound?: string;
+  subtitles?: string;
 }
 
 export interface PlaybackSeek {
@@ -3028,10 +3295,24 @@ export interface PlaybackSession {
   countdown?: LiveCountdown;
   lease: PlaybackLease;
   presentation: Presentation;
-  playbackInfo?: unknown;
+  playbackInfo?: PlaybackInfo;
   end?: SessionEnd;
   command?: Command;
   retryAfterMs?: number;
+}
+
+export interface PlaybackSoundFacts {
+  codec: string;
+  profile?: string;
+  variant?: string;
+  objectAudio?: string;
+  channels?: number;
+  layout?: string;
+  sampleRate?: number;
+  bitDepth?: number;
+  lossless?: boolean;
+  delivery?: string;
+  bitrateKbps?: number;
 }
 
 export interface PlaybackStart {
@@ -3067,6 +3348,14 @@ export interface PlaybackSubtitle {
   forced: boolean;
   sdh: boolean;
   default: boolean;
+}
+
+export interface PlaybackSubtitleFacts {
+  format?: string;
+  language?: string;
+  title?: string;
+  origin?: string;
+  rendering?: string;
 }
 
 export interface PlaybackVersion {
@@ -3205,7 +3494,7 @@ export interface Presentation {
   subtitles: SubtitleFile[];
   decision: PlaybackDecisions;
   hdr?: HDR;
-  audioRender?: unknown;
+  audioRender?: AudioPlan;
   notice?: string;
 }
 
@@ -3556,13 +3845,8 @@ export interface ReceiverRequestPage {
   nextCursor?: string;
 }
 
-export interface RecommendationsReset {
-  operationId?: string;
-}
-
 export interface RecommendationsResetDone {
   serverId: string;
-  operationId?: string;
 }
 
 export interface RecoveryCodes {
@@ -3973,7 +4257,7 @@ export interface SegmentDetectionStatus {
   files: SegmentFileCounts;
   showsWaiting: number;
   catchUpComplete: boolean;
-  lastFullPassMS: number;
+  lastFullPassAt?: string;
   failures: SegmentReadFailure[];
 }
 
@@ -3996,13 +4280,11 @@ export interface SegmentLibraryStatus {
 export interface SegmentMarkerEdit {
   sourceId: string;
   sourceRevision: string;
-  expectedRevision: number;
-  requestId: string;
   action: string;
-  markerId: string;
-  kind: string;
-  startUS: string;
-  endUS: string;
+  markerId?: string;
+  kind?: string;
+  startMs?: number;
+  endMs?: number;
 }
 
 export interface SegmentReadFailure {
@@ -4010,7 +4292,7 @@ export interface SegmentReadFailure {
   title: string;
   state: string;
   errorCode: string;
-  updatedMS: number;
+  updatedAt?: string;
 }
 
 export interface SegmentReviewCounts {
@@ -4024,7 +4306,7 @@ export interface SegmentReviewEntry {
   itemId: string;
   title: string;
   number: number;
-  durationUS: string;
+  durationMs: number;
   state: string;
   errorCode: string;
   sourceId: string;
@@ -4038,8 +4320,8 @@ export interface SegmentReviewEntry {
 export interface SegmentReviewMarker {
   id: string;
   kind: string;
-  startUS: string;
-  endUS: string;
+  startMs: number;
+  endMs: number;
   confidence: number;
   provenance: string;
   basis: string;
@@ -4383,7 +4665,7 @@ export interface StateRequest {
   notInterested?: boolean | null;
   continueDismissed?: boolean | null;
   rating?: number | null;
-  madeAgoMs: number;
+  madeAgoMs?: number;
 }
 
 export interface Statistics {
@@ -4566,6 +4848,7 @@ export interface System {
   version?: string;
   apiMajor: number;
   capabilities: string[];
+  limits: SystemLimits;
   setupRequired: boolean;
   signInMethods: string[];
   warnings?: Warning[];
@@ -4573,6 +4856,11 @@ export interface System {
   atHome: boolean;
   move?: string;
   moveEndsAt?: string;
+}
+
+export interface SystemLimits {
+  maxPageSize: number;
+  keyRequestsPerMinute: number;
 }
 
 export interface Tag {
@@ -4810,6 +5098,7 @@ export interface ErrorBody {
 export interface Routes {
   'GET /v1/health/live': {access: 'public'; request: undefined; response: Health};
   'GET /v1/health/ready': {access: 'public'; request: undefined; response: Health};
+  'GET /v1/openapi.json': {access: 'public'; request: undefined; response: undefined};
   'GET /v1/system': {access: 'public'; request: undefined; response: System};
   'POST /v1/system/identity-proof': {access: 'public'; request: IdentityQuestion; response: IdentityProof};
   'POST /v1/auth/sign-in': {access: 'public'; request: SignInRequest; response: SignInResponse};
@@ -4917,7 +5206,7 @@ export interface Routes {
   'POST /v1/admin/remote-sources/drive-sign-in': {access: 'owner'; request: DriveSignInStart; response: DriveSignInStarted};
   'GET /v1/history': {access: 'withProfile'; request: undefined; response: HistoryPage};
   'DELETE /v1/history/{id}': {access: 'withProfile'; request: undefined; response: undefined};
-  'POST /v1/me/recommendations:reset': {access: 'withProfile'; request: RecommendationsReset; response: RecommendationsResetDone};
+  'POST /v1/me/recommendations:reset': {access: 'withProfile'; request: undefined; response: RecommendationsResetDone};
   'DELETE /v1/history': {access: 'withProfile'; request: undefined; response: undefined};
   'GET /v1/lists': {access: 'withProfile'; request: undefined; response: ListPage};
   'POST /v1/lists': {access: 'withProfile'; request: ListCreate; response: ListCreated};
@@ -4935,9 +5224,9 @@ export interface Routes {
   'GET /v1/playback/sessions': {access: 'withProfile'; request: undefined; response: AccountPlayback};
   'PATCH /v1/playback/sessions/{id}': {access: 'withProfile'; request: PlaybackChange; response: PlaybackSession};
   'DELETE /v1/playback/sessions/{id}': {access: 'withProfile'; request: PlaybackStop; response: undefined};
+  'POST /v1/playback/sessions': {access: 'withProfile'; request: PlaybackStart; response: PlaybackSession};
   'GET /v1/devices/{id}/capabilities': {access: 'signedIn'; request: undefined; response: CapabilityDocument};
   'PUT /v1/devices/{id}/capabilities': {access: 'signedIn'; request: CapabilityDocument; response: undefined};
-  'POST /v1/playback/sessions': {access: 'withProfile'; request: PlaybackStart; response: PlaybackSession};
   'GET /v1/playback/sessions/{id}': {access: 'withProfile'; request: undefined; response: PlaybackSession};
   'PUT /v1/playback/sessions/{id}/progress': {access: 'withProfile'; request: PlaybackProgress; response: PlaybackLease};
   'GET /v1/admin/playback/stream-limits': {access: 'owner'; request: undefined; response: StreamLimits};
@@ -5071,7 +5360,7 @@ export interface Routes {
   'POST /v1/admin/portico/left/{id}/let-back-in': {access: 'owner'; request: undefined; response: undefined};
   'GET /v1/admin/settings/integrations': {access: 'owner'; request: undefined; response: IntegrationSettings};
   'PUT /v1/admin/settings/integrations': {access: 'owner'; request: IntegrationSettingsEdit; response: IntegrationSettings};
-  'POST /v1/mcp': {access: 'signedIn'; request: JSON; response: MCPReply};
+  'POST /v1/mcp': {access: 'signedIn'; request: JSON; response: JSON};
   'GET /v1/admin/webhooks': {access: 'owner'; request: undefined; response: WebhookPage};
   'POST /v1/admin/webhooks': {access: 'owner'; request: WebhookCreate; response: WebhookSecret};
   'PATCH /v1/admin/webhooks/{id}': {access: 'owner'; request: WebhookEdit; response: Webhook};
@@ -5087,8 +5376,8 @@ export interface Routes {
   'DELETE /v1/receivers/current': {access: 'withProfile'; request: undefined; response: undefined};
   'GET /v1/receivers/current/requests': {access: 'withProfile'; request: undefined; response: ReceiverRequestPage};
   'PATCH /v1/receivers/current/requests/{requestId}': {access: 'withProfile'; request: ReceiverAnswer; response: ReceiverRequest};
-  'GET /v1/groups': {access: 'withProfile'; request: undefined; response: GroupSummaryPage};
   'POST /v1/groups': {access: 'withProfile'; request: GroupCreate; response: Room};
+  'GET /v1/groups': {access: 'withProfile'; request: undefined; response: GroupSummaryPage};
   'POST /v1/groups/join': {access: 'withProfile'; request: GroupJoin; response: Room};
   'GET /v1/groups/{id}': {access: 'withProfile'; request: undefined; response: Room};
   'PATCH /v1/groups/{id}': {access: 'withProfile'; request: GroupEdit; response: Room};
@@ -5100,9 +5389,9 @@ export interface Routes {
   'GET /v1/cast/config': {access: 'withProfile'; request: undefined; response: CastConfig};
   'POST /v1/cast/codes': {access: 'withProfile'; request: CastCodeRequest; response: CastCode};
   'POST /v1/cast/redeem': {access: 'public'; request: CastRedeem; response: SignInResponse};
+  'POST /v1/downloads': {access: 'withProfile'; request: DownloadAsk; response: Download};
   'GET /v1/items/{id}/download-options': {access: 'withProfile'; request: undefined; response: DownloadOptions};
   'GET /v1/downloads': {access: 'withProfile'; request: undefined; response: DownloadPage};
-  'POST /v1/downloads': {access: 'withProfile'; request: DownloadAsk; response: Download};
   'GET /v1/downloads/usage': {access: 'withProfile'; request: undefined; response: DownloadUsage};
   'GET /v1/downloads/{id}': {access: 'withProfile'; request: undefined; response: Download};
   'PATCH /v1/downloads/{id}': {access: 'withProfile'; request: DownloadChange; response: Download};
@@ -5203,7 +5492,7 @@ export interface Routes {
   'POST /v1/admin/segments/titles/{id}/redetect': {access: 'owner'; request: undefined; response: SegmentChanged};
   'POST /v1/admin/segments/redetect': {access: 'owner'; request: undefined; response: SegmentChanged};
   'POST /v1/admin/segments/retry': {access: 'owner'; request: undefined; response: SegmentChanged};
-  'POST /v1/items/{id}/analysis/markers': {access: 'owner'; request: SegmentMarkerEdit; response: undefined};
+  'POST /v1/admin/items/{id}/markers': {access: 'owner'; request: SegmentMarkerEdit; response: undefined};
   'GET /v1/items/{id}/scrub-previews': {access: 'withProfile'; request: undefined; response: ScrubPreviews};
   'GET /v1/admin/libraries/{id}/sound-analysis': {access: 'owner'; request: undefined; response: SoundAnalysisStatus};
   'POST /v1/music/mixes/{id}/playlist': {access: 'withProfile'; request: MusicMixSave; response: ListCreated};

@@ -45,6 +45,37 @@ func loadEpisodeSummaries(ctx context.Context, tx *sql.Tx, items []Item) error {
 	return rows.Err()
 }
 
+// loadExternalIDs attaches provider external ids to each item on a list page when asked.
+func loadExternalIDs(ctx context.Context, tx *sql.Tx, items []Item) error {
+	if len(items) == 0 {
+		return nil
+	}
+	at := make(map[int64][]int, len(items))
+	var ids []int64
+	for n, it := range items {
+		if _, seen := at[it.ID]; !seen {
+			ids = append(ids, it.ID)
+		}
+		at[it.ID] = append(at[it.ID], n)
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT item_id, provider, external_id FROM item_external_ids WHERE item_id IN `+intList(ids)+` ORDER BY provider`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var ext ExternalID
+		if err := rows.Scan(&id, &ext.Provider, &ext.ID); err != nil {
+			return err
+		}
+		for _, idx := range at[id] {
+			items[idx].ExternalIDs = append(items[idx].ExternalIDs, ext)
+		}
+	}
+	return rows.Err()
+}
+
 // ItemSummaries reads non-empty summaries for the named items (public ids) that the viewer may see.
 func (d *DB) ItemSummaries(ctx context.Context, v Viewer, publicIDs []string) (map[string]string, error) {
 	out := map[string]string{}

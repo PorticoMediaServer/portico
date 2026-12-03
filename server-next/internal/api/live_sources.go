@@ -101,12 +101,14 @@ func (s *Server) liveSourceRoutes() {
 		return s.sources.DiscoverTuners(r.Context(), time.Duration(req.WindowMS)*time.Millisecond)
 	})
 	Handle(s, "GET /v1/admin/live/sources", Owner, s.listLiveSources)
-	Handle(s, "POST /v1/admin/live/sources", Owner, s.createLiveSource).BodyLimit = maxUpload
+	createSrc := Handle(s, "POST /v1/admin/live/sources", Owner, s.createLiveSource)
+	createSrc.BodyLimit = maxUpload
+	createSrc.Statuses = []int{http.StatusCreated}
 	Handle(s, "POST /v1/admin/live/sources/preview", Owner, s.previewLiveSource).BodyLimit = maxUpload
 	Handle(s, "GET /v1/admin/live/sources/{id}", Owner, s.getLiveSource)
 	Handle(s, "PATCH /v1/admin/live/sources/{id}", Owner, s.saveLiveSource).BodyLimit = maxUpload
 	Handle(s, "DELETE /v1/admin/live/sources/{id}", Owner, s.deleteLiveSource)
-	Handle(s, "POST /v1/admin/live/sources/{id}/refresh", Owner, s.refreshLiveSource)
+	Handle(s, "POST /v1/admin/live/sources/{id}/refresh", Owner, s.refreshLiveSource).Statuses = []int{http.StatusAccepted}
 	Handle(s, "POST /v1/admin/live/sources/{id}/logos", Owner, s.importSourceLogos)
 	Handle(s, "GET /v1/admin/live/sources/{id}/channels", Owner, s.listSourceChannels)
 	Handle(s, "PATCH /v1/admin/live/sources/{id}/channels", Owner, s.editSourceChannels)

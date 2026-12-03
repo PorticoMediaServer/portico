@@ -329,9 +329,13 @@ func TestBrowserClientHeadersFitTheCORSPreflight(t *testing.T) {
 	custom := regexp.MustCompile(`['"]((?:Portico-|X-Portico-)[A-Za-z0-9-]+)['"]`)
 	sourceFile := regexp.MustCompile(`\.[cm]?[jt]sx?$`)
 	notMediaRequests := map[string]bool{
-		// These belong to Portico Services, not a media server.
+		// These belong to Portico Services (hosted-next), not a media server.
 		"Portico-Refresh": true, "X-Portico-Completion": true, "X-Portico-Continuation": true,
 		"X-Portico-CSRF-Cookie": true, "X-Portico-Platform": true, "X-Portico-Version": true,
+		"X-Portico-Installation-Id": true, "X-Portico-Device-Name": true, "X-Portico-Device-Platform": true,
+		"X-Portico-App": true, "X-Portico-App-Version": true,
+		// Retained only as exported constants in client-core; never sent on media-server requests.
+		"X-Portico-Device-Class": true, "X-Portico-App-Language": true,
 		// Reading consumes these response headers; it never sends them.
 		"Portico-Mutation-Key": true, "Portico-Mutation-Recovered": true,
 	}

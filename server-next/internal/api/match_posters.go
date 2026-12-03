@@ -48,7 +48,7 @@ func (s *Server) posterAddress(providerURL string) string {
 }
 
 func (s *Server) matchPosterRoutes() {
-	route := &Route{Pattern: "GET /v1/match-posters/{token}", Access: Public, Scope: ScopeOpen}
+	route := &Route{Pattern: "GET /v1/match-posters/{token}", Access: Public, Scope: ScopeOpen, ResponseContentType: "image/*"}
 	s.routes = append(s.routes, route)
 	s.mux.HandleFunc(route.Pattern, func(w http.ResponseWriter, r *http.Request) {
 		token, p := r.PathValue("token"), &s.matchPosters

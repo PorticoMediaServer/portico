@@ -54,17 +54,17 @@ type MetadataSettings struct {
 	OpenSubtitlesPasswordConfigured bool   `json:"openSubtitlesPasswordConfigured"`
 	// OpenSubtitles says how OpenSubtitles last answered Test connection. See metadata_subtitle_keys.go.
 	OpenSubtitles OpenSubtitlesStatus `json:"openSubtitles"`
+
+	revision
 }
 
 // MetadataSettingsChange is a save of the page. A field left out keeps its value. An empty key
-// removes the owner's own: TMDB uses Portico's key; TheTVDB becomes unavailable.
+// removes the owner's own: TMDB uses Portico's key; TheTVDB becomes unavailable. Send the
+// ETag read earlier in If-Match to refuse a save over a newer change (412).
 type MetadataSettingsChange struct {
-	// ExpectedRevision is the revision the page read; a page saved since is refused (412).
-	// Left out, the save is made over whatever is there.
-	ExpectedRevision *int64  `json:"expectedRevision,omitempty"`
-	IncludeAdult     *bool   `json:"includeAdult,omitempty"`
-	TMDBReadToken    *string `json:"tmdbReadToken,omitempty"`
-	TVDBProjectKey   *string `json:"tvdbProjectKey,omitempty"`
+	IncludeAdult   *bool   `json:"includeAdult,omitempty"`
+	TMDBReadToken  *string `json:"tmdbReadToken,omitempty"`
+	TVDBProjectKey *string `json:"tvdbProjectKey,omitempty"`
 	// The OpenSubtitles key, username and password. An empty username removes the account and
 	// its password; a new username without a password leaves none saved.
 	OpenSubtitlesAPIKey   *string `json:"openSubtitlesApiKey,omitempty"`
@@ -108,11 +108,13 @@ func (s *Server) metadataSettingsPage() (MetadataSettings, error) {
 	s.keys.mu.Lock()
 	defer s.keys.mu.Unlock()
 	// The document's revision is 0 until its first save; the page's starts at 1.
-	return MetadataSettings{Revision: doc.Revision + 1, IncludeAdult: metadata.Document.Get(s.settings).IncludeAdult,
+	rev := doc.Revision + 1
+	return MetadataSettings{Revision: rev, IncludeAdult: metadata.Document.Get(s.settings).IncludeAdult,
 		TMDBCredentialConfigured: s.keys.tmdb != "", TMDBCredentialUnreadable: s.keys.unreadable[settingTMDBKey],
 		TVDBCredentialConfigured: s.keys.tvdb != "", TVDBCredentialUnreadable: s.keys.unreadable[settingTVDBKey],
 		OpenSubtitlesKeyConfigured: s.keys.subtitles.APIKey != "", OpenSubtitlesUsername: s.keys.subtitles.Username,
-		OpenSubtitlesPasswordConfigured: s.keys.subtitles.Password != "", OpenSubtitles: s.subtitleStatus()}, nil
+		OpenSubtitlesPasswordConfigured: s.keys.subtitles.Password != "", OpenSubtitles: s.subtitleStatus(),
+		revision: revision(rev)}, nil
 }
 
 // checkSecretField refuses a key, user name or password that cannot be real: too long, or with
@@ -143,9 +145,16 @@ func (s *Server) saveMetadataSettings(r *http.Request, req MetadataSettingsChang
 			return MetadataSettings{}, err
 		}
 	}
+	rev, err := settingsIfMatch(r)
+	if err != nil {
+		return MetadataSettings{}, err
+	}
 	match := int64(-1)
-	if req.ExpectedRevision != nil {
-		match = *req.ExpectedRevision - 1
+	if rev >= 0 {
+		if rev < 1 {
+			return MetadataSettings{}, errStale()
+		}
+		match = rev - 1
 	}
 	// The switches are saved first: that save is the one refused when the page is out of date,
 	// and every save of the page moves its revision on, a key's alone too.

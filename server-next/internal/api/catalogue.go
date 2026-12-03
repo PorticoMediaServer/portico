@@ -178,7 +178,11 @@ func (s *Server) catalogueRoutes() {
 		if err != nil {
 			return ItemPage{}, err
 		}
-		page, err := s.db.Items(r.Context(), viewer(r), q)
+		read := s.db.Items
+		if q.List != "" && (q.Sort == "" || q.Sort == "order") {
+			read = s.db.ListEntries
+		}
+		page, err := read(r.Context(), viewer(r), q)
 		if err != nil {
 			return ItemPage{}, refuse(err)
 		}
@@ -388,7 +392,7 @@ func (s *Server) catalogueRoutes() {
 		return None{}, err
 	})
 	// The feed is a stream, not one JSON reply, so it is registered by hand.
-	feed := &Route{Pattern: "GET /v1/events", Access: WithProfile, Scope: ScopeRead}
+	feed := &Route{Pattern: "GET /v1/events", Access: WithProfile, Scope: ScopeRead, ResponseContentType: "text/event-stream"}
 	s.routes = append(s.routes, feed)
 	s.mux.HandleFunc(feed.Pattern, func(w http.ResponseWriter, r *http.Request) { s.events(w, r, feed) })
 }
@@ -612,6 +616,14 @@ func itemQuery(query url.Values) (db.ItemQuery, error) {
 		return q, err
 	}
 	q.WithTotal = total != nil && *total
+	for _, name := range strings.FieldsFunc(query.Get("include"), func(r rune) bool { return r == ',' }) {
+		switch name {
+		case "externalIds":
+			q.WithExternalIDs = true
+		default:
+			return q, ErrField("include", `Use "externalIds".`)
+		}
+	}
 	return q, nil
 }
 

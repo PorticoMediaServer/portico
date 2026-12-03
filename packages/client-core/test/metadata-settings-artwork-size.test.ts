@@ -36,19 +36,20 @@ test('a server that keeps no artwork limit and makes no other picture size sends
 });
 
 test('metadata writes preserve required limit/adult values and admit only an optional supported edge', async () => {
-  const calls: Array<{path: string; method?: string; body?: unknown}> = [];
-  const service = metadataSettingsService(async <T>(path: string, method?: string, body?: unknown) => {
-    calls.push({path, method, body});
+  const calls: Array<{path: string; method?: string; body?: unknown; headers?: Readonly<Record<string, string>>}> = [];
+  const service = metadataSettingsService(async <T>(path: string, method?: string, body?: unknown, _signal?: AbortSignal, options?: Readonly<{headers?: Readonly<Record<string, string>>}>) => {
+    calls.push({path, method, body, ...(options?.headers ? {headers: options.headers} : {})});
     return settings as T;
   });
   const change = {expectedRevision: 4, localArtworkLimitBytes: 2 ** 32, includeAdult: false};
   assert.equal((await service.read()).artworkMaxEdge, 1280);
   await service.save(change);
-  assert.deepEqual(calls[1], {path: '/v1/admin/metadata/settings', method: 'PUT', body: change});
+  assert.deepEqual(calls[1], {path: '/v1/admin/metadata/settings', method: 'PUT', body: {localArtworkLimitBytes: 2 ** 32, includeAdult: false}, headers: {'If-Match': '"4"'}});
   for (const artworkMaxEdge of [1280, 1920, 2560] as const) {
     const input = {...change, artworkMaxEdge};
     assert.equal((await service.save(input)).artworkMaxEdge, 1280, 'use the actual returned snapshot');
-    assert.deepEqual(calls.at(-1)?.body, input);
+    assert.deepEqual(calls.at(-1)?.body, {localArtworkLimitBytes: 2 ** 32, includeAdult: false, artworkMaxEdge});
+    assert.equal(calls.at(-1)?.headers?.['If-Match'], '"4"');
     assert.doesNotThrow(() => decode('PutMetadataSettingsRequest', input));
   }
   const count = calls.length;

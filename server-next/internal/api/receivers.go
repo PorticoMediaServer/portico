@@ -117,7 +117,8 @@ func (s *Server) receiverRoutes() {
 	// cancelling a receiver request works with ScopePlayback. Registering and answering as a
 	// receiver stays ScopeSession because a key is not a playing device.
 	Handle(s, "GET /v1/receivers", WithProfile, s.listReceivers)
-	Handle(s, "POST /v1/receivers/{id}/requests", WithProfile, s.askReceiver)
+	ask := Handle(s, "POST /v1/receivers/{id}/requests", WithProfile, s.askReceiver)
+	ask.Statuses = []int{http.StatusOK, http.StatusCreated}
 	Handle(s, "GET /v1/receivers/{id}/requests/{requestId}", WithProfile, func(r *http.Request, _ None) (ReceiverRequest, error) {
 		req, err := s.receivers.Get(receiverCallerID(CallerFrom(r.Context())), r.PathValue("requestId"))
 		if err == nil && req.To.PublicID != r.PathValue("id") && r.PathValue("id") != "current" {

@@ -80,10 +80,10 @@ export function MetadataSettingsPage({api, isCurrent, onLibraries, recommendatio
     const lifetime = new AbortController(); let live = true;
     const current = () => live && !lifetime.signal.aborted && active.current.api === api && active.current.isCurrent === isCurrent && isCurrent();
     const clear = () => {live = false; lifetime.abort(); setDenied(true); setDocument(undefined); setDraft(undefined);};
-    const request = async <T,>(path: string, method?: string, body?: unknown): Promise<T> => {
+    const request = async <T,>(path: string, method?: string, body?: unknown, _signal?: AbortSignal, options?: Readonly<{headers?: Readonly<Record<string, string>>}>): Promise<T> => {
       if (!current()) throw retired();
       try {
-        const result = await api.request<T>(path, method, body, lifetime.signal);
+        const result = await api.request<T>(path, method, body, lifetime.signal, options);
         if (!current()) throw retired();
         return result;
       } catch (problem) {

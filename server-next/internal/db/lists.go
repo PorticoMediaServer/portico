@@ -328,6 +328,11 @@ func (d *DB) ListEntries(ctx context.Context, v Viewer, q ItemQuery) (ItemPage, 
 	if err := loadImages(ctx, tx, page.Items); err != nil {
 		return page, err
 	}
+	if q.WithExternalIDs {
+		if err := loadExternalIDs(ctx, tx, page.Items); err != nil {
+			return page, err
+		}
+	}
 	return page, loadLeafCounts(ctx, tx, v, acc, page.Items)
 }
 

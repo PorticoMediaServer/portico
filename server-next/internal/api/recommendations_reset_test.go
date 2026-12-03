@@ -2,17 +2,21 @@ package api
 
 import "testing"
 
-// Reset recommendations answers with this server's id and the app's operation id, which the
-// app checks before saying it is done, and refuses an operation id it could not have made.
+// Reset recommendations answers with this server's id, accepts an optional Idempotency-Key
+// header, and refuses a malformed Idempotency-Key.
 func TestResetRecommendationsAnswers(t *testing.T) {
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	var done RecommendationsResetDone
-	if w := call(t, s, "POST", "/v1/me/recommendations:reset", owner, RecommendationsReset{OperationID: "op_1-a"}, &done); w.Code != 200 ||
-		done.ServerID != s.id || done.OperationID != "op_1-a" {
+	r := newRequest("POST", "/v1/me/recommendations:reset", owner, nil)
+	r.Header.Set("Idempotency-Key", "op_1-a")
+	w := serve(s, r)
+	if w.Code != 200 || jsonInto(w, &done) != nil || done.ServerID != s.id {
 		t.Fatalf("reset answered %d: %s", w.Code, w.Body)
 	}
-	if code := status(t, s, "POST", "/v1/me/recommendations:reset", owner, RecommendationsReset{OperationID: "not one"}); code != 400 {
-		t.Errorf("an operation id with a space answered %d, want 400", code)
+	bad := newRequest("POST", "/v1/me/recommendations:reset", owner, nil)
+	bad.Header.Set("Idempotency-Key", "not one")
+	if w := serve(s, bad); w.Code != 400 {
+		t.Errorf("an idempotency key with a space answered %d, want 400", w.Code)
 	}
 }

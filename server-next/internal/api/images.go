@@ -19,7 +19,7 @@ import (
 // lets a web page put it in an <img>, and lets every cache keep it for good, because the
 // picture behind one address never changes.
 func (s *Server) imageRoutes() {
-	route := &Route{Pattern: "GET /v1/images/{id}", Access: Public, Scope: ScopeOpen}
+	route := &Route{Pattern: "GET /v1/images/{id}", Access: Public, Scope: ScopeOpen, ResponseContentType: "image/*"}
 	s.routes = append(s.routes, route)
 	s.mux.HandleFunc(route.Pattern, func(w http.ResponseWriter, r *http.Request) {
 		size := func(name string) (int, bool) {

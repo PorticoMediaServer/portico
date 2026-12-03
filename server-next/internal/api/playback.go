@@ -31,7 +31,7 @@ func (s *Server) playbackRoutes() {
 	// Media addresses carry their own permission, the grant, so players that cannot send
 	// headers can fetch them. The engine answers them, bytes and refusals alike; a book's
 	// address is answered by the reading service.
-	media := &Route{Pattern: "GET /v1/media/{grant}/{file...}", Access: Public, Scope: ScopeOpen}
+	media := &Route{Pattern: "GET /v1/media/{grant}/{file...}", Access: Public, Scope: ScopeOpen, ResponseContentType: "application/octet-stream"}
 	s.routes = append(s.routes, media)
 	s.mux.HandleFunc(media.Pattern, func(w http.ResponseWriter, r *http.Request) {
 		if reading.IsGrant(r.PathValue("grant")) {
@@ -79,10 +79,12 @@ func (s *Server) playbackRoutes() {
 	Handle(s, "GET /v1/playback/sessions", WithProfile, s.accountPlayback)
 	Handle(s, "PATCH /v1/playback/sessions/{id}", WithProfile, s.changePlayback)
 	Handle(s, "DELETE /v1/playback/sessions/{id}", WithProfile, s.stopPlayback)
+	start := Handle(s, "POST /v1/playback/sessions", WithProfile, s.startPlayback)
+	start.Statuses = []int{http.StatusCreated, http.StatusAccepted}
 	for _, route := range []*Route{
 		Handle(s, "GET /v1/devices/{id}/capabilities", SignedIn, s.getCapabilities),
 		Handle(s, "PUT /v1/devices/{id}/capabilities", SignedIn, s.putCapabilities),
-		Handle(s, "POST /v1/playback/sessions", WithProfile, s.startPlayback),
+		start,
 		Handle(s, "GET /v1/playback/sessions/{id}", WithProfile, s.getPlayback),
 		Handle(s, "PUT /v1/playback/sessions/{id}/progress", WithProfile, s.reportPlayback),
 	} {

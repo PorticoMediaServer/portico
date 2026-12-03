@@ -119,7 +119,7 @@ test('the transport hint is normalized and sent as a header the server may narro
  assert.equal(api.getDeviceClass(),'mobile');
  await api.request('/v1/system');
  assert.equal(sent[1][transportClassHeader],'cellular');
- assert.equal(sent[1][deviceClassHeader],'mobile');
+ assert.equal(sent[1][deviceClassHeader],undefined);
 
  // An unrecognised declaration falls back to saying nothing at all.
  api.setTransportClass('satellite');
@@ -140,7 +140,7 @@ test('the decision trace is read, and a bad one costs only itself',async()=>{
  assert.equal(broken.decision,undefined);assert.equal(broken.failure,undefined);assert.equal(broken.toneMap,true);
  assert.equal(parseDecisionTrace({...decision,routes:[{route:'teleport',admissible:true,chosen:true}]}),undefined);
  setDeliveryContext({transportClass:'Wi-Fi',deviceClass:'television'});
- assert.deepEqual(deliveryContextHeaders(),{'X-Portico-Transport-Class':'wifi','X-Portico-Device-Class':'television'});
+ assert.deepEqual(deliveryContextHeaders(),{'X-Portico-Transport-Class':'wifi'});
  setDeliveryContext({transportClass:'unknown',deviceClass:''});
  assert.deepEqual(deliveryContextHeaders(),{});
 });
@@ -166,15 +166,16 @@ test('CD-25: audio rendition labels equal sanitized HLS NAME with exact-match id
 });
 
 
-test('tablet and the resolved app language reach actual API and playback transports',async()=>{
- const {setDeliveryContext,deliveryContextHeaders,appLanguageHeader}=await import('../src/delivery.ts');
+test('tablet deviceClass is stored for query params and appLanguage validates cleanly',async()=>{
+ const {setDeliveryContext,deliveryDeviceClass,deliveryContextHeaders,appLanguageHeader}=await import('../src/delivery.ts');
  setDeliveryContext({transportClass:'unknown',deviceClass:'',appLanguage:''});
  const sent:Record<string,string>[]=[];
  const api=new HttpLocalApi('http://127.0.0.1:19999','token',async(_input,init)=>{sent.push({...init?.headers as Record<string,string>});return new Response(JSON.stringify({ok:true}),{status:200,headers:{'Content-Type':'application/json'}});});
  api.setDeviceClass('tablet');api.setAppLanguage('en-ca');
  await api.request('/v1/system');
- assert.equal(sent[0][deviceClassHeader],'tablet');assert.equal(sent[0][appLanguageHeader],'en-CA');
- assert.equal(deliveryContextHeaders()[appLanguageHeader],'en-CA');
+ assert.equal(deliveryDeviceClass(),'tablet');
+ assert.equal(sent[0][deviceClassHeader],undefined);assert.equal(sent[0][appLanguageHeader],undefined);
+ assert.equal(deliveryContextHeaders()[appLanguageHeader],undefined);
  assert.throws(()=>api.setAppLanguage('not a language'));
  setDeliveryContext({transportClass:'unknown',deviceClass:'',appLanguage:''});
 });

@@ -22,7 +22,7 @@ test('NM-ID-02: the real Settings confirmation keeps its region, busy binding, B
     // (`/v1/me/recommendations:reset`), not a slash-separated guess.
     if (request.path === '/v1/me/recommendations:reset' && request.method === 'POST') {
       if (resetFlight) await resetFlight.promise;
-      return {status: 200, body: {serverId: fixture.pin.serverId, operationId: request.body.operationId, clearedNotInterested: 0}};
+      return {status: 200, body: {serverId: fixture.pin.serverId}};
     }
     return undefined;
   }});

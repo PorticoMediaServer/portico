@@ -3,7 +3,6 @@ import test, {type TestContext} from 'node:test';
 import {NativeModules} from './react-native-stub.mjs';
 import {HttpLocalApi, type LocalSession} from '../../../packages/client-core/src/index.ts';
 import {installationIdentity, setInstallationIdentity} from '../../../packages/client-core/src/installation.ts';
-import {deviceClassHeader} from '../../../packages/client-core/src/delivery.ts';
 import {accountAnswer, accountPath} from '../../../packages/client-core/test/next-wire.ts';
 import {routePath} from '../../../packages/contracts/src/routes.ts';
 import {nativeNetworkFetch} from '../src-next/platform/server-connections.ts';
