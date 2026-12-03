@@ -130,6 +130,7 @@ func (s *Service) ServeMedia(w http.ResponseWriter, r *http.Request, token, file
 			damaged(w, f, "book_damaged", err.Error())
 			return
 		}
+		defer a.close()
 		book, err := s.epub(version, a)
 		if err != nil {
 			damaged(w, f, "book_damaged", err.Error())
@@ -148,13 +149,13 @@ func (s *Service) ServeMedia(w http.ResponseWriter, r *http.Request, token, file
 		if r.URL.Query().Get("w") == "" {
 			width, werr = 0, nil
 		}
-		a, aerr := openBookArchive(ctx, f, format)
+		a, aerr := s.bookArchive(ctx, version, f, format)
 		if aerr != nil {
 			damaged(w, f, "book_damaged", aerr.Error())
 			return
 		}
 		defer a.close()
-		c, cerr := readComic(a)
+		c, cerr := s.comic(version, a)
 		if err != nil || cerr != nil || n < 0 || n >= len(c.pages) || werr != nil || width < 0 {
 			writeError(w, http.StatusNotFound, "not_found", "This is not available.")
 			return

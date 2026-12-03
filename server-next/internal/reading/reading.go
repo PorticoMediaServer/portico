@@ -66,9 +66,11 @@ type Service struct {
 	// only the server's owner may use the server from away.
 	OwnerOnlyAway func(*http.Request) bool
 
-	mu    sync.Mutex
-	books map[string]*epub     // EPUB package documents already read, by file and fingerprint
-	mobis map[string]*mobiBook // MOBI and AZW3 books already rebuilt, by file and fingerprint
+	mu       sync.Mutex
+	books    *lruCache[string, *epub]     // EPUB package documents already read, by file and fingerprint
+	comics   *lruCache[string, *comic]    // comic page lists already read, by file and fingerprint
+	mobis    *lruCache[string, *mobiBook] // MOBI and AZW3 books already rebuilt, by file and fingerprint
+	classics *classicCBZCache             // CBR and CB7 comics unpacked once to bounded LRU temp CBZs
 	// Copies is the folder download copies are made in (copies.go); copying makes one at a time.
 	Copies  string
 	copying sync.Mutex
@@ -88,8 +90,17 @@ type Reader struct {
 // New makes the service. key signs the addresses it hands out; it is kept by the server so
 // an address still works after a restart. sources opens remote sources, as playback's do.
 func New(d *db.DB, key string, now func() time.Time, sources func(context.Context, int64) (remote.Storage, time.Duration, error)) *Service {
-	return &Service{db: d, key: []byte(key), now: now, remote: sources, books: map[string]*epub{}, mobis: map[string]*mobiBook{},
-		checked: map[string]checked{}}
+	return &Service{
+		db:       d,
+		key:      []byte(key),
+		now:      now,
+		remote:   sources,
+		books:    newLRU[string, *epub](64, nil),
+		comics:   newLRU[string, *comic](64, nil),
+		mobis:    newLRU[string, *mobiBook](8, nil),
+		classics: newClassicCBZCache(defaultClassicMaxEntries, defaultClassicMaxBytes),
+		checked:  map[string]checked{},
+	}
 }
 
 // Opened is a book as its reader needs it.
@@ -184,7 +195,7 @@ func (s *Service) Open(ctx context.Context, who Reader, book db.Book, v db.BookV
 	}
 	err := s.withArchive(ctx, v, func(a *archive) error {
 		if comicFormat(out.Format) {
-			c, err := readComic(a)
+			c, err := s.comic(v, a)
 			if err == nil {
 				out.Pages, out.Direction = c.pages, c.direction
 			}
@@ -207,14 +218,17 @@ func (s *Service) Open(ctx context.Context, who Reader, book db.Book, v db.BookV
 	return out
 }
 
-// epub returns an EPUB's package, read once and then remembered for as long as the file is
-// unchanged, so each part asked for does not read it again.
+// epub returns an EPUB's package, read once and then remembered in a bounded LRU cache for as
+// long as the file is unchanged, so each part asked for does not read it again.
 func (s *Service) epub(v db.BookVersion, a *archive) (*epub, error) {
 	key := fmt.Sprint(v.FileID, ":", Fingerprint(v.Size, v.ModifiedNS))
 	s.mu.Lock()
-	e := s.books[key]
+	if s.books == nil {
+		s.books = newLRU[string, *epub](64, nil)
+	}
+	e, ok := s.books.get(key)
 	s.mu.Unlock()
-	if e != nil {
+	if ok && e != nil {
 		return e, nil
 	}
 	e, err := readEPUB(a)
@@ -222,12 +236,32 @@ func (s *Service) epub(v db.BookVersion, a *archive) (*epub, error) {
 		return nil, err
 	}
 	s.mu.Lock()
-	if len(s.books) >= 64 {
-		clear(s.books)
-	}
-	s.books[key] = e
+	s.books.put(key, e)
 	s.mu.Unlock()
 	return e, nil
+}
+
+// comic returns a comic archive's page list and direction, cached in a bounded LRU by
+// (fileID, fingerprint) so page turns do not re-sort entries or re-read ComicInfo.xml.
+func (s *Service) comic(v db.BookVersion, a *archive) (*comic, error) {
+	key := fmt.Sprint(v.FileID, ":", Fingerprint(v.Size, v.ModifiedNS))
+	s.mu.Lock()
+	if s.comics == nil {
+		s.comics = newLRU[string, *comic](64, nil)
+	}
+	c, ok := s.comics.get(key)
+	s.mu.Unlock()
+	if ok && c != nil {
+		return c, nil
+	}
+	c, err := readComic(a)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.comics.put(key, c)
+	s.mu.Unlock()
+	return c, nil
 }
 
 // withArchive opens a version's file through libraryfile and reads its list of entries. The
@@ -255,25 +289,36 @@ func (s *Service) withArchive(ctx context.Context, v db.BookVersion, fn func(*ar
 }
 
 // bookArchive opens a book's file as its reader reads it. A MOBI or AZW3 is rebuilt as an EPUB
-// once and kept for as long as the file is unchanged; its pictures are read from this file.
+// once and kept in an LRU cache; a CBR or CB7 is converted once to a bounded LRU temp CBZ so
+// page turns read directly from the cached zip without re-copying or forking per page.
 func (s *Service) bookArchive(ctx context.Context, v db.BookVersion, f *bookFile, format string) (*archive, error) {
+	if format == FormatCBR || format == FormatCB7 {
+		key := fmt.Sprint(v.FileID, ":", Fingerprint(v.Size, v.ModifiedNS))
+		s.mu.Lock()
+		if s.classics == nil {
+			s.classics = newClassicCBZCache(defaultClassicMaxEntries, defaultClassicMaxBytes)
+		}
+		cache := s.classics
+		s.mu.Unlock()
+		return cache.open(ctx, s.Copies, key, f, format)
+	}
 	if !mobiFormat(format) {
 		return openBookArchive(ctx, f, format)
 	}
 	key := fmt.Sprint(v.FileID, ":", Fingerprint(v.Size, v.ModifiedNS))
 	s.mu.Lock()
-	book := s.mobis[key]
+	if s.mobis == nil {
+		s.mobis = newLRU[string, *mobiBook](8, nil)
+	}
+	book, ok := s.mobis.get(key)
 	s.mu.Unlock()
-	if book == nil {
+	if !ok || book == nil {
 		var err error
 		if book, err = convertMobi(f.at, f.size); err != nil {
 			return nil, err
 		}
 		s.mu.Lock()
-		if len(s.mobis) >= 8 {
-			clear(s.mobis)
-		}
-		s.mobis[key] = book
+		s.mobis.put(key, book)
 		s.mu.Unlock()
 	}
 	return book.archive(f.at, f.size)

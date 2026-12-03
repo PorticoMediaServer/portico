@@ -54,8 +54,11 @@ func readComic(a *archive) (*comic, error) {
 		var meta struct {
 			Manga string `xml:"Manga"`
 		}
-		if raw, err := a.read(info, 1<<20); err == nil && decode(raw, &meta) == nil && strings.EqualFold(meta.Manga, "YesAndRightToLeft") {
-			c.direction = "rtl"
+		if raw, err := a.read(info, 1<<20); err == nil && decode(raw, &meta) == nil {
+			manga := strings.TrimSpace(meta.Manga)
+			if strings.EqualFold(manga, "YesAndRightToLeft") || strings.EqualFold(manga, "Yes") {
+				c.direction = "rtl"
+			}
 		}
 	}
 	return c, nil
@@ -173,8 +176,11 @@ func smaller(ctx context.Context, open func() (io.ReadCloser, error), width int)
 	if err != nil {
 		return nil, "", nil, err
 	}
-	config, format, err := image.DecodeConfig(rc)
-	rc.Close()
+	defer rc.Close()
+	// Peek dimensions from the single open stream, buffering only the header bytes consumed
+	// by image.DecodeConfig so full decode reuses the same stream without reopening.
+	var header bytes.Buffer
+	config, format, err := image.DecodeConfig(io.TeeReader(rc, &header))
 	if err != nil || config.Width <= width || config.Width <= 0 || config.Height <= 0 {
 		return nil, "", nil, nil
 	}
@@ -188,11 +194,7 @@ func smaller(ctx context.Context, open func() (io.ReadCloser, error), width int)
 	}
 	kept := int64(0)
 	defer func() { pageMemory.give(need - kept) }()
-	if rc, err = open(); err != nil {
-		return nil, "", nil, err
-	}
-	picture, _, err := image.Decode(rc)
-	rc.Close()
+	picture, _, err := image.Decode(io.MultiReader(&header, rc))
 	if err != nil {
 		return nil, "", nil, errPageDamaged
 	}

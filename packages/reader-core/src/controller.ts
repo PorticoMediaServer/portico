@@ -315,7 +315,7 @@ export class ReaderController<P extends object> {
       throwIfAborted(signal);
       const image = await Promise.race([document.page(index,{width:options.width,signal}),stopped]);
       throwIfAborted(signal);if (!this.current(session)) throw new ReaderError('aborted');
-      if (!['image/jpeg','image/png','image/webp'].includes(image.mime) || !(image.bytes instanceof Uint8Array)
+      if (!['image/jpeg','image/png','image/webp','image/avif'].includes(image.mime) || !(image.bytes instanceof Uint8Array)
         || !image.bytes.length || image.bytes.length > 16*1024*1024 || !Number.isSafeInteger(image.width) || image.width < 1
         || !Number.isSafeInteger(image.height) || image.height < 1) throw new ReaderError('invalid_book');
       return Object.freeze({...image,bytes:image.bytes.slice()});

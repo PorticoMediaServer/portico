@@ -201,6 +201,9 @@ func (s *Service) PruneCopies(context.Context) error {
 	defer s.copying.Unlock()
 	entries, _ := os.ReadDir(s.Copies)
 	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
 		name := filepath.Join(s.Copies, e.Name())
 		info, err := e.Info()
 		if err != nil {

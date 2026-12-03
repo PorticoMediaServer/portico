@@ -308,7 +308,7 @@ func (r *run) readingPictures(f *folder, file *found, alone bool) []db.ImportIma
 func (r *run) embedded(file *found, wantCover bool) (d details, images []db.ImportImage, read bool) {
 	d = details{}
 	ext := strings.ToLower(path.Ext(file.rel))
-	pdf := ext == ".pdf" && wantCover && r.s.Pictures != nil
+	pdf := ext == ".pdf"
 	// A MOBI or AZW3 is read as the EPUB it is rebuilt into (reading.EPUBPackage and the rest).
 	ebook := ext == ".epub" || ext == ".mobi" || ext == ".azw3"
 	if r.lib.Options.Depth == db.DepthFiles || !ebook && ext != ".cbz" && ext != ".cbr" && ext != ".cb7" && !pdf {
@@ -326,9 +326,24 @@ func (r *run) embedded(file *found, wantCover bool) (d details, images []db.Impo
 	}
 	defer f.Close()
 	if pdf {
-		// A PDF's details are what its name says; its cover is its first page, drawn.
-		if raw, err := reading.Cover(f, f.Size(), ext, maxPicture); err == nil {
-			images = r.embeddedCover(file, raw)
+		// Extract PDF /Info metadata (title, author, year) and, when needed, draw its first page cover.
+		coverLimit := int64(0)
+		if wantCover && r.s.Pictures != nil {
+			coverLimit = maxPicture
+		}
+		if info, raw, err := reading.PDF(f, f.Size(), coverLimit); err == nil {
+			if info.Title != "" {
+				d["album"] = info.Title
+			}
+			if info.Author != "" {
+				d["author"] = info.Author
+			}
+			if info.Year != "" {
+				d["year"] = info.Year
+			}
+			if len(raw) > 0 {
+				images = r.embeddedCover(file, raw)
+			}
 		}
 		return d, images, true
 	}
@@ -394,9 +409,22 @@ func (r *run) rereads(file *found) bool {
 // comicDetails puts what a comic's ComicInfo.xml said on its item, as the file's own.
 func comicDetails(item *db.ImportItem, d details) {
 	writers := d.names("authors", "author")
-	item.Year, item.Summary, item.Tags, item.Credits = d.year(), d["description"], readingTags(d), credits(db.RoleAuthor, writers)
+	artists := d.names("artists", "artist")
+	allCredits := append(credits(db.RoleAuthor, writers), credits(db.RoleArtist, artists)...)
+	tags := readingTags(d)
+	for _, arc := range d.names("story_arcs", "story_arc") {
+		tags = append(tags, db.TagName{Kind: db.TagLabel, Name: arc})
+	}
+	item.Year, item.Summary, item.Tags, item.Credits = d.year(), d["description"], tags, allCredits
+	if rating := strings.TrimSpace(d["content_rating"]); rating != "" {
+		item.ContentRating = rating
+	}
+	if vol := number(d["volume"]); vol > 0 && item.ParentIndex == nil {
+		item.ParentIndex = &vol
+	}
 	given(item, fieldIf(d["album"] != "", db.FieldTitle), fieldIf(d.year() > 0, db.FieldYear), fieldIf(d["description"] != "", db.FieldSummary),
-		fieldIf(len(genreTags(d)) > 0, db.FieldGenres), fieldIf(d["publisher"] != "", db.FieldStudios), fieldIf(len(writers) > 0, db.FieldCredits))
+		fieldIf(len(genreTags(d)) > 0, db.FieldGenres), fieldIf(d["publisher"] != "", db.FieldStudios), fieldIf(len(allCredits) > 0, db.FieldCredits),
+		fieldIf(item.ContentRating != "", db.FieldContentRating))
 }
 
 // issue reads the file's own publication and date before names supply missing facts.

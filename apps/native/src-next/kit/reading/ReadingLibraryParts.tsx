@@ -3,7 +3,7 @@ import {ScrollView, Text, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {generatedCoverTint} from '@portico/design';
 import {defaultI18n} from '../../../../../packages/i18n/src';
-import {readingResumePage, type ReadingItem} from '../../../../../packages/client-core/src';
+import {readingResumeChapter, readingResumePage, type ReadingItem} from '../../../../../packages/client-core/src';
 import {readingDuration} from '../../../../../packages/client-core/src/reading-manifest-facts';
 import type {useBooksLibrary} from '../../pages/shared/reading/useBooksLibrary';
 import type {NativeShellRuntime} from '../../shell/runtime';
@@ -23,10 +23,12 @@ import {formatShelfHeading} from '../layout/cinematic';
 import {usePageWidth} from '../layout/page-inset';
 import {useTheme} from '../theme';
 
-/** Where a Continue card's book is (SRV-A2): its page for a page book, nothing for an EPUB. */
-function resumeDetail(progress: Parameters<typeof readingResumePage>[0]): {id: string; text: string; role: 'context'}[] {
+/** Where a Continue card's book is (SRV-A2): its page for a page book, or human chapter title for an EPUB. */
+function resumeDetail(progress: Parameters<typeof readingResumePage>[0] & Parameters<typeof readingResumeChapter>[0]): {id: string; text: string; role: 'context'}[] {
   const page = readingResumePage(progress);
-  return page === undefined ? [] : [{id: 'section', text: defaultI18n.t('next.reader.pageLabel', {page: defaultI18n.number(page)}), role: 'context'}];
+  if (page !== undefined) return [{id: 'section', text: defaultI18n.t('next.reader.pageLabel', {page: defaultI18n.number(page)}), role: 'context'}];
+  const chapter = readingResumeChapter(progress);
+  return chapter ? [{id: 'section', text: chapter, role: 'context'}] : [];
 }
 
 const initial = (title: string): string => title.trim().slice(0, 1).toUpperCase() || '·';

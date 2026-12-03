@@ -72,7 +72,7 @@ public final class PorticoReaderAndroidAssets {
       };
       Map<String,String> headers = new HashMap<>();
       headers.put("Cache-Control", "no-store"); headers.put("X-Content-Type-Options", "nosniff");
-      headers.put("Content-Security-Policy", "default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; connect-src 'self' blob:; frame-src blob:; worker-src 'self' blob:; base-uri 'none'; form-action 'none'");
+      headers.put("Content-Security-Policy", "default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline' blob:; img-src 'self' blob: data:; font-src 'self' blob: data:; connect-src 'self' blob:; frame-src blob:; worker-src 'self' blob:; base-uri 'none'; form-action 'none'");
       return new WebResourceResponse(mime, mime.startsWith("text/") || mime.equals("application/json") ? "utf-8" : null, 200, "OK", headers, body);
     } catch (IOException error) { return denied(); }
   }

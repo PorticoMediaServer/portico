@@ -188,7 +188,9 @@ export async function createReadingPublication(session:ReaderSessionInput,caller
               if(page.index!==index||page.name!==pageNames[index]||!(page.bytes instanceof Uint8Array)||page.bytes.length>16*1024*1024)
                 throw new ReaderError('invalid_book');
               const image=rasterInfo(page.bytes);
-              if(image.mime!==page.mime||image.width>options.width)throw new ReaderError('invalid_book');
+              if(image.mime!==page.mime)throw new ReaderError('invalid_book');
+              // WebP and AVIF may be served untouched when the server cannot transcode them down.
+              if(image.mime!=='image/webp'&&image.mime!=='image/avif'&&image.width>options.width)throw new ReaderError('invalid_book');
               return Object.freeze({index,name:page.name,bytes:page.bytes.slice(),image});
             });}finally{task.dispose();}
           },dispose(){providerLife.abort();providerScope.dispose();}};
