@@ -601,6 +601,9 @@ func itemQuery(query url.Values) (db.ItemQuery, error) {
 		if q.At, err = strconv.Atoi(at); err != nil || q.At < 0 {
 			return q, ErrField("at", "Use a position in the list, counting from 0.")
 		}
+		if q.At > db.MaxAtOffset {
+			return q, ErrField("at", "Use a position at or below 50,000, or page with cursor.")
+		}
 	}
 	switch query.Get("order") {
 	case "":
@@ -635,6 +638,9 @@ const undoOffered = db.UndoLifetime / 2
 // browser with several tabs shares a sign-in. One more than this closes the oldest.
 const feedsPerSignIn = 4
 
+// logFeedsPerCaller is how many live admin log streams one caller may hold open at once.
+const logFeedsPerCaller = 2
+
 // feeds tracks the open change feeds of each sign-in, oldest first, and fans out
 // policy-change wakeups (such as SignInFromOutside switching to owner-only).
 type feeds struct {
@@ -667,20 +673,38 @@ type feed struct {
 	close context.CancelFunc
 }
 
+func feedCallerKey(prefix string, c Caller) string {
+	switch {
+	case c.SessionID != 0:
+		return fmt.Sprintf("%ssession %d", prefix, c.SessionID)
+	case c.Key && c.KeyID != 0:
+		return fmt.Sprintf("%skey %d", prefix, c.KeyID)
+	case c.ProfileID != 0:
+		return fmt.Sprintf("%sprofile %d", prefix, c.ProfileID)
+	default:
+		return fmt.Sprintf("%suser %d", prefix, c.UserID)
+	}
+}
+
 // join registers a feed and returns its context, which ends when the request does or when
 // newer feeds of the same sign-in push it out, and a function to call when the feed ends.
 func (f *feeds) join(ctx context.Context, c Caller) (context.Context, func()) {
-	key := fmt.Sprintf("session %d", c.SessionID)
-	if c.SessionID == 0 {
-		key = fmt.Sprintf("profile %d", c.ProfileID) // a request made with a key
-	}
+	return f.joinWithCap(ctx, feedCallerKey("", c), feedsPerSignIn)
+}
+
+// joinLog registers an admin log SSE stream capped per caller.
+func (f *feeds) joinLog(ctx context.Context, c Caller) (context.Context, func()) {
+	return f.joinWithCap(ctx, feedCallerKey("log:", c), logFeedsPerCaller)
+}
+
+func (f *feeds) joinWithCap(ctx context.Context, key string, cap int) (context.Context, func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.open == nil {
 		f.open = map[string][]feed{}
 	}
-	if list := f.open[key]; len(list) >= feedsPerSignIn {
+	if list := f.open[key]; len(list) >= cap {
 		list[0].close()
 		f.open[key] = list[1:]
 	}
@@ -713,10 +737,17 @@ const (
 	eventsPerPoll = 20  // more item changes than this in one look are sent as one event per library
 )
 
-// eventCallerStillAllowed re-checks session revocation, home-only / viewing-hours limits,
-// and owner-only away policy while an event stream is open.
+// eventCallerStillAllowed re-checks session/key revocation, disabled/inactive accounts,
+// home-only / viewing-hours limits, and owner-only away policy while an event stream is open.
 func (s *Server) eventCallerStillAllowed(ctx context.Context, r *http.Request, c Caller) bool {
-	if c.SessionID != 0 && s.db.TokenRefused(c.SessionID, c.Stamp) {
+	if c.Key {
+		if c.KeyID <= 0 {
+			return false
+		}
+		if _, ok, err := s.db.KeyStillActive(ctx, c.KeyID, c.UserID, c.ProfileID, s.now()); err != nil || !ok {
+			return false
+		}
+	} else if c.SessionID != 0 && s.db.TokenRefused(c.SessionID, c.Stamp) {
 		return false
 	}
 	if err := s.db.AccountOpen(ctx, c.UserID, s.fromHome(r), s.now()); err != nil {
@@ -741,6 +772,10 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, route *Route) {
 	}
 	c := CallerFrom(r.Context())
 	if err := s.db.AccountOpen(r.Context(), c.UserID, s.fromHome(r), s.now()); err != nil {
+		if errors.Is(err, db.ErrAccountUnavailable) {
+			s.writeError(w, r, refusal(http.StatusForbidden, "account_unavailable", "This account is turned off.", false))
+			return
+		}
 		s.writeError(w, r, err)
 		return
 	}

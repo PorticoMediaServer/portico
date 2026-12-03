@@ -3,8 +3,11 @@ package remote_test
 import (
 	"bytes"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -189,5 +192,75 @@ func TestAnRcloneNameWithAMetadataAddressIsRefused(t *testing.T) {
 		if _, err := remote.ParseRcloneConfig(paste); err != nil {
 			t.Errorf("%q: %v", paste, err)
 		}
+	}
+}
+
+// F-04b: WebDAV dialControl rejects IPv6 zone IDs (fe80::1%eth0), IPv6 transition-wrapped
+// link-local/loopback addresses, unspecified/multicast addresses, and Portico's own listen port.
+func TestWebDAVDialControlHardening(t *testing.T) {
+	// Literal URLs carrying IPv6 zone IDs or transition-wrapped forbidden addresses are refused.
+	for _, blocked := range []string{
+		"http://[fe80::1%25eth0]/dav/",
+		"http://[fd12::1%25eth0]/dav/",
+		"http://[::1%25lo]:8080/dav/",
+		"http://[64:ff9b::169.254.169.254]/dav/",
+		"http://[2002:a9fe:a9fe::1]/dav/",
+		"http://[2001:0:4136:e378:8000:63bf:80ff:fffe]/dav/",
+		"http://[::127.0.0.1]:8080/dav/",
+		"http://[64:ff9b::7f00:1]:8080/dav/",
+		"http://0.0.0.0:8080/dav/",
+	} {
+		if _, err := remote.NewWebDAV(blocked, "", ""); !errors.Is(err, remote.ErrAddressRefused) {
+			t.Errorf("NewWebDAV(%q) = %v, want ErrAddressRefused", blocked, err)
+		}
+	}
+
+	// Redirects to zone-ID IPv6, IPv4-mapped loopback, and transition addresses are refused at dial time.
+	for _, target := range []string{
+		"http://[fe80::1%25eth0]:80/meta",
+		"http://[::ffff:127.0.0.1]:8080/v1/system",
+		"http://[64:ff9b::169.254.169.254]:80/latest",
+		"http://[2002:a9fe:a9fe::1]:80/latest",
+		"http://0.0.0.0:80/x",
+	} {
+		redir := httptest.NewServer(http.RedirectHandler(target, http.StatusFound))
+		dav, err := remote.NewWebDAV(redir.URL+"/", "", "")
+		if err != nil {
+			redir.Close()
+			t.Fatalf("NewWebDAV(%s): %v", redir.URL, err)
+		}
+		_, err = dav.Open(ctx, "film.mkv")
+		redir.Close()
+		if !errors.Is(err, remote.ErrAddressRefused) {
+			t.Errorf("redirect to %q = %v, want ErrAddressRefused", target, err)
+		}
+	}
+
+	// Portico's own listen port on loopback is refused at dial time while other ports remain allowed.
+	own := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeContent(w, r, "", time.Unix(1700000000, 0), bytes.NewReader([]byte("secret")))
+	}))
+	defer own.Close()
+	u, err := url.Parse(own.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, portStr, err := net.SplitHostPort(u.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote.ListensOn(port)
+	t.Cleanup(func() { remote.ListensOn(0) })
+
+	dav, err := remote.NewWebDAV(own.URL+"/", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dav.Open(ctx, "film.mkv"); !errors.Is(err, remote.ErrAddressRefused) {
+		t.Fatalf("dialing own listen port %d = %v, want ErrAddressRefused", port, err)
 	}
 }

@@ -158,6 +158,9 @@ type ItemPage struct {
 	Total      int
 }
 
+// MaxAtOffset bounds ItemQuery.At so large SQLite OFFSET scans cannot tie up a reader.
+const MaxAtOffset = 50_000
+
 const (
 	defaultPageSize = 50
 	MaxPageSize     = 200
@@ -356,6 +359,9 @@ func (d *DB) Items(ctx context.Context, v Viewer, q ItemQuery) (ItemPage, error)
 		q.Limit = defaultPageSize
 	}
 	q.Limit = min(q.Limit, maxPageSize)
+	if q.At > MaxAtOffset {
+		return page, invalid("Use a position at or below 50,000, or page with cursor.")
+	}
 	tx, err := d.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return page, err

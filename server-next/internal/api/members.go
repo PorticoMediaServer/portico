@@ -228,16 +228,21 @@ func (s *Server) editMember(r *http.Request, req MemberEdit) (Member, error) {
 	m, err := s.db.UpdateMember(r.Context(), db.MemberEdit{ActorID: caller.UserID, ActorRole: caller.Role, PublicID: r.PathValue("id"),
 		Role: req.Role, Disabled: req.Disabled, Notes: req.Notes, AllLibraries: req.AllLibraries, Libraries: req.Libraries,
 		AllowDownloads: req.AllowDownloads, Limits: limits, Now: s.now()})
-	if err == nil && req.Limits != nil && !m.Limits.AllowWatchTogether {
-		// Watch Together is off for the whole account: its profiles leave the groups they are
-		// in at once, as one profile does when its own switch is turned off.
+	if err == nil && (m.Disabled || req.Limits != nil && !m.Limits.AllowWatchTogether) {
+		// Watch Together is off for the whole account or the account was disabled: its profiles
+		// leave the groups they are in at once, as one profile does when its own switch is turned off.
 		profiles, err := s.db.Profiles(r.Context(), m.ID)
 		if err != nil {
 			return Member{}, err
 		}
-		for _, p := range profiles {
-			s.groups.LeaveAll(p.ID)
+		if s.groups != nil {
+			for _, p := range profiles {
+				s.groups.LeaveAll(p.ID)
+			}
 		}
+	}
+	if err == nil && (req.Disabled != nil || req.Role != nil || req.AllLibraries != nil || req.Libraries != nil || req.Limits != nil) {
+		s.feeds.notify()
 	}
 	return memberOut(m), memberError(err)
 }
@@ -247,7 +252,24 @@ func (s *Server) deleteMember(r *http.Request, _ None) (None, error) {
 	if err := s.keyMayNotRemoveAdmin(r, caller, "remove an administrator"); err != nil {
 		return None{}, err
 	}
-	return None{}, memberError(s.db.DeleteMember(r.Context(), caller.UserID, caller.Role, r.PathValue("id"), s.now()))
+	var profileIDs []int64
+	if m, err := s.db.Member(r.Context(), r.PathValue("id")); err == nil {
+		if profiles, err := s.db.Profiles(r.Context(), m.ID); err == nil {
+			for _, p := range profiles {
+				profileIDs = append(profileIDs, p.ID)
+			}
+		}
+	}
+	if err := s.db.DeleteMember(r.Context(), caller.UserID, caller.Role, r.PathValue("id"), s.now()); err != nil {
+		return None{}, memberError(err)
+	}
+	if s.groups != nil {
+		for _, id := range profileIDs {
+			s.groups.LeaveAll(id)
+		}
+	}
+	s.feeds.notify()
+	return None{}, nil
 }
 
 func resetHash(typed string) string { return auth.Hash("reset|" + auth.CodeKey(typed)) }
@@ -281,11 +303,23 @@ func (s *Server) resetPassword(r *http.Request, req PasswordResetRequest) (None,
 	} else if wait > 0 {
 		return None{}, errTooManyAttempts(wait)
 	}
-	hash, err := s.passwords.Hash(ctx, req.NewPassword)
-	if err != nil {
+	// Verify a live reset code exists before running bcrypt so invalid unauthenticated requests
+	// cannot tie up the global password-hashing semaphore.
+	codeHash := resetHash(req.Code)
+	var hash string
+	if key == "" {
+		codeHash = ""
+	} else if _, err := s.db.PeekCode(ctx, "reset", codeHash, now); err == nil {
+		hash, err = s.passwords.Hash(ctx, req.NewPassword)
+		if err != nil {
+			return None{}, err
+		}
+	} else if !errors.Is(err, db.ErrBadCredentials) {
 		return None{}, err
+	} else {
+		codeHash = ""
 	}
-	err = s.db.RedeemPasswordReset(ctx, db.ResetRedemption{Username: key, CodeHash: resetHash(req.Code), NewHash: hash, Limits: limits, Now: now})
+	err := s.db.RedeemPasswordReset(ctx, db.ResetRedemption{Username: key, CodeHash: codeHash, NewHash: hash, Limits: limits, Now: now})
 	var limited *db.LimitedError
 	switch {
 	case errors.As(err, &limited):

@@ -56,6 +56,10 @@ func (s *Server) playbackRoutes() {
 			}
 		}
 		if userID := s.playback.GrantUser(playbackGrant); userID != 0 {
+			if err := s.playbackAccountOpen(r, userID); err != nil {
+				s.writeError(w, r, err)
+				return
+			}
 			if err := s.refuseNonOwnerAway(r, userID); err != nil {
 				s.writeError(w, r, err)
 				return
@@ -272,9 +276,22 @@ func (s *Server) playbackOptions(r *http.Request, _ None) (PlaybackOptions, erro
 	return optionsOut(options), nil
 }
 
+func (s *Server) playbackAccountOpen(r *http.Request, userID int64) error {
+	if err := s.db.AccountOpen(r.Context(), userID, s.fromHome(r), s.now()); err != nil {
+		if errors.Is(err, db.ErrAccountUnavailable) {
+			return refusal(http.StatusForbidden, "account_unavailable", "This account is turned off.", false)
+		}
+		return err
+	}
+	return nil
+}
+
 // startPlayback answers 201 with the session, 200 for a start that was sent before, or 202
 // with retryAfterMs while the stream gets ready: the app then sends the same request again.
 func (s *Server) startPlayback(r *http.Request, req PlaybackStart) (PlaybackSession, error) {
+	if err := s.playbackAccountOpen(r, CallerFrom(r.Context()).UserID); err != nil {
+		return PlaybackSession{}, err
+	}
 	key, err := idempotencyKey(r)
 	if err != nil {
 		return PlaybackSession{}, err
@@ -407,6 +424,9 @@ func (s *Server) getPlayback(r *http.Request, _ None) (PlaybackSession, error) {
 }
 
 func (s *Server) changePlayback(r *http.Request, req PlaybackChange) (PlaybackSession, error) {
+	if err := s.playbackAccountOpen(r, CallerFrom(r.Context()).UserID); err != nil {
+		return PlaybackSession{}, err
+	}
 	if req.State != "" && req.State != playback.StatePlaying && req.State != playback.StatePaused {
 		return PlaybackSession{}, ErrField("state", "The state is playing or paused.")
 	}
@@ -455,7 +475,7 @@ func (s *Server) reportPlayback(r *http.Request, req PlaybackProgress) (Playback
 	// Viewing hours that have ended, or a home-only account now away, stop playback here: the
 	// report is refused with the reason, the app stops and says why, and the session, its
 	// position kept, ends when its lease runs out. The sign-in is kept.
-	if err := s.db.AccountOpen(r.Context(), CallerFrom(r.Context()).UserID, s.fromHome(r), s.now()); err != nil {
+	if err := s.playbackAccountOpen(r, CallerFrom(r.Context()).UserID); err != nil {
 		return PlaybackLease{}, err
 	}
 	if live.IsLive(r.PathValue("id")) {
