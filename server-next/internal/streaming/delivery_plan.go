@@ -756,7 +756,9 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 				codes = append(codes, ReasonAudioCodecRequiresConvert)
 			} else {
 				copyRoute := routeEvaluation(trace, DeliveryAudioConversion)
-				if copyRoute != nil && hasRejection(copyRoute.Rejections, RejectVideoCodec, RejectVideoProfile, RejectVideoLevel, RejectVideoRefFrames, RejectVideoBitDepth, RejectChroma, RejectFrameRateMode, RejectResolution, RejectFrameRate,
+				if copyRoute != nil && hasRejection(copyRoute.Rejections,
+					RejectVideoCodec, RejectVideoProfile, RejectVideoLevel, RejectVideoRefFrames, RejectVideoBitDepth,
+					RejectChroma, RejectFrameRateMode, RejectResolution, RejectFrameRate,
 					RejectVideoBitrate, RejectInterlaced, RejectRotation, RejectAnamorphic, RejectDynamicRange, RejectDolbyVision) {
 					codes = append(codes, ReasonVideoCodecRequiresConvert)
 				}

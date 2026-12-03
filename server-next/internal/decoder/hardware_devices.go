@@ -96,7 +96,8 @@ func (d *HardwareDetector) SelectDevice(ctx context.Context, executable, selecti
 				if err := ctx.Err(); err != nil {
 					return HardwareProbe{}, err
 				}
-				if err != nil || current.Path != device.Path || current.DriverDeviceIndex != device.DriverDeviceIndex || current.Vendor != device.Vendor || current.Driver != device.Driver || current.DriverVersion != device.DriverVersion {
+				if err != nil || current.Path != device.Path || current.DriverDeviceIndex != device.DriverDeviceIndex ||
+					current.Vendor != device.Vendor || current.Driver != device.Driver || current.DriverVersion != device.DriverVersion {
 					return fallback, ErrUnknownHardwareDevice
 				}
 				probe.SelectedDeviceID = device.ID
