@@ -606,6 +606,8 @@ export interface CodeStarted {
   deviceSecret: string;
   expiresAt: string;
   intervalMs: number;
+  verificationUrl?: string;
+  verificationUrlComplete?: string;
 }
 
 export interface CollectionCreate {
@@ -1735,6 +1737,7 @@ export interface Key {
   id: string;
   name: string;
   scopes: string[];
+  profileId?: string;
   createdAt: string;
   lastUsedAt?: string;
   expiresAt?: string;
@@ -1744,6 +1747,7 @@ export interface KeyCreate {
   name: string;
   scopes: string[];
   expiresAt?: string;
+  profileId?: string;
 }
 
 export interface KeyCreated {
@@ -5216,15 +5220,15 @@ export interface Routes {
   'DELETE /v1/lists/{id}/entries/{entryId}': {access: 'withProfile'; request: undefined; response: List};
   'POST /v1/items/state:batch': {access: 'withProfile'; request: StateBatch; response: StateBatchReply};
   'GET /v1/media/{grant}/{file...}': {access: 'public'; request: undefined; response: undefined};
+  'GET /v1/items/{id}/playback-options': {access: 'withProfile'; request: undefined; response: PlaybackOptions};
+  'GET /v1/playback/sessions': {access: 'withProfile'; request: undefined; response: AccountPlayback};
+  'PATCH /v1/playback/sessions/{id}': {access: 'withProfile'; request: PlaybackChange; response: PlaybackSession};
+  'DELETE /v1/playback/sessions/{id}': {access: 'withProfile'; request: PlaybackStop; response: undefined};
   'POST /v1/playback/sessions': {access: 'withProfile'; request: PlaybackStart; response: PlaybackSession};
   'GET /v1/devices/{id}/capabilities': {access: 'signedIn'; request: undefined; response: CapabilityDocument};
   'PUT /v1/devices/{id}/capabilities': {access: 'signedIn'; request: CapabilityDocument; response: undefined};
-  'GET /v1/items/{id}/playback-options': {access: 'withProfile'; request: undefined; response: PlaybackOptions};
-  'GET /v1/playback/sessions': {access: 'withProfile'; request: undefined; response: AccountPlayback};
   'GET /v1/playback/sessions/{id}': {access: 'withProfile'; request: undefined; response: PlaybackSession};
-  'PATCH /v1/playback/sessions/{id}': {access: 'withProfile'; request: PlaybackChange; response: PlaybackSession};
   'PUT /v1/playback/sessions/{id}/progress': {access: 'withProfile'; request: PlaybackProgress; response: PlaybackLease};
-  'DELETE /v1/playback/sessions/{id}': {access: 'withProfile'; request: PlaybackStop; response: undefined};
   'GET /v1/admin/playback/stream-limits': {access: 'owner'; request: undefined; response: StreamLimits};
   'PATCH /v1/admin/playback/stream-limits': {access: 'owner'; request: StreamLimitsEdit; response: StreamLimits};
   'POST /v1/queues': {access: 'withProfile'; request: QueueCreate; response: QueueCreated};
@@ -5364,12 +5368,12 @@ export interface Routes {
   'POST /v1/admin/webhooks/{id}/test': {access: 'owner'; request: undefined; response: WebhookTest};
   'POST /v1/admin/webhooks/{id}/secret': {access: 'owner'; request: undefined; response: WebhookSecret};
   'GET /v1/admin/webhooks/{id}/deliveries': {access: 'owner'; request: undefined; response: WebhookDeliveryPage};
-  'POST /v1/receivers/{id}/requests': {access: 'withProfile'; request: ReceiverAsk; response: ReceiverRequest};
   'GET /v1/receivers': {access: 'withProfile'; request: undefined; response: ReceiverItemPage};
-  'PUT /v1/receivers/current': {access: 'withProfile'; request: undefined; response: ReceiverOpen};
-  'DELETE /v1/receivers/current': {access: 'withProfile'; request: undefined; response: undefined};
+  'POST /v1/receivers/{id}/requests': {access: 'withProfile'; request: ReceiverAsk; response: ReceiverRequest};
   'GET /v1/receivers/{id}/requests/{requestId}': {access: 'withProfile'; request: undefined; response: ReceiverRequest};
   'DELETE /v1/receivers/{id}/requests/{requestId}': {access: 'withProfile'; request: undefined; response: ReceiverRequest};
+  'PUT /v1/receivers/current': {access: 'withProfile'; request: undefined; response: ReceiverOpen};
+  'DELETE /v1/receivers/current': {access: 'withProfile'; request: undefined; response: undefined};
   'GET /v1/receivers/current/requests': {access: 'withProfile'; request: undefined; response: ReceiverRequestPage};
   'PATCH /v1/receivers/current/requests/{requestId}': {access: 'withProfile'; request: ReceiverAnswer; response: ReceiverRequest};
   'POST /v1/groups': {access: 'withProfile'; request: GroupCreate; response: Room};

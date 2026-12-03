@@ -72,19 +72,21 @@ func (s *Server) playbackRoutes() {
 			s.totals.Add(metric+split, counted.n)
 		}
 	})
-	// Playback belongs to a device, so these take a signed-in person and not a key.
+	// Read-only playback inspection works with ScopeRead; remote session control and stop work
+	// with ScopePlayback. Device capabilities and starting/reporting a device's own stream stay
+	// ScopeSession because they are bound to a signed-in device.
+	Handle(s, "GET /v1/items/{id}/playback-options", WithProfile, s.playbackOptions)
+	Handle(s, "GET /v1/playback/sessions", WithProfile, s.accountPlayback)
+	Handle(s, "PATCH /v1/playback/sessions/{id}", WithProfile, s.changePlayback)
+	Handle(s, "DELETE /v1/playback/sessions/{id}", WithProfile, s.stopPlayback)
 	start := Handle(s, "POST /v1/playback/sessions", WithProfile, s.startPlayback)
 	start.Statuses = []int{http.StatusCreated, http.StatusAccepted}
 	for _, route := range []*Route{
 		Handle(s, "GET /v1/devices/{id}/capabilities", SignedIn, s.getCapabilities),
 		Handle(s, "PUT /v1/devices/{id}/capabilities", SignedIn, s.putCapabilities),
-		Handle(s, "GET /v1/items/{id}/playback-options", WithProfile, s.playbackOptions),
 		start,
-		Handle(s, "GET /v1/playback/sessions", WithProfile, s.accountPlayback),
 		Handle(s, "GET /v1/playback/sessions/{id}", WithProfile, s.getPlayback),
-		Handle(s, "PATCH /v1/playback/sessions/{id}", WithProfile, s.changePlayback),
 		Handle(s, "PUT /v1/playback/sessions/{id}/progress", WithProfile, s.reportPlayback),
-		Handle(s, "DELETE /v1/playback/sessions/{id}", WithProfile, s.stopPlayback),
 	} {
 		route.Scope = ScopeSession
 	}
@@ -503,7 +505,7 @@ func (s *Server) accountPlayback(r *http.Request, _ None) (AccountPlayback, erro
 	out := AccountPlayback{Items: make([]AccountStream, 0, len(sessions))}
 	for _, v := range sessions {
 		stream := AccountStream{ID: v.ID, DeviceID: v.Device.PublicID, DeviceName: v.Device.Name, Kind: sessionKind(v.Item.Kind),
-			State: v.State, PositionMs: v.PositionMs, StartedAt: v.StartedAt.UTC(), Current: v.SignInID == c.SignInID}
+			State: v.State, PositionMs: v.PositionMs, StartedAt: v.StartedAt.UTC(), Current: c.SignInID != 0 && v.SignInID == c.SignInID}
 		if v.Visible {
 			stream.ItemID, stream.Title, stream.DurationMs = v.Item.PublicID, v.Title, v.Item.DurationMS
 			stream.VersionID, stream.AudioTrackID, stream.Subtitle = v.VersionID, v.Plan.AudioTrackID, v.Plan.Subtitle
@@ -520,7 +522,11 @@ func (s *Server) accountPlayback(r *http.Request, _ None) (AccountPlayback, erro
 		return AccountPlayback{}, err
 	}
 	out.Items = append(out.Items, channels...)
-	out.Limit, err = s.playback.AccountLimit(r.Context(), c.SignInID)
+	if c.SignInID != 0 {
+		out.Limit, err = s.playback.AccountLimit(r.Context(), c.SignInID)
+	} else {
+		out.Limit, err = s.playback.AccountLimitForUser(r.Context(), c.Viewer.UserID)
+	}
 	return out, err
 }
 

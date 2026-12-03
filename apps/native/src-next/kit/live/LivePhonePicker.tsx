@@ -23,11 +23,14 @@ export function NativeLivePhonePicker({value, options, onChange, children, acces
 }) {
   const theme = useTheme(), anchor = useRef<View>(null), [open, setOpen] = useState(false);
   const selectedLabel = options.find(option => option.id === value)?.label;
+  const chipHeight = theme.spec.chip.height[theme.column];
+  const slop = Math.max(0, (theme.targets.touch - chipHeight) / 2);
   return <>
     <Focusable ref={anchor} testID={testID} accessibilityRole="combobox" accessibilityLabel={accessibilityLabel}
       accessibilityState={{expanded: open, disabled}} accessibilityValue={typeof selectedLabel === 'string' ? {text: selectedLabel} : undefined} disabled={disabled} onPress={() => setOpen(true)}
-      style={[{height: 32, flexDirection: 'row', alignItems: 'center', gap: 4, opacity: disabled ? .45 : 1}, style]}>
-      {typeof children === 'string' ? <Text style={[theme.type.rowLabel, {color: secondary ? theme.colors.textSecondary : theme.colors.text}]}>{children}</Text> : children}
+      hitSlop={{top: slop, bottom: slop, left: slop, right: slop}}
+      style={[{minHeight: chipHeight, flexDirection: 'row', alignItems: 'center', gap: theme.spec.chip.gap[theme.column], opacity: disabled ? .45 : 1}, style]}>
+      {typeof children === 'string' ? <Text style={[theme.type.chip, {color: secondary ? theme.colors.textSecondary : theme.colors.text}]}>{children}</Text> : children}
       <Icon name="i-down" size={15} color={theme.colors.textTertiary}/>
     </Focusable>
     <Menu testID={`${testID}-menu`} open={open} onOpenChange={setOpen} anchorRef={anchor} returnFocusRef={anchor}

@@ -160,7 +160,7 @@ function GuideTools() {
 }
 function PhoneActions({list = false}: {list?: boolean}) {
   // phone-guide g1: List | Guide with their glyphs, and Recordings as a bare glyph in the title row.
-  return <><Segmented value={list ? 'list' : 'guide'} onValueChange={none} items={[{value: 'list', label: f('list'), icon: 'i-list'}, {value: 'guide', label: f('guide'), icon: 'i-grid'}]}/>
+  return <><Segmented value={list ? 'list' : 'guide'} onValueChange={none} items={[{value: 'guide', label: f('guide'), icon: 'i-grid'}, {value: 'list', label: f('list'), icon: 'i-list'}]}/>
     <Button variant="text" icon="i-rec-ring" iconOnly aria-label={f('tabRecordings')} onClick={none}/></>;
 }
 const LiveTabs = ({value}: {value: 'guide' | 'recordings'}) => <Tabs value={value} onValueChange={none} items={[{value: 'guide', label: f('tabGuide')}, {value: 'recordings', label: <>{f('tabRecordings')} <small style={{color: 'var(--color-record)'}}>{f('conflictTab')}</small></>}]}/>;

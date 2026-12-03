@@ -28,6 +28,8 @@ test('Libraries opens only an authorized remembered library, including the one-l
 test('phone navigation preserves the exact order and removes Live TV when unavailable', () => {
   assert.deepEqual(phoneTabs(true).map(tab => tab.id), ['home', 'search', 'libraries', 'live', 'saved']);
   assert.deepEqual(phoneTabs(false).map(tab => tab.id), ['home', 'search', 'libraries', 'saved']);
+  assert.equal(phoneTabs(true).find(tab => tab.id === 'libraries')?.icon, 'i-library');
+  assert.equal(phoneTabs(false).find(tab => tab.id === 'libraries')?.icon, 'i-library');
   assert.equal(phoneTabs(true).some(tab => String(tab.id) === 'activity'), false);
 });
 

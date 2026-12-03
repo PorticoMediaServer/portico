@@ -14,14 +14,15 @@ var ErrKeyLimit = errors.New("too many keys")
 // APIKey is a long-lived credential for a tool: a server API key, a person's own access
 // token, or an app password. Only the hash of its secret is stored.
 type APIKey struct {
-	ID         int64
-	PublicID   string
-	Kind       string
-	Name       string
-	Scopes     []string
-	CreatedAt  time.Time
-	LastUsedAt time.Time
-	ExpiresAt  time.Time
+	ID              int64
+	PublicID        string
+	Kind            string
+	Name            string
+	Scopes          []string
+	ProfilePublicID string
+	CreatedAt       time.Time
+	LastUsedAt      time.Time
+	ExpiresAt       time.Time
 }
 
 const keyColumns = `id, public_id, kind, name, scopes, created_at, ifnull(last_used_at, 0), ifnull(expires_at, 0)`
@@ -44,12 +45,14 @@ func scanKey(row interface{ Scan(...any) error }) (APIKey, error) {
 // NewAPIKey is a key to create.
 type NewAPIKey struct {
 	UserID int64
-	// ProfileID is the profile the key acts as: the one it was made from. 0 is the main profile.
+	// ProfileID is the profile the key acts as: the one it was made from (or chosen on a personal token). 0 is the main profile.
 	ProfileID int64
-	Kind      string
-	Name      string
-	KeyHash   string
-	Scopes    []string
+	// ActorProfileID is the caller's own profile, used to key Idempotency-Key. When 0, ProfileID is used.
+	ActorProfileID int64
+	Kind           string
+	Name           string
+	KeyHash        string
+	Scopes         []string
 	// ExpiresAt is zero for a key that does not expire.
 	ExpiresAt time.Time
 	// Limit is how many live keys of this kind the account may hold.
@@ -62,6 +65,12 @@ type NewAPIKey struct {
 
 const liveKey = `revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)`
 
+func keyProfilePublicID(tx *sql.Tx, keyID int64) (string, error) {
+	var profileID string
+	err := tx.QueryRow(`SELECT ifnull(p.public_id, '') FROM api_keys k LEFT JOIN profiles p ON p.id = k.profile_id WHERE k.id = ?`, keyID).Scan(&profileID)
+	return profileID, err
+}
+
 // CreateAPIKey stores a new key and says whether n.KeyHash is its secret. The same request
 // sent again with its Idempotency-Key does not make a second key. The server never kept the
 // first key's secret, so while that key has never been used it is given n.KeyHash, the secret
@@ -69,9 +78,13 @@ const liveKey = `revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)`
 // secret was delivered and is in use: the repeat answers the key and keeps its secret. A key
 // revoked since is ErrNotFound.
 func (d *DB) CreateAPIKey(ctx context.Context, n NewAPIKey) (out APIKey, secretIsNew bool, err error) {
+	actorProfileID := n.ActorProfileID
+	if actorProfileID == 0 {
+		actorProfileID = n.ProfileID
+	}
 	err = d.write(ctx, User, func(tx *sql.Tx) error {
 		at := n.Now.UnixMilli()
-		ref, err := createdBefore(tx, n.UserID, n.ProfileID, n.IdempotencyKey, n.RequestHash)
+		ref, err := createdBefore(tx, n.UserID, actorProfileID, n.IdempotencyKey, n.RequestHash)
 		if err != nil {
 			return err
 		}
@@ -80,7 +93,8 @@ func (d *DB) CreateAPIKey(ctx context.Context, n NewAPIKey) (out APIKey, secretI
 				AND last_used_at IS NULL RETURNING `+keyColumns, n.KeyHash, ref, n.UserID))
 			if err == nil {
 				secretIsNew = true
-				return nil
+				out.ProfilePublicID, err = keyProfilePublicID(tx, out.ID)
+				return err
 			}
 			if errors.Is(err, sql.ErrNoRows) {
 				out, err = scanKey(tx.QueryRow(`SELECT `+keyColumns+` FROM api_keys WHERE public_id = ? AND user_id = ? AND revoked_at IS NULL`, ref, n.UserID))
@@ -88,6 +102,10 @@ func (d *DB) CreateAPIKey(ctx context.Context, n NewAPIKey) (out APIKey, secretI
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}
+			if err != nil {
+				return err
+			}
+			out.ProfilePublicID, err = keyProfilePublicID(tx, out.ID)
 			return err
 		}
 		// A person whose "Access tokens" permission is off has no tokens or app passwords.
@@ -114,11 +132,14 @@ func (d *DB) CreateAPIKey(ctx context.Context, n NewAPIKey) (out APIKey, secretI
 		if err != nil {
 			return err
 		}
+		if out.ProfilePublicID, err = keyProfilePublicID(tx, out.ID); err != nil {
+			return err
+		}
 		if err := audit(tx, n.UserID, "key.create", out.PublicID, n.Kind+" "+n.Name, n.Now); err != nil {
 			return err
 		}
 		secretIsNew = true
-		return rememberCreated(tx, n.UserID, n.ProfileID, n.IdempotencyKey, n.RequestHash, out.PublicID, n.Now)
+		return rememberCreated(tx, n.UserID, actorProfileID, n.IdempotencyKey, n.RequestHash, out.PublicID, n.Now)
 	})
 	return out, secretIsNew, err
 }
@@ -132,17 +153,28 @@ func (d *DB) TokensAllowed(ctx context.Context, userID int64) (bool, error) {
 
 // APIKeys lists an account's live keys of one kind, newest first.
 func (d *DB) APIKeys(ctx context.Context, userID int64, kind string, now time.Time) ([]APIKey, error) {
-	rows, err := d.read.QueryContext(ctx, `SELECT `+keyColumns+` FROM api_keys WHERE user_id = ? AND kind = ? AND `+liveKey+`
-		ORDER BY created_at DESC, id DESC`, userID, kind, now.UnixMilli())
+	rows, err := d.read.QueryContext(ctx, `SELECT k.id, k.public_id, k.kind, k.name, k.scopes, k.created_at, ifnull(k.last_used_at, 0), ifnull(k.expires_at, 0), ifnull(p.public_id, '')
+		FROM api_keys k LEFT JOIN profiles p ON p.id = k.profile_id
+		WHERE k.user_id = ? AND k.kind = ? AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > ?)
+		ORDER BY k.created_at DESC, k.id DESC`, userID, kind, now.UnixMilli())
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []APIKey
 	for rows.Next() {
-		k, err := scanKey(rows)
-		if err != nil {
+		var k APIKey
+		var scopes string
+		var created, used, expires int64
+		if err := rows.Scan(&k.ID, &k.PublicID, &k.Kind, &k.Name, &scopes, &created, &used, &expires, &k.ProfilePublicID); err != nil {
 			return nil, err
+		}
+		k.Scopes, k.CreatedAt = strings.Fields(scopes), time.UnixMilli(created)
+		if used != 0 {
+			k.LastUsedAt = time.UnixMilli(used)
+		}
+		if expires != 0 {
+			k.ExpiresAt = time.UnixMilli(expires)
 		}
 		out = append(out, k)
 	}
@@ -169,9 +201,9 @@ func (d *DB) RevokeAPIKey(ctx context.Context, userID int64, kind, publicID stri
 type KeyCaller struct {
 	// KeyID is the key's own row, which the request limit counts by.
 	KeyID int64
-	// PublicID and Hash are the key's id and the hash of its secret, from which a compatible
-	// sign-in's token is worked out, so nothing more is stored.
+	// PublicID, Name and Hash are the key's id, label and secret hash.
 	PublicID string
+	Name     string
 	Hash     string
 	UserID   int64
 	// ProfileID is the profile the key acts as and sees as: the one it was made from, or the
@@ -216,7 +248,7 @@ func (d *DB) keyCaller(ctx context.Context, column, value string, now time.Time,
 	var scopes string
 	var used sql.NullInt64
 	var usable bool
-	err := d.read.QueryRowContext(ctx, `SELECT k.id, k.public_id, k.key_hash, k.scopes, k.last_used_at, u.id,
+	err := d.read.QueryRowContext(ctx, `SELECT k.id, k.public_id, k.name, k.key_hash, k.scopes, k.last_used_at, u.id,
 			CASE WHEN p.is_primary = 1 THEN u.role ELSE 'member' END, p.id,
 			u.disabled_at IS NULL AND u.state = 'active'
 		FROM api_keys k JOIN users u ON u.id = k.user_id
@@ -224,7 +256,7 @@ func (d *DB) keyCaller(ctx context.Context, column, value string, now time.Time,
 		WHERE `+column+` = ? AND k.kind IN (`+kinds+`) AND (k.kind = 'api_key' OR u.allow_tokens = 1)
 			AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > ?) AND (? = '' OR u.username = ? COLLATE NOCASE)`,
 		value, now.UnixMilli(), username, username).
-		Scan(&c.KeyID, &c.PublicID, &c.Hash, &scopes, &used, &c.UserID, &c.Role, &c.ProfileID, &usable)
+		Scan(&c.KeyID, &c.PublicID, &c.Name, &c.Hash, &scopes, &used, &c.UserID, &c.Role, &c.ProfileID, &usable)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNotFound
 	}

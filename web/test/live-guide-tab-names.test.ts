@@ -15,6 +15,18 @@ test('Live TV\'s first tab is Guide and the wide view switch reads Grid, List (d
   assert.match(guide, /items=\{\[\{value: 'guide', label: t\('channels\.viewGrid'\), icon: 'i-timeline'\},\n\s+\{value: 'list', label: t\('channels\.viewList'\), icon: 'i-list'\}\]\}/);
 });
 
-test('the phone keeps phone-guide\'s List, Guide switch (it draws no tabs above the guide)', () => {
-  assert.match(guide, /items=\{\[\{value: 'list', label: t\('channels\.viewList'\), icon: 'i-list'\}, \{value: 'guide', label: t\('channels\.viewGuide'\), icon: 'i-timeline'\}\]\}/);
+test('the phone uses Guide, List order matching desktop and tablet', () => {
+  assert.match(guide, /items=\{\[\{value: 'guide', label: t\('channels\.viewGuide'\), icon: 'i-timeline'\}, \{value: 'list', label: t\('channels\.viewList'\), icon: 'i-list'\}\]\}/);
+});
+
+test('the web guide omits full-height vertical now lines and keeps the blue now pill with downward pointer', () => {
+  const screenCss = readFileSync(new URL('../src/screens/live/live.module.css', import.meta.url), 'utf8');
+  const kitGuide = readFileSync(new URL('../src/kit/live/Guide.tsx', import.meta.url), 'utf8');
+  const kitCss = readFileSync(new URL('../src/kit/live/live.module.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(guide, /guideNowLine|guideLaneNow/);
+  assert.doesNotMatch(screenCss, /\.guideNowLine|\.guideLaneNow/);
+  assert.match(screenCss, /\.guideNowPill::after\s*\{[^}]*border-top:\s*5px solid var\(--color-accent-strong\)/);
+  assert.doesNotMatch(kitGuide, /guideLine/);
+  assert.doesNotMatch(kitCss, /\.guideLine\b/);
+  assert.match(kitCss, /\.guideNow::after\s*\{[^}]*border-top:\s*5px solid var\(--color-accent-strong\)/);
 });

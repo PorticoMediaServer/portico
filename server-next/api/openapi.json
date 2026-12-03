@@ -2166,6 +2166,14 @@
           "intervalMs": {
             "description": "IntervalMs is how long to wait between asks.",
             "type": "integer"
+          },
+          "verificationUrl": {
+            "description": "VerificationURL is the web page where a signed-in person enters Code to approve this device.",
+            "type": "string"
+          },
+          "verificationUrlComplete": {
+            "description": "VerificationURLComplete is VerificationURL with Code pre-filled as a fragment hint (suitable for a QR code).",
+            "type": "string"
           }
         },
         "required": [
@@ -2775,7 +2783,7 @@
             "type": "string"
           },
           "installationId": {
-            "description": "InstallationID is an id the app makes once and keeps: 32 to 128 letters, digits, \"_\" or \"-\".",
+            "description": "InstallationID is an id the app makes once and keeps: 8 to 128 letters, digits, \"_\" or \"-\".",
             "type": "string"
           },
           "name": {
@@ -6189,6 +6197,10 @@
           "name": {
             "type": "string"
           },
+          "profileId": {
+            "description": "ProfileID is the profile this key acts as, when bound to a specific profile.",
+            "type": "string"
+          },
           "revokedAt": {
             "format": "date-time",
             "type": "string"
@@ -6222,6 +6234,10 @@
             "type": "string"
           },
           "name": {
+            "type": "string"
+          },
+          "profileId": {
+            "description": "ProfileID is optional on personal tokens: the profile of this account the token acts as. Omitted defaults to the caller's main profile.",
             "type": "string"
           },
           "scopes": {
@@ -33576,12 +33592,12 @@
         "summary": "Get items id book",
         "tags": [
           "Client API",
-          "Clients",
+          "Integrations",
           "Reading"
         ],
         "x-access": "withProfile",
-        "x-audience": "Clients",
-        "x-scope": "session",
+        "x-audience": "Integrations",
+        "x-scope": "playback",
         "x-tier": "Client API"
       }
     },
@@ -33919,12 +33935,12 @@
         "summary": "Get items id playback options",
         "tags": [
           "Client API",
-          "Clients",
+          "Integrations",
           "Catalogue"
         ],
         "x-access": "withProfile",
-        "x-audience": "Clients",
-        "x-scope": "session",
+        "x-audience": "Integrations",
+        "x-scope": "read",
         "x-tier": "Client API"
       }
     },
@@ -37394,12 +37410,12 @@
         "summary": "Get playback sessions",
         "tags": [
           "Client API",
-          "Clients",
+          "Integrations",
           "Playback"
         ],
         "x-access": "withProfile",
-        "x-audience": "Clients",
-        "x-scope": "session",
+        "x-audience": "Integrations",
+        "x-scope": "read",
         "x-tier": "Client API"
       },
       "post": {
@@ -37511,12 +37527,12 @@
         "summary": "Delete playback sessions id",
         "tags": [
           "Client API",
-          "Clients",
+          "Integrations",
           "Playback"
         ],
         "x-access": "withProfile",
-        "x-audience": "Clients",
-        "x-scope": "session",
+        "x-audience": "Integrations",
+        "x-scope": "playback",
         "x-tier": "Client API"
       },
       "get": {
@@ -37621,12 +37637,12 @@
         "summary": "Update playback sessions id",
         "tags": [
           "Client API",
-          "Clients",
+          "Integrations",
           "Playback"
         ],
         "x-access": "withProfile",
-        "x-audience": "Clients",
-        "x-scope": "session",
+        "x-audience": "Integrations",
+        "x-scope": "playback",
         "x-tier": "Client API"
       }
     },
@@ -39508,12 +39524,12 @@
         "summary": "Get receivers",
         "tags": [
           "Client API",
-          "Clients",
+          "Integrations",
           "Playback"
         ],
         "x-access": "withProfile",
-        "x-audience": "Clients",
-        "x-scope": "session",
+        "x-audience": "Integrations",
+        "x-scope": "read",
         "x-tier": "Client API"
       }
     },
@@ -39744,12 +39760,12 @@
         "summary": "Create or run receivers id requests",
         "tags": [
           "Client API",
-          "Clients",
+          "Integrations",
           "Playback"
         ],
         "x-access": "withProfile",
-        "x-audience": "Clients",
-        "x-scope": "session",
+        "x-audience": "Integrations",
+        "x-scope": "playback",
         "x-tier": "Client API"
       }
     },
@@ -39799,12 +39815,12 @@
         "summary": "Delete receivers id requests requestId",
         "tags": [
           "Client API",
-          "Clients",
+          "Integrations",
           "Playback"
         ],
         "x-access": "withProfile",
-        "x-audience": "Clients",
-        "x-scope": "session",
+        "x-audience": "Integrations",
+        "x-scope": "playback",
         "x-tier": "Client API"
       },
       "get": {
@@ -39852,12 +39868,12 @@
         "summary": "Get receivers id requests requestId",
         "tags": [
           "Client API",
-          "Clients",
+          "Integrations",
           "Playback"
         ],
         "x-access": "withProfile",
-        "x-audience": "Clients",
-        "x-scope": "session",
+        "x-audience": "Integrations",
+        "x-scope": "read",
         "x-tier": "Client API"
       }
     },

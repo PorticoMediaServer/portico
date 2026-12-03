@@ -361,16 +361,21 @@ func (s *Server) catalogueRoutes() {
 		edit := db.StateEdit{Watched: req.Watched, PositionMS: req.PositionMs, PositionText: req.Position, Favorite: req.Favorite,
 			InList: req.InList, Hidden: req.NotInterested, Rating: req.Rating.Value, ClearRating: req.Rating.Set && req.Rating.Value == nil,
 			DismissContinue: req.ContinueDismissed, Ago: time.Duration(req.MadeAgoMs) * time.Millisecond}
-		state, undo, err := s.db.SetState(r.Context(), viewer(r), r.PathValue("id"), edit)
+		targetID := r.PathValue("id")
+		state, undo, err := s.db.SetState(r.Context(), viewer(r), targetID, edit)
 		if errors.Is(err, db.ErrNotFound) {
 			// A title merged into another since the app learnt its id (an offline device's
 			// queued edit): the edit is for the title that remains.
-			if kept, merged := s.db.MergedInto(r.Context(), r.PathValue("id")); merged == nil {
+			if kept, merged := s.db.MergedInto(r.Context(), targetID); merged == nil {
+				targetID = kept
 				state, undo, err = s.db.SetState(r.Context(), viewer(r), kept, edit)
 			}
 		}
 		if err != nil {
 			return StateReply{}, refuse(err)
+		}
+		if state.NewlyWatched {
+			s.emitItemWatched(viewer(r), targetID, "manual")
 		}
 		out := StateReply{ItemState: stateShape(state)}
 		if undo != "" {

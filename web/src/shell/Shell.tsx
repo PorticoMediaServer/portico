@@ -187,6 +187,7 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
   useEffect(() => { setAccountOpen(false); setMoreOpen(false); setBellOpen(false); }, [pathname, navigation]);
   const openLibraries = () => {
     if (pathname.startsWith('/library/')) { void navigate({to: '/libraries'}); return; }
+    if (pathname === '/libraries') return;
     const id = rememberedLibrary(libraryMemory(), viewer, identity.libraries);
     if (id) void navigate({to: '/library/$libraryId', params: {libraryId: id}});
     else void navigate({to: '/libraries'});
@@ -280,7 +281,7 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
         {phoneSelection ?? (screenSelectionPresent ? <PhoneSelectionSlot/> : <nav className={styles.tabbar} aria-label={t('next.home.shell.main')}>
           <Link to="/" activeOptions={{exact: true}} activeProps={{'aria-current': 'page'}}><Icon name="i-home" size={22} /><span>{t('next.home.shell.home')}</span></Link>
           <Link to="/search" search={{q: lastSearch.current}} activeOptions={{includeSearch: false}} activeProps={{'aria-current': 'page'}}><Icon name="i-search" size={22} /><span>{t('next.home.shell.search')}</span></Link>
-          <button type="button" aria-current={isLibraryLocation(pathname) || activeLibrary ? 'page' : undefined} onClick={openLibraries}><Icon name="i-grid" size={22} /><span>{t('next.home.shell.libraries')}</span></button>
+          <button type="button" aria-current={isLibraryLocation(pathname) || activeLibrary ? 'page' : undefined} onClick={openLibraries}><Icon name="i-library" size={22} /><span>{t('next.home.shell.libraries')}</span></button>
           {identity.liveAvailable && <Link to="/live" activeProps={{'aria-current': 'page'}}><Icon name="i-tv" size={22} /><span>{t('next.home.shell.live')}</span></Link>}
           <Link to="/saved" activeProps={{'aria-current': 'page'}}><Icon name="i-bookmark" size={22} /><span>{t('next.home.shell.saved')}</span></Link>
         </nav>)}

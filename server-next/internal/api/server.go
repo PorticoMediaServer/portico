@@ -130,16 +130,17 @@ type Scope string
 const (
 	// ScopeOpen routes need no sign-in at all.
 	ScopeOpen Scope = "open"
-	// ScopeRead: look at libraries, titles and the account's own state.
+	// ScopeRead: look at libraries, titles, playback options, active sessions, receivers and the account's own state.
 	ScopeRead Scope = "read"
-	// ScopePlayback: play, and change the account's own watch state and lists.
+	// ScopePlayback: change watch state and lists, open books, ask receivers and remotely
+	// control or stop active playback sessions. Starting a device session stays ScopeSession.
 	ScopePlayback Scope = "playback"
 	// ScopeLibrary: scan, match and edit what is in the libraries. Deleting files is ScopeAdmin.
 	ScopeLibrary Scope = "library"
 	// ScopeAdmin: everything else the account behind the key may administer.
 	ScopeAdmin Scope = "admin"
-	// ScopeSession routes take only a signed-in person: signing in and out, passwords and
-	// two-step sign-in, profiles, devices, and making keys. A key never mints or widens another.
+	// ScopeSession routes take only a signed-in person on a device: signing in and out, passwords and
+	// two-step sign-in, profiles, devices, device-bound playback sessions and receiver registration, and making keys. A key never mints or widens another.
 	ScopeSession Scope = "session"
 )
 
@@ -321,6 +322,8 @@ const (
 	// outside tool (the compatible routes, the assistant address). Only code in this process
 	// can set it; the route's own checks still apply.
 	presetCallerKey
+	// responseHeaderKey lets keyCheck emit RateLimit-* headers on API-key and personal-token responses.
+	responseHeaderKey
 )
 
 // RequestID returns the id this request is logged under and that its error body carries.
@@ -333,7 +336,9 @@ func RequestID(ctx context.Context) string {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	id := db.NewID("req")
 	w.Header().Set("X-Request-Id", id)
-	r = r.WithContext(context.WithValue(r.Context(), requestIDKey, id))
+	ctx := context.WithValue(r.Context(), requestIDKey, id)
+	ctx = context.WithValue(ctx, responseHeaderKey, w.Header())
+	r = r.WithContext(ctx)
 	defer func() {
 		if p := recover(); p != nil {
 			if p == http.ErrAbortHandler {
@@ -584,6 +589,9 @@ type Caller struct {
 	KeyScopes []string
 	// KeyID is the key's own row, for a key, token or app password; 0 for a signed-in person.
 	KeyID int64
+	// KeyPublicID and KeyName identify the key when it asks or controls a receiver.
+	KeyPublicID string
+	KeyName     string
 	// Stamp is the token's place in the order of session changes: what a book's address
 	// carries so that it ends when this sign-in changes.
 	Stamp db.TokenStamp

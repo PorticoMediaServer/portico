@@ -113,27 +113,28 @@ func receiverError(err error) error {
 }
 
 func (s *Server) receiverRoutes() {
-	// A device is the thing that plays, so these take a signed-in person and not a key.
+	// Listing receivers and reading a request's state work with ScopeRead; asking or
+	// cancelling a receiver request works with ScopePlayback. Registering and answering as a
+	// receiver stays ScopeSession because a key is not a playing device.
+	Handle(s, "GET /v1/receivers", WithProfile, s.listReceivers)
 	ask := Handle(s, "POST /v1/receivers/{id}/requests", WithProfile, s.askReceiver)
 	ask.Statuses = []int{http.StatusOK, http.StatusCreated}
+	Handle(s, "GET /v1/receivers/{id}/requests/{requestId}", WithProfile, func(r *http.Request, _ None) (ReceiverRequest, error) {
+		req, err := s.receivers.Get(receiverCallerID(CallerFrom(r.Context())), r.PathValue("requestId"))
+		if err == nil && req.To.PublicID != r.PathValue("id") && r.PathValue("id") != "current" {
+			err = db.ErrNotFound
+		}
+		return requestOut(req), receiverError(err)
+	})
+	Handle(s, "DELETE /v1/receivers/{id}/requests/{requestId}", WithProfile, func(r *http.Request, _ None) (ReceiverRequest, error) {
+		req, err := s.receivers.Cancel(receiverCallerID(CallerFrom(r.Context())), r.PathValue("requestId"))
+		return requestOut(req), receiverError(err)
+	})
 	for _, route := range []*Route{
-		Handle(s, "GET /v1/receivers", WithProfile, s.listReceivers),
 		Handle(s, "PUT /v1/receivers/current", WithProfile, s.openReceiver),
 		Handle(s, "DELETE /v1/receivers/current", WithProfile, func(r *http.Request, _ None) (None, error) {
 			s.receivers.Close(CallerFrom(r.Context()).SessionID)
 			return None{}, nil
-		}),
-		ask,
-		Handle(s, "GET /v1/receivers/{id}/requests/{requestId}", WithProfile, func(r *http.Request, _ None) (ReceiverRequest, error) {
-			req, err := s.receivers.Get(CallerFrom(r.Context()).SessionID, r.PathValue("requestId"))
-			if err == nil && req.To.PublicID != r.PathValue("id") && r.PathValue("id") != "current" {
-				err = db.ErrNotFound
-			}
-			return requestOut(req), receiverError(err)
-		}),
-		Handle(s, "DELETE /v1/receivers/{id}/requests/{requestId}", WithProfile, func(r *http.Request, _ None) (ReceiverRequest, error) {
-			req, err := s.receivers.Cancel(CallerFrom(r.Context()).SessionID, r.PathValue("requestId"))
-			return requestOut(req), receiverError(err)
 		}),
 		Handle(s, "GET /v1/receivers/current/requests", WithProfile, func(r *http.Request, _ None) (Page[ReceiverRequest], error) {
 			out := Page[ReceiverRequest]{Items: []ReceiverRequest{}}
@@ -146,6 +147,15 @@ func (s *Server) receiverRoutes() {
 	} {
 		route.Scope = ScopeSession
 	}
+}
+
+// receiverCallerID is the caller's identity in receivers: a positive session ID for a signed-in
+// device, or a negative key ID for an API key / personal token so the two never collide.
+func receiverCallerID(c Caller) int64 {
+	if c.Key && c.KeyID > 0 {
+		return -c.KeyID
+	}
+	return c.SessionID
 }
 
 // sweepMemory, every second until ctx ends, fails requests a device did not start in time and
@@ -163,6 +173,17 @@ func (s *Server) sweepMemory(ctx context.Context) {
 			s.groups.Sweep()
 		}
 	}
+}
+
+// receiverCallerDevice is the caller as receivers know it: either a signed-in device or an
+// API key / personal token acting remotely for its account.
+func (s *Server) receiverCallerDevice(ctx context.Context) (receivers.Device, error) {
+	c := CallerFrom(ctx)
+	if c.Key && c.KeyID > 0 {
+		return receivers.Device{SignInID: -c.KeyID, UserID: c.UserID, ProfileID: c.ProfileID, PublicID: c.KeyPublicID,
+			Name: c.KeyName, Platform: "api", SignInPublicID: c.KeyPublicID}, nil
+	}
+	return s.signedInDevice(ctx)
 }
 
 // signedInDevice is the caller's device as the receivers know it.
@@ -221,15 +242,16 @@ func (s *Server) listReceivers(r *http.Request, _ None) (Page[ReceiverItem], err
 	if err != nil {
 		return Page[ReceiverItem]{}, err
 	}
+	callerID := receiverCallerID(c)
 	out := Page[ReceiverItem]{Items: make([]ReceiverItem, 0, len(list))}
 	for _, rc := range list {
-		item := ReceiverItem{ID: rc.PublicID, Name: rc.Name, Platform: rc.Platform, Current: rc.SignInID == c.SessionID}
+		item := ReceiverItem{ID: rc.PublicID, Name: rc.Name, Platform: rc.Platform, Current: !c.Key && rc.SignInID == c.SessionID}
 		for _, allowed := range rc.Allowed {
-			item.Allowed = item.Allowed || allowed == c.SessionID
+			item.Allowed = item.Allowed || allowed == callerID
 		}
 		for _, v := range sessions {
 			if v.SignInID == rc.SignInID {
-				stream := streamOut(v, titles, c.SessionID)
+				stream := streamOut(v, titles, callerID)
 				if stream.Next, err = s.nextUp(r.Context(), viewer(r), v); err != nil {
 					return Page[ReceiverItem]{}, err
 				}
@@ -247,7 +269,7 @@ func (s *Server) askReceiver(r *http.Request, req ReceiverAsk) (ReceiverRequest,
 	if err != nil {
 		return ReceiverRequest{}, err
 	}
-	from, err := s.signedInDevice(ctx)
+	from, err := s.receiverCallerDevice(ctx)
 	if err != nil {
 		return ReceiverRequest{}, err
 	}
@@ -330,24 +352,29 @@ func (s *Server) answerRequest(r *http.Request, req ReceiverAnswer) (ReceiverReq
 // that device, which does it itself. The device must have allowed the caller.
 func (s *Server) remoteChange(r *http.Request, id string, req PlaybackChange) (PlaybackSession, error) {
 	c := CallerFrom(r.Context())
+	callerID := receiverCallerID(c)
 	target, err := s.playback.Session(id, c.UserID)
 	switch {
 	case err != nil:
 		return PlaybackSession{}, playbackError(err)
 	case target.State == playback.StateEnded:
 		return PlaybackSession{}, playbackError(playback.ErrEnded)
-	case !s.receivers.Allows(target.SignInID, c.SessionID):
+	case !s.receivers.Allows(target.SignInID, callerID):
 		return PlaybackSession{}, refusal(http.StatusForbidden, "control_not_allowed",
 			"That device hasn't allowed this one to control it. Ask it from Play on.", false)
 	case req.VersionID != "" || req.Quality != nil || req.SubtitleOffsetMs != nil || req.PositionMs != nil || req.Replan ||
 		req.Failure != nil:
 		return PlaybackSession{}, ErrInvalid("Only play, pause, seek, skip, audio and subtitles can be changed from another device.")
 	}
-	from, err := s.db.SessionDevice(r.Context(), c.SessionID)
-	if err != nil {
-		return PlaybackSession{}, playbackError(err)
+	fromID := c.KeyPublicID
+	if !c.Key {
+		from, err := s.db.SessionDevice(r.Context(), c.SessionID)
+		if err != nil {
+			return PlaybackSession{}, playbackError(err)
+		}
+		fromID = from.PublicID
 	}
-	cmd := playback.Command{State: req.State, Skip: req.Skip, From: from.PublicID}
+	cmd := playback.Command{State: req.State, Skip: req.Skip, From: fromID}
 	if req.Seek != nil {
 		position := max(req.Seek.PositionMs, 0)
 		cmd.SeekMs = &position

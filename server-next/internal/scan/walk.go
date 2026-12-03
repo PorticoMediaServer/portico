@@ -65,12 +65,14 @@ type Stats struct {
 	FilesMoved   int
 	FilesGone    int
 	ItemsNew     int
+	AddedIDs     []int64
 	Probed       int
 	// Unread is how many of the library's files still have their details (length, tracks)
 	// to be read: it grows while the folders are walked and falls as the reading pass goes.
-	Unread      int
-	Removed     int   // missing titles the library's trash rule removed
-	RowsWritten int64 // rows the folder walk inserted, updated or deleted
+	Unread       int
+	Removed      int              // missing titles the library's trash rule removed
+	RemovedItems []db.RemovedItem // titles removed by EmptyTrash during this scan
+	RowsWritten  int64            // rows the folder walk inserted, updated or deleted
 	// Current is the file the scan is on, as a path within its library folder: the last one
 	// stored, or the first of those being read.
 	Current string
@@ -121,9 +123,11 @@ func (s *Scanner) Scan(ctx context.Context, lib db.Library) (Stats, error) {
 		}
 	}
 	if cutoff, ok := lib.Options.Trash.Cutoff(time.Now()); ok {
-		if r.stats.Removed, err = s.DB.EmptyTrash(ctx, lib.ID, cutoff); err != nil {
+		removed, err := s.DB.EmptyTrashItems(ctx, lib.ID, cutoff)
+		if err != nil {
 			return r.stats, err
 		}
+		r.stats.Removed, r.stats.RemovedItems = len(removed), removed
 	}
 	return r.stats, s.DB.EndScan(ctx, lib.ID, paths)
 }
@@ -545,6 +549,7 @@ func (r *run) flush() error {
 	r.stats.FilesNew += stats.FilesNew
 	r.stats.FilesChanged += stats.FilesChanged
 	r.stats.ItemsNew += stats.ItemsNew
+	r.stats.AddedIDs = append(r.stats.AddedIDs, stats.AddedIDs...)
 	r.stats.RowsWritten += stats.RowsWritten
 	if n := len(batch.Files); n > 0 {
 		r.stats.Current = path.Join(batch.Files[n-1].Dir, batch.Files[n-1].Name)

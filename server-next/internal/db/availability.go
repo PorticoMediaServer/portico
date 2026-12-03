@@ -219,13 +219,26 @@ func (d *DB) MissingItems(ctx context.Context, libraryID int64, limit int) ([]Mi
 	return items, total, err
 }
 
+// RemovedItem identifies a title removed from a library (for example by emptying trash).
+type RemovedItem struct {
+	PublicID string
+	Title    string
+	Kind     ItemKind
+}
+
 // EmptyTrash removes a library's missing titles that went missing at or before the given
 // time, a few at a time so people's writes go between, and returns how many it removed.
 // Nothing on disk is touched.
 func (d *DB) EmptyTrash(ctx context.Context, libraryID int64, missingBy time.Time) (int, error) {
-	removed := 0
+	items, err := d.EmptyTrashItems(ctx, libraryID, missingBy)
+	return len(items), err
+}
+
+// EmptyTrashItems is EmptyTrash returning the removed titles' public IDs, names, and kinds.
+func (d *DB) EmptyTrashItems(ctx context.Context, libraryID int64, missingBy time.Time) ([]RemovedItem, error) {
+	var removed []RemovedItem
 	for {
-		n := 0
+		var batch []RemovedItem
 		err := d.write(ctx, Background, func(tx *sql.Tx) (err error) {
 			ids, err := queryInts(tx, `SELECT i.id`+topMissing+` AND i.missing_since_at <= ? LIMIT 20`, libraryID, KindExtra, missingBy.UnixMilli())
 			if err != nil {
@@ -241,7 +254,8 @@ func (d *DB) EmptyTrash(ctx context.Context, libraryID int64, missingBy time.Tim
 			}()
 			for _, id := range ids {
 				var parent sql.NullInt64
-				if err := b.queryRow(`SELECT parent_id FROM items WHERE id = ?`, id).Scan(&parent); err != nil {
+				var item RemovedItem
+				if err := b.queryRow(`SELECT parent_id, public_id, title, kind FROM items WHERE id = ?`, id).Scan(&parent, &item.PublicID, &item.Title, &item.Kind); err != nil {
 					return err
 				}
 				if err := removeItem(b, libraryID, id, now); err != nil {
@@ -250,12 +264,12 @@ func (d *DB) EmptyTrash(ctx context.Context, libraryID int64, missingBy time.Tim
 				if err := settleItem(b, libraryID, parent.Int64, now); err != nil {
 					return err
 				}
+				batch = append(batch, item)
 			}
-			n = len(ids)
 			return nil
 		})
-		removed += n
-		if err != nil || n == 0 {
+		removed = append(removed, batch...)
+		if err != nil || len(batch) == 0 {
 			return removed, err
 		}
 	}

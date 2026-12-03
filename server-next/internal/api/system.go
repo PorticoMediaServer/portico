@@ -103,9 +103,9 @@ func (s *Server) systemRoutes() {
 		if err != nil {
 			return System{}, err
 		}
-		methods := []string{"password"}
+		methods := []string{"password", "code"}
 		if kind == "portico" {
-			methods = []string{"portico"}
+			methods = []string{"portico", "code"}
 		}
 		caps := []string{"queue-transitions", "scrub-previews", "live-tv", "reading", "downloads"}
 		if s.integrations.get().Assistants {

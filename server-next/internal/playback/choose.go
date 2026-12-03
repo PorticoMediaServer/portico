@@ -561,9 +561,12 @@ type Options struct {
 
 // Options previews a start: nothing is created.
 func (s *Service) Options(ctx context.Context, c Caller, itemID string, ask Ask) (Options, error) {
-	device, err := s.db.SessionDevice(ctx, c.SignInID)
-	if err != nil {
-		return Options{}, err
+	var device db.SessionDevice
+	if c.SignInID != 0 {
+		var err error
+		if device, err = s.db.SessionDevice(ctx, c.SignInID); err != nil {
+			return Options{}, err
+		}
 	}
 	r, err := s.resolve(ctx, c, device, itemID, ask, nil, "", true)
 	if err != nil {
