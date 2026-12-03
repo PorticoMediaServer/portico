@@ -225,48 +225,53 @@ main:focus {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  height: 54px;
-  padding: 0 26px;
+  height: 50px;
+  padding: 0 24px;
   border: 0;
   border-radius: 12px;
   font-size: 0.9375rem;
   font-weight: 700;
+  letter-spacing: -0.01em;
   white-space: nowrap;
-  transition: transform 160ms var(--ease-out), background-color 160ms var(--ease-out);
+  transition: transform 160ms var(--ease-out), background-color 160ms var(--ease-out), box-shadow 180ms var(--ease-out);
 }
 
 .button:active {
-  transform: scale(0.97);
+  transform: scale(0.975);
 }
 
 .button-primary {
   background: var(--text);
   color: var(--button-text);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.45) inset, 0 10px 28px -12px rgba(92, 179, 226, 0.4);
 }
 
 .button-primary:hover {
   background: #ffffff;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 14px 32px -12px rgba(92, 179, 226, 0.55);
 }
 
 .button-ghost,
 .button-dark {
-  background: var(--glass-fill);
+  background: rgba(237, 245, 250, 0.1);
   color: var(--text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 0 0 1px rgba(237, 245, 250, 0.1);
   -webkit-backdrop-filter: blur(var(--glass-blur));
   backdrop-filter: blur(var(--glass-blur));
 }
 
 .button-ghost:hover,
 .button-dark:hover {
-  background: var(--glass-hover-fill);
+  background: rgba(237, 245, 250, 0.17);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(237, 245, 250, 0.18);
 }
 
 .button-small {
-  height: 42px;
-  padding: 0 18px;
+  height: 40px;
+  padding: 0 16px;
   border-radius: 10px;
   gap: 8px;
-  font-size: 15px;
+  font-size: 0.9rem;
 }
 
 /* Header */
@@ -282,10 +287,10 @@ main:focus {
 
 .site-header[data-scrolled],
 .site-header-docs {
-  border-bottom-color: var(--line);
-  background: rgba(7, 16, 24, 0.88);
-  backdrop-filter: blur(22px) saturate(1.2);
-  -webkit-backdrop-filter: blur(22px) saturate(1.2);
+  border-bottom-color: rgba(237, 245, 250, 0.09);
+  background: rgba(7, 16, 24, 0.82);
+  backdrop-filter: blur(22px) saturate(1.25);
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
 }
 
 .header-inner {
@@ -1625,16 +1630,16 @@ details[open] .faq-icon::after {
 
 @media (prefers-color-scheme: dark) {
   .theme-docs {
-    --d-bg: #070b10;
-    --d-panel: #0b1118;
-    --d-side: #090e14;
-    --d-text: #eef2f6;
-    --d-soft: #b6c0ca;
-    --d-dim: #7f8b97;
-    --d-line: rgba(214, 228, 240, 0.1);
-    --d-accent: #8fd0ff;
-    --d-accent-bg: rgba(108, 188, 246, 0.12);
-    --d-code: #121a23;
+    --d-bg: #071018;
+    --d-panel: #0c1924;
+    --d-side: #08131c;
+    --d-text: #edf5fa;
+    --d-soft: #bdccd6;
+    --d-dim: #8da2b0;
+    --d-line: rgba(237, 245, 250, 0.1);
+    --d-accent: #5cb3e2;
+    --d-accent-bg: rgba(64, 159, 212, 0.14);
+    --d-code: #0e1e2b;
   }
 }
 
@@ -1679,14 +1684,16 @@ details[open] .faq-icon::after {
   }
 
   .theme-docs .site-header-docs .header-open {
-    border-color: #cfd6de;
+    border: 1px solid #cfd6de;
     background: var(--d-panel);
     color: var(--d-text);
+    box-shadow: none;
   }
 
   .theme-docs .site-header-docs .header-open:hover {
     border-color: #b4bec9;
     background: var(--d-side);
+    box-shadow: none;
   }
 }
 
@@ -1695,8 +1702,8 @@ details[open] .faq-icon::after {
   position: absolute;
   inset: auto 0 -1px;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(108, 188, 246, 0.7), rgba(242, 180, 90, 0.5), transparent);
-  opacity: 0.6;
+  background: linear-gradient(90deg, transparent, rgba(64, 159, 212, 0.45), transparent);
+  opacity: 0.7;
 }
 
 .docs-shell {

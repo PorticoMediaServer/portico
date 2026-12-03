@@ -1,72 +1,278 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro';
+
+const guides = [
+  {
+    href: '/developers/api/integrations/quick-start/',
+    title: 'Your first integration',
+    body: 'Create a scoped API key, notify changed paths, list libraries and check active playback.'
+  },
+  {
+    href: '/developers/api/clients/',
+    title: 'Client API reference',
+    body: 'Full generated OpenAPI reference for apps that browse, play, queue, read and manage media.'
+  },
+  {
+    href: '/developers/api/integrations/',
+    title: 'Native integrations reference',
+    body: 'Stable endpoints for automation, library scripts, subtitle refresh and monitoring.'
+  },
+  {
+    href: '/developers/api/integrations/webhooks/',
+    title: 'Webhooks and signatures',
+    body: 'Subscribe to events, verify HMAC-SHA256 signatures and handle idempotent retries.'
+  },
+  {
+    href: '/docs/developers/api-overview/',
+    title: 'API architecture overview',
+    body: 'How Portico separates the Server API from optional Portico Services, plus paging and retry rules.'
+  },
+  {
+    href: '/docs/developers/authentication/',
+    title: 'Authentication and scopes',
+    body: 'API keys, personal access tokens, device-code approval, local sessions and token rotation.'
+  },
+  {
+    href: '/docs/developers/client-architecture/',
+    title: 'Client architecture',
+    body: 'Shared playback negotiation, native players, caching and offline state synchronization.'
+  },
+  {
+    href: '/docs/developers/security-requirements/',
+    title: 'Security requirements',
+    body: 'Verify direct routes, respect server permissions and keep credentials out of logs and URLs.'
+  },
+  {
+    href: '/docs/developers/reporting-issues/',
+    title: 'Report an issue',
+    body: 'How to share useful reproduction details without exposing media paths or private addresses.'
+  },
+  {
+    href: '/docs/security/report-a-security-issue/',
+    title: 'Report a security issue',
+    body: 'Reach us privately if you find a security vulnerability in the server, apps or services.'
+  }
+];
 ---
 
-<BaseLayout title="Developers" description="Build on your Portico server with the server API, scoped API keys, signed webhooks and an MCP endpoint, plus guides to authentication and client architecture.">
+<BaseLayout
+  title="Developers"
+  description="Build clients, scrobblers, automation and MCP assistants on Portico's MIT-licensed /v1 REST API, OpenAPI 3.1 contract, SSE change feed and signed webhooks."
+>
   <header class="page-hero">
-    <div class="container">
-      <h1 class="type-mega">Build with Portico.</h1>
-      <p class="lede">Portico's own apps use the same server API you can. Create a scoped API key, script your library, receive signed webhooks, or connect an assistant over MCP. All of it runs on your own server, with no Portico Account required.</p>
-      <div class="actions">
-        <a class="button button-primary" href="/developers/api/">Start an integration</a>
-        <a class="button button-ghost" href="/docs/developers/api-overview/">API architecture overview</a>
+    <div class="container dev-hero-grid">
+      <div class="dev-hero-copy">
+        <h1 class="type-mega">Build on Portico.</h1>
+        <p class="lede">
+          Portico's own apps talk to the same MIT-licensed <code>/v1</code> server API you can. Build an indie player,
+          wire up library tools and scrobblers, stream live change events, or connect an assistant over MCP. Everything
+          runs directly on your server, with no Portico Account required.
+        </p>
+        <div class="actions">
+          <a class="button button-primary" href="/developers/api/">Start an integration</a>
+          <a class="button button-ghost" href="/developers/api/clients/">Browse API reference</a>
+        </div>
+        <div class="dev-meta-line">
+          <span>Base path <code>/v1</code></span>
+          <span>Default port <code>32500</code></span>
+          <span>OpenAPI 3.1</span>
+          <span>MIT License</span>
+        </div>
+      </div>
+
+      <div class="dev-terminal" aria-label="Example Portico v1 API request and JSON response">
+        <div class="dev-terminal-bar">
+          <span class="dev-terminal-endpoint">
+            <span class="dev-method">GET</span>
+            <span>/v1/items?library=lib_movies&amp;sort=added&amp;limit=2</span>
+          </span>
+          <span class="dev-status">200 OK</span>
+        </div>
+        <pre><code><span class="tok-cmd">curl</span> <span class="tok-flag">-H</span> <span class="tok-str">"Authorization: Bearer $PORTICO_API_KEY"</span> \
+  <span class="tok-str">"http://127.0.0.1:32500/v1/items?library=lib_movies&amp;sort=added&amp;limit=2"</span></code></pre>
+        <pre><code>{`{`}
+  <span class="tok-key">"items"</span>: [
+    {`{`}
+      <span class="tok-key">"id"</span>: <span class="tok-str">"itm_01j9k4m8x2"</span>,
+      <span class="tok-key">"kind"</span>: <span class="tok-str">"movie"</span>,
+      <span class="tok-key">"title"</span>: <span class="tok-str">"Arrival"</span>,
+      <span class="tok-key">"year"</span>: <span class="tok-num">2016</span>,
+      <span class="tok-key">"durationMs"</span>: <span class="tok-num">6960000</span>,
+      <span class="tok-key">"state"</span>: {`{`} <span class="tok-key">"watched"</span>: <span class="tok-bool">false</span>, <span class="tok-key">"positionMs"</span>: <span class="tok-num">1420000</span> {`}`}
+    {`}`}
+  ],
+  <span class="tok-key">"nextCursor"</span>: <span class="tok-str">"eyJvIjoyfQ"</span>
+{`}`}</code></pre>
       </div>
     </div>
   </header>
-  <section class="band" aria-label="What you can build">
+
+  <section class="band" aria-labelledby="architecture-title">
     <div class="container">
-      <ul class="capabilities capabilities-four" role="list">
+      <div class="band-split">
+        <h2 id="architecture-title" class="type-d1">A clean REST core, not legacy sprawl.</h2>
+        <p class="lede">
+          Plain JSON over HTTP with a small set of consistent primitives across every library kind and client platform.
+        </p>
+      </div>
+
+      <ul class="dev-pillars" role="list">
         <li>
-          <span class="glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4c-2 0-3 1-3 3v2c0 1.5-.8 2.5-2 3 1.2.5 2 1.5 2 3v2c0 2 1 3 3 3M16 4c2 0 3 1 3 3v2c0 1.5.8 2.5 2 3-1.2.5-2 1.5-2 3v2c0 2-1 3-3 3" /></svg></span>
-          <h3>Server API</h3>
-          <p>The server API under <code>/v1</code> on port 32500, described by a published OpenAPI contract: libraries, search, playback, Live TV, DVR and metadata.</p>
+          <h3>One unified Item model</h3>
+          <p>
+            Movies, shows, episodes, music, audiobooks, books and live TV all share one <code>Item</code> shape, one
+            list route (<code>GET /v1/items</code>) and one state write route (<code>PUT /v1/items/&#123;id&#125;/state</code>).
+          </p>
         </li>
         <li>
-          <span class="glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9M17 6l3 3M14.5 8.5l2.5 2.5" /></svg></span>
-          <h3>API keys and tokens</h3>
-          <p>Create scoped keys under Settings → Server → Integrations. Send one as a bearer header from your tool or script.</p>
+          <h3>Declarative playback negotiation</h3>
+          <p>
+            Send what your player handles to <code>PUT /v1/devices/current/capabilities</code>. The server plans direct
+            play, remux or transcoding from that document, with no User-Agent tables or client-specific hacks.
+          </p>
         </li>
         <li>
-          <span class="glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7Z" /></svg></span>
-          <h3>Signed webhooks</h3>
-          <p>The server posts events straight to your endpoint, signed with HMAC-SHA256, with retries and a delivery log.</p>
-        </li>
-        <li>
-          <span class="glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4Z" /><path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01" /></svg></span>
-          <h3>Assistants</h3>
-          <p>A Model Context Protocol endpoint at <code>/v1/mcp</code>. Tools follow the key's scopes and the member's permissions.</p>
+          <h3>Predictable HTTP primitives</h3>
+          <p>
+            One JSON error envelope everywhere, opaque cursor pagination, <code>ETag</code>/<code>If-Match</code> on
+            shared edits, <code>Idempotency-Key</code> on creates, and capability-bearing <code>/v1/media/</code> and
+            <code>/v1/images/</code> URLs.
+          </p>
         </li>
       </ul>
-      <h2 class="type-d2 dev-heading">Two APIs, two jobs.</h2>
-      <div class="split-panels">
-        <article>
-          <h3>Portico Server</h3>
-          <ul>
-            <li>Media and libraries</li>
-            <li>Playback decisions and streams</li>
-            <li>Server accounts and permissions</li>
-            <li>Server administration</li>
+    </div>
+  </section>
+
+  <section class="band" aria-labelledby="auth-title">
+    <div class="container">
+      <div class="band-split">
+        <h2 id="auth-title" class="type-d1">Auth and scopes built for real tools.</h2>
+        <p class="lede">
+          Use scoped bearer tokens for scripts and automation, or sign interactive clients in with local passwords or
+          device codes.
+        </p>
+      </div>
+
+      <div class="dev-auth-grid">
+        <article class="dev-auth-card">
+          <h3>Scoped API keys and personal tokens</h3>
+          <p>
+            Create named API keys (<code>pk.</code>) under Settings → Server → Integrations, or let members create
+            personal access tokens (<code>pat.</code>). Pass them in the <code>Authorization: Bearer</code> header.
+          </p>
+          <ul class="dev-scopes" role="list">
+            <li>
+              <span class="dev-scope-pill">read</span>
+              <span>Browse libraries, items, guide data and your own watch state, lists and notifications.</span>
+            </li>
+            <li>
+              <span class="dev-scope-pill">playback</span>
+              <span>Control playback and update watch state, lists, preferences and DVR recordings.</span>
+            </li>
+            <li>
+              <span class="dev-scope-pill">library</span>
+              <span>Notify changed paths, scan libraries, refresh subtitles and edit library metadata.</span>
+            </li>
+            <li>
+              <span class="dev-scope-pill dev-scope-pill-admin">admin</span>
+              <span>Server administration, webhooks and server-wide sessions. Includes the other scopes.</span>
+            </li>
           </ul>
         </article>
-        <article>
-          <h3>Portico Services</h3>
-          <ul>
-            <li>Portico Accounts and sign-in security</li>
-            <li>Server membership and invitations</li>
-            <li>Signed route discovery for direct connections</li>
+
+        <article class="dev-auth-card">
+          <h3>Universal client sign-in</h3>
+          <p>
+            Third-party apps never have to integrate with Portico Services to talk to a server. The open server auth
+            surface covers both local and Portico Account installs.
+          </p>
+          <ul class="dev-signin-list" role="list">
+            <li>
+              <strong>Device-code flow (<code>POST /v1/auth/codes</code>)</strong>
+              <span>Display a short code on a TV, CLI or indie app and approve it from a phone or browser, including accounts with two-step verification.</span>
+            </li>
+            <li>
+              <strong>Local password sessions (<code>POST /v1/auth/sign-in</code>)</strong>
+              <span>Direct username and password login with 15-minute access tokens and rotating refresh tokens via <code>POST /v1/auth/refresh</code>.</span>
+            </li>
+            <li>
+              <strong>Clear server vs. hosted boundary</strong>
+              <span>Portico Server owns all libraries, playback and permissions under <code>/v1</code>. Optional Portico Services only handle hosted accounts, invites and route discovery.</span>
+            </li>
           </ul>
         </article>
       </div>
+    </div>
+  </section>
+
+  <section class="band" aria-labelledby="realtime-title">
+    <div class="container">
+      <div class="band-split">
+        <h2 id="realtime-title" class="type-d1">Real-time events, webhooks and MCP.</h2>
+        <p class="lede">
+          Keep clients in sync, feed scrobblers and home automation, or let an assistant query your library safely within
+          the same permission rules.
+        </p>
+      </div>
+
+      <div class="dev-realtime-grid">
+        <article class="dev-realtime-card">
+          <h3>SSE change feed</h3>
+          <p>
+            <code>GET /v1/events</code> streams thin invalidation signals so apps stay fresh without polling. Supports
+            <code>Last-Event-ID</code> cursor resumption and automatic <code>resync</code> after large imports.
+          </p>
+          <pre class="dev-mini-code"><code><span class="tok-dim">id:</span> 4821
+<span class="tok-dim">event:</span> change
+<span class="tok-dim">data:</span> {`{"topic":"state","op":"updated","id":"itm_01j9"}`}</code></pre>
+        </article>
+
+        <article class="dev-realtime-card">
+          <h3>Signed webhooks</h3>
+          <p>
+            Direct server-to-receiver JSON posts for playback, library additions, scans and recordings, signed with
+            HMAC-SHA256, automatic retries and a built-in delivery log.
+          </p>
+          <pre class="dev-mini-code"><code><span class="tok-key">Portico-Event:</span> playback.stopped
+<span class="tok-key">Portico-Event-Id:</span> evt_01j9k8q
+<span class="tok-key">Portico-Signature:</span> t=1796241892,v1=9f3a...</code></pre>
+        </article>
+
+        <article class="dev-realtime-card">
+          <h3>MCP and tool bridges</h3>
+          <p>
+            Built-in Streamable HTTP MCP server at <code>POST /v1/mcp</code> filtered by key scopes and member
+            permissions, plus opt-in Jellyfin-compatible routes for existing <code>*arr</code> and Home Assistant tools.
+          </p>
+          <pre class="dev-mini-code"><code><span class="tok-cmd">POST</span> /v1/mcp
+<span class="tok-key">Authorization:</span> Bearer $PORTICO_API_KEY
+<span class="tok-str">{`{"jsonrpc":"2.0","method":"tools/list","id":1}`}</span></code></pre>
+        </article>
+      </div>
+
+      <div class="dev-spec-bar">
+        <div>
+          <h3>Generated OpenAPI 3.1 contract and TypeScript types</h3>
+          <p>
+            <code>server-next/api/openapi.json</code> is generated straight from the Go route table so there is no
+            hand-maintained spec to drift. Generate clients in Go, Swift, Kotlin, Python or Rust, or import the
+            generated TypeScript contracts directly.
+          </p>
+        </div>
+        <div class="actions">
+          <a class="button button-primary button-small" href="/developers/api/clients/">OpenAPI reference</a>
+          <a class="button button-ghost button-small" href="https://github.com/PorticoMediaServer/portico">Source on GitHub</a>
+        </div>
+      </div>
+
       <h2 class="type-d2 dev-heading">Guides and reference.</h2>
-      <div class="developer-grid">
-        <a href="/developers/api/clients/"><strong>Building a Portico app</strong><span>The full generated reference for client applications.</span></a>
-        <a href="/developers/api/"><strong>Integrations</strong><span>Small task guides, tool setup and the native Integrations reference.</span></a>
-        <a href="/docs/developers/api-overview/"><strong>API architecture overview</strong><span>Choose the Server API or the Portico Services API and see where each one's authentication applies.</span></a>
-        <a href="/docs/developers/authentication/"><strong>Authentication</strong><span>Sign people in, keep sessions safe and use API keys.</span></a>
-        <a href="/docs/developers/client-architecture/"><strong>Client architecture</strong><span>Follow the shared client behaviour and use each platform's native playback.</span></a>
-        <a href="/docs/developers/security-requirements/"><strong>Security requirements</strong><span>Verify direct routes, respect server permissions and keep credentials out of logs and URLs you share.</span></a>
-        <a href="/docs/developers/reporting-issues/"><strong>Report an issue</strong><span>Send useful evidence without exposing media, credentials or private addresses.</span></a>
-        <a href="/docs/security/report-a-security-issue/"><strong>Report a security issue</strong><span>Tell us privately about a vulnerability.</span></a>
+      <div class="dev-directory">
+        {guides.map((guide) => (
+          <a href={guide.href}>
+            <strong>{guide.title}</strong>
+            <span>{guide.body}</span>
+          </a>
+        ))}
       </div>
     </div>
   </section>

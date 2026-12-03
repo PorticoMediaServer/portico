@@ -7,9 +7,9 @@ import type { DownloadItem, PlatformIconName } from '@/data/downloads';
 const [serverGroup, ...appGroups] = downloadGroups;
 
 const serverFamilies: { icon: PlatformIconName; title: string; detail: string; accent: string }[] = [
-  { icon: 'windows', title: 'Windows', detail: 'Windows 10 and 11', accent: 'rgba(47, 134, 216, 0.24)' },
-  { icon: 'apple', title: 'macOS', detail: 'Apple silicon Macs', accent: 'rgba(142, 134, 245, 0.2)' },
-  { icon: 'linux', title: 'Linux', detail: 'Packages and archives for x64 and ARM64', accent: 'rgba(242, 180, 90, 0.18)' },
+  { icon: 'windows', title: 'Windows', detail: 'Windows 10 and 11', accent: 'rgba(64, 159, 212, 0.22)' },
+  { icon: 'apple', title: 'macOS', detail: 'Apple silicon Macs', accent: 'rgba(189, 204, 214, 0.16)' },
+  { icon: 'linux', title: 'Linux', detail: 'Packages and archives for x64 and ARM64', accent: 'rgba(242, 180, 90, 0.16)' },
   { icon: 'docker', title: 'Docker', detail: 'For NAS boxes, home labs and servers', accent: 'rgba(79, 209, 197, 0.18)' }
 ];
 
@@ -18,11 +18,23 @@ const groupId = (title: string) => `download-${title.toLowerCase().replaceAll(' 
 const action = (item: DownloadItem) => item.href;
 ---
 
-<BaseLayout title="Download" description="Download Portico Server for Windows, macOS, Linux or Docker, then find the Portico app for each phone, tablet, TV or browser you watch on.">
+<BaseLayout
+  title="Download"
+  description="Download Portico Server for Windows, macOS, Linux or Docker, then install the Portico app on each phone, tablet, TV or browser you watch on."
+>
   <header class="page-hero">
     <div class="container">
       <h1 class="type-mega">Download Portico.</h1>
-      <p class="lede">Start with Portico Server on the computer that holds your media, then install the app on each screen you watch on. If someone has shared their server with you, you only need an app or a web browser. The server and every app are free.</p>
+      <p class="lede">
+        Install Portico Server on the computer that holds your media, then grab the app for each screen you watch on.
+        Joining someone else's server? You only need an app or a browser. The server and every app are free.
+      </p>
+      <nav class="download-jump" aria-label="Download sections">
+        <a href={`#${groupId(serverGroup.title)}`}>{serverGroup.title}</a>
+        {appGroups.map((group) => (
+          <a href={`#${groupId(group.title)}`}>{group.title}</a>
+        ))}
+      </nav>
     </div>
   </header>
 
@@ -38,7 +50,7 @@ const action = (item: DownloadItem) => item.href;
             {column.map((id) => {
               if (id === 'web') {
                 return (
-                  <article class="download-card" style="--accent: rgba(108, 188, 246, 0.16)">
+                  <article class="download-card" style="--accent: rgba(92, 179, 226, 0.16)">
                     <div class="download-card-head">
                       <div class="download-icon"><PlatformIcon name="web" /></div>
                       <div>
@@ -89,7 +101,11 @@ const action = (item: DownloadItem) => item.href;
           </div>
         ))}
       </div>
-      <p class="download-note">New to Portico? Follow the <a href="/docs/start/quick-start/">quick start</a> or read the install guide for <a href="/docs/install/windows/">Windows</a>, <a href="/docs/install/macos/">macOS</a>, <a href="/docs/install/linux/">Linux</a> or <a href="/docs/install/docker/">Docker</a>.</p>
+      <p class="download-note">
+        First time setting up Portico? Follow the <a href="/docs/start/quick-start/">quick start</a> or read the install
+        guide for <a href="/docs/install/windows/">Windows</a>, <a href="/docs/install/macos/">macOS</a>,
+        <a href="/docs/install/linux/">Linux</a> or <a href="/docs/install/docker/">Docker</a>.
+      </p>
     </div>
   </section>
 

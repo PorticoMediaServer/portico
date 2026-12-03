@@ -30,7 +30,12 @@ const links = [
     <div class="header-navigation" id="site-navigation">
       <nav aria-label="Primary">
         {links.map((link) => (
-          <a href={link.href} aria-current={path.startsWith(link.href) ? 'page' : undefined}>{link.label}</a>
+          <a
+            href={link.href}
+            aria-current={link.href !== '/#features' && path.startsWith(link.href) ? 'page' : undefined}
+          >
+            {link.label}
+          </a>
         ))}
         <a href="https://github.com/PorticoMediaServer/portico">GitHub</a>
       </nav>
