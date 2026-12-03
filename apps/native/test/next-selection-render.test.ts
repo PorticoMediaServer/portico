@@ -800,7 +800,7 @@ test('phone deletion receipt fitted height keeps the measured notice above its f
     assert.equal(flatten(footer().props.style).borderTopWidth, 0, 'the phone deletion frame has no divider above its actions');
     assert.equal(actualSurface.props.initialFocusRef, close.props.ref);
     assert.equal(await nativeControlID(close), controlID(props.testID, 'dismiss'));
-    assert.match(text(dialog.tree), /Actual kept title/); assert.match(text(dialog.tree), /Kept, because/);
+    assert.match(text(dialog.tree), /Actual kept title/); assert.match(text(dialog.tree), /Kept —/);
     assert.equal(scroll().props.focusable, undefined, 'native scrolling/focus must not be disabled to hide backing');
     await measure(87);
     assert.equal(clearance(844, 87), 16, 'complete notice must clear the measured fixed footer by16px');
@@ -1225,7 +1225,7 @@ test('phone Delete result keeps the drawn warning insets and type while preservi
         const copy = elements(warning).find(node => flattenStyle(node.props.style).flex === 1)!;
         assert.equal(flattenStyle(copy.props.style).gap, phone ? 0 : 3);
         const [title, helper] = ofType(warning, SelectionText);
-        assert.equal(text(title), 'Actual kept title'); assert.match(text(helper), /Kept, because the file could not be deleted/);
+        assert.equal(text(title), 'Actual kept title'); assert.match(text(helper), /Kept — couldn’t delete the file/);
         const titleHost = await mount(SelectionText, title!.props), helperHost = await mount(SelectionText, helper!.props);
         try {
           const titleStyle = flattenStyle((titleHost.tree as Element).props.style), helperStyle = flattenStyle((helperHost.tree as Element).props.style);

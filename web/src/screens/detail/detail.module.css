@@ -201,6 +201,16 @@
 
 /* A destination's problem state owns the window under the fixed bar, as the shell's own states do. */
 .problem { min-height: 100dvh; }
+/* Reserve the full hero viewport immediately while a detail route resolves so lower sections never collapse into the hero stage. */
+.titleLoading { min-height: 100dvh; }
+:global(html[data-title-artwork-transition]) .copy,
+:global(html[data-title-artwork-transition]) .phoneCopy { view-transition-name: title-hero-copy; }
+@media (prefers-reduced-motion: reduce) {
+  :global(html[data-title-artwork-transition]) .copy,
+  :global(html[data-title-artwork-transition]) .phoneCopy { view-transition-name: none; }
+}
+:global(html[data-reduce-motion='true']) .copy,
+:global(html[data-reduce-motion='true']) .phoneCopy { view-transition-name: none; }
 
 /* J-23: the reason under a disabled Play when the title's file can't be reached. */
 .unplayable { margin: 10px 0 0; font-size: var(--type-caption-size); line-height: var(--type-caption-line); color: var(--color-text-secondary); }

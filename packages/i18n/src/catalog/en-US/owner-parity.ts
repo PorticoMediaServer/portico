@@ -16,7 +16,7 @@ export const ownerParityMessages = {
   'server.tuners.whoseProfile': '{profile} ({account})',
   // ── Live TV › a source › Import limits ──
   'server.liveSource.limits': 'Import limits for this source',
-  'server.liveSource.limitsHelp': 'Lower than the server’s limits for this source alone. Leave a field empty to use the server’s.',
+  'server.liveSource.limitsHelp': 'Set lower limits for this source alone. Leave blank to use the server defaults.',
   'server.liveSource.limitDefault': 'Server: {value}',
   // ── Metadata › Subtitles found online ──
   'server.metadata.subtitles': 'Subtitles found online',
@@ -42,15 +42,15 @@ export const ownerParityMessages = {
   'server.metadata.openSubtitlesKeyUnreadable': 'Your OpenSubtitles key and account can no longer be read on this server. Enter them again to search for subtitles.',
   'server.metadata.openSubtitlesNotTested': 'Not tested yet',
   'server.metadata.openSubtitlesSignedIn': 'Signed in and working',
-  'server.metadata.openSubtitlesKeyWorks': 'The key works. Add your account too, so Portico can download.',
+  'server.metadata.openSubtitlesKeyWorks': 'API key works. Add your OpenSubtitles account to enable downloads.',
   'server.metadata.openSubtitlesKeyRejected': 'OpenSubtitles refused Portico’s API access. Check the API key and application access, then test again.',
   'server.metadata.openSubtitlesAccountRejected': 'OpenSubtitles refused the account sign-in. Check the OpenSubtitles.com username and password, save, and test again.',
   'server.metadata.openSubtitlesNeedsAccount': 'Searching works, but OpenSubtitles only lets signed-in accounts download. Add your username and password.',
   'server.metadata.openSubtitlesNoPassword': 'Add the account’s password to sign in.',
-  'server.metadata.openSubtitlesQuotaUsed': 'Today’s downloads are used up. They start again at {time}.',
+  'server.metadata.openSubtitlesQuotaUsed': 'Daily download limit reached. Resets at {time}.',
   'server.metadata.openSubtitlesSlowDown': 'OpenSubtitles asked Portico to wait until {time}.',
   'server.metadata.openSubtitlesLater': 'OpenSubtitles asked Portico to wait. Try again later.',
-  'server.metadata.openSubtitlesUnreachable': 'OpenSubtitles is unavailable. Test again in a little while.',
+  'server.metadata.openSubtitlesUnreachable': 'Can’t reach OpenSubtitles right now. Try again in a moment.',
   'server.metadata.openSubtitlesDownloadsOf': '{remaining} of {allowed, plural, one {# download} other {# downloads}} left today',
   'server.metadata.openSubtitlesDownloadsLeft': '{remaining, plural, one {# download} other {# downloads}} left today',
   // ── Profiles: forgetting the devices that remember one ──

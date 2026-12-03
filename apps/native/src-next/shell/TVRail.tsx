@@ -144,9 +144,14 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
   // grown, so it is never used): Left lands on whichever item is level with the card. Entering from the page goes to the
   // current page's item, as Android TV's nextFocusLeft does.
   const opened = useRef(false);
-  // Track mounted native item nodes so the collapsed rail's TVFocusGuideView passes native `destinations`
-  // pointing straight at the active destination item (UX-9 zero-flash native rail entry on tvOS).
+  // Track mounted native item nodes and their layout geometry for:
+  // 1) UX-9/UX-25 zero-flash native rail entry via TVFocusGuideView `destinations`,
+  // 2) UX-26 synchronous scroll reveal on focus (zero 120ms debounce lag), and
+  // 3) UX-26 explicit vertical `nextFocusUp` / `nextFocusDown` handles while open.
   const itemNodes = useRef(new Map<string, View>());
+  const nodeKeys = useRef(new WeakMap<object, string>());
+  const sectionTops = useRef<Record<'core' | 'libraries' | 'bottom', number>>({core: 0, libraries: 0, bottom: 0});
+  const itemLayouts = useRef(new Map<string, Readonly<{section: 'core' | 'libraries' | 'bottom'; y: number; height: number}>>());
   const itemRefCallbacks = useRef(new Map<string, (node: View | null) => void>());
   const [, setNodeVersion] = React.useState(0);
   const entryKeyRef = useRef<string>(ids.destination(destination));
@@ -155,9 +160,15 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
     if (!cb) {
       cb = (node: View | null) => {
         const prev = itemNodes.current.get(key) ?? null;
-        if (node) itemNodes.current.set(key, node);
-        else itemNodes.current.delete(key);
-        if (prev !== node && key === entryKeyRef.current) setNodeVersion(v => v + 1);
+        if (prev && prev !== node) nodeKeys.current.delete(prev);
+        if (node) {
+          itemNodes.current.set(key, node);
+          nodeKeys.current.set(node, key);
+        } else {
+          itemNodes.current.delete(key);
+          itemLayouts.current.delete(key);
+        }
+        if (prev !== node) setNodeVersion(v => v + 1);
       };
       itemRefCallbacks.current.set(key, cb);
     }
@@ -182,10 +193,8 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
   }, [destinationKey, scopeKey]);
   const scrollRef = useRef<ScrollView>(null), scrollContent = useRef<View>(null), focusedNode = useRef<View | null>(null);
   const scrollOffset = useRef(0), scrollViewport = useRef(0), scrollContentHeight = useRef(0);
-  const revealTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  React.useEffect(() => () => clearTimeout(revealTimer.current), []);
   const focusChanged = useCallback((owns: boolean) => {
-    if (!owns) {clearTimeout(revealTimer.current); focusedNode.current = null;}
+    if (!owns) focusedNode.current = null;
     // What a menu choice opened has taken focus: its Back is the return, even if focus passed through the rail first.
     if (!owns && profileReturn.chose) Object.assign(profileReturn, {pending: true, chose: false});
     const returning = owns && profileReturn.pending;
@@ -218,20 +227,34 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
     }
     opened.current = owns; changeRef.current(owns);
   }, [registry, ids.rail, ids.profile]);
-  // When a server has many libraries, keep the focused rail item clear of the top/bottom edge fades after D-pad moves settle.
+  const scrollToReveal = useCallback((innerY: number, height: number) => {
+    const next = tvRailRevealOffset({y: innerY + tvRailScrollPadTop, height, offset: scrollOffset.current,
+      viewport: scrollViewport.current, contentHeight: scrollContentHeight.current, clear: spec.itemSize});
+    if (next !== undefined) {
+      scrollOffset.current = next;
+      scrollRef.current?.scrollTo({y: next, animated: !motion.reduce});
+    }
+  }, [motion.reduce, spec.itemSize]);
+  // UX-26: when a server has many libraries, reveal the focused rail item immediately (no 120ms debounce) using
+  // tracked onLayout positions so fast D-pad Down presses never outrun the scroll and escape diagonally to the page.
   const revealFocused = useCallback((focused: boolean, host: FocusHost | null) => {
     if (!focused) return;
     const node = host as View | null;
     focusedNode.current = node;
+    if (!node) return;
+    const key = nodeKeys.current.get(node);
+    const layout = key ? itemLayouts.current.get(key) : undefined;
+    if (layout) {
+      scrollToReveal((sectionTops.current[layout.section] ?? 0) + layout.y, layout.height);
+      return;
+    }
     const content = scrollContent.current;
-    if (!node?.measureLayout || !content) return;
-    clearTimeout(revealTimer.current);
-    revealTimer.current = setTimeout(() => node.measureLayout(content, (_x, innerY, _w, h) => {
-      const next = tvRailRevealOffset({y: innerY + tvRailScrollPadTop, height: h, offset: scrollOffset.current,
-        viewport: scrollViewport.current, contentHeight: scrollContentHeight.current, clear: spec.itemSize});
-      if (next !== undefined) scrollRef.current?.scrollTo({y: next, animated: !motion.reduce});
-    }, () => undefined), 120);
-  }, [motion.reduce, spec.itemSize]);
+    if (!node.measureLayout || !content) return;
+    node.measureLayout(content, (_x, innerY, _w, h) => {
+      if (focusedNode.current !== node) return;
+      scrollToReveal(innerY, h);
+    }, () => undefined);
+  }, [scrollToReveal]);
   React.useEffect(() => {if (!motion.transforms) {expanded.value = open ? 1 : 0; labelOpacity.value = open ? 1 : 0;}}, [expanded, labelOpacity, motion.transforms, open]);
   const railGlow = tvRailGlowRoom(theme.spec.focus, spec.openItemWidth), closedFade = railGlow + 17 + 30 + 8;
   const closedWidth = spec.insetLeft + tvRailClosedColumn;
@@ -255,14 +278,31 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
     () => (enabled && !open && activeEntryNode ? [activeEntryNode] : undefined),
     [activeEntryNode, enabled, open],
   );
+  const allRailKeys = [...entries.map(entry => entry.key), 'settings', ids.profile];
+  // UX-26: when the rail is open, chain explicit native nextFocusUp/nextFocusDown handles between consecutive rail
+  // items so fast D-pad presses stay deterministically inside the rail instead of escaping diagonally onto main-page cards.
+  const verticalProps = (key: string) => {
+    if (!open) return {};
+    const index = allRailKeys.indexOf(key);
+    if (index < 0) return {};
+    const upNode = index > 0 ? itemNodes.current.get(allRailKeys[index - 1]!) : undefined;
+    const downNode = index < allRailKeys.length - 1 ? itemNodes.current.get(allRailKeys[index + 1]!) : undefined;
+    const upHandle = upNode ? findNodeHandle(upNode) : null;
+    const downHandle = downNode ? findNodeHandle(downNode) : null;
+    return {
+      ...(upHandle != null ? {nextFocusUp: upHandle} : {}),
+      ...(downHandle != null ? {nextFocusDown: downHandle} : {}),
+    };
+  };
   // On tvOS, UIKit prefers a directly-focusable subview aligned with the beam (e.g. Owner across from
   // Customize Home) over the enclosing UIFocusGuide. Keeping non-entry items unfocusable while the rail
   // is closed lets the outer TVFocusGuideView redirect Left straight to the active destination in 1 frame.
   const restrictClosedToEntry = enabled && !open && !!activeEntryNode && Platform.OS === 'ios';
-  const item = (entry: RailEntry) => {
+  const item = (entry: RailEntry, section: 'core' | 'libraries' | 'bottom') => {
     const selected = sameDestination(entry.destination, destination);
     const focusable = !enabled || (restrictClosedToEntry && entry.key !== entryKey) ? false : undefined;
-    return <Focusable key={entry.key} ref={bindItemNode(entry.key)} {...returnProps} focusable={focusable} focusId={entry.key} testID={focusTestID(ids.rail, entry.key)} accessibilityRole="button" accessibilityLabel={entry.label} accessibilityState={{selected}} onPress={() => onNavigate(entry.destination)} focusRadius={spec.itemRadius} focusKind="button"
+    return <Focusable key={entry.key} ref={bindItemNode(entry.key)} {...returnProps} {...verticalProps(entry.key)} focusable={focusable} focusId={entry.key} testID={focusTestID(ids.rail, entry.key)} accessibilityRole="button" accessibilityLabel={entry.label} accessibilityState={{selected}} onPress={() => onNavigate(entry.destination)} focusRadius={spec.itemRadius} focusKind="button"
+      onLayout={event => {const {y, height} = event.nativeEvent.layout; itemLayouts.current.set(entry.key, {section, y, height});}}
       style={({focused}) => ({height: spec.itemSize, width: spec.openItemWidth, paddingHorizontal: 17, flexDirection: 'row', alignItems: 'center', gap: spec.labelGap, borderRadius: spec.itemRadius, backgroundColor: focused ? `${theme.colors.text}0F` : undefined})}>
       {({focused}) => <>{selected && !focused && <View pointerEvents="none" style={{position: 'absolute', left: -16, top: 18, bottom: 18, width: 4, borderRadius: 2, backgroundColor: theme.colors.accent}}/>}
         <Icon name={entry.icon} size={30} color={selected || focused ? theme.colors.text : theme.colors.textTertiary}/>
@@ -274,7 +314,7 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
     {/* The rail's scrim is the shell's one rail scrim (NativeShell `tvRailScrim`), not drawn here. */}
     <FocusRegion id={ids.rail} enabled={enabled} entry={entryKey} entryPolicy="entry" orientation="vertical"
       destinations={railDestinations}
-      order={[...entries.map(entry => entry.key), 'settings', ids.profile]} edges={{right: returnRegion}} onFocusChange={focusChanged}
+      order={allRailKeys} edges={{right: returnRegion}} onFocusChange={focusChanged}
       accessibilityLabel={defaultI18n.t('next.home.native.mainNavigation')} style={{flex: 1}}>
     <View style={{flex: 1, width: innerOpenWidth, paddingLeft: spec.insetLeft, paddingTop: spec.paddingTop, paddingBottom: spec.paddingBottom}}>
       {/* Closed, the column ends at the page's 200 gutter: anything wider (the 512-wide entry list) lies over the page's first
@@ -302,12 +342,13 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
             showsVerticalScrollIndicator={false}>
             <FocusWithin onChange={revealFocused}>
               <View ref={scrollContent} collapsable={false} style={{flexGrow: 1}}>
-                <View testID="tv-rail-core" style={{gap: spec.itemGap}}>{coreEntries.map(item)}</View>
-                {libraryEntries.length > 0 && <View testID="tv-rail-libraries" style={{gap: spec.itemGap, marginTop: tvRailSectionGap}}>{libraryEntries.map(item)}</View>}
+                <View testID="tv-rail-core" onLayout={event => {sectionTops.current.core = event.nativeEvent.layout.y;}} style={{gap: spec.itemGap}}>{coreEntries.map(entry => item(entry, 'core'))}</View>
+                {libraryEntries.length > 0 && <View testID="tv-rail-libraries" onLayout={event => {sectionTops.current.libraries = event.nativeEvent.layout.y;}} style={{gap: spec.itemGap, marginTop: tvRailSectionGap}}>{libraryEntries.map(entry => item(entry, 'libraries'))}</View>}
                 <View testID="tv-rail-spacer" style={{flexGrow: 1, minHeight: tvRailSectionGap}}/>
-                <View testID="tv-rail-bottom" style={{gap: spec.itemGap}}>
-                  {item({key: 'settings', label: defaultI18n.t('settings.title'), icon: 'i-settings', destination: {kind: 'settings'}})}
-                  <Focusable ref={setProfileNode} {...returnProps} focusable={!enabled || (restrictClosedToEntry && ids.profile !== entryKey) ? false : undefined} focusId={ids.profile} testID={focusTestID(ids.rail, ids.profile)} accessibilityRole="button" accessibilityLabel={defaultI18n.t('next.home.native.profileAndServer')} onPress={openProfile} focusRadius={14}
+                <View testID="tv-rail-bottom" onLayout={event => {sectionTops.current.bottom = event.nativeEvent.layout.y;}} style={{gap: spec.itemGap}}>
+                  {item({key: 'settings', label: defaultI18n.t('settings.title'), icon: 'i-settings', destination: {kind: 'settings'}}, 'bottom')}
+                  <Focusable ref={setProfileNode} {...returnProps} {...verticalProps(ids.profile)} focusable={!enabled || (restrictClosedToEntry && ids.profile !== entryKey) ? false : undefined} focusId={ids.profile} testID={focusTestID(ids.rail, ids.profile)} accessibilityRole="button" accessibilityLabel={defaultI18n.t('next.home.native.profileAndServer')} onPress={openProfile} focusRadius={14}
+                    onLayout={event => {const {y, height} = event.nativeEvent.layout; itemLayouts.current.set(ids.profile, {section: 'bottom', y, height});}}
                     style={{height: 76, width: spec.openItemWidth, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 22}}>
                     <View style={{width: 40, height: 40}}>
                       <ProfileFace {...profile} size={40} scaleOnFocus={false}/>

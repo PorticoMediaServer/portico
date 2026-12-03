@@ -218,8 +218,8 @@ type Item struct {
 	// HomeTitleContext is, for an episode in Home's Continue Watching, its show's facts for the hero.
 	HomeTitleContext *HomeTitleContext `json:"homeTitleContext,omitempty"`
 
-	// On GET /v1/items/{id} only, but for Summary, which an episode also carries in a list of
-	// its season's or show's children.
+	// On GET /v1/items/{id} only, except Summary, which Home and library landing rows carry
+	// (capped to 300 runes) and episodes carry in a list of their season's or show's children.
 	// NextEpisode is a show's play target for this profile; its parentId names the season to open.
 	EpisodeDisplay *EpisodeDisplay    `json:"episodeDisplay,omitempty"`
 	NextEpisode    *Item              `json:"nextEpisode,omitempty"`

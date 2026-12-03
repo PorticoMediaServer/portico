@@ -36,7 +36,7 @@ import type {DetailBindings} from './bindings';
 import styles from './detail.module.css';
 import {TitleProse, TitleFactsLine} from '../../kit/title/TitleParts';
 import {TitlePeople, CreditLine, CreditNames} from './People';
-import {useTitleArtworkClaim, useTitleCopyEntrance} from './title-artwork-motion';
+import {useTitleArtworkClaim, useTitleCopyEntrance, whenTitleArtworkIdle} from './title-artwork-motion';
 import type {SourceArtClaim} from '../../kit/cards/source-art-transition';
 import {useLayoutMotion} from '../../kit/layout/motion';
 import motionStyles from './title-hero-motion.module.css';
@@ -74,7 +74,12 @@ export function TitleBody({binding, compact = false, artworkClaim}: {binding: De
   const preferences = useSyncExternalStore(binding.context.preferences.subscribe, binding.context.preferences.getSnapshot, binding.context.preferences.getSnapshot);
   const data = snapshot.data, {tab: requestedTab} = useSyncExternalStore(binding.view.subscribe, binding.view.getSnapshot, binding.view.getSnapshot);
   const recommendations = useSyncExternalStore(binding.recommendations.subscribe, binding.recommendations.getSnapshot, binding.recommendations.getSnapshot);
-  useEffect(() => { if (data?.item.kind === 'movie') void binding.readRecommendations(data); }, [binding, data]);
+  useEffect(() => {
+    if (data?.item.kind !== 'movie') return;
+    return whenTitleArtworkIdle(typeof document === 'undefined' ? undefined : document, () => {
+      void binding.readRecommendations(data);
+    });
+  }, [binding, data]);
   // music-plus f7 (MC-9): an album's More like this is the server's own bounded ranking, read
   // for this captured page and item; it ranks by sound once the album is analyzed.
   const [similar, setSimilar] = useState<Readonly<{data: DetailProjection} & Awaited<ReturnType<DetailBindings['readSimilar']>>>>();
@@ -102,7 +107,7 @@ export function TitleBody({binding, compact = false, artworkClaim}: {binding: De
     {tab === 'details' ? <TitleDetails binding={binding} data={data} />
       : tab === 'extras' ? data.extras?.map(extra => <TitleRow key={extra.type} heading={extra.label} entries={extra.items} binding={binding} />)
       : recommendations.phase === 'error' ? <ScreenFailure retry={() => { void binding.readRecommendations(data); }} />
-      : recommendations.phase !== 'ready' ? <DetailLoading />
+      : recommendations.phase !== 'ready' ? <DetailLoading shape="panel" />
       : relatedRows.map(row => <TitleRecommendationRow key={row.id} row={row} owner={{kind: 'item', id: data.item.id}} binding={binding} guard={() => binding.current(data)} />)}
   </FilmTitle></div>;
   return <article className={styles.page} data-compact={compact || undefined} data-title-id={data.scope.itemId}>
@@ -114,7 +119,7 @@ export function TitleBody({binding, compact = false, artworkClaim}: {binding: De
     {snapshot.mutationError && <ScreenFailure retry={() => { void binding.service.retryMutation(); }} />}
     <div key={tab} id={tabPanelId} role="tabpanel" aria-labelledby={`${tabPanelId}-tab-${tab}`} tabIndex={0} className={tab === 'details' ? styles.tabPanel : `${styles.tabPanel} ${styles.rowsPanel}`}>{tab === 'details' ? <TitleDetails binding={binding} data={data} /> : tab === 'extras' ? data.extras?.map(extra => <TitleRow key={extra.type} heading={extra.label} entries={extra.items} binding={binding} />)
       : data.item.kind === 'movie' && recommendations.phase === 'error' ? <ScreenFailure retry={() => { void binding.readRecommendations(data); }} />
-        : data.item.kind === 'movie' && recommendations.phase !== 'ready' ? <DetailLoading />
+        : data.item.kind === 'movie' && recommendations.phase !== 'ready' ? <DetailLoading shape="panel" />
         : recommendations.data ? relatedRows.map(row => <TitleRecommendationRow key={row.id} row={row} owner={{kind: 'item', id: data.item.id}} binding={binding} subtitleVisible={!compact} guard={() => binding.current(data)} />)
         : similar?.data === data ? (<SimilarTitleRow first={similar.value} scope={similar.scope} heading={t('music.moreLikeThis')} subtitle={similar.value.bySound ? t('music.moreLikeThisBySound') : undefined} binding={binding} guard={() => binding.current(data)} />)
         : data.related?.rows.map(row => <RelatedTitleRow key={row.id} row={row} data={data} binding={binding} guard={() => binding.current(data)} />)}</div>
@@ -174,7 +179,7 @@ function FilmTitle({binding, data, artworkClaim, showBackdrops, tabs, tab, child
   const phone = width < 1024;
   // Up to 1024 the year and genres lead (phone-detail d1), as the page had them.
   const parts = phone ? [...all.filter(part => part.id === 'year' || part.id === 'genres'), ...all.filter(part => part.id !== 'year' && part.id !== 'genres')] : all;
-  const picture = item.stillUrl ?? item.backdropUrl ?? item.posterUrl, foreground = art.foreground(picture, phone ? 800 : 1920, 16 / 9);
+  const picture = item.stillUrl ?? item.backdropUrl ?? item.posterUrl, foreground = art.foreground(picture, phone ? 800 : 1920, 16 / 9, {priority: 'high'});
   const logo = item.logoUrl ? art.foreground(item.logoUrl, phone ? 640 : 920, 3, {priority: 'high'}) : undefined;
   return <TitleFrame
     art={showBackdrops && <TitleArtwork key={phone ? 'phone' : 'desktop'} artworkClaim={artworkClaim} titleKey={item.id} reduced={reduced} treatment={phone ? 'phone' : 'title'} source={art.ambient(picture)} foreground={foreground} />}
@@ -190,9 +195,9 @@ function TitleHero({binding, data, artworkClaim, showBackdrops}: {binding: Detai
   const [copyNode, setCopyNode] = useState<HTMLDivElement | null>(null);
   const {reduced} = useLayoutMotion();
   // The route owner supplies the one claim; nothing is taken during render.
-  const foreground = art.foreground(item.backdropUrl ?? item.posterUrl, phone ? 800 : 1920, 16 / 9);
+  const foreground = art.foreground(item.backdropUrl ?? item.posterUrl, phone ? 800 : 1920, 16 / 9, {priority: 'high'});
 
-  useTitleCopyEntrance(copyNode, item.id, reduced);
+  useTitleCopyEntrance(copyNode, item.id, reduced, !!artworkClaim);
   const directed = metadata.credits.filter(credit => credit.role.toLowerCase() === 'director');
   const starring = metadata.credits.filter(credit => credit.department.toLowerCase() === 'acting' || credit.role.toLowerCase() === 'cast').slice(0, 4);
   const parts = titlePageFacts({year: item.year, durationSeconds: item.duration, genres: metadata.genres.map(genre => genre.name), contentRating: facts?.contentRating}, env);
@@ -222,15 +227,16 @@ function TitleHero({binding, data, artworkClaim, showBackdrops}: {binding: Detai
   </header>;
 }
 
-/** The wrapper commits before the foreground resource starts. The callback
- * captured by Artwork's original lease therefore owns this exact physical node,
- * including a phone/desktop replacement while a decode is pending. */
+/** The wrapper mounts alongside its foreground artwork on the very first commit
+ * so high-priority decoding starts immediately without an extra React render,
+ * while its layout ref still binds Artwork's lease to this exact physical node. */
 function TitleArtwork({artworkClaim, titleKey, reduced, ...props}: AmbientArtProps & {artworkClaim?: SourceArtClaim; titleKey: string; reduced: boolean}) {
-  const [node, setNode] = useState<HTMLDivElement | null>(null);
-  const ready = useTitleArtworkClaim(node, artworkClaim, titleKey, reduced), foreground = props.foreground;
-  return <div className={motionStyles.art} ref={setNode}>{node && <AmbientArt {...props} onReady={source => {
-    if (foreground && source.key === foreground.key && source.scheduler === foreground.scheduler) ready(node);
-  }}/>}</div>;
+  const nodeRef = useRef<HTMLDivElement | null>(null);
+  const ready = useTitleArtworkClaim(nodeRef, artworkClaim, titleKey, reduced), foreground = props.foreground;
+  return <div className={motionStyles.art} ref={nodeRef}><AmbientArt {...props} onReady={source => {
+    const node = nodeRef.current;
+    if (node && foreground && source.key === foreground.key && source.scheduler === foreground.scheduler) ready(node);
+  }}/></div>;
 }
 
 /** The hero's collection link. Its total is every visible member the server counted, not

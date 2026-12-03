@@ -361,3 +361,35 @@ test('TV preferred start focus requests once without a 30-frame rAF retry loop',
     (globalThis as {requestAnimationFrame?: unknown}).requestAnimationFrame = prevRaf;
   }
 });
+
+test('UX-25: entryPolicy=entry FocusRegion disables autoFocus and clears native focusGuide when focus enters while preserving memory regions', async () => {
+  const {mod, contexts} = await focusModule(true, 'ios'), registry = registryModule.createFocusRegistry();
+  contexts[0]!.current = registry;
+  const filmsNode = {nativeTag: 301, requestTVFocus() {}} as unknown as Host;
+  registry.attach({regionId: 'rail', childId: 'films'}, filmsNode);
+  const sent: number[][] = [];
+  const guide = {nativeTag: 401, requestTVFocus() {}, setDestinations: (handles: number[]) => sent.push(handles)};
+  let outer: any, native: any;
+  const root = createFabricHookHost(() => {
+    outer = mod.FocusRegion.render({id: 'rail', entry: 'films', entryPolicy: 'entry', destinations: [filmsNode], order: ['search', 'films'], children: null}, null);
+  });
+  await root.mount();
+  const host = createFabricHookHost(() => {native = outer.type.render(outer.props, null);});
+  await host.mount();
+  try {
+    native.props.ref(guide); await host.flush();
+    assert.equal(native.props.autoFocus, false, 'closed entry region with explicit destinations disables autoFocus');
+    assert.deepEqual(native.props.destinations, [filmsNode]);
+
+    // Focus enters the rail on `films` -> FocusRegion sends setDestinations([]) with autoFocus=false and then drops destinations.
+    registry.didFocus({regionId: 'rail', childId: 'films'});
+    await host.flush();
+    assert.deepEqual(sent.at(-1), [], 'entering entryPolicy=entry region clears native destinations');
+    assert.equal(native.props.autoFocus, false, 'autoFocus stays false while region owns focus so tvOS removes the focusGuide');
+    assert.equal(native.props.destinations, undefined, 'destinations prop clears after native guide removal');
+  } finally {
+    native.props.ref(null);
+    await host.unmount();
+    await root.unmount();
+  }
+});

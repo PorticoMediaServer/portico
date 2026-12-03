@@ -9,7 +9,7 @@
 
 /* The head: the art box, the discs over it, and the title hanging from its bottom edge so it grows upward. */
 .head { position: relative; isolation: isolate; display: grid; grid-template-rows: var(--frame-hero-title-height) auto; }
-.art { grid-area: 1 / 1; position: relative; z-index: -1; }
+.art { grid-area: 1 / 1; position: relative; z-index: -1; contain: layout style; }
 .art > * { position: absolute; inset: 0; }
 .top { grid-area: 1 / 1; align-self: start; display: flex; justify-content: space-between; padding: var(--space-px-12) var(--space-sm) 0; }
 .disc { border-radius: 50%; }
@@ -198,4 +198,19 @@
   .content { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 64px; align-items: start; }
   .content:has(> .aside) { grid-template-columns: minmax(0, 1fr) var(--frame-title-side); padding-right: var(--g); }
   .content:has(> .aside) .aside { padding: 0; }
+
+  :global(html[data-title-artwork-transition]) .title:not([data-cover]) .copy { view-transition-name: title-hero-copy; }
 }
+
+@media (max-width: 1023px) {
+  :global(html[data-title-artwork-transition]) .title:not([data-cover]) .ident { view-transition-name: title-hero-copy; }
+  :global(html[data-title-artwork-transition]) .title:not([data-cover]) .top { view-transition-name: title-hero-top; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :global(html[data-title-artwork-transition]) .title .copy,
+  :global(html[data-title-artwork-transition]) .title .ident,
+  :global(html[data-title-artwork-transition]) .title .top { view-transition-name: none; }
+}
+:global(html[data-reduce-motion='true']) .title .copy,
+:global(html[data-reduce-motion='true']) .title .ident,
+:global(html[data-reduce-motion='true']) .title .top { view-transition-name: none; }

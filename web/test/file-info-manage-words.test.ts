@@ -37,7 +37,7 @@ test('a refused manage command shows the server\'s reason, or what did not happe
   const reason = renderToStaticMarkup(createElement(ManageRefusal, {error: new ApiError(409, 'version_in_use', 'Someone is watching this version.', false), fallback: 'web.manage.splitRefused', retry() {}}));
   assert.match(reason, /Someone is watching this version\./); assert.match(reason, />Try again</);
   const bare = renderToStaticMarkup(createElement(ManageRefusal, {error: new ApiError(500, 'request_failed', 'Request failed (500).', true), fallback: 'web.manage.mergeRefused', retry() {}}));
-  assert.match(bare, /The titles could not be merged\./); assert.doesNotMatch(bare, /Request failed/);
+  assert.match(bare, /Couldn’t merge these titles\./); assert.doesNotMatch(bare, /Request failed/);
   const unknown = renderToStaticMarkup(createElement(ManageRefusal, {error: new Error('offline'), fallback: 'web.manage.deleteRefused', retry() {}}));
-  assert.match(unknown, /The version could not be deleted\./);
+  assert.match(unknown, /Couldn’t delete this version\./);
 });

@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {easings, reducedMotion} from '../../packages/design/src/index.ts';
 import {
-  SOURCE_ART_MORPH_MS, SOURCE_ART_PREFIX, releaseSourceArt, sourceArtEligible, sourceArtMorph, sourceArtOwnsName,
-  sourceArtReverseEligible, viewportIntersects, type SourceArtClaim,
+  SOURCE_ART_MORPH_MS, SOURCE_ART_PREFIX, parseTranslateMatrix, releaseSourceArt, resolveSnapshotKeyframes,
+  scopeSourceArtWillChange, sourceArtEligible, sourceArtMorph, sourceArtOpacityKeyframes, sourceArtOwnsName,
+  sourceArtReverseEligible, sourceArtTransformKeyframes, viewportIntersects, type SourceArtClaim,
 } from '../src/kit/cards/source-art-transition.ts';
 
 const good = {attached: true, width: 190, height: 285, top: 40, left: 40, intersectsViewport: true, visible: true, named: false, reduce: false};
@@ -78,4 +79,59 @@ test('an unknown, non-finite or non-positive viewport is never evidence of visib
   for (const view of refused) assert.equal(viewportIntersects(bounds, view), false, JSON.stringify(view));
   // A rect wholly outside a known viewport is refused too.
   assert.equal(viewportIntersects({right: -1, bottom: 10, left: -50, top: 0}, {width: 100, height: 100}), false);
+});
+
+test('sourceArtTransformKeyframes produces GPU-only transform keyframes with exact center-origin geometry', () => {
+  const card = {left: 300, top: 600, width: 190, height: 285};
+  const hero = {left: 248, top: 0, width: 1192, height: 560};
+  const frames = sourceArtTransformKeyframes(card, hero);
+  assert.ok(frames);
+  assert.deepEqual(Object.keys(frames[0]), ['transform'], 'start keyframe animates transform only (no layout width/height)');
+  assert.deepEqual(Object.keys(frames[1]), ['transform'], 'end keyframe animates transform only');
+  assert.equal(frames[0].transform, `translate3d(${300 + (190 - 1192) / 2}px, ${600 + (285 - 560) / 2}px, 0) scale(${190 / 1192}, ${285 / 560})`);
+  assert.equal(frames[1].transform, 'translate3d(248px, 0px, 0) scale(1, 1)');
+  // Invalid or zero-sized geometry is refused cleanly.
+  assert.equal(sourceArtTransformKeyframes({...card, width: 0}, hero), undefined);
+  assert.equal(sourceArtTransformKeyframes(card, {...hero, height: Number.NaN}), undefined);
+});
+
+test('sourceArtOpacityKeyframes produces compositor-only cross-dissolve without brightness dip', () => {
+  const oldFrames = sourceArtOpacityKeyframes('old');
+  const newFrames = sourceArtOpacityKeyframes('new');
+  for (const frame of [...oldFrames, ...newFrames]) {
+    assert.deepEqual(Object.keys(frame).sort(), ['offset', 'opacity']);
+  }
+  assert.equal(oldFrames[0].opacity, 1);
+  assert.equal(oldFrames.at(-1)!.opacity, 0);
+  assert.equal(newFrames[0].opacity, 0);
+  assert.equal(newFrames.at(-1)!.opacity, 1);
+});
+
+test('resolveSnapshotKeyframes aligns to UA snapshot offset while dropping UA width/height layout properties', () => {
+  assert.deepEqual(parseTranslateMatrix('matrix(1, 0, 0, 1, 300, 624)'), {x: 300, y: 624});
+  assert.deepEqual(parseTranslateMatrix('matrix3d(1,0,0,0, 0,1,0,0, 0,0,1,0, 12,34,0,1)'), {x: 12, y: 34});
+  assert.equal(parseTranslateMatrix('none'), undefined);
+  const card = {left: 300, top: 600, width: 190, height: 285};
+  const hero = {left: 0, top: 0, width: 1440, height: 560};
+  // Simulates a 24px mobile browser chrome snapshot offset on y.
+  const shifted = resolveSnapshotKeyframes(card, hero, {transform: 'matrix(1, 0, 0, 1, 300, 624)', width: '190px', height: '285px'});
+  assert.ok(shifted);
+  assert.equal(shifted[0].transform, `translate3d(${300 + (190 - 1440) / 2}px, ${624 + (285 - 560) / 2}px, 0) scale(${190 / 1440}, ${285 / 560})`);
+  assert.equal(shifted[1].transform, 'translate3d(0px, 24px, 0) scale(1, 1)');
+  assert.equal('width' in shifted[0], false);
+  assert.equal('height' in shifted[0], false);
+});
+
+test('scopeSourceArtWillChange applies transform, opacity and clears only its own hint', () => {
+  const el = {style: {willChange: ''}} as unknown as HTMLElement;
+  const release = scopeSourceArtWillChange(el);
+  assert.equal(el.style.willChange, 'transform, opacity');
+  release();
+  assert.equal(el.style.willChange, '');
+  // Does not clobber another caller's will-change.
+  const other = {style: {willChange: ''}} as unknown as HTMLElement;
+  const releaseOther = scopeSourceArtWillChange(other);
+  other.style.willChange = 'contents';
+  releaseOther();
+  assert.equal(other.style.willChange, 'contents');
 });

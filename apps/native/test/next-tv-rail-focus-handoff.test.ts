@@ -829,3 +829,63 @@ test('UX-18 (tvOS): pushing from Library Discover to a loading Detail page keeps
     await h.dispose();
   }
 });
+
+test('UX-25 (tvOS): entering TVRail from Films lands directly on Films, clears autoFocus/focusGuide once open, and never jumps up to Search', async () => {
+  const h = await createTVShellHarness({
+    initialDestination: {kind: 'library', libraryId: 'films'},
+    libraries: [
+      {id: 'films', name: 'Films', kind: 'movie'},
+      {id: 'tv', name: 'TV Shows', kind: 'show'},
+    ],
+    platform: 'tvos',
+  });
+  try {
+    await h.engine.focus('films-card-1');
+    await h.engine.settle();
+    h.assertRailLockstep(false, 'closed on Films Discover');
+
+    const filmsRailTestID = registryModule.focusTestID(ids.rail, 'library:films');
+    const tvRailTestID = registryModule.focusTestID(ids.rail, 'library:tv');
+    const savedRailTestID = registryModule.focusTestID(ids.rail, 'saved');
+    const searchRailTestID = registryModule.focusTestID(ids.rail, 'search');
+
+    // Before entry: rail guide uses explicit destinations -> [Films] with autoFocus=false (no stray @[self] fallback).
+    const closedGuide = h.railGuideProps();
+    assert.equal(closedGuide?.autoFocus, false, 'closed entry-policy rail with live destinations disables autoFocus');
+    assert.equal((closedGuide?.destinations as Array<{tag?: number}> | undefined)?.[0]?.tag, h.engine.tag(filmsRailTestID));
+
+    const logStart = h.engine.log.length;
+    await h.engine.press('left');
+    h.flushFrames();
+    await h.engine.settle();
+
+    // Focus lands directly on Films and STAYS on Films after the rail expands — Search NEVER gets focus.
+    assert.equal(h.engine.focused, filmsRailTestID, 'Left from Films lands and stays on Films in the expanded rail');
+    const enteredTags = h.engine.log.slice(logStart).map((entry: any) => entry.to).filter((tag: unknown): tag is number => typeof tag === 'number');
+    assert.equal(enteredTags.includes(h.engine.tag(searchRailTestID)), false, 'Search NEVER receives focus on Left entry from Films');
+    h.assertRailLockstep(true, 'rail opened cleanly on Films');
+
+    // Once open, both destinations AND autoFocus are cleared so tvOS removes the focusGuide cleanly.
+    const openGuide = h.railGuideProps();
+    assert.equal(openGuide?.destinations, undefined, 'destinations cleared once rail is open');
+    assert.equal(openGuide?.autoFocus, false, 'autoFocus stays false once rail is open so tvOS removes the focusGuide');
+    assert.ok(h.observedRailDestinations().every(d => d === undefined || d.length > 0), 'destinations prop is never []');
+
+    // Vertical traversal works cleanly from Films in both directions.
+    await h.engine.press('down');
+    assert.equal(h.engine.focused, tvRailTestID, 'Down from Films moves directly to TV Shows');
+    await h.engine.press('up');
+    assert.equal(h.engine.focused, filmsRailTestID, 'Up returns to Films');
+    await h.engine.press('up');
+    assert.equal(h.engine.focused, savedRailTestID, 'Up from Films moves to Saved');
+
+    // Right returns to Films card and re-arms closed rail destinations -> [Films] with autoFocus=false.
+    await h.engine.press('right');
+    assert.equal(h.engine.focused, 'films-card-1', 'Right returns cleanly to Films card');
+    h.assertRailLockstep(false, 'rail collapsed after Right');
+    assert.equal(h.railGuideProps()?.autoFocus, false);
+    assert.equal((h.railGuideProps()?.destinations as Array<{tag?: number}> | undefined)?.[0]?.tag, h.engine.tag(filmsRailTestID));
+  } finally {
+    await h.dispose();
+  }
+});

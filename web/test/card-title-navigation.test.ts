@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {withSourceArtActivation, consumeSourceArtActivation} from '../src/kit/cards/source-art-activation.ts';
 import {activateCard} from '../src/kit/cards/interaction.ts';
 import {registerHooks} from 'node:module';
-import {admittedTitleArtwork, backTitleArtwork, commitTitleArtwork, navigateTitleArtwork, originalArtworkReverseAvailable, releaseTitleArtwork, retireTitleArtworkScope, TITLE_ART_WAIT_MS, type ArtworkLocation, type TitleArtworkIntent} from '../src/platform/card-title-motion.ts';
+import {admittedTitleArtwork, backTitleArtwork, commitTitleArtwork, navigateTitleArtwork, originalArtworkReverseAvailable, releaseTitleArtwork, retireTitleArtworkScope, TITLE_ART_WAIT_MS, whenTitleArtworkIdle, type ArtworkLocation, type TitleArtworkIntent} from '../src/platform/card-title-motion.ts';
 
 const tick = async () => {for (let n = 0; n < 10; n++) await Promise.resolve();};
 function fixture() {
@@ -250,5 +250,82 @@ test('old reverse commit/cleanup cannot clear a successor unique claim on a reus
     const next = admittedTitleArtwork(f.document, 'original-scope', 'movie2', f.location)!;assert.ok(next);assert.notEqual(next.name, old.name);
     install(f, next);oldCommit?.(f.source);releaseTitleArtwork(old);
     assert.equal(f.target.style.viewTransitionName, next.name);await f.capture();await f.finish();
+  } finally {f.cleanup();}
+});
+
+test('forward morph replaces UA width/height keyframes with GPU-only transform, aligns old/new opacity, scopes will-change and defers idle work', async () => {
+  const f = fixture();
+  try {
+    const applied: Record<string, {keyframes?: Keyframe[]; timing?: unknown}> = {};
+    f.target.getBoundingClientRect = () => ({left: 0, top: 0, width: 1440, height: 560, right: 1440, bottom: 560});
+    f.root.getAnimations = () => {
+      const name = f.art.style.viewTransitionName || f.target.style.viewTransitionName;
+      return [
+        {effect: {pseudoElement: `::view-transition-group(${name})`, getKeyframes: () => [{transform: 'matrix(1, 0, 0, 1, 10, 10)', width: '190px', height: '285px'}], setKeyframes: (kf: Keyframe[]) => {applied.group = {...applied.group, keyframes: kf};}, updateTiming: (t: unknown) => {applied.group = {...applied.group, timing: t};}}},
+        {effect: {pseudoElement: `::view-transition-old(${name})`, setKeyframes: (kf: Keyframe[]) => {applied.old = {...applied.old, keyframes: kf};}, updateTiming: (t: unknown) => {applied.old = {...applied.old, timing: t};}}},
+        {effect: {pseudoElement: `::view-transition-new(${name})`, setKeyframes: (kf: Keyframe[]) => {applied.new = {...applied.new, keyframes: kf};}, updateTiming: (t: unknown) => {applied.new = {...applied.new, timing: t};}}},
+      ];
+    };
+    const nav = navigateTitleArtwork(f.art, f.intent);
+    assert.equal(f.root.dataset.titleArtworkTransition, 'forward');
+    assert.equal(f.art.style.willChange, 'transform, opacity');
+    let deferredRuns = 0, cancelledRuns = 0;
+    whenTitleArtworkIdle(f.document, () => {deferredRuns++;});
+    const cancel = whenTitleArtworkIdle(f.document, () => {cancelledRuns++;});
+    cancel();
+    assert.equal(deferredRuns, 0, 'heavy below-the-fold work waits while hero morph is active');
+    await f.start();await nav;
+    assert.equal(f.art.style.willChange, '', 'source card releases will-change once released');
+    const claim = admittedTitleArtwork(f.document, 'original-scope', 'movie', f.location)!;
+    assert.equal(install(f, claim), true);
+    assert.equal(f.target.style.willChange, 'transform, opacity');
+    await f.capture();
+    assert.ok(applied.group?.keyframes);
+    assert.deepEqual(Object.keys(applied.group.keyframes![0]), ['transform'], 'group animation uses GPU transform only');
+    assert.equal(applied.group.keyframes![1].transform, 'translate3d(0px, 0px, 0) scale(1, 1)');
+    assert.equal((applied.old?.timing as {duration: number}).duration, 420);
+    assert.equal((applied.new?.timing as {duration: number}).duration, 420);
+    assert.equal(deferredRuns, 0, 'idle work still waits until transition finishes');
+    await f.finish();
+    assert.equal(f.root.dataset.titleArtworkTransition, undefined, 'transition flag clears on finish');
+    assert.equal(f.target.style.willChange, '', 'hero target clears will-change on finish');
+    assert.equal(deferredRuns, 1, 'deferred idle task flushes immediately on transition finish');
+    assert.equal(cancelledRuns, 0, 'cancelled idle task never fires');
+    let immediateRuns = 0;
+    whenTitleArtworkIdle(f.document, () => {immediateRuns++;});
+    assert.equal(immediateRuns, 1, 'idle work runs synchronously when no morph is active');
+  } finally {f.cleanup();}
+});
+
+test('reverse morph sets back transition flag, applies GPU transform keyframes and cleans up on finish', async () => {
+  const f = fixture();
+  try {
+    f.target.getBoundingClientRect = () => ({left: 0, top: 0, width: 1440, height: 560, right: 1440, bottom: 560});
+    const nav = navigateTitleArtwork(f.art, f.intent);await f.start();await nav;
+    const claim = admittedTitleArtwork(f.document, 'original-scope', 'movie', f.location)!;
+    install(f, claim);await f.capture();await f.finish();
+    let raf: (() => void) | undefined, finishAnim!: () => void;
+    const keyframes: Keyframe[][] = [];
+    f.document.defaultView.requestAnimationFrame = (cb: () => void) => {raf = cb;return 7;};
+    f.root.getAnimations = () => [{
+      finished: new Promise<void>(resolve => {finishAnim = resolve;}),
+      cancel() {},
+      effect: {pseudoElement: `::view-transition-group(${claim.name})`, setKeyframes: (kf: Keyframe[]) => keyframes.push(kf), updateTiming() {}},
+    }];
+    let commit: ((to: ArtworkLocation) => void) | undefined;
+    backTitleArtwork(f.document, 'original-scope', () => {}, listener => {commit = listener;return () => {};});
+    assert.equal(f.root.dataset.titleArtworkTransition, 'back');
+    assert.equal(f.target.style.willChange, 'transform, opacity');
+    f.location = f.source;
+    commit?.(f.source);
+    assert.equal(f.art.style.willChange, 'transform, opacity');
+    raf?.();
+    assert.equal(keyframes.length, 1);
+    assert.deepEqual(Object.keys(keyframes[0][0]), ['transform']);
+    assert.equal(keyframes[0][1].transform, 'translate3d(10px, 10px, 0) scale(1, 1)');
+    finishAnim();await tick();
+    assert.equal(f.root.dataset.titleArtworkTransition, undefined);
+    assert.equal(f.art.style.willChange, '');
+    assert.equal(f.target.style.willChange, '');
   } finally {f.cleanup();}
 });

@@ -52,7 +52,11 @@ const profileAbort = () => Object.assign(new Error('profile_command_retired'), {
  * the route lease every command is scoped to, the switch with its PIN and forgotten-PIN recovery, and the owner's
  * add, rename, picture, PIN, limits, forget-devices, order and delete commands. Each form draws it its own way. */
 export function useProfiles({context, route, onBack, embedded = false}: ProfilesProps) {
-  const theme = useTheme(), [profile, setProfile] = useState<ManagedProfile>(), [pin, setPin] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
+  const requestedProfileId = !embedded && route.kind === 'profiles' ? route.profileId : undefined;
+  const initialTarget = requestedProfileId && requestedProfileId !== context.session()?.viewer.profileId
+    ? context.account.profiles.find(value => value.id === requestedProfileId)
+    : undefined;
+  const theme = useTheme(), [profile, setProfile] = useState<ManagedProfile | undefined>(() => initialTarget?.pinRequired ? initialTarget : undefined), [pin, setPin] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
   const [forgotPIN, setForgotPIN] = useState(false), [recovery, setRecovery] = useState<{controller: NativeProfileRecovery; id: string; name: string}>();
   const [profiles, setProfiles] = useState<readonly ManagedProfile[]>(context.account.profiles);
   const [management, setManagement] = useState<ProfileManagementOpening>(), [deletion, setDeletion] = useState<ProfileDeleteOpening>(), [deleteName, setDeleteName] = useState('');
@@ -148,6 +152,14 @@ export function useProfiles({context, route, onBack, embedded = false}: Profiles
       setError(failure);
     }} finally {if (alive.current) setBusy(false);}
   };
+  const chooseRef = useRef(choose);
+  chooseRef.current = choose;
+  const autoSwitched = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!initialTarget || initialTarget.pinRequired || autoSwitched.current === initialTarget.id) return;
+    autoSwitched.current = initialTarget.id;
+    void chooseRef.current(initialTarget.id);
+  }, [initialTarget]);
   const syncLifecycleProfiles = (
     next: readonly ManagedProfile[],
     options?: Readonly<{rememberProfiles?: boolean; manageLocked?: boolean}>,

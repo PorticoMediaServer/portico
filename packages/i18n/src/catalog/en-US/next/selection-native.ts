@@ -89,7 +89,7 @@ export const selectionNativeMessages = {
   'next.selection.native.descendants': '{count, plural, one {# title will be removed.} other {# titles will be removed.}}',
   'next.selection.native.everythingBeneath': 'All items inside will also be deleted.',
   'next.selection.native.fileFacts': '{count, plural, one {# file} other {# files}}, {size}.',
-  'next.selection.native.dependencies': ' It is also in {dependencies}.',
+  'next.selection.native.dependencies': ' Also in {dependencies}.',
   'next.selection.native.savedPlaces': ' {count, plural, one {# profile has a saved place in it.} other {# profiles have a saved place in it.}}',
   'next.selection.native.dependent.playlist': '{count, plural, one {# playlist} other {# playlists}}',
   'next.selection.native.dependent.collection': '{count, plural, one {# collection} other {# collections}}',
@@ -103,7 +103,7 @@ export const selectionNativeMessages = {
   'next.selection.native.typeTitle': 'Type the title to confirm',
   'next.selection.native.typeCount': 'Type {count} to confirm',
   'next.selection.native.deleteResult': '{removed, number} removed; {failed, number} couldn’t be removed.',
-  'next.selection.native.fileChanged': 'Kept, because the file on disk is not the one in the library.',
-  'next.selection.native.fileNotRemoved': 'Kept, because the file could not be deleted. Check that the folder can be written to.',
+  'next.selection.native.fileChanged': 'Kept — the file on disk has changed since the last scan.',
+  'next.selection.native.fileNotRemoved': 'Kept — couldn’t delete the file. Check folder write permissions.',
   'next.selection.native.andMore': 'and {count, number} more',
 } as const satisfies Record<`next.selection.native.${string}`, string>;

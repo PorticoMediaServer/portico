@@ -8,6 +8,7 @@ import {colorAlpha, enabledChoice, minimumHitSlop} from './control-model';
 import {useControlValue} from './useControlValue';
 import {TVRow} from '../layout/TVRow';
 import {Icon, type IconName} from '../Icon';
+import {BlurView, glassRecipe} from '../../platform/native-blur';
 
 export type TabItem = {value: string; label: React.ReactNode; count?: string | number; disabled?: boolean; panel?: React.ReactNode;
   /** Segmented only: a glyph before the label (List | Guide, final3-phone-07), as the web's. */
@@ -54,33 +55,50 @@ export function Tabs({items, value, defaultValue, onValueChange, disabled, passi
   // The rule under the tabs is the strip's box's, not the tabs' own row's: it runs the page's full width however few tabs there are.
   const pivot = pivots && theme.isTV, inset = pivot ? tabsSpec.pivot.insetX : tabsSpec.insetX[theme.column];
   const padTop = pivot ? tabsSpec.pivot.paddingY : tabsSpec.paddingTop[theme.column], padBottom = pivot ? tabsSpec.pivot.paddingY : tabsSpec.paddingBottom[theme.column];
+  const pivotPadX = pivot ? Math.max(inset, 20) : inset;
   const labelType = pivot ? nativeType({...typeScale.tenFoot.tab, size: tabsSpec.pivot.size}, theme.textScale) : theme.type.tab;
-  const stripStyle = [styles.tabs, {gap: (pivot ? tabsSpec.pivot.gap : tabsSpec.gap[theme.column]) - 2 * inset, paddingHorizontal: theme.gutter}, contentContainerStyle, inset ? {marginHorizontal: -inset} : null];
-  const strip = (children: React.ReactNode) => theme.isTV
-    ? <View focusable={false} style={[stripStyle, {alignSelf: 'flex-start'}]} accessibilityRole={passive ? undefined : 'tablist'} accessibilityLabel={accessibilityLabel}>{children}</View>
-    : <TVRow><ScrollView horizontal showsHorizontalScrollIndicator={false} style={{overflow: 'visible'}} contentContainerStyle={stripStyle}
-      accessibilityRole={passive ? undefined : 'tablist'} accessibilityLabel={accessibilityLabel}>{children}</ScrollView></TVRow>;
+  const stripStyle = pivot
+    ? [styles.tabs, {gap: 6}, contentContainerStyle]
+    : [styles.tabs, {gap: tabsSpec.gap[theme.column] - 2 * inset, paddingHorizontal: theme.gutter}, contentContainerStyle, inset ? {marginHorizontal: -inset} : null];
+  const strip = (children: React.ReactNode) => pivot
+    ? <View testID={testID ? `${testID}-capsule` : undefined} style={styles.pivotCapsule}>
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.pivotBackdrop]}>
+          <BlurView pointerEvents="none" style={StyleSheet.absoluteFill} blurType="dark" blurAmount={18} reducedTransparencyFallbackColor="rgba(7,16,24,0.72)"/>
+          {glassRecipe().nativeBlur ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, {backgroundColor: 'rgba(7,16,24,0.42)'}]}/> : null}
+        </View>
+        <View focusable={false} style={stripStyle} accessibilityRole={passive ? undefined : 'tablist'} accessibilityLabel={accessibilityLabel}>{children}</View>
+      </View>
+    : theme.isTV
+      ? <View focusable={false} style={[stripStyle, {alignSelf: 'flex-start'}]} accessibilityRole={passive ? undefined : 'tablist'} accessibilityLabel={accessibilityLabel}>{children}</View>
+      : <TVRow><ScrollView horizontal showsHorizontalScrollIndicator={false} style={{overflow: 'visible'}} contentContainerStyle={stripStyle}
+        accessibilityRole={passive ? undefined : 'tablist'} accessibilityLabel={accessibilityLabel}>{children}</ScrollView></TVRow>;
   return <View style={style} testID={testID}>
-    {/* TV draws its tabs over the page with no rule under the strip, only the selected tab's underline (final3-tv-08, detail-tv-5a). */}
+    {/* TV draws its tabs over the page with no rule under the strip; pivot tabs use a frosted glass capsule with a luminous selected pill, non-pivot TV tabs keep the underline. */}
     <View style={{borderBottomWidth: theme.isTV ? 0 : 1, borderBottomColor: theme.colors.line}}>{strip(items.map(item => {
         const childProps = itemProps?.(item);
         const blocked = disabled || item.disabled;
         const selected = item.value === current;
+        const inactiveColor = pivot ? theme.colors.textSecondary : theme.colors.textTertiary;
         if (passive) return <View key={item.value} testID={testID ? `${testID}-item-${item.value}` : undefined} focusable={false}
-          accessibilityState={{selected}} style={{paddingTop: padTop, paddingBottom: padBottom, paddingHorizontal: inset}}>
-          <ChoiceLabel wrap={theme.fontScale > 1} count={item.count} countStyle={countStyle} style={[labelType, {color: selected ? theme.colors.text : theme.colors.textTertiary}]}>{item.label}</ChoiceLabel>
-          {selected ? <View pointerEvents="none" style={[styles.underline, {left: inset, right: inset, height: tabsSpec.underline[theme.column], backgroundColor: theme.colors.accent}]} /> : null}
+          accessibilityState={{selected}} style={{paddingTop: padTop, paddingBottom: padBottom, paddingHorizontal: pivotPadX, ...(pivot ? {borderRadius: 999, backgroundColor: selected ? 'rgba(255,255,255,0.18)' : 'transparent'} : null)}}>
+          <ChoiceLabel wrap={theme.fontScale > 1} count={item.count} countStyle={countStyle} style={[labelType, {color: selected ? theme.colors.text : inactiveColor}]}>{item.label}</ChoiceLabel>
+          {selected && !pivot ? <View pointerEvents="none" style={[styles.underline, {left: inset, right: inset, height: tabsSpec.underline[theme.column], backgroundColor: theme.colors.accent}]} /> : null}
         </View>;
         return <Focusable {...childProps} testID={childProps?.testID ?? (testID ? `${testID}-item-${item.value}` : undefined)} focusId={childProps?.focusId ?? (testID ? focusTestID(testID, item.value) : childProps?.testID)} key={item.value} nativeID={`${id}-${item.value}`} accessibilityRole="tab"
           accessibilityLabel={childProps?.accessibilityLabel ?? (item.count !== undefined && (typeof item.label === 'string' || typeof item.label === 'number') ? `${item.label}, ${item.count}` : undefined)}
           disabled={blocked} accessibilityState={{...childProps?.accessibilityState, selected}}
           // R1: on TV a tab takes the one focus look, the ring with its gap and glow outside it (a TV strip is a plain row that
           // never clips); the tight inset ring touched the label and the underline (r7 controls-tabs-1).
-          focusRadius={theme.isTV ? 12 : 4} focusInset={!theme.isTV} focusKind={theme.isTV ? 'button' : 'row'} onPress={event => {if (!blocked) {setCurrent(item.value); childProps?.onPress?.(event);}}}
-          style={state => [{paddingTop: padTop, paddingBottom: padBottom, paddingHorizontal: inset, opacity: blocked ? .45 : 1},
+          focusRadius={pivot ? 999 : theme.isTV ? 12 : 4} focusInset={!theme.isTV} focusKind={theme.isTV ? 'button' : 'row'} onPress={event => {if (!blocked) {setCurrent(item.value); childProps?.onPress?.(event);}}}
+          style={state => [{paddingTop: padTop, paddingBottom: padBottom, paddingHorizontal: pivotPadX, opacity: blocked ? .45 : 1,
+            ...(pivot ? {borderRadius: 999, backgroundColor: selected ? 'rgba(255,255,255,0.18)' : 'transparent'} : null)},
             typeof childProps?.style === 'function' ? childProps.style(state) : childProps?.style]}>
-          <ChoiceLabel wrap={theme.fontScale > 1} count={item.count} countStyle={countStyle} style={[labelType, {color: selected ? theme.colors.text : theme.colors.textTertiary}]}>{item.label}</ChoiceLabel>
-          {selected ? <View pointerEvents="none" style={[styles.underline, {left: inset, right: inset, height: tabsSpec.underline[theme.column], backgroundColor: theme.colors.accent}]} /> : null}
+          {pivot
+            ? state => <ChoiceLabel wrap={theme.fontScale > 1} count={item.count} countStyle={countStyle} style={[labelType, {color: selected || state.focused ? theme.colors.text : inactiveColor}]}>{item.label}</ChoiceLabel>
+            : <>
+                <ChoiceLabel wrap={theme.fontScale > 1} count={item.count} countStyle={countStyle} style={[labelType, {color: selected ? theme.colors.text : inactiveColor}]}>{item.label}</ChoiceLabel>
+                {selected ? <View pointerEvents="none" style={[styles.underline, {left: inset, right: inset, height: tabsSpec.underline[theme.column], backgroundColor: theme.colors.accent}]} /> : null}
+              </>}
         </Focusable>;
     }))}</View>
     {active?.panel !== undefined ? <View role="tabpanel" accessibilityLabelledBy={`${id}-${active.value}`}>{active.panel}</View> : null}
@@ -124,4 +142,11 @@ export function Segmented({items, value, defaultValue, onValueChange, variant = 
   </View>;
 }
 
-const styles = StyleSheet.create({tabs: {flexDirection: 'row', alignItems: 'stretch'}, underline: {position: 'absolute', left: 0, right: 0, bottom: -1, borderRadius: 3}, segmented: {flexDirection: 'row', alignSelf: 'flex-start'}, segment: {alignItems: 'center', justifyContent: 'center', flexShrink: 1, minWidth: 38}});
+const styles = StyleSheet.create({
+  tabs: {flexDirection: 'row', alignItems: 'stretch'},
+  pivotCapsule: {alignSelf: 'flex-start', position: 'relative', borderRadius: 999, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)', padding: 6},
+  pivotBackdrop: {borderRadius: 999, overflow: 'hidden'},
+  underline: {position: 'absolute', left: 0, right: 0, bottom: -1, borderRadius: 3},
+  segmented: {flexDirection: 'row', alignSelf: 'flex-start'},
+  segment: {alignItems: 'center', justifyContent: 'center', flexShrink: 1, minWidth: 38},
+});

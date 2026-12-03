@@ -64,15 +64,19 @@ test('the bar surface draws the blur first and the .82 ink tint above it, with o
   assert.equal(flat(surface.props.style).borderBottomWidth, 1);
 });
 
-// 12 Nov: the Home header's gradient was an SVG 100% wide inside 20 pt padding, so it stopped 40 pt short of the
-// right edge (a hard seam over the backdrop). The scrim is its own full-bleed layer, unpadded.
-test('the bar scrim covers the whole bar: an unpadded full-bleed layer, ink .75 fading to clear', async () => {
+// 12 Nov + UX-27: the Home header's gradient is an unpadded full-bleed multi-stop scrim so the
+// wordmark and controls stay legible even over pure-white hero artwork, optionally extending below the bar.
+test('the bar scrim covers the whole bar with a rich multi-stop gradient and supports extending below the bar', async () => {
   const {module, render} = await topBar();
   const scrim = render(() => module.BarScrim());
   assert.equal(flat(scrim.props.style).position, 'absolute');
   assert.equal(flat(scrim.props.style).paddingHorizontal, undefined);
   const svg = [scrim.props.children].flat()[0];
   assert.deepEqual([svg.props.width, svg.props.height], ['100%', '100%']);
-  const stops = nodes(svg).filter(node => node.type === 'Stop').map(node => node.props.stopOpacity);
-  assert.deepEqual(stops, [.75, 0]);
+  const stops = nodes(svg).filter(node => node.type === 'Stop').map(node => [node.props.offset, node.props.stopOpacity]);
+  assert.deepEqual(stops, [['0', .86], ['0.55', .62], ['0.82', .28], ['1', 0]]);
+
+  const extended = render(() => module.BarScrim({extendBottom: 32}));
+  assert.equal(flat(extended.props.style).bottom, -32);
+  assert.equal(flat(extended.props.style).top, 0);
 });

@@ -32,7 +32,7 @@ test('an expiry is a number of days from when the form was sent, or never', () =
 });
 
 test('a key\'s line says what it may do, how it ends, when it was used and when it stops', () => {
-  assert.equal(credentialFacts(t, key, format), 'Read, Play and control playback · ends in a1b2 · Never used · Does not expire');
+  assert.equal(credentialFacts(t, key, format), 'Read, Play and control playback · ends in a1b2 · Never used · Never expires');
   assert.equal(credentialFacts(t, {...key, lastUsedAt: '2026-10-12T10:00:00Z', expiresAt: '2027-01-04T00:00:00Z'}, format), 'Read, Play and control playback · ends in a1b2 · Last used 3 hours ago · Expires Jan 4');
 });
 
@@ -74,7 +74,7 @@ test('a delivery that has not arrived says why in words', () => {
   const sent: WebhookDelivery = {event: 'title.added', state: 'gave_up', tries: 3, createdAt: '2026-10-01T10:00:00Z', status: 0, error: 'timed_out'};
   assert.equal(deliveryTone(sent), 'danger');
   assert.equal(deliveryProblem(t, has, sent), 'The other service took too long to answer.');
-  assert.equal(deliveryProblem(t, has, {...sent, error: 'something_new'}), 'The message could not be sent.');
+  assert.equal(deliveryProblem(t, has, {...sent, error: 'something_new'}), 'Couldn’t send the message.');
   assert.equal(deliveryProblem(t, has, {...sent, error: undefined, status: 500}), 'The other service answered with an error (500).');
   assert.equal(deliveryProblem(t, has, {...sent, state: 'delivered', error: undefined, status: 200}), undefined);
   assert.equal(deliveryProgress(t, {...sent, state: 'waiting', nextTryAt: '2026-10-01T10:05:00Z'}, () => '10:05'), '3 attempts · trying again at 10:05');

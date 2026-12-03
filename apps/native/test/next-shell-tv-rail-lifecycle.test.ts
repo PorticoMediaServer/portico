@@ -515,8 +515,7 @@ test('the TV rail uses one unified scroll container with Search/Home/Saved at to
   }
 });
 
-test('the unified TV rail smoothly scrolls focused items into view when overflowing and is a no-op when everything fits', async t => {
-  t.mock.timers.enable({apis: ['setTimeout']});
+test('UX-26: the unified TV rail reveals focused items immediately without 120ms lag and ignores stale async measurements after blur', async () => {
   const {hooks} = await import('./helpers/screen-harness.mjs');
   const {motionRules} = await import('../../../packages/design/src/index');
   const {defaultI18n} = await import('../../../packages/i18n/src');
@@ -554,19 +553,78 @@ test('the unified TV rail smoothly scrolls focused items into view when overflow
   scroller.props.onContentSizeChange(384, 1576);
   scroller.props.onScroll({nativeEvent: {contentOffset: {y: 0}, contentSize: {height: 1576}, layoutMeasurement: {height: 898}}});
 
-  const makeHost = (innerY: number, height: number) => ({
-    measureLayout(_target: unknown, onSuccess: (x: number, y: number, w: number, h: number) => void) {onSuccess(0, innerY, 320, height);},
-  });
-  within.props.onChange(true, makeHost(934, 64));
-  t.mock.timers.tick(120);
-  assert.deepEqual(scrollCalls, [{y: 180, animated: true}], 'FocusWithin scrolls focused lower library clear of bottom edge fade');
+  // 1. Synchronous tracked onLayout path (no timer, no measureLayout round-trip needed!).
+  const librariesSection = tree.find(node => node.props?.testID === 'tv-rail-libraries');
+  const lowerItem = tree.find(node => node.type === 'Focusable' && node.props.focusId === 'library:lib10');
+  const lowerHost = {tag: 99};
+  lowerItem.props.ref(lowerHost);
+  librariesSection.props.onLayout({nativeEvent: {layout: {y: 234}}});
+  lowerItem.props.onLayout({nativeEvent: {layout: {y: 700, height: 64}}});
+  within.props.onChange(true, lowerHost);
+  assert.deepEqual(scrollCalls, [{y: 180, animated: true}], 'tracked onLayout scrolls immediately with zero debounce delay');
 
-  // Closing the rail cancels any pending scroll timer.
+  // 2. Fallback measureLayout path also scrolls immediately (zero 120ms timer), and ignores stale callbacks after blur.
+  let pendingCallback: ((x: number, y: number, w: number, h: number) => void) | undefined;
+  const deferredHost = {
+    measureLayout(_target: unknown, onSuccess: (x: number, y: number, w: number, h: number) => void) {pendingCallback = onSuccess;},
+  };
   const region = tree.find(node => node.type === 'FocusRegion');
-  within.props.onChange(true, makeHost(1464, 76));
+  within.props.onChange(true, deferredHost);
   region.props.onFocusChange(false);
-  t.mock.timers.tick(200);
-  assert.equal(scrollCalls.length, 1, 'blurring the rail cancels pending scroll-into-view');
+  pendingCallback?.(0, 1464, 320, 76);
+  assert.equal(scrollCalls.length, 1, 'blurring the rail ignores late measureLayout callbacks');
+});
+
+test('UX-26: open TVRail chains explicit nextFocusUp and nextFocusDown across the unified list while keeping nextFocusRight intact', async () => {
+  const {hooks} = await import('./helpers/screen-harness.mjs');
+  const {motionRules} = await import('../../../packages/design/src/index');
+  const {defaultI18n} = await import('../../../packages/i18n/src');
+  const h = hooks(), registry = createFocusRegistry(), theme = createTheme({isTV: true, width: 1920}), ids = focusModel.tvFocusIds(authority);
+  const returnTo = {regionId: ids.row('continue'), childId: 'card-0'};
+  const returnHost = {tag: 999, requestTVFocus() {}};
+  registry.configure({id: returnTo.regionId, entry: returnTo.childId, order: [returnTo.childId]});
+  registry.attach(returnTo, returnHost);
+  const {TVRail} = await screenModule(new URL('../src-next/shell/TVRail.tsx', import.meta.url), {
+    react: h.react, '@portico/design': {motionRules},
+    'react-native': {Image: 'Image', Platform: {OS: 'ios'}, ScrollView: 'ScrollView', Text: 'Text', View: 'View', findNodeHandle: (host: any) => host?.tag ?? null},
+    'react-native-svg': {default: 'Svg', Path: 'Path'}, '../kit/shell/BrandSymbol': {BrandSymbol: 'BrandSymbol'},
+    'react-native-reanimated': {default: {View: 'AnimatedView', Text: 'AnimatedText'}, useAnimatedStyle: (fn: () => unknown) => fn(), useSharedValue: (value: number) => ({value}), withTiming: (value: unknown) => value, withDelay: (_delay: unknown, value: unknown) => value},
+    '../../../../packages/i18n/src': {defaultI18n}, '../kit/controls': {Focusable: 'Focusable'},
+    '../kit/focus': {FocusRegion: 'FocusRegion', FocusWithin: 'FocusWithin', useFocusRegistry: () => registry, focusTestID: (await import('../src-next/kit/focus/registry')).focusTestID}, './tv-focus': focusModel,
+    '../kit/artwork': {ProfileFace: 'ProfileFace'}, '../kit/Icon': {Icon: 'Icon'}, '../kit/shell/brand': {headerWordmark}, '../kit/theme': {useTheme: () => theme},
+    '../kit/useMotion': {useMotion: () => ({transforms: false, reduce: false, timing: () => ({duration: 0})})}, './model': shellModel,
+    '../kit/layout/ListEdgeFade': {ListEdgeFade: 'ListEdgeFade', useListEdges: () => ({edges: {top: false, bottom: false}, scroll: {}})}, './tv-profile-return': await import('../src-next/shell/tv-profile-return.ts'),
+  });
+  const libraries = [{id: 'films', name: 'Films', kind: 'movie'}, {id: 'tv', name: 'TV Shows', kind: 'tv'}];
+  const renderRail = (expanded: boolean) => nodes(h.render(() => TVRail({
+    authority, libraries, hasLiveTV: true, destination: {kind: 'home'}, profile: {id: 'p', name: 'Actual'},
+    onNavigate() {}, onProfile() {}, profileRef: {current: null}, onExpandedChange() {}, returnTo, expanded,
+  })));
+
+  // Attach mounted host nodes for every rail item.
+  const initial = renderRail(false).filter(node => node.type === 'Focusable');
+  const handles = new Map<string, number>();
+  initial.forEach((node, index) => {
+    const tag = 100 + index;
+    handles.set(node.props.focusId, tag);
+    node.props.ref({tag});
+  });
+
+  // Closed rail: no vertical handles wired.
+  const closed = renderRail(false).filter(node => node.type === 'Focusable');
+  assert.ok(closed.every(node => node.props.nextFocusUp === undefined && node.props.nextFocusDown === undefined), 'closed rail omits vertical focus chaining');
+
+  // Open rail: every consecutive item chains nextFocusUp/nextFocusDown across search -> home -> saved -> films -> tv -> live -> settings -> profile.
+  const openItems = renderRail(true).filter(node => node.type === 'Focusable');
+  const order = ['search', 'home', 'saved', 'library:films', 'library:tv', 'live', 'settings', ids.profile];
+  assert.deepEqual(openItems.map(node => node.props.focusId), order);
+  openItems.forEach((node, index) => {
+    const expectedUp = index > 0 ? handles.get(order[index - 1]!) : undefined;
+    const expectedDown = index < order.length - 1 ? handles.get(order[index + 1]!) : undefined;
+    assert.equal(node.props.nextFocusUp, expectedUp, `${order[index]} nextFocusUp`);
+    assert.equal(node.props.nextFocusDown, expectedDown, `${order[index]} nextFocusDown`);
+    assert.equal(node.props.nextFocusRight, 999, `${order[index]} preserves nextFocusRight return handle`);
+  });
 });
 
 test('Apple TV: focus coming back to Profile and server after its menu stays there; an entry by position still goes to the page item', async () => {

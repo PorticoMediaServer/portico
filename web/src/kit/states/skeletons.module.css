@@ -28,6 +28,7 @@
    opacity entrance; the still backgrounds and the separate 180ms arrived crossfade stay. */
 @keyframes skeleton-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes arrived { from { opacity: 0; } to { opacity: 1; } }
+.titlePage { min-height: var(--frame-hero-title-height, 660px); }
 .titleArt { position: absolute; inset: 0 0 auto; height: 660px; }
 .titleWords { position: absolute; left: 64px; top: 250px; width: 620px; }
 .titleWords h1 { font-size: 84px; line-height: .94; font-weight: 800; letter-spacing: -.045em; margin: 0 0 20px; text-wrap: balance; text-shadow: 0 2px 30px rgba(7,16,24,.5); }
