@@ -41,7 +41,7 @@ function parseAgentOption(a: Record<string, unknown>): MetadataAgentOption | nul
 
 function providerOptions(raw: unknown): readonly Record<string, unknown>[] {
   if (!Array.isArray(raw)) throw new Error('Invalid metadata choices.');
-  const names: Readonly<Record<string, string>> = {tmdb: 'TMDB', tvdb: 'TheTVDB', musicbrainz: 'MusicBrainz', anilist: 'AniList', local: 'Local only'};
+  const names: Readonly<Record<string, string>> = {tmdb: 'TMDB', tvdb: 'TheTVDB', musicbrainz: 'MusicBrainz', anilist: 'AniList', openlibrary: 'Open Library', hardcover: 'Hardcover', audnexus: 'Audnexus', comicvine: 'ComicVine', local: 'Local only'};
   return raw.slice(0, 16).map((value: unknown) => {
     const p = value as Record<string, unknown> | null;
     if (!p || typeof p.id !== 'string' || typeof p.available !== 'boolean') throw new Error('Invalid metadata choices.');

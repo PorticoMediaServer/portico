@@ -9,7 +9,7 @@ test('O-161: scoped paths parse to their server and plain route; account and set
   assert.deepEqual(parseScopedPath('/s/srv-1/home/rows/continue'), {serverId: 'srv-1', pathname: '/home/rows/continue'});
   for (const path of ['/s/srv-1/sign-in', '/s/srv-1/servers', '/s/srv-1/account', '/s/srv-1/setup', '/s/srv-1/settings', '/s/../item/x', '/s//item/x', '/item/x', '/s/a%2Fb/item/x'])
     assert.equal(parseScopedPath(path), undefined, path);
-  for (const path of ['/', '/item/1', '/library/2', '/live', '/saved', '/person/3', '/read/4', '/player', '/home/rows/r', '/search', '/search/reading', '/libraries', '/dashboard', '/notifications', '/watch-together'])
+  for (const path of ['/', '/item/1', '/library/2', '/live', '/saved', '/person/3', '/read/4', '/player', '/home/rows/r', '/search', '/libraries', '/dashboard', '/notifications', '/watch-together'])
     assert.equal(isScopedScreenPath(path), true, path);
   for (const path of ['/sign-in', '/servers', '/profiles', '/setup', '/account', '/settings', '/device', '/help', '/about', '/link-unavailable'])
     assert.equal(isScopedScreenPath(path), false, path);

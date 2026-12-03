@@ -145,9 +145,6 @@ func routeMetadata() (map[string][]paramSpec, map[string]bool) {
 		"GET /v1/items/{id}/subtitles/search": {
 			qStr("languages", "Comma-separated language codes."),
 		},
-		"GET /v1/reading/search": {
-			pQuery, qStr("libraryId", "Restrict book text search to one library id."), pCursor, pLimit,
-		},
 
 		// Profiles & avatars
 		"GET /v1/profiles":             {pMember},

@@ -85,6 +85,12 @@ func (s *Service) LibraryProviders(kind string) []LibraryMetadataProvider {
 		names = []string{"tmdb", "tvdb", "anilist"}
 	case db.LibraryMusic:
 		names = []string{"musicbrainz"}
+	case db.LibraryBooks:
+		names = []string{"openlibrary", "hardcover"}
+	case db.LibraryAudiobooks:
+		names = []string{"audnexus"}
+	case db.LibraryComics:
+		names = []string{"anilist", "comicvine"}
 	}
 	names = append(names, db.ProviderLocal)
 	choices := make([]LibraryMetadataProvider, 0, len(names))
@@ -96,14 +102,19 @@ func (s *Service) LibraryProviders(kind string) []LibraryMetadataProvider {
 			choice.Languages = []string{"en", "ar", "zh", "cs", "da", "nl", "fi", "fr", "de", "el", "he", "hi", "hu", "it",
 				"ja", "ko", "no", "pl", "pt", "ro", "ru", "sk", "es", "sv", "th", "tr", "uk", "vi"}
 			choice.DefaultLanguage = "en"
-		case "anilist":
+		case "anilist", "openlibrary", "hardcover", "audnexus", "comicvine":
 			// Native titles alone are not a translated title-and-description language.
 			choice.Languages, choice.DefaultLanguage = []string{"en"}, "en"
 		}
 		if !choice.Available {
 			choice.Reason = "This metadata provider is not available on this server."
-			if name == "tvdb" {
+			switch name {
+			case "tvdb":
 				choice.Reason = "TheTVDB needs the owner's key in Server › Metadata."
+			case "hardcover":
+				choice.Reason = "Hardcover needs the owner's API token in Server › Metadata."
+			case "comicvine":
+				choice.Reason = "ComicVine needs the owner's API key in Server › Metadata."
 			}
 		}
 		choices = append(choices, choice)
@@ -135,10 +146,37 @@ func (s *Service) Asks(ctx context.Context, library string) (bool, error) {
 // providerKinds are the kinds of title a provider is asked about, and its word for each. In a
 // music library that is the album: its tracks follow it, and its artist is the one the
 // provider credits it to.
-var providerKinds = map[db.ItemKind]string{db.KindMovie: "movie", db.KindShow: "show", db.KindAlbum: "album"}
+var providerKinds = map[db.ItemKind]string{
+	db.KindMovie:     "movie",
+	db.KindShow:      "show",
+	db.KindAlbum:     "album",
+	db.KindBook:      "book",
+	db.KindAudiobook: "audiobook",
+	db.KindComic:     "comic",
+	db.KindSeries:    "comic_series",
+}
 
 // childKinds are what Children answers under each kind of title.
-var childKinds = map[string]db.ItemKind{"show": db.KindEpisode, "album": db.KindTrack}
+var childKinds = map[string]db.ItemKind{"show": db.KindEpisode, "album": db.KindTrack, "comic_series": db.KindIssue}
+
+func libraryMatchKinds(libraryKind string) []db.ItemKind {
+	switch libraryKind {
+	case db.LibraryMovies:
+		return []db.ItemKind{db.KindMovie}
+	case db.LibraryShows, db.LibraryAnime:
+		return []db.ItemKind{db.KindShow, db.KindMovie}
+	case db.LibraryMusic:
+		return []db.ItemKind{db.KindAlbum}
+	case db.LibraryBooks:
+		return []db.ItemKind{db.KindBook}
+	case db.LibraryAudiobooks:
+		return []db.ItemKind{db.KindAudiobook}
+	case db.LibraryComics:
+		return []db.ItemKind{db.KindSeries, db.KindComic}
+	default:
+		return nil
+	}
+}
 
 // MatchStats says what one run of MatchLibrary did.
 type MatchStats struct {
@@ -190,9 +228,9 @@ func (s *Service) matchLibrary(ctx context.Context, libraryID int64, f *failures
 	if p == nil {
 		return stats, nil
 	}
-	kinds := make([]db.ItemKind, 0, len(providerKinds))
-	for kind := range providerKinds {
-		kinds = append(kinds, kind)
+	kinds := libraryMatchKinds(src.Kind)
+	if len(kinds) == 0 {
+		return stats, nil
 	}
 	locale := Locale{Language: src.Language, Region: src.Region}
 	artists := map[int64]bool{} // the artists given details in this run
@@ -247,6 +285,8 @@ func (s *Service) match(ctx context.Context, p Provider, locale Locale, libraryK
 	q := Query{Kind: providerKinds[item.Kind], Title: title, Year: year, Locale: locale, IncludeAdult: s.setting().IncludeAdult}
 	if item.Kind == db.KindAlbum {
 		q.Creator, q.Layout = albumCreator(item.ParentTitle), item.Layout
+	} else if item.Kind == db.KindBook || item.Kind == db.KindAudiobook {
+		q.Creator = item.Creator
 	}
 	ref := Ref{Provider: p.Name(), Kind: q.Kind}
 	for _, id := range item.ExternalIDs {
@@ -341,8 +381,8 @@ func (s *Service) children(ctx context.Context, p Provider, locale Locale, itemI
 // ref.Order, group by group.
 func (s *Service) childGroups(ctx context.Context, p Provider, locale Locale, itemID int64, kind db.ItemKind, ref Ref, offset int) error {
 	var err error
-	groups, apply := []int{1}, -1 // in absolute order the provider has one group, numbered through the show
-	if ref.Order != OrderAbsolute {
+	groups, apply := []int{1}, -1 // in absolute order or comic series the provider has one group
+	if ref.Order != OrderAbsolute && kind != db.KindIssue {
 		if groups, err = s.DB.ChildNumbers(ctx, itemID); err != nil {
 			return err
 		}
@@ -360,7 +400,7 @@ func (s *Service) childGroups(ctx context.Context, p Provider, locale Locale, it
 			children[i] = details(record, db.MatchFound)
 			children[i].Index = record.Index - offset
 		}
-		if ref.Order != OrderAbsolute {
+		if ref.Order != OrderAbsolute && kind != db.KindIssue {
 			apply = group
 		}
 		ids, err := s.DB.ApplyChildren(ctx, db.Background, itemID, kind, apply, children)
@@ -416,11 +456,12 @@ var creditRoles = map[string]db.CreditRole{
 func details(r Record, match db.MatchState) db.ItemDetails {
 	d := db.ItemDetails{Match: match, Title: r.Title, OriginalTitle: r.OriginalTitle, Summary: r.Overview, Tagline: r.Tagline,
 		Year: r.Year, ReleaseDate: r.ReleaseDate, ContentRating: r.ContentRating, CommunityRating: r.Rating, Index: r.Index,
-		OriginalLanguage: r.OriginalLanguage}
+		OriginalLanguage: r.OriginalLanguage, BookSeries: r.SeriesName, BookSeriesPosition: r.SeriesPosition}
 	if age, ok := contentrating.Age(r.ContentRating); ok {
 		d.RatingAge = &age
 	}
-	if r.Ref.Kind == "movie" || r.Ref.Kind == "show" {
+	switch r.Ref.Kind {
+	case "movie", "show", "book", "audiobook", "comic", "comic_series":
 		d.ProviderKey = r.Ref.Provider + ":" + r.Ref.Kind + ":" + r.Ref.ID
 	}
 	if r.Ref.ID != "" {
@@ -463,7 +504,7 @@ func (s *Service) target(ctx context.Context, itemID string) (db.MatchTarget, Pr
 		return t, nil, Locale{}, err
 	}
 	p := s.provider(src)
-	if p == nil || providerKinds[t.Kind] == "" {
+	if p == nil || providerKinds[t.Kind] == "" || (t.Kind == db.KindSeries && src.Kind != db.LibraryComics) {
 		return t, nil, Locale{}, ErrNoProvider
 	}
 	return t, p, Locale{Language: src.Language, Region: src.Region}.For(t.Language), nil
@@ -603,6 +644,8 @@ func (s *Service) rematchJob(ctx context.Context, itemID string, jobID int64) (b
 	q := Query{Kind: providerKinds[t.Kind], Title: title, Year: year, Locale: locale, IncludeAdult: s.setting().IncludeAdult}
 	if t.Kind == db.KindAlbum {
 		q.Creator, q.Layout = albumCreator(t.ParentTitle), t.Layout
+	} else if t.Kind == db.KindBook || t.Kind == db.KindAudiobook {
+		q.Creator = t.Creator
 	}
 	ref := Ref{Provider: p.Name(), Kind: q.Kind}
 	if t.Match != db.MatchFound {

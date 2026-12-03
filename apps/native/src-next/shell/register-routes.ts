@@ -16,7 +16,6 @@ import {createNativePersonRenderer} from './people-route';
 import {createNativeNotificationsRenderer} from './notifications-route';
 import {createNativeRecordingsRenderer, createNativeServerFeedbackRenderer} from './notification-destinations';
 import {createNativeSearchModule} from './search-route';
-import {createNativeReadingSearchModule} from './reading-search-route';
 import {createNativeEqualizerSettingsRenderer, createNativeServerDashboardRenderer, createNativeSettingsRenderer, createNativeTVServerSettingsRenderer} from './settings-route';
 import {createNativeLibrarySettingsRenderer} from './library-settings-route';
 import {createNativeLicencesRenderer} from './licences-route';
@@ -68,7 +67,6 @@ export const NATIVE_SHARED_ROUTES: readonly NativeRouteRegistration[] = [
   {kind: 'person', factory: createNativePersonRenderer},
   {kind: 'search-genre', factory: createNativeSearchModule},
   {kind: 'search-genres', factory: createNativeSearchModule},
-  {kind: 'search-reading', factory: createNativeReadingSearchModule},
   {kind: 'server-dashboard', factory: createNativeServerDashboardRenderer},
   {kind: 'server-settings', factory: createNativeTVServerSettingsRenderer},
   {kind: 'settings-equalizer', factory: createNativeEqualizerSettingsRenderer},

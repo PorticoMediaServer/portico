@@ -10,7 +10,6 @@ export * from './file-info-session.ts';
 export {DATABASE_BUSY, WRITER_CAPACITY, WRITER_RETRY_BUDGET_MS, resendableRefusal, retryWriterCapacity, writerRetryDelayMs} from './writer-capacity.ts';
 export * from './reading-mark-all.ts';
 export {contentEntrySubject} from './presentation/content-entry-subject.ts';
-export * from './reading-indexed-search.ts';
 export * from './reading.ts';
 export * from './route-identity.ts';
 export * from './clone-portable-dto.ts';
@@ -148,7 +147,7 @@ export {videoPictureName, videoAudioFormatName, videoTrackName, videoTrackWords,
 export type {VideoTrackWords, VideoTrackNameParts} from './video-track-labels.ts';
 
 export {createReadingHost, connectReadingHost} from './reading-host.ts';
-export type {ReadingHostSession, ReadingHostTransport, ReadingGuest, ReadingHostContentsTarget, ReadingHostCrease, ReadingHostSearchAll} from './reading-host.ts';
+export type {ReadingHostSession, ReadingHostTransport, ReadingGuest, ReadingHostContentsTarget, ReadingHostCrease} from './reading-host.ts';
 export {savedViewSummary, type SavedViewSummary, type SavedViewSummaryText} from './presentation/saved-view-summary.ts';
 export {reorderLibraries} from './server-admin/libraries.ts';
 export {setLibraryAnalysis,setLibraryScanDepth,libraryScanDepth,setLibrarySeekPreviews,setLibraryPreviewHours} from './server-admin/library-policy.ts';

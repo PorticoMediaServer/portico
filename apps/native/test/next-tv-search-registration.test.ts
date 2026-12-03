@@ -11,7 +11,6 @@ import {nativeDestinationLifetime} from '../src-next/screens/destinations/lifeti
 import {NativeSearchDestination} from '../src-next/screens/search/model.ts';
 import {NativeSearchExplore, NativeSearchGenreList} from '../src-next/screens/search/explore.ts';
 import {NativeLoadedDestinations} from '../src-next/screens/search/loaded-destinations.ts';
-import {createNativeReadingSearch} from '../src-next/screens/search/reading-search.ts';
 import {NativeBulkMedia} from '../src-next/screens/destinations/bulk-media.ts';
 import * as navigationPorts from '../src-next/screens/search/navigation.ts';
 import {defaultI18n} from '../../../packages/i18n/src';
@@ -115,13 +114,6 @@ async function setup() {
     react: hooks().react, '../../shell/native-selection': engine,
   });
   const registry = registryPort;
-  // The reader's Search-all-books route is registered too; it is a TV-refused route,
-  // so its real factory is registered and never opened here.
-  const readingRegister = await screenModule(new URL('../src-next/shell/reading-search-route.tsx', import.meta.url), {...stackSlotFixture, 
-    react: hooks().react, 'react-native': {Platform: {isTV: true}, View: 'View'},
-    '../screens/destinations/lifetime': {nativeDestinationLifetime},
-    '../screens/search/reading-search': {createNativeReadingSearch}, '../pages/touch/read/ReadingSearchPage': {ReadingSearchPage: 'ReadingSearchScreen'},
-  });
   await screenModule(new URL('../src-next/shell/search-route.tsx', import.meta.url), {
     '@portico/design': {frameForm: () => 'tv'}, '../pages/touch/search/SearchPage': {SearchPage: 'SearchPage'},
     '../screens/search/on-now': {NativeSearchOnNow: class {dispose() {}}},...stackSlotFixture, 
@@ -134,7 +126,6 @@ async function setup() {
     '../screens/search/navigation': navigationPorts, '../screens/search/explore': {NativeSearchExplore: RecordingExplore, NativeSearchGenreList},
     './search-page': {SearchPageFor: 'SearchPageFor'}, '../pages/tv/search/GenreBrowsePage': {GenreBrowsePage: 'TVGenreBrowsePage'}, '../pages/touch/search/GenreBrowsePage': {GenreBrowsePage: 'GenreBrowsePage'}, '../kit/focus': {CoveredLayer: 'CoveredLayer'},
     '../pages/touch/search/AllGenresPage': {AllGenresPage: 'AllGenresPage'}, '../pages/tv/search/AllGenresPage': {AllGenresPage: 'TVAllGenresPage'},
-    './reading-search-route': readingRegister,
   });
   return {context, navigation, authority, paths, errors, authorityListeners, preferenceListeners, appStateListeners,
     retire: () => {current = false; for (const listener of [...authorityListeners]) listener();},

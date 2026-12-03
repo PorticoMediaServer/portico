@@ -29,7 +29,7 @@ test('the builder writes the one canonical link, and refuses what the parser wou
 import {buildInviteLink, buildServerLink, parseInviteLink, parseServerLinkTarget, SERVER_DESTINATIONS, type ServerDestination} from '../src/server-links.ts';
 
 test('every shareable destination round-trips as {serverId, destination, params}', () => {
-  const samples: Record<ServerDestination, Record<string, string>> = {home: {}, search: {q: 'dune'}, readingSearch: {q: 'tolkien'}, libraries: {}, library: {libraryId: 'lib_1', pivot: 'books', view: 'browse'},
+  const samples: Record<ServerDestination, Record<string, string>> = {home: {}, search: {q: 'dune'}, libraries: {}, library: {libraryId: 'lib_1', pivot: 'books', view: 'browse'},
     live: {sourceId: 'src', group: 'news'}, saved: {resourceId: 'r1'}, item: {itemId: 'i/1'.replace('/', '-')}, homeRow: {rowId: 'continue'}, player: {}, person: {personId: 'p1'},
     read: {itemId: 'b1'}, together: {}, dashboard: {section: 'activity'}, notifications: {}};
   assert.deepEqual(Object.keys(samples).sort(), Object.keys(SERVER_DESTINATIONS).sort(), 'the test covers every destination');

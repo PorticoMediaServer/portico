@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/metadata"
+	"github.com/PorticoMediaServer/portico/server-next/internal/metadata/comicvine"
+	"github.com/PorticoMediaServer/portico/server-next/internal/metadata/hardcover"
 	"github.com/PorticoMediaServer/portico/server-next/internal/metadata/opensubtitles"
 	"github.com/PorticoMediaServer/portico/server-next/internal/metadata/tmdb"
 	"github.com/PorticoMediaServer/portico/server-next/internal/metadata/tvdb"
@@ -25,8 +27,10 @@ import (
 
 // The rows the owner's keys are sealed in, each sealed to its own name.
 const (
-	settingTMDBKey = "metadata.key.tmdb"
-	settingTVDBKey = "metadata.key.tvdb"
+	settingTMDBKey      = "metadata.key.tmdb"
+	settingTVDBKey      = "metadata.key.tvdb"
+	settingHardcoverKey = "metadata.key.hardcover"
+	settingComicVineKey = "metadata.key.comicvine"
 	// settingOpenSubtitles holds the OpenSubtitles API key and account (openSubtitlesAccount).
 	settingOpenSubtitles = "metadata.key.opensubtitles"
 )
@@ -47,6 +51,12 @@ type MetadataSettings struct {
 	// TheTVDB is available only while the owner's project key can be opened.
 	TVDBCredentialConfigured bool `json:"tvdbCredentialConfigured"`
 	TVDBCredentialUnreadable bool `json:"tvdbCredentialUnreadable,omitempty"`
+	// Hardcover is available for Books libraries only while the owner's personal API token can be opened.
+	HardcoverCredentialConfigured bool `json:"hardcoverCredentialConfigured"`
+	HardcoverCredentialUnreadable bool `json:"hardcoverCredentialUnreadable,omitempty"`
+	// ComicVine is available for Comics libraries only while the owner's free API key can be opened.
+	ComicVineCredentialConfigured bool `json:"comicvineCredentialConfigured"`
+	ComicVineCredentialUnreadable bool `json:"comicvineCredentialUnreadable,omitempty"`
 	// The owner's OpenSubtitles API key and account, which subtitle search needs (definition
 	// area 7, rule 67): whether a key and a password are saved, and the account's username.
 	OpenSubtitlesKeyConfigured      bool   `json:"openSubtitlesKeyConfigured"`
@@ -59,12 +69,14 @@ type MetadataSettings struct {
 }
 
 // MetadataSettingsChange is a save of the page. A field left out keeps its value. An empty key
-// removes the owner's own: TMDB uses Portico's key; TheTVDB becomes unavailable. Send the
-// ETag read earlier in If-Match to refuse a save over a newer change (412).
+// removes the owner's own: TMDB uses Portico's key; TheTVDB, Hardcover and ComicVine become
+// unavailable. Send the ETag read earlier in If-Match to refuse a save over a newer change (412).
 type MetadataSettingsChange struct {
-	IncludeAdult   *bool   `json:"includeAdult,omitempty"`
-	TMDBReadToken  *string `json:"tmdbReadToken,omitempty"`
-	TVDBProjectKey *string `json:"tvdbProjectKey,omitempty"`
+	IncludeAdult      *bool   `json:"includeAdult,omitempty"`
+	TMDBReadToken     *string `json:"tmdbReadToken,omitempty"`
+	TVDBProjectKey    *string `json:"tvdbProjectKey,omitempty"`
+	HardcoverAPIToken *string `json:"hardcoverApiToken,omitempty"`
+	ComicVineAPIKey   *string `json:"comicvineApiKey,omitempty"`
 	// The OpenSubtitles key, username and password. An empty username removes the account and
 	// its password; a new username without a password leaves none saved.
 	OpenSubtitlesAPIKey   *string `json:"openSubtitlesApiKey,omitempty"`
@@ -74,15 +86,19 @@ type MetadataSettingsChange struct {
 
 // providerKeys is the owner's keys, opened, kept in memory only.
 type providerKeys struct {
-	mu   sync.Mutex
-	box  *secrets.Box
-	tvdb string // the owner's TheTVDB project key, or ""
-	tmdb string // the owner's own TMDB token, or ""
+	mu        sync.Mutex
+	box       *secrets.Box
+	tvdb      string // the owner's TheTVDB project key, or ""
+	tmdb      string // the owner's own TMDB token, or ""
+	hardcover string // the owner's Hardcover API token, or ""
+	comicvine string // the owner's ComicVine API key, or ""
 	// unreadable names the rows holding a key this server cannot open.
 	unreadable map[string]bool
-	// tmdbHost is TMDB's address; a stand-in's for testing.
-	tmdbHost string
-	tvdbHost string
+	// Provider addresses; stand-ins for testing.
+	tmdbHost      string
+	tvdbHost      string
+	hardcoverHost string
+	comicvineHost string
 	// subtitles is the owner's OpenSubtitles key and account, and checked what Test connection
 	// last found. subtitleHost and subtitleEvery are OpenSubtitles' address and spacing; a
 	// stand-in's for testing.
@@ -112,6 +128,8 @@ func (s *Server) metadataSettingsPage() (MetadataSettings, error) {
 	return MetadataSettings{Revision: rev, IncludeAdult: metadata.Document.Get(s.settings).IncludeAdult,
 		TMDBCredentialConfigured: s.keys.tmdb != "", TMDBCredentialUnreadable: s.keys.unreadable[settingTMDBKey],
 		TVDBCredentialConfigured: s.keys.tvdb != "", TVDBCredentialUnreadable: s.keys.unreadable[settingTVDBKey],
+		HardcoverCredentialConfigured: s.keys.hardcover != "", HardcoverCredentialUnreadable: s.keys.unreadable[settingHardcoverKey],
+		ComicVineCredentialConfigured: s.keys.comicvine != "", ComicVineCredentialUnreadable: s.keys.unreadable[settingComicVineKey],
 		OpenSubtitlesKeyConfigured: s.keys.subtitles.APIKey != "", OpenSubtitlesUsername: s.keys.subtitles.Username,
 		OpenSubtitlesPasswordConfigured: s.keys.subtitles.Password != "", OpenSubtitles: s.subtitleStatus(),
 		revision: revision(rev)}, nil
@@ -136,8 +154,10 @@ func (s *Server) saveMetadataSettings(r *http.Request, req MetadataSettingsChang
 		path  string
 		value *string
 		limit int
-	}{{"tmdbReadToken", req.TMDBReadToken, 2048}, {"tvdbProjectKey", req.TVDBProjectKey, 256}, {"openSubtitlesApiKey", req.OpenSubtitlesAPIKey, 256},
-		{"openSubtitlesUsername", req.OpenSubtitlesUsername, 100}, {"openSubtitlesPassword", req.OpenSubtitlesPassword, 256}} {
+	}{{"tmdbReadToken", req.TMDBReadToken, 2048}, {"tvdbProjectKey", req.TVDBProjectKey, 256},
+		{"hardcoverApiToken", req.HardcoverAPIToken, 2048}, {"comicvineApiKey", req.ComicVineAPIKey, 256},
+		{"openSubtitlesApiKey", req.OpenSubtitlesAPIKey, 256}, {"openSubtitlesUsername", req.OpenSubtitlesUsername, 100},
+		{"openSubtitlesPassword", req.OpenSubtitlesPassword, 256}} {
 		if f.value == nil {
 			continue
 		}
@@ -188,6 +208,26 @@ func (s *Server) saveMetadataSettings(r *http.Request, req MetadataSettingsChang
 		s.useTVDB()
 		s.keys.mu.Unlock()
 	}
+	if req.HardcoverAPIToken != nil {
+		if err := s.saveKey(r.Context(), settingHardcoverKey, *req.HardcoverAPIToken); err != nil {
+			return MetadataSettings{}, err
+		}
+		s.keys.mu.Lock()
+		s.keys.hardcover = *req.HardcoverAPIToken
+		delete(s.keys.unreadable, settingHardcoverKey)
+		s.useHardcover()
+		s.keys.mu.Unlock()
+	}
+	if req.ComicVineAPIKey != nil {
+		if err := s.saveKey(r.Context(), settingComicVineKey, *req.ComicVineAPIKey); err != nil {
+			return MetadataSettings{}, err
+		}
+		s.keys.mu.Lock()
+		s.keys.comicvine = *req.ComicVineAPIKey
+		delete(s.keys.unreadable, settingComicVineKey)
+		s.useComicVine()
+		s.keys.mu.Unlock()
+	}
 	if err := s.saveSubtitleAccount(r.Context(), req); err != nil {
 		return MetadataSettings{}, err
 	}
@@ -231,7 +271,7 @@ func (s *Server) loadProviderKeys(ctx context.Context) error {
 		return err
 	}
 	s.keys.box, s.keys.tmdbHost, s.keys.unreadable = box, tmdb.Origin, map[string]bool{}
-	s.keys.tvdbHost = tvdb.Origin
+	s.keys.tvdbHost, s.keys.hardcoverHost, s.keys.comicvineHost = tvdb.Origin, hardcover.Origin, comicvine.Origin
 	s.keys.subtitleHost, s.keys.subtitleEvery = opensubtitles.Origin, opensubtitles.Every
 	key, err := s.openKey(ctx, settingTMDBKey)
 	if err != nil {
@@ -241,18 +281,28 @@ func (s *Server) loadProviderKeys(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	hardcoverKey, err := s.openKey(ctx, settingHardcoverKey)
+	if err != nil {
+		return err
+	}
+	comicvineKey, err := s.openKey(ctx, settingComicVineKey)
+	if err != nil {
+		return err
+	}
 	account, err := s.openKey(ctx, settingOpenSubtitles)
 	if err != nil {
 		return err
 	}
 	s.keys.mu.Lock()
 	defer s.keys.mu.Unlock()
-	s.keys.tmdb, s.keys.tvdb = key, tvdbKey
+	s.keys.tmdb, s.keys.tvdb, s.keys.hardcover, s.keys.comicvine = key, tvdbKey, hardcoverKey, comicvineKey
 	if account != "" {
 		json.Unmarshal([]byte(account), &s.keys.subtitles)
 	}
 	s.useTMDB()
 	s.useTVDB()
+	s.useHardcover()
+	s.useComicVine()
 	s.useSubtitles()
 	return nil
 }
@@ -291,4 +341,38 @@ func (s *Server) UseTVDBHost(origin string) {
 	defer s.keys.mu.Unlock()
 	s.keys.tvdbHost = origin
 	s.useTVDB()
+}
+
+// useHardcover is called with keys.mu held. There is no built-in Hardcover token.
+func (s *Server) useHardcover() {
+	if s.keys.hardcover == "" {
+		s.metadata.Remove("hardcover")
+		return
+	}
+	s.metadata.Use(hardcover.New(s.keys.hardcover, s.keys.hardcoverHost, hardcover.Every))
+}
+
+// UseHardcoverHost points Hardcover at a stand-in for testing.
+func (s *Server) UseHardcoverHost(origin string) {
+	s.keys.mu.Lock()
+	defer s.keys.mu.Unlock()
+	s.keys.hardcoverHost = origin
+	s.useHardcover()
+}
+
+// useComicVine is called with keys.mu held. There is no built-in ComicVine key.
+func (s *Server) useComicVine() {
+	if s.keys.comicvine == "" {
+		s.metadata.Remove("comicvine")
+		return
+	}
+	s.metadata.Use(comicvine.New(s.keys.comicvine, s.keys.comicvineHost, comicvine.Every))
+}
+
+// UseComicVineHost points ComicVine at a stand-in for testing.
+func (s *Server) UseComicVineHost(origin string) {
+	s.keys.mu.Lock()
+	defer s.keys.mu.Unlock()
+	s.keys.comicvineHost = origin
+	s.useComicVine()
 }

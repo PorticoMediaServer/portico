@@ -171,6 +171,10 @@ type Record struct {
 	GroupPictures map[int][]Picture
 	// Collection is the series of films this one belongs to, if any.
 	Collection *Candidate
+	// SeriesName and SeriesPosition are, for a book or audiobook, the series and volume number
+	// the provider reports.
+	SeriesName     string
+	SeriesPosition int
 }
 
 // Provider is one online source of details. Every method is a network call: never call one
