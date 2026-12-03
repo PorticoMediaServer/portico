@@ -97,6 +97,7 @@ type ClientVideoCodec struct {
 	Codec             string   `json:"codec"`
 	Profiles          []string `json:"profiles"`
 	MaxLevel          int      `json:"maxLevel"`
+	MaxRefFrames      int      `json:"maxRefFrames,omitempty"`
 	BitDepths         []int    `json:"bitDepths"`
 	MaxWidth          int      `json:"maxWidth"`
 	MaxHeight         int      `json:"maxHeight"`
@@ -537,7 +538,7 @@ func (e *EngineCapabilities) validate(path string) error {
 		if !validVideoLimits(v.Limits) {
 			return capabilityField(path + ".video.limits")
 		}
-		if !validChroma(v.ChromaSubsampling) || !validFrameRateModes(v.FrameRateModes) {
+		if !validChroma(v.ChromaSubsampling) || !validFrameRateModes(v.FrameRateModes) || v.MaxRefFrames < 0 || v.MaxRefFrames > 64 {
 			return capabilityField(path + ".video")
 		}
 		seenCompatibility := map[int]bool{}

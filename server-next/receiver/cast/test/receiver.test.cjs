@@ -11,7 +11,7 @@ async function harness(options={}){
  const manager={getCurrentTimeSec:()=>at,getDurationSec:()=>120,getPlayerState:()=>state,getMediaInformation:()=>loads.at(-1)?.media,setMediaUrlResolver:fn=>manager.resolve=fn,
   load:async load=>{loads.push(load);state=options.loadState||'PLAYING';nodes.player.ended=false;if(load.activeTrackIds)activeText=[...load.activeTrackIds];},sendLocalMediaRequest:message=>{if(message.type==='STOP')state='IDLE';if(message.type==='PAUSE')state='PAUSED';if(message.type==='PLAY')state='PLAYING';},setMessageInterceptor:(type,fn)=>interceptors[type]=fn,addEventListener:(type,fn)=>events[type]=fn,
   getAudioTracksManager:()=>audioManager,getTextTracksManager:()=>textManager};
- const context={getPlayerManager:()=>manager,getDeviceCapabilities:()=>({}),getDeviceInformation:()=>({}),canDisplayType:()=>false,getSenders:()=>[{id:'phone'}],addCustomMessageListener:(_ns,fn)=>listener=fn,sendCustomMessage:(_ns,sender,body)=>sent.push({sender,body}),start(){}};
+ const context={getPlayerManager:()=>manager,getDeviceCapabilities:()=>options.deviceCapabilities||{},getDeviceInformation:()=>({}),canDisplayType:options.canDisplayType||(()=>false),getSenders:()=>[{id:'phone'}],addCustomMessageListener:(_ns,fn)=>listener=fn,sendCustomMessage:(_ns,sender,body)=>sent.push({sender,body}),start(){}};
  const types=Object.fromEntries(['LOAD','PLAY','SEEK','GET_STATUS','QUEUE_GET_ITEMS','QUEUE_GET_ITEM_IDS','PRELOAD','QUEUE_INSERT','QUEUE_UPDATE','QUEUE_REMOVE','QUEUE_REORDER','QUEUE_LOAD','STOP','MEDIA_STATUS','CLOUD_STATUS'].map(v=>[v,v]));
  const eventTypes=Object.fromEntries(['PLAYING','PAUSE','BUFFERING','MEDIA_FINISHED','ERROR'].map(v=>[v,v]));
  const session=n=>({id:'ps_'+n,kind:'vod',itemId:'film',versionId:'version',state:'playing',lease:{reportEveryMs:10000},presentation:{generation:1,url:'/v1/media/grant'+n+'/source',mode:'direct',container:'mp4',subtitles:options.subtitles||[],...(options.subtitle?{subtitle:options.subtitle}:{}),startPositionMs:0}});
@@ -195,4 +195,28 @@ test('track switch PATCH rejection does not crash playback into an error screen'
  await h.message({type:'audio',trackId:2,target:{controller:initial.controller,occurrence:initial.occurrence}});
  assert(!h.views.some(v=>v.method==='error'),'PATCH failure does not force receiver into error state');
  assert.equal(h.sent.findLast(m=>m.body.type==='status').body.activeAudioTrackId,2);
+});
+
+test('accepts vtt sidecar subtitle format and reports probed HDMI Dolby/Atmos audioOutput',async()=>{
+ const h=await harness({
+  deviceCapabilities:{is_dolby_atmos_supported:true},
+  canDisplayType:(mime,codec)=>mime==='audio/mp4'&&(codec==='ac-3'||codec==='ec-3'||codec==='mp4a.40.2'),
+  subtitles:[{trackId:'sub_en',format:'vtt',url:'/v1/media/sub/en.vtt',language:'en',title:'English'}],
+  subtitle:{trackId:'sub_en',kind:'subtitles',delivery:'sidecar'},
+ });
+ await h.pair();await h.load();
+ assert.equal(h.loads[0].media.tracks.length,1);
+ assert.equal(h.loads[0].media.tracks[0].trackContentType,'text/vtt');
+ assert.deepEqual([...h.loads[0].activeTrackIds],[1]);
+ const capsCall=h.calls.find(c=>c.path==='/v1/devices/current/capabilities'&&c.method==='PUT');
+ assert.equal(capsCall.body.audioOutput.route,'hdmi');
+ assert.equal(capsCall.body.audioOutput.maxChannels,8);
+ assert.equal(capsCall.body.audioOutput.spatial,true);
+
+ const speaker=await harness({deviceCapabilities:{display_supported:false}});
+ await speaker.pair();
+ const speakerCaps=speaker.calls.find(c=>c.path==='/v1/devices/current/capabilities'&&c.method==='PUT');
+ assert.equal(speakerCaps.body.audioOutput.route,'speaker');
+ assert.equal(speakerCaps.body.audioOutput.maxChannels,2);
+ assert.equal(speakerCaps.body.audioOutput.spatial,false);
 });

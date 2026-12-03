@@ -8,10 +8,14 @@ import (
 	"strings"
 )
 
-// readFullLoudness consumes ebur128 metadata incrementally. Its memory is
+// ReadFullLoudness consumes ebur128 metadata incrementally. Its memory is
 // independent of track length; only the first and last three seconds survive.
 // ebur128 applies BS.1770 channel weights (including LFE exclusion) to native
 // rate, double precision PCM and measures true peaks before any downmix.
+func ReadFullLoudness(r io.Reader) (map[string]any, error) {
+	return readFullLoudness(r)
+}
+
 func readFullLoudness(r io.Reader) (map[string]any, error) {
 	scan := bufio.NewScanner(r)
 	scan.Buffer(make([]byte, 4096), 65536)

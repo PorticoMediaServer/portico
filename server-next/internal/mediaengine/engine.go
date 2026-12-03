@@ -92,11 +92,12 @@ type Engine struct {
 	remote    func(ctx context.Context, sourceID int64) (remote.Storage, time.Duration, error)
 	processes *processpool.Supervisor
 
-	mu    sync.Mutex
-	facts map[string]mediafacts.Facts // by path, size and modified time
-	discs map[string]*measuredDisc    // a disc's main feature, by its index file's path, size and modified time
-	music map[string]*measuredMusic   // the same, for the exact measurement of a music file
-	live  []measuredInput             // what was measured of each live channel's input
+	mu       sync.Mutex
+	facts    map[string]mediafacts.Facts  // by path, size and modified time
+	discs    map[string]*measuredDisc     // a disc's main feature, by its index file's path, size and modified time
+	music    map[string]*measuredMusic    // the same, for the exact measurement of a music file
+	loudness map[string]*measuredLoudness // background full-resolution loudness + Sweet Fade envelope
+	live     []measuredInput              // what was measured of each live channel's input
 }
 
 // New starts the media engine. Asking ffmpeg what it can do takes several seconds, so it
@@ -602,6 +603,18 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 			request.BurnIn = &streaming.BurnInSpec{ResourceID: r.Choice.SubtitleTrackID, Revision: 1, Format: burn.format}
 		}
 	}
+	if !isSTRM && disc == nil {
+		if preVideo := streaming.SourceFromFacts(request.File).Video; preVideo != nil {
+			if !facts.FrameHDRChecked && needsPrePlanFrameHDR(preVideo) {
+				facts = e.observeToneMappingSource(ctx, path, place, remoteID, facts)
+				request.File.Streams = facts.Streams
+			}
+			if !facts.FrameCadenceChecked && needsFrameCadenceInspection(preVideo) {
+				facts = e.observeFrameCadence(ctx, path, place, remoteID, facts)
+				request.File.Streams = facts.Streams
+			}
+		}
+	}
 	plan, err := e.planWithHardware(ctx, tools, request)
 	if err == nil && plan.ToneMap && plan.HardwareBackend != "software" && !facts.FrameHDRChecked && !isSTRM && disc == nil {
 		facts = e.observeToneMappingSource(ctx, path, place, remoteID, facts)
@@ -637,7 +650,16 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 		}
 		if burn.picture && streaming.SubtitleNeedsBurnIn(device.Profile(plan.Engine), burn.kind, plan.Mode, true) {
 			request.BurnIn = &streaming.BurnInSpec{ResourceID: r.Choice.SubtitleTrackID, Revision: 1, Format: burn.format}
-			if plan, err = streaming.Plan(request); err != nil {
+			plan, err = e.planWithHardware(ctx, tools, request)
+			if err == nil && plan.ToneMap && plan.HardwareBackend != "software" && !facts.FrameHDRChecked && !isSTRM && disc == nil {
+				facts = e.observeToneMappingSource(ctx, path, place, remoteID, facts)
+				request.File.Streams = facts.Streams
+				plan, err = e.planWithHardware(ctx, tools, request)
+			}
+			if err != nil {
+				if errors.Is(err, streaming.ErrTranscodingDisabled) {
+					return playback.Plan{}, playback.ErrConversionOff
+				}
 				return playback.Plan{}, playback.ErrUnsupported
 			}
 		} else {

@@ -57,4 +57,23 @@ func TestAudioGainFromTagsThenAnalysis(t *testing.T) {
 	if gain = AudioGainFrom(nil, "", nil); gain != nil {
 		t.Fatalf("no tags and no measurement gave a gain: %+v", gain)
 	}
+	// iTunNORM 0x000003E8 == 1000 == 0 dB at -16 LUFS == -2.0 dB at -18 LUFS.
+	gain = AudioGainFrom(map[string]string{"itunnorm": "000003E8 000003E8 00000000 00000000"}, "", nil)
+	if gain == nil || gain.Source != "tags" || gain.TrackDB == nil || *gain.TrackDB < -2.01 || *gain.TrackDB > -1.99 {
+		t.Fatalf("iTunNORM tag gain not parsed: %+v", gain)
+	}
+}
+
+func TestAudioEnvelopeFromLoudnessSummary(t *testing.T) {
+	raw := `{"envelopeIntervalMs":100,"startEnvelopeLUFS":[-40,-22,-18],"endEnvelopeLUFS":[-18,-25,-45]}`
+	env := AudioEnvelopeFrom(raw)
+	if env == nil || env.IntervalMs != 100 || len(env.StartLUFS) != 3 || len(env.EndLUFS) != 3 {
+		t.Fatalf("unexpected envelope: %+v", env)
+	}
+	if AudioEnvelopeFrom(`{"envelopeIntervalMs":0,"startEnvelopeLUFS":[-20],"endEnvelopeLUFS":[-20]}`) != nil {
+		t.Fatal("expected zero interval to be rejected")
+	}
+	if AudioEnvelopeFrom(`{"envelopeIntervalMs":100,"startEnvelopeLUFS":[-200],"endEnvelopeLUFS":[-20]}`) != nil {
+		t.Fatal("expected out-of-range LUFS to be rejected")
+	}
 }

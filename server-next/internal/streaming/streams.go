@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/audiofacts"
@@ -55,6 +56,8 @@ type Streams struct {
 	bySession map[string]*stream
 	// live is each live viewing's HLS, by viewing (live.go); also guarded by hls.mu.
 	live map[string]*liveConversion
+	// subtitleCacheMu serializes bounded disk-cache pruning for extracted embedded subtitles.
+	subtitleCacheMu sync.Mutex
 }
 
 // StartRequest is one stream to serve.

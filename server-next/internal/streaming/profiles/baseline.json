@@ -20,10 +20,25 @@
     "video": [
      {
       "codec": "h264",
+      "profiles": [
+       "constrained_baseline",
+       "baseline",
+       "main",
+       "high"
+      ],
+      "maxLevel": 52,
       "bitDepths": [
        8
       ],
+      "chromaSubsampling": [
+       "4:2:0"
+      ],
+      "maxWidth": 4096,
+      "maxHeight": 2160,
       "maxFrameRate": 60,
+      "frameRateModes": [
+       "constant"
+      ],
       "dynamicRanges": [
        "sdr"
       ]

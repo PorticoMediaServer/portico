@@ -153,9 +153,21 @@ func cudaDevice(device string) []string {
 	return []string{"-init_hw_device", "cuda=hw:" + device, "-filter_hw_device", "hw"}
 }
 
+func amfDevice(device string) []string {
+	if device == "" {
+		return []string{"-init_hw_device", "d3d11va=hw", "-filter_hw_device", "hw"}
+	}
+	return []string{"-init_hw_device", "d3d11va=hw:" + device, "-filter_hw_device", "hw"}
+}
+
+func videoToolboxDevice(string) []string {
+	return []string{"-init_hw_device", "videotoolbox=hw", "-filter_hw_device", "hw"}
+}
+
 var backendSpecs = map[HardwareBackend]backendSpec{
 	BackendVideoToolbox: {
 		encoder:   "h264_videotoolbox",
+		scale:     func(h int) string { return "scale_vt=w=-2:h=" + strconv.Itoa(h) },
 		platforms: []string{"darwin"},
 	},
 	BackendVAAPI: {
@@ -184,6 +196,7 @@ var backendSpecs = map[HardwareBackend]backendSpec{
 	},
 	BackendAMF: {
 		encoder:   "h264_amf",
+		scale:     func(h int) string { return "vpp_amf=w=-2:h=" + strconv.Itoa(h) },
 		platforms: []string{"windows"},
 	},
 }
@@ -537,9 +550,20 @@ func (d *HardwareDetector) probe(ctx context.Context, executable string, backend
 	defer func() { noteProbeObservation(out, detail) }()
 	// A backend whose encoder works may still lack its own filters in this
 	// build. Confirm them with the real production chain rather than assume.
-	if out.Available && spec.toneMap != nil && spec.scale != nil {
+	if out.Available && spec.scale != nil {
 		bounded, cancel = context.WithTimeout(ctx, timeout)
-		scaleArgs := probeArgs(spec, device, "")
+		scaleSpec := spec
+		if scaleSpec.upload == "" {
+			switch backend {
+			case BackendVideoToolbox:
+				scaleSpec.device = videoToolboxDevice
+				scaleSpec.upload = "format=nv12,hwupload"
+			case BackendAMF:
+				scaleSpec.device = amfDevice
+				scaleSpec.upload = "format=nv12,hwupload"
+			}
+		}
+		scaleArgs := probeArgs(scaleSpec, device, "")
 		for i := 0; i+1 < len(scaleArgs); i++ {
 			if scaleArgs[i] == "-vf" {
 				scaleArgs[i+1] += "," + spec.scale(120)
@@ -547,6 +571,8 @@ func (d *HardwareDetector) probe(ctx context.Context, executable string, backend
 		}
 		out.ScaleFilters = runner.run(bounded, executable, scaleArgs) == nil
 		cancel()
+	}
+	if out.Available && spec.toneMap != nil && spec.scale != nil {
 		chain := spec.toneMap(DefaultToneMapAlgorithm) + "," + spec.scale(120)
 		bounded, cancel = context.WithTimeout(ctx, timeout)
 		args := probeArgs(spec, device, chain)

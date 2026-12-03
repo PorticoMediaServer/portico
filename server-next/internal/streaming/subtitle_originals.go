@@ -132,10 +132,42 @@ func (s *Streams) serveSubtitleOriginal(w http.ResponseWriter, r *http.Request, 
 	http.ServeContent(w, r, "", time.Time{}, &guardedReader{ReadSeeker: reader, check: func() error { _, err := s.grant(st.grant); return err }})
 }
 
+// subtitleExtractionTimeout scales the extraction budget with source size so
+// multi-GB 4K Blu-ray remuxes can complete full-container subtitle demuxing
+// instead of timing out at a fixed 2-minute ceiling.
+func subtitleExtractionTimeout(st *stream) time.Duration {
+	const (
+		baseTimeout  = 2 * time.Minute
+		maxTimeout   = 15 * time.Minute
+		bytesPerStep = 4 << 30 // +1 minute per 4 GiB
+	)
+	var size int64
+	if st != nil {
+		switch src := st.source.(type) {
+		case libraryFile:
+			size = src.size
+		case remoteFile:
+			size = src.size
+		}
+		if size <= 0 && st.request != nil {
+			size = st.request.File.Size
+		}
+	}
+	if size <= 0 {
+		return baseTimeout
+	}
+	extra := time.Duration(size/bytesPerStep) * time.Minute
+	timeout := baseTimeout + extra
+	if timeout > maxTimeout {
+		return maxTimeout
+	}
+	return timeout
+}
+
 // Extraction belongs to the stream, rather than the first reader. Ending the
 // stream cancels it, and every response checks the grant again before serving.
 func (s *Streams) subtitleContext(st *stream) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithTimeout(s.hls.ctx, 2*time.Minute)
+	ctx, cancel := context.WithTimeout(s.hls.ctx, subtitleExtractionTimeout(st))
 	go func() {
 		tick := time.NewTicker(500 * time.Millisecond)
 		defer tick.Stop()
@@ -194,7 +226,7 @@ func (s *Streams) subtitleFontNames(ctx context.Context, st *stream) ([]string, 
 		return nil, err
 	}
 	names := []string{}
-	for i := 0; i < 32; i++ {
+	for i := 0; i < maxBurnFonts; i++ {
 		name := fmt.Sprintf("font-%02d.ttf", i)
 		if _, err := os.Stat(filepath.Join(fonts, name)); os.IsNotExist(err) {
 			continue
@@ -210,6 +242,12 @@ func (s *Streams) subtitleFontNames(ctx context.Context, st *stream) ([]string, 
 // Remote originals use the existing isolated input bridge, never a source URL
 // in ffmpeg's host network namespace.
 func (s *Streams) remoteSubtitleOriginal(ctx context.Context, source remoteFile, track int, format string) ([]byte, error) {
+	cacheKey := s.subtitleCacheKey(source, track, []string{"remote", format})
+	if cacheKey != "" {
+		if cached, ok := s.readSubtitleCache(cacheKey, subtitles.BinaryLimitBytes()); ok {
+			return cached, nil
+		}
+	}
 	input, bridge, err := source.openBridge(ctx, s.hls.binary, s.hls.ffprobe, s.processes)
 	if err != nil {
 		return nil, err
@@ -220,5 +258,9 @@ func (s *Streams) remoteSubtitleOriginal(ctx context.Context, source remoteFile,
 	if err != nil {
 		return nil, err
 	}
-	return decoder.RunSubtitleExtract(ctx, s.processes, token(), s.hls.binary, bridge.bridge.URL(), reservation, track, format, bridge.libraries...)
+	data, err := decoder.RunSubtitleExtract(ctx, s.processes, token(), s.hls.binary, bridge.bridge.URL(), reservation, track, format, bridge.libraries...)
+	if err == nil && cacheKey != "" && len(data) > 0 {
+		s.writeSubtitleCache(cacheKey, data)
+	}
+	return data, err
 }

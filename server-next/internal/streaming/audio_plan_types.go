@@ -244,8 +244,9 @@ func flacDepthAtMost(source, ceiling int) int {
 	return 0
 }
 
-// replayGain reads ReplayGain, then R128 (Q7.8 dB against −23 LUFS, so +5 dB to
-// the ReplayGain reference).
+// replayGain reads ReplayGain, R128 (Q7.8 dB against −23 LUFS, so +5 dB to
+// the ReplayGain reference), and Apple Sound Check iTunNORM (1000 = 0 dB
+// against −16 LUFS, so −2 dB to the ReplayGain 2.0 −18 LUFS reference).
 func replayGain(tags map[string]string, kind string) *float64 {
 	if v := audioTagNumber(tags["replaygain_"+kind+"_gain"], -60, 30); v != nil {
 		return v
@@ -256,7 +257,43 @@ func replayGain(tags map[string]string, kind string) *float64 {
 			return &g
 		}
 	}
+	if kind == "track" {
+		if v := iTunNORMGain(tags["itunnorm"]); v != nil {
+			return v
+		}
+	}
 	return nil
+}
+
+// iTunNORMGain converts Apple's Sound Check hex fields (first two 32-bit values
+// represent L/R power where 0x000003E8 == 1000 == 0 dB at −16 LUFS) into a
+// ReplayGain 2.0 gain relative to −18 LUFS.
+func iTunNORMGain(raw string) *float64 {
+	fields := strings.Fields(strings.TrimSpace(raw))
+	if len(fields) < 2 {
+		return nil
+	}
+	var level uint64
+	for _, field := range fields[:2] {
+		if len(field) > 8 {
+			return nil
+		}
+		v, err := strconv.ParseUint(field, 16, 32)
+		if err != nil {
+			return nil
+		}
+		if v > level {
+			level = v
+		}
+	}
+	if level == 0 {
+		return nil
+	}
+	g := -10*math.Log10(float64(level)/1000.0) - 2.0
+	if math.IsNaN(g) || math.IsInf(g, 0) || g < -60 || g > 30 {
+		return nil
+	}
+	return &g
 }
 
 func audioTagNumber(raw string, min, max float64) *float64 {

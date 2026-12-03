@@ -67,6 +67,18 @@ func (s *Streams) MeasureAudio(ctx context.Context, path string, size int64, mod
 	if err != nil {
 		return facts, nil, err
 	}
+	if facts.Codec == "mpc7" || facts.Codec == "mpc8" {
+		prefixLen := min(size, int64(1<<20))
+		prefix := make([]byte, prefixLen)
+		n, readErr := source.ReadAt(prefix, 0)
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return facts, nil, readErr
+		}
+		facts, err = audiofacts.CompleteCodecHeaders(facts, prefix[:n])
+		if err != nil {
+			return facts, nil, err
+		}
+	}
 	index := seekIndex(ctx, source, size, &facts)
 	return facts, index, nil
 }

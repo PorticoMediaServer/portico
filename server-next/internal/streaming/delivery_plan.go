@@ -86,6 +86,14 @@ type BurnInSpec struct {
 	Format     string `json:"format"`
 }
 
+// LiveSubtitleStream names one usable caption or subtitle stream observed on a
+// live MPEG-TS broadcast so live HLS transcodes preserve it instead of dropping it.
+type LiveSubtitleStream struct {
+	Index    int
+	Codec    string
+	Language string
+}
+
 type DeliveryPlan struct {
 	AirPlay             bool                      `json:"airPlay,omitempty"`
 	ConversionToolchain *decoder.ToolchainFacts   `json:"-"`
@@ -93,6 +101,7 @@ type DeliveryPlan struct {
 	ConversionProbe     *decoder.HardwareProbe    `json:"-"`
 	BurnIn              *BurnInSpec               `json:"burnIn,omitempty"`
 	TextRenditions      []TextRenditionPlan       `json:"-"`
+	LiveSubtitles       []LiveSubtitleStream      `json:"-"`
 	Renditions          []AudioRenditionPlan      `json:"audioRenditions,omitempty"`
 	Policy              *ResolvedDeliveryPolicy   `json:"policy,omitempty"`
 	Trace               *DecisionTrace            `json:"trace,omitempty"`
@@ -705,7 +714,8 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 		// The owner's tone mapping switch does not take a title away: with it
 		// off an HDR picture is still converted for a device that needs a
 		// standard one, unmapped, and the plan's trace says why it looks flat.
-		if video != nil && video.DynamicRange == mediafacts.RangeDolbyVision && dolbyVisionFallback(video) == "" && (in.Server == nil || !in.Server.VulkanAvailable) {
+		if video != nil && video.DynamicRange == mediafacts.RangeDolbyVision && dolbyVisionFallback(video) == "" &&
+			!decoder.CanReshapeDolbyVision(in.Server, hardware, video.DolbyVisionProfile, picture.Range, hdr && picture.Range == mediafacts.RangeSDR && cfg.ToneMapping) {
 			rejections = append(rejections, RouteRejection{RejectDolbyVision, "no qualified reshape route"})
 		}
 		rejections = append(
@@ -746,8 +756,8 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 				codes = append(codes, ReasonAudioCodecRequiresConvert)
 			} else {
 				copyRoute := routeEvaluation(trace, DeliveryAudioConversion)
-				if copyRoute != nil && hasRejection(copyRoute.Rejections, RejectVideoCodec, RejectVideoProfile, RejectVideoLevel, RejectVideoBitDepth, RejectResolution, RejectFrameRate,
-					RejectVideoBitrate, RejectInterlaced, RejectRotation, RejectDynamicRange, RejectDolbyVision) {
+				if copyRoute != nil && hasRejection(copyRoute.Rejections, RejectVideoCodec, RejectVideoProfile, RejectVideoLevel, RejectVideoRefFrames, RejectVideoBitDepth, RejectChroma, RejectFrameRateMode, RejectResolution, RejectFrameRate,
+					RejectVideoBitrate, RejectInterlaced, RejectRotation, RejectAnamorphic, RejectDynamicRange, RejectDolbyVision) {
 					codes = append(codes, ReasonVideoCodecRequiresConvert)
 				}
 				if hdr && (!in.Target.AllowHDR || (copyRoute != nil && hasRejection(copyRoute.Rejections, ReasonHDRNotAllowed))) {

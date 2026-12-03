@@ -72,7 +72,7 @@ func decodeLinux(text string) (linuxSpec, error) {
 	}
 	host, port, e := net.SplitHostPort(v.Endpoint)
 	n, _ := strconv.Atoi(port)
-	if e != nil || host != "127.0.0.1" && host != "::1" || n < 1 || n > 65535 || !filepath.IsAbs(v.Executable) || filepath.Clean(v.Executable) != v.Executable || len(v.Arguments) > 256 ||
+	if e != nil || host != "127.0.0.1" && host != "::1" || n < 1 || n > 65535 || !filepath.IsAbs(v.Executable) || filepath.Clean(v.Executable) != v.Executable || len(v.Arguments) > 512 ||
 		len(v.Libraries) > maxLibraryFiles {
 		return v, ErrInvalidConfiguration
 	}

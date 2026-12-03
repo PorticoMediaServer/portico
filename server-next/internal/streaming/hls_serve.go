@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -293,8 +294,18 @@ func (h *HLS) noteServed(ctx context.Context, id string, index int, cfg Delivery
 	// restarts production. That would spend a second restart and re-produce
 	// segments already on disk. A throttled session resumes when a request
 	// finds its segment absent.
-	if window := h.windows[id]; window != nil && index > window.served {
-		window.served = index
+	var resumeCmd *exec.Cmd
+	if window := h.windows[id]; window != nil {
+		if index > window.served {
+			window.served = index
+		}
+		if window.paused && window.cmd != nil {
+			ahead := (window.produced - max(window.served, window.start-1)) * HLSSegmentSeconds
+			if cfg.ThrottleBufferSeconds <= 0 || ahead <= cfg.ThrottleBufferSeconds/2 {
+				window.paused = false
+				resumeCmd = window.cmd
+			}
+		}
 	}
 	if s := h.streams[id]; s != nil && index > s.served {
 		s.served = index
@@ -302,6 +313,9 @@ func (h *HLS) noteServed(ctx context.Context, id string, index int, cfg Delivery
 	from := h.freed[id]
 	moving := h.moving[id] != nil
 	h.mu.Unlock()
+	if resumeCmd != nil {
+		resumeProcess(resumeCmd)
+	}
 	if moving {
 		return
 	}
