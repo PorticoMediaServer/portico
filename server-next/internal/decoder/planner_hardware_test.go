@@ -51,7 +51,9 @@ func TestSelectedHEVCTargetArgumentsForEveryVendor(t *testing.T) {
 			// A ceiling keeps hardware encoding and enforces -maxrate/-bufsize.
 			target.VideoBitrateBPS = 2000000
 			graph, err = BuildConversion(ConversionRequest{Target: &target, ConvertVideo: true, Probe: probe, Toolchain: targetFacts()})
-			if err != nil || graph.Backend != backend || argValue(graph.Video, "-maxrate") != "2000000" || argValue(graph.Video, "-bufsize") != "4000000" || argValue(graph.Video, "-c:v") != "hevc_"+string(backend) {
+			if err != nil || graph.Backend != backend ||
+				argValue(graph.Video, "-maxrate") != "2000000" || argValue(graph.Video, "-bufsize") != "4000000" ||
+				argValue(graph.Video, "-c:v") != "hevc_"+string(backend) {
 				t.Fatal(graph, err)
 			}
 		})
