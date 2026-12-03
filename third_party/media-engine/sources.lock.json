@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "revision": 2,
+  "revision": 3,
   "policy": "Every source and tool the media engine is built from, pinned by version and SHA-256. Change a pin only on purpose, bump revision; rebuild and verify the Android closure at the next checkpoint. FFmpeg must match the server's third_party/ffmpeg/sources.lock.json (check-ffmpeg-pin.py).",
   "components": {
     "ffmpeg": {
@@ -155,17 +155,6 @@
       "licenceFiles": ["LICENSE"],
       "platforms": ["android"],
       "why": "Colour management (ICC profiles) in libplacebo and mpv."
-    },
-    "libdovi": {
-      "version": "3.4.0",
-      "url": "https://github.com/quietvoid/dovi_tool/archive/refs/tags/libdovi-3.4.0.tar.gz",
-      "file": "dovi_tool-libdovi-3.4.0.tar.gz",
-      "sha256": "8eac4d1c3134f53e8eb216db6450307a737425844113e480d1e9713c142a9fa2",
-      "crate": "dolby_vision",
-      "licence": "MIT (its Rust dependencies: MIT or Apache-2.0, vendored into the source bundle)",
-      "licenceFiles": ["LICENSE"],
-      "platforms": ["android"],
-      "why": "Dolby Vision RPU parsing for libplacebo (correct colours for Dolby Vision titles in vo=gpu-next)."
     },
     "uchardet": {
       "version": "0.0.8",

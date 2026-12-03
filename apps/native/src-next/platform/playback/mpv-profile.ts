@@ -14,16 +14,17 @@ import type {ClientAudioCodec, ClientTransport, ClientVideoCodec, DynamicRange, 
  * - Everything else is decoded in software, within limits set by the device's class. The class is
  *   taken from memory and processor count, which every platform can report the same way.
  *
- * The picture is drawn by mpv's own renderer, which tone-maps HDR and Dolby Vision (profiles 5, 7
- * and 8) to whatever the screen shows, so no HDR title needs the server's tone mapping for this
- * engine. Sound is decoded on the device to PCM in as many channels as the output takes; nothing
- * is passed through as a bitstream, and object audio (Atmos, DTS:X) plays as its channel bed.
- *
- * Android differs in two ways, each reported by its module and none assumed here:
- * - Dolby Vision profiles 7 and 8 play as their HDR10 layer; profile 5 (no such layer) is drawn
- *   by mpv's gpu-next renderer, which reshapes it.
- * - An HDR title on an HDR screen is shown in HDR (the decoder draws straight onto the surface),
- *   unless the chosen subtitles are ones mpv must draw, when it is tone-mapped like any other.
+ * The picture is drawn by mpv's own renderer, which tone-maps HDR10 and HLG to whatever the screen
+ * shows, so HDR10/HLG titles do not need server tone mapping for this engine. Dolby Vision RPU
+ * processing (`libdovi`) and patented software Dolby/DTS audio decoders (`eac3`, `truehd`, `mlp`,
+ * `dca`) are excluded from the Android `portico-mpv` build:
+ * - Native hardware Dolby Vision and OS-licensed Dolby/DTS decoding stay on ExoPlayer/MediaCodec.
+ * - Software audio decoding in mpv covers expired-patent AC-3 and open/PCM codecs (`aac`, `ac3`,
+ *   `mp3`, `mp2`, `flac`, `alac`, `opus`, `vorbis`, `pcm`, `wmav2`, `wmapro`).
+ * - Hardware HDMI/optical bitstream passthrough (`audioPassthrough`) is still advertised whenever
+ *   the active Android audio route reports receiver support.
+ * - An HDR10/HLG title on an HDR screen is shown in HDR (direct decoder output, or `gpu-next` when
+ *   mpv composites ASS/PGS/VobSub/DVB subtitles).
  */
 export type MpvDeviceFacts = Readonly<{
   available?: boolean;
@@ -41,7 +42,7 @@ export type MpvDeviceFacts = Readonly<{
   hardwareLimits?: Readonly<Record<string, Readonly<{maxWidth?: number; maxHeight?: number; maxFrameRate?: number; tenBit?: boolean; limits?: readonly Readonly<{maxWidth: number; maxHeight: number; maxFrameRate: number}>[]}> | undefined>>;
   /** The HDR kinds the screen shows from this engine. Absent: HDR10 and HLG when `hdrOutput`. */
   hdrOutputRanges?: readonly string[];
-  /** The Dolby Vision profiles this engine shows in the right colours. Absent: 5, 7 and 8. */
+  /** Unused on patent-clean Android portico-mpv (`libdovi` is disabled; hardware DV stays on ExoPlayer). */
   dolbyVisionProfiles?: readonly number[];
   /** False when this build of mpv cannot deinterlace. Absent: it can. */
   softwareDeinterlace?: boolean;
@@ -122,10 +123,9 @@ const whole = (value: unknown): number | undefined => (typeof value === 'number'
 const hdrRanges: readonly DynamicRange[] = ['sdr', 'hdr10', 'hdr10plus', 'hlg'];
 
 const audio: readonly ClientAudioCodec[] = ([
-  ['aac', 8], ['mp3', 2], ['mp2', 2], ['ac3', 6], ['eac3', 8], ['dts', 8], ['truehd', 8], ['mlp', 8],
+  ['aac', 8], ['mp3', 2], ['mp2', 2], ['ac3', 6],
   ['flac', 8], ['alac', 8], ['opus', 8], ['vorbis', 8], ['pcm', 8], ['wmav2', 2], ['wmapro', 8],
-] as const).map<ClientAudioCodec>(([codec, maxChannels]) => Object.freeze({codec, maxChannels,
-  ...(codec === 'dts' ? {variants: ['dts_core', 'dts_hd_hra', 'dts_hd_ma'] as ClientAudioCodec['variants']} : {}), evidence: 'declared' as const}));
+] as const).map<ClientAudioCodec>(([codec, maxChannels]) => Object.freeze({codec, maxChannels, evidence: 'declared' as const}));
 
 const fileContainers = ['mkv', 'webm', 'mp4', 'm4v', 'mov', 'avi', 'ts', 'm2ts', 'mts', 'mpg', 'mpeg', 'vob', 'wmv', 'asf', 'flv', 'ogv', 'ogm', '3gp', 'divx'];
 
@@ -164,7 +164,6 @@ export function mpvEngineCapabilities(facts: MpvDeviceFacts | null): EngineCapab
   const largest = (limits: Limit[]): Limit => limits.reduce((a, b) => ({maxWidth: Math.max(a.maxWidth, b.maxWidth), maxHeight: Math.max(a.maxHeight, b.maxHeight), maxFrameRate: Math.max(a.maxFrameRate, b.maxFrameRate)}));
   // Whether the chip takes 10-bit for a codec. Where it does not, 10-bit is software's.
   const deep = (codec: string): boolean => facts?.hardwareLimits?.[codec]?.tenBit !== false;
-  const dolbyVision = (facts?.dolbyVisionProfiles ?? [5, 7, 8]).filter(p => Number.isInteger(p) && p >= 0 && p <= 20);
   const deinterlaces = facts?.softwareDeinterlace !== false;
   const video: ClientVideoCodec[] = [];
   // H.264: 8-bit in hardware. 10-bit (Hi10P) has no hardware decoder anywhere, so it is offered
@@ -192,8 +191,8 @@ export function mpvEngineCapabilities(facts: MpvDeviceFacts | null): EngineCapab
     const soft = hardware[codec] && !chipTenBit && heavy ? within(chip(codec), heavy) : null;
     const limits = hardware[codec] ? points(chipTenBit ? [8, 10] : [8], own, soft ? [10] : [], soft) : undefined;
     const limit = !hardware[codec] ? heavy! : largest([...own, ...(soft ? [soft] : [])]);
-    const ranges: DynamicRange[] = tenBit ? [...hdrRanges, ...(codec === 'hevc' && dolbyVision.length ? ['dolby_vision' as const] : [])] : ['sdr'];
-    video.push({codec, bitDepths: tenBit ? [8, 10] : [8], ...limit, ...(limits ? {limits} : {}), dynamicRanges: ranges, ...(codec === 'hevc' && tenBit && dolbyVision.length ? {dolbyVisionProfiles: dolbyVision} : {}), evidence: probed});
+    const ranges: DynamicRange[] = tenBit ? [...hdrRanges] : ['sdr'];
+    video.push({codec, bitDepths: tenBit ? [8, 10] : [8], ...limit, ...(limits ? {limits} : {}), dynamicRanges: ranges, evidence: probed});
   };
   modern('hevc'); modern('vp9'); modern('av1');
   // The older codecs: the chip's decoder where the device has one (Android), software otherwise.
@@ -204,13 +203,6 @@ export function mpvEngineCapabilities(facts: MpvDeviceFacts | null): EngineCapab
   };
   for (const codec of ['mpeg2video', 'vc1']) older(codec, true);
   for (const codec of ['mpeg4', 'msmpeg4v3', 'wmv3', 'vp8', 'mpeg1video']) older(codec, false);
-  const videoNames = video.map(v => v.codec), audioNames = audio.map(a => a.codec);
-  const only = (names: string[]) => names.filter(n => videoNames.includes(n));
-  const transports: ClientTransport[] = [
-    {transport: 'direct', containers: fileContainers, video: videoNames, audio: audioNames},
-    {transport: 'hls_ts', containers: ['mpegts'], video: only(['h264', 'hevc', 'mpeg2video']), audio: ['aac', 'mp3', 'mp2', 'ac3', 'eac3']},
-    {transport: 'hls_fmp4', containers: ['fmp4'], video: only(['h264', 'hevc', 'vp9', 'av1']), audio: ['aac', 'mp3', 'ac3', 'eac3', 'flac', 'alac', 'opus']},
-  ];
   const passthrough = (facts?.audioPassthrough ?? []).map(entry => Object.freeze({
     codec: entry.codec,
     ...(entry.maxChannels !== undefined ? {maxChannels: entry.maxChannels} : {}),
@@ -218,6 +210,15 @@ export function mpvEngineCapabilities(facts: MpvDeviceFacts | null): EngineCapab
     ...(entry.objectAudio?.length ? {objectAudio: Object.freeze([...entry.objectAudio])} : {}),
     ...(entry.evidence ? {evidence: entry.evidence} : {}),
   }));
+  const videoNames = video.map(v => v.codec);
+  const audioNames = [...new Set([...audio.map(a => a.codec), ...passthrough.map(p => p.codec)])];
+  const onlyVideo = (names: string[]) => names.filter(n => videoNames.includes(n));
+  const onlyAudio = (names: string[]) => names.filter(n => audioNames.includes(n));
+  const transports: ClientTransport[] = [
+    {transport: 'direct', containers: fileContainers, video: videoNames, audio: audioNames},
+    {transport: 'hls_ts', containers: ['mpegts'], video: onlyVideo(['h264', 'hevc', 'mpeg2video']), audio: onlyAudio(['aac', 'mp3', 'mp2', 'ac3', 'eac3'])},
+    {transport: 'hls_fmp4', containers: ['fmp4'], video: onlyVideo(['h264', 'hevc', 'vp9', 'av1']), audio: onlyAudio(['aac', 'mp3', 'ac3', 'eac3', 'flac', 'alac', 'opus'])},
+  ];
   return Object.freeze({
     name: 'mpv',
     evidence: facts ? 'mixed' : 'declared',

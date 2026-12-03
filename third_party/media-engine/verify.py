@@ -10,7 +10,8 @@ What it checks, for every library of every architecture:
     licence string (and no other).
   * mpv was built with gpl=false (its config.h and the feature list compiled into libmpv).
   * No forbidden library is linked or embedded: GnuTLS, Nettle, GMP, mbedTLS, x264, x265,
-    libbluray, libsmbclient, fdk-aac (dependency names, symbol names and tell-tale strings).
+    libbluray, libsmbclient, fdk-aac, libdovi (dependency names, symbol names and tell-tale strings),
+    and no forbidden patented software audio decoders (eac3, truehd, mlp, dca) are compiled into FFmpeg.
   * Each component is its own dynamic library: exactly the expected libraries exist, each one
     names itself correctly (Android SONAME), FFmpeg and OpenSSL are not
     copied into libmpv or each other, and every dependency is either one of ours or an allowed
@@ -53,7 +54,7 @@ LIBRARIES = {
     "ssl": "openssl", "crypto": "openssl",
     "mpv": "mpv", "ass": "libass", "freetype": "freetype", "harfbuzz": "harfbuzz",
     "fribidi": "fribidi", "unibreak": "libunibreak", "dav1d": "dav1d", "placebo": "libplacebo",
-    "lcms2": "lcms2", "dovi": "libdovi", "uchardet": "uchardet",
+    "lcms2": "lcms2", "uchardet": "uchardet",
 }
 ANDROID_ONLY = {"iconv": "libiconv"}
 
@@ -64,8 +65,8 @@ REQUIRED = {
         # video
         "h264", "hevc", "av1", "libdav1d", "vp8", "vp9", "mpeg1video", "mpeg2video", "mpeg4",
         "msmpeg4v3", "vc1", "wmv3", "flv", "mjpeg", "theora",
-        # audio
-        "aac", "ac3", "eac3", "truehd", "mlp", "dca", "flac", "opus", "vorbis", "mp3", "mp2",
+        # audio (expired-patent AC-3 and open/PCM codecs only; patented software Dolby/DTS decoders stay disabled)
+        "aac", "ac3", "flac", "opus", "vorbis", "mp3", "mp2",
         "alac", "pcm_s16le", "pcm_s24le", "pcm_bluray", "pcm_dvd", "wmav2", "wmapro",
         # subtitles
         "subrip", "srt", "ass", "ssa", "webvtt", "movtext", "pgssub", "dvdsub", "dvbsub", "ccaption",
@@ -91,7 +92,10 @@ REQUIRED_PLATFORM = {
 FORBIDDEN_FFMPEG_CONFIG = ["--enable-gpl", "--enable-version3", "--enable-nonfree", "--enable-gnutls",
                            "--enable-mbedtls", "--enable-gmp", "--enable-libx264", "--enable-libx265",
                            "--enable-libbluray", "--enable-libsmbclient", "--enable-libfdk-aac",
-                           "--enable-securetransport", "--enable-libxml2"]
+                           "--enable-securetransport", "--enable-libxml2", "--enable-libdovi"]
+FORBIDDEN_FFMPEG_COMPONENTS = {
+    "decoder": ["eac3", "truehd", "mlp", "dca"],
+}
 
 # (what, dependency-name regex, symbol regex, byte markers)
 FORBIDDEN = [
@@ -105,6 +109,7 @@ FORBIDDEN = [
     ("libbluray", r"bluray", r"^_?bd_(open|get_titles)", [b"bd_get_title_info"]),
     ("libsmbclient", r"smbclient", r"^_?smbc_", [b"smbc_init"]),
     ("fdk-aac", r"fdk", r"^_?(aacEncOpen|aacDecoder_Open)", [b"aacEncOpen", b"FDK AAC"]),
+    ("libdovi", r"(^|/)libdovi(\.so|$)|dovi\.framework", r"^_?dovi_(parse_rpu|rpu_)", [b"dovi_parse_rpu"]),
 ]
 
 ANDROID_SYSTEM = {"libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so", "libEGL.so",
@@ -256,6 +261,9 @@ def check_ffmpeg_meta(r: Report, meta: pathlib.Path, platform: str, where: str, 
     for kind, names in wanted.items():
         missing = [n for n in names if n not in have[kind]]
         r.check(not missing, f"{where}: FFmpeg lacks {kind}s {', '.join(missing)}")
+    for kind, names in FORBIDDEN_FFMPEG_COMPONENTS.items():
+        present = [n for n in names if n in have[kind]]
+        r.check(not present, f"{where}: FFmpeg contains forbidden {kind}s {', '.join(present)}")
     r.check(not have.get("encoder") and not re.search(r"#define CONFIG_[A-Z0-9_]+_(ENCODER|MUXER) 1", comps.read_text()),
             f"{where}: FFmpeg contains encoders or muxers (a player needs none)")
 
@@ -294,7 +302,7 @@ OWN_SYMBOLS = {
     "ass": r"^_?ass_library_init$", "freetype": r"^_?FT_Init_FreeType$", "harfbuzz": r"^_?hb_shape$",
     "fribidi": r"^_?fribidi_get_par_embedding_levels_ex$", "unibreak": r"^_?set_linebreaks_utf8$",
     "dav1d": r"^_?dav1d_open$", "placebo": r"^_?pl_renderer_create$", "lcms2": r"^_?cmsCreateTransform$",
-    "dovi": r"^_?dovi_parse_rpu$", "uchardet": r"^_?uchardet_new$", "mpv": r"^_?mpv_create$",
+    "uchardet": r"^_?uchardet_new$", "mpv": r"^_?mpv_create$",
     "iconv": r"^_?(lib)?iconv_open$",
 }
 
@@ -412,8 +420,10 @@ def check_notices(r: Report, out: pathlib.Path, platform: str):
                 for sub in entry.get("subsources", {}).values():
                     r.check(sub["file"] in members, f"{platform}: the source bundle lacks {sub['file']}")
         # Require every input of the Android corresponding-source recipe.
-        for needed in ("libdovi-vendored-crates.tar", "sources.lock.json", f"build-{platform}.sh", "common.sh"):
+        for needed in ("sources.lock.json", f"build-{platform}.sh", "common.sh"):
             r.check(needed in members, f"{platform}: the source bundle lacks {needed}")
+        r.check("libdovi-vendored-crates.tar" not in members,
+                f"{platform}: the source bundle must not contain libdovi-vendored-crates.tar")
         patches = sorted(p.name for p in (HERE / "patches").rglob("*.patch"))
         for p in patches:
             r.check(p in members, f"{platform}: the source bundle lacks patch {p}")

@@ -41,9 +41,6 @@
       "libdav1d.so": {
         "needs": []
       },
-      "libdovi.so": {
-        "needs": []
-      },
       "libfreetype.so": {
         "needs": []
       },
@@ -76,7 +73,6 @@
       },
       "libplacebo.so": {
         "needs": [
-          "libdovi.so",
           "liblcms2.so"
         ]
       },
@@ -143,9 +139,6 @@
       "libdav1d.so": {
         "needs": []
       },
-      "libdovi.so": {
-        "needs": []
-      },
       "libfreetype.so": {
         "needs": []
       },
@@ -178,7 +171,6 @@
       },
       "libplacebo.so": {
         "needs": [
-          "libdovi.so",
           "liblcms2.so"
         ]
       },
@@ -245,9 +237,6 @@
       "libdav1d.so": {
         "needs": []
       },
-      "libdovi.so": {
-        "needs": []
-      },
       "libfreetype.so": {
         "needs": []
       },
@@ -280,7 +269,6 @@
       },
       "libplacebo.so": {
         "needs": [
-          "libdovi.so",
           "liblcms2.so"
         ]
       },
@@ -347,9 +335,6 @@
       "libdav1d.so": {
         "needs": []
       },
-      "libdovi.so": {
-        "needs": []
-      },
       "libfreetype.so": {
         "needs": []
       },
@@ -382,7 +367,6 @@
       },
       "libplacebo.so": {
         "needs": [
-          "libdovi.so",
           "liblcms2.so"
         ]
       },

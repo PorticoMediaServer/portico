@@ -3,7 +3,7 @@
 // The engine is Portico's own build, from pinned sources, made by
 // third_party/media-engine/build-android.sh (at the repository root): FFmpeg (the server's
 // version, LGPL 2.1), OpenSSL, mpv (LGPL), libass, FreeType, HarfBuzz, FriBidi, libunibreak,
-// dav1d, libplacebo, Little CMS, libdovi, uchardet and libiconv. Each is its own shared library
+// dav1d, libplacebo, Little CMS, uchardet and libiconv. Each is its own shared library
 // (libavcodec.so, libssl.so, libmpv.so, ...), so the LGPL ones can be replaced in an installed
 // app. Nothing is downloaded here; the build script checks every source against its SHA-256.
 //
@@ -16,7 +16,7 @@ apply plugin: "com.android.library"
 def engineLibraries = [
     "libavcodec.so", "libavformat.so", "libavutil.so", "libavfilter.so", "libswresample.so", "libswscale.so",
     "libssl.so", "libcrypto.so", "libmpv.so", "libass.so", "libfreetype.so", "libharfbuzz.so", "libfribidi.so",
-    "libunibreak.so", "libdav1d.so", "libplacebo.so", "liblcms2.so", "libdovi.so", "libuchardet.so", "libiconv.so",
+    "libunibreak.so", "libdav1d.so", "libplacebo.so", "liblcms2.so", "libuchardet.so", "libiconv.so",
 ]
 def engineArchitectures = ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]
 
