@@ -37,7 +37,8 @@ for (const [client, file] of Object.entries(lists)) {
     assert.ok(parseLicenceData(data));
     assert.equal(data.client, client);
     assert.equal(data.components[0]!.id, 'portico');
-    assert.match(data.texts[data.components[0]!.text!]!, /GNU GENERAL PUBLIC LICENSE\s+Version 3/);
+    assert.equal(data.components[0]!.licence, 'MIT');
+    assert.match(data.texts[data.components[0]!.text!]!, /MIT License/);
     assert.equal(data.sources[0]!.id, 'portico-apps');
     for (const c of data.components) {
       assert.ok(c.text === undefined || typeof data.texts[c.text] === 'string', c.id);

@@ -8,7 +8,7 @@ maintainer: Justin Ehler <https://ehler.ca>
 description: Free personal media server for organizing and streaming your media.
 vendor: Portico
 homepage: https://getportico.tv
-license: GPL-3.0-or-later
+license: MIT
 contents:
   - src: ${PORTICO_PACKAGE_ROOT}/portico-server
     dst: /usr/lib/portico-media-server/portico-server
