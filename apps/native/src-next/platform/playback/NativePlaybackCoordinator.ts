@@ -417,16 +417,26 @@ export class NativePlaybackCoordinator {
       f.lastCommandRevision > this.commandRevision
     ))
       return;
-    // Sanitize numeric fact fields up front (clamping VFR/EOF overshoot and negative timestamps)
-    // before advancing factSequence so transient native timing quirks cannot throw or wedge the player.
+    // Sanitize numeric fact fields up front (clamping VFR/EOF overshoot and negative timestamps,
+    // and dropping corrupted >1e9 Unix timestamps or NaN progress readings) before advancing
+    // factSequence so transient native timing quirks cannot throw, corrupt the dock, or wedge.
     const state = this.service.getSnapshot();
     let normalized = f;
     if (typeof f.position === 'number') {
-      const clamped = !Number.isFinite(f.position) ? 0
-        : state.channel ? Math.max(0, Math.min(f.position, 1e9))
-        : state.duration > 0 ? Math.max(0, Math.min(f.position, state.duration))
-        : Math.max(0, Math.min(f.position, 1e9));
-      if (clamped !== f.position) normalized = {...f, position: clamped};
+      if (!Number.isFinite(f.position) || f.position > 1e9) {
+        if (f.type === 'progress') {
+          this.factSequence = f.factSequence;
+          return;
+        }
+        normalized = {...f, position: Math.max(0, Math.min(state.positionSeconds || 0, 1e9))};
+      } else {
+        const clamped = state.channel
+          ? Math.max(0, f.position)
+          : state.duration > 0
+            ? Math.max(0, Math.min(f.position, state.duration))
+            : Math.max(0, f.position);
+        if (clamped !== f.position) normalized = {...f, position: clamped};
+      }
     }
     if (normalized.type === 'progress' || normalized.type === 'ended') {
       if (normalized.seeking || state.pendingSeek || state.failedSeek) {
