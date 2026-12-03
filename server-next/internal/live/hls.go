@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/PorticoMediaServer/portico/server-next/internal/mediaexec"
 )
 
 // Most IPTV channels are HLS: a playlist naming short MPEG-TS or fMP4 pieces, renewed as
@@ -209,17 +211,30 @@ func (in *Input) tryMuxSeparateAudio(ctx context.Context, videoURL, audioURL *ur
 	muxCtx, muxCancel := context.WithCancel(ctx)
 	defer muxCancel()
 
-	cmd := exec.CommandContext(muxCtx, ffmpegPath,
-		"-hide_banner", "-loglevel", "error",
-		"-i", "pipe:3",
-		"-i", "pipe:4",
-		"-map", "0:v:0",
-		"-map", "1:a:0",
-		"-c", "copy",
-		"-f", "mpegts",
-		"pipe:1",
-	)
-	cmd.ExtraFiles = []*os.File{vR, aR}
+	cmd, err := mediaexec.CommandContext(muxCtx, mediaexec.Job{
+		Executable: ffmpegPath,
+		Args: []string{
+			"-hide_banner", "-loglevel", "error",
+			"-protocol_whitelist", "pipe",
+			"-i", "pipe:3",
+			"-i", "pipe:4",
+			"-map", "0:v:0",
+			"-map", "1:a:0",
+			"-c", "copy",
+			"-f", "mpegts",
+			"pipe:1",
+		},
+		Files:        []*os.File{vR, aR},
+		MaxFileBytes: mediaexec.NoOutputFiles,
+	})
+	if err != nil {
+		vR.Close()
+		vW.Close()
+		aR.Close()
+		aW.Close()
+		in.t.log.Warn("ffmpeg unavailable through mediaexec for separate HLS audio; falling back to video only", "channel", in.ChannelID, "error", err)
+		return nil, false
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		vR.Close()
