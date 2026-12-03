@@ -1,19 +1,27 @@
 package live
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
-	"strings"
+	"sync"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 )
 
 // guideKept is how long listings are kept after they end.
-const guideKept = 24 * time.Hour
+const (
+	guideKept              = 24 * time.Hour
+	maxConcurrentRefreshes = 3
+	previewGuideBytes      = 16 << 20
+	previewMaxProgrammes   = 5_000
+)
+
+var errPreviewLimit = errors.New("preview sample limit reached")
 
 // Run refreshes each source that is due, until ctx ends: on its own interval, and a failing
 // one again after half an hour.
@@ -45,6 +53,7 @@ func (s *Service) refreshDue(ctx context.Context) {
 		return
 	}
 	now := s.now()
+	var due []db.LiveSource
 	for _, src := range sources {
 		var cfg LiveSourceConfig
 		json.Unmarshal([]byte(src.Config), &cfg)
@@ -58,10 +67,31 @@ func (s *Service) refreshDue(ctx context.Context) {
 		if src.Paused || now.Sub(tried) < retryAfter || !src.RefreshedAt.IsZero() && now.Sub(src.RefreshedAt) < every {
 			continue
 		}
-		if err := s.Refresh(ctx, src.PublicID); err != nil && ctx.Err() == nil {
-			s.log.Warn("refreshing a Live TV source failed", "source", src.PublicID, "error", err)
-		}
+		due = append(due, src)
 	}
+	if len(due) == 0 {
+		return
+	}
+	workers := min(maxConcurrentRefreshes, len(due))
+	sem := make(chan struct{}, workers)
+	var wg sync.WaitGroup
+	for _, src := range due {
+		select {
+		case <-ctx.Done():
+			wg.Wait()
+			return
+		case sem <- struct{}{}:
+		}
+		wg.Add(1)
+		go func(src db.LiveSource) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if err := s.Refresh(ctx, src.PublicID); err != nil && ctx.Err() == nil {
+				s.log.Warn("refreshing a Live TV source failed", "source", src.PublicID, "error", err)
+			}
+		}(src)
+	}
+	wg.Wait()
 }
 
 // Refreshing says whether a source is being refreshed now.
@@ -151,9 +181,19 @@ func (s *Service) refresh(ctx context.Context, src db.LiveSource) (LiveSourceRep
 	var guide io.ReadCloser
 	switch {
 	case cfg.GuideUploaded:
-		if guide, err = os.Open(s.UploadPath(src.PublicID, "guide")); err != nil {
+		f, openErr := os.Open(s.UploadPath(src.PublicID, "guide"))
+		if openErr != nil {
 			return report, 0, errors.New("the uploaded guide is missing; upload it again")
 		}
+		unpacked, gzErr := maybeGunzip(f, maxGuideBytes)
+		if gzErr != nil {
+			f.Close()
+			return report, 0, gzErr
+		}
+		guide = struct {
+			io.Reader
+			io.Closer
+		}{unpacked, closerFunc(func() error { return errors.Join(unpacked.Close(), f.Close()) })}
 	case pulled.guideURL != "":
 		if guide, err = s.download(ctx, pulled.guideURL, src.PublicID); err != nil {
 			return report, 0, err
@@ -173,6 +213,10 @@ func (s *Service) refresh(ctx context.Context, src db.LiveSource) (LiveSourceRep
 				}
 				return nil
 			}, func(p Programme) error {
+				if pulled.tvgShift != 0 {
+					p.StartsAt = p.StartsAt.Add(pulled.tvgShift)
+					p.EndsAt = p.EndsAt.Add(pulled.tvgShift)
+				}
 				if p.EndsAt.Before(now.Add(-guideKept)) || p.StartsAt.After(now.AddDate(0, 0, guideDays)) {
 					return nil
 				}
@@ -249,8 +293,16 @@ func (s *Service) refresh(ctx context.Context, src db.LiveSource) (LiveSourceRep
 		return report, 0, err
 	}
 	s.refreshLogos(ctx, src, cfg, rows, logos)
-	return report, pulled.Tuners, nil
+	tuners := pulled.Tuners
+	if cfg.TunerCountManual {
+		tuners = 0
+	}
+	return report, tuners, nil
 }
+
+type closerFunc func() error
+
+func (f closerFunc) Close() error { return f() }
 
 // Preview is what a source would bring in and leave out, and why, without saving anything.
 type Preview struct {
@@ -260,12 +312,13 @@ type Preview struct {
 }
 
 // Preview reads a source as it is being added. playlist and guide are what the owner
-// uploaded, or "".
+// uploaded, or "". Guide parsing is bounded to a fast sample so preview never blocks on
+// multi-gigabyte XMLTV files.
 func (s *Service) Preview(ctx context.Context, kind string, cfg LiveSourceConfig, signIn LiveSignIn, playlist, guide string) (Preview, error) {
 	var out Preview
 	var upload io.Reader
 	if playlist != "" {
-		upload = strings.NewReader(playlist)
+		upload = bytes.NewReader(DecodeUpload(playlist))
 	}
 	pulled, err := s.pull(ctx, kind, cfg, signIn, upload, &out.Report)
 	if err != nil {
@@ -284,15 +337,26 @@ func (s *Service) Preview(ctx context.Context, kind string, cfg LiveSourceConfig
 	var r io.ReadCloser
 	switch {
 	case guide != "":
-		r = io.NopCloser(strings.NewReader(guide))
+		if r, err = maybeGunzip(bytes.NewReader(DecodeUpload(guide)), previewGuideBytes); err != nil {
+			return out, err
+		}
 	case pulled.guideURL != "":
-		if r, err = s.fetch(ctx, pulled.guideURL, maxGuideBytes); err != nil {
+		if r, err = s.fetch(ctx, pulled.guideURL, previewGuideBytes); err != nil {
 			return out, err
 		}
 	}
 	if r != nil {
 		defer r.Close()
-		err = ParseGuide(r, &out.Report, func(GuideChannel) error { return nil }, func(Programme) error { out.Report.Programmes++; return nil })
+		err = ParseGuide(r, &out.Report, func(GuideChannel) error { return nil }, func(Programme) error {
+			out.Report.Programmes++
+			if out.Report.Programmes >= previewMaxProgrammes {
+				return errPreviewLimit
+			}
+			return nil
+		})
+		if errors.Is(err, errPreviewLimit) {
+			err = nil
+		}
 	}
 	return out, err
 }

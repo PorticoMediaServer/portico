@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -77,9 +80,14 @@ func (d *DB) ViewerLive(ctx context.Context, v Viewer) (LiveViewer, error) {
 	}
 	var role string
 	var primary, userLive, profileLive, userDVR, profileDVR bool
-	if err := tx.QueryRowContext(ctx, `SELECT u.role, p.is_primary, u.allow_live_tv, p.allow_live_tv, u.allow_dvr, p.allow_dvr
-		FROM profiles p JOIN users u ON u.id = p.user_id WHERE p.id = ?`, v.ProfileID).Scan(&role, &primary, &userLive, &profileLive,
-		&userDVR, &profileDVR); err != nil {
+	err = tx.QueryRowContext(ctx, `SELECT u.role, p.is_primary, u.allow_live_tv, p.allow_live_tv, u.allow_dvr, p.allow_dvr
+		FROM profiles p JOIN users u ON u.id = p.user_id
+		WHERE p.id = ? AND u.id = ? AND u.state = 'active' AND u.disabled_at IS NULL`,
+		v.ProfileID, v.UserID).Scan(&role, &primary, &userLive, &profileLive, &userDVR, &profileDVR)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, nil
+	}
+	if err != nil {
 		return out, err
 	}
 	out.Owner, out.MaxAge = role == "owner" && primary, acc.maxAge
@@ -99,6 +107,23 @@ func (d *DB) ViewerLive(ctx context.Context, v Viewer) (LiveViewer, error) {
 		out.Libraries[id] = true
 	}
 	return out, rows.Err()
+}
+
+// KeyActive reports whether an API key, personal token, or app password row is still live
+// (not revoked, not expired, and its account is active and not disabled).
+func (d *DB) KeyActive(ctx context.Context, keyID int64, now time.Time) (bool, error) {
+	if keyID <= 0 {
+		return false, nil
+	}
+	var ok bool
+	err := d.read.QueryRowContext(ctx, `SELECT EXISTS(
+		SELECT 1 FROM api_keys k JOIN users u ON u.id = k.user_id
+		WHERE k.id = ? AND k.revoked_at IS NULL
+		  AND (k.expires_at IS NULL OR k.expires_at > ?)
+		  AND (k.kind <> 'personal_token' OR u.allow_tokens = 1)
+		  AND u.state = 'active' AND u.disabled_at IS NULL)`,
+		keyID, now.UnixMilli()).Scan(&ok)
+	return ok, err
 }
 
 // LiveChannel is one channel as the guide and On now list it.
@@ -264,6 +289,60 @@ func (d *DB) LiveChannelByID(ctx context.Context, v Viewer, publicID string) (Li
 		return LiveChannel{}, ErrNotFound
 	}
 	return page[0], nil
+}
+
+// LiveChannelsByPublicIDs reads up to 100 channels in use by their public ids in one
+// indexed query, preserving the requested order and applying visibility rules.
+func (d *DB) LiveChannelsByPublicIDs(ctx context.Context, v Viewer, owner bool, publicIDs []string) ([]LiveChannel, error) {
+	if len(publicIDs) == 0 {
+		return nil, nil
+	}
+	tx, err := d.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	q := LiveChannelQuery{WithHidden: true, Owner: owner}
+	from, where := q.clauses()
+	if !owner {
+		acc, err := loadAccess(ctx, tx, v)
+		if err != nil {
+			return nil, err
+		}
+		where += ` AND (c.kind<>2 OR NOT EXISTS(SELECT 1 FROM json_each(l.libraries) chosen WHERE chosen.value NOT IN
+	  (SELECT allowed.public_id FROM libraries allowed WHERE ` + acc.libraryVisible("allowed.id") + `)))`
+	}
+	placeholders := make([]string, len(publicIDs))
+	args := []any{sql.Named("profile", v.ProfileID)}
+	for i, id := range publicIDs {
+		name := "cid" + strconv.Itoa(i)
+		placeholders[i] = "@" + name
+		args = append(args, sql.Named(name, id))
+	}
+	where += ` AND c.public_id IN (` + strings.Join(placeholders, ",") + `)`
+	rows, err := tx.QueryContext(ctx, `SELECT `+liveChannelColumns+` FROM `+from+liveChannelJoins+` WHERE `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	byID := make(map[string]LiveChannel, len(publicIDs))
+	for rows.Next() {
+		c, err := scanLiveChannel(rows)
+		if err != nil {
+			return nil, err
+		}
+		byID[c.PublicID] = c
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]LiveChannel, 0, len(byID))
+	for _, id := range publicIDs {
+		if c, ok := byID[id]; ok {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }
 
 // SetChannelMarks sets a profile's favourite and hidden marks on a channel. A channel with

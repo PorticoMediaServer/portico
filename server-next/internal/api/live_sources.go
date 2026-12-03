@@ -238,6 +238,9 @@ func (s *Server) createLiveSource(r *http.Request, req LiveSourceSave) (LiveSour
 	if req.Config != nil {
 		cfg = *req.Config
 	}
+	if req.TunerCount != nil && *req.TunerCount > 0 && (req.Kind == "hdhomerun" || req.Kind == "xtream") {
+		cfg.TunerCountManual = true
+	}
 	if cfg.GuideSource != "" {
 		if _, err := s.db.LiveSource(r.Context(), cfg.GuideSource); err != nil {
 			return LiveSource{}, ErrField("config.guideSource", "Choose an existing listings source.")
@@ -333,6 +336,7 @@ func (s *Server) saveLiveSource(r *http.Request, req LiveSourceSave) (LiveSource
 	if req.Config != nil {
 		stored := cfg
 		uploaded, guideUploaded := cfg.Uploaded, cfg.GuideUploaded
+		manualTuners := cfg.TunerCountManual
 		cfg = *req.Config
 		// An address shown masked and sent back unchanged keeps the stored one.
 		if cfg.PlaylistURL == live.Masked(stored.PlaylistURL) {
@@ -346,6 +350,10 @@ func (s *Server) saveLiveSource(r *http.Request, req LiveSourceSave) (LiveSource
 			return LiveSource{}, ErrField("signIn", "Enter the sign-in again for the new server address.")
 		}
 		cfg.Uploaded, cfg.GuideUploaded = cfg.Uploaded || uploaded && cfg.PlaylistURL == "", cfg.GuideUploaded || guideUploaded && cfg.GuideURL == ""
+		cfg.TunerCountManual = cfg.TunerCountManual || manualTuners
+	}
+	if req.TunerCount != nil && *req.TunerCount != src.TunerCount {
+		cfg.TunerCountManual = true
 	}
 	if cfg.GuideSource != "" {
 		if _, err := s.db.LiveSource(ctx, cfg.GuideSource); err != nil {

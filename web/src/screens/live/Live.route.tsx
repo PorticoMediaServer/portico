@@ -102,6 +102,7 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
   const authorityFailure = useSyncExternalStore(failure?.subscribe ?? noSubscribe, failure?.getSnapshot ?? noFailure, failure?.getSnapshot ?? noFailure);
   const [summary, setSummary] = useState<{lease: LiveLease; value: GuideSourceSummaries}>();
   const [failed, setFailed] = useState<LiveLease>(), [attempt, setAttempt] = useState(0);
+  const [groupChipLimit, setGroupChipLimit] = useState(24);
   useEffect(() => {
     if (!lease) return;
     let current = true;
@@ -287,6 +288,12 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
   // never calculated from the loaded guide page or a lineup scan.
   for (const source of selectedSources) for (const group of source.groupCounts) groupCounts.set(group.name, (groupCounts.get(group.name) ?? 0) + group.count);
   const groups = [...groupCounts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const visibleGroups = groups.slice(0, groupChipLimit);
+  if (search.group && !visibleGroups.some(([name]) => name === search.group)) {
+    const active = groups.find(([name]) => name === search.group);
+    if (active) visibleGroups.push(active);
+  }
+  const hiddenGroupCount = Math.max(0, groups.length - visibleGroups.length);
   const through = range.end, days = guideDayMenu(now, start, timezone, range), today = localDayStart(now, timezone);
   const throughDay = through === undefined ? undefined : new Intl.DateTimeFormat(defaultI18n.region.formatLocale, {weekday: 'long', timeZone: timezone}).format(through - 1);
   // A server without the sources list (the server follow-up) still has channels: the page goes by the channels it reads,
@@ -311,7 +318,8 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
   const chips = [
     {id: 'all', label: t('channels.filterAll'), count: snapshot.total, selected: !search.group && !search.favorites, onSelect: () => navigate({group: undefined, favorites: undefined})},
     {id: 'favorites', label: t('channels.favorites'), favorites: true, ...(selectedSources.length ? {count: favoriteCount} : {}), selected: search.favorites === true, onSelect: () => navigate({favorites: !search.favorites || undefined, group: undefined})},
-    ...groups.map(([group, count]) => ({id: `group:${group}`, label: group, count, selected: search.group === group, onSelect: () => navigate({group, favorites: undefined})})),
+    ...visibleGroups.map(([group, count]) => ({id: `group:${group}`, label: group, count, selected: search.group === group, onSelect: () => navigate({group, favorites: undefined})})),
+    ...(hiddenGroupCount > 0 ? [{id: 'groups:more', label: t('action.showMore'), count: hiddenGroupCount, selected: false, onSelect: () => setGroupChipLimit(limit => limit + 24)}] : []),
     ...(owner ? [{id: 'hidden', label: t('channels.showHidden'), selected: search.hidden === true, onSelect: () => navigate({hidden: !search.hidden || undefined})}] : []),
   ];
   const sourceOptions = [{value: 'all', label: t('channels.all')},

@@ -193,6 +193,7 @@ const message = (e: unknown): string => {
   if (e instanceof PlaybackApiError) {
     // The server names what is using every tuner (rule 25): its words, as it says them.
     if (e.code === 'no_tuner') return e.serverMessage ?? channelMessage('tuner_busy');
+    if (e.code === 'channel_slate') return e.serverMessage ?? 'Nothing is playing on this channel right now.';
     if (e.code === 'not_found') return 'This channel isn’t available.';
     if (e.code === 'limit_reached' || e.code === 'stream_limit_reached') return e.serverMessage ?? 'This account is already playing as many streams as it is allowed.';
     if (e.code === 'source_sign_in') return e.serverMessage ?? 'This channel’s source needs its sign-in again.';
@@ -209,6 +210,7 @@ export const channelEndMessage = (end: Session['end']): string => {
   return 'This channel playback has ended. Select the channel again.';
 };
 const terminal = (e: unknown) => e instanceof PlaybackApiError && ([401, 403, 404, 410].includes(e.status) || ['no_tuner', 'limit_reached', 'stream_limit_reached', 'source_sign_in', 'conversion_capacity'].includes(e.code));
+const SLATE_RETRY_MAX_MS = 60_000;
 
 /** How long a started channel may take to have its stream, and how often to look. */
 export const CHANNEL_STREAM_WAIT_MS = 60_000, CHANNEL_STREAM_POLL_MS = 500;
@@ -370,6 +372,21 @@ export class V1ChannelControl implements ChannelPlayback {
       if (this.current(a)) {
         sink.preparation?.(undefined);
         if (admitted()) {
+          // A Library Channel showing its slate with retry: true is recoverable: show a non-fatal
+          // slate notice and automatically retune when the next programme begins (capped at 60s).
+          if (e instanceof PlaybackApiError && e.status === 409 && e.code === 'channel_slate' && e.retry !== 'never') {
+            if (a.id) void this.stop(a.id).catch(() => {});
+            a.id = undefined;
+            sink.error(message(e), false);
+            const delay = Math.min(Math.max(e.retryAfterMs ?? 5_000, 1_000), SLATE_RETRY_MAX_MS);
+            this.clearRetune(a);
+            a.retune = setTimeout(() => {
+              a.retune = undefined;
+              if (this.current(a)) this.retune(a, false);
+            }, delay);
+            (a.retune as {unref?: () => void}).unref?.();
+            return;
+          }
           this.active = undefined; a.closed = true; a.startAbort.abort();
           // A session that started before the failure is stopped, so its tuner is not held.
           if (a.id) void this.stop(a.id).catch(() => {});
@@ -425,11 +442,24 @@ export class V1ChannelControl implements ChannelPlayback {
     if (end === undefined) return;
     // An end this device's view of the server's clock already passed is looked at a second later, never in a tight loop.
     const left = end - this.serverNow(), delay = left > 0 ? left : 1_000;
-    a.retune = setTimeout(() => {
-      a.retune = undefined;
-      if (this.current(a) && this.atLive(a)) this.retune(a, false);
-    }, delay);
-    (a.retune as {unref?: () => void}).unref?.();
+    const arm = (ms: number, deferred: boolean) => {
+      a.retune = setTimeout(() => {
+        a.retune = undefined;
+        if (!this.current(a)) return;
+        if (!this.atLive(a)) return;
+        // If the viewer is playing slightly behind wall-clock (buffer latency within LIVE_SLACK_MS),
+        // let the remaining seconds of the programme finish instead of cutting them off early.
+        const length = this.programmeMs(a);
+        const remaining = !deferred && length !== undefined && a.positionMs !== undefined ? length - a.positionMs : 0;
+        if (remaining > END_SLACK_MS && remaining <= LIVE_SLACK_MS) {
+          arm(remaining, true);
+          return;
+        }
+        this.retune(a, false);
+      }, ms);
+      (a.retune as {unref?: () => void}).unref?.();
+    };
+    arm(delay, false);
   }
   /** Whether this viewer is watching a Library Channel at live: playing, and within a few seconds of the live edge. */
   private atLive(a: Active): boolean {
@@ -545,10 +575,14 @@ export class V1ChannelControl implements ChannelPlayback {
     const positionMs = Math.max(0, Math.round(seconds * 1000));
     a.positionMs = positionMs;
     a.reporter.observe({generation: s.presentation.generation, state: this.wanted, positionMs, rate: this.wanted === 'playing' ? 1 : 0}, seekId ? 'seeked' : 'time');
-    // A viewer who reaches the end of a Library Channel's programme after it ended on the clock goes on at the start of the
-    // programme now on; one at live is changed with the clock (scheduleRetune).
+    // A viewer who reaches the end of a Library Channel's programme after it ended on the clock
+    // (or within LIVE_SLACK_MS when playing at live after a slight duration/buffer drift) goes on
+    // cleanly to the next programme without permanent desync.
     const length = this.programmeMs(a), end = s.channel?.endsAtMs;
-    if (length !== undefined && end !== undefined && positionMs >= length - END_SLACK_MS && this.serverNow() >= end) this.retune(a, true);
+    if (length !== undefined && end !== undefined && positionMs >= length - END_SLACK_MS) {
+      if (this.serverNow() >= end) this.retune(a, true);
+      else if (this.wanted === 'playing' && this.serverNow() >= end - LIVE_SLACK_MS) this.retune(a, false);
+    }
     if (seekId) {
       a.at = Object.freeze({...a.at, ackId: seekId, confirmedMs: positionMs});
       this.emit(a);

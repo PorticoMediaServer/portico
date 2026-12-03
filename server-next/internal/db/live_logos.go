@@ -25,10 +25,33 @@ func (d *DB) SourceLogoHashes(ctx context.Context, sourceID int64) (map[string]s
 	return out, rows.Err()
 }
 
+// SourceChannelLogoUpdate is one channel logo hash update to commit in a batch.
+type SourceChannelLogoUpdate struct {
+	Key, Address, Hash string
+}
+
 func (d *DB) SourceChannelLogo(ctx context.Context, sourceID int64, key, address, hash string, now time.Time) error {
+	return d.SourceChannelLogos(ctx, sourceID, []SourceChannelLogoUpdate{{Key: key, Address: address, Hash: hash}}, now)
+}
+
+// SourceChannelLogos commits a batch of channel logo updates in a single write transaction.
+func (d *DB) SourceChannelLogos(ctx context.Context, sourceID int64, updates []SourceChannelLogoUpdate, now time.Time) error {
+	if len(updates) == 0 {
+		return nil
+	}
 	return d.write(ctx, Background, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`UPDATE channels SET logo_url=?,logo_hash=?,updated_at=? WHERE source_id=? AND source_key=?`, address, hash, now.UnixMilli(), sourceID, key)
-		return err
+		stmt, err := tx.PrepareContext(ctx, `UPDATE channels SET logo_url=?,logo_hash=?,updated_at=? WHERE source_id=? AND source_key=?`)
+		if err != nil {
+			return err
+		}
+		defer stmt.Close()
+		at := now.UnixMilli()
+		for _, u := range updates {
+			if _, err := stmt.ExecContext(ctx, u.Address, u.Hash, at, sourceID, u.Key); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

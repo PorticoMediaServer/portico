@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -22,12 +23,26 @@ CREATE TABLE programmes (
   title TEXT NOT NULL, episode_title TEXT, season_number INTEGER, episode_number INTEGER,
   summary TEXT, rating TEXT, rating_age INTEGER, flags INTEGER, image_url TEXT,
   item_id INTEGER,
+  gen INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (source_id, guide_key, starts_at)
 ) WITHOUT ROWID;
 CREATE INDEX programmes_key ON programmes (source_id, guide_key, programme_key);
 CREATE INDEX programmes_series ON programmes (series_key, starts_at) WHERE series_key IS NOT NULL;
 CREATE INDEX programmes_title ON programmes (title, starts_at);
 `
+
+const guideStagingSchema = `
+CREATE TABLE IF NOT EXISTS programmes_staging (
+  source_id INTEGER NOT NULL, guide_key TEXT NOT NULL,
+  starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL,
+  programme_key TEXT NOT NULL, series_key TEXT,
+  title TEXT NOT NULL, episode_title TEXT, season_number INTEGER, episode_number INTEGER,
+  summary TEXT, rating TEXT, rating_age INTEGER, flags INTEGER, image_url TEXT,
+  PRIMARY KEY (source_id, guide_key, starts_at)
+) WITHOUT ROWID;
+`
+
+const guideChunkSize = 5000
 
 // LibraryGuideSource is the source_id of Library Channel programmes; their guide_key is the
 // channel's public id.
@@ -36,7 +51,8 @@ const LibraryGuideSource = 0
 type guideDB struct {
 	write *sql.DB
 	read  *sql.DB
-	mu    sync.Mutex // one guide write at a time
+	mu    sync.Mutex // one guide write batch at a time
+	gen   atomic.Int64
 }
 
 func openGuide(ctx context.Context, path string) (*guideDB, error) {
@@ -73,6 +89,30 @@ func openGuideOnce(ctx context.Context, path string) (*guideDB, error) {
 		write.Close()
 		return nil, err
 	}
+	// Ensure gen column and staging table exist for chunked guide replacement on upgraded guide.db.
+	hasGen := false
+	if cols, err := write.QueryContext(ctx, `PRAGMA table_info(programmes)`); err == nil {
+		for cols.Next() {
+			var cid int
+			var name, ctype string
+			var notnull, pk int
+			var dflt sql.NullString
+			if cols.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk) == nil && name == "gen" {
+				hasGen = true
+			}
+		}
+		cols.Close()
+	}
+	if !hasGen {
+		if _, err := write.ExecContext(ctx, `ALTER TABLE programmes ADD COLUMN gen INTEGER NOT NULL DEFAULT 0`); err != nil {
+			write.Close()
+			return nil, err
+		}
+	}
+	if _, err := write.ExecContext(ctx, guideStagingSchema); err != nil {
+		write.Close()
+		return nil, err
+	}
 	// The guide file is never checkpointed by a helper: let SQLite do it as it goes.
 	write.ExecContext(ctx, `PRAGMA wal_autocheckpoint = 1000`)
 	read, err := open(path, "ro", 4, 4<<10)
@@ -80,7 +120,9 @@ func openGuideOnce(ctx context.Context, path string) (*guideDB, error) {
 		write.Close()
 		return nil, err
 	}
-	return &guideDB{write: write, read: read}, nil
+	g := &guideDB{write: write, read: read}
+	g.gen.Store(time.Now().UnixNano())
+	return g, nil
 }
 
 func guidePath(mainPath string) string { return filepath.Join(filepath.Dir(mainPath), "guide.db") }
@@ -154,19 +196,26 @@ func (d *DB) DropChannelGuide(ctx context.Context, sourceID int64, guideKey stri
 }
 
 // GuideCopyMatches says whether the guide's copy of a Library Channel's schedule has the
-// same number of programmes from since on, ending at the same time, as channel_schedule.
-// Both are read through their keys.
+// same programmes and item references from since on as channel_schedule (detecting item_id
+// nullification on library deletion as well as schedule changes).
 func (d *DB) GuideCopyMatches(ctx context.Context, channelID int64, channelPublicID string, since time.Time) (bool, error) {
-	var mainCount, mainEnd, guideCount, guideEnd int64
-	if err := d.read.QueryRowContext(ctx, `SELECT count(*), ifnull(max(ends_at), 0) FROM channel_schedule WHERE channel_id = ? AND starts_at >= ?`,
-		channelID, since.UnixMilli()).Scan(&mainCount, &mainEnd); err != nil {
+	var mainCount, mainEnd, mainItems, mainItemSum, mainStartSum, mainEndSum int64
+	if err := d.read.QueryRowContext(ctx, `SELECT count(*), ifnull(max(ends_at), 0), count(item_id),
+		ifnull(sum(item_id), 0), ifnull(sum(starts_at), 0), ifnull(sum(ends_at), 0)
+		FROM channel_schedule WHERE channel_id = ? AND starts_at >= ?`,
+		channelID, since.UnixMilli()).Scan(&mainCount, &mainEnd, &mainItems, &mainItemSum, &mainStartSum, &mainEndSum); err != nil {
 		return false, err
 	}
-	if err := d.guide.read.QueryRowContext(ctx, `SELECT count(*), ifnull(max(ends_at), 0) FROM programmes
-		WHERE source_id = ? AND guide_key = ? AND starts_at >= ?`, LibraryGuideSource, channelPublicID, since.UnixMilli()).Scan(&guideCount, &guideEnd); err != nil {
+	var guideCount, guideEnd, guideItems, guideItemSum, guideStartSum, guideEndSum int64
+	if err := d.guide.read.QueryRowContext(ctx, `SELECT count(*), ifnull(max(ends_at), 0), count(item_id),
+		ifnull(sum(item_id), 0), ifnull(sum(starts_at), 0), ifnull(sum(ends_at), 0)
+		FROM programmes WHERE source_id = ? AND guide_key = ? AND starts_at >= ?`,
+		LibraryGuideSource, channelPublicID, since.UnixMilli()).Scan(&guideCount, &guideEnd, &guideItems, &guideItemSum, &guideStartSum, &guideEndSum); err != nil {
 		return false, err
 	}
-	return mainCount == guideCount && mainEnd == guideEnd, nil
+	return mainCount == guideCount && mainEnd == guideEnd &&
+		mainItems == guideItems && mainItemSum == guideItemSum &&
+		mainStartSum == guideStartSum && mainEndSum == guideEndSum, nil
 }
 
 // GuideStart is the earliest programme held for a source, read through its start index.
@@ -209,35 +258,203 @@ func (d *DB) GuideProgrammes(ctx context.Context, sourceID int64, guideKey strin
 	return out, rows.Err()
 }
 
-// ReplaceSourceGuide replaces one source's programmes in one guide transaction: fill calls
-// add with each programme. The old guide shows until the new one is whole; a fill that fails
-// leaves it as it was.
+// ReplaceSourceGuide replaces one source's programmes in bounded transactions via a staging
+// table + generation swap so guide.db-wal stays small and g.mu is never held across an
+// entire multi-million-row XMLTV parse. If fill fails, the existing guide stays intact.
 func (d *DB) ReplaceSourceGuide(ctx context.Context, sourceID int64, fill func(add func(GuideProgramme) error) error) error {
 	g := d.guide
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	tx, err := g.write.BeginTx(ctx, nil)
-	if err != nil {
+	clearStaging := func(c context.Context) error {
+		for {
+			var deleted int64
+			err := func() error {
+				g.mu.Lock()
+				defer g.mu.Unlock()
+				tx, err := g.write.BeginTx(c, nil)
+				if err != nil {
+					return err
+				}
+				defer tx.Rollback()
+				res, err := tx.ExecContext(c, `DELETE FROM programmes_staging WHERE source_id = ? AND (guide_key, starts_at) IN (
+					SELECT guide_key, starts_at FROM programmes_staging WHERE source_id = ? LIMIT ?)`, sourceID, sourceID, guideChunkSize)
+				if err != nil {
+					return err
+				}
+				deleted, _ = res.RowsAffected()
+				return tx.Commit()
+			}()
+			if err != nil || deleted < guideChunkSize {
+				return err
+			}
+		}
+	}
+	if err := clearStaging(ctx); err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM programmes WHERE source_id = ?`, sourceID); err != nil {
-		return err
+
+	batch := make([]GuideProgramme, 0, guideChunkSize)
+	flushStage := func() error {
+		if len(batch) == 0 {
+			return nil
+		}
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		tx, err := g.write.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		insert, err := tx.PrepareContext(ctx, `INSERT OR REPLACE INTO programmes_staging (source_id, guide_key, starts_at, ends_at, programme_key, series_key,
+			title, episode_title, season_number, episode_number, summary, rating, rating_age, flags, image_url)
+			VALUES (?, ?, ?, ?, ?, nullif(?, ''), ?, nullif(?, ''), ?, ?, nullif(?, ''), nullif(?, ''), ?, ?, nullif(?, ''))`)
+		if err != nil {
+			return err
+		}
+		defer insert.Close()
+		for _, p := range batch {
+			if _, err := insert.ExecContext(ctx, sourceID, p.GuideKey, p.StartsAt.UnixMilli(), p.EndsAt.UnixMilli(), p.ProgrammeKey, p.SeriesKey,
+				p.Title, p.EpisodeTitle, p.Season, p.Episode, p.Summary, p.Rating, p.RatingAge, p.Flags, p.ImageURL); err != nil {
+				return err
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		batch = batch[:0]
+		return nil
 	}
-	insert, err := tx.PrepareContext(ctx, `INSERT OR REPLACE INTO programmes (source_id, guide_key, starts_at, ends_at, programme_key, series_key,
-		title, episode_title, season_number, episode_number, summary, rating, rating_age, flags, image_url)
-		VALUES (?, ?, ?, ?, ?, nullif(?, ''), ?, nullif(?, ''), ?, ?, nullif(?, ''), nullif(?, ''), ?, ?, nullif(?, ''))`)
-	if err != nil {
-		return err
-	}
-	defer insert.Close()
-	err = fill(func(p GuideProgramme) error {
-		_, err := insert.ExecContext(ctx, sourceID, p.GuideKey, p.StartsAt.UnixMilli(), p.EndsAt.UnixMilli(), p.ProgrammeKey, p.SeriesKey,
-			p.Title, p.EpisodeTitle, p.Season, p.Episode, p.Summary, p.Rating, p.RatingAge, p.Flags, p.ImageURL)
-		return err
+
+	err := fill(func(p GuideProgramme) error {
+		batch = append(batch, p)
+		if len(batch) >= guideChunkSize {
+			return flushStage()
+		}
+		return nil
 	})
+	if err == nil {
+		err = flushStage()
+	}
 	if err != nil {
+		_ = clearStaging(context.WithoutCancel(ctx))
 		return err
 	}
-	return tx.Commit()
+
+	newGen := g.gen.Add(1)
+	defer func() { _ = clearStaging(context.WithoutCancel(ctx)) }()
+
+	// Promote staged rows into programmes in bounded chunks so WAL stays small and other
+	// guide writers (Library Channels, other sources) can interleave cleanly.
+	var lastKey string
+	var lastStart int64 = -1 << 62
+	hasCursor := false
+	for {
+		var copied int
+		var nextKey string
+		var nextStart int64
+		err := func() error {
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			tx, err := g.write.BeginTx(ctx, nil)
+			if err != nil {
+				return err
+			}
+			defer tx.Rollback()
+			var query string
+			var args []any
+			if !hasCursor {
+				query = `SELECT guide_key, starts_at, ends_at, programme_key, series_key, title, episode_title,
+					season_number, episode_number, summary, rating, rating_age, flags, image_url
+					FROM programmes_staging WHERE source_id = ? ORDER BY guide_key, starts_at LIMIT ?`
+				args = []any{sourceID, guideChunkSize}
+			} else {
+				query = `SELECT guide_key, starts_at, ends_at, programme_key, series_key, title, episode_title,
+					season_number, episode_number, summary, rating, rating_age, flags, image_url
+					FROM programmes_staging WHERE source_id = ? AND (guide_key, starts_at) > (?, ?)
+					ORDER BY guide_key, starts_at LIMIT ?`
+				args = []any{sourceID, lastKey, lastStart, guideChunkSize}
+			}
+			rows, err := tx.QueryContext(ctx, query, args...)
+			if err != nil {
+				return err
+			}
+			type stagedRow struct {
+				guideKey, progKey, title                    string
+				startsAt, endsAt                            int64
+				seriesKey, epTitle, summary, rating, imgURL sql.NullString
+				season, episode, ratingAge, flags           sql.NullInt64
+			}
+			chunk := make([]stagedRow, 0, guideChunkSize)
+			for rows.Next() {
+				var r stagedRow
+				if err := rows.Scan(&r.guideKey, &r.startsAt, &r.endsAt, &r.progKey, &r.seriesKey, &r.title, &r.epTitle,
+					&r.season, &r.episode, &r.summary, &r.rating, &r.ratingAge, &r.flags, &r.imgURL); err != nil {
+					rows.Close()
+					return err
+				}
+				chunk = append(chunk, r)
+			}
+			if err := rows.Err(); err != nil {
+				rows.Close()
+				return err
+			}
+			rows.Close()
+			if len(chunk) == 0 {
+				return nil
+			}
+			upsert, err := tx.PrepareContext(ctx, `INSERT OR REPLACE INTO programmes (source_id, guide_key, starts_at, ends_at, programme_key, series_key,
+				title, episode_title, season_number, episode_number, summary, rating, rating_age, flags, image_url, gen)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+			if err != nil {
+				return err
+			}
+			defer upsert.Close()
+			for _, r := range chunk {
+				if _, err := upsert.ExecContext(ctx, sourceID, r.guideKey, r.startsAt, r.endsAt, r.progKey, r.seriesKey,
+					r.title, r.epTitle, r.season, r.episode, r.summary, r.rating, r.ratingAge, r.flags, r.imgURL, newGen); err != nil {
+					return err
+				}
+			}
+			copied = len(chunk)
+			nextKey, nextStart = chunk[len(chunk)-1].guideKey, chunk[len(chunk)-1].startsAt
+			return tx.Commit()
+		}()
+		if err != nil {
+			return err
+		}
+		if copied == 0 {
+			break
+		}
+		lastKey, lastStart, hasCursor = nextKey, nextStart, true
+		if copied < guideChunkSize {
+			break
+		}
+	}
+
+	// Remove stale rows from prior generations in bounded chunks.
+	for {
+		var deleted int64
+		err := func() error {
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			tx, err := g.write.BeginTx(ctx, nil)
+			if err != nil {
+				return err
+			}
+			defer tx.Rollback()
+			res, err := tx.ExecContext(ctx, `DELETE FROM programmes WHERE source_id = ? AND (guide_key, starts_at) IN (
+				SELECT guide_key, starts_at FROM programmes WHERE source_id = ? AND gen <> ? LIMIT ?)`,
+				sourceID, sourceID, newGen, guideChunkSize)
+			if err != nil {
+				return err
+			}
+			deleted, _ = res.RowsAffected()
+			return tx.Commit()
+		}()
+		if err != nil {
+			return err
+		}
+		if deleted < guideChunkSize {
+			break
+		}
+	}
+	return nil
 }

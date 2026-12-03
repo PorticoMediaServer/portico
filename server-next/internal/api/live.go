@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
@@ -348,7 +349,32 @@ func (s *Server) liveGuide(r *http.Request, _ None) (LiveGuide, error) {
 	}
 	var channels []db.LiveChannel
 	var next *liveCursor
-	switch around := r.URL.Query().Get("around"); {
+	switch rawIDs, around := r.URL.Query().Get("channelIds"), r.URL.Query().Get("around"); {
+	case rawIDs != "":
+		// Direct batch lookup for visible EPG tiles, O(1) at any scroll depth (e.g. channel #15,000).
+		parts := strings.Split(rawIDs, ",")
+		ids := make([]string, 0, min(len(parts), 50))
+		seen := make(map[string]bool, min(len(parts), 50))
+		for _, part := range parts {
+			id := strings.TrimSpace(part)
+			if id == "" || seen[id] {
+				continue
+			}
+			seen[id] = true
+			ids = append(ids, id)
+			if len(ids) >= 50 {
+				break
+			}
+		}
+		fetched, err := s.db.LiveChannelsByPublicIDs(r.Context(), viewer(r), lv.Owner, ids)
+		if err != nil {
+			return LiveGuide{}, err
+		}
+		for _, ch := range fetched {
+			if mayWatch(lv, ch) {
+				channels = append(channels, ch)
+			}
+		}
 	case around != "":
 		// The mini guide's channels with what is on them.
 		if channels, err = s.channelsAround(r.Context(), viewer(r), lv, q, around); err != nil {

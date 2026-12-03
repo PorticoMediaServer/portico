@@ -34,17 +34,21 @@ export function nativeGuideSource(api: ServerRequester, options: LegacyGuideOpti
     },
     async programs(channelIds, start, end, signal) {
       const pending = new Set(channelIds), programmes: Record<string, readonly GuideProgram[]> = {};
-      // The around read covers up to eleven channels. Ask only around still-needed visible rows;
-      // never page through the lineup to reach a programme on a distant channel.
+      // Request visible rows directly via channelIds (up to 50 per request on current servers)
+      // while also supplying around=<anchor> so older servers still answer 11-channel windows
+      // without ever scanning earlier pages of a large lineup.
       while (pending.size) {
         throwIfAborted(signal);
-        const batch = [...pending].slice(0, 11), anchor = batch[Math.floor(batch.length / 2)];
-        const page = await readGuide(api, {from: new Date(start), to: new Date(end)}, {...choice, around: anchor}, undefined, signal);
+        const batch = [...pending].slice(0, 50);
+        const aroundBatch = batch.slice(0, 11), anchor = aroundBatch[Math.floor(aroundBatch.length / 2)]!;
+        const page = await readGuide(api, {from: new Date(start), to: new Date(end)}, {...choice, channelIds: batch, around: anchor, limit: batch.length}, undefined, signal);
         throwIfAborted(signal);
-        if (!page.items.some(row => row.channel.id === anchor)) throw new Error(unreadableServerResponse);
+        let progress = false;
         for (const row of page.items) if (pending.delete(row.channel.id)) {
+          progress = true;
           programmes[row.channel.id] = row.programmes.map(programme => legacyProgram(nativeGuideProgramme(row.channel.id, programme)));
         }
+        if (!progress) throw new Error(unreadableServerResponse);
       }
       return Object.freeze(programmes);
     },

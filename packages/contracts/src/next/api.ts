@@ -2342,6 +2342,9 @@ export interface LiveSourceConfig {
   channels?: string[];
   numbering?: string;
   firstNumber?: number;
+  userAgent?: string;
+  referer?: string;
+  tunerCountManual?: boolean;
 }
 
 export interface LiveSourceLogoImport {
