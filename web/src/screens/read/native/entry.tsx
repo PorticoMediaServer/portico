@@ -15,14 +15,15 @@ import {loadReadFonts, type ReadFonts} from '../fonts';
 import {readerPdfAdapterOptions} from '../pdf-worker';
 import styles from '../entry.module.css';
 
-const THEME_PALETTES = {dark: ['#0c151d', '#d4dde4'], black: ['#000000', '#c9cfd3'], sepia: ['#f1e6d1', '#443629'], light: ['#fbf9f5', '#1d252c']} as const;
 function applyDocumentTheme(snapshot: PreferenceSnapshot) {
   try {
-    const [bg, ink] = THEME_PALETTES[readingPreferences(snapshot).theme] ?? THEME_PALETTES.dark;
-    document.documentElement.style.background = bg;
-    document.documentElement.style.color = ink;
-    document.body.style.background = bg;
-    document.body.style.color = ink;
+    document.documentElement.dataset.readingTheme = readingPreferences(snapshot).theme;
+    // Clear pre-paint inline colors injected by the native WebView host so CSS rules for
+    // html[data-reading-theme] govern live theme changes without hex literals in screen code.
+    document.documentElement.style.removeProperty('background');
+    document.documentElement.style.removeProperty('color');
+    document.body.style.removeProperty('background');
+    document.body.style.removeProperty('color');
   } catch { /* keep initial theme */ }
 }
 
