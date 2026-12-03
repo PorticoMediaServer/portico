@@ -836,12 +836,16 @@ export type HostedSession = {
  * means unknown (an older Hosted); `lastSeenAt` is null when it never checked in.
  */
 export type ServerPresence = Readonly<{ online: boolean; lastSeenAt: string | null }>;
+export type HostedServerRelay = Readonly<{ origin: string; maxBitrateBps?: number }>;
+export type HostedServerAddressDescriptor = Readonly<{ url: string; kind?: 'relay'; maxBitrateBps?: number }>;
 export type HostedServer = {
   routes?: import('./route-identity.ts').SignedRoutes;
   id: string;
   name: string;
   baseUrl: string;
   addresses?: readonly string[];
+  relay?: HostedServerRelay;
+  addressDescriptors?: readonly HostedServerAddressDescriptor[];
   publicKey: string;
   policyRevision: number;
   presence?: ServerPresence;

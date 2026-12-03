@@ -49,7 +49,7 @@ func serveNetwork(ctx context.Context, srv *http.Server, handler *api.Server, fa
 		close(mapped)
 		return mapped
 	}
-	go func() { failed <- srv.Serve(tlsport.Listen(ln, tlsConfig)) }()
+	go func() { failed <- srv.Serve(tlsport.ListenMulti(ln, tlsConfig, handler.RelayListener())) }()
 	// Apps at home are told where the server is, and the home router is asked to forward the
 	// public port to this one, while the owner's remote access settings want each; both stop
 	// when the server stops. A server listening only on this machine cannot be reached from

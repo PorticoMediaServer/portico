@@ -124,6 +124,8 @@ type Session struct {
 	// Command is the latest thing another of the account's devices asked this session's device
 	// to do. The device does it through its own routes, as if its person had pressed it.
 	Command *Command
+
+	relayMaxKbps int
 }
 
 // Command is what another device asked a session's device to do: play or pause, seek, skip

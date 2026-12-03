@@ -630,7 +630,7 @@ func (g *generator) openAPI(routes []route) []byte {
 			"description": "Open HTTP API for Portico Media Server. Uses a unified Item model, declarative client-agnostic " +
 				"playback negotiation, cursor pagination, ETag/If-Match optimistic concurrency, Idempotency-Key replay safety, " +
 				"and SSE invalidation. Routes tagged 'Portico Services (Optional)' integrate with Portico's optional hosted " +
-				"identity/relay/Cast services and are never required for independent third-party clients.",
+				"identity and Cast services and are never required for independent third-party clients.",
 			"license": object{"name": "MIT"},
 		},
 		"tags":     openAPITags(),

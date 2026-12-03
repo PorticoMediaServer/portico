@@ -76,3 +76,34 @@ test('listedServers preserves all addresses in order for failover, deduplicated'
   assert.deepEqual(row.addresses, ['https://lan.ns.portico.direct:32400', 'https://wan.ns.portico.direct:32400']);
   assert.deepEqual(listedServerAddresses(row), ['https://lan.ns.portico.direct:32400', 'https://wan.ns.portico.direct:32400']);
 });
+
+test('openServerList and listedServers parse optional relay object and address descriptors cleanly', async () => {
+  const services = signer();
+  const relayOrigin = 'https://relay.ptc-234567abcdefghijkmnp.portico.direct';
+  const directOrigin = 'https://192-168-1-10.ptc-234567abcdefghijkmnp.portico.direct:32500';
+
+  // hosted-next format: relay origin appended to addresses AND optional server.relay metadata.
+  const srvHosted = {
+    ...server(),
+    addresses: [directOrigin, relayOrigin],
+    relay: {origin: relayOrigin, maxBitrateBps: 4_000_000},
+  };
+  const opened = await openServerList(services.envelope(list([srvHosted])), 'acct_1', 0, webRouteCrypto, now, services.root);
+  assert.deepEqual(opened.servers[0].addresses, [directOrigin, relayOrigin]);
+  assert.deepEqual(opened.servers[0].relay, {origin: relayOrigin, maxBitrateBps: 4_000_000});
+  const [row] = listedServers(opened);
+  assert.equal(row.baseUrl, directOrigin);
+  assert.deepEqual(row.relay, {origin: relayOrigin, maxBitrateBps: 4_000_000});
+  assert.deepEqual(listedServerAddresses(row), [directOrigin, relayOrigin]);
+
+  // Object address format: { url, kind: 'relay', maxBitrateBps }.
+  const srvObj = {
+    ...server(),
+    addresses: [{url: 'https://relay.example.com', kind: 'relay', maxBitrateBps: 6_000_000}, directOrigin],
+  };
+  const openedObj = await openServerList(services.envelope(list([srvObj])), 'acct_1', 0, webRouteCrypto, now, services.root);
+  const [rowObj] = listedServers(openedObj);
+  assert.equal(rowObj.baseUrl, directOrigin, 'baseUrl prefers direct address over relay');
+  assert.deepEqual(rowObj.relay, {origin: 'https://relay.example.com', maxBitrateBps: 6_000_000});
+  assert.deepEqual(listedServerAddresses(rowObj), [directOrigin, 'https://relay.example.com'], 'direct addresses ordered before relay');
+});

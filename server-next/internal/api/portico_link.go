@@ -478,6 +478,9 @@ func (s *Server) porticoUnlinked() {
 	s.link.mu.Unlock()
 	s.access.setPorticoCertificateSeen(false)
 	s.portico.Unlinked()
+	if s.relay != nil {
+		s.relay.Unlinked()
+	}
 	s.porticoCertificate(certclient.Status{State: "off"})
 }
 
@@ -488,6 +491,9 @@ func (s *Server) porticoLinked(issuedAt time.Time) {
 	s.link.ended = false
 	s.link.mu.Unlock()
 	s.portico.Linked(issuedAt)
+	if s.relay != nil {
+		s.relay.Linked(s.id)
+	}
 }
 
 // porticoChangedByOwner says the owner has just changed, by hand, something the document

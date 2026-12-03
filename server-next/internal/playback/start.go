@@ -286,7 +286,8 @@ func (s *Service) create(ctx context.Context, in StartInput) (*session, error) {
 	sess.Session = Session{ID: db.NewID("pbs"), UserID: c.Viewer.UserID, ProfileID: c.Viewer.ProfileID, SignInID: c.SignInID, ProfilePublicID: profile.PublicID,
 		Device: device, Item: r.item, VersionID: r.version.PublicID, fileID: r.version.FileID, Queue: in.Queue,
 		State: StatePlaying, Choice: r.choice, Network: r.network, Plan: r.plan, Generation: 1,
-		StartPositionMs: position, PositionMs: position, StartedAt: now, LeaseUntil: now.Add(lease), Channel: in.Channel}
+		StartPositionMs: position, PositionMs: position, StartedAt: now, LeaseUntil: now.Add(lease), Channel: in.Channel,
+		relayMaxKbps: c.RelayMaxKbps}
 	if in.Prepared != nil {
 		// The stream is already running under this id, from the start of the title.
 		in.Prepared.mu.Lock()
@@ -569,6 +570,9 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 	}
 	if before.Channel != nil {
 		a.MaxKbps = before.Channel.MaxKbps // a channel's ceiling holds for the whole session
+	}
+	if before.relayMaxKbps > 0 && (c.RelayMaxKbps == 0 || before.relayMaxKbps < c.RelayMaxKbps) {
+		c.RelayMaxKbps = before.relayMaxKbps
 	}
 	c.AtHome = before.Network == NetworkLocal
 	r, err := s.resolve(ctx, c, before.Device, before.Item.PublicID, a, &before.Choice, id, a.Quality != nil)
