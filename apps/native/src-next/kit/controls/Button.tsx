@@ -58,7 +58,7 @@ const ButtonContent = forwardRef<View, ButtonContentProps>(function ButtonConten
   const white = variant === 'primary';
   const tvDisabledPrimary = theme.isTV && white && disabled;
   // `danger` is a solid red fill with a dark label, the web's destructive look (select 22: the confirming half of Delete?).
-  const danger = variant === 'danger', glass = variant === 'glass' || variant === 'icon';
+  const danger = variant === 'danger', glass = variant === 'glass', iconButton = variant === 'icon';
   const androidGlass = glass && recipe.nativeBlur && Platform.OS === 'android';
   const foreground = tvDisabledPrimary ? theme.colors[buttonSpec.tvDisabledPrimary.foreground] : white || danger ? theme.colors.ink : variant === 'link' ? theme.colors.accentStrong : variant === 'text' ? theme.platform === 'web' ? theme.colors.textSecondary : theme.colors.accentStrong : theme.colors.text;
   const glyphColor = iconColor ?? (iconClass && !white ? theme.emphasis[active ? emphasis.active : iconClasses[iconClass].level] : foreground);
@@ -91,7 +91,14 @@ const ButtonContent = forwardRef<View, ButtonContentProps>(function ButtonConten
       const glassAlpha = size === 'hero'
         ? (state.focused && theme.isTV ? 0.24 : state.hovered && !blocked ? 0.16 : 0.10)
         : (state.focused && theme.isTV ? buttonSpec.glass.focusedTvAlpha : state.hovered && !blocked ? buttonSpec.glass.hoverAlpha : buttonSpec.glass.alpha);
-      const fillStyle = [StyleSheet.absoluteFill, {backgroundColor: tvDisabledPrimary ? colorAlpha(theme.colors[buttonSpec.tvDisabledPrimary.background], buttonSpec.tvDisabledPrimary.backgroundAlpha ?? 1) : white ? state.hovered && !blocked ? theme.colors.white : theme.colors.text : danger ? theme.colors.record : glass ? colorAlpha(theme.colors.text, glassAlpha) : 'transparent'}];
+      const iconFill = blocked
+        ? undefined
+        : state.focused && theme.isTV
+          ? colorAlpha(theme.colors.text, buttonSpec.glass.focusedTvAlpha)
+          : state.hovered || state.pressed
+            ? colorAlpha(theme.colors.text, 0.12)
+            : undefined;
+      const fillStyle = [StyleSheet.absoluteFill, {backgroundColor: tvDisabledPrimary ? colorAlpha(theme.colors[buttonSpec.tvDisabledPrimary.background], buttonSpec.tvDisabledPrimary.backgroundAlpha ?? 1) : white ? state.hovered && !blocked ? theme.colors.white : theme.colors.text : danger ? theme.colors.record : glass ? colorAlpha(theme.colors.text, glassAlpha) : iconButton ? iconFill ?? 'transparent' : 'transparent'}];
       if (typeof __DEV__ !== 'undefined' && __DEV__) fillObservation.recordDeclaredStyle(StyleSheet.flatten(fillStyle));
       const fill = <View ref={fillObservation.ref} style={fillStyle} />;
       const content = <View pointerEvents="none" style={[styles.content, {gap: suppliedStyle?.columnGap ?? suppliedStyle?.gap ?? geometry.gap}]}>

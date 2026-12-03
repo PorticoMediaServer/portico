@@ -3,7 +3,7 @@ import {ScrollView, StyleSheet, Text, View, useWindowDimensions, type StyleProp,
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {defaultI18n} from '../../../../../packages/i18n/src';
 import {Button, Focusable} from '../controls';
-import {BarSurface, TopBar, type TopBarBack} from '../layout/TopBar';
+import {TopBar, type TopBarBack} from '../layout/TopBar';
 import {MenuRow, Popover} from '../overlays';
 import type {FocusRef} from '../overlays';
 import {Icon, type IconName} from '../Icon';
@@ -41,7 +41,7 @@ export function LibraryHeader({name, counts, switcher, menu, ambient, children, 
 
 /** The phone library header: the shared top bar (kit/layout/TopBar) with "‹ Libraries", the switcher or name, ⋯ and the pivots. */
 export function StickyBrowseHeader({name, switcher, menu, children, onLibraries, back, safeArea = true, testID}: Omit<LibraryHeaderProps, 'counts'> & {onLibraries?: () => void; /** A pushed page's own Back in place of "‹ Libraries". */ back?: TopBarBack; safeArea?: boolean}) {
-  return <TopBar testID={testID} surface safeArea={safeArea} back={back ?? (onLibraries ? {label: t('next.browse.native.libraries'), onPress: onLibraries} : undefined)} title={switcher ? undefined : name} center={switcher ? <SwitcherSlot.Provider value="name">{switcher}</SwitcherSlot.Provider> : undefined} trailing={menu}>{children}</TopBar>;
+  return <TopBar testID={testID} safeArea={safeArea} back={back ?? (onLibraries ? {label: t('next.browse.native.libraries'), onPress: onLibraries} : undefined)} title={switcher ? undefined : name} center={switcher ? <SwitcherSlot.Provider value="name">{switcher}</SwitcherSlot.Provider> : undefined} trailing={menu}>{children}</TopBar>;
 }
 
 /** A library's counts under its title (final3-desktop-12, desktop-listen music and books). */
@@ -60,7 +60,6 @@ export function LibraryExpandedHeader({name, counts, switcher, menu, ambient, se
   const theme = useTheme(), insets = useSafeAreaInsets();
   return <View testID={testID} style={{paddingTop: insets.top, zIndex: theme.layers.sticky}}>
     {ambient && <View pointerEvents="none" style={StyleSheet.absoluteFill}>{ambient}</View>}
-    <BarSurface/>
     <View style={{flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: theme.gutter, paddingTop: 22}}>
       <Text accessibilityRole="header" textBreakStrategy="balanced" style={[browseType(theme, 44, 800, -.045, 44), {color: theme.colors.text, flexShrink: 1}]}>{name}</Text>
       {switcher && <View style={{width: 44, height: 44, borderRadius: 22, marginTop: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(theme.colors.text, .12)}}><SwitcherSlot.Provider value="chevron">{switcher}</SwitcherSlot.Provider></View>}
@@ -80,7 +79,6 @@ export function LibraryMediumHeader({name, counts, switcher, menu, selection, am
   const theme = useTheme(), insets = useSafeAreaInsets();
   return <View testID={testID} style={{paddingTop: insets.top, zIndex: theme.layers.sticky}}>
     {ambient && <View pointerEvents="none" style={StyleSheet.absoluteFill}>{ambient}</View>}
-    <BarSurface/>
     <View style={{height: 46, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 28}}>
       <Text accessibilityRole="header" textBreakStrategy="balanced" style={[browseType(theme, 24, 800, -.03), {color: theme.colors.text, flexShrink: 1}]}>{name}</Text>
       {switcher && <View style={{width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(theme.colors.text, .12)}}><SwitcherSlot.Provider value="chevron">{switcher}</SwitcherSlot.Provider></View>}

@@ -78,7 +78,7 @@ const glyphs = {
   jobs: {meaning: "Scheduled tasks", elements: [{type: 'rect', x: 3, y: 4, width: 18, height: 16, rx: 2}, {type: 'path', d: "M3 9h18M8 4v5M16 4v5M7 14h4M7 17h7"}]},
   keyboard: {meaning: "Keyboard shortcuts / text entry", elements: [{type: 'rect', x: 2, y: 6, width: 20, height: 12, rx: 2}, {type: 'path', d: "M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"}]},
   keypad: {meaning: "Enter a code", elements: [{type: 'rect', x: 2, y: 6, width: 20, height: 12, rx: 2}, {type: 'path', d: "M7 12h.01M12 12h.01M17 12h.01"}]},
-  library: {meaning: "Libraries", elements: [{type: 'path', d: "M4 4h4v16H4zM10 4h4v16h-4zM16.5 5l4 .8-3.3 14.7-4-.8z"}]},
+  library: {meaning: "Libraries", elements: [{type: 'path', d: "M4.5 6.5v12.5M9.5 4.5v13M14.5 6v13.5M19.5 5v12.5"}]},
   link: {meaning: "Link", elements: [{type: 'path', d: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"}]},
   list: {meaning: "List layout", elements: [{type: 'path', d: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"}]},
   listPlus: {meaning: "Add to playlist", elements: [{type: 'path', d: "M11 12H3M16 6H3M16 18H3M18 9v6M21 12h-6"}]},
