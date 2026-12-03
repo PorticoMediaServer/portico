@@ -7,11 +7,19 @@ import type {PlaybackMediaPort} from '../../../web/src/platform/playback/web-pla
 export type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 type Reading = Readonly<{state: PlayerState | 'idle'; positionMs: number; durationMs: number; rate: number; volume: number; muted: boolean}>;
 
+export type DesktopMpvOptions = Readonly<{
+  passthrough?: boolean;
+  audioExclusive?: boolean;
+}>;
+
 /** The page's own player plus mpv (src-tauri/src/mpv.rs). Desktop CPUs decode 4K in software;
- * mpv draws HDR and every subtitle kind and picks a file's own tracks. Passthrough waits for a
- * setting, since the app can't tell when sound goes to a receiver. */
-export function withDesktopMpv(document: CapabilityDocument): CapabilityDocument {
-  return withMpvEngine({...document, client: {...document.client, form: 'desktop', app: 'portico-desktop'}}, {softwareMaxHeight: 2160});
+ * mpv draws HDR/Dolby Vision (via gpu-next/libplacebo) and every subtitle kind, picks a file's own
+ * tracks, and supports S/PDIF/HDMI bitstream passthrough & exclusive hi-res output when configured. */
+export function withDesktopMpv(document: CapabilityDocument, options: DesktopMpvOptions = {}): CapabilityDocument {
+  return withMpvEngine(
+    {...document, client: {...document.client, form: 'desktop', app: 'portico-desktop'}},
+    {softwareMaxHeight: 2160, dolbyVisionProfiles: [5, 7, 8], ...(options.passthrough ? {passthrough: true} : {})},
+  );
 }
 
 /**
@@ -34,6 +42,8 @@ export class MpvPlayer implements PlaybackMediaPort {
   private lastPollAt?: number;
   private desiredVolume?: number;
   private desiredMuted?: boolean;
+  private desiredAudioPassthrough?: boolean;
+  private desiredAudioExclusive?: boolean;
   private activeSidecarUrl?: string | null;
   private readonly listeners = new Set<(event: PlayerEvent) => void>();
   private readonly noticeListeners = new Set<(notice: WebPlayerNotice) => void>();
@@ -44,7 +54,11 @@ export class MpvPlayer implements PlaybackMediaPort {
     private readonly invoke: Invoke,
     private readonly resolveUrl: (path: string) => string,
     private readonly currentTitle?: () => string | undefined,
-  ) {}
+    options?: DesktopMpvOptions,
+  ) {
+    if (options?.passthrough !== undefined) this.desiredAudioPassthrough = options.passthrough;
+    if (options?.audioExclusive !== undefined) this.desiredAudioExclusive = options.audioExclusive;
+  }
 
   private emit(event: PlayerEvent) { for (const listener of [...this.listeners]) listener(event); }
   private notice(notice: WebPlayerNotice) { for (const listener of [...this.noticeListeners]) listener(notice); }
@@ -87,6 +101,12 @@ export class MpvPlayer implements PlaybackMediaPort {
       }
       if (this.desiredMuted !== undefined) {
         this.send('mute', this.desiredMuted ? 1 : 0);
+      }
+      if (this.desiredAudioPassthrough !== undefined) {
+        this.send('audio-spdif', this.desiredAudioPassthrough ? 1 : 0);
+      }
+      if (this.desiredAudioExclusive !== undefined) {
+        this.send('audio-exclusive', this.desiredAudioExclusive ? 1 : 0);
       }
       // A reading half a second after the last one answered, never two at once.
       this.following ??= repeat(() => this.poll(), {everyMs: 500, immediate: false, backoff: {baseMs: 500, maxMs: 2000, jitter: 'none'}});
@@ -190,6 +210,14 @@ export class MpvPlayer implements PlaybackMediaPort {
   }
   setFullscreen(fullscreen: boolean): void {
     if (this.loaded) this.send('fullscreen', fullscreen ? 1 : 0);
+  }
+  setAudioPassthrough(enabled: boolean): void {
+    this.desiredAudioPassthrough = enabled;
+    if (this.loaded) this.send('audio-spdif', enabled ? 1 : 0);
+  }
+  setAudioExclusive(enabled: boolean): void {
+    this.desiredAudioExclusive = enabled;
+    if (this.loaded) this.send('audio-exclusive', enabled ? 1 : 0);
   }
   selectSidecarSubtitle(trackId: string | null): void {
     const url = trackId === null ? null : this.source?.subtitles.find(subtitle => subtitle.trackId === trackId)?.url;

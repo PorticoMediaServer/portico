@@ -26,6 +26,15 @@ export type NativeListeningCommandTarget=Readonly<{
  commandRevision:number;
  queue:Readonly<{queueId:string;entryId:string}>|null;
 }>;
+/** Hardware audio output path facts reported by the native playback engine. */
+export type NativeAudioPathFacts=Readonly<{
+ outputSampleRate?:number;
+ requestedSampleRate?:number;
+ outputChannels?:number;
+ sampleRateMatching?:string;
+ sampleRateMatched?:boolean;
+ openedSampleRateKnown?:boolean;
+}>;
 /** What every native listening snapshot says. The player UI, the engine coordinator and the
  * listening policy read only this. */
 export type NativeListeningStatus=Readonly<{
@@ -33,7 +42,7 @@ export type NativeListeningStatus=Readonly<{
  positionSeconds:number; effectiveRate?:number;supportedRates?:readonly number[];rateWaiting?:boolean;rateError?:string; observed:boolean; ready:boolean; seeking:boolean; ended:boolean;
  error:string|null; terminal:boolean; route:string; deadlines:ListeningDeadlines;
  /** Current-song engine facts. Omission is unreported, never evidence an effect ran. */
- rendering?:boolean;eqApplied?:boolean;levelingApplied?:boolean; /** Actual current-song applied leveling gain in dB, only while levelingApplied is true. */ levelingGainDb?:number;timerStopped?:boolean;expiredTimerRevision?:number;policyRevision?:number;
+ rendering?:boolean;eqApplied?:boolean;levelingApplied?:boolean; /** Actual current-song applied leveling gain in dB, only while levelingApplied is true. */ levelingGainDb?:number;audioPath?:NativeAudioPathFacts;timerStopped?:boolean;expiredTimerRevision?:number;policyRevision?:number;
  commandRevision:number; binding:{lease:string;intentId:number;sessionId:string;generation:number;itemId:string}|null;
 }>;
 export function listeningDeadline(value:unknown):value is number|null {

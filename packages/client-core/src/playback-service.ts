@@ -600,11 +600,9 @@ export class PlaybackService {
     this.channelSeekId=undefined;this.channelObservedSeek=undefined;this.channelSubmittedSeek=undefined;
     this.update({channel:reference,phase:'starting',intent:state,itemId:reference.channelId,playbackRun:this.snapshot.playbackRun+1});
     if(!this.channels){this.update({phase:'error',error:'Channel playback is not configured on this client.'});return;}
-    // Release the exact prior VOD before live admission. This is resource
-    // cleanup, not a predicted capacity check or a profile-wide singleton.
-    if(oldVOD){try{await this.persist();await this.tryCleanup(oldVOD);}catch{
-      if(this.snapshot.intentId===intentId)this.update({phase:'error',error:'The previous playback could not be stopped. Retry this channel when the server reconnects.'});return;
-    }}
+    // Leave already enqueued VOD cleanup into the background cleanup journal; do not block
+    // Live TV channel zaps on synchronous VOD teardown or fail the tune if cleanup is slow.
+    if(oldVOD)void this.persist().then(()=>this.tryCleanup(oldVOD)).catch(()=>{});
     if(this.snapshot.intentId!==intentId||!this.snapshot.channel||options.signal?.aborted||options.isCurrent?.()===false)return;
     await this.channels.open(reference,{
       state:value=>{if(this.snapshot.intentId===intentId&&this.snapshot.channel)this.applyChannel(value);},
@@ -1094,11 +1092,12 @@ export class PlaybackService {
   seekApplied(intentId: number, revision: number, observedSeconds: number, state: "playing" | "paused" | "ended"): boolean {
     const pending = this.snapshot.pendingSeek;
     if(this.snapshot.channel){
-      if(intentId!==this.snapshot.intentId||!pending||pending.revision!==revision||!Number.isFinite(observedSeconds)||Math.abs(observedSeconds-pending.positionSeconds)>.5||!this.channelSeekId)return false;
+      if(intentId!==this.snapshot.intentId||!pending||pending.revision!==revision||!Number.isFinite(observedSeconds)||Math.abs(observedSeconds-pending.positionSeconds)>4.0||!this.channelSeekId)return false;
       if(this.channelSubmittedSeek!==this.channelSeekId){const seekId=this.channelSeekId;this.channelSubmittedSeek=seekId;void this.channels?.observe(observedSeconds,seekId).then(ok=>{if(!ok&&this.snapshot.intentId===intentId&&this.channelSubmittedSeek===seekId)this.channelSubmittedSeek=undefined;});}
       return true;
     }
-    if (intentId !== this.snapshot.intentId || !this.snapshot.session || !pending || pending.revision !== revision || !["starting", "ready"].includes(this.snapshot.phase) || !Number.isFinite(observedSeconds) || observedSeconds < 0 || this.snapshot.duration > 0 && observedSeconds > this.snapshot.duration || Math.abs(observedSeconds-pending.positionSeconds) > 0.5 || !["playing", "paused", "ended"].includes(state)) return false;
+    const landingTolerance = this.snapshot.session?.mode !== 'direct' || this.snapshot.session?.converting ? 4.0 : 2.5;
+    if (intentId !== this.snapshot.intentId || !this.snapshot.session || !pending || pending.revision !== revision || !["starting", "ready"].includes(this.snapshot.phase) || !Number.isFinite(observedSeconds) || observedSeconds < 0 || this.snapshot.duration > 0 && observedSeconds > this.snapshot.duration || Math.abs(observedSeconds-pending.positionSeconds) > landingTolerance || !["playing", "paused", "ended"].includes(state)) return false;
     this.clearSeek();
     this.hasObserved = true;
     this.bookmarkProtected = false;

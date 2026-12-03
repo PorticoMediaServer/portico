@@ -10,9 +10,9 @@ export type CapabilityDocumentInput = Readonly<{
   device: Readonly<{television: boolean; pad: boolean; osVersion?: string}>;
 }>;
 
-/** AVPlayer is the only Apple video engine. Its original-file audio is replanned server-side. */
+/** AVPlayer is the only Apple video engine and supports in-player audio selection on direct files and HLS. */
 export function nativeEngineCapabilities(document: CapabilityDocument, facts?: unknown): EngineCapabilities {
-  return {...document.engines.native, subtitleRendering: appleSubtitleRendering(facts), embeddedAudioSwitching: false};
+  return {...document.engines.native, subtitleRendering: appleSubtitleRendering(facts), embeddedAudioSwitching: true};
 }
 
 export function deviceCapabilityDocument(input: CapabilityDocumentInput): CapabilityDocument {

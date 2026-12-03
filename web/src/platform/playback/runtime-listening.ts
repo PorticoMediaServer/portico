@@ -1,7 +1,17 @@
-import {audiobookRates, listeningRates} from '@core/listening.ts';
+import {listeningRates} from '@core/listening.ts';
 import {PlayerChaptersService} from '@core/player-chapters.ts';
 import {LyricsService} from '@core/lyrics.ts';
-import {sameFence, type PlaybackDock, type PlaybackFence, type PlayerSessionChoices} from '../../../../packages/player-core/src/index.ts';
+import {
+  AUDIOBOOK_SPEED_STEPS,
+  SLEEP_TIMER_FADE_MS,
+  SLEEP_TIMER_FADE_STEP_MS,
+  isValidAudiobookSpeed,
+  sameFence,
+  sleepTimerFadeVolume,
+  type PlaybackDock,
+  type PlaybackFence,
+  type PlayerSessionChoices,
+} from '../../../../packages/player-core/src/index.ts';
 import type {RuntimeGroupBinding} from './group-binding.ts';
 import {createWebListeningPort, type WebListeningLifetime, type WebListeningPort} from './listening-port.ts';
 import {admitCommand, createQueueEditOpening, localEditOutput} from './queue-edit-adapter.ts';
@@ -29,6 +39,8 @@ export type ListeningRuntimeHost = Readonly<{
   retainMediaStart(signal?: AbortSignal, isCurrent?: () => boolean): () => void;
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(timer: unknown): void;
+  volume?(): number | undefined;
+  setVolume?(volume: number): void;
   sync(): void;
 }>;
 
@@ -195,39 +207,87 @@ export async function setSleepTimer(host: ListeningRuntimeHost, fence: PlaybackF
   if (stack.queue.listening.getSnapshot().timer) stack.queue.listening.clearTimer();
   if (!minutes) { host.sync(); return; }
   const token = {}, run = host.playbackRun();
+  const nowFn = host.env().timers?.now ?? Date.now;
+  const totalMs = minutes * 60_000;
+  const endsAt = nowFn() + totalMs;
   const timer = host.setTimer(() => {
     // Only the record that armed this callback may act; a successor timer owns the stack now.
     if (stack.sleepTimer?.token !== token) return;
-    clearSleepTimer(host, stack);
+    const preFadeVolume = stack.sleepTimer.preFadeVolume;
+    // Clear the timer record first without restoring volume before pause so audio never spikes back up.
+    const fadeTimer = stack.sleepTimer.fadeTimer;
+    stack.sleepTimer = undefined;
+    if (fadeTimer !== undefined) host.clearTimer(fadeTimer);
     // Whatever this run is playing now is paused: the track it was set on may be long gone.
-    if (!host.current(stack) || host.playbackRun() !== run) { host.sync(); return; }
+    if (!host.current(stack) || host.playbackRun() !== run) {
+      if (preFadeVolume !== undefined) host.setVolume?.(preFadeVolume);
+      host.sync();
+      return;
+    }
     const now = host.snapshot()?.fence;
-    if (now && host.group()?.matches(now)) { host.sync(); return; }
+    if (now && host.group()?.matches(now)) {
+      if (preFadeVolume !== undefined) host.setVolume?.(preFadeVolume);
+      host.sync();
+      return;
+    }
     try { stack.service.pause(); } catch { /* a retired session has nothing to pause */ }
+    if (preFadeVolume !== undefined) host.setVolume?.(preFadeVolume);
     host.sync();
-  }, minutes * 60_000);
-  stack.sleepTimer = Object.freeze({minutes, endsAt: (host.env().timers?.now ?? Date.now)() + minutes * 60_000, timer, run, token});
+  }, totalMs);
+  const record: NonNullable<Stack['sleepTimer']> = {minutes, endsAt, timer, run, token};
+  // Gentle 10-second volume fade-out before the sleep timer pauses playback (chained timers, no setInterval).
+  if (host.volume && host.setVolume && totalMs > SLEEP_TIMER_FADE_MS) {
+    const stepFade = () => {
+      if (stack.sleepTimer?.token !== token) return;
+      if (!host.current(stack) || host.playbackRun() !== run) {
+        clearSleepTimer(host, stack);
+        return;
+      }
+      const nowFence = host.snapshot()?.fence;
+      if (nowFence && host.group()?.matches(nowFence)) return;
+      const remainingMs = endsAt - nowFn();
+      if (remainingMs <= 0) return;
+      if (record.preFadeVolume === undefined) {
+        const currentVolume = host.volume?.();
+        if (currentVolume === undefined || !Number.isFinite(currentVolume) || currentVolume <= 0) return;
+        record.preFadeVolume = currentVolume;
+      }
+      host.setVolume?.(sleepTimerFadeVolume(record.preFadeVolume, remainingMs, SLEEP_TIMER_FADE_MS));
+      if (remainingMs > SLEEP_TIMER_FADE_STEP_MS) {
+        record.fadeTimer = host.setTimer(stepFade, Math.min(SLEEP_TIMER_FADE_STEP_MS, remainingMs));
+      }
+    };
+    record.fadeTimer = host.setTimer(stepFade, totalMs - SLEEP_TIMER_FADE_MS);
+  }
+  stack.sleepTimer = record;
   host.sync();
 }
 
-export function clearSleepTimer(host: Pick<ListeningRuntimeHost, 'clearTimer'>, stack: Stack): void {
+export function clearSleepTimer(host: Pick<ListeningRuntimeHost, 'clearTimer' | 'setVolume'>, stack: Stack): void {
   const timer = stack.sleepTimer;
   if (!timer) return;
   stack.sleepTimer = undefined;
   host.clearTimer(timer.timer);
+  if (timer.fadeTimer !== undefined) host.clearTimer(timer.fadeTimer);
+  if (timer.preFadeVolume !== undefined) host.setVolume?.(timer.preFadeVolume);
 }
 
 /** Drawn temporary choices for this actual subject; music and live have no speed picker. */
 export function speedChoices(host: ListeningRuntimeHost, fence: PlaybackFence): readonly number[] {
   const stack = host.require(fence);
   if (host.group()?.matches(fence)) return Object.freeze([]);
-  return Object.freeze([...(fence.kind === 'channel' || stack.subject?.kind === 'music' ? [] : stack.subject?.kind === 'audiobook' ? audiobookRates : stack.subject?.kind === 'video' ? listeningRates : [])]);
+  return Object.freeze([...(fence.kind === 'channel' || stack.subject?.kind === 'music' ? [] : stack.subject?.kind === 'audiobook' ? AUDIOBOOK_SPEED_STEPS : stack.subject?.kind === 'video' ? listeningRates : [])]);
 }
 
 export function setSpeed(host: ListeningRuntimeHost, fence: PlaybackFence, speed: number): void {
   const stack = host.require(fence);
   const fixed = stack.subject?.kind === 'music' || fence.kind === 'channel';
-  if (!Number.isFinite(speed) || (fixed ? speed !== 1 : !speedChoices(host, fence).includes(speed))) problem('playback_speed_unavailable');
+  const allowed = fixed
+    ? speed === 1
+    : stack.subject?.kind === 'audiobook'
+      ? !host.group()?.matches(fence) && isValidAudiobookSpeed(speed)
+      : speedChoices(host, fence).includes(speed);
+  if (!Number.isFinite(speed) || !allowed) problem('playback_speed_unavailable');
   host.choices().set('speed', fence.playback, speed); stack.service.setPlaybackRate(speed); stack.web.setRate(speed); host.sync();
 }
 

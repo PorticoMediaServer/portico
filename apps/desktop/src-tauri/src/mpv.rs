@@ -13,7 +13,132 @@ use std::time::{Duration, Instant};
 #[cfg(unix)]
 type Pipe = std::os::unix::net::UnixStream;
 #[cfg(windows)]
-type Pipe = std::fs::File;
+mod win_pipe {
+    use std::io::{self, Read, Write};
+    use std::os::windows::io::AsRawHandle;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{Duration, Instant};
+
+    const PIPE_NOWAIT: u32 = 0x0000_0001;
+    const ERROR_BROKEN_PIPE: i32 = 109;
+    const ERROR_PIPE_BUSY: i32 = 231;
+    const ERROR_NO_DATA: i32 = 232;
+
+    unsafe extern "system" {
+        fn PeekNamedPipe(
+            h_named_pipe: *mut core::ffi::c_void,
+            lp_buffer: *mut core::ffi::c_void,
+            n_buffer_size: u32,
+            lp_bytes_read: *mut u32,
+            lp_total_bytes_avail: *mut u32,
+            lp_bytes_left_this_message: *mut u32,
+        ) -> i32;
+        fn SetNamedPipeHandleState(
+            h_named_pipe: *mut core::ffi::c_void,
+            lp_mode: *const u32,
+            lp_max_collection_count: *const u32,
+            lp_collect_data_timeout: *const u32,
+        ) -> i32;
+    }
+
+    pub struct WindowsPipe {
+        file: std::fs::File,
+        timeout_ms: AtomicU64,
+    }
+
+    impl WindowsPipe {
+        pub fn new(file: std::fs::File, timeout: Duration) -> io::Result<Self> {
+            let mode = PIPE_NOWAIT;
+            // Best-effort non-blocking mode so writes cannot block forever if mpv hangs.
+            unsafe {
+                let _ = SetNamedPipeHandleState(file.as_raw_handle(), &mode, core::ptr::null(), core::ptr::null());
+            }
+            Ok(Self {
+                file,
+                timeout_ms: AtomicU64::new(timeout.as_millis().min(u64::MAX as u128) as u64),
+            })
+        }
+
+        pub fn set_timeout(&self, timeout: Duration) {
+            self.timeout_ms.store(timeout.as_millis().min(u64::MAX as u128) as u64, Ordering::Relaxed);
+        }
+
+        pub fn try_clone(&self) -> io::Result<Self> {
+            Ok(Self {
+                file: self.file.try_clone()?,
+                timeout_ms: AtomicU64::new(self.timeout_ms.load(Ordering::Relaxed)),
+            })
+        }
+
+        fn deadline(&self) -> Instant {
+            Instant::now() + Duration::from_millis(self.timeout_ms.load(Ordering::Relaxed).max(1))
+        }
+    }
+
+    impl Read for WindowsPipe {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if buf.is_empty() {
+                return Ok(0);
+            }
+            let deadline = self.deadline();
+            loop {
+                let mut avail: u32 = 0;
+                let ok = unsafe {
+                    PeekNamedPipe(
+                        self.file.as_raw_handle(),
+                        core::ptr::null_mut(),
+                        0,
+                        core::ptr::null_mut(),
+                        &mut avail,
+                        core::ptr::null_mut(),
+                    )
+                };
+                if ok == 0 {
+                    let err = io::Error::last_os_error();
+                    if err.raw_os_error() == Some(ERROR_BROKEN_PIPE) {
+                        return Ok(0);
+                    }
+                    return Err(err);
+                }
+                if avail > 0 {
+                    let limit = buf.len().min(avail as usize);
+                    return self.file.read(&mut buf[..limit]);
+                }
+                if Instant::now() >= deadline {
+                    return Err(io::Error::new(io::ErrorKind::TimedOut, "mpv pipe read timed out"));
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
+    impl Write for WindowsPipe {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            let deadline = self.deadline();
+            loop {
+                match self.file.write(buf) {
+                    Ok(n) => return Ok(n),
+                    Err(err)
+                        if err.kind() == io::ErrorKind::WouldBlock
+                            || matches!(err.raw_os_error(), Some(ERROR_PIPE_BUSY | ERROR_NO_DATA)) =>
+                    {
+                        if Instant::now() >= deadline {
+                            return Err(io::Error::new(io::ErrorKind::TimedOut, "mpv pipe write timed out"));
+                        }
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(err) => return Err(err),
+                }
+            }
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.file.flush()
+        }
+    }
+}
+#[cfg(windows)]
+type Pipe = win_pipe::WindowsPipe;
 
 /// Bound every IPC call so a hung mpv process can never deadlock the mutex.
 const IPC_TIMEOUT: Duration = Duration::from_secs(3);
@@ -165,7 +290,10 @@ fn connect(address: &str) -> std::io::Result<(Pipe, Pipe)> {
         stream
     };
     #[cfg(windows)]
-    let pipe = std::fs::OpenOptions::new().read(true).write(true).open(address)?;
+    let pipe = win_pipe::WindowsPipe::new(
+        std::fs::OpenOptions::new().read(true).write(true).open(address)?,
+        IPC_TIMEOUT,
+    )?;
     Ok((pipe.try_clone()?, pipe))
 }
 
@@ -176,7 +304,10 @@ fn set_pipe_timeouts(running: &Running, timeout: Duration) {
 }
 
 #[cfg(windows)]
-fn set_pipe_timeouts(_running: &Running, _timeout: Duration) {}
+fn set_pipe_timeouts(running: &Running, timeout: Duration) {
+    running.writer.set_timeout(timeout);
+    running.reader.get_ref().set_timeout(timeout);
+}
 
 /// Finds an already-loaded external subtitle track matching `path_or_url` so toggling sidecars
 /// never creates duplicate entries in mpv's track list.
@@ -190,32 +321,56 @@ fn existing_external_subtitle(list: &Value, path_or_url: &str) -> Option<i64> {
     })
 }
 
+/// Batch all state property reads into a single pipelined IPC write/drain instead of 9 serial RTTs.
 fn read_state(running: &mut Running) -> Reading {
-    let read = |running: &mut Running, name: &str| Mpv::request(running, json!(["get_property", name])).ok();
-    let flag = |value: Option<Value>| value.and_then(|v| v.as_bool()).unwrap_or(false);
-    let number = |value: Option<Value>| value.and_then(|v| v.as_f64());
-    let idle = flag(read(running, "idle-active"));
-    let position = number(read(running, "time-pos"));
+    const PROPS: [&str; 9] = [
+        "idle-active",
+        "time-pos",
+        "eof-reached",
+        "paused-for-cache",
+        "pause",
+        "duration",
+        "speed",
+        "volume",
+        "mute",
+    ];
+    let commands: Vec<Value> = PROPS.iter().map(|name| json!(["get_property", name])).collect();
+    let values = Mpv::request_batch(running, &commands, IPC_TIMEOUT).unwrap_or_else(|_| vec![None; PROPS.len()]);
+    let flag = |idx: usize| values.get(idx).and_then(|v| v.as_ref()).and_then(Value::as_bool).unwrap_or(false);
+    let number = |idx: usize| values.get(idx).and_then(|v| v.as_ref()).and_then(Value::as_f64);
+    let idle = flag(0);
+    let position = number(1);
     Reading {
         state: if idle {
             "idle"
-        } else if flag(read(running, "eof-reached")) {
+        } else if flag(2) {
             "ended"
         } else if position.is_none() {
             "loading"
-        } else if flag(read(running, "paused-for-cache")) {
+        } else if flag(3) {
             "buffering"
-        } else if flag(read(running, "pause")) {
+        } else if flag(4) {
             "paused"
         } else {
             "playing"
         },
         position_ms: position.unwrap_or(0.0) * 1000.0,
-        duration_ms: number(read(running, "duration")).unwrap_or(0.0) * 1000.0,
-        rate: number(read(running, "speed")).unwrap_or(1.0),
-        volume: number(read(running, "volume")).unwrap_or(100.0),
-        muted: flag(read(running, "mute")),
+        duration_ms: number(5).unwrap_or(0.0) * 1000.0,
+        rate: number(6).unwrap_or(1.0),
+        volume: number(7).unwrap_or(100.0),
+        muted: flag(8),
     }
+}
+
+/// Validates an optional S/PDIF/HDMI bitstream passthrough codec list.
+fn sanitize_spdif_codecs(raw: &str) -> Option<String> {
+    const ALLOWED: &[&str] = &["ac3", "eac3", "dts", "dts-hd", "truehd"];
+    let codecs: Vec<String> = raw
+        .split(',')
+        .map(|token| token.trim().to_ascii_lowercase())
+        .filter(|token| ALLOWED.contains(&token.as_str()))
+        .collect();
+    if codecs.is_empty() { None } else { Some(codecs.join(",")) }
 }
 
 impl Mpv {
@@ -244,6 +399,17 @@ impl Mpv {
         .into_iter()
         .map(str::to_owned)
         .collect();
+        if let Ok(spdif) = std::env::var("PORTICO_MPV_AUDIO_SPDIF") {
+            if let Some(clean) = sanitize_spdif_codecs(&spdif) {
+                args.push(format!("--audio-spdif={clean}"));
+            }
+        }
+        if std::env::var("PORTICO_MPV_AUDIO_EXCLUSIVE")
+            .ok()
+            .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+        {
+            args.push("--audio-exclusive=yes".to_owned());
+        }
         args.extend(extra.iter().map(|s| (*s).to_owned()));
         args.push(format!("--input-ipc-server={address}"));
         args
@@ -301,6 +467,51 @@ impl Mpv {
     /// One command and its answer with bounded timeout. Unsolicited events mpv sends meanwhile are skipped.
     fn request(running: &mut Running, command: Value) -> Result<Value, String> {
         Self::request_with_timeout(running, command, IPC_TIMEOUT)
+    }
+
+    fn request_batch(running: &mut Running, commands: &[Value], timeout: Duration) -> Result<Vec<Option<Value>>, String> {
+        if commands.is_empty() {
+            return Ok(Vec::new());
+        }
+        set_pipe_timeouts(running, timeout);
+        let base_id = running.next + 1;
+        let mut payload = String::new();
+        for cmd in commands {
+            running.next += 1;
+            payload.push_str(&json!({"command": cmd, "request_id": running.next}).to_string());
+            payload.push('\n');
+        }
+        running.writer.write_all(payload.as_bytes()).map_err(|_| "mpv_closed")?;
+        let deadline = Instant::now() + timeout;
+        let mut answers: Vec<Option<Value>> = vec![None; commands.len()];
+        let mut seen = vec![false; commands.len()];
+        let mut remaining = commands.len();
+        let mut line = String::new();
+        while remaining > 0 {
+            if Instant::now() >= deadline {
+                return Err("mpv_closed".into());
+            }
+            line.clear();
+            match running.reader.read_line(&mut line) {
+                Ok(0) => return Err("mpv_closed".into()),
+                Ok(_) => {}
+                Err(_) => return Err("mpv_closed".into()),
+            }
+            let Ok(value) = serde_json::from_str::<Value>(&line) else { continue };
+            let Some(req_id) = value.get("request_id").and_then(Value::as_u64) else { continue };
+            if req_id < base_id || req_id >= base_id + commands.len() as u64 {
+                continue;
+            }
+            let idx = (req_id - base_id) as usize;
+            if !seen[idx] {
+                seen[idx] = true;
+                remaining -= 1;
+                if value.get("error").and_then(Value::as_str) == Some("success") {
+                    answers[idx] = Some(value.get("data").cloned().unwrap_or(Value::Null));
+                }
+            }
+        }
+        Ok(answers)
     }
 
     fn request_with_timeout(running: &mut Running, command: Value, timeout: Duration) -> Result<Value, String> {
@@ -487,7 +698,7 @@ impl Mpv {
         }
     }
 
-    /// play, pause, seek (milliseconds), rate, volume (0 to 100), mute, fullscreen, stop.
+    /// play, pause, seek (milliseconds), rate, volume (0 to 100), mute, fullscreen, audio-spdif, audio-exclusive, stop.
     pub fn command(&self, action: &str, value: f64) -> Result<(), String> {
         let command = match action {
             "play" => json!(["set_property", "pause", false]),
@@ -497,6 +708,8 @@ impl Mpv {
             "volume" => json!(["set_property", "volume", value.clamp(0.0, 100.0)]),
             "mute" => json!(["set_property", "mute", value != 0.0]),
             "fullscreen" => json!(["set_property", "fullscreen", value != 0.0]),
+            "audio-spdif" => json!(["set_property", "audio-spdif", if value != 0.0 { "ac3,eac3,dts,dts-hd,truehd" } else { "" }]),
+            "audio-exclusive" => json!(["set_property", "audio-exclusive", value != 0.0]),
             "stop" => json!(["stop"]),
             _ => return Err("invalid_command".into()),
         };
@@ -704,6 +917,18 @@ mod tests {
         assert_eq!(driver(&command(&dir.join("mpv"))), Some(dir.join("lib").join("MoltenVK_icd.json")));
         assert_eq!(driver(&command(std::path::Path::new("mpv"))), None, "mpv on the PATH brings its own setup");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn sanitize_spdif_codecs_accepts_known_bitstreams_and_rejects_injection() {
+        assert_eq!(
+            sanitize_spdif_codecs("ac3,eac3,dts,dts-hd,truehd"),
+            Some("ac3,eac3,dts,dts-hd,truehd".to_string())
+        );
+        assert_eq!(sanitize_spdif_codecs("  AC3 , TrueHD "), Some("ac3,truehd".to_string()));
+        assert_eq!(sanitize_spdif_codecs(""), None);
+        assert_eq!(sanitize_spdif_codecs("ac3;rm -rf /"), None);
+        assert_eq!(sanitize_spdif_codecs("unknown_codec"), None);
     }
 
     #[test]

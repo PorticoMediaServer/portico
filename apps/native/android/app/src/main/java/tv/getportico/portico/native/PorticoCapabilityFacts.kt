@@ -73,16 +73,17 @@ internal object PorticoCapabilityAudio {
     return PorticoEffectiveOutput(route, channels.coerceIn(2, 16), device?.encodings ?: emptyList())
   }
 
-  // DTS:X is a separate object-audio claim, made only for an explicitly reported UHD encoding.
+  // TrueHD over HDMI carries Atmos MAT/MLP bitstreams transparently (Android has no separate
+  // TrueHD Atmos encoding constant). DTS-HD MA carries DTS:X object audio over HDMI passthrough.
   val bitstreams = mapOf(
       AudioFormat.ENCODING_AC3 to PorticoBitstream("ac3", 6),
       AudioFormat.ENCODING_E_AC3 to PorticoBitstream("eac3", 8),
       AudioFormat.ENCODING_E_AC3_JOC to PorticoBitstream("eac3", 8, objectAudio = listOf("atmos")),
-      AudioFormat.ENCODING_DOLBY_TRUEHD to PorticoBitstream("truehd", 8),
+      AudioFormat.ENCODING_DOLBY_TRUEHD to PorticoBitstream("truehd", 8, variants = listOf("truehd", "truehd_atmos"), objectAudio = listOf("atmos")),
       AudioFormat.ENCODING_DTS to PorticoBitstream("dts", 6, variants = listOf("dts_core")),
       AudioFormat.ENCODING_DTS_HD to PorticoBitstream("dts", 8, variants = listOf("dts_core", "dts_hd_hra", "dts_hd_ma")),
-      // An MA-only report (API 34 constant) still carries the core and MA, never HRA by implication.
-      AudioFormat.ENCODING_DTS_HD_MA to PorticoBitstream("dts", 8, variants = listOf("dts_core", "dts_hd_ma")),
+      // API 34 ENCODING_DTS_HD_MA carries core, MA, and DTS:X object audio over HDMI.
+      AudioFormat.ENCODING_DTS_HD_MA to PorticoBitstream("dts", 8, variants = listOf("dts_core", "dts_hd_ma", "dtsx"), objectAudio = listOf("dtsx")),
       AudioFormat.ENCODING_DTS_UHD_P1 to PorticoBitstream("dts", 8, variants = listOf("dtsx"), objectAudio = listOf("dtsx")),
       AudioFormat.ENCODING_DTS_UHD_P2 to PorticoBitstream("dts", 8, variants = listOf("dtsx"), objectAudio = listOf("dtsx")))
 

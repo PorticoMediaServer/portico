@@ -36,10 +36,19 @@ export function nativeMusicSignal(snapshot: Pick<NativePlaybackRuntimeSnapshot, 
     ...(atmosLost ? {atmosLost: true} : {}),
     ...(serverGain !== undefined ? {loudnessAppliedDb: serverGain} : {}),
   }) : undefined;
-  // The output route is an engine observation, never a setting: an unreported rate is left out.
+  // The output route is an engine observation, never a setting: read real iOS/Android hardware
+  // output sample rate snapshots from the active listening engine first, falling back to session facts.
   const observed = snapshot.session?.observedPlayback?.audio;
+  const nativePath = listening?.audioPath;
   const platform: MusicOutputFacts['platform'] = Platform.OS === 'ios' ? 'apple' : Platform.OS === 'android' ? 'android' : 'other';
-  const sampleRate = observed?.sampleRate && Number.isFinite(observed.sampleRate) ? observed.sampleRate : undefined;
+  const nativeSampleRate = nativePath?.outputSampleRate && Number.isFinite(nativePath.outputSampleRate) && nativePath.outputSampleRate > 0 && nativePath.openedSampleRateKnown !== false
+    ? Math.round(nativePath.outputSampleRate) : undefined;
+  const observedSampleRate = observed?.sampleRate && Number.isFinite(observed.sampleRate) && observed.sampleRate > 0
+    ? Math.round(observed.sampleRate) : undefined;
+  const sampleRate = nativeSampleRate ?? observedSampleRate;
+  const sampleRateMatched = platform === 'apple'
+    ? (nativePath?.sampleRateMatched === true || (sampleRate !== undefined && source.sampleRate === sampleRate))
+    : (nativePath?.sampleRateMatched === true && nativePath.openedSampleRateKnown === true && sampleRate !== undefined && source.sampleRate === sampleRate);
   // The output step names this device the way the mock-ups do: "This iPhone", "This Apple TV", "This phone".
   const device: MusicOutputFacts['device'] = Platform.OS === 'ios' ? (Platform.isTV ? 'appleTv' : Platform.isPad ? 'ipad' : 'iphone') : Platform.isTV ? 'tv' : isTablet ? 'tablet' : 'phone';
   const output: MusicOutputFacts = Object.freeze({
@@ -48,9 +57,8 @@ export function nativeMusicSignal(snapshot: Pick<NativePlaybackRuntimeSnapshot, 
     ...(sampleRate ? {sampleRate} : {}),
     ...(observed?.bitDepth ? {bitDepth: observed.bitDepth} : {}),
     ...(observed?.layout ? {decodedLayout: observed.layout} : {}),
-    // Apple never claims bit-perfect; it says the rate is matched, and only when the engine
-    // reported an output rate equal to the file's own.
-    ...(platform === 'apple' && sampleRate && source.sampleRate === sampleRate ? {sampleRateMatched: true} : {}),
+    // Never fabricate bit-perfect; report matched only from real hardware/engine sample-rate observations.
+    ...(sampleRateMatched ? {sampleRateMatched: true} : {}),
   });
   return Object.freeze({
     source, ...(server ? {server} : {}), output,

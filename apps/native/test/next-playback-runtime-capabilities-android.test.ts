@@ -108,8 +108,9 @@ const box = {television: true, pad: false, family: 'androidtv', osVersion: '14'}
 test('the Android platform player declares only the subtitles it draws: plain text', () => {
   const d = deviceCapabilityDocument({setting: 'automatic', native: boxFacts as never, mpv: stick, mpvAvailable: true, appVersion: '0.1.0', device: box});
   assert.deepEqual([...d.engines.native.subtitleRendering!], ['text']);
-  assert.equal(d.engines.native.embeddedAudioSwitching, false);
+  assert.equal(d.engines.native.embeddedAudioSwitching, true);
   assert.deepEqual([...d.engines.mpv!.subtitleRendering!], ['text', 'ass', 'pgs', 'vobsub', 'dvb']);
+  assert.ok(d.engines.mpv!.audioPassthrough!.some(a => a.codec === 'dts'), 'Android mpv forwards receiver passthrough capabilities');
   assert.ok(JSON.stringify(d).length < 64 * 1024);
 });
 

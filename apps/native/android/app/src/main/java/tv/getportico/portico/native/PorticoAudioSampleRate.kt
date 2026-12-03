@@ -114,14 +114,18 @@ object PorticoAudioSampleRate {
   }
 
   /** Observed facts for the bridge and the signal path, in the native contract's own names.
-   * `openedSampleRate` is 0 and `openedSampleRateKnown` false: nothing here is bound to one owner,
-   * item, mode and route yet, so no open is reported and `modeImplemented` stays false. */
-  fun facts(context: Context, mode: String, sourceRate: Int, routed: AudioDeviceInfo?, openedSampleRate: Int): Map<String, Any> {
-    val opened = openedSampleRate
-    val route = routeFacts(context, routed)
+   * When [openedSampleRate] is 0 (no active opened track is bound), `openedSampleRateKnown` and
+   * `sampleRateMatched` remain false so no rate match is ever fabricated. */
+  fun facts(context: Context, mode: String, sourceRate: Int, routed: AudioDeviceInfo?, openedSampleRate: Int): Map<String, Any> =
+      facts(mode, sourceRate, routeFacts(context, routed), openedSampleRate)
+
+  fun facts(mode: String, sourceRate: Int, route: RouteFacts, openedSampleRate: Int): Map<String, Any> {
+    val parsed = parse(mode)
+    val opened = openedSampleRate.coerceAtLeast(0)
+    val decision = decide(parsed, sourceRate, route)
     return mapOf(
-        "sampleRateMatching" to parse(mode),
-        "requestedSampleRate" to sourceRate,
+        "sampleRateMatching" to parsed,
+        "requestedSampleRate" to (if (decision.requestedSampleRate > 0) decision.requestedSampleRate else sourceRate),
         "outputSampleRate" to opened,
         "routeDeviceId" to route.deviceId,
         "routeDeviceType" to route.deviceType,
@@ -131,7 +135,7 @@ object PorticoAudioSampleRate {
         "routeRatesArbitrary" to route.ratesArbitrary,
         "preferredSampleRate" to route.preferredSampleRate,
         "openedSampleRateKnown" to (opened > 0),
-        "modeImplemented" to false,
+        "modeImplemented" to (opened > 0 && decision.canOpen),
         "sampleRateMatched" to (sourceRate > 0 && opened > 0 && sourceRate == opened),
     )
   }

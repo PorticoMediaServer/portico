@@ -29,7 +29,7 @@ import {PlayerOffersService, type PlayerOffersData} from '@core/player-offers.ts
 import type {SubtitlePreferences} from '@core/preference-effects.ts';
 import type {Session} from '@core/playback-v1/types.ts';
 import type {SubtitleLines} from '@core/subtitle-originals.ts';
-import {PlaybackDock, PlaybackPolicy, PlayerSessionChoices, playbackFence, queueScope, sameFence, type DockPlayback, type DockTransition, type PlaybackFence, type PolicyView, type QueuePlaybackFence, type ChannelPlaybackFence} from '../../../../packages/player-core/src/index.ts';
+import {PlaybackDock, PlaybackPolicy, PlayerSessionChoices, playbackFence, progressiveSmartRewindSeconds, queueScope, sameFence, type DockPlayback, type DockTransition, type PlaybackFence, type PolicyView, type QueuePlaybackFence, type ChannelPlaybackFence} from '../../../../packages/player-core/src/index.ts';
 import {takePendingTrackChoice} from '@core/pending-track-choice.ts';
 import {WebPlayback} from './web-playback.ts';
 import {DecodeAudioRender} from './DecodeAudioRender.ts';
@@ -445,7 +445,8 @@ export class WebShellPlaybackRuntime {
   }
   private retire(stack: Stack): void {
     if (stack.retired) return;
-    clearSleepTimerImpl({clearTimer: timer => this.clearTimer(timer)}, stack);
+    clearSleepTimerImpl({clearTimer: timer => this.clearTimer(timer), setVolume: volume => this.applyRuntimeVolume(volume)}, stack);
+    stack.audiobookPausedAt = undefined;
     clearDrawnSubtitlesImpl(subtitleHostOf(this), stack);
     clearRecordedSidecar(stack, 'text');
     this.mediaSession?.clear();
@@ -860,7 +861,9 @@ export class WebShellPlaybackRuntime {
         const savedSpeed = stack.subject.kind === 'music' || stack.subject.kind === 'channel' ? 1 : stack.subject.kind === 'audiobook' ? this.source.settings.audiobookSpeed() : this.source.settings.videoSpeed();
         const speed = this.group?.matches(fence) ? this.groupRate : this.choices.get('speed', fence.playback, savedSpeed);
         stack.service.setPlaybackRate(speed); stack.web.setRate(speed);
-        const timing = {positionSeconds: playback.pendingSeek?.positionSeconds ?? playback.positionSeconds, playing: playback.intent === 'playing' && playback.phase !== 'ended' && playback.phase !== 'error', expanded: stack.expanded};
+        const rawTimingPosition = playback.pendingSeek?.positionSeconds ?? playback.positionSeconds;
+        const clampedTimingPosition = Number.isFinite(rawTimingPosition) ? Math.max(0, Math.min(rawTimingPosition, 1e9)) : 0;
+        const timing = {positionSeconds: clampedTimingPosition, playing: playback.intent === 'playing' && playback.phase !== 'ended' && playback.phase !== 'error', expanded: stack.expanded};
         // v1 is not the strict player-core QueueSnapshot protocol. Keep its genuine queue
         // receipt/window separately; never rename occurrence IDs to pass that parser.
         let local: DockPlayback;
@@ -892,7 +895,10 @@ export class WebShellPlaybackRuntime {
         const inGroup = !!this.group?.matches(fence);
         const modes: Record<string, SkipMode> = {...savedModes};
         if (inGroup) for (const kind of Object.keys(modes)) if (modes[kind] === 'auto') modes[kind] = 'ask';
-        const result = fence.kind === 'queue' ? this.policy.update({fence, nowMs: (this.env.timers?.now ?? Date.now)(), positionSeconds: Math.min(playback.duration || Infinity, playback.positionSeconds), durationSeconds: playback.duration, rate: speed, playing: local.playing, expanded: stack.expanded, ended: !!completion && !inGroup, kind: stack.subject.kind === 'video' ? stack.subject.item.kind : stack.subject.kind, modes, postPlay: inGroup ? null : queue?.postPlay ?? null, ...(playback.phase === 'error' ? {attention: playback.ended?.reason === 'terminated' ? 'owner-stopped' as const : 'playback-error' as const} : {})}) : null;
+        const policyDuration = Number.isFinite(playback.duration) && playback.duration >= 0 ? Math.min(playback.duration, 1e9) : 0;
+        const rawPolicyPosition = Number.isFinite(playback.positionSeconds) ? playback.positionSeconds : 0;
+        const policyPosition = policyDuration > 0 ? Math.max(0, Math.min(rawPolicyPosition, policyDuration)) : Math.max(0, Math.min(rawPolicyPosition, 1e9));
+        const result = fence.kind === 'queue' ? this.policy.update({fence, nowMs: (this.env.timers?.now ?? Date.now)(), positionSeconds: policyPosition, durationSeconds: policyDuration, rate: speed, playing: local.playing, expanded: stack.expanded, ended: !!completion && !inGroup, kind: stack.subject.kind === 'video' ? stack.subject.item.kind : stack.subject.kind, modes, postPlay: inGroup ? null : queue?.postPlay ?? null, ...(playback.phase === 'error' ? {attention: playback.ended?.reason === 'terminated' ? 'owner-stopped' as const : 'playback-error' as const} : {})}) : null;
         this.policyView = result?.view ?? null;
         for (const command of result?.commands ?? []) {
           if (command.kind === 'expand') { stack.expanded = true; this.dock.expand(fence); }
@@ -1110,17 +1116,63 @@ export class WebShellPlaybackRuntime {
     });
   }
 
+  private readRuntimeVolume(): number | undefined {
+    const externalAudio = this.stack.web.slot.usesExternalVolume ? this.stack.web.slot.observe() : undefined;
+    if (externalAudio?.volume !== undefined) return externalAudio.volume;
+    return this.video?.volume;
+  }
+
+  private applyRuntimeVolume(volume: number): void {
+    if (!Number.isFinite(volume)) return;
+    const clamped = Math.min(1, Math.max(0, volume));
+    if (this.video) this.video.volume = clamped;
+    this.stack.web.setVolume(clamped);
+  }
+
   async pause(fence: PlaybackFence): Promise<void> {
     const stack = this.offered(fence, 'pause');
+    if (stack.subject?.kind === 'audiobook' && !this.group?.matches(fence)) {
+      stack.audiobookPausedAt = Object.freeze({
+        run: this.playbackRun(),
+        sessionId: fence.kind === 'queue' ? fence.sessionId : undefined,
+        at: (this.env.timers?.now ?? Date.now)(),
+      });
+    }
     if (fence.kind === 'local') stack.local!.controller.pause(fence);
     else if (!await groupTransportImpl(togetherHostOf(this), 'pause', fence)) stack.service.pause();
   }
   async resume(fence: PlaybackFence): Promise<void> {
     const stack = this.offered(fence, 'play');
+    const paused = stack.audiobookPausedAt;
+    stack.audiobookPausedAt = undefined;
     const finishRetention = this.retainMediaStart(stack.life.signal, () => this.current(stack));
     try {
-      if (fence.kind === 'local') stack.local!.controller.resume(fence);
-      else if (!await groupTransportImpl(togetherHostOf(this), 'play', fence)) stack.service.resume();
+      const inGroup = fence.kind !== 'local' && await groupTransportImpl(togetherHostOf(this), 'play', fence);
+      if (!inGroup) {
+        if (paused && stack.subject?.kind === 'audiobook' && paused.run === this.playbackRun()
+          && (fence.kind !== 'queue' || paused.sessionId === fence.sessionId)) {
+          const prefs = this.source.settings.audiobookPreferences?.();
+          const maxRewindSeconds = prefs ? prefs.resumeRewindMs / 1000 : 30;
+          const rewindSeconds = progressiveSmartRewindSeconds((this.env.timers?.now ?? Date.now)() - paused.at, maxRewindSeconds);
+          if (rewindSeconds > 0) {
+            if (fence.kind === 'local') {
+              const currentMs = stack.local!.controller.getSnapshot().observation?.positionMs;
+              if (currentMs !== undefined && currentMs > 0) {
+                const target = Math.max(0, currentMs / 1000 - rewindSeconds);
+                if (target < currentMs / 1000) stack.local!.controller.seek(fence, target);
+              }
+            } else {
+              const playback = stack.service.getSnapshot();
+              if (!playback.pendingSeek && !playback.failedSeek && playback.positionSeconds > 0) {
+                const target = Math.max(0, playback.positionSeconds - rewindSeconds);
+                if (target < playback.positionSeconds) stack.service.seek(target);
+              }
+            }
+          }
+        }
+        if (fence.kind === 'local') stack.local!.controller.resume(fence);
+        else stack.service.resume();
+      }
     } finally {finishRetention();}
   }
   /** Explicit UI recovery only; the existing service retains position and intent. */
@@ -1141,6 +1193,7 @@ export class WebShellPlaybackRuntime {
   goLive(fence: PlaybackFence): void { goLiveImpl(liveHostOf(this), fence); }
   async seek(fence: PlaybackFence, seconds: number): Promise<void> {
     if (!validSeconds(seconds)) problem('invalid_playback_position');const stack = this.offered(fence, 'seek');
+    stack.audiobookPausedAt = undefined;
     if (fence.kind === 'local') stack.local!.controller.seek(fence, seconds);
     else if (!await groupTransportImpl(togetherHostOf(this), 'seek', fence, seconds)) stack.service.seek(Math.min(stack.service.getSnapshot().duration || Infinity, seconds));
   }
@@ -1414,6 +1467,8 @@ function listeningHostOf(runtime: WebShellPlaybackRuntime): ListeningRuntimeHost
     retainMediaStart: (signal, isCurrent) => self.retainMediaStart(signal, isCurrent),
     setTimer: (fn, ms) => self.setTimer(fn, ms),
     clearTimer: timer => self.clearTimer(timer),
+    volume: () => self.readRuntimeVolume(),
+    setVolume: volume => self.applyRuntimeVolume(volume),
     sync: () => self.sync(),
   };
 }
