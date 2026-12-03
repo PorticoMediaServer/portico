@@ -45,6 +45,7 @@ export class EngineSwitch implements PlaybackMediaPort {
   }
   get loaded(): number { return this.active.loaded; }
   get settling(): boolean { return this.active.settling; }
+  hasBufferedMedia(): boolean { return this.active.hasBufferedMedia?.() ?? false; }
   unload(): void { this.active.unload(); }
   suspend(): void { this.active.suspend(); }
   resume(): void { this.active.resume(); }

@@ -94,7 +94,7 @@ test('the capability document carries one profile per engine, the setting, the s
   assert.equal(d.engines.native.name, 'avplayer');
   assert.equal(d.engines.mpv?.name, 'mpv');
   assert.deepEqual([...d.engines.native.subtitleRendering!], ['text']);
-  assert.equal(d.engines.native.embeddedAudioSwitching, false);
+  assert.equal(d.engines.native.embeddedAudioSwitching, true);
   assert.equal(d.engines.native.toneMapsHdr, true, 'AVPlayer with hardware HEVC tone-maps for a standard-range screen');
   assert.deepEqual(d.engines.native.video!.find(v => v.codec === 'hevc')!.codecTags, ['hvc1', 'dvh1']);
   assert.ok(!d.engines.native.transports!.find(t => t.transport === 'direct')!.containers!.includes('mkv'));

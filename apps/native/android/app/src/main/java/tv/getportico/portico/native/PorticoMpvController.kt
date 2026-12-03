@@ -181,6 +181,8 @@ internal class PorticoMpvController(private val context: Context) {
   private var focusLost = false
   private var focusRelease: Runnable? = null
   private var outputChannels = 2
+  private var audioSpdif = ""
+  private var passthroughPolicy = PorticoPassthroughPolicy()
   private var watchingDevices = false
 
   private class SeekFlight(val token: Long, val revision: Long, val target: Double) {
@@ -289,6 +291,7 @@ internal class PorticoMpvController(private val context: Context) {
     } } catch (_: Exception) { return "Invalid downloaded files." }
 
     if (command["matchFrameRate"] != null && command["matchFrameRate"] != "auto" && command["matchFrameRate"] != "off") return "Invalid display matching choice."
+    if (!PorticoPassthroughPolicy.valid(command["passthrough"])) return "Invalid passthrough policy."
     val binding = PorticoMpvSupport.map(command["binding"]) ?: return "Invalid playback binding."
     val lease = this.lease
     if (lease == null || binding["lease"] != lease) return "Playback lease is no longer active."
@@ -398,6 +401,15 @@ internal class PorticoMpvController(private val context: Context) {
       }
     }
     command = next
+    val nextPolicy = (next["passthrough"] as? Map<*, *>)?.let { PorticoPassthroughPolicy.read(it) } ?: passthroughPolicy
+    if (nextPolicy != passthroughPolicy) {
+      passthroughPolicy = nextPolicy
+      val nextSpdif = computeAudioSpdif()
+      if (nextSpdif != audioSpdif) {
+        audioSpdif = nextSpdif
+        core?.set("audio-spdif", nextSpdif)
+      }
+    }
     clearDisabledFrameRate()
     linear = if (next["timelineOriginMs"] != null) PorticoMpvLinearClock.parse(next["linearClock"]) else null
     val wasPaused = desiredPaused
@@ -509,6 +521,7 @@ internal class PorticoMpvController(private val context: Context) {
         "vo" to "null", "force-window" to "no", "gpu-context" to "android", "opengl-es" to "yes",
         // Decoding: MediaCodec for the codecs the chip has, mpv's own software decoders otherwise.
         "hwdec" to gpuDecoding(), "hwdec-codecs" to PorticoMpvDevice.hardwareDecoders.keys.joinToString(",").ifEmpty { "h264" },
+        "target-colorspace-hint" to "yes",
         "tone-mapping" to "auto",
         // Interlaced video (DVD rips, broadcast recordings) is deinterlaced when its frames say
         // so (FFmpeg's bwdif in the media engine), as on Apple. Frames a television's decoder
@@ -524,9 +537,9 @@ internal class PorticoMpvController(private val context: Context) {
         "stream-lavf-o" to "protocol_whitelist=%20%file,http,tcp,crypto",
         "demuxer-lavf-o" to "protocol_whitelist=%20%file,http,tcp,crypto",
         "tls-verify" to "yes",
-        // Sound: decoded on the device and handed to the system as PCM, in as many channels as
-        // the output takes. Nothing is passed through as a bitstream.
+        // Sound: PCM by default, with S/PDIF/HDMI bitstream passthrough when supported by the active route and policy.
         "ao" to "audiotrack", "audio-channels" to PorticoMpvDevice.channelLayouts(outputChannels),
+        "audio-spdif" to audioSpdif,
         "hr-seek" to "yes",
         "cache" to "yes", "demuxer-max-bytes" to (if (small) "48MiB" else "150MiB"), "demuxer-max-back-bytes" to (if (small) "8MiB" else "48MiB"),
         "network-timeout" to "30",
@@ -550,6 +563,7 @@ internal class PorticoMpvController(private val context: Context) {
   private fun ensureCore(): PorticoMpvCore? {
     core?.let { return it }
     outputChannels = PorticoMpvDevice.outputChannels(context)
+    audioSpdif = computeAudioSpdif()
     PorticoMpvFonts.select(context, null)
     var starting: PorticoMpvCore? = null
     starting = PorticoMpvCore.start(mpvOptions(), OPTIONAL_OPTIONS) { failure -> starting?.let { coreStarted(it, failure) } }
@@ -1183,7 +1197,7 @@ internal class PorticoMpvController(private val context: Context) {
     val picture = HashMap<String, Any?>()
     picture["dynamicRange"] = sourceRange()
     picture["hardwareDecoding"] = snapshot.hwdec != "no" && snapshot.hwdec.isNotEmpty()
-    picture["outputDynamicRange"] = if (directOutput) "hdr" else "sdr"
+    picture["outputDynamicRange"] = if (directOutput || wantsHdrOverlayOutput()) "hdr" else "sdr"
     PorticoMpvSupport.number(videoParams["w"])?.let { picture["width"] = it.toInt() }
     PorticoMpvSupport.number(videoParams["h"])?.let { picture["height"] = it.toInt() }
     PorticoMpvSupport.number(video?.get("demux-fps"))?.takeIf { it > 0 }?.let { picture["framesPerSecond"] = it }
@@ -1683,12 +1697,10 @@ internal class PorticoMpvController(private val context: Context) {
   }
 
   /**
-   * Whether this title is shown in HDR: the decoder then draws straight onto the surface and
-   * the system sends the screen its HDR signal, exactly as it does for the Media3 engine. It
-   * needs an HDR title, a screen that shows that kind of HDR, a hardware decoder for the codec,
-   * and no subtitles that mpv would have to draw (nothing of mpv's own is drawn in this mode;
-   * the app's plain-text subtitle line still is). Otherwise mpv draws the picture, and an HDR
-   * title is tone-mapped to standard range on the device.
+   * Whether this title is shown in HDR via direct decoder-to-surface output (`mediacodec_embed`).
+   * When PGS/ASS/VobSub/DVB subtitles are active (`engineSubtitleKey != null`), mpv must composite
+   * them itself; `wantsHdrOverlayOutput()` then selects `gpu-next` with `target-colorspace-hint=yes`
+   * so HDR10/HLG titles stay HDR instead of downgrading to SDR.
    */
   private fun wantsDirectOutput(): Boolean {
     if (!HDR_DIRECT_OUTPUT || directRefused || !fileRequested || !restarted || engineSubtitleKey != null) return false
@@ -1702,15 +1714,25 @@ internal class PorticoMpvController(private val context: Context) {
     return PorticoMpvDevice.hardwareDecoders[codec]?.tenBit == true
   }
 
+  /** HDR10/HLG rendered by mpv's `gpu-next` with `target-colorspace-hint=yes` so subtitles do not downgrade HDR to SDR. */
+  private fun wantsHdrOverlayOutput(): Boolean {
+    if (!HDR_DIRECT_OUTPUT || !fileRequested || !restarted) return false
+    val range = sourceRange()
+    if (range == "sdr") return false
+    val shown = PorticoMpvDevice.displayHdr(context)
+    return shown.contains(if (range == "hlg") "hlg" else "hdr10")
+  }
+
   /** The Dolby Vision profile of the selected picture track, when it has one (mpv's track list). */
   private fun dolbyVisionProfile(): Int? = (selectedVideo()?.get("dolby-vision-profile") as? Number)?.toInt()
 
   /**
-   * mpv's own output when it draws the picture. Dolby Vision profile 5 carries its colours only
-   * in the Dolby Vision layer, which mpv's gpu-next renderer (libplacebo with libdovi) reshapes
-   * and tone-maps; every other title keeps the gpu renderer.
+   * mpv's own output when it draws the picture. Use `gpu-next` (libplacebo) for Dolby Vision
+   * profile 5 and for HDR10/HLG titles on HDR displays (including when PGS/ASS subtitles are on),
+   * keeping HDR colorspace intact instead of downgrading to SDR.
    */
-  private fun drawOutput(): String = if (fileRequested && dolbyVisionProfile() == 5) "gpu-next" else "gpu"
+  private fun drawOutput(): String =
+      if (fileRequested && (dolbyVisionProfile() == 5 || wantsHdrOverlayOutput())) "gpu-next" else "gpu"
 
   private fun updateOutput() {
     val wanted = wantsDirectOutput()
@@ -2016,12 +2038,40 @@ internal class PorticoMpvController(private val context: Context) {
     }
   }
 
-  /** Another output (a receiver, headphones) may take a different number of channels. */
+  /** Build mpv's `audio-spdif` bitstream list for the active digital route and viewer passthrough policy. */
+  private fun computeAudioSpdif(): String {
+    if (passthroughPolicy.disabled) return ""
+    val outputs = try { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { PorticoOutputDevice(it.type, it.channelCounts.toList(), it.encodings.toList()) } } catch (_: Exception) { emptyList() }
+    val output = PorticoCapabilityAudio.output(outputs, PorticoMpvDevice.isTelevision, null)
+    if (!output.digital) return ""
+    val tokens = LinkedHashSet<String>()
+    for (bitstream in PorticoCapabilityAudio.passthrough(output.encodings, output.channels)) {
+      when (bitstream.codec) {
+        "ac3" -> if (passthroughPolicy.allowsEncoding(android.media.AudioFormat.ENCODING_AC3)) tokens.add("ac3")
+        "eac3" -> if (passthroughPolicy.allowsEncoding(android.media.AudioFormat.ENCODING_E_AC3)) tokens.add("eac3")
+        "truehd" -> if (passthroughPolicy.allowsEncoding(android.media.AudioFormat.ENCODING_DOLBY_TRUEHD)) tokens.add("truehd")
+        "dts" -> {
+          if (passthroughPolicy.allowsEncoding(android.media.AudioFormat.ENCODING_DTS)) tokens.add("dts")
+          if (bitstream.variants.any { it == "dts_hd_ma" || it == "dts_hd_hra" || it == "dtsx" } &&
+              passthroughPolicy.allowsEncoding(android.media.AudioFormat.ENCODING_DTS_HD)) tokens.add("dts-hd")
+        }
+      }
+    }
+    return tokens.joinToString(",")
+  }
+
+  /** Another output (a receiver, headphones) may take a different number of channels or bitstreams. */
   private fun audioOutputsChanged() {
     val next = PorticoMpvDevice.outputChannels(context)
-    if (next == outputChannels) return
-    outputChannels = next
-    core?.set("audio-channels", PorticoMpvDevice.channelLayouts(next))
+    if (next != outputChannels) {
+      outputChannels = next
+      core?.set("audio-channels", PorticoMpvDevice.channelLayouts(next))
+    }
+    val nextSpdif = computeAudioSpdif()
+    if (nextSpdif != audioSpdif) {
+      audioSpdif = nextSpdif
+      core?.set("audio-spdif", nextSpdif)
+    }
   }
 
   // --- app life --------------------------------------------------------------------------
@@ -2093,6 +2143,6 @@ internal class PorticoMpvController(private val context: Context) {
         "profile", "scale", "dscale", "cscale", "dither-depth", "deband", "correct-downscaling", "linear-downscaling", "sigmoid-upscaling",
         "hdr-compute-peak", "tone-mapping", "sub-border-style", "sub-outline-size", "sub-border-size", "sub-shadow-offset", "sub-font", "sub-fonts-dir",
         "sub-font-size", "sub-margin-y", "sub-color", "sub-back-color", "sub-scale", "sub-use-margins", "sub-ass-force-margins", "user-agent",
-        "demuxer-max-bytes", "demuxer-max-back-bytes", "network-timeout", "hwdec-codecs", "audio-channels")
+        "demuxer-max-bytes", "demuxer-max-back-bytes", "network-timeout", "hwdec-codecs", "audio-channels", "target-colorspace-hint", "audio-spdif")
   }
 }

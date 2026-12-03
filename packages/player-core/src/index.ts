@@ -13,3 +13,4 @@ export * from './session-choices.ts';
 export * from './playback-policy.ts';
 export * from './dock.ts';
 export * from './watch-together.ts';
+export * from './audiobook-playback.ts';

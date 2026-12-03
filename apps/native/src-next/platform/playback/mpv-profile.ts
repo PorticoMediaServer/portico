@@ -47,6 +47,8 @@ export type MpvDeviceFacts = Readonly<{
   softwareDeinterlace?: boolean;
   /** This build's mpv plays live channels (placed by the server's clock epochs). Absent: it does not. */
   liveChannels?: boolean;
+  /** Bitstream formats the current digital audio route accepts via mpv audio-spdif (Android HDMI/optical). */
+  audioPassthrough?: readonly Readonly<{codec: string; maxChannels?: number; variants?: readonly string[]; objectAudio?: readonly string[]; evidence?: ProfileEvidence}>[];
 }>;
 
 export type SubtitleRenderingKind = 'text' | 'ass' | 'pgs' | 'vobsub' | 'dvb';
@@ -58,7 +60,7 @@ export type EngineCapabilities = Readonly<{
   evidence: ProfileEvidence;
   video: readonly ClientVideoCodec[];
   audio: readonly ClientAudioCodec[];
-  audioPassthrough: readonly Readonly<{codec: string; maxChannels?: number; objectAudio?: readonly string[]; evidence?: ProfileEvidence}>[];
+  audioPassthrough: readonly Readonly<{codec: string; maxChannels?: number; variants?: readonly string[]; objectAudio?: readonly string[]; evidence?: ProfileEvidence}>[];
   transports: readonly ClientTransport[];
   subtitleRendering: readonly SubtitleRenderingKind[];
   toneMapsHdr: boolean;
@@ -209,13 +211,19 @@ export function mpvEngineCapabilities(facts: MpvDeviceFacts | null): EngineCapab
     {transport: 'hls_ts', containers: ['mpegts'], video: only(['h264', 'hevc', 'mpeg2video']), audio: ['aac', 'mp3', 'mp2', 'ac3', 'eac3']},
     {transport: 'hls_fmp4', containers: ['fmp4'], video: only(['h264', 'hevc', 'vp9', 'av1']), audio: ['aac', 'mp3', 'ac3', 'eac3', 'flac', 'alac', 'opus']},
   ];
+  const passthrough = (facts?.audioPassthrough ?? []).map(entry => Object.freeze({
+    codec: entry.codec,
+    ...(entry.maxChannels !== undefined ? {maxChannels: entry.maxChannels} : {}),
+    ...(entry.variants?.length ? {variants: Object.freeze([...entry.variants])} : {}),
+    ...(entry.objectAudio?.length ? {objectAudio: Object.freeze([...entry.objectAudio])} : {}),
+    ...(entry.evidence ? {evidence: entry.evidence} : {}),
+  }));
   return Object.freeze({
     name: 'mpv',
     evidence: facts ? 'mixed' : 'declared',
     video: Object.freeze(video.map(v => Object.freeze(v))),
     audio,
-    // Nothing is handed to a receiver undecoded: the system has no way for this engine to do it.
-    audioPassthrough: Object.freeze([]),
+    audioPassthrough: Object.freeze(passthrough),
     transports: Object.freeze(transports.map(t => Object.freeze(t))),
     subtitleRendering: Object.freeze(['text', 'ass', 'pgs', 'vobsub', 'dvb'] as const),
     toneMapsHdr: true,

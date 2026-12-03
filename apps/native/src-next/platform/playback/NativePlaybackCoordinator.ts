@@ -417,17 +417,37 @@ export class NativePlaybackCoordinator {
       f.lastCommandRevision > this.commandRevision
     ))
       return;
-    this.factSequence = f.factSequence;
-    if (f.type === 'progress' || f.type === 'ended') {
-      const state = this.service.getSnapshot();
-      if (f.seeking || state.pendingSeek || state.failedSeek) return;
+    // Sanitize numeric fact fields up front (clamping VFR/EOF overshoot and negative timestamps)
+    // before advancing factSequence so transient native timing quirks cannot throw or wedge the player.
+    const state = this.service.getSnapshot();
+    let normalized = f;
+    if (typeof f.position === 'number') {
+      const clamped = !Number.isFinite(f.position) ? 0
+        : state.channel ? Math.max(0, Math.min(f.position, 1e9))
+        : state.duration > 0 ? Math.max(0, Math.min(f.position, state.duration))
+        : Math.max(0, Math.min(f.position, 1e9));
+      if (clamped !== f.position) normalized = {...f, position: clamped};
     }
-    if(f.type==='audioPrepared'){this.service.audioPrepared(f.token);return;}
-    if(f.type==='audioCommit'){this.service.audioCommit(f.token);return;}
-    if(f.type==='audioBoundary'){this.service.audioBoundary(f.token,f.position);return;}
-    if(f.type==='audioPreparationFailed'){this.service.audioPreparationFailed();return;}
-    if(f.type==='audioRenderFailed'){this.service.audioRenderFailed(serviceText('queuePlayer.startFailed'));return;}
-    try { this.accept(f); }
-    catch (error) { if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('[playback] fact dispatch failed', f?.type, error); }
+    if (normalized.type === 'progress' || normalized.type === 'ended') {
+      if (normalized.seeking || state.pendingSeek || state.failedSeek) {
+        this.factSequence = normalized.factSequence;
+        return;
+      }
+    }
+    const previousFactSequence = this.factSequence;
+    this.factSequence = normalized.factSequence;
+    if(normalized.type==='audioPrepared'){this.service.audioPrepared(normalized.token);return;}
+    if(normalized.type==='audioCommit'){this.service.audioCommit(normalized.token);return;}
+    if(normalized.type==='audioBoundary'){this.service.audioBoundary(normalized.token,normalized.position);return;}
+    if(normalized.type==='audioPreparationFailed'){this.service.audioPreparationFailed();return;}
+    if(normalized.type==='audioRenderFailed'){this.service.audioRenderFailed(serviceText('queuePlayer.startFailed'));return;}
+    try { this.accept(normalized); }
+    catch (error) {
+      // Never silently wedge after advancing factSequence: restore sequence on rejection,
+      // log clearly, and trigger a coordinator resync so playback state can recover cleanly.
+      this.factSequence = previousFactSequence;
+      console.warn('[playback] fact dispatch failed', normalized?.type, error);
+      this.schedule();
+    }
   };
 }

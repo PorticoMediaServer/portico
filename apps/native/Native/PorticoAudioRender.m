@@ -91,6 +91,9 @@ static void AREvict(void){
  * the byte budget of a prepared presentation runs out, or the cache is closed. */
 @interface ARBytes : NSObject<NSURLSessionDataDelegate>
 @property(atomic,readonly) long long size;
+@property(atomic,readonly) long long trimStartFrames;
+@property(atomic,readonly) long long trimEndFrames;
+@property(atomic,readonly) BOOL streamTruncated;
 @property(atomic,copy,readonly) NSString *failure;
 - (instancetype)initWithURL:(NSURL *)url key:(NSString *)key size:(long long)size limit:(long long)limit;
 - (BOOL)read:(void *)buffer offset:(long long)offset length:(UInt32)length actual:(UInt32 *)actual;
@@ -101,13 +104,13 @@ static void AREvict(void){
 - (void)close;
 @end
 @implementation ARBytes {
- NSURL *_url;NSString *_key,*_fileKey;NSCondition *_lock;NSMutableIndexSet *_have;int _fd;BOOL _file,_closed,_limited,_limitHit,_whole,_private;
+ NSURL *_url;NSString *_key,*_fileKey;NSCondition *_lock;NSMutableIndexSet *_have;int _fd;BOOL _file,_closed,_limited,_limitHit,_whole,_private,_unknownLength;
  long long _limit,_fetched,_want,_ahead,_expected,_budget;NSURLSession *_session;NSURLSessionDataTask *_task;long long _taskAt,_taskNext;NSOperationQueue *_queue;
 }
-@synthesize size=_size,failure=_failure;
+@synthesize size=_size,trimStartFrames=_trimStartFrames,trimEndFrames=_trimEndFrames,streamTruncated=_streamTruncated,failure=_failure;
 - (instancetype)initWithURL:(NSURL *)url key:(NSString *)key size:(long long)size limit:(long long)limit {
  if((self=[super init])){
-  _url=url;_key=key;_lock=[NSCondition new];_have=[NSMutableIndexSet new];_size=size>0?size:-1;_limit=limit>0?limit:0;_limited=limit>0;_ahead=16*1024*1024;_fd=-1;_budget=ARCacheBudget();
+  _url=url;_key=key;_lock=[NSCondition new];_have=[NSMutableIndexSet new];_size=size>0?size:-1;_unknownLength=size<=0;_trimStartFrames=-1;_trimEndFrames=-1;_limit=limit>0?limit:0;_limited=limit>0;_ahead=16*1024*1024;_fd=-1;_budget=ARCacheBudget();
   if(url.isFileURL){_file=YES;_fd=open(url.fileSystemRepresentation,O_RDONLY);if(_fd<0){_failure=@"audio_file_open_failed";return self;}struct stat st;fstat(_fd,&st);_size=st.st_size;[_have addIndexesInRange:NSMakeRange(0,(NSUInteger)_size)];return self;}
   BOOL shared;@synchronized(ARActiveKeys()){shared=[ARActiveKeys() countForObject:key]>0;[ARActiveKeys() addObject:key];}
   AREvict();
@@ -183,6 +186,13 @@ static void AREvict(void){
 }
 - (void)URLSession:(NSURLSession *)session didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))completionHandler {[PorticoServerTrust handleChallenge:challenge completion:completionHandler];}
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request completionHandler:(void (^)(NSURLRequest *))done {done(nil);}
+static long long ARHeaderFrames(NSHTTPURLResponse *r,NSString *name){
+ NSString *raw=[r valueForHTTPHeaderField:name];
+ if(![raw isKindOfClass:NSString.class]||!raw.length)return -1;
+ NSScanner *scanner=[NSScanner scannerWithString:raw];
+ long long parsed=-1;
+ return [scanner scanLongLong:&parsed]&&scanner.isAtEnd&&parsed>=0?parsed:-1;
+}
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveResponse:(NSURLResponse *)raw completionHandler:(void (^)(NSURLSessionResponseDisposition))done {
  NSHTTPURLResponse *r=(NSHTTPURLResponse *)raw;[_lock lock];
  BOOL ok=NO;
@@ -192,6 +202,12 @@ static void AREvict(void){
  else if(r.statusCode==200&&_taskAt==0){ok=YES;if(r.expectedContentLength>0)_size=r.expectedContentLength;}
  else if(r.statusCode==403&&_limited){_limitHit=YES;}
  else _failure=r.statusCode==404||r.statusCode==410?@"audio_source_unavailable":@"audio_fetch_failed";
+ if(ok){
+  long long trimStart=ARHeaderFrames(r,@"X-Audio-Trim-Start");
+  long long trimEnd=ARHeaderFrames(r,@"X-Audio-Trim-End");
+  if(trimStart>=0)_trimStartFrames=trimStart;
+  if(trimEnd>=0)_trimEndFrames=trimEnd;
+ }
  if(!ok){_task=nil;[_lock broadcast];}
  [_lock unlock];done(ok?NSURLSessionResponseAllow:NSURLSessionResponseCancel);
 }
@@ -208,8 +224,11 @@ static void AREvict(void){
  [_lock lock];
  if(task==_task){_task=nil;
   if(error&&error.code!=NSURLErrorCancelled&&!_closed){_failure=@"audio_connection_interrupted";}
-  if(!error&&_size<=0)_size=_taskNext; // a stream of unknown length has ended
-  if([self complete]){fsync(_fd);NSString *done=[ARCacheDirectory() URLByAppendingPathComponent:[_fileKey stringByAppendingPathExtension:@"done"]].path;[NSFileManager.defaultManager createFileAtPath:done contents:nil attributes:nil];}
+  if(!error&&_size<=0){
+   _size=_taskNext; // a converted stream of unknown length ended (either full EOF or prefetchBytes cap)
+   if(_unknownLength&&(_limited||(_limit>0&&_taskNext<=_limit)))_streamTruncated=YES;
+  }
+  if(!_unknownLength&&[self complete]){fsync(_fd);NSString *done=[ARCacheDirectory() URLByAppendingPathComponent:[_fileKey stringByAppendingPathExtension:@"done"]].path;[NSFileManager.defaultManager createFileAtPath:done contents:nil attributes:nil];}
  }
  [_lock broadcast];[_lock unlock];
  if(!_failure)[self pump];
@@ -257,9 +276,11 @@ static void AREvict(void){
 @interface ARDecoder : NSObject
 @property(nonatomic,readonly) AVAudioFormat *format;
 @property(nonatomic,readonly) long long total;
+@property(nonatomic,readonly) BOOL endedEarly;
 /** What Core Audio reports: the packet table's priming and remainder, and its own frame count. */
 @property(nonatomic,readonly) long long primed,remainder,fileFrames;
 - (instancetype)initWithBytes:(ARBytes *)bytes plan:(NSDictionary *)plan;
+- (instancetype)initWithBytes:(ARBytes *)bytes plan:(NSDictionary *)plan fromFrame:(long long)fromFrame;
 - (NSString *)open;
 - (NSString *)seek:(long long)frame;
 /** The next frames of the track (nil at its end, or with `error`). */
@@ -267,7 +288,7 @@ static void AREvict(void){
 - (void)close;
 @end
 @implementation ARDecoder {
- ARBytes *_bytes;NSDictionary *_plan;PSAudio *_opus;long long _opusBytePosition;AudioFileID _file;ExtAudioFileRef _ext;long long _first,_next;
+ ARBytes *_bytes;NSDictionary *_plan;long long _fromFrame;PSAudio *_opus;long long _opusBytePosition;AudioFileID _file;ExtAudioFileRef _ext;long long _first,_next;
  AudioConverterRef _aac;SInt64 _packet;long long _packetFrames,_aacSkip;
  void *_packetBuffer;AudioStreamPacketDescription *_packetDescriptions;UInt32 _packetCapacity,_aacInputChannels;
  // The server's seek index (MP3, ADTS): a second AudioFile over the bytes from an entry on, decoded
@@ -320,7 +341,20 @@ static OSStatus ARIndexInput(AudioConverterRef converter,UInt32 *count,AudioBuff
  if(descriptions)*descriptions=d->_ixDescriptions;
  return noErr;
 }
-- (instancetype)initWithBytes:(ARBytes *)bytes plan:(NSDictionary *)plan {if((self=[super init])){_bytes=bytes;_plan=plan;}return self;}
+- (instancetype)initWithBytes:(ARBytes *)bytes plan:(NSDictionary *)plan {return [self initWithBytes:bytes plan:plan fromFrame:0];}
+- (instancetype)initWithBytes:(ARBytes *)bytes plan:(NSDictionary *)plan fromFrame:(long long)fromFrame {if((self=[super init])){_bytes=bytes;_plan=plan;_fromFrame=MAX(0,fromFrame);}return self;}
+- (long long)effectiveTrimStart {
+ long long header=_bytes.trimStartFrames;
+ if(header>=0)return header;
+ if([_plan[@"mode"] isEqual:@"converted"]&&_fromFrame>0)return 0;
+ return [_plan[@"trim"][@"startFrames"] longLongValue];
+}
+- (long long)effectiveTrimEnd {
+ long long header=_bytes.trimEndFrames;
+ if(header>=0)return header;
+ if([_plan[@"mode"] isEqual:@"converted"]&&_fromFrame>0)return 0;
+ return [_plan[@"trim"][@"endFrames"] longLongValue];
+}
 + (AudioFileTypeID)hint:(NSDictionary *)plan {
  NSString *c=plan[@"container"];
  if([c isEqual:@"flac"])return kAudioFileFLACType;if([c isEqual:@"mp4"]||[c isEqual:@"m4a"])return kAudioFileM4AType;if([c isEqual:@"mp3"])return kAudioFileMP3Type;
@@ -328,7 +362,10 @@ static OSStatus ARIndexInput(AudioConverterRef converter,UInt32 *count,AudioBuff
 }
 - (NSString *)open {
  if(_bytes.failure)return _bytes.failure;
- if(![_plan[@"mode"] isEqual:@"converted"]&&[_bytes waitForSize]<=0)return _bytes.failure?:@"audio_source_size_unknown";
+ BOOL converted=[_plan[@"mode"] isEqual:@"converted"];
+ long long plannedFrames=[_plan[@"durationFrames"] longLongValue];
+ long long segmentTotal=converted?MAX(0,plannedFrames-_fromFrame):plannedFrames;
+ if(!converted&&[_bytes waitForSize]<=0)return _bytes.failure?:@"audio_source_size_unknown";
  if([_plan[@"codec"] isEqual:@"opus"]){
   int rate=0,channels=0;_opus=ps_audio_open((__bridge void *)self,AROpusRead,AROpusSeek,&rate,&channels);
   if(!_opus||rate!=[_plan[@"sampleRate"] intValue]||channels!=[_plan[@"channels"] intValue])return @"audio_opus_plan_mismatch";
@@ -337,7 +374,7 @@ static OSStatus ARIndexInput(AudioConverterRef converter,UInt32 *count,AudioBuff
   BOOL known=YES;for(int ch=0;ch<channels;ch++){int label=ps_audio_channel_at(_opus,ch);if(label<0||label>10){known=NO;break;}layout->mChannelDescriptions[ch].mChannelLabel=labels[label];}
   AVAudioChannelLayout *order=known?[[AVAudioChannelLayout alloc]initWithLayout:layout]:nil;free(layout);if(!order)return @"audio_opus_layout_unsupported";
   _format=[[AVAudioFormat alloc]initWithCommonFormat:AVAudioPCMFormatFloat32 sampleRate:rate interleaved:NO channelLayout:order];
-  _first=[_plan[@"trim"][@"startFrames"] longLongValue];_total=[_plan[@"durationFrames"] longLongValue];return [self seek:0];
+  _first=[self effectiveTrimStart];_total=segmentTotal;return [self seek:0];
  }
  OSStatus status=AudioFileOpenWithCallbacks((__bridge void *)self,ARRead,NULL,ARSize,NULL,[ARDecoder hint:_plan],&_file);
  if(status!=noErr)return @"audio_file_read_failed";
@@ -381,12 +418,10 @@ static OSStatus ARIndexInput(AudioConverterRef converter,UInt32 *count,AudioBuff
   _aacInputChannels=source.mChannelsPerFrame;
   _packetFrames=llround(source.mFramesPerPacket*rate/source.mSampleRate);
   if(_packetFrames<=0||_packetFrames>8192)return @"audio_aac_clock_unsupported";
-  _first=[_plan[@"trim"][@"startFrames"] longLongValue];_total=[_plan[@"durationFrames"] longLongValue];
-  // Converted AAC carries its new encoder delay in the output container, independently of
-  // the original file's already-applied trim. Its presentation length remains the plan's.
-  // ADTS (the server's AAC target under a bitrate limit, B-10.11) has no packet table: its
-  // priming is the plan's trim (`aac-priming`, the converting encoder's own delay), kept above.
-  if([_plan[@"mode"] isEqual:@"converted"]&&![_plan[@"container"] isEqual:@"adts"]){
+  _first=[self effectiveTrimStart];_total=segmentTotal;
+  // Converted AAC honors X-Audio-Trim-Start when supplied; otherwise MP4 carries its encoder
+  // priming in the packet table and ADTS keeps the plan's trim (or 0 on ?fromFrame=N resumes).
+  if(converted&&_bytes.trimStartFrames<0&&![_plan[@"container"] isEqual:@"adts"]){
    AudioFilePacketTableInfo table={0};UInt32 tableSize=sizeof(table);
    if(AudioFileGetProperty(_file,kAudioFilePropertyPacketTableInfo,&tableSize,&table)!=noErr||table.mPrimingFrames<0)return @"audio_aac_priming_unavailable";
    _first=llround(table.mPrimingFrames*rate/source.mSampleRate);
@@ -398,14 +433,17 @@ static OSStatus ARIndexInput(AudioConverterRef converter,UInt32 *count,AudioBuff
  AudioFilePacketTableInfo table={0};UInt32 tableSize=sizeof(table);long long primed=0;
  if(AudioFileGetProperty(_file,kAudioFilePropertyPacketTableInfo,&tableSize,&table)==noErr){primed=MAX(0,table.mPrimingFrames);_remainder=table.mRemainderFrames;}
  _primed=primed;SInt64 length=0;UInt32 lengthSize=sizeof(length);if(ExtAudioFileGetProperty(_ext,kExtAudioFileProperty_FileLengthFrames,&lengthSize,&length)==noErr)_fileFrames=length;
- long long start=[_plan[@"trim"][@"startFrames"] longLongValue];_total=[_plan[@"durationFrames"] longLongValue];
+ long long start=[self effectiveTrimStart];_total=segmentTotal;
  // Never assume Apple's default AAC priming matches an encoder's edit list. Reconcile the
  // packet table and length against the server's raw window. A contradictory decoder cannot
  // recover already-discarded real samples: give this file to ordinary playback instead.
- long long end=[_plan[@"trim"][@"endFrames"] longLongValue];
+ long long end=[self effectiveTrimEnd];
  long long raw=start+_total+end;
  if(fabs(source.mSampleRate-[_plan[@"sampleRate"] doubleValue])>.01)return @"audio_clock_plan_mismatch";
- if(_fileFrames==_total)_first=0;
+ if(converted){
+  if(primed>start)return @"audio_priming_plan_mismatch";
+  _first=start-primed;
+ }else if(_fileFrames==_total)_first=0;
  else {
   if(primed>start)return @"audio_priming_plan_mismatch";
   _first=start-primed;
@@ -541,7 +579,10 @@ static OSStatus ARIndexInput(AudioConverterRef converter,UInt32 *count,AudioBuff
   }while(got==0);
  }else status=ExtAudioFileRead(_ext,&got,buffer.mutableAudioBufferList);
  if(status!=noErr){if(error)*error=_bytes.failure?:@"audio_stream_read_failed";return nil;}
- if(got==0){_total=_next;return nil;} // the file ends before its plan says: stop cleanly
+ if(got==0){
+  if([_plan[@"mode"] isEqual:@"converted"]&&_next<_total){_endedEarly=YES;return nil;}
+  _total=_next;return nil;
+ } // the file ends before its plan says: stop cleanly
  buffer.frameLength=got;_next+=got;return buffer;
 }
 - (void)close {
@@ -573,7 +614,9 @@ static OSStatus ARIndexInput(AudioConverterRef converter,UInt32 *count,AudioBuff
 @property(nonatomic) long long played;      // frames of this deck played back
 @property(nonatomic) long long total;
 @property(nonatomic) double sampleRate;
-@property(nonatomic) BOOL opened,opening,pumping,eof,ended,failed,closed,started,candidate,held;
+@property(nonatomic) BOOL opened,opening,pumping,eof,ended,failed,closed,started,candidate,held,convertedTruncated;
+@property(nonatomic) long long streamFromFrame;
+@property(nonatomic) NSUInteger convertedResumeAttempts;
 @property(nonatomic,strong) NSMutableArray<AVAudioPCMBuffer *> *holding; // a candidate's first seconds, before commit
 @property(nonatomic) long long heldFrames;
 @property(nonatomic) long long planFrames; // the plan's durationFrames (exit test (a): decoded against planned)
@@ -650,7 +693,7 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
 #pragma mark Decks
 
 - (ARDeck *)deck:(NSDictionary *)plan at:(long long)frame candidate:(BOOL)candidate {
- ARDeck *d=[ARDeck new];d.plan=plan;d.identity=plan[@"id"];d.origin=frame;d.total=[plan[@"durationFrames"] longLongValue];d.sampleRate=[plan[@"sampleRate"] doubleValue];d.seek=-1;d.candidate=candidate;d.holding=[NSMutableArray new];
+ ARDeck *d=[ARDeck new];d.plan=plan;d.identity=plan[@"id"];d.origin=frame;d.streamFromFrame=frame;d.total=[plan[@"durationFrames"] longLongValue];d.planFrames=d.total;d.sampleRate=[plan[@"sampleRate"] doubleValue];d.seek=-1;d.candidate=candidate;d.holding=[NSMutableArray new];
  d.gain=(double)(float)[PorticoFileRender gainFor:plan settings:_command[@"audioRender"][@"settings"]];
  d.levelingSelected=[PorticoFileRender hasLevelingGain:plan settings:_command[@"audioRender"][@"settings"]];
  NSString *url=plan[@"url"];BOOL converted=[plan[@"mode"] isEqual:@"converted"];
@@ -676,15 +719,32 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
  [d.holding removeAllObjects];d.heldFrames=0;
 }
 - (void)reset {[self close:_primary];[self close:_candidate];[self close:_incoming];[self close:_retiring];_primary=_candidate=_incoming=_retiring=nil;_token=_committing=_boundary=nil;_endedSent=NO;}
+- (void)resumeConvertedDeck:(ARDeck *)d fromFrame:(long long)frame {
+ ARBytes *oldBytes=d.bytes;ARDecoder *oldDecoder=d.decoder;
+ [oldBytes close];
+ dispatch_async(d.queue,^{[oldDecoder close];});
+ NSString *base=d.plan[@"url"];
+ NSString *url=frame>0?[base stringByAppendingFormat:@"%@fromFrame=%lld",[base containsString:@"?"]?@"&":@"?",frame]:base;
+ d.bytes=[[ARBytes alloc] initWithURL:[NSURL URLWithString:url] key:ARHex([NSString stringWithFormat:@"%@|%@|-1",d.plan[@"id"],url]) size:-1 limit:0];
+ d.decoder=[[ARDecoder alloc] initWithBytes:d.bytes plan:d.plan fromFrame:frame];
+ d.streamFromFrame=frame;d.opened=NO;d.convertedTruncated=NO;
+}
 /** Opens and decodes on the deck's queue, a little at a time, as far as its target allows. */
 - (void)pump:(ARDeck *)d {
  if(!d||d.closed||d.pumping||d.eof||d.failed||NSProcessInfo.processInfo.systemUptime<d.retryAfter)return;
+ BOOL converted=[d.plan[@"mode"] isEqual:@"converted"];
+ // A prepared converted stream that hit prefetchBytes waits for commit before resuming via ?fromFrame=N.
+ if(d.convertedTruncated){
+  if(d.candidate)return;
+  long long resumeAt=d.origin+d.scheduled+d.heldFrames;
+  if(resumeAt>=d.planFrames){d.eof=YES;d.convertedTruncated=NO;return;}
+  [self resumeConvertedDeck:d fromFrame:resumeAt];
+ }
  double target=d.candidate&&!d.held?ARPrepareSeconds:ARDecodeAhead;
  double ahead=d.candidate&&!d.held?d.heldFrames/d.sampleRate:(d.scheduled-d.played)/MAX(1.0,d.sampleRate);
  if(d.opened&&ahead>=target)return;
  d.pumping=YES;NSUInteger serial=d.serial;BOOL open=!d.opened;long long start=d.origin;__weak PorticoFileRender *weakSelf=self;__weak ARDeck *weakDeck=d;
- ARDecoder *decoder=d.decoder?:[[ARDecoder alloc] initWithBytes:d.bytes plan:d.plan];d.decoder=decoder;
- BOOL converted=[d.plan[@"mode"] isEqual:@"converted"];
+ ARDecoder *decoder=d.decoder?:[[ARDecoder alloc] initWithBytes:d.bytes plan:d.plan fromFrame:d.streamFromFrame];d.decoder=decoder;
  dispatch_async(d.queue,^{
   NSString *error=nil;
   if(open){error=[decoder open];if(!error&&start>0&&!converted)error=[decoder seek:start];}
@@ -694,6 +754,7 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
    AVAudioPCMBuffer *b=[decoder read:8192 error:&error];if(!b){end=!error;break;}
    [buffers addObject:b];frames+=b.frameLength;
   }
+  BOOL endedEarly=end&&converted&&decoder.endedEarly;
   dispatch_async(dispatch_get_main_queue(),^{PorticoFileRender *self=weakSelf;ARDeck *deck=weakDeck;if(!self||!deck||deck.closed||deck.serial!=serial)return;
    deck.pumping=NO;
    if(error){
@@ -704,9 +765,21 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
     if(deck.failures>=4||deck.candidate){deck.failed=YES;[self emit:deck.candidate?@"audioPreparationFailed":@"audioRenderFailed" extra:@{@"error":error}];}
     else{deck.opened=deck.opened||!open;if(open)deck.decoder=nil;}
     return;}
-   deck.failures=0;if(open){deck.opened=YES;deck.total=decoder.total;deck.planFrames=[deck.plan[@"durationFrames"] longLongValue];}
+   deck.failures=0;
+   if(open){
+    deck.opened=YES;
+    deck.planFrames=[deck.plan[@"durationFrames"] longLongValue];
+    deck.total=converted?deck.planFrames:decoder.total;
+   }
    for(AVAudioPCMBuffer *b in buffers)[self deliver:b deck:deck];
-   if(end){deck.eof=YES;deck.total=MIN(deck.total,deck.origin+deck.scheduled+deck.heldFrames);}
+   if(buffers.count>0)deck.convertedResumeAttempts=0;
+   if(endedEarly){
+    long long decoded=deck.origin+deck.scheduled+deck.heldFrames;
+    if(decoded>=deck.planFrames){deck.eof=YES;}
+    else if(deck.candidate){deck.convertedTruncated=YES;}
+    else if(deck.convertedResumeAttempts<3){deck.convertedResumeAttempts++;deck.convertedTruncated=YES;}
+    else{deck.failed=YES;[self emit:@"audioRenderFailed" extra:@{@"error":@"audio_stream_ended_early"}];}
+   }else if(end){deck.eof=YES;deck.total=MIN(deck.total,deck.origin+deck.scheduled+deck.heldFrames);}
    [self tick];
   });
  });
@@ -771,10 +844,11 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
  ARDeck *next=_candidate;NSDictionary *committed=APDictionary(_command[@"audioRender"][@"committed"]);
  if(!next||_paused||!_primary||!_primary.eof||!committed||![committed[@"token"] isEqual:_token]||next.heldFrames<=0)return;
  if(_primary.scheduled+_primary.origin<_primary.total)return; // the current deck isn't fully on the node yet
- // Strict deliberately ends this deck before the listening owner promotes its committed
- // successor through the ordinary start path. That path requests the next file's rate even
- // when the two rates match. Never append buffers across a session reconfiguration.
- if([PorticoAudioProcessing.shared.sampleRateMatching isEqual:@"strict"])return;
+ // In strict mode, only end the current deck when the successor requires a different hardware
+ // sample rate or channel count; keep consecutive same-rate album tracks sample-exact gapless.
+ BOOL strict=[PorticoAudioProcessing.shared.sampleRateMatching isEqual:@"strict"];
+ BOOL sameFormat=fabs(_primary.sampleRate-next.sampleRate)<0.01&&[_primary.plan[@"channels"] unsignedIntegerValue]==[next.plan[@"channels"] unsignedIntegerValue];
+ if(strict&&!sameFormat)return;
  NSDictionary *settings=_command[@"audioRender"][@"settings"];
  BOOL sameAlbum=[committed[@"sameAlbum"] boolValue];
  double requested=PorticoAudioTransitionSeconds(_primary.plan,next.plan,[settings[@"crossfadeSeconds"] doubleValue],sameAlbum,[settings[@"smoothTransitions"] isEqual:@YES]);
@@ -910,7 +984,7 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
 - (void)tick {
  if(!_active||!_primary||_primary.closed)return;
  [self pump:_primary];[self pump:_candidate];[self pump:_incoming];
- if(_candidate&&!_candidate.held&&_candidate.opened&&!_committing&&(_candidate.heldFrames>=ARPrepareSeconds*_candidate.sampleRate||_candidate.eof)&&!_candidate.started){_candidate.started=YES;[self emit:@"audioPrepared" extra:@{@"token":_token?:@""}];}
+ if(_candidate&&!_candidate.held&&_candidate.opened&&!_committing&&(_candidate.heldFrames>=ARPrepareSeconds*_candidate.sampleRate||_candidate.eof||(_candidate.convertedTruncated&&_candidate.heldFrames>0))&&!_candidate.started){_candidate.started=YES;[self emit:@"audioPrepared" extra:@{@"token":_token?:@""}];}
  [self startPrimary];
  // The boundary: a chained successor's first frame on the shared node, or the second node's first render.
  if(_incoming&&!_paused){
@@ -932,7 +1006,8 @@ static BOOL ARPlan(NSDictionary *p,NSURL *source){
   if(committed&&[_token isEqual:committed[@"token"]]&&!_incoming)[self scheduleIncoming];
   NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;if(now-_lastFact>=.25){_lastFact=now;
    BOOL strict=[PorticoAudioProcessing.shared.sampleRateMatching isEqual:@"strict"];
-   BOOL holding=!strict&&APDictionary(_command[@"audioRender"][@"prepared"])&&_committing;
+   BOOL sameFormat=_candidate&&fabs(_primary.sampleRate-_candidate.sampleRate)<0.01&&[_primary.plan[@"channels"] unsignedIntegerValue]==[_candidate.plan[@"channels"] unsignedIntegerValue];
+   BOOL holding=(!strict||sameFormat)&&APDictionary(_command[@"audioRender"][@"prepared"])&&_committing;
    if(_primary.ended&&!_incoming&&!holding){if(!_endedSent){_endedSent=YES;[self emit:@"ended" extra:@{}];}}
    else if(_primary.started)[self emit:@"progress" extra:@{}];}
  }

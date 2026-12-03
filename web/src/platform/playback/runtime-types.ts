@@ -83,7 +83,9 @@ export type Stack = {
   /** A style change made in the options panel, for the one playback run it belongs to. */
   subtitleStyle?: Partial<Pick<SubtitlePreferences, 'size' | 'background'>> & Readonly<{run: number}>;
   /** Belongs to the playback run: the queue moving on to its next track or part keeps it (MU-3). */
-  sleepTimer?: Readonly<{minutes: number; endsAt: number; timer: unknown; run: number; token: object}>;
+  sleepTimer?: {readonly minutes: number; readonly endsAt: number; readonly timer: unknown; readonly run: number; readonly token: object; fadeTimer?: unknown; preFadeVolume?: number};
+  /** Pause timestamp for progressive audiobook smart rewind on resume. */
+  audiobookPausedAt?: Readonly<{run: number; sessionId?: string; at: number}>;
   sessionKey?: string; metadataAbort?: AbortController; options: PlaybackOptions | null;
   /** Reads this session's options and offers again after both tries failed (PB-5). */
   metadataRetry?: () => void;

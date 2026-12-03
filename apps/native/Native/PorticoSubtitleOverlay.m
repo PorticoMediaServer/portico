@@ -60,13 +60,13 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
 @end
 
 @implementation PorticoSubtitleOverlay {
- dispatch_queue_t _queue;PSRenderer *_renderer;NSDictionary *_command;NSString *_source;NSUInteger _epoch;
- NSMutableArray<PSFetch *> *_fetches;BOOL _active,_busy,_loading;NSTimeInterval _authorized,_lastFetch;NSUInteger _imageRevision;NSTimer *_retryTimer,*_authorizationTimer;
+ dispatch_queue_t _queue;PSRenderer *_renderer;NSDictionary *_command;NSString *_source,*_loadedKey;NSUInteger _epoch;
+ NSMutableArray<PSFetch *> *_fetches;BOOL _active,_busy,_loading,_loaded;NSUInteger _imageRevision;NSTimer *_retryTimer;
 }
 - (instancetype)init {if((self=[super init])){_queue=dispatch_queue_create("tv.getportico.subtitles.render",DISPATCH_QUEUE_SERIAL);_fetches=[NSMutableArray new];}return self;}
 - (BOOL)active {return _active;}
 - (void)clearRenderer {
- _imageRevision++;_authorized=0;[_authorizationTimer invalidate];_authorizationTimer=nil;
+ _imageRevision++;_loaded=NO;_loadedKey=nil;
  dispatch_async(_queue,^{ps_close(self->_renderer);self->_renderer=NULL;});if(self.onImage)self.onImage(nil);
 }
 - (void)invalidate {
@@ -77,16 +77,17 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
 }
 - (void)failed:(NSString *)error transient:(BOOL)transient {
  _loading=NO;[_retryTimer invalidate];_retryTimer=nil;
- NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
  if(!transient){
   // Fence both pending loads and queued images before clearing a revoked/invalid renderer.
-  _epoch++;for(PSFetch *f in _fetches)[f cancel];[_fetches removeAllObjects];[self clearRenderer];_lastFetch=now;
+  _epoch++;for(PSFetch *f in _fetches)[f cancel];[_fetches removeAllObjects];[self clearRenderer];
   // A saved VTT reading can take over after a local original/font/companion fails.
   if([NSURL URLWithString:_source].isFileURL)_active=NO;
  }else{
-  if(now>=_authorized)[self clearRenderer];
-  _lastFetch=now-20;NSUInteger epoch=_epoch;__weak PorticoSubtitleOverlay *weakSelf=self;
-  _retryTimer=[NSTimer timerWithTimeInterval:5 repeats:NO block:^(NSTimer *timer){PorticoSubtitleOverlay *s=weakSelf;if(!s||!s->_active||s->_epoch!=epoch)return;s->_retryTimer=nil;[s load];}];[NSRunLoop.mainRunLoop addTimer:_retryTimer forMode:NSRunLoopCommonModes];
+  // Never wipe an already-loaded subtitle track on a transient network glitch.
+  if(!_loaded){
+   NSUInteger epoch=_epoch;__weak PorticoSubtitleOverlay *weakSelf=self;
+   _retryTimer=[NSTimer timerWithTimeInterval:5 repeats:NO block:^(NSTimer *timer){PorticoSubtitleOverlay *s=weakSelf;if(!s||!s->_active||s->_epoch!=epoch)return;s->_retryTimer=nil;[s load];}];[NSRunLoop.mainRunLoop addTimer:_retryTimer forMode:NSRunLoopCommonModes];
+  }
  }
  if(self.onStatus)self.onStatus(error);
 }
@@ -125,6 +126,10 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
   [view loadFonts:named index:index+1 total:total+bytes.length fonts:fonts resource:resource epoch:epoch done:done];
  }];
 }
+- (NSString *)payloadKeyForCommand:(NSDictionary *)command url:(NSURL *)url {
+ id rev=command[@"resourceRevision"]?:command[@"revision"]?:command[@"render"][@"revision"]?:@"";
+ return [NSString stringWithFormat:@"%@|%@",url.absoluteString?:@"",rev];
+}
 - (void)apply:(NSDictionary *)command source:(NSString *)source {
  NSDictionary *render=[command[@"render"] isKindOfClass:NSDictionary.class]?command[@"render"]:nil;
  NSString *kind=render[@"kind"];
@@ -133,10 +138,19 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
  NSURL *url=[self scoped:render[@"url"] source:source resource:nil];
  if(!url||([kind isEqual:@"vobsub"]&&![self companion:render source:source index:url])){[self invalidate];if(self.onStatus)self.onStatus(@"subtitle_source_invalid");return;}
  if([_command isEqual:command]&&[_source isEqual:source])return;
+ // Fetch the subtitle payload and attached fonts once per (url, rev). If only non-payload fields
+ // (such as offset) changed for an already-loaded payload, retain the active renderer without re-fetching.
+ NSString *key=[self payloadKeyForCommand:command url:url];
+ BOOL sameStyle=[(_command[@"style"]?:@{}) isEqual:(command[@"style"]?:@{})];
+ if(_active&&_loaded&&[_loadedKey isEqual:key]&&sameStyle&&[_source isEqual:source]){_command=[command copy];return;}
  [self invalidate];_active=YES;_command=[command copy];_source=[source copy];[self load];
 }
 - (void)load {
- if(_loading||!_active)return;[_retryTimer invalidate];_retryTimer=nil;_loading=YES;_lastFetch=NSProcessInfo.processInfo.systemUptime;
+ if(_loading||!_active)return;
+ NSURL *url=[self scoped:_command[@"render"][@"url"] source:_source resource:nil];
+ NSString *payloadKey=[self payloadKeyForCommand:_command url:url];
+ if(_loaded&&[_loadedKey isEqual:payloadKey])return;
+ [_retryTimer invalidate];_retryTimer=nil;_loading=YES;
  NSUInteger epoch=_epoch;NSDictionary *render=_command[@"render"];NSString *kind=render[@"kind"];
  NSDictionary *style=[_command[@"style"] isKindOfClass:NSDictionary.class]?_command[@"style"]:@{};
  BOOL overrideStyle=[style[@"keepStyling"] isEqual:@NO]||[style[@"useSystemCaptionStyle"] isEqual:@YES];
@@ -146,7 +160,6 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
  red=green=blue=0;alpha=0;[appearance.backgroundColor getRed:&red green:&green blue:&blue alpha:&alpha];
  uint32_t background=((uint32_t)lround(red*255)<<24)|((uint32_t)lround(green*255)<<16)|((uint32_t)lround(blue*255)<<8)|(uint32_t)lround((1-alpha)*255);
  NSString *fontName=appearance.font.familyName;double fontSize=appearance.font.pointSize;
- NSURL *url=[self scoped:render[@"url"] source:_source resource:nil];
  NSString *resource=[url.path stringByDeletingLastPathComponent];
  __weak PorticoSubtitleOverlay *weakSelf=self;
  [self fetch:url limit:64*1024*1024 epoch:epoch done:^(NSData *data){
@@ -163,9 +176,7 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
     NSString *failure=next?@"":fontsValid?@"subtitle_decode_failed":@"subtitle_font_invalid";
     dispatch_async(dispatch_get_main_queue(),^{PorticoSubtitleOverlay *view=weakSelf;if(!view||view->_epoch!=epoch){dispatch_async(owner->_queue,^{ps_close(next);});return;}
      if(!next){[view failed:failure transient:NO];return;}
-     view->_loading=NO;view->_imageRevision++;view->_authorized=[NSURL URLWithString:view->_source].isFileURL?DBL_MAX:NSProcessInfo.processInfo.systemUptime+40;
-     [view->_authorizationTimer invalidate];
-     if(![NSURL URLWithString:view->_source].isFileURL){view->_authorizationTimer=[NSTimer timerWithTimeInterval:40 repeats:NO block:^(NSTimer *timer){PorticoSubtitleOverlay *s=weakSelf;if(s&&s->_epoch==epoch&&NSProcessInfo.processInfo.systemUptime>=s->_authorized)[s clearRenderer];}];[NSRunLoop.mainRunLoop addTimer:view->_authorizationTimer forMode:NSRunLoopCommonModes];}
+     view->_loading=NO;view->_loaded=YES;view->_loadedKey=[payloadKey copy];view->_imageRevision++;
      dispatch_async(view->_queue,^{ps_close(view->_renderer);view->_renderer=next;});
      if(view.onStatus)view.onStatus(failure);
     });
@@ -182,9 +193,7 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
  }];
 }
 - (void)renderAtSourceTime:(double)seconds size:(CGSize)pixels {
- if(!_active||!isfinite(seconds)||seconds<0)return;
- if(![NSURL URLWithString:_source].isFileURL&&NSProcessInfo.processInfo.systemUptime-_lastFetch>=25)[self load];
- if(NSProcessInfo.processInfo.systemUptime>=_authorized){if(_authorized>0)[self clearRenderer];else if(self.onImage)self.onImage(nil);return;}
+ if(!_active||!_loaded||!isfinite(seconds)||seconds<0)return;
  if(_busy)return;int width=(int)llround(pixels.width),height=(int)llround(pixels.height);
  if(width<1||height<1)return;
  double scale=MIN(1,MIN(4096.0/width,2304.0/height));width=(int)llround(width*scale);height=(int)llround(height*scale);
@@ -202,8 +211,8 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
    CGImageRef cg=CGImageCreate(w,h,8,32,w*4,color,kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big,provider,NULL,NO,kCGRenderingIntentDefault);
    if(cg){image=[UIImage imageWithCGImage:cg];CGImageRelease(cg);}CGColorSpaceRelease(color);CGDataProviderRelease(provider);
   }
-  dispatch_async(dispatch_get_main_queue(),^{PorticoSubtitleOverlay *s=weakSelf;if(!s)return;s->_busy=NO;if(s->_active&&s->_epoch==epoch&&s->_imageRevision==imageRevision&&NSProcessInfo.processInfo.systemUptime<s->_authorized&&changed&&s.onImage)s.onImage(image);});
+  dispatch_async(dispatch_get_main_queue(),^{PorticoSubtitleOverlay *s=weakSelf;if(!s)return;s->_busy=NO;if(s->_active&&s->_loaded&&s->_epoch==epoch&&s->_imageRevision==imageRevision&&changed&&s.onImage)s.onImage(image);});
  });
 }
-- (void)dealloc {[_retryTimer invalidate];[_authorizationTimer invalidate];for(PSFetch *f in _fetches)[f cancel];PSRenderer *r=_renderer;dispatch_async(_queue,^{ps_close(r);});}
+- (void)dealloc {[_retryTimer invalidate];for(PSFetch *f in _fetches)[f cancel];PSRenderer *r=_renderer;dispatch_async(_queue,^{ps_close(r);});}
 @end

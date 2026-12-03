@@ -122,6 +122,8 @@ internal class PorticoPlaybackController(private val context: Context) {
   private var acceptedSeekTarget = 0.0
   private var seekRetired = false
   private var seekWait: SeekWait? = null
+  private var seekCoalesce: Runnable? = null
+  private var handledAudioTrackRevision = 0L
 
   private var routeSuspended = false
   private var routeResume = false
@@ -435,7 +437,7 @@ internal class PorticoPlaybackController(private val context: Context) {
         // finishSeek confirms it once ready (seekApplied, or the unseekable-file answer), and
         // applyPendingSeek does not issue it again.
         val opening = PorticoOpeningSeek.start(next["pendingSeek"] as? Map<*, *>, routeResume, timelineOriginMs != null)
-        load(url, opening?.positionSeconds, indexed, retainedAudio)
+        load(url, opening?.positionSeconds, indexed, retainedAudio, plan)
         if (opening != null) {
           seekRevision = opening.revision
           seeking = true
@@ -460,6 +462,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     if (pending == null && seeking) { seeking = false; seekWait = null }
     localAudioSelection.apply(localAudio, player, itemInstanceId, source?.startsWith("file://") == true)
     audioSelection.apply(scoped(next["audio"]), player, itemInstanceId)
+    applyAudioTrack(next["audioTrack"])
     val chosenSubtitles = scoped(next["subtitles"])
     val style = chosenSubtitles?.get("style") as? Map<*, *>
     if (style != subtitleStyle) { subtitleStyle = style; subtitleListeners.toList().forEach { it() } }
@@ -536,7 +539,7 @@ internal class PorticoPlaybackController(private val context: Context) {
         .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http), extractors))
         .setLoadControl(load.build())
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(if (music) C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_MOVIE).build(), ownsFocus)
-        .setHandleAudioBecomingNoisy(false)
+        .setHandleAudioBecomingNoisy(true)
         // Music goes on with the screen off: the processor and the network stay awake while it plays.
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .build()
@@ -583,7 +586,29 @@ internal class PorticoPlaybackController(private val context: Context) {
     }
   }
 
-  private fun load(url: Uri, startSeconds: Double? = null, index: PorticoSeekIndex.Spec? = null, retainedAudio: PorticoLocalAudioSelection.Retained? = null) {
+  /** Build a MediaItem for a version-2 audio plan, honoring plan.trim and observed X-Audio-Trim-* headers. */
+  private fun buildAudioMediaItem(url: Uri, plan: Map<*, *>?, mediaId: String? = null, tag: Any? = null): MediaItem {
+    val builder = MediaItem.Builder().setUri(url)
+    if (mediaId != null) builder.setMediaId(mediaId)
+    if (tag != null) builder.setTag(tag)
+    if (plan != null) {
+      val rate = number(plan["sampleRate"])?.takeIf { it > 0 }
+      val durationFrames = number(plan["durationFrames"])?.toLong()?.takeIf { it > 0 }
+      val trim = plan["trim"] as? Map<*, *>
+      val headerTrim = observedAudioTrim[url.toString()]
+      val startFrames = headerTrim?.first ?: (number(trim?.get("startFrames"))?.toLong() ?: 0L)
+      val endFrames = headerTrim?.second ?: (number(trim?.get("endFrames"))?.toLong() ?: 0L)
+      if (rate != null && (startFrames > 0L || endFrames > 0L || (plan["mode"] == "converted" && durationFrames != null))) {
+        val clip = MediaItem.ClippingConfiguration.Builder()
+        if (startFrames > 0L) clip.setStartPositionMs(Math.round(startFrames * 1000.0 / rate))
+        if (durationFrames != null) clip.setEndPositionMs(Math.round((startFrames + durationFrames) * 1000.0 / rate))
+        builder.setClippingConfiguration(clip.build())
+      }
+    }
+    return builder.build()
+  }
+
+  private fun load(url: Uri, startSeconds: Double? = null, index: PorticoSeekIndex.Spec? = null, retainedAudio: PorticoLocalAudioSelection.Retained? = null, plan: Map<*, *>? = null) {
     // A player that came out of a music crossfade was built for music (its sound is announced to
     // the system as music). A title with a picture gets the app's own player again.
     if (playerIsDeck && listeningOwner == null) {
@@ -607,8 +632,9 @@ internal class PorticoPlaybackController(private val context: Context) {
     val original = originalAudioSource()
     audioSources.remove(engine)
     if (original != null) audioSources[engine] = original
-    val mediaItem = MediaItem.Builder().setUri(url).setTag(original).build()
+    val mediaItem = buildAudioMediaItem(url, plan, tag = original)
     val parts = downloadedParts
+    handledAudioTrackRevision = 0L
 
     itemInstanceId = UUID.randomUUID().toString()
     hasPlayed = false
@@ -667,6 +693,8 @@ internal class PorticoPlaybackController(private val context: Context) {
   }
 
   private fun unload() {
+    seekCoalesce?.let { main.removeCallbacks(it) }
+    seekCoalesce = null
     localAudioSelection.invalidate()
     unindexedMedia = null
     hasPlayed = false
@@ -722,7 +750,10 @@ internal class PorticoPlaybackController(private val context: Context) {
         // The track ran out while the next one waits for the server's commit.
         heldAtEnd = true
         if (!commitSent || nextToken == null) dropNext()
-      } else if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS && listeningOwner != null) onInterruption?.invoke("lost")
+      } else if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS || reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) {
+        if (listeningOwner != null) onInterruption?.invoke("lost")
+        else if (!desiredPaused) emit("systemPaused", null, mapOf("paused" to true, "reason" to if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) "becoming_noisy" else "audio_focus_loss"))
+      }
     }
 
     override fun onPlaybackSuppressionReasonChanged(reason: Int) {
@@ -742,6 +773,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     override fun onTracksChanged(tracks: Tracks) {
       audioSelection.tracksChanged(tracks)
       localAudioSelection.tracksChanged(tracks)
+      applyAudioTrack(command?.get("audioTrack"))
     }
 
     override fun onVideoSizeChanged(size: VideoSize) {
@@ -754,12 +786,47 @@ internal class PorticoPlaybackController(private val context: Context) {
 
   private fun becameReady() {
     if (player?.playbackState != Player.STATE_READY || localAudioSelection.failed) return
+    applyAudioTrack(command?.get("audioTrack"))
     applyRouteResume()
     if (!readyAnnounced && !routeResume && !routeFailed && !localAudioSelection.holdsPlayback) { readyAnnounced = true; emit("ready", null) }
     finishSeek()
     applyPendingSeek()
     applyIntent()
     player?.let { localAudioSelection.tracksChanged(it.currentTracks) }
+  }
+
+  /** Switch embedded audio tracks directly inside ExoPlayer when requested by streamIndex. */
+  private fun applyAudioTrack(value: Any?) {
+    val engine = player ?: return
+    val track = value as? Map<*, *> ?: return
+    val revision = number(track["revision"])?.toLong() ?: return
+    val streamIndex = number(track["streamIndex"])?.toInt() ?: return
+    if (revision <= handledAudioTrackRevision || engine.playbackState == Player.STATE_IDLE) return
+    val audioGroups = engine.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+    if (audioGroups.isEmpty()) return
+    handledAudioTrackRevision = revision
+    var matched: Pair<androidx.media3.common.TrackGroup, Int>? = null
+    val flat = ArrayList<Pair<androidx.media3.common.TrackGroup, Int>>()
+    for (group in audioGroups) {
+      for (i in 0 until group.length) {
+        val format = group.getTrackFormat(i)
+        flat.add(Pair(group.mediaTrackGroup, i))
+        val idNum = format.id?.toIntOrNull()
+        if (idNum != null && (idNum == streamIndex + 1 || idNum == streamIndex)) {
+          matched = Pair(group.mediaTrackGroup, i)
+        }
+      }
+    }
+    val chosen = matched ?: flat.getOrNull(streamIndex)
+    if (chosen != null) {
+      engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
+          .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+          .addOverride(TrackSelectionOverride(chosen.first, listOf(chosen.second)))
+          .build()
+      emit("audioTrackApplied", null, mapOf("audioTrackRevision" to revision.toDouble(), "streamIndex" to streamIndex.toDouble()))
+    } else {
+      emit("audioTrackFailed", "Audio track is unavailable.", mapOf("audioTrackRevision" to revision.toDouble(), "streamIndex" to streamIndex.toDouble()))
+    }
   }
 
   // --- matching the display (television) ---------------------------------------------------
@@ -933,10 +1000,16 @@ internal class PorticoPlaybackController(private val context: Context) {
     settleRoute(target)
   }
 
+  private fun seekLandingTolerance(): Double {
+    val hls = timelineOriginMs != null || source?.substringBefore('?')?.endsWith(".m3u8", ignoreCase = true) == true
+    return if (hls) 4.0 else 2.5
+  }
+
   private fun settleRoute(target: Double) {
     routeSeeking = false
     val actual = sourcePosition()
-    if (!actual.isFinite() || Math.abs(actual - target) > 0.5) {
+    val tolerance = if (timelineOriginMs != null) 5.0 else 3.0
+    if (!actual.isFinite() || Math.abs(actual - target) > tolerance) {
       routeResume = false; routeFailed = true; routeEpoch++
       player?.playWhenReady = false
       emit("error", "The previous playback position is unavailable on this connection. Your position has been retained.")
@@ -955,6 +1028,18 @@ internal class PorticoPlaybackController(private val context: Context) {
     if (revision <= seekRevision) return
     val target = number(pending["positionSeconds"]) ?: return
     val position = if (timelineOriginMs != null) linearTarget(target) ?: return else { if (target < 0) return; (target * 1000).toLong() }
+    if (seeking && seekCoalesce == null) {
+      // Coalesce rapid scrub seeks while an earlier seek is still settling.
+      val run = Runnable {
+        seekCoalesce = null
+        applyPendingSeek()
+      }
+      seekCoalesce = run
+      main.postDelayed(run, 50)
+      return
+    }
+    seekCoalesce?.let { main.removeCallbacks(it) }
+    seekCoalesce = null
     seekRevision = revision
     seeking = true
     engine.playWhenReady = false
@@ -966,7 +1051,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     if (reopen != null && timelineOriginMs == null && engine.mediaItemCount == 1 && PorticoSeekIndex.cached(reopen) != null) {
       unindexedMedia = null
       // Reopen the exact originally issued source tag; no tag is reconstructed after the index await.
-      engine.setMediaItem(MediaItem.Builder().setUri(reopen).setTag(audioSources[engine]).build(), position)
+      engine.setMediaItem(buildAudioMediaItem(Uri.parse(reopen), planOf(command?.get("audioRender")), tag = audioSources[engine]), position)
       engine.prepare()
       return
     }
@@ -985,7 +1070,7 @@ internal class PorticoPlaybackController(private val context: Context) {
         current == null || number(current["revision"])?.toLong() != wait.revision) return
     seeking = false
     val observed = sourcePosition()
-    val applied = observed.isFinite() && Math.abs(observed - wait.target) <= 0.5
+    val applied = observed.isFinite() && Math.abs(observed - wait.target) <= seekLandingTolerance()
     // A file the player cannot seek in at all (a Matroska file with no index, some transport
     // streams) lands at its start whatever is asked. That is the player being unable to play this
     // file as it was given, not a position that will be there in a moment: the server is told,
@@ -1035,8 +1120,8 @@ internal class PorticoPlaybackController(private val context: Context) {
       // Waiting at the end of a track for the commit: nothing to play yet.
     } else if (engine.playbackState == Player.STATE_READY || engine.playbackState == Player.STATE_BUFFERING) {
       val rate = desiredRate()
-      if (supportedRates().contains(rate)) {
-        if (engine.playbackParameters.speed != rate.toFloat()) engine.setPlaybackSpeed(rate.toFloat())
+      if (isSupportedRate(rate)) {
+        if (Math.abs(engine.playbackParameters.speed - rate.toFloat()) > 0.0001f) engine.setPlaybackSpeed(rate.toFloat())
         engine.playWhenReady = true
         incoming?.let { it.setPlaybackSpeed(rate.toFloat()); it.playWhenReady = true }
       } else engine.playWhenReady = false
@@ -1108,7 +1193,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     if (token == null || plan == null) { if (nextToken != null && committedToken == null) dropNext(); return }
     if (nextToken != token) {
       dropNext()
-      engine.addMediaItem(MediaItem.Builder().setUri(plan["url"] as String).setMediaId(token).build())
+      engine.addMediaItem(buildAudioMediaItem(Uri.parse(plan["url"] as String), plan, mediaId = token))
       engine.pauseAtEndOfMediaItems = true
       nextToken = token
       nextPlan = plan
@@ -1189,7 +1274,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     val deck = build(music = true, ownsFocus = false)
     musicGain(deck, 0f)
     deck.addListener(incomingListener)
-    deck.setMediaItem(MediaItem.fromUri(plan["url"] as String))
+    deck.setMediaItem(buildAudioMediaItem(Uri.parse(plan["url"] as String), plan))
     deck.setPlaybackSpeed(player?.playbackParameters?.speed ?: 1f)
     deck.prepare()
     deck.playWhenReady = true
@@ -1291,6 +1376,9 @@ internal class PorticoPlaybackController(private val context: Context) {
         snapshot["levelingGainDb"] = db
       }
     }
+    val sourceRate = number(plan?.get("sampleRate"))?.toInt()?.takeIf { it > 0 } ?: 0
+    val openedRate = if (ready && engine != null) (engine.audioFormat?.sampleRate?.takeIf { it > 0 } ?: 0) else 0
+    snapshot["audioPath"] = PorticoAudioSampleRate.facts(context, PorticoAudioSampleRate.mode, sourceRate, null, openedRate)
     return snapshot
   }
 
@@ -1444,6 +1532,15 @@ internal class PorticoPlaybackController(private val context: Context) {
 
   private fun desiredRate(): Double = number(command?.get("rate")) ?: 1.0
 
+  private fun isSupportedRate(rate: Double): Boolean {
+    val engine = player
+    if (engine == null || !(engine.playbackState == Player.STATE_READY || engine.playbackState == Player.STATE_BUFFERING)) return false
+    if (timelineOriginMs != null) return Math.abs(rate - 1.0) < 0.0001
+    if (!rate.isFinite() || rate < 0.5 - 0.0001 || rate > 3.0 + 0.0001) return false
+    // Support standard 0.25x presets and 0.1x audiobook speed steps.
+    return Math.abs(rate * 20.0 - Math.round(rate * 20.0)) < 0.001
+  }
+
   private fun supportedRates(): List<Double> {
     val engine = player
     if (engine == null || !(engine.playbackState == Player.STATE_READY || engine.playbackState == Player.STATE_BUFFERING)) return emptyList()
@@ -1455,7 +1552,7 @@ internal class PorticoPlaybackController(private val context: Context) {
   private fun rateFacts(): Map<String, Any?> {
     val engine = player
     val ready = engine != null && (engine.playbackState == Player.STATE_READY || engine.playbackState == Player.STATE_BUFFERING)
-    val valid = supportedRates().contains(desiredRate())
+    val valid = isSupportedRate(desiredRate())
     return mapOf(
         "effectiveRate" to (if (engine?.isPlaying == true) engine.playbackParameters.speed.toDouble() else 0.0),
         "supportedRates" to supportedRates(),
@@ -1597,10 +1694,25 @@ internal class PorticoPlaybackController(private val context: Context) {
     /** The app's one playback controller, for the player view and the system media surfaces. */
     @Volatile var shared: PorticoPlaybackController? = null
 
+    /** Server-reported converted audio trim headers (`X-Audio-Trim-Start` / `X-Audio-Trim-End`), bounded LRU. */
+    private val observedAudioTrim = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, Pair<Long?, Long?>>(32, 0.75f, true) {
+          override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long?, Long?>>?): Boolean = size > 64
+        }
+    )
+
     /** Media addresses are capability URLs; one client keeps their connections warm. */
     private val mediaClient: OkHttpClient by lazy {
       OkHttpClient.Builder().porticoTrust().followRedirects(false).followSslRedirects(false)
-          .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
+          .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
+          .addNetworkInterceptor { chain ->
+            val response = chain.proceed(chain.request())
+            val start = response.header("X-Audio-Trim-Start")?.trim()?.toLongOrNull()?.takeIf { it >= 0L }
+            val end = response.header("X-Audio-Trim-End")?.trim()?.toLongOrNull()?.takeIf { it >= 0L }
+            if (start != null || end != null) observedAudioTrim[chain.request().url.toString()] = Pair(start, end)
+            response
+          }
+          .build()
     }
 
     fun number(value: Any?): Double? = (value as? Number)?.toDouble()?.takeIf { it.isFinite() }
