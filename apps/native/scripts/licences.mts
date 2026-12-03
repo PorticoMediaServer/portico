@@ -437,7 +437,7 @@ export function generate(client: Client): LicenceData {
   const npm = npmComponents(client, read);
   const native = client === 'vega' ? [] : nativeNpm(client, new Set(npm.map(c => c.name)), read);
   const components: CollectedComponent[] = [
-    {id: 'portico', name: 'Portico apps', licence: 'GPL-3.0-or-later', group: 'portico', text: read('LICENSE'), url: APPS_SOURCE},
+    {id: 'portico', name: 'Portico apps', licence: 'MIT', group: 'portico', text: read('LICENSE'), url: APPS_SOURCE},
     ...npm,
     ...(client === 'apple' ? appleNativeScope(native, read) : native),
     ...assetComponents(read),

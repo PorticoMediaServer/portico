@@ -1,28 +1,28 @@
-<!-- Thanks for contributing. Please read CONTRIBUTING.md first. Keep this short and fill in every section. -->
+<!-- Thanks for contributing! Please read CONTRIBUTING.md first. Keep this short and concrete. -->
 
 ## What this fixes
 
 Fixes #
-<!-- Link the issue. No issue? Say in a line why the fix is obvious. -->
+<!-- Link the issue. If it's a small obvious bug fix without an issue, say why in one line. -->
 
 ## What changed
 
-<!-- A plain summary of the change and why you did it this way. No need to walk through the diff. -->
+<!-- Plain summary of what changed and why. No need to narrate the diff line by line. -->
 
-## Testing
+## How you tested it
 
-<!-- How you tested it, the results, and anything you couldn't test. Passing tests alone don't prove a bug is fixed. -->
+<!-- How you reproduced the issue, how you verified the fix, and what you saw before and after. "Tests pass" isn't enough on its own. -->
 
 ## Screenshots or recordings
 
-<!-- For UI changes: before and after. For motion or timing: a recording. For TV: show where focus goes. Delete this section if nothing visible changed. -->
+<!-- For UI changes: attach before and after screenshots. For motion or timing: a short recording. For TV: show where focus goes. Delete this section if nothing visual changed. -->
 
-## Who wrote this
+## AI assistance
 
-<!-- You, or which AI model and tool. AI-written code is welcome; you're still responsible for it. -->
+<!-- Did an AI tool or model help write this? Say which one, or "None". AI-assisted PRs are fine, but you're responsible for testing and standing behind the code. -->
 
 ## Checklist
 
-- [ ] I've read [CONTRIBUTING.md](https://github.com/PorticoMediaServer/portico/blob/main/CONTRIBUTING.md), and this pull request is about one problem.
-- [ ] I've noted any third-party code and its licence.
-- [ ] I've signed the [CLA](https://github.com/PorticoMediaServer/portico/blob/main/CLA.md), or I'll sign it when the bot asks.
+- [ ] I've read [CONTRIBUTING.md](https://github.com/PorticoMediaServer/portico/blob/main/CONTRIBUTING.md), and this PR focuses on one problem.
+- [ ] I checked for existing issues/PRs and, for anything beyond a small bug fix, checked in first.
+- [ ] I noted any copied third-party code and its license (or none was added).
