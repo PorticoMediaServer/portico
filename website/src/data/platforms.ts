@@ -10,13 +10,14 @@ export const serverPlatforms: Platform[] = [
 ];
 
 export const watchPlatforms: Platform[] = [
-  { name: 'Web', icon: 'web' },
+  { name: 'Apple TV', icon: 'apple' },
   { name: 'iPhone & iPad', icon: 'apple' },
   { name: 'Android', icon: 'android' },
-  { name: 'Apple TV', icon: 'apple' },
   { name: 'Android TV', icon: 'android' },
   { name: 'Fire TV', icon: 'fire-tv' },
   { name: 'Roku', icon: 'roku' },
   { name: 'LG', icon: 'lg' },
-  { name: 'Samsung', icon: 'samsung' }
+  { name: 'Samsung', icon: 'samsung' },
+  { name: 'Desktop', icon: 'desktop' },
+  { name: 'Web', icon: 'web' }
 ];

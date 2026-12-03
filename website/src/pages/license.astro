@@ -1,15 +1,43 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro';
 ---
-<BaseLayout title="Licence" description="How Portico software, third-party components and the Portico name and logos are licensed.">
-  <article class="legal-page section-light">
-    <h1>Licence</h1>
-    <p class="legal-lead">Portico source, applications, documentation and brand assets are distributed under the licences included with their repositories and releases.</p>
-    <h2>Software</h2>
-    <p>Read the licence file included with the Portico component or release you use. A public repository or source file gives you no rights beyond its stated licence.</p>
-    <h2>Brand</h2>
-    <p>Don't use the Portico name, wordmark, symbol or application icons to suggest an official product, endorsement or affiliation without permission.</p>
-    <h2>Third-party work</h2>
-    <p>Portico releases include notices for third-party libraries and assets where required. Those works stay subject to their own licences.</p>
+
+<BaseLayout title="License" description="Portico is open source under the MIT License. Details on software licensing, trademarks, and third-party notices.">
+  <article class="legal-page">
+    <h1>MIT License</h1>
+    <p class="legal-lead">Portico Server, Portico apps, and the public /v1 OpenAPI contract are open source under the MIT License.</p>
+
+    <h2>What the MIT License lets you do</h2>
+    <p>You can inspect, build, run, modify, fork, and redistribute Portico freely — including building third-party clients, scrobblers, integrations, and commercial tools on top of the codebase or API — as long as you keep the copyright and permission notice.</p>
+
+    <div class="license-box">
+      <pre><code>MIT License
+
+Copyright (c) 2026 Justin Ehler
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.</code></pre>
+    </div>
+
+    <h2>Trademarks and brand</h2>
+    <p>The MIT License covers the software, not the Portico brand. Don't use the Portico name, wordmark, symbol, or app icons in a way that implies an official release, endorsement, or affiliation without permission. See <a href="https://github.com/PorticoMediaServer/portico/blob/main/TRADEMARKS.md">TRADEMARKS.md</a> for details.</p>
+
+    <h2>Third-party components</h2>
+    <p>Portico releases bundle and link against third-party libraries and tools where needed. Each third-party component remains under its own license, and required notices ship with every release.</p>
   </article>
 </BaseLayout>

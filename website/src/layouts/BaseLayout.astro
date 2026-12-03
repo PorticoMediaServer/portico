@@ -57,5 +57,6 @@ const fullTitle = title === 'Portico' ? 'Portico: Stream your media anywhere' : 
       <slot />
     </main>
     {!hideChrome && <SiteFooter />}
+    {theme === 'promo' && <script is:inline defer src="/scripts/site-interactive.js"></script>}
   </body>
 </html>
