@@ -48,7 +48,8 @@ func (s *Server) picturesKeptHere(r *http.Request) error {
 func (s *Server) profilePictureRoutes() {
 	// The upload's body and the picture's reply are the picture itself, not JSON, so both
 	// are registered by hand.
-	upload := &Route{Pattern: "PUT /v1/profiles/{id}/avatar", Access: SignedIn, Scope: ScopeSession, Response: reflect.TypeFor[Profile]()}
+	upload := &Route{Pattern: "PUT /v1/profiles/{id}/avatar", Access: SignedIn, Scope: ScopeSession,
+		Response: reflect.TypeFor[Profile](), RequestContentType: "image/*"}
 	s.routes = append(s.routes, upload)
 	s.mux.HandleFunc(upload.Pattern, func(w http.ResponseWriter, r *http.Request) {
 		r, err := s.admit(r, upload)
@@ -63,7 +64,7 @@ func (s *Server) profilePictureRoutes() {
 		}
 		s.writeError(w, r, err)
 	})
-	read := &Route{Pattern: "GET /v1/profiles/{id}/avatar", Access: SignedIn, Scope: ScopeRead}
+	read := &Route{Pattern: "GET /v1/profiles/{id}/avatar", Access: SignedIn, Scope: ScopeRead, ResponseContentType: "image/*"}
 	s.routes = append(s.routes, read)
 	s.mux.HandleFunc(read.Pattern, func(w http.ResponseWriter, r *http.Request) {
 		r, err := s.admit(r, read)

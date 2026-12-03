@@ -83,11 +83,17 @@ type ItemPage struct {
 // filter too long for an address or a value that holds a comma. A filter of more than 40
 // conditions, or a condition of more than 100 values, is refused as too long.
 type ItemQueryRequest struct {
-	Library string   `json:"library,omitempty"`
-	Parent  string   `json:"parent,omitempty"`
-	Person  string   `json:"person,omitempty"`
-	Tag     string   `json:"tag,omitempty"`
-	Kind    []string `json:"kind,omitempty"`
+	Library     string   `json:"library,omitempty"`
+	Parent      string   `json:"parent,omitempty"`
+	Person      string   `json:"person,omitempty"`
+	Role        string   `json:"role,omitempty"`
+	CreditGroup string   `json:"creditGroup,omitempty"`
+	Tag         string   `json:"tag,omitempty"`
+	List        string   `json:"list,omitempty"`
+	Collection  string   `json:"collection,omitempty"`
+	Series      string   `json:"series,omitempty"`
+	Publication string   `json:"publication,omitempty"`
+	Kind        []string `json:"kind,omitempty"`
 	// Filter holds the conditions, which all have to pass.
 	Filter   []Condition `json:"filter,omitempty"`
 	Watched  *bool       `json:"watched,omitempty"`
@@ -95,10 +101,12 @@ type ItemQueryRequest struct {
 	InList   *bool       `json:"inList,omitempty"`
 	Sort     string      `json:"sort,omitempty"`
 	// Order is "asc" or "desc"; left out, the sort's own first direction.
-	Order  string `json:"order,omitempty"`
-	Cursor string `json:"cursor,omitempty"`
-	Limit  int    `json:"limit,omitempty"`
-	Total  bool   `json:"total,omitempty"`
+	Order   string   `json:"order,omitempty"`
+	Cursor  string   `json:"cursor,omitempty"`
+	At      *int     `json:"at,omitempty"`
+	Limit   int      `json:"limit,omitempty"`
+	Total   bool     `json:"total,omitempty"`
+	Include []string `json:"include,omitempty"`
 }
 
 // Condition is one filter: a field from the library's filters, some values, and how they
@@ -111,8 +119,43 @@ type Condition struct {
 }
 
 func (req ItemQueryRequest) query() (db.ItemQuery, error) {
-	q := db.ItemQuery{Library: req.Library, Parent: req.Parent, Person: req.Person, Tag: req.Tag, Watched: req.Watched, Favorite: req.Favorite,
+	q := db.ItemQuery{Library: req.Library, Parent: req.Parent, Person: req.Person, Tag: req.Tag, List: req.List,
+		Collection: req.Collection, Series: req.Series, Watched: req.Watched, Favorite: req.Favorite,
 		InList: req.InList, Sort: req.Sort, Cursor: req.Cursor, Limit: max(req.Limit, 0), WithTotal: req.Total}
+	if req.Publication != "" {
+		p, ok := db.ParsePublication(req.Publication)
+		if !ok {
+			return q, ErrField("publication", "Use book, magazine or newspaper.")
+		}
+		q.Publication = &p
+	}
+	if req.Role != "" {
+		parsed, ok := db.ParseCreditRole(req.Role)
+		if !ok || q.Person == "" {
+			return q, ErrField("role", "Use role with one person, and a credit role such as actor or director.")
+		}
+		q.PersonRole = parsed
+	}
+	if req.CreditGroup != "" {
+		if req.CreditGroup != "crew" && req.CreditGroup != "acting" || q.Person == "" || q.PersonRole != 0 {
+			return q, ErrField("creditGroup", "Use creditGroup=acting or crew with one person and without role.")
+		}
+		q.PersonGroup = req.CreditGroup
+	}
+	if req.At != nil {
+		if *req.At < 0 {
+			return q, ErrField("at", "Use a position in the list, counting from 0.")
+		}
+		q.At = *req.At
+	}
+	for _, name := range req.Include {
+		switch name {
+		case "externalIds":
+			q.WithExternalIDs = true
+		default:
+			return q, ErrField("include", `Use "externalIds".`)
+		}
+	}
 	for _, name := range req.Kind {
 		kind, ok := db.ParseItemKind(name)
 		if !ok {
@@ -513,7 +556,7 @@ type StateRequest struct {
 	// MadeAgoMs is how long ago the person made this edit, by the device's own measure, for
 	// an edit that waited while the device was out of reach. The server never reads a
 	// device's clock; of two edits to one field, the one made later wins.
-	MadeAgoMs int64 `json:"madeAgoMs"`
+	MadeAgoMs int64 `json:"madeAgoMs,omitempty"`
 }
 
 // NullableInt tells a number, an explicit null and an absent field apart.
@@ -613,6 +656,12 @@ func (s *Server) itemShape(it db.Item) Item {
 	}
 	if len(it.Credits) > 0 {
 		out.Credits = s.creditShapes(it.Credits)
+	}
+	if len(it.ExternalIDs) > 0 {
+		out.ExternalIDs = map[string]string{}
+		for _, ext := range it.ExternalIDs {
+			out.ExternalIDs[ext.Provider] = ext.ID
+		}
 	}
 	out.Summary = it.Summary
 	out.Author = it.Author

@@ -114,6 +114,8 @@ func receiverError(err error) error {
 
 func (s *Server) receiverRoutes() {
 	// A device is the thing that plays, so these take a signed-in person and not a key.
+	ask := Handle(s, "POST /v1/receivers/{id}/requests", WithProfile, s.askReceiver)
+	ask.Statuses = []int{http.StatusOK, http.StatusCreated}
 	for _, route := range []*Route{
 		Handle(s, "GET /v1/receivers", WithProfile, s.listReceivers),
 		Handle(s, "PUT /v1/receivers/current", WithProfile, s.openReceiver),
@@ -121,7 +123,7 @@ func (s *Server) receiverRoutes() {
 			s.receivers.Close(CallerFrom(r.Context()).SessionID)
 			return None{}, nil
 		}),
-		Handle(s, "POST /v1/receivers/{id}/requests", WithProfile, s.askReceiver),
+		ask,
 		Handle(s, "GET /v1/receivers/{id}/requests/{requestId}", WithProfile, func(r *http.Request, _ None) (ReceiverRequest, error) {
 			req, err := s.receivers.Get(CallerFrom(r.Context()).SessionID, r.PathValue("requestId"))
 			if err == nil && req.To.PublicID != r.PathValue("id") && r.PathValue("id") != "current" {

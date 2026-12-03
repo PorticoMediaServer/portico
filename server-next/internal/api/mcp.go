@@ -38,7 +38,9 @@ func (m MCPReply) reply(http.Header) int {
 }
 
 func (s *Server) mcpRoutes() {
-	Handle(s, "POST /v1/mcp", SignedIn, s.serveMCP).Scope = ScopeRead
+	route := Handle(s, "POST /v1/mcp", SignedIn, s.serveMCP)
+	route.Scope = ScopeRead
+	route.Statuses = []int{http.StatusOK, http.StatusAccepted}
 }
 
 func (s *Server) serveMCP(r *http.Request, body JSON) (MCPReply, error) {

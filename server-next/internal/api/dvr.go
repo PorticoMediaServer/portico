@@ -157,7 +157,7 @@ func (s *Server) dvrRoutes() {
 	Handle(s, "PATCH /v1/dvr/recordings/{id}", WithProfile, s.changeRecording)
 	Handle(s, "DELETE /v1/dvr/recordings/{id}", WithProfile, s.deleteRecording)
 	Handle(s, "GET /v1/dvr/rules", WithProfile, s.listRules)
-	Handle(s, "POST /v1/dvr/rules", WithProfile, s.createRule)
+	Handle(s, "POST /v1/dvr/rules", WithProfile, s.createRule).Statuses = []int{http.StatusOK, http.StatusCreated}
 	Handle(s, "PATCH /v1/dvr/rules/{id}", WithProfile, s.changeRule)
 	Handle(s, "DELETE /v1/dvr/rules/{id}", WithProfile, s.deleteRule)
 	Handle(s, "GET /v1/admin/dvr/tuners", Owner, s.dvrTuners)

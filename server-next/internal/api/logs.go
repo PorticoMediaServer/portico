@@ -127,7 +127,7 @@ func (s *Server) logRoutes() {
 	})
 	// Following the log is a stream of server-sent events, registered by hand: the last
 	// lines in memory, then each new one as it is written.
-	follow := &Route{Pattern: "GET /v1/admin/logs/events", Access: Admin, Scope: ScopeAdmin}
+	follow := &Route{Pattern: "GET /v1/admin/logs/events", Access: Admin, Scope: ScopeAdmin, ResponseContentType: "text/event-stream"}
 	s.routes = append(s.routes, follow)
 	s.mux.HandleFunc(follow.Pattern, func(w http.ResponseWriter, r *http.Request) {
 		r, err := s.admit(r, follow)
@@ -143,7 +143,8 @@ func (s *Server) logRoutes() {
 		}
 		s.followLog(w, r)
 	})
-	export := &Route{Pattern: "POST /v1/admin/support-export", Access: Owner, Scope: ScopeAdmin, Request: reflect.TypeFor[SupportExportRequest]()}
+	export := &Route{Pattern: "POST /v1/admin/support-export", Access: Owner, Scope: ScopeAdmin,
+		Request: reflect.TypeFor[SupportExportRequest](), ResponseContentType: "application/zip"}
 	s.routes = append(s.routes, export)
 	s.mux.HandleFunc(export.Pattern, func(w http.ResponseWriter, r *http.Request) {
 		r, err := s.admit(r, export)

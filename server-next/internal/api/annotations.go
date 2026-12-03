@@ -38,15 +38,15 @@ type Annotation struct {
 // annotation, the one made later wins.
 type AnnotationBody struct {
 	Kind      string  `json:"kind"`
-	Color     string  `json:"color"`
+	Color     string  `json:"color,omitempty"`
 	Location  string  `json:"location"`
-	MadeOn    string  `json:"madeOn"`
+	MadeOn    string  `json:"madeOn,omitempty"`
 	Progress  float64 `json:"progress"`
-	Chapter   string  `json:"chapter"`
-	Text      string  `json:"text"`
-	Note      string  `json:"note"`
-	Extra     JSON    `json:"extra"`
-	MadeAgoMs int64   `json:"madeAgoMs"`
+	Chapter   string  `json:"chapter,omitempty"`
+	Text      string  `json:"text,omitempty"`
+	Note      string  `json:"note,omitempty"`
+	Extra     JSON    `json:"extra,omitempty"`
+	MadeAgoMs int64   `json:"madeAgoMs,omitempty"`
 }
 
 // AnnotationChange is one change in a batch: an annotation added or changed, or with Delete,

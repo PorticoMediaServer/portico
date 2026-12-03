@@ -26,7 +26,7 @@ export type ContentScope = Readonly<{ viewerId: string; serverId: string }>;
 /** One caller opening's signal and its own currentness predicate. */
 export type ContentReadContext = Readonly<{ signal: AbortSignal; isCurrent: () => boolean }>;
 export interface LibraryContentApi {
-  request<T>(path: string, method?: string, body?: unknown, signal?: AbortSignal): Promise<T>;
+  request<T>(path: string, method?: string, body?: unknown, signal?: AbortSignal, options?: Readonly<{headers?: Readonly<Record<string, string>>}>): Promise<T>;
   requestRaw?(path: string, method: string, options?: Readonly<{headers?: Readonly<Record<string, string>>; body?: unknown; signal?: AbortSignal; deadlineMs?: number; singleAttempt?: boolean}>): Promise<import('./read-preparation.ts').PreparationResponse>;
 }
 export type ContentEntryKind = 'ebook' | 'comic' | 'movie' | 'show' | 'season' | 'episode' | 'artist' | 'album' | 'song' | 'book' | 'audiobook_file' | 'chapter' | 'collection' | 'category' | 'author' | 'book_series' | 'disc' | 'extra' | 'playlist' | 'radio';

@@ -3,10 +3,11 @@ package api
 import (
 	"context"
 	"fmt"
+	"net/http/httptest"
 	"strings"
+	"testing"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
-	"testing"
 )
 
 func TestOwnerReviewsSegmentsAndKeepsEditsThroughRedetection(t *testing.T) {
@@ -22,25 +23,40 @@ func TestOwnerReviewsSegmentsAndKeepsEditsThroughRedetection(t *testing.T) {
 		t.Fatal(review)
 	}
 	entry := review.Seasons[0].Entries[0]
-	if entry.SourceID == "" || entry.SourceRevision == "" || entry.DurationUS == "0" {
+	if entry.SourceID == "" || entry.SourceRevision == "" || entry.DurationMs == 0 {
 		t.Fatal(entry)
 	}
-	req := SegmentMarkerEdit{SourceID: entry.SourceID, SourceRevision: entry.SourceRevision, ExpectedRevision: entry.MarkerRevision,
-		RequestID: "one-intro", Action: "create", Kind: "intro", StartUS: "1000000", EndUS: "2000000"}
-	path := "/v1/items/" + entry.ItemID + "/analysis/markers"
+	sendMarker := func(token, key string, rev int64, body SegmentMarkerEdit) *httptest.ResponseRecorder {
+		r := newRequest("POST", "/v1/admin/items/"+entry.ItemID+"/markers", token, body)
+		if key != "" {
+			r.Header.Set("Idempotency-Key", key)
+		}
+		if rev >= 0 {
+			r.Header.Set("If-Match", fmt.Sprintf(`"%d"`, rev))
+		}
+		return serve(sh.s, r)
+	}
+	req := SegmentMarkerEdit{SourceID: entry.SourceID, SourceRevision: entry.SourceRevision,
+		Action: "create", Kind: "intro", StartMs: 1000, EndMs: 2000}
+	if w := sendMarker(sh.owner, "", entry.MarkerRevision, req); w.Code != 400 {
+		t.Fatal("missing Idempotency-Key", w.Code, w.Body)
+	}
+	if w := sendMarker(sh.owner, "one-intro", -1, req); w.Code != 428 {
+		t.Fatal("missing If-Match", w.Code, w.Body)
+	}
 	for i := 0; i < 2; i++ {
-		if w := call(t, sh.s, "POST", path, sh.owner, req, nil); w.Code != 204 {
+		if w := sendMarker(sh.owner, "one-intro", entry.MarkerRevision, req); w.Code != 204 {
 			t.Fatal(w.Code, w.Body)
 		}
 	}
 	review = get[SegmentTitleReview](t, sh.s, sh.owner, "/v1/admin/segments/titles/"+title.ID)
 	entry = review.Seasons[0].Entries[0]
-	if len(entry.Markers) != 1 || !entry.Markers[0].Approved || !entry.Markers[0].AutomaticSafe {
+	if len(entry.Markers) != 1 || !entry.Markers[0].Approved || !entry.Markers[0].AutomaticSafe ||
+		entry.Markers[0].StartMs != 1000 || entry.Markers[0].EndMs != 2000 {
 		t.Fatal(entry)
 	}
-	req.RequestID, req.Action, req.MarkerID = "dismiss-intro", "dismiss", entry.Markers[0].ID
-	req.ExpectedRevision = entry.MarkerRevision
-	if w := call(t, sh.s, "POST", path, sh.owner, req, nil); w.Code != 204 {
+	req.Action, req.MarkerID = "dismiss", entry.Markers[0].ID
+	if w := sendMarker(sh.owner, "dismiss-intro", entry.MarkerRevision, req); w.Code != 204 {
 		t.Fatal(w.Code, w.Body)
 	}
 	entries, err := sh.s.db.SegmentEntries(ctx, sh.library, title.ID, 0, 1)
@@ -56,8 +72,7 @@ func TestOwnerReviewsSegmentsAndKeepsEditsThroughRedetection(t *testing.T) {
 	if len(entry.Markers) != 1 || entry.Markers[0].ViewerVisible || entry.Markers[0].AutomaticSafe {
 		t.Fatal("detection lost the dismissal", entry)
 	}
-	req.RequestID = "stale-edit"
-	if w := call(t, sh.s, "POST", path, sh.owner, req, nil); w.Code != 412 {
+	if w := sendMarker(sh.owner, "stale-edit", entry.MarkerRevision-1, req); w.Code != 412 {
 		t.Fatal("stale review applied", w.Code, w.Body)
 	}
 	for _, token := range []string{sh.member, sh.limitedAdmin, ""} {
@@ -67,7 +82,7 @@ func TestOwnerReviewsSegmentsAndKeepsEditsThroughRedetection(t *testing.T) {
 				t.Fatal(route, w.Code, w.Body)
 			}
 		}
-		if w := call(t, sh.s, "POST", path, token, req, nil); w.Code != 403 && w.Code != 401 {
+		if w := sendMarker(token, "unauth", entry.MarkerRevision, req); w.Code != 403 && w.Code != 401 {
 			t.Fatal(w.Code, w.Body)
 		}
 	}

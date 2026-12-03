@@ -99,8 +99,8 @@ export function openSubtitlesSummary(status:OpenSubtitlesStatus,i18n:I18n,now=se
  if(!status.checkedAt)return Object.freeze({tone:'neutral',text:t('server.metadata.openSubtitlesNotTested')});
  return Object.freeze({tone:'healthy',text:status.account==='signed_in'?t('server.metadata.openSubtitlesSignedIn'):t('server.metadata.openSubtitlesKeyWorks'),...(downloads?{downloads}:{})});
 }
-type Request=<T>(path:string,method?:string,body?:unknown)=>Promise<T>;
-export function metadataSettingsService(request:Request){const path=routePath("get_metadata_settings");return Object.freeze({async read(){return parseMetadataSettings(await request<unknown>(path));},async save(change:MetadataSettingsChange){if(change.artworkMaxEdge!==undefined&&!isArtworkMaxEdge(change.artworkMaxEdge))throw new Error(unreadableServerResponse);return parseMetadataSettings(await request<unknown>(path,'PUT',change));},
+type Request=<T>(path:string,method?:string,body?:unknown,signal?:AbortSignal,options?:Readonly<{headers?:Readonly<Record<string,string>>}>)=>Promise<T>;
+export function metadataSettingsService(request:Request){const path=routePath("get_metadata_settings");return Object.freeze({async read(){return parseMetadataSettings(await request<unknown>(path));},async save(change:MetadataSettingsChange){if(change.artworkMaxEdge!==undefined&&!isArtworkMaxEdge(change.artworkMaxEdge))throw new Error(unreadableServerResponse);const {expectedRevision,...body}=change;return parseMetadataSettings(await request<unknown>(path,'PUT',body,undefined,{headers:{'If-Match':`"${expectedRevision}"`}}));},
  /** Test connection: OpenSubtitles is asked now whether the saved key and account work. */
  async checkOpenSubtitles(){return parseOpenSubtitlesStatus(await request<unknown>(routePath("check_opensubtitles"),'POST'));}});}
 const GIBIBYTE=2**30;

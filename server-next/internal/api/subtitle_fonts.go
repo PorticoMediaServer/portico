@@ -11,7 +11,7 @@ import (
 // subtitleFontRoutes gives device subtitle renderers the same CJK fallback as
 // burned-in subtitles. It is a bundled, licensed asset, unrelated to any title.
 func (s *Server) subtitleFontRoutes() {
-	route := &Route{Pattern: "GET /v1/subtitle-fonts/cjk", Access: Public, Scope: ScopeOpen}
+	route := &Route{Pattern: "GET /v1/subtitle-fonts/cjk", Access: Public, Scope: ScopeOpen, ResponseContentType: "font/otf"}
 	s.routes = append(s.routes, route)
 	s.mux.HandleFunc(route.Pattern, func(w http.ResponseWriter, r *http.Request) {
 		font, tag := mediaexec.CJKFont()

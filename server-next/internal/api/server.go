@@ -107,6 +107,14 @@ type Route struct {
 	// Status is the status of a reply with a body when it is not 200: 202 for a slow write
 	// that answers with a job to watch.
 	Status int
+	// Statuses lists all HTTP success status codes emitted by a route whose handler picks
+	// a status dynamically (for example 201/202), for OpenAPI generation.
+	Statuses []int
+	// ResponseContentType names the media type for non-JSON or streaming responses
+	// (such as text/event-stream, image/*, application/octet-stream, application/zip).
+	ResponseContentType string
+	// RequestContentType names the media type for non-JSON uploads (such as image/*).
+	RequestContentType string
 	// Confirm describes the required confirm query of a destructive handler.
 	Confirm string
 	// BodyLimit is the largest request body the route takes, when it is not maxBody.
@@ -471,6 +479,19 @@ func ReturnsETag(t reflect.Type) bool {
 		return h.Get("ETag") != ""
 	}
 	return false
+}
+
+// ReturnsStatus reports the fixed HTTP status code emitted by a response type via replier,
+// or 0 if the type uses the default status or selects its status dynamically per instance.
+func ReturnsStatus(t reflect.Type) int {
+	if t == nil || t == reflect.TypeFor[MCPReply]() {
+		return 0
+	}
+	v := reflect.New(t)
+	if rep, ok := v.Elem().Interface().(replier); ok {
+		return rep.reply(http.Header{})
+	}
+	return 0
 }
 
 // JSON is a value this server passes through as it is: a device's capability document, or

@@ -156,7 +156,8 @@ func (s *Server) artworkRoutes() {
 		return s.pictures(r, id, db.ImageThumb)
 	}))
 	// An upload's body is the picture itself, not JSON, so it is registered by hand.
-	upload := &Route{Pattern: "POST /v1/admin/items/{id}/artwork", Access: Admin, Scope: ScopeLibrary, Response: reflect.TypeFor[ArtworkPicture]()}
+	upload := &Route{Pattern: "POST /v1/admin/items/{id}/artwork", Access: Admin, Scope: ScopeLibrary,
+		Response: reflect.TypeFor[ArtworkPicture](), RequestContentType: "image/*", Statuses: []int{http.StatusCreated}}
 	s.routes = append(s.routes, upload)
 	s.mux.HandleFunc(upload.Pattern, func(w http.ResponseWriter, r *http.Request) {
 		r, err := s.admit(r, upload)

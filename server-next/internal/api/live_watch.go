@@ -47,7 +47,7 @@ func (s *Server) LiveHLSWith(engine LiveHLS) { s.liveHLS = engine }
 // permission, like every media address; it ends with the session. A session played as HLS
 // is served beneath it: index.m3u8 (at= asks for a moment) and the files it names.
 func (s *Server) liveStreamRoute() {
-	files := &Route{Pattern: "GET /v1/live/streams/{grant}/{file}", Access: Public, Scope: ScopeOpen}
+	files := &Route{Pattern: "GET /v1/live/streams/{grant}/{file}", Access: Public, Scope: ScopeOpen, ResponseContentType: "application/octet-stream"}
 	s.routes = append(s.routes, files)
 	s.mux.HandleFunc(files.Pattern, func(w http.ResponseWriter, r *http.Request) {
 		v, ok := s.viewings.ByGrant(r.PathValue("grant"))
@@ -61,7 +61,7 @@ func (s *Server) liveStreamRoute() {
 		}
 		s.liveHLS.ServeLive(w, r, v.ID, r.PathValue("file"))
 	})
-	route := &Route{Pattern: "GET /v1/live/streams/{grant}", Access: Public, Scope: ScopeOpen}
+	route := &Route{Pattern: "GET /v1/live/streams/{grant}", Access: Public, Scope: ScopeOpen, ResponseContentType: "application/octet-stream"}
 	s.routes = append(s.routes, route)
 	s.mux.HandleFunc(route.Pattern, func(w http.ResponseWriter, r *http.Request) {
 		v, ok := s.viewings.ByGrant(r.PathValue("grant"))
