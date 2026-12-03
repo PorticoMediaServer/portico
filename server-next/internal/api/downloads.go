@@ -879,65 +879,12 @@ func (s *Server) serveDownload(w http.ResponseWriter, r *http.Request, grant, fi
 	// what was asked for, If-Range against the ETag included. Wrap with a periodic revocation
 	// guard so disabling a member, revoking a session, or withdrawing visibility cuts off an
 	// already-started multi-GB transfer mid-stream.
-	guarded := &guardedDownloadReader{
-		ReadSeeker: f.ReadSeeker,
-		everyBytes: downloadRevocationCheckBytes,
-		everyTime:  downloadRevocationCheckInterval,
-		lastCheck:  s.now(),
-		now:        s.now,
-		check: func() error {
-			if userID != 0 {
-				if err := s.refuseNonOwnerAway(r, userID); err != nil {
-					return err
-				}
-			}
-			return s.downloads.StillAllowed(r.Context(), grant, atHome)
-		},
-	}
+	guarded := s.newGuardedDownloadReader(r, f.ReadSeeker, userID, grant, atHome)
 	read, sent := &tailReader{ReadSeeker: guarded, size: f.Size}, &sentWriter{ResponseWriter: w}
 	http.ServeContent(sent, r, "", f.Modified, read)
 	if read.end && sent.err == nil && guarded.err == nil {
 		f.Whole()
 	}
-}
-
-var (
-	downloadRevocationCheckBytes    int64 = 2 << 20
-	downloadRevocationCheckInterval       = 5 * time.Second
-)
-
-// guardedDownloadReader re-verifies download authorization periodically during long transfers
-// so an in-flight download stops promptly if the session, account, permission, or visibility ends.
-type guardedDownloadReader struct {
-	io.ReadSeeker
-	everyBytes int64
-	everyTime  time.Duration
-	sinceBytes int64
-	lastCheck  time.Time
-	now        func() time.Time
-	check      func() error
-	err        error
-}
-
-func (g *guardedDownloadReader) Read(p []byte) (int, error) {
-	if g.err != nil {
-		return 0, g.err
-	}
-	now := g.now()
-	if g.sinceBytes >= g.everyBytes || (g.everyTime > 0 && now.Sub(g.lastCheck) >= g.everyTime) {
-		if err := g.check(); err != nil {
-			g.err = err
-			return 0, err
-		}
-		g.sinceBytes = 0
-		g.lastCheck = now
-	}
-	if g.everyBytes > 0 && int64(len(p)) > g.everyBytes-g.sinceBytes {
-		p = p[:g.everyBytes-g.sinceBytes]
-	}
-	n, err := g.ReadSeeker.Read(p)
-	g.sinceBytes += int64(n)
-	return n, err
 }
 
 // tailReader notes whether a read reached the file's last byte.
