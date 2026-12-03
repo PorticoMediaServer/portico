@@ -117,8 +117,8 @@ function Context({context, source, loading, centred}: {context?: string; source?
   // Rule 10: "Playing from" and its source wrap to another line; nothing is cut.
   return <View style={{flex: 1, minWidth: 0, alignItems: centred ? 'center' : 'flex-start', flexDirection: centred ? 'column' : 'row', flexWrap: centred ? undefined : 'wrap', columnGap: theme.space.tight}}>
     <Text style={[centred ? theme.type.label : theme.type.rowHelp, {color: theme.colors.textSecondary, textAlign: centred ? 'center' : undefined, includeFontPadding: false}]}>{loading ? '' : context}</Text>
-    {source !== undefined && !loading && <Text style={[centred ? theme.type.rowLabel : theme.type.rowHelp, {flexShrink: 1, color: theme.colors.text, fontFamily: theme.type.groupLabel.fontFamily, textAlign: centred ? 'center' : undefined, includeFontPadding: false},
-      centred ? {fontSize: 14.5 * theme.textScale, lineHeight: Math.ceil(14.5 * 1.36) * theme.textScale, marginTop: -2} : undefined]}>{source}</Text>}
+    {source !== undefined && !loading && <Text style={[centred ? theme.type.groupLabel : theme.type.rowHelp, {flexShrink: 1, color: theme.colors.text, fontFamily: theme.type.groupLabel.fontFamily, textAlign: centred ? 'center' : undefined, includeFontPadding: false},
+      centred ? {marginTop: -theme.space.hairline * 2} : undefined]}>{source}</Text>}
   </View>;
 }
 

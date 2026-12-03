@@ -116,13 +116,14 @@ test('UX-34: phone AudioPlayerFrame matches phone-app.html typography, centred h
     assert.equal(button.props.align, 'center', `${id} vertically centres inside its row`);
   }
 
-  // 2. Context ("Playing from" / "After Hours") uses compact phone typography (12px + 14.5px with -2 top margin).
+  // 2. Context ("Playing from" / "After Hours") uses compact phone theme roles (label + groupLabel with -2 top margin).
   const contextText = tree.find(node => node.type === 'Text' && node.props.children?.[0] === 'Playing from');
   const sourceText = tree.find(node => node.type === 'Text' && node.props.children?.[0] === 'After Hours');
   assert.ok(contextText && sourceText);
-  assert.equal(flat(contextText.props.style).fontSize, 12);
+  assert.equal(flat(contextText.props.style).fontSize, theme.type.label.fontSize);
   assert.equal(flat(contextText.props.style).includeFontPadding, false);
-  assert.equal(flat(sourceText.props.style).fontSize, 14.5);
+  assert.equal(flat(sourceText.props.style).fontSize, theme.type.groupLabel.fontSize);
+  assert.equal(flat(sourceText.props.style).fontFamily, theme.type.groupLabel.fontFamily);
   assert.equal(flat(sourceText.props.style).marginTop, -2);
   assert.equal(flat(sourceText.props.style).includeFontPadding, false);
 
