@@ -1,91 +1,103 @@
 ---
-title: Install with Docker
-description: Set up a Portico Server container with persistent data and media mounts.
+title: Docker & NAS
+description: Run Portico Server in Docker with Intel, AMD, or NVIDIA hardware transcoding on Linux, Unraid, TrueNAS, or Synology.
 category: install
 order: 4
 audience: Server owners
-updated: 2026-10-18
+updated: 2026-12-02
 ---
 
-Use `ghcr.io/porticomediaserver/portico-server:latest`, or replace `latest` with a release version tag. The image includes the server, Portico Web, FFmpeg and FFprobe.
+The official multi-architecture image (`amd64` and `arm64`) is published at `ghcr.io/porticomediaserver/portico-server:latest`.
 
-## Data, media and port
-
-- Persist `/var/lib/portico`. It holds configuration, the database, artwork, logs and generated playback files. There isn't a separate required configuration volume.
-- Mount media separately, for example host `/srv/media` at container `/media`. Use read-only mounts unless you explicitly enable media writes.
-- Publish TCP `32500`, the default listener. HTTP and HTTPS use the same port.
-
-The image runs as the unprivileged `portico` user. A named data volume uses the image's directory permissions. Host media permissions must let the container user read files and traverse directories. A bind-mounted data folder must also be writable by that user.
-
-## Start with Docker
-
-Create `/srv/media` on the host, or replace it below with your existing media directory. Set `TZ` to your IANA time zone for maintenance schedules.
+## Quick `docker run`
 
 ```sh
-docker volume create portico-state
-docker run -d --name portico --restart unless-stopped --stop-timeout 45 \
+docker run -d \
+  --name portico \
+  --restart unless-stopped \
+  --stop-timeout 45 \
   -p 32500:32500 \
   -e TZ=America/Halifax \
-  -v portico-state:/var/lib/portico \
+  -e PUID=1000 \
+  -e PGID=1000 \
+  -v /srv/portico/config:/config \
+  -v /srv/portico/transcode:/transcode \
   -v /srv/media:/media:ro \
   ghcr.io/porticomediaserver/portico-server:latest
 ```
 
-Open `http://127.0.0.1:32500/` on the Docker host, or use its local IP address from another device. Follow [Complete first-run setup](/docs/install/first-run/). When adding a library, use its container path, such as `/media/Movies`.
+Read your first-run setup code from the logs (or from `/srv/portico/config/setup-code.txt`):
 
-## Use Docker Compose
+```sh
+docker logs portico 2>&1 | grep -i 'setup code'
+```
 
-Save this as `compose.yaml`, adjusting the media path and time zone:
+Then open `http://<host-ip>:32500/` in your browser.
+
+## Docker Compose (Intel / AMD hardware transcoding)
+
+Pass `/dev/dri` into the container to enable Intel Quick Sync or AMD VA-API. The image includes the required media drivers and detects device group permissions automatically:
 
 ```yaml
 services:
   portico:
     image: ghcr.io/porticomediaserver/portico-server:latest
-    container_name: portico
     restart: unless-stopped
     stop_grace_period: 45s
     ports:
       - "32500:32500"
     environment:
-      TZ: America/Halifax
+      PUID: "1000"
+      PGID: "1000"
+      UMASK: "0002"
+      TZ: "America/Halifax"
     volumes:
-      - portico-state:/var/lib/portico
+      - ./config:/config
+      - ./transcode:/transcode
       - /srv/media:/media:ro
-
-volumes:
-  portico-state:
-    name: portico-state
+    devices:
+      - /dev/dri:/dev/dri
 ```
 
-Run `docker compose up -d`. Use either this Compose setup or the `docker run` example for the named container.
+## Docker Compose (NVIDIA NVENC)
 
-## Environment settings
+With the NVIDIA Container Toolkit installed on the host, pass your GPU with `gpus: all`:
 
-The image already supplies these defaults:
+```yaml
+services:
+  portico:
+    image: ghcr.io/porticomediaserver/portico-server:latest
+    restart: unless-stopped
+    stop_grace_period: 45s
+    ports:
+      - "32500:32500"
+    gpus: all
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      UMASK: "0002"
+      TZ: "America/Halifax"
+      NVIDIA_VISIBLE_DEVICES: "all"
+      NVIDIA_DRIVER_CAPABILITIES: "compute,video,utility"
+    volumes:
+      - ./config:/config
+      - ./transcode:/transcode
+      - /srv/media:/media:ro
+```
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `PORTICO_STATE_DIR` | `/var/lib/portico` | Persistent server data |
-| `PORTICO_BIND` | `[::]:32500` | Listener inside the container |
-| `PORTICO_WEB_DIR` | `/opt/portico/web` | Bundled Portico Web |
-| `PORTICO_FFMPEG` | `/opt/portico/third_party/ffmpeg/bin/ffmpeg` | Bundled conversion tool |
-| `PORTICO_FFPROBE` | `/opt/portico/third_party/ffmpeg/bin/ffprobe` | Bundled media analysis tool |
+## Volume and environment notes
 
-Optional `PORTICO_CACHE_DIR` and `PORTICO_BACKUP_DIR` values must be absolute, writable container paths. Mount persistent storage for backups. A separate cache mount can hold temporary generated playback files. Changing an environment path alone doesn't create a host mount.
+- **`/config` is required:** The container refuses to start if `/config` is not mounted to a host folder or named volume. Keep `/config` on a local SSD — never on an NFS or SMB share.
+- **`/transcode`:** Map to a fast local SSD or `tmpfs` RAM disk for temporary conversions.
+- **Media mounts:** Mount media read-only (`:ro`) unless you want Portico to delete files from disk or save DVR recordings into that mount.
+- **`PUID` / `PGID`:** Default `1000:1000`. Match the UID/GID that owns or can read your media folders.
+- **Health check:** The container ships with a built-in health check (`portico-server --health-check`).
+- **Ready-made NAS templates:** Ready-to-use Compose and template files for **Unraid**, **TrueNAS**, and **Synology** live under `packaging/` in the [Portico repository](https://github.com/PorticoMediaServer/portico/tree/main/packaging).
 
-`PORTICO_DECODER_SANDBOX` accepts `required` to fail media jobs when the decoder sandbox is unavailable, or `off` to disable it. By default, Portico uses the sandbox where the host permits it and reports fallback restrictions in diagnostics.
+## Upgrading
 
-## Networking and shutdown
+Pull the latest image and recreate the container — your database, artwork, and settings stay safely inside `/config`:
 
-The published port supports direct connections. LAN multicast discovery needs host networking; the examples above use a bridge network, so connect by server address. If you switch to host networking on a supported host, remove the port mapping.
-
-The image includes an init process. Keep its entrypoint and allow at least 45 seconds for shutdown. Its built-in health check reports readiness without credentials.
-
-## Updates
-
-1. Back up Portico data. See [Back up Portico Server](/docs/administration/backups/).
-2. Run `docker compose pull`, then `docker compose up -d`. For a container started with `docker run`, pull the image, stop and remove the old container, then repeat the command with the same mounts.
-3. Check `docker logs --tail 100 portico` and the container's health.
-4. Keep your backup until playback and server settings are checked.
-
-Don't delete `portico-state` when replacing the container. Avoid `docker compose down -v`, which removes its data volume.
+```sh
+docker compose pull && docker compose up -d
+```

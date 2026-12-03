@@ -1,32 +1,29 @@
 ---
-title: Report a product issue
-description: How to send a reproducible client or server bug report without sharing secrets or private media.
+title: Reporting bugs & issues
+description: How to file clear, actionable bug reports and feature requests on GitHub without leaking private data.
 category: developers
-order: 5
-audience: Developers
-updated: 2026-10-18
+order: 6
+audience: Everyone
+updated: 2026-12-02
 ---
 
-## Describe the failure
+Portico is developed in the open at [github.com/PorticoMediaServer/portico](https://github.com/PorticoMediaServer/portico).
 
-Identify:
+- **Bug reports:** Open an issue in [GitHub Issues](https://github.com/PorticoMediaServer/portico/issues).
+- **Feature ideas & general questions:** Start a thread in [GitHub Discussions](https://github.com/PorticoMediaServer/portico/discussions).
+- **Security vulnerabilities:** Never open a public issue — follow [Report a security issue](/docs/security/report-a-security-issue/).
 
-- The Portico component and version
-- The operating system or device
-- Whether you used Portico Web bundled with the server, Portico Account sign-in or a native app
-- The exact action that failed
-- What you expected, and what happened instead
+## What makes a great bug report
 
-## Narrow it down
+1. **Exact versions:** Portico Server version, OS / Docker tag, and which app or browser you used.
+2. **Steps to reproduce:** What you clicked or ran, what you expected, and what actually happened.
+3. **Relevant log excerpt:** Grab the matching lines from `logs/server-<date>.log` (or browser DevTools console/network error envelope, including `requestId` and `code`).
+4. **Media details (for playback bugs):** Container, video/audio codecs, subtitle type, and whether playback showed Direct Play or Transcode.
 
-Reduce the problem to the shortest sequence that still fails. Say whether it happens for every account, library, media item, server, network or client.
+## Scrub private information first
 
-## Attach evidence
+Before posting logs or screenshots publicly, remove:
 
-Include a request identifier, a short relevant log excerpt and the playback decision when they apply. In Portico Web, server logs are under **Settings → Server → Troubleshooting**. The server version appears under **Settings → Server → General**.
-
-Before you send them, remove tokens, cookies, emails, public or private addresses, filesystem paths, and media names that should stay private.
-
-## Security problems
-
-Report security vulnerabilities through [Report a security issue](/docs/security/report-a-security-issue/), not as a public product issue.
+- Passwords, bearer tokens, API keys, and webhook signing secrets
+- Public IP addresses, private domains, or email addresses you don't want public
+- Media filenames or folder paths you prefer to keep private

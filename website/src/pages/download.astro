@@ -26,16 +26,15 @@ const action = (item: DownloadItem) => item.href;
     <div class="container">
       <div class="page-hero-grid">
         <h1 class="t-hero">Download Portico.</h1>
-        <div>
+        <div class="page-hero-body">
           <p class="t-lede">
             Install <strong>Portico Server</strong> on the machine that holds your media, then open Portico Web or install the app on each screen you watch on. Joining someone else's server? You only need a browser or app.
           </p>
           <div class="jump-pills" aria-label="Jump to section">
-            <a href={`#${groupId(serverGroup.title)}`}>{serverGroup.title}</a>
-            {appGroups.map((group) => (
-              <a href={`#${groupId(group.title)}`}>{group.title}</a>
-            ))}
-            <a href="https://web.getportico.tv">Open Portico Web</a>
+            <a href={`#${groupId(serverGroup.title)}`}>Server</a>
+            <a href={`#${groupId(appGroups[0].title)}`}>Phones &amp; tablets</a>
+            <a href={`#${groupId(appGroups[1].title)}`}>TV &amp; streaming</a>
+            <a href="https://web.getportico.tv">Web app</a>
           </div>
         </div>
       </div>

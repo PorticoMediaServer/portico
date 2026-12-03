@@ -6,27 +6,27 @@ import { docCategories } from '@/data/docs';
 const entries = (await getCollection('docs')).sort((a, b) => a.data.order - b.data.order);
 ---
 
-<DocsLayout title="Documentation" description="Install Portico Server, organize your library, connect every screen, and keep it all running." wide>
+<DocsLayout title="Documentation" description="Practical guides for installing Portico Server, organizing media, streaming on every screen, and building on the /v1 API." wide>
   <div class="docs-landing">
     <header class="docs-landing-head">
       <h1>Portico documentation</h1>
-      <p>Everything from the first install to backups and troubleshooting. Pick the path that fits, or press <kbd>/</kbd> to search every article.</p>
+      <p>Everything you need to run a server, organize your library, share with family, or build on the API. Press <kbd>/</kbd> anywhere to search.</p>
     </header>
     <div class="docs-paths">
       <a href="/docs/start/quick-start/">
-        <small>Run a server</small>
+        <small>New server</small>
         <strong>Quick start</strong>
-        <span>Install Portico Server, create the owner, add a library and test playback.</span>
+        <span>Install Portico Server, enter your setup code, add your first folder, and press play.</span>
       </a>
-      <a href="/docs/clients/connect-a-client/">
-        <small>Join a server</small>
-        <strong>Connect an app</strong>
-        <span>Someone shared their server with you? Sign in and start watching.</span>
+      <a href="/docs/clients/apps-and-connect/">
+        <small>Joining a server</small>
+        <strong>Connect your screens</strong>
+        <span>Sign in on a TV, phone, tablet, or browser — with or without a Portico Account.</span>
       </a>
       <a href="/developers/api/">
-        <small>Build on Portico</small>
-        <strong>Integrations</strong>
-        <span>Connect a tool or build a script with a short task guide.</span>
+        <small>Open /v1 API</small>
+        <strong>Integrations &amp; clients</strong>
+        <span>Scoped API keys, device-code sign-in, signed webhooks, MCP, and OpenAPI 3.1 reference.</span>
       </a>
     </div>
     <div class="docs-directory">
