@@ -166,7 +166,7 @@ function GuideTools({list = false}: {list?: boolean}) {
 function LiveActions({list = false}: {list?: boolean}) {
   const {phone, tv, theme} = useScale();
   if (tv) return <><Button variant="glass" size="small" trailingIcon="i-chdown" onPress={none}>{f('todayShort')}</Button><Button variant="glass" size="small" onPress={none}>{f('now')}</Button><Button variant="glass" size="small" icon="i-rec" onPress={none}>{f('tabRecordings')}</Button></>;
-  const view = <Segmented variant="glass" value={list ? 'list' : 'grid'} onValueChange={none} items={[{value: 'list', label: f('list'), icon: 'i-list'}, {value: 'grid', label: f(phone ? 'guide' : 'grid'), icon: 'i-grid'}]}/>;
+  const view = <Segmented variant="glass" value={list ? 'list' : 'grid'} onValueChange={none} items={[{value: 'grid', label: f(phone ? 'guide' : 'grid'), icon: 'i-grid'}, {value: 'list', label: f('list'), icon: 'i-list'}]}/>;
   // A phone's Recordings is a bare glyph in the title row, as a bar's actions are.
   return phone ? <>{view}<Button variant="text" icon="i-rec-ring" iconColor={theme.colors.text} iconOnly accessibilityLabel={f('tabRecordings')} onPress={none}/></> : view;
 }

@@ -50,6 +50,15 @@ export function guideFrame(props: GuidePageProps, model: ReturnType<typeof useLi
     : <Select testID="live-day" chevron="down" accessibilityLabel={t('guide.day')} disabled={daysCount < 1} value={String(currentDay)}
         options={days.map(day => ({value: String(day), label: day === today ? t('guide.today') : fullDate(day)}))} onValueChange={chooseDay}/>;
   const sortPicker = phoneChrome ? <NativeLivePhonePicker testID="live-sort" accessibilityLabel={t('channels.sort')} value={state.options.sort ?? 'number'}
+    style={{
+      minHeight: theme.spec.chip.height[theme.column],
+      paddingHorizontal: theme.spec.chip.paddingX[theme.column],
+      gap: theme.spec.chip.gap[theme.column],
+      borderRadius: theme.spec.chip.radius[theme.column],
+      borderWidth: theme.space.hairline,
+      borderColor: theme.colors.line,
+      backgroundColor: theme.colors.raised,
+    }}
     options={sortOptions.map(option => ({id: option.value, label: option.label}))} onChange={chooseSort} placement="bottom-end" secondary>
       {sortOptions.find(option => option.value === state.options.sort)?.label}
     </NativeLivePhonePicker> : <Select testID="live-sort" chevron="down" accessibilityLabel={t('channels.sort')} value={state.options.sort ?? 'number'}
@@ -143,13 +152,11 @@ export function guideFrame(props: GuidePageProps, model: ReturnType<typeof useLi
     {view === 'guide' && <Button testID="live-later" variant="glass" size="small" trailingIcon="i-right" accessibilityLabel={t('guide.later')} disabled={!panActive} onPress={() => pan.adjust(4 * SLOT_MS)}>2 h</Button>}
     {sortPicker}
   </GuideActionRow>;
-  const phoneOwner = managesServer && <Button testID="live-owner-open" variant="icon" size="small" icon="i-sliders"
-    accessibilityLabel={t('settings.server.live')} onPress={() => openManagement()}/>;
   const phoneActions = <>{viewSwitch}{hasRecordings && recordingsIcon}</>;
   const channelFilters = <GuideFilterStrip choices={filterChips} leading={phoneChrome && sourcePicker}
     region={{id: filters, orientation: 'horizontal', entry: state.options.favorites ? 'favorites' : state.options.group ? `group:${state.options.group}` : 'all',
       edges: {left: ids.rail, up: controls, down: grid}}}/>;
-  const phoneToolbar = <>{view === 'guide' ? dayPicker : <GuideOnNow label={t('guide.onNow')} clock={clock(now)}/>}{phoneOwner}{sortPicker}</>;
+  const phoneToolbar = <>{view === 'guide' ? dayPicker : <GuideOnNow label={t('guide.onNow')} clock={clock(now)}/>}{sortPicker}</>;
   const ticks = rulerTicks(start - overscan, end + overscan, px, state.options.timezone).map(tick => ({
     at: tick.atMs, left: tick.x - overscan * px, label: clock(tick.atMs) ?? '',
   }));

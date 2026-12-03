@@ -35,7 +35,7 @@ import {useScreenBack} from '../../../kit/layout/Screen';
 import {nativeServerAdmission} from '../../../screens/settings-live/server/tv-server-reader';
 import {GUIDE_RECOVERY_SETTLE_MS, guideFocusMoved, guideReentryNext, type GuideReentry, type GuideReentryEvent} from '../../../screens/settings-live/tv-settings-focus';
 import {useGuideTimePan} from '../../../screens/settings-live/useGuideTimePan';
-import {sameAuthority, shellLayout} from '../../../shell/model';
+import {sameAuthority} from '../../../shell/model';
 import type { NativeShellRuntime } from '../../../shell/runtime';
 import {tvFocusIds} from '../../../shell/tv-focus';
 import {publicTVHandoffAddress} from '../../../tv/auth/TVHandoff';
@@ -62,9 +62,8 @@ export function useLiveGuide({controller, recordings, owner, ports, runtime}: Gu
   const insetLeft = compact || theme.isTV ? 0 : 20;
   const insetRight = compact || theme.isTV ? 0 : 20;
   const [now, setNow] = useState(serverNow), [start, setStart] = useState(() => floorTo(serverNow(), SLOT_MS) - (theme.isTV || phoneChrome ? SLOT_MS : 0)), [measuredWidth, setMeasuredWidth] = useState(theme.isTV ? 1660 : theme.width - 40);
-  // phone-guide 2: until the user chooses, a phone opens on the list (phones are upright only), and a remembered
-  // view always wins.
-  const view = state.view ?? (shellLayout(theme.width, dimensions.height, theme.isTV).kind === 'phone' ? 'list' : 'guide');
+  // Every form opens on the guide until the viewer chooses otherwise; a remembered view always wins.
+  const view = state.view ?? 'guide';
   const setView = (value: 'guide' | 'list') => {if (value === 'list') goNow(); controller.chooseView(value);};
   const [selected, setSelected] = useState<Readonly<{channel: GuideChannelRow; program?: GuideProgram}>>();
   const selectedRef = useRef(selected); selectedRef.current = selected;

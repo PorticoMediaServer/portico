@@ -43,7 +43,6 @@ export function GuideGrid({channels, span, now, ruler, nowLabel, channelLabel, o
           {(cell.detail || cell.flags?.length || cell.recording) && <span className={styles.guideDetail}>{cell.recording && <em>{cell.recording}</em>}{cell.flags?.map(flag => <Flag key={flag.id} flag={flag}/>)}{cell.detail && <span>{cell.detail}</span>}</span>}
           {cell.progress !== undefined && <span className={styles.progress} aria-hidden="true"><i style={{width: `${Math.round(cell.progress * 100)}%`}}/></span>}
         </button>)}</div>)}
-        <span className={styles.guideLine} aria-hidden="true"/>
       </div>
     </div>
   </div>;

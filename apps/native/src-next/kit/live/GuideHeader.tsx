@@ -5,16 +5,20 @@ import {Focusable} from '../controls/Focusable';
 import {Icon, type IconName} from '../Icon';
 import {useTheme} from '../theme';
 
-/** The guide's quiet pickers (phone-guide g1, final3-phone-07): a glyph, a strong label, its value and a chevron, drawn as text,
- * not as a button: "Today  Wed, Oct 21 ⌄" and "By number ⌄". The control is the whole line. */
+/** The guide's inline pickers (phone-guide g1, final3-phone-07): a chip-like tappable button with a glyph, strong label, optional value and chevron. */
 export function GuidePicker({icon, label, value, onPress, testID}: Readonly<{icon?: IconName; label: string; value?: string; onPress: () => void; testID?: string}>) {
   const theme = useTheme();
-  return <Focusable testID={testID} accessibilityRole="button" accessibilityLabel={value ? `${label}, ${value}` : label} onPress={onPress} focusRadius={8}
-    style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.tight, minHeight: theme.targets.touch, flexShrink: 0}}>
-    {icon && <Icon name={icon} size={18} color={theme.colors.textTertiary}/>}
-    <Text style={[theme.type.bodyStrong, {color: theme.colors.text}]}>{label}</Text>
-    {value !== undefined && <Text style={[theme.type.body, {color: theme.colors.textSecondary}]}>{value}</Text>}
-    <Icon name="i-chdown" size={16} color={theme.colors.textTertiary}/>
+  const height = theme.spec.chip.height[theme.column];
+  const radius = theme.spec.chip.radius[theme.column];
+  const slop = Math.max(0, (theme.targets.touch - height) / 2);
+  return <Focusable testID={testID} accessibilityRole="button" accessibilityLabel={value ? `${label}, ${value}` : label} onPress={onPress} focusRadius={radius}
+    hitSlop={{top: slop, bottom: slop, left: slop, right: slop}}
+    style={{flexDirection: 'row', alignItems: 'center', gap: theme.spec.chip.gap[theme.column], minHeight: height, paddingHorizontal: theme.spec.chip.paddingX[theme.column],
+      borderRadius: radius, borderWidth: theme.space.hairline, borderColor: theme.colors.lineStrong, backgroundColor: theme.colors.raisedHigh, flexShrink: 0}}>
+    {icon && <Icon name={icon} size={theme.spec.chip.icon[theme.column]} color={theme.colors.textSecondary}/>}
+    <Text style={[theme.type.chip, {color: theme.colors.text}]}>{label}</Text>
+    {value !== undefined && <Text style={[theme.type.rowHelp, {color: theme.colors.textSecondary}]}>{value}</Text>}
+    <Icon name="i-chdown" size={15} color={theme.colors.textTertiary}/>
   </Focusable>;
 }
 

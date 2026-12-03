@@ -30,7 +30,8 @@
 .guideLane { position: relative; flex: 1; min-width: 0; height: 100%; overflow: hidden; mask-image: linear-gradient(90deg, var(--color-shadow) calc(100% - 180px), transparent); }
 .guideTick { position: absolute; top: 8px; bottom: 8px; display: flex; align-items: center; padding-left: 10px; border-left: 1px solid var(--color-line); white-space: nowrap; color: var(--color-text-tertiary); font-size: var(--type-caption-size); font-weight: var(--type-caption-strong-weight); font-variant-numeric: tabular-nums; }
 .guideTick[data-kind='hour'], .guideTick[data-kind='day'] { color: var(--color-text-secondary); font-weight: var(--type-row-heading-weight); }
-.guideNowPill { position: absolute; top: 10px; transform: translateX(-50%); padding: 4px 9px; border-radius: 6px; background: var(--color-accent-strong); color: var(--color-action-ink); font-size: var(--type-label-size); font-weight: var(--type-lockup-weight); white-space: nowrap; z-index: var(--layer-content); }
+.guideNowPill { position: absolute; top: 8px; transform: translateX(-50%); padding: 4px 9px; border-radius: 6px; background: var(--color-accent-strong); color: var(--color-action-ink); font-size: var(--type-label-size); font-weight: var(--type-lockup-weight); white-space: nowrap; z-index: var(--layer-content); }
+.guideNowPill::after { content: ''; position: absolute; left: 50%; top: 100%; transform: translateX(-50%); width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid var(--color-accent-strong); }
 .guideRuler .guideLane[data-now-outside] { mask-image: none; }
 .guideNowJump { position: absolute; z-index: var(--layer-content); top: 3px; left: 3px; height: 24px; padding: 0 9px 0 4px; border: 0; border-radius: 12px; display: flex; align-items: center; gap: 1px; background: var(--color-accent-strong); color: var(--color-action-ink); font-size: var(--type-label-size); font-weight: var(--type-lockup-weight); cursor: pointer; }
 .guideNowJump[data-edge='end'] { left: auto; right: 3px; flex-direction: row-reverse; padding: 0 4px 0 9px; }
@@ -55,7 +56,6 @@
 .guideFavorite { color: var(--color-accent-strong); }
 .guideChannelText small { line-height: normal; display: block; margin-top: 2px; font-size: calc(var(--type-caption-size) - .5px); color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; }
 .guideChannelText small span { margin-left: 12px; }
-.guideLaneNow { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--color-accent-strong); box-shadow: 0 0 14px color-mix(in srgb, var(--color-accent-strong) 55%, transparent); pointer-events: none; z-index: var(--layer-row-arrow); }
 .guideCell { position: absolute; top: 4px; bottom: 4px; padding: 0 14px; border: 0; border-radius: 9px; background: var(--color-raised); display: flex; flex-direction: column; justify-content: center; gap: 5px; overflow: hidden; color: var(--color-text); text-align: left; font-family: var(--font); cursor: pointer;
   transition: background var(--motion-standard) var(--ease-out), box-shadow var(--motion-standard) var(--ease-out); }
 .guideCell:hover { background: var(--color-raised-high); }
@@ -89,11 +89,11 @@
 .guideFlag[data-flag='premiere'] { box-shadow: inset 0 0 0 1.5px var(--color-accent-strong); color: var(--color-accent-strong); }
 .guideProgress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: color-mix(in srgb, var(--color-text) 7%, transparent); }
 .guideProgress i { display: block; height: 100%; background: var(--color-accent-strong); }
-.guideNowLine { position: absolute; top: -6px; bottom: 0; width: 2px; margin-left: calc(var(--guide-column) - 1px); background: var(--color-accent-strong); box-shadow: 0 0 14px color-mix(in srgb, var(--color-accent-strong) 55%, transparent); pointer-events: none; z-index: -1; }
 @media (max-width: 1023px) {
   .guideSource { display: none; }
   .guideRuler { height: 30px; }
   .guideTick { top: 0; bottom: 0; font-size: calc(var(--type-label-size) - 2px); }
+  .guideNowPill { top: 2px; padding: 2px 7px; }
   .guideCell { padding-inline: 6px; }
   .guideCellTitle { font-size: var(--type-label-size); }
   .guideCellDetail { font-size: calc(var(--type-label-size) - 2px); }

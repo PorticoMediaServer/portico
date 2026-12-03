@@ -120,7 +120,7 @@ export function ChipRail({children}: {children: ReactNode}) {
   // library under See all) would otherwise lend this one its fade.
   const theme = useTheme();
   const [gradient] = useState(() => `chip-rail-edge-${++chipRailSeq}`);
-  const [box, setBox] = useState(0), [content, setContent] = useState(0), [height, setHeight] = useState<number>(), [offset, setOffset] = useState(0), [ends, setEnds] = useState<readonly number[]>([]);
+  const [box, setBox] = useState(0), [content, setContent] = useState(0), [height, setHeight] = useState<number>(), [itemHeights, setItemHeights] = useState<readonly number[]>([]), [offset, setOffset] = useState(0), [ends, setEnds] = useState<readonly number[]>([]);
   // Each chip is measured on its own: a fragment's chips (See all's kinds) are taken one by one.
   const flatten = (node: ReactNode): ReactNode[] => Array.isArray(node) ? node.flatMap(flatten)
     : node === null || node === undefined || typeof node === 'boolean' || node === '' ? []
@@ -137,23 +137,30 @@ export function ChipRail({children}: {children: ReactNode}) {
   const clear = peek ? 1 : cut === undefined || box <= 0 ? 1 : cut / box;
   // Scrolled on a phone, the chip cut at the row's start fades in the same way (a hard cut read as a stray ")").
   const lead = theme.platform === 'phone' && offset > 1 && box > 0 ? Math.min(theme.space.xl / box, solid) : 0;
+  // Size the rail to the tallest measured child (or content height), rounded up so 1px top/bottom borders are never clipped.
+  const tallestItem = itemHeights.slice(0, items.length).reduce((max, value) => Math.max(max, value || 0), 0);
+  const railHeight = Math.ceil(Math.max(chipGeometry('quick', theme.column).height, height || 0, tallestItem));
   return <View testID="browse-chip-rail" style={{flex: 1, minWidth: 0, opacity: room ? 1 : 0}} pointerEvents={room ? 'auto' : 'none'}
     accessibilityElementsHidden={!room} importantForAccessibility={room ? 'auto' : 'no-hide-descendants'}>
     {/* The rail is as tall as its chips (their measured content): a flex height in this row came out shorter on the tablet and cut
         the chips' bottom edge. */}
     {/* The mask is drawn at the rail's measured width and again whenever it changes: a percentage mask kept its first size when
         a tablet turned, so the rail stayed cut where the old width ended (iPad, 21 Nov). */}
-    <MaskedView style={{height: height || chipGeometry('quick', theme.column).height}} maskElement={<Svg key={Math.round(box)} width={box || '100%'} height="100%"><Defs><LinearGradient id={gradient} x1="0" y1="0" x2="1" y2="0">
+    <MaskedView style={{height: railHeight}} maskElement={<Svg key={`${Math.round(box)}x${railHeight}`} width={box || '100%'} height="100%"><Defs><LinearGradient id={gradient} x1="0" y1="0" x2="1" y2="0">
       <Stop offset={0} stopColor="#fff" stopOpacity={lead ? 0 : 1}/><Stop offset={lead} stopColor="#fff" stopOpacity={1}/><Stop offset={solid} stopColor="#fff" stopOpacity={1}/><Stop offset={clear} stopColor="#fff" stopOpacity={cut === undefined ? 1 : 0}/>
       <Stop offset={1} stopColor="#fff" stopOpacity={cut === undefined ? 1 : 0}/>
     </LinearGradient></Defs><Rect width="100%" height="100%" fill={`url(#${gradient})`}/></Svg>}>
       <TVRow><ScrollView horizontal scrollEnabled={room} showsHorizontalScrollIndicator={false} contentContainerStyle={{gap: 8, alignItems: 'center'}} scrollEventThrottle={32}
         snapToOffsets={ends.length ? [0, ...ends.slice(0, -1).map(end => end + theme.space.xs)] : undefined}
-        onLayout={event => setBox(event.nativeEvent.layout.width)} onContentSizeChange={(width, contentHeight) => {setContent(width); setHeight(contentHeight);}}
+        onLayout={event => setBox(event.nativeEvent.layout.width)} onContentSizeChange={(width, contentHeight) => {setContent(width); if (contentHeight > 0) setHeight(contentHeight);}}
         onScroll={event => setOffset(event.nativeEvent.contentOffset.x)}>
         {items.map((item, index) => <View key={index} onLayout={event => {
-          const end = event.nativeEvent.layout.x + event.nativeEvent.layout.width;
+          const {x, width: itemWidth, height: itemHeight} = event.nativeEvent.layout;
+          const end = x + itemWidth;
           setEnds(previous => previous[index] === end ? previous : Object.assign([...previous], {[index]: end}).slice(0, items.length));
+          if (typeof itemHeight === 'number' && itemHeight > 0) {
+            setItemHeights(previous => previous[index] === itemHeight ? previous : Object.assign([...previous], {[index]: itemHeight}).slice(0, items.length));
+          }
         }}>{item}</View>)}
       </ScrollView></TVRow>
     </MaskedView>
