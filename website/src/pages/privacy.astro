@@ -1,121 +1,99 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro';
 ---
-<BaseLayout title="Privacy" description="What Portico's website, apps and hosted services process, and what they never receive: your media, titles and watch history stay on your server.">
+<BaseLayout title="Privacy" description="What Portico Services collect, what we never see, and our 30-day data retention rule.">
   <article class="legal-page section-light">
     <h1>Privacy</h1>
-    <p class="legal-lead">Your media activity stays between your devices and the Portico Server you choose. Portico Services coordinate access, but they aren't part of the media path.</p>
+    <p class="legal-lead">Your media stays on your hardware, and your watching stays between your devices and your server. We collect as little as possible — only what's needed to run optional Portico Services — and we don't hold onto it once it's no longer needed.</p>
 
-    <p><strong>Last updated:</strong> November 1, 2026</p>
+    <p><strong>Last updated:</strong> December 2, 2026</p>
 
-    <h2>Who this policy covers</h2>
-    <p>This policy covers information processed by the Portico public website, Portico applications, and Portico-hosted account and connection services (“Portico Services”).</p>
-    <p>Each independently operated Portico Server has its own administrator and its own data practices. The server owner, not Portico, controls the media, local accounts, permissions, server logs and other information held on that server.</p>
+    <h2>The TL;DR</h2>
+    <ul>
+      <li><strong>Minimal by design:</strong> We only collect and keep what's required to run the service, and that's how we like it.</li>
+      <li><strong>No ads, trackers, or data sales:</strong> We never run cross-site ad trackers, never use customer information for marketing, and never sell or broker user data.</li>
+      <li><strong>Your server is yours:</strong> Your self-hosted Portico Server runs on your hardware. We don't see your libraries, titles, filenames, or watch history.</li>
+      <li><strong>30-day ceiling:</strong> Once data is no longer needed (deleted accounts, expired tokens, routine service logs, backups), we don't keep long-term records — nothing stays past 30 days, unless a narrow legal hold requires keeping specific records.</li>
+    </ul>
+
+    <h2>Self-hosted software vs. Portico Services</h2>
+    <p>Portico has two distinct parts, and they handle data differently:</p>
+    <ul>
+      <li><strong>Self-hosted Portico Server (local accounts):</strong> Runs entirely on hardware you or your server owner control. A server using local accounts doesn't contact Portico Services at all. The server owner controls all media, local accounts, profiles, permissions, playback history, and server logs.</li>
+      <li><strong>Optional Portico Services:</strong> The hosted tools at getportico.tv, web.getportico.tv, portico.direct, and cast.getportico.tv that handle Portico Accounts, server lists, direct-connection addresses and HTTPS certificates, TV sign-in codes, optional profile pictures, and the shared Cast receiver.</li>
+    </ul>
+    <p>This policy covers the Portico website, Portico apps, and Portico Services. Each independently operated Portico Server has its own owner and practices.</p>
+
+    <h2>What we never see</h2>
+    <p>Even when you use Portico Services to sign in and find your server, your devices connect directly to your Portico Server. Portico Services don't host, proxy, tunnel, relay, cache, inspect, or store your video, audio, Live TV, DVR recordings, books, artwork, subtitles, or downloads.</p>
+    <p>We don't collect or receive:</p>
+    <ul>
+      <li>library metadata, titles, filenames, or folder paths</li>
+      <li>playback history, watchlists, ratings, queues, or local searches</li>
+      <li>stream contents or ordinary server API traffic</li>
+      <li>profile names, viewing preferences, or per-library permissions (those stay only on each Portico Server)</li>
+    </ul>
+    <p><strong>No media relay today:</strong> Portico doesn't currently offer a media relay. If we later add an optional paid relay for servers that can't accept direct connections, it's planned to carry end-to-end encrypted connections we can't decrypt or inspect. We'll publish updated privacy details before turning any relay feature on.</p>
 
     <h2>Public website</h2>
-    <p>The public website doesn't use advertising, tracking pixels, account sessions, or analytics that follow you across the web.</p>
-    <p>When you visit, our delivery and hosting systems must process ordinary request information to return the page and protect the service. This includes the requested address, the time, browser information, your network address and security signals. We don't use that information to build advertising profiles.</p>
+    <p>The public website at getportico.tv doesn't use ads, tracking pixels, marketing cookies, or analytics that follow you around the web.</p>
+    <p>When you load a page, standard request details (such as your IP address, browser header, requested path, and timestamp) pass through our edge and hosting systems to deliver the page and block abuse. We don't use that to profile you.</p>
 
     <h2>Portico Account information</h2>
-    <p>If you use Portico Services, we process the information needed to provide and protect your account. This can include:</p>
+    <p>If you create a Portico Account, we store only what's needed to sign you in and keep the account secure:</p>
     <ul>
-      <li>your email address</li>
-      <li>your username and display name</li>
-      <li>authentication and recovery information</li>
-      <li>active sessions</li>
-      <li>registered devices</li>
-      <li>security events</li>
-      <li>records of your requests to us</li>
+      <li><strong>Account basics:</strong> your email address, username, display name, and when you accepted our Terms.</li>
+      <li><strong>Credentials and security:</strong> your password (stored as a one-way hash, never readable), optional two-step authenticator setup (encrypted secret and hashed recovery codes), and short-lived emailed verification or reset codes.</li>
+      <li><strong>Optional Google or Apple sign-in:</strong> if you choose Sign in with Google or Sign in with Apple, we store the provider ID that links your account — and for Apple, an encrypted token so we can revoke the grant if you unlink Apple or delete your account.</li>
+      <li><strong>Signed-in devices:</strong> active device sessions (device name and kind, timestamps, and hashed tokens). On the web account pages, session renewal uses a single strictly scoped HttpOnly, Secure cookie.</li>
+      <li><strong>Optional profile pictures:</strong> if you upload an account or profile picture through Portico Services, we strip its metadata (such as EXIF), resize it into small and large JPEGs, discard the original upload, and serve the JPEGs from Cloudflare R2 at a random, unguessable URL.</li>
     </ul>
-    <p>We don't store passwords and comparable secrets as readable account records. We store them using appropriate one-way or encrypted protections.</p>
-    <p>Profiles, their names and pictures, viewing preferences and permissions live only on each Portico Server. Portico Services don't store them.</p>
 
-    <h2>Server coordination information</h2>
-    <p>Portico Services process the limited account and connection information needed to connect accounts and servers. This can include:</p>
+    <h2>Server connection information</h2>
+    <p>When a server owner links a Portico Server to Portico Services, we store the connection details needed so authorized apps can find and connect to it directly:</p>
     <ul>
-      <li>a server identifier and public identity key</li>
-      <li>the owner account and an index of account roles: owner, administrator or member</li>
-      <li>registered addresses and signed connection information</li>
-      <li>connection reachability and health state</li>
-      <li>certificate coordination state</li>
-      <li>software version and device descriptors</li>
-      <li>timestamps</li>
-      <li>the public network address observed when a server contacts Portico Services</li>
+      <li>the server's ID, public identity key, display name, and owner account</li>
+      <li>a lightweight membership index (owner, admin, or member) so apps can show your server list — without storing libraries, invitations, or permissions</li>
+      <li>the server's registered addresses, port, generated portico.direct address name, and HTTPS certificate order status</li>
     </ul>
-    <p>The server decides who may use it and what they may do. Portico Services keep the role index so apps can show your server list; they don't store libraries, access permissions or invitations.</p>
-    <p>To let apps connect at home, a Portico Account server's home-network addresses are published under public DNS names. Those names and addresses can be looked up publicly. Knowing an address doesn't authorize access: the server still requires sign-in.</p>
-    <p>A server using local accounts doesn't contact Portico Services. If its owner switches to local sign-in while offline, a notice already queued for delivery withdraws its Portico registration when Services can be reached.</p>
+    <p>To make HTTPS work cleanly on home networks and remotely, a linked server's portico.direct names are resolvable via public DNS. Knowing an address doesn't grant access — your server still requires sign-in.</p>
+    <p>If a server owner switches back to local accounts or unlinks a server, it stops contacting Portico Services and its registration is cleared.</p>
 
-    <h2>Media and streaming stay private</h2>
-    <p>Portico Services don't host, proxy, tunnel, relay, cache, transform, inspect, meter or store any of the following: video, audio, Live TV, DVR recordings, artwork, subtitles or downloads. They don't receive ordinary library browsing, playback, progress, remote-control or server API traffic.</p>
-    <p>Portico Services don't collect:</p>
+    <h2>Logs and support messages</h2>
+    <p>Portico Services write minimal operational logs (request ID, route, status code, timing, and account or server ID) to spot outages and stop abuse. We don't log passwords, tokens, email addresses, query strings, or request bodies, and we don't browse private servers.</p>
+    <p>If you email support or submit an abuse report, we keep the messages and details you send only as long as needed to resolve the issue and keep an appropriate record.</p>
+
+    <h2>Who helps run Portico Services</h2>
+    <p>We don't sell personal information or share it for marketing. We only share data when needed to run the service:</p>
     <ul>
-      <li>library metadata</li>
-      <li>titles</li>
-      <li>filenames</li>
-      <li>filesystem paths</li>
-      <li>private source addresses</li>
-      <li>playback history</li>
-      <li>watchlists</li>
-      <li>ratings</li>
-      <li>queues</li>
-      <li>local searches</li>
-      <li>stream contents</li>
-      <li>streaming details</li>
+      <li><strong>Infrastructure providers:</strong> Netcup and InterServer host our core service, database, and authoritative DNS servers; Cloudflare provides edge security, CDN delivery, R2 picture storage, and encrypted backup storage; Google Workspace SMTP sends account emails; and Google Trust Services issues HTTPS certificates for portico.direct server addresses.</li>
+      <li><strong>Optional sign-in and Cast:</strong> Google and Apple receive sign-in requests only if you choose Sign in with Google or Sign in with Apple. If you cast to a Cast device, the shared receiver at cast.getportico.tv loads Google's Cast scripts from Google's servers.</li>
+      <li><strong>Server owners:</strong> limited account details (such as your account ID, username, and departure notices) when needed to manage membership on a server you joined.</li>
+      <li><strong>Legal and safety needs:</strong> when required by valid legal process, or when reasonably necessary to protect people, Portico, or the service.</li>
     </ul>
-    <p>Your client connects directly to the Portico Server, so Portico Services aren't technically in a position to monitor that activity.</p>
-    <p>Account and connection-coordination requests still carry the limited technical information described above. Your media traffic and media activity don't pass through Portico Services.</p>
 
-    <h2>A future relay</h2>
-    <p>Portico doesn't currently provide a media relay. We plan to offer an optional, paid relay for servers that can't accept direct connections. It's intended to carry end-to-end encrypted connections that Portico can't decrypt or inspect.</p>
-    <p>A relay may need to process limited connection, security and traffic-volume information to operate. It won't be designed to reveal stream contents, titles, library information or playback details. We'll publish updated privacy information specific to that feature before it becomes available.</p>
-
-    <h2>Diagnostics and communications</h2>
-    <p>Portico may process operational logs, error details, request identifiers, network addresses, security signals and aggregate service measurements. We need these to keep hosted services secure and reliable. We keep sensitive information in logs to a minimum, and we don't use operator tools to browse private servers.</p>
-    <p>If you contact support or report abuse, we process the messages, attachments and contact details you provide. We use them to respond and to keep an appropriate record of the matter.</p>
-
-    <h2>How we use information</h2>
-    <p>We use information to:</p>
+    <h2 id="retention">How long we keep data</h2>
+    <p>While your account or linked server is active, we keep the records needed to run it. Once data is no longer needed, we delete it — we don't keep long-term archives past <strong>30 days</strong>.</p>
     <ul>
-      <li>provide and secure Portico Accounts</li>
-      <li>coordinate connections</li>
-      <li>show the servers your account belongs to</li>
-      <li>deliver service messages</li>
-      <li>diagnose failures</li>
-      <li>prevent fraud and abuse</li>
-      <li>improve reliability</li>
-      <li>respond to requests</li>
-      <li>enforce our terms</li>
-      <li>comply with lawful obligations</li>
+      <li><strong>Short-lived codes and checks:</strong> email confirmation, password reset, TV pairing, server approval codes, replay keys, and in-memory rate-limit counters expire automatically in minutes to 24 hours (up to 7 days for approved server links waiting on first check-in).</li>
+      <li><strong>Signed-out or expired sessions:</strong> deleted immediately on sign-out or revocation, and expired sessions are pruned daily.</li>
+      <li><strong>Deleted accounts:</strong> you can't delete a Portico Account while it still owns a linked server (transfer ownership, unlink it, or switch it to local sign-in first). When you delete your account, your email, username, display name, password, sessions, two-step setup, and Google/Apple links are cleared right away (and Apple grants are revoked). We only keep an anonymous ID long enough to notify servers you belonged to and delete your stored profile pictures — and never past 30 days.</li>
+      <li><strong>Server-side data stays with the server:</strong> Portico Services never reach into a Portico Server to erase local files. When you leave a server or delete your account, we send a departure notice so the server disables your membership; ask that server's owner if you want local profiles or watch history deleted.</li>
+      <li><strong>Unlinked servers and replaced pictures:</strong> unlinked server records, replaced or removed profile pictures, routine operational logs, and encrypted disaster-recovery backups all roll off within 30 days.</li>
+      <li><strong>Narrow legal exception:</strong> if we receive a valid legal preservation request or are handling an active abuse or security investigation, we may hold only the specific records needed until that matter is resolved.</li>
     </ul>
-    <p>We don't sell personal information or use it for targeted advertising.</p>
-
-    <h2>When information is shared</h2>
-    <p>We share information only as reasonably needed:</p>
-    <ul>
-      <li>with service providers that help operate Portico, such as infrastructure, content delivery, email, security and support providers</li>
-      <li>with a server owner when needed to administer a membership or address a service issue</li>
-      <li>when you direct us to share it</li>
-      <li>when required by valid legal process, or when necessary to protect people, Portico or its services</li>
-    </ul>
-    <p>Providers receive only the information appropriate to their role and are expected to protect it.</p>
-    <p>Deleting a Portico Account is refused while it owns a server. Change owner, switch to local sign-in or start over on that server first. When an account is deleted or leaves, Portico Services send only a departure notice. Each server disables that membership and keeps its profiles and media activity until its owner deletes them. Portico Services never erase data on a server. A person's own request to delete their server profiles and history is handled by that server.</p>
-    <p>After a server leaves Portico Services, its registration, account links, addresses and certificate orders are removed. Public-name withdrawal records remain so DNS readers that were offline can remove the names too. These records contain only public names and feed sequence numbers, with no server or account identifiers, network addresses or keys. A hashed receipt permits safe retries of the withdrawal notice.</p>
-    <p>Where feasible, we keep transient network information for shorter periods. Raw or hashed network addresses, stale endpoint observations, rate-limit state and cached connection-retry state are ordinarily kept for about one or two days or less after they stop being operationally useful. Portico doesn't keep them permanently just for convenience.</p>
-    <p>Routine operational audit events are generally kept for seven days. Security and support audit records may be kept longer while they're still needed for those purposes. Request-network fingerprints are removed from them earlier.</p>
 
     <h2>Your choices</h2>
-    <p>You can review and change account and sign-in settings through Portico Services, and profile, access and media settings on each server. You can also ask for access to, correction of, or deletion of your personal information by emailing <a href="mailto:admin@getportico.tv">admin@getportico.tv</a>. We may need to verify the request. Some information may be kept where it's required for security, legal compliance or another permitted reason.</p>
-    <p>Server owners manage the information stored on their own Portico Servers and can see server-wide play history. Administrators can see Now playing and manage People; they don't get full play history. Your main profile can manage the other profiles on your account without seeing their history. Send requests about a server's media, accounts, permissions, playback records or logs to its owner.</p>
+    <p>You can update your account details, manage signed-in devices, turn two-step sign-in on or off, disconnect Google or Apple, export a copy of your Portico Account data, or delete your account directly from your Portico Account settings.</p>
+    <p>On a Portico Server, the server owner manages server-wide data and can view server-wide play history. Administrators can see Now playing and manage People without getting full play history, and your main profile can manage other profiles on your account without seeing their history. Reach out to that server's owner for requests about server-stored media, profiles, or logs.</p>
+    <p>For access, correction, or deletion requests regarding Portico Services, email <a href="mailto:admin@getportico.tv">admin@getportico.tv</a>. We may need to verify your identity before acting on a request.</p>
 
-    <h2>Security</h2>
-    <p>Portico uses technical and organizational safeguards appropriate to the information it processes. These include encrypted transport, limited access, credential protection and data minimization. No system can guarantee absolute security. Please use strong account protection and report suspected compromise promptly.</p>
-
-    <h2>International processing</h2>
-    <p>Portico and its service providers may process information in more than one country. Where required, we use appropriate safeguards for information transferred across borders. We apply this policy to the information in our care.</p>
+    <h2>Security and international processing</h2>
+    <p>We use practical safeguards matched to the data we hold: HTTPS everywhere, hashed passwords and tokens, encrypted secrets and backups, minimal logging, and strict access controls. No system is completely immune to risk, so please use a strong password, turn on two-step sign-in, and let us know right away if you suspect a compromise.</p>
+    <p>Because our infrastructure providers operate in North America and Europe, your information may be processed outside the country where you live under the same protections described here.</p>
 
     <h2>Changes and contact</h2>
-    <p>We may update this policy as Portico develops. When we do, the date above will change. Where practicable, we'll give reasonable notice of material changes.</p>
-    <p>Send privacy and security questions to <a href="mailto:admin@getportico.tv">admin@getportico.tv</a>. Send copyright and abuse reports to <a href="mailto:abuse@getportico.tv">abuse@getportico.tv</a>.</p>
+    <p>If we update this policy, we'll change the date at the top. For material changes, we'll give reasonable notice through the website, the service, or your account email where practicable.</p>
+    <p>Privacy and security questions: <a href="mailto:admin@getportico.tv">admin@getportico.tv</a>. Copyright and abuse reports: <a href="mailto:abuse@getportico.tv">abuse@getportico.tv</a> (see our <a href="/abuse/">Report Abuse page</a>).</p>
   </article>
 </BaseLayout>

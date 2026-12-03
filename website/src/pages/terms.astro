@@ -1,90 +1,73 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro';
 ---
-<BaseLayout title="Terms" description="The terms for using the Portico website, the Portico apps and server software, and Portico's hosted account and connection services.">
+<BaseLayout title="Terms" description="Plain-English terms for Portico's website and hosted Portico Services, separate from Portico's MIT-licensed open-source software.">
   <article class="legal-page section-light">
-    <h1>Terms</h1>
-    <p class="legal-lead">Portico lets you play media you're authorized to use, on servers you control or have been invited to. These terms are the rules for using it.</p>
+    <h1>Terms of Service</h1>
+    <p class="legal-lead">Portico is open-source software you run on your own hardware, paired with optional hosted services that make sign-in and direct connections easy. Here are the ground rules for using them.</p>
 
-    <p><strong>Last updated:</strong> August 24, 2026</p>
+    <p><strong>Last updated:</strong> December 2, 2026</p>
 
-    <h2>About these terms</h2>
-    <p>These terms apply to the Portico website, Portico-hosted account and connection services, and Portico software and applications. By creating a Portico Account or using a hosted Portico service, you agree to these terms. Software distributed under an open-source or other licence is also subject to the licence included with it.</p>
+    <h2>The TL;DR</h2>
+    <ul>
+      <li><strong>Open-source software vs. hosted services:</strong> Portico's self-hosted server and open-source apps are released under the MIT License. These Terms cover our optional hosted Portico Services (getportico.tv, web.getportico.tv, portico.direct, and cast.getportico.tv).</li>
+      <li><strong>Your server, your media:</strong> You run your own server and bring your own media. Only use Portico with content you're authorized to access.</li>
+      <li><strong>Don't abuse the service:</strong> Don't use Portico Services for illegal redistribution, malware, harassment, or attacking infrastructure.</li>
+      <li><strong>Standard protections:</strong> Hosted services are provided "as is" with reasonable limits on liability, governed by the laws of Nova Scotia, Canada.</li>
+    </ul>
 
-    <h2>Your server and media</h2>
-    <p>A Portico Server is operated by its owner, not by Portico. Server owners decide what media is available, who may connect, and what permissions each person has. Owners are responsible for their server's administration, security, backups and media, and for complying with the laws and agreements that apply to them. People invited to a server are responsible for using that access appropriately.</p>
-    <p>Portico doesn't provide media, licences, or permission to copy, share, stream or otherwise use third-party content. You may use Portico only with media and services you're authorized to access.</p>
-
-    <h2>What Portico Services do</h2>
-    <p>Portico Services are a limited set of hosted services for Portico Accounts, sign-in, server claiming, invitations and memberships, device setup, direct-connection coordination, and related security and reliability functions.</p>
-    <p>Portico Services don't host, relay, cache, transform, inspect or monitor your media. They don't receive ordinary library browsing, playback or server API traffic. They don't collect library contents, media filenames, filesystem paths, playback history, watchlists, ratings, queues, local searches or streaming details. Once a connection is set up, your device communicates directly with the independently operated Portico Server.</p>
+    <h2>Open-source software and Portico Services</h2>
+    <p>Portico's open-source server and application code is licensed under the <strong>MIT License</strong> (see the LICENSE file included with the repository and releases, and our <a href="/license/">Licence page</a>). If you self-host Portico using local accounts, you don't need a Portico Account or any hosted service.</p>
+    <p>These Terms apply when you visit getportico.tv, create a Portico Account, or use any Portico-hosted account, server-linking, DNS, certificate, picture, or Cast receiver service (“Portico Services”). By creating an account or using Portico Services, you agree to these Terms.</p>
+    <p>The MIT License applies to the source code, not to the Portico name, wordmark, or logos. Please don't use Portico branding in a way that suggests official endorsement or affiliation without permission.</p>
 
     <h2>Your account</h2>
-    <p>Give accurate account information, protect your credentials and recovery methods, and keep your devices reasonably secure. You're responsible for activity authorized through your account unless you promptly report suspected compromise. Portico may require extra verification or revoke sessions when reasonably necessary to protect an account or the service.</p>
+    <p>You must be at least <strong>13 years old</strong> (or the minimum age required where you live, if higher) to create a Portico Account.</p>
+    <p>Give accurate account information, keep your password and recovery codes safe, and protect your devices. You're responsible for activity authorized through your account unless you promptly let us know you suspect a compromise. We may ask for extra verification or sign out sessions if needed to protect your account or the service.</p>
+
+    <h2>Your server and your media</h2>
+    <p>Every Portico Server is operated independently by its owner, not by Portico. Server owners are responsible for their server's setup, security, backups, who they invite, what permissions they assign, and complying with the laws and agreements that apply to them. Invited members are responsible for using that access appropriately.</p>
+    <p>Portico doesn't provide media, streams, or content licenses. You may only use Portico with media and services you're authorized to access.</p>
+    <p>Portico Services only coordinate accounts, server lists, direct-connection DNS and HTTPS certificates, optional profile pictures, and Cast receiver loading. Once connected, your apps talk directly to your Portico Server — Portico Services don't host, relay, cache, inspect, or monitor your media.</p>
 
     <h2>Acceptable use</h2>
-    <p>Don't use Portico to:</p>
+    <p>Don't use Portico Services to:</p>
     <ul>
-      <li>infringe intellectual-property rights</li>
-      <li>bypass access controls</li>
-      <li>gain unauthorized access</li>
-      <li>distribute malware</li>
-      <li>harass or exploit others</li>
-      <li>attack systems</li>
-      <li>interfere with Portico services</li>
-      <li>automate abusive traffic</li>
-      <li>violate applicable law</li>
+      <li>infringe copyright or other intellectual-property rights</li>
+      <li>run a public media catalogue, commercial redistribution service, or unauthorized content source</li>
+      <li>bypass access controls, impersonate someone else, or misrepresent authority over a server</li>
+      <li>distribute malware, harass or exploit others, or violate applicable law</li>
+      <li>attack, scrape, overload, or interfere with Portico Services, DNS, or other people's systems</li>
     </ul>
-    <p>Don't misrepresent your identity, or your authority to operate a server or grant access to it.</p>
-    <p>Portico isn't intended to be a public catalogue, a commercial redistribution service or a source of media. Sharing privately doesn't by itself give permission to use content.</p>
+    <p>Sharing privately with people you know doesn't by itself give copyright permission to share content.</p>
 
-    <h2>Reports and good-faith review</h2>
-    <p>Send copyright and other abuse concerns to <a href="mailto:abuse@getportico.tv">abuse@getportico.tv</a>. Our <a href="/abuse/">Abuse page</a> explains what to include and how we review a report.</p>
-    <p>Portico reviews sufficiently specific reports in good faith. Depending on the circumstances, we may:</p>
-    <ul>
-      <li>ask for more information</li>
-      <li>notify the relevant account or server operator</li>
-      <li>preserve records where lawfully required</li>
-      <li>limit the Portico-hosted account, discovery, invitation, membership or routing services involved</li>
-    </ul>
-    <p>We may suspend or end hosted access for repeated or egregious violations. Where practical and appropriate, we give notice and a chance to correct or dispute a report.</p>
-    <p>Portico doesn't possess media stored on independently operated servers, so it ordinarily can't inspect or remove those files. A report may be more effective if sent to the server operator or network provider that actually hosts or transmits the material.</p>
+    <h2>Copyright and abuse reports</h2>
+    <p>Send DMCA, copyright, safety, or other abuse reports to <a href="mailto:abuse@getportico.tv">abuse@getportico.tv</a>. Our <a href="/abuse/">Report Abuse page</a> lists what to include and how to dispute a mistake.</p>
+    <p>We review specific reports in good faith. Because Portico doesn't hold or see media on independently run servers, we can't search a private library or remove files stored on someone else's hardware — reports about stored media often need to go to the server owner or their network provider.</p>
+    <p>Where Portico Services themselves are being misused, we may ask for more information, notify the account or server owner, preserve specific records where lawfully required, or limit, suspend, or end hosted account, discovery, or routing access. Repeated or serious violations can result in permanent removal from Portico Services.</p>
 
-    <h2>Software and updates</h2>
-    <p>Portico software, documentation, downloads and hosted features will change over time. Updates may add, change or remove functionality, including functionality needed for security, compatibility or reliable operation. Review release notes and keep backups before changing a production server. Don't defeat security mechanisms or use unsupported modifications to interfere with Portico or other systems.</p>
+    <h2>Updates and availability</h2>
+    <p>Portico software and hosted features change over time as we fix bugs, improve security, and ship updates. Check release notes and keep backups before upgrading a server.</p>
+    <p>We work hard to keep Portico Services dependable, but no software or online service is guaranteed to be uninterrupted or bug-free. Maintenance, upstream provider outages, or events outside our control can cause temporary downtime. Where supported, local server access and existing direct connections continue working independently.</p>
 
-    <h2>Availability</h2>
-    <p>We work to make Portico dependable, but no software or online service is uninterrupted or error-free. Hosted services may be unavailable during maintenance, security response, provider failures, or events outside our reasonable control. Where the product supports it, local server use and previously established direct connections may keep working independently.</p>
+    <h2>Ending or suspending access</h2>
+    <p>You can stop using Portico Services and delete your Portico Account anytime from your account settings or by emailing <a href="mailto:admin@getportico.tv">admin@getportico.tv</a>.</p>
+    <p>We may limit, suspend, or end access to Portico Services when reasonably necessary to deal with a material breach of these Terms, repeated or egregious abuse, a credible security or legal risk, non-payment for a paid feature, or harm to Portico, our providers, or other people. Where practical and safe, we'll give you notice and a chance to resolve the issue.</p>
 
-    <h2>Limiting or ending access</h2>
-    <p>You may stop using Portico and close your Portico Account with the available account tools or by contacting us.</p>
-    <p>Portico may limit or end access to hosted services when reasonably necessary to address:</p>
-    <ul>
-      <li>a material breach of these terms</li>
-      <li>a credible security or legal risk</li>
-      <li>non-payment for a paid service</li>
-      <li>harm to Portico, its providers or other people</li>
-    </ul>
-    <p>We'll give notice when it's practical and safe to do so.</p>
+    <h2>Third-party services and privacy</h2>
+    <p>Portico relies on operating systems, app stores, networks, certificate authorities, email delivery, and optional sign-in providers (Google and Apple). Their own terms and privacy policies apply to their services, and Portico isn't responsible for third-party services or independently run Portico Servers.</p>
+    <p>Our <a href="/privacy/">Privacy Policy</a> explains the limited information Portico Services process, what we never see, and our 30-day retention rule.</p>
 
-    <h2>Third-party services</h2>
-    <p>Portico may depend on operating systems, app stores, certificate authorities, email delivery, networks and other third-party services. Their own terms and privacy practices apply to their services. Portico isn't responsible for independently operated servers, or for third-party products, content, availability or conduct.</p>
+    <h2>Disclaimers and limitation of liability</h2>
+    <p>Portico Services are provided <strong>“as is”</strong> and <strong>“as available”</strong>. To the extent permitted by law, we disclaim implied warranties (including merchantability, fitness for a particular purpose, and non-infringement) and don't promise that every device, network, media format, third-party service, or independent server will always work with Portico.</p>
+    <p>To the extent permitted by law, Portico isn't liable for indirect, incidental, special, consequential, or punitive damages, or for lost media, data, revenue, or goodwill arising from use of the software or services.</p>
+    <p>For any paid Portico service, our total liability won't exceed the amount you paid us for that service in the 12 months before the event giving rise to the claim. For free hosted services, our total liability won't exceed CAD $50. Nothing in these Terms limits consumer rights or liability that can't lawfully be limited.</p>
 
-    <h2>Privacy</h2>
-    <p>Our <a href="/privacy/">Privacy Policy</a> describes the limited information Portico processes and the media information Portico Services don't receive. By using Portico-hosted services, you acknowledge that processing as described there.</p>
+    <h2>Governing law</h2>
+    <p>These Terms are governed by the laws of the Province of Nova Scotia and the applicable federal laws of Canada, without regard to conflict-of-law rules. Any dispute that can't be worked out directly will be resolved in the courts of Nova Scotia, Canada, unless local consumer protection law gives you the right to bring a claim where you live.</p>
 
-    <h2>Service assurances</h2>
-    <p>Portico is provided on an “as available” basis. To the extent permitted by law, we don't promise that every device, network, media format, third-party service or independently operated server will always work with Portico. Nothing in these terms limits consumer or other rights that can't lawfully be limited.</p>
-
-    <h2>Responsibility for loss</h2>
-    <p>To the extent permitted by law, Portico isn't responsible for indirect, incidental, special, consequential or punitive losses, or for lost media, data, revenue, opportunity or goodwill arising from use of the service.</p>
-    <p>For a paid service, Portico's total liability relating to that service won't exceed the amount you paid Portico for it during the twelve months before the event giving rise to the claim.</p>
-    <p>These limits don't apply where the law doesn't allow them.</p>
-
-    <h2>Changes</h2>
-    <p>We may update these terms as Portico develops. When we do, the date above will change. If a change materially affects use of a hosted service, we'll give reasonable notice before it takes effect, when practicable. We'll do that through the service, the website or your account contact information. If you keep using the affected service after that date, the updated terms apply.</p>
-
-    <h2>Contact</h2>
-    <p>Send questions about these terms to <a href="mailto:admin@getportico.tv">admin@getportico.tv</a>. Send copyright and abuse reports to <a href="mailto:abuse@getportico.tv">abuse@getportico.tv</a>.</p>
+    <h2>Changes and contact</h2>
+    <p>We may update these Terms as Portico grows. When we do, we'll update the date at the top. If a change materially affects hosted services, we'll give reasonable advance notice through the website, the service, or your account email where practicable. Keeping your account or continuing to use Portico Services after the updated Terms take effect means you accept them.</p>
+    <p>Questions about these Terms: <a href="mailto:admin@getportico.tv">admin@getportico.tv</a>. Copyright and abuse reports: <a href="mailto:abuse@getportico.tv">abuse@getportico.tv</a>.</p>
   </article>
 </BaseLayout>
