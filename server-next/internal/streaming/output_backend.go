@@ -21,8 +21,8 @@ func (h *HLS) selectOutputBackend(ctx context.Context, id string, p *DeliveryPla
 	if facts != nil {
 		valid = valid && probe != nil && probe.Identity == facts.Identity
 	}
-	if t.RateControl == "quality" {
-		valid = valid && t.VideoBitrateBPS == 0 && probe != nil && probe.OutputQuality[key]
+	if t.RateControl == "quality" && t.VideoBitrateBPS == 0 {
+		valid = valid && probe != nil && probe.OutputQuality[key]
 	}
 	if valid {
 		return

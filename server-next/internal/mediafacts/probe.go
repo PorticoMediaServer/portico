@@ -35,6 +35,7 @@ type AudioFileMetadata struct {
 
 type Facts struct {
 	FrameHDRChecked     bool                 `json:"-"`
+	FrameCadenceChecked bool                 `json:"-"`
 	Packets             *Packets             `json:"-"`
 	AudioFileMetadata   *AudioFileMetadata   `json:"-"`
 	DiscAlternate       bool                 `json:"-"`
@@ -339,7 +340,14 @@ func decodeMediaProbe(data []byte) (Facts, error) {
 		}
 		if s.Type == "audio" && f.AudioCodec == "" {
 			f.AudioCodec = s.Codec
-
+			for name, value := range s.Tags {
+				lower := strings.ToLower(name)
+				if _, exists := f.Tags[lower]; !exists {
+					if value = strings.TrimSpace(streamText(value, 500)); value != "" {
+						f.Tags[lower] = value
+					}
+				}
+			}
 		}
 	}
 	if !knownStreams {

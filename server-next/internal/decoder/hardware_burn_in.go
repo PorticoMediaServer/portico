@@ -159,7 +159,7 @@ func (d *HardwareDetector) probeBurnIn(ctx context.Context, executable string, s
 	// The synthetic subtitle carries alpha from its own source; a late format
 	// conversion cannot put back alpha a filter never had.
 	graph, _, err := hardwareBurnInGraph(backend, BurnIn{Format: "pgs", File: probeSubtitleStandIn(), Width: 160, Height: 120},
-		spec.upload, boundedScaleFilter(backend, 0, 100)+","+plan.post)
+		spec.upload, boundedScaleFilter(backend, 0, 100, "")+","+plan.post)
 	if err != nil {
 		return false
 	}

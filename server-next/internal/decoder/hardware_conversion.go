@@ -23,9 +23,12 @@ type ConversionRequest struct {
 	// SoftwareDecode disables only hardware decoding. Qualified hardware
 	// filters/encoding may still upload the software-decoded frames.
 	SoftwareDecode bool
-	// DisableHardwareDecode also forces system-frame filters for legacy source
-	// geometry corrections (rotation and non-square pixels). Keep that meaning.
+	// DisableHardwareDecode also forces system-frame filters for rotated source
+	// geometry corrections. Keep that meaning.
 	DisableHardwareDecode bool
+	// SourceSAR carries the source video's sample aspect ratio (e.g. "4:3", "32:27")
+	// so hardware scalers can normalize anamorphic pixels on the GPU without a CPU bounce.
+	SourceSAR string
 	Target                *ConversionTarget
 	BurnIn                *BurnIn
 	Toolchain             *ToolchainFacts
@@ -97,6 +100,32 @@ func ValidSoftwarePreset(p string) bool {
 	return false
 }
 
+// hostOS is runtime.GOOS; tests may override it to check platform-specific graphs.
+var hostOS = runtime.GOOS
+
+// CanReshapeDolbyVision reports whether this server can reshape a Dolby Vision
+// profile without a compatible base layer (such as profile 5) into targetRange.
+func CanReshapeDolbyVision(facts *ToolchainFacts, probe HardwareProbe, profile int, targetRange string, toneMap bool) bool {
+	if facts == nil {
+		return false
+	}
+	if hostOS == "darwin" && profile == 5 && (toneMap || targetRange == "hdr10") {
+		if facts.Filters["tonemapx"] {
+			return true
+		}
+		if facts.Filters["tonemap_videotoolbox"] && probe.Available && probe.Backend == BackendVideoToolbox && probe.DolbyVisionFilters {
+			return true
+		}
+	}
+	if !facts.VulkanAvailable {
+		return false
+	}
+	if !toneMap && targetRange != "sdr" {
+		return facts.Filters["libplacebo"]
+	}
+	return toneMap
+}
+
 // BuildConversion turns a rung into ffmpeg arguments. A hardware backend that
 // probed without its own filters keeps its encoder and tone maps in software,
 // downloading frames only where the graph actually needs it.
@@ -133,15 +162,10 @@ func BuildConversion(r ConversionRequest) (ConversionGraph, error) {
 		pixel, surface = "yuv420p10le", "p010le"
 	}
 	reshapeDV := r.ConvertVideo && target.DolbyVisionProfile > 0 && DolbyVisionBaseRange(target.DolbyVisionProfile, target.DolbyVisionCompatibility) == ""
-	macDV5 := runtime.GOOS == "darwin" && reshapeDV && target.DolbyVisionProfile == 5 && (r.ToneMap || target.DynamicRange == "hdr10")
-	softwareDV5 := macDV5 && r.Toolchain.macSoftwareDolbyVision()
+	macDV5 := hostOS == "darwin" && reshapeDV && target.DolbyVisionProfile == 5 && (r.ToneMap || target.DynamicRange == "hdr10")
+	softwareDV5 := macDV5 && r.Toolchain != nil && r.Toolchain.Filters["tonemapx"]
 	videoToolboxDV5 := macDV5 && !r.DisableHardwareDecode && r.Toolchain != nil && r.Toolchain.Filters["tonemap_videotoolbox"] &&
 		r.Probe.Available && r.Probe.Backend == BackendVideoToolbox && r.Probe.DolbyVisionFilters
-	// libplacebo starts on system frames. Keep that path on the software
-	// pipeline, and let the Mac filters handle their own surfaces.
-	if reshapeDV && !softwareDV5 && !videoToolboxDV5 {
-		r.Probe = HardwareProbe{Backend: BackendSoftware, Identity: r.Probe.Identity}
-	}
 
 	if r.CopyVideo && r.ConvertVideo || r.CopyAudio && r.ConvertAudio || target.CopyDolbyVision && !r.CopyVideo {
 		return out, ErrInvalidConfiguration
@@ -220,9 +244,10 @@ func BuildConversion(r ConversionRequest) (ConversionGraph, error) {
 				return out, err
 			}
 		}
-		// Every hardware quality mode must pass its own encode probe. Capped
-		// quality uses software rather than ignoring a requested bitrate ceiling.
-		if target.RateControl == "quality" && backend != BackendSoftware && (target.VideoBitrateBPS > 0 || !r.Probe.OutputQuality[target.VideoCodec+":"+strconv.Itoa(target.BitDepth)]) {
+		// Every uncapped hardware quality mode must pass its own encode probe.
+		// Capped quality stays on hardware using constrained VBR/VBV (or NVENC
+		// constrained CQ) instead of dropping to CPU software encoding.
+		if target.RateControl == "quality" && backend != BackendSoftware && target.VideoBitrateBPS == 0 && !r.Probe.OutputQuality[target.VideoCodec+":"+strconv.Itoa(target.BitDepth)] {
 			backend, spec = BackendSoftware, backendSpec{}
 			encoder, err = softwareVideoEncoder(target.VideoCodec, r.Toolchain)
 			if err != nil {
@@ -288,7 +313,7 @@ func BuildConversion(r ConversionRequest) (ConversionGraph, error) {
 			filter := map[HardwareBackend]string{BackendNVENC: "tonemap_cuda", BackendVAAPI: "tonemap_vaapi", BackendQSV: "vpp_qsv"}[backend]
 			native = native && r.Toolchain.Filters[filter]
 		}
-		if r.ToneMap && !native && !macReshape && r.Toolchain != nil && (!r.Toolchain.Filters["zscale"] || !r.Toolchain.Filters["tonemap"]) &&
+		if r.ToneMap && !native && !macReshape && !reshapeDV && r.Toolchain != nil && (!r.Toolchain.Filters["zscale"] || !r.Toolchain.Filters["tonemap"]) &&
 			((!r.Toolchain.VulkanAvailable && !r.Toolchain.OpenCLAvailable) || spec.upload != "") {
 			return out, errors.New("hdr_tone_mapping_filter_unavailable")
 		}
@@ -302,11 +327,18 @@ func BuildConversion(r ConversionRequest) (ConversionGraph, error) {
 			native = false
 		}
 		useNativeDeinterlace := native && r.Deinterlace && r.Probe.DeinterlaceFilters && nativeDeinterlace(backend) != "" && r.MaxFrameRate == 0
+		if useNativeDeinterlace && backend == BackendVideoToolbox && r.Toolchain != nil && len(r.Toolchain.Filters) > 0 && !r.Toolchain.Filters["bwdif_videotoolbox"] {
+			useNativeDeinterlace = false
+		}
 		decode := ExecutionSoftware
 		qualifiedDecode := !r.SoftwareDecode && !r.DisableHardwareDecode && r.Probe.DecodeCodecs[hardwareDecodeKey(r.SourceVideoCodec, r.SourceBitDepth)]
 		if backend != BackendSoftware && spec.device != nil {
 			out.Input = append(out.Input, spec.device(r.Probe.Device)...)
 			// Device initialization alone is software decode.
+		} else if backend == BackendAMF && (qualifiedDecode || native) {
+			out.Input = append(out.Input, amfDevice(r.Probe.Device)...)
+		} else if backend == BackendVideoToolbox && native && !qualifiedDecode {
+			out.Input = append(out.Input, videoToolboxDevice(r.Probe.Device)...)
 		}
 		if qualifiedDecode && backend != BackendSoftware {
 			if args := hardwareDecodeArgs(backend); len(args) != 0 {
@@ -348,17 +380,28 @@ func BuildConversion(r ConversionRequest) (ConversionGraph, error) {
 				filters = append(filters, spec.toneMap(algorithm))
 				toneExecution = ExecutionHardware
 			}
-			if spec.upload != "" && !hardwareFrames {
+			nativeUpload := spec.upload
+			if nativeUpload == "" && !hardwareFrames && (backend == BackendVideoToolbox || backend == BackendAMF) {
+				nativeUpload = "format=nv12,hwupload"
+				if backend == BackendVideoToolbox && len(out.Input) == 0 {
+					out.Input = append(out.Input, videoToolboxDevice(r.Probe.Device)...)
+				}
+			}
+			if nativeUpload != "" && !hardwareFrames {
 				// The upload sits between the system-frame filters and the
 				// backend's own, wherever either list happens to be empty.
-				upload := spec.upload
+				upload := nativeUpload
+				if backend == BackendNVENC {
+					upload = cudaUploadForDevice(upload, r.Probe.Device)
+				}
 				if r.ToneMap || target.BitDepth == 10 {
 					upload = strings.NewReplacer("format=nv12", "format=p010", "format=yuv420p", "format=p010le").Replace(upload)
 				}
 				hardware := append([]string{upload}, filters[pre:]...)
 				filters = append(filters[:pre:pre], hardware...)
+				hardwareFrames = true
 			}
-			scale := boundedScaleFilter(backend, r.MaxWidth, r.MaxHeight)
+			scale := boundedScaleFilter(backend, r.MaxWidth, r.MaxHeight, r.SourceSAR)
 			encoderSurface := map[HardwareBackend]string{BackendNVENC: "scale_cuda=format=", BackendVAAPI: "scale_vaapi=format=", BackendQSV: "vpp_qsv=format="}[backend]
 			if deviceBurnIn && encoderSurface != "" {
 				// Blend on the source canvas, exactly where the processor burn
@@ -399,10 +442,16 @@ func BuildConversion(r ConversionRequest) (ConversionGraph, error) {
 					filters = append(filters, softwareDolbyVision(algorithm, colour, pixel))
 				}
 			} else if r.ToneMap {
-				if r.Toolchain != nil && r.Toolchain.VulkanAvailable && spec.upload == "" &&
-					(reshapeDV || !r.Toolchain.Filters["zscale"] || !r.Toolchain.Filters["tonemap"]) {
-					out.Input = append(out.Input, "-init_hw_device", "vulkan=tone", "-filter_hw_device", "tone")
-					filters = append(filters, "format=yuv420p10le,hwupload,libplacebo=tonemapping=bt.2390:colorspace=bt709:color_primaries=bt709:color_trc=bt709:format=yuv420p,hwdownload,format=yuv420p")
+				if r.Toolchain != nil && r.Toolchain.VulkanAvailable && (reshapeDV || spec.upload == "" && (!r.Toolchain.Filters["zscale"] || !r.Toolchain.Filters["tonemap"])) {
+					if spec.upload == "" {
+						out.Input = append(out.Input, "-init_hw_device", "vulkan=tone", "-filter_hw_device", "tone")
+						filters = append(filters, "format=yuv420p10le,hwupload,libplacebo=tonemapping=bt.2390:colorspace=bt709:color_primaries=bt709:color_trc=bt709:format=yuv420p,hwdownload,format=yuv420p")
+					} else {
+						// Keep -filter_hw_device on the encoder device so spec.upload
+						// re-uploads libplacebo's system frames to the GPU encoder.
+						out.Input = append(out.Input, "-init_hw_device", "vulkan=tone")
+						filters = append(filters, "format=yuv420p10le,libplacebo=tonemapping=bt.2390:colorspace=bt709:color_primaries=bt709:color_trc=bt709:format=yuv420p")
+					}
 					toneExecution = ExecutionHardware
 				} else if r.Toolchain != nil && r.Toolchain.OpenCLAvailable && spec.upload == "" && (!r.Toolchain.Filters["zscale"] || !r.Toolchain.Filters["tonemap"]) {
 					out.Input = append(out.Input, "-init_hw_device", "opencl=tone", "-filter_hw_device", "tone")
@@ -421,8 +470,13 @@ func BuildConversion(r ConversionRequest) (ConversionGraph, error) {
 				if target.DynamicRange == "hlg" {
 					transfer = "arib-std-b67"
 				}
-				out.Input = append(out.Input, "-init_hw_device", "vulkan=tone", "-filter_hw_device", "tone")
-				filters = append(filters, "format=yuv420p10le,hwupload,libplacebo=colorspace=bt2020nc:color_primaries=bt2020:color_trc="+transfer+":format=yuv420p10le,hwdownload,format=yuv420p10le")
+				if spec.upload == "" {
+					out.Input = append(out.Input, "-init_hw_device", "vulkan=tone", "-filter_hw_device", "tone")
+					filters = append(filters, "format=yuv420p10le,hwupload,libplacebo=colorspace=bt2020nc:color_primaries=bt2020:color_trc="+transfer+":format=yuv420p10le,hwdownload,format=yuv420p10le")
+				} else {
+					out.Input = append(out.Input, "-init_hw_device", "vulkan=tone")
+					filters = append(filters, "format=yuv420p10le,libplacebo=colorspace=bt2020nc:color_primaries=bt2020:color_trc="+transfer+":format=yuv420p10le")
+				}
 				toneExecution = ExecutionHardware
 			}
 			if r.BurnIn != nil {
@@ -440,13 +494,17 @@ func BuildConversion(r ConversionRequest) (ConversionGraph, error) {
 				out.Stages = append(out.Stages, HardwareStage{"subtitle_burn_in", ExecutionSoftware})
 			}
 			if len(hdr10PlusOptions) == 0 {
-				filters = append(filters, boundedScaleFilter(BackendSoftware, r.MaxWidth, r.MaxHeight))
+				filters = append(filters, boundedScaleFilter(BackendSoftware, r.MaxWidth, r.MaxHeight, r.SourceSAR))
 				if target.DynamicRange != "sdr" {
 					filters = append(filters, "format="+pixel)
 				}
 			}
 			if spec.upload != "" {
-				filters = append(filters, "format="+surface, strings.NewReplacer("format=nv12", "format="+surface, "format=yuv420p", "format="+pixel).Replace(spec.upload))
+				upload := spec.upload
+				if backend == BackendNVENC {
+					upload = cudaUploadForDevice(upload, r.Probe.Device)
+				}
+				filters = append(filters, "format="+surface, strings.NewReplacer("format=nv12", "format="+surface, "format=yuv420p", "format="+pixel).Replace(upload))
 			}
 		}
 		if len(hdr10PlusOptions) > 0 && (backend != BackendSoftware || decode != ExecutionSoftware || native || len(filters) > 0 || out.VideoMap != "" || len(out.ExtraInput) > 0) {
@@ -473,10 +531,15 @@ func BuildConversion(r ConversionRequest) (ConversionGraph, error) {
 		if backend == BackendSoftware {
 			out.Video = append(out.Video, "-threads", strconv.Itoa(threads))
 		}
-		if backend == BackendSoftware || backend == BackendAMF || backend == BackendVideoToolbox {
+		if backend == BackendSoftware || !native && (backend == BackendAMF || backend == BackendVideoToolbox) {
 			out.Video = append(out.Video, "-pix_fmt", pixel)
 		}
-		out.Video = append(out.Video, videoRateArgs(target, encoder, preset, threads)...)
+		rateTarget := target
+		if rateTarget.RateControl == "quality" && backend != BackendSoftware && rateTarget.VideoBitrateBPS > 0 &&
+			!r.Probe.OutputQuality[target.VideoCodec+":"+strconv.Itoa(target.BitDepth)] {
+			rateTarget.RateControl = "bitrate"
+		}
+		out.Video = append(out.Video, videoRateArgs(rateTarget, encoder, preset, threads)...)
 		colour := videoColorArgs(target)
 		if native && r.ToneMap && backend == BackendVAAPI {
 			// VA-API's tone mapper writes BT.709 itself (matrix=bt709). Asking the
@@ -546,6 +609,9 @@ func BuildConversion(r ConversionRequest) (ConversionGraph, error) {
 		switch backend {
 		case BackendNVENC:
 			out.Video = append(out.Video, "-forced-idr", "1")
+			if idx, ok := cudaDeviceIndex(r.Probe.Device); ok && idx > 0 {
+				out.Video = append(out.Video, "-gpu", strconv.Itoa(idx))
+			}
 		case BackendQSV, BackendAMF:
 			out.Video = append(out.Video, "-forced_idr", "1")
 		}
@@ -626,9 +692,43 @@ func IsHDR(transfer, primaries string) bool {
 	return false
 }
 
+func cudaDeviceIndex(device string) (int, bool) {
+	if device == "" {
+		return 0, false
+	}
+	idx, err := strconv.Atoi(strings.TrimSpace(device))
+	if err != nil || idx < 0 || idx >= 64 {
+		return 0, false
+	}
+	return idx, true
+}
+
+func cudaUploadForDevice(upload, device string) string {
+	if idx, ok := cudaDeviceIndex(device); ok && idx > 0 {
+		return strings.ReplaceAll(upload, "hwupload_cuda", "hwupload_cuda=device="+strconv.Itoa(idx))
+	}
+	return upload
+}
+
+func parseSAR(sar string) (int, int, bool) {
+	if sar == "" || sar == "1:1" || sar == "0:1" {
+		return 0, 0, false
+	}
+	a, b, ok := strings.Cut(sar, ":")
+	if !ok {
+		return 0, 0, false
+	}
+	num, e1 := strconv.Atoi(a)
+	den, e2 := strconv.Atoi(b)
+	if e1 != nil || e2 != nil || num <= 0 || den <= 0 || num == den {
+		return 0, 0, false
+	}
+	return num, den, true
+}
+
 // All backends use the same fit expression; rounding down keeps codec-aligned
 // dimensions within both client bounds and never enlarges the source.
-func boundedScaleFilter(backend HardwareBackend, width, height int) string {
+func boundedScaleFilter(backend HardwareBackend, width, height int, sar string) string {
 	ratio := "1"
 	if width > 0 {
 		ratio = "min(" + ratio + "," + strconv.Itoa(width) + "/iw)"
@@ -644,6 +744,10 @@ func boundedScaleFilter(backend HardwareBackend, width, height int) string {
 		filter = "scale_vaapi"
 	case BackendQSV:
 		filter = "vpp_qsv"
+	case BackendVideoToolbox:
+		filter = "scale_vt"
+	case BackendAMF:
+		filter = "vpp_amf"
 	}
 	if backend == BackendSoftware {
 		display := "min(iw*sar,ih*dar)"
@@ -655,6 +759,17 @@ func boundedScaleFilter(backend HardwareBackend, width, height int) string {
 			ratio = "min(" + ratio + "," + strconv.Itoa(height) + "/ih)"
 		}
 		return "scale=w='max(2,trunc(" + display + "*" + ratio + "/2)*2)':h='max(2,trunc(ih*" + ratio + "/2)*2)',setsar=1"
+	}
+	if sarNum, sarDen, anamorphic := parseSAR(sar); anamorphic {
+		sarScale := strconv.Itoa(sarNum) + "/" + strconv.Itoa(sarDen)
+		ratio = "1"
+		if width > 0 {
+			ratio = "min(" + ratio + "," + strconv.Itoa(width) + "/(iw*" + sarScale + "))"
+		}
+		if height > 0 {
+			ratio = "min(" + ratio + "," + strconv.Itoa(height) + "/ih)"
+		}
+		return filter + "=w='max(2,trunc(iw*" + sarScale + "*" + ratio + "/2)*2)':h='max(2,trunc(ih*" + ratio + "/2)*2)',setsar=1"
 	}
 	return filter + "=w='max(2,trunc(iw*" + ratio + "/2)*2)':h='max(2,trunc(ih*" + ratio + "/2)*2)'"
 }

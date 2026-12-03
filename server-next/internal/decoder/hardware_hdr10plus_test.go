@@ -67,11 +67,16 @@ func TestBuildConversionHDR10PlusUsesFinalEncoderAfterFallback(t *testing.T) {
 		// An unmeasured HEVC cell falls back before the metadata helper runs.
 		r.Probe.OutputEncoders = nil
 		assertHDR10PlusGraph(t, r)
-		// A capped quality recipe also finalizes its software fallback first.
+		// An unmeasured uncapped quality recipe also finalizes its software fallback first.
 		r.Probe.OutputEncoders = map[string]bool{"hevc:10": true}
-		r.Probe.OutputQuality = map[string]bool{"hevc:10": true}
-		r.Target.RateControl, r.Target.VideoBitrateBPS = "quality", 2_000_000
+		r.Probe.OutputQuality = nil
+		r.Target.RateControl, r.Target.VideoBitrateBPS = "quality", 0
 		assertHDR10PlusGraph(t, r)
+		// Capped quality stays on hardware, so CPU-only HDR10+ preserve is still rejected.
+		r.Target.RateControl, r.Target.VideoBitrateBPS = "quality", 2_000_000
+		if graph, err := BuildConversion(r); err == nil || argValue(graph.Video, "-hdr10plus") != "" {
+			t.Fatal("capped quality hardware encoder obtained CPU-only metadata options", b, graph, err)
+		}
 	}
 }
 

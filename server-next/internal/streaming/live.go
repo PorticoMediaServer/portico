@@ -514,6 +514,59 @@ func liveRunSegments(path string) []runSegment {
 	return out
 }
 
+// UsableLiveSubtitleCodec reports whether codec is a broadcast caption or text
+// subtitle stream that live HLS transcoding can preserve or convert.
+func UsableLiveSubtitleCodec(codec string) bool {
+	switch strings.ToLower(strings.TrimSpace(codec)) {
+	case "eia_608", "cea_608", "cea_708", "webvtt", "subrip", "srt", "ass", "ssa", "mov_text", "dvb_teletext", "dvb_subtitle":
+		return true
+	}
+	return false
+}
+
+// liveSubtitleArgs builds mapping and codec arguments for usable live subtitle
+// streams compatible with packaging ("mpegts_hls" or "fmp4_hls"). When no
+// compatible subtitle stream is present, it returns ["-sn"].
+func liveSubtitleArgs(plan *DeliveryPlan, fragmented bool) []string {
+	if plan == nil || plan.VideoAction == "none" || len(plan.LiveSubtitles) == 0 {
+		return []string{"-sn"}
+	}
+	var mapped []string
+	var codecs []string
+	outIdx := 0
+	for _, sub := range plan.LiveSubtitles {
+		codec := strings.ToLower(strings.TrimSpace(sub.Codec))
+		if sub.Index < 0 {
+			continue
+		}
+		targetCodec := ""
+		switch codec {
+		case "webvtt", "subrip", "srt", "ass", "ssa", "mov_text":
+			targetCodec = "webvtt"
+		case "eia_608", "cea_608", "cea_708":
+			if fragmented {
+				targetCodec = "webvtt"
+			} else {
+				targetCodec = "copy"
+			}
+		case "dvb_teletext", "dvb_subtitle":
+			if !fragmented {
+				targetCodec = "copy"
+			}
+		}
+		if targetCodec == "" {
+			continue
+		}
+		mapped = append(mapped, "-map", "0:"+strconv.Itoa(sub.Index)+"?")
+		codecs = append(codecs, "-c:s:"+strconv.Itoa(outIdx), targetCodec)
+		outIdx++
+	}
+	if len(mapped) == 0 {
+		return []string{"-sn"}
+	}
+	return append(mapped, codecs...)
+}
+
 // liveArgs is the converter for one run: the channel's MPEG-TS on descriptor 3, converted or
 // repackaged as the plan says, into HLS segments of the run's own.
 func liveArgs(plan *DeliveryPlan, run int, dir string, threads, listSize int) ([]string, []decoder.HardwareStage, error) {
@@ -533,17 +586,20 @@ func liveArgs(plan *DeliveryPlan, run int, dir string, threads, listSize int) ([
 	if plan.AudioStream >= 0 {
 		audioMap = "0:" + strconv.Itoa(plan.AudioStream)
 	}
+	fragmented := plan.OutputContainer == "fmp4_hls"
+	subArgs := liveSubtitleArgs(plan, fragmented)
 	switch {
 	case plan.VideoAction == "none":
 		args = append(args, "-map", strings.TrimSuffix(audioMap, "?"), "-vn", "-sn", "-dn")
 	case plan.AudioAction == "none":
-		args = append(args, "-map", videoMap, "-an", "-sn", "-dn")
+		args = append(args, "-map", videoMap, "-an", "-dn")
+		args = append(args, subArgs...)
 	default:
-		args = append(args, "-map", videoMap, "-map", audioMap, "-sn", "-dn")
+		args = append(args, "-map", videoMap, "-map", audioMap, "-dn")
+		args = append(args, subArgs...)
 	}
 	args = append(args, graph.Video...)
 	args = append(args, graph.Audio...)
-	fragmented := plan.OutputContainer == "fmp4_hls"
 	packaging := "mpegts_hls"
 	if fragmented {
 		packaging = "fmp4_hls"

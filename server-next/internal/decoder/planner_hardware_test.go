@@ -48,10 +48,10 @@ func TestSelectedHEVCTargetArgumentsForEveryVendor(t *testing.T) {
 			if argValue(graph.Audio, "-c:a") != "flac" || argValue(graph.Audio, "-ac") != "8" || argValue(graph.Audio, "-ar") != "96000" || argValue(graph.Audio, "-bits_per_raw_sample") != "24" {
 				t.Fatal(graph.Audio)
 			}
-			// A ceiling cannot be dropped by a hardware quality path.
+			// A ceiling keeps hardware encoding and enforces -maxrate/-bufsize.
 			target.VideoBitrateBPS = 2000000
 			graph, err = BuildConversion(ConversionRequest{Target: &target, ConvertVideo: true, Probe: probe, Toolchain: targetFacts()})
-			if err != nil || graph.Backend != BackendSoftware || argValue(graph.Video, "-maxrate") != "2000000" || argValue(graph.Video, "-c:v") != "libx265" {
+			if err != nil || graph.Backend != backend || argValue(graph.Video, "-maxrate") != "2000000" || argValue(graph.Video, "-bufsize") != "4000000" || argValue(graph.Video, "-c:v") != "hevc_"+string(backend) {
 				t.Fatal(graph, err)
 			}
 		})

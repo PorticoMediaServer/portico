@@ -13,6 +13,14 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/subtitles"
 )
 
+const (
+	// Raised caps support heavy anime fansub releases that attach dozens of
+	// CJK/styled fonts (often 10-25 MiB per font file).
+	maxBurnFonts          = 128
+	maxBurnFontBytes      = 32 << 20
+	maxBurnFontTotalBytes = 256 << 20
+)
+
 // extractBurnFonts gives libass only bounded, server-named attachment files.
 // Container attachment names are never used as filesystem paths.
 func (h *HLS) extractBurnFonts(ctx context.Context, input *PlaybackInput, remote subtitles.WindowInput, dir string) (string, error) {
@@ -25,8 +33,8 @@ func (h *HLS) extractBurnFonts(ctx context.Context, input *PlaybackInput, remote
 		return "", err
 	}
 	build := func(source, protocols string) []string {
-		args := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-max_alloc", "8388608", "-protocol_whitelist", protocols}
-		for i := 0; i < 32; i++ {
+		args := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-max_alloc", fmt.Sprint(maxBurnFontBytes), "-protocol_whitelist", protocols}
+		for i := 0; i < maxBurnFonts; i++ {
 			args = append(args, fmt.Sprintf("-dump_attachment:t:%d", i), filepath.Join(fonts, fmt.Sprintf("font-%02d.ttf", i)))
 		}
 		args = append(args, input.Options...)
@@ -44,7 +52,7 @@ func (h *HLS) extractBurnFonts(ctx context.Context, input *PlaybackInput, remote
 			_, _ = input.File.Seek(0, io.SeekStart)
 		}
 		cmd, err := mediaexec.CommandContext(bounded, mediaexec.Job{Executable: h.binary, Args: build(input.Argument, "file,pipe"), Files: input.ExtraFiles(), InputFD: input.MountFD,
-			InputMount: input.MountPath, ReadPaths: input.ReadPaths(), WriteDirs: []string{dir}, MaxFileBytes: 8 << 20})
+			InputMount: input.MountPath, ReadPaths: input.ReadPaths(), WriteDirs: []string{dir}, MaxFileBytes: maxBurnFontBytes})
 		if err != nil {
 			return "", err
 		}
@@ -62,7 +70,7 @@ func (h *HLS) extractBurnFonts(ctx context.Context, input *PlaybackInput, remote
 	for _, entry := range entries {
 		path := filepath.Join(fonts, entry.Name())
 		info, err := entry.Info()
-		valid := err == nil && info.Mode().IsRegular() && info.Size() >= 4 && info.Size() <= 8<<20 && total+info.Size() <= 64<<20
+		valid := err == nil && info.Mode().IsRegular() && info.Size() >= 4 && info.Size() <= maxBurnFontBytes && total+info.Size() <= maxBurnFontTotalBytes
 		if valid {
 			file, err := os.Open(path)
 			if err != nil {

@@ -138,6 +138,8 @@ type hlsWindow struct {
 	served                  int
 	produced                int
 	throttled               bool
+	paused                  bool
+	cmd                     *exec.Cmd
 	// stalled is set when the converter was stopped for going silent.
 	stalled    bool
 	relocating bool
@@ -252,6 +254,13 @@ func (h *HLS) start(ctx context.Context, id string, from int) error {
 			return nil
 		}
 		if window.coversDemand(from) {
+			if window.paused && window.cmd != nil {
+				cmd := window.cmd
+				window.paused = false
+				h.mu.Unlock()
+				resumeProcess(cmd)
+				h.mu.Lock()
+			}
 			return nil
 		}
 		if window.relocating {
@@ -423,7 +432,11 @@ func (h *HLS) remove(id string) error {
 	delete(h.usage, id)
 	delete(h.freed, id)
 	delete(h.timelines, id)
-	delete(h.restarts, id)
+	for key := range h.restarts {
+		if producerSession(key) == id {
+			delete(h.restarts, key)
+		}
+	}
 	delete(h.streams, id)
 	h.mu.Unlock()
 	return nil

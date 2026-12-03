@@ -303,6 +303,31 @@ func AudioGainFrom(tags map[string]string, track string, album []AlbumTrackLoudn
 	return g
 }
 
+// AudioEnvelopeFrom extracts the measured Sweet Fade edge-loudness envelope
+// from a stored loudness_full JSON summary, or nil when absent or invalid.
+func AudioEnvelopeFrom(raw string) *AudioLoudnessEnvelope {
+	if raw == "" {
+		return nil
+	}
+	var s struct {
+		IntervalMs int       `json:"envelopeIntervalMs"`
+		StartLUFS  []float64 `json:"startEnvelopeLUFS"`
+		EndLUFS    []float64 `json:"endEnvelopeLUFS"`
+	}
+	if json.Unmarshal([]byte(raw), &s) != nil || s.IntervalMs <= 0 || len(s.StartLUFS) == 0 || len(s.EndLUFS) == 0 {
+		return nil
+	}
+	if len(s.StartLUFS) > 120 || len(s.EndLUFS) > 120 {
+		return nil
+	}
+	for _, v := range append(append([]float64{}, s.StartLUFS...), s.EndLUFS...) {
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < -120 || v > 10 {
+			return nil
+		}
+	}
+	return &AudioLoudnessEnvelope{IntervalMs: s.IntervalMs, StartLUFS: s.StartLUFS, EndLUFS: s.EndLUFS}
+}
+
 // parseLoudness reads one stored loudness summary; an empty or implausible one
 // is no measurement.
 func parseLoudness(raw string) (lufs, peak float64, ok bool) {

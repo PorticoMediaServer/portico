@@ -75,7 +75,7 @@ func (h *HLS) startRenditionOwned(ctx context.Context, id string, r AudioRenditi
 			h.mu.Lock()
 			return err
 		}
-		if !h.restartAllowedLocked(id) {
+		if !h.restartAllowedLocked(key) {
 			return nil
 		}
 		w.relocating = true
@@ -525,12 +525,54 @@ func (h *HLS) renditionFile(ctx context.Context, id, name string, p *DeliveryPla
 		if isRenditionInit(name) {
 			var ordinal int
 			fmt.Sscanf(name, "audio-%d-init.mp4", &ordinal)
-			if !segmentReady(path) {
-				if err := h.startRendition(ctx, id, p.Renditions[ordinal], 0); err != nil {
-					return "", err
-				}
-				return "", ErrSegmentPreparing
+			if segmentReady(path) {
+				return path, nil
 			}
+			if err := h.startRendition(ctx, id, p.Renditions[ordinal], 0); err != nil {
+				return "", err
+			}
+			key := renditionKey(id, ordinal)
+			return h.awaitSegment(ctx, key, -1, func(ctx context.Context) (string, error) {
+				wait, cancel := context.WithTimeout(ctx, 20*time.Second)
+				defer cancel()
+				tick := time.NewTicker(100 * time.Millisecond)
+				defer tick.Stop()
+				for {
+					h.mu.Lock()
+					s := h.streams[id]
+					if s == nil || s.plan == nil || ordinal >= len(s.plan.Renditions) {
+						h.mu.Unlock()
+						return "", ErrGrantEnded
+					}
+					state, rendition, changed := s.state, s.plan.Renditions[ordinal], s.changed
+					h.mu.Unlock()
+					if e := finishedStreamError(state); e != nil {
+						return "", e
+					}
+					if rendition.Failure != "" {
+						return "", ErrAudioRenditionUnavailable
+					}
+					current := filepath.Join(h.outputDir(id), name)
+					if current != path {
+						path = current
+						if err := h.startRendition(ctx, id, rendition, 0); err != nil {
+							return "", err
+						}
+					}
+					if segmentReady(path) {
+						return path, nil
+					}
+					select {
+					case <-wait.Done():
+						if ctx.Err() != nil {
+							return "", ctx.Err()
+						}
+						return "", ErrSegmentPreparing
+					case <-changed:
+					case <-tick.C:
+					}
+				}
+			})
 		}
 		return path, nil
 	}

@@ -82,7 +82,7 @@ func AnalysisArgs(input string, s AnalysisSpec) ([]string, error) {
 	if hardware {
 		args = append(args, "-init_hw_device", "vulkan=tone", "-filter_hw_device", "tone")
 	}
-	if s.Kind == "image" || region && s.StartUS > 0 {
+	if s.Kind == "image" || (region || s.Kind == "loudness_full") && s.StartUS > 0 {
 		args = append(args, "-ss", fmt.Sprintf("%d.%06d", s.StartUS/1000000, s.StartUS%1000000))
 	}
 	if audioConversion(s.Kind) {
@@ -118,7 +118,7 @@ func AnalysisArgs(input string, s AnalysisSpec) ([]string, error) {
 		"-threads",
 		"1",
 	)
-	if region {
+	if region || s.Kind == "loudness_full" && s.RegionUS > 0 {
 		args = append(args, "-t", fmt.Sprintf("%d.%06d", s.RegionUS/1000000, s.RegionUS%1000000))
 	}
 	switch s.Kind {

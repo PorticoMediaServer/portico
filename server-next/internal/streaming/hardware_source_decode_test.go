@@ -40,7 +40,7 @@ func TestConversionGraphUsesActualSourceCodecAndDepthForHardwareDecode(t *testin
 		{"unknown source codec", map[string]bool{"hevc:10": true}, func(p *DeliveryPlan) { p.SourceVideoCodec = "" }, false},
 		{"missing source trace", map[string]bool{"hevc:10": true}, func(p *DeliveryPlan) { p.Trace = nil }, false},
 		{"source rotation still needs system frames", map[string]bool{"hevc:10": true}, func(p *DeliveryPlan) { p.Trace.Video.Rotation = 90 }, false},
-		{"source SAR still needs system frames", map[string]bool{"hevc:10": true}, func(p *DeliveryPlan) { p.Trace.Video.SampleAspectRatio = "4:3" }, false},
+		{"source SAR stays on GPU when HW filters are qualified", map[string]bool{"hevc:10": true}, func(p *DeliveryPlan) { p.Trace.Video.SampleAspectRatio = "4:3" }, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			plan := base

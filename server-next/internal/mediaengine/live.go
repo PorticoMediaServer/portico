@@ -64,6 +64,13 @@ func (e *Engine) StartLive(ctx context.Context, r live.Conversion) (*live.Play, 
 	case plan.Strategy == streaming.DeliveryOriginal:
 		return nil, nil
 	}
+	for _, st := range facts.Streams {
+		if st.Type == "subtitle" && streaming.UsableLiveSubtitleCodec(st.Codec) {
+			plan.LiveSubtitles = append(plan.LiveSubtitles, streaming.LiveSubtitleStream{
+				Index: st.Index, Codec: st.Codec, Language: st.Language,
+			})
+		}
+	}
 	in, _ := e.enter(r.SessionID)
 	// A viewing has one conversion: one left in an older conversion folder stops first.
 	if old := e.liveIn(r.SessionID, in); old != nil {

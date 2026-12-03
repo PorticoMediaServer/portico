@@ -237,11 +237,28 @@ func prunePlayedSegments(dir string, from, served, retentionSeconds int) (int, i
 	if before <= from {
 		return 0, from
 	}
+	var audioPrefixes []string
+	if entries, err := os.ReadDir(dir); err == nil {
+		seen := map[string]bool{}
+		for _, entry := range entries {
+			if m := renditionSegmentName.FindStringSubmatch(entry.Name()); m != nil {
+				prefix := "audio-" + m[1] + "-"
+				if !seen[prefix] {
+					seen[prefix] = true
+					audioPrefixes = append(audioPrefixes, prefix)
+				}
+			}
+		}
+	}
 	removed := 0
 	for i := from; i < before; i++ {
 		_ = os.Remove(filepath.Join(dir, fmt.Sprintf("segment-%06d.m4s", i)))
 		if err := os.Remove(filepath.Join(dir, hlsSegmentFile(i))); err == nil {
 			removed++
+		}
+		for _, prefix := range audioPrefixes {
+			_ = os.Remove(filepath.Join(dir, fmt.Sprintf("%s%06d.m4s", prefix, i)))
+			_ = os.Remove(filepath.Join(dir, fmt.Sprintf("%s%06d.ts", prefix, i)))
 		}
 	}
 	return removed, before

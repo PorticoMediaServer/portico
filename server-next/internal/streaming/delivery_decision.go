@@ -2,6 +2,7 @@ package streaming
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/decoder"
@@ -20,8 +21,10 @@ const (
 	RejectVideoCodec          = "video_codec_unsupported"
 	RejectVideoProfile        = "video_profile_unsupported"
 	RejectVideoLevel          = "video_level_exceeds_device"
+	RejectVideoRefFrames      = "video_ref_frames_exceed_device"
 	RejectVideoBitDepth       = "video_bit_depth_unsupported"
 	RejectResolution          = "resolution_exceeds_device"
+	RejectAnamorphic          = "anamorphic_requires_conversion"
 	RejectFrameRate           = "frame_rate_exceeds_device"
 	RejectVideoBitrate        = "video_bitrate_exceeds_device"
 	RejectInterlaced          = "interlaced_unsupported"
@@ -223,11 +226,23 @@ func videoRejections(v *SourceVideo, client ClientProfile, t ClientTransport, al
 	if c.MaxLevel > 0 && v.Level > c.MaxLevel {
 		out = append(out, RouteRejection{RejectVideoLevel, fmt.Sprintf("%d>%d", v.Level, c.MaxLevel)})
 	}
+	if v.RefFrames > 0 {
+		maxRefs := c.MaxRefFrames
+		if v.Codec == "h264" && c.MaxLevel > 0 && v.Width > 0 && v.Height > 0 {
+			if levelRefs := h264MaxRefFrames(c.MaxLevel, v.Width, v.Height); levelRefs > 0 && (maxRefs == 0 || levelRefs < maxRefs) {
+				maxRefs = levelRefs
+			}
+		}
+		if maxRefs > 0 && v.RefFrames > maxRefs {
+			out = append(out, RouteRejection{RejectVideoRefFrames, fmt.Sprintf("%d>%d", v.RefFrames, maxRefs)})
+		}
+	}
 	if len(c.BitDepths) > 0 && v.BitDepth > 0 && !containsInt(c.BitDepths, v.BitDepth) {
 		out = append(out, RouteRejection{RejectVideoBitDepth, fmt.Sprintf("%d-bit", v.BitDepth)})
 	}
-	if (c.MaxWidth > 0 && v.Width > c.MaxWidth) || (c.MaxHeight > 0 && v.Height > c.MaxHeight) {
-		out = append(out, RouteRejection{RejectResolution, fmt.Sprintf("%dx%d", v.Width, v.Height)})
+	dispW, dispH := displayDimensions(v.Width, v.Height, v.SampleAspectRatio)
+	if (c.MaxWidth > 0 && (v.Width > c.MaxWidth || dispW > c.MaxWidth)) || (c.MaxHeight > 0 && (v.Height > c.MaxHeight || dispH > c.MaxHeight)) {
+		out = append(out, RouteRejection{RejectResolution, fmt.Sprintf("%dx%d", max(v.Width, dispW), max(v.Height, dispH))})
 	}
 	if c.MaxFrameRate > 0 && v.FrameRate > c.MaxFrameRate+0.01 {
 		out = append(out, RouteRejection{RejectFrameRate, fmt.Sprintf("%.3f", v.FrameRate)})
@@ -238,14 +253,21 @@ func videoRejections(v *SourceVideo, client ClientProfile, t ClientTransport, al
 	if v.ChromaSubsampling != "" && len(c.ChromaSubsampling) > 0 && !containsString(c.ChromaSubsampling, v.ChromaSubsampling) {
 		out = append(out, RouteRejection{RejectChroma, v.ChromaSubsampling})
 	}
-	if v.FrameRateMode != "" && len(c.FrameRateModes) > 0 && !containsString(c.FrameRateModes, v.FrameRateMode) {
-		out = append(out, RouteRejection{RejectFrameRateMode, v.FrameRateMode})
+	if mode := normalizedFrameRateMode(v.FrameRateMode); mode != "" {
+		if len(c.FrameRateModes) > 0 && !containsString(c.FrameRateModes, mode) {
+			out = append(out, RouteRejection{RejectFrameRateMode, mode})
+		} else if copying && mode == "variable" && !containsString(c.FrameRateModes, "variable") {
+			out = append(out, RouteRejection{RejectFrameRateMode, mode})
+		}
 	}
 	if v.Interlaced && !c.Interlaced {
 		out = append(out, RouteRejection{RejectInterlaced, ""})
 	}
 	if copying && v.Rotation != 0 {
 		out = append(out, RouteRejection{RejectRotation, fmt.Sprintf("%d", v.Rotation)})
+	}
+	if copying && isAnamorphicSAR(v.Anamorphic, v.SampleAspectRatio) {
+		out = append(out, RouteRejection{RejectAnamorphic, v.SampleAspectRatio})
 	}
 	if !copying && len(c.CodecTags) > 0 && v.CodecTag != "" && !containsString(c.CodecTags, strings.ToLower(v.CodecTag)) {
 		// The engine plays this codec only under other sample entries; the
@@ -280,6 +302,91 @@ func videoRejections(v *SourceVideo, client ClientProfile, t ClientTransport, al
 		}
 	}
 	return out
+}
+
+// h264MaxRefFrames returns the ITU-T H.264 Table A-1 DPB reference-frame limit
+// for level (level_idc * 10, e.g. 41 for 4.1) and coded picture dimensions.
+func h264MaxRefFrames(level, width, height int) int {
+	if level <= 0 || width <= 0 || height <= 0 {
+		return 0
+	}
+	maxDpbMbs := 0
+	switch {
+	case level <= 30:
+		maxDpbMbs = 8100
+	case level == 31:
+		maxDpbMbs = 18000
+	case level == 32:
+		maxDpbMbs = 20480
+	case level <= 41:
+		maxDpbMbs = 32768
+	case level == 42:
+		maxDpbMbs = 34816
+	case level == 50:
+		maxDpbMbs = 110400
+	case level <= 52:
+		maxDpbMbs = 184320
+	default:
+		maxDpbMbs = 696320
+	}
+	frameMbs := ((width + 15) / 16) * ((height + 15) / 16)
+	if frameMbs <= 0 {
+		return 0
+	}
+	refs := maxDpbMbs / frameMbs
+	if refs < 1 {
+		return 1
+	}
+	if refs > 16 {
+		return 16
+	}
+	return refs
+}
+
+func displayDimensions(width, height int, sar string) (int, int) {
+	if width <= 0 || height <= 0 || sar == "" || sar == "1:1" || sar == "0:1" {
+		return width, height
+	}
+	a, b, ok := strings.Cut(sar, ":")
+	if !ok {
+		return width, height
+	}
+	num, e1 := strconv.Atoi(a)
+	den, e2 := strconv.Atoi(b)
+	if e1 != nil || e2 != nil || num <= 0 || den <= 0 || num == den {
+		return width, height
+	}
+	if num > den {
+		return (width*num + den/2) / den, height
+	}
+	return width, (height*den + num/2) / num
+}
+
+func isAnamorphicSAR(anamorphic bool, sar string) bool {
+	if anamorphic {
+		return true
+	}
+	if sar == "" || sar == "1:1" || sar == "0:1" {
+		return false
+	}
+	a, b, ok := strings.Cut(sar, ":")
+	if !ok {
+		return false
+	}
+	num, e1 := strconv.Atoi(a)
+	den, e2 := strconv.Atoi(b)
+	return e1 == nil && e2 == nil && num > 0 && den > 0 && num != den
+}
+
+func normalizedFrameRateMode(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "vfr", "variable":
+		return "variable"
+	case "cfr", "constant":
+		return "constant"
+	default:
+		return strings.ToLower(strings.TrimSpace(mode))
+	}
 }
 
 // audioRejections checks one source audio track against one transport of the

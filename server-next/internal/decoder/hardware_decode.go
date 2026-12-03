@@ -27,13 +27,22 @@ func hardwareDecodeKey(codec string, depth int) string {
 }
 
 func hardwareDecodeArgs(backend HardwareBackend) []string {
-	name := map[HardwareBackend]string{BackendNVENC: "cuda", BackendVAAPI: "vaapi", BackendQSV: "qsv", BackendVideoToolbox: "videotoolbox"}[backend]
+	name := map[HardwareBackend]string{
+		BackendNVENC:        "cuda",
+		BackendVAAPI:        "vaapi",
+		BackendQSV:          "qsv",
+		BackendVideoToolbox: "videotoolbox",
+		BackendAMF:          "d3d11va",
+	}[backend]
 	if name == "" {
 		return nil
 	}
 	surface := name
-	if backend == BackendVideoToolbox {
+	switch backend {
+	case BackendVideoToolbox:
 		surface = "videotoolbox_vld"
+	case BackendAMF:
+		surface = "d3d11"
 	}
 	args := []string{"-hwaccel", name, "-hwaccel_output_format", surface}
 	if backend != BackendVideoToolbox {

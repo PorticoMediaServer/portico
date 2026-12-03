@@ -83,7 +83,7 @@
   if(p.mode==='stream')media.hlsSegmentFormat=media.hlsVideoSegmentFormat=container==='fmp4_hls'?'FMP4':'TS';
   if(metadata?.title)media.metadata={metadataType:session.kind==='audio'?3:0,title:metadata.title,...(metadata.subtitle?{subtitle:metadata.subtitle}:{})};
   const load={media,currentTime:Math.max(0,p.startPositionMs||0)/1000,autoplay:session.state!=='paused'};
-  const vtts=(p.subtitles||[]).filter(s=>s&&s.format==='webvtt'&&validId(s.trackId)).slice(0,32);
+  const vtts=(p.subtitles||[]).filter(s=>s&&(s.format==='vtt'||s.format==='webvtt')&&validId(s.trackId)).slice(0,32);
   owner.subtitleTrackIds=new Map();owner.activeAudioTrackId=undefined;owner.activeTextTrackIds=[];
   if(vtts.length){
    media.tracks=vtts.map((s,index)=>{const cafId=index+1;owner.subtitleTrackIds.set(cafId,s.trackId);return {trackId:cafId,type:'TEXT',subtype:'SUBTITLES',trackContentId:owner.auth.origin+mediaPath(s.url),trackContentType:'text/vtt',...(typeof s.language==='string'&&s.language?{language:s.language}:{}),...(typeof s.title==='string'&&s.title?{name:s.title}:{})};});
@@ -348,8 +348,13 @@
       if(mp4Codec&&supports('audio/mp4; codecs="'+mp4Codec+'"'))transports.push({transport:'direct',containers:['m4a','m4b','mp4'],video:[],audio:[a.codec]});
     });
     // The capability document (version 2): the device, and what its one player engine can do.
-    // Display presence and codec acceptance do not identify the active audio route.
-    return {version:2,client:client,engineSetting:'automatic',display:{dynamicRanges:ranges},audioOutput:{route:'',maxChannels:0,spatial:false},engines:{native:{name:'caf-shaka',evidence:'mixed',video:video,audio:audio,audioPassthrough:passthrough,transports:transports,subtitleRendering:['text']}}};
+    // Populate audioOutput from probed Cast audio and display capabilities so HDMI Dolby/Atmos passthrough is enabled.
+    var maxChannels = 2;
+    audio.forEach(function (a) { if (a.maxChannels > maxChannels) maxChannels = a.maxChannels; });
+    passthrough.forEach(function (p) { if (p.maxChannels > maxChannels) maxChannels = p.maxChannels; });
+    var audioRoute = caps.display_supported === false ? 'speaker' : 'hdmi';
+    var spatial = passthrough.some(function (p) { return Array.isArray(p.objectAudio) && p.objectAudio.indexOf('atmos') >= 0; });
+    return {version:2,client:client,engineSetting:'automatic',display:{dynamicRanges:ranges},audioOutput:{route:audioRoute,maxChannels:maxChannels,spatial:spatial},engines:{native:{name:'caf-shaka',evidence:'mixed',video:video,audio:audio,audioPassthrough:passthrough,transports:transports,subtitleRendering:['text']}}};
   }
   /** CAF's type probe has no channel/rate arguments. Where the receiver also exposes the
    * MediaCapabilities API, ask exact decoded configurations; silence/timeout stays stereo. */
@@ -373,7 +378,10 @@
       accepted=accepted.filter(function(rate){return rate>0;});
       if(accepted.length){codec.sampleRates=accepted;codec.maxSampleRate=Math.max.apply(null,accepted);codec.evidence='mixed';}
     }));
-    // Decoding support does not measure the active output route or its channels.
+    var maxChannels = profile.audioOutput?.maxChannels || 2;
+    profile.engines.native.audio.forEach(function (c) { if (c.maxChannels > maxChannels) maxChannels = c.maxChannels; });
+    profile.engines.native.audioPassthrough.forEach(function (p) { if (p.maxChannels > maxChannels) maxChannels = p.maxChannels; });
+    profile.audioOutput.maxChannels = maxChannels;
     return profile;
   }
  if(!context||!manager){view('idle');return;}

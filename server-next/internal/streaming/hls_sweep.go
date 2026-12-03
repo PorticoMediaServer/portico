@@ -370,9 +370,9 @@ func (h *HLS) enforceGlobalBudgetMeasured(ctx context.Context, measured map[stri
 			delete(h.freed, id)
 		}
 	}
-	for id := range h.restarts {
-		if !present[id] {
-			delete(h.restarts, id)
+	for key := range h.restarts {
+		if !present[producerSession(key)] {
+			delete(h.restarts, key)
 		}
 	}
 	h.mu.Unlock()

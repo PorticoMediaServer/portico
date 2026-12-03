@@ -51,12 +51,13 @@ func TestHardwareDeinterlaceProbeUsesInterlacedInputAndCannotBypassFilter(t *tes
 	if spec.upload == "" {
 		backend, spec = BackendVAAPI, backendSpecs[BackendVAAPI]
 	}
+	wantBackend := backend
 	calls := 0
 	d := HardwareDetector{Run: func(_ context.Context, cmd *exec.Cmd) error {
 		calls++
 		args := confinedArguments(t, cmd)
 		filter := argValue(args, "-vf")
-		if !strings.HasPrefix(filter, "setfield=tff,") || !strings.HasSuffix(filter, nativeDeinterlace(backend)) {
+		if !strings.HasPrefix(filter, "setfield=tff,") || !strings.HasSuffix(filter, nativeDeinterlace(wantBackend)) {
 			t.Fatal("progressive/filter-free probe could falsely pass", args)
 		}
 		return errors.New("controlled deinterlacer unavailable")
@@ -66,5 +67,58 @@ func TestHardwareDeinterlaceProbeUsesInterlacedInputAndCannotBypassFilter(t *tes
 	}
 	if d.probeDeinterlace(context.Background(), fakeFFmpeg(t), backendSpec{}, BackendVideoToolbox, "", time.Second) || calls != 1 {
 		t.Fatal("missing upload/filter chain became a deinterlace capability", calls)
+	}
+	// With VideoToolbox's real spec (scale_vt present), probeDeinterlace runs bwdif_videotoolbox.
+	wantBackend = BackendVideoToolbox
+	if d.probeDeinterlace(context.Background(), fakeFFmpeg(t), backendSpecs[BackendVideoToolbox], BackendVideoToolbox, "", time.Second) || calls != 2 {
+		t.Fatalf("expected VideoToolbox deinterlace probe to run once (calls=%d)", calls)
+	}
+}
+
+func TestVideoToolboxAndAMFStayOnGPUWithoutCPUBounce(t *testing.T) {
+	for _, tc := range []struct {
+		backend     HardwareBackend
+		deinterlace bool
+		wantFilter  string
+	}{
+		{BackendVideoToolbox, true, "bwdif_videotoolbox="},
+		{BackendVideoToolbox, false, "scale_vt="},
+		{BackendAMF, false, "vpp_amf="},
+	} {
+		t.Run(string(tc.backend), func(t *testing.T) {
+			saved := backendSpecs[tc.backend]
+			spec := saved
+			spec.platforms = []string{hostOS}
+			backendSpecs[tc.backend] = spec
+			defer func() { backendSpecs[tc.backend] = saved }()
+
+			probe := HardwareProbe{
+				Backend:            tc.backend,
+				Available:          true,
+				ScaleFilters:       true,
+				DeinterlaceFilters: tc.deinterlace,
+				DecodeCodecs:       map[string]bool{"h264:8": true},
+			}
+			graph, err := BuildConversion(ConversionRequest{
+				ConvertVideo:     true,
+				Deinterlace:      tc.deinterlace,
+				SourceVideoCodec: "h264",
+				SourceBitDepth:   8,
+				SourceSAR:        "4:3",
+				MaxWidth:         1920,
+				MaxHeight:        1080,
+				Probe:            probe,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			vf := argValue(graph.Video, "-vf")
+			if !strings.Contains(vf, tc.wantFilter) || strings.Contains(vf, "hwdownload") || !strings.Contains(vf, "setsar=1") {
+				t.Fatalf("%s bounced to CPU or missed GPU filter/SAR: input=%v video=%v", tc.backend, graph.Input, graph.Video)
+			}
+			if argValue(graph.Video, "-pix_fmt") != "" {
+				t.Fatalf("%s emitted -pix_fmt on native GPU pipeline: %v", tc.backend, graph.Video)
+			}
+		})
 	}
 }

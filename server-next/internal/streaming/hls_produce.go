@@ -568,10 +568,32 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		tail := &tailWriter{limit: 4096}
 		cmd.Stderr = tail
 		launchCtx := childprocess.WithStarted(processCtx, func() {
+			h.mu.Lock()
+			if h.windows[id] == owned {
+				owned.cmd = cmd
+			}
+			h.mu.Unlock()
 			started(conversionKind(plan, args, stages))
 			h.recordConversionStart(ctx, id, plan, args, stages, fallbackLaunch)
 		})
+		stopResume := context.AfterFunc(processCtx, func() {
+			h.mu.Lock()
+			c := owned.cmd
+			wasPaused := owned.paused
+			owned.paused = false
+			h.mu.Unlock()
+			if wasPaused && c != nil {
+				resumeProcess(c)
+			}
+		})
 		err = childprocess.Run(launchCtx, cmd)
+		stopResume()
+		h.mu.Lock()
+		if owned.cmd == cmd {
+			owned.cmd = nil
+			owned.paused = false
+		}
+		h.mu.Unlock()
 		finished()
 		if err == nil && input.Validate != nil {
 			err = validateOwnedInput(processCtx, input.Validate)
@@ -890,6 +912,21 @@ func (h *HLS) watchWindow(
 				// Everybody waiting for a segment looks again now, not on their next tick.
 				h.signalLocked(h.streams[id])
 			}
+			if window.paused {
+				// A paused converter is intentionally idle; keep stall clock fresh
+				// and resume smoothly once the viewer consumes down to half buffer.
+				progressed = time.Now()
+				ahead := (window.produced - max(window.served, window.start-1)) * HLSSegmentSeconds
+				if cfg.ThrottleBufferSeconds <= 0 || ahead <= cfg.ThrottleBufferSeconds/2 {
+					cmd := window.cmd
+					window.paused = false
+					h.mu.Unlock()
+					resumeProcess(cmd)
+					return true
+				}
+				h.mu.Unlock()
+				return true
+			}
 			if window.produced > seen {
 				progressed, seen = time.Now(), window.produced
 			} else if s := h.streams[id]; time.Since(progressed) > allowance(s, seen < from) && (s == nil || s.speed <= 0 || time.Since(s.speedAt) > 10*time.Second) {
@@ -905,7 +942,20 @@ func (h *HLS) watchWindow(
 			// A copy window that has used up its cut list stops the same way a
 			// throttled one does: the next request continues from there.
 			exhausted := limit >= 0 && window.produced >= limit-1 && limit < h.timelines[id].count()-1
-			if (cfg.ThrottleBufferSeconds > 0 && window.produced >= from && ahead >= cfg.ThrottleBufferSeconds) || exhausted {
+			if exhausted {
+				window.throttled = true
+				h.cancelRenditionsLocked(id)
+				h.mu.Unlock()
+				cancel()
+				return false
+			}
+			if cfg.ThrottleBufferSeconds > 0 && window.produced >= from && ahead >= cfg.ThrottleBufferSeconds {
+				if window.cmd != nil && pauseProcess(window.cmd) {
+					window.paused = true
+					progressed = time.Now()
+					h.mu.Unlock()
+					return true
+				}
 				window.throttled = true
 				h.cancelRenditionsLocked(id)
 				h.mu.Unlock()
