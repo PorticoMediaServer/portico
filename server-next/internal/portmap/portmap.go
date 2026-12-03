@@ -49,12 +49,18 @@ type Status struct {
 const (
 	// lifetime is how long the router is asked to keep the port open; it is asked again at half.
 	lifetime = 2 * time.Hour
+	// permanentRecheck is how often a permanent UPnP mapping (error 725, lease 0) is
+	// re-registered so a router reboot does not permanently drop remote access.
+	permanentRecheck = 30 * time.Minute
 	// attempt bounds one round of asking, every protocol together.
 	attempt = 15 * time.Second
 	// The wait after a failure doubles from retryFirst to retryMax.
 	retryFirst = time.Minute
 	retryMax   = time.Hour
 )
+
+// cgnatPrefix is RFC 6598 Shared Address Space (100.64.0.0/10), used by carrier-grade NAT.
+var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
 
 // Mapper keeps the server's port open on the router while the owner wants it.
 type Mapper struct {
@@ -222,13 +228,22 @@ func (m *Mapper) round(ctx context.Context) time.Duration {
 	st := Status{State: "open", Protocol: got.protocol, ExternalPort: got.externalPort, ClientAddress: got.router.Client, At: now}
 	if got.externalIP.IsValid() {
 		st.ExternalIP = got.externalIP.String()
+		if !m.ipv6 {
+			ip := got.externalIP.Unmap()
+			switch {
+			case cgnatPrefix.Contains(ip):
+				st.Problem = "The router's external IPv4 address (" + ip.String() + ") is in carrier-grade NAT (CGNAT) space, so direct IPv4 port forwarding cannot be reached from the internet. Use IPv6 or a tunnel/VPN."
+			case ip.IsPrivate():
+				st.Problem = "The router's external IPv4 address (" + ip.String() + ") is a private address (double NAT), so forwarding on this router alone cannot be reached from the internet. Forward on the outer router, or use IPv6 or a tunnel/VPN."
+			}
+		}
 	}
-	if got.externalPort != external {
+	if got.externalPort != external && st.Problem == "" {
 		st.Problem = "The router opened port " + strconv.Itoa(got.externalPort) + " instead of " + strconv.Itoa(external) + "."
 	}
 	m.setStatus(st, &got)
 	if got.lifetime == 0 {
-		return 0 // a permanent mapping, removed when the server stops
+		return permanentRecheck // re-verify periodically in case the router reboots
 	}
 	return max(got.lifetime/2, time.Minute)
 }

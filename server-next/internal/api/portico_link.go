@@ -456,9 +456,15 @@ func (s *Server) porticoCertificate(st certclient.Status) {
 		s.SetPorticoZone(zone, s.portico.GetCertificate)
 		s.SetPorticoAddress("", false, "")
 	case zone != "":
+		if st.PreviouslyIssued {
+			s.access.markPorticoCertificateSeen()
+		}
 		s.SetPorticoZone("", nil)
 		s.SetPorticoAddress(zone, false, st.Message)
 	default:
+		if ended || st.State == "off" || st.State == "unlinked" {
+			s.access.clearPorticoCertificateSeen()
+		}
 		s.SetPorticoZone("", nil)
 		s.SetPorticoAddress("", false, "")
 	}
@@ -470,6 +476,7 @@ func (s *Server) porticoUnlinked() {
 	s.link.mu.Lock()
 	s.link.ended = true
 	s.link.mu.Unlock()
+	s.access.clearPorticoCertificateSeen()
 	s.portico.Unlinked()
 	s.porticoCertificate(certclient.Status{State: "off"})
 }

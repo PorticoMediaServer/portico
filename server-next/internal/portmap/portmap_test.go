@@ -305,7 +305,7 @@ func TestRouterAnswersThatAreNotAYes(t *testing.T) {
 	u.mu.Unlock()
 	m := mapperFor(Router{Gateway: loopback, PMPPort: closedUDP(t), SSDP: u.ssdpAddr()})
 	m.Set(true, 32400, 32500)
-	if next := m.round(ctx); next != 0 || m.Status().State != "open" {
+	if next := m.round(ctx); next != permanentRecheck || m.Status().State != "open" {
 		t.Fatalf("a permanent mapping: next %s, status %+v", next, m.Status())
 	}
 
@@ -421,5 +421,78 @@ func TestPCPRenewsAndRemovesUnderItsNonce(t *testing.T) {
 	defer f.mu.Unlock()
 	if _, open := f.nonces[32400]; open {
 		t.Fatalf("the mapping is still open on the router after removal; asked %q", f.asked)
+	}
+}
+
+// A modern router that only answers UPnP InternetGatewayDevice:2 / WANIPConnection:2 is discovered
+// and mapped cleanly alongside IGD:1 routers.
+func TestUPnPIGDv2Fallback(t *testing.T) {
+	ctx := t.Context()
+	ssdp, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.AddrPortFrom(loopback, 0)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", net.JoinHostPort(loopback.String(), "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := "urn:schemas-upnp-org:service:WANIPConnection:2"
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/desc.xml" {
+			fmt.Fprintf(w, `<?xml version="1.0"?><root><device><deviceList><device><deviceList><device><serviceList>`+
+				`<service><serviceType>%s</serviceType><controlURL>/ctl/IPConn2</controlURL></service>`+
+				`</serviceList></device></deviceList></device></deviceList></device></root>`, service)
+			return
+		}
+		if strings.Contains(r.Header.Get("SOAPAction"), "GetExternalIPAddress") {
+			io.WriteString(w, `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:GetExternalIPAddressResponse>`+
+				`<NewExternalIPAddress>198.51.100.42</NewExternalIPAddress></u:GetExternalIPAddressResponse></s:Body></s:Envelope>`)
+			return
+		}
+		io.WriteString(w, `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body/></s:Envelope>`)
+	}), ReadHeaderTimeout: time.Second}
+	go srv.Serve(ln)
+	t.Cleanup(func() { ssdp.Close(); srv.Close() })
+	go func() {
+		buf := make([]byte, 2048)
+		for {
+			n, from, err := ssdp.ReadFromUDP(buf)
+			if err != nil {
+				return
+			}
+			// Ignore IGD:1 completely; answer only IGD:2.
+			if strings.Contains(string(buf[:n]), "InternetGatewayDevice:2") {
+				ssdp.WriteToUDP([]byte("HTTP/1.1 200 OK\r\nST: urn:schemas-upnp-org:device:InternetGatewayDevice:2\r\nLOCATION: http://"+ln.Addr().String()+"/desc.xml\r\n\r\n"), from)
+			}
+		}
+	}()
+	m := mapperFor(Router{Gateway: loopback, PMPPort: closedUDP(t), SSDP: ssdp.LocalAddr().(*net.UDPAddr).AddrPort()})
+	m.Set(true, 32400, 32500)
+	m.round(ctx)
+	if st := m.Status(); st.State != "open" || st.Protocol != "UPnP" || st.ExternalIP != "198.51.100.42" || st.ExternalPort != 32500 {
+		t.Fatalf("IGD:2 status %+v", st)
+	}
+}
+
+// A router whose WAN address is CGNAT (100.64/10) or RFC 1918 private reports a clear problem.
+func TestCGNATAndPrivateRouterExternalIPReportProblem(t *testing.T) {
+	ctx := t.Context()
+	for _, tc := range []struct {
+		name, ip, want string
+	}{
+		{"CGNAT", "100.64.12.34", "carrier-grade NAT"},
+		{"double NAT", "192.168.0.2", "double NAT"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakePMP(t, true)
+			f.external = netip.MustParseAddr(tc.ip)
+			m := mapperFor(Router{Gateway: loopback, PMPPort: f.port()})
+			m.Set(true, 32400, 32500)
+			m.round(ctx)
+			st := m.Status()
+			if st.ExternalIP != tc.ip || !strings.Contains(st.Problem, tc.want) {
+				t.Fatalf("%s status %+v, want problem containing %q", tc.name, st, tc.want)
+			}
+		})
 	}
 }

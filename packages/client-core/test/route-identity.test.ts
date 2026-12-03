@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,generateKeyPairSync,sign} from 'node:crypto';
-import {routeOrigin} from '../src/route-identity.ts';
+import {identityCode,routeJSON,routeOrigin,SECURE_CONNECTION_REQUIRED} from '../src/route-identity.ts';
 
 const keys=generateKeyPairSync('ed25519');
 const rawKey=keys.publicKey.export({format:'der',type:'spki'}).subarray(-32);
@@ -52,4 +52,24 @@ test('the rebuilt server binds its own certificates in a signed version-1 proof'
  }
  const impostor=generateKeyPairSync('ed25519').privateKey;
  await assert.rejects(probeRoute('http://server.example',pin,{fetcher:proofServer(()=>0,impostor,{certificates:[certificate]})}),{code:'identity_mismatch'});
+});
+test('identityCode matches server-next Go golden vector bit-for-bit',()=>{
+ const pub=Uint8Array.from({length:32},(_,i)=>i);
+ const sid='srv_'+createHash('sha256').update('portico.server.identity.v1\0').update(pub).digest('base64url');
+ assert.equal(identityCode(sid),'JJWY-C8J8-J26F');
+});
+test('routeJSON maps both HTTP 426 and legacy HTTP 403 secure_connection_required to SECURE_CONNECTION_REQUIRED',async()=>{
+ const ac=new AbortController();
+ await assert.rejects(
+  routeJSON(new Response(JSON.stringify({error:{code:'secure_connection_required'}}),{status:426,headers:{'Content-Type':'application/json'}}),ac.signal),
+  (e:{code?:string})=>e.code===SECURE_CONNECTION_REQUIRED,
+ );
+ await assert.rejects(
+  routeJSON(new Response(JSON.stringify({error:{code:'secure_connection_required'}}),{status:403,headers:{'Content-Type':'application/json'}}),ac.signal),
+  (e:{code?:string})=>e.code===SECURE_CONNECTION_REQUIRED,
+ );
+ await assert.rejects(
+  routeJSON(new Response(JSON.stringify({error:{code:'address_not_allowed'}}),{status:403,headers:{'Content-Type':'application/json'}}),ac.signal),
+  (e:{code?:string})=>e.code==='access_denied',
+ );
 });

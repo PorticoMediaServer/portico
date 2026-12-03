@@ -329,7 +329,18 @@ export function onNetworkChange(listener: (online: boolean | undefined) => void)
   };
 }
 export function nativeHostedSource(origin: string, credentials: CredentialSessionService | (() => CredentialSessionService), accountId: string, expected?: CredentialAccessExpectation): HostedConnectionSource {
-  return createNativeHostedSource(origin, nativeNetworkFetch, credentials, accountId, expected);
+  let cached: CredentialSessionService | undefined;
+  const resolveOwner = () => (cached ??= typeof credentials === 'function' ? credentials() : credentials);
+  const base = createNativeHostedSource(origin, nativeNetworkFetch, resolveOwner, accountId, expected);
+  return {
+    ...base,
+    request: async <T>(path: string, signal: AbortSignal) => {
+      if (signal.aborted) throw new RouteError('cancelled', 'account_route_cancelled');
+      const owner = resolveOwner();
+      if (!owner.getSnapshot().session) await owner.synchronize();
+      return base.request<T>(path, signal);
+    },
+  };
 }
 
 export async function restoreNativeConnection(

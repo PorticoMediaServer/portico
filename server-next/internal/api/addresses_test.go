@@ -1,13 +1,20 @@
 package api
 
 import (
+	"context"
 	"crypto/tls"
-	"github.com/PorticoMediaServer/portico/server-next/internal/discovery"
+	"encoding/binary"
+	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/auth"
+	"github.com/PorticoMediaServer/portico/server-next/internal/discovery"
+	"github.com/PorticoMediaServer/portico/server-next/internal/portmap"
+	"github.com/PorticoMediaServer/portico/server-next/internal/publicaddr"
 )
 
 // A phone at home is given the server's own home address first, at the port the server
@@ -141,5 +148,159 @@ func TestPreferredNetworkInterface(t *testing.T) {
 	settings = get[RemoteAccessSettings](t, s, token, "/v1/admin/settings/remote-access")
 	if settings.AdvertisedInterface != "gone" || !strings.Contains(settings.InterfaceNote, "Using Automatic") {
 		t.Fatalf("fallback row: %+v", settings)
+	}
+}
+
+// Home IPv6 addresses (ULA or global in the home networks) are advertised after IPv4
+// addresses (preserving IPv4 priority), while link-local IPv6 is excluded.
+func TestHomeAddressesIncludeRoutableIPv6AfterIPv4(t *testing.T) {
+	ip := netip.MustParseAddr
+	networks := auth.Networks{Home: []netip.Prefix{
+		netip.MustParsePrefix("192.168.1.0/24"),
+		netip.MustParsePrefix("fd12:3456::/48"),
+		netip.MustParsePrefix("fe80::/10"),
+	}}
+	mine := []interfaceAddress{
+		{"eth0", ip("fe80::1")},
+		{"eth0", ip("fd12:3456::5")},
+		{"eth0", ip("192.168.1.20")},
+	}
+	got := homeAddresses(mine, ip("192.168.1.20"), networks)
+	if len(got) != 2 || got[0] != ip("192.168.1.20") || got[1] != ip("fd12:3456::5") {
+		t.Fatalf("got %v, want IPv4 first then ULA IPv6 without link-local", got)
+	}
+}
+
+// underOwnZone accepts the IPv6 mapped external port as well as listen/public/IPv4 ports.
+func TestUnderOwnZoneAcceptsIPv6MappedPort(t *testing.T) {
+	s := newTestServer(t)
+	s.access.mu.Lock()
+	s.access.listenPort = 32400
+	s.access.mu.Unlock()
+	s.SetPorticoZone("ptc-234567abcdefghijkmnp.portico.direct", func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return &tls.Certificate{}, nil })
+
+	// Start a fake loopback IPv6 PCP responder returning external port 41234.
+	ln, err := net.ListenUDP("udp6", &net.UDPAddr{IP: net.IPv6loopback})
+	if err != nil {
+		t.Skip("IPv6 loopback unavailable")
+	}
+	defer ln.Close()
+	go func() {
+		buf := make([]byte, 128)
+		for {
+			n, from, err := ln.ReadFromUDP(buf)
+			if err != nil || n < 60 {
+				return
+			}
+			resp := make([]byte, 60)
+			resp[0], resp[1] = 2, 0x81
+			binary.BigEndian.PutUint32(resp[4:], 3600)
+			copy(resp[24:36], buf[24:36])
+			resp[36] = 6
+			copy(resp[40:42], buf[40:42])
+			binary.BigEndian.PutUint16(resp[42:], 41234)
+			copy(resp[44:60], netip.MustParseAddr("2605:a144:2327:3137::1").AsSlice())
+			ln.WriteToUDP(resp, from)
+		}
+	}()
+	opened := make(chan struct{}, 1)
+	s.ports6 = portmap.NewIPv6(s.networkLog, func() portmap.Router {
+		return portmap.Router{Gateway: netip.MustParseAddr("::1"), Client: netip.MustParseAddr("::1"), PMPPort: ln.LocalAddr().(*net.UDPAddr).Port}
+	})
+	s.ports6.OnChange = func() {
+		if s.ports6.Status().State == "open" {
+			select {
+			case opened <- struct{}{}:
+			default:
+			}
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s.ports6.Set(true, 32400, 32400)
+	go s.ports6.Run(ctx)
+	select {
+	case <-opened:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timed out waiting for IPv6 portmap open (status: %+v)", s.ports6.Status())
+	}
+	v, _ := s.access.current()
+	if !s.underOwnZone("2605-a144-2327-3137--1.ptc-234567abcdefghijkmnp.portico.direct:41234", v) {
+		t.Fatalf("underOwnZone rejected IPv6 external port 41234 (status: %+v)", s.ports6.Status())
+	}
+}
+
+// CGNAT and Double-NAT suppress unreachable IPv4 public routes and surface diagnostics in RemoteAccessStatus.
+func TestCGNATAndDoubleNATDetection(t *testing.T) {
+	if code, _ := ipv4NATIssue(portmap.Status{State: "open", ExternalIP: "198.51.100.7"}, "198.51.100.7"); code != "" {
+		t.Fatalf("matching public IP flagged as %q", code)
+	}
+	if code, msg := ipv4NATIssue(portmap.Status{State: "open", ExternalIP: "100.64.12.34"}, "198.51.100.7"); code != "cgnat_detected" || !strings.Contains(msg, "CGNAT") {
+		t.Fatalf("CGNAT got %q %q", code, msg)
+	}
+	if code, msg := ipv4NATIssue(portmap.Status{State: "open", ExternalIP: "192.168.0.2"}, "198.51.100.7"); code != "double_nat_detected" || !strings.Contains(msg, "double NAT") {
+		t.Fatalf("private WAN got %q %q", code, msg)
+	}
+	if code, msg := ipv4NATIssue(portmap.Status{State: "open", ExternalIP: "203.0.113.5"}, "198.51.100.7"); code != "double_nat_detected" || !strings.Contains(msg, "differs") {
+		t.Fatalf("egress mismatch got %q %q", code, msg)
+	}
+
+	// End-to-end: fake loopback PCP router reporting CGNAT 100.64.12.34 while publicaddr sees 198.51.100.7.
+	s := newTestServer(t)
+	owner := setupFrom(t, s, "127.0.0.1", SetupRemote{}).AccessToken
+	if s.ports.OnChange == nil {
+		t.Fatal("s.ports.OnChange is not wired")
+	}
+	ln, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		buf := make([]byte, 128)
+		for {
+			n, from, err := ln.ReadFromUDP(buf)
+			if err != nil || n < 60 {
+				return
+			}
+			resp := make([]byte, 60)
+			resp[0], resp[1] = 2, 0x81
+			binary.BigEndian.PutUint32(resp[4:], 3600)
+			copy(resp[24:36], buf[24:36])
+			resp[36] = 6
+			copy(resp[40:44], buf[40:44])
+			copy(resp[44:60], netip.AddrFrom16(netip.MustParseAddr("100.64.12.34").As16()).AsSlice())
+			ln.WriteToUDP(resp, from)
+		}
+	}()
+	s.access.mu.Lock()
+	s.access.listenPort = 32400
+	s.access.mu.Unlock()
+	s.ports = portmap.New(s.networkLog, func() portmap.Router {
+		return portmap.Router{Gateway: netip.MustParseAddr("127.0.0.1"), PMPPort: ln.LocalAddr().(*net.UDPAddr).Port}
+	})
+	s.public = publicaddr.WithServices(s.networkLog, []publicaddr.Service{{Name: "A"}, {Name: "B"}}, func(context.Context, publicaddr.Service) (netip.Addr, error) {
+		return netip.MustParseAddr("198.51.100.7"), nil
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s.ports.Set(true, 32400, 32500)
+	s.public.Set(true)
+	go s.ports.Run(ctx)
+	go s.public.Run(ctx)
+	s.ports.CheckNow(ctx)
+	s.public.CheckNow(ctx)
+	for _, a := range s.PublishedAddresses() {
+		if !a.Home && a.Address == "198.51.100.7" {
+			t.Fatalf("published unreachable CGNAT IPv4 public address: %+v", a)
+		}
+	}
+	var st RemoteAccessStatus
+	jsonInto(reach(s, "GET", "/v1/admin/remote-access", owner, "127.0.0.1", "localhost", false, nil), &st)
+	if st.Router.State != "failed" || !strings.Contains(st.Router.Problem, "CGNAT") {
+		t.Fatalf("router status under CGNAT: %+v", st.Router)
+	}
+	if !slices.ContainsFunc(st.Warnings, func(w Warning) bool { return w.Code == "cgnat_detected" }) {
+		t.Fatalf("missing cgnat_detected warning: %+v", st.Warnings)
 	}
 }

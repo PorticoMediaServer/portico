@@ -86,7 +86,7 @@ function ipClass(ip: IPAddress): AddressClass {
   return 'public';
 }
 
-const SERVER_NAMESPACE = /^ptc-[a-z2-7]{19}[aq]$/;
+const SERVER_NAMESPACE = /^ptc-[a-z2-7]{20}$/;
 
 /** Decode the first label of a Portico direct name to its address: IPv4 dashed, IPv6 with `:` as `-`. */
 export function decodeAddressLabel(label: string): IPAddress | undefined {

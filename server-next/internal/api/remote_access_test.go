@@ -65,7 +65,7 @@ func TestRemoteAccessFromOutside(t *testing.T) {
 	expect("home with remote access off", reach(s, "GET", "/v1/system", "", home, "localhost:32500", false, nil), 200)
 
 	saveRemote(t, s, owner, func(v *RemoteAccessSettings) { v.RemoteAccess, v.SecureConnections = "on", "required" })
-	expect("plain HTTP from outside under Required", reach(s, "GET", "/v1/system", "", away, "203.0.113.1:32500", false, nil), 403)
+	expect("plain HTTP from outside under Required", reach(s, "GET", "/v1/system", "", away, "203.0.113.1:32500", false, nil), 426)
 	expect("HTTPS from outside under Required", reach(s, "GET", "/v1/system", "", away, "203.0.113.1:32500", true, nil), 200)
 	expect("plain HTTP at home under Required", reach(s, "GET", "/v1/system", "", home, "localhost:32500", false, nil), 200)
 	// A trusted reverse proxy that ended HTTPS for someone outside.
@@ -81,7 +81,7 @@ func TestRemoteAccessFromOutside(t *testing.T) {
 	r.Header.Set("X-Forwarded-Proto", "https")
 	expect("HTTPS through a trusted proxy under Required", serve(s, r), 200)
 	r.Header.Set("X-Forwarded-Proto", "http")
-	expect("plain HTTP through a trusted proxy under Required", serve(s, r), 403)
+	expect("plain HTTP through a trusted proxy under Required", serve(s, r), 426)
 
 	saveRemote(t, s, owner, func(v *RemoteAccessSettings) {
 		v.SecureConnections, v.RemoteSecurity = "preferred", "enhanced"
@@ -91,7 +91,7 @@ func TestRemoteAccessFromOutside(t *testing.T) {
 	expect("the own domain under Enhanced", reach(s, "GET", "/v1/system", "", away, "media.example.com", true, nil), 200)
 	expect("an added address under Enhanced", reach(s, "GET", "/v1/system", "", away, "203.0.113.1:8443", true, nil), 200)
 	expect("an added host at another port under Enhanced", reach(s, "GET", "/v1/system", "", away, "203.0.113.1", true, nil), 403)
-	expect("plain HTTP under Enhanced", reach(s, "GET", "/v1/system", "", away, "media.example.com", false, nil), 403)
+	expect("plain HTTP under Enhanced", reach(s, "GET", "/v1/system", "", away, "media.example.com", false, nil), 426)
 	expect("any address at home under Enhanced", reach(s, "GET", "/v1/system", "", home, "whatever.local:32500", false, nil), 200)
 	var status RemoteAccessStatus
 	if err := jsonInto(reach(s, "GET", "/v1/admin/remote-access", owner, home, "localhost", false, nil), &status); err != nil {

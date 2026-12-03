@@ -69,7 +69,7 @@ func (c *Client) Step(ctx context.Context) time.Time {
 	now := c.o.Now()
 	if linkAt.Unix() != c.state.LinkIssuedAt {
 		// A new link: whatever was waited for or ordered belonged to the last one.
-		c.state.LinkIssuedAt, c.state.AskNameSpace, c.state.NextTryAt = linkAt.Unix(), true, time.Time{}
+		c.state.LinkIssuedAt, c.state.AskNameSpace, c.state.NextTryAt, c.state.HadCertificate = linkAt.Unix(), true, time.Time{}, false
 		c.orderID, c.early, c.polls, c.failures, c.repeats = "", false, 0, 0, 0
 		c.save()
 	}
