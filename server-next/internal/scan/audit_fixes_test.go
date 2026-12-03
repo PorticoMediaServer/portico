@@ -49,7 +49,7 @@ func (f *fixture) writeBytes(rel string, data []byte) {
 
 func TestNASUnmountDotfilesChildMountAndTrashGuard(t *testing.T) {
 	f := newFixture(t, db.LibraryMovies)
-	f.write("Alpha (2001)/Alpha (2001).mkv")
+	f.write("ChildMount/Alpha (2001)/Alpha (2001).mkv")
 	f.write("Beta (2002)/Beta (2002).mkv")
 	f.scan()
 	if len(f.titles(db.KindMovie)) != 2 {
@@ -58,7 +58,7 @@ func TestNASUnmountDotfilesChildMountAndTrashGuard(t *testing.T) {
 
 	// 1. Root emptied except ignored/system files (.DS_Store, lost+found, .stfolder) must
 	// trigger errEmptied, mark nothing missing, and mark the library path unavailable.
-	f.remove("Alpha (2001)")
+	f.remove("ChildMount")
 	f.remove("Beta (2002)")
 	f.text(".DS_Store", "mac")
 	f.text(".stfolder", "syncthing")
@@ -84,21 +84,41 @@ func TestNASUnmountDotfilesChildMountAndTrashGuard(t *testing.T) {
 	f.remove(".DS_Store")
 	f.remove(".stfolder")
 	f.remove("lost+found")
-	f.write("Alpha (2001)/Alpha (2001).mkv")
+	f.write("ChildMount/Alpha (2001)/Alpha (2001).mkv")
 	f.write("Beta (2002)/Beta (2002).mkv")
 	f.scan()
 	if unavail, err := f.d.UnavailablePathIDs(ctx, f.lib.ID); err != nil || len(unavail) != 0 {
 		t.Fatalf("expected recovered path to clear unavailable: %v, %v", unavail, err)
 	}
 
-	// 2. Child-mountpoint protection: a previously populated subdirectory suddenly emptied
-	// (leaving only .DS_Store) must NOT mark its files missing and must guard EmptyTrashItems.
-	f.remove("Alpha (2001)/Alpha (2001).mkv")
-	f.text("Alpha (2001)/.DS_Store", "mac")
+	// 2. Child-mountpoint protection: a subdirectory that held a subtree (subdirectories)
+	// suddenly emptied (leaving only .DS_Store) must NOT mark its files missing.
+	f.remove("ChildMount/Alpha (2001)")
+	f.text("ChildMount/.DS_Store", "mac")
 	f.scan()
-	alpha := f.film("Alpha")
-	if !f.detail(alpha.PublicID).Available {
-		t.Fatal("previously populated child folder with only .DS_Store was wrongly marked missing")
+	if !f.detail(f.film("Alpha").PublicID).Available {
+		t.Fatal("previously populated child mountpoint with only .DS_Store was wrongly marked missing")
+	}
+
+	// 3. Deleting the single movie file inside an ordinary movie folder (leaving the movie
+	// folder empty) MUST mark that movie missing rather than tripping the mountpoint guard.
+	f.remove("Beta (2002)/Beta (2002).mkv")
+	f.scan()
+	if f.detail(f.film("Beta").PublicID).Available {
+		t.Fatal("ordinary single-movie folder deletion was blocked by child-mountpoint guard")
+	}
+
+	// 4. Flat child mountpoint (>=10 active files) suddenly emptied MUST also be guarded.
+	for i := 1; i <= 10; i++ {
+		f.write(fmt.Sprintf("FlatMount/Flat %02d (2010).mkv", i))
+	}
+	f.scan()
+	for i := 1; i <= 10; i++ {
+		f.remove(fmt.Sprintf("FlatMount/Flat %02d (2010).mkv", i))
+	}
+	f.scan()
+	if !f.detail(f.film("Flat 01").PublicID).Available {
+		t.Fatal("flat 10-file child mountpoint was wrongly marked missing when emptied")
 	}
 }
 
