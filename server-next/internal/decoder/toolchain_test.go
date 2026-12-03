@@ -4,8 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/PorticoMediaServer/portico/server-next/internal/decodertest"
+	"os/exec"
+	"strings"
 	"testing"
+
+	"github.com/PorticoMediaServer/portico/server-next/internal/decodertest"
+	"github.com/PorticoMediaServer/portico/server-next/internal/mediaexec"
 )
 
 func TestToolchainFactsKeepsJoinQualificationPrivate(t *testing.T) {
@@ -77,5 +81,91 @@ func TestTheGraphicsFilterTrialGetsGraphicsAccessAndNothingElse(t *testing.T) {
 		if job.Loopback != "" || len(job.ReadPaths) > 0 || len(job.WriteDirs) > 0 || len(job.Files) > 0 {
 			t.Fatal("the trial must not gain source, network or output access", job)
 		}
+	}
+}
+
+func TestToolchainReportsMissingRequiredAndMissingLibplacebo(t *testing.T) {
+	trueBin, err := exec.LookPath("true")
+	if err != nil {
+		t.Skip(err)
+	}
+	fakeRunner := func(filters, hwaccels string) toolchainProbeRunner {
+		return func(_ context.Context, job mediaexec.Job) (string, error) {
+			if len(job.Args) >= 2 {
+				switch job.Args[1] {
+				case "-version":
+					return "ffmpeg version 6.1-distro\nconfiguration: --disable-libx264\n", nil
+				case "-encoders":
+					return "Encoders:\n A..... aac AAC\n", nil
+				case "-decoders":
+					return "Decoders:\n V..... h264 H.264\n", nil
+				case "-filters":
+					return filters, nil
+				case "-muxers":
+					return "Muxers:\n E mp4 MP4\n", nil
+				case "-hwaccels":
+					return hwaccels, nil
+				case "-bsfs":
+					return "Bitstream filters:\n", nil
+				}
+			}
+			return "", nil
+		}
+	}
+
+	facts, err := tryGraphicsFilters(context.Background(), trueBin, ToolchainFacts{
+		Version:  "6.1-distro",
+		Encoders: map[string]bool{"aac": true},
+		Decoders: map[string]bool{"h264": true},
+		Filters:  map[string]bool{"scale": true},
+		Muxers:   map[string]bool{"mp4": true},
+		HWAccels: map[string]bool{"vaapi": true},
+	}, fakeRunner("Filters:\n ... scale V->V\n", "Hardware acceleration methods:\nvaapi\n"))
+	if err != nil {
+		// Identity check runs against trueBin; pass its actual identity.
+		id, cacheable, idErr := inventoryIdentity(context.Background(), trueBin)
+		if idErr != nil {
+			t.Fatal(idErr)
+		}
+		facts, err = tryGraphicsFilters(context.Background(), trueBin, ToolchainFacts{
+			Identity:           id,
+			inventoryCacheable: cacheable,
+			Version:            "6.1-distro",
+			Encoders:           map[string]bool{"aac": true},
+			Decoders:           map[string]bool{"h264": true},
+			Filters:            map[string]bool{"scale": true},
+			Muxers:             map[string]bool{"mp4": true},
+			HWAccels:           map[string]bool{"vaapi": true},
+		}, fakeRunner("Filters:\n ... scale V->V\n", "Hardware acceleration methods:\nvaapi\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if facts.VulkanAvailable || facts.VulkanReason != VulkanReasonMissingLibplacebo {
+		t.Fatalf("missing libplacebo should set VulkanReason=%q, got available=%v reason=%q", VulkanReasonMissingLibplacebo, facts.VulkanAvailable, facts.VulkanReason)
+	}
+	missing := strings.Join(facts.MissingRequired(), ",")
+	for _, want := range []string{"encoder:libx264", "filter:zscale", "filter:tonemap", "filter:subtitles", "muxer:hls"} {
+		if !strings.Contains(missing, want) {
+			t.Fatalf("MissingRequired missing %q in %q", want, missing)
+		}
+	}
+
+	id, cacheable, err := inventoryIdentity(context.Background(), trueBin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	noVulkan, err := tryGraphicsFilters(context.Background(), trueBin, ToolchainFacts{
+		Identity:           id,
+		inventoryCacheable: cacheable,
+		Version:            "6.1-distro",
+		Filters:            map[string]bool{"libplacebo": true},
+		HWAccels:           map[string]bool{},
+	}, fakeRunner("Filters:\n ... libplacebo V->V\n", "Hardware acceleration methods:\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if noVulkan.VulkanAvailable || noVulkan.VulkanReason != VulkanReasonMissingHWAccel {
+		t.Fatalf("missing vulkan hwaccel should set VulkanReason=%q, got available=%v reason=%q", VulkanReasonMissingHWAccel, noVulkan.VulkanAvailable, noVulkan.VulkanReason)
 	}
 }

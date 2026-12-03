@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -173,5 +174,47 @@ func TestFolderCheckKeepsOnlyOneLookInFlight(t *testing.T) {
 	}
 	if calls.Load() != 1 || len(look.pending) != 0 {
 		t.Fatal("finished check was retained or replaced")
+	}
+}
+
+func TestCapabilitiesReportStrippedFFmpegAndMissingLibplacebo(t *testing.T) {
+	stripped := ffmpegCapability(mediaengine.Capabilities{
+		Converter: true,
+		FFmpeg:    "/usr/bin/ffmpeg",
+		Version:   "6.1-distro",
+		Problem:   "encoder:libx264, filter:subtitles, filter:tonemap, filter:zscale",
+	})
+	if stripped.State != "does_not_work" || stripped.Reason != "ffmpeg_missing_components" || !strings.Contains(stripped.Detail, "encoder:libx264") {
+		t.Fatalf("stripped distro FFmpeg should report degraded/broken with missing components: %+v", stripped)
+	}
+
+	noLibplacebo := graphicsCapabilities(mediaengine.Capabilities{
+		Converter:     true,
+		Vulkan:        false,
+		VulkanProblem: decoder.VulkanReasonMissingLibplacebo,
+	})
+	var vulkan Capability
+	for _, c := range noLibplacebo {
+		if c.Name == "vulkan" {
+			vulkan = c
+		}
+	}
+	if vulkan.State != "does_not_work" || vulkan.Reason != "libplacebo_missing" || !strings.Contains(vulkan.Detail, "libplacebo") || strings.Contains(vulkan.Detail, "found no working Vulkan graphics device") {
+		t.Fatalf("missing libplacebo reported inaccurately: %+v", vulkan)
+	}
+
+	noHWAccel := graphicsCapabilities(mediaengine.Capabilities{
+		Converter:     true,
+		Vulkan:        false,
+		VulkanProblem: decoder.VulkanReasonMissingHWAccel,
+	})
+	vulkan = Capability{}
+	for _, c := range noHWAccel {
+		if c.Name == "vulkan" {
+			vulkan = c
+		}
+	}
+	if vulkan.State != "does_not_work" || vulkan.Reason != "vulkan_hwaccel_missing" {
+		t.Fatalf("missing vulkan hwaccel reported inaccurately: %+v", vulkan)
 	}
 }

@@ -87,3 +87,44 @@ func TestDRMDiscoveryRejectsExternalSysfsTargetAndCancellation(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestDRMDiscoveryExposesNVIDIAFallbackWithoutInventingPath(t *testing.T) {
+	root := t.TempDir()
+	sysroot, devroot := filepath.Join(root, "sys"), filepath.Join(root, "dev/dri")
+	physical := filepath.Join(sysroot, "devices/pci0000:00/0000:01:00.0")
+	nvidiaDriver := filepath.Join(sysroot, "bus/pci/drivers/nvidia")
+	nouveauDriver := filepath.Join(sysroot, "bus/pci/drivers/nouveau")
+	for _, dir := range []string{physical, devroot, filepath.Join(sysroot, "class/drm/renderD128"), nvidiaDriver, nouveauDriver} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, value := range map[string]string{"vendor": "0x10de\n", "device": "0x2786\n"} {
+		if err := os.WriteFile(filepath.Join(physical, name), []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(physical, filepath.Join(sysroot, "class/drm/renderD128/device")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(nvidiaDriver, filepath.Join(physical, "driver")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(devroot, "renderD128"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	got := discoverDRMDevices(context.Background(), sysroot, devroot, func(string) bool { return true })
+	if len(got) != 1 || got[0].Path != "" || len(got[0].Backends) != 1 || got[0].Backends[0] != BackendNVENC {
+		t.Fatalf("NVIDIA DRM fallback should expose NVENC with empty CUDA selector: %+v", got)
+	}
+
+	_ = os.Remove(filepath.Join(physical, "driver"))
+	if err := os.Symlink(nouveauDriver, filepath.Join(physical, "driver")); err != nil {
+		t.Fatal(err)
+	}
+	got = discoverDRMDevices(context.Background(), sysroot, devroot, func(string) bool { return true })
+	if len(got) != 1 || len(got[0].Backends) != 0 {
+		t.Fatalf("nouveau driver must not claim NVENC: %+v", got)
+	}
+}

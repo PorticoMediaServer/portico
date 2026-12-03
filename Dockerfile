@@ -168,7 +168,8 @@ ENV PORTICO_WEB_DIR=/opt/portico/web \
     PORTICO_RCLONE=/opt/portico/third_party/rclone/rclone \
     PORTICO_FFMPEG=/opt/portico/third_party/ffmpeg/bin/ffmpeg \
     PORTICO_FFPROBE=/opt/portico/third_party/ffmpeg/bin/ffprobe
-VOLUME ["/config"]
+# Do not declare VOLUME ["/config"]: Docker would silently attach an anonymous
+# volume and defeat portico-entrypoint's refusal to start without persistent storage.
 EXPOSE 32500
 WORKDIR /config
 

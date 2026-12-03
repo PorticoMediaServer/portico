@@ -95,7 +95,7 @@ def seal_payload(directory, key, identity):
     rclone = directory / "third_party/rclone"
     binaries = [directory / "portico-server"] + media_binaries + [rclone / "rclone"]
     for binary in binaries:
-        subprocess.run(["codesign", "--force", "--options", "runtime", "--timestamp=none",
+        subprocess.run(["codesign", "--force", "--options", "runtime", "--timestamp",
                         "--sign", identity, str(binary)], check=True)
         subprocess.run(["codesign", "--verify", "--strict", str(binary)], check=True)
     if artifact_identity(directory / "portico-server") != original_identity:

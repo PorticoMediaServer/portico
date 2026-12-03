@@ -12,7 +12,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/dirsync"
 )
@@ -118,7 +117,7 @@ func markOf(key []byte, archivePath string) (string, error) {
 // statedMark is the mark a backup's description gives: the .json beside the archive, "" when
 // there is none.
 func statedMark(archivePath string) string {
-	raw, err := os.ReadFile(strings.TrimSuffix(archivePath, ".tar.gz") + ".json")
+	raw, err := os.ReadFile(stripArchiveExt(archivePath) + ".json")
 	if err != nil {
 		return ""
 	}

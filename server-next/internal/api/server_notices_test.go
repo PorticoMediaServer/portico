@@ -77,9 +77,7 @@ func TestServerNoticesAreSentOnceWhenACauseStarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.db.SetRemoteSourceState(ctx, nas.ID, "unreachable", "dial tcp: connection refused")
-	if code := status(t, s, "PUT", "/v1/admin/settings/general", owner, json.RawMessage(`{"updateCheck":"address","updateAddress":"`+releases.URL+`"}`)); code != 200 {
-		t.Fatalf("setting the update address answered %d", code)
-	}
+	t.Setenv("PORTICO_UPDATES_ORIGIN", releases.URL)
 	checkForUpdates()
 	tell()
 	tell()

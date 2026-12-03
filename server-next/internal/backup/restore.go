@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
@@ -53,10 +54,14 @@ const (
 	pendingFor = time.Hour
 )
 
+// freeSpace reports available bytes on the filesystem holding dir; replaced in tests.
+var freeSpace = diskspace.Free
+
 // Pending says which backup a staged restore came from.
 type Pending struct {
-	Backup   string    `json:"backup"`
-	StagedAt time.Time `json:"stagedAt"`
+	Backup    string    `json:"backup"`
+	StagedAt  time.Time `json:"stagedAt"`
+	AddedKeys []string  `json:"addedKeys,omitempty"`
 }
 
 // Stage unpacks the backup at archivePath into the data folder, checks the database it holds
@@ -146,7 +151,8 @@ func unpackWithPassphrase(archivePath, dir, dataDir string, m *marker, phrase st
 		}
 		return &ErrDamaged{"it is not a Portico backup"}
 	}
-	free, _ := diskspace.Free(dataDir)
+	free, freeErr := freeSpace(dataDir)
+	hasFree := freeErr == nil
 	tr := tar.NewReader(zr)
 	database := false
 	for {
@@ -161,7 +167,7 @@ func unpackWithPassphrase(archivePath, dir, dataDir string, m *marker, phrase st
 		if kind == "" || h.Typeflag != tar.TypeReg || h.Size < 0 {
 			return &ErrDamaged{fmt.Sprintf("it holds %q, which is not a file a backup holds", h.Name)}
 		}
-		if free > 0 && h.Size > free {
+		if hasFree && h.Size > free {
 			return fmt.Errorf("the data folder's disk has too little free space to restore this backup")
 		}
 		if kind == "database" {
@@ -181,6 +187,9 @@ func unpackWithPassphrase(archivePath, dir, dataDir string, m *marker, phrase st
 		n, err := io.Copy(out, tr)
 		if err = errors.Join(err, out.Sync(), out.Close()); err != nil || n != h.Size {
 			return &ErrDamaged{"it is cut short or damaged"}
+		}
+		if hasFree {
+			free -= n
 		}
 	}
 	if _, err := io.Copy(io.Discard, zr); err != nil {
@@ -353,19 +362,26 @@ func swap(dataDir string, p *Pending) error {
 	if err := os.MkdirAll(previous, 0o700); err != nil {
 		return err
 	}
-	raw, _ := json.Marshal(p)
+	// Record which key files the backup introduces that did not exist before, so PutBack
+	// removes them if the restored database fails to open.
+	journal := *p
+	journal.AddedKeys = nil
+	aside := append([]string{}, databaseFiles...)
+	for _, name := range keyFiles {
+		if exists(filepath.Join(pending, name)) {
+			if exists(filepath.Join(dataDir, name)) {
+				aside = append(aside, name)
+			} else {
+				journal.AddedKeys = append(journal.AddedKeys, name)
+			}
+		}
+	}
+	raw, _ := json.Marshal(&journal)
 	if err := writeSynced(filepath.Join(dataDir, journalFile), raw); err != nil {
 		return err
 	}
 	if err := dirsync.Sync(dataDir); err != nil {
 		return err
-	}
-	// What moves aside: the database, and each key file the backup brings its own of.
-	aside := append([]string{}, databaseFiles...)
-	for _, name := range keyFiles {
-		if exists(filepath.Join(pending, name)) {
-			aside = append(aside, name)
-		}
 	}
 	for _, name := range aside {
 		if err := os.Rename(filepath.Join(dataDir, name), filepath.Join(previous, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -457,6 +473,14 @@ func moveBack(dataDir string, replacing bool) error {
 			os.Remove(filepath.Join(dataDir, f))
 		}
 	}
+	for _, name := range recordedAddedKeys(dataDir, replacing) {
+		if !slices.Contains(keyFiles, name) || exists(filepath.Join(previous, name)) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dataDir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
 	for _, name := range append(append([]string{}, databaseFiles...), keyFiles...) {
 		from, to := filepath.Join(previous, name), filepath.Join(dataDir, name)
 		if !exists(from) || !replacing && exists(to) {
@@ -467,6 +491,36 @@ func moveBack(dataDir string, replacing bool) error {
 		}
 	}
 	return dirsync.Sync(dataDir)
+}
+
+func recordedAddedKeys(dataDir string, replacing bool) []string {
+	files := []string{journalFile, madeFile}
+	if replacing {
+		files = []string{madeFile, journalFile}
+	}
+	for _, name := range files {
+		raw, err := os.ReadFile(filepath.Join(dataDir, name))
+		if err != nil {
+			continue
+		}
+		var p Pending
+		if json.Unmarshal(raw, &p) == nil && len(p.AddedKeys) > 0 {
+			return p.AddedKeys
+		}
+	}
+	return nil
+}
+
+// RestoreOffline verifies and restores archivePath (plain or passphrase-protected) directly
+// into dataDir while the server is stopped, leaving restore-made.json in place so the next
+// server start ends any sessions carried by the backup.
+func RestoreOffline(ctx context.Context, archivePath, dataDir, phrase string) error {
+	now := time.Now().UTC()
+	if err := StageKeepingWithPassphrase(ctx, archivePath, dataDir, filepath.Base(archivePath), now, true, nil, phrase); err != nil {
+		return err
+	}
+	_, _, err := Prepare(dataDir, now)
+	return err
 }
 
 // PutBack undoes a restore whose database would not open: the original goes back and the

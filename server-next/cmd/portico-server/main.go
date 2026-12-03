@@ -144,6 +144,7 @@ func run(log *slog.Logger) (err error) {
 			handler.Webhooks().ListensOn(n)
 			handler.LiveSources().ListensOn(n)
 			handler.STRMSources().ListensOn(n)
+			handler.Updates().ListensOn(n)
 		}
 	}
 	// While the owner has DLNA on, TVs at home are told the server is here.

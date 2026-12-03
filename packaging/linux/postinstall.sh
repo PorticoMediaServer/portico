@@ -8,6 +8,12 @@ for group in render video; do
 done
 install -d -o portico -g portico -m 0700 /var/lib/portico /var/cache/portico
 
+# Load the AppArmor profile on systems with AppArmor (such as Ubuntu 24.04+)
+# so bubblewrap can create unprivileged user namespaces for the decoder sandbox.
+if [ -f /etc/apparmor.d/portico-media-server ] && [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser >/dev/null 2>&1; then
+  apparmor_parser -r -T -W /etc/apparmor.d/portico-media-server || apparmor_parser -r /etc/apparmor.d/portico-media-server || true
+fi
+
 # Debian runs this as "configure <previous version>", with no previous version
 # on a first install. RPM passes how many copies of the package are installed:
 # 1 on a first install, 2 or more on an upgrade.

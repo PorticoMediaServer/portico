@@ -54,8 +54,8 @@ rights once, installs to `C:\Program Files\Portico Media Server`, and starts Por
 
 - Portico runs as that person, as Plex does: it starts at their sign-in, opens no window, and
   reads what they can read (their own folders, mapped drives, network shares they have signed in
-  to). It stops when they sign out. If someone else types the administrator password during
-  setup, Portico is set up for that administrator instead.
+  to). It stops when they sign out. Even if a different administrator account is entered at the UAC
+  prompt, setup registers sign-in startup for the signed-in user.
 - To stop it, end `portico-server.exe` in Task Manager. To start it, choose **Start Portico
   Media Server** in the Start menu. **Settings > Apps > Startup** turns off the start at sign-in.
 - The installer adds a firewall rule for TCP 32500.
@@ -197,20 +197,33 @@ To update, install the newer package the way you installed this one.
 ## Backup and restore
 
 Backups are in **Settings > Storage & backups**: by default one every night, the last 7 kept, in
-the data folder's `backups` folder (another disk is safer). Each backup is one `.tar.gz` holding
-the database (`main.db`), the two key files that open what it keeps sealed (`secrets.key`,
-`remote-sources.key`), the pictures people uploaded and downloaded subtitles. Never media,
-recordings, the cache, logs or conversions.
+the data folder's `backups` folder (another disk is safer). Each backup is one `.tar.gz` (or
+`.tar.gz.enc` when passphrase-protected) holding the database (`main.db`), the two key files that
+open what it keeps sealed (`secrets.key`, `remote-sources.key`), the pictures people uploaded and
+downloaded subtitles. Never media, recordings, the cache, logs or conversions.
 
 To restore from the app, choose the backup and Restore: it asks for the owner's password again, the
-server restarts and everyone signs in again. On Windows the server can't restart itself: start it
-again from the Start menu.
+server restarts and everyone signs in again.
 
-To restore by hand, as you would swap a Plex database:
+To restore on a new machine or while Portico is stopped (including passphrase-protected `.tar.gz.enc`
+backups, without running first-time setup):
+
+```sh
+# Restore directly into the data folder (passphrase via PORTICO_BACKUP_PASSPHRASE,
+# --passphrase-file, or stdin for encrypted backups):
+portico-server -data /path/to/data --restore-backup /path/to/portico-YYYYMMDD-HHMMSS.tar.gz.enc
+
+# Or decrypt an encrypted backup into a plain .tar.gz first:
+portico-server --decrypt-backup /path/to/portico-YYYYMMDD-HHMMSS.tar.gz.enc \
+  --out /path/to/portico-backup.tar.gz --passphrase-file /path/to/passphrase.txt
+```
+
+To restore a plain `.tar.gz` by hand, as you would swap a Plex database:
 
 1. Stop Portico.
 2. In the data folder, put your copy in place of `main.db` (from a backup, take `main.db` out of
-   its `.tar.gz`), and delete `main.db-wal` and `main.db-shm` if they are there.
+   its `.tar.gz`; decrypt `.tar.gz.enc` first with `--decrypt-backup`), and delete `main.db-wal`
+   and `main.db-shm` if they are there.
 3. Start Portico.
 
 A copy of `main.db` you took while Portico was stopped works the same way; never copy it while

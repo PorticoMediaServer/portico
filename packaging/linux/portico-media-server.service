@@ -20,7 +20,12 @@ EnvironmentFile=-/etc/portico-media-server/environment
 ExecStart=/usr/lib/portico-media-server/portico-server
 Restart=on-failure
 RestartSec=5
-NoNewPrivileges=true
+# NoNewPrivileges=true is omitted so Ubuntu 24.04+ AppArmor can transition
+# portico-server and bubblewrap into their userns profiles; empty bounding and
+# ambient capability sets keep the service unprivileged.
+CapabilityBoundingSet=
+AmbientCapabilities=
+AppArmorProfile=-portico-media-server
 PrivateTmp=true
 ProtectKernelTunables=true
 ProtectKernelModules=true

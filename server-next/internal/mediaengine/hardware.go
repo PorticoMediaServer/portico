@@ -2,6 +2,7 @@ package mediaengine
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/decoder"
@@ -150,11 +151,25 @@ func (e *Engine) hardwareCandidates(ctx context.Context, t *toolset, refresh boo
 		}
 	}
 	defaults := t.hardware.Known(ctx, t.ffmpeg)
+	assignedDefault := map[decoder.HardwareBackend]bool{}
 	for _, p := range defaults {
 		needsRefresh = needsRefresh || p.Reason == decoder.ProbeWarming
-		if p.Available {
-			out = append(out, p)
+		if !p.Available {
+			continue
 		}
+		// Match default-selector probes (VideoToolbox on macOS, Windows QSV/AMF,
+		// or a DRM-only NVIDIA fallback) to the first discovered adapter without
+		// an explicit path that supports that backend so owners can select it by ID.
+		if p.SelectedDeviceID == "" && !assignedDefault[p.Backend] {
+			for _, d := range devices {
+				if d.Path == "" && slices.Contains(d.Backends, p.Backend) {
+					p.SelectedDeviceID = d.ID
+					assignedDefault[p.Backend] = true
+					break
+				}
+			}
+		}
+		out = append(out, p)
 	}
 	if refresh && (needsRefresh || len(out) == 0 && len(defaults) == 0) {
 		e.testHardware(t, false)
@@ -214,15 +229,34 @@ func (e *Engine) HardwareState(ctx context.Context) StreamingHardwareState {
 		return out
 	}
 	selected := e.hardwareCandidates(ctx, t, false)[0]
+	defaults := t.hardware.Known(ctx, t.ffmpeg)
+	assignedDefault := map[decoder.HardwareBackend]bool{}
 	var probes []decoder.HardwareProbe
 	for _, d := range devices {
 		var known []decoder.HardwareProbe
 		if d.Path != "" {
 			known = t.hardware.KnownDevice(ctx, t.ffmpeg, d.Path)
+		} else if len(d.Backends) > 0 {
+			for _, b := range d.Backends {
+				if assignedDefault[b] {
+					continue
+				}
+				for _, p := range defaults {
+					if p.Backend == b {
+						known = append(known, p)
+						if p.Available {
+							assignedDefault[b] = true
+						}
+						break
+					}
+				}
+			}
 		}
 		probes = append(probes, known...)
 		row := StreamingHardwareDevice{ID: d.ID, Name: d.Name, Formats: []decoder.HardwareFactFormat{}}
-		if d.Path == "" || len(d.Backends) == 0 {
+		if len(d.Backends) == 0 {
+			row.Problem = "The graphics driver does not expose a selector for this physical device; Automatic uses the driver's default."
+		} else if d.Path == "" && len(known) == 0 && !out.Checking {
 			row.Problem = "The graphics driver does not expose a selector for this physical device; Automatic uses the driver's default."
 		}
 
@@ -230,11 +264,13 @@ func (e *Engine) HardwareState(ctx context.Context) StreamingHardwareState {
 			if !p.Available {
 				continue
 			}
-			if row.Method != "" && !(selected.SelectedDeviceID == d.ID && selected.Backend == p.Backend) {
+			inUse := selected.Available && selected.Backend == p.Backend &&
+				(selected.SelectedDeviceID == d.ID || (selected.SelectedDeviceID == "" && selected.Device == d.Path))
+			if row.Method != "" && !inUse {
 				continue
 			}
 			row.Method = string(p.Backend)
-			row.InUse = selected.SelectedDeviceID == d.ID && selected.Backend == p.Backend
+			row.InUse = inUse
 			row.Formats = decoder.ComposeHardwareFacts(nil, known, "auto", &p).Formats
 			row.ToneMappingWithMasteringData = p.ToneMapFilters
 			row.ToneMappingWithoutMasteringData = p.ToneMapWithoutMastering
@@ -244,16 +280,16 @@ func (e *Engine) HardwareState(ctx context.Context) StreamingHardwareState {
 		}
 		if row.Method == "" && row.Problem == "" && !out.Checking {
 			row.Problem = "This graphics device has not completed a working hardware probe."
-			if len(known) != 0 {
-				p := known[0]
+			for _, p := range known {
 				if failure, ok := decoder.LastProbeFailure(p.Backend, p.Device); ok && failure.Detail != "" {
 					row.Problem = failure.Detail
+					break
 				}
 			}
 		}
 		out.Devices = append(out.Devices, row)
 	}
-	probes = append(probes, t.hardware.Known(ctx, t.ffmpeg)...)
+	probes = append(probes, defaults...)
 	configured := "auto"
 	if e.owner().GraphicsDevice == "processor" {
 		configured = "software"

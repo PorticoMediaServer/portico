@@ -157,3 +157,67 @@ func TestHardwareReadAndSelectionUseTheSamePhysicalProbes(t *testing.T) {
 		t.Fatalf("Test hardware cleared the still-missing card's alert: %+v", p)
 	}
 }
+
+// Default-selector adapters (macOS VideoToolbox, Windows QSV/AMF, or DRM-only NVIDIA
+// fallback without nvidia-smi) have Path == "" and real Backends. HardwareState and
+// hardwareCandidates must match them to default probes with accurate Method, InUse,
+// Formats, zero bogus Problem, and selectable IDs.
+func TestHardwareStateMatchesDefaultSelectorDevices(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "main.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	docs, _, err := settings.Open(ctx, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	native, err := exec.LookPath("true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(native)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "ffmpeg")
+	if err := os.WriteFile(path, raw, 0700); err != nil {
+		t.Fatal(err)
+	}
+	detector := &decoder.HardwareDetector{Run: func(context.Context, *exec.Cmd) error { return nil }}
+	// Probe the default NVENC selector (empty device string), as testHardware does.
+	defaultProbe := detector.Probe(ctx, path, decoder.BackendNVENC, "")
+	if !defaultProbe.Available {
+		t.Fatalf("default probe: %+v", defaultProbe)
+	}
+	detector.CachedRuntimeIdentity = func(context.Context, string) (string, bool) { return defaultProbe.Identity, true }
+
+	devices := []decoder.HardwareDevice{
+		{ID: "drm-nvidia-fallback", Name: "NVIDIA RTX 4070", Vendor: "0x10de", Driver: "nvidia", Path: "", Backends: []decoder.HardwareBackend{decoder.BackendNVENC}},
+	}
+	ready := make(chan struct{})
+	close(ready)
+	tools := &toolset{asked: ready, converter: true, ffmpeg: path, hardware: detector, devices: devices}
+	e := &Engine{ctx: ctx, settings: docs, asking: tools}
+
+	state := e.HardwareState(ctx)
+	if len(state.Devices) != 1 {
+		t.Fatalf("expected 1 device, got %+v", state.Devices)
+	}
+	dev := state.Devices[0]
+	if dev.Method != "nvenc" || !dev.InUse || dev.Problem != "" || len(dev.Formats) == 0 {
+		t.Fatalf("default-selector GPU reported inaccurately: %+v", dev)
+	}
+
+	// Selecting the device by its ID must resolve to that probe.
+	rawChoice, _ := json.Marshal(map[string]string{"graphicsDevice": "drm-nvidia-fallback"})
+	if _, err := docs.Write(ctx, 0, "streaming", rawChoice, -1, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	cand := e.hardwareCandidates(ctx, tools, false)
+	if len(cand) == 0 || cand[0].SelectedDeviceID != "drm-nvidia-fallback" || cand[0].Backend != decoder.BackendNVENC {
+		t.Fatalf("selecting default-selector device by ID failed: %+v", cand)
+	}
+}

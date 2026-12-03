@@ -1,13 +1,27 @@
 #!/bin/sh
 set -eu
-if launchctl print system/tv.getportico.server.service >/dev/null 2>&1; then
- launchctl bootout system/tv.getportico.server.service
-fi
+wait_bootout() {
+ target="$1"
+ if ! launchctl print "$target" >/dev/null 2>&1; then
+  return 0
+ fi
+ launchctl bootout "$target" 2>/dev/null || true
+ # launchctl bootout returns asynchronously while launchd finishes stopping
+ # the job; wait so postinstall's launchctl bootstrap does not race with EIO.
+ i=0
+ while [ "$i" -lt 30 ]; do
+  if ! launchctl print "$target" >/dev/null 2>&1; then
+   return 0
+  fi
+  sleep 0.5
+  i=$((i + 1))
+ done
+ return 0
+}
+wait_bootout system/tv.getportico.server.service
 # Retire the old boot-time job; leave its data and account untouched.
 rm -f /Library/LaunchDaemons/tv.getportico.server.service.plist
 owner=$(stat -f '%Su' /dev/console)
 case "$owner" in root|loginwindow|'') exit 0;; esac
 uid=$(id -u "$owner")
-if launchctl print "gui/$uid/tv.getportico.server.service" >/dev/null 2>&1; then
- launchctl bootout "gui/$uid/tv.getportico.server.service"
-fi
+wait_bootout "gui/$uid/tv.getportico.server.service"
