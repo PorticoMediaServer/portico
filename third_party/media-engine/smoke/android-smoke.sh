@@ -75,7 +75,7 @@ else
 fi
 make_media vp9-opus.webm "${SRC[@]}" -c:v libvpx-vp9 -deadline realtime -cpu-used 8 -c:a libopus
 make_media mpeg2-ac3.ts "${SRC[@]}" -c:v mpeg2video -c:a ac3
-make_media eac3-flac.mka -f lavfi -i "sine=frequency=330:duration=3" -f lavfi -i "sine=frequency=550:duration=3" -map 0 -map 1 -c:a:0 eac3 -c:a:1 flac
+make_media flac-only.mka -f lavfi -i "sine=frequency=550:duration=3" -c:a flac
 if [[ ! -f "$MEDIA/hls/index.m3u8" ]]; then
     mkdir -p "$MEDIA/hls"
     ffmpeg -hide_banner -loglevel error -y "${SRC[@]}" -c:v libx264 -preset ultrafast -c:a aac -f hls -hls_time 1 \
@@ -114,8 +114,7 @@ run_case hevc-main10 "^result eof" "^video .*(HEVC|265)" -- media/hevc-main10.mp
 run_case av1-dav1d-opus "^result eof" "^video .*AV1" "^audio .*Opus" "^playing .*\"decoder\":\"libdav1d\"" -- media/av1-opus.mkv
 run_case vp9-opus "^result eof" "^video .*VP9" -- media/vp9-opus.webm
 run_case mpeg2-ac3-ts "^result eof" "^video .*MPEG-2" "^audio .*(AC-3|ATSC)" -- media/mpeg2-ac3.ts
-run_case eac3 "^result eof" "^audio .*E-AC-3" -- media/eac3-flac.mka aid=1
-run_case flac "^result eof" "^audio .*FLAC" -- media/eac3-flac.mka aid=2
+run_case flac "^result eof" "^audio .*FLAC" -- media/flac-only.mka aid=1
 run_case hls "^result eof" "^format hls" -- media/hls/index.m3u8
 run_case cp1251-subtitles "^result eof" "^sub-text Привет, мир! Это субтитры в кодировке Windows-1251\." -- media/hevc-main10.mp4 sub-files=media/cyrillic-cp1251.srt sid=1
 # TLS through OpenSSL with verification on (as in the app): with no trusted roots given, an

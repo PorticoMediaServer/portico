@@ -9,13 +9,29 @@ const stick: MpvDeviceFacts = {
 const hardware = {maxWidth: 3840, maxHeight: 2160, maxFrameRate: 30, tenBit: true,
   limits: [{maxWidth: 3840, maxHeight: 2160, maxFrameRate: 30}, {maxWidth: 1920, maxHeight: 1080, maxFrameRate: 60}]};
 
-test('mpv declares DTS core, HRA and MA decoding without claiming DTS:X rendering or passthrough', () => {
-  const profile = mpvEngineCapabilities(stick), dts = profile.audio.find(value => value.codec === 'dts');
-  assert.ok(dts);
-  assert.deepEqual(dts.variants, ['dts_core', 'dts_hd_hra', 'dts_hd_ma']);
-  assert.equal(dts.maxChannels, 8);
-  assert.equal(dts.objectAudio, undefined);
-  assert.deepEqual(profile.audioPassthrough, []);
+test('patent-clean mpv excludes software Dolby/DTS decoding while forwarding probed HDMI passthrough', () => {
+  const plain = mpvEngineCapabilities(stick);
+  for (const codec of ['eac3', 'truehd', 'mlp', 'dts']) {
+    assert.equal(plain.audio.find(value => value.codec === codec), undefined, codec);
+  }
+  assert.equal(plain.audio.find(value => value.codec === 'ac3')?.maxChannels, 6);
+  assert.deepEqual(plain.audioPassthrough, []);
+
+  const receiver = mpvEngineCapabilities({
+    ...stick,
+    audioPassthrough: [
+      {codec: 'truehd', maxChannels: 8, variants: ['truehd', 'truehd_atmos'], objectAudio: ['atmos'], evidence: 'probed'},
+      {codec: 'dts', maxChannels: 8, variants: ['dts_core', 'dts_hd_ma', 'dtsx'], objectAudio: ['dtsx'], evidence: 'probed'},
+    ],
+  });
+  assert.equal(receiver.audio.find(value => value.codec === 'truehd'), undefined);
+  assert.equal(receiver.audio.find(value => value.codec === 'dts'), undefined);
+  assert.deepEqual(receiver.audioPassthrough.map(value => value.codec), ['truehd', 'dts']);
+  assert.deepEqual(receiver.audioPassthrough[0]!.objectAudio, ['atmos']);
+  assert.deepEqual(receiver.audioPassthrough[1]!.variants, ['dts_core', 'dts_hd_ma', 'dtsx']);
+  const direct = receiver.transports.find(t => t.transport === 'direct')!;
+  assert.ok(direct.audio!.includes('truehd'));
+  assert.ok(direct.audio!.includes('dts'));
 });
 
 test('4K30 hardware keeps its independent 1080p60 operating point and a 60fps overall ceiling', () => {

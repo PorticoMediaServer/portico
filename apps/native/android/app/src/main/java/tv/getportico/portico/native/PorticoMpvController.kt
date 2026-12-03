@@ -54,7 +54,7 @@ internal class PorticoMpvController(private val context: Context) {
     private set
   /** The decoder draws straight onto the surface (an HDR title on an HDR screen), rather than mpv drawing the picture. */
   var directOutput = false
-  /** mpv's own output while it draws the picture: "gpu", or "gpu-next" for Dolby Vision profile 5. */
+  /** mpv's own output while it draws the picture: "gpu", or "gpu-next" for HDR10/HLG subtitle compositing. */
   private var drawnOutput = "gpu"
     private set
   /** What JavaScript wants: paused or playing. */
@@ -1704,8 +1704,6 @@ internal class PorticoMpvController(private val context: Context) {
    */
   private fun wantsDirectOutput(): Boolean {
     if (!HDR_DIRECT_OUTPUT || directRefused || !fileRequested || !restarted || engineSubtitleKey != null) return false
-    // Dolby Vision profile 5 has no HDR10 layer for the decoder to show: mpv draws it (gpu-next).
-    if (dolbyVisionProfile() == 5) return false
     val range = sourceRange()
     if (range == "sdr") return false
     val shown = PorticoMpvDevice.displayHdr(context)
@@ -1718,21 +1716,18 @@ internal class PorticoMpvController(private val context: Context) {
   private fun wantsHdrOverlayOutput(): Boolean {
     if (!HDR_DIRECT_OUTPUT || !fileRequested || !restarted) return false
     val range = sourceRange()
-    if (range == "sdr") return false
+    if (range != "hdr10" && range != "hlg") return false
     val shown = PorticoMpvDevice.displayHdr(context)
-    return shown.contains(if (range == "hlg") "hlg" else "hdr10")
+    return shown.contains(range)
   }
 
-  /** The Dolby Vision profile of the selected picture track, when it has one (mpv's track list). */
-  private fun dolbyVisionProfile(): Int? = (selectedVideo()?.get("dolby-vision-profile") as? Number)?.toInt()
-
   /**
-   * mpv's own output when it draws the picture. Use `gpu-next` (libplacebo) for Dolby Vision
-   * profile 5 and for HDR10/HLG titles on HDR displays (including when PGS/ASS subtitles are on),
-   * keeping HDR colorspace intact instead of downgrading to SDR.
+   * mpv's own output when it draws the picture. Use `gpu-next` (libplacebo) for HDR10/HLG titles
+   * on HDR displays (including when PGS/ASS subtitles are on), keeping HDR colorspace intact
+   * instead of downgrading to SDR.
    */
   private fun drawOutput(): String =
-      if (fileRequested && (dolbyVisionProfile() == 5 || wantsHdrOverlayOutput())) "gpu-next" else "gpu"
+      if (fileRequested && wantsHdrOverlayOutput()) "gpu-next" else "gpu"
 
   private fun updateOutput() {
     val wanted = wantsDirectOutput()

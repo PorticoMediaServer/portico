@@ -45,11 +45,14 @@ test('a hardware codec plays at its own decoder\'s limits, as the device reports
 
 test('what this build of mpv does not do on Android is not offered', () => {
   const e = mpvEngineCapabilities(stick);
-  assert.deepEqual(codec(e, 'hevc')!.dolbyVisionProfiles, [7, 8], 'profile 5 would come out in the wrong colours');
-  assert.ok(codec(e, 'hevc')!.dynamicRanges!.includes('dolby_vision'));
+  assert.equal(codec(e, 'hevc')!.dolbyVisionProfiles, undefined, 'libdovi is excluded so mpv claims no Dolby Vision profiles');
+  assert.ok(!codec(e, 'hevc')!.dynamicRanges!.includes('dolby_vision'));
+  assert.ok(codec(e, 'hevc')!.dynamicRanges!.includes('hdr10'));
   assert.equal(codec(e, 'mpeg2video')!.interlaced, undefined, 'no deinterlacing filter');
   assert.equal(codec(e, 'vc1')!.interlaced, undefined);
-  assert.deepEqual([...e.audioPassthrough], [], 'sound is decoded to PCM');
+  for (const name of ['ac3', 'aac', 'flac', 'alac', 'opus', 'vorbis', 'mp3', 'pcm']) assert.ok(e.audio.some(a => a.codec === name), name);
+  for (const name of ['eac3', 'truehd', 'mlp', 'dts']) assert.ok(!e.audio.some(a => a.codec === name), `${name} is excluded from software decode`);
+  assert.deepEqual([...e.audioPassthrough], [], 'no bitstream passthrough without an HDMI/optical receiver');
   assert.deepEqual([...e.subtitleRendering], ['text', 'ass', 'pgs', 'vobsub', 'dvb']);
   assert.equal(e.embeddedAudioSwitching, true);
 });

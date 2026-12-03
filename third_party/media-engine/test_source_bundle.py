@@ -15,7 +15,7 @@ LOCK = json.loads((HERE / "sources.lock.json").read_text())
 SOURCES = {entry["file"] for entry in LOCK["components"].values() if "android" in entry["platforms"] and not entry.get("prebuilt")}
 SOURCES.update(sub["file"] for entry in LOCK["components"].values() if "android" in entry["platforms"] for sub in entry.get("subsources", {}).values())
 PATCHES = {path.name for path in (HERE / "patches").rglob("*.patch")}
-RECIPE = {"libdovi-vendored-crates.tar", "sources.lock.json", "build-android.sh", "common.sh"}
+RECIPE = {"sources.lock.json", "build-android.sh", "common.sh"}
 
 
 class SourceBundleTest(unittest.TestCase):
@@ -64,6 +64,69 @@ class SourceBundleTest(unittest.TestCase):
     def test_missing_notices_still_fail(self):
         report = self.check_bundle(SOURCES | PATCHES | RECIPE, notices=False)
         self.assertTrue(any("is missing (run collect-notices.sh)" in failure for failure in report.failures))
+
+    def test_libdovi_vendored_crates_is_rejected_in_source_bundle(self):
+        report = self.check_bundle(SOURCES | PATCHES | RECIPE | {"libdovi-vendored-crates.tar"})
+        self.assertIn("android: the source bundle must not contain libdovi-vendored-crates.tar", report.failures)
+
+
+class PatentCleanVerificationTest(unittest.TestCase):
+    def _minimal_ffmpeg_meta(self, meta: pathlib.Path, extra_decoders=(), config_extra=""):
+        meta.mkdir(parents=True, exist_ok=True)
+        cfg = (
+            '#define FFMPEG_LICENSE "LGPL version 2.1 or later"\n'
+            f'#define FFMPEG_CONFIGURATION "--disable-gpl --disable-decoder=eac3,truehd,mlp,dca{config_extra}"\n'
+        )
+        (meta / "ffmpeg-config.h").write_text(cfg)
+        lines = []
+        for kind, names in verify.REQUIRED.items():
+            for name in names:
+                lines.append(f"#define CONFIG_{name.upper()}_{kind.upper()} 1")
+        for kind, names in verify.REQUIRED_PLATFORM["android"].items():
+            for name in names:
+                lines.append(f"#define CONFIG_{name.upper()}_{kind.upper()} 1")
+        for name in extra_decoders:
+            lines.append(f"#define CONFIG_{name.upper()}_DECODER 1")
+        (meta / "ffmpeg-config_components.h").write_text("\n".join(lines) + "\n")
+        return {
+            "avutil": b"LGPL version 2.1 or later --disable-gpl --disable-decoder=eac3,truehd,mlp,dca" + config_extra.encode(),
+            "avcodec": b"LGPL version 2.1 or later",
+            "avformat": b"LGPL version 2.1 or later",
+            "avfilter": b"LGPL version 2.1 or later",
+            "swresample": b"LGPL version 2.1 or later",
+            "swscale": b"LGPL version 2.1 or later",
+        }
+
+    def test_ffmpeg_accepts_patent_clean_decoder_set(self):
+        with tempfile.TemporaryDirectory(prefix="ffmpeg-meta-") as directory:
+            meta = pathlib.Path(directory)
+            libs = self._minimal_ffmpeg_meta(meta)
+            report = verify.Report()
+            verify.check_ffmpeg_meta(report, meta, "android", "android/arm64-v8a", libs)
+            self.assertEqual([], report.failures)
+
+    def test_ffmpeg_rejects_patented_software_audio_decoders(self):
+        for decoder in ("eac3", "truehd", "mlp", "dca"):
+            with self.subTest(decoder=decoder), tempfile.TemporaryDirectory(prefix="ffmpeg-meta-") as directory:
+                meta = pathlib.Path(directory)
+                libs = self._minimal_ffmpeg_meta(meta, extra_decoders=(decoder,))
+                report = verify.Report()
+                verify.check_ffmpeg_meta(report, meta, "android", "android/arm64-v8a", libs)
+                self.assertTrue(any(f"FFmpeg contains forbidden decoders {decoder}" in f for f in report.failures), report.failures)
+
+    def test_libdovi_is_forbidden_by_dependency_symbol_and_marker(self):
+        report = verify.Report()
+        verify.check_forbidden(report, "android/arm64-v8a", "libplacebo.so", ["libdovi.so"], [("dovi_parse_rpu", True)], b"dovi_parse_rpu")
+        self.assertEqual(3, len(report.failures))
+        self.assertTrue(all("libdovi" in f for f in report.failures))
+
+    def test_manifest_and_lock_exclude_libdovi(self):
+        self.assertNotIn("libdovi", LOCK["components"])
+        self.assertNotIn("dovi", verify.LIBRARIES)
+        manifest = json.loads((HERE / "manifest/android.json").read_text())["libraries"]
+        for abi, libs in manifest.items():
+            self.assertNotIn("libdovi.so", libs, abi)
+            self.assertNotIn("libdovi.so", libs["libplacebo.so"]["needs"], abi)
 
 
 if __name__ == "__main__":
