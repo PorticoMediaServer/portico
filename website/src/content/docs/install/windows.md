@@ -16,7 +16,7 @@ Download the Windows installer from the [Download Portico](/download/) page. Run
 3. Open Portico from the Start menu, or visit `http://127.0.0.1:32500/`.
 4. Follow [Complete first-run setup](/docs/install/first-run/).
 
-Portico runs as you, the way Plex does: it starts when you sign in to Windows and runs while you're signed in, with no window of its own. It keeps its data in `%LOCALAPPDATA%\Portico`, separate from the application folder. See [Portico data folder](/docs/install/server-data-folder/).
+Portico runs under your Windows account: it starts automatically when you sign in and runs in the background with no window of its own. It keeps its data in `%LOCALAPPDATA%\Portico`, separate from the application folder. See [Portico data folder](/docs/install/server-data-folder/).
 
 ## Media folders and network storage
 

@@ -2,15 +2,15 @@
 import BaseLayout from '@/layouts/BaseLayout.astro';
 Astro.response.status = 404;
 ---
-<BaseLayout title="Page not found" description="This Portico page doesn't exist. Check the address, go back to the home page, or search the documentation.">
+<BaseLayout title="Page not found" description="That page isn't here. Head back to the home page or check the docs.">
   <section class="not-found section-light">
     <div>
       <span>404</span>
-      <h1>We can't find that page.</h1>
-      <p>Check the address, go back to the home page, or search the documentation.</p>
+      <h1>Nothing here.</h1>
+      <p>Looks like that link is broken or the page moved. Head back home or search the docs to find what you need.</p>
       <div>
-        <a class="button button-primary" href="/">Portico home</a>
-        <a class="button button-dark" href="/docs/">Documentation</a>
+        <a class="button button-primary" href="/">Back to home</a>
+        <a class="button button-dark" href="/docs/">Browse the docs</a>
       </div>
     </div>
   </section>

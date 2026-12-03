@@ -1,24 +1,24 @@
 ---
 title: Home automation
-description: See what’s playing and pause, resume, seek or stop it.
+description: Dim the lights when a movie starts, or pause playback when the doorbell rings.
 kind: tool
 order: 14
 ---
 
-Home automation hubs can show what’s playing on Portico and control sessions the account is allowed to control, for example to pause when the doorbell rings.
+Home automation hubs like Home Assistant can react to playback on Portico and control active sessions (for example, dimming living-room lights on play or pausing when someone rings the doorbell).
 
-## Prepare an app password
+## Option 1: Native webhooks & `/v1` API
 
-Turn on **Integrations compatibility** in **Settings → Server → Integrations**. Create a named app password for the account and profile the hub should use, with `read` and `playback` scopes. Seeing or managing everyone’s sessions needs administrator authority and a wider scope, such as `admin`.
+- **React to playback instantly:** Point a [Portico webhook](/developers/api/integrations/webhooks/) at your Home Assistant webhook URL for `playback.started`, `playback.paused`, `playback.resumed`, and `playback.stopped`. No polling required.
+- **Inspect & control sessions:** Use a scoped API key or personal token (`read` / `playback`, or `admin` for server-wide sessions) against `/v1/playback/sessions` and `/v1/admin/sessions`.
 
-## Set up the hub
+## Option 2: Compatibility mode with an app password
 
-1. Add the hub’s media server integration that signs in with a username and password.
-2. Enter Portico’s address, the username and the app password.
-3. Finish setup and check which sessions the account can see.
+If you're using an existing Home Assistant media-server integration:
 
-Use an address the hub can reach, not its own loopback address. Never use a real account password or PIN.
+1. Turn on **Integrations compatibility** in **Settings → Server → Integrations**.
+2. Create a named app password under the account the hub should use.
+3. In your hub, add the media server integration that signs in with a username and password.
+4. Enter a Portico address the hub can reach on your network (not `127.0.0.1`), the username, and the app password. Never use a real account password or PIN.
 
-## What it can do
-
-Pause, resume, seek and stop work on sessions the account and profile may control. Anything else returns an error. Volume, mute, starting playback on another device and streaming aren’t part of this connection. Try pausing and resuming one session before building an automation on it.
+Pause, resume, seek, and stop work on sessions the account is allowed to control. Try pausing and resuming a test stream before wiring up your automations.

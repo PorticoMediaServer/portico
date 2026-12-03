@@ -1,24 +1,26 @@
 ---
 title: Activity and statistics
-description: Collect who watched what by polling.
+description: Track what's playing and sync watch history using webhooks or the /v1 API.
 kind: tool
 order: 13
 ---
 
-Statistics and monitoring tools can read Portico’s sessions and catalogue to chart what’s being watched.
+You can connect scrobblers, monitoring dashboards, and stats tools to Portico either natively through webhooks and the `/v1` API, or through the optional compatibility layer for existing polling tools.
 
-## Prepare Portico
+## Native integrations (recommended)
 
-Turn on **Integrations compatibility** in **Settings → Server → Integrations**. Create an API key just for this tool. Server-wide statistics need owner or administrator authority and the `admin` scope; a narrower key can’t read everyone’s sessions or counts.
+For scrobblers (Trakt, Simkl, ListenBrainz) and custom dashboards:
 
-## Set up the tool
+- **Webhooks:** Subscribe to `playback.started`, `playback.paused`, `playback.resumed`, `playback.stopped`, and `item.watched`. Payloads include `externalIds`, season and episode numbers, duration, and completion state so you don't need extra round-trips. See the [webhooks guide](/developers/api/integrations/webhooks/).
+- **Active streams:** Poll `GET /v1/admin/sessions` with an owner or administrator key that has `admin` scope.
+- **Play history & stats:** Read `GET /v1/admin/play-history` and `GET /v1/admin/statistics` directly on `/v1` instead of waiting for a third-party poller to build history from scratch.
 
-1. In the tool’s setup, add a media server that takes a server address and an API key.
-2. Enter Portico’s address and the key.
-3. Turn off live (WebSocket) collection in the tool’s settings and use polling. Restart the tool if it asks.
+## Polling tools via compatibility mode
 
-Portico has no playback-reporting plugin, plugin database queries or WebSocket feed for these tools.
+If you're connecting an existing third-party stats tool that expects a Jellyfin-compatible server:
 
-## Check collection
+1. Turn on **Integrations compatibility** in **Settings → Server → Integrations**.
+2. Create an API key for that tool with the `admin` scope so it can read server-wide sessions.
+3. Enter your Portico address and key in the tool, disable WebSocket live collection, and use polling instead.
 
-Start playing something and confirm the tool sees it. Statistics start when the tool is set up and can miss activity between polls. Past playback isn’t imported. Media details are available for reports; they aren’t playback links.
+Start playing something and confirm the tool picks it up. Polling tools only record activity from the point you connect them and can miss short plays between poll intervals.

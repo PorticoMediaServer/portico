@@ -7,23 +7,23 @@ audience: Everyone
 updated: 2026-10-18
 ---
 
-Portico is a personal media server. You install Portico Server on a computer that can reach your media files and add the folders you want to use. Then you watch from Portico apps on your other devices.
+Portico is a free, MIT open-source media server for your own movies, shows, anime, music, Live TV, audiobooks, and eBooks. Install Portico Server on a machine that can read your media folders, point it at your libraries, and stream to Portico apps on your TVs, phones, tablets, desktop, or browser.
 
 ## What the server does
 
-Portico Server scans your files and builds libraries, stores account permissions and profile watch progress, decides how each item plays, and sends media to apps allowed to receive it.
+Portico Server scans your folders, pulls in artwork and metadata, tracks per-profile watch progress and lists, negotiates direct play or hardware transcoding for each device, and streams media straight to your apps.
 
-## What Portico Services do
+## What Portico Services do (optional)
 
-A Portico Account gives each person one identity they can use on every server and device they've been approved for. Portico Services handle account security, server membership and signed connection information. Your media never moves there.
+A free Portico Account gives you one sign-in across apps, simple invite links, and automatic remote access with SSL certificates. Your media, metadata, and watch history stay on your server. Portico Services never relay, cache, or inspect your streams.
 
-Once an app has verified a route to a server, requests for that server and the media itself go directly between the app and the server. Portico Services don't relay, cache or inspect the stream.
+Prefer to stay completely local? Skip Portico Accounts during setup and keep every account on your own server.
 
 ## What you need
 
-- A computer that can stay on when people want to watch.
-- Storage with media you're authorized to use.
-- A reliable connection to your local network.
+- A Windows, macOS, or Linux machine (or NAS running Docker) that can stay on while people watch.
+- Storage with your media files.
+- A dependable home network (Ethernet is best for the server).
 - A Portico app or a modern web browser.
 
-If you haven't picked the computer that will run Portico yet, start with [Choose a server](/docs/start/choose-a-server/).
+If you're still deciding what hardware to run Portico on, start with [Choose a server](/docs/start/choose-a-server/).

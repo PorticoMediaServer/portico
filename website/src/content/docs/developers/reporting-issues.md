@@ -1,32 +1,27 @@
 ---
-title: Report a product issue
-description: How to send a reproducible client or server bug report without sharing secrets or private media.
+title: Report a bug
+description: What to include in a server or client bug report so we can reproduce and fix it quickly.
 category: developers
 order: 5
 audience: Developers
-updated: 2026-10-18
+updated: 2026-12-02
 ---
 
-## Describe the failure
+Good bug reports save everyone a lot of back-and-forth. Open an issue on [GitHub](https://github.com/PorticoMediaServer/portico/issues) with the details below.
 
-Identify:
+## What to include
 
-- The Portico component and version
-- The operating system or device
-- Whether you used Portico Web bundled with the server, Portico Account sign-in or a native app
-- The exact action that failed
-- What you expected, and what happened instead
+- **Component and version:** Portico Server version (under **Settings → Server → General**) and which app you're using (bundled web, hosted web, desktop, iOS, Android, Apple TV, Android TV, etc.).
+- **Environment:** OS, device model, and whether you're running directly or in Docker.
+- **What happened:** The exact steps to trigger the bug, what you expected, and what happened instead.
+- **Scope:** Whether it affects one specific file/title, one device, or every account and library.
 
-## Narrow it down
+## Helpful evidence
 
-Reduce the problem to the shortest sequence that still fails. Say whether it happens for every account, library, media item, server, network or client.
+If an API call or playback failed, include the `requestId` from the error response, a short excerpt from the server log (**Settings → Server → Troubleshooting**), and whether the stream was direct playing or transcoding.
 
-## Attach evidence
+Before posting publicly, strip out any `pk_` API keys, bearer tokens, emails, private IPs/domains, and personal media filenames you don't want shared.
 
-Include a request identifier, a short relevant log excerpt and the playback decision when they apply. In Portico Web, server logs are under **Settings → Server → Troubleshooting**. The server version appears under **Settings → Server → General**.
+## Security issues
 
-Before you send them, remove tokens, cookies, emails, public or private addresses, filesystem paths, and media names that should stay private.
-
-## Security problems
-
-Report security vulnerabilities through [Report a security issue](/docs/security/report-a-security-issue/), not as a public product issue.
+Don't file security vulnerabilities as public GitHub issues. Follow [Report a security issue](/docs/security/report-a-security-issue/) instead.

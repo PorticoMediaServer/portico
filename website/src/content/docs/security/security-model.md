@@ -39,8 +39,8 @@ Portico Web keeps saved server credentials in an encrypted browser store. Server
 
 Owners create API keys; members can create their own personal access tokens when the owner allows it. Each credential acts as its creator under current permissions and its chosen scopes: `read`, `playback`, `library` or `admin`. It can perform most actions that person can perform with those scopes.
 
-Send the credential in `Authorization: Bearer <secret>`. For `GET` and `HEAD`, `apiKey=<secret>` is also accepted in the query string. These credentials work from any browser origin. Cross-origin access doesn't bypass roles, library restrictions or scopes. URLs containing keys are secrets too.
+Send the credential in `Authorization: Bearer <secret>`. Cross-origin browser access is limited to Portico's hosted web app and any explicit origins the owner adds under **Settings → Server → Network** (never wildcard `*`, and never cookies). Cross-origin access doesn't bypass roles, library restrictions, or scopes.
 
-Sign-in, password and two-step verification changes, credential management, ownership and server claiming require sessions. Other session-only operations, including profile selection, invitation acceptance and device pairing, are identified by `x-scope: session` in the API contract. Keys can't create other keys.
+Sign-in, password and two-step verification changes, credential management, ownership, and server claiming require a signed-in user session. Other session-only operations (including profile selection, invitation acceptance, creating webhooks, and device approval) are marked `x-scope: session` in the OpenAPI contract. Keys can't create or widen other keys.
 
 Keys and tokens have their own lifetime. Password changes and sign-out don't revoke them. Revoke them separately under **Settings → Server → Integrations**, or **Personal access tokens** under **Settings → Account → Profile & account**. After restoring a backup, review the credentials restored with the database.

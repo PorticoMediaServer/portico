@@ -1,24 +1,26 @@
 ---
 title: Your first integration
-description: A key, a server address and a few small requests.
+description: A scoped key, your server address, and a few clean requests against /v1.
 kind: guide
 order: 1
 ---
 
 ## Get an API key
 
-As the owner, open **Settings → Server → Integrations** and create a named API key. Give each tool its own key and only the scopes it needs:
+As the server owner, open **Settings → Server → Integrations** and create a named API key. Members can also create their own personal access tokens under **Settings → Account → Profile & account** when the owner allows it.
+
+Give each tool its own key and only the scopes it needs:
 
 | Task | Scope |
 | --- | --- |
-| Libraries and recently added | `read` |
-| Strict path notify and subtitle refresh | `library`, with owner authority |
-| Own-account sessions | `read` and `playback` |
-| Server-wide sessions and webhook management | `admin`, with the required owner or administrator authority |
+| Read libraries, items, search, and live events | `read` |
+| Control playback and update watch state or lists | `playback` |
+| Trigger scans and report changed file paths | `library` (owner) |
+| Server-wide active sessions and server administration | `admin` (owner or admin) |
 
-Scopes do not replace account or library permissions. `admin` includes `read`, `playback` and `library`; the other scopes are independent. Owners can Reveal and Copy keys later and revoke them immediately. On TV, secrets are never displayed. Keys are recoverable in the server’s local database and backups.
+Scopes never exceed the account's own role or library permissions. `admin` includes `read`, `playback`, and `library`; the other scopes are independent. Every API key and personal token starts with `pk_` and is shown once when you create it, so save it somewhere safe right away.
 
-Set the server address and your key in your terminal. Use an address the script can reach; `127.0.0.1` works only on the server itself. Use HTTPS across untrusted networks.
+Set your server address and key in your terminal. `127.0.0.1` only works on the server itself; from another machine, use your server's LAN or HTTPS address.
 
 ```sh
 export PORTICO_URL='http://127.0.0.1:32500'
@@ -26,24 +28,22 @@ read -r -s -p 'Portico API key: ' PORTICO_API_KEY; echo
 export PORTICO_API_KEY
 ```
 
-The examples use Bash and curl. Save Python examples as files and run them with Python 3; they need no extra packages. Native requests work without turning on Integrations compatibility or contacting Portico Services.
+All native `/v1` requests run directly against your server with no Portico Account or compatibility toggle needed. Responses include standard `RateLimit-*` headers so scripts and sync tools can pace bulk work cleanly.
 
 ## Notify a file or folder change
 
-Use the absolute path **as Portico sees it**, including container mounts. Keep it narrower than a library source root.
+After a download or import, tell Portico which file or folder changed using the absolute path **as the server sees it** (including Docker container mount paths). You can send between 1 and 1,000 paths in one call.
 
 ```sh
-curl --fail-with-body "$PORTICO_URL/v1/libraries/paths-changed" \
+curl --fail-with-body -X POST "$PORTICO_URL/v1/libraries/changed" \
   -H "Authorization: Bearer $PORTICO_API_KEY" \
   -H 'Content-Type: application/json' \
-  --data '{"mode":"strict","paths":[{"path":"/media/Movies/Arrival (2016)","change":"changed"}]}'
+  --data '{"paths":["/media/Movies/Arrival (2016)"]}'
 ```
 
-Use `added`, `changed` or `removed`. A `202` queues targeted work; it does not mean scanning and matching have finished. Inspect the response’s `paths` and `jobs`.
+Portico scans only the library folders containing those paths and returns `{"folders": 1}` (paths outside every library are ignored). If a scan is already running on that library, the call still succeeds without duplicating work.
 
-Strict mode never falls back to a full-source scan. Source roots, unresolved paths, symlink-following sources and unsupported remote sources can be refused. Correct the path or source configuration. A busy or paused source can return `503` and `Retry-After: 2`; wait and retry the same narrow target. Do not replace a refused request with a full-library refresh.
-
-For an import hook, save this as `notify.py`. It sends one exact file or folder, reports failures and leaves retry scheduling to the caller:
+For an import hook, save this as `notify.py` and run it with Python 3 (no extra packages needed):
 
 ```python
 import json
@@ -52,18 +52,18 @@ import sys
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-if len(sys.argv) not in (2, 3):
-    raise SystemExit("Usage: python3 notify.py /absolute/server/path [added|changed|removed]")
-path = sys.argv[1]
-change = sys.argv[2] if len(sys.argv) == 3 else "changed"
-if not path.startswith("/") or change not in {"added", "changed", "removed"}:
-    raise SystemExit("Use an absolute server path and added, changed or removed")
-body = json.dumps({"mode": "strict", "paths": [{"path": path, "change": change}]}).encode()
+paths = sys.argv[1:]
+if not paths or any(not p.startswith("/") for p in paths):
+    raise SystemExit("Usage: python3 notify.py /absolute/server/path [...]")
+
+body = json.dumps({"paths": paths}).encode()
 request = Request(
-    os.environ["PORTICO_URL"].rstrip("/") + "/v1/libraries/paths-changed",
+    os.environ["PORTICO_URL"].rstrip("/") + "/v1/libraries/changed",
     data=body,
-    headers={"Authorization": "Bearer " + os.environ["PORTICO_API_KEY"],
-             "Content-Type": "application/json"},
+    headers={
+        "Authorization": "Bearer " + os.environ["PORTICO_API_KEY"],
+        "Content-Type": "application/json",
+    },
     method="POST",
 )
 try:
@@ -71,63 +71,63 @@ try:
         print(response.read().decode())
 except HTTPError as error:
     print(error.read().decode(), file=sys.stderr)
-    print("Retry-After:", error.headers.get("Retry-After", "not supplied"), file=sys.stderr)
+    if retry := error.headers.get("Retry-After"):
+        print("Retry-After:", retry, file=sys.stderr)
     raise SystemExit(1)
 ```
 
 ```sh
-python3 notify.py '/media/Movies/Arrival (2016)' changed
+python3 notify.py '/media/Movies/Arrival (2016)'
 ```
 
 ## List libraries
 
 ```sh
-curl --fail-with-body "$PORTICO_URL/v1/integrations/libraries?limit=20" \
+curl --fail-with-body "$PORTICO_URL/v1/libraries" \
   -H "Authorization: Bearer $PORTICO_API_KEY"
 ```
 
-Read the `items` array. When `nextCursor` is present, send it back unchanged with the same query and credential. Stop when it is absent or empty. Never infer the end from a short page.
+This returns every library your key is allowed to see, along with each library's `id`, `kind`, available views, sorts, and filters.
 
 ## Recently added
 
-Choose a library ID from the previous response:
+Grab a library ID from the response above and query `GET /v1/items`:
 
 ```sh
 export PORTICO_LIBRARY_ID='replace-with-library-id'
-curl --fail-with-body --get "$PORTICO_URL/v1/integrations/items" \
+curl --fail-with-body --get "$PORTICO_URL/v1/items" \
   -H "Authorization: Bearer $PORTICO_API_KEY" \
-  --data-urlencode "libraryId=$PORTICO_LIBRARY_ID" \
+  --data-urlencode "library=$PORTICO_LIBRARY_ID" \
   --data-urlencode 'sort=added' --data-urlencode 'order=desc' \
   --data-urlencode 'limit=20'
 ```
 
-The newest visible titles come first. Follow `nextCursor` with the same filters to read more. Ignore unknown optional fields. If a continuation expires, start the query again.
+`GET /v1/items` is Portico's unified list endpoint across movies, shows, episodes, anime, music, audiobooks, books, and comics. Pass `nextCursor` back unchanged with the same query to read the next page, and stop when `nextCursor` is absent. Never assume a short page means the end, and ignore unknown optional fields.
 
-## Who’s watching
+## Who's watching
+
+To list every active stream across the server, call `GET /v1/admin/sessions` with an owner or administrator key that has `admin` scope:
 
 ```sh
-curl --fail-with-body "$PORTICO_URL/v1/integrations/sessions?limit=20" \
+curl --fail-with-body "$PORTICO_URL/v1/admin/sessions" \
   -H "Authorization: Bearer $PORTICO_API_KEY"
 ```
 
-For server-wide monitoring, use an authorized owner or administrator credential with `admin` scope. A limited key with `read` and `playback` sees only permitted own-account controls and activity. A key does not gain global visibility just because its creator is the owner. Follow `nextCursor` for more sessions.
+Each active stream includes the item (with `showId`, `showTitle`, `seasonNumber`, and `episodeNumber` for episodes), playback state, and whether it's direct playing or converting.
+
+## Watch live events
+
+Portico streams real-time invalidation signals over Server-Sent Events at `GET /v1/events`:
+
+```sh
+curl -N "$PORTICO_URL/v1/events" \
+  -H "Authorization: Bearer $PORTICO_API_KEY"
+```
+
+Each `change` event tells you which topic and ID changed so your app or script can re-read just that resource. Send the last event ID back in `Last-Event-ID` (or `?cursor=`) when reconnecting. If your client was away too long or the server restarted, Portico sends a `resync` event so you know to refresh your view.
 
 ## Receive webhooks
 
-Portico can send events straight to your endpoint. Follow the [webhook guide](/developers/api/integrations/webhooks/) to create one, verify its signature and handle duplicate deliveries.
+If you want your server to push events to a scrobbler, Discord bot, or automation endpoint, follow the [webhooks guide](/developers/api/integrations/webhooks/) to subscribe, verify HMAC signatures, and handle retries.
 
-## Refresh subtitles
-
-Use an item ID from the native items response and an owner key with `library` scope:
-
-```sh
-export PORTICO_ITEM_ID='replace-with-item-id'
-curl --fail-with-body -X POST \
-  "$PORTICO_URL/v1/integrations/items/$PORTICO_ITEM_ID/subtitles/refresh" \
-  -H "Authorization: Bearer $PORTICO_API_KEY" \
-  -H 'Content-Type: application/json' --data '{}'
-```
-
-This rereads eligible exact subtitle sidecars using stored media evidence. It does not probe media, enrich metadata or replace artwork. Missing or changed evidence is an explicit refusal. Fix the underlying path or evidence instead of broadening the operation.
-
-For parameters, models and error codes, use the [native Integrations reference](/developers/api/integrations/).
+For every route, schema, and error code, browse the [native Integrations reference](/developers/api/integrations/) or the [full client reference](/developers/api/clients/).

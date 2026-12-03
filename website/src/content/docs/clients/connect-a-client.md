@@ -32,7 +32,7 @@ For direct local HTTP sign-in, open Portico Web bundled with a server that keeps
 3. On a phone or tablet, enter the server account's username and password, then select **Sign in**.
 4. Complete two-step verification, a required password change or device approval if requested. Choose your profile when prompted.
 
-On a television, entering the address normally shows a Quick Connect code. Approve it from a device already signed in to that server: open **Settings → Account → This device → Link a TV** on a phone, or the server's `/device` page in a browser. You can also choose **Use a password instead**.
+On a television, entering the address shows a sign-in code. Approve it from a device already signed in to that server: open **Settings → Account → This device → Link a TV** on a phone, or follow the verification link in a browser. You can also choose **Use a password instead**.
 
 The server account can connect away from home too, if the owner provides a reachable address and permits outside sign-in. It won't appear in a Portico Account's server list just because you know its address.
 

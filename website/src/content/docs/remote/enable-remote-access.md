@@ -23,8 +23,8 @@ Portico obtains and renews the certificate for you. You can also use your own ce
 
 1. On the same **Remote access** page, turn on **Remote access**.
 2. Under **Access from outside**, set **Who may sign in from outside** to **Anyone with an account** for normal viewer access. The other choices are **Only the owner** and **Nobody**.
-3. Open **Advanced**. Turn on **Automatic port mapping** if you want Portico to ask the router to open a port. The available protocols are **Use PCP**, **Use NAT-PMP**, and **Use UPnP**.
-4. Check **Public port** and **Secure connection port**. The default is 32500; both must describe the external port clients will use.
+3. Open **Advanced** and turn on **Automatic port mapping** if you want Portico to ask your router to open a port automatically.
+4. Check **Public port** (default `32500`) to make sure it matches the external port clients will connect to.
 5. Select **Save**.
 
 These settings apply to people who already have access to your server. They don't make your libraries public.

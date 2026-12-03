@@ -10,23 +10,23 @@ const entries = (await getCollection('docs')).sort((a, b) => a.data.order - b.da
   <div class="docs-landing">
     <header class="docs-landing-head">
       <h1>Portico documentation</h1>
-      <p>Everything from the first install to backups and troubleshooting. Pick the path that fits, or press <kbd>/</kbd> to search every article.</p>
+      <p>Guides for installing Portico, organizing your libraries, setting up remote access, and troubleshooting. Pick a starting point below, or press <kbd>/</kbd> to search.</p>
     </header>
     <div class="docs-paths">
       <a href="/docs/start/quick-start/">
         <small>Run a server</small>
         <strong>Quick start</strong>
-        <span>Install Portico Server, create the owner, add a library and test playback.</span>
+        <span>Install Portico Server, create your owner account, add a library, and test playback.</span>
       </a>
       <a href="/docs/clients/connect-a-client/">
         <small>Join a server</small>
         <strong>Connect an app</strong>
         <span>Someone shared their server with you? Sign in and start watching.</span>
       </a>
-      <a href="/developers/api/">
+      <a href="/developers/">
         <small>Build on Portico</small>
-        <strong>Integrations</strong>
-        <span>Connect a tool or build a script with a short task guide.</span>
+        <strong>Developers &amp; API</strong>
+        <span>Explore the MIT-licensed /v1 API, webhooks, SSE events, and tool integrations.</span>
       </a>
     </div>
     <div class="docs-directory">

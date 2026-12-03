@@ -9,8 +9,8 @@ const [serverGroup, ...appGroups] = downloadGroups;
 const serverFamilies: { icon: PlatformIconName; title: string; detail: string; accent: string }[] = [
   { icon: 'windows', title: 'Windows', detail: 'Windows 10 and 11', accent: 'rgba(47, 134, 216, 0.24)' },
   { icon: 'apple', title: 'macOS', detail: 'Apple silicon Macs', accent: 'rgba(142, 134, 245, 0.2)' },
-  { icon: 'linux', title: 'Linux', detail: 'Packages and archives for x64 and ARM64', accent: 'rgba(242, 180, 90, 0.18)' },
-  { icon: 'docker', title: 'Docker', detail: 'For NAS boxes, home labs and servers', accent: 'rgba(79, 209, 197, 0.18)' }
+  { icon: 'linux', title: 'Linux', detail: 'DEB, RPM, and tar.gz for x64 and ARM64', accent: 'rgba(242, 180, 90, 0.18)' },
+  { icon: 'docker', title: 'Docker', detail: 'For NAS boxes, home labs, and Linux servers', accent: 'rgba(79, 209, 197, 0.18)' }
 ];
 
 const serverColumns: (PlatformIconName | 'web')[][] = [['windows', 'docker'], ['apple', 'web'], ['linux']];
@@ -18,11 +18,11 @@ const groupId = (title: string) => `download-${title.toLowerCase().replaceAll(' 
 const action = (item: DownloadItem) => item.href;
 ---
 
-<BaseLayout title="Download" description="Download Portico Server for Windows, macOS, Linux or Docker, then find the Portico app for each phone, tablet, TV or browser you watch on.">
+<BaseLayout title="Download" description="Download Portico Server for Windows, macOS, Linux, or Docker, and grab the Portico app for your phone, tablet, TV, or browser.">
   <header class="page-hero">
     <div class="container">
       <h1 class="type-mega">Download Portico.</h1>
-      <p class="lede">Start with Portico Server on the computer that holds your media, then install the app on each screen you watch on. If someone has shared their server with you, you only need an app or a web browser. The server and every app are free.</p>
+      <p class="lede">Install Portico Server on the machine that holds your media, then grab the app on the screens you watch on. Joining someone else's server? You only need an app or a web browser. Everything here is free.</p>
     </div>
   </header>
 
@@ -50,7 +50,7 @@ const action = (item: DownloadItem) => item.href;
                       <li>
                         <div>
                           <strong>Portico Web</strong>
-                          <small>Open your server's address in any modern browser, or sign in at web.getportico.tv</small>
+                          <small>Open your server's local address in any modern browser, or sign in at web.getportico.tv.</small>
                         </div>
                         <a class="button button-ghost button-small" href="https://web.getportico.tv">Open</a>
                       </li>
@@ -89,7 +89,7 @@ const action = (item: DownloadItem) => item.href;
           </div>
         ))}
       </div>
-      <p class="download-note">New to Portico? Follow the <a href="/docs/start/quick-start/">quick start</a> or read the install guide for <a href="/docs/install/windows/">Windows</a>, <a href="/docs/install/macos/">macOS</a>, <a href="/docs/install/linux/">Linux</a> or <a href="/docs/install/docker/">Docker</a>.</p>
+      <p class="download-note">First time setting up Portico? Start with the <a href="/docs/start/quick-start/">quick start</a>, or jump straight to the install guide for <a href="/docs/install/windows/">Windows</a>, <a href="/docs/install/macos/">macOS</a>, <a href="/docs/install/linux/">Linux</a>, or <a href="/docs/install/docker/">Docker</a>.</p>
     </div>
   </section>
 

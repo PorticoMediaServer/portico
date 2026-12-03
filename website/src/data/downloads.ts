@@ -33,23 +33,23 @@ const unsealed = '-UNSEALED-NOT-FOR-USE-ENGINE';
 export const downloadGroups: DownloadGroup[] = [
   {
     title: 'Portico Server',
-    description: 'Install it on the computer that holds your media, or one that can reach it over the network.',
+    description: 'Run it on the computer that stores your media, or any box on your network that can reach it.',
     items: [
       { name: 'Windows x64', detail: 'Windows 10 and 11 · unsigned installer', icon: 'windows', action: 'Download', href: `${serverRelease}/Portico-Media-Server-Windows-x64-Setup${unsealed}.exe` },
       { name: 'Windows ARM64', detail: 'Windows 11 on ARM · unsigned installer', icon: 'windows', action: 'Coming soon' },
       { name: 'macOS', detail: 'Apple silicon · unsigned DMG', icon: 'apple', action: 'Download', href: `${serverRelease}/Portico-Media-Server-macOS-arm64${unsealed}.dmg` },
-      { name: 'Linux archive (x64)', detail: 'Distribution-neutral · tar.gz', icon: 'linux', action: 'Download', href: `${serverRelease}/portico-media-server-linux-x64${unsealed}.tar.gz` },
-      { name: 'Linux archive (ARM64)', detail: 'Distribution-neutral · tar.gz', icon: 'linux', action: 'Download', href: `${serverRelease}/portico-media-server-linux-arm64${unsealed}.tar.gz` },
-      { name: 'Debian and Ubuntu (x64)', detail: 'Installable · DEB', icon: 'linux', action: 'Download', href: `${serverRelease}/portico-media-server-linux-x64${unsealed}.deb` },
-      { name: 'Debian and Ubuntu (ARM64)', detail: 'Installable · DEB', icon: 'linux', action: 'Download', href: `${serverRelease}/portico-media-server-linux-arm64${unsealed}.deb` },
-      { name: 'Fedora and RPM Linux (x64)', detail: 'Installable · RPM', icon: 'linux', action: 'Download', href: `${serverRelease}/portico-media-server-linux-x64${unsealed}.rpm` },
-      { name: 'Fedora and RPM Linux (ARM64)', detail: 'Installable · RPM', icon: 'linux', action: 'Download', href: `${serverRelease}/portico-media-server-linux-arm64${unsealed}.rpm` },
-      { name: 'Docker', detail: 'Multi-architecture image · amd64 and arm64', icon: 'docker', action: 'Download', href: 'https://github.com/PorticoMediaServer/portico/pkgs/container/portico-server' }
+      { name: 'Linux archive (x64)', detail: 'Portable archive · tar.gz', icon: 'linux', action: 'Download', href: `${serverRelease}/portico-media-server-linux-x64${unsealed}.tar.gz` },
+      { name: 'Linux archive (ARM64)', detail: 'Portable archive · tar.gz', icon: 'linux', action: 'Download', href: `${serverRelease}/portico-media-server-linux-arm64${unsealed}.tar.gz` },
+      { name: 'Debian and Ubuntu (x64)', detail: 'Systemd package · DEB', icon: 'linux', action: 'Download', href: `${serverRelease}/portico-media-server-linux-x64${unsealed}.deb` },
+      { name: 'Debian and Ubuntu (ARM64)', detail: 'Systemd package · DEB', icon: 'linux', action: 'Download', href: `${serverRelease}/portico-media-server-linux-arm64${unsealed}.deb` },
+      { name: 'Fedora and RPM Linux (x64)', detail: 'Systemd package · RPM', icon: 'linux', action: 'Download', href: `${serverRelease}/portico-media-server-linux-x64${unsealed}.rpm` },
+      { name: 'Fedora and RPM Linux (ARM64)', detail: 'Systemd package · RPM', icon: 'linux', action: 'Download', href: `${serverRelease}/portico-media-server-linux-arm64${unsealed}.rpm` },
+      { name: 'Docker', detail: 'Multi-arch image · amd64 and arm64', icon: 'docker', action: 'Download', href: 'https://github.com/PorticoMediaServer/portico/pkgs/container/portico-server' }
     ]
   },
   {
     title: 'Phones and tablets',
-    description: 'Install Portico on iPhone, iPad or Android, then connect to your server.',
+    description: 'Native apps for iOS, iPadOS, and Android, with offline downloads and background audio.',
     items: [
       { name: 'iPhone and iPad', detail: 'iOS and iPadOS', icon: 'apple', action: 'Coming soon' },
       { name: 'Android', detail: 'Phones and tablets', icon: 'android', action: 'Coming soon' }
@@ -57,14 +57,14 @@ export const downloadGroups: DownloadGroup[] = [
   },
   {
     title: 'TV and streaming devices',
-    description: 'Install the Portico app on your TV or streaming player, then connect to your server.',
+    description: 'Built for the couch and a remote, across the big living-room platforms.',
     items: [
       { name: 'Apple TV', detail: 'tvOS', icon: 'apple', action: 'Coming soon' },
       { name: 'Android TV', detail: 'Android TV and Google TV', icon: 'android', action: 'Coming soon' },
       { name: 'Fire TV', detail: 'Fire OS and Vega OS', icon: 'fire-tv', action: 'Coming soon' },
-      { name: 'Roku', detail: 'Roku streaming players and televisions', icon: 'roku', action: 'Coming soon' },
-      { name: 'LG', detail: 'webOS televisions', icon: 'lg', action: 'Coming soon' },
-      { name: 'Samsung', detail: 'Tizen televisions', icon: 'samsung', action: 'Coming soon' }
+      { name: 'Roku', detail: 'Roku streaming players and TVs', icon: 'roku', action: 'Coming soon' },
+      { name: 'LG', detail: 'webOS TVs', icon: 'lg', action: 'Coming soon' },
+      { name: 'Samsung', detail: 'Tizen TVs', icon: 'samsung', action: 'Coming soon' }
     ]
   }
 ];

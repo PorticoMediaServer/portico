@@ -1,26 +1,27 @@
 ---
 title: Subtitle tools
-description: Reread subtitle files without refreshing metadata.
+description: Let subtitle managers pick up new or replaced subtitle sidecars automatically.
 kind: tool
 order: 11
 ---
 
-Tools that find and download subtitles can ask Portico to pick up a new or replaced subtitle file for one title.
+Subtitle tools such as Bazarr can trigger Portico to pick up new or updated `.srt` and `.vtt` sidecar files right after downloading them.
 
 ## Prepare Portico
 
-Turn on **Integrations compatibility** in **Settings → Server → Integrations**. Create an API key just for this tool, with `read` and `library` scopes. Refreshing subtitles needs owner authority.
+1. Turn on **Integrations compatibility** in **Settings → Server → Integrations**.
+2. Create an API key just for your subtitle tool with `read` and `library` scopes.
 
 ## Add the connection
 
-1. In the tool’s media server settings, add a connection that takes a server address and an API key.
-2. Enter Portico’s address and the key, then test and save.
-3. Make subtitle and media paths match the ones Portico sees, including container mounts.
+1. In your subtitle tool's media server settings, add a connection that takes a server address and an API key.
+2. Enter Portico's address (normally port `32500`) and the API key, then test and save.
+3. Make sure the media and subtitle paths match what Portico sees, including any Docker volume mounts.
 
-Portico finds titles and numbered-season episodes by its own catalog identities. For a show without a maintained folder identity, validate the item directly rather than guessing a show folder.
+## Or trigger a native folder scan
 
-## Check one subtitle
+If you run your own subtitle script instead of using a compatibility connection, call [`POST /v1/libraries/changed`](/developers/api/integrations/quick-start/#notify-a-file-or-folder-change) with the path to the folder holding the new subtitle file. Portico scans that folder and picks up the new sidecar without needing a full library scan.
 
-Add or replace a subtitle file and ask for that item to be validated. Portico rereads the matching subtitle files using what it already knows about the media. It doesn’t refresh metadata, replace artwork or probe the file. Missing or changed evidence is refused.
+## Verify one download
 
-For your own post-processing hook, use the [native subtitle refresh example](/developers/api/integrations/quick-start/#refresh-subtitles) with Portico’s own item ID, and check the response before marking the refresh done.
+Download a subtitle for one movie or episode, then open that title in Portico and check the subtitle track picker to confirm it appears.

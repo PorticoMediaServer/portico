@@ -1732,6 +1732,145 @@ details[open] .questions-icon {
 
 /* Developers */
 
+.dev-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.dev-eyebrow span {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 13px;
+  border-radius: 99px;
+  background: rgba(64, 159, 212, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 0 0 1px rgba(92, 179, 226, 0.22);
+  color: #cfe9f8;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.theme-promo .page-hero .lede code,
+.theme-promo .band-split .lede code,
+.theme-promo .split-panels code,
+.theme-promo .developer-grid code,
+.dev-highlights code {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(237, 245, 250, 0.08);
+  color: var(--text);
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 0.86em;
+}
+
+.dev-pillars {
+  margin-top: clamp(56px, 6vw, 88px);
+}
+
+.dev-quickstart {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  align-items: stretch;
+  gap: clamp(16px, 2vw, 28px);
+  margin-top: clamp(48px, 5vw, 72px);
+}
+
+.dev-code-card,
+.dev-highlights {
+  display: flex;
+  flex-direction: column;
+  border-radius: 26px;
+  background: var(--material);
+  box-shadow: inset 0 1px 0 var(--edge-lit), inset 0 0 0 1px var(--edge), var(--shadow-deep);
+}
+
+.dev-code-card {
+  overflow: hidden;
+  background:
+    radial-gradient(90% 60% at 0% 0%, rgba(64, 159, 212, 0.14), transparent 70%),
+    rgba(9, 19, 27, 0.9);
+}
+
+.dev-code-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--edge);
+  background: rgba(7, 16, 24, 0.55);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.dev-code-label {
+  color: var(--text);
+}
+
+.dev-code-meta {
+  color: var(--text-dim);
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-weight: 600;
+}
+
+.dev-code-pre {
+  flex: 1;
+  margin: 0;
+  padding: 24px;
+  overflow-x: auto;
+  color: #dcebf5;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 0.86rem;
+  line-height: 1.75;
+}
+
+.dev-code-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  padding: 16px 24px 20px;
+  border-top: 1px solid var(--edge);
+}
+
+.dev-code-foot .text-link {
+  margin-top: 0;
+}
+
+.dev-highlights {
+  padding: clamp(26px, 3vw, 36px);
+}
+
+.dev-highlights h3 {
+  margin: 0 0 22px;
+  font-size: var(--type-h3);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.dev-highlights .ticks {
+  gap: 18px;
+  margin-top: 0;
+  color: var(--text-soft);
+  font-size: 0.96rem;
+  line-height: 1.55;
+}
+
+.dev-highlights .ticks strong {
+  color: var(--text);
+}
+
+.dev-heading-tight {
+  margin-top: 0;
+  margin-bottom: 18px;
+}
+
+.dev-boundary-lede {
+  margin-bottom: clamp(32px, 4vw, 48px);
+}
+
 .theme-promo .split-panels,
 .theme-promo .developer-grid {
   gap: 12px;
@@ -1867,7 +2006,8 @@ details[open] .questions-icon {
   .unlock-grid,
   .questions-grid,
   .story,
-  .story-flip {
+  .story-flip,
+  .dev-quickstart {
     grid-template-columns: 1fr;
   }
 

@@ -1,48 +1,52 @@
 ---
 title: Webhooks
-description: Receive events directly from your server and verify every delivery.
+description: Push playback, watched, library, scan, DVR, and backup events straight from your server with HMAC-SHA256 signatures.
 kind: guide
 order: 2
 ---
 
 ## Set up a webhook
 
-As the owner, open **Settings → Server → Integrations → Webhooks**, choose a destination and events, then save the signing secret. API setup uses an owner’s key with `admin` scope. These examples use the [terminal variables from the quick start](/developers/api/integrations/quick-start/#get-an-api-key).
+Open **Settings → Server → Integrations → Webhooks** as the server owner, enter your destination URL, pick the events you want, and copy the signing secret.
 
-Read the available event names:
+Creating a webhook or replacing its signing secret requires a signed-in owner session (API keys can't redirect webhooks to new URLs). Once created, an owner key with `admin` scope can list webhooks, send test deliveries, inspect delivery logs, and delete webhooks.
+
+These examples use `PORTICO_URL` and `PORTICO_API_KEY` from the [quick start](/developers/api/integrations/quick-start/#get-an-api-key):
 
 ```sh
 curl --fail-with-body "$PORTICO_URL/v1/admin/webhooks" \
   -H "Authorization: Bearer $PORTICO_API_KEY"
 ```
 
-Create a webhook with events from the response’s `events` list:
-
-```sh
-curl --fail-with-body "$PORTICO_URL/v1/admin/webhooks" \
-  -H "Authorization: Bearer $PORTICO_API_KEY" \
-  -H 'Content-Type: application/json' \
-  --data '{"name":"Automation","url":"https://automation.example.com/hooks/portico","events":["title.added","playback.started","playback.stopped"]}'
-```
-
-Replace the example URL with your receiver’s final address. Portico sends directly from your server; the receiver must be reachable from it. Local destinations are supported. Redirects are not followed. Payloads can contain titles or playback activity; choose a destination you trust.
-
-Save the returned `secret` privately: webhook signing secrets are shown once. Lists show only a hint. If it is lost, replace it in Settings and update the receiver. A key and a webhook signing secret are different credentials.
+Portico sends deliveries directly from your server, so local and LAN URLs work fine. Redirects aren't followed. Save the signing secret privately when you create the webhook; it's shown once and can't be retrieved later. If you lose it, rotate the secret in Settings and update your receiver.
 
 ## Events and payloads
 
-Each delivery is a JSON `POST` with `id`, `type`, `createdAt`, `server` and `data`. Events cover title additions, updates and removals; scan start and finish; playback start, pause, resume and stop; recordings; sign-ins; backups; low storage; available updates; and server startup. Query `GET /v1/admin/webhooks` for the current event names rather than assuming this list is fixed.
+Each delivery is a JSON `POST` carrying `id`, `type`, `createdAt`, `server`, and `data`.
 
-`Portico-Event` carries the type. `Portico-Event-Id` matches the body’s `id` and stays the same on retries. `Portico-Delivery-Attempt` starts at `1`. Ignore new event types and fields you do not recognize.
+Event families include:
+
+- **Playback & scrobbling:** `playback.started`, `playback.paused`, `playback.resumed`, `playback.stopped`, and `item.watched`. Payloads include `externalIds` (such as `tmdb`, `imdb`, `tvdb`, `anilist`, and `musicbrainz`), season and episode numbers, duration, and completion state so scrobblers can act in one hop without extra API lookups.
+- **Library & scans:** `title.added`, `title.updated`, `title.removed`, `scan.started`, `scan.finished`.
+- **DVR & operations:** `recording.finished`, `recording.failed`, `backup.succeeded`, `backup.failed`, `member.signed_in`, `storage.low`, `update.available`, `server.started`.
+
+Every delivery sets three headers:
+
+- `Portico-Event`: the event name (for example `playback.stopped`).
+- `Portico-Signature`: `t=<unix seconds>,v1=<lowercase hex>`.
+- `Portico-Delivery-Attempt`: starts at `1` and increments on retries.
+
+Ignore event types and fields you don't recognize so future additions don't break your receiver.
 
 ## Verify signatures
 
-`Portico-Signature` has the form `t=<unix seconds>,v1=<lowercase hex>`. Compute HMAC-SHA256 with the secret over the timestamp, a period and the **raw request body bytes**. Verify before parsing JSON.
+Compute HMAC-SHA256 with your webhook secret over `<timestamp>.<raw request body bytes>` before parsing JSON:
 
 ```python
 import hashlib
 import hmac
 import time
+
 
 def verify(secret: str, signature: str, raw_body: bytes) -> bool:
     try:
@@ -59,18 +63,19 @@ def verify(secret: str, signature: str, raw_body: bytes) -> bool:
             return False
         if abs(time.time() - int(timestamp)) > 300:
             return False
-        expected = hmac.new(secret.encode(), timestamp.encode() + b"." + raw_body,
-                            hashlib.sha256).hexdigest()
+        expected = hmac.new(
+            secret.encode(), timestamp.encode() + b"." + raw_body, hashlib.sha256
+        ).hexdigest()
         return hmac.compare_digest(expected, given)
     except (AttributeError, TypeError, ValueError):
         return False
 ```
 
-Pass the header and untouched body from your HTTP framework to `verify`. Refuse invalid or stale signatures. After verification, deduplicate recent `Portico-Event-Id` values before acting; keep that record across receiver restarts if repeated actions matter.
+Reject invalid or stale signatures (the example above allows a 5-minute window). Deduplicate deliveries using the payload's `id` so retries don't double-scrobble or repeat notifications.
 
 ## Test and handle retries
 
-Choose the returned webhook ID:
+Send a `webhook.test` delivery and inspect recent attempts:
 
 ```sh
 export PORTICO_WEBHOOK_ID='replace-with-webhook-id'
@@ -84,4 +89,4 @@ curl --fail-with-body \
   -H "Authorization: Bearer $PORTICO_API_KEY"
 ```
 
-The test queues `webhook.test`; inspect the **Delivery log** for the result. Return `2xx` within 15 seconds after accepting an event. Failed deliveries are retried, so make processing idempotent. The queue and log are bounded; inspect failing and dropped counts instead of treating webhooks as a complete historical ledger.
+Return any `2xx` status within 15 seconds. Failed deliveries back off automatically and keep retrying for up to 8 hours (surviving server restarts). Keep an eye on `waiting` and `dropped` counts in the webhook status if your receiver goes offline for a long stretch.

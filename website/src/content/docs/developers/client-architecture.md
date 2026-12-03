@@ -1,38 +1,34 @@
 ---
 title: Client architecture
-description: What Portico clients share, and what each platform handles natively.
+description: How Portico's own web, desktop, mobile, and TV clients are structured, and what applies to third-party apps.
 category: developers
 order: 2
 audience: Developers
-updated: 2026-10-18
+updated: 2026-12-02
 ---
 
-Portico's web and React Native clients share TypeScript packages for API access and product behaviour. Each platform supplies its own app shell and media integration.
+Portico's web, desktop, and React Native apps all talk to the same MIT-licensed `/v1` Server API. Whether you're contributing to Portico's clients or building your own player in Swift, Kotlin, Rust, or TypeScript, the same design principles apply.
 
-## Shared packages
+## First-party shared packages
 
-The server repository owns the canonical packages:
+Inside the main repository, the official clients share three TypeScript packages:
 
-- `packages/contracts` defines route helpers and API types.
-- `packages/client-core` contains connection verification, identity and session services, preferences, library and search models, and playback services.
-- `packages/i18n` contains the English message catalogue and localized strings.
+- `packages/contracts` — generated OpenAPI types and route contracts from `server-next/api/openapi.json`.
+- `packages/client-core` — connection verification, session management, playback negotiation, library browsing, and search models.
+- `packages/i18n` — localized UI strings.
 
-The native repository copies these shared packages through `scripts/shared-packages.mjs`. Change shared behaviour at its canonical source rather than patch a copied package independently.
+Each platform brings its own shell and native player integration: React and browser media APIs on the web, mpv on desktop, and React Native with platform playback, secure storage, and remote/touch navigation on mobile and TV.
 
-Generated API models and route helpers are part of this structure. Authentication, retry handling and product services also include hand-written code; an OpenAPI-generated transport alone doesn't implement the full app.
+## Building a third-party client
 
-## Shared behaviour
+You don't need any of Portico's private packages or hosted services to build a full-featured client:
 
-Web and native clients use shared services for authentication, server discovery, route verification, request and error handling, library vocabulary, playback intent, search scope and view models. The shared settings structure supplies page names and available controls; capabilities, permissions and platform support determine what appears.
+1. **Discover and connect:** Use DNS-SD (`_portico._tcp.local.`) on the LAN or let users type a server URL, then verify with `GET /v1/system`.
+2. **Sign in:** Use universal device-code sign-in (`POST /v1/auth/codes`) so your app works on both local and Portico Account servers without handling passwords.
+3. **Declare capabilities:** Send `PUT /v1/devices/current/capabilities` once per device/session so the server knows which containers, video/audio codecs, HDR formats, and subtitles your player handles natively.
+4. **Browse and play:** Query `GET /v1/libraries`, `GET /v1/home`, and `GET /v1/items`, start playback via `POST /v1/playback/sessions`, and stream directly from the returned `/v1/media/{grant}/…` URLs.
+5. **Stay in sync:** Listen to `GET /v1/events` (SSE) for real-time updates, report playback progress on the interval the server returns, and use `POST /v1/items/state:batch` with relative `madeAgoMs` timestamps for offline playback sync.
 
-Portico Web uses React with browser navigation and browser media constraints. The native apps use React Native alongside platform code for playback, secure storage and operating-system integration. A television also needs predictable remote focus; a phone needs touch navigation and mobile lifecycle handling.
+## Keep wire models at the edge
 
-## Identity and playback
-
-Keep Portico Account sessions separate from server sessions. Verify a server connection before sending its credentials. Server account sign-in and scoped integration credentials also work without a Portico Account.
-
-Playback starts, queues and session controls use the server's `/v1` API. Playback services negotiate delivery with the server; a platform player handles the chosen media. Don't assume that sharing an API makes every device support the same codecs, subtitles or offline behaviour.
-
-## Keep transport objects at the adapter
-
-Screens should use stable view models. Keep wire models, protected resource URLs and endpoint construction in transport and service adapters. Preserve opaque IDs and revisions exactly as the API returns them.
+Keep opaque IDs (`itm_…`, `prf_…`), `ETag` values, and media/artwork URLs exactly as the server sends them. Never construct `/v1/media/…` or `/v1/images/…` paths by hand, and always ignore unknown fields and enum values so your client stays compatible as the server adds features.

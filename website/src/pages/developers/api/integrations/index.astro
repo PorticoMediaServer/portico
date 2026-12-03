@@ -3,12 +3,12 @@ import ApiLayout from '@/layouts/ApiLayout.astro';
 import ApiOperation from '@/components/api/ApiOperation.astro';
 import { integrationOperations, apiInfo } from '@/lib/api';
 ---
-<ApiLayout title="Integrations API reference" description="The native Integrations-tagged Portico operations, generated from OpenAPI." currentGroup="integrations">
+<ApiLayout title="Integrations API reference" description="Native Portico /v1 API operations for scripts, scrobblers, and integrations, generated directly from OpenAPI." currentGroup="integrations">
   <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/developers/api/">API docs</a><span aria-hidden="true">/</span><span>Integrations</span></nav>
   <header class="api-group-head">
     <h1>Integrations reference</h1>
-    <p>Native routes for tools and scripts. Start with <a href="/developers/api/integrations/quick-start/">your first integration</a> for working examples.</p>
-    <p class="api-small">Generated from the server’s Integrations tag. Scopes and account permissions still apply.</p>
+    <p>Native <code>/v1</code> routes for scripts, scrobblers, and tools. Start with <a href="/developers/api/integrations/quick-start/">your first integration</a> for working curl and Python examples.</p>
+    <p class="api-small">Generated directly from Portico's OpenAPI {apiInfo.openapi} contract. Key scopes and account permissions apply to every call.</p>
     <div class="api-meta"><span>{integrationOperations.length} native operations</span><span>Server {apiInfo.serverCommit.slice(0, 9)}</span></div>
     <label class="api-filter"><span class="sr-only">Filter Integrations operations</span><input type="search" placeholder="Filter native operations" data-api-filter /></label>
   </header>
