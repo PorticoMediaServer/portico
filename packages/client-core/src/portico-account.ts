@@ -8,8 +8,16 @@ import {servicesRoute, type ServicesRoute} from '../../contracts/src/services/ro
 import {retryAfterSecondsFromHeaders} from './http.ts';
 
 export class ServicesError extends Error {
-  constructor(readonly status: number, readonly code: string, readonly fields: Readonly<Record<string, string>> = {}, readonly retryAfterSeconds?: number) {
+  readonly status: number;
+  readonly code: string;
+  readonly fields: Readonly<Record<string, string>>;
+  readonly retryAfterSeconds?: number;
+  constructor(status: number, code: string, fields: Readonly<Record<string, string>> = {}, retryAfterSeconds?: number) {
     super(code);
+    this.status = status;
+    this.code = code;
+    this.fields = fields;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 

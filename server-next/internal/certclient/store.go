@@ -39,6 +39,8 @@ type saved struct {
 	LinkIssuedAt int64 `json:"linkIssuedAt"`
 	// AskNameSpace: a new link was made and its name space not yet asked for.
 	AskNameSpace bool `json:"askNameSpace,omitempty"`
+	// HadCertificate records that a Portico certificate was previously issued for this link.
+	HadCertificate bool `json:"hadCertificate,omitempty"`
 }
 
 var (
@@ -75,6 +77,7 @@ func (c *Client) load() {
 		return
 	}
 	c.cert, c.leaf = &cert, leaf
+	c.state.HadCertificate = true
 }
 
 func (c *Client) save() {
@@ -157,6 +160,7 @@ func (c *Client) install(chain []byte, key *ecdsa.PrivateKey, now time.Time) err
 	os.Remove(c.path(pendingFile))
 	c.mu.Lock()
 	c.cert, c.leaf = &cert, leaf
+	c.state.HadCertificate = true
 	c.mu.Unlock()
 	return nil
 }

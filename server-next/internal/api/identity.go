@@ -9,7 +9,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"golang.org/x/crypto/argon2"
 	"math/big"
 	"net/http"
 
@@ -46,15 +45,12 @@ func newIdentity(seed string) (identity, error) {
 // identityCode is the server's identity in twelve characters a person can read out, such as
 // "JJWY-C8J8-J26F". The owner reads it in Remote access; an app that meets this server away
 // from home through the owner's own certificate, with nothing else to vouch for it, asks for
-// it once. The code is public, so it only helps if making a key with the same code is out of
-// reach: it is the first 8 bytes of Argon2id of the server's public key (the salt
-// "portico identity code", 3 passes, 64 MiB, one lane), taken modulo 31^12 and written in the
-// code alphabet. Each try costs a quarter of a second and 64 MiB, so the 2^59 tries a matching
-// key needs are out of reach, while an app pays it once per first meeting. The app works it out
-// from the public key in the proof the same way; these parameters can never change once one does.
+// it once. It is derived from the first 8 bytes of the canonical serverId SHA-256 digest
+// (`SHA-256("portico.server.identity.v1\x00" || publicKey)`), taken modulo 31^12 and written in
+// the code alphabet, matching client-core's `identityCode(serverId)` bit-for-bit.
 func identityCode(publicKey []byte) string {
-	sum := argon2.IDKey(publicKey, []byte("portico identity code"), 3, 64<<10, 1, 8)
-	n := new(big.Int).SetUint64(binary.BigEndian.Uint64(sum))
+	sum := sha256.Sum256(append([]byte("portico.server.identity.v1\x00"), publicKey...))
+	n := new(big.Int).SetUint64(binary.BigEndian.Uint64(sum[:8]))
 	radix := big.NewInt(int64(len(auth.CodeAlphabet)))
 	n.Mod(n, new(big.Int).Exp(radix, big.NewInt(12), nil))
 	out := make([]byte, 12)

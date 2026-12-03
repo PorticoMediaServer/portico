@@ -220,19 +220,20 @@ func TestDLNABehindAListedProxyUnderEveryRemoteAccessSetting(t *testing.T) {
 	const device = "/dlna/device.xml"
 	for _, c := range []struct {
 		what string
+		want int
 		set  func(*RemoteAccessSettings)
 	}{
-		{"Remote access Off", func(v *RemoteAccessSettings) { v.RemoteAccess = "off" }},
-		{"Secure connections Required", func(v *RemoteAccessSettings) { v.RemoteSecurity, v.SecureConnections = "standard", "required" }},
-		{"Enhanced in force", func(v *RemoteAccessSettings) { v.AllowedAddresses = []string{"media.example.com"} }},
+		{"Remote access Off", 403, func(v *RemoteAccessSettings) { v.RemoteAccess = "off" }},
+		{"Secure connections Required", 426, func(v *RemoteAccessSettings) { v.RemoteSecurity, v.SecureConnections = "standard", "required" }},
+		{"Enhanced in force", 426, func(v *RemoteAccessSettings) { v.AllowedAddresses = []string{"media.example.com"} }},
 	} {
 		// Put in force as a save would, without the owner's own connection being judged.
 		next := v
 		c.set(&next)
 		s.access.set(next, true)
 		// The setting does refuse an ordinary request that arrives the same way.
-		if w := dlnaCall(s, proxy, "GET", "/v1/system", "", nil); w.Code != 403 {
-			t.Fatalf("%s: an ordinary request through the proxy with no address answered %d, want 403", c.what, w.Code)
+		if w := dlnaCall(s, proxy, "GET", "/v1/system", "", nil); w.Code != c.want {
+			t.Fatalf("%s: an ordinary request through the proxy with no address answered %d, want %d", c.what, w.Code, c.want)
 		}
 		if w := dlnaCall(s, proxy, "GET", device, "", nil); w.Code != 200 {
 			t.Errorf("%s: a TV behind the listed proxy that passes on no address was answered %d, want 200", c.what, w.Code)

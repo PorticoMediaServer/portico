@@ -43,8 +43,10 @@ export const heldFor = (accessToken: string): HeldSignIn => {
 
 /** `CredentialSessionService`'s account service for the apps: renewal and sign-out at Portico Services. */
 export class PorticoServicesCredentialApi implements CredentialApi<string> {
+  readonly origin: string;
   private readonly account: ReturnType<typeof porticoAccount>;
-  constructor(readonly origin: string, fetcher?: typeof fetch) {
+  constructor(origin: string, fetcher?: typeof fetch) {
+    this.origin = origin;
     this.account = porticoAccount(heldFor(''), origin, {fetcher});
   }
   authorityFromSession(session: HostedSession): string {
@@ -69,8 +71,16 @@ export class PorticoServicesCredentialApi implements CredentialApi<string> {
 
 /** The sign-in steps the apps' screens take, at Portico Services. */
 export class PorticoServicesAccountClient {
+  private readonly origin: string;
+  private readonly device: Device;
+  private readonly fetcher?: typeof fetch;
+  private readonly newFamily: () => string;
   private readonly anyone: ReturnType<typeof porticoAccount>;
-  constructor(private readonly origin: string, private readonly device: Device, private readonly fetcher?: typeof fetch, private readonly newFamily: () => string = () => crypto.randomUUID()) {
+  constructor(origin: string, device: Device, fetcher?: typeof fetch, newFamily: () => string = () => crypto.randomUUID()) {
+    this.origin = origin;
+    this.device = device;
+    this.fetcher = fetcher;
+    this.newFamily = newFamily;
     this.anyone = porticoAccount(heldFor(''), origin, {fetcher});
   }
   async options(): Promise<IdentityOptions> {

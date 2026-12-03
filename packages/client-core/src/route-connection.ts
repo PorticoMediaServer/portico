@@ -1,7 +1,7 @@
 import {serverPath} from './query/server-api.ts';
 import {serviceText} from './presentation/service-text.ts';
 import {candidateAllowed,DEFAULT_CONNECTION_POLICY,derivedLocalOrigin,insecureNeedsLocalConfirmation,type CandidateSource,type ConnectionPolicy} from './connection-policy.ts';
-import {addressClass,hostAddress,isLocalHost,parseCIDR,type ServerNetworkPolicy} from './network-locality.ts';
+import {addressClass,formatIP,hostAddress,isLocalHost,parseCIDR,parseDirectName,type ServerNetworkPolicy} from './network-locality.ts';
 import {RouteError,SECURE_CONNECTION_REQUIRED,probeRoute,routeJSON,routeOrigin,routeBytes,observedRouteTLSLeaf,privateRouteHost,sameServerPin,webRouteCrypto,type RouteCrypto,type RouteCandidate,type RouteProof,type ServerPin,type VerifiedRoutes} from './route-identity.ts';
 export type DiscoveryRoute = Readonly<{baseUrl:string;serverId:string;fingerprint:string;port:number;path:string;expiresAt:number}>;
 /** Why a route check found nothing: the only routes were plain-HTTP ones this device could not confirm as on the home network.
@@ -27,6 +27,7 @@ function probeFailure(error:unknown):RouteProbeFailure {
  }catch{/* Hostile accessors do not enter diagnostics or change the probe outcome. */}
  return Object.freeze({code,name});
 }
+export type FreshRoutes = VerifiedRoutes | readonly string[];
 export interface RouteConnectionOptions {
  pin:ServerPin;
  logicalOrigin:string;
@@ -34,7 +35,7 @@ export interface RouteConnectionOptions {
  crypto?:RouteCrypto;
  fetcher?:typeof fetch;
  discover?:(signal:AbortSignal)=>Promise<readonly DiscoveryRoute[]>;
- fresh?:(signal:AbortSignal)=>Promise<VerifiedRoutes>;
+ fresh?:(signal:AbortSignal)=>Promise<FreshRoutes>;
  /** How long remembered routes may stay silent before `fresh` is asked. */
  freshAfterMs?:number;
  persist?:(memory:RouteMemory)=>Promise<void>;
@@ -70,9 +71,17 @@ type RaceEntry={candidate:RouteCandidate;source:CandidateSource;secure:boolean;l
 /** Plex-like order: secure before insecure, home before away, IPv6 and IPv4 taking turns (RFC 8305). */
 function tier(e:RaceEntry){return (e.secure?0:2)+(e.local?0:1);}
 function orderEntries(entries:readonly RaceEntry[],lastGood?:string):RaceEntry[]{
- const out:RaceEntry[]=[];const first=entries.find(e=>e.candidate.baseUrl===lastGood);if(first)out.push(first);
+ const out:RaceEntry[]=[];
+ const first=entries.find(e=>e.candidate.baseUrl===lastGood);
+ const hasTier0=entries.some(e=>tier(e)===0);
+ // Never let a remote or insecure lastGood cut ahead of Tier-0 (HTTPS + local) candidates:
+ // returning onto home Wi-Fi should race local HTTPS first instead of pinning a hairpinned remote route.
+ const pinFirst=first&&(!hasTier0||tier(first)===0)?first:undefined;
+ if(pinFirst)out.push(pinFirst);
  for(let t=0;t<4;t++){
-  const group=entries.filter(e=>e!==first&&tier(e)===t).map((e,i)=>({e,i})).sort((a,b)=>Number(a.e.candidate.quality!=='reachable')-Number(b.e.candidate.quality!=='reachable')||a.i-b.i).map(x=>x.e);
+  const tierLastGood=first&&first!==pinFirst&&tier(first)===t?first:undefined;
+  if(tierLastGood)out.push(tierLastGood);
+  const group=entries.filter(e=>e!==pinFirst&&e!==tierLastGood&&tier(e)===t).map((e,i)=>({e,i})).sort((a,b)=>Number(a.e.candidate.quality!=='reachable')-Number(b.e.candidate.quality!=='reachable')||a.i-b.i).map(x=>x.e);
   const v6=group.filter(e=>e.family===6),rest=group.filter(e=>e.family!==6);
   for(let i=0;i<Math.max(v6.length,rest.length);i++){if(v6[i])out.push(v6[i]!);if(rest[i])out.push(rest[i]!);}
  }
@@ -155,8 +164,15 @@ export class RouteConnection {
   * cannot revoke an already selected viewer during later location changes. */
  flush():Promise<void>{return this.persistTail;}
  setPersistence(persist:(memory:RouteMemory)=>Promise<void>){this.options.persist=persist;}
- setFreshSource(fresh:(signal:AbortSignal)=>Promise<VerifiedRoutes>){this.options.fresh=fresh;}
+ setFreshSource(fresh:(signal:AbortSignal)=>Promise<FreshRoutes>){this.options.fresh=fresh;}
  rememberPaired(origin:string){const value=routeOrigin(origin);this.memory={...this.memory,paired:[value,...this.memory.paired.filter(v=>v!==value)].slice(0,8)};this.save();}
+ rememberPairedList(origins:readonly string[]){
+  const next:string[]=[];
+  for(const raw of origins){if(next.length>=8)break;try{const value=routeOrigin(raw);if(!next.includes(value))next.push(value);}catch{}}
+  if(!next.length)return;
+  this.memory={...this.memory,paired:next,lastGood:this.memory.lastGood&&next.includes(this.memory.lastGood)?this.memory.lastGood:undefined};
+  this.save();
+ }
  install(document:VerifiedRoutes){
   if(!sameServerPin(document.document,this.pin)||this.memory.current&&!newer(document,this.memory.current))throw new RouteError('identity_mismatch','Connection evidence moved backwards or changed identity.');
   this.promotion?.abort();this.promotion=undefined;
@@ -216,13 +232,22 @@ export class RouteConnection {
   return {candidate,source,secure:candidate.baseUrl.startsWith('https:'),local:!!host&&isLocalHost(host,this.serverPolicy()),family:ip?ip.family:0};
  }
  private allowed(e:RaceEntry){return candidateAllowed(e.candidate.baseUrl,e.source,this.connectionPolicy(),this.serverPolicy());}
- /** The plain-HTTP twins of signed LAN names, for a router that refuses to resolve them. */
- private derived(documents:readonly (VerifiedRoutes|undefined)[]):RouteCandidate[]{
+ /** The plain-HTTP twins of signed or paired LAN direct names, for a router that refuses to resolve them. */
+ private derived(documents:readonly (VerifiedRoutes|undefined)[],paired:readonly string[]=[]):RouteCandidate[]{
   const out:RouteCandidate[]=[];
   for(const doc of documents)for(const c of doc?.document.candidates??[]){
    if(out.length>=4)break;
    if(c.class!=='lan'||!c.address||!c.port||!isLocalHost(c.address,this.serverPolicy()))continue;
    const origin=derivedLocalOrigin(c.address,c.port);if(origin&&!out.some(v=>v.baseUrl===origin))out.push({baseUrl:origin,class:'lan',insecure:true,quality:'probe_required',generation:c.generation});
+  }
+  for(const baseUrl of paired){
+   if(out.length>=4)break;
+   let url:URL;try{url=new URL(baseUrl);}catch{continue;}
+   if(url.protocol!=='https:')continue;
+   const direct=parseDirectName(url.hostname);if(!direct)continue;
+   const address=formatIP(direct.address),port=Number(url.port||443);
+   if(addressClass(address)==='public'||!isLocalHost(address,this.serverPolicy()))continue;
+   const origin=derivedLocalOrigin(address,port);if(origin&&!out.some(v=>v.baseUrl===origin))out.push({baseUrl:origin,class:'lan',insecure:true,quality:'probe_required',generation:'1'});
   }
   return out;
  }
@@ -235,13 +260,14 @@ export class RouteConnection {
   if(currentEntry.secure&&currentEntry.local)return;
   this.promotionNotBefore=Date.now()+60000;
   const known=[...(this.memory.current?.document.candidates??[]),...(this.memory.previous?.document.candidates??[])];
+  const paired=this.memory.paired.map(baseUrl=>this.entry({baseUrl,class:'lan',insecure:baseUrl.startsWith('http:'),quality:'probe_required',generation:'1'},'typed'));
   const controller=new AbortController(),generation=this.serial;
   this.promotion=controller;
   const timer=setTimeout(()=>controller.abort(),5000);
   const promote=async()=>{
    const discovered=this.options.discover?await this.options.discover(controller.signal).catch(()=>[]):[];
    const better=(e:RaceEntry)=>e.secure&&(!currentEntry.secure||e.local);
-   const candidates=orderEntries([...known.map(c=>this.entry(c,'listed')),...discoveredRoutes(discovered,this.pin).map(c=>this.entry(c,'nearby'))].filter(e=>better(e)&&this.allowed(e)));
+   const candidates=orderEntries([...known.map(c=>this.entry(c,'listed')),...paired,...discoveredRoutes(discovered,this.pin).map(c=>this.entry(c,'nearby'))].filter(e=>better(e)&&this.allowed(e)));
    const seen=new Set<string>();
    for(const {candidate} of candidates){
     if(controller.signal.aborted||this.disposed||generation!==this.serial||this.state.origin!==origin)return;
@@ -282,7 +308,7 @@ export class RouteConnection {
   const eligible=(baseUrl:string)=>!freshAllowed||freshAllowed.has(baseUrl)||independent.has(baseUrl)||derivedAllowed.has(baseUrl);
   const current=this.memory.current,eligiblePrevious=this.memory.previous?.document.candidates.filter(c=>!current||current.document.candidates.some(n=>n.baseUrl===c.baseUrl))??[];
   const listed=[...(current?.document.candidates??[]),...eligiblePrevious].map(c=>this.entry(c,'listed'));
-  const derivedNow=this.derived([current,this.memory.previous]);derivedAllowed=new Set(derivedNow.map(c=>c.baseUrl));
+  const derivedNow=this.derived([current,this.memory.previous],this.memory.paired);derivedAllowed=new Set(derivedNow.map(c=>c.baseUrl));
   const initial=[...listed,...this.memory.paired.map(baseUrl=>this.entry({baseUrl,class:'lan',insecure:baseUrl.startsWith('http:'),quality:'probe_required',generation:'1'},'typed')),...derivedNow.map(c=>this.entry(c,'derived'))];
   const localAtStart=initial.some(e=>e.local&&this.allowed(e));
   return new Promise<string>((resolve,reject)=>{
@@ -295,7 +321,7 @@ export class RouteConnection {
    const securePending=()=>queue.some(e=>e.secure)||[...inflight.values()].some(e=>e.secure);
    // "Secure connections: Required": no plain HTTP for this server, from now on.
    const requireSecure=()=>{secureRequired=true;this.learnPolicy({secureConnections:'required'});held=undefined;for(let i=queue.length-1;i>=0;i--)if(!queue[i]!.secure)queue.splice(i,1);for(const [probe,e] of inflight)if(!e.secure)probe.abort();};
-   const fresh=()=>{if(finished||freshStarted||!this.options.fresh||Date.now()<this.freshNotBefore)return;freshStarted=true;this.freshNotBefore=Date.now()+300000;const c=new AbortController();controllers.add(c);void this.options.fresh(c.signal).then(doc=>{if(finished||signal.aborted)return;this.install(doc);freshAllowed=new Set(doc.document.candidates.map(v=>v.baseUrl));const derived=this.derived([doc]);derivedAllowed=new Set(derived.map(v=>v.baseUrl));for(let i=queue.length-1;i>=0;i--)if(!eligible(queue[i]!.candidate.baseUrl))queue.splice(i,1);for(const [probe,e] of inflight)if(!eligible(e.candidate.baseUrl))probe.abort();add([...doc.document.candidates.map(v=>this.entry(v,'listed')),...derived.map(v=>this.entry(v,'derived'))]);}).catch(error=>{if(finished||signal.aborted)return;const retry=(error as {retryAfterSeconds?:unknown})?.retryAfterSeconds;if(typeof retry==='number'&&Number.isFinite(retry)&&retry>0)this.freshNotBefore=Math.max(this.freshNotBefore,Date.now()+Math.min(86400,retry)*1000);}).finally(()=>{controllers.delete(c);freshDone=true;pump();});};
+   const fresh=()=>{if(finished||freshStarted||!this.options.fresh||Date.now()<this.freshNotBefore)return;freshStarted=true;this.freshNotBefore=Date.now()+300000;const c=new AbortController();controllers.add(c);void this.options.fresh(c.signal).then(result=>{if(finished||signal.aborted)return;if(Array.isArray(result)){const refreshed:string[]=[];for(const raw of result){if(refreshed.length>=8)break;try{const origin=routeOrigin(raw);if(!refreshed.includes(origin))refreshed.push(origin);}catch{}}if(refreshed.length){this.rememberPairedList(refreshed);for(const origin of refreshed)independent.add(origin);const derived=this.derived([this.memory.current,this.memory.previous],refreshed);for(const d of derived)derivedAllowed.add(d.baseUrl);add([...refreshed.map(baseUrl=>this.entry({baseUrl,class:'lan',insecure:baseUrl.startsWith('http:'),quality:'probe_required',generation:'1'},'listed')),...derived.map(v=>this.entry(v,'derived'))]);}return;}const doc=result as VerifiedRoutes;this.install(doc);freshAllowed=new Set(doc.document.candidates.map(v=>v.baseUrl));const derived=this.derived([doc],this.memory.paired);derivedAllowed=new Set(derived.map(v=>v.baseUrl));for(let i=queue.length-1;i>=0;i--)if(!eligible(queue[i]!.candidate.baseUrl))queue.splice(i,1);for(const [probe,e] of inflight)if(!eligible(e.candidate.baseUrl))probe.abort();add([...doc.document.candidates.map(v=>this.entry(v,'listed')),...derived.map(v=>this.entry(v,'derived'))]);}).catch(error=>{if(finished||signal.aborted)return;const retry=(error as {retryAfterSeconds?:unknown})?.retryAfterSeconds;if(typeof retry==='number'&&Number.isFinite(retry)&&retry>0)this.freshNotBefore=Math.max(this.freshNotBefore,Date.now()+Math.min(86400,retry)*1000);}).finally(()=>{controllers.delete(c);freshDone=true;pump();});};
    const won=(e:RaceEntry)=>{
     // Never an insecure route over a working secure one: hold it while any secure attempt is pending.
     if(e.secure||!securePending()){finish(e.candidate.baseUrl);return;}

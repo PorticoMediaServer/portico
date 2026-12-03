@@ -68,7 +68,22 @@ private final class BonjourSearch: NSObject, NetServiceBrowserDelegate, NetServi
                   let expires = field("expires", 32), let date = networkDate(expires), date > Date(), date.timeIntervalSinceNow <= 605 else { return }
             rows.append(["code": code, "requestId": request, "issuer": origin, "publicKey": key, "name": field("name", 96) ?? sender.name, "expiresAt": date.timeIntervalSince1970 * 1000]); return
         }
-        guard let id = field("id"), let fp = field("fp", 43), let port = field("port", 5).flatMap(Int.init), let path = field("path", 8), port == sender.port, port > 0, port < 65536 else { return }
+        guard let id = field("id"), let fp = field("fp", 43) else { return }
+        let port: Int
+        if txt["port"] != nil {
+            guard let parsed = field("port", 5).flatMap(Int.init), parsed == sender.port else { return }
+            port = parsed
+        } else {
+            port = sender.port
+        }
+        let path: String
+        if txt["path"] != nil {
+            guard let parsed = field("path", 8) else { return }
+            path = parsed
+        } else {
+            path = "/"
+        }
+        guard port > 0, port < 65536 else { return }
         for data in sender.addresses ?? [] {
             guard rows.count < 64 else { break }
             let address: String? = data.withUnsafeBytes { bytes in

@@ -19,7 +19,7 @@ test.after(()=>setInstallationIdentity(undefined));
 function fixture(selectedStore?:AppSessionStore,inspectOverride?:(address:string)=>Promise<typeof pin>){
   let raw:AppSessionRecord|undefined,live=true,kind='portico',challenge=false,foreign=false,remembers=0,disposed=0;
   let held:Promise<void>|undefined,entered!:()=>void,release!:()=>void,holdAt='';
-  const calls:string[]=[],inspected:string[]=[],retired:string[]=[],listeners=new Set<()=>void>();
+  const calls:string[]=[],inspected:string[]=[],connectedPaired:string[][]=[],retired:string[]=[],listeners=new Set<()=>void>();
   const store=selectedStore??new AppSessionStore({read:async()=>raw,change:async(update,beforeCommit)=>{const next=update(raw);beforeCommit?.();raw=next;}});
   const session=(family='new-server-family'):LocalSession=>({accessToken:'private-access-'+family,refreshToken:'private-refresh-'+family,sessionFamilyId:family,tokenGeneration:'1',installationId:'i'.repeat(43),deviceId:'actual-device',expiresAt:'2099-01-01T00:00:00Z',authorizationHorizon:'2099-02-01T00:00:00Z',viewer:{authority:'local',serverId,accountId:'server-member',profileId:'main',role:'account'}});
   const snapshot=()=>({authority:'local',serverId,canManage:false,twoStepSetupRequired:false,capabilities:{manageAccount:false,managePeople:false,manageServer:false,manageSignIn:false},
@@ -38,10 +38,10 @@ function fixture(selectedStore?:AppSessionStore,inspectOverride?:(address:string
    if(path==='/v1/auth/portico/challenge')return {challenge:'c'.repeat(43),serverId,expiresAt:'2099-01-01T00:00:00Z'};
    if(path==='/v1/auth/portico/exchange'){await pause('sign-in');return challenge?{challenge:{token:'private-challenge',expiresAt:'2099-01-01T00:00:00Z'}}:{...snapshot(),session:session()};}
    if(path==='/v1/auth/two-factor'){await pause('factor');return {...snapshot(),session:session()};}throw new Error('Unexpected request '+path);}) as HttpLocalApi['request'];
-  const entry=new BrowserAccountEntry({store,actions:{} as never,environment:()=>({storage:store.connectionStorage(serverId)}),restore:async()=>{throw new Error('Never-saved Server must not restore.');},inspect:(async(address:string)=>{calls.push('prove-key');inspected.push(address);if(inspectOverride)return inspectOverride(address);assert.equal(address,origin);return pin;}) as never,connect:(async()=>{calls.push('connect');await pause('connect');return {api,connection};}) as never,
+  const entry=new BrowserAccountEntry({store,actions:{} as never,environment:()=>({storage:store.connectionStorage(serverId)}),restore:async()=>{throw new Error('Never-saved Server must not restore.');},inspect:(async(address:string)=>{calls.push('prove-key');inspected.push(address);if(inspectOverride)return inspectOverride(address);assert.equal(address,origin);return pin;}) as never,connect:(async(_address:string,_pin:unknown,_env:unknown,_signal:unknown,options?:{paired?:readonly string[]})=>{calls.push('connect');if(options?.paired)connectedPaired.push([...options.paired]);await pause('connect');return {api,connection};}) as never,
     remember:async(...args)=>{remembers++;await rememberNativeSession(...args);},retire:async(_api,value)=>{retired.push(value.sessionFamilyId);},
   });
-  return {entry,store,account,calls,inspected,retired,result,session,hosted,connection,remembers:()=>remembers,disposed:()=>disposed,
+  return {entry,store,account,calls,inspected,connectedPaired,retired,result,session,hosted,connection,remembers:()=>remembers,disposed:()=>disposed,
     local:()=>{kind='local';},foreign:()=>{foreign=true;},challenge:()=>{challenge=true;},replace:()=>{live=false;for(const changed of listeners)changed();},
     hold:(where:string)=>{holdAt=where;held=new Promise(resolve=>{release=resolve;});return new Promise<void>(resolve=>{entered=resolve;});},release:()=>{held=undefined;release();},
     successor:async()=>{await store.connectionStorage(serverId,{signIn:'portico',hostedAccount:hosted,expectedRevision:(await store.read()).revision}).change(()=>({version:'1',selectionId:'s'.repeat(32),pin,logicalOrigin:origin,routes:{paired:[origin]},hosted,session:session('successor-family')}));},
@@ -69,6 +69,7 @@ test('multi-address failover probes fallback addresses when primary address is u
   f.challenge();
   assert.equal(await f.entry.openHostedServer(multi,f.account),true);
   assert.deepEqual(f.inspected,[lan,wan]);
+  assert.deepEqual(f.connectedPaired,[[lan,wan]],'all listed server addresses are passed to connect for multi-network failover');
   assert.equal(f.entry.getSnapshot().phase,'challenge');
   f.entry.dispose();
 

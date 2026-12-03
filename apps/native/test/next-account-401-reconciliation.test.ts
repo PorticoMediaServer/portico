@@ -257,7 +257,7 @@ async function serverCommand(f: F, pin = {serverId: 'server', publicKey: 'listed
     '../../../../packages/client-core/src/portico-servers': {challengeNotProven: 'This server could not prove it is the server you chose. Nothing was sent to it.'},
     '../../../../packages/client-core/src/portico-server-sign-in': await import('../../../packages/client-core/src/portico-server-sign-in'),
     '../../../../packages/client-core/src/server-messages': await import('../../../packages/client-core/src/server-messages'),
-    '../../../../packages/client-core/src/server-connections': {inspectDirectServer: async () => pin, connectPairedServer: async () => ({api, connection: routes})},
+    '../../../../packages/client-core/src/server-connections': {...(await import('../../../packages/client-core/src/server-connections')), inspectDirectServer: async () => pin, connectPairedServer: async () => ({api, connection: routes})},
     './accounts': {nativeAccounts: {}}, './account-work': accountWork, './abort-signals': abortSignals, './account-authority': {hostedUrl},
     './server-connections': await import('../src-next/platform/server-connections'),
     './server-display': {rememberNativeServerDisplay: async () => ({id: 'server', name: 'Server', signIn: 'portico'})},

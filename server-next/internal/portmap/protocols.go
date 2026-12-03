@@ -187,14 +187,19 @@ func upnpControl(ctx context.Context, r Router, wanted string) (string, string, 
 		return "", "", err
 	}
 	defer conn.Close()
-	target := wanted
-	if target == "" {
-		target = "urn:schemas-upnp-org:device:InternetGatewayDevice:1"
+	targets := []string{wanted}
+	if wanted == "" {
+		targets = []string{
+			"urn:schemas-upnp-org:device:InternetGatewayDevice:1",
+			"urn:schemas-upnp-org:device:InternetGatewayDevice:2",
+		}
 	}
 	ssdpHost := netip.AddrPortFrom(r.SSDP.Addr().WithZone(""), r.SSDP.Port())
-	search := "M-SEARCH * HTTP/1.1\r\nHOST: " + ssdpHost.String() + "\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: " + target + "\r\n\r\n"
-	if _, err := conn.WriteToUDPAddrPort([]byte(search), r.SSDP); err != nil {
-		return "", "", errUnsupported
+	for _, target := range targets {
+		search := "M-SEARCH * HTTP/1.1\r\nHOST: " + ssdpHost.String() + "\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: " + target + "\r\n\r\n"
+		if _, err := conn.WriteToUDPAddrPort([]byte(search), r.SSDP); err != nil {
+			return "", "", errUnsupported
+		}
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	if d, has := ctx.Deadline(); has && d.Before(deadline) {
@@ -220,7 +225,9 @@ func upnpControl(ctx context.Context, r Router, wanted string) (string, string, 
 		if err != nil || !routerURL(u, r.Gateway) {
 			continue
 		}
-		return upnpService(ctx, u, r, wanted)
+		if control, service, err := upnpService(ctx, u, r, wanted); err == nil {
+			return control, service, nil
+		}
 	}
 }
 

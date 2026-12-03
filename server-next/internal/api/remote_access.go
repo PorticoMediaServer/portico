@@ -234,6 +234,9 @@ type remoteState struct {
 	portico        string
 	porticoReady   bool
 	porticoProblem string
+	// porticoCertSeen records that a Portico certificate has been issued for the current link,
+	// so expiration or temporary absence never silently downgrades Enhanced to Standard/HTTP.
+	porticoCertSeen bool
 	// ownCertificateUsable says the certificate files the owner named for their own address
 	// are loaded and valid for it. Until the server serves them (internal/tlsport), it is nil
 	// and they count as not usable. A reverse proxy at the own address (no files) needs none.
@@ -375,23 +378,29 @@ func (st *remoteState) security(v RemoteAccessSettings, allowed []string, finish
 // that arrives must not shut the household out of a server that cannot tell who is at home.
 func (st *remoteState) securityAt(v RemoteAccessSettings, allowed []string, finished, ready, homeKnown bool) RemoteSecurity {
 	st.mu.RLock()
-	pending, problem := st.portico != "" && !st.porticoReady, st.porticoProblem
+	porticoReady := st.porticoReady
+	porticoPending, problem := st.portico != "" && !porticoReady, st.porticoProblem
+	porticoCertSeen := st.porticoCertSeen
 	// A Portico zone is an address Enhanced answers at: every name the server publishes in it.
 	hasZone := st.zone != ""
-	if v.OwnAddress.Enabled && v.OwnAddress.CertificateFile != "" && (st.ownCertificateUsable == nil || !st.ownCertificateUsable()) {
-		// Enhanced waits on a usable certificate of either kind: the Portico one or the owner's.
-		pending = true
-	}
+	ownPending := v.OwnAddress.Enabled && v.OwnAddress.CertificateFile != "" && (st.ownCertificateUsable == nil || !st.ownCertificateUsable())
 	st.mu.RUnlock()
+	pending := porticoPending || ownPending
+	porticoRenewalNeeded := porticoCertSeen && !hasZone && !porticoReady
 	out := RemoteSecurity{Chosen: v.RemoteSecurity, Active: "standard"}
 	switch {
 	case v.RemoteSecurity != "enhanced":
 	case !finished:
 		out.Waiting = "setup_not_finished"
-	case len(allowed) == 0 && !hasZone && !v.EnhancedWithoutAddress:
+	case len(allowed) == 0 && !hasZone && !v.EnhancedWithoutAddress && !porticoRenewalNeeded:
 		out.Waiting = "no_approved_address"
 	case !homeKnown && !v.EnhancedWithoutHome:
 		out.Waiting = "no_home_networks"
+	case porticoRenewalNeeded && !ready:
+		// A previously issued Portico certificate expired or is temporarily missing: never
+		// silently downgrade Enhanced to Standard and expose plain HTTP from outside.
+		out.Active = "enhanced"
+		out.Waiting, out.Problem = "certificate_renewal_needed", problem
 	case pending && !ready:
 		out.Waiting, out.Problem = "certificate_not_ready", problem
 	default:
@@ -411,6 +420,9 @@ func (s *Server) SetPorticoAddress(address string, certificateReady bool, proble
 	before := s.access.security(v, allowed, finished, false).Active
 	s.access.mu.Lock()
 	s.access.portico, s.access.porticoReady, s.access.porticoProblem = address, certificateReady, problem
+	if certificateReady && address != "" {
+		s.access.porticoCertSeen = true
+	}
 	s.access.mu.Unlock()
 	s.access.set(v, finished)
 	v, allowed = s.access.current()
@@ -441,6 +453,8 @@ type RemoteSecurity struct {
 var waitingMessages = map[string]string{
 	"certificate_not_ready": "Enhanced Security requires an SSL certificate, which may take a few minutes to be issued to your server. " +
 		"This feature will be enabled automatically once that certificate is available.",
+	"certificate_renewal_needed": "Your Portico SSL certificate has expired or is temporarily unavailable and needs renewal. " +
+		"Enhanced Security remains active and insecure external connections are still refused until the certificate renews.",
 	"setup_not_finished": "Enhanced Security turns on when setup is finished. Until then this server works as Standard.",
 	"no_home_networks": "This server knows no home networks, so Enhanced Security would treat everyone as outside, the people at home included. " +
 		"Set your home networks first, or turn Enhanced on yourself. Until then this server works as Standard.",
@@ -610,6 +624,11 @@ func (s *Server) warnings(v RemoteAccessSettings, sec RemoteSecurity, n auth.Net
 	for _, c := range codes {
 		out = append(out, Warning{Code: c, Message: warningMessages[c]})
 	}
+	if v.RemoteAccess == "on" {
+		if natCode, natProblem := ipv4NATIssue(s.ports.Status(), s.public.Answer().Address); natCode != "" {
+			out = append(out, Warning{Code: natCode, Message: natProblem})
+		}
+	}
 	return out
 }
 
@@ -664,13 +683,20 @@ func (s *Server) remoteAccessRoutes() {
 func (s *Server) remoteStatus(r *http.Request) RemoteAccessStatus {
 	v, allowed := s.access.current()
 	sec := s.access.security(v, allowed, s.setupFinished(), false)
+	router := s.ports.Status()
+	publicAnswer := s.public.Answer()
+	if v.RemoteAccess == "on" {
+		if natCode, natProblem := ipv4NATIssue(router, publicAnswer.Address); natCode != "" {
+			router.State, router.Problem = "failed", natProblem
+		}
+	}
 	router6 := s.ports6.Status()
 	if v.RemoteAccess == "on" && v.IPv6 && s.ipv6ListenerMissing() {
 		router6.State, router6.Problem = "failed", ipv6ListenerNote
 	}
 	return RemoteAccessStatus{Outside: s.outsideFact(r.Context()), ThisDevice: ThisDevice{AtHome: s.fromHome(r), Address: s.remoteHost(r)},
 		Refused: s.access.refusedList(), RemoteSecurity: sec, Warnings: s.warnings(v, sec, s.networks()),
-		Certificate: OwnCertificateStatus(s.certs.Status()), Router: PortMappingStatus(s.ports.Status()), PublicAddress: PublicAddressAnswer(s.public.Answer()),
+		Certificate: OwnCertificateStatus(s.certs.Status()), Router: PortMappingStatus(router), PublicAddress: PublicAddressAnswer(publicAnswer),
 		RouterIPv6:   PortMappingStatus(router6),
 		IdentityCode: s.identity.code(), Addresses: s.PublishedAddresses(), ManagedCertificate: s.managedCertificate(), Listener: s.listenerFacts()}
 }
@@ -930,7 +956,7 @@ func (s *Server) outsideRefusal(r *http.Request) *Error {
 		if _, ok := hostPort(c.Address, 80); ok && slices.Contains(c.Fixes, "standard") {
 			s.access.noteRefused(c.Address, "http", []string{"certificate", "standard"}, s.now())
 		}
-		return refusal(http.StatusForbidden, "secure_connection_required",
+		return refusal(http.StatusUpgradeRequired, "secure_connection_required",
 			"This server takes connections from outside its home network only over a secure connection (https).", false)
 	}
 	// Only an address that reads as a host and port is kept: a made-up Host header is not.

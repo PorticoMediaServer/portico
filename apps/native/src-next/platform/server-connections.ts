@@ -32,6 +32,7 @@ import {
 } from '../../../../packages/client-core/src/route-connection.ts';
 import {
   forgetNativeSession,
+  prepareHostedSource,
   restoreNativeSession,
   type ConnectionEnvironment,
   type HostedConnectionSource,
@@ -329,7 +330,15 @@ export function onNetworkChange(listener: (online: boolean | undefined) => void)
   };
 }
 export function nativeHostedSource(origin: string, credentials: CredentialSessionService | (() => CredentialSessionService), accountId: string, expected?: CredentialAccessExpectation): HostedConnectionSource {
-  return createNativeHostedSource(origin, nativeNetworkFetch, credentials, accountId, expected);
+  let cached: CredentialSessionService | undefined;
+  const resolveOwner = () => (cached ??= typeof credentials === 'function' ? credentials() : credentials);
+  return prepareHostedSource(
+    createNativeHostedSource(origin, nativeNetworkFetch, resolveOwner, accountId, expected),
+    async () => {
+      const owner = resolveOwner();
+      if (!owner.getSnapshot().session) await owner.synchronize();
+    },
+  );
 }
 
 export async function restoreNativeConnection(
