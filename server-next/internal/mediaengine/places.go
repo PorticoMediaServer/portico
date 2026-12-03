@@ -178,6 +178,9 @@ func (e *Engine) setConversion(folder, ffmpeg string) error {
 			return fmt.Errorf("%s cannot be used, so the one in use stays: %w", ffmpeg, err)
 		}
 		if tools.converter {
+			if tools.problem != "" {
+				e.log.Warn("ffmpeg is missing required components; some conversions, HDR tone mapping, or subtitle burn-in may fail", "ffmpeg", tools.ffmpeg, "missing", tools.problem)
+			}
 			decoder.ConfigureToolchain(facts)
 			e.tryGraphics(tools, tools.ffmpeg, facts)
 		}
@@ -361,6 +364,9 @@ func (e *Engine) answer(ctx context.Context, ffmpeg, ffprobe string) (*toolset, 
 		return t, facts, err
 	}
 	t.converter, t.fragmented = true, facts.Muxers["mp4"] && facts.Muxers["hls"]
+	if missing := facts.MissingRequired(); len(missing) > 0 {
+		t.problem = strings.Join(missing, ", ")
+	}
 	t.ffmpeg, t.hardware = path, &decoder.HardwareDetector{}
 	if libraries, err := decoder.ResolveLibraries(path, ffprobe, nil); err == nil {
 		t.hardware.Libraries = libraries
@@ -389,7 +395,7 @@ func (e *Engine) ask(ffmpeg string) *toolset {
 		// made the server's.
 		e.switching.Lock()
 		defer e.switching.Unlock()
-		t.converter, t.fragmented, t.ffmpeg, t.hardware = answered.converter, answered.fragmented, answered.ffmpeg, answered.hardware
+		t.converter, t.fragmented, t.ffmpeg, t.hardware, t.problem = answered.converter, answered.fragmented, answered.ffmpeg, answered.hardware, answered.problem
 		if e.tools() != t {
 			return
 		}
@@ -397,6 +403,9 @@ func (e *Engine) ask(ffmpeg string) *toolset {
 			t.hardware = &decoder.HardwareDetector{}
 			e.testHardware(t, false)
 			return
+		}
+		if t.problem != "" {
+			e.log.Warn("ffmpeg is missing required components; some conversions, HDR tone mapping, or subtitle burn-in may fail", "ffmpeg", t.ffmpeg, "missing", t.problem)
 		}
 		decoder.ConfigureToolchain(facts)
 		e.tryGraphics(t, t.ffmpeg, facts)

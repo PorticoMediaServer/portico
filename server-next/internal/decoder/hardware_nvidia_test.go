@@ -14,20 +14,42 @@ import (
 const controlledNVIDIAInventory = "GPU-11111111-2222-3333-4444-555555555555, 00000000:01:00.0, 2, Controlled NVIDIA adapter, 570.12.3\n"
 
 func TestNVIDIAInventoryKeepsUUIDIdentityAcrossIndexChanges(t *testing.T) {
-	first := parseNVIDIADiscovery(controlledNVIDIAInventory)
-	second := parseNVIDIADiscovery(strings.Replace(controlledNVIDIAInventory, ", 2,", ", 4,", 1))
+	first := parseNVIDIADiscoveryWithVisible(controlledNVIDIAInventory, "", false)
+	second := parseNVIDIADiscoveryWithVisible(strings.Replace(controlledNVIDIAInventory, ", 2,", ", 4,", 1), "", false)
 	if len(first) != 1 || len(second) != 1 || first[0].ID != second[0].ID || first[0].DriverDeviceIndex != "2" || second[0].DriverDeviceIndex != "4" || first[0].PCIAddress != "0:01:00.0" ||
 		first[0].DriverVersion != "570.12.3" {
 		t.Fatal("observed UUID did not bind the index", first, second)
 	}
-	if len(first[0].Backends) != 0 || first[0].Path != "" {
-		t.Fatal("NVML index incorrectly became a selected CUDA ordinal", first)
+	if len(first[0].Backends) != 1 || first[0].Backends[0] != BackendNVENC || first[0].Path != "2" || second[0].Path != "4" {
+		t.Fatal("NVML discovery did not populate stable CUDA selector and NVENC backend", first, second)
 	}
 	raw, err := json.Marshal(first[0])
 	if err != nil || strings.Contains(string(raw), "GPU-111") || strings.Contains(string(raw), "available") || strings.Contains(string(raw), "sessionLimit") ||
 		strings.Contains(string(raw), "backends") ||
 		strings.Contains(string(raw), "pciAddress") {
 		t.Fatal("reporter invented codec/session facts or leaked private selector details", string(raw), err)
+	}
+}
+
+func TestNVIDIAInventoryRespectsCUDAVisibleDevices(t *testing.T) {
+	dual := "GPU-11111111-2222-3333-4444-555555555555, 00000000:01:00.0, 0, RTX 4070, 570.12.3\n" +
+		"GPU-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee, 00000000:02:00.0, 1, RTX 4090, 570.12.3\n"
+
+	reordered := parseNVIDIADiscoveryWithVisible(dual, "1,0", true)
+	if len(reordered) != 2 || reordered[0].Path != "1" || reordered[1].Path != "0" ||
+		len(reordered[0].Backends) != 1 || len(reordered[1].Backends) != 1 {
+		t.Fatalf("reordered CUDA_VISIBLE_DEVICES: %+v", reordered)
+	}
+
+	byUUID := parseNVIDIADiscoveryWithVisible(dual, "GPU-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", true)
+	if len(byUUID) != 2 || byUUID[0].Path != "" || len(byUUID[0].Backends) != 0 ||
+		byUUID[1].Path != "0" || len(byUUID[1].Backends) != 1 || byUUID[1].Backends[0] != BackendNVENC {
+		t.Fatalf("UUID CUDA_VISIBLE_DEVICES: %+v", byUUID)
+	}
+
+	hidden := parseNVIDIADiscoveryWithVisible(dual, "none", true)
+	if len(hidden) != 2 || hidden[0].Path != "" || len(hidden[0].Backends) != 0 || hidden[1].Path != "" || len(hidden[1].Backends) != 0 {
+		t.Fatalf("hidden CUDA_VISIBLE_DEVICES: %+v", hidden)
 	}
 }
 

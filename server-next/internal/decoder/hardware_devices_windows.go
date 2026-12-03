@@ -72,8 +72,11 @@ func discoverWindowsAdapters(ctx context.Context) []HardwareDevice {
 			continue
 		}
 		adapter, ok := readWindowsAdapter(ctx, class, name)
-		if !ok || seen[adapter.ID] {
+		if !ok {
 			continue
+		}
+		if seen[adapter.ID] {
+			adapter.ID = adapter.ID + "-" + name
 		}
 		seen[adapter.ID] = true
 		out = append(out, adapter)
@@ -99,12 +102,13 @@ func readWindowsAdapter(ctx context.Context, class registry.Key, name string) (H
 	device := HardwareDevice{
 		// The hardware id names this adapter on this machine and does not move
 		// between boots, unlike the class key's number.
-		ID:            hardwareID,
-		Name:          description,
-		Vendor:        vendor,
-		Driver:        registryString(key, "ProviderName"),
-		DriverVersion: registryString(key, "DriverVersion"),
-		Backends:      append([]HardwareBackend(nil), windowsVendorBackends[vendor]...),
+		ID:                hardwareID,
+		Name:              description,
+		Vendor:            vendor,
+		Driver:            registryString(key, "ProviderName"),
+		DriverVersion:     registryString(key, "DriverVersion"),
+		DriverDeviceIndex: name,
+		Backends:          append([]HardwareBackend(nil), windowsVendorBackends[vendor]...),
 	}
 	return device, true
 }

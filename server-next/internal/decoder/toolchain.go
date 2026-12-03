@@ -82,9 +82,19 @@ func (f *ToolchainFacts) macSoftwareDolbyVision() bool {
 	return runtime.GOOS == "darwin" && f != nil && f.Filters["tonemapx"]
 }
 
+// Stable VulkanReason codes when FFmpeg itself lacks the filter or hwaccel
+// needed to even try Vulkan tone mapping or Dolby Vision profile 5 reshaping.
+const (
+	VulkanReasonMissingLibplacebo = "libplacebo_missing"
+	VulkanReasonMissingHWAccel    = "vulkan_hwaccel_missing"
+)
+
 // dolbyVisionNoVulkan is the owner's one line for a server whose FFmpeg has the filter but
 // found no graphics device to run it on.
 func dolbyVisionNoVulkan(reason string) string {
+	if reason == VulkanReasonMissingHWAccel {
+		return "Dolby Vision films without a compatible base layer (profile 5) cannot be converted on this server: this FFmpeg build does not include Vulkan hardware acceleration support. They still play on a device that plays Dolby Vision itself."
+	}
 	text := "Dolby Vision films without a compatible base layer (profile 5) cannot be converted on this server: FFmpeg found no working Vulkan graphics device"
 	if reason != "" {
 		text += " (" + reason + ")"
@@ -283,6 +293,12 @@ func probeToolchainInventory(ctx context.Context, ffmpeg string, runner toolchai
 	}
 	out.DolbyVisionProfile7To81 = out.BitstreamFilters["dovi_profile"] && has("bsf=dovi_profile", doviProfileMode)
 	out.HDR10PlusLibX265Encode = out.Encoders["libx265"] && has("encoder=libx265", hdr10PlusOption)
+	switch {
+	case !out.Filters["libplacebo"]:
+		out.VulkanReason = VulkanReasonMissingLibplacebo
+	case !out.HWAccels["vulkan"]:
+		out.VulkanReason = VulkanReasonMissingHWAccel
+	}
 	if err := ctx.Err(); err != nil {
 		return ToolchainFacts{}, err
 	}
@@ -346,7 +362,12 @@ func tryGraphicsFilters(ctx context.Context, ffmpeg string, out ToolchainFacts, 
 		return false, reason
 	}
 	out.graphicsTried = true
-	if out.Filters["libplacebo"] && out.HWAccels["vulkan"] {
+	switch {
+	case !out.Filters["libplacebo"]:
+		out.VulkanAvailable, out.VulkanReason = false, VulkanReasonMissingLibplacebo
+	case !out.HWAccels["vulkan"]:
+		out.VulkanAvailable, out.VulkanReason = false, VulkanReasonMissingHWAccel
+	default:
 		out.VulkanAvailable, out.VulkanReason = probeDevice(
 			"vulkan=tone",
 			"format=yuv420p,hwupload,libplacebo=tonemapping=bt.2390:colorspace=bt709:color_primaries=bt709:color_trc=bt709:format=yuv420p,hwdownload,format=yuv420p",

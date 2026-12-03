@@ -8,10 +8,43 @@ uid=$(id -u "$owner")
 home=$(dscl . -read "/Users/$owner" NFSHomeDirectory | sed 's/^NFSHomeDirectory: //')
 case "$home" in /*) ;; *) echo 'Cannot determine the signed-in user home' >&2; exit 1;; esac
 agents="$home/Library/LaunchAgents"
-mkdir -p "$agents"
-chown "$owner" "$agents"
+logs="$home/Library/Logs/Portico"
+install -d -o "$owner" -m 755 "$agents"
+install -d -o "$owner" -m 700 "$logs"
 plist="$agents/tv.getportico.server.service.plist"
-install -o "$owner" -m 644 '/Applications/Portico Media Server.app/Contents/Resources/launchd/tv.getportico.server.service.plist' "$plist"
+template='/Applications/Portico Media Server.app/Contents/Resources/launchd/tv.getportico.server.service.plist'
+awk -v home="$home" '
+{
+  while ((idx = index($0, "__PORTICO_HOME__")) > 0) {
+    $0 = substr($0, 1, idx - 1) home substr($0, idx + 16)
+  }
+  print
+}' "$template" > "$plist.tmp"
+chown "$owner" "$plist.tmp"
+chmod 644 "$plist.tmp"
+mv "$plist.tmp" "$plist"
 plutil -lint "$plist"
-launchctl enable "gui/$uid/tv.getportico.server.service"
-launchctl bootstrap "gui/$uid" "$plist"
+service="gui/$uid/tv.getportico.server.service"
+# Wait briefly if preinstall's bootout is still finishing, then retry bootstrap
+# with bounded backoff to avoid transient launchd EIO (error 5) on upgrades.
+i=0
+while [ "$i" -lt 20 ] && launchctl print "$service" >/dev/null 2>&1; do
+ sleep 0.5
+ i=$((i + 1))
+done
+launchctl enable "$service"
+attempt=0
+while true; do
+ if launchctl bootstrap "gui/$uid" "$plist"; then
+  break
+ fi
+ if launchctl print "$service" >/dev/null 2>&1; then
+  break
+ fi
+ attempt=$((attempt + 1))
+ if [ "$attempt" -ge 10 ]; then
+  echo "launchctl bootstrap failed for $service after $attempt attempts" >&2
+  exit 1
+ fi
+ sleep 1
+done

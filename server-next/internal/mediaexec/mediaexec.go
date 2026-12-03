@@ -33,6 +33,7 @@ package mediaexec
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -225,13 +226,13 @@ func Argv(job Job) ([]string, error) {
 		}
 		if !posture.Sandboxed {
 			if posture.Setting == SettingRequired {
-				return nil, ErrSandboxRequired
+				return nil, fmt.Errorf("%w: %s", ErrSandboxRequired, sandboxUnavailableHint(posture))
 			}
 			if job.InputFD != 0 {
 				// A bare descriptor directory cannot be mounted without the
 				// sandbox; the disc folder stays unsupported rather than
 				// leaking a host path.
-				return nil, ErrSandboxRequired
+				return nil, fmt.Errorf("disc folder playback requires the bubblewrap (bwrap) decoder sandbox, which is unavailable (%s): %w", sandboxUnavailableHint(posture), ErrSandboxRequired)
 			}
 			inner = append([]string{exe}, job.Args...)
 		} else {

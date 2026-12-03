@@ -9,14 +9,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
+	"github.com/PorticoMediaServer/portico/server-next/internal/dialguard"
 	"github.com/PorticoMediaServer/portico/server-next/internal/settings"
 )
 
@@ -58,25 +62,83 @@ type Checker struct {
 	Settings *settings.Settings
 	Version  string
 	Client   *http.Client
+	Guard    *dialguard.Guard
 	Now      func() time.Time
 
 	mu    sync.Mutex
 	state State
 }
 
-// address is where to look, "" for Never.
-func (c *Checker) address() string {
+// ListensOn records Portico's own TCP listen port so custom update checks never call Portico itself.
+func (c *Checker) ListensOn(port int) {
+	if c != nil && c.Guard != nil {
+		c.Guard.ListensOn(port)
+	}
+}
+
+var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
+
+// NewSafeClient returns an HTTP client for update checks that enforces dial-time
+// SSRF protection: loopback, unspecified, link-local/metadata, multicast/broadcast,
+// private RFC1918/ULA/CGNAT addresses, and Portico's own port are all refused,
+// including across redirects.
+func NewSafeClient(guard *dialguard.Guard) *http.Client {
+	if guard == nil {
+		guard = &dialguard.Guard{}
+	}
+	transport := &http.Transport{
+		DialContext: (&net.Dialer{
+			Timeout:   10 * time.Second,
+			KeepAlive: 30 * time.Second,
+			Control: func(_, address string, _ syscall.RawConn) error {
+				return checkUpdateDial(guard, address)
+			},
+		}).DialContext,
+		ForceAttemptHTTP2: true,
+	}
+	return &http.Client{
+		Transport: transport,
+		Timeout:   30 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("too many redirects")
+			}
+			if req.URL.Scheme != "https" && req.URL.Scheme != "http" {
+				return errors.New("unsupported redirect scheme")
+			}
+			return nil
+		},
+	}
+}
+
+func checkUpdateDial(guard *dialguard.Guard, address string) error {
+	if err := guard.CheckDial(address); err != nil {
+		return err
+	}
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return err
+	}
+	ip := ap.Addr().Unmap()
+	if ip.IsPrivate() || cgnatPrefix.Contains(ip) {
+		return &dialguard.RefusedError{What: "a private network address"}
+	}
+	return nil
+}
+
+// address is where to look, "" for Never, and whether it came from the test stand-in env var.
+func (c *Checker) address() (string, bool) {
 	g := settings.General.Get(c.Settings)
 	switch g.UpdateCheck {
 	case settings.UpdatesNever:
-		return ""
+		return "", false
 	case settings.UpdatesOwnAddress:
-		return g.UpdateAddress
+		return g.UpdateAddress, false
 	}
 	if origin := os.Getenv("PORTICO_UPDATES_ORIGIN"); origin != "" {
-		return origin // a stand-in, for testing a server without reaching the real one
+		return origin, true // a stand-in, for testing a server without reaching the real one
 	}
-	return DefaultAddress
+	return DefaultAddress, false
 }
 
 // State is what is known now.
@@ -90,11 +152,11 @@ func (c *Checker) State() State {
 
 // Check looks for the newest release now, unless checking is Never.
 func (c *Checker) Check(ctx context.Context) State {
-	address := c.address()
+	address, standIn := c.address()
 	if address == "" {
 		return c.State()
 	}
-	release, err := c.fetch(ctx, address)
+	release, err := c.fetch(ctx, address, standIn)
 	now := c.Now().UTC()
 	c.mu.Lock()
 	c.state.CheckedAt, c.state.Error = &now, ""
@@ -107,7 +169,7 @@ func (c *Checker) Check(ctx context.Context) State {
 	return c.State()
 }
 
-func (c *Checker) fetch(ctx context.Context, address string) (Release, error) {
+func (c *Checker) fetch(ctx context.Context, address string, standIn bool) (Release, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
@@ -118,10 +180,17 @@ func (c *Checker) fetch(ctx context.Context, address string) (Release, error) {
 	req.Header.Set("User-Agent", "Portico/"+c.Version)
 	client := c.Client
 	if client == nil {
-		client = http.DefaultClient
+		if standIn {
+			client = http.DefaultClient
+		} else {
+			client = NewSafeClient(c.Guard)
+		}
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		if errors.Is(err, dialguard.ErrForbidden) {
+			return Release{}, errors.New("the update address is not allowed")
+		}
 		return Release{}, errors.New("the update address could not be reached")
 	}
 	defer resp.Body.Close()
@@ -160,37 +229,117 @@ func (c *Checker) Run(ctx context.Context) {
 	}
 }
 
-// newer says release is a later version than current. A build that is not a release (a
-// development build) is never told a release is newer.
+type semver struct {
+	core [3]int
+	pre  []string
+}
+
+// newer says release is a later version than current using SemVer 2.0.0 ordering,
+// including prerelease identifiers (e.g. v0.1.0-alpha.1 < v0.1.0-alpha.2 < v0.1.0-beta.1 < v0.1.0).
+// A build that is not a release (a development build) is never told a release is newer.
 func newer(release, current string) bool {
 	r, ok1 := parse(release)
 	c, ok2 := parse(current)
 	if !ok1 || !ok2 {
 		return false
 	}
-	for i := range r {
-		if r[i] != c[i] {
-			return r[i] > c[i]
+	for i := range r.core {
+		if r.core[i] != c.core[i] {
+			return r.core[i] > c.core[i]
 		}
 	}
-	return false
+	if len(r.pre) == 0 && len(c.pre) == 0 {
+		return false
+	}
+	if len(r.pre) == 0 {
+		return true
+	}
+	if len(c.pre) == 0 {
+		return false
+	}
+	limit := min(len(r.pre), len(c.pre))
+	for i := range limit {
+		if r.pre[i] == c.pre[i] {
+			continue
+		}
+		return comparePrereleaseIdent(r.pre[i], c.pre[i]) > 0
+	}
+	return len(r.pre) > len(c.pre)
 }
 
-func parse(version string) ([3]int, bool) {
-	var out [3]int
-	version, _, _ = strings.Cut(strings.TrimPrefix(version, "v"), "-")
-	parts := strings.Split(version, ".")
+func isASCIIUint(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func comparePrereleaseIdent(a, b string) int {
+	aNum, bNum := isASCIIUint(a), isASCIIUint(b)
+	switch {
+	case aNum && bNum:
+		// Compare arbitrary-length unsigned integers without overflow.
+		aTrim := strings.TrimLeft(a, "0")
+		bTrim := strings.TrimLeft(b, "0")
+		if len(aTrim) != len(bTrim) {
+			if len(aTrim) > len(bTrim) {
+				return 1
+			}
+			return -1
+		}
+		return strings.Compare(aTrim, bTrim)
+	case aNum && !bNum:
+		return -1
+	case !aNum && bNum:
+		return 1
+	default:
+		return strings.Compare(a, b)
+	}
+}
+
+func parse(version string) (semver, bool) {
+	var out semver
+	version = strings.TrimPrefix(strings.TrimSpace(version), "v")
+	// Build metadata (+...) does not affect version precedence.
+	version, _, _ = strings.Cut(version, "+")
+	coreStr, preStr, hasPre := strings.Cut(version, "-")
+	parts := strings.Split(coreStr, ".")
 	if len(parts) != 3 {
 		return out, false
 	}
 	for i, p := range parts {
+		if !isASCIIUint(p) {
+			return out, false
+		}
 		n, err := strconv.Atoi(p)
 		if err != nil || n < 0 {
 			return out, false
 		}
-		out[i] = n
+		out.core[i] = n
+	}
+	if hasPre {
+		if preStr == "" {
+			return out, false
+		}
+		idents := strings.Split(preStr, ".")
+		for _, id := range idents {
+			if id == "" {
+				return out, false
+			}
+		}
+		out.pre = idents
 	}
 	return out, true
+}
+
+var fileExists = func(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // installKind says how this server was installed, for how to update it.
@@ -201,7 +350,7 @@ func installKind() string {
 	case runtime.GOOS == "darwin":
 		return "macos"
 	}
-	if _, err := os.Stat("/.dockerenv"); err == nil || os.Getenv("container") != "" {
+	if os.Getenv("PORTICO_CONTAINER") == "1" || os.Getenv("container") != "" || fileExists("/.dockerenv") || fileExists("/run/.containerenv") {
 		return "docker"
 	}
 	if os.Getenv("INVOCATION_ID") != "" {

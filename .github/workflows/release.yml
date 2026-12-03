@@ -146,6 +146,12 @@ jobs:
       - name: Allow the decoder sandbox on this VM
         run: |
           sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends bubblewrap
+          if command -v apparmor_parser >/dev/null 2>&1; then
+            apparmor_parser --preprocess -Q ../packaging/linux/apparmor-portico-media-server >/dev/null
+          fi
+          # Test binaries run from ephemeral /tmp paths rather than the packaged
+          # /usr/lib/portico-media-server/portico-server binary covered by the
+          # shipped AppArmor profile, so allow unprivileged userns on this runner.
           for setting in kernel.apparmor_restrict_unprivileged_userns=0 kernel.unprivileged_userns_clone=1; do
             key=${setting%%=*}
             if [ -e "/proc/sys/${key//.//}" ]; then sudo sysctl -w "$setting"; fi

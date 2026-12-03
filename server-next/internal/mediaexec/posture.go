@@ -171,8 +171,11 @@ func describe(p Posture) error {
 	text := "FFmpeg and ffprobe run without a sandbox because " + reason + ". Playback, Live TV, recording and prepared versions still work, with the baseline: " + strings.Join(p.Limits, "; ") + "."
 	switch {
 	case p.Setting == SettingOff:
+		if runtime.GOOS == "linux" {
+			text += " Disc folder playback (VIDEO_TS/BDMV folders) requires the bubblewrap sandbox and is unavailable while PORTICO_DECODER_SANDBOX=off."
+		}
 	case runtime.GOOS == "linux":
-		text += " To sandbox them, install bubblewrap (bwrap) and allow unprivileged user namespaces (in Docker, the container's seccomp and AppArmor profiles must permit them)."
+		text += " Disc folder playback (VIDEO_TS/BDMV folders) requires this sandbox. To enable it, install bubblewrap (bwrap) and allow unprivileged user namespaces (on Ubuntu 24.04+, ensure /etc/apparmor.d/portico-media-server is loaded with apparmor_parser -r; in Docker, the container's seccomp and AppArmor profiles must permit user namespaces)."
 	case runtime.GOOS == "windows":
 		text += " Windows has no decoder sandbox yet."
 	}
@@ -180,6 +183,20 @@ func describe(p Posture) error {
 		text += " The owner requires the sandbox (PORTICO_DECODER_SANDBOX=required), so media jobs are refused."
 	}
 	return described(text)
+}
+
+func sandboxUnavailableHint(p Posture) string {
+	reason := strings.TrimSpace(p.Reason)
+	if reason == "" {
+		reason = "sandbox is not active"
+	}
+	if p.Setting == SettingOff {
+		return reason + "; unset PORTICO_DECODER_SANDBOX=off to re-enable it"
+	}
+	if runtime.GOOS == "linux" {
+		return reason + "; install bubblewrap (bwrap) and allow unprivileged user namespaces (on Ubuntu 24.04+, load /etc/apparmor.d/portico-media-server)"
+	}
+	return reason
 }
 
 // SandboxSetting is the owner's PORTICO_DECODER_SANDBOX choice.

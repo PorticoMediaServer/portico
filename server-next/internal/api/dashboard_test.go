@@ -96,9 +96,7 @@ func TestOwnerDashboard(t *testing.T) {
 	}))
 	defer releases.Close()
 	s.updates.Version = "1.0.0"
-	if code := status(t, s, "PUT", "/v1/admin/settings/general", owner, json.RawMessage(`{"updateCheck":"address","updateAddress":"`+releases.URL+`"}`)); code != 200 {
-		t.Fatalf("setting the update address answered %d", code)
-	}
+	t.Setenv("PORTICO_UPDATES_ORIGIN", releases.URL)
 	call(t, s, "POST", "/v1/admin/updates/check", owner, nil, nil)
 	// A scheduled backup into a folder that is not there.
 	backupNow := func() {

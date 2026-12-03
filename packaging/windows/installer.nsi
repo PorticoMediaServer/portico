@@ -26,16 +26,30 @@ UninstPage uninstConfirm
 UninstPage instfiles
 
 ; Ends every running copy of the installed program, and waits until it has gone: Windows keeps
-; a running program's files. It ends the way a sign-out from Windows ends it. The program's path
-; comes from CIM: this installer is 32-bit, and a 32-bit PowerShell gets no Path from Get-Process
-; for a 64-bit program.
+; a running program's files. Requests a graceful shutdown first (WM_CLOSE via CloseMainWindow and
+; taskkill without /F) and waits up to 15 seconds so the server can flush SQLite and close cleanly,
+; before falling back to Stop-Process -Force. The program's path comes from CIM: this installer is
+; 32-bit, and a 32-bit PowerShell gets no Path from Get-Process for a 64-bit program.
 !macro StopPortico
-  nsExec::ExecToLog `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$ids = @(Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq '$INSTDIR\portico-server.exe' | ForEach-Object ProcessId); if (-not $$ids) { exit 0 }; Stop-Process -Id $$ids -Force -ErrorAction SilentlyContinue; foreach ($$i in 1..30) { if (-not (Get-Process -Id $$ids -ErrorAction SilentlyContinue)) { exit 0 }; Start-Sleep 1 }; exit 1"`
+  nsExec::ExecToLog `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$ids = @(Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq '$INSTDIR\portico-server.exe' | ForEach-Object ProcessId); if (-not $$ids) { exit 0 }; $$tk = Join-Path $$env:SystemRoot 'System32\taskkill.exe'; foreach ($$id in $$ids) { $$p = Get-Process -Id $$id -ErrorAction SilentlyContinue; if ($$p) { $$null = $$p.CloseMainWindow() }; & $$tk /PID $$id 2>$$null | Out-Null }; foreach ($$i in 1..15) { if (-not (Get-Process -Id $$ids -ErrorAction SilentlyContinue)) { exit 0 }; Start-Sleep 1 }; Stop-Process -Id $$ids -Force -ErrorAction SilentlyContinue; foreach ($$i in 1..15) { if (-not (Get-Process -Id $$ids -ErrorAction SilentlyContinue)) { exit 0 }; Start-Sleep 1 }; exit 1"`
+  Pop $2
+!macroend
+
+; Writes the Run entry into the interactive desktop user's hive (the owner of explorer.exe, who
+; also receives the launched server below) so UAC elevation with a different admin account does
+; not split startup registration (admin HKCU) from the running user (interactive explorer.exe).
+!macro RegisterInteractiveRun
+  nsExec::ExecToLog `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$val = [char]34 + '$INSTDIR\portico-server.exe' + [char]34; $$sid = $$null; $$exp = Get-CimInstance Win32_Process -Filter 'Name=''explorer.exe''' -ErrorAction SilentlyContinue | Select-Object -First 1; if ($$exp) { $$res = Invoke-CimMethod -InputObject $$exp -MethodName GetOwnerSid -ErrorAction SilentlyContinue; if ($$res -and $$res.ReturnValue -eq 0 -and $$res.Sid) { $$sid = $$res.Sid } }; $$path = if ($$sid -and (Test-Path ('Registry::HKEY_USERS\' + $$sid + '\Software\Microsoft\Windows\CurrentVersion'))) { 'Registry::HKEY_USERS\' + $$sid + '\${RUN_KEY}' } else { 'HKCU:\${RUN_KEY}' }; if (-not (Test-Path $$path)) { New-Item -Path $$path -Force | Out-Null }; Set-ItemProperty -Path $$path -Name '${PRODUCT_NAME}' -Value $$val -Type String"`
+  Pop $2
+!macroend
+
+!macro UnregisterInteractiveRun
+  nsExec::ExecToLog `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Remove-ItemProperty -Path 'HKCU:\${RUN_KEY}' -Name '${PRODUCT_NAME}' -ErrorAction SilentlyContinue; foreach ($$exp in @(Get-CimInstance Win32_Process -Filter 'Name=''explorer.exe''' -ErrorAction SilentlyContinue)) { $$res = Invoke-CimMethod -InputObject $$exp -MethodName GetOwnerSid -ErrorAction SilentlyContinue; if ($$res -and $$res.ReturnValue -eq 0 -and $$res.Sid) { Remove-ItemProperty -Path ('Registry::HKEY_USERS\' + $$res.Sid + '\${RUN_KEY}') -Name '${PRODUCT_NAME}' -ErrorAction SilentlyContinue } }"`
   Pop $2
 !macroend
 
 Section "Install"
-  SetShellVarContext current
+  SetShellVarContext all
   ; An install from before 18 Nov 2026 ran Portico as a Windows service: it is removed. Its data
   ; in %ProgramData%\Portico is left where it is.
   nsExec::ExecToLog 'sc.exe stop PorticoMediaServer'
@@ -48,6 +62,10 @@ Section "Install"
   SetErrorLevel 1
   Abort
 stopped:
+  ; Remove stale bundled web, media tools, and license trees before extracting the new release.
+  RMDir /r "$INSTDIR\web"
+  RMDir /r "$INSTDIR\third_party"
+  RMDir /r "$INSTDIR\licenses"
   SetOutPath "$INSTDIR"
   File /r "${STAGE_DIR}\*"
   WriteRegStr HKLM "Software\Portico Media Server" "InstallDir" "$INSTDIR"
@@ -66,27 +84,31 @@ stopped:
   SetErrorLevel 1
   Abort
 firewall_set:
-  ; Started at each sign-in, as the person signing in. Settings > Apps > Startup can turn it off.
-  WriteRegStr HKCU "${RUN_KEY}" "${PRODUCT_NAME}" '"$INSTDIR\portico-server.exe"'
+  ; Started at each sign-in, as the interactive desktop user (matching explorer.exe below).
+  ; Settings > Apps > Startup can turn it off.
+  !insertmacro RegisterInteractiveRun
   CreateDirectory "$SMPROGRAMS\Portico Media Server"
   WriteINIStr "$SMPROGRAMS\Portico Media Server\Portico Media Server.url" "InternetShortcut" "URL" "http://127.0.0.1:32500/"
   CreateShortcut "$SMPROGRAMS\Portico Media Server\Start Portico Media Server.lnk" "$INSTDIR\portico-server.exe"
   ; Started now as well, through Explorer: this installer runs with administrator rights, and
-  ; Explorer starts the program with the owner's ordinary ones, as a sign-in does.
+  ; Explorer starts the program with the signed-in owner's ordinary ones, as a sign-in does.
   Exec '"$WINDIR\explorer.exe" "$INSTDIR\portico-server.exe"'
 SectionEnd
 
 Section "Uninstall"
-  SetShellVarContext current
+  SetShellVarContext all
   !insertmacro StopPortico
   StrCmp $2 "0" stopped
   MessageBox MB_ICONSTOP "Portico could not stop. Installation files have been kept." /SD IDOK
   SetErrorLevel 1
   Abort
 stopped:
+  !insertmacro UnregisterInteractiveRun
   DeleteRegValue HKCU "${RUN_KEY}" "${PRODUCT_NAME}"
   nsExec::ExecToLog 'netsh.exe advfirewall firewall delete rule name="Portico Media Server"'
   Pop $2
+  RMDir /r "$SMPROGRAMS\Portico Media Server"
+  SetShellVarContext current
   RMDir /r "$SMPROGRAMS\Portico Media Server"
   DeleteRegKey HKLM "${UNINSTALL_KEY}"
   DeleteRegKey HKLM "Software\Portico Media Server"

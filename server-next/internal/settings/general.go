@@ -1,10 +1,15 @@
 package settings
 
 import (
+	"net/netip"
 	"net/url"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/PorticoMediaServer/portico/server-next/internal/dialguard"
 )
+
+var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
 
 // GeneralSettings is Settings › General.
 type GeneralSettings struct {
@@ -45,8 +50,27 @@ var General = Define("general", GeneralSettings{Name: "Portico", BackgroundSpeed
 	case UpdatesAutomatic, UpdatesNever:
 	case UpdatesOwnAddress:
 		u, err := url.Parse(strings.TrimSpace(g.UpdateAddress))
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.Opaque != "" {
 			return &Invalid{Field: "updateAddress", Message: "Give the address as http:// or https://."}
+		}
+		if u.User != nil {
+			return &Invalid{Field: "updateAddress", Message: "Leave the username and password out of the update address."}
+		}
+		if u.Fragment != "" {
+			return &Invalid{Field: "updateAddress", Message: "Leave out the part after #."}
+		}
+		host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+		if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+			return &Invalid{Field: "updateAddress", Message: "The update address cannot use a loopback address."}
+		}
+		if ip, err := netip.ParseAddr(host); err == nil {
+			ip = ip.Unmap()
+			if why := dialguard.Forbidden(ip); why != "" {
+				return &Invalid{Field: "updateAddress", Message: "The update address cannot use " + why + "."}
+			}
+			if ip.IsPrivate() || cgnatPrefix.Contains(ip) {
+				return &Invalid{Field: "updateAddress", Message: "The update address cannot use a private network address."}
+			}
 		}
 		g.UpdateAddress = u.String()
 	default:

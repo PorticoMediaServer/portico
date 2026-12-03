@@ -79,6 +79,34 @@ func runNVIDIADiscovery(ctx context.Context, path string) (string, error) {
 }
 
 func parseNVIDIADiscovery(raw string) []HardwareDevice {
+	visible, visibleSet := os.LookupEnv("CUDA_VISIBLE_DEVICES")
+	return parseNVIDIADiscoveryWithVisible(raw, visible, visibleSet)
+}
+
+func resolveCUDAOrdinal(indexStr, uuid, cudaVisible string, visibleSet bool) (string, bool) {
+	if !visibleSet {
+		return indexStr, true
+	}
+	trimmed := strings.TrimSpace(cudaVisible)
+	if strings.EqualFold(trimmed, "all") {
+		return indexStr, true
+	}
+	if trimmed == "" || strings.EqualFold(trimmed, "none") || strings.EqualFold(trimmed, "void") {
+		return "", false
+	}
+	for pos, part := range strings.Split(trimmed, ",") {
+		token := strings.TrimSpace(part)
+		if token == "" || token == "-1" {
+			break
+		}
+		if token == indexStr || strings.EqualFold(token, uuid) {
+			return strconv.Itoa(pos), true
+		}
+	}
+	return "", false
+}
+
+func parseNVIDIADiscoveryWithVisible(raw, cudaVisible string, visibleSet bool) []HardwareDevice {
 	if len(raw) > 1<<20 {
 		return nil
 	}
@@ -114,11 +142,23 @@ func parseNVIDIADiscovery(raw string) []HardwareDevice {
 		}
 		seen[uuid], indexes[index], addresses[pci] = true, true, true
 		sum := sha256.Sum256([]byte(uuid))
-		out = append(out, HardwareDevice{ID: "nvidia-" + hex.EncodeToString(sum[:16]), Name: row[3], Vendor: "0x10de", Driver: "nvidia", DriverVersion: row[4], PCIAddress: pci,
-			DriverDeviceIndex: strconv.FormatUint(index, 10)})
-		// NVML's report index is not a qualified CUDA ordinal under reordered
-		// visibility masks. Preserve the observed identity but grant no selected
-		// NVENC candidate until a CUDA UUID association is actually qualified.
+		indexStr := strconv.FormatUint(index, 10)
+		selector, ok := resolveCUDAOrdinal(indexStr, uuid, cudaVisible, visibleSet)
+		var backends []HardwareBackend
+		if ok {
+			backends = []HardwareBackend{BackendNVENC}
+		}
+		out = append(out, HardwareDevice{
+			ID:                "nvidia-" + hex.EncodeToString(sum[:16]),
+			Name:              row[3],
+			Vendor:            "0x10de",
+			Driver:            "nvidia",
+			DriverVersion:     row[4],
+			PCIAddress:        pci,
+			DriverDeviceIndex: indexStr,
+			Path:              selector,
+			Backends:          backends,
+		})
 	}
 	return out
 }

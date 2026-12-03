@@ -1,0 +1,12 @@
+# Allow Portico Media Server and its bubblewrap decoder sandbox to create
+# unprivileged user namespaces on Ubuntu 24.04+ where
+# kernel.apparmor_restrict_unprivileged_userns=1 is enabled.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile portico-media-server /usr/lib/portico-media-server/portico-server flags=(unconfined) {
+  userns,
+
+  # Site-specific additions and overrides. See local/README for details.
+  include if exists <local/portico-media-server>
+}

@@ -102,14 +102,19 @@ func discoverDRMDevices(ctx context.Context, sysroot, devroot string, renderDevi
 			driver = filepath.Base(driver)
 		}
 		candidates := []HardwareBackend{}
+		devicePath := node
 		if vendor == "0x8086" {
 			candidates = []HardwareBackend{BackendQSV, BackendVAAPI}
 		} else if vendor == "0x1002" {
 			candidates = []HardwareBackend{BackendVAAPI}
+		} else if vendor == "0x10de" && driver != "nouveau" {
+			// When nvidia-smi is absent, expose the DRM-discovered NVIDIA card as an
+			// NVENC candidate matched against the default CUDA probe (never pass a
+			// /dev/dri/renderD* path to -init_hw_device cuda=hw:).
+			candidates = []HardwareBackend{BackendNVENC}
+			devicePath = ""
 		}
-		// NVIDIA CUDA selectors require its own observed driver UUID/index
-		// association. A DRM node alone must never invent CUDA device zero.
-		out = append(out, HardwareDevice{ID: id, Name: name, Vendor: vendor, Driver: driver, PCIAddress: normalizedPCIAddress(filepath.Base(device)), Path: node, Backends: candidates})
+		out = append(out, HardwareDevice{ID: id, Name: name, Vendor: vendor, Driver: driver, PCIAddress: normalizedPCIAddress(filepath.Base(device)), Path: devicePath, Backends: candidates})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out

@@ -9,6 +9,17 @@ description: Free personal media server for organizing and streaming your media.
 vendor: Portico
 homepage: https://getportico.tv
 license: GPL-3.0-or-later
+recommends:
+  - bubblewrap
+overrides:
+  deb:
+    suggests:
+      - libva2
+      - libva-drm2
+      - mesa-va-drivers
+  rpm:
+    suggests:
+      - libva
 contents:
   - src: ${PORTICO_PACKAGE_ROOT}/portico-server
     dst: /usr/lib/portico-media-server/portico-server
@@ -33,6 +44,11 @@ contents:
     type: tree
   - src: packaging/linux/portico-media-server.service
     dst: /usr/lib/systemd/system/portico-media-server.service
+  - src: packaging/linux/apparmor-portico-media-server
+    dst: /etc/apparmor.d/portico-media-server
+    type: config|noreplace
+    file_info:
+      mode: 0644
 scripts:
   postinstall: packaging/linux/postinstall.sh
   preremove: packaging/linux/preremove.sh

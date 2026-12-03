@@ -24,6 +24,19 @@ sed -e "s/__PORTICO_VERSION__/$VERSION/g" -e "s/__PORTICO_BUILD__/$BUILD_NUMBER/
 cp "$ROOT/packaging/macos/launcher.sh" "$APP/Contents/MacOS/Portico Media Server"
 chmod +x "$APP/Contents/MacOS/Portico Media Server" "$APP/Contents/Resources/server/portico-server" "$APP/Contents/Resources/server/third_party/ffmpeg/bin/"* "$APP/Contents/Resources/server/third_party/rclone/rclone"
 cp "$ROOT/packaging/macos/PorticoServer.icns" "$APP/Contents/Resources/PorticoServer.icns"
+notarize() {
+  xcrun notarytool submit "$1" --key "$PORTICO_NOTARY_KEY_FILE" --key-id "${PORTICO_NOTARY_KEY_ID:?}" --issuer "${PORTICO_NOTARY_ISSUER:?}" --wait --timeout 30m
+  xcrun stapler staple "$1"
+}
+notarize_app() {
+  local app="$1"
+  local zip="$OUT/notarize-app.zip"
+  rm -f "$zip"
+  ditto -c -k --keepParent "$app" "$zip"
+  xcrun notarytool submit "$zip" --key "$PORTICO_NOTARY_KEY_FILE" --key-id "${PORTICO_NOTARY_KEY_ID:?}" --issuer "${PORTICO_NOTARY_ISSUER:?}" --wait --timeout 30m
+  xcrun stapler staple "$app"
+  rm -f "$zip"
+}
 if [[ -n "${PORTICO_MACOS_SIGNING_IDENTITY:-}" && "${PORTICO_UNSEALED:-}" == 1 ]]; then
   # Code-signed, hardened and time-stamped, but not sealed: there is no release seal to renew.
   for exe in "$APP/Contents/Resources/server/portico-server" "$APP/Contents/Resources/server/third_party/ffmpeg/bin/"* "$APP/Contents/Resources/server/third_party/rclone/rclone"; do
@@ -34,18 +47,24 @@ if [[ -n "${PORTICO_MACOS_SIGNING_IDENTITY:-}" && "${PORTICO_UNSEALED:-}" == 1 ]
   if [[ -n "${PORTICO_NOTARY_KEY_FILE:-}" ]]; then
     # Notarise and staple the app itself; the PKG around it is signed only with a Developer ID
     # Installer identity (PORTICO_MACOS_INSTALLER_IDENTITY), which may be absent.
-    ditto -c -k --keepParent "$APP" "$OUT/notarize-app.zip"
-    xcrun notarytool submit "$OUT/notarize-app.zip" --key "$PORTICO_NOTARY_KEY_FILE" --key-id "${PORTICO_NOTARY_KEY_ID:?}" --issuer "${PORTICO_NOTARY_ISSUER:?}" --wait --timeout 30m
-    xcrun stapler staple "$APP"
-    rm -f "$OUT/notarize-app.zip"
+    notarize_app "$APP"
   fi
 elif [[ -n "${PORTICO_MACOS_SIGNING_IDENTITY:-}" ]]; then
   : "${PORTICO_RELEASE_SIGNING_KEY_FILE:?A private release key is required to seal codesigned binaries}"
   PUBLIC_KEY_FILE="${PORTICO_RELEASE_PUBLIC_KEY_FILE:?A pinned public release key is required}"
   python3 "$ROOT/scripts/seal-macos-payload.py" "$APP/Contents/Resources/server" --key "$PORTICO_RELEASE_SIGNING_KEY_FILE" --identity "$PORTICO_MACOS_SIGNING_IDENTITY" --trusted-public-key "$PUBLIC_KEY_FILE"
-  codesign --force --options runtime --timestamp=none --sign "$PORTICO_MACOS_SIGNING_IDENTITY" "$APP"
+  codesign --force --options runtime --timestamp --sign "$PORTICO_MACOS_SIGNING_IDENTITY" "$APP"
   codesign --verify --deep --strict "$APP"
   python3 "$ROOT/scripts/seal-macos-payload.py" "$APP/Contents/Resources/server" --public-key "$PUBLIC_KEY_FILE" --verify
+  if [[ -n "${PORTICO_NOTARY_KEY_FILE:-}" ]]; then
+    notarize_app "$APP"
+    python3 "$ROOT/scripts/seal-macos-payload.py" "$APP/Contents/Resources/server" --public-key "$PUBLIC_KEY_FILE" --verify
+  elif [[ "${PORTICO_SKIP_NOTARIZATION:-}" != 1 && ( "$PORTICO_MACOS_SIGNING_IDENTITY" == *"Developer ID"* || -n "${PORTICO_NOTARY_KEY_ID:-}" || -n "${PORTICO_NOTARY_ISSUER:-}" || "${PORTICO_REQUIRE_NOTARIZATION:-}" == 1 ) ]]; then
+    echo "sealed release signing requires notarization credentials (PORTICO_NOTARY_KEY_FILE, PORTICO_NOTARY_KEY_ID, PORTICO_NOTARY_ISSUER)" >&2
+    exit 1
+  else
+    echo "warning: skipping macOS app notarization for local/test build (PORTICO_NOTARY_KEY_FILE is not set)" >&2
+  fi
 fi
 if find "$DMG_ROOT" -type f \( -name '._*' -o -name '.DS_Store' \) | grep -q .; then echo "macOS package contains Finder metadata" >&2; exit 1; fi
 
@@ -58,10 +77,6 @@ sign=()
 if [[ -n "${PORTICO_MACOS_INSTALLER_IDENTITY:-}" ]]; then sign=(--sign "$PORTICO_MACOS_INSTALLER_IDENTITY"); fi
 pkgbuild --component-plist "$ROOT/packaging/macos/components.plist" --root "$PKG_ROOT" --identifier tv.getportico.server --version "$VERSION" --install-location / --scripts "$ROOT/packaging/macos/package-scripts" ${sign[@]+"${sign[@]}"} "$OUT/Portico-Media-Server-macOS-arm64$SUFFIX.pkg"
 # With a Developer ID Installer identity the PKG is signed above; notarise and staple it too.
-notarize() {
-  xcrun notarytool submit "$1" --key "$PORTICO_NOTARY_KEY_FILE" --key-id "${PORTICO_NOTARY_KEY_ID:?}" --issuer "${PORTICO_NOTARY_ISSUER:?}" --wait --timeout 30m
-  xcrun stapler staple "$1"
-}
 if [[ -n "${PORTICO_NOTARY_KEY_FILE:-}" && -n "${PORTICO_MACOS_INSTALLER_IDENTITY:-}" ]]; then
   pkgutil --check-signature "$OUT/Portico-Media-Server-macOS-arm64$SUFFIX.pkg"
   notarize "$OUT/Portico-Media-Server-macOS-arm64$SUFFIX.pkg"
