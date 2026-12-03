@@ -218,10 +218,52 @@ type WebhookMessage struct {
 	At      time.Time
 }
 
+// WantedWebhookEvents returns the set of event names subscribed to by at least one enabled
+// webhook, read without acquiring the SQLite writer lock.
+func (d *DB) WantedWebhookEvents(ctx context.Context) (map[string]bool, error) {
+	rows, err := d.read.QueryContext(ctx, `SELECT events FROM webhooks WHERE enabled = 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var wanted map[string]bool
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var events []string
+		_ = json.Unmarshal([]byte(raw), &events)
+		if len(events) == 0 {
+			continue
+		}
+		if wanted == nil {
+			wanted = make(map[string]bool, len(events))
+		}
+		for _, e := range events {
+			wanted[e] = true
+		}
+	}
+	return wanted, rows.Err()
+}
+
 // QueueWebhookMessages queues messages for every switched-on webhook that wants them, in
 // the order given. A webhook that already has its fill waiting drops the message and
 // counts it.
 func (d *DB) QueueWebhookMessages(ctx context.Context, messages []WebhookMessage) error {
+	wanted, err := d.WantedWebhookEvents(ctx)
+	if err != nil {
+		return err
+	}
+	var needed []WebhookMessage
+	for _, m := range messages {
+		if wanted[m.Event] {
+			needed = append(needed, m)
+		}
+	}
+	if len(needed) == 0 {
+		return nil
+	}
 	return d.write(ctx, Background, func(tx *sql.Tx) error {
 		rows, err := tx.Query(`SELECT w.id, w.events, (SELECT count(*) FROM outbox o WHERE o.webhook_id = w.id AND o.state = 'waiting')
 			FROM webhooks w WHERE w.enabled = 1`)
@@ -247,7 +289,7 @@ func (d *DB) QueueWebhookMessages(ctx context.Context, messages []WebhookMessage
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return err
 		}
-		for _, m := range messages {
+		for _, m := range needed {
 			for _, t := range targets {
 				if !slices.Contains(t.events, m.Event) {
 					continue
@@ -375,6 +417,10 @@ func (d *DB) FinishWebhookAttempt(ctx context.Context, m OutMessage, a Attempt) 
 // GiveUpWebhookMessages gives up every waiting message made before the cutoff, without
 // another try: a webhook that has been down for hours does not then spend a try on each.
 func (d *DB) GiveUpWebhookMessages(ctx context.Context, before, now time.Time, reason string) error {
+	var expired bool
+	if err := d.read.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM outbox WHERE state = 'waiting' AND created_at < ?)`, before.UnixMilli()).Scan(&expired); err != nil || !expired {
+		return err
+	}
 	return d.write(ctx, Background, func(tx *sql.Tx) error {
 		rows, err := tx.Query(`UPDATE outbox SET state = 'gave_up', finished_at = ?, last_error = ifnull(last_error, ?)
 			WHERE state = 'waiting' AND created_at < ? RETURNING webhook_id`, now.UnixMilli(), reason, before.UnixMilli())
