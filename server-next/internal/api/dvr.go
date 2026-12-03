@@ -297,6 +297,7 @@ func (s *Server) dvrSummary(r *http.Request, _ None) (DvrOverview, error) {
 		if out.UsedBytes, err = s.db.RecordedBytes(ctx, lib.ID); err != nil {
 			return DvrOverview{}, err
 		}
+		out.UsedBytes += s.recorder.ActiveUnscannedBytes()
 		// The same test maySeeRecording applies to someone else's recording.
 		if _, err := s.db.Library(ctx, viewer(r), lib.PublicID); err == nil {
 			out.EveryonesRecordings = true
@@ -415,6 +416,7 @@ func (s *Server) listRecordings(r *http.Request, _ None) (Page[DvrRecording], er
 	ctx := r.Context()
 	query := r.URL.Query()
 	state := query.Get("state")
+	conflictsOnly := query.Get("conflicts") == "true" || state == "conflicts"
 	q := db.RecordingQuery{Upcoming: state != "history" && state != "recorded", Made: state == "recorded", Limit: 50}
 	if query.Has("group") {
 		group := query.Get("group")
@@ -434,15 +436,22 @@ func (s *Server) listRecordings(r *http.Request, _ None) (Page[DvrRecording], er
 		return Page[DvrRecording]{}, ErrField("cursor", "This cursor is not one this list gave.")
 	}
 	q.After, q.AfterID, q.AfterTitle = c.After, c.ID, c.Title
-	rows, err := s.db.Recordings(ctx, q)
-	if err != nil {
-		return Page[DvrRecording]{}, err
-	}
 	var clashes map[int64]dvr.Clash
 	if q.Upcoming {
 		if clashes, err = s.clashes(ctx); err != nil {
 			return Page[DvrRecording]{}, err
 		}
+		if conflictsOnly {
+			ids := make([]int64, 0, len(clashes))
+			for id := range clashes {
+				ids = append(ids, id)
+			}
+			q.OnlyIDs = ids
+		}
+	}
+	rows, err := s.db.Recordings(ctx, q)
+	if err != nil {
+		return Page[DvrRecording]{}, err
 	}
 	own, err := s.ownProfiles(r)
 	if err != nil {
@@ -708,13 +717,22 @@ func (s *Server) dvrTuners(r *http.Request, _ None) (DvrTuners, error) {
 	if err != nil {
 		return DvrTuners{}, err
 	}
-	losers, err := s.recorder.Clashes(ctx, upcoming)
+	clashes, err := s.recorder.ClashDetails(ctx, upcoming)
+	if err != nil {
+		return DvrTuners{}, err
+	}
+	lv, err := s.liveViewer(r)
+	if err != nil {
+		return DvrTuners{}, err
+	}
+	own, err := s.ownProfiles(r)
 	if err != nil {
 		return DvrTuners{}, err
 	}
 	channelSources := map[int64]int64{}
 	for _, rec := range upcoming {
-		row := s.withMay(r, s.recordingOut(ctx, rec, true, nil), rec, "")
+		_, isConflict := clashes[rec.ID]
+		row := s.withMay(r, s.withClash(lv, s.recordingOut(ctx, rec, false, nil), clashes, rec.ID, own), rec, "")
 		source, known := channelSources[rec.ChannelID]
 		if !known {
 			_, source, _, err = s.db.ChannelLocator(ctx, rec.ChannelID)
@@ -725,11 +743,11 @@ func (s *Server) dvrTuners(r *http.Request, _ None) (DvrTuners, error) {
 		}
 		if index, present := bySource[source]; present {
 			out.Sources[index].Upcoming = append(out.Sources[index].Upcoming, row)
-			if losers[rec.ID] {
+			if isConflict {
 				out.Sources[index].Conflicts++
 			}
 		}
-		if losers[rec.ID] {
+		if isConflict {
 			out.Conflicts = append(out.Conflicts, row)
 		}
 	}

@@ -49,52 +49,186 @@ export function nextProgram(channelId: string, programme: LiveProgramme): GuideP
 }
 
 type Walk<T> = {items: T[]; cursor?: string; done: boolean; reading?: Promise<void>};
-/** The most guide pages read for one stretch of time before the rest is left to a later ask. */
+/** The most guide pages read for one stretch of time on a legacy server without channelIds/around. */
 const GUIDE_PAGES = 40;
+/** Direct channelIds batch size supported by GET /v1/live/guide. */
+const GUIDE_CHANNEL_BATCH = 50;
+/** Bounded cache limits so scrolling a 15,000-channel playlist never leaks unbounded RAM. */
+const MAX_CACHED_CHANNEL_PAGES = 10;
+const MAX_CACHED_WINDOWS = 6;
+const MAX_ENTRIES_PER_WINDOW = 400;
+
+type ChannelChunkMeta = {start: number; count: number; cursor: string | undefined; nextCursor: string | undefined};
+type WindowCache = {
+  byChannel: Map<string, GuideProgram[]>;
+  cursor?: string;
+  done: boolean;
+  reading?: Promise<void>;
+  serverIgnoresChannelIds?: boolean;
+};
 
 export function nextGuideSource(api: ServerRequester, choice: ChannelChoice = {}): GuideDataSource {
-  let channels: Walk<GuideChannelRow> = {items: [], done: false};
+  let chunks: ChannelChunkMeta[] = [];
+  let cachedChunks = new Map<number, GuideChannelRow[]>();
+  let fetchedTotal = 0;
+  let channelsDone = false;
+  let channelsCursor: string | undefined;
   let channelTotal: number | undefined;
-  let windows = new Map<string, Walk<[string, GuideProgram[]]> & {seen: Set<string>}>();
-  const more = <T,>(walk: Walk<T>, read: (cursor: string | undefined) => Promise<{items: T[]; nextCursor?: string}>) => {
-    walk.reading ??= read(walk.cursor).then(page => {walk.items.push(...page.items); walk.cursor = page.nextCursor; walk.done = !page.nextCursor;})
-      .finally(() => {walk.reading = undefined;});
-    return walk.reading;
+  let readingChannels: Promise<void> | undefined;
+  let windows = new Map<string, WindowCache>();
+
+  const touchChunk = (index: number, rows: GuideChannelRow[]) => {
+    cachedChunks.delete(index);
+    cachedChunks.set(index, rows);
+    while (cachedChunks.size > MAX_CACHED_CHANNEL_PAGES) {
+      const oldest = cachedChunks.keys().next().value;
+      if (oldest === undefined) break;
+      cachedChunks.delete(oldest);
+    }
   };
+
+  const loadNextChannelChunk = (signal: AbortSignal): Promise<void> => {
+    readingChannels ??= (async () => {
+      const cursor = channelsCursor;
+      const page = await readChannels(api, choice, cursor, signal);
+      // Sources summarize the same hidden-channel choice on the first page. The native guide
+      // needs this exact count before it has scrolled through every cursor page.
+      if (Array.isArray((page as {sources?: unknown}).sources) && !(choice.favorites && choice.group)) {
+        const sources = channelSources(page).filter(source => !choice.source || source.id === choice.source);
+        channelTotal = sources.reduce((total, source) => total + (choice.group
+          ? source.groups.find(group => group.name === choice.group)?.count ?? 0 : choice.favorites ? source.favorites : source.channels), 0);
+      }
+      const rows = page.items.map(nextChannelRow);
+      const idx = chunks.length;
+      chunks.push({start: fetchedTotal, count: rows.length, cursor, nextCursor: page.nextCursor});
+      fetchedTotal += rows.length;
+      channelsCursor = page.nextCursor;
+      channelsDone = !page.nextCursor;
+      touchChunk(idx, rows);
+    })().finally(() => {readingChannels = undefined;});
+    return readingChannels;
+  };
+
+  const ensureChunkLoaded = async (idx: number, signal: AbortSignal): Promise<GuideChannelRow[]> => {
+    const hit = cachedChunks.get(idx);
+    if (hit) {
+      touchChunk(idx, hit);
+      return hit;
+    }
+    const meta = chunks[idx]!;
+    const page = await readChannels(api, choice, meta.cursor, signal);
+    const rows = page.items.map(nextChannelRow);
+    touchChunk(idx, rows);
+    return rows;
+  };
+
+  const getWindow = (key: string): WindowCache => {
+    let win = windows.get(key);
+    if (win) {
+      windows.delete(key);
+      windows.set(key, win);
+      return win;
+    }
+    win = {byChannel: new Map(), done: false};
+    windows.set(key, win);
+    while (windows.size > MAX_CACHED_WINDOWS) {
+      const oldest = windows.keys().next().value;
+      if (oldest === undefined) break;
+      windows.delete(oldest);
+    }
+    return win;
+  };
+
+  const storeWindowRow = (win: WindowCache, id: string, programs: GuideProgram[]) => {
+    win.byChannel.delete(id);
+    win.byChannel.set(id, programs);
+    while (win.byChannel.size > MAX_ENTRIES_PER_WINDOW) {
+      const oldest = win.byChannel.keys().next().value;
+      if (oldest === undefined) break;
+      win.byChannel.delete(oldest);
+    }
+  };
+
   return {
-    reset() { channels = {items: [], done: false}; channelTotal = undefined; windows = new Map(); },
+    reset() {
+      chunks = []; cachedChunks = new Map(); fetchedTotal = 0;
+      channelsDone = false; channelsCursor = undefined; channelTotal = undefined; readingChannels = undefined;
+      windows = new Map();
+    },
     async channels(from: number, limit: number, signal: AbortSignal): Promise<ChannelPage> {
-      const walk = channels;
-      while (walk.items.length < from + limit && !walk.done) {
-        await more(walk, async cursor => {
-          const page = await readChannels(api, choice, cursor, signal);
-          // Sources summarize the same hidden-channel choice on the first page. The native guide
-          // needs this exact count before it has scrolled through every cursor page.
-          if (Array.isArray((page as {sources?: unknown}).sources) && !(choice.favorites && choice.group)) {
-            const sources = channelSources(page).filter(source => !choice.source || source.id === choice.source);
-            channelTotal = sources.reduce((total, source) => total + (choice.group
-              ? source.groups.find(group => group.name === choice.group)?.count ?? 0 : choice.favorites ? source.favorites : source.channels), 0);
-          }
-          return {items: page.items.map(nextChannelRow), nextCursor: page.nextCursor};
-        });
+      const wantEnd = from + limit;
+      while (fetchedTotal < wantEnd && !channelsDone) {
+        await loadNextChannelChunk(signal);
+      }
+      const items: GuideChannelRow[] = [];
+      for (let idx = 0; idx < chunks.length && items.length < limit; idx++) {
+        const meta = chunks[idx]!;
+        const chunkEnd = meta.start + meta.count;
+        if (chunkEnd <= from) continue;
+        if (meta.start >= wantEnd) break;
+        const rows = await ensureChunkLoaded(idx, signal);
+        const sliceStart = Math.max(0, from - meta.start);
+        const sliceEnd = Math.min(rows.length, wantEnd - meta.start);
+        for (let i = sliceStart; i < sliceEnd; i++) items.push(rows[i]!);
       }
       // Without source summaries, keep the existing continuation hint until the last page.
-      return {items: walk.items.slice(from, from + limit), total: walk.done ? walk.items.length : channelTotal ?? walk.items.length + 1};
+      return {items, total: channelsDone ? fetchedTotal : channelTotal ?? fetchedTotal + 1};
     },
     async programs(channelIds: readonly string[], start: number, end: number, signal: AbortSignal) {
       const key = `${start}:${end}`;
-      let walk = windows.get(key);
-      if (!walk) { walk = {items: [], done: false, seen: new Set()}; windows.set(key, walk); }
-      const window = walk;
-      for (let pages = 0; channelIds.some(id => !window.seen.has(id)) && !window.done && pages < GUIDE_PAGES; pages++) {
-        await more(window, cursor => readGuide(api, {from: new Date(start), to: new Date(end)}, choice, cursor, signal).then(page => {
-          const rows = page.items.map(row => [row.channel.id, row.programmes.map(programme => nextProgram(row.channel.id, programme))] as [string, GuideProgram[]]);
-          for (const [id] of rows) window.seen.add(id);
-          return {items: rows, nextCursor: page.nextCursor};
-        }));
+      const win = getWindow(key);
+      const missing = () => channelIds.filter(id => !win.byChannel.has(id));
+      let need = missing();
+      if (need.length > 0 && !win.serverIgnoresChannelIds) {
+        for (let i = 0; i < need.length; i += GUIDE_CHANNEL_BATCH) {
+          const batch = need.slice(i, i + GUIDE_CHANNEL_BATCH);
+          const wanted = new Set(batch);
+          const page = await readGuide(api, {from: new Date(start), to: new Date(end)}, {...choice, channelIds: batch, limit: batch.length}, undefined, signal);
+          for (const row of page.items) {
+            storeWindowRow(win, row.channel.id, row.programmes.map(programme => nextProgram(row.channel.id, programme)));
+          }
+          // If the server returned a cursor or rows outside the requested batch, it is an older
+          // server that ignores channelIds; continue with bounded cursor/around fallback.
+          const returnedUnrequested = page.items.some(row => !wanted.has(row.channel.id));
+          if (page.nextCursor || returnedUnrequested) {
+            win.serverIgnoresChannelIds = true;
+            win.cursor = page.nextCursor;
+            win.done = !page.nextCursor;
+            break;
+          }
+          for (const id of batch) {
+            if (!win.byChannel.has(id)) storeWindowRow(win, id, []);
+          }
+        }
       }
-      const byChannel = new Map(window.items);
-      return Object.freeze(Object.fromEntries(channelIds.map(id => [id, byChannel.get(id) ?? []])));
+      // Backward-compatible fallback for older servers that ignore channelIds.
+      if (win.serverIgnoresChannelIds) {
+        for (let pages = 0; missing().length > 0 && !win.done && pages < GUIDE_PAGES; pages++) {
+          win.reading ??= readGuide(api, {from: new Date(start), to: new Date(end)}, choice, win.cursor, signal).then(page => {
+            for (const row of page.items) {
+              storeWindowRow(win, row.channel.id, row.programmes.map(programme => nextProgram(row.channel.id, programme)));
+            }
+            win.cursor = page.nextCursor;
+            win.done = !page.nextCursor;
+          }).finally(() => {win.reading = undefined;});
+          await win.reading;
+        }
+        // If channels remain missing past GUIDE_PAGES on an older server, query around each missing batch.
+        const stillMissing = new Set(missing());
+        while (stillMissing.size > 0) {
+          const anchor = stillMissing.values().next().value!;
+          stillMissing.delete(anchor);
+          const page = await readGuide(api, {from: new Date(start), to: new Date(end)}, {...choice, around: anchor}, undefined, signal);
+          let matched = false;
+          for (const row of page.items) {
+            storeWindowRow(win, row.channel.id, row.programmes.map(programme => nextProgram(row.channel.id, programme)));
+            stillMissing.delete(row.channel.id);
+            if (row.channel.id === anchor) matched = true;
+          }
+          if (!matched) break;
+        }
+      }
+      return Object.freeze(Object.fromEntries(channelIds.map(id => [id, win.byChannel.get(id) ?? []])));
     },
   };
 }

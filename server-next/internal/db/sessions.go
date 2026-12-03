@@ -121,18 +121,36 @@ func (d *DB) writeSessionsStamped(ctx context.Context, fn func(tx *sql.Tx, c *ch
 		return fn(tx, &c)
 	}, func() {
 		stamp = d.marks.apply(c)
-		if d.sessionWatch != nil && len(c.revoked)+len(c.stale) > 0 {
-			d.sessionWatch(c.revoked, c.stale)
+		d.marks.mu.RLock()
+		watch := d.sessionWatch
+		d.marks.mu.RUnlock()
+		if watch != nil && len(c.revoked)+len(c.stale) > 0 {
+			watch(c.revoked, c.stale)
 		}
 	})
 	return stamp, err
 }
 
-// WatchSessions registers the one function told, straight after the commit, which sign-ins
-// were just ended and which had their profile, role or access changed. Playback uses it to
-// stop what those sign-ins are playing. It runs on the writer, so it must return at once and
-// leave anything slow to a goroutine. Call it before the server starts serving.
-func (d *DB) WatchSessions(fn func(ended, changed []int64)) { d.sessionWatch = fn }
+// WatchSessions registers a listener told, straight after the commit, which sign-ins were
+// just ended and which had their profile, role or access changed. Multiple subsystems
+// (playback, live TV) may register listeners; each runs on the writer, so it must return at
+// once and leave anything slow to a goroutine. Call it before the server starts serving.
+func (d *DB) WatchSessions(fn func(ended, changed []int64)) {
+	if fn == nil {
+		return
+	}
+	d.marks.mu.Lock()
+	defer d.marks.mu.Unlock()
+	prev := d.sessionWatch
+	if prev == nil {
+		d.sessionWatch = fn
+		return
+	}
+	d.sessionWatch = func(ended, changed []int64) {
+		prev(ended, changed)
+		fn(ended, changed)
+	}
+}
 
 // revoke ends every live session matching where.
 func revoke(tx *sql.Tx, c *changes, now time.Time, reason, where string, args ...any) error {

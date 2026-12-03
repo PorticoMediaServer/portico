@@ -1,10 +1,12 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -198,6 +200,8 @@ type RecordingQuery struct {
 	Limit      int
 	Group      *string             // an exact Recorded group title, including an empty title
 	Scope      *RecordingReadScope // viewer visibility, applied before paging
+	// OnlyIDs restricts results to the specified recording row ids (e.g. for conflicts=true).
+	OnlyIDs []int64
 }
 
 // Recordings reads a page. Upcoming reads recordings_upcoming in start order; history reads
@@ -227,6 +231,12 @@ func (d *DB) Recordings(ctx context.Context, q RecordingQuery) ([]Recording, err
 	if q.Group != nil {
 		where += ` AND r.title = @group_title`
 		args = append(args, sql.Named("group_title", *q.Group))
+	}
+	if q.OnlyIDs != nil {
+		if len(q.OnlyIDs) == 0 {
+			return nil, nil
+		}
+		where += ` AND r.id IN ` + intList(q.OnlyIDs)
 	}
 	from, read := "recordings r", d.read.QueryContext
 	if q.Scope != nil {
@@ -460,10 +470,82 @@ func (d *DB) ForgetOldHistory(ctx context.Context, now time.Time) error {
 	})
 }
 
+const recordedHistorySetting = "dvr.recorded_history"
+const maxRecordedHistory = 50_000
+
+// EpisodeKey identifies one season/episode pair for duplicate detection.
+type EpisodeKey struct {
+	Season, Episode int
+}
+
+func recordedHistoryKey(seriesKey, title string, season, episode int) string {
+	if seriesKey != "" {
+		return fmt.Sprintf("s:%s:S%dE%d", seriesKey, season, episode)
+	}
+	return fmt.Sprintf("t:%s:S%dE%d", strings.ToLower(strings.TrimSpace(title)), season, episode)
+}
+
+func loadRecordedHistory(ctx context.Context, q queryer) map[string]bool {
+	var raw string
+	if err := q.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, recordedHistorySetting).Scan(&raw); err != nil || raw == "" {
+		return map[string]bool{}
+	}
+	var keys []string
+	if json.Unmarshal([]byte(raw), &keys) != nil {
+		return map[string]bool{}
+	}
+	out := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		out[k] = true
+	}
+	return out
+}
+
+func rememberRecordedHistory(tx *sql.Tx, seriesKey, title string, season, episode int, now time.Time) error {
+	var raw string
+	var keys []string
+	if err := tx.QueryRow(`SELECT value FROM settings WHERE key = ?`, recordedHistorySetting).Scan(&raw); err == nil && raw != "" {
+		_ = json.Unmarshal([]byte(raw), &keys)
+	}
+	add := func(k string) {
+		if k != "" && !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
+	}
+	if seriesKey != "" {
+		add(recordedHistoryKey(seriesKey, "", season, episode))
+	}
+	if strings.TrimSpace(title) != "" {
+		add(recordedHistoryKey("", title, season, episode))
+	}
+	if len(keys) > maxRecordedHistory {
+		keys = keys[len(keys)-maxRecordedHistory:]
+	}
+	encoded, _ := json.Marshal(keys)
+	_, err := tx.Exec(`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+		recordedHistorySetting, string(encoded), now.UnixMilli())
+	return err
+}
+
 // DeleteRecording removes a recording's row; its file is removed by the caller.
+// When a recorded/partial episode is deleted or pruned, its episode key is remembered
+// so series rules do not unexpectedly re-record reruns of it.
 func (d *DB) DeleteRecording(ctx context.Context, id int64) error {
 	return d.write(ctx, User, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`DELETE FROM recordings WHERE id = ?`, id)
+		var state, seriesKey, title string
+		var season, episode sql.NullInt64
+		err := tx.QueryRow(`SELECT state, ifnull(series_key, ''), title, season_number, episode_number FROM recordings WHERE id = ?`, id).
+			Scan(&state, &seriesKey, &title, &season, &episode)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err == nil && (state == RecordingRecorded || state == RecordingPartial) && season.Valid && episode.Valid {
+			if err := rememberRecordedHistory(tx, seriesKey, title, int(season.Int64), int(episode.Int64), time.Now()); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(`DELETE FROM recordings WHERE id = ?`, id)
 		return err
 	})
 }
@@ -494,13 +576,104 @@ func (d *DB) RecordingCounts(ctx context.Context, v Viewer) (RecordingCounts, er
 	return c, err
 }
 
-// RecordedEpisodes says whether an episode of a series was already recorded, so a series
-// rule never records one it has.
+// RecordedEpisode says whether an episode of a series was already recorded (active, kept, or
+// previously pruned), so a series rule never records one it has.
 func (d *DB) RecordedEpisode(ctx context.Context, seriesKey string, season, episode int) (bool, error) {
 	var n int
 	err := d.read.QueryRowContext(ctx, `SELECT count(*) FROM recordings WHERE series_key = ? AND season_number = ? AND episode_number = ?
 		AND state IN ('scheduled', 'recording', 'recorded', 'partial')`, seriesKey, season, episode).Scan(&n)
-	return n > 0, err
+	if err != nil || n > 0 {
+		return n > 0, err
+	}
+	history := loadRecordedHistory(ctx, d.read)
+	return history[recordedHistoryKey(seriesKey, "", season, episode)], nil
+}
+
+// RecordedEpisodes returns all episodes of a series/show that are already scheduled,
+// recorded, present in any TV library in items, or remembered from previously pruned
+// recordings, in O(1) batched queries.
+func (d *DB) RecordedEpisodes(ctx context.Context, seriesKey, title string) (map[EpisodeKey]bool, error) {
+	out := map[EpisodeKey]bool{}
+	var rows *sql.Rows
+	var err error
+	if seriesKey != "" {
+		rows, err = d.read.QueryContext(ctx, `SELECT DISTINCT season_number, episode_number FROM recordings
+			WHERE series_key = ? AND season_number IS NOT NULL AND episode_number IS NOT NULL
+			AND state IN ('scheduled', 'recording', 'recorded', 'partial')`, seriesKey)
+	} else if title != "" {
+		rows, err = d.read.QueryContext(ctx, `SELECT DISTINCT season_number, episode_number FROM recordings
+			WHERE lower(title) = lower(?) AND season_number IS NOT NULL AND episode_number IS NOT NULL
+			AND state IN ('scheduled', 'recording', 'recorded', 'partial')`, title)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if rows != nil {
+		for rows.Next() {
+			var s, e int
+			if err := rows.Scan(&s, &e); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[EpisodeKey{Season: s, Episode: e}] = true
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	// Also check existing TV libraries in items so reruns of already-owned episodes are skipped.
+	if title != "" {
+		itemRows, err := d.read.QueryContext(ctx, `SELECT DISTINCT e.parent_index, e.index_number
+			FROM items e JOIN items s ON s.id = e.root_id
+			WHERE e.kind = ? AND e.available = 1 AND s.kind = ? AND s.available = 1
+			  AND lower(s.title) = lower(?)
+			  AND e.parent_index IS NOT NULL AND e.index_number IS NOT NULL`,
+			KindEpisode, KindShow, title)
+		if err != nil {
+			return nil, err
+		}
+		for itemRows.Next() {
+			var s, e int
+			if err := itemRows.Scan(&s, &e); err != nil {
+				itemRows.Close()
+				return nil, err
+			}
+			out[EpisodeKey{Season: s, Episode: e}] = true
+		}
+		err = itemRows.Err()
+		itemRows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	// Check remembered history of pruned/deleted recorded episodes.
+	history := loadRecordedHistory(ctx, d.read)
+	sPrefix := ""
+	if seriesKey != "" {
+		sPrefix = "s:" + seriesKey + ":S"
+	}
+	tPrefix := ""
+	if strings.TrimSpace(title) != "" {
+		tPrefix = "t:" + strings.ToLower(strings.TrimSpace(title)) + ":S"
+	}
+	for k := range history {
+		var rest string
+		switch {
+		case sPrefix != "" && strings.HasPrefix(k, sPrefix):
+			rest = strings.TrimPrefix(k, sPrefix)
+		case tPrefix != "" && strings.HasPrefix(k, tPrefix):
+			rest = strings.TrimPrefix(k, tPrefix)
+		default:
+			continue
+		}
+		var s, e int
+		if _, err := fmt.Sscanf(rest, "%dE%d", &s, &e); err == nil {
+			out[EpisodeKey{Season: s, Episode: e}] = true
+		}
+	}
+	return out, nil
 }
 
 // RecordingRule is a series rule.
@@ -668,238 +841,40 @@ func (d *DB) GuideAirings(ctx context.Context, seriesKey, title string, from, un
 	return out, rows.Err()
 }
 
-// ChannelsForListings lists the channels in use whose listings are a guide key of a source,
-// for booking a programme found in the guide.
-func (d *DB) ChannelsForListings(ctx context.Context, guideSource int64, guideKey string) ([]LiveChannel, error) {
-	rows, err := d.read.QueryContext(ctx, `SELECT c.id, c.public_id, c.name, ifnull(c.source_id, 0) FROM channels c
-		WHERE c.guide_source_id = ? AND c.guide_key = ? AND c.state = 1 AND c.missing_since_at IS NULL`, guideSource, guideKey)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []LiveChannel
-	for rows.Next() {
-		var c LiveChannel
-		if err := rows.Scan(&c.ID, &c.PublicID, &c.Name, &c.SourceID); err != nil {
-			return nil, err
-		}
-		c.Kind = ChannelFromSource
-		out = append(out, c)
-	}
-	return out, rows.Err()
+// GuideKeyPair names one source's guide channel key.
+type GuideKeyPair struct {
+	SourceID int64
+	GuideKey string
 }
 
-// ItemForFile finds the title a library file plays, by the file's folder and name: how a
-// recording finds the title the scan made of it.
-func (d *DB) ItemForFile(ctx context.Context, libraryID int64, dir, name string) (int64, error) {
-	var id int64
-	err := d.read.QueryRowContext(ctx, `SELECT m.item_id FROM files f JOIN directories dr ON dr.id = f.directory_id
-		JOIN library_paths p ON p.id = dr.library_path_id JOIN media_parts mp ON mp.file_id = f.id JOIN media m ON m.id = mp.media_id
-		WHERE p.library_id = ? AND dr.rel_path = ? AND f.name = ? LIMIT 1`, libraryID, dir, name).Scan(&id)
-	return id, notFound(err)
-}
-
-// ProfileName is a profile's public id and name, for saying who booked a recording.
-type ProfileName struct{ PublicID, Name string }
-
-// ProfileNames reads a profile's public id and name.
-func (d *DB) ProfileNames(ctx context.Context, profileID int64) (ProfileName, error) {
-	var p ProfileName
-	err := d.read.QueryRowContext(ctx, `SELECT public_id, name FROM profiles WHERE id = ?`, profileID).Scan(&p.PublicID, &p.Name)
-	return p, notFound(err)
-}
-
-// ChannelName reads a channel's name by its row id.
-func (d *DB) ChannelName(ctx context.Context, id int64) (string, error) {
-	var name string
-	err := d.read.QueryRowContext(ctx, `SELECT name FROM channels WHERE id = ?`, id).Scan(&name)
-	return name, notFound(err)
-}
-
-// Reminder is "Remind me" on one upcoming airing.
-type Reminder struct {
+// AiringKey names one channel airing.
+type AiringKey struct {
 	ChannelID    int64
 	ProgrammeKey string
-	Title        string
-	StartsAt     time.Time
-	EndsAt       time.Time
 }
 
-// SetReminder keeps a reminder for a profile; setting one again changes nothing.
-func (d *DB) SetReminder(ctx context.Context, profileID int64, r Reminder, now time.Time) error {
-	return d.write(ctx, User, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`INSERT INTO reminders (profile_id, channel_id, programme_key, title, starts_at, ends_at, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (profile_id, channel_id, programme_key) DO UPDATE SET starts_at = excluded.starts_at,
-			ends_at = excluded.ends_at, title = excluded.title`, profileID, r.ChannelID, r.ProgrammeKey, r.Title, r.StartsAt.UnixMilli(),
-			r.EndsAt.UnixMilli(), now.UnixMilli())
-		return err
+func isHDChannelName(name string) bool {
+	upper := " " + strings.ToUpper(name) + " "
+	for _, token := range []string{" HD ", " 1080", " 4K ", " UHD ", "-HD ", "(HD)", "[HD]"} {
+		if strings.Contains(upper, token) {
+			return true
+		}
+	}
+	return strings.HasSuffix(strings.ToUpper(strings.TrimSpace(name)), "HD")
+}
+
+func sortPreferredChannels(channels []LiveChannel) {
+	slices.SortFunc(channels, func(a, b LiveChannel) int {
+		aHD, bHD := isHDChannelName(a.Name), isHDChannelName(b.Name)
+		if aHD != bHD {
+			if aHD {
+				return -1
+			}
+			return 1
+		}
+		if c := cmp.Compare(a.Number, b.Number); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
 	})
-}
-
-// DeleteReminder removes one; removing one that is gone succeeds.
-func (d *DB) DeleteReminder(ctx context.Context, profileID, channelID int64, programmeKey string) error {
-	return d.write(ctx, User, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`DELETE FROM reminders WHERE profile_id = ? AND channel_id = ? AND programme_key = ?`, profileID, channelID, programmeKey)
-		return err
-	})
-}
-
-// Reminders lists a profile's reminders whose programme has not ended, soonest first. A
-// profile keeps a few.
-func (d *DB) Reminders(ctx context.Context, profileID int64, now time.Time) ([]Reminder, error) {
-	rows, err := d.read.QueryContext(ctx, `SELECT channel_id, programme_key, title, starts_at, ends_at FROM reminders
-		WHERE profile_id = ? AND ends_at > ? ORDER BY starts_at LIMIT 500`, profileID, now.UnixMilli())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Reminder
-	for rows.Next() {
-		var r Reminder
-		var starts, ends int64
-		if err := rows.Scan(&r.ChannelID, &r.ProgrammeKey, &r.Title, &starts, &ends); err != nil {
-			return nil, err
-		}
-		r.StartsAt, r.EndsAt = time.UnixMilli(starts), time.UnixMilli(ends)
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
-// ForgetEndedReminders removes reminders whose programme has ended.
-func (d *DB) ForgetEndedReminders(ctx context.Context, now time.Time) error {
-	return d.write(ctx, Background, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`DELETE FROM reminders WHERE ends_at < ?`, now.UnixMilli())
-		return err
-	})
-}
-
-// HasReminder and AiringRecording answer a programme page's two questions.
-func (d *DB) HasReminder(ctx context.Context, profileID, channelID int64, programmeKey string) (bool, error) {
-	var n int
-	err := d.read.QueryRowContext(ctx, `SELECT count(*) FROM reminders WHERE profile_id = ? AND channel_id = ? AND programme_key = ?`,
-		profileID, channelID, programmeKey).Scan(&n)
-	return n > 0, err
-}
-
-// AiringRecording is the booking or recording of an airing, if any.
-func (d *DB) AiringRecording(ctx context.Context, channelID int64, programmeKey string) (Recording, error) {
-	r, err := scanRecording(d.read.QueryRowContext(ctx, `SELECT `+recordingColumns+` FROM recordings r WHERE r.channel_id = ? AND r.programme_key = ?`,
-		channelID, programmeKey))
-	return r, notFound(err)
-}
-
-// ChannelPublicID reads a channel's public id by its row id.
-func (d *DB) ChannelPublicID(ctx context.Context, id int64) (string, error) {
-	var public string
-	err := d.read.QueryRowContext(ctx, `SELECT public_id FROM channels WHERE id = ?`, id).Scan(&public)
-	return public, notFound(err)
-}
-
-// RuleRecordings lists a rule's recorded titles that Keep does not protect, newest first: what
-// its keep choice may delete. A rule has as many as it recorded.
-func (d *DB) RuleRecordings(ctx context.Context, ruleID int64) ([]Recording, error) {
-	rows, err := d.read.QueryContext(ctx, `SELECT `+recordingColumns+` FROM recordings r WHERE r.rule_id = ? AND r.state IN ('recorded', 'partial')
-		AND r.keep = 0 ORDER BY r.starts_at DESC`, ruleID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Recording
-	for rows.Next() {
-		r, err := scanRecording(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
-// ChannelListings says which listings in the guide are a channel's.
-func (d *DB) ChannelListings(ctx context.Context, channelID int64) (source int64, key string, err error) {
-	err = d.read.QueryRowContext(ctx, `SELECT ifnull(guide_source_id, 0), ifnull(guide_key, '') FROM channels WHERE id = ?`, channelID).
-		Scan(&source, &key)
-	return source, key, notFound(err)
-}
-
-// GuideProgrammeByKey finds where a booked programme of a channel's listings airs now. By the
-// guide's own id when it gives one; in an ordinary guide, whose programmes carry none (their
-// key is the channel and the start, so a moved programme has a new key), by the same title and
-// episode details within three hours either side of the booked time: a schedule change moves
-// a programme within its evening, and the window never reaches the same show's airing of the
-// next day. An airing already over is never taken.
-func (d *DB) GuideProgrammeByKey(ctx context.Context, source int64, guideKey, programmeKey string, booking Recording, now time.Time) (GuideProgramme, error) {
-	title, booked := booking.Title, booking.StartsAt
-	var p GuideProgramme
-	var starts, ends int64
-	// A guide may give one id to every airing of an episode: the airing nearest the booked
-	// time, and not yet over, is the booking's.
-	err := d.guide.read.QueryRowContext(ctx, `SELECT starts_at, ends_at, title, programme_key FROM programmes WHERE source_id = ? AND guide_key = ?
-		AND programme_key = ? AND ends_at > ? ORDER BY abs(starts_at - ?) LIMIT 1`, source, guideKey, programmeKey, now.UnixMilli(),
-		booked.UnixMilli()).Scan(&starts, &ends, &p.Title, &p.ProgrammeKey)
-	if errors.Is(err, sql.ErrNoRows) && !strings.HasPrefix(programmeKey, "id:") {
-		// The guide gives no ids: its key is the channel and the start, so a moved programme
-		// has a new key. The one programme of the same title that overlaps the booked time is
-		// it; none or several, and the booking stays unresolved.
-		var n int
-		err = d.guide.read.QueryRowContext(ctx, `SELECT count(*), ifnull(max(starts_at), 0), ifnull(max(ends_at), 0), ifnull(max(title), ''), ifnull(max(programme_key), '') FROM programmes
-			WHERE source_id = ? AND guide_key = ? AND title = ? AND starts_at < ? AND ends_at > ? AND ends_at > ?
-			AND (? = '' OR ifnull(episode_title, '') = ?) AND (? IS NULL OR season_number = ?) AND (? IS NULL OR episode_number = ?)`,
-			source, guideKey, title, booked.Add(3*time.Hour).UnixMilli(), booked.Add(-3*time.Hour).UnixMilli(), now.UnixMilli(),
-			booking.EpisodeTitle, booking.EpisodeTitle, booking.Season, booking.Season, booking.Episode, booking.Episode).
-			Scan(&n, &starts, &ends, &p.Title, &p.ProgrammeKey)
-		if err == nil && n != 1 {
-			err = sql.ErrNoRows
-		}
-	}
-	p.StartsAt, p.EndsAt = time.UnixMilli(starts), time.UnixMilli(ends)
-	return p, notFound(err)
-}
-
-// MoveBooking follows a booking's programme where the guide has moved it, or says it is no
-// longer in the guide (inGuide false), when nothing is recording it yet.
-func (d *DB) MoveBooking(ctx context.Context, id int64, key string, starts, ends time.Time, inGuide bool, now time.Time) error {
-	return d.write(ctx, Background, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`UPDATE recordings SET programme_key = CASE WHEN ? THEN ? ELSE programme_key END,
-			starts_at = CASE WHEN ? THEN ? ELSE starts_at END, ends_at = CASE WHEN ? THEN ? ELSE ends_at END,
-			in_guide = ?, updated_at = ? WHERE id = ? AND state = ?`, inGuide, key, inGuide, starts.UnixMilli(), inGuide, ends.UnixMilli(), inGuide,
-			now.UnixMilli(), id, RecordingScheduled)
-		if err != nil && strings.Contains(err.Error(), "UNIQUE") {
-			// Someone booked the moved airing already: that booking records it.
-			_, err = tx.Exec(`UPDATE recordings SET in_guide = 0, updated_at = ? WHERE id = ? AND state = ?`, now.UnixMilli(), id, RecordingScheduled)
-		}
-		return err
-	})
-}
-
-// RecordedBytes is how much the recordings in a library take, for the owner's space cap. It
-// adds up the library's files, as many as there are recordings.
-func (d *DB) RecordedBytes(ctx context.Context, libraryID int64) (int64, error) {
-	var n int64
-	err := d.read.QueryRowContext(ctx, `SELECT ifnull(sum(f.size), 0) FROM files f JOIN directories dr ON dr.id = f.directory_id
-		JOIN library_paths p ON p.id = dr.library_path_id WHERE p.library_id = ?`, libraryID).Scan(&n)
-	return n, err
-}
-
-// KeepCandidates lists the recorded titles the owner's default keep rule decides on: not
-// protected by Keep, and not from a series rule with its own keep choice, by show (the series
-// or the title) and newest first.
-func (d *DB) KeepCandidates(ctx context.Context) ([]Recording, error) {
-	rows, err := d.read.QueryContext(ctx, `SELECT `+recordingColumns+` FROM recordings r LEFT JOIN recording_rules u ON u.id = r.rule_id
-		WHERE r.state IN ('recorded', 'partial') AND r.keep = 0 AND u.id IS NULL
-		ORDER BY coalesce(r.series_key, r.title), r.starts_at DESC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Recording
-	for rows.Next() {
-		r, err := scanRecording(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
 }

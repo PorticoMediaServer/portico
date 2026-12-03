@@ -165,7 +165,7 @@ func (s *Service) plan(ctx context.Context, ch db.LibraryChannelSchedule, now ti
 		if err != nil {
 			return nil, nil, st, time.Time{}, nil, err
 		}
-		if len(current) > 0 && !current[0].StartsAt.After(now) {
+		if len(current) > 0 && !current[0].StartsAt.After(now) && current[0].ItemID != 0 {
 			from = current[0].EndsAt
 		}
 		if ch.Rebuild && ch.ScheduledThrough.After(from) {

@@ -2,14 +2,17 @@ package api
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync/atomic"
 	"time"
 
+	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 	"github.com/PorticoMediaServer/portico/server-next/internal/dvr"
 	"github.com/PorticoMediaServer/portico/server-next/internal/librarychannels"
 	"github.com/PorticoMediaServer/portico/server-next/internal/live"
+	"github.com/PorticoMediaServer/portico/server-next/internal/scan"
 )
 
 // liveTVArea is what Live TV and DVR (area 11) keeps on the server. Add this area's fields here and its start-up
@@ -51,6 +54,7 @@ func (s *Server) startLiveTV(ctx context.Context) error {
 		func() live.Tuning { return live.Document.Get(s.settings).Tuning() })
 	s.viewings = live.NewViewings(func() time.Time { return s.now() })
 	s.viewings.Check = s.liveViewingAllowed
+	s.db.WatchSessions(s.viewings.SignInsChanged)
 	// However a viewing ends, the HLS made for its device stops with it.
 	s.viewings.Ended = func(id string) {
 		if s.liveHLS != nil {
@@ -71,10 +75,63 @@ func (s *Server) startLiveTV(ctx context.Context) error {
 	s.recorder = dvr.New(s.db, s.tuners, s.sources, s.viewings, s.log, func() time.Time { return s.now() }, s.dvrOptions)
 	s.recorder.Deleted = s.stopPlaying
 	s.recorder.OnFinished = s.emitRecordingOutcome
+	s.recorder.ScanLibrary = s.scanRecordedTV
+	s.recorder.OnLibraryCreated = func(_ context.Context, lib db.Library) {
+		if s.scans != nil {
+			_, _ = s.scans.Scan(s.liveContext, lib.PublicID, 0, false)
+		}
+	}
 	s.goBackground(func() { s.recorder.Run(ctx) })
 	s.dvrRoutes()
 	s.liveProgrammeRoutes()
 	return nil
+}
+
+// scanRecordedTV runs Recorded TV scans through the server's real scan.Manager (with Prober,
+// artwork extraction, AfterScan hooks, and filesystem watcher registration) and waits for
+// the scan job to complete.
+func (s *Server) scanRecordedTV(ctx context.Context, lib db.Library) error {
+	if s.scans == nil {
+		return nil
+	}
+	var job db.Job
+	for {
+		var err error
+		job, err = s.scans.Scan(ctx, lib.PublicID, 0, false)
+		if errors.Is(err, scan.ErrScanBusy) {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(50 * time.Millisecond):
+				continue
+			}
+		}
+		if err != nil {
+			return err
+		}
+		break
+	}
+	tick := time.NewTicker(25 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		j, err := s.db.Job(ctx, job.PublicID)
+		if err != nil {
+			return err
+		}
+		switch j.State {
+		case db.JobDone:
+			return nil
+		case db.JobFailed:
+			return errors.New(j.Error)
+		case db.JobCancelled:
+			return context.Canceled
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+		}
+	}
 }
 
 // LiveSources returns the live TV source service, for wiring its listen port or test hooks.

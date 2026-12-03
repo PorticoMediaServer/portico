@@ -8307,6 +8307,9 @@
             "description": "PlaylistURL is a playlist's address; Uploaded says the owner sent the playlist itself.",
             "type": "string"
           },
+          "referer": {
+            "type": "string"
+          },
           "refreshHours": {
             "description": "RefreshHours is how often the guide is refreshed: 6 unless set, 1 to 168.",
             "type": "integer"
@@ -8315,11 +8318,19 @@
             "description": "ServerURL is an Xtream provider's address, TunerURL an HDHomeRun's.",
             "type": "string"
           },
+          "tunerCountManual": {
+            "description": "TunerCountManual records that the owner manually set tunerCount, so HDHomeRun/Xtream refreshes preserve their chosen cap instead of overwriting it.",
+            "type": "boolean"
+          },
           "tunerUrl": {
             "type": "string"
           },
           "uploaded": {
             "type": "boolean"
+          },
+          "userAgent": {
+            "description": "UserAgent and Referer are optional per-source HTTP headers sent when fetching streams.",
+            "type": "string"
           }
         },
         "type": "object"
@@ -29403,6 +29414,15 @@
             }
           },
           {
+            "description": "Set to true to return only conflicting upcoming recordings.",
+            "in": "query",
+            "name": "conflicts",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Opaque pagination cursor from a previous page.",
             "in": "query",
             "name": "cursor",
@@ -35574,6 +35594,15 @@
             "description": "Window end timestamp (RFC 3339).",
             "in": "query",
             "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated channel public ids (up to 50) for direct O(1) tile lookup.",
+            "in": "query",
+            "name": "channelIds",
             "required": false,
             "schema": {
               "type": "string"

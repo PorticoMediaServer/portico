@@ -1,13 +1,17 @@
 package live
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 )
 
 // Viewing is one device watching a source's channel. It is running state: a restart ends it
@@ -17,6 +21,11 @@ type Viewing struct {
 	UserID    int64
 	ProfileID int64
 	SignInID  int64
+	// Stamp and KeyID carry the credential that started this viewing so revocation,
+	// profile changes, and key revocation take effect immediately on stream requests
+	// and periodic rechecks.
+	Stamp     db.TokenStamp
+	KeyID     int64
 	ChannelID string
 	Grant     string // the stream's address is named by it, and it is the permission to read it
 	Input     *Input
@@ -185,6 +194,61 @@ func (v *Viewings) Stop(id string, userID int64) {
 	w.Input.Leave(w.use)
 }
 
+// SetAuth records the session stamp and API key id that authorized this viewing.
+func (v *Viewings) SetAuth(id string, stamp db.TokenStamp, keyID int64) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if w := v.byID[id]; w != nil {
+		w.Stamp, w.KeyID = stamp, keyID
+	}
+}
+
+// SignInsChanged is called by the database straight after a commit that ended sign-ins or
+// changed what some may see (role, profile, access). Viewings of ended sign-ins have their
+// streams closed synchronously before returning; cleanup and rechecks run off the writer.
+func (v *Viewings) SignInsChanged(ended, changed []int64) {
+	var stop []*Viewing
+	var check []Viewing
+	v.mu.Lock()
+	for id, w := range v.byID {
+		if w.SignInID == 0 {
+			continue
+		}
+		switch {
+		case slices.Contains(ended, w.SignInID):
+			delete(v.byID, id)
+			delete(v.byGrant, w.Grant)
+			if w.done != nil {
+				close(w.done)
+			}
+			stop = append(stop, w)
+		case slices.Contains(changed, w.SignInID):
+			check = append(check, *w)
+		}
+	}
+	v.mu.Unlock()
+	if len(stop)+len(check) == 0 {
+		return
+	}
+	go func() {
+		for _, w := range stop {
+			if v.Ended != nil {
+				v.Ended(w.ID)
+			}
+			w.Input.Leave(w.use)
+		}
+		if v.Check == nil {
+			return
+		}
+		ctx := context.Background()
+		for _, w := range check {
+			if ok, err := v.Check(ctx, w); err == nil && !ok {
+				v.Stop(w.ID, w.UserID)
+			}
+		}
+	}()
+}
+
 // SetPlay records how a viewing's device plays its channel, and says whether the viewing is
 // still there: one that ended meanwhile (the device started again) is not.
 func (v *Viewings) SetPlay(id string, play *Play) bool {
@@ -241,17 +305,76 @@ func (v *Viewings) Run(ctx context.Context) {
 	}
 }
 
+// SourceInput groups viewings sharing one channel input on a source, ordered oldest first.
+type SourceInput struct {
+	ChannelID int64
+	StartedAt time.Time
+	Viewings  []string
+}
+
 // OnSource lists the viewings watching a source's channels other than one, for a recording
-// that needs one of their tuners. The oldest come first.
+// that needs one of their tuners. The oldest come first (deterministic by StartedAt, then ID).
 func (v *Viewings) OnSource(sourceID, exceptChannel int64) []string {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	var out []string
+	type entry struct {
+		id      string
+		started time.Time
+	}
+	var list []entry
 	for id, w := range v.byID {
 		if w.Input.SourceID == sourceID && w.Input.ChannelID != exceptChannel {
-			out = append(out, id)
+			list = append(list, entry{id: id, started: w.StartedAt})
 		}
 	}
+	slices.SortFunc(list, func(a, b entry) int {
+		if c := a.started.Compare(b.started); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.id, b.id)
+	})
+	out := make([]string, len(list))
+	for i, e := range list {
+		out[i] = e.id
+	}
+	return out
+}
+
+// InputsOnSource groups viewings on a source (excluding exceptChannel) by their channel
+// input, ordered oldest-started input first (tie-breaking by ChannelID).
+func (v *Viewings) InputsOnSource(sourceID, exceptChannel int64) []SourceInput {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	type entry struct {
+		id      string
+		started time.Time
+	}
+	byChannel := map[int64][]entry{}
+	for id, w := range v.byID {
+		if w.Input.SourceID == sourceID && w.Input.ChannelID != exceptChannel {
+			byChannel[w.Input.ChannelID] = append(byChannel[w.Input.ChannelID], entry{id: id, started: w.StartedAt})
+		}
+	}
+	out := make([]SourceInput, 0, len(byChannel))
+	for chID, entries := range byChannel {
+		slices.SortFunc(entries, func(a, b entry) int {
+			if c := a.started.Compare(b.started); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.id, b.id)
+		})
+		ids := make([]string, len(entries))
+		for i, e := range entries {
+			ids[i] = e.id
+		}
+		out = append(out, SourceInput{ChannelID: chID, StartedAt: entries[0].started, Viewings: ids})
+	}
+	slices.SortFunc(out, func(a, b SourceInput) int {
+		if c := a.StartedAt.Compare(b.StartedAt); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ChannelID, b.ChannelID)
+	})
 	return out
 }
 

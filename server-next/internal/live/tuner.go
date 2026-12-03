@@ -2,23 +2,61 @@ package live
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/dialguard"
 	"github.com/PorticoMediaServer/portico/server-next/internal/diskspace"
 )
+
+// ErrNoTuner reports that every tuner of a source is busy (either locally tracked or
+// reported upstream via HTTP 503 / "All Tuners In Use").
+var ErrNoTuner = errors.New("every tuner is busy")
+
+var (
+	errPermanent     = errors.New("permanent stream error")
+	errStreamStalled = errors.New("the source stopped sending data")
+)
+
+type streamStatusError struct {
+	code       int
+	retryAfter time.Duration
+	permanent  bool
+	err        error
+}
+
+func (e *streamStatusError) Error() string {
+	if e.err != nil {
+		return fmt.Sprintf("the source answered %d: %v", e.code, e.err)
+	}
+	return fmt.Sprintf("the source answered %d", e.code)
+}
+
+func (e *streamStatusError) Unwrap() []error {
+	var errs []error
+	if e.permanent {
+		errs = append(errs, errPermanent)
+	}
+	if e.err != nil {
+		errs = append(errs, e.err)
+	}
+	return errs
+}
 
 // Use is one thing holding a channel's input: a viewer or a recording.
 type Use struct {
@@ -33,29 +71,34 @@ type Use struct {
 // NoTuner says every tuner of the source is busy, and with what.
 type NoTuner struct{ Using []Use }
 
-func (e *NoTuner) Error() string { return "every tuner is busy" }
+func (e *NoTuner) Error() string { return ErrNoTuner.Error() }
+func (e *NoTuner) Unwrap() error { return ErrNoTuner }
 
 // Tuning settings: how much can be rewound (in time and at most in bytes, per channel), and
 // how long a source that stops sending is tried again before the channel is said to have
 // stopped.
 type Tuning struct {
-	Buffer    time.Duration
-	UserAgent string
-	Stretch   time.Duration
-	MaxBytes  int64
-	Retry     time.Duration
+	Buffer      time.Duration
+	UserAgent   string
+	Stretch     time.Duration
+	MaxBytes    int64
+	Retry       time.Duration
+	ReadTimeout time.Duration
 }
 
 // DefaultTuning is the owner's defaults: 30 minutes of rewind but never more than 1.5 GB a
 // channel (30 minutes of a broadcast HD channel is about 4 GB, so the rewind of such a
 // channel is shorter), and 60 seconds of retrying. The server reads the owner's live document
 // for the stretch and retry time.
-var DefaultTuning = Tuning{Buffer: 8 * time.Second, UserAgent: "Portico", Stretch: 30 * time.Minute, MaxBytes: 1536 << 20, Retry: 60 * time.Second}
+var DefaultTuning = Tuning{Buffer: 8 * time.Second, UserAgent: "Portico", Stretch: 30 * time.Minute, MaxBytes: 1536 << 20, Retry: 60 * time.Second, ReadTimeout: defaultReadTimeout}
 
 const (
-	segmentLength = 4 * time.Second
-	lingerAfter   = time.Minute // a channel's input ends a minute after its last viewer leaves
-	packet        = 188         // MPEG-TS packets: a segment always ends on one
+	segmentLength      = 4 * time.Second
+	lingerAfter        = time.Minute // a channel's input ends a minute after its last viewer leaves
+	packet             = 188         // MPEG-TS packets: a segment always ends on one
+	defaultReadTimeout = 20 * time.Second
+	maxRetryBackoff    = 15 * time.Second
+	maxRetryAfter      = 60 * time.Second
 )
 
 // StreamClient reads a channel's stream: a connection that lasts as long as anyone watches,
@@ -71,7 +114,7 @@ func streamClientWith(control func(network, address string, c syscall.RawConn) e
 	transport.Proxy = nil
 	transport.DialContext = dialer.DialContext
 	transport.ResponseHeaderTimeout = 15 * time.Second
-	return &http.Client{Transport: transport}
+	return &http.Client{Transport: transport, CheckRedirect: checkRedirect}
 }
 
 // Tuners runs every channel's shared input. It is running state: after a restart nothing is
@@ -98,6 +141,7 @@ func NewTuners(dir string, client *http.Client, log *slog.Logger, now func() tim
 type Input struct {
 	ChannelID, SourceID int64
 	locator             string
+	headers             StreamHeaders
 	dir                 string
 	t                   *Tuners
 
@@ -127,6 +171,11 @@ type segment struct {
 // can always be joined; a new one needs a free tuner of its source, or NoTuner says what
 // is using them.
 func (t *Tuners) Tune(channelID, sourceID int64, tuners int, locator string, use *Use) (*Input, error) {
+	return t.TuneWithHeaders(channelID, sourceID, tuners, locator, StreamHeaders{}, use)
+}
+
+// TuneWithHeaders is Tune with optional per-source or per-channel HTTP headers.
+func (t *Tuners) TuneWithHeaders(channelID, sourceID int64, tuners int, locator string, headers StreamHeaders, use *Use) (*Input, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if in := t.inputs[channelID]; in != nil && in.alive() {
@@ -163,7 +212,7 @@ func (t *Tuners) Tune(channelID, sourceID int64, tuners int, locator string, use
 		return nil, &NoTuner{Using: using}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	in := &Input{ChannelID: channelID, SourceID: sourceID, locator: locator, t: t, uses: map[*Use]bool{}, started: t.now(),
+	in := &Input{ChannelID: channelID, SourceID: sourceID, locator: locator, headers: headers, t: t, uses: map[*Use]bool{}, started: t.now(),
 		dir: filepath.Join(t.dir, fmt.Sprintf("%d-%d", channelID, t.now().UnixNano())), cancel: cancel, done: make(chan struct{})}
 	in.changed = sync.NewCond(&in.mu)
 	in.uses[use] = true
@@ -284,6 +333,10 @@ func (in *Input) pump(ctx context.Context) {
 		if ctx.Err() != nil {
 			break
 		}
+		if errors.Is(err, errPermanent) {
+			in.stop(fmt.Errorf("the channel stopped: %w", err))
+			return
+		}
 		if delivered {
 			failingSince, failures = in.t.now(), 0 // it dropped just now, after sending
 		} else {
@@ -296,12 +349,79 @@ func (in *Input) pump(ctx context.Context) {
 			in.stop(fmt.Errorf("the channel stopped: %w", err))
 			return
 		}
+		delay := retryBackoff(delivered, failures, err)
 		select {
 		case <-ctx.Done():
-		case <-time.After(time.Second):
+		case <-time.After(delay):
 		}
 	}
 	in.stop(context.Canceled)
+}
+
+func retryBackoff(delivered bool, failures int, err error) time.Duration {
+	var base time.Duration
+	if delivered {
+		base = 250 * time.Millisecond
+	} else {
+		shift := max(failures-1, 0)
+		if shift > 5 {
+			shift = 5
+		}
+		base = min(500*time.Millisecond<<shift, maxRetryBackoff)
+	}
+	jitter := time.Duration(0)
+	if span := int64(base / 4); span > 0 {
+		jitter = time.Duration(rand.Int64N(span))
+	}
+	delay := base + jitter
+	var se *streamStatusError
+	if errors.As(err, &se) && se.retryAfter > 0 {
+		delay = max(delay, min(se.retryAfter, maxRetryAfter))
+	}
+	return delay
+}
+
+func (in *Input) readTimeout() time.Duration {
+	if d := in.t.tuning().ReadTimeout; d > 0 {
+		return d
+	}
+	return defaultReadTimeout
+}
+
+// idleTimeoutReader aborts a silently stalled HTTP body if no bytes arrive within timeout.
+type idleTimeoutReader struct {
+	r        io.ReadCloser
+	cancel   context.CancelFunc
+	timeout  time.Duration
+	timer    *time.Timer
+	timedOut atomic.Bool
+}
+
+func newIdleTimeoutReader(r io.ReadCloser, cancel context.CancelFunc, timeout time.Duration) *idleTimeoutReader {
+	ir := &idleTimeoutReader{r: r, cancel: cancel, timeout: timeout}
+	ir.timer = time.AfterFunc(timeout, func() {
+		ir.timedOut.Store(true)
+		cancel()
+		r.Close()
+	})
+	return ir
+}
+
+func (ir *idleTimeoutReader) Read(p []byte) (int, error) {
+	n, err := ir.r.Read(p)
+	if n > 0 {
+		ir.timer.Reset(ir.timeout)
+	}
+	if err != nil && ir.timedOut.Load() {
+		return n, errStreamStalled
+	}
+	return n, err
+}
+
+func (ir *idleTimeoutReader) Close() error {
+	ir.timer.Stop()
+	ir.cancel()
+	return ir.r.Close()
 }
 
 func (in *Input) stop(err error) {
@@ -319,15 +439,18 @@ func (in *Input) stop(err error) {
 // read copies one connection to the source into segments until it ends, and says whether it
 // brought any data. A source that answers with an HLS playlist is followed piece by piece.
 func (in *Input) read(ctx context.Context) (delivered bool, _ error) {
-	resp, err := in.get(ctx, in.locator)
+	reqCtx, reqCancel := context.WithCancel(ctx)
+	defer reqCancel()
+	resp, err := in.get(reqCtx, in.locator)
 	if err != nil {
 		return false, err
 	}
-	defer resp.Body.Close()
+	guarded := newIdleTimeoutReader(resp.Body, reqCancel, in.readTimeout())
+	defer guarded.Close()
 	w := &segmentWriter{in: in}
 	defer w.close()
-	body := bufio.NewReaderSize(resp.Body, packet*348) // about 64 KiB
-	if start, _ := body.Peek(10); strings.HasPrefix(strings.TrimPrefix(string(start), "\uFEFF"), "#EXTM3U") {
+	body := bufio.NewReaderSize(guarded, packet*348) // about 64 KiB
+	if start, _ := body.Peek(64); strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(string(start), "\uFEFF")), "#EXTM3U") {
 		err = in.followHLS(ctx, resp.Request.URL, body, w)
 	} else {
 		_, err = io.Copy(w, body)
@@ -338,60 +461,188 @@ func (in *Input) read(ctx context.Context) (delivered bool, _ error) {
 	return w.delivered, err
 }
 
+func parseRetryAfter(h string, now time.Time) time.Duration {
+	h = strings.TrimSpace(h)
+	if h == "" {
+		return 0
+	}
+	if secs, err := strconv.Atoi(h); err == nil && secs > 0 {
+		return time.Duration(secs) * time.Second
+	}
+	if t, err := http.ParseTime(h); err == nil {
+		if d := t.Sub(now); d > 0 {
+			return d
+		}
+	}
+	return 0
+}
+
 // get asks the source for one address and answers only a 200.
 func (in *Input) get(ctx context.Context, address string) (*http.Response, error) {
+	return in.getRange(ctx, address, "")
+}
+
+// getRange asks the source for one address, with an optional HTTP Range header.
+func (in *Input) getRange(ctx context.Context, address, byteRange string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
 	}
-	agent := in.t.tuning().UserAgent
+	agent := in.headers.UserAgent
+	if agent == "" {
+		agent = in.t.tuning().UserAgent
+	}
 	if agent == "" {
 		agent = "Portico"
 	}
 	req.Header.Set("User-Agent", agent)
+	if in.headers.Referer != "" {
+		req.Header.Set("Referer", in.headers.Referer)
+	}
+	if byteRange != "" {
+		req.Header.Set("Range", "bytes="+byteRange)
+	}
 	resp, err := in.t.client.Do(req)
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		return nil, fmt.Errorf("the source answered %d", resp.StatusCode)
+	if resp.StatusCode == http.StatusOK || (byteRange != "" && resp.StatusCode == http.StatusPartialContent) {
+		return resp, nil
 	}
-	return resp, nil
+	retry := parseRetryAfter(resp.Header.Get("Retry-After"), in.t.now())
+	hdhrErr := resp.Header.Get("X-HDHomeRun-Error")
+	snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusGone:
+		return nil, &streamStatusError{code: resp.StatusCode, permanent: true}
+	case http.StatusTooManyRequests:
+		return nil, &streamStatusError{code: resp.StatusCode, retryAfter: retry}
+	case http.StatusServiceUnavailable:
+		// HDHomeRun returns 503 with X-HDHomeRun-Error: 805 All Tuners In Use (or body mentioning tuners).
+		text := strings.ToLower(hdhrErr + " " + string(snippet))
+		allBusy := strings.Contains(text, "805") || strings.Contains(text, "all tuners") || strings.Contains(text, "no tuner")
+		return nil, &streamStatusError{code: resp.StatusCode, retryAfter: retry, permanent: allBusy, err: ErrNoTuner}
+	default:
+		return nil, &streamStatusError{code: resp.StatusCode, retryAfter: retry}
+	}
 }
 
-// segmentWriter writes a source's MPEG-TS into the input's segment files, whole packets only.
+// segmentWriter writes a source's MPEG-TS into the input's segment files, aligned on 0x47
+// sync bytes (whole 188-byte packets only), or raw fMP4 bytes when raw is true.
 type segmentWriter struct {
 	in        *Input
 	file      *os.File
 	held      []byte
+	init      []byte // optional fMP4 init segment prepended to each newly opened segment file
+	raw       bool
+	synced    bool
 	delivered bool
 }
 
+func (s *segmentWriter) setInit(init []byte) {
+	s.raw = true
+	if bytes.Equal(s.init, init) {
+		return
+	}
+	s.init = append([]byte(nil), init...)
+	if s.file != nil {
+		// Force a fresh segment file so the new init segment leads it cleanly.
+		s.close()
+	}
+}
+
 func (s *segmentWriter) Write(p []byte) (int, error) {
+	if s.raw {
+		if len(p) == 0 {
+			return 0, nil
+		}
+		if err := s.writeChunk(p); err != nil {
+			return 0, err
+		}
+		return len(p), nil
+	}
 	s.held = append(s.held, p...)
+	if !s.alignMPEGTS() {
+		return len(p), nil
+	}
 	whole := len(s.held) / packet * packet
 	if whole == 0 {
 		return len(p), nil
 	}
+	if err := s.writeChunk(s.held[:whole]); err != nil {
+		return 0, err
+	}
+	s.held = s.held[:copy(s.held, s.held[whole:])]
+	return len(p), nil
+}
+
+// alignMPEGTS ensures s.held starts on a confirmed 0x47 MPEG-TS sync byte whenever the
+// stream carries MPEG-TS sync bytes, while still passing through synthetic streams that
+// never contain 0x47 packets.
+func (s *segmentWriter) alignMPEGTS() bool {
+	if len(s.held) < packet {
+		return false
+	}
+	if s.held[0] == 0x47 {
+		if len(s.held) > packet && s.held[packet] == 0x47 {
+			s.synced = true
+		}
+		return true
+	}
+	// Search for a confirmed 0x47 ... 0x47 pair separated by 188 bytes.
+	if len(s.held) >= 2*packet {
+		limit := len(s.held) - packet
+		for i := 0; i < limit; i++ {
+			if s.held[i] == 0x47 && s.held[i+packet] == 0x47 {
+				s.held = s.held[:copy(s.held, s.held[i:])]
+				s.synced = true
+				return len(s.held) >= packet
+			}
+		}
+		if s.synced {
+			// Previously synced MPEG-TS stream lost sync: drop noise while keeping the
+			// trailing 2*packet-1 bytes in case a sync boundary straddles the next read.
+			if len(s.held) > 4*packet {
+				keep := 2*packet - 1
+				s.held = s.held[:copy(s.held, s.held[len(s.held)-keep:])]
+			}
+			return false
+		}
+		// Stream has never exhibited 0x47 sync bytes: pass through whole packet multiples.
+		return true
+	}
+	// Wait until we have at least 2*packet bytes before deciding whether leading bytes
+	// are unaligned MPEG-TS garbage or non-0x47 test data.
+	return false
+}
+
+func (s *segmentWriter) writeChunk(data []byte) error {
 	now := s.in.t.now()
 	if s.file == nil || s.in.segmentDue(now) {
 		s.close()
 		var err error
 		if s.file, err = s.in.newSegment(now); err != nil {
-			return 0, err
+			return err
+		}
+		if len(s.init) > 0 {
+			if _, err := s.file.Write(s.init); err != nil {
+				return err
+			}
+			s.in.mu.Lock()
+			s.in.segments[len(s.in.segments)-1].size += int64(len(s.init))
+			s.in.mu.Unlock()
 		}
 	}
-	if _, err := s.file.Write(s.held[:whole]); err != nil {
-		return 0, err
+	if _, err := s.file.Write(data); err != nil {
+		return err
 	}
 	s.delivered = true
 	s.in.mu.Lock()
-	s.in.segments[len(s.in.segments)-1].size += int64(whole)
+	s.in.segments[len(s.in.segments)-1].size += int64(len(data))
 	s.in.changed.Broadcast()
 	s.in.mu.Unlock()
-	s.held = s.held[:copy(s.held, s.held[whole:])]
-	return len(p), nil
+	return nil
 }
 
 func (s *segmentWriter) close() {

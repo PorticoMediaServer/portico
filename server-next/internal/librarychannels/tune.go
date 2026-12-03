@@ -50,26 +50,44 @@ func (s *Service) Tune(ctx context.Context, v db.Viewer, channelID string) (Tune
 		return Tuned{}, err
 	}
 	slate := &ErrSlate{}
+	// Pre-fetch visibility for upcoming rows so a slate's Next points to the first
+	// actually playable programme rather than an immediately following deleted/hidden slot.
+	var itemIDs []int64
+	for _, r := range rows {
+		if r.ItemID != 0 {
+			itemIDs = append(itemIDs, r.ItemID)
+		}
+	}
+	seen, err := s.db.VisibleItems(ctx, v, itemIDs)
+	if err != nil {
+		return Tuned{}, err
+	}
+	nextPlayable := func(after int, fallback time.Time) time.Time {
+		for i := after; i < len(rows); i++ {
+			if rows[i].ItemID != 0 && seen[rows[i].ItemID] != "" {
+				return rows[i].StartsAt
+			}
+		}
+		return fallback
+	}
 	for n, r := range rows {
 		if r.StartsAt.After(now) {
-			slate.Next = r.StartsAt
+			slate.Next = nextPlayable(n, r.StartsAt)
 			break
 		}
+		fallbackNext := r.EndsAt
 		if n+1 < len(rows) {
-			slate.Next = rows[n+1].StartsAt
-		} else {
-			slate.Next = r.EndsAt
+			fallbackNext = rows[n+1].StartsAt
 		}
+		slate.Next = nextPlayable(n+1, fallbackNext)
 		if r.ItemID == 0 {
+			// A deleted item left a dead slate; wake the scheduler so any pending rebuild runs promptly.
+			s.Wake()
 			break
-		}
-		seen, err := s.db.VisibleItems(ctx, v, []int64{r.ItemID})
-		if err != nil {
-			return Tuned{}, err
 		}
 		public, ok := seen[r.ItemID]
 		if !ok {
-			break // above the profile's limits: the slate plays
+			break // unavailable or above the profile's limits: the slate plays
 		}
 		out := Tuned{ItemID: public, Offset: now.Sub(r.StartsAt), StartsAt: r.StartsAt, EndsAt: r.EndsAt, Quality: b.Quality}
 		if b.LogoOnScreen.On && ch.LogoHash != "" {
