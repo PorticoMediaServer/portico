@@ -1,40 +1,50 @@
 ---
-title: Install on macOS
-description: Install Portico Server on an Apple silicon Mac and give it reliable access to your media folders.
+title: macOS
+description: Install, manage, upgrade, and uninstall Portico Server on Apple silicon Macs.
 category: install
 order: 2
 audience: Server owners
-updated: 2026-10-18
+updated: 2026-12-02
 ---
 
-Download the macOS package for Apple silicon (ARM64) Macs from the [Download Portico](/download/) page. If you downloaded a DMG, open it and run the `.pkg` inside. If you downloaded the `.pkg` directly, run it. The installer places the app at `/Applications/Portico Media Server.app` and installs the server service.
+Portico Server ships as a `.dmg` (containing the `.pkg` installer) for Apple silicon Macs (M1 and newer). Hardware transcoding uses Apple VideoToolbox automatically.
 
-## First launch
+> Prerelease packages are currently unsigned. Download only from the official [Download page](/download/) or GitHub Releases, verify `SHA256SUMS`, and approve the installer in **System Settings → Privacy & Security** if macOS prompts you.
 
-Open the installed app to open the server console in your browser, or visit `http://127.0.0.1:32500/`. If macOS asks you to confirm the download, follow its prompt. Follow [Complete first-run setup](/docs/install/first-run/).
+## Install
 
-## Automatic startup
+1. Open `Portico-Media-Server-macOS-arm64….dmg` and run the `.pkg` installer inside.
+2. The installer places `/Applications/Portico Media Server.app` and registers a per-user LaunchAgent (`tv.getportico.server.service`) so Portico runs whenever you are signed in.
+3. Open **Portico Media Server** from Applications (or visit `http://127.0.0.1:32500/` directly) and complete [first-run setup](/docs/start/quick-start/#2-finish-first-run-setup).
 
-The installer registers a system launchd service named `tv.getportico.server.service`. Its definition is `/Library/LaunchDaemons/tv.getportico.server.service.plist`. It runs as the hidden `_portico` account and starts at boot, before anyone signs in.
+Make sure your macOS account has permission to read your media folders and external drives. When macOS asks for Removable Volumes or Network Volumes permission, choose **Allow**.
 
-Opening the app opens the console. You don't need to add the app to Login Items to start the server.
+## Manage the background service
 
-To inspect the service, run:
+You can check status or restart the LaunchAgent from Terminal:
 
 ```sh
-sudo launchctl print system/tv.getportico.server.service
+# Check status
+launchctl print gui/$(id -u)/tv.getportico.server.service
+
+# Restart Portico Server
+launchctl kickstart -k gui/$(id -u)/tv.getportico.server.service
 ```
 
-## Data and folder access
+## Data and transcode folders
 
-The default data folder is `/Library/Application Support/Portico Media Server`. Back it up separately from your media. See [Portico data folder](/docs/install/server-data-folder/).
+| Folder | Default macOS path |
+| --- | --- |
+| **Data folder** (`main.db`, logs, artwork, backups, `setup-code.txt`) | `~/Library/Application Support/Portico` |
+| **Conversion cache** (temporary transcodes) | `~/Library/Caches/Portico Transcode` |
 
-Give the `_portico` service account read access to every media folder. If a folder is on an external disk or network share, make sure it mounts consistently and remains readable by that account after a restart. Access from your desktop account alone doesn't establish service access.
+Keep the data folder on your Mac's internal SSD rather than a network share.
 
-## Keep the Mac available
+## Upgrade and uninstall
 
-A Mac that's asleep can't serve media. Check its energy settings and how its external disks behave before other people rely on it.
+- **Upgrade:** Run the newer `.pkg` installer. It replaces the app bundle and restarts the service while preserving `~/Library/Application Support/Portico`.
+- **Uninstall:** Run the bundled uninstall script with `sudo`. It removes the app and LaunchAgent while keeping your data folder:
 
-## Check after a restart
-
-Restart the Mac. Confirm the launchd service is running, its media folders are available and a local client can connect without you opening the app.
+```sh
+sudo "/Applications/Portico Media Server.app/Contents/Resources/launchd/uninstall.sh"
+```

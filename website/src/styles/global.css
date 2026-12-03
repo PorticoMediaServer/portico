@@ -1625,16 +1625,16 @@ details[open] .faq-icon::after {
 
 @media (prefers-color-scheme: dark) {
   .theme-docs {
-    --d-bg: #070b10;
-    --d-panel: #0b1118;
-    --d-side: #090e14;
-    --d-text: #eef2f6;
-    --d-soft: #b6c0ca;
-    --d-dim: #7f8b97;
-    --d-line: rgba(214, 228, 240, 0.1);
-    --d-accent: #8fd0ff;
-    --d-accent-bg: rgba(108, 188, 246, 0.12);
-    --d-code: #121a23;
+    --d-bg: #071018;
+    --d-panel: #0c1924;
+    --d-side: #09141e;
+    --d-text: #eef5fa;
+    --d-soft: #b6c8d6;
+    --d-dim: #8399a8;
+    --d-line: rgba(238, 245, 250, 0.09);
+    --d-accent: #67bfe8;
+    --d-accent-bg: rgba(64, 159, 212, 0.14);
+    --d-code: #10212e;
   }
 }
 
@@ -1695,8 +1695,8 @@ details[open] .faq-icon::after {
   position: absolute;
   inset: auto 0 -1px;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(108, 188, 246, 0.7), rgba(242, 180, 90, 0.5), transparent);
-  opacity: 0.6;
+  background: linear-gradient(90deg, transparent 8%, rgba(64, 159, 212, 0.55) 50%, transparent 92%);
+  opacity: 0.7;
 }
 
 .docs-shell {

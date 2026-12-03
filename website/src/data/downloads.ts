@@ -8,6 +8,7 @@ export type PlatformIconName =
   | 'lg'
   | 'samsung'
   | 'fire-tv'
+  | 'desktop'
   | 'web';
 
 export type DownloadItem = {
