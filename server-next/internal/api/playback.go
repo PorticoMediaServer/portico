@@ -180,7 +180,7 @@ func (s *Server) playbackCaller(r *http.Request) playback.Caller {
 	language, _, _ := strings.Cut(r.Header.Get("Accept-Language"), ",")
 	language, _, _ = strings.Cut(language, ";")
 	return playback.Caller{Viewer: db.Viewer{UserID: c.UserID, ProfileID: c.ProfileID}, SignInID: c.SessionID,
-		AtHome: s.fromHome(r), Language: strings.TrimSpace(language)}
+		AtHome: s.fromHome(r), Language: strings.TrimSpace(language), RelayMaxKbps: s.relayMaxKbps(r)}
 }
 
 // deviceID is the device a capabilities route is about: one of the caller's own by id, or
@@ -372,10 +372,14 @@ func (s *Server) startPlayback(r *http.Request, req PlaybackStart) (PlaybackSess
 		}
 		in.Moving = asked.Moving
 	}
+	if err := s.checkRelayStreamLimit(r, in.Caller.SignInID, in.Moving); err != nil {
+		return PlaybackSession{}, err
+	}
 	session, ready, created, err := s.playback.Start(r.Context(), in)
 	if err != nil {
 		return PlaybackSession{}, playbackError(err)
 	}
+	s.noteRelayStreamStarted(r, session.ID, in.Caller.SignInID)
 	if in.Caller.SignInID != 0 && s.viewings != nil {
 		s.viewings.StopDevice(in.Caller.Viewer.UserID, in.Caller.SignInID) // a device plays one stream: a title replaces its channel
 	}
@@ -491,6 +495,7 @@ func (s *Server) stopPlayback(r *http.Request, req PlaybackStop) (None, error) {
 		position = nil // already saved at its observed time, not the stop request's arrival
 	}
 	s.playback.Stop(r.Context(), r.PathValue("id"), c.UserID, c.SessionID, position)
+	s.noteRelayStreamStopped(r.PathValue("id"))
 	return None{}, nil
 }
 

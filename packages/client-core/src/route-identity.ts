@@ -24,8 +24,8 @@ export type SignedRoutes = Readonly<{payload:string;signature:string}>;
 export type RouteKey = Readonly<{keyId:string;publicKey:string}>;
 /** A signed route (P2-67 Gate 2). Automatic `lan`/`public` routes are HTTPS IP names carrying their
  * literal `address` and effective `port`; `manual` routes are the owner's addresses as entered, and
- * `insecure` is exactly "this is plain HTTP". */
-export type RouteCandidate = Readonly<{baseUrl:string;class:'lan'|'public'|'manual';insecure:boolean;address?:string;port?:number;quality:'reachable'|'probe_required';generation:string}>;
+ * `insecure` is exactly "this is plain HTTP". Optional `kind: 'relay'` marks a Tier-4 relay route. */
+export type RouteCandidate = Readonly<{baseUrl:string;class:'lan'|'public'|'manual'|'relay';insecure:boolean;address?:string;port?:number;quality:'reachable'|'probe_required';generation:string;kind?:'relay';maxBitrateBps?:number}>;
 export const MAX_ROUTE_CANDIDATES=80;
 export type RouteDocument = Readonly<ServerPin & {kind:'portico.routes';version:'1';audience:string;name:string;policyRevision:number;claimGeneration:string;credentialGeneration:string;generation:string;candidates:readonly RouteCandidate[];issuedAt:string;expiresAt:string;algorithm:'Ed25519';keyId:string}>;
 export type VerifiedRoutes = Readonly<{envelope:SignedRoutes;document:RouteDocument}>;
@@ -105,16 +105,20 @@ export function privateRouteHost(host:string):boolean {
  const h=host.replace(/^\[|\]$/g,'').toLowerCase();if(h==='localhost'||h.endsWith('.local'))return true;
  const c=addressClass(h);return !!parseIP(h)&&(c==='lan'||c==='loopback');
 }
-const candidateKeys=['baseUrl','class','insecure','address','port','quality','generation'];
+const candidateKeys=['baseUrl','class','insecure','address','port','quality','generation','kind','maxBitrateBps'];
 const invalidCandidate=()=>new RouteError('invalid_routes','Invalid signed route candidate.');
 function routeCandidate(c:unknown,documentGeneration:string,suffixes:Set<string>):RouteCandidate {
- if(!object(c)||Object.keys(c).some(k=>!candidateKeys.includes(k))||!['lan','public','manual'].includes(String(c.class))||typeof c.insecure!=='boolean'||typeof c.baseUrl!=='string'||routeOrigin(c.baseUrl)!==c.baseUrl)throw invalidCandidate();
+ if(!object(c)||Object.keys(c).some(k=>!candidateKeys.includes(k))||!['lan','public','manual','relay'].includes(String(c.class))||typeof c.insecure!=='boolean'||typeof c.baseUrl!=='string'||routeOrigin(c.baseUrl)!==c.baseUrl)throw invalidCandidate();
  const quality=c.quality===undefined?'probe_required':c.quality,gen=c.generation===undefined?documentGeneration:c.generation;
  if(!['reachable','probe_required'].includes(String(quality))||!generation(gen)||BigInt(gen)>BigInt(documentGeneration))throw invalidCandidate();
+ if(c.kind!==undefined&&c.kind!=='relay')throw invalidCandidate();
+ if(c.maxBitrateBps!==undefined&&(typeof c.maxBitrateBps!=='number'||!Number.isFinite(c.maxBitrateBps)||c.maxBitrateBps<0))throw invalidCandidate();
  const url=new URL(c.baseUrl),insecure=url.protocol==='http:';
  if(c.insecure!==insecure||(insecure&&c.class!=='manual'))throw invalidCandidate();
- const cls=c.class as RouteCandidate['class'],base={baseUrl:c.baseUrl,class:cls,insecure,quality:quality as RouteCandidate['quality'],generation:gen};
- if(cls==='manual'){if(c.address!==undefined||c.port!==undefined)throw invalidCandidate();return Object.freeze(base);}
+ const cls=c.class as RouteCandidate['class'];
+ const relayMeta={...(c.kind==='relay'||cls==='relay'?{kind:'relay' as const}:{}),...(typeof c.maxBitrateBps==='number'?{maxBitrateBps:c.maxBitrateBps}:{})};
+ const base={baseUrl:c.baseUrl,class:cls,insecure,quality:quality as RouteCandidate['quality'],generation:gen,...relayMeta};
+ if(cls==='manual'||cls==='relay'){if(c.address!==undefined||c.port!==undefined)throw invalidCandidate();return Object.freeze(base);}
  // Automatic: the IP name must decode to exactly the signed literal, on the URL's own port.
  const name=parseDirectName(url.hostname),address=typeof c.address==='string'?parseIP(c.address):undefined,port=Number(url.port||443);
  if(!name||!address||!sameIP(name.address,address)||formatIP(address)!==c.address||c.port!==port)throw invalidCandidate();

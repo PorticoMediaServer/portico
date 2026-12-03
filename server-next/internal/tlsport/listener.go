@@ -23,17 +23,42 @@ var maxInFlightSniffs = 256
 // (a handshake record), which no HTTP request starts with. Each new connection is looked at in
 // its own bounded goroutine, so a slow one never holds up the others or exhausts resources.
 func Listen(ln net.Listener, config *tls.Config) net.Listener {
+	return ListenMulti(ln, config)
+}
+
+// ListenMulti wraps primary alongside any optional auxiliary listeners (such as a blind-TLS
+// relay tunnel listener) so connections from every listener share config, sniffing, and HTTP
+// serving. Auxiliary listener errors stop only that listener; primary listener errors or
+// Close tear down the combined listener.
+func ListenMulti(primary net.Listener, config *tls.Config, extra ...net.Listener) net.Listener {
 	limit := maxInFlightSniffs
 	if limit < 1 {
 		limit = 1
 	}
-	l := &listener{Listener: ln, config: config, ready: make(chan net.Conn), done: make(chan struct{}), sem: make(chan struct{}, limit)}
-	go l.acceptLoop()
+	aux := make([]net.Listener, 0, len(extra))
+	for _, ln := range extra {
+		if ln != nil {
+			aux = append(aux, ln)
+		}
+	}
+	l := &listener{
+		Listener: primary,
+		extra:    aux,
+		config:   config,
+		ready:    make(chan net.Conn),
+		done:     make(chan struct{}),
+		sem:      make(chan struct{}, limit),
+	}
+	go l.acceptLoop(primary, true)
+	for _, ln := range aux {
+		go l.acceptLoop(ln, false)
+	}
 	return l
 }
 
 type listener struct {
 	net.Listener
+	extra  []net.Listener
 	config *tls.Config
 	ready  chan net.Conn
 	done   chan struct{}
@@ -43,19 +68,21 @@ type listener struct {
 	err    error
 }
 
-func (l *listener) acceptLoop() {
+func (l *listener) acceptLoop(src net.Listener, primary bool) {
 	for {
-		c, err := l.Listener.Accept()
+		c, err := src.Accept()
 		if err != nil {
 			var ne net.Error
 			if errors.As(err, &ne) && ne.Timeout() {
 				time.Sleep(10 * time.Millisecond)
 				continue
 			}
-			l.mu.Lock()
-			l.err = err
-			l.mu.Unlock()
-			l.Close()
+			if primary {
+				l.mu.Lock()
+				l.err = err
+				l.mu.Unlock()
+				l.Close()
+			}
 			return
 		}
 		select {
@@ -107,6 +134,9 @@ func (l *listener) Close() error {
 	l.once.Do(func() {
 		close(l.done)
 		err = l.Listener.Close()
+		for _, ln := range l.extra {
+			_ = ln.Close()
+		}
 	})
 	return err
 }
@@ -118,6 +148,11 @@ type peeked struct {
 }
 
 func (p *peeked) Read(b []byte) (int, error) { return p.r.Read(b) }
+
+// NetConn and Unwrap expose the underlying connection so ConnContext hooks can inspect
+// metadata (such as RelayContext) even after tls.Server wraps the peeked connection.
+func (p *peeked) NetConn() net.Conn { return p.Conn }
+func (p *peeked) Unwrap() net.Conn  { return p.Conn }
 
 // ReadFrom keeps the kernel's file-to-socket copy (sendfile) that net/http uses for media:
 // io.Copy hands over to the TCP connection's own ReadFrom. Writes never pass the peek buffer.

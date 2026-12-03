@@ -242,6 +242,9 @@ type Caller struct {
 	// Language is the language the app is shown in, as the request named it, or "". It is
 	// what "the app's language" means in the viewer's preferred audio and subtitle languages.
 	Language string
+	// RelayMaxKbps, when above 0, caps effective remote bitrate inside a blind-TLS relay's
+	// bandwidth ceiling (leaving headroom for audio and container/HLS overhead).
+	RelayMaxKbps int
 }
 
 // network decides which kind of connection a request is on. The server tells home from away;
@@ -424,7 +427,7 @@ func (s *Service) resolve(ctx context.Context, c Caller, device db.SessionDevice
 		return out, err
 	}
 	out.item, out.device, out.network, out.prefs = item, device, network(ask.Network, c.AtHome), prefs
-	roomKbps, limited, upload := s.room(item.Kind, out.network, self, device.ID, admitting)
+	roomKbps, limited, upload := s.room(item.Kind, out.network, self, device.ID, admitting, c.RelayMaxKbps)
 
 	type attempt struct {
 		version db.PlaybackVersion
@@ -502,6 +505,11 @@ func (s *Service) resolve(ctx context.Context, c Caller, device db.SessionDevice
 			return a
 		}
 		a.choice.Quality = ceiling(a.choice.Quality, ask.MaxKbps)
+		if c.RelayMaxKbps > 0 && !audioKind(item.Kind) {
+			if m := measure(version, item.Kind, a.menu, a.choice.Quality); m == 0 || m > c.RelayMaxKbps {
+				a.choice.Quality = ceiling(a.choice.Quality, c.RelayMaxKbps)
+			}
+		}
 		request := PlanRequest{PrepareAudio: ask.prepareAudio, Item: item, Version: version, Capabilities: capabilities,
 			Choice: a.choice, Network: out.network,
 			Failures: failures, Preferences: prefs}

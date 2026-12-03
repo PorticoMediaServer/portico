@@ -34,7 +34,7 @@ func (s *Service) UseSettings(st *settings.Settings) { s.settings = st }
 // that device plays. admitting is false for a change that keeps the quality (a subtitle or
 // sound track): no limit applies to it, so a limit lowered after the stream began never
 // lowers it.
-func (s *Service) room(kind db.ItemKind, network, self string, deviceID int64, admitting bool) (kbps int, limited, upload bool) {
+func (s *Service) room(kind db.ItemKind, network, self string, deviceID int64, admitting bool, relayMaxKbps int) (kbps int, limited, upload bool) {
 	if network == NetworkLocal || !admitting {
 		return 0, false, false
 	}
@@ -44,6 +44,10 @@ func (s *Service) room(kind db.ItemKind, network, self string, deviceID int64, a
 		kbps = owner.AwayMusicKbps
 	}
 	limited = kbps > 0
+	if relayMaxKbps > 0 && (!limited || relayMaxKbps < kbps) {
+		kbps = relayMaxKbps
+		limited = true
+	}
 	if owner.UploadSpeedKbps <= 0 {
 		return kbps, limited, false
 	}

@@ -3,7 +3,8 @@
  * this app was built with, the list's signature against the certified key, the account, a version no
  * lower than the one held, and every server's id against the digest of its key. */
 import type {RouteCrypto} from './route-identity.ts';
-import type {HostedServer} from './http.ts';
+import type {HostedServer, HostedServerAddressDescriptor, HostedServerRelay} from './http.ts';
+import {isRelayHost} from './network-locality.ts';
 import {porticoAccount} from './portico-account.ts';
 import {heldFor} from './portico-services-native.ts';
 
@@ -14,7 +15,9 @@ const rootKey = (spki = PORTICO_ROOT_PUBLIC_KEY) => bytes(atob(spki)).slice(-32)
 
 export type Certificate = Readonly<{keyId: string; publicKey: string; purpose: string; notBefore: string; notAfter: string; revision: number; revoked: readonly string[]; signature: string}>;
 export type Envelope = Readonly<{payload: string; signature: string; keyId: string; certificate?: Certificate}>;
-export type ListedServer = Readonly<{serverId: string; publicKey: string; name: string; role: string; owner: boolean; addresses: readonly string[]}>;
+export type ServerRelayInfo = HostedServerRelay;
+export type ServerAddressDescriptor = HostedServerAddressDescriptor;
+export type ListedServer = Readonly<{serverId: string; publicKey: string; name: string; role: string; owner: boolean; addresses: readonly string[]; relay?: ServerRelayInfo; addressDescriptors?: readonly ServerAddressDescriptor[]}>;
 export type ServerList = Readonly<{kind: 'portico.server-list'; accountId: string; version: number; servers: readonly ListedServer[]; issuedAt: string}>;
 
 export class ServerListRefused extends Error {
@@ -72,34 +75,126 @@ export async function serverIdOf(publicKey: Uint8Array, crypto: RouteCrypto): Pr
   return 'srv_' + encode(await crypto.sha256(concat(utf8('portico.server.identity.v1\x00'), publicKey)));
 }
 
+function urlIsRelay(raw: string): boolean {
+  try { return isRelayHost(new URL(raw).hostname); } catch { return false; }
+}
+
+function parseAddressEntry(raw: unknown): ServerAddressDescriptor {
+  if (typeof raw === 'string') {
+    const kind = urlIsRelay(raw) ? 'relay' : undefined;
+    return Object.freeze(kind ? {url: raw, kind} : {url: raw});
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return refuse();
+  const obj = raw as Record<string, unknown>;
+  const url = typeof obj.url === 'string' ? obj.url : typeof obj.baseUrl === 'string' ? obj.baseUrl : typeof obj.address === 'string' ? obj.address : undefined;
+  if (url === undefined) return refuse();
+  if (obj.kind !== undefined && typeof obj.kind !== 'string') return refuse();
+  if (obj.maxBitrateBps !== undefined && (typeof obj.maxBitrateBps !== 'number' || !Number.isFinite(obj.maxBitrateBps) || obj.maxBitrateBps < 0)) return refuse();
+  const isRelay = obj.kind === 'relay' || urlIsRelay(url);
+  return Object.freeze({url, ...(isRelay ? {kind: 'relay' as const} : {}), ...(typeof obj.maxBitrateBps === 'number' ? {maxBitrateBps: obj.maxBitrateBps} : {})});
+}
+
+function parseServerRelay(raw: unknown): ServerRelayInfo | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'object' || Array.isArray(raw)) return refuse();
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.origin !== 'string' || !obj.origin) return refuse();
+  if (obj.maxBitrateBps !== undefined && (typeof obj.maxBitrateBps !== 'number' || !Number.isFinite(obj.maxBitrateBps) || obj.maxBitrateBps < 0)) return refuse();
+  return Object.freeze({origin: obj.origin, ...(typeof obj.maxBitrateBps === 'number' ? {maxBitrateBps: obj.maxBitrateBps} : {})});
+}
+
+function normalizeServerAddresses(rawAddresses: readonly unknown[], rawRelay: unknown): {addresses: readonly string[]; relay?: ServerRelayInfo; addressDescriptors?: readonly ServerAddressDescriptor[]} {
+  const relayObj = parseServerRelay(rawRelay);
+  const descriptors: ServerAddressDescriptor[] = [];
+  const byUrl = new Map<string, number>();
+  for (const item of rawAddresses) {
+    const parsed = parseAddressEntry(item);
+    if (!parsed.url) {
+      descriptors.push(parsed);
+      continue;
+    }
+    const existing = byUrl.get(parsed.url);
+    if (existing !== undefined) {
+      const prev = descriptors[existing]!;
+      const kind = prev.kind ?? parsed.kind;
+      const maxBitrateBps = prev.maxBitrateBps ?? parsed.maxBitrateBps;
+      descriptors[existing] = Object.freeze({url: parsed.url, ...(kind ? {kind} : {}), ...(maxBitrateBps !== undefined ? {maxBitrateBps} : {})});
+    } else {
+      byUrl.set(parsed.url, descriptors.length);
+      descriptors.push(parsed);
+    }
+  }
+  if (relayObj) {
+    const existing = byUrl.get(relayObj.origin);
+    if (existing !== undefined) {
+      const prev = descriptors[existing]!;
+      const maxBitrateBps = relayObj.maxBitrateBps ?? prev.maxBitrateBps;
+      descriptors[existing] = Object.freeze({url: relayObj.origin, kind: 'relay', ...(maxBitrateBps !== undefined ? {maxBitrateBps} : {})});
+    } else {
+      byUrl.set(relayObj.origin, descriptors.length);
+      descriptors.push(Object.freeze({url: relayObj.origin, kind: 'relay', ...(relayObj.maxBitrateBps !== undefined ? {maxBitrateBps: relayObj.maxBitrateBps} : {})}));
+    }
+  }
+  const firstRelay = descriptors.find(d => d.kind === 'relay' && d.url.length > 0);
+  const relay = relayObj ?? (firstRelay ? Object.freeze({origin: firstRelay.url, ...(firstRelay.maxBitrateBps !== undefined ? {maxBitrateBps: firstRelay.maxBitrateBps} : {})}) : undefined);
+  const hasRelayMeta = !!relay || descriptors.some(d => d.kind === 'relay' || d.maxBitrateBps !== undefined);
+  const addresses = Object.freeze(descriptors.map(d => d.url));
+  return {addresses, ...(relay ? {relay} : {}), ...(hasRelayMeta ? {addressDescriptors: Object.freeze(descriptors)} : {})};
+}
+
 /** `trust.Verifier.OpenServerList`: `held` is the version of the list this device already holds. */
 export async function openServerList(e: Envelope, accountId: string, held: number, crypto: RouteCrypto, now = Date.now(), root?: Uint8Array): Promise<ServerList> {
-  let list: ServerList;
-  try { list = JSON.parse(new TextDecoder().decode(await openEnvelope(e, crypto, now, [], root))) as ServerList; } catch (error) { if (error instanceof ServerListRefused) throw error; return refuse(); }
-  if (!list || list.kind !== 'portico.server-list' || list.accountId !== accountId || !Number.isSafeInteger(list.version) || list.version < 1 || list.version < held
-    || !Array.isArray(list.servers)) return refuse();
-  for (const server of list.servers) {
-    if (!server || typeof server.serverId !== 'string' || typeof server.name !== 'string' || !Array.isArray(server.addresses)
-      || server.addresses.some((address: unknown) => typeof address !== 'string')) return refuse();
+  let raw: {kind?: unknown; accountId?: unknown; version?: unknown; servers?: unknown; issuedAt?: unknown};
+  try { raw = JSON.parse(new TextDecoder().decode(await openEnvelope(e, crypto, now, [], root))) as typeof raw; } catch (error) { if (error instanceof ServerListRefused) throw error; return refuse(); }
+  if (!raw || raw.kind !== 'portico.server-list' || raw.accountId !== accountId || !Number.isSafeInteger(raw.version) || (raw.version as number) < 1 || (raw.version as number) < held
+    || !Array.isArray(raw.servers)) return refuse();
+  const servers: ListedServer[] = [];
+  for (const entry of raw.servers) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return refuse();
+    const server = entry as Record<string, unknown>;
+    if (typeof server.serverId !== 'string' || typeof server.name !== 'string' || !Array.isArray(server.addresses)) return refuse();
     if (await serverIdOf(base64url(server.publicKey), crypto) !== server.serverId) return refuse();
+    const normalized = normalizeServerAddresses(server.addresses, server.relay);
+    servers.push(Object.freeze({
+      serverId: server.serverId,
+      publicKey: server.publicKey as string,
+      name: server.name,
+      role: typeof server.role === 'string' ? server.role : '',
+      owner: Boolean(server.owner),
+      addresses: normalized.addresses,
+      ...(normalized.relay ? {relay: normalized.relay} : {}),
+      ...(normalized.addressDescriptors ? {addressDescriptors: normalized.addressDescriptors} : {}),
+    }));
   }
-  return list;
+  return Object.freeze({kind: 'portico.server-list', accountId: raw.accountId as string, version: raw.version as number, servers: Object.freeze(servers), issuedAt: String(raw.issuedAt ?? '')});
 }
 
 /** A checked list's servers in the shape the apps' server lists read. All listed addresses are
- * preserved in order (`addresses`), with the first as `baseUrl` for callers that read one address;
- * signing in to a listed server is its own step. */
+ * preserved in order (`addresses`), with the first non-relay address as `baseUrl` for callers
+ * that read one address; signing in to a listed server is its own step. */
 export function listedServers(list: ServerList): HostedServer[] {
   return list.servers.map(server => {
-    const addresses = Object.freeze([...new Set(server.addresses.filter(address => address.length > 0))]);
-    return {id: server.serverId, name: server.name, baseUrl: addresses[0] ?? '', addresses, publicKey: server.publicKey,
-      policyRevision: 0, ...(['owner', 'admin', 'member'].includes(server.role) ? {role: server.role as 'owner' | 'admin' | 'member', ownedByMe: server.owner} : {})};
+    const normalized = normalizeServerAddresses(server.addresses as readonly unknown[], server.relay);
+    const descriptors = server.addressDescriptors ?? normalized.addressDescriptors;
+    const relay = server.relay ?? normalized.relay;
+    const addresses = Object.freeze([...new Set(normalized.addresses.filter(address => address.length > 0))]);
+    const relaySet = new Set<string>(descriptors?.filter(d => d.kind === 'relay').map(d => d.url) ?? []);
+    if (relay?.origin) relaySet.add(relay.origin);
+    const primary = addresses.find(a => !relaySet.has(a) && !urlIsRelay(a)) ?? addresses[0] ?? '';
+    return {id: server.serverId, name: server.name, baseUrl: primary, addresses, publicKey: server.publicKey,
+      policyRevision: 0, ...(['owner', 'admin', 'member'].includes(server.role) ? {role: server.role as 'owner' | 'admin' | 'member', ownedByMe: server.owner} : {}),
+      ...(relay ? {relay} : {}), ...(descriptors ? {addressDescriptors: descriptors} : {})};
   });
 }
 
-/** Ordered, deduplicated addresses for a listed server: `baseUrl` first, then any fallback addresses. */
-export function listedServerAddresses(server: Pick<HostedServer, 'baseUrl' | 'addresses'>): string[] {
-  return [...new Set([server.baseUrl, ...(server.addresses ?? [])].filter((value): value is string => typeof value === 'string' && value.length > 0))];
+/** Ordered, deduplicated addresses for a listed server: direct addresses first, relay addresses last. */
+export function listedServerAddresses(server: Pick<HostedServer, 'baseUrl' | 'addresses' | 'relay' | 'addressDescriptors'>): string[] {
+  const relaySet = new Set<string>(server.addressDescriptors?.filter(d => d.kind === 'relay').map(d => d.url) ?? []);
+  if (server.relay?.origin) relaySet.add(server.relay.origin);
+  const all = [...new Set([server.baseUrl, ...(server.addresses ?? []), ...(server.relay?.origin ? [server.relay.origin] : [])].filter((value): value is string => typeof value === 'string' && value.length > 0))];
+  const direct = all.filter(url => !relaySet.has(url) && !urlIsRelay(url));
+  const relayed = all.filter(url => relaySet.has(url) || urlIsRelay(url));
+  return [...direct, ...relayed];
 }
 
 /** `GET /v1/servers` with the person's access token, checked. */

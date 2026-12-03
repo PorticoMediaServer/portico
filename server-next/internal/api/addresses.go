@@ -289,6 +289,9 @@ func (s *Server) underOwnZone(address string, v RemoteAccessSettings) bool {
 	if err != nil {
 		return false
 	}
+	if port == 443 && strings.EqualFold(host, "relay."+zone) {
+		return true
+	}
 	if port == s.listenPort() || port == v.PublicPort {
 		return true
 	}

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/hosted"
 	"github.com/PorticoMediaServer/portico/server-next/internal/portmap"
 	"github.com/PorticoMediaServer/portico/server-next/internal/publicaddr"
+	"github.com/PorticoMediaServer/portico/server-next/internal/relayclient"
 	"github.com/PorticoMediaServer/portico/server-next/internal/strm"
 	"github.com/PorticoMediaServer/portico/server-next/internal/tlsport"
 )
@@ -46,6 +48,9 @@ type setupArea struct {
 	// contacts nothing unless the server is linked to a Portico Account, so a server with
 	// local sign-in never does. See portico_link.go.
 	link *porticoLink
+	// relay manages the dormant-by-default blind-TLS relay tunnel. See relay_limits.go.
+	relay        *relayclient.Manager
+	relayStreams relayStreamTracker
 }
 
 // startSetup builds this area's services and registers its routes and job kinds. New calls it
@@ -99,6 +104,14 @@ func (s *Server) startSetup(ctx context.Context) error {
 	if err := s.startPortico(ctx); err != nil {
 		return err
 	}
+	// Relay stays 100% dormant by default (zero background traffic unless explicitly enabled).
+	s.relay = relayclient.New(relayclient.Options{
+		Enabled:    os.Getenv("PORTICO_RELAY_ENABLED") == "1",
+		FetchGrant: s.link.client.RelayGrant,
+		Log:        s.networkLog,
+		Now:        func() time.Time { return s.now() },
+	})
+	s.goBackground(func() { s.relay.Run(ctx) })
 	// Whatever must hear that the server is linked, or no longer is, is set on s.link here
 	// (onLinked, onUnlinked, published), above the line that starts its background work.
 	// The certificate client asks for the server's address and certificate only between the

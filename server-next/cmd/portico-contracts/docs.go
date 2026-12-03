@@ -143,7 +143,7 @@ func cleanDoc(raw string) string {
 }
 
 // isPorticoServicePath identifies routes that integrate with Portico's optional hosted
-// identity/relay/cast services rather than the open self-hosted Portico Server protocol.
+// identity and Cast services rather than the open self-hosted Portico Server protocol.
 func isPorticoServicePath(path string) bool {
 	return strings.HasPrefix(path, "/v1/auth/portico") ||
 		strings.HasPrefix(path, "/v1/hosted/") ||
@@ -199,7 +199,7 @@ func openAPITags() []object {
 		{"name": "Console API", "description": "Owner and administrator operations under /v1/admin."},
 		{"name": "Clients", "description": "Operations intended for signed-in interactive client applications."},
 		{"name": "Integrations", "description": "Client API operations callable with scoped API keys or personal tokens."},
-		{"name": "Portico Services (Optional)", "description": "Optional hosted identity, relay, and Cast routes. " +
+		{"name": "Portico Services (Optional)", "description": "Optional hosted identity and Cast routes. " +
 			"Independent third-party clients never need Portico Services: POST /v1/auth/sign-in, POST /v1/auth/codes, " +
 			"and scoped API keys/personal tokens form the complete open self-hosted auth surface."},
 		{"name": "System", "description": "Server discovery, health checks, OpenAPI spec, and first-run setup."},
