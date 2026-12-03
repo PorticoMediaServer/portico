@@ -140,22 +140,52 @@ async function fixture({isTV = false, width, height, role = 'owner', sources = t
 const order = (tree: any, wanted: string[]) => nodes(tree).map(node => node.props?.testID).filter((id): id is string => wanted.includes(id));
 
 // Item 5
-for (const [name, width, height, expected] of [['phone', 390, 844, 'list'], ['upright tablet', 820, 1180, 'guide']] as const) {
-  test(`Live TV ${name} with no remembered choice opens on ${expected}`, async () => {
+for (const [name, width, height, expected] of [['phone', 390, 844, 'guide'], ['upright tablet', 820, 1180, 'guide']] as const) {
+  test(`Live TV ${name} with no remembered choice opens on ${expected}, with Guide on the left and no owner button`, async () => {
     const f = await fixture({width, height}); try {
       assert.equal(f.find('live-view').props.value, expected);
+      assert.deepEqual(f.find('live-view').props.items.map((item: any) => item.value), ['guide', 'list'], 'Guide on the left, List on the right');
+      assert.equal(f.find('live-owner-open'), undefined, 'phone/medium toolbar omits the owner sliders button');
     } finally {await f.close();}
   });
 }
-test('a remembered List choice still wins on a tablet, and a remembered Guide choice on a phone', async () => {
+test('a remembered List choice still wins on a phone or tablet, and switching back to Guide works', async () => {
   const tablet = await fixture({width: 820, height: 1180}); try {
     tablet.controller.chooseView('list'); await tablet.host.settle();
     assert.equal(tablet.find('live-view').props.value, 'list');
   } finally {await tablet.close();}
   const portrait = await fixture({width: 390, height: 844}); try {
+    portrait.controller.chooseView('list'); await portrait.host.settle();
+    assert.equal(portrait.find('live-view').props.value, 'list');
     portrait.controller.chooseView('guide'); await portrait.host.settle();
     assert.equal(portrait.find('live-view').props.value, 'guide');
   } finally {await portrait.close();}
+});
+
+test('phone Live TV source picker matches chip geometry, day picker renders as a tappable button, and now marker draws pill + downward pointer without a full-height vertical line', async () => {
+  const f = await fixture({width: 390, height: 844}); try {
+    const sourcePicker = f.find('live-source');
+    assert.ok(sourcePicker, 'source picker rendered');
+    assert.equal(sourcePicker.props.style.height, f.theme.spec.chip.height.phone, 'source picker matches chip height so borders are never clipped');
+    assert.equal(sourcePicker.props.style.borderRadius, f.theme.spec.chip.radius.phone);
+    assert.equal(sourcePicker.props.style.paddingHorizontal, f.theme.spec.chip.paddingX.phone);
+
+    const dayPicker = f.find('live-day');
+    assert.ok(dayPicker, 'day picker rendered on default guide view');
+    const dayStyles = Array.isArray(dayPicker.props.style) ? Object.assign({}, ...dayPicker.props.style) : dayPicker.props.style;
+    assert.equal(dayStyles.backgroundColor, f.theme.colors.raisedHigh, 'day picker has raised button background');
+    assert.equal(dayStyles.borderColor, f.theme.colors.lineStrong, 'day picker has crisp button border');
+    assert.equal(dayStyles.minHeight, f.theme.spec.chip.height.phone, 'day picker aligns with chip height');
+
+    const rulerMarker = f.find('live-now-ruler-marker');
+    assert.ok(rulerMarker, 'now marker rendered on ruler');
+    assert.equal(rulerMarker.props.style.height, 36, 'now marker stays confined to the ruler height (no full-height vertical line)');
+    assert.equal(rulerMarker.props.style.bottom, undefined, 'no bottom:0 full-height overlay');
+    assert.ok(f.find('live-now-pill'), 'current time blue pill rendered');
+    const pointer = f.find('live-now-pointer');
+    assert.ok(pointer, 'downward pointer triangle rendered underneath the blue pill');
+    assert.equal(pointer.props.style.borderTopColor, f.theme.colors.accentStrong);
+  } finally {await f.close();}
 });
 
 // Item 2

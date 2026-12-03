@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {guideViewChoice} from '../src/screens/live/guide-view-choice.ts';
 import {guideListRowHeight, guideVisibleRows} from '../src/screens/live/guide-window.ts';
 
-test('First-use guide presentation follows portrait and landscape windows', () => {
-  assert.equal(guideViewChoice(undefined, undefined, 390, 844), 'list');
+test('First-use guide presentation defaults to guide across portrait and landscape windows', () => {
+  assert.equal(guideViewChoice(undefined, undefined, 390, 844), 'guide');
   assert.equal(guideViewChoice(undefined, undefined, 844, 390), 'guide');
   assert.equal(guideViewChoice(undefined, undefined, 1440, 900), 'guide');
 });

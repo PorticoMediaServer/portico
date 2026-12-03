@@ -22,6 +22,7 @@ export function NativeGuideGrid({gesture, rows, listRef, region, ruler, marker, 
   docked?: Readonly<{earlier: Shift; later: Shift; label: string; earlierLabel: string; laterLabel: string; onPress: () => void}>;
 }) {
   const theme = useTheme(), shadeId = useId().replace(/:/g, '');
+  const rulerHeight = guideSpec.ruler + (theme.isTV ? theme.space.sm : 0);
   return <GestureDetector gesture={gesture}><View style={{flex: 1}}>
     {ruler && <GuideRuler {...ruler}/>}
     <FocusRegion {...region} style={{flex: 1}}><VirtualizedList {...rows} ref={listRef}/></FocusRegion>
@@ -31,11 +32,15 @@ export function NativeGuideGrid({gesture, rows, listRef, region, ruler, marker, 
           <Stop offset="0" stopColor={theme.colors.ink} stopOpacity={.38}/><Stop offset="1" stopColor={theme.colors.ink} stopOpacity={.12}/>
         </LinearGradient></Defs><Rect width="100%" height="100%" fill={`url(#${shadeId})`}/></Svg>
       </Animated.View>}
-      <View pointerEvents="none" style={{position: 'absolute', left: marker.channelWidth, right: 0, top: 0, bottom: theme.isTV ? theme.targets.touch : 0, overflow: 'hidden'}}>
-        <Animated.View style={[{position: 'absolute', left: marker.nowAt, top: 0, bottom: 0, width: theme.space.hairline * 2, backgroundColor: `${theme.colors.accentStrong}88`}, marker.shift]}>
-          <Animated.View style={[{position: 'absolute', top: 0, width: guideSpec.nowPill / 2, minHeight: theme.type.rowHelp.lineHeight,
-            alignItems: 'center', justifyContent: 'center', borderRadius: theme.baseRadii.control, backgroundColor: theme.colors.accentStrong}, marker.pill]}>
-            <Text style={[theme.type.rowHelp, {color: theme.colors.ink, fontFamily: theme.type.groupLabel.fontFamily}]}>{marker.clock}</Text>
+      <View testID="live-now-ruler-marker" pointerEvents="none" style={{position: 'absolute', left: marker.channelWidth, right: 0, top: 0, height: rulerHeight, overflow: 'hidden'}}>
+        <Animated.View style={[{position: 'absolute', left: marker.nowAt, top: 0, height: rulerHeight}, marker.shift]}>
+          <Animated.View testID="live-now-pill" style={[{position: 'absolute', top: 0, width: guideSpec.nowPill / 2, alignItems: 'center'}, marker.pill]}>
+            <View style={{width: '100%', minHeight: theme.type.rowHelp.lineHeight, paddingVertical: 2, alignItems: 'center', justifyContent: 'center',
+              borderRadius: theme.baseRadii.control, backgroundColor: theme.colors.accentStrong}}>
+              <Text style={[theme.type.rowHelp, {color: theme.colors.ink, fontFamily: theme.type.groupLabel.fontFamily}]}>{marker.clock}</Text>
+            </View>
+            <View testID="live-now-pointer" style={{width: 0, height: 0, borderLeftWidth: 4, borderRightWidth: 4, borderTopWidth: 5,
+              borderLeftColor: 'transparent', borderRightColor: 'transparent', borderTopColor: theme.colors.accentStrong}}/>
           </Animated.View>
         </Animated.View>
       </View>

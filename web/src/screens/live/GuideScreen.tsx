@@ -389,7 +389,7 @@ export function GuideScreen({title, channelLogo, switcher, summary, conflicts, o
       {value: 'recordings', label: <>{t('recordings.title')}{conflicts !== undefined && conflicts > 0 && <span className={styles.guideTabNote}>{t('next.live.conflicts', {count: conflicts})}</span>}</>}]}/>;
   const phoneActions = <>
     <Segmented variant="view" aria-label={t('channels.view')} value={view} onValueChange={value => {if (value === 'guide' || value === 'list') onViewChange(value);}}
-      items={[{value: 'list', label: t('channels.viewList'), icon: 'i-list'}, {value: 'guide', label: t('channels.viewGuide'), icon: 'i-timeline'}]}/>
+      items={[{value: 'guide', label: t('channels.viewGuide'), icon: 'i-timeline'}, {value: 'list', label: t('channels.viewList'), icon: 'i-list'}]}/>
     {onTabChange && <Button variant="text" iconOnly icon="i-rec-ring" aria-label={t('recordings.title')} onClick={() => onTabChange('recordings')}/>}
   </>;
   const source = switcher && <PickChip label={t('channels.source')} pill={phone} value={switcher.value} options={switcher.options} onChange={switcher.onChange}/>;
@@ -441,7 +441,6 @@ export function GuideScreen({title, channelLogo, switcher, summary, conflicts, o
                   ? row.failed ? <StateView title={t('guide.tileFailed')} primary={{id: 'retry', label: t('next.states.tryAgain'), onPress: () => onRetry?.()}}/>
                     : <Skeleton width="100%" height={rowHeight - 8}/>
                   : <>
-                    {nowX !== undefined && <i className={styles.guideLaneNow} style={{left: nowX}} aria-hidden="true"/>}
                     {layoutRow(row.programs, {viewStart: start, viewEnd: end, pxPerMs: scale, now, gapPx: 2, ...(compactHeader ? {tiers: {full: 50, title2: 50, title: 24}} : {})})
                       .map(cell => cell.kind === 'gap'
                         ? <div key={`gap:${cell.start}`} className={styles.guideCell} data-kind="gap" data-tier={cell.tier} data-wide-gap={row.channel!.guide === 'none' || undefined}
@@ -456,7 +455,6 @@ export function GuideScreen({title, channelLogo, switcher, summary, conflicts, o
               </div>
             </GuideRowFrame>)}
           </div>
-          {nowX !== undefined && <div className={styles.guideNowLine} style={{left: nowX}} aria-hidden="true"/>}
         </div>
       </div>
       : <div className={styles.guideListState} data-guide-list>

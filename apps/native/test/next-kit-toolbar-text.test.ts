@@ -124,3 +124,22 @@ test('two chip rails on screen at once each fade with their own gradient (a rail
   });
   assert.notEqual(ids[0], ids[1]);
 });
+
+test('ChipRail expands its MaskedView height to fit the tallest measured child so 1px borders are never clipped vertically', async () => {
+  const host = hooks();
+  const module = await screenModule(new URL('../src-next/kit/browse/Toolbar.tsx', import.meta.url), {
+    react: host.react, 'react-native': {ScrollView: 'ScrollView', Text: 'Text', View: 'View', useWindowDimensions: () => ({width: 390})},
+    '../../../../../packages/i18n/src': {defaultI18n: {t: (id: string) => id}}, '../../../../../packages/client-core/src/presentation/browse-toolbar': {sortDirectionKind: () => 'alpha'},
+    '../focus': {FocusItem: 'FocusItem', FocusRegion: 'FocusRegion'}, '../controls/control-model': {chipGeometry: () => ({height: 34})},
+    '../controls': {}, '../overlays': {}, '../Icon': {}, '../theme': {useTheme: () => createTheme({width: 390, isTV: false})}, '../layout/TVRow': {TVRow: 'TVRow'}, '@react-native-masked-view/masked-view': {default: 'MaskedView'},
+    'react-native-svg': {default: 'Svg', Defs: 'Defs', LinearGradient: 'LinearGradient', Rect: 'Rect', Stop: 'Stop'}, './presentation': {},
+  });
+  const draw = () => elements(host.render(() => module.ChipRail({children: ['All channels', 'All 15']})));
+  let nodes = draw();
+  assert.equal(nodes.find(node => node.type === 'MaskedView')!.props.style.height, 34);
+  const cells = nodes.filter(node => node.type === 'View' && node.props.onLayout);
+  cells[0]!.props.onLayout({nativeEvent: {layout: {x: 0, width: 110, height: 37.5}}});
+  cells[1]!.props.onLayout({nativeEvent: {layout: {x: 118, width: 70, height: 34}}});
+  nodes = draw();
+  assert.equal(nodes.find(node => node.type === 'MaskedView')!.props.style.height, 38);
+});
