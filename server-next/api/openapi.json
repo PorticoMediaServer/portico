@@ -10823,6 +10823,12 @@
       "Pending": {
         "description": "Pending says which backup a staged restore came from.",
         "properties": {
+          "addedKeys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "backup": {
             "type": "string"
           },

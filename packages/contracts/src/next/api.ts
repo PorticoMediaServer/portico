@@ -3010,6 +3010,7 @@ export interface PasswordResetRequest {
 export interface Pending {
   backup: string;
   stagedAt: string;
+  addedKeys?: string[];
 }
 
 export interface Person {

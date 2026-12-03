@@ -175,7 +175,10 @@ func describe(p Posture) error {
 			text += " Disc folder playback (VIDEO_TS/BDMV folders) requires the bubblewrap sandbox and is unavailable while PORTICO_DECODER_SANDBOX=off."
 		}
 	case runtime.GOOS == "linux":
-		text += " Disc folder playback (VIDEO_TS/BDMV folders) requires this sandbox. To enable it, install bubblewrap (bwrap) and allow unprivileged user namespaces (on Ubuntu 24.04+, ensure /etc/apparmor.d/portico-media-server is loaded with apparmor_parser -r; in Docker, the container's seccomp and AppArmor profiles must permit user namespaces)."
+		text += " Disc folder playback (VIDEO_TS/BDMV folders) requires this sandbox. " +
+			"To enable it, install bubblewrap (bwrap) and allow unprivileged user namespaces " +
+			"(on Ubuntu 24.04+, ensure /etc/apparmor.d/portico-media-server is loaded with apparmor_parser -r; " +
+			"in Docker, the container's seccomp and AppArmor profiles must permit user namespaces)."
 	case runtime.GOOS == "windows":
 		text += " Windows has no decoder sandbox yet."
 	}

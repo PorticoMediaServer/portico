@@ -93,7 +93,9 @@ const (
 // found no graphics device to run it on.
 func dolbyVisionNoVulkan(reason string) string {
 	if reason == VulkanReasonMissingHWAccel {
-		return "Dolby Vision films without a compatible base layer (profile 5) cannot be converted on this server: this FFmpeg build does not include Vulkan hardware acceleration support. They still play on a device that plays Dolby Vision itself."
+		return "Dolby Vision films without a compatible base layer (profile 5) cannot be converted on this server: " +
+			"this FFmpeg build does not include Vulkan hardware acceleration support. " +
+			"They still play on a device that plays Dolby Vision itself."
 	}
 	text := "Dolby Vision films without a compatible base layer (profile 5) cannot be converted on this server: FFmpeg found no working Vulkan graphics device"
 	if reason != "" {
