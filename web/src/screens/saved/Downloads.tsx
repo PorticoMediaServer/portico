@@ -269,7 +269,23 @@ export function ServerDownloads({service, operations, effects, artwork, online, 
           ...(item.actions.includes('remove') ? [{id: 'remove', label: t('action.removeShort'), destructive: true, disabled: snapshot.busy.includes(item.id), onSelect: () => setConfirmation({item, action: 'remove'})}] : [])]} />
       </span>
     </div>)}</div>
-    {!!snapshot.requests.length && <><div className={styles.downloadHeading}><h2>{t('web.downloads.requestsTitle')}</h2></div><div className={styles.downloadList} role="list">{snapshot.requests.map(({request, title}) => <div className={styles.request} key={request.requestId} role="listitem"><b>{title}</b><span>{request.totalKnown ? t('web.downloads.requestProgress', {ready: request.ready, total: request.total}) : t('web.downloads.requestPreparing')}{request.failed > 0 && <small>{t('web.downloads.requestFailed', {failed: request.failed})}</small>}<Progress percent={request.totalKnown && request.total > 0 ? request.ready / request.total * 100 : undefined} /></span></div>)}</div></>}
+    {!!snapshot.requests.length && <><div className={styles.downloadHeading}><h2>{t('web.downloads.requestsTitle')}</h2></div><div className={styles.downloadList} role="list">{snapshot.requests.map(({request, title, downloadId, keepNext}) => <div className={styles.request} key={request.requestId} role="listitem">
+      <b>{title}</b>
+      <span>
+        {keepNext && keepNext > 0 ? <small>{t('downloads.keepNext', {count: keepNext})}</small> : null}
+        {request.totalKnown ? t('web.downloads.requestProgress', {ready: request.ready, total: request.total}) : t('web.downloads.requestPreparing')}
+        {request.failed > 0 && <small>{t('web.downloads.requestFailed', {failed: request.failed})}</small>}
+        <Progress percent={request.totalKnown && request.total > 0 ? request.ready / request.total * 100 : undefined} />
+      </span>
+      {keepNext && keepNext > 0 && downloadId ? <span className={styles.actions}>
+        {[1, 3, 5].map(count => <Button key={count} size="xs" variant={keepNext === count ? 'primary' : undefined} disabled={!online || snapshot.busy.includes(downloadId)} onClick={() => {
+          void operations.run(() => service.updateKeepNext(downloadId, count)).catch(effects.reportError);
+        }}>{String(count)}</Button>)}
+        <Button size="xs" disabled={!online || snapshot.busy.includes(downloadId)} onClick={() => {
+          void operations.run(() => service.updateKeepNext(downloadId, 0)).catch(effects.reportError);
+        }}>{t('web.downloads.stop')}</Button>
+      </span> : null}
+    </div>)}</div></>}
     {snapshot.nextCursor && <Button size="small" className={styles.showMore} loading={snapshot.loadingMore} disabled={!online} onClick={() => { void service.loadMore(); }}>{t('action.showMore')}</Button>}
     <Dialog footerDismisses open={!!confirmation} onOpenChange={open => { if (!open && (!confirmation || !service.getSnapshot().busy.includes(confirmation.item.id))) setConfirmation(undefined); }} initialFocusRef={cancel}
       title={t(confirmation?.action === 'cancel' ? 'confirm.stopPreparing.title' : 'confirm.removePrepared.title')}

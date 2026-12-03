@@ -14,7 +14,7 @@ export type DownloadsApi = {request<T>(path: string, method?: string, body?: unk
 export type DownloadTarget = Readonly<{versionId?: string; mediaId?: string; mediaIds?: readonly string[]}>;
 export type ContainerDownloadTarget = Readonly<{kind: DownloadRequestKind; id: string; title?: string}>;
 export type ContainerDownloadPolicy = Readonly<{episodes: DownloadEpisodes; keepNext?: number}>;
-export type TrackedDownloadRequest = Readonly<{request: DownloadRequest; title: string; error?: string}>;
+export type TrackedDownloadRequest = Readonly<{request: DownloadRequest; title: string; error?: string; downloadId?: string; targetKind?: string; targetId?: string; selection?: string; keepNext?: number; quality?: string}>;
 export type DownloadsSnapshot = Readonly<{phase: 'idle' | 'loading' | 'ready' | 'error'; items: readonly DownloadPreparation[]; usage?: DownloadUsage; busy: readonly string[]; error?: string; failure?: unknown; unavailable?: boolean; nextCursor: string; loadingMore: boolean; requests: readonly TrackedDownloadRequest[]}>;
 
 /** Stable local identity for one title of a request. The length makes both ids reversible. */
@@ -54,8 +54,23 @@ export function downloadedBundle(copyId: string, downloaded: DownloadedItem): Do
     const key = subtitle.part && subtitle.format === 'vtt' ? `${facts}:${ordinal}` : subtitle.id;
     const group = groups.get(key) ?? []; group.push(subtitle); groups.set(key, group);
   }
+  const isEpisode = item.kind === 'episode';
+  const artist = item.author || (item.kind === 'track' ? (item.rootTitle || item.root?.title || '') : '');
+  const parentId = isEpisode ? (item.rootId || item.parentId || '') : (item.parentId || '');
+  const parentTitle = isEpisode ? (item.rootTitle || item.root?.title || item.parent?.title || '') : (item.parent?.title || '');
+  const groupId = isEpisode ? (item.rootId ? (item.parentId || '') : '') : (item.rootId || '');
+  const groupTitle = isEpisode ? (item.rootId ? (item.parent?.title || '') : '') : (item.rootTitle || item.root?.title || '');
   return {preparationId: copyId, itemId: item.id, quality: downloaded.quality, qualityLabel: downloaded.quality,
-    title: {...titleFacts({itemId: item.id, kind: item.kind, title: item.title, state: 'ready'}), year: item.year ?? 0, durationSeconds: (item.durationMs ?? 0) / 1000, parentId: item.parentId ?? '', parentTitle: item.parent?.title ?? ''}, overview: item.summary ?? '',
+    title: {
+      ...titleFacts({itemId: item.id, kind: item.kind, title: item.title, state: 'ready', parentTitle, seasonNumber: item.parentIndex, episodeNumber: item.index, artist}),
+      year: item.year ?? 0,
+      durationSeconds: (item.durationMs ?? 0) / 1000,
+      parentId,
+      parentTitle,
+      groupId,
+      groupTitle,
+    },
+    overview: item.summary ?? '',
     media: {container: downloaded.files[0]?.container ?? '', videoCodec: '', audioCodec: '', width: 0, height: 0}, artwork: [],
     chapters: downloaded.chapters.map((c, index) => ({index, title: c.title ?? '', startSeconds: c.startMs / 1000, endSeconds: (downloaded.chapters[index + 1]?.startMs ?? item.durationMs ?? c.startMs) / 1000})),
     markers: downloaded.markers.map(m => ({kind: m.type, startSeconds: m.startMs / 1000, endSeconds: m.endMs / 1000, automatic: m.automaticSafe})),
@@ -98,7 +113,18 @@ export class DownloadsService {
     }));
     this.publish({phase: 'ready', error: undefined, failure: undefined, unavailable: false,
       items,
-      requests: downloads.filter(d => this.deviceId && d.deviceId === this.deviceId && (d.counts.titles > 1 || ['show', 'season', 'album', 'artist', 'playlist', 'book'].includes(d.target.kind))).map(d => ({title: d.target.title, request: requestFacts(d, this.profileId)}))});
+      requests: downloads
+        .filter(d => (!this.deviceId || d.deviceId === this.deviceId) && (d.counts.titles > 1 || (d.keepNext ?? 0) > 0 || ['show', 'season', 'album', 'artist', 'playlist', 'book'].includes(d.target.kind)))
+        .map(d => ({
+          title: d.target.title,
+          request: requestFacts(d, this.profileId),
+          downloadId: d.id,
+          targetKind: d.target.kind,
+          targetId: d.target.id,
+          selection: d.selection,
+          ...(d.keepNext ? {keepNext: d.keepNext} : {}),
+          quality: d.quality,
+        }))});
   }
   refresh(): Promise<void> {
     if (this.disposed) return Promise.resolve();
@@ -182,6 +208,19 @@ export class DownloadsService {
       await this.refreshing; await this.refresh();
     } catch (e) {this.publish({failure: e, error: serviceProblem(e, 'downloads', 'downloads.error.action', 'action')});}
     finally {this.publish({busy: this.state.busy.filter(id => id !== preparation.id)});}
+  }
+  /** Updates or stops (keepNext=0) a smart download "keep the next N" rule via PATCH /v1/downloads/{id}. */
+  async updateKeepNext(downloadId: string, keepNext: number): Promise<void> {
+    this.publish({busy: [...this.state.busy, downloadId], error: undefined, failure: undefined});
+    try {
+      await changeDownload(this.api, downloadId, {keepNext}, this.lifetime.signal);
+      await this.refreshing; await this.refresh();
+    } catch (e) {
+      this.publish({failure: e, error: serviceProblem(e, 'downloads', 'downloads.error.action', 'action')});
+      throw e;
+    } finally {
+      this.publish({busy: this.state.busy.filter(id => id !== downloadId)});
+    }
   }
   async grant(preparation: Pick<DownloadPreparation, 'id'>, _renew?: string): Promise<DownloadGrant> {
     if (this.state.items.some(item => item.id === preparation.id && item.state === 'received')) throw new Error(unreadableServerResponse);

@@ -162,11 +162,20 @@ async fn downloads_play(store: Store<'_>, player: Player<'_>, tracker: PlayTrack
     }
     let (files, subtitles) = (store.files(key.parts())?, store.subtitles(key.parts())?);
     let title = store.title_name(key.parts())?;
+    let chapters_arg = store
+        .chapters_file(key.parts())
+        .ok()
+        .flatten()
+        .map(|p| format!("--chapters-file={}", p.to_string_lossy()));
     // Where this computer last left it, else where the person was when it was downloaded.
     let start_ms = store.position(key.parts())? as f64;
     let (mpv, downloads) = (player.inner().clone(), store.inner().clone());
     let follower = mpv.clone();
-    let opening = blocking(move || mpv.load_files_with_title(&files, &subtitles, start_ms, title.as_deref(), &[])).await?;
+    let opening = blocking(move || {
+        let extra: Vec<&str> = chapters_arg.as_deref().into_iter().collect();
+        mpv.load_files_with_title(&files, &subtitles, start_ms, title.as_deref(), &extra)
+    })
+    .await?;
     let started = std::time::Instant::now();
     let handle = std::thread::spawn(move || {
         // Until the window closes, the app exits, or mpv is given anything else.
@@ -197,6 +206,35 @@ async fn downloads_file(store: Store<'_>, key: DownloadKey, index: usize) -> Res
         .await
         .map_err(|_| "storage_unavailable".to_string())??;
     Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Serves an exact byte range of a finished downloaded file (for streaming offline books without RAM spikes).
+#[tauri::command]
+async fn downloads_file_range(store: Store<'_>, key: DownloadKey, index: usize, start: u64, end: u64) -> Result<tauri::ipc::Response, String> {
+    let store = store.inner().clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || store.read_file_range(key.parts(), index, start, end))
+        .await
+        .map_err(|_| "storage_unavailable".to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Returns a loopback HTTP Range streaming URL for a finished downloaded file (offline audio/audiobooks).
+#[tauri::command]
+fn downloads_media_url(store: Store<'_>, key: DownloadKey, index: usize) -> Result<String, String> {
+    store.media_url(key.parts(), index)
+}
+
+/// Notifies the download scheduler whether the active network connection is metered.
+#[tauri::command]
+fn downloads_set_metered(store: Store<'_>, metered: bool) -> Result<(), String> {
+    store.set_metered(metered);
+    Ok(())
+}
+
+/// Removes local downloads for a signed-out server (optionally scoped to one profile).
+#[tauri::command]
+fn downloads_remove_scope(store: Store<'_>, server_id: String, profile_id: Option<String>) -> Result<usize, String> {
+    store.remove_scope(&server_id, profile_id.as_deref())
 }
 
 /// Opens a downloaded non-video file (such as an offline ebook/PDF) with the system's default viewer.
@@ -356,15 +394,19 @@ fn attach_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri:
         downloads_permission,
         downloads_play,
         downloads_file,
+        downloads_file_range,
+        downloads_media_url,
         downloads_open_file,
         downloads_record_play,
         downloads_artwork,
         downloads_storage,
         downloads_others,
         downloads_remove_others,
+        downloads_remove_scope,
         downloads_plays,
         downloads_sent,
         downloads_set_rules,
+        downloads_set_metered,
         downloads_open_folder,
         downloads_choose_folder,
     ])
@@ -387,15 +429,19 @@ fn attach_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri:
         downloads_permission,
         downloads_play,
         downloads_file,
+        downloads_file_range,
+        downloads_media_url,
         downloads_open_file,
         downloads_record_play,
         downloads_artwork,
         downloads_storage,
         downloads_others,
         downloads_remove_others,
+        downloads_remove_scope,
         downloads_plays,
         downloads_sent,
         downloads_set_rules,
+        downloads_set_metered,
         downloads_open_folder,
         downloads_choose_folder,
     ])

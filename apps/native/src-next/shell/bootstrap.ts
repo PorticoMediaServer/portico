@@ -247,10 +247,28 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
     const clearStops = () => {void stopStore.clearFinished().catch(reportStopError);};
     clearStops();
     const nativeStops = NativeModules.PorticoPlaybackModule ? new NativeEventEmitter(NativeModules.PorticoPlaybackModule).addListener('PorticoUserMutationStatus', clearStops) : undefined;
-    // What a person does out of reach of the server is kept and sent later; coming back to the app is a moment to try.
+    // What a person does out of reach of the server is kept and sent later; coming back to the app
+    // or regaining connectivity wakes both the outbox and offline downloads sync immediately.
     const outbox = api.configureOutbox(new NativeOutboxStore()), outboxApi = api;
-    const awake = AppState.addEventListener('change', state => {if (state === 'active') outbox.wake();});
-    cleanups.push(() => {nativeStops?.remove(); awake.remove(); outbox.dispose(); outboxApi.setOutboxSession(undefined);});
+    const wakeDownloads = () => { void import('../platform/offline-downloads').then(m => m.offlineDownloads?.wake?.()).catch(() => {}); };
+    const awake = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        outbox.wake();
+        wakeDownloads();
+      }
+    });
+    let stopNetwork: (() => void) | undefined;
+    let disposed = false;
+    void import('../platform/server-connections').then(m => {
+      if (disposed || typeof m.onNetworkChange !== 'function') return;
+      stopNetwork = m.onNetworkChange(online => {
+        if (online) {
+          outbox.wake();
+          wakeDownloads();
+        }
+      });
+    }).catch(() => {});
+    cleanups.push(() => {disposed = true; nativeStops?.remove(); awake.remove(); stopNetwork?.(); outbox.dispose(); outboxApi.setOutboxSession(undefined);});
     api.setDeviceClass(nativeDeviceClass);
     const local = api;
     trackNativeConnection(local);

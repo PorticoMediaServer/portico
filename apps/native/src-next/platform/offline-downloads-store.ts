@@ -452,12 +452,15 @@ export class OfflineDownloads {
     this.tending?.stop(); this.tending = repeat(() => this.tend(generation), {everyMs: 60 * 1000, backoff: {baseMs: 60 * 1000, maxMs: 60 * 1000, jitter: 'none'}, immediate: false});
     void this.open().then(async () => {
       if (this.generation !== generation) return;
+      // Drain offline plays BEFORE downloads/sync so watched episodes rotate keepNext
+      // and trigger deleteWatched immediately on the first reconnect pass.
+      await this.syncProgress(generation);
+      if (this.generation !== generation) return;
       await this.syncDownloads(generation);
       if (this.generation !== generation) return;
       void this.sendBookPlaces().then(() => this.sendBookNotes());
       this.publishEntries();
       this.publish({pendingProgress: this.pendingCount()});
-      void this.syncProgress(generation);
       void this.collect();
       void this.tend(generation);
     }).catch(() => {if (this.generation === generation) this.publish({error: serviceText('downloads.deviceUnreadable')});});
@@ -929,7 +932,8 @@ export class OfflineDownloads {
     const grant = await service.grant(target); const entry = current();
     const reason = this.admission(grant.artifact.bytes); if (!continuing && reason) throw new Error(reason);
     const bundle = downloadedBundle(target.id, described);
-    const meta: Meta = {...held, owner, title: bundle.title, libraryId: described.item.libraryId, kind: bundle.title.kind, onServer: true};
+    const mergedTitle = mergeDownloadTitle(held.title, bundle.title);
+    const meta: Meta = {...held, owner, title: mergedTitle, libraryId: described.item.libraryId, kind: mergedTitle.kind, onServer: true};
     if (!Object.values(this.stored.plays[owner] ?? {}).some(p => p.itemId === target.itemId)) bucket(this.stored.resume, owner)[target.itemId] = (described.item.state.positionMs ?? 0) / 1000;
     await this.startTransfer(target, meta, grant, api, continuing ? entry : undefined, incarnationCurrent);
     if (generation === this.generation && incarnationCurrent()) void this.downloadBundle(target.id, api, service, generation);
@@ -996,7 +1000,8 @@ export class OfflineDownloads {
         // Checked either way: a file this device cannot read is not asked about again.
         reading = {publication: true, ...(book ? {book} : {})};
       }
-      await this.patch(id, {title: bundle.title, kind: bundle.title.kind, extras: [...saved], bundle: complete ? BUNDLE_COMPLETE : 1, ...reading});
+      const mergedTitle = mergeDownloadTitle(this.metas.get(id)?.title, bundle.title);
+      await this.patch(id, {title: mergedTitle, kind: mergedTitle.kind, extras: [...saved], bundle: complete ? BUNDLE_COMPLETE : 1, ...reading});
     } catch { /* Completed on a later pass. */ }
     finally {this.bundling.delete(id);}
   }
@@ -1041,11 +1046,14 @@ export class OfflineDownloads {
     if (generation !== this.generation || !owner || !api || !service || !this.state.ready) return;
     await this.measure();
     if (generation !== this.generation) return;
+    // Drain offline plays before syncDownloads so keepNext/deleteWatched act on fresh play state.
+    await this.syncProgress(generation);
+    if (generation !== this.generation) return;
     await this.syncDownloads(generation);
     if (generation !== this.generation) return;
+    void this.sendBookPlaces().then(() => this.sendBookNotes());
     void this.collect(generation);
     void this.sendReceived();
-    void this.syncProgress(generation);
     const now = Date.now();
     for (const entry of this.ownedEntries(owner)) {
       if (this.generation !== generation) return;
@@ -1095,9 +1103,47 @@ export class OfflineDownloads {
       delete this.stored.resume[owner]?.[entry.itemId];
       delete this.stored.wanted[owner]?.[entry.id];
       delete this.stored.wantedPublications[owner]?.[entry.id];
+      const hasSibling = this.all.some(e => e.id !== entry.id && this.entryOwner(e) === owner && e.itemId === entry.itemId);
+      if (!hasSibling) {
+        delete this.stored.places[owner]?.[entry.itemId];
+        delete this.stored.notes[owner]?.[entry.itemId];
+      }
     }
     if (!await this.persist()) throw Object.assign(new Error('reading_progress_not_saved'), {code: 'persistence_error'});
     if (!withdrawn && api && generation === this.generation && owner === this.ownerKey()) void this.syncDownloads(generation);
+  }
+  /** Removes every local download belonging to a forgotten or signed-out server. */
+  async removeByServer(serverId: string): Promise<number> {
+    if (!native || !serverId) return 0;
+    await this.open();
+    const matchesServer = (owner: string | undefined) => {
+      if (!owner) return false;
+      try {
+        const parsed = JSON.parse(owner);
+        return Array.isArray(parsed) && parsed[1] === serverId;
+      } catch {
+        return false;
+      }
+    };
+    const targets = this.all.filter(e => matchesServer(this.entryOwner(e)));
+    let removed = 0;
+    for (const entry of targets) {
+      this.incarnations.delete(entry.id);
+      await native.remove(entry.id);
+      this.retried.delete(entry.id);
+      removed++;
+    }
+    for (const key of Object.keys(this.stored.permissions)) if (matchesServer(key)) delete this.stored.permissions[key];
+    for (const key of Object.keys(this.stored.resume)) if (matchesServer(key)) delete this.stored.resume[key];
+    for (const key of Object.keys(this.stored.wanted)) if (matchesServer(key)) delete this.stored.wanted[key];
+    for (const key of Object.keys(this.stored.wantedPublications)) if (matchesServer(key)) delete this.stored.wantedPublications[key];
+    for (const key of Object.keys(this.stored.places)) if (matchesServer(key)) delete this.stored.places[key];
+    for (const key of Object.keys(this.stored.notes)) if (matchesServer(key)) delete this.stored.notes[key];
+    for (const key of Object.keys(this.stored.plays)) if (matchesServer(key)) delete this.stored.plays[key];
+    for (const key of Object.keys(this.stored.removed)) if (matchesServer(key)) delete this.stored.removed[key];
+    await this.persist().catch(() => false);
+    void this.measure();
+    return removed;
   }
   /** Removes every download on this device that is not the connected viewer's. They are never
    * shown; this is how the space they take is given back. */
@@ -1496,11 +1542,18 @@ export class OfflineDownloads {
       if (!entries.length) return;
       try {
         for (const play of entries) {
-          const receipt = await reportDownloadPlay(api, {itemId: play.itemId, playId: play.playId, positionMs: Math.round(play.positionSeconds * 1000), playedMs: play.playedMs ?? 0, madeAgoMs: Math.max(0, Date.now() - Date.parse(play.observedAt))});
+          const observedMs = Date.parse(play.observedAt);
+          const madeAgoMs = Math.min(maxEditAgeMs, Math.max(0, Number.isFinite(observedMs) ? Date.now() - observedMs : 0));
+          const receipt = await reportDownloadPlay(api, {itemId: play.itemId, playId: play.playId, positionMs: Math.round(play.positionSeconds * 1000), playedMs: play.playedMs ?? 0, madeAgoMs});
           if (this.generation !== generation) return;
           const result = receipt?.plays?.find(result => result.itemId === play.itemId && result.playId === play.playId);
           if (!result) return;
           if (this.stored.plays[owner]?.[play.playId] !== play) continue;
+          if (result.error) {
+            const permanent = result.error.code === 'not_found' || result.error.code === 'invalid_request';
+            if (!permanent) return; // Keep retryable errors queued for the next reconnect pass.
+            console.warn('[offline-downloads] dropping refused offline play', play.playId, result.error.code, result.error.message);
+          }
           delete this.stored.plays[owner][play.playId];
           if (!result.error && result.finished) await this.removeConfirmedFinished(play.itemId, owner);
         }
@@ -1514,12 +1567,41 @@ export class OfflineDownloads {
     const previous = this.stored.settings;
     this.stored.settings = {...previous, ...next};
     if (next.wifiOnly !== undefined) await native?.setCellular(!next.wifiOnly).catch(() => {});
-    if (await this.persist()) {void this.collect(); return;}
+    if (await this.persist()) {
+      if (next.deleteWatched !== undefined && this.api) {
+        const deviceClass: 'mobile' | 'tablet' | 'television' = Platform.isTV ? 'television' : (Platform as {isPad?: boolean}).isPad === true ? 'tablet' : 'mobile';
+        void callServer(this.api, 'PATCH /v1/preferences', {
+          body: {scope: 'profile-device', deviceClass, values: {'downloads.deleteWatched': next.deleteWatched}},
+        }).catch(() => { /* Outbox keeps the preference update while offline. */ });
+      }
+      void this.collect();
+      return;
+    }
     this.stored.settings = previous;
     if (next.wifiOnly !== undefined) await native?.setCellular(!previous.wifiOnly).catch(() => {});
     this.publish({settings: previous});
     throw new Error(serviceText('downloads.settingFailed'));
   }
+}
+
+/** Merge updated server bundle title facts into existing metadata without destructively
+ *  blanking previously known episode/season/artist/group fields. */
+function mergeDownloadTitle(existing: DownloadTitle | undefined, incoming: DownloadTitle): DownloadTitle {
+  if (!existing) return incoming;
+  return Object.freeze({
+    kind: incoming.kind || existing.kind,
+    title: incoming.title || existing.title,
+    year: incoming.year || existing.year,
+    durationSeconds: incoming.durationSeconds || existing.durationSeconds,
+    parentId: incoming.parentId || existing.parentId,
+    parentTitle: incoming.parentTitle || existing.parentTitle,
+    groupId: incoming.groupId || existing.groupId,
+    groupTitle: incoming.groupTitle || existing.groupTitle,
+    groupNumber: incoming.groupNumber ?? existing.groupNumber,
+    number: incoming.number ?? existing.number,
+    artist: incoming.artist || existing.artist,
+    onServer: incoming.onServer,
+  });
 }
 
 const sort = (entries: OfflineEntry[]) => entries.sort((a, b) => b.addedAt - a.addedAt);

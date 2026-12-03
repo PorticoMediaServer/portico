@@ -1,19 +1,28 @@
 import type {HttpLocalApi} from '../../../packages/client-core/src/index.ts';
 import {downloadCopyId, downloadCopyReference, downloadedBundle} from '../../../packages/client-core/src/downloads-service.ts';
 import {keepDownloadsInStep, readDownloadedItem, removeDownloadedTitle, reportDownloadPlay, type DownloadHoldings} from '../../../packages/client-core/src/device-downloads.ts';
+import {maxEditAgeMs} from '../../../packages/client-core/src/outbox-routes.ts';
 import {callServer} from '../../../packages/client-core/src/query/server-api.ts';
 import type {DownloadTitle} from '../../../packages/client-core/src/downloads.ts';
 import {repeat} from '../../../packages/client-core/src/timer.ts';
 import type {SavedDownloadsBinder} from '../../../web/src/screens/saved/native-binding.ts';
 import type {SavedDownloadRules, SavedDownloadsPort, SavedDownloadsSnapshot, SavedLocalDownload, SavedLocalDownloadGroup, SavedLocalGroupSelector} from '../../../web/src/screens/saved/downloads-port.ts';
 import type {Invoke} from './mpv-player.ts';
-import type {OfflineDownloadsPort} from '../../../web/src/shell/offline-downloads.ts';
+import type {OfflineDownloadRow, OfflineDownloadsPort} from '../../../web/src/shell/offline-downloads.ts';
 import {downloadShape} from '../../../web/src/screens/saved/downloads-model.ts';
 
-type FileEntry = Readonly<{name: string; bytes: number; done: number; sha256?: string}>;
-type Entry = Readonly<{serverId: string; profileId: string; downloadId: string; itemId: string; quality: string; title: DownloadTitle;
-  files: readonly FileEntry[]; state: 'queued' | 'downloading' | 'paused' | 'failed' | 'ready'; received: boolean; addedMs: number; positionMs?: number; artwork?: boolean}>;
-type Listing = Readonly<{entries: readonly Entry[]; playableUntilMs: number; rules?: SavedDownloadRules; rulesRevision?: number; folder?: string}>;
+type FileEntry = Readonly<{name: string; bytes: number; done: number; sha256?: string; etag?: string}>;
+type Entry = Readonly<{
+  serverId: string; profileId: string; downloadId: string; itemId: string; quality: string; title: DownloadTitle;
+  files: readonly FileEntry[]; state: 'queued' | 'downloading' | 'paused' | 'failed' | 'ready'; received: boolean;
+  addedMs: number; positionMs?: number; artwork?: boolean;
+  chapters?: readonly unknown[]; markers?: readonly unknown[]; audio?: readonly unknown[]; lyrics?: readonly unknown[];
+  retryCount?: number; retryAfterMs?: number;
+}>;
+type Listing = Readonly<{
+  entries: readonly Entry[]; playableUntilMs: number; clockFloorMs?: number;
+  rules?: SavedDownloadRules; rulesRevision?: number; folder?: string;
+}>;
 type Play = Readonly<{itemId: string; playId: string; positionMs: number; playedMs: number; madeAtMs: number}>;
 
 export type OfflineMediaKind = 'video' | 'audio' | 'book';
@@ -40,6 +49,13 @@ export function classifyDownloadMedia(entry: Pick<Entry, 'title' | 'files'>): Of
   return AUDIO_EXTENSIONS.has(ext) ? 'audio' : 'video';
 }
 
+export function offlineBookFormatFromName(name: string): 'epub' | 'pdf' | 'cbz' | 'cbr' | 'cb7' | undefined {
+  const dot = name.lastIndexOf('.');
+  const ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : '';
+  if (ext === 'epub' || ext === 'pdf' || ext === 'cbz' || ext === 'cbr' || ext === 'cb7') return ext;
+  return undefined;
+}
+
 export function mimeTypeForDownloadFile(name: string): string {
   const dot = name.lastIndexOf('.');
   const ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : '';
@@ -52,23 +68,73 @@ export function mimeTypeForDownloadFile(name: string): string {
     case 'weba': return 'audio/webm';
     case 'pdf': return 'application/pdf';
     case 'epub': return 'application/epub+zip';
+    case 'cbz': return 'application/vnd.comicbook+zip';
     case 'html': case 'xhtml': return 'text/html';
     case 'txt': return 'text/plain';
     default: return 'application/octet-stream';
   }
 }
 
-export type OfflinePlaybackState = Readonly<{phase: 'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'error'; itemId?: string}>;
+export type OfflinePlaybackState = Readonly<{
+  phase: 'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'error';
+  itemId?: string;
+  title?: string;
+  artist?: string;
+  positionSeconds?: number;
+  durationSeconds?: number;
+  playbackRate?: number;
+  partIndex?: number;
+  partCount?: number;
+}>;
 
 export type AudioElementLike = {
   src: string;
   currentTime: number;
+  duration?: number;
+  playbackRate?: number;
   play(): Promise<void> | void;
   pause(): void;
   load?: () => void;
   addEventListener(type: string, listener: () => void): void;
   removeEventListener(type: string, listener: () => void): void;
 };
+
+export type DesktopOfflineBookHandle = Readonly<{
+  id: string;
+  itemId: string;
+  title: string;
+  author?: string;
+  format: 'epub' | 'pdf' | 'cbz' | 'cbr' | 'cb7';
+  revision: string;
+  size: number;
+  readRange: (start: number, end: number) => Promise<Uint8Array>;
+  recordProgress: (progression: number, ended: boolean) => Promise<void>;
+}>;
+
+export type DesktopOfflineDownloadRow = OfflineDownloadRow & Readonly<{
+  parentId?: string;
+  parentTitle?: string;
+  groupId?: string;
+  groupNumber?: number | null;
+  number?: number | null;
+  mediaKind?: OfflineMediaKind;
+}>;
+
+export type DesktopOfflineDownloadsPort = Omit<OfflineDownloadsPort, 'snapshot' | 'playback'> & Readonly<{
+  snapshot: () => Readonly<{phase: 'loading' | 'ready' | 'unavailable'; items: readonly DesktopOfflineDownloadRow[]}>;
+  playback: () => OfflinePlaybackState;
+  getArtwork?: (id: string) => Promise<Blob | null>;
+  openBook?: (id: string) => Promise<DesktopOfflineBookHandle>;
+  controls?: Readonly<{
+    pause: () => void;
+    resume: () => Promise<void>;
+    seek: (seconds: number) => void;
+    setRate: (rate: number) => void;
+    stop: () => void;
+    previousPart: () => Promise<void>;
+    nextPart: () => Promise<void>;
+  }>;
+}>;
 
 export type DesktopDownloadsOptions = Readonly<{
   /** Called when a downloaded book is opened while the web shell is active (routes to the web reader). */
@@ -79,13 +145,31 @@ export type DesktopDownloadsOptions = Readonly<{
   onViewerBound?: (scope: Readonly<{serverId: string; profileId: string}>) => void;
 }>;
 
-/** Lightweight in-webview audio player for downloaded music & audiobooks (never routed to mpv). */
+/** Detect whether the current network connection reports as metered/cellular/saveData. */
+function isMeteredConnection(): boolean {
+  const nav = typeof navigator !== 'undefined' ? (navigator as {connection?: {saveData?: boolean; type?: string}}) : undefined;
+  const conn = nav?.connection;
+  if (!conn) return false;
+  return conn.saveData === true || conn.type === 'cellular';
+}
+
+/** Lightweight in-webview streaming audio player for downloaded music & multi-part audiobooks (never routed to mpv). */
 export class OfflineAudioController {
   private element?: AudioElementLike;
   private ownedElement = false;
   private blobUrl?: string;
+  private rate = 1;
   private state: OfflinePlaybackState = Object.freeze({phase: 'idle'});
-  private active?: Readonly<{serverId: string; profileId: string; itemId: string; playId: string; startedAt: number; flushed: boolean}>;
+  private active?: Readonly<{
+    entry: Entry;
+    serverId: string;
+    profileId: string;
+    itemId: string;
+    playId: string;
+    partIndex: number;
+    startedAt: number;
+    flushed: boolean;
+  }>;
   private cleanups: (() => void)[] = [];
   private readonly listeners = new Set<() => void>();
 
@@ -100,6 +184,26 @@ export class OfflineAudioController {
   private publish(next: OfflinePlaybackState) {
     this.state = Object.freeze(next);
     for (const listener of [...this.listeners]) listener();
+  }
+
+  private publishCurrent(phase: OfflinePlaybackState['phase']) {
+    const active = this.active;
+    const el = this.element;
+    const rawDuration = el && typeof el.duration === 'number' && Number.isFinite(el.duration) && el.duration > 0 ? el.duration : undefined;
+    const rawPosition = el && typeof el.currentTime === 'number' && Number.isFinite(el.currentTime) && el.currentTime >= 0 ? el.currentTime : 0;
+    this.publish({
+      phase,
+      ...(active ? {
+        itemId: active.itemId,
+        title: active.entry.title.title,
+        ...(active.entry.title.artist ? {artist: active.entry.title.artist} : {}),
+        partIndex: active.partIndex,
+        partCount: Math.max(1, active.entry.files.length),
+      } : {}),
+      positionSeconds: rawPosition,
+      ...(rawDuration !== undefined ? {durationSeconds: rawDuration} : {}),
+      playbackRate: this.rate,
+    });
   }
 
   subscribe(listener: () => void): () => void {
@@ -160,46 +264,122 @@ export class OfflineAudioController {
     }).catch(() => {});
   }
 
-  async play(entry: Entry): Promise<void> {
+  private async resolvePartUrl(entry: Entry, partIndex: number): Promise<string> {
+    const key = {serverId: entry.serverId, profileId: entry.profileId, downloadId: entry.downloadId, itemId: entry.itemId};
+    // Stream via Rust's loopback HTTP Range endpoint (zero full-file RAM load).
+    const streamUrl = await this.invoke<string>('downloads_media_url', {key, index: partIndex}).catch(() => undefined);
+    if (typeof streamUrl === 'string' && streamUrl.length > 0) return streamUrl;
+    // Fallback only for test mocks that only stub `downloads_file`.
+    const bytes = await this.invoke<ArrayBuffer>('downloads_file', {key, index: partIndex});
+    const mime = mimeTypeForDownloadFile(entry.files[partIndex]?.name ?? '');
+    const url = URL.createObjectURL(new Blob([bytes], {type: mime}));
+    this.blobUrl = url;
+    return url;
+  }
+
+  async play(entry: Entry, partIndex = 0, seekSeconds?: number): Promise<void> {
+    const totalParts = Math.max(1, entry.files.length);
+    const boundedPart = Math.max(0, Math.min(totalParts - 1, partIndex));
     await this.flush(false);
     this.detachMediaListeners();
     this.revokeBlob();
-    const key = {serverId: entry.serverId, profileId: entry.profileId, downloadId: entry.downloadId, itemId: entry.itemId};
-    this.publish({phase: 'loading', itemId: entry.itemId});
-    const bytes = await this.invoke<ArrayBuffer>('downloads_file', {key, index: 0});
-    const mime = mimeTypeForDownloadFile(entry.files[0]?.name ?? '');
-    const url = URL.createObjectURL(new Blob([bytes], {type: mime}));
-    this.blobUrl = url;
-    const el = this.ensureElement();
     const playId = crypto.randomUUID();
-    this.active = {serverId: entry.serverId, profileId: entry.profileId, itemId: entry.itemId, playId, startedAt: Date.now(), flushed: false};
-    const onPlay = () => this.publish({phase: 'playing', itemId: entry.itemId});
+    this.active = {
+      entry,
+      serverId: entry.serverId,
+      profileId: entry.profileId,
+      itemId: entry.itemId,
+      playId,
+      partIndex: boundedPart,
+      startedAt: Date.now(),
+      flushed: false,
+    };
+    this.publishCurrent('loading');
+    const url = await this.resolvePartUrl(entry, boundedPart);
+    const el = this.ensureElement();
+    const onPlay = () => this.publishCurrent('playing');
+    const onTime = () => {
+      if (this.state.phase === 'playing' || this.state.phase === 'paused') this.publishCurrent(this.state.phase);
+    };
     const onPause = () => {
       if (this.state.phase === 'ended') return;
-      this.publish({phase: 'paused', itemId: entry.itemId});
+      this.publishCurrent('paused');
       void this.flush(false);
     };
     const onEnded = () => {
-      this.publish({phase: 'ended', itemId: entry.itemId});
+      const current = this.active;
+      if (current && current.partIndex + 1 < current.entry.files.length) {
+        void this.play(current.entry, current.partIndex + 1, 0).catch(() => this.publishCurrent('error'));
+        return;
+      }
+      this.publishCurrent('ended');
       void this.flush(true);
     };
-    const onError = () => this.publish({phase: 'error', itemId: entry.itemId});
+    const onError = () => this.publishCurrent('error');
     el.addEventListener('playing', onPlay);
+    el.addEventListener('timeupdate', onTime);
+    el.addEventListener('loadedmetadata', onTime);
     el.addEventListener('pause', onPause);
     el.addEventListener('ended', onEnded);
     el.addEventListener('error', onError);
     this.releaseMediaListeners.push(
       () => el.removeEventListener('playing', onPlay),
+      () => el.removeEventListener('timeupdate', onTime),
+      () => el.removeEventListener('loadedmetadata', onTime),
       () => el.removeEventListener('pause', onPause),
       () => el.removeEventListener('ended', onEnded),
       () => el.removeEventListener('error', onError),
     );
     el.src = url;
-    if (entry.positionMs && entry.positionMs > 0) {
-      try { el.currentTime = entry.positionMs / 1000; } catch { /* wait for metadata if needed */ }
+    try { el.playbackRate = this.rate; } catch { /* ignore */ }
+    const startAt = seekSeconds !== undefined ? seekSeconds : (boundedPart === 0 && entry.positionMs && entry.positionMs > 0 ? entry.positionMs / 1000 : 0);
+    if (startAt > 0) {
+      try { el.currentTime = startAt; } catch { /* wait for metadata if needed */ }
     }
     await Promise.resolve(el.play());
-    if (this.state.phase === 'loading') this.publish({phase: 'playing', itemId: entry.itemId});
+    if (this.state.phase === 'loading') this.publishCurrent('playing');
+  }
+
+  pause(): void {
+    try { this.element?.pause(); } catch { /* ignore */ }
+  }
+
+  async resume(): Promise<void> {
+    if (!this.element || !this.active) return;
+    if (this.active.flushed) {
+      this.active = {...this.active, playId: crypto.randomUUID(), startedAt: Date.now(), flushed: false};
+    }
+    await Promise.resolve(this.element.play());
+    this.publishCurrent('playing');
+  }
+
+  seek(seconds: number): void {
+    if (!this.element || !Number.isFinite(seconds)) return;
+    const dur = typeof this.element.duration === 'number' && Number.isFinite(this.element.duration) && this.element.duration > 0 ? this.element.duration : Infinity;
+    const clamped = Math.max(0, Math.min(dur, seconds));
+    try { this.element.currentTime = clamped; } catch { /* ignore */ }
+    this.publishCurrent(this.state.phase);
+  }
+
+  setRate(rate: number): void {
+    if (!Number.isFinite(rate) || rate < 0.5 || rate > 3) return;
+    this.rate = rate;
+    if (this.element) {
+      try { this.element.playbackRate = rate; } catch { /* ignore */ }
+    }
+    this.publishCurrent(this.state.phase);
+  }
+
+  async previousPart(): Promise<void> {
+    const current = this.active;
+    if (!current || current.partIndex <= 0) return;
+    await this.play(current.entry, current.partIndex - 1, 0);
+  }
+
+  async nextPart(): Promise<void> {
+    const current = this.active;
+    if (!current || current.partIndex + 1 >= current.entry.files.length) return;
+    await this.play(current.entry, current.partIndex + 1, 0);
   }
 
   stop(): void {
@@ -297,15 +477,31 @@ export function desktopDownloads(invoke: Invoke, options: DesktopDownloadsOption
     const publish = () => { for (const listener of [...listeners]) listener(); };
     const media = api as HttpLocalApi & {mediaUrl(path: string): string};
 
+    // Report metered network status so `unmeteredOnly` actively pauses/resumes downloads.
+    const reportMetered = () => { void invoke('downloads_set_metered', {metered: isMeteredConnection()}).catch(() => {}); };
+    reportMetered();
+    const netConn = typeof navigator !== 'undefined'
+      ? (navigator as {connection?: {addEventListener?: (t: string, f: () => void) => void; removeEventListener?: (t: string, f: () => void) => void}}).connection
+      : undefined;
+    netConn?.addEventListener?.('change', reportMetered);
+
     const fetchTitle = async (downloadId: string, itemId: string) => {
       const downloaded = await readDownloadedItem(media, downloadId, itemId, all);
-      const title = downloadedBundle(downloadCopyId(downloadId, itemId), downloaded).title;
+      const bundle = downloadedBundle(downloadCopyId(downloadId, itemId), downloaded);
+      const title = bundle.title;
       // Play starts where the person was when it was downloaded (then where the last play here left it).
-      await invoke('downloads_fetch', {ask: {serverId, accountId, profileId, downloadId, itemId, quality: downloaded.quality, title,
-        positionMs: Math.max(0, Math.floor(downloaded.item.state?.positionMs ?? 0)), artwork: downloadArtwork(title, downloaded.item.images ?? {}),
+      await invoke('downloads_fetch', {ask: {
+        serverId, accountId, profileId, downloadId, itemId, quality: downloaded.quality, title,
+        positionMs: Math.max(0, Math.floor(downloaded.item.state?.positionMs ?? 0)),
+        artwork: downloadArtwork(title, downloaded.item.images ?? {}),
         // Subtitles that are files of their own; the ones inside the file come with it.
         subtitles: downloaded.subtitles.flatMap(sub => sub.url ? [{url: sub.url, format: sub.format, language: sub.language ?? ''}] : []),
-        files: downloaded.files.map(file => ({url: file.url, bytes: file.sizeBytes, container: file.container ?? '', sha256: file.sha256 ?? ''}))}});
+        chapters: downloaded.chapters ?? [],
+        markers: downloaded.markers ?? [],
+        audio: downloaded.audio ?? [],
+        lyrics: downloaded.lyrics ?? [],
+        files: downloaded.files.map(file => ({url: file.url, bytes: file.sizeBytes, container: file.container ?? '', sha256: file.sha256 ?? ''})),
+      }});
     };
     const holdings: DownloadHoldings = {
       held: async () => listing.entries.map(e => ({downloadId: e.downloadId, itemId: e.itemId})),
@@ -313,13 +509,14 @@ export function desktopDownloads(invoke: Invoke, options: DesktopDownloadsOption
       fetch: title => fetchTitle(title.downloadId, title.itemId),
       renew: permission => invoke('downloads_permission', {serverId, profileId, untilMs: permission.receivedAt + permission.playableForMs}),
     };
+    const effectiveNow = () => Math.max(Date.now(), listing.clockFloorMs ?? 0);
     const row = (e: Entry): SavedLocalDownload => {
       const bytes = e.files.reduce((sum, f) => sum + f.bytes, 0), bytesDone = e.files.reduce((sum, f) => sum + f.done, 0), id = downloadCopyId(e.downloadId, e.itemId);
       // The tile reads its picture again when the revision moves: once, when the picture is kept.
       // `held` indicates policy hold, NEVER user-paused: paused/interrupted downloads must stay resumable.
       return Object.freeze({id, revision: e.artwork ? 1 : 0, preparationId: id, itemId: e.itemId, quality: e.quality, title: e.title,
         state: e.state, held: false, bytes, bytesDone, percent: bytes ? 100 * bytesDone / bytes : null,
-        offlineAccess: listing.playableUntilMs > Date.now() ? 'valid' : 'needsCheckIn', onServer: e.title.onServer});
+        offlineAccess: listing.playableUntilMs > effectiveNow() ? 'valid' : 'needsCheckIn', onServer: e.title.onServer});
     };
     const read = async () => {
       listing = await invoke<Listing>('downloads_list', {serverId, profileId});
@@ -343,18 +540,45 @@ export function desktopDownloads(invoke: Invoke, options: DesktopDownloadsOption
       });
       publish();
     };
-    const step = async () => {
-      await read();
-      await keepDownloadsInStep(api, holdings, Date.now, all);
-      // Titles waiting for room are asked for again, with fresh addresses, each time.
-      for (const e of listing.entries.filter(e => e.state === 'queued')) await fetchTitle(e.downloadId, e.itemId).catch(() => {});
-      // Plays of downloads, made with or without the server, each sent once by its play id.
-      const plays = await invoke<readonly Play[]>('downloads_plays', {serverId, profileId}), sent: string[] = [];
+    const drainPlays = async () => {
+      const plays = await invoke<readonly Play[]>('downloads_plays', {serverId, profileId});
+      const sent: string[] = [];
       for (const play of plays) {
-        await reportDownloadPlay(api, {itemId: play.itemId, playId: play.playId, positionMs: play.positionMs, playedMs: play.playedMs,
-          madeAgoMs: Math.max(0, Date.now() - play.madeAtMs)}, all).then(() => sent.push(play.playId), () => {});
+        const madeAgoMs = Math.min(maxEditAgeMs, Math.max(0, Date.now() - play.madeAtMs));
+        try {
+          const reply = await reportDownloadPlay(api, {
+            itemId: play.itemId,
+            playId: play.playId,
+            positionMs: play.positionMs,
+            playedMs: play.playedMs,
+            madeAgoMs,
+          }, all);
+          const result = reply?.plays?.find(r => r.playId === play.playId && r.itemId === play.itemId);
+          if (result?.error) {
+            const permanent = result.error.code === 'not_found' || result.error.code === 'invalid_request';
+            if (!permanent) continue; // Keep retryable errors queued for next pass.
+            console.warn('[desktop-downloads] dropping refused offline play', play.playId, result.error.code, result.error.message);
+          }
+          sent.push(play.playId);
+        } catch {
+          // Network or server failure: keep queued for next sync pass.
+        }
       }
       if (sent.length) await invoke('downloads_sent', {playIds: sent});
+    };
+    const step = async () => {
+      reportMetered();
+      await read();
+      // Drain offline plays BEFORE downloads/sync so watched episodes immediately rotate keepNext
+      // and trigger deleteWatched on the very first reconnect pass.
+      await drainPlays();
+      await keepDownloadsInStep(api, holdings, Date.now, all);
+      // Titles waiting for room, and transient failures whose backoff elapsed, retry automatically with fresh addresses.
+      const now = Date.now();
+      for (const e of listing.entries.filter(e =>
+        e.state === 'queued' || (e.state === 'failed' && typeof e.retryAfterMs === 'number' && e.retryAfterMs > 0 && now >= e.retryAfterMs))) {
+        await fetchTitle(e.downloadId, e.itemId).catch(() => {});
+      }
       await read();
     };
     // In step at once and every minute while bound (the server says what to fetch, remove and
@@ -425,7 +649,15 @@ export function desktopDownloads(invoke: Invoke, options: DesktopDownloadsOption
       },
       actionGroup: (selector, expectedRevision, action) => actionGroup(selector, expectedRevision, action),
       setRules: async (expectedRevision, value) => {
+        const prev = listing.rules;
         const revision = await invoke<number>('downloads_set_rules', {expectedRevision, rules: value});
+        if (!prev || prev.removeWatched !== value.removeWatched) {
+          void callServer(api, 'PATCH /v1/preferences', {
+            body: {scope: 'profile-device', deviceClass: 'web', values: {'downloads.deleteWatched': value.removeWatched}},
+            signal: all,
+          }).catch(() => { /* Outbox retains preference change while offline. */ });
+        }
+        reportMetered();
         await read();
         return Object.freeze({revision});
       },
@@ -443,7 +675,15 @@ export function desktopDownloads(invoke: Invoke, options: DesktopDownloadsOption
         await invoke('downloads_remove_others', {serverId, accountId, profileId, snapshotToken: confirmation.snapshotToken});
         await read();
       },
-      dispose: () => { wakers.delete(wake); following.stop(); stepping.stop(); life.abort(); audioPlayer.dispose(); listeners.clear(); },
+      dispose: () => {
+        netConn?.removeEventListener?.('change', reportMetered);
+        wakers.delete(wake);
+        following.stop();
+        stepping.stop();
+        life.abort();
+        audioPlayer.dispose();
+        listeners.clear();
+      },
     };
     return Object.freeze({localDownloads: port, saveReadyPreparation: () => step(), dispose: port.dispose});
   };
@@ -452,17 +692,17 @@ export function desktopDownloads(invoke: Invoke, options: DesktopDownloadsOption
 /**
  * The launch page's list when the server can't be reached (`shell/offline-downloads.ts`): the
  * downloads of the profile last signed in on this computer, the ones still playable offline.
- * Video plays in mpv; audio plays through the web audio/surface path; books open cleanly without mpv.
+ * Video plays in mpv; audio streams through the web audio/surface path; books open inside Portico's reader.
  */
 export function offlineDownloads(
   invoke: Invoke,
   serverId: string,
   profileId: string,
   options: Readonly<{createAudio?: () => AudioElementLike; onRetire?: () => void}> = {},
-): OfflineDownloadsPort {
+): DesktopOfflineDownloadsPort {
   const listeners = new Set<() => void>();
   const publish = () => { for (const listener of [...listeners]) listener(); };
-  let snapshot: ReturnType<OfflineDownloadsPort['snapshot']> = {phase: 'loading', items: []};
+  let snapshot: Readonly<{phase: 'loading' | 'ready' | 'unavailable'; items: readonly DesktopOfflineDownloadRow[]}> = {phase: 'loading', items: []};
   let retired = false;
   const rows = new Map<string, Entry>();
   const audio = new OfflineAudioController(invoke, options.createAudio);
@@ -470,10 +710,29 @@ export function offlineDownloads(
 
   void invoke<Listing>('downloads_list', {serverId, profileId}).then(listing => {
     if (retired) return;
-    const playable = listing.playableUntilMs > Date.now();
+    const effectiveNow = Math.max(Date.now(), listing.clockFloorMs ?? 0);
+    const playable = listing.playableUntilMs > effectiveNow;
     for (const e of listing.entries.filter(e => playable && e.state === 'ready')) rows.set(downloadCopyId(e.downloadId, e.itemId), e);
-    snapshot = {phase: rows.size ? 'ready' : 'unavailable', items: [...rows].map(([id, e]) => Object.freeze({id, itemId: e.itemId, revision: 0, quality: e.quality,
-      bytes: e.files.reduce((sum, f) => sum + f.bytes, 0), title: e.title.title, artist: e.title.artist, kind: e.title.kind, onServer: e.title.onServer}))};
+    snapshot = {
+      phase: rows.size ? 'ready' : 'unavailable',
+      items: [...rows].map(([id, e]) => Object.freeze({
+        id,
+        itemId: e.itemId,
+        revision: e.artwork ? 1 : 0,
+        quality: e.quality,
+        bytes: e.files.reduce((sum, f) => sum + f.bytes, 0),
+        title: e.title.title,
+        artist: e.title.artist,
+        kind: e.title.kind,
+        onServer: e.title.onServer,
+        ...(e.title.parentId ? {parentId: e.title.parentId} : {}),
+        ...(e.title.parentTitle ? {parentTitle: e.title.parentTitle} : {}),
+        ...(e.title.groupId ? {groupId: e.title.groupId} : {}),
+        ...(e.title.groupNumber !== undefined ? {groupNumber: e.title.groupNumber} : {}),
+        ...(e.title.number !== undefined ? {number: e.title.number} : {}),
+        mediaKind: classifyDownloadMedia(e),
+      })),
+    };
     publish();
   }, () => { if (!retired) { snapshot = {phase: 'unavailable', items: []}; publish(); } });
 
@@ -483,6 +742,58 @@ export function offlineDownloads(
     openFolder: () => invoke<void>('downloads_open_folder'),
     attachSurface: element => audio.attachSurface(element),
     playback: () => audio.snapshot(),
+    getArtwork: async (id: string) => {
+      const e = rows.get(id);
+      if (!e || !e.artwork) return null;
+      const bytes = await invoke<ArrayBuffer>('downloads_artwork', {key: {serverId, profileId, downloadId: e.downloadId, itemId: e.itemId}}).catch(() => null);
+      return bytes ? new Blob([bytes]) : null;
+    },
+    openBook: async (id: string): Promise<DesktopOfflineBookHandle> => {
+      const e = rows.get(id);
+      if (!e) throw new Error('download_not_ready');
+      const first = e.files[0];
+      const format = first ? offlineBookFormatFromName(first.name) : undefined;
+      if (!first || !format) throw new Error('book_format_unsupported');
+      const key = {serverId, profileId, downloadId: e.downloadId, itemId: e.itemId};
+      const playId = crypto.randomUUID();
+      const startedAt = Date.now();
+      return Object.freeze({
+        id,
+        itemId: e.itemId,
+        title: e.title.title,
+        ...(e.title.artist ? {author: e.title.artist} : {}),
+        format,
+        revision: first.sha256 || `${first.bytes}`,
+        size: first.bytes,
+        readRange: async (start: number, end: number) => {
+          const buf = await invoke<ArrayBuffer>('downloads_file_range', {key, index: 0, start, end});
+          return new Uint8Array(buf);
+        },
+        recordProgress: async (progression: number, ended: boolean) => {
+          await invoke('downloads_record_play', {
+            play: {
+              serverId,
+              profileId,
+              itemId: e.itemId,
+              playId,
+              positionMs: Math.max(0, Math.round(progression * 10000)),
+              playedMs: Math.max(0, Date.now() - startedAt),
+              madeAtMs: Date.now(),
+            },
+            ended,
+          }).catch(() => {});
+        },
+      });
+    },
+    controls: Object.freeze({
+      pause: () => audio.pause(),
+      resume: () => audio.resume(),
+      seek: (seconds: number) => audio.seek(seconds),
+      setRate: (rate: number) => audio.setRate(rate),
+      stop: () => audio.stop(),
+      previousPart: () => audio.previousPart(),
+      nextPart: () => audio.nextPart(),
+    }),
     retire: () => {
       if (retired) return;
       retired = true;

@@ -47,3 +47,48 @@ export type CapturedServer = Readonly<{session: SignOutCapturedSession; name: st
 export function removeCapturedServerDownloads(captured: CapturedServer, ports: CapturedDownloadPorts): Promise<number> {
   return removeCapturedDownloads(captured.session, ports);
 }
+
+/** Deletes every local download belonging to a server being forgotten (e.g. identity failure or account sign-out). */
+export async function removeServerDownloads(serverId: string, ports: Readonly<{
+  entries: () => readonly OfflineEntry[];
+  remove: (entry: OfflineEntry) => Promise<void>;
+}>): Promise<number> {
+  if (!serverId) return 0;
+  const matches = (entry: OfflineEntry) => {
+    const owner = entryOwner(entry);
+    if (!owner) return false;
+    try {
+      const parsed = JSON.parse(owner);
+      return Array.isArray(parsed) && parsed[1] === serverId;
+    } catch { return false; }
+  };
+  let removed = 0;
+  for (const candidate of ports.entries().filter(matches)) {
+    const live = ports.entries().find(entry => entry.id === candidate.id && matches(entry));
+    if (!live) continue;
+    await ports.remove(live);
+    removed++;
+  }
+  return removed;
+}
+
+/** Deletes local downloads belonging to every server tied to a signed-out Portico account. */
+export async function removeAccountDownloads(sessions: readonly SignOutCapturedSession[], ports: Readonly<{
+  entries: () => readonly OfflineEntry[];
+  remove: (entry: OfflineEntry) => Promise<void>;
+}>): Promise<number> {
+  const owners = new Set(sessions.map(s => offlineOwnerKey(s.connection.session.viewer)));
+  if (!owners.size) return 0;
+  const owned = (entry: OfflineEntry) => {
+    const owner = entryOwner(entry);
+    return !!owner && owners.has(owner);
+  };
+  let removed = 0;
+  for (const candidate of ports.entries().filter(owned)) {
+    const live = ports.entries().find(entry => entry.id === candidate.id && owned(entry));
+    if (!live) continue;
+    await ports.remove(live);
+    removed++;
+  }
+  return removed;
+}
