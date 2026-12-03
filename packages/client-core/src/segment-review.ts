@@ -181,7 +181,7 @@ export function editSegmentMarker(api: SegmentApi, entry: SegmentReviewEntry, ed
     if (edit.startUS !== undefined && edit.startUS !== '') body.startMs = Math.floor(Number(edit.startUS) / 1000);
     if (edit.endUS !== undefined && edit.endUS !== '') body.endMs = Math.ceil(Number(edit.endUS) / 1000);
   }
-  return api.request(`/v1/admin/items/${encodeURIComponent(entry.itemId)}/markers`, 'POST', body, undefined, {
+  return api.request(serverPath('POST /v1/admin/items/{id}/markers', {id: entry.itemId}), 'POST', body, undefined, {
     headers: {'If-Match': `"${entry.markerRevision}"`, 'Idempotency-Key': requestId},
   });
 }
