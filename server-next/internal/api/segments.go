@@ -26,7 +26,7 @@ func (s *Server) startSegments(ctx context.Context) {
 	Handle(s, "POST /v1/admin/segments/titles/{id}/redetect", Owner, s.redetectSegments)
 	Handle(s, "POST /v1/admin/segments/redetect", Owner, s.redetectAllSegments)
 	Handle(s, "POST /v1/admin/segments/retry", Owner, s.retryUnreadableSegments)
-	Handle(s, "POST /v1/items/{id}/analysis/markers", Owner, s.editSegmentMarker)
+	Handle(s, "POST /v1/admin/items/{id}/markers", Owner, s.editSegmentMarker)
 }
 func (s *Server) segmentLibrary(ctx context.Context, id string) (db.Library, error) {
 	libs, err := s.db.AllLibraries(ctx)
@@ -77,6 +77,12 @@ func (s *Server) segmentStatus(r *http.Request, _ None) (SegmentDetectionStatus,
 	if err != nil {
 		return out, err
 	}
+	type timedFailure struct {
+		at      int64
+		failure SegmentReadFailure
+	}
+	var failures []timedFailure
+	var lastFullPassMS int64
 	for _, lib := range libs {
 		if lib.Kind != db.LibraryMovies && lib.Kind != db.LibraryShows && lib.Kind != db.LibraryAnime {
 			continue
@@ -113,21 +119,27 @@ func (s *Server) segmentStatus(r *http.Request, _ None) (SegmentDetectionStatus,
 			if e.Mode != measuredMode || e.SourceKey != e.Key() {
 				continue
 			}
-			out.Failures = append(out.Failures, SegmentReadFailure{ItemID: e.ItemID, Title: e.Title, State: e.State, ErrorCode: e.Problem, UpdatedMS: e.UpdatedAt})
+			failures = append(failures, timedFailure{
+				at:      e.UpdatedAt,
+				failure: SegmentReadFailure{ItemID: e.ItemID, Title: e.Title, State: e.State, ErrorCode: e.Problem, UpdatedAt: timeString(e.UpdatedAt)},
+			})
 		}
 		if job, err := s.db.JobFor(r.Context(), segments.JobKind, lib.PublicID); err == nil && job.State == db.JobDone && job.FinishedAt > 0 {
-			if out.LastFullPassMS == 0 || job.FinishedAt < out.LastFullPassMS {
-				out.LastFullPassMS = job.FinishedAt
+			if lastFullPassMS == 0 || job.FinishedAt < lastFullPassMS {
+				lastFullPassMS = job.FinishedAt
 			}
 		}
 	}
 	out.CatchUpComplete = out.Files.Pending == 0
-	if !out.CatchUpComplete {
-		out.LastFullPassMS = 0
+	if out.CatchUpComplete && lastFullPassMS > 0 {
+		out.LastFullPassAt = timeString(lastFullPassMS)
 	}
-	sort.Slice(out.Failures, func(i, j int) bool { return out.Failures[i].UpdatedMS > out.Failures[j].UpdatedMS })
-	if len(out.Failures) > 32 {
-		out.Failures = out.Failures[:32]
+	sort.Slice(failures, func(i, j int) bool { return failures[i].at > failures[j].at })
+	if len(failures) > 32 {
+		failures = failures[:32]
+	}
+	for _, f := range failures {
+		out.Failures = append(out.Failures, f.failure)
 	}
 	return out, nil
 }
@@ -212,7 +224,7 @@ func (s *Server) segmentTitle(r *http.Request, _ None) (SegmentTitleReview, erro
 		if out.Mode == "off" {
 			state = "off"
 		}
-		row := SegmentReviewEntry{ItemID: e.ItemID, Title: e.Title, Number: e.Number, DurationUS: fmt.Sprint(e.DurationMS * 1000), State: state, ErrorCode: e.Problem,
+		row := SegmentReviewEntry{ItemID: e.ItemID, Title: e.Title, Number: e.Number, DurationMs: e.DurationMS, State: state, ErrorCode: e.Problem,
 			SourceID: e.VersionID, SourceRevision: segmentRevision(e), MappingRevision: e.VersionID, MarkerRevision: e.Revision, Markers: []SegmentReviewMarker{}, VersionName: e.VersionName}
 		markers, err := s.db.SegmentMarkers(r.Context(), e.MediaID)
 		if err != nil {
@@ -227,8 +239,19 @@ func (s *Server) segmentTitle(r *http.Request, _ None) (SegmentTitleReview, erro
 	return out, nil
 }
 func (s *Server) editSegmentMarker(r *http.Request, req SegmentMarkerEdit) (None, error) {
-	if req.RequestID == "" || len(req.RequestID) > 128 {
-		return None{}, ErrField("requestId", "Send an identifier for this change.")
+	key, err := idempotencyKey(r)
+	if err != nil {
+		return None{}, err
+	}
+	if key == "" {
+		return None{}, refusal(http.StatusBadRequest, "idempotency_key_required", "Send an Idempotency-Key header for this change.", false)
+	}
+	rev, present, wildcard, err := parseIfMatchTag(r.Header.Get("If-Match"))
+	if !present {
+		return None{}, refusal(http.StatusPreconditionRequired, "if_match_required", "Send the entry's markerRevision in If-Match.", false)
+	}
+	if wildcard || err != nil || rev < 0 {
+		return None{}, errStale()
 	}
 	e, err := s.db.SegmentVersion(r.Context(), r.PathValue("id"), req.SourceID)
 	if err != nil {
@@ -244,19 +267,17 @@ func (s *Server) editSegmentMarker(r *http.Request, req SegmentMarkerEdit) (None
 		if !ok {
 			return None{}, ErrField("kind", "Choose an intro, recap, credits, commercial or outro.")
 		}
-		start, err := strconv.ParseInt(req.StartUS, 10, 64)
-		if err != nil || start < 0 {
-			return None{}, ErrField("startUS", "Give the start in microseconds.")
+		if req.StartMs < 0 {
+			return None{}, ErrField("startMs", "Give the start in milliseconds.")
 		}
-		end, err := strconv.ParseInt(req.EndUS, 10, 64)
-		if err != nil || end <= start || end > e.DurationMS*1000 {
-			return None{}, ErrField("endUS", "The end must follow the start and be inside the title.")
+		if req.EndMs <= req.StartMs || req.EndMs > e.DurationMS {
+			return None{}, ErrField("endMs", "The end must follow the start and be inside the title.")
 		}
-		marker.Kind, marker.StartMS, marker.EndMS = kind, start/1000, (end+999)/1000
+		marker.Kind, marker.StartMS, marker.EndMS = kind, req.StartMs, req.EndMs
 	}
 	caller := CallerFrom(r.Context())
-	err = s.db.ChangeSegmentMarker(r.Context(), db.SegmentChange{Entry: e, SourceKey: e.Key(), Revision: req.ExpectedRevision, UserID: caller.UserID,
-		ProfileID: caller.ProfileID, RequestID: "segment:" + req.RequestID, RequestHash: requestHashFor(r, req), Action: req.Action, Marker: marker})
+	err = s.db.ChangeSegmentMarker(r.Context(), db.SegmentChange{Entry: e, SourceKey: e.Key(), Revision: rev, UserID: caller.UserID,
+		ProfileID: caller.ProfileID, RequestID: "segment:" + key, RequestHash: requestHashFor(r, req), Action: req.Action, Marker: marker})
 	if errors.Is(err, db.ErrConflict) {
 		return None{}, errStale()
 	}

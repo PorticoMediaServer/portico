@@ -27,7 +27,7 @@ export type SegmentReviewEntry = Readonly<{versionName?: string; itemId: string;
 export type SegmentReviewSeason = Readonly<{number: number; title: string; entries: readonly SegmentReviewEntry[]}>;
 export type SegmentTitleReview = Readonly<{id: string; title: string; kind: 'show' | 'movie'; libraryId: string; mode: SegmentMode; seasons: readonly SegmentReviewSeason[]}>;
 
-export type SegmentApi = Readonly<{request<T = unknown>(path: string, method?: string, body?: unknown, signal?: AbortSignal): Promise<T>}>;
+export type SegmentApi = Readonly<{request<T = unknown>(path: string, method?: string, body?: unknown, signal?: AbortSignal, options?: Readonly<{headers?: Readonly<Record<string, string>>}>): Promise<T>}>;
 
 export const segmentKinds: readonly SegmentKind[] = ['intro', 'recap', 'credits', 'commercial', 'outro'];
 const modes: readonly SegmentMode[] = ['off', 'standard', 'thorough'];
@@ -60,18 +60,28 @@ function markerCounts(v: unknown): SegmentMarkerCounts {
   return Object.freeze({automatic: v.automatic, suggested: v.suggested, approved: v.approved, dismissed: v.dismissed});
 }
 
+const instantMs = (v: unknown): number | undefined => {
+  if (v === undefined || v === '') return 0;
+  if (typeof v !== 'string' || v.length > 64) return undefined;
+  const parsed = Date.parse(v);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
+};
+
 export function parseSegmentStatus(raw: unknown): SegmentStatus {
   const v = result(raw);
-  if (!count(v.showsWaiting) || typeof v.catchUpComplete !== 'boolean' || !count(v.lastFullPassMS)) fail();
+  const lastFullPassMS = v.lastFullPassAt !== undefined ? instantMs(v.lastFullPassAt) : count(v.lastFullPassMS) ? v.lastFullPassMS : 0;
+  if (!count(v.showsWaiting) || typeof v.catchUpComplete !== 'boolean' || lastFullPassMS === undefined) fail();
   const libraries = keepReadable('segments', 'libraries', list(v.libraries, 256), l => {
     if (!object(l) || !filled(l.libraryId, 256) || !text(l.name, 512)) fail();
     return Object.freeze({libraryId: l.libraryId, name: l.name, itemKind: one(l.itemKind, ['episode', 'movie'] as const), choice: one(l.choice, choices), mode: one(l.mode, modes), files: counts(l.files)});
   });
   const failures = keepReadable('segments', 'failures', list(v.failures, 32), f => {
-    if (!object(f) || !text(f.itemId, 256) || !text(f.title, 1024) || !filled(f.state, 32) || !text(f.errorCode, 128) || !count(f.updatedMS)) fail();
-    return Object.freeze({itemId: f.itemId, title: f.title, state: f.state, errorCode: f.errorCode, updatedMS: f.updatedMS});
+    if (!object(f) || !text(f.itemId, 256) || !text(f.title, 1024) || !filled(f.state, 32) || !text(f.errorCode, 128)) fail();
+    const updatedMS = f.updatedAt !== undefined ? instantMs(f.updatedAt) : count(f.updatedMS) ? f.updatedMS : 0;
+    if (updatedMS === undefined) fail();
+    return Object.freeze({itemId: f.itemId, title: f.title, state: f.state, errorCode: f.errorCode, updatedMS});
   });
-  return Object.freeze({mode: one(v.mode, modes), libraries: Object.freeze(libraries), files: counts(v.files), showsWaiting: v.showsWaiting, catchUpComplete: v.catchUpComplete, lastFullPassMS: v.lastFullPassMS, failures: Object.freeze(failures)});
+  return Object.freeze({mode: one(v.mode, modes), libraries: Object.freeze(libraries), files: counts(v.files), showsWaiting: v.showsWaiting, catchUpComplete: v.catchUpComplete, lastFullPassMS, failures: Object.freeze(failures)});
 }
 
 export function parseSegmentTitles(raw: unknown): SegmentTitlePage {
@@ -87,9 +97,12 @@ export function parseSegmentTitles(raw: unknown): SegmentTitlePage {
 }
 
 function parseMarker(m: unknown, duration: number): SegmentReviewMarker {
-  if (!object(m) || !filled(m.id, 128) || !us(m.startUS) || !us(m.endUS) || Number(m.endUS) <= Number(m.startUS) || Number(m.endUS) > duration || typeof m.confidence !== 'number' || !(m.confidence >= 0 && m.confidence <= 1) || !text(m.provenance, 512)) fail();
+  if (!object(m) || !filled(m.id, 128) || typeof m.confidence !== 'number' || !(m.confidence >= 0 && m.confidence <= 1) || !text(m.provenance, 512)) fail();
+  const startUS = count(m.startMs) ? String(m.startMs * 1000) : us(m.startUS) ? m.startUS : '';
+  const endUS = count(m.endMs) ? String(m.endMs * 1000) : us(m.endUS) ? m.endUS : '';
+  if (!startUS || !endUS || Number(endUS) <= Number(startUS) || Number(endUS) > duration) fail();
   if (typeof m.approved !== 'boolean' || typeof m.edited !== 'boolean' || typeof m.automaticSafe !== 'boolean' || typeof m.viewerVisible !== 'boolean') fail();
-  return Object.freeze({id: m.id, kind: one(m.kind, segmentKinds), startUS: m.startUS, endUS: m.endUS, confidence: m.confidence, provenance: m.provenance, basis: one(m.basis, bases), approved: m.approved, edited: m.edited, automaticSafe: m.automaticSafe, viewerVisible: m.viewerVisible});
+  return Object.freeze({id: m.id, kind: one(m.kind, segmentKinds), startUS, endUS, confidence: m.confidence, provenance: m.provenance, basis: one(m.basis, bases), approved: m.approved, edited: m.edited, automaticSafe: m.automaticSafe, viewerVisible: m.viewerVisible});
 }
 
 export function parseSegmentTitle(raw: unknown): SegmentTitleReview {
@@ -99,10 +112,12 @@ export function parseSegmentTitle(raw: unknown): SegmentTitleReview {
     if (!object(s) || typeof s.number !== 'number' || !Number.isSafeInteger(s.number) || s.number < -1 || !text(s.title, 512)) fail();
     const entries = keepReadable('segments', 'entries', list(s.entries, 4096), e => {
       if (!object(e) || !filled(e.itemId, 256) || !text(e.title, 1024) || typeof e.number !== 'number' || !filled(e.state, 32) || !text(e.errorCode, 128)) fail();
-      if (!text(e.sourceId, 256) || !text(e.sourceRevision, 256) || !text(e.mappingRevision, 256) || !count(e.markerRevision) || !(e.durationUS === '' || us(e.durationUS))) fail();
-      const duration = e.durationUS === '' ? 0 : Number(e.durationUS);
+      if (!text(e.sourceId, 256) || !text(e.sourceRevision, 256) || !text(e.mappingRevision, 256) || !count(e.markerRevision)) fail();
+      const durationUS = count(e.durationMs) ? String(e.durationMs * 1000) : (e.durationUS === '' || us(e.durationUS)) ? e.durationUS : undefined;
+      if (durationUS === undefined) fail();
+      const duration = durationUS === '' ? 0 : Number(durationUS);
       const markers = keepReadable('segments', 'markers', list(e.markers, 512), m => parseMarker(m, duration));
-      return Object.freeze({versionName: text(e.versionName) ? e.versionName : '', itemId: e.itemId, title: e.title, number: e.number, durationUS: e.durationUS, state: e.state, errorCode: e.errorCode, sourceId: e.sourceId, sourceRevision: e.sourceRevision, mappingRevision: e.mappingRevision, markerRevision: e.markerRevision, markers: Object.freeze(markers)});
+      return Object.freeze({versionName: text(e.versionName) ? e.versionName : '', itemId: e.itemId, title: e.title, number: e.number, durationUS, state: e.state, errorCode: e.errorCode, sourceId: e.sourceId, sourceRevision: e.sourceRevision, mappingRevision: e.mappingRevision, markerRevision: e.markerRevision, markers: Object.freeze(markers)});
     });
     return Object.freeze({number: s.number, title: s.title, entries: Object.freeze(entries)});
   });
@@ -159,9 +174,15 @@ export const segmentRequestId = (): string => globalThis.crypto?.randomUUID?.() 
 /** One marker change on one entry, fenced to the source and marker revision the review read. */
 export function editSegmentMarker(api: SegmentApi, entry: SegmentReviewEntry, edit: SegmentEdit, requestId: string = segmentRequestId()): Promise<unknown> {
   if (!entry.sourceId || !entry.sourceRevision || !entry.mappingRevision) return Promise.reject(new Error(unreadableServerResponse));
-  return api.request(routePath('post_items_id_analysis_markers', {id: entry.itemId}), 'POST', {
-    sourceId: entry.sourceId, sourceRevision: entry.sourceRevision,
-    expectedRevision: entry.markerRevision, requestId, action: edit.action, markerId: edit.markerId ?? '', kind: edit.kind ?? '', startUS: edit.startUS ?? '', endUS: edit.endUS ?? '',
+  const body: Record<string, unknown> = {sourceId: entry.sourceId, sourceRevision: entry.sourceRevision, action: edit.action};
+  if (edit.markerId) body.markerId = edit.markerId;
+  if (edit.kind) body.kind = edit.kind;
+  if (edit.action === 'create' || edit.action === 'edit') {
+    if (edit.startUS !== undefined && edit.startUS !== '') body.startMs = Math.floor(Number(edit.startUS) / 1000);
+    if (edit.endUS !== undefined && edit.endUS !== '') body.endMs = Math.ceil(Number(edit.endUS) / 1000);
+  }
+  return api.request(serverPath('POST /v1/admin/items/{id}/markers', {id: entry.itemId}), 'POST', body, undefined, {
+    headers: {'If-Match': `"${entry.markerRevision}"`, 'Idempotency-Key': requestId},
   });
 }
 

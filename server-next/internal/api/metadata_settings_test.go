@@ -111,10 +111,12 @@ func TestProviderKeys(t *testing.T) {
 	}
 
 	// The owner's own key takes precedence.
-	key, adult, rev := ownKey, true, int64(1)
-	w := call(t, s, "PUT", "/v1/admin/metadata/settings", owner, MetadataSettingsChange{ExpectedRevision: &rev, TMDBReadToken: &key, IncludeAdult: &adult}, nil)
-	if w.Code != 200 {
-		t.Fatalf("saving the owner's key: %d %s", w.Code, w.Body)
+	key, adult := ownKey, true
+	r := newRequest("PUT", "/v1/admin/metadata/settings", owner, MetadataSettingsChange{TMDBReadToken: &key, IncludeAdult: &adult})
+	r.Header.Set("If-Match", `"1"`)
+	w := serve(s, r)
+	if w.Code != 200 || w.Header().Get("ETag") != `"2"` {
+		t.Fatalf("saving the owner's key: %d etag=%q %s", w.Code, w.Header().Get("ETag"), w.Body)
 	}
 	holdsAKey("the answer to saving the key", w.Body.Bytes())
 	if p := page(owner); p.Revision != 2 || !p.TMDBCredentialConfigured || !p.IncludeAdult {
@@ -124,7 +126,9 @@ func TestProviderKeys(t *testing.T) {
 		t.Fatalf("with the owner's key saved, TMDB was asked with %q; want the owner's", got)
 	}
 	// A page read before that save is out of date.
-	if w := call(t, s, "PUT", "/v1/admin/metadata/settings", owner, MetadataSettingsChange{ExpectedRevision: &rev, IncludeAdult: &adult}, nil); w.Code != 412 {
+	stale := newRequest("PUT", "/v1/admin/metadata/settings", owner, MetadataSettingsChange{IncludeAdult: &adult})
+	stale.Header.Set("If-Match", `"1"`)
+	if w := serve(s, stale); w.Code != 412 {
 		t.Fatalf("a save from a page out of date answered %d, want 412", w.Code)
 	}
 	long := string(bytes.Repeat([]byte("k"), 5000))

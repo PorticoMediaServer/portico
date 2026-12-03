@@ -55,6 +55,8 @@ type Item struct {
 	// Chapter is, for an audiobook in Continue your books, the chapter the viewer's place is in.
 	Chapter *Chapter
 	Summary string // an episode's, on a list of its season's or show's children (episode_summaries.go)
+	// ExternalIDs is populated on list reads when ItemQuery.WithExternalIDs is set.
+	ExternalIDs []ExternalID
 
 	sortTitle string
 	// imageParentID is a track's album only when this viewer may see that album.
@@ -127,6 +129,7 @@ type ItemQuery struct {
 	At                int
 	Limit             int
 	WithTotal         bool
+	WithExternalIDs   bool
 	HomeAt            time.Time // server clock for an initial Home activity window
 	HomeFirst         bool      // Home's own first page of a row: a Continue source is read only as far as the page
 	homePopular       int64     // end of the seven-day ranking window, kept in its cursor
@@ -157,7 +160,8 @@ type ItemPage struct {
 
 const (
 	defaultPageSize = 50
-	maxPageSize     = 200
+	MaxPageSize     = 200
+	maxPageSize     = MaxPageSize
 )
 
 // The four sorts a library tab opens in have an index each (library, kind, column, id), so a
@@ -452,6 +456,11 @@ func (d *DB) Items(ctx context.Context, v Viewer, q ItemQuery) (ItemPage, error)
 	}
 	if err := loadListExtras(ctx, tx, where.person, q.Parent != "", page.Items); err != nil {
 		return page, err
+	}
+	if q.WithExternalIDs {
+		if err := loadExternalIDs(ctx, tx, page.Items); err != nil {
+			return page, err
+		}
 	}
 	return page, loadLeafCounts(ctx, tx, v, acc, page.Items)
 }

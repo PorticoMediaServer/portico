@@ -60,11 +60,11 @@ test('only the three Clear data actions are claimed by the privacy surfaces', ()
   assert.equal(isPrivacyAction('privacy.level'), false);
 });
 
-type Call = Readonly<{path: string; method: string; body?: unknown}>;
+type Call = Readonly<{path: string; method: string; body?: unknown; headers?: Readonly<Record<string, string>>}>;
 function fakeApi(handler: (call: Call) => unknown) {
   const calls: Call[] = [];
-  const api = {request: async <T>(path: string, method = 'GET', body?: unknown) => {
-    const call = {path, method, ...(body === undefined ? {} : {body})};
+  const api = {request: async <T>(path: string, method = 'GET', body?: unknown, _signal?: AbortSignal, options?: Readonly<{headers?: Readonly<Record<string, string>>}>) => {
+    const call = {path, method, ...(body === undefined ? {} : {body}), ...(options?.headers ? {headers: options.headers} : {})};
     calls.push(call);
     return handler(call) as T;
   }};
@@ -79,9 +79,8 @@ test('Clear recent searches calls the checked delete route', async () => {
 
 test('Reset recommendations posts one idempotent operation and checks the receipt', async () => {
   const {api, calls} = fakeApi(call => {
-    const body = call.body as {operationId: string};
-    assert.match(body.operationId, /^[A-Za-z0-9_-]{1,128}$/);
-    return {serverId: 's1', operationId: body.operationId, clearedNotInterested: 2};
+    assert.match(call.headers?.['Idempotency-Key'] ?? '', /^[A-Za-z0-9_-]{1,128}$/);
+    return {serverId: 's1'};
   });
   await runPrivacyAction('privacy.resetRecommendations', {api, serverId: 's1', viewerId: 'v1', signal: new AbortController().signal});
   assert.equal(calls.length, 1);

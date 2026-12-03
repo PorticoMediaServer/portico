@@ -14,7 +14,7 @@ import {routePath} from "../../contracts/src/route-paths.ts";
 import {setItemState} from './items.ts';
 import {unreadableServerResponse} from './server-messages.ts';
 
-type Api = {request<T>(path: string, method?: string, body?: unknown, signal?: AbortSignal): Promise<T>};
+type Api = {request<T>(path: string, method?: string, body?: unknown, signal?: AbortSignal, options?: Readonly<{headers?: Readonly<Record<string, string>>}>): Promise<T>};
 
 export const RESET_RECOMMENDATIONS_PATH = routePath("post_me_recommendations_reset");
 
@@ -58,14 +58,14 @@ export type RecommendationsResetReceipt = Readonly<{operationId: string; cleared
 /** Forgets what recommendations have learned for the signed-in profile. */
 export async function resetRecommendations(api: Api, input: {serverId: string; operationId: string; signal?: AbortSignal}): Promise<RecommendationsResetReceipt> {
   if (!operation.test(input.operationId)) throw new Error('Invalid operation ID.');
-  const raw = await api.request<unknown>(RESET_RECOMMENDATIONS_PATH, 'POST', {operationId: input.operationId}, input.signal);
+  const raw = await api.request<unknown>(RESET_RECOMMENDATIONS_PATH, 'POST', undefined, input.signal, {headers: {'Idempotency-Key': input.operationId}});
   return parseRecommendationsReset(raw, input.serverId, input.operationId);
 }
 
 export function parseRecommendationsReset(raw: unknown, serverId: string, operationId: string): RecommendationsResetReceipt {
   const v = raw as {serverId?: unknown; operationId?: unknown; clearedNotInterested?: unknown} | null;
-  // The receipt must be this server's answer to this operation. The count is only shown: one that cannot be read is 0.
-  if (!v || typeof v !== 'object' || v.serverId !== serverId || v.operationId !== operationId) {
+  // The answer must name this server (and if an older server echoed operationId, it must match).
+  if (!v || typeof v !== 'object' || v.serverId !== serverId || (v.operationId !== undefined && v.operationId !== operationId)) {
     throw Object.assign(new Error(unreadableServerResponse), {code: 'invalid_recommendations_reset'});
   }
   const cleared = v.clearedNotInterested;

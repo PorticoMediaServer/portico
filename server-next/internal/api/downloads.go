@@ -21,10 +21,12 @@ import (
 
 func (s *Server) downloadRoutes() {
 	// Downloads belong to a device, so these take a signed-in person and not a key.
+	ask := Handle(s, "POST /v1/downloads", WithProfile, s.askDownload)
+	ask.Statuses = []int{http.StatusOK, http.StatusCreated}
 	for _, route := range []*Route{
 		Handle(s, "GET /v1/items/{id}/download-options", WithProfile, s.downloadOptions),
 		Handle(s, "GET /v1/downloads", WithProfile, s.listDownloads),
-		Handle(s, "POST /v1/downloads", WithProfile, s.askDownload),
+		ask,
 		Handle(s, "GET /v1/downloads/usage", WithProfile, s.downloadUsage),
 		Handle(s, "GET /v1/downloads/{id}", WithProfile, s.getDownload),
 		Handle(s, "PATCH /v1/downloads/{id}", WithProfile, s.changeDownload),

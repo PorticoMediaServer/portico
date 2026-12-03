@@ -104,11 +104,8 @@ test('startup prepares secure records before metadata, then real core renewal se
   assert.equal(body.refreshToken, f.expired.refreshToken);
   assert.match(body.requestId, /^[A-Za-z0-9_-]{1,128}$/);
   const headers = new Headers(request.headers);
-  assert.equal(headers.get('X-Portico-Installation-Id'), id);
-  assert.equal(headers.get('X-Portico-Device-Name'), metadata.deviceName);
-  assert.equal(headers.get('X-Portico-Device-Platform'), 'tvos');
-  assert.equal(headers.get('X-Portico-App'), 'Portico');
-  assert.equal(headers.get('X-Portico-App-Version'), metadata.appVersion);
+  assert.equal(headers.has('X-Portico-Installation-Id'), false);
+  assert.equal(headers.has('Portico-Playback'), false);
   assert.equal(JSON.parse(f.state.connection).session.refreshToken, f.fresh.refreshToken);
   assert.ok(f.state.events.lastIndexOf('installation-read') < f.state.events.indexOf('request'));
 });

@@ -394,14 +394,16 @@ test('without a refresh credential (plain HTTP) the sign-in ends when the access
   assert.deepEqual(events.signedOut, ['refresh_unavailable']);
 });
 
-test('credential requests carry the installation claim; other requests never do', async t => {
+test('installation headers format the installation claim while media-server requests omit legacy headers', async t => {
   const {server} = setup(t);
+  assert.equal(installationHeaders()['X-Portico-Installation-Id'], INSTALLATION);
+  assert.equal(installationHeaders()['X-Portico-Device-Name'], "Test's Mac", 'folded to ASCII for the header');
   const api = new HttpLocalApi(ORIGIN, '', server.fetch);
   await assert.rejects(api.request('/v1/auth/sign-in', 'POST', {username: 'u', password: 'p'}));
   await api.request('/v1/me').catch(() => {});
   const [signIn, me] = server.headers;
-  assert.equal(signIn!['x-portico-installation-id'], INSTALLATION);
-  assert.equal(signIn!['x-portico-device-name'], "Test's Mac", 'folded to ASCII for the header');
+  assert.equal(signIn!['x-portico-installation-id'], undefined);
+  assert.equal(signIn!['x-portico-device-name'], undefined);
   assert.equal(me!['x-portico-installation-id'], undefined);
   assert.throws(() => setInstallationIdentity({installationId: 'short', name: '', platform: '', app: '', appVersion: ''}));
   setInstallationIdentity(undefined);

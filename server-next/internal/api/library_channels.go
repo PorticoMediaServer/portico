@@ -163,18 +163,20 @@ const libraryChannelPage = 50
 func (s *Server) libraryChannelRoutes() {
 	builderBody := int64(librarychannels.MaxBuilderSize + 64<<10)
 	Handle(s, "GET /v1/admin/library-channels", Owner, s.listLibraryChannels)
-	Handle(s, "POST /v1/admin/library-channels", Owner, s.createLibraryChannel).BodyLimit = builderBody
+	createCh := Handle(s, "POST /v1/admin/library-channels", Owner, s.createLibraryChannel)
+	createCh.BodyLimit = builderBody
+	createCh.Statuses = []int{http.StatusCreated}
 	Handle(s, "PUT /v1/admin/library-channels/order", Owner, s.orderLibraryChannels)
 	Handle(s, "GET /v1/admin/library-channels/templates", Owner, s.channelTemplates)
 	Handle(s, "POST /v1/admin/library-channels/preview", Owner, s.previewLibraryChannel).BodyLimit = builderBody
 	Handle(s, "GET /v1/admin/library-channels/{id}", Owner, s.getLibraryChannel)
 	Handle(s, "PATCH /v1/admin/library-channels/{id}", Owner, s.saveLibraryChannel).BodyLimit = builderBody
 	Handle(s, "DELETE /v1/admin/library-channels/{id}", Owner, s.deleteLibraryChannel)
-	Handle(s, "POST /v1/admin/library-channels/{id}/regenerate", Owner, s.regenerateLibraryChannel)
+	Handle(s, "POST /v1/admin/library-channels/{id}/regenerate", Owner, s.regenerateLibraryChannel).Statuses = []int{http.StatusAccepted}
 	s.logoRoute()
 	Handle(s, "DELETE /v1/admin/library-channels/{id}/logo", Owner, s.deleteChannelLogo)
 	Handle(s, "GET /v1/admin/block-presets", Owner, s.listBlockPresets)
-	Handle(s, "POST /v1/admin/block-presets", Owner, s.createBlockPreset)
+	Handle(s, "POST /v1/admin/block-presets", Owner, s.createBlockPreset).Statuses = []int{http.StatusCreated}
 	Handle(s, "PATCH /v1/admin/block-presets/{id}", Owner, s.saveBlockPreset)
 	Handle(s, "DELETE /v1/admin/block-presets/{id}", Owner, s.deleteBlockPreset)
 }
@@ -737,7 +739,7 @@ func (s *Server) deleteBlockPreset(r *http.Request, _ None) (None, error) {
 // sign-in check as every route.
 func (s *Server) logoRoute() {
 	route := &Route{Pattern: "PUT /v1/admin/library-channels/{id}/logo", Access: Owner, Scope: ScopeAdmin,
-		Response: reflect.TypeFor[LibraryChannel]()}
+		Response: reflect.TypeFor[LibraryChannel](), RequestContentType: "image/*"}
 	s.routes = append(s.routes, route)
 	s.mux.HandleFunc(route.Pattern, func(w http.ResponseWriter, r *http.Request) {
 		r, err := s.admit(r, route)

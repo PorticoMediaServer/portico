@@ -34,7 +34,7 @@ type SegmentReadFailure struct {
 	Title     string `json:"title"`
 	State     string `json:"state"`
 	ErrorCode string `json:"errorCode"`
-	UpdatedMS int64  `json:"updatedMS"`
+	UpdatedAt string `json:"updatedAt,omitempty"`
 }
 type SegmentDetectionStatus struct {
 	Mode            string                 `json:"mode"`
@@ -42,7 +42,7 @@ type SegmentDetectionStatus struct {
 	Files           SegmentFileCounts      `json:"files"`
 	ShowsWaiting    int                    `json:"showsWaiting"`
 	CatchUpComplete bool                   `json:"catchUpComplete"`
-	LastFullPassMS  int64                  `json:"lastFullPassMS"`
+	LastFullPassAt  string                 `json:"lastFullPassAt,omitempty"`
 	Failures        []SegmentReadFailure   `json:"failures"`
 }
 type SegmentTitleSummary struct {
@@ -62,8 +62,8 @@ type SegmentTitlePage struct {
 type SegmentReviewMarker struct {
 	ID            string  `json:"id"`
 	Kind          string  `json:"kind"`
-	StartUS       string  `json:"startUS"`
-	EndUS         string  `json:"endUS"`
+	StartMs       int64   `json:"startMs"`
+	EndMs         int64   `json:"endMs"`
 	Confidence    float64 `json:"confidence"`
 	Provenance    string  `json:"provenance"`
 	Basis         string  `json:"basis"`
@@ -76,7 +76,7 @@ type SegmentReviewEntry struct {
 	ItemID          string                `json:"itemId"`
 	Title           string                `json:"title"`
 	Number          int                   `json:"number"`
-	DurationUS      string                `json:"durationUS"`
+	DurationMs      int64                 `json:"durationMs"`
 	State           string                `json:"state"`
 	ErrorCode       string                `json:"errorCode"`
 	SourceID        string                `json:"sourceId"`
@@ -101,15 +101,13 @@ type SegmentTitleReview struct {
 	Seasons    []SegmentReviewSeason `json:"seasons"`
 }
 type SegmentMarkerEdit struct {
-	SourceID         string `json:"sourceId"`
-	SourceRevision   string `json:"sourceRevision"`
-	ExpectedRevision int64  `json:"expectedRevision"`
-	RequestID        string `json:"requestId"`
-	Action           string `json:"action"`
-	MarkerID         string `json:"markerId"`
-	Kind             string `json:"kind"`
-	StartUS          string `json:"startUS"`
-	EndUS            string `json:"endUS"`
+	SourceID       string `json:"sourceId"`
+	SourceRevision string `json:"sourceRevision"`
+	Action         string `json:"action"`
+	MarkerID       string `json:"markerId,omitempty"`
+	Kind           string `json:"kind,omitempty"`
+	StartMs        int64  `json:"startMs,omitempty"`
+	EndMs          int64  `json:"endMs,omitempty"`
 }
 type SegmentApprove struct {
 	Season *int     `json:"season,omitempty"`
@@ -150,7 +148,7 @@ func segmentMarker(m db.SegmentMarker, policy segmentdetect.ConfidencePolicy, en
 	if m.Provenance == "" {
 		visible, automatic = true, m.Source.Trusted()
 	}
-	return SegmentReviewMarker{ID: strconv.FormatInt(m.ID, 10), Kind: kind, StartUS: fmt.Sprint(m.StartMS * 1000), EndUS: fmt.Sprint(m.EndMS * 1000),
+	return SegmentReviewMarker{ID: strconv.FormatInt(m.ID, 10), Kind: kind, StartMs: m.StartMS, EndMs: m.EndMS,
 		Confidence: m.Confidence, Provenance: m.Provenance, Basis: basis, Approved: m.Source == db.MarkerFromPerson && !m.Dismissed,
 		Edited: m.Provenance == "owner_edit", AutomaticSafe: enabled && automatic && !m.Dismissed, ViewerVisible: enabled && visible && !m.Dismissed}
 }

@@ -14,7 +14,7 @@ import {registerBack} from '../../../kit/navigation/back';
 export function useSegmentReview({context, lifetime, t, runtime}: Pick<NativeSettingsPanelDeps, 'context' | 'lifetime' | 't'> & {runtime: NativeShellRuntime}, onBackHandlerChange?: (handler: (() => boolean) | undefined) => void) {
   const alive = useRef(true);
   useEffect(() => {alive.current = true; return () => {alive.current = false;};}, []);
-  const api = useMemo(() => ({request: <T,>(path: string, method?: string, body?: unknown, signal?: AbortSignal) => lifetime.request(next => context.api.request<T>(path, method, body, next), signal)}), [context, lifetime]);
+  const api = useMemo(() => ({request: <T,>(path: string, method?: string, body?: unknown, signal?: AbortSignal, options?: Readonly<{headers?: Readonly<Record<string, string>>}>) => lifetime.request(next => context.api.request<T>(path, method, body, next, options), signal)}), [context, lifetime]);
   const controller = useMemo(() => new NativeSegmentReviewController(api, lifetime), [api, lifetime]);
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const [seasonNumber, setSeasonNumber] = useState<number>(), [confirm, setConfirm] = useState(false), [adding, setAdding] = useState<SegmentReviewEntry>();

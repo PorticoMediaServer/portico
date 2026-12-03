@@ -57,7 +57,7 @@ func TestReviewConversionOffAlsoHoldsForTheAppsOwnMusicEngine(t *testing.T) {
 		var session api.PlaybackSession
 		h.call("POST", "/v1/playback/sessions", api.PlaybackStart{ItemID: song}, &session, 201)
 		h.call("DELETE", "/v1/playback/sessions/"+session.ID, nil, nil, 204)
-		if session.Presentation.Route == "converted" && len(session.Presentation.AudioRender) > 0 {
+		if session.Presentation.Route == "converted" && session.Presentation.AudioRender != nil {
 			break
 		}
 		if time.Now().After(deadline) {

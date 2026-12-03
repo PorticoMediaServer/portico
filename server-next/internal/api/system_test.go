@@ -132,8 +132,26 @@ func TestSystemAndTheErrorFormat(t *testing.T) {
 		t.Fatalf("system answered %d", w.Code)
 	}
 	if !system.SetupRequired || system.APIMajor != 1 || !strings.HasPrefix(system.ID, "srv_") ||
-		!slices.Contains(system.Capabilities, "queue-transitions") || !slices.Contains(system.Capabilities, "scrub-previews") {
+		!slices.Contains(system.Capabilities, "queue-transitions") || !slices.Contains(system.Capabilities, "scrub-previews") ||
+		!slices.Contains(system.Capabilities, "live-tv") || !slices.Contains(system.Capabilities, "reading") ||
+		!slices.Contains(system.Capabilities, "downloads") || slices.Contains(system.Capabilities, "mcp") ||
+		system.Limits.MaxPageSize != db.MaxPageSize || system.Limits.KeyRequestsPerMinute != keyRate {
 		t.Fatalf("unexpected system answer: %+v", system)
+	}
+	wSpec := call(t, s, "GET", "/v1/openapi.json", "", nil, nil)
+	if wSpec.Code != 200 || !strings.HasPrefix(wSpec.Header().Get("Content-Type"), "application/json") || wSpec.Header().Get("ETag") == "" {
+		t.Fatalf("openapi.json answered %d headers=%v", wSpec.Code, wSpec.Header())
+	}
+	var spec struct {
+		OpenAPI string `json:"openapi"`
+	}
+	if err := json.Unmarshal(wSpec.Body.Bytes(), &spec); err != nil || spec.OpenAPI != "3.1.0" {
+		t.Fatalf("openapi.json invalid: %v %+v", err, spec)
+	}
+	cond := newRequest("GET", "/v1/openapi.json", "", nil)
+	cond.Header.Set("If-None-Match", wSpec.Header().Get("ETag"))
+	if w304 := serve(s, cond); w304.Code != http.StatusNotModified {
+		t.Fatalf("openapi.json with matching ETag answered %d, want 304", w304.Code)
 	}
 	for _, c := range []struct {
 		method, path, body string

@@ -17,11 +17,11 @@ const {NativeMetadataController} = await screenModule(new URL('../src-next/scree
 });
 
 function fixture() {
-  const calls: {path: string; method: string; body: any; signal: AbortSignal}[] = [];
+  const calls: {path: string; method: string; body: any; signal: AbortSignal; headers?: Readonly<Record<string, string>>}[] = [];
   let reply = async (_call: typeof calls[number]): Promise<unknown> => data();
   let current = true;
-  const controller = new NativeMetadataController({request: async (path: string, method = 'GET', body?: unknown, signal?: AbortSignal) => {
-    const call = {path, method, body, signal: signal!}; calls.push(call); return reply(call);
+  const controller = new NativeMetadataController({request: async (path: string, method = 'GET', body?: unknown, signal?: AbortSignal, options?: Readonly<{headers?: Readonly<Record<string, string>>}>) => {
+    const call = {path, method, body, signal: signal!, ...(options?.headers ? {headers: options.headers} : {})}; calls.push(call); return reply(call);
   }}, () => current);
   return {controller, calls, setReply: (next: typeof reply) => {reply = next;}, retire: () => {current = false;}};
 }
@@ -31,7 +31,8 @@ test('one metadata row writes the actual revision and required unchanged values 
   const original = f.controller.getSnapshot().data;
   f.setReply(async () => ({...data(2), includeAdult: true}));
   assert.equal(await f.controller.save(original, {includeAdult: true}), true);
-  assert.deepEqual(f.calls[1]!.body, {expectedRevision: 1, localArtworkLimitBytes: 2 ** 30, includeAdult: true});
+  assert.deepEqual(f.calls[1]!.body, {localArtworkLimitBytes: 2 ** 30, includeAdult: true});
+  assert.equal(f.calls[1]!.headers?.['If-Match'], '"1"');
   assert.equal(f.controller.getSnapshot().data.revision, 2);
   assert.equal(await f.controller.save(original, {includeAdult: false}), false, 'a retained old row cannot dispatch');
   assert.equal(f.calls.length, 2); f.controller.dispose();
@@ -44,7 +45,8 @@ test('a server that keeps no artwork limit is sent none: a row saves only what t
   const original = f.controller.getSnapshot().data;
   f.setReply(async () => ({...rebuilt, revision: 2, castPhotos: false}));
   assert.equal(await f.controller.save(original, {castPhotos: false}), true);
-  assert.deepEqual(f.calls[1]!.body, {expectedRevision: 1, includeAdult: false, castPhotos: false});
+  assert.deepEqual(f.calls[1]!.body, {includeAdult: false, castPhotos: false});
+  assert.equal(f.calls[1]!.headers?.['If-Match'], '"1"');
   assert.deepEqual(f.controller.getSnapshot().data.advanced, {castPhotos: false, acoustidKeySource: 'none'});
   f.controller.dispose();
 });

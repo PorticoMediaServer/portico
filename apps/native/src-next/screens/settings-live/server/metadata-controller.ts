@@ -16,9 +16,9 @@ export class NativeMetadataController {
   private refresh: () => Promise<void>;
   constructor(api: LibraryContentApi, isCurrent: () => boolean) {
     this.isCurrent = isCurrent;
-    const request = async <T,>(path: string, method?: string, body?: unknown): Promise<T> => {
+    const request = async <T,>(path: string, method?: string, body?: unknown, _signal?: AbortSignal, options?: Readonly<{headers?: Readonly<Record<string, string>>}>): Promise<T> => {
       if (!this.current()) throw Object.assign(new Error('metadata_page_closed'), {name: 'AbortError'});
-      const value = await api.request<T>(path, method, body, this.abort.signal);
+      const value = await api.request<T>(path, method, body, this.abort.signal, options);
       if (!this.current()) throw Object.assign(new Error('metadata_page_closed'), {name: 'AbortError'});
       return value;
     };
