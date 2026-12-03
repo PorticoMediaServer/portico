@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/netip"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -113,6 +114,11 @@ func asked(p []byte, r Record) bool {
 
 // answer is the full answer for addr, with the given time to live (0 says goodbye).
 func answer(r Record, addr netip.Addr, live uint32) []byte {
+	return answerAddrs(r, []netip.Addr{addr}, live)
+}
+
+// answerAddrs builds a DNS-SD answer for the given addresses (IPv4 A records and IPv6 AAAA records).
+func answerAddrs(r Record, addrs []netip.Addr, live uint32) []byte {
 	instance, host := r.names()
 	p := make([]byte, 12)
 	binary.BigEndian.PutUint16(p[2:], 0x8400) // an authoritative answer
@@ -133,12 +139,20 @@ func answer(r Record, addr netip.Addr, live uint32) []byte {
 	srv := binary.BigEndian.AppendUint16(make([]byte, 4), uint16(r.Port))
 	add(instance, 33, true, append(srv, name(host)...))
 	var txt []byte
-	for _, kv := range []string{"v=1", "id=" + r.ServerID, "fp=" + r.Fingerprint} {
+	for _, kv := range []string{"v=1", "id=" + r.ServerID, "fp=" + r.Fingerprint, "port=" + strconv.Itoa(r.Port), "path=/"} {
 		txt = append(append(txt, byte(len(kv))), kv...)
 	}
 	add(instance, 16, true, txt)
-	a := addr.As4()
-	add(host, 1, true, a[:])
+	for _, addr := range addrs {
+		addr = addr.Unmap()
+		if addr.Is4() {
+			a := addr.As4()
+			add(host, 1, true, a[:])
+		} else if addr.Is6() {
+			a := addr.As16()
+			add(host, 28, true, a[:])
+		}
+	}
 	return p
 }
 
@@ -211,8 +225,34 @@ func (a *Announcer) Run(ctx context.Context) {
 }
 
 type socket struct {
-	conn *net.UDPConn
-	addr netip.Addr
+	conn  *net.UDPConn
+	addrs []netip.Addr
+}
+
+// interfaceDiscoveryAddrs returns the private IPv4 address first, followed by a routable/ULA
+// non-link-local IPv6 address on the same interface when present.
+func interfaceDiscoveryAddrs(rawAddrs []net.Addr) []netip.Addr {
+	var v4, v6 netip.Addr
+	for _, raw := range rawAddrs {
+		p, err := netip.ParsePrefix(raw.String())
+		if err != nil {
+			continue
+		}
+		ip := p.Addr().Unmap()
+		if !v4.IsValid() && ip.Is4() && ip.IsPrivate() {
+			v4 = ip
+		} else if !v6.IsValid() && ip.Is6() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && (ip.IsPrivate() || ip.IsGlobalUnicast()) {
+			v6 = ip
+		}
+	}
+	var out []netip.Addr
+	if v4.IsValid() {
+		out = append(out, v4)
+	}
+	if v6.IsValid() {
+		out = append(out, v6)
+	}
+	return out
 }
 
 // serve joins the group on each private IPv4 interface, announces, answers, and says goodbye.
@@ -230,15 +270,9 @@ func (a *Announcer) serve(ctx context.Context) {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagMulticast == 0 || iface.Flags&net.FlagLoopback != 0 {
 			continue
 		}
-		var addr netip.Addr
-		addrs, _ := iface.Addrs()
-		for _, raw := range addrs {
-			if p, err := netip.ParsePrefix(raw.String()); err == nil && p.Addr().Is4() && p.Addr().IsPrivate() {
-				addr = p.Addr()
-				break
-			}
-		}
-		if !addr.IsValid() {
+		rawAddrs, _ := iface.Addrs()
+		addrs := interfaceDiscoveryAddrs(rawAddrs)
+		if len(addrs) == 0 || !addrs[0].Is4() {
 			continue
 		}
 		conn, err := net.ListenMulticastUDP("udp4", &iface, group)
@@ -246,7 +280,7 @@ func (a *Announcer) serve(ctx context.Context) {
 			a.log.Warn("this server cannot be announced on a network", "interface", iface.Name, "error", err)
 			continue
 		}
-		socks = append(socks, socket{conn, addr})
+		socks = append(socks, socket{conn, addrs})
 	}
 	if len(socks) == 0 {
 		return
@@ -264,7 +298,7 @@ func (a *Announcer) serve(ctx context.Context) {
 					return
 				}
 				if asked(buf[:n], a.record) {
-					s.conn.WriteToUDP(answer(a.record, s.addr, ttl), group)
+					s.conn.WriteToUDP(answerAddrs(a.record, s.addrs, ttl), group)
 				}
 			}
 		}()
@@ -272,7 +306,7 @@ func (a *Announcer) serve(ctx context.Context) {
 	// Announce twice, a second apart, as RFC 6762 asks, and then only answer.
 	for i := range 2 {
 		for _, s := range socks {
-			s.conn.WriteToUDP(answer(a.record, s.addr, ttl), group)
+			s.conn.WriteToUDP(answerAddrs(a.record, s.addrs, ttl), group)
 		}
 		if i == 0 {
 			select {
@@ -311,7 +345,7 @@ waiting:
 
 	close(stop)
 	for _, s := range socks {
-		s.conn.WriteToUDP(answer(a.record, s.addr, 0), group)
+		s.conn.WriteToUDP(answerAddrs(a.record, s.addrs, 0), group)
 		s.conn.Close()
 	}
 	wg.Wait()

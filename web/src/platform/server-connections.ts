@@ -1,10 +1,12 @@
+import {servicesRoute} from '../../../packages/contracts/src/services/routes.ts';
 import {readConnectionFacts} from '@core/query/connection-operations.ts';
 import {IndexedDBOutboxStore} from './outbox-store';
 import {HttpLocalApi, type LocalSession} from '@core/index.ts';
 import {RouteConnection,sessionRoute} from '@core/route-connection';
 import {RouteError} from '@core/route-identity';
-import {restoreNativeSession,forgetNativeSession,savedConnectionDamaged,type ConnectionEnvironment} from '@core/server-connections';
+import {restoreNativeSession,forgetNativeSession,savedConnectionDamaged,type ConnectionEnvironment,type HostedConnectionSource} from '@core/server-connections';
 import {AppSessionStore, type AppSessionRecord, type NewServerConnection} from '@core/app-sessions.ts';
+import {account, accountSession} from '../services/account-session';
 import {browserDiscoveryProvider} from './discovery-provider';
 import {currentWebEnvironment} from './environment';
 import {DEFAULT_INSECURE_CONNECTIONS,type ConnectionPolicy} from '@core/connection-policy.ts';
@@ -145,11 +147,29 @@ const linkType=()=>(navigator as Navigator&{connection?:{type?:string}}).connect
 let activeApi:HttpLocalApi|undefined;
 export function trackBrowserConnection(api:HttpLocalApi){activeApi=api;api.setDeviceClass('web');api.setTransportClass(linkType());const next=api.getRouteConnection();if(active&&active!==next){const retired=active;setTimeout(()=>retired.dispose(),15000);}active=next;active?.setForeground(!document.hidden);}
 
+/** Refreshes a Portico Account server's advertised addresses via the active browser account session. */
+export function browserPorticoSource(origin:string,accountId:string):HostedConnectionSource{
+ return {
+  origin,
+  accountId,
+  request:async<T>(path:string,signal:AbortSignal):Promise<T>=>{
+   if(!accountSession.signedIn())throw new RouteError('authentication_required','Sign in to your Portico Account to refresh server addresses.');
+   if(path===servicesRoute('servers').path)return account.serverList(signal) as Promise<T>;
+   throw new RouteError('route_unavailable','Unsupported Portico Services refresh path.');
+  },
+ };
+}
+
 export async function restoreBrowserConnection(expected:LocalSession){
  const env=browserConnectionEnvironment(expected.viewer.serverId);
- // A saved server reopens on the routes it proved; the new Portico Services keeps no route documents to
- // fetch for it (only the first service's servers, saved with its route key, ever had any).
- return restoreNativeSession(env,undefined,expected);
+ const pageOrigin=typeof location!=='undefined'?location.origin:undefined;
+ return restoreNativeSession(
+  env,
+  record=>record.hosted&&pageOrigin===record.hosted.origin&&currentWebEnvironment().hostedWeb&&accountSession.signedIn()
+   ?browserPorticoSource(record.hosted.origin,record.hosted.accountId)
+   :undefined,
+  expected,
+ );
 }
 export async function forgetBrowserConnection(session:LocalSession){const env=browserConnectionEnvironment(session.viewer.serverId);const captured=sessionRoute(session.accessToken);await forgetNativeSession(env,session);const retained=await env.storage.read();if(retained&&sessionRoute(retained.session.accessToken)===captured)return;if(active===captured)active=undefined;setTimeout(()=>{if(active!==captured)captured?.dispose();},16000);}
 

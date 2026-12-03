@@ -286,3 +286,70 @@ test('O-169: a signed-in connection read teaches the owner\'s home networks, so 
   assert.deepEqual(connection.getMemory().policy?.lanNetworks,['192.168.1.0/24','100.64.0.0/10']);
  }finally{connection.dispose();}
 });
+
+test('parseDirectName accepts any 20-char [a-z2-7] namespace matching server certclient',()=>{
+ assert.equal(parseDirectName('192-168-1-20.ptc-234567abcdefghijkmnp.portico.direct')?.namespace,'ptc-234567abcdefghijkmnp');
+ assert.equal(parseDirectName('66-94-102-39.ptc-zzzzzzzzzzzzzzzzzzzz.portico.direct')?.namespace,'ptc-zzzzzzzzzzzzzzzzzzzz');
+ assert.equal(parseDirectName('66-94-102-39.ptc-234567abcdefghijkmnp2.portico.direct'),undefined);
+});
+
+test('derived plain-HTTP LAN fallback works from memory.paired portico.direct names under DNS rebinding',async()=>{
+ const lanDirect='https://192-168-1-10.ptc-234567abcdefghijkmnp.portico.direct:32500';
+ const wanDirect='https://66-94-102-39.ptc-234567abcdefghijkmnp.portico.direct:32500';
+ const probes:string[]=[];
+ const connection=new RouteConnection({
+  pin,logicalOrigin:lanDirect,memory:{paired:[lanDirect,wanDirect]},
+  policy:()=>({insecure:'local',platform:'native'}),
+  readConnection:async()=>({remote:false}),
+  probe:(async(origin:string)=>{probes.push(origin);if(origin.startsWith('https:'))await fail();return pin;}) as never,
+ });
+ try{
+  const origin=await connection.resolve();
+  assert.equal(origin,'http://192.168.1.10:32500');
+  assert.ok(probes.includes(lanDirect));
+  assert.ok(probes.includes('http://192.168.1.10:32500'));
+ }finally{connection.dispose();}
+
+ // Policy "never" still refuses the derived plain-HTTP twin.
+ const strict=new RouteConnection({
+  pin,logicalOrigin:lanDirect,memory:{paired:[lanDirect]},
+  policy:()=>({insecure:'never',platform:'native'}),
+  probe:(async()=>{await fail();return pin;}) as never,
+ });
+ try{await assert.rejects(strict.resolve());}finally{strict.dispose();}
+});
+
+test('returning home races Tier-0 local HTTPS ahead of a hairpinned remote lastGood',async()=>{
+ const lanDirect='https://192-168-1-10.ptc-234567abcdefghijkmnp.portico.direct:32500';
+ const wanDirect='https://66-94-102-39.ptc-234567abcdefghijkmnp.portico.direct:32500';
+ const probes:string[]=[];
+ const connection=new RouteConnection({
+  pin,logicalOrigin:wanDirect,memory:{paired:[lanDirect,wanDirect],lastGood:wanDirect},
+  policy:()=>({insecure:'never',platform:'native'}),
+  probe:(async(origin:string)=>{probes.push(origin);return pin;}) as never,
+ });
+ try{
+  const origin=await connection.resolve();
+  assert.equal(origin,lanDirect);
+  assert.equal(probes[0],lanDirect,'Tier-0 local HTTPS must be probed before remote lastGood');
+ }finally{connection.dispose();}
+});
+
+test('fresh returning refreshed Portico Services addresses updates memory.paired and connects to new IP',async()=>{
+ const oldWan='https://198-51-100-7.ptc-234567abcdefghijkmnp.portico.direct:32500';
+ const newWan='https://203-0-113-42.ptc-234567abcdefghijkmnp.portico.direct:32500';
+ const newLan='https://192-168-1-50.ptc-234567abcdefghijkmnp.portico.direct:32500';
+ let freshCalls=0;
+ const connection=new RouteConnection({
+  pin,logicalOrigin:oldWan,memory:{paired:[oldWan],lastGood:oldWan},
+  policy:()=>({insecure:'never',platform:'native'}),
+  fresh:async()=>{freshCalls++;return [newLan,newWan];},
+  probe:(async(origin:string)=>{if(origin!==newWan)await fail();return pin;}) as never,
+ });
+ try{
+  const origin=await connection.resolve();
+  assert.equal(origin,newWan);
+  assert.equal(freshCalls,1);
+  assert.deepEqual(connection.getMemory().paired,[newLan,newWan]);
+ }finally{connection.dispose();}
+});

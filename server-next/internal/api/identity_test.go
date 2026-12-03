@@ -51,15 +51,16 @@ func TestIdentityProof(t *testing.T) {
 	}
 }
 
-// The identity code is worked out exactly as the apps work it out, so the code the owner reads
-// out is the one an app accepts. This vector is the one the apps test against.
+// The identity code is worked out exactly as the apps work it out (from the canonical SHA-256
+// serverId digest), so the code the owner reads out is the one an app accepts. This golden vector
+// is also verified in packages/client-core/test/route-identity.test.ts.
 func TestIdentityCode(t *testing.T) {
 	public := make([]byte, 32)
 	for i := range public {
 		public[i] = byte(i)
 	}
-	if code := identityCode(public); code != "6HE7-HZHV-74SJ" {
-		t.Fatalf("the identity code is %s", code)
+	if code := identityCode(public); code != "JJWY-C8J8-J26F" {
+		t.Fatalf("the identity code is %s, want JJWY-C8J8-J26F", code)
 	}
 }
 

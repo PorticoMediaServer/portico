@@ -69,6 +69,7 @@ func (s *Server) startSetup(ctx context.Context) error {
 	s.access.ownCertificateUsable = func() bool { return s.certs.Status().State == "ok" }
 	s.access.homeKnown = func() bool { return len(s.networks().Home) > 0 }
 	s.ports = portmap.New(s.networkLog, nil)
+	s.ports.OnChange = s.addressesChanged
 	s.ports6 = portmap.NewIPv6(s.networkLog, func() portmap.Router {
 		s.access.mu.RLock()
 		bound := s.access.listenIP
@@ -84,6 +85,7 @@ func (s *Server) startSetup(ctx context.Context) error {
 		s.addressesChanged()
 	}
 	s.public.OnLocalChange = func() {
+		s.ports.Check()
 		s.ports6.Check()
 		s.addressesChanged()
 	}

@@ -60,8 +60,9 @@ func TestSetupRemoteAccessStep(t *testing.T) {
 func TestEnhancedWaitsForSetupAndCertificate(t *testing.T) {
 	s := newTestServer(t)
 	owner := setupFrom(t, s, "127.0.0.1", SetupRemote{}).AccessToken
-	s.SetPorticoAddress("cabin.portico.example", true, "")
+	s.SetPorticoAddress("cabin.portico.example", false, "")
 	stranger := func() int { return reach(s, "GET", "/v1/system", "", away, "203.0.113.1:32500", true, nil).Code }
+	strangerHTTP := func() int { return reach(s, "GET", "/v1/system", "", away, "203.0.113.1:32500", false, nil).Code }
 	security := func() RemoteSecurity {
 		var st RemoteAccessStatus
 		jsonInto(reach(s, "GET", "/v1/admin/remote-access", owner, "127.0.0.1", "localhost", false, nil), &st)
@@ -73,23 +74,32 @@ func TestEnhancedWaitsForSetupAndCertificate(t *testing.T) {
 	if w := reach(s, "POST", "/v1/setup/finish", owner, "127.0.0.1", "localhost", false, SetupFinish{}); w.Code != 200 {
 		t.Fatalf("finishing setup answered %d: %s", w.Code, w.Body)
 	}
-	if got := security(); got.Active != "enhanced" || stranger() != 403 {
-		t.Fatalf("after setup: %+v", got)
-	}
-	if code := reach(s, "GET", "/v1/system", "", away, "cabin.portico.example", true, nil).Code; code != 200 {
-		t.Fatalf("the Portico address under Enhanced answered %d", code)
-	}
-
-	s.SetPorticoAddress("cabin.portico.example", false, "")
+	// Before the first certificate has ever been issued, Enhanced waits as Standard.
 	got := security()
 	if got.Active != "standard" || got.Waiting != "certificate_not_ready" || stranger() != 200 ||
 		got.Message != "Enhanced Security requires an SSL certificate, which may take a few minutes to be issued to your server. "+
 			"This feature will be enabled automatically once that certificate is available." {
-		t.Fatalf("waiting for the certificate: %+v", got)
+		t.Fatalf("waiting for initial certificate: %+v", got)
 	}
+	// Once the certificate is issued, Enhanced takes effect.
 	s.SetPorticoAddress("cabin.portico.example", true, "")
-	if got := security(); got.Active != "enhanced" || stranger() != 403 {
+	if got := security(); got.Active != "enhanced" || stranger() != 403 || strangerHTTP() != 426 {
 		t.Fatalf("once the certificate arrived: %+v", got)
+	}
+	if code := reach(s, "GET", "/v1/system", "", away, "cabin.portico.example", true, nil).Code; code != 200 {
+		t.Fatalf("the Portico address under Enhanced answered %d", code)
+	}
+	// If the previously issued certificate expires or goes missing, Enhanced MUST NOT silently
+	// downgrade to Standard/plain HTTP: it keeps refusing insecure traffic and reports renewal needed.
+	s.SetPorticoAddress("cabin.portico.example", false, "Portico Services is busy.")
+	got = security()
+	if got.Active != "enhanced" || got.Waiting != "certificate_renewal_needed" || stranger() != 403 || strangerHTTP() != 426 || got.Problem != "Portico Services is busy." {
+		t.Fatalf("after certificate expired: %+v, stranger=%d, http=%d", got, stranger(), strangerHTTP())
+	}
+	// Once the certificate renews, Waiting clears and Enhanced remains active.
+	s.SetPorticoAddress("cabin.portico.example", true, "")
+	if got := security(); got.Active != "enhanced" || got.Waiting != "" || stranger() != 403 {
+		t.Fatalf("after renewal: %+v", got)
 	}
 
 	// With no address to allow at all, Enhanced never refuses everything: it waits, and says why.
@@ -263,7 +273,7 @@ func TestEnhancedWaitsForHomeNetworksUnlessTheOwnerTurnsItOn(t *testing.T) {
 	if w := save(v, true); w.Code != 200 {
 		t.Fatalf("turning Enhanced on, confirmed, answered %d: %s", w.Code, w.Body)
 	}
-	if got := s.access.security(v, []string{"den.portico.example"}, true, false); got.Active != "enhanced" || household() != 403 {
+	if got := s.access.security(v, []string{"den.portico.example"}, true, false); got.Active != "enhanced" || household() != 426 {
 		t.Fatalf("after the owner turned Enhanced on: %+v, the household answered %d", got, household())
 	}
 }

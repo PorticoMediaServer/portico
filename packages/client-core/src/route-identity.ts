@@ -171,11 +171,35 @@ export async function verifyRoutes(value:unknown,key:RouteKey,expected:{accountI
  if(new Set(candidates.map(c=>c.baseUrl)).size!==candidates.length)throw new RouteError('invalid_routes','Duplicate signed route candidates.');
  return Object.freeze({envelope:signed,document:Object.freeze({...v,...pin,candidates:Object.freeze(candidates)}) as RouteDocument});
 }
-/** The server's "Secure connections: Required" answer to plain HTTP (HTTP 426). */
+/** The server's "Secure connections: Required" answer to plain HTTP (HTTP 426, or legacy HTTP 403 with code). */
 export const SECURE_CONNECTION_REQUIRED='secure_connection_required';
+async function readErrorCode(response:Response,signal:AbortSignal):Promise<string|undefined> {
+ if(response.headers.get('Content-Type')?.split(';')[0]?.toLowerCase().trim()!=='application/json')return;
+ if(Number(response.headers.get('Content-Length')??0)>4096)return;
+ try{
+  let raw='';
+  if(!response.body?.getReader){raw=await response.text();if(signal.aborted||new TextEncoder().encode(raw).length>4096)return;}
+  else{
+   const reader=response.body.getReader(),chunks:Uint8Array[]=[];let total=0;
+   const abort=()=>{void reader.cancel().catch(()=>{});};signal.addEventListener('abort',abort,{once:true});
+   try{for(;;){if(signal.aborted)return;const next=await reader.read();if(next.done)break;total+=next.value.byteLength;if(total>4096)return;chunks.push(next.value);}const bytes=new Uint8Array(total);let n=0;for(const b of chunks){bytes.set(b,n);n+=b.length;}raw=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
+   finally{signal.removeEventListener('abort',abort);void reader.cancel().catch(()=>{});try{reader.releaseLock();}catch{}}
+  }
+  const parsed=JSON.parse(raw) as {code?:unknown;error?:{code?:unknown}}|null;
+  if(typeof parsed?.error?.code==='string')return parsed.error.code;
+  if(typeof parsed?.code==='string')return parsed.code;
+ }catch{/* Unreadable error body falls back to HTTP status classification. */}
+}
 /** Bounded JSON reader with neutral, non-sensitive diagnostics (also works with RN Response). */
 export async function routeJSON(response:Response,signal:AbortSignal,max=32768):Promise<unknown> {
- if(!response.ok){void response.body?.cancel().catch(()=>{});const e=new RouteError(response.status===401?'authentication_required':response.status===403?'access_denied':response.status===426?SECURE_CONNECTION_REQUIRED:response.status===429?'rate_limited':'route_unavailable',response.status===426?'This server requires a secure connection.':'The connection could not be verified.');throw e;}
+ if(!response.ok){
+  if(response.status===403&&await readErrorCode(response,signal)===SECURE_CONNECTION_REQUIRED){
+   throw new RouteError(SECURE_CONNECTION_REQUIRED,'This server requires a secure connection.');
+  }
+  void response.body?.cancel().catch(()=>{});
+  const e=new RouteError(response.status===401?'authentication_required':response.status===403?'access_denied':response.status===426?SECURE_CONNECTION_REQUIRED:response.status===429?'rate_limited':'route_unavailable',response.status===426?'This server requires a secure connection.':'The connection could not be verified.');
+  throw e;
+ }
  if(response.headers.get('Content-Type')?.split(';')[0].toLowerCase().trim()!=='application/json'||Number(response.headers.get('Content-Length')??0)>max)throw new RouteError('invalid_response','Invalid connection response.');
  // Native's bounded NSURLSession transport has already limited bytes. Fetch
  // streams are consumed incrementally so a hostile endpoint cannot allocate arbitrarily.

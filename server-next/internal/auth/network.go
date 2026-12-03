@@ -148,14 +148,9 @@ func (n Networks) AtHome(addr netip.Addr) bool {
 }
 
 // DefaultGateway returns the IPv4 address this machine's default route goes through, or the
-// zero address where there is none or it cannot be read (it is read from Linux's route
-// table; a container is always Linux inside).
+// zero address where there is none or it cannot be read.
 func DefaultGateway() netip.Addr {
-	table, err := os.ReadFile("/proc/net/route")
-	if err != nil {
-		return netip.Addr{}
-	}
-	return gatewayIn(string(table))
+	return defaultGateway()
 }
 
 // gatewayIn reads the default route's gateway from the text of /proc/net/route: the row

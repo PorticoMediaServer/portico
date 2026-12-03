@@ -66,11 +66,14 @@ func (s *Server) PublishedAddresses() []PublishedAddress {
 	home := advertisedHomeAddresses(mine, towardsRouter(portmap.DefaultRouter().Gateway), s.networks(), preferred)
 	public, publicPort := "", v.PublicPort
 	if v.RemoteAccess == "on" {
-		public = s.public.Answer().Address
-		if router := s.ports.Status(); router.State == "open" {
-			publicPort = router.ExternalPort
-			if public == "" {
-				public = router.ExternalIP
+		router := s.ports.Status()
+		if natCode, _ := ipv4NATIssue(router, s.public.Answer().Address); natCode == "" {
+			public = s.public.Answer().Address
+			if router.State == "open" {
+				publicPort = router.ExternalPort
+				if public == "" {
+					public = router.ExternalIP
+				}
 			}
 		}
 	}
@@ -158,32 +161,97 @@ func homeAddresses(mine []interfaceAddress, first netip.Addr, networks auth.Netw
 	return advertisedHomeAddresses(mine, first, networks, "")
 }
 
+// ipv4NATIssue checks whether an automatic IPv4 port mapping sits behind carrier-grade NAT
+// (RFC 6598 100.64.0.0/10) or double NAT (RFC 1918 private WAN IP, or router WAN IP disagreeing
+// with the STUN/HTTP egress IP). When either holds, a mapping on the local router alone is not
+// reachable at the STUN egress IP.
+func ipv4NATIssue(router portmap.Status, egress string) (code, problem string) {
+	if router.State != "open" || router.ExternalIP == "" {
+		return "", ""
+	}
+	routerIP, err := netip.ParseAddr(router.ExternalIP)
+	if err != nil {
+		return "", ""
+	}
+	routerIP = routerIP.Unmap()
+	if !routerIP.Is4() || routerIP.IsUnspecified() {
+		return "", ""
+	}
+	if sharedAddressSpace.Contains(routerIP) {
+		return "cgnat_detected", "Your router's external IPv4 address (" + routerIP.String() +
+			") is behind carrier-grade NAT (CGNAT), so direct IPv4 port forwarding cannot be reached from outside. Use IPv6 or a VPN/tunnel for remote access."
+	}
+	if routerIP.IsPrivate() {
+		return "double_nat_detected", "Your router's external IPv4 address (" + routerIP.String() +
+			") is a private network address, indicating double NAT. Put the outer router in bridge mode or forward the port there, or use IPv6 or a VPN/tunnel for remote access."
+	}
+	if egressIP, err := netip.ParseAddr(egress); err == nil {
+		egressIP = egressIP.Unmap()
+		if routable(egressIP) && routerIP != egressIP {
+			return "double_nat_detected", "Your router's external IPv4 address (" + routerIP.String() +
+				") differs from your public internet address (" + egressIP.String() +
+				"), indicating double NAT or carrier-grade NAT. Forward the port on the outer router, or use IPv6 or a VPN/tunnel for remote access."
+		}
+	}
+	return "", ""
+}
+
+func (st *remoteState) setPorticoCertificateSeen(seen bool) {
+	st.mu.Lock()
+	st.porticoCertSeen = seen
+	st.mu.Unlock()
+}
+
 func advertisedHomeAddresses(mine []interfaceAddress, first netip.Addr, networks auth.Networks, preferred string) []netip.Addr {
+	usableV4 := func(ip netip.Addr) bool {
+		return ip.Is4() && ip.IsPrivate() && networks.AtHome(ip)
+	}
+	usableV6 := func(ip netip.Addr) bool {
+		return ip.Is6() && !ip.Is4In6() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && (ip.IsPrivate() || routableIPv6(ip)) && networks.AtHome(ip)
+	}
+	appendUnique := func(out []netip.Addr, ip netip.Addr) []netip.Addr {
+		if len(out) >= maxHomeAddresses {
+			return out
+		}
+		for _, existing := range out {
+			if existing == ip {
+				return out
+			}
+		}
+		return append(out, ip)
+	}
 	if preferred != "" {
 		out := []netip.Addr{}
 		for _, m := range mine {
-			if m.name == preferred && m.addr.Is4() && m.addr.IsPrivate() && networks.AtHome(m.addr) && len(out) < maxHomeAddresses {
-				out = append(out, m.addr)
+			if m.name == preferred && usableV4(m.addr) {
+				out = appendUnique(out, m.addr)
+			}
+		}
+		for _, m := range mine {
+			if m.name == preferred && usableV6(m.addr) {
+				out = appendUnique(out, m.addr)
 			}
 		}
 		return out
 	}
 
-	usable := func(ip netip.Addr) bool {
-		return ip.Is4() && ip.IsPrivate() && networks.AtHome(ip)
-	}
 	var out []netip.Addr
 	for _, m := range mine {
 		if m.addr == first && virtualInterface(m.name) {
 			first = netip.Addr{}
 		}
 	}
-	if usable(first) {
-		out = append(out, first)
+	if usableV4(first) {
+		out = appendUnique(out, first)
 	}
 	for _, m := range mine {
-		if usable(m.addr) && m.addr != first && !virtualInterface(m.name) && len(out) < maxHomeAddresses {
-			out = append(out, m.addr)
+		if usableV4(m.addr) && !virtualInterface(m.name) {
+			out = appendUnique(out, m.addr)
+		}
+	}
+	for _, m := range mine {
+		if usableV6(m.addr) && !virtualInterface(m.name) {
+			out = appendUnique(out, m.addr)
 		}
 	}
 	return out
@@ -224,8 +292,13 @@ func (s *Server) underOwnZone(address string, v RemoteAccessSettings) bool {
 	if port == s.listenPort() || port == v.PublicPort {
 		return true
 	}
-	router := s.ports.Status()
-	return router.State == "open" && port == router.ExternalPort
+	if router := s.ports.Status(); router.State == "open" && port == router.ExternalPort {
+		return true
+	}
+	if router6 := s.ports6.Status(); router6.State == "open" && port == router6.ExternalPort {
+		return true
+	}
+	return false
 }
 
 func (s *Server) porticoZone() string {
@@ -248,6 +321,9 @@ func (s *Server) SetPorticoZone(zone string, certificate func(*tls.ClientHelloIn
 	}
 	s.access.mu.Lock()
 	s.access.zone = zone
+	if zone != "" {
+		s.access.porticoCertSeen = true
+	}
 	s.access.mu.Unlock()
 	s.certs.ServeZone(zone, certificate)
 	s.addressesChanged()

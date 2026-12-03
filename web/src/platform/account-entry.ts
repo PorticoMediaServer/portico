@@ -7,7 +7,7 @@ import {DEFAULT_INSECURE_CONNECTIONS} from '@core/connection-policy.ts';
 import {currentServedServerOrigin,savedServerIsThisPage} from './served-origin';
 import {ServerSignInProbe, negotiateServer, parseServerSignIn, type ServerSignIn} from '@core/sign-in.ts';
 import {directSignIn, directSignInContinuation, shouldRetireAccountSession, completeDirectSignInChallenge, changeRequiredPassword, parseDirectSnapshot, type DirectSignIn, type DirectSnapshot} from '@core/profile-management.ts';
-import {inspectDirectServer, connectPairedServer, rememberNativeSession, type ConnectionEnvironment, type RememberedServer} from '@core/server-connections.ts';
+import {inspectDirectServer, connectPairedServer, freshPorticoAddresses, raceServerInspect, rememberNativeSession, type ConnectionEnvironment, type RememberedServer} from '@core/server-connections.ts';
 import {assertFirstContactIdentity, RouteError, sameServerPin, type ServerPin} from '@core/route-identity.ts';
 import type {LocalMoveCustody} from './local-move';
 import {knownServerRoutes, type AppSessionStore, type AppServerSession, type SignInKind} from '@core/app-sessions.ts';
@@ -24,7 +24,9 @@ import {MemberAccountMoveClient, type MoveCodePreview, type MoveCodeLink} from '
 import {IdentityClient, type TwoFactorEnrolment} from '@core/identity-client.ts';
 import {CodedError, unreadableServerResponse} from '@core/server-messages.ts';
 import type {PreviewInvitationResponse} from '../../../packages/contracts/src/types.ts';
-import {browserAppSessions, browserConnectionEnvironment, restoreBrowserConnection, observeBrowserSessionChanges} from './server-connections';
+import {browserAppSessions, browserConnectionEnvironment, browserPorticoSource, restoreBrowserConnection, observeBrowserSessionChanges} from './server-connections';
+import {currentWebEnvironment} from './environment';
+import {accountSession} from '../services/account-session';
 import {browserAppSessionActions, type BrowserAppSessionActions} from './app-sessions';
 import {browserServerDisplay} from './server-display';
 import {BrowserProfileRecovery} from './profile-recovery';
@@ -167,29 +169,31 @@ export class BrowserAccountEntry {
   let connected:Awaited<ReturnType<typeof connectPairedServer>>|undefined;
   try{
    if(!guard.current())throw cancelled();
-   const revision=(await this.ports.store.read()).revision;if(!guard.current())return false;
+   const initialSaved=await this.ports.store.read();if(!guard.current())return false;
+   const revision=initialSaved.revision;
    if(expectedRevision!==undefined&&(!Number.isSafeInteger(expectedRevision)||expectedRevision<0||revision!==expectedRevision))throw new CodedError('cancelled','The server selection changed.');
    const env=this.ports.environment(server.id);
    const candidates=listedServerAddresses(server);
    if(!candidates.length)throw new RouteError('route_unavailable','This server has no reachable address yet.');
-   let pin:ServerPin|undefined,lastError:unknown;
-   for(const address of candidates){
-    try{
-     const inspected=await this.ports.inspect(address,env,op.signal);if(!guard.current())return false;
-     // In place of the old server's signed challenge proof: a server answering at this address with
-     // any other id or key is refused here, before any note is asked for.
-     if(inspected.serverId!==server.id||server.publicKey!==undefined&&inspected.publicKey!==server.publicKey)throw new CodedError('challenge_not_proven',challengeNotProven);
-     const saved=await this.ports.store.read();if(!guard.current())return false;
-     if(saved.revision!==revision)throw new CodedError('cancelled','The server selection changed.');
-     assertFirstContactIdentity(address,inspected,{linkId:server.id,knownRoutes:knownServerRoutes(saved)});
-     connected=await this.ports.connect(address,inspected,env,op.signal);if(!guard.current())return false;
-     pin=inspected;break;
-    }catch(error){
-     if(fatal(error)||!guard.current()||op.signal.aborted)throw error;
-     lastError=error;
-    }
-   }
-   if(!connected||!pin)throw lastError??new RouteError('route_unavailable','The server did not answer.');
+   const knownRoutes=knownServerRoutes(initialSaved);
+   const winner=await raceServerInspect(candidates,async(address,signal)=>{
+    const inspected=await this.ports.inspect(address,env,signal);if(!guard.current())throw cancelled();
+    // In place of the old server's signed challenge proof: a server answering at this address with
+    // any other id or key is refused here, before any note is asked for.
+    if(inspected.serverId!==server.id||server.publicKey!==undefined&&inspected.publicKey!==server.publicKey)throw new CodedError('challenge_not_proven',challengeNotProven);
+    assertFirstContactIdentity(address,inspected,{linkId:server.id,knownRoutes});
+    return inspected;
+   },{signal:op.signal,isFatal:error=>fatal(error)||!guard.current()||op.signal.aborted});
+   if(!guard.current())return false;
+   const saved=await this.ports.store.read();if(!guard.current())return false;
+   if(saved.revision!==revision)throw new CodedError('cancelled','The server selection changed.');
+   assertFirstContactIdentity(winner.address,winner.value,{linkId:server.id,knownRoutes:knownServerRoutes(saved)});
+   const pageOrigin=typeof location!=='undefined'?location.origin:undefined;
+   const fresh=pageOrigin===account.origin&&currentWebEnvironment().hostedWeb&&accountSession.signedIn()
+    ?(signal:AbortSignal)=>freshPorticoAddresses(browserPorticoSource(account.origin,account.accountId),env,winner.value,signal)
+    :undefined;
+   connected=await this.ports.connect(winner.address,winner.value,env,op.signal,{paired:candidates,fresh});if(!guard.current())return false;
+   const pin=winner.value;
    const api=connected.api,origin=api.baseUrl;
    const verified=parseServerSignIn(await readServerSystem(api, op.signal),true);
    if(!guard.current())return false;

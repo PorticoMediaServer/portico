@@ -3,6 +3,7 @@ package discovery
 import (
 	"bytes"
 	"encoding/binary"
+	"net"
 	"net/netip"
 	"testing"
 )
@@ -28,7 +29,7 @@ func TestAnnouncement(t *testing.T) {
 		t.Fatal("a question for something else, or another answer, was taken as a question for this server")
 	}
 	a := answer(r, netip.MustParseAddr("192.168.1.20"), ttl)
-	for _, want := range [][]byte{[]byte("id=" + r.ServerID), []byte("fp=" + r.Fingerprint), {192, 168, 1, 20}, {0x7e, 0xf4}} {
+	for _, want := range [][]byte{[]byte("v=1"), []byte("id=" + r.ServerID), []byte("fp=" + r.Fingerprint), []byte("port=32500"), []byte("path=/"), {192, 168, 1, 20}, {0x7e, 0xf4}} {
 		if !bytes.Contains(a, want) {
 			t.Errorf("the answer lacks %q", want)
 		}
@@ -48,5 +49,18 @@ func TestAnnouncement(t *testing.T) {
 	}
 	if at != len(a) {
 		t.Fatalf("the answer's records end at %d of %d bytes", at, len(a))
+	}
+
+	// Dual-stack announcements include both A (IPv4 first) and AAAA (non-link-local IPv6).
+	dual := answerAddrs(r, []netip.Addr{netip.MustParseAddr("192.168.1.20"), netip.MustParseAddr("fd12:3456::1")}, ttl)
+	if count := binary.BigEndian.Uint16(dual[6:]); count != 5 {
+		t.Errorf("dual-stack answer has %d records, want 5", count)
+	}
+	if got := interfaceDiscoveryAddrs([]net.Addr{
+		&net.IPNet{IP: net.ParseIP("fe80::1"), Mask: net.CIDRMask(64, 128)},
+		&net.IPNet{IP: net.ParseIP("fd12:3456::1"), Mask: net.CIDRMask(64, 128)},
+		&net.IPNet{IP: net.ParseIP("192.168.1.20"), Mask: net.CIDRMask(24, 32)},
+	}); len(got) != 2 || got[0] != netip.MustParseAddr("192.168.1.20") || got[1] != netip.MustParseAddr("fd12:3456::1") {
+		t.Fatalf("interfaceDiscoveryAddrs returned %v", got)
 	}
 }

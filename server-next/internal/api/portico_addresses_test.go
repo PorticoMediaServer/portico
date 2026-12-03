@@ -26,8 +26,13 @@ func TestThePorticoZoneWaitsForItsCertificate(t *testing.T) {
 	// A renewal that is waiting leaves a certificate that is still good in use.
 	p.s.porticoCertificate(certclient.Status{State: "waiting", NameSpace: "abc123", CertificateReady: true})
 	stands("while a renewal waits", zone, "")
-	p.s.porticoCertificate(certclient.Status{State: "waiting", NameSpace: "abc123"})
+	p.s.porticoCertificate(certclient.Status{State: "waiting", NameSpace: "abc123", PreviouslyIssued: true})
 	stands("once the certificate has run out", "", zone)
+	// Enhanced security must not silently downgrade to Standard/plain HTTP when the cert expires.
+	v, allowed := p.s.access.current()
+	if sec := p.s.access.security(v, allowed, true, false); sec.Active != "enhanced" || sec.Waiting != "certificate_renewal_needed" {
+		t.Fatalf("after cert expired, security downgraded: %+v", sec)
+	}
 	p.s.porticoCertificate(certclient.Status{State: "issued", NameSpace: "abc123", CertificateReady: true})
 	p.s.porticoUnlinked()
 	stands("after the link has ended", "", "")
