@@ -20,27 +20,30 @@ const byID = (tree: any[], id: string) => tree.find(node => node.props?.testID =
 
 const layout = (node: any, width: number) => node.props.onLayout({nativeEvent: {layout: {width}}});
 
-for (const platform of ['phone', 'tablet'] as const) test(`${platform}: the bar follows the frames by role; the chip's label is never cut`, async () => {
+for (const platform of ['phone', 'tablet'] as const) test(`${platform}: everyone gets the inline Hide watched switch and the chip stays vertically centred`, async () => {
   const render = await bar(platform);
   // A viewer (phone-app ep-bar): chip · count · Hide watched.
   const viewer = render(false);
   const chip = byID(viewer, 'watch-seasons-open');
-  assert.deepEqual([flat(chip.props.style).flexShrink, flat(chip.props.style).maxWidth, chip.props.labelLines], [0, '100%', 2], 'the chip keeps its label, wrapping to two lines before any cut');
+  assert.deepEqual([flat(chip.props.style).flexShrink, flat(chip.props.style).maxWidth, flat(chip.props.style).alignSelf, chip.props.labelLines], [0, '100%', 'center', 2], 'the chip centres vertically with the count/actions and wraps to two lines before any cut');
   assert.equal(flat(byID(viewer, 'watch-season-bar').props.style).flexWrap, 'wrap', 'a short row wraps rather than squeezing the chip');
   assert.equal(flat(byID(viewer, 'watch-season-end').props.style).flexShrink, 0);
-  assert.ok(byID(viewer, 'watch-season-controls')); assert.ok(byID(viewer, 'watch-hide-watched')); assert.equal(byID(viewer, 'watch-show-settings-open'), undefined);
-  // Whoever has the ⋯ actions (phone-detail ep-bar): chip · count · ⋯, with Hide watched first inside ⋯.
+  assert.ok(byID(viewer, 'watch-season-controls')); assert.ok(byID(viewer, 'watch-hide-watched'));
+  assert.equal(byID(viewer, 'watch-show-settings-open'), undefined); assert.equal(byID(viewer, 'watch-season-menu'), undefined);
+  // Owners also get the inline Hide watched switch (UX-34), never hidden behind a ⋯ button.
   const owner = render(true);
-  assert.equal(byID(owner, 'watch-season-controls'), undefined); assert.equal(byID(owner, 'watch-hide-watched'), undefined);
-  assert.ok(byID(owner, 'watch-show-settings-open'));
-  const items = byID(owner, 'watch-season-menu').props.items;
-  assert.deepEqual(items.map((item: any) => [item.id, item.label]), [['hide-watched', 'next.controls.hideWatched'], ['show-settings', 'title.showSettings']]);
-  assert.equal(items[0].selected, false);
-  items[0].onSelect(); items[1].onSelect();
-  assert.deepEqual(render.changes, [true]); assert.deepEqual(render.opened, ['settings']);
-  // DEFERRED row 258: with no show settings behind it, the owner's menu keeps only what works.
-  const withoutSettings = render(true, false).find((node: any) => node.props?.testID === 'watch-season-menu');
-  assert.deepEqual(withoutSettings.props.items.map((item: any) => item.id), ['hide-watched']);
+  assert.ok(byID(owner, 'watch-season-controls'));
+  const toggle = byID(owner, 'watch-hide-watched');
+  assert.ok(toggle);
+  assert.equal(byID(owner, 'watch-show-settings-open'), undefined);
+  assert.equal(byID(owner, 'watch-season-menu'), undefined);
+  toggle.props.onCheckedChange(true);
+  assert.deepEqual(render.changes, [true]);
+  assert.deepEqual(render.opened, []);
+  // Still renders the inline switch when settings is passed without onPress.
+  const withoutSettings = render(true, false);
+  assert.ok(byID(withoutSettings, 'watch-hide-watched'));
+  assert.equal(byID(withoutSettings, 'watch-season-menu'), undefined);
 });
 
 for (const owner of [false, true]) test(`${owner ? 'owner' : 'viewer'}: when the row is short the count drops first, still measured and folded into the chip's spoken name`, async () => {
