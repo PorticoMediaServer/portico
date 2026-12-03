@@ -110,7 +110,7 @@ jobs:
           if ($run -ne "`"$env:INSTALL\portico-server.exe`"") { throw "the Run key does not start the installed program from a quoted path" }
           netsh.exe advfirewall firewall show rule name="Portico Media Server"
           if ($LASTEXITCODE) { throw "no firewall rule" }
-          $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Portico Media Server"
+          $menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Portico Media Server"
           foreach ($entry in 'Portico Media Server.url', 'Start Portico Media Server.lnk') { if (-not (Test-Path "$menu\$entry")) { throw "no Start menu entry $entry" } }
           # PE subsystem 2 is a Windows program, which Windows starts with no console window.
           $bytes = [IO.File]::ReadAllBytes("$env:INSTALL\portico-server.exe")
@@ -168,7 +168,9 @@ jobs:
           if ((Get-ItemProperty $env:RUN_KEY).'Portico Media Server') { throw "the Run key still starts it" }
           netsh.exe advfirewall firewall show rule name="Portico Media Server" | Out-Null
           if (-not $LASTEXITCODE) { throw "the firewall rule is still there" }
-          if (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Portico Media Server") { throw "the Start menu entries are still there" }
+          foreach ($menu in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Portico Media Server", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Portico Media Server") {
+            if (Test-Path $menu) { throw "the Start menu entries are still there ($menu)" }
+          }
           if (-not (Test-Path "$data\main.db")) { throw "the uninstall removed the data" }
           exit 0
       - name: A server that refuses to start says why in its log file
