@@ -425,11 +425,13 @@ func (r *run) walkFolder(rel string, entries []Entry, depth int, modNS int64) er
 			f.media = append(f.media, file)
 		}
 	}
-	// Guard a previously populated subdirectory that suddenly returns zero kept entries
-	// (e.g. an unmounted child NAS mountpoint that may still contain dotfiles or lost+found).
-	if rel != "" && stored.Known && len(f.files) == 0 && len(folders) == 0 && storedHasActive(stored) {
+	// Guard a previously mountpoint-scale subdirectory (holding subdirectories or >=10 active
+	// files) that suddenly returns zero kept entries (e.g. an unmounted child NAS mountpoint
+	// that may still contain dotfiles or lost+found), without blocking ordinary single-movie
+	// or small-folder deletions.
+	if rel != "" && stored.Known && len(f.files) == 0 && len(folders) == 0 && storedLooksLikeMountpoint(stored) {
 		r.hadUnavailable = true
-		r.s.log().Warn("folder is empty where it had files before; nothing was marked missing",
+		r.s.log().Warn("folder is empty where it had a subtree before; nothing was marked missing",
 			"library", r.lib.Name, "folder", r.src.LocalPath(rel))
 		return nil
 	}
@@ -569,13 +571,21 @@ func (r *run) hasKeptEntries(rel string, entries []Entry) bool {
 	return false
 }
 
-func storedHasActive(stored db.StoredFolder) bool {
+// childMountFileThreshold is the minimum number of active files in a flat subdirectory before
+// sudden emptying to zero kept entries is treated as an unmounted child mountpoint.
+const childMountFileThreshold = 10
+
+func storedLooksLikeMountpoint(stored db.StoredFolder) bool {
 	if len(stored.Folders) > 0 {
 		return true
 	}
+	active := 0
 	for _, f := range stored.Files {
 		if !f.Missing {
-			return true
+			active++
+			if active >= childMountFileThreshold {
+				return true
+			}
 		}
 	}
 	return false
