@@ -1,13 +1,41 @@
 import React from 'react';
 import WebView from 'react-native-webview';
-import {createReadingHost} from '../../../../../packages/client-core/src';
+import {createReadingHost, readingPreferences, type PreferenceSnapshot} from '../../../../../packages/client-core/src';
 import {routeBase64} from '../../../../../packages/client-core/src/route-identity';
 import {nativeRouteCrypto} from '../../platform/server-connections';
 import {readingHighlightsSavePort} from '../../platform/reading-highlights-save';
 import {readerDelivery, readerNavigationAllowed} from '../../screens/read/asset-origin';
 import {readerStartupDiagnostic, readerStartupProbe} from '../../screens/read/startup-diagnostics';
 
-type Reader = ReturnType<typeof createReadingHost>;
+const READER_THEME_BACKGROUNDS = {dark: '#0c151d', black: '#000000', sepia: '#f1e6d1', light: '#fbf9f5'} as const;
+const READER_THEME_INKS = {dark: '#d4dde4', black: '#c9cfd3', sepia: '#443629', light: '#1d252c'} as const;
+
+/** Maps the user's `reading.theme` preference to its matching canvas background color. */
+export function readingThemeBackground(snapshot?: PreferenceSnapshot): string {
+  if (!snapshot) return READER_THEME_BACKGROUNDS.dark;
+  try {
+    const theme = readingPreferences(snapshot).theme;
+    return READER_THEME_BACKGROUNDS[theme] ?? READER_THEME_BACKGROUNDS.dark;
+  } catch {
+    return READER_THEME_BACKGROUNDS.dark;
+  }
+}
+
+function readingThemeInk(backgroundColor: string): string {
+  for (const key of Object.keys(READER_THEME_BACKGROUNDS) as (keyof typeof READER_THEME_BACKGROUNDS)[]) {
+    if (READER_THEME_BACKGROUNDS[key] === backgroundColor) return READER_THEME_INKS[key];
+  }
+  return READER_THEME_INKS.dark;
+}
+
+type Reader = ReturnType<typeof createReadingHost> & Readonly<{themeBackground?: string}>;
+
+/** Sets the guest document's initial background and ink before first paint so WebView never flashes white. */
+export function nativeThemeStyle(backgroundColor: string) {
+  const safeBg = /^#[0-9a-fA-F]{3,8}$/.test(backgroundColor) ? backgroundColor : READER_THEME_BACKGROUNDS.dark;
+  const safeInk = readingThemeInk(safeBg);
+  return `(function(){var d=document.documentElement;if(d){d.style.background='${safeBg}';d.style.color='${safeInk}';}if(document.body){document.body.style.background='${safeBg}';document.body.style.color='${safeInk}';}})();true;`;
+}
 
 /** Credential-free native view. The captured reader must still own this view
  * when a message or an error arrives; an old view cannot address its successor. */
@@ -21,10 +49,14 @@ export function ReadingGuestView({url, view, reader, currentReader, backgroundCo
 }) {
   // The page runs under the status bar. Android's WebView gives env(safe-area-inset-top) only for a display cutout, so a tablet
   // without one drew the reader's bar under the status bar: the page is told the app's own top inset (reader.module.css).
+  const surfaceColor = reader.themeBackground ?? backgroundColor;
   const safeTop = nativeSafeTop(top);
-  return <WebView ref={view} source={{uri: url}} style={{flex: 1, backgroundColor}}
+  const themeInit = nativeThemeStyle(surfaceColor);
+  // Setting style.backgroundColor to transparent makes WKWebView non-opaque (isOpaque = false) so
+  // containerStyle's theme-matched background shows immediately with zero startup white flash.
+  return <WebView ref={view} source={{uri: url}} containerStyle={{flex: 1, backgroundColor: surfaceColor}} style={{flex: 1, backgroundColor: 'transparent'}}
     originWhitelist={['*']} onShouldStartLoadWithRequest={request => readerNavigationAllowed(url, request.url, request.isTopFrame)}
-    injectedJavaScriptBeforeContentLoaded={(__DEV__ ? readerStartupProbe : '') + safeTop}
+    injectedJavaScriptBeforeContentLoaded={(__DEV__ ? readerStartupProbe : '') + themeInit + safeTop}
     injectedJavaScriptBeforeContentLoadedForMainFrameOnly
     injectedJavaScript={safeTop}
     injectedJavaScriptForMainFrameOnly
@@ -47,7 +79,10 @@ export function nativeSafeTop(top: number) {
 /** Build the credential-free bridge for the exact session supplied by its owner.
  * The owner retains admission, authority, activity and session close. */
 export function createReadingGuestBridge(options: Omit<Parameters<typeof createReadingHost>[0], 'channel' | 'send' | 'saveHighlights'>,
-  view: React.RefObject<WebView | null>, observe: (direction: 'host-to-guest', message: string) => void) {
-  return createReadingHost({...options, channel: routeBase64(nativeRouteCrypto.random(24)), saveHighlights: readingHighlightsSavePort(),
+  view: React.RefObject<WebView | null>, observe: (direction: 'host-to-guest', message: string) => void): Reader {
+  const host = createReadingHost({...options, channel: routeBase64(nativeRouteCrypto.random(24)), saveHighlights: readingHighlightsSavePort(),
     send: message => {observe('host-to-guest', message); view.current?.injectJavaScript(readerDelivery(message));}});
+  let themeBackground: string | undefined;
+  try {themeBackground = readingThemeBackground(options.preferences());} catch {themeBackground = READER_THEME_BACKGROUNDS.dark;}
+  return Object.freeze({...host, themeBackground});
 }

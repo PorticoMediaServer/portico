@@ -21,22 +21,77 @@ const integer = (v: unknown, min: number, max: number): v is number => typeof v 
 function fail(code = 'invalid_bridge'): never {throw new ReadingError(code);}
 const CHUNK = 48 * 1024, CONTROL = 2 * 1024 * 1024;
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const encodeTable = new Uint8Array(64);
+const decodeTable = new Int8Array(128).fill(-1);
+for (let i = 0; i < 64; i++) {
+  const code = alphabet.charCodeAt(i);
+  encodeTable[i] = code;
+  decodeTable[code] = i;
+}
 function encode(bytes: Uint8Array): string {
-  let out = '';
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i]!, b = bytes[i + 1] ?? 0, c = bytes[i + 2] ?? 0;
-    out += alphabet[a >> 2]! + alphabet[((a & 3) << 4) | (b >> 4)]! + (i + 1 < bytes.length ? alphabet[((b & 15) << 2) | (c >> 6)] : '=') + (i + 2 < bytes.length ? alphabet[c & 63] : '=');
+  const len = bytes.length;
+  if (len === 0) return '';
+  const outLen = Math.ceil(len / 3) * 4;
+  const chars = new Uint8Array(outLen);
+  let i = 0, j = 0;
+  for (; i + 2 < len; i += 3) {
+    const n = (bytes[i]! << 16) | (bytes[i + 1]! << 8) | bytes[i + 2]!;
+    chars[j++] = encodeTable[(n >>> 18) & 63]!;
+    chars[j++] = encodeTable[(n >>> 12) & 63]!;
+    chars[j++] = encodeTable[(n >>> 6) & 63]!;
+    chars[j++] = encodeTable[n & 63]!;
   }
-  return out;
+  const rem = len - i;
+  if (rem === 1) {
+    const a = bytes[i]!;
+    chars[j++] = encodeTable[a >>> 2]!;
+    chars[j++] = encodeTable[(a & 3) << 4]!;
+    chars[j++] = 61; // '='
+    chars[j++] = 61;
+  } else if (rem === 2) {
+    const a = bytes[i]!, b = bytes[i + 1]!;
+    chars[j++] = encodeTable[a >>> 2]!;
+    chars[j++] = encodeTable[((a & 3) << 4) | (b >>> 4)]!;
+    chars[j++] = encodeTable[(b & 15) << 2]!;
+    chars[j++] = 61;
+  }
+  // Convert in bounded slices so Function.prototype.apply never overflows call stack.
+  const parts: string[] = [];
+  for (let at = 0; at < outLen; at += 8192) {
+    parts.push(String.fromCharCode(...chars.subarray(at, Math.min(at + 8192, outLen))));
+  }
+  return parts.join('');
 }
 function decode(text: unknown, expected: number): Uint8Array {
-  if (typeof text !== 'string' || text.length !== Math.ceil(expected / 3) * 4 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(text)) fail();
-  const out = new Uint8Array(expected); let offset = 0;
-  for (let i = 0; i < text.length; i += 4) {
-    const a = alphabet.indexOf(text[i]!), b = alphabet.indexOf(text[i + 1]!), c = alphabet.indexOf(text[i + 2]!), d = alphabet.indexOf(text[i + 3]!);
-    if (offset < expected) out[offset++] = (a << 2) | (b >> 4);
-    if (offset < expected) out[offset++] = ((b & 15) << 4) | (c >> 2);
-    if (offset < expected) out[offset++] = ((c & 3) << 6) | d;
+  const expectedChars = Math.ceil(expected / 3) * 4;
+  if (typeof text !== 'string' || text.length !== expectedChars) fail();
+  if (expected === 0) return new Uint8Array(0);
+  const pad = expected % 3 === 0 ? 0 : 3 - (expected % 3);
+  const out = new Uint8Array(expected);
+  const bodyEnd = pad > 0 ? expectedChars - 4 : expectedChars;
+  let offset = 0;
+  for (let i = 0; i < bodyEnd; i += 4) {
+    const c0 = text.charCodeAt(i), c1 = text.charCodeAt(i + 1), c2 = text.charCodeAt(i + 2), c3 = text.charCodeAt(i + 3);
+    if ((c0 | c1 | c2 | c3) > 127) fail();
+    const a = decodeTable[c0]!, b = decodeTable[c1]!, c = decodeTable[c2]!, d = decodeTable[c3]!;
+    if ((a | b | c | d) < 0) fail();
+    out[offset++] = (a << 2) | (b >>> 4);
+    out[offset++] = ((b & 15) << 4) | (c >>> 2);
+    out[offset++] = ((c & 3) << 6) | d;
+  }
+  if (pad === 1) {
+    const c0 = text.charCodeAt(bodyEnd), c1 = text.charCodeAt(bodyEnd + 1), c2 = text.charCodeAt(bodyEnd + 2), c3 = text.charCodeAt(bodyEnd + 3);
+    if ((c0 | c1 | c2) > 127 || c3 !== 61) fail();
+    const a = decodeTable[c0]!, b = decodeTable[c1]!, c = decodeTable[c2]!;
+    if ((a | b | c) < 0) fail();
+    out[offset++] = (a << 2) | (b >>> 4);
+    out[offset++] = ((b & 15) << 4) | (c >>> 2);
+  } else if (pad === 2) {
+    const c0 = text.charCodeAt(bodyEnd), c1 = text.charCodeAt(bodyEnd + 1), c2 = text.charCodeAt(bodyEnd + 2), c3 = text.charCodeAt(bodyEnd + 3);
+    if ((c0 | c1) > 127 || c2 !== 61 || c3 !== 61) fail();
+    const a = decodeTable[c0]!, b = decodeTable[c1]!;
+    if ((a | b) < 0) fail();
+    out[offset++] = (a << 2) | (b >>> 4);
   }
   return out;
 }
@@ -197,7 +252,7 @@ export function createReadingHost({session, channel, preferences, initialProgres
         if (typeof args.path !== 'string' || args.path.length > 4096 || transfer) fail('invalid_asset');
         value = stage(id, await session.readAsset(args.path, request.signal));
       } else if (method === 'page') {
-        if (!integer(args.index, 0, 4095) || !integer(args.width, 32, 2048) || transfer) fail('invalid_page');
+        if (!integer(args.index, 0, 19999) || !integer(args.width, 32, 2048) || transfer) fail('invalid_page');
         const page = await session.page(args.index, {width: args.width, signal: request.signal});
         value = stage(id, page.bytes, {index: page.index, name: page.name, mime: page.mime});
       } else if (method === 'sequential-open') {
@@ -401,7 +456,7 @@ export function connectReadingHost(transport: ReadingHostTransport): Readonly<{r
           readAsset: async (path, signal) => (await binary('asset', {path}, signal)).bytes,
           page: async (index, options): Promise<ReadingPage> => {
             const {bytes, metadata} = await binary('page', {index, width: options.width}, options.signal);
-            if (metadata.index !== index || typeof metadata.name !== 'string' || metadata.name.length > 4096 || !['image/png', 'image/jpeg', 'image/webp'].includes(String(metadata.mime))) fail();
+            if (metadata.index !== index || typeof metadata.name !== 'string' || metadata.name.length > 4096 || !['image/png', 'image/jpeg', 'image/webp', 'image/avif'].includes(String(metadata.mime))) fail();
             return {index, name: metadata.name, mime: metadata.mime as ReadingPage['mime'], bytes};
           },
           ...(manifest.canAnnotate === true ? {

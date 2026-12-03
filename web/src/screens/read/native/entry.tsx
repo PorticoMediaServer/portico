@@ -1,19 +1,30 @@
 import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {connectReadingHost, ReadingError, validReadingIndexedSearchQuery, type ReadingGuest} from '@portico/client-core';
+import {connectReadingHost, readingPreferences, ReadingError, validReadingIndexedSearchQuery, type PreferenceSnapshot, type ReadingGuest} from '@portico/client-core';
 import {createReadingPublication, createEpubAdapter, createPdfAdapter, createComicAdapter} from '@portico/reader-core';
 import {defaultI18n} from '@i18n';
 import '../../../kit/tokens.css';
 import '../../../kit/fonts.css';
 import '../../../bootstrap.css';
 import {IconSprite} from '../../../kit/Icon';
-import {Skeleton, StateView} from '../../../kit/states';
+import {StateView} from '../../../kit/states';
 import {ReaderBook, readerNear, type ReaderBookState} from '../ReaderBook';
 import {bindReadPreferences} from '../preferences';
 import {bindReadingProgress} from '../progress';
 import {loadReadFonts, type ReadFonts} from '../fonts';
 import {readerPdfAdapterOptions} from '../pdf-worker';
 import styles from '../entry.module.css';
+
+const THEME_PALETTES = {dark: ['#0c151d', '#d4dde4'], black: ['#000000', '#c9cfd3'], sepia: ['#f1e6d1', '#443629'], light: ['#fbf9f5', '#1d252c']} as const;
+function applyDocumentTheme(snapshot: PreferenceSnapshot) {
+  try {
+    const [bg, ink] = THEME_PALETTES[readingPreferences(snapshot).theme] ?? THEME_PALETTES.dark;
+    document.documentElement.style.background = bg;
+    document.documentElement.style.color = ink;
+    document.body.style.background = bg;
+    document.body.style.color = ink;
+  } catch { /* keep initial theme */ }
+}
 
 type NativeWindow = Window & {ReactNativeWebView?: {postMessage: (message: string) => void}; PorticoReader?: {receive: (message: string) => void; dispose: () => void}};
 const nativeWindow = window as NativeWindow;
@@ -66,6 +77,9 @@ function NativeReading({guest}: {guest: ReadingGuest}) {
     let publication: Awaited<ReturnType<typeof createReadingPublication>> | undefined;
     let reader: ReturnType<typeof bindReadPreferences> | undefined, progress: ReturnType<typeof bindReadingProgress> | undefined;
     const offActive = guest.onActive(setActive), offCrease = guest.onCrease(() => setCrease(guest.crease));
+    const syncTheme = () => applyDocumentTheme(guest.preferences.getSnapshot());
+    syncTheme();
+    const offTheme = guest.preferences.subscribe(syncTheme);
     const authority = {isCurrent: () => alive && !guest.session.signal.aborted,
       subscribe(listener: () => void) {guest.session.signal.addEventListener('abort', listener); return () => guest.session.signal.removeEventListener('abort', listener);}};
     void (async () => {
@@ -83,21 +97,23 @@ function NativeReading({guest}: {guest: ReadingGuest}) {
       setBook({...(guest.session.manifest.canAnnotate === true && guest.session.annotations && guest.session.mutateAnnotation ? {annotations:{manifest:guest.session.manifest,signal:guest.session.signal,annotations:guest.session.annotations,mutateAnnotation:guest.session.mutateAnnotation}} : {}), publication, controller: reader.controller, authority, contentsTarget: guest.contentsTarget, location: publication.resumeLocation(guest.initialProgress) ?? undefined, near, landed: progress.landed});
     })().catch(() => {if (alive) {connection.failed(); setFailed(true);}});
     return () => {
-      alive = false; offActive(); offCrease(); progressRef.current = undefined;
+      alive = false; offActive(); offCrease(); offTheme(); progressRef.current = undefined;
       void (async () => {try {await progress?.stop(); await reader?.dispose();} finally {publication?.dispose(); fonts?.dispose(); guest.dispose();}})();
     };
   }, [guest]);
   if (failed) return <StateView variant="page" title={defaultI18n.t('next.states.pageFailed')} body={defaultI18n.t('next.states.pageFailedBody')}/>;
+  // Native ReaderFrame already owns the single startup loading skeleton; keep this surface matched
+  // to the user's reading theme without flashing a second skeleton while the publication mounts.
   return <div className={styles.host} hidden={!active} aria-hidden={!active} inert={!active}>{book
     ? <ReaderBook environment="native" onSearchAll={onSearchAll} saveHighlights={guest.saveHighlights} hintSeen={guest.hintSeen}
       onHintSeen={guest.markHintSeen ? () => {void guest.markHintSeen?.().catch(() => {});} : undefined} book={book} active={active} crease={crease} reportError={reportError} onBack={() => {void (async () => {await progressRef.current?.stop(); await guest.back();})().catch(reportError);}} onOpenSettings={() => {void guest.openSettings();}}/>
-    : <Skeleton height="100dvh"/>}</div>;
+    : null}</div>;
 }
 function NativeReaderEntry() {
   const [guest, setGuest] = useState<ReadingGuest>(), [failed, setFailed] = useState(false);
   useEffect(() => {let active = true; void connection.ready.then(value => {if (active) setGuest(value);}, () => {connection.failed(); if (active) setFailed(true);}); return () => {active = false; connection.dispose();};}, []);
   if (failed) return <StateView variant="page" title={defaultI18n.t('next.states.pageFailed')} body={defaultI18n.t('next.states.pageFailedBody')}/>;
-  return guest ? <NativeReading guest={guest}/> : <Skeleton height="100dvh"/>;
+  return guest ? <NativeReading guest={guest}/> : <div className={styles.host}/>;
 }
 root = createRoot(document.getElementById('root')!);
 // The reader's icons are `<use href="#…">` into the one sprite each HTML document mounts (as App.tsx does on the web).

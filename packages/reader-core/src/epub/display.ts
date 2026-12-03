@@ -42,11 +42,16 @@ export function epubDisplay(preferences: EpubDisplayPreferences, viewport: Reade
   // Trusted font URLs are created from app-supplied font Blobs, never book text.
   const fontFaces = `@font-face{font-family:Literata;src:url("${fonts.literata}")}@font-face{font-family:Manrope;src:url("${fonts.manrope}")}`;
   const family = p.font === 'publisher' ? '' : `font-family:${p.font === 'literata' ? 'Literata,serif' : 'Manrope,sans-serif'}!important;`;
+  // Scope theme color, background and optional font overrides to descendants (excluding media,
+  // code blocks and highlight marks) so publisher `p { color: #111; background: #fff }` rules
+  // never render unreadable dark-on-dark or white boxes. Leave paragraph margins/indents intact
+  // so non-fiction and technical books preserve their natural paragraph spacing.
+  const descendantOverride = `body :not(img):not(svg):not(svg *):not(canvas):not(code):not(pre):not(pre *):not(kbd):not(samp):not(mark){color:inherit!important;background-color:transparent!important;${family}}`;
   const css = `${fontFaces}\nhtml{color:${ink}!important;background:${background}!important;color-scheme:${p.theme==='dark'||p.theme==='black'?'dark':'light'};}
 body{${family}font-size:${size}px!important;line-height:${lineHeight}!important;text-align:${p.alignment==='justified'?'justify':'left'}!important;hyphens:${p.hyphenation?'auto':'none'}!important;-webkit-hyphens:${p.hyphenation?'auto':'none'}!important;color:${ink}!important;background:transparent!important;font-optical-sizing:auto;}
-p{margin:0;text-indent:1.6em;}p:first-of-type{ text-indent:0; }
+${descendantOverride}
 ::selection{background:${colours[p.highlightColour]}88;}
-a{color:inherit;}img,svg{max-width:100%;max-height:100%;}*{animation:none!important;transition:none!important;}`;
+a{color:inherit!important;}img,svg,canvas{max-width:100%;max-height:100%;}*{animation:none!important;transition:none!important;}`;
   return Object.freeze({background, ink, columns, margin, top, bottom, css, flow:p.layout==='pages'?'paginated':'scrolled',
     maxInlineSize: contentWidth / columns, gap: columnGap ? 100 * columnGap / (contentWidth + columnGap) : 0});
 }

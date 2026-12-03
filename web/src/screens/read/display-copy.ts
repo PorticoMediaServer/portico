@@ -32,6 +32,10 @@ export function readingDisplayCopy(i18n: I18n, presentation: 'desktop' | 'phone'
       left: t('next.settingsSpec.account.reading.groups.1.rows.2.control.options.0.label'),
       justified: t('next.settingsSpec.account.reading.groups.1.rows.2.control.options.1.label'),
     }},
+    hyphenation: {label: t('next.settingsSpec.account.reading.advanced.groups.0.rows.1.label'), options: {
+      on: t('settings.server.secure.badgeOn'),
+      off: t('settings.server.secure.badgeOff'),
+    }},
     layout: {label: t('next.reader.layout'), options: {
       pages: t('next.settingsSpec.account.reading.groups.1.rows.3.control.options.0.label'),
       scroll: t('next.settingsSpec.account.reading.groups.1.rows.3.control.options.1.label'),

@@ -8,12 +8,12 @@ import {ReaderBack} from '../reading/ReaderBack';
 import {PageStateFrame, type PageStateProps} from './PageStateFrame';
 
 /** The native window for a reader guest, with a Back control while the guest cannot draw its own. */
-export function ReaderFrame({active, back, state, children}: {
-  active: boolean; back?: TopBarBack; state?: Omit<PageStateProps, 'icon'>; children?: ReactNode;
+export function ReaderFrame({active, back, state, backgroundColor, children}: {
+  active: boolean; back?: TopBarBack; state?: Omit<PageStateProps, 'icon'>; backgroundColor?: string; children?: ReactNode;
 }) {
   const stacked = useNativeStackHosted();
   const ready = children != null;
-  return <CoveredLayer covered={!active} style={{position: 'absolute', inset: 0, opacity: active || stacked ? 1 : 0}}>
+  return <CoveredLayer covered={!active} style={{position: 'absolute', inset: 0, opacity: active || stacked ? 1 : 0, ...(backgroundColor ? {backgroundColor} : {})}}>
     <Layer>
       {state ? <PageStateFrame icon="i-alert" {...state}/> : <LoadingPaint ready={ready} immediate={ready}
         skeleton={<SkeletonBlock width="100%" style={{flex: 1}}/>}>{children}</LoadingPaint>}

@@ -38,8 +38,10 @@ export function fixedPageViewport(input:FixedPageViewportInput):ReaderFixedViewp
   return Object.freeze({page,pageWidth,pageHeight,x,y,width:Math.max(0,right-x),height:Math.max(0,bottom-y),scale});
 }
 
+const PAGE_CACHE_LIMIT = 7;
+
 /** Both fixed formats use the common spread planner and their own real page renderer. */
-export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|'cbr'|'cb7',pageCount:number,fileDirection:'ltr'|'rtl'|'vertical',load:FixedPageLoader,options:Parameters<ReaderDocument<P>['mount']>[0]):Promise<ReaderView<P>>{
+export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|'cbr'|'cb7',pageCount:number,fileDirection:'ltr'|'rtl'|'vertical',load:FixedPageLoader,options:Parameters<ReaderDocument<P>['mount']>[0],initialDoublePages?:readonly number[]):Promise<ReaderView<P>>{
   const document=options.container.ownerDocument,host=document.createElement('div');
   const paneStyle=createNonceStyle(document,'[data-reader-fixed] [data-reader-page]{scrollbar-width:none}[data-reader-fixed] [data-reader-page]::-webkit-scrollbar{display:none}');document.head.append(paneStyle);
   host.tabIndex=0;host.setAttribute('role','document');
@@ -48,6 +50,7 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
   let zoom:Zoom|undefined,scale=1,fittedScale=1,verticalWidth:number|undefined,location:ReaderLocation|null=null,cleanup:(()=>void)[]=[],pending:AbortController|undefined;
   let foldPanes:Map<number,{clip:HTMLDivElement;scale:number}>|undefined,dragPane:HTMLDivElement|undefined,gesturePage:number|undefined;
   let pageGeometry:{page:number;width:number;height:number;scale:number;fittedScale:number}|undefined,reportedViewport:ReaderFixedViewport|undefined,viewportFrame:number|undefined;
+  const doublePages=new Set<number>((initialDoublePages??[]).filter(n=>Number.isSafeInteger(n)&&n>=0&&n<pageCount));
   const scrollState=(at=gesturePage??page)=>{const pane=foldPanes?.get(at);return pane?{left:pane.clip.scrollLeft,top:pane.clip.scrollTop,width:pane.clip.clientWidth,height:pane.clip.clientHeight}:{left:host.scrollLeft,top:host.scrollTop,width:viewport.width,height:viewport.height};};
   const scrollTo=(left:number,top:number,at=gesturePage??page)=>{const pane=foldPanes?.get(at);if(pane){pane.clip.scrollLeft=Math.max(0,left);pane.clip.scrollTop=Math.max(0,top);}else{host.scrollLeft=Math.max(0,left);host.scrollTop=Math.max(0,top);}};
   // The single-page host is the scroll boundary here; it uses the same positive
@@ -66,6 +69,9 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
   const publishViewport=()=>{if(closed)return;const next=currentViewport();
     if(!sameViewport(reportedViewport,next))options.onLocation(locate(next));};
   const surfacesByPage=new Map<number,PageSurface>();
+  const surfaceWidths=new Map<number,number>();
+  let preloadAbort:AbortController|undefined;
+  let activePages:readonly number[]=[];
   const lifetime=new AbortController(),scope=abortScope([lifetime.signal,options.signal]),signal=scope.signal;
   const direction=():'ltr'|'rtl'|'vertical'=>{const value:FixedPreferences['comicDirection']=preferences.comicDirection;return format!=='pdf'&&value!=='file'?value:fileDirection;};
   const fit=():'auto'|'page'|'width'|'height'|'spread'=>{
@@ -74,11 +80,82 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     return preferences.comicFit;
   };
   const plan=(at=page)=>{
-    const layout=planFixedLayout({format,viewport,page:at,pageCount,twoPages:preferences.twoPages,firstPageAlone:preferences.firstPageAlone,direction:direction(),fit:fit()});
+    const layout=planFixedLayout({format,viewport,page:at,pageCount,twoPages:preferences.twoPages,firstPageAlone:preferences.firstPageAlone,direction:direction(),fit:fit(),...(doublePages.size?{doublePages}:{})});
     if(layout.direction==='vertical'&&fit()==='auto')return {...layout,fit:'width' as const};
     return format==='pdf'&&preferences.pdfView==='automatic'&&zoom?.kind!=='fit'?{...layout,fit:layout.spread?'spread' as const:'page' as const}:layout;
   };
-  const clean=()=>{for(const fn of cleanup.splice(0))fn();};
+  const requestWidthFor=(columns:number)=>{
+    const dpr=Math.min(Math.max(document.defaultView?.devicePixelRatio??1,1),2);
+    const zoomFactor=zoom?.kind==='scale'&&fittedScale>0?Math.max(1,zoom.value/fittedScale):1;
+    return Math.max(32,Math.min(2048,Math.ceil((viewport.width/Math.max(1,columns))*dpr*zoomFactor)));
+  };
+  const touchSurface=(idx:number,surface:PageSurface,width?:number)=>{
+    surfacesByPage.delete(idx);surfacesByPage.set(idx,surface);
+    if(width!==undefined)surfaceWidths.set(idx,width);
+  };
+  const evictSurfaces=(keep:ReadonlySet<number>)=>{
+    for(const [idx,surface] of surfacesByPage){
+      if(surfacesByPage.size<=PAGE_CACHE_LIMIT)break;
+      if(keep.has(idx))continue;
+      surfacesByPage.delete(idx);surfaceWidths.delete(idx);
+      const owner=turning;if(owner)owner.defer(()=>surface.dispose());else surface.dispose();
+    }
+  };
+  const keepSet=(extra:readonly number[]=activePages)=>{
+    const set=new Set<number>(extra);
+    if(verticalState)for(const idx of verticalState.slots.keys())set.add(idx);
+    if(peek?.built)for(const idx of peek.built.visualPages)set.add(idx);
+    return set;
+  };
+  const cancelPreload=()=>{preloadAbort?.abort();preloadAbort=undefined;};
+  const preloadAdjacent=(at:number,layout:ReturnType<typeof plan>)=>{
+    cancelPreload();
+    if(closed||pageCount<=1)return;
+    const offsets=layout.spread||layout.direction==='vertical'?[1,2,-1,-2]:[1,-1];
+    const targets:number[]=[];
+    for(const delta of offsets){
+      const idx=at+delta;
+      if(idx>=0&&idx<pageCount&&!surfacesByPage.has(idx)&&!targets.includes(idx))targets.push(idx);
+    }
+    if(!targets.length)return;
+    const ctrl=new AbortController();preloadAbort=ctrl;
+    const task=abortScope([signal,ctrl.signal]),op=task.signal;
+    const width=requestWidthFor(layout.spread?2:1);
+    void (async()=>{
+      try{
+        for(const idx of targets){
+          if(closed||op.aborted)break;
+          if(surfacesByPage.has(idx))continue;
+          const surface=await load(idx,{width,signal:op});
+          if(closed||op.aborted||surfacesByPage.has(idx)){surface.dispose();continue;}
+          if(surface.width>surface.height)doublePages.add(idx);
+          touchSurface(idx,surface,width);
+          evictSurfaces(keepSet());
+        }
+      }catch{/* best-effort adjacent preload */}finally{task.dispose();if(preloadAbort===ctrl)preloadAbort=undefined;}
+    })();
+  };
+  // Persistent vertical webtoon state: appends/prepends pages with virtual spacers so native
+  // momentum scrolling on iOS/Android is never interrupted by replaceChildren + scrollTop resets.
+  type VerticalSlot={el:HTMLDivElement;release:()=>void;height:number};
+  let verticalState:{container:HTMLDivElement;topSpacer:HTMLDivElement;bottomSpacer:HTMLDivElement;slots:Map<number,VerticalSlot>;width:number;requested:number;fitted:number;minPage:number;maxPage:number}|undefined;
+  const knownHeights=new Map<number,number>();
+  const clearVertical=()=>{
+    if(!verticalState)return;
+    for(const slot of verticalState.slots.values()){slot.release();slot.el.remove();}
+    verticalState.slots.clear();verticalState.container.remove();verticalState=undefined;
+  };
+  const estimatedHeight=(baseWidth:number,reqScale:number)=>{
+    if(knownHeights.size){let sum=0;for(const h of knownHeights.values())sum+=h;return sum/knownHeights.size;}
+    return Math.max(1,baseWidth*1.45*reqScale);
+  };
+  const sumHeights=(from:number,toExclusive:number,fallback:number)=>{
+    let total=0;for(let i=from;i<toExclusive;i++)total+=knownHeights.get(i)??fallback;return total;
+  };
+  const updateTouchAction=()=>{
+    host.style.touchAction=direction()==='vertical'&&view.canTurnAtFit!()?'pan-y':'none';
+  };
+  const clean=()=>{clearVertical();for(const fn of cleanup.splice(0))fn();};
   // motion.html 5.1: a tap or key turn slides the outgoing and incoming spreads together (slow 320,
   // out); reduced motion cross-fades them in 160 ms. The outgoing surfaces are released only when the
   // slide ends, and a new turn first finishes the running one. Zoom, resize and continuous scrolling
@@ -129,23 +206,57 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     turning=handle;
   };
   const turnFrom=(at:number,vertical:boolean)=>vertical||at===page||!host.firstElementChild?0:Math.sign(at-page)*(direction()==='rtl'?-1:1);
-  type Composed={next:HTMLDivElement;releases:(()=>void)[];created:Map<number,PageSurface>;visualPages:readonly number[];vertical:boolean;
+  type Composed={next:HTMLDivElement;releases:(()=>void)[];created:Map<number,{surface:PageSurface;width:number}>;visualPages:readonly number[];vertical:boolean;layout:ReturnType<typeof plan>;
     fold?:{panes:Map<number,{clip:HTMLDivElement;scale:number}>;applied:number;fitted:number};
-    flat?:{requested:number;fitted:number;width:number;geometry:typeof pageGeometry}};
-  const discard=(built:Composed)=>{for(const release of built.releases.reverse())release();for(const surface of built.created.values())surface.dispose();built.next.remove();};
+    flat?:{requested:number;fitted:number;width:number;geometry:typeof pageGeometry};
+    verticalMounted?:{topSpacer:HTMLDivElement;bottomSpacer:HTMLDivElement;slots:Map<number,VerticalSlot>;minPage:number;maxPage:number}};
+  const discard=(built:Composed)=>{for(const release of built.releases.reverse())release();for(const entry of built.created.values())entry.surface.dispose();built.next.remove();};
   /** Builds one spread, unattached. Its surfaces and mounts are released here on failure. */
   async function compose(at:number,operation:AbortSignal):Promise<Composed>{
-    const layout=plan(at),next=document.createElement('div'),releases:(()=>void)[]=[],created=new Map<number,PageSurface>();
-    // Continuous comics retain only actual adjacent pages. There are no blank
-    // estimated-height pages, fabricated content, or whole-archive downloads.
-    const vertical=layout.direction==='vertical',visualPages=vertical?Array.from({length:Math.min(pageCount-1,at+2)-Math.max(0,at-1)+1},(_,i)=>Math.max(0,at-1)+i):layout.visualPages;
-    try{
-      const surfaces:PageSurface[]=[];
-      for(const index of visualPages){
-        let surface=surfacesByPage.get(index);
-        if(!surface){surface=await load(index,{width:Math.max(32,Math.min(2048,Math.ceil(viewport.width/layout.visualPages.length))),signal:operation});if(operation.aborted){surface.dispose();throw abortReason(operation);}created.set(index,surface);}
-        throwIfAborted(operation);surfaces.push(surface);
+    let layout=plan(at);
+    const next=document.createElement('div'),releases:(()=>void)[]=[],created=new Map<number,{surface:PageSurface;width:number}>();
+    const vertical=layout.direction==='vertical';
+    const loadSurface=async(index:number,reqWidth:number)=>{
+      let surface=surfacesByPage.get(index);
+      const cachedWidth=surfaceWidths.get(index);
+      const needsHigherRes=surface&&cachedWidth!==undefined&&reqWidth>cachedWidth*1.25&&cachedWidth<2048;
+      if(!surface||needsHigherRes){
+        const loaded=await load(index,{width:reqWidth,signal:operation});
+        if(operation.aborted){loaded.dispose();throw abortReason(operation);}
+        if(loaded.width>loaded.height)doublePages.add(index);
+        created.set(index,{surface:loaded,width:reqWidth});
+        surface=loaded;
+      }else if(surface.width>surface.height){
+        doublePages.add(index);
       }
+      return surface;
+    };
+    try{
+      let visualPages:readonly number[]=vertical?Array.from({length:Math.min(pageCount-1,at+2)-Math.max(0,at-1)+1},(_,i)=>Math.max(0,at-1)+i):layout.visualPages;
+      const reqWidth=requestWidthFor(layout.spread?2:1);
+      const loadedByPage=new Map<number,PageSurface>();
+      for(const index of visualPages){
+        const surface=await loadSurface(index,reqWidth);
+        throwIfAborted(operation);
+        loadedByPage.set(index,surface);
+      }
+      // Double-page wide-scan auto-detection: if any loaded page in a 2-page spread is landscape
+      // (width > height), re-plan so the wide scan renders solo without crowding an adjacent page.
+      if(layout.spread&&!vertical&&visualPages.length===2){
+        const replanned=plan(at);
+        if(replanned.visualPages.join(',')!==visualPages.join(',')){
+          layout=replanned;
+          visualPages=replanned.visualPages;
+          for(const index of visualPages){
+            if(!loadedByPage.has(index)){
+              const surface=await loadSurface(index,requestWidthFor(1));
+              throwIfAborted(operation);
+              loadedByPage.set(index,surface);
+            }
+          }
+        }
+      }
+      const surfaces=visualPages.map(idx=>loadedByPage.get(idx)!);
       // A continuous column has one stable page width despite different scan
       // resolutions. Each page retains its actual aspect ratio.
       const fold=!vertical?validReaderCrease(viewport):undefined;
@@ -177,26 +288,101 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
           if(pageNumber===at){applied=renderScale;fittedCurrent=fitted;}
         }
         if(!(applied>0))throw new Error('page_invalid');
-        return {next,releases,created,visualPages,vertical,fold:{panes:panesById,applied,fitted:fittedCurrent}};
+        return {next,releases,created,visualPages,vertical,layout,fold:{panes:panesById,applied,fitted:fittedCurrent}};
       }
       const width=vertical?(verticalWidth??surfaces[visualPages.indexOf(at)].width):surfaces.reduce((sum,s)=>sum+s.width,0),height=vertical?surfaces.reduce((sum,s)=>sum+s.height*width/s.width,0):Math.max(...surfaces.map(s=>s.height));
       const currentSurface=surfaces[visualPages.indexOf(at)],fitHeight=vertical?currentSurface.height*width/currentSurface.width:height;
       const fitted=layout.fit==='width'?viewport.width/width:layout.fit==='height'?viewport.height/fitHeight:Math.min(viewport.width/width,viewport.height/fitHeight);
       const requested=zoom?.kind==='scale'?zoom.value:fitted;
       if(!Number.isFinite(requested)||requested<=0||!Number.isFinite(width)||!Number.isFinite(height))throw new Error('page_invalid');
-      Object.assign(next.style,{position:'relative',display:'flex',flexDirection:vertical?'column':'row',flex:'none',alignItems:'center',width:`${width*requested}px`,height:`${height*requested}px`,minWidth:'0',margin:'auto'});
+      if(vertical){
+        const slots=new Map<number,VerticalSlot>();
+        const minPage=visualPages[0]!,maxPage=visualPages[visualPages.length-1]!;
+        const topSpacer=document.createElement('div'),bottomSpacer=document.createElement('div');
+        topSpacer.dataset.readerSpacer='top';bottomSpacer.dataset.readerSpacer='bottom';
+        topSpacer.style.flex='none';bottomSpacer.style.flex='none';
+        Object.assign(next.style,{position:'relative',display:'flex',flexDirection:'column',flex:'none',alignItems:'center',width:`${width*requested}px`,minWidth:'0',margin:'0 auto'});
+        next.append(topSpacer);
+        for(let i=0;i<surfaces.length;i++){
+          const idx=visualPages[i]!,surface=surfaces[i]!,renderScale=requested*width/surface.width,h=surface.height*renderScale;
+          knownHeights.set(idx,h);
+          const target=document.createElement('div');target.dataset.readerPage=String(idx);
+          Object.assign(target.style,{position:'relative',flex:'none',width:`${surface.width*renderScale}px`,height:`${h}px`,overflow:'hidden'});
+          next.append(target);
+          const rel=await surface.mount(target,renderScale,operation);throwIfAborted(operation);
+          releases.push(rel);slots.set(idx,{el:target,release:rel,height:h});
+        }
+        next.append(bottomSpacer);
+        const fallback=estimatedHeight(width,requested);
+        topSpacer.style.height=`${sumHeights(0,minPage,fallback)}px`;
+        bottomSpacer.style.height=`${sumHeights(maxPage+1,pageCount,fallback)}px`;
+        return {next,releases,created,visualPages,vertical,layout,flat:{requested,fitted,width,geometry:undefined},verticalMounted:{topSpacer,bottomSpacer,slots,minPage,maxPage}};
+      }
+      Object.assign(next.style,{position:'relative',display:'flex',flexDirection:'row',flex:'none',alignItems:'center',width:`${width*requested}px`,height:`${height*requested}px`,minWidth:'0',margin:'auto'});
       for(let i=0;i<surfaces.length;i++){
-        const surface=surfaces[i],renderScale=vertical?requested*width/surface.width:requested,target=document.createElement('div');target.dataset.readerPage=String(visualPages[i]);
+        const surface=surfaces[i],renderScale=requested,target=document.createElement('div');target.dataset.readerPage=String(visualPages[i]);
         Object.assign(target.style,{position:'relative',flex:'none',width:`${surface.width*renderScale}px`,height:`${surface.height*renderScale}px`,overflow:'hidden'});next.append(target);
         releases.push(await surface.mount(target,renderScale,operation));throwIfAborted(operation);
       }
-      return {next,releases,created,visualPages,vertical,flat:{requested,fitted,width,geometry:!vertical&&surfaces.length===1?{page:at,width:surfaces[0].width,height:surfaces[0].height,scale:requested,fittedScale:fitted}:undefined}};
-    }catch(error){for(const release of releases.reverse())release();for(const surface of created.values())surface.dispose();throw error;}
+      return {next,releases,created,visualPages,vertical,layout,flat:{requested,fitted,width,geometry:surfaces.length===1?{page:at,width:surfaces[0].width,height:surfaces[0].height,scale:requested,fittedScale:fitted}:undefined}};
+    }catch(error){for(const release of releases.reverse())release();for(const entry of created.values())entry.surface.dispose();throw error;}
+  }
+  async function syncVerticalWindow(at:number,taskSignal:AbortSignal):Promise<void>{
+    const vs=verticalState;
+    if(!vs||closed)return;
+    const winStart=Math.max(0,at-1),winEnd=Math.min(pageCount-1,at+2);
+    const reqWidth=requestWidthFor(1);
+    // Load any missing pages for the new window before mutating DOM.
+    const toMount:number[]=[];
+    for(let idx=winStart;idx<=winEnd;idx++)if(!vs.slots.has(idx))toMount.push(idx);
+    for(const idx of toMount){
+      throwIfAborted(taskSignal);
+      let surface=surfacesByPage.get(idx);
+      if(!surface){
+        const loaded=await load(idx,{width:reqWidth,signal:taskSignal});
+        if(taskSignal.aborted||closed||verticalState!==vs){loaded.dispose();return;}
+        if(loaded.width>loaded.height)doublePages.add(idx);
+        touchSurface(idx,loaded,reqWidth);
+        surface=loaded;
+      }else touchSurface(idx,surface);
+      if(closed||verticalState!==vs)return;
+      if(vs.slots.has(idx))continue;
+      const renderScale=vs.requested*vs.width/surface.width,h=surface.height*renderScale;
+      const prevEst=knownHeights.get(idx)??estimatedHeight(vs.width,vs.requested);
+      knownHeights.set(idx,h);
+      const target=document.createElement('div');target.dataset.readerPage=String(idx);
+      Object.assign(target.style,{position:'relative',flex:'none',width:`${surface.width*renderScale}px`,height:`${h}px`,overflow:'hidden'});
+      const rel=await surface.mount(target,renderScale,taskSignal);
+      if(taskSignal.aborted||closed||verticalState!==vs){rel();return;}
+      // Insert in ascending page order between topSpacer and bottomSpacer.
+      let before:Element|null=vs.bottomSpacer;
+      for(const [existingIdx,slot] of vs.slots){if(existingIdx>idx&&(!before||before===vs.bottomSpacer||Number((before as HTMLElement).dataset.readerPage)>existingIdx))before=slot.el;}
+      vs.container.insertBefore(target,before);
+      vs.slots.set(idx,{el:target,release:rel,height:h});
+      if(idx<vs.minPage){
+        // Prepending above the viewport: compensate scrollTop only by any estimation delta.
+        const delta=h-prevEst;
+        if(Math.abs(delta)>0.5)host.scrollTop=Math.max(0,host.scrollTop+delta);
+      }
+    }
+    if(closed||verticalState!==vs)return;
+    // Remove slots outside [winStart, winEnd] while keeping their surfaces in the LRU cache.
+    for(const [idx,slot] of [...vs.slots]){
+      if(idx<winStart||idx>winEnd){slot.release();slot.el.remove();vs.slots.delete(idx);}
+    }
+    vs.minPage=winStart;vs.maxPage=winEnd;
+    const fallback=estimatedHeight(vs.width,vs.requested);
+    vs.topSpacer.style.height=`${sumHeights(0,winStart,fallback)}px`;
+    vs.bottomSpacer.style.height=`${sumHeights(winEnd+1,pageCount,fallback)}px`;
+    const visible=[...vs.slots.keys()].sort((a,b)=>a-b);
+    activePages=visible;
+    evictSurfaces(keepSet(visible));
+    preloadAdjacent(at,plan(at));
   }
   async function render(at:number,taskSignal:AbortSignal,anchorOffset?:number):Promise<void>{
     if(closed)throw new Error('reader_closed');throwIfAborted(taskSignal);
     if(!Number.isInteger(at)||at<0||at>=pageCount)throw new Error('page_invalid');
-    pending?.abort();const controller=new AbortController();pending=controller;const current=++version;
+    pending?.abort();cancelPreload();const controller=new AbortController();pending=controller;const current=++version;
     if(gesture?.released){gesture.claimed=true;clearTimeout(gesture.timer);}
     // The spread already showing beside a swipe is the one this turn lands on; anything else is stale.
     const shown=peek?.at===at?peek:undefined;if(shown){shown.taken=true;peek=undefined;}else dropPeek();
@@ -210,14 +396,29 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
       }
       built??=await compose(at,operation);
       if(closed||current!==version)throw new DOMException('','AbortError');
-      const {next,releases,created,visualPages,vertical}=built;
+      const {next,releases,created,visualPages,vertical,layout}=built;
       if(built.fold){swap(next,releases,turnFrom(at,false));swapped=true;foldPanes=built.fold.panes;page=at;scale=built.fold.applied;fittedScale=built.fold.fitted;verticalWidth=undefined;pageGeometry=undefined;}
-      else{const flat=built.flat!;swap(next,releases,turnFrom(at,vertical));swapped=true;foldPanes=undefined;page=at;scale=flat.requested;fittedScale=flat.fitted;if(vertical)verticalWidth=flat.width;pageGeometry=flat.geometry;}
-      for(const [index,surface]of created)surfacesByPage.set(index,surface);
-      for(const [index,surface]of surfacesByPage)if(!visualPages.includes(index)){const owner=turning;surfacesByPage.delete(index);if(owner)owner.defer(()=>surface.dispose());else surface.dispose();}
+      else{
+        const flat=built.flat!;
+        // For vertical mode, slot cleanup is owned by verticalState instead of cleanup[] so incremental
+        // unmount releases each slot cleanly on its own.
+        swap(next,built.verticalMounted?[]:releases,turnFrom(at,vertical));swapped=true;
+        if(built.verticalMounted)verticalState={container:next,...built.verticalMounted,width:flat.width,requested:flat.requested,fitted:flat.fitted};
+        foldPanes=undefined;page=at;scale=flat.requested;fittedScale=flat.fitted;if(vertical)verticalWidth=flat.width;pageGeometry=flat.geometry;
+      }
+      for(const [index,entry]of created){
+        const old=surfacesByPage.get(index);
+        if(old&&old!==entry.surface){const owner=turning;if(owner)owner.defer(()=>old.dispose());else old.dispose();}
+        touchSurface(index,entry.surface,entry.width);
+      }
+      for(const index of visualPages){const s=surfacesByPage.get(index);if(s)touchSurface(index,s);}
+      activePages=visualPages;
+      evictSurfaces(keepSet(visualPages));
+      updateTouchAction();
       if(foldPanes){for(const {clip} of foldPanes.values()){clip.scrollLeft=0;clip.scrollTop=0;}}
       else{host.scrollLeft=direction()==='rtl'?host.scrollWidth-host.clientWidth:0;host.scrollTop=vertical?(next.querySelector<HTMLElement>(`[data-reader-page="${at}"]`)!.offsetTop+(anchorOffset??0)):0;}
       location=locate();options.onLocation(location);
+      preloadAdjacent(at,layout);
     }catch(error){if(built&&!swapped)discard(built);throw error;}finally{rendering--;task.dispose();if(!rendering&&gesture?.released)settleBack();}
   }
   // motion.html 5.1 swipe: at fit, in paged layout, a horizontal touch drag moves the spread with the
@@ -285,11 +486,15 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     held.timer=setTimeout(()=>{if(gesture===held&&!held.claimed)settleBack();},250);
     options.onSurfaceInput?.({kind:'swipe',direction:(intent===1)!==rtl?'left':'right'});
   };
-  const pointers=new Map<number,{x:number;y:number}>();let pinch:number|undefined,drag:{x:number;y:number;left:number;top:number;mode?:'pan'|'swipe'}|undefined,tap:{id:number;x:number;y:number;multiple:boolean;moved:boolean}|undefined;
+  const pointers=new Map<number,{x:number;y:number}>();
+  let pinchState:{distance:number;startScale:number;currentScale:number;originX:number;originY:number;element:HTMLElement|null}|undefined;
+  let drag:{x:number;y:number;left:number;top:number;mode?:'pan'|'swipe'}|undefined,tap:{id:number;x:number;y:number;multiple:boolean;moved:boolean}|undefined;
   let pendingTap:{timer:ReturnType<typeof setTimeout>;x:number;y:number;time:number}|undefined;
   const clearTap=()=>{if(pendingTap){clearTimeout(pendingTap.timer);pendingTap=undefined;}};
   const gestureZoom=(next:Zoom)=>{void view.setZoom!(next,signal).then(()=>{if(!closed)options.onSurfaceInput?.({kind:'activity'});}).catch(()=>{});};
   const distance=()=>{const a=[...pointers.values()];return a.length===2?Math.hypot(a[1].x-a[0].x,a[1].y-a[0].y):undefined;};
+  const midpoint=()=>{const a=[...pointers.values()];return a.length===2?{x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2}:undefined;};
+  const clearPinchTransform=(el:HTMLElement|null)=>{if(!el)return;el.style.transform='';el.style.transformOrigin='';el.style.willChange='';};
   const onDown=(event:PointerEvent)=>{
     // A completed centre tap owns the chrome toggle. Do not wake it on
     // contact first, which would invert the user's hidden/shown intention.
@@ -297,22 +502,52 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     // PDF text selection must retain browser handles and native selection semantics.
     if(event.pointerType!=='touch'&&(event.target as Element)?.closest?.('[data-reader-text] span'))return;
     pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});try{host.setPointerCapture?.(event.pointerId);}catch{/* synthetic pointers */}
-    if(pointers.size===1){const hit=(event.target as Element|null)?.closest?.('[data-reader-page]');const clip=hit instanceof HTMLElement?foldPanes?.get(Number(hit.dataset.readerPage))?.clip:undefined;const pane=clip&&clip===hit?clip:undefined;dragPane=pane;gesturePage=pane?Number(pane.dataset.readerPage):undefined;const at=pane?{left:pane.scrollLeft,top:pane.scrollTop}:scrollState();drag={x:event.clientX,y:event.clientY,left:at.left,top:at.top};}else{if(gesture&&!gesture.released)settleBack();pinch=distance();drag=undefined;dragPane=undefined;}
+    if(pointers.size===1){const hit=(event.target as Element|null)?.closest?.('[data-reader-page]');const clip=hit instanceof HTMLElement?foldPanes?.get(Number(hit.dataset.readerPage))?.clip:undefined;const pane=clip&&clip===hit?clip:undefined;dragPane=pane;gesturePage=pane?Number(pane.dataset.readerPage):undefined;const at=pane?{left:pane.scrollLeft,top:pane.scrollTop}:scrollState();drag={x:event.clientX,y:event.clientY,left:at.left,top:at.top};}else{
+      if(gesture&&!gesture.released)settleBack();
+      const d=distance(),mid=midpoint();
+      if(d&&d>0&&mid){
+        const el=host.firstElementChild as HTMLElement|null;
+        const rect=el?.getBoundingClientRect();
+        pinchState={distance:d,startScale:scale,currentScale:scale,originX:rect?mid.x-rect.left:0,originY:rect?mid.y-rect.top:0,element:el};
+      }else pinchState=undefined;
+      drag=undefined;dragPane=undefined;
+    }
   };
   const onMove=(event:PointerEvent)=>{
     if(!pointers.has(event.pointerId))return;
     if(tap?.id===event.pointerId&&Math.hypot(event.clientX-tap.x,event.clientY-tap.y)>=8)tap.moved=true;
     if(pointers.size>1||tap?.moved)options.onSurfaceInput?.({kind:'activity'});
     pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});const nextDistance=distance();
-    if(pinch&&nextDistance){const next=Math.max(.05,Math.min(8,scale*nextDistance/pinch));pinch=nextDistance;gestureZoom({kind:'scale',value:next});}
+    if(pinchState&&nextDistance){
+      // Smooth GPU pinch-zoom: scale via CSS transform during pointermove, then commit
+      // one crisp canvas/TextLayer re-render on pointer settle.
+      const next=Math.max(.05,Math.min(8,pinchState.startScale*nextDistance/pinchState.distance));
+      pinchState.currentScale=next;
+      const ratio=next/pinchState.startScale;
+      if(pinchState.element){
+        pinchState.element.style.willChange='transform';
+        pinchState.element.style.transformOrigin=`${pinchState.originX}px ${pinchState.originY}px`;
+        pinchState.element.style.transform=`scale(${ratio})`;
+      }
+    }
     else if(drag&&tap?.moved){
+      // In vertical webtoon mode at fit, let touch scrolling run natively on the compositor.
+      if(event.pointerType==='touch'&&direction()==='vertical'&&view.canTurnAtFit!())return;
       if(!drag.mode){const dx=event.clientX-drag.x,dy=event.clientY-drag.y,scroller=dragPane??host;
         drag.mode=event.pointerType!=='mouse'&&Math.abs(dx)>Math.abs(dy)&&direction()!=='vertical'&&view.canTurnAtFit!()&&scroller.scrollWidth-scroller.clientWidth<=1&&startSwipe(event,drag.x)?'swipe':'pan';}
       if(drag.mode==='swipe'){if(gesture?.id===event.pointerId&&!gesture.released)trackSwipe(event);return;}
       if(dragPane){dragPane.scrollLeft=Math.max(0,drag.left+drag.x-event.clientX);dragPane.scrollTop=Math.max(0,drag.top+drag.y-event.clientY);}else scrollTo(drag.left+drag.x-event.clientX,drag.top+drag.y-event.clientY);scheduleViewport();}
   };
   const onUp=(event:PointerEvent)=>{if(gesture&&!gesture.released&&gesture.id===event.pointerId)releaseSwipe(event);dragPane=undefined;
-    pointers.delete(event.pointerId);pinch=undefined;drag=undefined;if(!pointers.size)gesturePage=undefined;
+    pointers.delete(event.pointerId);
+    if(pinchState&&pointers.size<2){
+      const settledPinch=pinchState;pinchState=undefined;
+      if(Math.abs(settledPinch.currentScale-settledPinch.startScale)>1e-4){
+        if(settledPinch.element)settledPinch.element.style.willChange='';
+        gestureZoom({kind:'scale',value:settledPinch.currentScale});
+      }else clearPinchTransform(settledPinch.element);
+    }
+    drag=undefined;if(!pointers.size)gesturePage=undefined;
     if(tap?.id===event.pointerId){
       const candidate=tap;tap=undefined;
       if(!candidate.multiple&&!candidate.moved&&event.type==='pointerup'&&Math.hypot(event.clientX-candidate.x,event.clientY-candidate.y)<8&&document.getSelection()?.isCollapsed!==false){
@@ -360,7 +595,7 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     getZoom(){return {scale,...zoom?.kind==='scale'?{}:{fit:plan().fit}};},
     canTurnAtFit(){return zoom?.kind!=='scale'||Math.abs(scale-fittedScale)<=1e-6;},
     async pan(position,taskSignal){throwIfAborted(taskSignal);if(closed||!Number.isFinite(position.x)||!Number.isFinite(position.y))throw new Error('pan_invalid');scrollTo(position.x,position.y,page);publishViewport();},
-    dispose(){if(closed)return;closed=true;version++;turning?.finish();settled();dropPeek();if(gesture)clearTimeout(gesture.timer);gesture=undefined;clearTap();if(viewportFrame!==undefined){cancelAnimationFrame(viewportFrame);viewportFrame=undefined;}pending?.abort();lifetime.abort();scope.dispose();clean();for(const surface of surfacesByPage.values())surface.dispose();surfacesByPage.clear();paneStyle.remove();host.remove();}
+    dispose(){if(closed)return;closed=true;version++;cancelPreload();if(pinchState){clearPinchTransform(pinchState.element);pinchState=undefined;}turning?.finish();settled();dropPeek();if(gesture)clearTimeout(gesture.timer);gesture=undefined;clearTap();if(viewportFrame!==undefined){cancelAnimationFrame(viewportFrame);viewportFrame=undefined;}pending?.abort();lifetime.abort();scope.dispose();clean();for(const surface of surfacesByPage.values())surface.dispose();surfacesByPage.clear();surfaceWidths.clear();knownHeights.clear();paneStyle.remove();host.remove();}
   };
   const onScroll=()=>{
     clearTap();if(closed||rendering||scrolling)return;options.onSurfaceInput?.({kind:'activity'});scheduleViewport();
@@ -371,9 +606,14 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
       if(intersection>greatest){greatest=intersection;visible=element;}
     }
     if(!visible)return;const at=Number(visible.dataset.readerPage);if(at===page)return;
-    const offset=host.scrollTop-visible.offsetTop;page=at;location=locate();options.onLocation(location);
+    page=at;location=locate();options.onLocation(location);
     mutation++;scrolling=true;
-    void render(at,signal,offset).then(()=>{if(!closed)options.onSurfaceInput?.({kind:'activity'});}).catch(()=>{}).finally(()=>{scrolling=false;});
+    if(verticalState){
+      void syncVerticalWindow(at,signal).then(()=>{if(!closed)options.onSurfaceInput?.({kind:'activity'});}).catch(()=>{}).finally(()=>{scrolling=false;});
+    }else{
+      const offset=host.scrollTop-visible.offsetTop;
+      void render(at,signal,offset).then(()=>{if(!closed)options.onSurfaceInput?.({kind:'activity'});}).catch(()=>{}).finally(()=>{scrolling=false;});
+    }
   };
   host.addEventListener('pointerdown',onDown,{signal});host.addEventListener('pointermove',onMove,{signal});host.addEventListener('pointerup',onUp,{signal});host.addEventListener('pointercancel',onUp,{signal});host.addEventListener('wheel',onWheel,{passive:false,signal});
   host.addEventListener('keydown',onKey,{signal});host.addEventListener('focusin',()=>options.onSurfaceInput?.({kind:'activity'}),{signal});

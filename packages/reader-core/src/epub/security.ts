@@ -1,6 +1,7 @@
 import DOMPurify from 'dompurify';
 import {EPUB_LIMITS} from './limits.ts';
 import {ReaderError} from '../errors.ts';
+import {styleNonce} from '../style-nonce.ts';
 
 // A blob inherits the app's origin. Foliate requires same-origin DOM access,
 // and WebKit requires allow-scripts for events: enforce this CSP in the book
@@ -110,10 +111,38 @@ export function secureMarkup(raw: string, mime: 'application/xhtml+xml' | 'text/
   const policy = doc.createElementNS(ns, 'meta'); policy.setAttribute('name', 'referrer'); policy.setAttribute('content', 'no-referrer'); head.prepend(policy);
   return new XMLSerializer().serializeToString(doc.documentElement);
 }
+/** Extracts numeric fixed-layout viewport dimensions from `<meta name="viewport" content="...">`
+ * before `<meta>` tags are stripped by `secureMarkup`. Never executes or retains raw attributes. */
+export function extractFixedViewport(raw: string): Readonly<{width: number; height: number}> | undefined {
+  const metaRe = /<meta\b[^>]*\bname\s*=\s*(?:"viewport"|'viewport')[^>]*>/gi;
+  for (const match of raw.matchAll(metaRe)) {
+    const contentMatch = /\bcontent\s*=\s*(?:"([^"]{0,512})"|'([^']{0,512})')/i.exec(match[0]);
+    const content = contentMatch?.[1] ?? contentMatch?.[2] ?? '';
+    const wMatch = /\bwidth\s*=\s*(\d+(?:\.\d+)?)/i.exec(content);
+    const hMatch = /\bheight\s*=\s*(\d+(?:\.\d+)?)/i.exec(content);
+    const width = wMatch ? Number(wMatch[1]) : 0, height = hMatch ? Number(hMatch[1]) : 0;
+    if (Number.isFinite(width) && Number.isFinite(height) && width >= 16 && height >= 16 && width <= 32768 && height <= 32768) {
+      return Object.freeze({width, height});
+    }
+  }
+  return undefined;
+}
+/** Wraps a sanitized SVG spine item inside an XHTML document carrying `BOOK_CSP` (`script-src 'none'`)
+ * so an SVG loaded directly into a blob iframe can never execute script under `allow-scripts`. */
+export function wrapSvgSpine(sanitizedSvg: string, app: Pick<Document, 'querySelector'> | undefined = globalThis.document): string {
+  const nonce = styleNonce(app);
+  const nonceAttr = nonce ? ` nonce="${nonce.replace(/["&<>]/g, '')}"` : '';
+  const cspAttr = BOOK_CSP.replace(/"/g, '&quot;');
+  return `<?xml version="1.0" encoding="UTF-8"?>` +
+    `<html xmlns="http://www.w3.org/1999/xhtml"><head>` +
+    `<meta name="referrer" content="no-referrer"/>` +
+    `<meta http-equiv="Content-Security-Policy" content="${cspAttr}"/>` +
+    `<style${nonceAttr}>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;display:flex;align-items:center;justify-content:center;}svg{max-width:100%;max-height:100%;width:auto;height:auto;}</style>` +
+    `</head><body>${sanitizedSvg}</body></html>`;
+}
 /** The app page's style nonce, where its policy names one. */
 export function appStyleNonce(): string | undefined {
-  const nonce = globalThis.document?.querySelector<HTMLMetaElement>('meta[name="portico-style-nonce"]')?.content;
-  return nonce && nonce !== '__PORTICO_STYLE_NONCE__' ? nonce : undefined;
+  return styleNonce(globalThis.document);
 }
 /** A book's page is a blob: document, so it keeps the app page's style policy, which allows only
  * styles carrying the page's nonce. The book's own stylesheets and style elements, already cleaned

@@ -10,8 +10,14 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 // is always removed, and a publication's own style policy is never changed.
 const rendererStyle = (targetDocument, appDocument) => {
     const style = targetDocument.createElement('style')
-    const nonce = appDocument.querySelector('meta[name="portico-style-nonce"]')?.content
-    if (nonce && nonce !== '__PORTICO_STYLE_NONCE__') style.nonce = nonce
+    const valid = value => {
+        const trimmed = value?.trim()
+        return trimmed && trimmed !== '__PORTICO_STYLE_NONCE__' && trimmed !== '__TAURI_STYLE_NONCE__' ? trimmed : undefined
+    }
+    const meta = valid(appDocument?.querySelector?.('meta[name="portico-style-nonce"]')?.content)
+    const stamped = meta ? undefined : appDocument?.querySelector?.('style[nonce]')
+    const nonce = meta ?? valid(stamped?.nonce) ?? valid(stamped?.getAttribute?.('nonce'))
+    if (nonce) style.nonce = nonce
     return style
 }
 
