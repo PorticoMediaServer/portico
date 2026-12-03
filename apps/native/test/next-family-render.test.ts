@@ -656,9 +656,11 @@ test('a wide library header draws its switcher as the round chevron alone; the p
         if (Header === StickyBrowseHeader) {
           assert.equal((plain.tree as any).props.title, 'Films');
           assert.equal((plain.tree as any).props.center, undefined);
+          assert.equal((plain.tree as any).props.surface, undefined, 'StickyBrowseHeader lets the page backdrop extend seamlessly under the header');
         } else {
           assert.equal(named(plain.tree), true, `${Header.name} renders plain title without a switcher`);
           assert.equal(nodes(plain.tree).some(node => node.props?.style?.borderRadius === 22), false, `${Header.name} omits empty switcher circle when no switcher is passed`);
+          assert.equal(nodes(plain.tree).some(node => node.type === 'BarSurface'), false, `${Header.name} does not paint an opaque BarSurface over the page backdrop`);
         }
       } finally {await plain.host.unmount();}
     }

@@ -11,6 +11,7 @@ import {surfacePaintFixture, screenModule} from './helpers/screen-harness.mjs';
 import {createFocusRegistry} from '../src-next/kit/focus/registry';
 import {createTheme} from '../src-next/kit/theme';
 import * as shellModel from '../src-next/shell/model';
+import {NativeShellNavigation, titleRoute} from '../src-next/shell/routes';
 import * as focusModel from '../src-next/shell/tv-focus';
 import * as menuKey from '../src-next/platform/menu-key';
 
@@ -89,4 +90,61 @@ test('a tab chosen while the watch page is open folds the player into its mini p
     await act(() => tabs().props.onSelect('home'));
     assert.equal(transitions.length, 2, 'with the player already folded, a tab press is only navigation');
   } finally {await page.unmount(); await rootHost.unmount();}
+});
+
+test('tapping Libraries while viewing a remembered library navigates to the Libraries overview without trapping', async () => {
+  const authority = {serverId: 'server', accountId: 'account', profileId: 'profile', epoch: 'epoch', viewerFence: 'actual'};
+  const theme = createTheme({width: 390, isTV: false}), registry = createFocusRegistry(), scrolled: any[] = [];
+  const navigation = new NativeShellNavigation(authority, () => authority, undefined, {tabStacks: true});
+  const libraries = [{id: 'movies', name: 'Films', kind: 'movie'}, {id: 'shows', name: 'TV Shows', kind: 'tv'}];
+  let snapshot: any = {authority, destination: navigation.getSnapshot().destination, contentVisible: true, libraries,
+    account: {actions: []}, profile: {}, hasLiveTV: false, homeVisible: true, selectionActive: false};
+  const sync = () => {snapshot = {...snapshot, destination: navigation.getSnapshot().destination};};
+  const stacks = {
+    subscribe: navigation.subscribe,
+    getSnapshot: () => navigation.tabStacks(),
+    renderRoute: () => null,
+    commitNativePop: () => false,
+    selectTab: (destination: any, anyRoot?: boolean) => {navigation.selectTab(destination, authority, anyRoot); sync();},
+    reselectTab: (destination: any) => {if (!navigation.popToRoot(authority)) scrolled.push(destination); sync();},
+  };
+  const runtime = {getSnapshot: () => snapshot, subscribe: () => () => {}, reportError(error: unknown) {throw error;}, stacks,
+    memory: {read: async () => 'movies', remember: async () => {}},
+    onDestination: (destination: any) => {navigation.open({kind: 'shell', destination}, authority); sync();},
+    renderRoutes() {}, renderSelection() {}, renderDestination() {}, scrollToTop: (destination: unknown) => {scrolled.push(destination);}};
+  const {NativeShell} = await loadShell(theme, registry);
+  let root: any, tree: any;
+  const rootHost = createFabricHookHost(() => {root = NativeShell({runtime});}); await rootHost.mount();
+  const session = nodes(root).find(node => node.type?.name === 'TouchShell');
+  const page = createFabricHookHost(() => {tree = session.type({runtime, snapshot});});
+  try {
+    await act(() => page.mount());
+    const selectLibraries = async () => {await act(() => nodes(tree).find(node => node.type === 'PhoneTabBar').props.onSelect('libraries')); await act(() => page.rerender());};
+    // Opening Libraries restores the remembered library as root of the Libraries stack.
+    await selectLibraries();
+    assert.deepEqual(snapshot.destination, {kind: 'library', libraryId: 'movies'});
+    // Tapping Libraries again from that root library goes to the Libraries overview instead of trapping.
+    await selectLibraries();
+    assert.deepEqual(snapshot.destination, {kind: 'libraries'});
+    // Tapping Libraries while already on the overview scrolls to top instead of jumping back into a library.
+    await selectLibraries();
+    assert.deepEqual(snapshot.destination, {kind: 'libraries'});
+    assert.deepEqual(scrolled, [{kind: 'libraries'}]);
+    // With a child screen pushed over a root library, tap 1 pops back to the library and tap 2 reaches overview.
+    navigation.selectTab({kind: 'library', libraryId: 'movies'}, authority, false); sync(); await act(() => page.rerender());
+    navigation.open(titleRoute({id: 'm1', libraryId: 'movies', kind: 'movie', title: 'Movie'} as any), authority); sync(); await act(() => page.rerender());
+    assert.equal(navigation.tabStacks().stacks.find(s => s.tab === 'libraries')!.presentations.length, 2);
+    await selectLibraries();
+    assert.equal(navigation.tabStacks().stacks.find(s => s.tab === 'libraries')!.presentations.length, 1);
+    assert.deepEqual(snapshot.destination, {kind: 'library', libraryId: 'movies'});
+    await selectLibraries();
+    assert.deepEqual(snapshot.destination, {kind: 'libraries'});
+    // With only a single visible library, re-tapping Libraries stays in that library rather than opening an overview.
+    snapshot = {...snapshot, libraries: [libraries[0]]};
+    navigation.selectTab({kind: 'library', libraryId: 'movies'}, authority, false); sync(); await act(() => page.rerender());
+    scrolled.length = 0;
+    await selectLibraries();
+    assert.deepEqual(snapshot.destination, {kind: 'library', libraryId: 'movies'});
+    assert.deepEqual(scrolled, [{kind: 'library', libraryId: 'movies'}]);
+  } finally {await act(async () => {await page.unmount(); await rootHost.unmount();}); navigation.dispose();}
 });

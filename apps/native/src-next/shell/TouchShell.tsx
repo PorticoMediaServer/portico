@@ -11,7 +11,7 @@ import {useTheme} from '../kit/theme';
 import {useMotion} from '../kit/useMotion';
 import {sameDestination} from './tv-focus';
 import {HomeScreen} from './HomeScreen';
-import {canOpenLibrary, librariesDestination, mediumRailMetrics, phoneBarHeight, sameAuthority, selectedTab, shellLayout, type ShellDestination, type ShellTab} from './model';
+import {canOpenLibrary, librariesDestination, mediumRailMetrics, phoneBarHeight, sameAuthority, selectedTab, shellLayout, visibleLibraries, type ShellDestination, type ShellTab} from './model';
 import {nativeScreenChromeHidden, subscribeNativeScreenChrome} from './chrome';
 import type {NativeShellRuntime, NativeShellSnapshot} from './runtime';
 import type {NativeShellRoute} from './routes';
@@ -143,7 +143,16 @@ export function TouchShell({runtime, snapshot}: {runtime: NativeShellRuntime; sn
     // Back does, instead of the watch page staying drawn over the new screen (W3 F7).
     const playback = runtime.playback, fold = playback && nativeShellBackTransition(playback.dock, playback.getSnapshot(), snapshot.authority, false);
     if (playback && fold) {void playback.onTransition(fold).catch(runtime.reportError); if (selectedTab(destination) === tab) return;}
-    if (selectedTab(destination) === tab) {if (stacks) stacks.reselectTab(destination); else runtime.scrollToTop(destination); return;}
+    if (selectedTab(destination) === tab) {
+      const activeStack = stacks?.getSnapshot().stacks.find(stack => stack.tab === tab);
+      const atStackRoot = !activeStack || activeStack.presentations.length <= 1;
+      if (tab === 'libraries' && destination.kind === 'library' && atStackRoot && visibleLibraries(runtime.getSnapshot().libraries, false).length !== 1) {
+        navigate({kind: 'libraries'});
+        return;
+      }
+      if (stacks) stacks.reselectTab(destination); else runtime.scrollToTop(destination);
+      return;
+    }
     if (tab !== 'libraries') {
       if (tab === 'search') navigate({kind: 'search'}, true); else navigate({kind: tab}, true);
       return;

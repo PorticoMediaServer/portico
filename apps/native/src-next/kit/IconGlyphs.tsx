@@ -113,7 +113,7 @@ export function IconGlyph({name}: {name: IconName}) {
     case "i-laptop": return <G><G fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2"><Rect height="10" rx="1.5" width="14" x="5" y="5" /><Path d="M3 19h18" /></G></G>;
     case "i-layers": return <G><G fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2"><Path d="m12 4 8.5 4.3L12 12.6 3.5 8.3z" /><Path d="m3.5 12.4 8.5 4.3 8.5-4.3M3.5 16.4l8.5 4.3 8.5-4.3" /></G></G>;
     case "i-left": return <G><Path d="m14.5 6-6 6 6 6" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" /></G>;
-    case "i-library": return <G><G fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2"><Path d="M5 4.5v15M9.5 4.5v15M13.8 5.3l4.7 14" /></G></G>;
+    case "i-library": return <G><G fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2"><Path d="M4.5 6.5v12.5M9.5 4.5v13M14.5 6v13.5M19.5 5v12.5" /></G></G>;
     case "i-link": return <G><Path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="2" /></G>;
     case "i-list": return <G><G fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="2"><Path d="M9.5 6.5H20M9.5 12H20M9.5 17.5H20" /><Path d="M4.5 6.5h.5M4.5 12h.5M4.5 17.5h.5" strokeWidth="2.6" /></G></G>;
     case "i-list-guide": return <G><Path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.1M4.5 12h.1M4.5 17.5h.1" /></G>;

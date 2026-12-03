@@ -43,7 +43,7 @@ export function phoneTabs(hasLiveTV: boolean): readonly ShellTab[] {
   return [
     {id: 'home', icon: 'i-home', message: 'web.shell.home'},
     {id: 'search', icon: 'i-search', message: 'web.shell.search'},
-    {id: 'libraries', icon: 'i-grid', message: 'pins.libraries'},
+    {id: 'libraries', icon: 'i-library', message: 'pins.libraries'},
     ...(hasLiveTV ? [{id: 'live', icon: 'i-tv', message: 'search.chip.liveTV'} as const] : []),
     {id: 'saved', icon: 'i-bookmark', message: 'saved.title'},
   ];
