@@ -34,13 +34,31 @@ type TVRequest struct {
 	ExpiresAt          time.Time
 }
 
+// ErrTVCodeLimit: too many pending TV sign-in requests are already waiting in auth_codes.
+var ErrTVCodeLimit = errors.New("too many pending TV sign-in codes")
+
+// MaxPendingTVCodes bounds how many unexpired, undecided tv_code rows may exist at once.
+var MaxPendingTVCodes = 500
+
 // StartTVSignIn stores a TV's request until it is decided or expires.
 func (d *DB) StartTVSignIn(ctx context.Context, r TVRequest, now time.Time) error {
 	code, _ := json.Marshal(tvCode{Poll: r.PollHash, Device: r.Device})
 	poll, _ := json.Marshal(tvPoll{Device: r.Device})
 	return d.write(ctx, User, func(tx *sql.Tx) error {
+		at := now.UnixMilli()
+		// Prune expired TV codes promptly instead of waiting 24 hours.
+		if _, err := tx.Exec(`DELETE FROM auth_codes WHERE kind IN ('tv_code', 'tv_poll') AND expires_at <= ?`, at); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`DELETE FROM auth_codes WHERE expires_at < ?`, now.Add(-24*time.Hour).UnixMilli()); err != nil {
 			return err
+		}
+		var pending int
+		if err := tx.QueryRow(`SELECT count(*) FROM auth_codes WHERE kind = 'tv_code' AND used_at IS NULL AND expires_at > ?`, at).Scan(&pending); err != nil {
+			return err
+		}
+		if pending >= MaxPendingTVCodes {
+			return ErrTVCodeLimit
 		}
 		if err := insertCode(tx, Code{Kind: "tv_code", Hash: r.CodeHash, Payload: string(code), ExpiresAt: r.ExpiresAt}, now); err != nil {
 			return err

@@ -549,3 +549,23 @@ func TestPrepareNextNeedsARunningSession(t *testing.T) {
 		}
 	}
 }
+
+// F-08: GET /v1/queues/{id}/entries?limit=<N> is clamped to the page ceiling (200).
+func TestQueueEntriesLimitClamped(t *testing.T) {
+	th := newTheatre(t)
+	a1, _ := th.album("Huge 1", 150)
+	a2, _ := th.album("Huge 2", 100)
+	q := th.create(QueueCreate{Source: playqueue.QueueSource{Container: a1}}).Queue
+	path := "/v1/queues/" + q.ID
+	th.queue("POST", path+"/entries", q.Revision, QueueAdd{Source: playqueue.QueueSource{Container: a2}}, &q)
+	if q.Total != 250 {
+		t.Fatalf("queue total = %d, want 250", q.Total)
+	}
+	var page QueueEntries
+	if w := th.queue("GET", path+"/entries?from=0&limit=999999", "", nil, &page); w.Code != 200 {
+		t.Fatalf("queue entries answered %d: %s", w.Code, w.Body)
+	}
+	if len(page.Items) != 200 {
+		t.Fatalf("limit=999999 returned %d entries, want clamped to 200", len(page.Items))
+	}
+}

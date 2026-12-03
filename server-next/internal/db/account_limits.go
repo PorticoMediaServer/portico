@@ -46,7 +46,46 @@ func accountOpen(ctx context.Context, q queryer, userID int64, atHome bool, now 
 	return nil
 }
 
-// AccountOpen is accountOpen for a request made with a key.
+// AccountOpen checks that the account is active and enabled and may be used now from where
+// the request came (ErrAccountUnavailable, ErrAwayFromHome, ErrOutsideHours, or nil).
 func (d *DB) AccountOpen(ctx context.Context, userID int64, atHome bool, now time.Time) error {
+	var usable bool
+	if err := d.read.QueryRowContext(ctx, `SELECT disabled_at IS NULL AND state = 'active' FROM users WHERE id = ?`, userID).Scan(&usable); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrAccountUnavailable
+		}
+		return err
+	}
+	if !usable {
+		return ErrAccountUnavailable
+	}
 	return accountOpen(ctx, d.read, userID, atHome, now)
+}
+
+// KeyStillActive re-verifies a key-backed caller live against SQLite: the key must not be
+// revoked or expired, its account must be active and enabled (and allowed tokens for non-API
+// keys), and its bound profile (when profileID > 0) must still exist. It returns the key's
+// current effective role ("owner", "admin", or "member") and whether the key is still valid.
+func (d *DB) KeyStillActive(ctx context.Context, keyID, userID, profileID int64, now time.Time) (role string, ok bool, err error) {
+	if keyID <= 0 || userID <= 0 {
+		return "", false, nil
+	}
+	err = d.read.QueryRowContext(ctx, `SELECT CASE WHEN p.is_primary = 1 THEN u.role ELSE 'member' END
+		FROM api_keys k
+		JOIN users u ON u.id = k.user_id
+		JOIN profiles p ON p.user_id = u.id AND (p.id = k.profile_id OR k.profile_id IS NULL AND p.is_primary = 1)
+		WHERE k.id = ? AND k.user_id = ?
+			AND k.revoked_at IS NULL
+			AND (k.expires_at IS NULL OR k.expires_at > ?)
+			AND u.state = 'active' AND u.disabled_at IS NULL
+			AND (k.kind = 'api_key' OR u.allow_tokens = 1)
+			AND (? = 0 OR p.id = ?)`,
+		keyID, userID, now.UnixMilli(), profileID, profileID).Scan(&role)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return role, true, nil
 }

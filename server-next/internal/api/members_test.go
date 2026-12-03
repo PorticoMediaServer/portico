@@ -422,3 +422,95 @@ func TestAResetCodeLastsFifteenMinutes(t *testing.T) {
 		}
 	}
 }
+
+// F-05: invalid or expired password reset codes must never invoke bcrypt hashing.
+func TestPasswordResetInvalidCodeSkipsBcrypt(t *testing.T) {
+	s := newTestServer(t)
+	owner := onMainProfile(t, s)
+	max := addMember(t, s, owner.AccessToken, "max", "member")
+	base := time.Now().UTC()
+	s.setClock(func() time.Time { return base })
+
+	var reset PasswordResetCode
+	if w := call(t, s, "POST", "/v1/admin/members/"+max.ID+"/password-reset", owner.AccessToken, PasswordResetCreate{}, &reset); w.Code != 200 {
+		t.Fatalf("issuing reset code answered %d: %s", w.Code, w.Body)
+	}
+
+	// Nil out the password hasher: any attempt to hash panics.
+	orig := s.passwords
+	s.passwords = nil
+	t.Cleanup(func() { s.passwords = orig })
+
+	// Unknown user and malformed username skip bcrypt.
+	for _, req := range []PasswordResetRequest{
+		{Username: "nobody", Code: "AAAA-BBBB-CCCC", NewPassword: "a valid new password"},
+		{Username: "x", Code: "AAAA-BBBB-CCCC", NewPassword: "a valid new password"},
+	} {
+		if code := status(t, s, "POST", "/v1/auth/password-reset/confirm", "", req); code != 401 {
+			t.Fatalf("invalid reset %+v answered %d, want 401", req, code)
+		}
+	}
+
+	// Five wrong codes against an active reset skip bcrypt AND still cancel the reset code.
+	for range 5 {
+		req := PasswordResetRequest{Username: "max", Code: "ZZZZ-ZZZZ-ZZZZ", NewPassword: "a valid new password"}
+		if code := status(t, s, "POST", "/v1/auth/password-reset/confirm", "", req); code != 401 {
+			t.Fatalf("wrong reset code answered %d, want 401", code)
+		}
+	}
+	// The real code was cancelled by the 5 wrong attempts, so even it now skips bcrypt and returns 401.
+	if code := status(t, s, "POST", "/v1/auth/password-reset/confirm", "", PasswordResetRequest{Username: "max", Code: reset.Code, NewPassword: "a valid new password"}); code != 401 {
+		t.Fatalf("cancelled reset code answered %d, want 401", code)
+	}
+
+	// Restore hasher and confirm a fresh valid code still works.
+	s.passwords = orig
+	if w := call(t, s, "POST", "/v1/admin/members/"+max.ID+"/password-reset", owner.AccessToken, PasswordResetCreate{}, &reset); w.Code != 200 {
+		t.Fatalf("issuing fresh reset code answered %d: %s", w.Code, w.Body)
+	}
+	if code := status(t, s, "POST", "/v1/auth/password-reset/confirm", "", PasswordResetRequest{Username: "max", Code: reset.Code, NewPassword: "a brand new password"}); code != 204 {
+		t.Fatalf("valid reset code answered %d, want 204", code)
+	}
+}
+
+// F-07: disabling or deleting a member removes their profiles from active Watch Together groups.
+func TestWatchTogetherLeavesOnMemberDisableAndDelete(t *testing.T) {
+	th := newTheatre(t)
+	host := th.owner.AccessToken
+	ada := addMember(t, th.s, host, "ada", "member")
+	ben := addMember(t, th.s, host, "ben", "member")
+	adaTok := signInAs(t, th.s, "ada", testPassword, 20).AccessToken
+	benTok := signInAs(t, th.s, "ben", testPassword, 21).AccessToken
+
+	code, made := th.room("POST", "/v1/groups", host, GroupCreate{Name: "Movie night", Control: "host"})
+	if code != 201 {
+		t.Fatalf("creating group answered %d", code)
+	}
+	if code, _ := th.room("POST", "/v1/groups/join", adaTok, GroupJoin{Code: made.Invitation.Code}); code != 200 {
+		t.Fatalf("ada joining answered %d", code)
+	}
+	if code, _ := th.room("POST", "/v1/groups/join", benTok, GroupJoin{Code: made.Invitation.Code}); code != 200 {
+		t.Fatalf("ben joining answered %d", code)
+	}
+	_, room := th.room("GET", "/v1/groups/"+made.ID, host, nil)
+	if len(room.Members) != 3 {
+		t.Fatalf("expected 3 members in group, got %d", len(room.Members))
+	}
+
+	disabled := true
+	if code := status(t, th.s, "PATCH", "/v1/admin/members/"+ada.ID, host, MemberEdit{Disabled: &disabled}); code != 200 {
+		t.Fatalf("disabling ada answered %d", code)
+	}
+	_, room = th.room("GET", "/v1/groups/"+made.ID, host, nil)
+	if len(room.Members) != 2 {
+		t.Fatalf("expected 2 members after disabling ada, got %d: %+v", len(room.Members), room.Members)
+	}
+
+	if code := status(t, th.s, "DELETE", "/v1/admin/members/"+ben.ID, host, nil); code != 204 {
+		t.Fatalf("deleting ben answered %d", code)
+	}
+	_, room = th.room("GET", "/v1/groups/"+made.ID, host, nil)
+	if len(room.Members) != 1 {
+		t.Fatalf("expected 1 member after deleting ben, got %d: %+v", len(room.Members), room.Members)
+	}
+}

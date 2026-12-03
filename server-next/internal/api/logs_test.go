@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net/http"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/serverlog"
 )
@@ -139,4 +142,124 @@ func TestMessagesAndSupportExport(t *testing.T) {
 	if !strings.Contains(files["settings.json"], `"general"`) || !strings.Contains(files["activity.jsonl"], "member.") {
 		t.Errorf("the export's settings and activity: %s / %s", files["settings.json"], files["activity.jsonl"])
 	}
+}
+
+func TestFollowLogRevocationDemotionScopeAndCap(t *testing.T) {
+	newLogServer := func(t *testing.T) (*Server, Session) {
+		t.Helper()
+		s := newTestServer(t)
+		l, err := serverlog.Open(filepath.Join(t.TempDir(), "logs"), io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { l.Close() })
+		s.UseLog(l)
+		s.log = slog.New(l.Handler())
+		return s, onMainProfile(t, s)
+	}
+
+	t.Run("session_revoked", func(t *testing.T) {
+		s, owner := newLogServer(t)
+		addMember(t, s, owner.AccessToken, "ada", "admin")
+		admin := signInAs(t, s, "ada", testPassword, 10)
+		sse := openSSE(t, s, "/v1/admin/logs/events", admin.AccessToken)
+		sse.waitLine(t, ": connected", 2*time.Second)
+
+		if w := call(t, s, "DELETE", "/v1/auth/session", admin.AccessToken, nil, nil); w.Code != 204 {
+			t.Fatalf("sign-out answered %d: %s", w.Code, w.Body)
+		}
+		sse.waitClosed(t, 2*time.Second)
+	})
+
+	t.Run("role_demoted", func(t *testing.T) {
+		s, owner := newLogServer(t)
+		ada := addMember(t, s, owner.AccessToken, "ada", "admin")
+		admin := signInAs(t, s, "ada", testPassword, 11)
+		sse := openSSE(t, s, "/v1/admin/logs/events", admin.AccessToken)
+		sse.waitLine(t, ": connected", 2*time.Second)
+
+		role := "member"
+		if code := status(t, s, "PATCH", "/v1/admin/members/"+ada.ID, owner.AccessToken, MemberEdit{Role: &role}); code != 200 {
+			t.Fatalf("demoting admin answered %d", code)
+		}
+		sse.waitClosed(t, 2*time.Second)
+	})
+
+	t.Run("library_scope_narrowed", func(t *testing.T) {
+		s, owner := newLogServer(t)
+		ada := addMember(t, s, owner.AccessToken, "ada", "admin")
+		admin := signInAs(t, s, "ada", testPassword, 12)
+		sse := openSSE(t, s, "/v1/admin/logs/events", admin.AccessToken)
+		sse.waitLine(t, ": connected", 2*time.Second)
+
+		no, none := false, []string{}
+		if code := status(t, s, "PATCH", "/v1/admin/members/"+ada.ID, owner.AccessToken, MemberEdit{AllLibraries: &no, Libraries: &none}); code != 200 {
+			t.Fatalf("narrowing admin libraries answered %d", code)
+		}
+		sse.waitClosed(t, 2*time.Second)
+	})
+
+	t.Run("api_key_revoked_and_expired", func(t *testing.T) {
+		origHB := eventsHeartbeat
+		eventsHeartbeat = 40 * time.Millisecond
+		t.Cleanup(func() { eventsHeartbeat = origHB })
+
+		s, owner := newLogServer(t)
+		base := time.Now().UTC()
+		var advance atomic.Int64
+		s.setClock(func() time.Time { return base.Add(time.Duration(advance.Load())) })
+
+		var key KeyCreated
+		if w := call(t, s, "POST", "/v1/admin/api-keys", owner.AccessToken, KeyCreate{Name: "Log Watcher", Scopes: []string{"admin"}}, &key); w.Code != 200 {
+			t.Fatalf("creating api key answered %d: %s", w.Code, w.Body)
+		}
+		sse := openSSE(t, s, "/v1/admin/logs/events", key.Secret)
+		sse.waitLine(t, ": connected", 2*time.Second)
+
+		if code := status(t, s, "DELETE", "/v1/admin/api-keys/"+key.Key.ID, owner.AccessToken, nil); code != 204 {
+			t.Fatalf("revoking api key answered %d", code)
+		}
+		sse.waitClosed(t, 2*time.Second)
+
+		exp := base.Add(5 * time.Minute)
+		var expiring KeyCreated
+		if w := call(t, s, "POST", "/v1/admin/api-keys", owner.AccessToken, KeyCreate{Name: "Expiring", Scopes: []string{"admin"}, ExpiresAt: &exp}, &expiring); w.Code != 200 {
+			t.Fatalf("creating expiring key answered %d: %s", w.Code, w.Body)
+		}
+		sseExp := openSSE(t, s, "/v1/admin/logs/events", expiring.Secret)
+		sseExp.waitLine(t, ": connected", 2*time.Second)
+		advance.Store(int64(10 * time.Minute))
+		sseExp.waitClosed(t, 2*time.Second)
+	})
+
+	t.Run("owner_only_away_and_concurrency_cap", func(t *testing.T) {
+		s, owner := newLogServer(t)
+		saveRemote(t, s, owner.AccessToken, func(v *RemoteAccessSettings) {
+			v.RemoteAccess = "on"
+			v.RemoteSecurity = "standard"
+		})
+		addMember(t, s, owner.AccessToken, "ada", "admin")
+		admin := signInAs(t, s, "ada", testPassword, 13)
+		awaySrv := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r.RemoteAddr = "203.0.113.9:44444"
+			s.ServeHTTP(w, r)
+		})
+		adminSSE := openSSE(t, awaySrv, "/v1/admin/logs/events", admin.AccessToken)
+		ownerSSE := openSSE(t, awaySrv, "/v1/admin/logs/events", owner.AccessToken)
+		adminSSE.waitLine(t, ": connected", 2*time.Second)
+		ownerSSE.waitLine(t, ": connected", 2*time.Second)
+
+		saveRemote(t, s, owner.AccessToken, func(v *RemoteAccessSettings) {
+			v.SignInFromOutside = "owner"
+		})
+		adminSSE.waitClosed(t, 2*time.Second)
+		ownerSSE.assertOpen(t, 150*time.Millisecond)
+
+		// Per-caller cap (logFeedsPerCaller == 2): a 3rd stream pushes out the 1st.
+		second := openSSE(t, s, "/v1/admin/logs/events", owner.AccessToken)
+		second.waitLine(t, ": connected", 2*time.Second)
+		third := openSSE(t, s, "/v1/admin/logs/events", owner.AccessToken)
+		third.waitLine(t, ": connected", 2*time.Second)
+		ownerSSE.waitClosed(t, 2*time.Second)
+	})
 }
