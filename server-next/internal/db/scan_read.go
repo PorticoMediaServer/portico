@@ -21,16 +21,17 @@ type StoredFile struct {
 // StoredFolder is what the last scan knew about a folder: its files by name and the folders
 // directly inside it. Known is false for a folder no scan has stored.
 type StoredFolder struct {
-	Known   bool
-	Files   map[string]StoredFile
-	Folders []string // paths relative to the library path
+	Known      bool
+	ModifiedNS int64
+	Files      map[string]StoredFile
+	Folders    []string // paths relative to the library path
 }
 
 // Folder reads what is stored about one folder, for a scan to compare with what is there now.
 func (d *DB) Folder(ctx context.Context, pathID int64, rel string) (StoredFolder, error) {
 	out := StoredFolder{Files: map[string]StoredFile{}}
 	var id int64
-	err := d.read.QueryRowContext(ctx, `SELECT id FROM directories WHERE library_path_id = ? AND rel_path = ?`, pathID, rel).Scan(&id)
+	err := d.read.QueryRowContext(ctx, `SELECT id, modified_ns FROM directories WHERE library_path_id = ? AND rel_path = ?`, pathID, rel).Scan(&id, &out.ModifiedNS)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, nil
 	}
@@ -110,6 +111,25 @@ func (d *DB) FilesUnder(ctx context.Context, pathID int64) (int, error) {
 	err := d.read.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT 1 FROM files f JOIN directories d ON d.id = f.directory_id
 		WHERE d.library_path_id = ? AND f.missing_since_at IS NULL LIMIT 1)`, pathID).Scan(&n)
 	return n, err
+}
+
+// UnavailablePathIDs returns the library_path ids of a library whose last scan left them
+// unavailable. Trash is never emptied for a library while any of its folders is unavailable.
+func (d *DB) UnavailablePathIDs(ctx context.Context, libraryID int64) ([]int64, error) {
+	rows, err := d.read.QueryContext(ctx, `SELECT id FROM library_paths WHERE library_id = ? AND state <> 'ok'`, libraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }
 
 // MarkFolderGone marks every file under a folder missing: a complete listing of the folder's

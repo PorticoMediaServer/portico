@@ -516,7 +516,7 @@ func (d *DB) ToRefresh(ctx context.Context, libraryID, before int64, after *Refr
 		return nil, err
 	}
 	defer tx.Rollback()
-	where, args := `library_id = ? AND match_state IN (1, 2) AND parent_id IS NULL AND refreshed_at <= ?`, []any{libraryID, before}
+	where, args := `library_id = ? AND match_state IN (1, 2) AND (parent_id IS NULL OR kind = 6) AND refreshed_at <= ?`, []any{libraryID, before}
 	if after != nil {
 		where += ` AND (refreshed_at, id) > (?, ?)`
 		args = append(args, after.RefreshedAt, after.ID)

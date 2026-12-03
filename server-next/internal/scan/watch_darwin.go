@@ -58,6 +58,18 @@ func (w *watcher) close() {
 	unix.Close(w.kq)
 }
 
+func (w *watcher) remove(library string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for fd, f := range w.folders {
+		if f.library == library {
+			unix.Close(fd)
+			delete(w.folders, fd)
+			delete(w.open, f.path)
+		}
+	}
+}
+
 // add watches one folder for a library. ok is false when the folder cannot be watched: most
 // often the limit on open files is reached, and the library is then scanned on its interval.
 // A folder that is gone is not a failure. fresh says the folder was not watched before.

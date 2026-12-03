@@ -28,7 +28,9 @@ const maxPicture = 20 << 20
 var pictureNames = map[string]db.ImageRole{
 	"poster": db.ImagePoster, "folder": db.ImagePoster, "cover": db.ImagePoster, "movie": db.ImagePoster, "show": db.ImagePoster,
 	"fanart": db.ImageBackdrop, "backdrop": db.ImageBackdrop, "background": db.ImageBackdrop, "art": db.ImageBackdrop,
-	"logo": db.ImageLogo, "clearlogo": db.ImageLogo, "banner": db.ImageBanner, "thumb": db.ImageThumb, "landscape": db.ImageThumb,
+	"logo": db.ImageLogo, "clearlogo": db.ImageLogo, "clearart": db.ImageLogo,
+	"banner": db.ImageBanner, "thumb": db.ImageThumb, "landscape": db.ImageThumb,
+	"disc": db.ImageCover, "discart": db.ImageCover,
 }
 
 // ownSidecar reports whether a sidecar file's name starts with a media file's name
@@ -112,27 +114,33 @@ func (r *run) pictureData(raw []byte, role db.ImageRole, source db.ImageSource) 
 // to itself, so the folder's own pictures ("poster.jpg") are its too. changedOnly leaves out
 // files that are as the last scan stored them.
 func (r *run) pictures(files []*found, mediaStem string, plain db.ImageRole, alone, changedOnly bool) []db.ImportImage {
-	var out []db.ImportImage
+	var out, secondary []db.ImportImage
 	for _, file := range files {
 		if file.role != db.FileArtwork || changedOnly && file.state == same {
 			continue
 		}
-		role, ok := db.ImageRole(0), false
+		role, ok, label := db.ImageRole(0), false, ""
 		if rest, own := ownSidecar(file.entry.Name, mediaStem); own && mediaStem != "" {
+			label = rest
 			if role, ok = pictureNames[rest]; rest == "" {
 				role, ok = plain, true
 			}
 		} else if alone {
-			role, ok = pictureNames[stem(file.entry.Name)]
+			label = stem(file.entry.Name)
+			role, ok = pictureNames[label]
 		}
 		if !ok {
 			continue
 		}
 		if image, ok := r.picture(file, role); ok {
-			out = append(out, image)
+			if label == "clearart" {
+				secondary = append(secondary, image)
+			} else {
+				out = append(out, image)
+			}
 		}
 	}
-	return out
+	return append(out, secondary...)
 }
 
 // showLocal is what a show's own folder holds for the show and its seasons.

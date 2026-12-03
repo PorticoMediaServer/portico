@@ -9,12 +9,13 @@ import (
 
 var episodeToken = regexp.MustCompile(`(?i)s[0-9]{1,4}e[0-9]{1,4}(?:(?:e|-e?)[0-9]{1,4})*|[0-9]{1,4}x[0-9]{1,4}(?:(?:x|-x?)[0-9]{1,4})*`)
 var episodeContinuation = regexp.MustCompile(`(?i)^[ ._-]*[ex]([0-9]{1,4})(?:$|[ ._-])`)
+var decimalSuffix = regexp.MustCompile(`(?i)^\.([0-9]{1,2})(?:v[0-9]{1,2})?(?:$|[ ._\[-])`)
 var digits = regexp.MustCompile(`[0-9]+`)
 var dateToken = regexp.MustCompile(`(?:^|[ ._-])((?:18|19|20)[0-9]{2})[ ._-]([0-9]{2})[ ._-]([0-9]{2})(?:$|[^0-9])`)
 var dayFirstDateToken = regexp.MustCompile(`(?:^|[ ._-])([0-9]{2})[ .-]([0-9]{2})[ .-]((?:18|19|20)[0-9]{2})(?:$|[^0-9])`)
 var episodeOnly = regexp.MustCompile(`(?i)^(?:e|episode[ ._-]*)([0-9]{1,4})(?:$|[ ._-])`)
 var leadingNumber = regexp.MustCompile(`^([0-9]{1,3})(?:$|[ ._-])`)
-var numberedTail = regexp.MustCompile(`(?i)^(.*?)[ ._]+-[ ._]+([0-9]{1,4})(?:v([0-9]{1,2}))?(?:$|[ ._\[-])`)
+var numberedTail = regexp.MustCompile(`(?i)^(.*?)[ ._]+-[ ._]+([0-9]{1,4})(?:\.([0-9]{1,2}))?(?:v([0-9]{1,2}))?(?:$|[ ._\[-])`)
 var packedNumber = regexp.MustCompile(`^(.*?)[ ._-]+([0-9]{3})(?:$|[ ._-])`)
 var group = regexp.MustCompile(`^\[[^\]]{1,128}\][ ._]*`)
 var frameWidths = map[int]bool{7680: true, 4096: true, 3840: true, 3440: true, 2560: true, 2048: true, 1920: true, 1440: true, 1280: true, 1080: true, 1024: true,
@@ -75,6 +76,7 @@ func parseNumbers(raw string) (int, []int, string) {
 	return season, values, ""
 }
 func readEpisode(r *Reading, name, p, kind string, folderSeason int, hasFolder bool) string {
+	hasGroup := group.MatchString(name)
 	s := group.ReplaceAllString(name, "")
 	// Technical labels are skipped individually so a resolution before S/E is
 	// harmless. Explicit marker boundaries prevent matches inside title words.
@@ -119,7 +121,20 @@ func readEpisode(r *Reading, name, p, kind string, folderSeason int, hasFolder b
 			remainder = remainder[continuation[3]:]
 		}
 		r.Seasons = append([]Evidence[int]{ev(season, FileName, p, .99)}, r.Seasons...)
+		if len(values) == 1 {
+			if dm := decimalSuffix.FindStringSubmatchIndex(remainder); dm != nil {
+				// Avoid misreading audio channel layouts such as "S01E12.5.1.AAC" as episode 12.5.
+				fracEnd := dm[3]
+				isChannelLayout := fracEnd+1 < len(remainder) && remainder[fracEnd] == '.' && remainder[fracEnd+1] >= '0' && remainder[fracEnd+1] <= '9'
+				if !isChannelLayout {
+					r.DecimalEpisodes = append(r.DecimalEpisodes, ev(strconv.Itoa(values[0])+"."+remainder[dm[2]:dm[3]], FileName, p, .99))
+					remainder = remainder[dm[1]:]
+					goto episodeRemainder
+				}
+			}
+		}
 		r.Episodes = append(r.Episodes, ev(values, FileName, p, .99))
+	episodeRemainder:
 		// What follows the numbers, up to the first release word, is the episode's own name:
 		// "Show - S01E05 - The Paradox WEBDL-1080p.mkv", as Sonarr names files.
 		if loc := technicalToken.FindStringIndex(remainder); loc != nil {
@@ -165,16 +180,24 @@ func readEpisode(r *Reading, name, p, kind string, folderSeason int, hasFolder b
 		if n >= 1800 && n <= 2099 || n == 480 || n == 576 || n == 720 || n == 1080 || n == 2160 || n == 4320 {
 			return s
 		}
-		if kind == "tv" && len(s[m[4]:m[5]]) == 3 && n >= 100 && folderSeason < 0 {
-			r.Seasons = append([]Evidence[int]{ev(n/100, FileName, p, .7)}, r.Seasons...)
-			r.Episodes = append(r.Episodes, ev([]int{n % 100}, FileName, p, .7))
-		} else if folderSeason >= 0 {
-			addBareEpisode(r, n, p, folderSeason, .8)
-		} else {
-			r.AbsoluteNumbers = append(r.AbsoluteNumbers, ev(n, FileName, p, .8))
-		}
 		if m[6] >= 0 {
-			r.Versions = append(r.Versions, ev("v"+s[m[6]:m[7]], FileName, p, .95))
+			// Decimal/recap episodes such as "Show - 12.5 [1080p].mkv" stay distinct from episode 12.
+			r.DecimalEpisodes = append(r.DecimalEpisodes, ev(s[m[4]:m[5]]+"."+s[m[6]:m[7]], FileName, p, .85))
+		} else {
+			// Clearly anime-formatted fansub filenames ("[SubGroup] Show - 104 [1080p]") use
+			// absolute numbering even when placed in a TV library, never Season 1 Episode 4.
+			animeFormatted := hasGroup || hashToken.MatchString(name) || m[8] >= 0
+			if kind == "tv" && !animeFormatted && len(s[m[4]:m[5]]) == 3 && n >= 100 && folderSeason < 0 {
+				r.Seasons = append([]Evidence[int]{ev(n/100, FileName, p, .7)}, r.Seasons...)
+				r.Episodes = append(r.Episodes, ev([]int{n % 100}, FileName, p, .7))
+			} else if folderSeason >= 0 {
+				addBareEpisode(r, n, p, folderSeason, .8)
+			} else {
+				r.AbsoluteNumbers = append(r.AbsoluteNumbers, ev(n, FileName, p, .8))
+			}
+		}
+		if m[8] >= 0 {
+			r.Versions = append(r.Versions, ev("v"+s[m[8]:m[9]], FileName, p, .95))
 		}
 		return s[m[2]:m[3]]
 	}
