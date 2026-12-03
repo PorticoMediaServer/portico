@@ -243,8 +243,37 @@ func (s *Service) Run(ctx context.Context) {
 // write turns emitted events into outbox rows, a batch at a time.
 func (s *Service) write(ctx context.Context) {
 	for {
+		var items []pending
+		select {
+		case <-ctx.Done():
+			return
+		case p := <-s.queue:
+			items = append(items, p)
+		}
+	more:
+		for len(items) < 200 {
+			select {
+			case p := <-s.queue:
+				items = append(items, p)
+			default:
+				break more
+			}
+		}
+		wanted, err := s.db.WantedWebhookEvents(ctx)
+		if err != nil {
+			if ctx.Err() == nil {
+				s.log.Error("webhook subscriptions could not be read", "error", err)
+			}
+			continue
+		}
+		if len(wanted) == 0 {
+			continue
+		}
 		var batch []db.WebhookMessage
-		add := func(p pending) {
+		for _, p := range items {
+			if !wanted[p.event] {
+				continue
+			}
 			data, err := p.facts(ctx)
 			if err == nil {
 				var m db.WebhookMessage
@@ -254,21 +283,6 @@ func (s *Service) write(ctx context.Context) {
 			}
 			if err != nil && ctx.Err() == nil {
 				s.log.Error("a webhook message could not be made", "event", p.event, "error", err)
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case p := <-s.queue:
-			add(p)
-		}
-	more:
-		for len(batch) < 200 {
-			select {
-			case p := <-s.queue:
-				add(p)
-			default:
-				break more
 			}
 		}
 		if len(batch) == 0 {
