@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject} from 'react';
 import {easings, motion, reducedMotion} from '@design';
 import type {OverlayChange, OverlayDismissReason} from './types';
 import {captureListFocusReturn, type ListFocusReturn} from '../layout/removal-focus-owner';
@@ -40,17 +40,46 @@ export function useFrameForm(): 'phone' | 'medium' | 'expanded' {
   return form;
 }
 
+const reducedMotionListeners = new Set<() => void>();
+let teardownReducedMotion: (() => void) | undefined;
+
+function readDocumentReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+    || document.documentElement?.dataset?.reduceMotion === 'true'
+    || document.body?.dataset?.reduceMotion === 'true';
+}
+
+function subscribeReducedMotion(listener: () => void): () => void {
+  reducedMotionListeners.add(listener);
+  if (reducedMotionListeners.size === 1 && typeof window !== 'undefined' && typeof document !== 'undefined') {
+    const notify = () => { for (const callback of [...reducedMotionListeners]) callback(); };
+    const media = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    media?.addEventListener('change', notify);
+    let observer: MutationObserver | undefined;
+    if (typeof MutationObserver !== 'undefined' && document.documentElement) {
+      observer = new MutationObserver(notify);
+      observer.observe(document.documentElement, {attributes: true, attributeFilter: ['data-reduce-motion']});
+      if (document.body) observer.observe(document.body, {attributes: true, attributeFilter: ['data-reduce-motion']});
+    }
+    teardownReducedMotion = () => {
+      observer?.disconnect();
+      media?.removeEventListener('change', notify);
+    };
+  }
+  return () => {
+    reducedMotionListeners.delete(listener);
+    if (reducedMotionListeners.size === 0) {
+      teardownReducedMotion?.();
+      teardownReducedMotion = undefined;
+    }
+  };
+}
+
 export function useReducedMotion(elementRef?: RefObject<HTMLElement | null>) {
-  const [reduced, setReduced] = useState(false);
-  useLayoutEffect(() => {
-    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setReduced(media.matches || !!(elementRef?.current ?? document.documentElement).closest('[data-reduce-motion="true"]') || document.documentElement.dataset.reduceMotion === 'true' || document.body.dataset.reduceMotion === 'true');
-    const observer = new MutationObserver(update);
-    observer.observe(document.documentElement, {attributes: true, subtree: true, attributeFilter: ['data-reduce-motion']});
-    media.addEventListener('change', update); update();
-    return () => { observer.disconnect(); media.removeEventListener('change', update); };
-  }, [elementRef]);
-  return reduced;
+  const globalReduced = useSyncExternalStore(subscribeReducedMotion, readDocumentReducedMotion, () => false);
+  const localReduced = typeof document !== 'undefined' && !!elementRef?.current?.closest?.('[data-reduce-motion="true"]');
+  return globalReduced || localReduced;
 }
 
 const stack: symbol[] = [];
@@ -169,28 +198,38 @@ export function useRetained<T>(value: T | null | undefined): T | undefined {
 
 /** Cancel and retarget from the painted value, including a reversal during entry. */
 export function useSurfaceMotion(open: boolean, kind: 'dialog' | 'menu' | 'panel' | 'fade' | 'toast' | 'banner', exitTransform?: RefObject<string | null>) {
-  const [element, setElement] = useState<HTMLElement | null>(null);
+  const elementRef = useRef<HTMLElement | null>(null);
   const animation = useRef<Animation | null>(null);
-  const motionElement = useRef<HTMLElement | null>(null); motionElement.current = element;
-  const prefersReduced = useReducedMotion(motionElement);
+  const prefersReduced = useReducedMotion(elementRef);
   const first = useRef(true);
   const previousElement = useRef<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    if (!element) return;
+  const cleanupRef = useRef<(() => void) | undefined>(undefined);
+  const lastRun = useRef<Readonly<{element: HTMLElement; open: boolean; kind: typeof kind; exitTransform: typeof exitTransform; prefersReduced: boolean}> | undefined>(undefined);
+  const latest = useRef({open, kind, exitTransform, prefersReduced});
+  latest.current = {open, kind, exitTransform, prefersReduced};
+
+  const run = useCallback((element: HTMLElement | null) => {
+    cleanupRef.current?.();
+    cleanupRef.current = undefined;
+    if (!element) { lastRun.current = undefined; return; }
+    const {open: entering, kind: surfaceKind, exitTransform: exitRef, prefersReduced: reducedPref} = latest.current;
+    const prev = lastRun.current;
+    if (prev && prev.element === element && prev.open === entering && prev.kind === surfaceKind && prev.exitTransform === exitRef && prev.prefersReduced === reducedPref) return;
+    lastRun.current = {element, open: entering, kind: surfaceKind, exitTransform: exitRef, prefersReduced: reducedPref};
     if (previousElement.current !== element) { first.current = true; previousElement.current = element; }
-    const reduced = prefersReduced || window.matchMedia('(prefers-reduced-motion: reduce)').matches || !!element.closest('[data-reduce-motion="true"]') || document.documentElement.dataset.reduceMotion === 'true';
-    const style = getComputedStyle(element), entering = open;
-    const initialTransform = kind === 'dialog' ? 'scale(.98)' : kind === 'menu' ? 'translateY(-4px) scale(.98)' : kind === 'panel' ? 'translateX(24px)' : kind === 'toast' ? 'translateY(24px)' : 'none';
+    const reduced = reducedPref || window.matchMedia('(prefers-reduced-motion: reduce)').matches || !!element.closest('[data-reduce-motion="true"]') || document.documentElement.dataset.reduceMotion === 'true';
+    const style = getComputedStyle(element);
+    const initialTransform = surfaceKind === 'dialog' ? 'scale(.98)' : surfaceKind === 'menu' ? 'translateY(-4px) scale(.98)' : surfaceKind === 'panel' ? 'translateX(24px)' : surfaceKind === 'toast' ? 'translateY(24px)' : 'none';
     // A menu enters from the side the content currently reports. Radix writes data-side when the
     // positioner resolves, so the first frame may still carry the requested side; the observation
     // below retargets the entrance if the resolved pose arrives different.
     const menuEntry = () => element.dataset.side === 'top' ? 'translateY(4px) scale(.98)' : 'translateY(-4px) scale(.98)';
-    const entryTransform = kind === 'menu' ? menuEntry() : initialTransform;
+    const entryTransform = surfaceKind === 'menu' ? menuEntry() : initialTransform;
     const from = {opacity: first.current && entering ? 0 : Number(style.opacity), transform: reduced ? 'none' : first.current && entering ? entryTransform : style.transform};
     animation.current?.cancel(); first.current = false;
     // Menus and side panels leave from their settled pose on opacity alone. A caller that
     // publishes its own exit target (toasts, banners) still wins; the rest keep their painted one.
-    const targetTransform = reduced || entering ? 'none' : exitTransform?.current ?? from.transform;
+    const targetTransform = reduced || entering ? 'none' : exitRef?.current ?? from.transform;
     const current = element.animate([from, {opacity: entering ? 1 : 0, transform: targetTransform}], {duration: reduced ? reducedMotion.durationMs : entering ? motion.standard : motion.quick, easing: reduced ? reducedMotion.easing : entering ? easings.out : easings.in, fill: 'both'});
     animation.current = current;
     // The entry pose is normalised to the two poses a menu can actually occupy: a missing
@@ -207,7 +246,7 @@ export function useSurfaceMotion(open: boolean, kind: 'dialog' | 'menu' | 'panel
     // Only a menu whose resolved pose arrives after its first frame is retargeted, and only when
     // the pose really changed; nothing here infers a side from the viewport, and focus and pointer
     // behaviour are untouched. The observation ends with the entry, the retarget or the cleanup.
-    if (kind === 'menu' && entering) {
+    if (surfaceKind === 'menu' && entering) {
       sideObserver = new MutationObserver(() => {
         if (animation.current !== current || pose() === entryPose) return;
         sideObserver?.disconnect();
@@ -226,8 +265,19 @@ export function useSurfaceMotion(open: boolean, kind: 'dialog' | 'menu' | 'panel
       });
       sideObserver.observe(element, {attributes: true, attributeFilter: ['data-side']});
     }
-    return () => {sideObserver?.disconnect(); /* The next run reads the painted value before cancelling. */};
-  }, [element, open, kind, exitTransform, prefersReduced]);
-  useEffect(() => () => animation.current?.cancel(), []);
+    cleanupRef.current = () => { sideObserver?.disconnect(); };
+  }, []);
+
+  const setElement = useCallback((node: HTMLElement | null) => {
+    elementRef.current = node;
+    run(node);
+  }, [run]);
+
+  useLayoutEffect(() => {
+    if (elementRef.current) run(elementRef.current);
+    return () => { cleanupRef.current?.(); cleanupRef.current = undefined; };
+  }, [run, open, kind, exitTransform, prefersReduced]);
+
+  useEffect(() => () => { cleanupRef.current?.(); animation.current?.cancel(); }, []);
   return setElement;
 }

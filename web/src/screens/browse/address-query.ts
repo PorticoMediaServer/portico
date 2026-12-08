@@ -31,11 +31,19 @@ export function addressedSearch(query: AddressedQuery, defaults: readonly Browse
     ...(sameSorts(query.sorts, defaults) ? {} : {sort: appliedSorts(query.sorts)})};
 }
 
-/** A library address without the toolbar's own state. Changing a filter or the order keeps the
- *  same screen, lease and controller; any other change to the address is another screen. */
+const tabOnlySearchKeys = new Set(['query', 'sort', 'view', 'pivot', 'tab', 'unmatched']);
+
+/** A library address scoped to its library identity and entity sub-route. Changing toolbar
+ *  filters/order or switching tabs within the same library keeps the same screen, lease,
+ *  header and warm controller cache; drilling into an entity sub-page or another library
+ *  starts a fresh opening. */
 export function libraryAddressKey(location: Readonly<{pathname: string; search: unknown}>): string {
   const search = location.search && typeof location.search === 'object' ? location.search as Record<string, unknown> : {};
-  const rest = Object.keys(search).filter(key => key !== 'query' && key !== 'sort' && search[key] !== undefined).sort().map(key => [key, search[key]]);
+  const hasEntity = search.entityId !== undefined || search.category !== undefined || search.q !== undefined || search.section !== undefined;
+  const rest = Object.keys(search)
+    .filter(key => search[key] !== undefined && (hasEntity ? key !== 'query' && key !== 'sort' : !tabOnlySearchKeys.has(key)))
+    .sort()
+    .map(key => [key, search[key]]);
   return JSON.stringify([location.pathname, rest]);
 }
 

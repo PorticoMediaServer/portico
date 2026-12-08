@@ -6,7 +6,7 @@ import {presentError} from '@core/presentation/errors.ts';
 import {homeEntryCapabilities} from '@core/home-selection.ts';
 import {Artwork} from '../kit/artwork';
 import {Button} from '../kit/controls';
-import {Banner, Dialog, Menu, ToastHost, type ToastData} from '../kit/overlays';
+import {Banner, Dialog, Menu, ToastHost, useRetained, type ToastData} from '../kit/overlays';
 import {BulkEditor, DeleteMediaDialog, MixedEditExplainer, PhoneActionBar, SelectionBar} from '../kit/selection';
 import {OwnerTag, ServerAudienceTag, ServerMark, type EditorAudience} from '../kit/shell';
 import type {ShellArtwork} from './artwork';
@@ -94,6 +94,17 @@ export function SelectionSurfaces({source}: {source: SelectionRendererSource}) {
   });
   const editorBusy = editor?.phase === 'loading' || editor?.phase === 'saving';
   const singleEditor = source.metadata && editor?.phase === 'ready' && editor.preview?.total === 1 && editor.preview.targets.length === 1 && snapshot.displayMembers.length === 1 && source.metadata.current(snapshot);
+  const mixedEditData = snapshot.mixedEdit ? {types: dialogSummary.types, reason: snapshot.editExplanation === 'no-bulk-fields' ? 'no-bulk-fields' as const : 'mixed-types' as const} : undefined;
+  const shownMixedEdit = useRetained(mixedEditData);
+  const bulkEditorData = !singleEditor && editor?.preview && editor.phase !== 'uncertain' && editor.phase !== 'error' && dialogSummary.types.length === 1
+    ? {editor, count: dialogSummary.count, kind: dialogSummary.types[0].kind, targets, result: editorResult, busy: editorBusy} : undefined;
+  const shownBulkEditor = useRetained(bulkEditorData);
+  const editorStatusData = !singleEditor && !bulkEditorData && editor ? {editor, result: editorResult, busy: editorBusy} : undefined;
+  const shownEditorStatus = useRetained(editorStatusData);
+  const deleteDialogData = deletion && deletion.phase !== 'uncertain' ? {deletion, count: dialogSummary.count, targets} : undefined;
+  const shownDeleteDialog = useRetained(deleteDialogData);
+  const uncertainDeleteData = deletion?.phase === 'uncertain' ? deletion : undefined;
+  const shownUncertainDelete = useRetained(uncertainDeleteData);
   return <>
     <ToastHost toast={toast} onDismiss={id => setToast(current => current?.id === id ? null : current)} />
     {snapshot.selection.active && <div className={styles.bar}><SelectionBar selection={{count: summary.count, kind: summary.types.length === 1 ? summary.types[0].kind : undefined}}
@@ -102,28 +113,30 @@ export function SelectionSurfaces({source}: {source: SelectionRendererSource}) {
       onExit={() => controller.clear()} /></div>}
     <Menu open={!!menu} onOpenChange={open => { if (!open) controller.closeMenu(); }} title={t('next.home.moreFor', {title: menu ? selectionMemberDisplay(menu.member).title : ''})}
       anchorRef={source.anchor} items={entries} width={300} />
-    {snapshot.mixedEdit && <MixedEditExplainer open onOpenChange={open => { if (!open) controller.closeEditor(); }} anchorRef={source.anchor}
-      types={dialogSummary.types} reason={snapshot.editExplanation === 'no-bulk-fields' ? 'no-bulk-fields' : 'mixed-types'} onKeepOnly={kind => { controller.keepOnly(kind); }} />}
-    {singleEditor ? <SingleMetadataEditor source={source} snapshot={snapshot}/> : editor?.preview && editor.phase !== 'uncertain' && editor.phase !== 'error' && dialogSummary.types.length === 1 ? <BulkEditor open onOpenChange={open => { if (!open && !editorBusy) controller.closeEditor(); }} returnFocusRef={source.anchor}
-      selection={{count: dialogSummary.count, kind: dialogSummary.types[0].kind}} schema={editor.preview.schema} singleItemFields={editor.preview.singleItemFields} values={editorValues(editor.preview)} draft={editorUiDraft(editor.draft)}
+    {shownMixedEdit && <MixedEditExplainer open={!!mixedEditData} onOpenChange={open => { if (!open) controller.closeEditor(); }} anchorRef={source.anchor}
+      types={shownMixedEdit.types} reason={shownMixedEdit.reason} onKeepOnly={kind => { controller.keepOnly(kind); }} />}
+    {singleEditor && <SingleMetadataEditor source={source} snapshot={snapshot}/>}
+    {shownBulkEditor && <BulkEditor open={!!bulkEditorData} onOpenChange={open => { if (!open && !shownBulkEditor.busy) controller.closeEditor(); }} returnFocusRef={source.anchor}
+      selection={{count: shownBulkEditor.count, kind: shownBulkEditor.kind}} schema={shownBulkEditor.editor.preview!.schema} singleItemFields={shownBulkEditor.editor.preview!.singleItemFields} values={editorValues(shownBulkEditor.editor.preview!)} draft={editorUiDraft(shownBulkEditor.editor.draft)}
       onDraftChange={draft => controller.setEditorDraft(editorCoreDraft(draft))}
       onSave={draft => run(source, async () => { controller.setEditorDraft(editorCoreDraft(draft)); await controller.saveEditor(); })}
       onRetry={(failedIds, draft) => run(source, () => controller.retryEditor(editorCoreDraft(draft), failedIds))}
-      targets={targets} result={editorResult ?? undefined} busy={editorBusy} error={editorErrorText(editor.error)}
-      ownerTag={<ServerAudienceTag audience={source.editorAudience} layout={width < 600 ? 'phone' : 'desktop'} />} /> : editor && <Dialog open
-        onOpenChange={open => { if (!open && !editorBusy) controller.closeEditor(); }} title={t('next.home.editSelection')} returnFocusRef={source.anchor} placement="right" width={600}
-        dismissOnOutsidePress={!editorBusy} dismissOnBack={!editorBusy}
-        footer={editor.error && <Button onClick={() => run(source, () => retryEditorRead(controller, editor.phase))}>{t('next.states.tryAgain')}</Button>}>
-        <p role={editor.error ? 'alert' : 'status'}>{editorErrorText(editor.error) ?? t('next.selection.checking')}</p>
-        {editorResult && <p role="status">{t('next.selection.bulkResult', {updated: editorResult.updated, failed: editorResult.failed})}</p>}
-      </Dialog>}
-    {deletion && deletion.phase !== 'uncertain' && <DeleteMediaDialog open onOpenChange={open => { if (!open && deletion.phase !== 'deleting') controller.closeDelete(); }} returnFocusRef={source.anchor}
-      owner={source.owner} selectionCount={dialogSummary.count} preview={deletion.preview} confirmation={deletion.confirmation}
-      onConfirmationChange={value => controller.setDeleteConfirmation(value)} removeFiles={deletion.removeFiles} onRemoveFilesChange={value => controller.setDeleteRemoveFiles(value)}
-      onDelete={() => run(source, () => controller.confirmDelete())} busy={deletion.phase === 'loading' || deletion.phase === 'deleting'} result={deletion.result ?? undefined}
-      error={errorText(deletion.error)} ownerTag={<OwnerTag />} artwork={Object.fromEntries(targets.map(target => [target.id, target.artwork]))} />}
-    {deletion?.phase === 'uncertain' && <Dialog open onOpenChange={open => { if (!open) controller.closeDelete(); }} title={t('next.selection.delete')} returnFocusRef={source.anchor}
-      footer={<Button variant="primary" onClick={() => run(source, () => controller.confirmDelete())}>{t('next.states.tryAgain')}</Button>}><p role="alert">{errorText(deletion.error)}</p></Dialog>}
+      targets={shownBulkEditor.targets} result={shownBulkEditor.result ?? undefined} busy={shownBulkEditor.busy} error={editorErrorText(shownBulkEditor.editor.error)}
+      ownerTag={<ServerAudienceTag audience={source.editorAudience} layout={width < 600 ? 'phone' : 'desktop'} />} />}
+    {shownEditorStatus && <Dialog open={!!editorStatusData}
+      onOpenChange={open => { if (!open && !shownEditorStatus.busy) controller.closeEditor(); }} title={t('next.home.editSelection')} returnFocusRef={source.anchor} placement="right" width={600}
+      dismissOnOutsidePress={!shownEditorStatus.busy} dismissOnBack={!shownEditorStatus.busy}
+      footer={shownEditorStatus.editor.error && <Button onClick={() => run(source, () => retryEditorRead(controller, shownEditorStatus.editor.phase))}>{t('next.states.tryAgain')}</Button>}>
+      <p role={shownEditorStatus.editor.error ? 'alert' : 'status'}>{editorErrorText(shownEditorStatus.editor.error) ?? t('next.selection.checking')}</p>
+      {shownEditorStatus.result && <p role="status">{t('next.selection.bulkResult', {updated: shownEditorStatus.result.updated, failed: shownEditorStatus.result.failed})}</p>}
+    </Dialog>}
+    {shownDeleteDialog && <DeleteMediaDialog open={!!deleteDialogData} onOpenChange={open => { if (!open && shownDeleteDialog.deletion.phase !== 'deleting') controller.closeDelete(); }} returnFocusRef={source.anchor}
+      owner={source.owner} selectionCount={shownDeleteDialog.count} preview={shownDeleteDialog.deletion.preview} confirmation={shownDeleteDialog.deletion.confirmation}
+      onConfirmationChange={value => controller.setDeleteConfirmation(value)} removeFiles={shownDeleteDialog.deletion.removeFiles} onRemoveFilesChange={value => controller.setDeleteRemoveFiles(value)}
+      onDelete={() => run(source, () => controller.confirmDelete())} busy={shownDeleteDialog.deletion.phase === 'loading' || shownDeleteDialog.deletion.phase === 'deleting'} result={shownDeleteDialog.deletion.result ?? undefined}
+      error={errorText(shownDeleteDialog.deletion.error)} ownerTag={<OwnerTag />} artwork={Object.fromEntries(shownDeleteDialog.targets.map(target => [target.id, target.artwork]))} />}
+    {shownUncertainDelete && <Dialog open={!!uncertainDeleteData} onOpenChange={open => { if (!open) controller.closeDelete(); }} title={t('next.selection.delete')} returnFocusRef={source.anchor}
+      footer={<Button variant="primary" onClick={() => run(source, () => controller.confirmDelete())}>{t('next.states.tryAgain')}</Button>}><p role="alert">{errorText(shownUncertainDelete.error)}</p></Dialog>}
     <SelectionPickerSurface source={source} snapshot={snapshot} />
     {snapshot.rating && <RatingSurface source={source} snapshot={snapshot} />}
     {!editor && !deletion && !snapshot.picker && !snapshot.rating && (snapshot.action.error || snapshot.action.phase === 'partial') && <Banner className={styles.status} icon="i-warn"

@@ -11,11 +11,15 @@ import type {ScreenContext} from './context';
 import {createDetailBindings} from './bindings';
 import {DetailScreen} from './Detail';
 import {createReadBindings, ReadItemEntry, type ReadItemEligibility} from '../read';
-import {resolveItemRead} from './read-resolution';
+import {isReadItemKind, resolveItemRead} from './read-resolution';
 import {DetailLoading} from './Loading';
 import {holderPage} from './model';
+import type {DetailProjection} from '@core/detail.ts';
+import {queryKeys} from '@core/query/keys.ts';
 import type {ContentView} from '@core/library-content.ts';
 import {redirectOnce, type RedirectMemory} from '../../shell/navigation';
+import {titleLibrary} from '../../shell/title-library';
+import {isReadingLibrary} from '../browse/reading-library';
 import {ScreenProblem} from './ScreenProblem';
 
 type DetailLease = {id: number; context: ScreenContext; itemId: string; live: boolean; binding: ReturnType<typeof createDetailBindings>};
@@ -61,11 +65,28 @@ function BoundItem({captured, itemId}: {captured: ProtectedLibraryScreen; itemId
   const context = useCommittedLibraryScreenContext(guarded, href, () => router.state.location.href === href);
   return context ? <ResolveItem captured={guarded} handoff={captured.context} context={context} itemId={itemId} redirect={redirect} artworkClaim={artworkClaim}/> : <DetailLoading/>;
 }
+function isKnownNonReading(context: ScreenContext, itemId: string): boolean {
+  const cached = context.queries.client.getQueryData<DetailProjection>(queryKeys.itemDetail(itemId, 'all'))
+    ?? context.queries.client.getQueryData<DetailProjection>(queryKeys.itemDetail(itemId, 'none'));
+  if (cached && cached.item.id === itemId && cached.scope.itemId === itemId) return !isReadItemKind(cached.item.kind);
+  const identity = context.identity;
+  if (identity && !identity.librariesUnavailable && identity.libraries.length > 0) {
+    if (!identity.libraries.some(library => isReadingLibrary(library.kind))) return true;
+    const claimed = titleLibrary.getSnapshot().title;
+    if (claimed?.itemId === itemId) {
+      const library = identity.libraries.find(entry => entry.id === claimed.libraryId);
+      if (library && !isReadingLibrary(library.kind)) return true;
+    }
+  }
+  return false;
+}
 function ResolveItem({captured, handoff, context, itemId, redirect, artworkClaim}: {captured: ProtectedLibraryScreen; handoff: ProtectedLibraryScreen['context']; context: ScreenContext; itemId: string; redirect: RedirectMemory; artworkClaim?: import('../../kit/cards/source-art-transition').SourceArtClaim}) {
+  const nonReading = isKnownNonReading(context, itemId);
   const [retry, setRetry] = useState(0);
   const active = useRef<ResolutionLease | undefined>(undefined);
   const [published, publish] = useState<Readonly<{lease: ResolutionLease; resolution: ReadResolution}>>();
   useLayoutEffect(() => {
+    if (nonReading) return;
     const held: ResolutionLease = {context, itemId, retry, live: true};
     const owns = () => held.live && active.current === held && context.isCurrent();
     active.current = held;
@@ -82,7 +103,8 @@ function ResolveItem({captured, handoff, context, itemId, redirect, artworkClaim
       held.live = false;if (active.current === held) active.current = undefined;
       request.abort();off();void reading.dispose().catch(() => {});
     };
-  }, [captured.context, context, itemId, retry]);
+  }, [nonReading, captured.context, context, itemId, retry]);
+  if (nonReading) return <OrdinaryItem context={context} itemId={itemId} redirect={redirect} artworkClaim={artworkClaim}/>;
   if (!published) return <DetailLoading/>;
   const held = published.lease;
   if (!held.live || active.current !== held || held.context !== context || held.itemId !== itemId || held.retry !== retry || !context.isCurrent()) return <DetailLoading/>;

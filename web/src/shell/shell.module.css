@@ -98,7 +98,7 @@
 .destinationMeasure { flex: none; }
 .more { border: 0; background: none; cursor: pointer; }
 .underlineAnchor { display: contents; }
-.navUnderline { display: none; }
+.navUnderline { position: absolute; height: 2px; border-radius: 2px; background: var(--color-accent); pointer-events: none; transform-origin: left center; }
 .libraryMenu [data-menu-item] { height: auto; min-height: 38px; padding-block: 9px; }
 .libraryMenu [data-menu-item] > span { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
 .destinations a:hover, .more:hover { color: color-mix(in srgb, var(--color-white) 90%, transparent); }

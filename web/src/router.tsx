@@ -84,7 +84,7 @@ export const routeTree = rootRoute.addChildren([...destinations, ...devRoutes]);
 // address that is not http or https as another site whenever a rewrite is set, and then draws
 // nothing; the rewrite only reads web.getportico.tv's /s/<server>/ links, which never reach it.
 const pageIsWeb = typeof location === 'undefined' || location.protocol === 'http:' || location.protocol === 'https:';
-export const router = createRouter({routeTree, rewrite: pageIsWeb ? serverScope.rewrite : undefined, defaultViewTransition: false, scrollRestorationBehavior: 'instant', disableGlobalCatchBoundary: true});
+export const router = createRouter({routeTree, rewrite: pageIsWeb ? serverScope.rewrite : undefined, defaultViewTransition: false, scrollRestoration: true, scrollRestorationBehavior: 'instant', disableGlobalCatchBoundary: true});
 declare module '@tanstack/react-router' { interface Register { router: typeof router } }
 
 // Settings' Done (shell/settings-return.ts) goes back to the last page outside Settings, under the same authority.

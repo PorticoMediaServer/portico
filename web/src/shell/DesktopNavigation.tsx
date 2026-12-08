@@ -6,6 +6,7 @@ import {Icon} from '../kit/Icon';
 import {Menu} from '../kit/overlays';
 import {desktopLibraryLimit} from './model';
 import {desktopLibraryCount, desktopLibraryItems, type DesktopLibraryItem} from './desktop-library-fit';
+import {DesktopNavigationUnderline} from './DesktopNavigationUnderline';
 import styles from './shell.module.css';
 
 const t = defaultI18n.t;
@@ -52,5 +53,6 @@ export function DesktopNavigation({libraries, liveAvailable, activeLibraryId, li
       <span className={styles.destinationMeasure}>{t('next.home.shell.more')}<Icon name="i-down" size={14} /></span>
       {items.map(item => <span className={styles.destinationMeasure} key={item.key}>{item.name}</span>)}
     </li>
+    <DesktopNavigationUnderline list={destinations} />
   </ul>;
 }
