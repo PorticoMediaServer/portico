@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -237,7 +238,7 @@ func TestDVRPadAfterYieldsCleanlyToNextRecording(t *testing.T) {
 	hasRecordingBytes := func() bool {
 		found := false
 		_ = filepath.WalkDir(folder, func(_ string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
+			if err != nil || d.IsDir() || !strings.HasSuffix(d.Name(), ".ts") {
 				return nil
 			}
 			if info, err := d.Info(); err == nil && info.Size() > 0 {
