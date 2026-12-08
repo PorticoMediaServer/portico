@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -182,7 +184,7 @@ func TestChunkedReplaceSourceGuideAndAtomicRollback(t *testing.T) {
 // P1 #7: A recording running inside its PadAfter tail yields cleanly as "recorded" (not partial/failed)
 // when another booking needs the single tuner.
 func TestDVRPadAfterYieldsCleanlyToNextRecording(t *testing.T) {
-	s, owner, _ := recordable(t)
+	s, owner, folder := recordable(t)
 	ctx := context.Background()
 	sources, _ := s.db.LiveSources(ctx)
 	srcID := sources[0].ID
@@ -230,15 +232,32 @@ func TestDVRPadAfterYieldsCleanlyToNextRecording(t *testing.T) {
 		t.Fatalf("book r2: %v", err)
 	}
 
-	// Start r1.
+	// Start r1 and wait until it has written media bytes on disk before yielding its PadAfter tail.
 	s.recorder.Tick(ctx)
+	hasRecordingBytes := func() bool {
+		found := false
+		_ = filepath.WalkDir(folder, func(_ string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			if info, err := d.Info(); err == nil && info.Size() > 0 {
+				found = true
+				return fs.SkipAll
+			}
+			return nil
+		})
+		return found
+	}
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		got, _ := s.db.Recording(ctx, r1.PublicID)
-		if got.State == db.RecordingRecording {
+		if got.State == db.RecordingRecording && hasRecordingBytes() {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+	if !hasRecordingBytes() {
+		t.Fatal("r1 never wrote any media bytes before PadAfter yield")
 	}
 	// Advance clock past r1's EndsAt into its PadAfter window, where r2 is now due.
 	clock.Set(now.Add(25 * time.Second))
