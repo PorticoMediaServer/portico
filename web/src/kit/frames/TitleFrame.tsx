@@ -136,7 +136,7 @@ export function TitleFrame({art, cover, back, topAction, kicker, title, logo, me
     <b>{primary!.remaining}</b>
     {primary!.startOver && <Button variant="text" size="xs" icon="i-restart" onClick={primary!.startOver.onPress}>{primary!.startOver.label}</Button>}
   </div>;
-  const words = loading ? <div className={styles.words} aria-hidden="true"><Skeleton line width="96%" /><Skeleton line width="70%" /></div>
+  const words = loading ? <div className={styles.words} aria-hidden="true"><Skeleton quiet line width="96%" /><Skeleton quiet line width="70%" /></div>
     : (tagline !== undefined || synopsis !== undefined || opening || credits?.length) ? <div className={styles.words}>
       {tagline !== undefined && <p className={styles.tagline}>{tagline}</p>}
       {synopsis !== undefined && <p className={styles.synopsis} data-read-more={readMore ? true : undefined} data-expanded={readMore?.expanded || undefined}>{inlineMarkup(synopsis).map((run, index) => run.kind === 'break' ? <br key={index} />
@@ -179,9 +179,9 @@ export function TitleFrame({art, cover, back, topAction, kicker, title, logo, me
           <div className={styles.copy}>
             <div className={styles.ident}>
               {kickerLine}
-              {loading && !title ? <Skeleton width="70%" height="var(--frame-hero-title-lockup)" />
+              {loading && !title ? <Skeleton quiet width="70%" height="var(--frame-hero-title-lockup)" />
                 : <HeroTitleLogo source={logo} title={title} align={phone ? 'center' : 'left'} className={styles.logoSlot} fallback={<h1 className={styles.lockup}>{title}</h1>} />}
-              <div className={styles.meta}>{loading ? <Skeleton line small width="40%" /> : metadata}</div>
+              <div className={styles.meta}>{loading ? <Skeleton quiet line small width="40%" /> : metadata}</div>
             </div>
             <div className={styles.body}>
               {row}
@@ -198,7 +198,7 @@ export function TitleFrame({art, cover, back, topAction, kicker, title, logo, me
         <div ref={tabsTop} className={styles.tabsTop} data-title-tabs-top="" />
         {tabs && <Tabs className={styles.tabs} listClassName={styles.inset} phone={phone} items={tabs.items} value={tabs.value} onValueChange={tabs.onValueChange} externalPanelId={panelId} />}
         <div className={styles.content}>
-          <div className={styles.panel} {...(tabs ? {id: panelId, role: 'tabpanel', 'aria-labelledby': `${panelId}-tab-${tabs.value}`, tabIndex: 0} : {})}>{loading ? <div className={styles.skeletonRow} aria-hidden="true">{Array.from({length: 7}, (_, index) => <Skeleton key={index} className={styles.skeletonCard} />)}</div> : children}</div>
+          <div className={styles.panel} {...(tabs ? {id: panelId, role: 'tabpanel', 'aria-labelledby': `${panelId}-tab-${tabs.value}`, tabIndex: 0} : {})}>{loading ? <div className={styles.skeletonRow} aria-hidden="true">{Array.from({length: 7}, (_, index) => <Skeleton quiet key={index} className={styles.skeletonCard} />)}</div> : children}</div>
           {aside && !loading && <aside className={styles.aside}>{aside}</aside>}
         </div>
       </div>

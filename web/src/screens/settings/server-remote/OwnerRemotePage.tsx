@@ -3,7 +3,7 @@ import {defaultI18n} from '@i18n';
 import {presentError} from '@core/presentation/errors.ts';
 import type {OwnerRemoteSettings} from '@core/server-admin/remote-settings.ts';
 import {Button, TextField, Switch} from '../../../kit/controls';
-import {Banner} from '../../../kit/overlays';
+import {Banner, useRetained} from '../../../kit/overlays';
 import {Dialog} from '../../../kit/overlays/Dialog';
 import {SettingsRow} from '../../../kit/shell/SettingsSurfaces';
 import styles from './server-remote.module.css';
@@ -20,6 +20,7 @@ export function OwnerRemotePage({source, groups, advanced, onConfirmed}: {source
  const outside = status?.outside, answers = outside?.addresses ?? [];
  const tone = answers.length ? answers.every(item => item.reachable) ? 'ok' : 'warn' : 'quiet';
  const certificate = status?.managedCertificate;
+ const shownConfirmation = useRetained(state.confirmation);
  return <div className={styles.page}>
   <section className={styles.reach} data-tone={tone} aria-label={t('next.remoteStatus.reachability')}>
    <div><strong className={styles.reachTitle} role="status">{t(state.checking ? 'settings.server.remote.checking' : !outside?.checkedAt ? 'next.remoteOwner.notChecked' : tone === 'ok' ? 'next.remoteOwner.reachable' : answers.length ? 'next.remoteOwner.unreachable' : 'next.remoteOwner.unknown')}</strong>
@@ -40,9 +41,9 @@ export function OwnerRemotePage({source, groups, advanced, onConfirmed}: {source
   {status?.warnings.map(warning => <Banner key={warning.code}>{warning.message}</Banner>)}
   {groups}{advanced}
   {state.error !== undefined && !state.confirmation && <Banner>{presentError(state.error, 'server-console', {operation: 'action'}).body}</Banner>}
-  {state.confirmation && <Dialog open footerDismisses title={t('next.remoteOwner.confirm')} onOpenChange={open => {if (!open && !state.busy) source.cancelConfirmation();}}
+  {shownConfirmation && <Dialog open={!!state.confirmation} footerDismisses title={t('next.remoteOwner.confirm')} onOpenChange={open => {if (!open && !state.busy) source.cancelConfirmation();}}
    footer={<><Button disabled={state.busy} onClick={source.cancelConfirmation}>{t('action.cancel')}</Button><Button variant="primary" loading={state.busy} onClick={() => {void source.confirm().then(saved => {if (saved) onConfirmed();});}}>{t('next.remoteOwner.saveAnyway')}</Button></>}>
-   <p>{state.confirmation.message}</p>
+   <p>{shownConfirmation.message}</p>
   </Dialog>}
  </div>;
 }
@@ -79,7 +80,7 @@ export function OwnerRefusedAddresses({source, onCertificate, onStandard}: {sour
    {item.fixes.includes('certificate') && <Button size="small" variant="glass" disabled={state.busy} onClick={onCertificate}>{t(`${K}.control.certificateAction.label`)}</Button>}
    {item.fixes.includes('standard') && <Button size="small" variant="glass" disabled={state.busy || !!state.confirmation} onClick={() => setStandard(true)}>{t(`${K}.control.standardAction.label`)}</Button>}
   </li>)}</ul>}
-  {standard && <Dialog open footerDismisses title={t(`${K}.control.standardAction.title`)} onOpenChange={setStandard} footer={<><Button onClick={() => setStandard(false)}>{t('action.cancel')}</Button><Button variant="primary" onClick={() => {setStandard(false);onStandard();}}>{t(`${K}.control.standardAction.label`)}</Button></>}><p>{t(`${K}.control.standardAction.confirm`)}</p></Dialog>}
+  <Dialog open={standard} footerDismisses title={t(`${K}.control.standardAction.title`)} onOpenChange={setStandard} footer={<><Button onClick={() => setStandard(false)}>{t('action.cancel')}</Button><Button variant="primary" onClick={() => {setStandard(false);onStandard();}}>{t(`${K}.control.standardAction.label`)}</Button></>}><p>{t(`${K}.control.standardAction.confirm`)}</p></Dialog>
  </>;
 }
 

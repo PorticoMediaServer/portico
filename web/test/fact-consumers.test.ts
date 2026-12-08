@@ -169,7 +169,7 @@ test('mounted Shell retains switch and PIN input through rename and retires the 
     '@tanstack/react-router': {useNavigate: () => navigate, useRouterState: ({select}: any) => select({location}), Link: 'Link'},
     '../kit/theme': {useSizeClass: () => 'expanded', useCoarsePointer: () => false, useWindowScrollAnchor() {}}, './viewport': {useShellScrolled: () => false}, './window-chrome': {usePageWindowChrome: () => ({})},
     '../kit/shell': {AccountMenu: 'AccountMenu', ProfileAvatar: 'ProfileAvatar', ProfileAvatarFace: 'ProfileAvatarFace'},
-    '../kit/selection': {PhoneSelectionProvider: ({children}: any) => children, usePhoneSelectionPresent: () => false}, '../kit/overlays': {Dialog: 'Dialog'}, '../kit/controls': {Button: 'Button', TextField: 'TextField'},
+    '../kit/selection': {PhoneSelectionProvider: ({children}: any) => children, usePhoneSelectionPresent: () => false}, '../kit/overlays': {Dialog: 'Dialog', usePresence: (open: boolean) => open, useRetained: <T,>(value: T) => value}, '../kit/controls': {Button: 'Button', TextField: 'TextField'},
     './SwitchProfileServerHost': {SwitchProfileServerHost: 'SwitchProfileServerHost', HostedServerOpening: 'HostedServerOpening'},
     './profile-pin-enter': await import('../src/shell/profile-pin-enter.ts'), '../kit/accounts/pin-feedback': {usePINLockSeconds: () => 0}});
   const draw = () => tree(h.render(() => module.Shell({identity: f.context.facts.identity, OwnerActivity: () => null, dockVisible: false, onSignOut() {}, onSwitchProfile: selectProfile})));

@@ -30,7 +30,7 @@ type Published = Readonly<{record: AppSessionRecord; servers: readonly Choice[];
 
 /** One actual menu opening. No identity is looked up again by a rendered id.
  * Refresh replaces the whole immutable projection; callbacks retain its entries. */
-export function SwitchProfileServerHost({opening, close, presentation}: {opening: SwitchProfileServerOpening; close: () => void; presentation?: Pick<ShellIdentity, 'serverName' | 'profiles'>}) {
+export function SwitchProfileServerHost({open = true, opening, close, presentation}: {open?: boolean; opening: SwitchProfileServerOpening; close: () => void; presentation?: Pick<ShellIdentity, 'serverName' | 'profiles'>}) {
   const [published, setPublished] = useState<Published>(), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
   const holder = useRef<Published | undefined>(undefined), alive = useRef(false), request = useRef<AbortController | undefined>(undefined), claimed = useRef(false);
   const offAccount = useRef<(() => void) | undefined>(undefined);
@@ -128,7 +128,7 @@ export function SwitchProfileServerHost({opening, close, presentation}: {opening
     const display = presentation?.profiles.find(row => row.id === profile.id);
     return Object.freeze({...profile, ...(display ? {name: display.name, initial: display.initial, art: display.art} : {}), current: profile.id === opening.profileId});
   }));
-  return <SwitchProfileServerDialog open onClose={dismiss} profilesLabel={t('web.account.profilesOnServer', {server: presentation?.serverName ?? opening.serverName})}
+  return <SwitchProfileServerDialog open={open} onClose={dismiss} profilesLabel={t('web.account.profilesOnServer', {server: presentation?.serverName ?? opening.serverName})}
     profiles={profiles} servers={published?.servers.map(displayServer)} localServers={published?.locals.map(displayServer)} busy={busy && claimed.current} refreshing={busy && !claimed.current}
     error={error ? <AuthError error={error} /> : undefined}
     onSelectProfile={profile => {

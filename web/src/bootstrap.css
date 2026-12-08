@@ -14,6 +14,8 @@ main[tabindex="-1"]:focus { outline: none; }
 ::view-transition-old(root) { animation: route-out var(--motion-quick) var(--ease-in) both; }
 ::view-transition-new(root) { animation: route-in var(--motion-standard) var(--ease-out) 60ms both; }
 ::view-transition-group(nav), ::view-transition-group(nav-tabs) { animation: none; }
+::view-transition-old(nav), ::view-transition-old(nav-tabs) { display: none; }
+::view-transition-new(nav), ::view-transition-new(nav-tabs) { animation: none; }
 @keyframes route-out { to { opacity: 0; } }
 @keyframes route-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes route-fade { from { opacity: 0; } }

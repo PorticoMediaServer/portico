@@ -4,7 +4,7 @@ import {
   type SourceArtClaim, type SourceArtRect,
 } from '../kit/cards/source-art-transition';
 
-export const TITLE_ART_WAIT_MS = 1200;
+export const TITLE_ART_WAIT_MS = 120;
 export type ArtworkLocation = Readonly<{key: string; href: string; pathname: string}>;
 export type ArtworkNavigation = Readonly<{from?: ArtworkLocation; to: ArtworkLocation}>;
 export type TitleArtworkIntent = Readonly<{

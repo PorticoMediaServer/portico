@@ -21,16 +21,37 @@ export type PaintAdmission = Readonly<{
   size: () => number;
 }>;
 
-type Entry = {order: number; seq: number; live: boolean; ready: boolean; paint?: () => void};
-type Group = {queue: Entry[]; flushing: boolean};
+/** Maximum time already-decoded successors wait behind a slow head-of-line entry. */
+export const ADMISSION_HOLD_MS = 80;
+
+type Entry = {order: number; seq: number; live: boolean; ready: boolean; bypassed: boolean; paint?: () => void};
+type Group = {queue: Entry[]; flushing: boolean; timer?: ReturnType<typeof setTimeout>};
 
 export function createPaintAdmission(): PaintAdmission {
   const scoped = new Map<unknown, Map<string, Group>>();
   let seq = 0, live = 0, disposed = false;
   const groupOf = (scope: unknown, name: string) => scoped.get(scope)?.get(name);
+  const clearTimer = (group: Group) => {
+    if (group.timer !== undefined) { clearTimeout(group.timer); group.timer = undefined; }
+  };
   const withdraw = (entry: Entry) => {
     if (!entry.live) return;
     entry.live = false; entry.paint = undefined; live = Math.max(0, live - 1);
+  };
+  const syncTimer = (scope: unknown, name: string, group: Group) => {
+    if (disposed || groupOf(scope, name) !== group) { clearTimer(group); return; }
+    const hasBlockedReady = group.queue.some(entry => entry.live && entry.ready && !!entry.paint);
+    if (!hasBlockedReady) { clearTimer(group); return; }
+    if (group.timer !== undefined) return;
+    const handle = setTimeout(() => {
+      if (group.timer !== handle) return;
+      group.timer = undefined;
+      if (disposed || groupOf(scope, name) !== group) return;
+      for (const entry of group.queue) if (entry.live && !entry.ready) entry.bypassed = true;
+      flush(scope, name);
+    }, ADMISSION_HOLD_MS);
+    (handle as {unref?: () => void}).unref?.();
+    group.timer = handle;
   };
   const flush = (scope: unknown, name: string) => {
     const group = groupOf(scope, name);
@@ -41,18 +62,26 @@ export function createPaintAdmission(): PaintAdmission {
       // a pending position, dispose the registry or decode the next slot.
       while (!disposed && groupOf(scope, name) === group) {
         group.queue = group.queue.filter(entry => entry.live);
-        const head = group.queue[0];
-        if (!head?.ready || !head.paint) break;
-        group.queue.shift();
-        const paint = head.paint; withdraw(head);
+        let nextIndex = -1;
+        for (let index = 0; index < group.queue.length; index++) {
+          const entry = group.queue[index]!;
+          if (entry.ready && entry.paint) { nextIndex = index; break; }
+          if (!entry.bypassed) break;
+        }
+        if (nextIndex < 0) break;
+        const [entry] = group.queue.splice(nextIndex, 1);
+        const paint = entry!.paint!; withdraw(entry!);
         try {paint();} catch { /* one failed paint never strands the ready frontier */ }
       }
     } finally {
       group.flushing = false;
       group.queue = group.queue.filter(entry => entry.live);
       if (!group.queue.length && groupOf(scope, name) === group) {
+        clearTimer(group);
         const names = scoped.get(scope)!;
         names.delete(name); if (!names.size) scoped.delete(scope);
+      } else {
+        syncTimer(scope, name, group);
       }
     }
   };
@@ -62,7 +91,7 @@ export function createPaintAdmission(): PaintAdmission {
       const scope = target.scope;
       const name = typeof target.group === 'string' && target.group !== '' ? target.group : undefined;
       const order = typeof target.order === 'number' && Number.isFinite(target.order) ? target.order : undefined;
-      const entry: Entry = {order: order ?? 0, seq: seq++, live: true, ready: false}; live++;
+      const entry: Entry = {order: order ?? 0, seq: seq++, live: true, ready: false, bypassed: false}; live++;
       if (scope === undefined || scope === null || name === undefined || order === undefined) return {
         ready(paint) {
           if (disposed || !entry.live || entry.ready) return;
@@ -89,6 +118,7 @@ export function createPaintAdmission(): PaintAdmission {
     dispose() {
       disposed = true;
       for (const names of scoped.values()) for (const group of names.values()) {
+        clearTimer(group);
         for (const entry of group.queue) withdraw(entry);
         group.queue = [];
       }

@@ -113,9 +113,6 @@ export function Artwork({source, alt, fit = 'cover', position, zoom = 1, saturat
     const current = () => owner.live && lease.live && currentMount.current === mount && mount.owner === owner
       && element.current === imageElement && imageElement.isConnected && imageElement.getAttribute('src') === image.src;
     const paint = createArtworkPaintLifetime(imageElement, current);
-    // Establish this committed node's real hidden CSS start before a fast decode
-    // resolves; admission can then start the native fade without a React commit.
-    void imageElement.ownerDocument.defaultView?.getComputedStyle(imageElement).opacity;
     const owner: DecodeOwner = {live: true, decoder: createArtworkDecodeLifetime<ArtworkImage>({
       isCurrent: decode => current() && decode.image === image && decode.element === imageElement,
       receive: (_decode, failed) => {

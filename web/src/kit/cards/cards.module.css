@@ -1,28 +1,30 @@
 .card { --cards-art-scale:1; --cards-width:var(--card-poster-width); --cards-tint:var(--color-ambient); position:relative; flex:none; width:var(--cards-width); min-width:0; text-align:left; border-radius:10px; container-type:inline-size; color:var(--color-text); line-height:normal; }
-.primary { appearance:none; display:block; position:relative; width:100%; padding:0; border:0; border-radius:inherit; background:none; color:inherit; font:inherit; text-align:inherit; cursor:pointer; }
+.primary { appearance:none; display:flow-root; position:relative; width:100%; padding:0; border:0; border-radius:inherit; background:none; color:inherit; font:inherit; text-align:inherit; cursor:pointer; }
 .poster > .primary, .square > .primary, .cover > .primary { height:100%; }
 .primary:focus-visible, .play:focus-visible, .more:focus-visible, .selection:focus-visible, .notInterested:focus-visible, .remind:focus-visible { outline:3px solid var(--color-focus); outline-offset:3px; }
 .primary:active, .primary:active + .artAligned { transform:scale(.97); }
 /* motion.html 3.2: keyboard focus lifts the art to 104.5%, which paints over the button's own
    outline at the top and sides. Cards whose art lifts draw the same ring on a layer above it. */
-.card:not(.circle) > .primary:has(> .artShadow):focus-visible { outline:none; }
-.card:not(.circle) > .primary:has(> .artShadow):focus-visible::before { content:''; position:absolute; z-index:5; inset:-7px; border:3px solid var(--color-focus); border-radius:17px; pointer-events:none; }
+.card:not(.circle) > .primary:has(.artShadow):focus-visible { outline:none; }
+.card:not(.circle) > .primary:has(.artShadow):focus-visible::before { content:''; position:absolute; z-index:5; inset:-7px; border:3px solid var(--color-focus); border-radius:17px; pointer-events:none; }
 .primary, .artAligned { transition:transform 160ms var(--ease-out); }
-.art { display:block; position:relative; width:100%; aspect-ratio:2/3; border-radius:10px; overflow:hidden; background:var(--color-raised); box-shadow:0 10px 26px rgba(0,0,0,.48); transform:scale(var(--cards-art-scale)); transition:transform 280ms cubic-bezier(.22,1,.36,1); }
+.artWrap { position:relative; display:block; width:100%; aspect-ratio:2/3; border-radius:10px; }
+.art { display:block; position:relative; width:100%; aspect-ratio:2/3; border-radius:10px; overflow:hidden; background:var(--color-raised); box-shadow:0 10px 26px rgba(0,0,0,.48); transform:scale(var(--cards-art-scale)); transition:transform 260ms var(--ease-out); }
+.artWrap > .art { width:100%; height:100%; aspect-ratio:auto; border-radius:inherit; }
 /* Art of another shape drawn whole in the slot sits over its own blurred wash (behind it, under the badges). */
 .artWash { position:absolute; inset:0; z-index:-1; }
 .artWash img { filter:blur(18px) saturate(1.2) brightness(.72); transform:scale(1.25); }
 .art::before { content:''; position:absolute; z-index:1; inset:0 0 auto; height:42%; background:linear-gradient(180deg,rgba(7,16,24,.62),transparent); opacity:0; transition:opacity 200ms var(--ease-out); pointer-events:none; }
-/* The hover shadow is painted once on its own layer and only its opacity fades,
-   so no box-shadow is interpolated. The layer matches the art box. */
-.artShadow { position:absolute; z-index:0; border-radius:10px; pointer-events:none; box-shadow:0 22px 44px rgba(0,0,0,.65); opacity:0; transform:scale(var(--cards-art-scale)); transition:transform 280ms cubic-bezier(.22,1,.36,1),opacity 280ms cubic-bezier(.22,1,.36,1); }
+/* The hover shadow and crisp rim are painted once on their own layer and only opacity fades,
+   so no box-shadow is interpolated. Positioned inside .artWrap so it matches .art with zero JS reflow. */
+.artShadow { position:absolute; inset:0; z-index:0; border-radius:inherit; pointer-events:none; box-shadow:0 22px 44px rgba(0,0,0,.65),0 0 0 1px rgba(237,245,250,.16); opacity:0; transform:scale(var(--cards-art-scale)); transition:transform 260ms var(--ease-out),opacity 260ms var(--ease-out); }
 .card:has(:focus-visible) .artShadow { opacity:1; }
 
-.card:has(:focus-visible) { --cards-art-scale:1.03; }
+.card:has(:focus-visible) { --cards-art-scale:1.045; }
 .card:has(:focus-visible) .art::before { opacity:1; }
 /* Touch devices do not hold a hover state: the same lift appears on real hover only. */
 @media (hover:hover) {
-  .card:hover { --cards-art-scale:1.03; }
+  .card:hover { --cards-art-scale:1.045; }
   .card:hover .artShadow { opacity:1; }
   .card:hover .art::before { opacity:1; }
 }
@@ -64,16 +66,17 @@
 .notInterestedWrap { position:relative; display:inline-flex; }
 .notInterestedPosition { position:absolute; right:46px; top:8px; z-index:4; opacity:0; }
 .notInterested:hover, .notInterested:focus-visible { background:rgba(237,245,250,.94); color:var(--color-ink); box-shadow:0 2px 10px rgba(7,16,24,.45),0 0 0 1px rgba(7,16,24,.12); }
-.tooltip { display:none; position:absolute; z-index:4; top:39px; right:-4px; padding:7px 11px; border-radius:8px; font-size:12.5px; font-weight:700; white-space:nowrap; background:var(--color-raised-bright); color:var(--color-text); box-shadow:0 10px 24px -6px rgba(0,0,0,.75),0 0 0 1px rgba(237,245,250,.12); }
+.tooltip { position:absolute; z-index:4; top:39px; right:-4px; padding:7px 11px; border-radius:8px; font-size:12.5px; font-weight:700; white-space:nowrap; background:var(--color-raised-bright); color:var(--color-text); box-shadow:0 10px 24px -6px rgba(0,0,0,.75),0 0 0 1px rgba(237,245,250,.12); pointer-events:none; opacity:0; visibility:hidden; transition:opacity 120ms var(--ease-out),visibility 0s linear 120ms; }
 .tooltip::before { content:''; position:absolute; top:-5px; right:15px; width:10px; height:10px; transform:rotate(45deg); background:var(--color-raised-bright); border-radius:2px; }
-.notInterestedWrap:hover .tooltip, .notInterestedWrap:focus-within .tooltip { display:block; }
+.notInterestedWrap:hover .tooltip, .notInterestedWrap:focus-within .tooltip { opacity:1; visibility:visible; transition-delay:0s; }
 .selection { --selection-circle-size:26px; position:absolute; z-index:4; top:10px; left:10px; display:inline-flex; appearance:none; padding:0; border:0; border-radius:50%; background:none; color:inherit; cursor:pointer; opacity:0; transition:opacity 200ms var(--ease-out); }
-.selectionHint { display:none; position:absolute; z-index:6; left:8px; top:46px; width:max-content; padding:8px 12px; border-radius:9px; font-size:12.5px; font-weight:700; line-height:1.35; white-space:nowrap; background:var(--color-raised-bright); color:var(--color-text); box-shadow:0 10px 24px -6px rgba(0,0,0,.75),0 0 0 1px rgba(237,245,250,.12); pointer-events:none; }
+.selectionHint { position:absolute; z-index:6; left:8px; top:46px; width:max-content; padding:8px 12px; border-radius:9px; font-size:12.5px; font-weight:700; line-height:1.35; white-space:nowrap; background:var(--color-raised-bright); color:var(--color-text); box-shadow:0 10px 24px -6px rgba(0,0,0,.75),0 0 0 1px rgba(237,245,250,.12); pointer-events:none; opacity:0; visibility:hidden; transition:opacity 120ms var(--ease-out),visibility 0s linear 120ms; }
 .selectionHint kbd { display:inline-grid; place-items:center; min-width:22px; height:20px; padding:0 6px; margin-right:6px; border-radius:5px; font:inherit; font-size:11.5px; font-weight:800; color:var(--color-text-secondary); box-shadow:inset 0 0 0 1px rgba(237,245,250,.3); }
-.selection:hover + .selectionHint, .selection:focus-visible + .selectionHint { display:block; }
+.selection:hover + .selectionHint, .selection:focus-visible + .selectionHint { opacity:1; visibility:visible; transition-delay:0s; }
 .holdFeedback { z-index:5; }
 .card[data-disabled] button { cursor:default; }
-.selecting .selection, .selected .selection, .selection:focus-within, .card:hover .selection, .card:focus-within .selection { opacity:1; }
+.card:hover .selection { opacity:1; transition-delay:360ms; }
+.selecting .selection, .selected .selection, .selection:focus-within, .card:focus-within .selection { opacity:1; transition-delay:0ms; }
 .card:hover .play, .card:focus-within .play { opacity:1; transform:none; }
 .card:hover .more, .card:focus-within .more, .card:hover .notInterestedPosition, .card:focus-within .notInterestedPosition { opacity:1; }
 .expanded .art { box-shadow:0 0 0 3px var(--color-accent-strong); }
@@ -89,9 +92,9 @@
 .holding { --cards-art-scale:1.07; }
 .holding .art { box-shadow:0 0 0 3px var(--color-text),0 24px 40px -12px rgba(0,0,0,.9); }
 .selected .title, .selected .wideTitle, .selected .episodeTitle, .next .title { color:var(--color-accent-strong); }
-.square .art, .circle .art { aspect-ratio:1; }
+.square .artWrap, .square .artAuxiliary, .square .art, .circle .artWrap, .circle .artAuxiliary, .circle .art { aspect-ratio:1; }
 .circle { --cards-width:172px; text-align:center; }
-.circle .art { border-radius:50%; }
+.circle .artWrap, .circle .artAuxiliary, .circle .art { border-radius:50%; }
 .circle .primary:focus-visible { outline:none; }
 .circle .primary:focus-visible .art { outline:3px solid var(--color-focus); outline-offset:3px; }
 .circle .title { font-size:15px; font-weight:700; }
@@ -101,12 +104,12 @@
 .context-search.poster { --cards-width:173.7142857px; }
 .context-search.square { --cards-width:150px; }
 .context-search.circle { --cards-width:124px; }
-.context-search.circle .art { width:112px; margin-inline:auto; }
+.context-search.circle .artWrap, .context-search.circle .artAuxiliary { width:112px; margin-inline:auto; }
 .context-search.circle .caption { margin-top:10px; }
 .context-search.circle .title { font-size:14px; font-weight:700; }
 .context-search.circle .subtitle { margin-top:3px; }
 .context-detail.circle { --cards-width:120px; }
-.context-detail.circle .art { width:96px; margin-inline:auto; }
+.context-detail.circle .artWrap, .context-detail.circle .artAuxiliary { width:96px; margin-inline:auto; }
 .context-detail.circle .title { font-size:14px; font-weight:700; }
 .context-detail.circle .caption { margin-top:10px; }
 .context-detail.circle .title { white-space:normal; line-height:normal; }
@@ -117,6 +120,7 @@
 .context-search.circle .play { right:10px; }
 .wide { --cards-width:var(--card-wide-width); }
 .square { --cards-width:var(--card-square-width); }
+.wide .artWrap, .wide .artAuxiliary { aspect-ratio:16/9; border-radius:11px; }
 .wide .art { aspect-ratio:16/9; border-radius:11px; }
 .wide .art::after { content:''; position:absolute; z-index:1; inset:0; border-radius:inherit; background:linear-gradient(180deg,rgba(7,16,24,0) 32%,rgba(7,16,24,.42) 58%,rgba(7,16,24,.82) 82%,rgba(7,16,24,.92) 100%); pointer-events:none; }
 .wideCopy { position:absolute; z-index:2; left:14px; right:14px; bottom:12px; }
@@ -135,10 +139,11 @@
 .wide .play { width:48px; height:48px; right:auto; left:50%; top:46%; bottom:auto; margin-top:-24px; margin-left:-24px; background:rgba(255,255,255,.2); color:#ffffff; -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px); box-shadow:0 10px 26px rgba(0,0,0,.55); transform:scale(.88); transition:opacity 200ms var(--ease-out), transform 220ms cubic-bezier(.22,1,.36,1), background 180ms var(--ease-out); }
 .wide .play:hover { background:rgba(255,255,255,.32); }
 .episode { --cards-width:316px; }
+.episode .artWrap, .episode .artAuxiliary { width:var(--episode-art-width, 100%); aspect-ratio:16/9; }
 .episode .art { aspect-ratio:16/9; }
 .episode.next .art { box-shadow:none; }
-.episode:has(:focus-visible) { --cards-art-scale:1.03; }
-@media (hover:hover) { .episode:hover { --cards-art-scale:1.03; } }
+.episode:has(:focus-visible) { --cards-art-scale:1.045; }
+@media (hover:hover) { .episode:hover { --cards-art-scale:1.045; } }
 .episodePicture { position:absolute; inset:0; }
 .backdropCrop { transform:scale(2.6); filter:saturate(.55) brightness(.42); }
 .length { position:absolute; z-index:2; right:12px; top:12px; padding:3px 8px; border-radius:6px; font-size:12px; font-weight:700; background:rgba(7,16,24,.65); }
@@ -158,7 +163,7 @@
 .episode .watched { left:12px; right:auto; top:12px; }
 .episode .play { width:48px; height:48px; left:50%; right:auto; top:50%; bottom:auto; margin-top:-24px; margin-left:-24px; }
 .episode .more { top:50px; }
-.cover.periodical .art { aspect-ratio:3/4; }
+.cover.periodical .artWrap, .cover.periodical .artAuxiliary, .cover.periodical .art { aspect-ratio:3/4; }
 .cover.periodical:has(.watched) .art img { filter:saturate(.6) brightness(.66); }
 .newspaper .art { background:#e9e4d8; }
 .newspaper .art img { filter:grayscale(1); }
@@ -423,9 +428,9 @@
   .cover.next:not(.selected) .title { color:var(--color-text); }
   .cover.next .subtitle { color:var(--color-accent-strong); font-weight:700; }
   .episode .selection { top:6px; left:6px; }
-  .episode { --cards-width:350px; }
+  .episode { --cards-width:350px; --episode-art-width:136px; }
   .episode .primary { display:grid; grid-template-columns:136px minmax(0,1fr); column-gap:14px; }
-  .episode .art { border-radius:8px; }
+  .episode .artWrap, .episode .artAuxiliary, .episode .art { border-radius:8px; }
   .episodeCopy { align-self:center; margin:0; }
   .episodeTitle { font-size:15px; white-space:normal; }
   .episodeMeta { flex-direction:column; gap:0; }
@@ -436,6 +441,7 @@
   .episode .more { top:0; right:0; }
   /* A sideways row of search results keeps the 16:9 card's own shape, the still over its words: as a list row its words had a
      column of about 110 px ("My Hero / Academia" over three lines). */
+  .context-search.episode { --episode-art-width:100%; }
   .context-search.episode .primary { display:block; }
   .context-search.episode .episodeCopy { margin-top:10px; }
   .context-search.episode .episodeMeta { flex-direction:row; gap:12px; }
@@ -514,7 +520,7 @@
   .poster .play, .square .play, .cover .play { display:none; }
 }
 @media (prefers-reduced-motion:reduce) {
-  .primary, .artAligned, .art, .artAuxiliary, .play, .more, .selection, .live, .videoGenre, .musicGenre, .series, .resume, .readResume, .collectionTile, .collectionBackdrop, .sessionActions { transition:opacity 160ms linear; }
+  .primary, .artAligned, .art, .artAuxiliary, .play, .more, .selection, .tooltip, .selectionHint, .live, .videoGenre, .musicGenre, .series, .resume, .readResume, .collectionTile, .collectionBackdrop, .sessionActions { transition:opacity 160ms linear; }
   .card:hover, .card:focus-within, .holding { --cards-art-scale:1; }
   .card:hover .art, .card:has(:focus-visible) .art, .holding .art,
   .live:hover, .live:has(:focus-visible), .videoGenre:hover, .videoGenre:has(:focus-visible), .musicGenre:hover, .musicGenre:has(:focus-visible),
@@ -529,8 +535,9 @@
 /* The real auxiliary buttons stay outside the primary navigation button. */
 .auxiliary, .cardAuxiliary { position:absolute; inset:0; pointer-events:none; }
 .auxiliary { z-index:3; }
+.artAligned { display:flow-root; }
 .auxiliary button, .notInterestedWrap { pointer-events:auto; }
-.artAuxiliary { position:absolute; pointer-events:none; transform:scale(var(--cards-art-scale)); transition:transform 260ms var(--ease-out); }
+.artAuxiliary { position:relative; display:block; width:100%; aspect-ratio:2/3; pointer-events:none; transform:scale(var(--cards-art-scale)); transition:transform 260ms var(--ease-out); }
 .selecting:hover, .selecting:focus-within { --cards-art-scale:1; }
 @media (prefers-reduced-motion:reduce) {
   .card:hover, .card:focus-within, .holding { --cards-art-scale:1; }
@@ -547,6 +554,8 @@
 :root[data-reduce-motion="true"] .play,
 :root[data-reduce-motion="true"] .more,
 :root[data-reduce-motion="true"] .selection,
+:root[data-reduce-motion="true"] .tooltip,
+:root[data-reduce-motion="true"] .selectionHint,
 :root[data-reduce-motion="true"] .live,
 :root[data-reduce-motion="true"] .videoGenre,
 :root[data-reduce-motion="true"] .musicGenre,

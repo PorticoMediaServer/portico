@@ -25,7 +25,7 @@ async function fixture(t:import('node:test').TestContext,role:'owner'|'admin'){
  const kit={SettingsTable:MountedTable,SettingsGroup:'SettingsGroup',SettingsPanel:'SettingsPanel',SettingsRows:'SettingsRows',SettingsPageFailure:'SettingsPageFailure',MemberResetCodeSheet:'MemberResetCodeSheet'};
  const app=await componentModule(new URL('../src/screens/settings/People.tsx',import.meta.url),{react,'@i18n':{defaultI18n:{t:(key:string)=>key}},
   '../../platform/freshness':{useFreshness:()=>({hub})},'./quiet-refresh':{SettingsOpenContext,mountQuietInput},
-  './people-refresh':{peopleQuietInputs},'../../kit/settings':kit,'../../kit/controls':{Button:'Button',RichSelect:'RichSelect'},'../../kit/overlays/Dialog':{Dialog:'Dialog'},
+  './people-refresh':{peopleQuietInputs},'../../kit/settings':kit,'../../kit/controls':{Button:'Button',RichSelect:'RichSelect'},'../../kit/overlays/Dialog':{Dialog:'Dialog'},'../../kit/overlays/shared':{usePhone:()=>false,useRetained:<T,>(value:T)=>{const ref=h.react.useRef<T|undefined>(undefined);if(value!==null&&value!==undefined)ref.current=value;return ref.current;}},
   '../../kit/shell/SettingsSurfaces':{SettingsRow:'Row'},'../../kit/accounts':{InvitationShortCodeDialog:'InvitationShortCodeDialog'},
   './people-table-row':{peopleTableRow:(value:any)=>({id:value.accountId,label:value.username,cells:{name:value.username}})},
   './member-reset-code-view':{useMemberResetCodeView:()=>undefined}});
@@ -55,7 +55,7 @@ test('Let back in asks once, then lets them back in and reads People again',asyn
  assert.deepEqual(f.letIn,['lee']);
  f.render();await turn();await tick();
  assert.ok(f.reads()>before,'People is read again');
- assert.equal(all(f.render(),'Dialog').some((node:any)=>node.props.title==='next.settings.letBackInTitle'),false,'the confirmation closes');
+ assert.equal(all(f.render(),'Dialog').some((node:any)=>node.props.open&&node.props.title==='next.settings.letBackInTitle'),false,'the confirmation closes');
 });
 
 test('an administrator does not see Let back in',async t=>{

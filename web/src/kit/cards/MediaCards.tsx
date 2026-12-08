@@ -18,25 +18,35 @@ export function PosterCard({titleLines, progressPlacement = 'edge', ...props}: M
   // Real art is never cut (owner): art of another shape than the slot (an audiobook's square cover in a mixed row) is drawn
   // whole and centred over its own blurred wash: the server's ambient for the item when the card has it, else the art itself.
   const whole = cover.aspect !== undefined && Math.abs(cover.aspect / posterShape - 1) > sameShape;
-  return <CardFrame {...props} artworkRef={artworkRef} playIconSize={20} className={cx(progressPlacement === 'inset' && styles.insetProgress, props.className)} kind="poster"><span ref={artworkRef} className={styles.art}><CardArtwork {...props} fit={whole ? 'contain' : 'cover'} onReady={cover.onReady} />{whole && <span className={styles.artWash} aria-hidden="true"><Artwork source={props.ambient ?? props.artwork} alt="" shimmer={false} /></span>}<CardBadges watched={props.watched} isNew={props.isNew} progress={props.model.progress} /></span><CardCaption model={props.model} extraCaption={props.extraCaption} textPresentation={props.textPresentation} titleLines={titleLines} /></CardFrame>;
+  return <CardFrame {...props} artworkRef={artworkRef} playIconSize={20} className={cx(progressPlacement === 'inset' && styles.insetProgress, props.className)} kind="poster"
+    art={<><CardArtwork {...props} fit={whole ? 'contain' : 'cover'} onReady={cover.onReady} />{whole && <span className={styles.artWash} aria-hidden="true"><Artwork source={props.ambient ?? props.artwork} alt="" shimmer={false} /></span>}<CardBadges watched={props.watched} isNew={props.isNew} progress={props.model.progress} /></>}>
+    <CardCaption model={props.model} extraCaption={props.extraCaption} textPresentation={props.textPresentation} titleLines={titleLines} />
+  </CardFrame>;
 }
 
 export function WideCard(props: MediaCardProps) {
   const artworkRef = useRef<HTMLSpanElement>(null);
-  return <CardFrame {...props} artworkRef={artworkRef} kind="wide"><span ref={artworkRef} className={styles.art}><CardArtwork {...props} /><span className={styles.wideCopy}><span className={styles.wideTitle}>{props.model.title}</span><span className={styles.wideMeta}><Facts parts={props.model.caption} className={styles.wideSubtitle} /><Facts parts={props.model.detail} className={styles.wideDetail} /></span></span><Progress value={props.model.progress} edge className={styles.wideProgress} /></span></CardFrame>;
+  return <CardFrame {...props} artworkRef={artworkRef} kind="wide"
+    art={<><CardArtwork {...props} /><span className={styles.wideCopy}><span className={styles.wideTitle}>{props.model.title}</span><span className={styles.wideMeta}><Facts parts={props.model.caption} className={styles.wideSubtitle} /><Facts parts={props.model.detail} className={styles.wideDetail} /></span></span><Progress value={props.model.progress} edge className={styles.wideProgress} /></>} />;
 }
 
 export function SquareCard({variant = 'music', progressPlacement = 'edge', ...props}: MediaCardProps & {variant?: 'music' | 'audiobook'; progressPlacement?: 'edge' | 'below' | 'inset'}) {
   const artworkRef = useRef<HTMLSpanElement>(null), cover = useCoverAspect(props.artwork, artworkRef);
   // A cover that is not square is drawn whole in its own shape, at the foot of the square slot (owner's rule: a cover is never cropped).
-  return <CardFrame {...props} artworkRef={artworkRef} watchedLabel={variant === 'audiobook' ? defaultI18n.t('next.cards.finished') : props.watchedLabel} className={cx(progressPlacement === 'below' && styles.belowProgress, progressPlacement === 'inset' && styles.insetProgress, props.className)} kind="square"><span ref={artworkRef} className={styles.art} style={wholeCoverBox(cover.aspect, '100%', {align: 'end'})}><CardArtwork {...props} onReady={cover.onReady} /><CardBadges watched={props.watched} completionLabel={variant === 'audiobook' ? defaultI18n.t('next.cards.finished') : undefined} isNew={props.isNew} progress={progressPlacement === 'below' ? undefined : props.model.progress} /></span>{progressPlacement === 'below' && <Progress value={props.model.progress} />}<CardCaption model={props.model} extraCaption={props.extraCaption} textPresentation={props.textPresentation} /></CardFrame>;
+  return <CardFrame {...props} artworkRef={artworkRef} artStyle={wholeCoverBox(cover.aspect, '100%', {align: 'end'})} watchedLabel={variant === 'audiobook' ? defaultI18n.t('next.cards.finished') : props.watchedLabel} className={cx(progressPlacement === 'below' && styles.belowProgress, progressPlacement === 'inset' && styles.insetProgress, props.className)} kind="square"
+    art={<><CardArtwork {...props} onReady={cover.onReady} /><CardBadges watched={props.watched} completionLabel={variant === 'audiobook' ? defaultI18n.t('next.cards.finished') : undefined} isNew={props.isNew} progress={progressPlacement === 'below' ? undefined : props.model.progress} /></>}>
+    {progressPlacement === 'below' && <Progress value={props.model.progress} />}<CardCaption model={props.model} extraCaption={props.extraCaption} textPresentation={props.textPresentation} />
+  </CardFrame>;
 }
 
 export type CircleCardProps = Omit<MediaCardProps, 'artwork' | 'fallback' | 'ambient' | 'palette' | 'position' | 'arrivalDurationMs'> & {covers: readonly ArtworkSource[]; initials?: string; variant?: 'artist' | 'person'; coverZoom?: number; coverTransformOrigin?: CSSProperties['transformOrigin']};
 export function CircleCard({covers, initials, variant = initials ? 'person' : 'artist', coverZoom, coverTransformOrigin, ...props}: CircleCardProps) {
   const initialsSize = props.context === 'search' ? 34 : props.context === 'detail' ? 30 : undefined;
   const artworkRef = useRef<HTMLSpanElement>(null);
-  return <CardFrame {...props} artworkRef={artworkRef} kind="circle"><span ref={artworkRef} className={styles.art}>{variant === 'person' ? <PersonCircle covers={covers} initials={initials ?? ''} alt="" initialsSize={initialsSize} visible={props.visible} /> : <CircleArt covers={covers} coverZoom={coverZoom} coverTransformOrigin={coverTransformOrigin} initials={initials} alt="" treatment={props.context === 'search' ? 'search' : 'artist'} initialsSize={initialsSize} visible={props.visible} />}</span><CardCaption model={props.model} extraCaption={props.extraCaption} textPresentation={props.textPresentation} /></CardFrame>;
+  return <CardFrame {...props} artworkRef={artworkRef} kind="circle"
+    art={variant === 'person' ? <PersonCircle covers={covers} initials={initials ?? ''} alt="" initialsSize={initialsSize} visible={props.visible} /> : <CircleArt covers={covers} coverZoom={coverZoom} coverTransformOrigin={coverTransformOrigin} initials={initials} alt="" treatment={props.context === 'search' ? 'search' : 'artist'} initialsSize={initialsSize} visible={props.visible} />}>
+    <CardCaption model={props.model} extraCaption={props.extraCaption} textPresentation={props.textPresentation} />
+  </CardFrame>;
 }
 
 export type EpisodeTileProps = MediaCardProps & Readonly<{
@@ -52,7 +62,8 @@ export type EpisodeTileProps = MediaCardProps & Readonly<{
 }>;
 export function EpisodeTile({artworkKind, length, status, airDate, cropOrigin, description, expanded, playing, playback, ...props}: EpisodeTileProps) {
   const artworkRef = useRef<HTMLSpanElement>(null);
-  return <CardFrame {...props} artworkRef={artworkRef} additionalDescription={[length, ...(status?.map(part => part.text) ?? []), airDate?.text, ...(playback?.map(part => part.text) ?? []), description]} className={cx(expanded && styles.expanded, playing && styles.episodePlaying, props.className)} kind="episode"><span ref={artworkRef} className={styles.art} data-part="art"><span className={cx(styles.episodePicture, artworkKind === 'backdrop' && styles.backdropCrop)} style={{transformOrigin: cropOrigin}}><CardArtwork {...props} /></span>{length && <span className={styles.length}>{length}</span>}<CardBadges watched={props.watched} progress={props.model.progress ?? (props.next ? 1 : undefined)} />{playing && <span className={styles.episodeMeter} aria-hidden="true"><span className={styles.episodeLevels}><i /><i /><i /></span></span>}</span>
+  return <CardFrame {...props} artworkRef={artworkRef} artPart="art" additionalDescription={[length, ...(status?.map(part => part.text) ?? []), airDate?.text, ...(playback?.map(part => part.text) ?? []), description]} className={cx(expanded && styles.expanded, playing && styles.episodePlaying, props.className)} kind="episode"
+    art={<><span className={cx(styles.episodePicture, artworkKind === 'backdrop' && styles.backdropCrop)} style={{transformOrigin: cropOrigin}}><CardArtwork {...props} /></span>{length && <span className={styles.length}>{length}</span>}<CardBadges watched={props.watched} progress={props.model.progress ?? (props.next ? 1 : undefined)} />{playing && <span className={styles.episodeMeter} aria-hidden="true"><span className={styles.episodeLevels}><i /><i /><i /></span></span>}</>}>
     {/* `data-part` names the tile's parts for layouts that place them (the title page's episode list). */}
     <span className={styles.episodeCopy} data-part="copy"><span className={styles.episodeTitle} data-part="title">{props.model.title}</span><span className={styles.episodeMeta}>{status && <Facts parts={status} className={styles.episodeStatus} />}<Facts parts={airDate ? [...props.model.caption, airDate] : props.model.caption} className={styles.episodeLabel} /></span>{playback && <Facts parts={playback} className={styles.episodePlayback} />}</span>{description && <span className={styles.description} data-part="description">{description}</span>}
   </CardFrame>;
@@ -67,8 +78,9 @@ export function CoverCard({kind = 'book', generated, titleLines, watchedLabel, .
   const book = kind === 'book' || kind === 'comic';
   // The cover is drawn whole in its own shape at the foot of its slot: 2:3 for a book, 3:4 for an issue.
   const artworkRef = useRef<HTMLSpanElement>(null), cover = useCoverAspect(props.artwork, artworkRef);
-  return <CardFrame {...props} watchedLabel={watchedLabel} artworkRef={artworkRef} playIconSize={20} kind="cover" playIcon="i-book" className={cx(book && !generated && styles.spine, !book && styles.periodical, kind === 'newspaper' && styles.newspaper, props.className)}>
-    <span ref={artworkRef} className={styles.art} style={wholeCoverBox(cover.aspect, '100%', {slot: book ? 2 / 3 : 3 / 4, align: 'end'})}><CardArtwork {...props} position={kind === 'newspaper' ? 'top' : props.position} onReady={cover.onReady} fallback={generated ? <GeneratedCover {...generated} selectionClearance={props.selection?.active || props.selection?.checked} /> : props.fallback} /><CardBadges watched={props.watched} watchedLabel={watchedLabel} isNew={props.isNew} progress={props.model.progress} /></span><CardCaption model={props.model} extraCaption={props.extraCaption} textPresentation={props.textPresentation} titleLines={titleLines} />
+  return <CardFrame {...props} watchedLabel={watchedLabel} artworkRef={artworkRef} artStyle={wholeCoverBox(cover.aspect, '100%', {slot: book ? 2 / 3 : 3 / 4, align: 'end'})} playIconSize={20} kind="cover" playIcon="i-book" className={cx(book && !generated && styles.spine, !book && styles.periodical, kind === 'newspaper' && styles.newspaper, props.className)}
+    art={<><CardArtwork {...props} position={kind === 'newspaper' ? 'top' : props.position} onReady={cover.onReady} fallback={generated ? <GeneratedCover {...generated} selectionClearance={props.selection?.active || props.selection?.checked} /> : props.fallback} /><CardBadges watched={props.watched} watchedLabel={watchedLabel} isNew={props.isNew} progress={props.model.progress} /></>}>
+    <CardCaption model={props.model} extraCaption={props.extraCaption} textPresentation={props.textPresentation} titleLines={titleLines} />
   </CardFrame>;
 }
 

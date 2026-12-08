@@ -77,12 +77,11 @@ test('Web PosterCard, CoverCard, and CardArtwork show shimmer (NOT fallback) whe
   }
 });
 
-test('Web artwork stylesheet uses GPU-composited transform shimmer, stops on admission, and honours reduced motion', () => {
+test('Web artwork stylesheet uses a calm still placeholder surface (zero shimmer), fades out on admission, and honours reduced motion', () => {
   const css = readFileSync(new URL('../../src/kit/artwork/artwork.module.css', import.meta.url), 'utf8');
   assert.match(css, /\.artworkShimmer\b[^}]*background:\s*var\(--color-raised\)/);
-  assert.match(css, /@keyframes\s+artwork-shimmer-sweep[\s\S]*translate3d\(/);
+  assert.doesNotMatch(css, /@keyframes\s+artwork-shimmer-sweep/);
   assert.match(css, /\.artwork:has\(>\s*\.image\[data-artwork-admitted\]\)\s*>\s*\.artworkShimmer\s*\{\s*opacity:\s*0;/);
-  assert.match(css, /\.artwork:has\(>\s*\.image\[data-artwork-admitted\]\)\s*>\s*\.artworkShimmer::after\s*\{\s*animation:\s*none;/);
-  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*\.artworkShimmer::after\s*\{[^}]*animation:\s*none/);
-  assert.match(css, /:global\(\[data-reduce-motion="true"\]\)\s*\.artworkShimmer::after\s*\{[^}]*animation:\s*none/);
+  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*\.artworkShimmer\s*\{[^}]*transition-duration:\s*var\(--motion-reduced\)/);
+  assert.match(css, /:global\(\[data-reduce-motion="true"\]\)\s*\.image,\s*:global\(\[data-reduce-motion="true"\]\)\s*\.artworkShimmer\s*\{[^}]*transition-duration:\s*var\(--motion-reduced\)/);
 });

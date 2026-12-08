@@ -9,7 +9,7 @@ import {personMemberResetCodeRow, settingsRowIndex, settingsSpec, type SettingsR
 import {managesTier, type AccessMember, type AccessTier, type MemberLimits} from '@core/server-administration.ts';
 import {MemberResetCodeSheet, SettingsAction, SettingsGroup, SettingsHours, SettingsSelectionList, SettingsStringList, SettingsPanel, SettingsRows, SettingsTable, type SettingPresentation, type SettingsTableHandle, type TableQuery} from '../../kit/settings';
 import {Button, RichSelect, Tabs} from '../../kit/controls';
-import {usePhone} from '../../kit/overlays/shared';
+import {usePhone, useRetained} from '../../kit/overlays/shared';
 import peopleStyles from './people-tabs.module.css';
 import {Dialog} from '../../kit/overlays/Dialog';
 import {SettingsRow as Row} from '../../kit/shell/SettingsSurfaces';
@@ -365,6 +365,13 @@ function PeopleWorkspace({bindings, initialStatus, rowActions, advancedRows}: {b
   const phone = usePhone();
   const [peopleTab, setPeopleTab] = useState<'accounts' | 'invitations'>('accounts');
   const [addOpen, setAddOpen] = useState(false), addOpener = useRef<HTMLElement | null>(null);
+  const activePersonPanel = personId ? {personId, title: person?.username ?? personRow?.username ?? t(section.title), person} : undefined;
+  const shownPersonPanel = useRetained(activePersonPanel);
+  const accessCommand = command?.action === 'access' ? command : undefined;
+  const shownAccessCommand = useRetained(accessCommand);
+  const confirmCommand = command && command.action !== 'access' ? command : undefined;
+  const shownConfirmCommand = useRetained(confirmCommand);
+  const shownLetBackIn = useRetained(letBackIn);
   if (!live || denied) return null;
   return <>
     {phone && <Tabs phone className={peopleStyles.phoneTabs} value={peopleTab} aria-label={t(section.title)}
@@ -397,18 +404,18 @@ function PeopleWorkspace({bindings, initialStatus, rowActions, advancedRows}: {b
     {bindings.invitations && <div className={peopleStyles.pane} data-hidden={phone && peopleTab !== 'invitations' || undefined}><PeopleInvitations invitations={bindings.invitations} serverName={bindings.serverName} signIn={bindings.signIn} libraries={bindings.libraries} authority={bindings.authority}
       version={invitationVersion} openInvite={bindings.invite ?? openInvite} openHome={bindings.openHome} reportError={bindings.reportError} /></div>}
     {advancedRows}
-    {personId && <SettingsPanel open onClose={() => {if (resetView && !resetView.leave()) return; admitPerson();}} title={person?.username ?? personRow?.username ?? t(section.title)} audience={t(bindings.actor.role === 'owner' ? 'next.shell.serverVisibility.ownerShared' : 'next.shell.serverVisibility.administrator')}
+    {shownPersonPanel && <SettingsPanel open={!!activePersonPanel} onClose={() => {if (resetView && !resetView.leave()) return; admitPerson();}} title={shownPersonPanel.title} audience={t(bindings.actor.role === 'owner' ? 'next.shell.serverVisibility.ownerShared' : 'next.shell.serverVisibility.administrator')}
       returnFocusRef={opener} selectedTab={tab} onTabChange={next => {if (next === tab) return; if (resetView && !resetView.leave()) return; setTab(next);}} saveState={saving ? 'saving' : saved ? 'saved' : undefined}
-      error={error ? peopleErrorText(error) : undefined} tabs={personPanel.tabs!.filter(tab => tab.id !== 'devices' || bindings.devices && devicesShown).map(tab => ({id: tab.id, title: t(tab.title), content: !person ? <p role="status">{t('next.settings.loading')}</p> : tab.id === 'devices' && bindings.devices ? <PeopleDevices key={person.accountId} accountId={person.accountId} api={bindings.devices} isCurrent={bindings.authority.isCurrent} canSignOut={canEdit} onError={failure} /> : <SettingsRows holder={tab} state={state} change={change} reset={() => {}} advancedOpen={advanced} onAdvancedChange={setAdvanced}
+      error={error ? peopleErrorText(error) : undefined} tabs={personPanel.tabs!.filter(tab => tab.id !== 'devices' || bindings.devices && devicesShown).map(tab => ({id: tab.id, title: t(tab.title), content: !shownPersonPanel.person ? <p role="status">{t('next.settings.loading')}</p> : tab.id === 'devices' && bindings.devices ? <PeopleDevices key={shownPersonPanel.person.accountId} accountId={shownPersonPanel.person.accountId} api={bindings.devices} isCurrent={bindings.authority.isCurrent} canSignOut={canEdit} onError={failure} /> : <SettingsRows holder={tab} state={state} change={change} reset={() => {}} advancedOpen={advanced} onAdvancedChange={setAdvanced}
         renderSpecial={special} />
       }))} />}
     {resetView?.sheet && <MemberResetCodeSheet {...resetView.sheet} />}
-    {command?.action === 'access' && <SettingsPanel open title={t(table.select!.bulk[0].label)}
+    {shownAccessCommand && <SettingsPanel open={!!accessCommand} title={t(table.select!.bulk[0].label)}
       audience={t(bindings.actor.role === 'owner' ? 'next.shell.serverVisibility.ownerShared' : 'next.shell.serverVisibility.administrator')}
       onClose={() => {if (!saving) {setCommand(undefined); setBulk(undefined);}}} returnFocusRef={confirmOpener}
       confirm={{label: t('next.settings.apply'), pending: saving,
         disabled: bulkLibraryChoice === 'some' && !bulkLibraryIds.length || bulkLibraryChoice === 'keep' && !Object.keys(bulk ?? {}).length, onConfirm: applyCommand}}>
-      <SettingsRows holder={section.panels!.bulkAccess} advancedOpen={false} onAdvancedChange={() => {}} reset={() => {}} state={row => ({present: ['bulk.libraries', ...(command.rows.every(person => person.accountLimits) ? ['bulk.awayAccess', 'bulk.maxRating'] : [])].includes(row.id) || row.id === 'bulk.maxStreams' && !!bindings.streamLimits, disabled: saving,
+      <SettingsRows holder={section.panels!.bulkAccess} advancedOpen={false} onAdvancedChange={() => {}} reset={() => {}} state={row => ({present: ['bulk.libraries', ...(shownAccessCommand.rows.every(person => person.accountLimits) ? ['bulk.awayAccess', 'bulk.maxRating'] : [])].includes(row.id) || row.id === 'bulk.maxStreams' && !!bindings.streamLimits, disabled: saving,
         value: row.id === 'bulk.libraries' ? bulkLibraryChoice : row.id === 'bulk.maxStreams' ? bindings.streamLimits?.readBulk(bulk) : row.id === 'bulk.awayAccess' ? bulk?.allowRemote === undefined ? 'keep' : bulk.allowRemote ? 'allowed' : 'home' : bulk?.maxContentRating === undefined ? 'keep' : bulk.maxContentRating || 'none',
         ...(row.id === 'bulk.libraries' ? {control: <div>
           <RichSelect aria-label={t(row.label)} value={bulkLibraryChoice} disabled={saving} options={row.control.options!.map(option => ({value: String(option.value), label: t(option.label), description: option.hint && t(option.hint)}))}
@@ -417,12 +424,12 @@ function PeopleWorkspace({bindings, initialStatus, rowActions, advancedRows}: {b
         </div>} : {})})}
         change={(row, value) => setBulk(before => {if (row.id === 'bulk.maxStreams') return bindings.streamLimits?.patchBulk(before, value) ?? before; const next = {...before}; if (row.id === 'bulk.awayAccess') {if (value === 'keep') delete next.allowRemote; else next.allowRemote = value === 'allowed';} else {if (value === 'keep') delete next.maxContentRating; else next.maxContentRating = value === 'none' ? '' : String(value);} return next;})} renderSpecial={() => null} />
     </SettingsPanel>}
-    {command && command.action !== 'access' && <Dialog footerDismisses open title={t('next.settings.confirmPeople', {count: command.rows.length})} onOpenChange={open => {if (!open && !saving) {setCommand(undefined); setBulk(undefined);}}}
-      returnFocusRef={confirmOpener} footer={<><Button disabled={saving} onClick={() => {setCommand(undefined); setBulk(undefined);}}>{t('next.settings.cancel')}</Button><Button variant="primary" loading={saving} onClick={applyCommand}>{t(command.action === 'enable' ? 'next.settings.turnOn' : 'next.settings.apply')}</Button></>}>
-      <p>{t(command.action === 'remove' ? table.select!.bulk[2].confirm! : command.action === 'enable' ? 'next.settings.letBackInBody' : table.select!.bulk[1].confirm!)}</p>
+    {shownConfirmCommand && <Dialog footerDismisses open={!!confirmCommand} title={t('next.settings.confirmPeople', {count: shownConfirmCommand.rows.length})} onOpenChange={open => {if (!open && !saving) {setCommand(undefined); setBulk(undefined);}}}
+      returnFocusRef={confirmOpener} footer={<><Button disabled={saving} onClick={() => {setCommand(undefined); setBulk(undefined);}}>{t('next.settings.cancel')}</Button><Button variant="primary" loading={saving} onClick={applyCommand}>{t(shownConfirmCommand.action === 'enable' ? 'next.settings.turnOn' : 'next.settings.apply')}</Button></>}>
+      <p>{t(shownConfirmCommand.action === 'remove' ? table.select!.bulk[2].confirm! : shownConfirmCommand.action === 'enable' ? 'next.settings.letBackInBody' : table.select!.bulk[1].confirm!)}</p>
     </Dialog>}
-    {letBackIn && <Dialog footerDismisses open title={t('next.settings.letBackInTitle', {name: letBackIn.username})} onOpenChange={open => {if (!open && !saving) setLetBackIn(undefined);}} returnFocusRef={letBackInOpener}
-      footer={<><Button disabled={saving} onClick={() => setLetBackIn(undefined)}>{t('next.settings.cancel')}</Button><Button variant="primary" loading={saving} onClick={() => {const person = letBackIn; void run(async () => {await client.letBackIn(person); setLetBackIn(undefined);});}}>{t('next.settings.letBackIn')}</Button></>}>
+    {shownLetBackIn && <Dialog footerDismisses open={!!letBackIn} title={t('next.settings.letBackInTitle', {name: shownLetBackIn.username})} onOpenChange={open => {if (!open && !saving) setLetBackIn(undefined);}} returnFocusRef={letBackInOpener}
+      footer={<><Button disabled={saving} onClick={() => setLetBackIn(undefined)}>{t('next.settings.cancel')}</Button><Button variant="primary" loading={saving} onClick={() => {const person = shownLetBackIn; void run(async () => {await client.letBackIn(person); setLetBackIn(undefined);});}}>{t('next.settings.letBackIn')}</Button></>}>
       <p>{t('next.settings.letBackInBody')}</p>
     </Dialog>}
     {bindings.addAccount && <AddAccountDialog open={addOpen} onOpenChange={setAddOpen} libraries={bindings.libraries} returnFocusRef={addOpener}

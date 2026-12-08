@@ -121,12 +121,12 @@ function useReadingLifetime(context: ScreenContext, routeKey: string, routeCurre
 function ReadingLibrary({captured, library, search, onMarked}: {captured: ProtectedLibraryScreen; library: Library; search: LibraryScreenSearch; onMarked: () => void}) {
   const href = useLocation({select: libraryAddressKey});
   const context = useCommittedLibraryScreenContext(captured, href, () => libraryAddressKey(router.state.location) === href);
-  return context ? <CommittedReadingLibrary captured={captured} library={library} search={search} onMarked={onMarked} context={context} href={href}/> : <Skeleton height={320}/>;
+  return context ? <CommittedReadingLibrary captured={captured} library={library} search={search} onMarked={onMarked} context={context} href={href}/> : <Skeleton quiet height={320}/>;
 }
 function CommittedReadingLibrary({captured, library, search, onMarked, context, href}: {captured: ProtectedLibraryScreen; library: Library; search: LibraryScreenSearch; onMarked: () => void; context: ScreenContext; href: string}) {
   const published = useReadingLifetime(context, href, () => libraryAddressKey(router.state.location) === href);
   return published ? <LiveReadingLibrary key={published.id} captured={captured} library={library} search={search} onMarked={onMarked} context={context} life={published.life}/>
-    : <Skeleton height={320}/>;
+    : <Skeleton quiet height={320}/>;
 }
 /** The live reading body: every hook below runs only with a committed, non-optional lifetime,
  *  so no hook order changes when one is published or replaced. */
@@ -193,7 +193,7 @@ function LiveReadingLibrary({captured, library, search, onMarked, context, life}
       navigate({view: tab.id === 'discover' ? 'discover' : 'browse', ...(tab.pivot ? {pivot: tab.pivot} : {})});}}
     onLibraries={() => {if (context.isCurrent()) void router.navigate({to: '/libraries'}).catch(context.effects.reportError);}}/>;
   if (periodicalPivot) {
-    if (!capabilities) return <>{header}{snapshot?.phase === 'error' ? <StateView title={t('next.states.pageFailed')} body={t('next.states.pageFailedBody')} primary={{id: 'retry', label: t('next.states.tryAgain'), onPress: retryCapabilities}}/> : <Skeleton height={320}/>}</>;
+    if (!capabilities) return <>{header}{snapshot?.phase === 'error' ? <StateView title={t('next.states.pageFailed')} body={t('next.states.pageFailedBody')} primary={{id: 'retry', label: t('next.states.tryAgain'), onPress: retryCapabilities}}/> : <Skeleton quiet height={320}/>}</>;
     if (selected.shows !== 'periodicals' || selected.id !== periodicalPivot || search.query || search.sort?.length || search.q) return <>{header}<StateView title={t('title.nothingHere')}/></>;
     return <>{header}<ReadPeriodicalEntry captured={captured} libraryId={library.id} kind={selected.publicationType} seriesId={search.entityId}/></>;
   }
@@ -315,7 +315,7 @@ function BoundLibrary(props: BoundLibraryProps) {
 
   const href = useLocation({select: libraryAddressKey});
   const context = useCommittedLibraryScreenContext(props.captured, href, () => libraryAddressKey(router.state.location) === href);
-  return context ? <ContextLibrary {...props} context={context} presentation={{choice, setChoice, size, setSize}}/> : <Skeleton height={320}/>;
+  return context ? <ContextLibrary {...props} context={context} presentation={{choice, setChoice, size, setSize}}/> : <Skeleton quiet height={320}/>;
 }
 function ContextLibrary(props: BoundLibraryProps & {context: ScreenContext; presentation: BoundPresentation}) {
   const frame = useBoundLibraryFrame(props, props.context, props.presentation), {context, agentKey, setAgentFact} = frame, {library} = props;
@@ -342,7 +342,7 @@ function ContextLibrary(props: BoundLibraryProps & {context: ScreenContext; pres
     }, withhold).catch(withhold);
     return () => {live = false;};
   }, [resources, library.id, library.kind, agentKey, context]);
-  return resources ? <CommittedLibrary key={resources.id} {...props} frame={frame} resources={resources} href={href}/> : <Skeleton height={320}/>;
+  return resources ? <CommittedLibrary key={resources.id} {...props} frame={frame} resources={resources} href={href}/> : <Skeleton quiet height={320}/>;
 }
 function CommittedLibrary({captured, library, search, readingMarkAll, frame, resources, href}: BoundLibraryProps & {frame: ReturnType<typeof useBoundLibraryFrame>; resources: BrowseLease; href: string}) {
   const {context, appearance, width, choice, setChoice, size, setSize, onlineAttention, tabs, requested, view, musicMixes, musicSummary, audiobookSummary, browse} = frame;
@@ -606,7 +606,7 @@ function LibraryRouteScreen() {
   const destination = useMusicLibrarySummary(captured, libraryId, search.section === 'mixes');
   const routeLibrary = useRouteLibrary(captured?.context, libraryId);
   const library = search.section === 'mixes' ? destination.library && {...destination.library, ...(routeLibrary ? {name: routeLibrary.name, kind: routeLibrary.kind} : {})} : routeLibrary;
-  if (captured && search.section === 'mixes' && destination.phase === 'loading') return <Skeleton height={320}/>;
+  if (captured && search.section === 'mixes' && destination.phase === 'loading') return <Skeleton quiet height={320}/>;
   if (captured && search.section === 'mixes' && destination.phase === 'error') return <StateView title={t('next.states.pageFailed')} body={t('next.states.pageFailedBody')}
     primary={{id: 'retry', label: t('next.states.tryAgain'), onPress: destination.retry}}/>;
   return !captured?.context.isCurrent() ? null : library ? isReadingLibrary(library.kind) ? <ReadingLibrary key={`${libraryId}:${readingGeneration}`} captured={captured} library={library} search={search} onMarked={() => setReadingGeneration(value => value + 1)}/>

@@ -10,6 +10,7 @@ import type {FactPart} from '@core/presentation/kit-model/index.ts';
 import {Icon} from '../../kit/Icon';
 import {SettingsListFrame, SettingsPageFrame} from '../../kit/frames';
 import {Button} from '../../kit/controls';
+import {Skeleton} from '../../kit/states';
 import {Dialog, useRetained} from '../../kit/overlays';
 import {settingsChangeConfirmation} from '@core/presentation/settings-change-confirm.ts';
 import {Tabs} from '../../kit/controls/Choices';
@@ -167,6 +168,8 @@ export function SettingsScreen({bindings, route, navigate, openDetail = false, p
   const done = {label: t('next.settings.done'), onPress: () => {void router.navigate({href: settingsReturnHref()});}};
   const server = selected.scope === 'server' && bindings.role !== 'member' ? bindings.role === 'owner' ? <ServerHeader serverName={bindings.serverName} viewerRole="owner" audience={audience} health={bindings.serverHealth?.()} facts={bindings.serverFacts()} /> : <ServerHeader serverName={bindings.serverName} viewerRole="administrator" audience="administrators" facts={bindings.serverFacts()} /> : undefined;
   const closeLibrary = () => {setPanel(undefined);opener.current?.focus();};
+  const activePanel = panel && panelSpec && !libraryPage ? {panel, panelSpec, panelContext, panelState, tab, audience} : undefined;
+  const shownPanel = useRetained(activePanel);
   // A library opened from Libraries is its own page: Back returns to Libraries, and its artwork band is its header.
   const page = <SettingsPageFrame title={libraryPage ? String(libraryTitle) : t(section.title)} status={snapshot.saveState} action={done} server={server}
     back={libraryPage ? {label: t(section.title), onPress: closeLibrary} : {label: t('next.shell.settings'), onPress: () => {setPanel(undefined); void router.navigate({to: '/settings'});}}}
@@ -174,7 +177,7 @@ export function SettingsScreen({bindings, route, navigate, openDetail = false, p
     {!pageFailure && actionError}
     {pageFailure ? pageFailure : libraryPage && panelSpec?.tabs ? <Tabs aria-label={libraryTitle} value={panel?.tab ?? panelSpec.tabs[0]?.id} onValueChange={value => setPanel(current => current && {...current, tab: value})}
       phone={compact} items={panelSpec.tabs.map(item => ({value: item.id, label: t(item.title), panel: <>{bindings.panelIntro?.({...panelContext, tabId: item.id})}{rows(item, {...panelContext, tabId: item.id})}</>}))}/> : fact ? <ConfigurationFact fact={fact} /> : snapshot.error ? <SettingsPageFailure retry={() => {void bindings.load(section);}} home={bindings.openHome} error={snapshot.error}
-      server={section.scope === 'server' ? {name: bindings.serverName, openMySettings: () => go('account/profile')} : undefined} /> : snapshot.loading ? <p role="status">{t('next.settings.loading')}</p> : (section.tabs ? <Tabs aria-label={t(section.title)} value={pageTab} phone={compact} onValueChange={value => setPageTabs(current => ({...current, [sectionKey]: value}))}
+      server={section.scope === 'server' ? {name: bindings.serverName, openMySettings: () => go('account/profile')} : undefined} /> : snapshot.loading ? <div className={styles.loading} role="status" aria-label={t('next.settings.loading')}><Skeleton quiet height={48} /><Skeleton quiet height={48} /><Skeleton quiet height={48} /></div> : (section.tabs ? <Tabs aria-label={t(section.title)} value={pageTab} phone={compact} onValueChange={value => setPageTabs(current => ({...current, [sectionKey]: value}))}
         items={section.tabs.map(tab => ({value: tab.id, label: t(tab.title), panel: bindings.section?.({...context, pageTab: tab.id}, openPanel, holder => rows(holder, context)) ?? rows(tabHolder(section, tab), context)}))} />
         : bindings.section?.(context, openPanel, holder => rows(holder, context)) ?? rows(section, context))}
   </SettingsPageFrame>;
@@ -182,9 +185,9 @@ export function SettingsScreen({bindings, route, navigate, openDetail = false, p
     onBlurCapture={event => {if(editing(event.target) && !editing(event.relatedTarget))bindings.inputActive?.(false);}}>
     <SettingsListFrame bar={{title: t('next.shell.settings'), action: done}} list={navigation}
       profile={phoneLead && <SettingsProfileCard profile={phoneLead.profile} description={phoneLead.description} onPress={() => go('account/profile')} />} shortcuts={phoneLead && <ShortcutTiles compact items={phoneLead.shortcuts} />} page={shown ? page : undefined} />
-    {panel && panelSpec && !libraryPage && <SettingsPanel open onClose={() => setPanel(undefined)} audience={t(audience === 'owner' ? 'next.shell.editorAudience.owner' : 'next.shell.serverVisibility.ownerShared')} title={panelState?.title ?? (panelSpec.title ? t(panelSpec.title) : t(section.title))} description={panelState?.description} create={panelState?.create} returnFocusRef={opener}
-      saveState={snapshot.saveState} tabs={panelSpec.tabs?.map(tab => ({id: tab.id, title: t(tab.title), content: rows(tab, {...panelContext, tabId: tab.id})}))} selectedTab={panel.tab} onTabChange={value => setPanel(current => current && {...current, tab: value})}>
-      {rows(tab ?? panelSpec, panelContext)}
+    {shownPanel && <SettingsPanel open={!!activePanel} onClose={() => setPanel(undefined)} audience={t(shownPanel.audience === 'owner' ? 'next.shell.editorAudience.owner' : 'next.shell.serverVisibility.ownerShared')} title={shownPanel.panelState?.title ?? (shownPanel.panelSpec.title ? t(shownPanel.panelSpec.title) : t(section.title))} description={shownPanel.panelState?.description} create={shownPanel.panelState?.create} returnFocusRef={opener}
+      saveState={snapshot.saveState} tabs={shownPanel.panelSpec.tabs?.map(tabItem => ({id: tabItem.id, title: t(tabItem.title), content: rows(tabItem, {...shownPanel.panelContext, tabId: tabItem.id})}))} selectedTab={shownPanel.panel.tab} onTabChange={value => setPanel(current => current && {...current, tab: value})}>
+      {rows(shownPanel.tab ?? shownPanel.panelSpec, shownPanel.panelContext)}
     </SettingsPanel>}
     {shownConfirming && <Dialog footerDismisses open={!!confirming} title={t(shownConfirming.row.label)} onOpenChange={open => {if (!open) setConfirming(undefined);}}
       footer={<><Button onClick={() => setConfirming(undefined)}>{t('action.cancel')}</Button>

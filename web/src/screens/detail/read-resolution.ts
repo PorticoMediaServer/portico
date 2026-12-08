@@ -5,6 +5,7 @@ import {readItemEligibility} from '../read/navigation';
 
 /** The kinds a reader opens: a book's text and a comic's pages. An audiobook is listened to. */
 const readKinds: ReadonlySet<string> = new Set(['ebook', 'comic']);
+export const isReadItemKind = (kind: string): boolean => readKinds.has(kind);
 
 /** Only a completed, current reading lookup may choose the ordinary detail
  * branch. Errors and superseded/aborted reads never classify an audiobook.

@@ -231,6 +231,7 @@ test('PeopleScreen keeps factor_setup_required and 500 mutations inline without 
     '../../kit/settings': kit,
     '../../kit/controls': {Button: 'Button', RichSelect: 'RichSelect', Tabs: 'Tabs'},
     '../../kit/overlays/Dialog': {Dialog: 'Dialog'},
+    '../../kit/overlays/shared': {usePhone: () => false, useRetained: <T,>(value: T) => {const ref = h.react.useRef<T | undefined>(undefined); if (value !== null && value !== undefined) ref.current = value; return ref.current;}},
     '../../kit/shell/SettingsSurfaces': {SettingsRow: 'Row'},
     '../../kit/accounts': {InvitationShortCodeDialog: 'InvitationShortCodeDialog'},
     './people-table-row': {peopleTableRow: (value: any) => ({id: value.accountId, label: value.username, cells: {name: value.username}})},

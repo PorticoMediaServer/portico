@@ -6,3 +6,8 @@
 .screen section h3 {
   line-height: normal;
 }
+.loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
