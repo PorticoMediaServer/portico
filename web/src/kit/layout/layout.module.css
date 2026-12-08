@@ -205,4 +205,22 @@
 .hero[data-size='moderate'][data-platform^='phone'][data-navigation='true'] .copy { bottom: calc(var(--frame-hero-home-copy-bottom) + 20px); }
 .hero[data-size='moderate'] .overview { -webkit-line-clamp: var(--frame-hero-home-synopsis-lines); }
 .hero[data-reduced-motion='true'] .thumbnail:hover, .hero[data-reduced-motion='true'] .thumbnail[data-active='true'] { transform: none; }
-@media (prefers-reduced-motion: reduce) { .thumbnail:hover, .thumbnail[data-active='true'], .headingLink:hover .headingChevron, .headingLink:focus-visible .headingChevron { transform: none; } }
+/* Selection-linked Home hero: 2-layer staged decoded backdrop crossfade + fixed-box copy fade, zero vertical shift, no drift. */
+.stageSlide { position: absolute; inset: 0; pointer-events: none; transition: opacity var(--motion-slow) var(--ease-out); }
+.stageSlide[data-stage='base'] { z-index: 0; opacity: 1; transition: none; }
+.stageSlide[data-stage='incoming'] { z-index: 1; opacity: 0; }
+.stageSlide[data-stage='revealed'] { z-index: 1; opacity: 1; }
+.hero[data-mode='selection'] .copy { display: flex; flex-direction: column; justify-content: flex-end; min-height: 280px; }
+.hero[data-mode='selection'] .copy > * { opacity: 1; transform: none; transition: none; }
+.hero[data-mode='selection'] .copy[data-active='true'] > :nth-child(n) { transition-delay: 0ms; }
+.hero[data-mode='selection'][data-platform^='phone'] .copy { min-height: 180px; }
+.selectionCopyInner { width: 100%; }
+.selectionCopyInner[data-animate='true'] { animation: selection-copy-in var(--motion-standard) var(--ease-out) both; }
+@keyframes selection-copy-in { from { opacity: 0; } to { opacity: 1; } }
+.hero[data-mode='selection'][data-reduced-motion='true'] .stageSlide { transition: opacity var(--motion-reduced) linear; }
+.hero[data-mode='selection'][data-reduced-motion='true'] .selectionCopyInner[data-animate='true'] { animation: selection-copy-in var(--motion-reduced) linear both; }
+@media (prefers-reduced-motion: reduce) {
+  .thumbnail:hover, .thumbnail[data-active='true'], .headingLink:hover .headingChevron, .headingLink:focus-visible .headingChevron { transform: none; }
+  .stageSlide { transition: opacity var(--motion-reduced) linear; }
+  .selectionCopyInner[data-animate='true'] { animation: selection-copy-in var(--motion-reduced) linear both; }
+}
