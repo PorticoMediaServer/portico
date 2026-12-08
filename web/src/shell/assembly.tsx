@@ -159,6 +159,7 @@ export const assembleShellBindings: ShellAssembler = async context => {
             await player().playback.playChannel(item, currentHomeContext(), life.signal);
           },
           setMyList: async spotlight => { await homeSelectionOwner().setSpotlightMyList(spotlight); if (current()) await context.home.revalidate(); },
+          setEntryMyList: async (row, entry) => { await homeSelectionOwner().setRowMyList(row, entry); if (current()) await context.home.revalidate(); },
         }},
     };
   };
