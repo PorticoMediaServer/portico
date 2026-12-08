@@ -274,6 +274,18 @@ func TestBlindTLSEndToEnd(t *testing.T) {
 	}
 
 	// 3. Prove MaxConcurrentStreams (2) rejects a 3rd simultaneous public connection at the edge.
+	// Close step 1-2's idle keep-alive connection and wait for the edge to release its slot first.
+	client.CloseIdleConnections()
+	drainDeadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(drainDeadline) {
+		edge.mu.RLock()
+		entry := edge.tunnels[relayHost]
+		edge.mu.RUnlock()
+		if entry != nil && entry.active.Load() == 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	openHold := func() *http.Response {
 		c := newPublicClient()
 		r, err := c.Get("https://" + relayHost + "/hold")
