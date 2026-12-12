@@ -212,6 +212,44 @@ func (d *DB) LiveChannels(ctx context.Context, v Viewer, q LiveChannelQuery) ([]
 	return out, rows.Err()
 }
 
+// LiveChannelsByGuideKeys reads source channels in use (not hidden, not paused, visible to
+// owner/everyone as requested) whose (guide_source_id, guide_key) matches one of keys, in
+// channel-number order, up to limit rows.
+func (d *DB) LiveChannelsByGuideKeys(ctx context.Context, v Viewer, owner bool, keys []GuideKey, limit int) ([]LiveChannel, error) {
+	if len(keys) == 0 || limit <= 0 {
+		return nil, nil
+	}
+	pairs := make([][2]any, len(keys))
+	for n, k := range keys {
+		pairs[n] = [2]any{k.SourceID, k.GuideKey}
+	}
+	raw, err := json.Marshal(pairs)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := d.read.QueryContext(ctx, `SELECT `+liveChannelColumns+`
+		FROM json_each(@keys) k
+		CROSS JOIN channels c ON c.guide_source_id = json_extract(k.value, '$[0]') AND c.guide_key = json_extract(k.value, '$[1]')
+		LEFT JOIN profile_channels pc ON pc.profile_id = @profile AND pc.channel_id = c.id`+liveChannelJoins+`
+		WHERE c.kind = 1 AND c.guide_source_id IS NOT NULL AND c.state = 1 AND c.missing_since_at IS NULL
+			AND ifnull(s.paused, 0) = 0 AND (@owner OR s.audience = 'everyone') AND ifnull(pc.hidden, 0) = 0
+		ORDER BY c.number, c.id LIMIT @limit`,
+		sql.Named("keys", string(raw)), sql.Named("profile", v.ProfileID), sql.Named("owner", owner), sql.Named("limit", limit))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []LiveChannel
+	for rows.Next() {
+		c, err := scanLiveChannel(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 // liveChannelColumns are what a channel is read with; scanLiveChannel reads them.
 const liveChannelColumns = `c.id, c.public_id, c.kind, c.name, c.sort_name, c.number, ifnull(c.group_name, ''),
 	ifnull(l.libraries, '[]'), ifnull(c.logo_hash, ''), ifnull(pc.favorite, 0), ifnull(pc.hidden, 0), ifnull(c.guide_source_id, 0),

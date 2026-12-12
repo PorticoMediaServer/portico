@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -61,7 +62,8 @@ var (
 			WHEN i.kind = %d THEN i.parent_id ELSE i.id END) IN (%d, %d)`, KindSeason, KindEpisode, KindTrack, MatchFound, MatchChosen),
 		"inProgress": fmt.Sprintf(`i.id IN (SELECT p.item_id FROM user_item_state p
             CROSS JOIN items r ON r.id = p.item_id
-            WHERE p.profile_id = @viewer_profile AND p.played = 0 AND
+            WHERE p.profile_id = @viewer_profile AND p.played = 0
+            AND (p.position_ms > 0 OR p.position_text IS NOT NULL) AND
             CASE WHEN r.kind IN (%d, %d, %d) THEN
                 json_extract(p.position_text, '$.progression') > 0 AND json_extract(p.position_text, '$.progression') < 1
             ELSE p.position_ms > 0 END)`, KindBook, KindComic, KindIssue),
@@ -371,15 +373,23 @@ func (q ItemQuery) conditions(ctx context.Context, tx *sql.Tx, w *query, scoped 
 				*scoped = true
 			}
 		case c.Field == "inProgress":
+			wantShow := len(q.Kinds) == 0 || slices.Contains(q.Kinds, KindShow)
+			wantSeason := len(q.Kinds) == 0 || slices.Contains(q.Kinds, KindSeason)
+			holders := ""
+			if wantShow || wantSeason {
+				holders = progressHolderIDs(acc, w.library, wantShow, wantSeason)
+			}
 			for _, value := range c.Values {
 				test, err := conditionTest(w, c.Field, value)
 				if err != nil {
 					return false, err
 				}
-				if value == "true" {
-					test = "(" + test + " OR i.id IN (" + progressHolderIDs(acc) + "))"
-				} else {
-					test = "(" + test + " AND i.id NOT IN (" + progressHolderIDs(acc) + "))"
+				if holders != "" {
+					if value == "true" {
+						test = "(" + test + " OR i.id IN (" + holders + "))"
+					} else {
+						test = "(" + test + " AND i.id NOT IN (" + holders + "))"
+					}
 				}
 				tests = append(tests, test)
 			}
@@ -520,15 +530,37 @@ func externalIDTest(w *query, provider, id string) string {
 }
 
 // progressHolderIDs starts from the profile's episode state, never from the show's whole
-// episode list. The stored watched mark already accounts for which episodes it may see.
-func progressHolderIDs(acc access) string {
-	return fmt.Sprintf(`SELECT h.id FROM user_item_state p
-        CROSS JOIN items e ON e.id = p.item_id AND e.kind = %d
-        CROSS JOIN items h ON h.id IN (e.parent_id, e.root_id) AND h.kind IN (%d, %d)
-        WHERE p.profile_id = @viewer_profile AND (p.played = 1 OR p.position_ms > 0)
-        AND NOT EXISTS (SELECT 1 FROM user_item_state hs
-            WHERE hs.profile_id = @viewer_profile AND hs.item_id = h.id AND hs.played = 1)
-        AND `, KindEpisode, KindShow, KindSeason) + acc.visible("e")
+// episode list. Deduplicating candidate holders before checking their own watched mark avoids
+// repeated lookups when a profile has watched many episodes of the same show.
+func progressHolderIDs(acc access, library int64, wantShow, wantSeason bool) string {
+	lib := ""
+	if library != 0 {
+		lib = fmt.Sprintf(" AND e.library_id = %d", library)
+	}
+	base := fmt.Sprintf(` FROM user_item_state p
+		CROSS JOIN items e ON e.id = p.item_id AND e.kind = %d%s
+		WHERE p.profile_id = @viewer_profile AND (p.played = 1 OR p.position_ms > 0) AND %s`,
+		KindEpisode, lib, acc.visibleLeaf("e"))
+	switch {
+	case wantShow && wantSeason:
+		return fmt.Sprintf(`SELECT h.id FROM (SELECT DISTINCT e.parent_id, e.root_id%s) c
+			CROSS JOIN items h ON h.id IN (c.parent_id, c.root_id) AND h.kind IN (%d, %d)
+			WHERE NOT EXISTS (SELECT 1 FROM user_item_state hs
+				WHERE hs.profile_id = @viewer_profile AND hs.item_id = h.id AND hs.played = 1)`,
+			base, KindShow, KindSeason)
+	case wantShow:
+		return fmt.Sprintf(`SELECT h.id FROM (SELECT DISTINCT e.root_id AS id%s AND e.root_id IS NOT NULL) c
+			CROSS JOIN items h ON h.id = c.id AND h.kind = %d
+			WHERE NOT EXISTS (SELECT 1 FROM user_item_state hs
+				WHERE hs.profile_id = @viewer_profile AND hs.item_id = h.id AND hs.played = 1)`,
+			base, KindShow)
+	default:
+		return fmt.Sprintf(`SELECT h.id FROM (SELECT DISTINCT e.parent_id AS id%s AND e.parent_id IS NOT NULL) c
+			CROSS JOIN items h ON h.id = c.id AND h.kind = %d
+			WHERE NOT EXISTS (SELECT 1 FROM user_item_state hs
+				WHERE hs.profile_id = @viewer_profile AND hs.item_id = h.id AND hs.played = 1)`,
+			base, KindSeason)
+	}
 }
 
 // ownState reads one value of the viewer's own state for the item being listed.

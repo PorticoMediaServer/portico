@@ -52,7 +52,7 @@ func TestAStateSortsTitlesWithNoValueWalkInIDOrder(t *testing.T) {
 		t.Fatalf("%d runs of titles with no value, want one for each sort", len(runs))
 	}
 	for _, run := range runs {
-		rows, err := conn.QueryContext(ctx, "EXPLAIN QUERY PLAN "+run, sql.Named("viewer_profile", 1))
+		rows, err := conn.QueryContext(ctx, "EXPLAIN QUERY PLAN "+run, sql.Named("viewer_profile", 1), sql.Named("page_limit", 41))
 		if err != nil {
 			t.Fatal(err)
 		}

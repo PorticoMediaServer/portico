@@ -21,8 +21,11 @@ func loadAuthors(ctx context.Context, tx *sql.Tx, items []Item) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT c.item_id, p.name FROM credits c JOIN people p ON p.id = c.person_id
-		WHERE c.item_id IN `+intList(ids)+` AND c.role = ? ORDER BY c.item_id, c.position`, RoleAuthor)
+	rows, err := tx.QueryContext(ctx, `SELECT c.item_id, p.name
+		FROM json_each(@ids) j CROSS JOIN credits c ON c.item_id = j.value
+		JOIN people p ON p.id = c.person_id
+		WHERE c.role = @role ORDER BY c.item_id, c.position`,
+		sql.Named("ids", encodeInt64s(ids)), sql.Named("role", RoleAuthor))
 	if err != nil {
 		return err
 	}

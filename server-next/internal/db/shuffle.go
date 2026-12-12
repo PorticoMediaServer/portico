@@ -1,6 +1,7 @@
 package db
 
 import (
+	"database/sql"
 	"database/sql/driver"
 
 	"modernc.org/sqlite"
@@ -36,16 +37,24 @@ func shufflePlace(id, seed int64) int64 {
 	return int64(x)
 }
 
-// shuffleKey is the SQL for an item's place in the order a seed decides.
-func shuffleKey(seed int64) string {
-	return `portico_shuffle(i.id, ` + itoa(seed) + `)`
+// shuffleKey is the SQL for an item's place in the order a seed decides. The seed is bound
+// as a parameter so random pages reuse the same prepared statement across seeds.
+func shuffleKey() string {
+	return `portico_shuffle(i.id, @shuffle_seed)`
+}
+
+// withSeed binds @shuffle_seed when the query sorts randomly.
+func (q *query) withSeed(sort string, seed int64) {
+	if sort == SortRandom {
+		q.args = append(q.args, sql.Named("shuffle_seed", seed))
+	}
 }
 
 // sortFor returns how a sort orders. A random order needs the seed it was begun with, which
 // its cursor carries from page to page.
-func sortFor(sort string, seed int64) (sortSpec, bool) {
+func sortFor(sort string, _ int64) (sortSpec, bool) {
 	if sort == SortRandom {
-		return sortSpec{columns: []string{shuffleKey(seed)}}, true
+		return sortSpec{columns: []string{shuffleKey()}}, true
 	}
 	spec, ok := sortSpecs[sort]
 	return spec, ok

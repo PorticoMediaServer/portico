@@ -141,7 +141,7 @@ type ItemQuery struct {
 	trendingIDs              []int64 // with homeTrending: the trending titles, in TMDB's order
 	homeIDs                  []int64 // a Continue row, in its own order; nil for other lists
 	homeBecause              int64
-	homeBecauseIDs           []int64
+	homeBecauseScored        []scoredItem
 	homeRecent, homeReleased bool
 	homeUnplayed             bool
 	homeDedup                bool // cross-library Home row: deduplicate canonical copies across libraries
@@ -380,6 +380,7 @@ func (d *DB) Items(ctx context.Context, v Viewer, q ItemQuery) (ItemPage, error)
 		return page, invalid("This list cannot be sorted that way.")
 	}
 	where := newQuery(v)
+	where.withSeed(q.Sort, seed)
 	// On a recent date page, check holders as the ordered index reaches them.
 	if q.homeRecent && !q.WithTotal && q.At == 0 && q.Series == "" && (q.Sort == SortAdded || q.homeReleased && q.Sort == SortRelease) {
 		where.holders = acc.filled("i")
@@ -593,8 +594,8 @@ func listRun(ctx context.Context, tx *sql.Tx, acc access, where *query, spec sor
 		names = append(names, run.arg(after.ID))
 		run.add(` AND (`, strings.Join(columns, ", "), `) `, compare, ` (`, strings.Join(names, ", "), `)`)
 	}
-	run.add(` ORDER BY `, strings.Join(columns, direction+", "), direction, ` LIMIT `, fmt.Sprint(q.Limit+1-len(page.Items)))
-	positions, err := tx.QueryContext(ctx, run.sql.String(), run.args...)
+	run.add(` ORDER BY `, strings.Join(columns, direction+", "), direction, ` LIMIT @page_limit`)
+	positions, err := tx.QueryContext(ctx, run.sql.String(), append(run.args, sql.Named("page_limit", q.Limit+1-len(page.Items)))...)
 	if err != nil {
 		return err
 	}
@@ -625,7 +626,8 @@ func listRun(ctx context.Context, tx *sql.Tx, acc access, where *query, spec sor
 		return err
 	}
 	// Then those rows in full, with the viewer's state.
-	rows, err := tx.QueryContext(ctx, `SELECT `+itemColumns(acc)+", "+uniqueListOccurrence+itemFrom+`i.id IN `+intList(found), where.args[0], sql.Named("entry_list", q.List))
+	rows, err := tx.QueryContext(ctx, `SELECT `+itemColumns(acc)+", "+uniqueListOccurrence+` FROM json_each(@ids) j CROSS JOIN items i ON i.id = j.value`+stateJoin+`1`,
+		where.args[0], sql.Named("entry_list", q.List), sql.Named("ids", encodeInt64s(found)))
 	if err != nil {
 		return err
 	}
@@ -968,7 +970,7 @@ func (q ItemQuery) filters(ctx context.Context, tx *sql.Tx, w *query, acc access
 		scoped = true
 	}
 	if q.homeBecause != 0 {
-		if len(q.homeBecauseIDs) == 0 {
+		if len(q.homeBecauseScored) == 0 {
 			return false, nil
 		}
 		q.becauseSource(w, acc)

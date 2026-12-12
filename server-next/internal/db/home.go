@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -80,11 +81,15 @@ func (d *DB) continueItems(ctx context.Context, v Viewer, kinds []ItemKind, libr
 	// played at the same moment go by id, newest first: the order of the recent-state index, so
 	// the read stops early, and the order the next episodes are merged in below, so the first
 	// titles read are the first titles of the whole source.
+	vis := acc.visible("i")
+	if len(kinds) > 0 && !slices.ContainsFunc(kinds, func(k ItemKind) bool { return !k.Playable() }) {
+		vis = acc.visibleLeaf("i")
+	}
 	started := ` FROM user_item_state s CROSS JOIN items i ON i.id = s.item_id
 		WHERE s.profile_id = @viewer_profile AND (s.last_played_at > @since OR i.kind = ` + fmt.Sprintf("%d", KindEpisode) + `) AND s.played = 0 AND s.last_played_at > ifnull(s.continue_dismissed_at, 0)
-		AND (s.position_ms > 0 OR s.position_text IS NOT NULL) AND ` + kindIn(kinds) + acc.visible("i") + within
-	args := append(v.args(), sql.Named("since", time.Now().Add(-continueWindow).UnixMilli()))
-	rows, err := tx.QueryContext(ctx, `SELECT `+itemColumns(acc)+started+` ORDER BY s.last_played_at DESC, s.item_id DESC LIMIT `+fmt.Sprint(limit), args...)
+		AND (s.position_ms > 0 OR s.position_text IS NOT NULL) AND ` + kindIn(kinds) + vis + within
+	args := append(v.args(), sql.Named("since", time.Now().Add(-continueWindow).UnixMilli()), sql.Named("limit", limit))
+	rows, err := tx.QueryContext(ctx, `SELECT `+itemColumns(acc)+started+` ORDER BY s.last_played_at DESC, s.item_id DESC LIMIT @limit`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -107,10 +112,15 @@ func (d *DB) continueItems(ctx context.Context, v Viewer, kinds []ItemKind, libr
 	}
 	if kinds == nil || slices.Contains(kinds, KindEpisode) {
 		// A show with an episode started offers no next episode, even when that episode is
-		// beyond the titles read.
+		// beyond the titles read. When fewer than limit rows were found, items already holds
+		// every started episode.
 		var shows []int64
-		if limit >= 0 {
-			if shows, err = ids(ctx, tx, `SELECT DISTINCT i.root_id`+started+` AND i.kind = `+fmt.Sprint(int(KindEpisode))+` AND i.root_id IS NOT NULL`, args...); err != nil {
+		if limit >= 0 && len(items) == limit {
+			startedEp := ` FROM user_item_state s CROSS JOIN items i ON i.id = s.item_id
+				WHERE s.profile_id = @viewer_profile AND s.played = 0 AND s.last_played_at > ifnull(s.continue_dismissed_at, 0)
+				AND (s.position_ms > 0 OR s.position_text IS NOT NULL) AND i.kind = ` + fmt.Sprint(int(KindEpisode)) +
+				` AND i.root_id IS NOT NULL AND ` + acc.visibleLeaf("i") + within
+			if shows, err = ids(ctx, tx, `SELECT DISTINCT i.root_id`+startedEp, args...); err != nil {
 				return nil, err
 			}
 		}
@@ -118,7 +128,13 @@ func (d *DB) continueItems(ctx context.Context, v Viewer, kinds []ItemKind, libr
 			return nil, err
 		}
 	}
-	return items, loadImages(ctx, tx, items)
+	if err := loadImages(ctx, tx, items); err != nil {
+		return nil, err
+	}
+	if kinds == nil {
+		return items, loadLeafCounts(ctx, tx, v, acc, items)
+	}
+	return items, nil
 }
 
 // continueNext offers the next episode between plays. Candidates come from the profile's
@@ -155,7 +171,7 @@ func continueNext(ctx context.Context, tx *sql.Tx, v Viewer, acc access, library
 		FROM `+from+`
 		WHERE p.profile_id = @viewer_profile AND p.played = 1 AND p.last_played_at IS NOT NULL
 			`+scope+`
-			AND e.kind = @episode AND e.root_id IS NOT NULL AND `+acc.visible("e")+within+whole+`
+			AND e.kind = @episode AND e.root_id IS NOT NULL AND `+acc.visibleLeaf("e")+within+whole+`
 		) WHERE chosen = 1 ORDER BY at DESC`,
 		append(v.args(), sql.Named("episode", KindEpisode)),
 		func(e *recentEpisode) []any { return []any{&e.root, &e.last, &e.season, &e.number, &e.at} })
@@ -175,16 +191,12 @@ func continueNext(ctx context.Context, tx *sql.Tx, v Viewer, acc access, library
 	if len(recent) == 0 {
 		return items, nil
 	}
-	nextEpisode, err := tx.PrepareContext(ctx, `SELECT `+itemColumns(acc)+`, `+dismissed+itemFrom+`
-            i.root_id = @root AND i.kind = @episode
-			AND (ifnull(i.parent_index, 0), ifnull(i.index_number, 0), i.id) > (@season, @number, @last)
-			AND (@season = 0 OR ifnull(i.parent_index, 0) > 0) AND `+acc.visible("i")+`
-            AND ifnull(s.played, 0) = 0
-			ORDER BY i.parent_index, i.index_number, i.id LIMIT 1`)
-	if err != nil {
-		return nil, err
-	}
-	defer nextEpisode.Close()
+	nextEpisodeSQL := `SELECT ` + itemColumns(acc) + `, ` + dismissed + itemFrom + `
+		i.root_id = @root AND i.kind = @episode
+		AND (ifnull(i.parent_index, 0), ifnull(i.index_number, 0), i.id) > (@season, @number, @last)
+		AND (@season = 0 OR ifnull(i.parent_index, 0) > 0) AND ` + acc.visibleLeaf("i") + `
+		AND ifnull(s.played, 0) = 0
+		ORDER BY i.parent_index, i.index_number, i.id LIMIT 1`
 	for _, previous := range recent {
 		if limit >= 0 {
 			// The shows still to look at were played no later than this one: once a row's worth
@@ -204,7 +216,7 @@ func continueNext(ctx context.Context, tx *sql.Tx, v Viewer, acc access, library
 		}
 		var next Item
 		var notDismissed bool
-		err := scanItem(nextEpisode.QueryRowContext(ctx,
+		err := scanItem(tx.QueryRowContext(ctx, nextEpisodeSQL,
 			append(v.args(), sql.Named("root", previous.root), sql.Named("episode", KindEpisode), sql.Named("at", previous.at),
 				sql.Named("season", previous.season), sql.Named("number", previous.number), sql.Named("last", previous.last))...), &next, &notDismissed)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -235,9 +247,42 @@ func (d *DB) RecentlyAdded(ctx context.Context, v Viewer) ([]Item, error) {
 	return d.RecentlyAddedIn(ctx, v, "")
 }
 
+type recentLeaf struct {
+	kind  ItemKind
+	title string // the column that names the title a leaf belongs to
+	batch int    // rows to fetch per step
+}
+
+var (
+	allRecentLeaves = []recentLeaf{
+		{KindMovie, "i.id", homeRowSize},
+		{KindEpisode, "ifnull(i.root_id, i.id)", 400},
+		{KindTrack, "ifnull(i.parent_id, i.id)", 400},
+		{KindBook, "i.id", homeRowSize},
+		{KindAudiobook, "i.id", homeRowSize},
+		{KindComic, "i.id", homeRowSize},
+		{KindIssue, "ifnull(i.parent_id, i.id)", 400},
+	}
+	libraryRecentLeaves = map[string][]recentLeaf{
+		LibraryMovies:     {{KindMovie, "i.id", homeRowSize}},
+		LibraryShows:      {{KindEpisode, "ifnull(i.root_id, i.id)", 400}},
+		LibraryAnime:      {{KindMovie, "i.id", homeRowSize}, {KindEpisode, "ifnull(i.root_id, i.id)", 400}},
+		LibraryMusic:      {{KindTrack, "ifnull(i.parent_id, i.id)", 400}},
+		LibraryAudiobooks: {{KindAudiobook, "i.id", homeRowSize}},
+		LibraryBooks:      {{KindBook, "i.id", homeRowSize}, {KindComic, "i.id", homeRowSize}, {KindIssue, "ifnull(i.parent_id, i.id)", 400}},
+		LibraryComics:     {{KindComic, "i.id", homeRowSize}, {KindIssue, "ifnull(i.parent_id, i.id)", 400}, {KindBook, "i.id", homeRowSize}},
+	}
+)
+
 // RecentlyAddedIn is RecentlyAdded for one library, by its public id: that library's landing
 // page. "" is every library.
 func (d *DB) RecentlyAddedIn(ctx context.Context, v Viewer, library string) ([]Item, error) {
+	if library == "" {
+		// Cross-library Home reads the covering items_home_added index in one walk rather than
+		// probing every leaf kind across every library.
+		page, err := d.HomeRowItems(ctx, v, "recently_added", ItemQuery{Limit: homeRowSize})
+		return page.Items, err
+	}
 	tx, err := d.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
@@ -247,45 +292,44 @@ func (d *DB) RecentlyAddedIn(ctx context.Context, v Viewer, library string) ([]I
 	if err != nil {
 		return nil, err
 	}
-	if library == "" {
-		if acc, err = acc.forHome(ctx, tx); err != nil {
-			return nil, err
-		}
+	type libRow struct {
+		id   int64
+		kind string
+	}
+	libraries, err := queryAll(ctx, tx, `SELECT l.id, l.kind FROM libraries l WHERE `+acc.libraryVisible("l.id")+` AND l.public_id = ?`,
+		[]any{library}, func(l *libRow) []any { return []any{&l.id, &l.kind} })
+	if err != nil || len(libraries) == 0 {
+		return nil, err
 	}
 	type newest struct {
 		id, leafID, addedAt int64
 	}
-	libraries, err := ids(ctx, tx, `SELECT l.id FROM libraries l WHERE `+acc.libraryVisible("l.id")+` AND (? = '' OR l.public_id = ?)`,
-		library, library)
-	if err != nil {
-		return nil, err
-	}
 	var titles []newest
 	seen := map[int64]bool{}
-	for _, leaf := range []struct {
-		kind  ItemKind
-		title string // the column that names the title a leaf belongs to
-	}{{KindMovie, "i.id"}, {KindEpisode, "ifnull(i.root_id, i.id)"}, {KindTrack, "ifnull(i.parent_id, i.id)"}, {KindBook, "i.id"},
-		{KindAudiobook, "i.id"}, {KindComic, "i.id"}, {KindIssue, "ifnull(i.parent_id, i.id)"}} {
-		for _, library := range libraries {
+	for _, lib := range libraries {
+		leaves := libraryRecentLeaves[lib.kind]
+		if len(leaves) == 0 {
+			leaves = allRecentLeaves
+		}
+		for _, leaf := range leaves {
 			from := "items i"
-			rated, err := acc.ratedIn(ctx, tx, library, fmt.Sprintf("(%d)", leaf.kind))
+			rated, err := acc.ratedIn(ctx, tx, lib.id, fmt.Sprintf("(%d)", leaf.kind))
 			if err != nil {
 				return nil, err
 			}
 			if rated == 0 {
 				continue
 			}
-			may := acc.visible("i")
+			may := acc.visibleLeaf("i")
 			if rated < sparseRated {
 				from, may = "items i INDEXED BY items_by_rating", "(1"+acc.rated("i", "")+acc.unblocked("i")+")"
 			}
 			inLibrary := 0
 			seek := ""
-			args := []any{library, leaf.kind}
+			args := []any{lib.id, leaf.kind, leaf.batch}
 			for inLibrary < homeRowSize {
 				rows, err := queryAll(ctx, tx, `SELECT `+leaf.title+`, i.id, i.added_at FROM `+from+` WHERE i.library_id=? AND i.kind=? AND `+
-					may+seek+` ORDER BY i.added_at DESC,i.id DESC LIMIT 400`, args,
+					may+seek+` ORDER BY i.added_at DESC,i.id DESC LIMIT ?`, args,
 					func(n *newest) []any { return []any{&n.id, &n.leafID, &n.addedAt} })
 				if err != nil {
 					return nil, err
@@ -297,20 +341,17 @@ func (d *DB) RecentlyAddedIn(ctx context.Context, v Viewer, library string) ([]I
 						titles = append(titles, row)
 					}
 				}
-				if len(rows) < 400 || inLibrary == homeRowSize {
+				if len(rows) < leaf.batch || inLibrary == homeRowSize {
 					break
 				}
 				last := rows[len(rows)-1]
 				seek = " AND (i.added_at,i.id)<(?,?)"
-				args = []any{library, leaf.kind, last.addedAt, last.leafID}
+				args = []any{lib.id, leaf.kind, last.addedAt, last.leafID, leaf.batch}
 			}
 		}
 	}
-	crossLibrary := library == "" && len(libraries) > 1
 	slices.SortStableFunc(titles, func(a, b newest) int { return cmp.Or(cmp.Compare(b.addedAt, a.addedAt), cmp.Compare(b.id, a.id)) })
-	if !crossLibrary {
-		titles = titles[:min(len(titles), homeRowSize)]
-	}
+	titles = titles[:min(len(titles), homeRowSize)]
 	if len(titles) == 0 {
 		return nil, nil
 	}
@@ -318,7 +359,12 @@ func (d *DB) RecentlyAddedIn(ctx context.Context, v Viewer, library string) ([]I
 	for n, title := range titles {
 		list[n] = title.id
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT `+itemColumns(acc)+`, i.home_added_at`+itemFrom+`i.id IN `+intList(list)+` AND `+acc.visible("i"), v.args()...)
+	rawIDs, err := json.Marshal(list)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT `+itemColumns(acc)+`, i.home_added_at FROM json_each(@ids) j CROSS JOIN items i ON i.id = j.value`+
+		stateJoin+acc.visible("i"), append(v.args(), sql.Named("ids", string(rawIDs)))...)
 	if err != nil {
 		return nil, err
 	}
@@ -339,12 +385,6 @@ func (d *DB) RecentlyAddedIn(ctx context.Context, v Viewer, library string) ([]I
 	slices.SortFunc(items, func(a, b Item) int {
 		return cmp.Or(cmp.Compare(b.sortValues[0].(int64), a.sortValues[0].(int64)), cmp.Compare(b.ID, a.ID))
 	})
-	if crossLibrary {
-		if items, err = dedupItemsCanonical(ctx, tx, items); err != nil {
-			return nil, err
-		}
-		items = items[:min(len(items), homeRowSize)]
-	}
 	if err := loadImages(ctx, tx, items); err != nil {
 		return nil, err
 	}
@@ -372,14 +412,15 @@ func (d *DB) HomeViews(ctx context.Context, v Viewer, publicIDs []string) ([]Hom
 	if err != nil {
 		return nil, err
 	}
-	args, marks := v.args(), make([]string, len(publicIDs))
-	for n, id := range publicIDs {
-		marks[n] = fmt.Sprint("@view", n)
-		args = append(args, sql.Named(fmt.Sprint("view", n), id))
+	raw, err := json.Marshal(publicIDs)
+	if err != nil {
+		return nil, err
 	}
 	return queryAll(ctx, tx, `SELECT l.public_id, l.name, ifnull((SELECT public_id FROM libraries WHERE id = l.library_id), ''),
-		ifnull(l.rules, '') FROM lists l WHERE l.kind = '`+ListSavedView+`' AND l.public_id IN (`+strings.Join(marks, ", ")+`) AND `+acc.readable(),
-		args, func(h *HomeView) []any { return []any{&h.PublicID, &h.Name, &h.Library, &h.Query} })
+		ifnull(l.rules, '') FROM json_each(@views) j CROSS JOIN lists l ON l.public_id = j.value
+		WHERE l.kind = '`+ListSavedView+`' AND `+acc.readable(),
+		append(v.args(), sql.Named("views", string(raw))),
+		func(h *HomeView) []any { return []any{&h.PublicID, &h.Name, &h.Library, &h.Query} })
 }
 
 // kindIn is the condition that a title is one of kinds, or always true for nil (any kind).

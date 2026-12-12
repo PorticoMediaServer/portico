@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -183,6 +184,12 @@ func (a access) visible(alias string) string {
 	return "(" + a.libraryVisible(alias+".library_id") + a.rated(alias, "+") + a.unblocked(alias) + a.filled(alias) + ")"
 }
 
+// visibleLeaf is visible for rows already constrained to playable kinds: a playable title
+// holds nothing under it, so it skips the holder-emptiness subqueries.
+func (a access) visibleLeaf(alias string) string {
+	return "(" + a.libraryVisible(alias+".library_id") + a.rated(alias, "+") + a.unblocked(alias) + ")"
+}
+
 // filled is the holder part of visible, as " AND ..." or nothing: the row cannot be left
 // empty (see holder_flags.go), holds nothing, or holds at least one playable title the
 // profile may see. A holder's titles are in its library, so only a rating limit or a blocked
@@ -310,14 +317,20 @@ func (a access) blockedWithin(library int64, kinds, within string) string {
 	return `SELECT h.id FROM items h WHERE h.labels IS NOT NULL AND NOT ` + labelsExclude("h.labels", a.blockedTags) + in
 }
 
-// sparseRated is how few visible titles make a rating-limited list "sparse". See ratedIn.
-const sparseRated = 2000
+// sparseRated is how few visible titles make a rating-limited list "sparse", and
+// sparseRatedRatio is the minimum total-to-visible ratio required to prefer the rating index
+// over a covering sort index. See ratedIn.
+const (
+	sparseRated      = 500
+	sparseRatedRatio = 8
+)
 
-// ratedIn counts, up to sparseRated, the items of some kinds in a library that a profile with
-// a rating limit may see. A library of music or home video is mostly unrated, and reading
-// such a list in order to find the few rated titles would read all of it. So a caller reads a
-// sparse list from the rating index instead, and answers at once when the count is zero.
-// It reports dense (sparseRated) when the profile has no limit to apply this way.
+// ratedIn reports whether the items of some kinds in a library that a profile with a rating
+// limit may see are absent (0), genuinely sparse (< sparseRated), or dense (sparseRated).
+// A library of music or home video is mostly unrated, and reading such a list in sort order to
+// find the few rated titles would scan most of it. A film or show library whose rated titles
+// are a meaningful share of its rows is read in sort order instead, avoiding a full fetch and
+// sort of every visible row.
 func (a access) ratedIn(ctx context.Context, tx *sql.Tx, library int64, kinds string) (int, error) {
 	if a.maxAge == nil || a.allowUnrated {
 		return sparseRated, nil
@@ -325,7 +338,20 @@ func (a access) ratedIn(ctx context.Context, tx *sql.Tx, library int64, kinds st
 	var n int
 	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT 1 FROM items WHERE library_id = ? AND kind IN `+kinds+`
 		AND rating_age <= ? LIMIT ?)`, library, *a.maxAge, sparseRated).Scan(&n)
-	return n, err
+	if err != nil || n == 0 || n >= sparseRated {
+		return n, err
+	}
+	var sparse bool
+	offset := max(n*sparseRatedRatio, sparseRated)
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM items WHERE library_id = ? AND kind IN `+kinds+`
+		LIMIT 1 OFFSET ?)`, library, offset).Scan(&sparse)
+	if err != nil {
+		return 0, err
+	}
+	if !sparse {
+		return sparseRated, nil
+	}
+	return n, nil
 }
 
 // underHolder writes a query over the playable items under a holder. Titles nest at most
@@ -445,4 +471,24 @@ func idList(items []Item) string {
 		ids[n] = fmt.Sprint(items[n].ID)
 	}
 	return "(" + strings.Join(ids, ", ") + ")"
+}
+
+// encodeInt64s formats ids as a JSON array for json_each without reflection.
+func encodeInt64s(ids []int64) string {
+	buf := make([]byte, 0, 2+len(ids)*8)
+	buf = append(buf, '[')
+	for n, id := range ids {
+		if n > 0 {
+			buf = append(buf, ',')
+		}
+		buf = strconv.AppendInt(buf, id, 10)
+	}
+	buf = append(buf, ']')
+	return string(buf)
+}
+
+// encodeStrings formats strings as a JSON array for json_each.
+func encodeStrings(values []string) string {
+	raw, _ := json.Marshal(values)
+	return string(raw)
 }

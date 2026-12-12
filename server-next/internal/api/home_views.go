@@ -36,7 +36,14 @@ func (s *Server) savedViewRows(r *http.Request) ([]HomeRow, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.savedViewRowsWithPrefs(r, stored)
+}
+
+func (s *Server) savedViewRowsWithPrefs(r *http.Request, stored map[string]string) ([]HomeRow, error) {
 	ids := savedList(stored, "home.savedViews")
+	if len(ids) == 0 {
+		return nil, nil
+	}
 	views, err := s.db.HomeViews(r.Context(), viewer(r), ids)
 	if err != nil {
 		return nil, err

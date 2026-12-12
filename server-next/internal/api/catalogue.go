@@ -400,11 +400,19 @@ func (s *Server) catalogueRoutes() {
 // homeRows is Home's rows in the profile's order, with the hidden ones when withHidden, and
 // the Continue Watching titles the spotlight starts from. The Top Shelf reads the same rows.
 func (s *Server) homeRows(r *http.Request, withHidden bool) ([]HomeRow, []db.Item, error) {
+	stored, err := s.db.Preferences(r.Context(), viewer(r).ProfileID, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	hidden := homeHiddenRowSet(stored)
+	skipHidden := func(id string) bool {
+		return !withHidden && slices.Contains(hidden, id) && !slices.Contains(alwaysOnRows, id)
+	}
 	moods, err := s.db.MoodRows(r.Context(), viewer(r))
 	if err != nil {
 		return nil, nil, err
 	}
-	home := []HomeRow{
+	allHome := []HomeRow{
 		{ID: "continue", Title: "Continue Watching", Shape: "landscape", Items: []Item{}},
 		{ID: "continue_listening", Title: "Continue Listening", Shape: "poster", Items: []Item{}},
 		{ID: "continue_books", Title: "Continue your books", Shape: "poster", Items: []Item{}},
@@ -413,11 +421,17 @@ func (s *Server) homeRows(r *http.Request, withHidden bool) ([]HomeRow, []db.Ite
 		{ID: "recently_released", Title: "Recently Released", Shape: "poster", Items: []Item{}},
 		{ID: "trending", Title: "Trending now", Shape: "poster", Items: []Item{}},
 	}
+	home := make([]HomeRow, 0, len(allHome))
+	for _, row := range allHome {
+		if !skipHidden(row.ID) {
+			home = append(home, row)
+		}
+	}
 	continuing, err := s.pageHomeRows(r, home, "")
 	if err != nil {
 		return nil, nil, err
 	}
-	collections, err := s.addedCollectionHomeRows(r)
+	collections, err := s.addedCollectionHomeRowsWithPrefs(r, stored)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -426,25 +440,24 @@ func (s *Server) homeRows(r *http.Request, withHidden bool) ([]HomeRow, []db.Ite
 		home = append(home, HomeRow{ID: mood.Key, Title: moodRowTitle(mood.Label), Reason: because(mood.Because),
 			Shape: "poster", Items: s.itemShapes(mood.Items), NextCursor: mood.NextCursor})
 	}
-	becauseRows, err := s.becauseHomeRows(r, "")
+	becauseRows, err := s.becauseHomeRows(r, "", skipHidden)
 	if err != nil {
 		return nil, nil, err
 	}
 	home = append(home, becauseRows...)
-	views, err := s.savedViewRows(r)
+	views, err := s.savedViewRowsWithPrefs(r, stored)
 	if err != nil {
 		return nil, nil, err
 	}
-	onNow, err := s.initialOnNowHomeRow(r)
-	if err != nil {
-		return nil, nil, err
+	if !skipHidden("on_now") {
+		onNow, err := s.initialOnNowHomeRow(r)
+		if err != nil {
+			return nil, nil, err
+		}
+		home = append(home, onNow)
 	}
-	home = append(home, onNow)
-	rows, err := s.homeLayout(r.Context(), viewer(r).ProfileID, append(home, views...), withHidden)
-	if err == nil {
-		err = s.fillViewRows(r, rows)
-	}
-	if err != nil {
+	rows := homeLayoutWithPrefs(stored, append(home, views...), withHidden)
+	if err := s.fillViewRows(r, rows); err != nil {
 		return nil, nil, err
 	}
 	return rows, continuing, nil
