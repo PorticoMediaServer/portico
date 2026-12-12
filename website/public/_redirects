@@ -1,3 +1,71 @@
 # The Features page became the Features section on Home.
 /features /#features 301
 /features/ /#features 301
+
+# Redirects for consolidated V1 documentation slugs.
+/docs/start/what-is-portico/ /docs/start/quick-start/ 301
+/docs/start/choose-a-server/ /docs/start/quick-start/ 301
+/docs/start/accounts-and-servers/ /docs/start/accounts-and-modes/ 301
+
+/docs/install/first-run/ /docs/start/quick-start/ 301
+/docs/install/server-data-folder/ /docs/install/data-and-storage/ 301
+
+/docs/media/prepare-folders/ /docs/media/libraries-and-naming/ 301
+/docs/media/create-a-library/ /docs/media/libraries-and-naming/ 301
+/docs/media/name-movies/ /docs/media/libraries-and-naming/ 301
+/docs/media/name-tv-shows/ /docs/media/libraries-and-naming/ 301
+/docs/media/name-music/ /docs/media/libraries-and-naming/ 301
+/docs/media/fix-a-match/ /docs/media/metadata-and-matching/ 301
+/docs/media/scanning-and-refreshing/ /docs/media/scanning-and-missing/ 301
+
+/docs/watch/ /docs/clients/ 301
+/docs/watch/find-your-way-around/ /docs/clients/apps-and-connect/ 301
+/docs/watch/search-and-saved/ /docs/clients/apps-and-connect/ 301
+/docs/watch/playback-basics/ /docs/clients/playback-and-transcoding/ 301
+/docs/watch/audio-and-subtitles/ /docs/clients/playback-and-transcoding/ 301
+/docs/watch/direct-play-and-transcoding/ /docs/clients/playback-and-transcoding/ 301
+
+/docs/clients/connect-a-client/ /docs/clients/apps-and-connect/ 301
+/docs/clients/client-differences/ /docs/clients/apps-and-connect/ 301
+/docs/clients/web-app/ /docs/clients/apps-and-connect/ 301
+/docs/clients/iphone-and-ipad/ /docs/clients/apps-and-connect/ 301
+/docs/clients/tv-apps/ /docs/clients/apps-and-connect/ 301
+
+/docs/live-tv/before-you-start/ /docs/live-tv/setup-and-guide/ 301
+/docs/live-tv/add-a-source/ /docs/live-tv/setup-and-guide/ 301
+/docs/live-tv/guide-data/ /docs/live-tv/setup-and-guide/ 301
+/docs/live-tv/record-a-programme/ /docs/live-tv/dvr-and-recordings/ 301
+/docs/live-tv/recording-conflicts/ /docs/live-tv/dvr-and-recordings/ 301
+
+/docs/remote/how-portico-connects/ /docs/remote/remote-access/ 301
+/docs/remote/enable-remote-access/ /docs/remote/remote-access/ 301
+/docs/remote/manual-networking/ /docs/remote/remote-access/ 301
+/docs/remote/read-connection-status/ /docs/remote/remote-access/ 301
+
+/docs/people/ /docs/remote/people-and-profiles/ 301
+/docs/people/add-a-person/ /docs/remote/people-and-profiles/ 301
+/docs/people/library-access/ /docs/remote/people-and-profiles/ 301
+/docs/people/permission-basics/ /docs/remote/people-and-profiles/ 301
+/docs/people/remove-access/ /docs/remote/people-and-profiles/ 301
+
+/docs/administration/server-console/ /docs/administration/backups-and-updates/ 301
+/docs/administration/scheduled-tasks/ /docs/administration/backups-and-updates/ 301
+/docs/administration/backups/ /docs/administration/backups-and-updates/ 301
+/docs/administration/update-portico/ /docs/administration/backups-and-updates/ 301
+/docs/administration/move-a-server/ /docs/administration/backups-and-updates/ 301
+/docs/administration/logs-and-diagnostics/ /docs/administration/troubleshooting/ 301
+
+/docs/troubleshooting/ /docs/administration/troubleshooting/ 301
+/docs/troubleshooting/connection-basics/ /docs/administration/troubleshooting/ 301
+/docs/troubleshooting/server-not-found/ /docs/administration/troubleshooting/ 301
+/docs/troubleshooting/buffering/ /docs/administration/troubleshooting/ 301
+/docs/troubleshooting/playback-failed/ /docs/administration/troubleshooting/ 301
+/docs/troubleshooting/missing-media/ /docs/administration/troubleshooting/ 301
+/docs/troubleshooting/sign-in-problems/ /docs/administration/troubleshooting/ 301
+/docs/troubleshooting/live-tv-problems/ /docs/administration/troubleshooting/ 301
+
+/docs/security/ /docs/security/security-and-privacy/ 301
+/docs/security/security-model/ /docs/security/security-and-privacy/ 301
+/docs/security/account-security/ /docs/security/security-and-privacy/ 301
+/docs/security/private-media/ /docs/security/security-and-privacy/ 301
+/docs/security/data-and-retention/ /docs/security/security-and-privacy/ 301

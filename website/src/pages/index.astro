@@ -5,273 +5,433 @@ import FinalCta from '@/components/FinalCta.astro';
 import PlatformIcon from '@/components/PlatformIcon.astro';
 import { serverPlatforms, watchPlatforms } from '@/data/platforms';
 
-const included = [
-  { title: 'Remote access, set up for you', body: 'Sign in with a Portico Account and Portico handles the connection. In the future, Portico will offer a paid relay service for those who need it.', icon: '<circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />' },
-  { title: 'Downloads', body: 'Save titles to your phone or tablet and watch offline.', icon: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14" />' },
-  { title: 'Live TV and DVR', body: 'Watch live channels and record from your own tuner.', icon: '<rect x="3" y="6" width="18" height="12" rx="2" /><path d="m9 2 3 4 3-4" /><circle cx="17" cy="15" r="1" />' },
-  { title: 'Hardware transcoding', body: "Use the server's graphics hardware when a device needs a converted stream.", icon: '<rect x="6" y="6" width="12" height="12" rx="1.5" /><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" />' },
-  { title: 'Skip intros and credits', body: 'Portico looks for intros and credits during scans so you can skip past them. The owner approves any uncertain matches.', icon: '<path d="m5 5 9 7-9 7Z" /><path d="M18 5v14" />' },
-  { title: 'Synced lyrics', body: 'Lyrics that follow along with the song as it plays.', icon: '<path d="M9 18V5l11-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="17" cy="16" r="3" />' },
-  { title: 'Every app', body: 'Web, phone, tablet and TV apps, with nothing to buy.', icon: '<rect x="2" y="4" width="14" height="10" rx="1.5" /><path d="M6 18h6M9 14v4" /><rect x="17" y="8" width="5" height="11" rx="1.2" />' },
-  { title: 'Accounts for everyone', body: 'No charge per person, however many people you add.', icon: '<circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6" />' }
-];
-
 const faqs = [
   {
-    q: "What hardware does Portico need?",
-    a: "A Windows, macOS or Linux computer (or anything that runs Docker) that can reach your media files and stays on while people are watching. You'll also want a dependable home network, and a Portico app or web browser on each screen you watch on."
+    q: 'What hardware do I need to run Portico?',
+    a: 'Any Windows, macOS, or Linux machine — or a NAS or home server running Docker — that can reach your media folders and stay awake when people watch. If a screen needs on-the-fly video conversion, Portico automatically uses Intel Quick Sync, NVIDIA NVENC, VA-API, or Apple VideoToolbox.'
   },
   {
-    q: "What does Portico cost?",
-    a: "Nothing. The server, every app and every feature Portico has today are free, with no subscription and no ads, and they'll stay free. Later on, we plan to offer one optional paid add-on: a relay for servers that can't accept direct connections, designed so we can't see what you watch. Portico is licensed under the GPL, version 3 or later."
+    q: 'Is Portico really free?',
+    a: 'Yes. The server, every app, hardware transcoding, offline downloads, Live TV and DVR, and unlimited household accounts are free. Portico is open source under the MIT License. Later on, we plan to offer one optional paid add-on: an end-to-end encrypted relay for networks that cannot accept direct connections.'
   },
   {
-    q: "Do I need a Portico Account?",
-    a: "No. You can create a server owner that exists only on your server, and local accounts aren't reliant on connections to our servers. A Portico Account is optional. It gives you one sign-in across Portico apps, simple invitations, and a secure connection to your server that Portico sets up for you."
+    q: 'Do I have to create a Portico Account?',
+    a: 'No. You can run Portico completely locally with server-only accounts and zero connection to our hosted services. Linking a free Portico Account is optional — it gives you automatic remote access, a free SSL certificate, one sign-in across apps, and quick invites for family and friends.'
   },
   {
-    q: "Can I share my server with family and friends?",
-    a: "Yes. Give each person their own account, at no extra cost. Each person's profile keeps its own progress, My List, history and ratings, so you can stop on one screen and finish on another. You choose which libraries each person can see."
+    q: 'Can family and friends have their own watch history?',
+    a: 'Yes. Create as many accounts and profiles as you need at no extra cost. Every profile keeps its own Continue Watching row, watchlist, ratings, playback position, and parental or library limits.'
   }
 ];
 ---
 
-<BaseLayout title="Portico" description="Portico is a free media server that brings your movies, shows, music and more to every screen, with audiobooks and eBooks built in.">
-  <section class="opening" aria-labelledby="hero-title">
-    <div class="container opening-copy">
-      <h1 id="hero-title" class="type-mega"><span class="line">Stream your media</span> <span class="line">anywhere.</span></h1>
-      <p class="opening-lede">Portico is a <strong>free</strong> media server that brings your movies, shows, music and more to every screen.</p>
-      <div class="actions actions-center">
-        <a class="button button-primary" href="/download/">Get Portico</a>
-        <a class="button button-ghost" href="#features">See features</a>
-      </div>
-    </div>
-    <div class="opening-stage">
-      <Devices />
-    </div>
-  </section>
-
-  <section class="band unlock" aria-labelledby="free-title">
-    <div class="container unlock-grid" id="features">
-      <div class="unlock-head">
-        <h2 id="free-title" class="type-d1">Nothing to unlock.</h2>
-        <p class="lede unlock-lede"><strong>No premium plan here.</strong> Every feature Portico has today is free for everyone and will stay that way, and we'll keep improving Portico for free. We'll only charge for something new that costs us real money to run, like relaying video, and never for a feature you already have.</p>
-        <p class="lede unlock-lede"><strong>Open source, so it stays yours.</strong> Portico Server and the Portico apps are open source under the GPL, version 3 or later. Anyone can read, build and run the code, so you can always see how it works, and keep it running your way.</p>
-      </div>
-      <ul class="unlock-list" role="list">
-        {included.map((feature) => (
-          <li>
-            <span class="glyph"><svg viewBox="0 0 24 24" aria-hidden="true" set:html={feature.icon} /></span>
-            <h3>{feature.title}</h3>
-            <p>{feature.body}</p>
-          </li>
-        ))}
-      </ul>
-    </div>
-  </section>
-
-  <section class="band kinds" aria-labelledby="kinds-title">
+<BaseLayout title="Portico" description="Portico is a free media server that brings your movies, shows, music and more to every screen.">
+  <section class="hero-cinema" aria-labelledby="hero-title">
     <div class="container">
-      <div class="band-split kinds-head">
-        <h2 id="kinds-title" class="type-d1">Not just movies.</h2>
-        <p class="lede">A true library is more than movies and shows. Portico gives all your media a first-class experience, including music, audiobooks and eBooks – right out of the box.</p>
+      <div class="hero-top">
+        <h1 id="hero-title" class="t-hero">
+          <span class="line">Stream your media</span>
+          <span class="line">anywhere.</span>
+        </h1>
+        <div class="hero-intro">
+          <p class="t-lede">Portico is a <strong>free</strong> media server that brings your movies, shows, music and more to every screen.</p>
+          <div class="actions">
+            <a class="button button-primary button-large" href="/download/">Get Portico</a>
+            <a class="button button-ghost button-large" href="https://web.getportico.tv">Open Portico Web</a>
+          </div>
+          <p class="hero-meta">
+            Server for Windows, macOS, Linux, and Docker. Free and <a href="/license/">MIT open source</a>.
+          </p>
+        </div>
+      </div>
+      <div class="cinema-stage">
+        <Devices />
+      </div>
+    </div>
+  </section>
+
+  <section class="band-rule" id="features" aria-labelledby="collection-title">
+    <div class="container">
+      <div class="spotlight-split">
+        <figure class="cinema-frame">
+          <div class="cinema-frame-glow" style="--shot: url('/media/portico-detail.png')" aria-hidden="true"></div>
+          <div class="cinema-frame-bezel">
+            <img
+              src="/media/portico-detail.png"
+              alt="Portico Web showing the Fargo series detail view with poster artwork, metadata, and Play next episode button"
+              width="1280"
+              height="720"
+              loading="lazy"
+              decoding="async"
+            />
+          </div>
+        </figure>
+        <div class="spotlight-copy">
+          <h2 id="collection-title" class="t-h1">Your library, ready to play.</h2>
+          <p class="t-lede">Point Portico at your drives and it pulls in posters, cast, ratings, chapters, and subtitles automatically. Hit play and it streams your original file straight to the screen whenever the device supports it.</p>
+          <ul class="spotlight-notes" role="list">
+            <li>
+              <strong>Pick up anywhere</strong>
+              <span>Pause on the living room TV and resume on your phone down to the second.</span>
+            </li>
+            <li>
+              <strong>Skip intros</strong>
+              <span>Detects opening credits and end slates during library scans so you jump straight into the episode.</span>
+            </li>
+            <li>
+              <strong>Separate profiles</strong>
+              <span>Every person gets their own Continue Watching row, watchlist, ratings, and age or library limits.</span>
+            </li>
+          </ul>
+        </div>
       </div>
 
-      <ul class="kinds-grid" role="list">
-        <li class="kind kind-movies">
-          <div class="kind-art" aria-hidden="true">
-            <div class="art-posters"><i></i><i></i><i></i></div>
-            <span class="art-chip">Collection<small>3 titles on your server</small></span>
-          </div>
-          <h3>Movies</h3>
-          <p>Your films, with collections kept together.</p>
-        </li>
+      <div class="media-deck" data-tab-group>
+        <div class="deck-tabs" role="tablist" aria-label="Media types supported by Portico">
+          <button class="deck-tab" type="button" role="tab" id="tab-movies" aria-controls="panel-movies" aria-selected="true">
+            <span class="deck-tab-name">Movies</span>
+            <span class="deck-tab-hint">4K HDR &amp; collections</span>
+          </button>
+          <button class="deck-tab" type="button" role="tab" id="tab-tv" aria-controls="panel-tv" aria-selected="false" tabindex="-1">
+            <span class="deck-tab-name">TV &amp; Anime</span>
+            <span class="deck-tab-hint">Seasons &amp; absolute order</span>
+          </button>
+          <button class="deck-tab" type="button" role="tab" id="tab-music" aria-controls="panel-music" aria-selected="false" tabindex="-1">
+            <span class="deck-tab-name">Music</span>
+            <span class="deck-tab-hint">Synced lyrics &amp; mixes</span>
+          </button>
+          <button class="deck-tab" type="button" role="tab" id="tab-audiobooks" aria-controls="panel-audiobooks" aria-selected="false" tabindex="-1">
+            <span class="deck-tab-name">Audiobooks</span>
+            <span class="deck-tab-hint">Chapters &amp; sleep timer</span>
+          </button>
+          <button class="deck-tab" type="button" role="tab" id="tab-books" aria-controls="panel-books" aria-selected="false" tabindex="-1">
+            <span class="deck-tab-name">Books &amp; Comics</span>
+            <span class="deck-tab-hint">EPUB, PDF, CBZ</span>
+          </button>
+          <button class="deck-tab" type="button" role="tab" id="tab-live" aria-controls="panel-live" aria-selected="false" tabindex="-1">
+            <span class="deck-tab-name">Live TV &amp; DVR</span>
+            <span class="deck-tab-hint">Guide &amp; recordings</span>
+          </button>
+        </div>
 
-        <li class="kind kind-tv">
-          <div class="kind-art" aria-hidden="true">
-            <div class="art-seasons"><span>Season 1</span><span class="is-on">Season 2</span><span>Season 3</span></div>
-            <div class="art-row"><b>Episode 4</b><i style="--progress: 100%"></i></div>
-            <div class="art-row"><b>Episode 5</b><i style="--progress: 38%"></i></div>
-            <span class="art-pill">Skip intro</span>
-          </div>
-          <h3>TV shows</h3>
-          <p>Pick up the next episode and skip the intros.</p>
-        </li>
-
-        <li class="kind kind-anime">
-          <div class="kind-art" aria-hidden="true">
-            <div class="art-row art-row-dim"><b>Episode 212</b></div>
-            <div class="art-row art-row-now"><b>Episode 213</b><i style="--progress: 54%"></i></div>
-            <div class="art-row art-row-dim"><b>Episode 214</b></div>
-            <span class="art-chip">Absolute numbering</span>
-          </div>
-          <h3>Anime</h3>
-          <p>Long-running series, always in the right order.</p>
-        </li>
-
-        <li class="kind kind-music">
-          <div class="kind-art" aria-hidden="true">
-            <div class="art-lyrics">
-              <span>All the windows open</span>
-              <span class="is-on">and the evening coming in</span>
-              <span>we can stay a little longer</span>
+        <div class="deck-stage">
+          <article class="deck-panel" id="panel-movies" role="tabpanel" aria-labelledby="tab-movies" data-kind="movies">
+            <div class="deck-copy">
+              <h3>Movies at full quality.</h3>
+              <p>Keep multiple editions or resolutions grouped under one title, browse collections together, and search OpenSubtitles right from the player.</p>
+              <ul class="deck-facts" role="list">
+                <li>Direct Play for 4K HDR, Dolby Vision, and lossless audio tracks</li>
+                <li>Group theatrical cuts, director's cuts, and remuxes cleanly</li>
+                <li>Automatic collection grouping and custom smart filters</li>
+              </ul>
             </div>
-            <div class="art-mixes"><span>Ambient mix</span><span>From your listening</span></div>
-          </div>
-          <h3>Music</h3>
-          <p>Albums, personal mixes and lyrics that follow along.</p>
-        </li>
-
-        <li class="kind kind-live">
-          <div class="kind-art" aria-hidden="true">
-            <div class="art-row art-channel art-row-now"><b>2.1</b><span>Evening News</span><em>Live</em></div>
-            <div class="art-row art-channel"><b>4.1</b><span>Late Movie</span></div>
-            <div class="art-row art-channel art-row-dim"><b>7.1</b><span>Nature Hour</span></div>
-            <span class="art-pill art-recording"><i></i>Recording</span>
-          </div>
-          <h3>Live TV</h3>
-          <p>Live channels and recordings from your own tuner.</p>
-        </li>
-
-        <li class="kind kind-audiobooks">
-          <div class="kind-art" aria-hidden="true">
-            <div class="art-cover"></div>
-            <div class="art-listen">
-              <small>Chapter 14 of 32</small>
-              <div class="art-scrub"><i style="--progress: 42%"></i></div>
-              <div class="art-controls">
-                <span class="art-pill">1.25×</span>
-                <span class="art-pill"><svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" /></svg>Sleep timer</span>
-                <span class="art-pill"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" /></svg>Chapters</span>
+            <div class="deck-visual" aria-hidden="true">
+              <div class="mock-row mock-row-active">
+                <div class="mock-row-main">
+                  <strong>Blade Runner 2049</strong>
+                  <small>2017 · 2h 44m · 4K Remux</small>
+                </div>
+                <span class="mock-pill mock-pill-accent">Direct Play</span>
+              </div>
+              <div class="mock-row">
+                <div class="mock-row-main">
+                  <strong>Audio</strong>
+                  <small>English TrueHD 7.1 Atmos</small>
+                </div>
+                <span class="mock-row-end">Original</span>
+              </div>
+              <div class="mock-row">
+                <div class="mock-row-main">
+                  <strong>Subtitles</strong>
+                  <small>English (SDH · PGS)</small>
+                </div>
+                <span class="mock-row-end">Synced</span>
+              </div>
+              <div class="mock-meta">
+                <span class="mock-pill">Collection · 2 titles</span>
+                <span class="mock-pill">2 versions</span>
               </div>
             </div>
-          </div>
-          <h3>Audiobooks</h3>
-          <p>Chapters, speed control and a sleep timer.</p>
-        </li>
+          </article>
 
-        <li class="kind kind-ebooks">
-          <div class="kind-art" aria-hidden="true">
-            <div class="art-page">
-              <span class="art-line"></span><span class="art-line"></span><span class="art-line art-line-mark"></span><span class="art-line"></span><span class="art-line art-line-short"></span>
-              <span class="art-gap"></span>
-              <span class="art-line"></span><span class="art-line"></span><span class="art-line art-line-short"></span>
+          <article class="deck-panel" id="panel-tv" role="tabpanel" aria-labelledby="tab-tv" data-kind="tv" hidden>
+            <div class="deck-copy">
+              <h3>TV shows and long-running anime.</h3>
+              <p>Seasons stay tidy, specials land in the right spot, and long-running anime libraries support absolute episode numbering alongside aired and DVD order.</p>
+              <ul class="deck-facts" role="list">
+                <li>Match with TMDB, TheTVDB, or AniList per library</li>
+                <li>Automatic intro and credits detection with owner review</li>
+                <li>Queue the next episode automatically across every device</li>
+              </ul>
             </div>
-            <div class="art-display">
-              <span class="art-aa">Aa</span>
-              <span class="art-swatch art-swatch-light"></span><span class="art-swatch art-swatch-sepia"></span><span class="art-swatch art-swatch-dark is-on"></span>
+            <div class="deck-visual" aria-hidden="true">
+              <div class="mock-meta">
+                <span class="mock-pill mock-pill-accent">Season 2</span>
+                <span class="mock-pill">Absolute numbering</span>
+                <span class="mock-pill">Skip intro</span>
+              </div>
+              <div class="mock-row">
+                <div class="mock-row-main">
+                  <strong>Episode 4 · Fear and Trembling</strong>
+                  <small>Watched</small>
+                </div>
+                <span class="mock-row-end">48m</span>
+              </div>
+              <div class="mock-row mock-row-active">
+                <div class="mock-row-main">
+                  <strong>Episode 5 · The Gift of the Magi</strong>
+                  <div class="mock-bar" style="margin-top: 6px"><i style="--progress: 42%"></i></div>
+                </div>
+                <span class="mock-row-end">29m left</span>
+              </div>
+              <div class="mock-row">
+                <div class="mock-row-main">
+                  <strong>Episode 6 · Rhinoceros</strong>
+                  <small>Up next</small>
+                </div>
+                <span class="mock-row-end">51m</span>
+              </div>
             </div>
-            <div class="art-comic"><i></i><i></i><i></i><i></i></div>
-          </div>
-          <h3>eBooks</h3>
-          <p>Books and comics in a reader you make your own.</p>
-        </li>
-      </ul>
-    </div>
-  </section>
+          </article>
 
-  <section class="band private" aria-labelledby="access-title">
-    <div class="container">
-      <div class="band-split">
-        <h2 id="access-title" class="type-d1">Truly simple remote access.</h2>
-        <p class="lede">Link your server to a free Portico Account and Portico takes care of the networking. Family and friends sign in on their own devices, and your server is there, at home or away.</p>
-      </div>
-      <ul class="access-grid" role="list">
-        <li class="access-card">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg>
-          <h3>Network setup made easy</h3>
-          <p>Portico automatically coordinates secure connections between your server and client devices. Setup takes just a few minutes.</p>
-        </li>
-        <li class="access-card">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5.5c0 4.6 3 8 7 9.5 4-1.5 7-4.9 7-9.5V6Z" /><path d="m9 12 2.2 2.2L15.5 10" /></svg>
-          <h3>Secure by default</h3>
-          <p>Every Portico server gets a free SSL certificate, and comes with enhanced security features that help prevent automated network attacks when using remote access.</p>
-        </li>
-        <li class="access-card">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z" /><path d="M14 14h2v2h-2zM18 14h2M14 18h2v2M18 18h2v2h-2" /></svg>
-          <h3>Invites made easy</h3>
-          <p>Invite family and friends with a simple invite link or QR code. With a Portico Account, they just sign in and enjoy.</p>
-        </li>
-      </ul>
-      <div class="trust">
-        <p class="trust-lead">Portico makes it easy to handle sign-in and connections, but we never see your library, file metadata or watch history.</p>
-        <ul class="trust-points" role="list">
-          <li><strong>Optional by design.</strong> Want even more separation? Portico Services are optional: Portico Server supports local accounts, which aren't reliant on connections to our servers.</li>
-          <li><strong>Open source.</strong> Portico is licensed under the GPL, version 3 or later, so anyone can read the code and check what it does.</li>
-          <li><strong>Optional relay, coming later.</strong> For servers that can't (or would rather not) use a typical network setup, we plan to offer a paid relay, designed so we can't see what you watch. It's the only paid service planned, and standard remote access, including through Portico Services, will always be free.</li>
-        </ul>
-        <div class="private-links">
-          <a class="text-link" href="/docs/remote/how-portico-connects/">How Portico connects</a>
-          <a class="text-link" href="/privacy/">Read the privacy policy</a>
-          <a class="text-link" href="https://github.com/PorticoMediaServer/portico">View the source</a>
+          <article class="deck-panel" id="panel-music" role="tabpanel" aria-labelledby="tab-music" data-kind="music" hidden>
+            <div class="deck-copy">
+              <h3>A real music player, not an afterthought.</h3>
+              <p>Stream lossless FLAC albums gaplessly, follow timed lyrics as songs play, and spin up sonic mixes built directly from the tracks on your server.</p>
+              <ul class="deck-facts" role="list">
+                <li>Gapless playback with lossless Direct Play and smart caching</li>
+                <li>Time-synced lyrics from embedded tags, sidecars, or LRCLIB</li>
+                <li>Personal mixes and sound-alike radio powered by local audio analysis</li>
+              </ul>
+            </div>
+            <div class="deck-visual" aria-hidden="true">
+              <div class="mock-lyrics">
+                <span>All the windows open</span>
+                <span class="is-current">and the evening coming in</span>
+                <span>we can stay a little longer</span>
+              </div>
+              <div class="mock-bar"><i style="--progress: 64%"></i></div>
+              <div class="mock-meta">
+                <span class="mock-pill mock-pill-accent">FLAC · 24-bit / 96 kHz</span>
+                <span class="mock-pill">Ambient mix</span>
+                <span class="mock-pill">Gapless</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="deck-panel" id="panel-audiobooks" role="tabpanel" aria-labelledby="tab-audiobooks" data-kind="audiobooks" hidden>
+            <div class="deck-copy">
+              <h3>Audiobooks that remember every chapter.</h3>
+              <p>Keep multi-file and M4B audiobooks organized by author and series, with exact position sync between your car, phone, and desktop.</p>
+              <ul class="deck-facts" role="list">
+                <li>Full chapter navigation and series reading order</li>
+                <li>Variable playback speed and sleep timer built in</li>
+                <li>Download full books to your phone before a flight</li>
+              </ul>
+            </div>
+            <div class="deck-visual" aria-hidden="true">
+              <div class="mock-row mock-row-active">
+                <div class="mock-row-main">
+                  <strong>Chapter 14 · The Long Crossing</strong>
+                  <small>18 min left in chapter · 6h 12m left in book</small>
+                </div>
+                <span class="mock-pill mock-pill-accent">1.25×</span>
+              </div>
+              <div class="mock-bar"><i style="--progress: 46%"></i></div>
+              <div class="mock-meta">
+                <span class="mock-pill">Sleep timer · End of chapter</span>
+                <span class="mock-pill">32 chapters</span>
+                <span class="mock-pill">Saved offline</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="deck-panel" id="panel-books" role="tabpanel" aria-labelledby="tab-books" data-kind="books" hidden>
+            <div class="deck-copy">
+              <h3>Books and comics in one clean reader.</h3>
+              <p>Open EPUBs, PDFs, and comic archives on your tablet, phone, or browser with synced pages, highlights, notes, and reading themes.</p>
+              <ul class="deck-facts" role="list">
+                <li>Customizable typography, margins, and light, sepia, or night themes</li>
+                <li>Bookmarks, highlights, and notes sync across devices</li>
+                <li>Single-page, spread, and panel-friendly comic viewing</li>
+              </ul>
+            </div>
+            <div class="deck-visual" aria-hidden="true">
+              <div class="mock-page">
+                <span class="mock-line"></span>
+                <span class="mock-line"></span>
+                <span class="mock-line mock-line-highlight"></span>
+                <span class="mock-line"></span>
+                <span class="mock-line mock-line-short"></span>
+              </div>
+              <div class="mock-swatches">
+                <span class="mock-pill">Page 142 of 384</span>
+                <div class="mock-dots">
+                  <span class="mock-swatch mock-swatch-paper"></span>
+                  <span class="mock-swatch mock-swatch-sepia"></span>
+                  <span class="mock-swatch mock-swatch-night"></span>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="deck-panel" id="panel-live" role="tabpanel" aria-labelledby="tab-live" data-kind="live" hidden>
+            <div class="deck-copy">
+              <h3>Live TV and DVR from your own tuner.</h3>
+              <p>Connect an HDHomeRun or network tuner, browse a fast full-screen channel guide, and schedule one-off or series recordings straight into your library.</p>
+              <ul class="deck-facts" role="list">
+                <li>Fast electronic program guide with live now-playing rows</li>
+                <li>Recordings land directly in your Recorded TV library</li>
+                <li>Hardware transcoding keeps live channels smooth away from home</li>
+              </ul>
+            </div>
+            <div class="deck-visual" aria-hidden="true">
+              <div class="mock-row mock-row-active">
+                <div class="mock-row-main">
+                  <strong>2.1 · Evening News</strong>
+                  <small>6:00 PM – 7:00 PM</small>
+                </div>
+                <span class="mock-pill mock-pill-live"><i class="mock-dot"></i>Live</span>
+              </div>
+              <div class="mock-row">
+                <div class="mock-row-main">
+                  <strong>4.1 · Late Feature</strong>
+                  <small>7:00 PM – 9:30 PM</small>
+                </div>
+                <span class="mock-pill">Scheduled</span>
+              </div>
+              <div class="mock-row">
+                <div class="mock-row-main">
+                  <strong>7.1 · Nature Hour</strong>
+                  <small>7:00 PM – 8:00 PM</small>
+                </div>
+                <span class="mock-row-end">HD 1080i</span>
+              </div>
+            </div>
+          </article>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="band screens" aria-labelledby="screens-title">
+  <section class="band-rule" aria-labelledby="screens-title">
     <div class="container">
-      <div class="band-split">
-        <h2 id="screens-title" class="type-d1">Apps for the screens you already own.</h2>
-        <p class="lede">A web app, plus native apps for phones, tablets, TVs and streaming players. The TV apps are made for a remote, and the phone apps for touch.</p>
+      <div class="band-header">
+        <h2 id="screens-title" class="t-h1">Made for every screen you own.</h2>
+        <p class="t-lede">Native apps tuned for a couch remote on TVs, thumb navigation and offline downloads on phones and tablets, plus desktop and web apps that open in seconds.</p>
       </div>
-      <div class="device-wall">
-        <div class="device-group device-group-watch">
-          <h3>Watch on</h3>
-          <ul role="list">
+      <div class="hardware-matrix">
+        <div class="hardware-group">
+          <div class="hardware-group-head">
+            <h3>Watch on</h3>
+            <span class="hardware-group-note">TV, mobile, desktop, and browser</span>
+          </div>
+          <ul class="hardware-list" role="list">
             {watchPlatforms.map((platform) => (
               <li><PlatformIcon name={platform.icon} /><span>{platform.name}</span></li>
             ))}
           </ul>
         </div>
-        <div class="device-group device-group-server">
-          <h3>Run the server on</h3>
-          <ul role="list">
+        <div class="hardware-group">
+          <div class="hardware-group-head">
+            <h3>Run the server on</h3>
+            <span class="hardware-group-note">Single binary or container</span>
+          </div>
+          <ul class="hardware-list hardware-list-server" role="list">
             {serverPlatforms.map((platform) => (
               <li><PlatformIcon name={platform.icon} /><span>{platform.name}</span></li>
             ))}
           </ul>
         </div>
       </div>
-      <a class="text-link" href="/download/">See all downloads</a>
-    </div>
-  </section>
-
-  <section class="band setup" aria-labelledby="steps-title">
-    <div class="container">
-      <h2 id="steps-title" class="type-d1 band-title">How setup works.</h2>
-      <ol class="steps" role="list">
-        <li>
-          <span class="step-n" aria-hidden="true">1</span>
-          <h3>Install the server</h3>
-          <p>On the computer that holds your media, install Portico Server for Windows, macOS or Linux, or run it in Docker.</p>
-        </li>
-        <li>
-          <span class="step-n" aria-hidden="true">2</span>
-          <h3>Add your folders</h3>
-          <p>Create a library for each kind of media. Portico scans the files and fills in artwork and details.</p>
-        </li>
-        <li>
-          <span class="step-n" aria-hidden="true">3</span>
-          <h3>Add the people who watch</h3>
-          <p>Create an account for each person, then sign in from Portico Web or a Portico app on any screen.</p>
-        </li>
-      </ol>
-      <a class="text-link" href="/docs/start/quick-start/">Read the quick start</a>
-    </div>
-  </section>
-
-  <section class="band questions" aria-labelledby="faq-title">
-    <div class="container questions-grid">
-      <div class="questions-head">
-        <h2 id="faq-title" class="type-d1">Common questions.</h2>
-        <p>Guides for installing Portico, adding media, remote access and backups, plus help when a connection or a file won't play.</p>
-        <a class="text-link" href="/docs/">Browse the docs</a>
+      <div class="hardware-foot">
+        <p>Every app connects directly to your server over LAN or HTTPS.</p>
+        <a class="link-quiet" href="/download/">See all downloads and release status</a>
       </div>
-      <div class="questions-list">
+    </div>
+  </section>
+
+  <section class="band-rule" aria-labelledby="depth-title">
+    <div class="container">
+      <div class="arch-split">
+        <div class="arch-story">
+          <h2 id="depth-title" class="t-h1">Simple on day one. Deep when you want control.</h2>
+          <p class="t-lede">Most people just want to install a server, share it with family, and start watching. Link a free Portico Account and Portico handles HTTPS certificates, remote connections, and QR code invites automatically.</p>
+          <ul class="arch-commitments" role="list">
+            <li><strong>Your media stays private.</strong> Portico Services only coordinate sign-in and direct routes. We never see your titles, filenames, library metadata, or watch history.</li>
+            <li><strong>Local-only mode anytime.</strong> Prefer zero external dependencies? Run Portico with local accounts only — your server never phones home.</li>
+            <li><strong>Optional encrypted relay later.</strong> For double-NAT or locked-down networks, we plan one optional paid relay designed so Portico cannot decrypt what you stream. Direct remote access stays free.</li>
+          </ul>
+          <div class="arch-links">
+            <a class="link-quiet" href="/docs/remote/remote-access/">How remote access works</a>
+            <a class="link-quiet" href="/privacy/">Privacy policy</a>
+            <a class="link-quiet" href="/developers/">Explore the /v1 API</a>
+          </div>
+        </div>
+
+        <dl class="spec-ledger" aria-label="Technical capabilities">
+          <div class="spec-row">
+            <dt>Direct Play &amp; GPU</dt>
+            <dd><strong>Direct Play first</strong>, with automatic hardware transcoding via Intel Quick Sync, NVIDIA NVENC, VA-API, and Apple VideoToolbox when a screen or connection needs conversion.</dd>
+          </div>
+          <div class="spec-row">
+            <dt>Metadata control</dt>
+            <dd>Match against TMDB, TheTVDB, and AniList, lock individual fields so scans never overwrite your edits, undo changes from history, and merge or split versions cleanly.</dd>
+          </div>
+          <div class="spec-row">
+            <dt>Offline downloads</dt>
+            <dd>Save movies, episodes, whole seasons, albums, or audiobooks straight to phones and tablets in original or converted quality.</dd>
+          </div>
+          <div class="spec-row">
+            <dt>Single-binary server</dt>
+            <dd>Fast Go server backed by SQLite with built-in backups, storage diagnostics, and live activity monitoring — no external database cluster to babysit.</dd>
+          </div>
+          <div class="spec-row">
+            <dt>MIT open source</dt>
+            <dd>Free to run, audit, fork, and build on under the <a class="link-quiet" href="/license/">MIT License</a>, with a documented <code>/v1</code> OpenAPI 3.1 contract, signed webhooks, and MCP support.</dd>
+          </div>
+        </dl>
+      </div>
+
+      <div class="start-strip">
+        <div class="start-strip-head">
+          <h3>Up and streaming in three steps</h3>
+          <a class="link-quiet" href="/docs/start/quick-start/">Read the quick start guide</a>
+        </div>
+        <ol class="sequence-grid" role="list">
+          <li>
+            <span class="sequence-num">Step 1</span>
+            <h4>Install Portico Server</h4>
+            <p>Download the native installer for Windows, macOS, or Linux, or launch the multi-arch Docker container.</p>
+          </li>
+          <li>
+            <span class="sequence-num">Step 2</span>
+            <h4>Add your media folders</h4>
+            <p>Create libraries for movies, shows, anime, music, audiobooks, or books. Portico scans your files and fetches artwork automatically.</p>
+          </li>
+          <li>
+            <span class="sequence-num">Step 3</span>
+            <h4>Watch from any screen</h4>
+            <p>Open Portico Web or a native app, invite household members with a link or QR code, and press play.</p>
+          </li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section class="band-rule" aria-labelledby="faq-title">
+    <div class="container faq-grid">
+      <div class="faq-head">
+        <h2 id="faq-title" class="t-h2">Common questions.</h2>
+        <p>Need setup steps, Docker compose examples, or playback troubleshooting? Everything is in the documentation.</p>
+        <div>
+          <a class="link-quiet" href="/docs/">Browse the docs</a>
+        </div>
+      </div>
+      <div class="faq-list">
         {faqs.map((item) => (
           <details>
-            <summary>{item.q}<span class="questions-icon" aria-hidden="true"></span></summary>
+            <summary>{item.q}<span class="faq-plus" aria-hidden="true"></span></summary>
             <p>{item.a}</p>
           </details>
         ))}
@@ -279,5 +439,5 @@ const faqs = [
     </div>
   </section>
 
-  <FinalCta id="cta-title" secondary={{ label: 'Quick start', href: '/docs/start/quick-start/' }} />
+  <FinalCta id="cta-title" secondary={{ label: 'Read the quick start', href: '/docs/start/quick-start/' }} />
 </BaseLayout>
