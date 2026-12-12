@@ -132,7 +132,10 @@ test('connectPairedServer persists all server addresses and restoreNativeSession
     const url = new URL(String(input));
     if (url.origin !== liveOrigin) throw new TypeError('unreachable');
     if (url.pathname === '/v1/system/identity-proof') {
-      return new Response(JSON.stringify(signedProof(JSON.parse(String(init?.body)))), {headers: {'Content-Type': 'application/json'}});
+      const q = (init?.method ?? 'GET').toUpperCase() === 'GET'
+        ? {baseUrl: url.searchParams.get('baseUrl') ?? url.origin, nonce: url.searchParams.get('nonce') ?? ''}
+        : JSON.parse(String(init?.body));
+      return new Response(JSON.stringify(signedProof(q)), {headers: {'Content-Type': 'application/json'}});
     }
     if (url.pathname === '/v1/me') {
       return new Response(JSON.stringify(me({accountId: 'a', profileId: 'p', serverId: pin.serverId, authority: 'local', role: 'owner'})), {headers: {'Content-Type': 'application/json'}});

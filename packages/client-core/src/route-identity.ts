@@ -3,11 +3,13 @@ import {observeResponseClock} from './server-clock.ts';
 import {addressClass,formatIP,parseDirectName,parseIP,sameIP} from './network-locality.ts';
 /** P09 connection evidence. None of these values grants a viewer or media lease. */
 export type ServerPin = Readonly<{serverId:string;publicKey:string;fingerprint:string}>;
-/** Verified route identity plus optional authorization of exact TLS leaf certificates. */
-export type RouteProof = Readonly<ServerPin & {tlsCertificateFingerprints?:readonly string[]}>;
+/** Advisory connection facts returned by GET /v1/system/identity-proof (never proof of identity or locality). */
+export type ProofConnectionHints = Readonly<{atHome?:boolean;secureConnections?:'preferred'|'required'}>;
+/** Verified route identity plus optional authorization of exact TLS leaf certificates and advisory connection hints. */
+export type RouteProof = Readonly<ServerPin & {tlsCertificateFingerprints?:readonly string[];connection?:ProofConnectionHints}>;
 // A plain/cached pin or a deserialized proof must never stand for this connection's nonce
 // exchange. Only probeRoute can register a result, after all cryptographic checks pass.
-const proofObservations=new WeakMap<RouteProof,Readonly<{origin:string;receivedAt:number;tlsLeaf?:string}>>();
+const proofObservations=new WeakMap<RouteProof,Readonly<{origin:string;receivedAt:number;tlsLeaf?:string;connection?:ProofConnectionHints}>>();
 /** This exact object was proved fresh for this origin recently. Native additionally supplies
  * the TLS leaf observed by that SAME proof-only exchange, never a TXT or response-header claim. */
 export function isCurrentRouteProof(origin:string,proof:RouteProof,now=Date.now()):boolean {
@@ -19,6 +21,31 @@ export function isCurrentRouteProof(origin:string,proof:RouteProof,now=Date.now(
  * from HTTP headers, Bonjour TXT, a remembered pin, or a separate certificate observation. */
 export function observedRouteTLSLeaf(origin:string,proof:RouteProof,now=Date.now()):string|undefined {
  return isCurrentRouteProof(origin,proof,now)?proofObservations.get(proof)?.tlsLeaf:undefined;
+}
+/** Advisory connection facts observed during this exact fresh proof exchange, if the server included them. */
+export function observedRouteConnection(origin:string,proof:RouteProof,now=Date.now()):ProofConnectionHints|undefined {
+ return isCurrentRouteProof(origin,proof,now)?proofObservations.get(proof)?.connection:undefined;
+}
+/** Strict match for anonymous identity-proof exchanges (CORS-simple GET with nonce, or legacy POST fallback). */
+export function isIdentityProofRequest(origin:string,input:unknown,method?:string,body?:unknown):boolean {
+ if(typeof input!=='string')return false;
+ let canonical:string;try{canonical=routeOrigin(origin);}catch{return false;}
+ const verb=(method??'GET').toUpperCase();
+ if(verb==='POST'){
+  return input===canonical+serverPath('POST /v1/system/identity-proof')&&typeof body==='string';
+ }
+ if(verb==='GET'&&body==null){
+  let parsed:URL;try{parsed=new URL(input);}catch{return false;}
+  if(parsed.origin!==canonical||parsed.username||parsed.password||parsed.hash||parsed.pathname!==serverPath('GET /v1/system/identity-proof'))return false;
+  const keys=[...parsed.searchParams.keys()];
+  if(!keys.length||keys.some(k=>k!=='nonce'&&k!=='baseUrl'))return false;
+  const nonces=parsed.searchParams.getAll('nonce');
+  if(nonces.length!==1||!/^[A-Za-z0-9_-]{43}$/.test(nonces[0]!))return false;
+  const baseUrls=parsed.searchParams.getAll('baseUrl');
+  if(baseUrls.length>1||(baseUrls.length===1&&baseUrls[0]!==canonical))return false;
+  return true;
+ }
+ return false;
 }
 export type SignedRoutes = Readonly<{payload:string;signature:string}>;
 export type RouteKey = Readonly<{keyId:string;publicKey:string}>;
@@ -211,6 +238,20 @@ export async function routeJSON(response:Response,signal:AbortSignal,max=32768):
  const reader=response.body.getReader(),chunks:Uint8Array[]=[];let length=0;const abort=()=>{void reader.cancel().catch(()=>{});};signal.addEventListener('abort',abort,{once:true});
  try{for(;;){if(signal.aborted)throw new RouteError('cancelled','Connection check cancelled.');const next=await reader.read();if(next.done)break;length+=next.value.byteLength;if(length>max)throw new RouteError('invalid_response','Connection response exceeded its limit.');chunks.push(next.value);}if(signal.aborted)throw new RouteError('cancelled','Connection check cancelled.');const bytes=new Uint8Array(length);let n=0;for(const b of chunks){bytes.set(b,n);n+=b.length;}return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}finally{signal.removeEventListener('abort',abort);void reader.cancel().catch(()=>{});try{reader.releaseLock();}catch{}}
 }
+function parseProofConnection(value:unknown):ProofConnectionHints|undefined {
+ if(value===undefined)return undefined;
+ if(!object(value))throw new RouteError('invalid_identity','Invalid signed connection evidence.');
+ const atHome=typeof value.atHome==='boolean'?value.atHome:undefined;
+ const secureConnections=value.secureConnections==='preferred'||value.secureConnections==='required'?value.secureConnections:undefined;
+ if(atHome===undefined&&secureConnections===undefined)return undefined;
+ return Object.freeze({...(atHome!==undefined?{atHome}:{}),...(secureConnections!==undefined?{secureConnections}:{})});
+}
+function proofEnvelope(value:unknown):{signed:SignedRoutes;connection?:ProofConnectionHints} {
+ if(!object(value)||Object.keys(value).some(k=>!['payload','signature','connection'].includes(k))||typeof value.payload!=='string'||typeof value.signature!=='string')throw new RouteError('invalid_identity','Invalid signed connection evidence.');
+ routeBytes(value.payload,undefined,32768);routeBytes(value.signature,64);
+ const connection=parseProofConnection(value.connection);
+ return {signed:Object.freeze({payload:value.payload,signature:value.signature}),...(connection?{connection}:{})};
+}
 export async function probeRoute(origin:string,pin:ServerPin|undefined,options:{fetcher?:typeof fetch;crypto?:RouteCrypto;signal?:AbortSignal;now?:()=>number;
  /** A trusted native bridge reads its actual TLS observation keyed by this exact proof
   * Response. Not an HTTP header. Absence cannot establish Bonjour-based home trust. */
@@ -220,12 +261,20 @@ export async function probeRoute(origin:string,pin:ServerPin|undefined,options:{
  const controller=new AbortController(),cancel=()=>controller.abort();options.signal?.addEventListener('abort',cancel,{once:true});const timer=setTimeout(cancel,3000);
  try{
   if(options.signal?.aborted)cancel();if(controller.signal.aborted)throw new RouteError('cancelled','Connection check cancelled.');
-  const sentAt=Date.now();
-  const response=await (options.fetcher??globalThis.fetch)((baseUrl) + serverPath('POST /v1/system/identity-proof'),{method:'POST',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal,headers:{Accept:'application/json; portico-route-proof=2','Content-Type':'application/json'},body:JSON.stringify({baseUrl,nonce})});
+  const fetcher=options.fetcher??globalThis.fetch;
+  let sentAt=Date.now();
+  // CORS-simple GET avoids browser OPTIONS preflight; fall back to POST on 405 for older servers.
+  let response=await fetcher(baseUrl+serverPath('GET /v1/system/identity-proof',{query:{nonce,baseUrl}}),{method:'GET',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal,headers:{Accept:'application/json; portico-route-proof=2'}});
+  if(response.status===405){
+   void response.body?.cancel().catch(()=>{});
+   if(controller.signal.aborted)throw new RouteError('cancelled','Connection check cancelled.');
+   sentAt=Date.now();
+   response=await fetcher(baseUrl+serverPath('POST /v1/system/identity-proof'),{method:'POST',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal,headers:{Accept:'application/json; portico-route-proof=2','Content-Type':'application/json'},body:JSON.stringify({baseUrl,nonce})});
+  }
   // The first answer on every connection: it teaches this server's clock before anything is judged by it.
   observeResponseClock(baseUrl,response,sentAt);
   const tlsLeaf=options.observedTLSLeaf?.(response);if(tlsLeaf!==undefined)routeBytes(tlsLeaf,32);
-  const signed=envelope(await routeJSON(response,controller.signal,8192)),v=parseSignedJSON(signed);
+  const {signed,connection}=proofEnvelope(await routeJSON(response,controller.signal,8192)),v=parseSignedJSON(signed);
   const certificateField=v.version==='1'?'certificates':'tlsCertificateFingerprints';
   if(Object.keys(v).some(k=>!['kind','version','baseUrl','nonce','serverId','publicKey','fingerprint',certificateField].includes(k))||v.kind!=='portico.route-proof'||(v.version!=='1'&&v.version!=='2')||v.baseUrl!==baseUrl||v.nonce!==nonce||typeof v.serverId!=='string'||typeof v.publicKey!=='string'||typeof v.fingerprint!=='string')throw new RouteError('identity_mismatch','The server did not prove this connection.');
   let fingerprints:readonly string[]|undefined;
@@ -242,7 +291,9 @@ export async function probeRoute(origin:string,pin:ServerPin|undefined,options:{
   // `receivedAt` is this device's clock only, measured against itself in `isCurrentRouteProof`.
   const receivedAt=options.now?.()??Date.now();
   if(controller.signal.aborted)throw new RouteError('cancelled','Connection check cancelled.');
-  const proof:RouteProof=fingerprints?Object.freeze({...actual,tlsCertificateFingerprints:fingerprints}):actual;
-  proofObservations.set(proof,Object.freeze({origin:baseUrl,receivedAt,...(tlsLeaf===undefined?{}:{tlsLeaf})}));return proof;
+  const proof:RouteProof=fingerprints||connection
+   ?Object.freeze({...actual,...(fingerprints?{tlsCertificateFingerprints:fingerprints}:{}),...(connection?{connection}:{})})
+   :actual;
+  proofObservations.set(proof,Object.freeze({origin:baseUrl,receivedAt,...(tlsLeaf===undefined?{}:{tlsLeaf}),...(connection?{connection}:{})}));return proof;
  }finally{clearTimeout(timer);options.signal?.removeEventListener('abort',cancel);controller.abort();}
 }

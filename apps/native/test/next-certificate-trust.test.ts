@@ -46,8 +46,9 @@ function fixture(options: {
     pin: async (origin, pin) => {pins.push({origin, pin});},
     proofFetcher: (origin, observedLeaf) => async (input, init = {}) => {
       assert.equal(observedLeaf, options.refused ?? LEAF);
-      assert.equal(input, origin + '/v1/system/identity-proof');
-      assert.equal(init.method, 'POST');
+      const parsed = new URL(String(input));
+      assert.equal(parsed.origin + parsed.pathname, origin + '/v1/system/identity-proof');
+      assert.equal(init.method, 'GET');
       assert.equal(init.credentials, 'omit');
       assert.equal(init.redirect, 'error');
       assert.equal(init.referrerPolicy, 'no-referrer');
@@ -55,10 +56,11 @@ function fixture(options: {
       assert.equal(headers.get('Authorization'), null);
       assert.equal(headers.get('Cookie'), null);
       assert.equal(headers.get('Portico-Installation'), null);
+      assert.equal(headers.get('Content-Type'), null);
       assert.equal(headers.get('Accept'), 'application/json; portico-route-proof=2');
-      const body = String(init.body), asked = JSON.parse(body);
-      assert.deepEqual(Object.keys(asked).sort(), ['baseUrl', 'nonce']);
-      requests.push({url: String(input), method: init.method!, body});
+      assert.deepEqual([...parsed.searchParams.keys()].sort(), ['baseUrl', 'nonce']);
+      const asked = {baseUrl: parsed.searchParams.get('baseUrl')!, nonce: parsed.searchParams.get('nonce')!};
+      requests.push({url: String(input), method: init.method!, body: ''});
       const who = options.server ?? SERVER, version = options.version ?? '2';
       const payload = Buffer.from(JSON.stringify({kind: 'portico.route-proof', version, baseUrl: asked.baseUrl,
         nonce: options.differentNonce ? 'wrong' : asked.nonce, serverId: who.serverId, publicKey: who.publicKey,

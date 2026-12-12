@@ -2188,7 +2188,7 @@
   "package-lock.json": "f615a586d00abf47fbbf0fbf428c9be480faf05939389a05c40e1b1506086bef",
   "packages/design/LICENSE-LUCIDE": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57",
   "scripts/release-build-tags.py": "65546184284984e19f84b6cd2f7e2832de2a62fa588481a8e63e4c567e4f73ed",
-  "server-next/go.mod": "a6f6fbcdfddbd646dbb6ec0622396161f5143f2baf5a0faed660db4ea19b33bf",
+  "server-next/go.mod": "5783b53b09649356c1b2fbf4d32775b07bb70c193be41f11d593141042dda7fe",
   "server-next/go.sum": "b1ad3bf4b8285af4d9daed26bcdaef3816bdb40431d326a1b21385133edc934d",
   "server-next/internal/mediaexec/fonts/LICENSE": "d75938dec098f06f0ac3c00853065d94f020be1c3c62ef1dc2975ba15b4d9b0e",
   "server-next/internal/mediaexec/fonts/NotoCJK-LICENSE": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",

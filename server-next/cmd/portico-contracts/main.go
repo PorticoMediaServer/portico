@@ -86,7 +86,7 @@ func generate() (types, openAPI []byte, err error) {
 			statuses:            r.Statuses,
 			scope:               string(r.Scope),
 			confirm:             r.Confirm,
-			etag:                api.ReturnsETag(r.Response),
+			etag:                r.WeakETag || api.ReturnsETag(r.Response),
 			responseContentType: r.ResponseContentType,
 			requestContentType:  r.RequestContentType,
 		})

@@ -564,8 +564,8 @@ export async function standardHomeApp({
       const value = {
         kind: 'portico.route-proof',
         version: '1',
-        baseUrl: origin,
-        nonce: request.body.nonce,
+        baseUrl: url.searchParams.get('baseUrl') ?? origin,
+        nonce: url.searchParams.get('nonce') ?? request.body?.nonce,
         ...pin,
       };
       const payload = b64(Buffer.from(JSON.stringify(value)));

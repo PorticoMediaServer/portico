@@ -104,6 +104,15 @@ func routeMetadata() (map[string][]paramSpec, map[string]bool) {
 	liveParams := liveChannelFilterParams()
 
 	params := map[string][]paramSpec{
+		// System & identity
+		"GET /v1/system/identity-proof": {
+			paramSpec{
+				name: "nonce", in: "query", typ: "string", required: true, maxLength: 43,
+				description: "Fresh 43-character base64url random nonce signed into the proof payload.",
+			},
+			qStr("baseUrl", "Optional canonical origin the caller connected to; defaults to this request's origin."),
+		},
+
 		// Catalogue, browsing, search & home
 		"GET /v1/items":           itemParams,
 		"GET /v1/items/selection": itemParams,

@@ -18,8 +18,11 @@ function transport(overrides:{proof?:Record<string,unknown>;system?:Record<strin
   assert.equal(new Headers(init?.headers).has('Authorization'),false);assert.equal(new Headers(init?.headers).has('Cookie'),false);
   assert.equal(new URL(url).origin,captured.baseUrl);
   let response:Response;
-  if(url.endsWith('/v1/system/identity-proof')){
-   const asked=JSON.parse(String(init?.body)),now=Date.now();
+  const parsed=new URL(url);
+  if(parsed.pathname==='/v1/system/identity-proof'){
+   const asked=(init?.method??'GET').toUpperCase()==='GET'
+    ?{baseUrl:parsed.searchParams.get('baseUrl')??parsed.origin,nonce:parsed.searchParams.get('nonce')??''}
+    :JSON.parse(String(init?.body));
    const payload=Buffer.from(JSON.stringify({kind:'portico.route-proof',version:'1',...captured,baseUrl:asked.baseUrl,nonce:asked.nonce,fingerprint:createHash('sha256').update(rawKey).digest('base64url'),...overrides.proof}));
    response=json({payload:payload.toString('base64url'),signature:sign(null,payload,keys.privateKey).toString('base64url')});
   }else {assert.equal(url,captured.baseUrl+routePath('get_system'));response=json({...system,...overrides.system});}
@@ -32,7 +35,7 @@ const lifetime=()=>({signal:new AbortController().signal,isCurrent:()=>true});
 test('emergency contact proves only the captured origin and returns purpose-only same-origin navigation',async()=>{
  const net=transport();
  assert.deepEqual(await contactKnownServerForOwnerRecovery(captured,{...net,...lifetime()}),{purpose:'owner-recovery',origin:captured.baseUrl,serverId:captured.serverId,signInURL:captured.baseUrl+'/sign-in'});
- assert.deepEqual(net.calls,[captured.baseUrl+'/v1/system/identity-proof',captured.baseUrl+routePath('get_system')]);
+ assert.deepEqual(net.calls.map(u=>new URL(u).origin+new URL(u).pathname),[captured.baseUrl+'/v1/system/identity-proof',captured.baseUrl+routePath('get_system')]);
 });
 test('pin, nonce, system identity and redirect failures never yield a recovery handoff',async()=>{
  for(const overrides of [{proof:{nonce:'wrong'}},{proof:{publicKey:'A'.repeat(43)}},{system:{id:'different'}},{redirect:true}]){

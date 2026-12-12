@@ -3,7 +3,7 @@ import {serviceText} from './presentation/service-text.ts';
 import {candidateAllowed,DEFAULT_CONNECTION_POLICY,derivedLocalOrigin,insecureNeedsLocalConfirmation,type CandidateSource,type ConnectionPolicy} from './connection-policy.ts';
 import {addressClass,formatIP,hostAddress,isLocalHost,isRelayHost,parseCIDR,parseDirectName,type ServerNetworkPolicy} from './network-locality.ts';
 import type {ServerAddressDescriptor} from './portico-server-list.ts';
-import {RouteError,SECURE_CONNECTION_REQUIRED,probeRoute,routeJSON,routeOrigin,routeBytes,observedRouteTLSLeaf,privateRouteHost,sameServerPin,webRouteCrypto,type RouteCrypto,type RouteCandidate,type RouteProof,type ServerPin,type VerifiedRoutes} from './route-identity.ts';
+import {RouteError,SECURE_CONNECTION_REQUIRED,probeRoute,routeJSON,routeOrigin,routeBytes,observedRouteConnection,observedRouteTLSLeaf,privateRouteHost,sameServerPin,webRouteCrypto,type ProofConnectionHints,type RouteCrypto,type RouteCandidate,type RouteProof,type ServerPin,type VerifiedRoutes} from './route-identity.ts';
 export type DiscoveryRoute = Readonly<{baseUrl:string;serverId:string;fingerprint:string;port:number;path:string;expiresAt:number}>;
 /** Why a route check found nothing: the only routes were plain-HTTP ones this device could not confirm as on the home network.
  * The way out is the person's: type the address, or use the server's secure address. */
@@ -214,6 +214,15 @@ export class RouteConnection {
   const next:RememberedNetworkPolicy={...(policy.lanNetworks?{lanNetworks:[...policy.lanNetworks]}:this.memory.policy?.lanNetworks?{lanNetworks:this.memory.policy.lanNetworks}:{}),...(policy.secureConnections?{secureConnections:policy.secureConnections}:this.memory.policy?.secureConnections?{secureConnections:this.memory.policy.secureConnections}:{}),observedAt:new Date().toISOString()};
   this.memory={...this.memory,policy:next};this.save();
  }
+ private proofHints(origin:string,proof:RouteProof|undefined):ProofConnectionHints|undefined{
+  if(!proof)return undefined;
+  return observedRouteConnection(origin,proof)??proof.connection;
+ }
+ private applyProofHints(hints:ProofConnectionHints|undefined):{remote?:boolean;secureRequired:boolean}{
+  if(!hints)return {secureRequired:false};
+  if(hints.secureConnections)this.learnPolicy({secureConnections:hints.secureConnections});
+  return {remote:typeof hints.atHome==='boolean'?!hints.atHome:undefined,secureRequired:hints.secureConnections==='required'};
+ }
  private readFacts(origin:string,signal:AbortSignal):Promise<unknown>{
   if(this.options.readConnection)return this.options.readConnection(origin,signal);
   return (this.options.fetcher??globalThis.fetch)(origin+serverPath('GET /v1/system'),{method:'GET',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal,headers:{Accept:'application/json'}}).then(r=>routeJSON(r,signal,8192)).then(homeFactsFromSystem);
@@ -278,17 +287,19 @@ export class RouteConnection {
   this.silentRoutes.set(baseUrl,{attempts,retryAt:Date.now()+delay});
   while(this.silentRoutes.size>64)this.silentRoutes.delete(this.silentRoutes.keys().next().value!);
  }
- private applyPromoted(winner:{origin:string;source:CandidateSource;confirmedLocal:boolean},expectedOrigin:string,expectedGeneration:number):boolean{
+ private applyPromoted(winner:{origin:string;source:CandidateSource;confirmedLocal:boolean;remote?:boolean},expectedOrigin:string,expectedGeneration:number):boolean{
   if(this.disposed||expectedGeneration!==this.serial||this.state.phase!=='ready'||this.state.origin!==expectedOrigin)return false;
   this.serial++;this.activeSource=winner.source;
   this.recent.add(winner.origin);while(this.recent.size>8)this.recent.delete(this.recent.values().next().value!);
   this.memory={...this.memory,lastGood:winner.origin};this.save();
-  this.publish({phase:'ready',errorCode:undefined,origin:winner.origin,remote:undefined,network:this.currentNetwork,message:''});
-  this.factsAt=0;this.refreshFacts(winner.origin,winner.confirmedLocal?false:undefined);
+  const knownRemote=winner.confirmedLocal?false:winner.remote;
+  this.publish({phase:'ready',errorCode:undefined,origin:winner.origin,remote:knownRemote,network:this.currentNetwork,message:''});
+  if(knownRemote!==undefined){this.cancelFacts();this.factsAt=Date.now();}
+  else{this.factsAt=0;this.refreshFacts(winner.origin);}
   return true;
  }
  /** Races strictly-better local/direct candidates in parallel with short per-candidate timeouts and per-generation dead-route backoff. */
- private probeBetterCandidates(origin:string,controller:AbortController):Promise<{origin:string;source:CandidateSource;confirmedLocal:boolean}|undefined>{
+ private probeBetterCandidates(origin:string,controller:AbortController):Promise<{origin:string;source:CandidateSource;confirmedLocal:boolean;remote?:boolean}|undefined>{
   const currentEntry=this.entry({baseUrl:origin,class:'lan',insecure:origin.startsWith('http:'),quality:'reachable',generation:'1'},this.activeSource);
   if(currentEntry.secure&&currentEntry.local&&!currentEntry.relay)return Promise.resolve(undefined);
   const better=(e:RaceEntry)=>!e.relay&&(currentEntry.relay?(e.secure||e.local):e.secure&&(!currentEntry.secure||e.local));
@@ -296,9 +307,9 @@ export class RouteConnection {
   const paired=this.memory.paired.map(baseUrl=>this.entry({baseUrl,class:'lan',insecure:baseUrl.startsWith('http:'),quality:'probe_required',generation:'1'},'typed'));
   return new Promise(resolve=>{
    let done=false,pending=0,pendingSecure=0,probed=0,discoverDone=!this.options.discover;
-   let heldInsecure:{origin:string;source:CandidateSource;confirmedLocal:boolean}|undefined;
+   let heldInsecure:{origin:string;source:CandidateSource;confirmedLocal:boolean;remote?:boolean}|undefined;
    const seen=new Set<string>([origin]);
-   const finish=(winner?:{origin:string;source:CandidateSource;confirmedLocal:boolean})=>{if(done)return;done=true;controller.signal.removeEventListener('abort',onAbort);resolve(winner);};
+   const finish=(winner?:{origin:string;source:CandidateSource;confirmedLocal:boolean;remote?:boolean})=>{if(done)return;done=true;controller.signal.removeEventListener('abort',onAbort);resolve(winner);};
    const onAbort=()=>finish(undefined);
    controller.signal.addEventListener('abort',onAbort,{once:true});
    if(controller.signal.aborted){finish(undefined);return;}
@@ -312,16 +323,24 @@ export class RouteConnection {
     pending++;if(entry.secure)pendingSecure++;
     void (async()=>{
      try{
-      await (this.options.probe??probeRoute)(candidate.baseUrl,this.pin,{fetcher:this.options.fetcher,crypto:this.options.crypto??webRouteCrypto,signal:candidateController.signal});
+      const proof=await (this.options.probe??probeRoute)(candidate.baseUrl,this.pin,{fetcher:this.options.fetcher,crypto:this.options.crypto??webRouteCrypto,signal:candidateController.signal});
       if(done||controller.signal.aborted||candidateController.signal.aborted||this.disposed)return;
+      const {remote,secureRequired}=this.applyProofHints(this.proofHints(candidate.baseUrl,proof));
+      if(secureRequired&&!entry.secure)throw new RouteError(SECURE_CONNECTION_REQUIRED,'This server requires a secure connection.');
       let confirmedLocal=false;
       if(!entry.secure&&insecureNeedsLocalConfirmation(candidate.baseUrl,entry.source,this.connectionPolicy())){
-       await this.confirmLocal(candidate.baseUrl,candidateController.signal);
-       if(done||controller.signal.aborted||candidateController.signal.aborted||this.disposed)return;
-       confirmedLocal=true;
+       if(remote===false){
+        confirmedLocal=true;
+       }else if(remote===true){
+        throw new RouteError(INSECURE_ROUTE_UNCONFIRMED,'This plain-HTTP route could not be confirmed as on the home network.');
+       }else{
+        await this.confirmLocal(candidate.baseUrl,candidateController.signal);
+        if(done||controller.signal.aborted||candidateController.signal.aborted||this.disposed)return;
+        confirmedLocal=true;
+       }
       }
       this.silentRoutes.delete(candidate.baseUrl);
-      const hit={origin:candidate.baseUrl,source:entry.source,confirmedLocal};
+      const hit={origin:candidate.baseUrl,source:entry.source,confirmedLocal,remote};
       if(entry.secure)finish(hit);
       else heldInsecure??=hit;
      }catch{
@@ -405,7 +424,7 @@ export class RouteConnection {
   const currentEntry=this.entry({baseUrl:origin,class:'lan',insecure:origin.startsWith('http:'),quality:'reachable',generation:'1'},activeSource);
   const checkBetter=options?.transport!=='cellular'&&!(currentEntry.secure&&currentEntry.local&&!currentEntry.relay);
   let promoController:AbortController|undefined,promoTimer:ReturnType<typeof setTimeout>|undefined;
-  let promoPromise:Promise<{origin:string;source:CandidateSource;confirmedLocal:boolean}|undefined>|undefined;
+  let promoPromise:Promise<{origin:string;source:CandidateSource;confirmedLocal:boolean;remote?:boolean}|undefined>|undefined;
   if(checkBetter){
    this.promotionNotBefore=Date.now()+60000;
    promoController=new AbortController();
@@ -416,18 +435,24 @@ export class RouteConnection {
   const cleanupPromo=()=>{if(promoTimer)clearTimeout(promoTimer);promoController?.abort();if(promoController&&this.promotion===promoController)this.promotion=undefined;};
   const livenessPromise=(async()=>{
    try{
-    await (this.options.probe??probeRoute)(origin,this.pin,{fetcher:this.options.fetcher,crypto:this.options.crypto??webRouteCrypto,signal:livenessController.signal});
+    const proof=await (this.options.probe??probeRoute)(origin,this.pin,{fetcher:this.options.fetcher,crypto:this.options.crypto??webRouteCrypto,signal:livenessController.signal});
     if(livenessController.signal.aborted||this.disposed||generation!==this.serial)return false;
+    const {remote,secureRequired}=this.applyProofHints(this.proofHints(origin,proof));
+    if(secureRequired&&!origin.startsWith('https:'))return false;
     if(!origin.startsWith('https:')&&insecureNeedsLocalConfirmation(origin,activeSource,this.connectionPolicy())){
-     await this.confirmLocal(origin,livenessController.signal);
-     if(livenessController.signal.aborted||this.disposed||generation!==this.serial)return false;
+     if(remote===true)return false;
+     if(remote===undefined){
+      await this.confirmLocal(origin,livenessController.signal);
+      if(livenessController.signal.aborted||this.disposed||generation!==this.serial)return false;
+     }
     }
+    if(remote!==undefined){this.cancelFacts();this.factsAt=Date.now();if(this.state.remote!==remote)this.publish({remote});}
     return true;
    }catch{return false;}
    finally{clearTimeout(livenessTimer);controller.signal.removeEventListener('abort',cancelLiveness);}
   })();
   const promise=(async()=>{
-   type Outcome={kind:'alive'}|{kind:'dead'}|{kind:'promoted';winner:{origin:string;source:CandidateSource;confirmedLocal:boolean}}|{kind:'cancelled'};
+   type Outcome={kind:'alive'}|{kind:'dead'}|{kind:'promoted';winner:{origin:string;source:CandidateSource;confirmedLocal:boolean;remote?:boolean}}|{kind:'cancelled'};
    let settled=false;
    const outcome=await new Promise<Outcome>(resolve=>{
     const finish=(value:Outcome)=>{if(settled)return;settled=true;resolve(value);};
@@ -472,13 +497,13 @@ export class RouteConnection {
   }
   if(this.state.phase==='ready'&&this.state.origin)return this.state.origin;
   if(!this.run){const generation=++this.serial,controller=new AbortController();this.publish({phase:'probing',errorCode:undefined,origin:null,network:this.currentNetwork,message:serviceText('connection.route.finding')});
-   const promise=this.race(controller.signal).then(async ({origin,source,confirmedLocal})=>{if(this.disposed||generation!==this.serial)throw new RouteError('cancelled','A newer connection check replaced this one.');this.activeSource=source;this.recent.add(origin);while(this.recent.size>8)this.recent.delete(this.recent.values().next().value!);this.memory={...this.memory,lastGood:origin};this.save();this.attempts=0;this.factsAt=0;this.publish({phase:'ready',errorCode:undefined,origin,remote:undefined,network:this.currentNetwork,message:''});this.refreshFacts(origin,confirmedLocal?false:undefined);return origin;}).catch(error=>{if(!this.disposed&&generation===this.serial){const code=routeFailureCode(error),mismatch=code==='identity_mismatch',unconfirmed=certificateFailure(code);this.publish({phase:mismatch?'identity_mismatch':unconfirmed?'unconfirmed':'offline',errorCode:code,origin:null,network:this.currentNetwork,message:mismatch?'An address answered with a different server identity. No credentials were sent.':failureMessage});this.scheduleRecovery();}throw error;}).finally(()=>{controller.abort();if(this.run?.controller===controller)this.run=undefined;});this.run={controller,promise};
+   const promise=this.race(controller.signal).then(async ({origin,source,confirmedLocal,remote})=>{if(this.disposed||generation!==this.serial)throw new RouteError('cancelled','A newer connection check replaced this one.');this.activeSource=source;this.recent.add(origin);while(this.recent.size>8)this.recent.delete(this.recent.values().next().value!);this.memory={...this.memory,lastGood:origin};this.save();this.attempts=0;const knownRemote=confirmedLocal?false:remote;this.publish({phase:'ready',errorCode:undefined,origin,remote:knownRemote,network:this.currentNetwork,message:''});if(knownRemote!==undefined){this.cancelFacts();this.factsAt=Date.now();}else{this.factsAt=0;this.refreshFacts(origin);}return origin;}).catch(error=>{if(!this.disposed&&generation===this.serial){const code=routeFailureCode(error),mismatch=code==='identity_mismatch',unconfirmed=certificateFailure(code);this.publish({phase:mismatch?'identity_mismatch':unconfirmed?'unconfirmed':'offline',errorCode:code,origin:null,network:this.currentNetwork,message:mismatch?'An address answered with a different server identity. No credentials were sent.':failureMessage});this.scheduleRecovery();}throw error;}).finally(()=>{controller.abort();if(this.run?.controller===controller)this.run=undefined;});this.run={controller,promise};
   }
   if(!signal)return this.run.promise;
   return new Promise<string>((resolve,reject)=>{const abort=()=>reject(new RouteError('cancelled','Connection request cancelled.'));signal.addEventListener('abort',abort,{once:true});void this.run!.promise.then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));if(signal.aborted)abort();});
  }
- private race(signal:AbortSignal):Promise<{origin:string;source:CandidateSource;confirmedLocal:boolean}>{
-  const now=Date.now(),queue:RaceEntry[]=[],seen=new Set<string>(),controllers=new Set<AbortController>(),confirmedLocals=new Set<string>();let active=0,activeLocal=0,lastStart=0,finished=false,freshStarted=false,freshDone=!this.options.fresh||Date.now()<this.freshNotBefore,discoveryDone=!this.options.discover,mismatch=false,certificateFailures=0,otherFailures=0,insecureRefused=0,secureRequired=false;
+ private race(signal:AbortSignal):Promise<{origin:string;source:CandidateSource;confirmedLocal:boolean;remote?:boolean}>{
+  const now=Date.now(),queue:RaceEntry[]=[],seen=new Set<string>(),controllers=new Set<AbortController>(),confirmedLocals=new Set<string>(),knownRemotes=new Map<string,boolean>();let active=0,activeLocal=0,lastStart=0,finished=false,freshStarted=false,freshDone=!this.options.fresh||Date.now()<this.freshNotBefore,discoveryDone=!this.options.discover,mismatch=false,certificateFailures=0,otherFailures=0,insecureRefused=0,secureRequired=false;
   let freshAllowed:Set<string>|undefined,held:RaceEntry|undefined,relayHeld:RaceEntry|undefined;const independent=new Set(this.memory.paired),inflight=new Map<AbortController,RaceEntry>();
   let derivedAllowed=new Set<string>();
   const eligible=(baseUrl:string)=>!freshAllowed||freshAllowed.has(baseUrl)||independent.has(baseUrl)||derivedAllowed.has(baseUrl);
@@ -487,7 +512,7 @@ export class RouteConnection {
   const derivedNow=this.derived([current,this.memory.previous],this.memory.paired);derivedAllowed=new Set(derivedNow.map(c=>c.baseUrl));
   const initial=[...listed,...this.memory.paired.map(baseUrl=>this.entry({baseUrl,class:'lan',insecure:baseUrl.startsWith('http:'),quality:'probe_required',generation:'1'},'typed')),...derivedNow.map(c=>this.entry(c,'derived'))];
   const localAtStart=initial.some(e=>e.local&&this.allowed(e));
-  return new Promise<{origin:string;source:CandidateSource;confirmedLocal:boolean}>((resolve,reject)=>{
+  return new Promise<{origin:string;source:CandidateSource;confirmedLocal:boolean;remote?:boolean}>((resolve,reject)=>{
    const failure=()=>!mismatch&&!secureRequired&&insecureRefused>0?new RouteError(INSECURE_ROUTE_UNCONFIRMED,'The server answered only on a plain-HTTP route this device could not confirm as on the home network.'):new RouteError(mismatch?'identity_mismatch':secureRequired&&otherFailures===0?SECURE_CONNECTION_REQUIRED:certificateFailures>0&&otherFailures===0&&active===0&&queue.length===0?'certificate_unverified':'route_unavailable',secureRequired&&!mismatch&&otherFailures===0?'This server requires a secure connection.':failureMessage);
    let boundary:ReturnType<typeof setTimeout>|undefined,pacer:ReturnType<typeof setTimeout>|undefined;
    const onDeadline=()=>held?finish(held):relayHeld?finish(relayHeld):finish(undefined,failure());
@@ -502,7 +527,7 @@ export class RouteConnection {
     deadline=setTimeout(onDeadline,Math.max(1,deadlineAt-Date.now()));
    };
    const abort=()=>finish(undefined,new RouteError('cancelled','Connection check cancelled.'));
-   const finish=(winner?:RaceEntry,error?:Error)=>{if(finished)return;finished=true;clearTimeout(deadline);if(boundary)clearTimeout(boundary);if(pacer)clearTimeout(pacer);signal.removeEventListener('abort',abort);for(const c of controllers)c.abort();winner?resolve({origin:winner.candidate.baseUrl,source:winner.source,confirmedLocal:confirmedLocals.has(winner.candidate.baseUrl)}):reject(error??new RouteError('route_unavailable',failureMessage));};
+   const finish=(winner?:RaceEntry,error?:Error)=>{if(finished)return;finished=true;clearTimeout(deadline);if(boundary)clearTimeout(boundary);if(pacer)clearTimeout(pacer);signal.removeEventListener('abort',abort);for(const c of controllers)c.abort();winner?resolve({origin:winner.candidate.baseUrl,source:winner.source,confirmedLocal:confirmedLocals.has(winner.candidate.baseUrl),remote:knownRemotes.get(winner.candidate.baseUrl)}):reject(error??new RouteError('route_unavailable',failureMessage));};
    const resort=()=>{const ordered=orderEntries(queue,this.memory.lastGood);queue.splice(0,queue.length,...ordered);};
    const add=(values:readonly RaceEntry[]):number=>{let added=0;for(const e of values){const c=e.candidate;if(seen.size>=96)break;const key=c.baseUrl+'|'+c.generation;if(seen.has(c.baseUrl)||!this.allowed(e))continue;const rejected=this.rejected.get(key);if(rejected&&rejected.retryAt>Date.now()){mismatch=true;continue;}try{routeOrigin(c.baseUrl);}catch{continue;}seen.add(c.baseUrl);queue.push(e);added++;}resort();pump();return added;};
    const nonRelayPending=()=>queue.some(e=>!e.relay)||[...inflight.values()].some(e=>!e.relay);
@@ -529,9 +554,22 @@ export class RouteConnection {
      const index=queue.findIndex(e=>e.relay?!directPending:(e.local?activeLocal<MAX_ACTIVE_LOCAL:Date.now()-now>=LOCAL_HEAD_START_MS||!localAtStart));
      if(index<0){if(!pacer&&queue.some(e=>!e.local&&!e.relay)&&Date.now()-now<LOCAL_HEAD_START_MS)pacer=setTimeout(()=>{pacer=undefined;pump();},Math.max(1,LOCAL_HEAD_START_MS-(Date.now()-now)));break;}
      const e=queue.splice(index,1)[0]!,candidate=e.candidate,controller=new AbortController();controllers.add(controller);inflight.set(controller,e);active++;if(e.local)activeLocal++;lastStart=Date.now();
-     void (this.options.probe??probeRoute)(candidate.baseUrl,this.pin,{fetcher:this.options.fetcher,crypto:this.options.crypto??webRouteCrypto,signal:controller.signal}).then(async()=>{
+     void (this.options.probe??probeRoute)(candidate.baseUrl,this.pin,{fetcher:this.options.fetcher,crypto:this.options.crypto??webRouteCrypto,signal:controller.signal}).then(async(proof)=>{
       if(signal.aborted||controller.signal.aborted||!eligible(candidate.baseUrl))return;
-      if(!e.secure&&insecureNeedsLocalConfirmation(candidate.baseUrl,e.source,this.connectionPolicy())){await this.confirmLocal(candidate.baseUrl,controller.signal);if(signal.aborted||controller.signal.aborted||finished||!eligible(candidate.baseUrl))return;confirmedLocals.add(candidate.baseUrl);}
+      const {remote,secureRequired:hintsRequireSecure}=this.applyProofHints(this.proofHints(candidate.baseUrl,proof));
+      if(hintsRequireSecure&&!e.secure)throw new RouteError(SECURE_CONNECTION_REQUIRED,'This server requires a secure connection.');
+      if(remote!==undefined)knownRemotes.set(candidate.baseUrl,remote);
+      if(!e.secure&&insecureNeedsLocalConfirmation(candidate.baseUrl,e.source,this.connectionPolicy())){
+       if(remote===false){
+        confirmedLocals.add(candidate.baseUrl);
+       }else if(remote===true){
+        throw new RouteError(INSECURE_ROUTE_UNCONFIRMED,'This plain-HTTP route could not be confirmed as on the home network.');
+       }else{
+        await this.confirmLocal(candidate.baseUrl,controller.signal);
+        if(signal.aborted||controller.signal.aborted||finished||!eligible(candidate.baseUrl))return;
+        confirmedLocals.add(candidate.baseUrl);
+       }
+      }
       this.rejected.delete(candidate.baseUrl+'|'+candidate.generation);won(e);
      }).catch(error=>{if(finished||signal.aborted||controller.signal.aborted)return;try{this.options.onProbeFailure?.(probeFailure(error));}catch{/* Diagnostics never change route admission or recovery. */}const code=routeFailureCode(error);if(code===SECURE_CONNECTION_REQUIRED){requireSecure();return;}if(certificateFailure(code))certificateFailures++;else otherFailures++;if(code===INSECURE_ROUTE_UNCONFIRMED)insecureRefused++;if(code==='identity_mismatch'){mismatch=true;const key=candidate.baseUrl+'|'+candidate.generation,attempts=Math.min(7,(this.rejected.get(key)?.attempts??0)+1);this.rejected.set(key,{attempts,retryAt:Date.now()+Math.min(300000,5000*2**(attempts-1))});while(this.rejected.size>64)this.rejected.delete(this.rejected.keys().next().value!);}lastStart=0;}).finally(()=>{active--;if(e.local)activeLocal--;controllers.delete(controller);inflight.delete(controller);pump();});
     }

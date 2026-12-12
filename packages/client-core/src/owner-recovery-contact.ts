@@ -1,6 +1,5 @@
 import {routePath} from '../../contracts/src/route-paths.ts';
-import {serverPath} from './query/server-api.ts';
-import {RouteError, probeRoute, routeOrigin, routeJSON, serverPin, type RouteCrypto} from './route-identity.ts';
+import {RouteError, isIdentityProofRequest, probeRoute, routeOrigin, routeJSON, serverPin, type RouteCrypto} from './route-identity.ts';
 import {parseServerSignIn} from './sign-in.ts';
 
 /** Previously authenticated directory facts captured before ordinary open begins. A link,
@@ -33,7 +32,7 @@ export async function contactKnownServerForOwnerRecovery(
   const anonymous:typeof fetch=async(input,init)=>{
    check();
    const url=String(input);
-   if(!((url===origin+serverPath('POST /v1/system/identity-proof')&&init?.method==='POST')||(url===origin+routePath('get_system')&&init?.method==='GET'))||init?.credentials!=='omit'||init.redirect!=='error')throw new RouteError('invalid_address','Invalid recovery contact request.');
+   if(!(isIdentityProofRequest(origin,url,init?.method,init?.body)||(url===origin+routePath('get_system')&&init?.method==='GET'))||init?.credentials!=='omit'||init.redirect!=='error')throw new RouteError('invalid_address','Invalid recovery contact request.');
    const response=await transport(input,{...init,cache:'no-store'});
    try {
     check();
