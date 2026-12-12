@@ -178,6 +178,7 @@ export class BrowserAccountEntry {
    const candidates=listedServerAddresses(server);
    if(!candidates.length)throw new RouteError('route_unavailable','This server has no reachable address yet.');
    const knownRoutes=knownServerRoutes(initialSaved);
+   const source=stays?'typed':'listed';
    const winner=await raceServerInspect(candidates,async(address,signal)=>{
     const inspected=await this.ports.inspect(address,env,signal);if(!guard.current())throw cancelled();
     // In place of the old server's signed challenge proof: a server answering at this address with
@@ -185,7 +186,7 @@ export class BrowserAccountEntry {
     if(inspected.serverId!==server.id||server.publicKey!==undefined&&inspected.publicKey!==server.publicKey)throw new CodedError('challenge_not_proven',challengeNotProven);
     assertFirstContactIdentity(address,inspected,{linkId:server.id,knownRoutes});
     return inspected;
-   },{signal:op.signal,isFatal:error=>fatal(error)||!guard.current()||op.signal.aborted});
+   },{signal:op.signal,policy:env.policy?.(),source,isFatal:error=>fatal(error)||!guard.current()||op.signal.aborted});
    if(!guard.current())return false;
    const saved=await this.readEntryStore();if(!guard.current())return false;
    if(saved.revision!==revision)throw new CodedError('cancelled','The server selection changed.');
@@ -194,7 +195,7 @@ export class BrowserAccountEntry {
    const fresh=pageOrigin===account.origin&&currentWebEnvironment().hostedWeb&&accountSession.signedIn()
     ?(signal:AbortSignal)=>freshPorticoAddresses(browserPorticoSource(account.origin,account.accountId),env,winner.value,signal)
     :undefined;
-   connected=await this.ports.connect(winner.address,winner.value,env,op.signal,{paired:candidates,fresh});if(!guard.current())return false;
+   connected=await this.ports.connect(winner.address,winner.value,env,op.signal,{paired:candidates,source,fresh});if(!guard.current())return false;
    const pin=winner.value;
    const api=connected.api,origin=api.baseUrl;
    const verified=parseServerSignIn(await readServerSystem(api, op.signal),true);

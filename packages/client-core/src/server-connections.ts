@@ -14,7 +14,7 @@ import {listedServerAddresses,listedServers,openServerList,type Envelope} from '
 import {compareSessionAuthority} from './session-authority.ts';
 import {parseServerSignIn} from './sign-in.ts';
 import {RouteConnection,bindSessionRoute,forgetSessionRoute,sessionRoute,sessionRoute as sessionRouteForRotation,type DiscoveryRoute,type FreshRoutes,type RememberedNetworkPolicy,type RouteMemory,type RouteProbeFailure} from './route-connection.ts';
-import type {ConnectionPolicy} from './connection-policy.ts';
+import {candidateAllowed,DEFAULT_CONNECTION_POLICY,type CandidateSource,type ConnectionPolicy} from './connection-policy.ts';
 import {RouteError,routeBase64,probeRoute,routeOrigin,routeJSON,serverPin,sameServerPin,verifyRoutes,webRouteCrypto,type RouteCrypto,type RouteKey,type ServerPin,type SignedRoutes,type VerifiedRoutes} from './route-identity.ts';
 export type RememberedServer = {
  version:'1';selectionId?:string;logicalOrigin:string;session:LocalSession;pin:ServerPin;
@@ -115,19 +115,22 @@ export function prepareHostedSource(source:HostedConnectionSource,prepare:()=>Pr
   },
  };
 }
-export type ConnectPairedOptions=Readonly<{paired?:readonly string[];fresh?:(signal:AbortSignal)=>Promise<FreshRoutes>}>;
+export type ConnectPairedOptions=Readonly<{paired?:readonly string[];source?:'typed'|'listed';fresh?:(signal:AbortSignal)=>Promise<FreshRoutes>}>;
 /** Bounded parallel probing with a short LAN head-start so unreachable home addresses do not
  * stall sign-in on cellular networks for 9-12 seconds, while fatal identity mismatches abort at once. */
 export async function raceServerInspect<T>(
  candidates:readonly string[],
  probe:(address:string,signal:AbortSignal)=>Promise<T>,
- options:Readonly<{signal?:AbortSignal;isFatal?:(error:unknown)=>boolean;headStartMs?:number;staggerMs?:number;maxActive?:number}>={},
+ options:Readonly<{signal?:AbortSignal;isFatal?:(error:unknown)=>boolean;headStartMs?:number;staggerMs?:number;maxActive?:number;policy?:ConnectionPolicy;source?:CandidateSource}>={},
 ):Promise<{address:string;value:T}>{
- const unique=[...new Set(candidates.filter((value):value is string=>typeof value==='string'&&value.length>0))];
+ const policy=options.policy??(options.source!==undefined?DEFAULT_CONNECTION_POLICY:undefined);
+ const source=options.source??'listed';
+ const unique=[...new Set(candidates.filter((value):value is string=>typeof value==='string'&&value.length>0&&(!policy||candidateAllowed(value,source,policy))))];
  if(!unique.length)throw new RouteError('route_unavailable','This server has no reachable address yet.');
  if(options.signal?.aborted)throw new RouteError('cancelled','Connection request cancelled.');
  const headStartMs=options.headStartMs??120,staggerMs=options.staggerMs??150,maxActive=options.maxActive??4,maxActiveLocal=2;
- const remaining=unique.map(address=>{let local=false;try{local=isLocalHost(new URL(address).hostname);}catch{}return {address,local};});
+ const ordered=[...unique.filter(address=>address.startsWith('https:')),...unique.filter(address=>!address.startsWith('https:'))];
+ const remaining=ordered.map(address=>{let local=false;try{local=isLocalHost(new URL(address).hostname);}catch{}return {address,local};});
  const hasLocal=remaining.some(c=>c.local);
  const controllers=new Set<AbortController>();
  return new Promise<{address:string;value:T}>((resolve,reject)=>{
@@ -180,7 +183,8 @@ export async function connectPairedServer(origin:string,pin:ServerPin,env:Connec
  const canonical=routeOrigin(origin);
  const paired:string[]=[canonical];
  for(const raw of options?.paired??[]){if(paired.length>=8)break;try{const next=routeOrigin(raw);if(!paired.includes(next))paired.push(next);}catch{}}
- const connection=new RouteConnection({pin:checked,logicalOrigin:canonical,memory:{paired},fetcher:env.fetcher,crypto:env.crypto,discover:env.discover,onProbeFailure:env.onProbeFailure,policy:env.policy,readConnection:env.readConnection,fresh:options?.fresh});
+ const pairedSource=options?.source??(options?.paired!==undefined||options?.fresh!==undefined?'listed':'typed');
+ const connection=new RouteConnection({pin:checked,logicalOrigin:canonical,memory:{paired,pairedSource},fetcher:env.fetcher,crypto:env.crypto,discover:env.discover,onProbeFailure:env.onProbeFailure,policy:env.policy,readConnection:env.readConnection,fresh:options?.fresh});
  try{await connection.resolve(signal);const api=new HttpLocalApi(connection.logicalOrigin,'',env.fetcher);api.useRoutes(connection);return{api,connection};}catch(e){connection.dispose();throw e;}
 }
 /** A Waiting member may prove this server before it has a Hosted directory row.
@@ -247,7 +251,7 @@ async function restoreStoredSession(env:ConnectionEnvironment,source:((record:Re
  // The protected store may hold a newer rotation of the same family than the caller's copy.
  if(expected&&(record.session.sessionFamilyId!==expected.sessionFamilyId||BigInt(record.session.tokenGeneration)<BigInt(expected.tokenGeneration)||(record.session.tokenGeneration===expected.tokenGeneration&&record.session.accessToken!==expected.accessToken)||record.session.viewer.serverId!==expected.viewer.serverId||record.session.viewer.accountId!==expected.viewer.accountId||record.session.viewer.profileId!==expected.viewer.profileId))return;
  const pin=await serverPin(record.pin.serverId,record.pin.publicKey,record.pin.fingerprint,env.crypto??webRouteCrypto);check();
- const memory:RouteMemory={paired:record.routes.paired,lastGood:record.routes.lastGood,...(record.routes.policy?{policy:record.routes.policy}:{})};let current:VerifiedRoutes|undefined,previous:VerifiedRoutes|undefined;
+ const memory:RouteMemory={paired:record.routes.paired,pairedSource:record.hosted?'listed':'typed',lastGood:record.routes.lastGood,...(record.routes.policy?{policy:record.routes.policy}:{})};let current:VerifiedRoutes|undefined,previous:VerifiedRoutes|undefined;
  const routeKeyOf=record.hosted?.key;if(record.hosted&&routeKeyOf){for(const field of ['current','previous'] as const){const signed=record.routes[field];if(signed){const verified=await verifyRoutes(signed,routeKeyOf,{accountId:record.hosted.accountId,serverId:pin.serverId,pin},env.crypto);check();if(field==='current')current=verified;else previous=verified;}}}
  const freshSource=source?.(record),hosted=record.hosted;
  const fresh=freshSource&&hosted?(hosted.key?async(signal:AbortSignal)=>{const next=await currentDocument(freshSource,env,pin,hosted.key!,signal);hosted.key=next.key;return next.routes;}:async(signal:AbortSignal)=>freshPorticoAddresses(freshSource,env,pin,signal)):undefined;
@@ -343,7 +347,7 @@ export async function connectTrustedProfileServer(env:ConnectionEnvironment,scop
  const record=parseRememberedServer(await env.storage.read());
  if(!record||record.session.viewer.authority!=='hosted'||record.session.viewer.accountId!==scope.accountId||record.pin.serverId!==scope.serverId)throw new RouteError('identity_mismatch','Open the saved connection for this account and server first.');
  const pin=await serverPin(record.pin.serverId,record.pin.publicKey,record.pin.fingerprint,env.crypto);
- const memory:RouteMemory={paired:record.routes.paired,lastGood:record.routes.lastGood,...(record.routes.policy?{policy:record.routes.policy}:{})};
+ const memory:RouteMemory={paired:record.routes.paired,pairedSource:record.hosted?'listed':'typed',lastGood:record.routes.lastGood,...(record.routes.policy?{policy:record.routes.policy}:{})};
  let current:VerifiedRoutes|undefined,previous:VerifiedRoutes|undefined;
  const savedKey=record.hosted?.key;if(savedKey)for(const field of ['current','previous']as const){const signed=record.routes[field];if(signed){const v=await verifyRoutes(signed,savedKey,{accountId:scope.accountId,serverId:scope.serverId,pin},env.crypto);if(field==='current')current=v;else previous=v;}}
  const connection=new RouteConnection({pin,logicalOrigin:record.logicalOrigin,memory:{...memory,current,previous},fetcher:env.fetcher,crypto:env.crypto,discover:env.discover,onProbeFailure:env.onProbeFailure,policy:env.policy,readConnection:env.readConnection});

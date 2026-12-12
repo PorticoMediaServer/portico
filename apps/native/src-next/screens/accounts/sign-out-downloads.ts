@@ -2,6 +2,7 @@ import type {AppServerSession} from '../../../../../packages/client-core/src/app
 import {sameServerPin} from '../../../../../packages/client-core/src/route-identity';
 import type {OfflineEntry} from '../../platform/offline-downloads';
 import {offlineOwnerKey} from '../../platform/offline-downloads';
+import {parseOfflineOwnerKey} from '../../platform/offline-downloads-store';
 
 /** The exact viewer whose sign-out sheet is open. Sign-out itself always uses this
  * captured family; downloads are touched only while this same viewer is still selected. */
@@ -54,14 +55,7 @@ export async function removeServerDownloads(serverId: string, ports: Readonly<{
   remove: (entry: OfflineEntry) => Promise<void>;
 }>): Promise<number> {
   if (!serverId) return 0;
-  const matches = (entry: OfflineEntry) => {
-    const owner = entryOwner(entry);
-    if (!owner) return false;
-    try {
-      const parsed = JSON.parse(owner);
-      return Array.isArray(parsed) && parsed[1] === serverId;
-    } catch { return false; }
-  };
+  const matches = (entry: OfflineEntry) => parseOfflineOwnerKey(entryOwner(entry))?.serverId === serverId;
   let removed = 0;
   for (const candidate of ports.entries().filter(matches)) {
     const live = ports.entries().find(entry => entry.id === candidate.id && matches(entry));

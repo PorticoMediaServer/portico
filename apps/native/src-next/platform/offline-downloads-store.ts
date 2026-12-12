@@ -194,6 +194,18 @@ const random = () => Math.random().toString(36).slice(2) + Date.now().toString(3
 export const offlineOwnerKey = (viewer: Viewer) =>
   JSON.stringify([viewer.authority, viewer.accountId, viewer.profileId, viewer.serverId]);
 
+export function parseOfflineOwnerKey(owner: string | undefined): Viewer | undefined {
+  if (!owner) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(owner);
+    if (!Array.isArray(parsed) || parsed.length !== 4 || parsed.some(part => typeof part !== 'string')) return undefined;
+    const [authority, accountId, profileId, serverId] = parsed as [string, string, string, string];
+    return Object.freeze({authority, accountId, profileId, serverId});
+  } catch {
+    return undefined;
+  }
+}
+
 const safeInteger = (value: unknown, minimum = 0): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum;
 /** Marks a document read from an earlier layout, so open() rewrites it once. */
 const upgradedLayout = Symbol('upgradedLayout');
@@ -1116,15 +1128,7 @@ export class OfflineDownloads {
   async removeByServer(serverId: string): Promise<number> {
     if (!native || !serverId) return 0;
     await this.open();
-    const matchesServer = (owner: string | undefined) => {
-      if (!owner) return false;
-      try {
-        const parsed = JSON.parse(owner);
-        return Array.isArray(parsed) && parsed[1] === serverId;
-      } catch {
-        return false;
-      }
-    };
+    const matchesServer = (owner: string | undefined) => parseOfflineOwnerKey(owner)?.serverId === serverId;
     const targets = this.all.filter(e => matchesServer(this.entryOwner(e)));
     let removed = 0;
     for (const entry of targets) {
@@ -1137,6 +1141,7 @@ export class OfflineDownloads {
     for (const key of Object.keys(this.stored.resume)) if (matchesServer(key)) delete this.stored.resume[key];
     for (const key of Object.keys(this.stored.wanted)) if (matchesServer(key)) delete this.stored.wanted[key];
     for (const key of Object.keys(this.stored.wantedPublications)) if (matchesServer(key)) delete this.stored.wantedPublications[key];
+    for (const key of Object.keys(this.stored.enrolledMembers)) if (matchesServer(key)) delete this.stored.enrolledMembers[key];
     for (const key of Object.keys(this.stored.places)) if (matchesServer(key)) delete this.stored.places[key];
     for (const key of Object.keys(this.stored.notes)) if (matchesServer(key)) delete this.stored.notes[key];
     for (const key of Object.keys(this.stored.plays)) if (matchesServer(key)) delete this.stored.plays[key];

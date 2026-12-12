@@ -268,12 +268,13 @@ export class NativeServerSignIn {
         if (pin.serverId !== server.id || pin.publicKey !== server.publicKey) throw new CodedError('challenge_not_proven', challengeNotProven);
         assertFirstContactIdentity(address, pin, {knownRoutes}); this.assertCurrent();
         return pin;
-      }, {signal: this.controller.signal, isFatal: error => fatal(error) || !this.current() || this.controller.signal.aborted});
+      }, {signal: this.controller.signal, policy: env.policy?.(), source: 'listed', isFatal: error => fatal(error) || !this.current() || this.controller.signal.aborted});
       this.assertCurrent();
       const expected = accountExpectation(account);
       const source = nativeHostedSource(hostedUrl, credentials, account.account.id, expected);
       const connected = await connectPairedServer(winner.address, winner.value, env, this.controller.signal, {
         paired: candidates,
+        source: 'listed',
         fresh: signal => freshPorticoAddresses(source, env, winner.value, signal),
       });
       // Remembered under its Portico Account (for Portico sign-out); the new service has no route-signing key.

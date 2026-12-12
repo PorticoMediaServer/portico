@@ -177,3 +177,143 @@ test('connectPairedServer persists all server addresses and restoreNativeSession
     restored?.api.getRouteConnection()?.dispose();
   }
 });
+
+test('P0-1: Portico-listed HTTP candidates obey policy.insecure and local confirmation while user-typed HTTP stays allowed', async () => {
+  const keys = generateKeyPairSync('ed25519');
+  const rawKey = keys.publicKey.export({format: 'der', type: 'spki'}).subarray(-32);
+  const publicKey = rawKey.toString('base64url');
+  const pin = {
+    publicKey,
+    serverId: 'srv_' + createHash('sha256').update('portico.server.identity.v1\0').update(rawKey).digest('base64url'),
+    fingerprint: createHash('sha256').update(rawKey).digest('base64url'),
+  };
+  const wanHttp = 'http://203.0.113.10:32500';
+  const lanHttp = 'http://192.168.1.40:32500';
+  const deadHttps = 'https://203-0-113-10.ptc-234567abcdefghijkmnp.portico.direct:32500';
+  const signedProof = (q: {baseUrl: string; nonce: string}) => {
+    const payload = Buffer.from(JSON.stringify({kind: 'portico.route-proof', version: '2', ...pin, ...q}));
+    return {payload: payload.toString('base64url'), signature: sign(null, payload, keys.privateKey).toString('base64url')};
+  };
+  const makeFetcher = (probed: string[], systemAnswer: Record<string, unknown> = {}): typeof fetch => async (input, init) => {
+    const url = new URL(String(input));
+    probed.push(url.origin);
+    if (url.origin === deadHttps) throw new TypeError('unreachable');
+    if (url.pathname === '/v1/system/identity-proof') {
+      const q = (init?.method ?? 'GET').toUpperCase() === 'GET'
+        ? {baseUrl: url.searchParams.get('baseUrl') ?? url.origin, nonce: url.searchParams.get('nonce') ?? ''}
+        : JSON.parse(String(init?.body));
+      return new Response(JSON.stringify(signedProof(q)), {headers: {'Content-Type': 'application/json'}});
+    }
+    if (url.pathname === '/v1/me') {
+      return new Response(JSON.stringify(me({accountId: 'a', profileId: 'p', serverId: pin.serverId, authority: 'local', role: 'owner'})), {headers: {'Content-Type': 'application/json'}});
+    }
+    return new Response(JSON.stringify(systemAnswer), {headers: {'Content-Type': 'application/json'}});
+  };
+  const memStorage = (initial?: RememberedServer): ServerConnectionStorage => {
+    let saved = initial;
+    return {
+      read: async () => structuredClone(saved),
+      change: async update => { saved = structuredClone(update(structuredClone(saved))); },
+    };
+  };
+
+  // (a1) raceServerInspect with source: 'listed' and insecure: 'never' never probes any HTTP origin.
+  const inspectProbed: string[] = [];
+  await assert.rejects(
+    raceServerInspect([wanHttp, lanHttp, deadHttps], async address => {
+      inspectProbed.push(address);
+      throw new RouteError('route_unavailable', 'down');
+    }, {policy: {insecure: 'never', platform: 'native'}, source: 'listed'}),
+    (e: unknown) => e instanceof RouteError && e.code === 'route_unavailable',
+  );
+  assert.deepEqual(inspectProbed, [deadHttps], 'raceServerInspect must skip listed HTTP origins under insecure=never');
+
+  // (a2) connectPairedServer with Portico-listed candidates under insecure: 'never' never probes any HTTP origin.
+  const neverProbed: string[] = [];
+  await assert.rejects(
+    connectPairedServer(wanHttp, pin, {
+      storage: memStorage(),
+      fetcher: makeFetcher(neverProbed),
+      policy: () => ({insecure: 'never', platform: 'native'}),
+    }, new AbortController().signal, {paired: [lanHttp, wanHttp, deadHttps]}),
+    (e: unknown) => e instanceof RouteError && e.code === 'route_unavailable',
+  );
+  assert.ok(!neverProbed.some(origin => origin.startsWith('http:')), `no listed HTTP origin may be probed under never, saw: ${neverProbed.join(', ')}`);
+
+  // (a3) restoreNativeSession on a saved hosted/Portico server with HTTP routes under insecure: 'never' never probes HTTP.
+  const restoreProbed: string[] = [];
+  const savedHosted: RememberedServer = {
+    version: '1',
+    logicalOrigin: deadHttps,
+    pin,
+    hosted: {origin: 'https://web.getportico.tv', accountId: 'acc_1'},
+    routes: {paired: [deadHttps, lanHttp, wanHttp]},
+    session: session({viewer: {accountId: 'a', profileId: 'p', serverId: pin.serverId, authority: 'local', role: 'owner'}}),
+  };
+  await assert.rejects(
+    restoreNativeSession({
+      storage: memStorage(savedHosted),
+      fetcher: makeFetcher(restoreProbed),
+      policy: () => ({insecure: 'never', platform: 'native'}),
+    }),
+    (e: unknown) => e instanceof RouteError && e.code === 'route_unavailable',
+  );
+  assert.ok(!restoreProbed.some(origin => origin.startsWith('http:')), `restoreNativeSession must not probe hosted HTTP origins under never, saw: ${restoreProbed.join(', ')}`);
+
+  // (b) connectPairedServer with Portico-listed candidates under insecure: 'local' skips WAN HTTP and requires local confirmation for LAN HTTP.
+  const localRefusedProbed: string[] = [];
+  await assert.rejects(
+    connectPairedServer(lanHttp, pin, {
+      storage: memStorage(),
+      fetcher: makeFetcher(localRefusedProbed),
+      policy: () => ({insecure: 'local', platform: 'native'}),
+      readConnection: async () => ({remote: true}),
+    }, new AbortController().signal, {paired: [wanHttp, lanHttp]}),
+    (e: unknown) => e instanceof RouteError && e.code === 'insecure_route_unconfirmed',
+  );
+  assert.ok(!localRefusedProbed.includes(wanHttp), 'listed WAN HTTP must never be probed under insecure=local');
+  assert.ok(localRefusedProbed.includes(lanHttp), 'listed LAN HTTP was probed and then refused without local confirmation');
+
+  const localConfirmedProbed: string[] = [];
+  const localOk = await connectPairedServer(lanHttp, pin, {
+    storage: memStorage(),
+    fetcher: makeFetcher(localConfirmedProbed),
+    policy: () => ({insecure: 'local', platform: 'native'}),
+    readConnection: async () => ({remote: false}),
+  }, new AbortController().signal, {paired: [wanHttp, lanHttp]});
+  try {
+    assert.equal(localOk.connection.getSnapshot().origin, lanHttp);
+    assert.equal(localOk.connection.getSnapshot().remote, false);
+    assert.ok(!localConfirmedProbed.includes(wanHttp), 'listed WAN HTTP must stay blocked even when LAN HTTP succeeds');
+  } finally {
+    localOk.connection.dispose();
+  }
+
+  // (c) User-typed direct HTTP (no paired/fresh options) still works under insecure: 'never' without local confirmation.
+  const typedProbed: string[] = [];
+  const typedStorage = memStorage();
+  const typedConn = await connectPairedServer(wanHttp, pin, {
+    storage: typedStorage,
+    fetcher: makeFetcher(typedProbed),
+    policy: () => ({insecure: 'never', platform: 'native'}),
+    readConnection: async () => ({remote: true}),
+  }, new AbortController().signal);
+  try {
+    assert.equal(typedConn.connection.getSnapshot().origin, wanHttp);
+    const sess = session({viewer: {accountId: 'a', profileId: 'p', serverId: pin.serverId, authority: 'local', role: 'owner'}});
+    await rememberNativeSession(typedConn.api, sess, {storage: typedStorage});
+  } finally {
+    typedConn.connection.dispose();
+  }
+  const restoredTyped = await restoreNativeSession({
+    storage: typedStorage,
+    fetcher: makeFetcher([]),
+    policy: () => ({insecure: 'never', platform: 'native'}),
+    readConnection: async () => ({remote: true}),
+  });
+  try {
+    assert.equal(restoredTyped?.api.getRouteConnection()?.getSnapshot().origin, wanHttp);
+  } finally {
+    restoredTyped?.api.getRouteConnection()?.dispose();
+  }
+});
