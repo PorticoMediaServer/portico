@@ -12,6 +12,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/hosted"
@@ -24,6 +25,9 @@ const (
 	defaultDormantRecheck = 15 * time.Minute
 	defaultKeepAlive      = 30 * time.Second
 	defaultDialTimeout    = 10 * time.Second
+	defaultDrainTimeout   = 5 * time.Minute
+	defaultIdleDrainGrace = 250 * time.Millisecond
+	drainPollInterval     = 50 * time.Millisecond
 )
 
 // Options configures a relayclient Manager.
@@ -39,6 +43,10 @@ type Options struct {
 	DialContext func(ctx context.Context, network, addr string) (net.Conn, error)
 	// KeepAlive configures mux ping interval; negative disables keepalive pings.
 	KeepAlive time.Duration
+	// DrainTimeout bounds how long a superseded relay session remains open during
+	// make-before-break grant rotation so in-flight streams can finish. Zero uses
+	// defaultDrainTimeout; negative closes superseded sessions immediately.
+	DrainTimeout time.Duration
 	// BaseBackoff and MaxBackoff bound jittered exponential reconnect backoff.
 	BaseBackoff time.Duration
 	MaxBackoff  time.Duration
@@ -61,6 +69,21 @@ type Status struct {
 	MonthlyBytesUsed     int64
 }
 
+type managedSession struct {
+	sess        *relayproto.Session
+	res         hosted.RelayGrantResult
+	acceptDone  chan struct{}
+	activeConns atomic.Int64
+	drainNotify chan struct{}
+}
+
+func (ms *managedSession) signalDrainCheck() {
+	select {
+	case ms.drainNotify <- struct{}{}:
+	default:
+	}
+}
+
 // Manager maintains the outbound relay tunnel when linked and enabled, and stays completely
 // dormant otherwise.
 type Manager struct {
@@ -74,8 +97,11 @@ type Manager struct {
 	mu       sync.Mutex
 	enabled  bool
 	serverID string
-	active   *relayproto.Session
+	active   *managedSession
+	draining map[*managedSession]struct{}
 	status   Status
+
+	drainWG sync.WaitGroup
 }
 
 // New creates a Manager. Call Run(ctx) in a background goroutine and pass Listener() to tlsport.
@@ -98,6 +124,9 @@ func New(opts Options) *Manager {
 	if opts.KeepAlive == 0 {
 		opts.KeepAlive = defaultKeepAlive
 	}
+	if opts.DrainTimeout == 0 {
+		opts.DrainTimeout = defaultDrainTimeout
+	}
 	return &Manager{
 		opts:     opts,
 		log:      opts.Log,
@@ -105,6 +134,7 @@ func New(opts Options) *Manager {
 		listener: newRelayListener(),
 		wake:     make(chan struct{}, 1),
 		enabled:  opts.Enabled,
+		draining: make(map[*managedSession]struct{}),
 		status:   Status{State: "dormant"},
 	}
 }
@@ -124,16 +154,15 @@ func (m *Manager) Linked(serverID string) {
 	}
 }
 
-// Unlinked informs the manager that this server is no longer linked, closing any active tunnel.
+// Unlinked informs the manager that this server is no longer linked, closing any active or draining tunnels.
 func (m *Manager) Unlinked() {
 	m.mu.Lock()
 	m.serverID = ""
-	sess := m.active
-	m.active = nil
+	sessions := m.detachAllSessionsLocked()
 	m.status = Status{State: "dormant"}
 	m.mu.Unlock()
-	if sess != nil {
-		_ = sess.Close()
+	for _, ms := range sessions {
+		_ = ms.sess.Close()
 	}
 	m.notify()
 }
@@ -143,15 +172,14 @@ func (m *Manager) SetEnabled(enabled bool) {
 	m.mu.Lock()
 	changed := m.enabled != enabled
 	m.enabled = enabled
-	var sess *relayproto.Session
+	var sessions []*managedSession
 	if !enabled {
-		sess = m.active
-		m.active = nil
+		sessions = m.detachAllSessionsLocked()
 		m.status = Status{State: "dormant"}
 	}
 	m.mu.Unlock()
-	if sess != nil {
-		_ = sess.Close()
+	for _, ms := range sessions {
+		_ = ms.sess.Close()
 	}
 	if changed {
 		m.notify()
@@ -165,6 +193,35 @@ func (m *Manager) Status() Status {
 	return m.status
 }
 
+// DrainingCount returns the number of superseded relay sessions currently draining in-flight streams.
+func (m *Manager) DrainingCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.draining)
+}
+
+func (m *Manager) detachAllSessionsLocked() []*managedSession {
+	var sessions []*managedSession
+	if m.active != nil {
+		sessions = append(sessions, m.active)
+		m.active = nil
+	}
+	for ms := range m.draining {
+		sessions = append(sessions, ms)
+	}
+	clear(m.draining)
+	return sessions
+}
+
+func (m *Manager) closeAllSessions() {
+	m.mu.Lock()
+	sessions := m.detachAllSessionsLocked()
+	m.mu.Unlock()
+	for _, ms := range sessions {
+		_ = ms.sess.Close()
+	}
+}
+
 func (m *Manager) notify() {
 	select {
 	case m.wake <- struct{}{}:
@@ -174,7 +231,11 @@ func (m *Manager) notify() {
 
 // Run drives the dormant/connect/reconnect loop until ctx is cancelled.
 func (m *Manager) Run(ctx context.Context) {
-	defer m.listener.Close()
+	defer func() {
+		_ = m.listener.Close()
+		m.closeAllSessions()
+		m.drainWG.Wait()
+	}()
 	attempt := 0
 	for ctx.Err() == nil {
 		serverID, enabled := m.target()
@@ -213,20 +274,29 @@ func (m *Manager) Run(ctx context.Context) {
 			continue
 		}
 
-		connected, quotaExceeded, err := m.runTunnel(ctx, res)
+		outcome := m.runTunnel(ctx, res)
 		if ctx.Err() != nil {
 			return
 		}
-		if connected {
+		if outcome.connected {
 			attempt = 0
 		}
-		if quotaExceeded {
+		if outcome.dormant {
+			m.setStatus(Status{State: "dormant"})
+			waitFor := m.opts.DormantRecheck
+			if outcome.retryAfterMs > 0 {
+				waitFor = time.Duration(outcome.retryAfterMs) * time.Millisecond
+			}
+			m.wait(ctx, waitFor)
+			continue
+		}
+		if outcome.quotaExceeded {
 			m.setStatus(Status{State: "quota_exceeded"})
 			m.wait(ctx, m.opts.DormantRecheck)
 			continue
 		}
-		if err != nil {
-			m.log.Debug("relay tunnel disconnected", "error", err)
+		if outcome.err != nil {
+			m.log.Debug("relay tunnel disconnected", "error", outcome.err)
 			m.wait(ctx, m.backoff(attempt))
 			attempt++
 		}
@@ -243,6 +313,17 @@ func (m *Manager) setStatus(st Status) {
 	m.mu.Lock()
 	m.status = st
 	m.mu.Unlock()
+}
+
+func activeStatus(res hosted.RelayGrantResult) Status {
+	return Status{
+		State:                "active",
+		PublicOrigin:         res.Relay.PublicOrigin,
+		MaxStreamBitrateBps:  res.Relay.MaxStreamBitrateBps,
+		MaxConcurrentStreams: res.Relay.MaxConcurrentStreams,
+		MonthlyBytesQuota:    res.Relay.MonthlyBytesQuota,
+		MonthlyBytesUsed:     res.Relay.MonthlyBytesUsed,
+	}
 }
 
 func (m *Manager) wait(ctx context.Context, d time.Duration) bool {
@@ -280,29 +361,46 @@ func (m *Manager) backoff(attempt int) time.Duration {
 	return max(time.Duration(float64(d)*factor), 10*time.Millisecond)
 }
 
-func (m *Manager) runTunnel(ctx context.Context, res hosted.RelayGrantResult) (connected bool, quotaExceeded bool, err error) {
-	m.setStatus(Status{State: "connecting", PublicOrigin: res.Relay.PublicOrigin})
+type tunnelOutcome struct {
+	connected     bool
+	quotaExceeded bool
+	dormant       bool
+	retryAfterMs  int64
+	err           error
+}
+
+type rotateResult uint8
+
+const (
+	rotateSuccess rotateResult = iota
+	rotateDormant
+	rotateQuotaExceeded
+	rotateDisabled
+	rotateCurClosed
+)
+
+func (m *Manager) dialAndAuth(ctx context.Context, res hosted.RelayGrantResult) (*relayproto.Session, bool, error) {
 	tlsConn, err := m.dialTunnel(ctx, res.Relay.TunnelAddress)
 	if err != nil {
-		return false, false, err
+		return nil, false, err
 	}
 
 	_ = tlsConn.SetDeadline(time.Now().Add(defaultDialTimeout))
 	if err := relayproto.WriteHandshake(tlsConn, res.Grant); err != nil {
 		_ = tlsConn.Close()
-		return false, false, err
+		return nil, false, err
 	}
 	status, msg, err := relayproto.ReadHandshakeReply(tlsConn)
 	if err != nil {
 		_ = tlsConn.Close()
-		return false, false, err
+		return nil, false, err
 	}
 	if status != relayproto.StatusOK {
 		_ = tlsConn.Close()
 		if status == relayproto.StatusQuotaExceeded {
-			return false, true, fmt.Errorf("%w: %s", hosted.ErrRelayQuotaExceeded, msg)
+			return nil, true, fmt.Errorf("%w: %s", hosted.ErrRelayQuotaExceeded, msg)
 		}
-		return false, false, fmt.Errorf("%w: status=%d %s", relayproto.ErrHandshakeFailed, status, msg)
+		return nil, false, fmt.Errorf("%w: status=%d %s", relayproto.ErrHandshakeFailed, status, msg)
 	}
 	_ = tlsConn.SetDeadline(time.Time{})
 
@@ -311,81 +409,312 @@ func (m *Manager) runTunnel(ctx context.Context, res hosted.RelayGrantResult) (c
 		keepAlive = 0
 	}
 	sess := relayproto.NewServerSession(tlsConn, relayproto.MuxConfig{KeepAliveInterval: keepAlive})
+	return sess, false, nil
+}
 
-	m.mu.Lock()
-	if !m.enabled || m.serverID == "" {
-		m.mu.Unlock()
-		_ = sess.Close()
-		return false, false, nil
+func (m *Manager) startManagedSession(sess *relayproto.Session, res hosted.RelayGrantResult) *managedSession {
+	ms := &managedSession{
+		sess:        sess,
+		res:         res,
+		acceptDone:  make(chan struct{}),
+		drainNotify: make(chan struct{}, 1),
 	}
-	m.active = sess
-	m.status = Status{
-		State:                "active",
-		PublicOrigin:         res.Relay.PublicOrigin,
-		MaxStreamBitrateBps:  res.Relay.MaxStreamBitrateBps,
-		MaxConcurrentStreams: res.Relay.MaxConcurrentStreams,
-		MonthlyBytesQuota:    res.Relay.MonthlyBytesQuota,
-		MonthlyBytesUsed:     res.Relay.MonthlyBytesUsed,
-	}
-	m.mu.Unlock()
-
-	defer func() {
-		m.mu.Lock()
-		if m.active == sess {
-			m.active = nil
-		}
-		m.mu.Unlock()
-		_ = sess.Close()
-	}()
-
-	// Proactively rotate before the grant expires.
-	var refreshTimer *time.Timer
-	var refreshCh <-chan time.Time
-	if !res.Relay.ExpiresAt.IsZero() {
-		ttl := res.Relay.ExpiresAt.Sub(m.now())
-		if ttl > 0 {
-			renewIn := max(ttl*3/4, ttl-5*time.Minute)
-			if renewIn > 0 {
-				refreshTimer = time.NewTimer(renewIn)
-				refreshCh = refreshTimer.C
-				defer refreshTimer.Stop()
-			}
-		}
-	}
-
-	// Pump accepted mux streams into the listener until session ends or ctx/refresh triggers.
-	acceptDone := make(chan error, 1)
 	go func() {
+		defer close(ms.acceptDone)
 		for {
 			st, err := sess.AcceptStream()
 			if err != nil {
-				acceptDone <- err
 				return
 			}
+			ms.activeConns.Add(1)
 			rc := &RelayConn{
 				Stream:               st,
 				maxStreamBitrateBps:  res.Relay.MaxStreamBitrateBps,
 				maxConcurrentStreams: res.Relay.MaxConcurrentStreams,
+				onClose: func() {
+					if ms.activeConns.Add(-1) == 0 {
+						ms.signalDrainCheck()
+					}
+				},
 			}
 			if !m.listener.enqueue(rc) {
 				_ = rc.Close()
-				acceptDone <- net.ErrClosed
 				return
 			}
 		}
 	}()
+	return ms
+}
 
+func (m *Manager) refreshTimerFor(res hosted.RelayGrantResult) (<-chan time.Time, func()) {
+	if res.Relay.ExpiresAt.IsZero() {
+		return nil, func() {}
+	}
+	ttl := res.Relay.ExpiresAt.Sub(m.now())
+	if ttl <= 0 {
+		return nil, func() {}
+	}
+	renewIn := max(ttl*3/4, ttl-5*time.Minute)
+	if renewIn <= 0 {
+		return nil, func() {}
+	}
+	timer := time.NewTimer(renewIn)
+	return timer.C, func() { timer.Stop() }
+}
+
+func (m *Manager) clearActive(ms *managedSession) {
+	m.mu.Lock()
+	if m.active == ms {
+		m.active = nil
+	}
+	m.mu.Unlock()
+}
+
+func (m *Manager) runTunnel(ctx context.Context, res hosted.RelayGrantResult) tunnelOutcome {
+	m.setStatus(Status{State: "connecting", PublicOrigin: res.Relay.PublicOrigin})
+	sess, quotaExceeded, err := m.dialAndAuth(ctx, res)
+	if err != nil {
+		return tunnelOutcome{connected: false, quotaExceeded: quotaExceeded, err: err}
+	}
+	cur := m.startManagedSession(sess, res)
+
+	m.mu.Lock()
+	if !m.enabled || m.serverID == "" {
+		m.mu.Unlock()
+		_ = cur.sess.Close()
+		<-cur.acceptDone
+		return tunnelOutcome{}
+	}
+	m.active = cur
+	m.status = activeStatus(res)
+	m.mu.Unlock()
+
+	for {
+		refreshCh, stopRefresh := m.refreshTimerFor(cur.res)
+		select {
+		case <-cur.acceptDone:
+			stopRefresh()
+			m.clearActive(cur)
+			_ = cur.sess.Close()
+			return tunnelOutcome{connected: true, err: relayproto.ErrSessionClosed}
+		case <-ctx.Done():
+			stopRefresh()
+			m.clearActive(cur)
+			_ = cur.sess.Close()
+			<-cur.acceptDone
+			return tunnelOutcome{connected: true, err: ctx.Err()}
+		case <-refreshCh:
+			stopRefresh()
+			next, kind, nextRes, rotErr := m.rotateSession(ctx, cur)
+			switch kind {
+			case rotateSuccess:
+				cur = next
+			case rotateDormant:
+				m.clearActive(cur)
+				_ = cur.sess.Close()
+				<-cur.acceptDone
+				return tunnelOutcome{connected: true, dormant: true, retryAfterMs: nextRes.RetryAfterMs}
+			case rotateQuotaExceeded:
+				m.clearActive(cur)
+				_ = cur.sess.Close()
+				<-cur.acceptDone
+				return tunnelOutcome{connected: true, quotaExceeded: true}
+			case rotateDisabled:
+				m.clearActive(cur)
+				_ = cur.sess.Close()
+				<-cur.acceptDone
+				return tunnelOutcome{connected: true}
+			case rotateCurClosed:
+				m.clearActive(cur)
+				_ = cur.sess.Close()
+				<-cur.acceptDone
+				return tunnelOutcome{connected: true, err: rotErr}
+			}
+		}
+	}
+}
+
+// rotateSession performs make-before-break grant rotation: it fetches a fresh grant and
+// opens/authenticates the replacement session while cur remains live, then atomically swaps
+// m.active to the replacement and hands cur off to graceful background draining.
+func (m *Manager) rotateSession(ctx context.Context, cur *managedSession) (*managedSession, rotateResult, hosted.RelayGrantResult, error) {
+	attempt := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, rotateCurClosed, hosted.RelayGrantResult{}, ctx.Err()
+		case <-cur.acceptDone:
+			return nil, rotateCurClosed, hosted.RelayGrantResult{}, relayproto.ErrSessionClosed
+		default:
+		}
+
+		serverID, enabled := m.target()
+		if !enabled || serverID == "" || m.opts.FetchGrant == nil {
+			return nil, rotateDisabled, hosted.RelayGrantResult{}, nil
+		}
+
+		newRes, err := m.opts.FetchGrant(ctx, serverID)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, rotateCurClosed, hosted.RelayGrantResult{}, ctx.Err()
+			}
+			switch {
+			case errors.Is(err, hosted.ErrRelayDormant):
+				return nil, rotateDormant, newRes, nil
+			case errors.Is(err, hosted.ErrRelayQuotaExceeded):
+				return nil, rotateQuotaExceeded, hosted.RelayGrantResult{}, nil
+			default:
+				m.log.Debug("relay grant refresh failed; keeping active tunnel", "error", err)
+				if !m.waitRotationRetry(ctx, cur, attempt) {
+					return nil, rotateCurClosed, hosted.RelayGrantResult{}, relayproto.ErrSessionClosed
+				}
+				attempt++
+				continue
+			}
+		}
+
+		nextSess, quotaExceeded, err := m.dialAndAuth(ctx, newRes)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, rotateCurClosed, hosted.RelayGrantResult{}, ctx.Err()
+			}
+			if quotaExceeded {
+				return nil, rotateQuotaExceeded, hosted.RelayGrantResult{}, nil
+			}
+			m.log.Debug("relay replacement dial failed; keeping active tunnel", "error", err)
+			if !m.waitRotationRetry(ctx, cur, attempt) {
+				return nil, rotateCurClosed, hosted.RelayGrantResult{}, relayproto.ErrSessionClosed
+			}
+			attempt++
+			continue
+		}
+
+		next := m.startManagedSession(nextSess, newRes)
+
+		m.mu.Lock()
+		if !m.enabled || m.serverID != serverID {
+			m.mu.Unlock()
+			_ = next.sess.Close()
+			<-next.acceptDone
+			return nil, rotateDisabled, hosted.RelayGrantResult{}, nil
+		}
+		m.active = next
+		m.status = activeStatus(newRes)
+		shouldDrain := m.opts.DrainTimeout > 0
+		if shouldDrain {
+			m.draining[cur] = struct{}{}
+		}
+		m.mu.Unlock()
+
+		if shouldDrain {
+			m.drainWG.Add(1)
+			go m.drainSession(ctx, cur)
+		} else {
+			_ = cur.sess.Close()
+			<-cur.acceptDone
+		}
+		return next, rotateSuccess, hosted.RelayGrantResult{}, nil
+	}
+}
+
+func (m *Manager) waitRotationRetry(ctx context.Context, cur *managedSession, attempt int) bool {
+	delay := m.backoff(attempt)
+	if !cur.res.Relay.ExpiresAt.IsZero() {
+		if rem := cur.res.Relay.ExpiresAt.Sub(m.now()); rem > 0 && delay > rem/2 {
+			delay = max(rem/2, 10*time.Millisecond)
+		}
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
 	select {
-	case err = <-acceptDone:
-		return true, false, err
-	case <-refreshCh:
-		_ = sess.Close()
-		<-acceptDone
-		return true, false, nil
 	case <-ctx.Done():
-		_ = sess.Close()
-		<-acceptDone
-		return true, false, ctx.Err()
+		return false
+	case <-cur.acceptDone:
+		return false
+	case <-m.wake:
+		return true
+	case <-timer.C:
+		return true
+	}
+}
+
+func (m *Manager) drainSession(ctx context.Context, old *managedSession) {
+	defer m.drainWG.Done()
+	defer func() {
+		_ = old.sess.Close()
+		<-old.acceptDone
+		m.mu.Lock()
+		delete(m.draining, old)
+		m.mu.Unlock()
+	}()
+
+	drainLimit := m.opts.DrainTimeout
+	if !old.res.Relay.ExpiresAt.IsZero() {
+		rem := old.res.Relay.ExpiresAt.Sub(m.now())
+		if rem <= 0 {
+			return
+		}
+		if drainLimit <= 0 || rem < drainLimit {
+			drainLimit = rem
+		}
+	}
+	drainTimer := time.NewTimer(drainLimit)
+	defer drainTimer.Stop()
+
+	// When no streams are currently open at swap time, allow a brief grace window for the
+	// edge to close the superseded session (or for any already-in-flight FrameOpen to arrive).
+	if old.activeConns.Load() == 0 && old.sess.NumStreams() == 0 {
+		idleGrace := min(defaultIdleDrainGrace, drainLimit)
+		idleTimer := time.NewTimer(idleGrace)
+		defer idleTimer.Stop()
+		select {
+		case <-old.sess.Closed():
+			return
+		case <-ctx.Done():
+			return
+		case <-drainTimer.C:
+			return
+		case <-idleTimer.C:
+			if old.activeConns.Load() == 0 && old.sess.NumStreams() == 0 {
+				return
+			}
+		}
+	}
+
+	for {
+		active := old.activeConns.Load()
+		if active == 0 && old.sess.NumStreams() == 0 {
+			return
+		}
+		var pollTimer *time.Timer
+		var pollCh <-chan time.Time
+		if active == 0 {
+			// Local connections are all closed; wait briefly for peer FIN or session close.
+			pollTimer = time.NewTimer(drainPollInterval)
+			pollCh = pollTimer.C
+		}
+		select {
+		case <-old.drainNotify:
+			if pollTimer != nil {
+				pollTimer.Stop()
+			}
+		case <-pollCh:
+		case <-old.sess.Closed():
+			if pollTimer != nil {
+				pollTimer.Stop()
+			}
+			return
+		case <-drainTimer.C:
+			if pollTimer != nil {
+				pollTimer.Stop()
+			}
+			return
+		case <-ctx.Done():
+			if pollTimer != nil {
+				pollTimer.Stop()
+			}
+			return
+		}
 	}
 }
 
@@ -430,6 +759,17 @@ type RelayConn struct {
 	*relayproto.Stream
 	maxStreamBitrateBps  int64
 	maxConcurrentStreams int
+	closeOnce            sync.Once
+	onClose              func()
+}
+
+// Close closes the underlying mux stream and notifies the owning relay session.
+func (c *RelayConn) Close() error {
+	err := c.Stream.Close()
+	if c.onClose != nil {
+		c.closeOnce.Do(c.onClose)
+	}
+	return err
 }
 
 // RelayContext reports the relay grant's stream bitrate cap and concurrent stream cap.

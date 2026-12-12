@@ -1,7 +1,6 @@
 package relayproto
 
 import (
-	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -20,8 +19,21 @@ const (
 	FrameHeaderSize = 9
 	// MaxFramePayload bounds any single mux frame body.
 	MaxFramePayload = 32 * 1024
-	// DefaultStreamWindow is the initial per-stream flow-control receive window.
-	DefaultStreamWindow = 256 * 1024
+	// initialStreamWindow is the wire-compatible initial per-stream receive window (256 KiB).
+	// Senders initialize their send window to min(StreamWindow, initialStreamWindow) so newer
+	// peers never overrun older 256 KiB peers before receiving a FrameWindowUpdate boost.
+	initialStreamWindow = 256 * 1024
+	// fastStartWindow is the immediate post-open receive window target for low-concurrency
+	// sessions so high-RTT remote playback starts quickly before scaling up to DefaultStreamWindow.
+	fastStartWindow = 1024 * 1024
+	// fastStartMaxStreams caps the open stream count eligible for an immediate fastStartWindow boost.
+	fastStartMaxStreams = 4
+	// DefaultStreamWindow is the target per-stream flow-control receive window (2 MiB),
+	// sustaining ~160 Mbps per stream at 100 ms RTT for 4K remux remote playback.
+	DefaultStreamWindow = 2 * 1024 * 1024
+	// DefaultMaxSessionBuffer caps total unread received bytes across all streams in a session
+	// to bound memory usage against slow-reader DoS.
+	DefaultMaxSessionBuffer = 16 * 1024 * 1024
 	// DefaultAcceptBacklog bounds unaccepted streams before new opens are reset.
 	DefaultAcceptBacklog = 128
 	// DefaultMaxStreams caps concurrent open streams per tunnel session.
@@ -32,6 +44,11 @@ const (
 	maxCtrlQueue = 1024
 	// maxSendWindow caps cumulative flow-control credit per stream (2^31 - 1, matching HTTP/2).
 	maxSendWindow int64 = math.MaxInt32
+	// smallChunkSize is the pooled chunk size used for small incoming data frames.
+	smallChunkSize = 4 * 1024
+	// maxWindowUpdateThreshold caps how many consumed bytes accumulate before sending
+	// a FrameWindowUpdate so large windows stay filled across high-RTT links.
+	maxWindowUpdateThreshold = 256 * 1024
 )
 
 // FrameType identifies a mux wire frame.
@@ -58,13 +75,129 @@ var (
 	ErrStreamReset   = errors.New("relayproto: mux stream reset by peer")
 	ErrProtocol      = errors.New("relayproto: mux protocol error")
 	ErrMaxStreams    = errors.New("relayproto: maximum concurrent mux streams reached")
+	ErrBufferLimit   = errors.New("relayproto: mux receive buffer limit exceeded")
 )
+
+// BufferBudget tracks and bounds total unread stream buffer bytes across one or more sessions.
+type BufferBudget struct {
+	limit int64
+	used  atomic.Int64
+}
+
+// NewBufferBudget returns a BufferBudget enforcing limitBytes across all attached sessions.
+// A non-positive limitBytes returns nil (unlimited).
+func NewBufferBudget(limitBytes int64) *BufferBudget {
+	if limitBytes <= 0 {
+		return nil
+	}
+	return &BufferBudget{limit: limitBytes}
+}
+
+// Limit returns the budget's maximum byte capacity.
+func (b *BufferBudget) Limit() int64 {
+	if b == nil {
+		return 0
+	}
+	return b.limit
+}
+
+// Used returns the currently reserved bytes across all sessions sharing this budget.
+func (b *BufferBudget) Used() int64 {
+	if b == nil {
+		return 0
+	}
+	return b.used.Load()
+}
+
+// TryReserve atomically reserves n bytes if doing so stays within the budget limit.
+func (b *BufferBudget) TryReserve(n int64) bool {
+	if b == nil || n <= 0 {
+		return true
+	}
+	for {
+		cur := b.used.Load()
+		if cur+n > b.limit {
+			return false
+		}
+		if b.used.CompareAndSwap(cur, cur+n) {
+			return true
+		}
+	}
+}
+
+// Release returns n previously reserved bytes back to the budget.
+func (b *BufferBudget) Release(n int64) {
+	if b == nil || n <= 0 {
+		return
+	}
+	for {
+		cur := b.used.Load()
+		next := cur - n
+		if next < 0 {
+			next = 0
+		}
+		if b.used.CompareAndSwap(cur, next) {
+			return
+		}
+	}
+}
+
+// Fixed-size buffer pools eliminate per-frame heap allocations without ever retaining
+// oversized buffers or incurring interface boxing allocations on Put.
+var (
+	writeBufPool = sync.Pool{
+		New: func() any { return new([FrameHeaderSize + MaxFramePayload]byte) },
+	}
+	ctrlWriteBufPool = sync.Pool{
+		New: func() any { return new([FrameHeaderSize + MaxPingPayload]byte) },
+	}
+	largePayloadPool = sync.Pool{
+		New: func() any { return new([MaxFramePayload]byte) },
+	}
+	smallPayloadPool = sync.Pool{
+		New: func() any { return new([smallChunkSize]byte) },
+	}
+)
+
+func getWriteBuf() *[FrameHeaderSize + MaxFramePayload]byte {
+	return writeBufPool.Get().(*[FrameHeaderSize + MaxFramePayload]byte)
+}
+
+func putWriteBuf(b *[FrameHeaderSize + MaxFramePayload]byte) {
+	writeBufPool.Put(b)
+}
+
+func getCtrlWriteBuf() *[FrameHeaderSize + MaxPingPayload]byte {
+	return ctrlWriteBufPool.Get().(*[FrameHeaderSize + MaxPingPayload]byte)
+}
+
+func putCtrlWriteBuf(b *[FrameHeaderSize + MaxPingPayload]byte) {
+	ctrlWriteBufPool.Put(b)
+}
+
+func getLargePayloadBuf() *[MaxFramePayload]byte {
+	return largePayloadPool.Get().(*[MaxFramePayload]byte)
+}
+
+func putLargePayloadBuf(b *[MaxFramePayload]byte) {
+	largePayloadPool.Put(b)
+}
+
+func getSmallPayloadBuf() *[smallChunkSize]byte {
+	return smallPayloadPool.Get().(*[smallChunkSize]byte)
+}
+
+func putSmallPayloadBuf(b *[smallChunkSize]byte) {
+	smallPayloadPool.Put(b)
+}
 
 // MuxConfig configures a multiplexed relay tunnel session.
 type MuxConfig struct {
 	StreamWindow      int
+	MaxSessionBuffer  int
+	GlobalBuffer      *BufferBudget
 	MaxStreams        int
-	AcceptBacklog     int
+	AcceptBacklog     int // 0 uses DefaultAcceptBacklog; < 0 rejects all peer-initiated streams
 	KeepAliveInterval time.Duration
 	KeepAliveTimeout  time.Duration
 }
@@ -73,10 +206,23 @@ func (c MuxConfig) withDefaults() MuxConfig {
 	if c.StreamWindow <= 0 {
 		c.StreamWindow = DefaultStreamWindow
 	}
+	const maxAllowedStreamWindow = int(maxSendWindow / 2)
+	if c.StreamWindow > maxAllowedStreamWindow {
+		c.StreamWindow = maxAllowedStreamWindow
+	}
+	if c.MaxSessionBuffer <= 0 {
+		c.MaxSessionBuffer = DefaultMaxSessionBuffer
+		if minBuf := c.StreamWindow * 2; minBuf > c.MaxSessionBuffer {
+			c.MaxSessionBuffer = minBuf
+		}
+	}
+	if c.StreamWindow > c.MaxSessionBuffer {
+		c.StreamWindow = c.MaxSessionBuffer
+	}
 	if c.MaxStreams <= 0 {
 		c.MaxStreams = DefaultMaxStreams
 	}
-	if c.AcceptBacklog <= 0 {
+	if c.AcceptBacklog == 0 {
 		c.AcceptBacklog = DefaultAcceptBacklog
 	}
 	if c.KeepAliveInterval > 0 && c.KeepAliveTimeout <= 0 {
@@ -89,9 +235,44 @@ func (c MuxConfig) withDefaults() MuxConfig {
 }
 
 type rawFrame struct {
-	typ      FrameType
-	streamID uint32
-	payload  []byte
+	typ       FrameType
+	streamID  uint32
+	inlineLen uint8
+	inline    [8]byte
+	extra     []byte
+}
+
+func (f *rawFrame) payload() []byte {
+	if f.extra != nil {
+		return f.extra
+	}
+	if f.inlineLen > 0 {
+		return f.inline[:f.inlineLen]
+	}
+	return nil
+}
+
+func makeWindowUpdateFrame(streamID, delta uint32) rawFrame {
+	f := rawFrame{typ: FrameWindowUpdate, streamID: streamID, inlineLen: 4}
+	binary.BigEndian.PutUint32(f.inline[:4], delta)
+	return f
+}
+
+func makeCloseFrame(streamID uint32, flag uint8) rawFrame {
+	f := rawFrame{typ: FrameClose, streamID: streamID, inlineLen: 1}
+	f.inline[0] = flag
+	return f
+}
+
+func makeControlFrame(typ FrameType, streamID uint32, payload []byte) rawFrame {
+	f := rawFrame{typ: typ, streamID: streamID}
+	if len(payload) <= len(f.inline) {
+		f.inlineLen = uint8(len(payload))
+		copy(f.inline[:], payload)
+	} else {
+		f.extra = append([]byte(nil), payload...)
+	}
+	return f
 }
 
 // Session multiplexes bidirectional flow-controlled streams over a single net.Conn.
@@ -100,7 +281,10 @@ type Session struct {
 	cfg    MuxConfig
 	client bool // true for initiator (odd stream IDs), false for responder (even)
 
-	nextID atomic.Uint32
+	nextID        atomic.Uint32
+	startTime     time.Time
+	lastRecvNs    atomic.Int64 // monotonic nanoseconds since startTime of last received frame
+	bufferedBytes atomic.Int64 // total unread data bytes buffered across all streams
 
 	mu       sync.Mutex
 	streams  map[uint32]*Stream
@@ -113,10 +297,18 @@ type Session struct {
 	done     chan struct{}
 	closeOne sync.Once
 
-	writeMu    sync.Mutex
-	ctrlMu     sync.Mutex
-	ctrlQueue  []rawFrame
-	ctrlNotify chan struct{}
+	// Write arbitration: data writers serialize on dataWriteMu and yield whenever any
+	// control frame is queued or in flight (ctrlPending > 0). Control frames acquire
+	// writeMu directly without ever touching dataWriteMu.
+	dataWriteMu sync.Mutex
+	writeMu     sync.Mutex
+
+	ctrlMu      sync.Mutex
+	ctrlQueue   []rawFrame
+	ctrlNotify  chan struct{}
+	ctrlActive  int
+	ctrlDrained chan struct{}
+	ctrlPending atomic.Int32
 }
 
 // NewClientSession starts a mux session on conn as the initiator (opens odd stream IDs).
@@ -131,13 +323,18 @@ func NewServerSession(conn net.Conn, cfg MuxConfig) *Session {
 
 func newSession(conn net.Conn, cfg MuxConfig, client bool) *Session {
 	cfg = cfg.withDefaults()
+	var acceptCh chan *Stream
+	if cfg.AcceptBacklog > 0 {
+		acceptCh = make(chan *Stream, cfg.AcceptBacklog)
+	}
 	s := &Session{
 		conn:       conn,
 		cfg:        cfg,
 		client:     client,
+		startTime:  time.Now(),
 		streams:    make(map[uint32]*Stream),
 		pings:      make(map[uint64]chan struct{}),
-		acceptCh:   make(chan *Stream, cfg.AcceptBacklog),
+		acceptCh:   acceptCh,
 		done:       make(chan struct{}),
 		ctrlNotify: make(chan struct{}, 1),
 	}
@@ -170,6 +367,83 @@ func (s *Session) NumStreams() int {
 	return len(s.streams)
 }
 
+// BufferedBytes returns the total unread payload bytes currently buffered across all streams.
+func (s *Session) BufferedBytes() int64 {
+	return s.bufferedBytes.Load()
+}
+
+func (s *Session) initStreamWindows() (initWin, maxWin int) {
+	maxWin = s.cfg.StreamWindow
+	initWin = min(maxWin, initialStreamWindow)
+	return initWin, maxWin
+}
+
+// initialWindowBoostLocked grants an immediate post-open receive window boost (up to fastStartWindow)
+// when concurrency and buffer pressure are low so high-RTT playback avoids slow-start stalls while
+// maintaining strict 256 KiB wire compatibility on FrameOpen.
+func (s *Session) initialWindowBoostLocked(st *Stream) uint32 {
+	if st.recvWindow >= st.maxWindow {
+		return 0
+	}
+	if len(s.streams) > fastStartMaxStreams {
+		return 0
+	}
+	if s.bufferedBytes.Load() >= int64(s.cfg.MaxSessionBuffer)/4 {
+		return 0
+	}
+	if s.cfg.GlobalBuffer != nil && s.cfg.GlobalBuffer.Used() >= s.cfg.GlobalBuffer.Limit()/2 {
+		return 0
+	}
+	target := min(st.maxWindow, fastStartWindow)
+	if target <= st.recvWindow {
+		return 0
+	}
+	boost := uint32(target - st.recvWindow)
+	st.recvWindow = target
+	return boost
+}
+
+func (s *Session) canGrowWindow() bool {
+	if s.bufferedBytes.Load() >= int64(s.cfg.MaxSessionBuffer)/2 {
+		return false
+	}
+	if s.cfg.GlobalBuffer != nil && s.cfg.GlobalBuffer.Used() >= s.cfg.GlobalBuffer.Limit()*3/4 {
+		return false
+	}
+	return true
+}
+
+func (s *Session) tryReserveBuffer(n int64) bool {
+	if n <= 0 {
+		return true
+	}
+	limit := int64(s.cfg.MaxSessionBuffer)
+	for {
+		cur := s.bufferedBytes.Load()
+		if cur+n > limit {
+			return false
+		}
+		if s.bufferedBytes.CompareAndSwap(cur, cur+n) {
+			break
+		}
+	}
+	if s.cfg.GlobalBuffer != nil && !s.cfg.GlobalBuffer.TryReserve(n) {
+		s.bufferedBytes.Add(-n)
+		return false
+	}
+	return true
+}
+
+func (s *Session) releaseBuffer(n int64) {
+	if n <= 0 {
+		return
+	}
+	s.bufferedBytes.Add(-n)
+	if s.cfg.GlobalBuffer != nil {
+		s.cfg.GlobalBuffer.Release(n)
+	}
+}
+
 // OpenStream opens a new multiplexed stream to the peer.
 func (s *Session) OpenStream(ctx context.Context) (*Stream, error) {
 	if ctx != nil && ctx.Err() != nil {
@@ -179,7 +453,8 @@ func (s *Session) OpenStream(ctx context.Context) (*Stream, error) {
 	if id == 0 {
 		return nil, ErrSessionClosed
 	}
-	st := newStream(s, id, s.cfg.StreamWindow)
+	initWin, maxWin := s.initStreamWindows()
+	st := newStream(s, id, initWin, maxWin)
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -190,17 +465,25 @@ func (s *Session) OpenStream(ctx context.Context) (*Stream, error) {
 		return nil, ErrMaxStreams
 	}
 	s.streams[id] = st
+	boost := s.initialWindowBoostLocked(st)
 	s.mu.Unlock()
 
-	if err := s.writeFrame(FrameOpen, id, nil); err != nil {
+	if err := s.writeControlFrame(FrameOpen, id, nil); err != nil {
 		s.removeStream(id)
 		return nil, err
+	}
+	if boost > 0 {
+		s.enqueueControl(makeWindowUpdateFrame(id, boost))
 	}
 	return st, nil
 }
 
 // AcceptStream waits for and returns the next peer-initiated stream.
 func (s *Session) AcceptStream() (*Stream, error) {
+	if s.acceptCh == nil {
+		<-s.done
+		return nil, ErrSessionClosed
+	}
 	select {
 	case st := <-s.acceptCh:
 		return st, nil
@@ -214,7 +497,7 @@ func (s *Session) Accept() (net.Conn, error) {
 	return s.AcceptStream()
 }
 
-// Ping sends a keepalive ping and waits for the matching pong.
+// Ping sends a keepalive ping with control-frame priority and waits for the matching pong.
 func (s *Session) Ping(ctx context.Context) (time.Duration, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -233,7 +516,7 @@ func (s *Session) Ping(ctx context.Context) (time.Duration, error) {
 
 	var payload [8]byte
 	binary.BigEndian.PutUint64(payload[:], seq)
-	if err := s.writeFrame(FramePing, 0, payload[:]); err != nil {
+	if err := s.writeControlFrame(FramePing, 0, payload[:]); err != nil {
 		s.mu.Lock()
 		delete(s.pings, seq)
 		s.mu.Unlock()
@@ -262,7 +545,7 @@ func (s *Session) shutdown(cause error, sendGoAway bool) error {
 	s.closeOne.Do(func() {
 		if sendGoAway {
 			_ = s.conn.SetWriteDeadline(time.Now().Add(200 * time.Millisecond))
-			_ = s.writeFrame(FrameGoAway, 0, nil)
+			_ = s.writeControlFrame(FrameGoAway, 0, nil)
 		}
 		s.mu.Lock()
 		s.closed = true
@@ -283,23 +566,97 @@ func (s *Session) shutdown(cause error, sendGoAway bool) error {
 	return err
 }
 
+func (s *Session) markRecv() {
+	s.lastRecvNs.Store(int64(time.Since(s.startTime)))
+}
+
 func (s *Session) keepAliveLoop() {
-	ticker := time.NewTicker(s.cfg.KeepAliveInterval)
-	defer ticker.Stop()
+	interval := s.cfg.KeepAliveInterval
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
 	for {
 		select {
 		case <-s.done:
 			return
-		case <-ticker.C:
+		case <-timer.C:
+			nowNs := int64(time.Since(s.startTime))
+			idle := time.Duration(nowNs - s.lastRecvNs.Load())
+			if idle < interval {
+				rem := interval - idle
+				if rem <= 0 {
+					rem = time.Millisecond
+				}
+				timer.Reset(rem)
+				continue
+			}
+			pingStartNs := int64(time.Since(s.startTime))
 			ctx, cancel := context.WithTimeout(context.Background(), s.cfg.KeepAliveTimeout)
 			_, err := s.Ping(ctx)
 			cancel()
 			if err != nil {
+				// Any frame received after initiating the ping proves session liveness even
+				// if a pong was delayed behind peer traffic.
+				if errors.Is(err, context.DeadlineExceeded) && s.lastRecvNs.Load() >= pingStartNs {
+					rem := interval - time.Duration(int64(time.Since(s.startTime))-s.lastRecvNs.Load())
+					if rem <= 0 {
+						rem = interval
+					}
+					timer.Reset(rem)
+					continue
+				}
 				_ = s.shutdown(err, false)
 				return
 			}
+			timer.Reset(interval)
 		}
 	}
+}
+
+func (s *Session) incCtrlActiveLocked() {
+	s.ctrlActive++
+	s.ctrlPending.Add(1)
+}
+
+func (s *Session) decCtrlActiveLocked() {
+	s.ctrlActive--
+	s.ctrlPending.Add(-1)
+	if s.ctrlActive == 0 && s.ctrlDrained != nil {
+		close(s.ctrlDrained)
+		s.ctrlDrained = nil
+	}
+}
+
+func (s *Session) beginControl() {
+	s.ctrlMu.Lock()
+	s.incCtrlActiveLocked()
+	s.ctrlMu.Unlock()
+}
+
+func (s *Session) endControl() {
+	s.ctrlMu.Lock()
+	s.decCtrlActiveLocked()
+	s.ctrlMu.Unlock()
+}
+
+func (s *Session) waitControlDrained() error {
+	for s.ctrlPending.Load() > 0 {
+		s.ctrlMu.Lock()
+		if s.ctrlActive == 0 {
+			s.ctrlMu.Unlock()
+			return nil
+		}
+		if s.ctrlDrained == nil {
+			s.ctrlDrained = make(chan struct{})
+		}
+		drained := s.ctrlDrained
+		s.ctrlMu.Unlock()
+		select {
+		case <-drained:
+		case <-s.done:
+			return ErrSessionClosed
+		}
+	}
+	return nil
 }
 
 func (s *Session) enqueueControl(f rawFrame) {
@@ -310,6 +667,7 @@ func (s *Session) enqueueControl(f rawFrame) {
 		return
 	}
 	s.ctrlQueue = append(s.ctrlQueue, f)
+	s.incCtrlActiveLocked()
 	s.ctrlMu.Unlock()
 	select {
 	case s.ctrlNotify <- struct{}{}:
@@ -336,7 +694,14 @@ func (s *Session) ctrlLoop() {
 					s.ctrlQueue = s.ctrlQueue[:0]
 				}
 				s.ctrlMu.Unlock()
-				if err := s.writeFrame(f.typ, f.streamID, f.payload); err != nil {
+
+				err := s.writeFrameRaw(f.typ, f.streamID, f.payload())
+
+				s.ctrlMu.Lock()
+				s.decCtrlActiveLocked()
+				s.ctrlMu.Unlock()
+
+				if err != nil {
 					_ = s.shutdown(err, false)
 					return
 				}
@@ -345,30 +710,73 @@ func (s *Session) ctrlLoop() {
 	}
 }
 
+// writeFrame writes a single mux frame with header and payload combined into one conn.Write.
+// Control frames take priority over FrameData.
 func (s *Session) writeFrame(typ FrameType, streamID uint32, payload []byte) error {
+	if typ == FrameData {
+		return s.writeDataFrame(streamID, payload)
+	}
+	return s.writeControlFrame(typ, streamID, payload)
+}
+
+func (s *Session) writeControlFrame(typ FrameType, streamID uint32, payload []byte) error {
+	s.beginControl()
+	defer s.endControl()
+	return s.writeFrameRaw(typ, streamID, payload)
+}
+
+func (s *Session) writeDataFrame(streamID uint32, payload []byte) error {
 	if len(payload) > MaxFramePayload {
 		return fmt.Errorf("%w: frame payload %d exceeds %d", ErrProtocol, len(payload), MaxFramePayload)
 	}
-	var hdr [FrameHeaderSize]byte
-	hdr[0] = byte(typ)
-	binary.BigEndian.PutUint32(hdr[1:5], streamID)
-	binary.BigEndian.PutUint32(hdr[5:9], uint32(len(payload)))
 
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	if _, err := s.conn.Write(hdr[:]); err != nil {
+	s.dataWriteMu.Lock()
+	defer s.dataWriteMu.Unlock()
+
+	if err := s.waitControlDrained(); err != nil {
 		return err
 	}
-	if len(payload) > 0 {
-		if _, err := s.conn.Write(payload); err != nil {
-			return err
-		}
+	return s.writeFrameRaw(FrameData, streamID, payload)
+}
+
+func (s *Session) writeFrameRaw(typ FrameType, streamID uint32, payload []byte) error {
+	if len(payload) > MaxFramePayload {
+		return fmt.Errorf("%w: frame payload %d exceeds %d", ErrProtocol, len(payload), MaxFramePayload)
 	}
-	return nil
+	n := FrameHeaderSize + len(payload)
+	if n <= FrameHeaderSize+MaxPingPayload {
+		bp := getCtrlWriteBuf()
+		buf := bp[:n]
+		buf[0] = byte(typ)
+		binary.BigEndian.PutUint32(buf[1:5], streamID)
+		binary.BigEndian.PutUint32(buf[5:9], uint32(len(payload)))
+		if len(payload) > 0 {
+			copy(buf[FrameHeaderSize:], payload)
+		}
+		s.writeMu.Lock()
+		_, err := s.conn.Write(buf)
+		s.writeMu.Unlock()
+		putCtrlWriteBuf(bp)
+		return err
+	}
+
+	bp := getWriteBuf()
+	buf := bp[:n]
+	buf[0] = byte(typ)
+	binary.BigEndian.PutUint32(buf[1:5], streamID)
+	binary.BigEndian.PutUint32(buf[5:9], uint32(len(payload)))
+	copy(buf[FrameHeaderSize:], payload)
+
+	s.writeMu.Lock()
+	_, err := s.conn.Write(buf)
+	s.writeMu.Unlock()
+	putWriteBuf(bp)
+	return err
 }
 
 func (s *Session) readLoop() {
 	var hdr [FrameHeaderSize]byte
+	var ctrlScratch [MaxPingPayload]byte
 	for {
 		if _, err := io.ReadFull(s.conn, hdr[:]); err != nil {
 			_ = s.shutdown(err, false)
@@ -381,36 +789,74 @@ func (s *Session) readLoop() {
 			_ = s.shutdown(ErrProtocol, false)
 			return
 		}
-		var payload []byte
-		if length > 0 {
-			payload = make([]byte, length)
+		if typ == FrameData {
+			if length == 0 {
+				s.markRecv()
+				continue
+			}
+			var chunk dataChunk
+			var payload []byte
+			if length <= smallChunkSize {
+				sp := getSmallPayloadBuf()
+				payload = sp[:length]
+				chunk = dataChunk{small: sp, end: int(length)}
+			} else {
+				lp := getLargePayloadBuf()
+				payload = lp[:length]
+				chunk = dataChunk{large: lp, end: int(length)}
+			}
 			if _, err := io.ReadFull(s.conn, payload); err != nil {
+				chunk.release()
+				_ = s.shutdown(err, false)
+				return
+			}
+			s.markRecv()
+			st := s.getStream(streamID)
+			if st == nil {
+				chunk.release()
+				continue
+			}
+			if err := st.pushChunk(chunk); err != nil {
+				s.removeStream(streamID)
+				st.forceClose(err)
+				s.enqueueControl(makeCloseFrame(streamID, closeFlagRST))
+			}
+			continue
+		}
+
+		var payload []byte
+		var largeScratch *[MaxFramePayload]byte
+		if length > 0 {
+			if length <= uint32(len(ctrlScratch)) {
+				payload = ctrlScratch[:length]
+			} else {
+				largeScratch = getLargePayloadBuf()
+				payload = largeScratch[:length]
+			}
+			if _, err := io.ReadFull(s.conn, payload); err != nil {
+				if largeScratch != nil {
+					putLargePayloadBuf(largeScratch)
+				}
 				_ = s.shutdown(err, false)
 				return
 			}
 		}
-		if err := s.handleFrame(typ, streamID, payload); err != nil {
+		s.markRecv()
+		err := s.handleControlFrame(typ, streamID, payload)
+		if largeScratch != nil {
+			putLargePayloadBuf(largeScratch)
+		}
+		if err != nil {
 			_ = s.shutdown(err, false)
 			return
 		}
 	}
 }
 
-func (s *Session) handleFrame(typ FrameType, streamID uint32, payload []byte) error {
+func (s *Session) handleControlFrame(typ FrameType, streamID uint32, payload []byte) error {
 	switch typ {
 	case FrameOpen:
 		return s.handleOpen(streamID)
-	case FrameData:
-		st := s.getStream(streamID)
-		if st == nil {
-			return nil
-		}
-		if err := st.pushData(payload); err != nil {
-			s.removeStream(streamID)
-			st.forceClose(err)
-			s.enqueueControl(rawFrame{typ: FrameClose, streamID: streamID, payload: []byte{closeFlagRST}})
-		}
-		return nil
 	case FrameWindowUpdate:
 		if len(payload) != 4 {
 			return ErrProtocol
@@ -435,8 +881,7 @@ func (s *Session) handleFrame(typ FrameType, streamID uint32, payload []byte) er
 		if len(payload) > MaxPingPayload {
 			return ErrProtocol
 		}
-		cp := append([]byte(nil), payload...)
-		s.enqueueControl(rawFrame{typ: FramePong, streamID: 0, payload: cp})
+		s.enqueueControl(makeControlFrame(FramePong, 0, payload))
 		return nil
 	case FramePong:
 		if len(payload) == 8 {
@@ -462,7 +907,12 @@ func (s *Session) handleOpen(streamID uint32) error {
 	if streamID == 0 || (streamID%2 == 1) == s.client {
 		return ErrProtocol
 	}
-	st := newStream(s, streamID, s.cfg.StreamWindow)
+	if s.acceptCh == nil {
+		s.enqueueControl(makeCloseFrame(streamID, closeFlagRST))
+		return nil
+	}
+	initWin, maxWin := s.initStreamWindows()
+	st := newStream(s, streamID, initWin, maxWin)
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -470,18 +920,22 @@ func (s *Session) handleOpen(streamID uint32) error {
 	}
 	if _, exists := s.streams[streamID]; exists || len(s.streams) >= s.cfg.MaxStreams {
 		s.mu.Unlock()
-		s.enqueueControl(rawFrame{typ: FrameClose, streamID: streamID, payload: []byte{closeFlagRST}})
+		s.enqueueControl(makeCloseFrame(streamID, closeFlagRST))
 		return nil
 	}
 	s.streams[streamID] = st
+	boost := s.initialWindowBoostLocked(st)
 	s.mu.Unlock()
 
 	select {
 	case s.acceptCh <- st:
+		if boost > 0 {
+			s.enqueueControl(makeWindowUpdateFrame(streamID, boost))
+		}
 	default:
 		s.removeStream(streamID)
 		st.forceClose(ErrStreamReset)
-		s.enqueueControl(rawFrame{typ: FrameClose, streamID: streamID, payload: []byte{closeFlagRST}})
+		s.enqueueControl(makeCloseFrame(streamID, closeFlagRST))
 	}
 	return nil
 }
@@ -499,6 +953,104 @@ func (s *Session) removeStream(id uint32) {
 	s.mu.Unlock()
 }
 
+type dataChunk struct {
+	large *[MaxFramePayload]byte
+	small *[smallChunkSize]byte
+	off   int
+	end   int
+}
+
+func (c *dataChunk) cap() int {
+	if c.large != nil {
+		return MaxFramePayload
+	}
+	if c.small != nil {
+		return smallChunkSize
+	}
+	return 0
+}
+
+func (c *dataChunk) avail() int { return c.cap() - c.end }
+
+func (c *dataChunk) bytes() []byte {
+	if c.large != nil {
+		return c.large[c.off:c.end]
+	}
+	if c.small != nil {
+		return c.small[c.off:c.end]
+	}
+	return nil
+}
+
+func (c *dataChunk) appendBytes(p []byte) {
+	if c.large != nil {
+		copy(c.large[c.end:], p)
+	} else {
+		copy(c.small[c.end:], p)
+	}
+	c.end += len(p)
+}
+
+func (c *dataChunk) release() {
+	if c.large != nil {
+		putLargePayloadBuf(c.large)
+		c.large = nil
+	} else if c.small != nil {
+		putSmallPayloadBuf(c.small)
+		c.small = nil
+	}
+	c.off = 0
+	c.end = 0
+}
+
+type chunkQueue struct {
+	items []dataChunk
+	head  int
+	count int
+}
+
+func (q *chunkQueue) len() int { return q.count }
+
+func (q *chunkQueue) front() *dataChunk {
+	return &q.items[q.head]
+}
+
+func (q *chunkQueue) back() *dataChunk {
+	return &q.items[(q.head+q.count-1)%len(q.items)]
+}
+
+func (q *chunkQueue) push(c dataChunk) {
+	if q.count == len(q.items) {
+		newCap := len(q.items) * 2
+		if newCap == 0 {
+			newCap = 8
+		}
+		grown := make([]dataChunk, newCap)
+		if q.count > 0 {
+			first := copy(grown, q.items[q.head:])
+			copy(grown[first:], q.items[:q.head])
+		}
+		q.items = grown
+		q.head = 0
+	}
+	q.items[(q.head+q.count)%len(q.items)] = c
+	q.count++
+}
+
+func (q *chunkQueue) pop() dataChunk {
+	c := q.items[q.head]
+	q.items[q.head] = dataChunk{}
+	q.head = (q.head + 1) % len(q.items)
+	q.count--
+	if q.count == 0 {
+		q.head = 0
+		if len(q.items) > 32 {
+			q.items = nil
+		}
+	}
+	return c
+}
+
 // Stream is a single flow-controlled bidirectional byte stream over a Session.
 // It implements net.Conn.
 type Stream struct {
@@ -507,7 +1059,9 @@ type Stream struct {
 	maxWindow int
 
 	mu            sync.Mutex
-	readBuf       bytes.Buffer
+	chunks        chunkQueue
+	readLen       int
+	recvWindow    int
 	unackedRead   int
 	sendWindow    int64
 	peerClosed    bool
@@ -521,12 +1075,13 @@ type Stream struct {
 	writeNotify chan struct{}
 }
 
-func newStream(s *Session, id uint32, window int) *Stream {
+func newStream(s *Session, id uint32, initWindow, maxWindow int) *Stream {
 	return &Stream{
 		session:     s,
 		id:          id,
-		maxWindow:   window,
-		sendWindow:  int64(window),
+		maxWindow:   maxWindow,
+		recvWindow:  initWindow,
+		sendWindow:  int64(initWindow),
 		readNotify:  make(chan struct{}, 1),
 		writeNotify: make(chan struct{}, 1),
 	}
@@ -549,20 +1104,70 @@ func (st *Stream) signalWrite() {
 	}
 }
 
-func (st *Stream) pushData(data []byte) error {
+func (st *Stream) pushChunk(c dataChunk) error {
+	n := c.end - c.off
+	if n == 0 {
+		c.release()
+		return nil
+	}
 	st.mu.Lock()
 	if st.localClosed {
 		st.mu.Unlock()
+		c.release()
 		return nil
 	}
-	if st.readBuf.Len()+len(data) > st.maxWindow*2 {
+	streamLimit := st.recvWindow * 2
+	if st.recvWindow > initialStreamWindow {
+		streamLimit = st.recvWindow + MaxFramePayload
+	}
+	if st.readLen+n > streamLimit {
 		st.mu.Unlock()
+		c.release()
 		return ErrProtocol
 	}
-	st.readBuf.Write(data)
+	if !st.session.tryReserveBuffer(int64(n)) {
+		st.mu.Unlock()
+		c.release()
+		return ErrBufferLimit
+	}
+	if st.chunks.len() > 0 {
+		tail := st.chunks.back()
+		if tail.avail() >= n {
+			tail.appendBytes(c.bytes())
+			st.readLen += n
+			st.mu.Unlock()
+			c.release()
+			st.signalRead()
+			return nil
+		}
+	}
+	st.chunks.push(c)
+	st.readLen += n
 	st.mu.Unlock()
 	st.signalRead()
 	return nil
+}
+
+func (st *Stream) clearChunksLocked() (int, []dataChunk) {
+	dropped := st.readLen
+	st.readLen = 0
+	if st.chunks.len() == 0 {
+		return dropped, nil
+	}
+	toRelease := make([]dataChunk, 0, st.chunks.len())
+	for st.chunks.len() > 0 {
+		toRelease = append(toRelease, st.chunks.pop())
+	}
+	return dropped, toRelease
+}
+
+func (st *Stream) releaseDetachedChunks(dropped int, chunks []dataChunk) {
+	for i := range chunks {
+		chunks[i].release()
+	}
+	if dropped > 0 {
+		st.session.releaseBuffer(int64(dropped))
+	}
 }
 
 func (st *Stream) addSendWindow(delta int64) error {
@@ -605,7 +1210,9 @@ func (st *Stream) forceClose(err error) {
 	if st.closeErr == nil {
 		st.closeErr = err
 	}
+	dropped, chunks := st.clearChunksLocked()
 	st.mu.Unlock()
+	st.releaseDetachedChunks(dropped, chunks)
 	st.signalRead()
 	st.signalWrite()
 }
@@ -616,21 +1223,58 @@ func (st *Stream) Read(p []byte) (int, error) {
 	}
 	for {
 		st.mu.Lock()
-		if st.readBuf.Len() > 0 {
-			n, _ := st.readBuf.Read(p)
-			st.unackedRead += n
+		if st.readLen > 0 {
+			var freed [8]dataChunk
+			freedCount := 0
+			var extraFreed []dataChunk
+			copied := 0
+			for copied < len(p) && st.chunks.len() > 0 {
+				front := st.chunks.front()
+				n := copy(p[copied:], front.bytes())
+				front.off += n
+				copied += n
+				if front.off == front.end {
+					doneChunk := st.chunks.pop()
+					if freedCount < len(freed) {
+						freed[freedCount] = doneChunk
+						freedCount++
+					} else {
+						extraFreed = append(extraFreed, doneChunk)
+					}
+				}
+			}
+			st.readLen -= copied
+			st.unackedRead += copied
 			var credit uint32
-			if st.unackedRead >= st.maxWindow/4 && !st.peerClosed && !st.localClosed {
-				credit = uint32(st.unackedRead)
-				st.unackedRead = 0
+			if !st.peerClosed && !st.localClosed {
+				thresh := min(st.recvWindow/4, maxWindowUpdateThreshold)
+				if thresh < 1 {
+					thresh = 1
+				}
+				if st.unackedRead >= thresh {
+					credit = uint32(st.unackedRead)
+					st.unackedRead = 0
+					if st.recvWindow < st.maxWindow && st.session.canGrowWindow() {
+						nextWin := min(st.recvWindow*2, st.maxWindow)
+						grow := nextWin - st.recvWindow
+						st.recvWindow = nextWin
+						credit += uint32(grow)
+					}
+				}
 			}
 			st.mu.Unlock()
-			if credit > 0 {
-				var buf [4]byte
-				binary.BigEndian.PutUint32(buf[:], credit)
-				st.session.enqueueControl(rawFrame{typ: FrameWindowUpdate, streamID: st.id, payload: buf[:]})
+
+			for i := range freedCount {
+				freed[i].release()
 			}
-			return n, nil
+			for i := range extraFreed {
+				extraFreed[i].release()
+			}
+			st.session.releaseBuffer(int64(copied))
+			if credit > 0 {
+				st.session.enqueueControl(makeWindowUpdateFrame(st.id, credit))
+			}
+			return copied, nil
 		}
 		if st.peerReset {
 			err := st.closeErr
@@ -714,7 +1358,7 @@ func (st *Stream) Write(p []byte) (int, error) {
 			st.sendWindow -= int64(chunk)
 			st.mu.Unlock()
 
-			if err := st.session.writeFrame(FrameData, st.id, p[written:written+chunk]); err != nil {
+			if err := st.session.writeDataFrame(st.id, p[written:written+chunk]); err != nil {
 				return written, err
 			}
 			written += chunk
@@ -761,12 +1405,14 @@ func (st *Stream) Close() error {
 		st.closeErr = net.ErrClosed
 	}
 	peerClosed := st.peerClosed
+	dropped, chunks := st.clearChunksLocked()
 	st.mu.Unlock()
 
+	st.releaseDetachedChunks(dropped, chunks)
 	if peerClosed {
 		st.session.removeStream(st.id)
 	}
-	st.session.enqueueControl(rawFrame{typ: FrameClose, streamID: st.id, payload: []byte{closeFlagFIN}})
+	st.session.enqueueControl(makeCloseFrame(st.id, closeFlagFIN))
 	st.signalRead()
 	st.signalWrite()
 	return nil
