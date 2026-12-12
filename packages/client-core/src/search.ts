@@ -64,7 +64,7 @@ export function searchQueryProblem(q:string):'short'|'words'|'long'|undefined{
  const length=[...normalized].length;
  if(length>128)return 'long';
  if(length<1)return 'short';
- const tokens=normalized.replace(/[^\p{L}\p{N}\p{White_Space}]/gu,'').split(/\p{White_Space}+/u).filter(Boolean);
+ const tokens=normalized.replace(/[^\p{L}\p{N}\p{M}\p{White_Space}]/gu,' ').split(/\p{White_Space}+/u).filter(Boolean);
  if(tokens.length>8)return 'words';
  if(!tokens.length)return 'short';
  return undefined;
@@ -134,7 +134,13 @@ function parse(raw:unknown,op:Operation,s:ContentScope,limit:number):SearchData{
  if(op.query.group&&(echoedGroups.length!==1||echoedGroups[0]!==op.query.group))invalid();
  if(op.query.groups&&echoedGroups.some(g=>!op.query.groups!.includes(g)))invalid();
  const libraryIds=names(q.libraryIds??[],64);
- const published=capabilities(raw.capabilities);
+ const rawCapabilities=capabilities(raw.capabilities);
+ // Continuation pages on the rebuilt server omit the Live TV channel summary group when cursor != "".
+ // Preserve the first page's available Live TV capability so the Live TV chip does not vanish on page 2+.
+ const priorLive=op.cursor?op.fence?.capabilities.groups.find(g=>g.id==='live-tv'&&g.available):undefined;
+ const published=priorLive&&!rawCapabilities.groups.some(g=>g.id==='live-tv')
+  ?Object.freeze({...rawCapabilities,groups:Object.freeze([...rawCapabilities.groups,priorLive])})
+  :rawCapabilities;
  const results=firstOfEach('search','groups',keepReadable('search','groups',array(raw.groups,MAX_PUBLISHED),value=>{
   if(!object(value)||!groups.includes(value.id as SearchGroup)||!text(value.title??'',512)||!text(value.nextCursor??''))invalid();
   const group=value.id as SearchGroup;
@@ -163,7 +169,7 @@ function parse(raw:unknown,op:Operation,s:ContentScope,limit:number):SearchData{
  // Use the same validated entry as the group row.
  const selected=raw.topResult as ServerSearchResults['topResult'];
  const topGroup=typeof selected?.kind==='string'?results.find(group=>group.id===groupOfKind[selected.kind]):undefined;
- const selectedId=selected?.item?.id??selected?.person?.id;
+ const selectedId=selected?.kind==='person'?selected.person?.id:selected?.item?.id;
  const topEntry=topGroup?.items.find(entry=>entry.id===selectedId);
  let empty:ContentHeading|undefined;if(raw.empty!==undefined&&raw.empty!==null){try{empty=heading(raw.empty);}catch{noteSkipped('search','empty');}}
  return Object.freeze({scope:Object.freeze({serverId:s.serverId,libraryId:'' as const,libraryKind:'mixed' as const,view:'search' as const,entityId:'' as const,viewerFence:scope.viewerFence}),revision:Object.freeze({catalog:r.catalog,viewer:r.viewer}),heading:headingOr(raw.heading,'search'),query:Object.freeze({q:q.q,sort,direction,group:q.group as SearchGroup|'',groups:echoedGroups,libraryIds,limit,searchMode:'normalized_prefix' as const,recorded:q.recorded===true}),groups:Object.freeze(results),...(topGroup&&topEntry?{topResult:Object.freeze({group:topGroup.id,entry:topEntry})}:{}),capabilities:published,...(empty?{empty}:{})});

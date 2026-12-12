@@ -23,6 +23,7 @@ import {readViewerIdentity} from './query/connection-operations.ts';
  *   for good ends the sign-in too, without touching the store.
  */
 import {parseLocalSession} from "./local-session.ts";
+import {hasCapturedAccessToken} from './session-authority.ts';
 import type {AuthRecovery, HttpLocalApi, LocalSession} from './index.ts';
 import {REFRESH_MIN_VALID_MS, SessionRefreshError, refreshStoredSession, type ConnectionEnvironment, type RefreshStoredOptions, type RememberedServer} from './server-connections.ts';
 
@@ -161,7 +162,16 @@ export class LocalSessionRefresher implements AuthRecovery {
     if (rejected !== this.session.accessToken) return this.session.accessToken;
     // A renewal just failed and its retry is not due: this request does not start another.
     if (this.waiting()) return undefined;
-    try { return (await this.run(rejected)).accessToken; } catch { return undefined; }
+    const joined = !!this.flight;
+    try {
+      const next = (await this.run(rejected)).accessToken;
+      // If this 401 joined a proactive refresh that returned the unchanged token (e.g. the store's
+      // token still appeared fresh by serverNow), perform one reactive refresh naming `rejected`.
+      if (joined && next === rejected && !this.done && !this.waiting() && hasCapturedAccessToken(this.session, rejected)) {
+        return (await this.run(rejected)).accessToken;
+      }
+      return next;
+    } catch { return undefined; }
   };
 
   /** A renewal failed and the next try is not due yet (a renewal already in flight is joined, not blocked). */
@@ -305,6 +315,7 @@ export class LocalSessionRefresher implements AuthRecovery {
     this.publish({phase: 'refreshing'});
     const previous = this.session;
     const refresh = this.o.refresh ?? refreshStoredSession;
+    const clear = () => { if (this.flight === flight) this.flight = undefined; };
     const flight = refresh({
       env: this.o.env,
       api: this.o.api,
@@ -313,9 +324,11 @@ export class LocalSessionRefresher implements AuthRecovery {
       now: this.serverNow,
       // A proactive run renews inside the lead window; the store answers without a request when another context already did.
       minValidMs: Math.max(REFRESH_MIN_VALID_MS, this.lead),
-    }).then(next => { this.adopt(next, previous, rejected === undefined); return next; }, (e: unknown) => { this.failed(e); throw e; });
+    }).then(
+      next => { clear(); this.adopt(next, previous, rejected === undefined); return next; },
+      (e: unknown) => { clear(); this.failed(e); throw e; },
+    );
     this.flight = flight;
-    void flight.finally(() => { if (this.flight === flight) this.flight = undefined; }).catch(() => {});
     return flight;
   }
 
@@ -362,8 +375,9 @@ export class LocalSessionRefresher implements AuthRecovery {
     const asked = (e as {retryAfterSeconds?: unknown} | null)?.retryAfterSeconds;
     // Bounded: a server cannot park renewal for longer than an hour with one header.
     if (typeof asked === 'number' && Number.isFinite(asked) && asked > 0) this.serverWaitUntil = this.now() + Math.min(asked, 3600) * 1000;
-    this.publish({phase: 'retrying', failures: this.failures, error});
+    this.state = Object.freeze({...this.state, phase: 'retrying', failures: this.failures, error});
     this.schedule();
+    for (const l of [...this.listeners]) l();
   }
 
   private schedule() {

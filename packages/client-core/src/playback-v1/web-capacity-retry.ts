@@ -3,6 +3,7 @@ import {type V1Http, type V1Response} from './http.ts';
 import type {Timers} from './sessions.ts';
 import type {PageVisibility} from '../index.ts';
 import {routePath} from '../../../contracts/src/routes.ts';
+import {linkAbortSignals, throwIfAborted} from '../abort-lifetime.ts';
 
 /** One server-directed wait on one original idempotent start, never a new Play. */
 export type WebPlaybackCapacityWait = Readonly<{
@@ -36,12 +37,13 @@ export function capacityRetryHttp(input: Readonly<{
     const serial = ++generation;
     if (active) {active = undefined; input.publish(undefined);}
     const controller = new AbortController();
-    const signal = AbortSignal.any([input.life, controller.signal, ...(request.signal ? [request.signal] : [])]);
+    const link = linkAbortSignals([input.life, controller.signal, request.signal]);
+    const signal = link.signal;
     // Match the original JSON wire body and key even if a caller changes its own object later.
     const captured = {...request, headers: {...request.headers}, body: request.body === undefined ? undefined : JSON.parse(JSON.stringify(request.body)), signal};
     const started = now();
     const current = () => !signal.aborted && serial === generation && input.isCurrent() && originalCurrent();
-    const check = () => {signal.throwIfAborted(); if (!current()) throw new DOMException('Playback start retired', 'AbortError');};
+    const check = () => {throwIfAborted(signal); if (!current()) throw new DOMException('Playback start retired', 'AbortError');};
     const waitForForeground = async () => {
       while (input.visibility?.hidden()) {
         check();
@@ -100,6 +102,7 @@ export function capacityRetryHttp(input: Readonly<{
         });
       }
     } finally {
+      link.dispose();
       if (active === mine && mine) {active = undefined; input.publish(undefined);}
     }
   }};

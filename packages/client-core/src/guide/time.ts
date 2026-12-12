@@ -52,10 +52,17 @@ function localDate(ms: number, timeZone: string): [number, number, number] {
 export function localDayStart(ms: number, timeZone: string): number {
   const [y, m, d] = localDate(ms, timeZone);
   const wall = Date.UTC(y, m, d);
-  let guess = wall - zoneOffset(wall, timeZone);
-  guess = wall - zoneOffset(guess, timeZone);
+  const firstGuess = wall - zoneOffset(wall, timeZone);
+  let guess = wall - zoneOffset(firstGuess, timeZone);
   // A skipped midnight (e.g. a zone that springs forward at 00:00): step to the first local instant of that date.
-  if (localDate(guess, timeZone).join() !== [y, m, d].join()) guess += HOUR_MS;
+  if (localDate(guess, timeZone).join() !== [y, m, d].join()) {
+    guess = localDate(firstGuess, timeZone).join() === [y, m, d].join() ? firstGuess : guess + HOUR_MS;
+  }
+  // A repeated midnight (e.g. a zone that falls back across 00:00): step back to the first midnight of that date.
+  if (localDate(guess - 1000, timeZone).join() === [y, m, d].join()) {
+    const earlier = wall - zoneOffset(guess - 1000, timeZone);
+    if (localDate(earlier, timeZone).join() === [y, m, d].join() && earlier < guess) guess = earlier;
+  }
   return guess;
 }
 
@@ -79,13 +86,39 @@ export type RulerTick = Readonly<{atMs: number; x: number; kind: 'hour' | 'half'
  */
 export function rulerTicks(viewStart: number, viewEnd: number, pxPerMs: number, timeZone: string, slotMs = SLOT_MS): RulerTick[] {
   const out: RulerTick[] = [];
-  if(!Number.isFinite(slotMs)||slotMs<=0)return out;
-  const offset=zoneOffset(viewStart,timeZone);
-  for (let t = ceilTo(viewStart+offset,slotMs)-offset; t < viewEnd; t += slotMs) {
-    const local = t + zoneOffset(t, timeZone);
+  if (!Number.isFinite(slotMs) || slotMs <= 0 || !Number.isFinite(viewStart) || !Number.isFinite(viewEnd) || !(viewEnd > viewStart)) return out;
+  const alignedAt = (ms: number): boolean => {
+    const local = ms + zoneOffset(ms, timeZone);
+    return ((local % slotMs) + slotMs) % slotMs === 0;
+  };
+  let offset = zoneOffset(viewStart, timeZone);
+  let t = ceilTo(viewStart + offset, slotMs) - offset;
+  if (!alignedAt(t)) {
+    const nextOffset = zoneOffset(t, timeZone);
+    const local = t + nextOffset, rem = ((local % slotMs) + slotMs) % slotMs;
+    const back = t - rem;
+    t = back >= viewStart && alignedAt(back) ? back : t + (slotMs - rem);
+  }
+  while (t < viewEnd) {
+    offset = zoneOffset(t, timeZone);
+    const local = t + offset;
     const minuteOfDay = ((local % DAY_MS) + DAY_MS) % DAY_MS;
-    const kind = minuteOfDay === 0 ? 'day' : minuteOfDay % HOUR_MS === 0 ? 'hour' : 'half';
+    const isDay = minuteOfDay === 0
+      ? t === localDayStart(t, timeZone)
+      : minuteOfDay <= 2 * HOUR_MS && t === localDayStart(t, timeZone);
+    const kind = isDay ? 'day' : minuteOfDay % HOUR_MS === 0 ? 'hour' : 'half';
     out.push({atMs: t, x: (t - viewStart) * pxPerMs, kind});
+    let next = t + slotMs;
+    const nextOffset = zoneOffset(next, timeZone);
+    if (nextOffset !== offset) {
+      const nextLocal = next + nextOffset;
+      const rem = ((nextLocal % slotMs) + slotMs) % slotMs;
+      if (rem !== 0) {
+        const back = next - rem;
+        next = back > t && alignedAt(back) ? back : next + (slotMs - rem);
+      }
+    }
+    t = next;
   }
   return out;
 }

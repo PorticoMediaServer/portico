@@ -94,8 +94,9 @@ export class PlaybackPolicy {
     if (!sameFence(this.fence,fence) || !this.frame?.expanded || this.frame.attention || this.frame.ended) return false;
     const marker=activeSegment(this.markers,this.frame.positionSeconds,this.frame.modes,this.dismissed);
     if (marker) this.dismissed.add(marker.id);
-    if (this.offerId) this.watchedCredits=this.offerId;
-    return !!marker || !!this.offerId;
+    const hadOffer=!!this.offerId && this.watchedCredits!==this.offerId;
+    if (hadOffer) this.watchedCredits=this.offerId;
+    return !!marker || hadOffer;
   }
   skip(fence: QueuePlaybackFence, expectedMarkerId?: string): PolicyCommand | null {
     if (!sameFence(this.fence,fence) || !this.frame?.expanded || this.frame.attention || this.frame.ended) return null;

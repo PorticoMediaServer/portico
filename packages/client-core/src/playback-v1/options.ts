@@ -9,6 +9,7 @@
 import type {CapabilityDocument, StoredCapabilities} from '../client-profile.ts';
 import {capabilityDocumentProblem} from '../client-profile.ts';
 import {PlaybackApiError, call, type V1Http} from './http.ts';
+import {sameLanguage} from '../presentation/language.ts';
 import {playbackPath} from './routes.ts';
 import {ContractError, parseDiscTitleRef, parseOptions, type DiscTitleRef, type AudioStream, type MediaVersion, type PlaybackOptions, type PlaybackPlan, type SubtitleStream} from './types.ts';
 import type {QualityRequest} from './quality.ts';
@@ -84,9 +85,12 @@ export function summarizePlan(plan: PlaybackPlan, version?: MediaVersion): PlanS
 export function defaultSelection(o: PlaybackOptions): Readonly<{version?: MediaVersion; audio?: AudioStream; subtitle?: SubtitleStream}> {
   const version = o.versions.find(v => v.id === o.preferred?.versionId) ?? o.versions[0];
   if (!version) return Object.freeze({});
-  const audio = version.audio.find(a => a.id === o.preferred?.audioId) ?? version.audio.find(a => a.default) ?? version.audio[0];
+  const regularAudio = version.audio.filter(a => !a.commentary && !a.visualImpaired);
+  const audioPool = regularAudio.length ? regularAudio : version.audio;
+  const audio = version.audio.find(a => a.id === o.preferred?.audioId) ?? audioPool.find(a => a.default) ?? audioPool[0];
   // With the server's preference the subtitle is the server's to choose at the start (the viewer's Settings).
-  const subtitle = o.preferred ? undefined : version.subtitles.find(s => s.forced && (!audio?.language || s.language === audio.language));
+  const forced = o.preferred ? [] : version.subtitles.filter(s => s.forced && (!audio?.language || sameLanguage(s.language, audio.language)));
+  const subtitle = forced.find(s => !s.sdh) ?? forced[0];
   return Object.freeze({version, audio, subtitle});
 }
 

@@ -12,7 +12,7 @@ import {ApiError, HttpLocalApi, type Viewer} from '../index.ts';
 import {installationIdentity} from '../installation.ts';
 import type {ViewerRequester} from './viewer-queries.ts';
 import {callServer, serverPath} from './server-api.ts';
-import {throwIfAborted} from '../abort-lifetime.ts';
+import {linkAbortSignals, throwIfAborted} from '../abort-lifetime.ts';
 
 export function readServerSystem(api: ViewerRequester, signal?: AbortSignal): Promise<unknown> {
   return callServer(api, 'GET /v1/system', {signal});
@@ -80,10 +80,13 @@ export function createLocalDeviceApprovalTransport(request: HttpLocalApi['reques
   return Object.freeze({request: async <T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> => {
     opening.check();
     if (!(method === 'GET' && codePath.test(path) || method === 'POST' && path.endsWith('/approve') && codePath.test(path.slice(0, -8)))) throw opening.retired();
-    const stop = signal ? AbortSignal.any([opening.signal, signal]) : opening.signal;
-    throwIfAborted(stop);
-    const value = await request<T>(path, method, body, stop);
-    opening.check();throwIfAborted(stop);return value;
+    const link = signal ? linkAbortSignals([opening.signal, signal]) : undefined;
+    const stop = link ? link.signal : opening.signal;
+    try {
+      throwIfAborted(stop);
+      const value = await request<T>(path, method, body, stop);
+      opening.check();throwIfAborted(stop);return value;
+    } finally {link?.dispose();}
   }});
 }
 export function leaveHostedServer(api: {request(path: string, method: string, body?: unknown, signal?: AbortSignal): Promise<unknown>}, serverId: string, signal: AbortSignal): Promise<unknown> {
