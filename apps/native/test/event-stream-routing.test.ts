@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {NativeModules} from './react-native-stub.mjs';
-import {openEventStream} from '../src-next/platform/event-stream.ts';
+import {nativeEventFeedEnvironment, openEventStream} from '../src-next/platform/event-stream.ts';
+import {EVENT_STREAM_HEARTBEAT_MS, eventStreamOpener, runEventFeed} from '../../../packages/client-core/src/event-feed.ts';
+import {EventsClient} from '../../../packages/client-core/src/playback-v1/events.ts';
 import {readEventStream} from '../../../packages/client-core/src/sse.ts';
 
 function fixture() {
@@ -129,4 +131,110 @@ test('a time-out before the stream opens is route evidence on both platforms; an
   assert.match(android.slice(android.indexOf('override fun onResponse')), /e is InterruptedIOException -> "event_timeout"/);
   const apple = readFileSync(new URL('../Native/PorticoPlayer.m', import.meta.url), 'utf8');
   assert.match(apple, /error\.code==NSURLErrorTimedOut\?\(self\.openingReject\?@"event_transport":@"event_timeout"\)/);
+});
+
+test('native event feed closes idle SSE immediately on background and reopens stale playback SSE on foreground resume', async () => {
+  let now = 0, nextId = 1;
+  const timers = new Map<number, {at: number; fn: () => void}>();
+  const clock = {
+    now: () => now,
+    setTimer: (fn: () => void, ms: number) => { const id = nextId++; timers.set(id, {at: now + ms, fn}); return id; },
+    clearTimer: (id: unknown) => { timers.delete(id as number); },
+  };
+  const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
+  const encoder = new TextEncoder();
+  const opened: {send: (text: string) => void; cancelled: () => boolean; cursor?: string}[] = [];
+  const openStream = eventStreamOpener(async headers => {
+    const waiting: ((piece: {value?: Uint8Array; done: boolean}) => void)[] = [];
+    const queue: {value?: Uint8Array; done: boolean}[] = [];
+    let cancelled = false;
+    const give = (piece: {value?: Uint8Array; done: boolean}) => { const w = waiting.shift(); if (w) w(piece); else queue.push(piece); };
+    opened.push({send: text => give({value: encoder.encode(text), done: false}), cancelled: () => cancelled, cursor: headers['Last-Event-ID']});
+    return {
+      ok: true, status: 200, headers: new Headers({'content-type': 'text/event-stream'}),
+      body: {getReader: () => ({
+        read: () => new Promise(resolve => { const q = queue.shift(); if (q) resolve(q); else waiting.push(resolve); }),
+        cancel: async () => { cancelled = true; give({done: true}); },
+        releaseLock: () => {},
+      })},
+    } as unknown as Response;
+  }, clock);
+
+  const listeners = new Set<(state: string) => void>();
+  const appState = {
+    currentState: 'active',
+    addEventListener: (_event: string, listener: (state: string) => void) => {
+      listeners.add(listener);
+      return {remove: () => listeners.delete(listener)};
+    },
+  };
+  const emitAppState = (next: string) => { appState.currentState = next; for (const fn of [...listeners]) fn(next); };
+  let busy = false;
+  const busyListeners = new Set<() => void>();
+  const events = new EventsClient({http: {send: async () => { throw new Error('unused'); }}, openStream, ...clock, random: () => 0});
+  const stop = runEventFeed(events, undefined, nativeEventFeedEnvironment(
+    appState as never,
+    () => busy,
+    fn => { busyListeners.add(fn); return () => { busyListeners.delete(fn); }; },
+    {setTimer: clock.setTimer, clearTimer: clock.clearTimer},
+  ));
+
+  await flush();
+  assert.equal(opened.length, 1);
+  opened[0]!.send('id: 55\nevent: change\ndata: {"topic":"item","libraryId":"lib1"}\n\n');
+  await flush();
+
+  // Idle backgrounding closes SSE synchronously without waiting for a 30s timer.
+  emitAppState('background');
+  assert.equal(events.getStatus().mode, 'stopped');
+  assert.equal(opened[0]!.cancelled(), true);
+
+  // Foreground resume reopens with cursor.
+  emitAppState('active');
+  await flush();
+  assert.equal(opened.length, 2);
+  assert.equal(opened[1]!.cursor, '55');
+
+  // Playing in background keeps SSE alive; stale resume (>25s quiet) immediately reopens.
+  busy = true;
+  for (const fn of busyListeners) fn();
+  emitAppState('background');
+  assert.equal(events.getStatus().mode, 'stream');
+  assert.equal(opened[1]!.cancelled(), false);
+  now += EVENT_STREAM_HEARTBEAT_MS + 2000;
+  emitAppState('active');
+  await flush();
+  assert.equal(opened[1]!.cancelled(), true);
+  assert.equal(opened.length, 3);
+  assert.equal(opened[2]!.cursor, '55');
+  stop();
+});
+
+test('native Android/iOS transport pool hygiene and path-change noise filtering contracts hold', async () => {
+  const {readFileSync} = await import('node:fs');
+  const androidEvents = readFileSync(new URL('../android/app/src/main/java/tv/getportico/portico/native/PorticoEventStream.kt', import.meta.url), 'utf8');
+  const androidNet = readFileSync(new URL('../android/app/src/main/java/tv/getportico/portico/native/PorticoNetwork.kt', import.meta.url), 'utf8');
+  const applePlayer = readFileSync(new URL('../Native/PorticoPlayer.m', import.meta.url), 'utf8');
+  const appleNet = readFileSync(new URL('../Native/PorticoNetwork.swift', import.meta.url), 'utf8');
+  const serverConnections = readFileSync(new URL('../src-next/platform/server-connections.ts', import.meta.url), 'utf8');
+
+  // Android SSE derives from PorticoTransport.client so HTTP/2 shares the API ConnectionPool.
+  assert.match(androidEvents, /PorticoTransport\.client\.newBuilder\(\)/);
+  // Android proofRequest reuses shared proofBaseClient instead of creating a fresh OkHttpClient.Builder() per call.
+  const proofFn = androidNet.slice(androidNet.indexOf('fun proofRequest('), androidNet.indexOf('// --- the network path'));
+  assert.match(proofFn, /proofBaseClient\.newBuilder\(\)/);
+  assert.doesNotMatch(proofFn, /OkHttpClient\.Builder\(\)/);
+  // Android & iOS path monitors collapse IPv6 to /64 prefixes to filter temporary privacy rotations.
+  assert.match(androidNet, /fun pathTopology\(/);
+  assert.match(androidNet, /\/64/);
+  assert.match(appleNet, /func pathTopology\(/);
+  assert.match(appleNet, /\/64/);
+  // iOS SSE reuses a single shared NSURLSession + delegate dispatcher and invalidates on teardown.
+  const openFn = applePlayer.slice(applePlayer.indexOf('RCT_REMAP_METHOD(openNetworkStream'), applePlayer.indexOf('RCT_REMAP_METHOD(readNetworkStream'));
+  assert.match(openFn, /\[PorticoEventStreamTransport sharedSession\]/);
+  assert.doesNotMatch(openFn, /sessionWithConfiguration:/);
+  assert.match(applePlayer, /PorticoEventStreamSession/);
+  assert.match(applePlayer, /sessionToInvalidate invalidateAndCancel/);
+  // JS network monitor forwards transport context to non-destructive networkChanged().
+  assert.match(serverConnections, /active\?\.networkChanged\(String\(\+\+revision\), \{transport\}\)/);
 });

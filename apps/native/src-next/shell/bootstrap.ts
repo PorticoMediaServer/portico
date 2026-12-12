@@ -20,7 +20,7 @@ import {LocalSessionRefresher} from '../../../../packages/client-core/src/sessio
 import {EventsClient} from '../../../../packages/client-core/src/playback-v1/events';
 import {localV1Http} from '../../../../packages/client-core/src/playback-v1/local-http';
 import {nativeEventStream, runEventFeed} from '../../../../packages/client-core/src/event-feed';
-import {openEventStream} from '../platform/event-stream';
+import {nativeEventFeedEnvironment, openEventStream} from '../platform/event-stream';
 import {ambientArtworkSourceV2} from '../../../../packages/client-core/src/artwork';
 import {resolveShellMediaUrl} from '../../../../packages/client-core/src/shell-media';
 import type {HttpLocalApi, LocalSession, Library} from '../../../../packages/client-core/src';
@@ -610,8 +610,7 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
       freshness.setActive(value === 'active');
       if (value === 'active') {refresher?.wake(); refreshQuietly();}
     });
-    cleanups.push(() => app.remove(), runEventFeed(events, undefined, {visible: () => AppState.currentState === 'active', onVisibility: listener => {const subscription = AppState.addEventListener('change', listener); return () => subscription.remove();},
-      busy: () => !!playback?.getSnapshot().dock.local, onBusy: playback.subscribe}));
+    cleanups.push(() => app.remove(), runEventFeed(events, undefined, nativeEventFeedEnvironment(AppState, () => !!playback?.getSnapshot().dock.local, playback.subscribe)));
     ready = true;
     // Justin's approved startup order: render the admitted Home before its
     // auxiliary badges. Each failed read retries independently in the hub.

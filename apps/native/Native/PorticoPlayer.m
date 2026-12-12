@@ -22,10 +22,10 @@
 #import "PorticoQueueTransport.h"
 #import "PorticoQueuePlaybackStore.h"
 
-// Pull-based event responses share one bounded lifetime and never follow redirects.
-@interface PorticoEventStream : NSObject<NSURLSessionDataDelegate>
-@property(nonatomic,strong) NSURLSession *session;
+// Pull-based event responses share one bounded session/delegate dispatcher and never follow redirects.
+@interface PorticoEventStream : NSObject
 @property(nonatomic,strong) NSURLSessionDataTask *task;
+@property(nonatomic) NSUInteger taskIdentifier;
 @property(nonatomic,strong) NSMutableData *bytes;
 @property(nonatomic,weak) id owner;
 @property(nonatomic,copy) RCTPromiseResolveBlock opening;
@@ -40,8 +40,17 @@
 @property(nonatomic,copy) NSString *failureCode;
 - (void)cancel;
 - (void)deliver;
+- (void)failRedirect;
+- (void)handleResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler;
+- (void)handleData:(NSData *)data;
+- (void)handleCompleteWithError:(NSError *)error;
 @end
 static NSMutableDictionary<NSString *,PorticoEventStream *> *PorticoEventStreams;
+static NSMutableDictionary<NSNumber *,PorticoEventStream *> *PorticoEventStreamTasks;
+static NSURLSession *PorticoEventStreamSession;
+@interface PorticoEventStreamTransport : NSObject<NSURLSessionDataDelegate>
++ (NSURLSession *)sharedSession;
+@end
 @implementation PorticoEventStream
 - (void)deliver {
  if(!self.reading)return;
@@ -54,18 +63,16 @@ static NSMutableDictionary<NSString *,PorticoEventStream *> *PorticoEventStreams
 - (void)cancel {
  @synchronized(self){
   if(self.closed)return;self.closed=YES;self.ended=YES;
-  [self.task cancel];[self.session invalidateAndCancel];self.bytes=nil;
+  NSURLSessionDataTask *task=self.task;self.task=nil;
+  [task cancel];self.bytes=nil;
   if(self.openingReject)self.openingReject(self.failureCode?:@"event_cancelled",@"The event stream was cancelled.",nil);
   self.opening=nil;self.openingReject=nil;[self deliver];
  }
 }
-- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request completionHandler:(void (^)(NSURLRequest *))completionHandler {
- completionHandler(nil);@synchronized(self){self.failed=YES;self.failureCode=@"event_redirect";[self cancel];}
+- (void)failRedirect {
+ @synchronized(self){self.failed=YES;self.failureCode=@"event_redirect";[self cancel];}
 }
-- (void)URLSession:(NSURLSession *)session didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))completionHandler {
- [PorticoServerTrust handleChallenge:challenge completion:completionHandler];
-}
-- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
+- (void)handleResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
  @synchronized(self){
   if(self.closed||![response isKindOfClass:NSHTTPURLResponse.class]){completionHandler(NSURLSessionResponseCancel);[self cancel];return;}
   NSHTTPURLResponse *http=(id)response;
@@ -75,24 +82,64 @@ static NSMutableDictionary<NSString *,PorticoEventStream *> *PorticoEventStreams
   self.opening=nil;self.openingReject=nil;completionHandler(NSURLSessionResponseAllow);
  }
 }
-- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data {
+- (void)handleData:(NSData *)data {
  @synchronized(self){
   if(self.closed)return;
   if(data.length>1048576-self.received){[self cancel];return;}
   self.received+=data.length;[self.bytes appendData:data];[self deliver];
  }
 }
-- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
+- (void)handleCompleteWithError:(NSError *)error {
  @synchronized(self){
-  if(self.closed)return;self.ended=YES;
+  if(self.closed)return;self.ended=YES;self.task=nil;
   BOOL expired=[error.domain isEqual:NSURLErrorDomain]&&error.code==NSURLErrorTimedOut&&NSProcessInfo.processInfo.systemUptime-self.startedAt>=2099;
   self.failed=error!=nil&&!expired;
   // A time-out before the response has begun is a route that does not answer: route evidence, as
   // it is for an ordinary request. Only an open stream that goes quiet is an idle time-out.
   self.failureCode=[error.domain isEqual:NSURLErrorDomain]&&error.code==NSURLErrorTimedOut?(self.openingReject?@"event_transport":@"event_timeout"):([error.domain isEqual:NSURLErrorDomain]&&error.code==NSURLErrorCancelled?@"event_cancelled":@"event_transport");
   if(self.openingReject)self.openingReject(self.failureCode,@"The event connection could not be opened.",nil);
-  self.opening=nil;self.openingReject=nil;[self deliver];[self.session finishTasksAndInvalidate];
+  self.opening=nil;self.openingReject=nil;[self deliver];
  }
+}
+@end
+@implementation PorticoEventStreamTransport
+/** Caller holds `@synchronized(PorticoEventStream.class)`. Reuses one ephemeral session + serial
+ * delegate queue across event streams so reconnects reuse TLS sessions instead of churning pools. */
++ (NSURLSession *)sharedSession {
+ if(!PorticoEventStreamSession){
+  NSURLSessionConfiguration *configuration=NSURLSessionConfiguration.ephemeralSessionConfiguration;
+  configuration.timeoutIntervalForRequest=60;configuration.timeoutIntervalForResource=2100;configuration.HTTPShouldSetCookies=NO;configuration.HTTPCookieStorage=nil;configuration.URLCredentialStorage=nil;configuration.URLCache=nil;configuration.requestCachePolicy=NSURLRequestReloadIgnoringLocalCacheData;configuration.HTTPMaximumConnectionsPerHost=4;
+  NSOperationQueue *queue=[NSOperationQueue new];queue.maxConcurrentOperationCount=1;queue.name=@"tv.getportico.event-stream";
+  PorticoEventStreamSession=[NSURLSession sessionWithConfiguration:configuration delegate:[PorticoEventStreamTransport new] delegateQueue:queue];
+ }
+ return PorticoEventStreamSession;
+}
+- (PorticoEventStream *)streamForSession:(NSURLSession *)session task:(NSURLSessionTask *)task remove:(BOOL)remove {
+ if(!task)return nil;
+ NSNumber *key=@(task.taskIdentifier);
+ @synchronized(PorticoEventStream.class){
+  if(session!=PorticoEventStreamSession)return nil;
+  PorticoEventStream *stream=PorticoEventStreamTasks[key];
+  if(remove&&stream)[PorticoEventStreamTasks removeObjectForKey:key];
+  return stream.taskIdentifier==task.taskIdentifier?stream:nil;
+ }
+}
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request completionHandler:(void (^)(NSURLRequest *))completionHandler {
+ completionHandler(nil);[[self streamForSession:session task:task remove:YES] failRedirect];
+}
+- (void)URLSession:(NSURLSession *)session didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))completionHandler {
+ [PorticoServerTrust handleChallenge:challenge completion:completionHandler];
+}
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
+ PorticoEventStream *stream=[self streamForSession:session task:task remove:NO];
+ if(!stream){completionHandler(NSURLSessionResponseCancel);return;}
+ [stream handleResponse:response completionHandler:completionHandler];
+}
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data {
+ [[self streamForSession:session task:task remove:NO] handleData:data];
+}
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
+ [[self streamForSession:session task:task remove:YES] handleCompleteWithError:error];
 }
 @end
 
@@ -214,8 +261,23 @@ RCT_EXPORT_MODULE()
 - (void)invalidate {
  @synchronized(self){_invalidated=YES;for(PorticoSubtitleUploadPreparation *pending in _subtitleUploads.allValues){[pending.progress cancel];pending.reject(@"cancelled",@"The app reloaded.",nil);}[_subtitleUploads removeAllObjects];}
  [PorticoQueueTransport cancelOwnedBy:self];
- NSArray<NSString *> *identifiers;@synchronized(PorticoEventStream.class){identifiers=[PorticoEventStreams allKeys];}
- for(NSString *identifier in identifiers){PorticoEventStream *stream;@synchronized(PorticoEventStream.class){stream=PorticoEventStreams[identifier];if(stream.owner!=self&&stream.owner!=nil)continue;[PorticoEventStreams removeObjectForKey:identifier];}[stream cancel];}
+ NSMutableArray<PorticoEventStream *> *owned=[NSMutableArray array];
+ NSURLSession *sessionToInvalidate=nil;
+ @synchronized(PorticoEventStream.class){
+  for(NSString *identifier in [PorticoEventStreams allKeys]){
+   PorticoEventStream *stream=PorticoEventStreams[identifier];
+   if(stream.owner!=self&&stream.owner!=nil)continue;
+   [PorticoEventStreams removeObjectForKey:identifier];
+   [PorticoEventStreamTasks removeObjectForKey:@(stream.taskIdentifier)];
+   [owned addObject:stream];
+  }
+  if(!PorticoEventStreams.count&&!PorticoEventStreamTasks.count&&PorticoEventStreamSession){
+   sessionToInvalidate=PorticoEventStreamSession;
+   PorticoEventStreamSession=nil;
+  }
+ }
+ for(PorticoEventStream *stream in owned)[stream cancel];
+ if(sessionToInvalidate)[sessionToInvalidate invalidateAndCancel];
 }
 + (BOOL)requiresMainQueueSetup{return NO;}
 /** React has drawn its first frame: the launch cover goes, without animation. */
@@ -301,15 +363,14 @@ RCT_REMAP_METHOD(openNetworkStream,openNetworkStream:(NSString *)identifier url:
  if(!target||![@[@"http",@"https"] containsObject:target.scheme]||!target.host.length||target.user||target.password||target.fragment||url.length>8192||!pathAllowed||!identifier.length||identifier.length>128){reject(@"event_local",@"Invalid event request.",nil);return;}
  @synchronized(PorticoEventStream.class){
   if(!PorticoEventStreams)PorticoEventStreams=[NSMutableDictionary dictionary];
+  if(!PorticoEventStreamTasks)PorticoEventStreamTasks=[NSMutableDictionary dictionary];
   if(PorticoEventStreams.count>=4||PorticoEventStreams[identifier]){reject(@"event_local",@"Too many event streams.",nil);return;}
   PorticoEventStream *stream=[PorticoEventStream new];stream.owner=self;stream.startedAt=NSProcessInfo.processInfo.systemUptime;stream.bytes=[NSMutableData data];stream.opening=resolve;stream.openingReject=reject;
-  NSURLSessionConfiguration *configuration=NSURLSessionConfiguration.ephemeralSessionConfiguration;
-  configuration.timeoutIntervalForRequest=60;configuration.timeoutIntervalForResource=2100;configuration.HTTPShouldSetCookies=NO;configuration.HTTPCookieStorage=nil;configuration.URLCredentialStorage=nil;configuration.URLCache=nil;configuration.requestCachePolicy=NSURLRequestReloadIgnoringLocalCacheData;
-  NSOperationQueue *queue=[NSOperationQueue new];queue.maxConcurrentOperationCount=1;
-  stream.session=[NSURLSession sessionWithConfiguration:configuration delegate:stream delegateQueue:queue];
   NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:target];request.HTTPMethod=@"GET";
   for(id name in headers)if([name isKindOfClass:NSString.class]&&[headers[name] isKindOfClass:NSString.class])[request setValue:headers[name] forHTTPHeaderField:name];
-  stream.task=[stream.session dataTaskWithRequest:request];PorticoEventStreams[identifier]=stream;[stream.task resume];
+  NSURLSessionDataTask *task=[[PorticoEventStreamTransport sharedSession] dataTaskWithRequest:request];
+  stream.task=task;stream.taskIdentifier=task.taskIdentifier;
+  PorticoEventStreams[identifier]=stream;PorticoEventStreamTasks[@(task.taskIdentifier)]=stream;[task resume];
  }
 }
 RCT_REMAP_METHOD(readNetworkStream,readNetworkStream:(NSString *)identifier resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject){
@@ -321,7 +382,12 @@ RCT_REMAP_METHOD(readNetworkStream,readNetworkStream:(NSString *)identifier reso
  }
 }
 RCT_REMAP_METHOD(cancelNetworkStream,cancelNetworkStream:(NSString *)identifier){
- PorticoEventStream *stream;@synchronized(PorticoEventStream.class){stream=PorticoEventStreams[identifier];[PorticoEventStreams removeObjectForKey:identifier];}
+ PorticoEventStream *stream;
+ @synchronized(PorticoEventStream.class){
+  stream=PorticoEventStreams[identifier];
+  [PorticoEventStreams removeObjectForKey:identifier];
+  if(stream)[PorticoEventStreamTasks removeObjectForKey:@(stream.taskIdentifier)];
+ }
  [stream cancel];
 }
 

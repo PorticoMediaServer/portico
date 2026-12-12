@@ -90,6 +90,9 @@ function orderEntries(entries:readonly RaceEntry[],lastGood?:string):RaceEntry[]
 }
 /** Attempts start 150 ms apart (at once after a failure), at most four at a time, three at home. */
 const ATTEMPT_DELAY_MS=150,MAX_ACTIVE=4,MAX_ACTIVE_LOCAL=3,LOCAL_HEAD_START_MS=120;
+const RACE_DEADLINE_MS=8500,FRESH_PROBE_WINDOW_MS=4500,LIVENESS_TIMEOUT_MS=2500;
+const PROMOTE_BUDGET_MS=5000,PROMOTE_CANDIDATE_TIMEOUT_MS=1800,PROMOTE_BACKOFF_BASE_MS=120000,PROMOTE_BACKOFF_MAX_MS=1800000;
+export type NetworkChangeOptions = Readonly<{transport?:string}>;
 /** Normalize a Bonjour result without making it trusted. A conflicting group
  * contributes no route, including otherwise plausible records in that group. */
 export function discoveredRoutes(records:readonly DiscoveryRoute[],pin:ServerPin,now=Date.now()):RouteCandidate[] {
@@ -147,6 +150,10 @@ export class RouteConnection {
  private freshNotBefore=0;
  private promotion?:AbortController;
  private promotionNotBefore=0;
+ private currentNetwork='launch';
+ private activeSource:CandidateSource='typed';
+ private verifying?:{controller:AbortController;promise:Promise<string>};
+ private silentRoutes=new Map<string,{retryAt:number;attempts:number}>();
  private recent=new Set<string>();
  private relayOrigins=new Set<string>();
  private persistTail:Promise<void>=Promise.resolve();
@@ -184,7 +191,7 @@ export class RouteConnection {
   // response. An omitted old candidate must not be resurrected by local cache.
   const previous=old&&old.document.keyId===document.document.keyId&&old.document.candidates.some(c=>allowed.has(c.baseUrl))?old:undefined;
   this.memory={...this.memory,current:document,previous,lastGood:this.memory.lastGood&&allowed.has(this.memory.lastGood)?this.memory.lastGood:undefined};
-  if(!old||old.document.generation!==document.document.generation||old.document.credentialGeneration!==document.document.credentialGeneration||old.document.claimGeneration!==document.document.claimGeneration)this.rejected.clear();this.save();
+  if(!old||old.document.generation!==document.document.generation||old.document.credentialGeneration!==document.document.credentialGeneration||old.document.claimGeneration!==document.document.claimGeneration){this.rejected.clear();this.silentRoutes.clear();}this.save();
  }
  setForeground(value:boolean){
   if(this.disposed)return;this.foreground=value;if(!value){this.promotion?.abort();this.promotion=undefined;}
@@ -260,62 +267,219 @@ export class RouteConnection {
   }
   return out;
  }
- /** Ordinary foreground activity may move to a better route (off relay back to direct/LAN,
-  * insecure to secure, or secure away to secure at home) without disturbing the working route
-  * or asking Hosted. At most once a minute. */
- private promoteLocal(){
-  const origin=this.state.origin;
-  if(this.disposed||!this.foreground||this.state.phase!=='ready'||!origin||this.promotion||Date.now()<this.promotionNotBefore)return;
-  const currentEntry=this.entry({baseUrl:origin,class:'lan',insecure:origin.startsWith('http:'),quality:'reachable',generation:'1'},'typed');
-  if(currentEntry.secure&&currentEntry.local&&!currentEntry.relay)return;
-  this.promotionNotBefore=Date.now()+60000;
+ private isSilent(baseUrl:string,now=Date.now()):boolean{
+  const entry=this.silentRoutes.get(baseUrl);
+  return !!entry&&entry.retryAt>now;
+ }
+ private markSilent(baseUrl:string){
+  const prev=this.silentRoutes.get(baseUrl);
+  const attempts=Math.min(6,(prev?.attempts??0)+1);
+  const delay=Math.min(PROMOTE_BACKOFF_MAX_MS,PROMOTE_BACKOFF_BASE_MS*2**(attempts-1));
+  this.silentRoutes.set(baseUrl,{attempts,retryAt:Date.now()+delay});
+  while(this.silentRoutes.size>64)this.silentRoutes.delete(this.silentRoutes.keys().next().value!);
+ }
+ private applyPromoted(winner:{origin:string;source:CandidateSource;confirmedLocal:boolean},expectedOrigin:string,expectedGeneration:number):boolean{
+  if(this.disposed||expectedGeneration!==this.serial||this.state.phase!=='ready'||this.state.origin!==expectedOrigin)return false;
+  this.serial++;this.activeSource=winner.source;
+  this.recent.add(winner.origin);while(this.recent.size>8)this.recent.delete(this.recent.values().next().value!);
+  this.memory={...this.memory,lastGood:winner.origin};this.save();
+  this.publish({phase:'ready',errorCode:undefined,origin:winner.origin,remote:undefined,network:this.currentNetwork,message:''});
+  this.factsAt=0;this.refreshFacts(winner.origin,winner.confirmedLocal?false:undefined);
+  return true;
+ }
+ /** Races strictly-better local/direct candidates in parallel with short per-candidate timeouts and per-generation dead-route backoff. */
+ private probeBetterCandidates(origin:string,controller:AbortController):Promise<{origin:string;source:CandidateSource;confirmedLocal:boolean}|undefined>{
+  const currentEntry=this.entry({baseUrl:origin,class:'lan',insecure:origin.startsWith('http:'),quality:'reachable',generation:'1'},this.activeSource);
+  if(currentEntry.secure&&currentEntry.local&&!currentEntry.relay)return Promise.resolve(undefined);
+  const better=(e:RaceEntry)=>!e.relay&&(currentEntry.relay?(e.secure||e.local):e.secure&&(!currentEntry.secure||e.local));
   const known=[...(this.memory.current?.document.candidates??[]),...(this.memory.previous?.document.candidates??[])];
   const paired=this.memory.paired.map(baseUrl=>this.entry({baseUrl,class:'lan',insecure:baseUrl.startsWith('http:'),quality:'probe_required',generation:'1'},'typed'));
+  return new Promise(resolve=>{
+   let done=false,pending=0,pendingSecure=0,probed=0,discoverDone=!this.options.discover;
+   let heldInsecure:{origin:string;source:CandidateSource;confirmedLocal:boolean}|undefined;
+   const seen=new Set<string>([origin]);
+   const finish=(winner?:{origin:string;source:CandidateSource;confirmedLocal:boolean})=>{if(done)return;done=true;controller.signal.removeEventListener('abort',onAbort);resolve(winner);};
+   const onAbort=()=>finish(undefined);
+   controller.signal.addEventListener('abort',onAbort,{once:true});
+   if(controller.signal.aborted){finish(undefined);return;}
+   const checkIdle=()=>{if(done)return;if(heldInsecure&&pendingSecure===0&&discoverDone)finish(heldInsecure);else if(pending===0&&discoverDone)finish(heldInsecure);};
+   const probeOne=(entry:RaceEntry)=>{
+    const {candidate}=entry;
+    const candidateController=new AbortController();
+    const cancelCandidate=()=>candidateController.abort();
+    controller.signal.addEventListener('abort',cancelCandidate,{once:true});
+    const timeout=setTimeout(cancelCandidate,PROMOTE_CANDIDATE_TIMEOUT_MS);
+    pending++;if(entry.secure)pendingSecure++;
+    void (async()=>{
+     try{
+      await (this.options.probe??probeRoute)(candidate.baseUrl,this.pin,{fetcher:this.options.fetcher,crypto:this.options.crypto??webRouteCrypto,signal:candidateController.signal});
+      if(done||controller.signal.aborted||candidateController.signal.aborted||this.disposed)return;
+      let confirmedLocal=false;
+      if(!entry.secure&&insecureNeedsLocalConfirmation(candidate.baseUrl,entry.source,this.connectionPolicy())){
+       await this.confirmLocal(candidate.baseUrl,candidateController.signal);
+       if(done||controller.signal.aborted||candidateController.signal.aborted||this.disposed)return;
+       confirmedLocal=true;
+      }
+      this.silentRoutes.delete(candidate.baseUrl);
+      const hit={origin:candidate.baseUrl,source:entry.source,confirmedLocal};
+      if(entry.secure)finish(hit);
+      else heldInsecure??=hit;
+     }catch{
+      if(!controller.signal.aborted&&!this.disposed)this.markSilent(candidate.baseUrl);
+     }finally{
+      clearTimeout(timeout);
+      controller.signal.removeEventListener('abort',cancelCandidate);
+      pending--;if(entry.secure)pendingSecure--;
+      checkIdle();
+     }
+    })();
+   };
+   const launch=(entries:readonly RaceEntry[])=>{
+    if(done||controller.signal.aborted)return;
+    const now=Date.now();
+    const ordered=orderEntries(entries.filter(e=>better(e)&&this.allowed(e)),this.memory.lastGood);
+    for(const entry of ordered){
+     if(done||controller.signal.aborted||probed>=4)break;
+     if(seen.has(entry.candidate.baseUrl))continue;
+     seen.add(entry.candidate.baseUrl);
+     if(this.isSilent(entry.candidate.baseUrl,now))continue;
+     probed++;
+     probeOne(entry);
+    }
+   };
+   launch([...known.map(c=>this.entry(c,'listed')),...paired]);
+   if(this.options.discover&&!done&&!controller.signal.aborted){
+    void this.options.discover(controller.signal).then(records=>{
+     if(done||controller.signal.aborted)return;
+     launch(discoveredRoutes(records,this.pin).map(c=>this.entry(c,'nearby')));
+    }).catch(()=>{}).finally(()=>{discoverDone=true;checkIdle();});
+   }else{
+    checkIdle();
+   }
+  });
+ }
+ /** Ordinary foreground activity may move to a better route (off relay back to direct/LAN,
+  * insecure to secure, or secure away to secure at home) without disturbing the working route
+  * or asking Hosted. At most once a minute, with parallel probing and per-route backoff. */
+ private promoteLocal(){
+  const origin=this.state.origin;
+  if(this.disposed||!this.foreground||this.state.phase!=='ready'||!origin||this.promotion||this.verifying||Date.now()<this.promotionNotBefore)return;
+  const currentEntry=this.entry({baseUrl:origin,class:'lan',insecure:origin.startsWith('http:'),quality:'reachable',generation:'1'},this.activeSource);
+  if(currentEntry.secure&&currentEntry.local&&!currentEntry.relay)return;
+  this.promotionNotBefore=Date.now()+60000;
   const controller=new AbortController(),generation=this.serial;
   this.promotion=controller;
-  const timer=setTimeout(()=>controller.abort(),5000);
-  const promote=async()=>{
-   const discovered=this.options.discover?await this.options.discover(controller.signal).catch(()=>[]):[];
-   const better=(e:RaceEntry)=>!e.relay&&(currentEntry.relay?(e.secure||e.local):e.secure&&(!currentEntry.secure||e.local));
-   const candidates=orderEntries([...known.map(c=>this.entry(c,'listed')),...paired,...discoveredRoutes(discovered,this.pin).map(c=>this.entry(c,'nearby'))].filter(e=>better(e)&&this.allowed(e)));
-   const seen=new Set<string>();
-   for(const entry of candidates){
-    const {candidate}=entry;
-    if(controller.signal.aborted||this.disposed||generation!==this.serial||this.state.origin!==origin)return;
-    if(seen.has(candidate.baseUrl)||candidate.baseUrl===origin)continue;
-    seen.add(candidate.baseUrl);if(seen.size>4)break;
-    try{
-     await (this.options.probe??probeRoute)(candidate.baseUrl,this.pin,{fetcher:this.options.fetcher,crypto:this.options.crypto??webRouteCrypto,signal:controller.signal});
-     if(controller.signal.aborted||this.disposed||generation!==this.serial||this.state.origin!==origin)return;
-     if(!entry.secure&&insecureNeedsLocalConfirmation(candidate.baseUrl,entry.source,this.connectionPolicy())){await this.confirmLocal(candidate.baseUrl,controller.signal);if(controller.signal.aborted||this.disposed||generation!==this.serial||this.state.origin!==origin)return;}
-     this.serial++;this.recent.add(candidate.baseUrl);while(this.recent.size>8)this.recent.delete(this.recent.values().next().value!);
-     this.memory={...this.memory,lastGood:candidate.baseUrl};this.save();
-     this.publish({origin:candidate.baseUrl,remote:undefined,message:''});this.factsAt=0;this.refreshFacts(candidate.baseUrl);return;
-    }catch{ /* Keep using the verified working route. */ }
-   }
-  };
-  void Promise.race([promote(),new Promise<void>(resolve=>controller.signal.addEventListener('abort',()=>resolve(),{once:true}))]).finally(()=>{clearTimeout(timer);controller.abort();if(this.promotion===controller)this.promotion=undefined;});
+  const timer=setTimeout(()=>controller.abort(),PROMOTE_BUDGET_MS);
+  void this.probeBetterCandidates(origin,controller).then(winner=>{
+   if(!winner||controller.signal.aborted)return;
+   this.applyPromoted(winner,origin,generation);
+  }).catch(()=>{}).finally(()=>{clearTimeout(timer);controller.abort();if(this.promotion===controller)this.promotion=undefined;});
  }
  private scheduleRecovery(){
   if(this.retry)clearTimeout(this.retry);
   const delay=Math.min(this.foreground?300000:900000,5000*2**Math.min(8,this.attempts++))*(.9+Math.random()*.2);
   this.retry=setTimeout(()=>{this.retry=undefined;void this.resolve().catch(()=>{});},delay);
  }
- networkChanged(network:string){if(this.disposed||network===this.state.network)return;this.rejected.clear();this.invalidate(network);void this.resolve().catch(()=>{});}
- private invalidate(network=this.state.network){this.promotion?.abort();this.promotion=undefined;this.cancelFacts();this.serial++;this.run?.controller.abort();this.run=undefined;if(this.retry)clearTimeout(this.retry);this.retry=undefined;this.publish({phase:'probing',errorCode:undefined,origin:null,network,message:serviceText('connection.route.networkChanged')});}
+ /** Non-destructive on a ready route: verifies the active origin first (and checks LAN promotion
+  * in parallel when not on cellular), only invalidating if the active route fails or a strictly
+  * better route wins. */
+ networkChanged(network:string,options?:NetworkChangeOptions){
+  if(this.disposed||network===this.currentNetwork)return;
+  this.currentNetwork=network;
+  this.rejected.clear();
+  this.silentRoutes.clear();
+  this.promotionNotBefore=0;
+  if(this.state.phase!=='ready'||!this.state.origin){
+   this.invalidate(network);
+   void this.resolve().catch(()=>{});
+   return;
+  }
+  this.promotion?.abort();this.promotion=undefined;
+  this.verifying?.controller.abort();this.verifying=undefined;
+  if(this.retry){clearTimeout(this.retry);this.retry=undefined;}
+  const origin=this.state.origin,activeSource=this.activeSource,generation=++this.serial;
+  const controller=new AbortController(),livenessController=new AbortController();
+  const cancelLiveness=()=>livenessController.abort();
+  controller.signal.addEventListener('abort',cancelLiveness,{once:true});
+  const livenessTimer=setTimeout(cancelLiveness,LIVENESS_TIMEOUT_MS);
+  const currentEntry=this.entry({baseUrl:origin,class:'lan',insecure:origin.startsWith('http:'),quality:'reachable',generation:'1'},activeSource);
+  const checkBetter=options?.transport!=='cellular'&&!(currentEntry.secure&&currentEntry.local&&!currentEntry.relay);
+  let promoController:AbortController|undefined,promoTimer:ReturnType<typeof setTimeout>|undefined;
+  let promoPromise:Promise<{origin:string;source:CandidateSource;confirmedLocal:boolean}|undefined>|undefined;
+  if(checkBetter){
+   this.promotionNotBefore=Date.now()+60000;
+   promoController=new AbortController();
+   this.promotion=promoController;
+   promoTimer=setTimeout(()=>promoController!.abort(),PROMOTE_BUDGET_MS);
+   promoPromise=this.probeBetterCandidates(origin,promoController).catch(()=>undefined);
+  }
+  const cleanupPromo=()=>{if(promoTimer)clearTimeout(promoTimer);promoController?.abort();if(promoController&&this.promotion===promoController)this.promotion=undefined;};
+  const livenessPromise=(async()=>{
+   try{
+    await (this.options.probe??probeRoute)(origin,this.pin,{fetcher:this.options.fetcher,crypto:this.options.crypto??webRouteCrypto,signal:livenessController.signal});
+    if(livenessController.signal.aborted||this.disposed||generation!==this.serial)return false;
+    if(!origin.startsWith('https:')&&insecureNeedsLocalConfirmation(origin,activeSource,this.connectionPolicy())){
+     await this.confirmLocal(origin,livenessController.signal);
+     if(livenessController.signal.aborted||this.disposed||generation!==this.serial)return false;
+    }
+    return true;
+   }catch{return false;}
+   finally{clearTimeout(livenessTimer);controller.signal.removeEventListener('abort',cancelLiveness);}
+  })();
+  const promise=(async()=>{
+   type Outcome={kind:'alive'}|{kind:'dead'}|{kind:'promoted';winner:{origin:string;source:CandidateSource;confirmedLocal:boolean}}|{kind:'cancelled'};
+   let settled=false;
+   const outcome=await new Promise<Outcome>(resolve=>{
+    const finish=(value:Outcome)=>{if(settled)return;settled=true;resolve(value);};
+    controller.signal.addEventListener('abort',()=>finish({kind:'cancelled'}),{once:true});
+    void livenessPromise.then(ok=>finish(ok?{kind:'alive'}:{kind:'dead'}));
+    if(promoPromise){
+     void promoPromise.then(winner=>{if(winner&&!controller.signal.aborted&&!this.disposed&&generation===this.serial)finish({kind:'promoted',winner});});
+    }
+   });
+   if(this.verifying?.controller===controller)this.verifying=undefined;
+   if(outcome.kind==='cancelled'||this.disposed||generation!==this.serial){
+    livenessController.abort();cleanupPromo();
+    throw new RouteError('cancelled','A newer connection check replaced this one.');
+   }
+   if(outcome.kind==='promoted'){
+    livenessController.abort();cleanupPromo();
+    if(this.applyPromoted(outcome.winner,origin,generation))return outcome.winner.origin;
+    throw new RouteError('cancelled','A newer connection check replaced this one.');
+   }
+   if(outcome.kind==='alive'){
+    if(promoPromise&&promoController){
+     const activePromo=promoController;
+     void promoPromise.then(winner=>{if(winner&&!activePromo.signal.aborted)this.applyPromoted(winner,origin,generation);}).finally(cleanupPromo);
+    }
+    return origin;
+   }
+   cleanupPromo();
+   this.invalidate(network);
+   return this.resolve();
+  })();
+  void promise.catch(()=>{});
+  this.verifying={controller,promise};
+ }
+ private invalidate(network=this.currentNetwork){this.currentNetwork=network;this.promotion?.abort();this.promotion=undefined;this.verifying?.controller.abort();this.verifying=undefined;this.cancelFacts();this.serial++;this.run?.controller.abort();this.run=undefined;if(this.retry)clearTimeout(this.retry);this.retry=undefined;this.publish({phase:'probing',errorCode:undefined,origin:null,network,message:serviceText('connection.route.networkChanged')});}
  recover(signal?:AbortSignal):Promise<string>{if(!this.run)this.invalidate();return this.resolve(signal);}
  async resolve(signal?:AbortSignal):Promise<string>{
   if(this.disposed)throw new RouteError('cancelled','This server connection is closed.');if(signal?.aborted)throw new RouteError('cancelled','Connection request cancelled.');
+  if(this.verifying){
+   const pending=this.verifying.promise;
+   if(!signal)return pending;
+   return new Promise<string>((resolve,reject)=>{const abort=()=>reject(new RouteError('cancelled','Connection request cancelled.'));signal.addEventListener('abort',abort,{once:true});void pending.then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));if(signal.aborted)abort();});
+  }
   if(this.state.phase==='ready'&&this.state.origin)return this.state.origin;
-  if(!this.run){const generation=++this.serial,controller=new AbortController();this.publish({phase:'probing',errorCode:undefined,origin:null,message:serviceText('connection.route.finding')});
-   const promise=this.race(controller.signal).then(async ({origin,confirmedLocal})=>{if(this.disposed||generation!==this.serial)throw new RouteError('cancelled','A newer connection check replaced this one.');this.recent.add(origin);while(this.recent.size>8)this.recent.delete(this.recent.values().next().value!);this.memory={...this.memory,lastGood:origin};this.save();this.attempts=0;this.factsAt=0;this.publish({phase:'ready',errorCode:undefined,origin,remote:undefined,message:''});this.refreshFacts(origin,confirmedLocal?false:undefined);return origin;}).catch(error=>{if(!this.disposed&&generation===this.serial){const code=routeFailureCode(error),mismatch=code==='identity_mismatch',unconfirmed=certificateFailure(code);this.publish({phase:mismatch?'identity_mismatch':unconfirmed?'unconfirmed':'offline',errorCode:code,origin:null,message:mismatch?'An address answered with a different server identity. No credentials were sent.':failureMessage});this.scheduleRecovery();}throw error;}).finally(()=>{controller.abort();if(this.run?.controller===controller)this.run=undefined;});this.run={controller,promise};
+  if(!this.run){const generation=++this.serial,controller=new AbortController();this.publish({phase:'probing',errorCode:undefined,origin:null,network:this.currentNetwork,message:serviceText('connection.route.finding')});
+   const promise=this.race(controller.signal).then(async ({origin,source,confirmedLocal})=>{if(this.disposed||generation!==this.serial)throw new RouteError('cancelled','A newer connection check replaced this one.');this.activeSource=source;this.recent.add(origin);while(this.recent.size>8)this.recent.delete(this.recent.values().next().value!);this.memory={...this.memory,lastGood:origin};this.save();this.attempts=0;this.factsAt=0;this.publish({phase:'ready',errorCode:undefined,origin,remote:undefined,network:this.currentNetwork,message:''});this.refreshFacts(origin,confirmedLocal?false:undefined);return origin;}).catch(error=>{if(!this.disposed&&generation===this.serial){const code=routeFailureCode(error),mismatch=code==='identity_mismatch',unconfirmed=certificateFailure(code);this.publish({phase:mismatch?'identity_mismatch':unconfirmed?'unconfirmed':'offline',errorCode:code,origin:null,network:this.currentNetwork,message:mismatch?'An address answered with a different server identity. No credentials were sent.':failureMessage});this.scheduleRecovery();}throw error;}).finally(()=>{controller.abort();if(this.run?.controller===controller)this.run=undefined;});this.run={controller,promise};
   }
   if(!signal)return this.run.promise;
   return new Promise<string>((resolve,reject)=>{const abort=()=>reject(new RouteError('cancelled','Connection request cancelled.'));signal.addEventListener('abort',abort,{once:true});void this.run!.promise.then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));if(signal.aborted)abort();});
  }
- private race(signal:AbortSignal):Promise<{origin:string;confirmedLocal:boolean}>{
+ private race(signal:AbortSignal):Promise<{origin:string;source:CandidateSource;confirmedLocal:boolean}>{
   const now=Date.now(),queue:RaceEntry[]=[],seen=new Set<string>(),controllers=new Set<AbortController>(),confirmedLocals=new Set<string>();let active=0,activeLocal=0,lastStart=0,finished=false,freshStarted=false,freshDone=!this.options.fresh||Date.now()<this.freshNotBefore,discoveryDone=!this.options.discover,mismatch=false,certificateFailures=0,otherFailures=0,insecureRefused=0,secureRequired=false;
-  let freshAllowed:Set<string>|undefined,held:string|undefined,relayHeld:string|undefined;const independent=new Set(this.memory.paired),inflight=new Map<AbortController,RaceEntry>();
+  let freshAllowed:Set<string>|undefined,held:RaceEntry|undefined,relayHeld:RaceEntry|undefined;const independent=new Set(this.memory.paired),inflight=new Map<AbortController,RaceEntry>();
   let derivedAllowed=new Set<string>();
   const eligible=(baseUrl:string)=>!freshAllowed||freshAllowed.has(baseUrl)||independent.has(baseUrl)||derivedAllowed.has(baseUrl);
   const current=this.memory.current,eligiblePrevious=this.memory.previous?.document.candidates.filter(c=>!current||current.document.candidates.some(n=>n.baseUrl===c.baseUrl))??[];
@@ -323,27 +487,38 @@ export class RouteConnection {
   const derivedNow=this.derived([current,this.memory.previous],this.memory.paired);derivedAllowed=new Set(derivedNow.map(c=>c.baseUrl));
   const initial=[...listed,...this.memory.paired.map(baseUrl=>this.entry({baseUrl,class:'lan',insecure:baseUrl.startsWith('http:'),quality:'probe_required',generation:'1'},'typed')),...derivedNow.map(c=>this.entry(c,'derived'))];
   const localAtStart=initial.some(e=>e.local&&this.allowed(e));
-  return new Promise<{origin:string;confirmedLocal:boolean}>((resolve,reject)=>{
+  return new Promise<{origin:string;source:CandidateSource;confirmedLocal:boolean}>((resolve,reject)=>{
    const failure=()=>!mismatch&&!secureRequired&&insecureRefused>0?new RouteError(INSECURE_ROUTE_UNCONFIRMED,'The server answered only on a plain-HTTP route this device could not confirm as on the home network.'):new RouteError(mismatch?'identity_mismatch':secureRequired&&otherFailures===0?SECURE_CONNECTION_REQUIRED:certificateFailures>0&&otherFailures===0&&active===0&&queue.length===0?'certificate_unverified':'route_unavailable',secureRequired&&!mismatch&&otherFailures===0?'This server requires a secure connection.':failureMessage);
-   let boundary:ReturnType<typeof setTimeout>|undefined,pacer:ReturnType<typeof setTimeout>|undefined;const deadline=setTimeout(()=>held?finish(held):relayHeld?finish(relayHeld):finish(undefined,failure()),8500);
+   let boundary:ReturnType<typeof setTimeout>|undefined,pacer:ReturnType<typeof setTimeout>|undefined;
+   const onDeadline=()=>held?finish(held):relayHeld?finish(relayHeld):finish(undefined,failure());
+   let deadlineAt=Date.now()+RACE_DEADLINE_MS;
+   let deadline=setTimeout(onDeadline,RACE_DEADLINE_MS);
+   const ensureProbeWindow=(minMs:number)=>{
+    if(finished||signal.aborted)return;
+    const target=Date.now()+minMs;
+    if(target<=deadlineAt)return;
+    clearTimeout(deadline);
+    deadlineAt=target;
+    deadline=setTimeout(onDeadline,Math.max(1,deadlineAt-Date.now()));
+   };
    const abort=()=>finish(undefined,new RouteError('cancelled','Connection check cancelled.'));
-   const finish=(origin?:string,error?:Error)=>{if(finished)return;finished=true;clearTimeout(deadline);if(boundary)clearTimeout(boundary);if(pacer)clearTimeout(pacer);signal.removeEventListener('abort',abort);for(const c of controllers)c.abort();origin?resolve({origin,confirmedLocal:confirmedLocals.has(origin)}):reject(error??new RouteError('route_unavailable',failureMessage));};
+   const finish=(winner?:RaceEntry,error?:Error)=>{if(finished)return;finished=true;clearTimeout(deadline);if(boundary)clearTimeout(boundary);if(pacer)clearTimeout(pacer);signal.removeEventListener('abort',abort);for(const c of controllers)c.abort();winner?resolve({origin:winner.candidate.baseUrl,source:winner.source,confirmedLocal:confirmedLocals.has(winner.candidate.baseUrl)}):reject(error??new RouteError('route_unavailable',failureMessage));};
    const resort=()=>{const ordered=orderEntries(queue,this.memory.lastGood);queue.splice(0,queue.length,...ordered);};
-   const add=(values:readonly RaceEntry[])=>{for(const e of values){const c=e.candidate;if(seen.size>=96)break;const key=c.baseUrl+'|'+c.generation;if(seen.has(c.baseUrl)||!this.allowed(e))continue;const rejected=this.rejected.get(key);if(rejected&&rejected.retryAt>Date.now()){mismatch=true;continue;}try{routeOrigin(c.baseUrl);}catch{continue;}seen.add(c.baseUrl);queue.push(e);}resort();pump();};
+   const add=(values:readonly RaceEntry[]):number=>{let added=0;for(const e of values){const c=e.candidate;if(seen.size>=96)break;const key=c.baseUrl+'|'+c.generation;if(seen.has(c.baseUrl)||!this.allowed(e))continue;const rejected=this.rejected.get(key);if(rejected&&rejected.retryAt>Date.now()){mismatch=true;continue;}try{routeOrigin(c.baseUrl);}catch{continue;}seen.add(c.baseUrl);queue.push(e);added++;}resort();pump();return added;};
    const nonRelayPending=()=>queue.some(e=>!e.relay)||[...inflight.values()].some(e=>!e.relay);
    const securePending=()=>queue.some(e=>e.secure&&!e.relay)||[...inflight.values()].some(e=>e.secure&&!e.relay);
    // "Secure connections: Required": no plain HTTP for this server, from now on.
-   const requireSecure=()=>{secureRequired=true;this.learnPolicy({secureConnections:'required'});held=undefined;if(relayHeld&&!relayHeld.startsWith('https:'))relayHeld=undefined;for(let i=queue.length-1;i>=0;i--)if(!queue[i]!.secure)queue.splice(i,1);for(const [probe,e] of inflight)if(!e.secure)probe.abort();};
-   const fresh=()=>{if(finished||freshStarted||!this.options.fresh||Date.now()<this.freshNotBefore)return;freshStarted=true;this.freshNotBefore=Date.now()+300000;const c=new AbortController();controllers.add(c);void this.options.fresh(c.signal).then(result=>{if(finished||signal.aborted)return;if(Array.isArray(result)){const refreshed:string[]=[],refreshedEntries:RouteCandidate[]=[];for(const raw of result){if(refreshed.length>=8)break;const rawUrl=typeof raw==='string'?raw:raw.url;const isRelay=typeof raw!=='string'&&raw.kind==='relay';const maxBitrateBps=typeof raw!=='string'?raw.maxBitrateBps:undefined;try{const origin=routeOrigin(rawUrl);if(isRelay)this.relayOrigins.add(origin);if(!refreshed.includes(origin)){refreshed.push(origin);refreshedEntries.push({baseUrl:origin,class:isRelay?'relay':'lan',insecure:origin.startsWith('http:'),quality:'probe_required',generation:'1',...(isRelay?{kind:'relay' as const}:{}),...(maxBitrateBps!==undefined?{maxBitrateBps}:{})});}}catch{}}if(refreshed.length){this.rememberPairedList(refreshed);for(const origin of refreshed)independent.add(origin);const derived=this.derived([this.memory.current,this.memory.previous],refreshed);for(const d of derived)derivedAllowed.add(d.baseUrl);add([...refreshedEntries.map(v=>this.entry(v,'listed')),...derived.map(v=>this.entry(v,'derived'))]);}return;}const doc=result as VerifiedRoutes;this.install(doc);freshAllowed=new Set(doc.document.candidates.map(v=>v.baseUrl));const derived=this.derived([doc],this.memory.paired);derivedAllowed=new Set(derived.map(v=>v.baseUrl));if(held&&!eligible(held))held=undefined;if(relayHeld&&!eligible(relayHeld))relayHeld=undefined;for(let i=queue.length-1;i>=0;i--)if(!eligible(queue[i]!.candidate.baseUrl))queue.splice(i,1);for(const [probe,e] of inflight)if(!eligible(e.candidate.baseUrl))probe.abort();add([...doc.document.candidates.map(v=>this.entry(v,'listed')),...derived.map(v=>this.entry(v,'derived'))]);}).catch(error=>{if(finished||signal.aborted)return;const retry=(error as {retryAfterSeconds?:unknown})?.retryAfterSeconds;if(typeof retry==='number'&&Number.isFinite(retry)&&retry>0)this.freshNotBefore=Math.max(this.freshNotBefore,Date.now()+Math.min(86400,retry)*1000);}).finally(()=>{controllers.delete(c);freshDone=true;pump();});};
+   const requireSecure=()=>{secureRequired=true;this.learnPolicy({secureConnections:'required'});held=undefined;if(relayHeld&&!relayHeld.secure)relayHeld=undefined;for(let i=queue.length-1;i>=0;i--)if(!queue[i]!.secure)queue.splice(i,1);for(const [probe,e] of inflight)if(!e.secure)probe.abort();};
+   const fresh=()=>{if(finished||freshStarted||!this.options.fresh||Date.now()<this.freshNotBefore)return;freshStarted=true;this.freshNotBefore=Date.now()+300000;const c=new AbortController();controllers.add(c);void this.options.fresh(c.signal).then(result=>{if(finished||signal.aborted)return;if(Array.isArray(result)){const refreshed:string[]=[],refreshedEntries:RouteCandidate[]=[];for(const raw of result){if(refreshed.length>=8)break;const rawUrl=typeof raw==='string'?raw:raw.url;const isRelay=typeof raw!=='string'&&raw.kind==='relay';const maxBitrateBps=typeof raw!=='string'?raw.maxBitrateBps:undefined;try{const origin=routeOrigin(rawUrl);if(isRelay)this.relayOrigins.add(origin);if(!refreshed.includes(origin)){refreshed.push(origin);refreshedEntries.push({baseUrl:origin,class:isRelay?'relay':'lan',insecure:origin.startsWith('http:'),quality:'probe_required',generation:'1',...(isRelay?{kind:'relay' as const}:{}),...(maxBitrateBps!==undefined?{maxBitrateBps}:{})});}}catch{}}if(refreshed.length){this.rememberPairedList(refreshed);const refreshedSet=new Set(refreshed);for(const origin of refreshed)independent.add(origin);const derived=this.derived([this.memory.current,this.memory.previous],refreshed);for(const d of derived)derivedAllowed.add(d.baseUrl);const keep=(e:RaceEntry)=>e.source==='nearby'||refreshedSet.has(e.candidate.baseUrl)||derivedAllowed.has(e.candidate.baseUrl);for(let i=queue.length-1;i>=0;i--)if(!keep(queue[i]!))queue.splice(i,1);for(const [probe,e] of inflight)if(!keep(e))probe.abort();const added=add([...refreshedEntries.map(v=>this.entry(v,'listed')),...derived.map(v=>this.entry(v,'derived'))]);if(added>0||active>0||queue.length>0)ensureProbeWindow(FRESH_PROBE_WINDOW_MS);}return;}const doc=result as VerifiedRoutes;this.install(doc);freshAllowed=new Set(doc.document.candidates.map(v=>v.baseUrl));const derived=this.derived([doc],this.memory.paired);derivedAllowed=new Set(derived.map(v=>v.baseUrl));if(held&&!eligible(held.candidate.baseUrl))held=undefined;if(relayHeld&&!eligible(relayHeld.candidate.baseUrl))relayHeld=undefined;for(let i=queue.length-1;i>=0;i--)if(!eligible(queue[i]!.candidate.baseUrl))queue.splice(i,1);for(const [probe,e] of inflight)if(!eligible(e.candidate.baseUrl))probe.abort();const added=add([...doc.document.candidates.map(v=>this.entry(v,'listed')),...derived.map(v=>this.entry(v,'derived'))]);if(added>0||active>0||queue.length>0)ensureProbeWindow(FRESH_PROBE_WINDOW_MS);}).catch(error=>{if(finished||signal.aborted)return;const retry=(error as {retryAfterSeconds?:unknown})?.retryAfterSeconds;if(typeof retry==='number'&&Number.isFinite(retry)&&retry>0)this.freshNotBefore=Math.max(this.freshNotBefore,Date.now()+Math.min(86400,retry)*1000);}).finally(()=>{controllers.delete(c);freshDone=true;pump();});};
    const won=(e:RaceEntry)=>{
     if(e.relay){
-     if(!nonRelayPending()){finish(held??e.candidate.baseUrl);return;}
-     relayHeld??=e.candidate.baseUrl;
+     if(!nonRelayPending()){finish(held??e);return;}
+     relayHeld??=e;
      return;
     }
     // Never an insecure route over a working secure one: hold it while any direct secure attempt is pending.
-    if(e.secure||!securePending()){finish(e.candidate.baseUrl);return;}
-    held??=e.candidate.baseUrl;
+    if(e.secure||!securePending()){finish(e);return;}
+    held??=e;
    };
    const pump=()=>{
     if(finished||signal.aborted)return;
@@ -381,8 +556,8 @@ export class RouteConnection {
    let origin=await this.resolve(init.signal??undefined);
    // A network event can run while resolve's fulfilled promise is queued.
    // Never dispatch credentials using an origin that is no longer verified.
-   if(this.state.phase!=='ready'||this.state.origin!==origin)origin=await this.resolve(init.signal??undefined);
-   if(init.signal?.aborted||this.disposed||this.state.phase!=='ready'||this.state.origin!==origin)throw new RouteError('cancelled','Request cancelled or superseded.');
+   if(this.verifying||this.state.phase!=='ready'||this.state.origin!==origin)origin=await this.resolve(init.signal??undefined);
+   if(init.signal?.aborted||this.disposed||this.verifying||this.state.phase!=='ready'||this.state.origin!==origin)throw new RouteError('cancelled','Request cancelled or superseded.');
    sentGeneration=this.serial;
    return (this.options.fetcher??globalThis.fetch)(origin+requested.pathname+requested.search,{...init,redirect:'error',credentials:'omit',referrerPolicy:'no-referrer'});
   };
@@ -399,7 +574,7 @@ export class RouteConnection {
  };
  acceptsOrigin(origin:string):boolean{return origin===this.logicalOrigin||this.recent.has(origin)||origin===this.state.origin;}
  mediaURL(path:string):string{const url=new URL(path,this.logicalOrigin);if(!this.acceptsOrigin(url.origin)||url.username||url.password)throw new RouteError('invalid_address','Cross-server media capability rejected.');if(this.state.phase!=='ready'||!this.state.origin)return '';return this.state.origin+url.pathname+url.search+url.hash;}
- dispose(){this.promotion?.abort();this.promotion=undefined;this.cancelFacts();this.disposed=true;this.serial++;this.run?.controller.abort();if(this.retry)clearTimeout(this.retry);this.listeners.clear();}
+ dispose(){this.promotion?.abort();this.promotion=undefined;this.verifying?.controller.abort();this.verifying=undefined;this.cancelFacts();this.disposed=true;this.serial++;this.run?.controller.abort();if(this.retry)clearTimeout(this.retry);this.listeners.clear();}
 }
 /** A proxy's answer for an unavailable upstream. Portico's own 502, 503 and 504 are plain
  * `application/json`; anything else with those statuses came from something in front of it: an
