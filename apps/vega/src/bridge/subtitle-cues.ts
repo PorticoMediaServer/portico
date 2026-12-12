@@ -131,11 +131,26 @@ export function displayAt(list: CueList | null, positionUs: number, offsetUs: nu
   // The last cue starting at or before now, then back over the ones still running.
   let low = 0, high = cues.length;
   while (low < high) { const middle = (low + high) >> 1; if (cues[middle].start <= now) low = middle + 1; else high = middle; }
-  const active: string[] = [];
+  let first: Cue | undefined;
+  let active: string[] | undefined;
   let italic = false, top = false;
   for (let index = low - 1; index >= 0 && ends[index] > now; index--) {
     const cue = cues[index];
-    if (cue.end > now) { active.unshift(cue.text); italic ||= cue.italic; top ||= cue.top; }
+    if (cue.end > now) {
+      if (!first) {
+        first = cue;
+        italic = cue.italic;
+        top = cue.top;
+      } else {
+        if (!active) active = [first.text];
+        active.push(cue.text);
+        italic ||= cue.italic;
+        top ||= cue.top;
+      }
+    }
   }
-  return active.length ? {text: active.join('\n'), italic, top} : NOTHING;
+  if (!first) return NOTHING;
+  if (!active) return {text: first.text, italic, top};
+  active.reverse();
+  return {text: active.join('\n'), italic, top};
 }

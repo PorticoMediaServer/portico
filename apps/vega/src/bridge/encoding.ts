@@ -1,17 +1,35 @@
 /** Byte and text encodings the Apple modules get from Foundation. */
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const codes = new Uint8Array(64);
 const lookup = new Int16Array(128).fill(-1);
-for (let i = 0; i < alphabet.length; i++) lookup[alphabet.charCodeAt(i)] = i;
+for (let i = 0; i < alphabet.length; i++) {
+  const code = alphabet.charCodeAt(i);
+  codes[i] = code;
+  lookup[code] = i;
+}
+const BASE64_CHUNK_BYTES = 3072; // 4096 output chars per String.fromCharCode call
 
 export function base64(bytes: Uint8Array): string {
-  let out = '';
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i], b = bytes[i + 1], c = bytes[i + 2];
-    out += alphabet[a >> 2] + alphabet[((a & 3) << 4) | ((b ?? 0) >> 4)];
-    out += i + 1 < bytes.length ? alphabet[((b & 15) << 2) | ((c ?? 0) >> 6)] : '=';
-    out += i + 2 < bytes.length ? alphabet[c & 63] : '=';
+  const length = bytes.length;
+  if (length === 0) return '';
+  const chunks: string[] = [];
+  const buf = new Array<number>(Math.min(Math.ceil(length / 3) * 4, (BASE64_CHUNK_BYTES / 3) * 4));
+  let offset = 0;
+  while (offset < length) {
+    const end = Math.min(length, offset + BASE64_CHUNK_BYTES);
+    let out = 0;
+    for (let i = offset; i < end; i += 3) {
+      const a = bytes[i], b = i + 1 < length ? bytes[i + 1] : 0, c = i + 2 < length ? bytes[i + 2] : 0;
+      buf[out++] = codes[a >> 2];
+      buf[out++] = codes[((a & 3) << 4) | (b >> 4)];
+      buf[out++] = i + 1 < length ? codes[((b & 15) << 2) | (c >> 6)] : 61;
+      buf[out++] = i + 2 < length ? codes[c & 63] : 61;
+    }
+    if (out < buf.length) buf.length = out;
+    chunks.push(String.fromCharCode.apply(null, buf));
+    offset = end;
   }
-  return out;
+  return chunks.length === 1 ? chunks[0] : chunks.join('');
 }
 
 /** Strict standard base64 (padding optional); null for anything else. */
@@ -48,13 +66,16 @@ export function fromBase64Url(text: unknown, count?: number, limit = 65536): Uin
   return bytes;
 }
 
+let encoder: TextEncoder | undefined;
+let decoder: TextDecoder | undefined;
+
 export function utf8(text: string): Uint8Array {
-  return new TextEncoder().encode(text);
+  return (encoder ??= new TextEncoder()).encode(text);
 }
 
 /** Strict UTF-8; null when the bytes are not text. */
 export function fromUtf8(bytes: Uint8Array): string | null {
-  try { return new TextDecoder('utf-8', {fatal: true}).decode(bytes); } catch { return null; }
+  try { return (decoder ??= new TextDecoder('utf-8', {fatal: true})).decode(bytes); } catch { return null; }
 }
 
 export function hex(bytes: Uint8Array): string {

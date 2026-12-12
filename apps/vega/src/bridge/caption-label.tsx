@@ -26,7 +26,7 @@ import type {CaptionBackground, CaptionColor, CaptionFont, CaptionPosition} from
  *   approximation, not parity with the 3px stroke the Apple and Android engines draw.
  * - The face is the platform's own for every parsed choice: see `faces`.
  */
-export function CaptionLabel({width, height}: {width: number; height: number}): React.ReactElement | null {
+export const CaptionLabel = React.memo(function CaptionLabel({width, height}: {width: number; height: number}): React.ReactElement | null {
   const {display: cue, style} = useSyncExternalStore(subtitleDisplay.subscribe, subtitleDisplay.current);
   if (!cue.text || !width || !height) return null;
   const fontSize = Math.max(12, Math.min(40, width * 0.035)) * style.scale;
@@ -46,7 +46,7 @@ export function CaptionLabel({width, height}: {width: number; height: number}): 
       </View>
     </View>
   );
-}
+});
 
 /** The five colours the profile offers, as the Apple and Android engines draw them. */
 const colors: Readonly<Record<CaptionColor, string>> = {white: '#ffffff', yellow: '#ffff00', cyan: '#00ffff', green: '#00ff00', pink: '#ff80bf'};

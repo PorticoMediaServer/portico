@@ -24,6 +24,8 @@ type Scroller = {
   viewport: number;
   /** Length of the content along the scroll axis, or 0 while it is not known. */
   content: number;
+  /** Monotonic request id so stale async measureLayout replies during key repeats are ignored. */
+  seq: number;
   inner(): unknown;
   scrollTo(offset: number): void;
 };
@@ -38,10 +40,12 @@ const within = (inner: Scroller | null, outer: Scroller): boolean => {
   return false;
 };
 
-function rest(scroller: Scroller, mark: Mark): void {
+export function rest(scroller: Scroller, mark: Mark): void {
   const node = mark.node.current, inner = scroller.inner();
   if (!node || !inner) return;
+  const seq = ++scroller.seq;
   node.measureLayout(inner, (x, y, width, height) => {
+    if (seq !== scroller.seq || !scroller.inner()) return;
     const origin = scroller.horizontal ? x : y, extent = scroller.horizontal ? width : height;
     let offset: number;
     if (mark.offset !== undefined) offset = origin - mark.offset;
@@ -85,6 +89,7 @@ const SnapScroll = forwardRef<ScrollNode, ScrollProps>(function SnapScroll(
     padding: 0,
     viewport: 0,
     content: 0,
+    seq: 0,
     inner: () => (node.current as unknown as {getInnerViewRef?: () => unknown} | null)?.getInnerViewRef?.(),
     scrollTo: offset => node.current?.scrollTo(along ? {x: offset, animated: animations} : {y: offset, animated: animations}),
   }), [parent, along]);

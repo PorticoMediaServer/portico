@@ -30,7 +30,7 @@ import {porticoModules, porticoViewConfigs, porticoViews} from '../bridge';
 import {eventsOf, type ModuleEvents} from '../bridge/events';
 import {Canvas, canvasFor, currentCanvas} from './canvas';
 import {keyboardHasBack} from './typing';
-import {createRemoteEventTranslator, type TVRemoteEvent} from './tv-events';
+import {createRemoteEventMultiplexer, type TVRemoteEvent} from './tv-events';
 import {DebugConsole, debugConsole, trace} from '../debug';
 
 export * from '@amazon-devices/react-native-kepler';
@@ -104,9 +104,10 @@ export function requireNativeComponent<T>(viewName: string): React.ComponentType
 }
 
 const sdkUIManager = Vega.UIManager as unknown as Record<string | symbol, unknown> & {hasViewManagerConfig?: (name: string) => boolean};
+const hasViewManagerConfig = (view: string): boolean => (view.startsWith('Portico') ? porticoViewConfigs.has(view) : sdkUIManager.hasViewManagerConfig?.(view) ?? false);
 export const UIManager: typeof Vega.UIManager & {hasViewManagerConfig(name: string): boolean} = new Proxy(sdkUIManager, {
   get(target, name) {
-    if (name === 'hasViewManagerConfig') return (view: string) => (view.startsWith('Portico') ? porticoViewConfigs.has(view) : target.hasViewManagerConfig?.(view) ?? false);
+    if (name === 'hasViewManagerConfig') return hasViewManagerConfig;
     return target[name];
   },
 }) as never;
@@ -127,15 +128,20 @@ export const TVEventControl = {
 /** A remote event as the Apple TV build reports it. */
 export type {TVRemoteEvent};
 
+const sharedTVEvents = createRemoteEventMultiplexer(
+  onRaw => {
+    const handler = new Vega.TVEventHandler();
+    handler.enable(undefined, (_component, event) => onRaw(event as never));
+    return () => handler.disable();
+  },
+  keyboardHasBack,
+  debugConsole ? label => trace(label) : undefined,
+);
+
 export function useTVEventHandler(handler: (event: TVRemoteEvent) => void): void {
   const latest = useRef(handler);
   latest.current = handler;
-  const translator = useMemo(
-    () => createRemoteEventTranslator(event => latest.current(event), keyboardHasBack, label => trace(label)),
-    [],
-  );
-  useEffect(() => () => translator.reset(), [translator]);
-  Vega.useTVEventHandler(translator.translate as never);
+  useEffect(() => sharedTVEvents.subscribe(event => latest.current(event)), []);
 }
 
 type Window = {width: number; height: number; scale: number; fontScale: number};
@@ -148,23 +154,26 @@ export function useWindowDimensions(): Window {
 }
 
 const sdkDimensions = Vega.Dimensions;
+const dimensionsGet = (_dimension: 'window' | 'screen'): Window => asWindow(currentCanvas());
+const dimensionsAddEventListener = (type: 'change', handler: (sizes: {window: Window; screen: Window}) => void) =>
+  sdkDimensions.addEventListener(type, sizes => handler({window: asWindow(canvasFor(sizes.window)), screen: asWindow(canvasFor(sizes.screen))}));
 export const Dimensions: typeof Vega.Dimensions = new Proxy(sdkDimensions, {
   get(target, name) {
-    if (name === 'get') return (_dimension: 'window' | 'screen') => asWindow(currentCanvas());
-    if (name === 'addEventListener') {
-      return (type: 'change', handler: (sizes: {window: Window; screen: Window}) => void) =>
-        target.addEventListener(type, sizes => handler({window: asWindow(canvasFor(sizes.window)), screen: asWindow(canvasFor(sizes.screen))}));
-    }
+    if (name === 'get') return dimensionsGet;
+    if (name === 'addEventListener') return dimensionsAddEventListener;
     return (target as unknown as Record<string | symbol, unknown>)[name];
   },
 });
 
 /** Pixels per canvas point: 1 on a 1080p screen. */
+const pixelRatioGet = (): number => currentCanvas().scale;
+const pixelRatioGetPixelSize = (size: number): number => Math.round(size * currentCanvas().scale);
+const pixelRatioRoundToNearest = (size: number): number => { const ratio = currentCanvas().scale; return Math.round(size * ratio) / ratio; };
 export const PixelRatio: typeof Vega.PixelRatio = new Proxy(Vega.PixelRatio, {
   get(target, name) {
-    if (name === 'get') return () => currentCanvas().scale;
-    if (name === 'getPixelSizeForLayoutSize') return (size: number) => Math.round(size * currentCanvas().scale);
-    if (name === 'roundToNearestPixel') return (size: number) => { const ratio = currentCanvas().scale; return Math.round(size * ratio) / ratio; };
+    if (name === 'get') return pixelRatioGet;
+    if (name === 'getPixelSizeForLayoutSize') return pixelRatioGetPixelSize;
+    if (name === 'roundToNearestPixel') return pixelRatioRoundToNearest;
     return (target as unknown as Record<string | symbol, unknown>)[name];
   },
 });

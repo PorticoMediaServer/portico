@@ -1,5 +1,6 @@
 import {sha256} from '@noble/hashes/sha2';
 import {hasCapturedAccessToken} from '../../../../packages/client-core/src/session-authority';
+import {hex, utf8} from './encoding';
 import {failure} from './events';
 
 /** The SDK owns redirects. These checks contain exposure after it reports the final URL. */
@@ -13,7 +14,7 @@ const MAX_BINDINGS = 2048;
 const verified = new Map<string, string>();
 const verifiedAt = new Map<string, number>();
 const proofs = new Map<string, {nonce: string; at: number}>();
-const hash = (value: string) => Array.from(sha256(value), byte => byte.toString(16).padStart(2, '0')).join('');
+const hash = (value: string) => hex(sha256(utf8(value)));
 const secretNames = /^(accessToken|refreshToken|trustToken|profileProof|deviceCode|pairingToken)$/i;
 
 export function originOf(url: string): string {

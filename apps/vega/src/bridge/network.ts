@@ -41,6 +41,7 @@ function secret(account: string, create?: () => Uint8Array): Promise<Uint8Array>
 
 let stopWatching: (() => void) | undefined;
 let lastPath: string | undefined;
+let pathKey: Uint8Array | undefined;
 let fallbackPathKey: Uint8Array | undefined;
 
 /** One coarse word for the kind of link: the only thing about the path that leaves the device. */
@@ -56,10 +57,13 @@ async function pathChanged(state: NetInfoState): Promise<void> {
   let generation: string;
   try {
     // A keyed digest of the path, so "the network changed" can be told without the addresses
-    // themselves being held or sent anywhere.
-    let key: Uint8Array;
-    try { key = await secret('path-hmac-v1', () => randomBytes(32)); }
-    catch { fallbackPathKey ??= randomBytes(32); key = fallbackPathKey; }
+    // themselves being held or sent anywhere. Cache the durable HMAC key in memory so frequent
+    // NetInfo updates do not re-read and SHA-256-verify storage on every signal tick.
+    let key = pathKey;
+    if (!key) {
+      try { key = pathKey = await secret('path-hmac-v1', () => randomBytes(32)); }
+      catch { fallbackPathKey ??= randomBytes(32); key = fallbackPathKey; }
+    }
     generation = base64Url(hmac(sha256, key, utf8(parts.join('\n'))));
     if (generation === lastPath) return;
     lastPath = generation;
