@@ -138,6 +138,7 @@ const exact: Record<string, ErrorCategory> = {
 
 function categorize(f: Facts, deviceOnline: boolean | undefined): ErrorCategory {
   if (f.name === 'AbortError' || f.code === 'abort') return 'cancelled';
+  if (f.name === 'TimeoutError') return 'timeout';
   const byCode = exact[f.code];
   if (byCode) return byCode === 'unreachable' && deviceOnline === false ? 'offline' : byCode;
   const c = f.code;

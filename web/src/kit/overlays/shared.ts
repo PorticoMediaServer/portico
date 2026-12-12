@@ -209,12 +209,12 @@ export function useSurfaceMotion(open: boolean, kind: 'dialog' | 'menu' | 'panel
   latest.current = {open, kind, exitTransform, prefersReduced};
 
   const run = useCallback((element: HTMLElement | null) => {
-    cleanupRef.current?.();
-    cleanupRef.current = undefined;
-    if (!element) { lastRun.current = undefined; return; }
+    if (!element) { cleanupRef.current?.(); cleanupRef.current = undefined; lastRun.current = undefined; return; }
     const {open: entering, kind: surfaceKind, exitTransform: exitRef, prefersReduced: reducedPref} = latest.current;
     const prev = lastRun.current;
     if (prev && prev.element === element && prev.open === entering && prev.kind === surfaceKind && prev.exitTransform === exitRef && prev.prefersReduced === reducedPref) return;
+    cleanupRef.current?.();
+    cleanupRef.current = undefined;
     lastRun.current = {element, open: entering, kind: surfaceKind, exitTransform: exitRef, prefersReduced: reducedPref};
     if (previousElement.current !== element) { first.current = true; previousElement.current = element; }
     const reduced = reducedPref || window.matchMedia('(prefers-reduced-motion: reduce)').matches || !!element.closest('[data-reduce-motion="true"]') || document.documentElement.dataset.reduceMotion === 'true';

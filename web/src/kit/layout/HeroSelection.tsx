@@ -203,9 +203,12 @@ export function SelectionHero<T extends HeroCandidate>({
 
   const schedulePromote = useCallback((generation: number) => {
     if (promoteFrameRef.current !== undefined) cancelAnimationFrame(promoteFrameRef.current);
+    // Double-rAF ensures cached artwork commits an opacity:0 paint frame before transitioning to revealed.
     promoteFrameRef.current = requestAnimationFrame(() => {
-      promoteFrameRef.current = undefined;
-      setStage(current => promoteBackdropLayer(current, generation));
+      promoteFrameRef.current = requestAnimationFrame(() => {
+        promoteFrameRef.current = undefined;
+        setStage(current => promoteBackdropLayer(current, generation));
+      });
     });
   }, []);
 

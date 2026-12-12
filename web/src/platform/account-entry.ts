@@ -7,7 +7,7 @@ import {DEFAULT_INSECURE_CONNECTIONS} from '@core/connection-policy.ts';
 import {currentServedServerOrigin,savedServerIsThisPage} from './served-origin';
 import {ServerSignInProbe, negotiateServer, parseServerSignIn, type ServerSignIn} from '@core/sign-in.ts';
 import {directSignIn, directSignInContinuation, shouldRetireAccountSession, completeDirectSignInChallenge, changeRequiredPassword, parseDirectSnapshot, type DirectSignIn, type DirectSnapshot} from '@core/profile-management.ts';
-import {inspectDirectServer, connectPairedServer, freshPorticoAddresses, raceServerInspect, rememberNativeSession, type ConnectionEnvironment, type RememberedServer} from '@core/server-connections.ts';
+import {inspectDirectServer, connectPairedServer, freshPorticoAddresses, raceServerInspect, rememberNativeSession, savedConnectionDamaged, type ConnectionEnvironment, type RememberedServer} from '@core/server-connections.ts';
 import {assertFirstContactIdentity, RouteError, sameServerPin, type ServerPin} from '@core/route-identity.ts';
 import type {LocalMoveCustody} from './local-move';
 import {knownServerRoutes, type AppSessionStore, type AppServerSession, type SignInKind} from '@core/app-sessions.ts';
@@ -96,6 +96,8 @@ export class BrowserAccountEntry {
  getSnapshot=()=>this.state;
  subscribe=(fn:()=>void)=>{this.listeners.add(fn);return()=>{this.listeners.delete(fn);};};
  private publish(value:AccountEntryState){if(this.disposed)return;this.state=Object.freeze(value);for(const fn of this.listeners){try{fn();}catch{ /* One view cannot undo a committed credential or block other subscribers. */ }}}
+ private async readEntryStore(){try{return await this.ports.store.read();}catch(error){if(savedConnectionDamaged(error))return {version:1 as const,revision:0,servers:[] as const};throw error;}}
+ private async readEntrySelected(){try{return await this.ports.store.selected();}catch(error){if(savedConnectionDamaged(error))return undefined;throw error;}}
  subscribeAuthorityRetired=(listener:()=>void)=>{this.retiredListeners.add(listener);return()=>{this.retiredListeners.delete(listener);};};
  private retired(){for(const listener of this.retiredListeners){try{listener();}catch{ /* Clear every other secret-bearing view too. */ }}}
  private stopAuthorityWatch(){const off=this.offSelection;this.offSelection=undefined;try{off?.();}catch{ /* Retirement must still clear the captured authority. */ }}
@@ -169,7 +171,7 @@ export class BrowserAccountEntry {
   let connected:Awaited<ReturnType<typeof connectPairedServer>>|undefined;
   try{
    if(!guard.current())throw cancelled();
-   const initialSaved=await this.ports.store.read();if(!guard.current())return false;
+   const initialSaved=await this.readEntryStore();if(!guard.current())return false;
    const revision=initialSaved.revision;
    if(expectedRevision!==undefined&&(!Number.isSafeInteger(expectedRevision)||expectedRevision<0||revision!==expectedRevision))throw new CodedError('cancelled','The server selection changed.');
    const env=this.ports.environment(server.id);
@@ -185,7 +187,7 @@ export class BrowserAccountEntry {
     return inspected;
    },{signal:op.signal,isFatal:error=>fatal(error)||!guard.current()||op.signal.aborted});
    if(!guard.current())return false;
-   const saved=await this.ports.store.read();if(!guard.current())return false;
+   const saved=await this.readEntryStore();if(!guard.current())return false;
    if(saved.revision!==revision)throw new CodedError('cancelled','The server selection changed.');
    assertFirstContactIdentity(winner.address,winner.value,{linkId:server.id,knownRoutes:knownServerRoutes(saved)});
    const pageOrigin=typeof location!=='undefined'?location.origin:undefined;
@@ -239,7 +241,7 @@ export class BrowserAccountEntry {
    const origin=this.probe.getSnapshot().origin!;
    const pin=await this.ports.inspect(origin,this.ports.environment(server.id),op.signal);
    if(!op.current())return;if(pin.serverId!==server.id)throw new RouteError('identity_mismatch','The server identity changed.');
-   assertFirstContactIdentity(origin,pin,{linkId,knownRoutes:knownServerRoutes(await this.ports.store.read())});
+   assertFirstContactIdentity(origin,pin,{linkId,knownRoutes:knownServerRoutes(await this.readEntryStore())});
    if(!op.current())return;if(server.setupRequired){
     if(this.ports.setupRequired){this.ports.setupRequired(origin,pin);return;}
     throw new RouteError('setup_required','This server needs setup.');
@@ -250,7 +252,7 @@ export class BrowserAccountEntry {
    this.api=connected.api;
    const verified=parseServerSignIn(await readServerSystem(connected.api, op.signal),true);
    if(!op.current())return;if(verified.id!==server.id||verified.signIn!==server.signIn)throw new RouteError('identity_mismatch','The server sign-in changed.');
-   assertFirstContactIdentity(origin,pin,{linkId,knownRoutes:knownServerRoutes(await this.ports.store.read())});
+   assertFirstContactIdentity(origin,pin,{linkId,knownRoutes:knownServerRoutes(await this.readEntryStore())});
    if(!op.current())return;
    this.ports.rememberName?.(connected.api,verified.name);
    this.publish({server:verified,origin,pin,phase:verified.signIn==='local'?'password':'portico',busy:false});
@@ -281,7 +283,7 @@ export class BrowserAccountEntry {
     if(op.current())this.publish({...this.state,phase:'joined',joined:{origin:this.state.origin!,signIn:this.state.server.signIn},busy:false,error:undefined});
     this.invitationCapability=undefined;return;
    }
-   const previous=await this.ports.store.selected(),pin=api.getRouteConnection()?.pin;
+   const previous=await this.readEntrySelected(),pin=api.getRouteConnection()?.pin;
    if(!op.current())throw new CodedError('cancelled','The server selection changed.');
    api.setAccessToken(result.session.accessToken);
    const env={...this.ports.environment(result.snapshot.serverId),storage:this.ports.store.connectionStorage(result.snapshot.serverId,{signIn:this.state.server.signIn,hostedAccount:hosted,expectedRevision:revision})};
@@ -368,7 +370,7 @@ export class BrowserAccountEntry {
   if(trimmed.length<3||trimmed.length>64||/[\s@]/.test(trimmed)||!passwordStrength(password).acceptable)return;
   const op=this.operation();this.publish({...state,busy:true,error:undefined});
   try{
-   const revision=(await this.ports.store.read()).revision;if(!op.current())return;
+   const revision=(await this.readEntryStore()).revision;if(!op.current())return;
    if(this.joinedUsername!==undefined&&this.joinedUsername!==trimmed)throw new CodedError('invitation_used','Continue with the account already created.');
    // Joining is the sign-in: the account is made and this device signed in to it in one answer, which is kept. A retry
    // after that (the same person, a later step failed) is an ordinary sign-in to the account it made.
@@ -420,7 +422,7 @@ export class BrowserAccountEntry {
   const state=this.state,api=this.api;
   if(state.phase!=='password'||state.server?.signIn!=='local'||state.invitation||!api||!username||!password)return;
   const op=this.operation();this.publish({...state,busy:true,error:undefined});
-  try{const revision=(await this.ports.store.read()).revision;if(!op.current())return;await this.accept(await directSignIn(api,username,password,op.signal),api,revision,op);}
+  try{const revision=(await this.readEntryStore()).revision;if(!op.current())return;await this.accept(await directSignIn(api,username,password,op.signal),api,revision,op);}
   catch(error){if(op.current())this.publish({...state,busy:false,error});}
  }
  /** The owner's code is previewed only at the already-proved server. It never
@@ -448,10 +450,10 @@ export class BrowserAccountEntry {
   }
   const client=new MemberAccountMoveClient(api,{serverId:state.server.id,isCurrent:op.current,retireLateGrant:session=>this.retire(api,session)});
   try{
-   const revision=(await this.ports.store.read()).revision;if(!op.current())return;
+   const revision=(await this.readEntryStore()).revision;if(!op.current())return;
    const preview=await client.previewCode(code,op.signal);
    if(!op.current())return;
-   if((await this.ports.store.read()).revision!==revision)throw new CodedError('cancelled','The server selection changed.');
+   if((await this.readEntryStore()).revision!==revision)throw new CodedError('cancelled','The server selection changed.');
    if(!op.current())return;
    if(preview.signIn!==state.server.signIn)throw new CodedError('identity_mismatch','The server sign-in changed.');
    this.moveProof={code,revision,preview};
@@ -481,7 +483,7 @@ export class BrowserAccountEntry {
   try{
    // The rebuilt server keeps a code's expiry to itself and refuses an expired one.
    if(proof.preview.expiresAt!==undefined&&Date.parse(proof.preview.expiresAt)<=serverNow())throw new CodedError('move_code_invalid','The move code expired.');
-   if((await this.ports.store.read()).revision!==proof.revision)throw new CodedError('cancelled','The server selection changed.');
+   if((await this.readEntryStore()).revision!==proof.revision)throw new CodedError('cancelled','The server selection changed.');
    if(!op.current())return;
    const result=await client.redeemLocal(proof.code,username,password,op.signal);
    await this.accept(result,api,proof.revision,op,undefined,true);this.moveProof=undefined;
@@ -531,7 +533,7 @@ export class BrowserAccountEntry {
   const op=this.operation();this.publish({...state,busy:true,error:undefined});
   let grant:Extract<DirectSignIn,{kind:'signed-in'}>|undefined,privateAPI:HttpLocalApi|undefined,accepted=false;
   try{
-   const revision=(await this.ports.store.read()).revision;if(!op.current()||this.api!==source)return false;
+   const revision=(await this.readEntryStore()).revision;if(!op.current()||this.api!==source)return false;
    const result=await enterOwnerResetSession(source,code,op.signal);
    if(result.kind!=='signed-in')throw new CodedError('invalid_response','The reset file did not return an owner session.');
    grant=result;if(!op.current()||this.api!==source)return false;
@@ -600,7 +602,7 @@ export class BrowserAccountEntry {
   if(state.phase!=='password'||state.server?.signIn!=='local'||state.invitation||!api||state.busy||!passwordStrength(newPassword).acceptable)return;
   const op=this.operation();this.publish({...state,busy:true,error:undefined});
   try{
-   const revision=(await this.ports.store.read()).revision;if(!op.current())return;
+   const revision=(await this.readEntryStore()).revision;if(!op.current())return;
    // The code sets the new password and signs nobody in; then an ordinary sign-in with it, which asks for the
    // two-step code when the account still has two-step on (the code typed here answers it).
    await redeemMemberResetCode(api,proof.username,proof.code,newPassword,op.signal);
@@ -688,7 +690,7 @@ export class BrowserAccountEntry {
   }
   this.publish({...state,busy:true,error:undefined});
   try{
-   const revision=(await this.ports.store.read()).revision;if(!op.current())return;
+   const revision=(await this.readEntryStore()).revision;if(!op.current())return;
    const result=await porticoReturnedSignIn(api,record.serverId,record.challenge,returned.identity,op.signal);
    if(!op.current()){if(result.kind==='signed-in')await this.retire(api,result.session);return;}
    // Remembered under the Portico Account the note names, which the server has just accepted (for Portico sign-out).
@@ -708,7 +710,7 @@ export class BrowserAccountEntry {
   const state=this.state,api=this.api,challenge=this.challenge,revision=this.challengeRevision;if(state.phase!=='challenge'||!api||!challenge||revision===undefined)return;
   const op=this.operation(),hosted=this.hostedChallenge,guard={...op,current:()=>op.current()&&(!hosted||hosted.account.isCurrent())};this.publish({...state,busy:true,error:undefined});
   try{
-   if((await this.ports.store.read()).revision!==revision)throw new CodedError('cancelled','The server selection changed. Start this sign-in again.');if(!guard.current())return;
+   if((await this.readEntryStore()).revision!==revision)throw new CodedError('cancelled','The server selection changed. Start this sign-in again.');if(!guard.current())return;
    const result=await completeDirectSignInChallenge(api,challenge.token,code,op.signal);
    if(!guard.current()||hosted&&result.kind==='signed-in'&&result.snapshot.account.hostedAccountId!==hosted.account.accountId){
     if(result.kind==='signed-in')await this.retire(api,result.session);

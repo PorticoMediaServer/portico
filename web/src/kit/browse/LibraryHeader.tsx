@@ -22,7 +22,7 @@ export function LibraryHeader({name, counts, switcher, menu, ambient, children, 
 }
 export type StickyBrowseHeaderProps = Omit<LibraryHeaderProps, 'counts' | 'platform'> & Readonly<{onLibraries: () => void; sticky?: boolean; topInset?: number}>;
 export function StickyBrowseHeader({name, switcher, menu, ambient, children, onLibraries, sticky = true, topInset = 0, className}: StickyBrowseHeaderProps) {
-  return <header className={[styles.phoneHeader, className].filter(Boolean).join(' ')} data-sticky={sticky || undefined} style={{top: topInset}}>
+  return <header className={[styles.phoneHeader, className].filter(Boolean).join(' ')} data-sticky={sticky || undefined} data-owns-phone-header="true" style={{top: topInset}}>
     {ambient && <div className={styles.headerAmbient} aria-hidden="true">{ambient}</div>}
     <div className={styles.phoneHeaderRow}><Button variant="text" size="small" icon="i-left" onClick={onLibraries}>{t('next.browse.libraries')}</Button>
       <div className={styles.phoneSwitcher} aria-label={switcher ? name : undefined}>{switcher ?? <h1 className={styles.phoneTitle}>{name}</h1>}</div><div className={styles.phoneMenu}>{menu}</div></div>{children}

@@ -45,9 +45,9 @@ export function HomeHeroArtwork({slide, context, platform, artwork, appearance, 
   if (treatment === 'poster') {
     const ratio = slide.coverShape === 'square' ? 1 : 2 / 3;
     return <div className={styles.heroPoster}>
-      <span className={styles.heroPosterWash}><Artwork source={artwork.foreground(poster, heroPixels, ratio, {group: `${group}-poster`, order: context.index, priority: 'high'})} alt="" visible={context.visible} onReady={context.onReady} onError={context.onError}/></span>
+      <span className={styles.heroPosterWash}><Artwork source={artwork.foreground(poster, heroPixels, ratio, {group: `${group}-poster`, order: context.index, priority: 'high'})} alt="" visible={context.visible}/></span>
       <span className={styles.heroPosterShade}/>
-      <span className={styles.heroPosterArt} data-shape={slide.coverShape === 'square' ? 'square' : undefined}><Artwork source={artwork.foreground(poster, 740 * dpr, ratio, {group: `${group}-poster-art`, order: context.index, priority: 'high', large: true})} alt="" visible={context.visible}/></span>
+      <span className={styles.heroPosterArt} data-shape={slide.coverShape === 'square' ? 'square' : undefined}><Artwork source={artwork.foreground(poster, 740 * dpr, ratio, {group: `${group}-poster-art`, order: context.index, priority: 'high', large: true})} alt="" visible={context.visible} onReady={context.onReady} onError={context.onError}/></span>
     </div>;
   }
   if (treatment === 'panel') return <span className={styles.heroPanelBackdrop}><Artwork source={artwork.foreground(backdrop, heroPixels, 16 / 9, {group: `${group}-panel`, order: context.index})} alt="" visible={context.visible} onReady={context.onReady} onError={context.onError}/></span>;

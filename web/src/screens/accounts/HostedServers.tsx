@@ -8,7 +8,7 @@ import type {Account} from '@core/portico-account.ts';
 import {router} from '../../router';
 import {goTo} from '../../platform/hosted-navigation';
 import {createBrowserAccountEntry, type BrowserAccountEntry} from '../../platform/account-entry';
-import {browserAppSessions} from '../../platform/server-connections';
+import {browserAppSessions, readEntryAppSessions} from '../../platform/server-connections';
 import {browserAppSessionActions, signOutBrowserPorticoAccount} from '../../platform/app-sessions';
 import {ApiError} from '@core/index.ts';
 import {ServicesServerDirectory} from '../../kit/accounts/ServerDirectory';
@@ -127,7 +127,7 @@ function BoundServers({who, onEmpty}: {who: Account; onEmpty: () => void}) {
     setError(undefined);
     void (async () => {
       try {
-        const [initial, record] = await Promise.all([directory.read(controller.signal), browserAppSessions().read()]);
+        const [initial, record] = await Promise.all([directory.read(controller.signal), readEntryAppSessions()]);
         if (!current()) return;
         if (linked) {
           const item = initial.items.find(value => value.id === linked);
@@ -164,7 +164,7 @@ async function admitServer(server: DirectoryItem, accountId: string, access: Por
   const abort = () => dispose();
   signal.addEventListener('abort', abort, {once: true});
   try {
-    const record = await browserAppSessions().read(); signal.throwIfAborted();
+    const record = await readEntryAppSessions(); signal.throwIfAborted();
     const saved = record.servers.find(row => row.signIn === 'portico' && row.connection.pin.serverId === server.id && row.connection.pin.publicKey === server.publicKey && row.connection.hosted?.accountId === accountId);
     if (saved) {
       await browserAppSessionActions().switchServer(server.id, () => !signal.aborted && access.isCurrent(), record.revision); signal.throwIfAborted();
@@ -279,6 +279,6 @@ function Notice({notice}: {notice: ReturnType<typeof directoryNotice>}) {
 }
 /** The server no longer lists this account: this browser drops its sign-in there too. */
 async function forgetSaved(serverId: string) {
-  const record = await browserAppSessions().read();
+  const record = await readEntryAppSessions();
   for (const row of record.servers) if (row.connection.pin.serverId === serverId) await browserAppSessionActions().forgetServer(row.connection.session);
 }
