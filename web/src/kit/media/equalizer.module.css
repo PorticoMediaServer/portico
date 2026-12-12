@@ -107,5 +107,6 @@
 .equalizer[data-layout=tv] .band:focus-within .nudge { position:absolute; left:50%; width:30px; height:30px; margin-left:-15px; display:grid; place-items:center; color:var(--color-text); border-radius:50%; background:var(--color-raised-bright); box-shadow:0 0 0 2px rgb(7 16 24 / .55); pointer-events:none; }
 .equalizer[data-layout=tv] .up { transform:translateY(calc(-100% - 32px)); }
 .equalizer[data-layout=tv] .down { transform:translateY(32px); }
-@media (prefers-reduced-motion:reduce) { .equalizer * { transition:none!important; } }
+@media (prefers-reduced-motion:reduce) { .equalizer * { transition:none!important; } .equalizer[data-layout=tv] .band:focus-within { transform:none; } }
 :global([data-reduce-motion="true"]) .equalizer * { transition:none!important; }
+:global([data-reduce-motion="true"]) .equalizer[data-layout=tv] .band:focus-within { transform:none; }

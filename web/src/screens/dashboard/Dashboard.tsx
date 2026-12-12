@@ -103,7 +103,7 @@ function SessionList({sessions, bindings: b, phone: destination, empty, onRefres
   const focus = useListRemovalFocus(b);
   const presence = useLayoutPresence(sessions, sessionKey, motion.reduced, 180, 320, focus);
   const attach = useCallback((element: HTMLDivElement | null) => {focus.root.current = element;(presence.root as {current: HTMLDivElement | null}).current = element;}, [focus.root, presence.root]);
-  return <div className={phone ? styles.phoneSessionStack : styles.sessionStack} ref={attach} tabIndex={-1} aria-label={t('next.dashboard.now')}>
+  return <div className={phone ? styles.phoneSessionStack : styles.sessionStack} ref={attach} tabIndex={-1} role="region" aria-label={t('next.dashboard.now')}>
     {presence.present.map(session => {
       const key = session.id, leaving = presence.leaving.has(key);
       return <div key={key} className={styles.sessionSlot} data-layout-item={key} data-session-id={key} data-leaving={leaving || undefined} inert={leaving} aria-hidden={leaving || undefined}>

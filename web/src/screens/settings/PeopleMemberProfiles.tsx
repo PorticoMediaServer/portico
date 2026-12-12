@@ -135,8 +135,25 @@ function MemberProfileDialog({profile, client, api, accountId, systems, serverOw
         {pictureError && <p role="alert" className={styles.pictureError}>{t(pictureError === 'size' ? 'web.profile.pictureTooLarge' : 'profile.pictureRejected')}</p>}
         <TextField label={t(K.name)} value={draft.name} maxLength={120} disabled={busy} autoComplete="off" onChange={event => set({name: event.currentTarget.value})} />
         <fieldset className={styles.colors} disabled={busy}><legend>{t(K.color)}</legend><div role="radiogroup" aria-label={t(K.color)}>
-          {PROFILE_ART.map((color, index) => <button key={color} type="button" role="radio" aria-checked={draft.art === color}
-            aria-label={t(colorNames[index]!)} style={{'--profile-color': profileArtColors[color]} as CSSProperties} onClick={() => set({art: color})} />)}
+          {PROFILE_ART.map((color, index) => {
+            const selectedColor = PROFILE_ART.indexOf(draft.art);
+            return <button key={color} type="button" role="radio" aria-checked={draft.art === color}
+              tabIndex={(selectedColor >= 0 ? selectedColor === index : index === 0) ? 0 : -1}
+              aria-label={t(colorNames[index]!)} style={{'--profile-color': profileArtColors[color]} as CSSProperties}
+              onClick={() => set({art: color})}
+              onKeyDown={event => {
+                if (event.altKey || event.ctrlKey || event.metaKey) return;
+                let next = -1;
+                if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % PROFILE_ART.length;
+                else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index - 1 + PROFILE_ART.length) % PROFILE_ART.length;
+                else if (event.key === 'Home') next = 0;
+                else if (event.key === 'End') next = PROFILE_ART.length - 1;
+                if (next < 0) return;
+                event.preventDefault();
+                set({art: PROFILE_ART[next]!});
+                event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+              }} />;
+          })}
         </div></fieldset>
         <RichSelect label={t(K.rating)} value={draft.rating || 'none'} disabled={busy || !system}
           options={[{value: 'none', label: t(K.noLimit)}, ...(system?.values.map(value => ({value: value.code, label: value.label})) ?? [])]}

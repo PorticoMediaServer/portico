@@ -2,11 +2,17 @@ import {useLayoutEffect, useRef, useState, type RefObject} from 'react';
 import {easings} from '@design';
 import {dockWordsOwner} from './dock-words';
 
+function readDockReducedMotion() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  const media = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return media || document.documentElement?.dataset?.reduceMotion === 'true' || document.body?.dataset?.reduceMotion === 'true';
+}
+
 export function useDockReducedMotion(ref: RefObject<HTMLElement | null>) {
-  const [reduced, setReduced] = useState(false);
+  const [reduced, setReduced] = useState(readDockReducedMotion);
   useLayoutEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setReduced(media.matches || !!ref.current?.closest('[data-reduce-motion="true"]') || document.documentElement.dataset.reduceMotion === 'true' || document.body.dataset.reduceMotion === 'true');
+    const update = () => setReduced(media.matches || !!ref.current?.closest('[data-reduce-motion="true"]') || document.documentElement.dataset.reduceMotion === 'true' || document.body?.dataset?.reduceMotion === 'true');
     const observer = new MutationObserver(update); observer.observe(document.documentElement, {subtree: true, attributes: true, attributeFilter: ['data-reduce-motion']});
     media.addEventListener('change', update); update();
     return () => { observer.disconnect(); media.removeEventListener('change', update); };

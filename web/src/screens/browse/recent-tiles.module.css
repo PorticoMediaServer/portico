@@ -52,3 +52,5 @@
 .levels i:nth-child(2) { height: 11px; }
 .levels i:nth-child(3) { height: 8px; }
 @media (max-width:1023px) { .rows > * + * { margin-top:28px; } }
+@media (prefers-reduced-motion: reduce) { .tileSelection { transition: opacity var(--motion-reduced) linear; } }
+:global([data-reduce-motion="true"]) .tileSelection { transition: opacity var(--motion-reduced) linear; }

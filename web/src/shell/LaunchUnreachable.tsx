@@ -1,5 +1,6 @@
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent} from 'react';
 import {defaultI18n} from '@i18n';
+import {restoreFocus, trapFocusTab} from '../kit/overlays/focus-trap';
 import {StateLayout} from '../kit/states';
 import type {LaunchUnreachable} from './bootstrap';
 import {retryProgress, retrySeconds} from './connection-retry';
@@ -158,6 +159,19 @@ function OfflineBookReader({handle, onClose}: {handle: OfflineBookHandle; onClos
   }>>();
   const [failed, setFailed] = useState(false);
   const lastProgression = useRef(0);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const doc = dialogRef.current?.ownerDocument ?? (typeof document !== 'undefined' ? document : undefined);
+    const opener = doc?.activeElement instanceof HTMLElement ? doc.activeElement : null;
+    return () => { restoreFocus(opener, doc); };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!failed && ready) return;
+    const target = dialogRef.current?.querySelector<HTMLButtonElement>('button') ?? dialogRef.current;
+    target?.focus({preventScroll: true});
+  }, [failed, ready]);
 
   useEffect(() => {
     const life = new AbortController();
@@ -227,19 +241,24 @@ function OfflineBookReader({handle, onClose}: {handle: OfflineBookHandle; onClos
     onClose();
   };
 
+  const onFallbackKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Tab') { trapFocusTab(event, dialogRef.current); return; }
+    if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); handleClose(); }
+  };
+
   if (failed) {
-    return <div data-offline-book-reader role="dialog" aria-label={handle.title}>
+    return <div ref={dialogRef} tabIndex={-1} data-offline-book-reader role="dialog" aria-modal="true" aria-label={handle.title} onKeyDown={onFallbackKeyDown}>
       <p>{t('next.reader.unreadableSection')}</p>
       <button type="button" onClick={handleClose}>{t('action.close')}</button>
     </div>;
   }
   if (!ready) {
-    return <div data-offline-book-reader role="dialog" aria-label={handle.title} aria-busy="true">
+    return <div ref={dialogRef} tabIndex={-1} data-offline-book-reader role="dialog" aria-modal="true" aria-label={handle.title} aria-busy="true" onKeyDown={onFallbackKeyDown}>
       <button type="button" onClick={handleClose}>{t('action.close')}</button>
     </div>;
   }
   const {ReadReader, controller, source, authority, signal} = ready;
-  return <div data-offline-book-reader role="dialog" aria-label={handle.title}>
+  return <div ref={dialogRef} data-offline-book-reader role="dialog" aria-modal="true" aria-label={handle.title} onKeyDown={event => { if (event.key === 'Tab') trapFocusTab(event, dialogRef.current); }}>
     <ReadReader<import('@portico/client-core').ReadingPreferences>
       controller={controller}
       source={source}

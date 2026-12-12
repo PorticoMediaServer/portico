@@ -263,7 +263,7 @@ export function ServerDirectoryExplorer({open, onOpenChange, api, onChoose, onCh
 
 /** The same captured paths remain removable in the parent library form. */
 export function ChosenServerFolders({paths, onRemove, disabled = false}: Readonly<{paths: readonly string[]; onRemove: (path: string) => void; disabled?: boolean}>) {
- return <div className={styles.chosenFolders} aria-label={t('next.ownerLibraries.explorer.chosen')}>
+ return <div className={styles.chosenFolders} role="group" aria-label={t('next.ownerLibraries.explorer.chosen')}>
   <span>{t('next.ownerLibraries.explorer.chosen')}</span>{!paths.length ? <span>{t('next.ownerLibraries.explorer.noneChosen')}</span> : null}
   {paths.map(path => <Button key={path} size="small" variant="glass" icon="i-x" disabled={disabled} aria-label={`${t('next.ownerLibraries.explorer.removeChosen')} ${path}`} onClick={() => onRemove(path)}>{path}</Button>)}
  </div>;

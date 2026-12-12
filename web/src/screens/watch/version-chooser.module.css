@@ -19,5 +19,6 @@
 .list[data-layout='phone'] .row { position: relative; min-height: 64px; padding: 10px 16px; border-radius: 0; }
 .list[data-layout='phone'] .row + .row::before { content: ''; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: color-mix(in srgb, var(--color-line-strong) 45%, transparent); }
 .list[data-layout='phone'] .text small { letter-spacing: normal; }
-@media (prefers-reduced-motion: reduce) { .row, .play { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .row, .play { transition: none; } .play { transform: none; } }
 :global([data-reduce-motion='true']) .row, :global([data-reduce-motion='true']) .play { transition: none; }
+:global([data-reduce-motion='true']) .play { transform: none; }

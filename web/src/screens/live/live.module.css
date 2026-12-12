@@ -343,4 +343,16 @@
 .guideScreen[data-phone-landscape] .guideChannel { gap: 10px; }
 .guideScreen[data-phone-landscape] .guideChannelText b { font-size: var(--type-fixed-size-12point-5px); }
 .guideScreen[data-phone-landscape] .guideChannelText small { font-size: var(--type-fixed-size-11point-5px); }
+@media (prefers-reduced-motion: reduce) {
+  .onNow article, .onNow article > button, .guideChannelMore, .guideCell, .guideListRow, .guideListActions { transition: none; }
+  .onNow article:hover, .onNow article:focus-within { transform: none; }
+}
+:global([data-reduce-motion="true"]) .onNow article,
+:global([data-reduce-motion="true"]) .onNow article > button,
+:global([data-reduce-motion="true"]) .guideChannelMore,
+:global([data-reduce-motion="true"]) .guideCell,
+:global([data-reduce-motion="true"]) .guideListRow,
+:global([data-reduce-motion="true"]) .guideListActions { transition: none; }
+:global([data-reduce-motion="true"]) .onNow article:hover,
+:global([data-reduce-motion="true"]) .onNow article:focus-within { transform: none; }
 

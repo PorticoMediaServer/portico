@@ -3,8 +3,8 @@ import {KeyboardShortcuts} from '../kit/states';
 import {router} from '../router';
 import type {ShellPlaybackBinding} from './Playback';
 
-const IGNORED_TARGET = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="slider"],[role="menu"],[role="dialog"]';
-const BLOCKING_SURFACES = '[role="dialog"],[role="menu"],[aria-modal="true"],[data-watch-screen]';
+const IGNORED_TARGET = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="slider"],[role="menu"],[role="dialog"],[role="alertdialog"]';
+const BLOCKING_SURFACES = '[role="dialog"],[role="alertdialog"],[role="menu"],[aria-modal="true"],[data-watch-screen]';
 const SEARCH_INPUTS = '[data-route-content] input[type="search"],main input[type="search"]';
 
 function isVisibleElement(element: Element): boolean {

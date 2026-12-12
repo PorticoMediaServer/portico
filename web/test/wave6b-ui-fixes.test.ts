@@ -263,7 +263,9 @@ test('Task 4: StartingPlayer checks actual expanded player surfaces instead of n
   const h = createRenderer();
   const mod = await componentModule(new URL('../src/screens/watch/StartingPlayer.tsx', import.meta.url), {
     react: h.react, '@i18n': {defaultI18n},
-    '../../kit/artwork': {Artwork: 'Artwork'}, '../../kit/controls': {Button: 'Button'}, './starting-player.module.css': css,
+    '../../kit/artwork': {Artwork: 'Artwork'}, '../../kit/controls': {Button: 'Button'},
+    '../../kit/overlays/focus-trap': await import('../src/kit/overlays/focus-trap.ts'),
+    './starting-player.module.css': css,
   });
   const oldDoc = globalThis.document, oldHtml = globalThis.HTMLElement;
   class FakeEl { isConnected = true; focused = 0; focus() { this.focused++; } }

@@ -48,7 +48,7 @@ export function QueueRow({lead, artwork, title, subtitle, duration, progress, on
     <span className={styles.lead} aria-hidden="true">{lead === 'playing' ? <LevelMeter /> : lead === 'handle' ? <Icon name="i-grip" /> : lead === 'done' ? <Icon name="i-check" /> : lead}</span>
     {artwork && <span className={styles.art}><Artwork source={artwork} alt="" width="100%" height="100%" /></span>}
     <button type="button" className={styles.text} onClick={onPress}><b>{title}</b>{subtitle !== undefined && <small>{subtitle}{more && duration !== undefined ? <i>{duration}</i> : null}</small>}
-      {progress !== undefined && <span className={styles.progress}><i style={{width: `${progress * 100}%`}} /></span>}</button>
+      {progress !== undefined && <span className={styles.progress} aria-hidden="true"><i style={{width: `${progress * 100}%`}} /></span>}</button>
     {duration !== undefined && !more && <span className={styles.duration}>{duration}</span>}
     {actions && <span className={styles.actions}>{actions.map(action => <Button key={action.label} variant="icon" size="small" icon={action.icon} aria-label={action.label} title={action.label} disabled={action.disabled} onClick={action.onPress} />)}</span>}
     {more && <Button variant="icon" size="small" icon="i-more" aria-label={more.label} onClick={more.onPress} />}

@@ -227,6 +227,12 @@ export function handleGuideGridKeyDown(event: GuideKeyEvent, handlers: GuideKeyH
     if (index >= 0) cells[Math.max(0, Math.min(cells.length - 1, index + (event.key === 'ArrowLeft' ? -1 : 1)))]?.focus();
     return;
   }
+  if (event.key === 'Home' || event.key === 'End') {
+    event.preventDefault();
+    const cells = [...(cell.parentElement?.querySelectorAll<HTMLButtonElement>('button[data-kind]') ?? [])];
+    if (cells.length) (event.key === 'Home' ? cells[0] : cells.at(-1))?.focus();
+    return;
+  }
   if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
     event.preventDefault();
     findVerticalGuideCell(cell, event.key === 'ArrowUp' ? -1 : 1)?.focus();

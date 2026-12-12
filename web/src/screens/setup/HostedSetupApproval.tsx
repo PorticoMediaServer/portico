@@ -33,7 +33,7 @@ export type HostedSetupApprovalProps = Readonly<{
  * Security's; this draws the review, the connected page and the shared failure
  * shape without switch wording, extra people counts or source authority. */
 export function HostedSetupApproval({phase, serverName, address, accountName, requestedAt, approved = false, installed = true, slow = false, retryIn, busy = false, error, onApprove, onDeny, onReturn}: HostedSetupApprovalProps) {
-  const steps = <div className={styles.steps} aria-label={t('web.setup.stepsLabel')}>
+  const steps = <div className={styles.steps} role="list" aria-label={t('web.setup.stepsLabel')}>
     <Step state="done" number={<Icon name="i-check" size={18}/>} title={t('web.setup.stepServer')} body={serverName}/>
     <Step state={approved ? 'done' : 'current'} number={approved ? <Icon name="i-check" size={18}/> : 2} title={t('web.setup.stepAccount')}
       body={approved ? t('web.claim.approved') : t('web.claim.approvalStep')}/>
@@ -104,5 +104,5 @@ export function HostedSetupApproval({phase, serverName, address, accountName, re
 }
 
 function Step({state, number, title, body}: {state: 'done' | 'current' | 'next'; number: ReactNode; title: string; body?: string}) {
-  return <div className={styles.step} data-state={state}><span className={styles.stepNumber}>{number}</span><span>{title}{body && <small>{body}</small>}</span></div>;
+  return <div className={styles.step} role="listitem" aria-current={state === 'current' ? 'step' : undefined} data-state={state}><span className={styles.stepNumber}>{number}</span><span>{title}{body && <small>{body}</small>}</span></div>;
 }

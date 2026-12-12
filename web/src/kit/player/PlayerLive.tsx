@@ -10,6 +10,7 @@ import styles from './live.module.css';
 import {tunerHandover, tunerHandoverLines, tunerHandoverNow, tunerHandoverTick} from '@core/live-handover.ts';
 
 const t = defaultI18n.t;
+let miniGuideSeq = 0;
 const time = (ms: number) => new Intl.DateTimeFormat(defaultI18n.region.formatLocale, {hour: 'numeric', minute: '2-digit', timeZone: defaultI18n.region.timeZone ?? undefined}).format(ms);
 
 /** `small` under the glyph is a channel step's number; `skip` is the seconds drawn inside a back or forward arrow. The transport's side controls are `plain` glyphs (desktop-live "live-player"). */
@@ -45,6 +46,7 @@ export type PlayerLiveProps = Readonly<{
  * Presentation only: every fact is a genuine channel/guide/session fact supplied by the port,
  * and every action rechecks that port's exact channel fence before it runs. */
 export function PlayerLive({port, playing, onCollapse, onStop, onPlayPause, onSkip, onSeek, onMore, right, onMiniGuideOpenChange, onDragChange, initialMiniGuideOpen = false, canPlayPause = true, canSeek = true, reportError}: PlayerLiveProps) {
+  const [miniGuideId] = useState(() => `live-mini-guide-${++miniGuideSeq}`);
   const [miniGuide, setMiniGuide] = useState(initialMiniGuideOpen), [recordingBusy, setRecordingBusy] = useState(false), [scrub, setScrub] = useState<number>();
   // A-05: the mini guide stays mounted while it leaves.
   const guidePresence = useLeavingPresence(miniGuide ? true : null);
@@ -78,6 +80,18 @@ export function PlayerLive({port, playing, onCollapse, onStop, onPlayPause, onSk
     if (!value && guide.current?.contains(document.activeElement)) guideTrigger.current?.focus();
     setMiniGuide(value); onMiniGuideOpenChange?.(value);
   };
+  const closeGuideRef = useRef(() => {}); closeGuideRef.current = () => openGuide(false);
+  useEffect(() => {
+    if (!miniGuide || typeof document === 'undefined') return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (event.target instanceof Element && event.target.closest('[role="dialog"],[role="alertdialog"],[role="menu"]')) return;
+      event.preventDefault(); event.stopPropagation();
+      closeGuideRef.current();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [miniGuide]);
   useEffect(() => { if (!miniGuide) return; const rows = guide.current?.querySelectorAll<HTMLButtonElement>('[data-mini-row]'); if (rows?.length) (rows[Math.min(2, rows.length - 1)] ?? rows[0])?.focus(); }, [miniGuide]);
   const run = (work: () => void) => { if (port.isCurrent()) work(); };
   const act = (work: () => Promise<void>) => {
@@ -108,9 +122,13 @@ export function PlayerLive({port, playing, onCollapse, onStop, onPlayPause, onSk
     if (target !== undefined) {event.preventDefault();onSeek(liveSeekSeconds(window, target));}
   };
   const guideKeys = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key === 'Escape') {event.preventDefault();openGuide(false);return;}
-    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    if (event.defaultPrevented) return;
+    if (event.key === 'Escape') {event.preventDefault();event.stopPropagation();openGuide(false);return;}
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown' && event.key !== 'Home' && event.key !== 'End') return;
     const rows = [...(guide.current?.querySelectorAll<HTMLButtonElement>('[data-mini-row]') ?? [])];
+    if (!rows.length) return;
+    if (event.key === 'Home') {event.preventDefault();rows[0]?.focus();return;}
+    if (event.key === 'End') {event.preventDefault();rows.at(-1)?.focus();return;}
     const index = rows.indexOf(document.activeElement as HTMLButtonElement);
     if (index < 0) return;
     event.preventDefault();rows[Math.max(0, Math.min(rows.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))]?.focus();
@@ -138,17 +156,17 @@ export function PlayerLive({port, playing, onCollapse, onStop, onPlayPause, onSk
       </div>
       <div className={styles.tools}>
         {channel.recordAvailable && programme && recordLabel && <Button className={styles.record} variant="glass" size="small" icon="i-rec" disabled={recordingBusy} onClick={record}><span className={styles.recordText}>{recordLabel}</span></Button>}
-        <button type="button" className={styles.control} aria-label={t('player.more')} title={t('player.more')} onClick={event => onMore(event.currentTarget)}><Icon name="i-more" size={24}/></button>
+        <button type="button" className={styles.control} aria-label={t('player.more')} title={t('player.more')} aria-haspopup="menu" onClick={event => onMore(event.currentTarget)}><Icon name="i-more" size={24}/></button>
         <LiveControl icon="i-close" label={t('player.close')} onClick={onStop}/>
       </div>
     </header>
-    {guidePresence.shown && <PanelPresence leaving={guidePresence.leaving}><aside ref={guide} className={styles.miniGuide} aria-label={t('player.live.guide')} onKeyDown={guideKeys}>
+    {guidePresence.shown && <PanelPresence leaving={guidePresence.leaving}><aside id={miniGuideId} ref={guide} className={styles.miniGuide} aria-label={t('player.live.guide')} onKeyDown={guideKeys}>
       <div className={styles.miniHead}><b>{t('player.live.guide')}</b><span>{t('next.live.miniGuideHint')}</span></div>
       {port.miniGuide.map(item => {
         const current = item.channel.id === channel.id && item.channel.sourceId === channel.sourceId;
         const facts = current ? programme : item.programme, from = facts?.startMs ?? window.programmeStartMs, to = facts?.endMs ?? window.programmeEndMs;
         const span = from !== undefined && to !== undefined ? to - from : 0, progress = span > 0 ? Math.min(100, Math.max(0, (window.liveEdgeMs - from!) / span * 100)) : 0;
-        return <button type="button" className={styles.miniRow} data-mini-row data-current={current || undefined} key={`${item.channel.sourceId}:${item.channel.id}`}
+        return <button type="button" className={styles.miniRow} data-mini-row data-current={current || undefined} aria-current={current ? 'true' : undefined} key={`${item.channel.sourceId}:${item.channel.id}`}
           onClick={() => act(async () => {await port.tuneTo({sourceId: item.channel.sourceId, channelId: item.channel.id, generation: item.channel.generation, kind: item.channel.kind});openGuide(false);})}>
           {item.channel.mark && <ChannelMark className={styles.miniMark} mark={{sourceId: item.channel.sourceId, id: item.channel.id, ...item.channel.mark}} size={34}/>}
           <span className={styles.miniCopy}>
@@ -188,7 +206,7 @@ export function PlayerLive({port, playing, onCollapse, onStop, onPlayPause, onSk
         <span>{programme && t('guide.ends', {time: time(programme.endMs)})}</span>
       </div>
       <div className={styles.controls}>
-        <div className={styles.left}><Button ref={guideTrigger} className={styles.guideButton} variant="glass" size="small" icon="i-list" aria-expanded={miniGuide}
+        <div className={styles.left}><Button ref={guideTrigger} className={styles.guideButton} variant="glass" size="small" icon="i-list" aria-expanded={miniGuide} aria-controls={miniGuide ? miniGuideId : undefined}
           onClick={() => {run(() => openGuide(!miniGuide));}}>{t('player.live.guide')}</Button></div>
         <div className={styles.center}>
           <LiveControl icon="i-chdown" label={port.down ? t('next.live.channelDown', {channel: port.down.channel.name, number: port.down.channel.number}) : t('web.player.channelDown')}

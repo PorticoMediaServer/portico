@@ -58,5 +58,7 @@ button.control.control[data-open] { background: color-mix(in srgb, var(--color-t
 .prompt:active { transform: scale(.97); }
 .dismiss { width: var(--frame-player-prompt-dismiss); height: var(--frame-player-prompt-dismiss); border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; color: var(--color-text-secondary); background: color-mix(in srgb, var(--color-ink) 50%, transparent); backdrop-filter: blur(var(--glass-blur)); }
 @media (prefers-reduced-motion: reduce) { .prompt, .pill { transition: none; } .prompt:active { transform: none; } }
+:global([data-reduce-motion="true"]) .prompt, :global([data-reduce-motion="true"]) .pill { transition: none; }
+:global([data-reduce-motion="true"]) .prompt:active { transform: none; }
 /* A phone has no dismiss beside the prompt (phone-player 2). */
 @media (max-width: 599px), (max-height: 500px) { .dismiss { display: none; } }

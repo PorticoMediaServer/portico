@@ -91,7 +91,7 @@ function AppliedChipButton({chip, onRemove}: {chip: AppliedChip; onRemove: (id: 
 }
 export function AppliedFilterChips({items, onRemove, onClear, className}: AppliedFilterChipsProps) {
   if (!items.length) return null;
-  return <div className={[styles.applied, className].filter(Boolean).join(' ')} aria-label={t('next.browse.applied')}>
+  return <div className={[styles.applied, className].filter(Boolean).join(' ')} role="group" aria-label={t('next.browse.applied')}>
     {items.map(chip => <AppliedChipButton key={chip.id} chip={chip} onRemove={onRemove}/>)}
     {onClear && <Button variant="text" size="xs" onClick={onClear}>{t('next.browse.clearAll')}</Button>}
   </div>;

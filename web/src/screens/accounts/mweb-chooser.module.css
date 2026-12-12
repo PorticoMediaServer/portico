@@ -53,6 +53,7 @@
 .stateButton { width: 100%; height: 48px; margin-bottom: 10px; border-radius: 11px; font-size: calc(var(--type-button-size) + 1px); }
 .otherLink { margin: 2px auto 0; font-size: calc(var(--type-body-size) - .5px); color: var(--color-text-tertiary); }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; border-top-color: color-mix(in srgb, var(--color-text) 16%, transparent); } }
+:global([data-reduce-motion="true"]) .spinner { animation: none; border-top-color: color-mix(in srgb, var(--color-text) 16%, transparent); }
 
 /* connect.html frame 1: from 701 the same page at desktop scale. The wordmark at the shell's gutter, the title (the 64 lockup)
    and lede at the gutter, then a 640-wide list of 76 px rows, Refresh and the quiet links under it. */

@@ -1,6 +1,9 @@
 import {createContext, useCallback, useContext, useEffect, useId, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject} from 'react';
+import {motion, reducedMotion} from '@design';
+import {defaultI18n} from '@i18n';
 import {Icon} from '../Icon';
 import {BottomSheet} from '../overlays/BottomSheet';
+import {restoreFocus} from '../overlays/focus-trap';
 import {usePhone, usePresence, useSurfaceMotion} from '../overlays/shared';
 import {observedProgress} from './interaction';
 import {ReaderSheetClose} from './ReaderSheetClose';
@@ -19,14 +22,14 @@ export const ReaderPanelOpenContext = createContext(true);
 /** desktop-read 7/8, phone-read 6/7, tablet-read 7/7b. Copy and data stay with assembly. */
 export function ReaderPanel({label, tabs, selected, onSelect, onClose, children, footer, returnFocusRef}: ReaderPanelProps) {
   const compact = usePhone(), id = useId(), region = useRef<HTMLElement | null>(null);
-  const open = useContext(ReaderPanelOpenContext), present = usePresence(open, 120), motionRef = useSurfaceMotion(open, 'panel');
+  const open = useContext(ReaderPanelOpenContext), present = usePresence(open, Math.max(motion.quick, reducedMotion.durationMs)), motionRef = useSurfaceMotion(open, 'panel');
   const ref = useCallback((element: HTMLElement | null) => { region.current = element; motionRef(element); }, [motionRef]);
   useEffect(() => {
     if (compact || !open) return;
     const opener = returnFocusRef?.current ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     const current = region.current;
     current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus();
-    return () => { if (document.activeElement === document.body || current?.contains(document.activeElement)) opener?.focus({preventScroll: true}); };
+    return () => { if (document.activeElement === document.body || current?.contains(document.activeElement)) restoreFocus(opener, current?.ownerDocument); };
   }, [compact, open, returnFocusRef]);
   const content = <>
     <div className={styles.tabs} role="tablist" aria-label={label} onKeyDown={event => {
@@ -79,7 +82,7 @@ export type ReaderAnnotationEntry = Readonly<{
 }>;
 /** A row's ⋯: its own actions (edit the note, remove), shown on hover or focus, always on touch. */
 function RowMore({onMore, label}: Readonly<{onMore?: (anchor: HTMLButtonElement) => void; label?: string}>) {
-  return onMore ? <button type="button" className={styles.more} aria-label={label} onClick={event => onMore(event.currentTarget)}><Icon name="i-more" size={20} /></button> : null;
+  return onMore ? <button type="button" className={styles.more} aria-label={label ?? defaultI18n.t('next.controls.more')} onClick={event => onMore(event.currentTarget)}><Icon name="i-more" size={20} /></button> : null;
 }
 const moreKeys = (onMore: ((anchor: HTMLButtonElement) => void) | undefined) => ({
   onContextMenu: (event: MouseEvent<HTMLButtonElement>) => { if (!onMore) return; event.preventDefault(); onMore(event.currentTarget); },

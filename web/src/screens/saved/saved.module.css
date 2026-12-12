@@ -132,8 +132,8 @@
 .historyItem[data-leaving='true'] .historyRow { background: none; }
 .historyLive { animation: historyIn 180ms linear both; }
 @keyframes historyIn { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .historyLive { animation-duration: 160ms; } }
-[data-reduced-motion='true'] .historyLive { animation-duration: 160ms; }
+@media (prefers-reduced-motion: reduce) { .historyLive { animation-duration: var(--motion-reduced); } }
+[data-reduced-motion='true'] .historyLive, :global([data-reduce-motion="true"]) .historyLive { animation-duration: var(--motion-reduced); }
 .historyArt { position: relative; width: 160px; height: 90px; border-radius: 8px; overflow: hidden; padding: 0; }
 .historyArt > * { width: 100%; height: 100%; }
 .historyArt[data-shape='square'] { background: var(--color-raised); }

@@ -181,8 +181,9 @@
 .trackChoices[data-layout=tv] .trackRow:focus-visible { outline:none; background:rgb(237 245 250 / .16); color:var(--color-text); }
 .trackChoices[data-layout=tv] .trackRow:focus-visible small { color:var(--color-text-secondary); }
 .trackChoices[data-layout=tv] .unavailable { font-size:19px; }
-@media (prefers-reduced-motion:reduce) { .signal,.signalDialog,.listeningNotice { transition:none!important; animation:none!important; } }
-[data-reduce-motion="true"] :is(.signal,.signalDialog,.listeningNotice) { transition:none!important; animation:none!important; }
+@media (prefers-reduced-motion:reduce) { .signal,.signalDialog,.listeningNotice { transition:none!important; animation:none!important; } .signal[data-layout=tv]:focus-visible { transform:none; } }
+:global([data-reduce-motion="true"]) :is(.signal,.signalDialog,.listeningNotice) { transition:none!important; animation:none!important; }
+:global([data-reduce-motion="true"]) .signal[data-layout=tv]:focus-visible { transform:none; }
 @media (prefers-reduced-transparency:reduce) { .playbackInfo { background:var(--color-raised-high); backdrop-filter:none; } .lossNotice,.listeningNotice.listeningNotice[data-layout] { background:var(--color-raised-high); backdrop-filter:none; } }
 @media (prefers-reduced-motion:reduce) { .lossCountdown { animation:none; width:100%; } }
 /* The app's own reduced-motion preference can sit on the root or a stage ancestor (Root). */

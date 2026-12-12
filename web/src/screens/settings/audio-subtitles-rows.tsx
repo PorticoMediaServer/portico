@@ -1,4 +1,4 @@
-import {useState, type CSSProperties} from 'react';
+import {useRef, useState, type CSSProperties} from 'react';
 import {defaultI18n} from '@i18n';
 import type {SettingsRow, SettingsValue} from '@core/presentation/settings-spec.ts';
 import {Button, TextField} from '../../kit/controls';
@@ -31,6 +31,7 @@ export function AudioSubtitleLanguageList({row, state, locale, appLocale, onChan
 }) {
   const kind = preferredLanguageKind(row.id);
   const [open, setOpen] = useState(false), [query, setQuery] = useState('');
+  const listRef = useRef<HTMLDivElement>(null);
   if (!kind) return null;
   const codes = languageCodes(state.value);
   const items = codes.map(code => ({id: code, label: preferredLanguageEntryName(code, kind, locale, appLocale)}));
@@ -44,13 +45,27 @@ export function AudioSubtitleLanguageList({row, state, locale, appLocale, onChan
       add={codes.length < maxPreferredLanguages ? <Button className={styles.addLanguage} variant="glass" size="small" icon="i-plus" iconSize={18} onClick={() => setOpen(true)}>{t(addLabelKey(kind))}</Button> : undefined} />
     <Dialog footerDismisses open={open} onOpenChange={value => {setOpen(value); if (!value) setQuery('');}} title={t(addLabelKey(kind))}
       footer={<Button variant="glass" size="small" onClick={() => setOpen(false)}>{t('next.settings.cancel')}</Button>}>
-      <TextField variant="search" autoFocus aria-label={t('next.settings.audioSubtitles.search')} placeholder={t('next.settings.audioSubtitles.search')} value={query} onChange={event => setQuery(event.currentTarget.value)} />
-      <div role="listbox" aria-label={t(addLabelKey(kind))} className={styles.pickerList}>
+      <TextField variant="search" autoFocus aria-label={t('next.settings.audioSubtitles.search')} placeholder={t('next.settings.audioSubtitles.search')} value={query} onChange={event => setQuery(event.currentTarget.value)}
+        onKeyDown={event => {
+          if (event.key === 'ArrowDown' && !event.altKey && !event.ctrlKey && !event.metaKey && hits.length > 0) {
+            event.preventDefault();
+            listRef.current?.querySelector<HTMLButtonElement>('[role="option"]')?.focus();
+          }
+        }} />
+      {hits.length > 0 ? <div ref={listRef} role="listbox" aria-label={t(addLabelKey(kind))} className={styles.pickerList} onKeyDown={event => {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+        const options = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+        if (!options.length) return;
+        const at = options.indexOf(document.activeElement as HTMLButtonElement);
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1
+          : at < 0 ? 0 : Math.max(0, Math.min(options.length - 1, at + (event.key === 'ArrowDown' ? 1 : -1)));
+        event.preventDefault(); options[next]?.focus();
+      }}>
         {hits.map(choice => <button key={choice.code} type="button" role="option" aria-selected={false} className={styles.pickerRow} onClick={() => pick(choice.code)}>
           <span>{choice.label}</span>{choice.code.startsWith('@') ? null : <small className={styles.pickerCode}>{choice.code}</small>}
         </button>)}
-        {!hits.length && <p className={styles.pickerEmpty}>{t(choices.length ? 'next.settings.audioSubtitles.noMatch' : 'next.settings.audioSubtitles.allAdded')}</p>}
-      </div>
+      </div> : <div className={styles.pickerList}><p className={styles.pickerEmpty} role="status">{t(choices.length ? 'next.settings.audioSubtitles.noMatch' : 'next.settings.audioSubtitles.allAdded')}</p></div>}
     </Dialog>
   </>;
 }

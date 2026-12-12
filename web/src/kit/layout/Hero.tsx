@@ -119,6 +119,7 @@ export function Hero<T extends HeroCandidate>({candidates, renderArtwork, logoSo
         id={`${id}-tab-${candidateIndex}`} className={phone ? styles.dot : styles.thumbnail} role="tab" tabIndex={candidateIndex === index ? 0 : -1}
         aria-label={candidate.title} title={!phone ? candidate.title : undefined} aria-controls={`${id}-panel`} aria-selected={candidateIndex === index} data-active={candidateIndex === index} data-compact-hit-target={phone || undefined}
         onClick={() => choose(candidateIndex)} onKeyDown={event => {
+          if (event.altKey || event.ctrlKey || event.metaKey) return;
           let next = candidateIndex;
           if (event.key === 'ArrowRight') next = (candidateIndex + 1) % candidates.length;
           else if (event.key === 'ArrowLeft') next = (candidateIndex - 1 + candidates.length) % candidates.length;

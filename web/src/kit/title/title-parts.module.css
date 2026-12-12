@@ -38,7 +38,7 @@
   .credits { margin-top: 28px; }
   .caret { left: 80px; }
 }
-@media(prefers-reduced-motion:reduce) { .searchHero [data-foreground-art] { transition: none; transform: none; } .searchTitleLink { transition: none; } }
+@media(prefers-reduced-motion:reduce) { .searchHero [data-foreground-art], .searchHero:hover [data-foreground-art] { transition: none; transform: none; } .searchTitleLink { transition: none; } }
 
-:global([data-reduce-motion="true"]) .searchHero [data-foreground-art] { transition: none; transform: none; }
+:global([data-reduce-motion="true"]) .searchHero [data-foreground-art], :global([data-reduce-motion="true"]) .searchHero:hover [data-foreground-art] { transition: none; transform: none; }
 :global([data-reduce-motion="true"]) .searchTitleLink { transition: none; }

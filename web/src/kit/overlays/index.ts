@@ -8,5 +8,5 @@ export type {OverlayDismissReason, OverlayChange, OverlaySurfaceProps, OverlayCo
 
 export {Tooltip, type TooltipProps} from './Tooltip';
 export {FileInfo, type FileInfoProps, type FileInfoAction, type FileInfoContinuation, type FileInfoMore} from './FileInfo';
-export {usePresence, useRetained, useFrameForm} from './shared';
+export {usePresence, useRetained, useFrameForm, trapFocusTab, restoreFocus} from './shared';
 export {PanelPresence, useLeavingPresence} from './PanelPresence';

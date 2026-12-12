@@ -1,6 +1,6 @@
 const controls = 'button,a[href],input,select,textarea,[tabindex]:not([tabindex="-1"])';
 const surfaces = '[data-watch-screen]:not([hidden]):not([inert]),[data-watch-music]:not([inert]),[data-watch-audiobook]';
-const overlays = '[role="dialog"],[role="menu"],[aria-modal="true"]';
+const overlays = '[role="dialog"],[role="alertdialog"],[role="menu"],[aria-modal="true"]';
 
 function available(element: HTMLElement | null): element is HTMLElement {
   return !!element?.isConnected && !element.closest('[inert],[hidden],[aria-hidden="true"]')

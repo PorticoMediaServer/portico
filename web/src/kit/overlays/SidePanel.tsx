@@ -3,7 +3,7 @@ import {useCallback, useId, useLayoutEffect, useRef} from 'react';
 import {createPortal} from 'react-dom';
 import {defaultI18n} from '@i18n';
 import {Button} from '../controls/Button';
-import {classes, focusElement, focusable, isPermittedOutsideOverlay, useOverlayKeys, usePresence, useSurfaceMotion} from './shared';
+import {classes, focusElement, focusable, isPermittedOutsideOverlay, restoreFocus, useOverlayKeys, usePresence, useSurfaceMotion} from './shared';
 import type {OverlayStyle, OverlaySurfaceProps} from './types';
 import styles from './overlays.module.css';
 
@@ -30,7 +30,7 @@ export function SidePanel({open, onOpenChange, title, children, description, foo
     document.addEventListener('pointerdown', pointer);
     return () => {
       document.removeEventListener('pointerdown', pointer);
-      if (!outside.current && (document.activeElement === document.body || surface?.contains(document.activeElement))) focusElement(returnTarget);
+      if (!outside.current && (document.activeElement === document.body || surface?.contains(document.activeElement))) restoreFocus(returnTarget, surface?.ownerDocument);
     };
   }, [open]);
   if (!present || !portalTarget) return null;

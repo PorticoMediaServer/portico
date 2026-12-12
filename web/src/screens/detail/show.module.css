@@ -74,4 +74,6 @@
 /* The drawn season menu: header with the real total and jump box, two-line season rows. */
 
 .seasonDescription { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }
+@media (prefers-reduced-motion: reduce) { .personLink { transition: none; } }
+:global([data-reduce-motion="true"]) .personLink { transition: none; }
 
