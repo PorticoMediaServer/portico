@@ -14,7 +14,7 @@ export type RouteSnapshot = Readonly<{phase:'idle'|'probing'|'ready'|'offline'|'
 /** The server's network policy last read from it (`/v1/networking/connection`), so the next launch
  * ranks and filters candidates before any request. */
 export type RememberedNetworkPolicy = Readonly<ServerNetworkPolicy & {observedAt:string}>;
-export type RouteMemory = Readonly<{current?:VerifiedRoutes;previous?:VerifiedRoutes;paired:readonly string[];relayOrigins?:readonly string[];lastGood?:string;policy?:RememberedNetworkPolicy}>;
+export type RouteMemory = Readonly<{current?:VerifiedRoutes;previous?:VerifiedRoutes;paired:readonly string[];pairedSource?:'typed'|'listed';relayOrigins?:readonly string[];lastGood?:string;policy?:RememberedNetworkPolicy}>;
 const probeFailureCodes = ['invalid_address','invalid_identity','invalid_response','identity_mismatch','invalid_signature','invalid_routes','route_stale','insecure_context','authentication_required','access_denied','rate_limited','route_unavailable','insecure_route_unconfirmed','certificate_unverified','certificate_untrusted','secure_connection_required','cancelled'] as const;
 const probeFailureNames = ['RouteError','Error','TypeError','SyntaxError','ReferenceError','RangeError','AbortError'] as const;
 /** Diagnostic categories only: never the error, message, stack, address or proof. */
@@ -152,6 +152,7 @@ export class RouteConnection {
  private promotionNotBefore=0;
  private currentNetwork='launch';
  private activeSource:CandidateSource='typed';
+ private typedOrigins=new Set<string>();
  private verifying?:{controller:AbortController;promise:Promise<string>};
  private silentRoutes=new Map<string,{retryAt:number;attempts:number}>();
  private recent=new Set<string>();
@@ -162,9 +163,13 @@ export class RouteConnection {
   this.options=options;this.pin=options.pin;this.logicalOrigin=routeOrigin(options.logicalOrigin);
   this.memory=options.memory??{paired:[]};for(const doc of [this.memory.current,this.memory.previous])if(doc&&!sameServerPin(doc.document,this.pin))throw new RouteError('identity_mismatch','Remembered routes belong to a different server.');
   if(this.memory.paired.length>8)throw new RouteError('invalid_routes','Too many remembered addresses.');this.memory={...this.memory,paired:this.memory.paired.map(routeOrigin)};
+  const pairedSource=this.memory.pairedSource??'typed';
+  if(pairedSource==='typed')for(const origin of this.memory.paired)this.typedOrigins.add(origin);
+  this.activeSource=pairedSource;
   for(const raw of this.memory.relayOrigins??[]){try{this.relayOrigins.add(routeOrigin(raw));}catch{}}
   this.state=Object.freeze({phase:'idle',origin:null,revision:0,network:'launch',message:serviceText('connection.route.verifying'),discovery:options.discover?'unknown':'unsupported'});
  }
+ private pairedSourceFor(origin:string):CandidateSource{return this.typedOrigins.has(origin)?'typed':'listed';}
  getSnapshot=():RouteSnapshot=>this.state;
  getMemory=():RouteMemory=>this.memory;
  subscribe=(listener:()=>void):(()=>void)=>{this.listeners.add(listener);return()=>{this.listeners.delete(listener);};};
@@ -175,12 +180,21 @@ export class RouteConnection {
  flush():Promise<void>{return this.persistTail;}
  setPersistence(persist:(memory:RouteMemory)=>Promise<void>){this.options.persist=persist;}
  setFreshSource(fresh:(signal:AbortSignal)=>Promise<FreshRoutes>){this.options.fresh=fresh;}
- rememberPaired(origin:string){const value=routeOrigin(origin);this.memory={...this.memory,paired:[value,...this.memory.paired.filter(v=>v!==value)].slice(0,8)};this.save();}
- rememberPairedList(origins:readonly string[]){
+ rememberPaired(origin:string,source:'typed'|'listed'='typed'){
+  const value=routeOrigin(origin);
+  const paired=[value,...this.memory.paired.filter(v=>v!==value)].slice(0,8);
+  if(source==='typed')this.typedOrigins.add(value);else this.typedOrigins.delete(value);
+  for(const kept of [...this.typedOrigins])if(!paired.includes(kept))this.typedOrigins.delete(kept);
+  const pairedSource:'typed'|'listed'=paired.every(v=>this.typedOrigins.has(v))?'typed':'listed';
+  this.memory={...this.memory,paired,pairedSource};
+  this.save();
+ }
+ rememberPairedList(origins:readonly string[],source:'listed'|'typed'='listed'){
   const next:string[]=[];
   for(const raw of origins){if(next.length>=8)break;try{const value=routeOrigin(raw);if(!next.includes(value))next.push(value);}catch{}}
   if(!next.length)return;
-  this.memory={...this.memory,paired:next,lastGood:this.memory.lastGood&&next.includes(this.memory.lastGood)?this.memory.lastGood:undefined};
+  this.typedOrigins=source==='typed'?new Set(next):new Set();
+  this.memory={...this.memory,paired:next,pairedSource:source,lastGood:this.memory.lastGood&&next.includes(this.memory.lastGood)?this.memory.lastGood:undefined};
   this.save();
  }
  install(document:VerifiedRoutes){
@@ -304,7 +318,7 @@ export class RouteConnection {
   if(currentEntry.secure&&currentEntry.local&&!currentEntry.relay)return Promise.resolve(undefined);
   const better=(e:RaceEntry)=>!e.relay&&(currentEntry.relay?(e.secure||e.local):e.secure&&(!currentEntry.secure||e.local));
   const known=[...(this.memory.current?.document.candidates??[]),...(this.memory.previous?.document.candidates??[])];
-  const paired=this.memory.paired.map(baseUrl=>this.entry({baseUrl,class:'lan',insecure:baseUrl.startsWith('http:'),quality:'probe_required',generation:'1'},'typed'));
+  const paired=this.memory.paired.map(baseUrl=>this.entry({baseUrl,class:'lan',insecure:baseUrl.startsWith('http:'),quality:'probe_required',generation:'1'},this.pairedSourceFor(baseUrl)));
   return new Promise(resolve=>{
    let done=false,pending=0,pendingSecure=0,probed=0,discoverDone=!this.options.discover;
    let heldInsecure:{origin:string;source:CandidateSource;confirmedLocal:boolean;remote?:boolean}|undefined;
@@ -435,6 +449,7 @@ export class RouteConnection {
   const cleanupPromo=()=>{if(promoTimer)clearTimeout(promoTimer);promoController?.abort();if(promoController&&this.promotion===promoController)this.promotion=undefined;};
   const livenessPromise=(async()=>{
    try{
+    if(!this.allowed(currentEntry))return false;
     const proof=await (this.options.probe??probeRoute)(origin,this.pin,{fetcher:this.options.fetcher,crypto:this.options.crypto??webRouteCrypto,signal:livenessController.signal});
     if(livenessController.signal.aborted||this.disposed||generation!==this.serial)return false;
     const {remote,secureRequired}=this.applyProofHints(this.proofHints(origin,proof));
@@ -504,13 +519,13 @@ export class RouteConnection {
  }
  private race(signal:AbortSignal):Promise<{origin:string;source:CandidateSource;confirmedLocal:boolean;remote?:boolean}>{
   const now=Date.now(),queue:RaceEntry[]=[],seen=new Set<string>(),controllers=new Set<AbortController>(),confirmedLocals=new Set<string>(),knownRemotes=new Map<string,boolean>();let active=0,activeLocal=0,lastStart=0,finished=false,freshStarted=false,freshDone=!this.options.fresh||Date.now()<this.freshNotBefore,discoveryDone=!this.options.discover,mismatch=false,certificateFailures=0,otherFailures=0,insecureRefused=0,secureRequired=false;
-  let freshAllowed:Set<string>|undefined,held:RaceEntry|undefined,relayHeld:RaceEntry|undefined;const independent=new Set(this.memory.paired),inflight=new Map<AbortController,RaceEntry>();
+  let freshAllowed:Set<string>|undefined,held:RaceEntry|undefined,relayHeld:RaceEntry|undefined;const independent=new Set(this.memory.paired.filter(o=>this.pairedSourceFor(o)==='typed')),nearby=new Set<string>(),inflight=new Map<AbortController,RaceEntry>();
   let derivedAllowed=new Set<string>();
-  const eligible=(baseUrl:string)=>!freshAllowed||freshAllowed.has(baseUrl)||independent.has(baseUrl)||derivedAllowed.has(baseUrl);
+  const eligible=(baseUrl:string)=>!freshAllowed||freshAllowed.has(baseUrl)||independent.has(baseUrl)||nearby.has(baseUrl)||derivedAllowed.has(baseUrl);
   const current=this.memory.current,eligiblePrevious=this.memory.previous?.document.candidates.filter(c=>!current||current.document.candidates.some(n=>n.baseUrl===c.baseUrl))??[];
   const listed=[...(current?.document.candidates??[]),...eligiblePrevious].map(c=>this.entry(c,'listed'));
   const derivedNow=this.derived([current,this.memory.previous],this.memory.paired);derivedAllowed=new Set(derivedNow.map(c=>c.baseUrl));
-  const initial=[...listed,...this.memory.paired.map(baseUrl=>this.entry({baseUrl,class:'lan',insecure:baseUrl.startsWith('http:'),quality:'probe_required',generation:'1'},'typed')),...derivedNow.map(c=>this.entry(c,'derived'))];
+  const initial=[...listed,...this.memory.paired.map(baseUrl=>this.entry({baseUrl,class:'lan',insecure:baseUrl.startsWith('http:'),quality:'probe_required',generation:'1'},this.pairedSourceFor(baseUrl))),...derivedNow.map(c=>this.entry(c,'derived'))];
   const localAtStart=initial.some(e=>e.local&&this.allowed(e));
   return new Promise<{origin:string;source:CandidateSource;confirmedLocal:boolean;remote?:boolean}>((resolve,reject)=>{
    const failure=()=>!mismatch&&!secureRequired&&insecureRefused>0?new RouteError(INSECURE_ROUTE_UNCONFIRMED,'The server answered only on a plain-HTTP route this device could not confirm as on the home network.'):new RouteError(mismatch?'identity_mismatch':secureRequired&&otherFailures===0?SECURE_CONNECTION_REQUIRED:certificateFailures>0&&otherFailures===0&&active===0&&queue.length===0?'certificate_unverified':'route_unavailable',secureRequired&&!mismatch&&otherFailures===0?'This server requires a secure connection.':failureMessage);
@@ -534,7 +549,7 @@ export class RouteConnection {
    const securePending=()=>queue.some(e=>e.secure&&!e.relay)||[...inflight.values()].some(e=>e.secure&&!e.relay);
    // "Secure connections: Required": no plain HTTP for this server, from now on.
    const requireSecure=()=>{secureRequired=true;this.learnPolicy({secureConnections:'required'});held=undefined;if(relayHeld&&!relayHeld.secure)relayHeld=undefined;for(let i=queue.length-1;i>=0;i--)if(!queue[i]!.secure)queue.splice(i,1);for(const [probe,e] of inflight)if(!e.secure)probe.abort();};
-   const fresh=()=>{if(finished||freshStarted||!this.options.fresh||Date.now()<this.freshNotBefore)return;freshStarted=true;this.freshNotBefore=Date.now()+300000;const c=new AbortController();controllers.add(c);void this.options.fresh(c.signal).then(result=>{if(finished||signal.aborted)return;if(Array.isArray(result)){const refreshed:string[]=[],refreshedEntries:RouteCandidate[]=[];for(const raw of result){if(refreshed.length>=8)break;const rawUrl=typeof raw==='string'?raw:raw.url;const isRelay=typeof raw!=='string'&&raw.kind==='relay';const maxBitrateBps=typeof raw!=='string'?raw.maxBitrateBps:undefined;try{const origin=routeOrigin(rawUrl);if(isRelay)this.relayOrigins.add(origin);if(!refreshed.includes(origin)){refreshed.push(origin);refreshedEntries.push({baseUrl:origin,class:isRelay?'relay':'lan',insecure:origin.startsWith('http:'),quality:'probe_required',generation:'1',...(isRelay?{kind:'relay' as const}:{}),...(maxBitrateBps!==undefined?{maxBitrateBps}:{})});}}catch{}}if(refreshed.length){this.rememberPairedList(refreshed);const refreshedSet=new Set(refreshed);for(const origin of refreshed)independent.add(origin);const derived=this.derived([this.memory.current,this.memory.previous],refreshed);for(const d of derived)derivedAllowed.add(d.baseUrl);const keep=(e:RaceEntry)=>e.source==='nearby'||refreshedSet.has(e.candidate.baseUrl)||derivedAllowed.has(e.candidate.baseUrl);for(let i=queue.length-1;i>=0;i--)if(!keep(queue[i]!))queue.splice(i,1);for(const [probe,e] of inflight)if(!keep(e))probe.abort();const added=add([...refreshedEntries.map(v=>this.entry(v,'listed')),...derived.map(v=>this.entry(v,'derived'))]);if(added>0||active>0||queue.length>0)ensureProbeWindow(FRESH_PROBE_WINDOW_MS);}return;}const doc=result as VerifiedRoutes;this.install(doc);freshAllowed=new Set(doc.document.candidates.map(v=>v.baseUrl));const derived=this.derived([doc],this.memory.paired);derivedAllowed=new Set(derived.map(v=>v.baseUrl));if(held&&!eligible(held.candidate.baseUrl))held=undefined;if(relayHeld&&!eligible(relayHeld.candidate.baseUrl))relayHeld=undefined;for(let i=queue.length-1;i>=0;i--)if(!eligible(queue[i]!.candidate.baseUrl))queue.splice(i,1);for(const [probe,e] of inflight)if(!eligible(e.candidate.baseUrl))probe.abort();const added=add([...doc.document.candidates.map(v=>this.entry(v,'listed')),...derived.map(v=>this.entry(v,'derived'))]);if(added>0||active>0||queue.length>0)ensureProbeWindow(FRESH_PROBE_WINDOW_MS);}).catch(error=>{if(finished||signal.aborted)return;const retry=(error as {retryAfterSeconds?:unknown})?.retryAfterSeconds;if(typeof retry==='number'&&Number.isFinite(retry)&&retry>0)this.freshNotBefore=Math.max(this.freshNotBefore,Date.now()+Math.min(86400,retry)*1000);}).finally(()=>{controllers.delete(c);freshDone=true;pump();});};
+   const fresh=()=>{if(finished||freshStarted||!this.options.fresh||Date.now()<this.freshNotBefore)return;freshStarted=true;this.freshNotBefore=Date.now()+300000;const c=new AbortController();controllers.add(c);void this.options.fresh(c.signal).then(result=>{if(finished||signal.aborted)return;if(Array.isArray(result)){const refreshed:string[]=[],refreshedEntries:RouteCandidate[]=[];for(const raw of result){if(refreshed.length>=8)break;const rawUrl=typeof raw==='string'?raw:raw.url;const isRelay=typeof raw!=='string'&&raw.kind==='relay';const maxBitrateBps=typeof raw!=='string'?raw.maxBitrateBps:undefined;try{const origin=routeOrigin(rawUrl);if(isRelay)this.relayOrigins.add(origin);if(!refreshed.includes(origin)){refreshed.push(origin);refreshedEntries.push({baseUrl:origin,class:isRelay?'relay':'lan',insecure:origin.startsWith('http:'),quality:'probe_required',generation:'1',...(isRelay?{kind:'relay' as const}:{}),...(maxBitrateBps!==undefined?{maxBitrateBps}:{})});}}catch{}}if(refreshed.length){this.rememberPairedList(refreshed,'listed');const refreshedSet=new Set(refreshed);freshAllowed=refreshedSet;independent.clear();const derived=this.derived([this.memory.current,this.memory.previous],refreshed);derivedAllowed=new Set(derived.map(d=>d.baseUrl));const keep=(e:RaceEntry)=>{if(e.source==='nearby')return true;if(refreshedSet.has(e.candidate.baseUrl)){const policy=this.connectionPolicy();if(!candidateAllowed(e.candidate.baseUrl,'listed',policy,this.serverPolicy()))return false;if(e.source==='typed'&&insecureNeedsLocalConfirmation(e.candidate.baseUrl,'listed',policy)&&!confirmedLocals.has(e.candidate.baseUrl))return false;return true;}return derivedAllowed.has(e.candidate.baseUrl)&&this.allowed(e);};const dropHeld=(entry:RaceEntry|undefined)=>{if(!entry||keep(entry))return entry;if(entry.source==='typed'&&refreshedSet.has(entry.candidate.baseUrl))seen.delete(entry.candidate.baseUrl);return undefined;};held=dropHeld(held);relayHeld=dropHeld(relayHeld);for(let i=queue.length-1;i>=0;i--){const entry=queue[i]!;if(!keep(entry)){if(entry.source==='typed'&&refreshedSet.has(entry.candidate.baseUrl))seen.delete(entry.candidate.baseUrl);queue.splice(i,1);}}for(const [probe,e] of inflight)if(!keep(e)){if(e.source==='typed'&&refreshedSet.has(e.candidate.baseUrl))seen.delete(e.candidate.baseUrl);probe.abort();}const added=add([...refreshedEntries.map(v=>this.entry(v,'listed')),...derived.map(v=>this.entry(v,'derived'))]);if(added>0||active>0||queue.length>0)ensureProbeWindow(FRESH_PROBE_WINDOW_MS);}return;}const doc=result as VerifiedRoutes;this.install(doc);freshAllowed=new Set(doc.document.candidates.map(v=>v.baseUrl));const derived=this.derived([doc],this.memory.paired);derivedAllowed=new Set(derived.map(v=>v.baseUrl));if(held&&!eligible(held.candidate.baseUrl))held=undefined;if(relayHeld&&!eligible(relayHeld.candidate.baseUrl))relayHeld=undefined;for(let i=queue.length-1;i>=0;i--)if(!eligible(queue[i]!.candidate.baseUrl))queue.splice(i,1);for(const [probe,e] of inflight)if(!eligible(e.candidate.baseUrl))probe.abort();const added=add([...doc.document.candidates.map(v=>this.entry(v,'listed')),...derived.map(v=>this.entry(v,'derived'))]);if(added>0||active>0||queue.length>0)ensureProbeWindow(FRESH_PROBE_WINDOW_MS);}).catch(error=>{if(finished||signal.aborted)return;const retry=(error as {retryAfterSeconds?:unknown})?.retryAfterSeconds;if(typeof retry==='number'&&Number.isFinite(retry)&&retry>0)this.freshNotBefore=Math.max(this.freshNotBefore,Date.now()+Math.min(86400,retry)*1000);}).finally(()=>{controllers.delete(c);freshDone=true;pump();});};
    const won=(e:RaceEntry)=>{
     if(e.relay){
      if(!nonRelayPending()){finish(held??e);return;}
@@ -578,7 +593,7 @@ export class RouteConnection {
     if(!queue.length&&!active){if(!freshStarted)fresh();if(freshDone&&discoveryDone)finish(undefined,failure());}
    };
    signal.addEventListener('abort',abort,{once:true});if(signal.aborted){abort();return;}
-   if(this.options.discover){const c=new AbortController();controllers.add(c);void this.options.discover(c.signal).then(records=>{if(finished)return;const candidates=discoveredRoutes(records,this.pin);for(const candidate of candidates)independent.add(candidate.baseUrl);this.publish({discovery:candidates.length?'available':'empty'});add(candidates.map(v=>this.entry(v,'nearby')));}).catch(e=>{if(!finished)this.publish({discovery:(e as {code?:string})?.code==='permission_denied'?'denied':'empty'});}).finally(()=>{controllers.delete(c);discoveryDone=true;pump();});}
+   if(this.options.discover){const c=new AbortController();controllers.add(c);void this.options.discover(c.signal).then(records=>{if(finished)return;const candidates=discoveredRoutes(records,this.pin);for(const candidate of candidates)nearby.add(candidate.baseUrl);this.publish({discovery:candidates.length?'available':'empty'});add(candidates.map(v=>this.entry(v,'nearby')));}).catch(e=>{if(!finished)this.publish({discovery:(e as {code?:string})?.code==='permission_denied'?'denied':'empty'});}).finally(()=>{controllers.delete(c);discoveryDone=true;pump();});}
    boundary=setTimeout(fresh,this.options.freshAfterMs??FRESH_AFTER_MS);add(initial);
   });
  }

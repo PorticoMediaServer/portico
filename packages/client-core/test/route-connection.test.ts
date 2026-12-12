@@ -451,3 +451,347 @@ test('advisory connection hints from identity-proof seed RouteConnection facts a
     assert.equal(reqConn.getMemory().policy?.secureConnections, 'required');
   } finally { reqConn.dispose(); }
 });
+
+test('P0-1: fresh() array refresh tags refreshed routes as listed across follow-up races and promotions', async () => {
+  const initialHttps = 'https://203-0-113-1.ptc-234567abcdefghijkmnp.portico.direct:32500';
+  const freshHttps = 'https://203-0-113-2.ptc-234567abcdefghijkmnp.portico.direct:32500';
+  const listedLanHttp = 'http://192.168.1.44:32500';
+  const listedWanHttp = 'http://203.0.113.44:32500';
+  const probedNever: string[] = [];
+  let freshHttpsUp = true;
+
+  const neverConn = new RouteConnection({
+    pin,
+    logicalOrigin: initialHttps,
+    memory: {paired: [initialHttps], pairedSource: 'listed'},
+    policy: () => ({insecure: 'never', platform: 'native'}),
+    fresh: async () => [listedLanHttp, listedWanHttp, freshHttps],
+    probe: async origin => {
+      probedNever.push(origin);
+      if (origin === freshHttps && freshHttpsUp) return pin;
+      throw new RouteError('route_unavailable', 'down');
+    },
+  });
+  try {
+    assert.equal(await neverConn.resolve(), freshHttps);
+    assert.ok(!probedNever.some(o => o.startsWith('http:')), 'fresh() array refresh must never probe listed HTTP under insecure=never');
+    // Follow-up promotion check must also treat remembered list as listed, never typed.
+    neverConn.foregroundActivity();
+    await tick();
+    assert.ok(!probedNever.some(o => o.startsWith('http:')), 'probeBetterCandidates must never probe listed HTTP under insecure=never');
+    // Follow-up recovery race after freshHttps goes down must still refuse listed HTTP origins.
+    freshHttpsUp = false;
+    await assert.rejects(neverConn.recover(), (e: unknown) => e instanceof RouteError && e.code === 'route_unavailable');
+    assert.ok(!probedNever.some(o => o.startsWith('http:')), 'subsequent recover() must not promote rememberPairedList origins to typed');
+  } finally {
+    neverConn.dispose();
+  }
+
+  // Under insecure=local, a refreshed listed LAN HTTP route requires local confirmation on subsequent races.
+  let confirmRemote = true;
+  const localProbed: string[] = [];
+  const localConn = new RouteConnection({
+    pin,
+    logicalOrigin: initialHttps,
+    memory: {paired: [initialHttps], pairedSource: 'listed'},
+    policy: () => ({insecure: 'local', platform: 'native'}),
+    readConnection: async () => ({remote: confirmRemote}),
+    fresh: async () => [listedWanHttp, listedLanHttp],
+    probe: async origin => {
+      localProbed.push(origin);
+      if (origin === initialHttps) throw new RouteError('route_unavailable', 'old down');
+      return pin;
+    },
+  });
+  try {
+    await assert.rejects(localConn.resolve(), (e: unknown) => e instanceof RouteError && e.code === 'insecure_route_unconfirmed');
+    assert.ok(!localProbed.includes(listedWanHttp), 'listed WAN HTTP must never be probed under insecure=local');
+    // Subsequent recover() after rememberPairedList must still require local confirmation.
+    await assert.rejects(localConn.recover(), (e: unknown) => e instanceof RouteError && e.code === 'insecure_route_unconfirmed');
+    confirmRemote = false;
+    assert.equal(await localConn.recover(), listedLanHttp);
+    assert.equal(localConn.getSnapshot().remote, false);
+  } finally {
+    localConn.dispose();
+  }
+});
+
+test('A4 Live Bug #1: fresh() array refresh prunes revoked held, relayHeld, and derived HTTP origins', async () => {
+  // 1. Revoked held insecure origin must not survive when fresh() returns an array without it.
+  const revokedHttp = 'http://192.168.1.91:32500';
+  const slowHttps = 'https://198-51-100-91.ptc-234567abcdefghijkmnp.portico.direct:32500';
+  const freshHttps = 'https://203-0-113-91.ptc-234567abcdefghijkmnp.portico.direct:32500';
+  let releaseFresh!: () => void;
+  let releaseSlow!: () => void;
+  let freshFails = true;
+  const runHeldCase = async (shouldFreshFail: boolean) => {
+    freshFails = shouldFreshFail;
+    const conn = new RouteConnection({
+      pin,
+      logicalOrigin: slowHttps,
+      memory: {paired: [revokedHttp, slowHttps], pairedSource: 'listed'},
+      freshAfterMs: 20,
+      policy: () => ({insecure: 'local', platform: 'native'}),
+      readConnection: async () => ({remote: false}),
+      fresh: () => new Promise<readonly string[]>(resolve => { releaseFresh = () => resolve([freshHttps]); }),
+      probe: async (origin, _pin, opts) => {
+        if (origin === revokedHttp) return pin;
+        if (origin === slowHttps) {
+          await new Promise<void>((_, reject) => {
+            releaseSlow = () => reject(new RouteError('route_unavailable', 'slow failed'));
+            opts?.signal?.addEventListener('abort', () => reject(new RouteError('cancelled', 'aborted')), {once: true});
+          });
+        }
+        if (origin === freshHttps) {
+          if (freshFails) throw new RouteError('route_unavailable', 'fresh failed');
+          return pin;
+        }
+        throw new RouteError('route_unavailable', 'unexpected ' + origin);
+      },
+    });
+    try {
+      const resolving = conn.resolve();
+      await new Promise(r => setTimeout(r, 70));
+      releaseFresh();
+      releaseSlow?.();
+      if (shouldFreshFail) {
+        await assert.rejects(resolving, (e: unknown) => e instanceof RouteError && e.code === 'route_unavailable');
+      } else {
+        assert.equal(await resolving, freshHttps);
+      }
+    } finally {
+      conn.dispose();
+    }
+  };
+  await runHeldCase(true);
+  await runHeldCase(false);
+
+  // 2. Revoked relayHeld origin must not survive when fresh() returns an array without it.
+  const revokedRelay = 'https://relay.ptc-234567abcdefghijkmnp.portico.direct';
+  const nearbyDirect = 'https://192.168.1.92:32500';
+  const freshDirect = 'https://203-0-113-92.ptc-234567abcdefghijkmnp.portico.direct:32500';
+  let releaseDiscover!: () => void;
+  let releaseRelayFresh!: () => void;
+  let releaseRelayProbe!: () => void;
+  let releaseNearbyProbe!: () => void;
+  const relayConn = new RouteConnection({
+    pin,
+    logicalOrigin: revokedRelay,
+    memory: {paired: [revokedRelay], pairedSource: 'listed'},
+    freshAfterMs: 25,
+    policy: () => ({insecure: 'never', platform: 'native'}),
+    discover: () => new Promise(resolve => {
+      releaseDiscover = () => resolve([{...good, baseUrl: nearbyDirect, expiresAt: Date.now() + 60000}]);
+    }),
+    fresh: () => new Promise<readonly string[]>(resolve => {
+      releaseRelayFresh = () => resolve([freshDirect]);
+    }),
+    probe: async (origin, _pin, opts) => {
+      if (origin === revokedRelay) {
+        await new Promise<void>(resolve => { releaseRelayProbe = resolve; });
+        return pin;
+      }
+      if (origin === nearbyDirect) {
+        await new Promise<void>((_, reject) => {
+          releaseNearbyProbe = () => reject(new RouteError('route_unavailable', 'nearby failed'));
+          opts?.signal?.addEventListener('abort', () => reject(new RouteError('cancelled', 'aborted')), {once: true});
+        });
+      }
+      if (origin === freshDirect) throw new RouteError('route_unavailable', 'fresh direct failed');
+      throw new RouteError('route_unavailable', 'unexpected ' + origin);
+    },
+  });
+  try {
+    const resolving = relayConn.resolve();
+    await tick();
+    // Relay starts because no direct candidate is queued yet; then nearby direct arrives before relay resolves,
+    // so relay completion lands in relayHeld instead of finishing immediately.
+    releaseDiscover();
+    await new Promise(r => setTimeout(r, 40));
+    releaseRelayProbe();
+    await tick();
+    // Now fresh() revokes revokedRelay, and both freshDirect and nearbyDirect fail: revokedRelay must NOT win!
+    releaseRelayFresh();
+    await tick();
+    releaseNearbyProbe();
+    await assert.rejects(resolving, (e: unknown) => e instanceof RouteError && e.code === 'route_unavailable');
+  } finally {
+    relayConn.dispose();
+  }
+
+  // 3. Revoked derived plain-HTTP twin of an old LAN portico.direct name must not survive fresh() array refresh.
+  const oldLanDirect = 'https://192-168-1-93.ptc-234567abcdefghijkmnp.portico.direct:32500';
+  const derivedOldLan = 'http://192.168.1.93:32500';
+  const slowWan = 'https://198-51-100-93.ptc-234567abcdefghijkmnp.portico.direct:32500';
+  const newWanOnly = 'https://203-0-113-93.ptc-234567abcdefghijkmnp.portico.direct:32500';
+  let releaseDerivedFresh!: () => void;
+  let releaseSlowWan!: () => void;
+  const derivedConn = new RouteConnection({
+    pin,
+    logicalOrigin: slowWan,
+    memory: {paired: [oldLanDirect, slowWan], pairedSource: 'listed'},
+    freshAfterMs: 20,
+    policy: () => ({insecure: 'local', platform: 'native'}),
+    readConnection: async () => ({remote: false}),
+    fresh: () => new Promise<readonly string[]>(resolve => { releaseDerivedFresh = () => resolve([newWanOnly]); }),
+    probe: async (origin, _pin, opts) => {
+      if (origin === oldLanDirect) throw new RouteError('route_unavailable', 'dns rebind');
+      if (origin === derivedOldLan) return pin;
+      if (origin === slowWan) {
+        await new Promise<void>((_, reject) => {
+          releaseSlowWan = () => reject(new RouteError('route_unavailable', 'slow wan failed'));
+          opts?.signal?.addEventListener('abort', () => reject(new RouteError('cancelled', 'aborted')), {once: true});
+        });
+      }
+      if (origin === newWanOnly) throw new RouteError('route_unavailable', 'new wan failed');
+      throw new RouteError('route_unavailable', 'unexpected ' + origin);
+    },
+  });
+  try {
+    const resolving = derivedConn.resolve();
+    await new Promise(r => setTimeout(r, 70));
+    releaseDerivedFresh();
+    releaseSlowWan?.();
+    await assert.rejects(resolving, (e: unknown) => e instanceof RouteError && e.code === 'route_unavailable');
+  } finally {
+    derivedConn.dispose();
+  }
+});
+
+test('P0-1 property test: randomized listed candidate sets and fresh() array refreshes satisfy security & revocation invariants', async () => {
+  // Deterministic Mulberry32 PRNG so failures are reproducible.
+  let seed = 0x51a7b1c;
+  const nextInt = (max: number) => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return (((t ^ (t >>> 14)) >>> 0) % max);
+  };
+  const shuffle = <T,>(items: readonly T[]): T[] => {
+    const copy = [...items];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = nextInt(i + 1);
+      [copy[i], copy[j]] = [copy[j]!, copy[i]!];
+    }
+    return copy;
+  };
+  const ns = 'ptc-234567abcdefghijkmnp.portico.direct';
+  const pool = [
+    'http://192.168.1.10:32500',
+    'http://192.168.1.11:32500',
+    'http://203.0.113.10:32500',
+    'http://198.51.100.11:32500',
+    `https://192-168-1-10.${ns}:32500`,
+    `https://203-0-113-10.${ns}:32500`,
+    `https://198-51-100-11.${ns}:32500`,
+    `https://relay.${ns}`,
+  ];
+  const wanHttpSet = new Set(['http://203.0.113.10:32500', 'http://198.51.100.11:32500']);
+
+  for (let trial = 0; trial < 40; trial++) {
+    const mode = trial % 3 === 0 ? 'never' : trial % 3 === 1 ? 'local' : 'revoke';
+    const initialSet = shuffle(pool).slice(0, 2 + nextInt(4));
+    const refreshedSet = shuffle(pool).slice(0, 1 + nextInt(4));
+    const reachable = new Set(pool.filter(() => nextInt(2) === 1));
+    const confirmMode = nextInt(3); // 0: remote=false, 1: remote=true, 2: unconfirmed {}
+
+    if (mode === 'never') {
+      const probed: string[] = [];
+      const conn = new RouteConnection({
+        pin,
+        logicalOrigin: initialSet[0]!,
+        memory: {paired: initialSet, pairedSource: 'listed'},
+        freshAfterMs: 5,
+        policy: () => ({insecure: 'never', platform: 'native'}),
+        fresh: async () => refreshedSet,
+        probe: async origin => {
+          probed.push(origin);
+          if (reachable.has(origin)) return pin;
+          throw new RouteError('route_unavailable', 'down');
+        },
+      });
+      try {
+        const chosen = await conn.resolve().catch(() => null);
+        assert.ok(!probed.some(o => o.startsWith('http:')), `trial ${trial}: insecure=never probed HTTP: ${probed.join(', ')}`);
+        if (chosen !== null) assert.ok(chosen.startsWith('https:'), `trial ${trial}: insecure=never chose HTTP: ${chosen}`);
+        // Second race after rememberPairedList must still probe zero HTTP origins.
+        const beforeRecover = probed.length;
+        const recovered = await conn.recover().catch(() => null);
+        assert.ok(!probed.slice(beforeRecover).some(o => o.startsWith('http:')), `trial ${trial}: post-refresh recover probed HTTP`);
+        if (recovered !== null) assert.ok(recovered.startsWith('https:'), `trial ${trial}: post-refresh recover chose HTTP`);
+      } finally {
+        conn.dispose();
+      }
+    } else if (mode === 'local') {
+      const probed: string[] = [];
+      const conn = new RouteConnection({
+        pin,
+        logicalOrigin: initialSet[0]!,
+        memory: {paired: initialSet, pairedSource: 'listed'},
+        freshAfterMs: 5,
+        policy: () => ({insecure: 'local', platform: 'native'}),
+        readConnection: async () => confirmMode === 0 ? {remote: false} : confirmMode === 1 ? {remote: true} : {},
+        fresh: async () => refreshedSet,
+        probe: async origin => {
+          probed.push(origin);
+          if (reachable.has(origin)) return pin;
+          throw new RouteError('route_unavailable', 'down');
+        },
+      });
+      try {
+        const chosen = await conn.resolve().catch(() => null);
+        assert.ok(!probed.some(o => wanHttpSet.has(o)), `trial ${trial}: insecure=local probed listed WAN HTTP: ${probed.join(', ')}`);
+        if (chosen?.startsWith('http:')) {
+          assert.equal(confirmMode, 0, `trial ${trial}: listed HTTP ${chosen} won without local confirmation (mode=${confirmMode})`);
+          assert.equal(conn.getSnapshot().remote, false);
+        }
+      } finally {
+        conn.dispose();
+      }
+    } else {
+      // Revocation property: initial has a fast HTTP/relay candidate plus a hanging HTTPS candidate;
+      // fresh() revokes the initial candidates and returns a disjoint refreshedSet.
+      const revokedCandidates = ['http://192.168.1.10:32500', `https://relay.${ns}`];
+      const slowAnchor = `https://198-51-100-11.${ns}:32500`;
+      const disjointFresh = shuffle([`https://203-0-113-10.${ns}:32500`, 'http://192.168.1.11:32500']).slice(0, 1 + nextInt(2));
+      let releaseFresh!: () => void;
+      let releaseSlow!: () => void;
+      let freshReleased = false;
+      const conn = new RouteConnection({
+        pin,
+        logicalOrigin: slowAnchor,
+        memory: {paired: [...revokedCandidates, slowAnchor], pairedSource: 'listed'},
+        freshAfterMs: 5,
+        policy: () => ({insecure: 'local', platform: 'native'}),
+        readConnection: async () => ({remote: false}),
+        fresh: () => new Promise<readonly string[]>(resolve => {
+          releaseFresh = () => { freshReleased = true; resolve(disjointFresh); };
+        }),
+        probe: async (origin, _pin, opts) => {
+          if (origin === slowAnchor) {
+            await new Promise<void>((_, reject) => {
+              releaseSlow = () => reject(new RouteError('route_unavailable', 'slow failed'));
+              opts?.signal?.addEventListener('abort', () => reject(new RouteError('cancelled', 'aborted')), {once: true});
+            });
+          }
+          if (revokedCandidates.includes(origin)) return pin;
+          if (disjointFresh.includes(origin) && reachable.has(origin)) return pin;
+          throw new RouteError('route_unavailable', 'down');
+        },
+      });
+      try {
+        const resolving = conn.resolve();
+        await new Promise(r => setTimeout(r, 20));
+        releaseFresh();
+        releaseSlow?.();
+        const chosen = await resolving.catch(() => null);
+        assert.equal(freshReleased, true);
+        if (chosen !== null) {
+          assert.ok(disjointFresh.includes(chosen), `trial ${trial}: revoked candidate ${chosen} won instead of ${disjointFresh.join(', ')}`);
+        }
+      } finally {
+        conn.dispose();
+      }
+    }
+  }
+});

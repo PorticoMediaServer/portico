@@ -146,3 +146,70 @@ test('cached details and local media reject an owner change during the native re
   release.resolve();
   await assert.rejects(local, /downloads.offline.otherProfile/);
 });
+
+test('P0-3: removeByServer matches serverId when accountId !== serverId and purges all files and metadata including enrolledMembers', async t => {
+  const targetViewerA = {authority: 'local', accountId: 'acct_primary', profileId: 'prof_a', serverId: 'srv_forgotten'};
+  const targetViewerB = {authority: 'hosted', accountId: 'acct_secondary', profileId: 'prof_b', serverId: 'srv_forgotten'};
+  // Trap viewer on a different server whose accountId happens to equal 'srv_forgotten'.
+  const keepViewer = {authority: 'local', accountId: 'srv_forgotten', profileId: 'prof_a', serverId: 'srv_retained'};
+  const keyA = JSON.stringify([targetViewerA.authority, targetViewerA.accountId, targetViewerA.profileId, targetViewerA.serverId]);
+  const keyB = JSON.stringify([targetViewerB.authority, targetViewerB.accountId, targetViewerB.profileId, targetViewerB.serverId]);
+  const keyKeep = JSON.stringify([keepViewer.authority, keepViewer.accountId, keepViewer.profileId, keepViewer.serverId]);
+  const playAt = new Date().toISOString();
+
+  const initialState = JSON.stringify({
+    version: 3,
+    permissions: {[keyA]: permission, [keyB]: permission, [keyKeep]: permission},
+    resume: {[keyA]: {film_a: 42}, [keyB]: {film_b: 84}, [keyKeep]: {film_k: 12}},
+    wanted: {
+      [keyA]: {prep_a: {itemId: 'film_a', title: 'Film A'}},
+      [keyB]: {prep_b: {itemId: 'film_b', title: 'Film B'}},
+      [keyKeep]: {prep_k: {itemId: 'film_k', title: 'Film K'}},
+    },
+    wantedPublications: {
+      [keyA]: {pub_a: {title: 'Book A', kind: 'ebook'}},
+      [keyKeep]: {pub_k: {title: 'Book K', kind: 'ebook'}},
+    },
+    enrolledMembers: {
+      [keyA]: {req_a: {member_1: true}},
+      [keyB]: {req_b: {member_2: true}},
+      [keyKeep]: {req_k: {member_k: true}},
+    },
+    places: {
+      [keyA]: {book_a: {position: 'epubcfi(/6/2)', madeAt: 100}},
+      [keyKeep]: {book_k: {position: 'epubcfi(/6/4)', madeAt: 200}},
+    },
+    notes: {
+      [keyA]: {book_a: {rows: [{id: 'n1'}], pending: {n2: {madeAt: 101}}}},
+      [keyKeep]: {book_k: {rows: [{id: 'nk'}], pending: {}}},
+    },
+    plays: {
+      [keyA]: {play_a: {playId: 'play_a', itemId: 'film_a', downloadId: 'dl_a', positionSeconds: 15, observedAt: playAt}},
+      [keyB]: {play_b: {playId: 'play_b', itemId: 'film_b', downloadId: 'dl_b', positionSeconds: 30, observedAt: playAt}},
+      [keyKeep]: {play_k: {playId: 'play_k', itemId: 'film_k', downloadId: 'dl_k', positionSeconds: 5, observedAt: playAt}},
+    },
+    removed: {
+      [keyA]: {rem_a: {downloadId: 'dl_ra', itemId: 'film_ra'}},
+      [keyKeep]: {rem_k: {downloadId: 'dl_rk', itemId: 'film_rk'}},
+    },
+  });
+
+  const f = await offlineFixture({state: initialState});
+  t.after(() => f.offline.dispose());
+  f.seed('file-target-a', 'film_a', {meta: {owner: keyA, downloadId: 'dl_a', bundle: 4}});
+  f.seed('file-target-b', 'film_b', {meta: {owner: keyB, downloadId: 'dl_b', bundle: 4}});
+  f.seed('file-keep', 'film_k', {meta: {owner: keyKeep, downloadId: 'dl_k', bundle: 4}});
+
+  assert.deepEqual(f.implementation.parseOfflineOwnerKey(keyA), targetViewerA);
+  const removedCount = await f.offline.removeByServer('srv_forgotten');
+  assert.equal(removedCount, 2);
+  assert.deepEqual(f.removed.sort(), ['file-target-a', 'file-target-b']);
+  assert.deepEqual([...f.entries.keys()], ['file-keep'], 'other server downloads remain intact even when accountId matches forgotten serverId');
+
+  const saved = JSON.parse(f.disk.state);
+  for (const field of ['permissions', 'resume', 'wanted', 'wantedPublications', 'enrolledMembers', 'places', 'notes', 'plays', 'removed'] as const) {
+    assert.equal(saved[field][keyA], undefined, `expected ${field} to delete keyA`);
+    assert.equal(saved[field][keyB], undefined, `expected ${field} to delete keyB`);
+    assert.ok(saved[field][keyKeep] !== undefined, `expected ${field} to preserve keyKeep`);
+  }
+});

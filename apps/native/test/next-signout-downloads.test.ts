@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {offlineOwnerKey, type OfflineEntry} from '../src-next/platform/offline-downloads';
-import {capturedViewerIsCurrent, removeCapturedDownloads, removeCapturedServerDownloads, type SignOutCapturedSession} from '../src-next/screens/accounts/sign-out-downloads';
+import {capturedViewerIsCurrent, removeCapturedDownloads, removeCapturedServerDownloads, removeServerDownloads, type SignOutCapturedSession} from '../src-next/screens/accounts/sign-out-downloads';
+import {parseOfflineOwnerKey} from '../src-next/platform/offline-downloads-store';
 
 const viewer = (profileId: string) => ({authority: 'local', serverId: 'server', accountId: 'account', profileId});
 const session = (profileId: string, family = `family-${profileId}`, pin: {publicKey: string; fingerprint: string} = {publicKey: 'key', fingerprint: 'pin'}, authority = 'local') => ({
@@ -52,4 +53,29 @@ test('the exact family and viewer tuple defines currentness', () => {
   assert.equal(capturedViewerIsCurrent(session('a', 'family-a', {publicKey: 'key', fingerprint: 'other'}), session('a')), false, 'a different pinned fingerprint is not the same server');
   assert.equal(capturedViewerIsCurrent(session('a', 'family-a', undefined, 'hosted'), session('a')), false, 'a different viewer authority is not the same viewer');
   assert.equal(capturedViewerIsCurrent(undefined, session('a')), false);
+});
+
+test('P0-3: removeServerDownloads matches serverId (index 3), not accountId (index 1), and leaves other servers untouched', async () => {
+  const targetA = {authority: 'local', accountId: 'acct_alpha', profileId: 'prof_1', serverId: 'srv_target'};
+  const targetB = {authority: 'hosted', accountId: 'acct_beta', profileId: 'prof_2', serverId: 'srv_target'};
+  // Trap viewer on another server whose accountId equals the forgotten serverId.
+  const keepOtherServer = {authority: 'local', accountId: 'srv_target', profileId: 'prof_1', serverId: 'srv_keep'};
+  assert.deepEqual(parseOfflineOwnerKey(offlineOwnerKey(targetA)), targetA);
+  assert.equal(parseOfflineOwnerKey(undefined), undefined);
+  assert.equal(parseOfflineOwnerKey('not-json'), undefined);
+  assert.equal(parseOfflineOwnerKey(JSON.stringify(['only', 'three', 'parts'])), undefined);
+
+  const entries: OfflineEntry[] = [
+    {id: 'dl-target-1', owner: offlineOwnerKey(targetA)} as OfflineEntry,
+    {id: 'dl-target-receipt', receipt: {claims: {viewer: targetB}}} as unknown as OfflineEntry,
+    {id: 'dl-keep-trap', owner: offlineOwnerKey(keepOtherServer)} as OfflineEntry,
+    {id: 'dl-malformed', owner: 'corrupt'} as OfflineEntry,
+  ];
+  const removed: string[] = [];
+  const count = await removeServerDownloads('srv_target', {
+    entries: () => entries.filter(e => !removed.includes(e.id)),
+    remove: async value => {removed.push(value.id);},
+  });
+  assert.equal(count, 2);
+  assert.deepEqual(removed, ['dl-target-1', 'dl-target-receipt']);
 });

@@ -1,6 +1,6 @@
 import {sha256} from '@noble/hashes/sha2';
 import {hasCapturedAccessToken} from '../../../../packages/client-core/src/session-authority';
-import {hex, utf8} from './encoding';
+import {base64Url, concat, fromBase64Url, hex, utf8} from './encoding';
 import {failure} from './events';
 
 /** The SDK owns redirects. These checks contain exposure after it reports the final URL. */
@@ -16,6 +16,26 @@ const verifiedAt = new Map<string, number>();
 const proofs = new Map<string, {nonce: string; at: number}>();
 const hash = (value: string) => hex(sha256(utf8(value)));
 const secretNames = /^(accessToken|refreshToken|trustToken|profileProof|deviceCode|pairingToken)$/i;
+const proofNoncePattern = /^[A-Za-z0-9_-]{43}$/;
+const serverIdentityPrefix = utf8('portico.server.identity.v1\0');
+
+function identityProofNonce(parsed: URL, origin: string, body: string | null, parsedBody: unknown): string | undefined {
+  if (parsed.pathname !== '/v1/system/identity-proof') return undefined;
+  if (body === null) {
+    const keys = [...parsed.searchParams.keys()];
+    if (!keys.length || keys.some(key => key !== 'nonce' && key !== 'baseUrl')) return undefined;
+    const nonces = parsed.searchParams.getAll('nonce');
+    if (nonces.length !== 1 || !proofNoncePattern.test(nonces[0]!)) return undefined;
+    const baseUrls = parsed.searchParams.getAll('baseUrl');
+    if (baseUrls.length > 1 || (baseUrls.length === 1 && baseUrls[0] !== origin)) return undefined;
+    return nonces[0]!;
+  }
+  if ([...parsed.searchParams.keys()].length > 0) return undefined;
+  if (!parsedBody || typeof parsedBody !== 'object' || Array.isArray(parsedBody)) return undefined;
+  const proof = parsedBody as Record<string, unknown>;
+  if (Object.keys(proof).length !== 2 || proof.baseUrl !== origin || typeof proof.nonce !== 'string' || !proofNoncePattern.test(proof.nonce)) return undefined;
+  return proof.nonce;
+}
 
 export function originOf(url: string): string {
   let target: URL;
@@ -71,14 +91,8 @@ export function requestCredentials(url: string, headers: unknown, body: string |
   const parsedBody = jsonValue(body);
   const tokens = secrets(parsedBody);
   const parsed = new URL(url);
-  const proof = parsedBody as {baseUrl?: string; nonce?: string} | undefined;
-  const publicProof = parsed.pathname === '/v1/system/identity-proof' && proof && typeof proof === 'object' &&
-    Object.keys(proof).length === 2 && proof.baseUrl === origin && typeof proof.nonce === 'string' && /^[A-Za-z0-9_-]{43}$/.test(proof.nonce);
-  let sensitive = body !== null && !publicProof;
-  if (publicProof) {
-    if (proofs.size >= 64) proofs.delete(proofs.keys().next().value!);
-    proofs.set(origin, {nonce: proof.nonce!, at: Date.now()});
-  }
+  const proofNonce = identityProofNonce(parsed, origin, body, parsedBody);
+  let sensitive = body !== null && proofNonce === undefined;
   if (headers && typeof headers === 'object') for (const [name, value] of Object.entries(headers)) {
     if (typeof value !== 'string') continue;
     if (/^(cookie|cookie2)$/i.test(name)) throw failure('credential_origin', 'Cookies are not used by this connection.');
@@ -100,6 +114,10 @@ export function requestCredentials(url: string, headers: unknown, body: string |
   }
   for (const [name, value] of parsed.searchParams) if (/token|grant|proof|key/i.test(name)) { sensitive = true; if (value) tokens.push(value); }
   for (const token of tokens) bind(origin, token);
+  if (proofNonce !== undefined && !sensitive) {
+    if (proofs.size >= 64) proofs.delete(proofs.keys().next().value!);
+    proofs.set(origin, {nonce: proofNonce, at: Date.now()});
+  }
   return sensitive;
 }
 
@@ -143,17 +161,46 @@ export function checkResponse(url: string, answered: string | undefined | null, 
  * The shared route owner still validates the pin, identity, clock and route before dispatch.
  */
 export function verifiedCredentialOrigin(value: unknown): void {
-  if (!value || typeof value !== 'object') return;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
   const proof = value as Record<string, unknown>;
-  if (proof.kind !== 'portico.route-proof' || proof.version !== '1' || typeof proof.baseUrl !== 'string' || typeof proof.fingerprint !== 'string') return;
-  const held = proofs.get(proof.baseUrl);
+  if (proof.kind !== 'portico.route-proof' || (proof.version !== '1' && proof.version !== '2')) return;
+  const certificateField = proof.version === '1' ? 'certificates' : 'tlsCertificateFingerprints';
+  const allowedKeys = new Set(['kind', 'version', 'baseUrl', 'nonce', 'serverId', 'publicKey', 'fingerprint', certificateField]);
+  if (Object.keys(proof).some(key => !allowedKeys.has(key))) return;
+  if (typeof proof.baseUrl !== 'string' || typeof proof.fingerprint !== 'string' || !proof.fingerprint) return;
+  if (typeof proof.nonce !== 'string' || !proofNoncePattern.test(proof.nonce)) return;
+  let origin: string;
+  try { origin = originOf(proof.baseUrl); } catch { return; }
+  if (proof.baseUrl !== origin) return;
+  if (proof[certificateField] !== undefined) {
+    const certs = proof[certificateField];
+    if (!Array.isArray(certs) || certs.length < 1 || certs.length > 8 || new Set(certs).size !== certs.length) return;
+    try {
+      for (const cert of certs) {
+        if (typeof cert !== 'string' || base64Url(fromBase64Url(cert, 32)) !== cert) return;
+      }
+    } catch { return; }
+  }
+  if (proof.publicKey !== undefined) {
+    let rawKey: Uint8Array;
+    try {
+      if (typeof proof.publicKey !== 'string') return;
+      rawKey = fromBase64Url(proof.publicKey, 32);
+      if (base64Url(rawKey) !== proof.publicKey) return;
+    } catch { return; }
+    if (base64Url(sha256(rawKey)) !== proof.fingerprint) return;
+    if (proof.serverId !== undefined && proof.serverId !== 'srv_' + base64Url(sha256(concat(serverIdentityPrefix, rawKey)))) return;
+  } else if (proof.serverId !== undefined && (typeof proof.serverId !== 'string' || !proof.serverId)) {
+    return;
+  }
+  const held = proofs.get(origin);
   if (!held || held.nonce !== proof.nonce || Date.now() - held.at > 120000) return;
-  proofs.delete(proof.baseUrl);
-  if (verified.size >= 64 && !verified.has(proof.baseUrl)) {
+  proofs.delete(origin);
+  if (verified.size >= 64 && !verified.has(origin)) {
     const oldest = verified.keys().next().value!; verified.delete(oldest); verifiedAt.delete(oldest);
   }
-  verified.set(originOf(proof.baseUrl), proof.fingerprint);
-  verifiedAt.set(originOf(proof.baseUrl), Date.now());
+  verified.set(origin, proof.fingerprint);
+  verifiedAt.set(origin, Date.now());
 }
 
 /** Successful sign-out releases the retired family from the small containment inventory. */

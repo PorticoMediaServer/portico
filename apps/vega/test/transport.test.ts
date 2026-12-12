@@ -264,3 +264,149 @@ test('utf8Length counts lone high surrogates as 3 bytes without skipping the fol
   assert.equal(utf8Length('🎬'), 4);
   assert.equal(utf8Length('\ud800'), 3);
 });
+
+test('P0-2: GET v2, GET v1, and legacy POST v1 identity proofs admit LAN promotion while forged/mismatched proofs throw credential_origin', async () => {
+  const {ed25519} = await import('@noble/curves/ed25519');
+  const {sha256} = await import('@noble/hashes/sha2');
+  const {base64Url, concat, utf8} = await import('../src/bridge/encoding.ts');
+  const {PorticoNetwork} = await import('../src/bridge/network.ts');
+
+  const makeIdentity = (fill: number) => {
+    const secret = new Uint8Array(32).fill(fill);
+    const rawPublicKey = ed25519.getPublicKey(secret);
+    const publicKey = base64Url(rawPublicKey);
+    const fingerprint = base64Url(sha256(rawPublicKey));
+    const serverId = 'srv_' + base64Url(sha256(concat(utf8('portico.server.identity.v1\0'), rawPublicKey)));
+    const signProof = (doc: Record<string, unknown>, signingKey = secret) => {
+      const payload = utf8(JSON.stringify(doc));
+      return {payload: base64Url(payload), signature: base64Url(ed25519.sign(payload, signingKey))};
+    };
+    return {secret, publicKey, fingerprint, serverId, signProof};
+  };
+
+  // 1. CORS-simple GET v2 proof -> WAN to LAN promotion succeeds.
+  {
+    const id = makeIdentity(21);
+    const wan = 'https://vega-v2-wan.test:32500';
+    const lan = 'http://192.168.1.50:32500';
+    const nonceWan = 'A'.repeat(43);
+    const nonceLan = 'B'.repeat(43);
+    const certFp = base64Url(new Uint8Array(32).fill(7));
+
+    assert.equal(requestCredentials(`${wan}/v1/system/identity-proof?nonce=${nonceWan}&baseUrl=${encodeURIComponent(wan)}`, {Accept: 'application/json; portico-route-proof=2'}, null), false);
+    const wanSigned = id.signProof({kind: 'portico.route-proof', version: '2', baseUrl: wan, nonce: nonceWan, serverId: id.serverId, publicKey: id.publicKey, fingerprint: id.fingerprint, tlsCertificateFingerprints: [certFp]});
+    assert.equal(await PorticoNetwork.verify(id.publicKey, wanSigned.signature, wanSigned.payload), true);
+    rememberCredentials(wan, {accessToken: 'vega-v2-access'});
+
+    assert.equal(requestCredentials(`${lan}/v1/system/identity-proof?nonce=${nonceLan}&baseUrl=${encodeURIComponent(lan)}`, {Accept: 'application/json; portico-route-proof=2'}, null), false);
+    const lanSigned = id.signProof({kind: 'portico.route-proof', version: '2', baseUrl: lan, nonce: nonceLan, serverId: id.serverId, publicKey: id.publicKey, fingerprint: id.fingerprint});
+    assert.equal(await PorticoNetwork.verify(id.publicKey, lanSigned.signature, lanSigned.payload), true);
+
+    assert.equal(requestCredentials(`${lan}/v1/me`, {Authorization: 'Bearer vega-v2-access'}, null), true);
+  }
+
+  // 2. CORS-simple GET v1 proof (including omitted baseUrl query param) -> LAN promotion succeeds.
+  {
+    const id = makeIdentity(22);
+    const wan = 'https://vega-v1-wan.test:32500';
+    const lan = 'http://192.168.1.51:32500';
+    const nonceWan = 'C'.repeat(43);
+    const nonceLan = 'D'.repeat(43);
+    const certFp = base64Url(new Uint8Array(32).fill(8));
+
+    assert.equal(requestCredentials(`${wan}/v1/system/identity-proof?nonce=${nonceWan}&baseUrl=${encodeURIComponent(wan)}`, {}, null), false);
+    const wanSigned = id.signProof({kind: 'portico.route-proof', version: '1', baseUrl: wan, nonce: nonceWan, serverId: id.serverId, publicKey: id.publicKey, fingerprint: id.fingerprint, certificates: [certFp]});
+    assert.equal(await PorticoNetwork.verify(id.publicKey, wanSigned.signature, wanSigned.payload), true);
+    rememberCredentials(wan, {accessToken: 'vega-v1-get-access'});
+
+    assert.equal(requestCredentials(`${lan}/v1/system/identity-proof?nonce=${nonceLan}`, {}, null), false);
+    const lanSigned = id.signProof({kind: 'portico.route-proof', version: '1', baseUrl: lan, nonce: nonceLan, serverId: id.serverId, publicKey: id.publicKey, fingerprint: id.fingerprint});
+    assert.equal(await PorticoNetwork.verify(id.publicKey, lanSigned.signature, lanSigned.payload), true);
+
+    assert.equal(requestCredentials(`${lan}/v1/me`, {Authorization: 'Bearer vega-v1-get-access'}, null), true);
+  }
+
+  // 3. Legacy POST v1 proof -> LAN promotion succeeds.
+  {
+    const id = makeIdentity(23);
+    const wan = 'https://vega-post-wan.test:32500';
+    const lan = 'http://192.168.1.52:32500';
+    const nonceWan = 'E'.repeat(43);
+    const nonceLan = 'F'.repeat(43);
+
+    assert.equal(requestCredentials(`${wan}/v1/system/identity-proof`, {}, JSON.stringify({baseUrl: wan, nonce: nonceWan})), false);
+    const wanSigned = id.signProof({kind: 'portico.route-proof', version: '1', baseUrl: wan, nonce: nonceWan, serverId: id.serverId, publicKey: id.publicKey, fingerprint: id.fingerprint});
+    assert.equal(await PorticoNetwork.verify(id.publicKey, wanSigned.signature, wanSigned.payload), true);
+    rememberCredentials(wan, {accessToken: 'vega-v1-post-access'});
+
+    assert.equal(requestCredentials(`${lan}/v1/system/identity-proof`, {}, JSON.stringify({baseUrl: lan, nonce: nonceLan})), false);
+    const lanSigned = id.signProof({kind: 'portico.route-proof', version: '1', baseUrl: lan, nonce: nonceLan, serverId: id.serverId, publicKey: id.publicKey, fingerprint: id.fingerprint});
+    assert.equal(await PorticoNetwork.verify(id.publicKey, lanSigned.signature, lanSigned.payload), true);
+
+    assert.equal(requestCredentials(`${lan}/v1/me`, {Authorization: 'Bearer vega-v1-post-access'}, null), true);
+  }
+
+  // 4. Forged signature, wrong nonce, wrong origin, wrong version/cert field, and mismatched key/fingerprint are all rejected with credential_origin.
+  {
+    const id = makeIdentity(24);
+    const attacker = makeIdentity(25);
+    const wan = 'https://vega-reject-wan.test:32500';
+    const nonceWan = 'G'.repeat(43);
+    requestCredentials(`${wan}/v1/system/identity-proof?nonce=${nonceWan}&baseUrl=${encodeURIComponent(wan)}`, {}, null);
+    const wanSigned = id.signProof({kind: 'portico.route-proof', version: '2', baseUrl: wan, nonce: nonceWan, serverId: id.serverId, publicKey: id.publicKey, fingerprint: id.fingerprint});
+    assert.equal(await PorticoNetwork.verify(id.publicKey, wanSigned.signature, wanSigned.payload), true);
+    rememberCredentials(wan, {accessToken: 'vega-reject-access'});
+
+    // (a) Forged signature
+    const forgedLan = 'http://192.168.1.60:32500';
+    const nonceA = 'H'.repeat(43);
+    requestCredentials(`${forgedLan}/v1/system/identity-proof?nonce=${nonceA}&baseUrl=${encodeURIComponent(forgedLan)}`, {}, null);
+    const forged = id.signProof({kind: 'portico.route-proof', version: '2', baseUrl: forgedLan, nonce: nonceA, serverId: id.serverId, publicKey: id.publicKey, fingerprint: id.fingerprint}, attacker.secret);
+    assert.equal(await PorticoNetwork.verify(id.publicKey, forged.signature, forged.payload), false);
+    assert.throws(() => requestCredentials(`${forgedLan}/v1/me`, {Authorization: 'Bearer vega-reject-access'}, null), e => code(e) === 'credential_origin');
+
+    // (b) Wrong nonce
+    const wrongNonceLan = 'http://192.168.1.61:32500';
+    requestCredentials(`${wrongNonceLan}/v1/system/identity-proof?nonce=${'I'.repeat(43)}&baseUrl=${encodeURIComponent(wrongNonceLan)}`, {}, null);
+    const wrongNonce = id.signProof({kind: 'portico.route-proof', version: '2', baseUrl: wrongNonceLan, nonce: 'J'.repeat(43), serverId: id.serverId, publicKey: id.publicKey, fingerprint: id.fingerprint});
+    assert.equal(await PorticoNetwork.verify(id.publicKey, wrongNonce.signature, wrongNonce.payload), true);
+    assert.throws(() => requestCredentials(`${wrongNonceLan}/v1/me`, {Authorization: 'Bearer vega-reject-access'}, null), e => code(e) === 'credential_origin');
+
+    // (c) Wrong baseUrl query param on GET (origin mismatch)
+    const wrongQueryLan = 'http://192.168.1.62:32500';
+    const nonceC = 'K'.repeat(43);
+    requestCredentials(`${wrongQueryLan}/v1/system/identity-proof?nonce=${nonceC}&baseUrl=${encodeURIComponent('https://evil.test')}`, {}, null);
+    const queryProof = id.signProof({kind: 'portico.route-proof', version: '2', baseUrl: wrongQueryLan, nonce: nonceC, serverId: id.serverId, publicKey: id.publicKey, fingerprint: id.fingerprint});
+    assert.equal(await PorticoNetwork.verify(id.publicKey, queryProof.signature, queryProof.payload), true);
+    assert.throws(() => requestCredentials(`${wrongQueryLan}/v1/me`, {Authorization: 'Bearer vega-reject-access'}, null), e => code(e) === 'credential_origin');
+
+    // (d) Wrong origin inside signed proof payload
+    const wrongPayloadLan = 'http://192.168.1.63:32500';
+    const nonceD = 'L'.repeat(43);
+    requestCredentials(`${wrongPayloadLan}/v1/system/identity-proof?nonce=${nonceD}&baseUrl=${encodeURIComponent(wrongPayloadLan)}`, {}, null);
+    const wrongOriginProof = id.signProof({kind: 'portico.route-proof', version: '2', baseUrl: 'http://192.168.1.64:32500', nonce: nonceD, serverId: id.serverId, publicKey: id.publicKey, fingerprint: id.fingerprint});
+    assert.equal(await PorticoNetwork.verify(id.publicKey, wrongOriginProof.signature, wrongOriginProof.payload), true);
+    assert.throws(() => requestCredentials(`${wrongPayloadLan}/v1/me`, {Authorization: 'Bearer vega-reject-access'}, null), e => code(e) === 'credential_origin');
+
+    // (e) Mismatched v2 field (`certificates` instead of `tlsCertificateFingerprints`) and unsupported version `'3'`
+    const badSchemaLan = 'http://192.168.1.65:32500';
+    const nonceE = 'M'.repeat(43);
+    const certFp = base64Url(new Uint8Array(32).fill(9));
+    requestCredentials(`${badSchemaLan}/v1/system/identity-proof?nonce=${nonceE}&baseUrl=${encodeURIComponent(badSchemaLan)}`, {}, null);
+    const badV2 = id.signProof({kind: 'portico.route-proof', version: '2', baseUrl: badSchemaLan, nonce: nonceE, serverId: id.serverId, publicKey: id.publicKey, fingerprint: id.fingerprint, certificates: [certFp]});
+    assert.equal(await PorticoNetwork.verify(id.publicKey, badV2.signature, badV2.payload), true);
+    assert.throws(() => requestCredentials(`${badSchemaLan}/v1/me`, {Authorization: 'Bearer vega-reject-access'}, null), e => code(e) === 'credential_origin');
+
+    const badV3 = id.signProof({kind: 'portico.route-proof', version: '3', baseUrl: badSchemaLan, nonce: nonceE, serverId: id.serverId, publicKey: id.publicKey, fingerprint: id.fingerprint});
+    assert.equal(await PorticoNetwork.verify(id.publicKey, badV3.signature, badV3.payload), true);
+    assert.throws(() => requestCredentials(`${badSchemaLan}/v1/me`, {Authorization: 'Bearer vega-reject-access'}, null), e => code(e) === 'credential_origin');
+
+    // (f) Attacker signs a payload claiming victim's fingerprint with attacker's publicKey
+    const spoofedFpLan = 'http://192.168.1.66:32500';
+    const nonceF = 'P'.repeat(43);
+    requestCredentials(`${spoofedFpLan}/v1/system/identity-proof?nonce=${nonceF}&baseUrl=${encodeURIComponent(spoofedFpLan)}`, {}, null);
+    const spoofed = attacker.signProof({kind: 'portico.route-proof', version: '2', baseUrl: spoofedFpLan, nonce: nonceF, serverId: id.serverId, publicKey: attacker.publicKey, fingerprint: id.fingerprint});
+    assert.equal(await PorticoNetwork.verify(attacker.publicKey, spoofed.signature, spoofed.payload), true);
+    assert.throws(() => requestCredentials(`${spoofedFpLan}/v1/me`, {Authorization: 'Bearer vega-reject-access'}, null), e => code(e) === 'credential_origin');
+  }
+});
