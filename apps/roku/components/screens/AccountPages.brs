@@ -149,7 +149,7 @@ sub onRenewed(event as object)
     else if result.status = 401 or result.status = 400
         showCode()     ' the kept sign-in has ended: a new code
     else
-        showState("failed")
+        showState("failed", "", retryAfterOf(result))
     end if
 end sub
 
@@ -178,7 +178,7 @@ sub onCode(event as object)
     result = event.getData()
     if not result.ok or result.data = invalid or result.data.id = invalid
         m.codeNote.text = "Portico Accounts aren’t answering right now. A new code comes by itself."
-        m.poll.duration = 10
+        m.poll.duration = retryDelaySeconds(10, retryAfterOf(result))
         m.poll.control = "start"
         return
     end if
@@ -219,8 +219,8 @@ sub onRedeem(event as object)
         ask("GET", services(), "/v1/account", invalid, "onAccount", {}, "", accountToken())
     else if result.ok
         waitFor(result.data.pollAfterMs)     ' not approved yet
-    else if result.status = 0 or result.status >= 500
-        waitFor(5000)     ' Services out of reach for a moment: the same code, asked again
+    else if result.status = 0 or result.status = 429 or result.status >= 500
+        waitFor(retryDelaySeconds(5, retryAfterOf(result)) * 1000)     ' Services out of reach or rate-limited: ask again with jitter
     else
         ' the code ran out or was turned down: say so, and show a new one
         if result.error.code = "tv_code_denied" then m.codeNote.text = "That sign-in was not approved. Here is a new code." else m.codeNote.text = ""
@@ -256,15 +256,70 @@ sub onAccount(event as object)
     loadServers()
 end sub
 
-' --- the account's servers (GET /v1/servers), each checked at its own addresses ---------------
+' --- the account's servers (free /v1/server-list/{token} check first, then GET /v1/servers),
+' each server probed concurrently across its candidate addresses ---------------------------------
 
-sub loadServers()
+function readCachedServerList(accountId as string) as dynamic
+    token = storeRead("porticoListToken:" + accountId)
+    version = storeRead("porticoListVersion:" + accountId)
+    raw = storeRead("porticoListCache:" + accountId)
+    if token = "" or version = "" or raw = "" then return invalid
+    servers = parseJson(raw)
+    if type(servers) <> "roArray" then return invalid
+    return {token: token, version: version, servers: servers}
+end function
+
+sub saveCachedServerList(accountId as string, listToken as string, version as string, listed as object)
+    saved = {}
+    if listToken <> "" then saved["porticoListToken:" + accountId] = listToken
+    if version <> "" then saved["porticoListVersion:" + accountId] = version
+    if listToken <> "" and version <> ""
+        saved["porticoListCache:" + accountId] = formatJson(compactListedServers(listed))
+    end if
+    if saved.count() > 0 then storeWrite(saved)
+end sub
+
+sub prepareServerListView()
     go("list")
     m.top.findNode("signedInAs").text = "Signed in as " + m.username
     m.rows.removeChildrenIndex(m.rows.getChildCount(), 0)
     m.listButtons.visible = false
     showWait("Looking for your servers…")
-    ask("GET", services(), "/v1/servers?signature=rsa", invalid, "onServers", {accountId: storeRead("porticoAccountId")}, "", accountToken())
+end sub
+
+sub loadServers()
+    prepareServerListView()
+    accountId = storeRead("porticoAccountId")
+    cached = readCachedServerList(accountId)
+    if cached <> invalid
+        ask("GET", services(), serverListCheckPath(cached.token, cached.version), invalid, "onServerListCheck", {accountId: accountId, version: cached.version, cached: cached.servers})
+        return
+    end if
+    fetchFullServers(accountId)
+end sub
+
+sub fetchFullServers(accountId as string)
+    ask("GET", services(), "/v1/servers?signature=rsa", invalid, "onServers", {accountId: accountId}, "", accountToken())
+end sub
+
+sub onServerListCheck(event as object)
+    if late(event) then return
+    result = event.getData()
+    ctx = event.getRoSGNode().ctx
+    if isServerListUnchanged(result, ctx.version)
+        applyServerList(ctx.cached)
+        return
+    end if
+    if result.status = 200 or result.status = 404
+        if result.status = 404
+            cleared = {}
+            cleared["porticoListToken:" + ctx.accountId] = ""
+            storeWrite(cleared)
+        end if
+        fetchFullServers(ctx.accountId)
+        return
+    end if
+    showState("failed", "", retryAfterOf(result))
 end sub
 
 sub onServers(event as object)
@@ -278,35 +333,53 @@ sub onServers(event as object)
         if result.error <> invalid and result.error.code = "list_key_unknown"
             showState("update", result.error.message)
         else
-            showState("failed")
+            showState("failed", "", retryAfterOf(result))
         end if
         return
     end if
     listed = listedServers(result.data.list.payload)
+    accountId = storeRead("porticoAccountId")
+    version = listedVersion(result.data.list.payload, result.data.listVersion)
+    listToken = listTokenOf(result.data)
+    saveCachedServerList(accountId, listToken, version, listed)
+    applyServerList(listed)
+end sub
+
+sub applyServerList(listed as object)
     if listed.count() = 0
         showStart(invalid)
         return
     end if
     m.servers = []
     for each server in listed
-        m.servers.push({id: server.serverId, name: server.name, owner: server.owner = true, addresses: server.addresses, state: "checking", origin: ""})
+        m.servers.push({id: server.serverId, name: server.name, owner: server.owner = true, addresses: dedupeAddresses(server.addresses), state: "checking", origin: ""})
     end for
     for i = 0 to m.servers.count() - 1
-        probe(i, 0, false)
+        probe(i, false)
     end for
 end sub
 
-' A server is reached at the first of its addresses that answers as that server (its /v1/system
-' names the same id); `opening` goes on to sign in there.
-sub probe(index as integer, attempt as integer, opening as boolean)
+' A server is reached at the fastest of its addresses that answers as that server (its /v1/system
+' names the same id). ApiTask races candidate addresses concurrently with a short 3.5s probe timeout;
+' `opening` goes on to sign in there.
+sub probe(index as integer, opening as boolean)
     server = m.servers[index]
-    if server.addresses = invalid or attempt >= server.addresses.count()
+    addresses = dedupeAddresses(server.addresses)
+    if addresses.count() = 0
         server.state = "offline"
         if opening then showState("waiting") else checked()
         return
     end if
-    origin = server.addresses[attempt]
-    ask("GET", origin, "/v1/system", invalid, "onSystem", {index: index, attempt: attempt, opening: opening})
+    if opening and server.origin <> invalid and server.origin <> ""
+        addresses = prioritizeAddress(addresses, server.origin)
+    end if
+    ask("GET", addresses[0], "/v1/system", invalid, "onSystem", {
+        index: index,
+        opening: opening,
+        probeAddresses: addresses,
+        expectedServerId: server.id,
+        timeoutMs: 3500
+    })
 end sub
 
 sub onSystem(event as object)
@@ -316,10 +389,13 @@ sub onSystem(event as object)
     server = m.servers[ctx.index]
     if result.ok and result.data <> invalid and result.data.id = server.id
         server.state = "online"
-        server.origin = ctx.origin
+        winner = ctx.origin
+        if result.origin <> invalid and result.origin <> "" then winner = result.origin
+        server.origin = winner
         if ctx.opening then askChallenge() else checked()
     else
-        probe(ctx.index, ctx.attempt + 1, ctx.opening)
+        server.state = "offline"
+        if ctx.opening then showState("waiting") else checked()
     end if
 end sub
 
@@ -422,7 +498,7 @@ sub openServer()
     m.invitation = invalid
     m.server = m.servers[m.focus]
     showState("opening")
-    probe(m.focus, 0, true)
+    probe(m.focus, true)
 end sub
 
 sub askChallenge()
@@ -432,8 +508,8 @@ end sub
 sub onChallenge(event as object)
     if late(event) then return
     result = event.getData()
-    if result.status = 0
-        showState("waiting")
+    if result.status = 0 or result.status = 429 or result.status = 503
+        showState("waiting", "", retryAfterOf(result))
     else if not result.ok
         showState("cant", result.error.message)
     else if result.data.serverId <> m.server.id
@@ -454,8 +530,8 @@ sub onIdentity(event as object)
         ask("POST", m.server.origin, "/v1/auth/portico/exchange", body, "onExchange")
     else if result.status = 401
         showCode()
-    else if result.status = 0 or result.status >= 500
-        showState("accounts")
+    else if result.status = 0 or result.status = 429 or result.status >= 500
+        showState("accounts", "", retryAfterOf(result))
     else
         showState("cant", "Portico Accounts could not sign you in to " + m.server.name + ". Try again.")
     end if
@@ -476,12 +552,13 @@ sub onExchange(event as object)
         ' the account's sign-in on this TV, kept for Switch server (a renewal may not have changed it)
         kept = m.tokens.refreshToken
         if kept = invalid then kept = storeRead("porticoRefresh")
-        m.top.signedIn = {origin: origin, serverName: m.server.name, serverId: m.server.id, session: session, profiles: profiles,
+        addrs = normalizeCandidateAddresses(origin, m.server.addresses)
+        m.top.signedIn = {origin: origin, addresses: addrs, serverName: m.server.name, serverId: m.server.id, session: session, profiles: profiles,
             account: {refreshToken: kept, username: m.username}}
     else if m.invitation <> invalid
         backToJoin(result.error.message)
-    else if result.status = 0
-        showState("waiting")
+    else if result.status = 0 or result.status = 429 or result.status = 503
+        showState("waiting", "", retryAfterOf(result))
     else if (result.error.code = "not_a_member" or result.error.code = "left_server" or result.error.code = "account_off") and m.servers.count() <= 1
         ' the account's only server let it go (connect.html frame 38): the start page, with what happened
         showStart({title: "You no longer have access to " + m.server.name + ".", body: result.error.message})
@@ -500,18 +577,52 @@ sub showStart(notice as dynamic)
     m.joinPages.notice = notice
     m.joinPages.page = "start"
     m.joinPages.active = true
-    ' "this TV finds the server once you've joined": the account's list is read again each minute
-    m.again.duration = 60
+    ' "this TV finds the server once you've joined": checks again with ±20% jitter
+    scheduleStartPoll(0)
+end sub
+
+sub scheduleStartPoll(retryAfter = 0 as integer)
+    m.again.duration = retryDelaySeconds(60, retryAfter)
     m.again.control = "start"
+end sub
+
+sub onStartCheck(event as object)
+    if late(event) then return
+    result = event.getData()
+    ctx = event.getRoSGNode().ctx
+    if isServerListUnchanged(result, ctx.version)
+        scheduleStartPoll(0)
+        return
+    end if
+    if result.status = 200 or result.status = 404
+        if result.status = 404
+            cleared = {}
+            cleared["porticoListToken:" + ctx.accountId] = ""
+            storeWrite(cleared)
+        end if
+        ask("GET", services(), "/v1/servers?signature=rsa", invalid, "onStartServers", {accountId: ctx.accountId}, "", accountToken())
+        return
+    end if
+    scheduleStartPoll(retryAfterOf(result))
 end sub
 
 sub onStartServers(event as object)
     if late(event) then return
     result = event.getData()
-    if result.ok and result.data <> invalid and result.data.list <> invalid and listedServers(result.data.list.payload).count() > 0
-        loadServers()
+    if result.ok and result.data <> invalid and result.data.list <> invalid
+        listed = listedServers(result.data.list.payload)
+        accountId = storeRead("porticoAccountId")
+        version = listedVersion(result.data.list.payload, result.data.listVersion)
+        listToken = listTokenOf(result.data)
+        saveCachedServerList(accountId, listToken, version, listed)
+        if listed.count() > 0
+            prepareServerListView()
+            applyServerList(listed)
+            return
+        end if
+        scheduleStartPoll(0)
     else
-        m.again.control = "start"
+        scheduleStartPoll(retryAfterOf(result))
     end if
 end sub
 
@@ -537,7 +648,7 @@ end sub
 sub onJoinSubmitted(event as object)
     m.step = m.step + 1        ' a new attempt: answers to an earlier one are dropped
     m.inviteCode = event.getData().code
-    m.candidates = addressCandidates(event.getData().address)
+    m.candidates = dedupeAddresses(addressCandidates(event.getData().address))
     if m.candidates.count() = 0
         m.joinPages.note = "Enter the server’s address first."
         return
@@ -551,18 +662,19 @@ sub tryJoinAddress()
         m.joinPages.note = "No Portico server answered at that address. Check the address, and that this TV can reach it."
         return
     end if
-    ask("GET", m.candidates.shift(), "/v1/system", invalid, "onJoinSystem")
+    ask("GET", m.candidates[0], "/v1/system", invalid, "onJoinSystem", {probeAddresses: m.candidates, timeoutMs: 3500})
 end sub
 
 sub onJoinSystem(event as object)
     if late(event) then return
     result = event.getData()
     if not result.ok or result.data = invalid or result.data.id = invalid
-        tryJoinAddress()
+        m.joinPages.note = "No Portico server answered at that address. Check the address, and that this TV can reach it."
         return
     end if
     origin = event.getRoSGNode().ctx.origin
-    m.server = {id: result.data.id, name: result.data.name, origin: origin}
+    if result.origin <> invalid and result.origin <> "" then origin = result.origin
+    m.server = {id: result.data.id, name: result.data.name, origin: origin, addresses: [origin]}
     if result.data.signIn = "portico"
         showState("opening")
         m.invitation = m.inviteCode
@@ -596,7 +708,8 @@ sub onAccepted(event as object)
         if result.data.profiles <> invalid then profiles = result.data.profiles
         m.stage = ""
         m.step = m.step + 1
-        m.top.signedIn = {origin: event.getRoSGNode().ctx.origin, serverName: m.server.name, serverId: m.server.id, session: result.data.session, profiles: profiles}
+        origin = event.getRoSGNode().ctx.origin
+        m.top.signedIn = {origin: origin, addresses: [origin], serverName: m.server.name, serverId: m.server.id, session: result.data.session, profiles: profiles}
     else
         m.joinPages.note = result.error.message
     end if
@@ -660,7 +773,7 @@ end function
 
 ' --- the pages for what can go wrong (connect.html frames 8 to 13 and 35) --------------------
 
-sub showState(kind as string, why = "" as string)
+sub showState(kind as string, why = "" as string, retryAfter = 0 as integer)
     ' a join that goes wrong on the way says why on its own page, where the code can be tried again
     if m.invitation <> invalid and kind <> "opening"
         if kind = "waiting" then why = "The server isn’t answering. Try again in a moment."
@@ -676,16 +789,17 @@ sub showState(kind as string, why = "" as string)
         setPage("", "Opening " + name + "…", "Portico is checking that it’s online and signing you in.", [["choose", "Choose another server"]])
     else if kind = "waiting"
         setPage("warning", "Waiting for " + name, "Portico will connect by itself when it’s back.", [["again", "Check now"], ["choose", "Choose another server"]])
-        countDown()
+        countDown(retryAfter)
     else if kind = "accounts"
         setPage("warning", "Waiting for Portico Accounts", "Portico Accounts aren’t answering right now. " + name + " isn’t affected; Portico will open it as soon as they’re back.", [["again", "Check now"]])
-        countDown()
+        countDown(retryAfter)
     else if kind = "refused"
         setPage("warning", "You no longer have access to " + name, why, [["choose", "Choose another server"], ["refresh", "Refresh servers"]])
     else if kind = "cant"
         setPage("warning", "Portico can’t open " + name, why, [["again", "Try again"], ["choose", "Choose another server"]])
     else if kind = "failed"
         setPage("warning", "Your servers couldn’t be loaded", "Check your connection, then try again.", [["refresh", "Try again"]])
+        if retryAfter > 0 then countDown(retryAfter)
     else if kind = "update"
         setPage("warning", "Update Portico to continue", why, [["local", "Use a local server"]])
     end if
@@ -704,11 +818,13 @@ sub setPage(icon as string, title as string, body as string, buttons as object)
     m.page.buttons = row
 end sub
 
-' Waiting checks again by itself: after 20 seconds, then doubling up to five minutes (connect-03).
-sub countDown()
+' Waiting checks again by itself: 20s -> 40s -> ... -> 300s with ±20% jitter,
+' never undercutting a server Retry-After header.
+sub countDown(retryAfter = 0 as integer)
     if m.wait = invalid or m.wait < 20 then m.wait = 20
-    m.left = m.wait
-    m.again.duration = m.wait
+    delay = retryDelaySeconds(m.wait, retryAfter)
+    m.left = delay
+    m.again.duration = delay
     m.again.control = "start"
     m.tick.control = "start"
     onTick()
@@ -725,7 +841,18 @@ end sub
 
 sub onAgain()
     if m.stage = "start"
-        ask("GET", services(), "/v1/servers?signature=rsa", invalid, "onStartServers", {accountId: storeRead("porticoAccountId")}, "", accountToken())
+        accountId = storeRead("porticoAccountId")
+        cached = readCachedServerList(accountId)
+        if cached <> invalid
+            ask("GET", services(), serverListCheckPath(cached.token, cached.version), invalid, "onStartCheck", {accountId: accountId, version: cached.version})
+            return
+        end if
+        ask("GET", services(), "/v1/servers?signature=rsa", invalid, "onStartServers", {accountId: accountId}, "", accountToken())
+        return
+    end if
+    if m.stage = "failed"
+        m.tick.control = "stop"
+        loadServers()
         return
     end if
     if m.stage = "list" and m.allOffline = true
@@ -733,7 +860,7 @@ sub onAgain()
         m.top.findNode("listCount").text = "Checking now…"
         for i = 0 to m.servers.count() - 1
             m.servers[i].state = "checking"
-            probe(i, 0, false)
+            probe(i, false)
         end for
         return
     end if

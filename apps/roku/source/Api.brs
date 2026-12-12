@@ -15,7 +15,13 @@ function api(method as string, path as string, body as dynamic, callback as stri
     ' and never receives stale callbacks after teardown.
     reply.observeFieldScoped("result", callback)
     req = {method: method, path: path, body: body, reply: reply, public: isPublic, key: key, origin: origin, ifMatch: ifMatch, token: token}
-    if ctx <> invalid and type(ctx) = "roAssociativeArray" and ctx.accountId <> invalid then req.accountId = ctx.accountId
+    if ctx <> invalid and type(ctx) = "roAssociativeArray"
+        if ctx.accountId <> invalid then req.accountId = ctx.accountId
+        if ctx.probeAddresses <> invalid then req.probeAddresses = ctx.probeAddresses
+        if ctx.expectedServerId <> invalid then req.expectedServerId = ctx.expectedServerId
+        if ctx.timeoutMs <> invalid then req.timeoutMs = ctx.timeoutMs
+        if ctx.fanout <> invalid then req.fanout = ctx.fanout
+    end if
     m.global.api.request = req
     return reply
 end function

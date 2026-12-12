@@ -76,15 +76,39 @@ end sub
 
 ' --- Switch server: the Portico Account's servers -------------------------------------------------
 ' Read from Portico Services with the account's sign-in this TV keeps. The last list is kept and
-' shown at once; it is read again when it is more than six hours old (the foreground check of the
-' native apps) or when Refresh servers is pressed.
+' shown at once; when due (more than six hours old, or when Refresh servers is pressed), the free
+' /v1/server-list/{token} check runs first so an unchanged list skips token refresh and /v1/servers.
 sub accountServers(now as boolean)
     kept = storeRead("accountServers")
     if kept <> "" then m.accountServers = parseJson(kept)
     if storeRead("porticoRefresh") = "" then return
     age = createObject("roDateTime").asSeconds() - val(storeRead("accountServersAt"))
     if not now and kept <> "" and age < 6 * 3600 then return
+    accountId = storeRead("porticoAccountId")
+    listToken = storeRead("porticoListToken:" + accountId)
+    listVersion = storeRead("porticoListVersion:" + accountId)
+    if kept <> "" and listToken <> "" and listVersion <> ""
+        api("GET", serverListCheckPath(listToken, listVersion), invalid, "onAccountListCheck", {accountId: accountId, version: listVersion}, true, "", services())
+        return
+    end if
     api("POST", "/v1/sessions/refresh", {refreshToken: storeRead("porticoRefresh")}, "onAccountRenewed", invalid, true, "", services())
+end sub
+
+sub onAccountListCheck(event as object)
+    result = event.getData()
+    ctx = event.getRoSGNode().ctx
+    if isServerListUnchanged(result, ctx.version)
+        storeWrite({accountServersAt: createObject("roDateTime").asSeconds().toStr()})
+        return
+    end if
+    if result.status = 200 or result.status = 404
+        if result.status = 404
+            cleared = {}
+            cleared["porticoListToken:" + ctx.accountId] = ""
+            storeWrite(cleared)
+        end if
+        api("POST", "/v1/sessions/refresh", {refreshToken: storeRead("porticoRefresh")}, "onAccountRenewed", invalid, true, "", services())
+    end if
 end sub
 
 sub onAccountRenewed(event as object)
@@ -98,7 +122,14 @@ sub onAccountServers(event as object)
     result = event.getData()
     if not result.ok or result.data = invalid or result.data.list = invalid then return
     m.accountServers = listedServers(result.data.list.payload)
-    storeWrite({accountServers: formatJson(m.accountServers), accountServersAt: createObject("roDateTime").asSeconds().toStr()})
+    accountId = storeRead("porticoAccountId")
+    version = listedVersion(result.data.list.payload, result.data.listVersion)
+    listToken = listTokenOf(result.data)
+    saved = {accountServers: formatJson(m.accountServers), accountServersAt: createObject("roDateTime").asSeconds().toStr()}
+    if listToken <> "" then saved["porticoListToken:" + accountId] = listToken
+    if version <> "" then saved["porticoListVersion:" + accountId] = version
+    if listToken <> "" and version <> "" then saved["porticoListCache:" + accountId] = formatJson(compactListedServers(m.accountServers))
+    storeWrite(saved)
     redraw()
 end sub
 

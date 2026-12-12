@@ -94,3 +94,15 @@ echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/mosaic.brs components/kit/Mosaic.brs source/Theme.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# Track N3 networking overhaul: concurrent Happy Eyeballs probing, Retry-After + jitter, mid-session route failover.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/networking.brs components/tasks/ApiTask.brs source/Servers.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# AccountPages server-list watch check (/v1/server-list/{token}), Retry-After, jittered backoff, concurrent probes.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/account_network.brs components/screens/AccountPages.brs source/Servers.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# ServerScreen lazy active-tab fetching, brief in-memory caching, explicit refresh, and teardown cleanup.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/serverscreen.brs components/screens/ServerScreen.brs source/Server.brs source/ServerPages.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
