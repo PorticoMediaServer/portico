@@ -93,7 +93,7 @@ sub onModel()
     if model.hints <> invalid then hints.hints = model.hints else hints.hints = []
     if model.hints <> invalid then m.bottom = frames().sheet.hintsY - 46
     hints.translation = [m.x, frames().sheet.hintsY]
-    m.window.clippingRect = [-60, -40, m.width + 120, m.bottom - m.listTop + 40]
+    m.window.clippingRect = [0, 0, m.width, m.bottom - m.listTop]
     m.open = ""
     if model.open <> invalid then m.open = model.open
     m.scroll = 0

@@ -31,11 +31,17 @@ sub draw()
     end if
 end sub
 
-' Up to three initials, one from each word: "Summit Sports Extra" is SSE.
+' Up to three characters: one initial per word, keeping short trailing numbers whole ("Northwind 24" is N24, "Summit Sports Extra" is SSE).
 function initialsOfChannel(name as string) as string
     out = ""
     for each word in name.trim().split(" ")
-        if word <> "" and len(out) < 3 then out = out + ucase(left(word, 1))
+        if word <> "" and len(out) < 3
+            if val(word) > 0 and len(word) <= 3 - len(out) and word = int(val(word)).toStr()
+                out = out + word
+            else
+                out = out + ucase(left(word, 1))
+            end if
+        end if
     end for
     return out
 end function

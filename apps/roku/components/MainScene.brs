@@ -901,9 +901,10 @@ sub setArt(art as dynamic)
     ' Show backdrops off (Settings, Appearance): the plain backdrop only
     if m.global.looks.showBackdrops = false then art = ""
     if left(art, 7) = "poster|"
-        m.backdrop.poster = imageUrl(mid(art, 8), 400, 600)
+        path = mid(art, 8)
+        m.backdrop.poster = imageUrl(path, 240, 360)
         m.backdrop.tint = ""
-        m.backdrop.art = ""
+        m.backdrop.art = ambientUrl(path)
     else if left(art, 6) = "cover|"
         m.backdrop.poster = ""
         m.backdrop.tint = "pkg:/images/cover-" + mid(art, 7) + ".jpg"

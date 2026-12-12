@@ -52,20 +52,72 @@ sub onChange()
     icon.visible = (m.top.icon <> "")
     m.top.findNode("disc").visible = (m.top.icon <> "")
     if m.top.icon <> "" then icon.uri = "pkg:/images/i-" + m.top.icon + "-32.png"
+    fitTitle()
 end sub
 
-' Bottom-aligned on its line, so a second line goes up, clear of the icon, and the sentence sits
-' a little lower; the buttons stay on their line.
+' Bottom-aligned on its line when `small` is true, so a second line goes up clear of the icon;
+' on a default state, a title that would truncate at 96 px steps down and wraps cleanly onto two
+' lines (or 64 px if very long) so no heading ever ends in an ellipsis.
 sub onSmall()
-    if not m.top.small then return
+    fitTitle()
+end sub
+
+sub fitTitle()
+    c = colours()
     f = frames()
+    x = f.gutter
+    y = f.state.y
+    maxW = 1500
     title = m.top.findNode("title")
-    setType(title, "authTitle", colours().text)
+    body = m.top.findNode("body")
+    if m.top.small
+        title.wrap = false
+        title.width = 0
+        title.height = 0
+        setType(title, "authTitle", c.text)
+        w72 = title.boundingRect().width
+        if w72 > maxW * 1.85
+            setType(title, "pageTitle", c.text)
+            title.lineSpacing = -14
+        else
+            title.lineSpacing = -20     ' Roku's own gap between 72 px lines is loose
+        end if
+        title.width = maxW
+        title.wrap = true
+        title.maxLines = 2
+        title.height = 240
+        title.vertAlign = "bottom"
+        title.translation = [x - 4, y + 290 - 240]
+        body.translation = [x, y + 300]
+        return
+    end if
+    title.wrap = false
+    title.width = 0
+    title.height = 0
+    title.vertAlign = "top"
+    title.lineSpacing = 0
+    setType(title, "display", c.text)
+    if title.boundingRect().width <= maxW
+        title.width = maxW
+        title.maxLines = 1
+        title.translation = [x - 4, y + 110]
+        body.translation = [x, y + 268]
+        return
+    end if
+    setType(title, "authTitle", c.text)
+    w72 = title.boundingRect().width
+    if w72 > maxW * 1.85
+        setType(title, "pageTitle", c.text)
+        title.lineSpacing = -14
+    else
+        title.lineSpacing = -18
+    end if
+    title.width = maxW
     title.wrap = true
     title.maxLines = 2
-    title.lineSpacing = -20     ' Roku's own gap between 72 px lines is loose
-    title.height = 240
-    title.vertAlign = "bottom"
-    title.translation = [f.gutter - 4, f.state.y + 290 - 240]
-    m.top.findNode("body").translation = [f.gutter, f.state.y + 300]
+    title.translation = [x - 4, y + 110]
+    bodyY = y + 268
+    afterTitle = y + 110 + title.boundingRect().height + 24
+    if afterTitle > bodyY then bodyY = afterTitle
+    body.translation = [x, bodyY]
 end sub

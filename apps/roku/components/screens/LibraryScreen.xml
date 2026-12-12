@@ -43,7 +43,9 @@
       <Label id="viewFacts"/>
       <ButtonRow id="viewActions"/>
     </Group>
-    <Group id="tools"/>
+    <Group id="toolWindow">
+      <Group id="tools"/>
+    </Group>
     <Group id="chips"/>
     <Label id="count"/>
     <MarkupGrid id="grid" itemComponentName="Card" numColumns="7" numRows="3"

@@ -149,6 +149,18 @@ sub main()
     onCleanup()
     check("onCleanup cancels and releases DiscoveryTask on screen unmount", task2.cancel = true and task2.control = "stop" and m.discovery = invalid)
 
+    ' Local discovery card shows spinner status when empty and hides it when servers arrive
+    fresh()
+    showLocal()
+    check("local screen shows On this network label and discovery status card while empty", m.nodes.nearbyLabel.text = "On this network" and m.nodes.nearbyEmpty.visible = true and m.nodes.nearbyStatus.text = "Looking on this network…" and m.nodes.nearbySpin.control = "start")
+    m.discovery = {isSameNode: function(other as object) as boolean : return true : end function}
+    onDiscoveryDone({getRoSGNode: function() as object : return m.node : end function, node: m.discovery})
+    check("discovery timeout updates status text while keeping On this network heading", m.nodes.nearbyLabel.text = "On this network" and instr(1, m.nodes.nearbyStatus.text, "Still looking") > 0)
+    m.discovery = {isSameNode: function(other as object) as boolean : return true : end function}
+    onFound({data: [{id: "srv_lan", fp: "f", ip: "192.168.1.50", port: 32500}], getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m.node : end function, node: m.discovery})
+    answer(lastSent(), {ok: true, status: 200, data: {id: "srv_lan", name: "LAN"}})
+    check("listing a server hides empty discovery card and stops spinner", m.nodes.nearbyEmpty.visible = false and m.nodes.nearbySpin.control = "stop")
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 

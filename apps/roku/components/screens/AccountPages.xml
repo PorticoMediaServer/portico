@@ -29,7 +29,7 @@
     <Group id="code" visible="false">
       <Poster id="codeMark" uri="pkg:/images/wordmark.png" width="176" height="40"/>
       <!-- bottom-aligned on its line, so a second line goes up and the steps never move -->
-      <Label id="codeTitle" text="Activate Portico on this TV" width="940" height="240" vertAlign="bottom" wrap="true" maxLines="2"/>
+      <Label id="codeTitle" text="Activate Portico on this TV" width="900" height="240" vertAlign="bottom" wrap="true" maxLines="2"/>
       <MultiStyleLabel id="codeHow" width="760" wrap="true" maxLines="4"/>
       <ButtonRow id="codeButtons"/>
       <Label id="codeNote" width="820" wrap="true" maxLines="2"/>

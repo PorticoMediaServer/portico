@@ -172,8 +172,9 @@ sub onAlbums(event as object)
     m.albumItems = result.data.items
     cards = createObject("roSGNode", "ContentNode")
     for each album in m.albumItems
-        card = cardFor(album, "square")
-        card.art = imageUrl(card.art, 214, 214)
+        card = gridCard(album)
+        card.artHeight = 200
+        card.art = imageUrl(card.art, 200, 200)
         cards.createChild("ContentNode").addFields(card)
     end for
     m.albums.heading = "Albums"

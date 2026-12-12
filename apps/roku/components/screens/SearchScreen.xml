@@ -26,7 +26,7 @@
     <Label id="query" vertAlign="center"/>
     <Rectangle id="caret" width="3" height="40"/>
     <Keyboard id="keyboard"/>
-    <Label id="none" wrap="true" maxLines="2"/>
+    <Label id="none" wrap="false"/>
     <Label id="note" wrap="true" maxLines="3"/>
     <StateRow id="failed" visible="false"/>
     <Timer id="rest" duration="0.3"/>

@@ -135,9 +135,24 @@ sub onTyped()
     m.rest.control = "start"       ' results follow once typing rests
 end sub
 
+function caretOffset(textWidth as float, maxWidth as float) as float
+    if textWidth <= 0 then return 0
+    x = textWidth + 4
+    if x > maxWidth then x = maxWidth
+    return x
+end function
+
 sub placeCaret()
     s = frames().search
-    m.caret.translation = [m.query.translation[0] + m.query.boundingRect().width + 4, frames().browse.titleY + (s.boxHeight - 40) / 2]
+    maxW = s.boxWidth - 100
+    textW = 0
+    if m.query.text <> ""
+        ' Measure the rendered text width (boundingRect returns fixed width while width > 0), then clamp inside the box.
+        m.query.width = 0
+        textW = m.query.boundingRect().width
+        m.query.width = maxW
+    end if
+    m.caret.translation = [m.query.translation[0] + caretOffset(textW, maxW), frames().browse.titleY + (s.boxHeight - 40) / 2]
 end sub
 
 sub askSearch()
