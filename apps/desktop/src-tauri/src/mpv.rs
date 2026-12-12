@@ -742,6 +742,11 @@ impl Mpv {
         next
     }
 
+    #[cfg(test)]
+    pub(crate) fn test_open_slot(&self) -> u64 {
+        self.opened()
+    }
+
     /// Follows one opening until its window closes, mpv quits, or mpv is given anything else,
     /// reading every `every`: where it was left, and whether it played to the end (None if it never played).
     pub fn follow(&self, opening: u64, every: Duration) -> Option<(f64, bool)> {
@@ -895,6 +900,48 @@ impl Mpv {
             // `running` drops here, cleaning up the IPC socket folder (and ensuring child is reaped).
         }
         self.notify_followers();
+    }
+
+    /// Stops mpv cleanly if it is still on any of `openings`, discarding any final reading so
+    /// forgotten-scope playback never records progress, and waits for the child process to exit so
+    /// OS file handles are released before downloaded files are removed.
+    pub fn quit_for_openings(&self, openings: &[u64]) -> bool {
+        if openings.is_empty() {
+            return false;
+        }
+        let stopped = if let Ok(mut held) = self.running.lock() {
+            let current = self.opening.load(Ordering::SeqCst);
+            if !openings.contains(&current) {
+                false
+            } else {
+                self.opening.fetch_add(1, Ordering::SeqCst);
+                if let Ok(mut final_reading) = self.final_reading.lock() {
+                    *final_reading = None;
+                }
+                if let Some(mut running) = held.take() {
+                    let _ = Self::request_with_timeout(&mut running, json!(["quit"]), Duration::from_millis(500));
+                    let deadline = Instant::now() + QUIT_TIMEOUT;
+                    loop {
+                        if running.child.try_wait().ok().flatten().is_some() {
+                            break;
+                        }
+                        if Instant::now() >= deadline {
+                            let _ = running.child.kill();
+                            let _ = running.child.wait();
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(25));
+                    }
+                }
+                true
+            }
+        } else {
+            false
+        };
+        if stopped {
+            self.notify_followers();
+        }
+        stopped
     }
 }
 
@@ -1141,6 +1188,60 @@ mod tests {
         assert_eq!(chapter_sets.len(), 2);
         assert_eq!(chapter_sets[0], &json!(["set_property", "chapters-file", "/tmp/test-chapters.ffmeta"]));
         assert_eq!(chapter_sets[1], &json!(["set_property", "chapters-file", ""]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn quit_for_openings_stops_matching_opening_discards_reading_and_ignores_other_openings() {
+        use std::os::unix::net::UnixListener;
+        let (sock, folder) = ipc_address().unwrap();
+        let dir = folder.unwrap();
+        let listener = UnixListener::bind(&sock).unwrap();
+        let srv = std::thread::spawn(move || {
+            let Ok((mut stream, _)) = listener.accept() else { return };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                if let Ok(req) = serde_json::from_str::<Value>(&line) {
+                    let id = req["request_id"].as_u64().unwrap_or(0);
+                    let resp = json!({"request_id": id, "error": "success", "data": null}).to_string() + "\n";
+                    let _ = stream.write_all(resp.as_bytes());
+                }
+                line.clear();
+            }
+        });
+        let child = Command::new("sleep").arg("30").spawn().unwrap();
+        let pid = child.id();
+        let (writer, reader) = connect(&sock).unwrap();
+        let mpv = std::sync::Arc::new(Mpv::default());
+        let opening = mpv.opened();
+        *mpv.running.lock().unwrap() = Some(Running {
+            child,
+            writer,
+            reader: BufReader::new(reader),
+            next: 0,
+            folder: Some(dir.clone()),
+        });
+
+        // A non-matching opening must leave the active mpv process untouched.
+        assert!(!mpv.quit_for_openings(&[opening + 99]));
+        assert!(mpv.running.lock().unwrap().is_some());
+
+        // Spawn a follower waiting on a long poll interval; quit_for_openings must wake & stop it promptly.
+        let follower_mpv = mpv.clone();
+        let follower = std::thread::spawn(move || follower_mpv.follow(opening, Duration::from_secs(10)));
+        std::thread::sleep(Duration::from_millis(50));
+
+        let started = Instant::now();
+        assert!(mpv.quit_for_openings(&[opening]));
+        let result = follower.join().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(3), "follower must wake promptly on quit_for_openings");
+        assert!(result.is_none(), "forgotten-scope stop must discard final reading");
+        assert!(mpv.running.lock().unwrap().is_none(), "mpv child stopped");
+        assert!(mpv.final_reading.lock().unwrap().is_none(), "final_reading cleared");
+        assert!(!dir.exists(), "IPC socket dir removed");
+        assert_ne!(unsafe { libc::kill(pid as libc::pid_t, 0) }, 0, "mpv child reaped");
+        let _ = srv.join();
     }
 
     #[cfg(target_os = "linux")]
