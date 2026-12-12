@@ -63,6 +63,7 @@ func RuntimeIdentity(ctx context.Context, executable string) (string, bool, erro
 	}
 	sort.Strings(paths)
 	sum := sha256.New()
+	copyBuf := make([]byte, 32<<10)
 	last := ""
 	var total int64
 	for _, path := range paths {
@@ -103,7 +104,7 @@ func RuntimeIdentity(ctx context.Context, executable string) (string, bool, erro
 		fmt.Fprintf(sum, "%s\x00%s\x00%d:%d:%d:%d:%v:%v\x00%d:%d:%d:%d:%v:%v\x00", path, resolved,
 			fileStat.Dev, fileStat.Ino, fileStat.Mode, before.Size(), fileStat.Mtim, fileStat.Ctim,
 			entryStat.Dev, entryStat.Ino, entryStat.Mode, entry.Size(), entryStat.Mtim, entryStat.Ctim)
-		count, readErr := io.Copy(sum, identityReader{ctx, io.LimitReader(source, before.Size()+1)})
+		count, readErr := io.CopyBuffer(sum, identityReader{ctx, io.LimitReader(source, before.Size()+1)}, copyBuf)
 		after, statErr := source.Stat()
 		source.Close()
 		current, currentErr := os.Stat(path)

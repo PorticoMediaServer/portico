@@ -14,3 +14,7 @@ func inventoryIdentity(ctx context.Context, executable string) (string, bool, er
 func cachedHardwareIdentity(ctx context.Context, executable string) (string, bool) {
 	return mediaexec.CachedRuntimeIdentity(ctx, executable)
 }
+
+func verifiedHardwareIdentity(ctx context.Context, executable string) (string, bool) {
+	return mediaexec.VerifiedRuntimeIdentity(ctx, executable)
+}

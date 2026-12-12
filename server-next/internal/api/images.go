@@ -3,7 +3,9 @@ package api
 import (
 	"bytes"
 	"errors"
+	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -22,8 +24,12 @@ func (s *Server) imageRoutes() {
 	route := &Route{Pattern: "GET /v1/images/{id}", Access: Public, Scope: ScopeOpen, ResponseContentType: "image/*"}
 	s.routes = append(s.routes, route)
 	s.mux.HandleFunc(route.Pattern, func(w http.ResponseWriter, r *http.Request) {
+		var query url.Values
+		if r.URL.RawQuery != "" {
+			query = r.URL.Query()
+		}
 		size := func(name string) (int, bool) {
-			text := r.URL.Query().Get(name)
+			text := query.Get(name)
 			if text == "" {
 				return 0, true
 			}
@@ -36,39 +42,61 @@ func (s *Server) imageRoutes() {
 			s.writeError(w, r, ErrInvalid("Give w and h as whole numbers of pixels."))
 			return
 		}
-		variant := r.URL.Query().Get("size")
+		variant := query.Get("size")
 		if variant != "" && variant != "small" && variant != "large" && variant != artwork.AmbientVariant &&
-			variant != artwork.AmbientVariantV2 || len(r.URL.Query()["size"]) > 1 {
+			variant != artwork.AmbientVariantV2 || len(query["size"]) > 1 {
 			s.writeError(w, r, ErrInvalid("Give size as small, large, ambient-v1 or ambient-v2."))
 			return
 		}
-		var data []byte
-		var contentType string
+		id := r.PathValue("id")
+		var pic artwork.Opened
 		var err error
-		if variant == artwork.AmbientVariant {
-			data, contentType, err = s.artwork.ReadAmbient(r.PathValue("id"))
-		} else if variant == artwork.AmbientVariantV2 {
-			data, contentType, err = s.artwork.ReadAmbientV2(r.PathValue("id"))
+		if variant == artwork.AmbientVariant || variant == artwork.AmbientVariantV2 {
+			pic, err = s.artwork.OpenAmbient(id, variant)
 		} else {
 			if variant == "small" {
 				width, height = 1, 1
 			} else if variant == "large" {
 				width, height = 0, 0
 			}
-			data, contentType, err = s.artwork.Read(r.PathValue("id"), width, height)
+			pic, err = s.artwork.Open(id, width, height)
 		}
+		defer pic.Close()
 		switch {
-		case errors.Is(err, artwork.ErrNotFound), err == nil && !strings.HasPrefix(contentType, "image/"):
+		case errors.Is(err, artwork.ErrNotFound), err == nil && !strings.HasPrefix(pic.ContentType, "image/"):
 			s.writeError(w, r, ErrNotFound())
 			return
 		case err != nil:
 			s.writeError(w, r, err)
 			return
 		}
-		w.Header().Set("Content-Type", contentType)
+		etag := `"` + id + "-" + variant + "-" + strconv.FormatInt(pic.Size, 10) + `"`
+		w.Header().Set("Content-Type", pic.ContentType)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
-		w.Header().Set("ETag", `"`+r.PathValue("id")+"-"+variant+"-"+strconv.Itoa(len(data))+`"`)
-		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
+		w.Header().Set("ETag", etag)
+		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		if pic.File == nil && (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+			r.Header.Get("Range") == "" && r.Header.Get("If-None-Match") == "" &&
+			r.Header.Get("If-Match") == "" && r.Header.Get("If-Modified-Since") == "" &&
+			r.Header.Get("If-Unmodified-Since") == "" {
+			w.Header().Set("Accept-Ranges", "bytes")
+			w.Header().Set("Content-Length", strconv.FormatInt(pic.Size, 10))
+			w.WriteHeader(http.StatusOK)
+			if r.Method != http.MethodHead {
+				_, _ = w.Write(pic.Data)
+			}
+			return
+		}
+		var content io.ReadSeeker
+		if pic.File != nil {
+			content = pic.File
+		} else {
+			content = bytes.NewReader(pic.Data)
+		}
+		http.ServeContent(w, r, "", time.Time{}, content)
 	})
 }

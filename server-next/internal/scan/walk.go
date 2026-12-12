@@ -652,10 +652,13 @@ func (r *run) store(f *folder, gone []db.FileRef) error {
 	units := r.units(f)
 	// Files no title claimed are stored too: artwork, sidecars of nothing, files with problems.
 	rest := unit{}
-	claimed := map[*found]bool{}
-	for _, u := range units {
-		for _, file := range u.files {
-			claimed[file] = true
+	var claimed map[*found]bool
+	if len(units) > 0 && len(f.files) > 0 {
+		claimed = make(map[*found]bool, len(f.files))
+		for _, u := range units {
+			for _, file := range u.files {
+				claimed[file] = true
+			}
 		}
 	}
 	for _, file := range f.files {
@@ -665,7 +668,9 @@ func (r *run) store(f *folder, gone []db.FileRef) error {
 	}
 	// A title may reference an unclaimed cover file: store sidecars first even when
 	// that title fills the batch and is flushed before the rest of the folder.
-	units = append([]unit{rest}, units...)
+	if len(rest.files) > 0 {
+		units = append([]unit{rest}, units...)
+	}
 
 	// Folders share transactions: a library of one film to a folder would otherwise sync the
 	// disk once for every film.
@@ -740,6 +745,29 @@ func (r *run) flush() error {
 	}
 	if r.s.Progress != nil {
 		r.s.Progress(r.stats)
+	}
+	// Reuse bounded batch slice backing arrays across transactions so full scans
+	// avoid repeated slice-growth copies of ImportItem and ImportFile structs.
+	const maxReuseCap = 1024
+	if cap(batch.Items) <= maxReuseCap {
+		clear(batch.Items)
+		r.pending.Items = batch.Items[:0]
+	}
+	if cap(batch.Files) <= maxReuseCap {
+		clear(batch.Files)
+		r.pending.Files = batch.Files[:0]
+	}
+	if cap(batch.Dirs) <= maxReuseCap {
+		clear(batch.Dirs)
+		r.pending.Dirs = batch.Dirs[:0]
+	}
+	if cap(batch.Moves) <= maxReuseCap {
+		clear(batch.Moves)
+		r.pending.Moves = batch.Moves[:0]
+	}
+	if cap(batch.Gone) <= maxReuseCap {
+		clear(batch.Gone)
+		r.pending.Gone = batch.Gone[:0]
 	}
 	return err
 }

@@ -305,6 +305,16 @@ func hardwareRuntimeIdentity(ctx context.Context, executable string) (string, er
 	return identity, nil
 }
 
+// probeRuntimeIdentity reuses a completed native generation when live stat/ctime/symlink
+// checks confirm every file in the closure is unchanged, avoiding repeated full-library
+// SHA-256 passes across each hardware backend and device probe.
+func probeRuntimeIdentity(ctx context.Context, executable string) (string, error) {
+	if identity, ok := verifiedHardwareIdentity(ctx, executable); ok && identity != "" {
+		return identity, nil
+	}
+	return hardwareRuntimeIdentity(ctx, executable)
+}
+
 func invalidHardwareObservation(out HardwareProbe, reason string) HardwareProbe {
 	out.Available, out.Reason, out.Identity = false, reason, ""
 	out.NativeFilters, out.ScaleFilters, out.ToneMapFilters, out.ToneMapWithoutMastering, out.DeinterlaceFilters = false, false, false, false, false
@@ -476,15 +486,16 @@ func (d *HardwareDetector) probe(ctx context.Context, executable string, backend
 		out.Reason = ProbeDisabled
 		return out
 	}
-	identity, err := hardwareRuntimeIdentity(ctx, executable)
+	if !spec.supported() {
+		out.Encoder = spec.encoder
+		return out
+	}
+	identity, err := probeRuntimeIdentity(ctx, executable)
 	if err != nil {
 		out.Reason = ProbeEncodeFailed
 		return out
 	}
 	out.Identity, out.Encoder = identity, spec.encoder
-	if !spec.supported() {
-		return out
-	}
 	if !force && deviceCircuitOpen(backend, device) {
 		out.Reason = ProbeCircuitOpen
 		return out
@@ -639,7 +650,7 @@ func (d *HardwareDetector) probe(ctx context.Context, executable string, backend
 	}
 	// A replacement during any codec/filter probe cannot publish or memoize a
 	// result for the old executable or library generation.
-	current, err := hardwareRuntimeIdentity(ctx, executable)
+	current, err := probeRuntimeIdentity(ctx, executable)
 	if err != nil || current != identity {
 		return invalidHardwareObservation(out, ProbeEncodeFailed)
 	}
@@ -792,7 +803,7 @@ func (d *HardwareDetector) Select(ctx context.Context, executable, configured, d
 			return probe
 		}
 	}
-	identity, _ := hardwareRuntimeIdentity(ctx, executable)
+	identity, _ := probeRuntimeIdentity(ctx, executable)
 	return HardwareProbe{Backend: BackendSoftware, Available: true, Reason: ProbeEncodeFailed, Identity: identity}
 }
 

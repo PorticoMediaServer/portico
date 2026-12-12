@@ -156,10 +156,12 @@ func (h *handler) Handle(ctx context.Context, r slog.Record) error {
 	return errors.Join(err, h.log.add(e))
 }
 
+var secretNameReplacer = strings.NewReplacer("_", "", "-", "", ".", "")
+
 // secretName says a value is one never to keep, by its name: a password, token, secret, key,
 // PIN, code, cookie, credential or signature. Names are compared without "_", "-" and ".".
 func secretName(name string) bool {
-	name = strings.NewReplacer("_", "", "-", "", ".", "").Replace(strings.ToLower(name))
+	name = secretNameReplacer.Replace(strings.ToLower(name))
 	for _, word := range []string{"password", "passwd", "token", "secret", "authorization", "passphrase", "apikey", "cookie", "credential",
 		"signature"} {
 		if strings.Contains(name, word) {

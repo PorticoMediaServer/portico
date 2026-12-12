@@ -22,6 +22,8 @@ import (
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 	"github.com/tetratelabs/wazero/experimental"
+
+	"github.com/PorticoMediaServer/portico/server-next/internal/hostlimits"
 )
 
 // PDFInfo holds the document metadata extracted from a PDF's /Info dictionary.
@@ -62,13 +64,33 @@ func UsePDFCache(dir string) {
 	pdfRenderer.Unlock()
 }
 
+// pdfPoolSettings chooses PDFium's WebAssembly memory ceiling, idle lifetime, and execution
+// engine from the host memory cap. On tightly constrained hosts, the interpreter avoids the
+// ~250 MiB spike from compiling PDFium's WASM module to native code in-process.
+func pdfPoolSettings(memory int64) (pages uint32, idle time.Duration, interpret bool) {
+	if memory > 0 && memory <= 768<<20 {
+		return 2048, 45 * time.Second, true
+	}
+	if memory > 0 && memory < 2<<30 {
+		return 3072, 2 * time.Minute, false
+	}
+	return pdfMemoryPages, pdfIdle, false
+}
+
 func pdfPool() (pdfium.Pool, error) {
 	pdfRenderer.Lock()
 	defer pdfRenderer.Unlock()
+	pages, idle, interpret := pdfPoolSettings(hostlimits.EffectiveMemoryBytes())
 	if pdfRenderer.pool == nil {
-		config := wazero.NewRuntimeConfig().WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesExceptionHandling).
-			WithMemoryLimitPages(pdfMemoryPages).WithCloseOnContextDone(true)
-		if pdfRenderer.cache != "" {
+		var config wazero.RuntimeConfig
+		if interpret {
+			config = wazero.NewRuntimeConfigInterpreter()
+		} else {
+			config = wazero.NewRuntimeConfig()
+		}
+		config = config.WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesExceptionHandling).
+			WithMemoryLimitPages(pages).WithCloseOnContextDone(true)
+		if !interpret && pdfRenderer.cache != "" {
 			if cache, err := wazero.NewCompilationCacheWithDir(pdfRenderer.cache); err == nil {
 				config = config.WithCompilationCache(cache)
 			}
@@ -84,12 +106,13 @@ func pdfPool() (pdfium.Pool, error) {
 	if pdfRenderer.idle != nil {
 		pdfRenderer.idle.Stop()
 	}
-	pdfRenderer.idle = time.AfterFunc(pdfIdle, func() {
+	pdfRenderer.idle = time.AfterFunc(idle, func() {
 		pdfRenderer.Lock()
 		defer pdfRenderer.Unlock()
 		if pdfRenderer.pool != nil {
 			pdfRenderer.pool.Close()
 			pdfRenderer.pool = nil
+			debug.FreeOSMemory()
 		}
 	})
 	return pdfRenderer.pool, nil

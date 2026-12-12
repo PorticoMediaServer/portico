@@ -634,6 +634,9 @@ func listRunDedup(ctx context.Context, tx *sql.Tx, acc access, where *query, spe
 	scanCursor := after
 	scanNulls := nulls
 	seen := newCanonicalSet()
+	if cap(page.Items) == 0 && q.Limit > 0 {
+		page.Items = make([]Item, 0, min(q.Limit+1, maxPageSize))
+	}
 	for len(page.Items) <= q.Limit {
 		need := q.Limit + 1 - len(page.Items) + skip
 		batchLimit := max(need, 40)
@@ -655,6 +658,9 @@ func listRunDedup(ctx context.Context, tx *sql.Tx, acc access, where *query, spe
 		var overlapBatch []Item
 		for _, it := range batch.Items {
 			if len(overlaps[it.Kind]) > 1 {
+				if overlapBatch == nil {
+					overlapBatch = make([]Item, 0, len(batch.Items))
+				}
 				overlapBatch = append(overlapBatch, it)
 			}
 		}

@@ -23,6 +23,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/datalock"
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 	"github.com/PorticoMediaServer/portico/server-next/internal/decoder"
+	"github.com/PorticoMediaServer/portico/server-next/internal/hostlimits"
 	"github.com/PorticoMediaServer/portico/server-next/internal/libraryfile"
 	"github.com/PorticoMediaServer/portico/server-next/internal/mediaengine"
 	"github.com/PorticoMediaServer/portico/server-next/internal/mediaexec"
@@ -95,6 +96,8 @@ func run(log *slog.Logger) (err error) {
 	}
 	defer closeServerLog(serverLog, log, &err)
 	held.Warn(log)
+	// Raise open-file limits and bind the Go runtime memory ceiling to the host or cgroup budget.
+	hostlimits.Apply()
 	// Refused here, after the log has opened, so that the reason is in the log file: a service
 	// under launchd, or the server Windows starts at sign-in, has no other place to say why.
 	if err := oldServerData(*data); err != nil {

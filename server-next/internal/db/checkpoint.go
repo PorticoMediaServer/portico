@@ -60,24 +60,37 @@ func (d *DB) walSize() (int64, time.Time) {
 }
 
 // checkpointHelper runs the helper's part of the WAL policy until the database closes.
+// It ticks every walHelperInterval while idle and switches to walDrainInterval only while
+// draining, avoiding unnecessary wakeups on an idle server.
 func (d *DB) checkpointHelper() {
 	defer close(d.helperDone)
-	tick := time.NewTicker(walDrainInterval)
+	interval := walHelperInterval
+	tick := time.NewTicker(interval)
 	defer tick.Stop()
 	var lastSize int64
 	var lastModified time.Time
-	for n := 0; ; n++ {
+	setInterval := func(next time.Duration) {
+		if interval != next {
+			interval = next
+			tick.Reset(next)
+		}
+	}
+	for {
 		select {
 		case <-d.closed:
 			return
+		case <-d.drainWake:
+			if d.draining.Load() {
+				setInterval(walDrainInterval)
+				d.copyPages()
+			}
 		case <-tick.C:
 			if d.draining.Load() {
+				setInterval(walDrainInterval)
 				d.copyPages()
 				continue
 			}
-			if n%int(walHelperInterval/walDrainInterval) != 0 {
-				continue
-			}
+			setInterval(walHelperInterval)
 			size, modified := d.walSize()
 			switch {
 			case size != lastSize || !modified.Equal(lastModified):
@@ -120,6 +133,10 @@ func (d *DB) afterWrite() {
 	case now.After(d.holdAgain):
 		d.draining.Store(true)
 		d.holdUntil = now.Add(walHoldMax)
+		select {
+		case d.drainWake <- struct{}{}:
+		default:
+		}
 	}
 	if size >= walInsistBytes && now.After(d.nextInsist) {
 		d.nextInsist = now.Add(time.Second)

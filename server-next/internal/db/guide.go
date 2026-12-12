@@ -57,7 +57,11 @@ type guideDB struct {
 }
 
 func openGuide(ctx context.Context, path string) (*guideDB, error) {
-	g, err := openGuideOnce(ctx, path)
+	return openGuideWithProfile(ctx, path, currentMemoryProfile())
+}
+
+func openGuideWithProfile(ctx context.Context, path string, profile memoryProfile) (*guideDB, error) {
+	g, err := openGuideOnce(ctx, path, profile)
 	if err == nil {
 		return g, nil
 	}
@@ -65,11 +69,11 @@ func openGuide(ctx context.Context, path string) (*guideDB, error) {
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		os.Remove(path + suffix)
 	}
-	return openGuideOnce(ctx, path)
+	return openGuideOnce(ctx, path, profile)
 }
 
-func openGuideOnce(ctx context.Context, path string) (*guideDB, error) {
-	write, err := open(path, "rwc", 1, 8<<10)
+func openGuideOnce(ctx context.Context, path string, profile memoryProfile) (*guideDB, error) {
+	write, err := openWithLimit(path, "rwc", 1, profile.guideWriteCacheKiB, profile.keptStatements)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +120,7 @@ func openGuideOnce(ctx context.Context, path string) (*guideDB, error) {
 	}
 	// The guide file is never checkpointed by a helper: let SQLite do it as it goes.
 	write.ExecContext(ctx, `PRAGMA wal_autocheckpoint = 1000`)
-	read, err := open(path, "ro", 4, 4<<10)
+	read, err := openWithLimit(path, "ro", profile.guideReadConns, profile.guideReadCacheKiB, profile.keptStatements)
 	if err != nil {
 		write.Close()
 		return nil, err
