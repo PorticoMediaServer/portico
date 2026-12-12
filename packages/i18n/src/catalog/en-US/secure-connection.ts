@@ -39,23 +39,8 @@ export const secureConnectionMessages = {
   'settings.server.secure.problemUnknown': 'The secure connection needs attention. Check the server logs for details.',
 
   // ── First-run setup with a Portico Account ──
-  'web.setup.hostedBodySecure': 'One sign-in for all your apps, easy invitations, access away from home and a secure connection, set up for you.',
-  'web.setup.nextConnectSecure': 'Next, you approve this server in your Portico Account. It then gets its secure connection by itself.',
-  'web.setup.connectTitle': 'Approve {server} in your Portico Account',
-  'web.setup.connectLede': 'Sign in and approve this server in the Portico Account window. This page updates automatically.',
-  'web.setup.connectOpen': 'Open Portico Account',
-  'web.setup.connectLater': 'Do this later',
-  'web.setup.connectLaterHelp': 'You can connect any time in Settings › Remote access. Until then, devices connect with plain HTTP.',
-  'web.setup.connectRetry': 'Start again',
 
   // ── First run from the Portico app on a phone or tablet ──
-  'setup.app.found': 'This server hasn’t been set up yet.',
-  'setup.app.start': 'Set up this server',
-  'setup.app.nextWithAccount': 'Next, this server links to {account} and sets up its secure connection automatically.',
-  'setup.app.connecting': 'Connecting {server} to {account}',
-  'setup.app.connectLede': 'Your Portico Account opens in the browser. Sign in there if you need to, approve this server, then come back here.',
-  'setup.app.notSetUp': 'This server isn’t set up yet. Set it up from the Portico app on a phone or tablet, or open its address in a browser.',
 
   // ── Signed-out screens over plain HTTP from outside the home ──
-  'signIn.plainHttp.owner': 'The server’s owner can turn on a secure connection in Settings › Remote access.',
 } as const;

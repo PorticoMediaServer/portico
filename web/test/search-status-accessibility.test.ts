@@ -10,11 +10,8 @@ registerHooks({load(url, context, next) {
   if (url.endsWith('.tsx')) return {format: 'module', source: transformTsx(url), shortCircuit: true};
   return next(url, context);
 }});
-const {SearchEmpty} = await import('../src/kit/states/SearchEmpty.tsx');
 const {SearchResultStatus} = await import('../src/screens/search/SearchResultStatus.tsx');
-test('no-match copy is a readable status and completion keeps an initially empty live region', () => {
-  const empty = renderToStaticMarkup(createElement(SearchEmpty, {title: 'No matches', body: 'Try another search'}));
-  assert.match(empty, /role="status"/);assert.match(empty, /No matches/);assert.match(empty, /Try another search/);
+test('completion keeps an initially empty live region', () => {
   const status = renderToStaticMarkup(createElement(SearchResultStatus, {count: 4, identity: 'query'}));
   assert.match(status, /role="status" aria-atomic="true"/);
   assert.doesNotMatch(status, /4 results/);

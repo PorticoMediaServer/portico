@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type {ItemResponse} from '../../packages/client-core/src/media-item.ts';
-import {castCoverPath, castCoverTarget} from '../src/screens/watch/cast-cover.ts';
+import {castCoverPath, castCoverTarget} from '../../packages/client-core/src/cast/cover.ts';
 
 const item = (fields: Partial<ItemResponse>): ItemResponse => ({
   addedAt: null, available: true, durationMs: 180_000, id: 'song-1', kind: 'song',

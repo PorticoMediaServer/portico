@@ -19,7 +19,6 @@ export * from './identity-devices.ts';
 export * from './account-notifications.ts';
 export * from './account-capacity.ts';
 export * from './route-connection.ts';
-export * from './known-servers.ts';
 export * from './portico-servers.ts';
 export * from './remote-source-choice.ts';
 export * from './audio-effects.ts';
@@ -28,7 +27,6 @@ export * from './music-signal.ts';
 export * from './music-facts.ts';
 export * from './music-mixes.ts';
 export * from './music-mixes-controller.ts';
-export * from './certificates.ts';
 export * from './delivery.ts';
 export * from './client-profile.ts';
 export type {ChannelStartOptions} from './playback-v1/channel-control.ts';
@@ -39,17 +37,11 @@ export type {OutboxKind} from './outbox-routes.ts';
 export * from './http.ts';
 export * from './viewer-service.ts';
 export * from './playback-service.ts';
-export {
-  CatalogService,
-  type CatalogSnapshot,
-  type CatalogApi,
-} from "./catalog.ts";
 
 export { type DeviceAuthorization } from "./device-authorization.ts";
 
 export { HostedGate, hostedGate, type HostedGateSnapshot, type HostedRequestKind } from "./hosted-gate.ts";
 export { CredentialSessionService,HttpCredentialApi,type CredentialContext,type CredentialRecord,type CredentialStorage,type CredentialApi,type CredentialSnapshot,type CredentialCoordinator } from "./credentials.ts";
-export {LibraryNavigationService,navigationStorageKey,type NavigationScope,type LibraryRoute,type LibraryEntityView,type EntityViewState,type NavigationFocus,type ScrollAnchor,type LibraryNavigationMetadata,type LibraryViewState,type LibraryViewUpdate,type NavigationStorage,type LibraryNavigationSnapshot} from './library-navigation.ts';
 export {readListeningSimilar,LibraryContentService,type ContentView,type ContentSurface,type ContentRoute,type ContentScope,type ContentReadContext,type LibraryContentApi,type ContentEntryKind,type ContentHeading,type ContentEntry,type ContentSection,type ContentProjection,type LibraryContentSnapshot} from './library-content.ts';
 
 export * from './hosted-security.ts';
@@ -83,7 +75,6 @@ export * from './prepared-media.ts';
 export * from './trickplay.ts';
 export {PlayerChaptersService} from './player-chapters.ts';
 export type {PlayerChapter,PlayerChaptersData,PlayerChaptersTarget,PlayerChaptersSnapshot} from './player-chapters.ts';
-export {PlayerSessionChoices,playerSessionChoices} from './player-session-choices.ts';
 export * from './listening.ts';
 export * from './preferences.ts';
 export * from './preference-effects.ts';
@@ -131,11 +122,8 @@ export {libraryNavigationIcon} from './presentation/library-navigation.ts';
 
 export {PeopleInvitationsClient,parsePublicInvitation,privatePersonNotes,personIdentity} from './direct-account.ts';
 export type {ServerInvitation,ServerShortInvitation,PublicInvitation,InvitationAccess,InvitationCreateInput,InvitationEditInput} from './direct-account.ts';
-export {highestRatingChoices} from './profile-limits.ts';
 
 export * from './account-reset.ts';
-export * from './same-tab-return.ts';
-export {buildHostedSignInStartURL, parseHostedSignInStartURL} from './hosted-sign-in-start.ts';
 
 export * from './report-context.ts';
 export {AppSessionStore, parseAppSessionRecord, type AppSessionRecord, type AppSessionStorage, type AppServerSession, type NewServerConnection, type PorticoAccountScope, type SignInKind} from './app-sessions.ts';

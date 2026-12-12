@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ApiError} from '../src/index.ts';
 import {BoundedReadError} from '../src/bounded-json.ts';
-import {captionFor, compatContentApi, formatBytes, formatClock, formatDuration, iconFor, preferenceGroupTitle, preferenceLabel, preferenceValueLabel, presentError, sanitizeContentProjection, sentence, shapeFor} from '../src/presentation/index.ts';
+import {captionFor, compatContentApi, formatBytes, formatClock, formatDuration, iconFor, presentError, sanitizeContentProjection, sentence, shapeFor} from '../src/presentation/index.ts';
 
 test('shapeFor: posters for film, TV and anime everywhere; audiobooks square; landscape episodes only in the show workspace', () => {
   for (const kind of ['movie', 'show', 'season', 'episode', 'collection', 'category'] as const) {
@@ -76,21 +76,6 @@ test('presentError: rate limits use the server hint; saves get save titles; play
   const playback = presentError({code: 'transcoding_disabled'}, 'playback');
   assert.equal(playback.title, 'Playback stopped');
   assert.match(playback.body, /conversion/);
-});
-
-test('preference copy is platform-aware and never says browser or hover off the web', () => {
-  for (const key of ['delivery.directPlay', 'delivery.transcode', 'appearance.reduceMotion']) {
-    for (const platform of ['phone', 'tv'] as const) {
-      const {label, help} = preferenceLabel(key, platform);
-      assert.ok(!/browser|hover/i.test(`${label} ${help ?? ''}`), `${key} on ${platform}: ${help}`);
-    }
-  }
-  assert.match(preferenceLabel('delivery.directPlay', 'web').help ?? '', /browser/);
-  assert.equal(preferenceGroupTitle('appearance', 'tv').description, 'Applies to this TV.');
-  assert.equal(preferenceLabel('music.audioNormalization', 'web').label, 'Volume normalization');
-  assert.equal(preferenceLabel('playback.someNewSetting', 'web').label, 'Some new setting');
-  assert.equal(preferenceValueLabel('playback.skipBackSeconds', 10), '10 seconds');
-  assert.equal(preferenceValueLabel('playback.introSkip', 'auto'), 'Skip automatically');
 });
 
 test('shared content helpers', () => {

@@ -6,7 +6,7 @@ import {cardsFixtureMessages} from '../../../../packages/i18n/src/catalog/en-US/
 import {dockFixtureMessages} from '../../../../packages/i18n/src/catalog/en-US/next/dev/dock-fixtures.ts';
 import {createArtworkRuntime, type AmbientArtSource, type ArtworkSource} from '../../kit/artwork';
 import {Button} from '../../kit/controls/Button';
-import {DockHost, DockNotice, LevelMeter, MediaSurface, dockText, type DockAction, type DockBinding, type DockControl, type DockLayout, type DockMessageId, type DockNoticeData, type DockPresentation} from '../../kit/dock';
+import {DockHost, DockNotice, LevelMeter, MediaSurface, dockText, type DockAction, type DockBinding, type DockControl, type DockLayout, type DockNoticeData, type DockPresentation} from '../../kit/dock';
 import {defineGalleryFamily, type GalleryCase} from '../gallery-registry';
 import styles from '../../kit/dock/gallery.module.css';
 import {dockReferenceColors} from '../../kit/dock/dev-colors';
@@ -144,7 +144,7 @@ add('desktop-music-resume-video', 'next.dock.case.handover', {kind: 'music', var
 add('desktop-long', 'next.dock.case.long', {variant: 'long'});
 add('desktop-film', 'next.dock.case.video', {variant: 'film'});
 for (const remoteKind of ['cast', 'play-on'] as const) for (const phase of ['connecting', 'pairing', 'waiting', 'playing', 'stopped', 'replaced', 'error'] as const) {
-  const labelKey = phase === 'pairing' ? 'next.dock.case.connecting' : `next.dock.case.${phase}` as DockMessageId;
+  const labelKey = phase === 'pairing' ? 'next.dock.case.connecting' : `next.dock.case.${phase}` as GalleryCase['labelKey'];
   add(`desktop-${remoteKind}-${phase}`, labelKey, {remote: phase, remoteKind}, 1360);
   add(`phone-${remoteKind}-${phase}`, labelKey, {layout: 'phone', remote: phase, remoteKind});
 }

@@ -1,6 +1,6 @@
 import {useEffect, useState} from 'react';
 import {useSearch} from '@tanstack/react-router';
-import {defaultI18n} from '@i18n';
+import {devT} from '../../../packages/i18n/src/catalog/en-US/next/dev/gallery.ts';
 import {loadGalleryFamilies, type GalleryFamily} from './gallery-registry';
 import type {GallerySearch} from '../platform/gallery-search';
 import styles from '../gallery.module.css';
@@ -24,9 +24,9 @@ export function KitGallery() {
   };
   return <main className={search.capture ? styles.capture : styles.gallery} data-gallery-ready={ready || undefined}>
     {!search.capture && <header className={styles.header}>
-      <h1>{defaultI18n.t('next.platform.kitTitle')}</h1>
-      {family && <label>{defaultI18n.t('next.platform.galleryFamily')}<select value={family.id} onChange={event => go(event.target.value)}>{families.map(item => <option key={item.id} value={item.id}>{defaultI18n.t(item.labelKey)}</option>)}</select></label>}
-      {specimen && <label>{defaultI18n.t('next.platform.galleryCase')}<select value={specimen.id} onChange={event => go(family!.id, event.target.value)}>{family!.cases.map(item => <option key={item.id} value={item.id}>{defaultI18n.t(item.labelKey)}</option>)}</select></label>}
+      <h1>{devT('next.platform.kitTitle')}</h1>
+      {family && <label>{devT('next.platform.galleryFamily')}<select value={family.id} onChange={event => go(event.target.value)}>{families.map(item => <option key={item.id} value={item.id}>{devT(item.labelKey)}</option>)}</select></label>}
+      {specimen && <label>{devT('next.platform.galleryCase')}<select value={specimen.id} onChange={event => go(family!.id, event.target.value)}>{family!.cases.map(item => <option key={item.id} value={item.id}>{devT(item.labelKey)}</option>)}</select></label>}
     </header>}
     <div data-gallery-capture className={styles.surface} style={{width, height}}>{Render && <Render />}</div>
   </main>;

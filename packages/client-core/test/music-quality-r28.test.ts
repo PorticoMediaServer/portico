@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {canonicalMusicQualityLadder, canonicalQualityLadder} from '../../contracts/src/types.ts';
 import {savedMusicQualities, savedMusicQualityRequest, qualityOptionRequest, qualityOptionSelected, requestInForce, savedQualityRequest} from '../src/playback-v1/quality.ts';
 import {musicQualityPresentation} from '../src/playback-v1/quality-presentation.ts';
-import {preferenceLabel,preferenceValueLabel} from '../src/presentation/preference-copy.ts';
 import {parseOptions} from '../src/playback-v1/types.ts';
 
 test('music uses a separate generated saved domain and numeric audio requests', () => {
@@ -33,11 +32,8 @@ test('real music options keep numeric audio ceilings through parser, selection a
  assert.deepEqual(options.preferred?.quality,{mode:'limit',maxAudioBitrateKbps:320});
 });
 
-test('music preference consumers use the source keys and localized bitrate units',()=>{
- assert.equal(preferenceLabel('music.qualityAway','phone').label,'Away from home');
- assert.equal(preferenceLabel('music.qualityMobile','phone').label,'On mobile data');
+test('music quality presentation exposes bitrate metadata and original hint',()=>{
  for(const q of canonicalMusicQualityLadder){
-  assert.equal(preferenceValueLabel('music.qualityMobile',q.id),q.id==='cd-quality'?'CD quality':q.audioKbps?`${q.audioKbps} kbps`:'Original');
   assert.equal(musicQualityPresentation(q.id).audioKbps,q.audioKbps);
  }
  assert.equal(musicQualityPresentation('320',true).hint,'Same as the original');

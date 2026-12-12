@@ -1,17 +1,18 @@
 import {useState, type ReactNode} from 'react';
-import {defaultI18n as i18n, formatMessage, type MessageId} from '@i18n';
+import {formatMessage} from '@i18n';
 import {controlsFixtureMessages} from '../../../../packages/i18n/src/catalog/en-US/next/dev/controls-fixtures';
+import {devT, type GalleryMessageId} from '../../../../packages/i18n/src/catalog/en-US/next/dev/gallery.ts';
 import {defineGalleryFamily, type GalleryCase} from '../gallery-registry';
 import {Button, ResumeButton, Chip, Tabs, Segmented, Switch, TextField, Select, RichSelect, Slider, type ButtonProps, type ChipProps, type SelectOption} from '../../kit/controls';
 import styles from '../../kit/controls/gallery.module.css';
 
-const t = (key: MessageId) => i18n.t(key);
+const t = (key: GalleryMessageId) => devT(key);
 const fixture = (key: keyof typeof controlsFixtureMessages) => formatMessage(controlsFixtureMessages[key], {});
 function Surface({children, stacked = false, raised = false}: {children: ReactNode; stacked?: boolean; raised?: boolean}) {
   return <div className={[stacked ? styles.stackedSpecimen : styles.specimen, raised && styles.raisedSpecimen].filter(Boolean).join(' ')}>{children}</div>;
 }
 
-function button(props: ButtonProps = {}, key: MessageId = 'next.controls.play', long = false) {
+function button(props: ButtonProps = {}, key: GalleryMessageId = 'next.controls.play', long = false) {
   return function ButtonCase() {
     const [activations, activate] = useState(0);
     return <Surface><Button {...props} onClick={() => activate(value => value + 1)} data-activations={activations}>{props.iconOnly ? undefined : long ? fixture('next.controls.fixture.longName') : t(key)}</Button></Surface>;
@@ -25,7 +26,7 @@ function resume(glass = false, phone = false) {
   };
 }
 
-function chip(props: ChipProps = {}, key: MessageId = 'next.controls.season') {
+function chip(props: ChipProps = {}, key: GalleryMessageId = 'next.controls.season') {
   return function ChipCase() {
     const [selected, select] = useState(props.selected ?? false);
     const [activations, activate] = useState(0);

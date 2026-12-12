@@ -25,8 +25,6 @@ export const connectionTrustMessages = {
   'connection.identity.codeLabel': 'Identity code',
   'connection.identity.checkHome': 'Or connect once at home instead.',
   'connection.identity.codeWrong': 'That code doesn’t match this server, so nothing was sent. Check it with its owner.',
-  'connection.certificate.unsupported': 'If this server uses its own certificate: this TV accepts only certificates from a public authority. Use the server’s http:// address on your home network, or turn on its secure connection.',
-  'connection.plainHttp.appleRemote': 'On Apple devices, plain HTTP works only on your home network. Use this server’s https:// address.',
   'connection.route.verifying': 'Verifying server connection…',
   'connection.route.networkChanged': 'Network changed. Verifying server before reconnecting…',
   'connection.route.finding': 'Finding a secure connection…',

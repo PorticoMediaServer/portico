@@ -31,7 +31,6 @@ test('email change sends inline proof and confirms the captured address, retaini
     '../../../../packages/client-core/src': {ApiError},
     '../../../../packages/client-core/src/account-notifications': {},
     '../../../../packages/client-core/src/hosted-security': {},
-    '../../../../packages/client-core/src/provider-security-proof': {},
     '../../../../packages/client-core/src/presentation/errors': {presentError: (e: Error) => ({body: e.message})},
     './account-work': {accountExpectation: () => scope, nativeAccountWork: async (_: unknown, work: any, guard: any) => {
       assert(guard.isCurrent()); const answer = await work(session); assert(guard.isCurrent()); return answer;

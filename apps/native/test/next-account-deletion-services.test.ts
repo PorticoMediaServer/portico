@@ -26,7 +26,6 @@ test('deletion requires freshly supplied proof, uses Services and signs out only
     '../../../../packages/client-core/src': {ApiError},
     '../../../../packages/client-core/src/account-notifications': {},
     '../../../../packages/client-core/src/hosted-security': {},
-    '../../../../packages/client-core/src/provider-security-proof': {},
     '../../../../packages/client-core/src/presentation/errors': {presentError: (e: Error) => ({body: e.message})},
     './account-work': {accountExpectation: () => scope, nativeAccountWork: async (_: unknown, work: any, guard: any) => {
       assert.deepEqual(guard.expected, scope); assert(guard.isCurrent()); const answer = await work(session);

@@ -1,8 +1,8 @@
 import {Fragment, useEffect, useRef, useState, type ComponentType, type ReactNode} from 'react';
-import {formatMessage, type MessageId} from '@i18n';
+import {formatMessage} from '@i18n';
 import type {FactPart} from '@portico/client-core/kit-model';
 import {titleFixtureMessages} from '../../../../packages/i18n/src/catalog/en-US/next/dev/title-fixtures.ts';
-import {defineGalleryFamily, type GalleryCase} from '../gallery-registry';
+import {defineGalleryFamily, type GalleryCase, type GalleryMessageId} from '../gallery-registry';
 import {AmbientArt, Artwork, PersonCircle, nameInitials} from '../../kit/artwork';
 import {CollectionBanner, EpisodeTile, PosterCard, SquareCard} from '../../kit/cards';
 import {TrackTable, type TrackRowData} from '../../kit/browse';
@@ -338,7 +338,7 @@ function EpisodeDisplayCase() {
   </TitleFrame></Page>;
 }
 
-const section = (id: string, label: string, render: ComponentType, height = 900): GalleryCase => ({id, labelKey: `next.platform.frame.${label}` as MessageId, width: 1440, height, render});
+const section = (id: string, label: string, render: ComponentType, height = 900): GalleryCase => ({id, labelKey: `next.platform.frame.${label}` as GalleryMessageId, width: 1440, height, render});
 export default defineGalleryFamily({id: 'frames-title', labelKey: 'next.platform.frame.titleFamily', cases: [
   section('title-film', 'titleFilm', () => <Film />, 1300),
   section('title-film-resume', 'titleFilmResume', FilmResume),
