@@ -8,7 +8,7 @@ import type {TakeAccountReturn} from '../../route-registry-return';
 import {router} from '../../router';
 import {hasTwoStepSetup} from '../../platform/two-step-continuation';
 import type {BrowserAccountEntry} from '../../platform/account-entry';
-import {browserAppSessions} from '../../platform/server-connections';
+import {readEntryAppSessions} from '../../platform/server-connections';
 import {browserAccountOrigin} from '../../platform/account-origin';
 import {moveReconnected, rememberMoveReconnected} from '../../platform/move-reconnected';
 import {AuthActions, AuthError, AuthStage, LocalServerSignIn, PorticoServerSignIn} from '../../kit/accounts';
@@ -69,7 +69,7 @@ export function AccountSignInView({entry, form, takeReturn, takeMove, initialize
     if (initialize && !started.current) {
       started.current = true;
       void initializeAccountSignIn(entry, {takeReturn, takeMove, pageOrigin, isCurrent: () => alive.current,
-        selectedOrigin: async () => (await browserAppSessions().selected())?.connection.logicalOrigin, username: value => form.setUsername(value),
+        selectedOrigin: async () => {const saved = await readEntryAppSessions(); return saved.servers.find(v => v.connection.pin.serverId === saved.selectedServerId)?.connection.logicalOrigin;}, username: value => form.setUsername(value),
       }).catch(failure => {if (alive.current) setError(failure);}).finally(() => {if (alive.current) setInitializing(false);});
     }
     return () => {alive.current = false; codeRun.current?.abort();};

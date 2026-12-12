@@ -119,11 +119,13 @@ export class AccountSecurityJournal {
   }
 }
 
+const TAB_KEY = 'portico.account-security.tab.v1';
+
 export function browserSecurityJournal() {
   const guard = secureBrowserPending<unknown>('portico.account-security.guard'); guard.assertAvailable();
-  const key = 'portico.account-security.tab.v1'; let tab = sessionStorage.getItem(key);
+  let tab = sessionStorage.getItem(TAB_KEY);
   if (tab !== null) routeBytes(tab, 32);
-  else {tab = routeBase64(crypto.getRandomValues(new Uint8Array(32))); sessionStorage.setItem(key, tab);}
+  else {tab = routeBase64(crypto.getRandomValues(new Uint8Array(32))); sessionStorage.setItem(TAB_KEY, tab);}
   return new AccountSecurityJournal(secureBrowserPending<unknown>('portico.account-security.v1:' + tab));
 }
 
@@ -157,6 +159,9 @@ export function securityCoordinatorStamp(hostedOrigin: string) {
  * action, current-transaction lookup or successor cleanup occurs. */
 export async function retireOrdinarySecurityOpening() {
   if (!globalThis.isSecureContext || !globalThis.crypto?.subtle || !navigator.locks) return;
+  // A fresh tab that never opened an account-security continuation has no journal; skip minting
+  // a random tab ID or creating an orphaned IndexedDB database on every cold page load.
+  if (typeof sessionStorage === 'undefined' || sessionStorage.getItem(TAB_KEY) === null) return;
   const journal = browserSecurityJournal(), previous = await journal.read(true);
   if (previous) await journal.clear(previous);
 }

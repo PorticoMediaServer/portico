@@ -40,7 +40,7 @@ export function LargeTitleHeader({title, actions, className}: {title: string; ac
   return <header className={[styles.largeTitle, className].filter(Boolean).join(' ')}><h1>{title}</h1>{actions}</header>;
 }
 export function PushedNavBar({title, backLabel, onBack, trailing, safeArea = true}: {title?: string; backLabel: string; onBack: () => void; trailing?: ReactNode; safeArea?: boolean}) {
-  return <header className={styles.pushedNav} data-safe-area={safeArea || undefined}><button type="button" onClick={onBack}><Icon name="i-left" size={24} />{backLabel}</button>{title && <span className={styles.pushedTitle}>{title}</span>}<div className={styles.pushedTrailing}>{trailing}</div></header>;
+  return <header className={styles.pushedNav} data-safe-area={safeArea || undefined} data-owns-phone-header="true"><button type="button" onClick={onBack}><Icon name="i-left" size={24} />{backLabel}</button>{title && <span className={styles.pushedTitle}>{title}</span>}<div className={styles.pushedTrailing}>{trailing}</div></header>;
 }
 export function ShortcutTiles({items, compact = false}: {items: readonly ShellAction[]; compact?: boolean}) {
   return <div className={styles.shortcuts} data-compact={compact || undefined}>{items.map(item => <button type="button" key={item.id} onClick={item.onAction}>{item.icon && <Icon name={item.icon} size={22} />}{item.label}</button>)}</div>;

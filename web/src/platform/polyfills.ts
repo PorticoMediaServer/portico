@@ -61,12 +61,27 @@ function tabLocks() {
     request<T>(name: string, optionsOrWork: {signal?: AbortSignal} | (() => Promise<T>), maybeWork?: () => Promise<T>): Promise<T> {
       const work = typeof optionsOrWork === 'function' ? optionsOrWork : maybeWork!;
       const signal = typeof optionsOrWork === 'function' ? undefined : optionsOrWork.signal;
+      const abortError = () => signal?.reason ?? new DOMException('The request was aborted.', 'AbortError');
+      if (signal?.aborted) return Promise.reject(abortError());
       const previous = tails.get(name) ?? Promise.resolve();
-      const run = previous.catch(() => undefined).then(() => {
-        if (signal?.aborted) throw signal.reason ?? new DOMException('The request was aborted.', 'AbortError');
+      let settled = false;
+      let finishWait: (() => void) | undefined;
+      const waited = signal ? new Promise<void>((resolve, reject) => {
+        const onAbort = () => { if (settled) return; settled = true; reject(abortError()); };
+        signal.addEventListener('abort', onAbort, {once: true});
+        finishWait = () => signal.removeEventListener('abort', onAbort);
+        void previous.catch(() => undefined).then(() => {
+          finishWait?.();
+          if (settled) return;
+          settled = true;
+          if (signal.aborted) reject(abortError()); else resolve();
+        });
+      }) : previous.catch(() => undefined);
+      const run = waited.then(() => {
+        if (signal?.aborted) throw abortError();
         return work();
       });
-      const tail = run.catch(() => undefined);
+      const tail = previous.catch(() => undefined).then(() => run.catch(() => undefined));
       tails.set(name, tail);
       void tail.then(() => { if (tails.get(name) === tail) tails.delete(name); });
       return run;

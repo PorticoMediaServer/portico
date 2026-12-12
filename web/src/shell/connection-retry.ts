@@ -54,7 +54,7 @@ export function savedSignInUnusable(error: unknown): SavedSignInUnusable | undef
   if (!error || typeof error !== 'object') return undefined;
   const value = error as {code?: unknown; signOut?: unknown};
   if (value.signOut === true) return 'ended';
-  if (value.code === 'identity_mismatch' || value.code === 'invalid_saved_connection' || value.code === 'access_refused') return 'kept';
+  if (value.code === 'identity_mismatch' || value.code === 'invalid_saved_connection' || value.code === 'access_refused' || value.code === 'refresh_unavailable' || value.code === 'refresh_unsupported') return 'kept';
   return undefined;
 }
 

@@ -361,13 +361,15 @@ export function SavedSection(bindings: SavedViewBindings & {service: SavedServic
   const phoneRows = width > 0 && width < 600 && !selecting && section.entries.length > 0 && section.entries.every(entry => entry.kind === 'playlist');
   const oneColumn = presentation.view === 'list' || phoneRows;
   const resourceRows = bindings.route.view === 'playlist' && presentation.view === 'list';
-  const ratio = square ? 1 : 2 / 3, rowHeight = phoneRows ? 80 : presentation.view === 'list' ? resourceRows ? 88 : 90 : presentation.cardWidth / ratio + 48;
+  // Match BrowseResults grid pitch (66.6px caption + 28px row gap) so two-line titles never touch the next row's poster.
+  const ratio = square ? 1 : 2 / 3, gridRowGap = oneColumn ? 0 : 28;
+  const rowHeight = phoneRows ? 80 : presentation.view === 'list' ? resourceRows ? 88 : 90 : presentation.cardWidth / ratio + 68;
   const columns = oneColumn ? 1 : Math.max(1, Math.floor((width + 16) / (presentation.cardWidth + 16)));
   const rows = Math.ceil(section.entries.length / columns);
-  const height = Math.max(rowHeight, Math.min(window.innerHeight - (root.current ? shellBottomClearance(root.current) : 0), rows * rowHeight + Math.max(0, rows - 1) * 16));
+  const height = Math.max(rowHeight, Math.min(window.innerHeight - (root.current ? shellBottomClearance(root.current) : 0), rows * rowHeight + Math.max(0, rows - 1) * gridRowGap));
   return <section className={styles.savedSection} ref={root}>
     {bindings.heading && <div className={styles.sectionHeading}><h2>{bindings.heading.label}</h2>{bindings.heading.count !== undefined && <span>{i18n.number(bindings.heading.count)}</span>}</div>}
-    <WindowedGrid collection={collection} pinnedIndex={bindings.heldEntryId ? section.entries.findIndex(entry => entry.id === bindings.heldEntryId) : undefined} label={bindings.heading?.label ?? serverTextLabel(i18n, section.heading)} height={height} cardWidth={oneColumn ? Math.max(1, width) : presentation.cardWidth} rowHeight={rowHeight} rowGap={oneColumn ? 0 : 16} gap={phoneRows ? 0 : 16} reducedMotion={presentation.reducedMotion} onVisibleRange={onVisibleRange}
+    <WindowedGrid collection={collection} pinnedIndex={bindings.heldEntryId ? section.entries.findIndex(entry => entry.id === bindings.heldEntryId) : undefined} label={bindings.heading?.label ?? serverTextLabel(i18n, section.heading)} height={height} cardWidth={oneColumn ? Math.max(1, width) : presentation.cardWidth} rowHeight={rowHeight} rowGap={gridRowGap} gap={phoneRows ? 0 : 16} reducedMotion={presentation.reducedMotion} onVisibleRange={onVisibleRange}
       renderPlaceholder={() => phoneRows ? <Skeleton width={Math.max(1, width)} height={72} /> : <Skeleton width={presentation.cardWidth} height={presentation.cardWidth / ratio} />}
       renderItem={(entry, context) => {
         const cardSelection = selection?.card(service, section.id, entry), media = mediaEntry(entry);

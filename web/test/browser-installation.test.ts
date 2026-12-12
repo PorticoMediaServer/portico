@@ -38,8 +38,8 @@ function browser(t: TestContext, saved: StoragePort, agent = userAgent) {
   // Use the application's accepted lock implementation, rather than a second test lock model.
   installInsecureContextFallbacks({crypto: globalThis.crypto, navigator});
   const request = navigator.locks.request.bind(navigator.locks), lockNames: string[] = [];
-  t.mock.method(navigator.locks, 'request', (name: string, work: () => Promise<unknown>) => {
-    lockNames.push(name); return request(name, work);
+  t.mock.method(navigator.locks, 'request', (name: string, ...rest: unknown[]) => {
+    lockNames.push(name); return (request as (name: string, ...args: unknown[]) => Promise<unknown>)(name, ...rest);
   });
   replace(t, 'navigator', navigator); replace(t, 'localStorage', saved);
   return lockNames;

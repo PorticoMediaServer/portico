@@ -27,7 +27,7 @@ export async function initializeAppInstallation(appVersion: string, signal?: Abo
   if (installed !== captured) throw new Error('platform_installation_changed');
   if (!identity || (['installationId', 'name', 'platform', 'app', 'appVersion'] as const).some(key => typeof identity[key] !== 'string')) throw new Error('invalid_platform_installation');
   setInstallationIdentity(identity);
-  // The shared web credential vault still uses its accepted cross-context lock.
-  setCredentialLock((name, work) => navigator.locks.request(name, work));
+  // The shared web credential vault still uses its accepted cross-context lock, bounded against frozen tabs.
+  setCredentialLock((name, work) => navigator.locks.request(name, {signal: AbortSignal.timeout(30_000)}, work));
   return installationIdentity();
 }

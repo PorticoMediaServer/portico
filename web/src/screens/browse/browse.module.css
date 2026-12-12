@@ -83,10 +83,10 @@
 /* Wide: the kit LibraryHeader, then the cards on the page gutter. Phone: its own title row (phone-app 4d). */
 .libraries { padding-bottom: 72px; }
 .librariesBody { padding: 28px var(--shell-gutter) 0; }
-.librariesHead h1 { margin: 0 0 28px; font-size: var(--type-lockup-size); font-weight: var(--type-lockup-weight); letter-spacing: var(--type-lockup-tracking); }
+.librariesHead h1 { margin: 0 0 28px; font-size: var(--type-page-title-size); line-height: var(--type-page-title-line); font-weight: var(--type-page-title-weight); letter-spacing: var(--type-page-title-tracking); }
 .libraryCards { display: flex; gap: 20px; flex-wrap: wrap; }
 .libraryCards[data-compact='true'] { flex-direction: column; gap: 14px; }
-@media (max-width: 599px) { .libraries { padding: 22px var(--shell-gutter) 88px; } }
+@media (max-width: 599px) { .libraries { padding: calc(var(--spec-navigation-mobile-web-top-height) + var(--frame-header-gap)) var(--shell-gutter) 88px; } .librariesHead h1 { margin-bottom: var(--frame-header-gap); } }
 @media (max-width: 599px) { .librariesBody { padding: 0; } }
 
 .unmatchedHelp {
