@@ -64,6 +64,9 @@ func logoClientWith(kind string, cfg LiveSourceConfig, control func(network, add
 		if err != nil {
 			return nil, err
 		}
+		if strings.Contains(host, "%") {
+			return nil, fmt.Errorf("%s is not on the Internet", host)
+		}
 		if own != "" && strings.ToLower(strings.TrimSuffix(host, ".")) == own {
 			return dialer.DialContext(ctx, network, address)
 		}
@@ -72,7 +75,7 @@ func logoClientWith(kind string, cfg LiveSourceConfig, control func(network, add
 			return nil, err
 		}
 		for _, a := range addresses {
-			if !fetch.PublicAddress(a.IP) {
+			if a.Zone != "" || !fetch.PublicAddress(a.IP) {
 				return nil, fmt.Errorf("%s is not on the Internet", host)
 			}
 		}

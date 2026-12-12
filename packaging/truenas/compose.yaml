@@ -6,6 +6,7 @@ services:
     restart: unless-stopped
     stop_grace_period: 45s
     environment:
+      PORTICO_PLATFORM: truenas
       PUID: "568"
       PGID: "568"
       UMASK: "0077"

@@ -243,6 +243,9 @@ func (s *Server) editMember(r *http.Request, req MemberEdit) (Member, error) {
 	}
 	if err == nil && (req.Disabled != nil || req.Role != nil || req.AllLibraries != nil || req.Libraries != nil || req.Limits != nil) {
 		s.feeds.notify()
+		if s.viewings != nil {
+			s.viewings.Recheck(r.Context())
+		}
 	}
 	return memberOut(m), memberError(err)
 }
@@ -269,6 +272,9 @@ func (s *Server) deleteMember(r *http.Request, _ None) (None, error) {
 		}
 	}
 	s.feeds.notify()
+	if s.viewings != nil {
+		s.viewings.Recheck(r.Context())
+	}
 	return None{}, nil
 }
 

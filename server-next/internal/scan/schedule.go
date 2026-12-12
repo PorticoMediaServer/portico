@@ -176,11 +176,12 @@ func (m *Manager) refreshMountWatch(ctx context.Context, lib db.Library) {
 func (m *Manager) FolderSchedule(lib db.Library, p db.LibraryPath) (watched bool, every time.Duration, ok bool) {
 	m.mu.Lock()
 	watched, known := m.watched[lib.PublicID]
+	running := m.running
 	m.mu.Unlock()
 	netShare := p.RemoteID == 0 && isNetworkShare(p.Path)
 	// Nothing is said about a library whose folders have not been looked at for watching
 	// yet: "not watched" would be a guess, and a wrong one a moment later.
-	watched, ok = watched && !lib.Options.NoWatch && !netShare, m.running && known && p.RemoteID == 0
+	watched, ok = watched && !lib.Options.NoWatch && !netShare, running && known && p.RemoteID == 0
 	every = time.Duration(lib.Options.RescanMinutes) * time.Minute
 	if every == 0 && !watched && !lib.Options.NoWatch {
 		if every = unwatchedEvery; netShare {

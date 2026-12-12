@@ -679,20 +679,25 @@ type xmlSafeReader struct {
 }
 
 func (x *xmlSafeReader) Read(p []byte) (int, error) {
-	n, err := x.r.Read(p)
-	if n > 0 {
-		j := 0
-		for i := 0; i < n; i++ {
-			b := p[i]
-			if b < 0x20 && b != '\t' && b != '\n' && b != '\r' || b == 0x7F {
-				continue
+	for {
+		n, err := x.r.Read(p)
+		if n > 0 {
+			j := 0
+			for i := 0; i < n; i++ {
+				b := p[i]
+				if b < 0x20 && b != '\t' && b != '\n' && b != '\r' || b == 0x7F {
+					continue
+				}
+				p[j] = b
+				j++
 			}
-			p[j] = b
-			j++
+			if j > 0 || err != nil {
+				return j, err
+			}
+			continue
 		}
-		n = j
+		return 0, err
 	}
-	return n, err
 }
 
 var (

@@ -135,7 +135,7 @@ type budget struct {
 var pageMemory = &budget{freed: make(chan struct{})}
 
 func (b *budget) take(ctx context.Context, n int64) error {
-	if n > memoryLimit {
+	if n <= 0 || n > memoryLimit {
 		return errPageTooLarge
 	}
 	timer := time.NewTimer(busyWait)
@@ -172,6 +172,9 @@ func (b *budget) give(n int64) {
 // as it is. Whether the page fits in memory is decided from its header, before it is unpacked.
 // The memory the smaller copy holds stays counted until done is called, once it is sent.
 func smaller(ctx context.Context, open func() (io.ReadCloser, error), width int) (out []byte, contentType string, done func(), err error) {
+	if width <= 0 {
+		return nil, "", nil, nil
+	}
 	rc, err := open()
 	if err != nil {
 		return nil, "", nil, err
@@ -206,6 +209,13 @@ func smaller(ctx context.Context, open func() (io.ReadCloser, error), width int)
 	picture, _, err := image.Decode(io.MultiReader(&header, rc))
 	if err != nil {
 		return nil, "", nil, errPageDamaged
+	}
+	bounds := picture.Bounds()
+	if bounds.Dx() <= 0 || bounds.Dy() <= 0 {
+		return nil, "", nil, errPageDamaged
+	}
+	if int64(bounds.Dx()) > (memoryLimit/12)/int64(bounds.Dy()) {
+		return nil, "", nil, errPageTooLarge
 	}
 	small := shrink(picture, width)
 	picture = nil

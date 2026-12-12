@@ -225,5 +225,12 @@ func (s *Server) revokeKey(r *http.Request, k keyKind) (None, error) {
 	if err != nil {
 		return None{}, err
 	}
-	return None{}, s.db.RevokeAPIKey(r.Context(), caller.UserID, k.kind, r.PathValue("id"), s.now())
+	if err := s.db.RevokeAPIKey(r.Context(), caller.UserID, k.kind, r.PathValue("id"), s.now()); err != nil {
+		return None{}, err
+	}
+	s.feeds.notify()
+	if s.viewings != nil {
+		s.viewings.Recheck(r.Context())
+	}
+	return None{}, nil
 }
