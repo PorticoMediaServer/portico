@@ -1,18 +1,88 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  decodeDeleteReadingSavedGroupReferenceResponse,
-  decodeGetAdminAccessInvitationResponse,
-  decodeGetBrowseFacetsResponse,
-  decodeGetDownloadArtworkResponse,
-  decodeGetItemsItemIdReadingMarkResponse,
-  decodePostItemsIdAnalysisJobsJobControlResponse,
-} from '../src/decoders.ts';
+import {readFileSync} from 'node:fs';
+import {stripTypeScriptTypes} from 'node:module';
 
 // The pre-fix oracle: the exact code-point length the generated decoder used to
 // allocate a throwing-away array to compute. Captured before any spy is installed.
 const realArrayFrom = Array.from;
 const oracleLength = (text: string): number => (realArrayFrom as unknown as (value: string) => string[])(text).length;
+
+const runtimeTemplate = readFileSync(new URL('../src/runtime.ts', import.meta.url), 'utf8');
+const testSchemas = {
+  BoundedIdResponse: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['serverId', 'removed'],
+    properties: {
+      serverId: {type: 'string', minLength: 1, maxLength: 128},
+      removed: {const: true},
+    },
+  },
+  NotesResponse: {
+    type: 'object',
+    required: ['id', 'allowedLibraries', 'state'],
+    properties: {
+      id: {type: 'string'},
+      allowedLibraries: {type: 'array', items: {type: 'string'}},
+      state: {type: 'string'},
+      notes: {type: 'string', maxLength: 500},
+    },
+  },
+  PatternOnlyResponse: {
+    type: 'object',
+    required: ['values'],
+    properties: {
+      values: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['seriesId'],
+          properties: {
+            seriesId: {type: 'string', pattern: '^[A-Za-z0-9_-]{43}$'},
+          },
+        },
+      },
+    },
+  },
+  UnboundedStringResponse: {type: 'string'},
+  LengthAndPatternResponse: {
+    type: 'object',
+    required: ['itemId'],
+    properties: {
+      itemId: {type: 'string', minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$'},
+    },
+  },
+  DiscriminatedResponse: {
+    'x-discriminator': 'variant',
+    anyOf: [
+      {
+        type: 'object',
+        required: ['variant', 'status'],
+        properties: {status: {type: 'string', enum: ['pause', 'resume', 'cancel']}, variant: {type: 'string', const: 'acknowledgement'}},
+      },
+      {
+        type: 'object',
+        required: ['variant', 'id', 'status', 'processed', 'analyzed', 'warnings'],
+        properties: {
+          analyzed: {type: 'integer'},
+          id: {type: 'string'},
+          processed: {type: 'integer'},
+          status: {type: 'string'},
+          variant: {type: 'string', const: 'job'},
+          warnings: {type: 'integer'},
+        },
+      },
+    ],
+  },
+};
+const runtimeSource = runtimeTemplate.replace(
+  "import { schemas } from './schemas.ts';",
+  `const schemas = ${JSON.stringify(testSchemas)};`,
+);
+const runtime = await import('data:text/javascript;base64,' + Buffer.from(stripTypeScriptTypes(runtimeSource)).toString('base64')) as {
+  decode: (name: keyof typeof testSchemas, input: unknown) => unknown;
+};
 
 type Counts = {arrays: number; codeUnits: number; patterns: number};
 type Measured<T> = {counts: Counts; value?: T; error?: unknown};
@@ -41,14 +111,11 @@ function measure<T>(run: () => T): Measured<T> {
   }
 }
 
-const savedGroupReference = (serverId: string) => ({serverId, referenceId: 'ref_1', revision: 1, removed: true, operationId: 'op_1'});
-
-// GetAdminAccessInvitationResponse.notes is the only bounded string (maxLength 500);
-// every other string in that DTO is unbounded.
-const invitation = (notes?: string | null) => ({
-  id: 'inv_1', role: 'member', allowedLibraries: ['lib_1'], state: 'pending',
-  createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-01-02T00:00:00Z', revision: 1,
-  access: {accessTokens: false, allowRemote: true, maxContentRating: '', maxStreams: 0, maxStreamsMode: 'inherit'},
+const bounded = (serverId: string) => ({serverId, removed: true});
+const document = (notes?: string | null) => ({
+  id: 'inv_1',
+  allowedLibraries: ['lib_1'],
+  state: 'pending',
   ...(notes === undefined ? {} : {notes}),
 });
 
@@ -66,7 +133,7 @@ test('generated bounded-string decoder accepts exactly the Array.from code-point
   for (const sample of samples) {
     const expected = oracleLength(sample);
     const accepts = expected >= 1 && expected <= 128;
-    const attempt = () => decodeDeleteReadingSavedGroupReferenceResponse(savedGroupReference(sample));
+    const attempt = () => runtime.decode('BoundedIdResponse', bounded(sample));
     if (accepts) assert.doesNotThrow(attempt, `Array.from length ${expected} is inside 1..128`);
     else assert.throws(attempt, SAMPLE_ERROR, `Array.from length ${expected} is outside 1..128`);
   }
@@ -83,7 +150,7 @@ test('generated maxLength counts code points, not UTF-16 units, for astral and c
   ];
   for (const sample of samples) {
     const expected = oracleLength(sample);
-    const attempt = () => decodeGetAdminAccessInvitationResponse(invitation(sample));
+    const attempt = () => runtime.decode('NotesResponse', document(sample));
     if (expected <= 500) assert.doesNotThrow(attempt, `Array.from length ${expected} is inside 0..500`);
     else assert.throws(attempt, NOTES_ERROR, `Array.from length ${expected} exceeds 500`);
   }
@@ -98,53 +165,52 @@ test('every lone surrogate is one code point and an unpaired high surrogate neve
   const mixed = '\uD800\uD83D\uDE00'.repeat(250);
   for (const sample of [high, low, pairs, mixed]) {
     assert.equal(oracleLength(sample), 500);
-    assert.doesNotThrow(() => decodeGetAdminAccessInvitationResponse(invitation(sample)));
+    assert.doesNotThrow(() => runtime.decode('NotesResponse', document(sample)));
   }
   assert.equal(high.length + low.length + pairs.length + mixed.length, 500 + 500 + 1000 + 750);
-  assert.throws(() => decodeGetAdminAccessInvitationResponse(invitation('\uD800'.repeat(501))), NOTES_ERROR);
-  assert.throws(() => decodeGetAdminAccessInvitationResponse(invitation('\uD83D\uDE00'.repeat(501))), NOTES_ERROR);
-  assert.throws(() => decodeGetAdminAccessInvitationResponse(invitation('\uD800\uD83D\uDE00'.repeat(250) + '\uDC00')), NOTES_ERROR);
+  assert.throws(() => runtime.decode('NotesResponse', document('\uD800'.repeat(501))), NOTES_ERROR);
+  assert.throws(() => runtime.decode('NotesResponse', document('\uD83D\uDE00'.repeat(501))), NOTES_ERROR);
+  assert.throws(() => runtime.decode('NotesResponse', document('\uD800\uD83D\uDE00'.repeat(250) + '\uDC00')), NOTES_ERROR);
 });
 
 test('a pattern-only field is validated without allocating a code-point array or walking the string', () => {
-  const facets = (seriesId: string) => ({field: 'genre', revision: 'rev_1', total: 1, totalIsLowerBound: false, values: [{value: 'value', label: 'Label', count: 1, countIsLowerBound: false, seriesId}]});
-  const accepted = measure(() => decodeGetBrowseFacetsResponse(facets('A'.repeat(43))));
+  const facets = (seriesId: string) => ({values: [{seriesId}]});
+  const accepted = measure(() => runtime.decode('PatternOnlyResponse', facets('A'.repeat(43))));
   assert.equal(accepted.error, undefined);
   assert.deepEqual(accepted.counts, {arrays: 0, codeUnits: 0, patterns: 1});
   for (const bad of ['A'.repeat(42), 'A'.repeat(44), 'A'.repeat(42) + '!']) {
-    assert.throws(() => decodeGetBrowseFacetsResponse(facets(bad)), {message: 'Invalid contract value at $.values[0].seriesId'});
+    assert.throws(() => runtime.decode('PatternOnlyResponse', facets(bad)), {message: 'Invalid contract value at $.values[0].seriesId'});
   }
 });
 
 test('a document of only unbounded strings allocates no code-point array and walks no string', () => {
-  const unbounded = measure(() => decodeGetAdminAccessInvitationResponse(invitation()));
+  const unbounded = measure(() => runtime.decode('NotesResponse', document()));
   assert.equal(unbounded.error, undefined);
   assert.deepEqual(unbounded.counts, {arrays: 0, codeUnits: 0, patterns: 0});
-  const bounded = measure(() => decodeGetAdminAccessInvitationResponse(invitation('😀'.repeat(10))));
-  assert.equal(bounded.error, undefined);
-  assert.equal(bounded.counts.arrays, 0);
-  assert.equal(bounded.counts.codeUnits, 20, 'one charCodeAt per UTF-16 unit of the bounded notes value');
+  const withNotes = measure(() => runtime.decode('NotesResponse', document('😀'.repeat(10))));
+  assert.equal(withNotes.error, undefined);
+  assert.equal(withNotes.counts.arrays, 0);
+  assert.equal(withNotes.counts.codeUnits, 20, 'one charCodeAt per UTF-16 unit of the bounded notes value');
 });
 
 test('a multi-megabyte unbounded string is not walked at all, while the same instrumentation observes a bounded walk', () => {
   const payload = 'x'.repeat(2 * 1024 * 1024);
-  const binary = measure(() => decodeGetDownloadArtworkResponse(payload));
+  const binary = measure(() => runtime.decode('UnboundedStringResponse', payload));
   assert.equal(binary.error, undefined);
   assert.deepEqual(binary.counts, {arrays: 0, codeUnits: 0, patterns: 0});
-  const control = measure(() => decodeGetAdminAccessInvitationResponse(invitation('abc')));
+  const control = measure(() => runtime.decode('NotesResponse', document('abc')));
   assert.equal(control.error, undefined);
   assert.deepEqual(control.counts, {arrays: 0, codeUnits: 3, patterns: 0});
 });
 
 test('length failures reject before any pattern is constructed, and pattern failures keep the same message', () => {
-  const mark = (itemId: string) => ({serverId: 'srv_1', viewerFence: 'fence_1', itemId, read: true, revision: 0});
   for (const early of ['', 'A'.repeat(65)]) {
-    const measured = measure(() => decodeGetItemsItemIdReadingMarkResponse(mark(early)));
+    const measured = measure(() => runtime.decode('LengthAndPatternResponse', {itemId: early}));
     assert.deepEqual(measured.error, new Error('Invalid contract value at $.itemId'));
     assert.equal(measured.counts.patterns, 0, 'no RegExp is constructed when the length bound already fails');
   }
   for (const late of ['A'.repeat(64), '!'.repeat(10)]) {
-    const measured = measure(() => decodeGetItemsItemIdReadingMarkResponse(mark(late)));
+    const measured = measure(() => runtime.decode('LengthAndPatternResponse', {itemId: late}));
     assert.equal(measured.counts.patterns, 1);
     if (late.startsWith('A')) assert.equal(measured.error, undefined);
     else assert.deepEqual(measured.error, new Error('Invalid contract value at $.itemId'));
@@ -152,19 +218,19 @@ test('length failures reject before any pattern is constructed, and pattern fail
 });
 
 test('the generated DTOs still sanitise, keep null prototypes, drop optional nulls and additive fields, and reject closed or unsupported values', () => {
-  const source = {...invitation('notes'), futureField: 'extension', notes: null};
-  const result = decodeGetAdminAccessInvitationResponse(source) as Record<string, unknown>;
+  const source = {...document('notes'), futureField: 'extension', notes: null};
+  const result = runtime.decode('NotesResponse', source) as Record<string, unknown>;
   assert.equal(Object.getPrototypeOf(result), null);
   assert.equal('futureField' in result, false);
   assert.equal('notes' in result, false, 'an optional null is absent');
   assert.equal(result.state, 'pending');
   assert.notEqual(result.allowedLibraries, source.allowedLibraries, 'arrays are rebuilt, not returned from the parsed input');
-  assert.throws(() => decodeGetAdminAccessInvitationResponse({...invitation(), id: undefined}), {message: 'Invalid contract value at $.id'});
-  assert.equal('extra' in (decodeDeleteReadingSavedGroupReferenceResponse({...savedGroupReference('srv_1'), extra: 1}) as object), false, 'a closed response object drops unknown members');
-  assert.throws(() => decodeDeleteReadingSavedGroupReferenceResponse({...savedGroupReference('srv_1'), removed: false}), {message: 'Invalid contract value at $.removed'});
+  assert.throws(() => runtime.decode('NotesResponse', {...document(), id: undefined}), {message: 'Invalid contract value at $.id'});
+  assert.equal('extra' in (runtime.decode('BoundedIdResponse', {...bounded('srv_1'), extra: 1}) as object), false, 'a closed response object drops unknown members');
+  assert.throws(() => runtime.decode('BoundedIdResponse', {...bounded('srv_1'), removed: false}), {message: 'Invalid contract value at $.removed'});
   const control = {variant: 'job', id: 'job_1', status: 'running', processed: 1, analyzed: 2, warnings: 0};
-  const anyOf = measure(() => decodePostItemsIdAnalysisJobsJobControlResponse(control));
+  const anyOf = measure(() => runtime.decode('DiscriminatedResponse', control));
   assert.equal(anyOf.error, undefined);
   assert.deepEqual(anyOf.counts, {arrays: 0, codeUnits: 0, patterns: 0});
-  assert.throws(() => decodePostItemsIdAnalysisJobsJobControlResponse({variant: 'job', id: 'job_1'}), {message: 'Invalid contract value at $.analyzed'});
+  assert.throws(() => runtime.decode('DiscriminatedResponse', {variant: 'job', id: 'job_1'}), {message: 'Invalid contract value at $.analyzed'});
 });

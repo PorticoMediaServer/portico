@@ -6,7 +6,6 @@ import {TVConsentApprover, type TVConsentAuthority} from '../src/tv-consent.ts';
 import {rememberedFor} from '../src/remember-marker.ts';
 import {moveOfferDays} from '../src/sign-in.ts';
 import {captureReportContext} from '../src/report-context.ts';
-import {recordMembershipEndingShown, parseMembershipEndingNotice} from '../src/membership-ending.ts';
 import {parseRetryAfter} from '../src/timer.ts';
 import {providerProblem} from '../src/subtitles.ts';
 
@@ -71,10 +70,6 @@ for (const [label, skew] of SKEWS) {
     // a move offer counts its days from the server's calendar, and a report is captured for the server's now
     assert.equal(moveOfferDays(iso(truth + 3 * 86_400_000 + 3_600_000)) !== undefined, true);
     assert.ok(Math.abs(Date.parse(captureReportContext('UTC').until) - truth) <= 15 * 60_000);
-    // an ending notice is recorded while the server says it is still ahead
-    const notice = parseMembershipEndingNotice({serverId: 'srv_' + 'A'.repeat(43), membershipId: 'a'.repeat(32), sequence: 1, cause: 'owner_removed', expiresAt: iso(truth + 30 * 86_400_000)});
-    const values = new Map<string, string>();
-    assert.equal(recordMembershipEndingShown({getItem: k => values.get(k) ?? null, setItem: (k, v) => {values.set(k, v);}}, 'acct', notice), true);
     // a retry date is a wait measured on the server's clock
     assert.equal(parseRetryAfter(new Date(truth + 30_000).toUTCString()) !== undefined, true);
     assert.ok(parseRetryAfter(new Date(truth + 30_000).toUTCString())! <= 31_000);

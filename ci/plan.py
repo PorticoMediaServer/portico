@@ -300,7 +300,6 @@ def components(paths, full=False):
         elif path.startswith(('apikit/',)): go=True
         elif path.endswith(('.md','.png','.jpg','.jpeg','.gif','.webp','.svg','.ico')) and (ROOT/path).is_file(): continue
         elif path.startswith('packages/'):
-            if path.startswith('packages/contracts/'): go=True
             chosen.update(COMPONENTS[:-1])
         elif any(path.startswith(c+'/') for c in COMPONENTS):
             chosen.update(c for c in COMPONENTS if path.startswith(c+'/'))
@@ -372,7 +371,7 @@ def make_plan(paths, full=False, tier="short"):
     tags=command(['python3','scripts/release-build-tags.py','--capability']).strip()
     if go:
         for module in ['apikit']:
-            raw=command(['go','list','-json','-tags',tags,'./...'], ROOT/module)
+            raw=command(['go','list','-json','./...'], ROOT/module)
             listed=decode_stream(raw)
             for p in listed: p['module']=module
             packages.extend(listed); modules.append(module)
@@ -380,7 +379,7 @@ def make_plan(paths, full=False, tier="short"):
         probe_packages=closure(packages,probe_seeds)
         far=go_owned and not any(x.startswith(('apikit/',)) for x in paths)
         if full: go_fallbacks.append('explicit full inventory')
-        elif far: go_fallbacks.append('cross-component/root or contracts change without Go-owned paths')
+        elif far: go_fallbacks.append('cross-component/root change without Go-owned paths')
         seeds = go_seeds(packages, paths, full or far,diagnostics=go_fallbacks)
         if not seeds and not full and not any(components([p])[1] for p in paths if not p.startswith(('apikit/',))):
             go_owned=False  # ordinary Go-tree docs needed metadata, not tests
@@ -488,7 +487,7 @@ def main():
     plan=make_plan(paths,a.full,'merge' if a.full and a.tier=='short' else a.tier); plan.update(base=base,head=head)
     # The rebuilt server's own job runs when what the PR or the queue group carries can change it; the nightly runs it in full.
     # (It ran on every queue group until 20 Nov 2026; a phone-screen PR then waited ~10 minutes on server media tests.)
-    server_paths = ('server-next/', 'apikit/', 'ci/', 'fixtures/', 'third_party/',
+    server_paths = ('server-next/', 'ci/', 'fixtures/', 'third_party/',
                     'packages/client-core/', 'web/src/')  # cors_test reads the clients' request headers
     if a.tier != 'nightly': plan['server_next'] = (ROOT/'server-next/go.mod').is_file() and (a.full or any(p.startswith(server_paths) or p in ('go.work', '.github/workflows/merge.yml') for p in paths))
     Path(a.output).write_text(json.dumps(plan,indent=2)+'\n')

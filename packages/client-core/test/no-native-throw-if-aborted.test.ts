@@ -7,7 +7,7 @@ import {join, relative} from 'node:path';
 // that screen on phones and televisions with a TypeError. Shared code calls the helper
 // throwIfAborted(signal) from abort-lifetime.ts instead. Only files the native app never loads (only
 // web code imports them) are left out; a file the app starts loading must leave this list.
-const browserOnly = /(^|\/)(query\/browser-account-access|query\/browser-account-workspace|query\/original-browser-read-view|playback-v1\/web-capacity-retry)\.ts$/;
+const browserOnly = /(^|\/)(playback-v1\/web-capacity-retry)\.ts$/;
 const root = join(import.meta.dirname, '..', 'src');
 const files = (dir: string): string[] => readdirSync(dir, {withFileTypes: true}).flatMap(entry =>
   entry.isDirectory() ? files(join(dir, entry.name)) : /\.tsx?$/.test(entry.name) ? [join(dir, entry.name)] : []);

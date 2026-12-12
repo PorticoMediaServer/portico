@@ -2,26 +2,9 @@
 import { decode } from './runtime.ts';
 import type * as types from './types.ts';
 export function decodeBrowseLibraryResponse(input: unknown): types.BrowseLibraryResponse { return decode("BrowseLibraryResponse", input) as types.BrowseLibraryResponse; }
-export function decodeDeleteReadingSavedGroupReferenceResponse(input: unknown): types.DeleteReadingSavedGroupReferenceResponse { return decode("DeleteReadingSavedGroupReferenceResponse", input) as types.DeleteReadingSavedGroupReferenceResponse; }
-export function decodeGetAdminAccessInvitationResponse(input: unknown): types.GetAdminAccessInvitationResponse { return decode("GetAdminAccessInvitationResponse", input) as types.GetAdminAccessInvitationResponse; }
-export function decodeGetAdminDashboardReportResponse(input: unknown): types.GetAdminDashboardReportResponse { return decode("GetAdminDashboardReportResponse", input) as types.GetAdminDashboardReportResponse; }
-export function decodeGetAdminPlayHistoryDashboardResponse(input: unknown): types.GetAdminPlayHistoryDashboardResponse { return decode("GetAdminPlayHistoryDashboardResponse", input) as types.GetAdminPlayHistoryDashboardResponse; }
-export function decodeGetAdminPlayHistoryPeopleResponse(input: unknown): types.GetAdminPlayHistoryPeopleResponse { return decode("GetAdminPlayHistoryPeopleResponse", input) as types.GetAdminPlayHistoryPeopleResponse; }
-export function decodeGetBrowseFacetsResponse(input: unknown): types.GetBrowseFacetsResponse { return decode("GetBrowseFacetsResponse", input) as types.GetBrowseFacetsResponse; }
-export function decodeGetDownloadArtworkResponse(input: unknown): types.GetDownloadArtworkResponse { return decode("GetDownloadArtworkResponse", input) as types.GetDownloadArtworkResponse; }
-export function decodeGetItemsItemIdReadingMarkResponse(input: unknown): types.GetItemsItemIdReadingMarkResponse { return decode("GetItemsItemIdReadingMarkResponse", input) as types.GetItemsItemIdReadingMarkResponse; }
-export function decodeGetItemsItemIdReadingVersionsResponse(input: unknown): types.GetItemsItemIdReadingVersionsResponse { return decode("GetItemsItemIdReadingVersionsResponse", input) as types.GetItemsItemIdReadingVersionsResponse; }
-export function decodeGetReadingContinueResponse(input: unknown): types.GetReadingContinueResponse { return decode("GetReadingContinueResponse", input) as types.GetReadingContinueResponse; }
-export function decodeGetReadingDiscoverResponse(input: unknown): types.GetReadingDiscoverResponse { return decode("GetReadingDiscoverResponse", input) as types.GetReadingDiscoverResponse; }
 export function decodeGetReadingItemsResponse(input: unknown): types.GetReadingItemsResponse { return decode("GetReadingItemsResponse", input) as types.GetReadingItemsResponse; }
-export function decodeGetReadingPeriodicalGroupsResponse(input: unknown): types.GetReadingPeriodicalGroupsResponse { return decode("GetReadingPeriodicalGroupsResponse", input) as types.GetReadingPeriodicalGroupsResponse; }
-export function decodeGetReadingPeriodicalIssuesResponse(input: unknown): types.GetReadingPeriodicalIssuesResponse { return decode("GetReadingPeriodicalIssuesResponse", input) as types.GetReadingPeriodicalIssuesResponse; }
-export function decodeGetReadingSearchResponse(input: unknown): types.GetReadingSearchResponse { return decode("GetReadingSearchResponse", input) as types.GetReadingSearchResponse; }
-export function decodeGetReadingSeriesItemsResponse(input: unknown): types.GetReadingSeriesItemsResponse { return decode("GetReadingSeriesItemsResponse", input) as types.GetReadingSeriesItemsResponse; }
 export function decodeGetReadingSessionsSessionIdProgressResponse(input: unknown): types.GetReadingSessionsSessionIdProgressResponse { return decode("GetReadingSessionsSessionIdProgressResponse", input) as types.GetReadingSessionsSessionIdProgressResponse; }
 export function decodeGetReadingSessionsSessionIdSearchResponse(input: unknown): types.GetReadingSessionsSessionIdSearchResponse { return decode("GetReadingSessionsSessionIdSearchResponse", input) as types.GetReadingSessionsSessionIdSearchResponse; }
 export function decodePostEmptyDataCacheResponse(input: unknown): types.PostEmptyDataCacheResponse { return decode("PostEmptyDataCacheResponse", input) as types.PostEmptyDataCacheResponse; }
-export function decodePostItemsIdAnalysisJobsJobControlResponse(input: unknown): types.PostItemsIdAnalysisJobsJobControlResponse { return decode("PostItemsIdAnalysisJobsJobControlResponse", input) as types.PostItemsIdAnalysisJobsJobControlResponse; }
-export function decodePostReadingOfflineProgressReadResponse(input: unknown): types.PostReadingOfflineProgressReadResponse { return decode("PostReadingOfflineProgressReadResponse", input) as types.PostReadingOfflineProgressReadResponse; }
 export function decodePostReadingSessionsResponse(input: unknown): types.PostReadingSessionsResponse { return decode("PostReadingSessionsResponse", input) as types.PostReadingSessionsResponse; }
 export function decodePutReadingSessionsSessionIdProgressResponse(input: unknown): types.PutReadingSessionsSessionIdProgressResponse { return decode("PutReadingSessionsSessionIdProgressResponse", input) as types.PutReadingSessionsSessionIdProgressResponse; }
