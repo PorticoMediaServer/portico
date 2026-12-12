@@ -131,7 +131,7 @@ func (s *Streams) readText(ctx context.Context, st *stream, track TextRenditionP
 	if err != nil {
 		return nil, err
 	}
-	return subtitles.TextDocument(raw, format, int64(st.duration*1e6))
+	return subtitles.TextDocumentWithLanguage(raw, format, int64(st.duration*1e6), track.Language)
 }
 
 func readSmallSource(ctx context.Context, source Source) ([]byte, error) {

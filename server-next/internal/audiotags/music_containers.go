@@ -398,6 +398,8 @@ func (p *reader) asfMetadata(b []byte) {
 			name = "album_artist"
 		case "TrackNumber":
 			name = "track"
+		case "PartOfSet", "DiscNumber":
+			name = "disc"
 		case "Year":
 			name = "date"
 		case "Genre":

@@ -89,6 +89,15 @@ func decodeSubtitleText(raw []byte, language string) ([]byte, string, error) {
 	if utf8.Valid(raw) {
 		return bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf}), "utf-8", nil
 	}
+	// A UTF-8 BOM explicitly declares UTF-8; repair stray malformed bytes rather than
+	// mojibaking the whole file (and the BOM itself) as a single-byte legacy charset.
+	if bytes.HasPrefix(raw, []byte{0xef, 0xbb, 0xbf}) {
+		repaired := repairUTF8Bytes(raw[3:])
+		if len(repaired) > MaxInputBytes*3 {
+			return nil, "", ErrCapacity
+		}
+		return repaired, "utf-8", nil
+	}
 	hint := subtitleLanguageKey(language)
 	sample := raw[:min(len(raw), 65536)]
 	bestScore := -1e30
@@ -124,6 +133,29 @@ func decodeSubtitleText(raw []byte, language string) ([]byte, string, error) {
 		return nil, "", ErrCapacity
 	}
 	return out, best.name, nil
+}
+
+// repairUTF8Bytes preserves all valid UTF-8 sequences and recovers stray invalid
+// single bytes using Windows-1252 (falling back to U+FFFD for undefined bytes).
+func repairUTF8Bytes(raw []byte) []byte {
+	var out bytes.Buffer
+	out.Grow(len(raw))
+	dec := charmap.Windows1252.NewDecoder()
+	for len(raw) > 0 {
+		r, size := utf8.DecodeRune(raw)
+		if r != utf8.RuneError || size > 1 {
+			out.Write(raw[:size])
+			raw = raw[size:]
+			continue
+		}
+		if b, err := dec.Bytes(raw[:1]); err == nil && utf8.Valid(b) {
+			out.Write(b)
+		} else {
+			out.WriteRune(utf8.RuneError)
+		}
+		raw = raw[1:]
+	}
+	return out.Bytes()
 }
 
 func charsetScore(s, hint string) float64 {

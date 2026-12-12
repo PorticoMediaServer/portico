@@ -74,9 +74,12 @@ func (e *Engine) observeToneMappingSource(ctx context.Context, path string, plac
 	}
 	key := fmt.Sprint(remoteID, "\x00", path, "\x00", place.Size, "\x00", place.ModifiedNS)
 	e.mu.Lock()
-	if known := e.facts[key]; known.FrameHDRChecked {
-		e.mu.Unlock()
-		return known
+	if known, ok := e.facts[key]; ok {
+		if known.FrameHDRChecked {
+			e.mu.Unlock()
+			return known
+		}
+		facts = known
 	}
 	// Publish the attempt before reading. Another Play can use the processor
 	// immediately; success below replaces this with the measured metadata.
@@ -111,15 +114,22 @@ func (e *Engine) observeToneMappingSource(ctx context.Context, path string, plac
 	if err != nil {
 		return facts
 	}
-	// The cached slice may also be in use by another Play. Change a private copy.
-	facts.Streams = append([]mediafacts.Stream(nil), facts.Streams...)
-	if mediafacts.ApplyFrameHDR(raw, &facts.Streams[stream].Detail) != nil {
+	// Re-read cached facts under lock so a concurrent cadence check on the same
+	// key is preserved when writing back HDR side data.
+	e.mu.Lock()
+	merged := facts
+	if known, ok := e.facts[key]; ok {
+		merged = known
+	}
+	merged.Streams = append([]mediafacts.Stream(nil), merged.Streams...)
+	if stream < len(merged.Streams) && mediafacts.ApplyFrameHDR(raw, &merged.Streams[stream].Detail) != nil {
+		e.mu.Unlock()
 		return facts
 	}
-	e.mu.Lock()
-	e.facts[key] = facts
+	merged.FrameHDRChecked = true
+	e.facts[key] = merged
 	e.mu.Unlock()
-	return facts
+	return merged
 }
 
 // observeFrameCadence reads a bounded window of decoded frame timestamps and
@@ -141,9 +151,12 @@ func (e *Engine) observeFrameCadence(ctx context.Context, path string, place db.
 	}
 	key := fmt.Sprint(remoteID, "\x00", path, "\x00", place.Size, "\x00", place.ModifiedNS)
 	e.mu.Lock()
-	if known := e.facts[key]; known.FrameCadenceChecked {
-		e.mu.Unlock()
-		return known
+	if known, ok := e.facts[key]; ok {
+		if known.FrameCadenceChecked {
+			e.mu.Unlock()
+			return known
+		}
+		facts = known
 	}
 	facts.FrameCadenceChecked = true
 	e.facts[key] = facts
@@ -176,14 +189,20 @@ func (e *Engine) observeFrameCadence(ctx context.Context, path string, place db.
 	if err != nil {
 		return facts
 	}
-	facts.Streams = append([]mediafacts.Stream(nil), facts.Streams...)
-	if mediafacts.ApplyFrameCadence(raw, &facts.Streams[stream].Detail) != nil {
+	e.mu.Lock()
+	merged := facts
+	if known, ok := e.facts[key]; ok {
+		merged = known
+	}
+	merged.Streams = append([]mediafacts.Stream(nil), merged.Streams...)
+	if stream < len(merged.Streams) && mediafacts.ApplyFrameCadence(raw, &merged.Streams[stream].Detail) != nil {
+		e.mu.Unlock()
 		return facts
 	}
-	e.mu.Lock()
-	e.facts[key] = facts
+	merged.FrameCadenceChecked = true
+	e.facts[key] = merged
 	e.mu.Unlock()
-	return facts
+	return merged
 }
 
 func (e *Engine) toneMappingInput(ctx context.Context, place db.FileOnDisk, remoteID int64) (io.ReaderAt, func(), error) {

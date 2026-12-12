@@ -83,8 +83,9 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		return
 	}
 	defer func() { input.Close() }()
-	ctx, releaseInput := input.BorrowContext(ctx)
-	defer releaseInput()
+	baseCtx := ctx
+	ctx, releaseInput := input.BorrowContext(baseCtx)
+	defer func() { releaseInput() }()
 	defer func() {
 		if remoteInput != nil {
 			remoteInput.Close()
@@ -158,15 +159,18 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		}
 		position = timeline.Boundaries[from]
 		if input.Positioned && delivery != nil && delivery.VideoAction != "none" {
+			releaseInput()
 			input.Close()
 			if remoteInput != nil {
 				remoteInput.Close()
 			}
-			input, remoteInput, e = h.joinedVideoInput(ctx, id, delivery, position, timeline)
+			input, remoteInput, e = h.joinedVideoInput(baseCtx, id, delivery, position, timeline)
 			if e != nil {
-				h.failedWith(ctx, id, FailureSourceUnreadable, "")
+				h.failedWith(baseCtx, id, FailureSourceUnreadable, "")
 				return
 			}
+			ctx, releaseInput = input.BorrowContext(baseCtx)
+			path = input.Argument
 		}
 	}
 	if bookCold {

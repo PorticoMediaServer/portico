@@ -118,7 +118,7 @@ func (s *Store) PutSized(id string, data []byte, sizes Sizes) (width, height int
 		return w, h, os.Chtimes(s.place(id, "small"), now, now)
 	}
 	config, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || config.Width <= 0 || config.Height <= 0 || config.Width*config.Height > maxPixels {
+	if err != nil || config.Width <= 0 || config.Height <= 0 || config.Width > maxPixels/config.Height {
 		return 0, 0, ErrNotAPicture
 	}
 	decoding <- struct{}{}

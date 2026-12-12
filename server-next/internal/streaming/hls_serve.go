@@ -169,12 +169,29 @@ func (h *HLS) FileContext(ctx context.Context, id, name string) (string, error) 
 	}
 	path := filepath.Join(h.outputDir(id), name)
 	if name == "init.mp4" {
+		if segmentReady(path) {
+			return path, nil
+		}
 		return h.awaitSegment(ctx, id, -1, func(ctx context.Context) (string, error) {
 			wait, cancel := context.WithTimeout(ctx, 20*time.Second)
 			defer cancel()
 			tick := time.NewTicker(100 * time.Millisecond)
 			defer tick.Stop()
 			for {
+				h.mu.Lock()
+				s := h.streams[id]
+				if s == nil {
+					h.mu.Unlock()
+					return "", ErrGrantEnded
+				}
+				state, status, changed := s.state, s.output, s.changed
+				h.mu.Unlock()
+				if e := finishedStreamError(state); e != nil {
+					return "", e
+				}
+				if status == "failed" {
+					return "", errMediaConversionFailed
+				}
 				current := filepath.Join(h.outputDir(id), name)
 				if current != path {
 					path = current
@@ -191,7 +208,14 @@ func (h *HLS) FileContext(ctx context.Context, id, name string) (string, error) 
 						return "", ctx.Err()
 					}
 					return "", ErrSegmentPreparing
+				case <-changed:
 				case <-tick.C:
+				}
+				if segmentReady(path) {
+					continue
+				}
+				if err := h.start(ctx, id, 0); err != nil {
+					return "", err
 				}
 			}
 		})

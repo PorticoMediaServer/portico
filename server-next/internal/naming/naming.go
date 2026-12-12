@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"golang.org/x/text/unicode/norm"
@@ -109,6 +110,7 @@ func same(a, b string) bool {
 
 var idToken = regexp.MustCompile(`(?i)\{(imdb|tmdb|tvdb|anilist)(?:id)?[-=: ](tt[0-9]{5,12}|[1-9][0-9]{0,14})\}|\[(imdb|tmdb|tvdb|anilist)(?:id)?[-=: ](tt[0-9]{5,12}|[1-9][0-9]{0,14})\]`)
 var imdbToken = regexp.MustCompile(`(?i)\btt[0-9]{5,12}\b`)
+var braceEditionToken = regexp.MustCompile(`(?i)\{edition-([^}]{1,128})\}`)
 var editionToken = regexp.MustCompile(`(?i)\{edition-([^}]{1,128})\}|\b(director'?s[ ._-]+cut|extended(?:[ ._-]+(?:cut|edition))?|theatrical[ ._-]+(?:cut|edition)|unrated` +
 	`|remastered|special[ ._-]+edition|final[ ._-]+cut)\b`)
 
@@ -323,16 +325,20 @@ func readComponent(r *Reading, input, raw string, src Source, p string, strength
 		return false
 	}
 	// Match part suffix on the full component first so "Film (2003) - 1080p - Part 1"
-	// stacks cleanly; fall back to before the first release token for "Film - Part 1 - 1080p".
+	// stacks cleanly; fall back to before the first release token for "Film - Part 1 - 1080p"
+	// and after stripping trailing edition/provider/hash tags for "Film (2003) - Part 1 {edition-Director's Cut}".
 	if !tryPart(raw) {
-		if loc := releaseTokenIndex(raw); loc != nil {
-			tryPart(strings.TrimRight(raw[:loc[0]], " ._-"))
+		stripped := strings.TrimRight(hashToken.ReplaceAllString(idToken.ReplaceAllString(braceEditionToken.ReplaceAllString(raw, " "), " "), " "), " ._-")
+		if stripped == raw || !tryPart(stripped) {
+			if loc := releaseTokenIndex(stripped); loc != nil {
+				tryPart(strings.TrimRight(stripped[:loc[0]], " ._-"))
+			}
 		}
 	}
 	s := idToken.ReplaceAllString(input, " ")
 	s = imdbToken.ReplaceAllString(s, " ")
-
 	s = hashToken.ReplaceAllString(s, " ")
+	s = braceEditionToken.ReplaceAllString(s, " ")
 	// The explicit year nearest the title wins over later encode dates. A bare
 	// year before that bracket is title text, unless release junk separates it.
 	cut, year, yearStrength := -1, 0, 0.0
@@ -349,6 +355,7 @@ func readComponent(r *Reading, input, raw string, src Source, p string, strength
 		year, _ = strconv.Atoi(s[m[2]:m[3]])
 		yearStrength = .98
 	} else {
+		maxBareYear := time.Now().Year() + 2
 		var matches [][]int
 		for _, m := range bareYear.FindAllStringSubmatchIndex(s, -1) {
 			start, end := m[2], m[3]
@@ -361,12 +368,18 @@ func readComponent(r *Reading, input, raw string, src Source, p string, strength
 			if tech != nil && start > tech[0] {
 				continue
 			}
+			if y, _ := strconv.Atoi(s[start:end]); y > maxBareYear {
+				continue
+			}
 			matches = append(matches, m)
 		}
 		for i, m := range matches {
 			start, end := m[2], m[3]
-			if i+1 < len(matches) && clean(s[end:matches[i+1][2]]) == "" && !strings.Contains(s[end:matches[i+1][2]], "-") {
-				continue
+			if i+1 < len(matches) {
+				between := s[end:matches[i+1][2]]
+				if !strings.Contains(between, "-") && (clean(between) == "" || !editionToken.MatchString(between)) {
+					continue
+				}
 			}
 			after := strings.Trim(s[end:], " ._-")
 			strong := tech != nil || editionToken.MatchString(after) || strings.Contains(s[max(0, start-3):start], " - ") || i > 0 && after == "" && !strings.Contains(s[matches[i-1][3]:start], "-")
@@ -438,8 +451,9 @@ func readComponent(r *Reading, input, raw string, src Source, p string, strength
 		}
 		s = s[:loc[0]]
 	} else if src == FileName && cut >= 0 && !ownWords {
-		if loc := releaseTokenIndex(input); loc != nil {
-			if v := versionTail(input[loc[0]:]); v != "" {
+		versionInput := braceEditionToken.ReplaceAllString(idToken.ReplaceAllString(input, " "), " ")
+		if loc := releaseTokenIndex(versionInput); loc != nil {
+			if v := versionTail(versionInput[loc[0]:]); v != "" {
 				r.Versions = append(r.Versions, ev(v, src, p, .85))
 			}
 		}

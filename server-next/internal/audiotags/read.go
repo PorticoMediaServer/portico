@@ -10,11 +10,14 @@ import (
 	"io"
 	"math"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"golang.org/x/text/encoding/charmap"
 )
 
 const maxBlock = 8 << 20
@@ -108,6 +111,11 @@ func Read(r io.ReaderAt, size int64) Tags {
 			p.add("genre", id3Genres[v[127]])
 		}
 	}
+	if len(p.out.Chapters) > 1 {
+		sort.SliceStable(p.out.Chapters, func(i, j int) bool {
+			return p.out.Chapters[i].Start < p.out.Chapters[j].Start
+		})
+	}
 	return p.out
 }
 func (p *reader) warn() {
@@ -142,8 +150,10 @@ func canonical(k string) string {
 		return "artist"
 	case "tracknumber", "track_number":
 		return "track"
-	case "discnumber", "disk", "disc_number":
+	case "discnumber", "disk", "disc_number", "partofset", "part_of_set":
 		return "disc"
+	case "itunescompilation":
+		return "compilation"
 	case "tracktotal", "totaltracks":
 		return "total_tracks"
 	case "disctotal", "totaldiscs":
@@ -252,6 +262,12 @@ func (p *reader) lyric(lang, text string) {
 func latin(b []byte) string {
 	var s strings.Builder
 	for _, v := range bytes.TrimRight(b, "\x00 ") {
+		if v >= 0x80 && v <= 0x9f {
+			if r := charmap.Windows1252.DecodeByte(v); r != utf8.RuneError {
+				s.WriteRune(r)
+			}
+			continue
+		}
 		s.WriteRune(rune(v))
 	}
 	return s.String()
