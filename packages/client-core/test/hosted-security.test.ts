@@ -89,13 +89,15 @@ test('SEC-01: the start asks for a completion code only when the service offers 
  assert.equal(parseIdentityOptions(options).nativeCompletion,undefined);
  assert.equal(parseIdentityOptions({...options,nativeCompletion:'code'}).nativeCompletion,'code');
 });
-test('SEC-01: the continuation keeps a completion code only with its transaction',()=>{
+test('SEC-01: the continuation keeps a completion code only with its transaction', t => {
+ t.mock.timers.enable({apis: ['Date'], now: Date.parse('2029-01-01T00:00:00Z')});
  const value={version:1,binding:'a'.repeat(43),expiresAt:'2030-01-01T00:00:00Z',transactionId:'tx_A',completionCode:'F'.repeat(43)};
  assert.deepEqual(parseNativeAccountContinuation(JSON.stringify(value)),value);
  assert.throws(()=>parseNativeAccountContinuation(JSON.stringify({...value,transactionId:undefined})));
  assert.throws(()=>parseNativeAccountContinuation(JSON.stringify({...value,completionCode:'short'})));
 });
-test('private continuation restores only allowed keys and expires',()=>{
+test('private continuation restores only allowed keys and expires', t => {
+ t.mock.timers.enable({apis: ['Date'], now: Date.parse('2029-01-01T00:00:00Z')});
  const value={version:1,binding:'a'.repeat(43),expiresAt:'2030-01-01T00:00:00Z',transactionId:'tx_A',mfa};assert.deepEqual(parseNativeAccountContinuation(JSON.stringify(value)),value);
  for(const extra of [{password:'secret'},{refreshToken:'secret'},{idToken:'raw-provider-assertion'}])assert.throws(()=>parseNativeAccountContinuation(JSON.stringify({...value,...extra})));
  assert.equal(parseNativeAccountContinuation(JSON.stringify({...value,expiresAt:'2000-01-01T00:00:00Z'})),undefined);

@@ -71,11 +71,12 @@ test('reminders storage and subscriptions are strictly scoped by (serverId, view
   } finally { restore(); }
 });
 
-test('reminder scheduler chains capped setTimeouts for long timers, fires once at lead time, reschedules on updates, and cleans up on stop', () => {
+test('reminder scheduler chains capped setTimeouts for long timers, fires once at lead time, reschedules on updates, and cleans up on stop', t => {
   const restore = installMemoryStorage();
   try {
     const scope = {serverId: 'srv-1', viewerId: 'alice'};
     let now = Date.parse('2026-11-01T12:00:00Z');
+    t.mock.timers.enable({apis: ['Date'], now});
     const scheduled: {id: number; delay: number; cb: () => void; cleared: boolean}[] = [];
     let nextId = 1;
     const setTimer = (cb: () => void, ms: number) => {
@@ -107,6 +108,7 @@ test('reminder scheduler chains capped setTimeouts for long timers, fires once a
 
     // Advance clock to fire time and invoke callback: reminder fires once and is removed.
     now = soonStart - REMINDER_LEAD_MS;
+    t.mock.timers.setTime(now);
     scheduled[1]!.cb();
     assert.deepEqual(fired.map(item => item.programId), ['soon']);
     assert.deepEqual(readReminders(scope, now).map(item => item.programId), ['far']);
