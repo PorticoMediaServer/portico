@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -271,5 +272,148 @@ func TestConvertedFragmentClockClampsNegativeSIDXAtPositionZero(t *testing.T) {
 	}
 	if got := binary.BigEndian.Uint32(mediaSeg[8+12 : 8+16]); got != 0 {
 		t.Fatalf("clamped sidx earliest_presentation_time = %d, want 0", got)
+	}
+}
+
+func TestHLSInitMP4WaitDoesNotRelocateSeekWindow(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	root := t.TempDir()
+	id := "stream-init-seek"
+	streamDir := filepath.Join(root, id)
+	if err := os.MkdirAll(streamDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(streamDir, "generation"), []byte(outputStamp), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var cancelled atomic.Bool
+	done := make(chan struct{})
+	win := &hlsWindow{
+		start:    2,
+		produced: 1,
+		served:   -1,
+		done:     done,
+		cancel: func() {
+			cancelled.Store(true)
+			select {
+			case <-done:
+			default:
+				close(done)
+			}
+		},
+	}
+	h := &HLS{
+		ctx:  ctx,
+		root: root,
+		streams: map[string]*stream{
+			id: {
+				id:              id,
+				mode:            "hls",
+				state:           streamLive,
+				output:          "building",
+				initialPosition: 12,
+				duration:        60,
+				plan:            &DeliveryPlan{OutputContainer: "fmp4_hls", Duration: 60},
+				changed:         make(chan struct{}),
+			},
+		},
+		active:  map[string]context.CancelFunc{id: win.cancel},
+		windows: map[string]*hlsWindow{id: win},
+		freed:   map[string]int{},
+		usage:   map[string]*hlsUsage{},
+	}
+
+	initPath := filepath.Join(streamDir, "init.mp4")
+	go func() {
+		// Wait past multiple 100ms poll ticks before publishing init.mp4.
+		time.Sleep(260 * time.Millisecond)
+		_ = os.WriteFile(initPath, []byte("ftypisom"), 0o600)
+		h.mu.Lock()
+		h.signalLocked(h.streams[id])
+		h.mu.Unlock()
+	}()
+
+	got, err := h.FileContext(context.Background(), id, "init.mp4")
+	if err != nil {
+		t.Fatalf("FileContext(init.mp4) err = %v", err)
+	}
+	if got != initPath {
+		t.Fatalf("FileContext(init.mp4) = %q, want %q", got, initPath)
+	}
+	if cancelled.Load() || win.retired || win.relocating {
+		t.Fatalf("init.mp4 wait relocated seek window: cancelled=%v retired=%v relocating=%v",
+			cancelled.Load(), win.retired, win.relocating)
+	}
+	h.mu.Lock()
+	activeWin := h.windows[id]
+	h.mu.Unlock()
+	if activeWin != win || activeWin.start != 2 {
+		t.Fatalf("active window changed: got %+v, want original start=2 window", activeWin)
+	}
+}
+
+func TestHLSEnsureProducerSkipsRelocatingAndStartsAtInitialPosition(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	root := t.TempDir()
+	outputRoot, err := os.OpenRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer outputRoot.Close()
+
+	id := "stream-ensure"
+	var startedFrom atomic.Int64
+	startedFrom.Store(-1)
+	h := &HLS{
+		ctx:        ctx,
+		root:       root,
+		outputRoot: outputRoot,
+		streams: map[string]*stream{
+			id: {
+				id:              id,
+				mode:            "hls",
+				state:           streamLive,
+				output:          "building",
+				initialPosition: 12,
+				duration:        60,
+				plan:            &DeliveryPlan{OutputContainer: "fmp4_hls", Duration: 60},
+				changed:         make(chan struct{}),
+			},
+		},
+		active:  map[string]context.CancelFunc{},
+		windows: map[string]*hlsWindow{},
+		freed:   map[string]int{},
+		usage:   map[string]*hlsUsage{},
+		windowTeardown: func(_ string, window *hlsWindow) {
+			startedFrom.Store(int64(window.start))
+		},
+	}
+
+	// While a relocation is already in flight, ensureProducer must not block or cancel it.
+	relocating := &hlsWindow{
+		start:      2,
+		produced:   1,
+		served:     -1,
+		relocating: true,
+		done:       make(chan struct{}),
+		cancel:     func() { t.Error("ensureProducer cancelled relocating window") },
+	}
+	h.active[id] = relocating.cancel
+	h.windows[id] = relocating
+	if err := h.ensureProducer(context.Background(), id); err != nil {
+		t.Fatalf("ensureProducer during relocation err = %v", err)
+	}
+	delete(h.active, id)
+	delete(h.windows, id)
+
+	// When idle, ensureProducer must start at initialPosition's slot (12s -> slot 2), not 0.
+	if err := h.ensureProducer(context.Background(), id); err != nil {
+		t.Fatalf("ensureProducer when idle err = %v", err)
+	}
+	h.producers.Wait()
+	if got := startedFrom.Load(); got != 2 {
+		t.Fatalf("ensureProducer started idle stream at slot %d, want 2", got)
 	}
 }
