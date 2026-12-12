@@ -71,7 +71,7 @@ function SettingsListBody({bar, backdrop, search, list, profile, shortcuts, page
         contentContainerStyle={phone ? {paddingBottom: phoneSheetBottom} : {paddingTop: tv ? frameSpec.settings.tvTop : frame.titleTop || frame.headerGap, paddingBottom: Math.max(hints ? frame.headerGap : frame.bottomClear, listRoom?.bottom ?? 0), paddingHorizontal: listBleed}}>
         <FrameColumn.Provider value={!phone || column}>
           {!phone && !searching && <Text accessibilityRole="header" style={[theme.type.pageTitle, {color: theme.colors.text, marginBottom: tv ? frameSpec.settings.tvTitleGap : frame.headerGap}]}>{bar.title}</Text>}
-          {phone ? <View style={{marginHorizontal: frame.cardInset, marginBottom: theme.space.xs}}>{search}</View> : tv && search ? <View style={{marginBottom: frameSpec.settings.tvFindGap}}>{search}</View> : search}{phone && profile}{phone && shortcuts}{list}
+          {phone ? <View style={{marginHorizontal: frame.cardInset, marginBottom: theme.space.xs}}>{search}</View> : search ? <View style={{marginBottom: tv ? frameSpec.settings.tvFindGap : theme.space.sm}}>{search}</View> : null}{phone && profile}{phone && shortcuts}{list}
         </FrameColumn.Provider>
       </ScrollView>
       {form === 'tv' && hints ? <View style={{paddingBottom: frame.bottomClear}}>{hints}</View> : null}

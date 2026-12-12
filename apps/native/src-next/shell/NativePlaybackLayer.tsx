@@ -164,6 +164,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
           if (lifetime.signal.aborted || !lifetime.isCurrent() || !current.fence || !sameFence(current.fence, fence)) return;
           return adapter.listeningRead!(fence, lifetime);
         },
+        subscribe: adapter.subscribe,
         setRate: (fence: PlaybackFence, rate: number) => {
           const current = adapter.getSnapshot();
           if (lifetime.signal.aborted || !lifetime.isCurrent() || !current.fence || !sameFence(current.fence, fence)) return;

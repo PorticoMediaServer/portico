@@ -152,6 +152,7 @@ export function nativeDestinationActivation(navigation: NativeShellNavigation, d
 /** Highlight the title's actual authorized library while retaining its mounted origin for Back. */
 export function nativeRailDestination(snapshot: NativeRouteSnapshot, libraries: readonly Readonly<{id: string}>[]): ShellDestination {
   const route = snapshot.route;
+  if (route.kind === 'downloads' || route.kind === 'saved-view' || route.kind === 'saved-destination') return {kind: 'saved'};
   const libraryId = route.kind === 'title' || route.kind === 'music' || route.kind === 'book' || route.kind === 'audiobook' ? route.entry.libraryId
     : route.kind === 'read-book' || route.kind === 'read-series' || route.kind === 'read-periodical' || route.kind === 'collection' ? route.libraryId : undefined;
   return libraryId && libraries.some(library => library.id === libraryId) ? {kind: 'library', libraryId} : snapshot.destination;

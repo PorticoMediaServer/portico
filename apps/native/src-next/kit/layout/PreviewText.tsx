@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Text, View, type StyleProp, type TextStyle} from 'react-native';
 
-export function PreviewText({text, lines, style}: {text: string; lines: number; style: StyleProp<TextStyle>}) {
+export function PreviewText({text, lines, style, onTruncated}: {text: string; lines: number; style: StyleProp<TextStyle>; onTruncated?: (truncated: boolean) => void}) {
   const [preview, setPreview] = useState<{text: string; lines: number; value: string}>();
   const value = preview?.text === text && preview.lines === lines ? preview.value : undefined;
   // The hidden measuring text sometimes never reports its lines on iOS (an iPad's Home hero kept a blank synopsis line and its
@@ -23,8 +23,10 @@ export function PreviewText({text, lines, style}: {text: string; lines: number; 
       onTextLayout={({nativeEvent}) => {
         heard.current = true;
         const visible = nativeEvent.lines;
+        const truncated = visible.length > lines;
+        onTruncated?.(truncated);
         let next = text;
-        if (visible.length > lines) {
+        if (truncated) {
           let remaining = visible.slice(0, lines).reduce((count, line) => count + (line.text ?? '').replace(/\s/gu, '').length, 0);
           const words: string[] = [];
           for (const word of text.trim().split(/\s+/u)) {

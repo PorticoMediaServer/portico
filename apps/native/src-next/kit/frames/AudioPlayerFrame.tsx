@@ -252,15 +252,15 @@ function WideAudio({close, more, context, source, device, notice, artwork, cover
   const pills = !book && actions.length > 0 && <View style={{flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: theme.space.controlGap}}>
     {actions.map(item => <Button key={item.focusId ?? item.label} ref={item.anchorRef} focusId={item.focusId} testID={item.testID} variant="glass" size="small" icon={item.icon} disabled={item.disabled || loading} onPress={item.onPress}
       style={{borderRadius: theme.targets.touch / 2}}>{item.label}</Button>)}</View>;
-  const options = book && [speed, sleep].some(item => item?.choices) && <View style={{gap: theme.space.controlGap}}>
-    {[speed, sleep].filter((item): item is AudioOption => !!item?.choices).map(item => <AudioChoiceRow key={item.label} testID={item.testID ?? item.label} label={item.label} help={item.help} choices={item.choices!}/>)}</View>;
+  const options = book && [speed, sleep].some(item => !!item?.choices?.length) && <View style={{gap: theme.space.controlGap}}>
+    {[speed, sleep].filter((item): item is AudioOption => !!item?.choices?.length).map(item => <AudioChoiceRow key={item.label} testID={item.testID ?? item.label} label={item.label} help={item.help} choices={item.choices!}/>)}</View>;
   const main = <View style={{width: column, alignSelf: 'center'}}>
     {head}
-    {signal !== undefined && !loading && <View style={{marginTop: theme.space.xs}}>{signal}</View>}
+    {signal !== undefined && !loading && <View style={{alignItems: 'flex-start', marginTop: theme.space.xs}}>{signal}</View>}
     {chapter && <View style={{marginTop: wideSpec.chapterGap}}><ChapterLine chapter={chapter} loading={loading} wide/></View>}
     <View style={{marginTop: chapter ? theme.space.xs : wideSpec.scrubberGap[form]}}><Times times={times} loading={loading} ends={scrubber}/></View>
     <View style={{marginTop: wideSpec.transportGap[form]}}><Transport transport={transport} loading={loading} gap={wideSpec.transportSpacing[form]}/></View>
-    {book && chapters && <View style={{alignItems: 'flex-start', marginTop: wideSpec.rowsGap}}><Button testID={chapters.testID}
+    {book && chapters && !tabsInPanel && <View style={{alignItems: 'flex-start', marginTop: wideSpec.rowsGap}}><Button testID={chapters.testID}
       variant={chapters.active ? 'glass' : 'text'} size="small" icon={chapters.icon} disabled={chapters.disabled || loading}
       accessibilityState={{expanded: chapters.active}} onPress={chapters.onPress}>{chapters.label}</Button></View>}
     {(pills || options) && <View style={{marginTop: book ? wideSpec.rowsGap : wideSpec.belowGap[form], gap: wideSpec.belowGap[form]}}>{options}{pills}</View>}

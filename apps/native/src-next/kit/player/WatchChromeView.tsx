@@ -125,8 +125,9 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
   const liveConfirmation = liveActions.confirmed === 'series' ? t('guide.seriesSet') : liveActions.recording && liveOffer
     ? ['scheduled', 'recording', 'preparing'].includes(liveActions.recording.state)
       ? t('player.live.scheduled', {title: liveActions.recording.programme.title}) : `${recordingLabel(liveActions.recording.state)}: ${liveActions.recording.programme.title}` : undefined;
-  const liveEdge = linear ? channelSeconds(linear.media.liveEdgeUs) : undefined;
-  const behindLive = liveEdge === undefined ? 0 : Math.max(0, liveEdge - source.playback.positionSeconds);
+  const rawLiveEdge = linear ? channelSeconds(linear.media.liveEdgeUs) : undefined;
+  const liveEdge = rawLiveEdge !== undefined && rawLiveEdge > (source.seekWindow?.startSeconds ?? 0) ? rawLiveEdge : undefined;
+  const behindLive = rawLiveEdge === undefined ? 0 : Math.max(0, rawLiveEdge - source.playback.positionSeconds);
   const liveEdgeAction = theme.isTV && !!linear && behindLive > 5 && !!props.goLive && !scrubbing;
   const audioTracks = source.fence?.kind === 'local' ? source.localTracks?.audio.length ?? 0
     : source.options?.versions.find(version => version.id === source.session?.versionId)?.audio.length ?? source.options?.versions[0]?.audio.length ?? 0;
@@ -378,7 +379,12 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
                     <View style={{width: 6, height: 6, borderRadius: 3, backgroundColor: theme.colors.record}}/>
                     <Text style={[shellType(12, 700, 'normal', 0, 1), {color: theme.colors.text}]}>{t('player.live.goLive')}</Text>
                   </Focusable>
-                : <Text style={[theme.type.bodyStrong, shellType(13, 600, 'normal', 0, 1), {color: theme.colors.textSecondary, fontVariant: ['tabular-nums']}]}>{clockText(Math.max(0, source.playback.duration - source.playback.positionSeconds))}</Text>}
+                : linear
+                  ? <View style={{flexDirection: 'row', alignItems: 'center', gap: 6}}>
+                      <View style={{width: 6, height: 6, borderRadius: 3, backgroundColor: theme.colors.record}}/>
+                      <Text style={[theme.type.bodyStrong, shellType(13, 600, 'normal', 0, 1), {color: theme.colors.text}]}>{t('next.kit.live')}</Text>
+                    </View>
+                  : <Text style={[theme.type.bodyStrong, shellType(13, 600, 'normal', 0, 1), {color: theme.colors.textSecondary, fontVariant: ['tabular-nums']}]}>{clockText(Math.max(0, source.playback.duration - source.playback.positionSeconds))}</Text>}
             </View>
             <View style={{height: 62, marginTop: 8}}>
               <View pointerEvents="box-none" style={{position: 'absolute', left: 32, right: 32, top: 0, height: 62, flexDirection: 'row', alignItems: 'center'}}>
@@ -571,10 +577,10 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     <FocusRegion id="watch-surface" entry="watch-picture" style={{position: 'absolute', inset: 0}}><Focusable ref={picture} focusId="watch-picture" testID="watch-picture" focusTreatment="none" accessibilityRole="button" accessibilityLabel={identity?.title ?? t('player.opt.menu')}
       focusable={false} onPress={() => {if (controlsCurrent()) controls.toggleVisibility(fence);}} style={{position: 'absolute', inset: 0}}/></FocusRegion>
     <Animated.View pointerEvents={visible ? 'box-none' : 'none'} accessibilityElementsHidden={!visible} importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'} style={[{position: 'absolute', inset: 0}, fade]}>
-      <Svg pointerEvents="none" width="100%" height="100%" style={{position: 'absolute', inset: 0}}><Defs>
+      {width > 0 && height > 0 && <Svg pointerEvents="none" width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{position: 'absolute', left: 0, top: 0}}><Defs>
         <LinearGradient id="watch-top" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor="#03080c" stopOpacity={.82}/><Stop offset="0.36" stopColor="#03080c" stopOpacity={0}/></LinearGradient>
         <LinearGradient id="watch-bottom" x1="0" y1="1" x2="0" y2="0"><Stop offset="0" stopColor="#03080c" stopOpacity={.92}/><Stop offset="0.5" stopColor="#03080c" stopOpacity={0}/></LinearGradient>
-      </Defs><Rect width="100%" height="100%" fill="url(#watch-top)"/><Rect width="100%" height="100%" fill="url(#watch-bottom)"/></Svg>
+      </Defs><Rect width={width} height={height} fill="url(#watch-top)"/><Rect width={width} height={height} fill="url(#watch-bottom)"/></Svg>}
       <FocusRegion id="watch-controls" orientation="horizontal" entry={barEntry} style={{position: 'absolute', inset: 0}}>
         <View style={{position: 'absolute', top: (compact ? 4 : 12) + (props.edgeInsets?.top ?? 0), left: (side ?? (compact ? 6 : 54)) + (props.edgeInsets?.left ?? 0), right: (side ?? (compact ? 6 : 54)) + (props.edgeInsets?.right ?? 0), flexDirection: 'row', alignItems: 'center'}}>
           {icon('minimize', 'i-down', t('player.minimize'), () => props.onMinimize(fence), false, false, undefined, minimizeCurrent)}
@@ -617,7 +623,12 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
                   <View style={{width: 8, height: 8, borderRadius: 4, backgroundColor: theme.colors.record}}/>
                   <Text style={[shellType(12.5, 700, 'normal', 0, 1), {color: theme.colors.text}]}>{t('player.live.goLive')}</Text>
                 </Focusable>
-              : <Text style={[theme.type.bodyStrong, shellType(12.5, 600, 'normal', 0, 1), {color: theme.colors.textSecondary, fontVariant: ['tabular-nums']}]}>{clockText(Math.max(0, source.playback.duration - source.playback.positionSeconds))}</Text>)}
+              : linear
+                ? <View style={{flexDirection: 'row', alignItems: 'center', gap: 6}}>
+                    <View style={{width: 7, height: 7, borderRadius: 3.5, backgroundColor: theme.colors.record}}/>
+                    <Text style={[theme.type.bodyStrong, shellType(12.5, 600, 'normal', 0, 1), {color: theme.colors.text}]}>{t('next.kit.live')}</Text>
+                  </View>
+                : <Text style={[theme.type.bodyStrong, shellType(12.5, 600, 'normal', 0, 1), {color: theme.colors.textSecondary, fontVariant: ['tabular-nums']}]}>{clockText(Math.max(0, source.playback.duration - source.playback.positionSeconds))}</Text>)}
             {compact && !linear && <>{qualityChip(true)}{props.fullWindowRequest?.() && controls.canFullWindow() && !controls.getSnapshot().fullWindow && icon('fullscreen', 'i-fs', t('next.states.shortcut.fullscreen'), () => {if (current() && props.fullWindowRequest?.()) controls.setFullWindow(fence, true);})}</>}
           </View>
           {compact && linear && <View testID="watch-live-pills" style={{flexDirection: 'row', alignItems: 'center', marginTop: 6, gap: 8}}>

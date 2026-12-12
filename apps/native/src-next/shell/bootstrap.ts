@@ -636,7 +636,8 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
         return (direction === 'back' ? selected.skipBackMs : selected.skipForwardMs) / 1000;
       }
       // Keep the existing video/music dock step; book settings are independent.
-      const value = preferences.effective['playback.skipBackMs'];
+      const key = direction === 'back' ? 'playback.skipBackMs' : 'playback.skipForwardMs';
+      const value = preferences.effective[key] ?? (direction === 'forward' ? preferences.effective['playback.skipBackMs'] : undefined);
       if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new Error('invalid_playback_preference');
       return value / 1000;
     };
