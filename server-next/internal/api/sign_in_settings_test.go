@@ -24,8 +24,8 @@ func saveSignIn(t *testing.T, s *Server, owner, change string, want int) {
 // on, and they cannot turn it off. Someone it does not apply to signs in as before.
 func TestRequiredTwoStepIsSetUpBeforeAnythingElse(t *testing.T) {
 	s, owner, _, _ := twoMembers(t)
-	now := time.Now()
-	s.setClock(func() time.Time { return now })
+	clock := newRigClock(time.Now())
+	s.setClock(clock.Now)
 	saveSignIn(t, s, owner, `{"requireTwoStep":"sometimes"}`, 422)
 	saveSignIn(t, s, owner, `{"requireTwoStep":"admins"}`, 200)
 	var free SignInResponse
@@ -57,7 +57,7 @@ func TestRequiredTwoStepIsSetUpBeforeAnythingElse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code := status(t, s, "POST", "/v1/me/two-factor/confirm", token, TwoFactorVerify{Code: auth.TOTPCode(secret, auth.TOTPStep(now))}); code != 200 {
+	if code := status(t, s, "POST", "/v1/me/two-factor/confirm", token, TwoFactorVerify{Code: auth.TOTPCode(secret, auth.TOTPStep(clock.Now()))}); code != 200 {
 		t.Fatalf("confirming two-step from a held sign-in answered %d", code)
 	}
 	// The device takes a new token and is an ordinary sign-in.
@@ -69,8 +69,8 @@ func TestRequiredTwoStepIsSetUpBeforeAnythingElse(t *testing.T) {
 	if w := call(t, s, "POST", choose, renewed.AccessToken, ProfileSelect{}, &onProfile); w.Code != 200 {
 		t.Fatalf("choosing a profile after setting two-step up answered %d: %s", w.Code, w.Body)
 	}
-	now = now.Add(time.Minute) // a code works once
-	off := TwoFactorProof{CurrentPassword: testPassword, Code: auth.TOTPCode(secret, auth.TOTPStep(now))}
+	clock.Add(time.Minute) // a code works once
+	off := TwoFactorProof{CurrentPassword: testPassword, Code: auth.TOTPCode(secret, auth.TOTPStep(clock.Now()))}
 	if w := call(t, s, "DELETE", "/v1/me/two-factor", onProfile.AccessToken, off, nil); w.Code != 403 || !strings.Contains(w.Body.String(), "two_step_required") {
 		t.Errorf("turning required two-step off answered %d %s", w.Code, w.Body)
 	}
@@ -96,8 +96,8 @@ func TestHowLongASignInLasts(t *testing.T) {
 // codes cancel the code.
 func TestTheOwnerGetsBackInWithACodeFromTheDataFolder(t *testing.T) {
 	s, owner, _, _ := twoMembers(t)
-	now := time.Now()
-	s.setClock(func() time.Time { return now })
+	clock := newRigClock(time.Now())
+	s.setClock(clock.Now)
 	file := filepath.Join(s.dataDir, ownerResetFile)
 	try := func(username, password string) int {
 		return status(t, s, "POST", "/v1/auth/sign-in", "", SignInRequest{Username: username, Password: password, Device: device(7)})
@@ -134,7 +134,7 @@ func TestTheOwnerGetsBackInWithACodeFromTheDataFolder(t *testing.T) {
 	}
 	// While the code is live it is never replaced, however often and however much later
 	// anyone asks, and the answer is always the same.
-	now = now.Add(5 * time.Minute)
+	clock.Add(5 * time.Minute)
 	if again := ask("nobody"); code() != first || again != answer {
 		t.Fatalf("asking again while a code was live wrote a new code or answered differently: %s", again)
 	}
@@ -153,7 +153,7 @@ func TestTheOwnerGetsBackInWithACodeFromTheDataFolder(t *testing.T) {
 	if again := ask("justin"); code() != first || again != answer {
 		t.Fatal("a new code was written straight after the old one was cancelled, or the answer changed")
 	}
-	now = now.Add(2 * time.Minute)
+	clock.Add(2 * time.Minute)
 	ask("justin")
 	second := code()
 	if second == first {
@@ -181,10 +181,10 @@ func TestTheOwnerGetsBackInWithACodeFromTheDataFolder(t *testing.T) {
 		t.Error("a member's password was touched by the owner's reset")
 	}
 	// A code that ran out opens nothing.
-	now = now.Add(2 * time.Minute)
+	clock.Add(2 * time.Minute)
 	ask("justin")
 	late := code()
-	now = now.Add(16 * time.Minute)
+	clock.Add(16 * time.Minute)
 	if finish(late, "one more password") == 200 {
 		t.Error("a code more than 15 minutes old still worked")
 	}
@@ -207,8 +207,8 @@ func TestTheOwnerGetsBackInWithACodeFromTheDataFolder(t *testing.T) {
 // finishes. It is signed out, or stays held; it does not get in.
 func TestAHeldSignInOnAnotherDeviceDoesNotGetInWhenTwoStepIsSetUp(t *testing.T) {
 	s, owner, _, _ := twoMembers(t)
-	now := time.Now()
-	s.setClock(func() time.Time { return now })
+	clock := newRigClock(time.Now())
+	s.setClock(clock.Now)
 	saveSignIn(t, s, owner, `{"requireTwoStep":"everyone"}`, 200)
 
 	var other, phone SignInResponse
@@ -226,7 +226,7 @@ func TestAHeldSignInOnAnotherDeviceDoesNotGetInWhenTwoStepIsSetUp(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code := status(t, s, "POST", "/v1/me/two-factor/confirm", phone.Session.AccessToken, TwoFactorVerify{Code: auth.TOTPCode(secret, auth.TOTPStep(now))}); code != 200 {
+	if code := status(t, s, "POST", "/v1/me/two-factor/confirm", phone.Session.AccessToken, TwoFactorVerify{Code: auth.TOTPCode(secret, auth.TOTPStep(clock.Now()))}); code != 200 {
 		t.Fatalf("confirming two-step on the phone answered %d", code)
 	}
 

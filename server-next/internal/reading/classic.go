@@ -242,7 +242,7 @@ func comicEntry(name string) bool {
 	if !safeName(name) || hidden(name) {
 		return false
 	}
-	if name == "ComicInfo.xml" {
+	if strings.EqualFold(name, "ComicInfo.xml") {
 		return true
 	}
 	_, ok := pageTypes[strings.ToLower(path.Ext(name))]

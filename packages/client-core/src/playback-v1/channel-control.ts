@@ -23,6 +23,7 @@ import {PlaybackApiError, call, enc, idempotencyKey, type V1Http} from './http.t
 import {serviceText} from '../presentation/service-text.ts';
 import {SessionsClient, type StartContext, type StartPreparation, type Timers} from './sessions.ts';
 import {ProgressReporter} from './progress.ts';
+import {linkAbortSignals} from '../abort-lifetime.ts';
 
 type ChannelEvents = Readonly<{onResync?(listener: () => void): () => void; onResyncRead?(read: (context: ResyncReadContext) => Promise<void>, options?: {priority?: number}): {dispose(): void}}>;
 /** What the server chose to send this device: the stream's address, how it is delivered, and whether it was converted. */
@@ -364,7 +365,9 @@ export class V1ChannelControl implements ChannelPlayback {
           await wait(CHANNEL_STREAM_POLL_MS);
           if (!currentStart()) break;
           // The read ends with this channel (Stop, close) as well as with the caller.
-          await this.read(a, signal ? AbortSignal.any([signal, a.startAbort.signal]) : a.startAbort.signal, false);
+          const pollLink = signal ? linkAbortSignals([signal, a.startAbort.signal]) : undefined;
+          try { await this.read(a, pollLink ? pollLink.signal : a.startAbort.signal, false); }
+          finally { pollLink?.dispose(); }
         }
       }
     } catch (e) {

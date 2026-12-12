@@ -57,6 +57,7 @@ import type {NativeListeningV1Control, NativeListeningV1Event} from '../playback
 import {playableAudio} from './audio-render.ts';
 import {ContractError, consecutiveOnAlbum, id, parseDiscTitleRef, queueEntryFacts, type DiscTitleRef, type QueueEntry, type QueueHeader, type Selector, type ServerEvent, type Session} from './types.ts';
 import {serverNow} from '../server-clock.ts';
+import {linkAbortSignals} from '../abort-lifetime.ts';
 
 /** Items per `items` selector segment, and segments per create (spec §8). */
 const SEGMENT_ITEMS = 500, MAX_SEGMENTS = 16;
@@ -1264,7 +1265,7 @@ export class V1QueuePlayer implements QueueController {
     if (!context || !context.signal || typeof context.isCurrent !== 'function' || typeof context.readOutput !== 'function') throw new ContractError('queue edit output witness');
     const target = Object.freeze({...expected}), lifetime = Object.freeze({signal: context.signal, isCurrent: context.isCurrent}), readOutput = context.readOutput;
     const client = this.client, opening = this.header, initialPlayback = this.playback.getSnapshot();
-    const readerLife = new AbortController(), signal = lifetime.signal ? AbortSignal.any([lifetime.signal, readerLife.signal]) : readerLife.signal;
+    const readerLife = new AbortController(), readerLink = lifetime.signal ? linkAbortSignals([lifetime.signal, readerLife.signal]) : undefined, signal = readerLink ? readerLink.signal : readerLife.signal;
     const generation = this.generation, epoch = this.epoch, changes = this.changeSequence;
     if (!opening?.current || !queueHasObservedCurrent(opening) || opening.id !== target.queueId || opening.revision !== expectedRevision
       || opening.current.entryId !== target.entryId || !Number.isSafeInteger(opening.current.position)
@@ -1276,7 +1277,7 @@ export class V1QueuePlayer implements QueueController {
     const issued = new WeakMap<V1QueueEditPage, Readonly<{owner: object; target: V1PlaybackTarget; anchor: typeof anchor; revision: string; start: number; total: number; rows: readonly QueueEntry[]}>>(), resident: V1QueueEditPage[] = [];
     let navigation: V1QueueEditPage | undefined; const history: number[] = [];
     const invalidate = () => {resident.length = 0; navigation = undefined; history.length = 0;};
-    const retire = () => {live = false; invalidate(); readerLife.abort();};
+    const retire = () => {live = false; invalidate(); readerLife.abort(); readerLink?.dispose();};
     const retired = () => new DOMException('Queue edit reader retired', 'AbortError');
     // The window stays readable after the queue's last title ends (the end of a book or album): same
     // session, run and anchor, so Up next still draws its rows instead of a refusal.

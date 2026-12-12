@@ -35,16 +35,29 @@ type StyledCue struct {
 }
 
 var (
-	tolerantTiming = regexp.MustCompile(`^\s*((?:\d{1,3}:)?\d{1,2}:\d{1,2}[,.]\d{1,3})\s*-->\s*((?:\d{1,3}:)?\d{1,2}:\d{1,2}[,.]\d{1,3})(.*)$`)
-	tolerantStamp  = regexp.MustCompile(`^(?:(\d{1,3}):)?(\d{1,2}):(\d{1,2})[,.](\d{1,3})$`)
+	tolerantTiming = regexp.MustCompile(`^\s*((?:\d{1,3}:)?\d{1,2}:\d{1,2}(?:[.,:]\d{1,6})?)\s*-->\s*((?:\d{1,3}:)?\d{1,2}:\d{1,2}(?:[.,:]\d{1,6})?)(.*)$`)
+	tolerantStamp  = regexp.MustCompile(`^(?:(\d{1,3}):)?(\d{1,2}):(\d{1,2})(?:[.,:](\d{1,6}))?$`)
 	markupTag      = regexp.MustCompile(`</?[A-Za-z][^<>]{0,255}>`)
 	assOverride    = regexp.MustCompile(`\{\\[^{}]{0,512}\}`)
-	assAlignment   = regexp.MustCompile(`\\an?([0-9]{1,2})`)
+	assAlignment   = regexp.MustCompile(`\\a(n?)([0-9]{1,2})`)
+	assDrawing     = regexp.MustCompile(`\\p[1-9]`)
 	vttLine        = regexp.MustCompile(`(?:^|\s)line:(-?\d+(?:\.\d+)?)(%?)`)
-	italicWrapped  = regexp.MustCompile(`(?is)^\s*<i>.*</i>\s*$`)
+	italicOpen     = regexp.MustCompile(`(?i)^<i>`)
+	italicClose    = regexp.MustCompile(`(?i)</i>$`)
 )
 
 func decodeLoosely(raw []byte) ([]byte, error) { return DecodeSubtitleText(raw, "") }
+
+func isItalicWrapped(body string) bool {
+	trimmed := strings.TrimSpace(body)
+	open := italicOpen.FindStringIndex(trimmed)
+	close := italicClose.FindStringIndex(trimmed)
+	if open == nil || close == nil || close[0] < open[1] {
+		return false
+	}
+	inner := strings.ToLower(trimmed[open[1]:close[0]])
+	return !strings.Contains(inner, "</i>")
+}
 
 func tolerantStampMS(s string) (int64, bool) {
 	m := tolerantStamp.FindStringSubmatch(strings.TrimSpace(s))
@@ -57,11 +70,16 @@ func tolerantStampMS(s string) (int64, bool) {
 	}
 	minutes, _ := strconv.ParseInt(m[2], 10, 64)
 	seconds, _ := strconv.ParseInt(m[3], 10, 64)
-	fraction := m[4]
-	for len(fraction) < 3 {
-		fraction += "0"
+	var ms int64
+	if fraction := m[4]; fraction != "" {
+		if len(fraction) > 3 {
+			fraction = fraction[:3]
+		}
+		for len(fraction) < 3 {
+			fraction += "0"
+		}
+		ms, _ = strconv.ParseInt(fraction, 10, 64)
 	}
-	ms, _ := strconv.ParseInt(fraction, 10, 64)
 	if minutes >= 60 || seconds >= 60 {
 		return 0, false
 	}
@@ -76,7 +94,9 @@ func tolerantStampMS(s string) (int64, bool) {
 func plainCueText(body string) (text string, italic, top bool) {
 	for _, block := range assOverride.FindAllString(body, -1) {
 		if m := assAlignment.FindStringSubmatch(block); m != nil {
-			if n, _ := strconv.Atoi(m[1]); n >= 7 && n <= 9 {
+			n, _ := strconv.Atoi(m[2])
+			// ASS numpad alignment (\an7..\an9) vs legacy SSA alignment (\a5..\a7).
+			if m[1] == "n" && n >= 7 && n <= 9 || m[1] == "" && n >= 5 && n <= 7 {
 				top = true
 			}
 		}
@@ -85,7 +105,7 @@ func plainCueText(body string) (text string, italic, top bool) {
 		}
 	}
 	body = assOverride.ReplaceAllString(body, "")
-	italic = italic || italicWrapped.MatchString(body)
+	italic = italic || isItalicWrapped(body)
 	body = markupTag.ReplaceAllString(body, "")
 	body = strings.NewReplacer(`\N`, "\n", `\n`, "\n", `\h`, " ").Replace(body)
 	body = html.UnescapeString(body)
@@ -121,16 +141,22 @@ func plainCueText(body string) (text string, italic, top bool) {
 // presentation order. It fails only when the file holds no readable cue at all or
 // exceeds the capacity every subtitle is held to.
 func ParseTolerant(raw []byte, format string, durationUS int64) ([]StyledCue, error) {
+	return ParseTolerantWithLanguage(raw, format, durationUS, "")
+}
+
+// ParseTolerantWithLanguage parses SRT, WebVTT, SAMI, or TTML using the track's
+// language as a charset prior for non-UTF-8 files.
+func ParseTolerantWithLanguage(raw []byte, format string, durationUS int64, language string) ([]StyledCue, error) {
 	if format == "smi" || format == "sami" {
-		return parseSAMI(raw, durationUS)
+		return parseSAMI(raw, durationUS, language)
 	}
 	if format == "ttml" || format == "dfxp" {
-		return parseTTML(raw, durationUS)
+		return parseTTML(raw, durationUS, language)
 	}
 	if format != "srt" && format != "vtt" {
 		return nil, ErrText
 	}
-	decoded, err := decodeLoosely(raw)
+	decoded, err := DecodeSubtitleText(raw, language)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +170,10 @@ func ParseTolerant(raw []byte, format string, durationUS int64) ([]StyledCue, er
 	var cues []StyledCue
 	lines := strings.Split(text, "\n")
 	for i := 0; i < len(lines); i++ {
-		if strings.HasPrefix(strings.TrimSpace(lines[i]), "NOTE") || strings.TrimSpace(lines[i]) == "STYLE" || strings.TrimSpace(lines[i]) == "REGION" {
+		trimmed := strings.TrimSpace(lines[i])
+		isVTTBlock := format == "vtt" && (trimmed == "NOTE" || strings.HasPrefix(trimmed, "NOTE ") || strings.HasPrefix(trimmed, "NOTE\t") ||
+			trimmed == "STYLE" || trimmed == "REGION")
+		if isVTTBlock {
 			for i+1 < len(lines) && strings.TrimSpace(lines[i+1]) != "" {
 				i++
 			}
@@ -202,7 +231,13 @@ func ParseTolerant(raw []byte, format string, durationUS int64) ([]StyledCue, er
 // Override tags are removed, vector drawings are skipped, and the lines that
 // typesetters stack at one instant for a layered effect collapse into one.
 func ParseASSAsText(raw []byte, durationUS int64) ([]StyledCue, error) {
-	decoded, err := decodeLoosely(raw)
+	return ParseASSAsTextWithLanguage(raw, durationUS, "")
+}
+
+// ParseASSAsTextWithLanguage reads an ASS or SSA script as plain text using the
+// track language as a charset prior for legacy encodings.
+func ParseASSAsTextWithLanguage(raw []byte, durationUS int64, language string) ([]StyledCue, error) {
+	decoded, err := DecodeSubtitleText(raw, language)
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +268,7 @@ func ParseASSAsText(raw []byte, durationUS int64) ([]StyledCue, error) {
 				columns = 0
 				continue
 			}
-			startColumn, endColumn, textColumn = 1, 2, 9
+			startColumn, endColumn, textColumn = -1, -1, -1
 			columns = len(fields)
 			for i, f := range fields {
 				switch strings.ToLower(strings.TrimSpace(f)) {
@@ -248,7 +283,7 @@ func ParseASSAsText(raw []byte, durationUS int64) ([]StyledCue, error) {
 			continue
 		}
 		rest, ok := cutPrefixFold(line, "Dialogue:")
-		if !ok || columns < 3 || textColumn != columns-1 {
+		if !ok || columns < 3 || startColumn < 0 || endColumn < 0 || textColumn != columns-1 {
 			continue
 		}
 		fields := strings.SplitN(rest, ",", columns)
@@ -269,8 +304,15 @@ func ParseASSAsText(raw []byte, durationUS int64) ([]StyledCue, error) {
 			}
 		}
 		body := fields[textColumn]
-		// \p1 and above switch the line to vector drawing; its "text" is a path.
-		if drawing := regexp.MustCompile(`\\p[1-9]`); drawing.MatchString(body) {
+		// \p1 and above inside an override block switch the line to vector drawing; its "text" is a path.
+		isDrawing := false
+		for _, block := range assOverride.FindAllString(body, -1) {
+			if assDrawing.MatchString(block) {
+				isDrawing = true
+				break
+			}
+		}
+		if isDrawing {
 			continue
 		}
 		plain, italic, top := plainCueText(body)

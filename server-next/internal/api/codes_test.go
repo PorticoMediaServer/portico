@@ -15,8 +15,8 @@ func TestTVCodesRateLimitPendingCapAndPromptPrune(t *testing.T) {
 	t.Run("per_ip_start_and_collect_rate_limits", func(t *testing.T) {
 		s := newTestServer(t)
 		onMainProfile(t, s)
-		now := time.Now().UTC()
-		s.setClock(func() time.Time { return now })
+		clock := newRigClock(time.Now().UTC())
+		s.setClock(clock.Now)
 
 		var last CodeStarted
 		for i := range tvCodeStartRate {
@@ -44,7 +44,7 @@ func TestTVCodesRateLimitPendingCapAndPromptPrune(t *testing.T) {
 		}
 
 		// Advancing clock refills the first IP's start bucket.
-		now = now.Add(time.Minute)
+		clock.Add(time.Minute)
 		refilled := newRequest("POST", "/v1/auth/codes", "", CodeStart{Device: device(101)})
 		refilled.RemoteAddr = "198.51.100.10:5000"
 		if w := serve(s, refilled); w.Code != http.StatusOK {
@@ -73,8 +73,8 @@ func TestTVCodesRateLimitPendingCapAndPromptPrune(t *testing.T) {
 
 		s := newTestServer(t)
 		onMainProfile(t, s)
-		now := time.Now().UTC()
-		s.setClock(func() time.Time { return now })
+		clock := newRigClock(time.Now().UTC())
+		s.setClock(clock.Now)
 
 		for i := range 5 {
 			r := newRequest("POST", "/v1/auth/codes", "", CodeStart{Device: device(i + 1)})
@@ -93,7 +93,7 @@ func TestTVCodesRateLimitPendingCapAndPromptPrune(t *testing.T) {
 
 		// Advancing just past tvCodeLife (10m+1s, well under 24h) prunes expired rows immediately
 		// so new TV sign-ins succeed again.
-		now = now.Add(tvCodeLife + time.Second)
+		clock.Add(tvCodeLife + time.Second)
 		pruned := newRequest("POST", "/v1/auth/codes", "", CodeStart{Device: device(51)})
 		pruned.RemoteAddr = "198.51.100.51:5000"
 		if w := serve(s, pruned); w.Code != http.StatusOK {

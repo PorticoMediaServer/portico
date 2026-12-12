@@ -233,6 +233,13 @@ func (s *Server) collectCode(r *http.Request, req CodeCollect) (CodeResult, erro
 	if wait := tvCodeRates.take(s.codeRateKey(r, "collect"), tvCodeCollectRate, now); wait > 0 {
 		return CodeResult{}, errTooManyAttempts(wait)
 	}
+	if s.ownerOnlyAway(r) {
+		if code, err := s.db.PeekCode(ctx, "tv_poll", auth.Hash(req.DeviceSecret), now); err == nil && code.UserID != 0 {
+			if err := s.refuseNonOwnerAway(r, code.UserID); err != nil {
+				return CodeResult{}, err
+			}
+		}
+	}
 	session, refresh := s.mintSession(r, now)
 	st, err := s.db.CollectTVSignIn(ctx, auth.Hash(req.DeviceSecret), session, now)
 	switch {

@@ -126,9 +126,16 @@ func hardwareSubtitleChain(plan burnInPlan, b BurnIn) (string, []string, error) 
 // then the scale and the encoder surface. The probe builds this same graph, so a
 // passing probe is a probe of the filter set a session will run.
 func hardwareBurnInGraph(backend HardwareBackend, b BurnIn, picture, after string) (string, []string, error) {
+	return hardwareBurnInGraphForDevice(backend, "", b, picture, after)
+}
+
+func hardwareBurnInGraphForDevice(backend HardwareBackend, device string, b BurnIn, picture, after string) (string, []string, error) {
 	plan, ok := hardwareBurnInFor(backend, "")
 	if !ok {
 		return "", nil, errHardwareBurnUnsupported
+	}
+	if backend == BackendNVENC {
+		plan.upload = cudaUploadForDevice(plan.upload, device)
 	}
 	cues, inputs, err := hardwareSubtitleChain(plan, b)
 	if err != nil {
@@ -155,6 +162,9 @@ func (d *HardwareDetector) probeBurnIn(ctx context.Context, executable string, s
 	plan, ok := hardwareBurnInFor(backend, "nv12")
 	if !ok || spec.upload == "" {
 		return false
+	}
+	if backend == BackendNVENC {
+		plan.upload = cudaUploadForDevice(plan.upload, device)
 	}
 	// The synthetic subtitle carries alpha from its own source; a late format
 	// conversion cannot put back alpha a filter never had.

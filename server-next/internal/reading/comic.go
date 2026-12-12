@@ -184,8 +184,17 @@ func smaller(ctx context.Context, open func() (io.ReadCloser, error), width int)
 	if err != nil || config.Width <= width || config.Width <= 0 || config.Height <= 0 {
 		return nil, "", nil, nil
 	}
-	height := max(1, config.Height*width/config.Width)
+	// Guard against int/int64 overflow on crafted image headers (e.g. huge PNG IHDR)
+	// before computing memory budget requirements.
+	const maxSourcePixels = memoryLimit / 12
+	if int64(config.Width) > maxSourcePixels/int64(config.Height) {
+		return nil, "", nil, errPageTooLarge
+	}
+	height := max(1, int(int64(config.Height)*int64(width)/int64(config.Width)))
 	source, target := int64(config.Width)*int64(config.Height), int64(width)*int64(height)
+	if target > (memoryLimit-12*source)/4 {
+		return nil, "", nil, errPageTooLarge
+	}
 	// The picture as decoded (up to 8 bytes a pixel, for a 16-bit PNG), the 4-byte copy shrink
 	// works from, and the smaller picture.
 	need := 12*source + 4*target

@@ -523,6 +523,11 @@ func (r *run) bookFolders(book, scanning string) []string {
 
 func (r *run) audiobookUnit(f *folder, book string, here []*found, elsewhere []db.FileRef) unit {
 	lead := here[0]
+	for _, candidate := range here[1:] {
+		if natural(candidate.rel) < natural(lead.rel) {
+			lead = candidate
+		}
+	}
 	tags := r.tags(lead)
 	d := tagDetails(tags)
 	var chapters []localmetadata.Chapter

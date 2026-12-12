@@ -78,14 +78,15 @@ func (l Local) List(ctx context.Context, rel string) ([]Entry, error) {
 			return nil, err
 		}
 		info, err := e.Info()
-		if err == nil && info.Mode()&fs.ModeSymlink != 0 {
+		isSymlink := err == nil && info.Mode()&fs.ModeSymlink != 0
+		if isSymlink {
 			info, err = os.Stat(filepath.Join(dir, e.Name()))
 		}
 		if err != nil {
-			// Gone between the listing and the look, or a broken/looping link: not there.
+			// Gone between the listing and the look, or a broken/looping/unreadable link: not there.
 			// Anything else (EIO, ESTALE, ENOTCONN, EHOSTDOWN) fails the listing so nothing
 			// is marked missing from a partial view of a failing mount.
-			if errors.Is(err, fs.ErrNotExist) || isSymlinkLoop(err) {
+			if errors.Is(err, fs.ErrNotExist) || isSymlinkLoop(err) || (isSymlink && errors.Is(err, fs.ErrPermission)) {
 				continue
 			}
 			return nil, err
@@ -160,7 +161,7 @@ func readSmall(ctx context.Context, src Source, rel string, limit int64) ([]byte
 		return nil, err
 	}
 	defer f.Close()
-	if f.Size() > limit {
+	if f.Size() < 0 || f.Size() > limit {
 		return nil, errors.New("file is larger than a sidecar may be")
 	}
 	raw := make([]byte, f.Size())

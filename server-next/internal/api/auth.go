@@ -429,6 +429,13 @@ func (s *Server) refresh(r *http.Request, req RefreshRequest) (Session, error) {
 	if err != nil {
 		return Session{}, errSignInEnded()
 	}
+	if s.ownerOnlyAway(r) {
+		if cur, err := s.db.SessionState(r.Context(), ref.SessionID, now); err == nil {
+			if err := s.refuseNonOwnerAway(r, cur.UserID); err != nil {
+				return Session{}, err
+			}
+		}
+	}
 	next := s.tokens.NextRefresh(req.RefreshToken, ref, req.RequestID)
 	rememberFor := time.Duration(s.signInSettings().PINRememberDays) * 24 * time.Hour
 	st, replayed, err := s.db.RenewSession(r.Context(), db.Renewal{SessionID: ref.SessionID, Generation: ref.Generation,

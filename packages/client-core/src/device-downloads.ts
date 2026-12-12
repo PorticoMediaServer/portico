@@ -16,6 +16,7 @@
 import type {Download, DownloadAsk, DownloadChange, DownloadedItem, DownloadOptions, DownloadUsage, HeldRemoval, HeldTitle,
   OfflinePlay, StateBatchReply} from '../../contracts/src/next/api.ts';
 import {callServer, type ServerRequester} from './query/server-api.ts';
+import {throwIfAborted} from './abort-lifetime.ts';
 
 /** This device's requests, or with `everyDevice` all of the profile's (a browser's Downloads page). */
 export const listDownloads = (api: ServerRequester, everyDevice = false, signal?: AbortSignal): Promise<Download[]> =>
@@ -40,7 +41,7 @@ export const readDownloadedItem = (api: ServerRequester & {mediaUrl?(path: strin
   });
 /** Asks for a download. Out of reach, the outbox keeps it and the call rejects with `OutboxWaiting`. */
 export const askForDownload = (api: ServerRequester, ask: DownloadAsk & {operationId?: string}, signal?: AbortSignal): Promise<Download> =>
-  callServer(api, 'POST /v1/downloads', {body: ask, signal});
+  callServer(api, 'POST /v1/downloads', {body: ask, signal, ...(ask.operationId ? {headers: {'Idempotency-Key': ask.operationId}} : {})});
 /** Pause, resume, retry, or change "keep the next" (0 stops it and keeps what is there). Needs the server. */
 export const changeDownload = (api: ServerRequester, id: string, change: DownloadChange, signal?: AbortSignal): Promise<Download> =>
   callServer(api, 'PATCH /v1/downloads/{id}', {id, body: change, signal});
@@ -88,12 +89,22 @@ export type DownloadsInStep = Readonly<{removed: readonly HeldRemoval[]; fetched
  */
 export async function keepDownloadsInStep(api: ServerRequester, holdings: DownloadHoldings, now: () => number = Date.now,
   signal?: AbortSignal): Promise<DownloadsInStep> {
+  throwIfAborted(signal);
   const held = await holdings.held();
+  throwIfAborted(signal);
   const reply = await callServer(api, 'POST /v1/downloads/sync', {body: {holds: held.map(h => ({downloadId: h.downloadId, itemId: h.itemId}))}, signal});
+  throwIfAborted(signal);
   const permission = {receivedAt: now(), playableForMs: reply.playableForMs, playableUntil: reply.playableUntil};
   const failed: unknown[] = [], removed: HeldRemoval[] = [], fetched: HeldTitle[] = [];
-  for (const title of reply.remove) await holdings.remove(title).then(() => { removed.push(title); }, error => { failed.push(error); });
-  for (const title of reply.fetch) await holdings.fetch(title).then(() => { fetched.push(title); }, error => { failed.push(error); });
+  for (const title of reply.remove) {
+    throwIfAborted(signal);
+    await holdings.remove(title).then(() => { removed.push(title); }, error => { failed.push(error); });
+  }
+  for (const title of reply.fetch) {
+    throwIfAborted(signal);
+    await holdings.fetch(title).then(() => { fetched.push(title); }, error => { failed.push(error); });
+  }
+  throwIfAborted(signal);
   await holdings.renew(permission);
   return {removed, fetched, permission, failed};
 }

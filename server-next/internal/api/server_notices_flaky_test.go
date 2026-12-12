@@ -30,8 +30,8 @@ func TestReviewAFlakySourceDoesNotFillTheInbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	clock := time.Now()
-	s.setClock(func() time.Time { return clock })
+	clock := newRigClock(time.Now())
+	s.setClock(clock.Now)
 	for minute := range 60 {
 		state, problem := "ok", ""
 		if minute%2 == 0 {
@@ -43,7 +43,7 @@ func TestReviewAFlakySourceDoesNotFillTheInbox(t *testing.T) {
 		if err := s.tellNewAlerts(ctx); err != nil {
 			t.Fatal(err)
 		}
-		clock = clock.Add(time.Minute)
+		clock.Add(time.Minute)
 	}
 	s.setClock(time.Now) // the owner's sign-in is read on the real clock
 	var inbox Notifications

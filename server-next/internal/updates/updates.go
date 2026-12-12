@@ -71,8 +71,14 @@ type Checker struct {
 
 // ListensOn records Portico's own TCP listen port so custom update checks never call Portico itself.
 func (c *Checker) ListensOn(port int) {
-	if c != nil && c.Guard != nil {
+	if c == nil {
+		return
+	}
+	if c.Guard != nil {
 		c.Guard.ListensOn(port)
+	}
+	if c.Client != nil {
+		c.Client.CloseIdleConnections()
 	}
 }
 

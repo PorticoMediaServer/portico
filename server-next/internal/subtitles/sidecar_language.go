@@ -43,10 +43,10 @@ func sidecarLanguage(s string) string {
 		return v
 	}
 	// Unknown descriptive words remain titles rather than becoming und language.
-	if len(s) != 2 && len(s) != 3 && !strings.Contains(s, "-") {
+	if len(s) != 2 && len(s) != 3 && !strings.ContainsAny(s, "-_") {
 		return ""
 	}
-	if v, e := Language(s); e == nil && v != "und" {
+	if v, e := Language(strings.ReplaceAll(s, "_", "-")); e == nil && v != "und" {
 		return v
 	}
 	return ""

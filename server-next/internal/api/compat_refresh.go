@@ -84,6 +84,14 @@ func (s *Server) changedPaths(r *http.Request, req ChangedPaths) (ChangedScans, 
 // and says how many folders it asked to scan. A path in no library's folder is passed over.
 // The compatible change report and the assistant's report_changed_files both use it.
 func (s *Server) scanChanged(r *http.Request, c Caller, paths []string) (int, error) {
+	// Enforce owner + library/admin scope before reading library folders so unauthorized callers
+	// cannot probe server filesystem paths via 200 vs 403 responses.
+	if c.KeyScopes != nil && !contains(c.KeyScopes, string(ScopeLibrary)) && !contains(c.KeyScopes, string(ScopeAdmin)) {
+		return 0, refusal(http.StatusForbidden, "insufficient_scope", "This key was not given the scope this needs.", false)
+	}
+	if c.Role != "owner" {
+		return 0, ErrNotPermitted()
+	}
 	libraries, err := s.db.AdminLibraries(r.Context(), "")
 	if err != nil {
 		return 0, err

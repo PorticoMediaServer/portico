@@ -179,8 +179,8 @@ func loadExternalIDsFor(ctx context.Context, tx *sql.Tx, itemIDs []int64) (map[i
 	}
 	for start := 0; start < len(itemIDs); start += chunkSize {
 		part := itemIDs[start:min(start+chunkSize, len(itemIDs))]
-		rows, err := queryAll(ctx, tx, `SELECT item_id, provider, external_id FROM item_external_ids WHERE item_id IN `+intList(part),
-			nil, func(r *row) []any { return []any{&r.itemID, &r.provider, &r.extID} })
+		rows, err := queryAll(ctx, tx, `SELECT x.item_id, x.provider, x.external_id FROM json_each(@ids) j CROSS JOIN item_external_ids x ON x.item_id = j.value`,
+			[]any{sql.Named("ids", encodeInt64s(part))}, func(r *row) []any { return []any{&r.itemID, &r.provider, &r.extID} })
 		if err != nil {
 			return nil, err
 		}
@@ -247,8 +247,8 @@ func loadCanonicalIdentitiesByID(ctx context.Context, tx *sql.Tx, itemIDs []int6
 	}
 	for start := 0; start < len(itemIDs); start += chunkSize {
 		part := itemIDs[start:min(start+chunkSize, len(itemIDs))]
-		rows, err := queryAll(ctx, tx, `SELECT i.id, i.kind, i.title, ifnull(i.year, 0), `+canonicalRootSQL+` FROM items i WHERE i.id IN `+intList(part),
-			nil, func(m *meta) []any { return []any{&m.id, &m.kind, &m.title, &m.year, &m.rootTitle} })
+		rows, err := queryAll(ctx, tx, `SELECT i.id, i.kind, i.title, ifnull(i.year, 0), `+canonicalRootSQL+` FROM json_each(@ids) j CROSS JOIN items i ON i.id = j.value`,
+			[]any{sql.Named("ids", encodeInt64s(part))}, func(m *meta) []any { return []any{&m.id, &m.kind, &m.title, &m.year, &m.rootTitle} })
 		if err != nil {
 			return nil, err
 		}
@@ -284,10 +284,51 @@ func dedupItemsCanonical(ctx context.Context, tx *sql.Tx, items []Item) ([]Item,
 	return out, nil
 }
 
+var libraryCanonicalKinds = map[string][]ItemKind{
+	LibraryMovies:     {KindMovie},
+	LibraryShows:      {KindShow, KindEpisode},
+	LibraryAnime:      {KindMovie, KindShow, KindEpisode},
+	LibraryMusic:      {KindAlbum, KindTrack},
+	LibraryAudiobooks: {KindAudiobook, KindSeries},
+	LibraryBooks:      {KindBook, KindComic, KindIssue, KindSeries},
+	LibraryComics:     {KindComic, KindIssue, KindBook, KindSeries},
+}
+
+// overlappingLibrariesByKind returns the visible library IDs for each item kind that can
+// appear in more than one visible library. Kinds present in at most one library can never
+// have cross-library canonical duplicates.
+func overlappingLibrariesByKind(ctx context.Context, tx *sql.Tx, acc access) (map[ItemKind][]int64, error) {
+	type libRow struct {
+		id   int64
+		kind string
+	}
+	libs, err := queryAll(ctx, tx, `SELECT id, kind FROM libraries WHERE `+acc.libraryVisible("id"), nil,
+		func(l *libRow) []any { return []any{&l.id, &l.kind} })
+	if err != nil || len(libs) <= 1 {
+		return nil, err
+	}
+	byKind := map[ItemKind][]int64{}
+	for _, l := range libs {
+		kinds := libraryCanonicalKinds[l.kind]
+		if len(kinds) == 0 {
+			kinds = []ItemKind{KindMovie, KindShow, KindAlbum, KindAudiobook, KindBook, KindComic, KindSeries, KindEpisode, KindTrack, KindIssue}
+		}
+		for _, k := range kinds {
+			byKind[k] = append(byKind[k], l.id)
+		}
+	}
+	overlaps := map[ItemKind][]int64{}
+	for k, ids := range byKind {
+		if len(ids) > 1 {
+			overlaps[k] = ids
+		}
+	}
+	return overlaps, nil
+}
+
 func hasMultipleVisibleLibraries(ctx context.Context, tx *sql.Tx, acc access) (bool, error) {
-	var multi bool
-	err := tx.QueryRowContext(ctx, `SELECT count(*) > 1 FROM (SELECT id FROM libraries WHERE `+acc.libraryVisible("id")+` LIMIT 2)`).Scan(&multi)
-	return multi, err
+	overlaps, err := overlappingLibrariesByKind(ctx, tx, acc)
+	return len(overlaps) > 0, err
 }
 
 // compareSortValues orders two rows identically to SQLite's ORDER BY for (spec, desc),
@@ -358,7 +399,10 @@ func compareSQLValue(a, b any) int {
 // earlierCanonicalSiblings identifies items in batch that have another
 // qualifying item in the same query representing the same canonical title and
 // ranking strictly ahead in (spec, desc) order.
-func earlierCanonicalSiblings(ctx context.Context, tx *sql.Tx, acc access, where *query, spec sortSpec, desc bool, batch []Item, batchCIDs map[int64]canonicalIdentity) (map[int64]bool, error) {
+func earlierCanonicalSiblings(
+	ctx context.Context, tx *sql.Tx, acc access, where *query, spec sortSpec, desc bool,
+	batch []Item, batchCIDs map[int64]canonicalIdentity, overlaps map[ItemKind][]int64,
+) (map[int64]bool, error) {
 	skipped := map[int64]bool{}
 	if len(batch) == 0 {
 		return skipped, nil
@@ -428,48 +472,46 @@ func earlierCanonicalSiblings(ctx context.Context, tx *sql.Tx, acc access, where
 
 	// 2. Siblings matching (kind, normalized title, year[, root]) via items_by_year.
 	if len(yearsByKind) > 0 {
-		visLibs, err := ids(ctx, tx, `SELECT id FROM libraries WHERE `+acc.libraryVisible("id"))
-		if err != nil {
-			return nil, err
+		kinds := make([]ItemKind, 0, len(yearsByKind))
+		for k := range yearsByKind {
+			kinds = append(kinds, k)
 		}
-		if len(visLibs) > 0 {
-			kinds := make([]ItemKind, 0, len(yearsByKind))
-			for k := range yearsByKind {
-				kinds = append(kinds, k)
+		slices.Sort(kinds)
+		type yearRow struct {
+			id        int64
+			kind      ItemKind
+			title     string
+			year      int
+			rootTitle string
+		}
+		for _, kind := range kinds {
+			visLibs := overlaps[kind]
+			if len(visLibs) <= 1 {
+				continue
 			}
-			slices.Sort(kinds)
-			type yearRow struct {
-				id        int64
-				kind      ItemKind
-				title     string
-				year      int
-				rootTitle string
+			years := make([]int64, len(yearsByKind[kind]))
+			for n, y := range yearsByKind[kind] {
+				years[n] = int64(y)
 			}
-			for _, kind := range kinds {
-				years := make([]int64, len(yearsByKind[kind]))
-				for n, y := range yearsByKind[kind] {
-					years[n] = int64(y)
+			rows, err := queryAll(ctx, tx, `SELECT i.id, i.kind, i.title, ifnull(i.year, 0), `+canonicalRootSQL+
+				` FROM items i WHERE i.library_id IN `+intList(visLibs)+` AND i.kind = `+strconv.Itoa(int(kind))+
+				` AND i.year IN `+intList(years),
+				nil, func(r *yearRow) []any { return []any{&r.id, &r.kind, &r.title, &r.year, &r.rootTitle} })
+			if err != nil {
+				return nil, err
+			}
+			for _, r := range rows {
+				if batchSet[r.id] {
+					continue
 				}
-				rows, err := queryAll(ctx, tx, `SELECT i.id, i.kind, i.title, ifnull(i.year, 0), `+canonicalRootSQL+
-					` FROM items i WHERE i.library_id IN `+intList(visLibs)+` AND i.kind = `+strconv.Itoa(int(kind))+
-					` AND i.year IN `+intList(years),
-					nil, func(r *yearRow) []any { return []any{&r.id, &r.kind, &r.title, &r.year, &r.rootTitle} })
-				if err != nil {
-					return nil, err
+				fb := canonicalFallbackKey{
+					kind:      r.kind,
+					normTitle: normalizeCanonicalTitle(r.title),
+					year:      r.year,
+					normRoot:  canonicalRootTitle(r.kind, r.rootTitle),
 				}
-				for _, r := range rows {
-					if batchSet[r.id] {
-						continue
-					}
-					fb := canonicalFallbackKey{
-						kind:      r.kind,
-						normTitle: normalizeCanonicalTitle(r.title),
-						year:      r.year,
-						normRoot:  canonicalRootTitle(r.kind, r.rootTitle),
-					}
-					if batchFallbacks[fb] {
-						candidateSibs[r.id] = true
-					}
+				if batchFallbacks[fb] {
+					candidateSibs[r.id] = true
 				}
 			}
 		}
@@ -585,6 +627,10 @@ func earlierCanonicalSiblings(ctx context.Context, tx *sql.Tx, acc access, where
 // while skipping cross-library canonical duplicates, continuing to fetch batches
 // until limit+1 unique canonical items are gathered or the source ends.
 func listRunDedup(ctx context.Context, tx *sql.Tx, acc access, where *query, spec sortSpec, q ItemQuery, after *listCursor, nulls bool, skip int, page *ItemPage) error {
+	overlaps, err := overlappingLibrariesByKind(ctx, tx, acc)
+	if err != nil {
+		return err
+	}
 	scanCursor := after
 	scanNulls := nulls
 	seen := newCanonicalSet()
@@ -606,18 +652,30 @@ func listRunDedup(ctx context.Context, tx *sql.Tx, acc access, where *query, spe
 			}
 			break
 		}
-		batchCIDs, err := loadCanonicalIdentitiesForItems(ctx, tx, batch.Items)
-		if err != nil {
-			return err
+		var overlapBatch []Item
+		for _, it := range batch.Items {
+			if len(overlaps[it.Kind]) > 1 {
+				overlapBatch = append(overlapBatch, it)
+			}
 		}
-		skipped, err := earlierCanonicalSiblings(ctx, tx, acc, where, spec, q.Desc, batch.Items, batchCIDs)
-		if err != nil {
-			return err
+		var batchCIDs map[int64]canonicalIdentity
+		var skipped map[int64]bool
+		if len(overlapBatch) > 0 {
+			batchCIDs, err = loadCanonicalIdentitiesForItems(ctx, tx, overlapBatch)
+			if err != nil {
+				return err
+			}
+			skipped, err = earlierCanonicalSiblings(ctx, tx, acc, where, spec, q.Desc, overlapBatch, batchCIDs, overlaps)
+			if err != nil {
+				return err
+			}
 		}
 		for _, it := range batch.Items {
-			cid := batchCIDs[it.ID]
-			if skipped[it.ID] || !seen.addIfNew(cid) {
-				continue
+			if len(overlaps[it.Kind]) > 1 {
+				cid := batchCIDs[it.ID]
+				if skipped[it.ID] || !seen.addIfNew(cid) {
+					continue
+				}
 			}
 			if skip > 0 {
 				skip--

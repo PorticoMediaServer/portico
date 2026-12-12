@@ -100,6 +100,9 @@ func (s *Server) readingRoutes() {
 }
 
 func (s *Server) openBook(r *http.Request, _ None) (BookAnswer, error) {
+	if err := s.playbackAccountOpen(r, CallerFrom(r.Context()).UserID); err != nil {
+		return BookAnswer{}, err
+	}
 	book, err := s.db.Book(r.Context(), viewer(r), r.PathValue("id"))
 	if err != nil {
 		return BookAnswer{}, refuse(err)

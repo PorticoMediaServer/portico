@@ -66,7 +66,8 @@ export type TitleListItem = Readonly<{title: string;
 export function TitleListRow({item, kickerRoom = !!item.kicker, longPressOnly, onFocus, tvList = false}: Readonly<{item: TitleListItem; kickerRoom?: boolean; longPressOnly?: boolean; onFocus?: () => void;
   /** TV: a playlist's or a collection's row (collections 18, 20 `.trow`), not a book's (collections 44 `.bkr`). */
   tvList?: boolean}>) {
-  const theme = useTheme(), anchor = useRef<View>(null), more = item.onMore, t = defaultI18n.t;
+  // The card's own anchor (a long press) and the ⋯'s: one ref on both left the ⋯'s menu at the row's left edge.
+  const theme = useTheme(), anchor = useRef<View>(null), dots = useRef<View>(null), more = item.onMore, t = defaultI18n.t;
   if (theme.isTV && tvList) return <TVListRow item={item} onFocus={onFocus}/>;
   const artWidth = titleListArt(theme, item.square), artHeight = item.square ? artWidth : artWidth * 1.5;
   const coverProgress = theme.isTV && item.square;
@@ -95,7 +96,7 @@ export function TitleListRow({item, kickerRoom = !!item.kicker, longPressOnly, o
         </View>}
       </View>
       {item.trailing && <Text style={[theme.type.rowHelp, {color: theme.colors.textTertiary, fontVariant: ['tabular-nums']}]}>{item.trailing}</Text>}
-      {more && !longPressOnly && <Focusable accessibilityLabel={t('card.more', {title: item.title})} onPress={() => more(anchor)} style={{width: row.more, height: row.more, alignItems: 'center', justifyContent: 'center'}}>
+      {more && !longPressOnly && <Focusable ref={dots} accessibilityLabel={t('card.more', {title: item.title})} onPress={() => more(dots)} style={{width: row.more, height: row.more, alignItems: 'center', justifyContent: 'center'}}>
         <Icon name="i-more" size={row.moreIcon} color={theme.colors.textTertiary}/></Focusable>}
     </>}
   </CardFrame></View>;

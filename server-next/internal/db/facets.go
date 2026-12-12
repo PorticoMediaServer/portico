@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/sorttext"
 )
@@ -110,8 +111,14 @@ func (d *DB) Facets(ctx context.Context, v Viewer, q ItemQuery, facet string) ([
 		byRow := func(sign, where string) string {
 			counts := fmt.Sprintf(`SELECT it.tag_id AS tag, %scount(*) AS n FROM %s CROSS JOIN item_tags it ON it.item_id = i.id WHERE %s GROUP BY 1`, sign, from, where)
 			if under {
-				counts += fmt.Sprintf(` UNION ALL SELECT it.tag_id, %scount(*) FROM %s CROSS JOIN item_tags it ON it.item_id = i.root_id WHERE %s
-					AND NOT EXISTS (SELECT 1 FROM item_tags o WHERE o.item_id = i.id AND o.tag_id = it.tag_id) GROUP BY 1`, sign, from, where)
+				// On Home's cross-library rows, albums are the only items that inherit tags from a
+				// root item; restricting branch two to albums skips table lookups for top-level kinds.
+				rootFilter := ""
+				if q.homeRecent && len(q.Kinds) == 0 {
+					rootFilter = fmt.Sprintf(" AND i.kind = %d", KindAlbum)
+				}
+				counts += fmt.Sprintf(` UNION ALL SELECT it.tag_id, %scount(*) FROM %s CROSS JOIN item_tags it ON it.item_id = i.root_id WHERE %s%s
+					AND NOT EXISTS (SELECT 1 FROM item_tags o WHERE o.item_id = i.id AND o.tag_id = it.tag_id) GROUP BY 1`, sign, from, where, rootFilter)
 			}
 			return counts
 		}
@@ -153,9 +160,10 @@ func (d *DB) Facets(ctx context.Context, v Viewer, q ItemQuery, facet string) ([
 		}
 		// The tags are named only after counting, and at most 200 are returned. MATERIALIZED
 		// has the counting done once; left to itself SQLite folds it into the outer statement
-		// and counts again for the HAVING and for the ORDER BY.
+		// and counts again for the HAVING and for the ORDER BY. CROSS JOIN drives from c so
+		// SQLite looks each tag up by its primary key instead of building an automatic index.
 		query = fmt.Sprintf(`WITH c(tag, n) AS MATERIALIZED (%s) SELECT t.public_id, t.name, sum(c.n) FROM c
-			JOIN tags t ON t.id = c.tag AND t.kind = '%s'
+			CROSS JOIN tags t ON t.id = c.tag WHERE t.kind = '%s'
 			GROUP BY t.id HAVING sum(c.n) > 0 ORDER BY 3 DESC, t.norm_name LIMIT 200`, counts, facetTagKinds[facet])
 	case FacetYear:
 		query = fmt.Sprintf(`SELECT (i.year / 10 * 10) || '..' || (i.year / 10 * 10 + 9), (i.year / 10 * 10) || 's', count(*) FROM %s
@@ -179,10 +187,37 @@ func (d *DB) Facets(ctx context.Context, v Viewer, q ItemQuery, facet string) ([
 	return queryAll(ctx, tx, query, w.args, func(f *FacetValue) []any { return []any{&f.Value, &f.Label, &f.Count} })
 }
 
-// letters reads the letter rail of a list. It never sorts or groups the list: it asks the
-// title index for the first title at or after a point, counts the titles that share its first
-// character, and moves to the next character, so it reads each index entry once.
+// letters reads the letter rail of a list. When the title index can walk the list in sort
+// order, it seeks the first title at or after each character and counts its range so it reads
+// each index entry once without sorting. Otherwise it groups by first character in one pass
+// rather than repeating a full scan per letter.
 func letters(ctx context.Context, tx *sql.Tx, w *query) ([]FacetValue, error) {
+	if w.from != "items i" || w.library == 0 || w.kinds == "" || strings.Contains(w.kinds, ",") {
+		type bucket struct {
+			first string
+			count int
+		}
+		rows, err := queryAll(ctx, tx, `SELECT substr(i.sort_title, 1, 1), count(*) FROM `+w.from+` WHERE `+w.pageWhere()+` GROUP BY 1 ORDER BY 1`, w.args,
+			func(b *bucket) []any { return []any{&b.first, &b.count} })
+		if err != nil {
+			return nil, err
+		}
+		var out []FacetValue
+		for _, b := range rows {
+			label := "#"
+			if b.first != "" {
+				label = sorttext.Letter(b.first)
+			}
+			if n := len(out); n > 0 && out[n-1].Value == label {
+				out[n-1].Count += b.count
+			} else if len(out) < maxLetters {
+				out = append(out, FacetValue{Value: label, Count: b.count})
+			} else {
+				break
+			}
+		}
+		return out, nil
+	}
 	var out []FacetValue
 	args := append(append([]any(nil), w.args...), nil, nil)
 	from, until := &args[len(args)-2], &args[len(args)-1]

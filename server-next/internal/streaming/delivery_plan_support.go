@@ -302,7 +302,7 @@ func serverConversionRejections(f *decoder.ToolchainFacts, hardware decoder.Hard
 		return nil
 	}
 	out := []RouteRejection{}
-	if video != nil {
+	if video != nil && videoOutput != "" {
 		encoder := map[string]string{"h264": "libx264", "hevc": "libx265", "av1": "libsvtav1"}[videoOutput]
 		if videoOutput == "av1" {
 			for _, name := range []string{"libsvtav1", "libaom-av1", "librav1e"} {
@@ -314,6 +314,9 @@ func serverConversionRejections(f *decoder.ToolchainFacts, hardware decoder.Hard
 		}
 		if videoOutput == "h264" && hardware.Available && hardware.Encoder != "" {
 			encoder = hardware.Encoder
+		} else if !f.Encoders[encoder] && hardware.Available && hardware.Backend != "" &&
+			(hardware.OutputEncoders[videoOutput+":8"] || hardware.OutputEncoders[videoOutput+":10"]) {
+			encoder = videoOutput + "_" + string(hardware.Backend)
 		}
 		if !f.Encoders[encoder] {
 			out = append(out, RouteRejection{RejectServerOutput, videoOutput + " encoder unavailable"})
@@ -349,22 +352,41 @@ func serverConversionRejections(f *decoder.ToolchainFacts, hardware decoder.Hard
 	if audio != nil && !f.Encoders[audioEncoder] {
 		out = append(out, RouteRejection{RejectServerOutput, audioEncoder + " encoder unavailable"})
 	}
-	toneReq := decoder.ConversionRequest{ConvertVideo: video != nil, ToneMap: toneMap, Probe: hardware, Toolchain: f}
-	if toneMap && video != nil && video.DolbyVisionProfile > 0 {
-		toneTarget := decoder.ConversionTarget{
-			VideoCodec:               "h264",
-			BitDepth:                 8,
-			DynamicRange:             "sdr",
-			SourceRange:              video.DynamicRange,
-			DolbyVisionProfile:       video.DolbyVisionProfile,
-			DolbyVisionCompatibility: video.DolbyVisionCompatibility,
-			ToneMap:                  true,
+	if toneMap {
+		toneToolchain := *f
+		toneEncoders := make(map[string]bool, len(f.Encoders)+3)
+		for k, v := range f.Encoders {
+			toneEncoders[k] = v
 		}
-		toneReq.Target = &toneTarget
-	}
-	_, toneErr := decoder.BuildConversion(toneReq)
-	if toneMap && toneErr != nil {
-		out = append(out, RouteRejection{"hdr_tone_mapping_filter_unavailable", ""})
+		toneEncoders["libx264"], toneEncoders["libx265"], toneEncoders["libsvtav1"] = true, true, true
+		toneToolchain.Encoders = toneEncoders
+		toneReq := decoder.ConversionRequest{
+			ConvertVideo:              video != nil,
+			ToneMap:                   true,
+			SourceHasMasteringDisplay: video != nil && video.MasterDisplay != "",
+			Probe:                     hardware,
+			Toolchain:                 &toneToolchain,
+		}
+		if video != nil {
+			vc := videoOutput
+			if vc == "" {
+				vc = "h264"
+			}
+			toneTarget := decoder.ConversionTarget{
+				VideoCodec:               vc,
+				BitDepth:                 8,
+				DynamicRange:             "sdr",
+				SourceRange:              video.DynamicRange,
+				DolbyVisionProfile:       video.DolbyVisionProfile,
+				DolbyVisionCompatibility: video.DolbyVisionCompatibility,
+				MasterDisplay:            video.MasterDisplay,
+				ToneMap:                  true,
+			}
+			toneReq.Target = &toneTarget
+		}
+		if _, toneErr := decoder.BuildConversion(toneReq); toneErr != nil {
+			out = append(out, RouteRejection{"hdr_tone_mapping_filter_unavailable", ""})
+		}
 	}
 	return out
 }

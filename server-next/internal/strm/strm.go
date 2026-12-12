@@ -74,7 +74,12 @@ type Client struct {
 
 // ListensOn records the TCP port Portico itself serves on so .strm reads cannot call
 // Portico's own API.
-func (c *Client) ListensOn(port int) { c.guard.ListensOn(port) }
+func (c *Client) ListensOn(port int) {
+	c.guard.ListensOn(port)
+	if c.http != nil {
+		c.http.CloseIdleConnections()
+	}
+}
 
 // AllowLoopbackForTest permits loopback destinations for local httptest-based tests while
 // still blocking link-local, unspecified, multicast, and self-port addresses.
@@ -83,6 +88,9 @@ func (c *Client) AllowLoopbackForTest() { c.allowLoopback.Store(true) }
 func (c *Client) control(network, address string, raw syscall.RawConn) error {
 	if c.allowLoopback.Load() {
 		if ap, err := netip.ParseAddrPort(address); err == nil && ap.Addr().Unmap().IsLoopback() {
+			if port := c.guard.OwnPort(); port != 0 && int(ap.Port()) == port {
+				return &dialguard.RefusedError{What: "Portico's own address"}
+			}
 			return nil
 		}
 	}

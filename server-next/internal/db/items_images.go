@@ -7,10 +7,18 @@ import (
 
 // loadImages attaches chosen pictures, falling back to a visible album for a track with none.
 func loadImages(ctx context.Context, tx *sql.Tx, items []Item) error {
+	if len(items) == 0 {
+		return nil
+	}
 	ids := make([]int64, 0, len(items))
+	seen := make(map[int64]bool, len(items))
 	for _, item := range items {
-		ids = append(ids, item.ID)
-		if item.imageParentID != 0 {
+		if !seen[item.ID] {
+			seen[item.ID] = true
+			ids = append(ids, item.ID)
+		}
+		if item.imageParentID != 0 && !seen[item.imageParentID] {
+			seen[item.imageParentID] = true
 			ids = append(ids, item.imageParentID)
 		}
 	}
@@ -38,8 +46,11 @@ func selectedImages(ctx context.Context, q imageQueryer, ids []int64) (map[int64
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := q.QueryContext(ctx, `SELECT item_id, id, role, ifnull(file_hash, ''), ifnull(width, 0), ifnull(height, 0),
-		ifnull(placeholder, '') FROM images WHERE item_id IN `+intList(ids)+` AND selected = 1 ORDER BY item_id, role`)
+	rows, err := q.QueryContext(ctx, `SELECT im.item_id, im.id, im.role, ifnull(im.file_hash, ''), ifnull(im.width, 0),
+		ifnull(im.height, 0), ifnull(im.placeholder, '')
+		FROM json_each(@ids) j CROSS JOIN images im ON im.item_id = j.value
+		WHERE im.item_id IS NOT NULL AND im.selected = 1 ORDER BY im.item_id, im.role`,
+		sql.Named("ids", encodeInt64s(ids)))
 	if err != nil {
 		return nil, err
 	}

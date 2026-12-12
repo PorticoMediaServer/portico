@@ -51,7 +51,13 @@ func (s *Server) mcpMoreTools(r *http.Request, c Caller, get func(string, url.Va
 				for _, line := range strings.Split(a.Paths, "\n") {
 					if line = strings.TrimSpace(line); line != "" {
 						paths = append(paths, line)
+						if len(paths) > 1000 {
+							return nil, errors.New("give at most 1,000 changed paths per request")
+						}
 					}
+				}
+				if len(paths) == 0 {
+					return nil, errors.New("give the changed paths, one per line")
 				}
 				folders, err := s.scanChanged(r, c, paths)
 				return map[string]any{"foldersScanned": folders}, toolError(err)

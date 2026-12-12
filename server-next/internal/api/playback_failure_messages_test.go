@@ -24,9 +24,8 @@ func TestRememberedFailures(t *testing.T) {
 	}
 	t.Cleanup(func() { messages.Close() })
 	th.s.UseLog(messages)
-	// Use the real service with Messages; this test drives its starts explicitly.
-	th.s.playback = playback.New(th.s.db, th.engine, th.engine, slog.New(messages.Handler()), th.clock.Now)
-	th.s.playback.UseSettings(th.s.settings)
+	// Point the existing playback service at Messages without replacing s.playback concurrently with watchActivity.
+	th.s.playback.SetLog(slog.New(messages.Handler()))
 	token := th.owner.AccessToken
 	session := th.play(token, th.film)
 	path := "/v1/playback/sessions/" + session.ID

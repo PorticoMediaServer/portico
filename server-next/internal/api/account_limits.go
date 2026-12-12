@@ -135,6 +135,8 @@ func memberLimitsIn(l MemberLimits) (db.AccountLimits, error) {
 // sign-in the device holds, so an app shows the reason and tries again later.
 func (s *Server) accountLimitRefusal(r *http.Request, err error) error {
 	switch {
+	case errors.Is(err, db.ErrAccountUnavailable):
+		return refusal(http.StatusForbidden, "account_unavailable", "This account is turned off.", false)
 	case errors.Is(err, db.ErrOutsideHours):
 		return refusal(http.StatusForbidden, "outside_viewing_hours", "Viewing hours have ended for this account.", false)
 	case errors.Is(err, db.ErrAwayFromHome):

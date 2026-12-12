@@ -224,8 +224,9 @@ func validateASS(raw []byte, durationUS int64) error {
 		return ErrText
 	}
 	// Preserve script order and overlapping events. ASS layers need not be sorted.
+	// Default to the standard 10-column ASS [Events] layout when Format: is omitted.
 	section := ""
-	fields := []string{}
+	fields := []string{"layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text"}
 	count := 0
 	for _, line := range strings.Split(string(raw), "\n") {
 		line = strings.TrimSpace(line)

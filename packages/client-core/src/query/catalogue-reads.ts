@@ -2,6 +2,7 @@ import {encodedRoutePath, routePath, routePattern} from '../../../contracts/src/
 import type {RouteResponse} from '../../../contracts/src/routes.ts';
 import type {ItemResponse} from '../media-item.ts';
 import {parseLibraryList} from '../library-list.ts';
+import {linkAbortSignals} from '../abort-lifetime.ts';
 
 export interface CatalogueReadApi {
   request(path: string, method?: string, body?: unknown, signal?: AbortSignal): Promise<unknown>;
@@ -42,7 +43,8 @@ export async function readPlaybackCatalogueItem(api: CatalogueReadApi, itemId: s
   for (let attempt = 0; ; attempt++) {
     // A read that hangs is a failure too: each attempt gets 8 s.
     const attemptLife = new AbortController(), expiry = lifetime.setTimer(() => attemptLife.abort(), 8000);
-    try { return await api.request(path, 'GET', undefined, AbortSignal.any([signal, attemptLife.signal])) as ItemResponse; }
+    const link = linkAbortSignals([signal, attemptLife.signal]);
+    try { return await api.request(path, 'GET', undefined, link.signal) as ItemResponse; }
     catch (error) {
       const failure = error as {name?: string; status?: number; retryable?: boolean} | undefined;
       const timedOut = attemptLife.signal.aborted && !signal.aborted;
@@ -53,6 +55,6 @@ export async function readPlaybackCatalogueItem(api: CatalogueReadApi, itemId: s
         const stop = () => {lifetime.clearTimer(timer); reject(new DOMException('Playback metadata read stopped', 'AbortError'));};
         signal.addEventListener('abort', stop, {once: true});
       });
-    } finally { lifetime.clearTimer(expiry); }
+    } finally { link.dispose(); lifetime.clearTimer(expiry); }
   }
 }

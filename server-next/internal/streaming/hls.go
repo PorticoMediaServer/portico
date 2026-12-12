@@ -225,6 +225,18 @@ func emptyDirectory(dir string) error {
 // stopping a stream sets that state under it too: a stream that has been stopped
 // can never gain a producer, however the two requests race.
 func (h *HLS) start(ctx context.Context, id string, from int) error {
+	return h.startWindow(ctx, id, from, true)
+}
+
+// ensureProducer admits a producer at the stream's initial position only when
+// none is already running, without relocating an active or relocating window.
+// Non-segment artifacts (manifests and init.mp4) need any active producer to
+// publish them and must never drag a seeked producer back to slot 0.
+func (h *HLS) ensureProducer(ctx context.Context, id string) error {
+	return h.startWindow(ctx, id, -1, false)
+}
+
+func (h *HLS) startWindow(ctx context.Context, id string, from int, relocate bool) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s := h.streams[id]
@@ -253,7 +265,17 @@ func (h *HLS) start(ctx context.Context, id string, from int) error {
 		if window == nil {
 			return nil
 		}
-		if window.coversDemand(from) {
+		if !relocate && !window.throttled {
+			if !window.relocating && window.paused && window.cmd != nil {
+				cmd := window.cmd
+				window.paused = false
+				h.mu.Unlock()
+				resumeProcess(cmd)
+				h.mu.Lock()
+			}
+			return nil
+		}
+		if relocate && window.coversDemand(from) {
 			if window.paused && window.cmd != nil {
 				cmd := window.cmd
 				window.paused = false
@@ -271,7 +293,7 @@ func (h *HLS) start(ctx context.Context, id string, from int) error {
 				h.mu.Lock()
 				return ctx.Err()
 			}
-			err := h.start(ctx, id, from)
+			err := h.startWindow(ctx, id, from, relocate)
 			h.mu.Lock()
 			return err
 		}
@@ -293,10 +315,33 @@ func (h *HLS) start(ctx context.Context, id string, from int) error {
 			return ctx.Err()
 		}
 		h.mu.Lock()
+		s = h.streams[id]
+		if s == nil {
+			return ErrGrantEnded
+		}
+		if e := finishedStreamError(s.state); e != nil {
+			return e
+		}
+		if s.output == "failed" {
+			return nil
+		}
+		if h.ctx.Err() != nil {
+			return h.ctx.Err()
+		}
+		if h.moving[id] != nil || h.memoryFull[id] {
+			return ErrSegmentPreparing
+		}
+		if h.cleaning[id] {
+			return errors.New("playback output is being freed")
+		}
+		videoConversion = s.plan == nil || s.plan.VideoAction == "convert"
 
 	}
 	if _, ok := h.active[id]; ok {
 		return nil
+	}
+	if from < 0 {
+		from = h.startIndexLocked(id, s.initialPosition)
 	}
 	if !h.roomToProduce() {
 		// Beyond-target behaviour only, and never a surprise: the caller turns this

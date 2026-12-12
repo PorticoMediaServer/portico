@@ -15,19 +15,7 @@ import (
 func (h *HLS) Ready(ctx context.Context, id string) error {
 	// Start already chose the window holding the requested position. Waiting
 	// for its manifest must not relocate that producer to the beginning.
-	from, position := -1, 0.0
-	h.mu.Lock()
-	if s := h.streams[id]; s != nil {
-		position = s.initialPosition
-	}
-	if w := h.windows[id]; w != nil {
-		from = w.start
-	}
-	h.mu.Unlock()
-	if from < 0 {
-		from = h.startIndex(id, position)
-	}
-	if e := h.start(ctx, id, from); e != nil {
+	if e := h.ensureProducer(ctx, id); e != nil {
 		return e
 	}
 	wait, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -146,18 +134,18 @@ func (h *HLS) FileContext(ctx context.Context, id, name string) (string, error) 
 		h.retireIncompleteOutput(id)
 		if os.IsNotExist(stampErr) || !validOutputGeneration(h.outputDir(id)) {
 			if _, err := os.Stat(h.outputDir(id)); os.IsNotExist(err) {
-				from, segment := hlsSegmentIndex(name)
-				if !segment {
-					from = 0
-				}
-				count := hlsSegmentCount(duration)
-				if timeline := h.sessionTimeline(ctx, id); timeline != nil {
-					count = timeline.count()
-				}
-				if segment && from >= count {
-					return "", ErrHLSArtifactNotFound
-				}
-				if err := h.start(ctx, id, from); err != nil {
+				if from, segment := hlsSegmentIndex(name); segment {
+					count := hlsSegmentCount(duration)
+					if timeline := h.sessionTimeline(ctx, id); timeline != nil {
+						count = timeline.count()
+					}
+					if from >= count {
+						return "", ErrHLSArtifactNotFound
+					}
+					if err := h.start(ctx, id, from); err != nil {
+						return "", err
+					}
+				} else if err := h.ensureProducer(ctx, id); err != nil {
 					return "", err
 				}
 			}
@@ -169,16 +157,33 @@ func (h *HLS) FileContext(ctx context.Context, id, name string) (string, error) 
 	}
 	path := filepath.Join(h.outputDir(id), name)
 	if name == "init.mp4" {
+		if segmentReady(path) {
+			return path, nil
+		}
 		return h.awaitSegment(ctx, id, -1, func(ctx context.Context) (string, error) {
 			wait, cancel := context.WithTimeout(ctx, 20*time.Second)
 			defer cancel()
 			tick := time.NewTicker(100 * time.Millisecond)
 			defer tick.Stop()
 			for {
+				h.mu.Lock()
+				s := h.streams[id]
+				if s == nil {
+					h.mu.Unlock()
+					return "", ErrGrantEnded
+				}
+				state, status, changed := s.state, s.output, s.changed
+				h.mu.Unlock()
+				if e := finishedStreamError(state); e != nil {
+					return "", e
+				}
+				if status == "failed" {
+					return "", errMediaConversionFailed
+				}
 				current := filepath.Join(h.outputDir(id), name)
 				if current != path {
 					path = current
-					if err := h.start(ctx, id, 0); err != nil {
+					if err := h.ensureProducer(ctx, id); err != nil {
 						return "", err
 					}
 				}
@@ -191,7 +196,14 @@ func (h *HLS) FileContext(ctx context.Context, id, name string) (string, error) 
 						return "", ctx.Err()
 					}
 					return "", ErrSegmentPreparing
+				case <-changed:
 				case <-tick.C:
+				}
+				if segmentReady(path) {
+					continue
+				}
+				if err := h.ensureProducer(ctx, id); err != nil {
+					return "", err
 				}
 			}
 		})

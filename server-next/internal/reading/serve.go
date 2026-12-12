@@ -62,6 +62,9 @@ func (s *Service) ServeMedia(w http.ResponseWriter, r *http.Request, token, file
 	// An address lives for hours. An account held to the home network, or to viewing hours,
 	// reads nothing outside them with an address it was given inside them.
 	switch err := s.db.AccountOpen(ctx, g.reader.Viewer.UserID, s.FromHome == nil || s.FromHome(r), s.now()); {
+	case errors.Is(err, db.ErrAccountUnavailable):
+		writeError(w, http.StatusForbidden, "account_unavailable", "This account is turned off.")
+		return
 	case errors.Is(err, db.ErrAwayFromHome):
 		writeError(w, http.StatusForbidden, "away_from_home", "This account can only be used on the home network.")
 		return
@@ -273,6 +276,10 @@ func (s *Service) serveImagePage(w http.ResponseWriter, r *http.Request, g grant
 // early instead of sending more.
 func sendEntry(w http.ResponseWriter, f *bookFile, a *archive, name, contentType string) {
 	entry := a.entries[name]
+	if entry == nil || entry.UncompressedSize64 > maxPartSize {
+		damaged(w, f, "book_damaged", errDamaged.Error())
+		return
+	}
 	rc, err := entry.Open()
 	if err != nil {
 		damaged(w, f, "book_damaged", errDamaged.Error())

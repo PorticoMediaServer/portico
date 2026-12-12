@@ -52,7 +52,7 @@ func TestRecentlyReleasedWalksOnlyItsIndex(t *testing.T) {
 		t.Fatalf("%d walks, want at least one for each profile", len(walks))
 	}
 	for _, walk := range walks {
-		rows, err := conn.QueryContext(ctx, "EXPLAIN QUERY PLAN "+walk, sql.Named("a1", "2026-11-18"))
+		rows, err := conn.QueryContext(ctx, "EXPLAIN QUERY PLAN "+walk, sql.Named("a1", "2026-11-18"), sql.Named("page_limit", 41))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -118,7 +118,7 @@ func TestRecentlyReleasedWithExcludedLibraryStillWalksOnlyItsIndex(t *testing.T)
 		t.Fatal("expected at least one recently_released walk")
 	}
 	for _, walk := range walks {
-		rows, err := conn.QueryContext(ctx, "EXPLAIN QUERY PLAN "+walk, sql.Named("a1", "2026-11-18"))
+		rows, err := conn.QueryContext(ctx, "EXPLAIN QUERY PLAN "+walk, sql.Named("a1", "2026-11-18"), sql.Named("page_limit", 41))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -359,8 +359,8 @@ func TestGuessingIsSlowedTheSameForKnownAndUnknownNames(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "main.db")
 	s := openTestServer(t, path)
 	setup(t, s)
-	now := time.Now()
-	s.setClock(func() time.Time { return now })
+	clock := newRigClock(time.Now())
+	s.setClock(clock.Now)
 
 	guess := func(s *Server, from, username, password string) (int, string) {
 		r := newRequest("POST", "/v1/auth/sign-in", "", SignInRequest{Username: username, Password: password, Device: device(3)})
@@ -381,7 +381,7 @@ func TestGuessingIsSlowedTheSameForKnownAndUnknownNames(t *testing.T) {
 		}
 		if knownCode == 429 {
 			sawWait = true
-			now = now.Add(2 * time.Minute) // wait it out and guess again
+			clock.Add(2 * time.Minute) // wait it out and guess again
 		} else if knownCode != 401 {
 			t.Fatalf("guess %d answered %d", i, knownCode)
 		}
@@ -396,7 +396,7 @@ func TestGuessingIsSlowedTheSameForKnownAndUnknownNames(t *testing.T) {
 	stopServer(s)
 	closeDB(s.db)
 	s = openTestServer(t, path)
-	s.setClock(func() time.Time { return now })
+	s.setClock(clock.Now)
 	if code, _ := guess(s, cafe, "justin", testPassword); code != 429 {
 		t.Fatalf("after a restart the right password answered %d inside the wait, want 429", code)
 	}
@@ -406,7 +406,7 @@ func TestGuessingIsSlowedTheSameForKnownAndUnknownNames(t *testing.T) {
 	if code, _ := guess(s, elsewhere, "justin", testPassword); code != 200 {
 		t.Fatalf("the right password from another network answered %d while one network waits, want 200", code)
 	}
-	now = now.Add(2 * time.Minute)
+	clock.Add(2 * time.Minute)
 	if code, _ := guess(s, cafe, "justin", testPassword); code != 200 {
 		t.Fatalf("after the wait the right password answered %d, want 200", code)
 	}
@@ -439,8 +439,8 @@ func TestGuessesSentTogetherGainNothing(t *testing.T) {
 // the chooser, and a forgotten PIN is replaced with the account's password.
 func TestProfilesPINsAndWhoMayManage(t *testing.T) {
 	s := newTestServer(t)
-	now := time.Now()
-	s.setClock(func() time.Time { return now })
+	clock := newRigClock(time.Now())
+	s.setClock(clock.Now)
 	first := setup(t, s)
 	mainID := first.Profiles[0].ID
 	// A sign-in that has not chosen the main profile manages nothing, PIN or no PIN.
@@ -509,7 +509,7 @@ func TestProfilesPINsAndWhoMayManage(t *testing.T) {
 	if code := status(t, s, "POST", sel, signIn(t, s, 4).Session.AccessToken, ProfileSelect{PIN: pin}); code != 200 {
 		t.Fatalf("the right PIN on another device answered %d while one device waits, want 200", code)
 	}
-	now = now.Add(3 * time.Second)
+	clock.Add(3 * time.Second)
 	var main Session
 	if w := call(t, s, "POST", sel, fresh.AccessToken, ProfileSelect{PIN: pin}, &main); w.Code != 200 || main.Viewer.Role != "owner" {
 		t.Fatalf("the right PIN after the wait answered %d %+v", w.Code, main)

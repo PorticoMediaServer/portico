@@ -3,6 +3,7 @@ import {CredentialSessionService, type CredentialRecord, type HostedSession} fro
 import {parseBrowserCredentialRecord, type BrowserCredentialAuthority} from '../credential-format.ts';
 import {BrowserAccountApi} from './browser-account-api.ts';
 import {HostedAccountClient} from '../hosted-security.ts';
+import {linkAbortSignals, throwIfAborted} from '../abort-lifetime.ts';
 type OriginalBrowserReadProof = {original: {hostedOrigin: string; session: HostedSession; coordinator: string}; withUIRead<T>(read: () => Promise<T>, signal: AbortSignal): Promise<T>};
 type BrowserReadAccount = {api: BrowserAccountApi; service: CredentialSessionService<BrowserCredentialAuthority>; client: HostedAccountClient};
 
@@ -15,9 +16,10 @@ export async function createOriginalBrowserReadView(proof: OriginalBrowserReadPr
   const original = proof.original;
   class ReadAPI extends BrowserAccountApi {
     override send<T>(path: string, method: string, body?: unknown, input?: AbortSignal, token?: string): Promise<T> {
-      const abort = input ? AbortSignal.any([signal, input]) : signal;
       if (method.toUpperCase() !== 'GET' || token !== undefined && !hasCapturedAccessToken(original.session, token)) return Promise.reject(new Error('The credential task must finish before another account action.'));
-      return proof.withUIRead(() => super.send<T>(path, 'GET', body, abort, token), abort);
+      const link = input ? linkAbortSignals([signal, input]) : undefined;
+      const abort = link ? link.signal : signal;
+      return proof.withUIRead(() => super.send<T>(path, 'GET', body, abort, token), abort).finally(() => link?.dispose());
     }
   }
   const api = new ReadAPI(original.hostedOrigin);
@@ -30,6 +32,6 @@ export async function createOriginalBrowserReadView(proof: OriginalBrowserReadPr
     save: async () => ended(),
   });
   const client = new HostedAccountClient(original.hostedOrigin, 'browser', (path, method, body, input, token) => api.send(path, method, body, input, token));
-  await proof.withUIRead(() => service.synchronize(), signal);signal.throwIfAborted();
+  await proof.withUIRead(() => service.synchronize(), signal);throwIfAborted(signal);
   return {api, service, client};
 }

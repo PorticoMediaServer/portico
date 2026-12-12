@@ -275,11 +275,21 @@ func (NoEngine) Restart(context.Context, string, int64) error { return ErrSource
 func (NoEngine) Stop(string)                                  {}
 func (NoEngine) Ready(context.Context, string) error          { return ErrSourceUnavailable }
 
-// SetEngine replaces the media engine. Call it before the server starts serving.
+type enginePair struct {
+	planner Planner
+	streams Streams
+}
+
+// SetEngine replaces the media engine safely while background readers may inspect it.
 func (s *Service) SetEngine(planner Planner, streams Streams) {
-	s.planner, s.streams = planner, streams
+	s.engine.Store(&enginePair{planner: planner, streams: streams})
 }
 
 // Engine is the planner SetEngine gave, for what else the media engine answers (what the
 // server's tools can do); nil before it is set.
-func (s *Service) Engine() Planner { return s.planner }
+func (s *Service) Engine() Planner {
+	if e := s.engine.Load(); e != nil {
+		return e.planner
+	}
+	return nil
+}

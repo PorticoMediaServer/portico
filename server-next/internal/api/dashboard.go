@@ -307,9 +307,11 @@ func (s *Server) alerts(libraries []db.AdminLibrary, sources []db.RemoteSource) 
 		add("certificate_not_renewed", "major", map[string]string{"which": "own", "expiresAt": st.ExpiresAt.UTC().Format(time.RFC3339)},
 			"remote-access", "", 0)
 	}
-	if st := s.portico.Status(); st.CertificateReady && st.ExpiresAt != nil && s.now().Add(porticoRenewalLate).After(*st.ExpiresAt) {
-		add("certificate_not_renewed", "major", map[string]string{"which": "portico", "expiresAt": st.ExpiresAt.UTC().Format(time.RFC3339),
-			"problem": clip(st.LastProblem)}, "remote-access", "", 0)
+	if p := s.porticoClient(); p != nil {
+		if st := p.Status(); st.CertificateReady && st.ExpiresAt != nil && s.now().Add(porticoRenewalLate).After(*st.ExpiresAt) {
+			add("certificate_not_renewed", "major", map[string]string{"which": "portico", "expiresAt": st.ExpiresAt.UTC().Format(time.RFC3339),
+				"problem": clip(st.LastProblem)}, "remote-access", "", 0)
+		}
 	}
 	for _, p := range decoder.ProbeObservations() {
 		if p.Stopped {

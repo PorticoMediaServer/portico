@@ -49,10 +49,11 @@ func TestRemoteOwnerReadsTheLiveCertificateRetryTime(t *testing.T) {
 	}))
 	defer fake.Close()
 	now := time.Now().UTC()
-	s.portico = certclient.New(certclient.Options{Services: fake.URL, HTTP: fake.Client(), ServerID: s.id,
+	portico := certclient.New(certclient.Options{Services: fake.URL, HTTP: fake.Client(), ServerID: s.id,
 		Key: s.identity.key, Keys: t.TempDir(), Now: func() time.Time { return now }})
-	s.portico.Linked(now)
-	next := s.portico.Step(context.Background())
+	s.portico.Store(portico)
+	portico.Linked(now)
+	next := portico.Step(context.Background())
 	out := get[RemoteAccessStatus](t, s, owner, "/v1/admin/remote-access").ManagedCertificate
 	if out.NextTryAt == nil || !out.NextTryAt.Equal(next) || next.Sub(now) != 2*time.Minute || out.Problem != "Portico Services is busy." {
 		t.Fatal("owner lost the retry schedule or read a remembered time in its problem", out)

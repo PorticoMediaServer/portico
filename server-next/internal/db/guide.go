@@ -49,10 +49,11 @@ const guideChunkSize = 5000
 const LibraryGuideSource = 0
 
 type guideDB struct {
-	write *sql.DB
-	read  *sql.DB
-	mu    sync.Mutex // one guide write batch at a time
-	gen   atomic.Int64
+	write   *sql.DB
+	read    *sql.DB
+	mu      sync.Mutex // one guide write batch at a time
+	gen     atomic.Int64
+	nowNext nowNextCache
 }
 
 func openGuide(ctx context.Context, path string) (*guideDB, error) {
@@ -182,7 +183,11 @@ func (d *DB) CopyChannelGuide(ctx context.Context, channelPublicID string, from,
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	g.gen.Add(1)
+	return nil
 }
 
 // DropChannelGuide removes a channel's programmes from the guide, or with guideKey "" every
@@ -192,6 +197,9 @@ func (d *DB) DropChannelGuide(ctx context.Context, sourceID int64, guideKey stri
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	_, err := g.write.ExecContext(ctx, `DELETE FROM programmes WHERE source_id = ? AND (? = '' OR guide_key = ?)`, sourceID, guideKey, guideKey)
+	if err == nil {
+		g.gen.Add(1)
+	}
 	return err
 }
 
@@ -456,5 +464,6 @@ func (d *DB) ReplaceSourceGuide(ctx context.Context, sourceID int64, fill func(a
 			break
 		}
 	}
+	g.gen.Add(1)
 	return nil
 }

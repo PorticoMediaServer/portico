@@ -51,8 +51,23 @@ func conversionBox(codec *ClientVideoCodec, depth int, video *SourceVideo, maxHe
 	}
 	sourceHeight := 0
 	if video != nil {
-		point := codec.forConversion(depth, video.Width, video.Height, video.FrameRate)
-		codec, sourceHeight = &point, video.Height
+		w, h := video.Width, video.Height
+		if video.Rotation%180 != 0 {
+			w, h = h, w
+		}
+		if parts := strings.Split(video.SampleAspectRatio, ":"); len(parts) == 2 {
+			n, ne := strconv.ParseFloat(parts[0], 64)
+			d, de := strconv.ParseFloat(parts[1], 64)
+			if ne == nil && de == nil && n > 0 && d > 0 {
+				if video.Rotation%180 != 0 {
+					h = max(2, int(math.Round(float64(h)*n/d)))
+				} else {
+					w = max(2, int(math.Round(float64(w)*n/d)))
+				}
+			}
+		}
+		point := codec.forConversion(depth, w, h, video.FrameRate)
+		codec, sourceHeight = &point, h
 	}
 	width = narrowCeiling(codec.MaxWidth, maxWidth)
 	if codec.MaxHeight > 0 && (height == 0 || codec.MaxHeight < height) && sourceHeight > codec.MaxHeight {

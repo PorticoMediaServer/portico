@@ -73,17 +73,17 @@ function parseState(raw:unknown,roomId:string):WatchTogetherState {
 export class WatchTogetherSync {
   private room?:WatchTogetherFence; private state:WatchTogetherState|null=null; private local?:QueuePlaybackFence;
   readonly clock=new GroupClock();
-  private correctingUntil=0; private own?:{at:number;clock:string;aim:number};private lead=0;
+  private correctingUntil=0; private correctingRate=1; private own?:{at:number;clock:string;aim:number};private lead=0;
   private loadedFor='';private epoch='';private endReported='';private lastAt=-1;private lastReport=-Infinity;private lastReadiness='';
   join(room:WatchTogetherFence):readonly FollowerEffect[] {
     if(!wireId(room.roomId)||!Number.isSafeInteger(room.epoch)||room.epoch<1)invalidState();
     const effects=this.leave();this.room=Object.freeze({...room,scope:queueScope(room.scope)});return effects;
   }
-  leave():readonly FollowerEffect[] { const effects:readonly FollowerEffect[]=this.room&&this.state&&this.local?Object.freeze([Object.freeze({kind:'rate' as const,rate:1,fence:this.local,room:this.room,playbackRevision:this.state.playbackRevision})]):Object.freeze([]); this.room=undefined;this.state=null;this.local=undefined;this.clock.reset();this.correctingUntil=0;this.own=undefined;this.lead=0;this.loadedFor='';this.epoch='';this.endReported='';this.lastAt=-1;this.lastReadiness='';this.lastReport=-Infinity;return effects; }
+  leave():readonly FollowerEffect[] { const effects:readonly FollowerEffect[]=this.room&&this.state&&this.local?Object.freeze([Object.freeze({kind:'rate' as const,rate:1,fence:this.local,room:this.room,playbackRevision:this.state.playbackRevision})]):Object.freeze([]); this.room=undefined;this.state=null;this.local=undefined;this.clock.reset();this.correctingUntil=0;this.correctingRate=1;this.own=undefined;this.lead=0;this.loadedFor='';this.epoch='';this.endReported='';this.lastAt=-1;this.lastReadiness='';this.lastReport=-Infinity;return effects; }
   bind(fence:QueuePlaybackFence):void {
     const next=playbackFence(fence);if(next.kind!=='queue'||!this.room||!sameScope(this.room.scope,next.playback.scope))invalidState();
     if(sameFence(this.local,next))return;
-    this.local=next;this.correctingUntil=0;this.own=undefined;this.lead=0;
+    this.local=next;this.correctingUntil=0;this.correctingRate=1;this.own=undefined;this.lead=0;
   }
   getSnapshot=()=>this.state;
   adopt(room:WatchTogetherFence,raw:unknown):boolean {
@@ -115,7 +115,7 @@ export class WatchTogetherSync {
       this.lastReadiness=readiness;this.lastReport=nowMs;emit({kind:'readiness',readiness,positionUs:String(Math.max(0,Math.round(position*1e6))),ended});
     };
     const timeline=group.timeline;
-    if(this.epoch!==group.playbackRevision){if(this.correctingUntil)emit({kind:'rate',rate:1});this.correctingUntil=0;this.epoch=group.playbackRevision;this.lastReadiness='';}
+    if(this.epoch!==group.playbackRevision){if(this.correctingUntil)emit({kind:'rate',rate:1});this.correctingUntil=0;this.correctingRate=1;this.epoch=group.playbackRevision;this.lastReadiness='';}
     if(!timeline.itemId&&timeline.currentEntryId){emit({kind:'pause'});report('buffering',0);return Object.freeze(effects);}
     if(!timeline.itemId||timeline.state==='idle'||timeline.state==='stopped'){if(timeline.state==='stopped'&&local.playing)emit({kind:'pause'});return Object.freeze(effects);}
     let target=Number(groupTargetPositionUs(timeline,Date.parse(timeline.anchorAt),nowMs+this.clock.offsetMs)/1000n)/1000;
@@ -149,11 +149,11 @@ export class WatchTogetherSync {
     const seek=()=>{
       const room=length!==undefined?length-(target+this.lead):0;
       const aim=wantPlaying&&this.lead>0&&room>=Math.max(this.lead,5)?target+this.lead:target;
-      this.correctingUntil=0;this.own={at:nowMs,clock,aim};emit({kind:'rate',rate:1});emit({kind:'seek',positionSeconds:aim});
+      this.correctingUntil=0;this.correctingRate=1;this.own={at:nowMs,clock,aim};emit({kind:'rate',rate:1});emit({kind:'seek',positionSeconds:aim});
     };
     if(correction.action==='seek'||!wantPlaying&&correction.action==='rate')seek();
-    else if(correction.action==='rate'&&wantPlaying){if(!this.correctingUntil){this.correctingUntil=nowMs+(correction.holdMs??4000);emit({kind:'rate',rate:correction.rate??1});}else if(nowMs>this.correctingUntil)seek();}
-    else if(this.correctingUntil){emit({kind:'rate',rate:1});this.correctingUntil=0;}
+    else if(correction.action==='rate'&&wantPlaying){const wantRate=correction.rate??1;if(!this.correctingUntil||this.correctingRate!==wantRate){this.correctingUntil=nowMs+(correction.holdMs??4000);this.correctingRate=wantRate;emit({kind:'rate',rate:wantRate});}else if(nowMs>this.correctingUntil)seek();}
+    else if(this.correctingUntil){emit({kind:'rate',rate:1});this.correctingUntil=0;this.correctingRate=1;}
     report(correction.action==='seek'?'lagging':'ready',local.positionSeconds);
     return Object.freeze(effects);
   }

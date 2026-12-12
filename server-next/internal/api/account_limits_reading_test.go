@@ -14,8 +14,9 @@ import (
 func TestABooksAddressIsHeldToHomeAndToViewingHours(t *testing.T) {
 	b := newBookShelf(t)
 	s, owner := b.s, b.owner.AccessToken
-	base, later := time.Now().UTC(), time.Duration(0)
-	s.setClock(func() time.Time { return base.Add(later) })
+	base := time.Now().UTC()
+	clock := newRigClock(base)
+	s.setClock(clock.Now)
 	max, _ := addMember(t, s, owner, "max", "member"), addMember(t, s, owner, "eve", "member")
 	// Home only, and hours that are open for the next hour.
 	limits := noLimits()
@@ -35,7 +36,16 @@ func TestABooksAddressIsHeldToHomeAndToViewingHours(t *testing.T) {
 		if w := sent(t, s, atHome, "POST", "/v1/profiles/"+in.Profiles[0].ID+"/select", in.Session.AccessToken, ProfileSelect{}, &on); w.Code != 200 {
 			t.Fatalf("%s choosing a profile answered %d", username, w.Code)
 		}
-		return get[BookAnswer](t, s, on.AccessToken, "/v1/items/"+nineteen+"/book").MediaURL + "/parts/OEBPS/text/chapter%201.xhtml"
+		var book BookAnswer
+		if w := sent(t, s, atHome, "GET", "/v1/items/"+nineteen+"/book", on.AccessToken, nil, &book); w.Code != 200 {
+			t.Fatalf("%s opening the book at home answered %d: %s", username, w.Code, w.Body)
+		}
+		if username == "max" {
+			if w := sent(t, s, away, "GET", "/v1/items/"+nineteen+"/book", on.AccessToken, nil, nil); w.Code != 403 {
+				t.Errorf("home-only account opening a book from away answered %d, want 403", w.Code)
+			}
+		}
+		return book.MediaURL + "/parts/OEBPS/text/chapter%201.xhtml"
 	}
 	held, free := open("max", 5), open("eve", 6)
 	read := func(peer, address string) int { return sent(t, s, peer, "GET", address, "", nil, nil).Code }
@@ -48,7 +58,7 @@ func TestABooksAddressIsHeldToHomeAndToViewingHours(t *testing.T) {
 	if got := read(away, free); got != 200 {
 		t.Errorf("an account held to nothing reading from away answered %d", got)
 	}
-	later = 90 * time.Minute
+	clock.Set(base.Add(90 * time.Minute))
 	if got := read(atHome, held); got != 403 {
 		t.Errorf("an account outside its viewing hours read its book: %d, want 403", got)
 	}

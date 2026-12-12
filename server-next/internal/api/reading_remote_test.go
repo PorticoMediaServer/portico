@@ -105,15 +105,19 @@ func TestBooksOnARemoteSource(t *testing.T) {
 
 	// A network that blinks while a page is read is "try again", not "damaged"; and so it is
 	// for the book itself while its list of pages is read. Asked again, both read.
-	dav.Breaks.Store(1)
+	// Hold Breaks across the whole failing call so net/http's single retry on a pooled
+	// keep-alive socket does not mask the simulated outage.
+	dav.Breaks.Store(1 << 30)
 	if r := b.fetch(far.MediaURL + "/pages/1"); r.StatusCode != 503 || !strings.Contains(body(r), `"source_unreachable"`) || r.Header.Get("Retry-After") == "" {
 		t.Fatalf("a page whose source blinked answered %d %s", r.StatusCode, body(r))
 	}
+	dav.Breaks.Store(0)
 	if r := b.fetch(far.MediaURL + "/pages/1"); r.StatusCode != 200 {
 		t.Fatalf("the page asked for again answered %d", r.StatusCode)
 	}
-	dav.Breaks.Store(1)
+	dav.Breaks.Store(1 << 30)
 	again := get[BookAnswer](t, b.s, token, "/v1/items/"+b.find(db.KindComic, "Far Away")+"/book")
+	dav.Breaks.Store(0)
 	if again.Unreadable == nil || again.Unreadable.Code != "source_unreachable" {
 		t.Fatalf("a comic whose source blinked while it opened: %+v", again.Unreadable)
 	}

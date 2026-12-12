@@ -79,7 +79,7 @@ func attach(s *Server, client *http.Client, origin string, fake *hostedtest.Serv
 	// The server's own first pass may already have told the real certificate client of a
 	// link. The test takes the hooks over, so that client is told to stop and the memory of
 	// what was told starts again.
-	s.portico.Unlinked()
+	s.porticoClient().Unlinked()
 	s.link.told, s.link.onLinked, s.link.onUnlinked = 0, nil, nil
 	s.link.random = func() float64 { return 0.5 }
 }
@@ -258,7 +258,7 @@ func TestALocalServerNeverContactsPorticoServices(t *testing.T) {
 	}
 	// The certificate client is the other thing that can call Portico Services. It is never
 	// told of a link on a local server, so it has never begun.
-	if state := s.portico.Status().State; state != "off" {
+	if state := s.porticoClient().Status().State; state != "off" {
 		t.Errorf("on a local server the certificate client is %q, want off", state)
 	}
 }

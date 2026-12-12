@@ -69,11 +69,53 @@ func openArchive(r io.ReaderAt, size int64) (*archive, error) {
 		if _, seen := a.entries[f.Name]; seen {
 			continue
 		}
-		a.entries[f.Name] = &archiveEntry{UncompressedSize64: f.UncompressedSize64, Open: f.Open}
+		entry := f
+		a.entries[f.Name] = &archiveEntry{
+			UncompressedSize64: entry.UncompressedSize64,
+			Open: func() (io.ReadCloser, error) {
+				if entry.UncompressedSize64 > maxPartSize {
+					return nil, errDamaged
+				}
+				rc, err := entry.Open()
+				if err != nil {
+					return nil, err
+				}
+				return &boundedReadCloser{rc: rc, limit: int64(entry.UncompressedSize64)}, nil
+			},
+		}
 		a.names = append(a.names, f.Name)
 	}
 	return a, nil
 }
+
+// boundedReadCloser refuses to yield more than limit bytes from an archive entry,
+// stopping decompression bombs whose declared header size lies about the deflate stream.
+type boundedReadCloser struct {
+	rc    io.ReadCloser
+	limit int64
+	read  int64
+}
+
+func (b *boundedReadCloser) Read(p []byte) (int, error) {
+	if b.read > b.limit {
+		return 0, errDamaged
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	remain := b.limit - b.read
+	if int64(len(p)) > remain+1 {
+		p = p[:remain+1]
+	}
+	n, err := b.rc.Read(p)
+	b.read += int64(n)
+	if b.read > b.limit || errors.Is(err, zip.ErrFormat) || errors.Is(err, zip.ErrChecksum) {
+		return 0, errDamaged
+	}
+	return n, err
+}
+
+func (b *boundedReadCloser) Close() error { return b.rc.Close() }
 
 // readBudget refuses to read past left bytes in all; a negative left is no limit.
 type readBudget struct {
@@ -117,8 +159,8 @@ func (a *archive) read(name string, limit int64) ([]byte, error) {
 		return nil, errDamaged
 	}
 	defer rc.Close()
-	data, err := io.ReadAll(io.LimitReader(rc, limit))
-	if err != nil {
+	data, err := io.ReadAll(io.LimitReader(rc, limit+1))
+	if err != nil || int64(len(data)) > limit {
 		return nil, errDamaged
 	}
 	return data, nil

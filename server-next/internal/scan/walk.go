@@ -481,10 +481,10 @@ func (r *run) walkFolder(rel string, entries []Entry, depth int, modNS int64) er
 			child := path.Join(rel, cd.name)
 			results[i] = listedDir{child: child, modNS: cd.modNS}
 			// On scheduled rescans, skip listing leaf folders whose mtime matches the stored
-			// directory mtime and that have no missing files or parent sidecar changes.
+			// directory mtime and that have no missing, zero-byte, or damaged files or parent sidecar changes.
 			if r.s.Scheduled && !r.s.AllFiles && cd.modNS != 0 && len(r.rules) == 0 && !r.bookPictures[rel] && !r.albumSidecars[rel] {
 				if cs, err := r.s.DB.Folder(r.ctx, r.path.ID, child); err == nil && cs.Known && cs.ModifiedNS == cd.modNS &&
-					len(cs.Folders) == 0 && !storedHasMissing(cs) {
+					len(cs.Folders) == 0 && !storedNeedsRescan(cs) {
 					results[i].skipped = true
 					r.stats.Folders++
 					r.stats.Files += len(cs.Files)
@@ -591,9 +591,11 @@ func storedLooksLikeMountpoint(stored db.StoredFolder) bool {
 	return false
 }
 
-func storedHasMissing(stored db.StoredFolder) bool {
+// storedNeedsRescan reports whether a folder contains missing, zero-byte, or damaged files
+// that could recover in place without updating the parent directory's mtime.
+func storedNeedsRescan(stored db.StoredFolder) bool {
 	for _, f := range stored.Files {
-		if f.Missing {
+		if f.Missing || f.Size == 0 || f.Problem != db.ProblemNone {
 			return true
 		}
 	}

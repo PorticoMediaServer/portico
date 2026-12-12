@@ -39,8 +39,8 @@ func TestUpdatesAndStorageAreTheOwners(t *testing.T) {
 func TestStorageSizesAreReused(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "main.db")
 	s := openTestServer(t, path)
-	clock := time.Now()
-	s.setClock(func() time.Time { return clock })
+	clock := newRigClock(time.Now())
+	s.setClock(clock.Now)
 	owner := onMainProfile(t, s).AccessToken
 	read := func() Storage {
 		var out Storage
@@ -63,7 +63,7 @@ func TestStorageSizesAreReused(t *testing.T) {
 	if again := read(); size(again, "artwork") != 0 || !again.MeasuredAt.Equal(first.MeasuredAt) {
 		t.Errorf("the page measured the folder again at once: %+v", again.Folders)
 	}
-	clock = clock.Add(11 * time.Minute)
+	clock.Add(11 * time.Minute)
 	if later := read(); size(later, "artwork") != 1<<20 {
 		t.Errorf("after ten minutes the page still has the old sizes: %+v", later.Folders)
 	}

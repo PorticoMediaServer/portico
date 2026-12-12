@@ -22,8 +22,8 @@ func onMainProfile(t *testing.T, s *Server) Session {
 // and wrong codes make the wait grow although the password was right.
 func TestTwoStepSignIn(t *testing.T) {
 	s := newTestServer(t)
-	now := time.Now()
-	s.setClock(func() time.Time { return now })
+	clock := newRigClock(time.Now())
+	s.setClock(clock.Now)
 	first := setup(t, s)
 	if code := status(t, s, "POST", "/v1/me/two-factor", first.Session.AccessToken, TwoFactorEnrol{CurrentPassword: testPassword}); code != 403 {
 		t.Fatalf("a sign-in that is not on the main profile set up two-step sign-in (%d)", code)
@@ -41,7 +41,7 @@ func TestTwoStepSignIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app := func() string { return auth.TOTPCode(secret, auth.TOTPStep(now)) }
+	app := func() string { return auth.TOTPCode(secret, auth.TOTPStep(clock.Now())) }
 	wrong := func() string {
 		if app() == "000000" {
 			return "111111"
@@ -84,7 +84,7 @@ func TestTwoStepSignIn(t *testing.T) {
 	if code := finish(challenge(), app()); code != 403 {
 		t.Fatalf("a code that was already used answered %d, want 403", code)
 	}
-	now = now.Add(31 * time.Second)
+	clock.Add(31 * time.Second)
 	c := challenge()
 	if code := finish(c, wrong()); code != 403 {
 		t.Fatalf("a wrong code answered %d, want 403", code)
@@ -104,13 +104,13 @@ func TestTwoStepSignIn(t *testing.T) {
 		t.Fatalf("a used recovery code answered %d, want 403", code)
 	}
 	// Five wrong codes and the challenge is gone, even for the right code.
-	now = now.Add(31 * time.Second)
+	clock.Add(31 * time.Second)
 	c = challenge()
 	for i := range 5 {
 		if code := finish(c, wrong()); code != 403 {
 			t.Fatalf("wrong code %d answered %d, want 403", i, code)
 		}
-		now = now.Add(3 * time.Second) // wrong codes are slowed like wrong passwords
+		clock.Add(3 * time.Second) // wrong codes are slowed like wrong passwords
 	}
 	if code := finish(c, app()); code != 401 {
 		t.Fatalf("a challenge with five wrong codes still answered %d to the right one, want 401", code)
@@ -124,7 +124,7 @@ func TestTwoStepSignIn(t *testing.T) {
 	if code := finish(c, app()); code != 429 {
 		t.Fatalf("after seven wrong codes the next try answered %d, want 429", code)
 	}
-	now = now.Add(31 * time.Second)
+	clock.Add(31 * time.Second)
 	if code := finish(c, app()); code != 200 {
 		t.Fatalf("the right code after the wait answered %d, want 200", code)
 	}
@@ -134,14 +134,14 @@ func TestTwoStepSignIn(t *testing.T) {
 	if code := status(t, s, "POST", "/v1/auth/password", token, change); code != 403 {
 		t.Fatalf("a password change without the two-step code answered %d, want 403", code)
 	}
-	now = now.Add(31 * time.Second)
+	clock.Add(31 * time.Second)
 	change.Code = app()
 	if code := status(t, s, "POST", "/v1/auth/password", token, change); code != 204 {
 		t.Fatalf("a password change with the two-step code answered %d, want 204", code)
 	}
 
 	// Turning it off takes the password and a code. Then the password signs in alone again.
-	now = now.Add(31 * time.Second)
+	clock.Add(31 * time.Second)
 	if code := status(t, s, "DELETE", "/v1/me/two-factor", token, TwoFactorProof{CurrentPassword: testPassword, Code: wrong()}); code != 403 {
 		t.Fatalf("turning it off with a wrong code answered %d, want 403", code)
 	}

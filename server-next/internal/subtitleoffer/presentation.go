@@ -45,7 +45,17 @@ func Title(s string) string {
 }
 func HearingImpairedTitle(s string) bool {
 	s = strings.ToLower(s)
-	return strings.Contains(s, "sdh") || strings.Contains(s, "hearing") || strings.Contains(s, "[cc]") || strings.Contains(s, "closed caption")
+	if strings.Contains(s, "sdh") || strings.Contains(s, "hearing") || strings.Contains(s, "closed caption") ||
+		strings.Contains(s, "[cc]") || strings.Contains(s, "(cc)") ||
+		strings.Contains(s, "[hi]") || strings.Contains(s, "(hi)") {
+		return true
+	}
+	for _, tok := range strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		if tok == "cc" || tok == "hoh" {
+			return true
+		}
+	}
+	return false
 }
 func ValidFormat(s string) bool {
 	switch s {
