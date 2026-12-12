@@ -467,7 +467,11 @@ RCT_REMAP_METHOD(profileRequest,profileRequest:(NSString *)identifier url:(NSStr
 
 RCT_REMAP_METHOD(cancelQueueRequest,cancelQueueRequest:(NSString *)identifier){
  @synchronized(self){PorticoSubtitleUploadPreparation *pending=_subtitleUploads[identifier];if(pending){[pending.progress cancel];[_subtitleUploads removeObjectForKey:identifier];pending.reject(@"cancelled",@"Queue request cancelled.",nil);}}
- PorticoQueueRequest *request;@synchronized(PorticoQueueRequest.class){request=PorticoQueueRequests[identifier];}@synchronized(request){if(request.streamingResponse&&request.owner!=self)return;if(!request.completed){request.failureCode=@"cancelled";[request finish:@"Queue request cancelled."];}}
+ PorticoQueueRequest *request;@synchronized(PorticoQueueRequest.class){request=PorticoQueueRequests[identifier];}
+ if(!request)return;
+ NSArray<PorticoQueueRequest *> *ready=nil;
+ @synchronized(request){if(request.streamingResponse&&request.owner!=self)return;if(!request.completed){request.failureCode=@"cancelled";ready=[request finishReturningReady:@"Queue request cancelled."];}}
+ if(ready.count)[PorticoQueueTransport launchRequests:ready];
 }
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(playbackRequestId){return NSUUID.UUID.UUIDString;}

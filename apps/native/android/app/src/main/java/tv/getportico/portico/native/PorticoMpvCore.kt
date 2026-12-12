@@ -130,7 +130,7 @@ internal class PorticoMpvCore private constructor() : PorticoMpvNative.Listener 
       started = false
       entry = 0
       logTail.clear()
-      val list = options.keys.sorted().joinToString(",") { "$it=${options[it]}" }
+      val list = encodeLoadOptions(options)
       // The command took per-file options as its third argument until mpv 0.38 and as its
       // fourth since. The form this mpv does not have is refused before anything is opened.
       var code = if (list.isEmpty()) run("loadfile", url, "replace") else run("loadfile", url, "replace", "-1", list)
@@ -442,6 +442,15 @@ internal class PorticoMpvCore private constructor() : PorticoMpvNative.Listener 
     private val EMPTY = PorticoMpvSnapshot()
     private val GRANT = Regex("/v1/media/(?:subtitles/)?[A-Za-z0-9_-]+/")
     private val OBSERVED = listOf("pause", "paused-for-cache", "core-idle", "eof-reached", "seeking", "speed", "duration", "aid", "sid", "vid", "track-list", "video-params", "hwdec-current", "sub-text")
+
+    /** Encodes per-file `loadfile` options, length-prefixing values containing commas so nested
+     *  lavf option lists (such as `protocol_whitelist=%15%http,tcp,crypto`) parse intact. */
+    internal fun encodeLoadOptions(options: Map<String, String>): String =
+        options.keys.sorted().joinToString(",") { key ->
+          val value = options.getValue(key)
+          val encoded = if (',' in value) "%${value.toByteArray(Charsets.UTF_8).size}%$value" else value
+          "$key=$encoded"
+        }
 
     /** The libraries are in this build and load on this device. */
     val available: Boolean by lazy { try { PorticoMpvNative.load() } catch (_: Throwable) { false } }

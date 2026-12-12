@@ -259,6 +259,7 @@ static NSMutableDictionary<NSString *, NSString *> *PorticoTrustRefused;
   NSString *key = [self keyForOrigin:origin];
   if (!key) return;
   @synchronized(self) {
+    [PorticoTrustRefused removeObjectForKey:key];
     NSUserDefaults *defaults = PorticoTrustDefaults();
     NSMutableDictionary *pins = [[defaults dictionaryForKey:PorticoTrustRecord] mutableCopy];
     if (!pins[key]) return;
@@ -299,16 +300,22 @@ static NSMutableDictionary<NSString *, NSString *> *PorticoTrustRefused;
   @synchronized(self) {
     NSUserDefaults *defaults = PorticoTrustDefaults();
     NSMutableDictionary *pins = [[defaults dictionaryForKey:PorticoTrustRecord] mutableCopy] ?: [NSMutableDictionary dictionary];
+    NSMutableSet<NSString *> *removedKeys = [keys mutableCopy];
     for (id key in pins.allKeys) {
       id value = pins[key];
       NSArray *parts = [value isKindOfClass:NSString.class] ? [value componentsSeparatedByString:@" "] : nil;
-      if ([keys containsObject:key] || (parts.count == 2 && [parts[1] isEqualToString:serverId])) [pins removeObjectForKey:key];
+      if ([keys containsObject:key] || (parts.count == 2 && [parts[1] isEqualToString:serverId])) {
+        [pins removeObjectForKey:key];
+        if ([key isKindOfClass:NSString.class]) [removedKeys addObject:key];
+      }
     }
     // One dictionary replacement keeps the ID/origin deletion indivisible for readers. Do not
     // resolve the JS promise until the app-group persistent domain acknowledges the write.
     [defaults setObject:pins forKey:PorticoTrustRecord];
     if (![defaults synchronize]) return NO;
-    return [[defaults dictionaryForKey:PorticoTrustRecord] isEqualToDictionary:pins];
+    BOOL saved = [[defaults dictionaryForKey:PorticoTrustRecord] isEqualToDictionary:pins];
+    if (saved) for (NSString *key in removedKeys) [PorticoTrustRefused removeObjectForKey:key];
+    return saved;
   }
 }
 

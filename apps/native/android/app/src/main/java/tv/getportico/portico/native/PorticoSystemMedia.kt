@@ -35,15 +35,29 @@ import okhttp3.Response
  * Together's rules and progress reporting stay in one place.
  */
 class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(context) {
+  internal interface SessionHandle {
+    val player: Player
+    fun release()
+  }
+
   private val main = Handler(Looper.getMainLooper())
-  private var session: MediaSession? = null
+  @Volatile private var invalidated = false
+  private var session: SessionHandle? = null
   private var wrapped: Player? = null
   private var info: Map<String, Any?>? = null
   private var artwork: ByteArray? = null
   private var artworkCall: Call? = null
   private var noisy: BroadcastReceiver? = null
+  internal var playerProvider: () -> Player? = { defaultActivePlayer() }
+  internal var sessionFactory: (Context, Player, String) -> SessionHandle = { ctx, player, id ->
+    val built = MediaSession.Builder(ctx, player).setId(id).build()
+    object : SessionHandle {
+      override val player: Player get() = built.player
+      override fun release() = built.release()
+    }
+  }
   /** The engine that has the video changed (a lease taken or given up, a title moved to the other engine). */
-  private val reattach: () -> Unit = { main.post { if (info != null && activePlayer() !== wrapped) publish() } }
+  internal val reattach: () -> Unit = { main.post { if (!invalidated && info != null && activePlayer() !== wrapped) publish() } }
 
   init { current = this }
 
@@ -54,14 +68,29 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
   @ReactMethod fun removeListeners(count: Double) {}
 
   override fun invalidate() {
-    main.post { close(); if (current === this) current = null }
+    invalidated = true
+    if (current === this) current = null
+    val teardown = {
+      info = null
+      artwork = null
+      close()
+      if (current === this) current = null
+    }
+    if (Looper.myLooper() == Looper.getMainLooper()) teardown() else main.post(teardown)
     super.invalidate()
   }
 
   @ReactMethod
   fun setVideo(video: ReadableMap?) {
+    if (invalidated) return
     val value = video?.toHashMap()
+    setVideoMap(value)
+  }
+
+  internal fun setVideoMap(value: Map<String, Any?>?) {
+    if (invalidated) return
     main.post {
+      if (invalidated) return@post
       val previous = info
       info = value
       if (previous?.get("itemId") != value?.get("itemId") || previous?.get("posterPath") != value?.get("posterPath")) loadArtwork()
@@ -71,7 +100,7 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
 
   @ReactMethod
   fun clear() {
-    main.post { info = null; close() }
+    main.post { info = null; artwork = null; close() }
   }
 
   /** Android plays where the system sends audio; there is no external video route to name here. */
@@ -81,6 +110,7 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
   }
 
   private fun command(name: String, reason: String, extra: Map<String, Any?> = emptyMap()) {
+    if (invalidated) return
     val item = info?.get("itemId") as? String ?: return
     val body = HashMap<String, Any?>(extra)
     body["command"] = name
@@ -105,11 +135,13 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
    * The engine that has the video: mpv while it holds a lease with media open, otherwise the
    * Media3 player. The system sees one video session whichever engine plays.
    */
-  private fun activePlayer(): Player? {
+  private fun defaultActivePlayer(): Player? {
     val mpv = PorticoMpvController.shared
     if (mpv != null && mpv.mediaOpen) return mpv.sessionPlayer
     return PorticoPlaybackController.shared?.player
   }
+
+  private fun activePlayer(): Player? = playerProvider()
 
   private fun watch(on: Boolean) {
     val native = PorticoPlaybackController.shared?.attachmentListeners
@@ -118,6 +150,12 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
   }
 
   private fun publish() {
+    if (invalidated) {
+      info = null
+      artwork = null
+      close()
+      return
+    }
     val video = info
     val controller = PorticoPlaybackController.shared
     val player = activePlayer()
@@ -131,13 +169,18 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
     }
     if (wrapped !== player) {
       close(stopArtwork = false)
+      // Release any previous module instance still holding the singleton "portico.video" session
+      // before constructing the replacement, preventing duplicate session ID crashes on reload.
+      val previousOwner = activeSessionOwner
+      if (previousOwner != null && previousOwner !== this) previousOwner.close()
       watch(true)
       wrapped = player
       player.addListener(interruptions)
-      session = MediaSession.Builder(reactApplicationContext, Proxy(player)).setId("portico.video").build()
+      session = sessionFactory(reactApplicationContext, Proxy(player), "portico.video")
+      activeSessionOwner = this
       val receiver = object : BroadcastReceiver() {
         // Headphones unplugged: never carry on through the speaker.
-        override fun onReceive(context: Context?, intent: Intent?) { if (player.playWhenReady) command("pause", "route") }
+        override fun onReceive(context: Context?, intent: Intent?) { if (!invalidated && player.playWhenReady) command("pause", "route") }
       }
       noisy = receiver
       reactApplicationContext.registerReceiver(receiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
@@ -155,6 +198,7 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
     wrapped = null
     session?.release()
     session = null
+    if (activeSessionOwner === this) activeSessionOwner = null
     noisy?.let { try { reactApplicationContext.unregisterReceiver(it) } catch (_: Exception) {} }
     noisy = null
     watch(false)
@@ -163,12 +207,14 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
   private val interruptions = object : Player.Listener {
     // A call or another app took the audio for a moment, then gave it back.
     override fun onPlaybackSuppressionReasonChanged(reason: Int) {
+      if (invalidated) return
       if (reason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) command("pause", "interruption")
       else if (reason == Player.PLAYBACK_SUPPRESSION_REASON_NONE && wrapped?.playWhenReady == true) command("play", "interruption")
     }
 
     // Another app took the audio for good.
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+      if (invalidated) return
       if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) command("pause", "interruption")
     }
   }
@@ -178,6 +224,7 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
     artworkCall?.cancel()
     artworkCall = null
     artwork = null
+    if (invalidated) return
     val video = info ?: return
     val origin = video["origin"] as? String ?: return
     val bearer = video["bearer"] as? String ?: return
@@ -203,7 +250,7 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
           } catch (_: IOException) { null }
         }
         if (bytes == null || bytes.size > ARTWORK_LIMIT) return
-        main.post { if (info?.get("itemId") == item && artworkCall === call) { artwork = bytes; (session?.player as? Proxy)?.describe() } }
+        main.post { if (!invalidated && info?.get("itemId") == item && artworkCall === call) { artwork = bytes; (session?.player as? Proxy)?.describe() } }
       }
     })
   }
@@ -291,5 +338,7 @@ class PorticoSystemMedia(context: ReactApplicationContext) : PorticoEventModule(
 
     /** The module of the running JavaScript, for the parts of the native layer that have a command to report. */
     @Volatile internal var current: PorticoSystemMedia? = null
+    /** The instance currently owning the singleton `"portico.video"` MediaSession on the main thread. */
+    internal var activeSessionOwner: PorticoSystemMedia? = null
   }
 }

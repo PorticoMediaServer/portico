@@ -3,6 +3,7 @@
 #import "PorticoAudioRender.h"
 #import "PorticoQueuePlaybackStore.h"
 #import "PorticoListeningPolicy.h"
+#import "PorticoServerTrust.h"
 #import <AVFoundation/AVFoundation.h>
 #import <Security/Security.h>
 #import <MediaPlayer/MediaPlayer.h>
@@ -69,6 +70,7 @@ static double Timestamp(id value) {
  for(NSString *name in self.headers)[request setValue:self.headers[name] forHTTPHeaderField:name];
  [[self.session dataTaskWithRequest:request] resume];
 }
+- (void)URLSession:(NSURLSession *)session didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential * _Nullable))completionHandler {[PorticoServerTrust handleChallenge:challenge completion:completionHandler];}
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request completionHandler:(void (^)(NSURLRequest * _Nullable))handler { handler(nil); }
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data {if(self.data.length+data.length>(self.byteLimit?:1048576)){[task cancel];return;}[self.data appendData:data];}
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
@@ -174,7 +176,7 @@ static NSDictionary *V1DecodePlan(NSDictionary *presentation){
  NSDictionary *_startPending;
  BOOL _checkEnd;NSInteger _renderFailures,_replayTries;NSString *_noRender;
  NSMutableArray<NSDictionary *> *_actions;
- PorticoListeningRequest *_request,*_metadataRequest,*_artworkRequest;
+ PorticoListeningRequest *_request,*_metadataRequest,*_artworkRequest,*_albumRequest;
  NSDictionary *_policy,*_metadata,*_timerCustody;NSNumber *_playbackRun;NSMutableDictionary *_deadlines,*_deadlineMono;
  BOOL _timerStopped;NSInteger _expiredTimerRevision;double _activityWall;NSString *_policyRateKey;
  NSString *_artworkPath;MPMediaItemArtwork *_artwork;
@@ -359,7 +361,7 @@ static NSDictionary *V1DecodePlan(NSDictionary *presentation){
 }
 - (void)fail:(NSString *)message terminal:(BOOL)terminal {
  _error=message;
- if(terminal){_terminal=YES;_safetyPaused=YES;_leaseUntil=0;[_request cancel];_request=nil;_busy=NO;[_metadataRequest cancel];_metadataRequest=nil;[self clearArtwork];_prepared=nil;_committed=nil;_commitWanted=NO;[_actions removeAllObjects];[self removeRemoteCommands];MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo=nil;}
+ if(terminal){_terminal=YES;_safetyPaused=YES;_leaseUntil=0;[_request cancel];_request=nil;_busy=NO;[_metadataRequest cancel];_metadataRequest=nil;[_albumRequest cancel];_albumRequest=nil;_albumFor=nil;[self clearArtwork];_prepared=nil;_committed=nil;_commitWanted=NO;[_actions removeAllObjects];[self removeRemoteCommands];MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo=nil;}
  [self apply];[self emit];
 }
 
@@ -622,10 +624,12 @@ static BOOL ListeningConsecutiveOnAlbum(NSString *album,NSInteger disc,NSInteger
 - (void)learnAlbum:(NSString *)itemId token:(NSString *)token {
  NSString *album=_metadata[@"albumId"];if(!Text(album)||!V1ID(itemId))return;
  NSInteger disc=[_metadata[@"discNumber"] integerValue],track=[_metadata[@"trackNumber"] integerValue];NSString *owner=_owner;
+ [_albumRequest cancel];_albumRequest=nil;
  _albumFor=token;
- PorticoListeningRequest *request=[PorticoListeningRequest new];__weak PorticoListeningSessionOwner *weakSelf=self;
+ PorticoListeningRequest *request=[PorticoListeningRequest new];_albumRequest=request;__weak PorticoListeningSessionOwner *weakSelf=self;
  request.completion=^(NSInteger status,id value,double started){PorticoListeningSessionOwner *self=weakSelf;
-  if(!self)return;
+  if(!self||self->_albumRequest!=request)return;
+  self->_albumRequest=nil;
   if([self->_albumFor isEqual:token])self->_albumFor=nil;
   if(![self->_owner isEqual:owner]||![self->_prepared[@"token"] isEqual:token])return;
   NSDictionary *song=V1Dictionary(V1Dictionary(value)[@"song"]);
@@ -636,6 +640,7 @@ static BOOL ListeningConsecutiveOnAlbum(NSString *album,NSInteger disc,NSInteger
 }
 - (void)dropPrepared:(NSString *)message {
  if(!_prepared||_committed)return;
+ [_albumRequest cancel];_albumRequest=nil;_albumFor=nil;
  _prepared=nil;_audioReady=NO;_commitWanted=NO;_audioCooldown=Mono()+3;
  if(message)_notice=message;
  [self persist];[self apply];
@@ -830,7 +835,7 @@ static BOOL ListeningConsecutiveOnAlbum(NSString *album,NSInteger disc,NSInteger
  NSDictionary *clock=[_controller listeningSnapshot];double position=[clock[@"positionSeconds"] doubleValue];
  _routeRevision=revision;_routeReady=ready;
  if(!ready||changed){
-  [_request cancel];_request=nil;_busy=NO;[_metadataRequest cancel];_metadataRequest=nil;[self clearArtwork];[self dropPrepared:nil];
+  [_request cancel];_request=nil;_busy=NO;[_metadataRequest cancel];_metadataRequest=nil;[_albumRequest cancel];_albumRequest=nil;_albumFor=nil;[self clearArtwork];[self dropPrepared:nil];
   if([clock[@"observed"] boolValue]&&isfinite(position)&&position>=0&&!_audible){_nativeSeek=@{@"revision":@(++_seekRevision),@"positionSeconds":@(position)};}
   _reportNow=YES;_retryAt=0;
  }
@@ -1199,7 +1204,7 @@ static BOOL ListeningConsecutiveOnAlbum(NSString *album,NSInteger disc,NSInteger
  double position=[[_controller listeningSnapshot][@"positionSeconds"] doubleValue];
  NSDictionary *stopEntry=stop&&!_terminal?[self reserveStop:owner position:position]:nil;
  // Fence locally before any network cleanup: nothing below can play or publish.
- _safetyPaused=YES;[_metadataRequest cancel];_metadataRequest=nil;[self clearArtwork];[_timer invalidate];_timer=nil;[_request cancel];_request=nil;_busy=NO;
+ _safetyPaused=YES;[_metadataRequest cancel];_metadataRequest=nil;[_albumRequest cancel];_albumRequest=nil;_albumFor=nil;[self clearArtwork];[_timer invalidate];_timer=nil;[_request cancel];_request=nil;_busy=NO;
  [_controller clearListeningOwner:owner];[self removeRemoteCommands];MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo=nil;
  if(_journalKey&&!_commitWanted)[PorticoQueuePlaybackStore write:_journalKey value:@{@"version":@1,@"sessionId":session?:NSNull.null,@"retired":@YES} error:nil];
  [self endControlGrace];
@@ -1210,7 +1215,7 @@ static BOOL ListeningConsecutiveOnAlbum(NSString *album,NSInteger disc,NSInteger
  [[AVAudioSession sharedInstance] setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
 }
 - (void)invalidate {if(_owner)[self retire:_owner stop:YES];_invalidated=YES;self.onSnapshot=nil;[NSNotificationCenter.defaultCenter removeObserver:self];}
-- (void)dealloc {[_timer invalidate];[_request cancel];[_artworkRequest cancel];[_metadataRequest cancel];[NSNotificationCenter.defaultCenter removeObserver:self];}
+- (void)dealloc {[_timer invalidate];[_request cancel];[_artworkRequest cancel];[_metadataRequest cancel];[_albumRequest cancel];[NSNotificationCenter.defaultCenter removeObserver:self];}
 @end
 
 #pragma mark - Exit-test harness (plan §9.6; Debug builds only)

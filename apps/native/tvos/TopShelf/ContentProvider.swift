@@ -87,23 +87,83 @@ final class ContentProvider: TVTopShelfContentProvider {
   private static let posterWidth = 400
   private typealias Feed = PorticoShelfFeed
 
-  /// Reads the feed token the app stored in the keychain access group it shares with this
-  /// extension (the app group identifier doubles as a keychain access group).
-  static func token() -> String? {
-    let query: [String: Any] = [
+  private static let accessGroupLock = NSLock()
+  private static var cachedAccessGroup: String?
+
+  /// Resolves `<AppIdentifierPrefix>group.tv.getportico.app` by inspecting this extension's
+  /// default keychain access group so `kSecAttrAccessGroup` matches the signed entitlement prefix.
+  private static func keychainAccessGroup() -> String? {
+    accessGroupLock.lock()
+    defer { accessGroupLock.unlock() }
+    if let cached = cachedAccessGroup, !cached.isEmpty { return cached }
+    let probe: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: "tv.getportico.topshelf",
-      kSecAttrAccount as String: "feed",
-      kSecAttrAccessGroup as String: group,
-      kSecReturnData as String: true,
-      kSecMatchLimit as String: kSecMatchLimitOne,
+      kSecAttrService as String: "tv.getportico.topshelf.access-group-probe",
+      kSecAttrAccount as String: "probe",
     ]
-    var result: AnyObject?
-    let status = SecItemCopyMatching(query as CFDictionary, &result)
-    if status == errSecSuccess, let data = result as? Data, let value = String(data: data, encoding: .utf8), !value.isEmpty { return value }
-    log.error("keychain read status \(status, privacy: .public)")
-    // Builds before SEC-19 kept the token in shared defaults; the app moves it on next launch.
+    var query = probe
+    query[kSecReturnAttributes as String] = true
+    query[kSecMatchLimit as String] = kSecMatchLimitOne
+    var attrs: AnyObject?
+    var status = SecItemCopyMatching(query as CFDictionary, &attrs)
+    if status == errSecItemNotFound {
+      var add = probe
+      add[kSecReturnAttributes as String] = true
+      add[kSecValueData as String] = Data()
+      add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+      status = SecItemAdd(add as CFDictionary, &attrs)
+      SecItemDelete(probe as CFDictionary)
+    } else if status == errSecSuccess {
+      SecItemDelete(probe as CFDictionary)
+    }
+    guard status == errSecSuccess,
+          let dict = attrs as? [String: Any],
+          let defaultGroup = dict[kSecAttrAccessGroup as String] as? String,
+          !defaultGroup.isEmpty else {
+      return nil
+    }
+    var resolved: String?
+    if defaultGroup == group || defaultGroup.hasSuffix("." + group) {
+      resolved = defaultGroup
+    } else if let bundleId = Bundle.main.bundleIdentifier, !bundleId.isEmpty {
+      if defaultGroup == bundleId {
+        resolved = group
+      } else if defaultGroup.hasSuffix("." + bundleId) {
+        let prefix = String(defaultGroup.dropLast(bundleId.count))
+        resolved = prefix + group
+      }
+    }
+    if let resolved, !resolved.isEmpty {
+      cachedAccessGroup = resolved
+    }
+    return resolved
+  }
+
+  /// Reads the feed token the app stored in the shared keychain access group
+  /// (`$(AppIdentifierPrefix)group.tv.getportico.app`).
+  static func token() -> String? {
+    if let accessGroup = keychainAccessGroup() {
+      let query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "tv.getportico.topshelf",
+        kSecAttrAccount as String: "feed",
+        kSecAttrAccessGroup as String: accessGroup,
+        kSecReturnData as String: true,
+        kSecMatchLimit as String: kSecMatchLimitOne,
+      ]
+      var result: AnyObject?
+      let status = SecItemCopyMatching(query as CFDictionary, &result)
+      if status == errSecSuccess, let data = result as? Data, let value = String(data: data, encoding: .utf8), !value.isEmpty { return value }
+      log.error("keychain read status \(status, privacy: .public)")
+    } else {
+      log.error("shared keychain access group unavailable")
+    }
+#if DEBUG
+    // Debug-only fallback for unsigned simulator runs without keychain entitlements.
     return UserDefaults(suiteName: group)?.string(forKey: "topshelf.token")
+#else
+    return nil
+#endif
   }
 
   private static func cacheDirectory(origin: URL, owner: String) -> URL? {
@@ -133,7 +193,7 @@ final class ContentProvider: TVTopShelfContentProvider {
     let cache = Self.cacheDirectory(origin: origin, owner: owner)
     let feedURL = cache?.appendingPathComponent("feed.json")
     guard let token = Self.token() else {
-      log.error("no feed token in the shared keychain or defaults; shelf empty")
+      log.error("no feed token in the shared keychain; shelf empty")
       completionHandler(nil); return
     }
     guard let url = URL(string: "/v1/topshelf", relativeTo: origin) else { completionHandler(nil); return }

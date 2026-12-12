@@ -460,157 +460,81 @@ class PorticoRuntime(context: ReactApplicationContext) : ReactContextBaseJavaMod
 
   @ReactMethod
   fun profileInstallation(promise: Promise) = storage.execute {
-    store.transaction {
-      val value = trust.installation()
-      if (value != null) promise.resolve(value)
-      else promise.reject("secure_storage", "This device's profile installation could not be read.")
+    trust.withVaultLock {
+      store.transaction {
+        val value = trust.installation()
+        if (value != null) promise.resolve(value)
+        else promise.reject("secure_storage", "This device's profile installation could not be read.")
+      }
     }
   }
 
   @ReactMethod
   fun saveProfileTrust(scope: String?, metadataJSON: String?, payloadJSON: String?, pin: String?, promise: Promise) = storage.execute {
-    store.transaction {
-      val key = trust.recordKey(scope)
-      val installation = trust.installation()
-      val metadata = PorticoProfileTrust.parse(metadataJSON?.toByteArray(Charsets.UTF_8))
-      if (key == null || scope == null || metadataJSON == null || installation == null || !trust.metadata(scope, metadata, installation) ||
-          pin == null || !trust.pin(pin, PorticoProfileTrust.flag((metadata as JSONObject).opt("pinRequired")))) {
-        promise.reject("profile_trust_invalid", "A current, fully scoped selection and its PIN are required to trust this profile.")
-        return@transaction
-      }
-      val index = trust.activeIndex()
-      if (index == null) {
-        promise.reject("secure_storage", "Trusted profiles could not be read.")
-        return@transaction
-      }
-      if (index.size >= 64 && key !in index) {
-        promise.reject("profile_trust_full", "Remove an unused trusted profile before remembering another.")
-        return@transaction
-      }
-      val record = trust.envelope(scope, metadataJSON, payloadJSON, pin)
-      if (record == null) {
-        promise.reject("secure_storage", "The profile proof could not be protected on this device.")
-        return@transaction
-      }
-      val old = trust.read(key)
-      if (trust.status != PorticoProfileTrust.Status.OK && trust.status != PorticoProfileTrust.Status.NOT_FOUND) {
-        promise.reject("secure_storage", "The existing profile proof could not be read.")
-        return@transaction
-      }
-      var saved = trust.write(key, PorticoProfileTrust.json(record))
-      if (saved == PorticoProfileTrust.Status.OK && key !in index) saved = trust.write("index.v1", PorticoProfileTrust.json(index + key))
-      if (saved != PorticoProfileTrust.Status.OK) {
-        trust.write(key, old)
-        trust.write("index.v1", PorticoProfileTrust.json(index))
-        promise.reject("secure_storage", "This profile selection could not be remembered.")
-        return@transaction
-      }
-      promise.resolve(true)
+    when (val result = trust.saveRecord(scope, metadataJSON, payloadJSON, pin)) {
+      is PorticoProfileTrust.Result.Ok -> promise.resolve(result.value)
+      is PorticoProfileTrust.Result.Error -> promise.reject(result.code, result.message)
     }
   }
 
   @ReactMethod
   fun listProfileTrust(promise: Promise) = storage.execute {
-    store.transaction {
-      val index = trust.activeIndex()
-      if (index == null) {
-        promise.reject("secure_storage", "Trusted profiles could not be read.")
-        return@transaction
-      }
-      val out = JSONArray()
-      val now = System.currentTimeMillis().toDouble()
-      for (key in index) {
-        val raw = trust.read(key)
-        if (trust.status == PorticoProfileTrust.Status.NOT_FOUND) continue
-        if (trust.status != PorticoProfileTrust.Status.OK) {
-          promise.reject("secure_storage", "A trusted profile could not be read.")
+    trust.withVaultLock {
+      store.transaction {
+        val index = trust.activeIndex()
+        if (index == null) {
+          promise.reject("secure_storage", "Trusted profiles could not be read.")
           return@transaction
         }
-        val record = PorticoProfileTrust.parse(raw)
-        val metadata = if (record is JSONObject && PorticoProfileTrust.text(record.opt("metadata"), 8192))
-          PorticoProfileTrust.parse(record.getString("metadata").toByteArray(Charsets.UTF_8)) else null
-        if (metadata !is JSONObject) {
-          promise.reject("secure_storage", "A trusted profile record is invalid.")
-          return@transaction
+        val out = JSONArray()
+        val now = System.currentTimeMillis().toDouble()
+        for (key in index) {
+          val raw = trust.read(key)
+          if (trust.status == PorticoProfileTrust.Status.NOT_FOUND) continue
+          if (trust.status != PorticoProfileTrust.Status.OK) {
+            promise.reject("secure_storage", "A trusted profile could not be read.")
+            return@transaction
+          }
+          val record = PorticoProfileTrust.parse(raw)
+          val metadata = if (record is JSONObject && PorticoProfileTrust.text(record.opt("metadata"), 8192))
+            PorticoProfileTrust.parse(record.getString("metadata").toByteArray(Charsets.UTF_8)) else null
+          if (metadata !is JSONObject) {
+            promise.reject("secure_storage", "A trusted profile record is invalid.")
+            return@transaction
+          }
+          val expires = (metadata.opt("expiresAtMs") as? Number)?.toDouble()
+          if (expires != null && expires > now) out.put(metadata)
         }
-        val expires = (metadata.opt("expiresAtMs") as? Number)?.toDouble()
-        if (expires != null && expires > now) out.put(metadata)
+        promise.resolve(out.toString())
       }
-      promise.resolve(out.toString())
     }
   }
 
   @ReactMethod
   fun unlockProfileTrust(scope: String?, pin: String?, promise: Promise) = storage.execute {
-    store.transaction {
-      val key = trust.recordKey(scope)
-      if (key == null || scope == null) {
-        promise.reject("profile_trust_invalid", "Choose a previously trusted profile.")
-        return@transaction
-      }
-      val record = PorticoProfileTrust.parse(trust.read(key))
-      if (trust.status != PorticoProfileTrust.Status.OK || record !is JSONObject) {
-        promise.reject("profile_trust_missing", "This profile is not available for offline selection on this device.")
-        return@transaction
-      }
-      if (!PorticoProfileTrust.text(record.opt("metadata"), 8192) || !PorticoProfileTrust.attempts(record)) {
-        promise.reject("secure_storage", "The trusted profile record is invalid. Select it online again.")
-        return@transaction
-      }
-      val metadata = PorticoProfileTrust.parse(record.getString("metadata").toByteArray(Charsets.UTF_8))
-      val installation = trust.installation()
-      if (installation == null || !trust.metadata(scope, metadata, installation)) {
-        promise.reject("profile_trust_expired", "This trusted profile expired or belongs to another installation. Select it online again.")
-        return@transaction
-      }
-      val now = System.currentTimeMillis() / 1000.0
-      if (record.getDouble("lockedUntil") > now) {
-        promise.reject("profile_pin_locked", "Profile PIN attempts are temporarily locked. Try again later.")
-        return@transaction
-      }
-      if (pin == null || !trust.pin(pin, PorticoProfileTrust.flag((metadata as JSONObject).opt("pinRequired")))) {
-        promise.reject("profile_pin_required", "Enter this profile's four-digit PIN.")
-        return@transaction
-      }
-      val attempts = minOf(1000, record.getInt("attempts") + 1)
-      val delay = if (attempts >= 10) 900 else if (attempts >= 5) 300 else if (attempts >= 3) 30 else 2
-      record.put("attempts", attempts).put("lockedUntil", now + delay)
-      if (trust.write(key, PorticoProfileTrust.json(record)) != PorticoProfileTrust.Status.OK) {
-        promise.reject("secure_storage", "The profile unlock attempt could not be saved.")
-        return@transaction
-      }
-      val payload = trust.decrypt(record, scope, pin)
-      if (payload == null) {
-        val wrong = trust.status == PorticoProfileTrust.Status.AUTH_FAILED
-        promise.reject(
-            if (wrong) "profile_pin_required" else "secure_storage",
-            if (wrong) "That profile PIN is not correct. Try again after the delay." else "The protected profile proof could not be read.")
-        return@transaction
-      }
-      record.put("attempts", 0).put("lockedUntil", 0)
-      if (trust.write(key, PorticoProfileTrust.json(record)) != PorticoProfileTrust.Status.OK) {
-        promise.reject("secure_storage", "The profile unlock could not be saved.")
-        return@transaction
-      }
-      promise.resolve(payload)
+    when (val result = trust.unlockRecord(scope, pin)) {
+      is PorticoProfileTrust.Result.Ok -> promise.resolve(result.value)
+      is PorticoProfileTrust.Result.Error -> promise.reject(result.code, result.message)
     }
   }
 
   @ReactMethod
   fun removeProfileTrust(scope: String?, promise: Promise) = storage.execute {
-    store.transaction {
-      val key = trust.recordKey(scope)
-      if (key == null) {
-        promise.reject("profile_trust_invalid", "A complete profile scope is required.")
-        return@transaction
+    trust.withVaultLock {
+      store.transaction {
+        val key = trust.recordKey(scope)
+        if (key == null) {
+          promise.reject("profile_trust_invalid", "A complete profile scope is required.")
+          return@transaction
+        }
+        var removed = trust.write(key, null)
+        if (removed == PorticoProfileTrust.Status.OK) {
+          val index = trust.index()
+          removed = if (index != null) trust.write("index.v1", PorticoProfileTrust.json(index - key)) else trust.status
+        }
+        if (removed == PorticoProfileTrust.Status.OK) promise.resolve(true)
+        else promise.reject("secure_storage", "The trusted profile could not be removed.")
       }
-      var removed = trust.write(key, null)
-      if (removed == PorticoProfileTrust.Status.OK) {
-        val index = trust.index()
-        removed = if (index != null) trust.write("index.v1", PorticoProfileTrust.json(index - key)) else trust.status
-      }
-      if (removed == PorticoProfileTrust.Status.OK) promise.resolve(true)
-      else promise.reject("secure_storage", "The trusted profile could not be removed.")
     }
   }
 
