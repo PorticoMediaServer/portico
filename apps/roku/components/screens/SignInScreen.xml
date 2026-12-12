@@ -38,11 +38,20 @@
       <Poster id="localMark" uri="pkg:/images/wordmark.png" width="176" height="40"/>
       <Label id="localTitle" text="Use a local server"/>
       <Label id="localBody" text="Servers on this Wi‑Fi turn up by themselves. Anywhere else, type its address."/>
-      <Label id="nearbyLabel"/>
+      <Label id="nearbyLabel" text="On this network"/>
+      <Poster id="nearbyCard" uri="pkg:/images/round-14.9.png"/>
+      <Group id="nearbyEmpty">
+        <Poster id="nearbySpinner" uri="pkg:/images/i-spinner-64.png" width="28" height="28" scaleRotateCenter="[14,14]"/>
+        <Label id="nearbyStatus" width="800" height="88" vertAlign="center"/>
+      </Group>
+      <Animation id="nearbySpin" duration="1" repeat="true" easeFunction="linear">
+        <FloatFieldInterpolator key="[0, 1]" keyValue="[0, -6.2832]" fieldToInterp="nearbySpinner.rotation"/>
+      </Animation>
       <Group id="nearbyRows"/>
       <Label id="elsewhereLabel" text="Somewhere else"/>
       <ButtonRow id="localButtons"/>
       <Label id="localNote" width="1400" wrap="true" maxLines="2"/>
+      <KeyHints id="localPress" small="true"/>
     </Group>
     <Group id="code" visible="false">
       <Poster id="codeMark" uri="pkg:/images/wordmark.png" width="176" height="40"/>

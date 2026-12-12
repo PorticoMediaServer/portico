@@ -429,12 +429,17 @@ function programmeCell(p as object, channelId as string, s as integer, e as inte
         live.translation = [tx + 16, y + 50]
         setType(live, "help", c.danger)
         tx = tx + 16 + live.boundingRect().width + 10
-        track = m.rows.createChild("Rectangle")
-        track.color = c.accent
-        track.height = 4
-        track.width = width * (now - s) / (e - s)
-        if x + track.width > 1920 then track.width = 1920 - x
-        track.translation = [x, y + m.g.cell - 4]
+        nowX = m.g.gridX + (now - m.from) / 60 * m.g.perMinute
+        barX = x + 6
+        if nowX <= barX then barX = x
+        barW = liveProgressWidth(barX, x + width - barX, nowX)
+        if barW > 0
+            track = m.rows.createChild("Rectangle")
+            track.color = c.accent
+            track.height = 4
+            track.width = barW
+            track.translation = [barX, y + m.g.cell - 4]
+        end if
     end if
     if m.booked[bookingKey(channelId, s)] <> invalid
         ' booked to record: the red dot before its times
@@ -467,8 +472,10 @@ sub drawNow()
     pill.visible = showing
     text.visible = showing
     if not showing then return
+    visibleRows = m.guide.count() - m.first
+    if visibleRows > g.shown then visibleRows = g.shown
     line.translation = [x - 1, g.headerY + 34]
-    line.height = 1080 - g.headerY - 34
+    line.height = nowLineHeight(visibleRows, g)
     text.text = guideTime(now, false)
     w = text.boundingRect().width + 20
     pill.width = w
@@ -506,9 +513,11 @@ sub paint()
     c = colours()
     g = m.g
     ' keep the row in focus on the screen
+    oldFirst = m.first
     if m.r < m.first then m.first = m.r
     if m.r > m.first + g.shown - 1 then m.first = m.r - g.shown + 1
     m.rows.translation = [0, g.rowsY - m.first * g.pitch]
+    if m.first <> oldFirst then drawNow()
     for r = 0 to m.cells.count() - 1
         for i = 0 to m.cells[r].count() - 1
             m.cells[r][i].plate.blendColor = c.raised

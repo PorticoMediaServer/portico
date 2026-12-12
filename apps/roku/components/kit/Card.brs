@@ -41,14 +41,36 @@ sub init()
     setType(m.madeGlyph, "lockup", c.text)
     m.w = 0
     m.h = 0
+    m.fullH = 0
+    m.padX = -1
+    m.padY = -1
 end sub
 
+function cardPadX(item as dynamic) as integer
+    if item <> invalid and item.padX <> invalid then return item.padX
+    return 0
+end function
+
+function cardPadY(item as dynamic) as integer
+    if item <> invalid and item.padY <> invalid then return item.padY
+    return metrics().cardPad
+end function
+
 sub onLayout()
-    pad = metrics().cardPad
-    w = m.top.width
-    h = m.top.height - pad * 2
-    if w = 0 or h <= 0 or (w = m.w and h = m.h) then return
-    m.top.findNode("frame").translation = [0, pad]
+    if applyBox() then onContent()
+end sub
+
+function applyBox() as boolean
+    item = m.top.itemContent
+    padX = cardPadX(item)
+    padY = cardPadY(item)
+    w = m.top.width - padX * 2
+    h = m.top.height - padY * 2
+    if w <= 0 or h <= 0 then return false
+    if w = m.w and h = m.fullH and padX = m.padX and padY = m.padY then return false
+    m.padX = padX
+    m.padY = padY
+    m.top.findNode("frame").translation = [padX, padY]
     m.w = w
     m.h = h
     m.fullH = h
@@ -75,11 +97,12 @@ sub onLayout()
     m.track.width = w - 40
     m.track.translation = [20, h - 24]
     m.bar.translation = [20, h - 24]
-    onContent()
-end sub
+    return true
+end function
 
 sub onContent()
     item = m.top.itemContent
+    applyBox()
     if item = invalid or m.w = 0 then return
     isPerson = (item.kind = "person")
     m.person.visible = isPerson
@@ -143,6 +166,8 @@ sub onContent()
     m.clip.maskUri = "pkg:/images/mask-" + int(m.w).toStr() + "x" + int(m.h).toStr() + ".png"
     grow(1)
     overlay = item.overlay
+    ' Square cards fill the square cleanly (true 1:1 covers stay uncropped, and fallback posters avoid black pillars).
+    wholeFit = (item.whole = true and (overlay or m.w <> m.h))
     if item.art = ""
         ' no picture: the generated cover, with the title on it unless the card already words it
         m.art.loadDisplayMode = "noScale"
@@ -153,7 +178,7 @@ sub onContent()
             m.madeGlyph.text = ucase(left(item.title, 1))
         end if
     else
-        if item.whole then m.art.loadDisplayMode = "scaleToFit" else m.art.loadDisplayMode = "scaleToZoom"
+        if wholeFit then m.art.loadDisplayMode = "scaleToFit" else m.art.loadDisplayMode = "scaleToZoom"
         m.art.uri = item.art
     end if
     m.made.visible = (item.art = "" and not overlay and (not under or item.oneLine = true))
@@ -165,7 +190,7 @@ sub onContent()
             m.tiles.getChild(i).uri = item.tiles[i]
         end for
     end if
-    m.plate.visible = (item.art <> "" and (overlay or not item.whole))
+    m.plate.visible = (item.art <> "" and (overlay or not wholeFit))
     m.shade.visible = overlay
     m.title.visible = overlay
     m.sub.visible = overlay
@@ -201,8 +226,8 @@ sub onContent()
             m.title.wrap = false
             setType(m.title, "cardTitle", c.text)
             setType(m.sub, "cardSubtitle", c.textTertiary)
-            m.title.translation = [0, m.h + 14]
-            m.sub.translation = [0, m.h + 48]
+            m.title.translation = [0, m.h + 24]
+            m.sub.translation = [0, m.h + 56]
         else
             m.title.wrap = true
             m.title.maxLines = 2
@@ -216,14 +241,14 @@ sub onContent()
     m.track.translation = [20, m.h - 24]
     m.bar.translation = [20, m.h - 24]
     if under
-        m.track.translation = [0, m.h - 6]
-        m.bar.translation = [0, m.h - 6]
-        m.track.width = m.w
-        m.track.visible = false
+        m.track.translation = [12, m.h - 14]
+        m.bar.translation = [12, m.h - 14]
+        m.track.width = m.w - 24
+        m.track.visible = hasBar
     else
         m.track.width = wordsWidth
     end if
-    if hasBar and under then m.bar.width = m.w * item.progress
+    if hasBar and under then m.bar.width = (m.w - 24) * item.progress
     if hasBar and not under then m.bar.width = wordsWidth * item.progress
     corner = m.top.findNode("corner")
     cornerPlate = m.top.findNode("cornerPlate")
@@ -298,10 +323,14 @@ sub grow(s as float)
     h = m.h * s
     if item <> invalid and item.under = true
         ' words under a picture stay their size and place (grown, they would slide under the rail or
-        ' the next card); only the picture grows, and its progress line with it
+        ' the next card); only the picture grows, and its inset progress line with it
         m.over.scale = [1, 1]
-        m.bar.translation = [(m.w - w) / 2, (m.h + h) / 2 - 6]
-        if item.progress >= 0 then m.bar.width = w * item.progress
+        inset = 12 * s
+        barW = w - inset * 2
+        m.track.translation = [(m.w - w) / 2 + inset, (m.h + h) / 2 - 14 * s]
+        m.track.width = barW
+        m.bar.translation = m.track.translation
+        if item.progress >= 0 then m.bar.width = barW * item.progress
     end if
     shiftY = 0
     if m.shiftY <> invalid then shiftY = m.shiftY

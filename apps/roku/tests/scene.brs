@@ -122,6 +122,11 @@ sub main()
     end for
     check("onLibrariesAgain appends Live TV once as peer library without resetting current", ids2.join(",") = "search,home,saved,lib_movies,lib_tv,live" and m.rail.current = "lib_movies")
 
+    ' Poster-only titles set both rounded poster and blurred ambient backdrop wash
+    m.global.looks = {showBackdrops: true, reduceMotion: false}
+    setArt("poster|/v1/images/p1")
+    check("poster-only art drives both ambient backdrop wash and poster", m.backdrop.art = "ambient:/v1/images/p1" and m.backdrop.poster = "img:/v1/images/p1:240x360")
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 
@@ -188,11 +193,13 @@ function deviceProfile() as object
 end function
 
 function imageUrl(path as dynamic, w as integer, h as integer) as string
-    return ""
+    if path = invalid or path = "" then return ""
+    return "img:" + path + ":" + w.toStr() + "x" + h.toStr()
 end function
 
 function ambientUrl(path as dynamic) as string
-    return ""
+    if path = invalid or path = "" then return ""
+    return "ambient:" + path
 end function
 
 sub logApp(level as string, area as string, message as string)

@@ -45,6 +45,38 @@ sub main()
     onViewSaved({data: {ok: true, status: 200}, ctx: retrySave.ctx, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m : end function})
     check("successful Save view clears key and marks view saved", m.saveFailed = false and m.saveViewKey = invalid and m.savedAs <> "")
 
+    ' 4. List mode ("See all" from Home/Search) with m.top.library = invalid never crashes on drawTools or askEmpty
+    fresh()
+    m.top.item = {kind: "list", title: "Recently Added", path: "/v1/home/rows/recent?", view: ""}
+    onItem()
+    check("list mode with invalid library does not add Save view", m.toolSpecs.count() = 0)
+    check("list mode loads its list path cleanly", countPaths("/v1/home/rows/recent") >= 1)
+    askEmpty()
+    check("askEmpty is a no-op without a library", countPaths("library=") = 0)
+
+    ' 5. Toolbar places Save view after quick filters without overlap and slides focused button into view
+    fresh()
+    m.top.library = {id: "lib3", name: "Films"}
+    m.detail = {views: [{kind: "movie"}], sorts: [{id: "title", order: "asc"}], filters: []}
+    m.sort = {id: "title", order: "asc"}
+    m.leading = 3
+    m.toolSpecs = [
+        {id: "sort", text: "Title A–Z"}, {id: "filters", text: "Filters"}, {id: "jump", text: "Jump to"},
+        {id: "watched", text: "Unplayed"}, {id: "inProgress", text: "In progress"}, {id: "favorite", text: "Favorites"}, {id: "inList", text: "My List"}
+    ]
+    ' Make buttons wide enough (240px each) to exceed rightEdge - gutter (1720px)
+    m.tools.btnWidth = 240
+    drawTools()
+    saveBtn = m.toolNodes[m.toolNodes.count() - 1]
+    prevBtn = m.toolNodes[m.toolNodes.count() - 2]
+    check("Save view never overlaps the preceding quick filter button", saveBtn.translation[0] >= prevBtn.translation[0] + prevBtn.buttonWidth)
+    m.region = "tools"
+    m.tool = m.toolNodes.count() - 1
+    paint()
+    rightEdgePos = m.tools.translation[0] + saveBtn.translation[0] + saveBtn.buttonWidth
+    check("slideTools keeps focused Save view inside rightEdge", rightEdgePos <= frames().rightEdge)
+    m.tools.btnWidth = invalid
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 
@@ -52,6 +84,7 @@ sub fresh()
     m.sent = []
     m.nodes = {}
     m.uuidN = 0
+    m.mockButtonWidth = invalid
     m.global = {hasField: function(k as string) as boolean : return false : end function}
     m.top = {
         library: invalid,
@@ -72,6 +105,12 @@ sub fresh()
         end function
     }
     init()
+    m.tools.createChild = function(kind as string) as object
+        child = mkNode(kind)
+        if m.btnWidth <> invalid then child.buttonWidth = m.btnWidth
+        m.children.push(child)
+        return child
+    end function
 end sub
 
 function mkNode(id as string) as object
@@ -89,6 +128,7 @@ function mkNode(id as string) as object
         removeChild: function(c as object) as boolean : m.children = [] : return true : end function,
         createChild: function(kind as string) as object
             child = mkNode(kind)
+            if m.btnWidth <> invalid then child.buttonWidth = m.btnWidth
             m.children.push(child)
             return child
         end function

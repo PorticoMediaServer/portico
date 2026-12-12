@@ -18,10 +18,17 @@ end sub
 
 sub onQuiet()
     if m.top.quiet then m.top.findNode("pictures").opacity = 0.28 else m.top.findNode("pictures").opacity = 1
+    syncPoster()
 end sub
 
 sub onPoster()
     m.top.findNode("poster").uri = m.top.poster
+    syncPoster()
+end sub
+
+sub syncPoster()
+    mask = m.top.findNode("posterMask")
+    if mask <> invalid then mask.visible = (m.top.poster <> "" and not m.top.quiet)
 end sub
 
 ' A title with no picture: its tint's landscape picture (images/tint-N.jpg), drawn for the art
