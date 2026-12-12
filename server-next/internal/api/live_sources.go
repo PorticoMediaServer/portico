@@ -173,6 +173,12 @@ func checkSource(save *db.LiveSourceSave, cfg *live.LiveSourceConfig, req LiveSo
 	if cfg.Numbering != "" && cfg.Numbering != "source" && cfg.Numbering != "sequential" {
 		return ErrField("config.numbering", "Number channels as the source sends them, or in order.")
 	}
+	if cfg.UserAgent != "" && !live.ValidStreamHeaderValue(cfg.UserAgent) {
+		return ErrField("config.userAgent", "Give a User-Agent of at most 512 characters with no control characters.")
+	}
+	if cfg.Referer != "" && !live.ValidStreamHeaderValue(cfg.Referer) {
+		return ErrField("config.referer", "Give a Referer of at most 512 characters with no control characters.")
+	}
 	cfg.Uploaded = cfg.Uploaded || req.Playlist != ""
 	cfg.GuideUploaded = cfg.GuideUploaded || req.Guide != ""
 	switch save.Kind {

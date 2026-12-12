@@ -29,7 +29,7 @@ type liveTVArea struct {
 	viewings *live.Viewings
 	// liveHLS makes HLS of a channel for a device that cannot play its MPEG-TS as it is (the
 	// media engine); nil plays every channel as the source sends it.
-	liveHLS LiveHLS
+	liveHLS atomic.Pointer[liveHLSHolder]
 	// recorder records Live TV; dvrOptions are the owner's current settings. See dvr.go.
 	recorder *dvr.Service
 	dvrNow   atomic.Pointer[dvr.Options]
@@ -57,8 +57,8 @@ func (s *Server) startLiveTV(ctx context.Context) error {
 	s.db.WatchSessions(s.viewings.SignInsChanged)
 	// However a viewing ends, the HLS made for its device stops with it.
 	s.viewings.Ended = func(id string) {
-		if s.liveHLS != nil {
-			s.liveHLS.StopLive(id)
+		if hls := s.liveHLSEngine(); hls != nil {
+			hls.StopLive(id)
 		}
 	}
 	s.goBackground(func() { s.tuners.Run(ctx) })

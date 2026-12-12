@@ -53,8 +53,8 @@ func TestKeysCannotChangeWhoMaySignIn(t *testing.T) {
 // that makes too many requests is made to wait.
 func TestKeysRefusedWherePersonCannotSignIn(t *testing.T) {
 	s := newTestServer(t)
-	now := time.Now()
-	s.setClock(func() time.Time { return now })
+	clock := newRigClock(time.Now())
+	s.setClock(clock.Now)
 	owner := onMainProfile(t, s)
 	addMember(t, s, owner.AccessToken, "max", "member")
 	var key KeyCreated
@@ -99,7 +99,7 @@ func TestKeysRefusedWherePersonCannotSignIn(t *testing.T) {
 	if slowed == 0 {
 		t.Errorf("%d requests in a minute were all answered", keyRate+2)
 	}
-	now = now.Add(time.Minute)
+	clock.Add(time.Minute)
 	if got := from(t, s, "203.0.113.7", "", "GET", "/v1/me", key.Secret, nil, nil); got != 200 {
 		t.Errorf("a minute later the token answered %d, want 200", got)
 	}

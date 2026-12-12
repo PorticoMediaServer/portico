@@ -241,6 +241,10 @@ func (s *Server) acceptInvitation(r *http.Request, req InvitationAccept) (SignIn
 	} else if kind == "portico" {
 		return SignInResponse{}, ErrConflict("portico_accounts_only", "This server uses Portico Accounts. Join it by signing in with your Portico Account.")
 	}
+	// Invitations only create non-owner accounts, which cannot sign in away under owner-only remote policy.
+	if s.ownerOnlyAway(r) {
+		return SignInResponse{}, errOwnerOnlyAway()
+	}
 	session, refresh, err := s.newSession(r, req.Device, now)
 	if err != nil {
 		return SignInResponse{}, err

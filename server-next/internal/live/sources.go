@@ -94,6 +94,7 @@ type Service struct {
 	now      func() time.Time
 	dir           string // where uploaded playlists and guides are kept
 	client        *http.Client
+	streamClient  *http.Client
 	guard         dialguard.Guard
 	allowLoopback atomic.Bool
 	box           *secrets.Box
@@ -115,12 +116,22 @@ func New(d *db.DB, log *slog.Logger, now func() time.Time, dataDir string) (*Ser
 	s := &Service{pictures: artwork.New(dataDir), db: d, log: log, now: now, dir: filepath.Join(dataDir, "live"), box: box,
 		wake: make(chan struct{}, 1), tried: map[int64]time.Time{}, running: map[int64]chan struct{}{}}
 	s.client = newClient(10*time.Minute, s.control)
+	s.streamClient = streamClientWith(s.control)
 	return s, nil
 }
 
 // ListensOn records the port Portico itself serves on so Live TV source fetches cannot call
-// Portico's own API.
-func (s *Service) ListensOn(port int) { s.guard.ListensOn(port) }
+// Portico's own API. Idle keep-alive connections are closed so existing pooled sockets cannot
+// bypass the updated dial-time guard.
+func (s *Service) ListensOn(port int) {
+	s.guard.ListensOn(port)
+	if s.client != nil {
+		s.client.CloseIdleConnections()
+	}
+	if s.streamClient != nil {
+		s.streamClient.CloseIdleConnections()
+	}
+}
 
 // AllowLoopbackForTest permits loopback destinations for local httptest-based tests while
 // still blocking link-local, unspecified, multicast, and self-port addresses.
@@ -129,6 +140,9 @@ func (s *Service) AllowLoopbackForTest() { s.allowLoopback.Store(true) }
 func (s *Service) control(network, address string, c syscall.RawConn) error {
 	if s.allowLoopback.Load() {
 		if ap, err := netip.ParseAddrPort(address); err == nil && ap.Addr().Unmap().IsLoopback() {
+			if port := s.guard.OwnPort(); port != 0 && int(ap.Port()) == port {
+				return &dialguard.RefusedError{What: "Portico's own address"}
+			}
 			return nil
 		}
 	}
@@ -139,7 +153,7 @@ func (s *Service) control(network, address string, c syscall.RawConn) error {
 func (s *Service) Client() *http.Client { return s.client }
 
 // StreamClient returns a stream HTTP client protected by this service's dial guard.
-func (s *Service) StreamClient() *http.Client { return streamClientWith(s.control) }
+func (s *Service) StreamClient() *http.Client { return s.streamClient }
 
 // SetClient replaces the HTTP client, for tests that answer from fake servers.
 func (s *Service) SetClient(c *http.Client) { s.client = c }
@@ -192,11 +206,33 @@ type StreamHeaders struct {
 	Referer   string
 }
 
+// ValidStreamHeaderValue reports whether v is safe to place in an outbound HTTP header value
+// (no CR/LF or ASCII control characters, at most 512 bytes).
+func ValidStreamHeaderValue(v string) bool {
+	if len(v) > 512 {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		if v[i] < 0x20 || v[i] == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func cleanStreamHeader(v string) string {
+	v = strings.TrimSpace(v)
+	if !ValidStreamHeaderValue(v) {
+		return ""
+	}
+	return v
+}
+
 // EncodeLocatorHeaders attaches optional per-channel HTTP headers (from #EXTVLCOPT or
 // Kodi-style pipe options) to a stream locator without altering plain URLs.
 func EncodeLocatorHeaders(rawURL string, h StreamHeaders) string {
-	h.UserAgent = strings.TrimSpace(h.UserAgent)
-	h.Referer = strings.TrimSpace(h.Referer)
+	h.UserAgent = cleanStreamHeader(h.UserAgent)
+	h.Referer = cleanStreamHeader(h.Referer)
 	if h.UserAgent == "" && h.Referer == "" {
 		return rawURL
 	}
@@ -224,9 +260,9 @@ func DecodeLocatorHeaders(locator string) (string, StreamHeaders) {
 			}
 			switch strings.ToLower(strings.TrimSpace(k)) {
 			case "user-agent":
-				h.UserAgent = strings.TrimSpace(vs[0])
+				h.UserAgent = cleanStreamHeader(vs[0])
 			case "referer", "referrer":
-				h.Referer = strings.TrimSpace(vs[0])
+				h.Referer = cleanStreamHeader(vs[0])
 			}
 		}
 	}
@@ -250,10 +286,10 @@ func StreamAddressWithHeaders(kind string, cfg LiveSourceConfig, signIn LiveSign
 		Referer:   chHeaders.Referer,
 	}
 	if h.UserAgent == "" {
-		h.UserAgent = strings.TrimSpace(cfg.UserAgent)
+		h.UserAgent = cleanStreamHeader(cfg.UserAgent)
 	}
 	if h.Referer == "" {
-		h.Referer = strings.TrimSpace(cfg.Referer)
+		h.Referer = cleanStreamHeader(cfg.Referer)
 	}
 	id, ok := strings.CutPrefix(base, "xtream:")
 	if kind != "xtream" || !ok {
@@ -263,7 +299,7 @@ func StreamAddressWithHeaders(kind string, cfg LiveSourceConfig, signIn LiveSign
 	if err != nil || signIn.Username == "" {
 		return "", StreamHeaders{}, ErrSignIn
 	}
-	u.Path = strings.TrimSuffix(u.Path, "/") + "/live/" + url.PathEscape(signIn.Username) + "/" + url.PathEscape(signIn.Password) + "/" + id + ".ts"
+	u.Path = strings.TrimSuffix(u.Path, "/") + "/live/" + url.PathEscape(signIn.Username) + "/" + url.PathEscape(signIn.Password) + "/" + url.PathEscape(id) + ".ts"
 	return u.String(), h, nil
 }
 

@@ -125,6 +125,13 @@ func (s *Server) redeemCast(r *http.Request, req CastRedeem) (SignInResponse, er
 	if err != nil {
 		return SignInResponse{}, err
 	}
+	if s.ownerOnlyAway(r) {
+		if code, err := s.db.PeekCode(ctx, "cast", castCodeHash(req.Code), now); err == nil {
+			if err := s.refuseNonOwnerAway(r, code.UserID); err != nil {
+				return SignInResponse{}, err
+			}
+		}
+	}
 	st, err := s.db.RedeemCast(ctx, castCodeHash(req.Code), session, now)
 	if errors.Is(err, db.ErrBadCredentials) {
 		return SignInResponse{}, s.wrongCode(r, limits)

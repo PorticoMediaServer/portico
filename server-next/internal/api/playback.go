@@ -589,11 +589,17 @@ type SeenStream struct {
 func (s *Server) streamsSeenBy(ctx context.Context, viewer db.Viewer, everyone bool) ([]SeenStream, error) {
 	if everyone {
 		all := s.playback.All()
+		ids := make([]int64, len(all))
+		for n, v := range all {
+			ids[n] = v.Item.ID
+		}
+		titles, err := s.db.AccountTitles(ctx, viewer.UserID, ids)
 		out := make([]SeenStream, len(all))
 		for n, v := range all {
-			out[n] = SeenStream{v, true, v.Item.Title}
+			title, ok := titles[v.Item.ID]
+			out[n] = SeenStream{v, ok, title}
 		}
-		return out, nil
+		return out, err
 	}
 	sessions := s.playback.AccountSessions(viewer.UserID)
 	ids := make([]int64, len(sessions))

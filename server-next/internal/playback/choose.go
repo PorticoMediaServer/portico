@@ -442,7 +442,7 @@ func (s *Service) resolve(ctx context.Context, c Caller, device db.SessionDevice
 		held bool
 	}
 	plan := func(version db.PlaybackVersion) attempt {
-		a := attempt{version: version, menu: s.planner.Qualities(version, item.Kind, out.network)}
+		a := attempt{version: version, menu: s.Engine().Qualities(version, item.Kind, out.network)}
 		if current != nil {
 			// A session keeps its choices; a track the new version does not have is left open.
 			a.choice = *current
@@ -514,7 +514,7 @@ func (s *Service) resolve(ctx context.Context, c Caller, device db.SessionDevice
 			Choice: a.choice, Network: out.network,
 			Failures: failures, Preferences: prefs}
 		request.AppLanguage = c.Language
-		a.plan, a.err = s.planner.Plan(request)
+		a.plan, a.err = s.Engine().Plan(request)
 		if a.err == nil && current == nil && ask.Subtitle == nil && a.choice.SubtitleTrackID == "" && !a.choice.SubtitlesOff {
 			audioID := a.choice.AudioTrackID
 			if audioID == "" {
@@ -523,7 +523,7 @@ func (s *Service) resolve(ctx context.Context, c Caller, device db.SessionDevice
 			if subID := autoSubtitleTrack(version, prefs, c.Language, audioID); subID != "" {
 				a.choice.SubtitleTrackID = subID
 				request.Choice.SubtitleTrackID = subID
-				a.plan, a.err = s.planner.Plan(request)
+				a.plan, a.err = s.Engine().Plan(request)
 			}
 		}
 		if out.network != NetworkLocal {
@@ -535,7 +535,7 @@ func (s *Service) resolve(ctx context.Context, c Caller, device db.SessionDevice
 			// Was the request's track a pick, or just what the server would have played anyway?
 			request.Choice = remembered
 			request.Choice.Quality = a.choice.Quality
-			if auto, err := s.planner.Plan(request); err == nil {
+			if auto, err := s.Engine().Plan(request); err == nil {
 				a.autoAudio = auto.AudioTrackID
 				if auto.Subtitle != nil {
 					a.autoSubtitle = auto.Subtitle.TrackID
@@ -624,7 +624,7 @@ func (s *Service) remember(ctx context.Context, v db.Viewer, r resolved, audio, 
 		subtitlePick = &pick
 	}
 	if err := s.db.RememberTracks(ctx, v, r.item.ID, audioPick, subtitlePick, s.now()); err != nil {
-		s.log.Error("remembering a track choice failed", "error", err)
+		s.logger().Error("remembering a track choice failed", "error", err)
 	}
 }
 

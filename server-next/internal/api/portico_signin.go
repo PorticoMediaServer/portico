@@ -215,6 +215,22 @@ func (s *Server) porticoExchange(r *http.Request, req PorticoExchange) (SignInRe
 	if err != nil {
 		return SignInResponse{}, err
 	}
+	if s.ownerOnlyAway(r) {
+		members, err := s.db.PorticoMembers(ctx)
+		if err != nil {
+			return SignInResponse{}, err
+		}
+		isOwner := false
+		for _, m := range members {
+			if m.Role == "owner" && m.AccountID == account.ID {
+				isOwner = true
+				break
+			}
+		}
+		if !isOwner {
+			return SignInResponse{}, errOwnerOnlyAway()
+		}
+	}
 	// An invitation's code can be guessed at, so wrong ones count against where they came
 	// from, as they do on the invitation routes.
 	limits := s.sourceLimit(r)

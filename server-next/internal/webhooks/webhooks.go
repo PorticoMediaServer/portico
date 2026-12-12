@@ -137,7 +137,12 @@ func New(d *db.DB, box *secrets.Box, log *slog.Logger, now func() time.Time, ser
 }
 
 // ListensOn tells the sender which port Portico itself serves on, so no webhook can call it.
-func (s *Service) ListensOn(port int) { s.guard.ListensOn(port) }
+func (s *Service) ListensOn(port int) {
+	s.guard.ListensOn(port)
+	if s.client != nil {
+		s.client.CloseIdleConnections()
+	}
+}
 
 // NewSecret makes a webhook secret and seals it to the webhook.
 func (s *Service) NewSecret(webhookID string) (plain string, sealed []byte) {

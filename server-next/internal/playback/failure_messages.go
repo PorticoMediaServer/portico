@@ -32,14 +32,14 @@ func (s *Service) logRememberedFailure(before Session, next string, until time.T
 	} else {
 		message += fmt.Sprintf("This way is avoided until %s.", until.Format("Jan 2, 2006 at 15:04 MST"))
 	}
-	s.log.Info(message, "log_kind", "playback")
+	s.logger().Info(message, "log_kind", "playback")
 }
 
 func (s *Service) retryRememberedFailure(ctx context.Context, device db.SessionDevice, r resolved) {
 	retried, err := s.db.RetryRouteFailure(ctx, device.ID, r.version.FileID, r.plan.Player, r.plan.Route, s.now())
 	if err != nil {
-		s.log.Error("Could not record a playback retry.", "log_kind", "playback")
+		s.logger().Error("Could not record a playback retry.", "log_kind", "playback")
 	} else if retried {
-		s.log.Info(fmt.Sprintf("Trying %s again for %q on %s.", routeName(r.plan.Route), messageName(r.item.Title), messageName(device.Name)), "log_kind", "playback")
+		s.logger().Info(fmt.Sprintf("Trying %s again for %q on %s.", routeName(r.plan.Route), messageName(r.item.Title), messageName(device.Name)), "log_kind", "playback")
 	}
 }

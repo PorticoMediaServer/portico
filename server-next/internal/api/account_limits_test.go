@@ -132,10 +132,10 @@ func TestAnAccountHeldToHomeAndToViewingHours(t *testing.T) {
 	}
 
 	// Viewing hours: tomorrow only, all day. Today everything is refused; tomorrow it works.
-	now := time.Now().UTC()
-	s.setClock(func() time.Time { return now })
+	clock := newRigClock(time.Now().UTC())
+	s.setClock(clock.Now)
 	limits = noLimits()
-	limits.ViewingHours = &auth.ViewingHours{Timezone: "UTC", Windows: []auth.ViewingWindow{{Days: []int{int(now.Weekday()+1) % 7}, StartMinute: 0, EndMinute: 1440}}}
+	limits.ViewingHours = &auth.ViewingHours{Timezone: "UTC", Windows: []auth.ViewingWindow{{Days: []int{int(clock.Now().Weekday()+1) % 7}, StartMinute: 0, EndMinute: 1440}}}
 	if got := hold(t, s, owner, max.ID, limits); got.Limits.ViewingHours == nil || got.Limits.HomeOnly {
 		t.Fatalf("the member reads back as %+v", got.Limits)
 	}
@@ -151,7 +151,7 @@ func TestAnAccountHeldToHomeAndToViewingHours(t *testing.T) {
 	if w := signInFrom(away, "eve", 4); w.Code != 200 {
 		t.Errorf("an account with no hours signing in answered %d", w.Code)
 	}
-	now = now.Add(24 * time.Hour)
+	clock.Add(24 * time.Hour)
 	if w, _ := renewFrom(away, renewed.RefreshToken, "r2"); w.Code != 200 {
 		t.Errorf("the same renewal inside viewing hours answered %d %s", w.Code, w.Body)
 	}

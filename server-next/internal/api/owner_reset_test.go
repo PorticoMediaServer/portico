@@ -164,8 +164,8 @@ func TestOwnerResetSessionPreservesTheServer(t *testing.T) {
 // the shared database path and constant-time digest comparison, not wall-clock assertions.
 func TestOwnerResetSessionDoesNotRevealPendingCodes(t *testing.T) {
 	s, _, _ := porticoServer(t)
-	now := time.Now().Truncate(time.Millisecond)
-	s.setClock(func() time.Time { return now })
+	clock := newRigClock(time.Now().Truncate(time.Millisecond))
+	s.setClock(clock.Now)
 	refuse := func(code string) errorBody {
 		t.Helper()
 		var out errorBody
@@ -179,7 +179,7 @@ func TestOwnerResetSessionDoesNotRevealPendingCodes(t *testing.T) {
 	absent := refuse("wrong")
 	code := askOwnerReset(t, s)
 	wrong := refuse("wrong")
-	now = now.Add(ownerResetLife)
+	clock.Add(ownerResetLife)
 	expired := refuse(code)
 	code = askOwnerReset(t, s)
 	if got := status(t, s, "POST", "/v1/auth/owner-reset/session", "", OwnerResetSessionRequest{Code: code, Device: device(9)}); got != 200 {
@@ -195,8 +195,8 @@ func TestOwnerResetSessionDoesNotRevealPendingCodes(t *testing.T) {
 
 func TestOwnerResetFiveGuessesAcrossNetworksAndRoutes(t *testing.T) {
 	s, _, _ := porticoServer(t)
-	now := time.Now().Truncate(time.Millisecond)
-	s.setClock(func() time.Time { return now })
+	clock := newRigClock(time.Now().Truncate(time.Millisecond))
+	s.setClock(clock.Now)
 	code := askOwnerReset(t, s)
 	for n := range 5 {
 		peer := fmt.Sprintf("198.51.100.%d", n+1)
@@ -216,7 +216,7 @@ func TestOwnerResetFiveGuessesAcrossNetworksAndRoutes(t *testing.T) {
 	if askOwnerReset(t, s) != code {
 		t.Fatal("cancelled code replaced before cooldown")
 	}
-	now = now.Add(time.Minute)
+	clock.Add(time.Minute)
 	fresh := askOwnerReset(t, s)
 	if fresh == code {
 		t.Fatal("cancelled proof not replaced after cooldown")
