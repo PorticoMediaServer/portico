@@ -16,12 +16,15 @@ export type MiniGuideRow<TChannel extends MiniGuideChannel, TProgramme extends M
 
 /** The programme on at `nowMs` and the one after it (programmes need only be time-ordered). */
 export function nowNextProgrammes<TProgramme extends MiniGuideProgramme>(programmes: readonly TProgramme[] | null | undefined, nowMs: number): {now: TProgramme | null; next: TProgramme | null} {
-  if (!Array.isArray(programmes)) return {now: null, next: null};
+  if (!Array.isArray(programmes) || !Number.isFinite(nowMs)) return {now: null, next: null};
   let now: TProgramme | null = null, next: TProgramme | null = null;
   for (const p of programmes) {
-    if (!p || !Number.isFinite(p.startMs) || !Number.isFinite(p.endMs)) continue;
-    if (p.startMs <= nowMs && nowMs < p.endMs) now = p;
-    else if (p.startMs >= nowMs && !next) next = p;
+    if (!p || !Number.isFinite(p.startMs) || !Number.isFinite(p.endMs) || !(p.endMs > p.startMs)) continue;
+    if (p.startMs <= nowMs && nowMs < p.endMs) {
+      if (!now || p.startMs < now.startMs) now = p;
+    } else if (p.startMs >= nowMs && (!next || p.startMs < next.startMs)) {
+      next = p;
+    }
   }
   return {now, next};
 }

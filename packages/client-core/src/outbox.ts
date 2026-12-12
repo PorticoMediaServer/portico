@@ -49,7 +49,7 @@ export class OutboxWaiting extends Error {
 }
 
 const storeFailed = (cause: unknown) => Object.assign(new Error('This device could not keep the change.', {cause}), {code: 'outbox_store_failed'});
-type Caller = {promise: Promise<OutboxAnswer>; resolve: (answer: OutboxAnswer) => void; reject: (error: unknown) => void};
+type Caller = {promise: Promise<OutboxAnswer>; resolve: (answer: OutboxAnswer) => void; reject: (error: unknown) => void; cleanup?: () => void};
 export const sameOutboxScope = (a: OutboxScope, b: OutboxScope) =>
   a.serverId === b.serverId && a.authority === b.authority && a.accountId === b.accountId && a.profileId === b.profileId;
 /** An answer settles an entry when it is a 2xx, or a 4xx that is about the write itself. Anything else (5xx, a redirect,
@@ -68,6 +68,11 @@ function supersedes(older: OutboxEntry, newer: OutboxEntry): boolean {
   const kind = outboxKind(older.path, older.method);
   if (older.method === 'PUT' && kind === 'personal') {
     if (!plainObject(older.body) || !plainObject(newer.body)) return older.body === newer.body;
+    const effectiveAt = (entry: OutboxEntry) => {
+      const ago = plainObject(entry.body) && typeof entry.body.madeAgoMs === 'number' && Number.isFinite(entry.body.madeAgoMs) && entry.body.madeAgoMs > 0 ? entry.body.madeAgoMs : 0;
+      return entry.createdAt - ago;
+    };
+    if (effectiveAt(newer) < effectiveAt(older)) return false;
     const oldKeys = Object.keys(older.body).filter(k => k !== 'madeAgoMs');
     return oldKeys.length > 0 && oldKeys.every(k => Object.prototype.hasOwnProperty.call(newer.body, k));
   }
@@ -129,27 +134,45 @@ export class Outbox {
     const entry: OutboxEntry = {...write, scope, createdAt: this.wallNow(), attempts: 0};
     let resolve!: Caller['resolve'], reject!: Caller['reject'];
     const promise = new Promise<OutboxAnswer>((yes, no) => { resolve = yes; reject = no; });
-    const caller = {promise, resolve, reject};
+    const caller: Caller = {promise, resolve, reject};
     this.callers.set(entry.id, caller);
-    signal?.addEventListener('abort', () => {
-      if (this.callers.get(entry.id) === caller) this.callers.delete(entry.id);
-      reject(signal.reason ?? Object.assign(new Error('Aborted'), {name: 'AbortError'}));
-    }, {once: true});
+    if (signal) {
+      const onAbort = () => {
+        if (this.callers.get(entry.id) === caller) this.callers.delete(entry.id);
+        reject(signal.reason ?? Object.assign(new Error('Aborted'), {name: 'AbortError'}));
+      };
+      caller.cleanup = () => signal.removeEventListener('abort', onAbort);
+      signal.addEventListener('abort', onAbort, {once: true});
+    }
     this.options.store.put(entry).then(async () => {
       // Coalesce superseded queued state writes for the same item/field so repeated offline
       // toggles never bloat the single-blob store. The new entry is persisted first so a crash
-      // never loses the latest state.
+      // never loses the latest state. Remove each obsolete entry from memory before awaiting
+      // store.delete so pump() cannot start sending it concurrently and resurrect it on failure.
       const obsolete = this.entries.filter(existing =>
         existing.id !== this.inFlightId && !this.callers.has(existing.id) && supersedes(existing, entry));
       for (const old of obsolete) {
-        try { await this.options.store.delete(old.id); } catch { continue; }
+        if (old.id === this.inFlightId || this.callers.has(old.id)) continue;
+        if (!this.entries.some(each => each.id === old.id)) continue;
         this.entries = this.entries.filter(each => each.id !== old.id);
         this.failed.delete(old.id);
+        try { await this.options.store.delete(old.id); }
+        catch {
+          if (!this.entries.some(each => each.id === old.id)) {
+            this.entries.push(old);
+            this.entries.sort((a, b) => a.createdAt - b.createdAt);
+          }
+        }
       }
       this.entries.push(entry);
       this.changed();
       if (this.stopped) this.tellWaiting(); else this.wake();
-    }, error => { this.callers.delete(entry.id); reject(storeFailed(error)); });
+    }, error => {
+      const waiting = this.callers.get(entry.id);
+      if (waiting === caller) this.callers.delete(entry.id);
+      caller.cleanup?.();
+      reject(storeFailed(error));
+    });
     return promise;
   }
 
@@ -180,7 +203,7 @@ export class Outbox {
   private changed() { for (const listener of [...this.listeners]) { try { listener(); } catch { /* a screen never stops the queue */ } } }
   /** Whoever still waits for an answer hears that the edit is kept and will be sent later. */
   private tellWaiting() {
-    for (const entry of this.entries) { const caller = this.callers.get(entry.id); this.callers.delete(entry.id); caller?.reject(new OutboxWaiting()); }
+    for (const entry of this.entries) { const caller = this.callers.get(entry.id); this.callers.delete(entry.id); caller?.cleanup?.(); caller?.reject(new OutboxWaiting()); }
   }
   private retryIn(ms: number) { this.retryAt = this.clock.now() + ms; }
 
@@ -220,6 +243,7 @@ export class Outbox {
         // the server asked for, an ended sign-in) would meet every entry, so they all wait.
         if (answer && answer.status >= 500 && !answer.retryAfterMs) this.failed.set(entry.id, this.clock.now() + delay);
         else this.retryIn(delay);
+        if (!this.entries.includes(entry)) continue;
         this.entries = this.entries.map(each => each === entry ? again : each);
         await this.options.store.put(again);
       }
@@ -244,6 +268,7 @@ export class Outbox {
     this.failed.delete(entry.id);
     const caller = this.callers.get(entry.id);
     this.callers.delete(entry.id);
+    caller?.cleanup?.();
     if (caller && answer) caller.resolve(answer);
     else if (!answer || answer.status >= 400) { try { this.options.onDropped(entry, answer ? 'refused' : 'expired', answer); } catch { /* the shell's notice never stops the queue */ } }
     this.changed();

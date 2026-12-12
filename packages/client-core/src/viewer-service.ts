@@ -44,8 +44,10 @@ export class ViewerService {
   rotate(session: LocalSession): boolean {
     const current = this.snapshot.session;
     if (!current || current.sessionFamilyId !== session.sessionFamilyId || (['accountId','profileId','serverId','authority'] as const).some(k => current.viewer[k] !== session.viewer[k])) return false;
-    if (BigInt(session.tokenGeneration) < BigInt(current.tokenGeneration)) return false;
     const {refreshToken: _refresh, ...checked} = parseLocalSession(session);
+    const nextGen = BigInt(checked.tokenGeneration), currentGen = BigInt(current.tokenGeneration);
+    if (nextGen < currentGen) return false;
+    if (nextGen === currentGen && checked.accessToken !== current.accessToken) return false;
     this.publish({ ...this.snapshot, session: checked });
     return true;
   }

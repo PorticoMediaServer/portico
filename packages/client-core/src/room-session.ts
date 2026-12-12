@@ -126,10 +126,14 @@ export class RoomSessionService {
     } finally {signal.removeEventListener('abort', cancel); link.dispose(); if (this.entering === turn) {const valid = current(); this.entering = undefined; this.publish({busy: false, ...(!valid && !this.room ? {phase: 'idle' as const} : {})});}}
   }
   private sample(group: Room, sent: number) {
-    const received = this.now();
-    this.clockSamples = this.clockSamples.filter(x => received - x.at < 120000).slice(-7);
-    this.clockSamples.push({at: received, offset: Date.parse(group.clock.at) - (sent + received) / 2, rtt: received - sent});
-    const best = this.clockSamples.reduce((a, b) => a.rtt <= b.rtt ? a : b);
+    const received = this.now(), serverAt = Date.parse(group.clock.at);
+    if (!Number.isFinite(received) || !Number.isFinite(serverAt)) return {};
+    this.clockSamples = this.clockSamples.filter(x => x.at <= received && received - x.at < 120000).slice(-7);
+    if (Number.isFinite(sent) && received >= sent) {
+      this.clockSamples.push({at: received, offset: serverAt - (sent + received) / 2, rtt: received - sent});
+    }
+    if (!this.clockSamples.length) return {clockOffsetMs: serverAt - received};
+    const best = this.clockSamples.reduce((a, b) => a.rtt < b.rtt ? a : b);
     return {clockOffsetMs: best.offset};
   }
   private adopt(group: Room, room: ActiveRoom, sent: number) {
@@ -176,7 +180,11 @@ export class RoomSessionService {
     const changed = !!key && key !== room.reportKey;
     if (room.report || this.now() < room.retryAt || !here && !changed && this.now() - this.reportAt < group.reportEveryMs) return;
     const body = this.reportValue; this.reportAt = this.now(); room.reportKey = key;
-    room.report = this.readRoom(room, 'PUT', '/me', body).then(() => {}, error => {this.failed(error, room);}).finally(() => {room.report = undefined;});
+    room.report = this.readRoom(room, 'PUT', '/me', body).then(() => {}, error => {
+      if (room.reportKey === key) room.reportKey = undefined;
+      this.reportAt = 0;
+      this.failed(error, room);
+    }).finally(() => {room.report = undefined;});
     await room.report;
   }
   private async act(method: string, suffix: string, body: unknown, fallback: MessageId): Promise<Room | undefined> {
@@ -237,7 +245,9 @@ export class RoomSessionService {
   private close(phase: RoomPhase) {
     const entering = this.entering; this.entering = undefined; entering?.abort(); const room = this.room; this.room = undefined;
     if (room) {room.life.abort(); clearTimeout(room.timer);}
-    this.publish({phase, busy: false, joinFailure: undefined, ...(['idle', 'joining', 'left'].includes(phase) ? {group: undefined} : {})});
+    const resetRoom = ['idle', 'joining', 'left'].includes(phase);
+    if (resetRoom) this.clockSamples = [];
+    this.publish({phase, busy: false, joinFailure: undefined, ...(resetRoom ? {group: undefined, clockOffsetMs: 0} : {})});
   }
   dispose() {this.close('idle'); this.lifetime.abort(); this.directoryRead?.abort(); for (const release of this.releases) release(); this.disposed = true; this.listeners.clear();}
 }
@@ -279,7 +289,7 @@ const SEEK_END_ROOM_SECONDS=5;
  * behind it again. It aims ahead only for a player that says when its seeks land, and only where
  * that leaves room before the end of the title. */
 export class RoomFollower{
- private timer?:Repeating;private running=false;private correctingUntil=0;private loadedFor='';private unsubscribe?:()=>void;
+ private timer?:Repeating;private running=false;private correctingUntil=0;private correctingRate=1;private loadedFor='';private unsubscribe?:()=>void;
  /** The follower's own seek that is not known to be over: when it was asked, the group clock it
   * was aimed at, and the position asked for. */
  private own?:{at:number;clock:string;aim:number};
@@ -289,7 +299,7 @@ export class RoomFollower{
  private service:RoomSessionService;private player:RoomPlayer;private now:()=>number;
  constructor(service:RoomSessionService,player:RoomPlayer,now:()=>number=()=>Date.now()){this.service=service;this.player=player;this.now=now;}
  start(){if(this.timer)return;this.running=true;this.timer=repeat(async()=>{this.tick();},{everyMs:1000,backoff:{baseMs:1000,maxMs:1000},immediate:false});this.unsubscribe=this.service.subscribe(()=>this.tick());this.tick();}
- stop(){this.running=false;this.timer?.stop();this.timer=undefined;this.unsubscribe?.();this.unsubscribe=undefined;this.player.setRate(1);}
+ stop(){this.running=false;this.timer?.stop();this.timer=undefined;this.unsubscribe?.();this.unsubscribe=undefined;this.correctingUntil=0;this.correctingRate=1;this.loadedFor='';this.own=undefined;this.lead=0;this.epoch='';this.endReported='';this.anchor=0;this.player.setRate(1);}
  /** Where the group is now, in seconds, or undefined when nothing is loaded. */
  target(): number | undefined {
   const group = this.service.getSnapshot().group;
@@ -308,7 +318,7 @@ export class RoomFollower{
   if (target === undefined) return;
   const epoch = [group.id, timeline.entryId, timeline.playing, timeline.waitUntil].join('/');
   const anchor = timeline.positionMs - (timeline.playing && !timeline.waitUntil ? Date.parse(timeline.at) : 0);
-  if (this.epoch !== epoch || Math.abs(anchor - this.anchor) > 50) {this.epoch = epoch; this.anchor = anchor; this.correctingUntil = 0; this.player.setRate(1); this.own = undefined;}
+  if (this.epoch !== epoch || Math.abs(anchor - this.anchor) > 50) {this.epoch = epoch; this.anchor = anchor; this.correctingUntil = 0; this.correctingRate = 1; this.player.setRate(1); this.own = undefined;}
   const local = this.player.state(), wantPlaying = timeline.playing && !timeline.waitUntil;
   const occurrence = this.player.occurrence?.(), key = group.id + '/' + entry.entryId;
   if (local.itemId !== entry.itemId || this.player.occurrence && (!occurrence || occurrence.groupId !== group.id || occurrence.entryId !== entry.entryId)) {
@@ -318,13 +328,14 @@ export class RoomFollower{
   this.loadedFor = key;
   const length = local.durationSeconds;
   if (length !== undefined && Number.isFinite(length) && length > 0 && local.positionSeconds >= length - .25 && !local.playing && target >= length - .25) {
+   this.correctingUntil = 0; this.correctingRate = 1;
    this.player.setRate(1); this.report('paused', length);
    // Only the host advances the shared queue, once for this actual occurrence.
    if (group.you.host && timeline.playing && this.endReported !== key) {
     this.endReported = key;
     const next = group.queue[group.queue.findIndex(e => e.entryId === entry.entryId) + 1];
-    if (next) void this.service.transport('watch', {entryId: next.entryId});
-    else void this.service.transport('pause');
+    const sent = next ? this.service.transport('watch', {entryId: next.entryId}) : this.service.transport('pause');
+    void sent.then(ok => {if (!ok && this.endReported === key) this.endReported = '';});
    }
    return;
   }
@@ -336,9 +347,10 @@ export class RoomFollower{
   if (this.settling(local, !!wantPlaying, target, clock, band, at) || local.buffering) {this.report('buffering', local.positionSeconds); return;}
   if (magnitude >= group.jumpMs || !wantPlaying && magnitude >= group.inStepMs) this.seek(local, target, !!wantPlaying, clock, at);
   else if (magnitude >= group.inStepMs && wantPlaying) {
-   if (!this.correctingUntil) {this.correctingUntil = at + 4000; this.player.setRate(drift > 0 ? 1.05 : .95);}
+   const wantRate = drift > 0 ? 1.05 : .95;
+   if (!this.correctingUntil || this.correctingRate !== wantRate) {this.correctingUntil = at + 4000; this.correctingRate = wantRate; this.player.setRate(wantRate);}
    else if (at > this.correctingUntil) this.seek(local, target, true, clock, at);
-  } else if (this.correctingUntil) {this.player.setRate(1); this.correctingUntil = 0;}
+  } else if (this.correctingUntil) {this.player.setRate(1); this.correctingUntil = 0; this.correctingRate = 1;}
   this.report(this.own || local.seeking ? 'buffering' : timeline.waitUntil ? 'ready' : local.playing ? 'playing' : 'paused', local.positionSeconds);
  }
  /** A corrective seek at normal speed. While the group is moving it is aimed ahead by what this
@@ -347,7 +359,7 @@ export class RoomFollower{
  private seek(local:ReturnType<RoomPlayer['state']>,target:number,moving:boolean,clock:string,at:number){
   const length=local.durationSeconds,room=length!==undefined&&Number.isFinite(length)?length-(target+this.lead):0;
   const aim=moving&&this.lead>0&&room>=Math.max(this.lead,SEEK_END_ROOM_SECONDS)?target+this.lead:target;
-  this.player.setRate(1);this.correctingUntil=0;this.own={at,clock,aim};
+  this.player.setRate(1);this.correctingUntil=0;this.correctingRate=1;this.own={at,clock,aim};
   this.player.seek(aim);
  }
  /** Whether the follower's last seek (or one the player reports) is still to be waited for. */
