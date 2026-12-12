@@ -47,10 +47,11 @@ func (s *Server) sourceProgrammeAllowedAt(ctx context.Context, v db.Viewer, lv d
 // liveRewindBounds describes the contiguous rating-allowed rewind window ending at now for
 // one viewer on a source channel, plus the next scheduled transition into a disallowed airing.
 type liveRewindBounds struct {
-	Floor          time.Time
-	NextDisallowed time.Time
-	Allowed        bool
-	Restricted     bool
+	Floor           time.Time
+	DisallowedEnded time.Time
+	NextDisallowed  time.Time
+	Allowed         bool
+	Restricted      bool
 }
 
 const liveTransitionLookahead = 6 * time.Hour
@@ -84,6 +85,9 @@ func (s *Server) liveRewindBounds(ctx context.Context, v db.Viewer, lv db.LiveVi
 			bounds.Allowed = false
 			return bounds, nil
 		case !p.EndsAt.After(now):
+			if p.EndsAt.After(bounds.DisallowedEnded) {
+				bounds.DisallowedEnded = p.EndsAt
+			}
 			if p.EndsAt.After(bounds.Floor) {
 				bounds.Floor = p.EndsAt
 			}

@@ -182,8 +182,8 @@ func (s *Server) liveStreamAllowed(r *http.Request, v live.Viewing) (liveRewindB
 		s.viewings.Stop(v.ID, v.UserID)
 		return liveRewindBounds{}, time.Time{}, time.Time{}, ErrNotFound()
 	}
-	if v.Play != nil {
-		if started, ok := s.liveFloor(v.ID); ok && bounds.Floor.After(started) {
+	if v.Play != nil && !bounds.DisallowedEnded.IsZero() {
+		if started, ok := s.liveFloor(v.ID); ok && bounds.DisallowedEnded.After(started) {
 			s.viewings.Stop(v.ID, v.UserID)
 			return liveRewindBounds{}, time.Time{}, time.Time{}, ErrNotFound()
 		}
