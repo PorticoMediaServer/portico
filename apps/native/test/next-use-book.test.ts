@@ -80,8 +80,10 @@ test('Finished, Download, and Start over in the book\'s menu; no resume means Pl
   const {view, calls} = await book();
   view.finished.onPress(); assert.deepEqual(calls.at(-1), ['finished']);
   view.download(); assert.deepEqual(calls.at(-1), ['download', {id: 'book-1'}]);
-  view.more(); const [, menuEntry, , , extras] = calls.at(-1) as any[];
+  const anchor = {current: null};
+  view.more(anchor); const [, menuEntry, menuAnchor, , extras] = calls.at(-1) as any[];
   assert.equal(menuEntry, entity);
+  assert.equal(menuAnchor, anchor, 'the book menu is anchored to the button that opened it');
   assert.deepEqual(extras.map((extra: any) => extra.id), ['book-start-over']);
   extras[0].onSelect(); assert.deepEqual(calls.at(-1), ['startOver']);
   view.startOver(); assert.deepEqual(calls.at(-1), ['startOver'], 'a TV page\'s Start over button starts the book over too');
