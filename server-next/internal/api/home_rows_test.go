@@ -88,6 +88,7 @@ func TestHomeRowsPageTheirWholeSource(t *testing.T) {
 func TestRecentlyAddedContinuesFromHome(t *testing.T) {
 	s, token, limited := seeded(t)
 	// One timestamp across two libraries exercises the id tie-break at Home's page edge.
+	tiedAt := time.Now().UTC().Add(24 * time.Hour).UnixMilli()
 	for libn := range 2 {
 		lib, err := s.db.CreateLibrary(context.Background(), fmt.Sprint("Tied ", libn), db.LibraryMovies, "en", []string{t.TempDir()})
 		if err != nil {
@@ -97,7 +98,7 @@ func TestRecentlyAddedContinuesFromHome(t *testing.T) {
 		for n := range 25 {
 			name := fmt.Sprintf("Tied %d %d", libn, n)
 			batch.Items = append(batch.Items, db.ImportItem{Kind: db.KindMovie, Title: name,
-				AddedAt: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli(), ContentRating: "G",
+				AddedAt: tiedAt, ContentRating: "G",
 				Keys: []db.ItemKey{{Kind: db.KeyName, Key: name}}})
 		}
 		if _, err := s.db.Import(context.Background(), batch); err != nil {
