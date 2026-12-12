@@ -11,9 +11,7 @@ import {dispatchMenuKey} from '../overrides/native-next/platform/menu-key';
  * are given the SDK's own package: see `metro.config.js`.)
  */
 export function MenuKey(): null {
-  useTVEventHandler(event => {
-    // Once per press, on release (a held key repeats its "down").
-    dispatchMenuKey(event);
-  });
+  // Stable callback: avoids tearing down and re-registering the SDK HW listener on re-renders.
+  useTVEventHandler(dispatchMenuKey);
   return null;
 }

@@ -14,6 +14,7 @@ class FakeRequest {
   headers: Record<string, string> = {};
   onreadystatechange: (() => void) | null = null;
   onprogress: (() => void) | null = null;
+  onload: (() => void) | null = null;
   onerror: (() => void) | null = null;
   ontimeout: (() => void) | null = null;
   constructor() { FakeRequest.made.push(this); }
@@ -27,8 +28,17 @@ class FakeRequest {
   // Kepler's real __didReceiveResponse order, before its first LOADING/progress event.
   sdkHeaders(status = 200, from = this.url) { this.status = status; this.responseURL = ''; this.readyState = 2; this.onreadystatechange?.(); this.responseURL = from; }
   write(text: string) { this.responseText += text; this.readyState = 3; this.onprogress?.(); }
-  finish() { this.readyState = 4; this.onreadystatechange?.(); }
+  finish() { this.readyState = 4; this.onreadystatechange?.(); this.onload?.(); }
   fail() { this.onerror?.(); }
+  // Kepler's __didCompleteResponse on error: overwrites responseText with the error string,
+  // fires readystatechange(DONE) synchronously, and then dispatches error/timeout.
+  sdkError(message: string, timeout = false) {
+    this.responseText = message;
+    this.readyState = 4;
+    this.onreadystatechange?.();
+    if (timeout) this.ontimeout?.();
+    else this.onerror?.();
+  }
 }
 (globalThis as {XMLHttpRequest?: unknown}).XMLHttpRequest = FakeRequest;
 
@@ -218,4 +228,33 @@ test('cancelling before headers settles the opening and ignores the retired requ
   last().begin();
   await replacement;
   cancelNetworkStream('opening');
+});
+
+test('Kepler mid-stream error firing readystatechange(DONE) before onerror rejects as event_transport without leaking error text', async () => {
+  for (const timeout of [false, true]) {
+    const id = timeout ? 'sdk-timeout' : 'sdk-error';
+    const opening = openNetworkStream(id, events, {});
+    const request = last();
+    request.begin();
+    await opening;
+    request.write('data: ok\n\n');
+    assert.equal(text((await readNetworkStream(id)).data), 'data: ok\n\n');
+    const reading = readNetworkStream(id);
+    request.sdkError('Connection reset by peer: long native transport error message', timeout);
+    await assert.rejects(reading, error => code(error) === 'event_transport');
+    assert.equal(openStreamCount(), 0);
+  }
+});
+
+test('UTF-16 surrogate pairs split across incremental progress chunks are preserved intact', async () => {
+  const opening = openNetworkStream('surrogate', events, {});
+  const request = last();
+  request.begin();
+  await opening;
+  const emoji = '🎬';
+  request.write('data: ' + emoji[0]);
+  assert.equal(text((await readNetworkStream('surrogate')).data), 'data: ');
+  request.write(emoji[1] + '\n\n');
+  assert.equal(text((await readNetworkStream('surrogate')).data), emoji + '\n\n');
+  cancelNetworkStream('surrogate');
 });

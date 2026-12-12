@@ -24,10 +24,10 @@ function supports(type: string): boolean {
  */
 async function decoding(question: VideoDecodingQuestion): Promise<DecodingAnswer> {
   const {contentType, width, height, bitrate, framerate, transferFunction, colorGamut, hdrMetadataType} = question;
-  const answer = await decodingInfo({
+  const answer = await boundedVegaProbe(decodingInfo({
     type: 'media-source',
     video: {contentType, width, height, bitrate, framerate, hasAlphaChannel: false, ...(transferFunction ? {transferFunction} : {}), ...(colorGamut ? {colorGamut} : {}), ...(hdrMetadataType ? {hdrMetadataType} : {})},
-  } as never);
+  } as never));
   const supported = answer?.supported === true;
   return {supported, smooth: supported, powerEfficient: answer?.powerEfficient === true};
 }

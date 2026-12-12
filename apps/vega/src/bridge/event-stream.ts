@@ -79,6 +79,9 @@ function end(identifier: string, stream: Stream, problem?: Error): void {
   if (stream.ended) return;
   stream.ended = true;
   stream.problem = problem;
+  for (const timer of stream.timers) clearTimeout(timer);
+  stream.timers = [];
+  if (stream.quiet) { clearTimeout(stream.quiet); stream.quiet = undefined; }
   if (stream.opening) {
     const opening = stream.opening; stream.opening = undefined;
     release(identifier, stream);
@@ -92,12 +95,17 @@ function end(identifier: string, stream: Stream, problem?: Error): void {
 }
 
 /** Cuts what has newly arrived into pieces the reader takes one at a time. */
-function take(identifier: string, stream: Stream): void {
+function take(identifier: string, stream: Stream, final = false): void {
   if (stream.ended) return;
   const text = String(stream.xhr.responseText ?? '');
-  if (text.length <= stream.seen) return;
-  const bytes = utf8(text.slice(stream.seen));
-  stream.seen = text.length;
+  let endAt = text.length;
+  if (!final && endAt > stream.seen) {
+    const tail = text.charCodeAt(endAt - 1);
+    if (tail >= 0xd800 && tail <= 0xdbff) endAt--;
+  }
+  if (endAt <= stream.seen) return;
+  const bytes = utf8(text.slice(stream.seen, endAt));
+  stream.seen = endAt;
   stream.received += bytes.length;
   for (let at = 0; at < bytes.length; at += PIECE_BYTES) stream.pieces.push(bytes.subarray(at, Math.min(bytes.length, at + PIECE_BYTES)));
   if (stream.quiet) clearTimeout(stream.quiet);
@@ -143,12 +151,18 @@ export function openNetworkStream(identifier: string, url: string, headers: unkn
       if (headers && typeof headers === 'object') {
         for (const [key, value] of Object.entries(headers as Record<string, unknown>)) if (typeof value === 'string') xhr.setRequestHeader(key, value);
       }
+      // Kepler's XMLHttpRequest replaces responseText with the error string and fires
+      // readystatechange(DONE) synchronously before error/timeout. Only read/close on load,
+      // never on DONE inside readystatechange, so transport errors are never mistaken for EOF.
       xhr.onreadystatechange = () => {
-        if (xhr.readyState >= 2) begin();
-        if (stream.begun && xhr.readyState >= 3) take(identifier, stream);
-        if (stream.begun && xhr.readyState === 4) end(identifier, stream);
+        if (xhr.readyState === 2 || xhr.readyState === 3) begin();
+        if (stream.begun && xhr.readyState === 3) take(identifier, stream);
       };
       xhr.onprogress = () => { begin(); if (stream.begun) take(identifier, stream); };
+      xhr.onload = () => {
+        begin();
+        if (stream.begun) { take(identifier, stream, true); end(identifier, stream); }
+      };
       xhr.onerror = () => {
         if (!stream.begun) { if (!stream.ended) refuse('event_transport', 'The event connection could not be opened.'); return; }
         end(identifier, stream, failure('event_transport', 'The event connection was interrupted.'));

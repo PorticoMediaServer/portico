@@ -9,6 +9,7 @@
  */
 import {trace} from '../debug';
 import {checkResponse, onCredentialExposure, originOf, requestCredentials} from './credential-boundary';
+import {utf8Length} from './transport';
 import {BYTE_LIMIT, NOTHING, defaultCaptionStyle, displayAt, parseCueDocument, selectionOf, type CaptionStyle, type CueList, type Selection, type SubtitleCommand, type SubtitleDisplay} from './subtitle-cues';
 
 export type {CaptionStyle, SubtitleCommand, SubtitleDisplay};
@@ -78,6 +79,11 @@ export function applySubtitles(command: SubtitleCommand | null | undefined, sour
   const same = !!current && current.url === next.url && current.binding === next.binding;
   const refresh = !same || current!.refreshRevision !== next.refreshRevision;
   if (!same) clearSubtitles();
+  else if (refresh && request) {
+    generation++;
+    try { request.abort(); } catch { /* finished */ }
+    request = undefined;
+  }
   selection = next;
   timer ??= setInterval(() => {
     const now = Date.now();
@@ -114,8 +120,10 @@ function fetchDocument(): void {
   fetching.timeout = 20000;
   fetching.onreadystatechange = () => {
     if (!mine() || fetching.readyState < 2 || fetching.status === 0) return;
-    try { checkResponse(wanted.url, fetching.responseURL, fetching.status, true); } catch { failed(UNAVAILABLE, false); fetching.abort(); return; }
-    if (Number(fetching.getResponseHeader('Content-Length')) > BYTE_LIMIT || (fetching.responseText?.length ?? 0) > BYTE_LIMIT) { failed(TOO_LARGE, false); fetching.abort(); }
+    // Kepler dispatches HEADERS_RECEIVED synchronously before assigning responseURL.
+    if (fetching.readyState === 2 && !fetching.responseURL) return;
+    try { checkResponse(wanted.url, fetching.responseURL, fetching.status, true); } catch { failed(UNAVAILABLE, false); try { fetching.abort(); } catch { /* finished */ } return; }
+    if (Number(fetching.getResponseHeader('Content-Length')) > BYTE_LIMIT || (fetching.responseText?.length ?? 0) > BYTE_LIMIT) { failed(TOO_LARGE, false); try { fetching.abort(); } catch { /* finished */ } }
   };
   fetching.onprogress = fetching.onreadystatechange;
   fetching.onload = () => {
@@ -129,7 +137,7 @@ function fetchDocument(): void {
     const json = String(fetching.getResponseHeader('Content-Type') ?? '').split(';')[0].trim().toLowerCase() === 'application/json';
     if (status !== 200 || !json) { failed(UNAVAILABLE, false); return; }
     const body = String(fetching.responseText ?? '');
-    if (body.length > BYTE_LIMIT) { failed(TOO_LARGE, false); return; }
+    if (utf8Length(body) > BYTE_LIMIT) { failed(TOO_LARGE, false); return; }
     const parsed = parseCueDocument(body);
     if (!parsed) { failed(INVALID, false); return; }
     request = undefined;

@@ -52,3 +52,17 @@ test('Vega limitation and exposure messages come from its small catalogue', () =
   assert.equal(PorticoRuntime.transportNotice('en-CA'), 'This device can check redirects only after a request has been sent.');
   assert.equal(PorticoRuntime.credentialExposureMessage('en-US'), 'This connection sent your sign-in details to another address, so you have been signed out.');
 });
+
+test('saveCredentials rejects asynchronously on invalid origin or oversized payload without polluting credential bindings', async () => {
+  const invalidOrigin = PorticoRuntime.saveCredentials('not-a-url', '{}');
+  assert.ok(invalidOrigin instanceof Promise);
+  await assert.rejects(invalidOrigin, (e: {code?: string}) => e.code === 'credential_origin');
+  const huge = JSON.stringify({accessToken: 'unpersisted-huge-token', pad: 'x'.repeat(270000)});
+  const oversized = PorticoRuntime.saveCredentials('https://huge-cred.test', huge);
+  assert.ok(oversized instanceof Promise);
+  await assert.rejects(oversized, (e: {code?: string}) => e.code === 'credential_size');
+  // Rejected oversized write must not have bound its token to the origin.
+  const other = PorticoRuntime.networkRequest('unbound-check', 'https://other-huge.test/v1/me', 'GET', {Authorization: 'Bearer unpersisted-huge-token'}, null);
+  Request.made.at(-1)!.respond();
+  assert.equal((await other).status, 200);
+});

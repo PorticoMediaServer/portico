@@ -67,7 +67,12 @@ function textExceedsBytes(text: string, limit: number): boolean {
   return false;
 }
 
-const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+const wait = (ms: number, signal?: AbortSignal) => new Promise<void>(resolve => {
+  if (signal?.aborted) { resolve(); return; }
+  const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve(); };
+  const timer = setTimeout(done, ms);
+  signal?.addEventListener('abort', done, {once: true});
+});
 
 type Track = {kind: 'video' | 'audio'; mime: string; url: string; playlist: Playlist; buffer: SourceBuffer; /** The number of the segment to fetch next. */ next: number; loaded: number; bytesPerSecond?: number; deferred?: {number: number; bytes: number}};
 /** A segment in the element's own time: where it landed in the buffer. */
@@ -433,8 +438,11 @@ export class HlsSource {
             try { request.abort(); } catch { /* already completed */ }
           }, 20000);
         };
-        const invalid = () => {
+        const invalid = (final = false) => {
           if (request.status === 0 && !request.responseURL) return false;
+          // Kepler dispatches HEADERS_RECEIVED synchronously before assigning responseURL.
+          // Defer until LOADING/DONE/load, where a missing or moved URL must still fail closed.
+          if (!final && request.readyState === 2 && !request.responseURL) return false;
           try { checkResponse(url, request.responseURL, request.status, true); } catch { done(); refuse(new SourceError(false, 'media redirect')); try { request.abort(); } catch { /* already completed */ } return true; }
           const size = type === 'text' ? request.responseText?.length ?? 0 : (request.response as ArrayBuffer | null)?.byteLength ?? 0;
           if (Number(request.getResponseHeader('Content-Length')) > limit || size > limit) { done(); refuse(tooLarge()); try { request.abort(); } catch { /* already completed */ } return true; }
@@ -453,13 +461,16 @@ export class HlsSource {
         request.onload = () => {
           if (settled || active !== request) return;
           done();
-          if (invalid()) return;
+          if (invalid(true)) return;
           if (type === 'text' && textExceedsBytes(request.responseText, limit)) { refuse(tooLarge()); return; }
           const status = request.status;
           if (signal?.aborted) {refuse(new SourceError(false, 'superseded')); return;}
           if (status === 503 && left > 0) { retry = setTimeout(() => attempt(left - 1), PREPARING_MS); return; }
           if (status < 200 || status >= 300) { refuse(new SourceError(status === 0 || status === 408 || status === 429 || status >= 500, `status ${status}`, status >= 400 && status <= 599 ? status : 0)); return; }
-          if (type === 'arraybuffer') this.measure((request.response as ArrayBuffer | null)?.byteLength ?? 0, answered || sent, sent);
+          if (type === 'arraybuffer') {
+            if (!(request.response instanceof ArrayBuffer)) { refuse(new SourceError(true, 'empty media response')); return; }
+            this.measure(request.response.byteLength, answered || sent, sent);
+          }
           accept((type === 'text' ? request.responseText : request.response) as never);
         };
         request.onerror = () => { done(); refuse(new SourceError(true, 'request failed')); };
@@ -1195,7 +1206,7 @@ export class HlsSource {
         if (this.audioHold) return 'held';
         if (this.live && fed) await this.trim(generation);
         if (finished) { try { if (this.source.readyState === 'open') this.source.endOfStream(); } catch { /* already ended */ } }
-        if (!fed) await wait(IDLE_MS);
+        if (!fed) await wait(IDLE_MS, signal);
       }
     } catch (error) {
       if (signal.aborted && generation === this.generation && !this.closed) return 'held';

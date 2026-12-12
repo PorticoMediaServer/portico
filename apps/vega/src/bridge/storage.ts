@@ -56,7 +56,9 @@ async function current(path: string, strict = false): Promise<{version: Version 
   for (const slot of SLOTS) {
     if (!(await files.exists(`${path}.${slot}`))) continue;
     present.push(slot);
-    const found = parse(slot, await files.readFileAsString(`${path}.${slot}`, ENCODING));
+    let raw: string;
+    try { raw = await files.readFileAsString(`${path}.${slot}`, ENCODING); } catch { continue; }
+    const found = parse(slot, raw);
     if (found && (!version || found.sequence > version.sequence)) version = found;
   }
   // One damaged slot alone is a first write that never completed: there is no record. Two slots

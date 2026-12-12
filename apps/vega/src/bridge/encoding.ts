@@ -17,7 +17,8 @@ export function base64(bytes: Uint8Array): string {
 /** Strict standard base64 (padding optional); null for anything else. */
 export function fromBase64(text: string): Uint8Array | null {
   const body = text.replace(/=+$/, '');
-  if (body.length % 4 === 1) return null;
+  const pad = text.length - body.length;
+  if (body.length % 4 === 1 || (pad > 0 && (pad > 2 || text.length % 4 !== 0))) return null;
   const out = new Uint8Array(Math.floor((body.length * 3) / 4));
   let bits = 0, held = 0, at = 0;
   for (let i = 0; i < body.length; i++) {
@@ -28,6 +29,7 @@ export function fromBase64(text: string): Uint8Array | null {
     held += 6;
     if (held >= 8) { held -= 8; out[at++] = (bits >> held) & 255; }
   }
+  if (held > 0 && (bits & ((1 << held) - 1)) !== 0) return null;
   return out;
 }
 
