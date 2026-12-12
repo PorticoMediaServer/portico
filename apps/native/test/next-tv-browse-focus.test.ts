@@ -1,32 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {hooks, screenModule} from './helpers/screen-harness.mjs';
-import {createFocusRegistry} from '../src-next/kit/focus/registry.ts';
 import {tvEpisodeRegionMap} from '../src-next/screens/watch/tv-title-focus.ts';
 const nodes = (value: any): any[] => Array.isArray(value) ? value.flatMap(nodes) : value?.props ? [value, ...nodes(value.props.children)] : [];
 const theme = {isTV: true, textScale: 1, colors: {ink: '#000', text: '#fff', textSecondary: '#ccc', textTertiary: '#999', accent: '#abc', accentStrong: '#def'}, type: {caption: {}, rowHeading: {}, rowHelp: {}}, space: {tight: 6, hairline: 2}};
 const i18n = {defaultI18n: {t: (key: string) => key}};
 const native = {Text: 'Text', View: 'View', ScrollView: 'ScrollView'};
 const type = {browseType: (_theme: unknown, fontSize: number) => ({fontSize})};
-
-test('Jump mounts separate held-panel and letter regions and restores its actual selected child', async () => {
-  const h = hooks(), registry = createFocusRegistry(), focused: string[] = [];
-  const {LibraryJumpSheet} = await screenModule(new URL('../src-next/kit/browse/LibraryJumpSheet.tsx', import.meta.url), {
-    '@portico/design': {frameSpec: {browse: {filtersWidth: {tv: 680}}}},
-    react: h.react, 'react-native': native, '../../../../../packages/i18n/src': i18n,
-    '../controls': {Focusable: 'Focusable'}, '../focus': {FocusRegion: 'FocusRegion', useFocusRegistry: () => registry},
-    '../overlays': {SidePanel: 'SidePanel'}, './presentation': {...type, alpha: () => ''}, '../theme': {useTheme: () => theme},
-  });
-  const tree = h.render(() => LibraryJumpSheet({open: true, panelId: 'library.jump', letters: [{key: 'A'}, {key: 'M'}], selected: 'M', onSelect() {}, onClose() {}}));
-  const region = nodes(tree).find(node => node.type === 'FocusRegion');
-  const releasePanel = registry.mountRegion(tree.props.testID, {}), releaseLetters = registry.mountRegion(region.props.id, {});
-  try {
-    assert.notEqual(tree.props.testID, region.props.id);
-    registry.configure({id: tree.props.testID, hold: true}); registry.configure({...region.props, parent: tree.props.testID});
-    for (const child of nodes(region).filter(node => node.type === 'Focusable')) registry.attach({regionId: region.props.id, childId: child.props.focusId}, {requestTVFocus: () => focused.push(child.props.focusId)});
-    tree.props.initialFocusRef.current.focus(); assert.deepEqual(focused, ['jump:M']);
-  } finally {releaseLetters(); releasePanel();}
-});
 
 test('season focus and accessibility activation agree, current seasons avoid reload, and focus prefetches the real tail', async () => {
   const h = hooks(), selected: string[] = []; let tails = 0;

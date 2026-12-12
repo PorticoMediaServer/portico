@@ -33,7 +33,7 @@ test('a path row (Back up to, Data folder) is stacked from the row, so "Loadingâ
   for (const id of ['language.timeZone', 'remote.listen', 'general.serverId', 'general.configFile', 'device.serverAddress', 'remote.secure']) assert.equal(settingsPathRow(id, 'readonly'), false, id);
   const surfaces = readFileSync(new URL('../src/kit/shell/SettingsSurfaces.tsx', import.meta.url), 'utf8');
   assert.match(surfaces, /data-path=\{path \|\| undefined\}/);
-  const spec = readFileSync(new URL('../../packages/client-core/src/presentation/settings-spec.ts', import.meta.url), 'utf8');
+  const spec = readFileSync(new URL('../../packages/client-core/src/presentation/settings-spec-data.js', import.meta.url), 'utf8');
   for (const [id, type] of [['storage.dataFolder', 'readonly'], ['signin.dataFolder', 'readonly'], ['storage.backupFolder', 'folder']]) {
     const at = spec.indexOf(`"id": "${id}"`);
     assert.ok(at > 0, id);

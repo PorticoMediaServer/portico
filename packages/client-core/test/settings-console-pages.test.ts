@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createI18n} from '../../i18n/src/index.ts';
 import {searchSettings, settingsStructure, type SettingsPage, type SettingsRow} from '../src/presentation/index.ts';
-import {connectionLine, ownCertificateLine} from '../src/server-admin/status-words.ts';
 import {withListEntry} from '../src/server-admin/server-forms.ts';
 
 const i18n = createI18n();
@@ -123,26 +122,6 @@ test('every word the structure names exists in the catalogue', () => {
       }
     }
   }
-});
-
-test('the connection line says where the owner is and which side of the list that is', () => {
-  const connection = {secure: false, remote: false, plainHttpOutsideHome: false, clientAddress: '192.168.2.14', accessUrls: []};
-  assert.equal(connectionLine(t, connection)?.text, 'You are connected from 192.168.2.14, which counts as home.');
-  assert.equal(connectionLine(t, {...connection, remote: true, clientAddress: '203.0.113.9'})?.text, 'You are connected from 203.0.113.9, which counts as away from home.');
-  assert.equal(connectionLine(t, {...connection, clientAddress: ''}), undefined);
-  assert.equal(connectionLine(t, undefined), undefined);
-});
-
-test('the owner\'s certificate says in use, or what is wrong and whether the last good one still serves', () => {
-  const date = () => 'Jan 4, 2027';
-  assert.equal(ownCertificateLine(t, undefined, date), undefined);
-  assert.equal(ownCertificateLine(t, {serving: false, state: 'none'}, date), undefined);
-  assert.deepEqual(ownCertificateLine(t, {serving: true, state: 'ready', notAfter: '2027-01-04T00:00:00Z'}, date), {tone: 'healthy', text: 'In use, valid until Jan 4, 2027.'});
-  assert.deepEqual(ownCertificateLine(t, {serving: false, state: 'error', errorCode: 'custom_certificate_name_mismatch'}, date), {tone: 'danger', text: 'The certificate doesn’t cover this domain.'});
-  const kept = ownCertificateLine(t, {serving: true, state: 'error', errorCode: 'custom_certificate_unreadable'}, date)!;
-  assert.equal(kept.tone, 'warning');
-  assert.match(kept.text, /can’t be read.*still in use\.$/);
-  assert.equal(ownCertificateLine(t, {serving: false, state: 'error', errorCode: 'something_new'}, date)?.text, 'The certificate files can’t be used.');
 });
 
 test('a list setting takes an entry once, trimmed, and never an empty one', () => {

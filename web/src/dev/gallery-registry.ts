@@ -1,8 +1,9 @@
 import type {ComponentType} from 'react';
-import type {MessageId} from '@i18n';
+import type {GalleryMessageId} from '../../../packages/i18n/src/catalog/en-US/next/dev/gallery.ts';
 import familyLoaders from 'virtual:portico-kit-families';
-export type GalleryCase = Readonly<{id: string; labelKey: MessageId; width: number; height: number; render: ComponentType}>;
-export type GalleryFamily = Readonly<{id: string; labelKey: MessageId; cases: readonly GalleryCase[]}>;
+export type {GalleryMessageId};
+export type GalleryCase = Readonly<{id: string; labelKey: GalleryMessageId; width: number; height: number; render: ComponentType}>;
+export type GalleryFamily = Readonly<{id: string; labelKey: GalleryMessageId; cases: readonly GalleryCase[]}>;
 export function defineGalleryFamily<const T extends GalleryFamily>(family: T): T { return family; }
 export async function loadGalleryFamilies(onlyFamily?: string): Promise<readonly GalleryFamily[]> {
   const selected = onlyFamily === undefined ? familyLoaders : familyLoaders.filter(load => load.familyId === onlyFamily);

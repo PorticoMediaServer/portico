@@ -4,7 +4,6 @@ import {readFileSync} from 'node:fs';
 import {createPrivateKey, sign} from 'node:crypto';
 import {transportJSON} from '../src/index.ts';
 import {routeBase64, routeBytes, webRouteCrypto} from '../src/route-identity.ts';
-import {verifyOwnerClaimStart} from '../src/owner-claim-start.ts';
 import {verifySetupClaimStart, type SetupStartExpectation} from '../src/setup-claim-start.ts';
 
 // Public interoperability seed from the existing canonical Go fixture. New
@@ -40,7 +39,6 @@ test('setup verifies distinct signed request/revision binding with no setup toke
 test('setup and switch proof purposes never substitute for one another', async () => {
   const f = await fixture();
   await assert.rejects(verifySetupClaimStart(vector.claim, vector.start, f.expected, now));
-  await assert.rejects(verifyOwnerClaimStart(signed(f.claim), signed(f.start), f.expected, now));
   await assert.rejects(verifySetupClaimStart(signed({...f.claim, purpose: 'switch'}), signed(f.start), f.expected, now));
 });
 

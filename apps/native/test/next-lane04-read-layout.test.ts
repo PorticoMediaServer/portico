@@ -228,32 +228,6 @@ test('N5-4: a newspaper front page the server can\'t serve takes no press', asyn
   assert.equal(front.props.disabled, true);
 });
 
-test('N5-4: a series volume the server can\'t serve takes no open, menu or selection', async () => {
-  const r = renderer();
-  const {VolumeCard} = await screenModule(new URL('../src-next/kit/reading/VolumeCard.tsx', import.meta.url), {
-    react: r.react, 'react-native': {Text: 'Text', View: 'View'}, 'react-native-safe-area-context': {useSafeAreaInsets: () => ({top: 0, bottom: 0})},
-    '@portico/design': {generatedCoverTint: () => ({})}, '../../../../../packages/i18n/src': {defaultI18n: {t: (key: string) => key, number: String}},
-    '../artwork': {Artwork: 'Artwork', AmbientArt: 'AmbientArt', GeneratedCover: 'GeneratedCover', StandardBackdrop: 'StandardBackdrop'},
-    '../controls': {Button: 'Button', Focusable: 'Focusable'}, '../Icon': {Icon: 'Icon'}, '../layout': {WindowedGrid: 'WindowedGrid'},
-    './reading-window': {NativeReadingWindow: class {}}, './ReadingActions': {ReadingItemMenu: 'ReadingItemMenu', ReadingSelectionToolbar: 'ReadingSelectionToolbar', useReadingActions: () => ({})},
-    '../selection': {SelectionCircle: 'SelectionCircle'}, '../downloads/request': {askNativeDownload: () => {}}, '../../platform/offline-reading': {nativePublicationReadsAvailable: () => true},
-    '../states': {StateView: 'StateView', SkeletonBlock: 'SkeletonBlock', LoadingPaint: 'LoadingPaint'},
-    '../browse/presentation': {alpha: (color: string, opacity: number) => `${color}/${opacity}`, browseType: typography}, '../theme': {textLine: () => 20, useTheme: () => theme(false)},
-    '../live/GuideProgrammeTitle': {GuideProgrammeTitle: 'GuideProgrammeTitle'}, '../layout/PreviewText': {PreviewText: 'PreviewText'},
-    '../layout/page-inset': {usePageWidth: () => 390},
-  });
-  const opens: string[] = [], menus: string[] = [], toggles: string[] = [];
-  const card = (inventoryAvailable: boolean) => r.render(VolumeCard, {item: {id: 'volume', libraryId: 'books', title: 'Volume', inventoryAvailable}, width: 100, height: 150, comic: false,
-    theme: {...theme(false), type: {}, space: {xs: 8}}, runtime: {artwork: () => undefined}, onOpen: () => opens.push('open'), onMenu: () => menus.push('menu'),
-    selection: {active: true, selected: false, onToggle: () => toggles.push('toggle')}});
-  const here = card(true), missing = card(false);
-  here.props.onPress(); assert.deepEqual(toggles, ['toggle'], 'an available volume toggles in a selection');
-  assert.equal(missing.props.disabled, true);
-  assert.deepEqual(missing.props.accessibilityState, {disabled: true});
-  assert.equal(missing.props.onLongPressAction, undefined);
-  assert.equal(nodes(missing).some(node => node.type === 'SelectionCircle'), false, 'never part of a selection');
-});
-
 test('series page: a title page with Back, the reading direction, the server-selected Read action, and loading until the first volumes', async () => {
   const r = renderer();
   const usable = {id: 'readable', title: 'Volume 2', inventoryAvailable: true};

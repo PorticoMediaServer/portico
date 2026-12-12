@@ -1,10 +1,11 @@
 import {useRef, useState, type ReactNode} from 'react';
-import {createI18n, formatMessage, type MessageId} from '@i18n';
+import {formatMessage} from '@i18n';
+import {devT} from '../../../../packages/i18n/src/catalog/en-US/next/dev/gallery.ts';
 import {framesFixtureMessages} from '../../../../packages/i18n/src/catalog/en-US/next/dev/frames-fixtures.ts';
 import type {InboxSnapshot} from '@core/inbox';
 import {settingsFramesFixtureMessages} from '../../../../packages/i18n/src/catalog/en-US/next/dev/settings-frames-fixtures.ts';
 import {shellFixtures, shellReference as sample} from '../../../../packages/i18n/src/catalog/en-US/next/dev/shell-fixtures';
-import {defineGalleryFamily, type GalleryCase} from '../gallery-registry';
+import {defineGalleryFamily, type GalleryCase, type GalleryMessageId} from '../gallery-registry';
 import {Button, Select, Switch, Tabs, TextField} from '../../kit/controls';
 import {Segmented} from '../../kit/controls/Choices';
 import {PageStateFrame, SectionCard, SettingsListFrame, SettingsPageFrame, SheetFrame, StateRow} from '../../kit/frames';
@@ -31,7 +32,7 @@ const serverFacts = [
   {id: 'database', text: shellFixtures['next.dev.shell.database'], role: 'supplement' as const},
 ];
 const seconds = sample.seconds;
-const t = createI18n().t;
+const t = devT;
 type FrameFixture = keyof typeof framesFixtureMessages extends `next.frames.fixture.${infer Name}` ? Name : never;
 const fx = (name: FrameFixture) => formatMessage(framesFixtureMessages[`next.frames.fixture.${name}`]);
 const shortcutItems: ShellAction[] = [
@@ -267,7 +268,7 @@ const NotFound = () => <Page current="movies"><PageStateFrame icon="i-film" titl
 const WentWrong = () => <Page current="home"><PageStateFrame icon="i-warn" tone="error" title={f('wentWrong')} body={f('wentWrongBody')} primaryAction={{id: 'retry', label: fx('tryAgain'), icon: 'i-retry', onPress: none}} secondaryAction={{id: 'home', label: f('goHome'), onPress: none}} /></Page>;
 const PlaybackFailed = () => <Window><PageStateFrame icon="i-warn" tone="error" title={f('playbackFailed')} body={f('playbackFailedBody')} primaryAction={{id: 'version', label: f('otherVersion'), onPress: none}} secondaryAction={{id: 'retry', label: fx('tryAgain'), onPress: none}} /></Window>;
 
-const section = (id: string, label: string, render: () => ReactNode, height = 900): GalleryCase => ({id, labelKey: `next.platform.frame.${label}` as MessageId, width: 1440, height, render});
+const section = (id: string, label: string, render: () => ReactNode, height = 900): GalleryCase => ({id, labelKey: `next.platform.frame.${label}` as GalleryMessageId, width: 1440, height, render});
 export default defineGalleryFamily({id: 'frames-settings', labelKey: 'next.platform.frame.family', cases: [
   section('settings-index', 'settingsList', () => <SettingsList />, 1400),
   section('settings-search', 'settingsList', () => <SettingsList search />),

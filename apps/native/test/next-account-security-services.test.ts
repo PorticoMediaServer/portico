@@ -35,7 +35,6 @@ test('native Password and Two-step use current Services routes and inline proof'
     '../../../../packages/client-core/src/account-notifications': {},
     '../../../../packages/client-core/src/portico-server-list': {},
     '../../../../packages/client-core/src/portico-servers': {},
-    '../../../../packages/client-core/src/provider-security-proof': {},
     'react-native': {NativeModules: {}}, '../../../../packages/client-core/src': {ApiError},
     '../../../../packages/client-core/src/portico-services-native': {porticoAccountForCall, porticoApiError, readPorticoAccountSecurity},
     '../../../../packages/client-core/src/hosted-security': {parseSecurityResult},

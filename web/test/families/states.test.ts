@@ -7,6 +7,7 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {transformTsx} from '../transform-tsx.mjs';
 import {defaultI18n, messageArguments, parseMessage} from '../../../packages/i18n/src/index.ts';
+import {devT} from '../../../packages/i18n/src/catalog/en-US/next/dev/gallery.ts';
 import {statesMessages} from '../../../packages/i18n/src/catalog/en-US/next/states.ts';
 import {presentError} from '../../../packages/client-core/src/presentation/errors.ts';
 import {knownProgress, loadingPhase, skeletonGridWindow} from '../../src/kit/states/model.ts';
@@ -77,8 +78,8 @@ test('phone grid preserves three poster columns and never stretches into desktop
 });
 
 test('viewer Details omits owner codes and owner content even if an unsafe caller carries them', () => {
-  const owner = {ownerMark:createElement('span',null,'supplied mark'),ownerTag:createElement('span',null,defaultI18n.t('next.states.ownerOnly')),paragraphs:['private-diagnostic'],codes:['decoder_contradiction'],actions:[]};
-  const facts = [{id:'computer',label:defaultI18n.t('next.states.thisComputer'),value:defaultI18n.t('next.states.online')}];
+  const owner = {ownerMark:createElement('span',null,'supplied mark'),ownerTag:createElement('span',null,devT('next.states.ownerOnly')),paragraphs:['private-diagnostic'],codes:['decoder_contradiction'],actions:[]};
+  const facts = [{id:'computer',label:devT('next.states.thisComputer'),value:devT('next.states.online')}];
   const viewer = renderToStaticMarkup(createElement(DetailsPanel,{audience:'viewer',facts,owner} as never));
   assert.match(viewer,/Online/);
   assert.doesNotMatch(viewer,/private-diagnostic|decoder_contradiction|Owner only|data-owner-diagnostics/);

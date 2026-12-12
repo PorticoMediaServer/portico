@@ -25,7 +25,6 @@ test('account export needs fresh proof, keeps its direct file on this opening, a
     '../../../../packages/client-core/src': {ApiError},
     '../../../../packages/client-core/src/account-notifications': {},
     '../../../../packages/client-core/src/hosted-security': {},
-    '../../../../packages/client-core/src/provider-security-proof': {},
     '../../../../packages/client-core/src/presentation/errors': {presentError},
     './account-work': {accountExpectation: () => scope, nativeAccountWork: async (_: unknown, work: any, guard: any) => {
       assert(guard.isCurrent()); return work(session);

@@ -114,6 +114,8 @@ test('the Android platform player declares only the subtitles it draws: plain te
   assert.equal(d.engines.native.embeddedAudioSwitching, true);
   assert.deepEqual([...d.engines.mpv!.subtitleRendering!], ['text', 'ass', 'pgs', 'vobsub', 'dvb']);
   assert.ok(d.engines.mpv!.audioPassthrough!.some(a => a.codec === 'dts'), 'Android mpv forwards receiver passthrough capabilities');
+  assert.ok(!d.engines.mpv!.audio!.some(a => a.codec === 'dts'), 'passthrough does not add DTS to software decode');
+  assert.ok(d.engines.mpv!.transports!.find(t => t.transport === 'direct')!.audio!.includes('dts'), 'direct transport carries receiver passthrough codecs');
   assert.ok(JSON.stringify(d).length < 64 * 1024);
 });
 

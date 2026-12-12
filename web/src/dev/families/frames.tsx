@@ -1,9 +1,9 @@
 import {useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode} from 'react';
-import {formatMessage, type MessageId} from '@i18n';
+import {formatMessage} from '@i18n';
 import {ArtworkScheduler} from '@core/artwork';
 import type {FactPart} from '@portico/client-core/kit-model';
 import {framesFixtureMessages} from '../../../../packages/i18n/src/catalog/en-US/next/dev/frames-fixtures.ts';
-import {defineGalleryFamily, type GalleryCase} from '../gallery-registry';
+import {defineGalleryFamily, type GalleryCase, type GalleryMessageId} from '../gallery-registry';
 import type {ArtworkImage, ArtworkSource} from '../../kit/artwork';
 import {PosterCard, SquareCard} from '../../kit/cards';
 import {Button, Switch, TextField} from '../../kit/controls';
@@ -184,7 +184,7 @@ const RegionsSheet = () => <Window><SheetFrame open onOpenChange={none} task="ta
 const RegionsSignIn = () => <SignInFrame back={own.back} title={f('ownTitle')} lede={f('ownLede')}><Region name="regionForm" flexible height="calc(var(--frame-row-two-line) * 4)" /></SignInFrame>;
 const RegionsState = () => <Window><PageStateFrame icon="i-info" title={f('ownStateTitle')} body={f('ownStateBody')} primaryAction={{id: 'primary', label: f('ownPrimary'), onPress: none}} secondaryAction={{id: 'secondary', label: f('ownSecondary'), onPress: none}} /></Window>;
 
-const section = (id: string, label: string, render: ComponentType, height = 900): GalleryCase => ({id, labelKey: `next.platform.frame.${label}` as MessageId, width: 1440, height, render});
+const section = (id: string, label: string, render: ComponentType, height = 900): GalleryCase => ({id, labelKey: `next.platform.frame.${label}` as GalleryMessageId, width: 1440, height, render});
 export default defineGalleryFamily({id: 'frames', labelKey: 'next.platform.frame.family', cases: [
   section('backdrop', 'backdrop', () => <Window><div /></Window>),
   section('settings-list', 'settingsList', SettingsList),

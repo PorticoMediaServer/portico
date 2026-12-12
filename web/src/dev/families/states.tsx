@@ -1,6 +1,7 @@
 import {useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode} from 'react';
-import {defaultI18n, formatMessage, type MessageId} from '@i18n';
+import {defaultI18n, formatMessage} from '@i18n';
 import {statesFixtureMessages} from '../../../../packages/i18n/src/catalog/en-US/next/dev/states-fixtures';
+import {devT, type GalleryMessageId} from '../../../../packages/i18n/src/catalog/en-US/next/dev/gallery.ts';
 import {ArtworkScheduler} from '@core/artwork';
 import {cardText} from '@portico/client-core/kit-model';
 import {defineGalleryFamily, type GalleryCase} from '../gallery-registry';
@@ -12,7 +13,7 @@ import {OwnerTag, ServerMark} from '../../kit/shell';
 import {CountdownRing, DetailsPanel, GridSkeleton, HomeSkeleton, KeyboardShortcuts, StateLayout, StateSentence, StateSteps, StateView, TitleSkeleton, type DetailsFact, type SkeletonArtwork, type StateAction, type StateContentProps} from '../../kit/states';
 import styles from '../../kit/states/gallery.module.css';
 
-const t = defaultI18n.t;
+const t = devT;
 const fixture = (key: keyof typeof statesFixtureMessages) => formatMessage(statesFixtureMessages[key], {}, {locale:'en-US'});
 const referenceFacts = {
   serverName: fixture('next.states.fixture.server'), libraryName: fixture('next.states.fixture.library'), showName: fixture('next.states.fixture.show'), phoneShow: fixture('next.states.fixture.phoneShow'),
@@ -214,7 +215,7 @@ function ShortcutCase() {
 }
 function ProgressUnknown() { return <div className={styles.progressStage}><CountdownRing progress={null} accessibilityLabel={t('next.states.unknownProgress')}/></div>; }
 
-const specimen = (id:string,labelKey:MessageId,width:number,height:number,render:ComponentType):GalleryCase => ({id,labelKey,width,height,render});
+const specimen = (id:string,labelKey:GalleryMessageId,width:number,height:number,render:ComponentType):GalleryCase => ({id,labelKey,width,height,render});
 export default defineGalleryFamily({id:'states',labelKey:'next.states.family',cases:[
   specimen('connection-owner','next.states.caseConnection',1440,900,Connection),
   specimen('connection-viewer','next.states.caseConnection',1440,900,()=> <Connection owner={false}/>),

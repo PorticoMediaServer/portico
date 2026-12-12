@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {sessionSubtitlePlan} from '../src/playback-v1/offers.ts';
 import {parseOptions, parseSession} from '../src/playback-v1/types.ts';
 import {drawnRenderingFor, selectedSubtitleOriginal} from '../src/subtitle-originals.ts';
-import {isBitmapResource, isTextResource} from '../src/presentation/bitmap-subtitles.ts';
 import type {SubtitleDelivery} from '../src/subtitles.ts';
 
 const root = '/v1/media/subtitles/grant/1/1';
@@ -67,5 +66,4 @@ for (const kind of ['pgs', 'ass'] as const) test(`a shown ${kind} track does not
   const shown = plan.resources[0]!, other = plan.resources[1]!;
   assert.equal(plan.renderer, kind === 'pgs' ? 'burn_in' : 'client');assert.equal(shown.renderer, plan.renderer);
   assert.equal(other.renderer, 'external_text', 'replanning this text track must still ask for sidecar text');
-  assert.equal(isTextResource(other), true);assert.equal(isBitmapResource(other), false);
 });

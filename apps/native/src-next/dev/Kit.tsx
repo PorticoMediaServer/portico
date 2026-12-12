@@ -2,7 +2,7 @@ import React, {useEffect, useState, type ComponentType} from 'react';
 import {Dimensions, Linking, LogBox, Platform, Pressable, ScrollView, Settings, Text, View} from 'react-native';
 import {OverlaysProvider} from '../kit/overlays';
 import {SafeAreaView} from 'react-native-safe-area-context';
-import {defaultI18n} from '../../../../packages/i18n/src/index';
+import {devT} from '../../../../packages/i18n/src/catalog/en-US/next/dev/gallery';
 import {Icon} from '../kit/Icon';
 import {useTheme} from '../kit/theme';
 import {BlurView, glassRecipe} from '../platform/native-blur';
@@ -55,7 +55,7 @@ export function Kit({initialGallery, presentation = 'catalogue', captured = fals
   const available = galleriesForPlatform(galleries, theme.platform === 'web' ? 'tablet' : theme.platform);
   const current = available.find(gallery => gallery.id === selected);
   const Screen = current?.render;
-  const t = defaultI18n.t;
+  const t = devT;
   // The private compiled evidence entry injects this Kit through App's normal
   // KitHost shell slot. Families keep the catalogue gutter they were authored in;
   // Canvas's negative gutter therefore cancels exactly once, at the window edge.

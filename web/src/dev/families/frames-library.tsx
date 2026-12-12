@@ -6,7 +6,7 @@ import {browseNameId} from '@core/presentation/browse-toolbar';
 import {libraryTabs} from '@core/presentation/library-tabs';
 import {appliedFilterParts, browseToolbarModel, type FactPart} from '@portico/client-core/kit-model';
 import {libraryFramesCapabilities, libraryFramesFixtureMessages, libraryFramesPosters, type LibraryFramesFixtureId} from '../../../../packages/i18n/src/catalog/en-US/next/dev/library-frames-fixtures';
-import {defineGalleryFamily, type GalleryCase} from '../gallery-registry';
+import {defineGalleryFamily, type GalleryCase, type GalleryMessageId} from '../gallery-registry';
 import {frameForm, frameSpec} from '@design';
 import {AmbientArt, Artwork} from '../../kit/artwork';
 import {BrowseToolbar, FilterBuilder, FilteredEmpty, LibraryMenu, type BrowseLabels, type FilterFieldChange, type FilterFieldState} from '../../kit/browse';
@@ -215,7 +215,7 @@ function RegionsBrowse() {
     toolbar={box('toolbar')} grid={<Region name="regionRows" flexible />} alphabet={<Region label="alphabet" height="400px" />} /></Window>;
 }
 
-const section = (id: string, label: string, render: ComponentType, height = 900): GalleryCase => ({id, labelKey: `next.platform.frame.${label}` as MessageId, width: 1440, height, render});
+const section = (id: string, label: string, render: ComponentType, height = 900): GalleryCase => ({id, labelKey: `next.platform.frame.${label}` as GalleryMessageId, width: 1440, height, render});
 export default defineGalleryFamily({id: 'frames-library', labelKey: 'next.platform.frame.libraryFamily', cases: [
   section('browse-home', 'browseHome', BrowseHome),
   section('browse-list', 'browseList', () => <BrowseList />),

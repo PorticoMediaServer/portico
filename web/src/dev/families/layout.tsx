@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {defaultI18n} from '@i18n';
+import {devT} from '../../../../packages/i18n/src/catalog/en-US/next/dev/gallery.ts';
 import {cardText, type CardSubject} from '@portico/client-core/kit-model';
 import {createWindowedCollection} from '@core/collections/windowed';
 import {AmbientArt, Artwork, createArtworkRuntime, type AmbientArtSource} from '../../kit/artwork';
@@ -69,7 +69,7 @@ const candidates: readonly Candidate[] = slides.map((slide, index) => ({
   reason: slide.querySelector('.why')!.textContent!, overview: slide.querySelector('.blurb')!.textContent!, url: pictures[index], thumbnail: pictures[index], poster: posters[index],
   facts: [...slide.querySelectorAll('.meta > *')].map((part, i) => ({id: part.classList.contains('tag') ? index === 0 ? 'season-count' : 'duration' : `reference-fact-${i}`, text: part.textContent!, role: 'value' as const})),
 }));
-const t = defaultI18n.t;
+const t = devT;
 const tvReference = new DOMParser().parseFromString(tvHtml, 'text/html').querySelector('#f1 .tvc')!;
 const tvEntry: Candidate = {id: 'reference-tv-focused', title: tvReference.querySelector('.lockup')!.textContent!, url: lastOfUs, poster: posterLastOfUs,
   overview: tvReference.querySelector('.blurb')!.textContent!, facts: [...tvReference.querySelectorAll('.meta > :not(.mprog)')].map((part, index) => ({id: part.classList.contains('tag') ? 'season-count' : `reference-${index}`, text: part.textContent!, role: 'value'})),

@@ -1,9 +1,9 @@
 import {useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode} from 'react';
-import {defaultI18n, formatMessage, type MessageId} from '@i18n';
+import {defaultI18n, formatMessage} from '@i18n';
 import type {FactPart} from '@portico/client-core/kit-model';
 import {framesFixtureMessages} from '../../../../packages/i18n/src/catalog/en-US/next/dev/frames-fixtures.ts';
 import {playerFixtureMessages} from '../../../../packages/i18n/src/catalog/en-US/next/dev/player-fixtures.ts';
-import {defineGalleryFamily, type GalleryCase} from '../gallery-registry';
+import {defineGalleryFamily, type GalleryCase, type GalleryMessageId} from '../gallery-registry';
 import {ArtworkGlow, type AmbientArtSource} from '../../kit/artwork';
 import {EpisodeTile} from '../../kit/cards';
 import {Button, Chip, Tabs, TextField} from '../../kit/controls';
@@ -287,7 +287,7 @@ function Audio({variant}: {variant: AudioVariant}) {
     panel={panel} />{save}</Layer>;
 }
 
-const section = (id: string, label: string, render: ComponentType, height = 900): GalleryCase => ({id, labelKey: `next.platform.frame.${label}` as MessageId, width: 1440, height, render});
+const section = (id: string, label: string, render: ComponentType, height = 900): GalleryCase => ({id, labelKey: `next.platform.frame.${label}` as GalleryMessageId, width: 1440, height, render});
 export default defineGalleryFamily({id: 'frames-player', labelKey: 'next.platform.frame.playerFamily', cases: [
   section('player', 'player', () => <Player />),
   ...(['paused', 'buffering', 'scrubbing', 'missing'] as const).map(state => section(`player-${state}`, 'player', () => <Player state={state} />)),

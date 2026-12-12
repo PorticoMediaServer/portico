@@ -9,18 +9,12 @@ export const ownerParityMessages = {
   'web.nowPlaying.positionOf': 'At {position} of {duration}',
   'web.nowPlaying.moveTo': 'Move to…',
   'web.nowPlaying.moveTitle': 'Move “{title}”',
-  'web.nowPlaying.moveBody': 'Playback on {viewer}’s device jumps to the point you choose.',
   'web.nowPlaying.moveConfirm': 'Move here',
   // ── Streaming › Playback problems ──
   // ── Live TV › Recording › Tuners ──
   'server.tuners.whoseProfile': '{profile} ({account})',
   // ── Live TV › a source › Import limits ──
-  'server.liveSource.limits': 'Import limits for this source',
-  'server.liveSource.limitsHelp': 'Set lower limits for this source alone. Leave blank to use the server defaults.',
-  'server.liveSource.limitDefault': 'Server: {value}',
   // ── Metadata › Subtitles found online ──
-  'server.metadata.subtitles': 'Subtitles found online',
-  'server.metadata.subtitlesLede': 'Portico searches OpenSubtitles.com with your own free account and API key. Create an account at opensubtitles.com, then add an API consumer in your profile there to get a key.',
   'server.metadata.openSubtitlesGetKey': 'Get a key at OpenSubtitles.com',
   'server.metadata.openSubtitlesKey': 'OpenSubtitles API key',
   'server.metadata.openSubtitlesUser': 'OpenSubtitles username',
@@ -29,10 +23,8 @@ export const ownerParityMessages = {
   'server.metadata.openSubtitlesKeyOwn': 'Your key is saved',
   'server.metadata.openSubtitlesKeyEnvironment': 'Set in the server’s environment',
   'server.metadata.openSubtitlesKeyNone': 'No key yet',
-  'server.metadata.openSubtitlesAccountEnvironment': 'An account is set in the server’s environment',
   'server.metadata.openSubtitlesPasswordSaved': 'A password is saved',
   'server.metadata.openSubtitlesRemoveKey': 'Remove my key',
-  'server.metadata.openSubtitlesSignOut': 'Remove the account',
   // The connection: set up, working, refused and why, downloads left today.
   'server.metadata.openSubtitlesConnection': 'Connection',
   'server.metadata.openSubtitlesTest': 'Test connection',
@@ -61,12 +53,7 @@ export const ownerParityMessages = {
   'title.merge.action': 'Merge with another title…',
   // ── Owner wording on phones and tablets: each says what it is, not the nearest phrase ──
   'api.tokens.share': 'Share or copy the token',
-  'api.webhooks.shareSecret': 'Share or copy the secret',
   'api.mcp.shareAddress': 'Share or copy the address',
-  'server.reports.share': 'Share this report',
-  'api.webhooks.off': 'Off',
-  'server.metadata.keyUnsaved': 'Your new key is used once you save.',
   'server.dashboard.freeSpace': 'Free space',
   'server.dashboard.porticoFiles': 'Portico’s own files',
-  'server.people.hoursTimeHelp': 'Type a time, such as 8:30 or 20:15.',
 } as const;

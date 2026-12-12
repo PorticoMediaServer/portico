@@ -1,12 +1,12 @@
 import {useEffect, useMemo, useRef, useState, type CSSProperties, type ComponentType, type ReactNode} from 'react';
-import {defaultI18n, formatMessage, type MessageId} from '@i18n';
+import {defaultI18n, formatMessage} from '@i18n';
 import {frameForm, frameSpec} from '@design';
 import {libraryTabs} from '@core/presentation/library-tabs';
 import {browseToolbarModel} from '@portico/client-core/kit-model';
 import type {FactPart} from '@portico/client-core/kit-model';
 import {newFramesFixtureMessages} from '../../../../packages/i18n/src/catalog/en-US/next/dev/newframes-fixtures.ts';
 import {titleFixtureMessages} from '../../../../packages/i18n/src/catalog/en-US/next/dev/title-fixtures.ts';
-import {defineGalleryFamily, type GalleryCase} from '../gallery-registry';
+import {defineGalleryFamily, type GalleryCase, type GalleryMessageId} from '../gallery-registry';
 import {AmbientArt, ChannelMark} from '../../kit/artwork';
 import {Icon} from '../../kit/Icon';
 import {CircleCard, EpisodeTile, GenreTile, LiveCard, PosterCard, QuickTile, ResumeCard, SquareCard} from '../../kit/cards';
@@ -436,7 +436,7 @@ function Reader({panel}: {panel?: 'contents' | 'display'}) {
   </div>;
 }
 
-const section = (id: string, label: string, render: ComponentType, height = 900): GalleryCase => ({id, labelKey: `next.platform.frame.${label}` as MessageId, width: 1440, height, render});
+const section = (id: string, label: string, render: ComponentType, height = 900): GalleryCase => ({id, labelKey: `next.platform.frame.${label}` as GalleryMessageId, width: 1440, height, render});
 export default defineGalleryFamily({id: 'frames-newframes', labelKey: 'next.platform.frame.family', cases: [
   section('search-empty', 'searchEmpty', SearchEmpty), section('search-results', 'searchResults', SearchResults), section('search-none', 'searchNone', SearchNone),
   section('live-guide', 'liveGuide', () => <LiveGuide/>, 1400), section('live-details', 'liveDetails', () => <LiveGuide details/>), section('live-list', 'liveList', LiveList),

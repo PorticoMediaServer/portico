@@ -1,6 +1,6 @@
 import React, {useRef, useState} from 'react';
 import {Platform, Text, View, type StyleProp, type ViewStyle} from 'react-native';
-import {defaultI18n} from '../../../../../../packages/i18n/src/index';
+import {devT} from '../../../../../../packages/i18n/src/catalog/en-US/next/dev/gallery';
 import {statesNativeFixtures} from '../../../../../../packages/i18n/src/catalog/en-US/next/dev/states-native-fixtures';
 import {cardText} from '../../../../../../packages/client-core/src/presentation/kit-model/index';
 import {Artwork, CoverFan, type AmbientArtSource, type ArtworkSource, type ArtworkStatus} from '../../../kit/artwork';
@@ -13,7 +13,7 @@ import {CountdownRing, DetailsPanel, GridSkeleton, HomeSkeleton, StateLayout, St
 import type {Gallery} from '../../gallery-registry';
 import {referenceOrigin} from '../../reference-art';
 
-const t = defaultI18n.t;
+const t = devT;
 // Approved reference content is confined to the __DEV__ family graph. No production adapter imports it.
 const fixture = {...statesNativeFixtures,
   available: [{id: 'home', path: 'pool/movies/12-angry-men.jpg', title: statesNativeFixtures.filmOne, year: 1957}, {id: 'alien', path: 'pool/movies/alien.jpg', title: statesNativeFixtures.filmTwo, year: 1979}],
@@ -90,7 +90,7 @@ function Connection({detailsInitially = false, owner = false, testID}: {detailsI
 
 /** The TV Home's own recovery part (kit/states/TVHomeRecovery), with fixture facts. */
 function TVHomeRecoveryCase() {
-  const t = defaultI18n.t, opener = useRef<View>(null), [details, setDetails] = useState(false);
+  const t = devT, opener = useRef<View>(null), [details, setDetails] = useState(false);
   return <Canvas><TVHomeRecovery title={t('next.states.cantReach', {server: fixture.server})} body={t('next.states.cantReachBody')}
     retry={{progress: retryProgress(30, 90), label: t('next.states.retryIn', {seconds: 30}), detail: t('next.states.triesSince', {count: 6, time: fixture.since})}}
     facts={[t('next.states.triesSince', {count: 6, time: fixture.since}), t('next.states.retryIn', {seconds: 30})]}
