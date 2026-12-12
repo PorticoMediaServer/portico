@@ -155,9 +155,15 @@ func textDocument(cues []StyledCue) ([]byte, error) {
 // the plain cues a player draws itself: styling beyond italics and "at the top"
 // is dropped.
 func TextDocument(raw []byte, format string, durationUS int64) ([]byte, error) {
-	parse := func() ([]StyledCue, error) { return ParseTolerant(raw, format, durationUS) }
+	return TextDocumentWithLanguage(raw, format, durationUS, "")
+}
+
+// TextDocumentWithLanguage parses any text subtitle using the track's language
+// as a charset prior for non-UTF-8 files.
+func TextDocumentWithLanguage(raw []byte, format string, durationUS int64, language string) ([]byte, error) {
+	parse := func() ([]StyledCue, error) { return ParseTolerantWithLanguage(raw, format, durationUS, language) }
 	if format == "ass" || format == "ssa" {
-		parse = func() ([]StyledCue, error) { return ParseASSAsText(raw, durationUS) }
+		parse = func() ([]StyledCue, error) { return ParseASSAsTextWithLanguage(raw, durationUS, language) }
 	}
 	cues, err := parse()
 	if err != nil {
@@ -170,7 +176,13 @@ func TextDocument(raw []byte, format string, durationUS int64) ([]byte, error) {
 // ASS script, which is the form the converter draws into a picture. It keeps what
 // the plain cues keep: the words, italics and "at the top".
 func TextAsASS(raw []byte, format string, durationUS int64) ([]byte, error) {
-	cues, err := ParseTolerant(raw, format, durationUS)
+	return TextAsASSWithLanguage(raw, format, durationUS, "")
+}
+
+// TextAsASSWithLanguage converts a text subtitle into a plain ASS script using
+// the track's language as a charset prior for non-UTF-8 files.
+func TextAsASSWithLanguage(raw []byte, format string, durationUS int64, language string) ([]byte, error) {
+	cues, err := ParseTolerantWithLanguage(raw, format, durationUS, language)
 	if err != nil {
 		return nil, err
 	}

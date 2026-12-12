@@ -137,12 +137,12 @@ func Parse(r io.Reader) (Facts, error) {
 			if data := extradata(fields["extradata"]); len(data) > 0 {
 				f.DecoderConfig = base64.StdEncoding.EncodeToString(data)
 			}
-			if v := fields["tag:iTunSMPB"]; v != "" {
+			if v := findTagFold(fields, "tag:iTunSMPB"); v != "" {
 				itun = v
 			}
 		case "format":
 			f.Container = containerOf(fields["format_name"], f.Codec)
-			if v := fields["tag:iTunSMPB"]; v != "" {
+			if v := findTagFold(fields, "tag:iTunSMPB"); v != "" {
 				itun = v
 			}
 		}
@@ -189,7 +189,7 @@ func Parse(r io.Reader) (Facts, error) {
 	// exact total. It wins when it fits the decoded stream; FFmpeg applies its
 	// delay (as an edit list) but never its end padding.
 	if delay, total, ok := parseITunSMPB(itun); ok {
-		if delay+total <= frames {
+		if delay <= frames && total <= frames-delay {
 			f.StartFrames, f.DurationFrames, f.EndFrames, f.TrimSource = delay, total, frames-delay-total, "itunsmpb"
 		} else {
 			f.TrimSource = "measured"
@@ -205,6 +205,18 @@ func Parse(r io.Reader) (Facts, error) {
 		f.BitRate = 0
 	}
 	return f, nil
+}
+
+func findTagFold(fields map[string]string, key string) string {
+	if v := fields[key]; v != "" {
+		return v
+	}
+	for k, v := range fields {
+		if strings.EqualFold(k, key) && v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func sourceOf(f Facts) string {

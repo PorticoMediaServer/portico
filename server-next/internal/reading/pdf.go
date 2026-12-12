@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/klippa-app/go-pdfium"
 	"github.com/klippa-app/go-pdfium/requests"
@@ -112,8 +113,13 @@ func PDF(r io.ReaderAt, size, coverLimit int64) (PDFInfo, []byte, error) {
 	}
 	info, cover, err := pdfiumRead(r, size, coverLimit)
 	if err != nil {
-		if coverLimit <= 0 && (quick.Title != "" || quick.Author != "" || quick.Year != "") {
+		// Preserve extracted /Info metadata if cover rendering failed (e.g. broken page 0
+		// or password-protected pages with readable /Info dictionary).
+		if quick.Title != "" || quick.Author != "" || quick.Year != "" {
 			return quick, nil, nil
+		}
+		if info.Title != "" || info.Author != "" || info.Year != "" {
+			return info, nil, nil
 		}
 		return quick, nil, err
 	}
@@ -388,6 +394,15 @@ func decodePDFHex(b []byte) string {
 	return decodePDFBytes(raw)
 }
 
+// pdfDocHigh maps PDFDocEncoding bytes 0x80..0xA0 (PDF 1.7 Annex D.2) to Unicode.
+var pdfDocHigh = [...]rune{
+	0x2022, 0x2020, 0x2021, 0x2026, 0x2014, 0x2013, 0x0192, 0x2044,
+	0x2039, 0x203a, 0x2212, 0x2030, 0x201e, 0x201c, 0x201d, 0x2018,
+	0x2019, 0x201a, 0x2122, 0xfb01, 0xfb02, 0x0141, 0x0152, 0x0160,
+	0x0178, 0x017d, 0x0131, 0x0142, 0x0153, 0x0161, 0x017e, 0xfffd,
+	0x20ac,
+}
+
 func decodePDFBytes(raw []byte) string {
 	if len(raw) >= 2 && raw[0] == 0xFE && raw[1] == 0xFF {
 		body := raw[2:]
@@ -400,7 +415,22 @@ func decodePDFBytes(raw []byte) string {
 	if len(raw) >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF {
 		return string(raw[3:])
 	}
-	return string(raw)
+	if utf8.Valid(raw) {
+		return string(raw)
+	}
+	var b strings.Builder
+	b.Grow(len(raw))
+	for _, c := range raw {
+		switch {
+		case c < 0x80:
+			b.WriteByte(c)
+		case c <= 0xa0:
+			b.WriteRune(pdfDocHigh[c-0x80])
+		default:
+			b.WriteRune(rune(c))
+		}
+	}
+	return b.String()
 }
 
 func cleanPDFText(s string) string {

@@ -293,6 +293,26 @@ func (h *HLS) start(ctx context.Context, id string, from int) error {
 			return ctx.Err()
 		}
 		h.mu.Lock()
+		s = h.streams[id]
+		if s == nil {
+			return ErrGrantEnded
+		}
+		if e := finishedStreamError(s.state); e != nil {
+			return e
+		}
+		if s.output == "failed" {
+			return nil
+		}
+		if h.ctx.Err() != nil {
+			return h.ctx.Err()
+		}
+		if h.moving[id] != nil || h.memoryFull[id] {
+			return ErrSegmentPreparing
+		}
+		if h.cleaning[id] {
+			return errors.New("playback output is being freed")
+		}
+		videoConversion = s.plan == nil || s.plan.VideoAction == "convert"
 
 	}
 	if _, ok := h.active[id]; ok {

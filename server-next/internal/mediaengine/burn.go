@@ -116,7 +116,7 @@ func (e *Engine) burnLoader(p *planned, source streaming.Source) func(context.Co
 				out.Companion, err = e.place("").streams.SubtitleFile(ctx, source)
 			}
 		case b.kind == "text":
-			out.Data, err = subtitles.TextAsASS(out.Data, subtitleFormat(b.track), 0)
+			out.Data, err = subtitles.TextAsASSWithLanguage(out.Data, subtitleFormat(b.track), 0, b.track.Language)
 		}
 		return out, err
 	}

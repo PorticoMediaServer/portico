@@ -273,6 +273,10 @@ func (s *Service) serveImagePage(w http.ResponseWriter, r *http.Request, g grant
 // early instead of sending more.
 func sendEntry(w http.ResponseWriter, f *bookFile, a *archive, name, contentType string) {
 	entry := a.entries[name]
+	if entry == nil || entry.UncompressedSize64 > maxPartSize {
+		damaged(w, f, "book_damaged", errDamaged.Error())
+		return
+	}
 	rc, err := entry.Open()
 	if err != nil {
 		damaged(w, f, "book_damaged", errDamaged.Error())

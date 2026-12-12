@@ -135,6 +135,10 @@ func (h *HLS) watchWindow(
 				return false
 			}
 			if cfg.ThrottleBufferSeconds > 0 && window.produced >= from && ahead >= cfg.ThrottleBufferSeconds {
+				if ctx.Err() != nil || window.retired || window.relocating {
+					h.mu.Unlock()
+					return false
+				}
 				if window.cmd != nil && pauseProcess(window.cmd) {
 					window.paused = true
 					progressed = time.Now()

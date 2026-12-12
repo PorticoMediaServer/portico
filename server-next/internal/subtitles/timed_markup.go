@@ -51,8 +51,8 @@ func finishMarkup(cues []StyledCue, durationUS int64) ([]StyledCue, error) {
 	sort.SliceStable(kept, func(i, j int) bool { return kept[i].StartMS < kept[j].StartMS })
 	return kept, nil
 }
-func parseSAMI(raw []byte, durationUS int64) ([]StyledCue, error) {
-	decoded, e := decodeLoosely(raw)
+func parseSAMI(raw []byte, durationUS int64, language string) ([]StyledCue, error) {
+	decoded, e := DecodeSubtitleText(raw, language)
 	if e != nil {
 		return nil, e
 	}
@@ -115,8 +115,8 @@ func markupTime(s string) (int64, bool) {
 	}
 	return 0, false
 }
-func parseTTML(raw []byte, durationUS int64) ([]StyledCue, error) {
-	decoded, e := decodeLoosely(raw)
+func parseTTML(raw []byte, durationUS int64, language string) ([]StyledCue, error) {
+	decoded, e := DecodeSubtitleText(raw, language)
 	if e != nil {
 		return nil, e
 	}

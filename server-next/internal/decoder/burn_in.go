@@ -98,10 +98,11 @@ func subtitleFit(b BurnIn) string {
 }
 
 // FFmpeg parses AVOptions and then the filter graph, so paths need both
-// escaping layers, including the Windows drive colon and backslashes.
+// escaping layers, including the Windows drive colon, backslashes, and
+// whitespace (av_get_token trims unescaped leading/trailing spaces and tabs).
 func escapeFilterPath(path string) string {
-	path = strings.NewReplacer("\\", "\\\\", "'", "\\'", ":", "\\:").Replace(path)
-	return strings.NewReplacer("\\", "\\\\", "'", "\\'", ",", "\\,", "[", "\\[", "]", "\\]", ";", "\\;").Replace(path)
+	path = strings.NewReplacer("\\", "\\\\", "'", "\\'", ":", "\\:", " ", "\\ ", "\t", "\\\t").Replace(path)
+	return strings.NewReplacer("\\", "\\\\", "'", "\\'", ",", "\\,", "[", "\\[", "]", "\\]", ";", "\\;", " ", "\\ ", "\t", "\\\t").Replace(path)
 }
 
 // Subtitle white is 100-nit BT.709, independently converted to the HDR output

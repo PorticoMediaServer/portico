@@ -409,7 +409,7 @@ func BuildConversion(r ConversionRequest) (ConversionGraph, error) {
 				// in the wrong place on an already-scaled picture.
 				burnInput := *r.BurnIn
 				burnInput.DynamicRange = target.DynamicRange
-				graph, extra, err := hardwareBurnInGraph(backend, burnInput, strings.Join(filters, ","), scale+","+encoderSurface+surface)
+				graph, extra, err := hardwareBurnInGraphForDevice(backend, r.Probe.Device, burnInput, strings.Join(filters, ","), scale+","+encoderSurface+surface)
 				if err != nil {
 					return out, err
 				}

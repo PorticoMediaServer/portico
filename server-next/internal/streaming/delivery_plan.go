@@ -701,7 +701,7 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 		carrier := transportNamed(transports, transport)
 		audioToDecode := audio
 		if audio != nil && carrier != nil && len(audioRejections(audio, client, *carrier)) == 0 && serverCopyAudio(transport, audio.Codec) &&
-			!bitrateOver(audio.BitRate, in.Target.MaxAudioBitrateBPS) &&
+			!bitrateOver(max(audio.BitRate, audio.MaxBitRate), in.Target.MaxAudioBitrateBPS) &&
 			in.Source != nil &&
 			!audioOnly {
 			audioToDecode = nil
@@ -911,7 +911,7 @@ func planDelivery(in DeliveryInput) (p DeliveryPlan, err error) {
 	if audio == nil {
 		p.AudioAction, p.OutputAudioCodec = "none", ""
 	} else if t := transportNamed(transports, chosen.transport); t != nil && len(audioRejections(audio, client, *t)) == 0 && serverCopyAudio(chosen.transport, audio.Codec) &&
-		!bitrateOver(audio.BitRate, in.Target.MaxAudioBitrateBPS) && in.Source != nil {
+		!bitrateOver(max(audio.BitRate, audio.MaxBitRate), in.Target.MaxAudioBitrateBPS) && in.Source != nil {
 		p.AudioAction = "copy"
 	} else {
 		convertAudio()
