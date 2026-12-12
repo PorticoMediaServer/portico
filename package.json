@@ -1,5 +1,6 @@
 {
   "name": "portico",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "workspaces": [

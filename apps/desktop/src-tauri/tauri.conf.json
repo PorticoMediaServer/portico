@@ -19,7 +19,7 @@
     "category": "Entertainment",
     "shortDescription": "Portico",
     "copyright": "Portico contributors",
-    "license": "GPL-3.0-only",
+    "license": "MIT",
     "icon": [
       "icons/icon.png"
     ]

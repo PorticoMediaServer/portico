@@ -25,7 +25,7 @@ sub drawList()
     title.translation = [f.pageX, f.top]
     setType(title, "title", c.text)
     intro = m.list.createChild("Label")
-    intro.text = "Portico is free software. You can share it and change it under the GNU General Public License, version 3 or any later version. It comes with no warranty."
+    intro.text = "Portico is free software. You can share it and change it under the MIT License. It comes with no warranty."
     intro.translation = [f.pageX, f.top + title.boundingRect().height + 14]
     intro.width = f.introWidth
     intro.wrap = true

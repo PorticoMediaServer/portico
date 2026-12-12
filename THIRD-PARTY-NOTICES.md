@@ -1,6 +1,6 @@
 # Third-party notices
 
-Portico is licensed under the GPL, version 3 or later. It's built on a lot of other people's work, and those parts keep their own copyrights and licences. This file lists them.
+Portico is licensed under the MIT License. It's built on a lot of other people's work, and those parts keep their own copyrights and licences. This file lists them.
 
 The licence names below are an inventory, not a substitute for the licence texts themselves. If you distribute a Portico binary, keep the upstream notices and the matching source and build materials with it. Updates are identified by the versioned source files and lockfiles in this repository, never by an upstream project's moving default branch.
 

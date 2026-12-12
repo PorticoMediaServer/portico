@@ -2,7 +2,7 @@
 """The Roku app's open-source licences, as the other apps list theirs (packages/client-core
 src/licences): source/licences.json, read by Settings > This device > Open-source licenses.
 What the Roku package holds that others wrote: the Manrope font and the Lucide icons (drawn into
-the pictures by tools/make-assets.py); everything else is Portico's own, under the GPL.
+the pictures by tools/make-assets.py); everything else is Portico's own, under the MIT License.
 Run with --check to fail when the list is older than the files it is made from (tools/test.sh)."""
 import hashlib, json, os, sys
 
@@ -12,7 +12,7 @@ OUT = os.path.join(APP, 'source', 'licences.json')
 INPUTS = ['LICENSE', 'apps/roku/fonts/OFL-Manrope.txt', 'packages/design/LICENSE-LUCIDE']
 COMPONENTS = [
     # (id, name, licence, group, url, input, copyright taken from the text's head)
-    ('portico', 'Portico apps', 'GPL-3.0-or-later', 'portico', 'https://github.com/PorticoMediaServer/portico', 'LICENSE', False),
+    ('portico', 'Portico apps', 'MIT', 'portico', 'https://github.com/PorticoMediaServer/portico', 'LICENSE', True),
     ('icons:lucide', 'Lucide icons', 'ISC', 'fonts', 'https://lucide.dev', 'packages/design/LICENSE-LUCIDE', True),
     ('font:manrope', 'Manrope', 'OFL-1.1', 'fonts', 'https://github.com/googlefonts/manrope', 'apps/roku/fonts/OFL-Manrope.txt', True),
 ]

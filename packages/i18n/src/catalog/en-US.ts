@@ -1245,7 +1245,7 @@ export const enUS = {
   // ── Open-source licenses (Settings › About) ──────────────────────
   'licenses.title': 'Open-source licenses',
   'licenses.rowHelp': 'The software this app is built with, and the license of each part',
-  'licenses.portico.body': 'Portico is free software. You can share it and change it under the GNU General Public License, version 3 or any later version. It comes with no warranty.',
+  'licenses.portico.body': 'Portico is free software. You can share it and change it under the MIT License. It comes with no warranty.',
   'licenses.source.title': 'Source code',
   'licenses.source.portico': 'Portico Media Server and the web app',
   'licenses.source.apps': 'The Portico apps',

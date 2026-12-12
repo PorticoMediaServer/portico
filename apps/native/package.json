@@ -1,6 +1,7 @@
 {
   "name": "portico-apple",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "start": "react-native start --port 19424",
