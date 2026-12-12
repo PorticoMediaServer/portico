@@ -8,6 +8,7 @@ import android.os.Looper
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
+import com.facebook.react.bridge.BridgeReactContext
 import com.facebook.react.bridge.ReactApplicationContext
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -66,7 +67,7 @@ class PorticoSystemMediaTest {
   @Before fun setUp() {
     PorticoSystemMedia.current = null
     PorticoSystemMedia.activeSessionOwner = null
-    app = ReactApplicationContext(RuntimeEnvironment.getApplication())
+    app = BridgeReactContext(RuntimeEnvironment.getApplication())
     player = StubPlayer()
     registry = UniqueSessionRegistry()
   }
