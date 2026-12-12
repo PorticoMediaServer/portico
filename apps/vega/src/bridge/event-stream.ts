@@ -29,7 +29,7 @@ const groupEvents = /^\/v1\/groups\/[A-Za-z0-9_-]{1,128}\/events$/;
 type Piece = {done: boolean; data?: string};
 type Waiting = {resolve(piece: Piece): void; reject(error: Error): void};
 type Stream = {
-  xhr: XMLHttpRequest;
+  xhr?: XMLHttpRequest;
   url: string;
   /** The response has begun and `open` has answered. */
   begun: boolean;
@@ -38,6 +38,7 @@ type Stream = {
   seen: number;
   received: number;
   pieces: Uint8Array[];
+  pieceHead: number;
   /** Nothing more will arrive: `problem` says why when it was not an orderly end. */
   ended: boolean;
   problem?: Error;
@@ -47,6 +48,23 @@ type Stream = {
 };
 
 const streams = new Map<string, Stream>();
+
+function detachXhr(xhr: XMLHttpRequest | undefined): void {
+  if (!xhr) return;
+  xhr.onreadystatechange = null;
+  xhr.onprogress = null;
+  xhr.onload = null;
+  xhr.onerror = null;
+  xhr.ontimeout = null;
+}
+
+function abortXhr(stream: Stream): void {
+  const xhr = stream.xhr;
+  if (!xhr) return;
+  stream.xhr = undefined;
+  detachXhr(xhr);
+  try { xhr.abort(); } catch { /* already finished */ }
+}
 
 function allowed(url: unknown): URL | null {
   if (typeof url !== 'string' || url.length > 8192 || url.includes('#')) return null;
@@ -59,16 +77,27 @@ function allowed(url: unknown): URL | null {
 function release(identifier: string, stream: Stream): void {
   if (streams.get(identifier) === stream) streams.delete(identifier);
   for (const timer of stream.timers) clearTimeout(timer);
-  if (stream.quiet) clearTimeout(stream.quiet);
-  try { stream.xhr.abort(); } catch { /* already finished */ }
+  stream.timers = [];
+  if (stream.quiet) { clearTimeout(stream.quiet); stream.quiet = undefined; }
+  abortXhr(stream);
 }
 
 /** Hands the reader what it is waiting for, if that is now known. */
 function deliver(identifier: string, stream: Stream): void {
   const reading = stream.reading;
   if (!reading) return;
-  const piece = stream.pieces.shift();
-  if (piece) { stream.reading = undefined; reading.resolve({done: false, data: base64(piece)}); return; }
+  if (stream.pieceHead < stream.pieces.length) {
+    const piece = stream.pieces[stream.pieceHead];
+    stream.pieces[stream.pieceHead] = undefined as never;
+    stream.pieceHead++;
+    if (stream.pieceHead === stream.pieces.length) {
+      stream.pieces.length = 0;
+      stream.pieceHead = 0;
+    }
+    stream.reading = undefined;
+    reading.resolve({done: false, data: base64(piece)});
+    return;
+  }
   if (!stream.ended) return;
   stream.reading = undefined;
   release(identifier, stream);
@@ -89,14 +118,14 @@ function end(identifier: string, stream: Stream, problem?: Error): void {
     return;
   }
   // What was already received is not handed on after a failure: the reader starts again.
-  if (problem) stream.pieces = [];
-  try { stream.xhr.abort(); } catch { /* already finished */ }
+  if (problem) { stream.pieces.length = 0; stream.pieceHead = 0; }
+  abortXhr(stream);
   deliver(identifier, stream);
 }
 
 /** Cuts what has newly arrived into pieces the reader takes one at a time. */
 function take(identifier: string, stream: Stream, final = false): void {
-  if (stream.ended) return;
+  if (stream.ended || !stream.xhr) return;
   const text = String(stream.xhr.responseText ?? '');
   let endAt = text.length;
   if (!final && endAt > stream.seen) {
@@ -104,13 +133,20 @@ function take(identifier: string, stream: Stream, final = false): void {
     if (tail >= 0xd800 && tail <= 0xdbff) endAt--;
   }
   if (endAt <= stream.seen) return;
+  // Every UTF-16 code unit encodes to at least 1 UTF-8 byte; reject before slicing/encoding
+  // an oversized burst so a 1 MiB+ response does not allocate a doomed intermediate buffer.
+  if (stream.received + (endAt - stream.seen) > MAX_BYTES) {
+    stream.pieces.length = 0; stream.pieceHead = 0;
+    end(identifier, stream);
+    return;
+  }
   const bytes = utf8(text.slice(stream.seen, endAt));
   stream.seen = endAt;
   stream.received += bytes.length;
+  if (stream.received > MAX_BYTES) { stream.pieces.length = 0; stream.pieceHead = 0; end(identifier, stream); return; }
   for (let at = 0; at < bytes.length; at += PIECE_BYTES) stream.pieces.push(bytes.subarray(at, Math.min(bytes.length, at + PIECE_BYTES)));
   if (stream.quiet) clearTimeout(stream.quiet);
   stream.quiet = setTimeout(() => end(identifier, stream, failure('event_timeout', 'The event connection was interrupted.')), QUIET_MS);
-  if (stream.received > MAX_BYTES) { stream.pieces = []; end(identifier, stream); return; }
   deliver(identifier, stream);
 }
 
@@ -122,7 +158,7 @@ export function openNetworkStream(identifier: string, url: string, headers: unkn
   if (streams.size >= MAX_STREAMS || streams.has(identifier)) return Promise.reject(failure('event_local', 'Too many event streams.'));
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    const stream: Stream = {xhr, url, begun: false, opening: {reject}, seen: 0, received: 0, pieces: [], ended: false, timers: []};
+    const stream: Stream = {xhr, url, begun: false, opening: {reject}, seen: 0, received: 0, pieces: [], pieceHead: 0, ended: false, timers: []};
     streams.set(identifier, stream);
     const refuse = (code: string, message: string) => end(identifier, stream, failure(code, message));
     const begin = () => {

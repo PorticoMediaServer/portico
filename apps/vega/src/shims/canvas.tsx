@@ -21,8 +21,21 @@ export function canvasFor(window: {width: number; height: number; scale: number;
   return {width: Math.round(window.width / factor), height: DESIGN_HEIGHT, scale: window.scale * factor, fontScale: window.fontScale, factor};
 }
 
+let cachedWindow: {width: number; height: number; scale: number; fontScale: number} | undefined;
+let cachedMetrics: CanvasMetrics | undefined;
+
 export function currentCanvas(): CanvasMetrics {
-  return canvasFor(Vega.Dimensions.get('window'));
+  const window = Vega.Dimensions.get('window');
+  if (
+    cachedMetrics && cachedWindow
+    && cachedWindow.width === window.width && cachedWindow.height === window.height
+    && cachedWindow.scale === window.scale && cachedWindow.fontScale === window.fontScale
+  ) {
+    return cachedMetrics;
+  }
+  cachedWindow = {width: window.width, height: window.height, scale: window.scale, fontScale: window.fontScale};
+  cachedMetrics = canvasFor(window);
+  return cachedMetrics;
 }
 
 /** Lays its children out on the design canvas and scales the result to fill the window. */

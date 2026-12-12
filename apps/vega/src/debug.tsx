@@ -24,6 +24,7 @@ const started = Date.now();
 // With `portico.debugSink` (an address on the development machine), the same lines are also
 // sent there: some screens (the player) are windows of their own, which the overlay is not in.
 const sink = debugConsole && typeof settings.portico?.debugSink === 'string' && settings.portico.debugSink ? settings.portico.debugSink : '';
+const MAX_OUTBOX = 500;
 let outbox: string[] = [], sending = false;
 function send(): void {
   if (sending || !outbox.length) return;
@@ -32,7 +33,7 @@ function send(): void {
   outbox = [];
   const request = new XMLHttpRequest();
   request.open('POST', sink);
-  request.onloadend = () => { sending = false; send(); };
+  request.onloadend = () => { request.onloadend = null; sending = false; send(); };
   request.send(body);
 }
 
@@ -40,7 +41,11 @@ export function trace(text: string, problem = false): void {
   if (!debugConsole) return;
   text = redact(text);
   // The sink gets every line; the overlay, in "errors" mode, only what went wrong.
-  if (sink) { outbox.push(`${((Date.now() - started) / 1000).toFixed(2)} ${text}`.slice(0, 1200)); send(); }
+  if (sink) {
+    if (outbox.length >= MAX_OUTBOX) outbox.shift();
+    outbox.push(`${((Date.now() - started) / 1000).toFixed(2)} ${text}`.slice(0, 1200));
+    send();
+  }
   if (!(everything || problem)) return;
   lines.push(`${((Date.now() - started) / 1000).toFixed(1)} ${text}`.slice(0, everything ? 220 : 700));
   if (lines.length > capacity) lines.shift();

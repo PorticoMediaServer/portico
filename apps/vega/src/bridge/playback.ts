@@ -2,11 +2,11 @@ import {defaultI18n} from '../../../../packages/i18n/src/index.ts';
 import React, {useCallback, useContext, useLayoutEffect, useRef, useState} from 'react';
 import {AppState, StyleSheet, View, useKeplerAppStateManager, type LayoutChangeEvent, type ViewProps} from '@amazon-devices/react-native-kepler';
 import {KeplerVideoSurfaceView, VideoPlayer} from '@amazon-devices/react-native-w3cmedia';
-import {trace} from '../debug';
+import {debugConsole, trace} from '../debug';
 import {ModuleEvents, failure, withEvents} from './events';
 import {AudioRenditionUnavailable, HlsSource, type AudioSelection, type SourceError} from './hls';
 import {uuid} from './random';
-import {applySubtitles, clearSubtitles, tickSubtitles, type SubtitleCommand} from './subtitles';
+import {applySubtitles, clearSubtitles, hasActiveSubtitles, tickSubtitles, type SubtitleCommand} from './subtitles';
 import {registerSystemMediaSource, TransportKeys, type SystemMediaRegistration} from './system-media';
 import {VegaSurfaceComposition} from './surface-composition';
 import {CaptionLabel} from './caption-label';
@@ -60,6 +60,8 @@ type Command = Readonly<{
 const MAX = 9007199254740991;
 const whole = (value: unknown, least: number): value is number => typeof value === 'number' && Number.isFinite(value) && Math.floor(value) === value && value >= least && value <= MAX;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const sameBinding = (a: Binding, b: Binding): boolean =>
+  a.lease === b.lease && a.intentId === b.intentId && a.sessionId === b.sessionId && a.generation === b.generation && a.itemId === b.itemId;
 /** Attachment scopes are the existing three-field engine contract, not a new playback lease. */
 const inBinding = (value: unknown, binding: Binding): boolean => {
   if (!value || typeof value !== 'object') return false;
@@ -149,10 +151,9 @@ class Engine {
   }
 
   private on(type: string, listener: () => void): void {
-    this.listeners.push([type, listener]);
-    const traced = () => { trace('media ' + type); listener(); };
-    this.listeners[this.listeners.length - 1][1] = traced;
-    this.player.addEventListener(type, traced);
+    const wrapped = debugConsole ? () => { trace('media ' + type); listener(); } : listener;
+    this.listeners.push([type, wrapped]);
+    this.player.addEventListener(type, wrapped);
   }
 
   private async open(): Promise<void> {
@@ -196,7 +197,22 @@ class Engine {
       return;
     }
     this.ticker = setInterval(() => this.tick(), PROGRESS_MS);
-    this.captions = setInterval(() => { if (this.ready && engine === this) { const position = this.position(); if (Number.isFinite(position)) tickSubtitles(position); } }, SUBTITLE_MS);
+  }
+
+  /** Only poll subtitles at 10 Hz while a subtitle track is actually active. */
+  private syncCaptionTimer(): void {
+    if (!this.ready || this.closed || this.failed || !hasActiveSubtitles()) {
+      if (this.captions) { clearInterval(this.captions); this.captions = undefined; }
+      return;
+    }
+    if (!this.captions) {
+      this.captions = setInterval(() => {
+        if (this.ready && engine === this) {
+          const position = this.position();
+          if (Number.isFinite(position)) tickSubtitles(position);
+        }
+      }, SUBTITLE_MS);
+    }
   }
 
   /** Progress: twice a second while the position moves, and once when it stops. A paused or
@@ -238,7 +254,7 @@ class Engine {
     if (this.keyed || !component || !this.opened || this.closed) return;
     this.keyed = true;
     this.transportKeys = registerSystemMediaSource({instanceId, itemInstanceId: this.id, binding: this.binding},
-      () => !this.closed && !this.failed && engine === this && lease === this.binding.lease && !!accepted && same(accepted.binding, this.binding));
+      () => !this.closed && !this.failed && engine === this && lease === this.binding.lease && !!accepted && sameBinding(accepted.binding, this.binding));
     void this.player.setMediaControlFocus(component as never, new TransportKeys(this.transportKeys)).catch(error => trace(`media control focus: ${String((error as Error)?.message ?? error)}`, true));
   }
 
@@ -331,6 +347,11 @@ class Engine {
     if (this.closed || this.failed) return;
     const subtitles = inBinding(command.subtitles?.binding, command.binding) ? command.subtitles : null;
     applySubtitles(subtitles, this.source, error => this.publish('subtitleStatus', {error}));
+    this.syncCaptionTimer();
+    if (hasActiveSubtitles()) {
+      const place = this.position();
+      if (Number.isFinite(place)) tickSubtitles(place);
+    }
     this.applyAudio(inBinding(command.audio?.binding, command.binding) ? command.audio : null);
     const held = this.heldAway();
     if (this.wantPaused || held || command.rate !== 1 || !!pending || !!this.seek) { if (!this.player.paused) this.player.pause(); }
@@ -352,8 +373,14 @@ class Engine {
   private sampleAudio(force = false): void {
     const audio = this.audioCommand, hls = this.hls;
     if (!audio || !hls || !accepted || !inBinding(accepted.audio?.binding, this.binding)
-      || JSON.stringify([accepted.audio?.binding, accepted.audio?.epoch]) !== this.audioKey) return;
-    const observed = [...this.audioMap].find(([, index]) => index === hls.audioIndex())?.[0] ?? null;
+      || (accepted.audio !== audio && JSON.stringify([accepted.audio?.binding, accepted.audio?.epoch]) !== this.audioKey)) return;
+    const activeIndex = hls.audioIndex();
+    let observed: string | null = null;
+    if (activeIndex >= 0) {
+      for (const [id, index] of this.audioMap) {
+        if (index === activeIndex) { observed = id; break; }
+      }
+    }
     const stamp = {audioBinding: audio.binding, audioEpoch: audio.epoch};
     if (force || this.audioObserved !== observed) {
       this.audioObserved = observed;
@@ -373,7 +400,7 @@ class Engine {
     if (!hls || this.failed || this.closed) return;
     const key = this.audioKey, binding = Object.freeze({...this.binding});
     audio = Object.freeze({...audio, binding: Object.freeze({...audio.binding}), renditions: Object.freeze(audio.renditions.map(value => Object.freeze({...value}))), pending: audio.pending ? Object.freeze({...audio.pending}) : null});
-    const sourceCurrent = () => !this.closed && !this.failed && engine === this && this.hls === hls && lease === binding.lease && !!accepted && same(accepted.binding, binding);
+    const sourceCurrent = () => !this.closed && !this.failed && engine === this && this.hls === hls && lease === binding.lease && !!accepted && sameBinding(accepted.binding, binding);
     const request = {key, kind, revision, renditionId, mediaAccepted: false, applied: false, selection: undefined as AudioSelection | undefined,
       current: () => sourceCurrent() && this.audioRequest === request && this.audioKey === key
         && JSON.stringify([accepted?.audio?.binding, accepted?.audio?.epoch]) === key
@@ -494,11 +521,14 @@ class Engine {
     this.failed = true;
     this.retireAudioRequest();
     this.transportKeys?.retire(); this.transportKeys = undefined;
-    this.hls?.close(); clearSubtitles();
+    this.hls?.close();
+    this.hls = undefined;
+    clearSubtitles();
     if (this.ticker) clearInterval(this.ticker); this.ticker = undefined;
     if (this.captions) clearInterval(this.captions); this.captions = undefined;
     if (this.seek) clearTimeout(this.seek.timer); this.seek = undefined;
     if (this.restoring) clearTimeout(this.restoring.timer); this.restoring = undefined;
+    this.audioMap.clear(); this.audioCommand = undefined;
     try { this.player.pause(); } catch { /* never started */ }
     const status = failure.status !== undefined && failure.status >= 400 && failure.status <= 599 ? failure.status : 0;
     const network = status ? status === 408 || status === 429 || status >= 500 : failure.network === true;
@@ -537,7 +567,7 @@ class Engine {
     // A channel's place is not known until its first segment has landed: nothing is said of it.
     if (!Number.isFinite(place) && (type === 'progress' || type === 'ended')) return;
     const position = Number.isFinite(place) ? place : 0;
-    if (type !== 'progress' || factSequence % 4 === 0) trace(`fact ${type} at ${position.toFixed(2)} paused=${paused} moving=${moving} seek=${!!this.seek} ${JSON.stringify(extra).slice(0, 160)}`);
+    if (debugConsole && (type !== 'progress' || factSequence % 4 === 0)) trace(`fact ${type} at ${position.toFixed(2)} paused=${paused} moving=${moving} seek=${!!this.seek} ${JSON.stringify(extra).slice(0, 160)}`);
     playbackEvents.emit('PorticoPlaybackFact', {
       instanceId, type, intentId: this.binding.intentId, position, paused: paused && !this.seek, error: '',
       effectiveRate: moving ? 1 : 0, supportedRates: this.ready ? [1] : [], rateReady: this.ready, rateWaiting: this.waiting && !paused,
@@ -553,15 +583,18 @@ class Engine {
     this.closed = true;
     this.retireAudioRequest();
     this.transportKeys?.retire(); this.transportKeys = undefined;
-    if (this.ticker) clearInterval(this.ticker);
-    if (this.captions) clearInterval(this.captions);
+    if (this.ticker) { clearInterval(this.ticker); this.ticker = undefined; }
+    if (this.captions) { clearInterval(this.captions); this.captions = undefined; }
     clearSubtitles();
-    if (this.seek) clearTimeout(this.seek.timer);
-    if (this.restoring) clearTimeout(this.restoring.timer);
-    this.restoring = undefined;
+    if (this.seek) { clearTimeout(this.seek.timer); this.seek = undefined; }
+    if (this.restoring) { clearTimeout(this.restoring.timer); this.restoring = undefined; }
     this.hls?.close();
+    this.hls = undefined;
+    this.audioMap.clear();
+    this.audioCommand = undefined;
     if (!this.opened) return;
     for (const [type, listener] of this.listeners) this.player.removeEventListener(type, listener);
+    this.listeners.length = 0;
     try { this.player.pause(); } catch { /* not playing */ }
     try { if (this.attached) this.player.clearSurfaceHandle(this.attached); } catch { /* the view went first */ }
     void this.player.deinitialize().catch(() => {});
@@ -591,13 +624,13 @@ function refusal(command: Command): string | null {
   if (accepted?.routeRevision !== undefined && (command.routeRevision === undefined || command.routeRevision < accepted.routeRevision)) return 'Stale route transition.';
   if (accepted) {
     const prior = accepted.binding;
-    if (binding.intentId < prior.intentId || (binding.intentId === prior.intentId && (!same(binding, prior) || !sameSource(command, accepted)) && !replannedInPlace(prior, binding))) return 'Stale playback binding.';
+    if (binding.intentId < prior.intentId || (binding.intentId === prior.intentId && (!sameBinding(binding, prior) || !sameSource(command, accepted)) && !replannedInPlace(prior, binding))) return 'Stale playback binding.';
   }
   const pending = command.pendingSeek;
   if (pending !== undefined && pending !== null) {
     if (typeof pending !== 'object' || typeof pending.revision !== 'number' || !Number.isFinite(pending.revision) || pending.revision < 0 || typeof pending.positionSeconds !== 'number' || !Number.isFinite(pending.positionSeconds) || (command.timelineOriginMs == null && pending.positionSeconds < 0)) return 'Invalid seek command.';
     if (!whole(pending.revision, 1)) return 'Invalid seek revision.';
-    if (accepted && same(binding, accepted.binding) && lastSeek) {
+    if (accepted && sameBinding(binding, accepted.binding) && lastSeek) {
       if (pending.revision < lastSeek.revision) return 'Stale seek command.';
       if (pending.revision === lastSeek.revision && (!accepted.pendingSeek || pending.positionSeconds !== lastSeek.positionSeconds)) return 'Conflicting or retired seek command.';
     }
@@ -627,18 +660,18 @@ function sameSource(next: Command, previous: Command): boolean {
 
 function command(value: Command): Promise<boolean> {
   const problem = refusal(value);
-  trace(`command r${value?.commandRevision} paused=${value?.paused} seek=${JSON.stringify(value?.pendingSeek ?? null)} subtitles=${value?.subtitles?.mode ?? 'none'} audio=${value?.audio ? `${value.audio.renditions?.length} renditions, pending ${JSON.stringify(value.audio.pending)}` : 'none'}${problem ? ' refused: ' + problem : ''}`, !!problem);
+  if (debugConsole) trace(`command r${value?.commandRevision} paused=${value?.paused} seek=${JSON.stringify(value?.pendingSeek ?? null)} subtitles=${value?.subtitles?.mode ?? 'none'} audio=${value?.audio ? `${value.audio.renditions?.length} renditions, pending ${JSON.stringify(value.audio.pending)}` : 'none'}${problem ? ' refused: ' + problem : ''}`, !!problem);
   if (problem) return Promise.reject(failure('command_rejected', problem));
   if (value.commandRevision === commandRevision) return Promise.resolve(true);
-  if (!accepted || !same(accepted.binding, value.binding)) lastSeek = undefined;
+  if (!accepted || !sameBinding(accepted.binding, value.binding)) lastSeek = undefined;
   if (value.pendingSeek) lastSeek = {...value.pendingSeek};
   commandRevision = value.commandRevision;
   accepted = value;
-  if (kept && !same(kept.binding, value.binding)) kept = undefined;
+  if (kept && !sameBinding(kept.binding, value.binding)) kept = undefined;
   if (value.connectionState === 'verifying') {
     // The route to the server is in doubt. The place reached is kept, the media is closed, and
     // nothing is said until a command says the route is ready: the media then opens there.
-    if (engine && same(engine.binding, value.binding)) {
+    if (engine && sameBinding(engine.binding, value.binding)) {
       const position = engine.position();
       if (Number.isFinite(position)) kept = {binding: value.binding, position};
     }
@@ -646,9 +679,9 @@ function command(value: Command): Promise<boolean> {
     engine = undefined;
     return Promise.resolve(true);
   }
-  if (!engine || !same(engine.binding, value.binding) || engine.source !== value.source) {
+  if (!engine || !sameBinding(engine.binding, value.binding) || engine.source !== value.source) {
     // The same binding with another address is another route to the same item: it carries on.
-    const carried = value.pendingSeek ? NaN : engine && same(engine.binding, value.binding) ? engine.position() : kept ? kept.position : NaN;
+    const carried = value.pendingSeek ? NaN : engine && sameBinding(engine.binding, value.binding) ? engine.position() : kept ? kept.position : NaN;
     kept = undefined;
     engine?.close();
     const origin = whole(value.timelineOriginMs, 1) ? value.timelineOriginMs : undefined;
@@ -753,7 +786,11 @@ export function PorticoPlayer({lease: viewLease, surfaceActive = true, pictureIn
   const composition = useContext(VegaSurfaceComposition);
   const active = surfaceActive && (composition === undefined || composition && StyleSheet.flatten(view.style)?.display !== 'none');
   const [size, setSize] = useState({width: 0, height: 0});
-  const laidOut = useCallback((event: LayoutChangeEvent) => { const {width, height} = event.nativeEvent.layout; setSize({width, height}); onLayout?.(event); }, [onLayout]);
+  const laidOut = useCallback((event: LayoutChangeEvent) => {
+    const {width, height} = event.nativeEvent.layout;
+    setSize(prev => prev.width === width && prev.height === height ? prev : {width, height});
+    onLayout?.(event);
+  }, [onLayout]);
   return React.createElement(View, {...view, onLayout: laidOut},
     active && viewLease ? React.createElement(LeaseSurface, {key: viewLease, heldLease: viewLease}) : null,
     active ? React.createElement(CaptionLabel, size) : null);

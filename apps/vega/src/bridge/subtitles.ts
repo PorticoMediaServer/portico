@@ -25,13 +25,26 @@ type Shown = Readonly<{display: SubtitleDisplay; style: CaptionStyle}>;
 let shown: Shown = Object.freeze({display: NOTHING, style: defaultCaptionStyle});
 const listeners = new Set<() => void>();
 
+const noop = (): void => {};
 let selection: Selection | null = null;
 let cues: CueList | null = null;
 let etag = '';
 let authorizedUntil = 0, lastRequest = 0, generation = 0, positionUs = 0;
 let request: XMLHttpRequest | undefined;
 let timer: ReturnType<typeof setInterval> | undefined;
-let report: (error: string) => void = () => {};
+let report: (error: string) => void = noop;
+
+function detachXhr(xhr: XMLHttpRequest | undefined): void {
+  if (!xhr) return;
+  xhr.onreadystatechange = null;
+  xhr.onprogress = null;
+  xhr.onload = null;
+  xhr.onerror = null;
+  xhr.ontimeout = null;
+}
+
+/** Whether a subtitle track is currently selected (lets playback skip 10 Hz polling when off). */
+export const hasActiveSubtitles = (): boolean => selection !== null;
 
 function show(display: SubtitleDisplay, style: CaptionStyle = shown.style): void {
   const next = display.text ? display : NOTHING;
@@ -52,8 +65,10 @@ export const subtitleDisplay = {
 /** Turns subtitles off. */
 export function clearSubtitles(): void {
   generation++;
-  try { request?.abort(); } catch { /* finished */ }
+  const active = request;
   request = undefined;
+  detachXhr(active);
+  try { active?.abort(); } catch { /* finished */ }
   if (timer) clearInterval(timer);
   timer = undefined;
   selection = null;
@@ -61,6 +76,7 @@ export function clearSubtitles(): void {
   etag = '';
   authorizedUntil = 0;
   lastRequest = 0;
+  report = noop;
   show(NOTHING);
 }
 
@@ -69,8 +85,7 @@ export function clearSubtitles(): void {
  * is taken up (an empty string) or cannot be (why).
  */
 export function applySubtitles(command: SubtitleCommand | null | undefined, source: string, status: (error: string) => void): void {
-  report = status;
-  if (!command || command.mode !== 'track') { if (selection || cues) clearSubtitles(); else show(NOTHING); return; }
+  if (!command || command.mode !== 'track') { if (selection || cues) clearSubtitles(); else { report = noop; show(NOTHING); } return; }
   const next = selectionOf(command, source);
   if ('error' in next) { clearSubtitles(); status(next.error); return; }
   const current = selection;
@@ -81,9 +96,12 @@ export function applySubtitles(command: SubtitleCommand | null | undefined, sour
   if (!same) clearSubtitles();
   else if (refresh && request) {
     generation++;
-    try { request.abort(); } catch { /* finished */ }
+    const active = request;
     request = undefined;
+    detachXhr(active);
+    try { active.abort(); } catch { /* finished */ }
   }
+  report = status;
   selection = next;
   timer ??= setInterval(() => {
     const now = Date.now();
@@ -101,10 +119,13 @@ function fetchDocument(): void {
   const fetching = new XMLHttpRequest();
   request = fetching;
   const mine = () => request === fetching && attempt === generation;
+  let verifiedUrl: string | undefined, verifiedStatus = -1;
+  let contentLengthChecked = false, contentLengthOver = false;
   /** `transient`: the server could not be asked. A grant already held stays good until it lapses. */
   const failed = (message: string, transient: boolean) => {
     if (!mine()) return;
     request = undefined;
+    detachXhr(fetching);
     if (transient) { lastRequest = Date.now() - (RECHECK_MS - RETRY_MS); tickSubtitles(positionUs / 1e6); report(message); return; }
     cues = null; etag = ''; authorizedUntil = 0;
     show(NOTHING);
@@ -118,21 +139,34 @@ function fetchDocument(): void {
   // The validator of the document already held, so "still authorised, unchanged" is one header.
   if (etag && cues) fetching.setRequestHeader('If-None-Match', etag);
   fetching.timeout = 20000;
-  fetching.onreadystatechange = () => {
+  const checkHeadersAndSize = (loaded?: number) => {
     if (!mine() || fetching.readyState < 2 || fetching.status === 0) return;
     // Kepler dispatches HEADERS_RECEIVED synchronously before assigning responseURL.
     if (fetching.readyState === 2 && !fetching.responseURL) return;
-    try { checkResponse(wanted.url, fetching.responseURL, fetching.status, true); } catch { failed(UNAVAILABLE, false); try { fetching.abort(); } catch { /* finished */ } return; }
-    if (Number(fetching.getResponseHeader('Content-Length')) > BYTE_LIMIT || (fetching.responseText?.length ?? 0) > BYTE_LIMIT) { failed(TOO_LARGE, false); try { fetching.abort(); } catch { /* finished */ } }
+    if (verifiedUrl === undefined || fetching.responseURL !== verifiedUrl || fetching.status !== verifiedStatus) {
+      try { checkResponse(wanted.url, fetching.responseURL, fetching.status, true); } catch { failed(UNAVAILABLE, false); try { fetching.abort(); } catch { /* finished */ } return; }
+      verifiedUrl = fetching.responseURL;
+      verifiedStatus = fetching.status;
+    }
+    if (!contentLengthChecked) {
+      const rawLength = fetching.getResponseHeader('Content-Length');
+      if (rawLength !== null) {
+        contentLengthChecked = true;
+        contentLengthOver = Number(rawLength) > BYTE_LIMIT;
+      }
+    }
+    const size = typeof loaded === 'number' && Number.isFinite(loaded) && loaded > 0 ? loaded : (fetching.responseText?.length ?? 0);
+    if (contentLengthOver || size > BYTE_LIMIT) { failed(TOO_LARGE, false); try { fetching.abort(); } catch { /* finished */ } }
   };
-  fetching.onprogress = fetching.onreadystatechange;
+  fetching.onreadystatechange = () => checkHeadersAndSize();
+  fetching.onprogress = event => checkHeadersAndSize((event as {loaded?: number} | undefined)?.loaded);
   fetching.onload = () => {
     if (!mine()) return;
     if (fetching.status === 0 && !fetching.responseURL) { failed(UNREADABLE, true); return; }
     // The SDK has already followed; discard its answer and contain any grant exposure.
     try { checkResponse(wanted.url, fetching.responseURL, fetching.status, true); } catch { failed(UNAVAILABLE, false); return; }
     const status = fetching.status;
-    if (status === 304 && etag && cues) { request = undefined; authorizedUntil = Date.now() + AUTHORIZED_MS; report(''); tickSubtitles(positionUs / 1e6); return; }
+    if (status === 304 && etag && cues) { request = undefined; detachXhr(fetching); authorizedUntil = Date.now() + AUTHORIZED_MS; report(''); tickSubtitles(positionUs / 1e6); return; }
     if (status >= 500 && status <= 599) { failed(UNREADABLE, true); return; }
     const json = String(fetching.getResponseHeader('Content-Type') ?? '').split(';')[0].trim().toLowerCase() === 'application/json';
     if (status !== 200 || !json) { failed(UNAVAILABLE, false); return; }
@@ -141,6 +175,7 @@ function fetchDocument(): void {
     const parsed = parseCueDocument(body);
     if (!parsed) { failed(INVALID, false); return; }
     request = undefined;
+    detachXhr(fetching);
     const tag = fetching.getResponseHeader('ETag');
     etag = tag && tag.length <= 256 ? tag : '';
     cues = parsed;

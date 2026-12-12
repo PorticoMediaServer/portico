@@ -1,5 +1,5 @@
 import {MediaSource, type SourceBuffer, type VideoPlayer} from '@amazon-devices/react-native-w3cmedia';
-import {trace} from '../debug';
+import {debugConsole, trace} from '../debug';
 import {mp4Codecs} from './mp4-codecs';
 import {checkResponse, onCredentialExposure, originOf, requestCredentials} from './credential-boundary';
 import {isVideoCodec, liveStart, numberAt, parseMaster, parseMedia, segmentAtDate, segmentNumbered, type Playlist, type Rendition, type Segment} from './hls-playlist';
@@ -179,8 +179,10 @@ export class HlsSource {
    * says nothing about the connection now).
    */
   throughputKbps(): number | undefined {
+    if (!this.samples.length) return undefined;
     const now = this.now();
     this.samples = this.samples.filter(sample => now - sample.at <= FRESH_MS);
+    if (!this.samples.length) return undefined;
     const bytes = this.samples.reduce((sum, sample) => sum + sample.bytes, 0), ms = this.samples.reduce((sum, sample) => sum + sample.ms, 0);
     if (!bytes || !ms) return undefined;
     return Math.max(1, Math.min(1000000, Math.round((bytes * 8) / ms)));
@@ -426,8 +428,18 @@ export class HlsSource {
         const tooLarge = () => new SourceError(false, 'media response too large', 0, type === 'arraybuffer' ? 'unsupported' : '');
         const sent = this.now();
         let answered = 0, loaded = 0;
+        let verifiedUrl: string | undefined, verifiedStatus = -1;
+        let contentLengthChecked = false, contentLengthOver = false;
         let idle: ReturnType<typeof setTimeout> | undefined;
-        const done = () => {clearTimeout(idle); this.requests.delete(request); if (active === request) { active = undefined; finishActive = undefined; }};
+        const detach = () => {
+          request.onreadystatechange = null;
+          request.onprogress = null;
+          request.onload = null;
+          request.onerror = null;
+          request.ontimeout = null;
+          request.onabort = null;
+        };
+        const done = () => { clearTimeout(idle); detach(); this.requests.delete(request); if (active === request) { active = undefined; finishActive = undefined; } };
         finishActive = done;
         const armIdle = () => {
           clearTimeout(idle);
@@ -438,24 +450,34 @@ export class HlsSource {
             try { request.abort(); } catch { /* already completed */ }
           }, 20000);
         };
-        const invalid = (final = false) => {
+        const invalid = (final = false, progressLoaded?: number) => {
           if (request.status === 0 && !request.responseURL) return false;
           // Kepler dispatches HEADERS_RECEIVED synchronously before assigning responseURL.
           // Defer until LOADING/DONE/load, where a missing or moved URL must still fail closed.
           if (!final && request.readyState === 2 && !request.responseURL) return false;
-          try { checkResponse(url, request.responseURL, request.status, true); } catch { done(); refuse(new SourceError(false, 'media redirect')); try { request.abort(); } catch { /* already completed */ } return true; }
-          const size = type === 'text' ? request.responseText?.length ?? 0 : (request.response as ArrayBuffer | null)?.byteLength ?? 0;
-          if (Number(request.getResponseHeader('Content-Length')) > limit || size > limit) { done(); refuse(tooLarge()); try { request.abort(); } catch { /* already completed */ } return true; }
+          if (final || verifiedUrl === undefined || request.responseURL !== verifiedUrl || request.status !== verifiedStatus) {
+            try { checkResponse(url, request.responseURL, request.status, true); } catch { done(); refuse(new SourceError(false, 'media redirect')); try { request.abort(); } catch { /* already completed */ } return true; }
+            verifiedUrl = request.responseURL;
+            verifiedStatus = request.status;
+          }
+          if (!contentLengthChecked || final) {
+            const rawLength = request.getResponseHeader('Content-Length');
+            if (rawLength !== null) {
+              contentLengthChecked = true;
+              contentLengthOver = Number(rawLength) > limit;
+            }
+          }
+          // On progress events avoid touching request.response / responseText before DONE,
+          // which can materialize partial copies of multi-MB buffers on every chunk.
+          const size = progressLoaded !== undefined
+            ? progressLoaded
+            : type === 'text' ? request.responseText?.length ?? 0 : (request.response as ArrayBuffer | null)?.byteLength ?? 0;
+          if (contentLengthOver || size > limit) { done(); refuse(tooLarge()); try { request.abort(); } catch { /* already completed */ } return true; }
           return false;
         };
         request.onreadystatechange = () => { if (!settled && active === request && request.readyState >= 2) { if (invalid()) return; if (!answered) answered = this.now(); } };
         request.onprogress = event => {
-          if (settled || active !== request || invalid()) return;
-          if (event.loaded > limit) {
-            done(); refuse(tooLarge());
-            try { request.abort(); } catch { /* already completed */ }
-            return;
-          }
+          if (settled || active !== request || invalid(false, event.loaded)) return;
           if (event.loaded > loaded) { loaded = event.loaded; armIdle(); }
         };
         request.onload = () => {
@@ -503,9 +525,10 @@ export class HlsSource {
    */
   async open(position: number): Promise<void> {
     const generation = this.nextGeneration();
+    const signal = this.generationController.signal;
     try {
       this.assertCurrent(generation);
-      const text = await this.get(this.url, 'text');
+      const text = await this.get(this.url, 'text', signal);
       this.assertCurrent(generation);
       const master = parseMaster(text, this.url);
       // A media playlist given directly is one muxed track.
@@ -513,8 +536,8 @@ export class HlsSource {
       this.renditions = master?.audio ?? [];
       const chosen = this.renditions.find(rendition => rendition.isDefault) ?? this.renditions[0];
       const [videoList, audioList] = await Promise.all([
-        master ? this.get(video, 'text').then(body => this.read(body, video)) : Promise.resolve(this.read(text, video)),
-        chosen ? this.get(chosen.url, 'text').then(body => this.read(body, chosen.url)) : Promise.resolve(null),
+        master ? this.get(video, 'text', signal).then(body => this.read(body, video)) : Promise.resolve(this.read(text, video)),
+        chosen ? this.get(chosen.url, 'text', signal).then(body => this.read(body, chosen.url)) : Promise.resolve(null),
       ]);
       this.assertCurrent(generation);
       await this.attach(generation);
@@ -589,7 +612,9 @@ export class HlsSource {
   }
 
   private read(text: string, url: string): Playlist {
-    trace('hls playlist ' + (url.split('/').pop() ?? '').split('?')[0] + ': ' + text.split(/\r?\n/).filter(Boolean).slice(0, 12).map(line => line.trim().replace(/[A-Za-z0-9_-]{30,}/g, '<long>')).join(' | ').slice(0, 700));
+    if (debugConsole) {
+      trace('hls playlist ' + (url.split('/').pop() ?? '').split('?')[0] + ': ' + text.split(/\r?\n/).filter(Boolean).slice(0, 12).map(line => line.trim().replace(/[A-Za-z0-9_-]{30,}/g, '<long>')).join(' | ').slice(0, 700));
+    }
     return parseMedia(text, url);
   }
 
@@ -689,14 +714,15 @@ export class HlsSource {
   }
 
   private async append(buffer: SourceBuffer, data: ArrayBuffer, generation: number, operation?: AudioOperation, admit?: () => boolean): Promise<boolean> {
-    await this.free(buffer, operation?.controller.signal);
+    const signal = operation?.controller.signal ?? this.generationController.signal;
+    await this.free(buffer, signal);
     this.assertCurrent(generation, operation);
     return new Promise((resolve, reject) => {
-      const off = () => { buffer.removeEventListener('updateend', done); buffer.removeEventListener('error', broke); operation?.controller.signal.removeEventListener('abort', cancel); this.pending.delete(cancel); };
+      const off = () => { buffer.removeEventListener('updateend', done); buffer.removeEventListener('error', broke); signal.removeEventListener('abort', cancel); this.pending.delete(cancel); };
       const done = () => { off(); resolve(true); };
       const broke = () => { off(); reject(new SourceError(false, 'append failed', 0, 'decode')); };
-      const cancel = () => {off(); try {if (operation && buffer.updating) buffer.abort();} catch { /* source retirement owns any partial pipeline */ } reject(new SourceError(false, operation?.controller.signal.aborted ? 'superseded' : 'closed'));};
-      this.pending.add(cancel); operation?.controller.signal.addEventListener('abort', cancel, {once: true});
+      const cancel = () => {off(); try {if (operation && buffer.updating) buffer.abort();} catch { /* source retirement owns any partial pipeline */ } reject(new SourceError(false, signal.aborted && !this.closed ? 'superseded' : 'closed'));};
+      this.pending.add(cancel); signal.addEventListener('abort', cancel, {once: true});
       buffer.addEventListener('updateend', done);
       buffer.addEventListener('error', broke);
       try { this.audioMutation(generation, operation, () => {
@@ -710,7 +736,8 @@ export class HlsSource {
   private async remove(buffer: SourceBuffer, from: number, to: number, generation: number, operation?: AudioOperation, cohort?: RetainedCohort): Promise<void> {
     this.assertCurrent(generation, operation);
     if (!(to > from)) return;
-    await this.free(buffer, operation?.controller.signal);
+    const signal = operation?.controller.signal ?? this.generationController.signal;
+    await this.free(buffer, signal);
     this.assertCurrent(generation, operation);
     if (cohort && !this.cohortPlayed(cohort)) throw new SourceError(false, 'superseded');
     // Capture the original entries before the asynchronous removal; a successor's entries
@@ -721,7 +748,7 @@ export class HlsSource {
     // Never add a newer append to a charge captured by this asynchronous removal.
     for (const entry of removed) entry.sealed = true;
     return new Promise((resolve, reject) => {
-      const off = () => {buffer.removeEventListener('updateend', done); buffer.removeEventListener('error', broke); buffer.removeEventListener('abort', broke); operation?.controller.signal.removeEventListener('abort', cancel); this.pending.delete(cancel);};
+      const off = () => {buffer.removeEventListener('updateend', done); buffer.removeEventListener('error', broke); buffer.removeEventListener('abort', broke); signal.removeEventListener('abort', cancel); this.pending.delete(cancel);};
       const done = () => {
         off();
         try {
@@ -746,8 +773,8 @@ export class HlsSource {
         } catch (error) { reject(error instanceof SourceError ? error : new SourceError(false, 'buffer removal unverified')); }
       };
       const broke = () => {off(); reject(new SourceError(false, 'buffer removal failed'));};
-      const cancel = () => {off(); try {if (operation && buffer.updating) buffer.abort();} catch { /* removal may already be in flight */ } reject(new SourceError(false, operation?.controller.signal.aborted ? 'superseded' : 'closed'));};
-      this.pending.add(cancel); operation?.controller.signal.addEventListener('abort', cancel, {once: true});
+      const cancel = () => {off(); try {if (operation && buffer.updating) buffer.abort();} catch { /* removal may already be in flight */ } reject(new SourceError(false, signal.aborted && !this.closed ? 'superseded' : 'closed'));};
+      this.pending.add(cancel); signal.addEventListener('abort', cancel, {once: true});
       buffer.addEventListener('updateend', done); buffer.addEventListener('error', broke); buffer.addEventListener('abort', broke);
       try { this.audioMutation(generation, operation, () => {
         if (cohort && !this.cohortPlayed(cohort)) throw new SourceError(false, 'superseded');
@@ -1200,7 +1227,7 @@ export class HlsSource {
           if (generation !== this.generation) return;
           if (this.audioHold) return 'held';
           fed = true;
-          trace(`hls ${track.kind} segment ${segment.number} (${segment.start.toFixed(2)}+${segment.duration.toFixed(2)}) buffered ${this.ranges(track)} at ${Number(this.player.currentTime).toFixed(2)}`);
+          if (debugConsole) trace(`hls ${track.kind} segment ${segment.number} (${segment.start.toFixed(2)}+${segment.duration.toFixed(2)}) buffered ${this.ranges(track)} at ${Number(this.player.currentTime).toFixed(2)}`);
           if (!this.live && !this.cohorts.has(track.buffer) && position > BEHIND_S * 2) await this.remove(track.buffer, 0, position - BEHIND_S + this.offset, generation);
         }
         if (this.audioHold) return 'held';
@@ -1230,9 +1257,20 @@ export class HlsSource {
     if (this.audioOperation) this.retireAudio(this.audioOperation);
     this.nextGeneration();
     for (const cancel of [...this.pending]) cancel();
+    this.pending.clear();
     this.arrival?.reject(new SourceError(false, 'closed'));
     this.arrival = undefined;
     for (const request of [...this.requests]) { try { request.abort(); } catch { /* finished */ } }
-    this.retained.clear(); this.cohorts.clear();
+    this.requests.clear();
+    this.mediaWaiters.length = 0;
+    this.retained.clear();
+    this.cohorts.clear();
+    this.cohortRemoving = undefined;
+    this.pumpRuns.clear();
+    this.pumpControllers.clear();
+    this.tracks = [];
+    this.renditions = [];
+    this.placed = [];
+    this.samples = [];
   }
 }

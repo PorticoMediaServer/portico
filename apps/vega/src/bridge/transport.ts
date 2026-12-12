@@ -9,6 +9,10 @@ type Pending = Settle & {identifier: string; domain: string; url: string; method
 
 const MAX_ACTIVE = 12, MAX_WAITING = 64, TIMEOUT_MS = 15000, PROGRESS_TIMEOUT_MS = 5000;
 const PROGRESS = /\/v1\/playback\/sessions\/[^/?#]+\/progress(?:$|\?)/;
+// Fast pre-check before parsing multi-MB API responses for credential binding:
+// only ASCII-letter \u004x..\u007x escapes or literal secret key names can produce
+// a key matched by credential-boundary's secretNames / accessToken checks.
+const MAY_CONTAIN_CREDENTIAL = /accessToken|refreshToken|trustToken|profileProof|deviceCode|pairingToken|\\u00[4-7][0-9a-f]/i;
 const requests = new Map<string, Pending>();
 const waiting: Pending[] = [];
 let active = 0;
@@ -66,6 +70,16 @@ export function utf8Length(text: string): number {
   return n;
 }
 
+function detachXhr(xhr: XMLHttpRequest | undefined): void {
+  if (!xhr) return;
+  xhr.onreadystatechange = null;
+  xhr.onprogress = null;
+  xhr.onerror = null;
+  xhr.ontimeout = null;
+  xhr.onabort = null;
+  xhr.onload = null;
+}
+
 function start(pending: Pending): void {
   try { requestCredentials(pending.url, pending.headers, pending.body); } catch (error) { finish(pending, undefined, undefined, error as Error); return; }
   pending.started = true;
@@ -78,9 +92,33 @@ function start(pending: Pending): void {
     xhr.withCredentials = false;
     xhr.responseType = 'text';
     for (const [key, value] of vegaControlHeaderEntries(pending.headers)) xhr.setRequestHeader(key, value);
-    const over = () => {
-      const declared = Number(xhr.getResponseHeader('Content-Length'));
-      return (Number.isFinite(declared) && declared > pending.limit) || (xhr.responseText?.length ?? 0) > pending.limit;
+    let verifiedUrl: string | undefined;
+    let verifiedStatus = -1;
+    let contentLengthChecked = false;
+    let contentLengthOver = false;
+    const declaredOver = () => {
+      if (!contentLengthChecked) {
+        const raw = xhr.getResponseHeader('Content-Length');
+        if (raw !== null) {
+          contentLengthChecked = true;
+          const declared = Number(raw);
+          contentLengthOver = Number.isFinite(declared) && declared > pending.limit;
+        }
+      }
+      return contentLengthOver;
+    };
+    const over = (loaded?: number) => {
+      if (declaredOver()) return true;
+      if (typeof loaded === 'number' && Number.isFinite(loaded) && loaded > 0) return loaded > pending.limit;
+      return (xhr.responseText?.length ?? 0) > pending.limit;
+    };
+    const verify = () => {
+      const answered = xhr.responseURL;
+      if (verifiedUrl !== undefined && answered === verifiedUrl && xhr.status === verifiedStatus) return true;
+      try { checkResponse(pending.url, answered, xhr.status, pending.sensitive); } catch (error) { finish(pending, undefined, undefined, error as Error); return false; }
+      verifiedUrl = answered;
+      verifiedStatus = xhr.status;
+      return true;
     };
     xhr.onreadystatechange = () => {
       if (xhr.readyState >= 2 && xhr.status !== 0 && !pending.done) {
@@ -88,23 +126,27 @@ function start(pending: Pending): void {
         // No response is adopted here; validate the actual URL on LOADING/DONE (and load),
         // where an absent or changed URL must still fail closed.
         if (xhr.readyState === 2 && !xhr.responseURL) return;
-        try { checkResponse(pending.url, xhr.responseURL, xhr.status, pending.sensitive); } catch (error) { finish(pending, undefined, undefined, error as Error); return; }
+        if (!verify()) return;
         if (over()) finish(pending, 'Queue response exceeded its limit.');
       }
     };
-    xhr.onprogress = () => { if (over()) finish(pending, 'Queue response exceeded its limit.'); };
+    xhr.onprogress = event => { if (!pending.done && over((event as {loaded?: number} | undefined)?.loaded)) finish(pending, 'Queue response exceeded its limit.'); };
     xhr.onerror = () => finish(pending, 'The queue request could not be confirmed.');
     xhr.ontimeout = () => finish(pending, 'The queue request could not be confirmed.');
     xhr.onabort = () => finish(pending, 'Queue request cancelled.');
     xhr.onload = () => {
       if (pending.done) return;
-      try { checkResponse(pending.url, xhr.responseURL, xhr.status, pending.sensitive); } catch (error) { finish(pending, undefined, undefined, error as Error); return; }
+      if (!verify()) return;
       const body = xhr.responseText ?? '';
       if (utf8Length(body) > pending.limit) { finish(pending, 'Queue response exceeded its limit.'); return; }
       if (xhr.status >= 200 && xhr.status < 300) {
-        const path = new URL(pending.url).pathname;
-        if (pending.method === 'DELETE' && (path === '/v1/sessions/current' || path === '/v1/auth/session')) forgetSession(pending.url, pending.headers);
-        try { rememberCredentials(pending.url, jsonValue(body)); } catch (error) { finish(pending, undefined, undefined, error as Error); return; }
+        if (pending.method === 'DELETE') {
+          const path = new URL(pending.url).pathname;
+          if (path === '/v1/sessions/current' || path === '/v1/auth/session') forgetSession(pending.url, pending.headers);
+        }
+        if (MAY_CONTAIN_CREDENTIAL.test(body)) {
+          try { rememberCredentials(pending.url, jsonValue(body)); } catch (error) { finish(pending, undefined, undefined, error as Error); return; }
+        }
       }
       finish(pending, undefined, {status: xhr.status, headers: parseHeaders(xhr.getAllResponseHeaders()), body});
     };
@@ -116,13 +158,18 @@ function finish(pending: Pending, problem?: string, response?: WireResponse, err
   if (pending.done) return;
   pending.done = true;
   clearTimeout(pending.timer);
+  pending.timer = undefined;
+  const xhr = pending.xhr;
+  pending.xhr = undefined;
+  pending.body = null;
+  detachXhr(xhr);
   if (requests.get(pending.identifier) === pending) requests.delete(pending.identifier);
   if (!pending.started) {
     const at = waiting.indexOf(pending);
     if (at >= 0) waiting.splice(at, 1);
   } else {
     active = Math.max(0, active - 1);
-    if (problem || error) { try { pending.xhr?.abort(); } catch { /* already finished */ } }
+    if (problem || error) { try { xhr?.abort(); } catch { /* already finished */ } }
     while (!retiring && active < MAX_ACTIVE && waiting.length) start(waiting.shift()!);
   }
   if (error) pending.reject(error);

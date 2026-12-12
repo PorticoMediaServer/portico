@@ -17,13 +17,15 @@ import * as Vega from '@amazon-devices/react-native-kepler';
  */
 type Control = {node(): unknown; live: boolean};
 
-let typing = 0, until = 0, guard: {remove(): void} | undefined;
+const BACK_GUARD_MS = 500;
+let typing = 0, until = 0, guard: {remove(): void} | undefined, guardTimer: ReturnType<typeof setTimeout> | undefined;
 let preferred: Control | null = null;
 
 export const isTyping = (): boolean => typing > 0;
 export const keyboardHasBack = (): boolean => typing > 0 || Date.now() < until;
 
 export function typingStarted(): void {
+  if (guardTimer) { clearTimeout(guardTimer); guardTimer = undefined; }
   if (typing === 0) preferred = null;
   typing++;
   // Registered last, so asked first; registered again each time to stay that way.
@@ -33,7 +35,18 @@ export function typingStarted(): void {
 
 export function typingEnded(): void {
   typing = Math.max(0, typing - 1);
-  until = Date.now() + 500;
+  until = Date.now() + BACK_GUARD_MS;
+  if (typing === 0) {
+    if (guardTimer) clearTimeout(guardTimer);
+    guardTimer = setTimeout(() => {
+      guardTimer = undefined;
+      if (typing === 0 && Date.now() >= until) {
+        guard?.remove();
+        guard = undefined;
+        preferred = null;
+      }
+    }, BACK_GUARD_MS + 10);
+  }
 }
 
 /** A control asked for focus while the keyboard was up. */

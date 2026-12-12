@@ -138,12 +138,12 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
     // The control that had focus here, while it is still here: a real remembered landing, not a
     // name looked up again. A control drawn anew is a different control.
     for (const was of history.current) if (all.has(was)) return was;
-    let preferring: Member | undefined, first: Member | undefined;
+    let first: Member | undefined;
     for (const member of all) {
+      if (member.prefers) return member;
       first ??= member;
-      if (!preferring && member.prefers) preferring = member;
     }
-    return preferring ?? first;
+    return first;
   }, []);
   // A screen's guide: brings focus to its choice when it is the front screen and focus is
   // nowhere, or has just landed on another of its controls (the system's pick as the screen
@@ -155,6 +155,7 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
   const inner = useRef(0);
   const seeking = useRef<(() => void) | undefined>(undefined);
   const pending = useRef(false);
+  const choosePending = useRef(false);
   const decide = useCallback(() => {
     pending.current = false;
     // Never while a field is being typed into: the keyboard has focus then.
@@ -177,47 +178,69 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
     pending.current = true;
     void Promise.resolve().then(decide);
   }, [decide]);
+  const claimIfLost = useCallback(() => {
+    if (!holder) claim();
+  }, [claim]);
+  // Coalesce member mount/unmount/focus bursts in a commit into one destination update so
+  // mounting or covering N controls stays O(N) instead of O(N^2) and preserves the focused item.
+  const applyChoice = useCallback(() => {
+    choosePending.current = false;
+    if (!state.current.mounted) return;
+    // With nothing in reach (this screen is covered) the last choice stands: when the screen
+    // comes back, the native guide acts before any control here has said it is back.
+    const node = chosen()?.node();
+    if (node) setDestination((current: unknown) => (current === node ? current : node));
+  }, [chosen]);
+  const scheduleChoose = useCallback(() => {
+    if (choosePending.current) return;
+    choosePending.current = true;
+    void Promise.resolve().then(applyChoice);
+  }, [applyChoice]);
   const scope = useMemo<Scope>(() => {
-    const choose = () => {
-      // With nothing in reach (this screen is covered) the last choice stands: when the screen
-      // comes back, the native guide acts before any control here has said it is back.
-      const node = chosen()?.node();
-      if (node) setDestination((current: unknown) => (current === node ? current : node));
-    };
     return {
       parent,
       add(member) {
         const first = members.current.size === 0;
         members.current.add(member);
-        choose();
+        scheduleChoose();
         if (first) claim();
       },
-      remove(member) { members.current.delete(member); choose(); },
+      remove(member) { members.current.delete(member); scheduleChoose(); },
       focused(member) {
-        const past = history.current.filter(other => other !== member);
-        history.current = [member, ...past].slice(0, HISTORY);
-        choose();
+        const list = history.current;
+        if (list[0] !== member) {
+          const existing = list.indexOf(member);
+          if (existing > 0) list.splice(existing, 1);
+          list.unshift(member);
+          if (list.length > HISTORY) list.length = HISTORY;
+        }
+        scheduleChoose();
       },
       fronts(change) { inner.current += change; },
     };
-  }, [parent, chosen, claim]);
+  }, [parent, scheduleChoose, claim]);
   useEffect(() => {
     if (!front) return;
     for (let around = parent; around; around = around.parent) around.fronts(1);
     claim();
     // The screen that was in front may still hold focus until it has gone.
-    watchers.add(claim);
+    watchers.add(claimIfLost);
     return () => {
-      watchers.delete(claim);
+      watchers.delete(claimIfLost);
       for (let around = parent; around; around = around.parent) around.fronts(-1);
       seeking.current?.();
       seeking.current = undefined;
     };
-  }, [front, parent, claim]);
-  useEffect(() => () => { state.current.mounted = false; }, []);
+  }, [front, parent, claim, claimIfLost]);
+  useEffect(() => () => {
+    state.current.mounted = false;
+    members.current.clear();
+    history.current.length = 0;
+  }, []);
+  const managedDestinations = useMemo(() => (destination ? [destination as never] : undefined), [destination]);
   return (
     <ScopeContext.Provider value={managing ? scope : parent}>
-      <Vega.TVFocusGuideView ref={ref} {...props} destinations={managing ? (destination ? [destination as never] : undefined) : props.destinations} />
+      <Vega.TVFocusGuideView ref={ref} {...props} destinations={managing ? managedDestinations : props.destinations} />
     </ScopeContext.Provider>
   );
 });

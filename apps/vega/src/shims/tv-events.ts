@@ -47,7 +47,10 @@ export function createRemoteEventTranslator(
         }
         return;
       }
-      if (raw.eventKeyAction === 1 && suppressed.delete(name)) return;
+      // A fresh non-keyboard press clears any orphaned suppression from a dropped release,
+      // preventing its own release from being swallowed while leaving a hold timer armed.
+      if (raw.eventKeyAction === 0) suppressed.delete(name);
+      else if (raw.eventKeyAction === 1 && suppressed.delete(name)) return;
     }
     onKey?.(`key ${name}${raw.eventKeyAction === undefined ? '' : ' ' + raw.eventKeyAction}`);
     if (directions.has(name)) {
@@ -79,4 +82,55 @@ export function createRemoteEventTranslator(
   };
 
   return {translate, reset};
+}
+
+/**
+ * Shares one native hardware-key listener and one translator across every mounted
+ * `useTVEventHandler` subscriber so screen transitions and multi-listener screens do not
+ * multiply native subscriptions, hold timers, or per-repeat event allocations.
+ */
+export function createRemoteEventMultiplexer(
+  connect: (onRaw: (raw: RawRemoteEvent | null | undefined) => void) => () => void,
+  keyboardHasBack: () => boolean,
+  onKey?: (label: string) => void,
+) {
+  const listeners = new Set<(event: TVRemoteEvent) => void>();
+  let disconnect: (() => void) | undefined;
+  let translator: ReturnType<typeof createRemoteEventTranslator> | undefined;
+
+  const subscribe = (listener: (event: TVRemoteEvent) => void): (() => void) => {
+    listeners.add(listener);
+    if (!disconnect) {
+      const next = createRemoteEventTranslator(
+        event => {
+          for (const subscriber of [...listeners]) {
+            if (listeners.has(subscriber)) subscriber(event);
+          }
+        },
+        keyboardHasBack,
+        onKey,
+      );
+      try {
+        disconnect = connect(next.translate);
+        translator = next;
+      } catch (error) {
+        listeners.delete(listener);
+        next.reset();
+        throw error;
+      }
+    }
+    return () => {
+      if (!listeners.delete(listener)) return;
+      if (listeners.size === 0 && disconnect) {
+        const stop = disconnect;
+        const active = translator;
+        disconnect = undefined;
+        translator = undefined;
+        active?.reset();
+        stop();
+      }
+    };
+  };
+
+  return {subscribe, listenerCount: () => listeners.size};
 }
