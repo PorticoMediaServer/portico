@@ -75,11 +75,12 @@ export type PlayerChromeFrameProps = Readonly<{
 
 /** The top and bottom scrims over the picture, from the spec's stops. */
 function Shade() {
-  const theme = useTheme(), {height} = useWindowDimensions(), spec = frameSpec.player.scrim;
+  const theme = useTheme(), {width, height} = useWindowDimensions(), spec = frameSpec.player.scrim;
+  if (!(width > 0 && height > 0)) return null;
   const stops = (list: readonly (readonly number[])[]) => list.map(([opacity, at]) => <Stop key={at} offset={Math.min(1, at / height)} stopColor={theme.colors.livePlayerScrim} stopOpacity={opacity}/>);
-  return <Svg pointerEvents="none" accessible={false} width="100%" height="100%" style={StyleSheet.absoluteFill}>
+  return <Svg pointerEvents="none" accessible={false} width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={StyleSheet.absoluteFill}>
     <Defs><LinearGradient id="player-shade-top" x1="0" y1="0" x2="0" y2="1">{stops(spec.top)}</LinearGradient><LinearGradient id="player-shade-bottom" x1="0" y1="1" x2="0" y2="0">{stops(spec.bottom)}</LinearGradient></Defs>
-    <Rect width="100%" height="100%" fill="url(#player-shade-top)"/><Rect width="100%" height="100%" fill="url(#player-shade-bottom)"/>
+    <Rect width={width} height={height} fill="url(#player-shade-top)"/><Rect width={width} height={height} fill="url(#player-shade-bottom)"/>
   </Svg>;
 }
 
@@ -155,9 +156,11 @@ function PlayerChromeFrameBody({picture, chromeVisible, close, title, tools, scr
       </View>}
     </View>;
   const controls = <>{top}{(phone || upright) && centre}{bottom}</>;
-  const stage = <View style={upright && !pane ? {aspectRatio: spec.portrait.aspect, overflow: 'hidden'} : {flex: 1, overflow: 'hidden'}}>
-    <View style={StyleSheet.absoluteFill}>{picture}</View>
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, banded ? undefined : shown]}>{upright ? <View style={[StyleSheet.absoluteFill, {backgroundColor: alpha(theme.colors.dim, spec.portrait.shade)}]}/> : <Shade/>}</View>
+  const stage = <View style={upright && !pane ? {aspectRatio: spec.portrait.aspect, overflow: 'hidden'} : {flex: 1, overflow: upright ? 'visible' : 'hidden'}}>
+    <View style={[StyleSheet.absoluteFill, {overflow: 'hidden'}]}>
+      <View style={StyleSheet.absoluteFill}>{picture}</View>
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, banded ? undefined : shown]}>{upright ? <View style={[StyleSheet.absoluteFill, {backgroundColor: alpha(theme.colors.dim, spec.portrait.shade)}]}/> : <Shade/>}</View>
+    </View>
     {tv && !!panel && <View pointerEvents="none" style={[StyleSheet.absoluteFill, {backgroundColor: alpha(theme.colors.dim, spec.panelDim)}]}/>}
     {focus ? <FocusRegion {...focus.controls} pointerEvents="box-none" style={StyleSheet.absoluteFill}>{controls}</FocusRegion> : controls}
     {!!card && !panel && <View pointerEvents="box-none" style={{position: 'absolute', right: edge, bottom: upright ? spec.portrait.bottom : Math.max(spec.cardBottom[form], insets.bottom), maxWidth: '100%'}}>{card}</View>}

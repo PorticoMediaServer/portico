@@ -145,11 +145,14 @@ export function guideFrame(props: GuidePageProps, model: ReturnType<typeof useLi
     {hasRecordings && <Button focusId="live-recordings" testID="live-recordings" variant="glass" size="small" icon="i-repeatrule" preferredFocus={recordingsReturn > 0} onPress={() => setRecordingsOpen(true)}>{t('recordings.title')}</Button>}
     {ownerButton}
   </GuideActionRow>;
-  const timeRow = <GuideActionRow testID="live-time">
+  const timeRow = view === 'guide' ? <GuideActionRow testID="live-time">
     {dayPicker}
-    {view === 'guide' && <Button testID="live-earlier" variant="glass" size="small" icon="i-left" accessibilityLabel={t('guide.earlier')} disabled={!panActive} onPress={() => pan.adjust(-4 * SLOT_MS)}>2 h</Button>}
+    <Button testID="live-earlier" variant="glass" size="small" icon="i-left" accessibilityLabel={t('guide.earlier')} disabled={!panActive} onPress={() => pan.adjust(-4 * SLOT_MS)}>2 h</Button>
     <Button testID="live-now" variant="glass" size="small" onPress={goNow}>{t('guide.now')}</Button>
-    {view === 'guide' && <Button testID="live-later" variant="glass" size="small" trailingIcon="i-right" accessibilityLabel={t('guide.later')} disabled={!panActive} onPress={() => pan.adjust(4 * SLOT_MS)}>2 h</Button>}
+    <Button testID="live-later" variant="glass" size="small" trailingIcon="i-right" accessibilityLabel={t('guide.later')} disabled={!panActive} onPress={() => pan.adjust(4 * SLOT_MS)}>2 h</Button>
+    {sortPicker}
+  </GuideActionRow> : <GuideActionRow testID="live-time">
+    <GuideOnNow label={t('guide.onNow')} clock={clock(now)}/>
     {sortPicker}
   </GuideActionRow>;
   const phoneActions = <>{viewSwitch}{hasRecordings && recordingsIcon}</>;

@@ -185,6 +185,9 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   // does not fold. Nor does a cover page (a person, tv-detail frame 10): its head is short, so the page moves only as far as
   // the control in focus needs and the head stays above the first row.
   const motion = useMotion(), [where, setWhere] = useState<'head' | number>('head');
+  const [synopsisOverflow, setSynopsisOverflow] = useState<Readonly<{text: string; lines: number; truncated: boolean}>>();
+  const synopsisTruncated = synopsis !== undefined && synopsisOverflow?.text === synopsis && synopsisOverflow.lines === spec.readMoreLines[form]
+    ? synopsisOverflow.truncated : undefined;
   const topRef = useRef<View>(null), barTopRef = useRef<View>(null);
   const folded = tv && !scroller && !cover && (collapsed ?? where !== 'head');
   const restored = useRef(false), scroll = useRef<ScrollView>(null), ys = useRef({content: 0, column: 0, sections: [] as number[]}), [bandHeight, setBandHeight] = useState(0);
@@ -317,16 +320,17 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     {/* TV (rule 14, tv.html 3): no tagline in the hero; About carries it with the whole synopsis. */}
     {!stacked && !tv && tagline !== undefined && <Text style={[theme.type.rowLabel, {color: theme.colors.text}]}>{tagline}</Text>}
     {synopsis !== undefined && (readMore && !readMore.expanded
-      ? <PreviewText text={synopsis} lines={spec.readMoreLines[form]} style={synopsisStyle}/>
+      ? <PreviewText text={synopsis} lines={spec.readMoreLines[form]} style={synopsisStyle}
+          onTruncated={truncated => setSynopsisOverflow(current => current?.text === synopsis && current.lines === spec.readMoreLines[form] && current.truncated === truncated ? current : {text: synopsis, lines: spec.readMoreLines[form], truncated})}/>
       // TV (rule 14, Justin 17 Nov: "the synopsis keeps two lines"): two lines here, the whole synopsis in About.
       : tv ? <PreviewText text={synopsis} lines={spec.synopsisLines.tv} style={synopsisStyle}/>
       : readMore || synopsisOpen ? <Text style={synopsisStyle}>{synopsis}</Text>
       : <Focusable accessibilityRole="button" accessibilityLabel={synopsis} accessibilityHint={defaultI18n.t('web.person.readMore')} onPress={() => setSynopsisOpen(true)} testID="title-synopsis">
         <PreviewText text={synopsis} lines={spec.synopsisLines[form]} style={synopsisStyle}/></Focusable>)}
-    {readMore && <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.md}}>
+    {readMore && (readMore.expanded || synopsisTruncated !== false || readMore.note !== undefined) && <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.md}}>
       {/* A phone's is a plain bold link under the paragraph (frame 7); wider forms keep the chevron. */}
-      <Button variant={form === 'phone' ? 'link' : 'text'} size="xs" trailingIcon={form === 'phone' ? undefined : readMore.expanded ? 'i-chup' : 'i-chdown'} textStyle={form === 'phone' ? {color: theme.colors.text} : undefined}
-        accessibilityState={readMore.expanded !== undefined ? {expanded: readMore.expanded} : undefined} testID="title-read-more" onPress={readMore.onPress}>{readMore.label}</Button>
+      {(readMore.expanded || synopsisTruncated !== false) && <Button variant={form === 'phone' ? 'link' : 'text'} size="xs" trailingIcon={form === 'phone' ? undefined : readMore.expanded ? 'i-chup' : 'i-chdown'} textStyle={form === 'phone' ? {color: theme.colors.text} : undefined}
+        accessibilityState={readMore.expanded !== undefined ? {expanded: readMore.expanded} : undefined} testID="title-read-more" onPress={readMore.onPress}>{readMore.label}</Button>}
       {readMore.note !== undefined && <Text style={[theme.type.rowHelp, {color: theme.colors.textTertiary}]}>{readMore.note}</Text>}
     </View>}
     {quote && <QuoteBlock label={quote.label} text={quote.text}/>}
@@ -346,7 +350,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   const actionsId = `title.actions.${testID ?? 'page'}.${title}`;
   const row = actionRow && tv ? <FocusRegion id={actionsId} orientation="horizontal" loadingHold={loading}>{actionRow}</FocusRegion> : actionRow;
   const track = theme.spec.card.progress.height[theme.column];
-  const resumeBar = lineUnder ? <View accessibilityRole="progressbar" accessibilityValue={{min: 0, max: 1, now: primary!.progress}} style={{flex: 1, height: track, borderRadius: track, overflow: 'hidden', backgroundColor: alpha(theme.colors.text, theme.spec.card.progress.trackAlpha)}}>
+  const resumeBar = lineUnder ? <View accessibilityRole="progressbar" accessibilityValue={{min: 0, max: 100, now: Math.round(primary!.progress! * 100)}} style={{flex: 1, height: track, borderRadius: track, overflow: 'hidden', backgroundColor: alpha(theme.colors.text, theme.spec.card.progress.trackAlpha)}}>
     <View style={{width: `${primary!.progress! * 100}%`, height: track, backgroundColor: theme.colors.accentStrong}}/></View> : null;
   // A phone page with no Start over under its buttons (an audiobook: Start over is in its ⋯, collections 41a) draws the bar
   // and the time left on one line.
@@ -370,7 +374,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     <RoundBarButton icon="i-left" label={back.label} onPress={back.onPress} testID={back.testID}/>
     {topControl ?? (topAction && <RoundBarButton ref={topRef} icon={topAction.icon} label={topAction.label} onPress={() => topAction.onPress(topRef)} disabled={topAction.disabled} testID={topAction.testID}/>)}
   </View>;
-  const body = <View style={{gap: theme.space.sm, alignItems: stacked ? 'center' : 'flex-start', alignSelf: 'stretch'}}>{stacked ? <>{row}{resumeLine}{placeRow}{words}{pickerRow}</> : <>{words}<View style={{marginTop: spec.actionGap[form] - theme.space.sm, gap: theme.space.sm}}>{row}{resumeLine}{placeRow}</View></>}</View>;
+  const body = <View style={{gap: theme.space.sm, alignItems: stacked ? 'center' : 'flex-start', alignSelf: 'stretch'}}>{stacked ? <>{row}{resumeLine}{placeRow}{words}{pickerRow}</> : <>{words}<View style={{alignSelf: lineUnder ? 'stretch' : undefined, marginTop: spec.actionGap[form] - theme.space.sm, gap: theme.space.sm}}>{row}{resumeLine}{placeRow}</View></>}</View>;
   // An artist's circle on TV is at the right with its rings drawn around it (tv-more frame 8).
   const artistTV = tv && cover?.shape === 'circle' && !!cover.large, ring = spec.parts.artistCircleTV;
   // A square cover on TV (an album, tv-more frame 6) sits level with the words, its head starting where an artist's does,

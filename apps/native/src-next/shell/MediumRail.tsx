@@ -41,11 +41,16 @@ export function mediumRailSections(libraries: readonly Library[], hasLiveTV: boo
 
 /** foldable1/tablet: the 84 pt medium rail (and 248 pt expanded sidebar) replaces the phone tab bar.
  * Below the brand header, all destinations scroll together in one unified list with bottom controls resting at the foot. */
-export function MediumRail({libraries, hasLiveTV, destination, profile, unread, serverAction, onNavigate, onProfile, profileRef, short, expanded = false, onToggle, serverName, notificationAction, activity}: {
+export function MediumRail({libraries, hasLiveTV, destination, activeSection, hidden = false, profile, unread, serverAction, onNavigate, onProfile, profileRef, short, expanded = false, onToggle, serverName, notificationAction, activity}: {
   /** The owner's server activity: the rail's button draws the glyph (tablet-play 6), the sidebar a count. */
   activity?: NativeOwnerActivity;
   expanded?: boolean; onToggle?: () => void; serverName?: string;
-  libraries: readonly Library[]; hasLiveTV: boolean; destination: ShellDestination; profile: ProfileOption; unread: boolean;
+  libraries: readonly Library[]; hasLiveTV: boolean; destination: ShellDestination;
+  /** Non-destination bottom section currently open in the stack (Dashboard or Notifications). */
+  activeSection?: 'server' | 'notifications';
+  /** True while expanded media covers the shell, hiding the rail from pointer and VoiceOver hit-testing. */
+  hidden?: boolean;
+  profile: ProfileOption; unread: boolean;
   /** Owner/administrator-only Server activity, icon-only as tablet 2/3 draw it. */
   serverAction?: Readonly<{id: string; label: string; onPress: () => void}>;
   /** The real account Notifications action, with the unread badge on the bell. */
@@ -60,7 +65,7 @@ export function MediumRail({libraries, hasLiveTV, destination, profile, unread, 
   const {edges, scroll} = useListEdges();
   const {core: coreEntries, libraries: libraryEntries} = mediumRailSections(libraries, hasLiveTV);
   const item = (entry: RailEntry) => {
-    const selected = sameDestination(entry.destination, destination);
+    const selected = !activeSection && sameDestination(entry.destination, destination);
     return <Focusable key={entry.key} testID={`medium-rail-${entry.key}`} accessibilityRole="button" accessibilityLabel={entry.label}
       accessibilityState={{selected}} onPress={() => onNavigate(entry.destination)} focusRadius={mediumRailMetrics.itemRadius}
       style={{width: expanded ? 224 : mediumRailMetrics.itemWidth, minHeight: expanded ? 44 : 48, paddingTop: 8, paddingBottom: 6, borderRadius: mediumRailMetrics.itemRadius,
@@ -72,6 +77,7 @@ export function MediumRail({libraries, hasLiveTV, destination, profile, unread, 
   };
   const hairline = () => <View accessible={false} style={{width: expanded ? 200 : 40, height: 1, backgroundColor: theme.colors.line, marginVertical: expanded ? 9 : 6}}/>;
   return <View testID="medium-rail" accessibilityLabel={defaultI18n.t('next.home.native.mainNavigation')}
+    pointerEvents={hidden ? 'none' : 'auto'} accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
     style={{position: 'absolute', left: 0, top: 0, bottom: 0, width: expanded ? 248 : mediumRailMetrics.width, zIndex: theme.layers.navigation, overflow: 'hidden',
       borderRightWidth: 1, borderRightColor: theme.colors.line}}>
     {/* tablet-kit .trail/.tside: one tint, ink at 72 %, over an 18 blur of the backdrop running under the rail. Android's
@@ -104,20 +110,22 @@ export function MediumRail({libraries, hasLiveTV, destination, profile, unread, 
           <View testID="medium-rail-spacer" style={{flexGrow: 1, minHeight: expanded ? 12 : 8}}/>
           <View testID="medium-rail-bottom" style={{width: '100%', alignItems: 'center', gap: short ? 2 : 0}}>
             {hairline()}
-            {notificationAction && <Focusable testID="medium-rail-notifications" accessibilityRole="button" accessibilityLabel={notificationAction.label} onPress={notificationAction.onPress} focusRadius={mediumRailMetrics.itemRadius}
+            {notificationAction && <Focusable testID="medium-rail-notifications" accessibilityRole="button" accessibilityLabel={notificationAction.label} accessibilityState={{selected: activeSection === 'notifications'}} onPress={notificationAction.onPress} focusRadius={mediumRailMetrics.itemRadius}
               style={{width: expanded ? 224 : mediumRailMetrics.itemWidth, minHeight: expanded ? 44 : 48, paddingTop: expanded ? 0 : 8, paddingBottom: expanded ? 0 : 6,
-                borderRadius: mediumRailMetrics.itemRadius, flexDirection: expanded ? 'row' : 'column', gap: expanded ? 12 : 0, paddingHorizontal: expanded ? 12 : 0, alignItems: 'center', justifyContent: expanded ? 'flex-start' : 'center'}}>
+                borderRadius: mediumRailMetrics.itemRadius, flexDirection: expanded ? 'row' : 'column', gap: expanded ? 12 : 0, paddingHorizontal: expanded ? 12 : 0, alignItems: 'center', justifyContent: expanded ? 'flex-start' : 'center',
+                backgroundColor: activeSection === 'notifications' ? `${theme.colors.text}1A` : undefined}}>
               <View style={{width: expanded ? 20 : mediumRailMetrics.iconSize, height: expanded ? 20 : mediumRailMetrics.iconSize, alignItems: 'center', justifyContent: 'center'}}>
-                <Icon name="i-bell" size={expanded ? 20 : mediumRailMetrics.iconSize} color={theme.colors.textTertiary}/>
+                <Icon name="i-bell" size={expanded ? 20 : mediumRailMetrics.iconSize} color={activeSection === 'notifications' ? theme.colors.text : theme.colors.textTertiary}/>
                 {unread && <View accessible={false} style={{position: 'absolute', top: -1, right: -2, width: 7, height: 7, borderRadius: 4, backgroundColor: theme.colors.accentStrong, borderWidth: 2, borderColor: theme.colors.ink}}/>}
               </View>
-              {expanded && <Text style={[nativeType({size: 15, weight: 600, tracking: 0, lineHeight: 'normal'}, theme.textScale), {flexShrink: 1, color: theme.colors.textSecondary}]}>{notificationAction.label}</Text>}
+              {expanded && <Text style={[nativeType({size: 15, weight: 600, tracking: 0, lineHeight: 'normal'}, theme.textScale), {flexShrink: 1, color: activeSection === 'notifications' ? theme.colors.text : theme.colors.textSecondary}]}>{notificationAction.label}</Text>}
             </Focusable>}
-            {serverAction && <Focusable testID="medium-rail-server" accessibilityRole="button" accessibilityLabel={activity ? activityLabel : serverAction.label} onPress={serverAction.onPress} focusRadius={mediumRailMetrics.itemRadius}
-              style={{width: expanded ? 224 : mediumRailMetrics.itemWidth, minHeight: expanded ? 44 : 48, paddingTop: 8, paddingBottom: 6, borderRadius: mediumRailMetrics.itemRadius, flexDirection: expanded ? 'row' : 'column', gap: expanded ? 12 : 0, paddingHorizontal: expanded ? 12 : 0, alignItems: 'center', justifyContent: expanded ? 'flex-start' : 'center'}}>
+            {serverAction && <Focusable testID="medium-rail-server" accessibilityRole="button" accessibilityLabel={activity ? activityLabel : serverAction.label} accessibilityState={{selected: activeSection === 'server'}} onPress={serverAction.onPress} focusRadius={mediumRailMetrics.itemRadius}
+              style={{width: expanded ? 224 : mediumRailMetrics.itemWidth, minHeight: expanded ? 44 : 48, paddingTop: 8, paddingBottom: 6, borderRadius: mediumRailMetrics.itemRadius, flexDirection: expanded ? 'row' : 'column', gap: expanded ? 12 : 0, paddingHorizontal: expanded ? 12 : 0, alignItems: 'center', justifyContent: expanded ? 'flex-start' : 'center',
+                backgroundColor: activeSection === 'server' ? `${theme.colors.text}1A` : undefined}}>
               {activity && !expanded ? <ActivityGlyph activity={activity} size={mediumRailMetrics.iconSize}/>
-                : <Icon name="i-activity" size={expanded ? 20 : mediumRailMetrics.iconSize} color={activityState?.busy ? theme.colors.accentStrong : theme.colors.textTertiary}/>}
-              {expanded && <Text style={[nativeType({size: 15, weight: 600, tracking: 0, lineHeight: 'normal'}, theme.textScale), {color: theme.colors.textSecondary}]}>{serverAction.label}</Text>}
+                : <Icon name="i-activity" size={expanded ? 20 : mediumRailMetrics.iconSize} color={activeSection === 'server' ? theme.colors.text : activityState?.busy ? theme.colors.accentStrong : theme.colors.textTertiary}/>}
+              {expanded && <Text style={[nativeType({size: 15, weight: 600, tracking: 0, lineHeight: 'normal'}, theme.textScale), {color: activeSection === 'server' ? theme.colors.text : theme.colors.textSecondary}]}>{serverAction.label}</Text>}
               {expanded && activityState?.busy && activityState.count > 0 && <Text testID="medium-rail-activity-count" style={[nativeType({size: 12, weight: 700, tracking: 0, lineHeight: 'normal'}, theme.textScale), {marginLeft: 'auto', paddingHorizontal: 7, paddingVertical: 1, borderRadius: 999, overflow: 'hidden', backgroundColor: 'rgba(64,159,212,.2)', color: theme.colors.accentStrong}]}>{defaultI18n.number(activityState.count)}</Text>}
             </Focusable>}
             {item({key: 'settings', icon: 'i-settings', label: defaultI18n.t('settings.title'), destination: {kind: 'settings'}})}

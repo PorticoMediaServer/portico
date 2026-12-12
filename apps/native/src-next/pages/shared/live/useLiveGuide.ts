@@ -64,7 +64,7 @@ export function useLiveGuide({controller, recordings, owner, ports, runtime}: Gu
   const [now, setNow] = useState(serverNow), [start, setStart] = useState(() => floorTo(serverNow(), SLOT_MS) - (theme.isTV || phoneChrome ? SLOT_MS : 0)), [measuredWidth, setMeasuredWidth] = useState(theme.isTV ? 1660 : theme.width - 40);
   // Every form opens on the guide until the viewer chooses otherwise; a remembered view always wins.
   const view = state.view ?? 'guide';
-  const setView = (value: 'guide' | 'list') => {if (value === 'list') goNow(); controller.chooseView(value);};
+  const setView = (value: 'guide' | 'list') => {if (value === 'list') goNow(); guideOffset.current = 0; controller.chooseView(value);};
   const [selected, setSelected] = useState<Readonly<{channel: GuideChannelRow; program?: GuideProgram}>>();
   const selectedRef = useRef(selected); selectedRef.current = selected;
   const [channelMenu, setChannelMenu] = useState<Readonly<{channel: GuideChannelRow; scope: string}>>(), [channelMenuBusy, setChannelMenuBusy] = useState(false), [channelMenuError, setChannelMenuError] = useState<unknown>();

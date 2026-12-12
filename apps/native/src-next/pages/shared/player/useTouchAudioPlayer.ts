@@ -55,7 +55,7 @@ export function useTouchAudioPlayer({occupant, queue, width, height, onAction, q
   const [sheet, setSheet] = useState<'queue' | 'lyrics' | 'chapters' | null>(() => !canShowSide ? null : book ? 'chapters' : queue ? 'queue' : lyrics ? 'lyrics' : null);
   const [panel, setPanel] = useState<'signal' | 'eq' | 'speed' | 'sleep' | 'more' | null>(null);
   const moreRef = useRef<View | null>(null);
-  const {reader: bookReader, snapshot: bookSnapshot} = useAudiobookRead(book && paintActive ? audiobook?.read : undefined, playback.fence, reportError);
+  const {reader: bookReader, snapshot: bookSnapshot} = useAudiobookRead(book && paintActive ? audiobook?.read : undefined, playback.fence, reportError, audiobook?.subscribe);
   const reportBookError = useCallback((error: unknown) => {if (bookReader?.current()) reportError(error);}, [bookReader, reportError]);
   const [browsingChapters, setBrowsingChapters] = useState(false);
   const [chapterBusy, setChapterBusy] = useState(false), chapterRead = useRef<object | undefined>(undefined);

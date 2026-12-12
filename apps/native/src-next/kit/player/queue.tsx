@@ -89,6 +89,7 @@ export function AudioChoiceRow({label, help, choices, testID}: {label: string; h
     <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', gap: theme.space.hairline * 2, padding: theme.space.hairline * 4, borderRadius: frameSpec.card.radius.phone - 2, backgroundColor: alpha(theme.colors.text, .08)}}>
       {choices.map(choice => <Focusable key={choice.label} testID={`${testID}-${choice.label}`} accessibilityRole="radio" accessibilityState={{checked: !!choice.selected, disabled: choice.disabled}} disabled={choice.disabled} onPress={choice.onPress} focusRadius={theme.baseRadii.control}
         style={{flexGrow: 1, minHeight: theme.spec.segmented.height[theme.column] + theme.space.hairline * 2, paddingHorizontal: theme.space.xs, alignItems: 'center', justifyContent: 'center', borderRadius: theme.baseRadii.control,
+          opacity: choice.disabled ? theme.spec.button.disabledOpacity : 1,
           backgroundColor: choice.selected ? alpha(theme.colors.accent, .24) : 'transparent', borderWidth: theme.space.hairline, borderColor: choice.selected ? alpha(theme.colors.accentStrong, .7) : 'transparent'}}>
         <Text style={[theme.type.rowHelp, {color: choice.selected ? theme.colors.text : theme.colors.textSecondary, fontFamily: theme.type.groupLabel.fontFamily, fontVariant: ['tabular-nums']}]}>{choice.label}</Text>
       </Focusable>)}

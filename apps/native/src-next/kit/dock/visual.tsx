@@ -44,6 +44,7 @@ export const dockStyles = StyleSheet.create({
     paddingRight: expandedDockMetrics.sideRight, overflow: 'hidden'},
   expandedBody: {width: 232, flexDirection: 'row', alignItems: 'center', gap: 12},
   expandedCard: {width: expandedDockMetrics.cardWidth, height: expandedDockMetrics.cardHeight, borderRadius: 8, overflow: 'hidden'},
+  expandedSquareArt: {width: expandedDockMetrics.cardHeight, height: expandedDockMetrics.cardHeight, borderRadius: 8, overflow: 'hidden'},
   expandedMid: {position: 'absolute', left: 0, right: 0, top: 10, alignItems: 'center'},
   expandedButton: {width: expandedDockMetrics.button, height: expandedDockMetrics.button, alignItems: 'center', justifyContent: 'center', borderRadius: expandedDockMetrics.button / 2},
   expandedPrimary: {width: expandedDockMetrics.primary, height: expandedDockMetrics.primary, alignItems: 'center', justifyContent: 'center', borderRadius: expandedDockMetrics.primary / 2},
