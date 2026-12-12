@@ -140,11 +140,15 @@ sub showSeason()
         if nextUp < 0 and episodes[i].state.watched <> true then nextUp = i
     end for
     cards = createObject("roSGNode", "ContentNode")
+    batch = []
     for i = 0 to episodes.count() - 1
         card = episodeCard(episodes[i], i = nextUp and season.counts <> invalid and season.counts.unwatchedLeaves < season.counts.leaves)
         card.art = imageUrl(card.art, 384, 216)
-        cards.createChild("ContentNode").addFields(card)
+        node = createObject("roSGNode", "ContentNode")
+        node.addFields(card)
+        batch.push(node)
     end for
+    if batch.count() > 0 then cards.appendChildren(batch)
     m.episodes.cards = cards
     m.newest = newestPlayed(episodes).when
     at = m.kept[season.id]
@@ -632,4 +636,14 @@ sub onEpisodesAgain(event as object)
     m.kept[id] = at
     m.shown = ""
     showSeason()
+end sub
+
+sub onCleanup()
+    if m.rest <> invalid then m.rest.control = "stop"
+    if m.bandRest <> invalid then m.bandRest.control = "stop"
+    if m.episodes <> invalid then m.episodes.cards = invalid
+    if m.hero <> invalid then m.hero.cleanup = true
+    if m.sections <> invalid then m.sections.cleanup = true
+    m.loaded = {}
+    m.details = {}
 end sub

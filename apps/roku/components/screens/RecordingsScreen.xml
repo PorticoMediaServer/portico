@@ -11,6 +11,7 @@
     <field id="open" type="assocarray" alwaysNotify="true"/>
     <field id="menu" type="assocarray" alwaysNotify="true"/>
     <field id="menuChosen" type="string" alwaysNotify="true" onChange="onMenuChosen"/>
+    <field id="cleanup" type="boolean" alwaysNotify="true" onChange="onCleanup"/>
   </interface>
   <script type="text/brightscript" uri="RecordingsScreen.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Theme.brs"/>

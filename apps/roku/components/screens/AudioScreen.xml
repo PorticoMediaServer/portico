@@ -32,13 +32,13 @@
   <children>
     <Rectangle id="back" width="1920" height="1080"/>
     <!-- the room takes its colour from the cover (tv-07-f7): the cover's preblurred wash, dimmed -->
-    <Poster id="glow" width="1920" height="1080" loadDisplayMode="scaleToFill" opacity="0.45"/>
+    <Poster id="glow" width="1920" height="1080" loadWidth="256" loadHeight="144" loadDisplayMode="limitSize" opacity="0.45"/>
     <Group id="playerUi">
       <Poster id="fromIcon" uri="pkg:/images/i-music-32.png" width="28" height="28"/>
       <Label id="from"/>
       <Poster id="artBack" uri="pkg:/images/round-20.9.png"/>
       <Poster id="artMark" uri="pkg:/images/i-music-32.png" width="96" height="96"/>
-      <Poster id="art" loadDisplayMode="scaleToZoom"/>
+      <Poster id="art" loadWidth="600" loadHeight="600" loadDisplayMode="scaleToZoom"/>
       <Label id="title" wrap="true" maxLines="2"/>
       <Label id="artist"/>
       <Label id="album"/>

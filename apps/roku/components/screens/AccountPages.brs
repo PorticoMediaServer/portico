@@ -748,12 +748,16 @@ end sub
 ' --- keys and buttons ------------------------------------------------------------------------
 
 ' Leaving these pages: answers still on their way are dropped, so nothing signs in after Back.
-sub leave(where as string)
+sub onCleanup()
     m.step = m.step + 1
     m.stage = ""
-    m.poll.control = "stop"
-    m.again.control = "stop"
-    m.tick.control = "stop"
+    if m.poll <> invalid then m.poll.control = "stop"
+    if m.again <> invalid then m.again.control = "stop"
+    if m.tick <> invalid then m.tick.control = "stop"
+end sub
+
+sub leave(where as string)
+    onCleanup()
     m.top.leave = where
 end sub
 

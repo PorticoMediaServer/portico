@@ -154,3 +154,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
     paint()
     return true
 end function
+
+sub onCleanup()
+    if m.clear <> invalid then m.clear.control = "stop"
+end sub

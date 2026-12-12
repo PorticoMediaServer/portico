@@ -1094,3 +1094,7 @@ sub openMatch(match as object)
     m.list.setFocus(true)
     paint()
 end sub
+
+sub onCleanup()
+    stopHold()
+end sub

@@ -12,10 +12,10 @@
   <children>
     <Poster id="plate" uri="pkg:/images/round-14.9.png"/>
     <Group id="tiles">
-      <Poster loadDisplayMode="scaleToZoom"/>
-      <Poster loadDisplayMode="scaleToZoom"/>
-      <Poster loadDisplayMode="scaleToZoom"/>
-      <Poster loadDisplayMode="scaleToZoom"/>
+      <Poster loadWidth="140" loadHeight="140" loadDisplayMode="scaleToZoom"/>
+      <Poster loadWidth="140" loadHeight="140" loadDisplayMode="scaleToZoom"/>
+      <Poster loadWidth="140" loadHeight="140" loadDisplayMode="scaleToZoom"/>
+      <Poster loadWidth="140" loadHeight="140" loadDisplayMode="scaleToZoom"/>
     </Group>
   </children>
 </component>

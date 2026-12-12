@@ -251,3 +251,7 @@ sub onChanged(event as object)
     end if
     load()
 end sub
+
+sub onCleanup()
+    stopHold()
+end sub

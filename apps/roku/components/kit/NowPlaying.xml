@@ -19,7 +19,7 @@
     <Group id="card">
       <Poster id="plate" uri="pkg:/images/round-20.9.png"/>
       <Poster id="artBack" uri="pkg:/images/round-10.9.png"/>
-      <Poster id="art" loadDisplayMode="scaleToFill"/>
+      <Poster id="art" loadWidth="170" loadHeight="170" loadDisplayMode="scaleToFill"/>
       <Label id="playingLabel" text="Playing"/>
       <Label id="title"/>
       <Label id="artist"/>

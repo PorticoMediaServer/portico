@@ -127,6 +127,62 @@ sub main()
     setArt("poster|/v1/images/p1")
     check("poster-only art drives both ambient backdrop wash and poster", m.backdrop.art = "ambient:/v1/images/p1" and m.backdrop.poster = "img:/v1/images/p1:240x360")
 
+    ' P3a: Navigation soak — push/pop x 20 triggers cleanup + unobserveField on every popped screen,
+    ' show() cleans up buried stack screens too, and PlayerScreen clears/restores Backdrop art.
+    m.screens = makeScreens()
+    rootHome = m.screens.createChild("HomeScreen")
+    rootHome.art = "/v1/images/home_bg"
+    m.screen = rootHome
+    setArt(rootHome.art)
+    soakCleaned = 0
+    soakUnobserved = 0
+    for n = 1 to 20
+        pushed = push("TitleScreen")
+        pushed.art = "/v1/images/t_" + n.toStr()
+        pop()
+        if pushed.cleanup = true then soakCleaned = soakCleaned + 1
+        if pushed.unobserved.count() > 0 then soakUnobserved = soakUnobserved + 1
+    end for
+    check("20x push/pop soak triggers cleanup and unobserveField on every popped screen", soakCleaned = 20 and soakUnobserved = 20 and m.screens.getChildCount() = 1)
+
+    ' show() over a 3-deep stack cleans ALL screens in the stack (not only the top one) and drops stale refs
+    m.screens = makeScreens()
+    s1 = m.screens.createChild("HomeScreen")
+    m.screen = s1
+    s2 = push("TitleScreen")
+    s3 = push("GroupScreen")
+    m.cardFrom = s3
+    m.sheetFor = s3
+    show("SearchScreen")
+    check("show() cleans every buried screen in the stack and clears cardFrom/sheetFor", s1.cleanup = true and s2.cleanup = true and s3.cleanup = true and m.cardFrom = invalid and m.sheetFor = invalid)
+
+    ' push("PlayerScreen") releases backdrop textures during playback and pop() restores underlying art
+    m.screens = makeScreens()
+    homeBg = m.screens.createChild("HomeScreen")
+    homeBg.art = "/v1/images/movie_bg"
+    m.screen = homeBg
+    setArt(homeBg.art)
+    onOpenAsk({item: {id: "mv_1", kind: "movie", title: "Film"}, play: true})
+    check("opening PlayerScreen clears backdrop art/poster/tint during video playback", m.backdrop.art = "" and m.backdrop.poster = "" and m.backdrop.tint = "")
+    pop()
+    check("popping PlayerScreen restores underlying screen backdrop art", m.backdrop.art = "img:/v1/images/movie_bg:1344x756")
+
+    ' onTaskLog forwards ApiTask async log entries to logApp on render thread
+    m.logged = []
+    onTaskLog({getData: function() as object : return {level: "warn", area: "network", message: "GET /v1/home answered 503"} : end function})
+    check("onTaskLog delivers async task log entry to render-thread logApp", m.logged.count() = 1 and m.logged[0].level = "warn" and m.logged[0].area = "network")
+
+    ' releaseSubtree stops real roSGNode timers/animations, clears Poster URIs, and drops RowList/MarkupGrid content
+    tree = createObject("roSGNode", "Group")
+    tNode = tree.createChild("Timer")
+    tNode.control = "start"
+    pNode = tree.createChild("Poster")
+    pNode.uri = "http://home.example/v1/images/abc?w=200&h=300"
+    gNode = tree.createChild("MarkupGrid")
+    gNode.content = createObject("roSGNode", "ContentNode")
+    releaseSubtree(tree)
+    check("releaseSubtree stops Timer, clears Poster URI, and detaches MarkupGrid content", tNode.control = "stop" and pNode.uri = "" and gNode.content = invalid)
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 
@@ -142,10 +198,12 @@ end sub
 ' --- stand-ins for what the scene's other scripts give it ---------------------------------------
 function makeNode(kind as string) as object
     return {
-        _kind: kind, visible: true, active: false, art: "", item: invalid, closeNow: false,
+        _kind: kind, visible: true, active: false, art: "", item: invalid, closeNow: false, cleanup: false,
+        unobserved: [],
         subtype: function() as string : return m._kind : end function,
-        hasField: function(f as string) as boolean : return f = "closeNow" or f = "covered" or f = "quiet" or f = "menu" or f = "cleanup" : end function,
-        observeField: sub(f as string, cb as string) : end sub
+        hasField: function(f as string) as boolean : return f = "closeNow" or f = "covered" or f = "quiet" or f = "menu" or f = "cleanup" or f = "art" or f = "open" : end function,
+        observeField: sub(f as string, cb as string) : end sub,
+        unobserveField: sub(f as string) : m.unobserved.push(f) : end sub
     }
 end function
 
@@ -203,6 +261,7 @@ function ambientUrl(path as dynamic) as string
 end function
 
 sub logApp(level as string, area as string, message as string)
+    if m.logged <> invalid then m.logged.push({level: level, area: area, message: message})
 end sub
 
 sub storeWrite(values as object)

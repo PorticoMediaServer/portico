@@ -24,6 +24,9 @@ sub init()
         node.width = f.art
         node.height = f.art
     end for
+    artNode = m.top.findNode("art")
+    artNode.loadWidth = int(f.art)
+    artNode.loadHeight = int(f.art)
     m.top.findNode("artBack").blendColor = c.raised
     mark = m.top.findNode("artMark")
     mark.translation = [f.artX + f.art / 2 - 48, f.artY + f.art / 2 - 48]
@@ -134,7 +137,8 @@ end function
 
 sub paint()
     c = colours()
-    if m.queue = invalid or (m.audio.state <> "paused" and m.parked <> true) then m.spots[2].icon.uri = "pkg:/images/i-pause-40.png" else m.spots[2].icon.uri = "pkg:/images/i-play-40.png"
+    if m.queue = invalid or (m.audio.state <> "paused" and m.parked <> true) then wantIcon = "pkg:/images/i-pause-40.png" else wantIcon = "pkg:/images/i-play-40.png"
+    if m.spots[2].icon.uri <> wantIcon then m.spots[2].icon.uri = wantIcon
     m.ring.visible = false
     for i = 0 to m.spots.count() - 1
         spot = m.spots[i]
@@ -916,7 +920,21 @@ sub leave()
     stopSession()
     m.top.findNode("again").control = "stop"
     m.audio.control = "stop"
+    m.audio.content = invalid
     showNoticeUi(false)
+    artNode = m.top.findNode("art")
+    if artNode <> invalid and artNode.uri <> "" then artNode.uri = ""
+    glowNode = m.top.findNode("glow")
+    if glowNode <> invalid and glowNode.uri <> "" then glowNode.uri = ""
+    if m.rows <> invalid
+        for i = 0 to m.rows.getChildCount() - 1
+            child = m.rows.getChild(i)
+            if child <> invalid and (type(child) = "roSGNode" or type(child) = "Node") and child.hasField("model") then child.model = {art: "", title: ""}
+        end for
+        m.rows.removeChildrenIndex(m.rows.getChildCount(), 0)
+    end if
+    m.trackRows = []
+    m.upNext = []
     m.queue = invalid
     m.parked = false
     m.lastPos = 0.0

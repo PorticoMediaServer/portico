@@ -46,6 +46,8 @@ sub layout()
 end sub
 
 sub hide()
+    timer = m.top.findNode("timer")
+    if timer <> invalid then timer.control = "stop"
     if not m.top.findNode("note").visible then return
     m.top.findNode("note").visible = false
     m.top.gone = true

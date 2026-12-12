@@ -55,6 +55,10 @@ sub onHeading()
 end sub
 
 sub onCards()
+    if m.top.cards = invalid
+        m.list.content = invalid
+        return
+    end if
     root = createObject("roSGNode", "ContentNode")
     root.appendChild(m.top.cards)
     m.list.content = root

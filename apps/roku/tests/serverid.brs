@@ -77,6 +77,32 @@ sub main()
     reply(1, 200, {list: {payload: "not+valid+b64="}, listRsa: {keyId: "eSciPMCuwQAE", signature: "AAAA"}})
     check("malformed payload returns list_unchecked error", listReply2.result <> invalid and not listReply2.result.ok and listReply2.result.error.code = "list_unchecked")
 
+    ' P3a: Task-thread rendezvous elimination: synced m.session is used instead of m.top.session,
+    ' failed requests emit m.top.logEntry asynchronously, and listAccount reads req.accountId directly.
+    fresh("srv_wrong")
+    m.sessionSynced = true
+    m.session = {origin: "http://cached.example", serverId: "srv_cached", accessToken: "tok_cached", refreshToken: "ref_cached", installationId: "inst_1"}
+    m.waiting = []
+    cachedReply = {result: invalid}
+    send({method: "GET", path: "/v1/home", reply: cachedReply, public: false}, false)
+    check("synced task session avoids reading m.top.session on send()", m.sent.count() = 1 and m.sent[0].url = "http://cached.example/v1/home" and m.sent[0].headers["Authorization"] = "Bearer tok_cached")
+    reply(0, 503, {})
+    check("failed request emits async logEntry instead of touching m.global.appLog", m.top.logEntry <> invalid and m.top.logEntry.level = "warn" and m.top.logEntry.area = "network")
+
+    ' Synced renewal updates m.session and m.top.session without ever reading stale m.top.session
+    fresh("srv_wrong")
+    m.sessionSynced = true
+    m.session = {origin: "http://cached.example", serverId: "srv_cached", accessToken: "old", refreshToken: "ref_cached", installationId: "inst_1"}
+    m.waiting = [{method: "GET", path: "/v1/me", reply: m.held, public: false}]
+    renew()
+    check("renew() uses cached m.session instead of m.top.session", m.sent.count() = 1 and m.sent[0].url = "http://cached.example/v1/system")
+    reply(0, 200, {id: "srv_cached", name: "Cached", apiMajor: 1})
+    check("checked() verifies serverId from cached m.session", m.sent.count() = 2 and m.sent[1].url = "http://cached.example/v1/auth/refresh")
+    reply(1, 200, {accessToken: "new_acc", refreshToken: "new_ref"})
+    check("renewed() updates both m.session and m.top.session", m.session.accessToken = "new_acc" and m.top.session.accessToken = "new_acc" and m.sent.count() = 3 and m.sent[2].headers["Authorization"] = "Bearer new_acc")
+
+    check("listAccount prefers req.accountId without reading reply.ctx", listAccount({accountId: "acc_fast", reply: invalid}) = "acc_fast")
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 
@@ -88,8 +114,10 @@ sub fresh(serverId as string)
     m.held = {result: invalid}
     m.waiting = [{method: "GET", path: "/v1/me", reply: m.held, public: false}]
     m.renewing = false
+    m.sessionSynced = false
+    m.session = invalid
     m.clock = {totalMilliseconds: function() as integer : return 0 : end function}
-    m.top = {serverChanged: "", signInEnded: false, session: {origin: "http://home.example", serverId: serverId, refreshToken: "kept-token", installationId: "i"}}
+    m.top = {serverChanged: "", signInEnded: false, logEntry: invalid, session: {origin: "http://home.example", serverId: serverId, refreshToken: "kept-token", installationId: "i"}}
 end sub
 
 ' The network's answer to the n-th request.

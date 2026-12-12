@@ -14,8 +14,8 @@
   <script type="text/brightscript" uri="pkg:/source/Present.brs"/>
   <children>
     <MaskGroup id="clip" maskUri="pkg:/images/disc.png">
-      <Poster id="tint" loadDisplayMode="scaleToZoom"/>
-      <Poster id="photo" loadDisplayMode="scaleToZoom"/>
+      <Poster id="tint" loadWidth="280" loadHeight="280" loadDisplayMode="scaleToZoom"/>
+      <Poster id="photo" loadWidth="280" loadHeight="280" loadDisplayMode="scaleToZoom"/>
     </MaskGroup>
     <Label id="initials" horizAlign="center" vertAlign="center"/>
   </children>

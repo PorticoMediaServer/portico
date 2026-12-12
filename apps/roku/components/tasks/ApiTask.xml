@@ -13,10 +13,11 @@
     <!-- Set when the saved address no longer answers as the server signed in to: "other" (another
          Portico server) or "notPortico". The sign-in was not sent and is still kept. -->
     <field id="serverChanged" type="string" alwaysNotify="true"/>
+    <!-- Async log handoff to the render thread so ApiTask never touches m.global.appLog across threads. -->
+    <field id="logEntry" type="assocarray" alwaysNotify="true"/>
   </interface>
   <script type="text/brightscript" uri="ApiTask.brs"/>
   <script type="text/brightscript" uri="Transfer.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Store.brs"/>
-  <script type="text/brightscript" uri="pkg:/source/AppLog.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Servers.brs"/>
 </component>

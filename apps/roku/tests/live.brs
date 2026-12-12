@@ -57,8 +57,38 @@ sub main()
     ' ChannelMark initials preserve short trailing numbers ("Northwind 24" -> "N24")
     same("channel initials", [initialsOfChannel("Northwind 24"), initialsOfChannel("Summit Sports Extra"), initialsOfChannel("Lantern Movies"), initialsOfChannel("Pebble Kids"), initialsOfChannel("Channel 100")], ["N24", "SSE", "LM", "PK", "C1"])
 
+    ' P3a: ChannelMark bounds loadWidth/loadHeight to inset logo size and clears logo.uri when reused for a logo-less channel
+    m.global = {origin: "http://tv.example"}
+    plateNode = {width: 0, height: 0, blendColor: ""}
+    initNode = {width: 0, height: 0, visible: false, text: ""}
+    logoNode = {translation: [0, 0], width: 0, height: 0, loadWidth: 0, loadHeight: 0, visible: false, uri: ""}
+    m.top = {
+        size: 56,
+        channel: {name: "Northwind 24", logo: "/v1/images/ch1"},
+        plate: plateNode, initials: initNode, logo: logoNode,
+        findNode: function(id as string) as object
+            if id = "plate" then return m.plate
+            if id = "initials" then return m.initials
+            return m.logo
+        end function
+    }
+    draw()
+    same("ChannelMark logo load bounds and URL", [logoNode.loadWidth.toStr(), logoNode.loadHeight.toStr(), logoNode.uri], ["42", "42", "http://tv.example/v1/images/ch1?w=42&h=42"])
+    m.top.channel = {name: "Lantern Movies", logo: ""}
+    draw()
+    same("ChannelMark clears stale logo.uri when channel has no logo", [logoNode.uri, initNode.text], ["", "LM"])
+
     print "PASSED " + m.passed.toStr() + " FAILED " + m.failed.toStr()
 end sub
+
+function colours() as object
+    return {raisedBright: "0x1D3848FF", channelTints: ["0x1", "0x2", "0x3", "0x4", "0x5", "0x6", "0x7", "0x8"]}
+end function
+
+function imageUrl(path as dynamic, w as integer, h as integer) as string
+    if path = invalid or path = "" then return ""
+    return m.global.origin + path + "?w=" + w.toStr() + "&h=" + h.toStr()
+end function
 
 sub same(name as string, got as dynamic, want as object)
     ok = got <> invalid and got.count() = want.count()

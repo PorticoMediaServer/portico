@@ -25,3 +25,13 @@ sub onHoldFire()
         m.heldKey = invalid              ' the edge of the region: the repeat ends there
     end if
 end sub
+
+' Stops and releases the dynamic key-repeat timer when its owning screen tears down.
+sub stopHold()
+    m.heldKey = invalid
+    if m.holdTimer <> invalid
+        m.holdTimer.control = "stop"
+        if type(m.holdTimer) = "roSGNode" or type(m.holdTimer) = "Node" then m.holdTimer.unobserveField("fire")
+        m.holdTimer = invalid
+    end if
+end sub

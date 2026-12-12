@@ -88,6 +88,40 @@ sub main()
     m.rows[0].shelf.focusedIndex = 0
     check("Back at row 0 / card 0 bubbles false to MainScene for Exit confirmation", pressKey("back") = false)
 
+    ' P3a: appendCards batches ContentNodes into one appendChildren / insertChildren call
+    batchTarget = {
+        children: [], appendBatchCalls: 0, insertBatchCalls: 0,
+        getChildCount: function() as integer : return m.children.count() : end function,
+        appendChildren: sub(nodes as object)
+            m.appendBatchCalls = m.appendBatchCalls + 1
+            for each n in nodes
+                m.children.push(n)
+            end for
+        end sub,
+        insertChildren: sub(nodes as object, at as integer)
+            m.insertBatchCalls = m.insertBatchCalls + 1
+            for each n in nodes
+                m.children.push(n)
+            end for
+        end sub
+    }
+    sampleItems = [{id: "a", kind: "movie", title: "A", images: {}}, {id: "b", kind: "movie", title: "B", images: {}}, {id: "c", kind: "movie", title: "C", images: {}}]
+    appendCards(batchTarget, "poster", sampleItems, false)
+    check("appendCards attaches 3 items in a single appendChildren batch call", batchTarget.appendBatchCalls = 1 and batchTarget.children.count() = 3)
+    appendCards(batchTarget, "poster", sampleItems, true)
+    check("appendCards with beforeLast uses a single insertChildren batch call", batchTarget.insertBatchCalls = 1 and batchTarget.children.count() = 6)
+
+    ' P3a: onCleanup stops all timers/animations, calls stopHold(), recycles all shelves, clears details & hero
+    m.retry = {control: "start"}
+    m.rest.control = "start"
+    m.loadingDelay.control = "start"
+    m.slide.control = "start"
+    m.holdStopped = false
+    m.details = {m1: {id: "m1"}, m2: {id: "m2"}}
+    m.hero = {item: invalid, folded: false, cleanup: false}
+    onCleanup()
+    check("HomeScreen onCleanup stops timers/slide/hold, recycles shelves, clears details, cleans hero", m.rest.control = "stop" and m.loadingDelay.control = "stop" and m.retry.control = "stop" and m.slide.control = "stop" and m.holdStopped = true and m.rows.count() = 0 and m.page.children.count() = 0 and m.details.count() = 0 and m.hero.cleanup = true)
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 
@@ -113,6 +147,10 @@ function api(method as string, path as string, body as dynamic, callback as stri
 end function
 
 sub holdKey(key as string, on as boolean)
+end sub
+
+sub stopHold()
+    m.holdStopped = true
 end sub
 
 function cardMenu(item as object, extras as object, skip as object) as object

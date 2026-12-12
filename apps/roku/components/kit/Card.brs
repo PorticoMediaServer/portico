@@ -1,4 +1,6 @@
 sub init()
+    m.frame = m.top.findNode("frame")
+    m.ownRing = m.top.findNode("ownRing")
     m.under = m.top.findNode("under")
     m.over = m.top.findNode("over")
     m.clip = m.top.findNode("clip")
@@ -14,29 +16,39 @@ sub init()
     m.sub = m.top.findNode("sub")
     m.track = m.top.findNode("track")
     m.bar = m.top.findNode("bar")
+    m.corner = m.top.findNode("corner")
+    m.cornerPlate = m.top.findNode("cornerPlate")
+    m.tick = m.top.findNode("tick")
+    m.tickPlate = m.top.findNode("tickPlate")
     m.badgePlate = m.top.findNode("badgePlate")
     m.badge = m.top.findNode("badge")
+    m.faceDisc = m.top.findNode("faceDisc")
+    m.faceInitials = m.top.findNode("faceInitials")
+    m.faceClip = m.top.findNode("faceClip")
+    m.facePhoto = m.top.findNode("facePhoto")
+    m.faceName = m.top.findNode("faceName")
+    m.facePart = m.top.findNode("facePart")
     c = colours()
     m.plate.blendColor = c.raised
-    m.top.findNode("faceDisc").blendColor = c.raisedBright
+    m.faceDisc.blendColor = c.raisedBright
     m.madeRule.color = c.coverRule
     m.track.color = c.trackOnArt
     m.bar.color = c.accent
-    m.top.findNode("cornerPlate").blendColor = c.onArt
-    m.top.findNode("tickPlate").blendColor = c.onArt
+    m.cornerPlate.blendColor = c.onArt
+    m.tickPlate.blendColor = c.onArt
     m.badgePlate.blendColor = c.accent
     m.person = m.top.findNode("person")
     ' A page shown again by Back: a cut picture (a MaskGroup) left as it was does not draw again,
     ' so a row showed only the card in focus and its neighbours; each card makes its cut new.
     ' Scoped so recycled or removed cards never leak observers on m.global.
     if m.global <> invalid then m.global.observeFieldScoped("pageShownAgain", "onShownAgain")
-    setType(m.top.findNode("faceInitials"), "personInitials", c.textSecondary)
-    setType(m.top.findNode("faceName"), "cardTitle", c.text)
-    setType(m.top.findNode("facePart"), "cardSubtitle", c.textTertiary)
+    setType(m.faceInitials, "personInitials", c.textSecondary)
+    setType(m.faceName, "cardTitle", c.text)
+    setType(m.facePart, "cardSubtitle", c.textTertiary)
     setType(m.title, "wideTitle", c.text)
     setType(m.sub, "cardSubtitle", c.textSecondary)
     setType(m.badge, "badge", c.actionInk)
-    setType(m.top.findNode("corner"), "tag", c.text)
+    setType(m.corner, "tag", c.text)
     setType(m.madeTitle, "coverTitle", c.text)
     setType(m.madeGlyph, "lockup", c.text)
     m.w = 0
@@ -44,6 +56,15 @@ sub init()
     m.fullH = 0
     m.padX = -1
     m.padY = -1
+    m.lastMaskUri = ""
+    m.lastRingUri = "pkg:/images/focus-14.9.png"
+end sub
+
+sub clearTileUris()
+    for i = 0 to 3
+        tile = m.tiles.getChild(i)
+        if tile <> invalid and tile.uri <> "" then tile.uri = ""
+    end for
 end sub
 
 function cardPadX(item as dynamic) as integer
@@ -70,7 +91,7 @@ function applyBox() as boolean
     if w = m.w and h = m.fullH and padX = m.padX and padY = m.padY then return false
     m.padX = padX
     m.padY = padY
-    m.top.findNode("frame").translation = [padX, padY]
+    m.frame.translation = [padX, padY]
     m.w = w
     m.h = h
     m.fullH = h
@@ -84,11 +105,15 @@ function applyBox() as boolean
     m.madeTitle.translation = [w * 0.13, w * 0.12 + w * 0.077]
     m.madeGlyph.width = w
     m.madeGlyph.translation = [0, h - 128]
-    m.clip.maskUri = "pkg:/images/mask-" + int(w).toStr() + "x" + int(h).toStr() + ".png"
+    maskUri = "pkg:/images/mask-" + int(w).toStr() + "x" + int(h).toStr() + ".png"
+    if maskUri <> m.lastMaskUri
+        m.lastMaskUri = maskUri
+        m.clip.maskUri = maskUri
+    end if
     m.art.width = w
     m.art.height = h
-    m.art.loadWidth = w
-    m.art.loadHeight = h
+    m.art.loadWidth = int(w)
+    m.art.loadHeight = int(h)
     grow(1)
     m.title.width = w - 40
     m.title.translation = [20, h - 96]
@@ -103,36 +128,48 @@ end function
 sub onContent()
     item = m.top.itemContent
     applyBox()
-    if item = invalid or m.w = 0 then return
+    if item = invalid or m.w = 0
+        if m.art.uri <> "" then m.art.uri = ""
+        if m.facePhoto.uri <> "" then m.facePhoto.uri = ""
+        clearTileUris()
+        return
+    end if
     isPerson = (item.kind = "person")
     m.person.visible = isPerson
-    m.top.findNode("frame").getChild(0).visible = not isPerson
+    m.ownRing.visible = not isPerson
     m.under.visible = not isPerson     ' a face has no plate behind it (tv-detail frame 4)
     m.clip.visible = not isPerson
     m.over.visible = not isPerson
     if isPerson
+        if m.art.uri <> "" then m.art.uri = ""
+        m.tiles.visible = false
+        clearTileUris()
         x = (m.w - 150) / 2
-        for each id in ["faceDisc", "faceInitials", "faceClip"]
-            m.top.findNode(id).translation = [x, 0]
-        end for
-        m.top.findNode("facePhoto").uri = item.art
-        m.top.findNode("faceInitials").text = item.badge
-        name = m.top.findNode("faceName")
-        name.width = m.w + 20
-        name.translation = [-10, 162]
-        name.text = item.title
-        part = m.top.findNode("facePart")
-        part.width = m.w + 20
-        part.text = item.sub
+        m.faceDisc.translation = [x, 0]
+        m.faceInitials.translation = [x, 0]
+        m.faceClip.translation = [x, 0]
+        wantFace = ""
+        if item.art <> invalid then wantFace = item.art
+        if m.facePhoto.uri <> wantFace then m.facePhoto.uri = wantFace
+        m.faceInitials.text = item.badge
+        m.faceName.width = m.w + 20
+        m.faceName.translation = [-10, 162]
+        m.faceName.text = item.title
+        m.facePart.width = m.w + 20
+        m.facePart.text = item.sub
         ' a name is a card title: one line, ending in an ellipsis, so the part always sits under it
-        part.translation = [-10, 194]
+        m.facePart.translation = [-10, 194]
         onFocus()
         return
     end if
+    if m.facePhoto.uri <> "" then m.facePhoto.uri = ""
     ' A row's next page is on its way: one still card of the row's shape stands at its end
     ' (tv-focus frame 5), the plain plate and nothing on it.
     c = colours()
     if item.skeleton = true
+        if m.art.uri <> "" then m.art.uri = ""
+        m.tiles.visible = false
+        clearTileUris()
         m.clip.visible = false
         m.over.visible = false
         m.h = m.fullH
@@ -161,36 +198,50 @@ sub onContent()
     m.over.translation = [0, m.shiftY]
     m.madeGlyph.translation = [0, m.h - 128]
     m.art.height = m.h
-    m.art.loadHeight = m.h
+    m.art.loadWidth = int(m.w)
+    m.art.loadHeight = int(m.h)
     m.plate.height = m.h
-    m.clip.maskUri = "pkg:/images/mask-" + int(m.w).toStr() + "x" + int(m.h).toStr() + ".png"
-    grow(1)
+    maskUri = "pkg:/images/mask-" + int(m.w).toStr() + "x" + int(m.h).toStr() + ".png"
+    if maskUri <> m.lastMaskUri
+        m.lastMaskUri = maskUri
+        m.clip.maskUri = maskUri
+    end if
     overlay = item.overlay
     ' Square cards fill the square cleanly (true 1:1 covers stay uncropped, and fallback posters avoid black pillars).
     wholeFit = (item.whole = true and (overlay or m.w <> m.h))
-    if item.art = ""
-        ' no picture: the generated cover, with the title on it unless the card already words it
-        m.art.loadDisplayMode = "noScale"
-        m.art.uri = "pkg:/images/cover-" + coverTint(item.title).toStr() + ".jpg"
-        ' (a grid's card words it under the cover too, but the cover carries the name: rule 12)
-        if not overlay and (not under or item.oneLine = true)
-            m.madeTitle.text = item.title
-            m.madeGlyph.text = ucase(left(item.title, 1))
-        end if
-    else
-        if wholeFit then m.art.loadDisplayMode = "scaleToFit" else m.art.loadDisplayMode = "scaleToZoom"
-        m.art.uri = item.art
-    end if
-    m.made.visible = (item.art = "" and not overlay and (not under or item.oneLine = true))
-    ' four posters, when the content carries them, cover the one picture
+    ' four posters, when the content carries them, cover the one picture (skip decoding hidden m.art)
     mosaic = (item.tiles <> invalid and item.tiles.count() = 4)
     m.tiles.visible = mosaic
+    grow(1)
     if mosaic
+        if m.art.uri <> "" then m.art.uri = ""
+        tileW = int(m.w / 2)
+        tileH = int(m.h / 2)
         for i = 0 to 3
-            m.tiles.getChild(i).uri = item.tiles[i]
+            tile = m.tiles.getChild(i)
+            tile.loadWidth = tileW
+            tile.loadHeight = tileH
+            if tile.uri <> item.tiles[i] then tile.uri = item.tiles[i]
         end for
+    else
+        clearTileUris()
+        if item.art = ""
+            ' no picture: the generated cover, with the title on it unless the card already words it
+            m.art.loadDisplayMode = "noScale"
+            wantArt = "pkg:/images/cover-" + coverTint(item.title).toStr() + ".jpg"
+            if m.art.uri <> wantArt then m.art.uri = wantArt
+            ' (a grid's card words it under the cover too, but the cover carries the name: rule 12)
+            if not overlay and (not under or item.oneLine = true)
+                m.madeTitle.text = item.title
+                m.madeGlyph.text = ucase(left(item.title, 1))
+            end if
+        else
+            if wholeFit then m.art.loadDisplayMode = "scaleToFit" else m.art.loadDisplayMode = "scaleToZoom"
+            if m.art.uri <> item.art then m.art.uri = item.art
+        end if
     end if
-    m.plate.visible = (item.art <> "" and (overlay or not wholeFit))
+    m.made.visible = (not mosaic and item.art = "" and not overlay and (not under or item.oneLine = true))
+    m.plate.visible = (mosaic or (item.art <> "" and (overlay or not wholeFit)))
     m.shade.visible = overlay
     m.title.visible = overlay
     m.sub.visible = overlay
@@ -250,8 +301,8 @@ sub onContent()
     end if
     if hasBar and under then m.bar.width = (m.w - 24) * item.progress
     if hasBar and not under then m.bar.width = wordsWidth * item.progress
-    corner = m.top.findNode("corner")
-    cornerPlate = m.top.findNode("cornerPlate")
+    corner = m.corner
+    cornerPlate = m.cornerPlate
     hasCorner = (item.corner <> invalid and item.corner <> "")
     corner.visible = hasCorner
     cornerPlate.visible = hasCorner
@@ -262,10 +313,9 @@ sub onContent()
         cornerPlate.translation = [m.w - cw - 14, 14]
         corner.translation = [m.w - cw - 2, 14]
     end if
-    m.top.findNode("tick").visible = (item.played = true)
-    m.top.findNode("tickPlate").visible = (item.played = true)
-    if item.badge <> "" and item.played = true then m.top.findNode("tick").visible = false
-    if item.badge <> "" and item.played = true then m.top.findNode("tickPlate").visible = false
+    showTick = (item.played = true and item.badge = "")
+    m.tick.visible = showTick
+    m.tickPlate.visible = showTick
     if item.badge <> ""
         m.badge.text = item.badge
         bw = m.badge.boundingRect().width + 22
@@ -286,30 +336,35 @@ sub onFocus()
     if not (m.top.rowListHasFocus or m.top.gridHasFocus) then p = 0
     k = metrics()
     grow(1 + (focusZoom() - 1) * p)
-    ring = m.top.findNode("ownRing")
+    ring = m.ownRing
     inGrid = (m.top.gridHasFocus and p > 0)
     ring.visible = inGrid
+    if not inGrid then return
     item = m.top.itemContent
-    if inGrid and item <> invalid and item.kind = "person"
+    if item <> invalid and item.kind = "person"
         ' a round ring round the face (an artist in a music grid), which sits centred at the card's top
         across = 150 * k.focusScale * 296 / 216
-        ring.uri = "pkg:/images/focus-disc.png"
+        if m.lastRingUri <> "pkg:/images/focus-disc.png"
+            m.lastRingUri = "pkg:/images/focus-disc.png"
+            ring.uri = m.lastRingUri
+        end if
         ring.opacity = p
         ring.width = across
         ring.height = across
         ring.translation = [(m.w - across) / 2, m.person.translation[1] + 75 - across / 2]
         return
     end if
-    ring.uri = "pkg:/images/focus-14.9.png"
-    if inGrid
-        out = k.focusSpread + 6
-        w = m.w * focusZoom()
-        h = m.h * focusZoom()
-        ring.opacity = p
-        ring.translation = [(m.w - w) / 2 - out, (m.h - h) / 2 - out]
-        ring.width = w + out * 2
-        ring.height = h + out * 2
+    if m.lastRingUri <> "pkg:/images/focus-14.9.png"
+        m.lastRingUri = "pkg:/images/focus-14.9.png"
+        ring.uri = m.lastRingUri
     end if
+    out = k.focusSpread + 6
+    w = m.w * focusZoom()
+    h = m.h * focusZoom()
+    ring.opacity = p
+    ring.translation = [(m.w - w) / 2 - out, (m.h - h) / 2 - out]
+    ring.width = w + out * 2
+    ring.height = h + out * 2
 end sub
 
 sub grow(s as float)
@@ -339,12 +394,14 @@ sub grow(s as float)
     m.art.width = w
     m.art.height = h
     m.art.translation = [0, 0]
-    for i = 0 to 3
-        tile = m.tiles.getChild(i)
-        tile.width = w / 2
-        tile.height = h / 2
-        tile.translation = [(i mod 2) * w / 2, int(i / 2) * h / 2]
-    end for
+    if m.tiles.visible
+        for i = 0 to 3
+            tile = m.tiles.getChild(i)
+            tile.width = w / 2
+            tile.height = h / 2
+            tile.translation = [(i mod 2) * w / 2, int(i / 2) * h / 2]
+        end for
+    end if
     if aside
         ' a cover on a wide card: whole, at the right, with the title and progress beside it on the plate
         m.art.width = h - 24 * s

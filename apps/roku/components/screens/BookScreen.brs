@@ -94,9 +94,18 @@ sub placeParts(group as boolean)
             node.height = f.cover
         end if
     end for
+    coverNode = m.top.findNode("cover")
+    if group
+        coverNode.loadWidth = int(f.group)
+        coverNode.loadHeight = int(f.group)
+    else
+        coverNode.loadWidth = int(f.cover)
+        coverNode.loadHeight = int(f.cover)
+    end if
     author = (m.top.item.kind = "author")
     m.top.findNode("coverBack").visible = not author
-    m.top.findNode("cover").visible = not author
+    coverNode.visible = not author
+    if author and coverNode.uri <> "" then coverNode.uri = ""
     m.top.findNode("disc").visible = author
     m.top.findNode("initials").visible = author
     if author then m.top.findNode("initials").text = initialsOf(m.top.item.title)
@@ -283,11 +292,20 @@ end sub
 ' circle's square: the mask cuts only within it, so anything past its edge would show.
 sub drawDisc(books as object)
     covers = m.top.findNode("discCovers")
+    for i = 0 to covers.getChildCount() - 1
+        old = covers.getChild(i)
+        if old <> invalid and old.uri <> "" then old.uri = ""
+    end for
     covers.removeChildrenIndex(covers.getChildCount(), 0)
     n = books.count()
     if n > 4 then n = 4
+    if n = 0 then return
+    tileW = int(m.f.group / n)
+    tileH = int(m.f.group)
     for i = 0 to n - 1
         poster = covers.createChild("Poster")
+        poster.loadWidth = tileW
+        poster.loadHeight = tileH
         poster.loadDisplayMode = "scaleToZoom"
         poster.width = m.f.group / n
         poster.height = m.f.group
@@ -295,6 +313,22 @@ sub drawDisc(books as object)
         poster.opacity = 0.56
         poster.uri = ambientUrl(pick(books[i].images, ["cover", "poster"]))
     end for
+end sub
+
+sub onCleanup()
+    stopHold()
+    coverNode = m.top.findNode("cover")
+    if coverNode <> invalid and coverNode.uri <> "" then coverNode.uri = ""
+    covers = m.top.findNode("discCovers")
+    if covers <> invalid
+        for i = 0 to covers.getChildCount() - 1
+            old = covers.getChild(i)
+            if old <> invalid and old.uri <> "" then old.uri = ""
+        end for
+        covers.removeChildrenIndex(covers.getChildCount(), 0)
+    end if
+    if m.rows <> invalid then m.rows.removeChildrenIndex(m.rows.getChildCount(), 0)
+    m.list = []
 end sub
 
 ' A book's chapters are lines of words; an author's or a series' books carry their covers, a taller row.

@@ -25,13 +25,13 @@
       <Poster id="plate" uri="pkg:/images/round-14.9.png"/>
     </Group>
     <MaskGroup id="clip">
-      <Poster id="art" loadDisplayMode="scaleToZoom"/>
+      <Poster id="art" loadWidth="214" loadHeight="320" loadDisplayMode="scaleToZoom"/>
       <!-- A collection's mosaic: four of its titles' posters, two by two (collections.html frame 16). -->
       <Group id="tiles" visible="false">
-        <Poster loadDisplayMode="scaleToZoom"/>
-        <Poster loadDisplayMode="scaleToZoom"/>
-        <Poster loadDisplayMode="scaleToZoom"/>
-        <Poster loadDisplayMode="scaleToZoom"/>
+        <Poster loadWidth="100" loadHeight="100" loadDisplayMode="scaleToZoom"/>
+        <Poster loadWidth="100" loadHeight="100" loadDisplayMode="scaleToZoom"/>
+        <Poster loadWidth="100" loadHeight="100" loadDisplayMode="scaleToZoom"/>
+        <Poster loadWidth="100" loadHeight="100" loadDisplayMode="scaleToZoom"/>
       </Group>
       <Poster id="shade" uri="pkg:/images/card-shade.png" visible="false"/>
     </MaskGroup>

@@ -43,8 +43,10 @@ sub layout()
     art = m.top.findNode("art")
     art.visible = (model.art <> invalid and model.art <> "")
     if art.visible
-        art.uri = model.art
+        if art.uri <> model.art then art.uri = model.art
         textX = 24 + 156 + 24
+    else if art.uri <> ""
+        art.uri = ""
     end if
     ' the right side first: the words take what is left
     right = w - 24

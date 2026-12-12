@@ -138,6 +138,16 @@ sub onCleanup()
     spin = m.top.findNode("nearbySpin")
     if spin <> invalid then spin.control = "stop"
     if m.poll <> invalid then m.poll.control = "stop"
+    if m.factorPad <> invalid
+        if (type(m.factorPad) = "roSGNode" or type(m.factorPad) = "Node") and m.factorPad.hasField("cleanup") then m.factorPad.cleanup = true
+    end if
+    if m.account <> invalid
+        if (type(m.account) = "roSGNode" or type(m.account) = "Node") and m.account.hasField("cleanup")
+            m.account.cleanup = true
+        else if type(m.account) = "roAssociativeArray"
+            m.account.cleanup = true
+        end if
+    end if
 end sub
 
 ' --- one sign-in, one server ----------------------------------------------------------------

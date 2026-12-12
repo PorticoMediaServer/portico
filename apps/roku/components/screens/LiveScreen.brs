@@ -955,3 +955,13 @@ sub onTitle(event as object)
     if item.kind = "episode" and item.rootId <> invalid then item = {id: item.rootId, kind: "show", title: item.rootTitle, libraryId: item.libraryId}
     m.top.open = {item: item}
 end sub
+
+sub onCleanup()
+    stopHold()
+    minute = m.top.findNode("minute")
+    if minute <> invalid then minute.control = "stop"
+    if m.rows <> invalid then m.rows.removeChildrenIndex(m.rows.getChildCount(), 0)
+    m.guide = []
+    m.booked = {}
+    m.reminded = {}
+end sub

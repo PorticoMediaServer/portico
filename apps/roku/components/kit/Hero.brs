@@ -314,3 +314,8 @@ function onKeyEvent(key as string, press as boolean) as boolean
     end if
     return false
 end function
+
+sub onCleanup()
+    m.logoUri = ""
+    if m.logo <> invalid and m.logo.uri <> "" then m.logo.uri = ""
+end sub

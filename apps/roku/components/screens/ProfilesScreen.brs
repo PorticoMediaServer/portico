@@ -320,3 +320,7 @@ sub paintRemember()
     width = 58 + label.boundingRect().width
     m.rememberStop.translation = [f.pinX + (f.pinWidth - width) / 2, f.pinRememberY]
 end sub
+
+sub onCleanup()
+    if m.pad <> invalid then m.pad.cleanup = true
+end sub

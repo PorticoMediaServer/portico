@@ -8,6 +8,7 @@ sub init()
     m.task = createObject("roSGNode", "ApiTask")
     m.global.addFields({api: m.task, origin: "", pageShownAgain: 0})
     m.task.observeField("signInEnded", "onSignInEnded")
+    m.task.observeField("logEntry", "onTaskLog")
     ' the app's own log, a ring of recent lines (source/AppLog.brs)
     m.global.addFields({appLog: []})
     info = createObject("roDeviceInfo")
@@ -100,11 +101,60 @@ sub signalLaunchComplete()
     if m.top <> invalid then m.top.signalBeacon("AppLaunchComplete")
 end sub
 
+sub onTaskLog(event as object)
+    entry = event.getData()
+    if entry <> invalid and entry.level <> invalid and entry.area <> invalid and entry.message <> invalid
+        logApp(entry.level, entry.area, entry.message)
+    end if
+end sub
+
+' Stops timers/animations/video, clears remote Poster textures, and drops list/grid content on a
+' screen being removed so GPU texture memory returns to baseline immediately instead of waiting for GC.
+sub releaseSubtree(node as dynamic)
+    if node = invalid or (type(node) <> "roSGNode" and type(node) <> "Node") then return
+    kind = node.subtype()
+    if kind = "Timer" or kind = "Animation"
+        node.control = "stop"
+    else if kind = "Video"
+        node.control = "stop"
+        node.content = invalid
+    else if kind = "Poster"
+        if node.uri <> "" then node.uri = ""
+    else if kind = "RowList" or kind = "MarkupGrid"
+        node.content = invalid
+    end if
+    count = node.getChildCount()
+    for i = 0 to count - 1
+        releaseSubtree(node.getChild(i))
+    end for
+end sub
+
+sub teardownScreen(screen as dynamic)
+    if screen = invalid then return
+    if screen.hasField("cleanup") then screen.cleanup = true
+    if screen.subtype() = "PlayerScreen" and screen.hasField("closeNow") then screen.closeNow = true
+    fields = ["art", "open", "quiet", "menu", "closed", "signedIn", "pressed", "chosen", "ready", "goHome", "account"]
+    if type(screen) = "roSGNode" or type(screen) = "Node"
+        for each field in fields
+            if screen.hasField(field) then screen.unobserveField(field)
+        end for
+    else if screen.unobserveField <> invalid
+        for each field in fields
+            if screen.hasField(field) then screen.unobserveField(field)
+        end for
+    end if
+    releaseSubtree(screen)
+end sub
+
 ' One screen at a time fills the page; the rail shows only once someone is signed in with a profile.
 sub show(component as string)
     logApp("info", "screen", component)
     m.sheet.visible = false     ' a menu belongs to the page that opened it, and goes with it
-    if m.screen <> invalid and m.screen.hasField("cleanup") then m.screen.cleanup = true
+    m.sheetFor = invalid
+    m.cardFrom = invalid
+    for i = m.screens.getChildCount() - 1 to 0 step -1
+        teardownScreen(m.screens.getChild(i))
+    end for
     m.screens.removeChildrenIndex(m.screens.getChildCount(), 0)
     m.screen = m.screens.createChild(component)
     m.rail.visible = false
@@ -132,6 +182,9 @@ sub pop()
     count = m.screens.getChildCount()
     if count < 2 then return
     m.sheet.visible = false
+    m.sheetFor = invalid
+    m.cardFrom = invalid
+    teardownScreen(m.screens.getChild(count - 1))
     m.screens.removeChildIndex(count - 1)
     m.screen = m.screens.getChild(count - 2)
     m.screen.visible = true
@@ -368,6 +421,7 @@ end sub
 sub onCardCommand(event as object)
     kind = event.getData()
     if kind = "open"
+        m.cardFrom = invalid
         card = m.top.findNode("nowPlaying")
         card.active = false
         card.visible = false
@@ -440,6 +494,10 @@ sub onOpenAsk(ask as object)
         music = m.top.findNode("audioPlayer")
         if music.now <> invalid and music.now.title <> invalid then music.command = "park"
         m.top.findNode("nowPlaying").visible = false
+        ' Release full-screen backdrop textures while video plays (pop() restores m.screen.art).
+        m.backdrop.art = ""
+        m.backdrop.poster = ""
+        m.backdrop.tint = ""
         player = push("PlayerScreen")
         player.observeField("closed", "onPlayerClosed")
         if ask.queue <> invalid then player.queue = ask.queue     ' a collection's Play all or Shuffle

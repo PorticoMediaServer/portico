@@ -21,7 +21,7 @@
          the scrim over them stays whole, so the art never shows an edge. -->
     <Group id="window" translation="[576,0]">
       <Group id="pictures">
-        <Poster id="tint" width="1344" height="756" opacity="0"/>
+        <Poster id="tint" width="1344" height="756" loadWidth="672" loadHeight="378" loadDisplayMode="limitSize" opacity="0"/>
         <Poster id="artA" loadWidth="1344" loadHeight="756" loadDisplayMode="limitSize" opacity="0"/>
         <Poster id="artB" loadWidth="1344" loadHeight="756" loadDisplayMode="limitSize" opacity="0"/>
       </Group>

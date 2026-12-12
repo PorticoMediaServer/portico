@@ -138,8 +138,8 @@ function cardMenuChosen(which as string) as boolean
     else if id = "new"
         ' a new playlist or collection with this title in it: its name typed on the TV (the scene's panel)
         panel = m.top.getScene().findNode("namePanel")
-        panel.unobserveField("chosen")
-        panel.observeField("chosen", "onCardMenuNamed")
+        panel.unobserveFieldScoped("chosen")
+        panel.observeFieldScoped("chosen", "onCardMenuNamed")
         title = "New playlist"
         if m.cardListKind = "collection" then title = "New collection"
         panel.model = {eyebrow: item.title, title: title, value: "", verb: "Create"}
@@ -200,7 +200,7 @@ end sub
 ' The name for a new list, or "" when Back closed the panel: focus comes back to the page either way.
 sub onCardMenuNamed()
     panel = m.top.getScene().findNode("namePanel")
-    panel.unobserveField("chosen")
+    panel.unobserveFieldScoped("chosen")
     name = panel.chosen
     m.top.active = true
     if name = "" or m.cardItem = invalid then return

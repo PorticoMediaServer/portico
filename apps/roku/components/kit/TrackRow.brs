@@ -16,9 +16,10 @@ sub layout()
     model = m.top.model
     w = m.top.rowWidth
     art = m.top.findNode("art")
-    art.uri = ""
-    if model.art <> invalid then art.uri = model.art
-    hasArt = (art.uri <> "")
+    wantArt = ""
+    if model.art <> invalid then wantArt = model.art
+    if art.uri <> wantArt then art.uri = wantArt
+    hasArt = (wantArt <> "")
     art.visible = hasArt
     m.top.findNode("artBack").visible = hasArt
     number = m.top.findNode("number")
