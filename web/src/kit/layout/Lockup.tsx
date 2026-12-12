@@ -19,7 +19,7 @@ export function Lockup({title, long, lines, platform = 'desktop', as: Tag = 'h1'
   // A caller may say; otherwise a text title decides by its own length, so every page sizes it alike.
   long ??= typeof title === 'string' && longTitle(title);
   const clamp: CSSProperties = lines ? {display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: lines, overflow: 'hidden'} : {};
-  return <Tag {...props} className={[styles.lockup, className].filter(Boolean).join(' ')} data-long={long || undefined}
+  return <Tag {...props} className={[styles.lockup, className].filter(Boolean).join(' ')} data-long={long || undefined} data-clamped={lines ? 'true' : undefined}
     style={{...layoutType(long ? type.lockupLong : type.lockup), ...clamp, ...style}}>{title}</Tag>;
 }
 

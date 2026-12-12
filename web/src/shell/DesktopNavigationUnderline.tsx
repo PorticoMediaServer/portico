@@ -11,7 +11,8 @@ type Painted = Readonly<{left: number; top: number; width: number; opacity: numb
 export function DesktopNavigationUnderline({list}: {list: RefObject<HTMLUListElement | null>}) {
   const underline = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
-    const bar = underline.current, destinations = list.current;
+    // Child layout effects run before parent ref attachment in React's commit phase, so fall back to the owning <ul>.
+    const bar = underline.current, destinations = list.current ?? bar?.closest('ul');
     if (!bar || !destinations) return;
     let placed: Box | undefined, animation: Animation | undefined, disposed = false;
     const reduced = () => document.documentElement.dataset.reduceMotion === 'true' || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -20,7 +21,7 @@ export function DesktopNavigationUnderline({list}: {list: RefObject<HTMLUListEle
       const at = selected();
       if (!at || !at.isConnected || !destinations.isConnected) return undefined;
       const box = destinations.getBoundingClientRect(), target = at.getBoundingClientRect();
-      const value = {left: target.left - box.left, width: target.width, bottom: box.bottom - target.bottom};
+      const value = {left: target.left - box.left, width: target.width, bottom: box.bottom - target.bottom - 2};
       return [value.left, value.width, value.bottom].every(Number.isFinite) ? value : undefined;
     };
     // The actually painted position, including any running FLIP transform.
@@ -42,23 +43,30 @@ export function DesktopNavigationUnderline({list}: {list: RefObject<HTMLUListEle
       placed = next;
       if (!from || immediate || !bar.animate) return;
       const final = bar.getBoundingClientRect();
-      if (reduced()) {
-        // No travel: a changed destination hands off with an actual opacity crossfade.
-        if (from.left !== final.left || from.top !== final.top || from.width !== final.width)
-          animation = bar.animate([{opacity: 0}, {opacity: 1}], {duration: reducedMotion.durationMs, easing: reducedMotion.easing});
-        return;
-      }
-      animation = bar.animate([
-        {transform: `translate(${from.left - final.left}px, ${from.top - final.top}px) scaleX(${final.width ? from.width / final.width : 1})`, opacity: from.opacity},
-        {transform: 'none', opacity: 1}
-      ], {duration: motion.slow, easing: easings.inOut});
+      const active = reduced()
+        ? (from.left !== final.left || from.top !== final.top || from.width !== final.width
+          ? bar.animate([{opacity: 0}, {opacity: 1}], {duration: reducedMotion.durationMs, easing: reducedMotion.easing})
+          : undefined)
+        : bar.animate([
+          {transform: `translate(${from.left - final.left}px, ${from.top - final.top}px) scaleX(${final.width ? from.width / final.width : 1})`, opacity: from.opacity},
+          {transform: 'none', opacity: 1}
+        ], {duration: motion.slow, easing: easings.inOut});
+      animation = active;
+      if (active) active.onfinish = () => { if (animation === active) animation = undefined; };
     };
-    const resize = new ResizeObserver(() => move(true));
+    const resize = new ResizeObserver(() => {
+      if (animation) {
+        const next = measure();
+        // Ignore minor font-weight width jitter on link activation so the in-flight FLIP glide finishes cleanly.
+        if (next && placed && Math.abs(next.left - placed.left) <= 3 && Math.abs(next.width - placed.width) <= 3 && Math.abs(next.bottom - placed.bottom) <= 2) return;
+      }
+      move(true);
+    });
     const observeTargets = () => {
       resize.disconnect();
       resize.observe(destinations);
-      for (const child of destinations.children) resize.observe(child);
-      for (const label of destinations.querySelectorAll('[aria-hidden="true"] span')) resize.observe(label);
+      for (const child of destinations.children) if (child !== bar.parentElement) resize.observe(child);
+      for (const label of destinations.querySelectorAll('[aria-hidden="true"] span')) if (label !== bar) resize.observe(label);
     };
     observeTargets();
     const mutation = new MutationObserver(records => {

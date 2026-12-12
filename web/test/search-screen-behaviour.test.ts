@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {defaultI18n} from '@i18n';
+import * as kitModel from '@portico/client-core/kit-model';
 import {runScreenCommand} from '../src/screens/detail/context.ts';
 import {componentModule} from './helpers/component-harness.mjs';
 import {all, createRenderer, one, tree, textOf} from './helpers/interaction-harness.mjs';
@@ -35,6 +36,7 @@ async function mount(context: any, options: {text?: string; remember?: boolean; 
     '../../kit/controls': {Button: 'Button', Chip: 'Chip', TextField: 'TextField'},
     '../../kit/cards': {PosterCard: 'PosterCard', SquareCard: 'SquareCard', CircleCard: 'CircleCard', EpisodeTile: 'EpisodeTile', GenreTile: 'GenreTile', LiveCard: 'LiveCard'},
     '../../kit/artwork': {Artwork: 'Artwork'}, '../../kit/layout': {WindowedGrid: 'WindowedGrid'},
+    '@portico/client-core/kit-model': kitModel,
     '../../kit/states': {Skeleton: 'Skeleton'}, '../../kit/overlays': {Banner: 'Banner'},
     '../../kit/Icon': {Icon: 'Icon'}, '../../kit/shell': {WaitingNotice: 'WaitingNotice'},
     // SearchFrame's regions, drawn in order; its no-match answer is the SearchNone node.
@@ -256,6 +258,8 @@ const initialLive = {phase: 'ready', sourceNames: ['Real source'], cards: [
 test('initial On now cards open their actual source while Guide opens the overall guide', async context => {
   const f = await mount(context, {text: '', liveAvailable: true, onNow: initialLive, openLive: true});
   const cards = all(f.flat(), 'LiveCard'); assert.equal(cards.length, 2);
+  assert.deepEqual(cards[0].props.channel.mark, {text: 'O', seed: 'source-one:channel-one', sourceId: 'source-one', id: 'channel-one'});
+  assert.ok(cards[0].props.tint);
   cards[0].props.onNavigate(); cards[1].props.onNavigate();
   const guide = all(f.flat(), 'Button').find(node => textOf(node) === t('next.controls.guide')); assert.ok(guide);
   assert.equal(guide.props.disabled, false); guide.props.onClick();

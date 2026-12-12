@@ -114,7 +114,7 @@ export function TitleFrame({art, cover, back, topAction, kicker, title, logo, me
     return action.wrap ? action.wrap(button) : button;
   };
   const backButton = back && disc({icon: 'i-left', label: back.label, onPress: back.onPress}), panelId = useId();
-  if (failure) return <div className={styles.title}><div className={styles.top}>{backButton}</div><PageStateFrame {...failure} /></div>;
+  if (failure) return <div className={styles.title} data-owns-phone-header={back ? 'true' : undefined}><div className={styles.top}>{backButton}</div><PageStateFrame {...failure} /></div>;
   const round = (action: TitleAction) => <Button key={`${action.label}:round`} variant="glass" phone={phone} iconOnly icon={action.icon} aria-label={action.label} title={action.label} aria-pressed={action.active} data-active={action.active || undefined} data-labelled={action.labelled || undefined} data-wide={action.wide || undefined} disabled={action.disabled || loading} onClick={action.onPress} className={styles.round} />;
   // A labelled action is round up to 1024 and labelled from there (CSS shows one of the two).
   const button = (action: TitleAction) => action.labelled ? [round(action), <Button key={action.label} variant="glass" icon={action.icon} aria-pressed={action.active} data-active={action.active || undefined} disabled={action.disabled || loading} onClick={action.onPress} className={styles.labelled}>{action.label}</Button>]
@@ -153,7 +153,7 @@ export function TitleFrame({art, cover, back, topAction, kicker, title, logo, me
   // Held collapsed by the screen (a tab's content opened directly): the bar stands in place of the hero and the page's
   // tabs, and the panel starts under it (desktop-detail f3, phone-detail d1 frame 2).
   const held = collapsed === true;
-  return <div className={styles.title} data-cover={cover?.shape} data-collapsed={shown || undefined} data-held={held || undefined} data-panel={tabs ? undefined : 'bare'}>
+  return <div className={styles.title} data-cover={cover?.shape} data-collapsed={shown || undefined} data-held={held || undefined} data-panel={tabs ? undefined : 'bare'} data-owns-phone-header={back || topAction ? 'true' : undefined}>
     {/* The collapsed bar (desktop-detail f3; phone-detail d1 frame 2): sticky under the shell's bar, taking no room until it shows. */}
     <div ref={slot} className={styles.barSlot} aria-hidden={!shown} inert={!shown}>
       <div className={styles.bar}>

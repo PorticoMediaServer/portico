@@ -28,7 +28,7 @@ export type PageHeaderProps = Readonly<{
 }>;
 /** Rule 3, the one header of a page that is not a title page and not in a sheet. The title wraps and is never cut. */
 export function PageHeader({title, back, trailing}: PageHeaderProps) {
-  return <header className={styles.header} data-back={back ? true : undefined}>{back && <Back back={back} />}<div className={styles.headerRow}><h1 className={styles.pageTitle}>{title}</h1>{trailing}</div></header>;
+  return <header className={styles.header} data-back={back ? true : undefined} data-owns-phone-header={back ? 'true' : undefined}>{back && <Back back={back} />}<div className={styles.headerRow}><h1 className={styles.pageTitle}>{title}</h1>{trailing}</div></header>;
 }
 
 export type PageStateProps = Readonly<{
@@ -62,7 +62,7 @@ export type SheetBarProps = Readonly<{
 }>;
 /** Rule 3, the compact bar, 56 high: Back, the title centred at 17/700, one text action. */
 function SheetBar({title, back, action}: SheetBarProps) {
-  return <header className={styles.sheetBar}>{back ? <Back back={back} /> : <span />}<h1 className={styles.barTitle}>{title}</h1>
+  return <header className={styles.sheetBar} data-owns-phone-header="true">{back ? <Back back={back} /> : <span />}<h1 className={styles.barTitle}>{title}</h1>
     {action ? <Button variant="text" size="small" className={styles.barAction} disabled={action.disabled} onClick={action.onPress}>{action.label}</Button> : <span />}</header>;
 }
 
