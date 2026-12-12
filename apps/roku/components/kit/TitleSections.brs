@@ -68,6 +68,7 @@ sub onItem()
         end if
     end for
     people = createObject("roSGNode", "ContentNode")
+    peopleBatch = []
     m.people = []
     if item.credits <> invalid
         ' cast, then crew, each in the server's order
@@ -77,11 +78,14 @@ sub onItem()
                     card = personCard(credit)
                     m.people.push({kind: "person", id: credit.personId, title: credit.name})
                     card.art = imageUrl(card.art, 150, 150)
-                    people.createChild("ContentNode").addFields(card)
+                    node = createObject("roSGNode", "ContentNode")
+                    node.addFields(card)
+                    peopleBatch.push(node)
                 end if
             end for
         end for
     end if
+    if peopleBatch.count() > 0 then people.appendChildren(peopleBatch)
     m.cast.cards = people
     m.cast.visible = (people.getChildCount() > 0)
     place()
@@ -103,11 +107,15 @@ sub onRelated(event as object)
     end for
     m.relatedItems = items
     cards = createObject("roSGNode", "ContentNode")
+    batch = []
     for each item in items
         card = cardFor(item, "poster")
         card.art = imageUrl(card.art, 214, 320)
-        cards.createChild("ContentNode").addFields(card)
+        node = createObject("roSGNode", "ContentNode")
+        node.addFields(card)
+        batch.push(node)
     end for
+    if batch.count() > 0 then cards.appendChildren(batch)
     m.related.cards = cards
     m.top.hasRelated = (items.count() > 0)
     place()
@@ -189,4 +197,11 @@ end sub
 sub onRelatedSelected(event as object)
     at = event.getData()
     if at >= 0 and at < m.relatedItems.count() then m.top.chosen = m.relatedItems[at]
+end sub
+
+sub onCleanup()
+    if m.related <> invalid then m.related.cards = invalid
+    if m.cast <> invalid then m.cast.cards = invalid
+    m.people = []
+    m.relatedItems = []
 end sub

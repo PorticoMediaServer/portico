@@ -47,7 +47,9 @@ sub place()
     f = m.f
     a = m.artist
     m.top.findNode("coverBack").visible = not a
-    m.top.findNode("cover").visible = not a
+    coverNode = m.top.findNode("cover")
+    coverNode.visible = not a
+    if a and coverNode.uri <> "" then coverNode.uri = ""
     m.top.findNode("circle").visible = a
     for each id in ["coverBack", "cover"]
         node = m.top.findNode(id)
@@ -55,6 +57,8 @@ sub place()
         node.width = f.cover
         node.height = f.cover
     end for
+    coverNode.loadWidth = int(f.cover)
+    coverNode.loadHeight = int(f.cover)
     m.top.findNode("circle").translation = [f.circleX, f.circleY]
     x = f.wordsX
     if a then x = f.artistX
@@ -171,26 +175,38 @@ sub onAlbums(event as object)
     if not result.ok then return
     m.albumItems = result.data.items
     cards = createObject("roSGNode", "ContentNode")
+    batch = []
     for each album in m.albumItems
         card = gridCard(album)
         card.artHeight = 200
         card.art = imageUrl(card.art, 200, 200)
-        cards.createChild("ContentNode").addFields(card)
+        node = createObject("roSGNode", "ContentNode")
+        node.addFields(card)
+        batch.push(node)
     end for
+    if batch.count() > 0 then cards.appendChildren(batch)
     m.albums.heading = "Albums"
     m.albums.cards = cards
     m.albums.visible = (m.albumItems.count() > 0)
     ' the artist's circle is cut from their album art, newest first (the list is sorted by year)
     tiles = m.top.findNode("circleArt")
+    for i = 0 to tiles.getChildCount() - 1
+        old = tiles.getChild(i)
+        if old <> invalid and old.uri <> "" then old.uri = ""
+    end for
     tiles.removeChildrenIndex(tiles.getChildCount(), 0)
     if m.albumItems.count() > 0
         for each tile in circleTiles(m.albumItems.count(), 412, 3)       ' frame 9's hairlines are 3 px
             poster = tiles.createChild("Poster")
+            tw = int(tile.w)
+            th = int(tile.h)
+            poster.loadWidth = tw
+            poster.loadHeight = th
             poster.loadDisplayMode = "scaleToZoom"
             poster.translation = [tile.x, tile.y]
             poster.width = tile.w
             poster.height = tile.h
-            poster.uri = imageUrl(pick(m.albumItems[tile.index].images, ["cover", "poster"]), 412, 412)
+            poster.uri = imageUrl(pick(m.albumItems[tile.index].images, ["cover", "poster"]), tw, th)
         end for
         art = pick(m.albumItems[0].images, ["cover", "poster"])
         if art <> "" then m.top.art = "glow|" + art
@@ -213,11 +229,15 @@ sub onRelatedRead(event as object)
         end for
     end for
     cards = createObject("roSGNode", "ContentNode")
+    batch = []
     for each item in m.relatedItems
         card = cardFor(item, "square")
         card.art = imageUrl(card.art, 214, 214)
-        cards.createChild("ContentNode").addFields(card)
+        node = createObject("roSGNode", "ContentNode")
+        node.addFields(card)
+        batch.push(node)
     end for
+    if batch.count() > 0 then cards.appendChildren(batch)
     m.related.heading = "More like this"
     m.related.cards = cards
     m.related.visible = (m.relatedItems.count() > 0)
@@ -260,20 +280,45 @@ end function
 
 sub paintRows()
     if m.songs = invalid then return
+    inFocus = m.top.isInFocusChain()
+    playingId = m.top.playingId
     for i = 0 to m.rows.getChildCount() - 1
         row = m.rows.getChild(i)
+        wantPlaying = (m.songs[i].id = playingId)
         model = row.model
-        model.playing = (m.songs[i].id = m.top.playingId)
-        model.meter = model.playing      ' an album's numbered list marks it with the meter (a row with a cover keeps its cover)
-        row.model = model
-        row.on = (m.focus = 1 and i = m.row and m.top.isInFocusChain())
-        row.moreOn = (row.on and m.onMore = true)
+        if model <> invalid and (model.playing = true) <> wantPlaying
+            model.playing = wantPlaying
+            model.meter = wantPlaying      ' an album's numbered list marks it with the meter (a row with a cover keeps its cover)
+            row.model = model
+        end if
+        wantOn = (m.focus = 1 and i = m.row and inFocus)
+        wantMore = (wantOn and m.onMore = true)
+        if row.on <> wantOn then row.on = wantOn
+        if row.moreOn <> wantMore then row.moreOn = wantMore
     end for
     room = 1080 - m.top.findNode("window").translation[1] - m.f.row - 40
     y = m.row * m.f.row
     if y - m.scroll > room then m.scroll = y - room
     if y < m.scroll then m.scroll = y
     m.rows.translation = [0, -m.scroll]
+end sub
+
+sub onCleanup()
+    stopHold()
+    coverNode = m.top.findNode("cover")
+    if coverNode <> invalid and coverNode.uri <> "" then coverNode.uri = ""
+    tiles = m.top.findNode("circleArt")
+    if tiles <> invalid
+        for i = 0 to tiles.getChildCount() - 1
+            old = tiles.getChild(i)
+            if old <> invalid and old.uri <> "" then old.uri = ""
+        end for
+        tiles.removeChildrenIndex(tiles.getChildCount(), 0)
+    end if
+    if m.albums <> invalid then m.albums.cards = invalid
+    if m.related <> invalid then m.related.cards = invalid
+    if m.rows <> invalid then m.rows.removeChildrenIndex(m.rows.getChildCount(), 0)
+    m.songs = []
 end sub
 
 sub showState(result as object)

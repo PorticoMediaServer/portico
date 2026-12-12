@@ -10,6 +10,7 @@
     <field id="signedIn" type="assocarray"/>
     <!-- Set when the viewer leaves: "door" (Back to the front door) or "local" (Use a local server). -->
     <field id="leave" type="string" alwaysNotify="true"/>
+    <field id="cleanup" type="boolean" alwaysNotify="true" onChange="onCleanup"/>
     <function name="start"/>
     <!-- Opens one of the account's servers with the Portico Account sign-in this TV keeps (Switch server). -->
     <function name="resume"/>

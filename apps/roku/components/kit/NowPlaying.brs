@@ -152,14 +152,19 @@ end sub
 sub paint()
     c = colours()
     now = m.top.now
-    if now = invalid or now.title = invalid then return
+    artNode = m.top.findNode("art")
+    if now = invalid or now.title = invalid
+        if artNode <> invalid and artNode.uri <> "" then artNode.uri = ""
+        return
+    end if
     m.top.findNode("title").text = now.title
     m.top.findNode("artist").text = ""
     if now.artist <> invalid then m.top.findNode("artist").text = now.artist
     m.top.findNode("album").text = ""
     if now.album <> invalid then m.top.findNode("album").text = now.album
-    m.top.findNode("art").uri = ""
-    if now.art <> invalid then m.top.findNode("art").uri = now.art
+    wantArt = ""
+    if now.art <> invalid then wantArt = now.art
+    if artNode.uri <> wantArt then artNode.uri = wantArt
     paused = (now.paused = true)
     if paused then m.top.findNode("playingLabel").text = "Paused" else m.top.findNode("playingLabel").text = "Playing"
     m.top.findNode("meter").visible = not paused
@@ -179,7 +184,8 @@ sub paint()
         if spot.kind = "play"
             spot.plate.blendColor = c.text
             spot.icon.blendColor = c.actionInk
-            if paused then spot.icon.uri = "pkg:/images/i-play-40.png" else spot.icon.uri = "pkg:/images/i-pause-40.png"
+            if paused then wantIcon = "pkg:/images/i-play-40.png" else wantIcon = "pkg:/images/i-pause-40.png"
+            if spot.icon.uri <> wantIcon then spot.icon.uri = wantIcon
         else
             if on then spot.plate.blendColor = c.glassOn else spot.plate.blendColor = c.glass
             spot.icon.blendColor = c.text

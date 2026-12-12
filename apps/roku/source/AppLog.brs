@@ -10,28 +10,35 @@
 ' The Roku keeps no copy of the last run: it has no private storage that lasts and is its own
 ' (the registry holds 16 KB in all, and cachefs: is the system's to clear).
 
+' Compiled redaction regexes, built once per component/thread instead of 22 times per log line.
+function appLogRules() as object
+    if m._appLogRules <> invalid then return m._appLogRules
+    rules = [
+        [createObject("roRegex", "[a-z][a-z0-9+.-]*://\S*", "i"), "[address]"]
+        [createObject("roRegex", "\b(pkg|tmp|cachefs|common|ext\d+):/\S*", "i"), "[path]"]
+        [createObject("roRegex", "\b\d{1,3}(\.\d{1,3}){3}(:\d+)?\b", ""), "[address]"]
+        [createObject("roRegex", "\b[0-9a-f]{0,4}(:[0-9a-f]{0,4}){3,7}\b", "i"), "[address]"]
+        [createObject("roRegex", "\b[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(:\d+)?\b", "i"), "[address]"]
+        [createObject("roRegex", "/v1/media/[^/\s]+", "i"), "/v1/media/[grant]"]
+        [createObject("roRegex", "\?\S*", ""), ""]
+    ]
+    for each word in ["password", "passcode", "pin", "code", "secret", "token", "bearer", "authorization", "cookie", "key"]
+        rules.push([createObject("roRegex", "\b" + word + "\b\s*[:=]?\s*\S+", "i"), word + " [hidden]"])
+    end for
+    rules.push([createObject("roRegex", "\bnote\b.*", "i"), "note [hidden]"])
+    rules.push([createObject("roRegex", "\b[A-Z0-9]{3,8}(-[A-Z0-9]{3,8})+\b", ""), "[code]"])
+    rules.push([createObject("roRegex", "\b\d{6,}\b", ""), "[code]"])
+    rules.push([createObject("roRegex", "\b(?![a-z]{2,5}_)[A-Za-z0-9_+=.-]{24,}", ""), "[hidden]"])
+    m._appLogRules = rules
+    return rules
+end function
+
 ' The words of a line with every kind of private thing replaced by what it was.
 function appLogClean(text as string) as string
     out = text
-    ' an address of any kind: a link (a join link too), a file or device path, a host, an IP
-    out = createObject("roRegex", "[a-z][a-z0-9+.-]*://\S*", "i").replaceAll(out, "[address]")
-    out = createObject("roRegex", "\b(pkg|tmp|cachefs|common|ext\d+):/\S*", "i").replaceAll(out, "[path]")
-    out = createObject("roRegex", "\b\d{1,3}(\.\d{1,3}){3}(:\d+)?\b", "").replaceAll(out, "[address]")
-    out = createObject("roRegex", "\b[0-9a-f]{0,4}(:[0-9a-f]{0,4}){3,7}\b", "i").replaceAll(out, "[address]")
-    out = createObject("roRegex", "\b[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(:\d+)?\b", "i").replaceAll(out, "[address]")
-    ' a media path's grant, and whatever a path asks (a search's words are typed)
-    out = createObject("roRegex", "/v1/media/[^/\s]+", "i").replaceAll(out, "/v1/media/[grant]")
-    out = createObject("roRegex", "\?\S*", "").replaceAll(out, "")
-    ' anything that names a secret, with the word after it; a note's words, to the end of the line
-    for each word in ["password", "passcode", "pin", "code", "secret", "token", "bearer", "authorization", "cookie", "key"]
-        out = createObject("roRegex", "\b" + word + "\b\s*[:=]?\s*\S+", "i").replaceAll(out, word + " [hidden]")
+    for each rule in appLogRules()
+        out = rule[0].replaceAll(out, rule[1])
     end for
-    out = createObject("roRegex", "\bnote\b.*", "i").replaceAll(out, "note [hidden]")
-    ' codes as they are read out (ABCD-1234) and long runs of digits
-    out = createObject("roRegex", "\b[A-Z0-9]{3,8}(-[A-Z0-9]{3,8})+\b", "").replaceAll(out, "[code]")
-    out = createObject("roRegex", "\b\d{6,}\b", "").replaceAll(out, "[code]")
-    ' long opaque words (a token or key) that are not Portico ids (itm_..., lst_..., prf_...)
-    out = createObject("roRegex", "\b(?![a-z]{2,5}_)[A-Za-z0-9_+=.-]{24,}", "").replaceAll(out, "[hidden]")
     return out
 end function
 

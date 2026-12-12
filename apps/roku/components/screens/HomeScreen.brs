@@ -393,13 +393,20 @@ sub appendCards(cards as object, shape as string, items as object, beforeLast = 
     ' page's first card once they are in: taking out the card focus is on would send a row back to
     ' its first card (walk result pages-03, step B4).
     g = shelfMetrics(shape).card
+    batch = []
     for each item in items
         card = cardFor(item, shape)
         card.art = imageUrl(card.art, g[0], g[1])
         node = createObject("roSGNode", "ContentNode")
         node.addFields(card)
-        if beforeLast then cards.insertChild(node, cards.getChildCount() - 1) else cards.appendChild(node)
+        batch.push(node)
     end for
+    if batch.count() = 0 then return
+    if beforeLast
+        cards.insertChildren(batch, cards.getChildCount() - 1)
+    else
+        cards.appendChildren(batch)
+    end if
 end sub
 
 function makeShelf(i as integer) as dynamic
@@ -540,9 +547,32 @@ end sub
 sub onDetail(event as object)
     result = event.getData()
     if not result.ok then return
+    if m.details.count() >= 60 then m.details = {}
     m.details[event.getRoSGNode().ctx.id] = result.data
     item = focusedItem()
     if item <> invalid and readFor(item) = event.getRoSGNode().ctx.id then describe()
+end sub
+
+sub onCleanup()
+    stopHold()
+    if m.rest <> invalid then m.rest.control = "stop"
+    if m.loadingDelay <> invalid then m.loadingDelay.control = "stop"
+    if m.retry <> invalid then m.retry.control = "stop"
+    if m.slide <> invalid then m.slide.control = "stop"
+    if m.rows <> invalid
+        for each entry in m.rows
+            recycleShelf(entry)
+        end for
+        m.rows = []
+    end if
+    if m.hero <> invalid
+        if (type(m.hero) = "roSGNode" or type(m.hero) = "Node") and m.hero.hasField("cleanup")
+            m.hero.cleanup = true
+        else if type(m.hero) = "roAssociativeArray"
+            m.hero.cleanup = true
+        end if
+    end if
+    m.details = {}
 end sub
 
 sub onCovered()

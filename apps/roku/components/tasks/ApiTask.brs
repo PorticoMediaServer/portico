@@ -5,21 +5,50 @@ end sub
 sub serve()
     m.port = createObject("roMessagePort")
     m.top.observeField("request", m.port)
+    m.top.observeField("session", m.port)
+    ' Cache session on the task thread so requests and renewals never rendezvous with the render thread.
+    m.session = m.top.session
+    m.sessionSynced = true
+    m.deviceInfo = createObject("roDeviceInfo")
     m.pending = {}      ' transfer identity -> {xfer, req, retried}
     m.waiting = []      ' requests held while the sign-in is renewed
     m.renewing = false
     m.top.ready = true
     m.clock = createObject("roTimespan")
     while true
-        msg = wait(1000, m.port)
+        timeout = 0
+        if m.pending.count() > 0 then timeout = 1000
+        msg = wait(timeout, m.port)
         t = type(msg)
         if t = "roSGNodeEvent"
-            send(msg.getData(), false)
+            field = msg.getField()
+            if field = "session"
+                m.session = msg.getData()
+            else if field = "request"
+                send(msg.getData(), false)
+            end if
         else if t = "roUrlEvent"
             finish(msg)
         end if
-        giveUpOnSilent()
+        if m.pending.count() > 0 then giveUpOnSilent()
     end while
+end sub
+
+function currentSession() as dynamic
+    if m.sessionSynced = true then return m.session
+    if m.top <> invalid then return m.top.session
+    return invalid
+end function
+
+function nextRequestUuid() as string
+    if m.deviceInfo = invalid then m.deviceInfo = createObject("roDeviceInfo")
+    return m.deviceInfo.getRandomUUID()
+end function
+
+sub taskLog(level as string, area as string, message as string)
+    if m.top <> invalid
+        m.top.logEntry = {level: level, area: area, message: message}
+    end if
 end sub
 
 ' Roku's transfers have no time limit of their own. One the server has not answered in 20 seconds
@@ -41,7 +70,7 @@ sub giveUpOnSilent()
 end sub
 
 sub send(req as object, retried as boolean)
-    s = m.top.session
+    s = currentSession()
     ' A sign-in request names its own server; everything else goes to the one signed in to.
     origin = req.origin
     if origin = invalid or origin = ""
@@ -71,7 +100,7 @@ sub send(req as object, retried as boolean)
     else
         if method = "POST"
             key = req.key
-            if key = invalid or key = "" then key = createObject("roDeviceInfo").getRandomUUID()
+            if key = invalid or key = "" then key = nextRequestUuid()
             req.key = key
             x.addHeader("Idempotency-Key", key)
         else
@@ -138,7 +167,7 @@ sub answer(req as object, result as object)
         said = req.method + " " + req.path + " answered " + result.status.toStr()
         if result.error <> invalid and result.error.code <> invalid then said = said + " " + result.error.code
         if result.error <> invalid and result.error.requestId <> invalid then said = said + ", request " + result.error.requestId
-        logApp("warn", "network", said)
+        taskLog("warn", "network", said)
     end if
     if req.reply <> invalid then req.reply.result = result
 end sub
@@ -147,7 +176,7 @@ end sub
 ' whose answer was lost is asked again with the same id and gets the same new token.
 sub renew()
     if m.renewing then return
-    s = m.top.session
+    s = currentSession()
     if s = invalid or s.refreshToken = invalid or s.refreshToken = ""
         ended()
         return
@@ -181,7 +210,10 @@ function serverAnswer(status as integer, data as dynamic, serverId as string) as
 end function
 
 sub checked(status as integer, data as dynamic)
-    who = serverAnswer(status, data, m.top.session.serverId)
+    s = currentSession()
+    serverId = ""
+    if s <> invalid and s.serverId <> invalid then serverId = s.serverId
+    who = serverAnswer(status, data, serverId)
     if who = "same"
         sendRenewal()
     else if who = "unreachable"
@@ -200,10 +232,10 @@ sub checked(status as integer, data as dynamic)
 end sub
 
 sub sendRenewal()
-    s = m.top.session
+    s = currentSession()
     requestId = storeRead("renewalId")
     if requestId = ""
-        requestId = createObject("roDeviceInfo").getRandomUUID()
+        requestId = nextRequestUuid()
         storeWrite({renewalId: requestId})
     end if
     x = newTransfer(s.origin + "/v1/auth/refresh")
@@ -217,10 +249,11 @@ sub renewed(status as integer, data as dynamic)
     held = m.waiting
     m.waiting = []
     if status = 200 and data <> invalid and data.accessToken <> invalid
-        s = m.top.session
+        s = currentSession()
         s.accessToken = data.accessToken
         if data.refreshToken <> invalid then s.refreshToken = data.refreshToken
         storeWrite({refreshToken: s.refreshToken, renewalId: ""})
+        m.session = s
         m.top.session = s
         for each req in held
             send(req, true)
@@ -251,10 +284,14 @@ end sub
 
 ' --- The account's server list: its RSA signature, then its rules; what holds is pinned (_scratch/roku/ACCOUNT-SIGNATURE.md)
 
-' The account the list must belong to: the screen that asked passes it in its ctx.
+' The account the list must belong to: passed in req.accountId by Api.brs to avoid cross-thread
+' reply.ctx reads, with a single-read fallback for direct unit-test callers.
 function listAccount(req as object) as string
-    if req.reply = invalid or req.reply.ctx = invalid or not isText(req.reply.ctx.accountId) then return ""
-    return req.reply.ctx.accountId
+    if isText(req.accountId) then return req.accountId
+    if req.reply = invalid then return ""
+    ctx = req.reply.ctx
+    if ctx = invalid or not isText(ctx.accountId) then return ""
+    return ctx.accountId
 end function
 
 function listHolds(data as dynamic, accountId as string) as boolean
@@ -276,7 +313,7 @@ function listCheck(data as dynamic, accountId as string) as string
         if isKnownListKey(sig.keyId) then knownSigs.push(sig)
     end for
     if knownSigs.count() = 0
-        logApp("warn", "network", "server list signed with unknown RSA key(s): " + seenIds.join(", "))
+        taskLog("warn", "network", "server list signed with unknown RSA key(s): " + seenIds.join(", "))
         return "unknown_key"
     end if
     payload = base64urlBytes(data.list.payload)

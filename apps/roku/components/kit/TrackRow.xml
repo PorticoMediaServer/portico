@@ -23,7 +23,7 @@
     <Poster id="ring" uri="pkg:/images/focus-14.9.png" visible="false"/>
     <Poster id="plate" uri="pkg:/images/round-14.9.png" visible="false"/>
     <Poster id="artBack" uri="pkg:/images/round-10.9.png" width="72" height="72" translation="[8,8]"/>
-    <Poster id="art" width="72" height="72" translation="[8,8]"/>
+    <Poster id="art" width="72" height="72" loadWidth="72" loadHeight="72" loadDisplayMode="scaleToZoom" translation="[8,8]"/>
     <Label id="number" width="72" height="72" translation="[8,8]" horizAlign="center" vertAlign="center"/>
     <Label id="title"/>
     <Label id="sub"/>

@@ -15,6 +15,7 @@
     <field id="wrong" type="boolean" alwaysNotify="true" onChange="onWrong"/>
     <!-- Where the boxes are drawn, relative to the pad. -->
     <field id="boxesAt" type="vector2d" value="[-850,462]" onChange="reset"/>
+    <field id="cleanup" type="boolean" alwaysNotify="true" onChange="onCleanup"/>
   </interface>
   <script type="text/brightscript" uri="PinPad.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Theme.brs"/>

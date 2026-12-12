@@ -42,15 +42,23 @@ sub onContent()
     m.top.findNode("words").text = item.words
     m.top.findNode("found").text = item.found
     covers = m.top.findNode("covers")
+    for i = 0 to covers.getChildCount() - 1
+        old = covers.getChild(i)
+        if old <> invalid and old.uri <> "" then old.uri = ""
+    end for
     covers.removeChildrenIndex(covers.getChildCount(), 0)
     x = f.pad
+    coverW = int(f.cover)
+    coverH = int(f.cover * 1.5)
     for each uri in item.covers
         poster = covers.createChild("Poster")
-        poster.uri = uri
+        poster.loadWidth = coverW
+        poster.loadHeight = coverH
         poster.loadDisplayMode = "scaleToZoom"
-        poster.width = f.cover
-        poster.height = int(f.cover * 1.5)
-        poster.translation = [x, f.height - f.pad - poster.height]
+        poster.width = coverW
+        poster.height = coverH
+        poster.translation = [x, f.height - f.pad - coverH]
+        poster.uri = uri
         x = x + f.cover + 12
     end for
     onFocus()

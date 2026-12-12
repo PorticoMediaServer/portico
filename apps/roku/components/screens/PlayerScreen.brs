@@ -372,13 +372,27 @@ sub closeOptions()
     m.top.menu = {close: true}
 end sub
 
+sub releasePlayerResources()
+    if m.holdTimer <> invalid then stopHold()
+    for each id in ["undoRun", "spin"]
+        anim = m.top.findNode(id)
+        if anim <> invalid then anim.control = "stop"
+    end for
+    unStill = m.top.findNode("unStill")
+    if unStill <> invalid and unStill.uri <> "" then unStill.uri = ""
+    finArt = m.top.findNode("finArt")
+    if finArt <> invalid and finArt.uri <> "" then finArt.uri = ""
+    if m.finRelated <> invalid then m.finRelated.cards = invalid
+    if m.video <> invalid then m.video.content = invalid
+end sub
+
 ' Clean immediate teardown when MainScene replaces the player (e.g. incoming roInput deep link).
 sub onCloseNow()
     if m.ended then return
     m.ended = true
     m.sheetOpen = false
-    for each timer in [m.report, m.tick, m.hide, m.settle, m.again, m.retry, m.top.findNode("count"), m.top.findNode("sleep")]
-        timer.control = "stop"
+    for each timer in [m.report, m.tick, m.hide, m.settle, m.again, m.retry, m.top.findNode("count"), m.top.findNode("sleep"), m.top.findNode("follow")]
+        if timer <> invalid then timer.control = "stop"
     end for
     busy(invalid)
     if m.group <> invalid
@@ -387,6 +401,7 @@ sub onCloseNow()
     end if
     stopSession()
     m.video.control = "stop"
+    releasePlayerResources()
     m.session = invalid
 end sub
 
@@ -1103,8 +1118,8 @@ end sub
 sub leave(tell as boolean)
     if m.ended then return
     m.ended = true
-    for each timer in [m.report, m.tick, m.hide, m.settle, m.again, m.retry, m.top.findNode("count")]
-        timer.control = "stop"
+    for each timer in [m.report, m.tick, m.hide, m.settle, m.again, m.retry, m.top.findNode("count"), m.top.findNode("sleep"), m.top.findNode("follow")]
+        if timer <> invalid then timer.control = "stop"
     end for
     busy(invalid)
     if m.group <> invalid
@@ -1114,6 +1129,7 @@ sub leave(tell as boolean)
     end if
     if tell then stopSession()
     m.video.control = "stop"
+    releasePlayerResources()
     m.session = invalid
     m.top.closed = true
 end sub
@@ -2034,7 +2050,7 @@ sub showFinished()
     hideAll()
     item = m.top.item
     art = pick(item.images, ["backdrop", "still"])
-    m.top.findNode("finArt").uri = imageUrl(art, 1920, 1080)
+    m.top.findNode("finArt").uri = imageUrl(art, 1280, 720)
     m.top.findNode("finTitle").text = item.title
     meta = []
     if item.year <> invalid then meta.push(item.year.toStr())
@@ -2093,11 +2109,15 @@ sub onFinishedRelatedRead(event as object)
     m.relatedItems = items
     if items.count() = 0 then return
     cards = createObject("roSGNode", "ContentNode")
+    batch = []
     for each item in items
         card = cardFor(item, "poster")
         card.art = imageUrl(card.art, 214, 320)
-        cards.createChild("ContentNode").addFields(card)
+        node = createObject("roSGNode", "ContentNode")
+        node.addFields(card)
+        batch.push(node)
     end for
+    if batch.count() > 0 then cards.appendChildren(batch)
     m.finRelated.heading = "More like " + m.top.item.title
     m.finRelated.cards = cards
     m.finRelated.visible = true

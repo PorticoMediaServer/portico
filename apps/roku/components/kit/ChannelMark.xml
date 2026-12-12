@@ -14,6 +14,6 @@
   <children>
     <Poster id="plate" uri="pkg:/images/round-14.9.png"/>
     <Label id="initials" horizAlign="center" vertAlign="center"/>
-    <Poster id="logo" loadDisplayMode="scaleToFit"/>
+    <Poster id="logo" loadWidth="42" loadHeight="42" loadDisplayMode="scaleToFit"/>
   </children>
 </component>

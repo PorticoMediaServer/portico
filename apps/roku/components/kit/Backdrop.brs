@@ -1,6 +1,9 @@
 sub init()
     m.front = m.top.findNode("artA")
     m.back = m.top.findNode("artB")
+    m.pictures = m.top.findNode("pictures")
+    m.poster = m.top.findNode("poster")
+    m.posterMask = m.top.findNode("posterMask")
     m.scrim = m.top.findNode("scrim")
     m.tint = m.top.findNode("tint")
     m.rest = m.top.findNode("rest")
@@ -17,18 +20,17 @@ sub init()
 end sub
 
 sub onQuiet()
-    if m.top.quiet then m.top.findNode("pictures").opacity = 0.28 else m.top.findNode("pictures").opacity = 1
+    if m.top.quiet then m.pictures.opacity = 0.28 else m.pictures.opacity = 1
     syncPoster()
 end sub
 
 sub onPoster()
-    m.top.findNode("poster").uri = m.top.poster
+    if m.poster.uri <> m.top.poster then m.poster.uri = m.top.poster
     syncPoster()
 end sub
 
 sub syncPoster()
-    mask = m.top.findNode("posterMask")
-    if mask <> invalid then mask.visible = (m.top.poster <> "" and not m.top.quiet)
+    if m.posterMask <> invalid then m.posterMask.visible = (m.top.poster <> "" and not m.top.quiet)
 end sub
 
 ' A title with no picture: its tint's landscape picture (images/tint-N.jpg), drawn for the art
@@ -91,6 +93,8 @@ sub swap(bringIn as boolean)
         m.front = m.back
         m.back = old
     else
+        ' Cancel any in-flight load on m.back before swapping so it is never stranded on m.front.
+        if m.back.uri <> "" then m.back.uri = ""
         m.fadeIn.keyValue = [0.0, 0.0]     ' nothing comes in; the front picture only goes out
         m.shown = ""
         old = m.front

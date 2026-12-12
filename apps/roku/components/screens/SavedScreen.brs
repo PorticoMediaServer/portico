@@ -77,6 +77,27 @@ end function
 
 ' --- reading a tab ------------------------------------------------------------------------------
 
+sub disposeSources()
+    if m.sources <> invalid
+        for each source in m.sources
+            if source.grid <> invalid
+                source.grid.unobserveField("itemFocused")
+                source.grid.unobserveField("itemSelected")
+                source.grid.content = invalid
+                source.grid = invalid
+            end if
+        end for
+    end if
+end sub
+
+sub onCleanup()
+    stopHold()
+    disposeSources()
+    m.content.removeChildrenIndex(m.content.getChildCount(), 0)
+    m.sources = []
+    m.rows = []
+end sub
+
 ' Each tab reads from one or two sources; the next page of the first unfinished one is asked for as
 ' focus nears the end of what is shown. A source is {path, square, items, cursor, done, total} and,
 ' once drawn, its grid (or History's rows).
@@ -85,6 +106,7 @@ sub load()
     spec = tabSpec()
     m.page.visible = false
     m.gridState.visible = false
+    disposeSources()
     m.content.removeChildrenIndex(m.content.getChildCount(), 0)
     m.content.translation = [0, 0]
     m.scroll = 0
@@ -231,9 +253,13 @@ sub showGrids()
         if source.items.count() > 0
             if source.grid = invalid then makeGrid(source, shapes > 1)
             drawn = source.grid.content.getChildCount()
+            batch = []
             for i = drawn to source.items.count() - 1
-                source.grid.content.createChild("ContentNode").addFields(cardOf(source.items[i], source.square))
+                node = createObject("roSGNode", "ContentNode")
+                node.addFields(cardOf(source.items[i], source.square))
+                batch.push(node)
             end for
+            if batch.count() > 0 then source.grid.content.appendChildren(batch)
             if shapes > 1
                 if y > m.contentTop + gap then y = y + gap
                 source.heading.text = source.name + "   " + source.total.toStr()

@@ -11,14 +11,19 @@
 function api(method as string, path as string, body as dynamic, callback as string, ctx = invalid as dynamic, isPublic = false as boolean, key = "" as string, origin = "" as string, ifMatch = "" as string, token = "" as string) as object
     reply = createObject("roSGNode", "ApiReply")
     if ctx <> invalid then reply.ctx = ctx
-    reply.observeField("result", callback)
-    m.global.api.request = {method: method, path: path, body: body, reply: reply, public: isPublic, key: key, origin: origin, ifMatch: ifMatch, token: token}
+    ' Scoped observer: a popped or replaced screen is never retained by an in-flight ApiReply
+    ' and never receives stale callbacks after teardown.
+    reply.observeFieldScoped("result", callback)
+    req = {method: method, path: path, body: body, reply: reply, public: isPublic, key: key, origin: origin, ifMatch: ifMatch, token: token}
+    if ctx <> invalid and type(ctx) = "roAssociativeArray" and ctx.accountId <> invalid then req.accountId = ctx.accountId
+    m.global.api.request = req
     return reply
 end function
 
 ' Where a picture lives, with the size it will be drawn at so the server can send its small copy.
 function imageUrl(path as dynamic, w as integer, h as integer) as string
     if path = invalid or path = "" then return ""
+    if left(path, 7) = "http://" or left(path, 8) = "https://" then return path
     return m.global.origin + path + "?w=" + w.toStr() + "&h=" + h.toStr()
 end function
 

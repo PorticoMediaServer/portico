@@ -215,12 +215,20 @@ end sub
 ' A page the scene has put away stops listening to the group (the group outlives it).
 function gone() as boolean
     if m.top.getParent() <> invalid then return false
-    m.group.unobserveFieldScoped("room")
-    m.group.unobserveFieldScoped("phase")
-    m.group.unobserveFieldScoped("answer")
-    m.tick.control = "stop"
+    onCleanup()
     return true
 end function
+
+sub onCleanup()
+    if m.group <> invalid
+        m.group.unobserveFieldScoped("room")
+        m.group.unobserveFieldScoped("phase")
+        m.group.unobserveFieldScoped("answer")
+    end if
+    if m.tick <> invalid then m.tick.control = "stop"
+    art = m.top.findNode("nowArt")
+    if art <> invalid and art.uri <> "" then art.uri = ""
+end sub
 
 sub showOnly(view as string)
     m.view = view

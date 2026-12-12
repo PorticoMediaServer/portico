@@ -22,6 +22,7 @@
     <field id="landing" type="assocarray" onChange="onLandingData"/>
     <!-- Set true once the first usable state (rows or notice) renders, for AppLaunchComplete. -->
     <field id="ready" type="boolean" value="false"/>
+    <field id="cleanup" type="boolean" alwaysNotify="true" onChange="onCleanup"/>
   </interface>
   <script type="text/brightscript" uri="HomeScreen.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Theme.brs"/>

@@ -34,6 +34,8 @@ echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # Every frame number, colour and type role the app reads is in source/Theme.brs. BrightScript only
 # finds a missing one when the screen that reads it opens, and then the app stops.
 python3 tools/theme-check.py
+# Low-end Roku texture bounds, task-thread rendezvous discipline, scoped observers, cleanup & batching.
+python3 tools/perf-check.py
 # The open-source licences the app lists are made from the files the package holds (tools/licences.py).
 python3 tools/licences.py --check
 # roUrlTransfer cannot be made on the screen's thread (createObject gives invalid there, and the next
@@ -74,5 +76,21 @@ echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # SearchScreen caret placement & clamping.
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/search_caret.brs components/screens/SearchScreen.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# Card texture-memory discipline: mosaic tile bounds, hidden art skip, recycling URI cleanup.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/card.brs components/kit/Card.brs source/Theme.brs source/Present.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# Backdrop in-flight load cancellation & texture release.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/backdrop.brs components/kit/Backdrop.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# NowPlaying position-tick non-churn and stop-time texture release.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/nowplaying.brs components/kit/NowPlaying.brs source/Theme.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# Mosaic tile loadWidth/loadHeight bounds and unused tile URI cleanup.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/mosaic.brs components/kit/Mosaic.brs source/Theme.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'

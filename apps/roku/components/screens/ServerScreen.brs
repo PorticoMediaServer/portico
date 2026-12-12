@@ -355,3 +355,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
     end if
     return true     ' the rows are read, not changed
 end function
+
+sub onCleanup()
+    stopHold()
+end sub

@@ -206,13 +206,17 @@ sub onGenres(event as object)
     shelf.heading = "Browse instead"
     size = shelfMetrics("landscape").card
     cards = createObject("roSGNode", "ContentNode")
+    batch = []
     for each genre in result.data.genres
         art = ""
         if genre.cover <> invalid then art = pick(genre.cover, ["backdrop"])
         sub_ = ""
         if genre.count <> invalid then sub_ = countText(genre.count, "title", "titles")
-        cards.createChild("ContentNode").addFields({id: genre.value, kind: "genre", art: imageUrl(art, size[0], size[1]), whole: false, title: genre.label, sub: sub_, progress: -1, badge: "", overlay: true})
+        node = createObject("roSGNode", "ContentNode")
+        node.addFields({id: genre.value, kind: "genre", art: imageUrl(art, size[0], size[1]), whole: false, title: genre.label, sub: sub_, progress: -1, badge: "", overlay: true})
+        batch.push(node)
     end for
+    if batch.count() > 0 then cards.appendChildren(batch)
     shelf.cards = cards
     shelf.observeField("selectedIndex", "onSelected")
     m.rows.push({kind: "genre", items: result.data.genres, node: shelf, y: 0, fixed: true})
@@ -224,8 +228,31 @@ function groupName(kind as string) as string
     return ""
 end function
 
+sub disposeRows()
+    if m.rows = invalid then return
+    for each row in m.rows
+        if row.node <> invalid and (type(row.node) = "roSGNode" or type(row.node) = "Node")
+            if row.node.hasField("cards")
+                row.node.unobserveField("selectedIndex")
+                row.node.cards = invalid
+            else if row.node.hasField("pressed")
+                row.node.unobserveField("pressed")
+            end if
+        end if
+    end for
+end sub
+
+sub onCleanup()
+    stopHold()
+    if m.rest <> invalid then m.rest.control = "stop"
+    disposeRows()
+    if m.page <> invalid then m.page.removeChildrenIndex(m.page.getChildCount(), 0)
+    m.rows = []
+end sub
+
 ' One shelf for each kind with something found. Typing never moves focus: it stays on the keyboard.
 sub showGroups(groups as object, top as dynamic)
+    disposeRows()
     m.page.removeChildrenIndex(m.page.getChildCount(), 0)
     m.failed.visible = false
     inRows = (m.focus >= 0)     ' focus was in a row, which these new rows replace
@@ -263,6 +290,7 @@ sub showGroups(groups as object, top as dynamic)
             size = shelfMetrics(shape).card
             copies = []
             if group.kind <> "person" and group.kind <> "channel" then copies = copyNames(items, m.libraryNames)
+            batch = []
             for n = 0 to items.count() - 1
                 item = items[n]
                 card = invalid
@@ -282,8 +310,11 @@ sub showGroups(groups as object, top as dynamic)
                     ' an episode keeps its show and number and adds the library; any other title says only the library
                     if group.kind = "episode" then card.sub = card.sub + "   " + copies[n] else card.sub = copies[n]
                 end if
-                cards.createChild("ContentNode").addFields(card)
+                node = createObject("roSGNode", "ContentNode")
+                node.addFields(card)
+                batch.push(node)
             end for
+            if batch.count() > 0 then cards.appendChildren(batch)
             shelf.cards = cards
             shelf.translation = [0, y]
             shelf.observeField("selectedIndex", "onSelected")

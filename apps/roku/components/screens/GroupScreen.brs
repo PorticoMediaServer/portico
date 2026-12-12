@@ -37,10 +37,35 @@ sub init()
     m.reader.observeField("closed", "onReaderClosed")
 end sub
 
+sub disposeSlots()
+    if m.slots = invalid then return
+    for each slot in m.slots
+        if slot.node <> invalid and (type(slot.node) = "roSGNode" or type(slot.node) = "Node")
+            if slot.node.hasField("cards")
+                slot.node.unobserveField("selectedIndex")
+                slot.node.cards = invalid
+            end if
+        end if
+        if slot.focus <> invalid and (type(slot.focus) = "roSGNode" or type(slot.focus) = "Node") and slot.focus.hasField("pressed")
+            slot.focus.unobserveField("pressed")
+        end if
+    end for
+end sub
+
+sub onCleanup()
+    stopHold()
+    disposeSlots()
+    if m.rows <> invalid then m.rows.removeChildrenIndex(m.rows.getChildCount(), 0)
+    if m.face <> invalid then m.face.photo = ""
+    m.slots = []
+    m.shown = []
+end sub
+
 sub onItem()
     item = m.top.item
     m.isPerson = (item.kind = "person")
     m.generation = m.generation + 1     ' answers to an earlier visit of this page are dropped
+    disposeSlots()
     m.rows.removeChildrenIndex(m.rows.getChildCount(), 0)
     m.slots = []         ' one for each row asked for, in the order they are shown: {heading, path, state, items, node, focus, total}
     m.shown = []         ' the slots on the page, top to bottom
@@ -295,12 +320,16 @@ sub shelfOf(slot as object)
     shelf.shape = "gridPoster"
     shelf.heading = slot.heading
     cards = createObject("roSGNode", "ContentNode")
+    batch = []
     for each item in slot.items
         card = gridCard(item)
         if item.state <> invalid then card.played = (item.state.watched = true)
         card.art = imageUrl(card.art, 200, 300)
-        cards.createChild("ContentNode").addFields(card)
+        node = createObject("roSGNode", "ContentNode")
+        node.addFields(card)
+        batch.push(node)
     end for
+    if batch.count() > 0 then cards.appendChildren(batch)
     shelf.cards = cards
     shelf.observeField("selectedIndex", "onSelected")
     slot.node = shelf

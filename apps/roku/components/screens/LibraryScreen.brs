@@ -56,6 +56,27 @@ sub init()
     m.top.observeField("focusedChild", "paint")
 end sub
 
+sub disposeHome()
+    if m.home = invalid then return
+    if type(m.home) = "roSGNode" or type(m.home) = "Node"
+        if m.home.hasField("cleanup") then m.home.cleanup = true
+        m.home.unobserveField("open")
+        m.home.unobserveField("art")
+        m.home.unobserveField("menu")
+    else
+        if m.home.cleanup <> invalid then m.home.cleanup = true
+    end if
+    m.discover.removeChild(m.home)
+    m.home = invalid
+end sub
+
+sub onCleanup()
+    disposeHome()
+    if m.grid <> invalid then m.grid.content = invalid
+    m.items = []
+    m.facets = {}
+end sub
+
 sub onLibrary()
     library = m.top.library
     m.top.findNode("name").text = library.name
@@ -64,10 +85,7 @@ sub onLibrary()
     m.detail = invalid
     m.landingData = invalid
     m.landingDone = (m.top.view <> invalid)
-    if m.home <> invalid
-        m.discover.removeChild(m.home)
-        m.home = invalid
-    end if
+    disposeHome()
     m.discover.visible = false
     api("GET", "/v1/libraries/" + library.id, invalid, "onDetail", {id: library.id})
     if m.top.view = invalid
@@ -521,14 +539,18 @@ sub onPage(event as object)
     end if
     copies = []
     if m.list <> invalid then copies = copyNames(fresh, m.libraryNames)
+    batch = []
     for i = 0 to fresh.count() - 1
         item = fresh[i]
         card = cardOf(item, "")
         if m.list <> invalid and copies[i] <> "" then card.sub = copies[i]
-        m.grid.content.createChild("ContentNode").addFields(card)
+        node = createObject("roSGNode", "ContentNode")
+        node.addFields(card)
+        batch.push(node)
         ' a collection or an artist with no picture of its own borrows one from what it holds
         if card.art = "" and (item.kind = "collection" or item.kind = "artist") then askArt(m.items.count() + i, item)
     end for
+    if batch.count() > 0 then m.grid.content.appendChildren(batch)
     m.items.append(fresh)
     if ctx.first <> true and m.jumpTarget <> invalid
         if m.cursor = invalid and m.jumpTarget >= m.items.count() then m.jumpTarget = m.items.count() - 1
@@ -655,9 +677,13 @@ sub onCardFocused(event as object)
         columns = m.grid.numColumns
         pad = (columns - m.items.count() mod columns) mod columns + columns
         tall = m.grid.content.getChild(m.items.count() - 1).artHeight     ' the box of the cards above it
+        padBatch = []
         for i = 1 to pad
-            m.grid.content.createChild("ContentNode").addFields({skeleton: true, kind: "", art: "", title: "", artHeight: tall, padX: 14, padY: 20})
+            node = createObject("roSGNode", "ContentNode")
+            node.addFields({skeleton: true, kind: "", art: "", title: "", artHeight: tall, padX: 14, padY: 20})
+            padBatch.push(node)
         end for
+        if padBatch.count() > 0 then m.grid.content.appendChildren(padBatch)
     end if
 end sub
 

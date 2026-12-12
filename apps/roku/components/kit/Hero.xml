@@ -24,6 +24,7 @@
     <field id="active" type="boolean" alwaysNotify="true" onChange="onActive"/>
     <!-- A button's id, or "link" for the eyebrow. -->
     <field id="pressed" type="string" alwaysNotify="true" alias="buttonRow.pressed"/>
+    <field id="cleanup" type="boolean" alwaysNotify="true" onChange="onCleanup"/>
   </interface>
   <script type="text/brightscript" uri="Hero.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Theme.brs"/>
@@ -37,7 +38,7 @@
       <Label id="eyebrow"/>
       <Label id="eyebrowMore"/>
     </Group>
-    <Poster id="logo" loadDisplayMode="scaleToFit" visible="false"/>
+    <Poster id="logo" loadWidth="560" loadHeight="108" loadDisplayMode="scaleToFit" visible="false"/>
     <Label id="title"/>
     <Group id="details">
     <LayoutGroup id="meta" layoutDirection="horiz" vertAlignment="center" itemSpacings="[26]">

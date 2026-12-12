@@ -23,6 +23,7 @@
     <field id="menuClosed" type="boolean" alwaysNotify="true" onChange="onMenuClosed"/>
     <!-- Set true by MainScene to stop playback immediately before replacing the screen (e.g. deep link). -->
     <field id="closeNow" type="boolean" alwaysNotify="true" onChange="onCloseNow"/>
+    <field id="cleanup" type="boolean" alwaysNotify="true" onChange="onCloseNow"/>
   </interface>
   <script type="text/brightscript" uri="PlayerScreen.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Theme.brs"/>
@@ -111,7 +112,7 @@
       <Poster id="unPlate" uri="pkg:/images/round-20.9.png" width="680" height="296"/>
       <MaskGroup id="unClip" maskUri="pkg:/images/mask-256x144.png" maskSize="[256,144]" translation="[26,26]">
         <Rectangle id="unBack" width="256" height="144"/>
-        <Poster id="unStill" width="256" height="144"/>
+        <Poster id="unStill" width="256" height="144" loadWidth="256" loadHeight="144" loadDisplayMode="scaleToZoom"/>
       </MaskGroup>
       <Label id="unLabel" text="Up next"/>
       <Label id="unTitle" width="350" wrap="true" maxLines="3"/>
@@ -127,7 +128,7 @@
     <!-- The end of a film with nothing queued (tv-player frame 7): its art comes back behind Finished. -->
     <Group id="finished" visible="false">
       <Rectangle id="finBack" width="1920" height="1080"/>
-      <Poster id="finArt" width="1920" height="1080" opacity="0.55"/>
+      <Poster id="finArt" width="1920" height="1080" loadWidth="1280" loadHeight="720" loadDisplayMode="scaleToZoom" opacity="0.55"/>
       <Poster uri="pkg:/images/fade-down.png" width="1920" height="540" translation="[0,540]"/>
       <Label id="finLabel" text="Finished"/>
       <Label id="finTitle" width="760" wrap="true" maxLines="2"/>

@@ -171,27 +171,48 @@ sub drawWords()
     end if
 end sub
 
+sub clearRowNodes()
+    for i = m.rows.getChildCount() - 1 to 2 step -1
+        row = m.rows.getChild(i)
+        if row <> invalid and row.getChildCount() > 0
+            thumb = row.getChild(0)
+            if thumb <> invalid and thumb.subtype() = "Poster" and thumb.uri <> "" then thumb.uri = ""
+        end if
+        m.rows.removeChildIndex(i)
+    end for
+end sub
+
+sub onCleanup()
+    stopHold()
+    if m.undo <> invalid then m.undo.show = false
+    if m.cover <> invalid then m.cover.covers = []
+    clearRowNodes()
+    m.items = []
+end sub
+
 ' Each title: its cover, its name and what it is, the library it lives in, then time left, Watched
 ' or its length.
 sub drawRows()
     c = colours()
     f = frames()
     l = m.l
-    for i = m.rows.getChildCount() - 1 to 2 step -1
-        m.rows.removeChildIndex(i)
-    end for
+    clearRowNodes()
     names = {}
     if m.global.hasField("libraryNames") then names = m.global.libraryNames     ' the libraries' names (MainScene, with the card menu)
     y = l.rowsY
+    thumbW = int(l.thumb)
+    thumbH = int(l.thumb * 1.5)
     for each item in m.items
         row = m.rows.createChild("Group")
         row.translation = [0, y]
         thumb = row.createChild("Poster")
-        thumb.uri = imageUrl(pick(item.images, ["poster", "cover", "thumb"]), l.thumb, int(l.thumb * 1.5))
+        thumb.loadWidth = thumbW
+        thumb.loadHeight = thumbH
         thumb.loadDisplayMode = "scaleToZoom"
-        thumb.width = l.thumb
-        thumb.height = int(l.thumb * 1.5)
-        thumb.translation = [f.gutter + 32, (l.row - thumb.height) / 2]
+        thumb.width = thumbW
+        thumb.height = thumbH
+        thumb.translation = [f.gutter + 32, (l.row - thumbH) / 2]
+        thumb.uri = imageUrl(pick(item.images, ["poster", "cover", "thumb"]), thumbW, thumbH)
         title = row.createChild("Label")
         title.text = item.title
         title.width = l.libraryX - l.titleX - 40

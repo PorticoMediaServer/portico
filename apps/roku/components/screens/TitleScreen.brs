@@ -239,3 +239,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
     end if
     return false
 end function
+
+sub onCleanup()
+    if m.hero <> invalid then m.hero.cleanup = true
+    if m.sections <> invalid then m.sections.cleanup = true
+    m.full = invalid
+end sub

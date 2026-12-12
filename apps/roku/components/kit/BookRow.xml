@@ -18,7 +18,7 @@
     <Poster id="plate" uri="pkg:/images/round-14.9.png" visible="false"/>
     <Poster id="coverBack" uri="pkg:/images/round-10.9.png" width="128" height="128"/>
     <MaskGroup id="coverClip" maskUri="pkg:/images/mask-128x128.png" maskSize="[128,128]">
-      <Poster id="cover" width="128" height="128" loadDisplayMode="scaleToFill"/>
+      <Poster id="cover" width="128" height="128" loadWidth="128" loadHeight="128" loadDisplayMode="scaleToFill"/>
     </MaskGroup>
     <Rectangle id="track" height="6" visible="false"/>
     <Rectangle id="bar" height="6" visible="false"/>

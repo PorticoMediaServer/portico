@@ -16,16 +16,21 @@ sub draw()
     logo = m.top.findNode("logo")
     ' a logo sits inside the plate with a little room round it
     inset = int(size / 8)
+    logoSize = int(size - inset * 2)
     logo.translation = [inset, inset]
-    logo.width = size - inset * 2
-    logo.height = size - inset * 2
+    logo.width = logoSize
+    logo.height = logoSize
+    logo.loadWidth = logoSize
+    logo.loadHeight = logoSize
     hasLogo = (channel.logo <> invalid and channel.logo <> "")
     logo.visible = hasLogo
     initials.visible = not hasLogo
     if hasLogo
         plate.blendColor = c.raisedBright
-        logo.uri = imageUrl(channel.logo, size, size)
+        wantUri = imageUrl(channel.logo, logoSize, logoSize)
+        if logo.uri <> wantUri then logo.uri = wantUri
     else
+        if logo.uri <> "" then logo.uri = ""
         plate.blendColor = c.channelTints[coverTint(channel.name)]
         initials.text = initialsOfChannel(channel.name)
     end if

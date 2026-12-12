@@ -21,8 +21,10 @@ sub layout()
     coverY = (h - 128) / 2
     m.top.findNode("coverBack").translation = [20, coverY]
     m.top.findNode("coverClip").translation = [20, coverY]
-    m.top.findNode("cover").uri = ""
-    if model.art <> invalid then m.top.findNode("cover").uri = model.art
+    cover = m.top.findNode("cover")
+    wantArt = ""
+    if model.art <> invalid then wantArt = model.art
+    if cover.uri <> wantArt then cover.uri = wantArt
     track = m.top.findNode("track")
     bar = m.top.findNode("bar")
     track.visible = (model.progress <> invalid)
