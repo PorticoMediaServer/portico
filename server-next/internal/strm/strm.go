@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -36,13 +37,14 @@ var ReadTimeout = 30 * time.Second
 // These fixed errors are safe for an owner's problem line or a log. Never wrap a
 // transport/decoder error: it may include a URL, redirect, token or response text.
 var (
-	ErrPointer     = errors.New("not a single HTTP or HTTPS URL")
-	ErrRefused     = errors.New("refused redirect")
-	ErrUnavailable = errors.New("not reachable")
-	ErrRedirects   = errors.New("too many redirects")
-	ErrRange       = errors.New("not seekable")
-	ErrLimit       = errors.New("target read limit exceeded")
-	ErrMedia       = errors.New("not a media file")
+	ErrPointer        = errors.New("not a single HTTP or HTTPS URL")
+	ErrRefused        = errors.New("refused redirect")
+	ErrRedirectInward = fmt.Errorf("%w: internet source redirected to a private network", ErrRefused)
+	ErrUnavailable    = errors.New("not reachable")
+	ErrRedirects      = errors.New("too many redirects")
+	ErrRange          = errors.New("not seekable")
+	ErrLimit          = errors.New("target read limit exceeded")
+	ErrMedia          = errors.New("not a media file")
 )
 
 func Parse(raw []byte) (string, error) {
@@ -70,6 +72,9 @@ type Client struct {
 	http          *http.Client
 	guard         dialguard.Guard
 	allowLoopback atomic.Bool
+	// isPublic classifies a resolved peer address as public Internet vs private/local;
+	// nil uses dialguard.IsPublic. Tests may override it to exercise public->LAN pivots locally.
+	isPublic func(netip.AddrPort) bool
 }
 
 // ListensOn records the TCP port Portico itself serves on so .strm reads cannot call
@@ -85,14 +90,32 @@ func (c *Client) ListensOn(port int) {
 // still blocking link-local, unspecified, multicast, and self-port addresses.
 func (c *Client) AllowLoopbackForTest() { c.allowLoopback.Store(true) }
 
+func (c *Client) addrIsPublic(ap netip.AddrPort) bool {
+	if c.isPublic != nil {
+		return c.isPublic(ap)
+	}
+	return dialguard.IsPublic(ap.Addr())
+}
+
 func (c *Client) control(network, address string, raw syscall.RawConn) error {
-	if c.allowLoopback.Load() {
-		if ap, err := netip.ParseAddrPort(address); err == nil && ap.Addr().Unmap().IsLoopback() {
-			if port := c.guard.OwnPort(); port != 0 && int(ap.Port()) == port {
-				return &dialguard.RefusedError{What: "Portico's own address"}
-			}
-			return nil
+	return c.controlContext(context.Background(), network, address, raw)
+}
+
+func (c *Client) controlContext(ctx context.Context, network, address string, raw syscall.RawConn) error {
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return err
+	}
+	if chain := dialguard.ChainFrom(ctx); chain != nil && chain.IsPublic() {
+		if !c.addrIsPublic(ap) {
+			return dialguard.ErrRedirectInward
 		}
+	}
+	if c.allowLoopback.Load() && ap.Addr().Unmap().IsLoopback() {
+		if port := c.guard.OwnPort(); port != 0 && int(ap.Port()) == port {
+			return &dialguard.RefusedError{What: "Portico's own address"}
+		}
+		return nil
 	}
 	return c.guard.Control(network, address, raw)
 }
@@ -100,8 +123,26 @@ func (c *Client) control(network, address string, raw syscall.RawConn) error {
 func New() *Client {
 	c := &Client{}
 	// A bounded chunk has its own deadline; connections are not kept between chunks.
-	dialer := &net.Dialer{Timeout: 10 * time.Second, Control: c.control}
-	tr := &http.Transport{Proxy: nil, DialContext: dialer.DialContext, DisableKeepAlives: true,
+	dialContext := func(ctx context.Context, network, address string) (net.Conn, error) {
+		dialer := &net.Dialer{
+			Timeout: 10 * time.Second,
+			Control: func(netw, addr string, raw syscall.RawConn) error {
+				return c.controlContext(ctx, netw, addr, raw)
+			},
+		}
+		conn, err := dialer.DialContext(ctx, network, address)
+		if err == nil {
+			if chain := dialguard.ChainFrom(ctx); chain != nil {
+				if ta, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
+					if ip, ok := netip.AddrFromSlice(ta.IP); ok && c.addrIsPublic(netip.AddrPortFrom(ip, uint16(ta.Port))) {
+						chain.MarkPublic()
+					}
+				}
+			}
+		}
+		return conn, err
+	}
+	tr := &http.Transport{Proxy: nil, DialContext: dialContext, DisableKeepAlives: true,
 		TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 15 * time.Second,
 		MaxResponseHeaderBytes: 64 << 10, DisableCompression: true}
 	c.http = &http.Client{Transport: tr, CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -112,6 +153,20 @@ func New() *Client {
 		// if it has them, would travel in the clear.
 		if !allowedURL(req.URL) || via[len(via)-1].URL.Scheme == "https" && req.URL.Scheme != "https" {
 			return ErrRefused
+		}
+		if chain := dialguard.ChainFrom(req.Context()); chain != nil && chain.IsPublic() {
+			if ip, err := netip.ParseAddr(req.URL.Hostname()); err == nil {
+				port := uint16(80)
+				if req.URL.Scheme == "https" {
+					port = 443
+				}
+				if p, err := strconv.Atoi(req.URL.Port()); err == nil && p > 0 && p <= 65535 {
+					port = uint16(p)
+				}
+				if !c.addrIsPublic(netip.AddrPortFrom(ip, port)) {
+					return ErrRedirectInward
+				}
+			}
 		}
 		req.Header.Del("Referer")
 		return nil
@@ -127,6 +182,7 @@ type File struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	address string
+	chain   *dialguard.Chain
 	size    int64
 	etag    string
 	mu      sync.Mutex
@@ -147,12 +203,12 @@ func (c *Client) Open(ctx context.Context, address string) (Target, error) {
 		return nil, ErrPointer
 	}
 	held, cancel := context.WithCancel(ctx)
-	f := &File{client: c, ctx: held, cancel: cancel, address: address, budget: -1}
+	f := &File{client: c, ctx: held, cancel: cancel, address: address, chain: dialguard.NewChain(), budget: -1}
 	resp, done, err := f.request(0, 0, false)
 	if errors.Is(err, ErrRange) {
 		// A playlist is often written as it is asked for, with no byte ranges.
 		cancel()
-		return c.openPlaylist(ctx, address)
+		return c.openPlaylist(ctx, address, f.chain)
 	}
 	if err != nil {
 		cancel()
@@ -177,7 +233,7 @@ func (c *Client) Open(ctx context.Context, address string) (Target, error) {
 	prefix = bytes.TrimSpace(bytes.TrimPrefix(prefix, []byte("\xef\xbb\xbf")))
 	if bytes.HasPrefix(prefix, []byte("#EXTM3U")) {
 		cancel()
-		return c.openPlaylist(ctx, address)
+		return c.openPlaylist(ctx, address, f.chain)
 	}
 	if bytes.HasPrefix(prefix, []byte("<MPD")) || bytes.HasPrefix(prefix, []byte("<?xml")) && bytes.Contains(prefix, []byte("<MPD")) {
 		cancel()
@@ -198,7 +254,8 @@ func (f *File) request(start, end int64, streaming bool) (*http.Response, contex
 	} else {
 		ctx, cancel = context.WithTimeout(f.ctx, ReadTimeout)
 	}
-	req, err := http.NewRequestWithContext(ctx, "GET", f.address, nil)
+	reqCtx := dialguard.WithChain(ctx, f.chain, f.client.addrIsPublic)
+	req, err := http.NewRequestWithContext(reqCtx, "GET", f.address, nil)
 	if err != nil {
 		cancel()
 		return nil, nil, ErrPointer
@@ -237,8 +294,14 @@ func (f *File) request(start, end int64, streaming bool) (*http.Response, contex
 
 // do sends a request and answers a failure with one of the fixed errors.
 func (c *Client) do(req *http.Request) (*http.Response, error) {
+	if dialguard.ChainFrom(req.Context()) == nil {
+		req = req.WithContext(dialguard.WithChain(req.Context(), dialguard.NewChain(), c.addrIsPublic))
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
+		if errors.Is(err, dialguard.ErrRedirectInward) || errors.Is(err, ErrRedirectInward) {
+			return nil, ErrRedirectInward
+		}
 		if errors.Is(err, dialguard.ErrForbidden) {
 			return nil, ErrRefused
 		}

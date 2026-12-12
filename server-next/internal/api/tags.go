@@ -34,7 +34,10 @@ func (s *Server) tagRoutes() {
 				}
 			}
 		}
-		page, err := s.db.VisibleTagsMatching(r.Context(), viewer(r), c.Role == "owner" || c.Role == "admin", query.Get("kind"), query.Get("cursor"), limit, only)
+		// Only the owner receives every tag unconditionally; admins and members are filtered
+		// by their viewer access (library scope, rating limit, and blocked labels). Unrestricted
+		// admins still see every tag in use because loadAccess permits every library and rating.
+		page, err := s.db.VisibleTagsMatching(r.Context(), viewer(r), c.Role == "owner", query.Get("kind"), query.Get("cursor"), limit, only)
 		if err != nil {
 			return TagPage{}, refuse(err)
 		}

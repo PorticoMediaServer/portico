@@ -115,6 +115,9 @@ func (s *Server) getProgramme(r *http.Request, _ None) (LiveProgrammeDetail, err
 			if a.ProgrammeKey == p.ProgrammeKey && a.StartsAt.Equal(p.StartsAt) || p.SeriesKey != "" && a.EpisodeTitle != p.EpisodeTitle {
 				continue
 			}
+			if !rated(lv, a.RatingAge) {
+				continue
+			}
 			channels, err := s.db.ChannelsForListings(ctx, a.SourceID, a.GuideKey)
 			if err != nil {
 				return LiveProgrammeDetail{}, err

@@ -479,20 +479,48 @@ func (s *Server) deleteQueue(r *http.Request, _ None) (None, error) {
 }
 
 func (s *Server) prepareNext(r *http.Request, req QueuePrepare) (PreparedNext, error) {
-	p, err := s.queues.PrepareNext(r.Context(), s.playbackCaller(r), r.PathValue("id"), req.SessionID)
+	caller := CallerFrom(r.Context())
+	if err := s.playbackAccountOpen(r, caller.UserID); err != nil {
+		return PreparedNext{}, err
+	}
+	c := s.playbackCaller(r)
+	p, err := s.queues.PrepareNext(r.Context(), c, r.PathValue("id"), req.SessionID)
 	if err != nil {
 		return PreparedNext{}, queueError(err)
 	}
+	var itemID int64
+	if item, ierr := s.db.Item(r.Context(), c.Viewer, p.Stream.ItemID); ierr == nil {
+		itemID = item.ID
+	}
+	atHome := c.AtHome
+	if active, err := s.playback.Get(req.SessionID, c.Viewer, c.SignInID); err == nil {
+		atHome = active.Network == playback.NetworkLocal
+	}
+	s.registerPreparedGrant(preparedGrant{
+		Grant:     p.Stream.Stream.Grant,
+		SessionID: p.Stream.SessionID,
+		UserID:    caller.UserID,
+		ProfileID: caller.ProfileID,
+		SignInID:  caller.SessionID,
+		Stamp:     caller.Stamp,
+		ItemID:    itemID,
+		AtHome:    atHome,
+		ExpiresAt: p.ExpiresAt,
+	})
 	preview := s.sessionOut(playback.Session{Plan: p.Stream.Plan, Stream: p.Stream.Stream, Generation: 1})
 	return PreparedNext{Token: p.Token, ExpiresAt: p.ExpiresAt.UTC(), EntryID: playqueue.EntryID(p.EntryID), ItemID: p.Stream.ItemID,
 		Presentation: preview.Presentation}, nil
 }
 
 func (s *Server) commitNext(r *http.Request, req QueueCommit) (QueueCommitted, error) {
+	if err := s.playbackAccountOpen(r, CallerFrom(r.Context()).UserID); err != nil {
+		return QueueCommitted{}, err
+	}
 	q, session, err := s.queues.CommitNext(r.Context(), s.playbackCaller(r), r.PathValue("id"), req.Token)
 	if err != nil {
 		return QueueCommitted{}, queueError(err)
 	}
+	s.clearPreparedSession(session.ID)
 	return QueueCommitted{Queue: s.queueOut(r, q), Session: s.sessionOut(session)}, nil
 }
 

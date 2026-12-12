@@ -43,10 +43,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
+	"testing"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
+	"github.com/PorticoMediaServer/portico/server-next/internal/dialguard"
 	"github.com/PorticoMediaServer/portico/server-next/internal/diskspace"
+	"github.com/PorticoMediaServer/portico/server-next/internal/metadata/fetch"
 	"github.com/PorticoMediaServer/portico/server-next/internal/settings"
 )
 
@@ -98,8 +102,8 @@ var Document = settings.Define("title_data", Setting{Download: true}, func(s *Se
 	if s.Address == "" {
 		return nil
 	}
-	if u, err := url.Parse(s.Address); err != nil || !usable(u) {
-		return &settings.Invalid{Field: "address", Message: "Give the address as https://, or http:// on this machine."}
+	if u, err := url.Parse(s.Address); err != nil || !usable(u, false) {
+		return &settings.Invalid{Field: "address", Message: "Give the address as https://."}
 	}
 	return nil
 })
@@ -592,43 +596,81 @@ func fileAddress(listAddress, ref string) (string, error) {
 	return target.String(), nil
 }
 
-// HTTPS fetches over HTTPS only, or over plain HTTP from this machine's own loopback address,
-// where a test publication is served. A redirect may move within the same host and nowhere else.
-type HTTPS struct{}
-
-var httpsClient = &http.Client{
-	Timeout: 30 * time.Minute,
-	CheckRedirect: func(r *http.Request, via []*http.Request) error {
-		if len(via) >= 5 || r.URL.Scheme != via[0].URL.Scheme || r.URL.Host != via[0].URL.Host {
-			return refused("a redirect left the list's host")
-		}
-		return nil
-	},
+// HTTPS fetches over HTTPS only through fetch.InternetTransport (disabling environment
+// proxies and refusing non-public/metadata/loopback destinations at dial time). A redirect
+// may move within the same host and nowhere else. AllowLoopbackForTest is honored only under
+// go test so local httptest fixtures can serve plain HTTP on loopback without permitting
+// plaintext loopback in production.
+type HTTPS struct {
+	AllowLoopbackForTest bool
 }
 
-// usable is an https address, or an http one on a loopback IP address.
-func usable(u *url.URL) bool {
-	if u.Host == "" || u.User != nil {
+func checkTitleDataRedirect(r *http.Request, via []*http.Request) error {
+	if len(via) >= 5 || r.URL.Scheme != via[0].URL.Scheme || r.URL.Host != via[0].URL.Host {
+		return refused("a redirect left the list's host")
+	}
+	return nil
+}
+
+var (
+	httpsClient = &http.Client{
+		Timeout:       30 * time.Minute,
+		Transport:     fetch.InternetTransport(func(string) bool { return true }),
+		CheckRedirect: checkTitleDataRedirect,
+	}
+	httpsTestOnce   sync.Once
+	httpsTestClient *http.Client
+)
+
+func titleDataTestClient() *http.Client {
+	httpsTestOnce.Do(func() {
+		httpsTestClient = &http.Client{
+			Timeout: 30 * time.Minute,
+			Transport: fetch.InternetTransport(func(host string) bool {
+				ip, err := netip.ParseAddr(host)
+				return err != nil || !ip.Unmap().IsLoopback()
+			}),
+			CheckRedirect: checkTitleDataRedirect,
+		}
+	})
+	return httpsTestClient
+}
+
+// usable reports whether u is an https address with no userinfo or IPv6 zone. Plaintext http
+// on a loopback IP is accepted only when allowLoopbackHTTP is explicitly enabled for tests.
+func usable(u *url.URL, allowLoopbackHTTP bool) bool {
+	if u == nil || u.Host == "" || u.User != nil || u.Fragment != "" || strings.Contains(u.Hostname(), "%") {
 		return false
 	}
 	if u.Scheme == "https" {
 		return true
 	}
+	if !allowLoopbackHTTP || u.Scheme != "http" {
+		return false
+	}
 	ip, err := netip.ParseAddr(u.Hostname())
-	return u.Scheme == "http" && err == nil && ip.IsLoopback()
+	return err == nil && ip.Unmap().IsLoopback()
 }
 
-func (HTTPS) Open(ctx context.Context, address string) (io.ReadCloser, error) {
+func (h HTTPS) Open(ctx context.Context, address string) (io.ReadCloser, error) {
+	allowLoopback := h.AllowLoopbackForTest && testing.Testing()
 	u, err := url.Parse(address)
-	if err != nil || !usable(u) {
+	if err != nil || !usable(u, allowLoopback) {
 		return nil, refused("the Enhanced Recommendations address must be https")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
 	}
-	res, err := httpsClient.Do(req)
+	client := httpsClient
+	if allowLoopback {
+		client = titleDataTestClient()
+	}
+	res, err := client.Do(req)
 	if err != nil {
+		if errors.Is(err, dialguard.ErrForbidden) {
+			return nil, refused("the Enhanced Recommendations address is not on the Internet")
+		}
 		return nil, err
 	}
 	if res.StatusCode != http.StatusOK {

@@ -852,6 +852,7 @@ func (s *Server) applyRemoteAccess(r *http.Request, req RemoteAccessSave, match 
 		}
 	}
 	s.access.set(v, true)
+	s.recheckPlaybackAccess(ctx, 0, 0)
 	s.feeds.notify()
 	if s.viewings != nil {
 		s.viewings.Recheck(ctx)

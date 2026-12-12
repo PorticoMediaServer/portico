@@ -51,11 +51,21 @@ func (s *Server) playbackRoutes() {
 		if grant == "subtitles" {
 			playbackGrant, _, _ = strings.Cut(r.PathValue("file"), "/")
 			if !s.playback.SubtitleMediaVisible(r.Context(), playbackGrant) {
-				s.writeError(w, r, ErrNotFound())
-				return
+				if _, ok := s.lookupMediaGrant(playbackGrant); !ok {
+					s.writeError(w, r, ErrNotFound())
+					return
+				}
 			}
 		}
-		if userID := s.playback.GrantUser(playbackGrant); userID != 0 {
+		counted := &countingWriter{ResponseWriter: w}
+		var outWriter http.ResponseWriter = counted
+		if info, ok := s.lookupMediaGrant(playbackGrant); ok {
+			if err := s.authorizeMediaGrant(r, info); err != nil {
+				s.writeError(w, r, err)
+				return
+			}
+			outWriter = s.newPolicyGuardedWriter(counted, r, info)
+		} else if userID := s.playback.GrantUser(playbackGrant); userID != 0 {
 			if err := s.playbackAccountOpen(r, userID); err != nil {
 				s.writeError(w, r, err)
 				return
@@ -65,8 +75,7 @@ func (s *Server) playbackRoutes() {
 				return
 			}
 		}
-		counted := &countingWriter{ResponseWriter: w}
-		s.media(counted, r, grant, r.PathValue("file"))
+		s.media(outWriter, r, grant, r.PathValue("file"))
 		// What was sent counts towards the day's data sent, at home or away.
 		if split, away, ok := s.playback.StreamFacts(grant); ok && s.totals != nil {
 			metric := console.MetricBytesHome
@@ -593,7 +602,7 @@ func (s *Server) streamsSeenBy(ctx context.Context, viewer db.Viewer, everyone b
 		for n, v := range all {
 			ids[n] = v.Item.ID
 		}
-		titles, err := s.db.AccountTitles(ctx, viewer.UserID, ids)
+		titles, err := s.adminVisibleAccountTitles(ctx, viewer, ids)
 		out := make([]SeenStream, len(all))
 		for n, v := range all {
 			title, ok := titles[v.Item.ID]

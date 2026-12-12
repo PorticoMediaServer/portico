@@ -90,6 +90,7 @@ func thisMachine(host string) bool {
 // target enforcement.
 func pictureTransport() *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil
 	var dialer net.Dialer
 	t.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)

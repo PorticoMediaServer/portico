@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -59,40 +60,246 @@ func (s *Server) liveHLSEngine() LiveHLS {
 	return nil
 }
 
+func (s *Server) setLiveFloor(viewingID string, started time.Time) {
+	s.liveFloorsMu.Lock()
+	if s.liveFloors == nil {
+		s.liveFloors = map[string]time.Time{}
+	}
+	s.liveFloors[viewingID] = started
+	s.liveFloorsMu.Unlock()
+}
+
+func (s *Server) liveFloor(viewingID string) (time.Time, bool) {
+	s.liveFloorsMu.Lock()
+	started, ok := s.liveFloors[viewingID]
+	s.liveFloorsMu.Unlock()
+	return started, ok
+}
+
+func (s *Server) clearLiveFloor(viewingID string) {
+	s.liveFloorsMu.Lock()
+	delete(s.liveFloors, viewingID)
+	s.liveFloorsMu.Unlock()
+}
+
+// clampRokuChannelWindow prevents mediaengine.StartLive from enabling Roku's full-buffer
+// ChannelWindow when the shared channel buffer retains historical bytes from a programme
+// that the current viewer is not allowed to see, while preserving all codec capabilities.
+func clampRokuChannelWindow(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 {
+		return raw
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return raw
+	}
+	client, ok := doc["client"].(map[string]any)
+	if !ok {
+		return raw
+	}
+	family, _ := client["family"].(string)
+	if !strings.EqualFold(strings.TrimSpace(family), "roku") {
+		return raw
+	}
+	client["family"] = "roku-clamped"
+	updated, err := json.Marshal(doc)
+	if err != nil {
+		return raw
+	}
+	return updated
+}
+
+// isRokuCapabilities reports whether raw names a Roku client family (which uses ChannelWindow).
+func isRokuCapabilities(raw json.RawMessage) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var doc struct {
+		Client struct {
+			Family string `json:"family"`
+		} `json:"client"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(doc.Client.Family), "roku")
+}
+
 // liveStreamAllowed re-verifies session revocation, API key revocation, home-only /
-// viewing-hours rules, owner-only away policy, and active user/profile Live TV access
-// before serving any live stream bytes or HLS files.
-func (s *Server) liveStreamAllowed(r *http.Request, v live.Viewing) error {
+// viewing-hours rules, owner-only away policy, active user/profile Live TV access, and
+// current programme rating permissions before serving any live stream bytes or HLS files.
+func (s *Server) liveStreamAllowed(r *http.Request, v live.Viewing) (liveRewindBounds, time.Time, time.Time, error) {
 	if err := s.refuseNonOwnerAway(r, v.UserID); err != nil {
-		return err
+		return liveRewindBounds{}, time.Time{}, time.Time{}, err
 	}
 	if v.SignInID != 0 && s.db.TokenRefused(v.SignInID, v.Stamp) {
 		s.viewings.Stop(v.ID, v.UserID)
-		return ErrUnauthorized()
+		return liveRewindBounds{}, time.Time{}, time.Time{}, ErrUnauthorized()
 	}
 	if v.KeyID != 0 {
 		ok, err := s.db.KeyActive(r.Context(), v.KeyID, s.now())
 		if err != nil {
-			return err
+			return liveRewindBounds{}, time.Time{}, time.Time{}, err
 		}
 		if !ok {
 			s.viewings.Stop(v.ID, v.UserID)
-			return ErrUnauthorized()
+			return liveRewindBounds{}, time.Time{}, time.Time{}, ErrUnauthorized()
 		}
 	}
 	if err := s.db.AccountOpen(r.Context(), v.UserID, s.fromHome(r), s.now()); err != nil {
 		s.viewings.Stop(v.ID, v.UserID)
-		return err
+		return liveRewindBounds{}, time.Time{}, time.Time{}, err
 	}
-	lv, err := s.db.ViewerLive(r.Context(), db.Viewer{UserID: v.UserID, ProfileID: v.ProfileID})
+	view := db.Viewer{UserID: v.UserID, ProfileID: v.ProfileID}
+	lv, err := s.db.ViewerLive(r.Context(), view)
 	if err != nil {
-		return err
+		return liveRewindBounds{}, time.Time{}, time.Time{}, err
 	}
 	if !lv.LiveTV {
 		s.viewings.Stop(v.ID, v.UserID)
-		return ErrUnauthorized()
+		return liveRewindBounds{}, time.Time{}, time.Time{}, ErrUnauthorized()
 	}
-	return nil
+	ch, err := s.db.LiveChannelByID(r.Context(), view, v.ChannelID)
+	if errors.Is(err, db.ErrNotFound) {
+		s.viewings.Stop(v.ID, v.UserID)
+		return liveRewindBounds{}, time.Time{}, time.Time{}, ErrNotFound()
+	}
+	if err != nil {
+		return liveRewindBounds{}, time.Time{}, time.Time{}, err
+	}
+	var oldest, now time.Time
+	if v.Input != nil {
+		oldest, now = v.Input.Window()
+	} else {
+		now = s.now()
+		oldest = now
+	}
+	bounds, err := s.liveRewindBounds(r.Context(), view, lv, ch, oldest, now)
+	if err != nil {
+		return liveRewindBounds{}, time.Time{}, time.Time{}, err
+	}
+	if !bounds.Allowed {
+		s.viewings.Stop(v.ID, v.UserID)
+		return liveRewindBounds{}, time.Time{}, time.Time{}, ErrNotFound()
+	}
+	if v.Play != nil {
+		if started, ok := s.liveFloor(v.ID); ok && bounds.Floor.After(started) {
+			s.viewings.Stop(v.ID, v.UserID)
+			return liveRewindBounds{}, time.Time{}, time.Time{}, ErrNotFound()
+		}
+	}
+	return bounds, oldest, now, nil
+}
+
+// resolveLiveSafeStart finds the earliest readable segment start timestamp >= floor so a
+// segment straddling the end of a disallowed programme never leaks pre-floor bytes.
+func (s *Server) resolveLiveSafeStart(ctx context.Context, in *live.Input, at, floor, now time.Time) (time.Time, bool) {
+	probe := func(target time.Time) (time.Time, bool) {
+		pctx, pcancel := context.WithCancel(ctx)
+		defer pcancel()
+		var got time.Time
+		var seen bool
+		_ = live.ViewingInput{Input: in}.ReadFrom(pctx, target, io.Discard, func(segStart time.Time) {
+			got, seen = segStart, true
+			pcancel()
+		})
+		return got, seen
+	}
+	target := at
+	if target.IsZero() {
+		target = now
+	}
+	if target.Before(floor) {
+		target = floor
+	}
+	got, seen := probe(target)
+	if !seen {
+		return time.Time{}, false
+	}
+	if !got.Before(floor) {
+		return target, true
+	}
+	// The segment holding target started before floor. Check whether live already has a
+	// segment starting at or after floor; if so, locate the earliest one via binary search.
+	liveStart, ok := probe(time.Time{})
+	if !ok || liveStart.Before(floor) {
+		return time.Time{}, false
+	}
+	lo, hi := target, liveStart
+	for range 12 {
+		if hi.Sub(lo) <= 100*time.Millisecond {
+			break
+		}
+		mid := lo.Add(hi.Sub(lo) / 2)
+		if seg, ok := probe(mid); ok && !seg.Before(floor) {
+			hi = mid
+		} else {
+			lo = mid
+		}
+	}
+	return hi, true
+}
+
+// liveBoundaryWriter re-checks programme rating transitions on an open MPEG-TS stream so
+// crossing into a rating-disallowed programme stops delivery immediately without waiting
+// for the background recheck ticker.
+type liveBoundaryWriter struct {
+	http.ResponseWriter
+	s      *Server
+	r      *http.Request
+	v      live.Viewing
+	next   time.Time
+	cancel context.CancelFunc
+	closed bool
+}
+
+func (w *liveBoundaryWriter) Write(p []byte) (int, error) {
+	if w.closed {
+		return 0, context.Canceled
+	}
+	if !w.next.IsZero() && !w.s.now().Before(w.next) {
+		bounds, _, _, err := w.s.liveStreamAllowed(w.r, w.v)
+		if err != nil {
+			w.closed = true
+			w.cancel()
+			return 0, context.Canceled
+		}
+		w.next = bounds.NextDisallowed
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *liveBoundaryWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// noStoreWriter overrides Cache-Control to private, no-store on restricted live HLS segments.
+type noStoreWriter struct {
+	http.ResponseWriter
+	wroteHeader bool
+}
+
+func (w *noStoreWriter) WriteHeader(code int) {
+	if !w.wroteHeader {
+		w.wroteHeader = true
+		w.ResponseWriter.Header().Set("Cache-Control", "private, no-store")
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *noStoreWriter) Write(p []byte) (int, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *noStoreWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
 }
 
 // liveStreamRoute serves a live session's stream: the source's own MPEG-TS, from the moment
@@ -109,11 +316,42 @@ func (s *Server) liveStreamRoute() {
 			s.writeError(w, r, ErrNotFound())
 			return
 		}
-		if err := s.liveStreamAllowed(r, v); err != nil {
+		bounds, oldest, now, err := s.liveStreamAllowed(r, v)
+		if err != nil {
 			s.writeError(w, r, err)
 			return
 		}
-		hls.ServeLive(w, r, v.ID, r.PathValue("file"))
+		req := r
+		if text := r.URL.Query().Get("at"); text != "" {
+			at, err := time.Parse(time.RFC3339Nano, text)
+			if err != nil {
+				s.writeError(w, r, ErrField("at", "Use a time such as 2026-11-10T20:00:00Z."))
+				return
+			}
+			clamped := at
+			if clamped.After(now) {
+				clamped = now
+			}
+			if clamped.Before(bounds.Floor) {
+				clamped = bounds.Floor
+			}
+			if bounds.Floor.After(oldest) && v.Input != nil {
+				if safeAt, ok := s.resolveLiveSafeStart(r.Context(), v.Input, clamped, bounds.Floor, now); ok && safeAt.After(clamped) {
+					clamped = safeAt
+				}
+			}
+			if !clamped.Equal(at) {
+				req = r.Clone(r.Context())
+				q := req.URL.Query()
+				q.Set("at", clamped.UTC().Format(time.RFC3339Nano))
+				req.URL.RawQuery = q.Encode()
+			}
+		}
+		outW := w
+		if bounds.Restricted {
+			outW = &noStoreWriter{ResponseWriter: w}
+		}
+		hls.ServeLive(outW, req, v.ID, r.PathValue("file"))
 	})
 	route := &Route{Pattern: "GET /v1/live/streams/{grant}", Access: Public, Scope: ScopeOpen, ResponseContentType: "application/octet-stream"}
 	s.routes = append(s.routes, route)
@@ -123,7 +361,8 @@ func (s *Server) liveStreamRoute() {
 			s.writeError(w, r, ErrNotFound())
 			return
 		}
-		if err := s.liveStreamAllowed(r, v); err != nil {
+		bounds, oldest, now, err := s.liveStreamAllowed(r, v)
+		if err != nil {
 			s.writeError(w, r, err)
 			return
 		}
@@ -135,19 +374,79 @@ func (s *Server) liveStreamRoute() {
 				s.writeError(w, r, ErrField("at", "Use a time such as 2026-11-10T20:00:00Z."))
 				return
 			}
+			if at.After(now) {
+				at = now
+			}
+			if at.Before(bounds.Floor) {
+				at = bounds.Floor
+			}
+		}
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		if bounds.Floor.After(oldest) {
+			safeAt, ok := s.resolveLiveSafeStart(ctx, in, at, bounds.Floor, now)
+			if !ok {
+				// No segment starting at or after the rating floor exists yet; wait briefly or stop.
+				w.Header().Set("Content-Type", "video/mp2t")
+				w.Header().Set("Cache-Control", "no-store")
+				return
+			}
+			at = safeAt
 		}
 		w.Header().Set("Content-Type", "video/mp2t")
 		w.Header().Set("Cache-Control", "no-store")
-		ctx, cancel := context.WithCancel(r.Context())
-		defer cancel()
+		watchDone := make(chan struct{})
+		defer func() {
+			cancel()
+			<-watchDone
+		}()
 		go func() {
-			select {
-			case <-v.Done():
-				cancel()
-			case <-ctx.Done():
+			defer close(watchDone)
+			nextDisallowed := bounds.NextDisallowed
+			for {
+				var boundary <-chan time.Time
+				var timer *time.Timer
+				if !nextDisallowed.IsZero() {
+					wait := nextDisallowed.Sub(s.now())
+					if wait <= 0 {
+						if updated, _, _, err := s.liveStreamAllowed(r, v); err != nil {
+							cancel()
+							return
+						} else {
+							nextDisallowed = updated.NextDisallowed
+							if !nextDisallowed.IsZero() && nextDisallowed.Sub(s.now()) <= 0 {
+								nextDisallowed = time.Time{}
+							}
+							continue
+						}
+					}
+					timer = time.NewTimer(wait)
+					boundary = timer.C
+				}
+				select {
+				case <-v.Done():
+					if timer != nil {
+						timer.Stop()
+					}
+					cancel()
+					return
+				case <-boundary:
+					if updated, _, _, err := s.liveStreamAllowed(r, v); err != nil {
+						cancel()
+						return
+					} else {
+						nextDisallowed = updated.NextDisallowed
+					}
+				case <-ctx.Done():
+					if timer != nil {
+						timer.Stop()
+					}
+					return
+				}
 			}
 		}()
-		live.ViewingInput{Input: in}.ReadFrom(ctx, at, w, nil)
+		gw := &liveBoundaryWriter{ResponseWriter: w, s: s, r: r, v: v, next: bounds.NextDisallowed, cancel: cancel}
+		live.ViewingInput{Input: in}.ReadFrom(ctx, at, gw, nil)
 	})
 }
 
@@ -247,6 +546,23 @@ func (s *Server) watchSourceChannel(r *http.Request, ch db.LiveChannel, asked st
 	caller := CallerFrom(ctx)
 	v := s.viewings.StartWithAuth(c.Viewer.UserID, c.Viewer.ProfileID, c.SignInID, caller.Stamp, caller.KeyID, ch.PublicID, in, use, held)
 	if hls := s.liveHLSEngine(); hls != nil {
+		// Re-evaluate the contiguous rating-allowed rewind window before starting HLS so Roku
+		// ChannelWindow never exposes historical bytes from a disallowed programme.
+		lv, err := s.db.ViewerLive(ctx, c.Viewer)
+		if err != nil {
+			s.viewings.Stop(v.ID, c.Viewer.UserID)
+			return PlaybackSession{}, err
+		}
+		oldest, now := in.Window()
+		bounds, err := s.liveRewindBounds(ctx, c.Viewer, lv, ch, oldest, now)
+		if err != nil {
+			s.viewings.Stop(v.ID, c.Viewer.UserID)
+			return PlaybackSession{}, err
+		}
+		if !bounds.Allowed {
+			s.viewings.Stop(v.ID, c.Viewer.UserID)
+			return PlaybackSession{}, ErrNotFound()
+		}
 		// The same planner as a title's decides how this device plays the channel.
 		conversion := live.Conversion{SessionID: v.ID, Input: in, Network: liveNetwork(asked, c.AtHome)}
 		if device.PublicID != "" {
@@ -256,6 +572,12 @@ func (s *Server) watchSourceChannel(r *http.Request, ch db.LiveChannel, asked st
 				s.viewings.Stop(v.ID, c.Viewer.UserID)
 				return PlaybackSession{}, err
 			}
+		}
+		startedFloor := now
+		if bounds.Floor.After(oldest) {
+			conversion.Capabilities = clampRokuChannelWindow(conversion.Capabilities)
+		} else if isRokuCapabilities(conversion.Capabilities) {
+			startedFloor = oldest
 		}
 		prefs, err := s.db.Preferences(ctx, c.Viewer.ProfileID, device.ID)
 		if err == nil {
@@ -270,12 +592,14 @@ func (s *Server) watchSourceChannel(r *http.Request, ch db.LiveChannel, asked st
 			s.viewings.Stop(v.ID, c.Viewer.UserID)
 			return PlaybackSession{}, playbackError(err)
 		}
+		s.setLiveFloor(v.ID, startedFloor)
 		updated, ok := s.viewings.SetPlay(v.ID, play)
 		if !ok {
 			// The viewing ended while its channel was being measured (the device started
 			// again, or the session was stopped): its Ended came before there was anything to
 			// stop, so what was just made is stopped here, or it would hold its place against
 			// the owner's limit on conversions until a restart.
+			s.clearLiveFloor(v.ID)
 			if play != nil {
 				hls.StopLive(v.ID)
 			}
@@ -283,17 +607,25 @@ func (s *Server) watchSourceChannel(r *http.Request, ch db.LiveChannel, asked st
 		}
 		v = updated
 	}
-	out := s.liveSessionOut(v)
+	out := s.liveSessionOut(ctx, v)
 	out.status = http.StatusCreated
 	return out, nil
 }
 
-func (s *Server) liveSessionOut(v live.Viewing) PlaybackSession {
+func (s *Server) liveSessionOut(ctx context.Context, v live.Viewing) PlaybackSession {
 	state := playback.StatePlaying
 	if v.Paused {
 		state = playback.StatePaused
 	}
 	oldest, now := v.Input.Window()
+	view := db.Viewer{UserID: v.UserID, ProfileID: v.ProfileID}
+	if lv, err := s.db.ViewerLive(ctx, view); err == nil {
+		if ch, err := s.db.LiveChannelByID(ctx, view, v.ChannelID); err == nil {
+			if bounds, err := s.liveRewindBounds(ctx, view, lv, ch, oldest, now); err == nil && bounds.Floor.After(oldest) {
+				oldest = bounds.Floor
+			}
+		}
+	}
 	out := PlaybackSession{ID: v.ID, Kind: "live", State: state, Channel: &playback.LibraryChannelLink{ID: v.ChannelID},
 		Lease:        PlaybackLease{ExpiresAt: v.Lease.UTC(), ReportEveryMs: live.ReportEvery.Milliseconds()},
 		Presentation: Presentation{Mode: "live", URL: "/v1/live/streams/" + v.Grant, Engine: "copy", Route: "original"},
@@ -347,6 +679,13 @@ func (s *Server) liveSession(r *http.Request, paused *bool) (PlaybackSession, er
 			return PlaybackSession{}, err
 		}
 		if !mayWatch(lv, ch) {
+			s.viewings.Stop(v.ID, userID)
+			return PlaybackSession{}, ErrNotFound()
+		}
+		if allowed, err := s.sourceProgrammeAllowed(r.Context(), viewer(r), lv, ch); err != nil {
+			return PlaybackSession{}, err
+		} else if !allowed {
+			s.viewings.Stop(v.ID, userID)
 			return PlaybackSession{}, ErrNotFound()
 		}
 	}
@@ -361,5 +700,5 @@ func (s *Server) liveSession(r *http.Request, paused *bool) (PlaybackSession, er
 		}
 		return PlaybackSession{}, ErrNotFound()
 	}
-	return s.liveSessionOut(v), nil
+	return s.liveSessionOut(r.Context(), v), nil
 }

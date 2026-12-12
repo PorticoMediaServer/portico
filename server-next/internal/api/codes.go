@@ -185,6 +185,9 @@ func (s *Server) wrongCode(r *http.Request, limits []db.Limit) error {
 }
 
 func (s *Server) reviewCode(r *http.Request, _ None) (CodeReview, error) {
+	if _, err := manager(r); err != nil {
+		return CodeReview{}, err
+	}
 	limits := s.sourceLimit(r)
 	if wait, err := s.db.LimitWait(r.Context(), s.now(), limits...); err != nil {
 		return CodeReview{}, err
@@ -200,22 +203,30 @@ func (s *Server) reviewCode(r *http.Request, _ None) (CodeReview, error) {
 }
 
 func (s *Server) decideCode(r *http.Request, req CodeDecision) (None, error) {
-	caller, limits := CallerFrom(r.Context()), s.sourceLimit(r)
+	// Authorizing a new persistent account-wide TV session requires the account's primary
+	// profile (matching /v1/devices, /v1/me/tokens, and /v1/me/app-passwords) so Kids or
+	// restricted non-primary profiles cannot mint independent sessions outside their limits.
+	caller, err := manager(r)
+	if err != nil {
+		return None{}, err
+	}
+	limits := s.sourceLimit(r)
 	if wait, err := s.db.LimitWait(r.Context(), s.now(), limits...); err != nil {
 		return None{}, err
 	} else if wait > 0 {
 		return None{}, errTooManyAttempts(wait)
 	}
 	// A TV approved here does not do two-step itself (Justin, 18 Nov), so the sign-in that
-	// approves it must have shown its own.
+	// approves it must have shown its own, and a remembered primary PIN must be re-entered.
 	if !req.Deny {
+		if err := s.pinStale(r, caller); err != nil {
+			return None{}, err
+		}
 		if err := s.secondStepOwed(r); err != nil {
 			return None{}, err
 		}
 	}
-	// Only the main profile carries the account's role, so only an approval from there
-	// lets the TV have it too.
-	err := s.db.DecideTVSignIn(r.Context(), tvCodeHash(r.PathValue("id")), caller.UserID, !caller.Manage, !req.Deny, s.now())
+	err = s.db.DecideTVSignIn(r.Context(), tvCodeHash(r.PathValue("id")), caller.UserID, !caller.Manage, !req.Deny, s.now())
 	if errors.Is(err, db.ErrNotFound) {
 		return None{}, s.wrongCode(r, limits)
 	}

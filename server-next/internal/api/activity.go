@@ -2,6 +2,8 @@ package api
 
 import (
 	"cmp"
+	"context"
+	"errors"
 	"maps"
 	"net/http"
 	"slices"
@@ -134,16 +136,81 @@ func (s *Server) activityRoutes() {
 	})
 }
 
+// adminHasAccountContentLimits reports whether userID is a non-owner administrator with
+// account-level rating or blocked-label restrictions.
+func (s *Server) adminHasAccountContentLimits(ctx context.Context, userID int64) (bool, error) {
+	m, err := s.db.MemberByID(ctx, userID)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	if m.Role == "owner" {
+		return false, nil
+	}
+	return m.Limits.MaxRatingAge != nil || len(m.Limits.BlockedLabels) > 0, nil
+}
+
+// adminViewer resolves a viewer with a non-zero ProfileID (falling back to the account's
+// primary profile when called from a profile-less admin context).
+func (s *Server) adminViewer(ctx context.Context, v db.Viewer) (db.Viewer, error) {
+	if v.ProfileID != 0 {
+		return v, nil
+	}
+	profiles, err := s.db.Profiles(ctx, v.UserID)
+	if err != nil {
+		return v, err
+	}
+	for _, p := range profiles {
+		if p.Primary {
+			v.ProfileID = p.ID
+			return v, nil
+		}
+	}
+	if len(profiles) > 0 {
+		v.ProfileID = profiles[0].ID
+	}
+	return v, nil
+}
+
+// adminVisibleAccountTitles filters AccountTitles by account-level rating and blocked-label
+// limits for restricted administrators while preserving bare item titles.
+func (s *Server) adminVisibleAccountTitles(ctx context.Context, v db.Viewer, ids []int64) (map[int64]string, error) {
+	titles, err := s.db.AccountTitles(ctx, v.UserID, ids)
+	if err != nil || len(titles) == 0 {
+		return titles, err
+	}
+	restricted, err := s.adminHasAccountContentLimits(ctx, v.UserID)
+	if err != nil || !restricted {
+		return titles, err
+	}
+	av, err := s.adminViewer(ctx, v)
+	if err != nil {
+		return nil, err
+	}
+	visible, err := s.db.VisibleTitles(ctx, av, slices.Collect(maps.Keys(titles)))
+	if err != nil {
+		return nil, err
+	}
+	for id := range titles {
+		if _, ok := visible[id]; !ok {
+			delete(titles, id)
+		}
+	}
+	return titles, nil
+}
+
 // nowPlaying lists every stream, titles and channels watched, in sortNowPlaying's order.
-// Paused streams count; a title in a library the asking administrator's account does not
-// have is unnamed.
+// Paused streams count; a title the asking administrator's account may not see (by library,
+// rating, or blocked label) is unnamed.
 func (s *Server) nowPlaying(r *http.Request, _ None) (Page[NowPlaying], error) {
 	sessions := s.playback.All()
 	ids, profiles := make([]int64, len(sessions)), make([]int64, len(sessions))
 	for n, v := range sessions {
 		ids[n], profiles[n] = v.Item.ID, v.ProfileID
 	}
-	titles, err := s.db.AccountTitles(r.Context(), CallerFrom(r.Context()).UserID, ids)
+	titles, err := s.adminVisibleAccountTitles(r.Context(), viewer(r), ids)
 	if err != nil {
 		return Page[NowPlaying]{}, err
 	}

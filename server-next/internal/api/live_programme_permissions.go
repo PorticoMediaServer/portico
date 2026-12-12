@@ -22,14 +22,17 @@ func (s *Server) programmeAllowed(ctx context.Context, v db.Viewer, lv db.LiveVi
 }
 
 func (s *Server) sourceProgrammeAllowed(ctx context.Context, v db.Viewer, lv db.LiveViewer, ch db.LiveChannel) (bool, error) {
+	return s.sourceProgrammeAllowedAt(ctx, v, lv, ch, s.now())
+}
+
+func (s *Server) sourceProgrammeAllowedAt(ctx context.Context, v db.Viewer, lv db.LiveViewer, ch db.LiveChannel, at time.Time) (bool, error) {
 	if !mayWatch(lv, ch) {
 		return false, nil
 	}
 	if ch.GuideSource == 0 || ch.GuideKey == "" {
 		return true, nil
 	}
-	now := s.now()
-	rows, err := s.db.GuideProgrammes(ctx, ch.GuideSource, ch.GuideKey, now, now.Add(time.Millisecond), 2)
+	rows, err := s.db.GuideProgrammes(ctx, ch.GuideSource, ch.GuideKey, at, at.Add(time.Millisecond), 10)
 	if err != nil {
 		return false, err
 	}
@@ -39,6 +42,61 @@ func (s *Server) sourceProgrammeAllowed(ctx context.Context, v db.Viewer, lv db.
 		}
 	}
 	return true, nil
+}
+
+// liveRewindBounds describes the contiguous rating-allowed rewind window ending at now for
+// one viewer on a source channel, plus the next scheduled transition into a disallowed airing.
+type liveRewindBounds struct {
+	Floor          time.Time
+	NextDisallowed time.Time
+	Allowed        bool
+	Restricted     bool
+}
+
+const liveTransitionLookahead = 6 * time.Hour
+
+func (s *Server) liveRewindBounds(ctx context.Context, v db.Viewer, lv db.LiveViewer, ch db.LiveChannel, oldest, now time.Time) (liveRewindBounds, error) {
+	if !mayWatch(lv, ch) {
+		return liveRewindBounds{}, nil
+	}
+	if oldest.IsZero() || oldest.After(now) {
+		oldest = now
+	}
+	bounds := liveRewindBounds{Floor: oldest, Allowed: true, Restricted: lv.MaxAge != nil}
+	if ch.GuideSource == 0 || ch.GuideKey == "" {
+		return bounds, nil
+	}
+	rows, err := s.db.GuideProgrammes(ctx, ch.GuideSource, ch.GuideKey, oldest, now.Add(liveTransitionLookahead), 500)
+	if err != nil {
+		return liveRewindBounds{}, err
+	}
+	for _, p := range rows {
+		ok, err := s.programmeAllowed(ctx, v, lv, p)
+		if err != nil {
+			return liveRewindBounds{}, err
+		}
+		if ok {
+			continue
+		}
+		bounds.Restricted = true
+		switch {
+		case !p.StartsAt.After(now) && p.EndsAt.After(now):
+			bounds.Allowed = false
+			return bounds, nil
+		case !p.EndsAt.After(now):
+			if p.EndsAt.After(bounds.Floor) {
+				bounds.Floor = p.EndsAt
+			}
+		case p.StartsAt.After(now):
+			if bounds.NextDisallowed.IsZero() || p.StartsAt.Before(bounds.NextDisallowed) {
+				bounds.NextDisallowed = p.StartsAt
+			}
+		}
+	}
+	if bounds.Floor.After(now) {
+		bounds.Floor = now
+	}
+	return bounds, nil
 }
 
 // liveViewingAllowed also runs between programmes and after limits or account access change.

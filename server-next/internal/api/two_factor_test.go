@@ -212,23 +212,21 @@ func TestSignInOnATVByCode(t *testing.T) {
 		}
 	}
 
-	// Approved from another profile, the TV never has more rights than that profile had,
-	// even on the main profile.
+	// A non-primary / Kids profile cannot review or approve TV sign-in codes, preventing
+	// independent account-wide sessions from being minted without primary authorization.
 	var kid Profile
 	call(t, s, "POST", "/v1/profiles", phone.AccessToken, ProfileCreate{Name: "Kid"}, &kid)
 	var tablet Session
 	call(t, s, "POST", "/v1/profiles/"+kid.ID+"/select", signIn(t, s, 8).Session.AccessToken, ProfileSelect{}, &tablet)
 	limited := start()
-	if code := status(t, s, "POST", "/v1/auth/codes/"+limited.Code+"/approve", tablet.AccessToken, CodeDecision{}); code != 204 {
-		t.Fatalf("approving from the kid's profile answered %d", code)
+	if code := status(t, s, "GET", "/v1/auth/codes/"+limited.Code, tablet.AccessToken, nil); code != 403 {
+		t.Fatalf("reviewing from a non-primary profile answered %d, want 403", code)
 	}
-	_, got := collect(limited.Code, limited.DeviceSecret)
-	if got.SignIn == nil {
-		t.Fatal("the TV approved from the kid's profile was not signed in")
+	if code := status(t, s, "POST", "/v1/auth/codes/"+limited.Code+"/approve", tablet.AccessToken, CodeDecision{}); code != 403 {
+		t.Fatalf("approving from the kid's profile answered %d, want 403", code)
 	}
-	tvMain := onMain(t, s, *got.SignIn)
-	if tvMain.Viewer.Role != "member" || status(t, s, "POST", "/v1/profiles", tvMain.AccessToken, ProfileCreate{Name: "Sneaky"}) != 403 {
-		t.Fatalf("a TV approved from a child's profile got the owner's rights on the main profile: %+v", tvMain.Viewer)
+	if code, got := collect(limited.Code, limited.DeviceSecret); code != 200 || got.Status != "pending" || got.SignIn != nil {
+		t.Fatalf("TV code after rejected kid approval answered %d %+v, want pending", code, got)
 	}
 
 	denied := start()
