@@ -8,10 +8,16 @@ for group in render video; do
 done
 install -d -o portico -g portico -m 0700 /var/lib/portico /var/cache/portico
 
-# Load the AppArmor profile on systems with AppArmor (such as Ubuntu 24.04+)
-# so bubblewrap can create unprivileged user namespaces for the decoder sandbox.
-if [ -f /etc/apparmor.d/portico-media-server ] && [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser >/dev/null 2>&1; then
-  apparmor_parser -r -T -W /etc/apparmor.d/portico-media-server || apparmor_parser -r /etc/apparmor.d/portico-media-server || true
+# Install and load the AppArmor 4.0 profile only on systems with AppArmor 4.0+
+# (such as Ubuntu 24.04+) so bubblewrap can create unprivileged user namespaces
+# for the decoder sandbox without breaking AppArmor 3.x (Debian 12, Ubuntu 22.04).
+if [ -f /usr/share/portico-media-server/apparmor-portico-media-server ] && [ -f /etc/apparmor.d/abi/4.0 ]; then
+  install -m 0644 /usr/share/portico-media-server/apparmor-portico-media-server /etc/apparmor.d/portico-media-server
+  if [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser >/dev/null 2>&1; then
+    apparmor_parser -r -T -W /etc/apparmor.d/portico-media-server || apparmor_parser -r /etc/apparmor.d/portico-media-server || true
+  fi
+elif [ -f /etc/apparmor.d/portico-media-server ] && [ -f /usr/share/portico-media-server/apparmor-portico-media-server ] && cmp -s /usr/share/portico-media-server/apparmor-portico-media-server /etc/apparmor.d/portico-media-server; then
+  rm -f /etc/apparmor.d/portico-media-server
 fi
 
 # Debian runs this as "configure <previous version>", with no previous version

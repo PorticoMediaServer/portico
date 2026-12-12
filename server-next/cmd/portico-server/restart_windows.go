@@ -32,10 +32,20 @@ func restartSelf() error {
 
 	cmd := exec.Command(self, args...)
 	cmd.Env = os.Environ()
+	flags := uint32(windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_NO_WINDOW)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
-		CreationFlags: windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_NO_WINDOW,
+		CreationFlags: flags | windows.CREATE_BREAKAWAY_FROM_JOB,
 	}
-	return cmd.Start()
+	if err := cmd.Start(); err == nil {
+		return nil
+	}
+	// If an outer host job forbids breakaway, disarm KILL_ON_JOB_CLOSE on our own
+	// job (all streams and tools have already shut down) and start without breakaway.
+	releaseJobKillOnClose()
+	fallback := exec.Command(self, args...)
+	fallback.Env = os.Environ()
+	fallback.SysProcAttr = &syscall.SysProcAttr{CreationFlags: flags}
+	return fallback.Start()
 }
 
 // runRestartHelper handles the detached Windows relaunch helper mode before flag parsing.

@@ -4,7 +4,7 @@
  <key>Label</key><string>tv.getportico.server.service</string>
  <key>ProgramArguments</key><array><string>/Applications/Portico Media Server.app/Contents/Resources/server/portico-server</string></array>
  <key>EnvironmentVariables</key><dict>
-  <key>PORTICO_BIND</key><string>[::]:32500</string>
+  <key>PORTICO_BIND</key><string>:32500</string>
   <key>PORTICO_WEB_DIR</key><string>/Applications/Portico Media Server.app/Contents/Resources/server/web</string>
   <key>PORTICO_LOG_STDERR</key><string>off</string>
  </dict>

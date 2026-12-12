@@ -24,7 +24,13 @@ for (const button of document.querySelectorAll('[data-copy]')) {
 
 const openFromHash = () => {
   if (!location.hash) return;
-  const target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+  let id;
+  try {
+    id = decodeURIComponent(location.hash.slice(1));
+  } catch {
+    return;
+  }
+  const target = document.getElementById(id);
   if (target instanceof HTMLDetailsElement) {
     target.open = true;
     target.scrollIntoView({ block: 'start' });

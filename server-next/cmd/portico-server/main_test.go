@@ -113,6 +113,31 @@ func TestHealthCheckAsksTheRunningServer(t *testing.T) {
 	}
 }
 
+func TestHealthCheckFallsBackToIPv6Loopback(t *testing.T) {
+	ln, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skipf("IPv6 loopback unavailable: %v", err)
+	}
+	srv := &httptest.Server{
+		Listener: ln,
+		Config: &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/v1/health/ready" {
+				t.Errorf("asked %s", r.URL.Path)
+			}
+			w.WriteHeader(http.StatusOK)
+		})},
+	}
+	srv.Start()
+	defer srv.Close()
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	if err := healthCheck(":" + port); err != nil {
+		t.Fatalf("wildcard :port did not fall back to [::1]: %v", err)
+	}
+	if err := healthCheck("[::]:" + port); err != nil {
+		t.Fatalf("wildcard [::]:port did not fall back to [::1]: %v", err)
+	}
+}
+
 func TestLocalServerURL(t *testing.T) {
 	for listen, want := range map[string]string{
 		":32500":         "http://127.0.0.1:32500/",

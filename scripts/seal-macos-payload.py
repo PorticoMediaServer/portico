@@ -14,6 +14,9 @@ RCLONE = runpy.run_path(str(ROOT / "scripts/rclone-bundle.py"))
 BUILDER = runpy.run_path(str(ROOT / "scripts/build-server-release.py"))
 artifact_identity = BUILDER["artifact_identity"]
 tags_are_official = BUILDER["tags_are_official"]
+media_tools = BUILDER["media_tools"]
+engine_manifest = BUILDER["engine_manifest"]
+verify_media_tools = BUILDER["verify_media_tools"]
 
 
 def digest(path):
@@ -33,11 +36,15 @@ def verify_payload(directory, public_key):
     if binary.is_symlink() or digest(binary) != manifest["artifact"]["sha256"]:
         raise ValueError("Server artifact changed")
     bundle = directory / "third_party/ffmpeg"
-    if digest(bundle / "toolchain-manifest.json") != manifest["toolchainManifestSha256"]:
+    toolchain_path = engine_manifest(bundle)
+    if digest(toolchain_path) != manifest["toolchainManifestSha256"]:
         raise ValueError("Toolchain manifest changed")
-    subprocess.run(["python3", str(ROOT / "scripts/verify-ffmpeg-manifest.py"), str(bundle)], check=True)
-    if json.loads((bundle / "toolchain-manifest.json").read_text())["target"] != "macos-arm64":
-        raise ValueError("Toolchain target does not match the server")
+    if media_tools(bundle):
+        verify_media_tools(bundle, "macos-arm64")
+    else:
+        subprocess.run(["python3", str(ROOT / "scripts/verify-ffmpeg-manifest.py"), str(bundle)], check=True)
+        if json.loads(toolchain_path.read_text())["target"] != "macos-arm64":
+            raise ValueError("Toolchain target does not match the server")
     rclone = directory / "third_party/rclone"
     if digest(rclone / "bundle-manifest.json") != manifest["rcloneManifestSha256"]:
         raise ValueError("rclone manifest changed")
@@ -71,6 +78,8 @@ def verify_payload(directory, public_key):
             raise ValueError("Original source seal describes a different build")
         if digest(original / "toolchain-manifest.json") != source_manifest["toolchainManifestSha256"]:
             raise ValueError("Original toolchain provenance does not match the source seal")
+        if json.loads(toolchain_path.read_text()).get("sourceManifestSha256") != manifest["sourceSeal"]["toolchain-manifest.json"]:
+            raise ValueError("Signed toolchain manifest provenance does not match the source seal")
         if digest(original / "rclone-manifest.json") != source_manifest["rcloneManifestSha256"]:
             raise ValueError("Original rclone provenance does not match the source seal")
     return manifest, (embedded, settings)
@@ -84,9 +93,10 @@ def seal_payload(directory, key, identity):
     original = directory / "source-seal"
     original.mkdir()
     bundle = directory / "third_party/ffmpeg"
+    toolchain_path = engine_manifest(bundle)
     for name, source in [("manifest.json", directory / "manifest.json"),
                          ("manifest.sig", directory / "manifest.sig"),
-                         ("toolchain-manifest.json", bundle / "toolchain-manifest.json"),
+                         ("toolchain-manifest.json", toolchain_path),
                          ("rclone-manifest.json", directory / "third_party/rclone/bundle-manifest.json")]:
         (original / name).write_bytes(source.read_bytes())
     # Source provenance is authenticated before the first platform mutation.
@@ -100,10 +110,9 @@ def seal_payload(directory, key, identity):
         subprocess.run(["codesign", "--verify", "--strict", str(binary)], check=True)
     if artifact_identity(directory / "portico-server") != original_identity:
         raise ValueError("Codesigning changed the compiler/source identity")
-    toolchain_path = bundle / "toolchain-manifest.json"
     toolchain = json.loads(toolchain_path.read_text())
     for binary in media_binaries:
-        toolchain["files"][str(binary.relative_to(bundle))] = digest(binary)
+        toolchain["files"][binary.relative_to(bundle).as_posix()] = digest(binary)
     toolchain["sourceManifestSha256"] = digest(original / "toolchain-manifest.json")
     toolchain_path.write_text(json.dumps(toolchain, indent=2) + "\n")
     rclone_manifest_path = rclone / "bundle-manifest.json"

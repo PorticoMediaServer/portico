@@ -68,6 +68,7 @@ func run(log *slog.Logger) (err error) {
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop = withPlatformShutdown(ctx, stop)
 	defer stop()
 
 	// The data folder is used from here on by its full path: the media tools' sandbox gives a
@@ -98,6 +99,9 @@ func run(log *slog.Logger) (err error) {
 	held.Warn(log)
 	// Raise open-file limits and bind the Go runtime memory ceiling to the host or cgroup budget.
 	hostlimits.Apply()
+	// Bind child processes (ffmpeg, ffprobe, portico-disc, rclone) to this server's
+	// lifetime so no orphaned tool survives exit or locks binaries during upgrades.
+	adoptProcessTree(log)
 	// Refused here, after the log has opened, so that the reason is in the log file: a service
 	// under launchd, or the server Windows starts at sign-in, has no other place to say why.
 	if err := oldServerData(*data); err != nil {

@@ -154,17 +154,18 @@ COPY web/src/generated/licences.json /usr/share/doc/portico/licenses/dependencie
 COPY server-next/internal/mediaexec/fonts/LICENSE /usr/share/doc/portico/licenses/decoder-fonts.txt
 COPY server-next/internal/mediaexec/fonts/*-LICENSE /usr/share/doc/portico/licenses/decoder-fonts/
 COPY third_party/hls.js/LICENSE /usr/share/doc/portico/licenses/hls-js.txt
+COPY third_party/reader/*-LICENSE third_party/reader/provenance.json /usr/share/doc/portico/licenses/reader/
+COPY packages/reader-core/assets/OFL.txt /usr/share/doc/portico/licenses/reader/literata-OFL.txt
 COPY web/src/kit/fonts/OFL.txt /usr/share/doc/portico/licenses/manrope.txt
 COPY packages/design/LICENSE-LUCIDE /usr/share/doc/portico/licenses/lucide.txt
 
 ENV PORTICO_WEB_DIR=/opt/portico/web \
     PORTICO_DATA_DIR=/config \
     PORTICO_CONTAINER=1 \
-    NVIDIA_VISIBLE_DEVICES=all \
     NVIDIA_DRIVER_CAPABILITIES=compute,video,utility \
     HOME=/config \
     TMPDIR=/config/Temp \
-    PORTICO_BIND=[::]:32500 \
+    PORTICO_BIND=:32500 \
     PORTICO_RCLONE=/opt/portico/third_party/rclone/rclone \
     PORTICO_FFMPEG=/opt/portico/third_party/ffmpeg/bin/ffmpeg \
     PORTICO_FFPROBE=/opt/portico/third_party/ffmpeg/bin/ffprobe

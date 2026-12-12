@@ -45,8 +45,7 @@ contents:
   - src: packaging/linux/portico-media-server.service
     dst: /usr/lib/systemd/system/portico-media-server.service
   - src: packaging/linux/apparmor-portico-media-server
-    dst: /etc/apparmor.d/portico-media-server
-    type: config|noreplace
+    dst: /usr/share/portico-media-server/apparmor-portico-media-server
     file_info:
       mode: 0644
 scripts:

@@ -24,11 +24,11 @@ export type DownloadGroup = {
   items: DownloadItem[];
 };
 
-// The latest published release on the monorepo. Internal 0.0.x builds carry a development engine,
-// so their file names end in -UNSEALED-NOT-FOR-USE-ENGINE; drop the suffix here once a release ships
-// the qualified engine (the E2E link check fails if a link stops resolving).
+// The latest published release on the monorepo. Internal 0.0.x builds are unsealed, so their
+// file names end in -UNSEALED-NOT-FOR-USE (matching scripts/package-release.sh and
+// .github/workflows/release.yml); drop the suffix here once v0.1.0 ships sealed server builds.
 const serverRelease = 'https://github.com/PorticoMediaServer/portico/releases/latest/download';
-const unsealed = '-UNSEALED-NOT-FOR-USE-ENGINE';
+const unsealed = '-UNSEALED-NOT-FOR-USE';
 
 export const downloadGroups: DownloadGroup[] = [
   {

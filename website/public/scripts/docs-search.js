@@ -22,12 +22,18 @@ const snippet = (text, terms) => {
   let end = Math.min(text.length, at + 110);
   const space = text.lastIndexOf(' ', end);
   if (end < text.length && space > at) end = space;
-  let excerpt = (start > 0 ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '');
-  excerpt = escapeHtml(excerpt);
-  for (const term of terms) {
-    excerpt = excerpt.replace(new RegExp(`(${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'), '<mark>$1</mark>');
+  const excerpt = (start > 0 ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '');
+  const unique = [...new Set(terms)].sort((a, b) => b.length - a.length);
+  const pattern = new RegExp(unique.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'gi');
+  let highlighted = '';
+  let last = 0;
+  for (const match of excerpt.matchAll(pattern)) {
+    const index = match.index ?? 0;
+    highlighted += escapeHtml(excerpt.slice(last, index));
+    highlighted += `<mark>${escapeHtml(match[0])}</mark>`;
+    last = index + match[0].length;
   }
-  return excerpt;
+  return highlighted + escapeHtml(excerpt.slice(last));
 };
 
 const score = (doc, terms) => {
