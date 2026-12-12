@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject} from 'react';
 import {FlatList, Text, View, VirtualizedList, type ViewToken} from 'react-native';
 import {defaultI18n} from '../../../../../packages/i18n/src';
 import type {CardTextModel, FactPart} from '../../../../../packages/client-core/src/presentation/kit-model';
@@ -78,7 +78,7 @@ export function TrackNumber({number, digits = String(number).length, playing, wi
 }
 
 /** tv-more6/8: the whole 84 dp row owns focus and its focused Menu action. */
-function TVTrackRow({row, onPress, onMenu, selection, selected, selectionMode = false, showArtwork = false, showCaption = false, index = Math.max(0, (row.number ?? 1) - 1), previousFocused = false, ...focus}: TVTrackFocus & {
+const TVTrackRow = React.memo(function TVTrackRow({row, onPress, onMenu, selection, selected, selectionMode = false, showArtwork = false, showCaption = false, index = Math.max(0, (row.number ?? 1) - 1), previousFocused = false, ...focus}: TVTrackFocus & {
   row: TrackRowData; onPress: () => void; onMenu?: () => void; selection?: ReactNode; selected: boolean;
   selectionMode?: boolean; showArtwork?: boolean; showCaption?: boolean;
 }) {
@@ -95,7 +95,7 @@ function TVTrackRow({row, onPress, onMenu, selection, selected, selectionMode = 
       <Text style={[browseType(theme, 24), {color: theme.colors.textTertiary, width: 80, textAlign: 'right', fontVariant: ['tabular-nums']}]}>{duration?.text}</Text>
     </View>}
   </Focusable>;
-}
+});
 
 /** The row's title/caption are already canonical parts, never a parsed subtitle. */
 export function SongRow({row, onPlay, onMore, selection, selected = false, onSelectionChange, onEnter, isMenuOpen, ranked = false, focusId, testID, onFocus, onBlur, disabled, index, previousFocused}: TrackActions & TVTrackFocus & {
@@ -201,15 +201,51 @@ export function TrackHeader({variant, columns = trackColumns[variant], sort, sor
   </View>;
 }
 
-function WindowedTrackSlot({collection, index, render}: {collection: WindowedCollection<TrackRowData>; index: number; render: (row: TrackRowData) => ReactNode}) {
+const MemoTrackRow = React.memo(TrackRow);
+
+type SharedTrackRowProps = Readonly<{
+  variant: TrackVariant; columns?: readonly TrackColumn[]; selection: TrackSelection;
+  onPlay: TrackActions['onPlay']; onMore?: TrackActions['onMore'];
+  isMenuOpen?: TrackActions['isMenuOpen']; onToggleFavorite?: TrackActions['onToggleFavorite'];
+  testID?: string;
+}>;
+
+const WindowedTrackSlot = React.memo(function WindowedTrackSlot({collection, index, previousFocused, onFocusIndex, onBlurIndex, shared}: {
+  collection: WindowedCollection<TrackRowData>; index: number; previousFocused: boolean;
+  onFocusIndex: (index: number) => void; onBlurIndex: (index: number) => void;
+  shared: SharedTrackRowProps;
+}) {
   const theme = useTheme(), page = collection.pageOf(index);
   const subscribe = useCallback((changed: () => void) => collection.subscribePage(page, changed), [collection, page]);
   const snapshot = useCallback(() => collection.getPageVersion(page), [collection, page]);
   useSyncExternalStore(subscribe, snapshot, snapshot);
+  const handleFocus = useCallback(() => onFocusIndex(index), [onFocusIndex, index]);
+  const handleBlur = useCallback(() => onBlurIndex(index), [onBlurIndex, index]);
   const row = collection.itemAt(index);
-  if (row) return <>{render(row)}</>;
+  if (row) {
+    return <MemoTrackRow row={row} variant={shared.variant} columns={shared.columns} selection={shared.selection}
+      onPlay={shared.onPlay} onMore={shared.onMore} isMenuOpen={shared.isMenuOpen} onToggleFavorite={shared.onToggleFavorite}
+      testID={shared.testID ? `${shared.testID}.row.${row.id}` : undefined}
+      index={index} previousFocused={previousFocused} onFocus={handleFocus} onBlur={handleBlur}/>;
+  }
   return <View accessible={false} importantForAccessibility="no-hide-descendants" style={{height: theme.isTV ? 84 : theme.platform === 'phone' ? 54 : 56, flexDirection: 'row', gap: 14, alignItems: 'center', paddingHorizontal: 20}}><View style={{width: 40, height: 40, borderRadius: 6, backgroundColor: theme.colors.raisedHigh}}/><View style={{width: '40%', height: 12, borderRadius: 6, backgroundColor: theme.colors.raisedHigh}}/></View>;
-}
+});
+
+const TrackTableRowItem = React.memo(function TrackTableRowItem({row, index, previousFocused, onFocusIndex, onBlurIndex, shared}: {
+  row: TrackRowData; index: number; previousFocused: boolean;
+  onFocusIndex: (index: number) => void; onBlurIndex: (index: number) => void;
+  shared: SharedTrackRowProps;
+}) {
+  const handleFocus = useCallback(() => onFocusIndex(index), [onFocusIndex, index]);
+  const handleBlur = useCallback(() => onBlurIndex(index), [onBlurIndex, index]);
+  return <MemoTrackRow row={row} variant={shared.variant} columns={shared.columns} selection={shared.selection}
+    onPlay={shared.onPlay} onMore={shared.onMore} isMenuOpen={shared.isMenuOpen} onToggleFavorite={shared.onToggleFavorite}
+    testID={shared.testID ? `${shared.testID}.row.${row.id}` : undefined}
+    index={index} previousFocused={previousFocused} onFocus={handleFocus} onBlur={handleBlur}/>;
+});
+
+const getTrackIndex = (_data: unknown, index: number) => index;
+const trackKey = (row: TrackRowData) => row.id;
 
 function useVisibleRange(onVisibleRange: TrackTableProps['onVisibleRange']) {
   const callback = useRef(onVisibleRange);
@@ -233,20 +269,63 @@ function WindowedTracks({collection, ...props}: Omit<TrackTableProps, 'rows' | '
     const first = Math.min(...indices), last = Math.max(...indices);
     collection.ensureRange(first, last); rangeCallback.current?.(first, last);
   }, [collection]);
-  return <VirtualizedList<number> testID={props.testID} data={collection} getItem={(_data, index) => index} getItemCount={() => snapshot.total ?? 0} keyExtractor={index => collection.keyAt(index)} extraData={`${snapshot.generation}:${theme.fontScale}:${theme.textScale}`}
-    renderItem={({item: index}) => <WindowedTrackSlot collection={collection} index={index} render={row => <TrackRow row={row} {...props} testID={props.testID ? `${props.testID}.row.${row.id}` : undefined} index={index} previousFocused={focused === index - 1} onFocus={() => setFocused(index)} onBlur={() => setFocused(value => value === index ? undefined : value)}/>}/>}
-    getItemLayout={grow ? undefined : (_data, index) => ({length: rowHeight, offset: headerHeight + rowHeight * index, index})} onViewableItemsChanged={visible} viewabilityConfig={viewability} initialNumToRender={12} maxToRenderPerBatch={8} windowSize={5} removeClippedSubviews={!theme.isTV}
-    ListHeaderComponent={<TrackHeader {...props}/>} ListEmptyComponent={<>{props.empty}</>}/>;
+  const onFocusIndex = useCallback((index: number) => setFocused(index), []);
+  const onBlurIndex = useCallback((index: number) => setFocused(value => value === index ? undefined : value), []);
+  const shared = useMemo<SharedTrackRowProps>(() => ({
+    variant: props.variant, columns: props.columns, selection: props.selection,
+    onPlay: props.onPlay, onMore: props.onMore, isMenuOpen: props.isMenuOpen,
+    onToggleFavorite: props.onToggleFavorite, testID: props.testID,
+  }), [props.variant, props.columns, props.selection, props.onPlay, props.onMore, props.isMenuOpen, props.onToggleFavorite, props.testID]);
+  const getItemCount = useCallback(() => snapshot.total ?? 0, [snapshot.total]);
+  const keyExtractor = useCallback((index: number) => collection.keyAt(index), [collection]);
+  const getItemLayout = useMemo(
+    () => grow ? undefined : (_data: unknown, index: number) => ({length: rowHeight, offset: headerHeight + rowHeight * index, index}),
+    [grow, headerHeight, rowHeight],
+  );
+  const renderItem = useCallback(
+    ({item: index}: {item: number}) => <WindowedTrackSlot collection={collection} index={index} previousFocused={focused === index - 1}
+      onFocusIndex={onFocusIndex} onBlurIndex={onBlurIndex} shared={shared}/>,
+    [collection, focused, onFocusIndex, onBlurIndex, shared],
+  );
+  const listHeader = useMemo(
+    () => <TrackHeader variant={props.variant} columns={props.columns} sort={props.sort} sortable={props.sortable} onSort={props.onSort}/>,
+    [props.variant, props.columns, props.sort, props.sortable, props.onSort],
+  );
+  const listEmpty = useMemo(() => <>{props.empty}</>, [props.empty]);
+  return <VirtualizedList<number> testID={props.testID} data={collection} getItem={getTrackIndex} getItemCount={getItemCount} keyExtractor={keyExtractor} extraData={`${snapshot.generation}:${theme.fontScale}:${theme.textScale}`}
+    renderItem={renderItem} getItemLayout={getItemLayout} onViewableItemsChanged={visible} viewabilityConfig={viewability}
+    initialNumToRender={12} maxToRenderPerBatch={8} windowSize={5} removeClippedSubviews={!theme.isTV}
+    ListHeaderComponent={listHeader} ListEmptyComponent={listEmpty}/>;
 }
 
 /** Songs accepts the canonical sparse collection; no eager array is created from its total. */
 export function TrackTable(props: TrackTableProps) {
   const theme = useTheme(), visible = useVisibleRange(props.onVisibleRange);
   const [focused, setFocused] = useState<number>();
-  const focus = (index: number) => ({index, previousFocused: focused === index - 1, onFocus: () => setFocused(index), onBlur: () => setFocused(value => value === index ? undefined : value)});
+  const onFocusIndex = useCallback((index: number) => setFocused(index), []);
+  const onBlurIndex = useCallback((index: number) => setFocused(value => value === index ? undefined : value), []);
+  const shared = useMemo<SharedTrackRowProps>(() => ({
+    variant: props.variant, columns: props.columns, selection: props.selection,
+    onPlay: props.onPlay, onMore: props.onMore, isMenuOpen: props.isMenuOpen,
+    onToggleFavorite: props.onToggleFavorite, testID: props.testID,
+  }), [props.variant, props.columns, props.selection, props.onPlay, props.onMore, props.isMenuOpen, props.onToggleFavorite, props.testID]);
+  const renderRow = useCallback(
+    ({item, index}: {item: TrackRowData; index: number}) => <TrackTableRowItem row={item} index={index} previousFocused={focused === index - 1}
+      onFocusIndex={onFocusIndex} onBlurIndex={onBlurIndex} shared={shared}/>,
+    [focused, onFocusIndex, onBlurIndex, shared],
+  );
+  const activeGroupRows = useMemo(
+    () => props.groups ? props.groups.find(group => group.id === props.disc.value)?.rows ?? [] : undefined,
+    [props.groups, props.disc?.value],
+  );
+  const listEmpty = useMemo(() => <>{props.empty}</>, [props.empty]);
+  const header = useMemo(() => {
+    const trackHeader = <TrackHeader variant={props.variant} columns={props.columns} sort={props.sort} sortable={props.sortable} onSort={props.onSort}/>;
+    if (!props.groups) return trackHeader;
+    return <><View style={{flexDirection: 'row', gap: theme.isTV ? 14 : 8, paddingHorizontal: theme.isTV ? 18 : 8, marginBottom: 16}}>{props.groups.map(group => <Chip key={group.id} variant="pill" selected={group.id === props.disc.value} onPress={() => props.disc.onValueChange(group.id)} accessibilityRole="radio" accessibilityState={{checked: group.id === props.disc.value}}>{group.title ?? t('next.browse.native.disc', {number: group.discNumber})}</Chip>)}</View>{trackHeader}</>;
+  }, [props.variant, props.columns, props.sort, props.sortable, props.onSort, props.groups, props.disc, theme.isTV]);
   if (props.collection) return <WindowedTracks {...props} collection={props.collection}/>;
-  if (props.groups) return <FlatList testID={props.testID} data={props.groups.find(group => group.id === props.disc.value)?.rows ?? []} keyExtractor={row => row.id} renderItem={({item, index}) => <TrackRow {...props} {...focus(index)} testID={props.testID ? `${props.testID}.row.${item.id}` : undefined} row={item}/>} onViewableItemsChanged={visible} viewabilityConfig={viewability} initialNumToRender={12} maxToRenderPerBatch={8} windowSize={5}
-    ListHeaderComponent={<><View style={{flexDirection: 'row', gap: theme.isTV ? 14 : 8, paddingHorizontal: theme.isTV ? 18 : 8, marginBottom: 16}}>{props.groups.map(group => <Chip key={group.id} variant="pill" selected={group.id === props.disc.value} onPress={() => props.disc.onValueChange(group.id)} accessibilityRole="radio" accessibilityState={{checked: group.id === props.disc.value}}>{group.title ?? t('next.browse.native.disc', {number: group.discNumber})}</Chip>)}</View><TrackHeader {...props}/></>}
-    ListEmptyComponent={<>{props.empty}</>}/>;
-  return <FlatList testID={props.testID} data={props.rows} keyExtractor={row => row.id} renderItem={({item, index}) => <TrackRow {...props} {...focus(index)} testID={props.testID ? `${props.testID}.row.${item.id}` : undefined} row={item}/>} onViewableItemsChanged={visible} viewabilityConfig={viewability} initialNumToRender={12} maxToRenderPerBatch={8} windowSize={5} ListHeaderComponent={<TrackHeader {...props}/>} ListEmptyComponent={<>{props.empty}</>}/>;
+  if (props.groups) return <FlatList testID={props.testID} data={activeGroupRows!} keyExtractor={trackKey} renderItem={renderRow} onViewableItemsChanged={visible} viewabilityConfig={viewability} initialNumToRender={12} maxToRenderPerBatch={8} windowSize={5}
+    ListHeaderComponent={header} ListEmptyComponent={listEmpty}/>;
+  return <FlatList testID={props.testID} data={props.rows} keyExtractor={trackKey} renderItem={renderRow} onViewableItemsChanged={visible} viewabilityConfig={viewability} initialNumToRender={12} maxToRenderPerBatch={8} windowSize={5} ListHeaderComponent={header} ListEmptyComponent={listEmpty}/>;
 }

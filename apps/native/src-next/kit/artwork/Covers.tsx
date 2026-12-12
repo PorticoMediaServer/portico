@@ -1,13 +1,15 @@
 import React from 'react';
 import {StyleSheet, View} from 'react-native';
 import {useTheme} from '../theme';
+import {useMotion} from '../useMotion';
 import {Artwork, BookSpine} from './Artwork';
 import {boundedCovers, coverAspect} from './model';
 import type {CoverArrangementProps} from './types';
 
 /** Exact homogeneous art fans. This component never selects or requests more member entries. */
-export function CoverFan({covers, shape, variant = 'library', spine = false, width, height, alt, visible = true, style, renderFallback}: CoverArrangementProps) {
+export const CoverFan = React.memo(function CoverFan({covers, shape, variant = 'library', spine = false, width, height, alt, visible = true, style, renderFallback}: CoverArrangementProps) {
   const theme = useTheme();
+  const motion = useMotion();
   const samples = boundedCovers(covers, 3);
   const recipe = variant === 'series'
     ? {width: 112, height: 96, cover: shape === 'square' ? 60 : 50, right: [54, 28, 2], top: [14, 4, 12], rotate: [-10, -1, 9]}
@@ -20,19 +22,21 @@ export function CoverFan({covers, shape, variant = 'library', spine = false, wid
   const count = renderFallback ? 3 : samples.length;
   // desktop-listen .fan.n1: a music fan of one cover sets it at the right, turned a little, not in the left-hand slot.
   const lone = variant === 'music' && count === 1 ? {right: 6, top: 0, rotate: 6} : undefined;
+  const shadow = motion.effects.shadows
+    ? {shadowColor: theme.colors.shadow, shadowOpacity: 0.85, shadowOffset: {width: 0, height: 12 * scale}, shadowRadius: 11 * scale}
+    : undefined;
   return <View accessible={Boolean(alt)} accessibilityRole={alt ? 'image' : undefined} accessibilityLabel={alt} style={[{width: w, height: h}, style]}>
     {Array.from({length: count}, (_, index) => <View key={index} style={{position: 'absolute', width: cw, height: ch,
       right: (lone?.right ?? recipe.right[index]!) * scale, top: (lone?.top ?? recipe.top[index]!) * scale, transform: [{rotate: `${lone?.rotate ?? recipe.rotate[index]}deg`}],
-      borderRadius: 5 * scale, backgroundColor: theme.colors.raised,
-      shadowColor: theme.colors.shadow, shadowOpacity: 0.85, shadowOffset: {width: 0, height: 12 * scale}, shadowRadius: 11 * scale}}>
+      borderRadius: 5 * scale, backgroundColor: theme.colors.raised, ...shadow}}>
       <View style={[StyleSheet.absoluteFillObject, {borderRadius: 5 * scale, overflow: 'hidden'}]}>
         <Artwork source={samples[index]} width={cw} height={ch} style={StyleSheet.absoluteFillObject} visible={visible} fallback={renderFallback?.(index)} imageOverlay={spine ? <BookSpine/> : undefined}/>
       </View>
     </View>)}
   </View>;
-}
+});
 
-export function CoverMosaic({covers, shape, width = 120, height = width / coverAspect(shape), alt, visible = true, style, renderFallback}: CoverArrangementProps) {
+export const CoverMosaic = React.memo(function CoverMosaic({covers, shape, width = 120, height = width / coverAspect(shape), alt, visible = true, style, renderFallback}: CoverArrangementProps) {
   const {colors} = useTheme();
   const samples = boundedCovers(covers, 4);
   const count = renderFallback ? 4 : samples.length;
@@ -43,4 +47,4 @@ export function CoverMosaic({covers, shape, width = 120, height = width / coverA
       <Artwork source={samples[index]} width={width / columns} height={height / rows} style={StyleSheet.absoluteFillObject} visible={visible} fallback={renderFallback?.(index)}/>
     </View>)}
   </View>;
-}
+});

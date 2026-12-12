@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import type {FlatListProps, View} from 'react-native';
 import {defaultI18n} from '../../../../../../packages/i18n/src';
 import type {RoomSessionSnapshot} from '../../../../../../packages/client-core/src/room-session';
@@ -33,7 +33,20 @@ export function useTogetherTVRoom({state, group, controller, media, ports, runti
   const t = runtime.text.t, focus = useOptionalFocusRegistry();
   const ids = useMemo(() => tvFocusIds(controller.lifetime.authority), [controller]);
   const controls = ids.surface('together.room.controls'), queueRegion = ids.surface('together.room.queue'), people = ids.surface('together.room.people'), footer = ids.surface('together.room.footer');
-  const playback = useSyncExternalStore(ports.context.playback.subscribe, ports.context.playback.getSnapshot);
+  const playbackRef = useRef<ReturnType<typeof ports.context.playback.getSnapshot> | undefined>(undefined);
+  const readPlayback = useCallback(() => {
+    const next = ports.context.playback.getSnapshot(), prev = playbackRef.current;
+    const prevActive = Boolean(prev?.fence), nextActive = Boolean(next.fence);
+    if (prev && prev.retired === next.retired && prevActive === nextActive && prev.authority === next.authority
+      && prev.subject === next.subject && prev.dock?.local?.expanded === next.dock?.local?.expanded
+      && prev.playback?.playbackRun === next.playback?.playbackRun && prev.playback?.intentId === next.playback?.intentId
+      && prev.playback?.session === next.playback?.session
+      && prev.playback?.itemId === next.playback?.itemId && prev.playback?.phase === next.playback?.phase
+      && prev.playback?.intent === next.playback?.intent) return prev;
+    playbackRef.current = next;
+    return next;
+  }, [ports.context.playback]);
+  const playback = useSyncExternalStore(ports.context.playback.subscribe, readPlayback);
   const reads = useSyncExternalStore(media.subscribe, media.getSnapshot);
   const currentItemId = roomEntry(group)?.itemId ?? '';
   const entries = group.queue, members = group.members;

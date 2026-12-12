@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {Text, View} from 'react-native';
 import {Gesture, GestureDetector} from 'react-native-gesture-handler';
 import Animated, {runOnJS, useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
@@ -23,7 +23,7 @@ import type {TrickplaySet} from '../../../../../packages/client-core/src/trickpl
 type Props = Readonly<{
   source: NativePlaybackRuntimeSnapshot;
   controls: NativeWatchControls;
-  playback: Pick<NativeShellPlaybackAdapter, 'getSnapshot' | 'seek' | 'toggle'> & Partial<Pick<NativePlaybackAdapter, 'trickplay'>>;
+  playback: Pick<NativeShellPlaybackAdapter, 'getSnapshot' | 'seek' | 'toggle'> & Partial<Pick<NativePlaybackAdapter, 'subscribe' | 'trickplay'>>;
   /** The authority's image resolver for the TV strip's preview sheets. */
   artwork?: (path?: string) => ArtworkSource | undefined;
   compact: boolean;
@@ -45,9 +45,20 @@ type Props = Readonly<{
   liveEdge?: number;
 }>;
 
+const noTimelineSubscribe = () => () => {};
+
 /** Actual time/window only. Scrub commits on lift; absent trickplay never becomes invented imagery. */
 export function NativeWatchTimeline({source, playback, controls, compact, enabled, reportError, skipBackSeconds, skipForwardSeconds, tv = false, focused = false, onPreview, liveEdge, artwork}: Props) {
   const theme = useTheme(), fence = source.fence, width = useRef(0), dragging = useRef(false);
+  // Subscribe directly to live position ticks ONLY while controls are visible/enabled, so hidden
+  // timelines and their surrounding chrome/host tree incur zero 2-4 Hz re-renders.
+  const subscribePosition = enabled && playback.subscribe ? playback.subscribe : noTimelineSubscribe;
+  const readPosition = useCallback(() => {
+    if (!enabled || !playback.subscribe) return source.playback.positionSeconds;
+    const raw = playback.getSnapshot().playback?.positionSeconds;
+    return typeof raw === 'number' && Number.isFinite(raw) ? raw : source.playback.positionSeconds;
+  }, [enabled, playback, source.playback.positionSeconds]);
+  const livePosition = useSyncExternalStore(subscribePosition, readPosition);
   const [preview, setPreview] = useState<number>();
   const previewRef = useRef<number | undefined>(undefined), seekRef = useRef<View>(null), mounted = useRef(false);
   const repeatStep = useRef<(direction: -1 | 1, seconds: number) => boolean>(() => false);
@@ -182,8 +193,8 @@ export function NativeWatchTimeline({source, playback, controls, compact, enable
       runOnJS(finishDrag)(Math.max(0, Math.min(1, event.x / travel.value)), true);
     }).onFinalize(() => {dragFraction.value = null; runOnJS(endDrag)();}),
     [enabled, source.capabilities.seek, beginDrag, updateDrag, finishDrag, endDrag, travel, dragFraction]);
-  const position = preview ?? source.playback.positionSeconds, progress = span > 0 ? Math.max(0, Math.min(1, (position - start) / span)) : 0;
-  const played = span > 0 ? Math.max(0, Math.min(1, (source.playback.positionSeconds - start) / span)) : 0;
+  const position = preview ?? livePosition, progress = span > 0 ? Math.max(0, Math.min(1, (position - start) / span)) : 0;
+  const played = span > 0 ? Math.max(0, Math.min(1, (livePosition - start) / span)) : 0;
   // An external position only retargets the paint when no finger is down.
   useEffect(() => {if (dragFraction.value === null) paintFraction.value = tv ? played : progress;}, [dragFraction, paintFraction, played, progress, tv]);
   useEffect(() => () => {dragFraction.value = null;}, [dragFraction]);
@@ -219,7 +230,7 @@ export function NativeWatchTimeline({source, playback, controls, compact, enable
         ? <View style={{position: 'absolute', top: 0, bottom: 0, left: 0, width: `${played * 100}%`, backgroundColor: theme.colors.accentStrong, borderRadius: track / 2}}/>
         : <Animated.View style={[{position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: theme.colors.accentStrong, borderRadius: 2}, fillPaint]}/>}
       {hasLiveEdge && <Animated.View style={[tv ? upright : undefined, {position: 'absolute', top: '50%', left: `${Math.max(0, Math.min(1, (liveEdge - start) / span)) * 100}%`, width: 4, height: 30, marginTop: -15, marginLeft: -2, borderRadius: 2, backgroundColor: theme.colors.record}]}/>}
-      {tv && preview !== undefined && preview > source.playback.positionSeconds && <View style={{position: 'absolute', top: 0, bottom: 0, left: `${played * 100}%`, width: `${Math.max(0, progress - played) * 100}%`, backgroundColor: 'rgba(92,179,226,.42)'}}/>}
+      {tv && preview !== undefined && preview > livePosition && <View style={{position: 'absolute', top: 0, bottom: 0, left: `${played * 100}%`, width: `${Math.max(0, progress - played) * 100}%`, backgroundColor: 'rgba(92,179,226,.42)'}}/>}
       {span > 0 && marks.map((marker, index) => {
         const first = index === 0, last = index === marks.length - 1;
         return <View key={marker.id} style={[{position: 'absolute', top: 0, bottom: 0, left: `${Math.max(0, (marker.startMs / 1000 - start) / span) * 100}%`,

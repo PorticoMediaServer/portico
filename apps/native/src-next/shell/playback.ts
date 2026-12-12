@@ -57,6 +57,112 @@ export type NativeShellPlaybackSnapshot = Readonly<{
   capabilities: Readonly<{play: boolean; pause: boolean; stop: boolean; retry?: boolean; queueEdit?: boolean; seek: boolean; previous: boolean; next: boolean; cast: boolean; airPlayVideo?: boolean}>;
 }>;
 
+/** Wraps a store snapshot reader so useSyncExternalStore preserves the previous object reference
+ *  whenever only ignored fields (such as 2-4 Hz playback position ticks) changed. */
+export function createStructuralSnapshotReader<T>(getSnapshot: () => T, isEqual: (a: T, b: T) => boolean): () => T {
+  let hasPrevious = false;
+  let previous: T;
+  return () => {
+    const next = getSnapshot();
+    if (hasPrevious && isEqual(previous, next)) return previous;
+    hasPrevious = true;
+    previous = next;
+    return next;
+  };
+}
+
+function sameDockStructure(a: DockState | undefined, b: DockState | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const al = a.local, bl = b.local;
+  if (!!al !== !!bl) return false;
+  if (al && bl && (al.kind !== bl.kind || al.playing !== bl.playing || al.expanded !== bl.expanded
+    || al.queue !== bl.queue || !sameFence(al.fence, bl.fence))) return false;
+  const ar = a.remote, br = b.remote;
+  if (!!ar !== !!br) return false;
+  if (ar && br && (ar.id !== br.id || ar.kind !== br.kind || ar.phase !== br.phase || ar.sequence !== br.sequence
+    || Math.floor(ar.positionSeconds) !== Math.floor(br.positionSeconds)
+    || ar.playback.kind !== br.playback.kind || ar.playback.playing !== br.playback.playing
+    || ar.playback.expanded !== br.playback.expanded || !sameFence(ar.playback.fence, br.playback.fence))) return false;
+  if (!!a.parkedAudio !== !!b.parkedAudio || (a.parkedAudio && b.parkedAudio && !sameFence(a.parkedAudio.fence, b.parkedAudio.fence))) return false;
+  if (!!a.resumeVideo !== !!b.resumeVideo || (a.resumeVideo && b.resumeVideo && !sameFence(a.resumeVideo.fence, b.resumeVideo.fence))) return false;
+  return true;
+}
+
+function samePlaybackFields(a: PlaybackSnapshot | undefined, b: PlaybackSnapshot | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.phase === b.phase
+    && a.intent === b.intent
+    && a.itemId === b.itemId
+    && a.duration === b.duration
+    && a.intentId === b.intentId
+    && a.playbackRun === b.playbackRun
+    && a.seekRevision === b.seekRevision
+    && a.recovering === b.recovering
+    && a.linearStalled === b.linearStalled
+    && a.preparation === b.preparation
+    && a.audioTracks === b.audioTracks
+    && a.nativeListening === b.nativeListening
+    && a.listeningDeadlines === b.listeningDeadlines
+    && a.audioEffects === b.audioEffects
+    && a.listeningNotice === b.listeningNotice
+    && a.musicFallback === b.musicFallback
+    && a.channel === b.channel
+    && a.linear === b.linear
+    && a.audio === b.audio
+    && a.pendingSeek === b.pendingSeek
+    && a.seekError === b.seekError
+    && a.failedSeek === b.failedSeek
+    && a.session === b.session
+    && a.error === b.error
+    && a.ended === b.ended
+    && a.cleanupPending === b.cleanupPending
+    && a.cleanupError === b.cleanupError;
+}
+
+function sameCapabilities(
+  a: NativeShellPlaybackSnapshot['capabilities'] | undefined,
+  b: NativeShellPlaybackSnapshot['capabilities'] | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.play === b.play && a.pause === b.pause && a.stop === b.stop
+    && a.retry === b.retry && a.queueEdit === b.queueEdit && a.seek === b.seek
+    && a.previous === b.previous && a.next === b.next && a.cast === b.cast
+    && a.airPlayVideo === b.airPlayVideo;
+}
+
+/** True when two shell playback snapshots differ only in positionSeconds ticks while the expanded
+ *  listening page is not open (so NativePlaybackLayer, DockHost, MediaBar, NowPlayingCard,
+ *  PlayerMorph, Surface, and NativePlayOnSheets skip 2-4 Hz re-renders). */
+export function sameShellPlaybackStructure(a: NativeShellPlaybackSnapshot, b: NativeShellPlaybackSnapshot): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  // Expanded listening (AudioPlayerPage / TVListeningRoute / synced lyrics) still consumes live position.
+  const expandedListening = (a.dock?.local?.expanded === true && (a.dock.local.kind === 'music' || a.dock.local.kind === 'audiobook'))
+    || (b.dock?.local?.expanded === true && (b.dock.local.kind === 'music' || b.dock.local.kind === 'audiobook'));
+  if (expandedListening && a.playback?.positionSeconds !== b.playback?.positionSeconds) return false;
+  if (a.retired !== b.retired) return false;
+  if (!sameAuthority(a.authority, b.authority)) return false;
+  if (!a.fence ? !!b.fence : !b.fence || !sameFence(a.fence, b.fence)) return false;
+  if (!sameDockStructure(a.dock, b.dock)) return false;
+  if (!samePlaybackFields(a.playback, b.playback)) return false;
+  if (!sameCapabilities(a.capabilities, b.capabilities)) return false;
+  if (a.seekWindow?.startSeconds !== b.seekWindow?.startSeconds || a.seekWindow?.endSeconds !== b.seekWindow?.endSeconds) return false;
+  return a.startFailure === b.startFailure
+    && a.capacityWait === b.capacityWait
+    && a.starting === b.starting
+    && a.startTimedOut === b.startTimedOut
+    && a.initialPresentation === b.initialPresentation
+    && a.firstVideoFrame === b.firstVideoFrame
+    && a.subject === b.subject
+    && a.entry === b.entry
+    && a.queue === b.queue
+    && a.bookChapters === b.bookChapters
+    && a.pictureInPicture === b.pictureInPicture;
+}
+
 /** TV video has no collapsed state. Audio folds away; phones retain their video dock. */
 export function nativeShellBackTransition(dock: PlaybackDock, snapshot: Pick<NativeShellPlaybackSnapshot, 'authority' | 'fence' | 'dock'>, authority: ShellAuthority, isTV: boolean): DockTransition | undefined {
   if (!sameAuthority(snapshot.authority, authority) || !snapshot.fence || !snapshot.dock.local?.expanded || !sameFence(snapshot.dock.local.fence, snapshot.fence)) return undefined;

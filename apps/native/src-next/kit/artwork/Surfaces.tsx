@@ -1,4 +1,4 @@
-import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Animated, StyleSheet, View} from 'react-native';
 import Reanimated from 'react-native-reanimated';
 import Svg, {Defs, LinearGradient, Mask, RadialGradient, Rect, Stop} from 'react-native-svg';
@@ -40,14 +40,19 @@ const easedFadeStops = (opaqueAt: number) => EASE_SAMPLES.map(t => ({
 
 type Glow = Readonly<{x: number; y: number; rx: number; ry: number; colour: string; stops: readonly (readonly [number, number])[]}>;
 
-function GlowLayer({glows, background}: {glows: readonly Glow[]; background?: string}) {
+const hexAlpha = (color: string, opacity: number): string =>
+  color.startsWith('#') && (color.length === 7 || color.length === 9)
+    ? `${color.slice(0, 7)}${Math.round(Math.max(0, Math.min(1, opacity)) * 255).toString(16).padStart(2, '0')}`
+    : color;
+
+const GlowLayer = React.memo(function GlowLayer({glows, background}: {glows: readonly Glow[]; background?: string}) {
   return <Svg pointerEvents="none" accessible={false} width="100%" height="100%" viewBox="0 0 1000 1000" preserveAspectRatio="none" style={StyleSheet.absoluteFillObject}>
     <Defs>{glows.map((g, i) => <RadialGradient key={i} id={`glow-${i}`} gradientUnits="userSpaceOnUse" cx={g.x * 1000} cy={g.y * 1000} rx={g.rx * 1000} ry={g.ry * 1000}>
       {g.stops.map(([offset, alpha]) => <Stop key={offset} offset={offset} stopColor={g.colour} stopOpacity={alpha}/>)}</RadialGradient>)}</Defs>
     {background ? <Rect width="1000" height="1000" fill={background}/> : null}
     {[...glows].map((_, i) => glows.length - i - 1).map(i => <Rect key={i} width="1000" height="1000" fill={`url(#glow-${i})`}/>)}
   </Svg>;
-}
+});
 
 /** DESIGN.md "Boot and loading", the standard backdrop (binding): ink under the blue and green
  * ambient glows. Phone width draws the glows as a 560 pt band at the top; tablet, desktop and
@@ -59,19 +64,18 @@ function GlowLayer({glows, background}: {glows: readonly Glow[]; background?: st
 export const StandardBackdrop = React.memo(function StandardBackdrop() {
   const {colors, width, layout} = useTheme();
   const band = width < layout.breakpoint.phone;
-  const backdropStyle = [StyleSheet.absoluteFillObject, {backgroundColor: colors.ink}];
+  const backdropStyle = useMemo(() => [StyleSheet.absoluteFillObject, {backgroundColor: colors.ink}], [colors.ink]);
   const observation = useNativeObservation<View>({kind: 'view', semanticId: 'colour-backdrop',
     flattenedStyle: typeof __DEV__ !== 'undefined' && __DEV__ ? StyleSheet.flatten(backdropStyle) : undefined, declaredStyleComplete: true});
-  const blue = colors.accentDeep, green = colors.generatedGreen;
-  const glows: readonly Glow[] = band ? [
-    {x: 0.96, y: -0.06, rx: 0.9, ry: 0.54, colour: blue, stops: [[0, 0.5], [0.48, 0.15], [0.76, 0]]},
-    {x: -0.08, y: 0.3, rx: 0.84, ry: 0.44, colour: green, stops: [[0, 0.5], [0.52, 0.13], [0.78, 0]]},
+  const glows: readonly Glow[] = useMemo(() => band ? [
+    {x: 0.96, y: -0.06, rx: 0.9, ry: 0.54, colour: colors.accentDeep, stops: [[0, 0.5], [0.48, 0.15], [0.76, 0]]},
+    {x: -0.08, y: 0.3, rx: 0.84, ry: 0.44, colour: colors.generatedGreen, stops: [[0, 0.5], [0.52, 0.13], [0.78, 0]]},
     {x: 0.3, y: 0, rx: 0.7, ry: 0.4, colour: colors.ambient, stops: [[0, 0.8], [0.72, 0]]},
   ] : [
-    {x: 0.86, y: 0.04, rx: 0.44, ry: 0.66, colour: blue, stops: [[0, 0.46], [0.46, 0.15], [0.74, 0]]},
-    {x: 0.64, y: 1.04, rx: 0.42, ry: 0.58, colour: green, stops: [[0, 0.6], [0.5, 0.18], [0.76, 0]]},
+    {x: 0.86, y: 0.04, rx: 0.44, ry: 0.66, colour: colors.accentDeep, stops: [[0, 0.46], [0.46, 0.15], [0.74, 0]]},
+    {x: 0.64, y: 1.04, rx: 0.42, ry: 0.58, colour: colors.generatedGreen, stops: [[0, 0.6], [0.5, 0.18], [0.76, 0]]},
     {x: 0.04, y: 0, rx: 0.38, ry: 0.5, colour: colors.ambient, stops: [[0, 0.75], [0.72, 0]]},
-  ];
+  ], [band, colors.accentDeep, colors.generatedGreen, colors.ambient]);
   return <View ref={observation.ref} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" testID="standard-backdrop" style={backdropStyle}>
     <View style={band ? {position: 'absolute', top: 0, left: 0, right: 0, height: 560} : StyleSheet.absoluteFillObject}><GlowLayer glows={glows}/></View>
   </View>;
@@ -118,16 +122,14 @@ function ArtScrims({phone, side, bottom = true, bottomAt = 0.42, top = false, ph
   </Svg></View>;
 }
 
-/** An ink overlay drawn from a token's stops, top to bottom. Re-measures on layout so rotation never leaves a stale SVG height. */
-function OverlayStops({id, stops}: {id: string; stops: readonly Readonly<{at: number; alpha: number}>[]}) {
+/** An ink overlay drawn from a token's stops, top to bottom, using a native linear-gradient (zero SVG or layout re-measure). */
+function OverlayStops({stops}: {id: string; stops: readonly Readonly<{at: number; alpha: number}>[]}) {
   const {colors} = useTheme();
-  const [size, setSize] = useState<Readonly<{width: number; height: number}>>();
-  return <View pointerEvents="none" style={StyleSheet.absoluteFillObject} onLayout={event => {const {width, height} = event.nativeEvent.layout; if (width > 0 && height > 0) setSize(size?.width === width && size.height === height ? size : {width, height});}}>
-    <Svg accessible={false} pointerEvents="none" width={size?.width ?? '100%'} height={size?.height ?? '100%'} viewBox="0 0 1000 1000" preserveAspectRatio="none">
-      <Defs><LinearGradient id={id} x1="0" y1="0" x2="0" y2="100%">{stops.map(stop => <Stop key={stop.at} offset={stop.at} stopColor={colors.ink} stopOpacity={stop.alpha}/>)}</LinearGradient></Defs>
-      <Rect width="1000" height="1000" fill={`url(#${id})`}/>
-    </Svg>
-  </View>;
+  const gradient = useMemo(
+    () => `linear-gradient(to bottom, ${stops.map(stop => `${hexAlpha(colors.ink, stop.alpha)} ${Math.round(stop.at * 1000) / 10}%`).join(', ')})`,
+    [colors.ink, stops],
+  );
+  return <View pointerEvents="none" accessible={false} style={[StyleSheet.absoluteFillObject, {experimental_backgroundImage: gradient}]}/>;
 }
 
 /** tv.html .np-shade, over Q43's served ambient image or the real palette. */

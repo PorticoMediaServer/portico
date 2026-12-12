@@ -12,7 +12,7 @@ import {useTheme} from '../kit/theme';
 import {focusTestID} from '../kit/focus';
 import {tvFocusIds} from './tv-focus';
 import {DockHost, PlayerMorph, bindNativeDock, usePlayerMorph, type DockPresentation,type CastDockBinding} from '../kit/dock';
-import {commandIsCurrent, currentOccupant, dockBarFrame, dockVideoArtEstimate, expandedVideoFrameEstimate, listeningPlayPauseCommand, liveWaitingIdentity, playbackPosition} from '../kit/dock/model';
+import {commandIsCurrent, currentOccupant, dockBarFrame, dockVideoArtEstimate, expandedVideoFrameEstimate, listeningPlayPauseCommand, liveWaitingIdentity, playbackPosition, sameDockStateStructure} from '../kit/dock/model';
 import type {DockHostProps} from '../kit/dock/types';
 import {useTVKeyEvent} from '../platform/tv-keys';
 import {tvPlayPauseTogglesPlayback} from '../platform/tv-play-pause';
@@ -38,7 +38,7 @@ import {listeningNoticeKey} from '../../../../packages/client-core/src/audio-eff
 import {playbackIdentity} from '../../../../packages/client-core/src/presentation/kit-model';
 import type {NativeShellRuntime} from './runtime';
 import {authorityKey, sameAuthority, type ShellAuthority} from './model';
-import {dockSuppressedForRoute, nativeShellBackTransition, tvStartingFullScreen, type NativeShellBounds, type NativeShellPlaybackAdapter, type NativeShellPlaybackSnapshot} from './playback';
+import {createStructuralSnapshotReader, dockSuppressedForRoute, nativeShellBackTransition, sameShellPlaybackStructure, tvStartingFullScreen, type NativeShellBounds, type NativeShellPlaybackAdapter, type NativeShellPlaybackSnapshot} from './playback';
 import {watchSlotInHost, watchSlotIsCurrent} from './watch-slot-layout';
 import type {NativeExpandedVideoSlot, NativeWatchReader} from './watch-outlet';
 import {TVStartFailure} from './TVStartFailure';
@@ -55,7 +55,20 @@ const listeningRouteKey = (route: Readonly<{kind: string}> | undefined) => route
 
 /** Lives above route/tab contents. A stable Surface type keeps the actual native view mounted. */
 export function NativePlaybackLayer({adapter, runtime, authority, contentInset, tvRailExpanded = false, onTVListeningPresenceChange}: {adapter: NativeShellPlaybackAdapter; runtime: NativeShellRuntime; authority: ShellAuthority; contentInset?: number; tvRailExpanded?: boolean; onTVListeningPresenceChange?: (present: boolean) => void}) {
-  const snapshot = useSyncExternalStore(adapter.subscribe, adapter.getSnapshot);
+  const readSnapshot = useMemo(
+    () => typeof createStructuralSnapshotReader === 'function' && typeof sameShellPlaybackStructure === 'function'
+      ? createStructuralSnapshotReader(adapter.getSnapshot, sameShellPlaybackStructure)
+      : adapter.getSnapshot,
+    [adapter],
+  );
+  const snapshot = useSyncExternalStore(adapter.subscribe, readSnapshot);
+  const progressSource = useMemo(() => ({
+    subscribe: adapter.subscribe,
+    getPositionSeconds: () => {
+      const current = adapter.getSnapshot();
+      return current.dock.remote?.positionSeconds ?? current.dock.local?.positionSeconds ?? current.playback.positionSeconds ?? 0;
+    },
+  }), [adapter]);
   const {width, height} = useWindowDimensions(), theme = useTheme(), insets = useSafeAreaInsets();
   // A real server preparation can precede any output fence or session. Its
   // original start owns this status; capacity refusals keep their own surface.
@@ -384,12 +397,14 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
   // listening surface, drawn from the same dock occupant and the listening owner's
   // queue. The dock stays underneath; this never starts a second session.
   const dockedLocal = snapshot.dock.local;
+  const liveDock = adapter.dock.getSnapshot();
+  const dockSnapshot = typeof sameDockStateStructure === 'function' && sameDockStateStructure(liveDock, snapshot.dock) ? liveDock : snapshot.dock;
   const tvStarting = (typeof tvStartingFullScreen === 'function'
     ? tvStartingFullScreen(snapshot, theme.isTV)
     : theme.isTV && !snapshot.retired && !!snapshot.starting && !snapshot.dock.local && !snapshot.startFailure && !snapshot.capacityWait)
     && sameAuthority(snapshot.authority, authority);
-  const listeningPaint = !theme.isTV ? localListeningOccupant(adapter.dock, snapshot.dock, presentation) : null;
-  const nowPlaying = expandedListeningOccupant(adapter.dock, snapshot.dock, presentation);
+  const listeningPaint = !theme.isTV ? localListeningOccupant(adapter.dock, dockSnapshot, presentation) : null;
+  const nowPlaying = expandedListeningOccupant(adapter.dock, dockSnapshot, presentation);
   const previewListening = !nowPlaying ? listeningPaint : null;
   const listeningView: NowPlayingScreenProps | undefined = nowPlaying && (nowPlaying.mode === 'music' || nowPlaying.mode === 'audiobook') ? {
     occupant: nowPlaying, queue: snapshot.queue?.view ?? undefined, artwork: runtime.artwork,
@@ -431,7 +446,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
         <View accessible={false} style={watch ? {position: 'absolute', left: fullFrame.x, top: fullFrame.y, width: fullFrame.width, height: fullFrame.height} : {position: 'absolute', inset: 0}}/>
       </GestureDetector>}
       <View pointerEvents="box-none" style={{position: 'absolute', inset: 0}}>
-        {(!theme.isTV || (!nowPlaying && !dockedLocal?.expanded && !tvStarting)) && <DockHost testID={theme.isTV && fence ? focusTestID(tvFocusIds(authority).surface('playback'), JSON.stringify(fence)) : undefined} dock={adapter.dock} snapshot={snapshot.dock} presentation={{local: presentation,remote:remotePresentation}} castView={castView} morph={morph} onVideoSlot={onSlot} contentInset={contentInset}
+        {(!theme.isTV || (!nowPlaying && !dockedLocal?.expanded && !tvStarting)) && <DockHost testID={theme.isTV && fence ? focusTestID(tvFocusIds(authority).surface('playback'), JSON.stringify(fence)) : undefined} dock={adapter.dock} snapshot={dockSnapshot} progressSource={progressSource} presentation={{local: presentation,remote:remotePresentation}} castView={castView} morph={morph} onVideoSlot={onSlot} contentInset={contentInset}
           visible={snapshot.pictureInPicture?.active !== true && !dockSuppressed}
           tvExpanded={!!dockedLocal?.expanded} tvRailExpanded={tvRailExpanded} returningFromPlayer={!!fence && !!returnedListening.current && sameFence(fence, returnedListening.current)}
           onTVExpandedChange={open => {

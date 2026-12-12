@@ -120,6 +120,9 @@ export function artworkStats() {
 export type ArtworkPlacement = {row: number; group?: string; column?: number; priority?: boolean};
 export const ArtworkPlacementContext = createContext<ArtworkPlacement | null>(null);
 
+const SIZED_URI_CACHE_LIMIT = 1024;
+const sizedUriCache = new Map<string, string>();
+
 /**
  * Slot-aware URL: the server made a small and a large file of every picture when it arrived, so
  * a box asks for the one whose actual pixels cover it at this density, crop and zoom. One picture
@@ -128,7 +131,26 @@ export const ArtworkPlacementContext = createContext<ArtworkPlacement | null>(nu
  */
 export function sizedUri(uri: string, pointWidth: number, pointHeight: number, scale: number, fit: 'cover' | 'contain' = 'cover', zoom = 1): string {
   if (direct() || /[?&]size=/.test(uri)) return uri;
-  return artworkRenditionFor(uri, {width: pointWidth, height: pointHeight, dpr: scale, fit, zoom}).url;
+  const w = Math.round(pointWidth), h = Math.round(pointHeight);
+  const key = `${uri}|${w}|${h}|${scale}|${fit}|${zoom}`;
+  const cached = sizedUriCache.get(key);
+  if (cached !== undefined) {
+    sizedUriCache.delete(key);
+    sizedUriCache.set(key, cached);
+    return cached;
+  }
+  const url = artworkRenditionFor(uri, {width: pointWidth, height: pointHeight, dpr: scale, fit, zoom}).url;
+  sizedUriCache.set(key, url);
+  if (sizedUriCache.size > SIZED_URI_CACHE_LIMIT) sizedUriCache.delete(sizedUriCache.keys().next().value!);
+  return url;
+}
+
+/** Drop in-memory URL/decode tracking caches under OS memory pressure without disrupting in-flight loads. */
+export function evictArtworkMemoryCaches(): void {
+  sizedUriCache.clear();
+  shown.clear();
+  tries.clear();
+  reloads.clear();
 }
 
 /**

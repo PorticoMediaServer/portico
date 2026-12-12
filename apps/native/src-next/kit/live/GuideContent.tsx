@@ -1,6 +1,6 @@
 import React from 'react';
 import {defaultRecordingOptions} from '../../../../../packages/client-core/src/dvr';
-import {legacyChannel, legacyProgram, legacyProgramme, rulerTicks, SLOT_MS} from '../../../../../packages/client-core/src/guide';
+import {legacyChannel, legacyProgram, legacyProgramme, SLOT_MS} from '../../../../../packages/client-core/src/guide';
 import {episodeLabel, programmeTimeRange} from '../../../../../packages/client-core/src/presentation/kit-model';
 import {channelUnavailableMessage} from '../../../../../packages/client-core/src/presentation/live-availability';
 import {Button, Select} from '../controls';
@@ -21,6 +21,9 @@ import {liveGuideEntry, tvProgrammeGroups} from '../../screens/settings-live/tv-
 
 import type {useLiveGuide, GuidePageProps} from '../../pages/shared/live/useLiveGuide';
 
+const getGuideRowItem = (_: unknown, index: number) => index;
+const guideRowKey = (index: number) => String(index);
+
 export function guideFrame(props: GuidePageProps, model: ReturnType<typeof useLiveGuide>): LiveFrameProps {
   const {controller, recordings, ports, runtime} = props;
   const {theme, t, dockTop, serverName, state, guide, data, ids, compact, screenReader, phone, phoneChrome, expandedTouch,
@@ -29,9 +32,9 @@ export function guideFrame(props: GuidePageProps, model: ReturnType<typeof useLi
     recording, setRecording, recordError, setRecordError, series, setSeries, toast, setToast, reminders, later,
     laterRecordings, laterRecording, guideReentry, scopeKey, reentry,
     setRecordingsOpen, recordingsReturn, managementReturn, opener, selectedOpener,
-    list, onViewableItemsChanged, guideOffset, pull, channelWidth, paneLeft, guideEnd, twoPane, width, rowHeight, rowGap, px, end,
+    list, onViewableItemsChanged, pull, channelWidth, paneLeft, guideEnd, twoPane, width, rowHeight, px, end,
     tvRange, revealTVCell, entryOpen, pan, panPosition, panActive, rulerShift, nowShift, nowPillShift, pastShade, earlierNow, laterNow,
-    overscan, clock, goNow, nowX, inNowSpan, open, openChannelMenu, changeChannel, remind, recordLater, askSeries, favorite,
+    clock, goNow, nowX, inNowSpan, ticks, onListLayout, onListScroll, getRowLayout, open, openChannelMenu, changeChannel, remind, recordLater, askSeries, favorite,
     watch, select, chooseSource, sourceOptions, chooseDay, shortDate, fullDate, dayName, dayTrailing, dayNote, days, daysCount,
     today, currentDay, sortOptions, chooseSort, controls, grid, filters, empty, filterEmpty, filterChips,
     managesServer, hasRecordings, conflicts, recordingsLabel, managementUrl, openManagement, serverWide, stale} = model;
@@ -160,9 +163,6 @@ export function guideFrame(props: GuidePageProps, model: ReturnType<typeof useLi
     region={{id: filters, orientation: 'horizontal', entry: state.options.favorites ? 'favorites' : state.options.group ? `group:${state.options.group}` : 'all',
       edges: {left: ids.rail, up: controls, down: grid}}}/>;
   const phoneToolbar = <>{view === 'guide' ? dayPicker : <GuideOnNow label={t('guide.onNow')} clock={clock(now)}/>}{sortPicker}</>;
-  const ticks = rulerTicks(start - overscan, end + overscan, px, state.options.timezone).map(tick => ({
-    at: tick.atMs, left: tick.x - overscan * px, label: clock(tick.atMs) ?? '',
-  }));
   const guideView = <GuideViewport viewport={content} onLayout={event => {setMeasuredWidth(event.nativeEvent.layout.width); measureContent();}}
       leading={insetLeft} trailing={twoPane ? Math.max(insetRight, contentWidth - guideEnd) : insetRight}>
       {state.error !== undefined ? <StateView {...runtime.error(state.error, () => {void controller.loadSources();}, 'live')}/> : empty ? <StateView testID="live-no-sources" variant={compact ? 'centered' : 'inline'} stackActions={compact}
@@ -186,13 +186,13 @@ export function guideFrame(props: GuidePageProps, model: ReturnType<typeof useLi
             past: phone ? pastShade : undefined} : undefined}
           docked={phoneChrome && view === 'guide' ? {earlier: earlierNow, later: laterNow, label: t('guide.now'),
             earlierLabel: t('guide.nowEarlier'), laterLabel: t('guide.nowLater'), onPress: goNow} : undefined}
-          rows={{refreshControl: pull, data: null, getItem: (_, index) => index, getItemCount: () => data.total ?? 12, keyExtractor: index => String(index),
+          rows={{refreshControl: pull, data: null, getItem: getGuideRowItem, getItemCount: () => data.total ?? 12, keyExtractor: guideRowKey,
             initialNumToRender: 12, maxToRenderPerBatch: 12, windowSize: 5, removeClippedSubviews: false,
-            getItemLayout: view === 'list' && !theme.isTV ? undefined : (_, index) => ({index, length: rowHeight + rowGap, offset: index * (rowHeight + rowGap)}),
-            onLayout: () => list.current?.scrollToOffset({offset: guideOffset.current, animated: false}),
-            onScroll: event => {guideOffset.current = event.nativeEvent.contentOffset.y;}, scrollEventThrottle: 64,
-            onScrollEndDrag: event => {guideOffset.current = event.nativeEvent.contentOffset.y;},
-            onMomentumScrollEnd: event => {guideOffset.current = event.nativeEvent.contentOffset.y;},
+            getItemLayout: getRowLayout,
+            onLayout: onListLayout,
+            onScroll: onListScroll, scrollEventThrottle: 64,
+            onScrollEndDrag: onListScroll,
+            onMomentumScrollEnd: onListScroll,
             onViewableItemsChanged,
             renderItem: ({item: index}) => {
               const rowChannel = twoPane && selected ? guide.channelAt(index) : undefined;

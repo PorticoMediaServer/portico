@@ -1,4 +1,4 @@
-import React, {useState, type ReactElement, type ReactNode, type ComponentProps, type Ref} from 'react';
+import React, {useCallback, useMemo, useState, type ReactElement, type ReactNode, type ComponentProps, type Ref} from 'react';
 import {FlatList, Text, View, type ListRenderItemInfo} from 'react-native';
 import {defaultI18n} from '../../../../../packages/i18n/src';
 import {titleTintHue} from '../../../../../packages/client-core/src/presentation/title-page';
@@ -157,10 +157,17 @@ export function RecordingList<Row>({listRef, columns, lead, fade, renderItem, ..
   const [width, setWidth] = useState(0);
   const measureGrid = !theme.isTV && columns !== undefined;
   const cardWidth = theme.isTV ? 385 : columns ? Math.max(1, (width - (columns - 1) * gap) / columns) : 0;
-  return <View style={{flex: 1}} onLayout={measureGrid ? event => setWidth(event.nativeEvent.layout.width) : undefined}>
+  const columnWrapperStyle = useMemo(() => columns && columns > 1 ? {gap} : undefined, [columns, gap]);
+  const contentContainerStyle = useMemo(() => ({gap, paddingBottom: theme.space.xl}), [gap, theme.space.xl]);
+  const handleLayout = useCallback((event: {nativeEvent: {layout: {width: number}}}) => {
+    const measured = event.nativeEvent.layout.width;
+    setWidth(prev => prev === measured ? prev : measured);
+  }, []);
+  const wrappedRenderItem = useCallback((info: ListRenderItemInfo<Row>) => renderItem(info, cardWidth), [renderItem, cardWidth]);
+  return <View style={{flex: 1}} onLayout={measureGrid ? handleLayout : undefined}>
     {lead}
-    {(!measureGrid || width > 0) && <FlatList {...list} ref={listRef} numColumns={columns} columnWrapperStyle={columns && columns > 1 ? {gap} : undefined}
-      renderItem={info => renderItem(info, cardWidth)} contentContainerStyle={{gap, paddingBottom: theme.space.xl}}/>}
+    {(!measureGrid || width > 0) && <FlatList initialNumToRender={10} maxToRenderPerBatch={8} windowSize={5} updateCellsBatchingPeriod={50} {...list} ref={listRef} numColumns={columns} columnWrapperStyle={columnWrapperStyle}
+      renderItem={wrappedRenderItem} contentContainerStyle={contentContainerStyle}/>}
     {fade && <ListEdgeFade edge="bottom" length={theme.targets.touch} opacity={0.94}/>}
   </View>;
 }
@@ -211,8 +218,8 @@ export function RecordingViewTabs({region, choices, value, onChange}: {
 }
 
 function ProgrammeArt({title, seed, image, runtime, width}: {title: string; seed: string; image?: string; runtime?: NativeShellRuntime; width: number}) {
-  const source = image && runtime?.artwork(image), hue = titleTintHue(seed);
-  return <View style={{width, aspectRatio: 16 / 9, backgroundColor: `hsl(${hue}, 32%, 22%)`, borderRadius: 12, overflow: 'hidden'}}><GeneratedArt glyph={(Array.from(title.trim())[0] ?? '').toLocaleUpperCase(defaultI18n.locale)} palette={{first: `hsl(${hue}, 40%, 32%)`, second: `hsl(${hue}, 30%, 12%)`}}/>{source && <Artwork source={source}/>}</View>;
+  const source = image && runtime?.artwork(image), hue = titleTintHue(seed), height = Math.round(width * 9 / 16);
+  return <View style={{width, height, backgroundColor: `hsl(${hue}, 32%, 22%)`, borderRadius: 12, overflow: 'hidden'}}><GeneratedArt glyph={(Array.from(title.trim())[0] ?? '').toLocaleUpperCase(defaultI18n.locale)} palette={{first: `hsl(${hue}, 40%, 32%)`, second: `hsl(${hue}, 30%, 12%)`}}/>{source && <Artwork source={source} width={width} height={height}/>}</View>;
 }
 export function RecordingCard({value, runtime, width, onOpen, onFocus, onBlur}: {value: Group; width: number; runtime: NativeShellRuntime; onOpen: () => void; onFocus: () => void; onBlur: () => void}) {
   const theme = useTheme(), t = defaultI18n.t, recording = value.recording;

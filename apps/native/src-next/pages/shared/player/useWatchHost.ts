@@ -81,12 +81,121 @@ const noticesOn = () => true;
 const groupPlayerVisible = () => groupPort()?.playerVisible?.() !== false;
 const rectKey = (pane: PlayerRect | undefined) => pane ? `${pane.x},${pane.y},${pane.width},${pane.height}` : '';
 
+function samePolicyView(a: NativePlaybackRuntimeSnapshot['policy'], b: NativePlaybackRuntimeSnapshot['policy']): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.finished !== b.finished || a.replay !== b.replay || a.attention !== b.attention) return false;
+  if (a.markers.length !== b.markers.length) return false;
+  for (let i = 0; i < a.markers.length; i++) if (a.markers[i]?.id !== b.markers[i]?.id) return false;
+  if (a.endCountdown?.seconds !== b.endCountdown?.seconds || a.endCountdown?.automatic !== b.endCountdown?.automatic) return false;
+  if (!!a.undo !== !!b.undo) return false;
+  if (a.undo && b.undo && (a.undo.marker.id !== b.undo.marker.id || Math.ceil(a.undo.remainingSeconds) !== Math.ceil(b.undo.remainingSeconds))) return false;
+  if (a.prompt === b.prompt) return true;
+  if (!a.prompt || !b.prompt || a.prompt.kind !== b.prompt.kind) return false;
+  if (a.prompt.kind === 'skip' && b.prompt.kind === 'skip') return a.prompt.marker.id === b.prompt.marker.id;
+  if (a.prompt.kind === 'up-next' && b.prompt.kind === 'up-next') {
+    return a.prompt.offer.id === b.prompt.offer.id
+      && a.prompt.offer.marker?.id === b.prompt.offer.marker?.id
+      && a.prompt.sceneAfterCredits === b.prompt.sceneAfterCredits
+      && a.prompt.countdown?.seconds === b.prompt.countdown?.seconds
+      && a.prompt.countdown?.automatic === b.prompt.countdown?.automatic;
+  }
+  return false;
+}
+
+function liveBehindSeconds(source: NativePlaybackRuntimeSnapshot): number {
+  const edgeUs = source.fence?.kind === 'channel' ? source.playback?.linear?.media?.liveEdgeUs : undefined;
+  if (typeof edgeUs !== 'number' || !Number.isFinite(edgeUs) || edgeUs <= 0) return 0;
+  return Math.max(0, edgeUs / 1_000_000 - (source.playback?.positionSeconds ?? 0));
+}
+
+const sameOptionalFence = (a: PlaybackFence | undefined, b: PlaybackFence | undefined): boolean => !a ? !b : !!b && sameFence(a, b);
+
+/** True when two playback runtime snapshots differ only by non-structural progress ticks.
+ *  When neither snapshot is an expanded video/live playback, WatchHost renders nothing so
+ *  any pure progress tick (including audio/docked ticks) is ignored completely. */
+export function sameWatchPlaybackStructure(a: NativePlaybackRuntimeSnapshot, b: NativePlaybackRuntimeSnapshot): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const aExpandedVideo = !a.retired && !!a.fence && !!a.dock?.local && sameFence(a.dock.local.fence, a.fence)
+    && a.dock.local.expanded === true && (a.dock.local.kind === 'video' || a.dock.local.kind === 'live');
+  const bExpandedVideo = !b.retired && !!b.fence && !!b.dock?.local && sameFence(b.dock.local.fence, b.fence)
+    && b.dock.local.expanded === true && (b.dock.local.kind === 'video' || b.dock.local.kind === 'live');
+  if (!aExpandedVideo && !bExpandedVideo) {
+    return a.retired === b.retired && sameAuthority(a.authority, b.authority) && sameOptionalFence(a.fence, b.fence);
+  }
+  if (aExpandedVideo !== bExpandedVideo) return false;
+  if (a.retired !== b.retired || !sameAuthority(a.authority, b.authority)) return false;
+  if (!sameOptionalFence(a.fence, b.fence)) return false;
+  if (a.dock?.local?.kind !== b.dock?.local?.kind || a.dock?.local?.playing !== b.dock?.local?.playing || a.dock?.local?.expanded !== b.dock?.local?.expanded) return false;
+  const ap = a.playback, bp = b.playback;
+  if (ap !== bp) {
+    if (!ap || !bp) return false;
+    if (ap.phase !== bp.phase || ap.intent !== bp.intent || ap.itemId !== bp.itemId || ap.duration !== bp.duration
+      || ap.intentId !== bp.intentId || ap.playbackRun !== bp.playbackRun || ap.seekRevision !== bp.seekRevision
+      || ap.recovering !== bp.recovering || ap.linearStalled !== bp.linearStalled || ap.preparation !== bp.preparation
+      || ap.audioTracks !== bp.audioTracks || ap.channel !== bp.channel || ap.linear !== bp.linear
+      || ap.audio !== bp.audio || ap.pendingSeek !== bp.pendingSeek || ap.seekError !== bp.seekError
+      || ap.failedSeek !== bp.failedSeek || ap.session !== bp.session || ap.error !== bp.error || ap.ended !== bp.ended) return false;
+    // On playback error, failureKey captures positionSeconds directly.
+    if (ap.phase === 'error' && ap.positionSeconds !== bp.positionSeconds) return false;
+  }
+  if (a.fence?.kind === 'channel') {
+    const ab = liveBehindSeconds(a), bb = liveBehindSeconds(b);
+    if ((ab > 5) !== (bb > 5)) return false;
+    const aMin = ab > 30 ? Math.max(60, Math.round(ab / 60) * 60) : 0;
+    const bMin = bb > 30 ? Math.max(60, Math.round(bb / 60) * 60) : 0;
+    if (aMin !== bMin) return false;
+  }
+  if (!samePolicyView(a.policy, b.policy)) return false;
+  const ac = a.capabilities, bc = b.capabilities;
+  if (ac !== bc) {
+    if (!ac || !bc) return false;
+    if (ac.play !== bc.play || ac.pause !== bc.pause || ac.stop !== bc.stop || ac.retry !== bc.retry
+      || ac.seek !== bc.seek || ac.previous !== bc.previous || ac.next !== bc.next || ac.cast !== bc.cast
+      || ac.quality !== bc.quality || ac.version !== bc.version || ac.audioTrack !== bc.audioTrack
+      || ac.subtitleTrack !== bc.subtitleTrack || ac.subtitlesCanHide !== bc.subtitlesCanHide) return false;
+  }
+  if (a.seekWindow?.startSeconds !== b.seekWindow?.startSeconds || a.seekWindow?.endSeconds !== b.seekWindow?.endSeconds) return false;
+  return a.subject === b.subject
+    && a.entry === b.entry
+    && a.queue?.view === b.queue?.view
+    && a.session === b.session
+    && a.options === b.options
+    && a.subtitles === b.subtitles
+    && a.subtitleStyle === b.subtitleStyle
+    && a.audioTrackSelection === b.audioTrackSelection
+    && a.localTracks === b.localTracks
+    && a.subtitleUnavailable === b.subtitleUnavailable
+    && a.channelGuide === b.channelGuide
+    && a.engine === b.engine
+    && a.lease === b.lease
+    && a.effectiveRate === b.effectiveRate
+    && a.forcedOnly === b.forcedOnly
+    && a.externalPresentationBinding === b.externalPresentationBinding
+    && a.pictureInPicture === b.pictureInPicture
+    && a.startFailure === b.startFailure
+    && a.capacityWait === b.capacityWait
+    && a.initialPresentation === b.initialPresentation
+    && a.firstVideoFrame === b.firstVideoFrame
+    && a.failureReason === b.failureReason
+    && a.starting === b.starting
+    && a.startTimedOut === b.startTimedOut;
+}
+
 /** Persistent chrome sibling above Accounts' single Surface: everything the watch host reads and decides (presentation,
  * layout, full window, the pane fade, notices, the failure capture and the panes' context). Moved from screens/watch/WatchHost
  * as it was; it returns nothing where the host draws nothing (docked, no fence or no surface). */
 export function useWatchHost({authority, current, playback, outlet, runtime, controls, bindings, setPresentation, isTV = false}: WatchHostProps) {
   const noticesEnabled = useSyncExternalStore(bindings.noticePreferences?.subscribe ?? noNoticeSubscription, bindings.noticePreferences?.getSnapshot ?? noticesOn);
-  const source = useSyncExternalStore(playback.subscribe, playback.getSnapshot);
+  const cachedSource = useRef<NativePlaybackRuntimeSnapshot | undefined>(undefined);
+  const readSource = useCallback(() => {
+    const next = playback.getSnapshot();
+    if (cachedSource.current && sameWatchPlaybackStructure(cachedSource.current, next)) return cachedSource.current;
+    cachedSource.current = next;
+    return next;
+  }, [playback]);
+  const source = useSyncExternalStore(playback.subscribe, readSource);
   const groupVisible = useSyncExternalStore(subscribeGroupPort, groupPlayerVisible, noticesOn);
   const state = useSyncExternalStore(controls.subscribe, controls.getSnapshot);
   const liveGuide = useSyncExternalStore(bindings.liveGuide?.subscribe ?? noLiveGuideSubscription, bindings.liveGuide?.getSnapshot ?? emptyLiveGuide);

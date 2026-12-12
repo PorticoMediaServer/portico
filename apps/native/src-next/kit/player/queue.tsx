@@ -67,7 +67,7 @@ export function QueueRow({lead, artwork, title, subtitle, duration, progress, on
     style={{minHeight: tv ? tvSpec.row : wide.row, marginHorizontal: tv ? 0 : theme.space.xs, paddingVertical: theme.space.tight, paddingLeft: tv ? 0 : theme.space.tight, paddingRight: tv ? 0 : theme.space.xs, flexDirection: 'row', alignItems: 'center', gap: tv ? theme.space.sm : theme.space.controlGap, borderRadius: theme.baseRadii.control,
       backgroundColor: playing && !tv ? alpha(theme.colors.text, .1) : 'transparent'}}>
     {!tv && <View style={{width: wide.handle, alignItems: 'center'}}>{glyph}</View>}
-    {artwork && <View style={{width: size, height: size, borderRadius: tv ? tvSpec.rowArtRadius : wide.rowArtRadius, overflow: 'hidden', backgroundColor: theme.colors.raisedSoft}}><Artwork source={artwork}/></View>}
+    {artwork && <View style={{width: size, height: size, borderRadius: tv ? tvSpec.rowArtRadius : wide.rowArtRadius, overflow: 'hidden', backgroundColor: theme.colors.raisedSoft}}><Artwork source={artwork} width={size} height={size}/></View>}
     <View style={{flex: 1, minWidth: 0, gap: theme.space.hairline * 2}}>
       <Text style={[theme.type.rowLabel, {color: playing ? theme.colors.accentStrong : theme.colors.text, fontFamily: theme.type.groupLabel.fontFamily}]}>{title}</Text>
       {(subtitle !== undefined || (duration !== undefined && !!more)) && <Text style={end}>{subtitle}{duration !== undefined && !!more ? `${subtitle !== undefined ? '   ' : ''}${duration}` : ''}</Text>}

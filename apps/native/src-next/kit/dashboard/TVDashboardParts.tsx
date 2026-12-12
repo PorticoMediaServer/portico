@@ -54,7 +54,7 @@ export function TVDashboardSession({focusId, testID, accessibilityLabel, onFocus
   const theme = useTheme();
   return <Focusable focusId={focusId} testID={testID} onFocus={onFocus} onBlur={onBlur} accessibilityRole="text" accessibilityLabel={accessibilityLabel} focusKind="row"
     style={{minHeight: 120, flexDirection: 'row', gap: 22, alignItems: 'center', padding: 16, marginBottom: 8, borderRadius: 18, backgroundColor: theme.colors.raised}}>
-    {artwork && <View style={{width: 130, height: 76, borderRadius: 10, overflow: 'hidden'}}><Artwork source={artwork}/></View>}
+    {artwork && <View style={{width: 130, height: 76, borderRadius: 10, overflow: 'hidden'}}><Artwork source={artwork} width={130} height={76}/></View>}
     <View style={{flex: 1, gap: 8}}>
       <Text {...textLines(1)} style={[shellType(26, 700), {color: theme.colors.text}]}>{title}</Text>
       {secondary.length > 0 && <View style={{flexDirection: 'row', flexWrap: 'wrap', gap: 16}}>{secondary.map((value, index) => <Text {...textLines(1)} key={index} style={[shellType(20), {color: theme.colors.textSecondary, flexShrink: 1}]}>{value}</Text>)}</View>}

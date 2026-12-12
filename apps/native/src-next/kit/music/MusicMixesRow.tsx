@@ -18,7 +18,7 @@ const t = defaultI18n.t;
  * half, with the mix's own style set large inside the cover and its name below. */
 const fanAngles = [-12, -1, 11] as const, fanLefts = [0, .22, .44] as const, fanTops = [.1, 0, .08] as const;
 
-export function MusicMixCard({row, artwork, width = 186, onPlay, onFocus, onMenu, cardRef, disabled}: {
+export const MusicMixCard = React.memo(function MusicMixCard({row, artwork, width = 186, onPlay, onFocus, onMenu, cardRef, disabled}: {
   row: NativeMusicMixRow; artwork: (path: string | undefined) => React.ComponentProps<typeof Artwork>['source']; width?: number; onPlay: () => void;
   onFocus?: () => void; onMenu?: () => void; cardRef?: RefObject<View | null>; disabled?: boolean;
 }) {
@@ -47,7 +47,7 @@ export function MusicMixCard({row, artwork, width = 186, onPlay, onFocus, onMenu
           if (!source) return null;
           return <View key={coverAt.id} style={{position: 'absolute', left: fanWidth * fanLefts[index]!, top: fanHeight * fanTops[index]!, width: cover, height: cover,
             borderRadius: 6, overflow: 'hidden', zIndex: index, borderWidth: 1, borderColor: 'rgba(237,245,250,.16)',
-            transform: [{rotate: `${fanAngles[index]}deg`}], shadowColor: theme.colors.shadow, shadowOpacity: .85, shadowRadius: 22, shadowOffset: {width: 0, height: 12}}}>
+            transform: [{rotate: `${fanAngles[index]}deg`}]}}>
             <Artwork source={source} width={cover} height={cover}/>
           </View>;
         })}
@@ -60,7 +60,7 @@ export function MusicMixCard({row, artwork, width = 186, onPlay, onFocus, onMenu
     <Text {...textLines(2)} style={[browseType(theme, caption.size, 400, 0, caption.size * 1.35),
       {marginTop: caption.top, minHeight: caption.size * 1.35 * 2, color: theme.colors.textTertiary}]}>{artists}</Text>
   </Focusable>;
-}
+});
 
 /** Mixes for you: the server's own profile row, absent until it has something real to draw. */
 export function MusicMixesRow({port, artwork, reportError, title = t('music.mixesForYou'), onOpen, marginHorizontal, active = true, focus, focusScope, onCardFocus, onReady, onLayout}: {

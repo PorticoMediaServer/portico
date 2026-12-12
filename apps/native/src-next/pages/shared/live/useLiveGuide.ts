@@ -5,7 +5,7 @@ import {useAnimatedStyle, useDerivedValue} from 'react-native-reanimated';
 import {dayPrimeTime} from '../../../../../../packages/client-core/src/channel-guide';
 import type { RecordingDraft } from '../../../../../../packages/client-core/src/dvr';
 import {defaultRecordingOptions} from '../../../../../../packages/client-core/src/dvr';
-import {floorTo, guideDayMenu, guideRange, layoutRow, legacyChannel, legacyChannelRow, legacyProgram, legacyProgramme, localDayStart, pxPerMsFor, SLOT_MS, type GuideCell, type GuideChannelRow, type GuideProgram} from '../../../../../../packages/client-core/src/guide';
+import {floorTo, guideDayMenu, guideRange, layoutRow, legacyChannel, legacyChannelRow, legacyProgram, legacyProgramme, localDayStart, pxPerMsFor, rulerTicks, SLOT_MS, type GuideCell, type GuideChannelRow, type GuideProgram} from '../../../../../../packages/client-core/src/guide';
 import {GuideFeatureClient, type GuideAiring, type GuideReminder} from '../../../../../../packages/client-core/src/guide/directory';
 import {liveGuideStale, liveServerWideNotice} from '../../../../../../packages/client-core/src/presentation/live-availability';
 import {repeat} from '../../../../../../packages/client-core/src/timer';
@@ -285,12 +285,22 @@ export function useLiveGuide({controller, recordings, owner, ports, runtime}: Gu
   const earlierNow = useAnimatedStyle(() => ({display: now < (panActive ? panPosition.value / px : start) ? 'flex' : 'none'}), [panActive, start, px, now]);
   const laterNow = useAnimatedStyle(() => ({display: now >= (panActive ? panPosition.value / px + (end - start) : end) ? 'flex' : 'none'}), [panActive, start, end, px, now]);
   const overscan = theme.isTV ? tvRange ? SLOT_MS : 0 : panActive ? (end - start) / 2 : 0;
-  const groups = [...new Set((source ? [source] : state.sources).flatMap(value => value.groups))];
+  const groups = useMemo(() => [...new Set(selectedSources.flatMap(value => value.groups))], [selectedSources]);
   const {locale, hour12} = nativeGuideRegion(runtime.text);
   const clock = useMemo(() => nativeGuideClock(locale, state.options.timezone, hour12, theme.isTV), [locale, state.options.timezone, hour12, theme.isTV]);
   const goNow = () => setStart(floorTo(now, SLOT_MS) - (theme.isTV || phoneChrome ? SLOT_MS : 0));
   const nowX = (now - start) * px, inNowSpan = now >= start && now < end;
-  const range = guideRange(selectedSources), days = guideDayMenu(now, start, state.options.timezone, range);
+  const range = useMemo(() => guideRange(selectedSources), [selectedSources]);
+  const days = useMemo(() => guideDayMenu(now, start, state.options.timezone, range), [now, start, state.options.timezone, range]);
+  const ticks = useMemo(() => rulerTicks(start - overscan, end + overscan, px, state.options.timezone).map(tick => ({
+    at: tick.atMs, left: tick.x - overscan * px, label: clock(tick.atMs) ?? '',
+  })), [start, end, overscan, px, state.options.timezone, clock]);
+  const onListLayout = useCallback(() => {list.current?.scrollToOffset({offset: guideOffset.current, animated: false});}, []);
+  const onListScroll = useCallback((event: {nativeEvent: {contentOffset: {y: number}}}) => {guideOffset.current = event.nativeEvent.contentOffset.y;}, []);
+  const getRowLayout = useMemo(
+    () => view === 'list' && !theme.isTV ? undefined : (_: unknown, index: number) => ({index, length: rowHeight + rowGap, offset: index * (rowHeight + rowGap)}),
+    [view, theme.isTV, rowHeight, rowGap],
+  );
   const daysCount = range.start !== undefined && range.end !== undefined ? days.length : 0;
   const today = localDayStart(now, state.options.timezone), currentDay = localDayStart(start, state.options.timezone);
   const open = useCallback((channel: GuideChannelRow, program?: GuideProgram, node?: View | null) => {selectedOpener.current = node ?? null; setRecordError(undefined); controller.clearMutationError(); setSelected({channel, program});}, [controller]);
@@ -360,7 +370,10 @@ export function useLiveGuide({controller, recordings, owner, ports, runtime}: Gu
     select({sourceId, kind: !selectedSource ? 'all' : selectedSource.provenance, group: undefined});
     list.current?.scrollToOffset({offset: 0, animated: false});
   };
-  const sourceOptions = [{value: '', label: t('channels.all')}, ...state.sources.map(value => ({value: value.provenance === 'library-channel' ? 'library' : value.id, label: value.name}))];
+  const sourceOptions = useMemo(
+    () => [{value: '', label: t('channels.all')}, ...state.sources.map(value => ({value: value.provenance === 'library-channel' ? 'library' : value.id, label: value.name}))],
+    [state.sources, t],
+  );
   const chooseDay = (day: string) => Number(day) === today ? goNow() : setStart(dayPrimeTime(Number(day), state.options.timezone));
   const shortDate = useMemo(() => nativeGuideDate(locale, state.options.timezone, {weekday: 'short', month: 'short', day: 'numeric'}), [locale, state.options.timezone]);
   const longDay = useMemo(() => nativeGuideDate(locale, state.options.timezone, {weekday: 'long'}), [locale, state.options.timezone]);
@@ -396,16 +409,26 @@ export function useLiveGuide({controller, recordings, owner, ports, runtime}: Gu
   const filterActive = !!state.options.favorites || !!state.options.group, hasSources = state.sources.length > 0;
   // A filter chosen again before the guide took its entry cancels it: entry must never pull focus off a chip.
   useEffect(() => {if (filterActive) reentry({kind: 'filter'});}, [filterActive]);
-  const groupCounts = new Map<string, number>();
-  for (const value of selectedSources) for (const group of value.groupCounts) groupCounts.set(group.name, (groupCounts.get(group.name) ?? 0) + group.count);
-  const sortedGroups = [...groups].sort((a, b) => (groupCounts.get(b) ?? 0) - (groupCounts.get(a) ?? 0) || a.localeCompare(b));
-  const visibleGroups = sortedGroups.slice(0, groupChipLimit);
-  if (state.options.group && !visibleGroups.includes(state.options.group) && sortedGroups.includes(state.options.group)) {
-    visibleGroups.push(state.options.group);
-  }
+  const {groupCounts, sortedGroups, favoriteCount, totalChannelCount} = useMemo(() => {
+    const counts = new Map<string, number>();
+    let favs = 0, total = 0;
+    for (const value of selectedSources) {
+      favs += value.favoriteCount;
+      total += value.channelCount;
+      for (const group of value.groupCounts) counts.set(group.name, (counts.get(group.name) ?? 0) + group.count);
+    }
+    const sorted = [...groups].sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0) || a.localeCompare(b));
+    return {groupCounts: counts, sortedGroups: sorted, favoriteCount: hasSources ? favs : undefined, totalChannelCount: hasSources ? total : undefined};
+  }, [selectedSources, groups, hasSources]);
+  const visibleGroups = useMemo(() => {
+    const slice = sortedGroups.slice(0, groupChipLimit);
+    if (state.options.group && !slice.includes(state.options.group) && sortedGroups.includes(state.options.group)) {
+      slice.push(state.options.group);
+    }
+    return slice;
+  }, [sortedGroups, groupChipLimit, state.options.group]);
   const hiddenGroupCount = Math.max(0, sortedGroups.length - visibleGroups.length);
-  const favoriteCount = hasSources ? selectedSources.reduce((sum, value) => sum + value.favoriteCount, 0) : undefined;
-  const allCount = filterActive ? hasSources ? selectedSources.reduce((sum, value) => sum + value.channelCount, 0) : undefined : data.total;
+  const allCount = filterActive ? totalChannelCount : data.total;
   const filterChips = [
     {id: 'all', testID: 'live-filter-all', label: t('channels.filterAll'), count: allCount, selected: !filterActive,
       onPress: () => select({favorites: false, group: undefined})},
@@ -462,7 +485,7 @@ export function useLiveGuide({controller, recordings, owner, ports, runtime}: Gu
     recordingsOpen, setRecordingsOpen, setRecordingsReturn, recordingsReturn, managementReturn, opener, selectedOpener,
     list, visible, onViewableItemsChanged, guideOffset, pull, channelWidth, paneLeft, guideEnd, twoPane, width, rowHeight, rowGap, px, end,
     tvRange, revealTVCell, entryOpen, pan, panPosition, panActive, rulerShift, nowShift, nowPillShift, pastShade, earlierNow, laterNow,
-    overscan, clock, goNow, nowX, inNowSpan, open, openChannelMenu, changeChannel, remind, recordLater, askSeries, favorite,
+    overscan, clock, goNow, nowX, inNowSpan, ticks, onListLayout, onListScroll, getRowLayout, open, openChannelMenu, changeChannel, remind, recordLater, askSeries, favorite,
     watch, select, chooseSource, sourceOptions, chooseDay, shortDate, fullDate, dayName, dayTrailing, dayNote, days, daysCount,
     today, currentDay, sortOptions, chooseSort, controls, grid, filters, empty, filterEmpty, filterChips,
     managesServer, hasRecordings, conflicts, recordingsLabel, managementUrl, openManagement, serverWide, stale};

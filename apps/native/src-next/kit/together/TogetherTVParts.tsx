@@ -165,7 +165,7 @@ export function TogetherTVQueue<T>({region, data, keyOf, item, onViewableItemsCh
             borderTopWidth: index ? theme.space.hairline : 0, borderTopColor: theme.colors.lineSoft}}>
           <View style={{width: theme.space.lg, alignItems: 'center'}}>{row.current ? <Icon name="i-play" size={theme.type.caption.fontSize} color={theme.colors.textTertiary}/>
             : <Text style={[theme.type.captionStrong, {color: theme.colors.textTertiary}]}>{row.number}</Text>}</View>
-          {row.still && <View style={{width: spec.queueStill.width, height: spec.queueStill.height, borderRadius: theme.space.hairline * 7, overflow: 'hidden'}}><Artwork source={row.still}/></View>}
+          {row.still && <View style={{width: spec.queueStill.width, height: spec.queueStill.height, borderRadius: theme.space.hairline * 7, overflow: 'hidden'}}><Artwork source={row.still} width={spec.queueStill.width} height={spec.queueStill.height}/></View>}
           <View style={{flex: 1, minWidth: 0}}>
             <Text style={[theme.type.rowLabel, {color: theme.colors.text}]}>{row.title}</Text>
             {row.facts.length > 0 && <Text style={[theme.type.rowHelp, {color: theme.colors.textTertiary}]}>{row.facts.join('   ')}</Text>}

@@ -9,6 +9,26 @@ export function sameDockFence(a:DockCommand['fence']|undefined,b:DockCommand['fe
  return !!a&&!!b&&sameFence(a,b);
 }
 
+/** True when two dock snapshots represent the same source/mode/transport state, ignoring local
+ *  positionSeconds ticks and sub-second remote position jitter. */
+export function sameDockStateStructure(a: DockState | undefined, b: DockState | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const al = a.local, bl = b.local;
+  if (!!al !== !!bl) return false;
+  if (al && bl && (al.kind !== bl.kind || al.playing !== bl.playing || al.expanded !== bl.expanded
+    || al.queue !== bl.queue || !sameFence(al.fence, bl.fence))) return false;
+  const ar = a.remote, br = b.remote;
+  if (!!ar !== !!br) return false;
+  if (ar && br && (ar.id !== br.id || ar.kind !== br.kind || ar.phase !== br.phase || ar.sequence !== br.sequence
+    || Math.floor(ar.positionSeconds) !== Math.floor(br.positionSeconds)
+    || ar.playback.kind !== br.playback.kind || ar.playback.playing !== br.playback.playing
+    || ar.playback.expanded !== br.playback.expanded || !sameFence(ar.playback.fence, br.playback.fence))) return false;
+  if (!!a.parkedAudio !== !!b.parkedAudio || (a.parkedAudio && b.parkedAudio && !sameFence(a.parkedAudio.fence, b.parkedAudio.fence))) return false;
+  if (!!a.resumeVideo !== !!b.resumeVideo || (a.resumeVideo && b.resumeVideo && !sameFence(a.resumeVideo.fence, b.resumeVideo.fence))) return false;
+  return true;
+}
+
 /** Text changes follow the actual media source, including a local play without a queue. */
 export function dockSourceIdentity(fence: CastDockIdentity | Readonly<{kind: 'local'; playId: string}> | Readonly<{kind: 'queue' | 'channel'; sourceId?: string}>) {
   if(fence.kind==='cast-view')return JSON.stringify([fence.attachmentId,fence.remote.controller,fence.remote.occurrence]);

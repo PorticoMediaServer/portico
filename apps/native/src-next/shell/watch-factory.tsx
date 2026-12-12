@@ -1,4 +1,4 @@
-import React, {useSyncExternalStore} from 'react';
+import React, {useCallback, useRef, useSyncExternalStore} from 'react';
 import {releaseQuietly} from '../../../../packages/client-core/src/cleanup';
 import {shareLinkActions, type NativeShareScope} from '../screens/share/share-actions';
 import type {View} from 'react-native';
@@ -629,7 +629,26 @@ export function createNativeWatchScreens(ports: NativeWatchFactoryPorts) {
     dispose: () => {if (disposed) return; disposed = true; for (const destination of destinations) destination.dispose(); destinations.clear(); starts.dispose(); for (const off of controllerSubscriptions.values()) off(); controllerSubscriptions.clear(); offPlayback(); offAuthority(); offRoute(); for (const request of requests.keys()) request.abort(); requests.clear(); for (const key of [...selections.keys()]) releaseSelection(key); for (const controller of controllers.values()) controller.dispose(); controllers.clear(); lastPage.clear(); offFullWindow?.(); controls.dispose();},
   });
   function Watch(props: Omit<NativeWatchChromeProps, 'controls' | 'playback' | 'source'>) {
-    const source = useSyncExternalStore(ports.playback.subscribe, ports.playback.getSnapshot);
+    const cached = useRef<ReturnType<typeof ports.playback.getSnapshot> | undefined>(undefined);
+    const read = useCallback(() => {
+      const next = ports.playback.getSnapshot(), prev = cached.current;
+      if (prev && prev.retired === next.retired && sameAuthority(prev.authority, next.authority)
+        && (!prev.fence ? !next.fence : !!next.fence && sameFence(prev.fence, next.fence))
+        && prev.dock?.local?.expanded === next.dock?.local?.expanded && prev.dock?.local?.playing === next.dock?.local?.playing
+        && prev.dock?.local?.kind === next.dock?.local?.kind
+        && prev.playback?.phase === next.playback?.phase && prev.playback?.intent === next.playback?.intent
+        && prev.playback?.duration === next.playback?.duration && prev.playback?.itemId === next.playback?.itemId
+        && prev.playback?.recovering === next.playback?.recovering && prev.playback?.linear === next.playback?.linear
+        && prev.policy === next.policy && prev.subject === next.subject && prev.entry === next.entry
+        && prev.queue?.view === next.queue?.view && prev.options === next.options && prev.session === next.session
+        && prev.capabilities === next.capabilities && prev.pictureInPicture === next.pictureInPicture
+        && prev.seekWindow?.startSeconds === next.seekWindow?.startSeconds && prev.seekWindow?.endSeconds === next.seekWindow?.endSeconds) {
+        return prev;
+      }
+      cached.current = next;
+      return next;
+    }, []);
+    const source = useSyncExternalStore(ports.playback.subscribe, read);
     return alive() ? <WatchChromePage {...props} source={source} playback={ports.playback} controls={controls}/> : null;
   }
 }
