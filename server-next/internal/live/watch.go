@@ -129,15 +129,22 @@ func (v *Viewings) StopDevice(userID, signInID int64) {
 }
 
 // Start records a viewing of an input the caller has already tuned with use, in the place
-// held (Hold) for it, if any.
+// held (Hold) for it, if any. It returns a snapshot copy of the Viewing.
 func (v *Viewings) Start(userID, profileID, signInID int64, channelID string, in *Input, use *Use, held string) *Viewing {
+	return v.StartWithAuth(userID, profileID, signInID, db.TokenStamp{}, 0, channelID, in, use, held)
+}
+
+// StartWithAuth records a viewing together with the session stamp and API key id that
+// authorized it, returning a snapshot copy so callers never mutate shared map state unlocked.
+func (v *Viewings) StartWithAuth(userID, profileID, signInID int64, stamp db.TokenStamp, keyID int64, channelID string, in *Input, use *Use, held string) *Viewing {
 	v.mu.Lock()
 	delete(v.held, held)
-	w := &Viewing{ID: "lvs_" + token(10), UserID: userID, ProfileID: profileID, SignInID: signInID, ChannelID: channelID, Grant: token(24),
+	w := &Viewing{ID: "lvs_" + token(10), UserID: userID, ProfileID: profileID, SignInID: signInID, Stamp: stamp, KeyID: keyID, ChannelID: channelID, Grant: token(24),
 		Input: in, done: make(chan struct{}), use: use, Lease: v.now().Add(Lease), Away: use.Away, Name: use.Name, StartedAt: v.now()}
 	v.byID[w.ID], v.byGrant[w.Grant] = w, w
+	cp := *w
 	v.mu.Unlock()
-	return w
+	return &cp
 }
 
 // Get answers a viewing of the account, or false.

@@ -13,6 +13,7 @@
   <Config Name="PGID" Target="PGID" Default="100" Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
   <Config Name="UMASK" Target="UMASK" Default="0077" Type="Variable" Display="advanced" Required="true" Mask="false">0077</Config>
   <Config Name="TZ" Target="TZ" Default="Etc/UTC" Type="Variable" Display="advanced" Required="true" Mask="false">Etc/UTC</Config>
+  <ExtraParams>--stop-timeout 45</ExtraParams>
   <Config Name="Intel or AMD render device" Target="/dev/dri" Default="/dev/dri" Mode="" Description="The Intel or AMD render device for hardware transcoding. Remove it if this server has no GPU; actual codec availability is still probed." Type="Device" Display="always" Required="false" Mask="false">/dev/dri</Config>
   <Config Name="Platform" Target="PORTICO_PLATFORM" Default="unraid" Type="Variable" Display="advanced" Required="false" Mask="false">unraid</Config>
 </Container>

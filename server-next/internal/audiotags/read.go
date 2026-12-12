@@ -539,7 +539,7 @@ func (p *reader) comments(b []byte) {
 		}
 		n := int(binary.LittleEndian.Uint32(b[pos:]))
 		pos += 4
-		if n > len(b)-pos {
+		if n < 0 || n > len(b)-pos {
 			return nil
 		}
 		v := b[pos : pos+n]
@@ -610,7 +610,7 @@ func (p *reader) flacPicture(b []byte) {
 		}
 		n := int(binary.BigEndian.Uint32(b))
 		b = b[4:]
-		if n > len(b) {
+		if n < 0 || n > len(b) {
 			return nil
 		}
 		v := b[:n]
@@ -709,7 +709,7 @@ func (p *reader) ape() {
 		}
 		k := string(b[:z])
 		b = b[z+1:]
-		if size > len(b) {
+		if size < 0 || size > len(b) {
 			return
 		}
 		v := b[:size]
@@ -760,7 +760,7 @@ func (p *reader) chunks(big bool) {
 			b = b[4:]
 			for len(b) >= 8 {
 				size := int(binary.LittleEndian.Uint32(b[4:]))
-				if size > len(b)-8 {
+				if size < 0 || size > len(b)-8 {
 					break
 				}
 				key := map[string]string{"INAM": "title", "IART": "artist", "IPRD": "album", "ICRD": "date", "IGNR": "genre", "ICMT": "description", "ITRK": "track", "IPUB": "publisher"}[string(b[:4])]

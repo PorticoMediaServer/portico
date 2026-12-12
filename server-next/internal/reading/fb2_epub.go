@@ -135,43 +135,48 @@ func (p *fb2Parser) finish() *fb2Book {
 	return &fb2Book{names: names, docs: docs}
 }
 
-func (p *fb2Parser) resolveRefs(xhtml, currentPart string) string {
-	// Resolve <img src="fb2bin:ID" alt=""/> placeholders.
-	for {
-		const prefix = `<img src="fb2bin:`
-		at := strings.Index(xhtml, prefix)
-		if at < 0 {
-			break
-		}
-		end := strings.Index(xhtml[at+len(prefix):], `" alt=""/>`)
-		if end < 0 {
-			break
-		}
-		id := xhtml[at+len(prefix) : at+len(prefix)+end]
-		replacement := ""
-		if bin, ok := p.binaries[id]; ok {
-			replacement = fmt.Sprintf(`<img src="%s" alt=""/>`, bin.fileName)
-		}
-		xhtml = xhtml[:at] + replacement + xhtml[at+len(prefix)+end+len(`" alt=""/>`):]
+func replacePlaceholders(s, prefix, suffix string, resolve func(id string) string) string {
+	if !strings.Contains(s, prefix) {
+		return s
 	}
-	// Resolve <a href="fb2ref:ID"> placeholders to cross-part or local anchors.
+	var b strings.Builder
+	b.Grow(len(s))
+	rest := s
 	for {
-		const prefix = `<a href="fb2ref:`
-		at := strings.Index(xhtml, prefix)
+		at := strings.Index(rest, prefix)
 		if at < 0 {
+			b.WriteString(rest)
 			break
 		}
-		end := strings.Index(xhtml[at+len(prefix):], `">`)
+		b.WriteString(rest[:at])
+		afterPrefix := rest[at+len(prefix):]
+		end := strings.Index(afterPrefix, suffix)
 		if end < 0 {
+			b.WriteString(rest[at:])
 			break
 		}
-		id := xhtml[at+len(prefix) : at+len(prefix)+end]
+		b.WriteString(resolve(afterPrefix[:end]))
+		rest = afterPrefix[end+len(suffix):]
+	}
+	return b.String()
+}
+
+func (p *fb2Parser) resolveRefs(xhtml, currentPart string) string {
+	// Resolve <img src="fb2bin:ID" alt=""/> placeholders in linear time.
+	xhtml = replacePlaceholders(xhtml, `<img src="fb2bin:`, `" alt=""/>`, func(id string) string {
+		if bin, ok := p.binaries[id]; ok {
+			return fmt.Sprintf(`<img src="%s" alt=""/>`, bin.fileName)
+		}
+		return ""
+	})
+	// Resolve <a href="fb2ref:ID"> placeholders to cross-part or local anchors in linear time.
+	xhtml = replacePlaceholders(xhtml, `<a href="fb2ref:`, `">`, func(id string) string {
 		target := "#" + id
 		if dest, ok := p.anchorPart[id]; ok && dest != currentPart {
 			target = dest + "#" + id
 		}
-		xhtml = xhtml[:at] + fmt.Sprintf(`<a href="%s">`, target) + xhtml[at+len(prefix)+end+len(`">`):]
-	}
+		return fmt.Sprintf(`<a href="%s">`, target)
+	})
 	return xhtml
 }
 

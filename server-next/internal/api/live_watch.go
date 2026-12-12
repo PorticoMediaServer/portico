@@ -227,9 +227,7 @@ func (s *Server) watchSourceChannel(r *http.Request, ch db.LiveChannel, asked st
 		}
 	}
 	caller := CallerFrom(ctx)
-	v := s.viewings.Start(c.Viewer.UserID, c.Viewer.ProfileID, c.SignInID, ch.PublicID, in, use, held)
-	s.viewings.SetAuth(v.ID, caller.Stamp, caller.KeyID)
-	v.Stamp, v.KeyID = caller.Stamp, caller.KeyID
+	v := s.viewings.StartWithAuth(c.Viewer.UserID, c.Viewer.ProfileID, c.SignInID, caller.Stamp, caller.KeyID, ch.PublicID, in, use, held)
 	if s.liveHLS != nil {
 		// The same planner as a title's decides how this device plays the channel.
 		conversion := live.Conversion{SessionID: v.ID, Input: in, Network: liveNetwork(asked, c.AtHome)}

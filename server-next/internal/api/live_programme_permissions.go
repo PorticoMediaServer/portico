@@ -52,6 +52,20 @@ func (s *Server) liveViewingAllowed(ctx context.Context, view live.Viewing) (boo
 			return false, err
 		}
 	}
+	if view.Away {
+		if v, _ := s.access.current(); v.SignInFromOutside == "owner" {
+			account, err := s.db.Account(ctx, view.UserID)
+			if errors.Is(err, db.ErrNotFound) {
+				return false, nil
+			}
+			if err != nil {
+				return false, err
+			}
+			if account.Role != "owner" {
+				return false, nil
+			}
+		}
+	}
 	if err := s.db.AccountOpen(ctx, view.UserID, !view.Away, s.now()); err != nil {
 		if errors.Is(err, db.ErrAwayFromHome) || errors.Is(err, db.ErrOutsideHours) || errors.Is(err, db.ErrNotFound) {
 			return false, nil

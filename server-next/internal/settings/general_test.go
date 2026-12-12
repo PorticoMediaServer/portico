@@ -33,6 +33,8 @@ func TestGeneralUpdateAddressRejectsForbiddenAndPrivateTargets(t *testing.T) {
 		"http://192.168.1.50/releases.json",
 		"http://100.64.0.1/releases.json",
 		"http://[fc00::1]/releases.json",
+		"https://[fe80::1%25eth0]/releases.json",
+		"https://[2001:db8::1%25eth0]/releases.json",
 		"https://user:pass@updates.example.com/latest.json",
 		"https://updates.example.com/latest.json#frag",
 		"ftp://updates.example.com/latest.json",
