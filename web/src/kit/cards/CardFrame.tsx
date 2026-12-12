@@ -71,7 +71,7 @@ export function CardFrame({children, art, artStyle, artPart, kind, primaryClassN
   return <article ref={interactionRoot} className={cx(styles.card, styles[kind], styles[`context-${props.context ?? 'shelf'}`], props.density === 'grid' && styles['context-grid'], selection?.active && styles.selecting, selection?.checked && styles.selected, selection?.preview && styles.range, !!holdGesture.hold && styles.holding, props.next && styles.next, className)} style={style} data-card-kind={kind} data-disabled={disabled || undefined}
     {...rangeInteraction}>
     <button type="button" disabled={disabled} ref={primaryRef} className={cx(styles.primary, primaryClassName)} aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} aria-pressed={selection?.active ? selection.checked : undefined} onClick={click} onFocus={retained ? undefined : props.onFocus} onBlur={event => {holdGesture.cancel(); if (!retained) props.onBlur?.(event);}}
-      onKeyDown={event => { if (!retained && event.key === 'Escape') { holdGesture.cancel(); if (selection?.active) { event.preventDefault(); event.stopPropagation(); selection.onExit(); } } }}
+      onKeyDown={event => { if (!retained && !event.defaultPrevented && event.key === 'Escape') { holdGesture.cancel(); if (selection?.active) { event.preventDefault(); event.stopPropagation(); selection.onExit(); } } }}
       {...holdGesture.handlers}>
       <span id={titleId} className={styles.accessible}>{model.title}</span>{description && <span id={descriptionId} className={styles.accessible}>{description}</span>}
       {art !== undefined ? <span className={styles.artWrap} style={artStyle} data-part={artPart}>
@@ -97,7 +97,7 @@ export function CardCaption({model, titleLines = 2, extraCaption, textPresentati
 }
 
 export function CardBadges({watched, completionLabel, watchedLabel, isNew, progress}: {watched?: boolean; completionLabel?: string; /** The accessible name for a bare check; video keeps "Watched". */ watchedLabel?: string; isNew?: boolean; progress?: number}) {
-  return <>{isNew && <span className={styles.newBadge}>{defaultI18n.t('next.cards.new')}</span>}{watched && <span className={cx(styles.watched, !!completionLabel && styles.finished)} aria-label={completionLabel ?? watchedLabel ?? defaultI18n.t('next.cards.watched')}><Icon name="i-check" size={16} />{completionLabel}</span>}<Progress value={progress} edge /></>;
+  return <>{isNew && <span className={styles.newBadge}>{defaultI18n.t('next.cards.new')}</span>}{watched && <span className={cx(styles.watched, !!completionLabel && styles.finished)} role={completionLabel ? undefined : 'img'} aria-label={completionLabel ?? watchedLabel ?? defaultI18n.t('next.cards.watched')}><Icon name="i-check" size={16} />{completionLabel}</span>}<Progress value={progress} edge /></>;
 }
 
 export const tintStyle = (tint?: string): CSSProperties => tint ? {'--cards-tint': tint} as CSSProperties : {};

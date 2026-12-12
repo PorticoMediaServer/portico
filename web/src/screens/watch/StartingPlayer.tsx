@@ -5,6 +5,7 @@ import type {WebPlaybackStartDisplay, WebPlaybackStarting} from '../../platform/
 import type {ShellArtwork} from '../../shell/artwork';
 import {Artwork} from '../../kit/artwork';
 import {Button} from '../../kit/controls';
+import {restoreFocus, trapFocusTab} from '../../kit/overlays/focus-trap';
 import styles from './starting-player.module.css';
 
 const t = defaultI18n.t;
@@ -31,11 +32,14 @@ export function StartingPlayer({starting, artwork, environment}: {starting: WebP
     root.current?.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true});
     return () => {
       const expandedSurface = document.querySelector('[data-watch-screen]:not([hidden]):not([inert]),[data-watch-music]:not([inert]),[data-watch-audiobook]');
-      if (restore.current?.isConnected && !expandedSurface) restore.current.focus({preventScroll: true});
+      if (!expandedSurface) restoreFocus(restore.current);
     };
   }, [starting.key]);
   return <div ref={root} className={styles.player} role="dialog" aria-modal="true" aria-label={identity.title} aria-busy="true"
-    onKeyDown={event => {if (event.key === 'Escape') {event.preventDefault(); starting.stop();}}}>
+    onKeyDown={event => {
+      if (event.key === 'Tab') { trapFocusTab(event, root.current); return; }
+      if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); starting.stop(); }
+    }}>
     <StartPicture display={starting.display} artwork={artwork}/>
     <div className={styles.bar}>
       <Button variant="glass" icon="i-x" iconOnly aria-label={t('next.dock.stop')} onClick={starting.stop}/>

@@ -50,7 +50,7 @@ export function Toast({open, onOpenChange, message, action, icon, artwork, tone 
         exitTransform.current = `translate(${exitX}px,${exitY}px)`; onOpenChange(false, 'gesture');
       }
       else {
-        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches || !!event.currentTarget.closest('[data-reduce-motion="true"]');
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches || !!event.currentTarget.closest('[data-reduce-motion="true"]') || document.documentElement?.dataset?.reduceMotion === 'true' || document.body?.dataset?.reduceMotion === 'true';
         const xs = springFrames(x, 0, current.velocityX, springs.snap, 371), ys = springFrames(y, 0, current.velocityY, springs.snap, 371);
         if (!reduced) animation.current = event.currentTarget.animate(xs.map((value, index) => ({transform: `translate(${value}px,${ys[index]}px)`})), {duration: 371, easing: 'linear'});
         event.currentTarget.style.transform = 'none'; event.currentTarget.style.opacity = '1';

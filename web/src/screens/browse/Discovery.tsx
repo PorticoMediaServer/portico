@@ -201,7 +201,7 @@ function RecentTile({entry, index, section, actions, artwork, nowPlayingAlbumId,
   return <div role="listitem" className={styles.item} data-selecting={cardSelection?.active || undefined} data-selected={cardSelection?.checked || undefined}>
     <button type="button" className={styles.tile} data-playing={playing || undefined} {...hold.handlers}
       onBlur={() => hold.cancel()}
-      onKeyDown={event => { if (event.key !== 'Escape') return; hold.cancel(); if (action.selection?.active) { event.preventDefault(); event.stopPropagation(); action.selection.onExit(); } }}
+      onKeyDown={event => { if (event.defaultPrevented || event.key !== 'Escape') return; hold.cancel(); if (action.selection?.active) { event.preventDefault(); event.stopPropagation(); action.selection.onExit(); } }}
       onClick={event => { if (hold.consumeClick()) {event.preventDefault(); return;} if (action.selection?.active) {action.selection.onToggle({range: event.shiftKey, source: event.detail === 0 ? 'keyboard' : 'pointer'}); return;} action.onOpen(); }}>
       <span className={styles.art}>{art && <Artwork source={art} alt="" />}</span>
       <span className={styles.copy}><span className={styles.title}>{playing && <span className={styles.levels} role="img" aria-label={defaultI18n.t('next.browse.playing')}><i/><i/><i/></span>}{title}</span>

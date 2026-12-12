@@ -99,7 +99,7 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
   const i18n = useI18n() ?? defaultI18n, t = i18n.t;
   const size = useSyncExternalStore(subscribeWindow, windowSize, serverSize).split(':').map(Number), width = size[0]!, height = size[1]!;
   const coarsePointer = useCoarsePointer(), touchTablet = coarsePointer && width >= 600;
-  const root = useRef<HTMLDivElement>(null), chrome = useRef<HTMLDivElement>(null), body = useRef<HTMLDivElement>(null), panelAnchor = useRef<HTMLButtonElement>(null), moreAnchor = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLDivElement>(null), chrome = useRef<HTMLDivElement>(null), body = useRef<HTMLDivElement>(null), panelAnchor = useRef<HTMLButtonElement>(null), moreAnchor = useRef<HTMLButtonElement>(null), shortcutsAnchor = useRef<HTMLElement | null>(null);
   const gestureScreen = videoGesture?.screen;
   const attachRoot = useCallback((node: HTMLDivElement | null) => {root.current = node;if (gestureScreen) gestureScreen.current = node;}, [gestureScreen]);
   const gestureInput = useRef<{id: number; port: NonNullable<WatchScreenProps['videoGesture']>['port']} | undefined>(undefined);
@@ -291,7 +291,7 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
     if (current.current.gestureActive) return;
     if (!panel && !externalPanel && !more && !shortcuts && !stillWatching && !watchShortcutTarget(event.target)
       && revealVideoControlsOnTab(event, chromeVisible, backwards => {reveal(); requestControlsFocus({backwards});})) return;
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || watchShortcutTarget(event.target) || panel || externalPanel || more || shortcuts) return;
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || watchShortcutTarget(event.target) || panel || externalPanel || more || shortcuts || liveGuideOpen) return;
     if ((event.key === ' ' || event.key === 'Enter') && event.target instanceof Element && event.target.closest('button,a')) return;
     const step = liveChrome ? null : watchStepIntent(current.current.binding.runtime, current.current.snapshot, event.key);
     if (step) { event.preventDefault(); send(step); reveal(); return; }
@@ -343,7 +343,7 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
     } else if (key === 'f') { event.preventDefault(); toggleFullscreen(); reveal(); return; }
     else if (key === 'i' && windowPort?.pictureInPicture) { event.preventDefault(); effect(windowPort.pictureInPicture.toggle); reveal(); return; }
     else if (key === 'z' && windowPort?.fit) { event.preventDefault(); effect(windowPort.fit.toggle); reveal(); return; }
-    else if (key === '?') { event.preventDefault(); setShortcuts(true); reveal(); return; }
+    else if (key === '?') { event.preventDefault(); shortcutsAnchor.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setShortcuts(true); reveal(); return; }
     else if (key === 'escape') { event.preventDefault(); if (fullWindow) setFullWindow(false); else if (windowPort?.fullscreen?.active) effect(windowPort.fullscreen.toggle); else onCollapse(); return; }
     if (intent) { event.preventDefault(); send(intent); reveal(); }
   };
@@ -416,7 +416,7 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
     ...(windowPort?.fit ? [{id: 'fit', label: t(windowPort.fit.value === 'cover' ? 'web.player.fit.contain' : 'web.player.fit.fill'), icon: 'i-fith' as const, onSelect: () => effect(windowPort.fit!.toggle)}] : []),
     ...(surfaces?.more ?? []).map(item => ({id: item.id, label: item.label, onSelect: () => effect(item.action)})),
     ...(liveChrome ? [{id: 'live-recordings', label: t('guide.viewRecordings'), icon: 'i-rec' as const, onSelect: liveChrome.openRecordings}] : []),
-    {id: 'shortcuts', label: t('player.shortcuts'), icon: 'i-kbd', onSelect: () => setShortcuts(true)},
+    {id: 'shortcuts', label: t('player.shortcuts'), icon: 'i-kbd', onSelect: () => { shortcutsAnchor.current = moreAnchor.current; setShortcuts(true); }},
   ];
   const liveRight = <>
     {!coarsePointer && can('volume') && <PlayerVolume value={presentation?.volume ?? 1} muted={!!presentation?.muted} label={t('player.volume')} muteLabel={t(presentation?.muted ? 'player.unmute' : 'player.mute')}
@@ -621,9 +621,9 @@ export function WatchScreen({binding, snapshot, expanded, onCollapse, onControls
       {/* A live channel has no title page: under an upright picture the watch page is the channel's (the owner's 18 Nov ruling). */}
       {surfaces?.body ?? (liveChrome && <LivePage port={liveChrome} reportError={binding.reportError}/>)}
     </div>
-    {panelPresence.shown === 'chapters' ? <PanelPresence leaving={panelPresence.leaving}><WatchChaptersDrawer chapters={chapters} onSeek={seconds => send({kind: 'seek', seconds})} onClose={() => setPanel(null)} /></PanelPresence>
+    {panelPresence.shown === 'chapters' ? <PanelPresence leaving={panelPresence.leaving}><WatchChaptersDrawer chapters={chapters} onSeek={seconds => send({kind: 'seek', seconds})} onClose={() => setPanel(null)} returnFocusRef={panelAnchor} /></PanelPresence>
       : surfaces && panelPresence.shown && <PanelPresence leaving={panelPresence.leaving}>{surfaces.render({panel: panelPresence.shown, snapshot, available: surfaces.available, reportProblem: surfaces.more?.find(action => action.id === 'report-problem'), layout: width < 1024 ? 'phone' : 'desktop', landscape: width < 1024 && width > height, phoneTop: portrait ? geometry?.picture ? geometry.picture.top + geometry.picture.height : width * 9 / 16 + (window.visualViewport?.offsetTop ?? 0) : 0, close: () => setPanel(null), show: next => showPanel(next), returnFocusRef: panelAnchor})}</PanelPresence>}
     <Menu className={styles.playerMenu} open={more} onOpenChange={setMore} title={t('player.more')} anchorRef={moreAnchor} returnFocusRef={moreAnchor} presentation="anchored" width={300} items={menuItems} />
-    <KeyboardShortcuts open={shortcuts} onOpenChange={setShortcuts} skipBackSeconds={binding.skips.back} skipForwardSeconds={binding.skips.forward} returnFocusRef={moreAnchor} />
+    <KeyboardShortcuts open={shortcuts} onOpenChange={setShortcuts} skipBackSeconds={binding.skips.back} skipForwardSeconds={binding.skips.forward} returnFocusRef={shortcutsAnchor} />
   </div>;
 }

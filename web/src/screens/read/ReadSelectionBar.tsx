@@ -39,7 +39,7 @@ export function ReadSelectionBar(props: Props) {
   };
   const disabled = !props.selection.size || !!opening;
   return <>
-    <div className={styles.bar} role="toolbar" aria-label={t('next.selection.selection')} onKeyDown={event => {if (event.key === 'Escape') {event.preventDefault(); close(); props.onExit();}}}>
+    <div className={styles.bar} role="toolbar" aria-label={t('next.selection.selection')} onKeyDown={event => {if (!event.defaultPrevented && event.key === 'Escape') {event.preventDefault(); close(); props.onExit();}}}>
       <Button variant="text" className={styles.cancel} onClick={() => {close(); props.onExit();}}>{t('next.selection.cancel')}</Button>
       <b>{t('next.selection.selected', {count: props.selection.size})}<small>{t('next.reader.bulkLimit', {count: 200})}</small></b>
       <div className={styles.actions}>

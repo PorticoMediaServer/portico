@@ -7,6 +7,7 @@ import type {WebPlaybackStartTimedOut} from '../../platform/playback/types';
 import type {WebPlaybackAuthority} from '../../platform/playback/types';
 import type {WatchPlaybackContext} from './play-on-binding';
 import {router} from '../../router';
+import {restoreFocus, trapFocusTab} from '../../kit/overlays/focus-trap';
 import {PlaybackFailure} from '../../kit/states/PlaybackFailure';
 import {WatchStreamLimitSessions} from './StreamLimitSessions';
 import compact from './start-problem.module.css';
@@ -21,7 +22,7 @@ export function WatchStartFailure({failure, authority, context, reportError}: {f
   useLayoutEffect(() => {
     restore.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     root.current?.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true});
-    return () => {if (restore.current?.isConnected) restore.current.focus({preventScroll: true});};
+    return () => {restoreFocus(restore.current);};
   }, [failure]);
   if (!failure.isCurrent()) return null;
   const mayConfigure = () => {
@@ -42,16 +43,10 @@ export function WatchStartFailure({failure, authority, context, reportError}: {f
       : playbackUserMessage(failure.scope === 'account' ? 'owner_account_cap' : failure.scope === 'server' ? 'owner_server_cap' : undefined)
     : undefined;
   // J-27: a start refused before its first frame is a compact card where the person was, never a full screen.
-  return <div ref={root} className={compact.card} role="alertdialog" aria-label={t('next.states.playbackStopped')}
+  return <div ref={root} className={compact.card} role="alertdialog" aria-modal="true" aria-label={t('next.states.playbackStopped')}
     onKeyDown={event => {
-      if (event.key === 'Escape') {event.preventDefault();failure.cancel();}
-      if (event.key === 'Tab') {
-        const buttons = Array.from(root.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
-        const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
-        if (buttons.length && (event.shiftKey ? at <= 0 : at < 0 || at === buttons.length - 1)) {
-          event.preventDefault();buttons[event.shiftKey ? buttons.length - 1 : 0]?.focus();
-        }
-      }
+      if (event.key === 'Escape' && !event.defaultPrevented) {event.preventDefault();event.stopPropagation();failure.cancel();return;}
+      if (event.key === 'Tab') trapFocusTab(event, root.current);
     }}>
     <PlaybackFailure layout="compact" owner={owner} error={failure.code} heading={limit ? t('next.states.streamLimit', {count: limit.playing}) : undefined} sentence={sentence}
       onRetry={failure.retryable && (failure.scope !== 'account' || failure.automaticRecoveryExhausted) ? failure.retry : undefined} onClose={configure ?? failure.cancel}
@@ -65,11 +60,18 @@ export function WatchStartFailure({failure, authority, context, reportError}: {f
  * f8): the title's picture, frozen and dimmed, the plain reason, Try again and Back. The deadline
  * case keeps its own words; a refused start names what failed through the playback vocabulary. */
 export function WatchStartTimedOut({timedOut, reportError}: {timedOut: WebPlaybackStartTimedOut; reportError: (error: unknown) => void}) {
-  const root = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {root.current?.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true});}, [timedOut]);
+  const root = useRef<HTMLDivElement>(null), restore = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    restore.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    root.current?.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true});
+    return () => {restoreFocus(restore.current);};
+  }, [timedOut]);
   const deadline = timedOut.code === undefined;
-  return <div ref={root} className={compact.card} data-start-problem={timedOut.code ?? 'playback_start_timeout'} role="alertdialog" aria-label={t(deadline ? 'web.player.error.startTitle' : 'next.states.playbackStopped')}
-    onKeyDown={event => {if (event.key === 'Escape') {event.preventDefault();timedOut.close();}}}>
+  return <div ref={root} className={compact.card} data-start-problem={timedOut.code ?? 'playback_start_timeout'} role="alertdialog" aria-modal="true" aria-label={t(deadline ? 'web.player.error.startTitle' : 'next.states.playbackStopped')}
+    onKeyDown={event => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {event.preventDefault();event.stopPropagation();timedOut.close();return;}
+      if (event.key === 'Tab') trapFocusTab(event, root.current);
+    }}>
     <PlaybackFailure layout="compact" error={timedOut.code ?? 'playback_start_timeout'} heading={deadline ? t('web.player.error.startTitle') : undefined} sentence={timedOut.sentence ?? (deadline ? t('web.player.error.startBody') : undefined)}
       onRetry={timedOut.retry} onClose={timedOut.close} closeLabel={t('action.close')} onError={reportError}/>
   </div>;

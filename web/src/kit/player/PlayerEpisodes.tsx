@@ -5,6 +5,7 @@ import type {ArtworkSource} from '../artwork/types';
 import {Icon} from '../Icon';
 import {Chip} from '../controls';
 import {Menu, type MenuEntry} from '../overlays';
+import {restoreFocus, trapFocusTab} from '../overlays/focus-trap';
 import {PlayerControl} from './parts';
 import type {PlayerEpisodeList, PlayerEpisodeRow, PlayerPanelContext} from './panel-types';
 import styles from './episodes.module.css';
@@ -36,15 +37,25 @@ export function PlayerEpisodes({episodes, context, locale, artwork, onPlay, onSe
   reportError: (error: unknown) => void;
 }) {
   const [seasons, setSeasons] = useState(false), chip = useRef<HTMLButtonElement>(null), root = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { root.current?.focus({preventScroll: true}); }, []);
+  useLayoutEffect(() => {
+    const node = root.current;
+    const opener = context.returnFocusRef.current ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    node?.focus({preventScroll: true});
+    return () => {
+      const doc = node?.ownerDocument ?? (typeof document !== 'undefined' ? document : undefined);
+      const active = doc?.activeElement;
+      if (!active || active === doc?.body || node?.contains(active)) restoreFocus(opener, doc);
+    };
+  }, [context.returnFocusRef]);
   const season = episodes.seasons.find(value => value.id === episodes.seasonId) ?? episodes.seasons[0];
   const act = (work: () => void | Promise<void>) => { try { void Promise.resolve(work()).catch(reportError); } catch (error) { reportError(error); } };
   const seasonItems: MenuEntry[] = episodes.seasons.map(value => ({
     id: value.id ?? 'all', label: value.title || t('next.kit.season', {number: value.number}), selected: value.id === episodes.seasonId,
     onSelect: () => { if (value.id !== episodes.seasonId) act(() => onSeason(value.id)); },
   }));
-  return <div ref={root} tabIndex={-1} className={styles.drawer} role="dialog" aria-label={t('next.controls.episodes')} data-watch-episodes onKeyDown={event => {
-    if (event.key !== 'Escape') return;
+  return <div ref={root} tabIndex={-1} className={styles.drawer} role="dialog" aria-modal="true" aria-label={t('next.controls.episodes')} data-watch-episodes onKeyDown={event => {
+    if (event.key === 'Tab') { trapFocusTab(event, root.current); return; }
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
     event.preventDefault(); event.stopPropagation(); context.close();
   }}>
     <div className={styles.head}>

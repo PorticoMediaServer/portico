@@ -2,13 +2,10 @@ import {useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExtern
 import {easings, motion, reducedMotion} from '@design';
 import type {OverlayChange, OverlayDismissReason} from './types';
 import {captureListFocusReturn, type ListFocusReturn} from '../layout/removal-focus-owner';
+import {focusElement, focusable, focusableSelector, restoreFocus, trapFocusTab} from './focus-trap';
 
+export {focusElement, focusable, focusableSelector, restoreFocus, trapFocusTab};
 export const classes = (...values: (string | undefined | false)[]) => values.filter(Boolean).join(' ');
-export const focusableSelector = 'button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
-export function focusable(root: ParentNode): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>(focusableSelector)).filter(element => !element.closest('[inert],[hidden],[aria-hidden="true"]') && element.getClientRects().length > 0);
-}
-export function focusElement(element: HTMLElement | null | undefined) { if (element?.isConnected) element.focus({preventScroll: true}); }
 
 /** Portalled child surfaces must paint above the dialog that contains their trigger. */
 export function useInDialog(open: boolean, anchor: RefObject<HTMLElement | null>) {
@@ -112,8 +109,9 @@ export function isPermittedOutsideOverlay(event: Event): boolean {
 
 export function useSurfaceFocus(open: boolean, initialFocusRef?: RefObject<HTMLElement | null>, returnFocusRef?: RefObject<HTMLElement | null>) {
   const opener = useRef<HTMLElement | null>(null);
+  const initialTarget = useRef(initialFocusRef);
   const returnTarget = useRef(returnFocusRef);
-  useLayoutEffect(() => {returnTarget.current = returnFocusRef;}, [returnFocusRef]);
+  useLayoutEffect(() => {initialTarget.current = initialFocusRef; returnTarget.current = returnFocusRef;}, [initialFocusRef, returnFocusRef]);
   const suppressRestore = useRef(false);
   type Opening = {target: HTMLElement | null; list?: ListFocusReturn; content: HTMLElement | null};
   const [opening, setOpening] = useState<Opening | null>(null);
@@ -134,7 +132,16 @@ export function useSurfaceFocus(open: boolean, initialFocusRef?: RefObject<HTMLE
     const target = returnTarget.current?.current ?? opener.current;
     const record: Opening = {target, list: captureListFocusReturn(target), content: content.current};
     current.current = record;suppressRestore.current = false;setOpening(record);
-    if (record.content) record.list?.attach(record.content);
+    if (record.content) {
+      record.list?.attach(record.content);
+      // If a force-mounted surface reopens before its exit presence unmounts, Radix FocusScope
+      // does not re-fire onMountAutoFocus; move focus back into the surface once inert clears.
+      const active = record.content.ownerDocument?.activeElement;
+      if (!active || !record.content.contains(active)) {
+        const initial = initialTarget.current?.current;
+        focusElement(initial && record.content.contains(initial) ? initial : focusable(record.content)[0] ?? record.content);
+      }
+    }
     return () => {record.list?.detach();};
     // Refs are inputs to this original opening, not permission to adopt another return target.
   }, [open]);
@@ -151,7 +158,7 @@ export function useSurfaceFocus(open: boolean, initialFocusRef?: RefObject<HTMLE
       if (!opening || current.current !== opening || opening.content !== event.target) return;
       if (!suppressRestore.current) {
         if (opening.list) opening.list.restore();
-        else focusElement(opening.target);
+        else restoreFocus(opening.target, opening.content?.ownerDocument);
       }
       opening.list?.dispose();
     },

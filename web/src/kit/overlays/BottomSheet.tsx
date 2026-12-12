@@ -2,7 +2,7 @@ import {useOverlayPortalTarget} from './portal-target';
 import {useCallback, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type Ref, type PointerEvent as ReactPointerEvent} from 'react';
 import {Dialog as RadixDialog} from 'radix-ui';
 import {defaultI18n} from '@i18n';
-import {springs} from '@design';
+import {reducedMotion, springs} from '@design';
 import {Button} from '../controls/Button';
 import {releaseSheet, resistedHeight, sheetDetents, springFrames, sheetViewport} from './model';
 import {classes, isPermittedOutsideOverlay, useDismissReason, useOverlayKeys, usePresence, useReducedMotion, useSurfaceFocus} from './shared';
@@ -41,7 +41,7 @@ export function BottomSheet({open, onOpenChange, title, headerAction, children, 
   const body = useRef<HTMLDivElement | null>(null), scrollContainer = useRef<HTMLDivElement | null>(null), header = useRef<HTMLDivElement | null>(null), footerRef = useRef<HTMLElement | null>(null), scrim = useRef<HTMLDivElement | null>(null);
   const drag = useRef<Drag | null>(null), height = useRef(0), animations = useRef<Animation[]>([]), closingVelocity = useRef(0), initialized = useRef<HTMLElement | null>(null);
   const triggerElement = useRef<HTMLButtonElement | null>(null);
-  const reason = useDismissReason(), reduced = useReducedMotion(), present = usePresence(open, 520), focus = useSurfaceFocus(open, initialFocusRef, returnFocusRef ?? triggerElement);
+  const reason = useDismissReason(), reduced = useReducedMotion(), present = usePresence(open, reduced ? reducedMotion.durationMs : 520), focus = useSurfaceFocus(open, initialFocusRef, returnFocusRef ?? triggerElement);
   const {contentRef: focusContentRef} = focus;
   const attachContent = useCallback((element: HTMLDivElement | null) => {setElement(element);focusContentRef(element);}, [focusContentRef]);
   const attachScroll = useCallback((node: HTMLDivElement | null) => {
@@ -106,7 +106,7 @@ export function BottomSheet({open, onOpenChange, title, headerAction, children, 
     if (!element) return;
     const current = cancelMotion(); writeHeight(reduced && closing ? current : target);
     element.style.opacity = reduced && closing ? '0' : '1';
-    const duration = reduced ? 160 : closing && !velocityY ? 320 : 500;
+    const duration = reduced ? reducedMotion.durationMs : closing && !velocityY ? 320 : 500;
     const values = reduced ? [current, target] : velocityY || !closing ? springFrames(current, target, -velocityY, springs.settle, duration) : [current, target];
     const easing = reduced || values.length > 2 ? 'linear' : 'cubic-bezier(.4,0,1,1)';
     const list: Animation[] = [];

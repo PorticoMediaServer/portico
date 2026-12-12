@@ -60,11 +60,14 @@ export function Shelf<T>({items, getKey, renderItem, onItemFocus, onVisibleRange
   const step = (direction: number) => { const element = track.current; if (element) scrollLayout(element, Math.max(0, Math.min(element.scrollWidth - element.clientWidth, element.scrollLeft + direction * (element.clientWidth - (platform === 'tv' ? 296 : platform === 'desktop' ? 128 : 40)))), 0, motion.reduced); };
   return <Row {...props} platform={platform} data-reduced-motion={motion.reduced}>
     <div key={focus.lifetime} ref={attach} className={styles.track} tabIndex={-1} onScroll={measure} onKeyDown={event => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
       if ((event.target as HTMLElement).closest('input,textarea,select,[contenteditable="true"]')) return;
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') return;
       const element = track.current, item = (event.target as HTMLElement).closest<HTMLElement>('[data-shelf-index]');
       if (!element || !item) return;
-      const index = Number(item.dataset.shelfIndex), next = index + (event.key === 'ArrowRight' ? 1 : -1), target = element.querySelector<HTMLElement>(`[data-shelf-index="${next}"]`);
+      const index = Number(item.dataset.shelfIndex);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : index + (event.key === 'ArrowRight' ? 1 : -1);
+      const target = element.querySelector<HTMLElement>(`[data-shelf-index="${next}"]`);
       if (!target) return;
       const focusable = target.querySelector<HTMLElement>('[data-layout-primary],button:not(:disabled),a[href],[tabindex="0"]');
       if (!focusable) return;

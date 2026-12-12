@@ -14,7 +14,7 @@ export function AudiobookHost({binding, snapshot, expanded, phone, host, playOn}
   const owner=host?.owner,state=host?.state;
   useEffect(()=>{
     if(!owner||!state?.opening||!expanded)return;
-    const key=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!event.defaultPrevented&&!(event.target as Element|null)?.closest?.('[role="dialog"],input,textarea,select,[contenteditable="true"]')){event.preventDefault();owner.close(state);}};
+    const key=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!event.defaultPrevented&&!(event.target as Element|null)?.closest?.('[role="dialog"],[role="alertdialog"],[role="menu"],input,textarea,select,[contenteditable="true"]')){event.preventDefault();owner.close(state);}};
     document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key);
   },[owner,state,expanded]);
   const p=snapshot.presentation;

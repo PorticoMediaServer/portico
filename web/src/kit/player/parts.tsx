@@ -1,4 +1,5 @@
 import type {ReactNode} from 'react';
+import {defaultI18n} from '@i18n';
 import {Button, Slider} from '../controls';
 import {Icon, type IconName} from '../Icon';
 import styles from './parts.module.css';
@@ -36,10 +37,10 @@ export type PlayerControlProps = Readonly<{
 /** One round transport or tool button: the kit Button at the transport's icon classes (R4, R6: frameSpec.player.transport).
  * Every transport glyph is white; the 10 and 30 arrows are drawn larger than Previous and Next with a legible numeral;
  * a tool is smaller and dimmer. A control the title doesn't support stays in its place with `disabled`. */
-export function PlayerControl({icon, label, onPress, disabled, active, primary = false, onPicture = false, tool = false, skip, busy = false, open = false, tone, audio = false, resume = false}: PlayerControlProps) {
+export function PlayerControl({icon, label, onPress, disabled, active, primary = false, onPicture = false, tool = false, skip, busy = false, open, tone, audio = false, resume = false}: PlayerControlProps) {
   const kind = resume ? 'resume' : primary ? 'primary' : onPicture ? 'picture' : tool ? 'tool' : skip !== undefined ? 'skip' : 'step';
   const button = <Button size="transport" variant={primary ? 'primary' : onPicture || resume ? 'glass' : 'icon'} className={onPicture || resume ? `${styles.control} ${styles.onPicture}` : styles.control} data-kind={kind} data-tone={tone} data-audio={audio || undefined} data-open={open || undefined} 
-    iconOnly icon={icon} aria-label={label} title={label} aria-pressed={active} aria-expanded={open || undefined} disabled={disabled} loading={busy} onClick={event => onPress(event.currentTarget)} />;
+    iconOnly icon={icon} aria-label={label} title={label} aria-pressed={active} aria-expanded={open} disabled={disabled} loading={busy} onClick={event => onPress(event.currentTarget)} />;
   return skip === undefined ? button : <span className={styles.skip}>{button}<small aria-hidden="true">{skip}</small></span>;
 }
 
@@ -50,15 +51,16 @@ export function PlayerTimes({position, remaining, middle}: {position: string; re
 
 /** Mute and the volume line beside it. */
 export function PlayerVolume({value, muted, label, muteLabel, onChange, onMute}: {value: number; muted: boolean; label: string; muteLabel: string; onChange: (value: number) => void; onMute: () => void}) {
+  const effective = muted ? 0 : value;
   return <span className={styles.volume}><PlayerControl tool icon="i-vol" label={muteLabel} active={muted} onPress={onMute} />
-    <Slider min={0} max={1} step={.01} value={muted ? 0 : value} aria-label={label} onValueChange={onChange} /></span>;
+    <Slider min={0} max={1} step={.01} value={effective} aria-label={label} aria-valuetext={defaultI18n.percent(effective)} onValueChange={onChange} /></span>;
 }
 
 /** An options entry point that says what it is and what it is set to: "Subtitles English", "Audio English", and
  * quality as "Auto 1080p". With `name` the name is the strong word and the value follows dimmer; without it the value
  * is the strong word and `qualifier` goes before it. One an item doesn't have keeps its place with `disabled`. */
-export function PlayerPill({name, value, qualifier, icon, label, onPress, disabled, open = false}: {name?: string; value?: string; /** Its panel is the one open: the raised fill. */ open?: boolean; /** Before the value, dimmer ("Auto"). */ qualifier?: string; icon?: IconName; /** For assistive technology and the tooltip. */ label: string; onPress: (button: HTMLButtonElement) => void; disabled?: boolean}) {
-  return <button type="button" className={styles.pill} data-open={open || undefined} aria-expanded={open || undefined} aria-label={label} title={label} disabled={disabled} onClick={event => onPress(event.currentTarget)}>{icon && <Icon name={icon} />}
+export function PlayerPill({name, value, qualifier, icon, label, onPress, disabled, open}: {name?: string; value?: string; /** Its panel is the one open: the raised fill. */ open?: boolean; /** Before the value, dimmer ("Auto"). */ qualifier?: string; icon?: IconName; /** For assistive technology and the tooltip. */ label: string; onPress: (button: HTMLButtonElement) => void; disabled?: boolean}) {
+  return <button type="button" className={styles.pill} data-open={open || undefined} aria-expanded={open} aria-label={label} title={label} disabled={disabled} onClick={event => onPress(event.currentTarget)}>{icon && <Icon name={icon} />}
     {name !== undefined ? <>{name}{value !== undefined && <span>{value}</span>}</> : <>{qualifier && <span>{qualifier}</span>}{value}</>}</button>;
 }
 
@@ -70,7 +72,7 @@ export function PlayerScrubPreview({at, time, children}: {/** 0 to 1 along the s
 /** Skip intro, Up next: the white prompt in the player's prompt corner, with its dismiss beside it from tablet width. */
 export function PlayerPrompt({label, icon = 'i-next', onPress, dismiss, note}: {label: string; icon?: IconName; onPress: () => void; dismiss?: Readonly<{label: string; onPress: () => void}>; /** Said before the button after an automatic skip: "Skipped the intro" beside Undo (desktop-player 2s, phone-player 2b). */ note?: string}) {
   return <div className={styles.prompts}>
-    {note !== undefined && <span className={styles.promptNote}>{note}</span>}
+    {note !== undefined && <span className={styles.promptNote} role="status" aria-live="polite">{note}</span>}
     {dismiss && <button type="button" className={styles.dismiss} aria-label={dismiss.label} onClick={dismiss.onPress}><Icon name="i-x" /></button>}
     <button type="button" className={styles.prompt} onClick={onPress}>{label}<Icon name={icon} /></button>
   </div>;

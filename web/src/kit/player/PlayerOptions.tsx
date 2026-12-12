@@ -4,6 +4,7 @@ import {Segmented,Switch} from '../controls';
 import {TrackChoices} from '../media';
 import {Icon, type IconName} from '../Icon';
 import {BottomSheet,Dialog,Menu} from '../overlays';
+import {restoreFocus} from '../overlays/focus-trap';
 import {phoneOptionRows,type PlayerOptionsModel,type PlayerPanelContext,type PlayerRadioChoice} from './panel-types';
 import {videoChapterOffer, videoChapters} from '@core/presentation/video-chapters.ts';
 import styles from './options.module.css';
@@ -100,7 +101,7 @@ export function PlayerOptions({model,context,i18n,reportError,openSettings,info}
   const scope=(target?root.current?.querySelector(`[data-section="${target}"]`):root.current)??root.current;
   scope?.querySelector<HTMLButtonElement>('[aria-checked="true"], [role="radio"][tabindex="0"]')?.focus({preventScroll:true});
  },[context.panel,context.returnFocusRef,context.layout]);
- useEffect(()=>()=>{const button=context.returnFocusRef.current;if(button?.isConnected)button.focus({preventScroll:true});},[context.returnFocusRef]);
+ useEffect(()=>()=>{if(context.layout!=='phone')restoreFocus(context.returnFocusRef.current);},[context.returnFocusRef,context.layout]);
  if(!model.isCurrent())return null;
  const sectionRows=(id:Section):readonly PlayerRadioChoice[] => id==='subtitles'?model.subtitles.map(row=>({id:row.id,label:row.primary,detail:row.secondary,selected:row.selected,enabled:!row.unavailable}))
   :id==='audio'?model.audio.map(row=>({id:row.id,label:row.primary,detail:row.secondary,selected:row.selected,enabled:!row.unavailable}))
@@ -128,7 +129,7 @@ export function PlayerOptions({model,context,i18n,reportError,openSettings,info}
   {model.subtitleSearch&&<SubtitleSearch search={model.subtitleSearch} reportError={reportError} t={t}/>}
  </>;
  const subPanel=section?<div ref={root} data-section={section} className={styles.subBody} onKeyDown={event=>{
-  if(event.key==='Escape'){event.preventDefault();event.stopPropagation();context.show('options');}
+  if(event.key==='Escape'){if(event.defaultPrevented)return;event.preventDefault();event.stopPropagation();context.show('options');}
  }}>{section==='speed'?<div className={styles.column}>
    <Segmented className={styles.speeds} aria-label={sectionTitle('speed')} value={model.speed.find(row=>row.selected)?.id??''}
     items={model.speed.map(row=>({value:row.id,label:row.label,disabled:!row.enabled}))}
@@ -145,7 +146,7 @@ export function PlayerOptions({model,context,i18n,reportError,openSettings,info}
   ...(info?[{id:'info',label:t('next.info.title'),icon:'i-info' as const,action:()=>context.show('info')}]:[]),
   ...(context.reportProblem?[{id:'report',label:context.reportProblem.label,icon:'i-flag' as const,action:context.reportProblem.action}]:[]),
  ];
- const list=<div ref={root} className={styles.phoneRows} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();context.close();}}}>
+ const list=<div ref={root} className={styles.phoneRows} onKeyDown={event=>{if(event.key==='Escape'){if(event.defaultPrevented)return;event.preventDefault();event.stopPropagation();context.close();}}}>
   <p className={styles.phoneNote}><Icon name="i-info" size={18}/><span>{t('player.opt.temporaryChanges')}</span></p>
   {sections.map(row=><button key={row.id} type="button" className={styles.phoneRow}
    ref={node=>{if(node)rowRefs.current.set(row.id,node);else rowRefs.current.delete(row.id);}}
@@ -170,10 +171,7 @@ export function PlayerOptions({model,context,i18n,reportError,openSettings,info}
   </section>}
 
  </div>;
- const columns=<><div ref={root} className={styles.columns} onKeyDown={event=>{
-  if(event.key==='Escape'){event.preventDefault();event.stopPropagation();context.close();}
-  else if(event.defaultPrevented&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))event.stopPropagation();
- }}>
+ const columns=<><div ref={root} className={styles.columns}>
   {model.subtitles.length>0&&<div data-section="subtitles"><TrackChoices title={t('player.opt.subtitles')} choices={model.subtitles} layout={context.layout} onSelect={model.selectSubtitle} reportError={reportError} t={t}/>{subtitleExtras}</div>}
   {(model.audio.length>0||model.quality.length>0)&&<div>
    {model.audio.length>0&&<div data-section="audio"><TrackChoices title={t('player.opt.audio')} choices={model.audio} layout={context.layout} onSelect={chooseAudio} reportError={reportError} t={t}/>{audioFailure}{model.audioNotes.length>0&&<div className={styles.optionFoot}>{model.audioNotes.map(note=><span key={note}>{note}</span>)}</div>}</div>}
@@ -198,7 +196,7 @@ export function PlayerOptions({model,context,i18n,reportError,openSettings,info}
   </div>}
  </div>}
  </div><div className={styles.note}><Icon name="i-info" size={20}/><span><b>{t('player.opt.temporaryChanges')}</b></span><a href="/settings" onClick={event=>{if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();invoke(()=>{context.close();return openSettings();});}}>{t('next.reader.openSettings')}<Icon name="i-right" size={16}/></a></div></>;
- const phoneSleep=sleepOpen&&model.sleepTimer?<div ref={sleepRoot} className={styles.subBody} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeSleep();}}}>
+ const phoneSleep=sleepOpen&&model.sleepTimer?<div ref={sleepRoot} className={styles.subBody} onKeyDown={event=>{if(event.key==='Escape'){if(event.defaultPrevented)return;event.preventDefault();event.stopPropagation();closeSleep();}}}>
   <RadioRows label={t('player.opt.sleepTimer')} rows={[0,15,30,45,60,90].map(minutes=>({id:String(minutes),label:minutes?t('player.opt.minutes',{count:minutes}):t('player.opt.off'),selected:model.sleepTimer?.minutes===minutes,enabled:true}))}
    select={id=>{if(!model.isCurrent())return;return model.sleepTimer?.set(Number(id));}} reportError={reportError}/>
  </div>:null;
@@ -209,5 +207,8 @@ export function PlayerOptions({model,context,i18n,reportError,openSettings,info}
   headerAction={<button type="button" className={styles.done} onClick={context.close}>{t('action.done')}</button>} showCloseButton={false}
   onOpenChange={open=>{if(!open)context.close();}} returnFocusRef={context.returnFocusRef}
   detents={[Math.max(1,(typeof window==='undefined'?context.phoneTop:window.visualViewport?.height??window.innerHeight)-context.phoneTop)]}>{phoneSleep??(section?subPanel:list)}</BottomSheet>
-  :<section className={styles.options} role="dialog" aria-label={t('next.dock.options')}>{columns}</section>;
+  :<section className={styles.options} role="dialog" aria-label={t('next.dock.options')} onKeyDown={event=>{
+   if(event.key==='Escape'){if(event.defaultPrevented)return;event.preventDefault();event.stopPropagation();context.close();}
+   else if(event.defaultPrevented&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))event.stopPropagation();
+  }}>{columns}</section>;
 }

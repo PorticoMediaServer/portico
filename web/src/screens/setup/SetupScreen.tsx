@@ -261,8 +261,8 @@ function SetupForm({controller, view, form, setForm, name, mode}: {controller: S
 }
 
 function SetupSteps({steps, label}: {steps: ReturnType<typeof setupSteps>; label: string}) {
-  return <div className={styles.steps} aria-label={label}>
-    {steps.map((step, index) => <div key={step.id} className={styles.step} data-state={step.state}>
+  return <div className={styles.steps} role="list" aria-label={label}>
+    {steps.map((step, index) => <div key={step.id} className={styles.step} role="listitem" aria-current={step.state === 'current' ? 'step' : undefined} data-state={step.state}>
       <span className={styles.stepNumber}>{step.state === 'done' ? <Icon name="i-check" size={18}/> : index + 1}</span>
       <span>{step.title}{step.body && <small>{step.body}</small>}</span>
     </div>)}

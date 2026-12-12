@@ -29,7 +29,7 @@ export function NowPlayingCard(props: NowPlayingCardProps) {
   if (view.remote || (view.mode !== 'music' && view.mode !== 'audiobook')) return null;
   const fold = () => { onExpandedChange(false); };
   const keydown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (['ArrowDown', 'Escape', 'BrowserBack', 'GoBack', 'Back'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); fold(); return; }
+    if (!event.defaultPrevented && ['ArrowDown', 'Escape', 'BrowserBack', 'GoBack', 'Back'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); fold(); return; }
     if (!['ArrowLeft', 'ArrowRight', 'Tab'].includes(event.key)) return;
     const elements = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')), current = elements.indexOf(document.activeElement as HTMLButtonElement);
     event.preventDefault(); elements[(current + (event.key === 'ArrowLeft' || event.shiftKey ? -1 : 1) + elements.length) % elements.length]?.focus();

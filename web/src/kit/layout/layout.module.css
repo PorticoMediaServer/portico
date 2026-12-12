@@ -228,6 +228,22 @@
 .hero[data-mode='selection'][data-reduced-motion='true'] .selectionCopyInner[data-animate='true'] { animation: selection-copy-in var(--motion-reduced) linear both; }
 @media (prefers-reduced-motion: reduce) {
   .thumbnail:hover, .thumbnail[data-active='true'], .headingLink:hover .headingChevron, .headingLink:focus-visible .headingChevron { transform: none; }
+  .headingChevron { transition: none; }
   .stageSlide { transition: opacity var(--motion-reduced) linear; }
   .selectionCopyInner[data-animate='true'] { animation: selection-copy-in var(--motion-reduced) linear both; }
 }
+:global([data-reduce-motion="true"]) .shelfItem,
+:global([data-reduce-motion="true"]) .flowSection { animation-duration: var(--motion-reduced); transition: opacity var(--motion-reduced) linear; transform: none; }
+:global([data-reduce-motion="true"]) .hero .slide,
+:global([data-reduce-motion="true"]) .hero .copy > * { transition: opacity var(--motion-reduced) linear; transform: none; transition-delay: 0ms; }
+:global([data-reduce-motion="true"]) .hero .copy[data-active='false'] > * { transition: none; }
+:global([data-reduce-motion="true"]) .heroArtwork [data-foreground-art] { animation: none; transform: none; }
+:global([data-reduce-motion="true"]) .hero .thumbnail .timer i { animation: none; }
+:global([data-reduce-motion="true"]) .thumbnail[data-active='true'] .timer i { transform: scaleX(1); }
+:global([data-reduce-motion="true"]) .thumbnail:hover,
+:global([data-reduce-motion="true"]) .thumbnail[data-active='true'],
+:global([data-reduce-motion="true"]) .headingLink:hover .headingChevron,
+:global([data-reduce-motion="true"]) .headingLink:focus-visible .headingChevron { transform: none; }
+:global([data-reduce-motion="true"]) .headingChevron { transition: none; }
+:global([data-reduce-motion="true"]) .stageSlide { transition: opacity var(--motion-reduced) linear; }
+:global([data-reduce-motion="true"]) .selectionCopyInner[data-animate='true'] { animation: selection-copy-in var(--motion-reduced) linear both; }

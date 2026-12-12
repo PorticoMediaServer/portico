@@ -35,7 +35,7 @@ export class VideoGestureOwner {
   constructor(private input: Input) {}
   private current(nodes: Nodes) {
     const now = this.input.nodes(), active = document.activeElement;
-    if (active instanceof Element && active.closest('[role="dialog"],[role="menu"],[aria-modal="true"]')) return false;
+    if (active instanceof Element && active.closest('[role="dialog"],[role="alertdialog"],[role="menu"],[aria-modal="true"]')) return false;
     return this.live && this.input.current() && now?.surface === nodes.surface && now.dock === nodes.dock && now.full === nodes.full
       && now.screen === nodes.screen && now.bar === nodes.bar && now.copies.length === nodes.copies.length && now.copies.every((node, i) => node === nodes.copies[i])
       && [nodes.surface.element, nodes.dock, nodes.full, nodes.screen, nodes.bar, ...nodes.copies].every(node => node.isConnected)
@@ -61,7 +61,7 @@ export class VideoGestureOwner {
   begin = (event: VideoPointer, pointer: HTMLElement, start: 0 | 1) => {
     if (!this.live || !this.input.current() || this.input.expanded() !== (start === 0) || event.button !== 0 || event.pointerType === 'mouse' || !pointer.isConnected) return false;
     const active = document.activeElement;
-    if (active instanceof Element && active.closest('input,textarea,[contenteditable="true"],[role="dialog"],[role="menu"]')) return false;
+    if (active instanceof Element && active.closest('input,textarea,[contenteditable="true"],[role="dialog"],[role="alertdialog"],[role="menu"]')) return false;
     const nodes = this.input.nodes(); if (!nodes || !this.current(nodes)) return false;
     // A second finger never adopts the first pointer's lease.
     if (this.drag) return false;

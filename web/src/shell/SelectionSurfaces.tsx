@@ -63,7 +63,7 @@ export function SelectionSurfaces({source}: {source: SelectionRendererSource}) {
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.altKey || !controller.getSnapshot().selection.active) return;
       const target = event.target;
-      if (target instanceof Element && target.closest('input,textarea,select,[contenteditable="true"],[role="dialog"],[role="menu"]')) return;
+      if (target instanceof Element && target.closest('input,textarea,select,[contenteditable="true"],[role="dialog"],[role="alertdialog"],[role="menu"]')) return;
       const state = controller.getSnapshot();
       if (state.menu || state.picker || state.editor || state.deletion || state.rating || state.mixedEdit) return;
       if (event.key === 'Escape') { event.preventDefault(); controller.clear(); }

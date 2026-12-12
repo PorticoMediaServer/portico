@@ -52,7 +52,7 @@ export function WatchMusicNowPlaying({binding, snapshot, expanded, onCollapse, p
   useEffect(() => {
     if (!open || signalOpen || eqOpen || moreOpen || songOpen || typeof document === 'undefined') return;
     const key = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || (event.target as Element | null)?.closest?.('[role="dialog"],[role="menu"],input,textarea,select,[contenteditable="true"]')) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || (event.target as Element | null)?.closest?.('[role="dialog"],[role="alertdialog"],[role="menu"],input,textarea,select,[contenteditable="true"]')) return;
       event.preventDefault(); collapse.current?.();
     };
     document.addEventListener('keydown', key);

@@ -189,3 +189,4 @@
   .stateIcon { width: 76px; height: 76px; margin-bottom: 22px; box-shadow: 0 0 0 10px rgba(134,207,179,.05); }
 }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+:global([data-reduce-motion="true"]) .spinner { animation: none; }

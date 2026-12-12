@@ -208,3 +208,10 @@ button.audioSlot.audioSlot { flex: 1; min-width: 0; height: 100%; padding: 0 var
   .audioOptions { display: flex; height: var(--frame-audio-bottom-row); margin-top: var(--space-xs); }
   .audioPanel { position: absolute; z-index: 2; inset: var(--space-sm) 0 0; width: auto; margin: 0; border-radius: var(--frame-sheet-full-radius) var(--frame-sheet-full-radius) 0 0; overflow: hidden; background: var(--color-raised); }
 }
+@media (prefers-reduced-motion: reduce) {
+  .playerShade, .playerTop, .playerBar, .player[data-chrome='false'] :is(.playerShade, .playerTop, .playerBar) { transition: opacity var(--motion-reduced) linear; }
+}
+:global([data-reduce-motion="true"]) .playerShade,
+:global([data-reduce-motion="true"]) .playerTop,
+:global([data-reduce-motion="true"]) .playerBar,
+:global([data-reduce-motion="true"]) .player[data-chrome='false'] :is(.playerShade, .playerTop, .playerBar) { transition: opacity var(--motion-reduced) linear; }

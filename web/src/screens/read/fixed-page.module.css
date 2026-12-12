@@ -75,3 +75,5 @@
   .comicFooter[data-presentation="phone"] .comicLine { margin-top: 0; }
 }
 @media (max-width: 359px) { .footerTools { gap: 6px; } .footer .footerTools button { padding-inline: 10px; gap: 4px; font-size: var(--type-fixed-size-12px); } }
+@media (prefers-reduced-motion: reduce) { .page, .comicStrip .spread { transition: opacity var(--motion-reduced) linear; } }
+:global([data-reduce-motion="true"]) .page, :global([data-reduce-motion="true"]) .comicStrip .spread { transition: opacity var(--motion-reduced) linear; }

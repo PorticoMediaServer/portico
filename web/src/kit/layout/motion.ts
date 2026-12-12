@@ -1,18 +1,25 @@
 import {useEffect, useState} from 'react';
 import {motion} from '@design';
 
+function readLayoutMotion() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return {reduced: false, visible: true};
+  const media = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = media || document.documentElement?.dataset?.reduceMotion === 'true' || document.body?.dataset?.reduceMotion === 'true';
+  return {reduced, visible: document.visibilityState !== 'hidden'};
+}
+
 /** System and in-app preferences both pause rotation, including preference changes in another shell. */
 export function useLayoutMotion(reduce = false) {
-  const [environment, setEnvironment] = useState({reduced: false, visible: true});
+  const [environment, setEnvironment] = useState(readLayoutMotion);
   useEffect(() => {
     const media = matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setEnvironment({reduced: media.matches || document.documentElement.dataset.reduceMotion === 'true' || document.body.dataset.reduceMotion === 'true', visible: document.visibilityState !== 'hidden'});
+    const update = () => setEnvironment({reduced: media.matches || document.documentElement.dataset.reduceMotion === 'true' || document.body?.dataset?.reduceMotion === 'true', visible: document.visibilityState !== 'hidden'});
     update();
     media.addEventListener('change', update);
     document.addEventListener('visibilitychange', update);
     const observer = new MutationObserver(update);
     observer.observe(document.documentElement, {attributes: true, attributeFilter: ['data-reduce-motion']});
-    observer.observe(document.body, {attributes: true, attributeFilter: ['data-reduce-motion']});
+    if (document.body) observer.observe(document.body, {attributes: true, attributeFilter: ['data-reduce-motion']});
     return () => { media.removeEventListener('change', update); document.removeEventListener('visibilitychange', update); observer.disconnect(); };
   }, []);
   return {reduced: reduce || environment.reduced, visible: environment.visible};

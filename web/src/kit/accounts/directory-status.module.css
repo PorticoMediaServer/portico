@@ -31,3 +31,5 @@
   .quiet { text-align: center; }
   .help { margin-top: 20px; font-size: 13px; }
 }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+:global([data-reduce-motion="true"]) .spinner { animation: none; }

@@ -29,7 +29,7 @@ export function ReaderFirstRunHint({onDone, direction = 'ltr', swipe = false}: {
     onKeyDown={event => {
       event.stopPropagation();
       if (event.key === 'Tab') {event.preventDefault(); done.current?.focus({preventScroll: true});}
-      else if (event.key === 'Escape') {event.preventDefault(); onDone();}
+      else if (!event.defaultPrevented && event.key === 'Escape') {event.preventDefault(); onDone();}
     }}>
     <div className={styles.zones} dir="ltr">
       <div className={styles.zone}><Icon name="i-left" size={26}/><span>{t(direction === 'rtl' ? 'next.reader.next' : 'next.reader.previous')}</span><small>{t('next.reader.hintLeftThird')}</small></div>

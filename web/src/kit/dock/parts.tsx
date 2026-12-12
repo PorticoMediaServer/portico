@@ -1,4 +1,5 @@
 import {Fragment, useId, useRef, type RefObject} from 'react';
+import {defaultI18n} from '@i18n';
 import type {FactPart} from '@core/presentation/kit-model/index.ts';
 import {Icon, type IconName} from '../Icon';
 import {Artwork, useCoverAspect, wholeCoverBox} from '../artwork';
@@ -105,7 +106,7 @@ export function EndControls({view, binding, t = dockText}: DockRendererProps) {
       {model.controls.includes('sleep') && <button className={styles.pill} type="button" aria-label={t('next.dock.sleep')} onClick={() => send({kind: 'sleep'})}><Icon name="i-moon" size={16} />{model.sleepLabel ?? t('next.dock.sleep')}</button>}{tool('chapters', 'i-chapters', 'next.dock.chapters')}</>}
     {(view.mode === 'video' || view.mode === 'live') && <>{tool('subtitles-audio', 'd-cc', 'next.dock.subtitlesAudio')}{tool('options', 'i-sliders', 'next.dock.options')}</>}
     {tool('play-on', 'i-cast', 'next.dock.playOnDevice')}
-    {model.controls.includes('volume') && model.volume !== undefined && <div className={styles.volume}><Control icon="i-vol" label={t(model.muted ? 'next.dock.unmute' : 'next.dock.mute')} onClick={() => send({kind: 'mute'})} /><Slider variant="dock" min={0} max={1} step={.01} value={model.muted ? 0 : model.volume} aria-label={t('next.dock.volume')} onValueChange={volume => send({kind: 'volume', volume})} /></div>}
+    {model.controls.includes('volume') && model.volume !== undefined && <div className={styles.volume}><Control icon="i-vol" label={t(model.muted ? 'next.dock.unmute' : 'next.dock.mute')} active={model.muted} onClick={() => send({kind: 'mute'})} /><Slider variant="dock" min={0} max={1} step={.01} value={model.muted ? 0 : model.volume} aria-label={t('next.dock.volume')} aria-valuetext={defaultI18n.percent(model.muted ? 0 : model.volume)} onValueChange={volume => send({kind: 'volume', volume})} /></div>}
     <Control icon="i-up" label={t('next.dock.expand')} onClick={() => send({kind: 'expand'})} /><Control icon="i-x" label={t('next.dock.stopClose')} onClick={() => send({kind: 'stop'})} />
   </div>;
 }
