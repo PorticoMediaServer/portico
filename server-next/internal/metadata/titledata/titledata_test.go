@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -256,21 +257,58 @@ func sha(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Plain HTTP is used only from this machine's own loopback address, where a test publication is
-// served; anywhere else the list must come over HTTPS.
+// Plaintext HTTP (even on loopback) and non-public/metadata/loopback HTTPS targets are
+// refused by default in production. Local httptest fixtures must opt in explicitly via
+// AllowLoopbackForTest (honored only under go test), and HTTP_PROXY/HTTPS_PROXY never bypass.
 func TestPlainHTTPOnlyFromLoopback(t *testing.T) {
+	var proxyHits atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxyHits.Add(1)
+		io.WriteString(w, "proxied")
+	}))
+	defer proxy.Close()
+	t.Setenv("HTTP_PROXY", proxy.URL)
+	t.Setenv("HTTPS_PROXY", proxy.URL)
+
 	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "list") }))
 	defer local.Close()
-	body, err := titledata.HTTPS{}.Open(ctx, local.URL+"/v3/manifest.json")
+	localTLS := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "tls") }))
+	defer localTLS.Close()
+
+	// Default production HTTPS{} refuses plaintext loopback, HTTPS loopback, metadata IPs, and LAN.
+	for _, address := range []string{
+		local.URL + "/v3/manifest.json",
+		localTLS.URL + "/v3/manifest.json",
+		"http://127.0.0.1/v3/manifest.json",
+		"http://[::1]/v3/manifest.json",
+		"https://127.0.0.1/v3/manifest.json",
+		"https://169.254.169.254/v3/manifest.json",
+		"https://[fd00:ec2::254]/v3/manifest.json",
+		"https://100.100.100.200/v3/manifest.json",
+		"https://192.168.1.2/v3/manifest.json",
+		"http://data.getportico.tv/v3/manifest.json",
+		"http://localhost.example/v3/manifest.json",
+		"http://192.168.1.2/v3/manifest.json",
+		"ftp://127.0.0.1/v3/manifest.json",
+	} {
+		if _, err := (titledata.HTTPS{}).Open(ctx, address); !errors.Is(err, titledata.ErrRefused) {
+			t.Fatalf("default HTTPS.Open(%s) = %v, want ErrRefused", address, err)
+		}
+	}
+
+	// Explicit test-only loopback opt-in reaches the local stand-in while still refusing non-loopback HTTP.
+	body, err := (titledata.HTTPS{AllowLoopbackForTest: true}).Open(ctx, local.URL+"/v3/manifest.json")
 	if err != nil {
-		t.Fatalf("a list on the loopback address is refused: %v", err)
+		t.Fatalf("AllowLoopbackForTest loopback open failed: %v", err)
 	}
 	body.Close()
-	for _, address := range []string{"http://data.getportico.tv/v3/manifest.json", "http://localhost.example/v3/manifest.json",
-		"http://192.168.1.2/v3/manifest.json", "ftp://127.0.0.1/v3/manifest.json"} {
-		if _, err := (titledata.HTTPS{}).Open(ctx, address); !errors.Is(err, titledata.ErrRefused) {
-			t.Fatalf("%s: %v, want refused", address, err)
+	for _, address := range []string{"http://data.getportico.tv/v3/manifest.json", "http://192.168.1.2/v3/manifest.json", "https://169.254.169.254/v3/manifest.json"} {
+		if _, err := (titledata.HTTPS{AllowLoopbackForTest: true}).Open(ctx, address); !errors.Is(err, titledata.ErrRefused) {
+			t.Fatalf("AllowLoopbackForTest Open(%s) = %v, want ErrRefused", address, err)
 		}
+	}
+	if proxyHits.Load() != 0 {
+		t.Fatalf("env proxy intercepted %d titledata requests; want 0", proxyHits.Load())
 	}
 }
 
@@ -289,9 +327,11 @@ func TestTheOwnersSwitchIsActedOnAtOnce(t *testing.T) {
 		t.Fatalf("the defaults are %s", doc.Defaults)
 	}
 	var invalid *settings.Invalid
-	if _, err := u.Settings.Write(ctx, 0, titledata.Document.Name(), json.RawMessage(`{"address":"http://192.168.1.2/v3/manifest.json"}`),
-		-1, timeNow()); !errors.As(err, &invalid) || invalid.Field != "address" {
-		t.Fatalf("plain http to another machine: %v", err)
+	for _, bad := range []string{"http://192.168.1.2/v3/manifest.json", "http://127.0.0.1/v3/manifest.json", "http://[::1]/v3/manifest.json"} {
+		if _, err := u.Settings.Write(ctx, 0, titledata.Document.Name(), json.RawMessage(`{"address":"`+bad+`"}`),
+			-1, timeNow()); !errors.As(err, &invalid) || invalid.Field != "address" {
+			t.Fatalf("plain http address %s: %v", bad, err)
+		}
 	}
 
 	host.Serve(titledatatest.Publish(t, key, 5, sample))

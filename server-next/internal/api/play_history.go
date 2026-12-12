@@ -1,8 +1,11 @@
 package api
 
 import (
+	"cmp"
+	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -86,9 +89,19 @@ func (s *Server) playHistoryRoutes() {
 		if err != nil {
 			return Page[PlayEntry]{}, err
 		}
+		restricted, err := s.adminHasAccountContentLimits(r.Context(), q.Asker)
+		if err != nil {
+			return Page[PlayEntry]{}, err
+		}
+		if restricted {
+			plays, err = s.filterRestrictedPlays(r.Context(), viewer(r), plays, q.Text != "")
+			if err != nil {
+				return Page[PlayEntry]{}, err
+			}
+		}
 		ids := make([]int64, 0, len(plays))
 		for _, p := range plays {
-			if p.ItemRow != 0 {
+			if p.ItemRow != 0 && !p.Withheld {
 				ids = append(ids, p.ItemRow)
 			}
 		}
@@ -122,7 +135,16 @@ func (s *Server) playHistoryRoutes() {
 		if err != nil {
 			return PlaySummary{}, err
 		}
-		sum, err := s.db.SummarizePlays(r.Context(), q)
+		restricted, err := s.adminHasAccountContentLimits(r.Context(), q.Asker)
+		if err != nil {
+			return PlaySummary{}, err
+		}
+		var sum db.PlaySummary
+		if restricted {
+			sum, err = s.summarizeRestrictedPlays(r.Context(), viewer(r), q)
+		} else {
+			sum, err = s.db.SummarizePlays(r.Context(), q)
+		}
 		if err != nil {
 			return PlaySummary{}, err
 		}
@@ -154,6 +176,9 @@ func (s *Server) rangeTotals(r *http.Request, q db.PlayQuery) (*PlayRangeTotals,
 	if all, err := s.db.HasAllLibraries(r.Context(), q.Asker); err != nil || !all {
 		return nil, err
 	}
+	if restricted, err := s.adminHasAccountContentLimits(r.Context(), q.Asker); err != nil || restricted {
+		return nil, err
+	}
 	to := q.To
 	if to.IsZero() {
 		to = s.now()
@@ -178,6 +203,154 @@ func (s *Server) rangeTotals(r *http.Request, q db.PlayQuery) (*PlayRangeTotals,
 		}
 	}
 	return out, err
+}
+
+// filterRestrictedPlays applies account-level rating and blocked-label limits to play
+// history entries for restricted administrators. When searching by text, restricted entries
+// are omitted so ?text= cannot act as a title-existence oracle; otherwise they are withheld.
+func (s *Server) filterRestrictedPlays(ctx context.Context, v db.Viewer, plays []db.Play, dropHidden bool) ([]db.Play, error) {
+	if len(plays) == 0 {
+		return plays, nil
+	}
+	av, err := s.adminViewer(ctx, v)
+	if err != nil {
+		return nil, err
+	}
+	itemRows := make([]int64, 0, len(plays))
+	for _, p := range plays {
+		if !p.Withheld && p.ItemRow != 0 {
+			itemRows = append(itemRows, p.ItemRow)
+		}
+	}
+	visible, err := s.db.VisibleTitles(ctx, av, itemRows)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]db.Play, 0, len(plays))
+	for _, p := range plays {
+		if !p.Withheld {
+			_, ok := visible[p.ItemRow]
+			if p.ItemRow == 0 || !ok {
+				if dropHidden {
+					continue
+				}
+				p.Withheld, p.Title, p.Subtitle, p.ItemID, p.LibraryID, p.LibraryName = true, "", "", "", "", ""
+				p.ItemRow = 0
+			}
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// summarizeRestrictedPlays builds PlaySummary over up to db.SummaryWindow plays using only
+// titles visible under the restricted administrator's account-level rating and label limits.
+func (s *Server) summarizeRestrictedPlays(ctx context.Context, v db.Viewer, q db.PlayQuery) (db.PlaySummary, error) {
+	var out db.PlaySummary
+	av, err := s.adminViewer(ctx, v)
+	if err != nil {
+		return out, err
+	}
+	type agg struct {
+		id, name, detail string
+		plays            int
+		watchedMS        int64
+	}
+	people := map[string]*agg{}
+	titles := map[int64]*agg{}
+	pageQ := q
+	pageQ.Before = 0
+	const batch = 1000
+	read := 0
+	for read < db.SummaryWindow {
+		pageQ.Limit = min(batch, db.SummaryWindow-read)
+		plays, next, err := s.db.Plays(ctx, pageQ)
+		if err != nil {
+			return out, err
+		}
+		if len(plays) == 0 {
+			break
+		}
+		read += len(plays)
+		itemRows := make([]int64, 0, len(plays))
+		for _, p := range plays {
+			if !p.Withheld && p.ItemRow != 0 {
+				itemRows = append(itemRows, p.ItemRow)
+			}
+		}
+		visible, err := s.db.VisibleTitles(ctx, av, itemRows)
+		if err != nil {
+			return out, err
+		}
+		for _, p := range plays {
+			if p.Withheld || p.ItemRow == 0 {
+				continue
+			}
+			if _, ok := visible[p.ItemRow]; !ok {
+				continue
+			}
+			local := p.PlayedAt.In(time.Local)
+			out.Busiest[int(local.Weekday())][local.Hour()]++
+			pk := p.AccountID
+			if pk == "" {
+				pk = "removed:" + p.AccountName
+			}
+			pa := people[pk]
+			if pa == nil {
+				pa = &agg{id: p.AccountID, name: p.AccountName}
+				people[pk] = pa
+			} else if p.AccountName > pa.name {
+				pa.name = p.AccountName
+			}
+			pa.plays++
+			pa.watchedMS += p.WatchedMS
+			ta := titles[p.ItemRow]
+			if ta == nil {
+				ta = &agg{id: p.ItemID, name: p.Title, detail: p.Subtitle}
+				titles[p.ItemRow] = ta
+			} else {
+				if p.Title > ta.name {
+					ta.name = p.Title
+				}
+				if p.Subtitle > ta.detail {
+					ta.detail = p.Subtitle
+				}
+			}
+			ta.plays++
+			ta.watchedMS += p.WatchedMS
+		}
+		if next == 0 {
+			break
+		}
+		if read >= db.SummaryWindow {
+			out.Stopped = true
+			out.CountedFrom = plays[len(plays)-1].PlayedAt
+			break
+		}
+		pageQ.Before = next
+	}
+	top := func(list []*agg) []db.PlayCount {
+		slices.SortFunc(list, func(a, b *agg) int {
+			return cmp.Or(cmp.Compare(b.plays, a.plays), cmp.Compare(a.name, b.name))
+		})
+		list = list[:min(len(list), 10)]
+		res := make([]db.PlayCount, len(list))
+		for i, a := range list {
+			res[i] = db.PlayCount{ID: a.id, Name: a.name, Detail: a.detail, Plays: a.plays, WatchedMS: a.watchedMS}
+		}
+		return res
+	}
+	pList := make([]*agg, 0, len(people))
+	for _, a := range people {
+		pList = append(pList, a)
+	}
+	tList := make([]*agg, 0, len(titles))
+	for _, a := range titles {
+		tList = append(tList, a)
+	}
+	out.People = top(pList)
+	out.Titles = top(tList)
+	return out, nil
 }
 
 // playQuery reads the filters the list and the summary share: person, library, kind, text and

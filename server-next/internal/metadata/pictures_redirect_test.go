@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 	"testing"
 )
 
@@ -93,5 +94,38 @@ func TestATestCannotDownloadALivePicture(t *testing.T) {
 		if _, err := fetchPicture(ctx, address); !errors.Is(err, errLiveCallInTest) {
 			t.Errorf("%s: %v, want refused as a live call", address, err)
 		}
+	}
+}
+
+func TestPictureTransportIgnoresEnvProxy(t *testing.T) {
+	var proxyHits atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxyHits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer proxy.Close()
+	t.Setenv("HTTP_PROXY", proxy.URL)
+	t.Setenv("HTTPS_PROXY", proxy.URL)
+
+	tr := pictureTransport()
+	if tr.Proxy != nil {
+		t.Fatal("pictureTransport().Proxy must be nil")
+	}
+	var picture bytes.Buffer
+	png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 2, 2)))
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(picture.Bytes())
+	}))
+	defer origin.Close()
+
+	if data, err := fetchPicture(context.Background(), origin.URL+"/poster.png"); err != nil || !bytes.Equal(data, picture.Bytes()) {
+		t.Fatalf("direct local test fetch failed: %v", err)
+	}
+	if _, err := fetchPicture(context.Background(), "http://169.254.169.254/latest/meta-data"); err == nil {
+		t.Fatal("metadata fetch must be refused")
+	}
+	if proxyHits.Load() != 0 {
+		t.Fatalf("env proxy intercepted %d picture requests; want 0", proxyHits.Load())
 	}
 }

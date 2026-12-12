@@ -228,20 +228,36 @@ func (s *Server) editMember(r *http.Request, req MemberEdit) (Member, error) {
 	m, err := s.db.UpdateMember(r.Context(), db.MemberEdit{ActorID: caller.UserID, ActorRole: caller.Role, PublicID: r.PathValue("id"),
 		Role: req.Role, Disabled: req.Disabled, Notes: req.Notes, AllLibraries: req.AllLibraries, Libraries: req.Libraries,
 		AllowDownloads: req.AllowDownloads, Limits: limits, Now: s.now()})
-	if err == nil && (m.Disabled || req.Limits != nil && !m.Limits.AllowWatchTogether) {
-		// Watch Together is off for the whole account or the account was disabled: its profiles
-		// leave the groups they are in at once, as one profile does when its own switch is turned off.
-		profiles, err := s.db.Profiles(r.Context(), m.ID)
-		if err != nil {
-			return Member{}, err
-		}
-		if s.groups != nil {
+	if err == nil && s.groups != nil {
+		if m.Disabled || req.Limits != nil && !m.Limits.AllowWatchTogether {
+			// Watch Together is off for the whole account or the account was disabled: its profiles
+			// leave the groups they are in at once, as one profile does when its own switch is turned off.
+			profiles, perr := s.db.Profiles(r.Context(), m.ID)
+			if perr != nil {
+				return Member{}, perr
+			}
 			for _, p := range profiles {
 				s.groups.LeaveAll(p.ID)
+			}
+		} else if req.AllLibraries != nil || req.Libraries != nil || req.Limits != nil {
+			// Account library, rating, or blocked-label limits changed: refresh group visibility.
+			profiles, perr := s.db.Profiles(r.Context(), m.ID)
+			if perr != nil {
+				return Member{}, perr
+			}
+			seenGroups := map[string]bool{}
+			for _, p := range profiles {
+				for _, g := range s.groups.List(p.ID) {
+					if !seenGroups[g.ID] {
+						seenGroups[g.ID] = true
+						s.checkCantSee(r.Context(), g)
+					}
+				}
 			}
 		}
 	}
 	if err == nil && (req.Disabled != nil || req.Role != nil || req.AllLibraries != nil || req.Libraries != nil || req.Limits != nil) {
+		s.recheckPlaybackAccess(r.Context(), m.ID, 0)
 		s.feeds.notify()
 		if s.viewings != nil {
 			s.viewings.Recheck(r.Context())
@@ -255,8 +271,10 @@ func (s *Server) deleteMember(r *http.Request, _ None) (None, error) {
 	if err := s.keyMayNotRemoveAdmin(r, caller, "remove an administrator"); err != nil {
 		return None{}, err
 	}
+	var targetUserID int64
 	var profileIDs []int64
 	if m, err := s.db.Member(r.Context(), r.PathValue("id")); err == nil {
+		targetUserID = m.ID
 		if profiles, err := s.db.Profiles(r.Context(), m.ID); err == nil {
 			for _, p := range profiles {
 				profileIDs = append(profileIDs, p.ID)
@@ -271,6 +289,7 @@ func (s *Server) deleteMember(r *http.Request, _ None) (None, error) {
 			s.groups.LeaveAll(id)
 		}
 	}
+	s.recheckPlaybackAccess(r.Context(), targetUserID, 0)
 	s.feeds.notify()
 	if s.viewings != nil {
 		s.viewings.Recheck(r.Context())

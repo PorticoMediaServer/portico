@@ -187,7 +187,9 @@ func (s *Server) restrictionRoutes() {
 			out.AccountLibraries = filterLibraries(out.AccountLibraries, actorLibs)
 		}
 		if err == nil {
-			if p, err := s.db.Profile(r.Context(), userID, r.PathValue("id")); err == nil {
+			var profileID int64
+			if p, perr := s.db.Profile(r.Context(), userID, r.PathValue("id")); perr == nil {
+				profileID = p.ID
 				if req.AllowWatchTogether != nil && !*req.AllowWatchTogether {
 					s.groups.LeaveAll(p.ID)
 				}
@@ -196,6 +198,11 @@ func (s *Server) restrictionRoutes() {
 				for _, g := range s.groups.List(p.ID) {
 					s.checkCantSee(r.Context(), g)
 				}
+			}
+			s.recheckPlaybackAccess(r.Context(), userID, profileID)
+			s.feeds.notify()
+			if s.viewings != nil {
+				s.viewings.Recheck(r.Context())
 			}
 		}
 		switch {

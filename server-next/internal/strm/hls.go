@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/PorticoMediaServer/portico/server-next/internal/dialguard"
 )
 
 const playlistLimit = 1 << 20
@@ -22,6 +24,7 @@ type Playlist struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	address string // the media playlist
+	chain   *dialguard.Chain
 	mu      sync.Mutex
 	pieces  []string // what each piece number stands for
 	numbers map[string]int
@@ -29,9 +32,12 @@ type Playlist struct {
 
 // openPlaylist reads the playlist once, to know it is one and to pick a master's variant. A
 // live playlist (one with no end) is refused: playback needs a title's length.
-func (c *Client) openPlaylist(ctx context.Context, address string) (*Playlist, error) {
+func (c *Client) openPlaylist(ctx context.Context, address string, chain *dialguard.Chain) (*Playlist, error) {
 	ctx, cancel := context.WithCancel(ctx)
-	p := &Playlist{client: c, ctx: ctx, cancel: cancel, address: address, numbers: map[string]int{}}
+	if chain == nil {
+		chain = dialguard.NewChain()
+	}
+	p := &Playlist{client: c, ctx: ctx, cancel: cancel, address: address, chain: chain, numbers: map[string]int{}}
 	text, base, err := p.fetch(address)
 	if err == nil && bestVariant(text, base) != "" {
 		p.address = bestVariant(text, base)
@@ -62,7 +68,8 @@ func (p *Playlist) LimitProbe() {}
 func (p *Playlist) fetch(address string) (string, *url.URL, error) {
 	ctx, cancel := context.WithTimeout(p.ctx, ReadTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", address, nil)
+	reqCtx := dialguard.WithChain(ctx, p.chain, p.client.addrIsPublic)
+	req, err := http.NewRequestWithContext(reqCtx, "GET", address, nil)
 	if err != nil {
 		return "", nil, ErrPointer
 	}
@@ -145,7 +152,12 @@ func (p *Playlist) ServeHLS(w http.ResponseWriter, r *http.Request, token, piece
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	defer context.AfterFunc(p.ctx, cancel)()
-	req, err := http.NewRequestWithContext(ctx, "GET", address, nil)
+	pieceChain := dialguard.NewChain()
+	if p.chain.IsPublic() {
+		pieceChain.MarkPublic()
+	}
+	reqCtx := dialguard.WithChain(ctx, pieceChain, p.client.addrIsPublic)
+	req, err := http.NewRequestWithContext(reqCtx, "GET", address, nil)
 	if err != nil {
 		http.NotFound(w, r)
 		return

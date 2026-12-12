@@ -11,7 +11,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"runtime"
 	"strconv"
@@ -82,17 +81,17 @@ func (c *Checker) ListensOn(port int) {
 	}
 }
 
-var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
-
 // NewSafeClient returns an HTTP client for update checks that enforces dial-time
-// SSRF protection: loopback, unspecified, link-local/metadata, multicast/broadcast,
-// private RFC1918/ULA/CGNAT addresses, and Portico's own port are all refused,
-// including across redirects.
+// SSRF protection: loopback, unspecified, link-local/metadata, cloud metadata
+// (including AWS IPv6 and Alibaba), multicast/broadcast, private RFC1918/ULA/CGNAT
+// addresses (including IPv6-transition-embedded IPv4 encodings), and Portico's own
+// port are all refused, including across redirects, and environment proxies are disabled.
 func NewSafeClient(guard *dialguard.Guard) *http.Client {
 	if guard == nil {
 		guard = &dialguard.Guard{}
 	}
 	transport := &http.Transport{
+		Proxy: nil,
 		DialContext: (&net.Dialer{
 			Timeout:   10 * time.Second,
 			KeepAlive: 30 * time.Second,
@@ -118,18 +117,7 @@ func NewSafeClient(guard *dialguard.Guard) *http.Client {
 }
 
 func checkUpdateDial(guard *dialguard.Guard, address string) error {
-	if err := guard.CheckDial(address); err != nil {
-		return err
-	}
-	ap, err := netip.ParseAddrPort(address)
-	if err != nil {
-		return err
-	}
-	ip := ap.Addr().Unmap()
-	if ip.IsPrivate() || cgnatPrefix.Contains(ip) {
-		return &dialguard.RefusedError{What: "a private network address"}
-	}
-	return nil
+	return guard.CheckPublicDial(address)
 }
 
 // address is where to look, "" for Never, and whether it came from the test stand-in env var.

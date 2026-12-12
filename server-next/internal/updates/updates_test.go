@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -80,6 +81,8 @@ func TestSafeClientBlocksLoopbackPrivateAndMetadataIPs(t *testing.T) {
 		"127.0.0.1:8080",
 		"[::1]:8080",
 		"169.254.169.254:80",
+		"[fd00:ec2::254]:80",
+		"100.100.100.200:80",
 		"10.0.0.1:443",
 		"172.16.0.5:443",
 		"192.168.1.10:443",
@@ -87,6 +90,19 @@ func TestSafeClientBlocksLoopbackPrivateAndMetadataIPs(t *testing.T) {
 		"[fc00::1]:443",
 		"[::ffff:10.0.0.1]:443",
 		"[::ffff:169.254.169.254]:80",
+		"[::ffff:100.100.100.200]:80",
+		"[::ffff:0:10.0.0.1]:443",
+		"[::ffff:0:192.168.1.1]:443",
+		"[::ffff:0:100.64.0.1]:443",
+		"[::ffff:0:127.0.0.1]:80",
+		"[64:ff9b::10.0.0.1]:443",
+		"[64:ff9b::192.168.1.1]:443",
+		"[64:ff9b::100.64.0.1]:443",
+		"[64:ff9b:1::140.82.121.6]:443",
+		"[2002:c0a8:0101::1]:443",
+		"[2002:0a00:0001::1]:443",
+		"[2001:0:4136:e378:8000:63bf:f5ff:fffe]:443", // Teredo carrying 10.0.0.1
+		"[::10.0.0.1]:443",
 	} {
 		err := checkUpdateDial(guard, addr)
 		if !errors.Is(err, dialguard.ErrForbidden) {
@@ -97,6 +113,16 @@ func TestSafeClientBlocksLoopbackPrivateAndMetadataIPs(t *testing.T) {
 		t.Errorf("public IP should be allowed, got %v", err)
 	}
 
+	// Environment proxy must never bypass checkUpdateDial.
+	var proxyHits atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		proxyHits.Add(1)
+		w.Write([]byte(`{"tag_name":"v9.9.9"}`))
+	}))
+	defer proxy.Close()
+	t.Setenv("HTTP_PROXY", proxy.URL)
+	t.Setenv("HTTPS_PROXY", proxy.URL)
+
 	// End-to-end: Checker without injected Client refuses a loopback custom URL.
 	loopback := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Write([]byte(`{"tag_name":"v9.9.9"}`))
@@ -105,6 +131,9 @@ func TestSafeClientBlocksLoopbackPrivateAndMetadataIPs(t *testing.T) {
 	c := &Checker{Version: "v1.0.0", Guard: &dialguard.Guard{}, Now: time.Now}
 	if _, err := c.fetch(context.Background(), loopback.URL, false); err == nil || !strings.Contains(err.Error(), "not allowed") {
 		t.Fatalf("expected SSRF refusal on loopback custom URL, got %v", err)
+	}
+	if proxyHits.Load() != 0 {
+		t.Fatalf("env proxy intercepted %d requests; Proxy must remain nil", proxyHits.Load())
 	}
 }
 
