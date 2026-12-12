@@ -40,14 +40,29 @@ fn agent() -> &'static ureq::Agent {
     })
 }
 
+const MAX_PATH_BYTES: usize = 4096;
+const MAX_REQUEST_HEADERS: usize = 32;
+const MAX_BODY_BYTES: usize = 1 << 20;
+
+/// Rejects percent-encoded path traversal or control bytes in the path segment before `?`.
+fn has_encoded_traversal(path: &str) -> bool {
+    let route = path.split('?').next().unwrap_or(path);
+    let lower = route.to_ascii_lowercase();
+    lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c") || lower.contains("%00")
+}
+
 /// A Services route this window may call: `/v1/` and nothing that could leave it.
 pub fn allowed(request: &Request) -> bool {
     matches!(request.method.as_str(), "GET" | "POST" | "PUT" | "PATCH" | "DELETE")
         && request.path.starts_with("/v1/")
+        && request.path.len() <= MAX_PATH_BYTES
+        && request.headers.len() <= MAX_REQUEST_HEADERS
+        && request.body.as_deref().map_or(0, str::len) <= MAX_BODY_BYTES
         && !request.path.contains("..")
         && !request.path.contains("//")
         && !request.path.contains('#')
-        && !request.path.chars().any(|c| c.is_control() || c == '\\' || c == '@')
+        && !has_encoded_traversal(&request.path)
+        && request.path.bytes().all(|b| b > 0x20 && b < 0x7f && b != b'\\' && b != b'@')
 }
 
 /// Headers the page may set: the ones Services reads. Cookies and hop-by-hop headers never go.
@@ -63,8 +78,20 @@ fn send_to(origin: &str, request: Request) -> Result<Answer, String> {
     if !allowed(&request) {
         return Err("forbidden".into());
     }
+    let expected_origin = tauri::Url::parse(origin).map_err(|_| "forbidden")?;
     let url = format!("{origin}{}", request.path);
-    let mut builder = ureq::http::Request::builder().method(request.method.as_str()).uri(url.as_str());
+    let parsed = tauri::Url::parse(&url).map_err(|_| "forbidden")?;
+    if parsed.scheme() != expected_origin.scheme()
+        || parsed.host_str() != expected_origin.host_str()
+        || parsed.port_or_known_default() != expected_origin.port_or_known_default()
+        || !parsed.path().starts_with("/v1/")
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err("forbidden".into());
+    }
+    let mut builder = ureq::http::Request::builder().method(request.method.as_str()).uri(parsed.as_str());
     for (name, value) in request.headers.iter().filter(|(name, _)| passed(name)) {
         builder = builder.header(name.as_str(), value.as_str());
     }
@@ -83,7 +110,7 @@ fn send_to(origin: &str, request: Request) -> Result<Answer, String> {
     let body = response
         .body_mut()
         .with_config()
-        .limit(1 << 20)
+        .limit(MAX_BODY_BYTES as u64)
         .read_to_string()
         .map_err(|_| "services_unreachable")?;
     Ok(Answer { status, headers, body })
@@ -107,6 +134,11 @@ mod tests {
             ("POST", "/v2/x"),
             ("POST", "//evil.example/v1/x"),
             ("GET", "/v1/../admin"),
+            ("GET", "/v1/%2e%2e/admin"),
+            ("GET", "/v1/tv-codes/..%2fadmin"),
+            ("GET", "/v1/a%5cb"),
+            ("GET", "/v1/a%00b"),
+            ("GET", "/v1/has space"),
             ("GET", "/v1/x@evil.example"),
             ("TRACE", "/v1/x"),
             ("GET", "https://evil.example/v1/x"),
@@ -114,6 +146,22 @@ mod tests {
         ] {
             assert!(!allowed(&request(method, path)), "{method} {path}");
         }
+        let oversized_path = format!("/v1/{}", "a".repeat(MAX_PATH_BYTES + 1));
+        assert!(!allowed(&request("GET", &oversized_path)));
+        let oversized_body = Request {
+            method: "POST".into(),
+            path: "/v1/tv-codes".into(),
+            headers: vec![],
+            body: Some("x".repeat(MAX_BODY_BYTES + 1)),
+        };
+        assert!(!allowed(&oversized_body));
+        let too_many_headers = Request {
+            method: "GET".into(),
+            path: "/v1/account".into(),
+            headers: (0..=MAX_REQUEST_HEADERS).map(|i| (format!("x-{i}"), "1".into())).collect(),
+            body: None,
+        };
+        assert!(!allowed(&too_many_headers));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {bindOfflineDownloadsLifecycle, classifyDownloadMedia, desktopDownloads, downloadArtwork, offlineDownloads, type AudioElementLike} from '../src/downloads.ts';
+import {bindOfflineDownloadsLifecycle, classifyDownloadMedia, desktopDownloads, downloadArtwork, OfflineAudioController, offlineDownloads, type AudioElementLike} from '../src/downloads.ts';
 
 const item = {downloadId: 'dl_1', itemId: 'itm_1', versionId: 'ver_1', quality: 'original',
   item: {id: 'itm_1', kind: 'movie', title: 'A film', images: {poster: '/v1/images/p', backdrop: '/v1/images/b'}, state: {watched: false, positionMs: 600_000.4, playCount: 0, favorite: false, inList: false, notInterested: false}, durationMs: 60_000, versions: [{id: 'ver_1', durationMs: 60_000, parts: [{durationMs: 60_000}]}]},
@@ -389,4 +389,77 @@ test('desktop offline audio streams via loopback media URL across multi-part aud
   const header = await book.readRange(0, 4);
   assert.deepEqual([...header], [80, 75, 3, 4]);
   port.retire?.();
+});
+
+test('OfflineAudioController ignores stale async play resolution after stop and revokes stale blob URLs', async () => {
+  const audio = fakeAudio();
+  let resolveFile: ((buf: ArrayBuffer) => void) | undefined;
+  const invoke = async <T,>(command: string) => {
+    if (command === 'downloads_media_url') throw new Error('fallback');
+    if (command === 'downloads_file') {
+      return await new Promise<T>(resolve => {
+        resolveFile = resolve as unknown as typeof resolveFile;
+      });
+    }
+    return undefined as T;
+  };
+  const revoked: string[] = [];
+  const origRevoke = URL.revokeObjectURL;
+  URL.revokeObjectURL = (url: string) => {
+    revoked.push(url);
+    origRevoke.call(URL, url);
+  };
+  try {
+    const ctrl = new OfflineAudioController(invoke, () => audio);
+    const entry = {
+      serverId: 'srv_1', profileId: 'prf_1', downloadId: 'dl_a', itemId: 'aud_1', quality: 'original',
+      title: {kind: 'song', title: 'Track', onServer: true} as never,
+      files: [{name: '1.mp3', bytes: 10, done: 10}],
+      state: 'ready' as const, received: true, addedMs: 1,
+    };
+    const playPromise = ctrl.play(entry, 0, 5);
+    await settle();
+    ctrl.stop();
+    resolveFile!(new Uint8Array([1, 2, 3, 4]).buffer);
+    await playPromise;
+    assert.equal(audio.src, '', 'stale play must not overwrite stopped audio element src');
+    assert.equal(ctrl.snapshot().phase, 'idle');
+    assert.equal(revoked.length, 1, 'stale blob URL is revoked immediately');
+    ctrl.dispose();
+  } finally {
+    URL.revokeObjectURL = origRevoke;
+  }
+});
+
+test('desktopDownloads step does not re-fetch a failed or queued title just removed by server sync', async () => {
+  const f = fakes(), life = new AbortController();
+  f.setEntries([{
+    serverId: 'srv_1', profileId: 'prf_1', downloadId: 'dl_1', itemId: 'itm_1', quality: 'original',
+    title: {kind: 'movie', title: 'Removed film', onServer: true},
+    files: [{name: '1.mkv', bytes: 1000, done: 200}],
+    state: 'failed', retryAfterMs: Date.now() - 1000, received: false, addedMs: 1,
+  }]);
+  const api = {
+    mediaUrl: (path: string) => 'http://server.test' + path,
+    async request(path: string, method = 'GET') {
+      f.server.push(`${method} ${path}`);
+      if (path === '/v1/downloads/sync') {
+        return {remove: [{downloadId: 'dl_1', itemId: 'itm_1'}], fetch: [], playableForMs: 86_400_000, playableUntil: '2099-01-01T00:00:00Z'};
+      }
+      return undefined;
+    },
+  };
+  const binding = await desktopDownloads(f.invoke)({runtime: {scope} as never, api: api as never, isCurrent: () => true, signal: life.signal});
+  await settle();
+  assert.ok(
+    f.app.some(([c, a]) => c === 'downloads_change' && (a as {action: string}).action === 'remove'),
+    'sync removed the download locally',
+  );
+  assert.equal(
+    f.app.filter(([c]) => c === 'downloads_fetch').length,
+    0,
+    'removed failed entry must not be immediately re-fetched from stale listing',
+  );
+  binding.dispose();
+  life.abort();
 });

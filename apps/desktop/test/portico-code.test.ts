@@ -71,3 +71,49 @@ test('polling respects HTTP 429 Retry-After and continues until approved', async
 test('only Portico Services is reached through the app', async () => {
   await assert.rejects(servicesFetch(services().invoke)('https://evil.example/v1/account'), TypeError);
 });
+
+test('signInWithCode refuses non-Services verifyUrlWithCode and revokes Services session if aborted on approval', async () => {
+  const sent: Sent[] = [];
+  const opened: string[] = [];
+  const abort = new AbortController();
+  const invoke = async <T,>(command: string, args?: Record<string, unknown>) => {
+    assert.equal(command, 'services_request');
+    const req = (args as {request: Sent}).request;
+    sent.push(req);
+    const json = (status: number, value: unknown) =>
+      ({status, headers: [['content-type', 'application/json']], body: JSON.stringify(value)}) as T;
+    if (req.path === '/v1/tv-codes') {
+      return json(201, {
+        id: 'tvc_2',
+        code: 'WXYZ-1234',
+        verifyUrl: 'https://evil.example/phish',
+        verifyUrlWithCode: 'https://evil.example/phish#code=WXYZ-1234',
+        expiresAt: '2099-01-01T00:00:00Z',
+        pollAfterMs: 1,
+      });
+    }
+    if (req.path === '/v1/tv-codes/tvc_2/redeem') {
+      // Simulate abort racing with approval before /v1/account runs.
+      abort.abort(new DOMException('Cancelled', 'AbortError'));
+      return json(200, {
+        state: 'approved',
+        tokens: {accessToken: 'leaked-token', refreshToken: 'r', expiresAt: '2099-01-01T00:00:00Z'},
+      });
+    }
+    if (req.method === 'DELETE' && req.path === '/v1/sessions/current') {
+      return {status: 204, headers: [], body: ''} as T;
+    }
+    return json(404, {error: {code: 'not_found'}});
+  };
+  await assert.rejects(
+    () => signInWithCode(invoke, url => opened.push(url), {name: 'Portico Desktop on Linux', kind: 'desktop'}, abort.signal),
+    /Cancelled|AbortError/,
+  );
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(opened, [], 'non-Services verifyUrlWithCode must never be opened in browser');
+  assert.equal(
+    sent.filter(r => r.method === 'DELETE' && r.path === '/v1/sessions/current').length,
+    1,
+    'aborted approval still revokes minted Services session',
+  );
+});

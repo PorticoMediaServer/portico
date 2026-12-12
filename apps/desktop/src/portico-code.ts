@@ -14,8 +14,10 @@ export function servicesFetch(invoke: Invoke): typeof fetch {
     init?.signal?.throwIfAborted();
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (url.origin !== SERVICES) throw new TypeError('Only Portico Services is reached this way.');
+    const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+    const headers = [...new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)).entries()];
     const answer = await invoke<Answer>('services_request', {request: {
-      method: init?.method ?? 'GET', path: url.pathname + url.search, headers: [...new Headers(init?.headers).entries()],
+      method, path: url.pathname + url.search, headers,
       body: typeof init?.body === 'string' ? init.body : null,
     }});
     init?.signal?.throwIfAborted();
@@ -29,6 +31,17 @@ const wait = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, re
   const stop = () => { clearTimeout(timer); reject(signal.reason); };
   signal.addEventListener('abort', stop, {once: true});
 });
+
+const clampPollMs = (value: unknown, fallback: number): number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.min(60_000, value) : fallback;
+
+const isServicesUrl = (raw: string): boolean => {
+  try {
+    return new URL(raw).origin === SERVICES;
+  } catch {
+    return false;
+  }
+};
 
 export type SignInWithCodeOptions = Readonly<{
   onCode?: (challenge: PorticoCodeChallenge) => void;
@@ -62,19 +75,59 @@ export async function signInWithCode(
     verifyUrlWithCode: code.verifyUrlWithCode,
     expiresAt: code.expiresAt,
   }));
-  // Launching the browser must not abort sign-in if the opener fails; the user still sees the code and URL.
-  await Promise.resolve(openBrowser(code.verifyUrlWithCode)).catch(() => {});
-  let pause = code.pollAfterMs;
+  // Launching the browser must not abort sign-in if the opener fails; only ever open Portico Services URLs.
+  if (isServicesUrl(code.verifyUrlWithCode)) {
+    await Promise.resolve(openBrowser(code.verifyUrlWithCode)).catch(() => {});
+  }
+  const basePoll = clampPollMs(code.pollAfterMs, 5000);
+  let pause = basePoll;
   for (;;) {
     await wait(pause, signal);
     let answer: Awaited<ReturnType<typeof anyone.redeemTV>>;
     try {
-      answer = await anyone.redeemTV(code.id, secret, signal);
+      // Do not pass `signal` into `redeemTV` so an abort racing with approval never discards
+      // freshly minted tokens without revoking the 90-day Services session.
+      const redeemPromise = anyone.redeemTV(code.id, secret);
+      answer = await new Promise<Awaited<ReturnType<typeof anyone.redeemTV>>>((resolve, reject) => {
+        let settled = false;
+        const onAbort = () => {
+          if (settled) return;
+          settled = true;
+          void redeemPromise.then(ans => {
+            if (ans.state === 'approved' && ans.tokens) {
+              return porticoAccount(heldFor(ans.tokens.accessToken), SERVICES, {fetcher}).signOut().catch(() => {});
+            }
+            return undefined;
+          }, () => {});
+          reject(signal.reason);
+        };
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        signal.addEventListener('abort', onAbort, {once: true});
+        redeemPromise.then(
+          value => {
+            signal.removeEventListener('abort', onAbort);
+            if (!settled) {
+              settled = true;
+              resolve(value);
+            }
+          },
+          err => {
+            signal.removeEventListener('abort', onAbort);
+            if (!settled) {
+              settled = true;
+              reject(err);
+            }
+          },
+        );
+      });
     } catch (error) {
       if (error instanceof ServicesError && (error.status === 429 || error.status === 503) && !signal.aborted) {
-        pause = error.retryAfterSeconds !== undefined
-          ? Math.max(code.pollAfterMs, Math.ceil(error.retryAfterSeconds * 1000))
-          : Math.min(60_000, Math.max(code.pollAfterMs, pause * 2));
+        pause = error.retryAfterSeconds !== undefined && Number.isFinite(error.retryAfterSeconds)
+          ? Math.min(60_000, Math.max(basePoll, Math.ceil(Math.max(0, error.retryAfterSeconds) * 1000)))
+          : Math.min(60_000, Math.max(basePoll, pause * 2));
         continue;
       }
       throw error;
@@ -87,6 +140,10 @@ export async function signInWithCode(
         ended = true;
         return held.signOut().catch(() => {});
       };
+      if (signal.aborted) {
+        await endSession();
+        signal.throwIfAborted();
+      }
       const onAbort = () => { void endSession(); };
       signal.addEventListener('abort', onAbort, {once: true});
       let person: Awaited<ReturnType<typeof held.account>>;
@@ -116,6 +173,6 @@ export async function signInWithCode(
         dispose,
       });
     }
-    pause = answer.pollAfterMs ?? code.pollAfterMs;
+    pause = clampPollMs(answer.pollAfterMs, basePoll);
   }
 }
