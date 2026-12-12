@@ -69,6 +69,9 @@ type Service struct {
 	// running is every copy being made now, by row id.
 	running map[int64]*making
 	reading map[int64]int
+	// pinned holds copies currently being claimed by a download create/retry/sync before its
+	// download_items row commits, so Tidy, Release, and CachedCopies leave them untouched.
+	pinned map[int64]int
 	// usable says the encoder was found; found once.
 	usable *bool
 	// warnedFull is when the log last said copies wait for disk room.
@@ -116,6 +119,10 @@ func (s *Service) kick() {
 func (s *Service) Converts() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.convertsLocked()
+}
+
+func (s *Service) convertsLocked() bool {
 	if s.usable == nil {
 		path, err := exec.LookPath(s.FFmpeg)
 		usable := err == nil
@@ -127,25 +134,73 @@ func (s *Service) Converts() bool {
 	return *s.usable
 }
 
+func (s *Service) busyLocked(id int64) bool {
+	return s.reading[id] > 0 || s.pinned[id] > 0 || s.running[id] != nil
+}
+
+func (s *Service) pinLocked(id int64) func() {
+	if s.pinned == nil {
+		s.pinned = map[int64]int{}
+	}
+	s.pinned[id]++
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.mu.Lock()
+			s.pinned[id]--
+			if s.pinned[id] <= 0 {
+				delete(s.pinned, id)
+			}
+			s.mu.Unlock()
+		})
+	}
+}
+
 // Want returns the copy of a version at a recipe, asking for it to be made if nobody has.
 // Asking again for one that exists keeps it longer. A new copy is refused when this server
 // cannot convert or the owner's download space has no room for it.
 func (s *Service) Want(ctx context.Context, v db.Version, kind db.ItemKind, recipe string) (db.Prepared, error) {
+	p, release, err := s.WantPinned(ctx, v, kind, recipe)
+	if release != nil {
+		release()
+	}
+	return p, err
+}
+
+// WantPinned behaves like Want and holds an in-memory pin on the returned copy until the
+// returned release function is called, preventing Tidy, Release, or CachedCopies from
+// removing it before the caller links it to a download_items row.
+func (s *Service) WantPinned(ctx context.Context, v db.Version, kind db.ItemKind, recipe string) (db.Prepared, func(), error) {
 	mediaID := v.MediaID()
 	if !slices.Contains(Recipes(v, kind, Document.Get(s.Settings).HighestQuality), recipe) || len(v.Parts) == 0 {
-		return db.Prepared{}, ErrCannot
+		return db.Prepared{}, nil, ErrCannot
 	}
+	s.mu.Lock()
 	if p, err := s.DB.FindPrepared(ctx, mediaID, recipe); err == nil {
-		return p, s.DB.UsePrepared(ctx, p.ID, s.Now())
+		if err := s.DB.UsePrepared(ctx, p.ID, s.Now()); err != nil {
+			s.mu.Unlock()
+			return db.Prepared{}, nil, err
+		}
+		release := s.pinLocked(p.ID)
+		s.mu.Unlock()
+		return p, release, nil
 	} else if !errors.Is(err, db.ErrNotFound) {
-		return db.Prepared{}, err
+		s.mu.Unlock()
+		return db.Prepared{}, nil, err
 	}
-	if !s.Converts() {
-		return db.Prepared{}, ErrNoConverter
+	if !s.convertsLocked() {
+		s.mu.Unlock()
+		return db.Prepared{}, nil, ErrNoConverter
 	}
 	p, err := s.DB.WantPrepared(ctx, mediaID, recipe, EstimatedSize(v, recipe), s.Now())
+	if err != nil {
+		s.mu.Unlock()
+		return db.Prepared{}, nil, err
+	}
+	release := s.pinLocked(p.ID)
+	s.mu.Unlock()
 	s.kick()
-	return p, err
+	return p, release, nil
 }
 
 // Progress says how far a copy being made has got, in bytes written of about how many.
@@ -221,7 +276,8 @@ func (s *Service) fill(ctx context.Context) {
 		work, stop := context.WithCancel(ctx)
 		s.mu.Lock()
 		// A cleanup may have removed the row while this tick waited for the lock.
-		if current, err := s.DB.PreparedByID(ctx, p.ID); err != nil || current.PublicID != p.PublicID {
+		if current, err := s.DB.PreparedByID(ctx, p.ID); err != nil || current.PublicID != p.PublicID ||
+			current.State != db.PreparedWaiting && current.State != db.PreparedPreparing || s.running[p.ID] != nil {
 			s.mu.Unlock()
 			stop()
 			continue
@@ -473,13 +529,10 @@ const (
 // Tidy removes the copies that can go, never one being fetched now, and any file in the
 // prepared folder that no copy names. Copies already on people's devices are not touched.
 func (s *Service) Tidy(ctx context.Context) error {
-	files, err := s.copyFiles()
-	if err != nil {
-		return err
-	}
 	now := s.Now()
+	ready, used := now.Add(-copyLife), now.Add(-copyFetched)
 	for after := int64(0); ctx.Err() == nil; {
-		done, err := s.DB.FinishedPrepared(ctx, now.Add(-copyLife), now.Add(-copyFetched), after, 100)
+		done, err := s.DB.FinishedPrepared(ctx, ready, used, after, 100)
 		if err != nil {
 			return err
 		}
@@ -487,25 +540,30 @@ func (s *Service) Tidy(ctx context.Context) error {
 			break
 		}
 		after = done[len(done)-1].ID
-		var ids []int64
-		var gone []db.Prepared
+		var candidates []db.Prepared
 		s.mu.Lock()
 		for _, p := range done {
-			if s.reading[p.ID] == 0 {
-				ids, gone = append(ids, p.ID), append(gone, p)
+			if !s.busyLocked(p.ID) {
+				candidates = append(candidates, p)
 			}
 		}
-		// The rows go first, while no read can start: a file left behind is swept below, a
-		// row left without its file would be handed out.
-		err = s.DB.RemovePrepared(ctx, ids)
+		// The rows go first, while no read, claim, or worker can start on them: a file left
+		// behind is swept below, a row left without its file would be handed out.
+		removed, err := s.DB.RemoveFinishedPrepared(ctx, candidates, ready, used)
 		s.mu.Unlock()
 		if err != nil {
 			return err
 		}
-		for _, p := range gone {
-			// The copy's files and the subtitles written beside it.
-			for _, file := range files[p.PublicID] {
-				os.Remove(file)
+		if len(removed) > 0 {
+			files, err := s.copyFiles()
+			if err != nil {
+				return err
+			}
+			for _, p := range removed {
+				// The copy's files and the subtitles written beside it.
+				for _, file := range files[p.PublicID] {
+					os.Remove(file)
+				}
 			}
 		}
 	}

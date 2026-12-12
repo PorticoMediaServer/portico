@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 )
 
@@ -40,15 +41,17 @@ func (d *DB) MediaAwaited(ctx context.Context, mediaID int64) (bool, error) {
 }
 
 // FinishedPrepared pages, after the copy id after, the copies that can go: no download's
-// title waits for them; they have been ready since before ready and not fetched since before
-// used; or they could not be made and nobody has asked since before ready, so a download
-// waiting for one reads as expired and can ask again. A copy being made is never among them.
+// title waits for them (with a grace window for newly wanted waiting rows not yet attached);
+// they have been ready since before ready and not fetched since before used; or they could
+// not be made and nobody has asked since before ready, so a download waiting for one reads
+// as expired and can ask again. A copy being made is never among them.
 func (d *DB) FinishedPrepared(ctx context.Context, ready, used time.Time, after int64, limit int) ([]Prepared, error) {
 	rows, err := d.read.QueryContext(ctx, `SELECT `+preparedColumns+` FROM prepared_media p WHERE p.id > ? AND p.state <> 'preparing'
-		AND (NOT EXISTS (SELECT 1 FROM download_items x WHERE x.prepared_id = p.id AND x.state = ?)
+		AND ((NOT EXISTS (SELECT 1 FROM download_items x WHERE x.prepared_id = p.id AND x.state = ?)
+				AND (p.state <> 'waiting' OR p.last_used_at < ?))
 			OR p.state = 'ready' AND ifnull(p.ready_at, p.created_at) < ? AND p.last_used_at < ?
 			OR p.state = 'failed' AND p.last_used_at < ?)
-		ORDER BY p.id LIMIT ?`, after, DownloadWanted, ready.UnixMilli(), used.UnixMilli(), ready.UnixMilli(), limit)
+		ORDER BY p.id LIMIT ?`, after, DownloadWanted, used.UnixMilli(), ready.UnixMilli(), used.UnixMilli(), ready.UnixMilli(), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -64,19 +67,68 @@ func (d *DB) FinishedPrepared(ctx context.Context, ready, used time.Time, after 
 	return out, rows.Err()
 }
 
-// RemoveUnawaitedPrepared removes a copy no download's title waits for any more, and reports
-// whether it did.
-func (d *DB) RemoveUnawaitedPrepared(ctx context.Context, id int64) (bool, error) {
-	var removed bool
+// RemoveFinishedPrepared deletes only those candidate copies that still satisfy the finished
+// or expired rules inside the write transaction, returning the ones actually deleted.
+func (d *DB) RemoveFinishedPrepared(ctx context.Context, candidates []Prepared, ready, used time.Time) ([]Prepared, error) {
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	var removed []Prepared
 	err := d.write(ctx, Background, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `DELETE FROM prepared_media WHERE id = ? AND state <> 'preparing'
-			AND NOT EXISTS (SELECT 1 FROM download_items x WHERE x.prepared_id = prepared_media.id AND x.state = ?)`, id, DownloadWanted)
+		removed = removed[:0]
+		stmt, err := tx.PrepareContext(ctx, `DELETE FROM prepared_media WHERE id = ? AND public_id = ? AND state <> 'preparing'
+			AND ((NOT EXISTS (SELECT 1 FROM download_items x WHERE x.prepared_id = prepared_media.id AND x.state = ?)
+					AND (state <> 'waiting' OR last_used_at < ?))
+				OR state = 'ready' AND ifnull(ready_at, created_at) < ? AND last_used_at < ?
+				OR state = 'failed' AND last_used_at < ?)`)
 		if err != nil {
 			return err
 		}
-		n, err := res.RowsAffected()
-		removed = n > 0
-		return err
+		defer stmt.Close()
+		readyMS, usedMS := ready.UnixMilli(), used.UnixMilli()
+		for _, p := range candidates {
+			res, err := stmt.ExecContext(ctx, p.ID, p.PublicID, DownloadWanted, usedMS, readyMS, usedMS, readyMS)
+			if err != nil {
+				return err
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if n > 0 {
+				removed = append(removed, p)
+			}
+		}
+		return nil
 	})
 	return removed, err
+}
+
+// RemoveUnawaitedPrepared removes a copy no download's title waits for any more, and reports
+// whether it did.
+func (d *DB) RemoveUnawaitedPrepared(ctx context.Context, id int64) (bool, error) {
+	_, removed, err := d.RemoveUnawaitedPreparedID(ctx, id)
+	return removed, err
+}
+
+// RemoveUnawaitedPreparedID removes a copy no download's title waits for any more, returning
+// the deleted row's public_id when it actually deleted the row.
+func (d *DB) RemoveUnawaitedPreparedID(ctx context.Context, id int64) (string, bool, error) {
+	var publicID string
+	var removed bool
+	err := d.write(ctx, Background, func(tx *sql.Tx) error {
+		publicID, removed = "", false
+		err := tx.QueryRowContext(ctx, `DELETE FROM prepared_media WHERE id = ? AND state <> 'preparing'
+			AND NOT EXISTS (SELECT 1 FROM download_items x WHERE x.prepared_id = prepared_media.id AND x.state = ?)
+			RETURNING public_id`, id, DownloadWanted).Scan(&publicID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		removed = true
+		return nil
+	})
+	return publicID, removed, err
 }

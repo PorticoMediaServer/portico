@@ -11,7 +11,13 @@ func (s *Supervisor) SetBackgroundTaskPriority(value string) error {
 	if e := CheckBackgroundTaskPriority(value); e != nil {
 		return e
 	}
-	s.backgroundNormal.Store(value == "normal")
+	normal := value == "normal"
+	s.mu.Lock()
+	prev := s.backgroundNormal.Swap(normal)
+	if normal && !prev {
+		s.signalLocked()
+	}
+	s.mu.Unlock()
 	return nil
 }
 

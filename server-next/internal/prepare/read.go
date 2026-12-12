@@ -2,8 +2,8 @@ package prepare
 
 import (
 	"context"
-	"errors"
 	"os"
+	"sync"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 )
@@ -24,33 +24,29 @@ func (s *Service) ReadCopy(ctx context.Context, id int64) (func(), error) {
 		s.reading = map[int64]int{}
 	}
 	s.reading[id]++
+	var once sync.Once
 	return func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		s.reading[id]--
-		if s.reading[id] == 0 {
-			delete(s.reading, id)
-		}
+		once.Do(func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.reading[id]--
+			if s.reading[id] <= 0 {
+				delete(s.reading, id)
+			}
+		})
 	}, nil
 }
 
 // Release removes a copy at once when no download's title waits for it any more: the last
-// device that asked for it has said it has the file. One being fetched now stays, for Tidy.
+// device that asked for it has said it has the file. One being fetched, claimed, or made
+// now stays, for Tidy.
 func (s *Service) Release(ctx context.Context, id int64) error {
 	s.mu.Lock()
-	if s.reading[id] > 0 {
+	if s.busyLocked(id) {
 		s.mu.Unlock()
 		return nil
 	}
-	p, err := s.DB.PreparedByID(ctx, id)
-	if err != nil {
-		s.mu.Unlock()
-		if errors.Is(err, db.ErrNotFound) {
-			return nil
-		}
-		return err
-	}
-	removed, err := s.DB.RemoveUnawaitedPrepared(ctx, id)
+	publicID, removed, err := s.DB.RemoveUnawaitedPreparedID(ctx, id)
 	s.mu.Unlock()
 	if err != nil || !removed {
 		return err
@@ -59,7 +55,7 @@ func (s *Service) Release(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	for _, file := range files[p.PublicID] {
+	for _, file := range files[publicID] {
 		os.Remove(file)
 	}
 	return nil

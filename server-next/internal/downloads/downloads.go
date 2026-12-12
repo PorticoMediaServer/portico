@@ -171,28 +171,30 @@ func Pick(versions []db.Version, named string) (db.Version, bool) {
 }
 
 // plan works out one title of a request: the version and, below Original, the copy.
-func (s *Service) plan(ctx context.Context, source db.DownloadSource, version, quality string, position int) db.DownloadTitle {
+// When a prepared copy is returned, the returned release function holds an in-memory pin
+// until the caller commits the download_items reference.
+func (s *Service) plan(ctx context.Context, source db.DownloadSource, version, quality string, position int) (db.DownloadTitle, func()) {
 	t := db.DownloadTitle{ItemID: source.ID, ItemPublicID: source.PublicID, Kind: source.Kind, Title: source.Title, Position: position}
 	v, ok := Pick(source.Versions, version)
 	if !ok {
 		t.State, t.Reason = db.DownloadLeftOut, "This title's file can't be found right now."
-		return t
+		return t, nil
 	}
 	t.MediaID = v.MediaID()
 	if quality == Original {
-		return t
+		return t, nil
 	}
 	highest := s.Owner().HighestQuality
 	if !slices.Contains(prepare.Recipes(v, source.Kind, highest), quality) {
 		// Already at or below this quality, or not something a copy is made of (a book):
 		// its original is the download, where the owner allows originals.
 		if highest == Original && !slices.Contains(prepare.Recipes(v, source.Kind, Original), quality) {
-			return t
+			return t, nil
 		}
 		t.State, t.Reason = db.DownloadLeftOut, "This title can't be downloaded at this quality on this server."
-		return t
+		return t, nil
 	}
-	p, err := s.Prepare.Want(ctx, v, source.Kind, quality)
+	p, release, err := s.Prepare.WantPinned(ctx, v, source.Kind, quality)
 	switch {
 	case errors.Is(err, prepare.ErrNoConverter):
 		t.State, t.Reason = db.DownloadLeftOut, "This server can't make smaller copies."
@@ -201,7 +203,7 @@ func (s *Service) plan(ctx context.Context, source db.DownloadSource, version, q
 	default:
 		t.Prepared = &p
 	}
-	return t
+	return t, release
 }
 
 // Create stores a request. created is false for the same thing asked again.
@@ -216,10 +218,20 @@ func (s *Service) Create(ctx context.Context, a Ask) (db.Download, bool, error) 
 	if err != nil {
 		return db.Download{}, false, err
 	}
+	var releases []func()
+	defer func() {
+		for _, release := range releases {
+			release()
+		}
+	}()
 	n := db.NewDownload{Viewer: a.Viewer, DeviceID: a.DeviceID, ItemPublicID: a.Item, ListPublicID: a.List, VersionPublicID: a.Version,
 		Quality: a.Quality, Selection: a.Selection, KeepNext: a.KeepNext, IdempotencyKey: a.Key, Hash: a.Hash}
 	for position, source := range sources {
-		n.Titles = append(n.Titles, s.plan(ctx, source, a.Version, a.Quality, position))
+		planned, release := s.plan(ctx, source, a.Version, a.Quality, position)
+		if release != nil {
+			releases = append(releases, release)
+		}
+		n.Titles = append(n.Titles, planned)
 	}
 	dl, created, err := s.DB.CreateDownload(ctx, n, s.Now())
 	// The copies wait for a request that wants them; now there is one.
@@ -254,18 +266,30 @@ func (s *Service) Retry(ctx context.Context, v db.Viewer, id string) error {
 			if err := s.DB.RetryPrepared(ctx, t.Prepared.ID, s.Now()); err != nil {
 				return err
 			}
+			if _, err := s.DB.PreparedByID(ctx, t.Prepared.ID); errors.Is(err, db.ErrNotFound) {
+				redo = append(redo, t.ItemID)
+			}
 		}
 	}
 	sources, err := s.DB.DownloadSources(ctx, redo)
 	if err != nil {
 		return err
 	}
+	var releases []func()
+	defer func() {
+		for _, release := range releases {
+			release()
+		}
+	}()
 	for _, t := range titles {
 		source, ok := sources[t.ItemID]
 		if !ok {
 			continue
 		}
-		planned := s.plan(ctx, source, dl.VersionPublicID, dl.Quality, t.Position)
+		planned, release := s.plan(ctx, source, dl.VersionPublicID, dl.Quality, t.Position)
+		if release != nil {
+			releases = append(releases, release)
+		}
 		if planned.Prepared != nil {
 			if err := s.DB.UseCopy(ctx, dl.ID, t.ItemID, planned.Prepared.ID); err != nil {
 				return err

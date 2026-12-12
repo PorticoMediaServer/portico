@@ -124,13 +124,15 @@ func (d *DB) UsePrepared(ctx context.Context, id int64, now time.Time) error {
 	})
 }
 
-// RemovePrepared deletes copies' rows. A download that waited for one reads as expired.
+// RemovePrepared deletes copies' rows that are neither being prepared nor waited for by a
+// download.
 func (d *DB) RemovePrepared(ctx context.Context, ids []int64) error {
 	if len(ids) == 0 {
 		return nil
 	}
 	return d.write(ctx, Background, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `DELETE FROM prepared_media WHERE id IN `+intList(ids))
+		_, err := tx.ExecContext(ctx, `DELETE FROM prepared_media WHERE id IN `+intList(ids)+` AND state <> 'preparing'
+			AND NOT EXISTS (SELECT 1 FROM download_items x WHERE x.prepared_id = prepared_media.id AND x.state = ?)`, DownloadWanted)
 		return err
 	})
 }

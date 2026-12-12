@@ -26,7 +26,7 @@ func (s *Service) CachedCopies(ctx context.Context, empty bool) (int64, error) {
 		for _, p := range copies {
 			after = p.ID
 			s.mu.Lock()
-			if s.reading[p.ID] > 0 {
+			if s.busyLocked(p.ID) {
 				s.mu.Unlock()
 				continue
 			}
