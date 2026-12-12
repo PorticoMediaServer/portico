@@ -6,6 +6,7 @@ import {routePath} from '../../contracts/src/route-paths.ts';
 
 const basis = 'a'.repeat(64);
 const input: SelectionActionInput = {action: 'delete', selector: {query: {libraryId: 'library', pivot: 'movies', selectionBasis: basis}}, expected: {catalogRevision: 'browse_' + 'b'.repeat(64)}, options: {deleteFiles: true}};
+const fixedNow = Date.parse('2029-01-01T00:00:00Z');
 const preview = {kind: 'selection-action-preview', preparationId: 'prep', action: 'delete', basis, total: 1000, files: 1000, bytes: 1_000_000,
   bytesKnown: true, confirmation: '1000', confirmationKind: 'count', expiresAt: '2030-01-01T00:00:00Z', sample: []};
 const complete = {operationId: 'operation', action: 'delete', state: 'complete', total: 1000, admitted: 1000, done: 1000, failed: 0,
@@ -66,7 +67,7 @@ test('controller bounded pending/progress polling uses actual parser state and c
     if (method === 'DELETE') return {...complete, state: 'partial', done: 20, bytesDeleted: 20, filesDeleted: 20, errorCode: 'cancelled'};
     throw new Error('unexpected poll');
   });
-  const controller = new SelectionActionController({api: mock.api, requestId: async () => 'operation'});
+  const controller = new SelectionActionController({api: mock.api, requestId: async () => 'operation', now: () => fixedNow});
   const pending = controller.open(input, source()); await flush();
   assert.equal(controller.getSnapshot().phase, 'preparing');
   t.mock.timers.tick(249); await flush(); assert.equal(prepGets, 0);
@@ -81,7 +82,7 @@ test('controller bounded pending/progress polling uses actual parser state and c
 test('controller source retirement aborts actual request and releases a late preparation without exposing it', async () => {
   let resolve!: (value: unknown) => void;
   const mock = apiWith((_path, method) => method === 'POST' ? new Promise(r => {resolve = r;}) : undefined);
-  const controller = new SelectionActionController({api: mock.api, requestId: async () => 'operation'}), live = source();
+  const controller = new SelectionActionController({api: mock.api, requestId: async () => 'operation', now: () => fixedNow}), live = source();
   const pending = controller.open(input, live); await flush(); live.retire();
   assert.equal(mock.requests[0].signal?.aborted, true); assert.equal(controller.getSnapshot().phase, 'retired');
   resolve(preview); await pending; await flush();
@@ -91,7 +92,7 @@ test('controller source retirement aborts actual request and releases a late pre
 test('controller disposal detaches a possibly accepted action without implicit cancellation', async () => {
   let resolve!: (value: unknown) => void;
   const mock = apiWith((_path, _method, body) => body && 'selector' in (body as object) ? preview : new Promise(r => {resolve = r;}));
-  const controller = new SelectionActionController({api: mock.api, requestId: async () => 'operation'}), live = source();
+  const controller = new SelectionActionController({api: mock.api, requestId: async () => 'operation', now: () => fixedNow}), live = source();
   await controller.open(input, live); controller.setConfirmation('1000');
   const pending = controller.confirm(); await flush(); controller.dispose(); resolve(complete); await pending;
   assert.equal(mock.requests.length, 2); assert.ok(mock.requests.every(r => r.method === 'POST'));
@@ -100,18 +101,18 @@ test('controller disposal detaches a possibly accepted action without implicit c
     if (body && 'selector' in (body as object)) return preview;
     throw Object.assign(new Error('revoked'), {status: 403, code: 'not_permitted'});
   });
-  const revoked = new SelectionActionController({api: denied.api, requestId: async () => 'operation'});
+  const revoked = new SelectionActionController({api: denied.api, requestId: async () => 'operation', now: () => fixedNow});
   await revoked.open(input, source()); revoked.setConfirmation('1000'); await revoked.confirm();
   assert.equal(revoked.getSnapshot().phase, 'retired'); assert.equal(revoked.getSnapshot().preparation, null);
   assert.equal(revoked.getSnapshot().job, null); assert.equal(denied.requests.length, 2); revoked.dispose();
 });
 test('controller refuses foreign basis/action/total and expired ready descriptors before confirmation', async () => {
   for (const bad of [{...preview, basis: 'b'.repeat(64)}, {...preview, action: 'download'}, {...preview, expiresAt: '2000-01-01T00:00:00Z'}]) {
-    const mock = apiWith(() => bad), controller = new SelectionActionController({api: mock.api, requestId: async () => {throw new Error('must not choose id');}});
+    const mock = apiWith(() => bad), controller = new SelectionActionController({api: mock.api, requestId: async () => {throw new Error('must not choose id');}, now: () => fixedNow});
     await controller.open(input, source()); await controller.confirm(); assert.equal(controller.getSnapshot().phase, 'error');
     assert.equal(mock.requests.length, 1); controller.dispose();
   }
-  const mock = apiWith(() => preview), controller = new SelectionActionController({api: mock.api, requestId: async () => {throw new Error('must not choose id');}});
+  const mock = apiWith(() => preview), controller = new SelectionActionController({api: mock.api, requestId: async () => {throw new Error('must not choose id');}, now: () => fixedNow});
   await controller.open(input, {...source(), expectedTotal: 999});
   assert.equal(controller.getSnapshot().phase, 'error'); assert.equal(controller.getSnapshot().job, null);
   controller.dispose();
