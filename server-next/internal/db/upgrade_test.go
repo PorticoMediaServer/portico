@@ -136,7 +136,11 @@ func rebuild(t *testing.T, conn *sql.DB, table string, strict bool) []string {
 			ddl += " STRICT"
 		}
 	}
-	steps := []string{`BEGIN IMMEDIATE`, ddl, `INSERT INTO ` + table + `_rebuilt SELECT * FROM ` + table, `DROP TABLE ` + table,
+	cols, err := tableCopyColumns(context.Background(), conn, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := []string{`BEGIN IMMEDIATE`, ddl, `INSERT INTO ` + table + `_rebuilt (` + cols + `) SELECT ` + cols + ` FROM ` + table, `DROP TABLE ` + table,
 		`ALTER TABLE ` + table + `_rebuilt RENAME TO ` + table}
 	rows, err := conn.Query(`SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL`, table)
 	if err != nil {
