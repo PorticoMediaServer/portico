@@ -1445,6 +1445,12 @@ export interface HostedNoticeAck {
 export interface IdentityProof {
   payload: string;
   signature: string;
+  connection?: IdentityProofConnection;
+}
+
+export interface IdentityProofConnection {
+  atHome: boolean;
+  secureConnections: string;
 }
 
 export interface IdentityQuestion {
@@ -5081,6 +5087,7 @@ export interface Routes {
   'GET /v1/health/ready': {access: 'public'; request: undefined; response: Health};
   'GET /v1/openapi.json': {access: 'public'; request: undefined; response: undefined};
   'GET /v1/system': {access: 'public'; request: undefined; response: System};
+  'GET /v1/system/identity-proof': {access: 'public'; request: undefined; response: IdentityProof};
   'POST /v1/system/identity-proof': {access: 'public'; request: IdentityQuestion; response: IdentityProof};
   'POST /v1/auth/sign-in': {access: 'public'; request: SignInRequest; response: SignInResponse};
   'POST /v1/auth/refresh': {access: 'public'; request: RefreshRequest; response: Session};

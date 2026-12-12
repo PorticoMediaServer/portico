@@ -128,6 +128,56 @@ export async function readEntryAppSessions(store:Pick<AppSessionStore,'read'>=br
  try{return await store.read();}
  catch(error){if(savedConnectionDamaged(error))return emptyAppSessions();throw error;}
 }
+export interface BrowserNetworkConnection {
+ type?:string;
+ saveData?:boolean;
+ rtt?:number;
+ downlink?:number;
+ effectiveType?:string;
+ addEventListener?(type:string,listener:()=>void):void;
+ removeEventListener?(type:string,listener:()=>void):void;
+}
+export function browserNetworkTopology(connection:BrowserNetworkConnection|undefined,online:boolean|undefined):string {
+ const link=typeof connection?.type==='string'?connection.type:'';
+ const saveData=typeof connection?.saveData==='boolean'?String(connection.saveData):'';
+ const isOnline=typeof online==='boolean'?String(online):'';
+ return `${isOnline}|${link}|${saveData}`;
+}
+function transportHint(connection:BrowserNetworkConnection|undefined):string|undefined {
+ const link=connection?.type;
+ return link==='wifi'||link==='ethernet'||link==='cellular'?link:undefined;
+}
+/** Filters noisy `navigator.connection` `change` events (rtt/downlink/effectiveType jitter) so
+ * only real network topology changes (interface `type`, `saveData`, or `online`/`offline` flips)
+ * trigger route re-probing. */
+export function observeBrowserNetworkChanges(
+ target:Pick<EventTarget,'addEventListener'|'removeEventListener'>,
+ nav:Readonly<{onLine?:boolean;connection?:BrowserNetworkConnection}>,
+ onTopologyChange:(transport?:string)=>void,
+ onTransportClass?:(link:string|undefined)=>void,
+):()=>void {
+ const connection=nav.connection;
+ let lastTopology=browserNetworkTopology(connection,nav.onLine);
+ const onOnlineOrOffline=()=>{
+  lastTopology=browserNetworkTopology(connection,nav.onLine);
+  onTopologyChange(transportHint(connection));
+ };
+ const onConnectionChange=()=>{
+  onTransportClass?.(connection?.type);
+  const nextTopology=browserNetworkTopology(connection,nav.onLine);
+  if(nextTopology===lastTopology)return;
+  lastTopology=nextTopology;
+  onTopologyChange(transportHint(connection));
+ };
+ target.addEventListener('online',onOnlineOrOffline);
+ target.addEventListener('offline',onOnlineOrOffline);
+ connection?.addEventListener?.('change',onConnectionChange);
+ return()=>{
+  target.removeEventListener('online',onOnlineOrOffline);
+  target.removeEventListener('offline',onOnlineOrOffline);
+  connection?.removeEventListener?.('change',onConnectionChange);
+ };
+}
 let listening=false,active:RouteConnection|undefined,networkRevision=0;
 /** This page's connection policy (P2-69 O-156). At web.getportico.tv every plain-HTTP route is
  * mixed content: the shared race does not send Chromium's Local Network Access target, so no
@@ -140,9 +190,12 @@ const readBrowserConnection=(origin:string,signal:AbortSignal)=>readConnectionFa
 export function browserConnectionEnvironment(serverId?:string,admission?:NewServerConnection):ConnectionEnvironment {
  const discover=browserDiscoveryProvider(),store=browserAppSessions(),environment:ConnectionEnvironment={storage:serverId?store.connectionStorage(serverId,admission):store.selectedStorage(),policy:browserConnectionPolicy,readConnection:readBrowserConnection,...(discover?{discover}:{})};
  if(listening)return environment;listening=true;
- const changed=()=>active?.networkChanged('browser:'+ ++networkRevision);
- addEventListener('online',changed);addEventListener('offline',changed);
- const connection=(navigator as Navigator&{connection?:EventTarget}).connection;connection?.addEventListener('change',()=>{activeApi?.setTransportClass(linkType());changed();});
+ observeBrowserNetworkChanges(
+  globalThis,
+  navigator as Navigator&{connection?:BrowserNetworkConnection},
+  transport=>active?.networkChanged('browser:'+ ++networkRevision,transport?{transport}:undefined),
+  link=>activeApi?.setTransportClass(link),
+ );
  document.addEventListener('visibilitychange',()=>active?.setForeground(!document.hidden));
  addEventListener('focus',()=>active?.foregroundActivity());
  document.addEventListener('pointerdown',()=>active?.foregroundActivity(),{passive:true});

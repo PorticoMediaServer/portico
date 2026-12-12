@@ -10,7 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"math/big"
+	"net"
 	"net/http"
+	"strings"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/auth"
 )
@@ -75,6 +77,13 @@ type IdentityQuestion struct {
 	Nonce   string `json:"nonce"`
 }
 
+// IdentityProofConnection carries advisory connection hints observed for this request.
+// Like GET /v1/system's atHome, it is advisory only and never proves identity or network locality.
+type IdentityProofConnection struct {
+	AtHome            bool   `json:"atHome"`
+	SecureConnections string `json:"secureConnections"`
+}
+
 // IdentityProof is the answer. Payload is JSON in base64url: the question's two values with
 // this server's id, public key, the key's fingerprint and the fingerprints of the certificates
 // it serves itself. Signature is the server's Ed25519 signature of the payload's bytes, in
@@ -87,32 +96,86 @@ type IdentityQuestion struct {
 // nothing" must rest on the app's own evidence (it found the server by its announcement, on its
 // own private network), never on atHome from GET /v1/system, which an impostor can set.
 type IdentityProof struct {
-	Payload   string `json:"payload"`
-	Signature string `json:"signature"`
+	Payload    string                   `json:"payload"`
+	Signature  string                   `json:"signature"`
+	Connection *IdentityProofConnection `json:"connection,omitempty"`
+}
+
+func (s *Server) signIdentityProof(baseURL, nonce string) (IdentityProof, error) {
+	if !auth.ValidToken(nonce, 43) || len(nonce) != 43 {
+		return IdentityProof{}, ErrField("nonce", "Send a new random value of 43 letters, digits, _ or -.")
+	}
+	if len(baseURL) == 0 || len(baseURL) > 300 {
+		return IdentityProof{}, ErrField("baseUrl", "Send the address this request was made to.")
+	}
+	payload, _ := json.Marshal(struct {
+		Kind        string `json:"kind"`
+		Version     string `json:"version"`
+		BaseURL     string `json:"baseUrl"`
+		Nonce       string `json:"nonce"`
+		ServerID    string `json:"serverId"`
+		PublicKey   string `json:"publicKey"`
+		Fingerprint string `json:"fingerprint"`
+		// Certificates are the SHA-256 fingerprints, base64url, of the certificates this
+		// server serves itself (the owner's own), so an app that met one over HTTPS knows
+		// the server's identity key vouches for it, and a renewal asks nothing.
+		Certificates []string `json:"certificates,omitempty"`
+	}{"portico.route-proof", "1", baseURL, nonce, s.identity.id, s.identity.publicKey, s.identity.fingerprint, s.certs.Fingerprints()})
+	enc := base64.RawURLEncoding.EncodeToString
+	return IdentityProof{Payload: enc(payload), Signature: enc(ed25519.Sign(s.identity.key, payload))}, nil
+}
+
+// canonicalRequestOrigin derives the canonical scheme://host[:port] origin of r with default ports omitted.
+func (s *Server) canonicalRequestOrigin(r *http.Request) string {
+	secure := s.secure(r)
+	addr := s.requestAddress(r, secure)
+	if addr == "" {
+		return ""
+	}
+	scheme, defaultPort := "http", "80"
+	if secure {
+		scheme, defaultPort = "https", "443"
+	}
+	if host, port, err := net.SplitHostPort(addr); err == nil {
+		if port == defaultPort {
+			if strings.Contains(host, ":") {
+				return scheme + "://[" + host + "]"
+			}
+			return scheme + "://" + host
+		}
+		return scheme + "://" + net.JoinHostPort(host, port)
+	}
+	return scheme + "://" + addr
 }
 
 func (s *Server) identityRoutes() {
+	Handle(s, "GET /v1/system/identity-proof", Public, func(r *http.Request, _ None) (IdentityProof, error) {
+		q := r.URL.Query()
+		nonce := ""
+		if nonces := q["nonce"]; len(nonces) == 1 {
+			nonce = nonces[0]
+		}
+		baseURL := ""
+		if vals, has := q["baseUrl"]; has {
+			if len(vals) != 1 {
+				return IdentityProof{}, ErrField("baseUrl", "Send the address this request was made to.")
+			}
+			baseURL = vals[0]
+		} else {
+			baseURL = s.canonicalRequestOrigin(r)
+		}
+		proof, err := s.signIdentityProof(baseURL, nonce)
+		if err != nil {
+			return IdentityProof{}, err
+		}
+		v, _ := s.access.current()
+		proof.Connection = &IdentityProofConnection{
+			AtHome:            s.fromHome(r),
+			SecureConnections: v.SecureConnections,
+		}
+		return proof, nil
+	})
 	Handle(s, "POST /v1/system/identity-proof", Public, func(r *http.Request, req IdentityQuestion) (IdentityProof, error) {
-		if !auth.ValidToken(req.Nonce, 43) || len(req.Nonce) != 43 {
-			return IdentityProof{}, ErrField("nonce", "Send a new random value of 43 letters, digits, _ or -.")
-		}
-		if len(req.BaseURL) == 0 || len(req.BaseURL) > 300 {
-			return IdentityProof{}, ErrField("baseUrl", "Send the address this request was made to.")
-		}
-		payload, _ := json.Marshal(struct {
-			Kind        string `json:"kind"`
-			Version     string `json:"version"`
-			BaseURL     string `json:"baseUrl"`
-			Nonce       string `json:"nonce"`
-			ServerID    string `json:"serverId"`
-			PublicKey   string `json:"publicKey"`
-			Fingerprint string `json:"fingerprint"`
-			// Certificates are the SHA-256 fingerprints, base64url, of the certificates this
-			// server serves itself (the owner's own), so an app that met one over HTTPS knows
-			// the server's identity key vouches for it, and a renewal asks nothing.
-			Certificates []string `json:"certificates,omitempty"`
-		}{"portico.route-proof", "1", req.BaseURL, req.Nonce, s.identity.id, s.identity.publicKey, s.identity.fingerprint, s.certs.Fingerprints()})
-		enc := base64.RawURLEncoding.EncodeToString
-		return IdentityProof{Payload: enc(payload), Signature: enc(ed25519.Sign(s.identity.key, payload))}, nil
+		return s.signIdentityProof(req.BaseURL, req.Nonce)
 	})
 }

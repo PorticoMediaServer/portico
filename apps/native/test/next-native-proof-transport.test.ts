@@ -6,7 +6,9 @@ import {nativeCertificatePlatform, nativeProofTLSLeaf, nativeHostedSource} from 
 
 const origin = 'https://synthetic-identity.test', leaf = 'A'.repeat(43), other = 'B'.repeat(43);
 const path = origin + '/v1/system/identity-proof';
-const body = JSON.stringify({baseUrl: origin, nonce: 'A'.repeat(43)});
+const nonce = 'A'.repeat(43);
+const getPath = `${path}?nonce=${nonce}&baseUrl=${encodeURIComponent(origin)}`;
+const body = JSON.stringify({baseUrl: origin, nonce});
 const code = (expected: string) => (error: unknown) => !!error && typeof error === 'object' && 'code' in error && error.code === expected;
 
 test('native TLS metadata belongs only to the exact proof response, never a header or a response copy', async t => {
@@ -15,13 +17,16 @@ test('native TLS metadata belongs only to the exact proof response, never a head
   const calls: unknown[][] = [];
   network.proofRequest = async (...args: unknown[]) => {calls.push(args); return {status: 200, body: '{}', headers: {'TLS-Leaf-Fingerprint': other}, tlsLeafFingerprint: leaf};};
   const fetcher = nativeCertificatePlatform.proofFetcher(origin, leaf);
-  const response = await fetcher(path, {method: 'POST', body});
-  assert.deepEqual(calls, [[origin, leaf, path, 'POST', body]]);
-  assert.equal(nativeProofTLSLeaf(response), leaf);
-  assert.equal(response.headers.get('TLS-Leaf-Fingerprint'), other);
-  assert.equal(nativeProofTLSLeaf(response.clone()), undefined);
+  const getResponse = await fetcher(getPath, {method: 'GET'});
+  const postResponse = await fetcher(path, {method: 'POST', body});
+  assert.deepEqual(calls, [[origin, leaf, getPath, 'GET', ''], [origin, leaf, path, 'POST', body]]);
+  assert.equal(nativeProofTLSLeaf(getResponse), leaf);
+  assert.equal(nativeProofTLSLeaf(postResponse), leaf);
+  assert.equal(postResponse.headers.get('TLS-Leaf-Fingerprint'), other);
+  assert.equal(nativeProofTLSLeaf(postResponse.clone()), undefined);
   assert.equal(nativeProofTLSLeaf(new Response('{}', {headers: {'TLS-Leaf-Fingerprint': leaf}})), undefined);
-  assert.equal(nativeCertificatePlatform.observedTLSLeaf?.(response), leaf);
+  assert.equal(nativeCertificatePlatform.observedTLSLeaf?.(getResponse), leaf);
+  assert.equal(nativeCertificatePlatform.observedTLSLeaf?.(postResponse), leaf);
 });
 
 test('missing or mismatched native leaf metadata cannot use an HTTP header as proof', async t => {
@@ -39,7 +44,14 @@ test('cancelled and non-proof requests perform no native call; cancellation reti
   let calls = 0;
   network.proofRequest = async () => {calls++; throw new Error('unexpected native call');};
   const fetcher = nativeCertificatePlatform.proofFetcher(origin, leaf), abort = new AbortController(); abort.abort();
-  for (const [url, options] of [[path, {method: 'POST', body, signal: abort.signal}], [origin + '/v1/system', {method: 'GET'}], [path, {method: 'GET'}], ['https://other.test/v1/system/identity-proof', {method: 'POST', body}]] as const)
+  for (const [url, options] of [
+    [path, {method: 'POST', body, signal: abort.signal}],
+    [getPath, {method: 'GET', signal: abort.signal}],
+    [origin + '/v1/system', {method: 'GET'}],
+    [path, {method: 'GET'}],
+    [`${path}?nonce=${nonce}&extra=1`, {method: 'GET'}],
+    ['https://other.test/v1/system/identity-proof', {method: 'POST', body}],
+  ] as const)
     await assert.rejects(fetcher(url, options), code('cancelled'));
   assert.equal(calls, 0);
   let finish!: (value: unknown) => void;

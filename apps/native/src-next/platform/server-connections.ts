@@ -2,7 +2,6 @@ import {createNativeHostedSource} from '../../../../packages/client-core/src/que
 import {createNativeCertificateFetch} from '../../../../packages/client-core/src/query/certificate-fetch';
 import {createOwnerRecoveryFetch} from '../../../../packages/client-core/src/query/owner-recovery-fetch';
 import {readConnectionFacts} from '../../../../packages/client-core/src/query/connection-operations';
-import {serverPath} from '../../../../packages/client-core/src/query/server-api';
 import {clockOrigin, observeResponseClock} from '../../../../packages/client-core/src/server-clock';
 import {nativeAvatarWireBody} from '../../../../packages/client-core/src/native-avatar-wire';
 import {accountExpectation, nativeAccountRead} from './account-work';
@@ -18,6 +17,7 @@ import {
 } from '../../../../packages/client-core/src/index.ts';
 import {
   RouteError,
+  isIdentityProofRequest,
   routeBase64,
   routeBytes,
   routeOrigin,
@@ -160,9 +160,10 @@ export const nativeCertificatePlatform: CertificatePlatform = {
   observedTLSLeaf: nativeProofTLSLeaf,
   proofFetcher: (origin, fingerprint) => async (input, options = {}) => {
     if (options.signal?.aborted) throw new RouteError('cancelled', 'certificate_proof_cancelled');
-    if (typeof input !== 'string' || input !== origin + serverPath('POST /v1/system/identity-proof') || options.method !== 'POST' || typeof options.body !== 'string')
+    const method = (options.method ?? 'GET').toUpperCase();
+    if (!isIdentityProofRequest(origin, input, method, options.body))
       throw new RouteError('cancelled', 'Connection request cancelled.');
-    const raw = await NativeModules.PorticoNetwork.proofRequest(origin, fingerprint, input, options.method, options.body);
+    const raw = await NativeModules.PorticoNetwork.proofRequest(origin, fingerprint, input as string, method, typeof options.body === 'string' ? options.body : '');
     if (options.signal?.aborted) throw new RouteError('cancelled', 'Connection request cancelled.');
     const response = new Response(raw.body, {status: raw.status, headers: raw.headers});
     if (typeof raw.tlsLeafFingerprint !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(raw.tlsLeafFingerprint) || raw.tlsLeafFingerprint !== fingerprint)

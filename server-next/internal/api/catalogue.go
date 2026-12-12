@@ -74,7 +74,7 @@ func (s *Server) catalogueRoutes() {
 			out.Items = append(out.Items, Library{ID: library.PublicID, Name: library.Name, Kind: library.Kind, Summary: &summary})
 		}
 		return out, nil
-	})
+	}).WeakETag = true
 	Handle(s, "GET /v1/libraries/{id}", WithProfile, func(r *http.Request, _ None) (Library, error) {
 		l, err := s.db.Library(r.Context(), viewer(r), r.PathValue("id"))
 		if err != nil {
@@ -198,7 +198,7 @@ func (s *Server) catalogueRoutes() {
 			return Item{}, refuse(err)
 		}
 		return s.detailShape(detail), nil
-	})
+	}).WeakETag = true
 	Handle(s, "GET /v1/items/{id}/credits", WithProfile, func(r *http.Request, _ None) (CreditPage, error) {
 		query := r.URL.Query()
 		// The cursor is how many credits have been sent. A cast list does not change under a reader.
@@ -353,7 +353,7 @@ func (s *Server) catalogueRoutes() {
 		}
 		spotlight, err := s.homeSpotlight(r, continuing)
 		return Home{Rows: shown, Spotlight: spotlight}, err
-	})
+	}).WeakETag = true
 	Handle(s, "PUT /v1/items/{id}/state", WithProfile, func(r *http.Request, req StateRequest) (StateReply, error) {
 		if req.MadeAgoMs < 0 || req.MadeAgoMs > db.MaxEditAge.Milliseconds() {
 			return StateReply{}, ErrField("madeAgoMs", "This must be between 0 and 35 days.")

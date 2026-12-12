@@ -5169,6 +5169,9 @@
       "IdentityProof": {
         "description": "IdentityProof is the answer. Payload is JSON in base64url: the question's two values with this server's id, public key, the key's fingerprint and the fingerprints of the certificates it serves itself. Signature is the server's Ed25519 signature of the payload's bytes, in base64url.\n\nA proof alone can be relayed: an impostor in the path can pass the question to the real server and return its answer. What defeats that is the app comparing the certificate of the connection it is actually on with the fingerprints the proof lists; over plain HTTP the proof shows only that the real server can be reached from there. And \"a first meeting at home asks nothing\" must rest on the app's own evidence (it found the server by its announcement, on its own private network), never on atHome from GET /v1/system, which an impostor can set.",
         "properties": {
+          "connection": {
+            "$ref": "#/components/schemas/IdentityProofConnection"
+          },
           "payload": {
             "type": "string"
           },
@@ -5179,6 +5182,22 @@
         "required": [
           "payload",
           "signature"
+        ],
+        "type": "object"
+      },
+      "IdentityProofConnection": {
+        "description": "IdentityProofConnection carries advisory connection hints observed for this request. Like GET /v1/system's atHome, it is advisory only and never proves identity or network locality.",
+        "properties": {
+          "atHome": {
+            "type": "boolean"
+          },
+          "secureConnections": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "atHome",
+          "secureConnections"
         ],
         "type": "object"
       },
@@ -31277,7 +31296,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Entity tag for optimistic concurrency (send back in If-Match) or caching.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -33288,7 +33315,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Entity tag for optimistic concurrency (send back in If-Match) or caching.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -34511,7 +34546,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Entity tag for optimistic concurrency (send back in If-Match) or caching.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -40420,6 +40463,63 @@
       }
     },
     "/v1/system/identity-proof": {
+      "get": {
+        "operationId": "get_v1_system_identity_proof",
+        "parameters": [
+          {
+            "description": "Fresh 43-character base64url random nonce signed into the proof payload.",
+            "in": "query",
+            "name": "nonce",
+            "required": true,
+            "schema": {
+              "maxLength": 43,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional canonical origin the caller connected to; defaults to this request's origin.",
+            "in": "query",
+            "name": "baseUrl",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityProof"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A refusal"
+          }
+        },
+        "security": [],
+        "summary": "Get system identity proof",
+        "tags": [
+          "Client API",
+          "Integrations",
+          "System"
+        ],
+        "x-access": "public",
+        "x-audience": "Integrations",
+        "x-scope": "open",
+        "x-tier": "Client API"
+      },
       "post": {
         "operationId": "post_v1_system_identity_proof",
         "requestBody": {

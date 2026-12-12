@@ -9,11 +9,20 @@ const pin={publicKey:rawKey.toString('base64url'),serverId:'srv_'+createHash('sh
 const origin='https://media.example:32500';
 const cert=createHash('sha256').update('leaf certificate DER').digest('base64url');
 function proof(fields:Record<string,unknown>,tamper=false):typeof fetch {
- return async(_input,init)=>{
+ return async(input,init)=>{
   assert.equal(new Headers(init?.headers).get('Accept'),'application/json; portico-route-proof=2');
-  const asked=JSON.parse(String(init?.body));
-  assert.deepEqual(Object.keys(asked).sort(),['baseUrl','nonce']); // old servers reject unknown body fields
-  const now=Date.now();
+  const method=(init?.method??'GET').toUpperCase();
+  let asked:{baseUrl:string;nonce:string};
+  if(method==='GET'){
+   assert.equal(new Headers(init?.headers).get('Content-Type'),null);
+   const parsed=new URL(String(input));
+   assert.deepEqual([...parsed.searchParams.keys()].sort(),['baseUrl','nonce']);
+   asked={baseUrl:parsed.searchParams.get('baseUrl')!,nonce:parsed.searchParams.get('nonce')!};
+  }else{
+   const body=JSON.parse(String(init?.body));
+   assert.deepEqual(Object.keys(body).sort(),['baseUrl','nonce']); // old servers reject unknown body fields
+   asked=body;
+  }
   const raw=Buffer.from(JSON.stringify({kind:'portico.route-proof',version:'2',...pin,baseUrl:asked.baseUrl,nonce:asked.nonce,...fields}));
   const signature=sign(null,raw,keys.privateKey);
   if(tamper)signature[0]=(signature[0]+1)%256;

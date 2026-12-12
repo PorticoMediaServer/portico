@@ -121,6 +121,8 @@ type Route struct {
 	BodyLimit int64
 	// Enrolling routes also take a sign-in that may only set up two-step sign-in.
 	Enrolling bool
+	// WeakETag enables semantic weak ETag and If-None-Match 304 handling on GET/HEAD replies.
+	WeakETag bool
 }
 
 // Scope is what a key made for a tool must have been given to use a route. A signed-in
@@ -390,7 +392,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, ErrNotFound())
 		return
 	}
-	s.mux.ServeHTTP(w, r)
+	s.serveCompressed(w, r, s.mux.ServeHTTP)
 }
 
 type statusOnly struct {
@@ -449,13 +451,37 @@ func Handle[Req, Resp any](s *Server, pattern string, access Access, fn func(r *
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
 		status := route.Status
 		if special, ok := any(resp).(replier); ok {
 			if own := special.reply(w.Header()); own != 0 {
 				status = own
 			}
 		}
+		if route.WeakETag && (r.Method == http.MethodGet || r.Method == http.MethodHead) && (status == 0 || status == http.StatusOK) {
+			buf := getJSONBuf()
+			defer putJSONBuf(buf)
+			if err := json.NewEncoder(buf).Encode(resp); err != nil {
+				s.writeError(w, r, err)
+				return
+			}
+			body := buf.Bytes()
+			tag := weakETag(body)
+			w.Header().Set("ETag", tag)
+			if cc := w.Header().Get("Cache-Control"); cc == "" || cc == "no-store" {
+				w.Header().Set("Cache-Control", "private, no-cache")
+			}
+			if matchIfNoneMatch(r.Header.Values("If-None-Match"), tag) {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			if status != 0 {
+				w.WriteHeader(status)
+			}
+			_, _ = w.Write(body)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
 		if status != 0 {
 			w.WriteHeader(status)
 		}

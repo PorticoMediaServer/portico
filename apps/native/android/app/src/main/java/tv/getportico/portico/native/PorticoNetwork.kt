@@ -168,32 +168,22 @@ class PorticoNetwork(context: ReactApplicationContext) : PorticoEventModule(cont
   }
 
   /**
-   * The identity proof, and only it, over one named certificate: a POST of the caller's JSON to
-   * `<origin>/v1/system/identity-proof`, bound to that exact observed leaf even
-   * if another leaf is system-trusted. No credentials/cookies, no redirects, 8 KB, 5 seconds.
-   * The returned TLS fingerprint comes from this response's handshake, never its headers.
+   * The identity proof, and only it, over one named certificate: a GET with nonce (or legacy POST
+   * fallback of the caller's JSON) to `<origin>/v1/system/identity-proof`, bound to that exact
+   * observed leaf even if another leaf is system-trusted. No credentials/cookies, no redirects,
+   * 8 KB, 5 seconds. The returned TLS fingerprint comes from this response's handshake, never its headers.
    */
   @ReactMethod
   fun proofRequest(origin: String?, fingerprint: String?, requestUrl: String?, method: String?, body: String?, promise: Promise) {
-    val base = origin?.toHttpUrlOrNull()
-    val target = if (base?.scheme == "https" && base.username.isEmpty() && base.password.isEmpty() &&
-        base.encodedPath == "/" && base.query == null && base.fragment == null &&
-        origin == base.toString().removeSuffix("/") && method == "POST" &&
-        requestUrl == origin + "/v1/system/identity-proof") requestUrl?.toHttpUrlOrNull() else null
-    val validBody = if (body == null || body.toByteArray(Charsets.UTF_8).size > 4096) false else try {
-      val document = JSONObject(body ?: "")
-      val nonce = document.optString("nonce", "")
-      val decoded = if (CERT_FINGERPRINT.matches(nonce)) Base64.decode(nonce, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING) else null
-      document.length() == 2 && document.opt("baseUrl") == origin && document.opt("nonce") is String &&
-          decoded != null && decoded.size == 32 && encodeURL(decoded) == nonce
-    } catch (_: Exception) { false }
-    if (invalidated || origin == null || target == null || fingerprint == null || !CERT_FINGERPRINT.matches(fingerprint) || body == null ||
-        body.toByteArray(Charsets.UTF_8).size > 4096 || !validBody) {
+    val target = validProofRequest(origin, requestUrl, method, body)
+    if (invalidated || origin == null || target == null || fingerprint == null || !CERT_FINGERPRINT.matches(fingerprint)) {
       promise.reject("certificate_proof", "certificate_proof"); return
     }
     val client = PorticoServerTrust.proofClient(proofBaseClient.newBuilder(), origin, fingerprint)
-    val request = Request.Builder().url(target).header("Accept", "application/json; portico-route-proof=2")
-        .method(method!!, body.toByteArray(Charsets.UTF_8).toRequestBody("application/json".toMediaType())).build()
+    val request = Request.Builder().url(target).header("Accept", "application/json; portico-route-proof=2").apply {
+      if (method == "POST") method("POST", body!!.toByteArray(Charsets.UTF_8).toRequestBody("application/json".toMediaType()))
+      else get()
+    }.build()
     client.newCall(request).enqueue(object : Callback {
       override fun onFailure(call: Call, e: IOException) = promise.reject("certificate_proof", "certificate_proof")
       override fun onResponse(call: Call, response: Response) {
@@ -633,6 +623,7 @@ class PorticoNetwork(context: ReactApplicationContext) : PorticoEventModule(cont
     private val UUID_TEXT = Regex("^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$")
     private val URL_TEXT = Regex("^[A-Za-z0-9_-]+$")
     private val CERT_FINGERPRINT = Regex("^[A-Za-z0-9_-]{43}$")
+    private val CANONICAL_B64URL_32 = Regex("^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$")
     private val DATE = Regex("^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,9}))?(Z|[+-]\\d{2}:\\d{2})$")
 
     /**
@@ -647,6 +638,42 @@ class PorticoNetwork(context: ReactApplicationContext) : PorticoEventModule(cont
           .retryOnConnectionFailure(false).cookieJar(okhttp3.CookieJar.NO_COOKIES)
           .callTimeout(5, TimeUnit.SECONDS)
           .build()
+    }
+
+    /** Validates that a native certificate-proof request is strictly GET (nonce/optional baseUrl) or legacy POST. */
+    internal fun validProofRequest(origin: String?, requestUrl: String?, method: String?, body: String?): okhttp3.HttpUrl? {
+      val base = origin?.toHttpUrlOrNull() ?: return null
+      if (base.scheme != "https" || base.username.isNotEmpty() || base.password.isNotEmpty() ||
+          base.encodedPath != "/" || base.query != null || base.fragment != null ||
+          origin != base.toString().removeSuffix("/")) return null
+      fun canonicalNonce(nonce: String?): Boolean =
+          nonce != null && CANONICAL_B64URL_32.matches(nonce)
+      if (method == "POST") {
+        if (requestUrl != origin + "/v1/system/identity-proof" || body == null || body.toByteArray(Charsets.UTF_8).size > 4096) return null
+        val ok = try {
+          val document = JSONObject(body)
+          document.length() == 2 && document.opt("baseUrl") == origin && canonicalNonce(document.opt("nonce") as? String)
+        } catch (_: Exception) { false }
+        return if (ok) requestUrl.toHttpUrlOrNull() else null
+      }
+      if (method == "GET") {
+        if (!body.isNullOrEmpty() || requestUrl == null || !requestUrl.startsWith(origin + "/v1/system/identity-proof?")) return null
+        val target = requestUrl.toHttpUrlOrNull() ?: return null
+        if (target.scheme != base.scheme || target.host != base.host || target.port != base.port ||
+            target.username.isNotEmpty() || target.password.isNotEmpty() ||
+            target.encodedPath != "/v1/system/identity-proof" || target.fragment != null) return null
+        if (target.querySize !in 1..2) return null
+        for (i in 0 until target.querySize) {
+          val name = target.queryParameterName(i)
+          if (name != "nonce" && name != "baseUrl") return null
+        }
+        val nonces = target.queryParameterValues("nonce")
+        if (nonces.size != 1 || !canonicalNonce(nonces[0])) return null
+        val baseUrls = target.queryParameterValues("baseUrl")
+        if (baseUrls.size > 1 || (baseUrls.size == 1 && baseUrls[0] != origin)) return null
+        return target
+      }
+      return null
     }
 
     /**

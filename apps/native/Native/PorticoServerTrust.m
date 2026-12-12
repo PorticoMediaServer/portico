@@ -318,15 +318,39 @@ static NSMutableDictionary<NSString *, NSString *> *PorticoTrustRefused;
   [invalid formUnionWithCharacterSet:NSCharacterSet.controlCharacterSet];
   [invalid addCharactersInString:@"\\"];
   NSString *key = [self keyForOrigin:origin];
+  BOOL isPost = [method isEqualToString:@"POST"];
+  BOOL isGet = [method isEqualToString:@"GET"];
   if (!key || PorticoTrustIsAccount(key) || origin.length > 2048 ||
       [origin rangeOfCharacterFromSet:invalid].location != NSNotFound ||
       ![parts.scheme isEqualToString:@"https"] || parts.user || parts.password ||
       parts.percentEncodedPath.length || parts.query || parts.fragment ||
-      ![method isEqualToString:@"POST"] || ![requestURL isKindOfClass:NSString.class] || ![requestURL hasPrefix:origin] ||
-      ![[requestURL substringFromIndex:origin.length] isEqualToString:@"/v1/system/identity-proof"] ||
+      (!isPost && !isGet) || ![requestURL isKindOfClass:NSString.class] || ![requestURL hasPrefix:origin] ||
+      [requestURL rangeOfCharacterFromSet:invalid].location != NSNotFound ||
       [parts.host containsString:@"%"] || !parts.URL ||
-      !PorticoTrustText(fingerprint, @"^[A-Za-z0-9_-]{43}$") || ![[self refusedAt:origin] isEqualToString:fingerprint] ||
-      ![body isKindOfClass:NSString.class] || [body lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 4096) { completion(nil); return; }
+      !PorticoTrustText(fingerprint, @"^[A-Za-z0-9_-]{43}$") || ![[self refusedAt:origin] isEqualToString:fingerprint]) { completion(nil); return; }
+  NSString *suffix = [requestURL substringFromIndex:origin.length];
+  if (isPost) {
+    if (![suffix isEqualToString:@"/v1/system/identity-proof"] ||
+        ![body isKindOfClass:NSString.class] || [body lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 4096) { completion(nil); return; }
+  } else {
+    NSURLComponents *reqParts = [NSURLComponents componentsWithString:requestURL];
+    NSArray<NSURLQueryItem *> *items = reqParts.queryItems;
+    if (!reqParts || ![reqParts.scheme isEqualToString:@"https"] || reqParts.user || reqParts.password || reqParts.fragment ||
+        ![PorticoTrustKey(reqParts.host, reqParts.port ? reqParts.port.integerValue : 443) isEqualToString:key] ||
+        ![reqParts.percentEncodedPath isEqualToString:@"/v1/system/identity-proof"] ||
+        items.count < 1 || items.count > 2 || (body && (![body isKindOfClass:NSString.class] || body.length > 0))) { completion(nil); return; }
+    NSUInteger nonces = 0, baseUrls = 0;
+    for (NSURLQueryItem *item in items) {
+      if ([item.name isEqualToString:@"nonce"]) {
+        nonces++;
+        if (!PorticoTrustText(item.value, @"^[A-Za-z0-9_-]{43}$")) { completion(nil); return; }
+      } else if ([item.name isEqualToString:@"baseUrl"]) {
+        baseUrls++;
+        if (![item.value isEqualToString:origin]) { completion(nil); return; }
+      } else { completion(nil); return; }
+    }
+    if (nonces != 1 || baseUrls > 1) { completion(nil); return; }
+  }
   NSURL *url = [NSURL URLWithString:requestURL];
   if (!url) { completion(nil); return; }
   PorticoTrustProofDelegate *delegate = [PorticoTrustProofDelegate new];
@@ -336,8 +360,12 @@ static NSMutableDictionary<NSString *, NSString *> *PorticoTrustRefused;
   configuration.timeoutIntervalForRequest = 5; configuration.timeoutIntervalForResource = 5;
   NSURLSession *session = [NSURLSession sessionWithConfiguration:configuration delegate:delegate delegateQueue:nil];
   NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-  request.HTTPMethod = method; request.HTTPBody = [body dataUsingEncoding:NSUTF8StringEncoding]; request.HTTPShouldHandleCookies = NO;
-  [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"]; [request setValue:@"application/json; portico-route-proof=2" forHTTPHeaderField:@"Accept"];
+  request.HTTPMethod = method; request.HTTPShouldHandleCookies = NO;
+  [request setValue:@"application/json; portico-route-proof=2" forHTTPHeaderField:@"Accept"];
+  if (isPost) {
+    request.HTTPBody = [body dataUsingEncoding:NSUTF8StringEncoding];
+    [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+  }
   [[session dataTaskWithRequest:request] resume];
 }
 

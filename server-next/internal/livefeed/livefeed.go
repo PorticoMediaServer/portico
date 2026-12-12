@@ -3,7 +3,7 @@
 // these in beside the changes it reads from the database.
 //
 // Like the database's changes, an event only says "this changed, read it again". Unlike them,
-// nothing here is kept for long: an event is kept two minutes, and a reader who was away
+// nothing here is kept for long: an event is kept fifteen minutes, and a reader who was away
 // longer than that, or whose cursor is from before a restart, is told to read everything
 // again. That is the whole promise across a reconnect.
 package livefeed
@@ -44,12 +44,12 @@ type Event struct {
 }
 
 const (
-	// keep is how long an event is kept for a reader that has not looked yet. A reader looks
-	// at least every 30 seconds while it is connected.
-	keep = 2 * time.Minute
+	// keep is how long an event is kept for a reader that has not looked yet. A fifteen-minute
+	// window covers routine mobile/desktop backgrounding without forcing a full resync.
+	keep = 15 * time.Minute
 	// perRing is the most events kept for one account or one profile. A reader that missed
 	// more than this reads everything again.
-	perRing = 64
+	perRing = 256
 )
 
 type ring struct {
@@ -60,7 +60,7 @@ type ring struct {
 
 // Publisher keeps the recent events of each account and each profile. It is safe for
 // concurrent use and its size is bounded by the accounts and profiles that had an event in
-// the last two minutes.
+// the last fifteen minutes, with at most perRing events retained per ring.
 type Publisher struct {
 	now func() time.Time
 
@@ -114,11 +114,14 @@ func (p *Publisher) publish(rings map[int64]*ring, key int64, topic, op, id stri
 		r = &ring{}
 		rings[key] = r
 	}
+	ev := Event{Seq: p.next(), Topic: topic, Op: op, ID: id}
 	if len(r.events) == perRing {
 		r.dropped = r.events[0].Seq
-		r.events = r.events[1:]
+		copy(r.events, r.events[1:])
+		r.events[perRing-1] = ev
+	} else {
+		r.events = append(r.events, ev)
 	}
-	r.events = append(r.events, Event{Seq: p.next(), Topic: topic, Op: op, ID: id})
 	p.sweepLocked()
 	close(p.notify)
 	p.notify = make(chan struct{})

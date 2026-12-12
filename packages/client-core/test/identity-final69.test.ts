@@ -15,10 +15,12 @@ const at=Date.now();
 const record={baseUrl:'https://192.168.1.8:32500',port:32500,path:'/',serverId:pin.serverId,fingerprint:pin.fingerprint,expiresAt:at+60000};
 async function proof(options:{origin?:string;version?:string;metadata?:string;fields?:Record<string,unknown>;headers?:Record<string,string>}={}){
  const observations=new WeakMap<Response,string>();
- const fetcher=(async (_input:unknown,init?:RequestInit)=>{
-  assert.equal(init?.method,'POST');assert.equal(init?.credentials,'omit');assert.equal(init?.redirect,'error');
-  const request=JSON.parse(String(init?.body));
-  assert.deepEqual(Object.keys(request).sort(),['baseUrl','nonce']);
+ const fetcher=(async (input:unknown,init?:RequestInit)=>{
+  assert.equal(init?.method,'GET');assert.equal(init?.credentials,'omit');assert.equal(init?.redirect,'error');
+  assert.equal(new Headers(init?.headers).get('Content-Type'),null);
+  const parsed=new URL(String(input));
+  assert.deepEqual([...parsed.searchParams.keys()].sort(),['baseUrl','nonce']);
+  const request={baseUrl:parsed.searchParams.get('baseUrl')!,nonce:parsed.searchParams.get('nonce')!};
   const version=options.version??'2';
   const payload=Buffer.from(JSON.stringify({kind:'portico.route-proof',version,...pin,baseUrl:request.baseUrl,nonce:request.nonce,...(version==='2'?{tlsCertificateFingerprints:[leaf]}:{}),...options.fields}));
   const response=new Response(JSON.stringify({payload:payload.toString('base64url'),signature:sign(null,payload,keys.privateKey).toString('base64url')}),{headers:{'Content-Type':'application/json',...options.headers}});

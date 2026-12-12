@@ -404,3 +404,50 @@ test('freshly refreshed Hosted routes get a guaranteed >=4s probe window instead
     assert.equal(freshProbeResolved, true);
   } finally { connection.dispose(); }
 });
+
+test('advisory connection hints from identity-proof seed RouteConnection facts and skip extra readConnection RTT', async () => {
+  const remote = 'https://remote.example';
+  let readConnectionCalls = 0;
+  const conn = new RouteConnection({
+    pin, logicalOrigin: remote, memory: {paired: [remote]},
+    readConnection: async () => { readConnectionCalls++; return {remote: false}; },
+    probe: async () => ({...pin, connection: {atHome: true, secureConnections: 'preferred'}}),
+  });
+  try {
+    assert.equal(await conn.resolve(), remote);
+    await tick();
+    assert.equal(readConnectionCalls, 0, 'advisory hints from proof must skip extra readConnection RTT');
+    assert.equal(conn.getSnapshot().remote, false);
+    assert.equal(conn.getMemory().policy?.secureConnections, 'preferred');
+  } finally { conn.dispose(); }
+
+  // Plain-HTTP nearby LAN route also skips confirmLocal when proof reports atHome: true.
+  let lanReads = 0;
+  const lanConn = new RouteConnection({
+    pin, logicalOrigin: good.baseUrl,
+    policy: () => ({insecure: 'local', platform: 'native'}),
+    discover: async () => [{...good, expiresAt: Date.now() + 60000}],
+    readConnection: async () => { lanReads++; return {remote: false}; },
+    probe: async () => ({...pin, connection: {atHome: true, secureConnections: 'preferred'}}),
+  });
+  try {
+    assert.equal(await lanConn.resolve(), good.baseUrl);
+    await tick();
+    assert.equal(lanReads, 0, 'plain-HTTP LAN confirmation uses advisory atHome hint without extra RTT');
+    assert.equal(lanConn.getSnapshot().remote, false);
+  } finally { lanConn.dispose(); }
+
+  // Advisory secureConnections: required rejects plain-HTTP routes immediately without extra RTT.
+  let reqReads = 0;
+  const reqConn = new RouteConnection({
+    pin, logicalOrigin: good.baseUrl, memory: {paired: [good.baseUrl]},
+    policy: () => ({insecure: 'local', platform: 'native'}),
+    readConnection: async () => { reqReads++; return {remote: false}; },
+    probe: async () => ({...pin, connection: {atHome: false, secureConnections: 'required'}}),
+  });
+  try {
+    await assert.rejects(reqConn.resolve(), (e: unknown) => e instanceof RouteError && e.code === 'secure_connection_required');
+    assert.equal(reqReads, 0);
+    assert.equal(reqConn.getMemory().policy?.secureConnections, 'required');
+  } finally { reqConn.dispose(); }
+});
