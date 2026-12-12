@@ -4,6 +4,8 @@ import (
 	"os"
 	"strconv"
 	"time"
+
+	"github.com/PorticoMediaServer/portico/server-next/internal/libraryfile"
 )
 
 // settling follows folders in which something is still being written. A system that tells of
@@ -61,7 +63,11 @@ func (s *settling) poll(now time.Time, changed func(library string)) {
 // looksOf is a folder's entries reduced to a few numbers: how many, their sizes together and
 // the latest time one was written. A folder that cannot be listed looks like nothing.
 func looksOf(folder string) string {
-	entries, err := os.ReadDir(folder)
+	realFolder, err := libraryfile.ResolveReadPath(folder, true)
+	if err != nil {
+		return ""
+	}
+	entries, err := os.ReadDir(realFolder)
 	if err != nil {
 		return ""
 	}

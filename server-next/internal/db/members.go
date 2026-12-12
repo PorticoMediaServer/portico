@@ -48,6 +48,8 @@ type Member struct {
 	TwoFactor bool
 	// AllowDownloads is the account's Downloads switch.
 	AllowDownloads bool
+	// AllowDVR is the account's recording switch (owner-managed).
+	AllowDVR bool
 	// LastActiveAt is when any of the account's sign-ins was last used; zero if none is kept.
 	LastActiveAt time.Time
 	// Profiles are the account's profile names, in the order its picker shows them.
@@ -88,7 +90,7 @@ const memberColumns = `u.id, u.public_id, u.username, ifnull(u.email, ''), u.rol
 	u.home_only, u.viewing_hours, u.max_rating_age, u.allow_unrated, u.max_profiles,
 	u.allow_watch_together, u.allow_tokens, u.allow_live_tv,
 	ifnull((SELECT group_concat(t.public_id, ' ') FROM account_restrictions r JOIN tags t ON t.id = r.tag_id WHERE r.user_id = u.id), ''),
-	u.portico_account_id IS NOT NULL`
+	u.portico_account_id IS NOT NULL, u.allow_dvr`
 
 func scanMember(row interface{ Scan(...any) error }) (Member, error) {
 	var m Member
@@ -99,7 +101,7 @@ func scanMember(row interface{ Scan(...any) error }) (Member, error) {
 	err := row.Scan(&m.ID, &m.PublicID, &m.Username, &m.Email, &m.Role, &m.Disabled, &m.State, &created, &m.AllLibraries, &m.Notes, &m.TwoFactor, &m.AllowDownloads, &libraries,
 		&active, &profiles,
 		&l.HomeOnly, &hours, &l.MaxRatingAge, &l.AllowUnrated, &l.MaxProfiles,
-		&l.AllowWatchTogether, &l.AllowTokens, &l.AllowLiveTV, &labels, &m.PorticoAccount)
+		&l.AllowWatchTogether, &l.AllowTokens, &l.AllowLiveTV, &labels, &m.PorticoAccount, &m.AllowDVR)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, ErrNotFound
 	}
@@ -139,18 +141,112 @@ func (d *DB) Members(ctx context.Context) ([]Member, error) {
 	return out, rows.Err()
 }
 
+// MembersFor lists every account, redacting library IDs a library-restricted admin cannot see.
+func (d *DB) MembersFor(ctx context.Context, actorID int64) ([]Member, error) {
+	tx, err := d.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	actor, err := scanMember(tx.QueryRowContext(ctx, `SELECT `+memberColumns+` FROM users u WHERE u.id = ?`, actorID))
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT `+memberColumns+` FROM users u ORDER BY u.role = 'owner' DESC, u.username`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Member
+	for rows.Next() {
+		m, err := scanMember(rows)
+		if err != nil {
+			return nil, err
+		}
+		if actor.Role != "owner" && !actor.AllLibraries {
+			m.Libraries = filterVisibleLibraries(m.Libraries, actor.Libraries)
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 // Member returns one account by public id.
 func (d *DB) Member(ctx context.Context, publicID string) (Member, error) {
 	return scanMember(d.read.QueryRowContext(ctx, `SELECT `+memberColumns+` FROM users u WHERE u.public_id = ?`, publicID))
 }
 
-// managed finds an account the actor may manage. An unknown id is ErrNotFound; the actor
-// themself, the owner or a peer is ErrNotPermitted.
-func managed(q queryer, actorID int64, actorRole, publicID string) (Member, error) {
-	m, err := scanMember(q.QueryRowContext(context.Background(), `SELECT `+memberColumns+` FROM users u WHERE u.public_id = ?`, publicID))
-	if err == nil && (m.ID == actorID || !Manages(actorRole, m.Role)) {
-		err = ErrNotPermitted
+// MemberFor returns one account by public id, redacting library IDs hidden from a restricted admin.
+func (d *DB) MemberFor(ctx context.Context, actorID int64, publicID string) (Member, error) {
+	tx, err := d.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return Member{}, err
 	}
+	defer tx.Rollback()
+	actor, err := scanMember(tx.QueryRowContext(ctx, `SELECT `+memberColumns+` FROM users u WHERE u.id = ?`, actorID))
+	if err != nil {
+		return Member{}, err
+	}
+	m, err := scanMember(tx.QueryRowContext(ctx, `SELECT `+memberColumns+` FROM users u WHERE u.public_id = ?`, publicID))
+	if err != nil {
+		return Member{}, err
+	}
+	if actor.Role != "owner" && !actor.AllLibraries {
+		m.Libraries = filterVisibleLibraries(m.Libraries, actor.Libraries)
+	}
+	return m, nil
+}
+
+// MemberByID returns one account by internal id.
+func (d *DB) MemberByID(ctx context.Context, id int64) (Member, error) {
+	return scanMember(d.read.QueryRowContext(ctx, `SELECT `+memberColumns+` FROM users u WHERE u.id = ?`, id))
+}
+
+// loadActor loads the acting account for delegation checks. An internal/test owner call
+// with actorID == 0 and actorRole == "owner" has no user row and stays unrestricted; every
+// non-owner call and every call with actorID != 0 verifies the live account in SQLite.
+func loadActor(q queryer, actorID int64, actorRole string) (Member, error) {
+	if actorRole == "owner" && actorID == 0 {
+		return Member{Account: Account{Role: "owner"}}, nil
+	}
+	actor, err := scanMember(q.QueryRowContext(context.Background(), `SELECT `+memberColumns+` FROM users u WHERE u.id = ?`, actorID))
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return Member{}, ErrNotPermitted
+		}
+		return Member{}, err
+	}
+	return actor, nil
+}
+
+// managedWithActor finds an account the actor may manage and returns both. An unknown id is
+// ErrNotFound; the actor themself, the owner, a peer, or an account whose capabilities exceed
+// a non-owner actor's own is ErrNotPermitted.
+func managedWithActor(q queryer, actorID int64, actorRole, publicID string) (Member, Member, error) {
+	m, err := scanMember(q.QueryRowContext(context.Background(), `SELECT `+memberColumns+` FROM users u WHERE u.public_id = ?`, publicID))
+	if err != nil {
+		return m, Member{}, err
+	}
+	if m.ID == actorID || !Manages(actorRole, m.Role) {
+		return m, Member{}, ErrNotPermitted
+	}
+	actor, err := loadActor(q, actorID, actorRole)
+	if err != nil {
+		return m, Member{}, err
+	}
+	if !Manages(actor.Role, m.Role) {
+		return m, actor, ErrNotPermitted
+	}
+	if actor.Role != "owner" && !CapsWithin(m.Caps(), actor.Caps()) {
+		return m, actor, ErrNotPermitted
+	}
+	return m, actor, nil
+}
+
+// managed finds an account the actor may manage. An unknown id is ErrNotFound; the actor
+// themself, the owner, a peer, or a higher-privileged account is ErrNotPermitted.
+func managed(q queryer, actorID int64, actorRole, publicID string) (Member, error) {
+	m, _, err := managedWithActor(q, actorID, actorRole, publicID)
 	return m, err
 }
 
@@ -176,11 +272,19 @@ type NewMember struct {
 }
 
 // CreateMember creates an account. A taken username is ErrConflict; a role the actor may
-// not hand out is ErrNotPermitted.
+// not hand out is ErrNotPermitted. Accounts created by a non-owner administrator inherit
+// that administrator's capability ceiling rather than unrestricted defaults.
 func (d *DB) CreateMember(ctx context.Context, n NewMember) (Member, error) {
 	var out Member
 	err := d.write(ctx, User, func(tx *sql.Tx) error {
 		if !Manages(n.ActorRole, n.Role) {
+			return ErrNotPermitted
+		}
+		actor, err := loadActor(tx, n.ActorID, n.ActorRole)
+		if err != nil {
+			return err
+		}
+		if !Manages(actor.Role, n.Role) {
 			return ErrNotPermitted
 		}
 		ref, err := createdBefore(tx, n.ActorID, n.ActorProfileID, n.IdempotencyKey, n.RequestHash)
@@ -192,11 +296,29 @@ func (d *DB) CreateMember(ctx context.Context, n NewMember) (Member, error) {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}
+			if err == nil && actor.Role != "owner" && !CapsWithin(out.Caps(), actor.Caps()) {
+				return ErrNotPermitted
+			}
 			return err
 		}
 		id, err := insertUser(tx, n.Username, n.PasswordHash, n.Role, n.ProfileName, n.Now)
 		if err != nil {
 			return err
+		}
+		if actor.Role != "owner" {
+			if _, err := tx.Exec(`UPDATE users SET all_libraries = ?, allow_downloads = ? WHERE id = ?`,
+				actor.AllLibraries, actor.AllowDownloads, id); err != nil {
+				return err
+			}
+			if !actor.AllLibraries {
+				if _, err := tx.Exec(`INSERT INTO library_access (library_id, user_id) SELECT library_id, ? FROM library_access WHERE user_id = ?`,
+					id, actor.ID); err != nil {
+					return err
+				}
+			}
+			if err := setAccountLimits(tx, id, actor.Limits); err != nil {
+				return err
+			}
 		}
 		if out, err = scanMember(tx.QueryRow(`SELECT `+memberColumns+` FROM users u WHERE u.id = ?`, id)); err != nil {
 			return err
@@ -252,17 +374,39 @@ func libraryIDs(tx *sql.Tx, publicIDs []string) ([]int64, error) {
 func (d *DB) UpdateMember(ctx context.Context, e MemberEdit) (Member, error) {
 	var out Member
 	err := d.writeSessions(ctx, func(tx *sql.Tx, c *changes) error {
-		m, err := managed(tx, e.ActorID, e.ActorRole, e.PublicID)
+		m, actor, err := managedWithActor(tx, e.ActorID, e.ActorRole, e.PublicID)
 		if err != nil {
 			return err
+		}
+		if e.Role != nil && *e.Role != m.Role && (!Manages(e.ActorRole, *e.Role) || !Manages(actor.Role, *e.Role)) {
+			return ErrNotPermitted
+		}
+		nextCaps := m.Caps()
+		nextCaps.Limits = cloneAccountLimits(m.Limits)
+		if e.AllLibraries != nil {
+			nextCaps.AllLibraries = *e.AllLibraries
+		}
+		if e.Libraries != nil {
+			nextCaps.Libraries = *e.Libraries
+		}
+		if e.AllowDownloads != nil {
+			nextCaps.AllowDownloads = *e.AllowDownloads
+		}
+		var nextLimits AccountLimits
+		if e.Limits != nil {
+			nextLimits, err = e.Limits(cloneAccountLimits(m.Limits))
+			if err != nil {
+				return err
+			}
+			nextCaps.Limits = nextLimits
+		}
+		if actor.Role != "owner" && !CapsWithin(nextCaps, actor.Caps()) {
+			return ErrNotPermitted
 		}
 		at := e.Now.UnixMilli()
 		var did []string
 		accessMoved := false
 		if e.Role != nil && *e.Role != m.Role {
-			if !Manages(e.ActorRole, *e.Role) {
-				return ErrNotPermitted
-			}
 			if _, err := tx.Exec(`UPDATE users SET role = ? WHERE id = ?`, *e.Role, m.ID); err != nil {
 				return err
 			}
@@ -319,11 +463,7 @@ func (d *DB) UpdateMember(ctx context.Context, e MemberEdit) (Member, error) {
 			did = append(did, map[bool]string{true: "downloads on", false: "downloads off"}[*e.AllowDownloads])
 		}
 		if e.Limits != nil {
-			next, err := e.Limits(m.Limits)
-			if err != nil {
-				return err
-			}
-			if err := setAccountLimits(tx, m.ID, next); err != nil {
+			if err := setAccountLimits(tx, m.ID, nextLimits); err != nil {
 				return err
 			}
 			did = append(did, "limits")

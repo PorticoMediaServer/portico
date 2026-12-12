@@ -245,7 +245,7 @@ func New(ctx context.Context, d *db.DB, dataDir, version string, log *slog.Logge
 	s.subtitleRoutes()
 
 	s.jobs = jobs.New(ctx, d, log)
-	s.scans = scan.NewManager(s.jobs, &scan.Scanner{DB: d, Prober: scan.FileProber{}, Pictures: s.artwork, Log: log.With("log_kind", "scan"),
+	s.scans = scan.NewManager(s.jobs, &scan.Scanner{DB: d, DataDir: dataDir, Prober: scan.FileProber{DataDir: dataDir}, Pictures: s.artwork, Log: log.With("log_kind", "scan"),
 		Remote: s.remote.Open, ReaderProber: scan.RemoteProber{}, STRM: s.STRMSources()})
 	s.libraryRoutes()
 	s.jobRoutes()

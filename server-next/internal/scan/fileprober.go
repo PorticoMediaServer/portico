@@ -6,16 +6,14 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 	"github.com/PorticoMediaServer/portico/server-next/internal/inputbridge"
+	"github.com/PorticoMediaServer/portico/server-next/internal/libraryfile"
 	"github.com/PorticoMediaServer/portico/server-next/internal/mediaexec"
 	"github.com/PorticoMediaServer/portico/server-next/internal/mediafacts"
 	"github.com/PorticoMediaServer/portico/server-next/internal/processpool"
@@ -24,12 +22,14 @@ import (
 // FileProber is the Prober a server runs: ffprobe, confined to the one file, reading its
 // headers. The program that uses it must answer the sandbox's helper request in its main
 // (mediaexec.RunHelper), as the server binary does.
-type FileProber struct{}
+type FileProber struct {
+	DataDir string
+}
 
 // pooled runs the tool on a long-lived confined worker that is handed the open file and
 // never its path, so a scan does not build a sandbox for every file. Where there is no such
 // worker (not Linux, or no sandbox) it reports false and the tool is run on the path.
-func pooled(ctx context.Context, binary string, args []string, path string, mode mediafacts.ScanMode, out io.Writer) (bool, error) {
+func (p FileProber) pooled(ctx context.Context, binary string, args []string, path string, mode mediafacts.ScanMode, out io.Writer) (bool, error) {
 	if mode != mediafacts.ScanFile || runtime.GOOS != "linux" {
 		return false, nil
 	}
@@ -43,14 +43,12 @@ func pooled(ctx context.Context, binary string, args []string, path string, mode
 	if !mediaexec.ProbePoolAccepts(job) {
 		return false, nil
 	}
-	// O_NONBLOCK: a named pipe put where the file was opens at once and is refused here,
-	// where a plain open would wait for ever for somebody to write to it.
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	file, err := libraryfile.OpenReadPath(path, p.DataDir)
 	if err != nil {
 		return true, err
 	}
 	defer file.Close()
-	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 		return true, fmt.Errorf("%w: not a regular file", errToolRefused)
 	}
 	result, handled, err := mediaexec.RunPooledProbe(ctx, mediaexec.PooledProbe{Job: job, Input: file, OutputLimit: 4 << 20, LowPriority: true})
@@ -78,17 +76,23 @@ func (p FileProber) ProbeAudioPackets(ctx context.Context, path string) (Facts, 
 	return p.probe(ctx, path, true)
 }
 
-func (FileProber) probe(ctx context.Context, path string, packets bool) (Facts, error) {
-	// The confined tool is given one real file, so a link is resolved first. The path came
-	// from the scan's own walk of a library folder, never from a request.
+func (p FileProber) probe(ctx context.Context, path string, packets bool) (Facts, error) {
+	// The confined tool is given one real file, so a link is resolved first through
+	// libraryfile so symlinks into ServerData are refused.
 	// A film disc kept as a folder is read by the disc reader, as one title. The file the
 	// scan lists for it is only the disc's index, which the media tool cannot read.
 	if folder, ok := discOf(path); ok {
-		if folder, err := filepath.EvalSymlinks(folder); err == nil {
-			return probeDisc(ctx, readerFolder(folder), true)
+		resolved, err := libraryfile.ResolveReadPathWith(folder, true, p.DataDir)
+		if err != nil {
+			return Facts{}, err
 		}
+		reader, err := libraryfile.ResolveReadPathWith(readerFolder(resolved), true, p.DataDir)
+		if err != nil {
+			return Facts{}, err
+		}
+		return probeDisc(ctx, reader, true)
 	}
-	real, err := filepath.EvalSymlinks(path)
+	real, err := libraryfile.ResolveReadPathWith(path, false, p.DataDir)
 	if err != nil {
 		return Facts{}, err
 	}
@@ -96,7 +100,7 @@ func (FileProber) probe(ctx context.Context, path string, packets bool) (Facts, 
 		// A disc image too, which the media tool cannot read either.
 		return probeDisc(ctx, real, false)
 	}
-	prober := mediafacts.Probe{ScanCommand: pooled}
+	prober := mediafacts.Probe{ScanCommand: p.pooled}
 	found, err := prober.Inspect(ctx, real)
 	if err == nil {
 		if packets {

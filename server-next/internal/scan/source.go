@@ -13,8 +13,9 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"syscall"
+	"strings"
 
+	"github.com/PorticoMediaServer/portico/server-next/internal/libraryfile"
 	"github.com/PorticoMediaServer/portico/server-next/internal/remote"
 )
 
@@ -51,16 +52,42 @@ type File interface {
 	Size() int64
 }
 
-// Local is a folder on a disk the server can read.
-type Local struct{ Root string }
+// Local is a folder on a disk the server can read. DataDir, when set, is checked alongside
+// libraryfile.ServerData so symlinks resolving into server data are never followed.
+type Local struct {
+	Root    string
+	DataDir string
+}
 
 func (l Local) LocalPath(rel string) string { return filepath.Join(l.Root, filepath.FromSlash(rel)) }
 
+func isLinkLoop(err error) bool {
+	return err != nil && (isSymlinkLoop(err) || strings.Contains(err.Error(), "too many links"))
+}
+
+func (l Local) allowedPath(rel string) (string, bool) {
+	full := l.LocalPath(rel)
+	if rel == "" {
+		return full, true
+	}
+	return full, libraryfile.Beneath(full, []string{l.Root})
+}
+
 func (l Local) List(ctx context.Context, rel string) ([]Entry, error) {
-	dir := l.LocalPath(rel)
+	dir, ok := l.allowedPath(rel)
+	if !ok {
+		return nil, libraryfile.ErrOutside
+	}
+	dirReal, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !filepath.IsAbs(dirReal) || libraryfile.IsPrivate(dirReal, l.DataDir) {
+		return nil, libraryfile.ErrOutside
+	}
 	if rel == "" {
 		// A root that is a file, or a link to nowhere, is not a listing of nothing.
-		info, err := os.Stat(dir)
+		info, err := os.Stat(dirReal)
 		if err != nil {
 			return nil, err
 		}
@@ -68,7 +95,7 @@ func (l Local) List(ctx context.Context, rel string) ([]Entry, error) {
 			return nil, errors.New("not a folder")
 		}
 	}
-	listed, err := os.ReadDir(dir)
+	listed, err := os.ReadDir(dirReal)
 	if err != nil {
 		return nil, err
 	}
@@ -77,16 +104,32 @@ func (l Local) List(ctx context.Context, rel string) ([]Entry, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		full := filepath.Join(dirReal, e.Name())
 		info, err := e.Info()
 		isSymlink := err == nil && info.Mode()&fs.ModeSymlink != 0
 		if isSymlink {
-			info, err = os.Stat(filepath.Join(dir, e.Name()))
+			real, rerr := filepath.EvalSymlinks(full)
+			if rerr != nil {
+				if errors.Is(rerr, fs.ErrNotExist) || isLinkLoop(rerr) || errors.Is(rerr, fs.ErrPermission) {
+					continue
+				}
+				return nil, rerr
+			}
+			if !filepath.IsAbs(real) || libraryfile.IsPrivate(real, l.DataDir) {
+				continue
+			}
+			info, err = os.Stat(real)
+			if err == nil && info.IsDir() && libraryfile.IsPrivateDir(real, l.DataDir) {
+				continue
+			}
+		} else if err == nil && libraryfile.IsPrivate(full, l.DataDir) {
+			continue
 		}
 		if err != nil {
 			// Gone between the listing and the look, or a broken/looping/unreadable link: not there.
 			// Anything else (EIO, ESTALE, ENOTCONN, EHOSTDOWN) fails the listing so nothing
 			// is marked missing from a partial view of a failing mount.
-			if errors.Is(err, fs.ErrNotExist) || isSymlinkLoop(err) || (isSymlink && errors.Is(err, fs.ErrPermission)) {
+			if errors.Is(err, fs.ErrNotExist) || isLinkLoop(err) || (isSymlink && errors.Is(err, fs.ErrPermission)) {
 				continue
 			}
 			return nil, err
@@ -105,7 +148,15 @@ func (l Local) List(ctx context.Context, rel string) ([]Entry, error) {
 
 // FolderID names a folder itself, however it was reached, or is "" when it cannot be told.
 func (l Local) FolderID(rel string) string {
-	info, err := os.Stat(l.LocalPath(rel))
+	full, ok := l.allowedPath(rel)
+	if !ok {
+		return ""
+	}
+	real, err := filepath.EvalSymlinks(full)
+	if err != nil || !filepath.IsAbs(real) || libraryfile.IsPrivate(real, l.DataDir) {
+		return ""
+	}
+	info, err := os.Stat(real)
 	if err != nil {
 		return ""
 	}
@@ -114,7 +165,15 @@ func (l Local) FolderID(rel string) string {
 
 // ModTime returns the folder's modification time in nanoseconds, or 0 if it cannot be read.
 func (l Local) ModTime(rel string) int64 {
-	info, err := os.Stat(l.LocalPath(rel))
+	full, ok := l.allowedPath(rel)
+	if !ok {
+		return 0
+	}
+	real, err := filepath.EvalSymlinks(full)
+	if err != nil || !filepath.IsAbs(real) || libraryfile.IsPrivate(real, l.DataDir) {
+		return 0
+	}
+	info, err := os.Stat(real)
 	if err != nil {
 		return 0
 	}
@@ -122,11 +181,21 @@ func (l Local) ModTime(rel string) int64 {
 }
 
 func (l Local) Exists(ctx context.Context, rel string) (bool, error) {
-	_, err := os.Stat(l.LocalPath(rel))
-	if errors.Is(err, fs.ErrNotExist) {
+	full, ok := l.allowedPath(rel)
+	if !ok {
 		return false, nil
 	}
-	return err == nil, err
+	real, err := filepath.EvalSymlinks(full)
+	if errors.Is(err, fs.ErrNotExist) || isLinkLoop(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !filepath.IsAbs(real) || libraryfile.IsPrivate(real, l.DataDir) {
+		return false, nil
+	}
+	return true, nil
 }
 
 type localFile struct {
@@ -137,16 +206,11 @@ type localFile struct {
 func (f localFile) Size() int64 { return f.size }
 
 func (l Local) Open(ctx context.Context, rel string) (File, error) {
-	// O_NONBLOCK: a named pipe put where a file was opens at once and is refused,
-	// where a plain open would wait for ever for somebody to write to it.
-	f, err := os.OpenFile(l.LocalPath(rel), os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := libraryfile.OpenWith(l.LocalPath(rel), []string{l.Root}, l.DataDir)
 	if err != nil {
 		return nil, err
 	}
 	info, err := f.Stat()
-	if err == nil && !info.Mode().IsRegular() {
-		err = errors.New(rel + " is not a regular file")
-	}
 	if err != nil {
 		f.Close()
 		return nil, err

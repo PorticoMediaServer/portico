@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 )
@@ -35,8 +36,15 @@ type Invitation struct {
 	CreatedAt    time.Time
 	ExpiresAt    time.Time
 	AcceptedAt   time.Time
+	// AllowDownloads is the account's Downloads switch when created from this invitation.
+	AllowDownloads bool
 	// Limits are what the account it creates is held to from its first sign-in.
 	Limits AccountLimits
+}
+
+type storedInvitationLimits struct {
+	AccountLimits
+	AllowDownloads *bool `json:"AllowDownloads,omitempty"`
 }
 
 const invitationColumns = `i.id, i.public_id, i.role, i.state, i.all_libraries, ifnull(i.note, ''),
@@ -54,8 +62,10 @@ func scanInvitation(row interface{ Scan(...any) error }, now time.Time) (Invitat
 		return i, ErrNotFound
 	}
 	if err == nil {
-		i.Limits = NoAccountLimits // a switch the kept limits do not name is on, as on a new account
-		err = json.Unmarshal([]byte(limits), &i.Limits)
+		stored := storedInvitationLimits{AccountLimits: NoAccountLimits}
+		err = json.Unmarshal([]byte(limits), &stored)
+		i.Limits = stored.AccountLimits
+		i.AllowDownloads = stored.AllowDownloads == nil || *stored.AllowDownloads
 	}
 	i.CreatedAt, i.ExpiresAt = time.UnixMilli(created), time.UnixMilli(expires)
 	for _, library := range strings.FieldsFunc(libraries, func(r rune) bool { return r == 30 }) {
@@ -80,11 +90,20 @@ type NewInvitation struct {
 	CodeHash     string
 	Role         string
 	AllLibraries bool
-	Libraries    []string
-	Note         string
-	ExpiresAt    time.Time
+	// AllLibrariesOmitted and LibrariesOmitted distinguish omitted request fields from explicit
+	// values so restricted admins default to their own library scope without widening.
+	AllLibrariesOmitted bool
+	Libraries           []string
+	LibrariesOmitted    bool
+	AllowDownloads      *bool
+	Note                string
+	ExpiresAt           time.Time
 	// Limits are what the account is held to from its first sign-in; NoAccountLimits for none.
-	Limits AccountLimits
+	Limits        AccountLimits
+	LimitsOmitted bool
+	// LimitsOverlay, when set, applies a partial limits edit over the actor's ceiling
+	// (or NoAccountLimits for an owner) inside the transaction.
+	LimitsOverlay func(AccountLimits) (AccountLimits, error)
 	// IdempotencyKey and RequestHash make a repeated request return what it made the first time.
 	ActorProfileID int64
 	IdempotencyKey string
@@ -92,12 +111,19 @@ type NewInvitation struct {
 	Now            time.Time
 }
 
-// CreateInvitation stores an invitation. Inviting someone into a role the actor could not
-// give them directly is ErrNotPermitted.
+// CreateInvitation stores an invitation. Inviting someone into a role or capability the actor
+// does not hold is ErrNotPermitted.
 func (d *DB) CreateInvitation(ctx context.Context, n NewInvitation) (Invitation, error) {
 	var out Invitation
 	err := d.write(ctx, User, func(tx *sql.Tx) error {
 		if !Manages(n.ActorRole, n.Role) {
+			return ErrNotPermitted
+		}
+		actor, err := loadActor(tx, n.ActorID, n.ActorRole)
+		if err != nil {
+			return err
+		}
+		if !Manages(actor.Role, n.Role) {
 			return ErrNotPermitted
 		}
 		ref, err := createdBefore(tx, n.ActorID, n.ActorProfileID, n.IdempotencyKey, n.RequestHash)
@@ -106,6 +132,9 @@ func (d *DB) CreateInvitation(ctx context.Context, n NewInvitation) (Invitation,
 		}
 		if ref != "" {
 			out, err = scanInvitation(tx.QueryRow(`SELECT `+invitationColumns+` FROM invitations i WHERE i.public_id = ?`, ref), n.Now)
+			if err == nil && actor.Role != "owner" && !CapsWithin(out.Caps(), actor.Caps()) {
+				return ErrNotPermitted
+			}
 			return err
 		}
 		at := n.Now.UnixMilli()
@@ -116,16 +145,68 @@ func (d *DB) CreateInvitation(ctx context.Context, n NewInvitation) (Invitation,
 		if open >= maxOpenInvitations {
 			return ErrInvitationLimit
 		}
-		libraries, err := libraryIDs(tx, n.Libraries)
+		allLibraries := n.AllLibraries
+		reqLibraries := n.Libraries
+		allowDownloads := true
+		var effectiveLimits AccountLimits
+		if actor.Role == "owner" {
+			if n.AllLibrariesOmitted {
+				allLibraries = true
+			}
+			if n.AllowDownloads != nil {
+				allowDownloads = *n.AllowDownloads
+			}
+			switch {
+			case n.LimitsOverlay != nil:
+				if effectiveLimits, err = n.LimitsOverlay(cloneAccountLimits(NoAccountLimits)); err != nil {
+					return err
+				}
+			case n.LimitsOmitted:
+				effectiveLimits = cloneAccountLimits(NoAccountLimits)
+			default:
+				effectiveLimits = n.Limits
+			}
+		} else {
+			if n.AllLibrariesOmitted {
+				allLibraries = actor.AllLibraries
+				if n.LibrariesOmitted && !actor.AllLibraries {
+					reqLibraries = slices.Clone(actor.Libraries)
+				}
+			}
+			allowDownloads = actor.AllowDownloads
+			if n.AllowDownloads != nil {
+				allowDownloads = *n.AllowDownloads
+			}
+			switch {
+			case n.LimitsOverlay != nil:
+				if effectiveLimits, err = n.LimitsOverlay(cloneAccountLimits(actor.Limits)); err != nil {
+					return err
+				}
+			case n.LimitsOmitted:
+				effectiveLimits = cloneAccountLimits(actor.Limits)
+			default:
+				effectiveLimits = n.Limits
+			}
+			targetCaps := AccountCaps{
+				AllLibraries:   allLibraries,
+				Libraries:      reqLibraries,
+				AllowDownloads: allowDownloads,
+				Limits:         effectiveLimits,
+			}
+			if !CapsWithin(targetCaps, actor.Caps()) {
+				return ErrNotPermitted
+			}
+		}
+		libraries, err := libraryIDs(tx, reqLibraries)
 		if err != nil {
 			return err
 		}
-		limits, err := invitationLimits(tx, n.Limits)
+		limits, err := invitationLimits(tx, effectiveLimits, allowDownloads)
 		if err != nil {
 			return err
 		}
 		res, err := tx.Exec(`INSERT INTO invitations (public_id, code_hash, created_by_user_id, role, all_libraries, note, created_at, expires_at, limits)
-			VALUES (?, ?, ?, ?, ?, nullif(?, ''), ?, ?, ?)`, n.PublicID, n.CodeHash, n.ActorID, n.Role, n.AllLibraries, n.Note, at, n.ExpiresAt.UnixMilli(), limits)
+			VALUES (?, ?, ?, ?, ?, nullif(?, ''), ?, ?, ?)`, n.PublicID, n.CodeHash, n.ActorID, n.Role, allLibraries, n.Note, at, n.ExpiresAt.UnixMilli(), limits)
 		if err != nil {
 			return err
 		}
@@ -145,11 +226,11 @@ func (d *DB) CreateInvitation(ctx context.Context, n NewInvitation) (Invitation,
 }
 
 // invitationLimits are limits as an invitation keeps them. An unknown label is ErrUnknownLabel.
-func invitationLimits(tx *sql.Tx, l AccountLimits) (string, error) {
+func invitationLimits(tx *sql.Tx, l AccountLimits, allowDownloads bool) (string, error) {
 	if _, err := labelIDs(tx, l.BlockedLabels); err != nil {
 		return "", err
 	}
-	encoded, err := json.Marshal(l)
+	encoded, err := json.Marshal(storedInvitationLimits{AccountLimits: l, AllowDownloads: &allowDownloads})
 	return string(encoded), err
 }
 
@@ -157,10 +238,11 @@ func invitationLimits(tx *sql.Tx, l AccountLimits) (string, error) {
 // before its first session starts. A label deleted since the invitation was made hides
 // nothing any more, so it is left out rather than keeping the person from joining.
 func holdToInvitation(tx *sql.Tx, userID int64, limits string) error {
-	var l AccountLimits
-	if err := json.Unmarshal([]byte(limits), &l); err != nil {
+	stored := storedInvitationLimits{AccountLimits: NoAccountLimits}
+	if err := json.Unmarshal([]byte(limits), &stored); err != nil {
 		return err
 	}
+	l := stored.AccountLimits
 	kept := l.BlockedLabels[:0]
 	for _, label := range l.BlockedLabels {
 		if _, err := labelIDs(tx, []string{label}); err == nil {
@@ -170,7 +252,12 @@ func holdToInvitation(tx *sql.Tx, userID int64, limits string) error {
 		}
 	}
 	l.BlockedLabels = kept
-	return setAccountLimits(tx, userID, l)
+	if err := setAccountLimits(tx, userID, l); err != nil {
+		return err
+	}
+	allowDownloads := stored.AllowDownloads == nil || *stored.AllowDownloads
+	_, err := tx.Exec(`UPDATE users SET allow_downloads = ? WHERE id = ?`, allowDownloads, userID)
+	return err
 }
 
 func shareWithInvitation(tx *sql.Tx, id int64, libraries []int64) error {
@@ -191,19 +278,20 @@ type InvitationEdit struct {
 	ActorRole    string
 	MemberOnly   bool
 	PublicID     string
-	Role         *string
-	AllLibraries *bool
-	Libraries    *[]string
-	Note         *string
-	ExpiresAt    *time.Time
+	Role           *string
+	AllLibraries   *bool
+	Libraries      *[]string
+	AllowDownloads *bool
+	Note           *string
+	ExpiresAt      *time.Time
 	// Limits, when set, makes the new limits from the ones the invitation carries, or refuses.
 	Limits func(AccountLimits) (AccountLimits, error)
 	Now    time.Time
 }
 
 // UpdateInvitation edits an open invitation; its code stays the same. One that is used,
-// revoked or expired is ErrNotFound. An invitation into a role the actor could not give
-// directly, before or after the edit, is ErrNotPermitted.
+// revoked or expired is ErrNotFound. An invitation whose role or capabilities exceed what
+// the actor holds, before or after the edit, is ErrNotPermitted.
 func (d *DB) UpdateInvitation(ctx context.Context, e InvitationEdit) (Invitation, error) {
 	var out Invitation
 	err := d.write(ctx, User, func(tx *sql.Tx) error {
@@ -217,14 +305,30 @@ func (d *DB) UpdateInvitation(ctx context.Context, e InvitationEdit) (Invitation
 		if !Manages(e.ActorRole, i.Role) || e.MemberOnly && i.Role != "member" {
 			return ErrNotPermitted
 		}
+		actor, err := loadActor(tx, e.ActorID, e.ActorRole)
+		if err != nil {
+			return err
+		}
+		if !Manages(actor.Role, i.Role) {
+			return ErrNotPermitted
+		}
+		if actor.Role != "owner" && !CapsWithin(i.Caps(), actor.Caps()) {
+			return ErrNotPermitted
+		}
 		if e.Role != nil {
 			i.Role = *e.Role
 		}
-		if !Manages(e.ActorRole, i.Role) || e.MemberOnly && i.Role != "member" {
+		if !Manages(e.ActorRole, i.Role) || !Manages(actor.Role, i.Role) || e.MemberOnly && i.Role != "member" {
 			return ErrNotPermitted
 		}
 		if e.AllLibraries != nil {
 			i.AllLibraries = *e.AllLibraries
+		}
+		if e.Libraries != nil {
+			i.Libraries = *e.Libraries
+		}
+		if e.AllowDownloads != nil {
+			i.AllowDownloads = *e.AllowDownloads
 		}
 		if e.Note != nil {
 			i.Note = *e.Note
@@ -233,11 +337,14 @@ func (d *DB) UpdateInvitation(ctx context.Context, e InvitationEdit) (Invitation
 			i.ExpiresAt = *e.ExpiresAt
 		}
 		if e.Limits != nil {
-			if i.Limits, err = e.Limits(i.Limits); err != nil {
+			if i.Limits, err = e.Limits(cloneAccountLimits(i.Limits)); err != nil {
 				return err
 			}
 		}
-		limits, err := invitationLimits(tx, i.Limits)
+		if actor.Role != "owner" && !CapsWithin(i.Caps(), actor.Caps()) {
+			return ErrNotPermitted
+		}
+		limits, err := invitationLimits(tx, i.Limits, i.AllowDownloads)
 		if err != nil {
 			return err
 		}
@@ -271,11 +378,34 @@ func (d *DB) Invitations(ctx context.Context, now time.Time) ([]Invitation, erro
 
 // ManageableInvitations never returns a code for a role the caller cannot invite.
 func (d *DB) ManageableInvitations(ctx context.Context, now time.Time, role string, memberOnly bool) ([]Invitation, error) {
+	return d.ManageableInvitationsFor(ctx, now, 0, role, memberOnly)
+}
+
+// ManageableInvitationsFor never returns an invitation (nor its code or hidden library IDs)
+// whose role or capabilities exceed what the actor can delegate.
+func (d *DB) ManageableInvitationsFor(ctx context.Context, now time.Time, actorID int64, role string, memberOnly bool) ([]Invitation, error) {
+	tx, err := d.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var actor Member
+	var checkCaps bool
+	if role != "owner" && actorID != 0 {
+		actor, err = scanMember(tx.QueryRowContext(ctx, `SELECT `+memberColumns+` FROM users u WHERE u.id = ?`, actorID))
+		if err != nil {
+			return nil, err
+		}
+		checkCaps = actor.Role != "owner"
+	}
 	filter := ""
 	if role != "owner" || memberOnly {
 		filter = " WHERE i.role = 'member'"
+		if checkCaps && !actor.AllLibraries {
+			filter += " AND i.all_libraries = 0"
+		}
 	}
-	rows, err := d.read.QueryContext(ctx, `SELECT `+invitationColumns+` FROM invitations i`+filter+`
+	rows, err := tx.QueryContext(ctx, `SELECT `+invitationColumns+` FROM invitations i`+filter+`
 		ORDER BY i.state = 'open' AND i.expires_at > ? DESC, i.created_at DESC, i.id DESC LIMIT 500`, now.UnixMilli())
 	if err != nil {
 		return nil, err
@@ -287,6 +417,9 @@ func (d *DB) ManageableInvitations(ctx context.Context, now time.Time, role stri
 		if err != nil {
 			return nil, err
 		}
+		if checkCaps && (!Manages(actor.Role, i.Role) || !CapsWithin(i.Caps(), actor.Caps())) {
+			continue
+		}
 		out = append(out, i)
 	}
 	return out, rows.Err()
@@ -297,19 +430,27 @@ func (d *DB) RevokeInvitation(ctx context.Context, actorID int64, publicID strin
 	return d.RevokeInvitationAs(ctx, actorID, publicID, now, false)
 }
 
-// RevokeInvitationAs checks the stored target role before changing it. Keys are member-only.
+// RevokeInvitationAs checks the stored target role and capabilities before changing it. Keys are member-only.
 func (d *DB) RevokeInvitationAs(ctx context.Context, actorID int64, publicID string, now time.Time, memberOnly bool) error {
 	return d.write(ctx, User, func(tx *sql.Tx) error {
-		var actorRole, targetRole string
-		if err := tx.QueryRow(`SELECT role FROM users WHERE id = ?`, actorID).Scan(&actorRole); err != nil {
+		actor, err := scanMember(tx.QueryRow(`SELECT `+memberColumns+` FROM users u WHERE u.id = ?`, actorID))
+		if err != nil {
+			if errors.Is(err, ErrNotFound) {
+				return ErrNotPermitted
+			}
 			return err
 		}
-		if err := tx.QueryRow(`SELECT role FROM invitations WHERE public_id = ?`, publicID).Scan(&targetRole); errors.Is(err, sql.ErrNoRows) {
+		i, err := scanInvitation(tx.QueryRow(`SELECT `+invitationColumns+` FROM invitations i WHERE i.public_id = ?`, publicID), now)
+		if errors.Is(err, ErrNotFound) {
 			return nil
-		} else if err != nil {
+		}
+		if err != nil {
 			return err
 		}
-		if !Manages(actorRole, targetRole) || memberOnly && targetRole != "member" {
+		if !Manages(actor.Role, i.Role) || memberOnly && i.Role != "member" {
+			return ErrNotPermitted
+		}
+		if actor.Role != "owner" && !CapsWithin(i.Caps(), actor.Caps()) {
 			return ErrNotPermitted
 		}
 		res, err := tx.Exec(`UPDATE invitations SET state = 'revoked' WHERE public_id = ? AND state = 'open'`, publicID)

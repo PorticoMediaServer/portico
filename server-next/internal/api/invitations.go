@@ -112,7 +112,7 @@ func invitationHash(typed string) string { return auth.Hash("invitation|" + auth
 
 func (s *Server) listInvitations(r *http.Request, _ None) (Page[Invitation], error) {
 	c := CallerFrom(r.Context())
-	invitations, err := s.db.ManageableInvitations(r.Context(), s.now(), c.Role, c.SessionID == 0)
+	invitations, err := s.db.ManageableInvitationsFor(r.Context(), s.now(), c.UserID, c.Role, c.SessionID == 0)
 	out := Page[Invitation]{Items: make([]Invitation, 0, len(invitations))}
 	for _, i := range invitations {
 		out.Items = append(out.Items, s.invitationOut(i))
@@ -151,22 +151,24 @@ func (s *Server) createInvitation(r *http.Request, req InvitationCreate) (Invita
 	if err := checkInvitation(&req.Role, &req.ExpiresInDays, &req.Libraries, &req.Note); err != nil {
 		return Invitation{}, err
 	}
-	limits := db.NoAccountLimits
+	var limitsEdit func(db.AccountLimits) (db.AccountLimits, error)
 	if req.Limits != nil {
-		var err error
-		if limits, err = req.Limits.over(caller.Role)(limits); err != nil {
-			return Invitation{}, err
-		}
+		limitsEdit = req.Limits.over(caller.Role)
 	}
 	key, err := idempotencyKey(r)
 	if err != nil {
 		return Invitation{}, err
 	}
 	id := db.NewID("inv")
-	i, err := s.db.CreateInvitation(r.Context(), db.NewInvitation{ActorID: caller.UserID, ActorProfileID: caller.ProfileID, ActorRole: caller.Role,
+	allLibraries := req.AllLibraries != nil && *req.AllLibraries
+	i, err := s.db.CreateInvitation(r.Context(), db.NewInvitation{
+		ActorID: caller.UserID, ActorProfileID: caller.ProfileID, ActorRole: caller.Role,
 		PublicID: id, CodeHash: invitationHash(s.tokens.InvitationCode(id)),
-		Role: req.Role, AllLibraries: req.AllLibraries == nil || *req.AllLibraries, Libraries: req.Libraries, Note: req.Note, Limits: limits,
-		ExpiresAt: now.AddDate(0, 0, req.ExpiresInDays), IdempotencyKey: key, RequestHash: requestHashFor(r, req), Now: now})
+		Role: req.Role, AllLibraries: allLibraries, AllLibrariesOmitted: req.AllLibraries == nil,
+		Libraries: req.Libraries, LibrariesOmitted: req.Libraries == nil, Note: req.Note,
+		LimitsOverlay: limitsEdit, LimitsOmitted: req.Limits == nil,
+		ExpiresAt: now.AddDate(0, 0, req.ExpiresInDays), IdempotencyKey: key, RequestHash: requestHashFor(r, req), Now: now,
+	})
 	if errors.Is(err, db.ErrInvitationLimit) {
 		return Invitation{}, ErrConflict("invitation_capacity", "Too many invitations are waiting. Revoke some first.")
 	}

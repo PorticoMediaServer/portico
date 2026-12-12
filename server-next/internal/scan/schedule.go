@@ -8,6 +8,7 @@ import (
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 	"github.com/PorticoMediaServer/portico/server-next/internal/jobs"
+	"github.com/PorticoMediaServer/portico/server-next/internal/libraryfile"
 	"github.com/PorticoMediaServer/portico/server-next/internal/remote"
 )
 
@@ -153,7 +154,12 @@ func (m *Manager) refreshMountWatch(ctx context.Context, lib db.Library) {
 			shouldWatch = false
 			break
 		}
-		info, err := os.Stat(p.Path)
+		realPath, err := libraryfile.ResolveReadPathWith(p.Path, true, m.scanner.DataDir)
+		if err != nil {
+			shouldWatch = false
+			break
+		}
+		info, err := os.Stat(realPath)
 		if err != nil || !info.IsDir() {
 			shouldWatch = false
 			break
@@ -246,7 +252,12 @@ func (m *Manager) rewatch(ctx context.Context, lib db.Library, first bool) {
 			watched = false
 			break
 		}
-		info, err := os.Stat(p.Path)
+		realPath, err := libraryfile.ResolveReadPathWith(p.Path, true, m.scanner.DataDir)
+		if err != nil {
+			watched = false
+			break
+		}
+		info, err := os.Stat(realPath)
 		if err != nil || !info.IsDir() {
 			watched = false
 			break
