@@ -731,7 +731,7 @@ internal class PorticoMpvController(private val context: Context) {
       }
     }
     val plan = buildLoadPlan(
-        source = source,
+        source = source ?: "",
         address = address,
         linear = linear != null,
         linearOpenedAt = linearOpenedAt,
