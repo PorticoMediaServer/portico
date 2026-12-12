@@ -2,9 +2,11 @@ package live
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -52,6 +54,12 @@ type LiveSourceConfig struct {
 	// Numbering is source (as the source sends them) or sequential from FirstNumber.
 	Numbering   string `json:"numbering,omitempty"`
 	FirstNumber int    `json:"firstNumber,omitempty"`
+	// UserAgent and Referer are optional per-source HTTP headers sent when fetching streams.
+	UserAgent string `json:"userAgent,omitempty"`
+	Referer   string `json:"referer,omitempty"`
+	// TunerCountManual records that the owner manually set tunerCount, so HDHomeRun/Xtream
+	// refreshes preserve their chosen cap instead of overwriting it.
+	TunerCountManual bool `json:"tunerCountManual,omitempty"`
 }
 
 // LiveSignIn is an Xtream sign-in. It is stored sealed and never shown again.
@@ -86,6 +94,7 @@ type Service struct {
 	now      func() time.Time
 	dir           string // where uploaded playlists and guides are kept
 	client        *http.Client
+	streamClient  *http.Client
 	guard         dialguard.Guard
 	allowLoopback atomic.Bool
 	box           *secrets.Box
@@ -107,12 +116,22 @@ func New(d *db.DB, log *slog.Logger, now func() time.Time, dataDir string) (*Ser
 	s := &Service{pictures: artwork.New(dataDir), db: d, log: log, now: now, dir: filepath.Join(dataDir, "live"), box: box,
 		wake: make(chan struct{}, 1), tried: map[int64]time.Time{}, running: map[int64]chan struct{}{}}
 	s.client = newClient(10*time.Minute, s.control)
+	s.streamClient = streamClientWith(s.control)
 	return s, nil
 }
 
 // ListensOn records the port Portico itself serves on so Live TV source fetches cannot call
-// Portico's own API.
-func (s *Service) ListensOn(port int) { s.guard.ListensOn(port) }
+// Portico's own API. Idle keep-alive connections are closed so existing pooled sockets cannot
+// bypass the updated dial-time guard.
+func (s *Service) ListensOn(port int) {
+	s.guard.ListensOn(port)
+	if s.client != nil {
+		s.client.CloseIdleConnections()
+	}
+	if s.streamClient != nil {
+		s.streamClient.CloseIdleConnections()
+	}
+}
 
 // AllowLoopbackForTest permits loopback destinations for local httptest-based tests while
 // still blocking link-local, unspecified, multicast, and self-port addresses.
@@ -121,6 +140,9 @@ func (s *Service) AllowLoopbackForTest() { s.allowLoopback.Store(true) }
 func (s *Service) control(network, address string, c syscall.RawConn) error {
 	if s.allowLoopback.Load() {
 		if ap, err := netip.ParseAddrPort(address); err == nil && ap.Addr().Unmap().IsLoopback() {
+			if port := s.guard.OwnPort(); port != 0 && int(ap.Port()) == port {
+				return &dialguard.RefusedError{What: "Portico's own address"}
+			}
 			return nil
 		}
 	}
@@ -131,10 +153,23 @@ func (s *Service) control(network, address string, c syscall.RawConn) error {
 func (s *Service) Client() *http.Client { return s.client }
 
 // StreamClient returns a stream HTTP client protected by this service's dial guard.
-func (s *Service) StreamClient() *http.Client { return streamClientWith(s.control) }
+func (s *Service) StreamClient() *http.Client { return s.streamClient }
 
 // SetClient replaces the HTTP client, for tests that answer from fake servers.
 func (s *Service) SetClient(c *http.Client) { s.client = c }
+
+// checkRedirect enforces the outbound redirect policy shared by source fetches, logos,
+// and live streams: at most 5 redirects, only http/https schemes, and no HTTPS->HTTP
+// downgrade (so credentials embedded in Xtream/IPTV URLs never travel in cleartext).
+func checkRedirect(r *http.Request, via []*http.Request) error {
+	switch {
+	case len(via) >= 5:
+		return errors.New("too many redirects")
+	case r.URL.Scheme != "http" && r.URL.Scheme != "https", via[0].URL.Scheme == "https" && r.URL.Scheme == "http":
+		return errors.New("a redirect to a less safe address")
+	}
+	return nil
+}
 
 // newClient reads what sources send. A redirect may not leave http and https, nor go from
 // https to plain http, where an address carrying a sign-in would travel in clear.
@@ -145,15 +180,7 @@ func newClient(timeout time.Duration, control func(network, address string, c sy
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
 	transport.DialContext = dialer.DialContext
-	return &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: func(r *http.Request, via []*http.Request) error {
-		switch {
-		case len(via) >= 5:
-			return errors.New("too many redirects")
-		case r.URL.Scheme != "http" && r.URL.Scheme != "https", via[0].URL.Scheme == "https" && r.URL.Scheme == "http":
-			return errors.New("a redirect to a less safe address")
-		}
-		return nil
-	}}
+	return &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: checkRedirect}
 }
 
 // Seal seals a source's sign-in for storing, bound to that source, so it can be opened only
@@ -173,20 +200,107 @@ func (s *Service) SignIn(sourceID string, sealed []byte) (LiveSignIn, error) {
 	return in, json.Unmarshal(raw, &in)
 }
 
+// StreamHeaders carries optional per-source or per-channel HTTP headers for live streams.
+type StreamHeaders struct {
+	UserAgent string
+	Referer   string
+}
+
+// ValidStreamHeaderValue reports whether v is safe to place in an outbound HTTP header value
+// (no CR/LF or ASCII control characters, at most 512 bytes).
+func ValidStreamHeaderValue(v string) bool {
+	if len(v) > 512 {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		if v[i] < 0x20 || v[i] == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func cleanStreamHeader(v string) string {
+	v = strings.TrimSpace(v)
+	if !ValidStreamHeaderValue(v) {
+		return ""
+	}
+	return v
+}
+
+// EncodeLocatorHeaders attaches optional per-channel HTTP headers (from #EXTVLCOPT or
+// Kodi-style pipe options) to a stream locator without altering plain URLs.
+func EncodeLocatorHeaders(rawURL string, h StreamHeaders) string {
+	h.UserAgent = cleanStreamHeader(h.UserAgent)
+	h.Referer = cleanStreamHeader(h.Referer)
+	if h.UserAgent == "" && h.Referer == "" {
+		return rawURL
+	}
+	v := url.Values{}
+	if h.UserAgent != "" {
+		v.Set("User-Agent", h.UserAgent)
+	}
+	if h.Referer != "" {
+		v.Set("Referer", h.Referer)
+	}
+	return rawURL + "|" + v.Encode()
+}
+
+// DecodeLocatorHeaders splits optional pipe-delimited HTTP headers from a stream locator.
+func DecodeLocatorHeaders(locator string) (string, StreamHeaders) {
+	base, rawOpts, ok := strings.Cut(locator, "|")
+	if !ok {
+		return locator, StreamHeaders{}
+	}
+	var h StreamHeaders
+	if vals, err := url.ParseQuery(rawOpts); err == nil {
+		for k, vs := range vals {
+			if len(vs) == 0 {
+				continue
+			}
+			switch strings.ToLower(strings.TrimSpace(k)) {
+			case "user-agent":
+				h.UserAgent = cleanStreamHeader(vs[0])
+			case "referer", "referrer":
+				h.Referer = cleanStreamHeader(vs[0])
+			}
+		}
+	}
+	return strings.TrimSpace(base), h
+}
+
 // StreamAddress is where a channel's stream is read from. A source that signs in keeps no
 // address in its channels, only the stream's id ("xtream:<id>"); the address, with the
 // sign-in in it as the provider wants, is made here in memory each time a channel is tuned.
 func StreamAddress(kind string, cfg LiveSourceConfig, signIn LiveSignIn, locator string) (string, error) {
-	id, ok := strings.CutPrefix(locator, "xtream:")
+	addr, _, err := StreamAddressWithHeaders(kind, cfg, signIn, locator)
+	return addr, err
+}
+
+// StreamAddressWithHeaders resolves the stream URL and effective HTTP headers (per-channel
+// headers falling back to source-level config headers).
+func StreamAddressWithHeaders(kind string, cfg LiveSourceConfig, signIn LiveSignIn, locator string) (string, StreamHeaders, error) {
+	base, chHeaders := DecodeLocatorHeaders(locator)
+	h := StreamHeaders{
+		UserAgent: chHeaders.UserAgent,
+		Referer:   chHeaders.Referer,
+	}
+	if h.UserAgent == "" {
+		h.UserAgent = cleanStreamHeader(cfg.UserAgent)
+	}
+	if h.Referer == "" {
+		h.Referer = cleanStreamHeader(cfg.Referer)
+	}
+	id, ok := strings.CutPrefix(base, "xtream:")
 	if kind != "xtream" || !ok {
-		return locator, nil
+		return base, h, nil
 	}
 	u, err := url.Parse(cfg.ServerURL)
 	if err != nil || signIn.Username == "" {
-		return "", ErrSignIn
+		return "", StreamHeaders{}, ErrSignIn
 	}
-	u.Path = strings.TrimSuffix(u.Path, "/") + "/live/" + url.PathEscape(signIn.Username) + "/" + url.PathEscape(signIn.Password) + "/" + id + ".ts"
-	return u.String(), nil
+	u.Path = strings.TrimSuffix(u.Path, "/") + "/live/" + url.PathEscape(signIn.Username) + "/" + url.PathEscape(signIn.Password) + "/" + url.PathEscape(id) + ".ts"
+	return u.String(), h, nil
 }
 
 // SameServer says whether two addresses reach the same scheme, host and port: a stored
@@ -224,13 +338,55 @@ func (s *Service) UploadPath(sourceID, what string) string {
 	return filepath.Join(s.dir, sourceID+"-"+what)
 }
 
+// DecodeUpload turns an uploaded playlist or guide payload into raw bytes. It accepts
+// plain text, raw gzip bytes, data:...;base64,... URIs, or raw base64-encoded gzip (H4sI...).
+func DecodeUpload(text string) []byte {
+	trimmed := strings.TrimSpace(text)
+	if strings.HasPrefix(trimmed, "data:") {
+		if meta, body, ok := strings.Cut(trimmed, ","); ok && strings.Contains(strings.ToLower(meta), ";base64") {
+			if decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(body)); err == nil {
+				return decoded
+			}
+		}
+	}
+	// Base64 of gzip magic bytes (0x1f 0x8b 0x08) always starts with "H4sI".
+	if strings.HasPrefix(trimmed, "H4sI") {
+		if decoded, err := base64.StdEncoding.DecodeString(trimmed); err == nil && len(decoded) >= 2 && decoded[0] == 0x1f && decoded[1] == 0x8b {
+			return decoded
+		}
+	}
+	return []byte(text)
+}
+
+// maybeGunzip wraps r with a gzip.Reader when the first two bytes are the gzip magic
+// header (0x1f 0x8b), enforcing limit on uncompressed bytes.
+func maybeGunzip(r io.Reader, limit int64) (io.ReadCloser, error) {
+	br := bufio.NewReader(r)
+	if magic, _ := br.Peek(2); len(magic) == 2 && magic[0] == 0x1f && magic[1] == 0x8b {
+		z, err := gzip.NewReader(br)
+		if err != nil {
+			return nil, fmt.Errorf("the file could not be unpacked")
+		}
+		return struct {
+			io.Reader
+			io.Closer
+		}{io.LimitReader(z, limit), z}, nil
+	}
+	return io.NopCloser(io.LimitReader(br, limit)), nil
+}
+
 // SaveUpload keeps an uploaded playlist or guide for a source, replacing any before.
 func (s *Service) SaveUpload(sourceID, what, text string) error {
+	return s.SaveUploadBytes(sourceID, what, DecodeUpload(text))
+}
+
+// SaveUploadBytes keeps raw uploaded playlist or guide bytes (plain or gzipped).
+func (s *Service) SaveUploadBytes(sourceID, what string, data []byte) error {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return err
 	}
 	tmp := s.UploadPath(sourceID, what) + ".new"
-	if err := os.WriteFile(tmp, []byte(text), 0o600); err != nil {
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
 	return os.Rename(tmp, s.UploadPath(sourceID, what))
@@ -297,11 +453,120 @@ func joinPath(base, path string, q url.Values) string {
 }
 
 // Pulled is what a source sends: its channels, how many it delivers at once (0 when the
-// source does not say), and where its guide is.
+// source does not say), where its guide is, and any playlist-level tvg-shift.
 type Pulled struct {
 	Channels []LiveSentChannel
 	Tuners   int
 	guideURL string
+	tvgShift time.Duration
+}
+
+// flexString decodes a JSON string or JSON number (or null) into a trimmed string.
+type flexString string
+
+func (f *flexString) UnmarshalJSON(b []byte) error {
+	b = bytes.TrimSpace(b)
+	if len(b) == 0 || bytes.Equal(b, []byte("null")) {
+		*f = ""
+		return nil
+	}
+	if b[0] == '"' {
+		var s string
+		if err := json.Unmarshal(b, &s); err != nil {
+			return err
+		}
+		*f = flexString(strings.TrimSpace(s))
+		return nil
+	}
+	*f = flexString(strings.TrimSpace(string(b)))
+	return nil
+}
+
+// xtreamUserInfo queries /player_api.php (no action) to verify account status/expiry and
+// discover max_connections. Minimal mocks that return a JSON array or 404 are tolerated.
+func (s *Service) xtreamUserInfo(ctx context.Context, serverURL string, signIn LiveSignIn) (maxConn int, err error) {
+	q := url.Values{"username": {signIn.Username}, "password": {signIn.Password}}
+	body, fetchErr := s.fetch(ctx, joinPath(serverURL, "/player_api.php", q), 1<<20)
+	if fetchErr != nil {
+		if errors.Is(fetchErr, ErrSignIn) {
+			return 0, ErrSignIn
+		}
+		return 0, nil
+	}
+	defer body.Close()
+	raw, readErr := io.ReadAll(io.LimitReader(body, 1<<20))
+	if readErr != nil {
+		return 0, nil
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return 0, nil
+	}
+	var payload struct {
+		UserInfo *struct {
+			Auth           flexString `json:"auth"`
+			Status         string     `json:"status"`
+			ExpDate        flexString `json:"exp_date"`
+			MaxConnections flexString `json:"max_connections"`
+		} `json:"user_info"`
+	}
+	if json.Unmarshal(trimmed, &payload) != nil || payload.UserInfo == nil {
+		return 0, nil
+	}
+	ui := payload.UserInfo
+	if ui.Auth == "0" || strings.EqualFold(string(ui.Auth), "false") {
+		return 0, ErrSignIn
+	}
+	switch strings.ToLower(strings.TrimSpace(ui.Status)) {
+	case "expired", "banned", "disabled":
+		return 0, fmt.Errorf("%w (%s)", ErrSignIn, strings.ToLower(strings.TrimSpace(ui.Status)))
+	}
+	if ui.ExpDate != "" {
+		if exp, err := strconv.ParseInt(string(ui.ExpDate), 10, 64); err == nil && exp > 0 {
+			now := time.Now()
+			if s.now != nil {
+				now = s.now()
+			}
+			if time.Unix(exp, 0).Before(now) {
+				return 0, fmt.Errorf("%w (expired)", ErrSignIn)
+			}
+		}
+	}
+	if n, err := strconv.Atoi(string(ui.MaxConnections)); err == nil && n >= 1 && n <= 256 {
+		return n, nil
+	}
+	return 0, nil
+}
+
+// xtreamCategories fetches action=get_live_categories to map category_id -> category_name.
+func (s *Service) xtreamCategories(ctx context.Context, serverURL string, signIn LiveSignIn) map[string]string {
+	out := map[string]string{}
+	q := url.Values{"username": {signIn.Username}, "password": {signIn.Password}, "action": {"get_live_categories"}}
+	body, err := s.fetch(ctx, joinPath(serverURL, "/player_api.php", q), 16<<20)
+	if err != nil {
+		return out
+	}
+	defer body.Close()
+	dec := json.NewDecoder(body)
+	tok, err := dec.Token()
+	if err != nil || tok != json.Delim('[') {
+		return out
+	}
+	for dec.More() {
+		var cat struct {
+			ID   flexString `json:"category_id"`
+			Name string     `json:"category_name"`
+		}
+		if err := dec.Decode(&cat); err != nil {
+			break
+		}
+		id := string(cat.ID)
+		name := cleanText(cat.Name)
+		if id != "" && validText(name, 120) {
+			out[id] = name
+		}
+	}
+	return out
 }
 
 // pull reads a source's channels. upload is the playlist the owner sent, when there is one.
@@ -309,9 +574,13 @@ func (s *Service) pull(ctx context.Context, kind string, cfg LiveSourceConfig, s
 	var out Pulled
 	add := func(c LiveSentChannel) error { out.Channels = append(out.Channels, c); return nil }
 	out.guideURL = cfg.GuideURL
+	var include func(LiveSentChannel) bool
+	if len(cfg.Channels) > 0 || len(cfg.Groups) > 0 {
+		include = func(c LiveSentChannel) bool { return brought(cfg, c) }
+	}
 	switch kind {
 	case "playlist":
-		r := upload
+		var r io.Reader = upload
 		if r == nil {
 			body, err := s.fetch(ctx, cfg.PlaylistURL, maxPlaylistBytes)
 			if err != nil {
@@ -319,49 +588,95 @@ func (s *Service) pull(ctx context.Context, kind string, cfg LiveSourceConfig, s
 			}
 			defer body.Close()
 			r = body
+		} else {
+			unpacked, err := maybeGunzip(r, maxPlaylistBytes)
+			if err != nil {
+				return out, err
+			}
+			defer unpacked.Close()
+			r = unpacked
 		}
-		return out, ParsePlaylist(r, report, add)
+		meta, err := ParsePlaylistWithOptions(r, report, include, add)
+		if err != nil {
+			return out, err
+		}
+		if out.guideURL == "" && meta.GuideURL != "" {
+			out.guideURL = meta.GuideURL
+		}
+		out.tvgShift = meta.TvgShift
+		return out, nil
 	case "xtream":
 		if !validLocator(cfg.ServerURL) {
 			return out, fmt.Errorf("use an http or https address for the server")
 		}
+		if maxConn, err := s.xtreamUserInfo(ctx, cfg.ServerURL, signIn); err != nil {
+			return out, err
+		} else if maxConn > 0 {
+			out.Tuners = maxConn
+		}
+		categories := s.xtreamCategories(ctx, cfg.ServerURL, signIn)
 		q := url.Values{"username": {signIn.Username}, "password": {signIn.Password}, "action": {"get_live_streams"}}
-		body, err := s.fetch(ctx, joinPath(cfg.ServerURL, "/player_api.php", q), maxListBytes)
+		body, err := s.fetch(ctx, joinPath(cfg.ServerURL, "/player_api.php", q), maxPlaylistBytes)
 		if err != nil {
 			return out, err
 		}
 		defer body.Close()
-		var streams []struct {
-			ID       json.Number `json:"stream_id"`
-			Name     string      `json:"name"`
-			Number   json.Number `json:"num"`
-			EPG      string      `json:"epg_channel_id"`
-			Icon     string      `json:"stream_icon"`
-			Category string      `json:"category_name"`
-		}
 		dec := json.NewDecoder(body)
 		dec.UseNumber()
-		if err := dec.Decode(&streams); err != nil {
-			return out, ErrSignIn // a refused sign-in answers something other than the list
+		firstTok, err := dec.Token()
+		if err != nil {
+			return out, fmt.Errorf("the provider's channel list could not be read")
 		}
-		for _, st := range streams {
-			id, err := st.ID.Int64()
-			if err != nil || id <= 0 || !validText(st.Name, 256) {
+		if firstTok == json.Delim('{') {
+			return out, ErrSignIn // a refused sign-in answers an object (e.g. user_info.auth=0) instead of a list
+		}
+		if firstTok != json.Delim('[') {
+			return out, fmt.Errorf("the provider's channel list could not be read")
+		}
+		for dec.More() {
+			var st struct {
+				ID         flexString `json:"stream_id"`
+				Name       string     `json:"name"`
+				Number     flexString `json:"num"`
+				EPG        string     `json:"epg_channel_id"`
+				Icon       string     `json:"stream_icon"`
+				Category   string     `json:"category_name"`
+				CategoryID flexString `json:"category_id"`
+			}
+			if err := dec.Decode(&st); err != nil {
+				return out, fmt.Errorf("the provider's channel list could not be read")
+			}
+			id, err := strconv.ParseInt(string(st.ID), 10, 64)
+			name := cleanText(st.Name)
+			if err != nil || id <= 0 || !validText(name, 256) {
 				report.SkippedChannels++
 				report.note("A channel's id or name could not be read.")
+				continue
+			}
+			group := cleanText(st.Category)
+			if group == "" && st.CategoryID != "" {
+				group = categories[string(st.CategoryID)]
+			}
+			if !validText(group, 120) {
+				group = ""
+			}
+			stream := "xtream:" + strconv.FormatInt(id, 10)
+			c := LiveSentChannel{Key: stream, Name: name, Number: string(st.Number), GuideKey: cleanText(st.EPG), Locator: stream, Group: group}
+			if validLocator(st.Icon) {
+				c.Logo = st.Icon
+			}
+			report.group(c.Group)
+			if include != nil && !include(c) {
 				continue
 			}
 			if len(out.Channels) >= MaxChannels {
 				report.SkippedChannels++
 				continue
 			}
-			stream := "xtream:" + strconv.FormatInt(id, 10)
-			c := LiveSentChannel{Key: stream, Name: st.Name, Number: st.Number.String(), GuideKey: st.EPG, Locator: stream, Group: st.Category}
-			if validLocator(st.Icon) {
-				c.Logo = st.Icon
-			}
-			report.group(c.Group)
 			out.Channels = append(out.Channels, c)
+		}
+		if _, err := dec.Token(); err != nil {
+			return out, fmt.Errorf("the provider's channel list was cut short")
 		}
 		if out.guideURL == "" {
 			out.guideURL = joinPath(cfg.ServerURL, "/xmltv.php", url.Values{"username": {signIn.Username}, "password": {signIn.Password}})

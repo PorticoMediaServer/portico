@@ -182,14 +182,27 @@ func (c *Client) Do(req *http.Request) ([]byte, error) {
 				send.Body = body
 			}
 		}
+		canRetry := try == 0 && (req.Body == nil || req.GetBody != nil)
 		res, err := c.http.Do(send)
 		if err != nil {
+			if canRetry && isTransientEOF(err) && req.Context().Err() == nil {
+				if waitErr := sleepContext(req.Context(), transientBackoff); waitErr != nil {
+					return nil, waitErr
+				}
+				continue
+			}
 			return nil, fmt.Errorf("%s: %w", c.name, err)
 		}
 		c.count(bucket, res.Header)
 		raw, err := io.ReadAll(io.LimitReader(res.Body, int64(c.most)+1))
 		res.Body.Close()
 		if err != nil {
+			if canRetry && isTransientEOF(err) && req.Context().Err() == nil {
+				if waitErr := sleepContext(req.Context(), transientBackoff); waitErr != nil {
+					return nil, waitErr
+				}
+				continue
+			}
 			return nil, fmt.Errorf("%s: %w", c.name, err)
 		}
 		switch {
@@ -211,9 +224,33 @@ func (c *Client) Do(req *http.Request) ([]byte, error) {
 			if try > 0 || pause > c.maxWait {
 				return nil, &SlowDown{Provider: c.name, Until: time.Now().Add(pause)}
 			}
+		case canRetry && (res.StatusCode == http.StatusBadGateway || res.StatusCode == http.StatusGatewayTimeout):
+			if waitErr := sleepContext(req.Context(), transientBackoff); waitErr != nil {
+				return nil, waitErr
+			}
 		default:
 			return nil, &Status{Provider: c.name, Code: res.StatusCode, Body: string(raw[:min(len(raw), 300)])}
 		}
+	}
+}
+
+var transientBackoff = 150 * time.Millisecond
+
+func isTransientEOF(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
+}
+
+func sleepContext(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
 	}
 }
 

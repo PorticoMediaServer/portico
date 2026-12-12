@@ -41,14 +41,21 @@ export function nativeEngineCapabilities(document: CapabilityDocument, android?:
     const names = new Set(video.map(v => v.codec));
     transports = transports.map(t => (t.video ? {...t, video: t.video.filter(name => names.has(name))} : t));
   }
-  return {...base, video, transports, subtitleRendering: ['text'], embeddedAudioSwitching: false};
+  return {...base, video, transports, subtitleRendering: ['text'], embeddedAudioSwitching: true};
 }
 
 /** The mpv profile in the document's own (plain) shape. */
 function documentEngine(engine: EngineCapabilities): DocumentEngine {
   return {
     name: engine.name, ...(engine.version ? {version: engine.version} : {}), evidence: engine.evidence,
-    video: engine.video.map(v => ({...v})), audio: engine.audio.map(a => ({...a})), audioPassthrough: [],
+    video: engine.video.map(v => ({...v})), audio: engine.audio.map(a => ({...a})),
+    audioPassthrough: engine.audioPassthrough.map(a => ({
+      codec: a.codec,
+      ...(a.maxChannels !== undefined ? {maxChannels: a.maxChannels} : {}),
+      ...(a.variants?.length ? {variants: [...a.variants] as never} : {}),
+      ...(a.objectAudio?.length ? {objectAudio: [...a.objectAudio] as never} : {}),
+      ...(a.evidence ? {evidence: a.evidence} : {}),
+    })),
     transports: engine.transports.map(t => ({...t})), subtitleRendering: [...engine.subtitleRendering],
     toneMapsHdr: engine.toneMapsHdr, embeddedAudioSwitching: engine.embeddedAudioSwitching,
     ...(engine.liveChannels ? {liveChannels: true} : {}),
@@ -94,7 +101,14 @@ function baseDeviceCapabilityDocument(input: CapabilityDocumentInput): Capabilit
   };
   const withoutMpv = withViewerSettings(base, settings);
   if (!input.mpvAvailable) return capabilityDocumentProblem(withoutMpv) ? withViewerSettings(shared, settings) : withoutMpv;
-  const both = withViewerSettings({...base, engines: {native, mpv: documentEngine(mpvEngineCapabilities(input.mpv))}}, settings);
+  // On Android, mpv's ao=audiotrack supports bitstream passthrough over the active digital route.
+  // Forward the probed HDMI/optical passthrough entries unless mpv facts already supplied them.
+  const androidMpvPassthrough = !apple && !input.mpv?.audioPassthrough && shared.engines.native.audioPassthrough?.length
+    ? shared.engines.native.audioPassthrough : undefined;
+  const mpvFacts = input.mpv
+    ? (androidMpvPassthrough ? {...input.mpv, audioPassthrough: androidMpvPassthrough} : input.mpv)
+    : (androidMpvPassthrough ? {audioPassthrough: androidMpvPassthrough} : null);
+  const both = withViewerSettings({...base, engines: {native, mpv: documentEngine(mpvEngineCapabilities(mpvFacts))}}, settings);
   // A document the server would refuse is never sent: the title would then be planned against
   // nothing at all. The mpv profile is the newest part, so it is the part that is left out.
   return capabilityDocumentProblem(both) ? (capabilityDocumentProblem(withoutMpv) ? withViewerSettings(shared, settings) : withoutMpv) : both;

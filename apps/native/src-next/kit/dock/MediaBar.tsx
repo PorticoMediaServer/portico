@@ -114,9 +114,9 @@ export function MediaBar({occupant, onAction, visible = true, onVideoSlot, slotA
   const scrubEpoch = useSharedValue(-1), scrubVersion = useSharedValue(0), scrubActive = useSharedValue(0);
   const seekFraction = useCallback((fraction: number) => {
     if (!currentInteraction() || scrubStart === undefined || scrubEnd === undefined) return;
-    const command = seekTo(occupant, scrubStart + Math.max(0, Math.min(1, fraction)) * (scrubEnd - scrubStart));
-    if (command) onAction(command);
-  }, [currentInteraction, occupant, onAction, scrubStart, scrubEnd]);
+    const command = seekTo(latest.current.occupant, scrubStart + Math.max(0, Math.min(1, fraction)) * (scrubEnd - scrubStart));
+    if (command) latest.current.onAction(command);
+  }, [currentInteraction, scrubStart, scrubEnd]);
   const commitScrub = useCallback((fraction: number, epoch: number, version: number) => {
     if (lifetime.value !== epoch || run.value !== version) return;
     seekFraction(fraction);
@@ -274,8 +274,8 @@ export function MediaBar({occupant, onAction, visible = true, onVideoSlot, slotA
   const playIcon = p.finished ? 'i-restart' : playback.playing ? 'i-pause' : 'i-play';
   const playLabel = p.finished ? t('player.post.replay') : t(playback.playing ? 'action.pause' : 'action.play');
   const subtitle = p.finished && !remote ? [{id: 'finished', text: t('player.post.finished'), role: 'status' as const}] : remoteSubtitle(occupant);
-  const artStyle = expandedBar ? s.expandedCard : wide ? s.videoArt : s.art;
-  const artWidth = expandedBar ? expandedDockMetrics.cardWidth : wide ? 80 : 44, artHeight = expandedBar ? expandedDockMetrics.cardHeight : wide ? 45 : 44;
+  const artStyle = expandedBar ? (wide ? s.expandedCard : s.expandedSquareArt) : wide ? s.videoArt : s.art;
+  const artWidth = expandedBar ? (wide ? expandedDockMetrics.cardWidth : expandedDockMetrics.cardHeight) : wide ? 80 : 44, artHeight = expandedBar ? expandedDockMetrics.cardHeight : wide ? 45 : 44;
   // The frame's 232 body and 400 scrubber are kept where they fit, and clamped to
   // the bar the shell actually gave us: the centred mid must clear the body on
   // the left and the tools on the right at any expanded width.
@@ -356,8 +356,9 @@ export function MediaBar({occupant, onAction, visible = true, onVideoSlot, slotA
       {button('close', 'i-x', t('next.dock.native.stopClose'), 18, true)}
     </>}
   </View> : undefined;
+  const shadowStyle = motion.effects?.shadows === false ? undefined : {shadowColor: theme.colors.shadow, shadowOffset: {width: 0, height: menu ? 24 : 14}, shadowOpacity: .85, shadowRadius: 15};
   return <>
-    <GestureDetector gesture={gestures}><Animated.View ref={bar} testID={testID} onLayout={onLayout} style={[{shadowColor: theme.colors.shadow, shadowOffset: {width: 0, height: menu ? 24 : 14}, shadowOpacity: .85, shadowRadius: 15}, animated, style]}>
+    <GestureDetector gesture={gestures}><Animated.View ref={bar} testID={testID} onLayout={onLayout} style={[shadowStyle, animated, style]}>
       <View style={[expandedBar ? s.expanded : s.phone, !expandedBar && wide && s.video, !expandedBar && theme.platform === 'tablet' && s.medium, {paddingLeft: 0, paddingRight: 0, backgroundColor: alpha(theme.colors.raisedBright, .88), borderWidth: 1, borderColor: alpha(theme.colors.text, menu ? .12 : .07)}]}>
         <BlurView pointerEvents="none" style={s.fill} blurType="dark" blurAmount={24} reducedTransparencyFallbackColor={theme.colors.raisedBright}/>
         <DockHandover occupant={occupant} allowedTypes={dockPaintTypes} row={<DockPaintRow opener={opener} art={artPaint} words={wordsPaint}

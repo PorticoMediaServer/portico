@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
@@ -117,11 +118,15 @@ type Session struct {
 	order       int64
 	LeaseUntil  time.Time
 	pausedSince time.Time
-	End         *End
-	endedAt     time.Time
+	End     *End
+	endedAt time.Time
+	// Completed is true once this session crossed the watched/completion threshold.
+	Completed bool
 	// Command is the latest thing another of the account's devices asked this session's device
 	// to do. The device does it through its own routes, as if its person had pressed it.
 	Command *Command
+
+	relayMaxKbps int
 }
 
 // Command is what another device asked a session's device to do: play or pause, seek, skip
@@ -172,6 +177,8 @@ type session struct {
 	dirty      bool
 	// counted says this play is in the day's totals: once Play history lists it (countLocked).
 	counted bool
+	// endTold says StateEnded has been delivered to notify.
+	endTold bool
 	// awayKbps is what this stream takes of the upload speed, 0 at home. See away.go.
 	awayKbps int
 	// uploadHeld says the upload speed lowered the quality this stream was asked for.
@@ -198,11 +205,10 @@ type Service struct {
 	// stream limits as titles do. Set once before serving; nil is none.
 	OtherStreams func(userID, signInID int64) (account, total int)
 
-	db      *db.DB
-	planner Planner
-	streams Streams
-	log     *slog.Logger
-	now     func() time.Time
+	db     *db.DB
+	engine atomic.Pointer[enginePair]
+	log    atomic.Pointer[slog.Logger]
+	now    func() time.Time
 	// totals counts the server's lifetime statistics; nil counts nothing. See totals.go.
 	totals Counter
 	// settings are the owner's settings, for the limits away from home. See away.go.
@@ -286,11 +292,18 @@ func (s *Service) SendCommand(id string, userID int64, cmd Command, key string) 
 // New returns the session service. Run must be started for leases and progress to be kept.
 // now is the server's clock.
 func New(d *db.DB, planner Planner, streams Streams, log *slog.Logger, now func() time.Time) *Service {
-	s := &Service{db: d, planner: planner, streams: streams, log: log, now: now,
+	s := &Service{db: d, now: now,
 		sessions: map[string]*session{}, starts: map[startKey]*startRecord{}}
+	s.SetLog(log)
+	s.SetEngine(planner, streams)
 	d.WatchSessions(s.signInsChanged)
 	return s
 }
+
+// SetLog replaces the logger safely while background loops may read it.
+func (s *Service) SetLog(log *slog.Logger) { s.log.Store(log) }
+
+func (s *Service) logger() *slog.Logger { return s.log.Load() }
 
 // Run saves progress in batches and ends sessions whose device went quiet, until ctx ends.
 // Then it saves what is left, so a clean shutdown loses nothing.
@@ -524,15 +537,26 @@ func (s *Service) Save(ctx context.Context, p db.Priority, only ...string) {
 		return
 	}
 	finished, err := s.db.SaveProgress(context.WithoutCancel(ctx), p, batch)
+	var newlyCompleted []Session
 	s.mu.Lock()
 	for i, done := range finished {
 		if done {
 			s.countLocked(owners[i])
+			if !owners[i].Completed {
+				owners[i].Completed = true
+				newlyCompleted = append(newlyCompleted, owners[i].Session)
+			}
 		}
 	}
+	notify := s.notify
 	s.mu.Unlock()
+	if notify != nil {
+		for _, completed := range newlyCompleted {
+			notify("completed", completed)
+		}
+	}
 	if err != nil {
-		s.log.Error("saving playback progress failed", "error", err)
+		s.logger().Error("saving playback progress failed", "error", err)
 		s.mu.Lock()
 		for _, sess := range owners {
 			sess.dirty = true
@@ -601,15 +625,30 @@ func (s *Service) end(ctx context.Context, id, reason, message string) {
 func (s *Service) endLocked(sess *session, reason, message string) {
 	sess.State, sess.End, sess.endedAt = StateEnded, &End{Reason: reason, Message: message}, s.now()
 	s.changedLocked(sess)
-	s.tell(StateEnded, sess)
+}
+
+// tellEnded delivers StateEnded once, after final progress has been saved so Completed is accurate.
+func (s *Service) tellEnded(sess *session) {
+	s.mu.Lock()
+	if sess.endTold {
+		s.mu.Unlock()
+		return
+	}
+	sess.endTold = true
+	snap, notify := sess.Session, s.notify
+	s.mu.Unlock()
+	if notify != nil {
+		notify(StateEnded, snap)
+	}
 }
 
 // finish saves an ended session's last position and stops its stream, whose addresses stop
 // working. It waits for a change still in flight, so no stream is left behind.
 func (s *Service) finish(ctx context.Context, sess *session) {
 	s.Save(ctx, db.User, sess.ID)
+	s.tellEnded(sess)
 	sess.op.Lock()
-	s.streams.Stop(sess.ID)
+	s.Streams().Stop(sess.ID)
 	sess.op.Unlock()
 }
 

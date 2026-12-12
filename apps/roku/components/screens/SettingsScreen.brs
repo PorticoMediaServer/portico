@@ -23,7 +23,7 @@ sub init()
     group = m.top.findNode("group")
     setType(group, "groupLabel", c.textSecondary)
     group.translation = [f.listX + 20, f.findY + f.findHeight + f.headerGap]
-    m.listTop = group.translation[1] + group.boundingRect().height + 8
+    m.listTop = group.translation[1] + group.boundingRect().height + 16
     ' the remote's keys for the list, on two lines placed up from the screen's foot
     m.top.findNode("hintsList").hints = [{keys: ["Up", "Down"], text: "Choose a page"}]
     m.top.findNode("hintsList").translation = [f.listX, f.hintsY]
@@ -933,6 +933,9 @@ sub initSearch()
     m.query.width = s.boxWidth - 100
     m.query.height = s.boxHeight
     m.query.translation = [f.gutter + 72, f.browse.titleY]
+    m.caret = m.top.findNode("caret")
+    m.caret.color = c.accent
+    placeSearchCaret()
     none = m.top.findNode("none")
     setType(none, "lede", c.textSecondary)
     none.width = f.rightEdge - s.resultsX
@@ -973,7 +976,25 @@ end sub
 
 sub onSearchTyped()
     m.query.text = m.keyboard.text
+    placeSearchCaret()
     drawMatches()
+end sub
+
+sub placeSearchCaret()
+    s = frames().search
+    maxW = s.boxWidth - 100
+    textW = 0
+    if m.query.text <> ""
+        m.query.width = 0
+        textW = m.query.boundingRect().width
+        m.query.width = maxW
+    end if
+    offset = 0
+    if textW > 0
+        offset = textW + 4
+        if offset > maxW then offset = maxW
+    end if
+    m.caret.translation = [m.query.translation[0] + offset, frames().browse.titleY + (s.boxHeight - 40) / 2]
 end sub
 
 ' Each page with matches: its name and how many, then its matching rows on one raised card, each

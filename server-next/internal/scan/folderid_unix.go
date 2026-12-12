@@ -3,6 +3,7 @@
 package scan
 
 import (
+	"errors"
 	"io/fs"
 	"strconv"
 	"syscall"
@@ -15,3 +16,5 @@ func folderID(info fs.FileInfo) string {
 	}
 	return ""
 }
+
+func isSymlinkLoop(err error) bool { return errors.Is(err, syscall.ELOOP) }

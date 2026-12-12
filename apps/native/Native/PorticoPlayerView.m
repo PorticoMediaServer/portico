@@ -60,9 +60,8 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
  if(![AVPictureInPictureController isPictureInPictureSupported]||!_lease.length||![_lease isEqual:_controller.lease]||!_layer.player)return;
  if(!self.pictureInPicture){self.pictureInPicture=[[AVPictureInPictureController alloc]initWithPlayerLayer:_layer];self.pictureInPicture.delegate=self;}
 #if !TARGET_OS_TV
- if(@available(iOS 14.2, *))self.pictureInPicture.canStartPictureInPictureAutomaticallyFromInline=_autoPictureInPicture&&!_controller.subtitleOverlayActive;
+ if(@available(iOS 14.2, *))self.pictureInPicture.canStartPictureInPictureAutomaticallyFromInline=_autoPictureInPicture;
 #endif
- if(_controller.subtitleOverlayActive&&self.pictureInPicture.isPictureInPictureActive)[self.pictureInPicture stopPictureInPicture];
 }
 // Reported through the playback module's event channel, not a view event prop: old-style view
 // events reach JavaScript through RCTEventEmitter, which a New Architecture production bundle
@@ -85,17 +84,16 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
  // whether to offer it. Unsupported hardware answers "unavailable" rather than doing nothing.
  if(![AVPictureInPictureController isPictureInPictureSupported]||!_lease.length||![_lease isEqual:_controller.lease]){[self pictureInPictureChanged:@{@"state":@"unavailable"}];return;}
  if(self.pictureInPicture.isPictureInPictureActive){[self.pictureInPicture stopPictureInPicture];return;}
- // The coupled runtime command must finish the same-session burn/WebVTT replan first.
- // UIKit PiP has no composition path for an app-drawn caption or ASS/bitmap overlay.
- if(_controller.subtitleOverlayActive){[self pictureInPictureChanged:@{@"state":@"unavailable",@"subtitlesCarried":@NO}];return;}
+ // Allow Picture in Picture even while an app-drawn subtitle overlay is active; report
+ // `subtitlesCarried` honestly when PiP starts instead of blocking PiP altogether.
  [self preparePictureInPicture];
  if(self.pictureInPicture.isPictureInPicturePossible)[self.pictureInPicture startPictureInPicture];else [self pictureInPictureChanged:@{@"state":@"unavailable"}];
 }
 // OS-02: `subtitlesCarried` is NO when the chosen subtitles are drawn by the app, which PiP can't
-// show; the player can say so instead of letting them vanish silently.
+// show; the player can say so instead of blocking PiP or letting them vanish silently.
 - (void)pictureInPictureControllerDidStartPictureInPicture:(AVPictureInPictureController *)controller {
- if(_controller.subtitleOverlayActive||![_activePictureBinding isEqual:_controller.externalPresentationBinding]){[controller stopPictureInPicture];[self pictureInPictureChanged:@{@"state":@"unavailable",@"subtitlesCarried":@NO}];return;}
- [self pictureInPictureChanged:@{@"state":@"started",@"subtitlesCarried":@YES}];
+ if(![_activePictureBinding isEqual:_controller.externalPresentationBinding]){[controller stopPictureInPicture];[self pictureInPictureChanged:@{@"state":@"unavailable",@"subtitlesCarried":@NO}];return;}
+ [self pictureInPictureChanged:@{@"state":@"started",@"subtitlesCarried":@(!_controller.subtitleOverlayActive)}];
 }
 - (void)pictureInPictureControllerWillStartPictureInPicture:(AVPictureInPictureController *)controller {
  if(!_activePictureBinding){_activePictureBinding=[_controller.externalPresentationBinding copy];_submittedPictureRequest=0;}

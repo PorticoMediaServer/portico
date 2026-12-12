@@ -94,7 +94,7 @@ func (s *Server) job(r *http.Request) (db.Job, error) {
 	profile := jobs.ProfileOf(job)
 	if profile == 0 {
 		kind, known := s.jobs.Kind(job.Kind)
-		if c.Role != "owner" && c.Role != "admin" || known && kind.Access == jobs.Owner && c.Role != "owner" {
+		if c.Role != "owner" && (c.Role != "admin" || !known || kind.Access != jobs.Admins) {
 			return job, ErrNotFound()
 		}
 	}

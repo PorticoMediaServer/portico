@@ -193,7 +193,7 @@ export function PlayerPrompt({label, icon = 'i-next', onPress, dismiss, note, te
   return <View style={{flexDirection: 'row', alignItems: 'center', gap: spec.gap}}>
     {note !== undefined && <View style={{height, justifyContent: 'center', paddingHorizontal: compact ? small.promptPaddingX : spec.paddingX[form], borderRadius: compact ? height / 2 : spec.radius[form], backgroundColor: alpha(theme.colors.ink, tint.previewRing)}}>
       <Text numberOfLines={1} style={[compact ? theme.type.playerPill : theme.type.playerPrompt, {color: theme.colors.text}]}>{note}</Text></View>}
-    {dismiss && round > 0 && <Button variant="icon" icon="i-x" accessibilityLabel={dismiss.label} onPress={dismiss.onPress} style={{height: round}}/>}
+    {dismiss && round > 0 && <Button variant="icon" icon="i-x" accessibilityLabel={dismiss.label} onPress={dismiss.onPress} style={{height: round, backgroundColor: alpha(theme.colors.ink, tint.previewBand)}}/>}
     <Button testID={testID} variant="primary" trailingIcon={icon} iconSize={compact ? frameSpec.player.pillIcon : undefined} onPress={onPress} textStyle={compact ? theme.type.playerPill : theme.type.playerPrompt}
       style={{height, paddingHorizontal: compact ? small.promptPaddingX : spec.paddingX[form], borderRadius: compact ? height / 2 : spec.radius[form]}}>{label}</Button>
   </View>;

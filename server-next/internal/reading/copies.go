@@ -49,8 +49,8 @@ const copyLife = 48 * time.Hour
 // ok is false for a book whose own file is what the app reads.
 func (s *Service) DownloadCopy(ctx context.Context, v db.BookVersion) (c Copy, ok bool, err error) {
 	format := VersionFormat(v)
-	c.Container = map[string]string{FormatMOBI: FormatEPUB, FormatAZW3: FormatEPUB, FormatCBR: FormatCBZ, FormatCB7: FormatCBZ,
-		FormatImages: FormatCBZ}[format]
+	c.Container = map[string]string{FormatMOBI: FormatEPUB, FormatAZW3: FormatEPUB, FormatFB2: FormatEPUB,
+		FormatCBR: FormatCBZ, FormatCB7: FormatCBZ, FormatCBT: FormatCBZ, FormatImages: FormatCBZ}[format]
 	if c.Container == "" {
 		return c, false, nil
 	}
@@ -83,8 +83,10 @@ func (s *Service) DownloadCopy(ctx context.Context, v db.BookVersion) (c Copy, o
 	sum := sha256.New()
 	out := io.MultiWriter(making, sum)
 	switch format {
-	case FormatMOBI, FormatAZW3:
+	case FormatMOBI, FormatAZW3, FormatFB2:
 		err = s.withArchive(ctx, v, func(a *archive) error { return writeEPUB(out, a) })
+	case FormatCBT:
+		err = s.withArchive(ctx, v, func(a *archive) error { return writeCBZ(out, a) })
 	case FormatImages:
 		err = s.picturesCopy(ctx, v, out)
 	default:
@@ -201,6 +203,9 @@ func (s *Service) PruneCopies(context.Context) error {
 	defer s.copying.Unlock()
 	entries, _ := os.ReadDir(s.Copies)
 	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
 		name := filepath.Join(s.Copies, e.Name())
 		info, err := e.Info()
 		if err != nil {

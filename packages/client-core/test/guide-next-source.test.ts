@@ -125,3 +125,55 @@ test('player guide keeps only two neighbours each side and maps rebuilt channel 
  assert.equal(requests.length,2);assert.ok(requests[1].startsWith('/v1/live/guide?'));
  for(const path of requests){const query=new URL(path,'https://test').searchParams;assert.equal(query.get('around'),'ch-5');assert.equal(query.get('hidden'),'true');assert.equal(query.get('group'),'News');assert.equal(query.get('favorites'),'true');assert.equal(query.get('sort'),'name');assert.equal(query.has('cursor'),false);}
 });
+
+test('channels past #800 load guide data in O(1) channelIds requests and stay memory-bounded while scrolling', async () => {
+  const totalChannels = 1200;
+  const pageSize = 50;
+  const requests: string[] = [];
+  const api = {
+    request: async <T>(path: string): Promise<T> => {
+      requests.push(path);
+      const url = new URL('http://x' + path);
+      if (path.startsWith('/v1/live/channels')) {
+        const cursor = Number(url.searchParams.get('cursor') ?? 0);
+        const rows: ReturnType<typeof channel>[] = [];
+        for (let i = cursor; i < Math.min(totalChannels, cursor + pageSize); i++) {
+          rows.push(channel(i + 1));
+        }
+        const nextCursor = cursor + pageSize < totalChannels ? String(cursor + pageSize) : undefined;
+        return {items: rows, nextCursor} as T;
+      }
+      const idsParam = url.searchParams.get('channelIds');
+      assert.ok(idsParam, 'guide request should use direct channelIds lookup');
+      const ids = idsParam.split(',').filter(Boolean);
+      return {
+        items: ids.map(id => {
+          const n = Number(id.replace('ch_', ''));
+          return {channel: channel(n), programmes: [programme(n)]};
+        }),
+        outOfDate: false,
+      } as T;
+    },
+  };
+  const source = nextGuideSource(api);
+  const start = Date.parse('2026-11-12T18:00:00Z'), end = Date.parse('2026-11-12T21:00:00Z');
+  // Scroll past channel #800 (channels 901..925) and fetch their guide.
+  const deepPage = await source.channels(900, 25, signal);
+  assert.equal(deepPage.items.length, 25);
+  assert.equal(deepPage.items[0]!.id, 'ch_901');
+  assert.equal(deepPage.items[24]!.id, 'ch_925');
+
+  const beforeGuide = requests.filter(p => p.startsWith('/v1/live/guide')).length;
+  const block = await source.programs(deepPage.items.map(r => r.id), start, end, signal);
+  const afterGuide = requests.filter(p => p.startsWith('/v1/live/guide')).length;
+  assert.equal(afterGuide - beforeGuide, 1, 'channels 901..925 must resolve in 1 O(1) guide request');
+  assert.equal(block.ch_901?.[0]?.title, 'Show 901');
+  assert.equal(block.ch_925?.[0]?.title, 'Show 925');
+
+  // Verify bounded LRU eviction on channel pages: scrolling back to page 0 after reading 19 pages
+  // (950/50 = 19 > MAX_CACHED_CHANNEL_PAGES = 10) must re-fetch page 0 transparently.
+  const beforeBack = requests.filter(p => p.startsWith('/v1/live/channels')).length;
+  const topPage = await source.channels(0, 10, signal);
+  assert.equal(topPage.items[0]!.id, 'ch_1');
+  assert.equal(requests.filter(p => p.startsWith('/v1/live/channels')).length, beforeBack + 1, 'evicted page 0 was re-fetched via saved cursor');
+});

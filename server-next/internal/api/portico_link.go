@@ -453,12 +453,18 @@ func (s *Server) porticoCertificate(st certclient.Status) {
 	}
 	switch {
 	case zone != "" && st.CertificateReady:
-		s.SetPorticoZone(zone, s.portico.GetCertificate)
+		s.SetPorticoZone(zone, s.porticoClient().GetCertificate)
 		s.SetPorticoAddress("", false, "")
 	case zone != "":
+		if st.PreviouslyIssued {
+			s.access.setPorticoCertificateSeen(true)
+		}
 		s.SetPorticoZone("", nil)
 		s.SetPorticoAddress(zone, false, st.Message)
 	default:
+		if ended || st.State == "off" || st.State == "unlinked" {
+			s.access.setPorticoCertificateSeen(false)
+		}
 		s.SetPorticoZone("", nil)
 		s.SetPorticoAddress("", false, "")
 	}
@@ -470,7 +476,11 @@ func (s *Server) porticoUnlinked() {
 	s.link.mu.Lock()
 	s.link.ended = true
 	s.link.mu.Unlock()
-	s.portico.Unlinked()
+	s.access.setPorticoCertificateSeen(false)
+	s.porticoClient().Unlinked()
+	if s.relay != nil {
+		s.relay.Unlinked()
+	}
 	s.porticoCertificate(certclient.Status{State: "off"})
 }
 
@@ -480,7 +490,10 @@ func (s *Server) porticoLinked(issuedAt time.Time) {
 	s.link.mu.Lock()
 	s.link.ended = false
 	s.link.mu.Unlock()
-	s.portico.Linked(issuedAt)
+	s.porticoClient().Linked(issuedAt)
+	if s.relay != nil {
+		s.relay.Linked(s.id)
+	}
 }
 
 // porticoChangedByOwner says the owner has just changed, by hand, something the document

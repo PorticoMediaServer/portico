@@ -2,6 +2,7 @@ package api
 
 import (
 	"archive/zip"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -127,12 +128,18 @@ func (s *Server) logRoutes() {
 	})
 	// Following the log is a stream of server-sent events, registered by hand: the last
 	// lines in memory, then each new one as it is written.
-	follow := &Route{Pattern: "GET /v1/admin/logs/events", Access: Admin, Scope: ScopeAdmin}
+	follow := &Route{Pattern: "GET /v1/admin/logs/events", Access: Admin, Scope: ScopeAdmin, ResponseContentType: "text/event-stream"}
 	s.routes = append(s.routes, follow)
 	s.mux.HandleFunc(follow.Pattern, func(w http.ResponseWriter, r *http.Request) {
 		r, err := s.admit(r, follow)
 		if err == nil {
 			err = s.mayReadMessages(r)
+		}
+		if err == nil {
+			err = s.db.AccountOpen(r.Context(), CallerFrom(r.Context()).UserID, s.fromHome(r), s.now())
+			if errors.Is(err, db.ErrAccountUnavailable) {
+				err = refusal(http.StatusForbidden, "account_unavailable", "This account is turned off.", false)
+			}
 		}
 		if err == nil && !validLogKind(r.URL.Query().Get("kind")) {
 			err = ErrField("kind", "Choose server, playback, scan or network.")
@@ -143,7 +150,8 @@ func (s *Server) logRoutes() {
 		}
 		s.followLog(w, r)
 	})
-	export := &Route{Pattern: "POST /v1/admin/support-export", Access: Owner, Scope: ScopeAdmin, Request: reflect.TypeFor[SupportExportRequest]()}
+	export := &Route{Pattern: "POST /v1/admin/support-export", Access: Owner, Scope: ScopeAdmin,
+		Request: reflect.TypeFor[SupportExportRequest](), ResponseContentType: "application/zip"}
 	s.routes = append(s.routes, export)
 	s.mux.HandleFunc(export.Pattern, func(w http.ResponseWriter, r *http.Request) {
 		r, err := s.admit(r, export)
@@ -212,7 +220,44 @@ func (s *Server) detailUntil() *time.Time {
 	return nil
 }
 
+// logCallerStillAllowed re-checks session/key revocation, admin/owner role, library scope,
+// account limits, and owner-only away policy while an admin log stream is open.
+func (s *Server) logCallerStillAllowed(ctx context.Context, r *http.Request, c Caller) bool {
+	if c.Key {
+		if c.KeyID <= 0 {
+			return false
+		}
+		role, ok, err := s.db.KeyStillActive(ctx, c.KeyID, c.UserID, c.ProfileID, s.now())
+		if err != nil || !ok || (role != "owner" && role != "admin") {
+			return false
+		}
+	} else {
+		if c.SessionID == 0 || s.db.TokenRefused(c.SessionID, c.Stamp) {
+			return false
+		}
+		st, err := s.db.SessionState(ctx, c.SessionID, s.now())
+		if err != nil {
+			return false
+		}
+		live := claimsOf(st)
+		if live.Enrol || (live.Role != "owner" && live.Role != "admin") {
+			return false
+		}
+	}
+	if err := s.db.AccountOpen(ctx, c.UserID, s.fromHome(r), s.now()); err != nil {
+		return false
+	}
+	if err := s.refuseNonOwnerAway(r.WithContext(ctx), c.UserID); err != nil {
+		return false
+	}
+	all, err := s.db.HasAllLibraries(ctx, c.UserID)
+	return err == nil && all
+}
+
 func (s *Server) followLog(w http.ResponseWriter, r *http.Request) {
+	c := CallerFrom(r.Context())
+	ctx, leave := s.feeds.joinLog(r.Context(), c)
+	defer leave()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -220,33 +265,61 @@ func (s *Server) followLog(w http.ResponseWriter, r *http.Request) {
 	if s.serverLog == nil {
 		return
 	}
+	fmt.Fprint(w, ": connected\n\n")
+	if flusher != nil {
+		flusher.Flush()
+	}
 	heartbeat, end := time.NewTicker(eventsHeartbeat), time.NewTimer(followFor)
 	defer heartbeat.Stop()
 	defer end.Stop()
 	var seq int64
 	for {
+		dbWake := s.db.NextCommit()
+		policyWake := s.feeds.nextWake()
+		if !s.logCallerStillAllowed(ctx, r, c) {
+			return
+		}
 		lines, more := s.serverLog.Since(seq)
-		for _, e := range lines {
-			seq = e.Seq
-			if kind := r.URL.Query().Get("kind"); kind != "" && e.Kind != kind {
-				continue
+		if len(lines) > 0 {
+			if !s.logCallerStillAllowed(ctx, r, c) {
+				return
 			}
-			raw, _ := json.Marshal(logLine(e))
-			fmt.Fprintf(w, "event: line\ndata: %s\n\n", raw)
+			for _, e := range lines {
+				seq = e.Seq
+				if kind := r.URL.Query().Get("kind"); kind != "" && e.Kind != kind {
+					continue
+				}
+				raw, _ := json.Marshal(logLine(e))
+				fmt.Fprintf(w, "event: line\ndata: %s\n\n", raw)
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
 		}
-		if flusher != nil {
-			flusher.Flush()
-		}
-		select {
-		case <-r.Context().Done():
-			return
-		case <-s.stopping:
-			return
-		case <-end.C:
-			return
-		case <-heartbeat.C:
-			fmt.Fprint(w, ": still here\n\n")
-		case <-more:
+	wait:
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-s.stopping:
+				return
+			case <-end.C:
+				return
+			case <-dbWake:
+				break wait
+			case <-policyWake:
+				break wait
+			case <-heartbeat.C:
+				if !s.logCallerStillAllowed(ctx, r, c) {
+					return
+				}
+				fmt.Fprint(w, ": still here\n\n")
+				if flusher != nil {
+					flusher.Flush()
+				}
+			case <-more:
+				break wait
+			}
 		}
 	}
 }

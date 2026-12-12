@@ -5,8 +5,10 @@ import (
 	"errors"
 	"log/slog"
 	"path"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -65,12 +67,14 @@ type Stats struct {
 	FilesMoved   int
 	FilesGone    int
 	ItemsNew     int
+	AddedIDs     []int64
 	Probed       int
 	// Unread is how many of the library's files still have their details (length, tracks)
 	// to be read: it grows while the folders are walked and falls as the reading pass goes.
-	Unread      int
-	Removed     int   // missing titles the library's trash rule removed
-	RowsWritten int64 // rows the folder walk inserted, updated or deleted
+	Unread       int
+	Removed      int              // missing titles the library's trash rule removed
+	RemovedItems []db.RemovedItem // titles removed by EmptyTrash during this scan
+	RowsWritten  int64            // rows the folder walk inserted, updated or deleted
 	// Current is the file the scan is on, as a path within its library folder: the last one
 	// stored, or the first of those being read.
 	Current string
@@ -121,8 +125,31 @@ func (s *Scanner) Scan(ctx context.Context, lib db.Library) (Stats, error) {
 		}
 	}
 	if cutoff, ok := lib.Options.Trash.Cutoff(time.Now()); ok {
-		if r.stats.Removed, err = s.DB.EmptyTrash(ctx, lib.ID, cutoff); err != nil {
-			return r.stats, err
+		skipTrash := r.hadUnavailable
+		for _, pErr := range paths {
+			if pErr != nil {
+				skipTrash = true
+				break
+			}
+		}
+		if !skipTrash {
+			bad, err := s.DB.UnavailablePathIDs(ctx, lib.ID)
+			if err != nil {
+				return r.stats, err
+			}
+			for _, id := range bad {
+				if pErr, scanned := paths[id]; !scanned || pErr != nil {
+					skipTrash = true
+					break
+				}
+			}
+		}
+		if !skipTrash {
+			removed, err := s.DB.EmptyTrashItems(ctx, lib.ID, cutoff)
+			if err != nil {
+				return r.stats, err
+			}
+			r.stats.Removed, r.stats.RemovedItems = len(removed), removed
 		}
 	}
 	return r.stats, s.DB.EndScan(ctx, lib.ID, paths)
@@ -164,7 +191,9 @@ type run struct {
 	artists map[db.ItemKey][]db.ImportImage     // local artwork by artist folder
 	albums  map[string]albumLocal               // an album folder's album.nfo and cover pictures, by folder
 	// bookPictures are audiobook folders above disc folders whose pictures changed this scan.
-	bookPictures map[string]bool
+	bookPictures   map[string]bool
+	albumSidecars  map[string]bool // music album folders above disc folders whose album.nfo or cover changed
+	hadUnavailable bool            // true when any path or subfolder errored or appeared emptied during this scan
 }
 
 // source is the tree of one of the library's folders, opened once for the scan.
@@ -215,7 +244,7 @@ func (r *run) walkPath() (unavailable, err error) {
 	if err != nil {
 		return err, r.ctx.Err()
 	}
-	if len(entries) == 0 {
+	if !r.hasKeptEntries("", entries) {
 		had, err := r.s.DB.FilesUnder(r.ctx, r.path.ID)
 		if err != nil {
 			return nil, err
@@ -224,12 +253,16 @@ func (r *run) walkPath() (unavailable, err error) {
 			return errEmptied, nil
 		}
 	}
+	var rootModNS int64
+	if m, ok := r.src.(interface{ ModTime(string) int64 }); ok {
+		rootModNS = m.ModTime("")
+	}
 	if local, ok := r.src.(interface{ FolderID(string) string }); ok {
 		if id := local.FolderID(""); id != "" {
 			r.walked[id] = true
 		}
 	}
-	if err := r.walkFolder("", entries, 0); err != nil {
+	if err := r.walkFolder("", entries, 0, rootModNS); err != nil {
 		return nil, err
 	}
 	return nil, r.flush()
@@ -273,6 +306,7 @@ func (f *found) touched() bool { return f.state == added || f.state == moved }
 // folder is one folder being scanned.
 type folder struct {
 	rel     string
+	modNS   int64
 	files   []*found // every file the scan keeps, by name
 	media   []*found
 	differs bool
@@ -283,9 +317,17 @@ type folder struct {
 	changed []string
 }
 
-func (r *run) walkFolder(rel string, entries []Entry, depth int) error {
+type childDir struct {
+	name  string
+	modNS int64
+}
+
+func (r *run) walkFolder(rel string, entries []Entry, depth int, modNS int64) error {
 	if err := r.ctx.Err(); err != nil {
 		return err
+	}
+	if rel != "" {
+		defer r.evictSubtree(rel)
 	}
 	pushed := 0
 	for _, e := range entries {
@@ -307,8 +349,8 @@ func (r *run) walkFolder(rel string, entries []Entry, depth int) error {
 	if err != nil {
 		return err
 	}
-	f := &folder{rel: rel, differs: !stored.Known, fresh: !stored.Known}
-	var folders []string
+	f := &folder{rel: rel, modNS: modNS, differs: !stored.Known, fresh: !stored.Known}
+	var folders []childDir
 	inDisc := discFolder(path.Base(rel))
 	listed := map[string]bool{}
 	for _, e := range entries {
@@ -334,7 +376,7 @@ func (r *run) walkFolder(rel string, entries []Entry, depth int) error {
 					}
 					r.walked[e.FolderID] = true
 				}
-				folders = append(folders, e.Name)
+				folders = append(folders, childDir{name: e.Name, modNS: e.ModifiedNS})
 			}
 			continue
 		default:
@@ -348,7 +390,14 @@ func (r *run) walkFolder(rel string, entries []Entry, depth int) error {
 					file.role = db.FileMedia
 				}
 			}
-			if file.role == 0 || naming.IgnorePathWithSize(child, false, e.Size) || r.ignored(child, false) {
+			if file.role == 0 {
+				if unsupportedReadingFormat(r.lib.Kind, e.Name) && !naming.IgnorePathWithSize(child, false, e.Size) && !r.ignored(child, false) {
+					file.role, file.problem = db.FileOther, db.ProblemUnsupported
+					r.s.log().Warn("unsupported reading format skipped", "library", r.lib.Name, "file", child)
+				} else {
+					continue
+				}
+			} else if naming.IgnorePathWithSize(child, false, e.Size) || r.ignored(child, false) {
 				continue
 			}
 		}
@@ -376,8 +425,18 @@ func (r *run) walkFolder(rel string, entries []Entry, depth int) error {
 			f.media = append(f.media, file)
 		}
 	}
-	// An audiobook's disc folder is read again when the pictures in the folder above it changed.
-	f.differs = f.differs || r.bookPictures[path.Dir(rel)]
+	// Guard a previously mountpoint-scale subdirectory (holding subdirectories or >=10 active
+	// files) that suddenly returns zero kept entries (e.g. an unmounted child NAS mountpoint
+	// that may still contain dotfiles or lost+found), without blocking ordinary single-movie
+	// or small-folder deletions.
+	if rel != "" && stored.Known && len(f.files) == 0 && len(folders) == 0 && storedLooksLikeMountpoint(stored) {
+		r.hadUnavailable = true
+		r.s.log().Warn("folder is empty where it had a subtree before; nothing was marked missing",
+			"library", r.lib.Name, "folder", r.src.LocalPath(rel))
+		return nil
+	}
+	// A disc folder is read again when the pictures or album.nfo in the folder above it changed.
+	f.differs = f.differs || r.bookPictures[path.Dir(rel)] || r.albumSidecars[path.Dir(rel)]
 	r.stats.Folders++
 	r.stats.Files += len(f.files)
 	var gone []db.FileRef
@@ -397,22 +456,78 @@ func (r *run) walkFolder(rel string, entries []Entry, depth int) error {
 		r.s.Progress(r.stats)
 	}
 
-	sort.Strings(folders)
+	sort.Slice(folders, func(a, b int) bool { return folders[a].name < folders[b].name })
 	here := map[string]bool{}
-	for _, name := range folders {
-		child := path.Join(rel, name)
-		here[child] = true
-		entries, err := r.src.List(r.ctx, child)
-		if err != nil {
-			if r.ctx.Err() != nil {
-				return r.ctx.Err()
-			}
-			// One folder that cannot be read is passed over: nothing in it is marked missing.
-			r.s.log().Warn("folder not read", "library", r.lib.Name, "folder", r.src.LocalPath(child), "error", err)
-			continue
-		}
-		if err := r.walkFolder(child, entries, depth+1); err != nil {
+	for _, cd := range folders {
+		here[path.Join(rel, cd.name)] = true
+	}
+	const listChunk = 16
+	workers := min(8, max(2, runtime.NumCPU()))
+	for start := 0; start < len(folders); start += listChunk {
+		if err := r.ctx.Err(); err != nil {
 			return err
+		}
+		chunk := folders[start:min(start+listChunk, len(folders))]
+		type listedDir struct {
+			child   string
+			modNS   int64
+			entries []Entry
+			err     error
+			skipped bool
+		}
+		results := make([]listedDir, len(chunk))
+		var toList []int
+		for i, cd := range chunk {
+			child := path.Join(rel, cd.name)
+			results[i] = listedDir{child: child, modNS: cd.modNS}
+			// On scheduled rescans, skip listing leaf folders whose mtime matches the stored
+			// directory mtime and that have no missing, zero-byte, or damaged files or parent sidecar changes.
+			if r.s.Scheduled && !r.s.AllFiles && cd.modNS != 0 && len(r.rules) == 0 && !r.bookPictures[rel] && !r.albumSidecars[rel] {
+				if cs, err := r.s.DB.Folder(r.ctx, r.path.ID, child); err == nil && cs.Known && cs.ModifiedNS == cd.modNS &&
+					len(cs.Folders) == 0 && !storedNeedsRescan(cs) {
+					results[i].skipped = true
+					r.stats.Folders++
+					r.stats.Files += len(cs.Files)
+					if r.s.Progress != nil && r.stats.Folders%500 == 0 {
+						r.s.Progress(r.stats)
+					}
+					continue
+				}
+			}
+			toList = append(toList, i)
+		}
+		if len(toList) == 1 {
+			i := toList[0]
+			results[i].entries, results[i].err = r.src.List(r.ctx, results[i].child)
+		} else if len(toList) > 1 {
+			sem := make(chan struct{}, min(workers, len(toList)))
+			var wg sync.WaitGroup
+			for _, idx := range toList {
+				sem <- struct{}{}
+				wg.Add(1)
+				go func(idx int) {
+					defer func() { <-sem; wg.Done() }()
+					results[idx].entries, results[idx].err = r.src.List(r.ctx, results[idx].child)
+				}(idx)
+			}
+			wg.Wait()
+		}
+		for _, res := range results {
+			if res.skipped {
+				continue
+			}
+			if res.err != nil {
+				if r.ctx.Err() != nil {
+					return r.ctx.Err()
+				}
+				// One folder that cannot be read is passed over: nothing in it is marked missing.
+				r.hadUnavailable = true
+				r.s.log().Warn("folder not read", "library", r.lib.Name, "folder", r.src.LocalPath(res.child), "error", res.err)
+				continue
+			}
+			if err := r.walkFolder(res.child, res.entries, depth+1, res.modNS); err != nil {
+				return err
+			}
 		}
 	}
 	// A folder the last scan stored and this complete listing does not have is gone, with
@@ -428,6 +543,79 @@ func (r *run) walkFolder(rel string, entries []Entry, depth int) error {
 		}
 	}
 	return nil
+}
+
+func (r *run) hasKeptEntries(rel string, entries []Entry) bool {
+	for _, e := range entries {
+		if !utf8.ValidString(e.Name) {
+			return true
+		}
+		if naming.IgnoreNameBeforeStat(e.Name) {
+			continue
+		}
+		child := path.Join(rel, e.Name)
+		if e.Dir {
+			if !naming.IgnorePathWithSize(child, true, 0) {
+				return true
+			}
+			continue
+		}
+		fileRole := role(r.lib.Kind, e.Name)
+		if strings.EqualFold(path.Ext(e.Name), ".strm") && r.lib.Options.STRM && r.lib.Kind != db.LibraryBooks && r.lib.Kind != db.LibraryComics {
+			fileRole = db.FileMedia
+		}
+		if (fileRole != 0 || unsupportedReadingFormat(r.lib.Kind, e.Name)) && !naming.IgnorePathWithSize(child, false, e.Size) {
+			return true
+		}
+	}
+	return false
+}
+
+// childMountFileThreshold is the minimum number of active files in a flat subdirectory before
+// sudden emptying to zero kept entries is treated as an unmounted child mountpoint.
+const childMountFileThreshold = 10
+
+func storedLooksLikeMountpoint(stored db.StoredFolder) bool {
+	if len(stored.Folders) > 0 {
+		return true
+	}
+	active := 0
+	for _, f := range stored.Files {
+		if !f.Missing {
+			active++
+			if active >= childMountFileThreshold {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// storedNeedsRescan reports whether a folder contains missing, zero-byte, or damaged files
+// that could recover in place without updating the parent directory's mtime.
+func storedNeedsRescan(stored db.StoredFolder) bool {
+	for _, f := range stored.Files {
+		if f.Missing || f.Size == 0 || f.Problem != db.ProblemNone {
+			return true
+		}
+	}
+	return false
+}
+
+// evictSubtree drops per-folder NFO and artwork caches once the walk leaves a subtree so
+// memory stays O(depth) on large libraries.
+func (r *run) evictSubtree(rel string) {
+	delete(r.shows, rel)
+	delete(r.albums, rel)
+	delete(r.artists, db.FolderKey(r.path.ID, rel))
+	delete(r.bookPictures, rel)
+	delete(r.albumSidecars, rel)
+	prefix := rel + "/"
+	for k := range r.nfos {
+		if k == rel || strings.HasPrefix(k, prefix) {
+			delete(r.nfos, k)
+		}
+	}
 }
 
 func (r *run) ignored(rel string, dir bool) bool {
@@ -485,7 +673,7 @@ func (r *run) store(f *folder, gone []db.FileRef) error {
 	if batch.PathID != r.path.ID {
 		*batch = db.ImportBatch{LibraryID: r.lib.ID, PathID: r.path.ID, Scan: r.scan}
 	}
-	batch.Dirs = append(batch.Dirs, db.ImportDir{RelPath: f.rel})
+	batch.Dirs = append(batch.Dirs, db.ImportDir{RelPath: f.rel, ModifiedNS: f.modNS})
 	batch.Gone = append(batch.Gone, gone...)
 	r.stats.FilesGone += len(gone)
 	for _, u := range units {
@@ -521,7 +709,7 @@ func (r *run) store(f *folder, gone []db.FileRef) error {
 				return err
 			}
 			// The rest of this folder goes into the next transaction, which names the folder again.
-			batch.Dirs = append(batch.Dirs, db.ImportDir{RelPath: f.rel})
+			batch.Dirs = append(batch.Dirs, db.ImportDir{RelPath: f.rel, ModifiedNS: f.modNS})
 		}
 	}
 	return nil
@@ -545,6 +733,7 @@ func (r *run) flush() error {
 	r.stats.FilesNew += stats.FilesNew
 	r.stats.FilesChanged += stats.FilesChanged
 	r.stats.ItemsNew += stats.ItemsNew
+	r.stats.AddedIDs = append(r.stats.AddedIDs, stats.AddedIDs...)
 	r.stats.RowsWritten += stats.RowsWritten
 	if n := len(batch.Files); n > 0 {
 		r.stats.Current = path.Join(batch.Files[n-1].Dir, batch.Files[n-1].Name)

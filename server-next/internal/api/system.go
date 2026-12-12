@@ -1,12 +1,24 @@
 package api
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
+	"strings"
 	"time"
 
+	apispec "github.com/PorticoMediaServer/portico/server-next/api"
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 	"github.com/PorticoMediaServer/portico/server-next/internal/settings"
 )
+
+// SystemLimits tells clients the server's paging and rate ceilings.
+type SystemLimits struct {
+	// MaxPageSize is the largest page size the server serves on paginated list routes.
+	MaxPageSize int `json:"maxPageSize"`
+	// KeyRequestsPerMinute is the per-key request rate ceiling for API keys and personal tokens.
+	KeyRequestsPerMinute int `json:"keyRequestsPerMinute"`
+}
 
 // System is what an app reads before sign-in to learn what this server is and can do.
 type System struct {
@@ -22,6 +34,8 @@ type System struct {
 	APIMajor int `json:"apiMajor"`
 	// Capabilities names optional features this server has. An app checks here before using one.
 	Capabilities []string `json:"capabilities"`
+	// Limits reports the server's paging and rate ceilings.
+	Limits SystemLimits `json:"limits"`
 	// SetupRequired is true until the owner account exists.
 	SetupRequired bool `json:"setupRequired"`
 	// SignInMethods lists the ways to sign in, in the order to offer them.
@@ -66,6 +80,20 @@ func (s *Server) systemRoutes() {
 		}
 		return Health{Status: "ok"}, nil
 	})
+	openAPITag := openAPIETag(apispec.OpenAPI)
+	openAPIRoute := &Route{Pattern: "GET /v1/openapi.json", Access: Public, Scope: ScopeOpen, ResponseContentType: "application/json"}
+	s.routes = append(s.routes, openAPIRoute)
+	s.mux.HandleFunc(openAPIRoute.Pattern, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", openAPITag)
+		w.Header().Set("Cache-Control", "public, max-age=300")
+		if etagMatches(r.Header.Get("If-None-Match"), openAPITag) {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(apispec.OpenAPI)
+	})
 	Handle(s, "GET /v1/system", Public, func(r *http.Request, _ None) (System, error) {
 		hasUsers, err := s.db.HasUsers(r.Context())
 		if err != nil {
@@ -75,11 +103,16 @@ func (s *Server) systemRoutes() {
 		if err != nil {
 			return System{}, err
 		}
-		methods := []string{"password"}
+		methods := []string{"password", "code"}
 		if kind == "portico" {
-			methods = []string{"portico"}
+			methods = []string{"portico", "code"}
 		}
-		out := System{ID: s.id, Name: s.serverName(), APIMajor: APIMajor, Capabilities: []string{"queue-transitions", "scrub-previews"},
+		caps := []string{"queue-transitions", "scrub-previews", "live-tv", "reading", "downloads"}
+		if s.integrations.get().Assistants {
+			caps = append(caps, "mcp")
+		}
+		out := System{ID: s.id, Name: s.serverName(), APIMajor: APIMajor, Capabilities: caps,
+			Limits:        SystemLimits{MaxPageSize: db.MaxPageSize, KeyRequestsPerMinute: keyRate},
 			SetupRequired: !hasUsers, SignInMethods: methods, SignIn: kind, AtHome: s.fromHome(r)}
 		out.PorticoOrigin = s.publicPorticoOrigin()
 		if move, moving, err := s.db.CurrentMove(r.Context()); err != nil {
@@ -113,3 +146,21 @@ func (s *Server) systemRoutes() {
 
 // serverName is the name the owner gave this server in Settings › General.
 func (s *Server) serverName() string { return settings.General.Get(s.settings).Name }
+
+func openAPIETag(spec []byte) string {
+	sum := sha256.Sum256(spec)
+	return `"` + hex.EncodeToString(sum[:8]) + `"`
+}
+
+func etagMatches(header, tag string) bool {
+	if header == "" {
+		return false
+	}
+	for _, part := range strings.Split(header, ",") {
+		part = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(part), "W/"))
+		if part == "*" || part == tag {
+			return true
+		}
+	}
+	return false
+}

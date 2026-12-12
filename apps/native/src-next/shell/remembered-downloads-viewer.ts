@@ -1,4 +1,5 @@
 import {selectedViewerRecord} from '../../../../packages/client-core/src/viewer-selection';
+import {rememberedFor} from '../../../../packages/client-core/src/remember-marker';
 import type {LocalPlaybackScope} from '../../../../packages/player-core/src/local-playback-identity';
 import {nativeAppSessions, subscribeNativeAppSessions} from '../platform/app-session-storage';
 import {nativeAccounts} from '../platform/accounts';
@@ -38,6 +39,10 @@ export async function captureRememberedDownloadsViewer(installation: Installatio
     if (JSON.stringify(projected) !== JSON.stringify(original)) throw cancelled();
     const viewer = original.session.viewer;
     nativeShellDirectViewer(viewer); if (viewer.authority !== 'local') throw cancelled();
+    // Enforce offline PIN-lock protection on shared devices: a profile is only accessible
+    // offline when explicitly remembered for this exact sign-in or confirmed PIN-free.
+    const isRemembered = rememberedFor(selected.remembered, {familyId: original.session.sessionFamilyId, profileId: viewer.profileId});
+    if (!isRemembered && selected.profilePinRequired !== false) {dispose(); return undefined;}
     const owner: LocalPlaybackScope = Object.freeze({authority: viewer.authority, serverId: viewer.serverId,
       accountId: viewer.accountId, profileId: viewer.profileId, sessionFamilyId: original.session.sessionFamilyId});
     established = true; check();

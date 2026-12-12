@@ -185,6 +185,7 @@ func TestBrowse(t *testing.T) {
 		{"/v1/items/" + hidden.ID + "/credits?cursor=xyz", token, 400, "cursor_expired"},
 		{"/v1/items?library=" + films.ID + "&sort=order", token, 400, "invalid_request"},
 		{"/v1/items?library=" + films.ID + "&at=-1", token, 400, "invalid_request"},
+		{"/v1/items?library=" + films.ID + "&at=50001", token, 400, "invalid_request"},
 		{"/v1/items?library=" + films.ID + "&year=19x", token, 400, "invalid_request"},
 		{"/v1/items/itm_nothing", token, 404, "not_found"},
 		{"/v1/items/" + hidden.ID + "/credits", limited, 404, "not_found"},
@@ -313,4 +314,97 @@ func TestStateAndEvents(t *testing.T) {
 		feed("")("event: ready")
 	}
 	expect("<closed>")
+}
+
+func TestEventsDisconnectPromptlyForAPIKeyRevocationAndDisable(t *testing.T) {
+	origFallback := eventsFallback
+	eventsFallback = time.Hour
+	t.Cleanup(func() { eventsFallback = origFallback })
+
+	t.Run("api_key_revoked", func(t *testing.T) {
+		s, owner, _ := seededWith(t, 10, 0)
+		var key KeyCreated
+		if w := call(t, s, "POST", "/v1/admin/api-keys", owner, KeyCreate{Name: "Watcher", Scopes: []string{"read"}}, &key); w.Code != 200 {
+			t.Fatalf("creating api key answered %d: %s", w.Code, w.Body)
+		}
+		sse := openSSE(t, s, "/v1/events", key.Secret)
+		sse.waitLine(t, "event: ready", 2*time.Second)
+
+		if code := status(t, s, "DELETE", "/v1/admin/api-keys/"+key.Key.ID, owner, nil); code != 204 {
+			t.Fatalf("revoking api key answered %d", code)
+		}
+		sse.waitClosed(t, 2*time.Second)
+	})
+
+	t.Run("member_disabled_with_personal_token", func(t *testing.T) {
+		s, owner, _ := seededWith(t, 10, 0)
+		sam := addMember(t, s, owner, "sam", "member")
+		samSession := signInAs(t, s, "sam", testPassword, 40)
+		var tok KeyCreated
+		if w := call(t, s, "POST", "/v1/me/tokens", samSession.AccessToken, KeyCreate{Name: "Feed", Scopes: []string{"read"}}, &tok); w.Code != 200 {
+			t.Fatalf("creating personal token answered %d: %s", w.Code, w.Body)
+		}
+		sse := openSSE(t, s, "/v1/events", tok.Secret)
+		sse.waitLine(t, "event: ready", 2*time.Second)
+
+		disabled := true
+		if code := status(t, s, "PATCH", "/v1/admin/members/"+sam.ID, owner, MemberEdit{Disabled: &disabled}); code != 200 {
+			t.Fatalf("disabling member answered %d", code)
+		}
+		sse.waitClosed(t, 2*time.Second)
+	})
+
+	t.Run("member_tokens_disallowed_and_profile_deleted", func(t *testing.T) {
+		s, owner, _ := seededWith(t, 10, 0)
+		sam := addMember(t, s, owner, "sam", "member")
+		samSession := signInAs(t, s, "sam", testPassword, 41)
+		var second Profile
+		if w := call(t, s, "POST", "/v1/profiles", samSession.AccessToken, ProfileCreate{Name: "Guest"}, &second); w.Code != 200 {
+			t.Fatalf("creating profile answered %d: %s", w.Code, w.Body)
+		}
+		var tok KeyCreated
+		if w := call(t, s, "POST", "/v1/me/tokens", samSession.AccessToken, KeyCreate{Name: "Guest Feed", Scopes: []string{"read"}, ProfileID: second.ID}, &tok); w.Code != 200 {
+			t.Fatalf("creating profile token answered %d: %s", w.Code, w.Body)
+		}
+		sse := openSSE(t, s, "/v1/events", tok.Secret)
+		sse.waitLine(t, "event: ready", 2*time.Second)
+
+		if code := status(t, s, "DELETE", "/v1/profiles/"+second.ID, samSession.AccessToken, nil); code != 204 {
+			t.Fatalf("deleting profile answered %d", code)
+		}
+		sse.waitClosed(t, 2*time.Second)
+
+		var mainTok KeyCreated
+		if w := call(t, s, "POST", "/v1/me/tokens", samSession.AccessToken, KeyCreate{Name: "Main Feed", Scopes: []string{"read"}}, &mainTok); w.Code != 200 {
+			t.Fatalf("creating main token answered %d: %s", w.Code, w.Body)
+		}
+		sse2 := openSSE(t, s, "/v1/events", mainTok.Secret)
+		sse2.waitLine(t, "event: ready", 2*time.Second)
+
+		limits := noLimits()
+		limits.AllowTokens = false
+		hold(t, s, owner, sam.ID, limits)
+		sse2.waitClosed(t, 2*time.Second)
+	})
+}
+
+func TestItemsAtOffsetBound(t *testing.T) {
+	s, token, _ := seededWith(t, 10, 0)
+	libs := get[Libraries](t, s, token, "/v1/libraries")
+	libID := libs.Items[0].ID
+
+	// Exactly at the ceiling is accepted (empty page when fewer items exist).
+	page := get[ItemPage](t, s, token, "/v1/items?library="+libID+"&at=50000&limit=5")
+	if len(page.Items) != 0 {
+		t.Fatalf("at=50000 returned %d items, want 0", len(page.Items))
+	}
+	// Above the ceiling is refused on both GET /v1/items and POST /v1/items/query.
+	var got errorBody
+	if w := call(t, s, "GET", "/v1/items?library="+libID+"&at=50001", token, nil, &got); w.Code != 400 || got.Error.Code != "invalid_request" {
+		t.Fatalf("GET at=50001 answered %d %s, want 400 invalid_request", w.Code, got.Error.Code)
+	}
+	tooHigh := 50001
+	if w := call(t, s, "POST", "/v1/items/query", token, ItemQueryRequest{Library: libID, At: &tooHigh}, &got); w.Code != 400 || got.Error.Code != "invalid_request" {
+		t.Fatalf("POST /v1/items/query at=50001 answered %d %s, want 400 invalid_request", w.Code, got.Error.Code)
+	}
 }

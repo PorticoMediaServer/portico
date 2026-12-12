@@ -132,7 +132,7 @@ func (s *Server) reportRoutes() {
 		return None{}, err
 	})
 	// The app's log, as the text it was sent as.
-	route := &Route{Pattern: "GET /v1/admin/reports/{id}/log", Access: Owner, Scope: ScopeAdmin}
+	route := &Route{Pattern: "GET /v1/admin/reports/{id}/log", Access: Owner, Scope: ScopeAdmin, ResponseContentType: "text/plain"}
 	s.routes = append(s.routes, route)
 	s.mux.HandleFunc(route.Pattern, func(w http.ResponseWriter, r *http.Request) {
 		r, err := s.admit(r, route)

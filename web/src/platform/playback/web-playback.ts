@@ -69,6 +69,7 @@ export type PlaybackMediaPort = MediaPlayer & {
   readonly nativeSurfaceActive?: boolean;
   readonly loaded: number;
   readonly settling: boolean;
+  hasBufferedMedia?(): boolean;
   onNotice(listener: (notice: WebPlayerNotice) => void): () => void;
   unload(): void;
   suspend(): void;
@@ -97,7 +98,7 @@ export type WebPlaybackHost = Readonly<{
   /** Makes a capability path absolute on the selected server's current route. */
   mediaUrl(path: string): string;
   subscribeRoute?(listener: () => void): () => void;
-  getRouteSnapshot?(): Readonly<{phase: string}> | null;
+  getRouteSnapshot?(): Readonly<{phase: string; origin?: string | null}> | null;
   /** Ask the app to find the server again (it may have moved to another of its addresses). */
   recoverRoute?(): Promise<unknown> | void;
   loadHls?: () => Promise<HlsModule>;
@@ -269,6 +270,7 @@ export class PlayerSlot implements MediaPlayer {
     this.want = undefined;
     this.real?.unload();
   }
+  hasBufferedMedia(): boolean { return !this.held && (this.real?.hasBufferedMedia?.() ?? false); }
   suspend(): void { this.real?.suspend(); }
   resume(): void { this.real?.resume(); }
 }
@@ -306,6 +308,8 @@ export class WebPlayback implements PlaybackAdapter {
   private renderCreating = false;
   private disposed = false;
   private blocked = false;
+  private routeVerifying = false;
+  private routeOrigin?: string;
   private loadedKey = '';
   private carriedSeek?: number;
   private seekRevision?: number;
@@ -448,6 +452,8 @@ export class WebPlayback implements PlaybackAdapter {
   private load(next: PlaybackSnapshot, session: PlaybackSession, handoff = false): boolean {
     const startPositionMs = Math.max(0, Math.round((next.pendingSeek?.positionSeconds ?? session.resumeSeconds) * 1000));
     const autoplay = next.intent === 'playing';
+    const route = this.host.getRouteSnapshot?.();
+    if (route?.phase === 'ready' && route.origin) this.routeOrigin = route.origin;
     this.slot.hold(false);
     if (next.channel) {
       // A channel's session, lease and reports belong to the channel control.
@@ -493,6 +499,7 @@ export class WebPlayback implements PlaybackAdapter {
     this.slot.hold(false);
     this.slot.unload();
     this.loadedKey = '';
+    this.routeVerifying = false;
     this.carriedSeek = this.seekRevision = this.corrected = undefined;
     this.appliedIntent = undefined;
     this.direct = false;
@@ -517,7 +524,13 @@ export class WebPlayback implements PlaybackAdapter {
     if (processing && snapshot.session) service.audioProcessingApplied({intentId: intent, sessionId: snapshot.session.id, generation: snapshot.session.generation}, {eqApplied: processing.eqApplied, levelingApplied: processing.levelingApplied, ...(processing.levelingApplied&&processing.levelingGainDb!==undefined?{levelingGainDb: processing.levelingGainDb}:{})});
     if (this.direct && !snapshot.channel && e.type !== 'error' && o.state !== 'idle' && o.state !== 'loading' && !this.slot.settling) this.controller.observe({state: o.state, positionMs: o.positionMs, rate: o.rate, volume: o.volume, muted: o.muted}, e.type);
     switch (e.type) {
-      case 'error': this.engineError(service, intent, e.code, e.detail ?? ''); return;
+      case 'error':
+        if (this.routeVerifying && !this.blocked && e.code === 'network_error') {
+          this.suspendForRoute();
+          return;
+        }
+        this.engineError(service, intent, e.code, e.detail ?? '');
+        return;
       case 'seeked':
         service.ready(intent);
         this.settle(service, intent, o, true);
@@ -547,7 +560,9 @@ export class WebPlayback implements PlaybackAdapter {
     if (this.slot.settling || (!landed && o.state !== 'playing' && o.state !== 'paused')) return false;
     const seconds = o.positionMs / 1000;
     if (service.seekApplied(intent, pending.revision, seconds, o.state === 'paused' ? 'paused' : 'playing')) return true;
-    if (Math.abs(seconds - pending.positionSeconds) > 0.5 && this.corrected !== pending.revision) {
+    const snap = service.getSnapshot();
+    const tolerance = snap.channel || snap.session?.mode !== 'direct' || snap.session?.converting ? 4.0 : 2.5;
+    if (Math.abs(seconds - pending.positionSeconds) > tolerance && this.corrected !== pending.revision) {
       this.corrected = pending.revision;
       this.slot.seek(pending.positionSeconds * 1000);
     }
@@ -575,6 +590,10 @@ export class WebPlayback implements PlaybackAdapter {
     switch (n.type) {
       case 'alive': service.engineProgress(intent); return;
       case 'starved':
+        if (n.active && this.routeVerifying && !this.blocked) {
+          this.suspendForRoute();
+          return;
+        }
         service.recovering(intent, n.active);
         if (n.active) void Promise.resolve(this.host.recoverRoute?.()).catch(() => {});
         return;
@@ -595,6 +614,10 @@ export class WebPlayback implements PlaybackAdapter {
         return;
       case 'throughput': this.automatic?.sample(n.kbps); this.decide(); return;
       case 'stall':
+        if (this.routeVerifying && !this.blocked) {
+          this.suspendForRoute();
+          return;
+        }
         // A stream the server converts slower than it plays waits for its next piece: that is
         // "Getting ready" until the picture moves again, never a silent stall.
         if (snapshot.session?.converting && !this.preparingStall) {this.preparingStall = true; service.recovering(intent, true);}
@@ -692,29 +715,61 @@ export class WebPlayback implements PlaybackAdapter {
 
   // ── Routes (the app moving between a server's addresses) ────────────────
 
+  private suspendForRoute() {
+    if (this.blocked) return;
+    const service = this.service;
+    this.routeVerifying = false;
+    this.blocked = true;
+    if (this.render) {
+      this.renderRetained = this.render.transportPosition();
+      if (service?.getSnapshot().audioEffects.prepared) {
+        listeningDiagnostic('audio_transition_unavailable', undefined, this.host.recordDiagnostic);
+        (service as unknown as ListeningEffectsPort).audioPreparationFailed();
+      }
+      this.render.dispose();
+      this.render = undefined;
+    }
+    this.slot.suspend();
+  }
+
   private routeChanged() {
     if (this.localMode) return;
     const route = this.host.getRouteSnapshot?.(), service = this.service;
     if (!route || !service) return;
     if (route.phase !== 'ready') {
       if (this.blocked) return;
-      this.blocked = true;
-      if (this.render) {
-        this.renderRetained = this.render.transportPosition();
-        if (service.getSnapshot().audioEffects.prepared) {
-          listeningDiagnostic('audio_transition_unavailable', undefined, this.host.recordDiagnostic);
-          (service as unknown as ListeningEffectsPort).audioPreparationFailed();
-        }
-        this.render.dispose();
-        this.render = undefined;
+      // Audit #3 P2 #9: ride out transient networkChanged / route-verification blips on
+      // buffered media instead of immediately tearing down the <video>/HLS buffer.
+      // Fall back to suspending only if the buffer starves/stalls or fails while verifying.
+      if (!this.render && this.slot.loaded !== 0 && this.slot.hasBufferedMedia()) {
+        this.routeVerifying = true;
+        return;
       }
-      this.slot.suspend();
+      this.suspendForRoute();
       return;
     }
-    if (!this.blocked) return;
-    this.blocked = false;
-    this.slot.resume();
-    this.apply(service.getSnapshot());
+    const nextOrigin = route.origin || undefined;
+    if (this.blocked) {
+      this.blocked = false;
+      this.routeVerifying = false;
+      if (nextOrigin) this.routeOrigin = nextOrigin;
+      this.slot.resume();
+      this.apply(service.getSnapshot());
+      return;
+    }
+    if (this.routeVerifying) {
+      this.routeVerifying = false;
+      const originChanged = !!(nextOrigin && this.routeOrigin && nextOrigin !== this.routeOrigin);
+      if (nextOrigin) this.routeOrigin = nextOrigin;
+      if (originChanged) {
+        // Server moved to a different address while we rode out the blip: re-open cleanly there.
+        this.slot.suspend();
+        this.slot.resume();
+        this.apply(service.getSnapshot());
+      }
+      return;
+    }
+    if (nextOrigin) this.routeOrigin = nextOrigin;
   }
 
   // ── The controller's news ───────────────────────────────────────────────

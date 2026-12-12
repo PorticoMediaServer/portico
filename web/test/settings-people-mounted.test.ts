@@ -28,7 +28,7 @@ async function fixture(t:import('node:test').TestContext){
  const kit={SettingsTable:MountedTable,SettingsGroup:'SettingsGroup',SettingsPanel:'SettingsPanel',SettingsRows:'SettingsRows',SettingsPageFailure:'SettingsPageFailure',MemberResetCodeSheet:'MemberResetCodeSheet'};
  const app=await componentModule(new URL('../src/screens/settings/People.tsx',import.meta.url),{react,'@i18n':{defaultI18n:{t:(key:string)=>key}},
   '../../platform/freshness':{useFreshness:()=>({hub})},'./quiet-refresh':{SettingsOpenContext,mountQuietInput:(...args:any[])=>{const input=args[3],observed={...input,refresh:async()=>{const result=await input.refresh();outcomes.push({id:input.id,kind:result.kind});return result;}};const owned=mountQuietInput(args[0],args[1],args[2],observed,args[4]);interests.push({id:input.id,...owned});return owned;}},
-  './people-refresh':{peopleQuietInputs},'../../kit/settings':kit,'../../kit/controls':{Button:'Button',RichSelect:'RichSelect'},'../../kit/overlays/Dialog':{Dialog:'Dialog'},
+  './people-refresh':{peopleQuietInputs},'../../kit/settings':kit,'../../kit/controls':{Button:'Button',RichSelect:'RichSelect'},'../../kit/overlays/Dialog':{Dialog:'Dialog'},'../../kit/overlays/shared':{usePhone:()=>false,useRetained:<T,>(value:T)=>{const ref=h.react.useRef<T|undefined>(undefined);if(value!==null&&value!==undefined)ref.current=value;return ref.current;}},
   '../../kit/shell/SettingsSurfaces':{SettingsRow:'Row'},'../../kit/accounts':{InvitationShortCodeDialog:'InvitationShortCodeDialog'},
   './people-table-row':{peopleTableRow:(value:any)=>({id:value.accountId,label:value.username,cells:{name:value.username}})},
   './member-reset-code-view':{useMemberResetCodeView:()=>undefined}});

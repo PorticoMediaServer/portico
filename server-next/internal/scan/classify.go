@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
+	"golang.org/x/text/unicode/norm"
 )
 
 func set(names ...string) map[string]bool {
@@ -21,9 +22,11 @@ var (
 		".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".ts", ".m2ts", ".mts", ".vob", ".mpg", ".mpeg", ".iso")
 	audioExt = set(".mp3", ".m4a", ".m4b", ".flac", ".ogg", ".opus", ".wav", ".aac", ".aiff", ".aif", ".oga", ".mka", ".wma", ".ape",
 		".wv", ".tta", ".caf", ".w64", ".dsf", ".dff", ".mpc")
-	bookExt     = set(".epub", ".pdf", ".mobi", ".azw3")
-	comicExt    = set(".cbz", ".cbr", ".cb7", ".pdf")
-	subtitleExt = set(".srt", ".vtt", ".ass", ".ssa", ".sub", ".sup", ".idx", ".smi", ".sami", ".ttml", ".dfxp")
+	bookExt             = set(".epub", ".pdf", ".mobi", ".azw3", ".fb2")
+	comicExt            = set(".cbz", ".cbr", ".cb7", ".cbt", ".pdf")
+	unsupportedBookExt  = set(".djvu", ".kfx")
+	unsupportedComicExt = set(".djvu")
+	subtitleExt         = set(".srt", ".vtt", ".ass", ".ssa", ".sub", ".sup", ".idx", ".smi", ".sami", ".ttml", ".dfxp")
 	imageExt    = set(".jpg", ".jpeg", ".png", ".webp", ".tbn")
 )
 
@@ -84,9 +87,22 @@ func role(libraryKind, name string) db.FileRole {
 	return 0
 }
 
-// stem is a file's name without its extension, in lower case, for pairing sidecars with media.
+// unsupportedReadingFormat reports whether a file uses a known ebook or comic container that
+// Portico does not support yet, so scans record it as ProblemUnsupported rather than dropping it.
+func unsupportedReadingFormat(libraryKind, name string) bool {
+	ext := strings.ToLower(path.Ext(name))
+	switch libraryKind {
+	case db.LibraryBooks:
+		return unsupportedBookExt[ext]
+	case db.LibraryComics:
+		return unsupportedComicExt[ext]
+	}
+	return false
+}
+
+// stem is a file's name without its extension, NFC-normalized and in lower case, for pairing sidecars with media.
 func stem(name string) string {
-	return strings.ToLower(strings.TrimSuffix(name, path.Ext(name)))
+	return strings.ToLower(norm.NFC.String(strings.TrimSuffix(name, path.Ext(name))))
 }
 
 // discFolder reports whether a folder name is the inside of a film disc.
@@ -123,7 +139,16 @@ func discTitle(folder, name string) bool {
 	return strings.EqualFold(name, "VIDEO_TS.IFO")
 }
 
-var subtitleFlags = map[string]string{"forced": "forced", "sdh": "sdh", "cc": "sdh", "hi": "sdh", "default": "default"}
+var subtitleFlags = map[string]string{"forced": "forced", "foreign": "forced", "sdh": "sdh", "cc": "sdh", "hi": "sdh", "default": "default"}
+
+var subtitleLangNames = map[string]string{
+	"english": "en", "french": "fr", "german": "de", "spanish": "es", "italian": "it",
+	"portuguese": "pt", "brazilian": "pt-br", "russian": "ru", "ukrainian": "uk", "polish": "pl",
+	"czech": "cs", "slovak": "sk", "hungarian": "hu", "romanian": "ro", "dutch": "nl",
+	"swedish": "sv", "norwegian": "no", "danish": "da", "finnish": "fi", "greek": "el",
+	"turkish": "tr", "arabic": "ar", "hebrew": "he", "japanese": "ja", "korean": "ko",
+	"chinese": "zh", "thai": "th", "vietnamese": "vi", "indonesian": "id", "hindi": "hi",
+}
 
 // subtitleStream reads the language and kind a subtitle's name gives after the video's name:
 // "Film (1999).en.forced.srt".
@@ -138,9 +163,11 @@ func subtitleStream(videoStem, name string) db.Stream {
 			s.HearingImpaired = true
 		case flag == "default":
 			s.Default = true
+		case s.Language == "" && subtitleLangNames[token] != "":
+			s.Language = subtitleLangNames[token]
 		case s.Language == "" && len(token) >= 2 && len(token) <= 3 && strings.Trim(token, "abcdefghijklmnopqrstuvwxyz") == "":
 			s.Language = token
-		case s.Language != "" && len(token) == 2 && strings.Trim(token, "abcdefghijklmnopqrstuvwxyz") == "":
+		case s.Language != "" && !strings.Contains(s.Language, "-") && len(token) == 2 && strings.Trim(token, "abcdefghijklmnopqrstuvwxyz") == "":
 			s.Language += "-" + token // a region: pt-br
 		}
 	}

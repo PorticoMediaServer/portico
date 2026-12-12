@@ -50,12 +50,29 @@ func TestChannelLogoAllowsTheLocalTunersOwnHost(t *testing.T) {
 	}
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(picture.Bytes()) }))
 	defer origin.Close()
-	client := logoClient("hdhomerun", LiveSourceConfig{TunerURL: origin.URL})
-	defer client.CloseIdleConnections()
 	service := &Service{pictures: artwork.New(t.TempDir())}
+	service.AllowLoopbackForTest()
+	client := service.logoClient("hdhomerun", LiveSourceConfig{TunerURL: origin.URL})
+	defer client.CloseIdleConnections()
 	hash, err := service.channelLogo(context.Background(), client, origin.URL+"/logo.png")
 	if err != nil || hash == "" {
 		t.Fatalf("the tuner's own logo was refused: %s %v", hash, err)
+	}
+}
+
+// Even when the logo URL matches the source's own host, dialguard still blocks loopback,
+// link-local, 0.0.0.0/8, and Portico's own listen port (F-04a).
+func TestChannelLogoOwnHostEnforcesDialGuard(t *testing.T) {
+	var hits atomic.Int32
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+	}))
+	defer origin.Close()
+	service := &Service{pictures: artwork.New(t.TempDir())}
+	client := service.logoClient("hdhomerun", LiveSourceConfig{TunerURL: origin.URL})
+	defer client.CloseIdleConnections()
+	if _, err := service.channelLogo(context.Background(), client, origin.URL+"/logo.png"); err == nil || hits.Load() != 0 {
+		t.Fatalf("own-host loopback was not blocked by dialguard: err=%v hits=%d", err, hits.Load())
 	}
 }
 
@@ -75,9 +92,10 @@ func TestAnSVGChannelLogoIsStoredAsAPicture(t *testing.T) {
 		io.WriteString(w, drawings[r.URL.Path])
 	}))
 	defer origin.Close()
-	client := logoClient("hdhomerun", LiveSourceConfig{TunerURL: origin.URL})
-	defer client.CloseIdleConnections()
 	service := &Service{pictures: artwork.New(t.TempDir())}
+	service.AllowLoopbackForTest()
+	client := service.logoClient("hdhomerun", LiveSourceConfig{TunerURL: origin.URL})
+	defer client.CloseIdleConnections()
 	hash, err := service.channelLogo(context.Background(), client, origin.URL+"/logo.svg")
 	if err != nil {
 		t.Fatalf("the SVG logo was refused: %v", err)

@@ -4,15 +4,11 @@ import {captureReadingAnnotationMutation, parseReadingAnnotations, parseReadingA
 import {ReadingError, parseReadingManifest, validateReadingLocation} from './reading.ts';
 import {parsePreferenceSnapshot, type PreferenceSnapshot} from './preferences.ts';
 import {decodeGetReadingSessionsSessionIdProgressResponse, decodePutReadingSessionsSessionIdProgressResponse} from '../../contracts/src/index.ts';
-import {validReadingIndexedSearchQuery} from './reading-indexed-search.ts';
 
 /** Local trusted-app bridge only. No HTTP path, origin, credential or fetch port. */
 export type ReadingHostSession = Pick<ReadingSession, 'manifest' | 'signal' | 'headPDF' | 'readRange' | 'readAsset' | 'page' | 'progress' | 'saveProgress'> & Partial<Pick<ReadingSession, 'openSequential' | 'annotations' | 'mutateAnnotation'>>;
 export type ReadingHostTransport = Readonly<{send: (message: string) => void; subscribe: (listener: (message: string) => void) => () => void}>;
 export type ReadingHostContentsTarget = Readonly<{sourceId: string; sourceRevision: string; index: number}>;
-/** Trusted native navigation only. True means that this original navigation was
- * accepted; it conveys no search result, source permission or reader location. */
-export type ReadingHostSearchAll = (query: string, signal: AbortSignal, isCurrent: () => boolean) => boolean | Promise<boolean>;
 /** Window-local vertical hinge band from the real platform posture, when reported. */
 export type ReadingHostCrease = Readonly<{left: number; right: number}>;
 type RecordValue = Record<string, unknown>;
@@ -21,22 +17,77 @@ const integer = (v: unknown, min: number, max: number): v is number => typeof v 
 function fail(code = 'invalid_bridge'): never {throw new ReadingError(code);}
 const CHUNK = 48 * 1024, CONTROL = 2 * 1024 * 1024;
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const encodeTable = new Uint8Array(64);
+const decodeTable = new Int8Array(128).fill(-1);
+for (let i = 0; i < 64; i++) {
+  const code = alphabet.charCodeAt(i);
+  encodeTable[i] = code;
+  decodeTable[code] = i;
+}
 function encode(bytes: Uint8Array): string {
-  let out = '';
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i]!, b = bytes[i + 1] ?? 0, c = bytes[i + 2] ?? 0;
-    out += alphabet[a >> 2]! + alphabet[((a & 3) << 4) | (b >> 4)]! + (i + 1 < bytes.length ? alphabet[((b & 15) << 2) | (c >> 6)] : '=') + (i + 2 < bytes.length ? alphabet[c & 63] : '=');
+  const len = bytes.length;
+  if (len === 0) return '';
+  const outLen = Math.ceil(len / 3) * 4;
+  const chars = new Uint8Array(outLen);
+  let i = 0, j = 0;
+  for (; i + 2 < len; i += 3) {
+    const n = (bytes[i]! << 16) | (bytes[i + 1]! << 8) | bytes[i + 2]!;
+    chars[j++] = encodeTable[(n >>> 18) & 63]!;
+    chars[j++] = encodeTable[(n >>> 12) & 63]!;
+    chars[j++] = encodeTable[(n >>> 6) & 63]!;
+    chars[j++] = encodeTable[n & 63]!;
   }
-  return out;
+  const rem = len - i;
+  if (rem === 1) {
+    const a = bytes[i]!;
+    chars[j++] = encodeTable[a >>> 2]!;
+    chars[j++] = encodeTable[(a & 3) << 4]!;
+    chars[j++] = 61; // '='
+    chars[j++] = 61;
+  } else if (rem === 2) {
+    const a = bytes[i]!, b = bytes[i + 1]!;
+    chars[j++] = encodeTable[a >>> 2]!;
+    chars[j++] = encodeTable[((a & 3) << 4) | (b >>> 4)]!;
+    chars[j++] = encodeTable[(b & 15) << 2]!;
+    chars[j++] = 61;
+  }
+  // Convert in bounded slices so Function.prototype.apply never overflows call stack.
+  const parts: string[] = [];
+  for (let at = 0; at < outLen; at += 8192) {
+    parts.push(String.fromCharCode(...chars.subarray(at, Math.min(at + 8192, outLen))));
+  }
+  return parts.join('');
 }
 function decode(text: unknown, expected: number): Uint8Array {
-  if (typeof text !== 'string' || text.length !== Math.ceil(expected / 3) * 4 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(text)) fail();
-  const out = new Uint8Array(expected); let offset = 0;
-  for (let i = 0; i < text.length; i += 4) {
-    const a = alphabet.indexOf(text[i]!), b = alphabet.indexOf(text[i + 1]!), c = alphabet.indexOf(text[i + 2]!), d = alphabet.indexOf(text[i + 3]!);
-    if (offset < expected) out[offset++] = (a << 2) | (b >> 4);
-    if (offset < expected) out[offset++] = ((b & 15) << 4) | (c >> 2);
-    if (offset < expected) out[offset++] = ((c & 3) << 6) | d;
+  const expectedChars = Math.ceil(expected / 3) * 4;
+  if (typeof text !== 'string' || text.length !== expectedChars) fail();
+  if (expected === 0) return new Uint8Array(0);
+  const pad = expected % 3 === 0 ? 0 : 3 - (expected % 3);
+  const out = new Uint8Array(expected);
+  const bodyEnd = pad > 0 ? expectedChars - 4 : expectedChars;
+  let offset = 0;
+  for (let i = 0; i < bodyEnd; i += 4) {
+    const c0 = text.charCodeAt(i), c1 = text.charCodeAt(i + 1), c2 = text.charCodeAt(i + 2), c3 = text.charCodeAt(i + 3);
+    if ((c0 | c1 | c2 | c3) > 127) fail();
+    const a = decodeTable[c0]!, b = decodeTable[c1]!, c = decodeTable[c2]!, d = decodeTable[c3]!;
+    if ((a | b | c | d) < 0) fail();
+    out[offset++] = (a << 2) | (b >>> 4);
+    out[offset++] = ((b & 15) << 4) | (c >>> 2);
+    out[offset++] = ((c & 3) << 6) | d;
+  }
+  if (pad === 1) {
+    const c0 = text.charCodeAt(bodyEnd), c1 = text.charCodeAt(bodyEnd + 1), c2 = text.charCodeAt(bodyEnd + 2), c3 = text.charCodeAt(bodyEnd + 3);
+    if ((c0 | c1 | c2) > 127 || c3 !== 61) fail();
+    const a = decodeTable[c0]!, b = decodeTable[c1]!, c = decodeTable[c2]!;
+    if ((a | b | c) < 0) fail();
+    out[offset++] = (a << 2) | (b >>> 4);
+    out[offset++] = ((b & 15) << 4) | (c >>> 2);
+  } else if (pad === 2) {
+    const c0 = text.charCodeAt(bodyEnd), c1 = text.charCodeAt(bodyEnd + 1), c2 = text.charCodeAt(bodyEnd + 2), c3 = text.charCodeAt(bodyEnd + 3);
+    if ((c0 | c1) > 127 || c2 !== 61 || c3 !== 61) fail();
+    const a = decodeTable[c0]!, b = decodeTable[c1]!;
+    if ((a | b) < 0) fail();
+    out[offset++] = (a << 2) | (b >>> 4);
   }
   return out;
 }
@@ -80,11 +131,10 @@ function contentsTarget(value: unknown, manifest: ReadingManifest): ReadingHostC
 /** RN retains the actual captured facade. Its caller still owns session.close().
  * Binary messages are pulled in <=48KiB chunks; just one original member/page is
  * retained, with an idle deadline, never a book/archive cache. */
-export function createReadingHost({session, channel, preferences, initialProgress, initialContentsTarget, crease, current, send, onBack, onSettings, onSearchAll, onUnavailable, saveHighlights, hintSeen, onHintSeen}: Readonly<{
+export function createReadingHost({session, channel, preferences, initialProgress, initialContentsTarget, crease, current, send, onBack, onSettings, onUnavailable, saveHighlights, hintSeen, onHintSeen}: Readonly<{
   saveHighlights?: (file: ReadingHighlightsFile, signal: AbortSignal, isCurrent: () => boolean) => Promise<'saved' | 'cancelled'>;
   session: ReadingHostSession; channel: string; preferences: () => PreferenceSnapshot; initialProgress: ReadingProgress;
   initialContentsTarget?: ReadingHostContentsTarget; crease?: ReadingHostCrease; onUnavailable?: () => void;
-  onSearchAll?: ReadingHostSearchAll;
   /** The first-run hint, remembered by the app: whether this device has seen it, and the guest's "Got it". A guest
    * in a web view without storage otherwise shows it on every open. Both or neither. */
   hintSeen?: boolean; onHintSeen?: () => void;
@@ -99,7 +149,6 @@ export function createReadingHost({session, channel, preferences, initialProgres
   type Sequential = {id: number; life: AbortController; reader?: Pick<ReadableStreamDefaultReader<Uint8Array>, 'read' | 'cancel' | 'releaseLock'>; total: number; pulling: boolean; timer?: ReturnType<typeof setTimeout>};
   let sequential: Sequential | undefined;
   let highlightsRequest: AbortController | undefined;
-  let searchAllRequest: AbortController | undefined;
   const valid = () => {try {return !life.signal.aborted && !session.signal.aborted && current() && session.manifest === manifest;} catch {return false;}};
   const check = () => {if (!valid()) fail('cancelled');};
   const post = (value: RecordValue) => {if (valid()) send(JSON.stringify({v: 1, channel, ...value}));};
@@ -137,11 +186,6 @@ export function createReadingHost({session, channel, preferences, initialProgres
       if (data.kind === 'request' && data.method === 'annotation-save') {
         if (Object.keys(data).some(key => !['v','kind','channel','id','method','args'].includes(key)) || !record(data.args)
           || new TextEncoder().encode(JSON.stringify(data.args)).byteLength > 32768) fail();
-      } else if (data.kind === 'request' && data.method === 'search-all') {
-        if (message.length > 16384 || Object.keys(data).length !== 6
-          || Object.keys(data).some(key => !['v','kind','channel','id','method','args'].includes(key))
-          || !record(data.args) || Object.keys(data.args).length !== 1 || !Object.hasOwn(data.args, 'query')
-          || !validReadingIndexedSearchQuery(data.args.query)) fail();
       } else if (message.length > 16384) fail();
     } catch {return;}
     // The Reader could not start or read the book: the host closes and the app shows its own page, clear of the status bar
@@ -150,7 +194,7 @@ export function createReadingHost({session, channel, preferences, initialProgres
     if (data.kind === 'ready') {
       if (started || !valid()) return;
       if (capturedContentsTarget && data.contentsTarget !== true) {dispose(); onUnavailable?.(); return;}
-      started = true; post({kind: 'initial', canSaveHighlights: !!saveHighlights && manifest.canAnnotate === true && !!session.annotations && !!session.mutateAnnotation, canSearchAll: typeof onSearchAll === 'function', ...(onHintSeen ? {hintSeen: hintSeen === true} : {}), manifest: {...manifest, canAnnotate:manifest.canAnnotate === true && !!session.annotations && !!session.mutateAnnotation ? true : undefined}, preferences: preferences(), progress: initialProgress, active,
+      started = true; post({kind: 'initial', canSaveHighlights: !!saveHighlights && manifest.canAnnotate === true && !!session.annotations && !!session.mutateAnnotation, ...(onHintSeen ? {hintSeen: hintSeen === true} : {}), manifest: {...manifest, canAnnotate:manifest.canAnnotate === true && !!session.annotations && !!session.mutateAnnotation ? true : undefined}, preferences: preferences(), progress: initialProgress, active,
         ...(capturedContentsTarget ? {contentsTarget: capturedContentsTarget} : {}), ...(capturedCrease ? {crease: capturedCrease} : {})}); return;
     }
     if (!started || data.channel !== channel || !valid()) return;
@@ -165,17 +209,7 @@ export function createReadingHost({session, channel, preferences, initialProgres
     void (async () => {
       check(); let value: unknown;
       if (method === 'range' || method === 'asset' || method === 'page') {if (binaryRequest || transfer) fail('bridge_busy'); binaryRequest = true; ownsBinary = true;}
-      if (method === 'search-all') {
-        if (!active || !onSearchAll) fail('not_permitted');
-        if (!validReadingIndexedSearchQuery(args.query)) fail();
-        if (searchAllRequest) fail('bridge_busy');
-        searchAllRequest = request;
-        const live = () => valid() && active && !request.signal.aborted;
-        if (!live()) fail('cancelled');
-        const accepted = await onSearchAll(args.query, request.signal, live);
-        if (!live() || accepted !== true) fail('cancelled');
-        value = true;
-      } else if (method === 'highlights-export') {
+      if (method === 'highlights-export') {
         if (!active || !saveHighlights || manifest.canAnnotate !== true || !session.annotations || !session.mutateAnnotation || Object.keys(args).some(key => key !== 'revision') || !integer(args.revision, 0, Number.MAX_SAFE_INTEGER)) fail('not_permitted');
         if (highlightsRequest) fail('bridge_busy');
         highlightsRequest = request;
@@ -197,7 +231,7 @@ export function createReadingHost({session, channel, preferences, initialProgres
         if (typeof args.path !== 'string' || args.path.length > 4096 || transfer) fail('invalid_asset');
         value = stage(id, await session.readAsset(args.path, request.signal));
       } else if (method === 'page') {
-        if (!integer(args.index, 0, 4095) || !integer(args.width, 32, 2048) || transfer) fail('invalid_page');
+        if (!integer(args.index, 0, 19999) || !integer(args.width, 32, 2048) || transfer) fail('invalid_page');
         const page = await session.page(args.index, {width: args.width, signal: request.signal});
         value = stage(id, page.bytes, {index: page.index, name: page.name, mime: page.mime});
       } else if (method === 'sequential-open') {
@@ -259,10 +293,10 @@ export function createReadingHost({session, channel, preferences, initialProgres
       if (ownsBinary) {binaryRequest = false; ownsBinary = false;}
       post({kind: 'reply', id, value});
     })().catch(error => {if (transfer?.id === id) release(); post({kind: 'reply', id, error: errorInfo(error)});})
-      .finally(() => {if (highlightsRequest === request) highlightsRequest = undefined; if (searchAllRequest === request) searchAllRequest = undefined; clearTimeout(deadline); if (ownsBinary) binaryRequest = false; requests.delete(id);});
+      .finally(() => {if (highlightsRequest === request) highlightsRequest = undefined; clearTimeout(deadline); if (ownsBinary) binaryRequest = false; requests.delete(id);});
   };
   return Object.freeze({receive, dispose, confirm: () => {if (started) post({kind: 'preferences', preferences: preferences()});},
-    setActive: (value: boolean) => {active = value; if (!active) {highlightsRequest?.abort(); searchAllRequest?.abort();} if (started) post({kind: 'active', active});},
+    setActive: (value: boolean) => {active = value; if (!active) highlightsRequest?.abort(); if (started) post({kind: 'active', active});},
     setCrease: (value: ReadingHostCrease | undefined) => {
       try {capturedCrease = creaseOf(value);} catch {capturedCrease = undefined;}
       if (started) post({kind: 'layout', ...(capturedCrease ? {crease: capturedCrease} : {})});
@@ -276,8 +310,6 @@ export type ReadingGuest = Readonly<{
   preferences: Readonly<{getSnapshot: () => PreferenceSnapshot; subscribe: (listener: () => void) => () => void}>;
   onActive: (listener: (active: boolean) => void) => () => void;
   saveHighlights?: (revision: number, signal: AbortSignal) => Promise<'saved' | 'cancelled'>;
-  /** Present only when the original native host supplies the navigation port. */
-  searchAll?: (query: string, signal?: AbortSignal) => Promise<void>;
   /** Present only when the app remembers the first-run hint for this device. */
   hintSeen?: boolean; markHintSeen?: () => Promise<void>;
   back: () => Promise<void>; openSettings: () => Promise<void>; dispose: () => void;
@@ -390,7 +422,6 @@ export function connectReadingHost(transport: ReadingHostTransport): Readonly<{r
         // Older trusted app hosts omit this optional v1 state. New hosts retain
         // activity through Settings even before the guest has finished loading.
         if (data.active !== undefined && typeof data.active !== 'boolean') fail();
-        if (data.canSearchAll !== undefined && typeof data.canSearchAll !== 'boolean') fail();
         if (data.hintSeen !== undefined && typeof data.hintSeen !== 'boolean') fail();
         active = typeof data.active === 'boolean' ? data.active : true;
         channel = data.channel; initialized = true; clearTimeout(startDeadline);
@@ -401,7 +432,7 @@ export function connectReadingHost(transport: ReadingHostTransport): Readonly<{r
           readAsset: async (path, signal) => (await binary('asset', {path}, signal)).bytes,
           page: async (index, options): Promise<ReadingPage> => {
             const {bytes, metadata} = await binary('page', {index, width: options.width}, options.signal);
-            if (metadata.index !== index || typeof metadata.name !== 'string' || metadata.name.length > 4096 || !['image/png', 'image/jpeg', 'image/webp'].includes(String(metadata.mime))) fail();
+            if (metadata.index !== index || typeof metadata.name !== 'string' || metadata.name.length > 4096 || !['image/png', 'image/jpeg', 'image/webp', 'image/avif'].includes(String(metadata.mime))) fail();
             return {index, name: metadata.name, mime: metadata.mime as ReadingPage['mime'], bytes};
           },
           ...(manifest.canAnnotate === true ? {
@@ -416,13 +447,6 @@ export function connectReadingHost(transport: ReadingHostTransport): Readonly<{r
           saveProgress: async (request, signal): Promise<ReadingSavedProgress> => decodePutReadingSessionsSessionIdProgressResponse(await call('save', request, signal)),
         });
         resolveReady(Object.freeze({session, initialProgress,
-          ...(data.canSearchAll === true ? {searchAll: async (query: string, signal?: AbortSignal): Promise<void> => {
-            if (!active || life.signal.aborted || signal?.aborted) fail('cancelled');
-            if (!validReadingIndexedSearchQuery(query)) fail('invalid_request');
-            const accepted = await call('search-all', {query}, signal);
-            if (!active || life.signal.aborted || signal?.aborted) fail('cancelled');
-            if (accepted !== true) fail('invalid_bridge');
-          }} : {}),
           ...(data.canSaveHighlights === true && manifest.canAnnotate === true ? {saveHighlights: async (revision: number, signal: AbortSignal): Promise<'saved' | 'cancelled'> => {
             if (!integer(revision, 0, Number.MAX_SAFE_INTEGER)) fail();
             const result = await call('highlights-export', {revision}, signal);

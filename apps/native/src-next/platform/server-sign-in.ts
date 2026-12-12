@@ -9,7 +9,7 @@ import {negotiateNativeServer} from './negotiation';
 import {boundedPick, type PickTrace} from './pick-deadline';
 import {logPickFailure, provenIdentityMismatch} from './pick-failure';
 import {directSignIn, directSignInContinuation, completeDirectSignInChallenge, keepSignInRenewal, profileRememberMarker, selectDirectProfile, parseDirectSnapshot, type DirectSignIn, type DirectSnapshot} from '../../../../packages/client-core/src/profile-management';
-import {connectHostedServer, connectPairedServer, inspectDirectServer} from '../../../../packages/client-core/src/server-connections';
+import {connectHostedServer, connectPairedServer, freshPorticoAddresses, inspectDirectServer, raceServerInspect} from '../../../../packages/client-core/src/server-connections';
 import {knownServerRoutes, type NewServerConnection, type AppServerSession} from '../../../../packages/client-core/src/app-sessions';
 import {challengeNotProven} from '../../../../packages/client-core/src/portico-servers';
 import {porticoServerSignIn} from '../../../../packages/client-core/src/portico-server-sign-in';
@@ -21,7 +21,7 @@ import type {ServerPin} from '../../../../packages/client-core/src/route-identit
 import {installationIdentity} from '../../../../packages/client-core/src/installation';
 import {nativeAccounts, type NativeAccounts} from './accounts';
 import {hostedUrl} from './account-authority';
-import {nativeNetworkFetch, nativeServerEnvironment, nativeRouteCrypto} from './server-connections';
+import {nativeHostedSource, nativeNetworkFetch, nativeServerEnvironment, nativeRouteCrypto} from './server-connections';
 import {rememberNativeServerDisplay} from './server-display';
 import {nativeAppSessions, subscribeNativeAppSessions} from './app-session-storage';
 import {NativeMemberAccountMove} from './member-account-move';
@@ -260,27 +260,26 @@ export class NativeServerSignIn {
         return name === 'AbortError' || code === 'cancelled' || code === 'challenge_not_proven' || code === 'identity_mismatch'
           || code === 'first_contact_required' || code === 'certificate_untrusted' || code === 'certificate_changed';
       };
-      let connected: Awaited<ReturnType<typeof connectPairedServer>> | undefined, lastError: unknown;
-      for (const address of candidates) {
-        try {
-          const pin = await inspectDirectServer(address, env, this.controller.signal); this.assertCurrent();
-          // In place of the old server's signed challenge proof: a server answering at the listed
-          // address with any other id or key is refused here, before any note is asked for.
-          if (pin.serverId !== server.id || pin.publicKey !== server.publicKey) throw new CodedError('challenge_not_proven', challengeNotProven);
-          assertFirstContactIdentity(address, pin, {knownRoutes: knownServerRoutes(await nativeAppSessions.read())}); this.assertCurrent();
-          connected = await connectPairedServer(address, pin, env, this.controller.signal);
-          break;
-        } catch (error) {
-          if (fatal(error) || !this.current() || this.controller.signal.aborted) throw error;
-          lastError = error;
-        }
-      }
-      if (!connected) throw lastError ?? new CodedError('route_unavailable', 'The server did not answer.');
+      const knownRoutes = knownServerRoutes(await nativeAppSessions.read()); this.assertCurrent();
+      const winner = await raceServerInspect(candidates, async (address, signal) => {
+        const pin = await inspectDirectServer(address, env, signal); this.assertCurrent();
+        // In place of the old server's signed challenge proof: a server answering at the listed
+        // address with any other id or key is refused here, before any note is asked for.
+        if (pin.serverId !== server.id || pin.publicKey !== server.publicKey) throw new CodedError('challenge_not_proven', challengeNotProven);
+        assertFirstContactIdentity(address, pin, {knownRoutes}); this.assertCurrent();
+        return pin;
+      }, {signal: this.controller.signal, isFatal: error => fatal(error) || !this.current() || this.controller.signal.aborted});
+      this.assertCurrent();
+      const expected = accountExpectation(account);
+      const source = nativeHostedSource(hostedUrl, credentials, account.account.id, expected);
+      const connected = await connectPairedServer(winner.address, winner.value, env, this.controller.signal, {
+        paired: candidates,
+        fresh: signal => freshPorticoAddresses(source, env, winner.value, signal),
+      });
       // Remembered under its Portico Account (for Portico sign-out); the new service has no route-signing key.
       this.api = connected.api; this.hosted = {origin: hostedUrl, accountId: account.account.id}; this.assertCurrent();
       this.server = await rememberNativeServerDisplay(connected.api, {serverId: server.id, signIn: 'portico',
         signal: this.controller.signal, isCurrent: this.current}); this.assertCurrent();
-      const expected = accountExpectation(account);
       return this.consumeHostedCommand(connected, credentials, account, (_hosted, api, signal) => porticoServerSignIn(api, server.id,
         challenge => nativeAccountRead(credentials, issued => this.owner.porticoIdentity(issued, server.id, challenge, signal), {expected, isCurrent: this.current, signal}), signal));
     });

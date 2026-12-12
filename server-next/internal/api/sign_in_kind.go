@@ -570,6 +570,10 @@ func (s *Server) oldPassword(r *http.Request, username, password string) (db.Cre
 
 func (s *Server) moveComplete(r *http.Request, req MoveCompleteRequest) (SignInResponse, error) {
 	ctx, now := r.Context(), s.now()
+	// Waiting accounts are always non-owners (the owner moves when switching sign-in kind).
+	if s.ownerOnlyAway(r) {
+		return SignInResponse{}, errOwnerOnlyAway()
+	}
 	move, moving, err := s.db.CurrentMove(ctx)
 	if err != nil {
 		return SignInResponse{}, err

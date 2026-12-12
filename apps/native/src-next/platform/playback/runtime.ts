@@ -375,6 +375,7 @@ export class NativePlaybackRuntime {
     this.offs.push(this.playback.subscribe(() => this.changed()));
     if (this.o.offlineDevice) this.offs.push(this.o.offlineDevice.subscribe(() => {if (this.active()) this.changed();}));
     this.offs.push(this.queue.subscribe(() => this.changed()));
+    this.offs.push(this.queue.listening.subscribe(() => {if (this.active()) this.publish();}));
     this.offs.push(this.path.subscribeSessions(() => this.changed()));
     this.offs.push(this.queue.connect());
     this.offs.push(this.coordinator.subscribe(() => {this.applyOptions(); this.publish();}));
@@ -732,7 +733,8 @@ export class NativePlaybackRuntime {
   }
   private local(fence: PlaybackFence): DockPlayback {
     const state = this.playback.getSnapshot(), queue = this.queue.getSnapshot().view?.queue;
-    const base = {positionSeconds: state.positionSeconds, playing: state.intent === 'playing' && state.phase !== 'error' && state.phase !== 'ended'};
+    const positionSeconds = Number.isFinite(state.positionSeconds) ? Math.min(1e9, Math.max(0, state.positionSeconds)) : 0;
+    const base = {positionSeconds, playing: state.intent === 'playing' && state.phase !== 'error' && state.phase !== 'ended'};
     if (fence.kind === 'channel') return {...base, expanded: this.isTV ? true : this.expanded, fence, kind: 'live', queue: null};
     if (fence.kind === 'local') {
       const localKind = kindOf(this.offlineSource?.metadata.kind);
@@ -1010,10 +1012,16 @@ export class NativePlaybackRuntime {
     if (!this.active()) return;
     this.factDepth++;
     try {this.applyFact(fact);}
+    catch (error) {
+      if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('[playback] fact failed', fact?.type, error);
+    }
     finally {
       if (--this.factDepth === 0 && this.factPublication) {
         this.factPublication = false;
-        this.publish();
+        try {this.publish();}
+        catch (error) {
+          if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('[playback] publish failed', error);
+        }
       }
     }
   }

@@ -16,6 +16,14 @@ import (
 // alwaysOnRows can be moved but never hidden: what a person is part-way through stays on Home.
 var alwaysOnRows = []string{"continue", "continue_listening", "continue_books"}
 
+func homeHiddenRowSet(stored map[string]string) []string {
+	hidden := savedList(stored, "home.hiddenRowIds")
+	if popularHomeStartsHidden && stored["home.hiddenRowIds"] == "" {
+		hidden = append(hidden, "popular")
+	}
+	return hidden
+}
+
 // homeLayout puts the rows in the profile's saved order and leaves out the ones it hid, or
 // with withHidden keeps them in their place marked hidden and without items. A row the order
 // does not name keeps its usual place after the named ones; an id that names no row is passed
@@ -25,10 +33,11 @@ func (s *Server) homeLayout(ctx context.Context, profileID int64, rows []HomeRow
 	if err != nil {
 		return nil, err
 	}
-	order, hidden := savedList(stored, "home.rowOrder"), savedList(stored, "home.hiddenRowIds")
-	if popularHomeStartsHidden && stored["home.hiddenRowIds"] == "" {
-		hidden = append(hidden, "popular")
-	}
+	return homeLayoutWithPrefs(stored, rows, withHidden), nil
+}
+
+func homeLayoutWithPrefs(stored map[string]string, rows []HomeRow, withHidden bool) []HomeRow {
+	order, hidden := savedList(stored, "home.rowOrder"), homeHiddenRowSet(stored)
 	place := func(id string) int {
 		if n := slices.Index(order, id); n >= 0 {
 			return n
@@ -46,7 +55,7 @@ func (s *Server) homeLayout(ctx context.Context, profileID int64, rows []HomeRow
 		}
 	}
 	slices.SortStableFunc(out, func(a, b HomeRow) int { return place(a.ID) - place(b.ID) })
-	return out, nil
+	return out
 }
 
 // savedList is a saved list setting, or nothing when none is saved or it no longer reads.

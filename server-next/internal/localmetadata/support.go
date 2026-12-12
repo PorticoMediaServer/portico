@@ -111,10 +111,37 @@ func ValidAudioTag(field, value string) bool {
 // title with a tab or newline made whole music pages unreadable to clients,
 // which refuse control characters in names.
 func CleanAudioTag(field, value string) string {
-	if AudioTagName(field) == "description" {
+	name := AudioTagName(field)
+	if name == "description" {
 		return strings.TrimSpace(value)
 	}
-	return strings.Join(strings.Fields(value), " ")
+	switch name {
+	case "artists", "album_artists", "authors", "narrators", "composers", "genres":
+		if items := Names(value); len(items) > 0 {
+			cleaned := make([]string, 0, len(items))
+			for _, item := range items {
+				if s := cleanLine(item); s != "" {
+					cleaned = append(cleaned, s)
+				}
+			}
+			if len(cleaned) == 0 {
+				return ""
+			}
+			raw, _ := json.Marshal(cleaned)
+			return string(raw)
+		}
+	}
+	return cleanLine(value)
+}
+
+func cleanLine(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && !unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, s)
+	return strings.Join(strings.Fields(s), " ")
 }
 
 // CleanChapters rejects bad entries individually and retains a bounded timeline.

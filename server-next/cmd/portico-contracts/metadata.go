@@ -40,6 +40,14 @@ var (
 		name: "Idempotency-Key", in: "header", typ: "string", maxLength: 128,
 		description: "Caller-chosen replay key (up to 128 visible ASCII characters; internal prefixes reserved).",
 	}
+	pIdempotencyRequired = paramSpec{
+		name: "Idempotency-Key", in: "header", typ: "string", required: true, maxLength: 128,
+		description: "Required caller-chosen replay key (up to 128 visible ASCII characters; internal prefixes reserved).",
+	}
+	pLastEventID = paramSpec{
+		name: "Last-Event-ID", in: "header", typ: "string",
+		description: "Last SSE event id received earlier, used to resume the event stream without missing changes.",
+	}
 	pIfMatchOptional = paramSpec{
 		name: "If-Match", in: "header", typ: "string",
 		description: "Optional ETag revision read earlier; returns 412 if the resource changed since.",
@@ -70,6 +78,7 @@ func itemQueryParams() []paramSpec {
 		qBool("watched", "Filter by watched state."),
 		qBool("favorite", "Filter by favorite state."),
 		qBool("inList", "Filter by whether the item is in any list."),
+		qStr("include", "Comma-separated optional fields to include on each item: externalIds."),
 	}
 	for _, field := range db.ConditionFields {
 		out = append(out, qStr(field, "Condition filter on "+field+" (supports any:, all:, none: prefixes)."))
@@ -99,7 +108,7 @@ func routeMetadata() (map[string][]paramSpec, map[string]bool) {
 		"GET /v1/items":           itemParams,
 		"GET /v1/items/selection": itemParams,
 		"GET /v1/facets":          append(append([]paramSpec{}, itemParams...), qStr("facet", "Facet field name to compute.")),
-		"GET /v1/home":            {qBool("hidden", "Include hidden rows.")},
+		"GET /v1/home":            {qStr("hidden", `Set to "include" to return rows the profile hid.`)},
 		"GET /v1/home/rows/{id}":  itemParams,
 		"GET /v1/items/{id}/credits": {
 			pCursor, pLimit, qStr("part", "Credit partition such as cast or crew."),
@@ -120,8 +129,9 @@ func routeMetadata() (map[string][]paramSpec, map[string]bool) {
 		},
 		"GET /v1/search/suggestions": {pQuery, pLimit},
 		"DELETE /v1/search/history":  {qStr("query", "Remove only one query from history; omit to clear all.")},
-		"GET /v1/history":            {qStr("period", "Time window filter."), pCursor, pLimit},
-		"GET /v1/events":             {pCursor},
+		"GET /v1/history":                   {qStr("period", "Time window filter."), pCursor, pLimit},
+		"POST /v1/me/recommendations:reset": {pIdempotency},
+		"GET /v1/events":                    {pCursor, pLastEventID},
 
 		// Images, artwork, reading & media
 		"GET /v1/images/{id}": {
@@ -134,9 +144,6 @@ func routeMetadata() (map[string][]paramSpec, map[string]bool) {
 		"GET /v1/items/{id}/annotations":   {pCursor, pLimit},
 		"GET /v1/items/{id}/subtitles/search": {
 			qStr("languages", "Comma-separated language codes."),
-		},
-		"GET /v1/reading/search": {
-			pQuery, qStr("libraryId", "Restrict book text search to one library id."), pCursor, pLimit,
 		},
 
 		// Profiles & avatars
@@ -202,12 +209,14 @@ func routeMetadata() (map[string][]paramSpec, map[string]bool) {
 		"GET /v1/live/guide": append(append([]paramSpec{}, liveParams...),
 			qStr("from", "Window start timestamp (RFC 3339)."),
 			qStr("to", "Window end timestamp (RFC 3339)."),
+			qStr("channelIds", "Comma-separated channel public ids (up to 50) for direct O(1) tile lookup."),
 		),
 		"GET /v1/live/now":             {qStr("at", "Target timestamp (RFC 3339)."), pCursor, pLimit},
 		"GET /v1/live/streams/{grant}": {qStr("at", "Timeshift start timestamp (RFC 3339).")},
 		"GET /v1/dvr/recordings": {
 			qStr("state", "Recording state filter."), qStr("group", "Recording group id."),
-			qStr("scope", "Set to everyone for owner view across profiles."), pCursor,
+			qStr("scope", "Set to everyone for owner view across profiles."),
+			qBool("conflicts", "Set to true to return only conflicting upcoming recordings."), pCursor,
 		},
 		"DELETE /v1/dvr/recordings/{id}": {qStr("action", "Set to stop to stop an active recording.")},
 		"GET /v1/dvr/groups":             {qStr("scope", "Set to everyone for owner view."), pSort, pCursor},
@@ -269,7 +278,7 @@ func routeMetadata() (map[string][]paramSpec, map[string]bool) {
 			qStr("level", "Minimum log level."), qStr("kind", "Log kind filter."),
 			qStr("text", "Substring search."), pCursor,
 		},
-		"GET /v1/admin/logs/events": {qStr("kind", "Log stream kind filter.")},
+		"GET /v1/admin/logs/events": {qStr("kind", "Log stream kind filter."), pLastEventID},
 		"GET /v1/admin/play-history": {
 			qStr("person", "Account or profile filter."), pLibrary,
 			qStr("kind", "Item kind filter."), qStr("text", "Title search text."), pCursor,
@@ -282,6 +291,8 @@ func routeMetadata() (map[string][]paramSpec, map[string]bool) {
 		"GET /v1/admin/remote-sources/{id}/folders": {qStr("path", "Remote folder path to list.")},
 		"GET /v1/admin/reports":                    {qStr("status", "Report status filter."), qStr("kind", "Report kind filter.")},
 		"GET /v1/admin/segments/titles":            {qStr("libraryId", "Filter to one library id."), pCursor},
+		"POST /v1/admin/items/{id}/markers":        {pIfMatchRequired, pIdempotencyRequired},
+		"PUT /v1/admin/metadata/settings":          {pIfMatchOptional},
 		"GET /v1/admin/statistics":                 {qStr("by", "Grouping dimension."), qStr("metric", "Metric to aggregate.")},
 		"PUT /v1/admin/settings/{name}":            {pIfMatchOptional},
 		"PUT /v1/admin/settings/network":           {pIfMatchOptional},
@@ -291,6 +302,7 @@ func routeMetadata() (map[string][]paramSpec, map[string]bool) {
 
 	rawETag := map[string]bool{
 		"GET /v1/images/{id}":                   true,
+		"GET /v1/openapi.json":                  true,
 		"GET /v1/subtitle-fonts/cjk":            true,
 		"GET /v1/downloads/{id}/items/{itemId}": true,
 	}

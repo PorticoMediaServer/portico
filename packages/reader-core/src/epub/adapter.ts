@@ -14,7 +14,7 @@ import {READER_EDGE, surfacePoint} from './surface-point.ts';
 import {resourceAssets} from './resources.ts';
 import {orUnreadable, unreadableEpubMember, unreadableEpubText, UnreadableSections, settleUnreadableSection} from '../unreadable.ts';
 import {epubLimits} from './limits.ts';
-import {applyBookStyleAttributes, rejectXmlEntities, secureMarkup, secureCss} from './security.ts';
+import {applyBookStyleAttributes, extractFixedViewport, rejectXmlEntities, secureMarkup, secureCss, wrapSvgSpine} from './security.ts';
 import {colours as highlightColours, epubDisplay, type EpubDisplayPreferences} from './display.ts';
 import {validateEpubRaster} from './media.ts';
 import {epubFontKey} from './font-obfuscation.ts';
@@ -22,12 +22,14 @@ import {metadataLanguage, metadataText} from './metadata.ts';
 import {isWholeWordPhrase} from '../search-boundary.ts';
 import {indexedNormalize, indexedRange, indexedRawText, searchWellFormed, indexedPageLimit, indexedOverallLimit, indexedTextLimit, indexedTimeLimit, indexedSectionBudget} from './indexed-text.ts';
 
-type Section = {id: string; size: number; cfi: string; linear?: string; createDocument(): Promise<Document>; resolveHref(href:string):string};
+type Section = {id: string; size: number; cfi: string; linear?: string; properties?: string[]; createDocument(): Promise<Document>; resolveHref(href:string):string};
 type Navigation = {index: number; anchor?: number | ((doc: Document) => Node | Range | number | null)};
 type Toc = {href: string; label: string; subitems?: Toc[]};
+type TocEntry = {label: string; cfi: string; fragment?: string; anchor?: Navigation['anchor']};
+type FixedViewportSize = Readonly<{width: number; height: number}>;
 type Book = {
   init(): Promise<Book>; landmarks?: {type: string[]; href: string}[]; sections: Section[]; toc?: Toc[]; metadata?: Record<string, unknown>; dir?: string;
-  rendition?: {layout?: string}; transformTarget: EventTarget;
+  rendition?: {layout?: string; spread?: string; orientation?: string}; transformTarget: EventTarget;
   resolveHref(href: string): Navigation | null; resolveCFI(cfi: string): Navigation; destroy(): void;
 };
 type Relocate = {index: number; range: Range; fraction: number; size?: number};
@@ -48,14 +50,26 @@ function progression(book: Book, index: number, fraction: number): number {
   const sizes = book.sections.map(s=>s.linear==='no'?0:s.size), total = sizes.reduce((a,b)=>a+b,0);
   return total ? Math.max(0,Math.min(1,(sizes.slice(0,index).reduce((a,b)=>a+b,0)+(sizes[index]??0)*fraction)/total)) : 0;
 }
-function chapterAt(book:Book,index:number,visible:Range,tocBySection:Map<number,{label:string;cfi:string}[]>):string|undefined {
+function findFragmentNode(doc: Document, fragment: string): Node | null {
+  return doc.getElementById(fragment) ?? doc.querySelector(`[name="${CSS.escape(fragment)}"]`);
+}
+function chapterAt(book:Book,index:number,visible:Range,tocBySection:Map<number,TocEntry[]>):string|undefined {
+  const doc=visible.startContainer.ownerDocument;
+  if(!doc)return undefined;
   let nearest:Range|undefined,label:string|undefined;
   for(const item of tocBySection.get(index)??[]) {
-    const target=book.resolveCFI(item.cfi);const anchor=typeof target?.anchor==='function'?target.anchor(visible.startContainer.ownerDocument!):null;
-    if(!anchor)continue;
-    const range=visible.startContainer.ownerDocument!.createRange();
-    if((anchor as Range).startContainer)range.setStart((anchor as Range).startContainer,(anchor as Range).startOffset);
-    else if((anchor as Node).nodeType)range.selectNodeContents(anchor as Node);else continue;
+    let anchor: Node | Range | number | null = null;
+    if(item.fragment) anchor=findFragmentNode(doc,item.fragment);
+    else if(typeof item.anchor==='function') anchor=item.anchor(doc);
+    else {
+      const target=book.resolveCFI(item.cfi);
+      anchor=typeof target?.anchor==='function'?target.anchor(doc):null;
+    }
+    const range=doc.createRange();
+    if(anchor&&typeof anchor==='object'&&'startContainer' in anchor)range.setStart((anchor as Range).startContainer,(anchor as Range).startOffset);
+    else if(anchor&&typeof anchor==='object'&&'nodeType' in anchor)range.selectNodeContents(anchor as Node);
+    else if(!item.fragment)range.selectNodeContents(doc.body??doc.documentElement);
+    else continue;
     range.collapse(true);
     if(range.compareBoundaryPoints(0,visible)<=0&&(!nearest||range.compareBoundaryPoints(0,nearest)>0)){nearest=range;label=item.label;}
   }
@@ -89,12 +103,16 @@ export function createBrowserEpubAdapter<P extends EpubDisplayPreferences>(optio
     let book: Book | undefined, mounted=false, disposed=false, view: ReaderView<P>|undefined;
     const byPath=new Map(assets.entries.map(e=>[e.path,e]));
     const decoder=new TextDecoder('utf-8',{fatal:true});
+    const fixedViewports=new Map<string,FixedViewportSize>();
     // Both loader entry points see the same inert publication text. In
     // particular, an ordinary remote anchor must be removed before Foliate
     // parses or rewrites the resource, rather than only at the final Blob.
     function secureText(path:string,mime:string,raw:string):string {
-      if(mime==='text/html'||mime==='application/xhtml+xml'||/\.x?html?$/i.test(path)||/<(?:\w+:)?html[\s>]/i.test(raw))
+      if(mime==='text/html'||mime==='application/xhtml+xml'||/\.x?html?$/i.test(path)||/<(?:\w+:)?html[\s>]/i.test(raw)) {
+        const vp=extractFixedViewport(raw);
+        if(vp)fixedViewports.set(path,vp);
         return secureMarkup(raw,'application/xhtml+xml',false,limits.memberBytes);
+      }
       if(mime==='image/svg+xml'||/\.svg$/i.test(path))return secureMarkup(raw,'image/svg+xml',false,limits.memberBytes);
       if(mime==='text/css'||/\.css$/i.test(path))return secureCss(raw,false,limits.memberBytes);
       return rejectXmlEntities(raw);
@@ -139,6 +157,7 @@ export function createBrowserEpubAdapter<P extends EpubDisplayPreferences>(optio
       book=await (new EPUB({loadText,loadBlob,getSize:(path:string)=>byPath.get(path)?.size??0,sha1:epubFontKey}) as Book).init();
       throwIfAborted(signal);
       if(!book.sections.length||book.sections.length>2048)throw new ReaderError('invalid_book');
+      const spineIds=new Set(book.sections.map(s=>s.id));
       // Both the pre-loader and post-rewrite transformation are necessary:
       // external resources never enter the loader; CSP precedes iframe parsing.
       book.transformTarget.addEventListener('load',event=>{
@@ -147,8 +166,21 @@ export function createBrowserEpubAdapter<P extends EpubDisplayPreferences>(optio
       book.transformTarget.addEventListener('data',event=>{
         const detail=(event as CustomEvent<{name?:string;data:string|Blob|Promise<string|Blob>;type:string}>).detail;
         if(detail.type==='text/css')detail.data=Promise.resolve(detail.data).then(async data=>{throwIfAborted(signal);return secureCss(typeof data==='string'?data:await data.text(),true,limits.memberBytes);});
-        if(['application/xhtml+xml','text/html','image/svg+xml'].includes(detail.type)) {
-          detail.data=Promise.resolve(detail.data).then(async data=>{throwIfAborted(signal);return secureMarkup(typeof data==='string'?data:await data.text(),detail.type as 'application/xhtml+xml',true,limits.memberBytes);});
+        if(detail.type==='image/svg+xml') {
+          const isSpine=typeof detail.name==='string'&&(spineIds.has(detail.name)||(() => {try{return spineIds.has(safeArchivePath(detail.name!));}catch{return false;}})());
+          if(isSpine)detail.type='application/xhtml+xml';
+          detail.data=Promise.resolve(detail.data).then(async data=>{
+            throwIfAborted(signal);
+            const sanitized=secureMarkup(typeof data==='string'?data:await data.text(),'image/svg+xml',true,limits.memberBytes);
+            return isSpine?wrapSvgSpine(sanitized):sanitized;
+          });
+        } else if(['application/xhtml+xml','text/html'].includes(detail.type)) {
+          detail.data=Promise.resolve(detail.data).then(async data=>{
+            throwIfAborted(signal);
+            const raw=typeof data==='string'?data:await data.text();
+            if(detail.name){const vp=extractFixedViewport(raw);if(vp)fixedViewports.set(detail.name,vp);}
+            return secureMarkup(raw,detail.type as 'application/xhtml+xml',true,limits.memberBytes);
+          });
         } else if(detail.type!=='text/css') {
           detail.data=Promise.resolve(detail.data).then(async data=>{
             throwIfAborted(signal);
@@ -167,37 +199,53 @@ export function createBrowserEpubAdapter<P extends EpubDisplayPreferences>(optio
       const b=book;
       const metadata:ReaderMetadata=Object.freeze({title:metadataText(b.metadata?.title),author:metadataText(b.metadata?.author),
         language:metadataLanguage(b.metadata?.language),...(b.dir==='rtl'||b.dir==='ltr'?{direction:b.dir}:{})});
-      const tocBySection=new Map<number,{label:string;cfi:string}[]>();
-      async function mapToc(items:readonly Toc[],active:AbortSignal):Promise<readonly ReaderTocItem[]> {
+      const tocBySection=new Map<number,TocEntry[]>();
+      const sectionIndexById=new Map<string,number>(b.sections.map((section,idx)=>[section.id,idx]));
+      function addTocEntry(sectionIndex:number,entry:TocEntry){
+        const list=tocBySection.get(sectionIndex)??[];list.push(entry);tocBySection.set(sectionIndex,list);
+      }
+      function buildTocFromContents(entries:NonNullable<typeof contents>):readonly ReaderTocItem[] {
+        type MutableNode={id:string;label:string;location:ReaderLocation;children?:MutableNode[]};
+        const roots:MutableNode[]=[];
+        const stack:{depth:number;node:MutableNode}[]=[];
+        for(let i=0;i<entries.length&&i<512;i++) {
+          const entry=entries[i];
+          const sectionIndex=sectionIndexById.get(entry.section);
+          if(sectionIndex===undefined)continue;
+          const section=b.sections[sectionIndex];
+          const location:ReaderLocation=Object.freeze({format:'epub',cfi:section.cfi,section:section.id,
+            progression:progression(b,sectionIndex,0),chapter:entry.title});
+          addTocEntry(sectionIndex,{label:entry.title,cfi:section.cfi,...(entry.fragment?{fragment:entry.fragment}:{})});
+          const node:MutableNode={id:entry.fragment?`${entry.section}#${entry.fragment}`:entry.section,label:entry.title,location};
+          while(stack.length&&stack[stack.length-1].depth>=entry.depth)stack.pop();
+          if(stack.length){const parent=stack[stack.length-1].node;(parent.children??=[]).push(node);}
+          else roots.push(node);
+          stack.push({depth:entry.depth,node});
+        }
+        const freeze=(nodes:MutableNode[]):readonly ReaderTocItem[]=>Object.freeze(nodes.map(n=>Object.freeze({
+          id:n.id,label:n.label,location:n.location,...(n.children?.length?{children:freeze(n.children)}:{})})));
+        return freeze(roots);
+      }
+      function buildTocFromBook(items:readonly Toc[]):readonly ReaderTocItem[] {
         const result:ReaderTocItem[]=[];
         for(const item of items) {
-          throwIfAborted(active);unchanged();const target=b.resolveHref(item.href);if(!target||!b.sections[target.index])continue;
-          const doc=await b.sections[target.index].createDocument();
-          throwIfAborted(active);unchanged();
-          const node=typeof target.anchor==='function'?target.anchor(doc):null;
-          const range=doc.createRange();if(node instanceof Range)range.setStart(node.startContainer,node.startOffset);
-          else if(node instanceof Node)range.selectNodeContents(node);else range.selectNodeContents(doc.body??doc.documentElement);
-          range.collapse(true);
-          const location:ReaderLocation={format:'epub',cfi:cfiAt(b,target.index,range),section:b.sections[target.index].id,
-            progression:progression(b,target.index,(()=>{
-              const prefix=doc.createRange();prefix.selectNodeContents(doc.body??doc.documentElement);prefix.setEnd(range.startContainer,range.startOffset);
-              return prefix.toString().length/Math.max(1,(doc.body??doc.documentElement).textContent?.length??1);
-            })()),chapter:item.label};
-          const list=tocBySection.get(target.index)??[];list.push({label:item.label,cfi:location.cfi});tocBySection.set(target.index,list);
-          result.push(Object.freeze({id:item.href,label:item.label,location:Object.freeze(location),...(item.subitems?{children:await mapToc(item.subitems,active)}:{})}));
-        }return Object.freeze(result);
+          const target=b.resolveHref(item.href);if(!target||!b.sections[target.index])continue;
+          const section=b.sections[target.index];
+          const hash=item.href.indexOf('#');
+          let fragment:string|undefined;
+          if(hash>=0){try{fragment=decodeURIComponent(item.href.slice(hash+1))||undefined;}catch{fragment=item.href.slice(hash+1)||undefined;}}
+          const location:ReaderLocation=Object.freeze({format:'epub',cfi:section.cfi,section:section.id,
+            progression:progression(b,target.index,0),chapter:item.label});
+          addTocEntry(target.index,{label:item.label,cfi:section.cfi,...(fragment?{fragment}:{}),...(target.anchor?{anchor:target.anchor}:{})});
+          const children=item.subitems?.length?buildTocFromBook(item.subitems):undefined;
+          result.push(Object.freeze({id:item.href,label:item.label,location,...(children?.length?{children}:{})}));
+        }
+        return Object.freeze(result);
       }
-      let toc:readonly ReaderTocItem[]=Object.freeze([]),tocTask:Promise<readonly ReaderTocItem[]>|undefined;
+      // Derive the TOC lazily/synchronously from manifest.contents (already parsed on the server)
+      // or from Foliate's parsed nav/NCX structure without fetching every chapter at open time.
+      const toc:readonly ReaderTocItem[]=contents&&contents.length>0?buildTocFromContents(contents):buildTocFromBook(b.toc??[]);
       const document:ReaderDocument<P>={id,revision,format:'epub',metadata,get toc(){return toc;},
-        async loadToc(callerSignal) {
-          throwIfAborted(callerSignal);throwIfAborted(signal);unchanged();
-          if(!tocTask)tocTask=(async()=>{
-            const task=abortScope([signal,callerSignal]);
-            try {const resolved=await mapToc(b.toc??[],task.signal);throwIfAborted(task.signal);unchanged();toc=resolved;return toc;}
-            finally{task.dispose();}
-          })();
-          const result=await tocTask;throwIfAborted(callerSignal);throwIfAborted(signal);unchanged();return result;
-        },
         async resolveContents(index,callerSignal) {
           const task=abortScope([signal,callerSignal]);
           try {
@@ -239,7 +287,7 @@ export function createBrowserEpubAdapter<P extends EpubDisplayPreferences>(optio
         async mount(mount) {
           throwIfAborted(signal);throwIfAborted(mount.signal);unchanged();if(mounted)throw new ReaderError('invalid_book');mounted=true;
           view=await mountEpub(b,{...mount,onLocation(value){if(currentSource())mount.onLocation(value);},
-            onSelection(value){if(currentSource())mount.onSelection(value);},onSurfaceInput(value){if(currentSource())mount.onSurfaceInput?.(value);}},options,tocBySection,signal,unchanged,unreadable);return view;
+            onSelection(value){if(currentSource())mount.onSelection(value);},onSurfaceInput(value){if(currentSource())mount.onSurfaceInput?.(value);}},options,tocBySection,signal,unchanged,unreadable,fixedViewports);return view;
         },
         async *search(query:string,search:ReaderSearchOptions):AsyncIterable<ReaderSearchResult> {
           if(!query.trim()||query.length>1024||search.limit<1||search.limit>500)throw new ReaderError('limit_exceeded');
@@ -375,11 +423,13 @@ export function createBrowserEpubAdapter<P extends EpubDisplayPreferences>(optio
     } catch(error){await close();throw error;}
   }};
 }
-async function mountEpub<P extends EpubDisplayPreferences>(book:Book,mount:ReaderMount<P>,options:EpubAdapterOptions,tocBySection:Map<number,{label:string;cfi:string}[]>,parent:AbortSignal,unchanged:()=>void,unreadable:UnreadableSections):Promise<ReaderView<P>> {
+async function mountEpub<P extends EpubDisplayPreferences>(book:Book,mount:ReaderMount<P>,options:EpubAdapterOptions,tocBySection:Map<number,TocEntry[]>,parent:AbortSignal,unchanged:()=>void,unreadable:UnreadableSections,fixedViewports:Map<string,FixedViewportSize>=new Map()):Promise<ReaderView<P>> {
   const abort=new AbortController(),scope=abortScope([parent,mount.signal,abort.signal]),signal=scope.signal;
+  const fixedLayout=book.rendition?.layout==='pre-paginated'||book.sections.some(s=>s.properties?.includes('rendition:layout-pre-paginated'));
   const renderer=document.createElement('foliate-paginator') as Paginator;
   renderer.setAttribute('portico-motion','');
   const surface=document.createElement('div');surface.style.cssText='position:relative;width:100%;height:100%;overflow:hidden;';
+  if(fixedLayout)surface.dataset.epubLayout='pre-paginated';
   renderer.style.cssText='display:block;position:absolute;left:0;right:0;width:100%;';
   if(signal.aborted){scope.dispose();throw new ReaderError('closed');}
   const literata=URL.createObjectURL(options.fonts.literata);
@@ -421,8 +471,32 @@ async function mountEpub<P extends EpubDisplayPreferences>(book:Book,mount:Reade
     }
   };
   function current(){throwIfAborted(signal);if(dead)throw new ReaderError('closed');unchanged();}
+  function frameFixedDoc(doc:Document,index:number) {
+    const section=book.sections[index];
+    const declared=section?fixedViewports.get(section.id):undefined;
+    const pageWidth=declared?.width||doc.documentElement.scrollWidth||viewport.width;
+    const pageHeight=declared?.height||doc.documentElement.scrollHeight||viewport.height;
+    if(!(pageWidth>0&&pageHeight>0))return;
+    const scale=Math.min(viewport.width/pageWidth,viewport.height/pageHeight);
+    const tx=Math.max(0,(viewport.width-pageWidth*scale)/2);
+    const ty=Math.max(0,(viewport.height-pageHeight*scale)/2);
+    Object.assign(doc.documentElement.style,{margin:'0',padding:'0',width:`${viewport.width}px`,height:`${viewport.height}px`,overflow:'hidden'});
+    if(doc.body)Object.assign(doc.body.style,{margin:'0',padding:'0',width:`${pageWidth}px`,height:`${pageHeight}px`,overflow:'hidden',transformOrigin:'top left',transform:`translate(${tx}px,${ty}px) scale(${scale})`});
+  }
   function apply() {
     const display=epubDisplay(preferences,viewport,urls);surface.style.background=display.background;
+    if(fixedLayout) {
+      // Fixed-layout (pre-paginated) EPUBs preserve publisher geometry, typography and colors.
+      renderer.style.top='0px';renderer.style.height=`${Math.max(1,viewport.height)}px`;
+      renderer.setAttribute('flow','paginated');renderer.setAttribute('margin','0px');
+      renderer.setAttribute('max-block-size',`${Math.max(1,viewport.height)}px`);
+      renderer.setAttribute('gap','0%');renderer.setAttribute('max-column-count','1');
+      renderer.setAttribute('max-inline-size',`${Math.max(100,viewport.width)}px`);
+      renderer.setStyles('html,body{margin:0!important;padding:0!important;overflow:hidden!important;}*{animation:none!important;transition:none!important;}');
+      renderer.render();
+      for(const content of renderer.getContents())frameFixedDoc(content.doc,content.index);
+      return;
+    }
     renderer.style.top=`${display.top}px`;renderer.style.height=`${Math.max(1,viewport.height-display.top-display.bottom)}px`;
     renderer.setAttribute('flow',display.flow);renderer.setAttribute('margin','0px');
     renderer.setAttribute('max-block-size',`${Math.max(1,viewport.height-display.top-display.bottom)}px`);
@@ -442,6 +516,7 @@ async function mountEpub<P extends EpubDisplayPreferences>(book:Book,mount:Reade
   const load=(event:Event)=>{
     if(dead||signal.aborted)return;clearSearchMark();cleanupDoc();const {doc,index}=(event as CustomEvent<{doc:Document;index:number}>).detail;
     applyBookStyleAttributes(doc);
+    if(fixedLayout)frameFixedDoc(doc,index);
     const iframe=doc.defaultView?.frameElement;
     if(mount.metadata?.title)iframe?.setAttribute('title',mount.metadata.title);
     doc.documentElement.lang ||= metadataLanguage(book.metadata?.language)??'';
@@ -515,8 +590,15 @@ async function mountEpub<P extends EpubDisplayPreferences>(book:Book,mount:Reade
       else if(target.kind==='previous')await cancellable(renderer.prev(undefined,active),active);
       else if(target.kind==='location') {
         if(target.location.format!=='epub')throw new ReaderError('invalid_location');
-        const resolved=book.resolveCFI(target.location.cfi);if(!resolved||!book.sections[resolved.index])throw new ReaderError('invalid_location');
-        await cancellable(renderer.goTo(resolved),active);
+        const cfi=target.location.cfi,chapter=target.location.chapter;
+        const resolved=book.resolveCFI(cfi);if(!resolved||!book.sections[resolved.index])throw new ReaderError('invalid_location');
+        let nav:Navigation=resolved;
+        if(!resolved.anchor&&chapter) {
+          const match=(tocBySection.get(resolved.index)??[]).find(entry=>entry.label===chapter&&entry.cfi===cfi&&(entry.fragment||entry.anchor));
+          if(match?.fragment){const frag=match.fragment;nav={index:resolved.index,anchor:(doc:Document)=>findFragmentNode(doc,frag)};}
+          else if(match?.anchor){nav={index:resolved.index,anchor:match.anchor};}
+        }
+        await cancellable(renderer.goTo(nav),active);
       } else if(target.kind==='progression') {
         if(!Number.isFinite(target.value)||target.value<0||target.value>1)throw new ReaderError('invalid_location');
         const sizes=book.sections.map(s=>s.linear==='no'?0:s.size),total=sizes.reduce((a,b)=>a+b,0);let remaining=total*target.value,index=0;

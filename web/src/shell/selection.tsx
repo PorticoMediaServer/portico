@@ -167,6 +167,26 @@ export function createShellSelection(context: ShellAssemblyContext, playback: Ho
       const item = homeEntrySelection(spotlight.entry, platform); if (!item) throw new Error('spotlight-identity-required');
       controller.openMenu(spotlightId(spotlight), controller.key(item)); await controller.executeMenu('watchlist');
     },
+    setRowMyList: async (row: HomeRow, entry: ContentEntry) => {
+      const item = homeEntrySelection(entry, platform); if (!item) throw new Error('home-library-identity-required');
+      const key = controller.key(item), id = windowId(row);
+      try {
+        controller.openMenu(id, key);
+      } catch (error) {
+        if ((error as {code?: unknown})?.code !== 'unregistered-home-entry') throw error;
+        const heroWindowId = `${id}:hero`, sectionOrder = Math.max(0, document().rows.indexOf(row));
+        const registered = controller.registerWindow({id: heroWindowId, row, sectionOrder, entries: [entry]});
+        if (!registered.ok) throw Object.assign(new Error(registered.reason), {code: registered.reason});
+        try {
+          controller.openMenu(heroWindowId, key);
+          await controller.executeMenu('watchlist');
+        } finally {
+          registered.unregister();
+        }
+        return;
+      }
+      await controller.executeMenu('watchlist');
+    },
     openMore: (row: HomeRow, entry: ContentEntry, element: HTMLElement) => perform(() => {
       const item = homeEntrySelection(entry, platform); if (!item) throw new Error('home-library-identity-required');
       anchor.current = element; controller.openMenu(windowId(row), controller.key(item));

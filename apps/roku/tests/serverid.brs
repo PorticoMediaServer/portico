@@ -32,6 +32,22 @@ sub main()
     reply(0, 0, invalid)
     check("no answer: no token sent, and the address is not called another server", not tokenSent() and m.top.serverChanged = "" and m.held.result.error.code = "unreachable")
 
+    ' Negative Roku cURL transport error codes (-7, -28, -56) normalize to status 0 / unreachable
+    for each curlErr in [-7, -28, -56]
+        fresh("srv_home")
+        renew()
+        reply(0, curlErr, invalid)
+        check("cURL transport error " + curlErr.toStr() + " during renewal is unreachable, not notPortico", not tokenSent() and m.top.serverChanged = "" and m.held.result.status = 0 and m.held.result.error.code = "unreachable")
+        check("serverAnswer treats " + curlErr.toStr() + " as unreachable", serverAnswer(curlErr, invalid, "srv_home") = "unreachable")
+    end for
+
+    fresh("srv_home")
+    m.waiting = []
+    homeReply = {result: invalid}
+    send({method: "GET", path: "/v1/home", reply: homeReply, public: false}, false)
+    reply(0, -56, invalid)
+    check("normal request cURL error normalizes status to 0 and code unreachable", homeReply.result <> invalid and not homeReply.result.ok and homeReply.result.status = 0 and homeReply.result.error.code = "unreachable")
+
     fresh("")
     renew()
     check("a sign-in kept with no server id: signed out, nothing sent", m.sent.count() = 0 and m.top.signInEnded = true)

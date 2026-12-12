@@ -11,7 +11,7 @@ import {useTheme} from '../kit/theme';
 import {useMotion} from '../kit/useMotion';
 import {sameDestination} from './tv-focus';
 import {HomeScreen} from './HomeScreen';
-import {canOpenLibrary, librariesDestination, mediumRailMetrics, phoneBarHeight, sameAuthority, selectedTab, shellLayout, type ShellDestination, type ShellTab} from './model';
+import {canOpenLibrary, librariesDestination, mediumRailMetrics, phoneBarHeight, sameAuthority, selectedTab, shellLayout, visibleLibraries, type ShellDestination, type ShellTab} from './model';
 import {nativeScreenChromeHidden, subscribeNativeScreenChrome} from './chrome';
 import type {NativeShellRuntime, NativeShellSnapshot} from './runtime';
 import type {NativeShellRoute} from './routes';
@@ -31,8 +31,8 @@ const topRoute = (stacks: NativeShellRuntime['stacks']): NativeShellRoute | unde
   const value = stacks?.getSnapshot();
   return value?.stacks.find(stack => stack.tab === value.active)?.presentations.at(-1)?.route;
 };
-/** Pages that take the whole screen, without the tab bar. */
-const immersiveRoute = (route: NativeShellRoute | undefined) => route?.kind === 'read' || route?.kind === 'channel';
+/** Pages that take the whole screen, without the tab bar or rail. */
+const immersiveRoute = (route: NativeShellRoute | undefined) => route?.kind === 'read' || route?.kind === 'channel' || route?.kind === 'profiles' || route?.kind === 'servers';
 
 type ScrolledStore = Readonly<{subscribe: (listener: () => void) => () => void; getSnapshot: () => boolean}>;
 function TouchHomeHeader({scrolledStore, playOn, ...props}: Omit<React.ComponentProps<typeof PhoneHomeHeader>, 'scrolled'> & {scrolledStore: ScrolledStore; playOn?: NativeShellRuntime['playOn']}) {
@@ -143,7 +143,16 @@ export function TouchShell({runtime, snapshot}: {runtime: NativeShellRuntime; sn
     // Back does, instead of the watch page staying drawn over the new screen (W3 F7).
     const playback = runtime.playback, fold = playback && nativeShellBackTransition(playback.dock, playback.getSnapshot(), snapshot.authority, false);
     if (playback && fold) {void playback.onTransition(fold).catch(runtime.reportError); if (selectedTab(destination) === tab) return;}
-    if (selectedTab(destination) === tab) {if (stacks) stacks.reselectTab(destination); else runtime.scrollToTop(destination); return;}
+    if (selectedTab(destination) === tab) {
+      const activeStack = stacks?.getSnapshot().stacks.find(stack => stack.tab === tab);
+      const atStackRoot = !activeStack || activeStack.presentations.length <= 1;
+      if (tab === 'libraries' && destination.kind === 'library' && atStackRoot && visibleLibraries(runtime.getSnapshot().libraries, false).length !== 1) {
+        navigate({kind: 'libraries'});
+        return;
+      }
+      if (stacks) stacks.reselectTab(destination); else runtime.scrollToTop(destination);
+      return;
+    }
     if (tab !== 'libraries') {
       if (tab === 'search') navigate({kind: 'search'}, true); else navigate({kind: tab}, true);
       return;
@@ -209,7 +218,10 @@ export function TouchShell({runtime, snapshot}: {runtime: NativeShellRuntime; sn
       {settingsPage && <View style={{position: 'absolute', inset: 0, paddingLeft: sideNavigation ? sideWidth : 0, paddingBottom: settingsSheet ? 0 : pageBottom}}>{runtime.renderDestination(destination, openLibrary)}</View>}
     </>}
     {!snapshot.selectionActive && (stacks ? !immersiveRoute(stackTop) : snapshot.contentVisible !== false) && !chromeHidden && (<>
-      {sideNavigation && (!!stacks || snapshot.contentVisible !== false) && <MediumRail expanded={layout.kind === 'desktop' && sidebarOpen} onToggle={layout.kind === 'desktop' && !railHeld ? toggleSidebar : undefined} serverName={snapshot.serverName} libraries={snapshot.libraries} hasLiveTV={snapshot.hasLiveTV} destination={railDestination} profile={snapshot.profile} unread={snapshot.unreadNotifications}
+      {sideNavigation && (!!stacks || snapshot.contentVisible !== false) && <MediumRail expanded={layout.kind === 'desktop' && sidebarOpen} onToggle={layout.kind === 'desktop' && !railHeld ? toggleSidebar : undefined} serverName={snapshot.serverName} libraries={snapshot.libraries} hasLiveTV={snapshot.hasLiveTV} destination={railDestination}
+        activeSection={stackTop?.kind === 'server-dashboard' ? 'server' : stackTop?.kind === 'notifications' ? 'notifications' : undefined}
+        hidden={!!snapshot.mediaExpanded}
+        profile={snapshot.profile} unread={snapshot.unreadNotifications}
         serverAction={snapshot.account.serverAction && {id: snapshot.account.serverAction.id, label: snapshot.account.serverAction.label, onPress: snapshot.account.serverAction.onPress}} activity={runtime.ownerActivity}
         notificationAction={notifications && {label: notifications.label, onPress: notifications.onPress}}
         profileRef={avatarRef} short={dimensions.height - insets.top - insets.bottom < 800}

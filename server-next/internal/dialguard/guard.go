@@ -40,6 +40,14 @@ func (g *Guard) ListensOn(port int) {
 	}
 }
 
+// OwnPort returns the configured Portico listen port, or 0 if unset.
+func (g *Guard) OwnPort() int {
+	if g == nil {
+		return 0
+	}
+	return int(g.ownPort.Load())
+}
+
 // CheckDial refuses forbidden IP classes and Portico's own listen address/port.
 func (g *Guard) CheckDial(address string) error {
 	ap, err := netip.ParseAddrPort(address)
@@ -50,7 +58,7 @@ func (g *Guard) CheckDial(address string) error {
 		return &RefusedError{What: why}
 	}
 	if g != nil {
-		if port := g.ownPort.Load(); port != 0 && int(ap.Port()) == int(port) && ownAddress(ap.Addr().Unmap()) {
+		if port := g.ownPort.Load(); port != 0 && int(ap.Port()) == int(port) && ownAddress(ap.Addr().Unmap().WithZone("")) {
 			return &RefusedError{What: "Portico's own address"}
 		}
 	}
@@ -66,6 +74,9 @@ func (g *Guard) Control(_, address string, _ syscall.RawConn) error {
 // Forbidden names the forbidden address class when outbound connections must never reach ip,
 // or returns "" when ip is allowed (public or RFC1918/CGNAT/ULA private).
 func Forbidden(ip netip.Addr) string {
+	if ip.Zone() != "" {
+		return "a scoped IPv6 address"
+	}
 	ip = ip.Unmap()
 	if inner, ok := embeddedIPv4(ip); ok {
 		if why := Forbidden(inner); why != "" {
@@ -115,13 +126,14 @@ var interfaceAddrs = net.InterfaceAddrs
 
 // ownAddress says whether ip is assigned to one of this machine's network interfaces.
 func ownAddress(ip netip.Addr) bool {
+	ip = ip.Unmap().WithZone("")
 	addrs, err := interfaceAddrs()
 	if err != nil {
 		return true // cannot tell, so do not risk it
 	}
 	for _, a := range addrs {
 		if n, ok := a.(*net.IPNet); ok {
-			if mine, ok := netip.AddrFromSlice(n.IP); ok && mine.Unmap() == ip {
+			if mine, ok := netip.AddrFromSlice(n.IP); ok && mine.Unmap().WithZone("") == ip {
 				return true
 			}
 		}

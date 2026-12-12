@@ -90,6 +90,16 @@ func resolvePreferenceLanguages(values DeliveryPreferenceReader, key, appLanguag
 	return out
 }
 
+// AutomaticSubtitles resolves a viewer's subtitle preferences against the
+// session's chosen audio language into a subtitles.AutoChoice.
+func AutomaticSubtitles(values DeliveryPreferenceReader, audioLanguage, appLanguage string) subtitles.AutoChoice {
+	var trace *DecisionTrace
+	if audioLanguage != "" {
+		trace = &DecisionTrace{Audio: &TraceAudio{Language: audioLanguage}}
+	}
+	return automaticSubtitles(values, trace, appLanguage)
+}
+
 func automaticSubtitles(values DeliveryPreferenceReader, trace *DecisionTrace, appLanguages ...string) subtitles.AutoChoice {
 	var out subtitles.AutoChoice
 	appLanguage := ""

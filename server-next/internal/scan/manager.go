@@ -17,18 +17,25 @@ type Manager struct {
 	scanner *Scanner
 	jobs    *jobs.Runner
 
-	mu      sync.Mutex
-	stats   map[string]Stats // by library, for the scan running or last run since the server started
-	watcher *watcher         // set while Run is going, where folders can be watched
-	changed chan string      // libraries with a change to look at, while Run is going
-	watched map[string]bool  // the libraries whose every folder is watched
-	running bool             // Run is going: what is watched is known
-	pending map[string]bool  // library scans not covered by the active job; true follows schedules
+	mu         sync.Mutex
+	stats      map[string]Stats             // by library, for the scan running or last run since the server started
+	watcher    *watcher                     // set while Run is going, where folders can be watched
+	changed    chan string                  // libraries with a change to look at, while Run is going
+	watched    map[string]bool              // the libraries whose every folder is watched
+	watchRoots map[string]map[string]string // library -> root path -> folderID (dev:ino) at watch time
+	running    bool                         // Run is going: what is watched is known
+	pending    map[string]bool              // library scans not covered by the active job; true follows schedules
 
 	// AfterScan, when set, is called with a library's public id after a scan of it ends
 	// without error: what the scan found is then looked up.
 	// startedAt is when the scan started: what it added was added since.
 	AfterScan func(ctx context.Context, library string, startedAt time.Time)
+	// OnScanStart, when set, is called as a library scan begins.
+	OnScanStart func(lib db.Library, params ScanParams)
+	// OnScanFinish, when set, is called after a library scan finishes without error.
+	OnScanFinish func(ctx context.Context, lib db.Library, stats Stats, took time.Duration)
+	// OnItemsRemoved, when set, is called when scheduled trash cleanup removes missing titles.
+	OnItemsRemoved func(lib db.Library, items []db.RemovedItem)
 }
 
 // library is the lane scans and library removals share, so that a library is never removed
@@ -39,7 +46,7 @@ const library = "library"
 // (Scan now, Scan all files); removing a library is started only by its own route, which
 // asks for the library's name first.
 func NewManager(runner *jobs.Runner, scanner *Scanner) *Manager {
-	m := &Manager{scanner: scanner, jobs: runner, stats: map[string]Stats{}, watched: map[string]bool{}, pending: map[string]bool{}}
+	m := &Manager{scanner: scanner, jobs: runner, stats: map[string]Stats{}, watched: map[string]bool{}, watchRoots: map[string]map[string]string{}, pending: map[string]bool{}}
 	exists := func(ctx context.Context, req jobs.Request) error {
 		_, err := m.library(ctx, req.Target.Library)
 		return err
@@ -203,6 +210,9 @@ func (m *Manager) scan(ctx context.Context, work jobs.Work) error {
 		work.Progress(int64(stats.Files), 0)
 	}
 	started := time.Now()
+	if m.OnScanStart != nil {
+		m.OnScanStart(lib, params)
+	}
 	stats, err := scanner.Scan(ctx, lib)
 	m.mu.Lock()
 	m.stats[lib.PublicID] = stats
@@ -213,6 +223,9 @@ func (m *Manager) scan(ctx context.Context, work jobs.Work) error {
 	if err == nil {
 		// Folders the scan found are watched from now on.
 		m.rewatch(ctx, lib, false)
+		if m.OnScanFinish != nil {
+			m.OnScanFinish(ctx, lib, stats, time.Since(started))
+		}
 		if m.AfterScan != nil {
 			m.AfterScan(ctx, lib.PublicID, started)
 		}

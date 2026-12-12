@@ -14,7 +14,7 @@ export type DownloadsApi = {request<T>(path: string, method?: string, body?: unk
 export type DownloadTarget = Readonly<{versionId?: string; mediaId?: string; mediaIds?: readonly string[]}>;
 export type ContainerDownloadTarget = Readonly<{kind: DownloadRequestKind; id: string; title?: string}>;
 export type ContainerDownloadPolicy = Readonly<{episodes: DownloadEpisodes; keepNext?: number}>;
-export type TrackedDownloadRequest = Readonly<{request: DownloadRequest; title: string; error?: string}>;
+export type TrackedDownloadRequest = Readonly<{request: DownloadRequest; title: string; error?: string; downloadId?: string; targetKind?: string; targetId?: string; selection?: string; keepNext?: number; quality?: string}>;
 export type DownloadsSnapshot = Readonly<{phase: 'idle' | 'loading' | 'ready' | 'error'; items: readonly DownloadPreparation[]; usage?: DownloadUsage; busy: readonly string[]; error?: string; failure?: unknown; unavailable?: boolean; nextCursor: string; loadingMore: boolean; requests: readonly TrackedDownloadRequest[]}>;
 
 /** Stable local identity for one title of a request. The length makes both ids reversible. */
@@ -26,19 +26,29 @@ export function downloadCopyReference(id: string): {downloadId: string; itemId: 
 }
 const titleFacts = (title: ServerTitle): DownloadTitle => ({kind: title.kind === 'book' ? 'ebook' : title.kind === 'audiobook' ? 'audiobook_file' : title.kind === 'track' ? 'song' : title.kind === 'issue' ? 'comic' : title.kind, title: title.title, parentTitle: title.parentTitle ?? '', parentId: '', groupId: '', groupTitle: '', groupNumber: title.seasonNumber ?? null, number: title.episodeNumber ?? null, artist: title.artist ?? '', year: 0, durationSeconds: 0, onServer: true});
 export function downloadPreparation(download: Download, title: ServerTitle, profileId = ''): DownloadPreparation {
-  const state = title.state === 'received' ? 'received' : download.paused ? 'paused' : title.state === 'waiting' ? 'queued' : title.state === 'preparing' ? 'running' : title.state === 'leftOut' ? 'unavailable' : title.state === 'ready' || title.state === 'expired' || title.state === 'failed' ? title.state : 'queued';
+  const state = title.state === 'received' ? 'received'
+    : title.state === 'leftOut' ? 'unavailable'
+    : title.state === 'failed' || title.state === 'expired' ? title.state
+    : download.paused || title.state === 'paused' ? 'paused'
+    : title.state === 'waiting' ? 'queued'
+    : title.state === 'preparing' ? 'running'
+    : title.state === 'ready' ? 'ready'
+    : 'queued';
   const total = title.sizeBytes ?? title.totalBytes ?? 0, done = title.doneBytes ?? 0;
   return Object.freeze<DownloadPreparation>({id: downloadCopyId(download.id, title.itemId), downloadId: download.id, itemId: title.itemId, versionId: download.versionId, libraryId: '', profileId,
     title: titleFacts(title), quality: download.quality, origin: download.counts.titles > 1 ? 'container' : 'item', batchId: download.id, state, reason: title.reason ?? '',
     artifact: {kind: download.quality === 'original' ? 'source' : 'prepared', ref: download.versionId ?? '', sha256: '', bytes: total, estimated: state !== 'ready', container: '', contentType: '', fileName: ''},
     progress: {bytesDone: done, bytesTotal: total, bytesTotalEstimated: state !== 'ready', percent: total > 0 ? Math.min(100, done / total * 100) : 0, etaSeconds: null},
-    actions: state === 'ready' || state === 'received' ? ['remove'] : state === 'paused' ? ['resume', 'remove'] : state === 'failed' || state === 'expired' ? ['retry', 'remove'] : ['pause', 'remove'],
+    actions: state === 'ready' || state === 'received' || state === 'unavailable' ? ['remove'] : state === 'paused' ? ['resume', 'remove'] : state === 'failed' || state === 'expired' ? ['retry', 'remove'] : ['pause', 'remove'],
     revision: 0, createdAt: download.createdAt, updatedAt: download.createdAt, readyAt: state === 'ready' ? download.createdAt : '', expiresAt: title.keptUntil ?? ''});
 }
 function requestFacts(download: Download, profileId: string): DownloadRequest {
   const c = download.counts;
-  return {requestId: download.id, total: c.titles, totalKnown: true, state: c.waiting ? 'preparing' : 'complete', ready: c.ready, preparing: download.items?.filter(t => t.state === 'preparing').length ?? 0,
-    queued: Math.max(0, c.waiting - (download.items?.filter(t => t.state === 'preparing').length ?? 0)), failed: c.failed, paused: download.paused ? c.waiting : 0,
+  const preparing = download.paused ? 0 : (download.items?.filter(t => t.state === 'preparing').length ?? 0);
+  const paused = download.paused ? c.waiting : (download.items?.filter(t => t.state === 'paused').length ?? 0);
+  const queued = download.paused ? 0 : Math.max(0, c.waiting - preparing - paused);
+  return {requestId: download.id, total: c.titles, totalKnown: true, state: c.waiting ? 'preparing' : 'complete', ready: c.ready, preparing,
+    queued, failed: c.failed, paused,
     items: (download.items ?? []).map(title => ({itemId: title.itemId, reason: title.reason, preparation: downloadPreparation(download, title, profileId)})), nextCursor: ''};
 }
 export function downloadedBundle(copyId: string, downloaded: DownloadedItem): DownloadBundle {
@@ -54,12 +64,30 @@ export function downloadedBundle(copyId: string, downloaded: DownloadedItem): Do
     const key = subtitle.part && subtitle.format === 'vtt' ? `${facts}:${ordinal}` : subtitle.id;
     const group = groups.get(key) ?? []; group.push(subtitle); groups.set(key, group);
   }
+  const isEpisode = item.kind === 'episode';
+  const artist = item.author || (item.kind === 'track' ? (item.rootTitle || item.root?.title || '') : '');
+  const parentId = isEpisode ? (item.rootId || item.parentId || '') : (item.parentId || '');
+  const parentTitle = isEpisode ? (item.rootTitle || item.root?.title || item.parent?.title || '') : (item.parent?.title || '');
+  const groupId = isEpisode ? (item.rootId ? (item.parentId || '') : '') : (item.rootId || '');
+  const groupTitle = isEpisode ? (item.rootId ? (item.parent?.title || '') : '') : (item.rootTitle || item.root?.title || '');
   return {preparationId: copyId, itemId: item.id, quality: downloaded.quality, qualityLabel: downloaded.quality,
-    title: {...titleFacts({itemId: item.id, kind: item.kind, title: item.title, state: 'ready'}), year: item.year ?? 0, durationSeconds: (item.durationMs ?? 0) / 1000, parentId: item.parentId ?? '', parentTitle: item.parent?.title ?? ''}, overview: item.summary ?? '',
+    title: {
+      ...titleFacts({itemId: item.id, kind: item.kind, title: item.title, state: 'ready', parentTitle, seasonNumber: item.parentIndex, episodeNumber: item.index, artist}),
+      year: item.year ?? 0,
+      durationSeconds: (item.durationMs ?? 0) / 1000,
+      parentId,
+      parentTitle,
+      groupId,
+      groupTitle,
+    },
+    overview: item.summary ?? '',
     media: {container: downloaded.files[0]?.container ?? '', videoCodec: '', audioCodec: '', width: 0, height: 0}, artwork: [],
     chapters: downloaded.chapters.map((c, index) => ({index, title: c.title ?? '', startSeconds: c.startMs / 1000, endSeconds: (downloaded.chapters[index + 1]?.startMs ?? item.durationMs ?? c.startMs) / 1000})),
     markers: downloaded.markers.map(m => ({kind: m.type, startSeconds: m.startMs / 1000, endSeconds: m.endMs / 1000, automatic: m.automaticSafe})),
-    audio: downloaded.audio.map((a, index) => ({index: Number(a.id) || index, language: a.language ?? '', title: a.title ?? '', codec: a.codec, channels: a.channels ?? 0, default: a.default ?? false})),
+    audio: downloaded.audio.map((a, index) => {
+      const parsed = a.id.trim() !== '' ? Number(a.id) : NaN;
+      return {index: Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : index, language: a.language ?? '', title: a.title ?? '', codec: a.codec, channels: a.channels ?? 0, default: a.default ?? false};
+    }),
     subtitles: [...groups.values()].map(group => {
       const s = group[0]!;
       const form = s.format === 'srt' ? 'vtt' : s.format === 'ssa' ? 'ass' : s.format === 'sup' ? 'pgs' : s.format;
@@ -77,6 +105,7 @@ export class DownloadsService {
   private watching = false;
   private disposed = false;
   private generation = 0;
+  private usageSerial = 0;
   private refreshing?: Promise<void>;
   private deviceId = '';
   private downloads = new Map<string, Download>();
@@ -98,7 +127,18 @@ export class DownloadsService {
     }));
     this.publish({phase: 'ready', error: undefined, failure: undefined, unavailable: false,
       items,
-      requests: downloads.filter(d => this.deviceId && d.deviceId === this.deviceId && (d.counts.titles > 1 || ['show', 'season', 'album', 'artist', 'playlist', 'book'].includes(d.target.kind))).map(d => ({title: d.target.title, request: requestFacts(d, this.profileId)}))});
+      requests: downloads
+        .filter(d => (!this.deviceId || d.deviceId === this.deviceId) && (d.counts.titles > 1 || (d.keepNext ?? 0) > 0 || ['show', 'season', 'album', 'artist', 'playlist', 'book'].includes(d.target.kind)))
+        .map(d => ({
+          title: d.target.title,
+          request: requestFacts(d, this.profileId),
+          downloadId: d.id,
+          targetKind: d.target.kind,
+          targetId: d.target.id,
+          selection: d.selection,
+          ...(d.keepNext ? {keepNext: d.keepNext} : {}),
+          quality: d.quality,
+        }))});
   }
   refresh(): Promise<void> {
     if (this.disposed) return Promise.resolve();
@@ -111,13 +151,15 @@ export class DownloadsService {
         const downloads = await listDownloads(this.api, this.everyDevice, this.lifetime.signal);
         if (generation !== this.generation || this.disposed) return;
         this.show(downloads);
-        void readDownloadUsage(this.api, this.lifetime.signal).then(u => {if (generation === this.generation) this.publish({usage: {profileId: this.profileId, profileBytes: u.copiesBytes, profileCount: downloads.length, serverBytes: u.copiesBytes, serverCount: downloads.length, distinctArtifactBytes: u.copiesBytes, maxPreparedBytes: 0, remainingBytes: null, retentionDays: 0, profiles: []}});}, () => {});
+        const usageTurn = ++this.usageSerial;
+        void readDownloadUsage(this.api, this.lifetime.signal).then(u => {if (generation === this.generation && usageTurn === this.usageSerial && !this.disposed) this.publish({usage: {profileId: this.profileId, profileBytes: u.copiesBytes, profileCount: downloads.length, serverBytes: u.copiesBytes, serverCount: downloads.length, distinctArtifactBytes: u.copiesBytes, maxPreparedBytes: 0, remainingBytes: null, retentionDays: 0, profiles: []}});}, () => {});
       } catch (e) {
         if (generation !== this.generation || this.disposed) return;
         const unavailable = (e as {status?: number; code?: string})?.status === 404 || (e as {code?: string})?.code === 'downloads_unavailable';
         this.publish(unavailable ? {phase: 'ready', unavailable: true, error: undefined, failure: undefined} : {phase: this.state.items.length ? 'ready' : 'error', unavailable: false, failure: e, error: serviceProblem(e, 'downloads', 'downloads.error.load', 'load')});
       } finally {
-        if (this.watching && !this.disposed && generation === this.generation && (this.state.failure || this.state.items.some(p => p.state === 'queued' || p.state === 'running'))) this.timer = setTimeout(() => void this.refresh(), this.pollMs);
+        const activeWaiting = [...this.downloads.values()].some(d => !d.paused && d.counts.waiting > 0);
+        if (this.watching && !this.disposed && generation === this.generation && (this.state.failure || this.state.items.some(p => p.state === 'queued' || p.state === 'running') || activeWaiting)) this.timer = setTimeout(() => void this.refresh(), this.pollMs);
       }
     })();
     this.refreshing = task.finally(() => {if (this.refreshing === pending) this.refreshing = undefined;});
@@ -182,6 +224,19 @@ export class DownloadsService {
       await this.refreshing; await this.refresh();
     } catch (e) {this.publish({failure: e, error: serviceProblem(e, 'downloads', 'downloads.error.action', 'action')});}
     finally {this.publish({busy: this.state.busy.filter(id => id !== preparation.id)});}
+  }
+  /** Updates or stops (keepNext=0) a smart download "keep the next N" rule via PATCH /v1/downloads/{id}. */
+  async updateKeepNext(downloadId: string, keepNext: number): Promise<void> {
+    this.publish({busy: [...this.state.busy, downloadId], error: undefined, failure: undefined});
+    try {
+      await changeDownload(this.api, downloadId, {keepNext}, this.lifetime.signal);
+      await this.refreshing; await this.refresh();
+    } catch (e) {
+      this.publish({failure: e, error: serviceProblem(e, 'downloads', 'downloads.error.action', 'action')});
+      throw e;
+    } finally {
+      this.publish({busy: this.state.busy.filter(id => id !== downloadId)});
+    }
   }
   async grant(preparation: Pick<DownloadPreparation, 'id'>, _renew?: string): Promise<DownloadGrant> {
     if (this.state.items.some(item => item.id === preparation.id && item.state === 'received')) throw new Error(unreadableServerResponse);

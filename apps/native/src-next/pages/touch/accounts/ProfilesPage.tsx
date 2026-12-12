@@ -11,7 +11,7 @@ const t = defaultI18n.t;
 export function ProfilesPage({testID, picker, children, onBack, backDisabled}: {
   testID: string; picker: React.ReactNode; children?: React.ReactNode; onBack?: () => void; backDisabled?: boolean;
 }) {
-  return <SignInFrame testID={testID}
+  return <SignInFrame testID={testID} wide
     back={onBack ? {label: t('action.back'), onPress: onBack, disabled: backDisabled, testID: `${testID}-back`} : undefined}>
     {picker}{children}
   </SignInFrame>;

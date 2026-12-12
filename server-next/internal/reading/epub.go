@@ -355,7 +355,7 @@ func ncxContents(a *archive, name string, inSpine map[string]bool) []Contents {
 				}
 			}
 		case xml.CharData:
-			if inText && len(stack[len(stack)-1].title) < 4*maxTitle {
+			if inText && len(stack) > 0 && len(stack[len(stack)-1].title) < 4*maxTitle {
 				stack[len(stack)-1].title += string(t)
 			}
 		case xml.EndElement:
@@ -363,6 +363,7 @@ func ncxContents(a *archive, name string, inSpine map[string]bool) []Contents {
 			case "text":
 				inText = false
 			case "navPoint":
+				inText = false
 				if len(stack) > 0 {
 					stack = stack[:len(stack)-1]
 				}

@@ -164,6 +164,8 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
     // window was a second manager, and it could take a valid in-region landing away.
     if (holder) return;
     const intended = chosen();
+    // No reachable control mounted yet: wait for the first member to join and claim focus.
+    if (!intended) return;
     const settled = () => !!holder;
     // One request, once, while focus is nowhere: the native guide owns where it lands.
     seeking.current = seekFocus(() => intended ?? chosen(), settled, undefined, () => { seeking.current = undefined; });
@@ -242,8 +244,10 @@ const Guide = forwardRef<GuideNode, GuideProps>(function TVFocusGuideView(props,
     }
     if (node && !wrapped.current) {
       const own = node.setDestinations;
-      wrapped.current = {node, own};
-      node.setDestinations = destinations => {setImperative(true); own.call(node, destinations);};
+      if (typeof own === 'function') {
+        wrapped.current = {node, own};
+        node.setDestinations = destinations => {setImperative(true); own.call(node, destinations);};
+      }
     }
     if (typeof ref === 'function') ref(node);
     else if (ref) (ref as {current: GuideNode | null}).current = node;

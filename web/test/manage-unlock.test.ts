@@ -33,7 +33,7 @@ async function mounted(value: ShellIdentity, onSwitchProfile: (id: string, pin: 
     '@tanstack/react-router': {useNavigate: () => () => {}, useRouterState: ({select}: any) => select({location}), Link: 'Link'},
     '../kit/theme': {useSizeClass: () => 'expanded', useCoarsePointer: () => false, useWindowScrollAnchor() {}}, './viewport': {useShellScrolled: () => false}, './window-chrome': {usePageWindowChrome: () => ({})},
     '../kit/shell': {AccountMenu: 'AccountMenu', ProfileAvatar: 'ProfileAvatar', ProfileAvatarFace: 'ProfileAvatarFace'},
-    '../kit/selection': {PhoneSelectionProvider: ({children}: any) => children, usePhoneSelectionPresent: () => false}, '../kit/overlays': {Dialog: 'Dialog', MenuItem: 'MenuItem'}, '../kit/controls': {Button: 'Button', TextField: 'TextField'},
+    '../kit/selection': {PhoneSelectionProvider: ({children}: any) => children, usePhoneSelectionPresent: () => false}, '../kit/overlays': {Dialog: 'Dialog', MenuItem: 'MenuItem', usePresence: (open: boolean) => open, useRetained: <T,>(value: T) => value}, '../kit/controls': {Button: 'Button', TextField: 'TextField'},
     './SwitchProfileServerHost': {SwitchProfileServerHost: 'SwitchProfileServerHost', HostedServerOpening: 'HostedServerOpening'},
     './model': {activeLibraryId: () => undefined, isLibraryLocation: () => false, rememberLibrary() {}, rememberedLibrary: () => undefined, showOwnerActivity: () => true},
     './profile-pin-enter': profilePinEnter, '../kit/accounts/pin-feedback': {usePINLockSeconds: () => lockSeconds}});

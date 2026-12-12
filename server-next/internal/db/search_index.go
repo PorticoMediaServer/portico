@@ -164,18 +164,20 @@ type searchIndex struct {
 	read  *sql.DB
 	write *sql.DB // the indexer's own connection
 
-	cursor   atomic.Int64 // the last change the file being searched reflects; -1 with no file
-	epoch    string       // main.db's epoch for the file currently open on write/read
-	rebuilds chan chan error
-	ctx      context.Context
-	cancel   context.CancelFunc
-	done     chan struct{}
+	cursor        atomic.Int64 // the last change the file being searched reflects; -1 with no file
+	seasonFanouts atomic.Int64 // number of season-triggered child re-index fan-outs
+	epoch         string       // main.db's epoch for the file currently open on write/read
+	seasonLabels  map[int64]string
+	rebuilds      chan chan error
+	ctx          context.Context
+	cancel       context.CancelFunc
+	done         chan struct{}
 }
 
 // StartSearch opens the search index at path, or starts building it, and keeps it following
 // the main database until Close. Call it once, before the first search.
 func (d *DB) StartSearch(path string, log *slog.Logger) {
-	ix := &searchIndex{d: d, path: path, log: log, rebuilds: make(chan chan error), done: make(chan struct{})}
+	ix := &searchIndex{d: d, path: path, log: log, seasonLabels: map[int64]string{}, rebuilds: make(chan chan error), done: make(chan struct{})}
 	ix.ctx, ix.cancel = context.WithCancel(context.Background())
 	ix.cursor.Store(-1)
 	removeSearchFile(path + ".new") // what a rebuild left behind if the server stopped in the middle of one
@@ -354,12 +356,12 @@ func searchFirst(word string) string { return searchFirstMark + word }
 // searchItemDocs reads items from the main database as index rows. tail is the condition,
 // with any order and limit. present lists every item found, in the order read, including
 // those of kinds that are not searched.
-func (d *DB) searchItemDocs(ctx context.Context, tail string, args ...any) (docs []searchDoc, present []int64, err error) {
+func (d *DB) searchItemDocs(ctx context.Context, tail string, args ...any) (docs []searchDoc, present []int64, unsearched map[int64]ItemKind, err error) {
 	rows, err := d.read.QueryContext(ctx, `SELECT i.id, i.kind, i.title, ifnull(i.original_title, ''), ifnull(i.parent_id, 0),
 		ifnull(i.root_id, 0), ifnull(p.kind, 0), ifnull(p.title, ''), ifnull(r.kind, 0), ifnull(r.title, ''), i.library_id, i.rating_age
 		FROM items i LEFT JOIN items p ON p.id = i.parent_id LEFT JOIN items r ON r.id = i.root_id WHERE `+tail, args...)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer rows.Close()
 	var lines [][3]int64 // for each row of docs: the item, and what it sits under
@@ -369,11 +371,15 @@ func (d *DB) searchItemDocs(ctx context.Context, tail string, args ...any) (docs
 		var title, original, parentTitle, rootTitle string
 		var rating sql.NullInt64
 		if err := rows.Scan(&id, &kind, &title, &original, &parentID, &rootID, &parentKind, &parentTitle, &rootKind, &rootTitle, &library, &rating); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		present = append(present, id)
 		code, searched := searchGroupOf[kind]
 		if !searched {
+			if unsearched == nil {
+				unsearched = map[int64]ItemKind{}
+			}
+			unsearched[id] = kind
 			continue
 		}
 		doc := searchDoc{row: searchRow(code, id)}
@@ -407,7 +413,7 @@ func (d *DB) searchItemDocs(ctx context.Context, tail string, args ...any) (docs
 		docs, lines = append(docs, doc), append(lines, [3]int64{id, parentID, rootID})
 	}
 	if err := rows.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	rows.Close()
 	// The labels of each item and of what it sits under, the same reach a blocked label has.
@@ -420,14 +426,14 @@ func (d *DB) searchItemDocs(ctx context.Context, tail string, args ...any) (docs
 	tagged, err := d.read.QueryContext(ctx, `SELECT t.item_id, t.tag_id FROM item_tags t JOIN tags g ON g.id = t.tag_id
 		WHERE t.item_id`+inIDs+` AND g.kind = ? ORDER BY t.tag_id`, idsJSON(carriers), TagLabel)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer tagged.Close()
 	tags := map[int64][]int64{}
 	for tagged.Next() {
 		var item, tag int64
 		if err := tagged.Scan(&item, &tag); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		tags[item] = append(tags[item], tag)
 	}
@@ -441,7 +447,37 @@ func (d *DB) searchItemDocs(ctx context.Context, tail string, args ...any) (docs
 			docs[n].keys += " " + searchTag(tag)
 		}
 	}
-	return docs, present, tagged.Err()
+	return docs, present, unsearched, tagged.Err()
+}
+
+// searchItemLabels returns a canonical sorted comma-separated list of TagLabel IDs for each
+// requested item ID (empty string when an item has no labels).
+func (d *DB) searchItemLabels(ctx context.Context, ids []int64) (map[int64]string, error) {
+	out := make(map[int64]string, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := d.read.QueryContext(ctx, `SELECT t.item_id, t.tag_id FROM item_tags t JOIN tags g ON g.id = t.tag_id
+		WHERE t.item_id`+inIDs+` AND g.kind = ? ORDER BY t.item_id, t.tag_id`, idsJSON(ids), TagLabel)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	parts := map[int64][]string{}
+	for rows.Next() {
+		var item, tag int64
+		if err := rows.Scan(&item, &tag); err != nil {
+			return nil, err
+		}
+		parts[item] = append(parts[item], strconv.FormatInt(tag, 10))
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for item, tags := range parts {
+		out[item] = strings.Join(tags, ",")
+	}
+	return out, nil
 }
 
 // searchPeopleDocs reads people from the main database as index rows, in the order read.
@@ -533,6 +569,16 @@ func (w searchWriter) under(id int64) ([]int64, error) {
 	return out, rows.Err()
 }
 
+// hasTaggedUnder reports whether any indexed row sitting under id carries a label tag key.
+func (w searchWriter) hasTaggedUnder(id int64) (bool, error) {
+	var one int
+	err := w.queryRow(`SELECT 1 FROM search_titles WHERE search_titles MATCH ? AND keys LIKE '% t%' LIMIT 1`, `"`+searchUnder(id)+`"`).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // apply brings the index up to date with one batch of changes and moves the cursor past it.
 func (ix *searchIndex) apply(changes []Change) error {
 	var items, people []int64
@@ -557,7 +603,8 @@ func (ix *searchIndex) apply(changes []Change) error {
 	defer tx.Rollback()
 	w := searchWriter{newBatchTx(tx)}
 	defer w.close()
-	if err := ix.applyItems(w, items); err != nil {
+	seasonUpdates, seasonDeletes, err := ix.applyItems(w, items)
+	if err != nil {
 		return err
 	}
 	if err := ix.applyPeople(w, items, people); err != nil {
@@ -576,28 +623,68 @@ func (ix *searchIndex) apply(changes []Change) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	for id, labels := range seasonUpdates {
+		ix.seasonLabels[id] = labels
+	}
+	for _, id := range seasonDeletes {
+		delete(ix.seasonLabels, id)
+	}
 	ix.cursor.Store(last)
 	return nil
 }
 
 // applyItems rewrites the rows of the changed items, and of everything under an item whose
 // row changed, because those rows carry its title, tags and rating too. A season has no row
-// of its own to compare, so what is under a changed season is always read again.
-func (ix *searchIndex) applyItems(w searchWriter, items []int64) error {
+// of its own; only its labels propagate to episodes, so episode fan-out runs only when those
+// labels actually change.
+func (ix *searchIndex) applyItems(w searchWriter, items []int64) (map[int64]string, []int64, error) {
 	var under []int64
+	var seasonUpdates map[int64]string
+	var seasonDeletes []int64
 	for len(items) > 0 {
 		n := min(len(items), searchFollowBatch)
-		docs, present, err := ix.d.searchItemDocs(ix.ctx, `i.id`+inIDs, idsJSON(items[:n]))
+		docs, present, unsearched, err := ix.d.searchItemDocs(ix.ctx, `i.id`+inIDs, idsJSON(items[:n]))
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		above := map[int64]bool{} // the changed items whose rows under them are read again
-		for _, id := range present {
-			above[id] = true
-		}
 		for _, doc := range docs {
 			if above[searchRowID(doc.row)], err = w.put(doc); err != nil {
-				return err
+				return nil, nil, err
+			}
+		}
+		var seasons []int64
+		for id, kind := range unsearched {
+			if kind == KindSeason {
+				seasons = append(seasons, id)
+			}
+		}
+		if len(seasons) > 0 {
+			labels, err := ix.d.searchItemLabels(ix.ctx, seasons)
+			if err != nil {
+				return nil, nil, err
+			}
+			if seasonUpdates == nil {
+				seasonUpdates = make(map[int64]string, len(seasons))
+			}
+			for _, id := range seasons {
+				cur := labels[id]
+				prev, known := ix.seasonLabels[id]
+				if known && prev == cur {
+					continue
+				}
+				seasonUpdates[id] = cur
+				if !known && cur == "" {
+					tagged, err := w.hasTaggedUnder(id)
+					if err != nil {
+						return nil, nil, err
+					}
+					if !tagged {
+						continue
+					}
+				}
+				above[id] = true
+				ix.seasonFanouts.Add(1)
 			}
 		}
 		for _, id := range present {
@@ -606,7 +693,7 @@ func (ix *searchIndex) applyItems(w searchWriter, items []int64) error {
 			}
 			below, err := w.under(id)
 			if err != nil {
-				return err
+				return nil, nil, err
 			}
 			under = append(under, below...)
 		}
@@ -616,16 +703,17 @@ func (ix *searchIndex) applyItems(w searchWriter, items []int64) error {
 			if slices.Contains(present, id) {
 				continue
 			}
+			seasonDeletes = append(seasonDeletes, id)
 			gone, err := w.under(id)
 			if err != nil {
-				return err
+				return nil, nil, err
 			}
 			for _, g := range searchGroups {
 				gone = append(gone, searchRow(g.code, id))
 			}
 			for _, row := range gone {
 				if err := w.remove(row); err != nil {
-					return err
+					return nil, nil, err
 				}
 			}
 		}
@@ -637,18 +725,18 @@ func (ix *searchIndex) applyItems(w searchWriter, items []int64) error {
 		for i, row := range under[:n] {
 			ids[i] = searchRowID(row)
 		}
-		docs, _, err := ix.d.searchItemDocs(ix.ctx, `i.id`+inIDs, idsJSON(ids))
+		docs, _, _, err := ix.d.searchItemDocs(ix.ctx, `i.id`+inIDs, idsJSON(ids))
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		for _, doc := range docs {
 			if _, err := w.put(doc); err != nil {
-				return err
+				return nil, nil, err
 			}
 		}
 		under = under[n:]
 	}
-	return nil
+	return seasonUpdates, seasonDeletes, nil
 }
 
 // applyPeople indexes the people the changed items credit, and the people changed themselves.
@@ -732,7 +820,7 @@ func (ix *searchIndex) build() error {
 	}
 	var items, people int
 	for after, more := int64(0), true; more; {
-		docs, present, err := ix.d.searchItemDocs(ix.ctx, `i.id > ? ORDER BY i.id LIMIT ?`, after, searchBuildBatch)
+		docs, present, _, err := ix.d.searchItemDocs(ix.ctx, `i.id > ? ORDER BY i.id LIMIT ?`, after, searchBuildBatch)
 		if err != nil {
 			return err
 		}
@@ -780,6 +868,7 @@ func (ix *searchIndex) build() error {
 		return err
 	}
 	ix.epoch = epoch
+	ix.seasonLabels = map[int64]string{}
 	ix.cursor.Store(head)
 	ix.log.Info("the search index was rebuilt", "items", items, "people", people, "took", time.Since(started).Round(time.Millisecond))
 	return nil

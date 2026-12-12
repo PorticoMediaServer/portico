@@ -110,6 +110,11 @@ type ImportItem struct {
 	DurationMS      int64 // 0 means take the first version's
 	Summary         string
 	Tagline         string
+	Edition         string
+	LockAll         bool
+	DisplaySeason   *int
+	DisplayEpisode  *int
+	AutoOrder       string // e.g. "absolute" for anime shows whose files use absolute numbering
 	// LocalFields names the fields and lists above that an NFO file or the file's own tags
 	// gave (the Field names in metadata.go). They are kept when a provider is asked.
 	LocalFields []string
@@ -142,8 +147,9 @@ type ImportItem struct {
 	// this library's provider can name it (a film in a show library).
 	Unmatched string
 	// ExtraOf makes this item an extra or trailer of the item one of these keys names.
-	ExtraOf   []ItemKey
-	ExtraKind RelationKind
+	ExtraOf      []ItemKey
+	ExtraKind    RelationKind
+	ExtraSubtype string
 }
 
 // ExternalID is an id a provider gave an item or a person.
@@ -210,6 +216,7 @@ type ImportStats struct {
 	FilesChanged int
 	Items        int
 	ItemsNew     int
+	AddedIDs     []int64
 	RowsWritten  int64
 	Took         time.Duration // how long the transaction held the writer, before its commit
 }
@@ -521,7 +528,7 @@ func (im *importer) importItem(it *ImportItem, stats *ImportStats) error {
 	}
 	if found == nil {
 		stats.ItemsNew++
-		return im.createItem(it, parent, keys)
+		return im.createItem(it, parent, keys, stats)
 	}
 	if it.Reread {
 		if err := im.reread(found, it, parent, keys); err != nil {
@@ -531,6 +538,9 @@ func (im *importer) importItem(it *ImportItem, stats *ImportStats) error {
 	im.rows = append(im.rows, found)
 	if it.RereadLocal {
 		if err := im.rereadLocal(found.id, it); err != nil {
+			return err
+		}
+		if err := im.applyImportExtras(found.id, it, true); err != nil {
 			return err
 		}
 	} else if len(it.Images) > 0 {
@@ -559,7 +569,13 @@ func (im *importer) importItem(it *ImportItem, stats *ImportStats) error {
 			return err
 		}
 	}
-	return im.relate(found.id, it)
+	if err := im.relate(found.id, it); err != nil {
+		return err
+	}
+	if it.AutoOrder != "" {
+		return im.setAutoOrder(found.id, it.AutoOrder)
+	}
+	return nil
 }
 
 // describe gives an item its tags and credits.
@@ -601,72 +617,6 @@ func (im *importer) describe(id int64, it *ImportItem) error {
 	return im.flagHolders(id)
 }
 
-// reread brings a stored title up to date with a file that changed where it is: its name,
-// year and place (a track retagged onto another album moves there), and its artists and
-// genres. A title that was matched, or that a person edited, keeps its details and only
-// changes place. The names it was found by before are dropped, so that another file is not
-// taken for it.
-func (im *importer) reread(found *importedItem, it *ImportItem, parent *importedItem, keys []ItemKey) error {
-	var free bool
-	if err := im.queryRow(`SELECT match_state = ? AND locked_fields IS NULL FROM items WHERE id = ?`, MatchNone, found.id).Scan(&free); err != nil {
-		return err
-	}
-	renamed, err := im.rename(found.id, it, parent)
-	if err != nil {
-		return err
-	}
-	*found = *renamed
-	names := map[string]bool{}
-	for _, key := range keys {
-		if key.Kind == KeyName {
-			names[key.Key] = true
-		}
-	}
-	rows, err := im.tx.Query(`SELECT key FROM item_keys WHERE item_id = ? AND kind = ?`, found.id, KeyName)
-	if err != nil {
-		return err
-	}
-	var old []string
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			rows.Close()
-			return err
-		}
-		old = append(old, key)
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	for _, key := range old {
-		if names[key] {
-			continue
-		}
-		if _, err := im.exec(`DELETE FROM item_keys WHERE library_id = ? AND kind = ? AND key = ?`, im.batch.LibraryID, KeyName, key); err != nil {
-			return err
-		}
-		delete(im.items, ItemKey{Kind: KeyName, Key: key})
-	}
-	if it.RereadLocal {
-		return im.rereadSeries(found.id, it)
-	}
-	if !free {
-		return nil
-	}
-	if err := im.rereadSeries(found.id, it); err != nil {
-		return err
-	}
-	if _, err := im.exec(`DELETE FROM credits WHERE item_id = ?`, found.id); err != nil {
-		return err
-	}
-	// Only what the files give is replaced: the owner's labels, which can keep the title from
-	// a profile, and moods from title data stay.
-	if _, err := im.exec(`DELETE FROM item_tags WHERE item_id = ? AND tag_id IN (SELECT id FROM tags WHERE kind IN (?, ?))`, found.id, TagGenre, TagStudio); err != nil {
-		return err
-	}
-	return im.describe(found.id, it)
-}
-
 // findItem returns the stored item any of the keys names, or nil.
 func (im *importer) findItem(keys []ItemKey) (*importedItem, error) {
 	var found *importedItem
@@ -705,7 +655,7 @@ func (im *importer) itemByKey(key ItemKey) (*importedItem, error) {
 	return item, nil
 }
 
-func (im *importer) createItem(it *ImportItem, parent *importedItem, keys []ItemKey) error {
+func (im *importer) createItem(it *ImportItem, parent *importedItem, keys []ItemKey, stats *ImportStats) error {
 	row := itemRow{ImportItem: it, libraryID: im.batch.LibraryID, publicID: NewID("itm"), addedAt: it.AddedAt, ratingAge: it.RatingAge}
 	if row.addedAt == 0 {
 		row.addedAt = im.now
@@ -756,6 +706,7 @@ func (im *importer) createItem(it *ImportItem, parent *importedItem, keys []Item
 	}
 	stored := &importedItem{id: id, rootID: row.rootID, parentID: row.parentID, ratingAge: row.ratingAge}
 	im.rows = append(im.rows, stored)
+	im.recordAdded(stats, it.Kind, id)
 	if it.Kind.Playable() {
 		// Whoever had finished its season or its show, and can see it, has not any more.
 		im.leavesArrived(row.parentID, id)
@@ -788,6 +739,9 @@ func (im *importer) createItem(it *ImportItem, parent *importedItem, keys []Item
 		if _, err := im.exec(`UPDATE items SET local_fields = ?, tagline = ? WHERE id = ?`, sourceJSON(sources), nz(it.Tagline), id); err != nil {
 			return err
 		}
+	}
+	if err := im.applyImportExtras(id, it, false); err != nil {
+		return err
 	}
 	if err := im.tagLyrics(id, it.Lyrics); err != nil {
 		return err

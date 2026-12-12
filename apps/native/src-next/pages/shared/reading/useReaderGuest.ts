@@ -3,7 +3,7 @@ import {NativeModules, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import type WebView from 'react-native-webview';
 import type {PreferenceSnapshot} from '../../../../../../packages/client-core/src/preferences';
-import type {ReadingHostSearchAll, ReadingHostContentsTarget} from '../../../../../../packages/client-core/src/reading-host';
+import type {ReadingHostContentsTarget} from '../../../../../../packages/client-core/src/reading-host';
 import {usePlatformPosture} from '../../../platform/platformPosture';
 import type {ReaderHintMemory} from '../../../platform/reader-hint-memory';
 import {readerAssetEntry} from '../../../screens/read/asset-origin';
@@ -16,21 +16,19 @@ type Reader = ReturnType<typeof createReadingGuestBridge>;
 /** One disposable rendering ticket over an already accepted logical session. */
 export type ReaderGuestProps = {
   owner: Owner; active: boolean; preferences: Readonly<{getSnapshot: () => PreferenceSnapshot; subscribe: (listener: () => void) => () => void}>;
-  onBack: () => void; onSettings: () => void; onSearchAll?: ReadingHostSearchAll; contentsTarget?: ReadingHostContentsTarget; onGuestState?: (mounted: boolean, incarnation: object) => void; activeCurrent?: () => boolean;
+  onBack: () => void; onSettings: () => void; contentsTarget?: ReadingHostContentsTarget; onGuestState?: (mounted: boolean, incarnation: object) => void; activeCurrent?: () => boolean;
   /** The first-run hint, remembered on this device (the guest's own storage is off): read when the guest starts. */
   hint?: ReaderHintMemory;
 };
 
-export function useReaderGuest({owner, active, preferences, onBack, onSettings, onSearchAll, contentsTarget, onGuestState, activeCurrent, hint}: ReaderGuestProps) {
+export function useReaderGuest({owner, active, preferences, onBack, onSettings, contentsTarget, onGuestState, activeCurrent, hint}: ReaderGuestProps) {
   const view = useRef<WebView>(null), reader = useRef<Reader | undefined>(undefined);
   const dimensions = useWindowDimensions(), posture = usePlatformPosture();
   const crease = posture.status === 'available' && posture.window?.width === dimensions.width && posture.window.height === dimensions.height
     ? posture.folds.find(value => value.orientation === 'vertical' && value.bounds.left > 0 && value.bounds.left <= value.bounds.right && value.bounds.right <= dimensions.width)?.bounds : undefined;
   const creaseRef = useRef(crease); creaseRef.current = crease;
   const disposeGuest = useRef<(() => void) | undefined>(undefined);
-  const callbacks = useRef({active, onBack, onSettings, onSearchAll, hint}); callbacks.current = {active, onBack, onSettings, onSearchAll, hint};
-  /** One pure presence boolean: the bridge port and the guest effect's key read the same value. */
-  const hasSearchAll = !!onSearchAll;
+  const callbacks = useRef({active, onBack, onSettings, hint}); callbacks.current = {active, onBack, onSettings, hint};
   const [state, setState] = useState<Readonly<{url?: string; reader?: Reader; failed?: boolean}>>({});
   const [attempt, setAttempt] = useState(0);
   const mounted = useRef(false);
@@ -71,8 +69,6 @@ export function useReaderGuest({owner, active, preferences, onBack, onSettings, 
         ...(creaseRef.current ? {crease: {left: creaseRef.current.left, right: creaseRef.current.right}} : {}),
         onBack: () => {if (current() && callbacks.current.active) callbacks.current.onBack();},
         onSettings: () => {if (current() && callbacks.current.active) callbacks.current.onSettings();},
-        ...(hasSearchAll ? {onSearchAll: (query, signal, isLive) => current() && callbacks.current.active && !!callbacks.current.onSearchAll
-          ? callbacks.current.onSearchAll(query, signal, isLive) : false} : {}),
         onUnavailable: () => {if (current()) setState({failed: true}); dispose();},
         ...(callbacks.current.hint ? {hintSeen: callbacks.current.hint.seen(), onHintSeen: () => {if (current()) callbacks.current.hint?.markSeen();}} : {}),
       }, view, () => {});
@@ -83,7 +79,7 @@ export function useReaderGuest({owner, active, preferences, onBack, onSettings, 
       setState({url, reader: owned});
     })().catch(() => {if (current()) setState({failed: true}); dispose();});
     return () => {if (disposeGuest.current === dispose) disposeGuest.current = undefined; dispose(); report?.(false, incarnation);};
-  }, [owner, preferences, attempt, hasSearchAll, contentsTarget]);
+  }, [owner, preferences, attempt, contentsTarget]);
   useLayoutEffect(() => {reader.current?.setActive(active);}, [active, state.reader]);
   useLayoutEffect(() => {reader.current?.setCrease(crease ? {left: crease.left, right: crease.right} : undefined);}, [crease, state.reader]);
   const failure = () => {if (!state.reader || reader.current !== state.reader) return; setState({failed: true}); disposeGuest.current?.();};

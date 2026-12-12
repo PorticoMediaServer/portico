@@ -1,10 +1,12 @@
+import {servicesRoute} from '../../../packages/contracts/src/services/routes.ts';
 import {readConnectionFacts} from '@core/query/connection-operations.ts';
 import {IndexedDBOutboxStore} from './outbox-store';
 import {HttpLocalApi, type LocalSession} from '@core/index.ts';
 import {RouteConnection,sessionRoute} from '@core/route-connection';
 import {RouteError} from '@core/route-identity';
-import {restoreNativeSession,forgetNativeSession,savedConnectionDamaged,type ConnectionEnvironment} from '@core/server-connections';
+import {restoreNativeSession,forgetNativeSession,savedConnectionDamaged,type ConnectionEnvironment,type HostedConnectionSource} from '@core/server-connections';
 import {AppSessionStore, type AppSessionRecord, type NewServerConnection} from '@core/app-sessions.ts';
+import {account, accountSession} from '../services/account-session';
 import {browserDiscoveryProvider} from './discovery-provider';
 import {currentWebEnvironment} from './environment';
 import {DEFAULT_INSECURE_CONNECTIONS,type ConnectionPolicy} from '@core/connection-policy.ts';
@@ -18,16 +20,17 @@ type Vault={version:1;iv:Uint8Array;cipher:ArrayBuffer}|{version:2;plain:string}
 const canEncrypt=()=>!!globalThis.crypto?.subtle;
 /** Native credentials are never ordinary drafts/localStorage. The non-exportable
  * AES key and authenticated encrypted record are separate IndexedDB values. */
+const isDeserializationError=(error:unknown)=>{const name=(error as {name?:unknown}|null)?.name;return name==='DataError'||name==='DataCloneError';};
 export class BrowserProtectedStore<RecordType> {
  constructor(private readonly databaseName='portico.server-connections.v1', private readonly maximumBytes=192000, private readonly encryptedOnly=false){}
  private requireEncryption(){if(this.encryptedOnly&&!canEncrypt())throw new RouteError('secure_context_required','This continuation requires protected browser storage.');}
  private async transaction<T>(mode:IDBTransactionMode,work:(store:IDBObjectStore,done:(v:T)=>void,failed:(error:unknown)=>void)=>void):Promise<T>{
-  return new Promise((resolve,reject)=>{let db:IDBDatabase|undefined,tx:IDBTransaction|undefined,done=false,value:T;const finish=(error?:unknown)=>{if(done)return;done=true;clearTimeout(timer);db?.close();if(error)reject(new Error('The saved server connection could not be read or written.'));else resolve(value);};const timer=setTimeout(()=>{try{tx?.abort();}catch{}finish(new Error());},5000);
+  return new Promise((resolve,reject)=>{let db:IDBDatabase|undefined,tx:IDBTransaction|undefined,done=false,value:T;const finish=(error?:unknown)=>{if(done)return;done=true;clearTimeout(timer);db?.close();if(error)reject(savedConnectionDamaged(error)?error:new Error('The saved server connection could not be read or written.'));else resolve(value);};const timer=setTimeout(()=>{try{tx?.abort();}catch{}finish(new Error());},5000);
    const request=indexedDB.open(this.databaseName,1);request.onupgradeneeded=()=>request.result.createObjectStore('vault');request.onerror=()=>finish(request.error);request.onblocked=()=>finish(new Error());request.onsuccess=()=>{db=request.result;if(done){db.close();return;}try{tx=db.transaction('vault',mode,mode==='readwrite'?{durability:'strict'}:undefined);if(mode==='readwrite'&&tx.durability!==undefined&&tx.durability!=='strict')throw new Error();tx.oncomplete=()=>finish();tx.onabort=()=>finish(tx?.error??new Error('The saved server transaction was aborted.')); tx.onerror=()=>finish(tx?.error??new Error('The saved server transaction failed.'));work(tx.objectStore('vault'),v=>{value=v;},error=>{try{tx?.abort();}catch{}finish(error??new Error());});}catch(e){try{tx?.abort();}catch{}finish(e);}};
   });
  }
  private exclusive<T>(work:()=>Promise<T>):Promise<T>{return navigator.locks.request(this.databaseName+':selected',{signal:AbortSignal.timeout(15000)},work);}
- private values(){return this.transaction<{key?:CryptoKey;record?:Vault}>('readonly',(store,done)=>{const key=store.get('key'),record=store.get('selected');record.onsuccess=()=>done({key:key.result,record:record.result});});}
+ private values(){return this.transaction<{key?:CryptoKey;record?:Vault}>('readonly',(store,done,failed)=>{const key=store.get('key'),record=store.get('selected');const onError=(request:IDBRequest)=>()=>{failed(isDeserializationError(request.error)?this.damaged():request.error);};key.onerror=onError(key);record.onerror=onError(record);record.onsuccess=()=>{try{done({key:key.result,record:record.result});}catch(e){failed(isDeserializationError(e)?this.damaged():e);}};});}
  /** The record is there and can never be read again: the wrong shape, no key, failed
   * authentication, not a record. Waiting does not mend that, unlike a database that is busy or
   * blocked, so it is reported by its own code and `change` lets a new save take its place. */
@@ -45,8 +48,8 @@ export class BrowserProtectedStore<RecordType> {
   if(!canEncrypt())return;
   if(!this.usable(values.key)||values.record.version!==1||!(values.record.iv instanceof Uint8Array)||values.record.iv.length!==12||!(values.record.cipher instanceof ArrayBuffer)||values.record.cipher.byteLength>this.maximumBytes+16)throw this.damaged();
   let clear:ArrayBuffer;
-  // Failed authentication is the same answer every time; any other failure to decrypt is not known to be.
-  try{clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(values.record.iv),additionalData:new TextEncoder().encode(this.databaseName)},values.key,values.record.cipher);}catch(e){throw (e as {name?:unknown}|null)?.name==='OperationError'?this.damaged():e;}
+  // Failed authentication or an unusable/corrupt stored key is the same answer every time; any other failure to decrypt is not known to be.
+  try{clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(values.record.iv),additionalData:new TextEncoder().encode(this.databaseName)},values.key,values.record.cipher);}catch(e){const name=(e as {name?:unknown}|null)?.name;throw name==='OperationError'||name==='InvalidAccessError'||name==='DataError'?this.damaged():e;}
   try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(clear));}catch{throw this.damaged();}finally{new Uint8Array(clear).fill(0);}
  }
  read(){this.requireEncryption();return this.exclusive(async()=>{this.requireEncryption();return this.decode(await this.values());});}
@@ -78,11 +81,10 @@ export class BrowserProtectedStore<RecordType> {
  change(update:(current:RecordType|undefined)=>RecordType|undefined,beforeCommit?:()=>void):Promise<void>{this.requireEncryption();return this.exclusive(async()=>{
   this.requireEncryption();
   if(!canEncrypt())return this.changeInOneTransaction(update,beforeCommit);
-  const values=await this.values();
-  // A damaged record is treated as absent: a save replaces it, and an update that saves nothing
-  // (a cache update, forgetting a sign-in that is not there) leaves it exactly as it is.
-  let current:RecordType|undefined,damaged=false;
-  try{current=await this.decode(values);}catch(e){if(!savedConnectionDamaged(e))throw e;damaged=true;}
+  let values:{key?:CryptoKey;record?:Vault}={},current:RecordType|undefined,damaged=false;
+  // A damaged record or unreadable stored key is treated as absent: a save replaces it, and an update
+  // that saves nothing (a cache update, forgetting a sign-in that is not there) leaves it as it is.
+  try{values=await this.values();current=await this.decode(values);}catch(e){if(!savedConnectionDamaged(e))throw e;damaged=true;}
   const next=update(current);
   if(next===current)return;
   if(!next){await this.transaction<void>('readwrite',(store,done)=>{beforeCommit?.();store.delete('selected');done();});return;}
@@ -109,7 +111,7 @@ export function observeBrowserSessionChanges(changed:()=>void){
  window.addEventListener('focus',changed);window.addEventListener('pageshow',changed);
  return()=>{sessionListeners.delete(changed);window.removeEventListener('focus',changed);window.removeEventListener('pageshow',changed);};
 }
-export function browserAppSessions():AppSessionStore {
+ export function browserAppSessions():AppSessionStore {
  if(sessions)return sessions;
  const vault=new BrowserProtectedStore<AppSessionRecord>('portico.app-sessions.v1',4*1024*1024);
  listenForSessionChanges();
@@ -118,6 +120,13 @@ export function browserAppSessions():AppSessionStore {
   await vault.change(current=>{const next=update(current);changed=next!==current;return next;},beforeCommit);
   if(changed){notifySessions();try{sessionChannel?.postMessage('changed');}catch{/* The durable write remains successful. */}}
  }});
+}
+const emptyAppSessions=():AppSessionRecord=>({version:1,revision:0,servers:[]});
+/** Entry/sign-in reads treat a permanently damaged vault (`invalid_saved_connection`) as empty so a
+ * new sign-in can replace it cleanly; transient storage errors (busy, locked, timed out) still throw. */
+export async function readEntryAppSessions(store:Pick<AppSessionStore,'read'>=browserAppSessions()):Promise<AppSessionRecord>{
+ try{return await store.read();}
+ catch(error){if(savedConnectionDamaged(error))return emptyAppSessions();throw error;}
 }
 let listening=false,active:RouteConnection|undefined,networkRevision=0;
 /** This page's connection policy (P2-69 O-156). At web.getportico.tv every plain-HTTP route is
@@ -145,11 +154,29 @@ const linkType=()=>(navigator as Navigator&{connection?:{type?:string}}).connect
 let activeApi:HttpLocalApi|undefined;
 export function trackBrowserConnection(api:HttpLocalApi){activeApi=api;api.setDeviceClass('web');api.setTransportClass(linkType());const next=api.getRouteConnection();if(active&&active!==next){const retired=active;setTimeout(()=>retired.dispose(),15000);}active=next;active?.setForeground(!document.hidden);}
 
+/** Refreshes a Portico Account server's advertised addresses via the active browser account session. */
+export function browserPorticoSource(origin:string,accountId:string):HostedConnectionSource{
+ return {
+  origin,
+  accountId,
+  request:async<T>(path:string,signal:AbortSignal):Promise<T>=>{
+   if(!accountSession.signedIn())throw new RouteError('authentication_required','Sign in to your Portico Account to refresh server addresses.');
+   if(path===servicesRoute('servers').path)return account.serverList(signal) as Promise<T>;
+   throw new RouteError('route_unavailable','Unsupported Portico Services refresh path.');
+  },
+ };
+}
+
 export async function restoreBrowserConnection(expected:LocalSession){
  const env=browserConnectionEnvironment(expected.viewer.serverId);
- // A saved server reopens on the routes it proved; the new Portico Services keeps no route documents to
- // fetch for it (only the first service's servers, saved with its route key, ever had any).
- return restoreNativeSession(env,undefined,expected);
+ const pageOrigin=typeof location!=='undefined'?location.origin:undefined;
+ return restoreNativeSession(
+  env,
+  record=>record.hosted&&pageOrigin===record.hosted.origin&&currentWebEnvironment().hostedWeb&&accountSession.signedIn()
+   ?browserPorticoSource(record.hosted.origin,record.hosted.accountId)
+   :undefined,
+  expected,
+ );
 }
 export async function forgetBrowserConnection(session:LocalSession){const env=browserConnectionEnvironment(session.viewer.serverId);const captured=sessionRoute(session.accessToken);await forgetNativeSession(env,session);const retained=await env.storage.read();if(retained&&sessionRoute(retained.session.accessToken)===captured)return;if(active===captured)active=undefined;setTimeout(()=>{if(active!==captured)captured?.dispose();},16000);}
 

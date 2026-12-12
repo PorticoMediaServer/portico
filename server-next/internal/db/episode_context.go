@@ -3,7 +3,6 @@ package db
 import (
 	"context"
 	"database/sql"
-	"strings"
 )
 
 // EpisodeContext is what Home's hero says about an episode in Continue Watching beyond its
@@ -23,6 +22,17 @@ func (d *DB) EpisodeContexts(ctx context.Context, v Viewer, episodes []string) (
 	if len(episodes) == 0 {
 		return out, nil
 	}
+	seen := make(map[string]bool, len(episodes))
+	unique := make([]string, 0, len(episodes))
+	for _, id := range episodes {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			unique = append(unique, id)
+		}
+	}
+	if len(unique) == 0 {
+		return out, nil
+	}
 	tx, err := d.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
@@ -32,15 +42,13 @@ func (d *DB) EpisodeContexts(ctx context.Context, v Viewer, episodes []string) (
 	if err != nil {
 		return nil, err
 	}
-	args := []any{KindSeason}
-	for _, id := range episodes {
-		args = append(args, id)
-	}
 	rows, err := tx.QueryContext(ctx, `SELECT e.public_id, ifnull(e.summary, ''), s.id, ifnull(s.year, 0),
-		(SELECT count(*) FROM items c WHERE c.parent_id = s.id AND c.kind = ? AND ifnull(c.index_number, 0) > 0 AND `+acc.visible("c")+`)
-		FROM items e JOIN items s ON s.id = e.root_id
-		WHERE e.public_id IN (?`+strings.Repeat(", ?", len(episodes)-1)+`) AND e.kind = `+itoa(int64(KindEpisode))+`
-		AND s.kind = `+itoa(int64(KindShow))+` AND `+acc.visible("e")+` AND `+acc.visible("s"), args...)
+		(SELECT count(*) FROM items c WHERE c.parent_id = s.id AND c.kind = @season AND ifnull(c.index_number, 0) > 0 AND `+acc.visible("c")+`)
+		FROM json_each(@ids) j CROSS JOIN items e ON e.public_id = j.value
+		JOIN items s ON s.id = e.root_id
+		WHERE e.kind = `+itoa(int64(KindEpisode))+` AND s.kind = `+itoa(int64(KindShow))+`
+		AND `+acc.visibleLeaf("e")+` AND `+acc.visible("s"),
+		sql.Named("season", KindSeason), sql.Named("ids", encodeStrings(unique)))
 	if err != nil {
 		return nil, err
 	}
@@ -64,8 +72,10 @@ func (d *DB) EpisodeContexts(ctx context.Context, v Viewer, episodes []string) (
 	for show := range shows {
 		ids = append(ids, show)
 	}
-	genres, err := tx.QueryContext(ctx, `SELECT it.item_id, t.name FROM item_tags it JOIN tags t ON t.id = it.tag_id
-		WHERE it.item_id IN `+intList(ids)+` AND t.kind = 'genre' ORDER BY it.item_id, t.name`)
+	genres, err := tx.QueryContext(ctx, `SELECT it.item_id, t.name
+		FROM json_each(@ids) j CROSS JOIN item_tags it ON it.item_id = j.value
+		JOIN tags t ON t.id = it.tag_id
+		WHERE t.kind = 'genre' ORDER BY it.item_id, t.name`, sql.Named("ids", encodeInt64s(ids)))
 	if err != nil {
 		return nil, err
 	}

@@ -95,6 +95,63 @@ class PorticoCapabilityFactsTest {
     assertTrue(dolby.variants.isEmpty())
   }
 
+  @Test
+  fun truehdAndDtsHdMaAdvertiseAtmosAndDtsxForShieldHdmiReceivers() {
+    val truehd = PorticoCapabilityAudio.passthrough(listOf(AudioFormat.ENCODING_DOLBY_TRUEHD), 8).single()
+    assertEquals("truehd", truehd.codec)
+    assertEquals(8, truehd.channels)
+    assertEquals(listOf("truehd", "truehd_atmos"), truehd.variants)
+    assertEquals(listOf("atmos"), truehd.objectAudio)
+
+    val dtsHdMa = PorticoCapabilityAudio.passthrough(listOf(AudioFormat.ENCODING_DTS_HD_MA), 8).single()
+    assertEquals("dts", dtsHdMa.codec)
+    assertEquals(8, dtsHdMa.channels)
+    assertEquals(listOf("dts_core", "dts_hd_ma", "dtsx"), dtsHdMa.variants)
+    assertEquals(listOf("dtsx"), dtsHdMa.objectAudio)
+  }
+
+  @Test
+  fun audioSampleRateFactsReportHonestRequestedAndOpenedRates() {
+    val usbRoute = PorticoAudioSampleRate.RouteFacts(
+      deviceId = 7,
+      deviceType = AudioDeviceInfo.TYPE_USB_DEVICE,
+      deviceName = "USB DAC",
+      sampleRates = listOf(48_000, 96_000),
+      ratesKnown = true,
+      preferredSampleRate = 48_000,
+    )
+    val matched = PorticoAudioSampleRate.facts(
+      mode = PorticoAudioSampleRate.SMART,
+      sourceRate = 96_000,
+      route = usbRoute,
+      openedSampleRate = 96_000,
+    )
+    assertEquals(true, matched["modeImplemented"])
+    assertEquals(96_000, matched["requestedSampleRate"])
+    assertEquals(96_000, matched["outputSampleRate"])
+    assertEquals(true, matched["openedSampleRateKnown"])
+    assertEquals(true, matched["sampleRateMatched"])
+
+    val speakerRoute = PorticoAudioSampleRate.RouteFacts(
+      deviceId = 1,
+      deviceType = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+      deviceName = "Speaker",
+      sampleRates = listOf(48_000),
+      ratesKnown = true,
+      preferredSampleRate = 48_000,
+    )
+    val unknown = PorticoAudioSampleRate.facts(
+      mode = PorticoAudioSampleRate.SMART,
+      sourceRate = 96_000,
+      route = speakerRoute,
+      openedSampleRate = 0,
+    )
+    assertEquals(false, unknown["modeImplemented"])
+    assertEquals(48_000, unknown["requestedSampleRate"])
+    assertEquals(false, unknown["openedSampleRateKnown"])
+    assertEquals(false, unknown["sampleRateMatched"])
+  }
+
   private val speaker = PorticoOutputDevice(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, listOf(2), emptyList())
   private val optical = PorticoOutputDevice(AudioDeviceInfo.TYPE_LINE_DIGITAL, listOf(6), listOf(AudioFormat.ENCODING_AC3, AudioFormat.ENCODING_DTS))
   private val hdmi = PorticoHdmiPlug(8, listOf(AudioFormat.ENCODING_E_AC3, AudioFormat.ENCODING_DTS_HD))

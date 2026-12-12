@@ -25,9 +25,24 @@ sub init()
         setType(label, lines[id][1], lines[id][2])
     end for
     m.top.findNode("nearbyRows").translation = [frames().gutter, f.nearbyRowsY]
+    nearbyCard = m.top.findNode("nearbyCard")
+    if c.raised <> invalid then nearbyCard.blendColor = c.raised
+    nearbyCard.width = 900
+    nearbyCard.height = 88
+    nearbyCard.translation = [frames().gutter, f.nearbyRowsY]
+    m.top.findNode("nearbyEmpty").translation = [frames().gutter, f.nearbyRowsY]
+    nearbySpinner = m.top.findNode("nearbySpinner")
+    nearbySpinner.translation = [28, 30]
+    if c.accent <> invalid then nearbySpinner.blendColor = c.accent else nearbySpinner.blendColor = c.accentStrong
+    nearbyStatus = m.top.findNode("nearbyStatus")
+    nearbyStatus.translation = [72, 0]
+    setType(nearbyStatus, "body", c.textSecondary)
     m.top.findNode("localButtons").translation = [frames().gutter, f.localButtonsY]
     m.top.findNode("localButtons").buttons = [{id: "type", text: "Type an address", icon: ""}]
     m.top.findNode("localButtons").observeField("pressed", "onDoor")
+    localPress = m.top.findNode("localPress")
+    localPress.translation = [frames().gutter, f.pressY]
+    localPress.hints = [{before: "Press", keys: ["Back"], text: "to go back."}]
     m.top.findNode("press").hints = [{before: "Press", keys: ["Back"], text: "to change the server address."}]
     m.door = m.top.findNode("door")
     m.code = m.top.findNode("code")
@@ -110,12 +125,18 @@ sub go(stage as string)
     m.factor.visible = (stage = "factor")
     m.account.visible = (stage = "account")
     if stage <> "code" then m.poll.control = "stop"
-    if stage <> "local" then stopDiscovery()
+    if stage <> "local"
+        stopDiscovery()
+        spin = m.top.findNode("nearbySpin")
+        if spin <> invalid then spin.control = "stop"
+    end if
     onActive()
 end sub
 
 sub onCleanup()
     stopDiscovery()
+    spin = m.top.findNode("nearbySpin")
+    if spin <> invalid then spin.control = "stop"
     if m.poll <> invalid then m.poll.control = "stop"
 end sub
 
@@ -220,8 +241,8 @@ sub showLocal()
         if entry.origin <> "" then kept.push(entry)
     end for
     m.nearby = kept
+    m.nearbyStatusText = "Looking on this network…"
     drawNearby()
-    if m.nearby.count() = 0 then m.top.findNode("nearbyLabel").text = "Looking on this network…"
     ' the server this TV last signed in to is asked first, held to the id it had then
     lastOrigin = storeRead("origin")
     lastId = storeRead("serverId")
@@ -258,7 +279,8 @@ end sub
 sub onDiscoveryDone(event as object)
     if m.stage <> "local" or m.discovery = invalid or not event.getRoSGNode().isSameNode(m.discovery) then return
     if m.listed.count() = 0
-        m.top.findNode("nearbyLabel").text = "No Portico server has answered on this network yet. Still looking…"
+        m.nearbyStatusText = "No Portico server has answered on this network yet. Still looking…"
+        m.top.findNode("nearbyStatus").text = m.nearbyStatusText
         discover()
     else
         stopDiscovery()
@@ -311,12 +333,14 @@ sub onNearbySystem(event as object)
 end sub
 
 sub drawNearby()
+    f = frames().signIn
     m.nearbyRows.removeChildrenIndex(m.nearbyRows.getChildCount(), 0)
     m.listed = []
     y = 0
     for each entry in m.nearby
         if entry.origin <> "" and m.listed.count() < 4      ' four rows fit above Somewhere else
             row = m.nearbyRows.createChild("ListRow")
+            row.rowWidth = 900
             help = entry.ip
             if entry.last = true then help = "Last used on this TV"
             if entry.setupRequired then help = "Nobody has set it up yet"
@@ -328,6 +352,23 @@ sub drawNearby()
         end if
     end for
     m.top.findNode("nearbyLabel").text = "On this network"
+    empty = (m.listed.count() = 0)
+    cardH = y
+    if empty then cardH = 88
+    m.top.findNode("nearbyCard").height = cardH
+    m.top.findNode("nearbyEmpty").visible = empty
+    if empty
+        if m.nearbyStatusText = invalid or m.nearbyStatusText = "" then m.nearbyStatusText = "Looking on this network…"
+        m.top.findNode("nearbyStatus").text = m.nearbyStatusText
+        if m.stage = "local" then m.top.findNode("nearbySpin").control = "start"
+    else
+        m.top.findNode("nearbySpin").control = "stop"
+    end if
+    elsewhereY = f.nearbyRowsY + cardH + 48
+    if elsewhereY > f.elsewhereLabelY then elsewhereY = f.elsewhereLabelY
+    m.top.findNode("elsewhereLabel").translation = [frames().gutter, elsewhereY]
+    m.top.findNode("localButtons").translation = [frames().gutter, elsewhereY + 40]
+    m.top.findNode("localNote").translation = [frames().gutter, elsewhereY + 140]
     paintNearby()
 end sub
 

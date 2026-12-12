@@ -59,18 +59,23 @@ func TestLinearOutputCommandKeepsGPUGrantInsideSandbox(t *testing.T) {
 	if !bridgeSandbox() {
 		t.Skip("bubblewrap with user namespaces is unavailable here")
 	}
+	const testOutput = "/output/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/"
 	for _, gpu := range []bool{false, true} {
-		plan := LinearEncoding{Video: true, ConvertVideo: true}
+		req := ConversionRequest{ConvertVideo: true}
 		if gpu {
-			plan.HDRToSDR = true
-			plan.Toolchain = &ToolchainFacts{VulkanAvailable: true, Filters: map[string]bool{"libplacebo": true}}
+			req.ToneMap = true
+			req.Toolchain = &ToolchainFacts{VulkanAvailable: true, Filters: map[string]bool{"libplacebo": true}}
 		}
-		args, hardware, err := linearHLSArgs(linearTestInput, linearTestOutput, plan)
+		graph, err := BuildConversion(req)
+		hardware := HardwareStagesRequireDevice(graph.Stages)
 		if err != nil || hardware != gpu {
 			t.Fatal(hardware, err)
 		}
-		output := strings.TrimPrefix(linearTestOutput, "http://127.0.0.1:43210")
-		cmd, err := confinedOutputCommand(realTool(t), args, "127.0.0.1:43210", output, hardware)
+		args := append([]string{"-nostdin"}, graph.Input...)
+		args = append(args, "-i", "http://127.0.0.1:43210/input/index.m3u8")
+		args = append(args, graph.Video...)
+		args = append(args, "-f", "hls", "http://127.0.0.1:43210"+testOutput+"index.m3u8")
+		cmd, err := confinedOutputCommand(realTool(t), args, "127.0.0.1:43210", testOutput, hardware)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,7 +83,7 @@ func TestLinearOutputCommandKeepsGPUGrantInsideSandbox(t *testing.T) {
 			t.Fatal("GPU filter bypassed the decoder sandbox", cmd.Args)
 		}
 		spec, err := decodeLinux(cmd.Args[2])
-		if err != nil || spec.Hardware != gpu || spec.OutputPath != output || spec.Endpoint != "127.0.0.1:43210" || spec.OutputDirectory != "" {
+		if err != nil || spec.Hardware != gpu || spec.OutputPath != testOutput || spec.Endpoint != "127.0.0.1:43210" || spec.OutputDirectory != "" {
 			t.Fatal("GPU grant widened or lost the output scope", spec, err)
 		}
 	}

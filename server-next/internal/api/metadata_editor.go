@@ -174,6 +174,7 @@ func (s *Server) editorRoutes() {
 		if _, err := s.db.UndoMetadata(r.Context(), id, r.PathValue("entryId")); err != nil {
 			return MetadataDocument{}, refuse(err)
 		}
+		s.emitTitleUpdated(id)
 		return s.document(r, id)
 	}))
 }
@@ -293,6 +294,7 @@ func (s *Server) editMetadata(r *http.Request, req MetadataPatch) (MetadataDocum
 	case err != nil:
 		return MetadataDocument{}, refuse(err)
 	}
+	s.emitTitleUpdated(id)
 	return s.document(r, id)
 }
 

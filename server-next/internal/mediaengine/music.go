@@ -6,10 +6,18 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
+	"os/exec"
+	"path/filepath"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/audiofacts"
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
+	"github.com/PorticoMediaServer/portico/server-next/internal/decoder"
+	"github.com/PorticoMediaServer/portico/server-next/internal/inputbridge"
+	"github.com/PorticoMediaServer/portico/server-next/internal/libraryfile"
+	"github.com/PorticoMediaServer/portico/server-next/internal/mediaanalysis"
+	"github.com/PorticoMediaServer/portico/server-next/internal/mediaexec"
 	"github.com/PorticoMediaServer/portico/server-next/internal/mediafacts"
 	"github.com/PorticoMediaServer/portico/server-next/internal/playback"
 	"github.com/PorticoMediaServer/portico/server-next/internal/streaming"
@@ -31,6 +39,119 @@ type measuredMusic struct {
 	facts audiofacts.Facts
 	index *audiofacts.SeekIndex
 	err   error
+}
+
+// measuredLoudness holds one track slice's background full-resolution ITU-R BS.1770-4
+// loudness and Sweet Fade edge envelope JSON summary.
+type measuredLoudness struct {
+	done    chan struct{}
+	summary string
+	err     error
+}
+
+// loudnessSummary returns the completed loudness_full JSON summary for this file
+// slice if ready, and schedules background measurement once if not yet started.
+// Playback never blocks waiting for full-track loudness scanning.
+func (e *Engine) loudnessSummary(path string, place db.FileOnDisk, startMS, endMS *int64, totalDuration float64) string {
+	var startVal, endVal int64
+	if startMS != nil {
+		startVal = *startMS
+	}
+	if endMS != nil {
+		endVal = *endMS
+	}
+	key := fmt.Sprint(path, "\x00", place.Size, "\x00", place.ModifiedNS, "\x00", startVal, "\x00", endVal)
+	e.mu.Lock()
+	entry := e.loudness[key]
+	if entry == nil {
+		if e.loudness == nil || len(e.loudness) > 2000 {
+			e.loudness = map[string]*measuredLoudness{}
+		}
+		entry = &measuredLoudness{done: make(chan struct{})}
+		e.loudness[key] = entry
+		go func() {
+			defer close(entry.done)
+			run, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			defer cancel()
+			entry.summary, entry.err = e.measureLoudnessFull(run, place, startVal, endVal, totalDuration)
+		}()
+	}
+	e.mu.Unlock()
+	select {
+	case <-entry.done:
+		if entry.err == nil {
+			return entry.summary
+		}
+	default:
+	}
+	return ""
+}
+
+func (e *Engine) measureLoudnessFull(ctx context.Context, place db.FileOnDisk, startMS, endMS int64, totalDuration float64) (string, error) {
+	if e.processes == nil || place.Path == "" {
+		return "", fmt.Errorf("loudness measurement unavailable")
+	}
+	sup, ffmpeg, err := e.AnalysisTools(ctx)
+	if err != nil || ffmpeg == "" {
+		return "", fmt.Errorf("loudness ffmpeg unavailable: %w", err)
+	}
+	binary, err := exec.LookPath(ffmpeg)
+	if err == nil {
+		binary, err = filepath.Abs(binary)
+	}
+	if err != nil {
+		return "", err
+	}
+	libraries, err := mediaexec.ResolveLibraries(binary, binary, nil)
+	if err != nil {
+		return "", err
+	}
+	file, err := libraryfile.Open(place.Path, e.folders())
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return "", err
+	}
+	bridge, err := inputbridge.Open(ctx, file, info.Size())
+	if err != nil {
+		return "", err
+	}
+	defer bridge.Close()
+	reservation, err := bridge.Reserve()
+	if err != nil {
+		return "", err
+	}
+	maxDurUS := int64(totalDuration * 1e6)
+	if maxDurUS <= 0 {
+		maxDurUS = 6 * 3600 * 1_000_000 // bounded fallback for unprobed duration
+	}
+	spec := decoder.AnalysisSpec{Kind: "loudness_full", MaxDurationUS: maxDurUS}
+	if startMS > 0 {
+		spec.StartUS = startMS * 1000
+		if spec.MaxDurationUS <= spec.StartUS {
+			spec.MaxDurationUS = spec.StartUS + 3600*1_000_000
+		}
+	}
+	if endMS > startMS {
+		spec.RegionUS = (endMS - startMS) * 1000
+	}
+	var parsed map[string]any
+	err = decoder.RunAnalysis(ctx, sup, "loudness:"+place.Path, binary, bridge.URL(), reservation, spec, func(r io.Reader) error {
+		var parseErr error
+		parsed, parseErr = mediaanalysis.ReadFullLoudness(r)
+		return parseErr
+	}, libraries...)
+	if err != nil {
+		return "", err
+	}
+	raw, err := json.Marshal(parsed)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
 }
 
 // measured starts the existing measurement and returns immediately if it is still running.
@@ -84,7 +205,7 @@ func (e *Engine) musicPlan(ctx context.Context, r playback.PlanRequest, request 
 		return nil
 	}
 	m, ok := e.measured(ctx, r.Version.FileID, place.Path, place)
-	if !ok && m != nil && (r.PrepareAudio || r.Item.Kind == db.KindAudiobook || place.AudioExact != "") {
+	if !ok && m != nil {
 		wait := ctx
 		if !r.PrepareAudio {
 			var cancel context.CancelFunc
@@ -103,8 +224,25 @@ func (e *Engine) musicPlan(ctx context.Context, r playback.PlanRequest, request 
 	choice := request.Choice
 	choice.AudioDecode, choice.Remote = request.Device.DecodeCaps(), r.Network != playback.NetworkLocal
 	source := streaming.SourceFromFacts(request.File)
+	var sourceStart float64
+	var sourceEnd *float64
+	var startMS, endMS *int64
+	if len(r.Version.Parts) == 1 {
+		startMS, endMS = r.Version.Parts[0].StartMS, r.Version.Parts[0].EndMS
+		if startMS != nil {
+			sourceStart = float64(*startMS) / 1000
+		}
+		if endMS != nil {
+			end := float64(*endMS) / 1000
+			sourceEnd = &end
+		}
+	}
+	loudnessJSON := e.loudnessSummary(place.Path, place, startMS, endMS, facts.Duration)
+	gain := streaming.AudioGainFrom(facts.Tags, loudnessJSON, nil)
+	envelope := streaming.AudioEnvelopeFrom(loudnessJSON)
 	plan, err := streaming.PlanAudio(streaming.AudioPlanRequest{StreamID: r.Version.PublicID, Generation: 1, Facts: m.facts, Measured: true,
-		Size: place.Size, Source: &source, Choice: &choice, Settings: request.Settings, Preferences: request.Preferences,
+		Size: place.Size, Source: &source, SourceStart: sourceStart, SourceEnd: sourceEnd, Gain: gain, Envelope: envelope, Choice: &choice,
+		Settings: request.Settings, Preferences: request.Preferences,
 		// "Never" holds here too: the plan reads only this, not the conversion mode.
 		TranscodingEnabled: converter && request.Settings.AudioConversionAllowed(true)})
 	if err != nil || plan.Mode != "direct" && plan.Mode != "converted" {

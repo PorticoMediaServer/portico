@@ -75,6 +75,10 @@ internal object PorticoBoot {
       view = null
     }
   }
+
+  /** DESIGN "Motion": reduced motion on Android is animator or transition scale at Off (<= 0). */
+  internal fun isReducedMotion(animatorScale: Float, transitionScale: Float): Boolean =
+      animatorScale <= 0f || transitionScale <= 0f
 }
 
 /** Ink, the standard backdrop and the wordmark, drawn natively at React Boot's sizes. */
@@ -104,7 +108,11 @@ internal class PorticoBootView(context: Context, television: Boolean, systemDrew
 
   /** The entrance: 320 ms `out` (motion.html), or 160 ms linear when motion is reduced. */
   fun enter() {
-    val reduced = Settings.Global.getFloat(context.contentResolver, Settings.Global.TRANSITION_ANIMATION_SCALE, 1f) == 0f
+    val resolver = context.contentResolver
+    val reduced = PorticoBoot.isReducedMotion(
+        Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f),
+        Settings.Global.getFloat(resolver, Settings.Global.TRANSITION_ANIMATION_SCALE, 1f),
+    )
     val targets = if (fadesWordmark) listOf(backdrop, wordmark) else listOf(backdrop)
     for (target in targets) target.animate().alpha(1f)
         .setDuration(if (reduced) 160L else 320L)

@@ -72,12 +72,29 @@ func generate() (types, openAPI []byte, err error) {
 		status := "200"
 		if r.Status != 0 {
 			status = fmt.Sprint(r.Status)
+		} else if fixed := api.ReturnsStatus(r.Response); fixed != 0 {
+			status = fmt.Sprint(fixed)
 		}
-		routes = append(routes, route{r.Pattern, method, path, accessNames[r.Access], g.use(r.Request), g.use(r.Response),
-			status, string(r.Scope), r.Confirm, api.ReturnsETag(r.Response)})
+		routes = append(routes, route{
+			pattern:             r.Pattern,
+			method:              method,
+			path:                path,
+			access:              accessNames[r.Access],
+			request:             g.use(r.Request),
+			response:            g.use(r.Response),
+			status:              status,
+			statuses:            r.Statuses,
+			scope:               string(r.Scope),
+			confirm:             r.Confirm,
+			etag:                api.ReturnsETag(r.Response),
+			responseContentType: r.ResponseContentType,
+			requestContentType:  r.RequestContentType,
+		})
 	}
 	// Every refusal has this one shape, whichever route it comes from.
 	g.use(reflect.TypeFor[api.Error]())
+	// Event is the JSON payload emitted inside SSE "change" events on GET /v1/events.
+	g.use(reflect.TypeFor[api.Event]())
 	if g.err != nil {
 		return nil, nil, g.err
 	}
@@ -96,11 +113,14 @@ var accessNames = map[api.Access]string{
 type route struct {
 	pattern, method, path, access string
 	// request and response are shape names, or "" for none.
-	request, response string
-	status            string // the status of a reply with a body
-	scope             string
-	confirm           string
-	etag              bool
+	request, response   string
+	status              string // the status of a reply with a body
+	statuses            []int  // explicit success statuses for OpenAPI when a route emits more than one
+	scope               string
+	confirm             string
+	etag                bool
+	responseContentType string
+	requestContentType  string
 }
 
 type generator struct {
@@ -109,15 +129,21 @@ type generator struct {
 }
 
 var (
-	noneType     = reflect.TypeFor[api.None]()
-	timeType     = reflect.TypeFor[time.Time]()
-	jsonType     = reflect.TypeFor[json.RawMessage]()
-	unmarshaler  = reflect.TypeFor[json.Unmarshaler]()
-	genericParts = regexp.MustCompile(`^(\w+)\[.*?(\w+)\]$`)
+	noneType             = reflect.TypeFor[api.None]()
+	timeType             = reflect.TypeFor[time.Time]()
+	jsonType             = reflect.TypeFor[json.RawMessage]()
+	mcpReplyType         = reflect.TypeFor[api.MCPReply]()
+	capabilityDocType    = reflect.TypeFor[api.CapabilityDocument]()
+	capabilitySchemaType = reflect.TypeFor[api.CapabilityDocumentSchema]()
+	unmarshaler          = reflect.TypeFor[json.Unmarshaler]()
+	genericParts         = regexp.MustCompile(`^(\w+)\[.*?(\w+)\]$`)
 )
 
 // name is what a struct is called in the contract. Page[Profile] is ProfilePage.
 func name(t reflect.Type) string {
+	if t == capabilitySchemaType || t == capabilityDocType {
+		return "CapabilityDocument"
+	}
 	// Conditions belong to separate request shapes with the same Go type name.
 	if t == reflect.TypeFor[db.Condition]() {
 		return "QueryCondition"
@@ -137,9 +163,12 @@ func (g *generator) use(t reflect.Type) string {
 	if t == nil || t == noneType {
 		return ""
 	}
-	if t == jsonType {
-		g.shapes["JSON"] = t
+	if t == jsonType || t == mcpReplyType {
+		g.shapes["JSON"] = jsonType
 		return "JSON"
+	}
+	if t == capabilityDocType {
+		t = capabilitySchemaType
 	}
 	if t.Kind() != reflect.Struct || t.Name() == "" {
 		g.fail("a route's request and response must be named structs, not %s", t)
@@ -156,8 +185,11 @@ func (g *generator) fail(format string, args ...any) {
 }
 
 func (g *generator) collect(t reflect.Type) {
-	if t == jsonType {
+	if t == jsonType || t == mcpReplyType {
 		return
+	}
+	if t == capabilityDocType {
+		t = capabilitySchemaType
 	}
 	switch t.Kind() {
 	case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
@@ -202,6 +234,7 @@ func nullable(t reflect.Type) reflect.Type {
 
 type field struct {
 	name     string
+	goName   string
 	t        reflect.Type
 	optional bool // may be left out
 	null     bool // may be null
@@ -230,11 +263,11 @@ func fields(t reflect.Type) (embedded []reflect.Type, out []field) {
 			for v.Kind() == reflect.Pointer {
 				v = v.Elem()
 			}
-			out = append(out, field{tag, v, true, true})
+			out = append(out, field{tag, f.Name, v, true, true})
 			continue
 		}
 		// A pointer that is always written is null when it has nothing to say.
-		out = append(out, field{tag, ft, omit || pointer, pointer && !omit})
+		out = append(out, field{tag, f.Name, ft, omit || pointer, pointer && !omit})
 	}
 	return embedded, out
 }
@@ -365,7 +398,10 @@ func schema(t reflect.Type) object {
 	panic(fmt.Sprintf("the contract has no schema for %s", t))
 }
 
-var pathParam = regexp.MustCompile(`\{(\w+)\}`)
+var (
+	pathParam     = regexp.MustCompile(`\{(\w+)\}`)
+	wildcardParam = regexp.MustCompile(`\{(\w+)\.\.\.\}`)
+)
 
 // routeTier classifies each route into the two API tiers defined by API.md:
 // Console API for /v1/admin paths and Client API for everything else.
@@ -376,7 +412,23 @@ func routeTier(path string) string {
 	return "Client API"
 }
 
+func statusDescription(code string) string {
+	switch code {
+	case "200":
+		return "OK"
+	case "201":
+		return "Created"
+	case "202":
+		return "Accepted"
+	case "204":
+		return "No Content"
+	default:
+		return "OK"
+	}
+}
+
 func (g *generator) openAPI(routes []route) []byte {
+	docs := newDocIndex()
 	extraParams, rawETag := routeMetadata()
 	registered := make(map[string]bool, len(routes))
 	for _, r := range routes {
@@ -392,10 +444,17 @@ func (g *generator) openAPI(routes []route) []byte {
 			g.fail("metadata.go rawETag references unknown route %q", pattern)
 		}
 	}
-	schemas := object{"ErrorBody": object{"type": "object", "required": []string{"error"}, "properties": object{"error": ref("Error")}}}
+	schemas := object{
+		"ErrorBody": object{
+			"type":        "object",
+			"description": "Standard error envelope returned on every 4xx and 5xx refusal.",
+			"required":    []string{"error"},
+			"properties":  object{"error": ref("Error")},
+		},
+	}
 	for n, t := range g.shapes {
 		if t == jsonType {
-			schemas[n] = object{}
+			schemas[n] = object{"description": "Arbitrary JSON value passed through without reshaping."}
 			continue
 		}
 		embedded, fs := fields(t)
@@ -404,6 +463,9 @@ func (g *generator) openAPI(routes []route) []byte {
 			s := schema(f.t)
 			if f.null {
 				s = object{"anyOf": []object{s, {"type": "null"}}}
+			}
+			if desc := docs.fieldDoc(t, f.goName); desc != "" {
+				s["description"] = desc
 			}
 			props[f.name] = s
 			if !f.optional {
@@ -414,6 +476,9 @@ func (g *generator) openAPI(routes []route) []byte {
 		if len(required) > 0 {
 			s["required"] = required
 		}
+		if t == capabilitySchemaType {
+			s["additionalProperties"] = true
+		}
 		if len(embedded) > 0 {
 			all := []object{}
 			for _, e := range embedded {
@@ -421,27 +486,42 @@ func (g *generator) openAPI(routes []route) []byte {
 			}
 			s = object{"allOf": append(all, s)}
 		}
+		if desc := docs.typeDoc(t); desc != "" {
+			s["description"] = desc
+		}
 		schemas[n] = s
 	}
 	paths := object{}
 	for _, r := range routes {
-		tier := routeTier(r.path)
+		openPath := wildcardParam.ReplaceAllString(r.path, "{$1}")
+		tier := routeTier(openPath)
 		audience := "Clients"
 		if tier == "Client API" && r.scope != string(api.ScopeSession) {
 			audience = "Integrations"
 		}
-		id := strings.NewReplacer("/", "_", "{", "", "}", "", "-", "_").Replace(strings.ToLower(r.method) + r.path)
+		tags := []string{tier, audience}
+		if dom := domainTag(openPath); dom != "" {
+			tags = append(tags, dom)
+		}
+		if isPorticoServicePath(openPath) {
+			tags = append(tags, "Portico Services (Optional)")
+		}
+		id := strings.NewReplacer("/", "_", "{", "", "}", "", "-", "_", ":", "_", ".", "_").Replace(strings.ToLower(r.method) + openPath)
 		op := object{
 			"operationId": id,
-			"tags":        []string{tier, audience},
+			"summary":     operationSummary(r.method, openPath),
+			"tags":        tags,
 			"x-tier":      tier,
 			"x-audience":  audience,
 			"x-access":    r.access,
 			"x-scope":     r.scope,
 		}
+		if desc := routeDescriptions[r.pattern]; desc != "" {
+			op["description"] = desc
+		}
 		params := []object{}
 		seenParam := map[string]bool{}
-		for _, m := range pathParam.FindAllStringSubmatch(r.path, -1) {
+		for _, m := range pathParam.FindAllStringSubmatch(openPath, -1) {
 			params = append(params, object{"name": m[1], "in": "path", "required": true, "schema": object{"type": "string"}})
 			seenParam["path:"+m[1]] = true
 		}
@@ -466,43 +546,94 @@ func (g *generator) openAPI(routes []route) []byte {
 		}
 		if r.request != "" {
 			op["requestBody"] = object{"required": true, "content": object{"application/json": object{"schema": ref(r.request)}}}
-		}
-		okResp := object{"description": "Done"}
-		okStatus := "204"
-		if r.response != "" {
-			okStatus = r.status
-			okResp = object{"description": "OK", "content": object{"application/json": object{"schema": ref(r.response)}}}
-		} else if rawETag[r.pattern] {
-			okStatus = "200"
-			okResp = object{"description": "OK"}
-		}
-		if r.etag || rawETag[r.pattern] {
-			okResp["headers"] = object{
-				"ETag": object{
-					"description": "Entity tag for optimistic concurrency (send back in If-Match) or caching.",
-					"schema":      object{"type": "string"},
+		} else if r.requestContentType != "" {
+			op["requestBody"] = object{
+				"required": true,
+				"content": object{
+					r.requestContentType: object{"schema": object{"type": "string", "format": "binary"}},
 				},
 			}
 		}
+		var statuses []string
+		if len(r.statuses) > 0 {
+			for _, st := range r.statuses {
+				statuses = append(statuses, fmt.Sprint(st))
+			}
+		} else if r.response != "" {
+			statuses = []string{r.status}
+		} else if r.responseContentType != "" || rawETag[r.pattern] {
+			statuses = []string{"200"}
+		} else {
+			statuses = []string{"204"}
+		}
 		answer := object{
-			okStatus:  okResp,
 			"default": object{"description": "A refusal", "content": object{"application/json": object{"schema": ref("ErrorBody")}}},
 		}
+		for _, st := range statuses {
+			resp := object{"description": statusDescription(st)}
+			switch {
+			case st == "204":
+				// No body.
+			case st == "202" && r.pattern == "POST /v1/mcp":
+				resp["description"] = "Accepted (JSON-RPC notification acknowledged)."
+			case r.response != "":
+				resp["content"] = object{"application/json": object{"schema": ref(r.response)}}
+			case r.responseContentType == "text/event-stream":
+				resp["description"] = "Server-sent event stream."
+				resp["content"] = object{"text/event-stream": object{"schema": object{"type": "string"}}}
+			case r.responseContentType == "application/json":
+				resp["content"] = object{"application/json": object{"schema": object{"type": "object", "additionalProperties": true}}}
+			case r.responseContentType == "text/plain":
+				resp["content"] = object{"text/plain": object{"schema": object{"type": "string"}}}
+			case r.responseContentType != "":
+				resp["content"] = object{r.responseContentType: object{"schema": object{"type": "string", "format": "binary"}}}
+			}
+			headers := object{}
+			if r.etag || rawETag[r.pattern] {
+				headers["ETag"] = object{
+					"description": "Entity tag for optimistic concurrency (send back in If-Match) or caching.",
+					"schema":      object{"type": "string"},
+				}
+			}
+			if r.pattern == "GET /v1/media/{grant}/{file...}" && st == "200" {
+				headers["X-Audio-Trim-Start"] = object{
+					"description": "Leading encoder delay frames to trim on a converted gapless audio stream.",
+					"schema":      object{"type": "integer"},
+				}
+				headers["X-Audio-Trim-End"] = object{
+					"description": "Trailing padding frames to trim on a converted gapless audio stream.",
+					"schema":      object{"type": "integer"},
+				}
+				headers["X-Audio-Frames"] = object{
+					"description": "Total decoded PCM frames expected from a converted audio stream.",
+					"schema":      object{"type": "integer"},
+				}
+			}
+			if len(headers) > 0 {
+				resp["headers"] = headers
+			}
+			answer[st] = resp
+		}
 		op["responses"] = answer
-		item, _ := paths[r.path].(object)
+		item, _ := paths[openPath].(object)
 		if item == nil {
 			item = object{}
-			paths[r.path] = item
+			paths[openPath] = item
 		}
 		item[strings.ToLower(r.method)] = op
 	}
 	doc := object{
 		"openapi": "3.1.0",
-		"info":    object{"title": "Portico", "version": fmt.Sprint(api.APIMajor)},
-		"tags": []object{
-			{"name": "Client API", "description": "Operations for player and browsing apps."},
-			{"name": "Console API", "description": "Operations under /v1/admin for the owner console."},
+		"info": object{
+			"title":   "Portico",
+			"version": fmt.Sprint(api.APIMajor),
+			"description": "Open HTTP API for Portico Media Server. Uses a unified Item model, declarative client-agnostic " +
+				"playback negotiation, cursor pagination, ETag/If-Match optimistic concurrency, Idempotency-Key replay safety, " +
+				"and SSE invalidation. Routes tagged 'Portico Services (Optional)' integrate with Portico's optional hosted " +
+				"identity and Cast services and are never required for independent third-party clients.",
+			"license": object{"name": "MIT"},
 		},
+		"tags":     openAPITags(),
 		"paths":    paths,
 		"security": []object{{"bearer": []string{}}},
 		"components": object{

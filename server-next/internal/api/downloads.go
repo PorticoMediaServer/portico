@@ -21,10 +21,12 @@ import (
 
 func (s *Server) downloadRoutes() {
 	// Downloads belong to a device, so these take a signed-in person and not a key.
+	ask := Handle(s, "POST /v1/downloads", WithProfile, s.askDownload)
+	ask.Statuses = []int{http.StatusOK, http.StatusCreated}
 	for _, route := range []*Route{
 		Handle(s, "GET /v1/items/{id}/download-options", WithProfile, s.downloadOptions),
 		Handle(s, "GET /v1/downloads", WithProfile, s.listDownloads),
-		Handle(s, "POST /v1/downloads", WithProfile, s.askDownload),
+		ask,
 		Handle(s, "GET /v1/downloads/usage", WithProfile, s.downloadUsage),
 		Handle(s, "GET /v1/downloads/{id}", WithProfile, s.getDownload),
 		Handle(s, "PATCH /v1/downloads/{id}", WithProfile, s.changeDownload),
@@ -843,13 +845,15 @@ func extensionOf(name string) string {
 // serveDownload answers a download's media address: the bytes of one file, by range, so a
 // transfer carries on where it stopped. With ?save=1 a browser saves it as a file.
 func (s *Server) serveDownload(w http.ResponseWriter, r *http.Request, grant, file string) {
-	if userID := s.downloads.GrantUser(grant); userID != 0 {
+	atHome := s.fromHome(r)
+	userID := s.downloads.GrantUser(grant)
+	if userID != 0 {
 		if err := s.refuseNonOwnerAway(r, userID); err != nil {
 			s.writeError(w, r, err)
 			return
 		}
 	}
-	f, err := s.downloads.Open(r.Context(), grant, file, s.fromHome(r))
+	f, err := s.downloads.Open(r.Context(), grant, file, atHome)
 	switch {
 	case errors.Is(err, db.ErrAwayFromHome), errors.Is(err, db.ErrOutsideHours):
 		s.writeError(w, r, err)
@@ -872,10 +876,13 @@ func (s *Server) serveDownload(w http.ResponseWriter, r *http.Request, grant, fi
 		w.Header().Set("Content-Disposition", `attachment; filename*=UTF-8''`+pathEscape(f.Name))
 	}
 	// ServeContent reads the range itself and serves exactly what it read, so what is sent is
-	// what was asked for, If-Range against the ETag included.
-	read, sent := &tailReader{ReadSeeker: f.ReadSeeker, size: f.Size}, &sentWriter{ResponseWriter: w}
+	// what was asked for, If-Range against the ETag included. Wrap with a periodic revocation
+	// guard so disabling a member, revoking a session, or withdrawing visibility cuts off an
+	// already-started multi-GB transfer mid-stream.
+	guarded := s.newGuardedDownloadReader(r, f.ReadSeeker, userID, grant, atHome)
+	read, sent := &tailReader{ReadSeeker: guarded, size: f.Size}, &sentWriter{ResponseWriter: w}
 	http.ServeContent(sent, r, "", f.Modified, read)
-	if read.end && sent.err == nil {
+	if read.end && sent.err == nil && guarded.err == nil {
 		f.Whole()
 	}
 }

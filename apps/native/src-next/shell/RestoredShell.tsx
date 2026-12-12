@@ -141,6 +141,8 @@ export function RestoredShell() {
     let fallbackFlight: Promise<void> | undefined;
     const fallback = () => {
       if (fallbackFlight || !rootCurrent() || owned) return;
+      const lc = lifecycle.getSnapshot().state;
+      if (lc.kind === 'offline' && !lc.downloads) return;
       let captured: RememberedDownloadsOpening | undefined;
       fallbackFlight = createRememberedDownloadsOpening(installation, {signal: abort.signal, isCurrent: () => rootCurrent() && !owned,
         onOpen: source => {
@@ -227,7 +229,7 @@ export function RestoredShell() {
         if (choosingProfile(decided)) throw new NativeProfileChoice();
         if (decided.kind === 'recordsLost') throw Object.assign(new Error('secure_records_key_lost'), {code: 'secure_records_key_lost'});
         if (decided.kind === 'recordsUnreadable') throw Object.assign(new Error('secure_records_unreadable'), {code: 'records_unreadable'});
-        if (decided.kind === 'offline') throw Object.assign(new Error('offline'), {code: 'network'});
+        if (decided.kind === 'offline') throw Object.assign(new Error('offline'), {code: 'network', downloadsAllowed: decided.downloads});
         // The lifecycle already found why this sign-in can't open: show that, without restoring again.
         if (decided.kind === 'identityFailed' || decided.kind === 'signInEnded') {
           const failure = lifecyclePorts.failure(decided.server.serverId);
@@ -289,7 +291,8 @@ export function RestoredShell() {
       onError: (error, retrying) => {
         homeActionDiagnostics.error('restore-error', error); restored = !retrying;
         publishState({phase: retrying ? 'loading' : 'ended', error}); showRecovered();
-        if (rootCurrent() && !isSecureRecordsLost(error) && !(error instanceof NativeProfileChoice)) fallback();
+        const downloadsDenied = (error as {downloadsAllowed?: boolean} | null)?.downloadsAllowed === false;
+        if (rootCurrent() && !isSecureRecordsLost(error) && !(error instanceof NativeProfileChoice) && !downloadsDenied) fallback();
       },
     });
     ticket.canRecover = () => rootCurrent() && !owned && !pauses.size && !viewOwner.current && !ticket.input?.current();
@@ -383,6 +386,7 @@ export function RestoredShell() {
       onForget={async () => {
         if (!renderedCurrent()) return;
         await nativeAccounts.forgetServer(failure.server);
+        void import('../platform/offline-downloads').then(m => m.offlineDownloads?.removeByServer?.(failure.server.serverId)).catch(() => {});
         if (!renderedCurrent()) return;
         setState(previous => renderedCurrent() ? {phase: 'ended', error: undefined} : previous);
         setShowAccounts(previous => renderedCurrent() ? true : previous);

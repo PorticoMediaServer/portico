@@ -16,7 +16,7 @@ CI = runpy.run_path(str(ROOT / 'scripts/ci-ffmpeg-toolchain.py'))
 CACHE = runpy.run_path(str(ROOT / 'scripts/engine-download-cache.py'))
 
 
-def source_pin(target):
+def source_pin(target, now=None):
     pin = json.loads(json.dumps(CI['WINDOWS_NATIVE_RETRY']))
     if target == 'linux-arm64':
         pin.update(target=target,
@@ -29,7 +29,7 @@ def source_pin(target):
     elif target != 'windows-x64': raise ValueError('only explicit BtbN source seeds are supported')
     created = datetime.fromisoformat(pin['createdAt'].replace('Z', '+00:00'))
     expires = datetime.fromisoformat(pin['expiresAt'].replace('Z', '+00:00'))
-    if not created <= datetime.now(timezone.utc) < expires or not timedelta(0) < expires - created <= timedelta(days=14):
+    if not created <= (now or datetime.now(timezone.utc)) < expires or not timedelta(0) < expires - created <= timedelta(days=14):
         raise ValueError('development source seed expired or outside its 14-day window')
     return pin
 

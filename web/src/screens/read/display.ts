@@ -11,6 +11,7 @@ export type ReadingDisplayCopy = Readonly<{
   lineSpacing: ChoiceCopy<ReadingPreferences['lineSpacing']>;
   margins: ChoiceCopy<ReadingPreferences['margins']>;
   alignment: ChoiceCopy<ReadingPreferences['alignment']>;
+  hyphenation?: ChoiceCopy<'on' | 'off'>;
   layout: ChoiceCopy<ReadingPreferences['layout']>;
   columns?: ChoiceCopy<'auto' | 'one'>;
   note: ReaderDisplayControlsProps['copy'];
@@ -50,6 +51,7 @@ export function readingDisplayControls({controller, authority, copy, scale, phon
       {id: 'lineSpacing', ...choice(copy.lineSpacing, ['tight', 'normal', 'loose'], preferences.lineSpacing, lineSpacing => change({lineSpacing}))},
       {id: 'margins', ...choice(copy.margins, ['narrow', 'normal', 'wide'], preferences.margins, margins => change({margins}))},
       {id: 'alignment', ...choice(copy.alignment, ['left', 'justified'], preferences.alignment, alignment => change({alignment}))},
+      ...(copy.hyphenation ? [{id: 'hyphenation', ...choice(copy.hyphenation, ['on', 'off'], preferences.hyphenation ? 'on' : 'off', value => change({hyphenation: value === 'on'}))}] : []),
       {id: 'layout', ...choice(copy.layout, ['pages', 'scroll'], preferences.layout, layout => change({layout})),
         options: [{value: 'pages', label: copy.layout.options.pages, icon: 'i-page'}, {value: 'scroll', label: copy.layout.options.scroll, icon: 'i-vscroll'}]},
       ...(copy.columns ? [{id: 'columns', ...choice(copy.columns, ['auto', 'one'], preferences.twoPages ? 'auto' : 'one', value => change({twoPages: value === 'auto'}))}] : []),

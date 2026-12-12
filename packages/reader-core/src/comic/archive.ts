@@ -5,7 +5,7 @@ import {abortScope} from '../abort.ts';
 
 export type ComicPage=Readonly<{index:number;name:string;bytes:Uint8Array;image:RasterInfo}>;
 export type ComicPageProvider=Readonly<{
-  id:string;revision:string;pageCount:number;metadata:Readonly<{title?:string;author?:string;direction?:'ltr'|'rtl'|'vertical'}>;
+  id:string;revision:string;pageCount:number;metadata:Readonly<{title?:string;author?:string;direction?:'ltr'|'rtl'|'vertical';doublePages?:readonly number[]}>;
   /** Authorised, sized raster only. width is a maximum requested render width. */
   page(index:number,options:{width:number;signal:AbortSignal}):Promise<ComicPage>;
   dispose():void|Promise<void>;
@@ -15,7 +15,7 @@ export async function openComicArchive(source:ReaderSource,signal:AbortSignal,li
   const unchanged=()=>source.id===id&&source.revision===revision&&source.size===size;
   const entries=await readDirectory(source,signal,limits);
   if(!unchanged())throw new ComicInputError('archive_invalid');
-  const pages=entries.filter(e=>/\.(?:jpe?g|png|webp|gif)$/i.test(e.name)&&!e.name.split('/').some(p=>p.startsWith('.')||p==='__MACOSX')).sort((a,b)=>naturalCompare(a.name,b.name));
+  const pages=entries.filter(e=>/\.(?:jpe?g|png|webp|gif|avif)$/i.test(e.name)&&!e.name.split('/').some(p=>p.startsWith('.')||p==='__MACOSX')).sort((a,b)=>naturalCompare(a.name,b.name));
   if(!pages.length)throw new ComicInputError('image_invalid');
   const info:ZipEntry|undefined=entries.find(e=>/(?:^|\/)ComicInfo\.xml$/i.test(e.name));
   if(info&&info.size>128*1024)throw new ComicInputError('archive_limit');

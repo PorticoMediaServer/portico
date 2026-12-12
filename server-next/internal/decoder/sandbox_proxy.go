@@ -10,8 +10,11 @@ import (
 	"time"
 )
 
-// outputName is one file a live HLS job writes: its playlist or a segment.
-var outputName = regexp.MustCompile(`^(index\.m3u8|segment-[0-9]{9}\.ts)(\.tmp)?$`)
+// outputPath and outputName constrain live HLS PUT paths inside the sandbox proxy.
+var (
+	outputPath = regexp.MustCompile(`^/output/[a-f0-9]{64}/$`)
+	outputName = regexp.MustCompile(`^(index\.m3u8|segment-[0-9]{9}\.ts)(\.tmp)?$`)
+)
 
 // proxyHandler is the sandbox's only way out: to the already-authorized
 // numeric loopback gateway. Everything is GET or HEAD, except that a live HLS

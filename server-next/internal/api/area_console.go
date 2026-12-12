@@ -7,6 +7,7 @@ import (
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/backup"
 	"github.com/PorticoMediaServer/portico/server-next/internal/console"
+	"github.com/PorticoMediaServer/portico/server-next/internal/dialguard"
 	"github.com/PorticoMediaServer/portico/server-next/internal/serverlog"
 	"github.com/PorticoMediaServer/portico/server-next/internal/settings"
 	"github.com/PorticoMediaServer/portico/server-next/internal/updates"
@@ -40,6 +41,9 @@ func (s *Server) Totals() *console.Totals { return s.totals }
 // Settings are the owner's settings documents, for the services the server starts beside this one.
 func (s *Server) Settings() *settings.Settings { return s.settings }
 
+// Updates is the update checker service, for recording Portico's own listen port on its dial guard.
+func (s *Server) Updates() *updates.Checker { return s.updates }
+
 // startConsole builds this area's services and registers its routes. New calls it first of
 // the newer areas: the settings documents it opens are what the others read.
 func (s *Server) startConsole(ctx context.Context) error {
@@ -62,7 +66,7 @@ func (s *Server) startConsole(ctx context.Context) error {
 	s.totals = &console.Totals{DB: s.db, Log: s.log, Now: func() time.Time { return s.now() }}
 	s.playback.CountInto(s.totals)
 	s.statisticsRoutes()
-	s.updates = &updates.Checker{Settings: s.settings, Version: s.version, Now: func() time.Time { return s.now() }}
+	s.updates = &updates.Checker{Settings: s.settings, Version: s.version, Guard: &dialguard.Guard{}, Now: func() time.Time { return s.now() }}
 	// Once a day, whether a newer version is out. Nothing is installed.
 	s.goBackground(func() { s.updates.Run(ctx) })
 	s.updateRoutes()

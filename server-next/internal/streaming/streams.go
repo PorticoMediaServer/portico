@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/audiofacts"
@@ -55,6 +56,8 @@ type Streams struct {
 	bySession map[string]*stream
 	// live is each live viewing's HLS, by viewing (live.go); also guarded by hls.mu.
 	live map[string]*liveConversion
+	// subtitleCacheMu serializes bounded disk-cache pruning for extracted embedded subtitles.
+	subtitleCacheMu sync.Mutex
 }
 
 // StartRequest is one stream to serve.
@@ -399,11 +402,17 @@ func token() string {
 
 // startIndex is the segment covering a position in a stream's timeline.
 func (h *HLS) startIndex(id string, positionSeconds float64) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.startIndexLocked(id, positionSeconds)
+}
+
+func (h *HLS) startIndexLocked(id string, positionSeconds float64) int {
 	index := 0
 	if positionSeconds > 0 {
 		index = int(positionSeconds) / HLSSegmentSeconds
 	}
-	if timeline := h.sessionTimeline(h.ctx, id); timeline != nil {
+	if timeline := h.timelines[id]; timeline != nil {
 		index = timeline.indexAt(positionSeconds)
 	}
 	if index < 0 || index >= HLSMaxSegments {

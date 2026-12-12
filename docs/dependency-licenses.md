@@ -299,3 +299,42 @@ components are described in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md).
 | `yallist` | 3.1.1 | ISC |
 | `yargs` | 15.4.1 | MIT |
 | `yargs-parser` | 18.1.3 | ISC |
+
+## Native app direct runtime packages (`apps/native/package.json`)
+
+Packages pinned in `apps/native/package-lock.json` that are not in the root lockfile (shared packages such as `react`, `qrcode`, and `@tanstack/query-core` appear in the root table above):
+
+| Package | Version | Declared licence |
+| --- | --- | --- |
+| `@bacons/text-decoder` | 0.0.0 | MIT |
+| `@react-native-community/blur` | 4.4.1 | MIT |
+| `@react-native-masked-view/masked-view` | 0.3.2 | MIT |
+| `@react-navigation/native` | 7.4.1 | MIT |
+| `@react-navigation/native-stack` | 7.19.1 | MIT |
+| `react-native` (`react-native-tvos`) | 0.83.10-1 | MIT |
+| `react-native-gesture-handler` | 2.30.0 | MIT |
+| `react-native-keyboard-controller` | 1.22.9 | MIT |
+| `react-native-qrcode-svg` | 6.3.22 | MIT |
+| `react-native-reanimated` | 4.6.0 | MIT |
+| `react-native-safe-area-context` | 5.9.1 | MIT |
+| `react-native-screens` | 4.23.0 | MIT |
+| `react-native-svg` | 15.15.5 | MIT |
+| `react-native-url-polyfill` | 4.0.0 | MIT |
+| `react-native-webview` | 16.0.0 | MIT |
+| `react-native-worklets` | 0.12.2 | MIT |
+| `semver` (native app) | 7.8.5 | ISC |
+
+## Desktop app direct Rust crates (`apps/desktop/src-tauri/Cargo.toml`)
+
+Resolved from `apps/desktop/src-tauri/Cargo.lock`:
+
+| Crate | Version | Declared licence |
+| --- | --- | --- |
+| `libc` | 0.2.191 | MIT OR Apache-2.0 |
+| `serde` | 1.0.228 | MIT OR Apache-2.0 |
+| `serde_json` | 1.0.145 | MIT OR Apache-2.0 |
+| `tauri` | 2.12.5 | Apache-2.0 OR MIT |
+| `tauri-build` | 2.7.4 | Apache-2.0 OR MIT |
+| `tauri-plugin-opener` | 2.7.3 | Apache-2.0 OR MIT |
+| `ureq` | 3.5.2 | MIT OR Apache-2.0 |
+| `windows-sys` | 0.61.2 | MIT OR Apache-2.0 |

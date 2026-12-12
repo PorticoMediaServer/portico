@@ -3,12 +3,16 @@ package scan
 import (
 	"context"
 	"errors"
+	"os"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 	"github.com/PorticoMediaServer/portico/server-next/internal/jobs"
 	"github.com/PorticoMediaServer/portico/server-next/internal/remote"
 )
+
+// isNetworkShare wraps networkShare so tests can simulate a NAS mounting after boot.
+var isNetworkShare = networkShare
 
 // How scans start by themselves.
 const (
@@ -103,13 +107,16 @@ func (m *Manager) scheduled(ctx context.Context, library string) bool {
 	return err != nil || job.State == db.JobWaiting
 }
 
-// startDue starts a scan of every library that has a folder due.
+// startDue starts a scan of every library that has a folder due, first re-evaluating
+// mountpoint and network-share state so a NAS or drive mounted after boot never leaves
+// auto-scans stuck on a dead watch.
 func (m *Manager) startDue(ctx context.Context, now time.Time) {
 	libraries, err := m.scanner.DB.AllLibraries(ctx)
 	if err != nil {
 		return
 	}
 	for _, lib := range libraries {
+		m.refreshMountWatch(ctx, lib)
 		for _, p := range lib.Paths {
 			if m.due(ctx, lib, p, now) {
 				if !m.scheduled(ctx, lib.PublicID) {
@@ -118,6 +125,45 @@ func (m *Manager) startDue(ctx context.Context, now time.Time) {
 				break
 			}
 		}
+	}
+}
+
+// refreshMountWatch re-checks each local root's filesystem type and device/inode so a NAS
+// mounted after boot drops its dead inotify watch and switches to interval polling, and a
+// local drive mounted after boot gets fresh watches on the mounted filesystem.
+func (m *Manager) refreshMountWatch(ctx context.Context, lib db.Library) {
+	m.mu.Lock()
+	w := m.watcher
+	wasWatched, known := m.watched[lib.PublicID]
+	prevRoots := m.watchRoots[lib.PublicID]
+	m.mu.Unlock()
+	if w == nil || !known {
+		return
+	}
+	if lib.Options.NoWatch {
+		if wasWatched {
+			m.rewatch(ctx, lib, false)
+		}
+		return
+	}
+	shouldWatch := len(lib.Paths) > 0
+	rootsChanged := false
+	for _, p := range lib.Paths {
+		if p.RemoteID != 0 || isNetworkShare(p.Path) {
+			shouldWatch = false
+			break
+		}
+		info, err := os.Stat(p.Path)
+		if err != nil || !info.IsDir() {
+			shouldWatch = false
+			break
+		}
+		if id := folderID(info); id != "" && prevRoots[p.Path] != "" && prevRoots[p.Path] != id {
+			rootsChanged = true
+		}
+	}
+	if shouldWatch != wasWatched || (wasWatched && rootsChanged) {
+		m.rewatch(ctx, lib, false)
 	}
 }
 
@@ -130,13 +176,15 @@ func (m *Manager) startDue(ctx context.Context, now time.Time) {
 func (m *Manager) FolderSchedule(lib db.Library, p db.LibraryPath) (watched bool, every time.Duration, ok bool) {
 	m.mu.Lock()
 	watched, known := m.watched[lib.PublicID]
+	running := m.running
 	m.mu.Unlock()
+	netShare := p.RemoteID == 0 && isNetworkShare(p.Path)
 	// Nothing is said about a library whose folders have not been looked at for watching
 	// yet: "not watched" would be a guess, and a wrong one a moment later.
-	watched, ok = watched && !lib.Options.NoWatch, m.running && known && p.RemoteID == 0
+	watched, ok = watched && !lib.Options.NoWatch && !netShare, running && known && p.RemoteID == 0
 	every = time.Duration(lib.Options.RescanMinutes) * time.Minute
 	if every == 0 && !watched && !lib.Options.NoWatch {
-		if every = unwatchedEvery; networkShare(p.Path) {
+		if every = unwatchedEvery; netShare {
 			every = networkEvery
 		}
 	}
@@ -165,9 +213,13 @@ func (m *Manager) due(ctx context.Context, lib db.Library, p db.LibraryPath, now
 	m.mu.Lock()
 	watched := m.watched[lib.PublicID]
 	m.mu.Unlock()
+	netShare := isNetworkShare(p.Path)
+	if netShare {
+		watched = false
+	}
 	every := time.Duration(lib.Options.RescanMinutes) * time.Minute
 	if every == 0 && !watched && !lib.Options.NoWatch {
-		if every = unwatchedEvery; networkShare(p.Path) {
+		if every = unwatchedEvery; netShare {
 			every = networkEvery
 		}
 	}
@@ -175,19 +227,39 @@ func (m *Manager) due(ctx context.Context, lib db.Library, p db.LibraryPath, now
 }
 
 // rewatch watches every folder of a library the last scan stored. A library that is not to
-// be watched, has a folder on a network share or on remote storage, or has more folders
-// than can be watched, is left to its interval.
+// be watched, has a folder on a network share or on remote storage, has a missing root
+// mountpoint, or has more folders than can be watched, is left to its interval.
 func (m *Manager) rewatch(ctx context.Context, lib db.Library, first bool) {
 	m.mu.Lock()
 	w, changed := m.watcher, m.changed
+	prevRoots := m.watchRoots[lib.PublicID]
 	m.mu.Unlock()
 	if w == nil {
 		return
 	}
 	heardLate := false
 	watched := !lib.Options.NoWatch && len(lib.Paths) > 0
+	roots := map[string]string{}
+	rootsChanged := false
 	for _, p := range lib.Paths {
-		watched = watched && p.RemoteID == 0 && !networkShare(p.Path)
+		if p.RemoteID != 0 || isNetworkShare(p.Path) {
+			watched = false
+			break
+		}
+		info, err := os.Stat(p.Path)
+		if err != nil || !info.IsDir() {
+			watched = false
+			break
+		}
+		if id := folderID(info); id != "" {
+			roots[p.Path] = id
+			if prevRoots[p.Path] != "" && prevRoots[p.Path] != id {
+				rootsChanged = true
+			}
+		}
+	}
+	if !watched || rootsChanged {
+		w.remove(lib.PublicID)
 	}
 	if watched {
 		// Where one watch covers a folder and everything under it, the library's own folders
@@ -215,6 +287,9 @@ func (m *Manager) rewatch(ctx context.Context, lib db.Library, first bool) {
 			watched, fresh = w.add(lib.PublicID, folder)
 			heardLate = heardLate || fresh
 		}
+		if !watched {
+			w.remove(lib.PublicID)
+		}
 	}
 	if heardLate && watched && !first {
 		// A folder watched only from now may have changed since the scan listed it: files
@@ -226,6 +301,11 @@ func (m *Manager) rewatch(ctx context.Context, lib db.Library, first bool) {
 	}
 	m.mu.Lock()
 	m.watched[lib.PublicID] = watched
+	if watched {
+		m.watchRoots[lib.PublicID] = roots
+	} else {
+		delete(m.watchRoots, lib.PublicID)
+	}
 	m.mu.Unlock()
 }
 
@@ -242,8 +322,14 @@ func (m *Manager) emptyTrash(ctx context.Context, now time.Time) {
 			continue
 		}
 		if cutoff, ok := lib.Options.Trash.Cutoff(now); ok {
-			if _, err := m.scanner.DB.EmptyTrash(ctx, lib.ID, cutoff); err != nil && ctx.Err() == nil {
+			if bad, err := m.scanner.DB.UnavailablePathIDs(ctx, lib.ID); err != nil || len(bad) > 0 {
+				continue
+			}
+			removed, err := m.scanner.DB.EmptyTrashItems(ctx, lib.ID, cutoff)
+			if err != nil && ctx.Err() == nil {
 				m.scanner.log().Warn("the trash was not emptied", "library", lib.Name, "error", err)
+			} else if len(removed) > 0 && m.OnItemsRemoved != nil {
+				m.OnItemsRemoved(lib, removed)
 			}
 		}
 	}

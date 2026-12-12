@@ -205,6 +205,7 @@ export function NativeWatchTimeline({source, playback, controls, compact, enable
   const trackScale = useAnimatedStyle(() => ({transform: [{scaleY: tv ? (8 + 4 * grow.value) / 12 : 1}]}));
   const upright = useAnimatedStyle(() => ({transform: [{scaleY: tv ? 12 / (8 + 4 * grow.value) : 1}]}));
   const knobScale = useAnimatedStyle(() => {const k = (22 + 8 * grow.value) / 30, s = (8 + 4 * grow.value) / 12; return {transform: [{scaleX: tv ? k : 1}, {scaleY: tv ? k / s : 1}]};});
+  const hasLiveEdge = liveEdge !== undefined && liveEdge > start && span > 0;
   const seek = (size: number) => <Focusable ref={seekRef} accessibilityRole="adjustable" accessibilityLabel={defaultI18n.t('player.position')} accessibilityValue={{min: start, max: Math.max(start, end), now: Math.max(start, Math.min(end, position))}}
     focusId="watch-seek" testID="watch-seek" focusTreatment={tv ? 'none' : undefined} focusable={enabled} disabled={!enabled || !source.capabilities.seek}
     accessibilityActions={[{name: 'increment'}, {name: 'decrement'}]} onAccessibilityAction={event => {if (event.nativeEvent.actionName === 'increment') adjust(skipForwardSeconds); else if (event.nativeEvent.actionName === 'decrement') adjust(-skipBackSeconds);}}
@@ -212,12 +213,12 @@ export function NativeWatchTimeline({source, playback, controls, compact, enable
       clearRemotePreview();
       void playback.seek(fence, landing).then(() => {if (current() && playback.getSnapshot().playback.intent !== 'playing') return playback.toggle(fence);}).catch(reportError);}}
     style={{height: size, justifyContent: 'center'}}>
-    {({focused: ring}) => <Animated.View pointerEvents="none" style={[tv ? trackScale : undefined, {height: track, backgroundColor: liveEdge === undefined ? 'rgba(237,245,250,.22)' : 'rgba(237,245,250,.1)', borderRadius: tv ? track / 2 : compact ? 0 : 4}]}>
-      {liveEdge !== undefined && span > 0 && <View style={{position: 'absolute', top: 0, bottom: 0, left: 0, width: `${Math.max(0, Math.min(1, (liveEdge - start) / span)) * 100}%`, backgroundColor: 'rgba(237,245,250,.3)', borderRadius: 4}}/>}
+    {({focused: ring}) => <Animated.View pointerEvents="none" style={[tv ? trackScale : undefined, {height: track, backgroundColor: !hasLiveEdge ? 'rgba(237,245,250,.22)' : 'rgba(237,245,250,.1)', borderRadius: tv ? track / 2 : compact ? 0 : 4}]}>
+      {hasLiveEdge && <View style={{position: 'absolute', top: 0, bottom: 0, left: 0, width: `${Math.max(0, Math.min(1, (liveEdge - start) / span)) * 100}%`, backgroundColor: 'rgba(237,245,250,.3)', borderRadius: 4}}/>}
       {tv
         ? <View style={{position: 'absolute', top: 0, bottom: 0, left: 0, width: `${played * 100}%`, backgroundColor: theme.colors.accentStrong, borderRadius: track / 2}}/>
         : <Animated.View style={[{position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: theme.colors.accentStrong, borderRadius: 2}, fillPaint]}/>}
-      {liveEdge !== undefined && span > 0 && <Animated.View style={[tv ? upright : undefined, {position: 'absolute', top: '50%', left: `${Math.max(0, Math.min(1, (liveEdge - start) / span)) * 100}%`, width: 4, height: 30, marginTop: -15, marginLeft: -2, borderRadius: 2, backgroundColor: theme.colors.record}]}/>}
+      {hasLiveEdge && <Animated.View style={[tv ? upright : undefined, {position: 'absolute', top: '50%', left: `${Math.max(0, Math.min(1, (liveEdge - start) / span)) * 100}%`, width: 4, height: 30, marginTop: -15, marginLeft: -2, borderRadius: 2, backgroundColor: theme.colors.record}]}/>}
       {tv && preview !== undefined && preview > source.playback.positionSeconds && <View style={{position: 'absolute', top: 0, bottom: 0, left: `${played * 100}%`, width: `${Math.max(0, progress - played) * 100}%`, backgroundColor: 'rgba(92,179,226,.42)'}}/>}
       {span > 0 && marks.map((marker, index) => {
         const first = index === 0, last = index === marks.length - 1;

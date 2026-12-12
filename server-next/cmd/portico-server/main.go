@@ -144,6 +144,7 @@ func run(log *slog.Logger) (err error) {
 			handler.Webhooks().ListensOn(n)
 			handler.LiveSources().ListensOn(n)
 			handler.STRMSources().ListensOn(n)
+			handler.Updates().ListensOn(n)
 		}
 	}
 	// While the owner has DLNA on, TVs at home are told the server is here.
@@ -227,7 +228,7 @@ func run(log *slog.Logger) (err error) {
 	// anyone who can reach the port cannot hold connections open for nothing.
 	// Messages read the log kept in the data folder.
 	handler.UseLog(serverLog)
-	srv := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	srv := &http.Server{Addr: *listen, Handler: handler, ConnContext: handler.ConnContext, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	failed := make(chan error, 1)
 	// The port, its certificates, the announcement to apps at home and the router's port mapping.
 	mapped := serveNetwork(ctx, srv, handler, failed)

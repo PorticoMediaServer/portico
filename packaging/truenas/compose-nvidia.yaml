@@ -4,11 +4,12 @@ services:
   portico:
     image: ghcr.io/porticomediaserver/portico-server:latest
     restart: unless-stopped
+    stop_grace_period: 45s
     environment:
       PORTICO_PLATFORM: truenas
       PUID: "568"
       PGID: "568"
-      UMASK: "0002"
+      UMASK: "0077"
       TZ: "Etc/UTC"
       NVIDIA_VISIBLE_DEVICES: "${PORTICO_NVIDIA_GPU}"
       NVIDIA_DRIVER_CAPABILITIES: compute,video,utility

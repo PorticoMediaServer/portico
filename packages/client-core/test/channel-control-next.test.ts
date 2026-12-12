@@ -212,3 +212,90 @@ test('Go to live on a converted live channel goes to live now, not to where live
     assert.equal(Number(rejoined.linear.media.liveEdgeUs) / 1000, clock - oldest);
   } finally {f.c.close();}
 });
+
+test('UX-32: negative or out-of-range channel facts never corrupt PlaybackService positionSeconds', async () => {
+  const observed: number[] = [];
+  const f = control(r => r.method === 'POST' ? {status: 201, body: live({presentation: {...live().presentation, url: '/v1/live/streams/grant/index.m3u8', route: 'repackaged', container: 'mpegts_hls'}})} : {status: 204},
+    {serverNow: () => Date.parse('2026-11-12T20:05:00Z')});
+  const baseObserve = f.c.observe.bind(f.c);
+  f.c.observe = async (seconds, seekId, errorCode) => {observed.push(seconds); return baseObserve(seconds, seekId, errorCode);};
+  const service = new PlaybackService({createPlayback: async () => {throw new Error('Unexpected title start');},
+    stopPlayback: async () => {}, progressPlayback: async () => {}}, () => 'key', {channels: f.c});
+  await service.playChannel(reference('live-source', 'chn_1'));
+  try {
+    const intentId = service.getSnapshot().intentId;
+    // HLS program date slightly before oldestAt emits a negative position; must clamp to 0.
+    service.fact(intentId, -2.5, 'playing');
+    assert.equal(service.getSnapshot().positionSeconds, 0);
+    assert.deepEqual(observed, [0]);
+    // Valid live position updates normally.
+    service.fact(intentId, 42.25, 'playing');
+    assert.equal(service.getSnapshot().positionSeconds, 42.25);
+    // Un-offset Unix epoch timestamp (> 1e9) or NaN must be rejected without corrupting state.
+    service.fact(intentId, 1_796_253_558, 'playing');
+    assert.equal(service.getSnapshot().positionSeconds, 42.25);
+    service.fact(intentId, Number.NaN, 'playing');
+    assert.equal(service.getSnapshot().positionSeconds, 42.25);
+  } finally {service.leave();}
+});
+
+test('Library Channel 409 channel_slate with retry: true is non-terminal and auto-retries when the next programme starts', async () => {
+  let attempts = 0;
+  const f = control(r => {
+    if (r.method === 'POST') {
+      attempts++;
+      if (attempts === 1) {
+        return {status: 409, body: {error: {code: 'channel_slate', message: 'Next programme starts soon.', retry: true, retryAfterMs: 1_000}}};
+      }
+      return {status: 201, body: title('2026-11-12T20:00:00Z', '2026-11-12T21:00:00Z', 'ses_slate_recovered')};
+    }
+    return {status: 204};
+  });
+  await f.c.open(reference('library-channel', 'chn_lib'), f.sink);
+  try {
+    assert.deepEqual(f.errors, [['Next programme starts soon.', false]], 'retryable slate is non-terminal');
+    assert.equal(attempts, 1);
+    await wait(1_150);
+    assert.equal(attempts, 2, 'channel auto-retried after retryAfterMs');
+    assert.equal(f.views.at(-1)?.playbackId, 'ses_slate_recovered');
+  } finally {f.c.close();}
+});
+
+test('Library Channel 409 channel_slate with retry: false is terminal and does not spin retries', async () => {
+  let attempts = 0;
+  const f = control(r => {
+    if (r.method === 'POST') {
+      attempts++;
+      return {status: 409, body: {error: {code: 'channel_slate', message: 'No upcoming programmes.', retry: false}}};
+    }
+    return {status: 204};
+  });
+  await f.c.open(reference('library-channel', 'chn_lib'), f.sink);
+  try {
+    assert.deepEqual(f.errors, [['No upcoming programmes.', true]], 'non-retryable slate is terminal');
+    await wait(50);
+    assert.equal(attempts, 1);
+  } finally {f.c.close();}
+});
+
+test('a Library Channel viewer playing slightly behind wall-clock finishes remaining seconds before retuning', async () => {
+  const start = Date.parse('2026-11-12T20:00:00Z'), end = start + 30 * 60_000;
+  let clock = end - 100, starts = 0;
+  const ses = (n: number) => title(new Date(start + (n - 1) * 30 * 60_000).toISOString(), new Date(end + (n - 1) * 30 * 60_000).toISOString(), 'ses_' + n);
+  const f = control(r => {
+    if (r.method === 'POST') {starts++; return {status: 201, body: ses(starts)};}
+    return {status: 204};
+  }, {serverNow: () => clock});
+  await f.c.open(reference('library-channel', 'chn_lib'), f.sink);
+  try {
+    // Player is 1.5s behind wall clock (within LIVE_SLACK_MS, greater than END_SLACK_MS).
+    await f.c.observe((end - start - 1_500) / 1000);
+    clock = end + 50;
+    await wait(250);
+    assert.equal(starts, 1, 'did not cut off viewer early at wall-clock boundary');
+    // Once the player reaches the programme end, it retunes cleanly.
+    await f.c.observe((end - start) / 1000);
+    await wait(50);
+    assert.equal(starts, 2, 'retuned cleanly once programme reached its end');
+  } finally {f.c.close();}
+});

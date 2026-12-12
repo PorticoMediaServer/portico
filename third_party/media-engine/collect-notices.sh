@@ -10,8 +10,8 @@
 #   notices/<component>/...           the same licence files, one folder per component
 #   source/portico-media-engine-<platform>-source-r<revision>.tar
 #                                     the pinned source archives exactly as downloaded (their
-#                                     SHA-256 sums are in sources.lock.json), libdovi's vendored
-#                                     Rust dependencies, this recipe and its patches
+#                                     SHA-256 sums are in sources.lock.json), this recipe and its
+#                                     patches
 #   source/SHA256SUMS
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 
@@ -48,23 +48,6 @@ while read -r label archive _ files; do
     done
     rm -rf "$work"
 done < "$TMP/licences.txt"
-
-# libdovi's Rust dependencies are compiled into libdovi; their licences travel with it.
-VENDOR="$ME_WORK/src/libdovi/vendor"
-if [[ -d "$VENDOR" ]]; then
-    for crate in "$VENDOR"/*/; do
-        name=$(basename "$crate")
-        mkdir -p "$NOTICES/libdovi/crates/$name"
-        found=0
-        for f in "$crate"LICENSE* "$crate"LICENCE* "$crate"COPYING* "$crate"UNLICENSE*; do
-            [[ -f "$f" ]] && { cp "$f" "$NOTICES/libdovi/crates/$name/"; found=1; }
-        done
-        # A crate that ships no licence file still names its licence in Cargo.toml.
-        (( found )) || grep -m1 '^license *=' "$crate/Cargo.toml" > "$NOTICES/libdovi/crates/$name/LICENSE-NAME" || true
-    done
-else
-    me_die "libdovi's vendored crates are missing ($VENDOR); run the build first."
-fi
 
 # 2. The combined notice.
 python3 -I - "$ME_LOCK" "$PLATFORM" "$NOTICES" "$REVISION" <<'EOF'
@@ -119,19 +102,17 @@ for name, entry in json.load(open(sys.argv[1]))["components"].items():
         print(sub["file"])
 EOF
 while read -r f; do cp "$ME_DOWNLOADS/$f" "$STAGE/archives/"; done < "$TMP/archives.txt"
-tar -cf "$STAGE/archives/libdovi-vendored-crates.tar" -C "$ME_WORK/src/libdovi" vendor
 ( cd "$ME_ROOT" && tar -cf - --exclude=./work --exclude=./out --exclude='./apple/Frameworks' . ) | tar -xf - -C "$STAGE/recipe"
 cat > "$STAGE/README.txt" <<EOF
 Corresponding source for the Portico media engine ($PLATFORM), sources.lock.json revision $REVISION.
 
 archives/   the upstream source archives exactly as downloaded; their SHA-256 sums are in
-            recipe/sources.lock.json. libdovi-vendored-crates.tar holds libdovi's Rust
-            dependencies as pinned by its Cargo.lock.
+            recipe/sources.lock.json.
 recipe/     the build recipe: build-android.sh, lib/common.sh, patches/, and
             README.md, which explains how to build and how to replace a library.
 
-To rebuild offline: copy everything in archives/ (the crates tar included) into
-recipe/work/downloads/ and run recipe/build-android.sh.
+To rebuild offline: copy everything in archives/ into recipe/work/downloads/ and run
+recipe/build-android.sh.
 EOF
 tar -cf "$SOURCE/portico-media-engine-$PLATFORM-source-r$REVISION.tar" -C "$TMP/source" "portico-media-engine-$PLATFORM-source-r$REVISION"
 ( cd "$SOURCE" && me_sha256 "portico-media-engine-$PLATFORM-source-r$REVISION.tar" | sed "s/\$/  portico-media-engine-$PLATFORM-source-r$REVISION.tar/" > SHA256SUMS )

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {bindOfflineDownloadsLifecycle, classifyDownloadMedia, desktopDownloads, downloadArtwork, offlineDownloads, type AudioElementLike} from '../src/downloads.ts';
+import {bindOfflineDownloadsLifecycle, classifyDownloadMedia, desktopDownloads, downloadArtwork, OfflineAudioController, offlineDownloads, type AudioElementLike} from '../src/downloads.ts';
 
 const item = {downloadId: 'dl_1', itemId: 'itm_1', versionId: 'ver_1', quality: 'original',
   item: {id: 'itm_1', kind: 'movie', title: 'A film', images: {poster: '/v1/images/p', backdrop: '/v1/images/b'}, state: {watched: false, positionMs: 600_000.4, playCount: 0, favorite: false, inList: false, notInterested: false}, durationMs: 60_000, versions: [{id: 'ver_1', durationMs: 60_000, parts: [{durationMs: 60_000}]}]},
@@ -216,7 +216,7 @@ test('offline downloads lifecycle re-binds on sign-in, profile switch, external 
     invoke,
     readViewer: async () => viewer,
     observeChanges: cb => { changeListener = cb; return () => { changeListener = undefined; }; },
-    install: port => { installedPort = port; return () => { if (installedPort === port) installedPort = undefined; }; },
+    install: port => { installedPort = port as ReturnType<typeof offlineDownloads> | undefined; return () => { if (installedPort === port) installedPort = undefined; }; },
     clear: () => { const p = installedPort; installedPort = undefined; p?.retire?.(); },
   });
 
@@ -255,4 +255,211 @@ test("each tile's picture fits its shape, and a title with none has none", () =>
   assert.equal(downloadArtwork(title('album'), images), '/c?w=480&h=480');
   assert.equal(downloadArtwork(title('movie'), images), '/p?w=480&h=480');
   assert.equal(downloadArtwork(title('movie'), {}), undefined);
+});
+
+
+test('desktop drains offline plays before sync, clamps madeAgoMs, syncs removeWatched, persists metadata, and auto-retries failed entries', async () => {
+  const f = fakes(), life = new AbortController();
+  const patchCalls: unknown[] = [];
+  const baseRequest = f.api.request;
+  (f.api as {request: (path: string, method?: string, body?: unknown) => Promise<unknown>}).request = async (path: string, method = 'GET', body?: unknown) => {
+    if (path === '/v1/preferences' && method === 'PATCH') {
+      patchCalls.push(body);
+      return {};
+    }
+    if (path === '/v1/downloads/dl_1/items/itm_1') {
+      return {
+        ...item,
+        chapters: [{title: 'Ch 1', startMs: 0}],
+        markers: [{id: 'intro-0', type: 'intro', startMs: 0, endMs: 5000, confidence: 'detected', automaticSafe: true}],
+        audio: [{id: '1', codec: 'aac', language: 'en', title: 'English', channels: 2, default: true}],
+        lyrics: [{synced: true, lines: [{startMs: 0, text: 'La'}]}],
+      };
+    }
+    return baseRequest(path, method, body);
+  };
+  const oldPlay = {itemId: 'itm_1', playId: 'play_old', positionMs: 1000, playedMs: 1000, madeAtMs: Date.now() - 50 * 86_400_000};
+  const baseInvoke = f.invoke;
+  let plays = [oldPlay];
+  const invoke: typeof f.invoke = async <T,>(command: string, args?: Record<string, unknown>) => {
+    if (command === 'downloads_plays') return plays as T;
+    if (command === 'downloads_sent') {
+      plays = plays.filter(p => !(args as {playIds: string[]}).playIds.includes(p.playId));
+      return undefined as T;
+    }
+    return baseInvoke<T>(command, args);
+  };
+  f.setEntries([{
+    serverId: 'srv_1', profileId: 'prf_1', downloadId: 'dl_1', itemId: 'itm_1', quality: 'original',
+    title: {kind: 'movie', title: 'A film', onServer: true},
+    files: [{name: '1.mkv', bytes: 1000, done: 500}],
+    state: 'failed', retryAfterMs: Date.now() - 1000, received: false, addedMs: 1,
+  }]);
+
+  const binding = await desktopDownloads(invoke)({runtime: {scope} as never, api: f.api as never, isCurrent: () => true, signal: life.signal});
+  await settle();
+
+  const batchIdx = f.server.indexOf('POST /v1/items/state:batch');
+  const syncIdx = f.server.indexOf('POST /v1/downloads/sync');
+  assert.ok(batchIdx >= 0 && syncIdx > batchIdx, `expected state:batch before sync, got ${JSON.stringify(f.server)}`);
+
+  const batch = JSON.parse(f.server[batchIdx + 1]!) as {plays: {madeAgoMs: number}[]};
+  assert.equal(batch.plays[0]!.madeAgoMs, 35 * 24 * 60 * 60 * 1000);
+
+  const fetchCall = f.app.find(([cmd]) => cmd === 'downloads_fetch')![1] as {ask: {chapters: unknown[]; markers: unknown[]; audio: unknown[]; lyrics: unknown[]}};
+  assert.equal(fetchCall.ask.chapters.length, 1);
+  assert.equal(fetchCall.ask.markers.length, 1);
+  assert.equal(fetchCall.ask.audio.length, 1);
+  assert.equal(fetchCall.ask.lyrics.length, 1);
+
+  await binding.localDownloads.setRules(1, {removeWatched: true, unmeteredOnly: false, limitBytes: 0}, life.signal);
+  await settle();
+  assert.deepEqual(patchCalls[0], {scope: 'profile-device', deviceClass: 'web', values: {'downloads.deleteWatched': true}});
+
+  binding.dispose();
+  life.abort();
+});
+
+test('desktop offline audio streams via loopback media URL across multi-part audiobooks and offline books read via byte ranges', async () => {
+  const audio = fakeAudio();
+  const invoked: [string, Record<string, unknown> | undefined][] = [];
+  const invoke = async <T,>(command: string, args?: Record<string, unknown>) => {
+    invoked.push([command, args]);
+    if (command === 'downloads_list') {
+      return {
+        playableUntilMs: Date.now() + 60_000,
+        clockFloorMs: Date.now(),
+        entries: [
+          {
+            serverId: 'srv_1', profileId: 'prf_1', downloadId: 'dl_ab', itemId: 'ab_1', quality: 'original',
+            title: {kind: 'audiobook_file', title: 'Dune', artist: 'Frank Herbert', onServer: true},
+            files: [
+              {name: '1.m4b', bytes: 1000, done: 1000},
+              {name: '2.m4b', bytes: 1000, done: 1000},
+            ],
+            state: 'ready', received: true, addedMs: 1, artwork: true,
+          },
+          {
+            serverId: 'srv_1', profileId: 'prf_1', downloadId: 'dl_bk', itemId: 'bk_1', quality: 'original',
+            title: {kind: 'ebook', title: 'Foundation', artist: 'Isaac Asimov', onServer: true},
+            files: [{name: '1.epub', bytes: 500, done: 500, sha256: 'a'.repeat(64)}],
+            state: 'ready', received: true, addedMs: 2, artwork: true,
+          },
+        ],
+      } as T;
+    }
+    if (command === 'downloads_media_url') {
+      const idx = (args as {index: number}).index;
+      return `http://127.0.0.1:45678/stream/tok_${idx}` as T;
+    }
+    if (command === 'downloads_file_range') {
+      return new Uint8Array([80, 75, 3, 4]).buffer as T;
+    }
+    if (command === 'downloads_artwork') {
+      return new Uint8Array([137, 80, 78, 71]).buffer as T;
+    }
+    return undefined as T;
+  };
+  const port = offlineDownloads(invoke, 'srv_1', 'prf_1', {createAudio: () => audio});
+  await settle();
+
+  const items = port.snapshot().items;
+  assert.equal(items.length, 2);
+  assert.equal(items[0]!.revision, 1, 'artwork revision exposed for offline rows');
+  const art = await port.getArtwork?.(items[0]!.id);
+  assert.equal(art?.size, 4);
+
+  await port.play?.(items[0]!.id);
+  assert.equal(audio.src, 'http://127.0.0.1:45678/stream/tok_0');
+  assert.ok(!invoked.some(([cmd]) => cmd === 'downloads_file'), 'must not load whole audio file into RAM');
+  assert.equal(port.playback().partIndex, 0);
+  assert.equal(port.playback().partCount, 2);
+
+  port.controls?.setRate(1.5);
+  assert.equal(port.playback().playbackRate, 1.5);
+
+  audio.trigger('ended');
+  await settle();
+  assert.equal(audio.src, 'http://127.0.0.1:45678/stream/tok_1', 'multi-part audiobook advances to part 2');
+  assert.equal(port.playback().partIndex, 1);
+
+  const book = await port.openBook?.(items[1]!.id);
+  assert.ok(book);
+  assert.equal(book.format, 'epub');
+  const header = await book.readRange(0, 4);
+  assert.deepEqual([...header], [80, 75, 3, 4]);
+  port.retire?.();
+});
+
+test('OfflineAudioController ignores stale async play resolution after stop and revokes stale blob URLs', async () => {
+  const audio = fakeAudio();
+  let resolveFile: ((buf: ArrayBuffer) => void) | undefined;
+  const invoke = async <T,>(command: string) => {
+    if (command === 'downloads_media_url') throw new Error('fallback');
+    if (command === 'downloads_file') {
+      return await new Promise<T>(resolve => {
+        resolveFile = resolve as unknown as typeof resolveFile;
+      });
+    }
+    return undefined as T;
+  };
+  const revoked: string[] = [];
+  const origRevoke = URL.revokeObjectURL;
+  URL.revokeObjectURL = (url: string) => {
+    revoked.push(url);
+    origRevoke.call(URL, url);
+  };
+  try {
+    const ctrl = new OfflineAudioController(invoke, () => audio);
+    const entry = {
+      serverId: 'srv_1', profileId: 'prf_1', downloadId: 'dl_a', itemId: 'aud_1', quality: 'original',
+      title: {kind: 'song', title: 'Track', onServer: true} as never,
+      files: [{name: '1.mp3', bytes: 10, done: 10}],
+      state: 'ready' as const, received: true, addedMs: 1,
+    };
+    const playPromise = ctrl.play(entry, 0, 5);
+    await settle();
+    ctrl.stop();
+    resolveFile!(new Uint8Array([1, 2, 3, 4]).buffer);
+    await playPromise;
+    assert.equal(audio.src, '', 'stale play must not overwrite stopped audio element src');
+    assert.equal(ctrl.snapshot().phase, 'idle');
+    assert.equal(revoked.length, 1, 'stale blob URL is revoked immediately');
+    ctrl.dispose();
+  } finally {
+    URL.revokeObjectURL = origRevoke;
+  }
+});
+
+test('desktopDownloads step does not re-fetch a failed or queued title just removed by server sync', async () => {
+  const f = fakes(), life = new AbortController();
+  f.setEntries([{
+    serverId: 'srv_1', profileId: 'prf_1', downloadId: 'dl_1', itemId: 'itm_1', quality: 'original',
+    title: {kind: 'movie', title: 'Removed film', onServer: true},
+    files: [{name: '1.mkv', bytes: 1000, done: 200}],
+    state: 'failed', retryAfterMs: Date.now() - 1000, received: false, addedMs: 1,
+  }]);
+  const api = {
+    mediaUrl: (path: string) => 'http://server.test' + path,
+    async request(path: string, method = 'GET') {
+      f.server.push(`${method} ${path}`);
+      if (path === '/v1/downloads/sync') {
+        return {remove: [{downloadId: 'dl_1', itemId: 'itm_1'}], fetch: [], playableForMs: 86_400_000, playableUntil: '2099-01-01T00:00:00Z'};
+      }
+      return undefined;
+    },
+  };
+  const binding = await desktopDownloads(f.invoke)({runtime: {scope} as never, api: api as never, isCurrent: () => true, signal: life.signal});
+  await settle();
+  assert.ok(
+    f.app.some(([c, a]) => c === 'downloads_change' && (a as {action: string}).action === 'remove'),
+    'sync removed the download locally',
+  );
+  assert.equal(
+    f.app.filter(([c]) => c === 'downloads_fetch').length,
+    0,
+    'removed failed entry must not be immediately re-fetched from stale listing',
+  );
+  binding.dispose();
+  life.abort();
 });

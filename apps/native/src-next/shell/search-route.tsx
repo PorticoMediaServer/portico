@@ -20,7 +20,6 @@ import {CoveredLayer} from '../kit/focus';
 import {AllGenresPage} from '../pages/touch/search/AllGenresPage';
 import {AllGenresPage as TVAllGenresPage} from '../pages/tv/search/AllGenresPage';
 import {createNativeSearchSelection} from '../screens/search/selection';
-import {createNativeReadingSearchModule} from './reading-search-route';
 import {authorityKey} from './model';
 
 type Root = Readonly<{route: NativeShellRoute; key: number; focusScope: string; search: ReturnType<typeof createNativeSearchController>;
@@ -145,7 +144,6 @@ const AllPage = Platform.isTV ? TVAllGenresPage : AllGenresPage;
 nativeShellRoutes.registerDestination('search', createNativeSearchModule);
 nativeShellRoutes.registerRoute('search-genre', createNativeSearchModule);
 nativeShellRoutes.registerRoute('search-genres', createNativeSearchModule);
-nativeShellRoutes.registerRoute('search-reading', createNativeReadingSearchModule);
 
 /** A genre page on a phone or tablet: the kit page in the touch stack, covered while another page is on top. On TV the kit page
  * takes the screen while it is the page in front and is not drawn while another is. */

@@ -27,7 +27,7 @@ test('ComicInfo decodes XML character references once, preserves invalid referen
   assert.deepEqual(info('<Title>&amp;#65;|&#38;lt;|&lt;</Title>'),{title:'&#65;|&lt;|<'});
   const preserved='&#0;|&#xD800;|&#x110000;|&#X41;|&#65';
   assert.equal(info(`<Title>${preserved}</Title>`).title,preserved);
-  assert.deepEqual(info('<Title>&amp;|&lt;|&gt;|&quot;|&apos;</Title><Manga>Yes</Manga>'),{title:'&|<|>|"|\'',direction:'ltr'});
+  assert.deepEqual(info('<Title>&amp;|&lt;|&gt;|&quot;|&apos;</Title><Manga>Yes</Manga>'),{title:'&|<|>|"|\'',direction:'rtl'});
 });
 
 test('authored CBZ decodes ComicInfo character references in real archive metadata',async()=>{

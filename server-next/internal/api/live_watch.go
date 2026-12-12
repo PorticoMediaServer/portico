@@ -39,29 +39,83 @@ type LiveHLS interface {
 	LiveFailed(sessionID string) bool
 }
 
-// LiveHLSWith gives the server the media engine's live HLS. Call it before serving.
-func (s *Server) LiveHLSWith(engine LiveHLS) { s.liveHLS = engine }
+type liveHLSHolder struct {
+	engine LiveHLS
+}
+
+// LiveHLSWith gives the server the media engine's live HLS. Safe to call after New starts background loops.
+func (s *Server) LiveHLSWith(engine LiveHLS) {
+	if engine == nil {
+		s.liveHLS.Store(nil)
+		return
+	}
+	s.liveHLS.Store(&liveHLSHolder{engine: engine})
+}
+
+func (s *Server) liveHLSEngine() LiveHLS {
+	if h := s.liveHLS.Load(); h != nil {
+		return h.engine
+	}
+	return nil
+}
+
+// liveStreamAllowed re-verifies session revocation, API key revocation, home-only /
+// viewing-hours rules, owner-only away policy, and active user/profile Live TV access
+// before serving any live stream bytes or HLS files.
+func (s *Server) liveStreamAllowed(r *http.Request, v live.Viewing) error {
+	if err := s.refuseNonOwnerAway(r, v.UserID); err != nil {
+		return err
+	}
+	if v.SignInID != 0 && s.db.TokenRefused(v.SignInID, v.Stamp) {
+		s.viewings.Stop(v.ID, v.UserID)
+		return ErrUnauthorized()
+	}
+	if v.KeyID != 0 {
+		ok, err := s.db.KeyActive(r.Context(), v.KeyID, s.now())
+		if err != nil {
+			return err
+		}
+		if !ok {
+			s.viewings.Stop(v.ID, v.UserID)
+			return ErrUnauthorized()
+		}
+	}
+	if err := s.db.AccountOpen(r.Context(), v.UserID, s.fromHome(r), s.now()); err != nil {
+		s.viewings.Stop(v.ID, v.UserID)
+		return err
+	}
+	lv, err := s.db.ViewerLive(r.Context(), db.Viewer{UserID: v.UserID, ProfileID: v.ProfileID})
+	if err != nil {
+		return err
+	}
+	if !lv.LiveTV {
+		s.viewings.Stop(v.ID, v.UserID)
+		return ErrUnauthorized()
+	}
+	return nil
+}
 
 // liveStreamRoute serves a live session's stream: the source's own MPEG-TS, from the moment
 // asked for (at=, RFC 3339) or from live. The address names its session and is its
 // permission, like every media address; it ends with the session. A session played as HLS
 // is served beneath it: index.m3u8 (at= asks for a moment) and the files it names.
 func (s *Server) liveStreamRoute() {
-	files := &Route{Pattern: "GET /v1/live/streams/{grant}/{file}", Access: Public, Scope: ScopeOpen}
+	files := &Route{Pattern: "GET /v1/live/streams/{grant}/{file}", Access: Public, Scope: ScopeOpen, ResponseContentType: "application/octet-stream"}
 	s.routes = append(s.routes, files)
 	s.mux.HandleFunc(files.Pattern, func(w http.ResponseWriter, r *http.Request) {
 		v, ok := s.viewings.ByGrant(r.PathValue("grant"))
-		if !ok || v.Play == nil || s.liveHLS == nil {
+		hls := s.liveHLSEngine()
+		if !ok || v.Play == nil || hls == nil {
 			s.writeError(w, r, ErrNotFound())
 			return
 		}
-		if err := s.refuseNonOwnerAway(r, v.UserID); err != nil {
+		if err := s.liveStreamAllowed(r, v); err != nil {
 			s.writeError(w, r, err)
 			return
 		}
-		s.liveHLS.ServeLive(w, r, v.ID, r.PathValue("file"))
+		hls.ServeLive(w, r, v.ID, r.PathValue("file"))
 	})
-	route := &Route{Pattern: "GET /v1/live/streams/{grant}", Access: Public, Scope: ScopeOpen}
+	route := &Route{Pattern: "GET /v1/live/streams/{grant}", Access: Public, Scope: ScopeOpen, ResponseContentType: "application/octet-stream"}
 	s.routes = append(s.routes, route)
 	s.mux.HandleFunc(route.Pattern, func(w http.ResponseWriter, r *http.Request) {
 		v, ok := s.viewings.ByGrant(r.PathValue("grant"))
@@ -69,7 +123,7 @@ func (s *Server) liveStreamRoute() {
 			s.writeError(w, r, ErrNotFound())
 			return
 		}
-		if err := s.refuseNonOwnerAway(r, v.UserID); err != nil {
+		if err := s.liveStreamAllowed(r, v); err != nil {
 			s.writeError(w, r, err)
 			return
 		}
@@ -167,16 +221,20 @@ func (s *Server) watchSourceChannel(r *http.Request, ch db.LiveChannel, asked st
 			return PlaybackSession{}, ErrConflict("source_sign_in", "This channel's source needs its sign-in again.")
 		}
 	}
-	if locator, err = live.StreamAddress(src.Kind, cfg, signIn, locator); err != nil {
+	var headers live.StreamHeaders
+	if locator, headers, err = live.StreamAddressWithHeaders(src.Kind, cfg, signIn, locator); err != nil {
 		return PlaybackSession{}, ErrConflict("source_sign_in", "This channel's source needs its sign-in again.")
 	}
 	use := &live.Use{UserID: c.Viewer.UserID, Name: device.Name, Away: liveNetwork(asked, c.AtHome) != playback.NetworkLocal}
 	// What this device watches live gives its tuner back first, so it can change channel.
 	s.viewings.StopDevice(c.Viewer.UserID, c.SignInID)
-	in, err := s.tuners.Tune(ch.ID, sourceID, tuners, locator, use)
+	in, err := s.tuners.TuneWithHeaders(ch.ID, sourceID, tuners, locator, headers, use)
 	var busy *live.NoTuner
 	if errors.As(err, &busy) {
 		return PlaybackSession{}, noTuner(busy, c.Viewer.UserID)
+	}
+	if errors.Is(err, live.ErrNoTuner) {
+		return PlaybackSession{}, ErrConflict("no_tuner", "Every tuner is busy. Try again in a moment.")
 	}
 	if err != nil {
 		return PlaybackSession{}, err
@@ -186,8 +244,9 @@ func (s *Server) watchSourceChannel(r *http.Request, ch db.LiveChannel, asked st
 			s.playback.Stop(ctx, other.ID, c.Viewer.UserID, c.SignInID, nil)
 		}
 	}
-	v := s.viewings.Start(c.Viewer.UserID, c.Viewer.ProfileID, c.SignInID, ch.PublicID, in, use, held)
-	if s.liveHLS != nil {
+	caller := CallerFrom(ctx)
+	v := s.viewings.StartWithAuth(c.Viewer.UserID, c.Viewer.ProfileID, c.SignInID, caller.Stamp, caller.KeyID, ch.PublicID, in, use, held)
+	if hls := s.liveHLSEngine(); hls != nil {
 		// The same planner as a title's decides how this device plays the channel.
 		conversion := live.Conversion{SessionID: v.ID, Input: in, Network: liveNetwork(asked, c.AtHome)}
 		if device.PublicID != "" {
@@ -204,26 +263,27 @@ func (s *Server) watchSourceChannel(r *http.Request, ch db.LiveChannel, asked st
 		}
 		var play *live.Play
 		if err == nil {
-			play, err = s.liveHLS.StartLive(ctx, conversion)
+			play, err = hls.StartLive(ctx, conversion)
 		}
 		if err != nil {
 			// Nothing plays, so the tuner is given back now, not when the lease runs out.
 			s.viewings.Stop(v.ID, c.Viewer.UserID)
 			return PlaybackSession{}, playbackError(err)
 		}
-		if !s.viewings.SetPlay(v.ID, play) {
+		updated, ok := s.viewings.SetPlay(v.ID, play)
+		if !ok {
 			// The viewing ended while its channel was being measured (the device started
 			// again, or the session was stopped): its Ended came before there was anything to
 			// stop, so what was just made is stopped here, or it would hold its place against
 			// the owner's limit on conversions until a restart.
 			if play != nil {
-				s.liveHLS.StopLive(v.ID)
+				hls.StopLive(v.ID)
 			}
 			return PlaybackSession{}, ErrNotFound()
 		}
-		v.Play = play
+		v = updated
 	}
-	out := s.liveSessionOut(*v)
+	out := s.liveSessionOut(v)
 	out.status = http.StatusCreated
 	return out, nil
 }
@@ -246,8 +306,12 @@ func (s *Server) liveSessionOut(v live.Viewing) PlaybackSession {
 		out.Countdown = &LiveCountdown{EndsAt: v.CountdownTo.UTC(), Reason: v.CountdownReason}
 	}
 	if err := v.Input.Stopped(); err != nil {
-		out.State, out.End = playback.StateEnded, &SessionEnd{Reason: "failed", Message: "The channel stopped."}
-	} else if v.Play != nil && s.liveHLS != nil && s.liveHLS.LiveFailed(v.ID) {
+		if errors.Is(err, live.ErrNoTuner) {
+			out.State, out.End = playback.StateEnded, &SessionEnd{Reason: "no_tuner", Message: "Every tuner is busy. Try again in a moment."}
+		} else {
+			out.State, out.End = playback.StateEnded, &SessionEnd{Reason: "failed", Message: "The channel stopped."}
+		}
+	} else if hls := s.liveHLSEngine(); v.Play != nil && hls != nil && hls.LiveFailed(v.ID) {
 		out.State, out.End = playback.StateEnded, &SessionEnd{Reason: "failed", Message: "This channel could not be converted for this device."}
 	}
 	return out

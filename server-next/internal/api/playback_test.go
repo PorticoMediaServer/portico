@@ -616,7 +616,8 @@ func TestTrackPicksAreRemembered(t *testing.T) {
 		audio[a.Language] = a.ID
 	}
 	subtitle := options.Versions[0].Subtitles[0].ID
-	if options.Preferred.AudioID != audio["deu"] || options.Preferred.SubtitleID != "" || options.Preferred.Quality.Mode != "original" ||
+	// Default foreign subtitle mode auto-selects the English subtitle for German-audio e1.mkv.
+	if options.Preferred.AudioID != audio["deu"] || options.Preferred.SubtitleID != subtitle || options.Preferred.Quality.Mode != "original" ||
 		options.Container == nil || options.Container.Kind != "show" {
 		t.Fatalf("defaults for an episode: %+v %+v", options.Preferred, options.Container)
 	}

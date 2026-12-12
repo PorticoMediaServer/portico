@@ -207,9 +207,11 @@ func groupError(err error) error {
 }
 
 func (s *Server) groupRoutes() {
+	create := Handle(s, "POST /v1/groups", WithProfile, s.createGroup)
+	create.Statuses = []int{http.StatusCreated}
 	for _, route := range []*Route{
 		Handle(s, "GET /v1/groups", WithProfile, s.listGroups),
-		Handle(s, "POST /v1/groups", WithProfile, s.createGroup),
+		create,
 		Handle(s, "POST /v1/groups/join", WithProfile, s.joinGroup),
 		Handle(s, "GET /v1/groups/{id}", WithProfile, func(r *http.Request, _ None) (Room, error) {
 			if err := s.mayWatchTogether(r); err != nil {

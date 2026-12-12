@@ -3,7 +3,6 @@ package db
 import (
 	"context"
 	"database/sql"
-	"strings"
 )
 
 // loadListExtras adds what some lists carry beyond the card: on a list of one person's titles,
@@ -18,18 +17,23 @@ func loadListExtras(ctx context.Context, tx *sql.Tx, person int64, children bool
 // loadEpisodeSummaries gives each episode of a page its summary. Only a list of one holder's
 // children asks for it (a season's episodes, at most a page of them), read by primary key.
 func loadEpisodeSummaries(ctx context.Context, tx *sql.Tx, items []Item) error {
-	at := make(map[int64]int, len(items))
+	at := make(map[int64][]int, len(items))
 	var ids []int64
 	for n, it := range items {
 		if it.Kind == KindEpisode {
-			at[it.ID] = n
-			ids = append(ids, it.ID)
+			if len(at[it.ID]) == 0 {
+				ids = append(ids, it.ID)
+			}
+			at[it.ID] = append(at[it.ID], n)
 		}
 	}
 	if len(ids) == 0 {
 		return nil
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id, summary FROM items WHERE id IN `+intList(ids)+` AND summary IS NOT NULL AND summary != ''`)
+	rows, err := tx.QueryContext(ctx, `SELECT i.id, i.summary
+		FROM json_each(@ids) j CROSS JOIN items i ON i.id = j.value
+		WHERE i.summary IS NOT NULL AND i.summary != ''`,
+		sql.Named("ids", encodeInt64s(ids)))
 	if err != nil {
 		return err
 	}
@@ -40,7 +44,42 @@ func loadEpisodeSummaries(ctx context.Context, tx *sql.Tx, items []Item) error {
 		if err := rows.Scan(&id, &summary); err != nil {
 			return err
 		}
-		items[at[id]].Summary = summary
+		for _, idx := range at[id] {
+			items[idx].Summary = summary
+		}
+	}
+	return rows.Err()
+}
+
+// loadExternalIDs attaches provider external ids to each item on a list page when asked.
+func loadExternalIDs(ctx context.Context, tx *sql.Tx, items []Item) error {
+	if len(items) == 0 {
+		return nil
+	}
+	at := make(map[int64][]int, len(items))
+	var ids []int64
+	for n, it := range items {
+		if _, seen := at[it.ID]; !seen {
+			ids = append(ids, it.ID)
+		}
+		at[it.ID] = append(at[it.ID], n)
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT x.item_id, x.provider, x.external_id
+		FROM json_each(@ids) j CROSS JOIN item_external_ids x ON x.item_id = j.value
+		ORDER BY x.provider`, sql.Named("ids", encodeInt64s(ids)))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var ext ExternalID
+		if err := rows.Scan(&id, &ext.Provider, &ext.ID); err != nil {
+			return err
+		}
+		for _, idx := range at[id] {
+			items[idx].ExternalIDs = append(items[idx].ExternalIDs, ext)
+		}
 	}
 	return rows.Err()
 }
@@ -71,32 +110,20 @@ func (d *DB) ItemSummaries(ctx context.Context, v Viewer, publicIDs []string) (m
 	if err != nil {
 		return nil, err
 	}
-	const chunkSize = 500
-	for start := 0; start < len(unique); start += chunkSize {
-		chunk := unique[start:min(len(unique), start+chunkSize)]
-		args := make([]any, len(chunk))
-		for n, id := range chunk {
-			args[n] = id
-		}
-		rows, err := tx.QueryContext(ctx, `SELECT i.public_id, i.summary FROM items i
-			WHERE i.public_id IN (?`+strings.Repeat(", ?", len(chunk)-1)+`)
-			AND i.summary IS NOT NULL AND i.summary != '' AND `+acc.visible("i"), args...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var id, summary string
-			if err := rows.Scan(&id, &summary); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			out[id] = summary
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return nil, err
-		}
+	rows, err := tx.QueryContext(ctx, `SELECT i.public_id, i.summary
+		FROM json_each(@ids) j CROSS JOIN items i ON i.public_id = j.value
+		WHERE i.summary IS NOT NULL AND i.summary != '' AND `+acc.visible("i"),
+		sql.Named("ids", encodeStrings(unique)))
+	if err != nil {
+		return nil, err
 	}
-	return out, nil
+	defer rows.Close()
+	for rows.Next() {
+		var id, summary string
+		if err := rows.Scan(&id, &summary); err != nil {
+			return nil, err
+		}
+		out[id] = summary
+	}
+	return out, rows.Err()
 }

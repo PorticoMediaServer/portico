@@ -13,7 +13,10 @@ button, input, select, textarea { font: inherit; }
 main[tabindex="-1"]:focus { outline: none; }
 ::view-transition-old(root) { animation: route-out var(--motion-quick) var(--ease-in) both; }
 ::view-transition-new(root) { animation: route-in var(--motion-standard) var(--ease-out) 60ms both; }
-::view-transition-group(nav), ::view-transition-group(nav-tabs) { animation: none; }
+::view-transition-group(nav), ::view-transition-group(nav-tabs) { animation: none; z-index: var(--layer-navigation); }
+::view-transition-group(playback) { z-index: var(--layer-player); }
+::view-transition-old(nav), ::view-transition-old(nav-tabs) { display: none; }
+::view-transition-new(nav), ::view-transition-new(nav-tabs) { animation: none; }
 @keyframes route-out { to { opacity: 0; } }
 @keyframes route-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes route-fade { from { opacity: 0; } }
@@ -28,7 +31,7 @@ main[tabindex="-1"]:focus { outline: none; }
    transition runs, so at rest it is never a stacking context that would trap its overlays. */
 html:active-view-transition-type(page) main[data-route-content] { view-transition-name: page; }
 html:active-view-transition-type(page)::view-transition-old(root), html:active-view-transition-type(page)::view-transition-new(root) { animation: none; }
-::view-transition-group(page) { animation: none; }
+::view-transition-group(page) { animation: none; z-index: 1; }
 ::view-transition-old(page) { animation: route-out var(--motion-quick) var(--ease-in) both; }
 ::view-transition-new(page) { animation: route-in var(--motion-standard) var(--ease-out) 60ms both; }
 @media (prefers-reduced-motion: reduce) {

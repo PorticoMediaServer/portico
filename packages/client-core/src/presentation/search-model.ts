@@ -44,9 +44,11 @@ export const searchReadingOffered = (capabilities: SearchCapabilities | undefine
 
 const ORDER = new Map<string, number>(SEARCH_CHIPS.map((chip, index) => [chip.id, index]));
 
+const EXTRA_GROUP_LABELS: Readonly<Partial<Record<SearchGroup, MessageId>>> = {collections: 'search.chip.collections', authors: 'search.chip.authors'};
+
 /** A group's name, the chip's. */
 export function searchGroupLabel(id: SearchGroup): MessageId {
-  return SEARCH_CHIPS.find(chip => chip.id === id)?.label ?? 'search.chip.all';
+  return SEARCH_CHIPS.find(chip => chip.id === id)?.label ?? EXTRA_GROUP_LABELS[id] ?? 'search.chip.all';
 }
 
 /** The groups that have results, in the chips' order. */

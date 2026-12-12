@@ -40,19 +40,35 @@ export function compactLandscape(viewport: ReaderViewport): boolean {
 export type FixedLayoutInput = Readonly<{
   format: 'pdf' | 'cbz' | 'cbr' | 'cb7'; viewport: ReaderViewport; page: number; pageCount: number;
   twoPages: boolean; firstPageAlone: boolean; direction: 'ltr' | 'rtl' | 'vertical'; fit: ReaderFit | 'auto';
+  /** Zero-based indices of wide/double-page scans that should render solo even in 2-page spread mode. */
+  doublePages?: ReadonlySet<number>;
 }>;
 /** Logical order never reverses: RTL changes presentation and input direction,
  * so Next still means advancing through the publication's own reading order. */
 export function planFixedLayout(input: FixedLayoutInput) {
-  const {viewport, page, pageCount, direction, firstPageAlone} = input;
+  const {viewport, page, pageCount, direction, firstPageAlone, doublePages} = input;
   validateViewport(viewport);
   if (!Number.isSafeInteger(pageCount) || pageCount < 1 || !Number.isSafeInteger(page) || page < 0 || page >= pageCount)
     throw new ReaderError('invalid_location');
   const spread = input.twoPages && direction !== 'vertical' && (spreadFits(viewport) || creaseSpread(viewport) || compactLandscape(viewport) && (input.format === 'pdf' || direction === 'rtl'));
+  const fit = input.fit === 'auto' ? viewport.width < 1024 && !spread ? 'width' : 'height' : input.fit;
+  if (spread && doublePages && doublePages.size > 0) {
+    let cursor = 0, prevStart: number | null = null;
+    while (cursor < pageCount) {
+      const solo = (firstPageAlone && cursor === 0) || doublePages.has(cursor) || cursor + 1 >= pageCount || doublePages.has(cursor + 1);
+      const count = solo ? 1 : 2;
+      if (page >= cursor && page < cursor + count) {
+        const pages = Object.freeze(Array.from({length: count}, (_, i) => cursor + i));
+        return Object.freeze({pages, visualPages: Object.freeze(direction === 'rtl' ? [...pages].reverse() : [...pages]),
+          spread, fit, direction, nextPage: cursor + count < pageCount ? cursor + count : null, previousPage: prevStart});
+      }
+      prevStart = cursor;
+      cursor += count;
+    }
+  }
   const start = !spread ? page : firstPageAlone ? page === 0 ? 0 : 1 + 2 * Math.floor((page - 1) / 2) : 2 * Math.floor(page / 2);
   const count = spread && !(firstPageAlone && start === 0) ? Math.min(2, pageCount - start) : 1;
   const pages = Object.freeze(Array.from({length: count}, (_, i) => start + i));
-  const fit = input.fit === 'auto' ? viewport.width < 1024 && !spread ? 'width' : 'height' : input.fit;
   return Object.freeze({pages, visualPages: Object.freeze(direction === 'rtl' ? [...pages].reverse() : [...pages]),
     spread, fit, direction, nextPage: start + count < pageCount ? start + count : null,
     previousPage: start === 0 ? null : spread ? Math.max(0, start - (firstPageAlone && start === 1 ? 1 : 2)) : start - 1});

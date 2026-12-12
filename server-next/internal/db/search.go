@@ -417,8 +417,8 @@ func (s *searcher) visibleItems() string {
 }
 
 func (s *searcher) visiblePeople() string {
-	return `FROM json_each(@ids) j CROSS JOIN people p ON p.id = j.value WHERE EXISTS (SELECT 1 FROM credits c
-		CROSS JOIN items i ON i.id = c.item_id WHERE c.person_id = p.id AND ` + s.acc.visible("i") + `)`
+	return `FROM json_each(@ids) j WHERE EXISTS (SELECT 1 FROM credits c
+		CROSS JOIN items i ON i.id = c.item_id WHERE c.person_id = j.value AND ` + s.acc.visible("i") + `)`
 }
 
 func (s *searcher) args(ids []int64) []any { return append(s.v.args(), sql.Named("ids", idsJSON(ids))) }
@@ -456,7 +456,7 @@ func (s *searcher) check(rows []int64) (map[int64]bool, error) {
 		}
 	}
 	if len(people) > 0 {
-		found, err := ids(s.ctx, s.tx, `SELECT p.id `+s.visiblePeople(), s.args(people)...)
+		found, err := ids(s.ctx, s.tx, `SELECT j.value `+s.visiblePeople(), s.args(people)...)
 		if err != nil {
 			return nil, err
 		}
@@ -611,35 +611,41 @@ func (s *searcher) totals() (map[int64]searchTotal, error) {
 	mu.Lock()
 	totals[searchPeople] = searchTotal{visible: visible, minimum: minimum}
 	mu.Unlock()
-	// A show, artist or album the profile would find nothing in is not listed, so it is not
-	// counted either: the index's facts cannot say so, so the main database is asked about
-	// each matching one, by the same condition a list uses (access.filled).
-	if filled := s.acc.filled("i"); filled != "" {
-		for _, g := range searchGroups {
-			if g.code == searchPeople || g.kinds[0].Playable() {
-				continue
+	// A show, artist, album, collection or series the profile would find nothing in is not
+	// listed, so it is not counted either. Read only the small set of may_empty holders from
+	// items_may_empty first; when none are emptied for this profile, skip every FTS5 holder scan.
+	if set := s.acc.emptiedSet(0, ""); set != "" {
+		type emptyHolder struct {
+			id   int64
+			kind ItemKind
+		}
+		q := strings.Replace(set, "SELECT f.id FROM ", "SELECT f.id, f.kind FROM ", 1)
+		if !s.acc.allLibraries {
+			q += " AND " + s.acc.libraryVisible("f.library_id")
+		}
+		holders, err := queryAll(s.ctx, s.tx, q, s.v.args(), func(h *emptyHolder) []any { return []any{&h.id, &h.kind} })
+		if err != nil {
+			return done(err)
+		}
+		if len(holders) > 0 {
+			byGroup := map[int64][]int64{}
+			for _, h := range holders {
+				if code, ok := searchGroupOf[h.kind]; ok {
+					row := searchRow(code, h.id)
+					if !changed[row] {
+						byGroup[code] = append(byGroup[code], row)
+					}
+				}
 			}
-			rows, err := s.indexRows(`SELECT rowid FROM search_titles WHERE search_titles MATCH ? AND rowid > ? AND rowid < ?`,
-				s.over(s.match.all, g.code), searchRow(g.code, 0), searchRow(g.code+1, 0))
-			if err != nil || len(rows) == 0 {
-				if err != nil {
+			for code, rowIDs := range byGroup {
+				var n int
+				if err := s.index.QueryRowContext(s.ctx, `SELECT count(*) FROM search_titles
+					WHERE search_titles MATCH ? AND rowid IN (SELECT value FROM json_each(?))`,
+					s.over(s.match.all, code), encodeInt64s(rowIDs)).Scan(&n); err != nil {
 					return done(err)
 				}
-				continue
+				emptied[code] = n
 			}
-			var unchanged []int64
-			for _, row := range rows {
-				if !changed[row] {
-					unchanged = append(unchanged, row)
-				}
-			}
-			items, _ := splitRows(unchanged)
-			var n int
-			if err := s.tx.QueryRowContext(s.ctx, `SELECT count(*) FROM json_each(@ids) j CROSS JOIN items i ON i.id = j.value
-				WHERE NOT (1`+filled+`)`, s.args(items)...).Scan(&n); err != nil {
-				return done(err)
-			}
-			emptied[g.code] = n
 		}
 	}
 	return done(nil)
@@ -709,7 +715,9 @@ func (s *searcher) sorted(code int64, from searchCursor, limit int) ([]int64, se
 	query, among := `SELECT i.id `+s.visibleItems()+` ORDER BY i.sort_title`+direction+`, i.id`+direction, items
 	switch {
 	case code == searchPeople:
-		query, among = `SELECT p.id `+s.visiblePeople()+` ORDER BY p.sort_name`+direction+`, p.id`+direction, people
+		query, among = `SELECT p.id FROM json_each(@ids) j CROSS JOIN people p ON p.id = j.value
+			WHERE EXISTS (SELECT 1 FROM credits c CROSS JOIN items i ON i.id = c.item_id WHERE c.person_id = p.id AND ` + s.acc.visible("i") + `)
+			ORDER BY p.sort_name` + direction + `, p.id` + direction, people
 	case from.Sort == SortYear:
 		query = `SELECT i.id ` + s.visibleItems() + ` ORDER BY i.year IS NULL, i.year` + direction + `, i.sort_title, i.id`
 	case from.Sort == SortAdded:

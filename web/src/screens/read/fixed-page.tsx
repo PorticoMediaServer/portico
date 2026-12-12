@@ -290,6 +290,7 @@ export function FixedPageMenus({controller, authority, reportError, format, open
       <MenuSeparator/>
       <MenuItem disabled={snapshot.status !== 'ready' || !zoom} selected={!preferences.twoPages} onSelect={() => override({twoPages: false})}>{t('next.reader.onePage')}</MenuItem>
       <MenuItem disabled={snapshot.status !== 'ready' || !zoom} selected={preferences.twoPages} onSelect={() => override({twoPages: true})}>{t('next.reader.twoPages')}</MenuItem>
+      <MenuItem disabled={snapshot.status !== 'ready' || !zoom || !preferences.twoPages} selected={preferences.firstPageAlone} onSelect={() => override({firstPageAlone: !preferences.firstPageAlone})}>{t('next.settingsSpec.account.reading.advanced.groups.1.rows.0.label')}</MenuItem>
       </>}
     </Menu>
     {isReaderComicFormat(format) && <Menu open={open === 'direction'} onOpenChange={value => onOpenChange(value ? 'direction' : undefined)} title={t('next.reader.direction')} anchorRef={directionRef}>

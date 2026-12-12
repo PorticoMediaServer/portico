@@ -112,11 +112,21 @@ func (s *Server) finishOwnerReset(r *http.Request, req OwnerResetFinish) (None, 
 	} else if wait > 0 {
 		return None{}, errTooManyAttempts(wait)
 	}
-	hash, err := s.passwords.Hash(ctx, req.NewPassword)
-	if err != nil {
+	// Verify a live owner reset code exists before running bcrypt so invalid unauthenticated
+	// requests cannot tie up the global password-hashing semaphore.
+	codeHash := ownerResetHash(req.Code)
+	var hash string
+	if _, err := s.db.PeekCode(ctx, "owner_reset", codeHash, now); err == nil {
+		hash, err = s.passwords.Hash(ctx, req.NewPassword)
+		if err != nil {
+			return None{}, err
+		}
+	} else if !errors.Is(err, db.ErrBadCredentials) {
 		return None{}, err
+	} else {
+		codeHash = ""
 	}
-	err = s.db.RedeemOwnerReset(ctx, ownerResetHash(req.Code), hash, req.TurnOffTwoStep, limits, now)
+	err := s.db.RedeemOwnerReset(ctx, codeHash, hash, req.TurnOffTwoStep, limits, now)
 	if err := ownerResetError(err); err != nil {
 		return None{}, err
 	}

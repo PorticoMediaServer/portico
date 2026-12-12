@@ -178,7 +178,11 @@ func (s *Server) catalogueRoutes() {
 		if err != nil {
 			return ItemPage{}, err
 		}
-		page, err := s.db.Items(r.Context(), viewer(r), q)
+		read := s.db.Items
+		if q.List != "" && (q.Sort == "" || q.Sort == "order") {
+			read = s.db.ListEntries
+		}
+		page, err := read(r.Context(), viewer(r), q)
 		if err != nil {
 			return ItemPage{}, refuse(err)
 		}
@@ -357,16 +361,21 @@ func (s *Server) catalogueRoutes() {
 		edit := db.StateEdit{Watched: req.Watched, PositionMS: req.PositionMs, PositionText: req.Position, Favorite: req.Favorite,
 			InList: req.InList, Hidden: req.NotInterested, Rating: req.Rating.Value, ClearRating: req.Rating.Set && req.Rating.Value == nil,
 			DismissContinue: req.ContinueDismissed, Ago: time.Duration(req.MadeAgoMs) * time.Millisecond}
-		state, undo, err := s.db.SetState(r.Context(), viewer(r), r.PathValue("id"), edit)
+		targetID := r.PathValue("id")
+		state, undo, err := s.db.SetState(r.Context(), viewer(r), targetID, edit)
 		if errors.Is(err, db.ErrNotFound) {
 			// A title merged into another since the app learnt its id (an offline device's
 			// queued edit): the edit is for the title that remains.
-			if kept, merged := s.db.MergedInto(r.Context(), r.PathValue("id")); merged == nil {
+			if kept, merged := s.db.MergedInto(r.Context(), targetID); merged == nil {
+				targetID = kept
 				state, undo, err = s.db.SetState(r.Context(), viewer(r), kept, edit)
 			}
 		}
 		if err != nil {
 			return StateReply{}, refuse(err)
+		}
+		if state.NewlyWatched {
+			s.emitItemWatched(viewer(r), targetID, "manual")
 		}
 		out := StateReply{ItemState: stateShape(state)}
 		if undo != "" {
@@ -383,7 +392,7 @@ func (s *Server) catalogueRoutes() {
 		return None{}, err
 	})
 	// The feed is a stream, not one JSON reply, so it is registered by hand.
-	feed := &Route{Pattern: "GET /v1/events", Access: WithProfile, Scope: ScopeRead}
+	feed := &Route{Pattern: "GET /v1/events", Access: WithProfile, Scope: ScopeRead, ResponseContentType: "text/event-stream"}
 	s.routes = append(s.routes, feed)
 	s.mux.HandleFunc(feed.Pattern, func(w http.ResponseWriter, r *http.Request) { s.events(w, r, feed) })
 }
@@ -391,11 +400,19 @@ func (s *Server) catalogueRoutes() {
 // homeRows is Home's rows in the profile's order, with the hidden ones when withHidden, and
 // the Continue Watching titles the spotlight starts from. The Top Shelf reads the same rows.
 func (s *Server) homeRows(r *http.Request, withHidden bool) ([]HomeRow, []db.Item, error) {
+	stored, err := s.db.Preferences(r.Context(), viewer(r).ProfileID, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	hidden := homeHiddenRowSet(stored)
+	skipHidden := func(id string) bool {
+		return !withHidden && slices.Contains(hidden, id) && !slices.Contains(alwaysOnRows, id)
+	}
 	moods, err := s.db.MoodRows(r.Context(), viewer(r))
 	if err != nil {
 		return nil, nil, err
 	}
-	home := []HomeRow{
+	allHome := []HomeRow{
 		{ID: "continue", Title: "Continue Watching", Shape: "landscape", Items: []Item{}},
 		{ID: "continue_listening", Title: "Continue Listening", Shape: "poster", Items: []Item{}},
 		{ID: "continue_books", Title: "Continue your books", Shape: "poster", Items: []Item{}},
@@ -404,11 +421,17 @@ func (s *Server) homeRows(r *http.Request, withHidden bool) ([]HomeRow, []db.Ite
 		{ID: "recently_released", Title: "Recently Released", Shape: "poster", Items: []Item{}},
 		{ID: "trending", Title: "Trending now", Shape: "poster", Items: []Item{}},
 	}
+	home := make([]HomeRow, 0, len(allHome))
+	for _, row := range allHome {
+		if !skipHidden(row.ID) {
+			home = append(home, row)
+		}
+	}
 	continuing, err := s.pageHomeRows(r, home, "")
 	if err != nil {
 		return nil, nil, err
 	}
-	collections, err := s.addedCollectionHomeRows(r)
+	collections, err := s.addedCollectionHomeRowsWithPrefs(r, stored)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -417,25 +440,24 @@ func (s *Server) homeRows(r *http.Request, withHidden bool) ([]HomeRow, []db.Ite
 		home = append(home, HomeRow{ID: mood.Key, Title: moodRowTitle(mood.Label), Reason: because(mood.Because),
 			Shape: "poster", Items: s.itemShapes(mood.Items), NextCursor: mood.NextCursor})
 	}
-	becauseRows, err := s.becauseHomeRows(r, "")
+	becauseRows, err := s.becauseHomeRows(r, "", skipHidden)
 	if err != nil {
 		return nil, nil, err
 	}
 	home = append(home, becauseRows...)
-	views, err := s.savedViewRows(r)
+	views, err := s.savedViewRowsWithPrefs(r, stored)
 	if err != nil {
 		return nil, nil, err
 	}
-	onNow, err := s.initialOnNowHomeRow(r)
-	if err != nil {
-		return nil, nil, err
+	if !skipHidden("on_now") {
+		onNow, err := s.initialOnNowHomeRow(r)
+		if err != nil {
+			return nil, nil, err
+		}
+		home = append(home, onNow)
 	}
-	home = append(home, onNow)
-	rows, err := s.homeLayout(r.Context(), viewer(r).ProfileID, append(home, views...), withHidden)
-	if err == nil {
-		err = s.fillViewRows(r, rows)
-	}
-	if err != nil {
+	rows := homeLayoutWithPrefs(stored, append(home, views...), withHidden)
+	if err := s.fillViewRows(r, rows); err != nil {
 		return nil, nil, err
 	}
 	return rows, continuing, nil
@@ -592,6 +614,9 @@ func itemQuery(query url.Values) (db.ItemQuery, error) {
 		if q.At, err = strconv.Atoi(at); err != nil || q.At < 0 {
 			return q, ErrField("at", "Use a position in the list, counting from 0.")
 		}
+		if q.At > db.MaxAtOffset {
+			return q, ErrField("at", "Use a position at or below 50,000, or page with cursor.")
+		}
 	}
 	switch query.Get("order") {
 	case "":
@@ -607,6 +632,14 @@ func itemQuery(query url.Values) (db.ItemQuery, error) {
 		return q, err
 	}
 	q.WithTotal = total != nil && *total
+	for _, name := range strings.FieldsFunc(query.Get("include"), func(r rune) bool { return r == ',' }) {
+		switch name {
+		case "externalIds":
+			q.WithExternalIDs = true
+		default:
+			return q, ErrField("include", `Use "externalIds".`)
+		}
+	}
 	return q, nil
 }
 
@@ -617,6 +650,9 @@ const undoOffered = db.UndoLifetime / 2
 // feedsPerSignIn is how many change feeds one sign-in may hold open. An app needs one; a
 // browser with several tabs shares a sign-in. One more than this closes the oldest.
 const feedsPerSignIn = 4
+
+// logFeedsPerCaller is how many live admin log streams one caller may hold open at once.
+const logFeedsPerCaller = 2
 
 // feeds tracks the open change feeds of each sign-in, oldest first, and fans out
 // policy-change wakeups (such as SignInFromOutside switching to owner-only).
@@ -650,20 +686,38 @@ type feed struct {
 	close context.CancelFunc
 }
 
+func feedCallerKey(prefix string, c Caller) string {
+	switch {
+	case c.SessionID != 0:
+		return fmt.Sprintf("%ssession %d", prefix, c.SessionID)
+	case c.Key && c.KeyID != 0:
+		return fmt.Sprintf("%skey %d", prefix, c.KeyID)
+	case c.ProfileID != 0:
+		return fmt.Sprintf("%sprofile %d", prefix, c.ProfileID)
+	default:
+		return fmt.Sprintf("%suser %d", prefix, c.UserID)
+	}
+}
+
 // join registers a feed and returns its context, which ends when the request does or when
 // newer feeds of the same sign-in push it out, and a function to call when the feed ends.
 func (f *feeds) join(ctx context.Context, c Caller) (context.Context, func()) {
-	key := fmt.Sprintf("session %d", c.SessionID)
-	if c.SessionID == 0 {
-		key = fmt.Sprintf("profile %d", c.ProfileID) // a request made with a key
-	}
+	return f.joinWithCap(ctx, feedCallerKey("", c), feedsPerSignIn)
+}
+
+// joinLog registers an admin log SSE stream capped per caller.
+func (f *feeds) joinLog(ctx context.Context, c Caller) (context.Context, func()) {
+	return f.joinWithCap(ctx, feedCallerKey("log:", c), logFeedsPerCaller)
+}
+
+func (f *feeds) joinWithCap(ctx context.Context, key string, cap int) (context.Context, func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.open == nil {
 		f.open = map[string][]feed{}
 	}
-	if list := f.open[key]; len(list) >= feedsPerSignIn {
+	if list := f.open[key]; len(list) >= cap {
 		list[0].close()
 		f.open[key] = list[1:]
 	}
@@ -696,10 +750,17 @@ const (
 	eventsPerPoll = 20  // more item changes than this in one look are sent as one event per library
 )
 
-// eventCallerStillAllowed re-checks session revocation, home-only / viewing-hours limits,
-// and owner-only away policy while an event stream is open.
+// eventCallerStillAllowed re-checks session/key revocation, disabled/inactive accounts,
+// home-only / viewing-hours limits, and owner-only away policy while an event stream is open.
 func (s *Server) eventCallerStillAllowed(ctx context.Context, r *http.Request, c Caller) bool {
-	if c.SessionID != 0 && s.db.TokenRefused(c.SessionID, c.Stamp) {
+	if c.Key {
+		if c.KeyID <= 0 {
+			return false
+		}
+		if _, ok, err := s.db.KeyStillActive(ctx, c.KeyID, c.UserID, c.ProfileID, s.now()); err != nil || !ok {
+			return false
+		}
+	} else if c.SessionID != 0 && s.db.TokenRefused(c.SessionID, c.Stamp) {
 		return false
 	}
 	if err := s.db.AccountOpen(ctx, c.UserID, s.fromHome(r), s.now()); err != nil {
@@ -724,6 +785,10 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, route *Route) {
 	}
 	c := CallerFrom(r.Context())
 	if err := s.db.AccountOpen(r.Context(), c.UserID, s.fromHome(r), s.now()); err != nil {
+		if errors.Is(err, db.ErrAccountUnavailable) {
+			s.writeError(w, r, refusal(http.StatusForbidden, "account_unavailable", "This account is turned off.", false))
+			return
+		}
 		s.writeError(w, r, err)
 		return
 	}

@@ -39,42 +39,16 @@ export function NotInterestedButton({onClick, className, disabled}: {onClick: ()
   </span>;
 }
 
-type FrameProps = CardProps & Readonly<{children: ReactNode; kind: string; primaryClassName?: string; playIcon?: 'i-play' | 'i-book' | 'i-pause'; playIconSize?: number; artworkRef?: RefObject<HTMLSpanElement | null>; overlay?: ReactNode; footer?: ReactNode; additionalDescription?: readonly (string | undefined)[]}>;
+type FrameProps = CardProps & Readonly<{children?: ReactNode; art?: ReactNode; artStyle?: CSSProperties; artPart?: string; kind: string; primaryClassName?: string; playIcon?: 'i-play' | 'i-book' | 'i-pause'; playIconSize?: number; artworkRef?: RefObject<HTMLSpanElement | null>; overlay?: ReactNode; footer?: ReactNode; additionalDescription?: readonly (string | undefined)[]}>;
 
 /** Primary navigation and auxiliary actions are sibling buttons, never nested controls. */
-export function CardFrame({children, kind, primaryClassName, playIcon = 'i-play', playIconSize = 22, artworkRef, overlay, footer, additionalDescription = [], ...props}: FrameProps) {
+export function CardFrame({children, art, artStyle, artPart, kind, primaryClassName, playIcon = 'i-play', playIconSize = 22, artworkRef, overlay, footer, additionalDescription = [], ...props}: FrameProps) {
   const {model, onNavigate, onPlay, onMore, onNotInterested, selection: originalSelection, disabled, className, style, primaryRef} = props;
   const accessibleId = useId(), titleId = `${accessibleId}-title`, descriptionId = `${accessibleId}-description`;
   const description = cardDescription(props, [...additionalDescription, props.isNew ? defaultI18n.t('next.cards.new') : undefined, props.watched ? props.watchedLabel ?? defaultI18n.t('next.cards.watched') : undefined]);
   const interactionRoot = useRef<HTMLElement>(null), retained = useRetainedLayoutPaint();
   const selection = useCardInteractionAdmission(originalSelection, interactionRoot, disabled || retained);
   const hasAuxiliary = !!(onPlay || onMore || onNotInterested || selection);
-  const auxiliaryRef = useRef<HTMLSpanElement>(null);
-  const shadowRef = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const art = artworkRef?.current, frame = hasAuxiliary ? auxiliaryRef.current : null, shadow = shadowRef.current;
-    if (!art || (!frame && !shadow)) return;
-    const primary = art.parentElement!;
-    let live = true;
-    // The auxiliary buttons and the fading shadow layer match the artwork's own
-    // box. One observer and one layout read serve both; a late callback may only
-    // write the exact nodes this effect aligned, never a replacement.
-    const align = () => {
-      if (!live || art !== artworkRef?.current) return;
-      // offsetTop includes the browser button's genuine content-centering inset.
-      // Read layout geometry: hover transforms must not feed back into this frame.
-      const bounds = getComputedStyle(art);
-      const box = {left: `${art.offsetLeft}px`, top: `${art.offsetTop}px`, width: bounds.width, height: bounds.height};
-      if (frame && frame === auxiliaryRef.current) Object.assign(frame.style, box);
-      if (shadow && shadow === shadowRef.current) Object.assign(shadow.style, box);
-    };
-    align();
-    const observer = new ResizeObserver(align);
-    // Caption/font changes can move art within a fixed-height primary target.
-    observer.observe(primary);
-    for (const child of primary.children) observer.observe(child);
-    return () => {live = false; observer.disconnect();};
-  }, [artworkRef, hasAuxiliary]);
   const rangeInteraction = useSelectionRangePreview(selection, disabled);
   const selectionHintId = useId();
   const selectionHint = selection?.hint ?? (selection && !selection.active ? {text: defaultI18n.t('next.selection.select')} : undefined);
@@ -100,10 +74,13 @@ export function CardFrame({children, kind, primaryClassName, playIcon = 'i-play'
       onKeyDown={event => { if (!retained && event.key === 'Escape') { holdGesture.cancel(); if (selection?.active) { event.preventDefault(); event.stopPropagation(); selection.onExit(); } } }}
       {...holdGesture.handlers}>
       <span id={titleId} className={styles.accessible}>{model.title}</span>{description && <span id={descriptionId} className={styles.accessible}>{description}</span>}
-      {artworkRef && <span ref={shadowRef} className={styles.artShadow} aria-hidden="true" />}
+      {art !== undefined ? <span className={styles.artWrap} style={artStyle} data-part={artPart}>
+        <span className={styles.artShadow} aria-hidden="true" />
+        <span ref={artworkRef} className={styles.art}>{art}</span>
+      </span> : artworkRef ? <span className={styles.artShadow} aria-hidden="true" /> : null}
       {children}
     </button>
-    {hasAuxiliary && <span className={cx(styles.auxiliary, !!artworkRef && styles.artAligned)}><span ref={auxiliaryRef} className={artworkRef ? styles.artAuxiliary : styles.cardAuxiliary}>
+    {hasAuxiliary && <span className={cx(styles.auxiliary, !!artworkRef && styles.artAligned)}><span className={artworkRef ? styles.artAuxiliary : styles.cardAuxiliary} style={artworkRef ? artStyle : undefined}>
     {onPlay && !selection?.active && <button type="button" disabled={disabled} className={styles.play} aria-label={`${props.playLabel ?? defaultI18n.t(playIcon === 'i-book' ? 'next.cards.read' : playIcon === 'i-pause' ? 'next.cards.pause' : 'next.cards.play')}: ${model.title}`} onClick={() => {if (!retained) onPlay();}}><Icon name={playIcon} size={playIconSize} /></button>}
     {onMore && <button type="button" data-compact-hit-target disabled={disabled} className={styles.more} aria-label={`${defaultI18n.t('next.cards.more')}: ${model.title}`} aria-haspopup="menu" aria-expanded={props.moreExpanded} onClick={event => {if (!retained) onMore(event.currentTarget);}}><Icon name="i-more" size={18} /></button>}
     {onNotInterested && <NotInterestedButton disabled={disabled} onClick={() => {if (!retained) onNotInterested();}} className={styles.notInterestedPosition} />}

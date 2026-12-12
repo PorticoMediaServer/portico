@@ -30,8 +30,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/secrets"
 )
 
-// The events a webhook can choose. Each part of the server sends its own; an event no part
-// sends yet can still be chosen and starts arriving when that part is built.
+// The events a webhook can choose. Every listed event is emitted by the server.
 const (
 	TitleAdded        = "title.added"
 	TitleUpdated      = "title.updated"
@@ -42,6 +41,7 @@ const (
 	PlaybackPaused    = "playback.paused"
 	PlaybackResumed   = "playback.resumed"
 	PlaybackStopped   = "playback.stopped"
+	ItemWatched       = "item.watched"
 	RecordingFinished = "recording.finished"
 	RecordingFailed   = "recording.failed"
 	MemberSignedIn    = "member.signed_in"
@@ -56,7 +56,7 @@ const (
 
 // Events lists the events a webhook can choose, in the order the console shows them.
 var Events = []string{TitleAdded, TitleUpdated, TitleRemoved, ScanStarted, ScanFinished, PlaybackStarted, PlaybackPaused,
-	PlaybackResumed, PlaybackStopped, RecordingFinished, RecordingFailed, MemberSignedIn, BackupSucceeded, BackupFailed,
+	PlaybackResumed, PlaybackStopped, ItemWatched, RecordingFinished, RecordingFailed, MemberSignedIn, BackupSucceeded, BackupFailed,
 	StorageLow, UpdateAvailable, ServerStarted}
 
 // Fixed delivery values. The old product had settings for these; nobody needs to choose them.
@@ -137,7 +137,12 @@ func New(d *db.DB, box *secrets.Box, log *slog.Logger, now func() time.Time, ser
 }
 
 // ListensOn tells the sender which port Portico itself serves on, so no webhook can call it.
-func (s *Service) ListensOn(port int) { s.guard.ListensOn(port) }
+func (s *Service) ListensOn(port int) {
+	s.guard.ListensOn(port)
+	if s.client != nil {
+		s.client.CloseIdleConnections()
+	}
+}
 
 // NewSecret makes a webhook secret and seals it to the webhook.
 func (s *Service) NewSecret(webhookID string) (plain string, sealed []byte) {
@@ -243,8 +248,37 @@ func (s *Service) Run(ctx context.Context) {
 // write turns emitted events into outbox rows, a batch at a time.
 func (s *Service) write(ctx context.Context) {
 	for {
+		var items []pending
+		select {
+		case <-ctx.Done():
+			return
+		case p := <-s.queue:
+			items = append(items, p)
+		}
+	more:
+		for len(items) < 200 {
+			select {
+			case p := <-s.queue:
+				items = append(items, p)
+			default:
+				break more
+			}
+		}
+		wanted, err := s.db.WantedWebhookEvents(ctx)
+		if err != nil {
+			if ctx.Err() == nil {
+				s.log.Error("webhook subscriptions could not be read", "error", err)
+			}
+			continue
+		}
+		if len(wanted) == 0 {
+			continue
+		}
 		var batch []db.WebhookMessage
-		add := func(p pending) {
+		for _, p := range items {
+			if !wanted[p.event] {
+				continue
+			}
 			data, err := p.facts(ctx)
 			if err == nil {
 				var m db.WebhookMessage
@@ -254,21 +288,6 @@ func (s *Service) write(ctx context.Context) {
 			}
 			if err != nil && ctx.Err() == nil {
 				s.log.Error("a webhook message could not be made", "event", p.event, "error", err)
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case p := <-s.queue:
-			add(p)
-		}
-	more:
-		for len(batch) < 200 {
-			select {
-			case p := <-s.queue:
-				add(p)
-			default:
-				break more
 			}
 		}
 		if len(batch) == 0 {

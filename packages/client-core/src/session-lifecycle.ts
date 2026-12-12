@@ -342,14 +342,17 @@ export function nextLifecycle(current: LifecycleSnapshot, event: LifecycleEvent)
       return to({kind: 'connecting', server: held.server, held, admitted: true}, 34, [{kind: 'connect', serverId: held.server.serverId}], {authority: true});
     // Row 40: the same sign-in whose remember marker was written (just after a pick on the sign-in form) or cleared by another owner:
     // keep what the avatar menu offers true to the record.
-    if (s.kind === 'connecting' && s.held && same(s.held.viewer, held.viewer) && s.held.remembered !== held.remembered)
-      return to({...s, held: {...s.held, remembered: held.remembered}}, 40);
+    if (s.kind === 'connecting' && s.held && same(s.held.viewer, held.viewer) && (s.held.remembered !== held.remembered || s.held.profilePinRequired !== held.profilePinRequired))
+      return to({...s, held: {...s.held, remembered: held.remembered, ...(held.profilePinRequired === undefined ? {} : {profilePinRequired: held.profilePinRequired})}}, 40);
+    if (s.kind === 'offline' && s.held && same(s.held.viewer, held.viewer) && (s.held.remembered !== held.remembered || s.held.profilePinRequired !== held.profilePinRequired))
+      return to({...s, held, downloads: held.remembered || held.profilePinRequired === false}, 40);
     if (s.kind === 'ready' && same(s.viewer, held.viewer) && s.remembered !== held.remembered) return to({...s, remembered: held.remembered}, 40);
     const viewer = 'viewer' in s ? s.viewer : undefined;
     if (!viewer || same(viewer, held.viewer)) return undefined;
     // Same server, another sign-in (another tab picked a profile): follow it, never sign out.
     if (s.kind === 'ready') return to({...s, viewer: held.viewer, remembered: held.remembered, manageLocked: false}, 34, [{kind: 'fenceShell'}], {authority: true});
-    if (s.kind === 'choosingProfile' || s.kind === 'enteringPin' || s.kind === 'offline') return to({...s, viewer: held.viewer}, 34, [], {authority: true});
+    if (s.kind === 'offline') return to({...s, held, viewer: held.viewer, downloads: held.remembered || held.profilePinRequired === false}, 34, [], {authority: true});
+    if (s.kind === 'choosingProfile' || s.kind === 'enteringPin') return to({...s, viewer: held.viewer}, 34, [], {authority: true});
     return undefined;
   }
   case 'profilesUpdated': {

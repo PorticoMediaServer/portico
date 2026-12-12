@@ -17,7 +17,7 @@ export function GuideViewSwitch({value, onChange, list, guide, compact}: {
   return <Segmented testID="live-view" variant={compact ? 'phone' : 'glass'} value={value}
     onValueChange={next => {if (next === 'list' || next === 'guide') onChange(next);}}
     itemProps={item => ({accessibilityLabel: item.value === 'list' ? list : guide})}
-    items={(compact ? ['list', 'guide'] as const : ['guide', 'list'] as const).map(mode => ({value: mode, label: <View style={{flexDirection: 'row', gap: theme.space.xs, alignItems: 'center'}}>
+    items={(['guide', 'list'] as const).map(mode => ({value: mode, label: <View style={{flexDirection: 'row', gap: theme.space.xs, alignItems: 'center'}}>
       <Icon name={mode === 'list' ? 'i-list' : 'i-timeline'} size={theme.type.rowLabel.fontSize} color={value === mode ? theme.colors.text : theme.colors.textTertiary}/>
       {compact && <Text style={[theme.type.rowLabel, {color: value === mode ? theme.colors.text : theme.colors.textTertiary}]}>{mode === 'list' ? list : guide}</Text>}
     </View>}))}/>;
@@ -79,20 +79,39 @@ export function GuideRecordingsButton({label, count, onPress}: {label: string; c
 export function GuideSourcePicker({label, value, options, current, phone, onChange}: {
   label: string; value?: string; options: readonly {value: string; label: string}[]; current?: string; phone: boolean; onChange: (value: string) => void;
 }) {
-  const theme = useTheme(), style = {minHeight: theme.targets.touch - theme.space.xs, borderWidth: theme.space.hairline,
-    borderColor: theme.colors.lineStrong, borderRadius: theme.baseRadii.control, paddingHorizontal: theme.space.sm, justifyContent: 'center' as const};
+  const theme = useTheme();
+  const style = {
+    height: theme.spec.chip.height[theme.column],
+    borderWidth: theme.space.hairline,
+    borderColor: theme.colors.lineStrong,
+    borderRadius: theme.spec.chip.radius[theme.column],
+    paddingHorizontal: theme.spec.chip.paddingX[theme.column],
+    gap: theme.spec.chip.gap[theme.column],
+    justifyContent: 'center' as const,
+  };
   if (!phone) return <Select focusId="live-source" chevron="down" testID="live-source" accessibilityLabel={label} value={value} options={options} onValueChange={onChange}/>;
-  if (current) return <View testID="live-source" style={style}><Text style={[theme.type.rowLabel, {color: theme.colors.text}]}>{current}</Text></View>;
+  if (current) return <View testID="live-source" style={style}><Text style={[theme.type.chip, {color: theme.colors.text}]}>{current}</Text></View>;
   return <NativeLivePhonePicker testID="live-source" style={style} accessibilityLabel={label} value={value ?? ''}
-    options={options.map(option => ({id: option.value, label: option.label}))} onChange={onChange}>{options.find(option => option.value === value)?.label}</NativeLivePhonePicker>;
+    options={options.map(option => ({id: option.value, label: option.label}))} onChange={onChange}>
+    <Text style={[theme.type.chip, {color: theme.colors.text}]}>{options.find(option => option.value === value)?.label}</Text>
+  </NativeLivePhonePicker>;
 }
 
-export function GuideDayPicker({name, date, ...props}: Omit<ComponentProps<typeof NativeLivePhonePicker>, 'children'> & {name: string; date?: string}) {
+export function GuideDayPicker({name, date, style, ...props}: Omit<ComponentProps<typeof NativeLivePhonePicker>, 'children'> & {name: string; date?: string}) {
   const theme = useTheme();
-  return <NativeLivePhonePicker {...props}>
-    <Icon name="i-cal" size={theme.type.rowLabel.fontSize} color={theme.colors.textTertiary}/>
-    <Text style={[theme.type.rowLabel, {color: theme.colors.text}]}>{name}</Text>
-    {date && <Text style={[theme.type.rowHelp, {color: theme.colors.textTertiary}]}>{date}</Text>}
+  return <NativeLivePhonePicker {...props} style={[{
+    minHeight: theme.spec.chip.height[theme.column],
+    paddingHorizontal: theme.spec.chip.paddingX[theme.column],
+    paddingVertical: theme.space.tight,
+    gap: theme.spec.chip.gap[theme.column],
+    borderRadius: theme.spec.chip.radius[theme.column],
+    borderWidth: theme.space.hairline,
+    borderColor: theme.colors.lineStrong,
+    backgroundColor: theme.colors.raisedHigh,
+  }, style]}>
+    <Icon name="i-cal" size={theme.spec.chip.icon[theme.column]} color={theme.colors.textSecondary}/>
+    <Text style={[theme.type.chip, {color: theme.colors.text}]}>{name}</Text>
+    {date && <Text style={[theme.type.rowHelp, {color: theme.colors.textSecondary}]}>{date}</Text>}
   </NativeLivePhonePicker>;
 }
 

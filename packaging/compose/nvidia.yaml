@@ -2,6 +2,7 @@ services:
   portico:
     image: ghcr.io/porticomediaserver/portico-server:latest
     restart: unless-stopped
+    stop_grace_period: 45s
     ports: ["32500:32500"]
     volumes:
       - ${PORTICO_CONFIG:-./config}:/config
@@ -11,7 +12,7 @@ services:
     environment:
       PUID: "${PUID:-1000}"
       PGID: "${PGID:-1000}"
-      UMASK: "${UMASK:-0002}"
+      UMASK: "${UMASK:-0077}"
       TZ: "${TZ:-Etc/UTC}"
       NVIDIA_VISIBLE_DEVICES: "${NVIDIA_VISIBLE_DEVICES:-all}"
       NVIDIA_DRIVER_CAPABILITIES: compute,video,utility

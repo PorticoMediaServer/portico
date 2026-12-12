@@ -11,28 +11,57 @@ import (
 // artist's albums are only those the profile can list. A series or a library collection holds
 // its titles as relations, and each title it holds counts once.
 func loadLeafCounts(ctx context.Context, tx *sql.Tx, v Viewer, acc access, items []Item) error {
-	var holders, grouping []Item
-	byID := map[int64]*Item{}
+	var rootIDs, parentIDs, childHolderIDs, groupingIDs []int64
+	byID := map[int64][]*Item{}
 	for n := range items {
-		related := items[n].Kind == KindSeries || items[n].Kind == KindCollection
-		if related {
-			grouping = append(grouping, items[n])
+		it := &items[n]
+		if it.Kind.Playable() {
+			continue
 		}
-		if !items[n].Kind.Playable() && (items[n].ChildCount > 0 || related) {
-			holders = append(holders, items[n])
-			byID[items[n].ID] = &items[n]
+		first := len(byID[it.ID]) == 0
+		if it.Kind == KindSeries || it.Kind == KindCollection {
+			byID[it.ID] = append(byID[it.ID], it)
+			if first {
+				groupingIDs = append(groupingIDs, it.ID)
+			}
+			continue
+		}
+		if it.ChildCount == 0 {
+			continue
+		}
+		byID[it.ID] = append(byID[it.ID], it)
+		if !first {
+			continue
+		}
+		childHolderIDs = append(childHolderIDs, it.ID)
+		switch it.Kind {
+		case KindShow, KindArtist:
+			rootIDs = append(rootIDs, it.ID)
+		default:
+			parentIDs = append(parentIDs, it.ID)
 		}
 	}
-	if len(holders) == 0 {
+	if len(byID) == 0 {
 		return nil
 	}
-	// Titles nest at most three deep, so a holder is the root or the parent of its leaves.
-	// Each is read through its own index, named here because a viewer limited to some libraries
-	// otherwise tempts SQLite into reading those libraries whole.
-	for column, index := range map[string]string{"c.root_id": "items_descendants", "c.parent_id": "items_children"} {
-		rows, err := tx.QueryContext(ctx, `SELECT `+column+`, count(*), count(w.item_id) FROM items c INDEXED BY `+index+`
+	// Shows and artists own their leaves by root_id; seasons and albums own theirs by parent_id.
+	// Querying only the matching index per holder kind avoids scanning non-leaf children on shows.
+	for _, spec := range []struct {
+		ids    []int64
+		column string
+		index  string
+	}{
+		{rootIDs, "c.root_id", "items_descendants"},
+		{parentIDs, "c.parent_id", "items_children"},
+	} {
+		if len(spec.ids) == 0 {
+			continue
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT `+spec.column+`, count(*), count(w.item_id)
+			FROM json_each(@ids) j CROSS JOIN items c INDEXED BY `+spec.index+` ON `+spec.column+` = j.value
 			LEFT JOIN user_item_state w ON w.profile_id = @viewer_profile AND w.item_id = c.id AND w.played = 1
-			WHERE `+column+` IN `+idList(holders)+` AND c.kind IN `+playableKindsSQL+` AND `+acc.visible("c")+` GROUP BY 1`, v.args()...)
+			WHERE c.kind IN `+playableKindsSQL+` AND `+acc.visibleLeaf("c")+` GROUP BY 1`,
+			append(v.args(), sql.Named("ids", encodeInt64s(spec.ids)))...)
 		if err != nil {
 			return err
 		}
@@ -43,9 +72,10 @@ func loadLeafCounts(ctx context.Context, tx *sql.Tx, v Viewer, acc access, items
 				rows.Close()
 				return err
 			}
-			// Set, not added: an album with no artist above it is found both ways.
-			byID[id].Leaves, byID[id].WatchedLeaves = leaves, watched
-			byID[id].State.Watched = leaves > 0 && watched == leaves
+			for _, it := range byID[id] {
+				it.Leaves, it.WatchedLeaves = leaves, watched
+				it.State.Watched = leaves > 0 && watched == leaves
+			}
 		}
 		if err := rows.Close(); err != nil {
 			return err
@@ -55,12 +85,15 @@ func loadLeafCounts(ctx context.Context, tx *sql.Tx, v Viewer, acc access, items
 	// holder's library, so only a rating limit or a blocked label can hide one. Otherwise the
 	// children are counted under the list's own condition, through the parent index; this
 	// reads the children of one page of holders, fewer rows than the leaves read above.
-	if acc.maxAge != nil || len(acc.blockedTags) > 0 {
-		for _, h := range holders {
-			byID[h.ID].ChildCount = 0
+	if len(childHolderIDs) > 0 && (acc.maxAge != nil || len(acc.blockedTags) > 0) {
+		for _, id := range childHolderIDs {
+			for _, it := range byID[id] {
+				it.ChildCount = 0
+			}
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT c.parent_id, count(*) FROM items c WHERE c.parent_id IN `+idList(holders)+
-			` AND `+acc.visible("c")+` GROUP BY 1`)
+		rows, err := tx.QueryContext(ctx, `SELECT c.parent_id, count(*)
+			FROM json_each(@ids) j CROSS JOIN items c INDEXED BY items_children ON c.parent_id = j.value
+			WHERE `+acc.visible("c")+` GROUP BY 1`, sql.Named("ids", encodeInt64s(childHolderIDs)))
 		if err != nil {
 			return err
 		}
@@ -71,7 +104,9 @@ func loadLeafCounts(ctx context.Context, tx *sql.Tx, v Viewer, acc access, items
 				rows.Close()
 				return err
 			}
-			byID[id].ChildCount = children
+			for _, it := range byID[id] {
+				it.ChildCount = children
+			}
 		}
 		if err := rows.Err(); err != nil {
 			rows.Close()
@@ -81,21 +116,23 @@ func loadLeafCounts(ctx context.Context, tx *sql.Tx, v Viewer, acc access, items
 			return err
 		}
 	}
-	if len(grouping) == 0 {
+	if len(groupingIDs) == 0 {
 		return nil
 	}
 	// A series page lists both direct children and related volumes. UNION counts a volume
 	// only once when it is held both ways, under the same visibility rules as that page. A
 	// collection's titles are only related, and one counts as watched when its own mark says so.
-	for _, h := range grouping {
-		it := byID[h.ID]
-		it.ChildCount, it.Leaves, it.WatchedLeaves, it.State.Watched = 0, 0, 0, false
+	for _, id := range groupingIDs {
+		for _, it := range byID[id] {
+			it.ChildCount, it.Leaves, it.WatchedLeaves, it.State.Watched = 0, 0, 0, false
+		}
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT g.holder, count(*), count(w.item_id) FROM (
-		SELECT c.parent_id AS holder, c.id FROM items c WHERE c.parent_id IN `+idList(grouping)+` AND `+acc.visible("c")+`
-		UNION SELECT r.item_id, c.id FROM item_relations r JOIN items c ON c.id = r.related_item_id
-		WHERE r.kind IN (`+itoa(int64(RelationSeriesMember))+`, `+itoa(int64(RelationCollectionMember))+`) AND r.item_id IN `+idList(grouping)+` AND `+acc.visible("c")+`
-	) g LEFT JOIN user_item_state w ON w.profile_id = @viewer_profile AND w.item_id = g.id AND w.played = 1 GROUP BY g.holder`, v.args()...)
+		SELECT c.parent_id AS holder, c.id FROM json_each(@ids) j CROSS JOIN items c INDEXED BY items_children ON c.parent_id = j.value WHERE `+acc.visible("c")+`
+		UNION SELECT r.item_id, c.id FROM json_each(@ids) j CROSS JOIN item_relations r ON r.item_id = j.value JOIN items c ON c.id = r.related_item_id
+		WHERE r.kind IN (`+itoa(int64(RelationSeriesMember))+`, `+itoa(int64(RelationCollectionMember))+`) AND `+acc.visible("c")+`
+	) g LEFT JOIN user_item_state w ON w.profile_id = @viewer_profile AND w.item_id = g.id AND w.played = 1 GROUP BY g.holder`,
+		append(v.args(), sql.Named("ids", encodeInt64s(groupingIDs)))...)
 	if err != nil {
 		return err
 	}
@@ -106,9 +143,10 @@ func loadLeafCounts(ctx context.Context, tx *sql.Tx, v Viewer, acc access, items
 		if err := rows.Scan(&id, &count, &watched); err != nil {
 			return err
 		}
-		it := byID[id]
-		it.ChildCount, it.Leaves, it.WatchedLeaves = count, count, watched
-		it.State.Watched = count > 0 && watched == count
+		for _, it := range byID[id] {
+			it.ChildCount, it.Leaves, it.WatchedLeaves = count, count, watched
+			it.State.Watched = count > 0 && watched == count
+		}
 	}
 	return rows.Err()
 }

@@ -34,7 +34,7 @@ export function candidateFacts(t: Translate, has: Has, candidate: Pick<Attention
   return out;
 }
 
-const PROVIDERS: Readonly<Record<string, string>> = {tmdb: 'TMDB', tvdb: 'TheTVDB', anilist: 'AniList', musicbrainz: 'MusicBrainz', imdb: 'IMDb'};
+const PROVIDERS: Readonly<Record<string, string>> = {tmdb: 'TMDB', tvdb: 'TheTVDB', anilist: 'AniList', musicbrainz: 'MusicBrainz', openlibrary: 'Open Library', hardcover: 'Hardcover', audnexus: 'Audnexus', comicvine: 'ComicVine', imdb: 'IMDb'};
 /** A provider by its own name. */
 export const providerName = (provider: string): string => PROVIDERS[provider] ?? provider.toUpperCase();
 
@@ -67,4 +67,4 @@ export function typedProviderId(text: string): string | undefined {
 }
 
 /** Libraries with a needs-attention list: film and TV titles the providers could not match, music MusicBrainz could not settle, books with no author. */
-export const hasAttentionList = (libraryKind: string): boolean => ['movie', 'tv', 'anime', 'music', 'audiobook'].includes(libraryKind);
+export const hasAttentionList = (libraryKind: string): boolean => ['movie', 'tv', 'anime', 'music', 'audiobook', 'book', 'comic'].includes(libraryKind);

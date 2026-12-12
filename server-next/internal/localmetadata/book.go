@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -58,8 +60,9 @@ func explicitPublication(values []string) string {
 	return found
 }
 
-// ComicInfo reads a comic's ComicInfo.xml: its title, series and number, writers, summary,
-// date, genres and publisher.
+// ComicInfo reads a comic's ComicInfo.xml: its title, series, volume and number, writers and
+// artists (penciller, inker, colorist), story arc, age rating, manga reading direction,
+// double-page indicators, summary, date, genres and publisher.
 func ComicInfo(raw []byte) (map[string]string, error) {
 	// Element names are read in lower case.
 	root, err := parseAudioXML(bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf")))
@@ -71,6 +74,9 @@ func ComicInfo(raw []byte) (map[string]string, error) {
 	}
 	out := map[string]string{"album": root.first("title"), "series": root.first("series"), "series_position": root.first("number"),
 		"description": root.first("summary"), "publisher": root.first("publisher")}
+	if volume := strings.TrimSpace(root.first("volume")); volume != "" {
+		out["volume"] = volume
+	}
 	if year := root.first("year"); len(year) == 4 {
 		out["date"] = year
 		if month := root.first("month"); len(month) > 0 && len(month) <= 2 {
@@ -81,6 +87,48 @@ func ComicInfo(raw []byte) (map[string]string, error) {
 	if len(writers) > 0 {
 		out["author"] = strings.Join(writers, "; ")
 		out["authors"] = audioList(writers)
+	}
+	pencillers := uniqueAudioNames(strings.Split(root.first("penciller"), ","))
+	if len(pencillers) > 0 {
+		out["pencillers"] = audioList(pencillers)
+	}
+	inkers := uniqueAudioNames(strings.Split(root.first("inker"), ","))
+	if len(inkers) > 0 {
+		out["inkers"] = audioList(inkers)
+	}
+	colorists := uniqueAudioNames(strings.Split(root.first("colorist"), ","))
+	if len(colorists) > 0 {
+		out["colorists"] = audioList(colorists)
+	}
+	var allArtists []string
+	allArtists = append(allArtists, pencillers...)
+	allArtists = append(allArtists, inkers...)
+	allArtists = append(allArtists, colorists...)
+	if artists := uniqueAudioNames(allArtists); len(artists) > 0 {
+		out["artist"] = strings.Join(artists, "; ")
+		out["artists"] = audioList(artists)
+	}
+	if storyArc := strings.TrimSpace(root.first("storyarc")); storyArc != "" {
+		out["story_arc"] = storyArc
+		if arcs := uniqueAudioNames(strings.Split(storyArc, ",")); len(arcs) > 0 {
+			out["story_arcs"] = audioList(arcs)
+		}
+	}
+	if ageRating := strings.TrimSpace(root.first("agerating")); ageRating != "" && !strings.EqualFold(ageRating, "Unknown") {
+		out["content_rating"] = ageRating
+	}
+	if manga := strings.TrimSpace(root.first("manga")); manga != "" {
+		out["manga"] = manga
+		if strings.EqualFold(manga, "Yes") || strings.EqualFold(manga, "YesAndRightToLeft") {
+			out["direction"] = "rtl"
+		}
+	}
+	if doublePages := comicInfoDoublePages(root); len(doublePages) > 0 {
+		parts := make([]string, len(doublePages))
+		for i, page := range doublePages {
+			parts[i] = strconv.Itoa(page)
+		}
+		out["double_pages"] = strings.Join(parts, ",")
 	}
 	if genres := uniqueAudioNames(strings.Split(root.first("genre"), ",")); len(genres) > 0 {
 		out["genres"] = audioList(genres)
@@ -96,4 +144,36 @@ func ComicInfo(raw []byte) (map[string]string, error) {
 		out["publication"] = p
 	}
 	return out, nil
+}
+
+func comicInfoDoublePages(root *audioNode) []int {
+	var pages []int
+	seen := map[int]bool{}
+	for _, pagesNode := range root.all("pages") {
+		for _, pageNode := range pagesNode.children {
+			if pageNode.name != "page" {
+				continue
+			}
+			isDouble := strings.EqualFold(strings.TrimSpace(pageNode.attrs["doublepage"]), "true")
+			if !isDouble {
+				for _, token := range strings.FieldsFunc(pageNode.attrs["type"], func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
+					if strings.EqualFold(token, "DoublePage") {
+						isDouble = true
+						break
+					}
+				}
+			}
+			if !isDouble {
+				continue
+			}
+			idx, err := strconv.Atoi(strings.TrimSpace(pageNode.attrs["image"]))
+			if err != nil || idx < 0 || seen[idx] {
+				continue
+			}
+			seen[idx] = true
+			pages = append(pages, idx)
+		}
+	}
+	slices.Sort(pages)
+	return pages
 }

@@ -49,30 +49,33 @@ export class PlaybackPolicy {
     if (!sameFence(this.fence,input.fence)) return null;
     const now=clockMs(input.nowMs);
     if (now<this.lastNow) return null;
-    if (!seconds(input.positionSeconds) || !seconds(input.durationSeconds) || !Number.isFinite(input.rate) || input.rate<0.25 || input.rate>4 || input.durationSeconds>0 && input.positionSeconds>input.durationSeconds+0.001) invalidState();
+    const durationSeconds = input.durationSeconds;
+    if (typeof input.positionSeconds !== 'number' || !Number.isFinite(input.positionSeconds) || input.positionSeconds > 1e9 || !seconds(durationSeconds) || !Number.isFinite(input.rate) || input.rate < 0.25 || input.rate > 4) invalidState();
+    // Clamp VFR/HLS EOF overshoot and tiny negative PTS rounding instead of crashing policy updates.
+    const positionSeconds = durationSeconds > 0 ? Math.max(0, Math.min(input.positionSeconds, durationSeconds)) : Math.max(0, input.positionSeconds);
     if (![input.playing,input.expanded,input.ended].every(v=>typeof v==='boolean') || input.attention!==undefined&&!['still-watching','playback-error','owner-stopped','host-only'].includes(input.attention)) invalidState();
     if (Object.values(input.modes).some(mode=>!['ask','auto','off'].includes(mode))) invalidState();
     const post=input.postPlay?parseQueuePostPlay({nextEntryId:input.postPlay.nextEntryId,available:input.postPlay.available,reason:input.postPlay.reason,countdownMs:input.postPlay.countdownSeconds*1000,autoplay:input.postPlay.autoplay,passoutCheckDue:input.postPlay.passoutCheckDue,automaticAdvances:input.postPlay.automaticAdvances,startDuringCredits:input.postPlay.startDuringCredits}):null;
     const elapsed=this.lastNow<0?0:(now-this.lastNow)/1000;
-    const before=this.frame; this.lastNow=now; this.frame=Object.freeze({...input,modes:Object.freeze({...input.modes}),postPlay:post});
+    const before=this.frame; this.lastNow=now; this.frame=Object.freeze({...input,positionSeconds,modes:Object.freeze({...input.modes}),postPlay:post});
     const commands:PolicyCommand[]=[];
     const emit=(command:PolicyIntent) => { commands.push(Object.freeze({...command,fence:this.fence!}) as PolicyCommand); };
 
     const attention=input.attention??(input.ended && post?.passoutCheckDue?'still-watching':null);
     if (attention && !input.expanded) emit({kind:'expand',reason:attention});
     if (this.undo && now>=this.undo.until) this.undo=undefined;
-    const marker=activeSegment(this.markers,input.positionSeconds,input.modes,this.dismissed);
+    const marker=activeSegment(this.markers,positionSeconds,input.modes,this.dismissed);
     if (marker && input.playing && !input.ended && !attention && skipsAutomatically(marker,input.modes)) {
       this.dismissed.add(marker.id);
       // A silent skip never queues an Undo note to appear later on expansion.
-      this.undo=input.expanded?{marker,from:input.positionSeconds,until:now+UNDO_SECONDS*1000}:undefined;
-      emit({kind:'seek',positionSeconds:skipTarget(marker,input.durationSeconds),reason:'automatic-skip',markerId:marker.id});
+      this.undo=input.expanded?{marker,from:positionSeconds,until:now+UNDO_SECONDS*1000}:undefined;
+      emit({kind:'seek',positionSeconds:skipTarget(marker,durationSeconds),reason:'automatic-skip',markerId:marker.id});
     }
-    const offer=post && !input.ended && !attention ? upNextOffer({markers:this.markers,positionSeconds:input.positionSeconds,durationSeconds:input.durationSeconds,kind:input.kind,mode:input.modes.credits??'ask',nextAvailable:post.available,passoutDue:post.passoutCheckDue}):null;
+    const offer=post && !input.ended && !attention ? upNextOffer({markers:this.markers,positionSeconds,durationSeconds,kind:input.kind,mode:input.modes.credits??'ask',nextAvailable:post.available,passoutDue:post.passoutCheckDue}):null;
     if (offer?.id!==this.offerId) { this.offerId=offer?.id??''; this.offerElapsed=0; }
     else if (input.playing && before?.playing) this.offerElapsed+=elapsed;
     const visibleOffer=offer && offer.id!==this.watchedCredits?offer:null;
-    const countdown=visibleOffer && post ? upNextCountdown({offer:visibleOffer,positionSeconds:input.positionSeconds,durationSeconds:input.durationSeconds,rate:input.rate,autoplay:post.autoplay,countdownSeconds:post.countdownSeconds,elapsedSeconds:this.offerElapsed,startDuringCredits:post.startDuringCredits}):null;
+    const countdown=visibleOffer && post ? upNextCountdown({offer:visibleOffer,positionSeconds,durationSeconds,rate:input.rate,autoplay:post.autoplay,countdownSeconds:post.countdownSeconds,elapsedSeconds:this.offerElapsed,startDuringCredits:post.startDuringCredits}):null;
     // Quiet docks keep the same autoplay policy without exposing the routine card or countdown.
     if (!this.advanced && !this.cancelled && !attention && post?.available && post.nextEntryId) {
       if (input.ended) {
@@ -91,8 +94,9 @@ export class PlaybackPolicy {
     if (!sameFence(this.fence,fence) || !this.frame?.expanded || this.frame.attention || this.frame.ended) return false;
     const marker=activeSegment(this.markers,this.frame.positionSeconds,this.frame.modes,this.dismissed);
     if (marker) this.dismissed.add(marker.id);
-    if (this.offerId) this.watchedCredits=this.offerId;
-    return !!marker || !!this.offerId;
+    const hadOffer=!!this.offerId && this.watchedCredits!==this.offerId;
+    if (hadOffer) this.watchedCredits=this.offerId;
+    return !!marker || hadOffer;
   }
   skip(fence: QueuePlaybackFence, expectedMarkerId?: string): PolicyCommand | null {
     if (!sameFence(this.fence,fence) || !this.frame?.expanded || this.frame.attention || this.frame.ended) return null;

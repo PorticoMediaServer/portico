@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
@@ -289,7 +290,7 @@ func (s *Server) programmes(ctx context.Context, v db.Viewer, lv db.LiveViewer, 
 	for n, rows := range all {
 		out[n] = []LiveProgramme{}
 		for _, p := range rows {
-			item := LiveProgramme{ID: encodeOpaque(map[string]any{"c": channels[n].PublicID, "s": p.StartsAt.UnixMilli()}),
+			item := LiveProgramme{ID: programmeRef(channels[n].PublicID, p.StartsAt),
 				StartsAt: p.StartsAt.UTC(), EndsAt: p.EndsAt.UTC()}
 			switch {
 			case channels[n].Kind == db.ChannelFromLibrary && p.ItemID == 0:
@@ -348,7 +349,32 @@ func (s *Server) liveGuide(r *http.Request, _ None) (LiveGuide, error) {
 	}
 	var channels []db.LiveChannel
 	var next *liveCursor
-	switch around := r.URL.Query().Get("around"); {
+	switch rawIDs, around := r.URL.Query().Get("channelIds"), r.URL.Query().Get("around"); {
+	case rawIDs != "":
+		// Direct batch lookup for visible EPG tiles, O(1) at any scroll depth (e.g. channel #15,000).
+		parts := strings.Split(rawIDs, ",")
+		ids := make([]string, 0, min(len(parts), 50))
+		seen := make(map[string]bool, min(len(parts), 50))
+		for _, part := range parts {
+			id := strings.TrimSpace(part)
+			if id == "" || seen[id] {
+				continue
+			}
+			seen[id] = true
+			ids = append(ids, id)
+			if len(ids) >= 50 {
+				break
+			}
+		}
+		fetched, err := s.db.LiveChannelsByPublicIDs(r.Context(), viewer(r), lv.Owner, ids)
+		if err != nil {
+			return LiveGuide{}, err
+		}
+		for _, ch := range fetched {
+			if mayWatch(lv, ch) {
+				channels = append(channels, ch)
+			}
+		}
 	case around != "":
 		// The mini guide's channels with what is on them.
 		if channels, err = s.channelsAround(r.Context(), viewer(r), lv, q, around); err != nil {
@@ -387,6 +413,10 @@ func (s *Server) liveNowAt(r *http.Request, now time.Time) (Page[LiveOnNow], err
 	if err != nil {
 		return Page[LiveOnNow]{}, err
 	}
+	return s.liveNowFor(r, lv, now)
+}
+
+func (s *Server) liveNowFor(r *http.Request, lv db.LiveViewer, now time.Time) (Page[LiveOnNow], error) {
 	c, err := readLiveCursor(r)
 	if err != nil {
 		return Page[LiveOnNow]{}, err

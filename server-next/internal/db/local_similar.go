@@ -9,22 +9,22 @@ import (
 
 // localMatches admits candidates only through a collection or credits. Cast matches use
 // the first three billed actors on each title; director/writer credits use their known roles.
-func localMatches(seed int64) string {
+func localMatches(seedExpr string) string {
 	return fmt.Sprintf(`SELECT DISTINCT c.item_id,s.person_id AS signal,s.role FROM credits s
   CROSS JOIN credits c ON c.person_id=s.person_id AND c.role=s.role
-  WHERE s.item_id=%[1]d AND (s.role IN (%[3]d,%[4]d) OR (s.role=%[2]d
-   AND s.position IN (SELECT position FROM credits WHERE item_id=%[1]d AND role=%[2]d ORDER BY position LIMIT 3)
+  WHERE s.item_id=%[1]s AND (s.role IN (%[3]d,%[4]d) OR (s.role=%[2]d
+   AND s.position IN (SELECT position FROM credits WHERE item_id=%[1]s AND role=%[2]d ORDER BY position LIMIT 3)
    AND c.position IN (SELECT position FROM credits WHERE item_id=c.item_id AND role=%[2]d ORDER BY position LIMIT 3)))
  UNION ALL SELECT c.related_item_id,s.item_id,0 FROM item_relations s
   CROSS JOIN item_relations c ON c.item_id=s.item_id AND c.kind=s.kind
-  WHERE s.related_item_id=%[1]d AND s.kind=%[5]d`, seed, RoleActor, RoleDirector, RoleWriter, RelationCollectionMember)
+  WHERE s.related_item_id=%[1]s AND s.kind=%[5]d`, seedExpr, RoleActor, RoleDirector, RoleWriter, RelationCollectionMember)
 }
 
 // Broad facts only score candidates already qualified by a narrow signal.
-func localTagScore(seed int64) string {
+func localTagScore(seedExpr string) string {
 	return fmt.Sprintf(`(SELECT count(*) FROM item_tags seed CROSS JOIN tags tag ON tag.id=seed.tag_id
   CROSS JOIN item_tags candidate ON candidate.item_id=i.id AND candidate.tag_id=seed.tag_id
-  WHERE seed.item_id=%d AND tag.kind IN ('genre','studio','network'))`, seed)
+  WHERE seed.item_id=%s AND tag.kind IN ('genre','studio','network'))`, seedExpr)
 }
 
 func (d *DB) localSimilarPage(ctx context.Context, v Viewer, itemID, cursor string, limit int) (ItemPage, error) {
@@ -59,11 +59,12 @@ func (d *DB) localSimilarPage(ctx context.Context, v Viewer, itemID, cursor stri
 		return page, err
 	}
 	w := newQuery(v)
+	w.args = append(w.args, sql.Named("seed", seed), sql.Named("limit", limit+1))
 	// Copies of one title in two libraries (copyPartition) are suggested once, the best scored,
 	// over the whole ranking, so paging by (score, id) stays exact.
-	w.add(`WITH scored AS (SELECT i.id AS item_id,count(*)+`, localTagScore(seed), ` AS score,`, copyPartition, ` AS copy FROM (`, localMatches(seed), `) matches
-  CROSS JOIN items i ON i.id=matches.item_id WHERE i.id<>`, itoa(seed), `
-  AND `, copyPartition, ` <> (SELECT `, copyPartitionOf("seed"), ` FROM items seed WHERE seed.id=`, itoa(seed), `) AND i.kind IN (`, itoa(int64(KindMovie)), `,`, itoa(int64(KindShow)), `)
+	w.add(`WITH scored AS (SELECT i.id AS item_id,count(*)+`, localTagScore("@seed"), ` AS score,`, copyPartition, ` AS copy FROM (`, localMatches("@seed"), `) matches
+  CROSS JOIN items i ON i.id=matches.item_id WHERE i.id<>@seed
+  AND `, copyPartition, ` <> (SELECT `, copyPartitionOf("seed"), ` FROM items seed WHERE seed.id=@seed) AND i.kind IN (`, itoa(int64(KindMovie)), `,`, itoa(int64(KindShow)), `)
   AND `, acc.visible("i"), ` AND NOT EXISTS(SELECT 1 FROM user_item_state own WHERE own.profile_id=@viewer_profile
    AND own.item_id=i.id AND (own.played=1 OR own.hidden=1)) GROUP BY i.id),
   ranked AS (SELECT item_id,score FROM (SELECT item_id,score,row_number() OVER (PARTITION BY copy ORDER BY score DESC,item_id DESC) AS nth FROM scored) WHERE nth=1)
@@ -71,7 +72,7 @@ func (d *DB) localSimilarPage(ctx context.Context, v Viewer, itemID, cursor stri
 	if after != nil {
 		w.add(` AND (r.score,i.id)<(`, w.arg(after.Values[0]), `,`, w.arg(after.ID), `)`)
 	}
-	w.add(` ORDER BY r.score DESC,i.id DESC LIMIT `, fmt.Sprint(limit+1))
+	w.add(` ORDER BY r.score DESC,i.id DESC LIMIT @limit`)
 	rows, err := tx.QueryContext(ctx, w.sql.String(), w.args...)
 	if err != nil {
 		return page, err

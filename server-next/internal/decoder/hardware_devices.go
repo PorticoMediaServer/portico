@@ -41,6 +41,16 @@ func ResolveHardwareDeviceSelection(selection string, devices []HardwareDevice) 
 	return nil, ErrUnknownHardwareDevice
 }
 
+// probeDeviceTarget maps a discovered HardwareDevice to the backend-specific
+// device selector. NVIDIA multi-GPU hosts address CUDA ordinals through
+// DriverDeviceIndex (e.g. "0", "1") rather than DRM render-node paths.
+func probeDeviceTarget(device HardwareDevice, backend HardwareBackend) string {
+	if backend == BackendNVENC && device.DriverDeviceIndex != "" {
+		return device.DriverDeviceIndex
+	}
+	return device.Path
+}
+
 // SelectDevice is a bounded background/reprobe operation, not a playback read.
 // An explicit removed/unknown ID is refused without testing another adapter.
 // The caller retains the software route when none of the actual probes passes.
@@ -77,7 +87,7 @@ func (d *HardwareDetector) SelectDevice(ctx context.Context, executable, selecti
 			if err := ctx.Err(); err != nil {
 				return HardwareProbe{}, err
 			}
-			probe := probeDetector.Reprobe(ctx, executable, backend, device.Path)
+			probe := probeDetector.Reprobe(ctx, executable, backend, probeDeviceTarget(device, backend))
 			if err := ctx.Err(); err != nil {
 				return HardwareProbe{}, err
 			}
@@ -86,7 +96,8 @@ func (d *HardwareDetector) SelectDevice(ctx context.Context, executable, selecti
 				if err := ctx.Err(); err != nil {
 					return HardwareProbe{}, err
 				}
-				if err != nil || current.Path != device.Path || current.Vendor != device.Vendor || current.Driver != device.Driver || current.DriverVersion != device.DriverVersion {
+				if err != nil || current.Path != device.Path || current.DriverDeviceIndex != device.DriverDeviceIndex ||
+					current.Vendor != device.Vendor || current.Driver != device.Driver || current.DriverVersion != device.DriverVersion {
 					return fallback, ErrUnknownHardwareDevice
 				}
 				probe.SelectedDeviceID = device.ID

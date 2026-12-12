@@ -176,10 +176,15 @@ func (d *DB) item(ctx context.Context, v Viewer, publicID string, whole bool) (I
 		return out, err
 	}
 	args := append(v.args(), sql.Named("id", publicID))
+	var display EpisodeDisplay
 	err = scanItem(tx.QueryRowContext(ctx, `SELECT `+itemColumns(acc)+`,
 		ifnull(i.original_title, ''), ifnull(i.summary, ''), ifnull(i.tagline, ''), ifnull(i.edition, ''),
-		ifnull(i.critic_rating, 0), i.available`+itemFrom+`i.public_id = @id AND `+acc.visible("i"), args...),
-		&out.Item, &out.OriginalTitle, &out.Summary, &out.Tagline, &out.Edition, &out.CriticRating, &out.Available)
+		ifnull(i.critic_rating, 0), i.available,
+		ifnull(i.extra ->> '$.episodeDisplay.grouping', 'season'),
+		ifnull(i.extra ->> '$.episodeDisplay.numbering', 'season'),
+		ifnull(i.extra ->> '$.episodeDisplay.order', 'oldest')`+itemFrom+`i.public_id = @id AND `+acc.visible("i"), args...),
+		&out.Item, &out.OriginalTitle, &out.Summary, &out.Tagline, &out.Edition, &out.CriticRating, &out.Available,
+		&display.Grouping, &display.Numbering, &display.Order)
 	if errors.Is(err, sql.ErrNoRows) {
 		// A title that was merged into another opens the one that remains.
 		var kept string
@@ -205,6 +210,11 @@ func (d *DB) item(ctx context.Context, v Viewer, publicID string, whole bool) (I
 		into **ItemRef
 	}{{out.ParentID, &out.Parent}, {out.RootID, &out.Root}} {
 		if ref.id == 0 {
+			continue
+		}
+		if ref.into == &out.Root && out.RootID == out.ParentID && out.Parent != nil {
+			copyRef := *out.Parent
+			out.Root = &copyRef
 			continue
 		}
 		r := &ItemRef{}
@@ -245,7 +255,9 @@ func (d *DB) item(ctx context.Context, v Viewer, publicID string, whole bool) (I
 	if out.Credits, err = credits(ctx, tx, out.ID, CreditsAll, 0, detailCredits); err != nil {
 		return out, err
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM credits WHERE item_id = ?`, out.ID).Scan(&out.CreditTotal); err != nil {
+	if len(out.Credits) < detailCredits {
+		out.CreditTotal = len(out.Credits)
+	} else if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM credits WHERE item_id = ?`, out.ID).Scan(&out.CreditTotal); err != nil {
 		return out, err
 	}
 	if out.Kind == KindAlbum {
@@ -265,13 +277,8 @@ func (d *DB) item(ctx context.Context, v Viewer, publicID string, whole bool) (I
 	if err == nil && out.Kind == KindShow {
 		out.NextEpisode, err = showNextEpisode(ctx, tx, v, acc, out.ID)
 		if err == nil {
-			display := EpisodeDisplay{}
-			err = tx.QueryRowContext(ctx, `SELECT ifnull(extra ->> '$.episodeDisplay.grouping', 'season'),
-				ifnull(extra ->> '$.episodeDisplay.numbering', 'season'), ifnull(extra ->> '$.episodeDisplay.order', 'oldest') FROM items WHERE id = ?`, out.ID).
-				Scan(&display.Grouping, &display.Numbering, &display.Order)
 			out.EpisodeDisplay = &display
 		}
-
 	}
 	if err == nil && out.Kind == KindMovie {
 		out.Collections, err = filmCollections(ctx, tx, v, acc, out.ID)
@@ -401,24 +408,94 @@ func recordedVersions(ctx context.Context, tx *sql.Tx, itemID int64) ([]Version,
 			return []any{&m.id, &m.PublicID, &m.Name, &m.Edition, &m.Container, &m.DurationMS, &m.Bitrate, &m.Size, &m.Width,
 				&m.Height, &m.VideoCodec, &m.AudioCodec, &m.AudioChannels, &m.HDR, &m.Available}
 		})
+	if err != nil || len(out) == 0 {
+		return out, err
+	}
+	mediaIDs := make([]int64, len(out))
+	byMedia := make(map[int64]int, len(out))
+	for n := range out {
+		mediaIDs[n] = out[n].id
+		byMedia[out[n].id] = n
+	}
+	encodedMedia := encodeInt64s(mediaIDs)
+
+	type partRow struct {
+		mediaID int64
+		Part
+	}
+	partRows, err := queryAll(ctx, tx, `SELECT p.media_id, f.id, f.name, f.size, p.start_ms, p.end_ms,
+		CASE WHEN p.end_ms IS NOT NULL THEN p.end_ms - ifnull(p.start_ms, 0)
+			WHEN f.duration_ms > 0 THEN max(f.duration_ms - ifnull(p.start_ms, 0), 0) END,
+		json_extract(f.extra, '$.packets.lengthUs')
+		FROM json_each(@ids) j CROSS JOIN media_parts p ON p.media_id = j.value
+		JOIN files f ON f.id = p.file_id ORDER BY p.media_id, p.position`,
+		[]any{sql.Named("ids", encodedMedia)},
+		func(r *partRow) []any {
+			return []any{&r.mediaID, &r.FileID, &r.Name, &r.Size, &r.StartMS, &r.EndMS, &r.DurationMS, &r.packetsUS}
+		})
 	if err != nil {
 		return nil, err
 	}
-	for n := range out {
-		m := &out[n]
-		if m.Parts, err = queryAll(ctx, tx, `SELECT f.id, f.name, f.size, p.start_ms, p.end_ms, CASE WHEN p.end_ms IS NOT NULL THEN p.end_ms - ifnull(p.start_ms, 0)
-			WHEN f.duration_ms > 0 THEN max(f.duration_ms - ifnull(p.start_ms, 0), 0) END, json_extract(f.extra, '$.packets.lengthUs') FROM media_parts p
-			JOIN files f ON f.id = p.file_id WHERE p.media_id = ? ORDER BY p.position`, []any{m.id},
-			func(p *Part) []any {
-				return []any{&p.FileID, &p.Name, &p.Size, &p.StartMS, &p.EndMS, &p.DurationMS, &p.packetsUS}
-			}); err != nil {
+	var fileIDs []int64
+	seenFiles := map[int64]bool{}
+	for _, r := range partRows {
+		idx := byMedia[r.mediaID]
+		out[idx].Parts = append(out[idx].Parts, r.Part)
+		if !seenFiles[r.FileID] {
+			seenFiles[r.FileID] = true
+			fileIDs = append(fileIDs, r.FileID)
+		}
+	}
+	if len(fileIDs) > 0 {
+		type streamRow struct {
+			fileID int64
+			Stream
+		}
+		streamRows, err := queryAll(ctx, tx, `SELECT s.file_id, s.kind, ifnull(s.codec, ''), ifnull(s.profile, ''), ifnull(s.language, ''),
+			ifnull(s.title, ''), s.is_default, s.is_forced, s.is_hearing_impaired, ifnull(s.bitrate, 0), ifnull(s.width, 0), ifnull(s.height, 0),
+			ifnull(s.frame_rate, 0), ifnull(s.bit_depth, 0), ifnull(s.hdr, ''), ifnull(s.channels, 0), ifnull(s.channel_layout, ''),
+			ifnull(s.sample_rate, 0), ifnull(json_extract(s.extra, '$.commentary'), 0), ifnull(json_extract(s.extra, '$.objectAudio'), '')
+			FROM json_each(@ids) j CROSS JOIN media_streams s ON s.file_id = j.value
+			ORDER BY s.file_id, s.stream_index`,
+			[]any{sql.Named("ids", encodeInt64s(fileIDs))},
+			func(r *streamRow) []any {
+				return []any{&r.fileID, &r.Kind, &r.Codec, &r.Profile, &r.Language, &r.Title, &r.Default, &r.Forced, &r.HearingImpaired,
+					&r.Bitrate, &r.Width, &r.Height, &r.FrameRate, &r.BitDepth, &r.HDR, &r.Channels, &r.ChannelLayout,
+					&r.SampleRate, &r.Commentary, &r.ObjectAudio}
+			})
+		if err != nil {
 			return nil, err
 		}
-		for p := range m.Parts {
-			if m.Parts[p].Streams, err = streams(ctx, tx, m.Parts[p].FileID); err != nil {
-				return nil, err
+		streamsByFile := map[int64][]Stream{}
+		for _, r := range streamRows {
+			streamsByFile[r.fileID] = append(streamsByFile[r.fileID], r.Stream)
+		}
+		for n := range out {
+			for p := range out[n].Parts {
+				out[n].Parts[p].Streams = slices.Clone(streamsByFile[out[n].Parts[p].FileID])
 			}
 		}
+	}
+	type markerRow struct {
+		mediaID int64
+		Marker
+	}
+	markerRows, err := queryAll(ctx, tx, `SELECT k.media_id, k.kind, k.source, k.start_ms, k.end_ms, ifnull(k.title, ''), k.confidence, k.provenance
+		FROM json_each(@ids) j CROSS JOIN media_markers k ON k.media_id = j.value
+		WHERE k.dismissed = 0 ORDER BY k.media_id, k.start_ms`,
+		[]any{sql.Named("ids", encodedMedia)},
+		func(r *markerRow) []any {
+			return []any{&r.mediaID, &r.Kind, &r.Source, &r.StartMS, &r.EndMS, &r.Title, &r.Confidence, &r.Provenance}
+		})
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range markerRows {
+		idx := byMedia[r.mediaID]
+		out[idx].Markers = append(out[idx].Markers, r.Marker)
+	}
+	for n := range out {
+		m := &out[n]
 		placeParts(m.Parts)
 		if len(m.Parts) > 1 && packetParts(m.Parts) {
 			var total int64
@@ -426,13 +503,6 @@ func recordedVersions(ctx context.Context, tx *sql.Tx, itemID int64) ([]Version,
 				total += *part.packetsUS
 			}
 			m.DurationMS = (total + 500) / 1000
-		}
-		if m.Markers, err = queryAll(ctx, tx, `SELECT kind, source, start_ms, end_ms, ifnull(title, ''),confidence,provenance FROM media_markers
-			WHERE media_id = ? AND dismissed = 0 ORDER BY start_ms`, []any{m.id},
-			func(k *Marker) []any {
-				return []any{&k.Kind, &k.Source, &k.StartMS, &k.EndMS, &k.Title, &k.Confidence, &k.Provenance}
-			}); err != nil {
-			return nil, err
 		}
 	}
 	if err := projectSegmentMarkers(ctx, tx, itemID, out); err != nil {

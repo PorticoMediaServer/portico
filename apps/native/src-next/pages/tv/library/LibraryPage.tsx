@@ -16,9 +16,29 @@ import {MusicMixesRow} from '../../../kit/music/MusicMixesRow';
 import {homeCardText} from '../../../screens/home/model';
 import {nativeLibraryEntryKey, useTVLibrary, useTVLibraryGrid, type LibraryProps} from '../../shared/library/useLibrary';
 
+type TVShelfEntry = Parameters<typeof nativeLibraryEntryKey>[0];
+type TVShelfRenderItem = React.ComponentProps<typeof LibraryShelf<TVShelfEntry>>['renderItem'];
+type CachedTVShelfRenderer = {
+  deps: readonly unknown[];
+  onCardFocus: (entry: TVShelfEntry) => void;
+  rememberShelf: ReturnType<typeof useTVLibrary>['rememberShelf'];
+  renderItem: TVShelfRenderItem;
+};
+const tvShelfRenderersByRuntime = new WeakMap<object, Map<string, CachedTVShelfRenderer>>();
+
+function tvShelfRendererCache(runtime: object) {
+  let cache = tvShelfRenderersByRuntime.get(runtime);
+  if (!cache) {
+    cache = new Map();
+    tvShelfRenderersByRuntime.set(runtime, cache);
+  }
+  return cache;
+}
+
 export function LibraryPage(props: LibraryProps) {
   const view = useTVLibrary(props), {state, active, t} = view;
   const {runtime, destination, actions, labels, owner, shelfSelection} = props;
+  const shelfRenderers = tvShelfRendererCache(runtime);
   const filters = useLibraryFrameFilters({draft: view.filters, generation: view.generation, source: state, runtime, labels, owner, live: false});
   const discoverHero = view.discoverHero;
   const stagedHero = useTVFocusHero<TVFocusHeroCandidate>({
@@ -73,18 +93,37 @@ export function LibraryPage(props: LibraryProps) {
     {mix?.error !== undefined && <StateView {...runtime.error(mix.error, () => {void mix.port.load().catch(runtime.reportError);}, 'library')}/>}
     {view.discoverEmpty && <StateView title={view.discoverEmpty}/>}
     {!mix?.after && mixRow}
-    {view.shelves.map(row => <React.Fragment key={row.id}>
-      <LibraryShelf title={row.title} items={row.entries} onLayout={row.onLayout}
-        shape={row.shape === 'landscape' ? 'wide' : row.shape ?? 'poster'} focus={row.focus} getKey={nativeLibraryEntryKey}
-        onVisibleRange={row.onVisibleRange} onRepeatingChange={discoverHero?.setRepeating}
-        renderItem={(entry, cell, width, onCaptionLayout) => {
-          const selected = shelfSelection?.item(entry);
-          return <LibraryCard entry={entry} family={state.library.kind} width={width} wide={row.shape === 'landscape'} runtime={runtime} actions={actions}
-            focusId={cell.focusId} onFocus={() => {cell.onFocus(); view.rememberShelf(row.focus.id, cell.focusId ?? cell.id); row.onCardFocus(entry);}}
-            onBlur={cell.onBlur} selected={selected} onSelect={selected?.onEnter} onCaptionLayout={onCaptionLayout} disabled={!active.visible}/>;
-        }}/>
-      {mix?.after === row.id && mixRow}
-    </React.Fragment>)}
+    {view.shelves.map(row => {
+      const cacheKey = `${state.library.id}:${row.id}`;
+      const wide = row.shape === 'landscape';
+      const deps = [state.library.kind, wide, runtime, actions, shelfSelection, row.focus.id, active.visible] as const;
+      let cached = shelfRenderers.get(cacheKey);
+      if (!cached || deps.some((value, at) => !Object.is(value, cached!.deps[at]))) {
+        const entryCache: CachedTVShelfRenderer = {
+          deps,
+          onCardFocus: row.onCardFocus,
+          rememberShelf: view.rememberShelf,
+          renderItem: (entry, cell, width, onCaptionLayout) => {
+            const selected = shelfSelection?.item(entry);
+            return <LibraryCard entry={entry} family={state.library.kind} width={width} wide={wide} runtime={runtime} actions={actions}
+              focusId={cell.focusId} onFocus={() => {cell.onFocus(); entryCache.rememberShelf(row.focus.id, cell.focusId ?? cell.id); entryCache.onCardFocus(entry);}}
+              onBlur={cell.onBlur} selected={selected} onSelect={selected?.onEnter} onCaptionLayout={onCaptionLayout} disabled={!active.visible}/>;
+          },
+        };
+        cached = entryCache;
+        shelfRenderers.set(cacheKey, cached);
+      } else {
+        cached.onCardFocus = row.onCardFocus;
+        cached.rememberShelf = view.rememberShelf;
+      }
+      return <React.Fragment key={row.id}>
+        <LibraryShelf title={row.title} items={row.entries} onLayout={row.onLayout}
+          shape={row.shape === 'landscape' ? 'wide' : row.shape ?? 'poster'} focus={row.focus} getKey={nativeLibraryEntryKey}
+          onVisibleRange={row.onVisibleRange} onRepeatingChange={discoverHero?.setRepeating}
+          renderItem={cached.renderItem}/>
+        {mix?.after === row.id && mixRow}
+      </React.Fragment>;
+    })}
   </BrowseFrame>;
 }
 

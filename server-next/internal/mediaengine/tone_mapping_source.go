@@ -15,13 +15,51 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/streaming"
 )
 
-// HEVC mastering metadata can live on decoded frames, absent from the header
-// probe. Read one frame only when an SDR conversion needs the distinction.
-// A completed or failed attempt shares the existing file-version facts cache,
-// so an unreadable first frame delays only the first Play of that version.
+// needsPrePlanFrameHDR reports whether frame-level HDR inspection must run
+// before Direct Play/Remux planning: Dolby Vision Profile 7 needs observed
+// RPU/BL/EL presence before profile 7 -> 8.1 remux rewrite can activate, and
+// HDR10 streams carry SMPTE2094-40 (HDR10+) metadata on decoded frames.
+func needsPrePlanFrameHDR(video *streaming.SourceVideo) bool {
+	if video == nil {
+		return false
+	}
+	if video.DolbyVisionProfile == 7 && !video.DolbyVisionMetadataKnown {
+		return true
+	}
+	if video.DynamicRange == mediafacts.RangeHDR10 && !video.HDR10Plus {
+		return true
+	}
+	return false
+}
+
+// needsFrameCadenceInspection reports whether decoded-frame cadence inspection
+// should run before planning to detect PAFF/MBAFF interlacing or VFR.
+func needsFrameCadenceInspection(video *streaming.SourceVideo) bool {
+	if video == nil {
+		return false
+	}
+	if video.InterlaceAnalysis == "" {
+		return true
+	}
+	if video.FrameRateMode == "" && video.AverageFrameRate != "" && video.DeclaredFrameRate != "" && video.AverageFrameRate != video.DeclaredFrameRate {
+		return true
+	}
+	return false
+}
+
+// HEVC/AV1/VP9 mastering, HDR10+, and Dolby Vision RPU/EL metadata can live on
+// decoded frames, absent from the header probe. A completed or failed attempt
+// shares the existing file-version facts cache, so an unreadable first frame
+// delays only the first Play of that version.
 func (e *Engine) observeToneMappingSource(ctx context.Context, path string, place db.FileOnDisk, remoteID int64, facts mediafacts.Facts) mediafacts.Facts {
 	video := streaming.SourceFromFacts(streaming.FileFacts{Streams: facts.Streams}).Video
-	if video == nil || video.MasterDisplay != "" {
+	if video == nil {
+		return facts
+	}
+	needMastering := video.MasterDisplay == ""
+	needDV := video.DolbyVisionProfile > 0 && !video.DolbyVisionMetadataKnown
+	needHDR10Plus := video.DynamicRange == mediafacts.RangeHDR10 && !video.HDR10Plus
+	if !needMastering && !needDV && !needHDR10Plus {
 		return facts
 	}
 	stream := -1
@@ -36,9 +74,12 @@ func (e *Engine) observeToneMappingSource(ctx context.Context, path string, plac
 	}
 	key := fmt.Sprint(remoteID, "\x00", path, "\x00", place.Size, "\x00", place.ModifiedNS)
 	e.mu.Lock()
-	if known := e.facts[key]; known.FrameHDRChecked {
-		e.mu.Unlock()
-		return known
+	if known, ok := e.facts[key]; ok {
+		if known.FrameHDRChecked {
+			e.mu.Unlock()
+			return known
+		}
+		facts = known
 	}
 	// Publish the attempt before reading. Another Play can use the processor
 	// immediately; success below replaces this with the measured metadata.
@@ -73,15 +114,95 @@ func (e *Engine) observeToneMappingSource(ctx context.Context, path string, plac
 	if err != nil {
 		return facts
 	}
-	// The cached slice may also be in use by another Play. Change a private copy.
-	facts.Streams = append([]mediafacts.Stream(nil), facts.Streams...)
-	if mediafacts.ApplyFrameHDR(raw, &facts.Streams[stream].Detail) != nil {
+	// Re-read cached facts under lock so a concurrent cadence check on the same
+	// key is preserved when writing back HDR side data.
+	e.mu.Lock()
+	merged := facts
+	if known, ok := e.facts[key]; ok {
+		merged = known
+	}
+	merged.Streams = append([]mediafacts.Stream(nil), merged.Streams...)
+	if stream < len(merged.Streams) && mediafacts.ApplyFrameHDR(raw, &merged.Streams[stream].Detail) != nil {
+		e.mu.Unlock()
+		return facts
+	}
+	merged.FrameHDRChecked = true
+	e.facts[key] = merged
+	e.mu.Unlock()
+	return merged
+}
+
+// observeFrameCadence reads a bounded window of decoded frame timestamps and
+// interlace flags to detect PAFF/MBAFF interlacing and VFR before planning.
+func (e *Engine) observeFrameCadence(ctx context.Context, path string, place db.FileOnDisk, remoteID int64, facts mediafacts.Facts) mediafacts.Facts {
+	video := streaming.SourceFromFacts(streaming.FileFacts{Streams: facts.Streams}).Video
+	if !needsFrameCadenceInspection(video) {
+		return facts
+	}
+	stream := -1
+	for i, s := range facts.Streams {
+		if s.Index == video.Index && s.Type == "video" {
+			stream = i
+			break
+		}
+	}
+	if stream < 0 {
+		return facts
+	}
+	key := fmt.Sprint(remoteID, "\x00", path, "\x00", place.Size, "\x00", place.ModifiedNS)
+	e.mu.Lock()
+	if known, ok := e.facts[key]; ok {
+		if known.FrameCadenceChecked {
+			e.mu.Unlock()
+			return known
+		}
+		facts = known
+	}
+	facts.FrameCadenceChecked = true
+	e.facts[key] = facts
+	e.mu.Unlock()
+	file, closeFile, err := e.toneMappingInput(ctx, place, remoteID)
+	if err != nil {
+		return facts
+	}
+	defer closeFile()
+	bridge, err := inputbridge.Open(ctx, file, place.Size)
+	if err != nil {
+		return facts
+	}
+	defer bridge.Close()
+	reservation, err := bridge.Reserve()
+	if err != nil {
+		return facts
+	}
+	defer reservation.Close()
+	binary := e.probe.Binary
+	if binary == "" {
+		_, binary = mediatools.ResolvePair()
+	}
+	binary, err = exec.LookPath(binary)
+	if err != nil {
+		return facts
+	}
+	raw, err := decoder.RunAnalysisProbe(ctx, e.processes, "playback-cadence:"+key, binary, bridge.URL(), reservation,
+		decoder.AnalysisProbeSpec{Kind: decoder.ProbeFrameCadence, StreamIndex: &video.Index})
+	if err != nil {
 		return facts
 	}
 	e.mu.Lock()
-	e.facts[key] = facts
+	merged := facts
+	if known, ok := e.facts[key]; ok {
+		merged = known
+	}
+	merged.Streams = append([]mediafacts.Stream(nil), merged.Streams...)
+	if stream < len(merged.Streams) && mediafacts.ApplyFrameCadence(raw, &merged.Streams[stream].Detail) != nil {
+		e.mu.Unlock()
+		return facts
+	}
+	merged.FrameCadenceChecked = true
+	e.facts[key] = merged
 	e.mu.Unlock()
-	return facts
+	return merged
 }
 
 func (e *Engine) toneMappingInput(ctx context.Context, place db.FileOnDisk, remoteID int64) (io.ReaderAt, func(), error) {

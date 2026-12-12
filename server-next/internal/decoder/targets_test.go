@@ -357,8 +357,8 @@ func TestHardwareQualityNeedsIndependentQualification(t *testing.T) {
 		}
 		target.VideoBitrateBPS = 1_000_000
 		g, err = BuildConversion(ConversionRequest{Target: &target, ConvertVideo: true, Probe: proof, Toolchain: targetFacts()})
-		if err != nil || g.Backend != BackendSoftware {
-			t.Fatal("ignored quality ceiling", g, err)
+		if err != nil || g.Backend != backend || argValue(g.Video, "-maxrate") != "1000000" || argValue(g.Video, "-bufsize") != "2000000" {
+			t.Fatal("capped quality dropped off hardware or ignored ceiling", g, err)
 		}
 	}
 }

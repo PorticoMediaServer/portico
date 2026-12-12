@@ -25,7 +25,10 @@ const cellRefKey = (cell: GuideCell) => JSON.stringify([cell.program ? 'programm
 
 export const LiveRow = React.memo(function LiveRow({selected, onChannelMenu, tvRange, onTVFocus, panPosition, panActive, laneWidth, clock, entryEnabled, entryOpen, index, controller, runtime, start, end, now, channelWidth, rowHeight, px, list, onOpen, grid, watch}: {tvRange: ReturnType<typeof nativeGuidePanRange>; onTVFocus: (index: number, cell?: GuideCell) => void; panPosition: SharedValue<number>; panActive: boolean; laneWidth: number; clock: (at: number) => string | undefined; entryEnabled: boolean; entryOpen: () => boolean; index: number; controller: NativeLiveController; runtime: NativeShellRuntime; start: number; end: number; now: number; channelWidth: number; rowHeight: number; px: number; list: boolean; onOpen: (channel: GuideChannelRow, program?: GuideProgram, node?: View | null) => void; grid: string; watch: (channel: GuideChannelRow) => void; onChannelMenu: (channel: GuideChannelRow, node?: View | null) => void; selected?: Readonly<{channel: GuideChannelRow; program?: GuideProgram}>}) {
   const theme = useTheme(), t = runtime.text.t, guide = controller.guide;
-  useSyncExternalStore(listener => guide.subscribePage(guide.pageOf(index), listener), () => guide.getSnapshot().version);
+  const guidePage = guide.pageOf(index);
+  const subscribeGuidePage = useCallback((listener: () => void) => guide.subscribePage(guidePage, listener), [guide, guidePage]);
+  const getGuideVersion = useCallback(() => guide.getSnapshot().version, [guide]);
+  useSyncExternalStore(subscribeGuidePage, getGuideVersion);
   const overscan = theme.isTV ? tvRange ? SLOT_MS : 0 : panActive ? (end - start) / 2 : 0;
   const channel = guide.channelAt(index), programs = channel?.guide === 'none' ? {programs: [], complete: true, failed: false} : guide.programsFor(index, start - overscan, end + overscan);
   const shift = useAnimatedStyle(() => ({transform: [{translateX: panActive ? start * px - panPosition.value : 0}]}), [panActive, start, px]);
@@ -48,6 +51,15 @@ export const LiveRow = React.memo(function LiveRow({selected, onChannelMenu, tvR
   }, [controller, runtime]);
   const entry = useScreenEntry(theme.isTV && entryEnabled && index === 0 && channel && entryCell ? {regionId: grid, childId: cellFocusId(channel, entryCell)} : undefined, entryCurrent);
   const channelRef = useRef<View>(null), programRefs = useRef(new Map<string, View>());
+  const retryGuide = useCallback(() => guide.invalidate(), [guide]);
+  const setCellRef = useCallback((key: string, node: View | null) => {if (node) programRefs.current.set(key, node); else programRefs.current.delete(key);}, []);
+  const handleCellTVFocus = useCallback((cell: GuideCell) => onTVFocus(index, cell), [index, onTVFocus]);
+  const channelNow = useRef<GuideChannelRow | undefined>(undefined);
+  channelNow.current = channel;
+  const handleCellPress = useCallback((cell: GuideCell, key: string) => {
+    const ch = channelNow.current;
+    if (ch) onOpen(ch, cell.program, programRefs.current.get(key));
+  }, [onOpen]);
   if (!channel) return theme.isTV ? <View style={{height: rowHeight, marginBottom: rowGap, flexDirection: 'row', backgroundColor: theme.colors.raised, opacity: .4, borderRadius: 12}}>
     <FocusItem focusId={`pending-channel:${index}`} cell={{row: index, kind: 'channel'}}><Focusable focusKind="row" accessibilityLabel={t('status.loading')} onFocus={() => onTVFocus(index)} style={{width: channelWidth, height: rowHeight}}/></FocusItem>
     <FocusItem focusId={`pending-programme:${index}`} cell={{row: index, kind: 'programme', start, end}}><Focusable focusKind="row" accessibilityLabel={t('status.loading')} onFocus={() => onTVFocus(index)} style={{flex: 1, height: rowHeight}}/></FocusItem>
@@ -59,12 +71,12 @@ export const LiveRow = React.memo(function LiveRow({selected, onChannelMenu, tvR
   const unavailable = !channel.tuneAvailable ? channelUnavailableMessage(channel.tuneUnavailableReason ?? '') : undefined;
   return <View style={{height: rowHeight, opacity: legacyChannel(channel)?.serverHidden || !channel.tuneAvailable ? .5 : 1, marginBottom: rowGap, flexDirection: 'row', gap: theme.isTV ? 18 : phoneGrid ? 2 : 8}}>
     <View style={{width: channelWidth - (theme.isTV ? 18 : phoneGrid ? 2 : 8)}}>
-      <FocusItem focusId={channelFocusId(channel)} cell={theme.isTV ? {row: index, kind: 'channel'} : undefined}><Focusable ref={channelRef} focusId={channelFocusId(channel)} testID={`live-channel-${channel.sourceId}-${channel.id}`} accessibilityRole="button" accessibilityLabel={[`${channel.number} ${channel.name}`, unavailable ? runtime.text.t(unavailable) : undefined].filter(Boolean).join(', ')} onFocus={() => onTVFocus(index)} onLongPress={() => onChannelMenu(channel, channelRef.current)} onPress={() => list ? onOpen(channel, current.now, channelRef.current) : theme.isTV ? watch(channel) : onOpen(channel, undefined, channelRef.current)} focusKind="row" style={{height: rowHeight, borderRadius: compactChannel ? 8 : 12, paddingHorizontal: phoneGrid ? 0 : 16, flexDirection: compactChannel ? 'column' : 'row', justifyContent: compactChannel ? 'center' : undefined, alignItems: 'center', gap: compactChannel ? 5 : 16, backgroundColor: phoneGrid ? 'transparent' : theme.colors.raised}}>
+      <FocusItem focusId={channelFocusId(channel)} cell={theme.isTV ? {row: index, kind: 'channel'} : undefined}><Focusable ref={channelRef} focusId={channelFocusId(channel)} testID={`live-channel-${channel.sourceId}-${channel.id}`} accessibilityRole="button" accessibilityLabel={[`${channel.number} ${channel.name}`, unavailable ? runtime.text.t(unavailable) : undefined].filter(Boolean).join(', ')} onFocus={() => onTVFocus(index)} onLongPress={() => onChannelMenu(channel, channelRef.current)} onPress={() => list ? onOpen(channel, current.now, channelRef.current) : theme.isTV ? watch(channel) : onOpen(channel, undefined, channelRef.current)} focusKind="row" style={{height: rowHeight, borderRadius: compactChannel ? 8 : 12, paddingHorizontal: phoneGrid ? 0 : theme.isTV ? 16 : 12, flexDirection: compactChannel ? 'column' : 'row', justifyContent: compactChannel ? 'center' : undefined, alignItems: 'center', gap: compactChannel ? 5 : theme.isTV ? 16 : 12, backgroundColor: phoneGrid ? 'transparent' : theme.colors.raised}}>
         <View style={{width: theme.isTV ? 56 : 36, height: theme.isTV ? 56 : 36}}><GuideChannelArt channel={channel} source={logo} size={theme.isTV ? 56 : 36}/>{compactChannel && channel.favorite && <View style={{position: 'absolute', right: -7, top: -6, width: 18, height: 18, borderRadius: 9, backgroundColor: theme.colors.ink, alignItems: 'center', justifyContent: 'center'}}><Icon name="i-star-f" size={10} color={theme.colors.accentStrong}/></View>}</View>
         <View style={{flex: compactChannel ? undefined : 1, minWidth: 0, alignItems: compactChannel ? 'center' : undefined}}>
           {!compactChannel && <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.tight}}>
-            {theme.isTV ? <GuideProgrammeTitle title={channel.name} lines={2} maxHeight={rowHeight - (theme.type.micro.lineHeight ?? theme.space.md)}
-              style={[theme.type.cardTitle, {color: theme.colors.text}]}/> : <Text style={[theme.type.captionStrong, {color: theme.colors.text, flexShrink: 1}]}>{channel.name}</Text>}
+            <GuideProgrammeTitle title={channel.name} lines={2} maxHeight={theme.isTV ? rowHeight - (theme.type.micro.lineHeight ?? theme.space.md) : undefined}
+              style={[theme.isTV ? theme.type.cardTitle : theme.type.captionStrong, {color: theme.colors.text}]}/>
           </View>}
           <Text style={[theme.isTV ? theme.type.micro : theme.type.caption, {color: theme.colors.textSecondary}]}>{channel.number}</Text>
         </View>
@@ -75,8 +87,8 @@ export const LiveRow = React.memo(function LiveRow({selected, onChannelMenu, tvR
         : <Animated.View style={[{flex: 1}, shift]}>{(theme.isTV ? tvGuideNavigationCells(cells.filter(cell => !tvRange || cell.end > tvRange.first && cell.start < tvRange.last + (end - start)),
           channel.guide !== 'none' && tvRange ? {first: tvRange.first, last: tvRange.last + (end - start)} : undefined, start - overscan, px, SLOT_MS) : cells).map(cell => {
           const refKey = cellRefKey(cell), loading = 'pending' in cell && cell.pending === true || cell.kind === 'gap' && !programs.complete && !programs.failed;
-          const paint = <NativeLiveGuideCell selected={!!selected?.program && selected.program.id === cell.program?.id && selected.channel.id === channel.id && selected.channel.sourceId === channel.sourceId && selected.channel.kind === channel.kind} focusId={cellFocusId(channel, cell.program ? {kind: 'programme', id: cell.program.id} : {kind: 'gap', start: cell.start})} cell={cell} gapLabel={runtime.text.t(channel.guide === 'none' ? 'guide.noGuide' : 'guide.noInformation')} gapBody={channel.guide === 'none' ? runtime.text.t('guide.noGuideBody') : undefined} loading={loading} failed={cell.kind === 'gap' && programs.failed} retry={() => guide.invalidate()} left={theme.isTV && loading ? 0 : cell.x - overscan * px + (phoneGrid ? 2 : 0)} laneWidth={laneWidth} panPosition={panPosition} panActive={panActive} start={start} now={now} px={px} rowHeight={rowHeight} compact={phoneGrid} clock={clock} runtime={runtime} testID={`live-programme-${channel.id}-${cell.program?.id ?? cell.start}`} refNode={node => {if (node) programRefs.current.set(refKey, node); else programRefs.current.delete(refKey);}} onTVFocus={() => onTVFocus(index, cell)} onPress={() => onOpen(channel, cell.program, programRefs.current.get(refKey))}/>;
           const focusId = cellFocusId(channel, cell.program ? {kind: 'programme', id: cell.program.id} : {kind: 'gap', start: cell.start});
+          const paint = <NativeLiveGuideCell selected={!!selected?.program && selected.program.id === cell.program?.id && selected.channel.id === channel.id && selected.channel.sourceId === channel.sourceId && selected.channel.kind === channel.kind} focusId={focusId} cell={cell} refKey={refKey} gapLabel={runtime.text.t(channel.guide === 'none' ? 'guide.noGuide' : 'guide.noInformation')} gapBody={channel.guide === 'none' ? runtime.text.t('guide.noGuideBody') : undefined} loading={loading} failed={cell.kind === 'gap' && programs.failed} retry={retryGuide} left={theme.isTV && loading ? 0 : cell.x - overscan * px + (phoneGrid ? 2 : 0)} laneWidth={laneWidth} panPosition={panPosition} panActive={panActive} start={start} now={now} px={px} rowHeight={rowHeight} compact={phoneGrid} clock={clock} runtime={runtime} testID={`live-programme-${channel.id}-${cell.program?.id ?? cell.start}`} onRefNode={setCellRef} onCellTVFocus={handleCellTVFocus} onCellPress={handleCellPress}/>;
           return <FocusItem key={refKey} focusId={focusId} cell={theme.isTV ? {row: index, kind: 'programme', boundary: 'pending' in cell && cell.pending === true, start: cell.start, end: cell.end} : undefined}>
             {theme.isTV && loading
               ? <Focusable focusId={focusId} focusKind="row" accessibilityLabel={t('status.loading')} onFocus={() => onTVFocus(index, cell)}
@@ -103,7 +115,7 @@ const NativeLiveListRow = React.memo(function NativeLiveListRow({channel, progra
   </Focusable>;
 });
 
-const NativeLiveGuideCell = React.memo(function NativeLiveGuideCell({selected, cell, focusId, gapLabel, gapBody, loading, failed, retry, left, laneWidth, panPosition, panActive, start, now, px, rowHeight, compact, clock, runtime, testID, refNode, onPress, onTVFocus}: {selected: boolean; onTVFocus: () => void; cell: GuideCell; focusId: string; gapLabel: string; gapBody?: string; loading: boolean; failed: boolean; retry: () => void; left: number; laneWidth: number; panPosition: SharedValue<number>; panActive: boolean; start: number; now: number; px: number; rowHeight: number; compact: boolean; clock: (at: number) => string | undefined; runtime: NativeShellRuntime; testID: string; refNode: (node: View | null) => void; onPress: () => void}) {
+const NativeLiveGuideCell = React.memo(function NativeLiveGuideCell({selected, cell, refKey, focusId, gapLabel, gapBody, loading, failed, retry, left, laneWidth, panPosition, panActive, start, now, px, rowHeight, compact, clock, runtime, testID, onRefNode, onCellPress, onCellTVFocus}: {selected: boolean; onCellTVFocus: (cell: GuideCell) => void; cell: GuideCell; refKey: string; focusId: string; gapLabel: string; gapBody?: string; loading: boolean; failed: boolean; retry: () => void; left: number; laneWidth: number; panPosition: SharedValue<number>; panActive: boolean; start: number; now: number; px: number; rowHeight: number; compact: boolean; clock: (at: number) => string | undefined; runtime: NativeShellRuntime; testID: string; onRefNode: (key: string, node: View | null) => void; onCellPress: (cell: GuideCell, key: string) => void}) {
   const theme = useTheme(), padding = theme.isTV ? 16 : compact ? 7 : 8;
   const gap = cell.kind === 'gap', narrow = nativeGuideTitleLines(cell.tier, left, Math.max(0, cell.width - (compact ? 2 : 0)), laneWidth, compact, theme.isTV) === 1;
   const background = selected ? theme.colors.raisedBright : !theme.isTV && gap ? 'transparent' : cell.state === 'now' ? theme.colors.raisedHigh : !theme.isTV && cell.state === 'past' ? alpha(theme.colors.raised, .5) : theme.colors.raised;
@@ -111,6 +123,10 @@ const NativeLiveGuideCell = React.memo(function NativeLiveGuideCell({selected, c
   const elapsed = !gap && cell.state === 'now', progressRoom = elapsed ? theme.space.tight : 0;
   const bodyHeight = rowHeight - (compact ? theme.space.tight : 0) - progressRoom - (selected ? 4 : gap && !theme.isTV ? 2 : 0);
   const [titleHeight, setTitleHeight] = useState(0);
+  const onTitleHeight = useCallback((height: number) => setTitleHeight(prev => prev === height ? prev : height), []);
+  const refNode = useCallback((node: View | null) => onRefNode(refKey, node), [onRefNode, refKey]);
+  const onTVFocus = useCallback(() => onCellTVFocus(cell), [cell, onCellTVFocus]);
+  const onPress = useCallback(() => onCellPress(cell, refKey), [cell, onCellPress, refKey]);
   const titleStyle = theme.isTV ? theme.type.cardTitle : gap ? theme.type.rowHelp : theme.type.captionStrong;
   const titleLines = compact && cellWidth >= theme.space.xl ? 2 : narrow ? 1 : 2;
   const captionGap = theme.space.tight;
@@ -128,7 +144,7 @@ const NativeLiveGuideCell = React.memo(function NativeLiveGuideCell({selected, c
     {!theme.isTV && gap && <View pointerEvents="none" style={{position: 'absolute', inset: 0, backgroundColor: alpha(theme.colors.text, 0.03)}}/>}
     <Animated.View style={[{position: 'absolute', left: 0, top: 0, bottom: progressRoom, justifyContent: 'center'}, content]}>
       <View style={{flexDirection: 'row', alignItems: 'flex-start'}}>
-        <GuideProgrammeTitle title={cell.program?.title ?? gapLabel} lines={titleLines} maxHeight={bodyHeight} onHeight={setTitleHeight}
+        <GuideProgrammeTitle title={cell.program?.title ?? gapLabel} lines={titleLines} maxHeight={bodyHeight} onHeight={onTitleHeight}
           style={[titleStyle, {color: !theme.isTV && (gap || cell.state === 'past') ? theme.colors.textTertiary : theme.colors.text}]}/>
       </View>
       {captions && <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.tight, marginTop: captionGap}}>

@@ -158,13 +158,27 @@ func (d *DB) BookAccess(ctx context.Context, v Viewer, sessionID, itemID, fileID
 	if err != nil {
 		return false, false, err
 	}
+	authCheck := `EXISTS (SELECT 1 FROM sessions s WHERE s.id = @session AND s.profile_id = @viewer_profile AND s.revoked_at IS NULL
+			AND s.expires_at > @now)`
+	authArg := sql.Named("session", sessionID)
+	if sessionID < 0 {
+		// Negative sessionID carries the negated api_keys.id for a key-backed book grant.
+		authCheck = `EXISTS (SELECT 1 FROM api_keys k JOIN users u ON u.id = k.user_id
+			WHERE k.id = @key AND k.user_id = @viewer_user
+			AND (k.profile_id = @viewer_profile OR (k.profile_id IS NULL AND EXISTS (SELECT 1 FROM profiles p WHERE p.id = @viewer_profile AND p.is_primary = 1)))
+			AND (k.kind = 'api_key' OR u.allow_tokens = 1)
+			AND u.disabled_at IS NULL AND u.state = 'active'
+			AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > @now))`
+		authArg = sql.Named("key", -sessionID)
+	}
+	args := append(v.args(), sql.Named("item", itemID), sql.Named("file", fileID), authArg, sql.Named("now", now.UnixMilli()))
+	if sessionID < 0 {
+		args = append(args, sql.Named("viewer_user", v.UserID))
+	}
 	err = tx.QueryRowContext(ctx, `SELECT (SELECT p.allow_downloads AND u.allow_downloads FROM profiles p JOIN users u ON u.id = p.user_id
 		WHERE p.id = @viewer_profile) FROM items i WHERE i.id = @item AND `+acc.visible("i")+`
 		AND EXISTS (SELECT 1 FROM media m JOIN media_parts mp ON mp.media_id = m.id WHERE m.item_id = i.id AND mp.file_id = @file)
-		AND EXISTS (SELECT 1 FROM sessions s WHERE s.id = @session AND s.profile_id = @viewer_profile AND s.revoked_at IS NULL
-			AND s.expires_at > @now)`,
-		append(v.args(), sql.Named("item", itemID), sql.Named("file", fileID), sql.Named("session", sessionID),
-			sql.Named("now", now.UnixMilli()))...).Scan(&maySave)
+		AND `+authCheck, args...).Scan(&maySave)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, false, nil
 	}

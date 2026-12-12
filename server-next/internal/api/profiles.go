@@ -360,9 +360,19 @@ func (s *Server) deleteProfile(r *http.Request, _ None) (None, error) {
 	if err != nil {
 		return None{}, err
 	}
+	var profileID int64
+	if p, err := s.db.Profile(r.Context(), userID, r.PathValue("id")); err == nil {
+		profileID = p.ID
+	}
 	err = s.db.DeleteProfile(r.Context(), userID, r.PathValue("id"), s.now())
 	if errors.Is(err, db.ErrPrimaryProfile) {
 		return None{}, ErrConflict("primary_profile", "The main profile cannot be deleted.")
+	}
+	if err == nil {
+		if profileID != 0 && s.groups != nil {
+			s.groups.LeaveAll(profileID)
+		}
+		s.feeds.notify()
 	}
 	return None{}, err
 }

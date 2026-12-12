@@ -146,14 +146,51 @@ function AnnotationNoteEditor({opening,service,state,signal,onClose}: {opening:N
     {!!state.error&&<><p role="alert">{t('next.reader.annotationFailed')}</p><p>{t('next.reader.annotationReopen')}</p><Button disabled={state.loading||state.saving} onClick={()=>{if(live(lease)&&!signal.aborted&&!opening.life.signal.aborted)void service.load();}}>{t('next.reader.annotationReload')}</Button></>}
   </Dialog>;
 }
+export function selectionToolbarAnchor(
+  rects: readonly Readonly<{x: number; y: number; width: number; height: number}>[],
+  viewport: Readonly<{width: number; height: number}>,
+  toolbar: Readonly<{width: number; height: number}> = {width: 280, height: 52},
+  surfaceOffset: Readonly<{x: number; y: number}> = {x: 0, y: 0},
+): Readonly<{left: number; top: number}> | undefined {
+  const valid = rects.filter(r => Number.isFinite(r.x) && Number.isFinite(r.y) && Number.isFinite(r.width) && Number.isFinite(r.height) && (r.width > 0 || r.height > 0));
+  if (!valid.length || !(viewport.width > 0) || !(viewport.height > 0)) return undefined;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const r of valid) {
+    minX = Math.min(minX, r.x + surfaceOffset.x);
+    maxX = Math.max(maxX, r.x + r.width + surfaceOffset.x);
+    minY = Math.min(minY, r.y + surfaceOffset.y);
+    maxY = Math.max(maxY, r.y + r.height + surfaceOffset.y);
+  }
+  const margin = 12, gap = 10;
+  const halfW = Math.min(toolbar.width, Math.max(0, viewport.width - 2 * margin)) / 2;
+  const left = Math.max(margin + halfW, Math.min(viewport.width - margin - halfW, (minX + maxX) / 2));
+  const above = minY - toolbar.height - gap;
+  const below = maxY + gap;
+  const maxTop = Math.max(margin, viewport.height - toolbar.height - margin);
+  const top = above >= margin ? Math.min(above, maxTop) : Math.max(margin, Math.min(below, maxTop));
+  return Object.freeze({left: Math.round(left), top: Math.round(top)});
+}
+
 export function ReaderAnnotationActions({service, snapshot, controller, onSearch, reportError}: {
   service?: ReadingAnnotationService; snapshot: ReaderSnapshot<ReadingPreferences>; controller: ReadingController; onSearch?: (text: string) => void; reportError: (error: unknown) => void;
 }) {
   const lease=useAnnotationLease(service);
   const {opening,open,close}=useNoteOpening();
   const [colour,setColour]=useState<typeof colours[number]>('yellow');
+  const toolbarRef=useRef<HTMLDivElement>(null);
+  const [anchor,setAnchor]=useState<Readonly<{left:number;top:number}>>();
   const state=useSyncExternalStore(service?.subscribe??noSubscribe,service?.getSnapshot??noSnapshot,noSnapshot);
   const selection=snapshot.selection;
+  useLayoutEffect(()=>{
+    if(!selection||!selection.rects.length){setAnchor(undefined);return;}
+    const el=toolbarRef.current;
+    const surface=el?.ownerDocument?.querySelector<HTMLElement>('[data-reader-surface]')?.getBoundingClientRect();
+    const box=el?.getBoundingClientRect();
+    const vw=typeof window!=='undefined'?window.innerWidth:0,vh=typeof window!=='undefined'?window.innerHeight:0;
+    setAnchor(selectionToolbarAnchor(selection.rects,{width:vw,height:vh},
+      box&&box.width>0&&box.height>0?{width:box.width,height:box.height}:undefined,
+      surface?{x:surface.left,y:surface.top}:undefined));
+  },[selection]);
   const current=()=>live(lease)&&!!service?.current()&&controller.getSnapshot().sourceId===snapshot.sourceId&&controller.getSnapshot().sourceRevision===snapshot.sourceRevision;
   if(!service?.current())return null;
   const busy=state.loading||state.saving||state.revision===undefined;
@@ -161,7 +198,9 @@ export function ReaderAnnotationActions({service, snapshot, controller, onSearch
   const capture=()=>current()&&controller.getSnapshot().selection===selection&&selection?selectedContent(selection,colour):undefined;
   const ownsSelection=()=>current()&&controller.getSnapshot().selection===selection;
   return <>
-    {selection&&<div className={styles.selection} role="toolbar" aria-label={t('next.reader.selectionActions')}>
+    {selection&&<div ref={toolbarRef} className={styles.selection} data-anchored={anchor?'true':undefined}
+      style={anchor?{top:`${anchor.top}px`,bottom:'auto',left:`${anchor.left}px`}:undefined}
+      role="toolbar" aria-label={t('next.reader.selectionActions')}>
       {!selectionSupported&&<span role="status">{t('next.reader.annotationUnsupportedSelection')}</span>}
       {colours.map(value=><button key={value} type="button" data-colour={value} aria-label={t(colourLabels[value])} aria-pressed={value===colour} onPointerDown={event=>event.preventDefault()} onMouseDown={event=>event.preventDefault()} onClick={()=>{if(current())setColour(value);}}/>)}
       <Button disabled={busy||!selectionSupported} onPointerDown={event=>event.preventDefault()} onMouseDown={event=>event.preventDefault()} onClick={()=>{const content=capture();if(content&&lease)void service.write(content,{revision:state.revision,signal:lease.life.signal,isCurrent:ownsSelection});}}>{t('next.reader.addHighlight')}</Button>

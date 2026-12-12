@@ -343,3 +343,25 @@ func TestDirectoryInputJobValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestDiscFolderWithoutSandboxGivesActionableDiagnostic(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("descriptor-bound disc folders are Linux-only")
+	}
+	resetForTest(t)
+	trueBin, err := exec.LookPath("true")
+	if err != nil {
+		t.Skip(err)
+	}
+	sandboxProbe = func(string) (string, bool, error) {
+		return "", false, errors.New("bubblewrap (bwrap) is not installed on this server")
+	}
+	_, err = Argv(Job{Executable: trueBin, InputFD: 3, InputMount: "/disc"})
+	if !errors.Is(err, ErrSandboxRequired) {
+		t.Fatalf("expected ErrSandboxRequired, got %v", err)
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "disc folder") || !strings.Contains(msg, "bubblewrap") || !strings.Contains(msg, "apparmor.d/portico-media-server") {
+		t.Fatalf("expected actionable disc-folder sandbox diagnostic, got: %s", msg)
+	}
+}

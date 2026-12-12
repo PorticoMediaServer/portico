@@ -5,10 +5,18 @@ import {AppSessionStore, type AppServerSession, type PorticoAccountScope} from '
 import {ServerSignInProbe} from '@core/sign-in.ts';
 import {parseDirectSnapshot, profileRememberMarker, selectDirectProfile} from '@core/profile-management.ts';
 import {rememberNativeSession, restoreNativeSession, type ConnectionEnvironment, type RememberedServer} from '@core/server-connections.ts';
-import {browserAppSessions, browserConnectionEnvironment} from './server-connections';
+import {browserAppSessions, browserConnectionEnvironment, readEntryAppSessions} from './server-connections';
 import {porticoAccountHolder} from './portico-account-holder';
 import {installationIdentity} from '@core/installation.ts';
 import {admitProfile, forgetTabServer} from './tab-session-gate';
+
+export type SignOutDownloadsCleanup = (target: Readonly<{serverId: string; profileId?: string; removeDownloads: boolean}>) => Promise<void> | void;
+let signOutDownloadsCleanup: SignOutDownloadsCleanup | undefined;
+/** Desktop installs its native download cleanup hook here so server forget and sign-out can purge local files. */
+export function registerSignOutDownloadsCleanup(cleanup: SignOutDownloadsCleanup | undefined): () => void {
+  signOutDownloadsCleanup = cleanup;
+  return () => { if (signOutDownloadsCleanup === cleanup) signOutDownloadsCleanup = undefined; };
+}
 
 /** Browser account actions share the canonical protected record. The caller retires its mounted
  * UI/player before switching/signing out. No account-service request is made for Local actions. */
@@ -20,29 +28,41 @@ export class BrowserAppSessionActions {
  /** Forget follows an identity failure: the address may now be somebody else's.
   * Remove only the captured family's local record/pin/routes. Never reconnect,
   * revoke remotely, or send that family a token while forgetting it. */
- async forgetServer(session:LocalSession,capture?:Readonly<{isCurrent:()=>boolean;expectedRevision:number}>):Promise<boolean>{
+ async forgetServer(session:LocalSession,capture?:Readonly<{isCurrent:()=>boolean;expectedRevision:number}>,options?:Readonly<{removeDownloads?:boolean}>):Promise<boolean>{
   this.probe.cancel();const captured=await this.store.signOutServer(session.viewer.serverId,session.sessionFamilyId,capture?.isCurrent,capture?.expectedRevision);
-  for(const entry of captured)forgetTabServer(entry.connection.pin.serverId);
+  for(const entry of captured){
+   forgetTabServer(entry.connection.pin.serverId);
+   if(options?.removeDownloads!==false)await Promise.resolve(signOutDownloadsCleanup?.({serverId:entry.connection.pin.serverId,removeDownloads:true})).catch(()=>{});
+  }
   return captured.length>0;
  }
- async signOutServer(session:LocalSession){
+ async signOutServer(session:LocalSession,options?:Readonly<{removeDownloads?:boolean}>){
   this.probe.cancel();const captured=await this.store.signOutServer(session.viewer.serverId,session.sessionFamilyId);
   if(captured.length)appLog.clear();
-  for(const entry of captured)forgetTabServer(entry.connection.pin.serverId);
+  for(const entry of captured){
+   forgetTabServer(entry.connection.pin.serverId);
+   if(options?.removeDownloads)await Promise.resolve(signOutDownloadsCleanup?.({serverId:entry.connection.pin.serverId,profileId:session.viewer.profileId,removeDownloads:true})).catch(()=>{});
+  }
   return Promise.allSettled(captured.map(async entry=>this.revoke(entry)));
  }
- async signOutPorticoAccount(account:PorticoAccountScope,logout:()=>Promise<void>){
+ async signOutPorticoAccount(account:PorticoAccountScope,logout:()=>Promise<void>,options?:Readonly<{removeDownloads?:boolean}>){
   this.probe.cancel();const captured=await this.store.signOutPorticoAccount(account);
   appLog.clear();
-  for(const entry of captured)forgetTabServer(entry.connection.pin.serverId);
+  for(const entry of captured){
+   forgetTabServer(entry.connection.pin.serverId);
+   if(options?.removeDownloads)await Promise.resolve(signOutDownloadsCleanup?.({serverId:entry.connection.pin.serverId,removeDownloads:true})).catch(()=>{});
+  }
   return Promise.allSettled([Promise.resolve().then(logout),...captured.map(async entry=>this.revoke(entry))]);
  }
  /** The account's sign-in ended elsewhere (`portico-account-end.ts`): its servers are forgotten here
   * now, and signed out at each server in the background. */
- async endPorticoAccount(account:PorticoAccountScope){
+ async endPorticoAccount(account:PorticoAccountScope,options?:Readonly<{removeDownloads?:boolean}>){
   this.probe.cancel();const captured=await this.store.signOutPorticoAccount(account);
   if(captured.length)appLog.clear();
-  for(const entry of captured)forgetTabServer(entry.connection.pin.serverId);
+  for(const entry of captured){
+   forgetTabServer(entry.connection.pin.serverId);
+   if(options?.removeDownloads)await Promise.resolve(signOutDownloadsCleanup?.({serverId:entry.connection.pin.serverId,removeDownloads:true})).catch(()=>{});
+  }
   void Promise.allSettled(captured.map(async entry=>this.revoke(entry)));
   return captured;
  }
@@ -79,7 +99,7 @@ export function browserAppSessionActions(){return actions??=new BrowserAppSessio
  * own sign-in (`porticoAccountHolder`). */
 export async function signOutBrowserPorticoAccount(){
  const pageOrigin=typeof location!=='undefined'?location.origin:undefined;
- const servers=(await browserAppSessions().read()).servers;
+ const servers=(await readEntryAppSessions()).servers;
  const saved=(pageOrigin?servers.find(value=>value.signIn==='portico'&&value.connection.hosted?.origin===pageOrigin):undefined)?.connection.hosted
   ??servers.find(value=>value.signIn==='portico'&&value.connection.hosted)?.connection.hosted;
  const who=saved||!porticoAccountHolder.signedIn()?undefined:await porticoAccountHolder.who().catch(()=>undefined);

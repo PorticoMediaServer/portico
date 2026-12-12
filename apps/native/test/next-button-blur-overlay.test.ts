@@ -36,22 +36,35 @@ async function button(os: 'android' | 'ios', isTV: boolean, fontScale = 1) {
   }};
 }
 
-test('actual glass and icon Buttons remove only Android dependency tint and retain every drawn theme-alpha state', async () => {
+test('actual glass Buttons keep blur and frosted fills while icon Buttons are transparent at rest', async () => {
   for (const os of ['android', 'ios'] as const) for (const isTV of [false, true]) {
     const actual = await button(os, isTV);
-    for (const variant of ['glass', 'icon'] as const) for (const state of [{focused: false, hovered: false, pressed: false}, {focused: false, hovered: true, pressed: false}, {focused: true, hovered: false, pressed: false}]) {
-      const nodes = actual.render(variant, state), blur = nodes.filter(node => node.type === 'BlurView');
-      assert.equal(blur.length, glassRecipe(os, isTV).nativeBlur ? 1 : 0);
-      if (blur.length) {
-        assert.equal(blur[0]!.props.blurType, 'dark'); assert.equal(blur[0]!.props.blurAmount, buttonSpec.glass.blur);
-        assert.equal(blur[0]!.props.reducedTransparencyFallbackColor, actual.theme.colors.raisedHigh);
-        assert.equal(Object.hasOwn(blur[0]!.props, 'overlayColor'), os === 'android');
-        if (os === 'android') assert.equal(blur[0]!.props.overlayColor, 'transparent');
+    for (const iconOnly of [false, true]) {
+      for (const state of [{focused: false, hovered: false, pressed: false}, {focused: false, hovered: true, pressed: false}, {focused: true, hovered: false, pressed: false}]) {
+        const nodes = elements(actual.host('glass', {iconOnly, icon: 'i-dl'}).props.children(state)), blur = nodes.filter(node => node.type === 'BlurView');
+        assert.equal(blur.length, glassRecipe(os, isTV).nativeBlur ? 1 : 0);
+        if (blur.length) {
+          assert.equal(blur[0]!.props.blurType, 'dark'); assert.equal(blur[0]!.props.blurAmount, buttonSpec.glass.blur);
+          assert.equal(blur[0]!.props.reducedTransparencyFallbackColor, actual.theme.colors.raisedHigh);
+          assert.equal(Object.hasOwn(blur[0]!.props, 'overlayColor'), os === 'android');
+          if (os === 'android') assert.equal(blur[0]!.props.overlayColor, 'transparent');
+        }
+        // Default size='hero' uses quieter frosted glass alphas (0.10 rest / 0.16 hover / 0.24 TV focus).
+        const alpha = state.focused && isTV ? 0.24 : state.hovered ? 0.16 : 0.10;
+        const fills = nodes.filter(node => node.type === 'View').map(node => flatten(node.props.style).backgroundColor).filter(Boolean);
+        assert.deepEqual(fills, [controlModel.colorAlpha(actual.theme.colors.text, alpha)], `${os}/${isTV}/glass(iconOnly=${iconOnly}): retain sole drawn fill`);
       }
-      // Default size='hero' uses quieter frosted glass alphas (0.10 rest / 0.16 hover / 0.24 TV focus).
-      const alpha = state.focused && isTV ? 0.24 : state.hovered ? 0.16 : 0.10;
+    }
+    for (const state of [{focused: false, hovered: false, pressed: false}, {focused: false, hovered: true, pressed: false}, {focused: false, hovered: false, pressed: true}, {focused: true, hovered: false, pressed: false}]) {
+      const nodes = actual.render('icon', state);
+      assert.equal(nodes.filter(node => node.type === 'BlurView').length, 0, `${os}/${isTV}/icon: no BlurView`);
+      const expected = state.focused && isTV
+        ? controlModel.colorAlpha(actual.theme.colors.text, buttonSpec.glass.focusedTvAlpha)
+        : state.hovered || state.pressed
+          ? controlModel.colorAlpha(actual.theme.colors.text, 0.12)
+          : 'transparent';
       const fills = nodes.filter(node => node.type === 'View').map(node => flatten(node.props.style).backgroundColor).filter(Boolean);
-      assert.deepEqual(fills, [controlModel.colorAlpha(actual.theme.colors.text, alpha)], `${os}/${isTV}/${variant}: retain sole drawn fill`);
+      assert.deepEqual(fills, [expected], `${os}/${isTV}/icon: ${JSON.stringify(state)}`);
     }
   }
 });

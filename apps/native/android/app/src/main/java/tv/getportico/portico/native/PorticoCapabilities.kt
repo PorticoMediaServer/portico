@@ -317,7 +317,7 @@ class PorticoCapabilities(context: ReactApplicationContext) : PorticoEventModule
     private val AUDIO = mapOf(
         "audio/mp4a-latm" to "aac", "audio/mpeg" to "mp3", "audio/opus" to "opus", "audio/vorbis" to "vorbis",
         "audio/flac" to "flac", "audio/raw" to "pcm", "audio/ac3" to "ac3", "audio/eac3" to "eac3",
-        "audio/true-hd" to "truehd", "audio/vnd.dts" to "dts", "audio/vnd.dts.hd" to "dtshd")
+        "audio/true-hd" to "truehd", "audio/vnd.dts" to "dts", "audio/vnd.dts.hd" to "dts")
 
     /** `Display.HdrCapabilities` types. */
     private val HDR_TYPES = mapOf(1 to "dolby_vision", 2 to "hdr10", 3 to "hlg", 4 to "hdr10plus")

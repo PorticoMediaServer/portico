@@ -10,11 +10,14 @@ import (
 	"io"
 	"math"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"golang.org/x/text/encoding/charmap"
 )
 
 const maxBlock = 8 << 20
@@ -104,6 +107,14 @@ func Read(r io.ReaderAt, size int64) Tags {
 		if v[125] == 0 && v[126] > 0 && len(p.out.Values["track"]) == 0 {
 			p.add("track", strconv.Itoa(int(v[126])))
 		}
+		if int(v[127]) < len(id3Genres) && len(p.out.Values["genre"]) == 0 {
+			p.add("genre", id3Genres[v[127]])
+		}
+	}
+	if len(p.out.Chapters) > 1 {
+		sort.SliceStable(p.out.Chapters, func(i, j int) bool {
+			return p.out.Chapters[i].Start < p.out.Chapters[j].Start
+		})
 	}
 	return p.out
 }
@@ -139,8 +150,10 @@ func canonical(k string) string {
 		return "artist"
 	case "tracknumber", "track_number":
 		return "track"
-	case "discnumber", "disk", "disc_number":
+	case "discnumber", "disk", "disc_number", "partofset", "part_of_set":
 		return "disc"
+	case "itunescompilation":
+		return "compilation"
 	case "tracktotal", "totaltracks":
 		return "total_tracks"
 	case "disctotal", "totaldiscs":
@@ -199,6 +212,16 @@ func (p *reader) add(k, v string) {
 		}
 		return
 	}
+	if k == "genre" {
+		for _, g := range parseGenres(v) {
+			p.addValue(k, g, limit)
+		}
+		return
+	}
+	p.addValue(k, v, limit)
+}
+
+func (p *reader) addValue(k, v string, limit int) {
 	if len(p.out.Values) >= maxValues || len(p.out.Values[k]) >= 64 || len(v) == 0 || len(v) > limit || !utf8.ValidString(v) || strings.IndexFunc(v,
 		func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) >= 0 {
 		if len(v) > 0 {
@@ -239,6 +262,12 @@ func (p *reader) lyric(lang, text string) {
 func latin(b []byte) string {
 	var s strings.Builder
 	for _, v := range bytes.TrimRight(b, "\x00 ") {
+		if v >= 0x80 && v <= 0x9f {
+			if r := charmap.Windows1252.DecodeByte(v); r != utf8.RuneError {
+				s.WriteRune(r)
+			}
+			continue
+		}
 		s.WriteRune(rune(v))
 	}
 	return s.String()
@@ -526,7 +555,7 @@ func (p *reader) comments(b []byte) {
 		}
 		n := int(binary.LittleEndian.Uint32(b[pos:]))
 		pos += 4
-		if n > len(b)-pos {
+		if n < 0 || n > len(b)-pos {
 			return nil
 		}
 		v := b[pos : pos+n]
@@ -597,7 +626,7 @@ func (p *reader) flacPicture(b []byte) {
 		}
 		n := int(binary.BigEndian.Uint32(b))
 		b = b[4:]
-		if n > len(b) {
+		if n < 0 || n > len(b) {
 			return nil
 		}
 		v := b[:n]
@@ -696,7 +725,7 @@ func (p *reader) ape() {
 		}
 		k := string(b[:z])
 		b = b[z+1:]
-		if size > len(b) {
+		if size < 0 || size > len(b) {
 			return
 		}
 		v := b[:size]
@@ -747,7 +776,7 @@ func (p *reader) chunks(big bool) {
 			b = b[4:]
 			for len(b) >= 8 {
 				size := int(binary.LittleEndian.Uint32(b[4:]))
-				if size > len(b)-8 {
+				if size < 0 || size > len(b)-8 {
 					break
 				}
 				key := map[string]string{"INAM": "title", "IART": "artist", "IPRD": "album", "ICRD": "date", "IGNR": "genre", "ICMT": "description", "ITRK": "track", "IPUB": "publisher"}[string(b[:4])]

@@ -394,7 +394,7 @@ func (s *Server) queueEntries(r *http.Request, _ None) (QueueEntries, error) {
 		return out, err
 	}
 	out.Start = number("from", 0)
-	entries, _, err := s.db.QueueEntries(r.Context(), viewer, q.PublicID, out.Start, max(number("limit", 50), 1))
+	entries, _, err := s.db.QueueEntries(r.Context(), viewer, q.PublicID, out.Start, min(max(number("limit", 50), 1), 200))
 	out.Items = s.entriesOut(q, entries)
 	return out, err
 }

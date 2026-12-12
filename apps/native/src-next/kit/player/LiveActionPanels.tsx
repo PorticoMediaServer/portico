@@ -1,5 +1,5 @@
 import {serverNow} from '../../../../../packages/client-core/src/server-clock';
-import React, {useSyncExternalStore} from 'react';
+import React, {useCallback, useSyncExternalStore} from 'react';
 import {Text} from 'react-native';
 import {legacyChannel, legacyProgramme} from '../../../../../packages/client-core/src/guide/legacy-source';
 import {Dialog, Menu, type MenuEntry} from '../overlays';
@@ -11,13 +11,21 @@ import {ProgrammeDetails} from '../live/ProgrammeDetails';
 import {NativeSeriesRuleSheet} from '../live/SeriesRuleSheet';
 import type {NativeTVLiveActions} from '../../screens/watch/live-actions';
 
+const noPlaybackSubscribe = () => () => {};
+const notCurrentSheet = () => false;
+
 /** Composition over the existing More menu, programme details and DVR rule sheet.
  * Their services and every callback belong to the supplied original opening. */
 export function NativeLiveActionPanels({actions, context, runtime}: {actions: NativeTVLiveActions; context: NativeShellBootstrapContext; runtime: NativeShellRuntime}) {
   const state = useSyncExternalStore(actions.subscribe, actions.getSnapshot);
-  useSyncExternalStore(context.playback.subscribe, context.playback.getSnapshot);
-  const theme = useTheme(), t = runtime.text.t, sheet = state.sheet;
-  if (!sheet || !sheet.lifetime.isCurrent()) return null;
+  const sheet = state.sheet;
+  // Subscribe to playback only while a sheet is open and select only its boolean lifetime validity,
+  // avoiding 4x/sec whole-panel re-renders on every playback progress tick.
+  const subscribePlayback = useCallback((listener: () => void) => sheet ? context.playback.subscribe(listener) : noPlaybackSubscribe(), [context.playback, sheet]);
+  const getSheetCurrent = useCallback(() => !!sheet && sheet.lifetime.isCurrent(), [sheet]);
+  const sheetCurrent = useSyncExternalStore(sheet ? subscribePlayback : noPlaybackSubscribe, sheet ? getSheetCurrent : notCurrentSheet, notCurrentSheet);
+  const theme = useTheme(), t = runtime.text.t;
+  if (!sheet || !sheetCurrent) return null;
   const channel = legacyChannel(sheet.offer.channel), programme = legacyProgramme(sheet.offer.programme);
   if (!channel || !programme) return null;
   const close = () => {if (sheet.lifetime.isCurrent()) actions.close(sheet);};

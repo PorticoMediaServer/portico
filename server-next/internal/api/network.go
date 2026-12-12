@@ -258,6 +258,9 @@ func (s *Server) noteGateway(r *http.Request) {
 // fromHome reports whether a request came from home, and notes a trusted proxy that passed
 // on no visitor's address: its visitors all count as away, and only the owner can fix that.
 func (s *Server) fromHome(r *http.Request) bool {
+	if _, relayed := RelayInfoFromContext(r.Context()); relayed {
+		return false
+	}
 	networks := s.networks()
 	s.noteGateway(r)
 	if networks.ProxyGaveNoAddress(r) {

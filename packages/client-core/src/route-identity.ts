@@ -24,8 +24,8 @@ export type SignedRoutes = Readonly<{payload:string;signature:string}>;
 export type RouteKey = Readonly<{keyId:string;publicKey:string}>;
 /** A signed route (P2-67 Gate 2). Automatic `lan`/`public` routes are HTTPS IP names carrying their
  * literal `address` and effective `port`; `manual` routes are the owner's addresses as entered, and
- * `insecure` is exactly "this is plain HTTP". */
-export type RouteCandidate = Readonly<{baseUrl:string;class:'lan'|'public'|'manual';insecure:boolean;address?:string;port?:number;quality:'reachable'|'probe_required';generation:string}>;
+ * `insecure` is exactly "this is plain HTTP". Optional `kind: 'relay'` marks a Tier-4 relay route. */
+export type RouteCandidate = Readonly<{baseUrl:string;class:'lan'|'public'|'manual'|'relay';insecure:boolean;address?:string;port?:number;quality:'reachable'|'probe_required';generation:string;kind?:'relay';maxBitrateBps?:number}>;
 export const MAX_ROUTE_CANDIDATES=80;
 export type RouteDocument = Readonly<ServerPin & {kind:'portico.routes';version:'1';audience:string;name:string;policyRevision:number;claimGeneration:string;credentialGeneration:string;generation:string;candidates:readonly RouteCandidate[];issuedAt:string;expiresAt:string;algorithm:'Ed25519';keyId:string}>;
 export type VerifiedRoutes = Readonly<{envelope:SignedRoutes;document:RouteDocument}>;
@@ -105,16 +105,20 @@ export function privateRouteHost(host:string):boolean {
  const h=host.replace(/^\[|\]$/g,'').toLowerCase();if(h==='localhost'||h.endsWith('.local'))return true;
  const c=addressClass(h);return !!parseIP(h)&&(c==='lan'||c==='loopback');
 }
-const candidateKeys=['baseUrl','class','insecure','address','port','quality','generation'];
+const candidateKeys=['baseUrl','class','insecure','address','port','quality','generation','kind','maxBitrateBps'];
 const invalidCandidate=()=>new RouteError('invalid_routes','Invalid signed route candidate.');
 function routeCandidate(c:unknown,documentGeneration:string,suffixes:Set<string>):RouteCandidate {
- if(!object(c)||Object.keys(c).some(k=>!candidateKeys.includes(k))||!['lan','public','manual'].includes(String(c.class))||typeof c.insecure!=='boolean'||typeof c.baseUrl!=='string'||routeOrigin(c.baseUrl)!==c.baseUrl)throw invalidCandidate();
+ if(!object(c)||Object.keys(c).some(k=>!candidateKeys.includes(k))||!['lan','public','manual','relay'].includes(String(c.class))||typeof c.insecure!=='boolean'||typeof c.baseUrl!=='string'||routeOrigin(c.baseUrl)!==c.baseUrl)throw invalidCandidate();
  const quality=c.quality===undefined?'probe_required':c.quality,gen=c.generation===undefined?documentGeneration:c.generation;
  if(!['reachable','probe_required'].includes(String(quality))||!generation(gen)||BigInt(gen)>BigInt(documentGeneration))throw invalidCandidate();
+ if(c.kind!==undefined&&c.kind!=='relay')throw invalidCandidate();
+ if(c.maxBitrateBps!==undefined&&(typeof c.maxBitrateBps!=='number'||!Number.isFinite(c.maxBitrateBps)||c.maxBitrateBps<0))throw invalidCandidate();
  const url=new URL(c.baseUrl),insecure=url.protocol==='http:';
  if(c.insecure!==insecure||(insecure&&c.class!=='manual'))throw invalidCandidate();
- const cls=c.class as RouteCandidate['class'],base={baseUrl:c.baseUrl,class:cls,insecure,quality:quality as RouteCandidate['quality'],generation:gen};
- if(cls==='manual'){if(c.address!==undefined||c.port!==undefined)throw invalidCandidate();return Object.freeze(base);}
+ const cls=c.class as RouteCandidate['class'];
+ const relayMeta={...(c.kind==='relay'||cls==='relay'?{kind:'relay' as const}:{}),...(typeof c.maxBitrateBps==='number'?{maxBitrateBps:c.maxBitrateBps}:{})};
+ const base={baseUrl:c.baseUrl,class:cls,insecure,quality:quality as RouteCandidate['quality'],generation:gen,...relayMeta};
+ if(cls==='manual'||cls==='relay'){if(c.address!==undefined||c.port!==undefined)throw invalidCandidate();return Object.freeze(base);}
  // Automatic: the IP name must decode to exactly the signed literal, on the URL's own port.
  const name=parseDirectName(url.hostname),address=typeof c.address==='string'?parseIP(c.address):undefined,port=Number(url.port||443);
  if(!name||!address||!sameIP(name.address,address)||formatIP(address)!==c.address||c.port!==port)throw invalidCandidate();
@@ -171,11 +175,35 @@ export async function verifyRoutes(value:unknown,key:RouteKey,expected:{accountI
  if(new Set(candidates.map(c=>c.baseUrl)).size!==candidates.length)throw new RouteError('invalid_routes','Duplicate signed route candidates.');
  return Object.freeze({envelope:signed,document:Object.freeze({...v,...pin,candidates:Object.freeze(candidates)}) as RouteDocument});
 }
-/** The server's "Secure connections: Required" answer to plain HTTP (HTTP 426). */
+/** The server's "Secure connections: Required" answer to plain HTTP (HTTP 426, or legacy HTTP 403 with code). */
 export const SECURE_CONNECTION_REQUIRED='secure_connection_required';
+async function readErrorCode(response:Response,signal:AbortSignal):Promise<string|undefined> {
+ if(response.headers.get('Content-Type')?.split(';')[0]?.toLowerCase().trim()!=='application/json')return;
+ if(Number(response.headers.get('Content-Length')??0)>4096)return;
+ try{
+  let raw='';
+  if(!response.body?.getReader){raw=await response.text();if(signal.aborted||new TextEncoder().encode(raw).length>4096)return;}
+  else{
+   const reader=response.body.getReader(),chunks:Uint8Array[]=[];let total=0;
+   const abort=()=>{void reader.cancel().catch(()=>{});};signal.addEventListener('abort',abort,{once:true});
+   try{for(;;){if(signal.aborted)return;const next=await reader.read();if(next.done)break;total+=next.value.byteLength;if(total>4096)return;chunks.push(next.value);}const bytes=new Uint8Array(total);let n=0;for(const b of chunks){bytes.set(b,n);n+=b.length;}raw=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
+   finally{signal.removeEventListener('abort',abort);void reader.cancel().catch(()=>{});try{reader.releaseLock();}catch{}}
+  }
+  const parsed=JSON.parse(raw) as {code?:unknown;error?:{code?:unknown}}|null;
+  if(typeof parsed?.error?.code==='string')return parsed.error.code;
+  if(typeof parsed?.code==='string')return parsed.code;
+ }catch{/* Unreadable error body falls back to HTTP status classification. */}
+}
 /** Bounded JSON reader with neutral, non-sensitive diagnostics (also works with RN Response). */
 export async function routeJSON(response:Response,signal:AbortSignal,max=32768):Promise<unknown> {
- if(!response.ok){void response.body?.cancel().catch(()=>{});const e=new RouteError(response.status===401?'authentication_required':response.status===403?'access_denied':response.status===426?SECURE_CONNECTION_REQUIRED:response.status===429?'rate_limited':'route_unavailable',response.status===426?'This server requires a secure connection.':'The connection could not be verified.');throw e;}
+ if(!response.ok){
+  if(response.status===403&&await readErrorCode(response,signal)===SECURE_CONNECTION_REQUIRED){
+   throw new RouteError(SECURE_CONNECTION_REQUIRED,'This server requires a secure connection.');
+  }
+  void response.body?.cancel().catch(()=>{});
+  const e=new RouteError(response.status===401?'authentication_required':response.status===403?'access_denied':response.status===426?SECURE_CONNECTION_REQUIRED:response.status===429?'rate_limited':'route_unavailable',response.status===426?'This server requires a secure connection.':'The connection could not be verified.');
+  throw e;
+ }
  if(response.headers.get('Content-Type')?.split(';')[0].toLowerCase().trim()!=='application/json'||Number(response.headers.get('Content-Length')??0)>max)throw new RouteError('invalid_response','Invalid connection response.');
  // Native's bounded NSURLSession transport has already limited bytes. Fetch
  // streams are consumed incrementally so a hostile endpoint cannot allocate arbitrarily.

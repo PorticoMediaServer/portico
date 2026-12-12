@@ -31,6 +31,7 @@ fi
 mkdir -p "$TMPDIR"
 if [ "$(id -u)" = 0 ]; then
  chown "$uid:$gid" /config "$TMPDIR"
+ chmod 0700 /config "$TMPDIR"
  if awk '$5 == "/transcode" { found=1 } END { exit !found }' /proc/self/mountinfo; then chown "$uid:$gid" /transcode; fi
  # Preserve explicit Docker --group-add device groups while dropping group 0.
  groups="$gid"
@@ -45,5 +46,7 @@ if [ "$(id -u)" = 0 ]; then
   case ",$groups," in *",$group,"*) ;; *) [ "$group" = 0 ] || groups="$groups,$group";; esac
  done
  exec setpriv --reuid="$uid" --regid="$gid" --groups="$groups" "$@"
+elif [ "$(stat -c '%u' /config 2>/dev/null || echo '')" = "$(id -u)" ]; then
+ chmod 0700 /config "$TMPDIR" 2>/dev/null || true
 fi
 exec "$@"

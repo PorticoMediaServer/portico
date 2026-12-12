@@ -54,8 +54,11 @@ func readComic(a *archive) (*comic, error) {
 		var meta struct {
 			Manga string `xml:"Manga"`
 		}
-		if raw, err := a.read(info, 1<<20); err == nil && decode(raw, &meta) == nil && strings.EqualFold(meta.Manga, "YesAndRightToLeft") {
-			c.direction = "rtl"
+		if raw, err := a.read(info, 1<<20); err == nil && decode(raw, &meta) == nil {
+			manga := strings.TrimSpace(meta.Manga)
+			if strings.EqualFold(manga, "YesAndRightToLeft") || strings.EqualFold(manga, "Yes") {
+				c.direction = "rtl"
+			}
 		}
 	}
 	return c, nil
@@ -132,7 +135,7 @@ type budget struct {
 var pageMemory = &budget{freed: make(chan struct{})}
 
 func (b *budget) take(ctx context.Context, n int64) error {
-	if n > memoryLimit {
+	if n <= 0 || n > memoryLimit {
 		return errPageTooLarge
 	}
 	timer := time.NewTimer(busyWait)
@@ -169,17 +172,32 @@ func (b *budget) give(n int64) {
 // as it is. Whether the page fits in memory is decided from its header, before it is unpacked.
 // The memory the smaller copy holds stays counted until done is called, once it is sent.
 func smaller(ctx context.Context, open func() (io.ReadCloser, error), width int) (out []byte, contentType string, done func(), err error) {
+	if width <= 0 {
+		return nil, "", nil, nil
+	}
 	rc, err := open()
 	if err != nil {
 		return nil, "", nil, err
 	}
-	config, format, err := image.DecodeConfig(rc)
-	rc.Close()
+	defer rc.Close()
+	// Peek dimensions from the single open stream, buffering only the header bytes consumed
+	// by image.DecodeConfig so full decode reuses the same stream without reopening.
+	var header bytes.Buffer
+	config, format, err := image.DecodeConfig(io.TeeReader(rc, &header))
 	if err != nil || config.Width <= width || config.Width <= 0 || config.Height <= 0 {
 		return nil, "", nil, nil
 	}
-	height := max(1, config.Height*width/config.Width)
+	// Guard against int/int64 overflow on crafted image headers (e.g. huge PNG IHDR)
+	// before computing memory budget requirements.
+	const maxSourcePixels = memoryLimit / 12
+	if int64(config.Width) > maxSourcePixels/int64(config.Height) {
+		return nil, "", nil, errPageTooLarge
+	}
+	height := max(1, int(int64(config.Height)*int64(width)/int64(config.Width)))
 	source, target := int64(config.Width)*int64(config.Height), int64(width)*int64(height)
+	if target > (memoryLimit-12*source)/4 {
+		return nil, "", nil, errPageTooLarge
+	}
 	// The picture as decoded (up to 8 bytes a pixel, for a 16-bit PNG), the 4-byte copy shrink
 	// works from, and the smaller picture.
 	need := 12*source + 4*target
@@ -188,13 +206,16 @@ func smaller(ctx context.Context, open func() (io.ReadCloser, error), width int)
 	}
 	kept := int64(0)
 	defer func() { pageMemory.give(need - kept) }()
-	if rc, err = open(); err != nil {
-		return nil, "", nil, err
-	}
-	picture, _, err := image.Decode(rc)
-	rc.Close()
+	picture, _, err := image.Decode(io.MultiReader(&header, rc))
 	if err != nil {
 		return nil, "", nil, errPageDamaged
+	}
+	bounds := picture.Bounds()
+	if bounds.Dx() <= 0 || bounds.Dy() <= 0 {
+		return nil, "", nil, errPageDamaged
+	}
+	if int64(bounds.Dx()) > (memoryLimit/12)/int64(bounds.Dy()) {
+		return nil, "", nil, errPageTooLarge
 	}
 	small := shrink(picture, width)
 	picture = nil

@@ -90,7 +90,7 @@ function readDesktopSettings(storage?: StorageLike): StoredSettings {
     const values: Record<string, SettingsValue> = {};
     if (record.values && typeof record.values === 'object') {
       for (const [key, entry] of Object.entries(record.values as Record<string, unknown>)) {
-        if (key in DESKTOP_SETTINGS_DEFAULTS && typeof entry === typeof DESKTOP_SETTINGS_DEFAULTS[key]) {
+        if (Object.hasOwn(DESKTOP_SETTINGS_DEFAULTS, key) && typeof entry === typeof DESKTOP_SETTINGS_DEFAULTS[key]) {
           if (typeof entry === 'boolean' || typeof entry === 'string' || (typeof entry === 'number' && Number.isFinite(entry))) {
             values[key] = entry as SettingsValue;
           }
@@ -137,10 +137,12 @@ export function desktopSettingsPlatform(
       if (String(state.revision) !== expectedRevision) throw new DOMException('Device settings changed', 'AbortError');
       const values: Record<string, SettingsValue> = {...state.values};
       for (const [key, value] of Object.entries(patch)) {
-        if (!(key in DESKTOP_SETTINGS_DEFAULTS)) throw new DOMException('Unknown device setting', 'AbortError');
+        if (!Object.hasOwn(DESKTOP_SETTINGS_DEFAULTS, key)) throw new DOMException('Unknown device setting', 'AbortError');
         if (typeof value !== typeof DESKTOP_SETTINGS_DEFAULTS[key]) throw new DOMException('Invalid device setting', 'AbortError');
         if (typeof value === 'boolean' || typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))) {
           values[key] = value;
+        } else {
+          throw new DOMException('Invalid device setting', 'AbortError');
         }
       }
       state = {revision: state.revision + 1, values};

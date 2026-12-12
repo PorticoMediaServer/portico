@@ -4,14 +4,23 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 )
 
 type scoredItem struct {
 	id, score int64
+}
+
+func encodeScoredItems(items []scoredItem) string {
+	pairs := make([][2]int64, len(items))
+	for n, s := range items {
+		pairs[n] = [2]int64{s.id, s.score}
+	}
+	raw, _ := json.Marshal(pairs)
+	return string(raw)
 }
 
 // popularCrossLibrary resolves the seven-day shared popular ranking across all
@@ -44,9 +53,10 @@ func (d *DB) popularCrossLibrary(ctx context.Context, v Viewer, asOf int64) ([]s
   CROSS JOIN items leaf ON leaf.id=h.item_id
   CROSS JOIN items i ON i.id=%s
   JOIN libraries l ON l.id=i.library_id
-  WHERE h.played_at>=%d AND h.played_at<=%d AND %s AND %s AND %s
-  GROUP BY i.id`, title, asOf-(7*24*time.Hour).Milliseconds(), asOf, sharedPlay, acc.visible("leaf"), acc.visible("i")),
-		nil, func(r *row) []any { return []any{&r.id, &r.score, &r.available, &r.bestWidth, &r.libPos} })
+  WHERE h.played_at>=@since AND h.played_at<=@as_of AND %s AND %s AND %s
+  GROUP BY i.id`, title, sharedPlay, acc.visible("leaf"), acc.visible("i")),
+		[]any{sql.Named("since", asOf-(7*24*time.Hour).Milliseconds()), sql.Named("as_of", asOf)},
+		func(r *row) []any { return []any{&r.id, &r.score, &r.available, &r.bestWidth, &r.libPos} })
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
@@ -121,24 +131,22 @@ func (d *DB) popularCrossLibrary(ctx context.Context, v Viewer, asOf int64) ([]s
 func (q ItemQuery) popularSource(w *query, acc access) {
 	var source string
 	if q.homePopularDedup {
-		var vals strings.Builder
-		vals.WriteString(`(SELECT column1 AS item_id, column2 AS score FROM (VALUES `)
-		for n, s := range q.homePopularScored {
-			if n > 0 {
-				vals.WriteByte(',')
-			}
-			fmt.Fprintf(&vals, "(%d,%d)", s.id, s.score)
-		}
-		vals.WriteString(`)) popular`)
-		source = vals.String()
-	} else {
-		title := fmt.Sprintf(`CASE WHEN leaf.kind=%d THEN ifnull(leaf.root_id,leaf.id)
-  WHEN leaf.kind=%d THEN ifnull(leaf.parent_id,leaf.id) ELSE leaf.id END`, KindEpisode, KindTrack)
-		source = fmt.Sprintf(`(SELECT i.id AS item_id,count(*) AS score FROM play_history h
-  CROSS JOIN items leaf ON leaf.id=h.item_id CROSS JOIN items i ON i.id=%s
-  WHERE h.played_at>=%d AND h.played_at<=%d AND %s AND %s AND %s GROUP BY i.id) popular`,
-			title, q.homePopular-(7*24*time.Hour).Milliseconds(), q.homePopular, sharedPlay, acc.visible("leaf"), acc.visible("i"))
+		scoredArg := w.arg(encodeScoredItems(q.homePopularScored))
+		source = `(SELECT json_extract(p.value, '$[0]') AS item_id, json_extract(p.value, '$[1]') AS score FROM json_each(` + scoredArg + `) p) popular`
+		w.tagTotal, w.plainKinds, w.plainLibrary, w.whole = "", "", 0, false
+		w.scope = `SELECT json_extract(p.value, '$[0]') FROM json_each(` + scoredArg + `) p`
+		w.from = source + " CROSS JOIN items i ON i.id=popular.item_id"
+		w.countFrom = source + " CROSS JOIN items i ON i.id=popular.item_id"
+		return
 	}
+	title := fmt.Sprintf(`CASE WHEN leaf.kind=%d THEN ifnull(leaf.root_id,leaf.id)
+  WHEN leaf.kind=%d THEN ifnull(leaf.parent_id,leaf.id) ELSE leaf.id END`, KindEpisode, KindTrack)
+	sinceArg := w.arg(q.homePopular - (7 * 24 * time.Hour).Milliseconds())
+	asOfArg := w.arg(q.homePopular)
+	source = fmt.Sprintf(`(SELECT i.id AS item_id,count(*) AS score FROM play_history h
+  CROSS JOIN items leaf ON leaf.id=h.item_id CROSS JOIN items i ON i.id=%s
+  WHERE h.played_at>=%s AND h.played_at<=%s AND %s AND %s AND %s GROUP BY i.id) popular`,
+		title, sinceArg, asOfArg, sharedPlay, acc.visible("leaf"), acc.visible("i"))
 	// Whole-library/tag shortcuts cannot count a ranked subset.
 	w.tagTotal, w.plainKinds, w.plainLibrary, w.whole = "", "", 0, false
 	w.scope = "SELECT item_id FROM " + source

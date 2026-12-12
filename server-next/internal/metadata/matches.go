@@ -16,8 +16,11 @@ var ErrUnknownRef = errors.New("not an id or address this library's provider can
 var ErrWrongKind = errors.New("that address is of another kind of title")
 
 var (
-	imdbID   = regexp.MustCompile(`^tt[0-9]{5,10}$`)
-	numberID = regexp.MustCompile(`^[0-9]{1,12}$`)
+	imdbID     = regexp.MustCompile(`^tt[0-9]{5,10}$`)
+	numberID   = regexp.MustCompile(`^[0-9]{1,12}$`)
+	olWorkID   = regexp.MustCompile(`^OL[0-9]{1,12}W$`)
+	asinID     = regexp.MustCompile(`^[A-Z0-9]{10}$`)
+	comicID    = regexp.MustCompile(`^(?:4000|4050)-[0-9]{1,12}$`)
 	// The pages people copy addresses from, with the provider, the kind and the id they hold.
 	pages = []struct {
 		re       *regexp.Regexp
@@ -29,7 +32,9 @@ var (
 		{regexp.MustCompile(`^(?:www\.)?thetvdb\.com/(series|movies)/([a-z0-9]+(?:-[a-z0-9]+)*)(?:/|[?#]|$)`), "tvdb",
 			map[string]string{"series": "show", "movies": "movie"}},
 		{regexp.MustCompile(`^(?:www\.)?thetvdb\.com/[^?]*\?(?:[^#]*&)?id=([0-9]+)(?:&|$)`), "tvdb", nil},
-		{regexp.MustCompile(`^(?:www\.)?anilist\.co/anime/([0-9]+)`), "anilist", nil},
+		{regexp.MustCompile(`^(?:www\.)?anilist\.co/(anime|manga)/([0-9]+)`), "anilist", nil},
+		{regexp.MustCompile(`(?i)^(?:www\.)?openlibrary\.org/works/(OL[0-9]+W)`), "openlibrary", nil},
+		{regexp.MustCompile(`^(?:www\.)?comicvine\.gamespot\.com/[^/]+/((?:4000|4050)-[0-9]+)`), "comicvine", nil},
 	}
 )
 
@@ -45,11 +50,34 @@ func ParseRef(text, ownProvider string) (Ref, error) {
 	if numberID.MatchString(text) {
 		return Ref{Provider: ownProvider, ID: text}, nil
 	}
+	if olWorkID.MatchString(text) {
+		return Ref{Provider: "openlibrary", ID: text}, nil
+	}
+	if comicID.MatchString(text) {
+		return Ref{Provider: "comicvine", ID: text}, nil
+	}
+	if ownProvider == "audnexus" && asinID.MatchString(strings.ToUpper(text)) {
+		return Ref{Provider: "audnexus", ID: strings.ToUpper(text)}, nil
+	}
 	for _, sep := range []string{"-", ":", "="} {
-		if provider, id, ok := strings.Cut(strings.ToLower(text), sep); ok && numberID.MatchString(id) {
+		if provider, id, ok := strings.Cut(strings.ToLower(text), sep); ok {
 			switch provider {
-			case "tmdb", "tvdb", "anilist":
-				return Ref{Provider: provider, ID: id}, nil
+			case "tmdb", "tvdb", "anilist", "hardcover":
+				if numberID.MatchString(id) {
+					return Ref{Provider: provider, ID: id}, nil
+				}
+			case "comicvine":
+				if numberID.MatchString(id) || comicID.MatchString(id) {
+					return Ref{Provider: provider, ID: id}, nil
+				}
+			case "openlibrary":
+				if up := strings.ToUpper(id); olWorkID.MatchString(up) {
+					return Ref{Provider: provider, ID: up}, nil
+				}
+			case "asin", "audnexus":
+				if up := strings.ToUpper(id); asinID.MatchString(up) {
+					return Ref{Provider: provider, ID: up}, nil
+				}
 			}
 		}
 	}
@@ -64,8 +92,14 @@ func ParseRef(text, ownProvider string) (Ref, error) {
 			case m == nil:
 			case p.kinds != nil:
 				return Ref{Provider: p.provider, Kind: p.kinds[m[1]], ID: m[2]}, nil
+			case len(m) > 2:
+				return Ref{Provider: p.provider, ID: m[2]}, nil
 			default:
-				return Ref{Provider: p.provider, ID: m[1]}, nil
+				id := m[1]
+				if p.provider == "openlibrary" {
+					id = strings.ToUpper(id)
+				}
+				return Ref{Provider: p.provider, ID: id}, nil
 			}
 		}
 	}
@@ -125,7 +159,7 @@ func (s *Service) Matches(ctx context.Context, itemID, query string, year int, r
 func candidate(r Record) Candidate {
 	c := Candidate{Ref: r.Ref, Title: r.Title, OriginalTitle: r.OriginalTitle, Year: r.Year, Overview: r.Overview, Exact: true}
 	for _, picture := range r.Pictures {
-		if picture.Role == "poster" {
+		if picture.Role == "poster" || picture.Role == "cover" {
 			c.PosterURL = picture.URL
 			break
 		}

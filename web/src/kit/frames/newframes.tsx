@@ -1,7 +1,7 @@
 import {useEffect, useState, type ReactNode} from 'react';
 import {LibraryHeader} from '../browse';
 import {Button} from '../controls';
-import {BottomSheet} from '../overlays';
+import {BottomSheet, useRetained} from '../overlays';
 import {usePhone} from '../overlays/shared';
 import {PushedNavBar} from '../shell';
 import {PageStateFrame, type FrameBack, type PageStateProps} from './frames';
@@ -55,8 +55,9 @@ export type SplitFrameProps = Readonly<{children: ReactNode; pane?: FramePane}>;
  * a bottom sheet over the page. */
 export function SplitFrame({children, pane}: SplitFrameProps) {
   const phone = usePhone();
-  if (phone) return <>{children}{pane && <BottomSheet open onOpenChange={open => {if (!open) pane.close.onPress();}} title={<PaneHead pane={pane} sheet/>} accessibilityLabel={pane.title}
-    showCloseButton={false} footer={pane.footer}><div className={styles.paneBody}>{pane.children}</div></BottomSheet>}</>;
+  const shownPane = useRetained(pane);
+  if (phone) return <>{children}{shownPane && <BottomSheet open={!!pane} onOpenChange={open => {if (!open) shownPane.close.onPress();}} title={<PaneHead pane={shownPane} sheet/>} accessibilityLabel={shownPane.title}
+    showCloseButton={false} footer={shownPane.footer}><div className={styles.paneBody}>{shownPane.children}</div></BottomSheet>}</>;
   return <div className={styles.split} data-pane={pane ? true : undefined}>
     <div className={styles.splitPage}>{children}</div>
     {pane && <aside className={styles.pane} aria-label={pane.title}>

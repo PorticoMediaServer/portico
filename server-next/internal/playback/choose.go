@@ -9,6 +9,8 @@ import (
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 	"github.com/PorticoMediaServer/portico/server-next/internal/preferences"
+	"github.com/PorticoMediaServer/portico/server-next/internal/streaming"
+	"github.com/PorticoMediaServer/portico/server-next/internal/subtitles"
 )
 
 // The settings that decide what a start plays, as the settings list (package preferences)
@@ -24,6 +26,65 @@ var (
 	rewindSetting      = "audiobooks.resumeRewindMs"
 	videoRewindSetting = "playback.resumeRewindMs"
 )
+
+// prefReader adapts the profile preference map for streaming's preference helpers.
+type prefReader map[string]string
+
+func (p prefReader) Bool(key string) bool   { v, _ := setting(p, key).(bool); return v }
+func (p prefReader) Int(key string) int     { v, _ := setting(p, key).(int64); return int(v) }
+func (p prefReader) Text(key string) string { v, _ := setting(p, key).(string); return v }
+func (p prefReader) List(key string) []string {
+	v, _ := setting(p, key).([]string)
+	return v
+}
+
+// autoSubtitleTrack selects a subtitle track from version according to the
+// viewer's subtitle preferences and the audio track playing beside it.
+func autoSubtitleTrack(version db.PlaybackVersion, prefs map[string]string, appLanguage, audioTrackID string) string {
+	var candidates []subtitles.AutoCandidate
+	for _, t := range version.Tracks {
+		if t.Kind != db.StreamSubtitle {
+			continue
+		}
+		candidates = append(candidates, subtitles.AutoCandidate{
+			ID:              TrackID(t),
+			Language:        t.Language,
+			Title:           t.Title,
+			HearingImpaired: t.HearingImpaired,
+			Forced:          t.Forced,
+			Default:         t.Default,
+		})
+	}
+	if len(candidates) == 0 {
+		return ""
+	}
+	audioLang := ""
+	if audioTrackID != "" {
+		if t, ok := findTrack(version, db.StreamAudio, audioTrackID); ok {
+			audioLang = t.Language
+		}
+	}
+	if audioLang == "" {
+		// Fall back to the version's default (or first) audio track when the
+		// planner did not report an audio track id.
+		for _, t := range version.Tracks {
+			if t.Kind != db.StreamAudio {
+				continue
+			}
+			if audioLang == "" || t.Default {
+				audioLang = t.Language
+				if t.Default {
+					break
+				}
+			}
+		}
+	}
+	choice := streaming.AutomaticSubtitles(prefReader(prefs), audioLang, appLanguage)
+	if chosen := subtitles.ChooseAutomatic(choice, candidates); chosen != nil {
+		return chosen.ID
+	}
+	return ""
+}
 
 // setting is a saved setting, or the settings list's default for it.
 func setting(prefs map[string]string, key string) any {
@@ -181,6 +242,9 @@ type Caller struct {
 	// Language is the language the app is shown in, as the request named it, or "". It is
 	// what "the app's language" means in the viewer's preferred audio and subtitle languages.
 	Language string
+	// RelayMaxKbps, when above 0, caps effective remote bitrate inside a blind-TLS relay's
+	// bandwidth ceiling (leaving headroom for audio and container/HLS overhead).
+	RelayMaxKbps int
 }
 
 // network decides which kind of connection a request is on. The server tells home from away;
@@ -363,7 +427,7 @@ func (s *Service) resolve(ctx context.Context, c Caller, device db.SessionDevice
 		return out, err
 	}
 	out.item, out.device, out.network, out.prefs = item, device, network(ask.Network, c.AtHome), prefs
-	roomKbps, limited, upload := s.room(item.Kind, out.network, self, device.ID, admitting)
+	roomKbps, limited, upload := s.room(item.Kind, out.network, self, device.ID, admitting, c.RelayMaxKbps)
 
 	type attempt struct {
 		version db.PlaybackVersion
@@ -378,7 +442,7 @@ func (s *Service) resolve(ctx context.Context, c Caller, device db.SessionDevice
 		held bool
 	}
 	plan := func(version db.PlaybackVersion) attempt {
-		a := attempt{version: version, menu: s.planner.Qualities(version, item.Kind, out.network)}
+		a := attempt{version: version, menu: s.Engine().Qualities(version, item.Kind, out.network)}
 		if current != nil {
 			// A session keeps its choices; a track the new version does not have is left open.
 			a.choice = *current
@@ -441,11 +505,27 @@ func (s *Service) resolve(ctx context.Context, c Caller, device db.SessionDevice
 			return a
 		}
 		a.choice.Quality = ceiling(a.choice.Quality, ask.MaxKbps)
+		if c.RelayMaxKbps > 0 && !audioKind(item.Kind) {
+			if m := measure(version, item.Kind, a.menu, a.choice.Quality); m == 0 || m > c.RelayMaxKbps {
+				a.choice.Quality = ceiling(a.choice.Quality, c.RelayMaxKbps)
+			}
+		}
 		request := PlanRequest{PrepareAudio: ask.prepareAudio, Item: item, Version: version, Capabilities: capabilities,
 			Choice: a.choice, Network: out.network,
 			Failures: failures, Preferences: prefs}
 		request.AppLanguage = c.Language
-		a.plan, a.err = s.planner.Plan(request)
+		a.plan, a.err = s.Engine().Plan(request)
+		if a.err == nil && current == nil && ask.Subtitle == nil && a.choice.SubtitleTrackID == "" && !a.choice.SubtitlesOff {
+			audioID := a.choice.AudioTrackID
+			if audioID == "" {
+				audioID = a.plan.AudioTrackID
+			}
+			if subID := autoSubtitleTrack(version, prefs, c.Language, audioID); subID != "" {
+				a.choice.SubtitleTrackID = subID
+				request.Choice.SubtitleTrackID = subID
+				a.plan, a.err = s.Engine().Plan(request)
+			}
+		}
 		if out.network != NetworkLocal {
 			if a.awayKbps = measure(version, item.Kind, a.menu, a.choice.Quality); a.awayKbps == 0 {
 				a.awayKbps = a.plan.BitrateKbps
@@ -455,10 +535,12 @@ func (s *Service) resolve(ctx context.Context, c Caller, device db.SessionDevice
 			// Was the request's track a pick, or just what the server would have played anyway?
 			request.Choice = remembered
 			request.Choice.Quality = a.choice.Quality
-			if auto, err := s.planner.Plan(request); err == nil {
+			if auto, err := s.Engine().Plan(request); err == nil {
 				a.autoAudio = auto.AudioTrackID
 				if auto.Subtitle != nil {
 					a.autoSubtitle = auto.Subtitle.TrackID
+				} else if remembered.SubtitleTrackID == "" && !remembered.SubtitlesOff {
+					a.autoSubtitle = autoSubtitleTrack(version, prefs, c.Language, auto.AudioTrackID)
 				}
 			}
 		}
@@ -542,7 +624,7 @@ func (s *Service) remember(ctx context.Context, v db.Viewer, r resolved, audio, 
 		subtitlePick = &pick
 	}
 	if err := s.db.RememberTracks(ctx, v, r.item.ID, audioPick, subtitlePick, s.now()); err != nil {
-		s.log.Error("remembering a track choice failed", "error", err)
+		s.logger().Error("remembering a track choice failed", "error", err)
 	}
 }
 
@@ -561,9 +643,12 @@ type Options struct {
 
 // Options previews a start: nothing is created.
 func (s *Service) Options(ctx context.Context, c Caller, itemID string, ask Ask) (Options, error) {
-	device, err := s.db.SessionDevice(ctx, c.SignInID)
-	if err != nil {
-		return Options{}, err
+	var device db.SessionDevice
+	if c.SignInID != 0 {
+		var err error
+		if device, err = s.db.SessionDevice(ctx, c.SignInID); err != nil {
+			return Options{}, err
+		}
 	}
 	r, err := s.resolve(ctx, c, device, itemID, ask, nil, "", true)
 	if err != nil {

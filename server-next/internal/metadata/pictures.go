@@ -35,7 +35,8 @@ var pictureRoles = map[string]db.ImageRole{"poster": db.ImagePoster, "backdrop":
 // answers directly. Cover Art Archive's cover address sends the download on to the Internet
 // Archive's numbered download hosts.
 var pictureRedirects = map[string][]string{
-	"coverartarchive.org": {"archive.org", "*.archive.org"},
+	"coverartarchive.org":    {"archive.org", "*.archive.org"},
+	"covers.openlibrary.org": {"archive.org", "*.archive.org", "covers.openlibrary.org"},
 }
 
 // redirectsOverHTTP and redirectsToPrivate let a test's stand-in, on a plain address on this
@@ -83,9 +84,10 @@ func thisMachine(host string) bool {
 	return host == "localhost" || ip != nil && ip.IsLoopback()
 }
 
-// pictureTransport connects to a host a redirect may lead to only at an address it has just
-// checked is on the Internet, so a name that answered a public address when the redirect was
-// checked cannot answer a local one when the connection is made.
+// pictureTransport connects only to addresses verified to be on the public Internet right
+// before dialing, preventing DNS rebinding or SSRF on both initial picture hosts and
+// redirects. In tests, local stand-ins on loopback are allowed unless testing redirect
+// target enforcement.
 func pictureTransport() *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	var dialer net.Dialer
@@ -94,31 +96,38 @@ func pictureTransport() *http.Transport {
 		if testing.Testing() && (err != nil || !thisMachine(host)) {
 			return nil, fmt.Errorf("%s: %w", address, errLiveCallInTest)
 		}
-		if err != nil || redirectsToPrivate || !redirectTarget(strings.ToLower(host)) {
-			return dialer.DialContext(ctx, network, address)
-		}
-		addresses, err := net.DefaultResolver.LookupIPAddr(ctx, host)
 		if err != nil {
 			return nil, err
 		}
-		for _, a := range addresses {
-			if !fetch.PublicAddress(a.IP) {
-				return nil, fmt.Errorf("the picture's address redirected to %s, which is not on the Internet", host)
-			}
+		if testing.Testing() && (redirectsToPrivate || (thisMachine(host) && !redirectTarget(strings.ToLower(host)))) {
+			return dialer.DialContext(ctx, network, address)
 		}
-		for _, a := range addresses {
-			conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(a.IP.String(), port))
-			if dialErr == nil {
-				return conn, nil
-			}
-			err = dialErr
-		}
-		if err == nil {
-			err = fmt.Errorf("%s has no address", host)
-		}
-		return nil, err
+		return dialPublic(ctx, &dialer, network, host, port, net.DefaultResolver.LookupIPAddr)
 	}
 	return t
+}
+
+func dialPublic(ctx context.Context, dialer *net.Dialer, network, host, port string, lookup func(context.Context, string) ([]net.IPAddr, error)) (net.Conn, error) {
+	addresses, err := lookup(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range addresses {
+		if !fetch.PublicAddress(a.IP) {
+			return nil, fmt.Errorf("the picture's address resolved to %s, which is not on the Internet", host)
+		}
+	}
+	for _, a := range addresses {
+		conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(a.IP.String(), port))
+		if dialErr == nil {
+			return conn, nil
+		}
+		err = dialErr
+	}
+	if err == nil {
+		err = fmt.Errorf("%s has no address", host)
+	}
+	return nil, err
 }
 
 // redirectTarget reports whether host is one a provider's redirect may lead to.
@@ -189,17 +198,24 @@ var ErrPictureHostDown = errors.New("the provider's picture server did not answe
 // has it, or what it serves is too large or not a picture. Anything else may work next time.
 var errPictureGone = errors.New("no picture at this address")
 
+const pictureConcurrency = 4
+
 // FetchPictures is the picture pass for a library: it fetches the provider's pictures that
-// lookups and refreshes recorded, keeps each in the picture store in its two sizes and shows it, one at a
-// time and at Background priority, so it never holds up a lookup or a person. It does at most
-// limit and says how many it stored. An address that gives no picture is dropped; one that
-// cannot be had now is passed over and tried at the next pass. A picture host in trouble (no
-// answer, a 5xx, a 429) for downAfter pictures in a row ends the pass with ErrPictureHostDown,
-// as the lookup's rule for a provider that is down: the rest stay recorded for the next pass,
-// which every lookup and refresh run starts.
+// lookups and refreshes recorded, keeps each in the picture store in its two sizes, and
+// commits them in batches at Background priority. Downloads run with bounded concurrency
+// capped by remaining outage allowance (downAfter - inARow), so an outage stops at exactly
+// downAfter failures in a row while healthy passes download and resize in parallel and commit
+// each page in a single transaction.
 func (s *Service) FetchPictures(ctx context.Context, libraryID int64, limit int) (int, error) {
 	if s.Pictures == nil {
 		return 0, nil
+	}
+	type result struct {
+		id     int64
+		hash   string
+		gone   bool
+		outage error
+		fatal  error
 	}
 	stored, after, inARow := 0, int64(0), 0
 	for stored < limit {
@@ -207,46 +223,91 @@ func (s *Service) FetchPictures(ctx context.Context, libraryID int64, limit int)
 		if err != nil || len(page) == 0 {
 			return stored, err
 		}
-		for _, p := range page {
-			after = p.ID
-			data, err := fetchPicture(ctx, p.SourceURL)
-			if ctx.Err() != nil {
-				return stored, ctx.Err()
+		var batchFetched []db.FetchedPicture
+		var batchGone []int64
+		flush := func() error {
+			if len(batchFetched) == 0 && len(batchGone) == 0 {
+				return nil
 			}
-			if errors.Is(err, errPictureGone) {
-				if err := s.DB.PictureGone(ctx, p.ID); err != nil {
-					return stored, err
+			err := s.DB.PicturesFetched(ctx, batchFetched, batchGone)
+			if err == nil {
+				stored += len(batchFetched)
+			}
+			batchFetched, batchGone = batchFetched[:0], batchGone[:0]
+			return err
+		}
+		for idx := 0; idx < len(page) && stored+len(batchFetched) < limit; {
+			remaining := limit - (stored + len(batchFetched))
+			wave := min(pictureConcurrency, downAfter-inARow, len(page)-idx, remaining)
+			if wave < 1 {
+				wave = 1
+			}
+			chunk := page[idx : idx+wave]
+			idx += wave
+			after = chunk[len(chunk)-1].ID
+			results := make([]result, len(chunk))
+			var wg sync.WaitGroup
+			for i, p := range chunk {
+				wg.Add(1)
+				go func(i int, p db.PictureToFetch) {
+					defer wg.Done()
+					data, err := fetchPicture(ctx, p.SourceURL)
+					if ctx.Err() != nil {
+						results[i] = result{id: p.ID, fatal: ctx.Err()}
+						return
+					}
+					if errors.Is(err, errPictureGone) {
+						results[i] = result{id: p.ID, gone: true}
+						return
+					}
+					if err != nil {
+						if providerOutage(err) {
+							results[i] = result{id: p.ID, outage: err}
+						}
+						return
+					}
+					hash, err := s.Pictures.Hash(data)
+					if err != nil {
+						results[i] = result{id: p.ID, fatal: err}
+						return
+					}
+					if err := s.Pictures.Put(hash, data); errors.Is(err, artwork.ErrNotAPicture) {
+						results[i] = result{id: p.ID, gone: true}
+						return
+					} else if err != nil {
+						results[i] = result{id: p.ID, fatal: err}
+						return
+					}
+					results[i] = result{id: p.ID, hash: hash}
+				}(i, p)
+			}
+			wg.Wait()
+			for _, res := range results {
+				if res.fatal != nil {
+					_ = flush()
+					return stored, res.fatal
 				}
-				continue
-			}
-			if err != nil && providerOutage(err) {
-				if inARow++; inARow >= downAfter {
-					return stored, fmt.Errorf("%w: %w", ErrPictureHostDown, err)
+				if res.gone {
+					batchGone = append(batchGone, res.id)
+					continue
 				}
-				continue
-			}
-			inARow = 0
-			if err != nil {
-				continue // refused now: the next pass asks again
-			}
-			hash, err := s.Pictures.Hash(data)
-			if err != nil {
-				return stored, err
-			}
-			if err := s.Pictures.Put(hash, data); errors.Is(err, artwork.ErrNotAPicture) {
-				if err := s.DB.PictureGone(ctx, p.ID); err != nil {
-					return stored, err
+				if res.outage != nil {
+					if inARow++; inARow >= downAfter {
+						if err := flush(); err != nil {
+							return stored, err
+						}
+						return stored, fmt.Errorf("%w: %w", ErrPictureHostDown, res.outage)
+					}
+					continue
 				}
-				continue
-			} else if err != nil {
-				return stored, err
+				inARow = 0
+				if res.hash != "" {
+					batchFetched = append(batchFetched, db.FetchedPicture{ID: res.id, Hash: res.hash})
+				}
 			}
-			if err := s.DB.PictureFetched(ctx, p.ID, hash); err != nil {
-				return stored, err
-			}
-			if stored++; stored >= limit {
-				return stored, nil
-			}
+		}
+		if err := flush(); err != nil {
+			return stored, err
 		}
 	}
 	return stored, nil

@@ -31,10 +31,14 @@ test('mpv opens what the platform player refuses, draws every subtitle kind and 
   assert.equal(e.toneMapsHdr, true);
   assert.equal(e.embeddedAudioSwitching, true);
   assert.deepEqual([...e.audioPassthrough], [], 'nothing is passed through as a bitstream');
-  for (const name of ['dts', 'truehd', 'flac', 'eac3', 'opus']) assert.ok(e.audio.some(a => a.codec === name), name);
-  assert.equal(e.audio.find(a => a.codec === 'truehd')!.maxChannels, 8);
-  assert.ok(e.audio.every(a => !a.objectAudio), 'object audio plays as its channel bed, so none is claimed');
-  assert.deepEqual(codec(e, 'hevc')!.dolbyVisionProfiles, [5, 7, 8]);
+  for (const name of ['ac3', 'aac', 'flac', 'alac', 'opus', 'vorbis', 'mp3', 'pcm']) assert.ok(e.audio.some(a => a.codec === name), name);
+  for (const name of ['eac3', 'truehd', 'mlp', 'dts']) {
+    assert.ok(!e.audio.some(a => a.codec === name), `${name} must not be advertised for software decode`);
+    assert.ok(!direct.audio!.includes(name), `${name} must not be in direct transport audio without passthrough`);
+  }
+  assert.ok(e.audio.every(a => !a.objectAudio), 'object audio is never claimed for software decode');
+  assert.equal(codec(e, 'hevc')!.dolbyVisionProfiles, undefined, 'libdovi is excluded so mpv does not claim Dolby Vision');
+  assert.ok(!codec(e, 'hevc')!.dynamicRanges!.includes('dolby_vision'));
   assert.ok(codec(e, 'hevc')!.dynamicRanges!.includes('hdr10plus'));
   assert.equal(codec(e, 'mpeg2video')!.interlaced, true);
   assert.ok(e.video.every(v => direct.video!.includes(v.codec)));
@@ -94,7 +98,7 @@ test('the capability document carries one profile per engine, the setting, the s
   assert.equal(d.engines.native.name, 'avplayer');
   assert.equal(d.engines.mpv?.name, 'mpv');
   assert.deepEqual([...d.engines.native.subtitleRendering!], ['text']);
-  assert.equal(d.engines.native.embeddedAudioSwitching, false);
+  assert.equal(d.engines.native.embeddedAudioSwitching, true);
   assert.equal(d.engines.native.toneMapsHdr, true, 'AVPlayer with hardware HEVC tone-maps for a standard-range screen');
   assert.deepEqual(d.engines.native.video!.find(v => v.codec === 'hevc')!.codecTags, ['hvc1', 'dvh1']);
   assert.ok(!d.engines.native.transports!.find(t => t.transport === 'direct')!.containers!.includes('mkv'));

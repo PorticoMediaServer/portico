@@ -62,6 +62,9 @@ func (s *Service) ServeMedia(w http.ResponseWriter, r *http.Request, token, file
 	// An address lives for hours. An account held to the home network, or to viewing hours,
 	// reads nothing outside them with an address it was given inside them.
 	switch err := s.db.AccountOpen(ctx, g.reader.Viewer.UserID, s.FromHome == nil || s.FromHome(r), s.now()); {
+	case errors.Is(err, db.ErrAccountUnavailable):
+		writeError(w, http.StatusForbidden, "account_unavailable", "This account is turned off.")
+		return
 	case errors.Is(err, db.ErrAwayFromHome):
 		writeError(w, http.StatusForbidden, "away_from_home", "This account can only be used on the home network.")
 		return
@@ -122,14 +125,17 @@ func (s *Service) ServeMedia(w http.ResponseWriter, r *http.Request, token, file
 			return
 		}
 		defer whole.Close()
-		http.ServeContent(w, r, "", f.modified, whole)
-	case strings.HasPrefix(file, "parts/") && (format == FormatEPUB || mobiFormat(format)):
+		needSave := save || format != FormatPDF
+		guarded := s.guardSource(ctx, r, token, g, needSave, whole)
+		http.ServeContent(w, r, "", f.modified, guarded)
+	case strings.HasPrefix(file, "parts/") && (format == FormatEPUB || mobiFormat(format) || fb2Format(format)):
 		deadline(w)
 		a, err := s.bookArchive(ctx, version, f, format)
 		if err != nil {
 			damaged(w, f, "book_damaged", err.Error())
 			return
 		}
+		defer a.close()
 		book, err := s.epub(version, a)
 		if err != nil {
 			damaged(w, f, "book_damaged", err.Error())
@@ -148,13 +154,13 @@ func (s *Service) ServeMedia(w http.ResponseWriter, r *http.Request, token, file
 		if r.URL.Query().Get("w") == "" {
 			width, werr = 0, nil
 		}
-		a, aerr := openBookArchive(ctx, f, format)
+		a, aerr := s.bookArchive(ctx, version, f, format)
 		if aerr != nil {
 			damaged(w, f, "book_damaged", aerr.Error())
 			return
 		}
 		defer a.close()
-		c, cerr := readComic(a)
+		c, cerr := s.comic(version, a)
 		if err != nil || cerr != nil || n < 0 || n >= len(c.pages) || werr != nil || width < 0 {
 			writeError(w, http.StatusNotFound, "not_found", "This is not available.")
 			return
@@ -270,6 +276,10 @@ func (s *Service) serveImagePage(w http.ResponseWriter, r *http.Request, g grant
 // early instead of sending more.
 func sendEntry(w http.ResponseWriter, f *bookFile, a *archive, name, contentType string) {
 	entry := a.entries[name]
+	if entry == nil || entry.UncompressedSize64 > maxPartSize {
+		damaged(w, f, "book_damaged", errDamaged.Error())
+		return
+	}
 	rc, err := entry.Open()
 	if err != nil {
 		damaged(w, f, "book_damaged", errDamaged.Error())
@@ -280,6 +290,88 @@ func sendEntry(w http.ResponseWriter, f *bookFile, a *archive, name, contentType
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Length", strconv.FormatUint(entry.UncompressedSize64, 10))
 	io.Copy(w, rc)
+}
+
+// errGrantRevoked stops an in-flight /source transfer once the reader's sign-in, API key or
+// account access is revoked.
+var errGrantRevoked = errors.New("book grant revoked")
+
+// sourceGuardBytes and sourceGuardInterval bound how much of a /source download can be read
+// between live database re-checks (variables so tests can trigger revocation on small files).
+var (
+	sourceGuardBytes    int64 = 256 << 10
+	sourceGuardInterval       = time.Second
+)
+
+// guardedReader stops handing out bytes from /source once the grant expires or its session,
+// API key or account access is revoked.
+type guardedReader struct {
+	io.ReadSeeker
+	now        func() time.Time
+	fastCheck  func() error
+	fullCheck  func() error
+	lastCheck  time.Time
+	sinceCheck int64
+}
+
+func (g *guardedReader) Read(p []byte) (int, error) {
+	if err := g.fastCheck(); err != nil {
+		return 0, err
+	}
+	now := g.now()
+	if g.sinceCheck >= sourceGuardBytes || now.Sub(g.lastCheck) >= sourceGuardInterval {
+		if err := g.fullCheck(); err != nil {
+			return 0, err
+		}
+		g.lastCheck = now
+		g.sinceCheck = 0
+	}
+	n, err := g.ReadSeeker.Read(p)
+	g.sinceCheck += int64(n)
+	return n, err
+}
+
+func (s *Service) guardSource(ctx context.Context, r *http.Request, token string, g grant, needSave bool, rs io.ReadSeeker) *guardedReader {
+	now := s.now
+	return &guardedReader{
+		ReadSeeker: rs,
+		now:        now,
+		lastCheck:  now(),
+		fastCheck: func() error {
+			if now().Unix() >= g.expires || g.reader.SessionID == 0 {
+				return errGrantRevoked
+			}
+			if g.reader.SessionID > 0 && s.db.TokenRefused(g.reader.SessionID, g.reader.Stamp) {
+				return errGrantRevoked
+			}
+			return nil
+		},
+		fullCheck: func() error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			visible, maySave, err := s.db.BookAccess(ctx, g.reader.Viewer, g.reader.SessionID, g.itemID, g.fileID, now())
+			if err != nil || !visible || (needSave && !maySave) {
+				s.mu.Lock()
+				delete(s.checked, token)
+				s.mu.Unlock()
+				if err != nil {
+					return err
+				}
+				return errGrantRevoked
+			}
+			if s.OwnerOnlyAway != nil && s.OwnerOnlyAway(r) {
+				account, err := s.db.Account(ctx, g.reader.Viewer.UserID)
+				if err != nil || account.Role != "owner" {
+					return errGrantRevoked
+				}
+			}
+			if err := s.db.AccountOpen(ctx, g.reader.Viewer.UserID, s.FromHome == nil || s.FromHome(r), now()); err != nil {
+				return errGrantRevoked
+			}
+			return nil
+		},
+	}
 }
 
 // sendWithin is the longest one part or page may take to send. A reader that stops reading is
@@ -310,10 +402,14 @@ func fileType(format string) string {
 		return "application/pdf"
 	case FormatEPUB:
 		return "application/epub+zip"
+	case FormatFB2:
+		return "application/x-fictionbook+xml"
 	case FormatCBR:
 		return "application/vnd.comicbook-rar"
 	case FormatCB7:
 		return "application/x-7z-compressed"
+	case FormatCBT:
+		return "application/vnd.comicbook+tar"
 	case FormatCBZ:
 		return "application/vnd.comicbook+zip"
 	}

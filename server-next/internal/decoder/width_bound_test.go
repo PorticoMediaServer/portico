@@ -46,13 +46,17 @@ func TestConversionFitsBothClientBoundsWithRealFFmpeg(t *testing.T) {
 }
 
 func TestEveryScaleRoundsInsideBothBounds(t *testing.T) {
-	for _, backend := range []HardwareBackend{BackendSoftware, BackendNVENC, BackendVAAPI, BackendQSV} {
-		got := boundedScaleFilter(backend, 1920, 1080)
+	for _, backend := range []HardwareBackend{BackendSoftware, BackendNVENC, BackendVAAPI, BackendQSV, BackendVideoToolbox, BackendAMF} {
+		got := boundedScaleFilter(backend, 1920, 1080, "")
 		if !strings.Contains(got, "1920/") || !strings.Contains(got, "1080/ih") || !strings.Contains(got, "/2)*2") {
 			t.Fatal(backend, got)
 		}
 		if backend == BackendSoftware && !strings.HasSuffix(got, "setsar=1") {
 			t.Fatal(got)
+		}
+		anamorphic := boundedScaleFilter(backend, 1920, 1080, "4:3")
+		if !strings.HasSuffix(anamorphic, "setsar=1") {
+			t.Fatalf("%s anamorphic scale missing setsar=1: %s", backend, anamorphic)
 		}
 	}
 }

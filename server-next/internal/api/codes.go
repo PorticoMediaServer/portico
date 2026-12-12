@@ -3,6 +3,9 @@ package api
 import (
 	"errors"
 	"net/http"
+	"net/url"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/auth"
@@ -16,7 +19,51 @@ import (
 const (
 	tvCodeLife     = 10 * time.Minute
 	tvPollInterval = 5 * time.Second
+	// Per-IP per-minute token-bucket limits for public TV sign-in endpoints.
+	tvCodeStartRate   = 20
+	tvCodeCollectRate = 120
 )
+
+type codeRateBuckets struct {
+	mu      sync.Mutex
+	buckets map[string]*bucket
+}
+
+var tvCodeRates codeRateBuckets
+
+func (r *codeRateBuckets) take(key string, rate float64, now time.Time) time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.buckets == nil {
+		r.buckets = map[string]*bucket{}
+	}
+	b := r.buckets[key]
+	if b == nil {
+		if len(r.buckets) > 10_000 {
+			clear(r.buckets)
+		}
+		b = &bucket{left: rate, at: now}
+		r.buckets[key] = b
+	}
+	perSecond := rate / 60
+	if dt := now.Sub(b.at).Seconds(); dt > 0 {
+		b.left = min(rate, b.left+dt*perSecond)
+		b.at = now
+	}
+	if b.left < 1 {
+		return time.Duration((1 - b.left) / perSecond * float64(time.Second))
+	}
+	b.left--
+	return 0
+}
+
+func (s *Server) codeRateKey(r *http.Request, action string) string {
+	source := "unknown"
+	if addr, ok := s.networks().Client(r); ok {
+		source = auth.SourceKey(addr)
+	}
+	return s.id + "|" + action + "|" + source
+}
 
 // CodeStart is a TV asking for a code to show.
 type CodeStart struct {
@@ -32,6 +79,10 @@ type CodeStarted struct {
 	ExpiresAt    time.Time `json:"expiresAt"`
 	// IntervalMs is how long to wait between asks.
 	IntervalMs int64 `json:"intervalMs"`
+	// VerificationURL is the web page where a signed-in person enters Code to approve this device.
+	VerificationURL string `json:"verificationUrl,omitempty"`
+	// VerificationURLComplete is VerificationURL with Code pre-filled as a fragment hint (suitable for a QR code).
+	VerificationURLComplete string `json:"verificationUrlComplete,omitempty"`
 }
 
 // CodeReview is the device waiting behind a code, shown to the person before they approve it.
@@ -72,15 +123,56 @@ func (s *Server) codeRoutes() {
 
 func tvCodeHash(typed string) string { return auth.Hash("tv|" + auth.CodeKey(typed)) }
 
+// requestOrigin returns this server's scheme and host as reached by r, or its published
+// Portico HTTPS origin when r has no valid host.
+func (s *Server) requestOrigin(r *http.Request) string {
+	host := strings.TrimSpace(r.Host)
+	if forwarded := r.Header.Get("X-Forwarded-Host"); forwarded != "" && s.fromTrustedProxy(r) {
+		host, _, _ = strings.Cut(forwarded, ",")
+		host = strings.TrimSpace(host)
+	}
+	if host != "" {
+		scheme := "http"
+		if s.secure(r) {
+			scheme = "https"
+		}
+		if u, err := url.Parse(scheme + "://" + host); err == nil && u.Host != "" && u.User == nil && u.Path == "" && u.RawQuery == "" && u.Fragment == "" {
+			return scheme + "://" + u.Host
+		}
+	}
+	return s.publicPorticoOrigin()
+}
+
 func (s *Server) startCode(r *http.Request, req CodeStart) (CodeStarted, error) {
+	ctx, now := r.Context(), s.now()
+	limits := s.sourceLimit(r)
+	if wait, err := s.db.LimitWait(ctx, now, limits...); err != nil {
+		return CodeStarted{}, err
+	} else if wait > 0 {
+		return CodeStarted{}, errTooManyAttempts(wait)
+	}
+	if wait := tvCodeRates.take(s.codeRateKey(r, "start"), tvCodeStartRate, now); wait > 0 {
+		return CodeStarted{}, errTooManyAttempts(wait)
+	}
 	device, err := checkDevice(req.Device)
 	if err != nil {
 		return CodeStarted{}, err
 	}
-	now := s.now()
-	out := CodeStarted{Code: auth.NewCode(2), DeviceSecret: auth.NewSecret(), ExpiresAt: now.Add(tvCodeLife).UTC(), IntervalMs: tvPollInterval.Milliseconds()}
-	err = s.db.StartTVSignIn(r.Context(), db.TVRequest{CodeHash: tvCodeHash(out.Code), PollHash: auth.Hash(out.DeviceSecret),
+	code := auth.NewCode(2)
+	verificationURL := s.requestOrigin(r) + "/device"
+	out := CodeStarted{
+		Code:                    code,
+		DeviceSecret:            auth.NewSecret(),
+		ExpiresAt:               now.Add(tvCodeLife).UTC(),
+		IntervalMs:              tvPollInterval.Milliseconds(),
+		VerificationURL:         verificationURL,
+		VerificationURLComplete: verificationURL + "#code=" + code,
+	}
+	err = s.db.StartTVSignIn(ctx, db.TVRequest{CodeHash: tvCodeHash(out.Code), PollHash: auth.Hash(out.DeviceSecret),
 		Device: device, ExpiresAt: out.ExpiresAt}, now)
+	if errors.Is(err, db.ErrTVCodeLimit) {
+		return CodeStarted{}, errTooManyAttempts(tvPollInterval)
+	}
 	return out, err
 }
 
@@ -132,6 +224,22 @@ func (s *Server) decideCode(r *http.Request, req CodeDecision) (None, error) {
 
 func (s *Server) collectCode(r *http.Request, req CodeCollect) (CodeResult, error) {
 	ctx, now := r.Context(), s.now()
+	limits := s.sourceLimit(r)
+	if wait, err := s.db.LimitWait(ctx, now, limits...); err != nil {
+		return CodeResult{}, err
+	} else if wait > 0 {
+		return CodeResult{}, errTooManyAttempts(wait)
+	}
+	if wait := tvCodeRates.take(s.codeRateKey(r, "collect"), tvCodeCollectRate, now); wait > 0 {
+		return CodeResult{}, errTooManyAttempts(wait)
+	}
+	if s.ownerOnlyAway(r) {
+		if code, err := s.db.PeekCode(ctx, "tv_poll", auth.Hash(req.DeviceSecret), now); err == nil && code.UserID != 0 {
+			if err := s.refuseNonOwnerAway(r, code.UserID); err != nil {
+				return CodeResult{}, err
+			}
+		}
+	}
 	session, refresh := s.mintSession(r, now)
 	st, err := s.db.CollectTVSignIn(ctx, auth.Hash(req.DeviceSecret), session, now)
 	switch {

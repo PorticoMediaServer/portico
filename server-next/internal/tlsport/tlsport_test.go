@@ -1,6 +1,7 @@
 package tlsport
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -238,5 +239,105 @@ func TestSniffBoundsConcurrentSlowConnections(t *testing.T) {
 	resp.Body.Close()
 	if string(body) != "ok" {
 		t.Fatalf("body = %q, want ok", body)
+	}
+}
+
+type stubRelayConn struct {
+	net.Conn
+	bps     int64
+	streams int
+}
+
+func (c *stubRelayConn) RelayContext() (int64, int, bool) { return c.bps, c.streams, true }
+
+type stubRelayListener struct {
+	net.Listener
+	bps     int64
+	streams int
+}
+
+func (l *stubRelayListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return &stubRelayConn{Conn: c, bps: l.bps, streams: l.streams}, nil
+}
+
+func TestListenMultiPreservesRelayContext(t *testing.T) {
+	dir := t.TempDir()
+	leaf := writeCert(t, dir, "relay.example.test", time.Now().Add(time.Hour))
+	store := NewStore(dir, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Now)
+	store.Use(Source{Domain: "relay.example.test", CertificateFile: "certificate.pem", KeyFile: "certificate.key"})
+	pool := x509.NewCertPool()
+	pool.AddCert(leaf)
+
+	primaryLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	auxRaw, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	auxLn := &stubRelayListener{Listener: auxRaw, bps: 5_000_000, streams: 3}
+
+	ln := ListenMulti(primaryLn, &tls.Config{GetCertificate: store.GetCertificate, MinVersion: tls.VersionTLS12}, auxLn)
+	defer ln.Close()
+
+	type key struct{}
+	srv := &http.Server{
+		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
+			for depth := 0; c != nil && depth < 8; depth++ {
+				if rc, ok := c.(interface{ RelayContext() (int64, int, bool) }); ok {
+					if bps, st, present := rc.RelayContext(); present {
+						return context.WithValue(ctx, key{}, [2]int64{bps, int64(st)})
+					}
+				}
+				if nc, ok := c.(interface{ NetConn() net.Conn }); ok {
+					c = nc.NetConn()
+					continue
+				}
+				break
+			}
+			return ctx
+		},
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if v, ok := r.Context().Value(key{}).([2]int64); ok && v[0] == 5_000_000 && v[1] == 3 {
+				_, _ = w.Write([]byte("relayed"))
+				return
+			}
+			_, _ = w.Write([]byte("direct"))
+		}),
+	}
+	go srv.Serve(ln)
+	defer srv.Close()
+
+	client := &http.Client{
+		Transport: &http.Transport{
+			DisableKeepAlives: true,
+			TLSClientConfig:   &tls.Config{ServerName: "relay.example.test", RootCAs: pool},
+		},
+	}
+	// Primary listener serves direct TLS without relay context.
+	resp, err := client.Get("https://" + primaryLn.Addr().String() + "/")
+	if err != nil {
+		t.Fatalf("primary GET: %v", err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(b) != "direct" {
+		t.Fatalf("primary body = %q, want direct", string(b))
+	}
+
+	// Auxiliary listener serves TLS with RelayContext preserved through tls.Server + peeked.
+	resp, err = client.Get("https://" + auxRaw.Addr().String() + "/")
+	if err != nil {
+		t.Fatalf("aux GET: %v", err)
+	}
+	b, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(b) != "relayed" {
+		t.Fatalf("aux body = %q, want relayed", string(b))
 	}
 }

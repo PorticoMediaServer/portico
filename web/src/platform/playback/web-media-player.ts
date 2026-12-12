@@ -140,7 +140,9 @@ export type WebMediaPlayerOptions = Readonly<{
 }>;
 
 const REFUSED = [401, 403, 404, 410];
-const LANDING_SECONDS = 0.5;
+const DIRECT_LANDING_SECONDS = 2.5;
+const STREAM_LANDING_SECONDS = 4.0;
+const SEEK_COALESCE_MS = 50;
 /** What a browser lets one source buffer hold is on the order of 150 MB; small devices far less. */
 const BUFFER_BUDGET_BYTES = 120 * 1024 * 1024, SMALL_BUFFER_BUDGET_BYTES = 40 * 1024 * 1024;
 
@@ -188,6 +190,7 @@ export class WebMediaPlayer implements MediaPlayer {
   private wantPlaying = false;
   private settledMs = 0;
   private target?: Target;
+  private seekCoalesceTimer?: unknown;
   private started = false;
   private rate = 1;
   private mediaRecoveries = 0;
@@ -271,7 +274,18 @@ export class WebMediaPlayer implements MediaPlayer {
 
   seek(positionMs: number): void {
     if (!this.active()) return;
-    this.target = {ms: Math.max(0, positionMs), assigned: false, start: false};
+    const clamped = Math.max(0, positionMs);
+    const inFlight = !!this.target?.assigned && this.video.seeking;
+    this.target = {ms: clamped, assigned: false, start: false};
+    if (inFlight) {
+      if (this.seekCoalesceTimer !== undefined) this.clearTimer(this.seekCoalesceTimer);
+      this.seekCoalesceTimer = this.setTimer(() => {
+        this.seekCoalesceTimer = undefined;
+        this.attempt();
+      }, SEEK_COALESCE_MS);
+      return;
+    }
+    if (this.seekCoalesceTimer !== undefined) { this.clearTimer(this.seekCoalesceTimer); this.seekCoalesceTimer = undefined; }
     this.attempt();
   }
 
@@ -356,6 +370,11 @@ export class WebMediaPlayer implements MediaPlayer {
     if (wirelessPlayback(this.video)) {if (this.receiver && !this.receiverPlaying) this.openReceiver();}
     else if (this.receiverPlaying || this.awaitingReceiver) {this.receiverPlaying = false;this.awaitingReceiver = false;this.reopen();}
     this.emit({type: 'state', observation: this.observe()});
+  }
+
+  /** True when the active player has healthy buffered media that can ride out a transient route blip. */
+  hasBufferedMedia(): boolean {
+    return this.active() && !this.suspended && this.state !== 'error' && this.state !== 'idle' && !this.starved && (this.bufferedAhead() > 0.5 || this.started);
   }
 
   /** Whether a start or a seek is still on its way to its position. */
@@ -577,12 +596,16 @@ export class WebMediaPlayer implements MediaPlayer {
     try { v.currentTime = media; } catch { this.seekFailed(t); }
   }
 
+  private landingToleranceSeconds(): number {
+    return this.source?.mode === 'direct' && this.live() === undefined ? DIRECT_LANDING_SECONDS : STREAM_LANDING_SECONDS;
+  }
+
   private finish() {
     const t = this.target, v = this.video;
     if (!t || !t.assigned || !this.active() || v.seeking || v.readyState < 2) return;
     const observed = this.observed();
     if (observed === null) return;
-    if (Math.abs(observed - t.ms / 1000) > LANDING_SECONDS) {
+    if (Math.abs(observed - t.ms / 1000) > this.landingToleranceSeconds()) {
       // hls.js put a start somewhere else (the stream begins later, a keyframe snapped it): the
       // element is asked itself once the position is in reach.
       if (t.start && !this.video.seeking) { t.assigned = false; t.start = false; this.attempt(); }
@@ -599,7 +622,7 @@ export class WebMediaPlayer implements MediaPlayer {
     const t = this.target;
     if (!t || !t.assigned || !this.active() || this.video.seeking) return;
     const observed = this.observed();
-    if (observed !== null && Math.abs(observed - t.ms / 1000) > LANDING_SECONDS && !t.start) { this.seekFailed(t); return; }
+    if (observed !== null && Math.abs(observed - t.ms / 1000) > this.landingToleranceSeconds() && !t.start) { this.seekFailed(t); return; }
     this.finish();
   }
 
@@ -925,6 +948,7 @@ export class WebMediaPlayer implements MediaPlayer {
     this.airPlay?.dispose();
     this.loading = undefined;
     this.target = undefined;
+    if (this.seekCoalesceTimer !== undefined) { this.clearTimer(this.seekCoalesceTimer); this.seekCoalesceTimer = undefined; }
     if (this.recovery?.timer !== undefined) this.clearTimer(this.recovery.timer);
     this.recovery = undefined;
     this.starve(false);

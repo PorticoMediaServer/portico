@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cancel, submit} from '../src/bridge/transport.ts';
+import {cancel, submit, utf8Length} from '../src/bridge/transport.ts';
 import {onCredentialExposure, rememberCredentials, requestCredentials, verifiedCredentialOrigin} from '../src/bridge/credential-boundary.ts';
 import {revokeExposedSessions} from '../src/bridge/exposure-revocation.ts';
 
@@ -239,4 +239,28 @@ test('the real crypto bridge admits an alternate origin only after a valid nonce
       assert.equal(requestCredentials(origin + '/v1/me', {Authorization: 'Bearer signed-route-token'}, null), true);
     }
   }
+});
+
+test('local server sign-out (DELETE /v1/auth/session) retires tokens and frees session slots', async () => {
+  const origin = 'http://local-signout.test:32500';
+  for (let i = 0; i < 10; i++) {
+    const access = `local-access-${i}`, refresh = `local-refresh-${i}`;
+    rememberCredentials(origin, {accessToken: access, refreshToken: refresh, sessionFamilyId: `family-${i}`});
+    const out = send(origin + '/v1/auth/session', 'DELETE', {Authorization: `Bearer ${access}`});
+    last().respond(204, '');
+    assert.equal((await out).status, 204);
+    await assert.rejects(send(origin + '/v1/me', 'GET', {Authorization: `Bearer ${access}`}), e => code(e) === 'credential_origin');
+    await assert.rejects(send(origin + '/v1/auth/refresh', 'POST', {}, JSON.stringify({refreshToken: refresh})), e => code(e) === 'credential_origin');
+  }
+});
+
+test('empty secret query params and blank bearer headers stay sensitive without poisoning other origins', () => {
+  assert.equal(requestCredentials('https://empty-a.test/v1/items?key=&token=', {Authorization: 'Bearer   '}, null), true);
+  assert.equal(requestCredentials('https://empty-b.test/v1/items?key=&token=', {Authorization: 'Bearer '}, null), true);
+});
+
+test('utf8Length counts lone high surrogates as 3 bytes without skipping the following character', () => {
+  assert.equal(utf8Length('\ud800a'), 4);
+  assert.equal(utf8Length('🎬'), 4);
+  assert.equal(utf8Length('\ud800'), 3);
 });

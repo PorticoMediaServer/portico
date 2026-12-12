@@ -27,7 +27,7 @@ func TestIPv6ManualOpeningPublishesItsListenerAndStableName(t *testing.T) {
 	s.access.set(v, true)
 	find := func() *PublishedAddress {
 		for _, a := range s.PublishedAddresses() {
-			if ip, _ := netip.ParseAddr(a.Address); ip.Is6() {
+			if ip, _ := netip.ParseAddr(a.Address); !a.Home && ip.Is6() {
 				return &a
 			}
 		}

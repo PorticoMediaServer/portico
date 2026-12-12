@@ -55,6 +55,8 @@ type Item struct {
 	// Chapter is, for an audiobook in Continue your books, the chapter the viewer's place is in.
 	Chapter *Chapter
 	Summary string // an episode's, on a list of its season's or show's children (episode_summaries.go)
+	// ExternalIDs is populated on list reads when ItemQuery.WithExternalIDs is set.
+	ExternalIDs []ExternalID
 
 	sortTitle string
 	// imageParentID is a track's album only when this viewer may see that album.
@@ -127,6 +129,7 @@ type ItemQuery struct {
 	At                int
 	Limit             int
 	WithTotal         bool
+	WithExternalIDs   bool
 	HomeAt            time.Time // server clock for an initial Home activity window
 	HomeFirst         bool      // Home's own first page of a row: a Continue source is read only as far as the page
 	homePopular       int64     // end of the seven-day ranking window, kept in its cursor
@@ -138,7 +141,7 @@ type ItemQuery struct {
 	trendingIDs              []int64 // with homeTrending: the trending titles, in TMDB's order
 	homeIDs                  []int64 // a Continue row, in its own order; nil for other lists
 	homeBecause              int64
-	homeBecauseIDs           []int64
+	homeBecauseScored        []scoredItem
 	homeRecent, homeReleased bool
 	homeUnplayed             bool
 	homeDedup                bool // cross-library Home row: deduplicate canonical copies across libraries
@@ -155,9 +158,13 @@ type ItemPage struct {
 	Total      int
 }
 
+// MaxAtOffset bounds ItemQuery.At so large SQLite OFFSET scans cannot tie up a reader.
+const MaxAtOffset = 50_000
+
 const (
 	defaultPageSize = 50
-	maxPageSize     = 200
+	MaxPageSize     = 200
+	maxPageSize     = MaxPageSize
 )
 
 // The four sorts a library tab opens in have an index each (library, kind, column, id), so a
@@ -352,6 +359,9 @@ func (d *DB) Items(ctx context.Context, v Viewer, q ItemQuery) (ItemPage, error)
 		q.Limit = defaultPageSize
 	}
 	q.Limit = min(q.Limit, maxPageSize)
+	if q.At > MaxAtOffset {
+		return page, invalid("Use a position at or below 50,000, or page with cursor.")
+	}
 	tx, err := d.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return page, err
@@ -370,6 +380,7 @@ func (d *DB) Items(ctx context.Context, v Viewer, q ItemQuery) (ItemPage, error)
 		return page, invalid("This list cannot be sorted that way.")
 	}
 	where := newQuery(v)
+	where.withSeed(q.Sort, seed)
 	// On a recent date page, check holders as the ordered index reaches them.
 	if q.homeRecent && !q.WithTotal && q.At == 0 && q.Series == "" && (q.Sort == SortAdded || q.homeReleased && q.Sort == SortRelease) {
 		where.holders = acc.filled("i")
@@ -452,6 +463,11 @@ func (d *DB) Items(ctx context.Context, v Viewer, q ItemQuery) (ItemPage, error)
 	}
 	if err := loadListExtras(ctx, tx, where.person, q.Parent != "", page.Items); err != nil {
 		return page, err
+	}
+	if q.WithExternalIDs {
+		if err := loadExternalIDs(ctx, tx, page.Items); err != nil {
+			return page, err
+		}
 	}
 	return page, loadLeafCounts(ctx, tx, v, acc, page.Items)
 }
@@ -578,8 +594,8 @@ func listRun(ctx context.Context, tx *sql.Tx, acc access, where *query, spec sor
 		names = append(names, run.arg(after.ID))
 		run.add(` AND (`, strings.Join(columns, ", "), `) `, compare, ` (`, strings.Join(names, ", "), `)`)
 	}
-	run.add(` ORDER BY `, strings.Join(columns, direction+", "), direction, ` LIMIT `, fmt.Sprint(q.Limit+1-len(page.Items)))
-	positions, err := tx.QueryContext(ctx, run.sql.String(), run.args...)
+	run.add(` ORDER BY `, strings.Join(columns, direction+", "), direction, ` LIMIT @page_limit`)
+	positions, err := tx.QueryContext(ctx, run.sql.String(), append(run.args, sql.Named("page_limit", q.Limit+1-len(page.Items)))...)
 	if err != nil {
 		return err
 	}
@@ -610,7 +626,8 @@ func listRun(ctx context.Context, tx *sql.Tx, acc access, where *query, spec sor
 		return err
 	}
 	// Then those rows in full, with the viewer's state.
-	rows, err := tx.QueryContext(ctx, `SELECT `+itemColumns(acc)+", "+uniqueListOccurrence+itemFrom+`i.id IN `+intList(found), where.args[0], sql.Named("entry_list", q.List))
+	rows, err := tx.QueryContext(ctx, `SELECT `+itemColumns(acc)+", "+uniqueListOccurrence+` FROM json_each(@ids) j CROSS JOIN items i ON i.id = j.value`+stateJoin+`1`,
+		where.args[0], sql.Named("entry_list", q.List), sql.Named("ids", encodeInt64s(found)))
 	if err != nil {
 		return err
 	}
@@ -953,7 +970,7 @@ func (q ItemQuery) filters(ctx context.Context, tx *sql.Tx, w *query, acc access
 		scoped = true
 	}
 	if q.homeBecause != 0 {
-		if len(q.homeBecauseIDs) == 0 {
+		if len(q.homeBecauseScored) == 0 {
 			return false, nil
 		}
 		q.becauseSource(w, acc)

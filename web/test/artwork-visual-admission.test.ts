@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createPaintAdmission} from '../src/kit/artwork/visual-admission.ts';
+import {ADMISSION_HOLD_MS, createPaintAdmission} from '../src/kit/artwork/visual-admission.ts';
 
 // Source vectors UNRUN. The 40ms rule is a ceiling, never a minimum wait.
 const scopeA = {}, scopeB = {};
@@ -105,4 +105,26 @@ test('dispose during paint invalidates queued and independent callbacks synchron
   const independent = paint.mount({}); next.ready(() => seen.push('next'));
   first.ready(() => {seen.push('first'); paint.dispose();}); independent.ready(() => seen.push('late'));
   assert.deepEqual(seen, ['first']); assert.equal(paint.size(), 0);
+});
+
+test('a stalled head-of-line entry releases already-decoded successors after the hold cap without dropping the slow head', t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const paint = createPaintAdmission(), seen: string[] = [];
+  try {
+    const slow = paint.mount({scope: scopeA, group: 'row', order: 0});
+    const b = paint.mount({scope: scopeA, group: 'row', order: 1});
+    const c = paint.mount({scope: scopeA, group: 'row', order: 2});
+    b.ready(() => seen.push('b'));
+    c.ready(() => seen.push('c'));
+    assert.deepEqual(seen, []);
+    t.mock.timers.tick(ADMISSION_HOLD_MS);
+    assert.deepEqual(seen, ['b', 'c'], 'ready successors admit once the short hold cap elapses');
+    assert.equal(paint.size(), 1, 'still-pending head remains tracked');
+    slow.ready(() => seen.push('slow'));
+    assert.deepEqual(seen, ['b', 'c', 'slow'], 'late head still paints cleanly once decoded');
+    assert.equal(paint.size(), 0);
+  } finally {
+    paint.dispose();
+    t.mock.timers.reset();
+  }
 });

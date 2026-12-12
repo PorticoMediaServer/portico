@@ -91,7 +91,7 @@ func (p *reader) item(kind string, b []byte) {
 	for i, v := range payloads {
 		switch kind {
 		case "trkn", "disk":
-			if len(v) >= 6 {
+			if len(v) >= 4 {
 				k := "track"
 				total := "total_tracks"
 				if kind == "disk" {
@@ -99,7 +99,9 @@ func (p *reader) item(kind string, b []byte) {
 					total = "total_discs"
 				}
 				p.add(k, strconv.Itoa(int(binary.BigEndian.Uint16(v[2:]))))
-				p.add(total, strconv.Itoa(int(binary.BigEndian.Uint16(v[4:]))))
+				if len(v) >= 6 {
+					p.add(total, strconv.Itoa(int(binary.BigEndian.Uint16(v[4:]))))
+				}
 			}
 		case "cpil":
 			if len(v) > 0 {
@@ -107,7 +109,9 @@ func (p *reader) item(kind string, b []byte) {
 			}
 		case "gnre":
 			if len(v) >= 2 {
-				p.add("genre", strconv.Itoa(int(binary.BigEndian.Uint16(v))-1))
+				if idx := int(binary.BigEndian.Uint16(v)) - 1; idx >= 0 {
+					p.add("genre", strconv.Itoa(idx))
+				}
 			}
 		case "covr":
 			mime := "image/jpeg"
@@ -135,11 +139,31 @@ func (p *reader) item(kind string, b []byte) {
 	}
 }
 func (p *reader) chpl(b []byte) {
-	if len(b) < 9 {
+	if len(b) < 5 {
 		return
 	}
-	count := int(b[8])
-	b = b[9:]
+	var count int
+	switch b[0] {
+	case 0:
+		if b[4] > 0 {
+			count = int(b[4])
+			b = b[5:]
+		} else if len(b) >= 9 && b[8] > 0 {
+			// Some muxers write version 0 while keeping the v1 4-byte reserved field.
+			count = int(b[8])
+			b = b[9:]
+		} else {
+			return
+		}
+	case 1:
+		if len(b) < 9 {
+			return
+		}
+		count = int(b[8])
+		b = b[9:]
+	default:
+		return
+	}
 	for i := 0; i < count; i++ {
 		if len(b) < 9 {
 			p.warn()

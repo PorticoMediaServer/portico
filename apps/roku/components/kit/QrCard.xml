@@ -20,6 +20,6 @@
     <QrCode id="qr"/>
     <Label id="address" width="720" horizAlign="center"/>
     <Label id="code" width="720" horizAlign="center"/>
-    <Label id="note" width="600" horizAlign="center" wrap="true" maxLines="2"/>
+    <Label id="note" width="540" horizAlign="center" wrap="true" maxLines="2"/>
   </children>
 </component>

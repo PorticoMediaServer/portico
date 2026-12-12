@@ -12,7 +12,7 @@ import {SEARCH_CHIPS, searchChipOffered, searchGroupLabel} from '@core/presentat
 import {Button, Chip, TextField} from '../../kit/controls';
 import {useSelectionRangePreview, type CardSelection, type CardSelectionIntent, PosterCard, SquareCard, CircleCard, EpisodeTile, GenreTile, LiveCard, CoverCard} from '../../kit/cards';
 import {useCardHold} from '../../kit/cards/useCardHold';
-import {Artwork, nameInitials} from '../../kit/artwork';
+import {Artwork} from '../../kit/artwork';
 import {WindowedGrid} from '../../kit/layout';
 import {Skeleton} from '../../kit/states';
 import {Banner} from '../../kit/overlays';
@@ -36,7 +36,7 @@ import {useShellWidth} from '../../shell/viewport';
 import {useTitleMenu, type TitleMenuSubject} from '../../shell/title-menu';
 import {ResultRow, SearchHistory} from '../../kit/search';
 import {nowNext} from '@core/guide/index.ts';
-import {channelTint, type FactPart} from '@portico/client-core/kit-model';
+import {channelTint, nameInitials, type FactPart} from '@portico/client-core/kit-model';
 import {clockText, durationText} from '@core/presentation/kit-model/text.ts';
 import {defaultI18n, type I18n} from '@i18n';
 import {useI18n} from '../../shell/i18n';
@@ -188,12 +188,16 @@ export function SearchScreen({binding, selection, address = NO_ADDRESS, onSettle
     {context.identity?.liveAvailable === true && onNow.phase === 'ready' && onNow.cards.length > 0 && <section className={styles.emptySection} aria-labelledby="search-on-now">
       <header><h2 id="search-on-now">{t('next.home.onNow')}</h2><span>{onNow.sourceNames.length ? onNow.sourceNames.join(', ') : t('next.live.sources', {count: liveSourceCount})}</span>
         <Button variant="text" size="small" className={styles.trailingLink} icon="i-right" disabled={!onOpenLive} onClick={() => onOpenLive?.()}>{t('next.controls.guide')}</Button></header>
-      <div className={styles.lives}>{onNow.cards.map(card => <LiveCard key={card.channel.sourceId + ':' + card.channel.id}
-        channel={{sourceId: card.channel.sourceId, id: card.channel.id, name: card.channel.name, ...(card.channel.number !== undefined ? {number: card.channel.number} : {}),
-          ...(card.channel.mark ? {mark: {...card.channel.mark, sourceId: card.channel.sourceId, id: card.channel.id}} : {})}}
-        tint={card.channel.mark ? channelTint(card.channel.mark.seed) : undefined}
-        logo={card.channel.logoUrl ? context.artwork.foreground(card.channel.logoUrl, 68, 1) : undefined}
-        programme={onNowProgramme(card, now, searchI18n)} onNavigate={() => onOpenLive?.(card.channel.sourceId)} />)}</div>
+      <div className={styles.lives}>{onNow.cards.map(card => {
+        // Match Live On Now: a channel without an explicit mark draws its initials ("MC") and stable tint, never an empty box.
+        const mark = card.channel.mark ?? {text: nameInitials(card.channel.name) || card.channel.number || '', seed: `${card.channel.sourceId}:${card.channel.id}`};
+        return <LiveCard key={card.channel.sourceId + ':' + card.channel.id}
+          channel={{sourceId: card.channel.sourceId, id: card.channel.id, name: card.channel.name, ...(card.channel.number !== undefined ? {number: card.channel.number} : {}),
+            mark: {...mark, sourceId: card.channel.sourceId, id: card.channel.id}}}
+          tint={channelTint(mark.seed)}
+          logo={card.channel.logoUrl ? context.artwork.foreground(card.channel.logoUrl, 68, 1) : undefined}
+          programme={onNowProgramme(card, now, searchI18n)} onNavigate={() => onOpenLive?.(card.channel.sourceId)} />;
+      })}</div>
     </section>}
   </div>;
   const searching = !!text.trim(), selecting = !!selection?.isActive();

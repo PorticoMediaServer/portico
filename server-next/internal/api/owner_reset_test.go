@@ -164,8 +164,8 @@ func TestOwnerResetSessionPreservesTheServer(t *testing.T) {
 // the shared database path and constant-time digest comparison, not wall-clock assertions.
 func TestOwnerResetSessionDoesNotRevealPendingCodes(t *testing.T) {
 	s, _, _ := porticoServer(t)
-	now := time.Now().Truncate(time.Millisecond)
-	s.setClock(func() time.Time { return now })
+	clock := newRigClock(time.Now().Truncate(time.Millisecond))
+	s.setClock(clock.Now)
 	refuse := func(code string) errorBody {
 		t.Helper()
 		var out errorBody
@@ -179,7 +179,7 @@ func TestOwnerResetSessionDoesNotRevealPendingCodes(t *testing.T) {
 	absent := refuse("wrong")
 	code := askOwnerReset(t, s)
 	wrong := refuse("wrong")
-	now = now.Add(ownerResetLife)
+	clock.Add(ownerResetLife)
 	expired := refuse(code)
 	code = askOwnerReset(t, s)
 	if got := status(t, s, "POST", "/v1/auth/owner-reset/session", "", OwnerResetSessionRequest{Code: code, Device: device(9)}); got != 200 {
@@ -195,8 +195,8 @@ func TestOwnerResetSessionDoesNotRevealPendingCodes(t *testing.T) {
 
 func TestOwnerResetFiveGuessesAcrossNetworksAndRoutes(t *testing.T) {
 	s, _, _ := porticoServer(t)
-	now := time.Now().Truncate(time.Millisecond)
-	s.setClock(func() time.Time { return now })
+	clock := newRigClock(time.Now().Truncate(time.Millisecond))
+	s.setClock(clock.Now)
 	code := askOwnerReset(t, s)
 	for n := range 5 {
 		peer := fmt.Sprintf("198.51.100.%d", n+1)
@@ -216,7 +216,7 @@ func TestOwnerResetFiveGuessesAcrossNetworksAndRoutes(t *testing.T) {
 	if askOwnerReset(t, s) != code {
 		t.Fatal("cancelled code replaced before cooldown")
 	}
-	now = now.Add(time.Minute)
+	clock.Add(time.Minute)
 	fresh := askOwnerReset(t, s)
 	if fresh == code {
 		t.Fatal("cancelled proof not replaced after cooldown")
@@ -457,5 +457,48 @@ func TestOwnerResetUntrustedForwardingCannotEvadeWait(t *testing.T) {
 		if got != want {
 			t.Fatalf("untrusted forwarded address changed network limits: %d, want %d", got, want)
 		}
+	}
+}
+
+// F-05: invalid or missing owner reset codes must never invoke bcrypt hashing.
+func TestOwnerResetInvalidCodeSkipsBcrypt(t *testing.T) {
+	s := newTestServer(t)
+	onMainProfile(t, s)
+	base := time.Now().UTC()
+	s.setClock(func() time.Time { return base })
+
+	orig := s.passwords
+	s.passwords = nil
+	t.Cleanup(func() { s.passwords = orig })
+
+	// No active owner reset code: must skip bcrypt and answer 401.
+	if got := status(t, s, "POST", "/v1/auth/owner-reset/confirm", "", OwnerResetFinish{Code: "AAAA-BBBB-CCCC-DDDD-EEEE", NewPassword: "a valid new password"}); got != 401 {
+		t.Fatalf("confirm without active code answered %d, want 401", got)
+	}
+
+	// Issue a live code and submit 5 wrong attempts: each skips bcrypt and the 5th cancels the code.
+	code := askOwnerReset(t, s)
+	for i := range 5 {
+		req := newRequest("POST", "/v1/auth/owner-reset/confirm", "", OwnerResetFinish{Code: "ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ", NewPassword: "a valid new password"})
+		req.RemoteAddr = fmt.Sprintf("127.0.0.%d:4000", i+2)
+		if w := serve(s, req); w.Code != 401 {
+			t.Fatalf("wrong owner reset attempt %d answered %d, want 401", i+1, w.Code)
+		}
+	}
+	// The real code is now cancelled, so it skips bcrypt too.
+	req := newRequest("POST", "/v1/auth/owner-reset/confirm", "", OwnerResetFinish{Code: code, NewPassword: "a valid new password"})
+	req.RemoteAddr = "127.0.0.20:4000"
+	if w := serve(s, req); w.Code != 401 {
+		t.Fatalf("cancelled owner reset code answered %d, want 401", w.Code)
+	}
+
+	// Restore hasher, advance past cooldown, issue fresh code, and confirm it works.
+	s.passwords = orig
+	s.setClock(func() time.Time { return base.Add(2 * time.Minute) })
+	fresh := askOwnerReset(t, s)
+	req = newRequest("POST", "/v1/auth/owner-reset/confirm", "", OwnerResetFinish{Code: fresh, NewPassword: "a brand new password"})
+	req.RemoteAddr = "127.0.0.21:4000"
+	if w := serve(s, req); w.Code != 204 {
+		t.Fatalf("valid owner reset code answered %d: %s", w.Code, w.Body)
 	}
 }

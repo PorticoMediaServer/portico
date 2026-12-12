@@ -1,7 +1,6 @@
 import React, {useEffect, useRef, useState, type ComponentType, type ReactNode, type RefObject} from 'react';
 import {Pressable, StyleSheet, Text, View, type PressableProps, type StyleProp, type TextStyle, type ViewStyle} from 'react-native';
 import Animated, {useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
-import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import type {FactPart} from '../../../../../packages/client-core/src/presentation/kit-model/index';
 import {defaultI18n} from '../../../../../packages/i18n/src/index';
 import {useTouchHold} from '../browse/useTouchHold';
@@ -18,7 +17,7 @@ import {formatHumanIsoDatesInText} from '../layout/cinematic';
 import {useInTopLayer} from '../overlays/OverlayHost';
 import {activateCard, cardAccessibilityLabel, cardProgress, holdCard, type CardActions} from './model';
 
-export const alpha = (color: string, opacity: number) => `${color}${Math.round(opacity * 255).toString(16).padStart(2, '0')}`;
+export const alpha = (color: string, opacity: number) => `${color.slice(0, 7)}${Math.round(Math.max(0, Math.min(1, opacity)) * 255).toString(16).padStart(2, '0')}`;
 
 export type CardNativeProps = Omit<PressableProps, 'children' | 'style' | 'onPress' | 'onLongPress' | 'onFocus' | 'onBlur' | 'onPressIn' | 'onPressOut' | 'onHoverIn' | 'onHoverOut' | 'hasTVPreferredFocus'> & {
   /** TV: take focus once when this becomes true (TV-FOCUS-REVIEW step 4). */
@@ -88,10 +87,13 @@ export function CardFrame({children, overlay, frame: _frame, title, titleMargin:
     menuRegistration.current = focused && !disabled && !waiting && onMore && theme.isTV ? registerFocusedMenu(owner.current, onMore) : undefined;
     return () => {menuRegistration.current?.(); menuRegistration.current = undefined;};
   }, [focused, disabled, waiting, onMore, theme.isTV]);
+  const scaleTarget = useRef(1);
   useEffect(() => {
     const next = !motion.transforms || disabled ? 1 : theme.isTV && focused ? focusScale ?? theme.spec.focus.scale.card.tv : pressed ? 0.97 : 1;
+    if (next === scaleTarget.current) return;
+    scaleTarget.current = next;
     scale.value = withTiming(next, motion.timing('quick'));
-  }, [focused, pressed, holding, disabled, theme.isTV, theme.spec.focus.scale.card.tv, focusScale, motion, scale]);
+  }, [focused, pressed, disabled, theme.isTV, theme.spec.focus.scale.card.tv, focusScale, motion, scale]);
   const animated = useAnimatedStyle(() => ({transform: [{scale: scale.value}]}));
   const label = waiting ? defaultI18n.t('next.selection.native.loading') : accessibilityLabel ?? cardAccessibilityLabel(title, caption, detail,
     [...accessibilityDetails, watched ? defaultI18n.t('card.watched') : undefined, isNew ? defaultI18n.t('next.kit.new') : undefined, playing ? defaultI18n.t('next.kit.session.playing') : undefined]);
@@ -145,23 +147,45 @@ export function ArtFrame({children, width, height, radius, focused, selected, ho
   children: ReactNode; width?: number; height?: number; radius?: number; focused: boolean; selected?: boolean; hovered?: boolean; holding?: boolean; hoverScale?: number; circle?: boolean; style?: StyleProp<ViewStyle>;
 }) {
   const waiting = useFocusWaiting();
-  const t = useTheme(), motion = useMotion(), scale = useSharedValue(1), focusOpacity = useSharedValue(0), selectionOpacity = useSharedValue(0);
+  const t = useTheme(), motion = useMotion(), scale = useSharedValue(1), focusOpacity = useSharedValue(focused ? 1 : 0), selectionOpacity = useSharedValue(selected ? 1 : 0);
+  // Skip redundant no-op withTiming animations on card mount/scroll recycle (1->1, 0->0).
+  const prevTargets = useRef({scale: 1, focus: focused ? 1 : 0, selection: selected ? 1 : 0});
   useEffect(() => {
-    scale.value = withTiming(motion.transforms && !holding && hovered && !selected ? hoverScale ?? t.spec.card.hover.artScale : 1, motion.timing('hover'));
-    focusOpacity.value = withTiming(focused ? 1 : 0, motion.timing('quick'));
-    selectionOpacity.value = withTiming(selected ? 1 : 0, motion.timing('quick'));
+    const nextScale = motion.transforms && !holding && hovered && !selected ? hoverScale ?? t.spec.card.hover.artScale : 1;
+    const nextFocus = focused ? 1 : 0;
+    const nextSelection = selected ? 1 : 0;
+    if (nextScale !== prevTargets.current.scale) {
+      prevTargets.current.scale = nextScale;
+      scale.value = withTiming(nextScale, motion.timing('hover'));
+    }
+    if (nextFocus !== prevTargets.current.focus) {
+      prevTargets.current.focus = nextFocus;
+      focusOpacity.value = withTiming(nextFocus, motion.timing('quick'));
+    }
+    if (nextSelection !== prevTargets.current.selection) {
+      prevTargets.current.selection = nextSelection;
+      selectionOpacity.value = withTiming(nextSelection, motion.timing('quick'));
+    }
   }, [focused, hovered, holding, hoverScale, selected, t.spec.card.hover.artScale, motion, scale, focusOpacity, selectionOpacity]);
+  // Lazy-mount focus and selection ring layers on first activation so resting touch/TV cards
+  // avoid mounting 2 hidden Animated.Views and offscreen boxShadow glow layers per card.
+  const everFocused = useRef(focused);
+  if (focused) everFocused.current = true;
+  const everSelected = useRef(!!selected || holding);
+  if (selected || holding) everSelected.current = true;
   const artStyle = useAnimatedStyle(() => ({transform: [{scale: scale.value}]}));
   const focusStyle = useAnimatedStyle(() => ({opacity: focusOpacity.value}));
   const selectionStyle = useAnimatedStyle(() => ({opacity: selectionOpacity.value}));
   const r = circle && height !== undefined ? height / 2 : radius ?? t.spec.card.radius[t.column];
   const offset = t.spec.focus.offsetOuter[t.column], ring = t.spec.focus.ringWidth[t.column];
+  const allowGlow = t.isTV && motion.effects?.glow !== false;
+  const allowShadow = holding && motion.effects?.shadows !== false;
   return <Animated.View style={[{width, height, borderRadius: r, borderWidth: 0, backgroundColor: t.colors.raised}, style, artStyle]}>
     <View style={[height === undefined ? undefined : StyleSheet.absoluteFill, {overflow: 'hidden', borderRadius: r}]}>{waiting ? <View style={[StyleSheet.absoluteFill, {backgroundColor: t.colors.raisedHigh}]} /> : children}</View>
-    <Animated.View pointerEvents="none" style={[{position: 'absolute', top: -3, left: -3, right: -3, bottom: -3, borderRadius: r + 3, borderWidth: 3, borderColor: holding ? t.colors.text : t.colors.accentStrong,
-      ...(holding ? {shadowColor: t.colors.ink, shadowOpacity: 0.9, shadowOffset: {width: 0, height: 24}, shadowRadius: 20, elevation: 8} : {})}, selectionStyle]} />
-    <Animated.View pointerEvents="none" style={[{position: 'absolute', top: -offset - ring, left: -offset - ring, right: -offset - ring, bottom: -offset - ring, borderRadius: r + offset + ring, borderWidth: ring, borderColor: t.colors.focus,
-      ...(t.isTV ? {boxShadow: [{offsetX: t.spec.focus.glow.x, offsetY: t.spec.focus.glow.y, blurRadius: t.spec.focus.glow.blur, spreadDistance: t.spec.focus.glow.spread, color: alpha(t.colors.accentStrong, t.spec.focus.glow.alpha)}]} : {})}, focusStyle]} />
+    {everSelected.current ? <Animated.View pointerEvents="none" style={[{position: 'absolute', top: -3, left: -3, right: -3, bottom: -3, borderRadius: r + 3, borderWidth: 3, borderColor: holding ? t.colors.text : t.colors.accentStrong,
+      ...(allowShadow ? {shadowColor: t.colors.ink, shadowOpacity: 0.9, shadowOffset: {width: 0, height: 24}, shadowRadius: 20, elevation: 8} : {})}, selectionStyle]} /> : null}
+    {everFocused.current ? <Animated.View pointerEvents="none" style={[{position: 'absolute', top: -offset - ring, left: -offset - ring, right: -offset - ring, bottom: -offset - ring, borderRadius: r + offset + ring, borderWidth: ring, borderColor: t.colors.focus,
+      ...(allowGlow ? {boxShadow: [{offsetX: t.spec.focus.glow.x, offsetY: t.spec.focus.glow.y, blurRadius: t.spec.focus.glow.blur, spreadDistance: t.spec.focus.glow.spread, color: alpha(t.colors.accentStrong, t.spec.focus.glow.alpha)}]} : {})}, focusStyle]} /> : null}
   </Animated.View>;
 }
 
@@ -227,19 +251,18 @@ export function Progress({value, height, radius = 4, paused = false, style}: {va
   </View>;
 }
 
+/** Native linear-gradient card scrim (replaces per-card react-native-svg subtrees on 20-50 visible cards). */
 export function Scrim({horizontal = false, start = 0.45, opacity = 0.85}: {horizontal?: boolean; start?: number; opacity?: number}) {
   const t = useTheme();
   const clampedStart = Math.max(0, Math.min(0.85, start));
   const span = 1 - clampedStart;
   const mid = Number((clampedStart + span * 0.45).toFixed(3));
   const deep = Number((clampedStart + span * 0.78).toFixed(3));
-  return <Svg pointerEvents="none" style={StyleSheet.absoluteFill} width="100%" height="100%"><Defs><LinearGradient id="card-scrim" x1="0" y1="0" x2={horizontal ? '1' : '0'} y2={horizontal ? '0' : '1'}>
-    <Stop offset="0" stopColor={t.colors.ink} stopOpacity={0} />
-    <Stop offset={clampedStart} stopColor={t.colors.ink} stopOpacity={clampedStart > 0 ? Number((opacity * 0.08).toFixed(3)) : 0} />
-    <Stop offset={mid} stopColor={t.colors.ink} stopOpacity={Number((opacity * 0.52).toFixed(3))} />
-    <Stop offset={deep} stopColor={t.colors.ink} stopOpacity={Number((opacity * 0.86).toFixed(3))} />
-    <Stop offset="1" stopColor={t.colors.ink} stopOpacity={opacity} />
-  </LinearGradient></Defs><Rect width="100%" height="100%" fill="url(#card-scrim)" /></Svg>;
+  const pct = (value: number) => `${Math.round(value * 1000) / 10}%`;
+  const direction = horizontal ? 'to right' : 'to bottom';
+  const startAlpha = clampedStart > 0 ? opacity * 0.08 : 0;
+  const backgroundImage = `linear-gradient(${direction}, ${alpha(t.colors.ink, 0)} 0%, ${alpha(t.colors.ink, startAlpha)} ${pct(clampedStart)}, ${alpha(t.colors.ink, opacity * 0.52)} ${pct(mid)}, ${alpha(t.colors.ink, opacity * 0.86)} ${pct(deep)}, ${alpha(t.colors.ink, opacity)} 100%)`;
+  return <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, {experimental_backgroundImage: backgroundImage}]} />;
 }
 
 /** A chip on a picture. `watched` is the check alone, or the check and its words when given them; `playing` is white

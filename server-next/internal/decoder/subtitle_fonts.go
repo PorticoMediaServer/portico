@@ -44,5 +44,5 @@ func RunSubtitleFontExtract(ctx context.Context, sup *processpool.Supervisor, ke
 		res.Close()
 		return nil, e
 	}
-	return runSubtitleOwned(ctx, sup, key, cmd, input, res, 8<<20)
+	return runSubtitleOwned(ctx, sup, key, cmd, input, res, 32<<20)
 }

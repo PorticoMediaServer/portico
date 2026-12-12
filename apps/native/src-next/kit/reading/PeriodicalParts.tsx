@@ -58,10 +58,10 @@ export function PeriodicalActions({issue, showRead = true, onOpen, offer, action
   return <View style={{marginTop: 16}}>
     <View style={{flexDirection: 'row', alignItems: 'center', gap: 10}}>
       {showRead ? <Button icon="i-book" disabled={issue.item.inventoryAvailable !== true} onPress={() => onOpen(issue)} style={{flex: 1}}>{t('next.reader.read')}</Button> : null}
-      {listed ? <Button variant="icon" icon={listed.listed.listed ? 'i-check' : 'i-plus'} iconOnly disabled={busy}
+      {listed ? <Button variant="glass" icon={listed.listed.listed ? 'i-check' : 'i-plus'} iconOnly disabled={busy}
         accessibilityState={{selected: listed.listed.listed}} accessibilityLabel={t(listed.listed.listed ? 'next.home.removeMyList' : 'next.home.addMyList')}
         onPress={toggleListed} style={{width: 46, height: 46}}/> : null}
-      {target?.download ? <Button ref={anchor} variant="icon" icon="i-dl" iconOnly accessibilityLabel={t('action.download')}
+      {target?.download ? <Button ref={anchor} variant="glass" icon="i-dl" iconOnly accessibilityLabel={t('action.download')}
         onPress={() => {if (target.lifetime.isCurrent()) target.download?.();}} style={{width: 46, height: 46}}/> : null}
     </View>
     {showRead ? <Text style={[theme.type.caption, {color: theme.colors.textTertiary, marginTop: 6}]}>{calendarDate(defaultI18n, issue.issueDate)}</Text> : null}

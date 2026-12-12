@@ -16,7 +16,7 @@ import (
 
 // DeviceInfo is what an app says about the install it runs on when it signs in.
 type DeviceInfo struct {
-	// InstallationID is an id the app makes once and keeps: 32 to 128 letters, digits, "_" or "-".
+	// InstallationID is an id the app makes once and keeps: 8 to 128 letters, digits, "_" or "-".
 	InstallationID string `json:"installationId"`
 	Name           string `json:"name"`
 	Platform       string `json:"platform,omitempty"`
@@ -219,8 +219,8 @@ func (s *Server) session(st db.SessionState, issued time.Time, refreshToken stri
 // checkDevice checks what an app said about the install it runs on.
 func checkDevice(device DeviceInfo) (db.DeviceInfo, error) {
 	switch {
-	case !auth.ValidToken(device.InstallationID, 32):
-		return db.DeviceInfo{}, ErrField("device.installationId", "Send the id this app made for itself: 32 to 128 letters, digits, _ or -.")
+	case !auth.ValidToken(device.InstallationID, 8):
+		return db.DeviceInfo{}, ErrField("device.installationId", "Send the id this app made for itself: 8 to 128 letters, digits, _ or -.")
 	case !auth.ValidName(device.Name):
 		return db.DeviceInfo{}, ErrField("device.name", "Give the device a name of at most 120 characters.")
 	case len(device.Platform) > 64 || len(device.App) > 64 || len(device.AppVersion) > 64:
@@ -342,6 +342,7 @@ func (s *Server) signedIn(ctx context.Context, st db.SessionState, now time.Time
 		return SignInResponse{}, err
 	}
 	days := s.signInSettings().PINRememberDays
+	s.emitMemberSignedIn(account, st)
 	return SignInResponse{Session: s.session(st, now, refresh), Account: accountOut(account), Profiles: profilesOut(profiles),
 		RememberProfiles: days != 0, PINRememberDays: days}, nil
 }
@@ -418,7 +419,7 @@ func (s *Server) signIn(r *http.Request, req SignInRequest) (SignInResponse, err
 
 func (s *Server) refresh(r *http.Request, req RefreshRequest) (Session, error) {
 	now := s.now()
-	if !auth.ValidToken(req.InstallationID, 32) {
+	if !auth.ValidToken(req.InstallationID, 8) {
 		return Session{}, ErrField("installationId", "Send the id this app made for itself.")
 	}
 	if !auth.ValidToken(req.RequestID, 1) {
@@ -427,6 +428,13 @@ func (s *Server) refresh(r *http.Request, req RefreshRequest) (Session, error) {
 	ref, err := s.tokens.CheckRefresh(req.RefreshToken)
 	if err != nil {
 		return Session{}, errSignInEnded()
+	}
+	if s.ownerOnlyAway(r) {
+		if cur, err := s.db.SessionState(r.Context(), ref.SessionID, now); err == nil {
+			if err := s.refuseNonOwnerAway(r, cur.UserID); err != nil {
+				return Session{}, err
+			}
+		}
 	}
 	next := s.tokens.NextRefresh(req.RefreshToken, ref, req.RequestID)
 	rememberFor := time.Duration(s.signInSettings().PINRememberDays) * 24 * time.Hour

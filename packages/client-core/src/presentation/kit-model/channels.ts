@@ -19,7 +19,8 @@ export type ChannelMarkModel = ChannelIdentity & ChannelMark;
  * by its identity, as Home's On now row draws it. A logo, when there is one, lies over it. */
 export function channelArtMark(channel: Readonly<{id: string; sourceId?: string; number?: string; mark?: ChannelMark}>): ChannelMarkModel {
   const sourceId = channel.sourceId ?? '';
-  return Object.freeze({...(channel.mark ?? {text: channel.number || 'TV', seed: `${sourceId}:${channel.id}`}), sourceId, id: channel.id});
+  const mark = channel.mark && supplied(channel.mark.text) && supplied(channel.mark.seed) ? channel.mark : undefined;
+  return Object.freeze({...(mark ?? {text: channel.number?.trim() || 'TV', seed: `${sourceId}:${channel.id}`}), sourceId, id: channel.id});
 }
 /** A library channel preview's length line: hours once there is an hour or more, minutes under that (the server sends
  * both; an older server without minutes keeps the hours line). */
@@ -66,7 +67,7 @@ export function channelMonograms(domain: ChannelMarkDomain): ChannelMarkIndex {
       const rows = lineup.map(c => ({c, tokens: words(c.name), base: initials(words(c.name))}));
       // Shorter names retain the base. Length, channel number, name, then ID settle ties,
       // independently of caller/page order. Base marks are reserved before expanding collisions.
-      rows.sort((a, b) => a.tokens.length - b.tokens.length || compare(a.c.number ?? '', b.c.number ?? '') || compare(a.c.name, b.c.name) || compare(a.c.id, b.c.id));
+      rows.sort((a, b) => a.tokens.length - b.tokens.length || compare(a.c.number?.trim() ?? '', b.c.number?.trim() ?? '') || compare(a.c.name, b.c.name) || compare(a.c.id, b.c.id));
       const groups = new Map<string, typeof rows>();
       for (const row of rows) { const group = groups.get(row.base) ?? []; group.push(row); groups.set(row.base, group); }
       const used = new Set(rows.map(r => r.base).filter(Boolean)), marks = new Map<string, ChannelMarkModel>();
@@ -76,7 +77,8 @@ export function channelMonograms(domain: ChannelMarkDomain): ChannelMarkIndex {
         if (i > 0 || !text) {
           const number = tokens.find(t => /^\d+$/.test(t));
           const letters = tokens.filter(t => /\p{L}/u.test(t));
-          const candidates = [number ? `${[...letters[0] ?? ''][0] ?? ''}${number}`.toUpperCase() : '', letters.map(t => [...t][0]).join('').toUpperCase(), `${base}${c.number ?? ''}`];
+          const channelNumber = c.number?.trim() ?? '';
+          const candidates = [number ? `${[...letters[0] ?? ''][0] ?? ''}${number}`.toUpperCase() : '', letters.map(t => [...t][0]).join('').toUpperCase(), channelNumber ? `${base}${channelNumber}` : ''];
           text = candidates.find(candidate => !!candidate && !used.has(candidate)) ?? '';
           if (!text) {
             let ordinal = 1;

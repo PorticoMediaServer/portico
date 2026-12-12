@@ -80,7 +80,7 @@ test('the Android list carries every pinned release library of both builds, Cast
   assert.ok(licenceSections(data, 'firetv').every(s => s.components.every(c => !c.name.includes('play-services'))));
 });
 
-test('each platform lists its own shipped native recipe; only Android carries mpv and libdovi crates', () => {
+test('each platform lists its own shipped native recipe without libdovi crates', () => {
   for (const [client, platform] of [['android', 'android'], ['apple', 'apple']] as const) {
     const recipe = platform === 'apple' ? 'third_party/apple-subtitles' : 'third_party/media-engine';
     const lock = JSON.parse(read(`${recipe}/sources.lock.json`)) as {components: Record<string, {version: string; platforms: string[]}>};
@@ -89,7 +89,8 @@ test('each platform lists its own shipped native recipe; only Android carries mp
       const listed = data.components.some(c => c.id === `engine:${name}@${entry.version}`);
       assert.equal(listed, entry.platforms.includes(platform), `${client}: ${name}`);
     }
-    assert.equal(data.components.some(c => c.id.startsWith('crate:') && c.group === 'engine'), platform === 'android', client);
+    assert.equal(data.components.some(c => c.id.startsWith('crate:') && c.group === 'engine'), false, client);
+    assert.ok(!data.components.some(c => /libdovi/i.test(c.id)), client);
     if (platform === 'apple') {
       assert.deepEqual(data.components.filter(c => c.group === 'engine').map(c => c.id).sort(), Object.entries(lock.components).map(([name, entry]) => `engine:${name}@${entry.version}`).sort());
       assert.ok(!data.components.some(c => /mpv|moltenvk|glslang|libdovi/i.test(c.id)));

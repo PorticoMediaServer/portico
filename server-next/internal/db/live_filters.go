@@ -126,7 +126,7 @@ func (d *DB) ReadLiveFilters(ctx context.Context, v Viewer, owner bool) (LiveFil
 	}
 	rows, err := queryAll(ctx, tx, `SELECT ifnull(c.group_name, ''), ifnull(l.libraries, '[]'), ifnull(l.scheduled_through_at, 0),
 		ifnull((SELECT min(starts_at) FROM channel_schedule WHERE channel_id = c.id), 0),
-		ifnull(pc.favorite, 0), ifnull(pc.hidden, 0) FROM channels c JOIN library_channels l ON l.channel_id = c.id
+		ifnull(pc.favorite, 0), ifnull(pc.hidden, 0) FROM library_channels l CROSS JOIN channels c ON c.id = l.channel_id
 		LEFT JOIN profile_channels pc ON pc.profile_id = @profile AND pc.channel_id = c.id WHERE c.kind = 2 AND `+inUse, args,
 		func(r *row) []any { return []any{&r.group, &r.libraries, &r.through, &r.from, &r.favorite, &r.hidden} })
 	if err != nil {

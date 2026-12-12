@@ -38,8 +38,8 @@ function browser(t: TestContext, saved: StoragePort, agent = userAgent) {
   // Use the application's accepted lock implementation, rather than a second test lock model.
   installInsecureContextFallbacks({crypto: globalThis.crypto, navigator});
   const request = navigator.locks.request.bind(navigator.locks), lockNames: string[] = [];
-  t.mock.method(navigator.locks, 'request', (name: string, work: () => Promise<unknown>) => {
-    lockNames.push(name); return request(name, work);
+  t.mock.method(navigator.locks, 'request', (name: string, ...rest: unknown[]) => {
+    lockNames.push(name); return (request as (name: string, ...args: unknown[]) => Promise<unknown>)(name, ...rest);
   });
   replace(t, 'navigator', navigator); replace(t, 'localStorage', saved);
   return lockNames;
@@ -80,7 +80,7 @@ test('first startup persists one canonical installation and reload reuses the id
   assert.equal(installationIdentity()?.appVersion, '2026.10.23');
 });
 
-test('an existing installation needs no storage write and sends real build and device metadata only on credential exchanges', async t => {
+test('an existing installation needs no storage write and omits legacy installation headers on media-server calls', async t => {
   const saved = storage(persistedId);
   saved.setItem = () => { assert.fail('an existing installation must not be rewritten'); };
   browser(t, saved);
@@ -90,11 +90,9 @@ test('an existing installation needs no storage write and sends real build and d
     calls.push(new Headers(init?.headers)); return new Response('{}', {headers: {'Content-Type': 'application/json'}});
   });
   await api.request('/v1/auth/sign-in', 'POST', {username: 'synthetic', password: 'synthetic'});
-  assert.equal(calls[0].get('X-Portico-Installation-Id'), persistedId);
-  assert.equal(calls[0].get('X-Portico-Device-Name'), 'Chrome on Linux');
-  assert.equal(calls[0].get('X-Portico-Device-Platform'), 'web');
-  assert.equal(calls[0].get('X-Portico-App'), 'Portico Web');
-  assert.equal(calls[0].get('X-Portico-App-Version'), '2026.10.22');
+  assert.equal(calls[0].has('X-Portico-Installation-Id'), false);
+  assert.equal(calls[0].has('X-Portico-Device-Name'), false);
+  assert.equal(calls[0].has('Portico-Playback'), false);
   await api.request(routePath('get_system'));
   assert.equal(calls[1].has('X-Portico-Installation-Id'), false);
   assert.equal(calls[1].has('X-Portico-Device-Name'), false);
@@ -166,7 +164,7 @@ test('real stored-session renewal uses the startup claim and browser lock, prese
     const body = JSON.parse(String(init?.body));
     assert.equal(body.installationId, persistedId); assert.equal(body.refreshToken, before.refreshToken);
     assert.equal(body.requestId, saved.peek().pendingRefresh, 'the real refresh service persists its retry identity before sending');
-    assert.equal(new Headers(init?.headers).get('X-Portico-Installation-Id'), persistedId);
+    assert.equal(new Headers(init?.headers).has('X-Portico-Installation-Id'), false);
     entered.resolve(); await release.promise;
     return new Response(JSON.stringify(next), {headers: {'Content-Type': 'application/json'}});
   });

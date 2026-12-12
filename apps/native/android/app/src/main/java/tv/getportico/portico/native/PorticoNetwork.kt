@@ -401,11 +401,7 @@ class PorticoNetwork(context: ReactApplicationContext) : PorticoEventModule(cont
         })
         return
       }
-      val id = field("id") ?: return
-      val fingerprint = field("fp", 43) ?: return
-      val port = field("port", 5)?.toIntOrNull() ?: return
-      val path = field("path", 8) ?: return
-      if (port != service.port || port <= 0 || port >= 65536) return
+      val parsed = parseServerDiscoveryTxt(txt, service.port) ?: return
       for (address in addresses(service)) {
         if (rows.size >= 64) break
         val host = address.hostAddress ?: continue
@@ -413,8 +409,8 @@ class PorticoNetwork(context: ReactApplicationContext) : PorticoEventModule(cont
         if (host.contains("%")) continue
         val literal = if (address is Inet6Address) "[$host]" else host
         rows.add(Arguments.createMap().apply {
-          putString("serverId", id); putString("fingerprint", fingerprint); putInt("port", port); putString("path", path)
-          putString("baseUrl", "http://$literal:$port"); putDouble("expiresAt", (System.currentTimeMillis() + 5000).toDouble())
+          putString("serverId", parsed.serverId); putString("fingerprint", parsed.fingerprint); putInt("port", parsed.port); putString("path", parsed.path)
+          putString("baseUrl", "http://$literal:${parsed.port}"); putDouble("expiresAt", (System.currentTimeMillis() + 5000).toDouble())
         })
       }
     }
@@ -614,6 +610,13 @@ class PorticoNetwork(context: ReactApplicationContext) : PorticoEventModule(cont
 
   private fun publicKey(secretKey: ByteArray): ByteArray = ByteArray(32).also { X25519.generatePublicKey(secretKey, 0, it, 0) }
 
+  internal data class ParsedServerDiscovery(
+    val serverId: String,
+    val fingerprint: String,
+    val port: Int,
+    val path: String,
+  )
+
   companion object {
     private const val SERVER_SERVICE = "_portico._tcp"
     private const val TV_SERVICE = "_portico-tv._tcp"
@@ -626,6 +629,38 @@ class PorticoNetwork(context: ReactApplicationContext) : PorticoEventModule(cont
     private val URL_TEXT = Regex("^[A-Za-z0-9_-]+$")
     private val CERT_FINGERPRINT = Regex("^[A-Za-z0-9_-]{43}$")
     private val DATE = Regex("^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,9}))?(Z|[+-]\\d{2}:\\d{2})$")
+
+    /** Parses `_portico._tcp` TXT records, falling back to the resolved SRV port and `/` path when omitted. */
+    internal fun parseServerDiscoveryTxt(txt: Map<String, ByteArray?>, servicePort: Int): ParsedServerDiscovery? {
+      if (txt.entries.sumOf { it.key.length + (it.value?.size ?: 0) + 2 } > 2048) return null
+      fun field(key: String, limit: Int = 128): String? {
+        val data = txt[key] ?: return null
+        if (data.size > limit) return null
+        return try {
+          Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
+              .decode(ByteBuffer.wrap(data)).toString()
+        } catch (_: Exception) {
+          null
+        }
+      }
+      if (field("v") != "1") return null
+      val id = field("id") ?: return null
+      val fingerprint = field("fp", 43) ?: return null
+      val port = if (txt.containsKey("port")) {
+        val parsed = field("port", 5)?.toIntOrNull() ?: return null
+        if (parsed != servicePort) return null
+        parsed
+      } else {
+        servicePort
+      }
+      val path = if (txt.containsKey("path")) {
+        field("path", 8) ?: return null
+      } else {
+        "/"
+      }
+      if (port <= 0 || port >= 65536) return null
+      return ParsedServerDiscovery(id, fingerprint, port, path)
+    }
 
     private fun encodeURL(bytes: ByteArray): String =
         Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)

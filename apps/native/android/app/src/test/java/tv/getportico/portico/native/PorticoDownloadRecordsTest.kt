@@ -167,4 +167,34 @@ class PorticoDownloadRecordsTest {
     check(pausedDownloadEntry(entry("removed", "removed"), "hold") == null)
     check(pausedDownloadEntry(null, "hold") == null)
   }
+
+  @Test
+  fun resumeIfRangeUsesExactServerEtagFormatForPreparedAndOriginalDownloads() {
+    val digest = "a".repeat(64)
+    // Server emits ETag: "<hex>" (never "sha256-<hex>") for prepared copies and converted books.
+    check(resumeIfRangeHeader(digest, "") == "\"$digest\"")
+    check(matchesResumeEtag("\"$digest\"", digest, ""))
+    check(!matchesResumeEtag("\"sha256-$digest\"", digest, ""))
+    check(!matchesResumeEtag("\"${"b".repeat(64)}\"", digest, ""))
+
+    // Originals persist and validate the server's "<size>-<mtime>" strong ETag.
+    val originalTag = "\"1000-1700000000000\""
+    check(resumeIfRangeHeader("", originalTag) == originalTag)
+    check(resumeIfRangeHeader("", "") == null)
+    check(matchesResumeEtag(originalTag, "", originalTag))
+    check(!matchesResumeEtag("\"2000-1700000000000\"", "", originalTag))
+    check(!matchesResumeEtag(originalTag, "", ""))
+
+    // Weak ETags are never sent as If-Range or persisted.
+    val directory = Files.createTempDirectory("portico-download-etag").toFile()
+    try {
+      val part = File(directory, "partial.part").apply { writeText("bytes") }
+      writePartialEtag(part, "W/\"weak\"")
+      check(readPartialEtag(part) == "")
+      writePartialEtag(part, originalTag)
+      check(readPartialEtag(part) == originalTag)
+      deletePartialWithEtag(part)
+      check(!part.exists() && !partialEtagFile(part).exists())
+    } finally { directory.deleteRecursively() }
+  }
 }

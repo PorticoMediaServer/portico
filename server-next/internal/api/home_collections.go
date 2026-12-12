@@ -32,11 +32,7 @@ func (s *Server) collectionHomeRow(r *http.Request, id string) (HomeRow, error) 
 
 // Explicit promotion uses the existing layout/save path and its 64-id bound. Resetting the
 // order removes promoted collections; hiding one keeps its id there so it can be restored.
-func (s *Server) addedCollectionHomeRows(r *http.Request) ([]HomeRow, error) {
-	stored, err := s.db.Preferences(r.Context(), viewer(r).ProfileID, 0)
-	if err != nil {
-		return nil, err
-	}
+func (s *Server) addedCollectionHomeRowsWithPrefs(r *http.Request, stored map[string]string) ([]HomeRow, error) {
 	rows := []HomeRow{}
 	for _, id := range savedList(stored, "home.rowOrder") {
 		if !strings.HasPrefix(id, "collection:") {

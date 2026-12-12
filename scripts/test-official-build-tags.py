@@ -105,7 +105,7 @@ def audit(sources, required):
     runner = sources['ci/run.py']
     if "'scripts/release-build-tags.py','--capability'" not in planner:
         problems.append('ci planner: the tag list does not come from the capability helper')
-    if "'go','list','-json','-tags',listing_tags" not in planner:
+    if "'go','list','-json','-tags',tags" not in planner:
         problems.append('ci planner: inventory drops capability tags')
     if "'--capability','--check',plan['tags']" not in runner or 'validate_tags(plan)' not in runner:
         problems.append('ci runner: tags do not fail closed')
@@ -271,10 +271,13 @@ class OfficialBuildTagTests(unittest.TestCase):
 
     def test_negative_control_ci_that_stops_using_the_helper_fails(self):
         sources = read_sources()
-        sources['ci/plan.py'] = sources['ci/plan.py'].replace("'scripts/release-build-tags.py','--capability'", "'hardcoded-tags'")
+        sources['ci/plan.py'] = (sources['ci/plan.py']
+                                 .replace("'scripts/release-build-tags.py','--capability'", "'hardcoded-tags'")
+                                 .replace("'go','list','-json','-tags',tags", "'go','list','-json'"))
         sources['ci/run.py'] = sources['ci/run.py'].replace("'go','build','-p=2','-tags',tags", "'go','build'").replace("'--capability','--check',plan['tags']", "'--capability'")
         problems = audit(sources, self.tags['required']())
         self.assertTrue(any(p.startswith('ci planner: the tag list') for p in problems), problems)
+        self.assertIn('ci planner: inventory drops capability tags', problems)
         self.assertTrue(any(p.startswith('ci runner: command drops') for p in problems), problems)
         self.assertTrue(any('fail closed' in p for p in problems), problems)
 

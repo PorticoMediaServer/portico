@@ -45,11 +45,14 @@ test('a hardware codec plays at its own decoder\'s limits, as the device reports
 
 test('what this build of mpv does not do on Android is not offered', () => {
   const e = mpvEngineCapabilities(stick);
-  assert.deepEqual(codec(e, 'hevc')!.dolbyVisionProfiles, [7, 8], 'profile 5 would come out in the wrong colours');
-  assert.ok(codec(e, 'hevc')!.dynamicRanges!.includes('dolby_vision'));
+  assert.equal(codec(e, 'hevc')!.dolbyVisionProfiles, undefined, 'libdovi is excluded so mpv claims no Dolby Vision profiles');
+  assert.ok(!codec(e, 'hevc')!.dynamicRanges!.includes('dolby_vision'));
+  assert.ok(codec(e, 'hevc')!.dynamicRanges!.includes('hdr10'));
   assert.equal(codec(e, 'mpeg2video')!.interlaced, undefined, 'no deinterlacing filter');
   assert.equal(codec(e, 'vc1')!.interlaced, undefined);
-  assert.deepEqual([...e.audioPassthrough], [], 'sound is decoded to PCM');
+  for (const name of ['ac3', 'aac', 'flac', 'alac', 'opus', 'vorbis', 'mp3', 'pcm']) assert.ok(e.audio.some(a => a.codec === name), name);
+  for (const name of ['eac3', 'truehd', 'mlp', 'dts']) assert.ok(!e.audio.some(a => a.codec === name), `${name} is excluded from software decode`);
+  assert.deepEqual([...e.audioPassthrough], [], 'no bitstream passthrough without an HDMI/optical receiver');
   assert.deepEqual([...e.subtitleRendering], ['text', 'ass', 'pgs', 'vobsub', 'dvb']);
   assert.equal(e.embeddedAudioSwitching, true);
 });
@@ -108,8 +111,11 @@ const box = {television: true, pad: false, family: 'androidtv', osVersion: '14'}
 test('the Android platform player declares only the subtitles it draws: plain text', () => {
   const d = deviceCapabilityDocument({setting: 'automatic', native: boxFacts as never, mpv: stick, mpvAvailable: true, appVersion: '0.1.0', device: box});
   assert.deepEqual([...d.engines.native.subtitleRendering!], ['text']);
-  assert.equal(d.engines.native.embeddedAudioSwitching, false);
+  assert.equal(d.engines.native.embeddedAudioSwitching, true);
   assert.deepEqual([...d.engines.mpv!.subtitleRendering!], ['text', 'ass', 'pgs', 'vobsub', 'dvb']);
+  assert.ok(d.engines.mpv!.audioPassthrough!.some(a => a.codec === 'dts'), 'Android mpv forwards receiver passthrough capabilities');
+  assert.ok(!d.engines.mpv!.audio!.some(a => a.codec === 'dts'), 'passthrough does not add DTS to software decode');
+  assert.ok(d.engines.mpv!.transports!.find(t => t.transport === 'direct')!.audio!.includes('dts'), 'direct transport carries receiver passthrough codecs');
   assert.ok(JSON.stringify(d).length < 64 * 1024);
 });
 

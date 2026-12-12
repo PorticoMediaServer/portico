@@ -70,7 +70,7 @@ export function Page({children, current, home = false}: {children: ReactNode; cu
       <div className={shell.tools}>{tools('i-search', 'search')}{tools('i-bookmark', 'saved')}{tools('i-bell', 'notifications')}<TopBarActivity viewerRole="owner" view={activityView} open={false} onOpenChange={none} />{avatar}</div>
     </nav> : phone ? <>
       {home && <header className={shell.phoneHeader}><a className={shell.brand}><img src={wordmark} alt="" /></a><div className={shell.phoneTools}>{avatar}</div></header>}
-      <nav className={shell.tabbar}>{([['i-home', 'home', 'home'], ['i-search', 'search', 'search'], ['i-grid', 'libraries', 'movies'], ['i-tv', 'liveTvShort', 'liveTvShort'], ['i-bookmark', 'saved', 'saved']] as const).map(([icon, name, id]) =>
+      <nav className={shell.tabbar}>{([['i-home', 'home', 'home'], ['i-search', 'search', 'search'], ['i-library', 'libraries', 'movies'], ['i-tv', 'liveTvShort', 'liveTvShort'], ['i-bookmark', 'saved', 'saved']] as const).map(([icon, name, id]) =>
         <a key={name} aria-current={id && (current === id || id === 'movies' && (current === 'tvShows' || current === 'music' || current === 'audiobooks')) ? 'page' : undefined}><Icon name={icon} size={22} /><span>{f(name)}</span></a>)}</nav>
     </> : null}</div>
     {children}

@@ -173,9 +173,8 @@ class PorticoMpvPlaybackModule(context: ReactApplicationContext) : PorticoEventM
         // Beyond the shared shape: what differs on Android.
         putMap("hardwareLimits", limits)
         putArray("hdrOutputRanges", Arguments.fromList(if (hdr) listOf("hdr10", "hlg").filter { shown.contains(it) } else emptyList<String>()))
-        // The HEVC decoder shows a Dolby Vision title's HDR10 layer (profiles 7 and 8); a title
-        // with no such layer (profile 5) is drawn by mpv's gpu-next renderer, which reshapes it.
-        putArray("dolbyVisionProfiles", Arguments.fromList(listOf(5, 7, 8)))
+        // libdovi is excluded from Android portico-mpv; hardware Dolby Vision stays on ExoPlayer/MediaCodec.
+        putArray("dolbyVisionProfiles", Arguments.fromList(emptyList<Int>()))
         // mpv deinterlaces interlaced frames itself (deinterlace=auto, FFmpeg's bwdif).
         putBoolean("softwareDeinterlace", true)
         putBoolean("liveChannels", PorticoMpvController.LIVE_CHANNELS)

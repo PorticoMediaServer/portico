@@ -83,8 +83,9 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		return
 	}
 	defer func() { input.Close() }()
-	ctx, releaseInput := input.BorrowContext(ctx)
-	defer releaseInput()
+	baseCtx := ctx
+	ctx, releaseInput := input.BorrowContext(baseCtx)
+	defer func() { releaseInput() }()
 	defer func() {
 		if remoteInput != nil {
 			remoteInput.Close()
@@ -158,15 +159,18 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		}
 		position = timeline.Boundaries[from]
 		if input.Positioned && delivery != nil && delivery.VideoAction != "none" {
+			releaseInput()
 			input.Close()
 			if remoteInput != nil {
 				remoteInput.Close()
 			}
-			input, remoteInput, e = h.joinedVideoInput(ctx, id, delivery, position, timeline)
+			input, remoteInput, e = h.joinedVideoInput(baseCtx, id, delivery, position, timeline)
 			if e != nil {
-				h.failedWith(ctx, id, FailureSourceUnreadable, "")
+				h.failedWith(baseCtx, id, FailureSourceUnreadable, "")
 				return
 			}
+			ctx, releaseInput = input.BorrowContext(baseCtx)
+			path = input.Argument
 		}
 	}
 	if bookCold {
@@ -568,10 +572,32 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		tail := &tailWriter{limit: 4096}
 		cmd.Stderr = tail
 		launchCtx := childprocess.WithStarted(processCtx, func() {
+			h.mu.Lock()
+			if h.windows[id] == owned {
+				owned.cmd = cmd
+			}
+			h.mu.Unlock()
 			started(conversionKind(plan, args, stages))
 			h.recordConversionStart(ctx, id, plan, args, stages, fallbackLaunch)
 		})
+		stopResume := context.AfterFunc(processCtx, func() {
+			h.mu.Lock()
+			c := owned.cmd
+			wasPaused := owned.paused
+			owned.paused = false
+			h.mu.Unlock()
+			if wasPaused && c != nil {
+				resumeProcess(c)
+			}
+		})
 		err = childprocess.Run(launchCtx, cmd)
+		stopResume()
+		h.mu.Lock()
+		if owned.cmd == cmd {
+			owned.cmd = nil
+			owned.paused = false
+		}
+		h.mu.Unlock()
 		finished()
 		if err == nil && input.Validate != nil {
 			err = validateOwnedInput(processCtx, input.Validate)
@@ -799,138 +825,6 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 		}
 		h.failedWith(ctx, id, code, diagnostic)
 	}
-}
-
-// watchWindow enforces the throttle and published progress. Conversion that has
-// run far enough ahead of the viewer is stopped rather than paused: a stopped
-// converter costs nothing, and the fixed grid means the next demand restarts it
-// exactly where the viewer is instead of where it left off.
-func (h *HLS) watchWindow(
-	ctx context.Context,
-	id, dir, staging string,
-	from, limit int,
-	cancel context.CancelFunc,
-	plan *DeliveryPlan,
-	timeline *copyTimeline,
-	fragmentClock *convertedFragmentClock,
-	owned *hlsWindow,
-	guards ...func(context.Context) error,
-) {
-	cfg := h.configuration()
-	interval := 500 * time.Millisecond
-	if staging != "" {
-		// A copy window's segments only become visible when this loop promotes
-		// them, so it runs at the pace a player waits at.
-		interval = 100 * time.Millisecond
-	}
-	tick := time.NewTicker(interval)
-	defer tick.Stop()
-	// progressed is when the converter last finished a segment, or started.
-	progressed, seen := time.Now(), from-1
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
-		keep := func() bool {
-			ownedIO, err := childprocess.OwnedIOContext(ctx)
-			if err != nil {
-				return false
-			}
-			for _, guard := range guards {
-				if guard != nil {
-					if err := guard(ownedIO); err != nil {
-						h.publicationFailed(id, owned, err)
-						cancel()
-						return false
-					}
-				}
-			}
-			produced := from - 1
-			if staging != "" {
-				if plan != nil && plan.OutputContainer == "fmp4_hls" {
-					var err error
-					if timeline != nil {
-						produced, err = promoteFMP4Segments(staging, dir, timeline, from, false, &fragmentClock.sound)
-					} else {
-						produced, err = promoteConvertedFragments(staging, dir, "init-"+strconv.Itoa(from)+".mp4", from, nil, fragmentClock)
-					}
-					if err != nil {
-						h.publicationFailed(id, owned, err)
-						cancel()
-						return false
-					}
-				} else {
-					until := HLSMaxSegments
-					if fragmentClock.until > 0 {
-						until = fragmentClock.until
-					}
-					produced = promoteCopyRange(staging, dir, from, until, false)
-				}
-			} else {
-				produced = highestProducedSegment(dir, from)
-			}
-			if timeline == nil && plan != nil {
-				if err := carryTail(dir, gridSlotName(plan), plan.Duration, false); err != nil {
-					h.publicationFailed(id, owned, err)
-					cancel()
-					return false
-				}
-				produced = min(produced, hlsSegmentCount(plan.Duration)-1)
-			}
-			h.mu.Lock()
-			window := h.windows[id]
-			if window != owned {
-				h.mu.Unlock()
-				return false
-			}
-			if produced > window.produced {
-				window.produced = produced
-				// Everybody waiting for a segment looks again now, not on their next tick.
-				h.signalLocked(h.streams[id])
-			}
-			if window.produced > seen {
-				progressed, seen = time.Now(), window.produced
-			} else if s := h.streams[id]; time.Since(progressed) > allowance(s, seen < from) && (s == nil || s.speed <= 0 || time.Since(s.speedAt) > 10*time.Second) {
-				// No segment for a long while, and the converter does not report
-				// that it is getting anywhere either (a slow conversion does): it is
-				// stuck. It is stopped, and counted as a death.
-				window.stalled = true
-				h.mu.Unlock()
-				cancel()
-				return false
-			}
-			ahead := (window.produced - max(window.served, window.start-1)) * HLSSegmentSeconds
-			// A copy window that has used up its cut list stops the same way a
-			// throttled one does: the next request continues from there.
-			exhausted := limit >= 0 && window.produced >= limit-1 && limit < h.timelines[id].count()-1
-			if (cfg.ThrottleBufferSeconds > 0 && window.produced >= from && ahead >= cfg.ThrottleBufferSeconds) || exhausted {
-				window.throttled = true
-				h.cancelRenditionsLocked(id)
-				h.mu.Unlock()
-				cancel()
-				return false
-			}
-			h.mu.Unlock()
-			return true
-		}()
-		if !keep {
-			return
-		}
-	}
-}
-
-// allowance is how long a converter may be silent: converterSilence, and longer
-// for the first segment of a run that reads a remote source, which has to be
-// opened first.
-func allowance(s *stream, first bool) time.Duration {
-	if s != nil && first {
-		if _, remote := s.source.(windowSource); remote {
-			return converterSilence * converterOpening
-		}
-	}
-	return converterSilence
 }
 
 // recordStages keeps what the conversion graph actually did, so the owner's

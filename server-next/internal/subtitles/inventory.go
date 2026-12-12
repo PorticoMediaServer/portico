@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 const MaxTracks = medialimits.MaxSubtitleTracks
@@ -62,7 +64,7 @@ func discover(ctx context.Context, c SidecarFiles, key, path string, embedded []
 	if c == nil {
 		return out, nil
 	} // Production scanning installs the isolated storage client.
-	stem := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	stem := norm.NFC.String(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
 	var matches []mediasource.Snapshot
 
 	count := 0
@@ -75,7 +77,7 @@ func discover(ctx context.Context, c SidecarFiles, key, path string, embedded []
 			return nil
 		}
 		ext := strings.ToLower(filepath.Ext(v.Name))
-		name := strings.TrimSuffix(v.Name, filepath.Ext(v.Name))
+		name := norm.NFC.String(strings.TrimSuffix(v.Name, filepath.Ext(v.Name)))
 		if strings.EqualFold(name, stem) && filepath.Clean(v.Path) != filepath.Clean(path) && mediaExtension(ext) {
 			// A matching sidecar applies to each version.
 		}
@@ -101,6 +103,15 @@ func discover(ctx context.Context, c SidecarFiles, key, path string, embedded []
 		}
 	}
 	sort.Slice(matches, func(i, j int) bool { return matches[i].Name < matches[j].Name })
+	subPaths := map[string]string{}
+	for _, v := range matches {
+		if strings.EqualFold(filepath.Ext(v.Name), ".sub") {
+			subStem := strings.ToLower(norm.NFC.String(strings.TrimSuffix(v.Name, filepath.Ext(v.Name))))
+			if _, exists := subPaths[subStem]; !exists {
+				subPaths[subStem] = v.Path
+			}
+		}
+	}
 	for _, v := range matches {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -110,7 +121,8 @@ func discover(ctx context.Context, c SidecarFiles, key, path string, embedded []
 			continue
 		} // .idx owns the paired packet file; no duplicate/false text track.
 		t := Track{Origin: "sidecar", Locator: v.Path, Format: strings.TrimPrefix(ext, "."), StreamIndex: -1, Size: v.Size, ModifiedNS: v.ModifiedNS}
-		suffix := strings.TrimPrefix(strings.ToLower(strings.TrimSuffix(v.Name, filepath.Ext(v.Name))), strings.ToLower(stem))
+		nameNorm := norm.NFC.String(strings.TrimSuffix(v.Name, filepath.Ext(v.Name)))
+		suffix := strings.TrimPrefix(strings.ToLower(nameNorm), strings.ToLower(stem))
 		parts := strings.Split(strings.TrimPrefix(suffix, "."), ".")
 		for _, p := range parts {
 			switch strings.ToLower(p) {
@@ -161,7 +173,10 @@ func discover(ctx context.Context, c SidecarFiles, key, path string, embedded []
 				var companion []byte
 				var pairedBefore mediasource.Snapshot
 				if ext == ".idx" && e == nil {
-					pairedPath := strings.TrimSuffix(v.Path, filepath.Ext(v.Path)) + ".sub"
+					pairedPath := subPaths[strings.ToLower(nameNorm)]
+					if pairedPath == "" {
+						pairedPath = strings.TrimSuffix(v.Path, filepath.Ext(v.Path)) + ".sub"
+					}
 					pairedBefore, e = c.Stat(ctx, key, pairedPath)
 					if e == nil {
 						companion, e = c.ReadSubtitleBinary(ctx, key, pairedPath, int64(BinaryLimitBytes()))

@@ -31,7 +31,7 @@ func (s *Server) playbackRoutes() {
 	// Media addresses carry their own permission, the grant, so players that cannot send
 	// headers can fetch them. The engine answers them, bytes and refusals alike; a book's
 	// address is answered by the reading service.
-	media := &Route{Pattern: "GET /v1/media/{grant}/{file...}", Access: Public, Scope: ScopeOpen}
+	media := &Route{Pattern: "GET /v1/media/{grant}/{file...}", Access: Public, Scope: ScopeOpen, ResponseContentType: "application/octet-stream"}
 	s.routes = append(s.routes, media)
 	s.mux.HandleFunc(media.Pattern, func(w http.ResponseWriter, r *http.Request) {
 		if reading.IsGrant(r.PathValue("grant")) {
@@ -56,6 +56,10 @@ func (s *Server) playbackRoutes() {
 			}
 		}
 		if userID := s.playback.GrantUser(playbackGrant); userID != 0 {
+			if err := s.playbackAccountOpen(r, userID); err != nil {
+				s.writeError(w, r, err)
+				return
+			}
 			if err := s.refuseNonOwnerAway(r, userID); err != nil {
 				s.writeError(w, r, err)
 				return
@@ -72,17 +76,21 @@ func (s *Server) playbackRoutes() {
 			s.totals.Add(metric+split, counted.n)
 		}
 	})
-	// Playback belongs to a device, so these take a signed-in person and not a key.
+	// Read-only playback inspection works with ScopeRead; remote session control and stop work
+	// with ScopePlayback. Device capabilities and starting/reporting a device's own stream stay
+	// ScopeSession because they are bound to a signed-in device.
+	Handle(s, "GET /v1/items/{id}/playback-options", WithProfile, s.playbackOptions)
+	Handle(s, "GET /v1/playback/sessions", WithProfile, s.accountPlayback)
+	Handle(s, "PATCH /v1/playback/sessions/{id}", WithProfile, s.changePlayback)
+	Handle(s, "DELETE /v1/playback/sessions/{id}", WithProfile, s.stopPlayback)
+	start := Handle(s, "POST /v1/playback/sessions", WithProfile, s.startPlayback)
+	start.Statuses = []int{http.StatusCreated, http.StatusAccepted}
 	for _, route := range []*Route{
 		Handle(s, "GET /v1/devices/{id}/capabilities", SignedIn, s.getCapabilities),
 		Handle(s, "PUT /v1/devices/{id}/capabilities", SignedIn, s.putCapabilities),
-		Handle(s, "GET /v1/items/{id}/playback-options", WithProfile, s.playbackOptions),
-		Handle(s, "POST /v1/playback/sessions", WithProfile, s.startPlayback),
-		Handle(s, "GET /v1/playback/sessions", WithProfile, s.accountPlayback),
+		start,
 		Handle(s, "GET /v1/playback/sessions/{id}", WithProfile, s.getPlayback),
-		Handle(s, "PATCH /v1/playback/sessions/{id}", WithProfile, s.changePlayback),
 		Handle(s, "PUT /v1/playback/sessions/{id}/progress", WithProfile, s.reportPlayback),
-		Handle(s, "DELETE /v1/playback/sessions/{id}", WithProfile, s.stopPlayback),
 	} {
 		route.Scope = ScopeSession
 	}
@@ -176,7 +184,7 @@ func (s *Server) playbackCaller(r *http.Request) playback.Caller {
 	language, _, _ := strings.Cut(r.Header.Get("Accept-Language"), ",")
 	language, _, _ = strings.Cut(language, ";")
 	return playback.Caller{Viewer: db.Viewer{UserID: c.UserID, ProfileID: c.ProfileID}, SignInID: c.SessionID,
-		AtHome: s.fromHome(r), Language: strings.TrimSpace(language)}
+		AtHome: s.fromHome(r), Language: strings.TrimSpace(language), RelayMaxKbps: s.relayMaxKbps(r)}
 }
 
 // deviceID is the device a capabilities route is about: one of the caller's own by id, or
@@ -268,9 +276,22 @@ func (s *Server) playbackOptions(r *http.Request, _ None) (PlaybackOptions, erro
 	return optionsOut(options), nil
 }
 
+func (s *Server) playbackAccountOpen(r *http.Request, userID int64) error {
+	if err := s.db.AccountOpen(r.Context(), userID, s.fromHome(r), s.now()); err != nil {
+		if errors.Is(err, db.ErrAccountUnavailable) {
+			return refusal(http.StatusForbidden, "account_unavailable", "This account is turned off.", false)
+		}
+		return err
+	}
+	return nil
+}
+
 // startPlayback answers 201 with the session, 200 for a start that was sent before, or 202
 // with retryAfterMs while the stream gets ready: the app then sends the same request again.
 func (s *Server) startPlayback(r *http.Request, req PlaybackStart) (PlaybackSession, error) {
+	if err := s.playbackAccountOpen(r, CallerFrom(r.Context()).UserID); err != nil {
+		return PlaybackSession{}, err
+	}
 	key, err := idempotencyKey(r)
 	if err != nil {
 		return PlaybackSession{}, err
@@ -368,10 +389,14 @@ func (s *Server) startPlayback(r *http.Request, req PlaybackStart) (PlaybackSess
 		}
 		in.Moving = asked.Moving
 	}
+	if err := s.checkRelayStreamLimit(r, in.Caller.SignInID, in.Moving); err != nil {
+		return PlaybackSession{}, err
+	}
 	session, ready, created, err := s.playback.Start(r.Context(), in)
 	if err != nil {
 		return PlaybackSession{}, playbackError(err)
 	}
+	s.noteRelayStreamStarted(r, session.ID, in.Caller.SignInID)
 	if in.Caller.SignInID != 0 && s.viewings != nil {
 		s.viewings.StopDevice(in.Caller.Viewer.UserID, in.Caller.SignInID) // a device plays one stream: a title replaces its channel
 	}
@@ -403,6 +428,9 @@ func (s *Server) getPlayback(r *http.Request, _ None) (PlaybackSession, error) {
 }
 
 func (s *Server) changePlayback(r *http.Request, req PlaybackChange) (PlaybackSession, error) {
+	if err := s.playbackAccountOpen(r, CallerFrom(r.Context()).UserID); err != nil {
+		return PlaybackSession{}, err
+	}
 	if req.State != "" && req.State != playback.StatePlaying && req.State != playback.StatePaused {
 		return PlaybackSession{}, ErrField("state", "The state is playing or paused.")
 	}
@@ -451,7 +479,7 @@ func (s *Server) reportPlayback(r *http.Request, req PlaybackProgress) (Playback
 	// Viewing hours that have ended, or a home-only account now away, stop playback here: the
 	// report is refused with the reason, the app stops and says why, and the session, its
 	// position kept, ends when its lease runs out. The sign-in is kept.
-	if err := s.db.AccountOpen(r.Context(), CallerFrom(r.Context()).UserID, s.fromHome(r), s.now()); err != nil {
+	if err := s.playbackAccountOpen(r, CallerFrom(r.Context()).UserID); err != nil {
 		return PlaybackLease{}, err
 	}
 	if live.IsLive(r.PathValue("id")) {
@@ -487,6 +515,7 @@ func (s *Server) stopPlayback(r *http.Request, req PlaybackStop) (None, error) {
 		position = nil // already saved at its observed time, not the stop request's arrival
 	}
 	s.playback.Stop(r.Context(), r.PathValue("id"), c.UserID, c.SessionID, position)
+	s.noteRelayStreamStopped(r.PathValue("id"))
 	return None{}, nil
 }
 
@@ -501,7 +530,7 @@ func (s *Server) accountPlayback(r *http.Request, _ None) (AccountPlayback, erro
 	out := AccountPlayback{Items: make([]AccountStream, 0, len(sessions))}
 	for _, v := range sessions {
 		stream := AccountStream{ID: v.ID, DeviceID: v.Device.PublicID, DeviceName: v.Device.Name, Kind: sessionKind(v.Item.Kind),
-			State: v.State, PositionMs: v.PositionMs, StartedAt: v.StartedAt.UTC(), Current: v.SignInID == c.SignInID}
+			State: v.State, PositionMs: v.PositionMs, StartedAt: v.StartedAt.UTC(), Current: c.SignInID != 0 && v.SignInID == c.SignInID}
 		if v.Visible {
 			stream.ItemID, stream.Title, stream.DurationMs = v.Item.PublicID, v.Title, v.Item.DurationMS
 			stream.VersionID, stream.AudioTrackID, stream.Subtitle = v.VersionID, v.Plan.AudioTrackID, v.Plan.Subtitle
@@ -518,7 +547,11 @@ func (s *Server) accountPlayback(r *http.Request, _ None) (AccountPlayback, erro
 		return AccountPlayback{}, err
 	}
 	out.Items = append(out.Items, channels...)
-	out.Limit, err = s.playback.AccountLimit(r.Context(), c.SignInID)
+	if c.SignInID != 0 {
+		out.Limit, err = s.playback.AccountLimit(r.Context(), c.SignInID)
+	} else {
+		out.Limit, err = s.playback.AccountLimitForUser(r.Context(), c.Viewer.UserID)
+	}
 	return out, err
 }
 
@@ -556,11 +589,17 @@ type SeenStream struct {
 func (s *Server) streamsSeenBy(ctx context.Context, viewer db.Viewer, everyone bool) ([]SeenStream, error) {
 	if everyone {
 		all := s.playback.All()
+		ids := make([]int64, len(all))
+		for n, v := range all {
+			ids[n] = v.Item.ID
+		}
+		titles, err := s.db.AccountTitles(ctx, viewer.UserID, ids)
 		out := make([]SeenStream, len(all))
 		for n, v := range all {
-			out[n] = SeenStream{v, true, v.Item.Title}
+			title, ok := titles[v.Item.ID]
+			out[n] = SeenStream{v, ok, title}
 		}
-		return out, nil
+		return out, err
 	}
 	sessions := s.playback.AccountSessions(viewer.UserID)
 	ids := make([]int64, len(sessions))

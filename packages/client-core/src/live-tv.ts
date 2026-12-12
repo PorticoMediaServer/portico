@@ -14,9 +14,10 @@ export type {LiveChannel, DvrOverview, LiveGuideRow, LiveOnNow, LiveProgrammeDet
 /** Which channels, in what order: favourites only, hidden ones too, by number (the default) or by name, one source, one group,
  * or the channels around one (the mini guide). Source, group and around are the server follow-up to the Live TV PR; a server
  * without them answers every channel. */
-export type ChannelChoice = Readonly<{favorites?: boolean; hidden?: boolean; sort?: 'number' | 'name'; source?: string; group?: string; around?: string}>;
+export type ChannelChoice = Readonly<{favorites?: boolean; hidden?: boolean; sort?: 'number' | 'name'; source?: string; group?: string; around?: string; channelIds?: readonly string[]; limit?: number}>;
 const choice = (c: ChannelChoice = {}) => ({...(c.favorites ? {favorites: true} : {}), ...(c.hidden ? {hidden: true} : {}), ...(c.sort === 'name' ? {sort: 'name'} : {}),
-  ...(c.source ? {source: c.source} : {}), ...(c.group ? {group: c.group} : {}), ...(c.around ? {around: c.around} : {})});
+  ...(c.source ? {source: c.source} : {}), ...(c.group ? {group: c.group} : {}), ...(c.around ? {around: c.around} : {}),
+  ...(c.channelIds?.length ? {channelIds: c.channelIds.join(',')} : {}), ...(c.limit ? {limit: c.limit} : {})});
 
 /**
  * The sources and groups to filter by, which come with the first page of channels (definition 11, section 3), in the shape this

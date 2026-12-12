@@ -83,7 +83,7 @@ func probeSandbox(executable string) (string, bool, error) {
 		if detail == "" {
 			detail = err.Error()
 		}
-		return "", false, fmt.Errorf("bubblewrap can't create a sandbox here (user namespaces may be disabled or restricted): %s", detail)
+		return "", false, fmt.Errorf("bubblewrap can't create a sandbox here (unprivileged user namespaces may be blocked by AppArmor, systemd NoNewPrivileges, or container seccomp): %s", detail)
 	}
 	if _, err = librariesFor(executable, configuredLibraries()); err != nil {
 		return "", false, fmt.Errorf("the libraries of %s can't be resolved for the sandbox: %v", executable, err)

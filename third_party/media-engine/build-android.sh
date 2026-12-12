@@ -14,7 +14,7 @@
 #
 # Work files (sources, builds, tools; several GB) go to MEDIA_ENGINE_WORK_DIR, default ./work.
 # Needs: Linux or macOS, the Android NDK named in the lock under $ANDROID_NDK_HOME or
-# $ANDROID_HOME/ndk/, rustup, python3, perl, pkg-config, make, curl. Everything else is installed
+# $ANDROID_HOME/ndk/, python3, perl, pkg-config, make, curl. Everything else is installed
 # into the work directory at the pinned versions.
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 
@@ -57,10 +57,10 @@ me_tools
 set_abi() {
     ABI="$1"
     case "$ABI" in
-        arm64-v8a)   TRIPLE=aarch64-linux-android;    CLANG=aarch64-linux-android$API;     CPU_FAMILY=aarch64; CPU=armv8-a;  FF_ARCH=aarch64; FF_CPU=armv8-a; OSSL=android-arm64;  RUST=aarch64-linux-android ;;
-        armeabi-v7a) TRIPLE=arm-linux-androideabi;    CLANG=armv7a-linux-androideabi$API;  CPU_FAMILY=arm;     CPU=armv7;    FF_ARCH=arm;     FF_CPU=armv7-a; OSSL=android-arm;    RUST=armv7-linux-androideabi ;;
-        x86)         TRIPLE=i686-linux-android;       CLANG=i686-linux-android$API;        CPU_FAMILY=x86;     CPU=i686;     FF_ARCH=x86;     FF_CPU=i686;    OSSL=android-x86;    RUST=i686-linux-android ;;
-        x86_64)      TRIPLE=x86_64-linux-android;     CLANG=x86_64-linux-android$API;      CPU_FAMILY=x86_64;  CPU=x86_64;   FF_ARCH=x86_64;  FF_CPU=x86-64;  OSSL=android-x86_64; RUST=x86_64-linux-android ;;
+        arm64-v8a)   TRIPLE=aarch64-linux-android;    CLANG=aarch64-linux-android$API;     CPU_FAMILY=aarch64; CPU=armv8-a;  FF_ARCH=aarch64; FF_CPU=armv8-a; OSSL=android-arm64  ;;
+        armeabi-v7a) TRIPLE=arm-linux-androideabi;    CLANG=armv7a-linux-androideabi$API;  CPU_FAMILY=arm;     CPU=armv7;    FF_ARCH=arm;     FF_CPU=armv7-a; OSSL=android-arm    ;;
+        x86)         TRIPLE=i686-linux-android;       CLANG=i686-linux-android$API;        CPU_FAMILY=x86;     CPU=i686;     FF_ARCH=x86;     FF_CPU=i686;    OSSL=android-x86    ;;
+        x86_64)      TRIPLE=x86_64-linux-android;     CLANG=x86_64-linux-android$API;      CPU_FAMILY=x86_64;  CPU=x86_64;   FF_ARCH=x86_64;  FF_CPU=x86-64;  OSSL=android-x86_64 ;;
     esac
     PREFIX="$ME_WORK/prefix/$PLATFORM/$ABI"
     BUILD="$ME_WORK/build/$PLATFORM/$ABI"
@@ -210,23 +210,6 @@ build_dav1d() {
 
 build_lcms2() { meson_build lcms2 $(me_lcms2_common_flags) -Dversionedlibs=false; }
 
-build_libdovi() {
-    cd "$ME_WORK/src/libdovi/dolby_vision"
-    local upper; upper=$(echo "$RUST" | tr 'a-z-' 'A-Z_')
-    export "CARGO_TARGET_${upper}_LINKER=$CC"
-    export "CC_${RUST//-/_}=$CC" "AR_${RUST//-/_}=$AR"
-    export CARGO_HOME="$ME_WORK/cargo-home"
-    # Flags separated by 0x1f, so a folder with a space in its name stays one argument.
-    local flags=() f
-    for f in $LDFLAGS_ABI; do flags+=("-Clink-arg=$f"); done
-    while read -r f; do flags+=("$f"); done < <(me_rust_remap_flags)
-    unset RUSTFLAGS
-    export CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; printf '%s' "${flags[*]}")"
-    rustup target list --installed | grep -qx "$RUST" || rustup target add "$RUST"
-    cargo cinstall --profile release-deploy --locked --offline --target "$RUST" --library-type cdylib \
-        --prefix "$PREFIX" --libdir "$PREFIX/lib" --target-dir "$BUILD/libdovi" -j "$ME_JOBS"
-}
-
 build_uchardet() {
     local dir="$BUILD/uchardet"
     rm -rf "$dir"
@@ -284,7 +267,7 @@ build_mpv() {
 
 # ---------------------------------------------------------------------------------------------
 
-ORDER="openssl libiconv fribidi freetype harfbuzz libunibreak libass dav1d lcms2 libdovi uchardet libplacebo ffmpeg mpv"
+ORDER="openssl libiconv fribidi freetype harfbuzz libunibreak libass dav1d lcms2 uchardet libplacebo ffmpeg mpv"
 for name in $ORDER; do
     me_components "$PLATFORM" | grep -qx "$name" || me_die "Component $name is not in sources.lock.json for $PLATFORM."
 done
@@ -304,7 +287,7 @@ component_key() {
         echo "$previous"
         python3 -I -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["components"][sys.argv[2]], sort_keys=True))' "$ME_LOCK" "$name"
         declare -f "build_$name" set_abi write_cross_file meson_build
-        declare -f me_path_forms me_path_map_pairs me_path_map_cflags me_rust_remap_flags me_neutralize
+        declare -f me_path_forms me_path_map_pairs me_path_map_cflags me_neutralize
         declare -f me_ffmpeg_common_flags me_openssl_common_flags me_mpv_common_flags me_libplacebo_common_flags \
             me_libass_common_flags me_harfbuzz_common_flags me_freetype_common_flags me_fribidi_common_flags \
             me_dav1d_common_flags me_lcms2_common_flags
@@ -317,7 +300,6 @@ prepare_source() {
     local name="$1"
     [[ "$EXTRACTED" == *" $name "* ]] && return
     me_extract "$name"
-    [[ "$name" == libdovi ]] && me_vendor_libdovi
     EXTRACTED+="$name "
 }
 

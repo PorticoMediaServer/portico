@@ -154,7 +154,7 @@ sub paint()
         spot.mark.text = ""
         if spot.kind = "repeat" and m.queue <> invalid and m.queue.repeat = "one" then spot.mark.text = "1"
         spot.mark.color = c.accentStrong
-        if on
+        if on and (m.notice = invalid or not m.notice.visible)
             across = spot.size * 296 / 216
             m.ring.width = across
             m.ring.height = across
@@ -394,7 +394,7 @@ end sub
 sub onPlay()
     ask = m.top.play
     stopSession()
-    m.notice.visible = false
+    showNoticeUi(false)
     m.item = ask.item
     m.ask = ask
     m.initialStartOver = (ask.startOver = true)
@@ -488,7 +488,7 @@ sub onSession(event as object)
     m.startKey = invalid
     m.initialStartOver = false
     m.initialStartAtMs = invalid
-    m.notice.visible = false
+    showNoticeUi(false)
     m.session = result.data
     m.playedMs = 0
     m.lastPos = 0.0
@@ -874,6 +874,15 @@ sub stopSession()
     m.session = invalid
 end sub
 
+sub showNoticeUi(showing as boolean)
+    ui = m.top.findNode("playerUi")
+    if ui <> invalid then ui.visible = not showing
+    nb = m.top.findNode("noticeBack")
+    if nb <> invalid then nb.visible = showing
+    if showing and m.ring <> invalid then m.ring.visible = false
+    m.notice.visible = showing
+end sub
+
 sub showError(message as string)
     m.top.findNode("report").control = "stop"
     m.top.findNode("again").control = "stop"
@@ -882,13 +891,13 @@ sub showError(message as string)
     m.notice.title = "Playback failed"
     m.notice.body = message
     m.notice.buttons = [{id: "retry", text: "Try again", icon: "refresh"}, {id: "close", text: "Close", icon: ""}]
-    m.notice.visible = true
+    showNoticeUi(true)
     if m.top.visible then m.notice.active = true
 end sub
 
 sub onNotice(event as object)
     if event.getData() = "retry"
-        m.notice.visible = false
+        showNoticeUi(false)
         m.consecutiveErrors = 0
         m.restarts = 0
         focusHere()
@@ -907,7 +916,7 @@ sub leave()
     stopSession()
     m.top.findNode("again").control = "stop"
     m.audio.control = "stop"
-    m.notice.visible = false
+    showNoticeUi(false)
     m.queue = invalid
     m.parked = false
     m.lastPos = 0.0

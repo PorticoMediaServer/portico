@@ -176,6 +176,8 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   const [synopsisOpen, setSynopsisOpen] = useState(false);
   const {form} = frame, tv = form === 'tv', split = form === 'medium' && window.width > window.height, stacked = form === 'phone' || form === 'medium';
   const [passed, setPassed] = useState(false), [tabsPinned, setTabsPinned] = useState(false), [tabsY, setTabsY] = useState(Number.POSITIVE_INFINITY), [heroEnd, setHeroEnd] = useState(Number.POSITIVE_INFINITY), [wordsTop, setWordsTop] = useState(Number.POSITIVE_INFINITY);
+  const passedRef = useRef(false), pinnedRef = useRef(false), lastEndHeight = useRef(-1);
+  passedRef.current = passed; pinnedRef.current = tabsPinned;
   // TV (detail-tv-3): focus moving into the panel folds the hero to the title and the tabs at the top, the art dims, and
   // the section that holds focus rises to just under them; focus back on the buttons unfolds it. The head stays laid out
   // (it scrolls under the band, its words faded), so Up from the first row finds the buttons again. `where` is the head or a section's index; focus
@@ -183,6 +185,10 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   // does not fold. Nor does a cover page (a person, tv-detail frame 10): its head is short, so the page moves only as far as
   // the control in focus needs and the head stays above the first row.
   const motion = useMotion(), [where, setWhere] = useState<'head' | number>('head');
+  const [synopsisOverflow, setSynopsisOverflow] = useState<Readonly<{text: string; lines: number; truncated: boolean}>>();
+  const synopsisTruncated = synopsis !== undefined && synopsisOverflow?.text === synopsis && synopsisOverflow.lines === spec.readMoreLines[form]
+    ? synopsisOverflow.truncated : undefined;
+  const topRef = useRef<View>(null), barTopRef = useRef<View>(null);
   const folded = tv && !scroller && !cover && (collapsed ?? where !== 'head');
   const restored = useRef(false), scroll = useRef<ScrollView>(null), ys = useRef({content: 0, column: 0, sections: [] as number[]}), [bandHeight, setBandHeight] = useState(0);
   const fold = useSharedValue(0);
@@ -314,16 +320,17 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     {/* TV (rule 14, tv.html 3): no tagline in the hero; About carries it with the whole synopsis. */}
     {!stacked && !tv && tagline !== undefined && <Text style={[theme.type.rowLabel, {color: theme.colors.text}]}>{tagline}</Text>}
     {synopsis !== undefined && (readMore && !readMore.expanded
-      ? <PreviewText text={synopsis} lines={spec.readMoreLines[form]} style={synopsisStyle}/>
+      ? <PreviewText text={synopsis} lines={spec.readMoreLines[form]} style={synopsisStyle}
+          onTruncated={truncated => setSynopsisOverflow(current => current?.text === synopsis && current.lines === spec.readMoreLines[form] && current.truncated === truncated ? current : {text: synopsis, lines: spec.readMoreLines[form], truncated})}/>
       // TV (rule 14, Justin 17 Nov: "the synopsis keeps two lines"): two lines here, the whole synopsis in About.
       : tv ? <PreviewText text={synopsis} lines={spec.synopsisLines.tv} style={synopsisStyle}/>
       : readMore || synopsisOpen ? <Text style={synopsisStyle}>{synopsis}</Text>
       : <Focusable accessibilityRole="button" accessibilityLabel={synopsis} accessibilityHint={defaultI18n.t('web.person.readMore')} onPress={() => setSynopsisOpen(true)} testID="title-synopsis">
         <PreviewText text={synopsis} lines={spec.synopsisLines[form]} style={synopsisStyle}/></Focusable>)}
-    {readMore && <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.md}}>
+    {readMore && (readMore.expanded || synopsisTruncated !== false || readMore.note !== undefined) && <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.md}}>
       {/* A phone's is a plain bold link under the paragraph (frame 7); wider forms keep the chevron. */}
-      <Button variant={form === 'phone' ? 'link' : 'text'} size="xs" trailingIcon={form === 'phone' ? undefined : readMore.expanded ? 'i-chup' : 'i-chdown'} textStyle={form === 'phone' ? {color: theme.colors.text} : undefined}
-        accessibilityState={readMore.expanded !== undefined ? {expanded: readMore.expanded} : undefined} testID="title-read-more" onPress={readMore.onPress}>{readMore.label}</Button>
+      {(readMore.expanded || synopsisTruncated !== false) && <Button variant={form === 'phone' ? 'link' : 'text'} size="xs" trailingIcon={form === 'phone' ? undefined : readMore.expanded ? 'i-chup' : 'i-chdown'} textStyle={form === 'phone' ? {color: theme.colors.text} : undefined}
+        accessibilityState={readMore.expanded !== undefined ? {expanded: readMore.expanded} : undefined} testID="title-read-more" onPress={readMore.onPress}>{readMore.label}</Button>}
       {readMore.note !== undefined && <Text style={[theme.type.rowHelp, {color: theme.colors.textTertiary}]}>{readMore.note}</Text>}
     </View>}
     {quote && <QuoteBlock label={quote.label} text={quote.text}/>}
@@ -343,7 +350,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   const actionsId = `title.actions.${testID ?? 'page'}.${title}`;
   const row = actionRow && tv ? <FocusRegion id={actionsId} orientation="horizontal" loadingHold={loading}>{actionRow}</FocusRegion> : actionRow;
   const track = theme.spec.card.progress.height[theme.column];
-  const resumeBar = lineUnder ? <View accessibilityRole="progressbar" accessibilityValue={{min: 0, max: 1, now: primary!.progress}} style={{flex: 1, height: track, borderRadius: track, overflow: 'hidden', backgroundColor: alpha(theme.colors.text, theme.spec.card.progress.trackAlpha)}}>
+  const resumeBar = lineUnder ? <View accessibilityRole="progressbar" accessibilityValue={{min: 0, max: 100, now: Math.round(primary!.progress! * 100)}} style={{flex: 1, height: track, borderRadius: track, overflow: 'hidden', backgroundColor: alpha(theme.colors.text, theme.spec.card.progress.trackAlpha)}}>
     <View style={{width: `${primary!.progress! * 100}%`, height: track, backgroundColor: theme.colors.accentStrong}}/></View> : null;
   // A phone page with no Start over under its buttons (an audiobook: Start over is in its ⋯, collections 41a) draws the bar
   // and the time left on one line.
@@ -365,9 +372,9 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   // The head: the art box with the words hanging from its bottom edge, or the cover beside them.
   const discs = !tv && <View pointerEvents="box-none" style={{position: 'absolute', zIndex: theme.layers.sticky, left: theme.space.sm, right: theme.space.sm, top: discTop, flexDirection: 'row', justifyContent: 'space-between'}}>
     <RoundBarButton icon="i-left" label={back.label} onPress={back.onPress} testID={back.testID}/>
-    {topControl ?? (topAction && <RoundBarButton icon={topAction.icon} label={topAction.label} onPress={topAction.onPress} disabled={topAction.disabled} testID={topAction.testID}/>)}
+    {topControl ?? (topAction && <RoundBarButton ref={topRef} icon={topAction.icon} label={topAction.label} onPress={() => topAction.onPress(topRef)} disabled={topAction.disabled} testID={topAction.testID}/>)}
   </View>;
-  const body = <View style={{gap: theme.space.sm, alignItems: stacked ? 'center' : 'flex-start', alignSelf: 'stretch'}}>{stacked ? <>{row}{resumeLine}{placeRow}{words}{pickerRow}</> : <>{words}<View style={{marginTop: spec.actionGap[form] - theme.space.sm, gap: theme.space.sm}}>{row}{resumeLine}{placeRow}</View></>}</View>;
+  const body = <View style={{gap: theme.space.sm, alignItems: stacked ? 'center' : 'flex-start', alignSelf: 'stretch'}}>{stacked ? <>{row}{resumeLine}{placeRow}{words}{pickerRow}</> : <>{words}<View style={{alignSelf: lineUnder ? 'stretch' : undefined, marginTop: spec.actionGap[form] - theme.space.sm, gap: theme.space.sm}}>{row}{resumeLine}{placeRow}</View></>}</View>;
   // An artist's circle on TV is at the right with its rings drawn around it (tv-more frame 8).
   const artistTV = tv && cover?.shape === 'circle' && !!cover.large, ring = spec.parts.artistCircleTV;
   // A square cover on TV (an album, tv-more frame 6) sits level with the words, its head starting where an artist's does,
@@ -461,7 +468,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
       <View style={{height: barHeight, paddingTop: insets.top, paddingHorizontal: theme.space.sm, flexDirection: 'row', alignItems: 'center', gap: theme.space.controlGap}}>
         <RoundBarButton icon="i-left" label={back.label} onPress={back.onPress}/>
         <Text accessibilityRole="header" style={[theme.type.barTitle, {flex: 1, textAlign: 'center', color: theme.colors.text}]}>{title}</Text>
-        {topControl ?? (topAction ? <RoundBarButton icon={topAction.icon} label={topAction.label} onPress={topAction.onPress}/> : <View style={{width: roundBarSize}}/>)}
+        {topControl ?? (topAction ? <RoundBarButton ref={barTopRef} icon={topAction.icon} label={topAction.label} onPress={() => topAction.onPress(barTopRef)}/> : <View style={{width: roundBarSize}}/>)}
       </View>
       {(held || tabsPinned) && tabBar()}
     </> : <View style={{minHeight: barHeight, paddingTop: insets.top, paddingLeft: frame.gutter, paddingRight: frame.rightGutter, flexDirection: 'row', alignItems: 'center', gap: theme.space.md}}>
@@ -471,7 +478,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
       {/* The tabs stand on the bar's lower edge, so their rule is the bar's own and the selected underline meets it (desktop-detail f3). */}
       <View style={{flex: 1, minWidth: 0, alignSelf: 'flex-end'}}>{tabs && <Tabs items={tabs.items} value={tabs.value} onValueChange={tabs.onValueChange} contentContainerStyle={{paddingHorizontal: 0}}/>}</View>
       {primary && <Button variant="primary" size="small" align="center" icon={primary.icon} disabled={primary.disabled || loading} onPress={primary.onPress}>{primary.label}</Button>}
-      {pinned.map(action => <Button key={action.label} variant="glass" size="small" align="center" iconOnly icon={action.icon} accessibilityLabel={action.label} accessibilityState={{selected: action.active}} disabled={action.disabled || loading} onPress={action.onPress}/>)}
+      {pinned.map(action => <Button key={action.label} variant="glass" size="small" align="center" iconOnly icon={action.icon} accessibilityLabel={action.label} accessibilityState={{selected: action.active}} disabled={action.disabled || loading} onPress={() => action.onPress()}/>)}
     </View>}
   </View>;
 
@@ -526,8 +533,18 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
           const {contentOffset: {y}, contentSize, layoutMeasurement} = event.nativeEvent;
           scrollY.current = y;
           // An overscroll past the top (an iOS bounce, a fling as the window turns) reports a negative offset: the page remembers 0.
-          if (!tv) {setPassed(y > barAt); setTabsPinned(y > tabsY - barHeight); scrollMemory?.onOffset(Math.max(0, y));}
-          if (onEnd && contentSize.height - y - layoutMeasurement.height < layoutMeasurement.height) onEnd();
+          if (!tv) {
+            const nextPassed = y > barAt, nextPinned = y > tabsY - barHeight;
+            if (nextPassed !== passedRef.current) {passedRef.current = nextPassed; setPassed(nextPassed);}
+            if (nextPinned !== pinnedRef.current) {pinnedRef.current = nextPinned; setTabsPinned(nextPinned);}
+            scrollMemory?.onOffset(Math.max(0, y));
+          }
+          const nearEnd = contentSize.height - y - layoutMeasurement.height < layoutMeasurement.height;
+          if (!nearEnd) lastEndHeight.current = -1;
+          else if (onEnd && contentSize.height !== lastEndHeight.current) {
+            lastEndHeight.current = contentSize.height;
+            onEnd();
+          }
         }}><FrameReveal.Provider value={revealTouch}>{page}</FrameReveal.Provider></ScrollView>}
     {band}
     {/* Back and the top action stay put over the page while the hero scrolls (phone-detail d1); the bar takes their place once it has gone. */}

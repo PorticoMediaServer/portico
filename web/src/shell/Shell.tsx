@@ -12,7 +12,7 @@ import {AccountMenu, ProfileAvatar, ProfileAvatarFace, type ProfileIdentity, typ
 import type {FactPart} from '@core/presentation/kit-model/index.ts';
 import {Icon} from '../kit/Icon';
 import {PhoneSelectionProvider, PhoneSelectionSlot, usePhoneSelectionPresent} from '../kit/selection';
-import {MenuItem,Dialog} from '../kit/overlays';
+import {MenuItem, Dialog, usePresence, useRetained} from '../kit/overlays';
 import {TextField,Button} from '../kit/controls';
 import {activeLibraryId, isLibraryLocation, rememberLibrary, rememberedLibrary, showOwnerActivity} from './model';
 import {forgetTitleLibrary, noteLibraryVisit, titleLibrary} from './title-library';
@@ -129,8 +129,11 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
   const chooseProfile=async(profile:ProfileIdentity,pin='')=>{if(!onSwitchProfile || profileProof.current !== JSON.stringify([switchAuthorityKey(identity), profileTargetKey(profile)]))return;profileRequest.current?.abort();const controller=profileRequest.current=new AbortController();setProfileBusy(true);setProfileError(undefined);try{await onSwitchProfile(profile.id,pin,controller.signal);if(!controller.signal.aborted)setProfileChoice(undefined);}catch(error){if(!controller.signal.aborted)setProfileError(error);}finally{if(profileRequest.current===controller)setProfileBusy(false);}};
   const [accountOpen, setAccountOpen] = useState(false), [moreOpen, setMoreOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false), bell = useRef<HTMLButtonElement>(null), closeBell = () => setBellOpen(false);
+  const bellPresent = usePresence(bellOpen, 160);
   const NotificationsPopover = webScreens.get('notifications')?.shellPopover;
   const [switchOpening, setSwitchOpening] = useState<SwitchProfileServerOpening>(), [hostedSelection, setHostedSelection] = useState<HostedSwitchSelection>();
+  const shownSwitchOpening = useRetained(switchOpening);
+  const switchPresent = usePresence(!!switchOpening, 160);
   const switchOwner = useRef<SwitchProfileServerOpening | undefined>(undefined);
   const offerKey = switchOfferKey(identity);
   const committedSwitch = useRef<{key: string; pathname: string; selectServer: typeof onSwitchServer; selectProfile: typeof onSwitchProfile} | undefined>(undefined);
@@ -187,6 +190,7 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
   useEffect(() => { setAccountOpen(false); setMoreOpen(false); setBellOpen(false); }, [pathname, navigation]);
   const openLibraries = () => {
     if (pathname.startsWith('/library/')) { void navigate({to: '/libraries'}); return; }
+    if (pathname === '/libraries') return;
     const id = rememberedLibrary(libraryMemory(), viewer, identity.libraries);
     if (id) void navigate({to: '/library/$libraryId', params: {libraryId: id}});
     else void navigate({to: '/libraries'});
@@ -246,7 +250,7 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
           {/* desktop-search "Notifications": the bell opens a panel over the open page; no route change. */}
           <button ref={bell} type="button" className={styles.icon} aria-haspopup="dialog" aria-expanded={bellOpen} aria-label={identity.unread > 0 ? t('next.home.shell.unread', {count: identity.unread}) : t('next.home.shell.notifications')}
             onClick={() => setBellOpen(value => !value)}><Icon name="i-bell" size={22} />{identity.showNotificationDot && identity.unread > 0 && <span className={styles.dot} />}</button>
-          {bellOpen && NotificationsPopover && <NotificationsPopover anchorRef={bell} onClose={closeBell} />}
+          {bellPresent && NotificationsPopover && <NotificationsPopover open={bellOpen} anchorRef={bell} onClose={closeBell} />}
           {identity.capabilities?.manageServer === true && !manageLocked && showOwnerActivity(viewer.role, desktop) && !awayShown && <OwnerActivity />}
           {account}
         </div>
@@ -280,7 +284,7 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
         {phoneSelection ?? (screenSelectionPresent ? <PhoneSelectionSlot/> : <nav className={styles.tabbar} aria-label={t('next.home.shell.main')}>
           <Link to="/" activeOptions={{exact: true}} activeProps={{'aria-current': 'page'}}><Icon name="i-home" size={22} /><span>{t('next.home.shell.home')}</span></Link>
           <Link to="/search" search={{q: lastSearch.current}} activeOptions={{includeSearch: false}} activeProps={{'aria-current': 'page'}}><Icon name="i-search" size={22} /><span>{t('next.home.shell.search')}</span></Link>
-          <button type="button" aria-current={isLibraryLocation(pathname) || activeLibrary ? 'page' : undefined} onClick={openLibraries}><Icon name="i-grid" size={22} /><span>{t('next.home.shell.libraries')}</span></button>
+          <button type="button" aria-current={isLibraryLocation(pathname) || activeLibrary ? 'page' : undefined} onClick={openLibraries}><Icon name="i-library" size={22} /><span>{t('next.home.shell.libraries')}</span></button>
           {identity.liveAvailable && <Link to="/live" activeProps={{'aria-current': 'page'}}><Icon name="i-tv" size={22} /><span>{t('next.home.shell.live')}</span></Link>}
           <Link to="/saved" activeProps={{'aria-current': 'page'}}><Icon name="i-bookmark" size={22} /><span>{t('next.home.shell.saved')}</span></Link>
         </nav>)}
@@ -294,7 +298,7 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
       {profileChoice?.pinRequired&&<TextField type="password" inputMode="numeric" maxLength={4} autoComplete="off" label={t('accounts.profiles.pinForProfile',{profile:profileDisplay?.name ?? profileChoice.name})} value={profilePin} onChange={event=>setProfilePin(event.currentTarget.value)} onKeyDown={event=>{if(profileChoice&&enterContinuesProfile({key:event.key,isComposing:event.nativeEvent.isComposing},profileChoice.pinRequired,profilePin,profileBusy)&&lockSeconds===0){event.preventDefault();void chooseProfile(profileChoice,profilePin);}}} error={dialogText.pin} />}
       {dialogText.failure&&<p role="alert">{dialogText.failure}</p>}
     </Dialog>
-    {switchOpening && <SwitchProfileServerHost opening={switchOpening} presentation={identity} close={() => {if (switchOwner.current === switchOpening) switchOwner.current = undefined; setSwitchOpening(current => current === switchOpening ? undefined : current);}} />}
+    {switchPresent && shownSwitchOpening && <SwitchProfileServerHost open={!!switchOpening} opening={shownSwitchOpening} presentation={identity} close={() => {if (switchOwner.current === shownSwitchOpening) switchOwner.current = undefined; setSwitchOpening(current => current === shownSwitchOpening ? undefined : current);}} />}
     {overlays}
   </div>;
 }

@@ -1,11 +1,14 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strconv"
+	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/sorttext"
 )
@@ -262,13 +265,16 @@ func fileKeys(keys []ItemKey) []ItemKey {
 }
 
 // rename gives a stored item the names its files now have. Its details are only rewritten
-// while nobody has matched or edited it; its place under a parent always follows the files.
+// while nobody has matched it and each field is unlocked; its place under a parent always
+// follows the files.
 func (im *importer) rename(id int64, it *ImportItem, parent *importedItem) (*importedItem, error) {
 	item := &importedItem{id: id}
-	var root, oldParent, rating, locked sql.NullInt64
+	var root, oldParent, rating sql.NullInt64
+	var curTitle string
+	var locked sql.NullString
 	var match MatchState
-	err := im.queryRow(`SELECT root_id, parent_id, rating_age, match_state, locked_fields IS NOT NULL FROM items WHERE id = ?`, id).
-		Scan(&root, &oldParent, &rating, &match, &locked)
+	err := im.queryRow(`SELECT root_id, parent_id, rating_age, match_state, title, locked_fields FROM items WHERE id = ?`, id).
+		Scan(&root, &oldParent, &rating, &match, &curTitle, &locked)
 	if err != nil {
 		return nil, err
 	}
@@ -277,17 +283,38 @@ func (im *importer) rename(id int64, it *ImportItem, parent *importedItem) (*imp
 		age := int(rating.Int64)
 		item.ratingAge = &age
 	}
-	if match == MatchNone && locked.Int64 == 0 && !it.RereadLocal {
-		if _, err := im.exec(`UPDATE items SET title = ?, sort_title = ?, year = ?, updated_at = ? WHERE id = ?`,
-			it.Title, sorttext.Key(it.Title, it.SortTitle, it.Language), nz(it.Year), im.now, id); err != nil {
-			return nil, err
+	locks := fieldSet(locked)
+	if match == MatchNone && !it.RereadLocal {
+		sets, args := "updated_at = ?", []any{im.now}
+		effectiveTitle := curTitle
+		if !locks[FieldTitle] {
+			effectiveTitle = it.Title
+			sets += ", title = ?"
+			args = append(args, it.Title)
 		}
-		if err := im.ownSortTitle(id, it.SortTitle); err != nil {
-			return nil, err
+		if !locks[FieldSortTitle] {
+			sets += ", sort_title = ?"
+			args = append(args, sorttext.Key(effectiveTitle, it.SortTitle, it.Language))
 		}
-		// A renamed file is not read again, so the title written inside it is put back here.
-		if err := useEmbeddedTitle(im.batchTx, id, im.now); err != nil {
-			return nil, err
+		if !locks[FieldYear] {
+			sets += ", year = ?"
+			args = append(args, nz(it.Year))
+		}
+		if len(args) > 1 {
+			if _, err := im.exec(`UPDATE items SET `+sets+` WHERE id = ?`, append(args, id)...); err != nil {
+				return nil, err
+			}
+			if !locks[FieldSortTitle] {
+				if err := im.ownSortTitle(id, it.SortTitle); err != nil {
+					return nil, err
+				}
+			}
+			// A renamed file is not read again, so the title written inside it is put back here.
+			if !locks[FieldTitle] {
+				if err := useEmbeddedTitle(im.batchTx, id, im.now); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 	if parent != nil && (parent.id != item.parentID || it.IndexNumber != nil) {
@@ -339,6 +366,184 @@ func (im *importer) rename(id int64, it *ImportItem, parent *importedItem) (*imp
 		}
 	}
 	return item, appendChange(im.tx, Change{At: im.now, Topic: TopicItem, Op: OpUpdated, RefID: id, LibraryID: im.batch.LibraryID})
+}
+
+// reread brings a stored title up to date with a file that changed where it is: its name,
+// year and place (a track retagged onto another album moves there), and its artists and
+// genres. A title that was matched keeps its provider details and only changes place; an
+// unmatched title respects per-field locks so locking one field does not freeze the rest.
+func (im *importer) reread(found *importedItem, it *ImportItem, parent *importedItem, keys []ItemKey) error {
+	var match MatchState
+	var locked sql.NullString
+	if err := im.queryRow(`SELECT match_state, locked_fields FROM items WHERE id = ?`, found.id).Scan(&match, &locked); err != nil {
+		return err
+	}
+	renamed, err := im.rename(found.id, it, parent)
+	if err != nil {
+		return err
+	}
+	*found = *renamed
+	names := map[string]bool{}
+	for _, key := range keys {
+		if key.Kind == KeyName {
+			names[key.Key] = true
+		}
+	}
+	rows, err := im.tx.Query(`SELECT key FROM item_keys WHERE item_id = ? AND kind = ?`, found.id, KeyName)
+	if err != nil {
+		return err
+	}
+	var old []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			rows.Close()
+			return err
+		}
+		old = append(old, key)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, key := range old {
+		if names[key] {
+			continue
+		}
+		if _, err := im.exec(`DELETE FROM item_keys WHERE library_id = ? AND kind = ? AND key = ?`, im.batch.LibraryID, KeyName, key); err != nil {
+			return err
+		}
+		delete(im.items, ItemKey{Kind: KeyName, Key: key})
+	}
+	if it.RereadLocal {
+		return im.rereadSeries(found.id, it)
+	}
+	if match != MatchNone {
+		return nil
+	}
+	if err := im.rereadSeries(found.id, it); err != nil {
+		return err
+	}
+	if err := im.describeReading(found.id, it); err != nil {
+		return err
+	}
+	locks := fieldSet(locked)
+	if !locks[FieldCredits] {
+		if _, err := im.exec(`DELETE FROM credits WHERE item_id = ?`, found.id); err != nil {
+			return err
+		}
+		for position, credit := range it.Credits {
+			personID, err := im.personID(credit)
+			if err != nil {
+				return err
+			}
+			if err := im.insertCredit(found.id, position, personID, credit.Role, credit.Character); err != nil {
+				return err
+			}
+		}
+	}
+	// Replace only unlocked file-driven tag kinds; owner labels and title-data moods stay.
+	for _, spec := range []struct{ kind, field string }{{TagGenre, FieldGenres}, {TagStudio, FieldStudios}, {TagCountry, FieldCountries}} {
+		if locks[spec.field] {
+			continue
+		}
+		if _, err := im.exec(`DELETE FROM item_tags WHERE item_id = ? AND tag_id IN (SELECT id FROM tags WHERE kind = ?)`, found.id, spec.kind); err != nil {
+			return err
+		}
+		for _, tag := range it.Tags {
+			if tag.Kind != spec.kind {
+				continue
+			}
+			tagID, err := im.tagID(tag)
+			if err != nil {
+				return err
+			}
+			if err := im.tagItem(found.id, tagID); err != nil {
+				return err
+			}
+		}
+	}
+	return im.flagHolders(found.id)
+}
+
+// applyImportExtras persists NFO and folder-derived item extras (edition, lockdata,
+// displaySeason/displayEpisode, auto episode order, and reread labels).
+func (im *importer) applyImportExtras(id int64, it *ImportItem, reread bool) error {
+	if !reread && it.Edition == "" && it.DisplaySeason == nil && it.DisplayEpisode == nil && it.AutoOrder == "" && it.ExtraSubtype == "" && !it.LockAll {
+		return nil
+	}
+	var locked sql.NullString
+	if err := im.queryRow(`SELECT locked_fields FROM items WHERE id = ?`, id).Scan(&locked); err != nil {
+		return err
+	}
+	locks := fieldSet(locked)
+	if it.Edition != "" && (!reread || (slices.Contains(it.LocalFields, FieldEdition) && !locks[FieldEdition])) {
+		if _, err := im.exec(`UPDATE items SET edition = ? WHERE id = ?`, it.Edition, id); err != nil {
+			return err
+		}
+	}
+	if it.DisplaySeason != nil {
+		if _, err := im.exec(`UPDATE items SET extra = json_set(ifnull(extra, '{}'), '$.displaySeason', ?) WHERE id = ?`, *it.DisplaySeason, id); err != nil {
+			return err
+		}
+	}
+	if it.DisplayEpisode != nil {
+		if _, err := im.exec(`UPDATE items SET extra = json_set(ifnull(extra, '{}'), '$.displayEpisode', ?) WHERE id = ?`, *it.DisplayEpisode, id); err != nil {
+			return err
+		}
+	}
+	if it.AutoOrder != "" {
+		if err := im.setAutoOrder(id, it.AutoOrder); err != nil {
+			return err
+		}
+	}
+	if it.ExtraSubtype != "" {
+		if _, err := im.exec(`UPDATE items SET extra = json_set(ifnull(extra, '{}'), '$.extraType', ?) WHERE id = ?`, it.ExtraSubtype, id); err != nil {
+			return err
+		}
+	}
+	if it.LockAll {
+		for _, field := range LockableFields {
+			locks[field] = true
+		}
+		if _, err := im.exec(`UPDATE items SET locked_fields = ? WHERE id = ?`, fieldList(sortedFields(locks)), id); err != nil {
+			return err
+		}
+	}
+	if reread {
+		addedLabel := false
+		for _, tag := range it.Tags {
+			if tag.Kind != TagLabel {
+				continue
+			}
+			tagID, err := im.tagID(tag)
+			if err != nil {
+				return err
+			}
+			if err := im.tagItem(id, tagID); err != nil {
+				return err
+			}
+			addedLabel = true
+		}
+		if addedLabel {
+			return im.labelsChanged(id)
+		}
+	}
+	return nil
+}
+
+// setAutoOrder records a scanner-inferred episode order (such as "absolute" for anime) on
+// a show only when no order has been set yet, so an owner's choice is never overwritten.
+func (im *importer) setAutoOrder(id int64, order string) error {
+	_, err := im.exec(`UPDATE items SET extra = json_set(ifnull(extra, '{}'), '$.episodeOrder', ?)
+		WHERE id = ? AND ifnull(extra ->> '$.episodeOrder', '') = ''`, order, id)
+	return err
+}
+
+// recordAdded notes a newly inserted title's row ID for post-scan title.added webhooks.
+func (im *importer) recordAdded(stats *ImportStats, kind ItemKind, id int64) {
+	if stats != nil && kind != KindSeason && kind != KindExtra {
+		stats.AddedIDs = append(stats.AddedIDs, id)
+	}
 }
 
 // relate ties an extra to the title it belongs to.
@@ -445,4 +650,54 @@ func (im *importer) linkSidecars(mediaID int64, v *ImportVersion, onlyTouched bo
 		}
 	}
 	return nil
+}
+
+// FetchedPicture pairs an images row id with the hash of the fetched artwork file.
+type FetchedPicture struct {
+	ID   int64
+	Hash string
+}
+
+// PicturesFetched records a batch of fetched pictures and removes gone ones in a single
+// background transaction so FetchPictures does not fsync once per image.
+func (d *DB) PicturesFetched(ctx context.Context, fetched []FetchedPicture, gone []int64) error {
+	if len(fetched) == 0 && len(gone) == 0 {
+		return nil
+	}
+	return d.write(ctx, Background, func(tx *sql.Tx) error {
+		b := newBatchTx(tx)
+		defer b.close()
+		for _, id := range gone {
+			if _, err := b.exec(`DELETE FROM images WHERE id = ? AND file_hash IS NULL AND source = 3`, id); err != nil {
+				return err
+			}
+		}
+		now := time.Now().UnixMilli()
+		changed := map[int64]int64{} // item_id -> library_id
+		for _, pic := range fetched {
+			var item, library int64
+			var role ImageRole
+			err := b.queryRow(`SELECT i.item_id, i.role, t.library_id FROM images i JOIN items t ON t.id = i.item_id WHERE i.id = ?`, pic.ID).
+				Scan(&item, &role, &library)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if _, err := b.exec(`UPDATE images SET file_hash = ? WHERE id = ? AND file_hash IS NULL`, pic.Hash, pic.ID); err != nil {
+				return err
+			}
+			if err := selectPicture(b, item, role); err != nil {
+				return err
+			}
+			changed[item] = library
+		}
+		for item, library := range changed {
+			if err := appendChange(tx, Change{At: now, Topic: TopicItem, Op: OpUpdated, RefID: item, LibraryID: library}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

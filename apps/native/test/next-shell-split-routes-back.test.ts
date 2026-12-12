@@ -170,7 +170,6 @@ test('registerNativeRoutes registers explicit Touch and TV route tables idempote
     './music-route': {createNativeTVMusicRenderer: factory('music')},
     './audiobooks-route': {createNativeBookRenderer: factory('book')},
     './people-route': {createNativePersonRenderer: factory('person')},
-    './reading-search-route': {createNativeReadingSearchModule: factory('search-reading')},
     './library-settings-route': {createNativeLibrarySettingsRenderer: factory('library-settings')},
     './licences-route': {createNativeLicencesRenderer: factory('licenses')},
     './customize-route': {createNativeHomeCustomizeRenderer: factory('home-customize')},
@@ -211,7 +210,7 @@ test('registerNativeRoutes registers explicit Touch and TV route tables idempote
   for (const dest of ['library', 'libraries', 'search', 'settings', 'live', 'saved'] as const) {
     assert.equal(touchRegistry.hasDestination(dest), true, `Touch registers destination ${dest}`);
   }
-  for (const route of ['profiles', 'servers', 'collection', 'music', 'book', 'audiobook', 'person', 'search-genre', 'search-genres', 'search-reading',
+  for (const route of ['profiles', 'servers', 'collection', 'music', 'book', 'audiobook', 'person', 'search-genre', 'search-genres',
     'server-dashboard', 'server-settings', 'settings-equalizer', 'library-settings', 'licenses', 'home-customize', 'home-see-all', 'together',
     'saved-view', 'saved-destination', 'downloads', 'edit-pins', 'library-edit-pins', 'read', 'read-book', 'read-series', 'read-periodical',
     'settings-page', 'notifications', 'recordings', 'server-feedback', 'title', 'channel'] as const) {
@@ -226,7 +225,7 @@ test('registerNativeRoutes registers explicit Touch and TV route tables idempote
   for (const dest of ['library', 'libraries', 'search', 'settings', 'live', 'saved'] as const) {
     assert.equal(tvRegistry.hasDestination(dest), true, `TV registers destination ${dest}`);
   }
-  for (const route of ['profiles', 'servers', 'collection', 'music', 'book', 'audiobook', 'person', 'search-genre', 'search-genres', 'search-reading',
+  for (const route of ['profiles', 'servers', 'collection', 'music', 'book', 'audiobook', 'person', 'search-genre', 'search-genres',
     'server-dashboard', 'server-settings', 'settings-equalizer', 'library-settings', 'licenses', 'home-customize', 'home-see-all', 'together',
     'saved-view', 'saved-destination', 'title', 'channel'] as const) {
     assert.equal(tvRegistry.hasRoute(route), true, `TV registers route ${route}`);

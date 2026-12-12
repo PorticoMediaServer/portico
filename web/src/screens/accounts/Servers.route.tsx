@@ -7,7 +7,7 @@ import {router} from '../../router';
 import {createBrowserAccountEntry, type BrowserAccountEntry} from '../../platform/account-entry';
 import {browserAccountOrigin} from '../../platform/account-origin';
 import {porticoAccountHolder} from '../../platform/portico-account-holder';
-import {browserAppSessions, observeBrowserSessionChanges} from '../../platform/server-connections';
+import {browserAppSessions, observeBrowserSessionChanges, readEntryAppSessions} from '../../platform/server-connections';
 import {browserAppSessionActions, signOutBrowserPorticoAccount} from '../../platform/app-sessions';
 import {browserServerDisplay} from '../../platform/server-display';
 import {Button} from '../../kit/controls';
@@ -248,7 +248,7 @@ function BoundServers({entry, form}: {entry: BrowserAccountEntry; form: AccountS
     if (!alive.current) return;
     setBusy(true); setError(undefined);
     try {
-      const saved = await browserAppSessions().read();
+      const saved = await readEntryAppSessions();
       if (!alive.current || controller.signal.aborted) return;
       const names = await browserServerDisplay().choices(saved.servers.map(({signIn, connection}) => ({signIn, pin: connection.pin, origin: connection.logicalOrigin})), controller.signal);
       if (!alive.current || controller.signal.aborted) return;

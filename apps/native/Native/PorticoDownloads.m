@@ -341,6 +341,20 @@ static NSString *PorticoSafeFileName(NSString *value) {
           [self changed:identifier force:YES];
         }
       }
+      // Sweep unreferenced download subdirectories left behind by crashes or interrupted removals.
+      NSArray<NSURL *> *contents = [[NSFileManager defaultManager] contentsOfDirectoryAtURL:[self root]
+                                                                 includingPropertiesForKeys:@[NSURLIsDirectoryKey]
+                                                                                    options:0
+                                                                                      error:nil];
+      for (NSURL *item in contents) {
+        NSNumber *isDir = nil;
+        if (![item getResourceValue:&isDir forKey:NSURLIsDirectoryKey error:nil] || !isDir.boolValue) continue;
+        NSString *name = item.lastPathComponent;
+        if (!name.length || [name hasPrefix:@"."]) continue;
+        if (!self->_entries[name] && ![live containsObject:name]) {
+          [[NSFileManager defaultManager] removeItemAtURL:item error:nil];
+        }
+      }
       if (changed) [self saveManifest];
     });
   }];

@@ -34,16 +34,18 @@ export interface NativeListeningBridge {
  /** The playing book part's chapter steps for the lock screen's Previous and Next (MU-7). */
  listeningChapters?(owner:string,plan:BookChapterSteps|null):Promise<unknown>;
 }
-// Keep the bridge capability bounds aligned with the Apple and Android producers.
-const nativeListeningRates: readonly number[] = [.5,.75,1,1.25,1.5,1.75,2,2.5,3];
+// Keep the bridge capability bounds aligned with the Apple and Android producers (0.25x presets + 0.1x audiobook steps).
+const isValidNativeListeningRate = (rate: unknown): rate is number =>
+  typeof rate === 'number' && Number.isFinite(rate) && rate >= 0.5 && rate <= 3 && Math.abs(rate * 20 - Math.round(rate * 20)) < 0.001;
 /** The checks every native listening snapshot passes. */
 function checkNativeStatus(raw:any,owner:string){
  if(!raw||raw.owner!==owner||!Number.isSafeInteger(raw.sequence)||raw.sequence<1||!['playing','paused'].includes(raw.intent)||!Number.isFinite(raw.positionSeconds)||raw.positionSeconds<0||!Number.isFinite(raw.rate)||raw.rate<=0||!Number.isSafeInteger(raw.commandRevision)||raw.commandRevision<0||typeof raw.route!=='string'||raw.route.length>4096||![raw.observed,raw.ready,raw.seeking,raw.ended,raw.terminal].every(v=>typeof v==='boolean')||raw.error!==null&&typeof raw.error!=='string'||!listeningDeadline(raw.deadlines?.sleepAtMs)||!listeningDeadline(raw.deadlines?.passoutAtMs))throw new Error('Invalid native listening snapshot.');
  for(const key of ['rendering','eqApplied','levelingApplied','timerStopped','rateWaiting'] as const)if(raw[key]!==undefined&&typeof raw[key]!=='boolean')throw new Error('Invalid native render status.');
  if(raw.levelingGainDb!==undefined&&(typeof raw.levelingGainDb!=='number'||!Number.isFinite(raw.levelingGainDb)||raw.levelingGainDb<-60||raw.levelingGainDb>30))throw new Error('Invalid native applied gain.');
  if(raw.effectiveRate!==undefined&&(!Number.isFinite(raw.effectiveRate)||raw.effectiveRate<0||raw.effectiveRate>3))throw new Error('Invalid native effective rate.');
- if(raw.supportedRates!==undefined&&(!Array.isArray(raw.supportedRates)||raw.supportedRates.length>nativeListeningRates.length||raw.supportedRates.some((rate:unknown)=>typeof rate!=='number'||!nativeListeningRates.includes(rate))))throw new Error('Invalid native supported rates.');
+ if(raw.supportedRates!==undefined&&(!Array.isArray(raw.supportedRates)||raw.supportedRates.length>32||new Set(raw.supportedRates).size!==raw.supportedRates.length||raw.supportedRates.some((rate:unknown)=>!isValidNativeListeningRate(rate))))throw new Error('Invalid native supported rates.');
  if(raw.rateError!==undefined&&(typeof raw.rateError!=='string'||raw.rateError.length>4096))throw new Error('Invalid native rate error.');
+ if(raw.audioPath!==undefined&&(typeof raw.audioPath!=='object'||raw.audioPath===null||Array.isArray(raw.audioPath)))throw new Error('Invalid native audio path.');
  for(const key of ['expiredTimerRevision','policyRevision'] as const)if(raw[key]!==undefined&&(!Number.isSafeInteger(raw[key])||raw[key]<(key==='expiredTimerRevision'?-1:0)))throw new Error('Invalid native policy revision.');
 }
 /**

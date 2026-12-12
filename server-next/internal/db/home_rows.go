@@ -39,6 +39,26 @@ func (d *DB) HomeRowItems(ctx context.Context, v Viewer, row string, q ItemQuery
 		return ItemPage{}, err
 	}
 
+	// A Continue preview on Home or a library landing page has already loaded, filtered,
+	// ordered and hydrated up to limit+1 items in continueItems, so return it directly instead
+	// of re-reading every row and image through d.Items.
+	if q.HomeFirst && continuing != nil && plainHomeContinue(q) {
+		limit := min(cmp.Or(q.Limit, defaultPageSize), maxPageSize)
+		page := ItemPage{Items: continuing}
+		if len(continuing) > limit {
+			page.Items = continuing[:limit]
+			last := page.Items[limit-1]
+			page.NextCursor = (listCursor{Sort: SortOrder, Desc: false, ID: last.ID, Values: []any{int64(limit - 1)}}).encode()
+		}
+		if page.Items == nil {
+			page.Items = []Item{}
+		}
+		return page, nil
+	}
+	if q.HomeFirst && (row == "continue" || row == "continue_listening" || row == "continue_books") && plainHomeContinue(q) {
+		return ItemPage{Items: []Item{}}, nil
+	}
+
 	// A Continue or mood row's own order is its list of ids. Read it in short runs: one CASE
 	// over a whole source of thousands of started songs or kept titles would compare every
 	// title with every id on each page.
@@ -227,4 +247,14 @@ func (d *DB) homeRowQuery(ctx context.Context, v Viewer, row string, q ItemQuery
 	}
 
 	return q, continuing, mood, nil
+}
+
+func plainHomeContinue(q ItemQuery) bool {
+	return q.Cursor == "" && q.At == 0 && !q.WithTotal && !q.WithExternalIDs &&
+		(q.Sort == "" || q.Sort == SortOrder) && !q.Desc &&
+		len(q.Kinds) == 0 && q.Parent == "" && q.Person == "" && q.List == "" &&
+		q.Collection == "" && q.Series == "" && q.Tag == "" && q.Genre == "" &&
+		q.YearFrom == 0 && q.YearTo == 0 && q.Resolution == "" &&
+		q.Favorite == nil && q.InList == nil && q.Watched == nil &&
+		q.Publication == nil && len(q.Conditions) == 0
 }

@@ -93,6 +93,8 @@ type MatchItem struct {
 	ParentID    int64
 	ParentTitle string
 	ParentAsked bool
+	// Creator is, for a book or audiobook, its first credited author.
+	Creator string
 	// Layout is, for an album, how many tracks the library has on each disc, in disc order.
 	Layout []int
 	// Language is the title's own metadata language, which its details are fetched in
@@ -152,6 +154,9 @@ func (d *DB) ToMatch(ctx context.Context, libraryID int64, kinds []ItemKind, aft
 			if err != nil {
 				return nil, err
 			}
+		} else if items[i].Kind == KindBook || items[i].Kind == KindAudiobook {
+			_ = tx.QueryRowContext(ctx, `SELECT p.name FROM credits c JOIN people p ON p.id = c.person_id
+				WHERE c.item_id = ? AND c.role = ? ORDER BY c.position LIMIT 1`, items[i].ID, RoleAuthor).Scan(&items[i].Creator)
 		}
 	}
 	return items, nil
@@ -201,6 +206,10 @@ type ItemDetails struct {
 	CommunityRating float64
 	// Series is, for a film, the series the provider says it belongs to; nil when it said none.
 	Series *SeriesRef
+	// BookSeries and BookSeriesPosition are, for a book or audiobook, the series and volume
+	// number a provider reported.
+	BookSeries         string
+	BookSeriesPosition int
 	// Numbering is, for a show whose match a person chose, the episode order and number offset
 	// they chose with it; nil leaves what the show has.
 	Numbering *EpisodeNumbering
@@ -241,9 +250,9 @@ func (d *DB) ApplyDetails(ctx context.Context, p Priority, itemID int64, details
 // does not have is passed over. It answers each child's id, in the order given, 0 for one
 // passed over, so the provider's pictures of it can be recorded.
 func (d *DB) ApplyChildren(ctx context.Context, p Priority, itemID int64, kind ItemKind, group int, children []ItemDetails) ([]int64, error) {
-	// An episode is found under its show, past the season; a track is directly under its album.
+	// An episode is found under its show, past the season; a track or comic issue is directly under its parent.
 	holder := "root_id"
-	if kind == KindTrack {
+	if kind == KindTrack || kind == KindIssue {
 		holder = "parent_id"
 	}
 	ids := make([]int64, len(children))
@@ -434,6 +443,11 @@ func applyDetails(b *batchTx, itemID int64, d *ItemDetails, now int64) error {
 			return err
 		}
 	}
+	if d.BookSeries != "" && (kind == KindBook || kind == KindAudiobook) && !keep[FieldNumber] {
+		if err := joinBookSeries(b, library, itemID, d.BookSeries, d.BookSeriesPosition, language.String, now); err != nil {
+			return err
+		}
+	}
 	if d.ProviderKey != "" && !keep[FieldMatch] {
 		// Another title that already has this id keeps the key: the server never merges two
 		// titles by itself, or a version a person split off would be merged straight back.
@@ -604,6 +618,10 @@ func (d *DB) MatchTarget(ctx context.Context, publicID string) (MatchTarget, err
 	}
 	t.ExternalIDs, err = queryAll(ctx, tx, `SELECT provider, external_id FROM item_external_ids WHERE item_id = ?`, []any{t.ID},
 		func(e *ExternalID) []any { return []any{&e.Provider, &e.ID} })
+	if err == nil && (t.Kind == KindBook || t.Kind == KindAudiobook) {
+		_ = tx.QueryRowContext(ctx, `SELECT p.name FROM credits c JOIN people p ON p.id = c.person_id
+			WHERE c.item_id = ? AND c.role = ? ORDER BY c.position LIMIT 1`, t.ID, RoleAuthor).Scan(&t.Creator)
+	}
 	return t, err
 }
 
@@ -883,4 +901,53 @@ func keepProviderValues(b *batchTx, itemID int64, d *ItemDetails, keep map[strin
 	}
 	_, err := b.exec(`UPDATE items SET extra = nullif(`+expr+`, '{}') WHERE id = ?`, append(args, itemID)...)
 	return err
+}
+
+// joinBookSeries attaches a book or audiobook to the series a provider reported when the item
+// does not already belong to a series (local file metadata wins).
+func joinBookSeries(b *batchTx, library, itemID int64, seriesName string, position int, language string, now int64) error {
+	var hasSeries bool
+	if err := b.queryRow(`SELECT EXISTS (SELECT 1 FROM item_relations WHERE related_item_id = ? AND kind = ?)`,
+		itemID, RelationSeriesMember).Scan(&hasSeries); err != nil || hasSeries {
+		return err
+	}
+	key := "series|" + strings.ToLower(strings.Join(strings.Fields(seriesName), " "))
+	var seriesID int64
+	created := false
+	err := b.queryRow(`SELECT item_id FROM item_keys WHERE library_id = ? AND kind = ? AND key = ?`,
+		library, KeyName, key).Scan(&seriesID)
+	if errors.Is(err, sql.ErrNoRows) {
+		seriesID, err = b.insertItem(itemRow{
+			ImportItem: &ImportItem{Kind: KindSeries, Title: seriesName, Language: language},
+			libraryID:  library,
+			publicID:   NewID("itm"),
+			addedAt:    now,
+		})
+		if err != nil {
+			return err
+		}
+		if err := b.insertItemKey(library, ItemKey{Kind: KeyName, Key: key}, seriesID); err != nil {
+			return err
+		}
+		created = true
+	} else if err != nil {
+		return err
+	}
+	if _, err := b.exec(`INSERT INTO item_relations (item_id, kind, related_item_id, position) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+		seriesID, RelationSeriesMember, itemID, max(position, 0)); err != nil {
+		return err
+	}
+	if position > 0 {
+		if _, err := b.exec(`UPDATE items SET index_number = ? WHERE id = ? AND index_number IS NULL`, position, itemID); err != nil {
+			return err
+		}
+	}
+	if err := b.collectionsRated(seriesID); err != nil {
+		return err
+	}
+	op := OpUpdated
+	if created {
+		op = OpCreated
+	}
+	return appendChange(b.tx, Change{At: now, Topic: TopicItem, Op: op, RefID: seriesID, LibraryID: library})
 }

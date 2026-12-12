@@ -18,13 +18,13 @@ import {parseMoveCollisionDetails, type MoveCollisionDetails} from './account-mo
 import {sessionRoute, bindSessionRoute, type RouteConnection} from './route-connection.ts';
 import {playableAudio, type AudioRenderV2} from './playback-v1/audio-render.ts';
 import type {PlayerFailureCode} from './client-profile.ts';
-import {normalizeTransportClass, transportClassHeader, deviceClassHeader, deliveryContextHeaders, setDeliveryContext, type TransportClass} from './delivery.ts';
+import {normalizeTransportClass, transportClassHeader, deliveryContextHeaders, setDeliveryContext, type TransportClass} from './delivery.ts';
 import {readConsoleJson, consoleUTF8Size, normalizeManagementPin} from './console-transport.ts';
 import {readLyricsResponse} from "./lyrics-http.ts";
 import {readBoundedJson} from './bounded-json.ts';
 import {unreadableServerResponse} from './server-messages.ts';
 import {parseLibraryList} from './library-list.ts';
-import {installationHeaders, issuesCredentials, provesIdentity} from './installation.ts';
+import {provesIdentity} from './installation.ts';
 import {serverPath} from './query/server-api.ts';
 import {Outbox, sameOutboxScope, type OutboxAnswer, type OutboxEntry, type OutboxScope, type OutboxStore} from './outbox.ts';
 import {isOutboxRoute, outboxBody, outboxKind, type OutboxKind} from './outbox-routes.ts';
@@ -367,7 +367,7 @@ export class HttpLocalApi {
     // The caller's own operation id is the entry's id, so a second tap is the same entry. The present
     // server reads that id from the body; a stop has none, so its session and generation name it.
     const stop = method === 'DELETE' && typeof fields.generation === 'number' ? `stop-${path.split('?')[0]!.split('/').pop()}-${fields.generation}` : undefined;
-    const id = header('idempotency-key') ?? named ?? stop ?? randomId();
+    const id = header('idempotency-key') || named || stop || randomId();
     const again = Object.fromEntries(Object.entries(headers ?? {}).filter(([key]) => ['content-type', 'if-match'].includes(key.toLowerCase())));
     const write = {id, method, path, ...(body === undefined ? {} : {body: JSON.parse(JSON.stringify(body))}), ...(Object.keys(again).length ? {headers: again} : {})};
     return this.outbox!.add(write, signal).catch(error => {
@@ -480,12 +480,8 @@ export class HttpLocalApi {
   setAppLanguage(value: string) { setDeliveryContext({appLanguage: value}); }
   private deliveryHeaders(): Record<string, string> {
     return {
-      // This client reports playback with observations (claim, then the latest once a second).
-      // The server refuses to start playback for a client that does not say so.
-      'Portico-Playback': '2',
       ...deliveryContextHeaders(),
       ...(this.transportClass === 'unknown' ? {} : { [transportClassHeader]: this.transportClass }),
-      ...(this.deviceClass ? { [deviceClassHeader]: this.deviceClass } : {}),
     };
   }
   setAccessToken(token: string) {
@@ -620,7 +616,6 @@ export class HttpLocalApi {
         ...(body === undefined || Object.keys(extra ?? {}).some(k => k.toLowerCase() === 'content-type') ? {} : { "Content-Type": "application/json" }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...this.deliveryHeaders(),
-        ...(issuesCredentials(path, method) ? installationHeaders() : {}),
         // Per-request protocol headers (If-Match, Idempotency-Key, merge-patch Content-Type); never Authorization.
         ...Object.fromEntries(Object.entries(extra ?? {}).filter(([k]) => k.toLowerCase() !== 'authorization')),
       },
@@ -746,8 +741,8 @@ export class HttpLocalApi {
     options: Readonly<{manageGate?: false; /** Sent with this request only, e.g. a create's `Idempotency-Key`. */ headers?: Readonly<Record<string, string>>}> = {},
   ): Promise<T> {
     if (this.outbox && isOutboxRoute(path, method)) {
-      const answer = await this.outboxWrite(path, method, body, undefined, signal);
-      return this.readAnswered<T>(new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {status: answer.status, headers: {...answer.headers}}));
+      const answer = await this.outboxWrite(path, method, body, options.headers, signal);
+      return this.readAnswered<T>(new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {status: answer.status, headers: {...answer.headers}}), signal, options.manageGate !== false);
     }
     // A change the writer refused before it began is sent again, not dropped (`writer-capacity.ts`).
     return retryWriterCapacity(
@@ -841,12 +836,16 @@ export type HostedSession = {
  * means unknown (an older Hosted); `lastSeenAt` is null when it never checked in.
  */
 export type ServerPresence = Readonly<{ online: boolean; lastSeenAt: string | null }>;
+export type HostedServerRelay = Readonly<{ origin: string; maxBitrateBps?: number }>;
+export type HostedServerAddressDescriptor = Readonly<{ url: string; kind?: 'relay'; maxBitrateBps?: number }>;
 export type HostedServer = {
   routes?: import('./route-identity.ts').SignedRoutes;
   id: string;
   name: string;
   baseUrl: string;
   addresses?: readonly string[];
+  relay?: HostedServerRelay;
+  addressDescriptors?: readonly HostedServerAddressDescriptor[];
   publicKey: string;
   policyRevision: number;
   presence?: ServerPresence;

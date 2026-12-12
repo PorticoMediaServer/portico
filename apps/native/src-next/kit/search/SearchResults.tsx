@@ -3,7 +3,7 @@ import {FlatList, ScrollView, Text, View} from 'react-native';
 import {frameSpec} from '@portico/design';
 import type {ContentEntry} from '../../../../../packages/client-core/src/library-content';
 import type {SearchEntry, SearchGroup} from '../../../../../packages/client-core/src/search';
-import {channelTint, programmeTimeRange} from '../../../../../packages/client-core/src/presentation/kit-model';
+import {channelArtMark, channelTint, programmeTimeRange} from '../../../../../packages/client-core/src/presentation/kit-model';
 import {nowNext} from '../../../../../packages/client-core/src/guide/now-next';
 import type {NativeShellRuntime} from '../../shell/runtime';
 import {nativeSearchCardText} from '../../screens/home/model';
@@ -15,6 +15,7 @@ import {Artwork} from '../artwork';
 import {GenreTile, LiveCard, type CardSelection} from '../cards';
 import {CardFrame, Parts} from '../cards/primitives';
 import {Button} from '../controls';
+import {Icon} from '../Icon';
 import {useFrameMetrics} from '../frames/metrics';
 import {TVRow} from '../layout/TVRow';
 import {SelectionCircle} from '../selection';
@@ -67,7 +68,7 @@ export function SearchOnNow({snapshot, runtime, now, onGuide}: {
         const range = programme && programmeTimeRange(programme.start, programme.end, runtime.text);
         return <LiveCard key={`${channel.sourceId}:${channel.id}`} testID={`search-on-now-${encodeURIComponent(channel.id)}`}
           title={programme?.title ?? t('guide.noInformation')} channel={channel.name} progress={programme ? current.progress : undefined}
-          mark={{id: channel.id, sourceId: channel.sourceId, text: channel.mark?.text ?? '', seed: channel.mark?.seed ?? `${channel.sourceId}:${channel.id}`}}
+          mark={channelArtMark(channel)}
           logo={runtime.artwork(channel.logoUrl)} width={width} visible
           flags={programme?.flags?.live ? [{id: 'live', text: t('next.kit.live'), role: 'status'}] : []}
           range={range ? t('guide.ends', {time: range.end}) : undefined} primaryAction="navigate" onNavigate={onGuide}/>;
@@ -82,9 +83,11 @@ export function SearchResultRow({entry, group, runtime, actions, selection}: {
   const theme = useTheme(), frame = useFrameMetrics(), t = runtime.text.t, anchor = useRef<View>(null);
   const content = entry.kind !== 'person' && entry.kind !== 'channel' ? entry as ContentEntry : undefined;
   const text = content ? nativeSearchCardText(content, runtime.text) : undefined;
+  const caption = text?.caption ?? (!content && entry.subtitle ? [{id: 'subtitle', text: entry.subtitle, role: 'context' as const}] : undefined);
   const shape = group === 'movies' || group === 'shows' ? 'poster' : group === 'episodes' || group === 'live-tv' ? 'wide' : 'square';
   const size = frameSpec.search.resultRowArt[shape], title = content?.displayTitle || entry.title;
   const key = nativeSearchEntryKey(group, entry), menu = actions.canMenu?.(entry, group) === false ? undefined : () => actions.menu(entry, group, anchor);
+  const artSource = runtime.artwork(group === 'episodes' ? content?.stillUrl ?? content?.backdropUrl ?? entry.posterUrl : entry.posterUrl);
   return <View style={{marginHorizontal: frame.gutter, flexDirection: 'row', alignItems: 'center', gap: theme.space.xs, paddingVertical: theme.space.tight}}>
     <CardFrame testID={`search-result-${key}`} focusId={key} title={title} selection={selection} menuAnchorRef={anchor}
       moreExpanded={actions.isMenuOpen?.(entry, group)} onNavigate={() => actions.open(entry, group)} onMore={menu} style={{flex: 1}}
@@ -92,13 +95,14 @@ export function SearchResultRow({entry, group, runtime, actions, selection}: {
       {() => <>
         {selection?.active && <SelectionCircle selected={selection.selected} selecting interactive={false} variant="row"
           accessibilityLabel={t('card.select', {title})}/>}
-        <View style={{width: size.width, height: size.height, borderRadius: theme.radii.artwork, overflow: 'hidden', backgroundColor: theme.colors.raised}}>
-          <Artwork source={runtime.artwork(group === 'episodes' ? content?.stillUrl ?? content?.backdropUrl ?? entry.posterUrl : entry.posterUrl)}
-            width={size.width} height={size.height}/>
+        <View style={{width: size.width, height: size.height, borderRadius: theme.radii.artwork, overflow: 'hidden', backgroundColor: theme.colors.raised, alignItems: 'center', justifyContent: 'center'}}>
+          {entry.kind === 'channel' && !artSource
+            ? <Icon name="i-tv" size={Math.round(Math.min(size.width, size.height) * 0.56)} color={theme.colors.textSecondary}/>
+            : <Artwork source={artSource} width={size.width} height={size.height} fit={entry.kind === 'channel' ? 'contain' : undefined}/>}
         </View>
         <View style={{flex: 1, minWidth: 0, gap: theme.space.hairline}}>
           <Text style={[theme.type.listLabel, {color: selection?.selected ? theme.colors.accentStrong : theme.colors.text}]}>{title}</Text>
-          <Parts parts={text?.caption} fit="wrap" gap={theme.space.xs} style={theme.type.rowHelp}/>
+          <Parts parts={caption} fit="wrap" gap={theme.space.xs} style={theme.type.rowHelp}/>
         </View>
       </>}
     </CardFrame>

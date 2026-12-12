@@ -130,11 +130,17 @@ function parseDecodedReadingSearchPage(raw: GetReadingSessionsSessionIdSearchRes
 /** Derived from the generated official response, never a hand-written mirror. */
 export type ReadingItem = GetReadingItemsResponse['items'][number];
 /** Where a Continue card's book is (SRV-A2): the 1-based page of a page book. An EPUB's saved
- * `section` is a package path (OEBPS/chapter3.xhtml), not a place a reader would name, so it gives
- * none until the row carries a chapter title; a stale location gives none either. */
+ * `section` is a package path (OEBPS/chapter3.xhtml), not a place a reader would name; use
+ * `readingResumeChapter` for human EPUB chapter titles. A stale location gives none either. */
 export function readingResumePage(progress: Readonly<{stale?: boolean; location: Readonly<{format: string; pageIndex?: number}>}>): number | undefined {
   const index = progress.location.pageIndex;
   return !progress.stale && progress.location.format !== 'epub' && Number.isSafeInteger(index) && index! >= 0 ? index! + 1 : undefined;
+}
+/** Human EPUB chapter title stored alongside the saved reading place for Continue Reading cards. */
+export function readingResumeChapter(progress: Readonly<{stale?: boolean; location: Readonly<{format: string; chapter?: string}>}>): string | undefined {
+  if (progress.stale || progress.location.format !== 'epub') return undefined;
+  const chapter = typeof progress.location.chapter === 'string' ? progress.location.chapter.trim() : '';
+  return chapter && chapter.length <= 256 && !/[\p{Cc}]/u.test(chapter) ? chapter : undefined;
 }
 export type ReadingContinueItem = GetReadingContinueResponse['items'][number] & Readonly<{conversion?:ReadingConversion}>;
 export type ReadingDiscover = GetReadingDiscoverResponse;
@@ -154,7 +160,7 @@ export type ReadingPeriodicalIssue = ReadingPeriodicalIssuesPage['items'][number
 export type ReadingAuthor = NonNullable<ReadingItem['author']>;
 export type ReadingSeries = NonNullable<ReadingItem['series']>;
 export type ReadingAttributionSource = ReadingAuthor['source'];
-export type ReadingPage = Readonly<{index: number; name: string; bytes: Uint8Array; mime: 'image/jpeg' | 'image/png' | 'image/webp'}>;
+export type ReadingPage = Readonly<{index: number; name: string; bytes: Uint8Array; mime: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/avif'}>;
 export type ReadingLocation = PutReadingSessionsSessionIdProgressRequest['location'];
 export type ReadingProgress = GetReadingSessionsSessionIdProgressResponse;
 export type ReadingSavedProgress = PutReadingSessionsSessionIdProgressResponse;
@@ -315,7 +321,7 @@ function parseBook(raw: unknown, itemId: string): BookAnswer {
 const readerFormat = (format: string) => format === 'images' ? 'cbz' : format;
 /** A place as the rebuilt server keeps it in the state's position: the reader's location, the file
  * it was made in, and whether the reader reached the end (which marks the book read). */
-type Place = ReadingLocation & Readonly<{fingerprint?: string; atEnd?: boolean}>;
+type Place = ReadingLocation & Readonly<{fingerprint?: string; atEnd?: boolean; chapter?: string}>;
 function readPlace(raw: unknown): Place | undefined {
   if (typeof raw !== 'string' || !raw) return undefined;
   try {
@@ -455,7 +461,7 @@ function validateManifest(m: ReadingManifest, request: PostReadingSessionsReques
   if (m.sequential === true && m.format !== 'pdf') fail('invalid_manifest');
   if (m.metadata.direction !== undefined && !['ltr', 'rtl', 'vertical'].includes(m.metadata.direction)) fail('invalid_manifest');
   const resources = m.resources ?? [], pages = m.pageNames ?? [], spine = m.spine ?? [];
-  if (resources.length > 4096 || pages.length > 4096 || spine.length > 4096) fail('invalid_manifest');
+  if (resources.length > 4096 || pages.length > 20000 || spine.length > 4096) fail('invalid_manifest');
   const paths = new Set<string>();
   for (const entry of resources) {
     if (!member(entry.path) || paths.has(entry.path) || !integer(entry.size, 0, 32 << 20) || !/^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/i.test(entry.mime)) fail('invalid_manifest');
@@ -652,7 +658,32 @@ export class ReadingClient {
   async continue(options: Readonly<{libraryId?: string; cursor?: string; limit?: number}> = {}, signal?: AbortSignal): Promise<Omit<GetReadingContinueResponse,'items'> & {items:ReadingContinueItem[]}> {
     if (options.libraryId !== undefined && !id(options.libraryId) || !integer(options.limit ?? 50, 1, 100)) fail('invalid_request');
     if (options.cursor !== undefined) return {items: []};
-    return {items: (await rebuiltReadingContinue(this.#rebuilt, options.libraryId, signal)).slice(0, options.limit ?? 50)};
+    const chapters = new Map<string, string>();
+    const capturing = {
+      request: async <T>(path: string, method = 'GET', body?: unknown, reqSignal?: AbortSignal): Promise<T> => {
+        const raw = await this.#rebuilt.request<T>(path, method, body, reqSignal);
+        const rows = isRecord(raw) && Array.isArray(raw.rows) ? raw.rows : [];
+        const targetId = options.libraryId ? 'continue' : 'continue_books';
+        const row = rows.find(entry => isRecord(entry) && entry.id === targetId);
+        if (isRecord(row) && Array.isArray(row.items)) {
+          for (const wire of row.items) {
+            if (!isRecord(wire) || typeof wire.id !== 'string' || !isRecord(wire.state)) continue;
+            const saved = readPlace(wire.state.position);
+            if (saved && saved.format === 'epub' && typeof saved.chapter === 'string') {
+              const title = saved.chapter.trim();
+              if (title && title.length <= 256 && !/[\p{Cc}]/u.test(title)) chapters.set(wire.id, title);
+            }
+          }
+        }
+        return raw;
+      },
+    };
+    const rows = (await rebuiltReadingContinue(capturing, options.libraryId, signal)).slice(0, options.limit ?? 50);
+    return {items: rows.map(row => {
+      const chapter = chapters.get(row.item.id);
+      if (!chapter || row.progress.location.format !== 'epub') return row;
+      return Object.freeze({...row, progress: Object.freeze({...row.progress, location: Object.freeze({...row.progress.location, chapter})})}) as ReadingContinueItem;
+    })};
   }
   /** How to read one version of a book (the server's choice when version is absent). */
   async book(itemId: string, version: string | undefined, signal?: AbortSignal): Promise<BookAnswer> {
@@ -733,11 +764,20 @@ export function readingPlaceProgress(position: unknown, updatedAt: unknown, mani
   return {progress: {location, observedAt, revision: 1, sourceId: manifest.sourceId, sourceRevision: manifest.revision, stale: !exact}};
 }
 /** The state's position for a place in this book. Reaching the last page, or the very end of the
- * text, marks the book read too. */
+ * text, marks the book read too. For EPUBs, records the human chapter title (when known from the
+ * book's contents or location) so Continue Reading cards can display it instead of a package path. */
 export function readingPlacePosition(location: ReadingLocation, manifest: ReadingManifest): string {
   const pages = manifest.pageNames?.length ?? 0;
   const atEnd = comicFormat(location.format) && pages > 0 ? location.pageIndex === pages - 1 : location.progression >= 0.999;
-  return JSON.stringify({...location, fingerprint: manifest.revision, ...(atEnd ? {atEnd: true} : {})});
+  let chapter: string | undefined;
+  if (location.format === 'epub') {
+    const raw = (location as {chapter?: unknown}).chapter;
+    const rawChapter = typeof raw === 'string' ? raw.trim() : '';
+    const fromContents = location.section ? manifest.contents?.find(entry => entry.section === location.section)?.title?.trim() ?? '' : '';
+    const candidate = rawChapter || fromContents;
+    if (candidate && candidate.length <= 256 && !/[\p{Cc}]/u.test(candidate)) chapter = candidate;
+  }
+  return JSON.stringify({...location, ...(chapter ? {chapter} : {}), fingerprint: manifest.revision, ...(atEnd ? {atEnd: true} : {})});
 }
 
 /** One of the profile's bookmarks, highlights and notes as the server lists it, as the reader takes it
@@ -932,7 +972,7 @@ export class ReadingSession {
     return this.#binary(a => query(a.mediaUrl + '/pages/' + index, {w: options.width}), {method: 'GET'}, options.signal, async (r, active, check) => {
       if (r.status !== 200) return this.#client.error(r, active, check);
       const observed = mime(r.headers.get('Content-Type'));
-      if (observed !== 'image/jpeg' && observed !== 'image/png' && observed !== 'image/webp') return fail('invalid_response');
+      if (observed !== 'image/jpeg' && observed !== 'image/png' && observed !== 'image/webp' && observed !== 'image/avif') return fail('invalid_response');
       const body = await bytes(r, 16 << 20, active, check);
       return Object.freeze({index, name: this.manifest.pageNames![index], bytes: body, mime: observed});
     });

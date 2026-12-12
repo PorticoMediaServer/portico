@@ -107,6 +107,14 @@ type Route struct {
 	// Status is the status of a reply with a body when it is not 200: 202 for a slow write
 	// that answers with a job to watch.
 	Status int
+	// Statuses lists all HTTP success status codes emitted by a route whose handler picks
+	// a status dynamically (for example 201/202), for OpenAPI generation.
+	Statuses []int
+	// ResponseContentType names the media type for non-JSON or streaming responses
+	// (such as text/event-stream, image/*, application/octet-stream, application/zip).
+	ResponseContentType string
+	// RequestContentType names the media type for non-JSON uploads (such as image/*).
+	RequestContentType string
 	// Confirm describes the required confirm query of a destructive handler.
 	Confirm string
 	// BodyLimit is the largest request body the route takes, when it is not maxBody.
@@ -122,16 +130,17 @@ type Scope string
 const (
 	// ScopeOpen routes need no sign-in at all.
 	ScopeOpen Scope = "open"
-	// ScopeRead: look at libraries, titles and the account's own state.
+	// ScopeRead: look at libraries, titles, playback options, active sessions, receivers and the account's own state.
 	ScopeRead Scope = "read"
-	// ScopePlayback: play, and change the account's own watch state and lists.
+	// ScopePlayback: change watch state and lists, open books, ask receivers and remotely
+	// control or stop active playback sessions. Starting a device session stays ScopeSession.
 	ScopePlayback Scope = "playback"
 	// ScopeLibrary: scan, match and edit what is in the libraries. Deleting files is ScopeAdmin.
 	ScopeLibrary Scope = "library"
 	// ScopeAdmin: everything else the account behind the key may administer.
 	ScopeAdmin Scope = "admin"
-	// ScopeSession routes take only a signed-in person: signing in and out, passwords and
-	// two-step sign-in, profiles, devices, and making keys. A key never mints or widens another.
+	// ScopeSession routes take only a signed-in person on a device: signing in and out, passwords and
+	// two-step sign-in, profiles, devices, device-bound playback sessions and receiver registration, and making keys. A key never mints or widens another.
 	ScopeSession Scope = "session"
 )
 
@@ -313,6 +322,8 @@ const (
 	// outside tool (the compatible routes, the assistant address). Only code in this process
 	// can set it; the route's own checks still apply.
 	presetCallerKey
+	// responseHeaderKey lets keyCheck emit RateLimit-* headers on API-key and personal-token responses.
+	responseHeaderKey
 )
 
 // RequestID returns the id this request is logged under and that its error body carries.
@@ -325,7 +336,9 @@ func RequestID(ctx context.Context) string {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	id := db.NewID("req")
 	w.Header().Set("X-Request-Id", id)
-	r = r.WithContext(context.WithValue(r.Context(), requestIDKey, id))
+	ctx := context.WithValue(r.Context(), requestIDKey, id)
+	ctx = context.WithValue(ctx, responseHeaderKey, w.Header())
+	r = r.WithContext(ctx)
 	defer func() {
 		if p := recover(); p != nil {
 			if p == http.ErrAbortHandler {
@@ -473,6 +486,19 @@ func ReturnsETag(t reflect.Type) bool {
 	return false
 }
 
+// ReturnsStatus reports the fixed HTTP status code emitted by a response type via replier,
+// or 0 if the type uses the default status or selects its status dynamically per instance.
+func ReturnsStatus(t reflect.Type) int {
+	if t == nil || t == reflect.TypeFor[MCPReply]() {
+		return 0
+	}
+	v := reflect.New(t)
+	if rep, ok := v.Elem().Interface().(replier); ok {
+		return rep.reply(http.Header{})
+	}
+	return 0
+}
+
 // JSON is a value this server passes through as it is: a device's capability document, or
 // facts the media engine writes for the player. The contract calls it unknown.
 type JSON = json.RawMessage
@@ -563,6 +589,9 @@ type Caller struct {
 	KeyScopes []string
 	// KeyID is the key's own row, for a key, token or app password; 0 for a signed-in person.
 	KeyID int64
+	// KeyPublicID and KeyName identify the key when it asks or controls a receiver.
+	KeyPublicID string
+	KeyName     string
 	// Stamp is the token's place in the order of session changes: what a book's address
 	// carries so that it ends when this sign-in changes.
 	Stamp db.TokenStamp

@@ -51,7 +51,9 @@ function environment(): WebProbeEnvironment {
     matchMedia: query => { try { return matchMedia(query).matches; } catch { return false; } },
     screen: {width: Math.round(screen.width * devicePixelRatio), height: Math.round(screen.height * devicePixelRatio)},
     audioOutputChannels: outputChannels(),
-    embeddedAudioTracks: 'audioTracks' in HTMLMediaElement.prototype,
+    // WebMediaPlayer does not switch tracks via HTMLMediaElement.audioTracks; report false truthfully
+    // so Safari does not receive multi-audio direct files expecting unimplemented in-element switching.
+    embeddedAudioTracks: false,
     tonemapsHdr: browser.engine === 'webkit' || (browser.engine === 'blink' && browser.os === 'macos'),
     identity: {platform: 'web', os: browser.os, app: 'Portico Web', appVersion: import.meta.env.VITE_APP_VERSION ?? '', engineVersion: browser.engineVersion, platformVersion: browser.engine},
   };

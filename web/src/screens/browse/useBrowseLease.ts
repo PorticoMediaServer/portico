@@ -11,8 +11,9 @@ export type BrowseLease = Readonly<{
 /** A committed opening owns terminal resources. Strict effect replay creates
  * another opening; it never restarts the API it just disposed.
  * Each returned API/action keeps the original route predicate and authority.
- * `routeKey` is the page's address without its query, so a filter or a sort is never another
- * opening. The grid itself is not the opening's: it comes from the viewer's cache under its
+ * `routeKey` is the library's opening scope (without tab switches, filters or sorts), so
+ * changing tabs, filters or sort order keeps the same opening and warm controller cache.
+ * The grid itself is not the opening's: it comes from the viewer's cache under its
  * query (browse-cache.ts) and outlives the screen. */
 export function useBrowseLease(context: ScreenContext, routeKey: string, routeCurrent: () => boolean, playbackOwner?: unknown): BrowseLease | undefined {
   const [published, publish] = useState<BrowseLease>();

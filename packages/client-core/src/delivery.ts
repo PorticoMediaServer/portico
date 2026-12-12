@@ -321,5 +321,5 @@ export function setDeliveryContext(context:{transportClass?:string|null;deviceCl
 /** The kind of device this app says it is (web, mobile, tablet or television), or '' before it has said. */
 export function deliveryDeviceClass():''|'web'|'mobile'|'tablet'|'television'{return sharedDeviceClass;}
 export function deliveryContextHeaders():Record<string,string>{
- return {...(sharedTransportClass==='unknown'?{}:{[transportClassHeader]:sharedTransportClass}),...(sharedDeviceClass?{[deviceClassHeader]:sharedDeviceClass}:{}),...(sharedAppLanguage?{[appLanguageHeader]:sharedAppLanguage}:{})};
+ return {...(sharedTransportClass==='unknown'?{}:{[transportClassHeader]:sharedTransportClass})};
 }

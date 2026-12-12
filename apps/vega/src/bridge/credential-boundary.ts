@@ -1,4 +1,5 @@
 import {sha256} from '@noble/hashes/sha2';
+import {hasCapturedAccessToken} from '../../../../packages/client-core/src/session-authority';
 import {failure} from './events';
 
 /** The SDK owns redirects. These checks contain exposure after it reports the final URL. */
@@ -16,7 +17,8 @@ const hash = (value: string) => Array.from(sha256(value), byte => byte.toString(
 const secretNames = /^(accessToken|refreshToken|trustToken|profileProof|deviceCode|pairingToken)$/i;
 
 export function originOf(url: string): string {
-  const target = new URL(url);
+  let target: URL;
+  try { target = new URL(url); } catch { throw failure('credential_origin', 'Invalid credential destination.'); }
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.hash) throw failure('credential_origin', 'Invalid credential destination.');
   return target.origin;
 }
@@ -48,13 +50,14 @@ export function rememberCredentials(url: string, value: unknown): void {
   const visit = (entry: unknown, depth = 0) => {
     if (!entry || typeof entry !== 'object' || depth > 12) return;
     const record = entry as Record<string, unknown>;
-    if (typeof record.accessToken === 'string' && record.accessToken) {
+    const {accessToken} = record;
+    if (typeof accessToken === 'string' && accessToken) {
       const family = record.sessionFamilyId ?? record.familyId;
       const held = sessions.get(origin) ?? new Map<string, Session>();
       const key = typeof family === 'string' ? family : 'wire';
       if (!held.has(key) && held.size >= 8) throw failure('credential_limit', 'Too many sign-ins are held by this connection.');
-      if (key !== 'wire' && held.get('wire')?.accessToken === record.accessToken) held.delete('wire');
-      held.set(key, {accessToken: record.accessToken, ...(typeof record.refreshToken === 'string' ? {refreshToken: record.refreshToken} : {}), hosted: typeof record.familyId === 'string'});
+      if (key !== 'wire' && hasCapturedAccessToken(held.get('wire'), accessToken)) held.delete('wire');
+      held.set(key, {accessToken, ...(typeof record.refreshToken === 'string' ? {refreshToken: record.refreshToken} : {}), hosted: typeof record.familyId === 'string'});
       sessions.set(origin, held);
     }
     for (const child of Object.values(record)) if (child && typeof child === 'object') visit(child, depth + 1);
@@ -64,9 +67,10 @@ export function rememberCredentials(url: string, value: unknown): void {
 
 export function requestCredentials(url: string, headers: unknown, body: string | null): boolean {
   const origin = originOf(url);
-  const tokens = secrets(jsonValue(body));
+  const parsedBody = jsonValue(body);
+  const tokens = secrets(parsedBody);
   const parsed = new URL(url);
-  const proof = jsonValue(body) as {baseUrl?: string; nonce?: string} | undefined;
+  const proof = parsedBody as {baseUrl?: string; nonce?: string} | undefined;
   const publicProof = parsed.pathname === '/v1/system/identity-proof' && proof && typeof proof === 'object' &&
     Object.keys(proof).length === 2 && proof.baseUrl === origin && typeof proof.nonce === 'string' && /^[A-Za-z0-9_-]{43}$/.test(proof.nonce);
   let sensitive = body !== null && !publicProof;
@@ -78,9 +82,12 @@ export function requestCredentials(url: string, headers: unknown, body: string |
     if (typeof value !== 'string') continue;
     if (/^(cookie|cookie2)$/i.test(name)) throw failure('credential_origin', 'Cookies are not used by this connection.');
     if (/^(authorization|x-profile-proof)$/i.test(name)) {
-      const token = value.replace(/^Bearer\s+/i, '');
-      tokens.push(token); sensitive = true;
-      if (/^authorization$/i.test(name) && ![...(sessions.get(origin)?.values() ?? [])].some(session => session.accessToken === token)) rememberCredentials(url, {accessToken: token});
+      const token = value.replace(/^Bearer\s+/i, '').trim();
+      sensitive = true;
+      if (token) {
+        tokens.push(token);
+        if (/^authorization$/i.test(name) && ![...(sessions.get(origin)?.values() ?? [])].some(session => hasCapturedAccessToken(session, token))) rememberCredentials(url, {accessToken: token});
+      }
     }
   }
   // Media URLs already carry short-lived playback/resource grants, never the account bearer.
@@ -90,7 +97,7 @@ export function requestCredentials(url: string, headers: unknown, body: string |
     const grant = parts[3] === 'subtitles' ? parts[4] : parts[3] === 'linear' ? parts[6] : parts[3];
     if (grant) tokens.push(grant);
   }
-  for (const [name, value] of parsed.searchParams) if (/token|grant|proof|key/i.test(name)) { sensitive = true; tokens.push(value); }
+  for (const [name, value] of parsed.searchParams) if (/token|grant|proof|key/i.test(name)) { sensitive = true; if (value) tokens.push(value); }
   for (const token of tokens) bind(origin, token);
   return sensitive;
 }
@@ -107,7 +114,10 @@ export function exposeCredentials(url: string): void {
   const held = [...new Map([...origins].flatMap(address => [...(sessions.get(address)?.values() ?? [])]).map(session => [session.accessToken, session])).values()];
   for (const address of origins) sessions.delete(address);
   let changed = false;
-  for (const [key, issuers] of bindings) if ([...issuers].some(address => origins.has(address)) && !retired.has(key)) { retired.add(key); changed = true; }
+  for (const [key, issuers] of bindings) if ([...issuers].some(address => origins.has(address))) {
+    if (!retired.has(key)) { retired.add(key); changed = true; }
+    bindings.delete(key);
+  }
   // Also notify for password/pairing/media-only requests, which may not have issued a session.
   if (!changed && !held.length && exposed.has(origin)) return;
   exposed.add(origin);
@@ -148,12 +158,18 @@ export function verifiedCredentialOrigin(value: unknown): void {
 /** Successful sign-out releases the retired family from the small containment inventory. */
 export function forgetSession(url: string, headers: Record<string, string>): void {
   originOf(url);
-  const token = Object.entries(headers).find(([name]) => /^authorization$/i.test(name))?.[1].replace(/^Bearer\s+/i, '');
+  const token = Object.entries(headers).find(([name]) => /^authorization$/i.test(name))?.[1].replace(/^Bearer\s+/i, '').trim();
   if (!token) return;
   for (const [address, held] of sessions) for (const [family, session] of held) {
-    if (session.accessToken !== token) continue;
-    retired.add(hash(session.accessToken));
-    if (session.refreshToken) retired.add(hash(session.refreshToken));
+    if (!hasCapturedAccessToken(session, token)) continue;
+    const accessKey = hash(session.accessToken);
+    retired.add(accessKey);
+    bindings.delete(accessKey);
+    if (session.refreshToken) {
+      const refreshKey = hash(session.refreshToken);
+      retired.add(refreshKey);
+      bindings.delete(refreshKey);
+    }
     held.delete(family);
     if (!held.size) sessions.delete(address);
   }

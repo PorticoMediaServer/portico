@@ -25,7 +25,7 @@ const controls = /[\u0000-\u001f\u007f-\u009f]/;
 type Stored = {version?: unknown; scope?: unknown; metadata?: unknown; salt?: unknown; iv?: unknown; cipher?: unknown; mac?: unknown; attempts?: unknown; lockedUntil?: unknown};
 type Metadata = Record<string, unknown>;
 
-const read = (key: string) => readRecord('profile-trust', key);
+const read = (key: string) => readRecord('profile-trust', key, {strict: true});
 const write = (key: string, value: string | null) => writeRecord('profile-trust', key, value);
 const storage = (message: string) => failure('secure_storage', message);
 
@@ -97,7 +97,7 @@ async function keys(scope: string, pin: string, salt: Uint8Array, create: boolea
   const device = await deviceKey(create);
   if (!device) return null;
   const material = concat(utf8(pin), device, utf8(scope));
-  try { return await pbkdf2Sha256(material, salt, ITERATIONS, 64); } finally { material.fill(0); }
+  try { return await pbkdf2Sha256(material, salt, ITERATIONS, 64); } finally { material.fill(0); device.fill(0); }
 }
 
 function mac(scope: string, metadata: string, salt: Uint8Array, iv: Uint8Array, cipher: Uint8Array, key: Uint8Array): Uint8Array {
@@ -150,16 +150,20 @@ function metadataValid(scope: string, metadata: unknown, install: string): metad
 
 async function seal(scope: string, metadataJSON: string, payloadJSON: string, pin: string): Promise<Stored> {
   const plain = utf8(payloadJSON);
-  if (plain.length > 32768 || !isObject(parse(payloadJSON))) throw new Error('invalid');
-  const salt = randomBytes(32), iv = randomBytes(16);
-  const derived = await keys(scope, pin, salt, true);
-  if (!derived) throw new Error('unavailable');
   try {
-    const cipher = cbc(derived.subarray(0, 32), iv).encrypt(plain);
-    const tag = mac(scope, metadataJSON, salt, iv, cipher, derived.subarray(32));
-    return {version: 1, scope, metadata: metadataJSON, salt: base64(salt), iv: base64(iv), cipher: base64(cipher), mac: base64(tag), attempts: 0, lockedUntil: 0};
+    if (plain.length > 32768 || !isObject(parse(payloadJSON))) throw new Error('invalid');
+    const salt = randomBytes(32), iv = randomBytes(16);
+    const derived = await keys(scope, pin, salt, true);
+    if (!derived) throw new Error('unavailable');
+    try {
+      const cipher = cbc(derived.subarray(0, 32), iv).encrypt(plain);
+      const tag = mac(scope, metadataJSON, salt, iv, cipher, derived.subarray(32));
+      return {version: 1, scope, metadata: metadataJSON, salt: base64(salt), iv: base64(iv), cipher: base64(cipher), mac: base64(tag), attempts: 0, lockedUntil: 0};
+    } finally {
+      derived.fill(0);
+    }
   } finally {
-    derived.fill(0);
+    plain.fill(0);
   }
 }
 
@@ -241,8 +245,11 @@ export const profileTrust = {
     return serialized(LOCK, async () => {
       const key = recordKey(scope);
       if (!key) throw failure('profile_trust_invalid', 'Choose a previously trusted profile.');
-      const value = parse(await read(key).catch(() => null));
-      if (!isObject(value)) throw failure('profile_trust_missing', 'This profile is not available for offline selection on this device.');
+      let raw: string | null;
+      try { raw = await read(key); } catch { throw storage('The trusted profile record is invalid. Select it online again.'); }
+      if (raw === null) throw failure('profile_trust_missing', 'This profile is not available for offline selection on this device.');
+      const value = parse(raw);
+      if (!isObject(value)) throw storage('The trusted profile record is invalid. Select it online again.');
       const record = value as Stored;
       if (!text(record.metadata, 8192) || !attemptsValid(record)) throw storage('The trusted profile record is invalid. Select it online again.');
       const metadata = parse(record.metadata);

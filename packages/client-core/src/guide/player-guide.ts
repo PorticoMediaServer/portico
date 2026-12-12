@@ -1,6 +1,7 @@
 /** The native player's existing row shape, read from the rebuilt viewer channels and guide. */
 import {readChannels, readGuide, type ChannelChoice} from '../live-tv.ts';
 import type {ServerRequester} from '../query/server-api.ts';
+import {normalizePrograms} from './layout.ts';
 import {legacyChannelRow, type LegacyGuideOptions} from './legacy-source.ts';
 import {liveGuideChannel, nextChannelRow, nextProgram, NEXT_CHANNEL_SOURCE} from './next-source.ts';
 import type {GuideChannelRow, GuideProgram} from './types.ts';
@@ -20,6 +21,6 @@ export async function readPlayerGuide(api: ServerRequester, id: string, options:
   if (at < 0) throw new Error('channel_source_unavailable');
   return rows.slice(Math.max(0, at - 2), at + 3).map((row, index) => ({
     channel: legacyChannelRow(liveGuideChannel(nextChannelRow(row.channel))!), step: index + Math.max(0, at - 2) - at,
-    programmes: row.programmes.map(programme => nextProgram(row.channel.id, programme)),
+    programmes: normalizePrograms(row.programmes.map(programme => nextProgram(row.channel.id, programme))),
   }));
 }

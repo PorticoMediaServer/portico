@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -15,12 +17,16 @@ import (
 // settings, the questions it answers without serving, and a data folder when given none.
 
 var (
-	showVersion = flag.Bool("version", false, "print the version and stop")
-	check       = flag.Bool("health-check", false, "ask the server running at the listening address whether it is ready, and stop: exit status 0 when it is")
+	showVersion    = flag.Bool("version", false, "print the version and stop")
+	check          = flag.Bool("health-check", false, "ask the server running at the listening address whether it is ready, and stop: exit status 0 when it is")
+	decryptBackup  = flag.String("decrypt-backup", "", "decrypt an encrypted Portico backup archive to --out and stop (reads passphrase from --passphrase-file, PORTICO_BACKUP_PASSPHRASE, or stdin)")
+	restoreBackup  = flag.String("restore-backup", "", "verify and restore a Portico backup archive (plain or encrypted) into the data folder while Portico is stopped, then stop")
+	backupOut      = flag.String("out", "", "output .tar.gz path for --decrypt-backup")
+	passphraseFile = flag.String("passphrase-file", "", "file holding the backup passphrase for --decrypt-backup or --restore-backup")
 )
 
-// packagedStart answers --version and --health-check, after which the program is done, and
-// otherwise fills in the data folder when none was given.
+// packagedStart answers --version, --health-check, --decrypt-backup and --restore-backup,
+// after which the program is done, and otherwise fills in the data folder when none was given.
 func packagedStart(listen string, data *string) (done bool, err error) {
 	if *showVersion {
 		return true, json.NewEncoder(os.Stdout).Encode(buildinfo.Info())
@@ -33,6 +39,15 @@ func packagedStart(listen string, data *string) (done bool, err error) {
 			os.Exit(1)
 		}
 		return true, nil
+	}
+	if *decryptBackup != "" && *restoreBackup != "" {
+		return true, errors.New("use either --decrypt-backup or --restore-backup, not both")
+	}
+	if *decryptBackup != "" {
+		return true, runDecryptBackup(context.Background(), *decryptBackup, *backupOut, *passphraseFile, os.Stdin, os.Stdout, os.Stderr)
+	}
+	if *restoreBackup != "" {
+		return true, runRestoreBackup(context.Background(), *restoreBackup, *data, *passphraseFile, os.Stdin, os.Stdout, os.Stderr)
 	}
 	if *data == "" {
 		folder, err := defaultData()

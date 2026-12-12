@@ -7,7 +7,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 )
 
-func (s *Server) becauseHomeRows(r *http.Request, named string) ([]HomeRow, error) {
+func (s *Server) becauseHomeRows(r *http.Request, named string, skipHidden func(string) bool) ([]HomeRow, error) {
 	seeds, err := s.db.BecauseSeeds(r.Context(), viewer(r), named)
 	if err != nil {
 		return nil, err
@@ -15,8 +15,11 @@ func (s *Server) becauseHomeRows(r *http.Request, named string) ([]HomeRow, erro
 	rows := []HomeRow{}
 	for _, seed := range seeds {
 		row := HomeRow{ID: "because:" + seed.PublicID, Title: "Because you watched " + seed.Title, Shape: "poster"}
+		if skipHidden != nil && skipHidden(row.ID) {
+			continue
+		}
 		if named == "" {
-			page, err := s.db.BecauseWatchedPage(r.Context(), viewer(r), row.ID, db.ItemQuery{Limit: 40})
+			page, err := s.db.BecauseWatchedSeedPage(r.Context(), viewer(r), seed.ID, db.ItemQuery{Limit: 40})
 			if err != nil {
 				return nil, refuse(err)
 			}
@@ -27,13 +30,14 @@ func (s *Server) becauseHomeRows(r *http.Request, named string) ([]HomeRow, erro
 	return rows, nil
 }
 
-func (s *Server) becauseHomeRow(r *http.Request, id string) (HomeRow, error) {
-	rows, err := s.becauseHomeRows(r, strings.TrimPrefix(id, "because:"))
+func (s *Server) becauseHomeRow(r *http.Request, id string) (HomeRow, int64, error) {
+	seeds, err := s.db.BecauseSeeds(r.Context(), viewer(r), strings.TrimPrefix(id, "because:"))
 	if err != nil {
-		return HomeRow{}, err
+		return HomeRow{}, 0, err
 	}
-	if len(rows) == 0 {
-		return HomeRow{}, ErrNotFound()
+	if len(seeds) == 0 {
+		return HomeRow{}, 0, ErrNotFound()
 	}
-	return rows[0], nil
+	seed := seeds[0]
+	return HomeRow{ID: "because:" + seed.PublicID, Title: "Because you watched " + seed.Title, Shape: "poster"}, seed.ID, nil
 }

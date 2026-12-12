@@ -111,6 +111,11 @@ func (c *convertedFragmentClock) restore(init, media []byte, position float64) e
 			return errMP4Box
 		}
 		value := int64(f.value) + int64(math.Round(c.shift*float64(f.scale)))
+		if !f.decode && value < 0 {
+			// A segment index earliest_presentation_time can start at 0 while the first
+			// track's tfdt starts slightly above 0 (e.g. audio priming); clamp sidx to 0.
+			value = 0
+		}
 		if value < 0 || !f.wide && value > math.MaxUint32 {
 			return errMP4Box
 		}

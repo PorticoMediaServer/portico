@@ -259,11 +259,39 @@ func (p DeliveryPlan) conversionGraph(burn *decoder.BurnIn, threads int) (decode
 	if p.Trace != nil && p.Trace.Video != nil {
 		v := p.Trace.Video
 		request.SourceBitDepth = v.BitDepth
-		request.DisableHardwareDecode = v.Rotation != 0 || v.SampleAspectRatio != "" && v.SampleAspectRatio != "1:1" && v.SampleAspectRatio != "0:1"
+		request.DisableHardwareDecode = v.Rotation != 0
+		request.SourceSAR = v.SampleAspectRatio
 		if request.Target != nil && request.Target.SourceRange == "" {
 			target := *request.Target
 			target.SourceRange = v.DynamicRange
 			request.Target = &target
+		}
+		if p.VideoAction == "convert" && v.HDR10Plus && request.Toolchain != nil && request.Toolchain.HDR10PlusLibX265Encode &&
+			(p.HardwareBackend == "" || p.HardwareBackend == string(decoder.BackendSoftware)) &&
+			request.Target != nil && request.BurnIn == nil && !request.Deinterlace {
+			src := decoder.HDR10PlusEncodeSource{
+				Present:           true,
+				Codec:             v.Codec,
+				DynamicRange:      v.DynamicRange,
+				BitDepth:          v.BitDepth,
+				Width:             v.Width,
+				Height:            v.Height,
+				ChromaSubsampling: v.ChromaSubsampling,
+				FrameRate:         v.FrameRate,
+				FrameRateMode:     v.FrameRateMode,
+				Interlaced:        v.Interlaced,
+				Rotation:          v.Rotation,
+				SampleAspectRatio: v.SampleAspectRatio,
+			}
+			if _, err := decoder.HDR10PlusLibX265Options(decoder.HDR10PlusEncodeRequest{
+				Intent:  decoder.HDR10PlusEncodingPreserve,
+				Target:  *request.Target,
+				Source:  src,
+				Encoder: "libx265",
+			}, request.Toolchain); err == nil {
+				request.HDR10PlusIntent = decoder.HDR10PlusEncodingPreserve
+				request.HDR10PlusSource = src
+			}
 		}
 	}
 	return decoder.BuildConversion(request)
@@ -274,7 +302,7 @@ func serverConversionRejections(f *decoder.ToolchainFacts, hardware decoder.Hard
 		return nil
 	}
 	out := []RouteRejection{}
-	if video != nil {
+	if video != nil && videoOutput != "" {
 		encoder := map[string]string{"h264": "libx264", "hevc": "libx265", "av1": "libsvtav1"}[videoOutput]
 		if videoOutput == "av1" {
 			for _, name := range []string{"libsvtav1", "libaom-av1", "librav1e"} {
@@ -286,6 +314,9 @@ func serverConversionRejections(f *decoder.ToolchainFacts, hardware decoder.Hard
 		}
 		if videoOutput == "h264" && hardware.Available && hardware.Encoder != "" {
 			encoder = hardware.Encoder
+		} else if !f.Encoders[encoder] && hardware.Available && hardware.Backend != "" &&
+			(hardware.OutputEncoders[videoOutput+":8"] || hardware.OutputEncoders[videoOutput+":10"]) {
+			encoder = videoOutput + "_" + string(hardware.Backend)
 		}
 		if !f.Encoders[encoder] {
 			out = append(out, RouteRejection{RejectServerOutput, videoOutput + " encoder unavailable"})
@@ -321,9 +352,41 @@ func serverConversionRejections(f *decoder.ToolchainFacts, hardware decoder.Hard
 	if audio != nil && !f.Encoders[audioEncoder] {
 		out = append(out, RouteRejection{RejectServerOutput, audioEncoder + " encoder unavailable"})
 	}
-	_, toneErr := decoder.BuildConversion(decoder.ConversionRequest{ConvertVideo: video != nil, ToneMap: toneMap, Probe: hardware, Toolchain: f})
-	if toneMap && toneErr != nil {
-		out = append(out, RouteRejection{"hdr_tone_mapping_filter_unavailable", ""})
+	if toneMap {
+		toneToolchain := *f
+		toneEncoders := make(map[string]bool, len(f.Encoders)+3)
+		for k, v := range f.Encoders {
+			toneEncoders[k] = v
+		}
+		toneEncoders["libx264"], toneEncoders["libx265"], toneEncoders["libsvtav1"] = true, true, true
+		toneToolchain.Encoders = toneEncoders
+		toneReq := decoder.ConversionRequest{
+			ConvertVideo:              video != nil,
+			ToneMap:                   true,
+			SourceHasMasteringDisplay: video != nil && video.MasterDisplay != "",
+			Probe:                     hardware,
+			Toolchain:                 &toneToolchain,
+		}
+		if video != nil {
+			vc := videoOutput
+			if vc == "" {
+				vc = "h264"
+			}
+			toneTarget := decoder.ConversionTarget{
+				VideoCodec:               vc,
+				BitDepth:                 8,
+				DynamicRange:             "sdr",
+				SourceRange:              video.DynamicRange,
+				DolbyVisionProfile:       video.DolbyVisionProfile,
+				DolbyVisionCompatibility: video.DolbyVisionCompatibility,
+				MasterDisplay:            video.MasterDisplay,
+				ToneMap:                  true,
+			}
+			toneReq.Target = &toneTarget
+		}
+		if _, toneErr := decoder.BuildConversion(toneReq); toneErr != nil {
+			out = append(out, RouteRejection{"hdr_tone_mapping_filter_unavailable", ""})
+		}
 	}
 	return out
 }

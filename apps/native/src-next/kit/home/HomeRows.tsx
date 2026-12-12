@@ -69,6 +69,7 @@ export function HomeWindow({runtime, row, sectionOrder, visible, physicalIds, re
 const homeChannelKey = (item: HomeChannel) => JSON.stringify([item.channel.sourceId, item.channel.id]);
 const homeChannelFocusId = (item: HomeChannel) => JSON.stringify(['channel', item.channel.sourceId, item.channel.id]);
 const noPictureInPictureStore = () => () => {};
+const noPictureInPictureValue = () => '';
 
 export function HomeCard({runtime, row, entry, rank, context, width, rowIndex, visible, preferred, cardType, current}: {
   runtime: NativeShellRuntime; row: HomeRow; entry: ContentEntry; rank?: number; context: LayoutItemContext; width: number; rowIndex: number; visible: boolean; preferred: boolean; current: () => boolean;
@@ -82,14 +83,24 @@ export function HomeCard({runtime, row, entry, rank, context, width, rowIndex, v
   const text = homeContinuationCard(row.id, homeCardText(entry, row.kind === 'continue', runtime.text), homeCardText(homeContinuationSource(entry, resume), true, runtime.text));
   // The admitted PiP fact only names the Continue row's own card when the same entry and a
   // current fence are playing; a matching title in a new or recommendation shelf stays quiet.
+  // Only subscribe to playback updates for Continue rows so non-continue shelves never evaluate
+  // selectors on every 250 ms playback progress tick.
   const continueRow = row.kind === 'continue';
-  const pictureInPicture = useSyncExternalStore(runtime.playback?.subscribe ?? noPictureInPictureStore, () => {
-    if (!continueRow) return '';
-    const playback = runtime.playback?.getSnapshot();
-    if (playback?.pictureInPicture?.active !== true || !playback.fence || !playback.entry) return '';
-    return playback.entry.kind === entry.kind && playback.entry.libraryId === entry.libraryId && playback.entry.id === entry.id
-      ? runtime.text.t('next.player.playingInPictureInPicture') : '';
-  }, () => '');
+  const playbackAdapter = continueRow ? runtime.playback : undefined;
+  const subscribePiP = useMemo(
+    () => (playbackAdapter ? (listener: () => void) => playbackAdapter.subscribe(listener) : noPictureInPictureStore),
+    [playbackAdapter],
+  );
+  const getPictureInPicture = useMemo(
+    () => (!playbackAdapter ? noPictureInPictureValue : () => {
+      const playback = playbackAdapter.getSnapshot();
+      if (playback?.pictureInPicture?.active !== true || !playback.fence || !playback.entry) return '';
+      return playback.entry.kind === entry.kind && playback.entry.libraryId === entry.libraryId && playback.entry.id === entry.id
+        ? runtime.text.t('next.player.playingInPictureInPicture') : '';
+    }),
+    [entry.id, entry.kind, entry.libraryId, playbackAdapter, runtime.text],
+  );
+  const pictureInPicture = useSyncExternalStore(subscribePiP, getPictureInPicture, noPictureInPictureValue);
   const cardText = pictureInPicture ? {...text, caption: [...text.caption, {id: 'picture-in-picture', text: pictureInPicture, role: 'status' as const}]} : text;
   const navigate = () => {if (current()) runtime.actions.navigate(entry);};
   const offers = homeEntryCapabilities(entry, {platform: theme.isTV ? 'tv' : 'phone-app', playbackAvailable: !!runtime.playback});

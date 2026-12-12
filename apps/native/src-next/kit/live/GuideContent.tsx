@@ -50,6 +50,15 @@ export function guideFrame(props: GuidePageProps, model: ReturnType<typeof useLi
     : <Select testID="live-day" chevron="down" accessibilityLabel={t('guide.day')} disabled={daysCount < 1} value={String(currentDay)}
         options={days.map(day => ({value: String(day), label: day === today ? t('guide.today') : fullDate(day)}))} onValueChange={chooseDay}/>;
   const sortPicker = phoneChrome ? <NativeLivePhonePicker testID="live-sort" accessibilityLabel={t('channels.sort')} value={state.options.sort ?? 'number'}
+    style={{
+      minHeight: theme.spec.chip.height[theme.column],
+      paddingHorizontal: theme.spec.chip.paddingX[theme.column],
+      gap: theme.spec.chip.gap[theme.column],
+      borderRadius: theme.spec.chip.radius[theme.column],
+      borderWidth: theme.space.hairline,
+      borderColor: theme.colors.line,
+      backgroundColor: theme.colors.raised,
+    }}
     options={sortOptions.map(option => ({id: option.value, label: option.label}))} onChange={chooseSort} placement="bottom-end" secondary>
       {sortOptions.find(option => option.value === state.options.sort)?.label}
     </NativeLivePhonePicker> : <Select testID="live-sort" chevron="down" accessibilityLabel={t('channels.sort')} value={state.options.sort ?? 'number'}
@@ -136,20 +145,21 @@ export function guideFrame(props: GuidePageProps, model: ReturnType<typeof useLi
     {hasRecordings && <Button focusId="live-recordings" testID="live-recordings" variant="glass" size="small" icon="i-repeatrule" preferredFocus={recordingsReturn > 0} onPress={() => setRecordingsOpen(true)}>{t('recordings.title')}</Button>}
     {ownerButton}
   </GuideActionRow>;
-  const timeRow = <GuideActionRow testID="live-time">
+  const timeRow = view === 'guide' ? <GuideActionRow testID="live-time">
     {dayPicker}
-    {view === 'guide' && <Button testID="live-earlier" variant="glass" size="small" icon="i-left" accessibilityLabel={t('guide.earlier')} disabled={!panActive} onPress={() => pan.adjust(-4 * SLOT_MS)}>2 h</Button>}
+    <Button testID="live-earlier" variant="glass" size="small" icon="i-left" accessibilityLabel={t('guide.earlier')} disabled={!panActive} onPress={() => pan.adjust(-4 * SLOT_MS)}>2 h</Button>
     <Button testID="live-now" variant="glass" size="small" onPress={goNow}>{t('guide.now')}</Button>
-    {view === 'guide' && <Button testID="live-later" variant="glass" size="small" trailingIcon="i-right" accessibilityLabel={t('guide.later')} disabled={!panActive} onPress={() => pan.adjust(4 * SLOT_MS)}>2 h</Button>}
+    <Button testID="live-later" variant="glass" size="small" trailingIcon="i-right" accessibilityLabel={t('guide.later')} disabled={!panActive} onPress={() => pan.adjust(4 * SLOT_MS)}>2 h</Button>
+    {sortPicker}
+  </GuideActionRow> : <GuideActionRow testID="live-time">
+    <GuideOnNow label={t('guide.onNow')} clock={clock(now)}/>
     {sortPicker}
   </GuideActionRow>;
-  const phoneOwner = managesServer && <Button testID="live-owner-open" variant="icon" size="small" icon="i-sliders"
-    accessibilityLabel={t('settings.server.live')} onPress={() => openManagement()}/>;
   const phoneActions = <>{viewSwitch}{hasRecordings && recordingsIcon}</>;
   const channelFilters = <GuideFilterStrip choices={filterChips} leading={phoneChrome && sourcePicker}
     region={{id: filters, orientation: 'horizontal', entry: state.options.favorites ? 'favorites' : state.options.group ? `group:${state.options.group}` : 'all',
       edges: {left: ids.rail, up: controls, down: grid}}}/>;
-  const phoneToolbar = <>{view === 'guide' ? dayPicker : <GuideOnNow label={t('guide.onNow')} clock={clock(now)}/>}{phoneOwner}{sortPicker}</>;
+  const phoneToolbar = <>{view === 'guide' ? dayPicker : <GuideOnNow label={t('guide.onNow')} clock={clock(now)}/>}{sortPicker}</>;
   const ticks = rulerTicks(start - overscan, end + overscan, px, state.options.timezone).map(tick => ({
     at: tick.atMs, left: tick.x - overscan * px, label: clock(tick.atMs) ?? '',
   }));
@@ -180,7 +190,9 @@ export function guideFrame(props: GuidePageProps, model: ReturnType<typeof useLi
             initialNumToRender: 12, maxToRenderPerBatch: 12, windowSize: 5, removeClippedSubviews: false,
             getItemLayout: view === 'list' && !theme.isTV ? undefined : (_, index) => ({index, length: rowHeight + rowGap, offset: index * (rowHeight + rowGap)}),
             onLayout: () => list.current?.scrollToOffset({offset: guideOffset.current, animated: false}),
-            onScroll: event => {guideOffset.current = event.nativeEvent.contentOffset.y;}, scrollEventThrottle: 16,
+            onScroll: event => {guideOffset.current = event.nativeEvent.contentOffset.y;}, scrollEventThrottle: 64,
+            onScrollEndDrag: event => {guideOffset.current = event.nativeEvent.contentOffset.y;},
+            onMomentumScrollEnd: event => {guideOffset.current = event.nativeEvent.contentOffset.y;},
             onViewableItemsChanged,
             renderItem: ({item: index}) => {
               const rowChannel = twoPane && selected ? guide.channelAt(index) : undefined;

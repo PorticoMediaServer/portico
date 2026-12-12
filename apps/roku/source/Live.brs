@@ -20,6 +20,27 @@ function guideSpan(s as integer, e as integer, from as integer, g as object) as 
     return {x: x, width: width, earlier: s < from}
 end function
 
+' Progress bar width for an in-progress guide cell at `x` (`width` px wide) when the now-line sits
+' at `nowX`: ends directly on the now-line, even for a programme that started before the window.
+function liveProgressWidth(x as float, width as float, nowX as float) as float
+    w = nowX - x
+    if w < 0 then return 0
+    if w > width then return width
+    if x + w > 1920 then return 1920 - x
+    return w
+end function
+
+' Height of the guide's vertical now-line from the bottom of the time header down to the foot of the
+' last visible channel row (`visibleRows` rows drawn at `g.rowsY` with `g.pitch` and `g.cell`).
+function nowLineHeight(visibleRows as integer, g as object) as integer
+    if visibleRows <= 0 then return 0
+    bottom = g.rowsY + visibleRows * g.pitch - (g.pitch - g.cell)
+    if bottom > 1080 then bottom = 1080
+    top = g.headerY + 34
+    if bottom <= top then return 0
+    return bottom - top
+end function
+
 ' The toolbar beside the page title, left to right: the channel source when there is more than
 ' one to choose from, the day, Now, and Recordings for a profile that may record or has recordings.
 function liveToolbar(sourceCount as integer, recordings as boolean) as object

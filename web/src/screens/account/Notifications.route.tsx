@@ -86,11 +86,11 @@ function PhoneNotifications({captured}: {captured: Captured}) {
 
 /** desktop-search "Notifications": the bell opens a panel over the page, as today. It is a shell
  * popover, not a route, so opening and closing it never remounts the page under it. */
-function NotificationsPopover({anchorRef, onClose}: ShellPopoverProps) {
+function NotificationsPopover({open = true, anchorRef, onClose}: ShellPopoverProps) {
   const captured = useProtectedWebScreenContext();
   if (!captured) return null;
   // desktop-search Notifications: like the avatar and Activity menus, the page dims behind the panel.
-  return <><ShellScrim open context="activity" /><Popover open title={t('notifications.title')} accessibilityLabel={t('notifications.title')} anchorRef={anchorRef} returnFocusRef={anchorRef}
+  return <><ShellScrim open={open} context="activity" /><Popover open={open} title={t('notifications.title')} accessibilityLabel={t('notifications.title')} anchorRef={anchorRef} returnFocusRef={anchorRef}
     onOpenChange={value => {if (!value) onClose();}} modal width={452} sideOffset={10}>
     <NotificationsFeed captured={captured} mode="popover" limit={BELL_NOTICES} onDone={onClose} />
   </Popover></>;

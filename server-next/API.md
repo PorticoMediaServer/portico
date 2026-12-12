@@ -80,7 +80,7 @@ Assistant) are a separate short document and are not counted here.
 | `POST /v1/auth/refresh` | Renew tokens |
 | `DELETE /v1/auth/session` | Sign out |
 | `POST /v1/auth/portico/challenge`, `POST /v1/auth/portico/exchange` | Sign in with a Portico Account: the server's challenge out (the request is sent as `application/json` with `{}`; anything else is `415`, so a page on another site cannot ask for one unasked); then the challenge, the sign-in note Portico Services signed for it, and an invitation's code for a person joining, in, and tokens out. The note is checked against the root key the server is built with, for this server, this link and this challenge, once. A local server answers `409 local_sign_in` |
-| `POST /v1/auth/codes`, `GET /v1/auth/codes/{id}`, `POST /v1/auth/codes/{id}/approve`, `POST /v1/auth/codes/{id}/redeem` | Sign in on a TV by approving a code on a phone. The TV does no two-step of its own, so where the owner requires two-step of the approving account and it is not set up, approve answers `403 two_step_setup_required` (deny still works) |
+| `POST /v1/auth/codes`, `GET /v1/auth/codes/{id}`, `POST /v1/auth/codes/{id}/approve`, `POST /v1/auth/codes/{id}/redeem` | Universal device-code sign-in (works on both local and Portico Accounts servers, advertised as `"code"` in `GET /v1/system` `signInMethods`). `POST /v1/auth/codes` returns the code, `deviceSecret`, `expiresAt`, `intervalMs`, `verificationUrl` (`<origin>/device`), and `verificationUrlComplete` (`<origin>/device#code=XXXX-YYYY` for QR codes). The approving person reviews and approves on a signed-in device; the device polls `redeem` until approved. The device does no two-step of its own, so where the owner requires two-step of the approving account and it is not set up, approve answers `403 two_step_setup_required` (deny still works). `device.installationId` accepts 8 to 128 letters, digits, `_` or `-` |
 | `GET /v1/auth/invitations/{id}`, `POST /v1/auth/invitations/{id}/accept` | Preview and accept an invitation |
 | `POST /v1/admin/invitations`, `PATCH /v1/admin/invitations/{id}` with `limits` | An invitation carries the same `limits` a member takes (`PATCH /v1/admin/members/{id}`), with the same rule on who sets what (only the owner lowers how many profiles). The account it creates is held to them from its first sign-in, joining included: a home-only invitation accepted away from home answers 403 `away_from_home` and stays open. A label deleted before the invitation is accepted is left out |
 | `POST /v1/auth/password-reset/confirm` | Choose a new password with a reset code. The owner or an admin makes the code in People; the server sends no email, so there is no route that asks for one |
@@ -113,7 +113,7 @@ Devices keep their own choice to reopen a remembered profile without a PIN.
 | `GET /v1/admin/members/{id}/devices`, `DELETE /v1/admin/members/{id}/devices/{deviceId}` | The owner or an administrator: the devices of a person they manage, and sign one out |
 | `GET /v1/admin/devices` | People's Devices group: every account's devices for the owner, only the members' for an administrator (never the owner's, another administrator's or its own), a device once per account signed in on it, with the account (`porticoAccount` for the Local / Portico label) and its live sign-ins, most recently seen first, by cursor. Signing one out is the route above, or `DELETE /v1/devices/{id}` for the caller's own |
 | `GET /v1/preferences`, `PATCH /v1/preferences` | A profile's own settings: the list of settings with their defaults, what the profile saved for everywhere, for this kind of device and for this device, and the values in force. The last save wins. A list setting says the most items it holds (`maxItems`). The `pins` setting is the profile's pins in its order, at most 200, each `playlist:`, `collection:`, `view:` or `library:` and an id; an app names them from `GET /v1/lists` and `GET /v1/libraries` and leaves out a pin neither lists |
-| `/v1/me/tokens`, `/v1/me/app-passwords` | Your personal tokens and app passwords: list, make, revoke. A key's secret is shown once and not kept, so a repeat of the same `Idempotency-Key` answers the key made the first time: with a new secret while that key has never been used (the unseen first one stops working), and with no secret and a `note` once it has been used; this holds for `/v1/admin/api-keys` too. |
+| `/v1/me/tokens`, `/v1/me/app-passwords` | Your personal tokens and app passwords: list, make, revoke. `POST /v1/me/tokens` accepts an optional `profileId` (belonging to your account; defaults to your main profile when omitted) so multi-profile households can scope a token to a specific profile. A key's secret is shown once and not kept, so a repeat of the same `Idempotency-Key` answers the key made the first time: with a new secret while that key has never been used (the unseen first one stops working), and with no secret and a `note` once it has been used; this holds for `/v1/admin/api-keys` too. |
 
 ### Browse, search and Home (24)
 
@@ -123,8 +123,8 @@ Item cards carry `rootTitle` alongside `rootId`: the existing root's title (a sh
 |---|---|
 | `GET /v1/libraries`, `GET /v1/libraries/{id}` | Libraries you may see; one library with its views, sorts and filters |
 | `GET /v1/libraries/{id}/landing` | The library's landing page (its Discover tab), composed by the server in Home's shape: Home's rows for this library alone (Continue, Recently Added); a row with nothing in it is left out. A row's See all is `GET /v1/items` (Recently Added: the library's titles by `sort=added`) |
-| `GET /v1/items` | **The one list.** By `library`, `parent`, `person`, `tag`, `list`, `collection`, `series` (a series' volumes, in volume order unless sorted); `kind`; filters; `sort`; `cursor`, `limit`, `total`. `at=<position>` opens the list at any position in place of a cursor, for a scroll bar or a letter. `artist=` takes a person or an artist's own id (an artist's page: `artist={id}&kind=track` is every song crediting the artist). `sort=popular`, for one artist's or one album's songs only: most played on the server in the last seven days first, then by plays ever, counting only the plays of profiles that share their activity (`privacy.showActivityToMembers`, off by default) and not made with history paused, and only songs so played at least once, so an artist nobody has played has none (an artist's Popular row: `&sort=popular&limit=10`); the counts are never sent The numeric `wordCount` filter uses the ordinary number/range syntax; `kind=book&publication=book&wordCount=1..44999` selects Short reads (under three hours at 250 words/minute), leaving out unknown or zero counts. `sort=fileSize` (largest first: a title's versions, or everything under a show, season, artist or album) and the `matched` filter (`matched=true` or `false`; an episode goes by its show's match, a song by its album's) are for the owner and administrators only and are refused for anyone else; only their library lists them. A file-size page reads the whole list, as other sorts with no index do. |
-| `POST /v1/items/query` | The same list with a structured filter body, for filters too long for a query string |
+| `GET /v1/items` | **The one list.** By `library`, `parent`, `person`, `tag`, `list`, `collection`, `series` (a series' volumes, in volume order unless sorted), `externalId` (`provider:id`, such as `tmdb:550` or `any:tmdb:550,imdb:tt0137523`, across all visible libraries); `kind`; filters; `sort`; `cursor`, `limit`, `total`; `include=externalIds` to return each card's external IDs map. `at=<position>` opens the list at any position in place of a cursor, for a scroll bar or a letter. `artist=` takes a person or an artist's own id (an artist's page: `artist={id}&kind=track` is every song crediting the artist). `sort=popular`, for one artist's or one album's songs only: most played on the server in the last seven days first, then by plays ever, counting only the plays of profiles that share their activity (`privacy.showActivityToMembers`, off by default) and not made with history paused, and only songs so played at least once, so an artist nobody has played has none (an artist's Popular row: `&sort=popular&limit=10`); the counts are never sent. The numeric `wordCount` filter uses the ordinary number/range syntax; `kind=book&publication=book&wordCount=1..44999` selects Short reads (under three hours at 250 words/minute), leaving out unknown or zero counts. `sort=fileSize` (largest first: a title's versions, or everything under a show, season, artist or album) and the `matched` filter (`matched=true` or `false`; an episode goes by its show's match, a song by its album's) are for the owner and administrators only and are refused for anyone else; only their library lists them. A file-size page reads the whole list, as other sorts with no index do. |
+| `POST /v1/items/query` | The same list with a structured filter body (full filter parity with `GET /v1/items`, including `list`, `collection`, `series`, `publication`, `role`, `creditGroup`, `at`, and `include`), for filters too long for a query string |
 | `GET /v1/items/{id}` | Detail, with your state. A book or audiobook names its `series` (`{id, kind, title}`) when you may see it; its volume number is its own `index`. Each version's `markers` include its chapters (`kind: "chapter"`, `startMs`, `endMs`, `title`). Each part has `durationMs`, its own length, and in a version of several files `offsetMs`, where it begins in the whole title (absent from the first part not yet probed) |
 | `GET /v1/items/{id}/credits`, `GET /v1/items/{id}/related`, `GET /v1/items/{id}/files` | Cast and crew; related titles; where each file is on the server, for the owner and admins only (everyone sees the format facts on the detail). For a film or show, `related` ends with the page's rows in a fixed order: `cast` (one group per lead actor, up to three, with `person`), `creator` (a film's first director, a show's first writer, with `person`; left out when that person already has a cast row), `genre` (its first genre, with `tag`); each up to 20 other titles the profile may see, never the title itself; an empty group is left out. See all is `GET /v1/items?person=` or `GET /v1/items?library=&kind=&tag=&sort=communityRating`. For an audiobook, `related` ends with `more_audiobooks`: up to 20 other audiobooks of its library the profile may see, newest added first, finished ones included, never the book itself nor the other books of its own series |
 | `GET /v1/facets` | Counted filter choices for a list, asked for when someone opens the filter and never with the page (see "Lists and their counts"). `facet=letter` is the letter rail: each first letter in title order with its count, so a letter's position is the sum of the counts before it. For `homeRow=recently_added` or `homeRow=recently_released`, genre and letter counts use the same source and filters as that row's item list. |
@@ -148,7 +148,7 @@ Item cards carry `rootTitle` alongside `rootId`: the existing root's title (a sh
 | `POST /v1/items/state:batch` | The same for up to 500 items (what a device queued while out of reach, or several selected titles), answered title by title. Written in order, in writes of a few hundred titles each, counting the episodes a marked show writes; with `plays`, the plays a device made out of reach (a download played with no server), each counted once by its `playId` and answered on its own |
 | `POST /v1/items/state:undo` | Undo a container change within about a minute |
 | `GET /v1/history`, `DELETE /v1/history/{id}`, `DELETE /v1/history` | Your finished plays, newest first, by `period` (`24h`, `7d`, `30d`, `90d`, `all`): list, remove one, clear. The owner's play record keeps every play. Removing an entry or clearing sends a `history` event to the profile's other devices |
-| `POST /v1/me/recommendations:reset` | Reset recommendations: the profile's recommendations forget its taste and learn again from what it plays and likes from now. History, ratings, lists, watched marks, resume points, favourites and Not interested marks stay. Body `{operationId?}`; answer `{serverId, operationId?}` |
+| `POST /v1/me/recommendations:reset` | Reset recommendations: the profile's recommendations forget its taste and learn again from what it plays and likes from now. History, ratings, lists, watched marks, resume points, favourites and Not interested marks stay. Accepts optional `Idempotency-Key` header; answers `{serverId}` |
 | `GET /v1/lists`, `POST /v1/lists` | Playlists, collections and saved views (`kind`). `GET` accepts `ids=id1,id2` (1 to 200 ids, each at most 128 bytes): only requested lists the viewer may read, with unknown or hidden ids absent and duplicates returned once. Without `limit`, an ids lookup returns the whole bounded batch; explicit `limit` and `cursor` keep ordinary paging. The response stays in name order; apps keep pin order from preferences. A saved view's `count` and `covers` (here, on `GET /v1/lists/{id}` and in create and edit replies) are its list's total and first four titles as it opens now: each costs one read of that list, up to four views at a time |
 | `GET /v1/lists/{id}`, `PATCH /v1/lists/{id}`, `DELETE /v1/lists/{id}` | Read, rename, delete |
 | `POST /v1/lists/{id}/entries`, `PATCH /v1/lists/{id}/entries/{entryId}`, `DELETE /v1/lists/{id}/entries/{entryId}` | Add, move, remove entries. Entries are read with `GET /v1/items?list=`. |
@@ -548,10 +548,17 @@ Not carried: `/v1/notifications/capabilities`, `/inbox`, `/unread-count` and `/i
 A key, token or app password is turned into its person and profile in one place, where it is
 also refused whenever and wherever that person could not sign in (outside viewing hours, away
 from home for an account limited to home, a blocked network, an account turned off or
-waiting). After that a tool uses the same routes as the apps, within what its key may do
-(Read, Play, Libraries, Administer). No key can make, change or revoke keys, change a
-password, PIN, two-step sign-in or the sign-in settings, change who is owner or administrator,
-or restore a backup.
+waiting). Every API-key and personal-token response carries `RateLimit-Limit` (600 requests per
+minute per key) and `RateLimit-Remaining`, answering `429 key_rate_limited` with `Retry-After`
+when the budget is spent.
+
+After that a tool uses the same routes as the apps, within what its key may do:
+
+- `read`: look at libraries, titles, playback options (`GET /v1/items/{id}/playback-options`), active sessions (`GET /v1/playback/sessions`), receivers (`GET /v1/receivers`), and the account's own state.
+- `playback`: change the account's own watch state and lists, open books (`GET /v1/items/{id}/book`), ask or cancel receiver requests (`POST`/`DELETE /v1/receivers/{id}/requests`), and remotely control or stop active playback sessions (`PATCH`/`DELETE /v1/playback/sessions/{id}`).
+- `library`: scan, match, and edit library metadata (deleting files requires `admin`).
+- `admin`: everything else the account behind the key may administer (includes the other scopes).
+- `session` (signed-in device only, never a key): signing in and out, passwords, PINs, two-step sign-in, profiles, devices, device capabilities, starting or reporting a device's own playback session, registering as a receiver, making/revoking keys, changing owner/admin roles, and restoring backups.
 
 | Route | Who | Purpose |
 |---|---|---|
@@ -623,7 +630,7 @@ songs since it started to know it.
 | `PUT /v1/admin/items/{id}/artwork/{role}` | Use this picture for the role, which locks it; or unlock the role |
 | `DELETE /v1/admin/items/{id}/artwork/{imageId}` | Remove an upload; the next best picture is used |
 | `POST /v1/admin/items/{id}/artwork/find` | Find more: every picture the provider has for a `role`, fetched by the server and kept to choose from. Making an episode's picture from the video comes with the preview work |
-| `GET /v1/admin/metadata/settings`, `PUT /v1/admin/metadata/settings` | The owner's alone. `revision` moves on with every save; a save sends the one it read as `expectedRevision`, and one saved since answers `412 changed_elsewhere`. `includeAdult` (off by default). The owner's own TMDB read access token, `tmdbReadToken`: write-only (the answer says only `tmdbCredentialConfigured`), empty removes it, and it takes precedence over Portico's key built into the server, which is used without one. `tmdbCredentialUnreadable`: a key the owner saved that this server can no longer open (its key file was replaced); Portico's key is used until it is entered again. The OpenSubtitles key and account subtitle search needs, `openSubtitlesApiKey`, `openSubtitlesUsername`, `openSubtitlesPassword`: the key and password are write-only (`openSubtitlesKeyConfigured`, `openSubtitlesPasswordConfigured`), a new username drops the saved password, and `openSubtitles` says what the last Test connection found (`account`, `problem`, the downloads left) |
+| `GET /v1/admin/metadata/settings`, `PUT /v1/admin/metadata/settings` | The owner's alone. Emits an `ETag` matching `revision`; a save sends the ETag read earlier in `If-Match`, and one saved since answers `412 changed_elsewhere`. `includeAdult` (off by default). The owner's own TMDB read access token, `tmdbReadToken`: write-only (the answer says only `tmdbCredentialConfigured`), empty removes it, and it takes precedence over Portico's key built into the server, which is used without one. `tmdbCredentialUnreadable`: a key the owner saved that this server can no longer open (its key file was replaced); Portico's key is used until it is entered again. The OpenSubtitles key and account subtitle search needs, `openSubtitlesApiKey`, `openSubtitlesUsername`, `openSubtitlesPassword`: the key and password are write-only (`openSubtitlesKeyConfigured`, `openSubtitlesPasswordConfigured`), a new username drops the saved password, and `openSubtitles` says what the last Test connection found (`account`, `problem`, the downloads left) |
 | `POST /v1/admin/metadata/settings/opensubtitles/check` | Test connection: OpenSubtitles is asked now, with the saved key and account, whether they work and how many downloads are left today; answers the `openSubtitles` status. With no complete key and account nothing is asked |
 
 ### Remote sources, route by route (8 of the 33 for libraries, storage and files)
@@ -837,6 +844,36 @@ the account's "Access tokens" switch is on; the owner never sees them.
 | `PATCH /v1/admin/webhooks/{id}`, `DELETE /v1/admin/webhooks/{id}` | Owner | Change the name, address or events, turn on or off (off drops what is waiting); delete with its log |
 | `POST /v1/admin/webhooks/{id}/test`, `POST /v1/admin/webhooks/{id}/secret` | Owner | Send a test, also while it is off; replace the secret |
 | `GET /v1/admin/webhooks/{id}/deliveries` | Owner | The last 200 deliveries: when, which event, the result, how many tries |
+
+#### Outgoing webhook format and events
+
+Each delivery is an HTTP `POST` with `Content-Type: application/json`, `User-Agent: Portico-Webhooks`, and these headers:
+
+- `Portico-Event`: the event name (or `webhook.test` for `POST /v1/admin/webhooks/{id}/test`).
+- `Portico-Delivery-Attempt`: 1-based attempt number (`1`, `2`, …).
+- `Portico-Signature`: `t=<unix-seconds>,v1=<hex-hmac-sha256>` where the HMAC-SHA256 digest is computed with the webhook's `whsec_…` secret over `<t>.<raw-request-body>`.
+
+Every payload uses one JSON envelope:
+
+```json
+{
+  "id": "evt_...",
+  "event": "playback.stopped",
+  "at": "2026-12-02T19:00:00.123Z",
+  "server": { "id": "srv_...", "name": "Home" },
+  "data": { }
+}
+```
+
+Selectable events (all emitted by the server):
+
+- **Library & titles**: `title.added`, `title.updated`, `title.removed`, `scan.started`, `scan.finished`
+- **Playback & scrobbling**: `playback.started`, `playback.paused`, `playback.resumed`, `playback.stopped`, `item.watched`
+  - `playback.*` and `item.watched` carry `title` (`{id, name}`), `kind`, `year` (when known), `libraryId`, `durationMs`, `externalIds` (when matched), `person` (`{id, name}`), and `profile` (`{id, name}`), plus `show` + `seasonNumber` + `episodeNumber` for TV episodes, `artist` + `album` for music (never `"show"`), and `root` for book/comic series.
+  - `playback.*` also includes `device` (`{id, name}`) and `positionMs`; `playback.stopped` includes `completed` (`true` when the play crossed the watched threshold, `false` otherwise).
+  - `item.watched` fires when watched state flips to `true` via `PUT /v1/items/{id}/state`, `POST /v1/items/state:batch`, or playback completion, with `source` (`"manual"` or `"playback"`).
+- **DVR**: `recording.finished`, `recording.failed`
+- **People & operations**: `member.signed_in`, `backup.succeeded`, `backup.failed`, `storage.low`, `update.available`, `server.started`
 
 Not carried: showing a key or app password again later; the owner making app passwords for
 other people and listing members' tokens (`/v1/admin/access-tokens*`); keys made from an app

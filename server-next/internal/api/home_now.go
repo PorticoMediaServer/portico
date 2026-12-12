@@ -3,6 +3,8 @@ package api
 import (
 	"net/http"
 	"time"
+
+	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 )
 
 type homeNowCursor struct {
@@ -12,6 +14,14 @@ type homeNowCursor struct {
 }
 
 func (s *Server) onNowHomeRow(r *http.Request) (HomeRow, error) {
+	lv, err := s.liveViewer(r)
+	if err != nil {
+		return HomeRow{}, err
+	}
+	return s.onNowHomeRowFor(r, lv)
+}
+
+func (s *Server) onNowHomeRowFor(r *http.Request, lv db.LiveViewer) (HomeRow, error) {
 	row := HomeRow{ID: "on_now", Title: "On now", Shape: "landscape", Items: []Item{}}
 	c := homeNowCursor{At: s.now().UTC(), Profile: viewer(r).ProfileID}
 	if text := r.URL.Query().Get("cursor"); text != "" {
@@ -26,7 +36,7 @@ func (s *Server) onNowHomeRow(r *http.Request) (HomeRow, error) {
 	query.Set("cursor", c.Next)
 	url.RawQuery = query.Encode()
 	request.URL = &url
-	page, err := s.liveNowAt(request, c.At)
+	page, err := s.liveNowFor(request, lv, c.At)
 	if err != nil {
 		return row, err
 	}
@@ -99,5 +109,5 @@ func (s *Server) initialOnNowHomeRow(r *http.Request) (HomeRow, error) {
 	url := *r.URL
 	url.RawQuery = ""
 	request.URL = &url
-	return s.onNowHomeRow(request)
+	return s.onNowHomeRowFor(request, allowed)
 }

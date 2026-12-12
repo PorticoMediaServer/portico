@@ -149,6 +149,14 @@ export function guideTickLabel(tick: RulerTick, timezone: string): string {
   return new Intl.DateTimeFormat(defaultI18n.region.formatLocale, {hour: 'numeric', minute: '2-digit', timeZone: timezone}).format(tick.atMs);
 }
 
+/** Whether a ruler tick's label box collides with the centred Now pill so it should stay hidden. */
+export function guideTickOccludedByNow(tickX: number, kind: RulerTick['kind'], nowX: number | undefined, phone: boolean): boolean {
+  if (nowX === undefined) return false;
+  const pillHalf = phone ? 42 : 48;
+  const labelWidth = kind === 'day' ? (phone ? 76 : 96) : (phone ? 52 : 66);
+  return tickX + labelWidth > nowX - pillHalf && tickX < nowX + pillHalf;
+}
+
 function cellBounds(cell: HTMLElement): Readonly<{left: number; right: number; mid: number}> {
   const styleLeft = Number.parseFloat(cell.style.left);
   const styleWidth = Number.parseFloat(cell.style.width);
@@ -389,7 +397,7 @@ export function GuideScreen({title, channelLogo, switcher, summary, conflicts, o
       {value: 'recordings', label: <>{t('recordings.title')}{conflicts !== undefined && conflicts > 0 && <span className={styles.guideTabNote}>{t('next.live.conflicts', {count: conflicts})}</span>}</>}]}/>;
   const phoneActions = <>
     <Segmented variant="view" aria-label={t('channels.view')} value={view} onValueChange={value => {if (value === 'guide' || value === 'list') onViewChange(value);}}
-      items={[{value: 'list', label: t('channels.viewList'), icon: 'i-list'}, {value: 'guide', label: t('channels.viewGuide'), icon: 'i-timeline'}]}/>
+      items={[{value: 'guide', label: t('channels.viewGuide'), icon: 'i-timeline'}, {value: 'list', label: t('channels.viewList'), icon: 'i-list'}]}/>
     {onTabChange && <Button variant="text" iconOnly icon="i-rec-ring" aria-label={t('recordings.title')} onClick={() => onTabChange('recordings')}/>}
   </>;
   const source = switcher && <PickChip label={t('channels.source')} pill={phone} value={switcher.value} options={switcher.options} onChange={switcher.onChange}/>;
@@ -420,7 +428,7 @@ export function GuideScreen({title, channelLogo, switcher, summary, conflicts, o
         <div className={styles.guideRuler}>
           <div className={styles.guideCorner}>{landscape ? <PickChip label={day.label} value={day.value} options={day.options} onChange={day.onChange}/> : phone ? <button type="button" className={styles.guideCornerNow} onClick={time.onNow}>{time.now}</button> : t('guide.channelColumn')}</div>
           <div className={styles.guideLane} data-now-outside={nowX === undefined || undefined}>
-            {ticks.map(tick => <span key={tick.atMs} className={styles.guideTick} data-kind={tick.kind} style={{left: tick.x}}>{guideTickLabel(tick, timezone)}</span>)}
+            {ticks.map(tick => <span key={tick.atMs} className={styles.guideTick} data-kind={tick.kind} data-occluded={guideTickOccludedByNow(tick.x, tick.kind, nowX, phone) || undefined} style={{left: tick.x}}>{guideTickLabel(tick, timezone)}</span>)}
             {nowX !== undefined && <span className={styles.guideNowPill} style={{left: nowX}}>{defaultI18n.time(now)}</span>}
             {nowX === undefined && <button type="button" className={styles.guideNowJump} data-edge={now < start ? 'start' : 'end'} onClick={time.onNow}>
               <Icon name={now < start ? 'i-left' : 'i-right'} size={16}/>{time.now}
@@ -441,7 +449,6 @@ export function GuideScreen({title, channelLogo, switcher, summary, conflicts, o
                   ? row.failed ? <StateView title={t('guide.tileFailed')} primary={{id: 'retry', label: t('next.states.tryAgain'), onPress: () => onRetry?.()}}/>
                     : <Skeleton width="100%" height={rowHeight - 8}/>
                   : <>
-                    {nowX !== undefined && <i className={styles.guideLaneNow} style={{left: nowX}} aria-hidden="true"/>}
                     {layoutRow(row.programs, {viewStart: start, viewEnd: end, pxPerMs: scale, now, gapPx: 2, ...(compactHeader ? {tiers: {full: 50, title2: 50, title: 24}} : {})})
                       .map(cell => cell.kind === 'gap'
                         ? <div key={`gap:${cell.start}`} className={styles.guideCell} data-kind="gap" data-tier={cell.tier} data-wide-gap={row.channel!.guide === 'none' || undefined}
@@ -456,7 +463,6 @@ export function GuideScreen({title, channelLogo, switcher, summary, conflicts, o
               </div>
             </GuideRowFrame>)}
           </div>
-          {nowX !== undefined && <div className={styles.guideNowLine} style={{left: nowX}} aria-hidden="true"/>}
         </div>
       </div>
       : <div className={styles.guideListState} data-guide-list>

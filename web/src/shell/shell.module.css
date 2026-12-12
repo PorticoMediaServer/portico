@@ -98,7 +98,7 @@
 .destinationMeasure { flex: none; }
 .more { border: 0; background: none; cursor: pointer; }
 .underlineAnchor { display: contents; }
-.navUnderline { display: none; }
+.navUnderline { position: absolute; height: 2px; border-radius: 2px; background: var(--color-accent); pointer-events: none; transform-origin: left center; }
 .libraryMenu [data-menu-item] { height: auto; min-height: 38px; padding-block: 9px; }
 .libraryMenu [data-menu-item] > span { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
 .destinations a:hover, .more:hover { color: color-mix(in srgb, var(--color-white) 90%, transparent); }
@@ -111,6 +111,8 @@
 .dot { position: absolute; top: 9px; right: 10px; width: 7px; height: 7px; border-radius: 50%; background: var(--color-accent-strong); box-shadow: 0 0 0 2px var(--color-ink); }
 .avatar { position: relative; background: none; border: 0; padding: 0; border-radius: 50%; margin-left: 8px; cursor: pointer; }
 .phoneHeader { position: absolute; z-index: var(--layer-hero-navigation); inset: 0 0 auto; height: 56px; padding: 0 16px 0 20px; display: flex; align-items: center; justify-content: space-between; background: linear-gradient(180deg, color-mix(in srgb, var(--color-ink) 72%, transparent), transparent); }
+/* Pushed phone pages and sub-views draw their own 56px compact bar or Back disc; hide the root topbar so they never collide. */
+.shell[data-navigation='tabs']:has([data-owns-phone-header='true']) .phoneHeader { display: none; }
 .phoneHeader .dot { width: 10px; height: 10px; top: -1px; right: -2px; }
 .tabbar { position: fixed; z-index: var(--layer-navigation); inset: auto 0 0; height: var(--shell-tab-height); padding: 7px 14px env(safe-area-inset-bottom, 0px); display: flex; justify-content: space-around; background: color-mix(in srgb, var(--color-raised) 90%, transparent); backdrop-filter: blur(24px); border-top: 1px solid color-mix(in srgb, var(--color-text) 8%, transparent); }
 .tabbar a, .tabbar button { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--color-text-tertiary); font-size: var(--type-tab-bar-size); font-weight: var(--type-tab-bar-weight); line-height: var(--type-tab-bar-line); text-decoration: none; padding: 0; border: 0; background: none; cursor: pointer; min-width: 44px; min-height: 44px; }

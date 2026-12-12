@@ -38,7 +38,7 @@ export function PlayerEndCard({title, year, runtime, backdrop, rating, related, 
   const upright = compact && window.height > window.width;
   const ratingRow = rating && <View style={{flexDirection: 'row', alignItems: 'center', gap: compact ? 0 : 12, marginBottom: compact ? 16 : 0, marginTop: compact ? 0 : 30}}>
         <Text style={[type.bodyStrong, {marginRight: compact ? 2 : 10, color: compact ? theme.colors.textSecondary : theme.colors.textTertiary}]}>{t('player.rateThis')}</Text>
-        {[1, 2, 3, 4, 5].map(star => <Focusable key={star} focusId={`watch-post-star-${star}`} testID={`watch-post-star-${star}`} accessibilityRole="button" accessibilityLabel={t('player.rated', {stars: star})}
+        {[1, 2, 3, 4, 5].map(star => <Focusable key={star} focusId={`watch-post-star-${star}`} testID={`watch-post-star-${star}`} accessibilityRole="button" accessibilityLabel={t('title.stars', {count: star})}
           accessibilityState={{selected: star <= rating.stars}} onPress={() => rating.onRate(star)}
           style={{width: compact ? 32 : 56, height: compact ? 32 : 56, borderRadius: compact ? 8 : 28, alignItems: 'center', justifyContent: 'center', backgroundColor: star <= rating.stars ? 'rgba(92,179,226,.22)' : compact ? 'transparent' : 'rgba(237,245,250,.1)'}}>
           <Icon name={star <= rating.stars ? 'i-star-f' : 'i-star'} size={compact ? 22 : 28} color={star <= rating.stars ? theme.colors.accentStrong : compact ? theme.colors.textTertiary : theme.colors.textSecondary}/>
@@ -46,10 +46,10 @@ export function PlayerEndCard({title, year, runtime, backdrop, rating, related, 
       </View>;
   return <View testID="watch-post-play" style={{position: 'absolute', inset: 0}}>
     <Artwork source={backdrop} style={{position: 'absolute', inset: 0}}/>
-    <Svg pointerEvents="none" width="100%" height="100%" style={{position: 'absolute', inset: 0}}><Defs>
+    {window.width > 0 && window.height > 0 && <Svg pointerEvents="none" width={window.width} height={window.height} viewBox={`0 0 ${window.width} ${window.height}`} style={{position: 'absolute', left: 0, top: 0}}><Defs>
       <LinearGradient id="post-scrim" x1="0" y1="0" x2="1" y2="0"><Stop offset="0" stopColor="#071018" stopOpacity={.94}/><Stop offset="0.55" stopColor="#071018" stopOpacity={.55}/><Stop offset="1" stopColor="#071018" stopOpacity={.2}/></LinearGradient>
       <LinearGradient id="post-foot" x1="0" y1="1" x2="0" y2="0"><Stop offset="0" stopColor="#071018" stopOpacity={.95}/><Stop offset="1" stopColor="#071018" stopOpacity={0}/></LinearGradient>
-    </Defs><Rect width="100%" height="100%" fill="url(#post-scrim)"/><Rect width="100%" height="100%" fill="url(#post-foot)"/></Svg>
+    </Defs><Rect width={window.width} height={window.height} fill="url(#post-scrim)"/><Rect width={window.width} height={window.height} fill="url(#post-foot)"/></Svg>}
     <View pointerEvents="box-none" style={upright ? {position: 'absolute', inset: 0, justifyContent: 'center', paddingHorizontal: 24, gap: 32} : {position: 'absolute', inset: 0}}>
     <FocusRegion id="watch-post" orientation="vertical" entry="watch-post-replay" edges={related.length ? {down: 'watch-post-related'} : undefined} style={upright ? undefined : compact
       ? {position: 'absolute', left: 60, width: 330, top: 0, bottom: 0, justifyContent: 'center'}

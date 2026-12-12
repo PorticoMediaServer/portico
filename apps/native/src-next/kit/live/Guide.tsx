@@ -76,12 +76,13 @@ export function GuideGrid({channels, span, now, ruler, nowLabel, channelLabel, o
           const left = Math.max(0, cell.from) * px, right = Math.min(span, cell.to) * px;
           return <Cell key={channel.id + cell.id} cell={cell} left={left} width={right - left - guideSpec.gap} top={guideSpec.ruler + index * (row + guideSpec.gap)} height={row} onPress={onCell && (() => onCell(channel, cell))}/>;
         }))}
-        {/* The now-line, and its time in a pill on the ruler. */}
-        <View pointerEvents="none" style={{position: 'absolute', left: now * px - 1, top: guideSpec.ruler / 2, width: 2, height: height + guideSpec.ruler / 2, backgroundColor: theme.colors.accentStrong}}/>
+        {/* The current time pill with a small downward pointer on the ruler. */}
         <View pointerEvents="none" style={{position: 'absolute', left: now * px - guideSpec.nowPill / 2, width: guideSpec.nowPill, top: 0, height: guideSpec.ruler, alignItems: 'center', justifyContent: 'center'}}>
           <View style={{paddingHorizontal: theme.space.xs, paddingVertical: 2, borderRadius: guideSpec.radius / 2, backgroundColor: theme.colors.accentStrong}}>
             <Text style={[theme.type.cardSubtitle, {color: theme.colors.ink, fontFamily: theme.type.listLabel.fontFamily}]}>{nowLabel}</Text>
           </View>
+          <View style={{width: 0, height: 0, borderLeftWidth: 4, borderRightWidth: 4, borderTopWidth: 5,
+            borderLeftColor: 'transparent', borderRightColor: 'transparent', borderTopColor: theme.colors.accentStrong}}/>
         </View>
       </View>
     </ScrollView></TVRow>

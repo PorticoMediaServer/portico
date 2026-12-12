@@ -10,7 +10,7 @@ const linkHosts: readonly string[] = ['web.getportico.tv', 'getportico.tv'];
 
 /** Screens that show a server's content or a place on it. Account, server choice, setup,
  * sign-in, settings, device, help and about are never scoped. */
-const scopedScreen = /^\/(?:|search|search\/reading|libraries|library\/[^/]+|live|saved|item\/[^/]+|home\/rows\/[^/]+|player|person\/[^/]+|read\/[^/]+|watch-together|dashboard|notifications)$/;
+const scopedScreen = /^\/(?:|search|libraries|library\/[^/]+|live|saved|item\/[^/]+|home\/rows\/[^/]+|player|person\/[^/]+|read\/[^/]+|watch-together|dashboard|notifications)$/;
 const serverIdPattern = /^[A-Za-z0-9._~-]{1,128}$/;
 
 export const isScopedScreenPath = (pathname: string): boolean => scopedScreen.test(pathname);
@@ -52,7 +52,7 @@ export function serverLink(serverId: string, pathname: string, search = '', hash
  * frozen vocabulary the apps route on; `params` carries the path parameter by name plus the
  * screen's own query parameters, all as strings. */
 export const SERVER_DESTINATIONS = Object.freeze({
-  home: {path: '/'}, search: {path: '/search'}, readingSearch: {path: '/search/reading'}, libraries: {path: '/libraries'},
+  home: {path: '/'}, search: {path: '/search'}, libraries: {path: '/libraries'},
   library: {path: '/library/', param: 'libraryId'}, live: {path: '/live'}, saved: {path: '/saved'}, item: {path: '/item/', param: 'itemId'},
   homeRow: {path: '/home/rows/', param: 'rowId'}, player: {path: '/player'}, person: {path: '/person/', param: 'personId'},
   read: {path: '/read/', param: 'itemId'}, together: {path: '/watch-together'}, dashboard: {path: '/dashboard'}, notifications: {path: '/notifications'},

@@ -99,7 +99,7 @@ def main():
     args = parser.parse_args()
     if args.gpu_test_binary and not args.gpu_tools:
         raise ValueError('The production GPU probe gate requires the exact f3 tools')
-    stage = re.search(r'(?ms)^FROM [^\n]+ AS runtime-drivers\n.*?(?=^FROM runtime-drivers\n)',
+    stage = re.search(r'(?ms)^FROM [^\n]+ AS runtime-drivers\n.*?(?=^FROM runtime-drivers(?:\s+AS\s+\S+)?\n)',
                       (ROOT / 'Dockerfile').read_text())
     if not stage:
         raise ValueError('runtime-driver stage missing')

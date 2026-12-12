@@ -43,17 +43,22 @@ function rokuProfile(options as object) as object
     h264 = {bitDepths: [8], maxWidth: width, maxHeight: height, maxLevel: 42, maxFrameRate: 60, dynamicRanges: ["sdr"], dolbyVisionProfiles: [], codecTags: []}
     if uhd then h264.maxLevel = 51
     if dolby
-        h264.bitDepths = [8, 10]
+        ' Roku hardware AVC decoders are 8-bit only; Dolby Vision Profile 9 uses 8-bit AVC.
         h264.dynamicRanges = ["sdr", "dolby_vision"]
         h264.dolbyVisionProfiles = [9]
         h264.codecTags = ["avc1", "dva1", "dvav"]
     end if
     video = [videoEntry("h264", h264)]
     names = ["h264"]
+    tsVideo = ["h264"]
     if uhd
         hevc = {bitDepths: [8, 10], maxWidth: width, maxHeight: height, maxLevel: 153, maxFrameRate: 60, dynamicRanges: copyOf(ranges), dolbyVisionProfiles: [], codecTags: []}
         if dolby
-            hevc.dolbyVisionProfiles = [5]
+            if options.dolbyVisionProfile8 = true
+                hevc.dolbyVisionProfiles = [5, 8]
+            else
+                hevc.dolbyVisionProfiles = [5]
+            end if
             hevc.codecTags = ["dvh1", "dvhe", "hev1", "hvc1"]
         end if
         video.push(videoEntry("hevc", hevc))
@@ -64,6 +69,7 @@ function rokuProfile(options as object) as object
         video.push(videoEntry("vp9", {bitDepths: [8, 10], maxWidth: width, maxHeight: height, maxFrameRate: 60, dynamicRanges: vp9Ranges}))
         names.push("hevc")
         names.push("vp9")
+        tsVideo.push("hevc")
         if av1
             video.push(videoEntry("av1", {bitDepths: [8, 10], maxWidth: width, maxHeight: height, maxFrameRate: 60, dynamicRanges: copyOf(hdr)}))
             names.push("av1")
@@ -73,6 +79,8 @@ function rokuProfile(options as object) as object
     client = {family: "roku", form: "tv", platform: "roku", os: "roku", app: "portico-roku"}
     if options.osVersion <> invalid then client.osVersion = options.osVersion
     if options.model <> invalid then client.model = options.model
+    maxChannels = 2
+    if options.maxAudioChannels <> invalid and options.maxAudioChannels > 2 then maxChannels = options.maxAudioChannels
     eac3 = soundEntry("eac3", 8)
     eac3.objectAudio = ["atmos"]
     dts = soundEntry("dts", 8)
@@ -80,7 +88,7 @@ function rokuProfile(options as object) as object
     return {
         version: 2, engineSetting: "automatic", client: client,
         display: {width: width, height: height, dynamicRanges: ranges, maxFrameRate: 60},
-        audioOutput: {route: "hdmi", maxChannels: 2},
+        audioOutput: {route: "hdmi", maxChannels: maxChannels},
         engines: {native: {
             name: "roku-video", evidence: "declared", video: video,
             audio: [soundEntry("aac", 6), soundEntry("mp3", 2), soundEntry("flac", 2), soundEntry("pcm", 2), soundEntry("alac", 2), soundEntry("opus", 2), soundEntry("vorbis", 2)],
@@ -88,7 +96,8 @@ function rokuProfile(options as object) as object
             transports: [
                 {transport: "direct", containers: ["mp4", "m4v", "mov", "mkv", "ts", "m2ts"], video: names, audio: ["aac", "mp3", "ac3", "eac3", "flac", "pcm", "alac", "opus", "vorbis", "dts"]},
                 {transport: "direct", containers: ["mp3", "m4a", "aac", "flac", "wav", "ogg"], video: [], audio: ["aac", "mp3", "flac", "pcm", "alac", "opus", "vorbis"]},
-                {transport: "hls_ts", containers: ["mpegts"], video: copyOf(names), audio: ["aac", "mp3", "ac3", "eac3"]},
+                ' MPEG-TS does not carry VP9 or AV1 on Roku; restrict hls_ts to H.264/HEVC.
+                {transport: "hls_ts", containers: ["mpegts"], video: copyOf(tsVideo), audio: ["aac", "mp3", "ac3", "eac3"]},
                 {transport: "hls_fmp4", containers: ["fmp4"], video: copyOf(names), audio: ["aac", "ac3", "eac3"]}
             ],
             subtitleRendering: ["text"],
@@ -111,10 +120,33 @@ function deviceProfile() as object
         return answer <> invalid and answer.result = true
     end function
     shows = info.getDisplayProperties()
+    dolby = shows <> invalid and shows.DolbyVision = true
+    dv8 = false
+    if dolby
+        if can(info, "hevc", "dvhe.08", "") or (shows <> invalid and shows.Hdr10 = true)
+            dv8 = true
+        end if
+    end if
+    maxChannels = 2
+    audioChannel = info.getAudioOutputChannel()
+    if audioChannel <> invalid
+        chLower = lcase(audioChannel)
+        if instr(1, chLower, "7.1") > 0
+            maxChannels = 8
+        else if instr(1, chLower, "5.1") > 0 or instr(1, chLower, "surround") > 0
+            maxChannels = 6
+        end if
+    end if
+    eac3Eight = info.canDecodeAudio({Codec: "eac3", ChCnt: 8})
+    if eac3Eight <> invalid and eac3Eight.result = true and maxChannels < 8 then maxChannels = 8
+    ac3Six = info.canDecodeAudio({Codec: "ac3", ChCnt: 6})
+    if ac3Six <> invalid and ac3Six.result = true and maxChannels < 6 then maxChannels = 6
     options = {
         uhd: can(info, "hevc", "main 10", "5.1"),
         av1: can(info, "av1", "", ""),
-        dolbyVision: shows <> invalid and shows.DolbyVision = true,
+        dolbyVision: dolby,
+        dolbyVisionProfile8: dv8,
+        maxAudioChannels: maxChannels,
         osVersion: info.getOSVersion().major + "." + info.getOSVersion().minor + "." + info.getOSVersion().revision,
         model: info.getModel()
     }
@@ -133,7 +165,10 @@ function deviceProfile() as object
     passed = []
     for each entry in doc.engines.native.audioPassthrough
         answer = info.canDecodeAudio({Codec: entry.codec})
-        if answer <> invalid and answer.result = true then passed.push(entry)
+        if answer <> invalid and answer.result = true
+            if entry.maxChannels > maxChannels then entry.maxChannels = maxChannels
+            passed.push(entry)
+        end if
     end for
     doc.engines.native.audioPassthrough = passed
     return doc

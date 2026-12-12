@@ -3,6 +3,7 @@ import {downloadReasonMessage, parseDownloadOptions, type DownloadOptionsView} f
 import {parseMediaItem} from './media-item.ts';
 import {readAttachmentDownloadItemResponse, readDownloadOptionsResponse} from './query/download-documents.ts';
 import {askForDownload, readDownload, readDownloadedItem} from './device-downloads.ts';
+import {linkAbortSignals} from './abort-lifetime.ts';
 
 export type BrowserDownloadTarget = Readonly<{libraryId: string; itemId: string}>;
 /** Capture one target object and caller lifetime per open sheet. save resolves when
@@ -40,13 +41,15 @@ export function createAttachmentDownloadPort(api: Pick<HttpLocalApi, 'request' |
   const options = async (target: BrowserDownloadTarget, signal: AbortSignal, current: () => boolean) => {
     target = Object.freeze({...target});
     assert(signal, current);
-    const combined = AbortSignal.any([lifetime, signal]);
-    const item = parseMediaItem(await readAttachmentDownloadItemResponse(api, target.itemId, combined));
-    assert(signal, current);
-    if (item.id !== target.itemId || item.libraryId !== target.libraryId || !['movie', 'episode', 'song', 'audiobook_file'].includes(item.kind)) throw new Error('download-target-mismatch');
-    const view = parseDownloadOptions(await readDownloadOptionsResponse(api, target.itemId, combined), target.itemId);
-    assert(signal, current);
-    return view;
+    const link = linkAbortSignals([lifetime, signal]), combined = link.signal;
+    try {
+      const item = parseMediaItem(await readAttachmentDownloadItemResponse(api, target.itemId, combined));
+      assert(signal, current);
+      if (item.id !== target.itemId || item.libraryId !== target.libraryId || !['movie', 'episode', 'song', 'audiobook_file'].includes(item.kind)) throw new Error('download-target-mismatch');
+      const view = parseDownloadOptions(await readDownloadOptionsResponse(api, target.itemId, combined), target.itemId);
+      assert(signal, current);
+      return view;
+    } finally { link.dispose(); }
   };
   return {options, async save(target, quality, signal, current) {
     assert(signal, current);
@@ -65,7 +68,7 @@ export function createAttachmentDownloadPort(api: Pick<HttpLocalApi, 'request' |
       const target = captured.target;
       const check = () => assert(captured.signal, captured.current);
       function terminal(error: Error): never {if (perTarget?.get(quality) === captured) perTarget.delete(quality); throw error;}
-      const combined = AbortSignal.any([lifetime, captured.signal]);
+      const link = linkAbortSignals([lifetime, captured.signal]), combined = link.signal;
       try {
         check();
         if (!captured.submitted) {
@@ -101,7 +104,7 @@ export function createAttachmentDownloadPort(api: Pick<HttpLocalApi, 'request' |
         if (!file) terminal(new Error('download-not-ready'));
         handoff(browserAttachmentAddress(file.url), `${downloaded.item.title}.${file.container ?? 'bin'}`, check);
         if (perTarget.get(quality) === captured) perTarget.delete(quality);
-      } finally {captured.flight = undefined;}
+      } finally {link.dispose(); captured.flight = undefined;}
     };
     // Install the flight before any producer callback can yield or publish.
     captured.flight = Promise.resolve().then(run);

@@ -48,7 +48,7 @@ export function HomePage({mixes, toolbar, ...props}: HomeProps & Readonly<{mixes
     const renderDeps = [runtime, row, model.itemWidth, model.itemHeight, index, model.shown, home.current] as const;
     let cached = renderers.current.get(row.id);
     if (!cached || renderDeps.some((value, at) => !Object.is(value, cached!.deps[at]))) {
-      const grow = row.id === 'continue_books';
+      const grow = true;
       cached = {
         deps: renderDeps,
         renderItem: (item, context) => <HomeCardSlot width={model.itemWidth} height={model.itemHeight} grow={grow} waiting={!!context.waiting}>
@@ -61,7 +61,7 @@ export function HomePage({mixes, toolbar, ...props}: HomeProps & Readonly<{mixes
         onItemFocus={noopFocus} current={home.current} viewportWidth={home.width} tabletMedium={false} scrollMemory={model.scrollMemory}/>
       : row.collection ? <HomeCollectionRow width={home.width}>{bannerWidth => <HomeCollectionCard row={row} runtime={runtime} width={bannerWidth} visible={model.shown} current={home.current} onFocus={noopFocus}/>}</HomeCollectionRow>
       : <Row title={model.title} subtitle={model.subtitle} items={model.presentation.cards} getKey={homeCardKey} getFocusId={home.cardFocusId} initialViewportWidth={home.width}
-        scrollMemory={model.scrollMemory} itemWidth={model.itemWidth} itemHeight={model.itemHeight} growItems={row.id === 'continue_books'} captionHeight={model.captionHeight}
+        scrollMemory={model.scrollMemory} itemWidth={model.itemWidth} itemHeight={model.itemHeight} growItems captionHeight={model.captionHeight}
         selection={runtime.selection(row.id)} onVisibleRange={model.onRange} onVisibleKeys={model.onVisibleKeys} onSeeAll={model.seeAll}
         renderItem={cached.renderItem}/>;
     return <HomeWindow key={row.id} runtime={runtime} row={source} sectionOrder={index} visible={model.shown}><HomeRowPlace onLayout={model.onLayout}>{body}</HomeRowPlace></HomeWindow>;

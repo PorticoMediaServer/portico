@@ -9,6 +9,7 @@ type watcher struct{}
 
 func newWatcher() *watcher                           { return nil }
 func (w *watcher) close()                            {}
+func (w *watcher) remove(string)                     {}
 func (w *watcher) add(string, string) (bool, bool)   { return false, false }
 func (w *watcher) run(context.Context, func(string)) {}
 

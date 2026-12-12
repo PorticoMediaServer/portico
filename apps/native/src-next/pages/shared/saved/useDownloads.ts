@@ -25,7 +25,7 @@ export type DownloadsPageProps = Readonly<{
   inline?: boolean;
   /** The same authority-local service the route created; its requests are the
    * server's whole-container preparations for this device. */
-  service?: Pick<DownloadsService, 'subscribe' | 'getSnapshot'>;
+  service?: Pick<DownloadsService, 'subscribe' | 'getSnapshot'> & Partial<Pick<DownloadsService, 'updateKeepNext'>>;
 }>;
 
 /** The device adapter publishes only this viewer's native files. No server preparation
@@ -127,6 +127,10 @@ export function useDownloads({device, runtime, copy, openTitle, service}: Downlo
   const requests = useSyncExternalStore(service ? service.subscribe : noSubscribe, service ? () => service.getSnapshot().requests : noRequests);
   const waiting = snapshot.pendingDownloads ?? [];
   const groupRequests = useMemo(() => groupDownloadRequests(requests), [requests]);
+  const keepNextRules = useMemo(() => requests.filter(r => !!r.downloadId && (r.keepNext ?? 0) > 0), [requests]);
+  const updateKeepNext = service?.updateKeepNext
+    ? (downloadId: string, keepNext: number) => run(() => service.updateKeepNext!(downloadId, keepNext))
+    : undefined;
   const empty = snapshot.ready && snapshot.entries.length === 0 && requests.length === 0 && waiting.length === 0;
   let readingBytes = 0, watchingBytes = 0;
   for (const entry of snapshot.entries) {
@@ -158,7 +162,7 @@ export function useDownloads({device, runtime, copy, openTitle, service}: Downlo
     if (entry) run(() => device.remove(entry));
   };
   return {snapshot, inventory, membership, viewport, scroll, limitRef,
-    empty, storage, requests: groupRequests, waiting, cancelWaiting, heldBytes, readingBytes, watchingBytes,
+    empty, storage, requests: groupRequests, keepNextRules, updateKeepNext, waiting, cancelWaiting, heldBytes, readingBytes, watchingBytes,
     failure, setEntryMenu, entryMenu, menu, menuItems, afterMenu, pickingLimit, setPickingLimit,
     pending, removingOthers, closeRemoveOthers, openRemoveOthers, confirmRemoveOthers,
     removing, setRemoving, removeEntry, openMenu, playEntry, retryEntry, save, retry: () => run(device.open)};

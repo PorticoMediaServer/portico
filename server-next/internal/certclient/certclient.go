@@ -66,7 +66,11 @@ type Status struct {
 	// NameSpace makes the Portico address: <IP with dashes>.<name space>.portico.direct.
 	NameSpace string `json:"nameSpace,omitempty"`
 	// CertificateReady says a usable certificate is installed, so Enhanced security can work.
-	CertificateReady bool       `json:"certificateReady"`
+	CertificateReady bool `json:"certificateReady"`
+	// PreviouslyIssued reports that a certificate was previously installed for this link
+	// (even if now expired or temporarily missing on disk), so Enhanced security never
+	// silently downgrades to plain HTTP while renewal is pending.
+	PreviouslyIssued bool       `json:"-"`
 	ExpiresAt        *time.Time `json:"expiresAt,omitempty"`
 	NextTryAt        *time.Time `json:"nextTryAt,omitempty"`
 	// LastAttemptAt is the last actual certificate order or progress request, not a timer tick.
@@ -212,6 +216,7 @@ func (c *Client) usable(now time.Time) bool {
 func (c *Client) set(s Status) {
 	c.mu.Lock()
 	s.NameSpace, s.CertificateReady = c.state.NameSpace, c.usable(c.o.Now())
+	s.PreviouslyIssued = c.leaf != nil || c.state.HadCertificate
 	if s.CertificateReady {
 		expires := c.leaf.NotAfter.UTC()
 		s.ExpiresAt = &expires

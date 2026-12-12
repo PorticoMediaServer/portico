@@ -104,14 +104,17 @@ func (d *DB) History(ctx context.Context, v Viewer, since int64, cursor string, 
 
 	// The titles still on the server, with the viewer's state on each: where it stopped.
 	var ids []int64
+	seenIDs := map[int64]bool{}
 	for _, r := range rows {
-		if r.itemID != 0 {
+		if r.itemID != 0 && !seenIDs[r.itemID] {
+			seenIDs[r.itemID] = true
 			ids = append(ids, r.itemID)
 		}
 	}
 	items := map[int64]*Item{}
 	if len(ids) > 0 {
-		list, err := queryAll(ctx, tx, `SELECT `+itemColumns(acc)+itemFrom+`i.id IN `+intList(ids), v.args(),
+		list, err := queryAll(ctx, tx, `SELECT `+itemColumns(acc)+` FROM json_each(@ids) j CROSS JOIN items i ON i.id = j.value`+stateJoin+`1`,
+			append(v.args(), sql.Named("ids", encodeInt64s(ids))),
 			func(it *Item) []any { return it.dest() })
 		if err != nil {
 			return page, err

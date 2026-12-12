@@ -86,7 +86,7 @@ function ipClass(ip: IPAddress): AddressClass {
   return 'public';
 }
 
-const SERVER_NAMESPACE = /^ptc-[a-z2-7]{19}[aq]$/;
+const SERVER_NAMESPACE = /^ptc-[a-z2-7]{20}$/;
 
 /** Decode the first label of a Portico direct name to its address: IPv4 dashed, IPv6 with `:` as `-`. */
 export function decodeAddressLabel(label: string): IPAddress | undefined {
@@ -111,6 +111,7 @@ export function encodeAddressLabel(ip: IPAddress): string {
 }
 
 export type DirectName = Readonly<{address: IPAddress; namespace: string; domain: string; suffix: string}>;
+export type RelayName = Readonly<{namespace: string; domain: string; suffix: string}>;
 
 /** `<encoded-ip>.ptc-<namespace>.<direct domain>`. The domain is operator configuration (production:
  * portico.direct), so only its shape is checked here. */
@@ -123,6 +124,26 @@ export function parseDirectName(hostname: string): DirectName | undefined {
   if (!address || mappedIPv4(address)) return;
   const domain = rest.join('.');
   return {address, namespace, domain, suffix: namespace + '.' + domain};
+}
+
+/** `relay.ptc-<namespace>.<direct domain>`. Matches blind-TLS SNI relay origins. */
+export function parseRelayName(hostname: string): RelayName | undefined {
+  const lower = hostname.toLowerCase().replace(/\.$/, '');
+  const labels = lower.split('.');
+  if (labels.length < 4) return;
+  const [first, namespace, ...rest] = labels as [string, string, ...string[]];
+  if (first !== 'relay' || !SERVER_NAMESPACE.test(namespace) || rest.some(l => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l))) return;
+  const domain = rest.join('.');
+  return {namespace, domain, suffix: namespace + '.' + domain};
+}
+
+/** Whether a hostname is a Portico blind-TLS relay origin (`relay.<namespace>.portico.direct`). */
+export function isRelayHost(hostname: string): boolean {
+  const lower = hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/, '');
+  if (parseRelayName(lower)) return true;
+  const labels = lower.split('.');
+  return labels.length >= 4 && labels[0] === 'relay' && lower.endsWith('.portico.direct')
+    && labels.slice(1).every(l => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l));
 }
 
 /** The class of a host as it appears in a URL: IP literal, Portico direct name, or other name. */

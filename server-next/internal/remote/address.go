@@ -5,11 +5,15 @@ import (
 	"fmt"
 	"net"
 	"net/http/httptrace"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/PorticoMediaServer/portico/server-next/internal/dialguard"
 )
 
 // What a remote source may be pointed at (the first part of B-44 in the remote sources design
@@ -65,6 +69,12 @@ func kindOfIP(ip net.IP) addressKind {
 			return linkLocalAddress
 		}
 	}
+	if addr, ok := netip.AddrFromSlice(ip); ok {
+		addr = addr.Unmap()
+		if dialguard.Forbidden(addr) != "" && !addr.IsLoopback() {
+			return linkLocalAddress
+		}
+	}
 	switch {
 	case ip.IsLinkLocalUnicast(), ip.IsLinkLocalMulticast():
 		return linkLocalAddress
@@ -85,10 +95,18 @@ var lookupIP = net.DefaultResolver.LookupIPAddr
 func textKind(host string) (kind addressKind, name bool) {
 	host = strings.ToLower(strings.TrimSuffix(strings.Trim(host, "[]"), "."))
 	if zone := strings.IndexByte(host, '%'); zone > 0 {
+		if net.ParseIP(host[:zone]) != nil {
+			return linkLocalAddress, false
+		}
 		host = host[:zone]
 	}
 	if metadataNames[host] {
 		return linkLocalAddress, false
+	}
+	if addr, err := netip.ParseAddr(host); err == nil {
+		if addr.Is4In6() && addr.Unmap().IsLoopback() {
+			return linkLocalAddress, false
+		}
 	}
 	if ip := net.ParseIP(host); ip != nil {
 		return kindOf(ip), false
@@ -159,6 +177,9 @@ func wentPublic(ctx context.Context, via []*url.URL) bool {
 // network. The same kind of address is followed (public to public, home to home), and home to
 // public.
 func checkRedirect(req *url.URL, via []*url.URL, ctx context.Context) error {
+	if kind, isName := textKind(req.Hostname()); !isName && kind == linkLocalAddress {
+		return ErrAddressRefused
+	}
 	if !wentPublic(ctx, via) {
 		return nil
 	}
@@ -170,16 +191,42 @@ func checkRedirect(req *url.URL, via []*url.URL, ctx context.Context) error {
 	return nil
 }
 
-// dialControl is the WebDAV dialer's Control for one request: it refuses the address being
-// dialed, after its name was resolved, when it is link-local, and when the request was already
-// answered from a public address and this one is not public.
+var (
+	webdavGuard   dialguard.Guard
+	webdavOwnPort atomic.Int32
+)
+
+// ListensOn records the TCP port Portico itself serves on so WebDAV dials never reach
+// Portico's own HTTP API on loopback or any local interface address.
+func ListensOn(port int) {
+	webdavGuard.ListensOn(port)
+	webdavOwnPort.Store(int32(port))
+}
+
+// dialControl is the WebDAV dialer's Control for one request: it fails closed on unparseable
+// addresses and IPv6 zone IDs, enforces dialguard (link-local, unspecified, multicast, IPv6
+// transition-wrapped forbidden addresses, and Portico's own listen port), and refuses
+// redirects from a public address inward.
 func dialControl(ctx context.Context) func(network, address string, c syscall.RawConn) error {
 	return func(_, address string, _ syscall.RawConn) error {
-		host, _, err := net.SplitHostPort(address)
-		ip := net.ParseIP(host)
-		if err != nil || ip == nil {
-			return nil
+		ap, err := netip.ParseAddrPort(address)
+		if err != nil || ap.Addr().Zone() != "" {
+			return ErrAddressRefused
 		}
+		addr := ap.Addr().Unmap()
+		if addr.IsLoopback() {
+			// Refuse IPv4-mapped loopback (e.g. [::ffff:127.0.0.1]) and Portico's own listen port.
+			// Direct loopback on another port remains allowed for Portico's local rclone WebDAV child.
+			if ap.Addr().Is4In6() {
+				return ErrAddressRefused
+			}
+			if port := webdavOwnPort.Load(); port != 0 && int(ap.Port()) == int(port) {
+				return ErrAddressRefused
+			}
+		} else if err := webdavGuard.CheckDial(address); err != nil {
+			return ErrAddressRefused
+		}
+		ip := net.IP(addr.AsSlice())
 		switch kind := kindOf(ip); {
 		case kind == linkLocalAddress:
 			return ErrAddressRefused

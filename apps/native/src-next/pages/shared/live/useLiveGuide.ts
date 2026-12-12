@@ -35,7 +35,7 @@ import {useScreenBack} from '../../../kit/layout/Screen';
 import {nativeServerAdmission} from '../../../screens/settings-live/server/tv-server-reader';
 import {GUIDE_RECOVERY_SETTLE_MS, guideFocusMoved, guideReentryNext, type GuideReentry, type GuideReentryEvent} from '../../../screens/settings-live/tv-settings-focus';
 import {useGuideTimePan} from '../../../screens/settings-live/useGuideTimePan';
-import {sameAuthority, shellLayout} from '../../../shell/model';
+import {sameAuthority} from '../../../shell/model';
 import type { NativeShellRuntime } from '../../../shell/runtime';
 import {tvFocusIds} from '../../../shell/tv-focus';
 import {publicTVHandoffAddress} from '../../../tv/auth/TVHandoff';
@@ -62,10 +62,9 @@ export function useLiveGuide({controller, recordings, owner, ports, runtime}: Gu
   const insetLeft = compact || theme.isTV ? 0 : 20;
   const insetRight = compact || theme.isTV ? 0 : 20;
   const [now, setNow] = useState(serverNow), [start, setStart] = useState(() => floorTo(serverNow(), SLOT_MS) - (theme.isTV || phoneChrome ? SLOT_MS : 0)), [measuredWidth, setMeasuredWidth] = useState(theme.isTV ? 1660 : theme.width - 40);
-  // phone-guide 2: until the user chooses, a phone opens on the list (phones are upright only), and a remembered
-  // view always wins.
-  const view = state.view ?? (shellLayout(theme.width, dimensions.height, theme.isTV).kind === 'phone' ? 'list' : 'guide');
-  const setView = (value: 'guide' | 'list') => {if (value === 'list') goNow(); controller.chooseView(value);};
+  // Every form opens on the guide until the viewer chooses otherwise; a remembered view always wins.
+  const view = state.view ?? 'guide';
+  const setView = (value: 'guide' | 'list') => {if (value === 'list') goNow(); guideOffset.current = 0; controller.chooseView(value);};
   const [selected, setSelected] = useState<Readonly<{channel: GuideChannelRow; program?: GuideProgram}>>();
   const selectedRef = useRef(selected); selectedRef.current = selected;
   const [channelMenu, setChannelMenu] = useState<Readonly<{channel: GuideChannelRow; scope: string}>>(), [channelMenuBusy, setChannelMenuBusy] = useState(false), [channelMenuError, setChannelMenuError] = useState<unknown>();
@@ -92,6 +91,7 @@ export function useLiveGuide({controller, recordings, owner, ports, runtime}: Gu
   const [laterRecordings, setLaterRecordings] = useState<ReadonlyMap<string, Readonly<{id: string; state: string}>>>(new Map()), [laterRecording, setLaterRecording] = useState<ReadonlySet<string>>(new Set());
   const [recordingsOpen, setRecordingsOpen] = useState(false), [recordingsReturn, setRecordingsReturn] = useState(0), [ownerOpen, setOwnerOpen] = useState(false);
   const [managementReturn, setManagementReturn] = useState(0);
+  const [groupChipLimit, setGroupChipLimit] = useState(24);
   // Show all's one-shot entry ask (TV): armed at the press, bound to the revision it produces, and disarmed by anything
   // the remote or Back does, leaving Live or one of its pages, a guide cell taking focus, a filter chosen again or any
   // later revision (guideReentryNext). `reentryBaseline` is where native recovery left focus once it settled
@@ -398,6 +398,12 @@ export function useLiveGuide({controller, recordings, owner, ports, runtime}: Gu
   useEffect(() => {if (filterActive) reentry({kind: 'filter'});}, [filterActive]);
   const groupCounts = new Map<string, number>();
   for (const value of selectedSources) for (const group of value.groupCounts) groupCounts.set(group.name, (groupCounts.get(group.name) ?? 0) + group.count);
+  const sortedGroups = [...groups].sort((a, b) => (groupCounts.get(b) ?? 0) - (groupCounts.get(a) ?? 0) || a.localeCompare(b));
+  const visibleGroups = sortedGroups.slice(0, groupChipLimit);
+  if (state.options.group && !visibleGroups.includes(state.options.group) && sortedGroups.includes(state.options.group)) {
+    visibleGroups.push(state.options.group);
+  }
+  const hiddenGroupCount = Math.max(0, sortedGroups.length - visibleGroups.length);
   const favoriteCount = hasSources ? selectedSources.reduce((sum, value) => sum + value.favoriteCount, 0) : undefined;
   const allCount = filterActive ? hasSources ? selectedSources.reduce((sum, value) => sum + value.channelCount, 0) : undefined : data.total;
   const filterChips = [
@@ -407,8 +413,10 @@ export function useLiveGuide({controller, recordings, owner, ports, runtime}: Gu
       onPress: () => select({favorites: !state.options.favorites, group: undefined})},
     ...(ports.context.account.account.role === 'owner' ? [{id: 'hidden', testID: 'live-filter-hidden', label: t('channels.showHidden'),
       selected: state.options.includeServerHidden === true, onPress: () => select({includeServerHidden: !state.options.includeServerHidden})}] : []),
-    ...groups.map(group => ({id: `group:${group}`, testID: `live-filter-${group}`, label: group, count: groupCounts.get(group), selected: state.options.group === group,
+    ...visibleGroups.map(group => ({id: `group:${group}`, testID: `live-filter-${group}`, label: group, count: groupCounts.get(group), selected: state.options.group === group,
       onPress: () => select({group, favorites: false})})),
+    ...(hiddenGroupCount > 0 ? [{id: 'groups:more', testID: 'live-filter-more-groups', label: t('action.showMore'), count: hiddenGroupCount, selected: false,
+      onPress: () => setGroupChipLimit(limit => limit + 24)}] : []),
   ];
   useDestinationEntryFocus({visible: theme.isTV && !managementActive && !recordingsOpen && recordingsReturn > 0, intent: 'restore', revision: recordingsReturn}, {regionId: controls, childId: 'live-recordings'});
   useDestinationEntryFocus({visible: theme.isTV && !managementActive && !recordingsOpen && managementReturn > 0, intent: 'restore', revision: managementReturn}, {regionId: controls, childId: 'live-owner-open'});

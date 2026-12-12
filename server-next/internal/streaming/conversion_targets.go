@@ -174,7 +174,7 @@ func tryVideoOutput(o ConversionVideoOutput, r string, client ClientProfile, tra
 						audioScore++
 					}
 				}
-				if len(audioRejections(audio, client, t)) == 0 && serverCopyAudio(name, audio.Codec) && !bitrateOver(audio.BitRate, target.MaxAudioBitrateBPS) {
+				if len(audioRejections(audio, client, t)) == 0 && serverCopyAudio(name, audio.Codec) && !bitrateOver(max(audio.BitRate, audio.MaxBitRate), target.MaxAudioBitrateBPS) {
 					audioScore = 1000
 				}
 				if audioScore == 0 {

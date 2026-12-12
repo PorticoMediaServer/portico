@@ -187,6 +187,8 @@ type Service struct {
 	// Stopping ends when the server begins to stop: a backup being made is then cut off, and
 	// Wait returns once it has let go of the database. Without it a backup is never cut off.
 	Stopping context.Context
+	// OnFinished, when set, is called after a backup succeeds or fails (not when cut off by stop).
+	OnFinished func(id string, scheduled bool, err error)
 
 	making  sync.WaitGroup // the backups being made
 	mu      sync.Mutex
@@ -197,6 +199,9 @@ type Service struct {
 	// made and deleted, so the Dashboard never reads a backup folder that may be slow.
 	newest *Backup
 	known  bool // newest has been read
+	// usedIDs tracks backup IDs already handed out in this process so same-second
+	// backups never collide.
+	usedIDs map[string]bool
 }
 
 // Progress is a backup being made.
@@ -343,7 +348,7 @@ func (s *Service) Start(scheduled bool) (string, error) {
 		return "", ErrRunning
 	}
 	now := s.Now()
-	id := "portico-" + now.Format("20060102-150405")
+	id := s.nextIDLocked(now)
 	s.running = &Progress{ID: id, StartedAt: now, scheduled: scheduled}
 	s.mu.Unlock()
 	stopping := s.Stopping
@@ -378,10 +383,16 @@ func (s *Service) Start(scheduled bool) (string, error) {
 		s.mu.Unlock()
 		if err != nil {
 			s.Log.Error("a backup failed", "backup", id, "error", err)
+			if s.OnFinished != nil {
+				s.OnFinished(id, scheduled, err)
+			}
 			return
 		}
 		if scheduled {
 			s.removeOld()
+		}
+		if s.OnFinished != nil {
+			s.OnFinished(id, scheduled, nil)
 		}
 	})
 	return id, nil
@@ -478,11 +489,16 @@ func (s *Service) make(ctx context.Context, id string, scheduled bool) error {
 		if err := s.prepareFolder(folder); err != nil {
 			return err
 		}
-		partial := filepath.Join(folder, makingPrefix+id+".tar.gz")
+		ext := archiveExt(protection != nil)
+		id = uniqueIDInFolder(folder, id)
+		desc.ID = id
+		partial := filepath.Join(folder, makingPrefix+id+ext)
 		defer os.Remove(partial)
-		if err := s.writeProtectedArchive(ctx, partial, files, scheduled, protection); err != nil {
+		picturesWritten, err := s.writeProtectedArchive(ctx, partial, files, scheduled, protection)
+		if err != nil {
 			return err
 		}
+		desc.Pictures = picturesWritten
 		info, err := os.Stat(partial)
 		if err != nil {
 			return err
@@ -502,7 +518,7 @@ func (s *Service) make(ctx context.Context, id string, scheduled bool) error {
 			return err
 		}
 		// The archive goes in first: a description is only ever beside a whole backup.
-		if err := os.Rename(partial, filepath.Join(folder, id+".tar.gz")); err != nil {
+		if err := os.Rename(partial, filepath.Join(folder, id+ext)); err != nil {
 			return err
 		}
 		if err := os.Rename(description, filepath.Join(folder, id+".json")); err != nil {
@@ -520,9 +536,82 @@ func (s *Service) make(ctx context.Context, id string, scheduled bool) error {
 const (
 	// workPrefix names a backup's work folder in the data folder; makingPrefix a backup not
 	// yet whole in the backup folder. Both are removed at start if a stop left them.
-	workPrefix   = ".backup-"
-	makingPrefix = ".making-"
+	workPrefix          = ".backup-"
+	makingPrefix        = ".making-"
+	plainArchiveExt     = ".tar.gz"
+	encryptedArchiveExt = ".tar.gz.enc"
 )
+
+func archiveExt(protected bool) string {
+	if protected {
+		return encryptedArchiveExt
+	}
+	return plainArchiveExt
+}
+
+func stripArchiveExt(path string) string {
+	if base, ok := strings.CutSuffix(path, encryptedArchiveExt); ok {
+		return base
+	}
+	return strings.TrimSuffix(path, plainArchiveExt)
+}
+
+func archivePathFor(folder, id string) (string, bool) {
+	for _, ext := range []string{encryptedArchiveExt, plainArchiveExt} {
+		path := filepath.Join(folder, id+ext)
+		if _, err := os.Stat(path); err == nil {
+			return path, true
+		}
+	}
+	return "", false
+}
+
+func idExistsInFolder(folder, id string) bool {
+	if _, err := os.Stat(filepath.Join(folder, id+".json")); err == nil {
+		return true
+	}
+	_, ok := archivePathFor(folder, id)
+	return ok
+}
+
+func uniqueIDInFolder(folder, base string) string {
+	if !idExistsInFolder(folder, base) {
+		return base
+	}
+	for n := 2; ; n++ {
+		candidate := fmt.Sprintf("%s-%d", base, n)
+		if !idExistsInFolder(folder, candidate) {
+			return candidate
+		}
+	}
+}
+
+// nextIDLocked generates a UTC backup ID that does not collide with prior IDs in this
+// process (or with files already in the local default backup folder), avoiding DST
+// fall-back repeats and same-second overwrites. Caller holds s.mu.
+func (s *Service) nextIDLocked(now time.Time) string {
+	if s.usedIDs == nil {
+		s.usedIDs = map[string]bool{}
+	}
+	base := "portico-" + now.UTC().Format("20060102-150405")
+	checkLocal := s.Settings != nil && Document.Get(s.Settings).Folder == ""
+	localFolder := filepath.Join(s.DataDir, "backups")
+	taken := func(candidate string) bool {
+		if s.usedIDs[candidate] {
+			return true
+		}
+		if checkLocal && idExistsInFolder(localFolder, candidate) {
+			return true
+		}
+		return false
+	}
+	id := base
+	for n := 2; taken(id); n++ {
+		id = fmt.Sprintf("%s-%d", base, n)
+	}
+	s.usedIDs[id] = true
+	return id
+}
 
 // databaseSize is the size of the database and its log.
 func databaseSize(dataDir string) int64 {
@@ -562,11 +651,20 @@ func (s *Service) pictures(ctx context.Context, copyPath string, all bool) ([]ar
 	var out []archived
 	if all {
 		err := filepath.WalkDir(store, func(path string, e fs.DirEntry, err error) error {
-			if err != nil || e.IsDir() {
+			if err != nil || e.IsDir() || (e.Type()&fs.ModeSymlink != 0) {
 				return nil
 			}
-			rel, _ := filepath.Rel(s.DataDir, path)
-			out = append(out, archived{name: filepath.ToSlash(rel), path: path})
+			rel, err := filepath.Rel(s.DataDir, path)
+			if err != nil {
+				return nil
+			}
+			name := filepath.ToSlash(rel)
+			// Only include valid content-addressed picture files; skip temp files,
+			// Finder metadata (.DS_Store), or stray files that Inspect/Restore reject.
+			if entryKind(name) != "picture" {
+				return nil
+			}
+			out = append(out, archived{name: name, path: path})
 			return nil
 		})
 		return out, err
@@ -581,8 +679,15 @@ func (s *Service) pictures(ctx context.Context, copyPath string, all bool) ([]ar
 		}
 		matches, _ := filepath.Glob(filepath.Join(store, hash[:2], hash+".*"))
 		for _, path := range matches {
-			rel, _ := filepath.Rel(s.DataDir, path)
-			out = append(out, archived{name: filepath.ToSlash(rel), path: path})
+			rel, err := filepath.Rel(s.DataDir, path)
+			if err != nil {
+				continue
+			}
+			name := filepath.ToSlash(rel)
+			if entryKind(name) != "picture" {
+				continue
+			}
+			out = append(out, archived{name: name, path: path})
 		}
 	}
 	return out, nil
@@ -594,13 +699,14 @@ func (s *Service) writeArchive(ctx context.Context, path string, files []archive
 		return err
 	}
 	defer protection.clear()
-	return s.writeProtectedArchive(ctx, path, files, scheduled, protection)
+	_, err = s.writeProtectedArchive(ctx, path, files, scheduled, protection)
+	return err
 }
 
-func (s *Service) writeProtectedArchive(ctx context.Context, path string, files []archived, scheduled bool, protection *archiveKeyMaterial) error {
+func (s *Service) writeProtectedArchive(ctx context.Context, path string, files []archived, scheduled bool, protection *archiveKeyMaterial) (int, error) {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var output io.Writer = f
 	var encrypted *encryptedWriter
@@ -608,21 +714,36 @@ func (s *Service) writeProtectedArchive(ctx context.Context, path string, files 
 		encrypted, err = newEncryptedWriter(f, protection)
 		if err != nil {
 			f.Close()
-			return err
+			return 0, err
 		}
 		output = encrypted
 	}
 	zw, _ := gzip.NewWriterLevel(output, gzip.BestSpeed)
 	tw := tar.NewWriter(zw)
+	picturesWritten := 0
 	write := func(a archived) error {
+		kind := entryKind(a.name)
+		optional := kind == "picture" || kind == "subtitle"
 		src, err := os.Open(a.path)
 		if err != nil {
+			if optional && errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			return err
 		}
 		defer src.Close()
 		info, err := src.Stat()
 		if err != nil {
+			if optional && errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			return err
+		}
+		if !info.Mode().IsRegular() {
+			if optional {
+				return nil
+			}
+			return fmt.Errorf("%s is not a regular file", a.name)
 		}
 		if err := tw.WriteHeader(&tar.Header{Name: a.name, Mode: 0o600, Size: info.Size(), ModTime: info.ModTime(), Typeflag: tar.TypeReg}); err != nil {
 			return err
@@ -639,12 +760,15 @@ func (s *Service) writeProtectedArchive(ctx context.Context, path string, files 
 			}
 			left -= n
 		}
+		if kind == "picture" {
+			picturesWritten++
+		}
 		return nil
 	}
 	for _, a := range files {
 		if err := write(a); err != nil {
 			f.Close()
-			return fmt.Errorf("adding %s: %w", a.name, err)
+			return 0, fmt.Errorf("adding %s: %w", a.name, err)
 		}
 	}
 	err = errors.Join(tw.Close(), zw.Close())
@@ -652,7 +776,7 @@ func (s *Service) writeProtectedArchive(ctx context.Context, path string, files 
 		err = encrypted.Close()
 	}
 	err = errors.Join(err, f.Sync(), f.Close())
-	return err
+	return picturesWritten, err
 }
 
 // List lists the backups in the backup folder, newest first.
@@ -668,12 +792,17 @@ func (s *Service) List() ([]Backup, error) {
 		if err != nil || json.Unmarshal(raw, &b) != nil || b.ID+".json" != filepath.Base(name) {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(s.Folder(), b.ID+".tar.gz")); err != nil {
+		if _, ok := archivePathFor(s.Folder(), b.ID); !ok {
 			continue
 		}
 		out = append(out, b)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].CreatedAt.After(out[j].CreatedAt)
+		}
+		return out[i].ID > out[j].ID
+	})
 	return out, nil
 }
 
@@ -696,7 +825,11 @@ func (s *Service) Delete(id string) error {
 		return ErrNotFound
 	}
 	folder := s.Folder()
-	err := errors.Join(ignoreMissing(os.Remove(filepath.Join(folder, id+".tar.gz"))), ignoreMissing(os.Remove(filepath.Join(folder, id+".json"))))
+	err := errors.Join(
+		ignoreMissing(os.Remove(filepath.Join(folder, id+encryptedArchiveExt))),
+		ignoreMissing(os.Remove(filepath.Join(folder, id+plainArchiveExt))),
+		ignoreMissing(os.Remove(filepath.Join(folder, id+".json"))),
+	)
 	if newest, _ := s.Newest(); newest != nil && newest.ID == id {
 		s.readNewest()
 	}
@@ -736,8 +869,8 @@ func (s *Service) Path(id string) (string, error) {
 	if !validID(id) {
 		return "", ErrNotFound
 	}
-	path := filepath.Join(s.Folder(), id+".tar.gz")
-	if _, err := os.Stat(path); err != nil {
+	path, ok := archivePathFor(s.Folder(), id)
+	if !ok {
 		return "", ErrNotFound
 	}
 	return path, nil

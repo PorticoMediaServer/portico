@@ -49,6 +49,8 @@ type keptConn struct {
 	readConn
 	byText map[string]*list.Element
 	used   list.List
+	hits   int64
+	misses int64
 }
 
 type keptStatement struct {
@@ -62,9 +64,11 @@ type keptStatement struct {
 func (c *keptConn) QueryContext(ctx context.Context, text string, args []driver.NamedValue) (driver.Rows, error) {
 	var s *keptStatement
 	if e := c.byText[text]; e != nil {
+		c.hits++
 		c.used.MoveToFront(e)
 		s = e.Value.(*keptStatement)
 	} else {
+		c.misses++
 		stmt, err := c.readConn.PrepareContext(ctx, text)
 		if err != nil {
 			return nil, err

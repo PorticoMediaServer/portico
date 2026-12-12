@@ -46,12 +46,14 @@ export function usePlayerMorph({docked, travel, fence, dockMotionHosted = false,
   const animationRun = useSharedValue(0);
   const completed = useSharedValue<{epoch: number; run: number; animation: number; goal: number} | null>(null);
   const callback = useRef(onRelease), mounted = useRef(false), consumed = useRef(0);
+  const gestureGoal = useRef<Readonly<{fence: PlaybackFence; docked: boolean}> | undefined>(undefined);
   callback.current = onRelease;
   const released = useCallback((target: boolean, original: PlaybackFence, version: number, gestureRun: number) => {
     const current = intent.current;
     if (!mounted.current || current.epoch !== version || epoch.value !== version || run.value !== gestureRun
       || consumed.current === gestureRun || !currentMorphFence(current.fence, original)) return;
     consumed.current = gestureRun;
+    gestureGoal.current = {fence: original, docked: target};
     callback.current(target, original, current.docked);
   }, [epoch, run]);
   useEffect(() => {span.value = Math.max(1, travel);}, [travel, span]);
@@ -63,7 +65,7 @@ export function usePlayerMorph({docked, travel, fence, dockMotionHosted = false,
     completed.value = null;
     return (finished?: boolean) => {
       'worklet';
-      if (finished && epoch.value === completion.epoch && run.value === completion.run
+      if (finished && epoch.value >= completion.epoch && run.value === completion.run
         && animationRun.value === completion.animation && !dragging.value) completed.value = completion;
     };
   }, [epoch, run, animationRun, completed, dragging]);
@@ -81,6 +83,7 @@ export function usePlayerMorph({docked, travel, fence, dockMotionHosted = false,
   }, [progress, velocity, releaseVelocity, spring, timing, completionFor, presentationGoal]);
   useLayoutEffect(() => {
     if (!snapToGoal) return;
+    gestureGoal.current = undefined;
     const goal = source.docked ? 1 : 0;
     epoch.value = source.epoch; run.value++; dragging.value = false; completed.value = null;
     cancelAnimation(progress); cancelAnimation(dockX); cancelAnimation(dockFade);
@@ -90,8 +93,17 @@ export function usePlayerMorph({docked, travel, fence, dockMotionHosted = false,
     releaseVelocity.value = 0;
     dockX.value = 0; dockFade.value = 1; dockTravelFade.value = 1;
   }, [snapToGoal, source, epoch, run, dragging, completed, progress, presentationGoal, velocity, releaseVelocity, dockX, dockFade, dockTravelFade]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (snapToGoal) return;
+    const releasedTarget = gestureGoal.current;
+    gestureGoal.current = undefined;
+    // A drag release already launched the spring on the UI thread toward this
+    // exact goal. Keep that continuous flight instead of cancelling and restarting it.
+    if (!source.sourceChanged && releasedTarget && releasedTarget.docked === source.docked
+      && currentMorphFence(releasedTarget.fence, source.fence)) {
+      epoch.value = source.epoch;
+      return;
+    }
     epoch.value = source.epoch; run.value++; dragging.value = false;
     cancelAnimation(progress); cancelAnimation(dockX); cancelAnimation(dockFade);
     dockX.value = 0; dockFade.value = 1; dockTravelFade.value = 1;
@@ -109,7 +121,7 @@ export function usePlayerMorph({docked, travel, fence, dockMotionHosted = false,
     const changed = previous === null || value.p !== previous.p, completion = value.completed;
     // A later completion corrects the last derivative; an earlier completion
     // is consumed by the endpoint reaction itself. Neither leaves stale speed.
-    if (completion && completion.epoch === epoch.value && completion.run === run.value
+    if (completion && epoch.value >= completion.epoch && completion.run === run.value
       && completion.animation === animationRun.value && !dragging.value && value.p === completion.goal) velocity.value = 0;
     else if (!dragging.value && previous !== null && changed && elapsed > 0 && elapsed < 100) velocity.value = (value.p - previous.p) * 1000 / elapsed;
     if (changed) lastTime.value = now;
@@ -207,12 +219,13 @@ export function PlayerMorph({controller, fence, docked, fullFrame, dockFrame, ch
   const currentFence = useRef(fence), previousFence = useRef<PlaybackFence | undefined>(undefined);
   currentFence.current = fence;
   useLayoutEffect(() => {
-    // Sync the transform baseline atomically with the committed layout frame so
-    // settling never flashes 1 frame of identity transform over the old frame.
+    // Sync the transform baseline and endpoints atomically with the committed layout
+    // so settling or refining dock/expanded bounds never flashes 1 frame of stale geometry.
     if (validRect(frame)) base.value = frame;
-  }, [frame, base]);
-  useEffect(() => {if (validRect(fullFrame)) full.value = fullFrame; if (validRect(dockFrame)) dock.value = dockFrame;}, [fullFrame, dockFrame, full, dock]);
-  useEffect(() => {target.value = docked ? 1 : 0;}, [docked, target]);
+    if (validRect(fullFrame)) full.value = fullFrame;
+    if (validRect(dockFrame)) dock.value = dockFrame;
+    target.value = docked ? 1 : 0;
+  }, [frame, base, fullFrame, dockFrame, full, dock, docked, target]);
   useEffect(() => {
     if (fence === undefined && previousFence.current === undefined || currentMorphFence(previousFence.current, fence)) return;
     previousFence.current = fence;
@@ -279,7 +292,9 @@ export function PlayerMorph({controller, fence, docked, fullFrame, dockFrame, ch
   useEffect(() => {if (fence && currentMorphFence(currentFence.current, fence)) onPresentationChange?.({fence, docked, moving, hideSubtitles: docked || moving});}, [fence, docked, moving, onPresentationChange]);
   const interpolateFrame = () => {
     'worklet';
-    const p = progress.value;
+    // Clamp non-drag spring progress so overshoot never pushes the collapsed video
+    // below the mini-player bar or shrinks it smaller than the thumbnail slot.
+    const p = dragging.value ? progress.value : Math.max(0, Math.min(1, progress.value));
     return {x: full.value.x + (dock.value.x - full.value.x) * p, y: full.value.y + (dock.value.y - full.value.y) * p,
       width: full.value.width + (dock.value.width - full.value.width) * p, height: full.value.height + (dock.value.height - full.value.height) * p};
   };

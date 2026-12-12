@@ -101,12 +101,14 @@ func (s *Server) liveSourceRoutes() {
 		return s.sources.DiscoverTuners(r.Context(), time.Duration(req.WindowMS)*time.Millisecond)
 	})
 	Handle(s, "GET /v1/admin/live/sources", Owner, s.listLiveSources)
-	Handle(s, "POST /v1/admin/live/sources", Owner, s.createLiveSource).BodyLimit = maxUpload
+	createSrc := Handle(s, "POST /v1/admin/live/sources", Owner, s.createLiveSource)
+	createSrc.BodyLimit = maxUpload
+	createSrc.Statuses = []int{http.StatusCreated}
 	Handle(s, "POST /v1/admin/live/sources/preview", Owner, s.previewLiveSource).BodyLimit = maxUpload
 	Handle(s, "GET /v1/admin/live/sources/{id}", Owner, s.getLiveSource)
 	Handle(s, "PATCH /v1/admin/live/sources/{id}", Owner, s.saveLiveSource).BodyLimit = maxUpload
 	Handle(s, "DELETE /v1/admin/live/sources/{id}", Owner, s.deleteLiveSource)
-	Handle(s, "POST /v1/admin/live/sources/{id}/refresh", Owner, s.refreshLiveSource)
+	Handle(s, "POST /v1/admin/live/sources/{id}/refresh", Owner, s.refreshLiveSource).Statuses = []int{http.StatusAccepted}
 	Handle(s, "POST /v1/admin/live/sources/{id}/logos", Owner, s.importSourceLogos)
 	Handle(s, "GET /v1/admin/live/sources/{id}/channels", Owner, s.listSourceChannels)
 	Handle(s, "PATCH /v1/admin/live/sources/{id}/channels", Owner, s.editSourceChannels)
@@ -170,6 +172,12 @@ func checkSource(save *db.LiveSourceSave, cfg *live.LiveSourceConfig, req LiveSo
 	}
 	if cfg.Numbering != "" && cfg.Numbering != "source" && cfg.Numbering != "sequential" {
 		return ErrField("config.numbering", "Number channels as the source sends them, or in order.")
+	}
+	if cfg.UserAgent != "" && !live.ValidStreamHeaderValue(cfg.UserAgent) {
+		return ErrField("config.userAgent", "Give a User-Agent of at most 512 characters with no control characters.")
+	}
+	if cfg.Referer != "" && !live.ValidStreamHeaderValue(cfg.Referer) {
+		return ErrField("config.referer", "Give a Referer of at most 512 characters with no control characters.")
 	}
 	cfg.Uploaded = cfg.Uploaded || req.Playlist != ""
 	cfg.GuideUploaded = cfg.GuideUploaded || req.Guide != ""
@@ -235,6 +243,9 @@ func (s *Server) createLiveSource(r *http.Request, req LiveSourceSave) (LiveSour
 	cfg := live.LiveSourceConfig{}
 	if req.Config != nil {
 		cfg = *req.Config
+	}
+	if req.TunerCount != nil && *req.TunerCount > 0 && (req.Kind == "hdhomerun" || req.Kind == "xtream") {
+		cfg.TunerCountManual = true
 	}
 	if cfg.GuideSource != "" {
 		if _, err := s.db.LiveSource(r.Context(), cfg.GuideSource); err != nil {
@@ -331,6 +342,7 @@ func (s *Server) saveLiveSource(r *http.Request, req LiveSourceSave) (LiveSource
 	if req.Config != nil {
 		stored := cfg
 		uploaded, guideUploaded := cfg.Uploaded, cfg.GuideUploaded
+		manualTuners := cfg.TunerCountManual
 		cfg = *req.Config
 		// An address shown masked and sent back unchanged keeps the stored one.
 		if cfg.PlaylistURL == live.Masked(stored.PlaylistURL) {
@@ -344,6 +356,10 @@ func (s *Server) saveLiveSource(r *http.Request, req LiveSourceSave) (LiveSource
 			return LiveSource{}, ErrField("signIn", "Enter the sign-in again for the new server address.")
 		}
 		cfg.Uploaded, cfg.GuideUploaded = cfg.Uploaded || uploaded && cfg.PlaylistURL == "", cfg.GuideUploaded || guideUploaded && cfg.GuideURL == ""
+		cfg.TunerCountManual = cfg.TunerCountManual || manualTuners
+	}
+	if req.TunerCount != nil && *req.TunerCount != src.TunerCount {
+		cfg.TunerCountManual = true
 	}
 	if cfg.GuideSource != "" {
 		if _, err := s.db.LiveSource(ctx, cfg.GuideSource); err != nil {

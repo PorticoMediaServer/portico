@@ -82,9 +82,11 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
   // size. An old slot from another orientation or source must never stand in.
   const dockSlot = dockMeasurement && fence && sameFence(dockMeasurement.fence, fence)
     && dockMeasurement.window.width === window.width && dockMeasurement.window.height === window.height ? dockMeasurement.bounds : undefined;
+  const [hostSize, setHostSize] = useState<Readonly<{width: number; height: number}>>();
+  const dockSpace = hostSize && Math.abs(hostSize.width - window.width) <= 1 ? hostSize : window;
   const estimatedDockFrame = useMemo(
-    () => dockVideoArtEstimate(theme.isTV ? 'tv' : theme.platform ?? 'phone', window, insets.bottom, contentInset),
-    [theme.isTV, theme.platform, window, insets.bottom, contentInset],
+    () => dockVideoArtEstimate(theme.isTV ? 'tv' : theme.platform ?? 'phone', dockSpace, insets.bottom, contentInset),
+    [theme.isTV, theme.platform, dockSpace, insets.bottom, contentInset],
   );
   // While collapsing an already-expanded video on touch, keep the live picture
   // visible and glide smoothly toward the estimated dock art slot until MediaBar
@@ -98,7 +100,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
   // Suppressed touch routes (PIN keypad, reader, live channel, server switch) also
   // hide the docked picture while keeping the persistent Surface mounted.
   const pictureFence = isVideo && (!docked || dockSlot !== undefined || collapsingVideo) && !(docked && dockSuppressed) ? fence : undefined;
-  const [hostLayout, setHostLayout] = useState(0), hostLayoutNow = useRef(0);
+  const hostLayoutNow = useRef(0);
   const host = useRef<View>(null), slot = useRef<NativeShellBounds | undefined>(undefined), slotRevision = useRef(0);
   const watchRevision = useRef(0), lastExpandedFrame = useRef<Readonly<{window: Readonly<{width: number; height: number}>; bounds: NativeShellBounds}> | undefined>(undefined);
   const [expandedMeasurement, setExpandedMeasurement] = useState<Readonly<{reader: NativeWatchReader; slot: NativeExpandedVideoSlot; host: View; bounds: NativeShellBounds}>>();
@@ -162,6 +164,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
           if (lifetime.signal.aborted || !lifetime.isCurrent() || !current.fence || !sameFence(current.fence, fence)) return;
           return adapter.listeningRead!(fence, lifetime);
         },
+        subscribe: adapter.subscribe,
         setRate: (fence: PlaybackFence, rate: number) => {
           const current = adapter.getSnapshot();
           if (lifetime.signal.aborted || !lifetime.isCurrent() || !current.fence || !sameFence(current.fence, fence)) return;
@@ -283,14 +286,14 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
   const onSlot = useCallback((bounds: NativeShellBounds) => {
     if (runtime.retirementSignal?.aborted) return;
     slot.current = bounds;
-    const node = host.current, source = adapter.getSnapshot().fence, revision = ++slotRevision.current;
+    const node = host.current, source = adapter.getSnapshot().fence, revision = ++slotRevision.current, layoutVersion = hostLayoutNow.current;
     if (!node || !source || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) || bounds.width <= 0 || bounds.height <= 0) return;
     // The art slot is measured in window coordinates. Fabric's viewport origin
     // can include edge-to-edge insets; the persistent overlay uses local bounds.
     node.measureInWindow((x, y) => {
       if (runtime.retirementSignal?.aborted) return;
       const current = adapter.getSnapshot();
-      if (!alive.current || dockX.value !== 0 || dockFade.value !== 1 || host.current !== node || hostLayoutNow.current !== hostLayout || revision !== slotRevision.current || !sameAuthority(current.authority, authority)
+      if (!alive.current || dockX.value !== 0 || dockFade.value !== 1 || host.current !== node || hostLayoutNow.current !== layoutVersion || revision !== slotRevision.current || !sameAuthority(current.authority, authority)
         || !sameFence(current.fence, source) || !Number.isFinite(x) || !Number.isFinite(y)) return;
       const next = {...bounds, x: bounds.x - x, y: bounds.y - y};
       if (navigation && navigation.getSnapshot() !== navigationState) return;
@@ -300,7 +303,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
         && Object.keys(next).every(key => previous.bounds[key as keyof NativeShellBounds] === next[key as keyof NativeShellBounds])
         ? previous : {fence: source, window: measuredWindow, bounds: next});
     });
-  }, [adapter, authority, dockX, dockFade, navigation, navigationState, runtime.retirementSignal, hostLayout]);
+  }, [adapter, authority, dockX, dockFade, navigation, navigationState, runtime.retirementSignal]);
   const measureExpandedSlot = useCallback(() => {
     const source = watch?.getSnapshot(), current = adapter.getSnapshot(), node = host.current, revision = ++watchRevision.current;
     if (docked || !current.dock.local?.expanded || !watch || !node || !sameAuthority(current.authority, authority) || !watchSlotIsCurrent(source, authority, current.fence, currentWindow.current)) return;
@@ -411,7 +414,15 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
       void adapter.onTransition(adapter.dock.collapse(current.fence)).catch(runtime.reportError);
     },
   } : undefined;
-  return <View ref={host} collapsable={false} onLayout={() => {setHostLayout(++hostLayoutNow.current); if (slot.current) onSlot(slot.current); measureExpandedSlot();}} pointerEvents="box-none" testID="native-persistent-playback" style={{position: 'absolute', inset: 0, zIndex: theme.layers.player}}>
+  return <View ref={host} collapsable={false} onLayout={event => {
+    hostLayoutNow.current++;
+    const layout = event?.nativeEvent?.layout;
+    if (layout && Number.isFinite(layout.width) && Number.isFinite(layout.height) && layout.width > 0 && layout.height > 0) {
+      setHostSize(previous => previous && previous.width === layout.width && previous.height === layout.height ? previous : {width: layout.width, height: layout.height});
+    }
+    if (slot.current) onSlot(slot.current);
+    measureExpandedSlot();
+  }} pointerEvents="box-none" testID="native-persistent-playback" style={{position: 'absolute', inset: 0, zIndex: theme.layers.player}}>
     <Animated.View pointerEvents="box-none" style={[{position: 'absolute', inset: 0}, dockMotion]}>
       <PlayerMorph controller={morph} fence={pictureFence} docked={docked} fullFrame={fullFrame} dockFrame={dockSlot ?? (pictureFence ? estimatedDockFrame : undefined) ?? fullFrame}>
         {context => <Surface dockBounds={pictureFence && (dockSlot || collapsingVideo) ? context.bounds : undefined} expandedBounds={pictureFence && expandedReady ? context.bounds : undefined} docked={context.docked || (!expandedReady && !!dockSlot)} subtitlesVisible={context.subtitlesVisible} surfaceActive={!!pictureFence && context.surfaceActive}/>}

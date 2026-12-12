@@ -52,7 +52,7 @@ func Cover(r io.ReaderAt, size int64, ext string, limit int64) ([]byte, error) {
 	if ext == ".pdf" {
 		return pdfCover(r, size, limit)
 	}
-	if ext != ".epub" && ext != ".mobi" && ext != ".azw3" {
+	if ext != ".epub" && ext != ".mobi" && ext != ".azw3" && ext != ".fb2" {
 		return nil, nil
 	}
 	a, err := ebookArchive(r, size)
@@ -71,6 +71,7 @@ func Cover(r io.ReaderAt, size int64, ext string, limit int64) ([]byte, error) {
 		Items []struct {
 			ID         string `xml:"id,attr"`
 			Href       string `xml:"href,attr"`
+			MediaType  string `xml:"media-type,attr"`
 			Properties string `xml:"properties,attr"`
 		} `xml:"manifest>item"`
 	}
@@ -79,15 +80,48 @@ func Cover(r io.ReaderAt, size int64, ext string, limit int64) ([]byte, error) {
 	}
 	coverID := ""
 	for _, meta := range pkg.Meta {
-		if meta.Name == "cover" {
-			coverID = meta.Content
+		if strings.EqualFold(meta.Name, "cover") && meta.Content != "" {
+			coverID = strings.TrimSpace(meta.Content)
 			break
 		}
 	}
+	isImage := func(mediaType, href string) bool {
+		if mt := strings.ToLower(strings.TrimSpace(mediaType)); mt != "" {
+			return strings.HasPrefix(mt, "image/")
+		}
+		_, ok := pageTypes[strings.ToLower(path.Ext(href))]
+		return ok
+	}
+	readCover := func(href string) ([]byte, error, bool) {
+		if cover, _, ok := resolve(path.Dir(name), href); ok {
+			data, err := a.read(cover, min(limit, maxPartSize))
+			return data, err, true
+		}
+		return nil, nil, false
+	}
+	// 1. EPUB 3 properties="cover-image" image item.
 	for _, item := range pkg.Items {
-		if hasWord(item.Properties, "cover-image") || coverID != "" && item.ID == coverID {
-			if cover, _, ok := resolve(path.Dir(name), item.Href); ok {
-				return a.read(cover, min(limit, maxPartSize))
+		if hasWord(item.Properties, "cover-image") && isImage(item.MediaType, item.Href) {
+			if data, err, ok := readCover(item.Href); ok {
+				return data, err
+			}
+		}
+	}
+	// 2. EPUB 2 <meta name="cover" content="..."/> matching manifest ID (or href) of an image.
+	if coverID != "" {
+		for _, item := range pkg.Items {
+			if (item.ID == coverID || item.Href == coverID || path.Base(item.Href) == coverID) && isImage(item.MediaType, item.Href) {
+				if data, err, ok := readCover(item.Href); ok {
+					return data, err
+				}
+			}
+		}
+	}
+	// 3. Fallback: manifest image item explicitly named "cover" or "cover-image".
+	for _, item := range pkg.Items {
+		if (strings.EqualFold(item.ID, "cover") || strings.EqualFold(item.ID, "cover-image")) && isImage(item.MediaType, item.Href) {
+			if data, err, ok := readCover(item.Href); ok {
+				return data, err
 			}
 		}
 	}

@@ -60,7 +60,7 @@ export function utf8Length(text: string): number {
     const c = text.charCodeAt(i);
     if (c < 0x80) n += 1;
     else if (c < 0x800) n += 2;
-    else if (c >= 0xd800 && c < 0xdc00) { n += 4; i++; }
+    else if (c >= 0xd800 && c < 0xdc00 && i + 1 < text.length && text.charCodeAt(i + 1) >= 0xdc00 && text.charCodeAt(i + 1) < 0xe000) { n += 4; i++; }
     else n += 3;
   }
   return n;
@@ -102,7 +102,8 @@ function start(pending: Pending): void {
       const body = xhr.responseText ?? '';
       if (utf8Length(body) > pending.limit) { finish(pending, 'Queue response exceeded its limit.'); return; }
       if (xhr.status >= 200 && xhr.status < 300) {
-        if (pending.method === 'DELETE' && new URL(pending.url).pathname === '/v1/sessions/current') forgetSession(pending.url, pending.headers);
+        const path = new URL(pending.url).pathname;
+        if (pending.method === 'DELETE' && (path === '/v1/sessions/current' || path === '/v1/auth/session')) forgetSession(pending.url, pending.headers);
         try { rememberCredentials(pending.url, jsonValue(body)); } catch (error) { finish(pending, undefined, undefined, error as Error); return; }
       }
       finish(pending, undefined, {status: xhr.status, headers: parseHeaders(xhr.getAllResponseHeaders()), body});

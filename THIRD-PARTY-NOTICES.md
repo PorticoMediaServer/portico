@@ -6,7 +6,7 @@ The licence names below are an inventory, not a substitute for the licence texts
 
 ## Go server
 
-`server-next/go.mod` and `server-next/go.sum` pin the released server's Go modules. Go itself uses BSD-3-Clause terms. The complete cross-platform dependency notices, including the tagged decoders, are collected in [the generated licence inventory](web/src/generated/licences.json), shown in Settings and shipped as `licenses/dependencies.json`.
+`server-next/go.mod` and `server-next/go.sum` pin the released server's Go modules (`cmd/portico-relay` and `internal/relayproto` use only the Go standard library). Go itself uses BSD-3-Clause terms. The complete cross-platform dependency notices, including the tagged decoders, are collected in [the generated licence inventory](web/src/generated/licences.json), shown in Settings and shipped as `licenses/dependencies.json`.
 
 | Module | Version | Licence |
 | --- | --- | --- |
@@ -53,6 +53,10 @@ SQLite is the upstream modernc module; the released server no longer carries the
 The [npm dependency inventory](docs/dependency-licenses.md) lists every package and its declared licence from the root lockfile, including indirect, development and platform-specific packages. The main ones: React and React DOM, TanStack Router and TanStack Query (its core), Radix UI, QRCode and the Noble cryptography libraries are MIT, and hls.js is Apache-2.0. The build uses TypeScript (Apache-2.0), Vite (MIT) and platform-specific bundler binaries under their recorded licences.
 
 Portico uses a patched hls.js, version `1.7.2-portico.1`, based on upstream `1.7.2` at `dd669ec53b601aa9fab7a2a78c913e25018cdf18`. The original archive, the patch, the build recipe, the [licence](third_party/hls.js/LICENSE) and the [provenance record](third_party/hls.js/provenance.json) are all in `third_party/hls.js`.
+
+## Desktop and native app packages
+
+The desktop wrapper (`apps/desktop/src-tauri/Cargo.toml` and `Cargo.lock`) uses Tauri (`tauri`, `tauri-plugin-opener`, `tauri-build`), `serde`, `serde_json`, `ureq`, `libc`, and `windows-sys` (all dual-licensed Apache-2.0 OR MIT). The native mobile and TV apps (`apps/native/package.json` and `apps/native/package-lock.json`) use `react-native-tvos`, React Navigation, and React Native community libraries (all MIT) plus `semver` (ISC). Both direct inventories are listed in [docs/dependency-licenses.md](docs/dependency-licenses.md).
 
 ## Reader libraries
 

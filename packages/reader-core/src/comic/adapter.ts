@@ -47,7 +47,7 @@ export function createComicAdapter<P extends FixedPreferences>(options:ComicAdap
     const id=source.id,revision=source.revision,size=source.size;
     const provider=options.pages?await options.pages(source,signal):await openComicArchive(source,signal);
     if(signal.aborted){await provider.dispose();throw abortReason(signal);}
-    if(provider.id!==id||provider.revision!==revision||!Number.isSafeInteger(provider.pageCount)||provider.pageCount<1||provider.pageCount>10000){await provider.dispose();throw new ComicInputError('archive_limit');}
+    if(provider.id!==id||provider.revision!==revision||!Number.isSafeInteger(provider.pageCount)||provider.pageCount<1||provider.pageCount>20000){await provider.dispose();throw new ComicInputError('archive_limit');}
     const life=new AbortController(),views=new Set<Awaited<ReturnType<ReaderDocument<P>['mount']>>>();let closed=false;
     // An unreadable page takes the size of the last page drawn (portrait 2:3 before any), so the spread doesn't jump.
     let lastSize={width:1000,height:1500};
@@ -56,12 +56,11 @@ export function createComicAdapter<P extends FixedPreferences>(options:ComicAdap
       async mount(mountOptions){
         active(mountOptions.signal);const scope=abortScope([life.signal,mountOptions.signal]);
         try {
-        const fixed=await mountFixed(format,provider.pageCount,provider.metadata.direction??'ltr',async(index,{signal:taskSignal})=>{
-          // Retain only the current spread at the bounded source resolution.
-          // A phone-size thumbnail must not become the cached zoom/resize image.
+        const fixed=await mountFixed(format,provider.pageCount,provider.metadata.direction??'ltr',async(index,{width:requestedWidth,signal:taskSignal})=>{
           active(taskSignal);const task=abortScope([life.signal,taskSignal]),combined=task.signal;
+          const width=Math.max(32,Math.min(2048,Math.ceil(requestedWidth)));
           try {
-          const page=await orUnreadable(()=>provider.page(index,{width:2048,signal:combined}),options.unreadable?()=>null:undefined);
+          const page=await orUnreadable(()=>provider.page(index,{width,signal:combined}),options.unreadable?()=>null:undefined);
           active(combined);if(page===null)return unreadablePageSurface(options.unreadable!,lastSize);
           validatePage(page,index);lastSize={width:page.image.width,height:page.image.height};
           const bitmap=await bitmapFor(page,combined);try{active(combined);}catch(error){releaseQuietly('comic bitmap close',()=>bitmap.close());throw error;}let released=false;
@@ -75,7 +74,7 @@ export function createComicAdapter<P extends FixedPreferences>(options:ComicAdap
             },dispose(){if(!released){released=true;bitmap.close();}}
           };
           }finally{task.dispose();}
-        },{...mountOptions,signal:scope.signal});const view={...fixed,dispose(){scope.dispose();views.delete(view);return fixed.dispose();}};views.add(view);return view;
+        },{...mountOptions,signal:scope.signal},provider.metadata.doublePages);const view={...fixed,dispose(){scope.dispose();views.delete(view);return fixed.dispose();}};views.add(view);return view;
         }catch(error){releaseQuietly('comic scope dispose',()=>scope.dispose());throw error;}
       },
       async *search(_query,searchOptions){active(searchOptions.signal);},

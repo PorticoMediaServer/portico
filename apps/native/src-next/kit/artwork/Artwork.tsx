@@ -1,6 +1,5 @@
-import React, {createContext, useContext, useEffect, useLayoutEffect, useRef, useState} from 'react';
+import React, {createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Animated, Image, PixelRatio, StyleSheet, View, type LayoutChangeEvent} from 'react-native';
-import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import {sizedUri, useArtworkPlacement, useArtworkSlot} from '../../platform/ArtworkPipeline';
 import {artworkArrivalScreen, type createArtworkArrivals} from '../../platform/artwork-arrival';
 import {useTheme} from '../theme';
@@ -151,6 +150,12 @@ function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resize
     };
     if (arrival.current) arrival.current.ready(reveal); else reveal();
   };
+  const frameWidth = Math.round(frame.width), frameHeight = Math.round(frame.height);
+  // Keep Image source referentially stable across decode/settle/parent renders to prevent redundant native source updates.
+  const pictureSource = useMemo(
+    () => artworkAttemptSource(source, uri, requestAttempt, sized ? undefined : {width: frameWidth, height: frameHeight, scale}),
+    [source, uri, requestAttempt, sized, frameWidth, frameHeight, scale],
+  );
   const placeholder = artworkPlaceholderState(true, status, cachedAtMount && !slot.recovering, shimmer);
   const showFallback = placeholder === 'fallback';
   const showShimmer = placeholder === 'shimmer' || (shimmer && status === 'ready' && !settled);
@@ -158,7 +163,7 @@ function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resize
     {showFallback ? fallback : null}
     {showShimmer ? <ArtworkShimmer width={boxWidth} animate={placeholder === 'shimmer' && !reduced && !lite} testID={testID ? `${testID}-shimmer` : 'artwork-shimmer'}/> : null}
     {slot.active ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFillObject, {opacity, filter: filter ?? (saturation !== 1 || brightness !== 1 ? [{saturate: saturation}, {brightness}] : undefined)}]}>
-      <Picture key={requestAttempt} source={artworkAttemptSource(source, uri, requestAttempt, sized ? undefined : {width: frame.width, height: frame.height, scale})}
+      <Picture key={requestAttempt} source={pictureSource}
         accessible={Boolean(alt)} accessibilityLabel={alt} fadeDuration={0} blurRadius={blurRadius}
         // Decode at display size. iOS and tvOS decode to the declared painted
         // size × scale (the source's width, height and scale). Android decodes
@@ -215,12 +220,12 @@ export function MediaArt({kind, backdropFallback = false, style, width, height, 
   </View>;
 }
 
+const hexAlpha = (color: string, opacity: number) => `${color.slice(0, 7)}${Math.round(Math.max(0, Math.min(1, opacity)) * 255).toString(16).padStart(2, '0')}`;
+
 export function BookSpine() {
   const {colors} = useTheme();
-  return <Svg pointerEvents="none" accessible={false} style={StyleSheet.absoluteFillObject} width="100%" height="100%">
-    <Defs><LinearGradient id="spine"><Stop offset="0" stopColor={colors.ink} stopOpacity={0.34}/><Stop offset="0.016" stopColor={colors.text} stopOpacity={0.16}/><Stop offset="0.036" stopColor={colors.ink} stopOpacity={0.1}/><Stop offset="0.08" stopColor={colors.ink} stopOpacity={0}/></LinearGradient></Defs>
-    <Rect width="100%" height="100%" fill="url(#spine)"/>
-  </Svg>;
+  const backgroundImage = `linear-gradient(to right, ${hexAlpha(colors.ink, 0.34)} 0%, ${hexAlpha(colors.text, 0.16)} 1.6%, ${hexAlpha(colors.ink, 0.1)} 3.6%, ${hexAlpha(colors.ink, 0)} 8%)`;
+  return <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFillObject, {experimental_backgroundImage: backgroundImage}]}/>;
 }
 
 const shimmerEase = (t: number) => t * t * (3 - 2 * t);

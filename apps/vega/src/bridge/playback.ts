@@ -238,7 +238,7 @@ class Engine {
     if (this.keyed || !component || !this.opened || this.closed) return;
     this.keyed = true;
     this.transportKeys = registerSystemMediaSource({instanceId, itemInstanceId: this.id, binding: this.binding},
-      () => !this.closed && engine === this && lease === this.binding.lease && !!accepted && same(accepted.binding, this.binding));
+      () => !this.closed && !this.failed && engine === this && lease === this.binding.lease && !!accepted && same(accepted.binding, this.binding));
     void this.player.setMediaControlFocus(component as never, new TransportKeys(this.transportKeys)).catch(error => trace(`media control focus: ${String((error as Error)?.message ?? error)}`, true));
   }
 
@@ -248,9 +248,8 @@ class Engine {
     const wanted = surface?.lease === this.binding.lease ? surface.handle : null;
     if (!this.opened || this.closed || this.attached === wanted) return;
     try {
-      if (this.attached) this.player.clearSurfaceHandle(this.attached);
-      if (wanted) this.player.setSurfaceHandle(wanted);
-      this.attached = wanted;
+      if (this.attached) { this.player.clearSurfaceHandle(this.attached); this.attached = null; }
+      if (wanted) { this.player.setSurfaceHandle(wanted); this.attached = wanted; }
     } catch (error) {
       trace(`surface: ${String((error as Error)?.message ?? error)}`, true);
     }
@@ -306,6 +305,7 @@ class Engine {
     this.wantPaused = command.paused;
     if (this.restoring && command.pendingSeek) {
       clearTimeout(this.restoring.timer); this.restoring = undefined; this.completeReady();
+      return;
     }
     if (!this.ready || this.closed || this.failed) return;
     const pending = command.pendingSeek;
@@ -493,6 +493,7 @@ class Engine {
     if (this.closed || this.failed) return;
     this.failed = true;
     this.retireAudioRequest();
+    this.transportKeys?.retire(); this.transportKeys = undefined;
     this.hls?.close(); clearSubtitles();
     if (this.ticker) clearInterval(this.ticker); this.ticker = undefined;
     if (this.captions) clearInterval(this.captions); this.captions = undefined;

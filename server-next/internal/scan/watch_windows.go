@@ -15,9 +15,14 @@ import (
 // watcher hears of changes in folders through Windows (ReadDirectoryChangesW), which watches
 // a folder with everything under it: one watch for each top folder, however many folders are
 // inside. It says which library changed, not what: the scan finds that out.
+type watchedTop struct {
+	library string
+	handle  windows.Handle
+}
+
 type watcher struct {
 	mu      sync.Mutex
-	tops    map[string]windows.Handle // the folders watched, each with everything under it
+	tops    map[string]watchedTop // the folders watched, each with everything under it
 	changes chan string
 }
 
@@ -26,17 +31,29 @@ type watcher struct {
 const watchMask = windows.FILE_NOTIFY_CHANGE_FILE_NAME | windows.FILE_NOTIFY_CHANGE_DIR_NAME | windows.FILE_NOTIFY_CHANGE_LAST_WRITE
 
 func newWatcher() *watcher {
-	return &watcher{tops: map[string]windows.Handle{}, changes: make(chan string, 256)}
+	return &watcher{tops: map[string]watchedTop{}, changes: make(chan string, 256)}
 }
 
 func (w *watcher) close() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	for _, handle := range w.tops {
-		windows.CancelIoEx(handle, nil)
-		windows.CloseHandle(handle)
+	for _, entry := range w.tops {
+		windows.CancelIoEx(entry.handle, nil)
+		windows.CloseHandle(entry.handle)
 	}
-	w.tops = map[string]windows.Handle{}
+	w.tops = map[string]watchedTop{}
+}
+
+func (w *watcher) remove(library string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for folder, entry := range w.tops {
+		if entry.library == library {
+			windows.CancelIoEx(entry.handle, nil)
+			windows.CloseHandle(entry.handle)
+			delete(w.tops, folder)
+		}
+	}
 }
 
 // add watches one folder for a library. A folder inside one already watched needs nothing,
@@ -59,7 +76,7 @@ func (w *watcher) add(library, folder string) (ok, fresh bool) {
 	if err != nil {
 		return errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND), false
 	}
-	w.tops[folder] = handle
+	w.tops[folder] = watchedTop{library: library, handle: handle}
 	go w.follow(library, folder, handle)
 	return true, true
 }
@@ -74,7 +91,7 @@ func (w *watcher) follow(library, folder string, handle windows.Handle) {
 		// call that comes back with nothing (more changed than the buffer holds) is a change.
 		if err := windows.ReadDirectoryChanges(handle, &buf[0], uint32(len(buf)), true, watchMask, &n, nil, 0); err != nil {
 			w.mu.Lock()
-			if w.tops[folder] == handle {
+			if w.tops[folder].handle == handle {
 				windows.CloseHandle(handle)
 				delete(w.tops, folder)
 			}

@@ -3,9 +3,11 @@ package scan
 import (
 	"fmt"
 	"path"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/audiotags"
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
@@ -60,12 +62,26 @@ func (d details) plainDescription() {
 
 // overlay puts later, more deliberate details over these.
 func (d details) overlay(more map[string]string) {
+	if more["album_artist"] != "" && more["album_artists"] == "" {
+		delete(d, "album_artists")
+	}
+	if more["genre"] != "" && more["genres"] == "" {
+		delete(d, "genres")
+	}
 	for name, value := range more {
 		if value != "" && !strings.HasPrefix(name, "_") {
 			d[name] = value
 		}
 	}
 	d.plainDescription()
+}
+
+func isCompilation(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes":
+		return true
+	}
+	return false
 }
 
 // number reads "3" or "3/12".
@@ -134,9 +150,24 @@ func (r *run) album(f *folder, folder string, lead *found, tags audiotags.Tags, 
 	albumTags := details{}
 	albumTags.overlay(d)
 	albumTags.overlay(local.nfo)
-	artist := firstOf(albumTags["album_artist"], d["artist"], first(read.Artists), "Unknown Artist")
+	albumArtists := albumTags.names("album_artists", "album_artist")
+	trackArtists := d.names("artists", "artist")
+	if len(albumArtists) == 0 && isCompilation(albumTags["compilation"]) {
+		albumArtists = []string{"Various Artists"}
+	}
+	var artist string
+	var albumCreditNames []string
+	switch {
+	case len(albumArtists) > 0:
+		artist, albumCreditNames = albumArtists[0], albumArtists
+	case len(trackArtists) > 0:
+		artist, albumCreditNames = trackArtists[0], trackArtists
+	default:
+		artist = firstOf(first(read.Artists), "Unknown Artist")
+		albumCreditNames = []string{artist}
+	}
 	album := firstOf(albumTags["album"], first(read.Albums), "Unknown Album")
-	artistGiven = albumTags["album_artist"] != "" || d["artist"] != ""
+	artistGiven = len(albumArtists) > 0 || len(trackArtists) > 0
 	artistItem = db.ImportItem{Kind: db.KindArtist, Title: artist, SortTitle: d["album_artist_sort"],
 		Keys: []db.ItemKey{{Kind: db.KeyName, Key: "artist|" + fold(artist)}}}
 	if artistFolder := path.Dir(folder); folder != "" && artistFolder != "." {
@@ -154,7 +185,7 @@ func (r *run) album(f *folder, folder string, lead *found, tags audiotags.Tags, 
 		artistItem.ExternalIDs = []db.ExternalID{{Provider: "musicbrainz", ID: id}}
 	}
 	albumItem = db.ImportItem{Kind: db.KindAlbum, Title: album, SortTitle: d["album_sort"], Year: albumTags.year(), ParentRow: 1,
-		ChildKey: "album|" + fold(album), Tags: genreTags(albumTags), Credits: credits(db.RoleArtist, []string{artist}),
+		ChildKey: "album|" + fold(album), Tags: genreTags(albumTags), Credits: credits(db.RoleArtist, albumCreditNames),
 		Summary: albumTags["description"]}
 	given(&albumItem, fieldIf(local.nfo["album"] != "", db.FieldTitle), fieldIf(albumItem.Year != 0, db.FieldYear), fieldIf(len(albumItem.Tags) > 0, db.FieldGenres),
 		fieldIf(artistGiven, db.FieldCredits), fieldIf(albumItem.Summary != "", db.FieldSummary))
@@ -174,23 +205,44 @@ func (r *run) album(f *folder, folder string, lead *found, tags audiotags.Tags, 
 
 // albumRereads re-read an album already stored whose album.nfo or cover picture beside its
 // files was added, changed or removed: what they say now replaces what the album has, except
-// what a person locked. Its first file's tags are read again for the rest.
+// what a person locked. Its first file's tags are read again for the rest. When a multi-disc
+// album holds only disc subfolders, the change on the album folder is remembered until the
+// walk enters its first disc subfolder.
 func (r *run) albumRereads(f *folder) []unit {
-	if f.fresh || f.rel == "" || len(f.media) == 0 || albumFolder(f.media[0].rel) != f.rel {
+	hasAlbumSidecarChange := func(names []string) bool {
+		for _, name := range names {
+			if name == "album.nfo" || coverNames[stem(name)] {
+				return true
+			}
+		}
+		return false
+	}
+	if len(f.media) == 0 {
+		if !f.fresh && f.rel != "" && hasAlbumSidecarChange(f.changed) {
+			r.albumSidecars[f.rel] = true
+		}
 		return nil
 	}
-	touched := false
-	for _, name := range f.changed {
-		touched = touched || name == "album.nfo" || coverNames[stem(name)]
+	folder := albumFolder(f.media[0].rel)
+	if folder == "" {
+		return nil
 	}
-	if !touched {
+	switch {
+	case folder == f.rel:
+		if f.fresh || !hasAlbumSidecarChange(f.changed) {
+			return nil
+		}
+	case r.albumSidecars[folder]:
+		delete(r.albumSidecars, folder)
+		delete(r.albums, folder)
+	default:
 		return nil
 	}
 	tags := r.tags(f.media[0])
 	d := tagDetails(tags)
-	_, album, _ := r.album(f, f.rel, f.media[0], tags, d)
-	album.Images = r.cover(f, true, tags)
-	album.Keys, album.ParentRow, album.ChildKey, album.RereadLocal = []db.ItemKey{albumFolderKey(r.path.ID, f.rel, d["album"])}, 0, "", true
+	_, album, _ := r.album(f, folder, f.media[0], tags, d)
+	album.Images = r.albumCover(f, folder, tags)
+	album.Keys, album.ParentRow, album.ChildKey, album.RereadLocal = []db.ItemKey{albumFolderKey(r.path.ID, folder, d["album"])}, 0, "", true
 	return []unit{{items: []db.ImportItem{album}}}
 }
 
@@ -207,6 +259,14 @@ func (r *run) musicUnits(f *folder) []unit {
 				Keys: []db.ItemKey{db.FolderKey(r.path.ID, f.rel)}, Images: images, RereadLocal: true}}})
 		}
 	}
+	// Prefetch audio tags concurrently with a small bound while keeping unit creation order deterministic.
+	type musicWork struct {
+		v      *version
+		sheet  *found
+		reread bool
+		tags   audiotags.Tags
+	}
+	var work []musicWork
 	for _, v := range versions {
 		lead := v.parts[0]
 		sheet := r.cueSheet(f, lead)
@@ -215,7 +275,26 @@ func (r *run) musicUnits(f *folder) []unit {
 		if lead.state != added && !reread && !(lead.state == moved && !r.tagLed()) && !v.sideTouched() && (sheet == nil || sheet.state == same) {
 			continue
 		}
-		tags := r.tags(lead)
+		work = append(work, musicWork{v: v, sheet: sheet, reread: reread})
+	}
+	if len(work) == 1 {
+		work[0].tags = r.tags(work[0].v.parts[0])
+	} else if len(work) > 1 && r.lib.Options.Depth != db.DepthFiles {
+		sem := make(chan struct{}, min(8, max(2, runtime.NumCPU()), len(work)))
+		var wg sync.WaitGroup
+		for i := range work {
+			sem <- struct{}{}
+			wg.Add(1)
+			go func(i int) {
+				defer func() { <-sem; wg.Done() }()
+				work[i].tags = r.tags(work[i].v.parts[0])
+			}(i)
+		}
+		wg.Wait()
+	}
+	for _, item := range work {
+		v, sheet, reread, tags := item.v, item.sheet, item.reread, item.tags
+		lead := v.parts[0]
 		d := tagDetails(tags)
 		read := lead.reading
 		folder := albumFolder(lead.rel)
@@ -223,11 +302,15 @@ func (r *run) musicUnits(f *folder) []unit {
 		artistItem, albumItem, artistGiven := r.album(f, folder, lead, tags, d)
 		artist := artistItem.Title
 		artistItem.Reread, albumItem.Reread = reread, reread
-		// The album's picture: one beside its songs (cover.jpg, folder.jpg), else the one
-		// inside this song. It is kept when the album is first made.
-		albumItem.Images = r.cover(f, albumFolder(lead.rel) == f.rel, tags)
+		// The album's picture: one beside its songs or in its parent album folder (for
+		// multi-disc albums), else the one inside this song.
+		albumItem.Images = r.albumCover(f, folder, tags)
 		u := unit{files: v.files(), items: []db.ImportItem{artistItem, albumItem}}
-		trackArtists := credits(db.RoleArtist, []string{firstOf(d["artist"], artist)})
+		trackArtistNames := d.names("artists", "artist")
+		if len(trackArtistNames) == 0 {
+			trackArtistNames = []string{artist}
+		}
+		trackArtists := credits(db.RoleArtist, trackArtistNames)
 		var chapters []localmetadata.Chapter
 		for _, c := range tags.CueTracks {
 			chapters = append(chapters, localmetadata.Chapter{Title: c.Title, Start: c.Start, End: c.End})
@@ -440,6 +523,11 @@ func (r *run) bookFolders(book, scanning string) []string {
 
 func (r *run) audiobookUnit(f *folder, book string, here []*found, elsewhere []db.FileRef) unit {
 	lead := here[0]
+	for _, candidate := range here[1:] {
+		if natural(candidate.rel) < natural(lead.rel) {
+			lead = candidate
+		}
+	}
 	tags := r.tags(lead)
 	d := tagDetails(tags)
 	var chapters []localmetadata.Chapter
@@ -600,6 +688,18 @@ func albumFolderKey(pathID int64, folder, album string) db.ItemKey {
 		key.Key += "|" + fold(album)
 	}
 	return key
+}
+
+// albumCover returns the album's cover artwork: from the current folder when the album's
+// songs live directly in it, from the parent album folder when the songs live in disc
+// subfolders (Artist/Album/Disc 1/01.flac -> Artist/Album/cover.jpg), else embedded art.
+func (r *run) albumCover(f *folder, folder string, tags audiotags.Tags) []db.ImportImage {
+	if folder != "" && folder != f.rel {
+		if cover := r.albumLocal(folder, nil).cover; len(cover) > 0 {
+			return cover
+		}
+	}
+	return r.cover(f, folder == f.rel, tags)
 }
 
 // cover is the picture of an album or a book: a picture file in its own folder when own says

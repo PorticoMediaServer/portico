@@ -127,11 +127,9 @@ func TestSoftwareEncodingKeepsPicturesPreviewsAndLinearOutputOffTheGraphicsDevic
 	if args, err := AnalysisArgs("input", hdr); err != nil || usesDevice(args) {
 		t.Fatalf("a picture of an HDR10 film with software encoding chosen: %v %v", args, err)
 	}
-	linear := LinearEncoding{Video: true, ConvertVideo: true, HDRToSDR: true}
-	linear.Toolchain = CurrentToolchain()
-	args, hardware, err := linearHLSArgs(linearTestInput, linearTestOutput, linear)
-	if err != nil || hardware || usesDevice(args) {
-		t.Fatalf("a linear output with software encoding chosen: hardware %v, %v %v", hardware, args, err)
+	graph, err := BuildConversion(ConversionRequest{ConvertVideo: true, ToneMap: true, Toolchain: CurrentToolchain()})
+	if err != nil || HardwareStagesRequireDevice(graph.Stages) || usesDevice(append(append([]string{}, graph.Input...), graph.Video...)) {
+		t.Fatalf("a conversion with software encoding chosen: stages %v, %v %v %v", graph.Stages, graph.Input, graph.Video, err)
 	}
 	if facts := installedToolchain.Load(); !facts.VulkanAvailable || !facts.OpenCLAvailable {
 		t.Fatal("what the trial found was thrown away", facts)

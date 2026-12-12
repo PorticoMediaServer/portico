@@ -263,18 +263,22 @@ func videoRateArgs(t ConversionTarget, encoder, preset string, threads int) []st
 		out = append(out, "-speed", "8")
 	}
 	if t.RateControl == "quality" {
-		switch {
-		case encoder == "librav1e":
-			out = append(out, "-qp", strconv.Itoa(quality*5), "-b:v", "0")
-		case encoder == "libaom-av1" || encoder == "libsvtav1":
-			out = append(out, "-crf", strconv.Itoa(quality), "-b:v", "0")
-		case encoder == "libx264" || encoder == "libx265":
-			out = append(out, "-crf", strconv.Itoa(quality))
-		default:
-			out = append(out, hardwareQualityArgs(encoder, quality)...)
-		}
-		if t.VideoBitrateBPS > 0 {
-			out = append(out, "-maxrate", strconv.Itoa(t.VideoBitrateBPS), "-bufsize", strconv.Itoa(t.VideoBitrateBPS*2))
+		if t.VideoBitrateBPS > 0 && isHardwareEncoder(encoder) {
+			out = append(out, hardwareCappedQualityArgs(encoder, quality, t.VideoBitrateBPS)...)
+		} else {
+			switch {
+			case encoder == "librav1e":
+				out = append(out, "-qp", strconv.Itoa(quality*5), "-b:v", "0")
+			case encoder == "libaom-av1" || encoder == "libsvtav1":
+				out = append(out, "-crf", strconv.Itoa(quality), "-b:v", "0")
+			case encoder == "libx264" || encoder == "libx265":
+				out = append(out, "-crf", strconv.Itoa(quality))
+			default:
+				out = append(out, hardwareQualityArgs(encoder, quality)...)
+			}
+			if t.VideoBitrateBPS > 0 {
+				out = append(out, "-maxrate", strconv.Itoa(t.VideoBitrateBPS), "-bufsize", strconv.Itoa(t.VideoBitrateBPS*2))
+			}
 		}
 	} else {
 		rate := t.VideoBitrateBPS
@@ -331,6 +335,25 @@ func DolbyVisionBaseRange(profile, compatibility int) string {
 		}
 	}
 	return ""
+}
+
+func isHardwareEncoder(encoder string) bool {
+	return strings.HasSuffix(encoder, "_nvenc") ||
+		strings.HasSuffix(encoder, "_qsv") ||
+		strings.HasSuffix(encoder, "_vaapi") ||
+		strings.HasSuffix(encoder, "_amf") ||
+		strings.HasSuffix(encoder, "_videotoolbox")
+}
+
+// hardwareCappedQualityArgs keeps capped quality-mode transcodes on the GPU
+// while honoring the requested bitrate ceiling. NVENC supports constrained CQ
+// in VBR mode; other hardware encoders ignore -maxrate in CQP/constant-quality
+// modes, so they use constrained VBR/VBV instead.
+func hardwareCappedQualityArgs(encoder string, quality, maxBitrateBPS int) []string {
+	if strings.HasSuffix(encoder, "_nvenc") {
+		return []string{"-rc", "vbr", "-cq", strconv.Itoa(quality), "-b:v", "0", "-maxrate", strconv.Itoa(maxBitrateBPS), "-bufsize", strconv.Itoa(maxBitrateBPS * 2)}
+	}
+	return []string{"-b:v", strconv.Itoa(maxBitrateBPS), "-maxrate", strconv.Itoa(maxBitrateBPS), "-bufsize", strconv.Itoa(maxBitrateBPS * 2)}
 }
 
 func hardwareQualityArgs(encoder string, quality int) []string {

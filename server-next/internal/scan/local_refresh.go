@@ -16,7 +16,7 @@ var ErrMetadataUnreadable = errors.New("this title's metadata could not be read 
 func (s *Scanner) metadataRun(ctx context.Context, lib db.Library) *run {
 	r := &run{s: s, ctx: ctx, lib: lib, names: namesKind(lib.Kind), claimed: map[int64]bool{}, sources: map[int64]Source{}, paths: map[int64]db.LibraryPath{}, walked: map[string]bool{},
 		nfos: map[string][]localmetadata.VideoNFO{}, shows: map[string]showLocal{}, albums: map[string]albumLocal{}, artists: map[db.ItemKey][]db.ImportImage{},
-		bookPictures: map[string]bool{}}
+		bookPictures: map[string]bool{}, albumSidecars: map[string]bool{}}
 	if r.batch = s.BatchFiles; r.batch <= 0 {
 		r.batch = 200
 	}

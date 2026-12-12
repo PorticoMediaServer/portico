@@ -67,6 +67,9 @@ func (f *failures) took(ctx context.Context, itemID int64, err error) (handled b
 	return true, nil
 }
 
+// tripped reports whether the provider hit the consecutive-outage breaker in this run.
+func (f *failures) tripped() bool { return f.inARow >= downAfter }
+
 // end is called when a run has asked about every title it was going to.
 func (f *failures) end(ctx context.Context) error {
 	if len(f.held) > 0 && !f.upSince {

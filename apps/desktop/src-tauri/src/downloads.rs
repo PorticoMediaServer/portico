@@ -5,9 +5,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -19,6 +19,15 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(30);
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_SAME_ORIGIN_REDIRECTS: usize = 5;
+const MAX_FILES_PER_ASK: usize = 256;
+const MAX_READ_FILE_BYTES: u64 = 64 << 20;
+const MAX_ARTWORK_BYTES: u64 = 4 << 20;
+const MAX_PLAYS_STORED: usize = 4096;
+const MAX_STREAM_GRANTS: usize = 256;
+const MAX_STREAM_CONNECTIONS: usize = 32;
+/// Marker file placed inside every title directory created by Portico so startup cleanup in
+/// user-chosen custom folders never touches unrelated files or folders.
+const FOLDER_MARKER: &str = ".portico-download";
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -28,6 +37,9 @@ pub struct File {
     pub done: u64,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub sha256: String,
+    /// Server strong ETag observed for this file so byte-range resumes always send `If-Range`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub etag: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -73,9 +85,30 @@ pub struct Entry {
     /// The subtitle files kept beside it (names in its folder), for mpv to offer.
     #[serde(default)]
     pub subtitles: Vec<String>,
+    /// Chapters, skip markers, audio track metadata, and lyrics persisted for offline playback.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chapters: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lyrics: Vec<Value>,
+    /// Bounded exponential backoff metadata for automatic retries of transient failures.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub retry_count: u32,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub retry_after_ms: u64,
     /// Optional custom root captured when this entry was created so folder changes never orphan it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage_root: Option<PathBuf>,
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+fn is_zero_u64(v: &u64) -> bool {
+    *v == 0
 }
 
 /// Classification of downloaded media so only video routes to mpv; books & audio use web paths.
@@ -107,6 +140,9 @@ struct Index {
     plays: Vec<Play>,
     /// Until when downloads play with no server, per server and profile (from `sync`).
     playable_until_ms: HashMap<String, u64>,
+    /// Forward-only high-water clock mark so rolling the system clock back never extends offline access.
+    #[serde(default)]
+    clock_floor_ms: u64,
     #[serde(default)]
     rules: Rules,
     #[serde(default = "default_rules_revision")]
@@ -121,6 +157,7 @@ impl Default for Index {
             entries: Vec::new(),
             plays: Vec::new(),
             playable_until_ms: HashMap::new(),
+            clock_floor_ms: 0,
             rules: Rules::default(),
             rules_revision: default_rules_revision(),
             custom_folder: None,
@@ -161,6 +198,14 @@ pub struct Ask {
     /// kept beside it so they play with no server (downloads rule 26).
     #[serde(default)]
     pub subtitles: Vec<Subtitle>,
+    #[serde(default)]
+    pub chapters: Vec<Value>,
+    #[serde(default)]
+    pub markers: Vec<Value>,
+    #[serde(default)]
+    pub audio: Vec<Value>,
+    #[serde(default)]
+    pub lyrics: Vec<Value>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -197,6 +242,7 @@ pub struct Others {
 pub struct Listing {
     pub entries: Vec<Entry>,
     pub playable_until_ms: u64,
+    pub clock_floor_ms: u64,
     pub rules: Rules,
     pub rules_revision: u64,
     pub folder: String,
@@ -206,6 +252,7 @@ pub struct Listing {
 struct ActiveWorker {
     stop: Arc<AtomicBool>,
     deleted: Arc<AtomicBool>,
+    requeue: Arc<AtomicBool>,
     done: Arc<(Mutex<bool>, Condvar)>,
 }
 
@@ -214,6 +261,7 @@ impl ActiveWorker {
         Self {
             stop: Arc::new(AtomicBool::new(false)),
             deleted: Arc::new(AtomicBool::new(false)),
+            requeue: Arc::new(AtomicBool::new(false)),
             done: Arc::new((Mutex::new(false), Condvar::new())),
         }
     }
@@ -253,6 +301,49 @@ struct Scheduler {
     pending: VecDeque<QueuedJob>,
 }
 
+#[derive(Clone)]
+struct StreamGrant {
+    key: (String, String, String, String),
+    file_index: usize,
+    mime: String,
+}
+
+#[derive(Default)]
+struct GrantStore {
+    map: HashMap<String, StreamGrant>,
+    order: VecDeque<String>,
+}
+
+impl GrantStore {
+    fn insert(&mut self, token: String, grant: StreamGrant) {
+        while self.map.len() >= MAX_STREAM_GRANTS {
+            let Some(oldest) = self.order.pop_front() else { break };
+            self.map.remove(&oldest);
+        }
+        self.order.push_back(token.clone());
+        self.map.insert(token, grant);
+    }
+
+    fn get(&self, token: &str) -> Option<StreamGrant> {
+        self.map.get(token).cloned()
+    }
+
+    fn revoke_key(&mut self, key: (&str, &str, &str, &str)) {
+        self.map.retain(|_, g| (g.key.0.as_str(), g.key.1.as_str(), g.key.2.as_str(), g.key.3.as_str()) != key);
+        self.order.retain(|t| self.map.contains_key(t));
+    }
+
+    fn revoke_scope(&mut self, server: &str, profile: Option<&str>) {
+        self.map.retain(|_, g| !(g.key.0 == server && profile.is_none_or(|p| g.key.1 == p)));
+        self.order.retain(|t| self.map.contains_key(t));
+    }
+}
+
+struct LocalStreamServer {
+    port: u16,
+    grants: Arc<Mutex<GrantStore>>,
+}
+
 pub struct Downloads {
     root: PathBuf,
     index: Mutex<Index>,
@@ -260,13 +351,210 @@ pub struct Downloads {
     /// The disk's free room (`disk::free`; a test gives its own).
     free: fn(&Path) -> Option<u64>,
     max_concurrent: usize,
+    metered: AtomicBool,
+    stream_server: Mutex<Option<Arc<LocalStreamServer>>>,
 }
 
-fn id(value: &str) -> Result<&str, String> {
+pub fn valid_id(value: &str) -> Result<&str, String> {
     if value.is_empty() || value.len() > 128 || !value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
         return Err("invalid_command".into());
     }
     Ok(value)
+}
+
+fn id(value: &str) -> Result<&str, String> {
+    valid_id(value)
+}
+
+fn is_safe_leaf_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && name != "."
+        && name != ".."
+        && !name.contains('/')
+        && !name.contains('\\')
+        && !name.chars().any(|c| c.is_control())
+}
+
+fn valid_web_url(url: &str) -> bool {
+    if url.is_empty() || url.len() > 8192 || url.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    let Ok(parsed) = tauri::Url::parse(url) else { return false };
+    matches!(parsed.scheme(), "http" | "https")
+        && parsed.host_str().is_some()
+        && parsed.username().is_empty()
+        && parsed.password().is_none()
+}
+
+/// Allowlist of safe media and ebook extensions; unknown or executable extensions become `"bin"`.
+fn sanitize_container_ext(raw: &str) -> &'static str {
+    let clean: String = raw.chars().filter(|c| c.is_ascii_alphanumeric()).take(8).collect::<String>().to_ascii_lowercase();
+    match clean.as_str() {
+        "mkv" => "mkv",
+        "mp4" => "mp4",
+        "m4v" => "m4v",
+        "mov" => "mov",
+        "webm" => "webm",
+        "avi" => "avi",
+        "ts" => "ts",
+        "m2ts" => "m2ts",
+        "wmv" => "wmv",
+        "flv" => "flv",
+        "ogv" => "ogv",
+        "mpg" => "mpg",
+        "mpeg" => "mpeg",
+        "mp3" => "mp3",
+        "flac" => "flac",
+        "m4a" => "m4a",
+        "m4b" => "m4b",
+        "ogg" => "ogg",
+        "opus" => "opus",
+        "wav" => "wav",
+        "aac" => "aac",
+        "wma" => "wma",
+        "aiff" => "aiff",
+        "alac" => "alac",
+        "weba" => "weba",
+        "epub" => "epub",
+        "pdf" => "pdf",
+        "cbz" => "cbz",
+        "cbr" => "cbr",
+        "cb7" => "cb7",
+        "cbt" => "cbt",
+        "mobi" => "mobi",
+        "azw" => "azw",
+        "azw3" => "azw3",
+        "txt" => "txt",
+        _ => "bin",
+    }
+}
+
+/// Allowlist of subtitle formats that may be written beside a download.
+fn sanitize_subtitle_ext(raw: &str) -> Option<&'static str> {
+    let clean: String = raw.chars().filter(|c| c.is_ascii_alphanumeric()).take(8).collect::<String>().to_ascii_lowercase();
+    match clean.as_str() {
+        "srt" => Some("srt"),
+        "vtt" => Some("vtt"),
+        "webvtt" => Some("vtt"),
+        "subrip" => Some("srt"),
+        "ass" => Some("ass"),
+        "ssa" => Some("ssa"),
+        "sub" => Some("sub"),
+        "sup" => Some("sup"),
+        "idx" => Some("idx"),
+        "smi" => Some("smi"),
+        "sami" => Some("sami"),
+        "ttml" => Some("ttml"),
+        "dfxp" => Some("dfxp"),
+        "sbv" => Some("sbv"),
+        "lrc" => Some("lrc"),
+        _ => None,
+    }
+}
+
+/// Extensions safe to pass to the OS default document viewer via `downloads_open_file`.
+/// Explicitly excludes executables, scripts, HTML/XHTML, and generic `.bin` files.
+fn is_openable_book_ext(path: &Path) -> bool {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    matches!(ext.as_str(), "epub" | "pdf" | "cbz" | "cbr" | "cb7" | "cbt" | "mobi" | "azw" | "azw3" | "txt")
+}
+
+/// Opens a regular file for reading without following symlinks.
+fn open_regular_read(path: &Path) -> std::io::Result<std::fs::File> {
+    #[cfg(unix)]
+    let file = {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path)?
+    };
+    #[cfg(not(unix))]
+    let file = {
+        let meta = std::fs::symlink_metadata(path)?;
+        if !meta.file_type().is_file() {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"));
+        }
+        std::fs::File::open(path)?
+    };
+    if !file.metadata()?.file_type().is_file() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"));
+    }
+    Ok(file)
+}
+
+/// Opens a regular file for writing without following symlinks.
+fn open_regular_write(path: &Path, append: bool, truncate: bool) -> std::io::Result<std::fs::File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).write(true).append(append).truncate(truncate);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(not(unix))]
+    {
+        if let Ok(meta) = std::fs::symlink_metadata(path)
+            && !meta.file_type().is_file()
+        {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"));
+        }
+    }
+    let file = opts.open(path)?;
+    if !file.metadata()?.file_type().is_file() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"));
+    }
+    Ok(file)
+}
+
+fn write_atomic_file(dest: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut tmp_os = dest.as_os_str().to_os_string();
+    tmp_os.push(".tmp");
+    let tmp = PathBuf::from(tmp_os);
+    let write_res = (|| -> std::io::Result<()> {
+        let mut file = open_regular_write(&tmp, false, true)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    if write_res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err("storage_unavailable".into());
+    }
+    if std::fs::rename(&tmp, dest).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err("storage_unavailable".into());
+    }
+    Ok(())
+}
+
+fn ensure_folder_with_marker(folder: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(folder).map_err(|_| "storage_unavailable".to_string())?;
+    let marker = folder.join(FOLDER_MARKER);
+    if marker.symlink_metadata().is_err() {
+        let _ = open_regular_write(&marker, false, false);
+    }
+    Ok(())
+}
+
+/// Parses an HTTP `Content-Range: bytes <start>-<end>/<total|*>` header.
+fn parse_content_range(header: &str) -> Option<(u64, u64, Option<u64>)> {
+    let rest = header.trim().strip_prefix("bytes ")?.trim();
+    let (range_part, total_part) = rest.split_once('/')?;
+    let (start_s, end_s) = range_part.trim().split_once('-')?;
+    let start = start_s.trim().parse::<u64>().ok()?;
+    let end = end_s.trim().parse::<u64>().ok()?;
+    if start > end {
+        return None;
+    }
+    let total = if total_part.trim() == "*" {
+        None
+    } else {
+        let t = total_part.trim().parse::<u64>().ok()?;
+        if end >= t {
+            return None;
+        }
+        Some(t)
+    };
+    Some((start, end, total))
 }
 
 fn valid_sha256(value: &str) -> bool {
@@ -321,19 +609,60 @@ fn metadata_agent() -> &'static ureq::Agent {
 }
 
 fn same_origin(a: &tauri::Url, b: &tauri::Url) -> bool {
-    a.scheme() == b.scheme()
+    a.host_str().is_some()
+        && a.scheme() == b.scheme()
         && a.host_str() == b.host_str()
         && a.port_or_known_default() == b.port_or_known_default()
 }
 
+fn is_strong_etag(etag: &str) -> bool {
+    let trimmed = etag.trim();
+    trimmed.len() >= 2 && trimmed.starts_with('"') && trimmed.ends_with('"') && !trimmed.to_ascii_lowercase().starts_with("w/")
+}
+
+fn part_path_for(final_path: &Path) -> PathBuf {
+    let mut os = final_path.as_os_str().to_os_string();
+    os.push(".part");
+    PathBuf::from(os)
+}
+
+fn mime_for_file(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+        "mp3" => "audio/mpeg",
+        "m4a" | "m4b" | "aac" => "audio/mp4",
+        "flac" => "audio/flac",
+        "ogg" | "opus" => "audio/ogg",
+        "wav" => "audio/wav",
+        "weba" => "audio/webm",
+        "mp4" | "m4v" => "video/mp4",
+        "mkv" => "video/x-matroska",
+        "webm" => "video/webm",
+        "epub" => "application/epub+zip",
+        "pdf" => "application/pdf",
+        "cbz" => "application/vnd.comicbook+zip",
+        _ => "application/octet-stream",
+    }
+}
+
 /// Performs an HTTP GET following only same-origin redirects (up to `MAX_SAME_ORIGIN_REDIRECTS`).
 /// Cross-origin redirects are rejected so grant URLs and tokens never leave the media server.
-fn get_same_origin(agent: &ureq::Agent, url: &str, range: Option<&str>) -> Result<ureq::http::Response<ureq::Body>, String> {
+fn get_same_origin(
+    agent: &ureq::Agent,
+    url: &str,
+    range: Option<&str>,
+    if_range: Option<&str>,
+) -> Result<ureq::http::Response<ureq::Body>, String> {
+    if !valid_web_url(url) {
+        return Err("invalid_command".into());
+    }
     let mut current = tauri::Url::parse(url).map_err(|_| "invalid_command".to_string())?;
     for _ in 0..=MAX_SAME_ORIGIN_REDIRECTS {
         let mut request = agent.get(current.as_str());
         if let Some(range) = range {
             request = request.header("Range", range);
+        }
+        if let Some(if_range) = if_range {
+            request = request.header("If-Range", if_range);
         }
         let response = request.call().map_err(|_| "unreachable".to_string())?;
         let status = response.status().as_u16();
@@ -342,7 +671,11 @@ fn get_same_origin(agent: &ureq::Agent, url: &str, range: Option<&str>) -> Resul
                 return Err("refused".into());
             };
             let next = current.join(location).map_err(|_| "refused".to_string())?;
-            if !matches!(next.scheme(), "http" | "https") || !same_origin(&current, &next) {
+            if !matches!(next.scheme(), "http" | "https")
+                || !same_origin(&current, &next)
+                || !next.username().is_empty()
+                || next.password().is_some()
+            {
                 return Err("refused".into());
             }
             current = next;
@@ -395,13 +728,14 @@ pub fn classify_media(title: &Value, files: &[File]) -> MediaKind {
     }
 }
 
-/// Sums actual bytes of every regular file in a title's folder.
+/// Sums actual bytes of every regular non-symlink file in a title's folder.
 fn dir_file_bytes(folder: &Path) -> u64 {
     let Ok(read_dir) = std::fs::read_dir(folder) else { return 0 };
     read_dir
         .flatten()
-        .filter_map(|e| e.metadata().ok())
-        .filter(|m| m.is_file())
+        .filter(|e| e.file_type().is_ok_and(|ft| ft.is_file()))
+        .filter_map(|e| std::fs::symlink_metadata(e.path()).ok())
+        .filter(|m| m.file_type().is_file())
         .map(|m| m.len())
         .sum()
 }
@@ -436,8 +770,8 @@ impl Sha256 {
 
     fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
         let mut w = [0u32; 64];
-        for (i, chunk) in block.chunks_exact(4).enumerate() {
-            w[i] = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        for (i, chunk) in block.as_chunks::<4>().0.iter().enumerate() {
+            w[i] = u32::from_be_bytes(*chunk);
         }
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
@@ -445,10 +779,10 @@ impl Sha256 {
             w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
         }
         let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
-        for i in 0..64 {
+        for (i, &word) in w.iter().enumerate() {
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
             let ch = (e & f) ^ ((!e) & g);
-            let t1 = h.wrapping_add(s1).wrapping_add(ch).wrapping_add(Self::K[i]).wrapping_add(w[i]);
+            let t1 = h.wrapping_add(s1).wrapping_add(ch).wrapping_add(Self::K[i]).wrapping_add(word);
             let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
             let maj = (a & b) ^ (a & c) ^ (b & c);
             let t2 = s0.wrapping_add(maj);
@@ -479,12 +813,10 @@ impl Sha256 {
                 self.buffer_len = 0;
             }
         }
-        let mut chunks = data.chunks_exact(64);
-        for chunk in &mut chunks {
-            let block: &[u8; 64] = chunk.try_into().expect("64 bytes");
+        let (chunks, rem) = data.as_chunks::<64>();
+        for block in chunks {
             Self::compress(&mut self.state, block);
         }
-        let rem = chunks.remainder();
         if !rem.is_empty() {
             self.buffer[..rem.len()].copy_from_slice(rem);
             self.buffer_len = rem.len();
@@ -515,7 +847,7 @@ impl Sha256 {
 }
 
 fn sha256_file(path: &Path) -> Result<String, String> {
-    let mut file = std::fs::File::open(path).map_err(|_| "storage_unavailable".to_string())?;
+    let mut file = open_regular_read(path).map_err(|_| "storage_unavailable".to_string())?;
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
     loop {
@@ -537,34 +869,105 @@ impl Downloads {
         Self::open_with_limit(root, free, MAX_CONCURRENT_DOWNLOADS)
     }
 
+    fn load_index(root: &Path) -> (Index, bool, bool) {
+        let index_path = root.join("index.json");
+        let backup_path = root.join("index.json.bak");
+        match std::fs::read(&index_path) {
+            Ok(bytes) => match serde_json::from_slice::<Index>(&bytes) {
+                Ok(parsed) => (parsed, true, false),
+                Err(_) => {
+                    // Quarantine corrupt index and attempt recovery from the last good backup.
+                    let _ = std::fs::rename(&index_path, root.join("index.json.corrupt"));
+                    if let Ok(bak) = std::fs::read(&backup_path)
+                        && let Ok(recovered) = serde_json::from_slice::<Index>(&bak)
+                    {
+                        return (recovered, true, true);
+                    }
+                    // Unrecoverable corruption: start empty but skip destructive orphan sweeping so
+                    // existing downloaded media files on disk are not wiped blindly.
+                    (Index::default(), false, false)
+                }
+            },
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                if let Ok(bak) = std::fs::read(&backup_path)
+                    && let Ok(recovered) = serde_json::from_slice::<Index>(&bak)
+                {
+                    return (recovered, true, true);
+                }
+                (Index::default(), true, false)
+            }
+            Err(_) => (Index::default(), false, false),
+        }
+    }
+
     fn open_with_limit(root: PathBuf, free: fn(&Path) -> Option<u64>, max_concurrent: usize) -> Arc<Downloads> {
         let _ = std::fs::remove_file(root.join("index.json.tmp"));
-        let index = std::fs::read(root.join("index.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Index>(&bytes).ok())
-            .unwrap_or_default();
+        let _ = std::fs::remove_file(root.join("index.json.bak.tmp"));
+        let (index, sweep_orphans, recovered_from_backup) = Self::load_index(&root);
         let downloads = Arc::new(Downloads {
             root,
             index: Mutex::new(index),
             scheduler: Mutex::new(Scheduler::default()),
             free,
             max_concurrent: max_concurrent.max(1),
+            metered: AtomicBool::new(false),
+            stream_server: Mutex::new(None),
         });
-        downloads.reconcile_on_startup();
+        downloads.reconcile_on_startup(sweep_orphans, recovered_from_backup);
         downloads
     }
 
-    /// Startup sweep: transitions interrupted fetches to paused, removes orphan partial files
-    /// and unindexed directories, and reconciles on-disk file sizes with the index.
-    fn reconcile_on_startup(&self) {
+    /// Startup sweep: validates/deduplicates index entries, transitions interrupted fetches to
+    /// paused, removes orphan `.tmp` files and unindexed Portico directories (never following
+    /// symlinks and never sweeping unmarked user directories in custom folders), and reconciles
+    /// on-disk file sizes with the index.
+    fn reconcile_on_startup(&self, sweep_orphans: bool, recovered_from_backup: bool) {
         let Ok(mut index) = self.index.lock() else { return };
-        let mut changed = false;
+        let mut changed = recovered_from_backup;
+        if let Some(custom) = &index.custom_folder
+            && (!custom.is_absolute() || custom.to_str().is_none())
+        {
+            index.custom_folder = None;
+            changed = true;
+        }
+        // Validate entry IDs/filenames and deduplicate identical keys from any corrupt index.
+        let mut seen_keys = HashSet::new();
+        let before_len = index.entries.len();
+        index.entries.retain_mut(|entry| {
+            let ids_ok = id(&entry.server_id).is_ok()
+                && id(&entry.profile_id).is_ok()
+                && id(&entry.download_id).is_ok()
+                && id(&entry.item_id).is_ok();
+            let files_ok = !entry.files.is_empty() && entry.files.iter().all(|f| is_safe_leaf_name(&f.name));
+            let root_ok = entry
+                .storage_root
+                .as_ref()
+                .is_none_or(|p| p.is_absolute() && p.to_str().is_some());
+            if !ids_ok || !files_ok || !root_ok {
+                return false;
+            }
+            let subs_before = entry.subtitles.len();
+            entry.subtitles.retain(|s| is_safe_leaf_name(s));
+            if entry.subtitles.len() != subs_before {
+                changed = true;
+            }
+            seen_keys.insert((
+                entry.server_id.clone(),
+                entry.profile_id.clone(),
+                entry.download_id.clone(),
+                entry.item_id.clone(),
+            ))
+        });
+        if index.entries.len() != before_len {
+            changed = true;
+        }
+
         let mut live_folders = HashSet::new();
         let mut roots_to_sweep = vec![self.root.clone()];
-        if let Some(custom) = &index.custom_folder {
-            if custom != &self.root {
-                roots_to_sweep.push(custom.clone());
-            }
+        if let Some(custom) = &index.custom_folder
+            && custom != &self.root
+        {
+            roots_to_sweep.push(custom.clone());
         }
         for entry in &mut index.entries {
             if entry.state == "downloading" {
@@ -572,41 +975,57 @@ impl Downloads {
                 changed = true;
             }
             let folder = self.folder(entry);
-            if let Some(base) = &entry.storage_root {
-                if !roots_to_sweep.contains(base) {
-                    roots_to_sweep.push(base.clone());
-                }
+            if let Some(base) = &entry.storage_root
+                && !roots_to_sweep.contains(base)
+            {
+                roots_to_sweep.push(base.clone());
             }
             live_folders.insert(folder.clone());
-            // Remove leftover .tmp files inside entry folders (e.g., artwork.tmp).
+            // Remove leftover .tmp regular files inside entry folders (e.g., artwork.tmp).
             if let Ok(read_dir) = std::fs::read_dir(&folder) {
                 for item in read_dir.flatten() {
-                    if item.path().extension().and_then(|e| e.to_str()) == Some("tmp") {
+                    if item.file_type().is_ok_and(|ft| ft.is_file())
+                        && item.path().extension().and_then(|e| e.to_str()) == Some("tmp")
+                    {
                         let _ = std::fs::remove_file(item.path());
                     }
                 }
             }
-            // Reconcile file progress on disk.
+            // Reconcile file progress on disk (never trusting symlinks).
             if entry.state == "ready" {
                 let intact = entry.files.iter().all(|f| {
-                    std::fs::metadata(folder.join(&f.name)).is_ok_and(|m| m.len() == f.bytes)
+                    std::fs::symlink_metadata(folder.join(&f.name))
+                        .is_ok_and(|m| m.file_type().is_file() && m.len() == f.bytes)
                 });
                 if !intact {
                     entry.state = "failed".into();
                     for f in &mut entry.files {
-                        let len = std::fs::metadata(folder.join(&f.name)).map(|m| m.len()).unwrap_or(0);
+                        let len = std::fs::symlink_metadata(folder.join(&f.name))
+                            .ok()
+                            .filter(|m| m.file_type().is_file())
+                            .map(|m| m.len())
+                            .unwrap_or(0);
                         f.done = len.min(f.bytes);
                     }
                     changed = true;
                 }
             } else {
                 for f in &mut entry.files {
-                    if let Ok(meta) = std::fs::metadata(folder.join(&f.name)) {
-                        let actual = meta.len().min(f.bytes);
-                        if actual != f.done {
-                            f.done = actual;
-                            changed = true;
-                        }
+                    let final_path = folder.join(&f.name);
+                    let part_path = part_path_for(&final_path);
+                    let regular_len = |p: &Path| {
+                        std::fs::symlink_metadata(p)
+                            .ok()
+                            .filter(|m| m.file_type().is_file())
+                            .map(|m| m.len())
+                    };
+                    let actual = regular_len(&final_path)
+                        .or_else(|| regular_len(&part_path))
+                        .map(|len| len.min(f.bytes))
+                        .unwrap_or(0);
+                    if actual != f.done {
+                        f.done = actual;
+                        changed = true;
                     }
                 }
             }
@@ -616,37 +1035,63 @@ impl Downloads {
         }
         drop(index);
 
+        if !sweep_orphans {
+            return;
+        }
+
         // Sweep unindexed title directories under <root>/<server>/<profile>/<title>.
+        // Never traverse symlinks. In non-default (user-chosen custom) roots, ONLY remove
+        // directories explicitly created by Portico (containing FOLDER_MARKER) so unrelated user
+        // files and folders are never touched.
         for base in roots_to_sweep {
+            let is_default_root = base == self.root;
             let Ok(servers) = std::fs::read_dir(&base) else { continue };
             for server_entry in servers.flatten() {
-                let server_path = server_entry.path();
-                if !server_path.is_dir() {
+                if !server_entry.file_type().is_ok_and(|ft| ft.is_dir()) {
                     continue;
                 }
+                let server_path = server_entry.path();
                 let Ok(profiles) = std::fs::read_dir(&server_path) else { continue };
+                let mut removed_in_server = false;
                 for profile_entry in profiles.flatten() {
-                    let profile_path = profile_entry.path();
-                    if !profile_path.is_dir() {
+                    if !profile_entry.file_type().is_ok_and(|ft| ft.is_dir()) {
                         continue;
                     }
+                    let profile_path = profile_entry.path();
                     let Ok(titles) = std::fs::read_dir(&profile_path) else { continue };
+                    let mut removed_in_profile = false;
                     for title_entry in titles.flatten() {
                         let title_path = title_entry.path();
-                        if !live_folders.contains(&title_path) {
-                            if title_path.is_dir() {
-                                let _ = std::fs::remove_dir_all(&title_path);
-                            } else {
-                                let _ = std::fs::remove_file(&title_path);
+                        if live_folders.contains(&title_path) {
+                            continue;
+                        }
+                        let Ok(ft) = title_entry.file_type() else { continue };
+                        if is_default_root {
+                            if ft.is_dir() {
+                                if std::fs::remove_dir_all(&title_path).is_ok() {
+                                    removed_in_profile = true;
+                                }
+                            } else if std::fs::remove_file(&title_path).is_ok() {
+                                removed_in_profile = true;
                             }
+                        } else if ft.is_dir()
+                            && std::fs::symlink_metadata(title_path.join(FOLDER_MARKER))
+                                .is_ok_and(|m| m.file_type().is_file())
+                            && std::fs::remove_dir_all(&title_path).is_ok()
+                        {
+                            removed_in_profile = true;
                         }
                     }
-                    // Clean empty profile directory if nothing remains.
-                    if std::fs::read_dir(&profile_path).is_ok_and(|mut it| it.next().is_none()) {
-                        let _ = std::fs::remove_dir(&profile_path);
+                    if (is_default_root || removed_in_profile)
+                        && std::fs::read_dir(&profile_path).is_ok_and(|mut it| it.next().is_none())
+                        && std::fs::remove_dir(&profile_path).is_ok()
+                    {
+                        removed_in_server = true;
                     }
                 }
-                if std::fs::read_dir(&server_path).is_ok_and(|mut it| it.next().is_none()) {
+                if (is_default_root || removed_in_server)
+                    && std::fs::read_dir(&server_path).is_ok_and(|mut it| it.next().is_none())
+                {
                     let _ = std::fs::remove_dir(&server_path);
                 }
             }
@@ -670,12 +1115,40 @@ impl Downloads {
 
     fn save(&self, index: &Index) {
         let _ = std::fs::create_dir_all(&self.root);
+        let index_path = self.root.join("index.json");
         let temporary = self.root.join("index.json.tmp");
-        if let Ok(bytes) = serde_json::to_vec(index) {
-            if std::fs::write(&temporary, bytes).is_ok() {
-                let _ = std::fs::rename(&temporary, self.root.join("index.json"));
+        let Ok(bytes) = serde_json::to_vec(index) else { return };
+        let written = (|| -> std::io::Result<()> {
+            let mut file = open_regular_write(&temporary, false, true)?;
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+            Ok(())
+        })();
+        if written.is_err() {
+            let _ = std::fs::remove_file(&temporary);
+            return;
+        }
+        // Snapshot the previous valid index.json into index.json.bak before replacing it so
+        // power loss or external corruption can recover on the next launch.
+        if let Ok(prev) = std::fs::read(&index_path) {
+            let _ = write_atomic_file(&self.root.join("index.json.bak"), &prev);
+        }
+        if std::fs::rename(&temporary, &index_path).is_err() {
+            let _ = std::fs::remove_file(&temporary);
+        }
+    }
+
+    fn effective_now(&self, index: &mut Index) -> u64 {
+        let wall = now_ms();
+        let effective = wall.max(index.clock_floor_ms);
+        if effective > index.clock_floor_ms {
+            let should_persist = effective.saturating_sub(index.clock_floor_ms) >= 60_000;
+            index.clock_floor_ms = effective;
+            if should_persist {
+                self.save(index);
             }
         }
+        effective
     }
 
     fn change(&self, key: (&str, &str, &str, &str), apply: impl FnOnce(&mut Entry)) -> Result<(), String> {
@@ -691,11 +1164,13 @@ impl Downloads {
     }
 
     pub fn list(&self, server: &str, profile: &str) -> Result<Listing, String> {
-        let index = self.index.lock().map_err(|_| "downloads_unavailable")?;
+        let mut index = self.index.lock().map_err(|_| "downloads_unavailable")?;
+        let clock_floor_ms = self.effective_now(&mut index);
         let folder = self.active_root(&index);
         Ok(Listing {
             entries: index.entries.iter().filter(|e| e.server_id == server && e.profile_id == profile).cloned().collect(),
             playable_until_ms: index.playable_until_ms.get(&scope(server, profile)).copied().unwrap_or(0),
+            clock_floor_ms,
             rules: index.rules.clone(),
             rules_revision: index.rules_revision,
             folder: folder.to_string_lossy().into_owned(),
@@ -737,11 +1212,11 @@ impl Downloads {
             id(&ask.download_id)?.to_owned(),
             id(&ask.item_id)?.to_owned(),
         );
-        let web = |url: &str| matches!(tauri::Url::parse(url).map(|u| u.scheme().to_owned()).as_deref(), Ok("http" | "https"));
         if ask.files.is_empty()
-            || ask.files.iter().any(|f| !web(&f.url) || !valid_sha256(&f.sha256))
-            || ask.artwork.as_deref().is_some_and(|url| !web(url))
-            || ask.subtitles.iter().any(|sub| !web(&sub.url))
+            || ask.files.len() > MAX_FILES_PER_ASK
+            || ask.files.iter().any(|f| f.bytes == 0 || !valid_web_url(&f.url) || !valid_sha256(&f.sha256))
+            || ask.artwork.as_deref().is_some_and(|url| !valid_web_url(url))
+            || ask.subtitles.iter().any(|sub| !valid_web_url(&sub.url))
             || ask.subtitles.len() > 64
         {
             return Err("invalid_command".into());
@@ -751,12 +1226,13 @@ impl Downloads {
             .iter()
             .enumerate()
             .map(|(n, f)| {
-                let container: String = f.container.chars().filter(|c| c.is_ascii_alphanumeric()).take(8).collect();
+                let container = sanitize_container_ext(&f.container);
                 File {
-                    name: format!("{}.{}", n + 1, if container.is_empty() { "bin".into() } else { container }),
+                    name: format!("{}.{container}", n + 1),
                     bytes: f.bytes,
                     done: 0,
                     sha256: f.sha256.to_ascii_lowercase(),
+                    etag: String::new(),
                 }
             })
             .collect();
@@ -769,6 +1245,33 @@ impl Downloads {
             subtitles: ask.subtitles,
         };
 
+        // If a previous worker for this key is being deleted or has different files, signal it to
+        // stop and wait briefly OUTSIDE the index/scheduler locks so we never delete its folder
+        // out from under it or deadlock on shutdown.
+        let wait_worker: Option<ActiveWorker> = {
+            let index = self.index.lock().map_err(|_| "downloads_unavailable")?;
+            let scheduler = self.scheduler.lock().map_err(|_| "downloads_unavailable")?;
+            if let Some(worker) = scheduler.active.get(&label) {
+                let same_files = index
+                    .entries
+                    .iter()
+                    .find(|e| (&e.server_id, &e.profile_id, &e.download_id, &e.item_id) == (&key.0, &key.1, &key.2, &key.3))
+                    .is_some_and(|e| e.files.iter().map(|f| (&f.name, f.bytes)).eq(files.iter().map(|f| (&f.name, f.bytes))));
+                if worker.deleted.load(Ordering::Acquire) || !same_files {
+                    worker.requeue.store(false, Ordering::Release);
+                    worker.stop.store(true, Ordering::Release);
+                    Some(worker.clone())
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        };
+        if let Some(worker) = wait_worker {
+            worker.wait_done(Duration::from_secs(5));
+        }
+
         let start_now: Option<ActiveWorker> = {
             let mut index = self.index.lock().map_err(|_| "downloads_unavailable")?;
             let mut scheduler = self.scheduler.lock().map_err(|_| "downloads_unavailable")?;
@@ -776,6 +1279,7 @@ impl Downloads {
                 .entries
                 .iter()
                 .position(|e| (&e.server_id, &e.profile_id, &e.download_id, &e.item_id) == (&key.0, &key.1, &key.2, &key.3));
+            let active_worker = scheduler.active.get(&label).cloned();
             let active_root = index.custom_folder.clone();
             match at {
                 // The same files again carry on from what is on disk; different ones start over.
@@ -783,18 +1287,34 @@ impl Downloads {
                     if index.entries[n].state == "ready" {
                         return Ok(());
                     }
-                    // Update sha256 if newly provided.
+                    // Update sha256 and metadata if newly provided.
                     for (existing, incoming) in index.entries[n].files.iter_mut().zip(&files) {
                         if !incoming.sha256.is_empty() {
                             existing.sha256 = incoming.sha256.clone();
                         }
                     }
+                    if !ask.chapters.is_empty() { index.entries[n].chapters = ask.chapters; }
+                    if !ask.markers.is_empty() { index.entries[n].markers = ask.markers; }
+                    if !ask.audio.is_empty() { index.entries[n].audio = ask.audio; }
+                    if !ask.lyrics.is_empty() { index.entries[n].lyrics = ask.lyrics; }
+                    if active_worker.as_ref().is_some_and(|w| !w.deleted.load(Ordering::Acquire)) {
+                        self.save(&index);
+                        return Ok(());
+                    }
                 }
                 Some(n) => {
-                    let old = self.folder(&index.entries[n]);
-                    let _ = std::fs::remove_dir_all(old);
+                    if active_worker.is_none() {
+                        let old = self.folder(&index.entries[n]);
+                        let _ = std::fs::remove_dir_all(old);
+                    }
                     index.entries[n].files = files;
                     index.entries[n].received = false;
+                    index.entries[n].retry_count = 0;
+                    index.entries[n].retry_after_ms = 0;
+                    index.entries[n].chapters = ask.chapters;
+                    index.entries[n].markers = ask.markers;
+                    index.entries[n].audio = ask.audio;
+                    index.entries[n].lyrics = ask.lyrics;
                     index.entries[n].storage_root = active_root;
                 }
                 None => index.entries.push(Entry {
@@ -812,22 +1332,39 @@ impl Downloads {
                     position_ms: ask.position_ms,
                     artwork: false,
                     subtitles: vec![],
+                    chapters: ask.chapters,
+                    markers: ask.markers,
+                    audio: ask.audio,
+                    lyrics: ask.lyrics,
+                    retry_count: 0,
+                    retry_after_ms: 0,
                     storage_root: active_root,
                 }),
-            }
-            if scheduler.active.contains_key(&label) {
-                return Ok(());
             }
             let n = index
                 .entries
                 .iter()
                 .position(|e| (&e.server_id, &e.profile_id, &e.download_id, &e.item_id) == (&key.0, &key.1, &key.2, &key.3))
                 .ok_or("download_not_found")?;
-            let need: u64 = index.entries[n].files.iter().map(|f| f.bytes.saturating_sub(f.done)).sum();
-            let fits = self.has_room(&index, (&key.0, &key.1, &key.2, &key.3), need);
-            if !fits {
+            // If an old dying worker for this key is still draining its socket, enqueue the new
+            // job so `pump_queue` starts it immediately once the old worker exits.
+            if active_worker.is_some() {
                 index.entries[n].state = "queued".into();
                 self.save(&index);
+                scheduler.pending.retain(|j| j.label != label);
+                scheduler.pending.push_back(job);
+                return Ok(());
+            }
+            let need: u64 = index.entries[n].files.iter().map(|f| f.bytes.saturating_sub(f.done)).sum();
+            let fits = self.has_room(&index, (&key.0, &key.1, &key.2, &key.3), need);
+            let blocked_by_metered = index.rules.unmetered_only && self.metered.load(Ordering::Acquire);
+            if !fits || blocked_by_metered {
+                index.entries[n].state = "queued".into();
+                self.save(&index);
+                if blocked_by_metered {
+                    scheduler.pending.retain(|j| j.label != label);
+                    scheduler.pending.push_back(job);
+                }
                 return Ok(());
             }
             scheduler.pending.retain(|j| j.label != label);
@@ -855,13 +1392,13 @@ impl Downloads {
         std::thread::spawn(move || {
             let key = (job.key.0.as_str(), job.key.1.as_str(), job.key.2.as_str(), job.key.3.as_str());
             let folder = downloads.entry(key).ok().map(|e| downloads.folder(&e));
-            if !worker.stop.load(Ordering::Acquire) {
-                if let Some(url) = &job.artwork {
-                    downloads.keep_artwork(key, url);
-                }
+            if !worker.stop.load(Ordering::Acquire)
+                && let Some(url) = &job.artwork
+            {
+                downloads.keep_artwork(key, url);
             }
             if !worker.stop.load(Ordering::Acquire) {
-                downloads.keep_subtitles(key, &job.subtitles);
+                downloads.keep_subtitles(key, &job.subtitles, &worker.stop);
             }
             let result = if worker.stop.load(Ordering::Acquire) {
                 Ok(false)
@@ -869,23 +1406,45 @@ impl Downloads {
                 downloads.transfer(key, &job.urls, &worker.stop)
             };
             if worker.deleted.load(Ordering::Acquire) {
-                if let Some(folder) = folder {
+                // Only remove the folder if the entry was not re-added while this worker was exiting.
+                if downloads.entry(key).is_err()
+                    && let Some(folder) = folder
+                {
                     let _ = std::fs::remove_dir_all(folder);
                 }
             } else {
-                let state = match result {
-                    Ok(true) => "ready",
-                    Ok(false) => "paused",
-                    Err(_) => "failed",
+                let (state, failed_transient) = match &result {
+                    Ok(true) => ("ready", false),
+                    Ok(false) => ("paused", false),
+                    Err(code) => ("failed", matches!(code.as_str(), "unreachable" | "short")),
                 };
                 let _ = downloads.change(key, |e| {
                     if e.state == "downloading" {
                         e.state = state.into();
+                        if state == "ready" {
+                            e.retry_count = 0;
+                            e.retry_after_ms = 0;
+                        } else if failed_transient {
+                            // Bounded exponential backoff: 15s, 30s, 60s, 120s, 240s, 480s, capped at 15 min.
+                            let shift = e.retry_count.min(6);
+                            let delay_ms = (15_000u64 << shift).min(15 * 60 * 1000);
+                            e.retry_count = e.retry_count.saturating_add(1);
+                            e.retry_after_ms = now_ms().saturating_add(delay_ms);
+                        } else {
+                            e.retry_after_ms = 0;
+                        }
                     }
                 });
             }
             if let Ok(mut scheduler) = downloads.scheduler.lock() {
-                scheduler.active.remove(&job.label);
+                let label = job.label.clone();
+                scheduler.active.remove(&label);
+                if worker.requeue.load(Ordering::Acquire)
+                    && !worker.deleted.load(Ordering::Acquire)
+                    && !scheduler.pending.iter().any(|j| j.label == label)
+                {
+                    scheduler.pending.push_front(job);
+                }
             }
             worker.mark_done();
             downloads.pump_queue();
@@ -898,6 +1457,9 @@ impl Downloads {
         {
             let Ok(mut index) = self.index.lock() else { return };
             let Ok(mut scheduler) = self.scheduler.lock() else { return };
+            if index.rules.unmetered_only && self.metered.load(Ordering::Acquire) {
+                return;
+            }
             let mut deferred = VecDeque::new();
             let mut changed = false;
             while scheduler.active.len() < self.max_concurrent {
@@ -936,49 +1498,150 @@ impl Downloads {
         }
     }
 
-    /// Fetches what is missing of each file, verifying SHA-256 when provided. Ok(false) when stopped.
+    /// Fetches what is missing of each file into an atomic `.part` file using `Range` + `If-Range`
+    /// ETag validation, verifies Content-Range, size bounds, and SHA-256, syncs to disk, then renames into place.
     fn transfer(&self, key: (&str, &str, &str, &str), urls: &[String], stop: &AtomicBool) -> Result<bool, String> {
         let entry = self.entry(key)?;
         let folder = self.folder(&entry);
-        std::fs::create_dir_all(&folder).map_err(|_| "storage_unavailable")?;
+        ensure_folder_with_marker(&folder)?;
         let agent = download_agent();
         for (n, (file, url)) in entry.files.iter().zip(urls).enumerate() {
             if stop.load(Ordering::Acquire) {
                 return Ok(false);
             }
-            let path = folder.join(&file.name);
-            let mut have = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            let final_path = folder.join(&file.name);
+            let part_path = part_path_for(&final_path);
+            // Already finalized on disk from an earlier pass (regular file only, never a symlink)?
+            if std::fs::symlink_metadata(&final_path).is_ok_and(|m| m.file_type().is_file() && m.len() == file.bytes) {
+                if !file.sha256.is_empty() {
+                    let actual = sha256_file(&final_path)?;
+                    if !actual.eq_ignore_ascii_case(&file.sha256) {
+                        let _ = std::fs::remove_file(&final_path);
+                        self.record(key, n, 0);
+                        return Err("checksum_mismatch".into());
+                    }
+                }
+                self.record(key, n, file.bytes);
+                continue;
+            }
+            // Migrate any legacy regular partial written directly to final_path before `.part` writes.
+            if part_path.symlink_metadata().is_err()
+                && std::fs::symlink_metadata(&final_path).is_ok_and(|m| m.file_type().is_file())
+            {
+                let _ = std::fs::rename(&final_path, &part_path);
+            }
+            let mut have = match std::fs::symlink_metadata(&part_path) {
+                Ok(m) if m.file_type().is_file() => m.len(),
+                Ok(_) => {
+                    // Never write through a symlink or non-regular path.
+                    let _ = std::fs::remove_file(&part_path);
+                    0
+                }
+                Err(_) => 0,
+            };
             if have > file.bytes {
-                std::fs::remove_file(&path).map_err(|_| "storage_unavailable")?;
+                std::fs::remove_file(&part_path).map_err(|_| "storage_unavailable")?;
+                have = 0;
+            }
+            let mut saved_etag = file.etag.clone();
+            // Originals without a persisted strong ETag restart from 0 so we capture the ETag and
+            // never append bytes from a modified source file onto an unverified partial.
+            if have > 0 && file.sha256.is_empty() && !is_strong_etag(&saved_etag) {
+                let _ = std::fs::remove_file(&part_path);
                 have = 0;
             }
             if have < file.bytes {
                 let range_header = (have > 0).then(|| format!("bytes={have}-"));
-                let mut response = get_same_origin(agent, url.as_str(), range_header.as_deref())?;
+                let if_range = if have > 0 {
+                    if is_strong_etag(&saved_etag) {
+                        Some(saved_etag.clone())
+                    } else if !file.sha256.is_empty() {
+                        Some(format!("\"{}\"", file.sha256.to_ascii_lowercase()))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                let mut response = get_same_origin(agent, url.as_str(), range_header.as_deref(), if_range.as_deref())?;
                 let status = response.status().as_u16();
+                let resp_etag = response
+                    .headers()
+                    .get("etag")
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .to_owned();
+                let resp_content_len = response
+                    .headers()
+                    .get("content-length")
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.trim().parse::<u64>().ok());
                 if have > 0 && status == 200 {
                     have = 0;
-                } else if !(status == 200 || status == 206) {
+                } else if have > 0 && status == 416 {
+                    // Server rejected our partial offset (e.g., source file changed): discard `.part` so retry starts fresh.
+                    let _ = std::fs::remove_file(&part_path);
+                    self.record_etag(key, n, "");
+                    self.record(key, n, 0);
+                    return Err("unreachable".into());
+                } else if have > 0 && status == 206 {
+                    // Verify Content-Range matches our exact resume offset and expected file size.
+                    let range_ok = response
+                        .headers()
+                        .get("content-range")
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(parse_content_range)
+                        .is_some_and(|(start, end, total)| {
+                            start == have && end < file.bytes && total.is_none_or(|t| t == file.bytes)
+                        });
+                    // Verify ETag on 206 when present (checking saved_etag first, matching If-Range).
+                    let etag_ok = if resp_etag.is_empty() {
+                        true
+                    } else if is_strong_etag(&saved_etag) {
+                        resp_etag == saved_etag
+                    } else if !file.sha256.is_empty() {
+                        resp_etag.eq_ignore_ascii_case(&format!("\"{}\"", file.sha256))
+                    } else {
+                        false
+                    };
+                    if !range_ok || !etag_ok {
+                        let _ = std::fs::remove_file(&part_path);
+                        self.record_etag(key, n, "");
+                        self.record(key, n, 0);
+                        return Err("unreachable".into());
+                    }
+                } else if status != 200 {
                     return Err("refused".into());
                 }
-                let mut out = std::fs::OpenOptions::new()
-                    .create(true)
-                    .write(true)
-                    .append(have > 0)
-                    .truncate(have == 0)
-                    .open(&path)
+                // Reject responses whose declared Content-Length exceeds remaining expected bytes.
+                if let Some(cl) = resp_content_len
+                    && have.saturating_add(cl) > file.bytes
+                {
+                    let _ = std::fs::remove_file(&part_path);
+                    self.record_etag(key, n, "");
+                    self.record(key, n, 0);
+                    return Err("refused".into());
+                }
+                if is_strong_etag(&resp_etag) && (have == 0 || !is_strong_etag(&saved_etag)) {
+                    saved_etag = resp_etag;
+                    self.record_etag(key, n, &saved_etag);
+                }
+                let mut out = open_regular_write(&part_path, have > 0, have == 0)
                     .map_err(|_| "storage_unavailable")?;
                 let mut body = response.body_mut().as_reader();
                 let mut buffer = vec![0u8; 1 << 20];
                 let mut since_saved = 0u64;
                 loop {
                     if stop.load(Ordering::Acquire) {
+                        let _ = out.sync_all();
                         self.record(key, n, have);
                         return Ok(false);
                     }
                     let read = match body.read(&mut buffer) {
                         Ok(read) => read,
                         Err(_) => {
+                            let _ = out.sync_all();
                             self.record(key, n, have);
                             return Err("unreachable".into());
                         }
@@ -986,7 +1649,16 @@ impl Downloads {
                     if read == 0 {
                         break;
                     }
+                    // Never allow a broken or malicious server to write past expected `file.bytes`.
+                    if have.saturating_add(read as u64) > file.bytes {
+                        drop(out);
+                        let _ = std::fs::remove_file(&part_path);
+                        self.record_etag(key, n, "");
+                        self.record(key, n, 0);
+                        return Err("refused".into());
+                    }
                     if out.write_all(&buffer[..read]).is_err() {
+                        let _ = out.sync_all();
                         self.record(key, n, have);
                         return Err("storage_full".into());
                     }
@@ -1004,27 +1676,32 @@ impl Downloads {
                 return Err("short".into());
             }
             if !file.sha256.is_empty() {
-                let actual = sha256_file(&path)?;
+                let actual = sha256_file(&part_path)?;
                 if !actual.eq_ignore_ascii_case(&file.sha256) {
-                    let _ = std::fs::remove_file(&path);
+                    let _ = std::fs::remove_file(&part_path);
+                    self.record_etag(key, n, "");
                     self.record(key, n, 0);
                     return Err("checksum_mismatch".into());
                 }
             }
+            std::fs::rename(&part_path, &final_path).map_err(|_| "storage_unavailable")?;
         }
         Ok(true)
     }
 
-    /// The title's picture, once: an image of at most 4 MB, or none (the list then shows its
+    /// The title's picture, once: a raster image of at most 4 MB, or none (the list then shows its
     /// plain tile). A picture that can't be fetched never holds up the download.
     fn keep_artwork(&self, key: (&str, &str, &str, &str), url: &str) {
         let Ok(entry) = self.entry(key) else { return };
-        let (folder, limit) = (self.folder(&entry), 4u64 << 20);
-        if folder.join("artwork").exists() || std::fs::create_dir_all(&folder).is_err() {
+        let (folder, limit) = (self.folder(&entry), MAX_ARTWORK_BYTES);
+        if folder.join("artwork").symlink_metadata().is_ok() || ensure_folder_with_marker(&folder).is_err() {
             return;
         }
-        let Ok(mut response) = get_same_origin(metadata_agent(), url, None) else { return };
-        let image = response.headers().get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("image/"));
+        let Ok(mut response) = get_same_origin(metadata_agent(), url, None, None) else { return };
+        let image = response.headers().get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|v| {
+            let mime = v.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+            mime.starts_with("image/") && !mime.contains("svg")
+        });
         if response.status().as_u16() != 200 || !image {
             return;
         }
@@ -1032,39 +1709,44 @@ impl Downloads {
         if response.body_mut().as_reader().take(limit + 1).read_to_end(&mut bytes).is_err() || bytes.is_empty() || bytes.len() as u64 > limit {
             return;
         }
-        let temporary = folder.join("artwork.tmp");
-        if std::fs::write(&temporary, &bytes).is_ok() && std::fs::rename(&temporary, folder.join("artwork")).is_ok() {
+        if write_atomic_file(&folder.join("artwork"), &bytes).is_ok() {
             let _ = self.change(key, |e| e.artwork = true);
         }
     }
 
     /// The title's subtitle files, each at most 10 MB, named `sub-N.<language>.<format>` so mpv
     /// shows each one's language. One that can't be fetched is left out, never holding up the title.
-    fn keep_subtitles(&self, key: (&str, &str, &str, &str), subtitles: &[Subtitle]) {
+    fn keep_subtitles(&self, key: (&str, &str, &str, &str), subtitles: &[Subtitle], stop: &AtomicBool) {
         let Ok(entry) = self.entry(key) else { return };
         let (folder, limit) = (self.folder(&entry), 10u64 << 20);
-        if subtitles.is_empty() || entry.subtitles.len() == subtitles.len() || std::fs::create_dir_all(&folder).is_err() {
+        if subtitles.is_empty() || entry.subtitles.len() == subtitles.len() || ensure_folder_with_marker(&folder).is_err() {
             return;
         }
         let word = |text: &str, most: usize| text.chars().filter(|c| c.is_ascii_alphanumeric()).take(most).collect::<String>().to_ascii_lowercase();
         let mut kept = Vec::new();
         for (n, subtitle) in subtitles.iter().enumerate() {
-            let (language, format) = (word(&subtitle.language, 8), word(&subtitle.format, 8));
-            let name = match (language.is_empty(), format.is_empty()) {
-                (_, true) => continue,
-                (true, false) => format!("sub-{}.{format}", n + 1),
-                (false, false) => format!("sub-{}.{language}.{format}", n + 1),
+            if stop.load(Ordering::Acquire) {
+                break;
+            }
+            let language = word(&subtitle.language, 8);
+            let Some(format) = sanitize_subtitle_ext(&subtitle.format) else { continue };
+            let name = if language.is_empty() {
+                format!("sub-{}.{format}", n + 1)
+            } else {
+                format!("sub-{}.{language}.{format}", n + 1)
             };
-            let Ok(mut response) = get_same_origin(metadata_agent(), subtitle.url.as_str(), None) else { continue };
+            let Ok(mut response) = get_same_origin(metadata_agent(), subtitle.url.as_str(), None, None) else { continue };
             let mut bytes = Vec::new();
             if response.status().as_u16() != 200 || response.body_mut().as_reader().take(limit + 1).read_to_end(&mut bytes).is_err() || bytes.is_empty() || bytes.len() as u64 > limit {
                 continue;
             }
-            if std::fs::write(folder.join(&name), &bytes).is_ok() {
+            if write_atomic_file(&folder.join(&name), &bytes).is_ok() {
                 kept.push(name);
             }
         }
-        let _ = self.change(key, |e| e.subtitles = kept);
+        if !kept.is_empty() {
+            let _ = self.change(key, |e| e.subtitles = kept);
+        }
     }
 
     /// The title's kept subtitle files with their languages (from their names), for mpv.
@@ -1073,6 +1755,7 @@ impl Downloads {
         Ok(entry
             .subtitles
             .iter()
+            .filter(|name| is_safe_leaf_name(name))
             .map(|name| {
                 let parts: Vec<&str> = name.split('.').collect();
                 (self.folder(&entry).join(name), if parts.len() == 3 { parts[1].to_owned() } else { String::new() })
@@ -1080,10 +1763,18 @@ impl Downloads {
             .collect())
     }
 
-    /// The title's kept picture.
+    /// The title's kept picture (regular file only, capped at 4 MiB).
     pub fn artwork(&self, key: (&str, &str, &str, &str)) -> Result<Vec<u8>, String> {
         let entry = self.entry(key)?;
-        std::fs::read(self.folder(&entry).join("artwork")).map_err(|_| "artwork_unavailable".into())
+        let file = open_regular_read(&self.folder(&entry).join("artwork")).map_err(|_| "artwork_unavailable".to_string())?;
+        let mut bytes = Vec::new();
+        file.take(MAX_ARTWORK_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "artwork_unavailable".to_string())?;
+        if bytes.is_empty() || bytes.len() as u64 > MAX_ARTWORK_BYTES {
+            return Err("artwork_unavailable".into());
+        }
+        Ok(bytes)
     }
 
     /// Classification of a downloaded entry (Video, Audio, or Book).
@@ -1098,11 +1789,208 @@ impl Downloads {
         Ok(entry.title.get("title").and_then(Value::as_str).map(str::to_owned))
     }
 
-    /// Reads one finished file's bytes for in-webview playback (offline audio/books).
+    /// Validates that a downloaded file is a ready, permitted, non-symlink safe book document
+    /// before passing it to the OS default viewer (`downloads_open_file`).
+    pub fn openable_book_file(&self, key: (&str, &str, &str, &str), file_index: usize) -> Result<PathBuf, String> {
+        if self.media_kind(key)? != MediaKind::Book {
+            return Err("forbidden".into());
+        }
+        let files = self.files(key)?;
+        let path = files.get(file_index).ok_or("download_not_found")?;
+        if !is_openable_book_ext(path) {
+            return Err("forbidden".into());
+        }
+        let meta = std::fs::symlink_metadata(path).map_err(|_| "storage_unavailable".to_string())?;
+        if !meta.file_type().is_file() {
+            return Err("forbidden".into());
+        }
+        Ok(path.clone())
+    }
+
+    /// Reads one finished file's bytes for in-webview playback (regular file only, capped at 64 MiB).
     pub fn read_file(&self, key: (&str, &str, &str, &str), file_index: usize) -> Result<Vec<u8>, String> {
         let files = self.files(key)?;
         let path = files.get(file_index).ok_or("download_not_found")?;
-        std::fs::read(path).map_err(|_| "storage_unavailable".into())
+        let file = open_regular_read(path).map_err(|_| "storage_unavailable".to_string())?;
+        if file.metadata().map_err(|_| "storage_unavailable".to_string())?.len() > MAX_READ_FILE_BYTES {
+            return Err("file_too_large".into());
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_READ_FILE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "storage_unavailable".to_string())?;
+        if bytes.len() as u64 > MAX_READ_FILE_BYTES {
+            return Err("file_too_large".into());
+        }
+        Ok(bytes)
+    }
+
+    /// Reads an exact byte slice `[start, end)` from a ready downloaded file (capped at 8 MiB per call)
+    /// so offline books and large assets stream without loading whole files into RAM.
+    pub fn read_file_range(&self, key: (&str, &str, &str, &str), file_index: usize, start: u64, end: u64) -> Result<Vec<u8>, String> {
+        let files = self.files(key)?;
+        let path = files.get(file_index).ok_or("download_not_found")?;
+        let mut file = open_regular_read(path).map_err(|_| "storage_unavailable".to_string())?;
+        let total = file.metadata().map_err(|_| "storage_unavailable".to_string())?.len();
+        if start >= total || end <= start {
+            return Ok(Vec::new());
+        }
+        let clamped_end = end.min(total);
+        let len = (clamped_end - start).min(8 << 20) as usize;
+        file.seek(SeekFrom::Start(start)).map_err(|_| "storage_unavailable".to_string())?;
+        let mut buf = vec![0u8; len];
+        let mut offset = 0usize;
+        while offset < len {
+            let n = file.read(&mut buf[offset..]).map_err(|_| "storage_unavailable".to_string())?;
+            if n == 0 {
+                buf.truncate(offset);
+                break;
+            }
+            offset += n;
+        }
+        Ok(buf)
+    }
+
+    /// Writes an FFMETADATA1 chapters sidecar for mpv's `chapters-file` property when the
+    /// downloaded title persisted chapters from the server.
+    pub fn chapters_file(&self, key: (&str, &str, &str, &str)) -> Result<Option<PathBuf>, String> {
+        let entry = self.entry(key)?;
+        if entry.chapters.is_empty() {
+            return Ok(None);
+        }
+        let mut out = String::from(";FFMETADATA1\n");
+        let mut wrote = false;
+        for ch in &entry.chapters {
+            let start_ms = ch
+                .get("startMs")
+                .and_then(Value::as_f64)
+                .or_else(|| ch.get("startSeconds").and_then(Value::as_f64).map(|s| s * 1000.0));
+            let end_ms = ch
+                .get("endMs")
+                .and_then(Value::as_f64)
+                .or_else(|| ch.get("endSeconds").and_then(Value::as_f64).map(|s| s * 1000.0))
+                .or(start_ms);
+            let (Some(s), Some(e)) = (start_ms, end_ms) else { continue };
+            if !s.is_finite() || !e.is_finite() {
+                continue;
+            }
+            let title: String = ch
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .chars()
+                .map(|c| if c == '\n' || c == '\r' { ' ' } else { c })
+                .filter(|c| !c.is_control())
+                .collect::<String>()
+                .replace('\\', "\\\\")
+                .replace('=', "\\=")
+                .replace(';', "\\;")
+                .replace('#', "\\#");
+            let start_i = s.max(0.0) as u64;
+            let end_i = e.max(s).max(0.0) as u64;
+            out.push_str(&format!("[CHAPTER]\nTIMEBASE=1/1000\nSTART={start_i}\nEND={end_i}\ntitle={title}\n"));
+            wrote = true;
+        }
+        if !wrote {
+            return Ok(None);
+        }
+        let folder = self.folder(&entry);
+        ensure_folder_with_marker(&folder)?;
+        let path = folder.join("chapters.ffmeta");
+        write_atomic_file(&path, out.as_bytes())?;
+        Ok(Some(path))
+    }
+
+    /// Returns a loopback-only HTTP Range streaming URL (`http://127.0.0.1:<port>/stream/<token>`)
+    /// for a ready downloaded file so in-webview audio/audiobooks stream without loading into RAM.
+    pub fn media_url(self: &Arc<Self>, key: (&str, &str, &str, &str), file_index: usize) -> Result<String, String> {
+        let files = self.files(key)?;
+        let path = files.get(file_index).ok_or("download_not_found")?;
+        let mime = mime_for_file(path).to_owned();
+        let server = self.ensure_stream_server()?;
+        static TOKEN_SEQ: AtomicU64 = AtomicU64::new(1);
+        let seq = TOKEN_SEQ.fetch_add(1, Ordering::Relaxed);
+        use std::hash::{BuildHasher, Hasher};
+        let rand_a = std::collections::hash_map::RandomState::new().build_hasher().finish();
+        let rand_b = std::collections::hash_map::RandomState::new().build_hasher().finish();
+        let mut hasher = Sha256::new();
+        hasher.update(&rand_a.to_le_bytes());
+        hasher.update(&rand_b.to_le_bytes());
+        hasher.update(&now_ms().to_le_bytes());
+        hasher.update(&seq.to_le_bytes());
+        hasher.update(&std::process::id().to_le_bytes());
+        hasher.update(key.0.as_bytes());
+        hasher.update(key.1.as_bytes());
+        hasher.update(key.2.as_bytes());
+        hasher.update(key.3.as_bytes());
+        let token = hasher.finalize_hex();
+        let grant = StreamGrant {
+            key: (key.0.to_owned(), key.1.to_owned(), key.2.to_owned(), key.3.to_owned()),
+            file_index,
+            mime,
+        };
+        if let Ok(mut grants) = server.grants.lock() {
+            grants.insert(token.clone(), grant);
+        }
+        Ok(format!("http://127.0.0.1:{}/stream/{token}", server.port))
+    }
+
+    fn ensure_stream_server(self: &Arc<Self>) -> Result<Arc<LocalStreamServer>, String> {
+        let mut slot = self.stream_server.lock().map_err(|_| "stream_unavailable".to_string())?;
+        if let Some(existing) = slot.as_ref() {
+            return Ok(existing.clone());
+        }
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|_| "stream_unavailable".to_string())?;
+        let port = listener.local_addr().map_err(|_| "stream_unavailable".to_string())?.port();
+        let grants: Arc<Mutex<GrantStore>> = Arc::new(Mutex::new(GrantStore::default()));
+        let active_conns = Arc::new(AtomicUsize::new(0));
+        let server_grants = grants.clone();
+        let server_conns = active_conns.clone();
+        let store = self.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let prev = server_conns.fetch_add(1, Ordering::AcqRel);
+                if prev >= MAX_STREAM_CONNECTIONS {
+                    server_conns.fetch_sub(1, Ordering::AcqRel);
+                    let _ = stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    continue;
+                }
+                let grants = server_grants.clone();
+                let store = store.clone();
+                let conns = server_conns.clone();
+                std::thread::spawn(move || {
+                    struct ConnGuard(Arc<AtomicUsize>);
+                    impl Drop for ConnGuard {
+                        fn drop(&mut self) {
+                            self.0.fetch_sub(1, Ordering::AcqRel);
+                        }
+                    }
+                    let _guard = ConnGuard(conns);
+                    serve_local_range_connection(stream, &store, &grants);
+                });
+            }
+        });
+        let server = Arc::new(LocalStreamServer { port, grants });
+        *slot = Some(server.clone());
+        Ok(server)
+    }
+
+    fn revoke_stream_key(&self, key: (&str, &str, &str, &str)) {
+        if let Ok(slot) = self.stream_server.lock()
+            && let Some(server) = slot.as_ref()
+            && let Ok(mut grants) = server.grants.lock()
+        {
+            grants.revoke_key(key);
+        }
+    }
+
+    fn revoke_stream_scope(&self, server_id: &str, profile_id: Option<&str>) {
+        if let Ok(slot) = self.stream_server.lock()
+            && let Some(server) = slot.as_ref()
+            && let Ok(mut grants) = server.grants.lock()
+        {
+            grants.revoke_scope(server_id, profile_id);
+        }
     }
 
     fn entry(&self, key: (&str, &str, &str, &str)) -> Result<Entry, String> {
@@ -1123,12 +2011,21 @@ impl Downloads {
         });
     }
 
+    fn record_etag(&self, key: (&str, &str, &str, &str), file: usize, etag: &str) {
+        let _ = self.change(key, |e| {
+            if let Some(f) = e.files.get_mut(file) {
+                f.etag = etag.to_owned();
+            }
+        });
+    }
+
     pub fn pause(self: &Arc<Self>, key: (&str, &str, &str, &str)) -> Result<(), String> {
         let label = key_label(key);
         {
             let mut scheduler = self.scheduler.lock().map_err(|_| "downloads_unavailable")?;
             scheduler.pending.retain(|j| j.label != label);
             if let Some(worker) = scheduler.active.get(&label) {
+                worker.requeue.store(false, Ordering::Release);
                 worker.stop.store(true, Ordering::Release);
             }
         }
@@ -1143,10 +2040,12 @@ impl Downloads {
 
     pub fn remove(self: &Arc<Self>, key: (&str, &str, &str, &str)) -> Result<(), String> {
         let label = key_label(key);
+        self.revoke_stream_key(key);
         let worker = {
             let mut scheduler = self.scheduler.lock().map_err(|_| "downloads_unavailable")?;
             scheduler.pending.retain(|j| j.label != label);
             if let Some(worker) = scheduler.active.get(&label) {
+                worker.requeue.store(false, Ordering::Release);
                 worker.deleted.store(true, Ordering::Release);
                 worker.stop.store(true, Ordering::Release);
                 Some(worker.clone())
@@ -1184,13 +2083,22 @@ impl Downloads {
     }
 
     /// Keeps a play to send, and where the title's next Play starts (the beginning again after
-    /// one played to the end).
+    /// one played to the end). Validates IDs, deduplicates `play_id`, and bounds queue growth.
     pub fn record_play(&self, play: Play, ended: bool) -> Result<(), String> {
+        id(&play.server_id)?;
+        id(&play.profile_id)?;
+        id(&play.item_id)?;
+        id(&play.play_id)?;
         let mut index = self.index.lock().map_err(|_| "downloads_unavailable")?;
         for e in index.entries.iter_mut().filter(|e| (&e.server_id, &e.profile_id, &e.item_id) == (&play.server_id, &play.profile_id, &play.item_id)) {
             e.position_ms = if ended { 0 } else { play.position_ms };
         }
+        index.plays.retain(|existing| existing.play_id != play.play_id);
         index.plays.push(play);
+        if index.plays.len() > MAX_PLAYS_STORED {
+            let excess = index.plays.len() - MAX_PLAYS_STORED;
+            index.plays.drain(0..excess);
+        }
         self.save(&index);
         Ok(())
     }
@@ -1220,23 +2128,83 @@ impl Downloads {
         root
     }
 
-    /// Sets a user-picked downloads folder (validated writable on disk). Existing entries retain
-    /// their recorded folder so switching locations never breaks already-downloaded titles.
+    /// Sets a user-picked downloads folder (validated absolute, UTF-8, and writable on disk).
+    /// Existing entries retain their recorded folder so switching locations never breaks already-downloaded titles.
     pub fn set_folder(&self, folder: PathBuf) -> Result<String, String> {
+        let Some(display) = folder.to_str() else {
+            return Err("folder_unavailable".into());
+        };
         if !folder.is_absolute() || !folder.is_dir() {
             return Err("folder_unavailable".into());
         }
         let probe = folder.join(format!(".portico-write-test-{}", std::process::id()));
         std::fs::write(&probe, b"ok").map_err(|_| "folder_unavailable".to_string())?;
         let _ = std::fs::remove_file(&probe);
+        let display = display.to_owned();
         let mut index = self.index.lock().map_err(|_| "downloads_unavailable")?;
-        index.custom_folder = Some(folder.clone());
+        index.custom_folder = Some(folder);
         self.save(&index);
-        Ok(folder.to_string_lossy().into_owned())
+        Ok(display)
+    }
+
+    /// Gracefully stops active download workers on app exit so partial files and index state flush cleanly.
+    pub fn shutdown(&self) {
+        let workers: Vec<ActiveWorker> = {
+            let Ok(mut scheduler) = self.scheduler.lock() else { return };
+            scheduler.pending.clear();
+            let list: Vec<ActiveWorker> = scheduler.active.values().cloned().collect();
+            for worker in &list {
+                worker.requeue.store(false, Ordering::Release);
+                worker.stop.store(true, Ordering::Release);
+            }
+            list
+        };
+        let deadline = Instant::now() + Duration::from_secs(2);
+        for worker in workers {
+            let Some(left) = deadline.checked_duration_since(Instant::now()) else { break };
+            worker.wait_done(left);
+        }
+    }
+
+    /// Updates whether the current network connection is metered; enforces `rules.unmetered_only`.
+    pub fn set_metered(self: &Arc<Self>, metered: bool) {
+        let was = self.metered.swap(metered, Ordering::AcqRel);
+        if was == metered {
+            return;
+        }
+        if metered {
+            self.pause_active_for_metered();
+        } else {
+            self.pump_queue();
+        }
+    }
+
+    fn pause_active_for_metered(&self) {
+        let Ok(mut index) = self.index.lock() else { return };
+        if !index.rules.unmetered_only {
+            return;
+        }
+        if let Ok(scheduler) = self.scheduler.lock() {
+            for worker in scheduler.active.values() {
+                worker.requeue.store(true, Ordering::Release);
+                worker.stop.store(true, Ordering::Release);
+            }
+        }
+        let mut changed = false;
+        for e in &mut index.entries {
+            if e.state == "downloading" {
+                e.state = "queued".into();
+                changed = true;
+            }
+        }
+        if changed {
+            self.save(&index);
+        }
     }
 
     /// Updates download rules with compare-and-swap on `expected_revision`.
     pub fn set_rules(self: &Arc<Self>, expected_revision: u64, rules: Rules) -> Result<u64, String> {
+        let enforce_metered = rules.unmetered_only && self.metered.load(Ordering::Acquire);
         let next = {
             let mut index = self.index.lock().map_err(|_| "downloads_unavailable")?;
             if index.rules_revision != expected_revision {
@@ -1248,15 +2216,70 @@ impl Downloads {
             self.save(&index);
             next
         };
-        self.pump_queue();
+        if enforce_metered {
+            self.pause_active_for_metered();
+        } else {
+            self.pump_queue();
+        }
         Ok(next)
     }
 
     pub fn permission(&self, server: &str, profile: &str, until_ms: u64) -> Result<(), String> {
         let mut index = self.index.lock().map_err(|_| "downloads_unavailable")?;
+        let effective = self.effective_now(&mut index);
+        if effective > index.clock_floor_ms {
+            index.clock_floor_ms = effective;
+        }
         index.playable_until_ms.insert(scope(id(server)?, id(profile)?), until_ms);
         self.save(&index);
         Ok(())
+    }
+
+    /// Removes every local download and offline permission for a signed-out server (optionally scoped to one profile).
+    pub fn remove_scope(self: &Arc<Self>, server: &str, profile: Option<&str>) -> Result<usize, String> {
+        let server = id(server)?.to_owned();
+        let profile = match profile {
+            Some(p) if !p.is_empty() => Some(id(p)?.to_owned()),
+            _ => None,
+        };
+        self.revoke_stream_scope(&server, profile.as_deref());
+        let matches = |e: &Entry| e.server_id == server && profile.as_deref().is_none_or(|p| e.profile_id == p);
+        let gone: Vec<Entry> = {
+            let mut index = self.index.lock().map_err(|_| "downloads_unavailable")?;
+            let (gone, kept) = std::mem::take(&mut index.entries).into_iter().partition(|e| matches(e));
+            index.entries = kept;
+            if let Some(p) = &profile {
+                index.playable_until_ms.remove(&scope(&server, p));
+                index.plays.retain(|play| !(play.server_id == server && play.profile_id == *p));
+            } else {
+                let prefix = format!("{server}/");
+                index.playable_until_ms.retain(|k, _| !k.starts_with(&prefix));
+                index.plays.retain(|play| play.server_id != server);
+            }
+            self.save(&index);
+            gone
+        };
+        let mut workers = Vec::new();
+        if let Ok(mut scheduler) = self.scheduler.lock() {
+            for e in &gone {
+                let label = key_label((&e.server_id, &e.profile_id, &e.download_id, &e.item_id));
+                scheduler.pending.retain(|j| j.label != label);
+                if let Some(worker) = scheduler.active.get(&label) {
+                    worker.deleted.store(true, Ordering::Release);
+                    worker.stop.store(true, Ordering::Release);
+                    workers.push(worker.clone());
+                }
+            }
+        }
+        for worker in workers {
+            worker.wait_done(Duration::from_secs(5));
+        }
+        let count = gone.len();
+        for e in gone {
+            let _ = std::fs::remove_dir_all(self.folder(&e));
+        }
+        self.pump_queue();
+        Ok(count)
     }
 
     /// Where the title's Play starts.
@@ -1323,6 +2346,9 @@ impl Downloads {
             self.save(&index);
             gone
         };
+        for e in &gone {
+            self.revoke_stream_key((&e.server_id, &e.profile_id, &e.download_id, &e.item_id));
+        }
         let mut workers = Vec::new();
         {
             if let Ok(mut scheduler) = self.scheduler.lock() {
@@ -1330,6 +2356,7 @@ impl Downloads {
                     let label = key_label((&e.server_id, &e.profile_id, &e.download_id, &e.item_id));
                     scheduler.pending.retain(|j| j.label != label);
                     if let Some(worker) = scheduler.active.get(&label) {
+                        worker.requeue.store(false, Ordering::Release);
                         worker.deleted.store(true, Ordering::Release);
                         worker.stop.store(true, Ordering::Release);
                         workers.push(worker.clone());
@@ -1349,7 +2376,8 @@ impl Downloads {
 
     /// The finished files of a title, in order, for playing it here.
     pub fn files(&self, key: (&str, &str, &str, &str)) -> Result<Vec<PathBuf>, String> {
-        let index = self.index.lock().map_err(|_| "downloads_unavailable")?;
+        let mut index = self.index.lock().map_err(|_| "downloads_unavailable")?;
+        let effective = self.effective_now(&mut index);
         let entry = index
             .entries
             .iter()
@@ -1359,10 +2387,150 @@ impl Downloads {
             return Err("download_not_ready".into());
         }
         let until = index.playable_until_ms.get(&scope(&entry.server_id, &entry.profile_id)).copied().unwrap_or(0);
-        if until < now_ms() {
+        if until < effective {
             return Err("needs_check_in".into());
         }
         Ok(entry.files.iter().map(|f| self.folder(entry).join(&f.name)).collect())
+    }
+}
+
+fn allowed_stream_origin(origin: &str) -> bool {
+    matches!(origin, "tauri://localhost" | "http://tauri.localhost")
+        || (cfg!(debug_assertions) && origin == "http://127.0.0.1:5174")
+}
+
+fn read_http_head(stream: &mut std::net::TcpStream) -> Option<String> {
+    let mut buf = Vec::with_capacity(1024);
+    let mut chunk = [0u8; 1024];
+    let mut found_end = false;
+    while buf.len() < 8192 {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                buf.extend_from_slice(&chunk[..n]);
+                if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    found_end = true;
+                    break;
+                }
+            }
+            Err(_) => return None,
+        }
+    }
+    if buf.is_empty() || !found_end {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
+fn serve_local_range_connection(
+    mut stream: std::net::TcpStream,
+    store: &Downloads,
+    grants: &Mutex<GrantStore>,
+) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
+    let Some(req) = read_http_head(&mut stream) else { return };
+    let mut lines = req.lines();
+    let Some(first) = lines.next() else { return };
+    let mut parts = first.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let path = parts.next().unwrap_or("");
+    if method != "GET" && method != "HEAD" {
+        let _ = stream.write_all(b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        return;
+    }
+    let mut range_header: Option<String> = None;
+    let mut origin_header: Option<String> = None;
+    for line in lines {
+        if line.is_empty() {
+            break;
+        }
+        if let Some((name, val)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("range") {
+                range_header = Some(val.trim().to_owned());
+            } else if name.eq_ignore_ascii_case("origin") {
+                origin_header = Some(val.trim().to_owned());
+            }
+        }
+    }
+    let token = path.strip_prefix("/stream/").unwrap_or("").split('?').next().unwrap_or("");
+    let grant = grants.lock().ok().and_then(|g| g.get(token));
+    let Some(StreamGrant { key, file_index, mime }) = grant else {
+        let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        return;
+    };
+    let Ok(files) = store.files((&key.0, &key.1, &key.2, &key.3)) else {
+        let _ = stream.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        return;
+    };
+    let Some(file_path) = files.get(file_index) else {
+        let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        return;
+    };
+    let Ok(mut file) = open_regular_read(file_path) else {
+        let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        return;
+    };
+    let Ok(meta) = file.metadata() else { return };
+    let total = meta.len();
+    let (status_line, start, end) = if let Some(spec) = range_header.as_deref().and_then(|r| r.strip_prefix("bytes=")) {
+        let first_range = spec.split(',').next().unwrap_or("").trim();
+        let parsed = first_range.split_once('-').and_then(|(s_str, e_str)| {
+            if s_str.is_empty() {
+                let suffix = e_str.parse::<u64>().ok()?;
+                if suffix == 0 {
+                    return None;
+                }
+                Some((total.saturating_sub(suffix), total.saturating_sub(1)))
+            } else {
+                let s = s_str.parse::<u64>().ok()?;
+                let e = if e_str.is_empty() {
+                    total.saturating_sub(1)
+                } else {
+                    e_str.parse::<u64>().ok()?.min(total.saturating_sub(1))
+                };
+                Some((s, e))
+            }
+        });
+        match parsed {
+            Some((s, e)) if total > 0 && s <= e && s < total => ("HTTP/1.1 206 Partial Content", s, e),
+            _ => {
+                let _ = stream.write_all(format!("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{total}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes());
+                return;
+            }
+        }
+    } else {
+        ("HTTP/1.1 200 OK", 0, total.saturating_sub(1))
+    };
+    let length = if total == 0 { 0 } else { end - start + 1 };
+    let mut headers = format!(
+        "{status_line}\r\nContent-Type: {mime}\r\nAccept-Ranges: bytes\r\nContent-Length: {length}\r\nCache-Control: private, no-store\r\nConnection: close\r\n"
+    );
+    if let Some(origin) = origin_header.as_deref().filter(|o| allowed_stream_origin(o)) {
+        headers.push_str(&format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n"));
+    }
+    if status_line.starts_with("HTTP/1.1 206") {
+        headers.push_str(&format!("Content-Range: bytes {start}-{end}/{total}\r\n"));
+    }
+    headers.push_str("\r\n");
+    if stream.write_all(headers.as_bytes()).is_err() || method == "HEAD" || length == 0 {
+        return;
+    }
+    if file.seek(SeekFrom::Start(start)).is_err() {
+        return;
+    }
+    let mut remaining = length;
+    let mut chunk = [0u8; 64 * 1024];
+    while remaining > 0 {
+        let want = (remaining as usize).min(chunk.len());
+        let Ok(read) = file.read(&mut chunk[..want]) else { break };
+        if read == 0 {
+            break;
+        }
+        if stream.write_all(&chunk[..read]).is_err() {
+            break;
+        }
+        remaining -= read as u64;
     }
 }
 
@@ -1383,6 +2551,10 @@ mod tests {
             position_ms: 0,
             artwork: None,
             subtitles: vec![],
+            chapters: vec![],
+            markers: vec![],
+            audio: vec![],
+            lyrics: vec![],
         }
     }
     const KEY: (&str, &str, &str, &str) = ("srv_1", "prf_1", "dl_1", "itm_1");
@@ -1606,7 +2778,7 @@ mod tests {
 
     #[test]
     fn media_kind_routes_only_video_to_mpv() {
-        let mk = |name: &str| vec![File { name: name.into(), bytes: 10, done: 10, sha256: String::new() }];
+        let mk = |name: &str| vec![File { name: name.into(), bytes: 10, done: 10, sha256: String::new(), etag: String::new() }];
         assert_eq!(classify_media(&serde_json::json!({"kind": "movie"}), &mk("1.mkv")), MediaKind::Video);
         assert_eq!(classify_media(&serde_json::json!({"kind": "episode"}), &mk("1.mp4")), MediaKind::Video);
         assert_eq!(classify_media(&serde_json::json!({"kind": "book"}), &mk("1.epub")), MediaKind::Book);
@@ -1792,5 +2964,607 @@ mod tests {
         let mut bad_sha = ask("https://server/v1/media/g/file/1", 1);
         bad_sha.files[0].sha256 = "not-a-sha".into();
         assert!(downloads.fetch(bad_sha).is_err());
+    }
+
+    #[test]
+    fn etag_if_range_atomic_part_clock_floor_range_stream_and_unmetered_enforcement() {
+        let root = std::env::temp_dir().join(format!("portico-downloads-audit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+
+        // Server that requires If-Range matching ETag on 206 resume and resets to 200 on mismatch.
+        let body = b"0123456789abcdefghijklmnopqrstuvwxyz".to_vec();
+        let etag = "\"24-1700000000\"".to_owned();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1/media/g/file/1", listener.local_addr().unwrap());
+        let observed_if_range = Arc::new(Mutex::new(Vec::<String>::new()));
+        let obs_srv = observed_if_range.clone();
+        let body_srv = body.clone();
+        let etag_srv = etag.clone();
+        let srv_handle = std::thread::spawn(move || {
+            for (n, stream) in listener.incoming().take(2).enumerate() {
+                let mut stream = stream.unwrap();
+                let mut req = [0u8; 2048];
+                let r = stream.read(&mut req).unwrap();
+                let text = String::from_utf8_lossy(&req[..r]).to_string();
+                let from = text
+                    .lines()
+                    .find_map(|l| l.strip_prefix("Range: bytes=").or_else(|| l.strip_prefix("range: bytes=")))
+                    .and_then(|v| v.trim_end_matches('-').parse::<usize>().ok())
+                    .unwrap_or(0);
+                if let Some(ir) = text.lines().find_map(|l| l.strip_prefix("If-Range: ").or_else(|| l.strip_prefix("if-range: "))) {
+                    obs_srv.lock().unwrap().push(ir.trim().to_owned());
+                }
+                let part = &body_srv[from..];
+                let head = if from > 0 {
+                    format!(
+                        "HTTP/1.1 206 Partial Content\r\nETag: {etag_srv}\r\nContent-Length: {}\r\nContent-Range: bytes {from}-{}/{}\r\n\r\n",
+                        part.len(),
+                        body_srv.len() - 1,
+                        body_srv.len()
+                    )
+                } else {
+                    format!("HTTP/1.1 200 OK\r\nETag: {etag_srv}\r\nContent-Length: {}\r\n\r\n", part.len())
+                };
+                stream.write_all(head.as_bytes()).unwrap();
+                let send = if n == 0 { &part[..12] } else { part };
+                let _ = stream.write_all(send);
+            }
+        });
+
+        let downloads = Downloads::open(root.clone());
+        let mut req = ask(&url, body.len() as u64);
+        req.chapters = vec![serde_json::json!({"title": "Intro", "startMs": 0, "endMs": 5000})];
+        req.markers = vec![serde_json::json!({"type": "intro", "startMs": 0, "endMs": 5000})];
+        downloads.fetch(req).unwrap();
+        let failed = wait_for(&downloads, "failed");
+        assert_eq!(failed.files[0].done, 12);
+        assert_eq!(failed.files[0].etag, etag);
+        assert!(failed.retry_after_ms > 0, "transient failure schedules automatic retry backoff");
+        assert!(downloads.folder(&failed).join("1.mkv.part").exists(), "in-flight bytes stay in .part");
+        assert!(!downloads.folder(&failed).join("1.mkv").exists(), "final file does not exist until complete");
+
+        // Second fetch resumes with If-Range matching persisted original ETag and renames .part -> 1.mkv.
+        downloads.fetch(ask(&url, body.len() as u64)).unwrap();
+        let ready = wait_for(&downloads, "ready");
+        srv_handle.join().unwrap();
+        assert_eq!(*observed_if_range.lock().unwrap(), vec![etag.clone()]);
+        assert!(!downloads.folder(&ready).join("1.mkv.part").exists());
+        assert!(downloads.folder(&ready).join("1.mkv").exists());
+        assert_eq!(ready.chapters.len(), 1);
+        assert!(downloads.chapters_file(KEY).unwrap().is_some());
+
+        // Clock floor protects offline expiration against wall-clock rollback.
+        let future = now_ms() + 3_600_000;
+        {
+            let mut idx = downloads.index.lock().unwrap();
+            idx.clock_floor_ms = future;
+            idx.playable_until_ms.insert(scope("srv_1", "prf_1"), future - 1000);
+        }
+        assert_eq!(downloads.files(KEY), Err("needs_check_in".into()));
+
+        // Grant valid permission past clock floor, then verify byte-range read and loopback HTTP Range stream.
+        downloads.permission("srv_1", "prf_1", future + 60_000).unwrap();
+        let slice = downloads.read_file_range(KEY, 0, 10, 20).unwrap();
+        assert_eq!(slice, &body[10..20]);
+
+        let stream_url = downloads.media_url(KEY, 0).unwrap();
+        let mut resp = ureq::Agent::new_with_defaults().get(&stream_url).header("Range", "bytes=5-14").call().unwrap();
+        assert_eq!(resp.status().as_u16(), 206);
+        let streamed = resp.body_mut().read_to_vec().unwrap();
+        assert_eq!(streamed, &body[5..15]);
+
+        // Verify loopback stream server echoes CORS only for desktop origins and rejects arbitrary origins.
+        let mut cors_ok = ureq::Agent::new_with_defaults()
+            .get(&stream_url)
+            .header("Origin", "tauri://localhost")
+            .call()
+            .unwrap();
+        assert_eq!(
+            cors_ok.headers().get("access-control-allow-origin").and_then(|v| v.to_str().ok()),
+            Some("tauri://localhost")
+        );
+        let _ = cors_ok.body_mut().read_to_vec();
+        let mut cors_blocked = ureq::Agent::new_with_defaults()
+            .get(&stream_url)
+            .header("Origin", "https://evil.example")
+            .call()
+            .unwrap();
+        assert!(cors_blocked.headers().get("access-control-allow-origin").is_none());
+        let _ = cors_blocked.body_mut().read_to_vec();
+
+        // Unmetered-only rule queues downloads while metered and resumes active ones once unmetered.
+        let rev = downloads.list("srv_1", "prf_1").unwrap().rules_revision;
+        downloads.set_rules(rev, Rules { remove_watched: false, unmetered_only: true, limit_bytes: 0 }).unwrap();
+        let resume_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let resume_url = format!("http://{}/v1/media/g/file/resume", resume_listener.local_addr().unwrap());
+        let resume_started = Arc::new((Mutex::new(false), Condvar::new()));
+        let resume_release = Arc::new((Mutex::new(false), Condvar::new()));
+        let rs_srv = resume_started.clone();
+        let rr_srv = resume_release.clone();
+        let resume_handle = std::thread::spawn(move || {
+            for (n, stream) in resume_listener.incoming().take(2).enumerate() {
+                let mut stream = stream.unwrap();
+                let _ = stream.read(&mut [0u8; 1024]);
+                if n == 0 {
+                    *rs_srv.0.lock().unwrap() = true;
+                    rs_srv.1.notify_all();
+                    let mut go = rr_srv.0.lock().unwrap();
+                    while !*go {
+                        go = rr_srv.1.wait(go).unwrap();
+                    }
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\n1234");
+                } else {
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\n12345678");
+                }
+            }
+        });
+        downloads.fetch(Ask { download_id: "dl_active_metered".into(), ..ask(&resume_url, 8) }).unwrap();
+        {
+            let mut s = resume_started.0.lock().unwrap();
+            while !*s {
+                s = resume_started.1.wait(s).unwrap();
+            }
+        }
+        downloads.set_metered(true);
+        *resume_release.0.lock().unwrap() = true;
+        resume_release.1.notify_all();
+        let queued_now = downloads
+            .list("srv_1", "prf_1")
+            .unwrap()
+            .entries
+            .into_iter()
+            .find(|e| e.download_id == "dl_active_metered")
+            .unwrap();
+        assert_eq!(queued_now.state, "queued");
+        downloads.set_metered(false);
+        let started = Instant::now();
+        loop {
+            let entry = downloads
+                .list("srv_1", "prf_1")
+                .unwrap()
+                .entries
+                .into_iter()
+                .find(|e| e.download_id == "dl_active_metered")
+                .unwrap();
+            if entry.state == "ready" {
+                break;
+            }
+            assert!(started.elapsed() < Duration::from_secs(10), "active download did not resume after unmetered: {entry:?}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        resume_handle.join().unwrap();
+
+        downloads.set_metered(true);
+        downloads.fetch(Ask { download_id: "dl_metered".into(), ..ask("http://127.0.0.1:9/v1/media/g/file/1", 10) }).unwrap();
+        let metered_entry = downloads.list("srv_1", "prf_1").unwrap().entries.into_iter().find(|e| e.download_id == "dl_metered").unwrap();
+        assert_eq!(metered_entry.state, "queued");
+
+        // remove_scope cleans up server downloads on sign-out.
+        let removed = downloads.remove_scope("srv_1", Some("prf_1")).unwrap();
+        assert_eq!(removed, 3);
+        assert!(downloads.list("srv_1", "prf_1").unwrap().entries.is_empty());
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn custom_folder_sweep_preserves_user_files_and_symlinks_and_only_cleans_marked_orphans() {
+        let pid = std::process::id();
+        let root = std::env::temp_dir().join(format!("portico-dl-custom-sweep-root-{pid}"));
+        let custom = std::env::temp_dir().join(format!("portico-dl-custom-sweep-dir-{pid}"));
+        let outside = std::env::temp_dir().join(format!("portico-dl-custom-sweep-outside-{pid}"));
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&custom);
+        let _ = std::fs::remove_dir_all(&outside);
+        std::fs::create_dir_all(custom.join("Photos").join("2025").join("Vacation")).unwrap();
+        std::fs::write(custom.join("Photos").join("2025").join("Vacation").join("beach.jpg"), b"keep").unwrap();
+        std::fs::write(custom.join("Photos").join("2025").join("notes.txt"), b"keep-note").unwrap();
+
+        // A genuine Portico-created orphan inside custom_folder (has FOLDER_MARKER).
+        let marked_orphan = custom.join("srv_old").join("prf_old").join("dl_old-itm_old");
+        std::fs::create_dir_all(&marked_orphan).unwrap();
+        std::fs::write(marked_orphan.join(FOLDER_MARKER), b"").unwrap();
+        std::fs::write(marked_orphan.join("1.mkv"), b"orphan").unwrap();
+
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("secret.txt"), b"do-not-delete").unwrap();
+
+        let downloads = Downloads::open(root.clone());
+        downloads.set_folder(custom.clone()).unwrap();
+        drop(downloads);
+
+        #[cfg(unix)]
+        {
+            std::fs::create_dir_all(root.join("srv_sym").join("prf_sym")).unwrap();
+            std::os::unix::fs::symlink(&outside, root.join("srv_sym").join("prf_sym").join("dl_sym-itm_sym")).unwrap();
+        }
+
+        // Reopen triggers startup reconcile.
+        let _reopened = Downloads::open(root.clone());
+
+        assert!(custom.join("Photos").join("2025").join("Vacation").join("beach.jpg").exists(), "unrelated user folders must never be deleted");
+        assert!(custom.join("Photos").join("2025").join("notes.txt").exists(), "unrelated user files must never be deleted");
+        assert!(!marked_orphan.exists(), "Portico-marked orphan in custom folder is swept");
+        assert!(outside.join("secret.txt").exists(), "symlink target outside root must never be deleted");
+
+        std::fs::remove_dir_all(root).unwrap();
+        std::fs::remove_dir_all(custom).unwrap();
+        std::fs::remove_dir_all(outside).unwrap();
+    }
+
+    #[test]
+    fn corrupt_index_recovers_from_backup_and_unrecoverable_corruption_preserves_media() {
+        let pid = std::process::id();
+        let root = std::env::temp_dir().join(format!("portico-dl-corrupt-{pid}"));
+        let _ = std::fs::remove_dir_all(&root);
+
+        let downloads = Downloads::open(root.clone());
+        let rev = downloads.list("srv_1", "prf_1").unwrap().rules_revision;
+        let rev2 = downloads.set_rules(rev, Rules { remove_watched: true, unmetered_only: false, limit_bytes: 1234 }).unwrap();
+        let _ = downloads.set_rules(rev2, Rules { remove_watched: true, unmetered_only: true, limit_bytes: 5678 }).unwrap();
+        drop(downloads);
+
+        // Corrupt index.json; index.json.bak holds the prior valid snapshot.
+        std::fs::write(root.join("index.json"), b"{not-valid-json").unwrap();
+        let recovered = Downloads::open(root.clone());
+        assert!(root.join("index.json.corrupt").exists(), "corrupt index quarantined");
+        let list = recovered.list("srv_1", "prf_1").unwrap();
+        assert_eq!(list.rules.limit_bytes, 1234, "recovered previous known-good backup");
+        drop(recovered);
+
+        // Now corrupt index.json with NO backup while an existing media folder sits on disk.
+        let media_dir = root.join("srv_1").join("prf_1").join("dl_keep-itm_keep");
+        std::fs::create_dir_all(&media_dir).unwrap();
+        std::fs::write(media_dir.join("1.mkv"), b"important-video").unwrap();
+        let _ = std::fs::remove_file(root.join("index.json.bak"));
+        std::fs::write(root.join("index.json"), b"{{{corrupt").unwrap();
+        let _fresh = Downloads::open(root.clone());
+        assert!(media_dir.join("1.mkv").exists(), "unrecoverable corrupt index must not wipe media files on disk");
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn startup_deduplicates_and_drops_unsafe_entries_from_tampered_index() {
+        let pid = std::process::id();
+        let root = std::env::temp_dir().join(format!("portico-dl-tamper-{pid}"));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let tampered = serde_json::json!({
+            "entries": [
+                {
+                    "serverId": "srv_1", "profileId": "prf_1", "downloadId": "../escape", "itemId": "itm_1",
+                    "quality": "original", "title": {"kind": "movie", "title": "Bad"},
+                    "files": [{"name": "1.mkv", "bytes": 4, "done": 4}], "state": "ready", "received": true, "addedMs": 1
+                },
+                {
+                    "serverId": "srv_1", "profileId": "prf_1", "downloadId": "dl_badfile", "itemId": "itm_1",
+                    "quality": "original", "title": {"kind": "movie", "title": "BadFile"},
+                    "files": [{"name": "../etc/passwd", "bytes": 4, "done": 4}], "state": "ready", "received": true, "addedMs": 1
+                },
+                {
+                    "serverId": "srv_1", "profileId": "prf_1", "downloadId": "dl_ok", "itemId": "itm_1",
+                    "quality": "original", "title": {"kind": "movie", "title": "Good"},
+                    "files": [{"name": "1.mkv", "bytes": 4, "done": 0}], "state": "paused", "received": false, "addedMs": 1,
+                    "subtitles": ["sub-1.en.srt", "../escape.srt"]
+                },
+                {
+                    "serverId": "srv_1", "profileId": "prf_1", "downloadId": "dl_ok", "itemId": "itm_1",
+                    "quality": "original", "title": {"kind": "movie", "title": "Duplicate"},
+                    "files": [{"name": "1.mkv", "bytes": 4, "done": 0}], "state": "paused", "received": false, "addedMs": 2
+                }
+            ],
+            "plays": [],
+            "playableUntilMs": {}
+        });
+        std::fs::write(root.join("index.json"), serde_json::to_vec(&tampered).unwrap()).unwrap();
+        let downloads = Downloads::open(root.clone());
+        let entries = downloads.list("srv_1", "prf_1").unwrap().entries;
+        assert_eq!(entries.len(), 1, "unsafe and duplicate entries removed");
+        assert_eq!(entries[0].download_id, "dl_ok");
+        assert_eq!(entries[0].subtitles, vec!["sub-1.en.srt"]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn openable_book_file_blocks_executables_videos_and_symlinks_and_sanitizes_extensions() {
+        assert_eq!(sanitize_container_ext("exe"), "bin");
+        assert_eq!(sanitize_container_ext("BAT"), "bin");
+        assert_eq!(sanitize_container_ext("ps1"), "bin");
+        assert_eq!(sanitize_container_ext("sh"), "bin");
+        assert_eq!(sanitize_container_ext("html"), "bin");
+        assert_eq!(sanitize_container_ext("epub"), "epub");
+        assert_eq!(sanitize_subtitle_ext("exe"), None);
+        assert_eq!(sanitize_subtitle_ext("html"), None);
+        assert_eq!(sanitize_subtitle_ext("srt"), Some("srt"));
+        assert_eq!(sanitize_subtitle_ext("webvtt"), Some("vtt"));
+
+        let pid = std::process::id();
+        let root = std::env::temp_dir().join(format!("portico-dl-openable-{pid}"));
+        let _ = std::fs::remove_dir_all(&root);
+        let url = picture_server("application/octet-stream", b"hello-book".to_vec());
+        let downloads = Downloads::open(root.clone());
+        downloads.permission("srv_1", "prf_1", now_ms() + 60_000).unwrap();
+
+        // Video download cannot be opened via downloads_open_file.
+        downloads.fetch(ask(&url, 10)).unwrap();
+        wait_for(&downloads, "ready");
+        assert_eq!(downloads.openable_book_file(KEY, 0), Err("forbidden".into()));
+
+        // Executable container becomes `.bin` and is rejected by openable_book_file even with kind="book".
+        let mut exe_ask = ask(&url, 10);
+        exe_ask.download_id = "dl_exe".into();
+        exe_ask.title = serde_json::json!({"kind": "book", "title": "Trap"});
+        exe_ask.files[0].container = "exe".into();
+        downloads.fetch(exe_ask).unwrap();
+        let started = Instant::now();
+        while !downloads.list("srv_1", "prf_1").unwrap().entries.iter().any(|e| e.download_id == "dl_exe" && e.state == "ready") {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let exe_entry = downloads.list("srv_1", "prf_1").unwrap().entries.into_iter().find(|e| e.download_id == "dl_exe").unwrap();
+        assert_eq!(exe_entry.files[0].name, "1.bin");
+        assert_eq!(downloads.openable_book_file(("srv_1", "prf_1", "dl_exe", "itm_1"), 0), Err("forbidden".into()));
+
+        // Legitimate EPUB is allowed — unless replaced with a symlink!
+        let mut book_ask = ask(&url, 10);
+        book_ask.download_id = "dl_epub".into();
+        book_ask.title = serde_json::json!({"kind": "book", "title": "Novel"});
+        book_ask.files[0].container = "epub".into();
+        downloads.fetch(book_ask).unwrap();
+        let started = Instant::now();
+        while !downloads.list("srv_1", "prf_1").unwrap().entries.iter().any(|e| e.download_id == "dl_epub" && e.state == "ready") {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let book_key = ("srv_1", "prf_1", "dl_epub", "itm_1");
+        let path = downloads.openable_book_file(book_key, 0).unwrap();
+        assert_eq!(path.extension().and_then(|e| e.to_str()), Some("epub"));
+
+        #[cfg(unix)]
+        {
+            let target = root.join("secret.txt");
+            std::fs::write(&target, b"0123456789").unwrap();
+            std::fs::remove_file(&path).unwrap();
+            std::os::unix::fs::symlink(&target, &path).unwrap();
+            assert_eq!(downloads.openable_book_file(book_key, 0), Err("forbidden".into()));
+            assert!(downloads.read_file(book_key, 0).is_err(), "read_file must refuse symlinks");
+            assert!(downloads.read_file_range(book_key, 0, 0, 5).is_err(), "read_file_range must refuse symlinks");
+        }
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn transfer_bounds_size_validates_content_range_resumes_etag_with_sha256_and_heals_416() {
+        let pid = std::process::id();
+        let root = std::env::temp_dir().join(format!("portico-dl-transfer-harden-{pid}"));
+        let _ = std::fs::remove_dir_all(&root);
+        let downloads = Downloads::open(root.clone());
+
+        // 1. Oversized streaming response (chunked / no Content-Length) must be aborted at file.bytes.
+        let big_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let big_url = format!("http://{}/v1/media/g/big", big_listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            if let Ok((mut s, _)) = big_listener.accept() {
+                let _ = s.read(&mut [0u8; 1024]);
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
+                let _ = s.write_all(&vec![b'X'; 4096]);
+            }
+        });
+        downloads.fetch(Ask { download_id: "dl_big".into(), ..ask(&big_url, 16) }).unwrap();
+        let started = Instant::now();
+        let big_entry = loop {
+            let e = downloads.list("srv_1", "prf_1").unwrap().entries.into_iter().find(|e| e.download_id == "dl_big").unwrap();
+            if e.state == "failed" { break e; }
+            assert!(started.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(25));
+        };
+        assert_eq!(big_entry.files[0].done, 0, "oversized response discarded");
+        assert!(!downloads.folder(&big_entry).join("1.mkv.part").exists());
+
+        // 2. Both sha256 AND non-sha strong ETag resume cleanly when Content-Range matches.
+        let body = b"abcdefghijklmnopqrstuvwxyz0123456789".to_vec();
+        let mut h = Sha256::new();
+        h.update(&body);
+        let digest = h.finalize_hex();
+        let etag = "\"mtime-36\"".to_owned();
+        let resume_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let resume_url = format!("http://{}/v1/media/g/etagsha", resume_listener.local_addr().unwrap());
+        let body_srv = body.clone();
+        let etag_srv = etag.clone();
+        let h_srv = std::thread::spawn(move || {
+            for (n, stream) in resume_listener.incoming().take(2).enumerate() {
+                let mut stream = stream.unwrap();
+                let mut req = [0u8; 2048];
+                let r = stream.read(&mut req).unwrap();
+                let text = String::from_utf8_lossy(&req[..r]).to_string();
+                let from = text
+                    .lines()
+                    .find_map(|l| l.strip_prefix("Range: bytes=").or_else(|| l.strip_prefix("range: bytes=")))
+                    .and_then(|v| v.trim_end_matches('-').parse::<usize>().ok())
+                    .unwrap_or(0);
+                let part = &body_srv[from..];
+                let head = if from > 0 {
+                    format!("HTTP/1.1 206 Partial Content\r\nETag: {etag_srv}\r\nContent-Length: {}\r\nContent-Range: bytes {from}-{}/{}\r\n\r\n", part.len(), body_srv.len() - 1, body_srv.len())
+                } else {
+                    format!("HTTP/1.1 200 OK\r\nETag: {etag_srv}\r\nContent-Length: {}\r\n\r\n", part.len())
+                };
+                stream.write_all(head.as_bytes()).unwrap();
+                let _ = stream.write_all(if n == 0 { &part[..10] } else { part });
+            }
+        });
+        let mut req = Ask { download_id: "dl_etagsha".into(), ..ask(&resume_url, body.len() as u64) };
+        req.files[0].sha256 = digest.clone();
+        downloads.fetch(req).unwrap();
+        let started = Instant::now();
+        while !downloads.list("srv_1", "prf_1").unwrap().entries.iter().any(|e| e.download_id == "dl_etagsha" && e.state == "failed") {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let mut req2 = Ask { download_id: "dl_etagsha".into(), ..ask(&resume_url, body.len() as u64) };
+        req2.files[0].sha256 = digest;
+        downloads.fetch(req2).unwrap();
+        let started = Instant::now();
+        while !downloads.list("srv_1", "prf_1").unwrap().entries.iter().any(|e| e.download_id == "dl_etagsha" && e.state == "ready") {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        h_srv.join().unwrap();
+
+        // 3. Mismatched Content-Range on 206 resets .part rather than corrupting it.
+        let bad_range_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let bad_range_url = format!("http://{}/v1/media/g/badrange", bad_range_listener.local_addr().unwrap());
+        let bad_srv = std::thread::spawn(move || {
+            for (n, stream) in bad_range_listener.incoming().take(2).enumerate() {
+                let mut stream = stream.unwrap();
+                let _ = stream.read(&mut [0u8; 1024]);
+                if n == 0 {
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nContent-Length: 20\r\n\r\n0123456789");
+                } else {
+                    // Lies about Content-Range start (0 instead of 10).
+                    let _ = stream.write_all(b"HTTP/1.1 206 Partial Content\r\nETag: \"v1\"\r\nContent-Range: bytes 0-9/20\r\nContent-Length: 10\r\n\r\n0123456789");
+                }
+            }
+        });
+        downloads.fetch(Ask { download_id: "dl_badrange".into(), ..ask(&bad_range_url, 20) }).unwrap();
+        let started = Instant::now();
+        while !downloads.list("srv_1", "prf_1").unwrap().entries.iter().any(|e| e.download_id == "dl_badrange" && e.state == "failed") {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        downloads.fetch(Ask { download_id: "dl_badrange".into(), ..ask(&bad_range_url, 20) }).unwrap();
+        let started = Instant::now();
+        let bad_entry = loop {
+            let e = downloads.list("srv_1", "prf_1").unwrap().entries.into_iter().find(|e| e.download_id == "dl_badrange").unwrap();
+            if e.state == "failed" && e.files[0].done == 0 { break e; }
+            assert!(started.elapsed() < Duration::from_secs(10), "expected reset after bad Content-Range: {e:?}");
+            std::thread::sleep(Duration::from_millis(25));
+        };
+        assert!(!downloads.folder(&bad_entry).join("1.mkv.part").exists());
+        bad_srv.join().unwrap();
+
+        // 4. 416 Range Not Satisfiable discards stale .part so next retry succeeds.
+        let r416_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let r416_url = format!("http://{}/v1/media/g/r416", r416_listener.local_addr().unwrap());
+        let r416_srv = std::thread::spawn(move || {
+            for (n, stream) in r416_listener.incoming().take(3).enumerate() {
+                let mut stream = stream.unwrap();
+                let _ = stream.read(&mut [0u8; 1024]);
+                if n == 0 {
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nContent-Length: 10\r\n\r\n01234");
+                } else if n == 1 {
+                    let _ = stream.write_all(b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */10\r\nContent-Length: 0\r\n\r\n");
+                } else {
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nETag: \"v2\"\r\nContent-Length: 10\r\n\r\n0123456789");
+                }
+            }
+        });
+        downloads.fetch(Ask { download_id: "dl_416".into(), ..ask(&r416_url, 10) }).unwrap();
+        let started = Instant::now();
+        while !downloads.list("srv_1", "prf_1").unwrap().entries.iter().any(|e| e.download_id == "dl_416" && e.state == "failed") {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        downloads.fetch(Ask { download_id: "dl_416".into(), ..ask(&r416_url, 10) }).unwrap();
+        let started = Instant::now();
+        while !downloads.list("srv_1", "prf_1").unwrap().entries.iter().any(|e| e.download_id == "dl_416" && e.state == "failed" && e.files[0].done == 0) {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        downloads.fetch(Ask { download_id: "dl_416".into(), ..ask(&r416_url, 10) }).unwrap();
+        let started = Instant::now();
+        while !downloads.list("srv_1", "prf_1").unwrap().entries.iter().any(|e| e.download_id == "dl_416" && e.state == "ready") {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        r416_srv.join().unwrap();
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn record_play_validates_dedups_and_caps_and_artwork_rejects_svg_and_chapters_escape_cr() {
+        let pid = std::process::id();
+        let root = std::env::temp_dir().join(format!("portico-dl-misc-harden-{pid}"));
+        let _ = std::fs::remove_dir_all(&root);
+        let downloads = Downloads::open(root.clone());
+
+        // Invalid play_id rejected.
+        assert!(downloads.record_play(Play {
+            server_id: "srv_1".into(), profile_id: "prf_1".into(), item_id: "itm_1".into(),
+            play_id: "../bad".into(), position_ms: 10, played_ms: 10, made_at_ms: 1,
+        }, false).is_err());
+
+        // Deduplicates identical play_id.
+        let mk_play = |pid_str: &str, pos: u64| Play {
+            server_id: "srv_1".into(), profile_id: "prf_1".into(), item_id: "itm_1".into(),
+            play_id: pid_str.into(), position_ms: pos, played_ms: 10, made_at_ms: 1,
+        };
+        downloads.record_play(mk_play("p_dup", 100), false).unwrap();
+        downloads.record_play(mk_play("p_dup", 200), false).unwrap();
+        assert_eq!(downloads.plays("srv_1", "prf_1").unwrap().len(), 1);
+        assert_eq!(downloads.plays("srv_1", "prf_1").unwrap()[0].position_ms, 200);
+
+        // SVG artwork rejected; uppercase IMAGE/PNG accepted.
+        downloads.fetch(Ask {
+            download_id: "dl_svg".into(),
+            artwork: Some(picture_server("image/svg+xml", b"<svg/>".to_vec())),
+            ..ask("http://127.0.0.1:9/v1/media/g/file/1", 10)
+        }).unwrap();
+        downloads.fetch(Ask {
+            download_id: "dl_upper".into(),
+            artwork: Some(picture_server("IMAGE/PNG; charset=binary", b"\x89PNG\r\n\x1a\n123".to_vec())),
+            chapters: vec![
+                serde_json::json!({"title": "Intro\r[CHAPTER]\nEvil=1;2#3", "startMs": 0, "endMs": 5000}),
+                serde_json::json!({"title": "Bad", "startMs": "not-a-number"}),
+            ],
+            ..ask("http://127.0.0.1:9/v1/media/g/file/1", 10)
+        }).unwrap();
+        let started = Instant::now();
+        while downloads.list("srv_1", "prf_1").unwrap().entries.iter().any(|e| e.state == "downloading" || e.state == "queued") {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert!(downloads.artwork(("srv_1", "prf_1", "dl_svg", "itm_1")).is_err(), "SVG artwork must be refused");
+        assert!(downloads.artwork(("srv_1", "prf_1", "dl_upper", "itm_1")).is_ok(), "uppercase IMAGE/PNG accepted");
+
+        let ch_path = downloads.chapters_file(("srv_1", "prf_1", "dl_upper", "itm_1")).unwrap().unwrap();
+        let ch_text = std::fs::read_to_string(ch_path).unwrap();
+        assert!(!ch_text.contains('\r'), "CR must be stripped from FFMETADATA1");
+        assert!(ch_text.contains(r"title=Intro [CHAPTER] Evil\=1\;2\#3"));
+
+        // Stream server rejects malformed Range header with 416 and revokes grants on remove().
+        let url = picture_server("audio/mpeg", b"0123456789".to_vec());
+        let mut audio_ask = ask(&url, 10);
+        audio_ask.download_id = "dl_stream".into();
+        audio_ask.files[0].container = "mp3".into();
+        downloads.fetch(audio_ask).unwrap();
+        let started = Instant::now();
+        while !downloads.list("srv_1", "prf_1").unwrap().entries.iter().any(|e| e.download_id == "dl_stream" && e.state == "ready") {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        downloads.permission("srv_1", "prf_1", now_ms() + 60_000).unwrap();
+        let stream_url = downloads.media_url(("srv_1", "prf_1", "dl_stream", "itm_1"), 0).unwrap();
+        let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+        let bad_resp = agent.get(&stream_url).header("Range", "bytes=0-abc").call().unwrap();
+        assert_eq!(bad_resp.status().as_u16(), 416);
+
+        downloads.remove(("srv_1", "prf_1", "dl_stream", "itm_1")).unwrap();
+        let gone_resp = agent.get(&stream_url).call().unwrap();
+        assert_eq!(gone_resp.status().as_u16(), 404, "removed download stream grant is revoked");
+
+        #[cfg(unix)]
+        {
+            use std::ffi::OsStr;
+            use std::os::unix::ffi::OsStrExt;
+            let non_utf8 = PathBuf::from(OsStr::from_bytes(b"/tmp/portico-\xff-bad"));
+            assert_eq!(downloads.set_folder(non_utf8), Err("folder_unavailable".into()));
+        }
+
+        // Shutdown stops cleanly even when idle.
+        downloads.shutdown();
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

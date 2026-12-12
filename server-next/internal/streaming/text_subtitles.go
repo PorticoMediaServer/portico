@@ -3,8 +3,13 @@ package streaming
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,6 +18,12 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/childprocess"
 	"github.com/PorticoMediaServer/portico/server-next/internal/mediaexec"
 	"github.com/PorticoMediaServer/portico/server-next/internal/subtitles"
+)
+
+const (
+	subtitleCacheDirName    = ".subtitle-cache"
+	subtitleCacheMaxBytes   = 256 << 20
+	subtitleCacheMaxEntries = 512
 )
 
 // A text subtitle is served beside a stream as WebVTT: whole, for an app that
@@ -120,7 +131,7 @@ func (s *Streams) readText(ctx context.Context, st *stream, track TextRenditionP
 	if err != nil {
 		return nil, err
 	}
-	return subtitles.TextDocument(raw, format, int64(st.duration*1e6))
+	return subtitles.TextDocumentWithLanguage(raw, format, int64(st.duration*1e6), track.Language)
 }
 
 func readSmallSource(ctx context.Context, source Source) ([]byte, error) {
@@ -170,10 +181,19 @@ func (s *Streams) LibrarySource(path string, size int64, modified time.Time) Sou
 }
 
 // extractTrack runs ffmpeg in its sandbox, which is handed the open file and
-// nothing else, to write one track to a pipe.
+// nothing else, to write one track to a pipe. Extracted tracks are cached on
+// disk in a bounded cache keyed by source identity (file path/id, size, mtime),
+// stream index, and output format so multi-GB remuxes are not re-demuxed on
+// every playback start.
 func (s *Streams) extractTrack(ctx context.Context, source Source, track, limit int, output ...string) ([]byte, error) {
 	if s.hls.binary == "" {
 		return nil, ErrNoConverter
+	}
+	cacheKey := s.subtitleCacheKey(source, track, output)
+	if cacheKey != "" {
+		if cached, ok := s.readSubtitleCache(cacheKey, limit); ok {
+			return cached, nil
+		}
 	}
 	input, err := converterInput(ctx, source)
 	if err != nil {
@@ -197,5 +217,153 @@ func (s *Streams) extractTrack(ctx context.Context, source Source, track, limit 
 	if err := childprocess.Run(ctx, cmd); err != nil {
 		return nil, err
 	}
-	return out.Bytes(), nil
+	data := out.Bytes()
+	if cacheKey != "" && len(data) > 0 {
+		s.writeSubtitleCache(cacheKey, data)
+	}
+	return data, nil
+}
+
+func (s *Streams) subtitleCacheDir() string {
+	if s == nil || s.hls == nil || s.hls.root == "" {
+		return ""
+	}
+	clean := filepath.Clean(s.hls.root)
+	parent := filepath.Dir(clean)
+	if parent == "" || parent == "." || parent == clean {
+		return ""
+	}
+	return filepath.Join(parent, subtitleCacheDirName)
+}
+
+func (s *Streams) subtitleCacheKey(source Source, track int, output []string) string {
+	if s.subtitleCacheDir() == "" {
+		return ""
+	}
+	var id string
+	var size int64
+	var modified time.Time
+	switch src := source.(type) {
+	case libraryFile:
+		id, size, modified = src.path, src.size, src.modified
+		if id != "" && (size <= 0 || modified.IsZero()) {
+			if info, err := os.Stat(id); err == nil {
+				size, modified = info.Size(), info.ModTime()
+			}
+		}
+	case remoteFile:
+		id, size, modified = src.path, src.size, src.modified
+	default:
+		return ""
+	}
+	if id == "" || size <= 0 {
+		return ""
+	}
+	h := sha256.New()
+	h.Write([]byte(id))
+	h.Write([]byte{0})
+	h.Write([]byte(strconv.FormatInt(size, 10)))
+	h.Write([]byte{0})
+	h.Write([]byte(strconv.FormatInt(modified.UnixNano(), 10)))
+	h.Write([]byte{0})
+	h.Write([]byte(strconv.Itoa(track)))
+	for _, arg := range output {
+		h.Write([]byte{0})
+		h.Write([]byte(arg))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func (s *Streams) readSubtitleCache(key string, limit int) ([]byte, bool) {
+	dir := s.subtitleCacheDir()
+	if dir == "" || key == "" {
+		return nil, false
+	}
+	path := filepath.Join(dir, key+".sub")
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, false
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > int64(limit) {
+		return nil, false
+	}
+	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
+	if err != nil || len(data) == 0 || len(data) > limit {
+		return nil, false
+	}
+	now := time.Now()
+	_ = os.Chtimes(path, now, now)
+	return data, true
+}
+
+func (s *Streams) writeSubtitleCache(key string, data []byte) {
+	dir := s.subtitleCacheDir()
+	if dir == "" || key == "" || len(data) == 0 || int64(len(data)) > subtitleCacheMaxBytes {
+		return
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(dir, ".sub-*")
+	if err != nil {
+		return
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		_ = os.Remove(tmpName)
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return
+	}
+	target := filepath.Join(dir, key+".sub")
+	if err := os.Rename(tmpName, target); err != nil {
+		_ = os.Remove(tmpName)
+		return
+	}
+	s.pruneSubtitleCache(dir)
+}
+
+func (s *Streams) pruneSubtitleCache(dir string) {
+	s.subtitleCacheMu.Lock()
+	defer s.subtitleCacheMu.Unlock()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	type item struct {
+		path string
+		size int64
+		mod  time.Time
+	}
+	var items []item
+	var total int64
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sub") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		items = append(items, item{path: filepath.Join(dir, entry.Name()), size: info.Size(), mod: info.ModTime()})
+		total += info.Size()
+	}
+	if len(items) <= subtitleCacheMaxEntries && total <= subtitleCacheMaxBytes {
+		return
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].mod.Before(items[j].mod) })
+	for _, it := range items {
+		if len(items) <= subtitleCacheMaxEntries && total <= subtitleCacheMaxBytes {
+			break
+		}
+		if os.Remove(it.path) == nil {
+			total -= it.size
+			items = items[1:]
+		}
+	}
 }

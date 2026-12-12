@@ -16,10 +16,19 @@ func nativeDeinterlace(backend HardwareBackend) string {
 
 func (d *HardwareDetector) probeDeinterlace(ctx context.Context, executable string, spec backendSpec, backend HardwareBackend, device string, timeout time.Duration) bool {
 	filter := nativeDeinterlace(backend)
-	if filter == "" || spec.upload == "" {
+	if filter == "" {
 		return false
 	}
-	args := probeArgs(spec, device, "")
+	probeSpec := spec
+	if probeSpec.upload == "" {
+		if backend == BackendVideoToolbox && spec.scale != nil {
+			probeSpec.device = videoToolboxDevice
+			probeSpec.upload = "format=nv12,hwupload"
+		} else {
+			return false
+		}
+	}
+	args := probeArgs(probeSpec, device, "")
 	for i := 0; i+1 < len(args); i++ {
 		if args[i] == "-vf" {
 			// Mark the synthetic frames before upload so auto/interlaced mode

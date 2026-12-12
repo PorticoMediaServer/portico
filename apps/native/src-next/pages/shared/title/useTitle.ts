@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, useSyncExternalStore, type RefObject} from 'react';
+import {useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject} from 'react';
 import type {View} from 'react-native';
 import type {NativeStartArtworkOffer} from '../../../platform/playback/start-presentation';
 import type {ContentEntry} from '../../../../../../packages/client-core/src/library-content';
@@ -68,7 +68,20 @@ const ratingKind = (provider: string) => provider === 'community' ? t('title.rat
 const numbering = (entry: ContentEntry) => entry.absoluteNumber !== undefined ? {mode: 'absolute' as const, number: entry.absoluteNumber}
   : entry.dateBased && entry.airDate ? {mode: 'date' as const, day: entry.airDate}
     : entry.seasonNumber === 0 ? {mode: 'special' as const} : {mode: 'seasonal' as const, season: entry.seasonNumber, episode: entry.episodeNumber};
-const dateText = (value: string, locale: string, utc = false) => new Intl.DateTimeFormat(locale, {month: 'long', day: 'numeric', year: 'numeric', ...(utc ? {timeZone: 'UTC'} : {})}).format(new Date(value));
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
+function cachedDateFormatter(key: string, locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  let formatter = dateFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, options);
+    if (dateFormatters.size >= 16) dateFormatters.delete(dateFormatters.keys().next().value!);
+    dateFormatters.set(key, formatter);
+  }
+  return formatter;
+}
+const dateText = (value: string, locale: string, utc = false) =>
+  cachedDateFormatter(`long:${locale}:${utc ? 'utc' : 'local'}`, locale, {month: 'long', day: 'numeric', year: 'numeric', ...(utc ? {timeZone: 'UTC'} : {})}).format(new Date(value));
+const airDateText = (date: string, locale: string) =>
+  cachedDateFormatter(`short:${locale}:utc`, locale, {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'}).format(new Date(`${date}T00:00:00Z`));
 
 export function useTitle(props: NativeTitleScreenProps): TitleView {
   const {controller, text} = props, snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
@@ -168,7 +181,7 @@ export function useTitle(props: NativeTitleScreenProps): TitleView {
     ...(watched !== undefined ? [{icon: 'i-check' as const, label: t(watched ? 'entry.markUnwatched' : 'entry.markWatched'), shortLabel: t('card.watched'), active: watched, labelled: true, wide: true,
       testID: 'watch-title-watched', onPress: () => {void controller.personal({action: 'watched', value: !watched}).catch(fail);}}] : []),
     ...(props.download ? [{icon: 'i-dl' as const, label: t('next.cards.download'), labelled: true, onPress: () => props.download!(entry)}] : []),
-    {icon: 'i-more', label: t('card.more', {title}), testID: 'watch-title-more', onPress: () => props.more(entry)},
+    {icon: 'i-more', label: t('card.more', {title}), testID: 'watch-title-more', onPress: anchor => props.more(entry, anchor)},
   ];
 
   const collection = detail?.collections?.[0];
@@ -177,17 +190,26 @@ export function useTitle(props: NativeTitleScreenProps): TitleView {
 
   // People: the cast first, then the crew; directors and writers named under them.
   // A show's own workspace carries its credits (a credit's id is its person, who can hold two roles, so each is keyed by its place).
-  const credits = show ? (workspace?.show.credits ?? []).map(credit => ({id: `show-credit-${credit.ordinal}`, ...(credit.id ? {personId: credit.id} : {}), name: credit.name,
-    role: credit.role ?? '', department: credit.department ?? '', provider: '', ...(credit.portraitUrl ? {portraitUrl: credit.portraitUrl} : {})})) : detail?.metadata.credits ?? [];
-  const department = (names: readonly string[]) => credits.filter(credit => names.includes(credit.department.toLowerCase()));
+  const showCredits = workspace?.show.credits;
+  const detailCredits = detail?.metadata.credits;
+  const {credits, cast, crew, directors, creditLines, castNames} = useMemo(() => {
+    const list = show ? (showCredits ?? []).map(credit => ({id: `show-credit-${credit.ordinal}`, ...(credit.id ? {personId: credit.id} : {}), name: credit.name,
+      role: credit.role ?? '', department: credit.department ?? '', provider: '', ...(credit.portraitUrl ? {portraitUrl: credit.portraitUrl} : {})})) : detailCredits ?? [];
+    const department = (deptNames: readonly string[]) => list.filter(credit => deptNames.includes(credit.department.toLowerCase()));
+    const castList = department(['acting', 'cast']);
+    const castSet = new Set(castList);
+    const crewList = list.filter(credit => !castSet.has(credit));
+    const joinNames = (items: readonly {name: string}[]) => defaultI18n.list([...new Set(items.map(credit => credit.name))]);
+    const dirList = department(['directing', 'director', 'direction']);
+    const writerList = department(['writing', 'writer', 'writers']);
+    const lines = [...(dirList.length ? [{label: t('title.directedBy', {names: ''}).trim(), names: joinNames(dirList)}] : []),
+      ...(writerList.length ? [{label: t('title.writtenBy', {names: ''}).trim(), names: joinNames(writerList)}] : [])];
+    const topCast = [...new Set(castList.map(credit => credit.name))].slice(0, 3);
+    return {credits: list, cast: castList, crew: crewList, directors: dirList, creditLines: lines, castNames: topCast};
+  }, [detailCredits, show, showCredits]);
   const person = (credit: typeof credits[number]): CastPerson => ({id: credit.id, name: credit.name, role: credit.role || undefined, portrait: props.artwork(credit.portraitUrl),
     onPress: credit.personId && props.person ? () => props.person!(credit.personId!) : undefined});
-  const cast = department(['acting', 'cast']), crew = credits.filter(credit => !cast.includes(credit));
   const names = (list: readonly {name: string}[]) => defaultI18n.list([...new Set(list.map(credit => credit.name))]);
-  const directors = department(['directing', 'director', 'direction']), writers = department(['writing', 'writer', 'writers']);
-  const creditLines = [...(directors.length ? [{label: t('title.directedBy', {names: ''}).trim(), names: names(directors)}] : []),
-    ...(writers.length ? [{label: t('title.writtenBy', {names: ''}).trim(), names: names(writers)}] : [])];
-  const castNames = [...new Set(cast.map(credit => credit.name))].slice(0, 3);
   // See all: the title's credits as the controller pages them (37 at a time), the cast then the crew.
   const paged = snapshot.credits, everyone = paged?.credits ?? credits;
   const everyoneCast = everyone.filter(credit => ['acting', 'cast'].includes(credit.department.toLowerCase()));
@@ -249,7 +271,7 @@ export function useTitle(props: NativeTitleScreenProps): TitleView {
     return {icon: 'i-warn', title: presented.title, body: presented.body, primaryAction: {id: 'retry', label: t('action.tryAgain'), onPress: () => {void (show ? controller.workspace.retry() : controller.detail.refresh()).catch(fail);}}};
   })();
 
-  const airDay = (date: string) => new Intl.DateTimeFormat(locale, {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'}).format(new Date(`${date}T00:00:00Z`));
+  const airDay = (date: string) => airDateText(date, locale);
   // The season bar, the season's episodes (the opened one with its plate) and the season sheet: phone-detail d2.
   function episodesView(): TitleView['episodes'] {
     const space = workspace!, seasons = snapshot.seasons ?? [], selected = seasons.find(season => season.id === space.selected.seasonId);
@@ -346,7 +368,7 @@ export function useTitle(props: NativeTitleScreenProps): TitleView {
         ...(props.download ? [{icon: 'i-dl' as const, label: t('next.cards.download'), testID: 'watch-episode-download',
           onPress: () => props.download!(episode)}] : []),
         {icon: 'i-more' as const, label: t('card.more', {title: episode.displayTitle ?? episode.title}), testID: 'watch-episode-more',
-          onPress: () => props.more(episode)}],
+          onPress: anchor => props.more(episode, anchor)}],
       credits: [...(guests.length ? [{kind: 'guests' as const, label: t('next.watch.guestStars'), people: guests.map(credit => ({name: credit.name, ...(credit.role ? {role: t('next.watch.asCharacter', {character: credit.role})} : {}),
         ...(credit.personId && props.person ? {onPress: () => props.person!(credit.personId!)} : {})}))}] : []),
         ...(of(['directing', 'director', 'direction']).length ? [{kind: 'directors' as const, label: t('title.directedBy', {names: ''}).trim(), people: of(['directing', 'director', 'direction']).map(name => ({name}))}] : []),

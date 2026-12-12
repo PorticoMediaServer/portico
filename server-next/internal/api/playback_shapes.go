@@ -9,6 +9,7 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 	"github.com/PorticoMediaServer/portico/server-next/internal/mediafacts"
 	"github.com/PorticoMediaServer/portico/server-next/internal/playback"
+	"github.com/PorticoMediaServer/portico/server-next/internal/streaming"
 	"github.com/PorticoMediaServer/portico/server-next/internal/subtitles"
 )
 
@@ -188,7 +189,8 @@ type Presentation struct {
 	Subtitles    []playback.SubtitleFile   `json:"subtitles"`
 	Decision     PlaybackDecisions         `json:"decision"`
 	HDR          *playback.HDR             `json:"hdr,omitempty"`
-	AudioRender  JSON                      `json:"audioRender,omitempty"`
+	// AudioRender is the version 2 client-decoded music render plan, when the device decodes audio itself.
+	AudioRender  *streaming.AudioPlan      `json:"audioRender,omitempty"`
 	// Notice, when set, is a sentence to show the person: "Only part 1 of 2 can play: the parts
 	// are encoded differently." for a film in parts that cannot be joined into one stream.
 	Notice string `json:"notice,omitempty"`
@@ -219,10 +221,11 @@ type PlaybackSession struct {
 	Live *LiveWindow `json:"live,omitempty"`
 	// Countdown is a live stream about to stop so a recording can take its tuner.
 	Countdown    *LiveCountdown `json:"countdown,omitempty"`
-	Lease        PlaybackLease  `json:"lease"`
-	Presentation Presentation   `json:"presentation"`
-	PlaybackInfo JSON           `json:"playbackInfo,omitempty"`
-	End          *SessionEnd    `json:"end,omitempty"`
+	Lease        PlaybackLease           `json:"lease"`
+	Presentation Presentation            `json:"presentation"`
+	// PlaybackInfo compares the source media against the delivered stream and explains why any conversion occurred.
+	PlaybackInfo *streaming.PlaybackInfo `json:"playbackInfo,omitempty"`
+	End          *SessionEnd             `json:"end,omitempty"`
 	// Command is the latest thing another of the account's devices asked this device to do:
 	// it does each command once, by its id, through its own routes.
 	Command *playback.Command `json:"command,omitempty"`
@@ -382,7 +385,13 @@ func decisions(p playback.Plan) PlaybackDecisions {
 func (s *Server) sessionOut(v playback.Session) PlaybackSession {
 	out := PlaybackSession{ID: v.ID, Kind: sessionKind(v.Item.Kind), State: v.State, ItemID: v.Item.PublicID, VersionID: v.VersionID,
 		Queue: v.Queue, Channel: v.Channel, Lease: PlaybackLease{ExpiresAt: v.LeaseUntil.UTC(), ReportEveryMs: v.ReportEvery().Milliseconds()},
-		PlaybackInfo: v.Plan.PlaybackInfo, Command: v.Command, ProgressToken: s.progressToken(v)}
+		Command: v.Command, ProgressToken: s.progressToken(v)}
+	if len(v.Plan.PlaybackInfo) > 0 {
+		var info streaming.PlaybackInfo
+		if json.Unmarshal(v.Plan.PlaybackInfo, &info) == nil {
+			out.PlaybackInfo = &info
+		}
+	}
 	subtitles := append([]playback.SubtitleFile{}, v.Stream.Subtitles...)
 	for i := range subtitles {
 		if subtitles[i].TimeDomain == "source-relative" {
@@ -392,10 +401,17 @@ func (s *Server) sessionOut(v playback.Session) PlaybackSession {
 	out.Presentation = Presentation{Generation: v.Generation, Mode: v.Plan.Mode, URL: v.Stream.URL, StartPositionMs: v.StartPositionMs,
 		SeekID: v.SeekID, Engine: v.Plan.Player, Route: v.Plan.Route, Container: v.Plan.Container, BitrateKbps: v.Plan.BitrateKbps,
 		Quality: v.Plan.Quality, AudioTrackID: v.Plan.AudioTrackID, Subtitle: v.Plan.Subtitle, Subtitles: subtitles,
-		Decision: decisions(v.Plan), HDR: v.Plan.HDR, AudioRender: v.Plan.AudioRender, Notice: v.Plan.Notice}
-	if v.Stream.AudioRender != nil {
+		Decision: decisions(v.Plan), HDR: v.Plan.HDR, Notice: v.Plan.Notice}
+	rawAudio := v.Plan.AudioRender
+	if len(v.Stream.AudioRender) > 0 {
 		// A stream's own render plan carries its addresses; the plan's is a preview without them.
-		out.Presentation.AudioRender = JSON(v.Stream.AudioRender)
+		rawAudio = v.Stream.AudioRender
+	}
+	if len(rawAudio) > 0 {
+		var render streaming.AudioPlan
+		if json.Unmarshal(rawAudio, &render) == nil {
+			out.Presentation.AudioRender = &render
+		}
 	}
 	if v.End != nil {
 		out.End = &SessionEnd{Reason: v.End.Reason, Message: v.End.Message}

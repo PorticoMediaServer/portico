@@ -52,9 +52,9 @@ sub main()
     m.ask = {item: {id: "tr_1", kind: "track"}}
     m.startKey = "idem-audio-1"
     onSession(ev({ok: false, status: 500, error: {message: "Server busy."}}, invalid))
-    check("onSession error shows error UI and preserves m.startKey", m.notice.visible = true and m.notice.body = "Server busy." and m.startKey = "idem-audio-1")
+    check("onSession error shows error UI, hides playerUi and ring, shows backdrop, and preserves m.startKey", m.notice.visible = true and m.playerUi.visible = false and m.noticeBack.visible = true and m.ring.visible = false and m.notice.body = "Server busy." and m.startKey = "idem-audio-1")
     onNotice({getData: function() as string : return "retry" : end function})
-    check("Try again reuses the exact same Idempotency-Key", m.sent.count() = 1 and m.sent[0].key = "idem-audio-1")
+    check("Try again restores playerUi, hides noticeBack, and reuses the exact same Idempotency-Key", m.notice.visible = false and m.playerUi.visible = true and m.noticeBack.visible = false and m.sent.count() = 1 and m.sent[0].key = "idem-audio-1")
 
     ' P1 #5c: remote rewind / fastforward keys seek cleanly
     setupAudio()
@@ -85,6 +85,9 @@ sub setupAudio()
     m.lengthLabel = {text: ""}
     m.transport = {setFocus: sub(v as boolean) : end sub}
     m.actions = {visible: false, active: false}
+    m.playerUi = {visible: true}
+    m.noticeBack = {visible: false}
+    m.ring = {visible: true}
     m.f = {titleWidth: 500}
     m.top = {
         visible: true, closed: false, now: {},
@@ -94,9 +97,12 @@ sub setupAudio()
             if id = "at" then return m.atLabel
             if id = "length" then return m.lengthLabel
             if id = "transport" then return m.transport
+            if id = "playerUi" then return m.playerUi
+            if id = "noticeBack" then return m.noticeBack
             return invalid
         end function,
-        reportTimer: m.reportTimer, againTimer: m.againTimer, atLabel: m.atLabel, lengthLabel: m.lengthLabel, transport: m.transport
+        reportTimer: m.reportTimer, againTimer: m.againTimer, atLabel: m.atLabel, lengthLabel: m.lengthLabel, transport: m.transport,
+        playerUi: m.playerUi, noticeBack: m.noticeBack
     }
     m.chapters = []
     m.upNext = []

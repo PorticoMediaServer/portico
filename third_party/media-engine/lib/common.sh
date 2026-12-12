@@ -21,7 +21,7 @@ me_die() { printf '\033[1;31m[media-engine] error:\033[0m %s\n' "$*" >&2; exit 1
 #
 #   1. File names the compiler writes into the code (__FILE__ in asserts, debug info). Every C,
 #      C++ and Objective-C compile gets -ffile-prefix-map, -fdebug-prefix-map and
-#      -fmacro-prefix-map (me_path_map_cflags); Rust gets --remap-path-prefix (me_rust_remap_flags).
+#      -fmacro-prefix-map (me_path_map_cflags).
 #   2. Configuration strings a library reports about itself (FFmpeg's av*_configuration(), mpv's
 #      "Configuration:" line and config folder, OpenSSL's "compiler:" line and module folders).
 #      These are rewritten in the generated header before anything is compiled (me_neutralize).
@@ -59,14 +59,6 @@ me_path_map_cflags() {  # <toolchain dir> -> flags for every C/C++/Objective-C c
         out+="-ffile-prefix-map=$pair -fdebug-prefix-map=$pair -fmacro-prefix-map=$pair "
     done < <(me_path_map_pairs "$1")
     printf '%s' "${out% }"
-}
-
-# rustc applies the last matching remapping, so the work directory (which may sit inside the home
-# folder) comes after the home folder's cargo and rustup directories.
-me_rust_remap_flags() {  # -> one flag per line
-    local home="${HOME:-}" form
-    [[ -n "$home" ]] && printf '%s\n' "--remap-path-prefix=$home/.cargo=/cargo" "--remap-path-prefix=$home/.rustup=/rustup"
-    while read -r form; do printf '%s\n' "--remap-path-prefix=$form=$ME_NEUTRAL_WORK"; done < <(me_path_forms "$ME_WORK")
 }
 
 # Rewrites generated files (configuration headers) so they name neutral folders instead of this
@@ -200,31 +192,8 @@ EOF
     done
 }
 
-# libdovi's Rust dependencies, exactly as its Cargo.lock pins them (cargo checks each crate's
-# checksum), kept beside the source so the build itself runs offline. A source bundle carries
-# them as downloads/libdovi-vendored-crates.tar, which is used instead of the network.
-me_vendor_libdovi() {
-    local src="$ME_WORK/src/libdovi"
-    if [[ -f "$ME_DOWNLOADS/libdovi-vendored-crates.tar" ]]; then
-        tar -xf "$ME_DOWNLOADS/libdovi-vendored-crates.tar" -C "$src"
-    else
-        ( cd "$src/dolby_vision" && CARGO_HOME="$ME_WORK/cargo-home" \
-            cargo vendor --locked --versioned-dirs --quiet "$src/vendor" > /dev/null ) \
-            || me_die "Could not fetch libdovi's pinned Rust dependencies."
-    fi
-    mkdir -p "$src/dolby_vision/.cargo"
-    cat > "$src/dolby_vision/.cargo/config.toml" <<EOF
-[source.crates-io]
-replace-with = "vendored-sources"
-
-[source.vendored-sources]
-directory = "$src/vendor"
-EOF
-}
-
 # Tools pinned in the lock, installed under the work directory: meson, ninja and cmake (pip, in a
-# venv), nasm (from its pinned source), cargo-c (cargo install --locked). Rust itself comes from
-# rustup and must report the pinned version.
+# venv), nasm (from its pinned source).
 me_tools() {
     local venv="$ME_TOOLS/venv"
     local meson ninja cmake
@@ -251,22 +220,6 @@ me_tools() {
     fi
     export PATH="$ME_TOOLS/nasm/bin:$PATH"
 
-    local rust_version; rust_version=$(me_lock tool rust version)
-    command -v rustc >/dev/null || me_die "Rust is not installed. Install rustup, then: rustup toolchain install $rust_version"
-    if [[ "$(rustc --version | cut -d' ' -f2)" != "$rust_version" ]]; then
-        if rustup run "$rust_version" rustc --version >/dev/null 2>&1; then
-            export RUSTUP_TOOLCHAIN="$rust_version"
-        else
-            me_die "rustc $(rustc --version | cut -d' ' -f2) is not the pinned $rust_version. Run: rustup toolchain install $rust_version"
-        fi
-    fi
-    local cargo_c; cargo_c=$(me_lock tool cargo-c version)
-    if ! "$ME_TOOLS/cargo-c/bin/cargo-cbuild" --version 2>/dev/null | grep -q "^cargo-c $cargo_c"; then
-        me_say "Installing cargo-c $cargo_c (a few minutes, once)"
-        cargo install --quiet --locked --root "$ME_TOOLS/cargo-c" cargo-c --version "$cargo_c" -j "$ME_JOBS" \
-            || me_die "cargo-c did not install."
-    fi
-    export PATH="$ME_TOOLS/cargo-c/bin:$PATH"
     command -v pkg-config >/dev/null || me_die "pkg-config is missing (Ubuntu: apt install pkgconf; Mac: brew install pkgconf)."
     command -v perl >/dev/null || me_die "perl is missing (OpenSSL's build needs it)."
 }
@@ -274,10 +227,12 @@ me_tools() {
 # ---------------------------------------------------------------------------------------------
 # The shared recipe.
 
-# FFmpeg: LGPL 2.1 (no gpl, version3 or nonfree), shared libraries, a player's subset: every
-# decoder, demuxer, parser and bitstream filter; no encoders, muxers or devices; network
-# protocols for HTTP(S) and HLS; TLS through OpenSSL. Nothing is autodetected: each external
-# library is named, so a stray library on the build machine can never end up linked.
+# FFmpeg: LGPL 2.1 (no gpl, version3 or nonfree), shared libraries, a player's subset: decoders
+# (excluding patented software Dolby/DTS decoders eac3, truehd, mlp and dca; expired-patent ac3
+# and open/PCM codecs stay enabled), demuxers, parsers and bitstream filters (kept so HDMI
+# bitstream passthrough works); no encoders, muxers or devices; network protocols for HTTP(S)
+# and HLS; TLS through OpenSSL. Nothing is autodetected: each external library is named, so a
+# stray library on the build machine can never end up linked.
 # Filters: only those mpv inserts by itself (deinterlacing, rotation, flips) and the plumbing
 # around them; the engines set no user filters. (All filters would add about 3.5 MB.)
 me_ffmpeg_common_flags() {
@@ -289,6 +244,7 @@ me_ffmpeg_common_flags() {
         --disable-avdevice --disable-devices \
         --disable-encoders --disable-muxers \
         --enable-decoders --enable-demuxers --enable-parsers --enable-bsfs \
+        --disable-decoder=eac3,truehd,mlp,dca \
         --disable-filters \
         --enable-filter=bwdif,yadif,w3fdif,rotate,transpose,hflip,vflip,crop,pad,format,scale,null,anull,aformat,aresample,setpts,asetpts,fps,hwdownload,hwupload,hwmap \
         --enable-swresample --enable-swscale --enable-avfilter \
@@ -334,7 +290,7 @@ me_mpv_common_flags() {
 
 me_libplacebo_common_flags() {
     printf '%s\n' -Ddemos=false -Dtests=false -Dbench=false -Dfuzz=false -Dd3d11=disabled \
-        -Dlcms=enabled -Ddovi=enabled -Dlibdovi=enabled -Dxxhash=disabled -Dunwind=disabled \
+        -Dlcms=enabled -Ddovi=disabled -Dlibdovi=disabled -Dxxhash=disabled -Dunwind=disabled \
         -Dshaderc=disabled
 }
 
@@ -386,7 +342,6 @@ info = {
     "toolsSeen": {
         "meson": run("meson", "--version"), "ninja": run("ninja", "--version"),
         "cmake": run("cmake", "--version"), "nasm": run("nasm", "-v"),
-        "rustc": run("rustc", "--version"), "cargo-c": run("cargo-cbuild", "--version"),
         "pkg-config": run("pkg-config", "--version"), "perl": run("perl", "-e", "print $^V"),
     },
     "buildHost": host.platform(),

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,generateKeyPairSync,sign} from 'node:crypto';
-import {addressClass,decodeAddressLabel,encodeAddressLabel,formatIP,isLocalHost,parseDirectName,parseIP} from '../src/network-locality.ts';
+import {addressClass,decodeAddressLabel,encodeAddressLabel,formatIP,isLocalHost,isRelayHost,parseDirectName,parseIP,parseRelayName} from '../src/network-locality.ts';
 import {candidateAllowed,castOrigin,connectionDetails,connectionStatusKey,derivedLocalOrigin,effectiveInsecure,insecureChoicesFor,type ConnectionPolicy} from '../src/connection-policy.ts';
 import {MAX_ROUTE_CANDIDATES,RouteError,privateRouteHost,verifyRoutes,type RouteCandidate} from '../src/route-identity.ts';
 import {RouteConnection,parseNetworkFacts} from '../src/route-connection.ts';
@@ -285,4 +285,125 @@ test('O-169: a signed-in connection read teaches the owner\'s home networks, so 
   connection.learnSignedInFacts({secure:true,remote:true});
   assert.deepEqual(connection.getMemory().policy?.lanNetworks,['192.168.1.0/24','100.64.0.0/10']);
  }finally{connection.dispose();}
+});
+
+test('parseDirectName accepts any 20-char [a-z2-7] namespace matching server certclient',()=>{
+ assert.equal(parseDirectName('192-168-1-20.ptc-234567abcdefghijkmnp.portico.direct')?.namespace,'ptc-234567abcdefghijkmnp');
+ assert.equal(parseDirectName('66-94-102-39.ptc-zzzzzzzzzzzzzzzzzzzz.portico.direct')?.namespace,'ptc-zzzzzzzzzzzzzzzzzzzz');
+ assert.equal(parseDirectName('66-94-102-39.ptc-234567abcdefghijkmnp2.portico.direct'),undefined);
+});
+
+test('derived plain-HTTP LAN fallback works from memory.paired portico.direct names under DNS rebinding',async()=>{
+ const lanDirect='https://192-168-1-10.ptc-234567abcdefghijkmnp.portico.direct:32500';
+ const wanDirect='https://66-94-102-39.ptc-234567abcdefghijkmnp.portico.direct:32500';
+ const probes:string[]=[];
+ const connection=new RouteConnection({
+  pin,logicalOrigin:lanDirect,memory:{paired:[lanDirect,wanDirect]},
+  policy:()=>({insecure:'local',platform:'native'}),
+  readConnection:async()=>({remote:false}),
+  probe:(async(origin:string)=>{probes.push(origin);if(origin.startsWith('https:'))await fail();return pin;}) as never,
+ });
+ try{
+  const origin=await connection.resolve();
+  assert.equal(origin,'http://192.168.1.10:32500');
+  assert.ok(probes.includes(lanDirect));
+  assert.ok(probes.includes('http://192.168.1.10:32500'));
+ }finally{connection.dispose();}
+
+ // Policy "never" still refuses the derived plain-HTTP twin.
+ const strict=new RouteConnection({
+  pin,logicalOrigin:lanDirect,memory:{paired:[lanDirect]},
+  policy:()=>({insecure:'never',platform:'native'}),
+  probe:(async()=>{await fail();return pin;}) as never,
+ });
+ try{await assert.rejects(strict.resolve());}finally{strict.dispose();}
+});
+
+test('returning home races Tier-0 local HTTPS ahead of a hairpinned remote lastGood',async()=>{
+ const lanDirect='https://192-168-1-10.ptc-234567abcdefghijkmnp.portico.direct:32500';
+ const wanDirect='https://66-94-102-39.ptc-234567abcdefghijkmnp.portico.direct:32500';
+ const probes:string[]=[];
+ const connection=new RouteConnection({
+  pin,logicalOrigin:wanDirect,memory:{paired:[lanDirect,wanDirect],lastGood:wanDirect},
+  policy:()=>({insecure:'never',platform:'native'}),
+  probe:(async(origin:string)=>{probes.push(origin);return pin;}) as never,
+ });
+ try{
+  const origin=await connection.resolve();
+  assert.equal(origin,lanDirect);
+  assert.equal(probes[0],lanDirect,'Tier-0 local HTTPS must be probed before remote lastGood');
+ }finally{connection.dispose();}
+});
+
+test('fresh returning refreshed Portico Services addresses updates memory.paired and connects to new IP',async()=>{
+ const oldWan='https://198-51-100-7.ptc-234567abcdefghijkmnp.portico.direct:32500';
+ const newWan='https://203-0-113-42.ptc-234567abcdefghijkmnp.portico.direct:32500';
+ const newLan='https://192-168-1-50.ptc-234567abcdefghijkmnp.portico.direct:32500';
+ let freshCalls=0;
+ const connection=new RouteConnection({
+  pin,logicalOrigin:oldWan,memory:{paired:[oldWan],lastGood:oldWan},
+  policy:()=>({insecure:'never',platform:'native'}),
+  fresh:async()=>{freshCalls++;return [newLan,newWan];},
+  probe:(async(origin:string)=>{if(origin!==newWan)await fail();return pin;}) as never,
+ });
+ try{
+  const origin=await connection.resolve();
+  assert.equal(origin,newWan);
+  assert.equal(freshCalls,1);
+  assert.deepEqual(connection.getMemory().paired,[newLan,newWan]);
+ }finally{connection.dispose();}
+});
+
+test('Tier-4 relay is tried only after direct candidates fail, never pinned ahead of direct lastGood, and promotes back to direct/LAN',async()=>{
+ const lanDirect='https://192-168-1-10.ptc-234567abcdefghijkmnp.portico.direct:32500';
+ const wanDirect='https://66-94-102-39.ptc-234567abcdefghijkmnp.portico.direct:32500';
+ const relayOrigin='https://relay.ptc-234567abcdefghijkmnp.portico.direct';
+
+ assert.equal(isRelayHost('relay.ptc-234567abcdefghijkmnp.portico.direct'),true);
+ assert.equal(parseRelayName('relay.ptc-234567abcdefghijkmnp.portico.direct')?.namespace,'ptc-234567abcdefghijkmnp');
+ assert.equal(isRelayHost('66-94-102-39.ptc-234567abcdefghijkmnp.portico.direct'),false);
+ assert.equal(isLocalHost('relay.ptc-234567abcdefghijkmnp.portico.direct'),false);
+
+ // 1. When direct WAN succeeds, relay is never even probed (even when relay was lastGood!).
+ const probes1:string[]=[];
+ const conn1=new RouteConnection({
+  pin,logicalOrigin:wanDirect,memory:{paired:[lanDirect,wanDirect,relayOrigin],lastGood:relayOrigin},
+  policy:()=>({insecure:'never',platform:'native'}),
+  probe:(async(origin:string)=>{probes1.push(origin);if(origin===lanDirect)await fail();return pin;}) as never,
+ });
+ try{
+  const chosen=await conn1.resolve();
+  assert.equal(chosen,wanDirect);
+  assert.ok(!probes1.includes(relayOrigin),'relay must not be probed when direct succeeds');
+ }finally{conn1.dispose();}
+
+ // 2. When all direct candidates fail, Tier-4 relay is probed after direct failures and connects.
+ const probes2:string[]=[];
+ let allowDirect=false;
+ const conn2=new RouteConnection({
+  pin,logicalOrigin:wanDirect,memory:{paired:[lanDirect,wanDirect,relayOrigin]},
+  policy:()=>({insecure:'never',platform:'native'}),
+  probe:(async(origin:string)=>{
+   probes2.push(origin);
+   if(origin===relayOrigin)return pin;
+   if(allowDirect&&origin===wanDirect)return pin;
+   await fail();return pin;
+  }) as never,
+ });
+ try{
+  const chosen=await conn2.resolve();
+  assert.equal(chosen,relayOrigin);
+  assert.equal(probes2[probes2.length-1],relayOrigin,'relay must be tried only after direct candidates fail');
+  assert.ok(probes2.indexOf(lanDirect)>=0&&probes2.indexOf(wanDirect)>=0);
+
+  // 3. Foreground activity promotes off relay back to direct WAN once direct becomes reachable.
+  allowDirect=true;
+  conn2.foregroundActivity();
+  const promoted=await new Promise<string>((resolve,reject)=>{
+   const timer=setTimeout(()=>reject(new Error('timed out waiting for promotion off relay')),2000);
+   const off=conn2.subscribe(()=>{if(conn2.getSnapshot().origin===wanDirect){clearTimeout(timer);off();resolve(wanDirect);}});
+   if(conn2.getSnapshot().origin===wanDirect){clearTimeout(timer);off();resolve(wanDirect);}
+  });
+  assert.equal(promoted,wanDirect);
+ }finally{conn2.dispose();}
 });

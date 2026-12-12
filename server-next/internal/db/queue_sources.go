@@ -220,9 +220,10 @@ func (d *DB) ShuffledItems(ctx context.Context, v Viewer, q ItemQuery, seed, aft
 	} else if found, err := q.filters(ctx, tx, where, acc); err != nil || !found {
 		return nil, after, err
 	}
-	key := shuffleKey(seed)
+	key := shuffleKey()
+	where.args = append(where.args, sql.Named("shuffle_seed", seed))
 	rows, err := tx.QueryContext(ctx, `SELECT `+key+`, i.id FROM `+where.from+` WHERE `+where.pageWhere()+` AND `+key+` > `+where.arg(after)+`
-		ORDER BY 1 LIMIT `+itoa(int64(limit)), where.args...)
+		ORDER BY 1 LIMIT `+where.arg(limit), where.args...)
 	if err != nil {
 		return nil, 0, err
 	}

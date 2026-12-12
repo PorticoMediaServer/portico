@@ -1,7 +1,6 @@
 import {createContext, lazy, Suspense, useCallback, useContext, useLayoutEffect, useState, useSyncExternalStore, type ComponentType, type ReactNode} from 'react';
 import {useMatch} from '@tanstack/react-router';
-import {validReadingIndexedSearchQuery} from '@core/reading-indexed-search.ts';
-import {createWebScreenRegistry, defineWebScreen, invokeWebAction, type ShellPopoverProps, type WebActionId, type WebScreenChrome, type WebScreenDefinition, type WebScreenId, type WebScreenModule, type WebScreenSearch, type WebScreenSearchValidator} from './route-registry';
+import {createWebScreenRegistry, defineWebScreen, invokeWebAction, type ShellPopoverProps, type WebActionId, type WebScreenChrome, type WebScreenDefinition, type WebScreenId, type WebScreenModule, type WebScreenSearchValidator} from './route-registry';
 import type {ShellBindings} from './shell/bindings';
 import type {ShellAssemblyContext, ShellBootstrap} from './shell/bootstrap';
 import type {ShellPlaybackBinding} from './shell/Playback';
@@ -23,9 +22,6 @@ type RouteScreenMeta = Readonly<{
   shellPopover?: true;
 }>;
 
-const readingSearchQuery: WebScreenSearchValidator = (raw: WebScreenSearch) => ({
-  q: validReadingIndexedSearchQuery(raw.q) ? raw.q : '',
-});
 const serversSearchQuery: WebScreenSearchValidator = raw => ({
   ...(raw.local === true || raw.local === 'true' ? {local: true} : {}),
   ...(typeof raw.link === 'string' && /^[A-Za-z0-9._~-]{1,128}$/.test(raw.link) ? {link: raw.link} : {}),
@@ -38,7 +34,6 @@ const settingsSearchQuery: WebScreenSearchValidator = raw =>
 const screenMeta: Readonly<Record<WebScreenId, RouteScreenMeta>> = Object.freeze({
   home: {module: './screens/home/Home.route.tsx'},
   search: {module: './screens/search/Search.route.tsx'},
-  readingSearch: {module: './screens/search/ReadingSearch.route.tsx', validateSearch: readingSearchQuery},
   libraries: {module: './screens/browse/Libraries.route.tsx'},
   library: {module: './screens/browse/Library.route.tsx', validateSearch: parseLibraryScreenSearch},
   live: {module: './screens/live/Live.route.tsx', validateSearch: parseLiveScreenSearch},

@@ -7,7 +7,7 @@ import (
 
 // ReshapesDolbyVision agrees with the graph BuildConversion actually builds:
 // true exactly when the tone mapper is libplacebo (COMPAT-04).
-func TestProfile5ReshapesOnSoftwareForAGPUHost(t *testing.T) {
+func TestProfile5ReshapesWithLibplaceboAndReuploadsToGPUEncoder(t *testing.T) {
 	facts := &ToolchainFacts{Identity: "unit", VulkanAvailable: true,
 		Filters:  map[string]bool{"zscale": true, "tonemap": true, "libplacebo": true},
 		Encoders: map[string]bool{"libx264": true}}
@@ -17,8 +17,33 @@ func TestProfile5ReshapesOnSoftwareForAGPUHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if graph.Backend != BackendSoftware || !strings.Contains(strings.Join(graph.Video, " "), "libplacebo") {
-		t.Fatalf("profile 5 did not reshape on the software pipeline: %s %v", graph.Backend, graph.Video)
+	joined := strings.Join(graph.Video, " ")
+	if graph.Backend != BackendVAAPI || !strings.Contains(joined, "libplacebo") || !strings.Contains(joined, "hwupload") || argValue(graph.Video, "-c:v") != "h264_vaapi" {
+		t.Fatalf("profile 5 did not reshape with libplacebo and re-upload to GPU encoder: %s %v", graph.Backend, graph.Video)
+	}
+	// -filter_hw_device must remain on the encoder device ("hw"), not "tone".
+	if argValue(graph.Input, "-filter_hw_device") != "hw" {
+		t.Fatalf("expected -filter_hw_device hw for GPU re-upload, got %v", graph.Input)
+	}
+}
+
+func TestCanReshapeDolbyVisionOnMacOSWithoutVulkan(t *testing.T) {
+	prev := hostOS
+	hostOS = "darwin"
+	defer func() { hostOS = prev }()
+
+	vtProbe := HardwareProbe{Backend: BackendVideoToolbox, Available: true, DolbyVisionFilters: true}
+	if !CanReshapeDolbyVision(&ToolchainFacts{Filters: map[string]bool{"tonemap_videotoolbox": true}}, vtProbe, 5, "sdr", true) {
+		t.Fatal("expected macOS DV5 SDR to be allowed with tonemap_videotoolbox without Vulkan")
+	}
+	if !CanReshapeDolbyVision(&ToolchainFacts{Filters: map[string]bool{"tonemap_videotoolbox": true}}, vtProbe, 5, "hdr10", false) {
+		t.Fatal("expected macOS DV5 HDR10 to be allowed with tonemap_videotoolbox without Vulkan")
+	}
+	if !CanReshapeDolbyVision(&ToolchainFacts{Filters: map[string]bool{"tonemapx": true}}, HardwareProbe{Backend: BackendSoftware}, 5, "sdr", true) {
+		t.Fatal("expected macOS DV5 SDR to be allowed with tonemapx without Vulkan")
+	}
+	if CanReshapeDolbyVision(&ToolchainFacts{Filters: map[string]bool{}}, HardwareProbe{Backend: BackendSoftware}, 5, "sdr", true) {
+		t.Fatal("expected macOS DV5 to be refused without tonemapx, tonemap_videotoolbox, or Vulkan")
 	}
 }
 

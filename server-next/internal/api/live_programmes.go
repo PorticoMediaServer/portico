@@ -52,8 +52,13 @@ func (s *Server) liveProgrammeRoutes() {
 	Handle(s, "DELETE /v1/live/reminders/{id}", WithProfile, s.deleteReminder)
 }
 
+type programmeRefKey struct {
+	Channel string `json:"c"`
+	Starts  int64  `json:"s"`
+}
+
 func programmeRef(channel string, at time.Time) string {
-	return encodeOpaque(map[string]any{"c": channel, "s": at.UnixMilli()})
+	return encodeOpaque(programmeRefKey{Channel: channel, Starts: at.UnixMilli()})
 }
 
 func (s *Server) getProgramme(r *http.Request, _ None) (LiveProgrammeDetail, error) {
@@ -84,12 +89,18 @@ func (s *Server) getProgramme(r *http.Request, _ None) (LiveProgrammeDetail, err
 		return LiveProgrammeDetail{}, err
 	}
 	if rec, err := s.db.AiringRecording(ctx, ch.ID, p.ProgrammeKey); err == nil {
-		names, err := s.db.ProfileNames(ctx, viewer(r).ProfileID)
+		allowed, err := s.maySeeRecording(ctx, r, lv, rec)
 		if err != nil {
 			return LiveProgrammeDetail{}, err
 		}
-		recOut := s.withMay(r, s.recordingOut(ctx, rec, false, nil), rec, names.PublicID)
-		out.Recording = &recOut
+		if allowed {
+			names, err := s.db.ProfileNames(ctx, viewer(r).ProfileID)
+			if err != nil {
+				return LiveProgrammeDetail{}, err
+			}
+			recOut := s.withMay(r, s.recordingOut(ctx, rec, false, nil), rec, names.PublicID)
+			out.Recording = &recOut
+		}
 	} else if !errors.Is(err, db.ErrNotFound) {
 		return LiveProgrammeDetail{}, err
 	}

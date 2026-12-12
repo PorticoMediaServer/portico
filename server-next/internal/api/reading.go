@@ -94,13 +94,15 @@ type BookContents struct {
 }
 
 func (s *Server) readingRoutes() {
-	// A book's address is tied to the sign-in that asked for it, so this takes a signed-in
-	// person and not a key, as playback does.
-	Handle(s, "GET /v1/items/{id}/book", WithProfile, s.openBook).Scope = ScopeSession
+	// Opening a book issues a short-lived capability URL bound to the caller's session or key.
+	Handle(s, "GET /v1/items/{id}/book", WithProfile, s.openBook).Scope = ScopePlayback
 	s.annotationRoutes()
 }
 
 func (s *Server) openBook(r *http.Request, _ None) (BookAnswer, error) {
+	if err := s.playbackAccountOpen(r, CallerFrom(r.Context()).UserID); err != nil {
+		return BookAnswer{}, err
+	}
 	book, err := s.db.Book(r.Context(), viewer(r), r.PathValue("id"))
 	if err != nil {
 		return BookAnswer{}, refuse(err)
@@ -110,7 +112,11 @@ func (s *Server) openBook(r *http.Request, _ None) (BookAnswer, error) {
 		return BookAnswer{}, ErrNotFound()
 	}
 	c := CallerFrom(r.Context())
-	who := reading.Reader{SessionID: c.SessionID, Stamp: c.Stamp, Viewer: viewer(r)}
+	sessionID := c.SessionID
+	if c.Key && c.KeyID > 0 {
+		sessionID = -c.KeyID
+	}
+	who := reading.Reader{SessionID: sessionID, Stamp: c.Stamp, Viewer: viewer(r)}
 	opened := s.reading.Open(r.Context(), who, book, version)
 	out := BookAnswer{ItemID: book.PublicID, Version: version.PublicID, Versions: []BookVersion{}, Format: opened.Format,
 		Fingerprint: opened.Fingerprint, Size: version.Size, SaveURL: opened.SaveURL}
