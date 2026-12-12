@@ -91,7 +91,7 @@ func (s *Server) selection(r *http.Request, req SelectionDelete) ([]db.Deletion,
 	// with one disk away, deleting the titles on the other and then refusing would leave the
 	// owner told that nothing was deleted when files are gone for good.
 	for _, del := range all {
-		if err := foldersThere(folders, del.Files); err != nil {
+		if err := s.foldersThere(folders, del.Files); err != nil {
 			return nil, err
 		}
 	}

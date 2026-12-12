@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/auth"
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
@@ -44,12 +45,29 @@ type MemberLimits struct {
 }
 
 func memberLimitsOut(l db.AccountLimits) MemberLimits {
-	labels := l.BlockedLabels
+	labels := slices.Clone(l.BlockedLabels)
 	if labels == nil {
 		labels = []string{}
 	}
-	return MemberLimits{HomeOnly: l.HomeOnly, ViewingHours: l.Hours, MaxRatingAge: l.MaxRatingAge, AllowUnrated: l.AllowUnrated,
-		BlockedLabels: labels, MaxProfiles: l.MaxProfiles,
+	var maxAge, maxProf *int
+	if l.MaxRatingAge != nil {
+		v := *l.MaxRatingAge
+		maxAge = &v
+	}
+	if l.MaxProfiles != nil {
+		v := *l.MaxProfiles
+		maxProf = &v
+	}
+	var hours *auth.ViewingHours
+	if l.Hours != nil {
+		h := auth.ViewingHours{Timezone: l.Hours.Timezone, Windows: make([]auth.ViewingWindow, len(l.Hours.Windows))}
+		for i, w := range l.Hours.Windows {
+			h.Windows[i] = auth.ViewingWindow{Days: slices.Clone(w.Days), StartMinute: w.StartMinute, EndMinute: w.EndMinute}
+		}
+		hours = &h
+	}
+	return MemberLimits{HomeOnly: l.HomeOnly, ViewingHours: hours, MaxRatingAge: maxAge, AllowUnrated: l.AllowUnrated,
+		BlockedLabels: labels, MaxProfiles: maxProf,
 		AllowWatchTogether: l.AllowWatchTogether, AllowTokens: l.AllowTokens, AllowLiveTv: l.AllowLiveTV}
 }
 

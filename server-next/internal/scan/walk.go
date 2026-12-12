@@ -22,6 +22,8 @@ import (
 // Scanner scans libraries. One Scanner serves every scan of a server.
 type Scanner struct {
 	DB *db.DB
+	// DataDir, when set, is checked alongside libraryfile.ServerData during local walks.
+	DataDir string
 	// STRM fetches opted-in URL targets through the public-address-only reader.
 	STRM *strm.Client
 	// Prober reads the inside of media files. With none, files are listed and never read.
@@ -202,7 +204,7 @@ func (r *run) source(pathID int64) Source {
 		return src
 	}
 	p := r.paths[pathID]
-	var src Source = Local{Root: p.Path}
+	var src Source = Local{Root: p.Path, DataDir: r.s.DataDir}
 	switch {
 	case p.RemoteID != 0:
 		src = unreachable{errors.New("remote storage is not available on this server")}

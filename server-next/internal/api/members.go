@@ -137,7 +137,7 @@ func (s *Server) memberRoutes() {
 }
 
 func (s *Server) listMembers(r *http.Request, _ None) (Page[Member], error) {
-	members, err := s.db.Members(r.Context())
+	members, err := s.db.MembersFor(r.Context(), CallerFrom(r.Context()).UserID)
 	out := Page[Member]{Items: make([]Member, 0, len(members))}
 	for _, m := range members {
 		out.Items = append(out.Items, memberOut(m))
@@ -146,7 +146,7 @@ func (s *Server) listMembers(r *http.Request, _ None) (Page[Member], error) {
 }
 
 func (s *Server) getMember(r *http.Request, _ None) (Member, error) {
-	m, err := s.db.Member(r.Context(), r.PathValue("id"))
+	m, err := s.db.MemberFor(r.Context(), CallerFrom(r.Context()).UserID, r.PathValue("id"))
 	return memberOut(m), memberError(err)
 }
 

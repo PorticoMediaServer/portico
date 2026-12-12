@@ -142,6 +142,14 @@ func (s *Server) restrictionRoutes() {
 			return Restrictions{}, err
 		}
 		out, err := s.db.ProfileRestrictions(r.Context(), userID, r.PathValue("id"))
+		if err == nil && r.URL.Query().Get("member") != "" {
+			if caller := CallerFrom(r.Context()); caller.Role != "owner" {
+				if actor, aerr := s.db.MemberByID(r.Context(), caller.UserID); aerr == nil && actor.Role != "owner" && !actor.AllLibraries {
+					out.Libraries = filterLibraries(out.Libraries, actor.Libraries)
+					out.AccountLibraries = filterLibraries(out.AccountLibraries, actor.Libraries)
+				}
+			}
+		}
 		return restrictionsOut(out), refuse(err)
 	})
 	Handle(s, "PUT /v1/profiles/{id}/restrictions", SignedIn, func(r *http.Request, req ProfileRestrictionsEdit) (Restrictions, error) {
@@ -149,7 +157,35 @@ func (s *Server) restrictionRoutes() {
 		if err != nil {
 			return Restrictions{}, err
 		}
-		out, err := s.db.ChangeProfileRestrictions(r.Context(), userID, r.PathValue("id"), req.over, s.now())
+		var actorLibs []string
+		var restrictLibs bool
+		if r.URL.Query().Get("member") != "" {
+			if caller := CallerFrom(r.Context()); caller.Role != "owner" {
+				actor, aerr := s.db.MemberByID(r.Context(), caller.UserID)
+				if aerr != nil {
+					return Restrictions{}, memberError(aerr)
+				}
+				if actor.Role != "owner" && !actor.AllLibraries {
+					restrictLibs, actorLibs = true, actor.Libraries
+				}
+			}
+		}
+		change := req.over
+		if restrictLibs && req.Libraries != nil {
+			change = func(current db.Restrictions) (db.Restrictions, error) {
+				for _, lib := range *req.Libraries {
+					if !slices.Contains(actorLibs, lib) {
+						return current, ErrNotPermitted()
+					}
+				}
+				return req.over(current)
+			}
+		}
+		out, err := s.db.ChangeProfileRestrictions(r.Context(), userID, r.PathValue("id"), change, s.now())
+		if err == nil && restrictLibs {
+			out.Libraries = filterLibraries(out.Libraries, actorLibs)
+			out.AccountLibraries = filterLibraries(out.AccountLibraries, actorLibs)
+		}
 		if err == nil {
 			if p, err := s.db.Profile(r.Context(), userID, r.PathValue("id")); err == nil {
 				if req.AllowWatchTogether != nil && !*req.AllowWatchTogether {
@@ -170,4 +206,14 @@ func (s *Server) restrictionRoutes() {
 		}
 		return restrictionsOut(out), refuse(err)
 	})
+}
+
+func filterLibraries(libs, allowed []string) []string {
+	out := make([]string, 0, len(libs))
+	for _, lib := range libs {
+		if slices.Contains(allowed, lib) {
+			out = append(out, lib)
+		}
+	}
+	return out
 }

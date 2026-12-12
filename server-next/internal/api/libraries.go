@@ -16,6 +16,7 @@ import (
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 	"github.com/PorticoMediaServer/portico/server-next/internal/jobs"
+	"github.com/PorticoMediaServer/portico/server-next/internal/libraryfile"
 	"github.com/PorticoMediaServer/portico/server-next/internal/metadata"
 )
 
@@ -897,13 +898,14 @@ func hasEntry(folder string) bool {
 // looks at each of its folders once, before any of its titles is deleted. A folder is looked
 // at only for a first entry: a show has thousands of files under one folder that may hold
 // thousands of others.
-func foldersThere(checked map[string]bool, files []db.DiskFile) error {
+func (s *Server) foldersThere(checked map[string]bool, files []db.DiskFile) error {
 	for _, f := range files {
 		if checked[f.Root] {
 			continue
 		}
 		checked[f.Root] = true
-		if !hasEntry(f.Root) {
+		resolved, err := libraryfile.ResolveReadPathWith(f.Root, true, s.dataDir)
+		if err != nil || !hasEntry(resolved) {
 			return ErrConflict("folder_unavailable", "The library folder "+f.Root+" can't be reached: its disk may not be connected. Nothing was deleted.")
 		}
 	}
@@ -920,12 +922,12 @@ func (s *Server) deleteFiles(r *http.Request, del db.Deletion) (DeletionResult, 
 			return out, ErrConflict("remote_storage", "Portico can't delete files on remote storage")
 		}
 	}
-	if err := foldersThere(map[string]bool{}, del.Files); err != nil {
+	if err := s.foldersThere(map[string]bool{}, del.Files); err != nil {
 		return out, err
 	}
 	var deleted []int64
 	for _, f := range del.Files {
-		info, err := os.Stat(f.Path)
+		unlinkPath, info, err := libraryfile.ResolveDelete(f.Path, []string{f.Root}, s.dataDir)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			// Not where it was, and so not deleted by this: the next scan says what became of it.
@@ -938,7 +940,7 @@ func (s *Server) deleteFiles(r *http.Request, del db.Deletion) (DeletionResult, 
 			out.Kept = append(out.Kept, KeptFile{Path: f.Path, Reason: "The file changed since Portico last read it. Scan the library, then delete again."})
 			continue
 		default:
-			if err := os.Remove(f.Path); err != nil {
+			if err := os.Remove(unlinkPath); err != nil {
 				out.Kept = append(out.Kept, KeptFile{Path: f.Path, Reason: "The file could not be deleted."})
 				continue
 			}
