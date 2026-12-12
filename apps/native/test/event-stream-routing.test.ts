@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {NativeModules} from './react-native-stub.mjs';
-import {nativeEventFeedEnvironment, openEventStream} from '../src-next/platform/event-stream.ts';
-import {EVENT_STREAM_HEARTBEAT_MS, eventStreamOpener, runEventFeed} from '../../../packages/client-core/src/event-feed.ts';
+import {nativeEventFeedEnvironment, nativeLivenessEventStream, openEventStream} from '../src-next/platform/event-stream.ts';
+import {EVENT_STREAM_HEARTBEAT_MS, eventStreamOpener, nativeEventStream, runEventFeed} from '../../../packages/client-core/src/event-feed.ts';
+import {FreshnessHub} from '../../../packages/client-core/src/freshness-hub.ts';
 import {EventsClient} from '../../../packages/client-core/src/playback-v1/events.ts';
 import {readEventStream} from '../../../packages/client-core/src/sse.ts';
 
@@ -237,4 +238,124 @@ test('native Android/iOS transport pool hygiene and path-change noise filtering 
   assert.match(applePlayer, /sessionToInvalidate invalidateAndCancel/);
   // JS network monitor forwards transport context to non-destructive networkChanged().
   assert.match(serverConnections, /active\?\.networkChanged\(String\(\+\+revision\), \{transport\}\)/);
+});
+
+test('nativeLivenessEventStream marks SSE connected on comment-only reconnect bytes so FreshnessHub stays reachable after background resume', async () => {
+  let now = 1000, nextId = 1;
+  const timers = new Map<number, {at: number; fn: () => void}>();
+  const clock = {
+    now: () => now,
+    setTimer: (fn: () => void, ms: number) => { const id = nextId++; timers.set(id, {at: now + ms, fn}); return id; },
+    clearTimer: (id: unknown) => { timers.delete(id as number); },
+  };
+  const flush = async () => { for (let i = 0; i < 16; i++) await Promise.resolve(); };
+  const advance = async (ms: number) => {
+    const target = now + ms;
+    for (;;) {
+      let earliestId: number | undefined, earliestAt = Infinity;
+      for (const [id, entry] of timers) {
+        if (entry.at <= target && entry.at < earliestAt) { earliestId = id; earliestAt = entry.at; }
+      }
+      if (earliestId === undefined) break;
+      const entry = timers.get(earliestId)!;
+      timers.delete(earliestId);
+      now = Math.max(now, entry.at);
+      entry.fn();
+      await flush();
+    }
+    now = target;
+  };
+  const encoder = new TextEncoder();
+  const opened: {send: (text: string) => void; close: () => void; cursor?: string}[] = [];
+  let responseContentType = 'text/event-stream';
+  const openStream = nativeLivenessEventStream(
+    open => nativeEventStream(open, () => 'tok', clock),
+    async (_path, headers) => {
+      const waiting: ((piece: {value?: Uint8Array; done: boolean}) => void)[] = [];
+      const queue: {value?: Uint8Array; done: boolean}[] = [];
+      const give = (piece: {value?: Uint8Array; done: boolean}) => { const w = waiting.shift(); if (w) w(piece); else queue.push(piece); };
+      opened.push({
+        send: text => give({value: encoder.encode(text), done: false}),
+        close: () => give({done: true}),
+        cursor: headers['Last-Event-ID'],
+      });
+      return {
+        ok: true, status: 200, headers: new Headers({'content-type': responseContentType}),
+        body: {getReader: () => ({
+          read: () => new Promise(resolve => { const q = queue.shift(); if (q) resolve(q); else waiting.push(resolve); }),
+          cancel: async () => { give({done: true}); },
+          releaseLock: () => {},
+        })},
+      } as unknown as Response;
+    },
+    clock.now,
+  );
+
+  const listeners = new Set<(state: string) => void>();
+  const appState = {
+    currentState: 'active',
+    addEventListener: (_event: string, listener: (state: string) => void) => {
+      listeners.add(listener);
+      return {remove: () => listeners.delete(listener)};
+    },
+  };
+  const emitAppState = (next: string) => { appState.currentState = next; for (const fn of [...listeners]) fn(next); };
+  const events = new EventsClient({http: {send: async () => { throw new Error('unused'); }}, openStream, ...clock, random: () => 0});
+  const hub = new FreshnessHub({...clock, random: () => 0, sustainedMs: 15_000});
+  hub.attach(events);
+  hub.setActive(true);
+  const stop = runEventFeed(events, hub, nativeEventFeedEnvironment(
+    appState as never,
+    () => false,
+    () => () => {},
+    {setTimer: clock.setTimer, clearTimer: clock.clearTimer},
+  ));
+
+  await flush();
+  assert.equal(opened.length, 1);
+  // Cold boot receives : connected + ready event with cursor.
+  opened[0]!.send(': connected\n\nid: 77\nevent: ready\ndata: {}\n\n');
+  await flush();
+  assert.equal(events.getStatus().connected, true);
+  assert.equal(events.getStatus().cursor, '77');
+  assert.equal(hub.getReachability(), 'reachable');
+
+  // Background closes idle SSE immediately; foreground resumes with Last-Event-ID.
+  emitAppState('background');
+  await flush();
+  assert.equal(events.getStatus().mode, 'stopped');
+  emitAppState('active');
+  await flush();
+  assert.equal(opened.length, 2);
+  assert.equal(opened[1]!.cursor, '77');
+
+  // On cursor reconnect over an idle server, server sends only `: connected\n\n` (no `ready` event).
+  opened[1]!.send(': connected\n\n');
+  await flush();
+  assert.equal(events.getStatus().connected, true);
+  assert.equal(events.getStatus().cursor, '77');
+
+  // Advance well past FreshnessHub sustainedMs (15s): reachability must stay reachable.
+  await advance(20_000);
+  assert.equal(hub.getReachability(), 'reachable');
+  // Heartbeat comment updates lastFrameAt so reopenIfStale knows the stream is fresh.
+  opened[1]!.send(': heartbeat\n\n');
+  await flush();
+  assert.equal(events.lastFrameAt(), now);
+
+  // Non-SSE HTTP 200 (e.g. captive portal text/html) must NOT report connected.
+  responseContentType = 'text/html';
+  emitAppState('background');
+  await flush();
+  emitAppState('active');
+  await flush();
+  assert.equal(opened.length, 3);
+  opened[2]!.send('<html>login</html>');
+  await flush();
+  assert.equal(events.getStatus().connected, false);
+  await advance(16_000);
+  assert.equal(hub.getReachability(), 'unreachable');
+
+  stop();
+  hub.dispose();
 });
