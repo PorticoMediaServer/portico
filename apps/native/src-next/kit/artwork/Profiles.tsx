@@ -3,7 +3,6 @@ import {ProfileEntryRegion} from '../focus/ProfileEntryRegion';
 import React, {useEffect} from 'react';
 import {ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle} from 'react-native';
 import Animated, {useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
-import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import {profileArtColors} from '@portico/design';
 import {defaultI18n} from '../../../../../packages/i18n/src/index';
 import {Button, Focusable, type FocusableProps} from '../controls/index';
@@ -46,22 +45,23 @@ export function ProfileFace({initial, color = 'blue', tint, source, size = 90, l
   const base = tint ?? profileArtColors[color];
   const badge = size * 0.24;
   const offset = isTV ? 10 : 7;
+  const faceGradient = !add
+    ? `linear-gradient(135deg, ${mixColour(base, colors.white, 18 / 118)} 0%, ${base} 55%, ${mixColour(base, colors.ink, 0.4)} 100%)`
+    : undefined;
+  const ringShadow = motion.effects?.shadows === false ? undefined
+    : isTV ? {boxShadow: [{offsetX: 0, offsetY: 0, blurRadius: 24, color: colorAlpha(colors.focus, 0.28)}]}
+    : {shadowColor: colors.focus, shadowOpacity: 0.22, shadowRadius: 20, shadowOffset: {width: 0, height: 0}};
   return <Animated.View style={[{width: size, height: size, opacity: disabled ? 0.42 : 1}, faceStyle, style]}>
     <View style={[StyleSheet.absoluteFillObject, {overflow: 'hidden', borderRadius: size / 2, borderWidth: add ? 2 : 0, borderColor: colors.lineStrong}]}>
-      {!add ? <Svg accessible={false} pointerEvents="none" width={size} height={size}>
-        <Defs><LinearGradient id="profile-colour" x1="0" y1="0" x2="100%" y2="100%">
-          <Stop offset="0" stopColor={mixColour(base, colors.white, 18 / 118)}/><Stop offset="0.55" stopColor={base}/><Stop offset="1" stopColor={mixColour(base, colors.ink, 0.4)}/>
-        </LinearGradient></Defs><Rect width="100%" height="100%" fill="url(#profile-colour)"/>
-      </Svg> : null}
+      {faceGradient ? <View accessible={false} pointerEvents="none" style={[StyleSheet.absoluteFillObject, {experimental_backgroundImage: faceGradient}]}/> : null}
       <View style={[StyleSheet.absoluteFillObject, {alignItems: 'center', justifyContent: 'center'}]}>
         {add ? <Icon name="i-plus" size={size * 0.37} color={colors.textTertiary}/> : <Text accessible={false} allowFontScaling={false} style={{fontFamily: fontFamilies[800], fontSize: size * 0.4, letterSpacing: -size * 0.012, color: colors.white}}>{initial}</Text>}
       </View>
-      {!add && source ? <Artwork source={source} sized/> : null}
+      {!add && source ? <Artwork source={source} width={size} height={size} sized/> : null}
     </View>
     <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFillObject, {inset: -offset, borderRadius: size / 2 + offset, borderWidth: isTV ? 5 : 3, borderColor: colors.focus,
       // TV: boxShadow, not iOS-only shadow*, so Android TV and Vega draw the same centered glow.
-      ...(isTV ? {boxShadow: [{offsetX: 0, offsetY: 0, blurRadius: 24, color: colorAlpha(colors.focus, 0.28)}]}
-        : {shadowColor: colors.focus, shadowOpacity: 0.22, shadowRadius: 20, shadowOffset: {width: 0, height: 0}})}, ringStyle]}/>
+      ...ringShadow}, ringStyle]}/>
     {locked && !add ? <View pointerEvents="none" style={{position: 'absolute', right: size * 0.04, bottom: size * 0.04, width: badge, height: badge, alignItems: 'center', justifyContent: 'center', borderRadius: badge / 2, backgroundColor: colors.raisedBright, borderWidth: size < 100 ? 3 : 4, borderColor: colors.ink}}><Icon name="i-lock" size={badge * 0.55} color={colors.text}/></View> : null}
   </Animated.View>;
 }

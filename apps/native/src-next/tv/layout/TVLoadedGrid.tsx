@@ -49,17 +49,34 @@ export function TVLoadedGrid<T>({items, getKey, renderItem, itemWidth, itemHeigh
   }, [coordinateRoot]);
   useLayoutEffect(measure, [measure, layoutRevision, items.length, itemHeight, gap, rowGap]);
   useLayoutEffect(() => {onGeometry?.(columns, stride);}, [columns, stride, onGeometry]);
+  // Cache cell elements across scrollY / focus moves so unchanged cards in the visible window
+  // are not re-rendered on every D-pad step or scroll tick; prune keys outside the window.
+  const cellCache = useRef(new Map<string, {item: T; index: number; top: number; renderItem: typeof renderItem; onFocus: () => void; element: ReactNode}>());
+  const mountedIndices = [...indices].sort((a, b) => a - b);
+  const mountedKeys = new Set<string>();
+  const renderedCells = mountedIndices.map(index => {
+    const item = items[index]!, key = getKey(item), top = positions ? positions[index]! : Math.floor(index / columns) * stride;
+    mountedKeys.add(key);
+    const cached = cellCache.current.get(key);
+    let element: ReactNode;
+    if (cached && cached.item === item && cached.index === index && cached.top === top && cached.renderItem === renderItem) {
+      element = cached.element;
+    } else {
+      const onFocus = cached && cached.index === index ? cached.onFocus : () => remember(prev => prev?.key === key && prev.index === index ? prev : {key, index});
+      element = renderItem(item, {index, top, onFocus});
+      cellCache.current.set(key, {item, index, top, renderItem, onFocus, element});
+    }
+    return <View key={key} onLayout={event => {
+      const measured = event.nativeEvent.layout.height;
+      if (measured <= 0) return;
+      if (positions) setRowSizes(current => current.get(key) === measured ? current : new Map(current).set(key, measured));
+      else setNaturalHeight(current => current === undefined || measured > current ? measured : current);
+    }} style={{position: 'absolute', left: positions ? 0 : index % columns * (itemWidth + gap), top, width: positions ? '100%' : itemWidth}}>
+      {element}
+    </View>;
+  });
+  for (const key of cellCache.current.keys()) if (!mountedKeys.has(key)) cellCache.current.delete(key);
   return <View ref={root} collapsable={false} onLayout={event => {measure(); onLayout?.(event);}} style={[style, {height, position: 'relative'}]}>
-    {[...indices].sort((a, b) => a - b).map(index => {
-      const item = items[index]!, key = getKey(item), top = positions ? positions[index]! : Math.floor(index / columns) * stride;
-      return <View key={key} onLayout={event => {
-        const measured = event.nativeEvent.layout.height;
-        if (measured <= 0) return;
-        if (positions) setRowSizes(current => current.get(key) === measured ? current : new Map(current).set(key, measured));
-        else setNaturalHeight(current => current === undefined || measured > current ? measured : current);
-      }} style={{position: 'absolute', left: positions ? 0 : index % columns * (itemWidth + gap), top, width: positions ? '100%' : itemWidth}}>
-        {renderItem(item, {index, top, onFocus: () => remember({key, index})})}
-      </View>;
-    })}
+    {renderedCells}
   </View>;
 }

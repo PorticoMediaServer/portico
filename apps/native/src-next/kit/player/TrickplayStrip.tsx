@@ -1,4 +1,4 @@
-import React from 'react';
+import React, {useMemo} from 'react';
 import {Image, StyleSheet, Text, View} from 'react-native';
 import {clockText} from '../../../../../packages/client-core/src/presentation/kit-model/text';
 import type {TrickplaySet} from '../../../../../packages/client-core/src/trickplay';
@@ -7,7 +7,6 @@ import {useTheme} from '../theme';
 import {shellType} from '../shell/visual';
 import {frameSpec} from '@portico/design';
 import {PlayerFilmstrip} from './parts';
-import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import {SCRUB_CARD, nativeTrickplayWindow, scrubCardCentre as cardCentre} from '../../screens/watch/trickplay-frame';
 
 /** Where the scrub card's centre sits on the timeline (trickplay-frame's rule, for the timeline). */
@@ -34,10 +33,12 @@ const SLOTS = [-2, -1, 0, 1, 2] as const, FILM = frameSpec.player.filmstrip;
 function Picture({set, artwork, seconds, large}: {set?: TrickplaySet | null; artwork?: NativeTrickplayStripProps['artwork']; seconds: number; large: boolean}) {
   // A download's sheets are files on this device, not server paths for the authority's resolver.
   const frame = nativeTrickplayWindow(set, seconds, large ? FILM.large : FILM.small), image = frame ? frame.tileUrl.startsWith('file://') ? {uri: frame.tileUrl, headers: undefined} : artwork?.(frame.tileUrl) : undefined;
-  if (!frame || !image) return null;
+  const imageUri = image?.uri, imageHeaders = image?.headers;
+  const source = useMemo(() => imageUri ? {uri: imageUri, ...(imageHeaders ? {headers: {...imageHeaders}} : {})} : undefined, [imageUri, imageHeaders]);
+  if (!frame || !source) return null;
   return <View style={[styles.window, frame.window, {transform: [{scaleX: frame.scaleX}, {scaleY: frame.scaleY}]}]}>
     {/* The sheet at its own size: the same decode for every tile on it, shared, never upscaled. */}
-    <Image source={{uri: image.uri, ...(image.headers ? {headers: {...image.headers}} : {})}} resizeMethod="scale" fadeDuration={0} style={[styles.sheet, frame.sheet]}/>
+    <Image source={source} resizeMethod="scale" fadeDuration={0} style={[styles.sheet, frame.sheet]}/>
   </View>;
 }
 
@@ -56,15 +57,16 @@ const CARD = SCRUB_CARD;
 export function NativeScrubPreview({set, artwork, seconds, left, fallback}: Readonly<{set?: TrickplaySet | null; artwork?: NativeTrickplayStripProps['artwork']; seconds: number; /** The card's centre, in points from the timeline's left edge (`scrubCardCentre`). */ left: number; fallback?: React.ReactNode}>) {
   const theme = useTheme();
   const frame = nativeTrickplayWindow(set, seconds, CARD), image = frame ? frame.tileUrl.startsWith('file://') ? {uri: frame.tileUrl, headers: undefined} : artwork?.(frame.tileUrl) : undefined;
-  if (!frame || !image) return fallback ?? null;
+  const imageUri = image?.uri, imageHeaders = image?.headers;
+  const source = useMemo(() => imageUri ? {uri: imageUri, ...(imageHeaders ? {headers: {...imageHeaders}} : {})} : undefined, [imageUri, imageHeaders]);
+  if (!frame || !source) return fallback ?? null;
   return <View pointerEvents="none" testID="scrub-preview" style={[{position: 'absolute', bottom: 44, left, width: CARD.width, marginLeft: -CARD.width / 2, height: CARD.height, borderRadius: 9,
     overflow: 'hidden', backgroundColor: '#000', borderWidth: 1.5, borderColor: '#edf5fa8c'}, styles.shadowCard]}>
     <View style={[styles.window, frame.window, {transform: [{scaleX: frame.scaleX}, {scaleY: frame.scaleY}]}]}>
-      <Image source={{uri: image.uri, ...(image.headers ? {headers: {...image.headers}} : {})}} resizeMethod="scale" fadeDuration={0} style={[styles.sheet, frame.sheet]}/>
+      <Image source={source} resizeMethod="scale" fadeDuration={0} style={[styles.sheet, frame.sheet]}/>
     </View>
     <View style={{position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: 14, paddingBottom: 5, alignItems: 'center'}}>
-      <Svg style={StyleSheet.absoluteFill} width="100%" height="100%"><Defs><LinearGradient id="scrub-scrim" x1="0" y1="1" x2="0" y2="0">
-        <Stop offset="0" stopColor="#03080c" stopOpacity=".85"/><Stop offset="1" stopColor="#03080c" stopOpacity="0"/></LinearGradient></Defs><Rect width="100%" height="100%" fill="url(#scrub-scrim)"/></Svg>
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.scrubScrim]}/>
       <Text style={[shellType(14, 800, 'normal', 0, theme.textScale), {color: '#edf5fa', fontVariant: ['tabular-nums']}]}>{clockText(seconds)}</Text>
     </View>
   </View>;
@@ -72,6 +74,7 @@ export function NativeScrubPreview({set, artwork, seconds, left, fallback}: Read
 
 const styles = StyleSheet.create({
   shadowCard: {shadowColor: '#000', shadowOpacity: .9, shadowRadius: 17, shadowOffset: {width: 0, height: 18}},
+  scrubScrim: {experimental_backgroundImage: 'linear-gradient(to top, rgba(3,8,12,0.85) 0%, rgba(3,8,12,0) 100%)'},
   window: {position: 'absolute', left: 0, top: 0, overflow: 'hidden', transformOrigin: 'left top'},
   sheet: {position: 'absolute'},
 });

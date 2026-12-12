@@ -49,6 +49,7 @@ export class NativeWatchControls {
   private readonly isTV: boolean;
   private readonly time: NativeWatchControlClock;
   private hiddenByBack = false;
+  private hasSource = false;
   private gestureScrubbing = false;
   private overlayHeld = false;
   private scrubCancel?: {cancel: () => void};
@@ -76,6 +77,10 @@ export class NativeWatchControls {
   private suppressed(): boolean {return !this.context.expanded || !!this.state.panel && this.context.hiddenByPanel;}
   source(fence: PlaybackFence | undefined, context: NativeWatchControlContext): void {
     const changed = fence ? !sameFence(this.state.fence, fence) : !!this.state.fence;
+    if (this.hasSource && !changed && this.context.expanded === context.expanded && this.context.autoHide === context.autoHide
+      && this.context.hiddenByPanel === context.hiddenByPanel && this.context.paused === context.paused
+      && this.context.scrubbing === context.scrubbing && this.context.focusHeld === context.focusHeld) return;
+    this.hasSource = true;
     const unpinned = !this.pinned();
     this.context = context;
     // The request belongs to the page that made it: a fence change, a dock collapse or an

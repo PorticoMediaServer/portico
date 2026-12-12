@@ -3,7 +3,7 @@ import {TVControlLabel} from './TVControlLabel';
 import {Text, View} from 'react-native';
 import {GestureDetector} from 'react-native-gesture-handler';
 import Animated, {cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
-import Svg, {Defs, LinearGradient, Path, Rect, Stop, Text as SvgText} from 'react-native-svg';
+import Svg, {Path, Text as SvgText} from 'react-native-svg';
 import type {PlaybackFence, SegmentMarker} from '../../../../../packages/player-core/src';
 import {channelSeconds} from '../../../../../packages/client-core/src/playback/linear-protocol';
 import {channelTint, playbackIdentity} from '../../../../../packages/client-core/src/presentation/kit-model';
@@ -296,6 +296,9 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     <Button focusId="watch-skip-action" testID="watch-skip-action" disabled={!promptMotion.interactive} focusable={promptMotion.interactive} pressDurationMs={90} pressScale={.96} variant="primary" size={phone ? 'compact' : 'hero'} preferredFocus={false} icon="i-next" iconSize={phone ? 18 : undefined}
       style={phone ? {height: 44, paddingHorizontal: 16, borderRadius: 10, opacity: 1} : {opacity: 1}} textStyle={phone ? shellType(15, 700, 'normal', 0, 1) : undefined}
       onPress={promptMotion.interactive && prompt ? () => skipSegment(prompt) : undefined}>{t('player.skip', {kind: paintedPrompt.kind})}</Button></Animated.View> : undefined;
+  const liveTime = (active: boolean, format: (positionSeconds: number) => string): React.ReactNode => playback.subscribe
+    ? <WatchLiveTime playback={playback} active={active} fallback={source.playback.positionSeconds} format={format}/>
+    : format(source.playback.positionSeconds);
   const skipNodes = skipOfferNode ?? skipNoticeNode ?? skipPromptNode;
   if (!theme.isTV && compact && width < 600 && !tablet && !linear && !props.edgeInsets?.right) {
     const admitted = !initialPlayer || initialPlayer.controlsAdmitted;
@@ -315,7 +318,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
           {icon('options', 'i-sliders', t('player.opt.menu'), () => panel('options'))}
         </>}
         transport={props.waiting || stillWatching ? null : transport}
-        times={{position: clockText(source.playback.positionSeconds) ?? '', duration: clockText(source.playback.duration)}}
+        times={{position: liveTime(visible, pos => clockText(pos) ?? ''), duration: clockText(source.playback.duration)}}
         scrubber={<NativeWatchTimeline source={source} controls={controls} playback={playback} artwork={props.artwork} compact
           enabled={controlsEnabled} onPreview={setLanding} reportError={props.reportError} skipBackSeconds={props.skipBackSeconds}
           skipForwardSeconds={props.skipForwardSeconds}/>}
@@ -370,7 +373,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
                 reportError={props.reportError} skipBackSeconds={props.skipBackSeconds} skipForwardSeconds={props.skipForwardSeconds}/>
             </View>
             <View style={{height: 18, marginHorizontal: 32, flexDirection: 'row', alignItems: 'center'}}>
-              <Text style={[theme.type.bodyStrong, shellType(13, 600, 'normal', 0, 1), {color: theme.colors.text, fontVariant: ['tabular-nums']}]}>{clockText(source.playback.positionSeconds)}</Text>
+              <Text style={[theme.type.bodyStrong, shellType(13, 600, 'normal', 0, 1), {color: theme.colors.text, fontVariant: ['tabular-nums']}]}>{liveTime(visible, pos => clockText(pos) ?? '')}</Text>
               <View style={{flex: 1}}/>
               {linear && behindLive > 5 && props.goLive
                 ? <Focusable focusId="watch-go-live" testID="watch-go-live" accessibilityRole="button" focusable={controlsEnabled} disabled={!controlsEnabled}
@@ -384,7 +387,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
                       <View style={{width: 6, height: 6, borderRadius: 3, backgroundColor: theme.colors.record}}/>
                       <Text style={[theme.type.bodyStrong, shellType(13, 600, 'normal', 0, 1), {color: theme.colors.text}]}>{t('next.kit.live')}</Text>
                     </View>
-                  : <Text style={[theme.type.bodyStrong, shellType(13, 600, 'normal', 0, 1), {color: theme.colors.textSecondary, fontVariant: ['tabular-nums']}]}>{clockText(Math.max(0, source.playback.duration - source.playback.positionSeconds))}</Text>}
+                  : <Text style={[theme.type.bodyStrong, shellType(13, 600, 'normal', 0, 1), {color: theme.colors.textSecondary, fontVariant: ['tabular-nums']}]}>{liveTime(visible, pos => clockText(Math.max(0, source.playback.duration - pos)) ?? '')}</Text>}
             </View>
             <View style={{height: 62, marginTop: 8}}>
               <View pointerEvents="box-none" style={{position: 'absolute', left: 32, right: 32, top: 0, height: 62, flexDirection: 'row', alignItems: 'center'}}>
@@ -425,12 +428,12 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
             {liveButtons(44)}
           </View>
           <View style={{height: 44, flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: stacked ? 12 : 0}}>
-            <Text style={[theme.type.bodyStrong, shellType(12.5, 600, 'normal', 0, 1), {color: theme.colors.text, fontVariant: ['tabular-nums']}]}>{clockText(source.playback.positionSeconds)}</Text>
+            <Text style={[theme.type.bodyStrong, shellType(12.5, 600, 'normal', 0, 1), {color: theme.colors.text, fontVariant: ['tabular-nums']}]}>{liveTime(visible, pos => clockText(pos) ?? '')}</Text>
             <View style={{flex: 1}}>
               <NativeWatchTimeline source={source} controls={controls} playback={playback} compact={false} enabled={controlsEnabled} liveEdge={liveEdge} onPreview={setLanding}
                 reportError={props.reportError} skipBackSeconds={props.skipBackSeconds} skipForwardSeconds={props.skipForwardSeconds}/>
             </View>
-            <Text style={[theme.type.bodyStrong, shellType(12.5, 600, 'normal', 0, 1), {color: theme.colors.textSecondary, fontVariant: ['tabular-nums']}]}>{clockText(Math.max(0, source.playback.duration - source.playback.positionSeconds))}</Text>
+            <Text style={[theme.type.bodyStrong, shellType(12.5, 600, 'normal', 0, 1), {color: theme.colors.textSecondary, fontVariant: ['tabular-nums']}]}>{liveTime(visible, pos => clockText(Math.max(0, source.playback.duration - pos)) ?? '')}</Text>
           </View>
           <View style={{height: stacked ? 80 : 84, alignItems: 'center', justifyContent: 'center', marginTop: stacked ? 9 : 0}}>{transport}</View>
           <View style={{height: 44, flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: stacked ? 10 : 0}}>
@@ -503,11 +506,11 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
           transport: {id: 'watch-transport', orientation: 'horizontal', entry: barEntry, enabled: controlsEnabled, stops: {down: true},
             edges: {up: barUp ? 'watch-failed' : liveEdgeAction ? 'watch-live-edge' : 'watch-seek-region', right: promptEntry ? 'watch-skip' : undefined}}}}
         scrubber={seek} scrubbing={held} markers={markers} hints={hints}
-        times={{position: clockText(source.playback.positionSeconds) ?? '',
-          remaining: remaining === undefined ? undefined : linear ? remaining : `-${remaining}`,
+        times={{position: liveTime(tvChromeVisible, pos => clockText(pos) ?? ''),
+          remaining: remaining === undefined ? undefined : liveTime(tvChromeVisible, pos => {const rem = clockText(Math.max(0, source.playback.duration - pos)); return rem === undefined ? '' : linear ? rem : `-${rem}`;}),
           behind: linear && behindLive > 30 ? t('player.live.behindLive', {duration: durationText(Math.max(60, Math.round(behindLive / 60) * 60), t)}) : undefined,
           clock: !linear ? wallClock(now) : undefined,
-          endsAt: !linear ? t('next.watch.ends', {time: wallClock(now + remainingSeconds * 1000)}) : undefined}}
+          endsAt: !linear ? liveTime(tvChromeVisible, pos => t('next.watch.ends', {time: wallClock(now + Math.max(0, source.playback.duration - pos) * 1000)})) : undefined}}
         timeAction={liveEdgeAction ? <FocusRegion id="watch-live-edge" entry="watch-go-live" edges={{up: 'watch-seek-region', down: 'watch-transport'}} enabled={controlsEnabled}><Focusable focusId="watch-go-live" testID="watch-go-live" accessibilityRole="button" focusable={controlsEnabled} disabled={!controlsEnabled}
                   onPress={() => {if (controlsCurrent() && props.goLive) {controls.reveal(fence); props.goLive(fence);}}}
                   style={{height: 48, paddingHorizontal: 20, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: 'rgba(237,245,250,.14)'}}>
@@ -557,8 +560,8 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
         onCast={props.onCast ? () => {if (controlsCurrent()) props.onCast!(fence, castButton);} : undefined}
         onPictureInPicture={pipOffered ? () => {if (controlsCurrent()) props.onPictureInPicture!(fence);} : undefined}
         transport={props.waiting || stillWatching ? null : transport}
-        times={{position: clockText(source.playback.positionSeconds) ?? '',
-          remaining: `-${clockText(Math.max(0, source.playback.duration - source.playback.positionSeconds))}`}}
+        times={{position: liveTime(visible, pos => clockText(pos) ?? ''),
+          remaining: liveTime(visible, pos => `-${clockText(Math.max(0, source.playback.duration - pos))}`)}}
         scrubber={<NativeWatchTimeline source={source} controls={controls} playback={playback} artwork={props.artwork} compact={false}
           enabled={controlsEnabled} onPreview={setLanding} reportError={props.reportError} skipBackSeconds={props.skipBackSeconds}
           skipForwardSeconds={props.skipForwardSeconds}/>}
@@ -577,10 +580,10 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     <FocusRegion id="watch-surface" entry="watch-picture" style={{position: 'absolute', inset: 0}}><Focusable ref={picture} focusId="watch-picture" testID="watch-picture" focusTreatment="none" accessibilityRole="button" accessibilityLabel={identity?.title ?? t('player.opt.menu')}
       focusable={false} onPress={() => {if (controlsCurrent()) controls.toggleVisibility(fence);}} style={{position: 'absolute', inset: 0}}/></FocusRegion>
     <Animated.View pointerEvents={visible ? 'box-none' : 'none'} accessibilityElementsHidden={!visible} importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'} style={[{position: 'absolute', inset: 0}, fade]}>
-      {width > 0 && height > 0 && <Svg pointerEvents="none" width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{position: 'absolute', left: 0, top: 0}}><Defs>
-        <LinearGradient id="watch-top" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor="#03080c" stopOpacity={.82}/><Stop offset="0.36" stopColor="#03080c" stopOpacity={0}/></LinearGradient>
-        <LinearGradient id="watch-bottom" x1="0" y1="1" x2="0" y2="0"><Stop offset="0" stopColor="#03080c" stopOpacity={.92}/><Stop offset="0.5" stopColor="#03080c" stopOpacity={0}/></LinearGradient>
-      </Defs><Rect width={width} height={height} fill="url(#watch-top)"/><Rect width={width} height={height} fill="url(#watch-bottom)"/></Svg>}
+      {width > 0 && height > 0 && <>
+        <View pointerEvents="none" accessible={false} style={{position: 'absolute', left: 0, top: 0, width, height, experimental_backgroundImage: 'linear-gradient(to bottom, rgba(3,8,12,0.82) 0%, rgba(3,8,12,0) 36%)'}}/>
+        <View pointerEvents="none" accessible={false} style={{position: 'absolute', left: 0, top: 0, width, height, experimental_backgroundImage: 'linear-gradient(to top, rgba(3,8,12,0.92) 0%, rgba(3,8,12,0) 50%)'}}/>
+      </>}
       <FocusRegion id="watch-controls" orientation="horizontal" entry={barEntry} style={{position: 'absolute', inset: 0}}>
         <View style={{position: 'absolute', top: (compact ? 4 : 12) + (props.edgeInsets?.top ?? 0), left: (side ?? (compact ? 6 : 54)) + (props.edgeInsets?.left ?? 0), right: (side ?? (compact ? 6 : 54)) + (props.edgeInsets?.right ?? 0), flexDirection: 'row', alignItems: 'center'}}>
           {icon('minimize', 'i-down', t('player.minimize'), () => props.onMinimize(fence), false, false, undefined, minimizeCurrent)}
@@ -611,7 +614,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
             <NativeWatchTimeline source={source} controls={controls} playback={playback} artwork={props.artwork} compact={compact} enabled={controlsEnabled} liveEdge={liveEdge} onPreview={setLanding} reportError={props.reportError} skipBackSeconds={props.skipBackSeconds} skipForwardSeconds={props.skipForwardSeconds}/>
           </View>}
           <View style={{flexDirection: 'row', alignItems: 'center', gap: 12}}>
-            <Text style={[theme.type.bodyStrong, shellType(12.5, 600, 'normal', 0, 1), {color: theme.colors.text, fontVariant: ['tabular-nums']}]}>{clockText(source.playback.positionSeconds)}</Text>
+            <Text style={[theme.type.bodyStrong, shellType(12.5, 600, 'normal', 0, 1), {color: theme.colors.text, fontVariant: ['tabular-nums']}]}>{liveTime(visible, pos => clockText(pos) ?? '')}</Text>
             {linear && behindLive > 30 && <Text style={[theme.type.bodyStrong, shellType(12, 600, 'normal', 0, 1), {marginLeft: 8, color: theme.colors.textSecondary}]}>{t('player.live.behindLive', {duration: durationText(Math.max(60, Math.round(behindLive / 60) * 60), t)})}</Text>}
             {/* A channel has no length to show: its upright row reads the position (and how far behind live), never "/ 0:00". */}
             {compact && !linear && <Text style={[theme.type.bodyStrong, shellType(12, 600, 'normal', 0, 1), {color: theme.colors.textSecondary}]}>{`/ ${clockText(source.playback.duration)}`}</Text>}
@@ -628,7 +631,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
                     <View style={{width: 7, height: 7, borderRadius: 3.5, backgroundColor: theme.colors.record}}/>
                     <Text style={[theme.type.bodyStrong, shellType(12.5, 600, 'normal', 0, 1), {color: theme.colors.text}]}>{t('next.kit.live')}</Text>
                   </View>
-                : <Text style={[theme.type.bodyStrong, shellType(12.5, 600, 'normal', 0, 1), {color: theme.colors.textSecondary, fontVariant: ['tabular-nums']}]}>{clockText(Math.max(0, source.playback.duration - source.playback.positionSeconds))}</Text>)}
+                : <Text style={[theme.type.bodyStrong, shellType(12.5, 600, 'normal', 0, 1), {color: theme.colors.textSecondary, fontVariant: ['tabular-nums']}]}>{liveTime(visible, pos => clockText(Math.max(0, source.playback.duration - pos)) ?? '')}</Text>)}
             {compact && !linear && <>{qualityChip(true)}{props.fullWindowRequest?.() && controls.canFullWindow() && !controls.getSnapshot().fullWindow && icon('fullscreen', 'i-fs', t('next.states.shortcut.fullscreen'), () => {if (current() && props.fullWindowRequest?.()) controls.setFullWindow(fence, true);})}</>}
           </View>
           {compact && linear && <View testID="watch-live-pills" style={{flexDirection: 'row', alignItems: 'center', marginTop: 6, gap: 8}}>
@@ -666,4 +669,24 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
 function LandingTime({store, fallback}: {store: LandingStore; fallback: number}) {
   const landing = useSyncExternalStore(store.subscribe, store.get, store.get);
   return <>{defaultI18n.t('player.hint.playFrom', {time: clockText(landing ?? fallback)})}</>;
+}
+
+const noClockSubscribe = () => () => {};
+
+/** 1 Hz time read-out leaf subscribed only while player controls are visible, so 2-4 Hz progress
+ *  ticks never re-render WatchChromeView, PlayerChromeFrame, or WatchHostView. */
+function WatchLiveTime({playback, active, fallback, format}: {
+  playback: WatchChromeViewProps['playback'];
+  active: boolean;
+  fallback: number;
+  format: (positionSeconds: number) => string;
+}) {
+  const subscribe = active && playback.subscribe ? playback.subscribe : noClockSubscribe;
+  const readSecond = () => {
+    if (!active || !playback.subscribe) return Math.floor(fallback);
+    const raw = playback.getSnapshot().playback?.positionSeconds;
+    return typeof raw === 'number' && Number.isFinite(raw) ? Math.floor(raw) : Math.floor(fallback);
+  };
+  const second = useSyncExternalStore(subscribe, readSecond, readSecond);
+  return <>{format(second)}</>;
 }

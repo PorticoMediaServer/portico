@@ -2,7 +2,6 @@ import React, {type ReactNode} from 'react';
 import {StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent} from 'react-native';
 import {PlayerBeside, PlayerCompact, PlayerNameTags} from '../player/parts';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import {frameSpec} from '@portico/design';
 import {alpha} from '../shell/visual';
 import {useTheme} from '../theme';
@@ -10,7 +9,7 @@ import {FocusRegion, StartFocusScope, type FocusRegionProps} from '../focus';
 import {useFrameMetrics, usePlayerUpright} from './metrics';
 
 /** The time read-outs; the frame places them for the form (under the scrubber, either side of it, or as one clock). */
-export type PlayerReadouts = Readonly<{position: string; /** With a minus sign: the time left. */ remaining?: string; duration?: string; /** "Ends 4:48 PM". */ endsAt?: string; /** Said in place of the time left. */ live?: string; /** Live TV, after the position: "2 min behind live". */ behind?: string;
+export type PlayerReadouts = Readonly<{position: ReactNode; /** With a minus sign: the time left. */ remaining?: ReactNode; duration?: string; /** "Ends 4:48 PM". */ endsAt?: ReactNode; /** Said in place of the time left. */ live?: string; /** Live TV, after the position: "2 min behind live". */ behind?: string;
   /** TV: the time of day, large at the top right with `endsAt` under it (tv-player 1). */ clock?: string}>;
 /** The video player's four drawn forms: upright (the 16:9 strip and the watch page), a phone on its side, the wide form
  * (tablet-play) and TV. */
@@ -73,16 +72,16 @@ export type PlayerChromeFrameProps = Readonly<{
   startFocus?: string;
 }>;
 
-/** The top and bottom scrims over the picture, from the spec's stops. */
-function Shade() {
+/** The top and bottom scrims over the picture, from the spec's stops (native linear-gradient, zero full-screen SVG). */
+const Shade = React.memo(function Shade() {
   const theme = useTheme(), {width, height} = useWindowDimensions(), spec = frameSpec.player.scrim;
   if (!(width > 0 && height > 0)) return null;
-  const stops = (list: readonly (readonly number[])[]) => list.map(([opacity, at]) => <Stop key={at} offset={Math.min(1, at / height)} stopColor={theme.colors.livePlayerScrim} stopOpacity={opacity}/>);
-  return <Svg pointerEvents="none" accessible={false} width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={StyleSheet.absoluteFill}>
-    <Defs><LinearGradient id="player-shade-top" x1="0" y1="0" x2="0" y2="1">{stops(spec.top)}</LinearGradient><LinearGradient id="player-shade-bottom" x1="0" y1="1" x2="0" y2="0">{stops(spec.bottom)}</LinearGradient></Defs>
-    <Rect width={width} height={height} fill="url(#player-shade-top)"/><Rect width={width} height={height} fill="url(#player-shade-bottom)"/>
-  </Svg>;
-}
+  const stops = (list: readonly (readonly number[])[]) => list.map(([opacity, at]) => `${alpha(theme.colors.livePlayerScrim, opacity)} ${(Math.min(1, at / height) * 100).toFixed(2)}%`).join(', ');
+  return <>
+    <View pointerEvents="none" accessible={false} style={[StyleSheet.absoluteFill, {experimental_backgroundImage: `linear-gradient(to bottom, ${stops(spec.top)})`}]}/>
+    <View pointerEvents="none" accessible={false} style={[StyleSheet.absoluteFill, {experimental_backgroundImage: `linear-gradient(to top, ${stops(spec.bottom)})`}]}/>
+  </>;
+});
 
 /** Frame 7, the video player's chrome, in its three drawn forms. Tablet and TV (tablet-play, tv-player): the picture
  * fills the window; top bar, then a bar of scrubber, read-outs and a row of left end, transport, right end. A phone on

@@ -1,4 +1,4 @@
-import React, {useRef, type Ref} from 'react';
+import React, {useCallback, useMemo, useRef, type Ref} from 'react';
 import {FlatList, ScrollView, Text, View} from 'react-native';
 import {frameSpec} from '@portico/design';
 import type {ContentEntry} from '../../../../../packages/client-core/src/library-content';
@@ -112,18 +112,31 @@ export function SearchResultRow({entry, group, runtime, actions, selection}: {
   </View>;
 }
 
+const MemoSearchGridCard = React.memo(SearchGridCard);
+
 export function SearchResultsGrid({entries, group, runtime, actions, selection, scrollRef, footer, onMore}: {
   entries: readonly SearchEntry[]; group: SearchGroup; runtime: NativeShellRuntime; actions: NativeSearchActions; selection?: NativeSearchSelectionPort;
   scrollRef: Ref<FlatList<SearchEntry>>; footer?: React.ReactElement; onMore?: () => void;
 }) {
   const frame = useFrameMetrics(), theme = useTheme(), gap = theme.space.sm, columns = 3;
   const width = (frame.width - 2 * frame.gutter - (columns - 1) * gap) / columns;
+  const columnWrapperStyle = useMemo(() => ({gap}), [gap]);
+  const contentContainerStyle = useMemo(
+    () => ({paddingHorizontal: frame.gutter, paddingTop: frame.sectionGap / 2, gap, paddingBottom: frame.bottomClear}),
+    [frame.gutter, frame.sectionGap, gap, frame.bottomClear],
+  );
+  const keyExtractor = useCallback((entry: SearchEntry) => nativeSearchEntryKey(group, entry), [group]);
+  const renderItem = useCallback(
+    ({item}: {item: SearchEntry}) => <MemoSearchGridCard entry={item} group={group} runtime={runtime} actions={actions}
+      selection={selection?.item(item, group)} width={width} titleLines={0}/>,
+    [group, runtime, actions, selection, width],
+  );
   return <FlatList ref={scrollRef} key={group} data={entries} numColumns={columns} testID={`search-grid-${group}`}
-    columnWrapperStyle={{gap}} contentContainerStyle={{paddingHorizontal: frame.gutter, paddingTop: frame.sectionGap / 2, gap, paddingBottom: frame.bottomClear}}
-    keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" keyExtractor={entry => nativeSearchEntryKey(group, entry)}
+    columnWrapperStyle={columnWrapperStyle} contentContainerStyle={contentContainerStyle}
+    keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" keyExtractor={keyExtractor}
+    initialNumToRender={12} maxToRenderPerBatch={9} windowSize={5} updateCellsBatchingPeriod={50} removeClippedSubviews={!theme.isTV}
     onEndReached={onMore} onEndReachedThreshold={.5} ListFooterComponent={footer}
-    renderItem={({item}) => <SearchGridCard entry={item} group={group} runtime={runtime} actions={actions}
-      selection={selection?.item(item, group)} width={width} titleLines={0}/>}/>;
+    renderItem={renderItem}/>;
 }
 
 export function SearchLoading({elapsed}: {elapsed: number}) {
@@ -137,13 +150,19 @@ export function SearchResultShelf({entries, group, title, count, runtime, action
 }) {
   const frame = useFrameMetrics(), theme = useTheme(), columns = 7, gap = theme.space.sm;
   const width = Math.max(1, Math.floor((frame.width - frame.gutter - frame.rightGutter - (columns - 1) * gap) / columns));
+  const contentContainerStyle = useMemo(() => ({paddingLeft: frame.gutter, paddingRight: frame.rightGutter, gap}), [frame.gutter, frame.rightGutter, gap]);
+  const keyExtractor = useCallback((entry: SearchEntry) => nativeSearchEntryKey(group, entry), [group]);
+  const renderItem = useCallback(
+    ({item}: {item: SearchEntry}) => <MemoSearchGridCard entry={item} group={group} runtime={runtime} actions={actions}
+      selection={selection?.item(item, group)} width={width} titleLines={0}/>,
+    [group, runtime, actions, selection, width],
+  );
   const footer = failure ? <View style={{width: width * 2, paddingLeft: gap}}><StateView {...failure}/></View> : loading
     ? <LoadingPaint ready={false} style={{marginLeft: gap}} skeleton={<SkeletonBlock width={width} height={group === 'movies' || group === 'shows' ? 1.5 * width : width}/>}/> : null;
   return <SearchSection title={title} detail={count}><TVRow><FlatList horizontal testID={`search-shelf-${group}`} data={entries}
-    contentContainerStyle={{paddingLeft: frame.gutter, paddingRight: frame.rightGutter, gap}}
+    contentContainerStyle={contentContainerStyle}
     keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false}
-    keyExtractor={entry => nativeSearchEntryKey(group, entry)} initialNumToRender={columns}
+    keyExtractor={keyExtractor} initialNumToRender={columns} maxToRenderPerBatch={6} windowSize={5} updateCellsBatchingPeriod={50}
     onEndReached={onMore} onEndReachedThreshold={1} ListFooterComponent={footer}
-    renderItem={({item}) => <SearchGridCard entry={item} group={group} runtime={runtime} actions={actions}
-      selection={selection?.item(item, group)} width={width} titleLines={0}/>}/></TVRow></SearchSection>;
+    renderItem={renderItem}/></TVRow></SearchSection>;
 }

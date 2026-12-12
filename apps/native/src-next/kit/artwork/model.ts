@@ -27,6 +27,44 @@ export function artworkFrame(width: number, height: number, intrinsicWidth: numb
   return {width: w, height: h, left: left === 0 ? 0 : left, top: top === 0 ? 0 : top};
 }
 
+/** Cap decoded bitmap density so 3x phones and low-RAM lite devices never decode multi-megapixel
+ *  bitmaps into small card slots. Blurred washes only need 1x samples before the Gaussian pass. */
+export function artworkDecodeScale(pixelRatio: number, lite: boolean, blurRadius?: number): number {
+  const dpr = Number.isFinite(pixelRatio) && pixelRatio > 0 ? pixelRatio : 1;
+  if (blurRadius !== undefined && Number.isFinite(blurRadius) && blurRadius > 0) return Math.min(dpr, 1);
+  return Math.min(dpr, lite ? 1.5 : 2);
+}
+
+/** React Native Android's ReactImageView computes ResizeOptions as `round(viewPx * resizeMultiplier)`
+ *  where `viewPx` is already in physical pixels. Keep the multiplier at 1x for blurred art, lite
+ *  devices, and 3x screens (where viewPx is already 3x dp) to avoid 4x bitmap RAM waste. */
+export function artworkResizeMultiplier(pixelRatio: number, lite: boolean, blurRadius?: number): number {
+  const dpr = Number.isFinite(pixelRatio) && pixelRatio > 0 ? pixelRatio : 1;
+  if (blurRadius !== undefined && Number.isFinite(blurRadius) && blurRadius > 0) return 1;
+  if (lite || dpr >= 2.5) return 1;
+  return dpr >= 2 ? 1.25 : 1.5;
+}
+
+/** True only for tiny 64px ambient colour washes, which must stay at their 64px decoded bitmap
+ *  instead of being upscaled to a full-screen display box. Fixed-URL avatars and channel logos
+ *  still downsample to their rendered slot size. */
+export function isAmbientArtworkSource(source: ArtworkSource, uri: string): boolean {
+  const maxEdge = (source as {maxEdge?: unknown}).maxEdge;
+  if (typeof maxEdge === 'number' && maxEdge > 0 && maxEdge <= 64) return true;
+  return /[?&]size=ambient-/.test(uri);
+}
+
+/** Deterministic string fingerprint for image request headers so referentially fresh header maps
+ *  with identical values do not bust Artwork's memoized Image source. */
+export function artworkHeadersKey(headers: Readonly<Record<string, string>> | undefined): string {
+  if (!headers) return '';
+  const keys = Object.keys(headers);
+  if (keys.length === 0) return '';
+  if (keys.length === 1) return `${keys[0]}:${headers[keys[0]]}`;
+  keys.sort();
+  return keys.map(key => `${key}:${headers[key]}`).join('\n');
+}
+
 /** Headers stay on the native Image; scheduler identity never becomes a request URL. A display
  * size (painted points and screen scale) lets the platform decode at that size, not the file's. */
 export function artworkAttemptSource(source: ArtworkSource, uri: string, attempt: number, display?: {width: number; height: number; scale: number}) {

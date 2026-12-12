@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {Text, View} from 'react-native';
 import {useTVKeyEvent} from '../../platform/tv-keys';
 import Animated, {useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
@@ -15,8 +15,53 @@ import {BlurView, glassRecipe} from '../../platform/native-blur';
 import {registerOverlayKeys} from '../../platform/overlay-keys';
 import {commandAllowed, dockCommand, listeningTransportAction, playbackPosition, progressOf, seekBounds, seekTo} from './model';
 import {alpha, DockFacts, dockStyles as s, dockType, LevelMeter} from './visual';
-import type {DockAction, DockRenderProps} from './types';
+import type {DockAction, DockProgressSource, DockRenderOccupant, DockRenderProps} from './types';
 import {registerBack} from '../navigation/back';
+
+const noProgressSubscribe = () => () => {};
+
+/** Isolated progress strip for the quiet TV top-right pill so 2-4 Hz ticks never re-render NowPlayingCard. */
+function NowPlayingQuietProgress({occupant, progressSource, playing}: {occupant: DockRenderOccupant; progressSource?: DockProgressSource; playing: boolean}) {
+  const theme = useTheme();
+  const readProgress = useCallback(() => {
+    if (!progressSource) return progressOf(occupant);
+    const bounds = seekBounds(occupant);
+    if (!bounds) return undefined;
+    const span = bounds.end - bounds.start;
+    return span > 0 ? Math.max(0, Math.min(1, (progressSource.getPositionSeconds() - bounds.start) / span)) : 0;
+  }, [occupant, progressSource]);
+  const progress = useSyncExternalStore(progressSource ? progressSource.subscribe : noProgressSubscribe, readProgress);
+  if (progress === undefined) return null;
+  return <View pointerEvents="none" style={{position: 'absolute', left: 0, right: 0, bottom: 0, height: 4, backgroundColor: alpha(theme.colors.text, .14)}}>
+    <View style={{height: 4, width: `${progress * 100}%`, backgroundColor: playing ? theme.colors.accentStrong : alpha(theme.colors.text, .5)}}/>
+  </View>;
+}
+
+/** Isolated seek bar + time read-outs for the expanded TV Now Playing flyout. */
+function NowPlayingExpandedSeek({occupant, progressSource, bounds, testID, visible, seek, fold, onFocusChange, seekWidth}: {
+  occupant: DockRenderOccupant; progressSource?: DockProgressSource; bounds: Readonly<{start: number; end: number}> | undefined;
+  testID?: string; visible: boolean; seek: (value: number) => void; fold: () => void;
+  onFocusChange: (focused: boolean) => void; seekWidth: React.MutableRefObject<number>;
+}) {
+  const theme = useTheme(), t = defaultI18n.t, p = occupant.presentation;
+  const readPosition = useCallback(
+    () => progressSource ? progressSource.getPositionSeconds() : playbackPosition(occupant),
+    [occupant, progressSource],
+  );
+  const position = useSyncExternalStore(progressSource ? progressSource.subscribe : noProgressSubscribe, readPosition);
+  const progress = bounds && bounds.end > bounds.start ? Math.max(0, Math.min(1, (position - bounds.start) / (bounds.end - bounds.start))) : undefined;
+  return <>
+    <Focusable testID={controlID(testID, 'seek')} accessibilityRole="adjustable" accessibilityLabel={t('player.position')} focusRadius={8} disabled={!visible || !p.capabilities.seek || !bounds}
+      accessibilityValue={{min: bounds?.start, max: bounds?.end, now: position, text: clockText(position)}}
+      accessibilityActions={[{name: 'increment'}, {name: 'decrement'}]} onAccessibilityAction={event => seek(readPosition() + (event.nativeEvent.actionName === 'decrement' ? -p.skipBackSeconds : p.skipForwardSeconds ?? p.skipBackSeconds))}
+      onFocus={() => onFocusChange(true)} onBlur={() => onFocusChange(false)} onLongPressAction={fold} onLayout={event => {seekWidth.current = event.nativeEvent.layout.width;}}
+      onPress={event => {if (bounds) seek(bounds.start + Math.max(0, Math.min(1, event.nativeEvent.locationX / seekWidth.current)) * (bounds.end - bounds.start));}}
+      style={{height: 8, borderRadius: 8, marginTop: 28, backgroundColor: alpha(theme.colors.text, .2)}}>
+      {progress !== undefined && <View pointerEvents="none" style={{height: 8, borderRadius: 8, width: `${progress * 100}%`, backgroundColor: theme.colors.text}}/>}
+    </Focusable>
+    <View style={{flexDirection: 'row', justifyContent: 'space-between', marginTop: 10}}>{[position, p.durationSeconds].map((seconds, index) => <Text key={index} style={[dockType(theme, 20, 600), {color: theme.colors.textTertiary, fontVariant: ['tabular-nums']}]}>{clockText(seconds)}</Text>)}</View>
+  </>;
+}
 
 export type NowPlayingCardProps = DockRenderProps & {
   expanded?: boolean;
@@ -31,7 +76,7 @@ export type NowPlayingCardProps = DockRenderProps & {
 const sourceSurfaces = {quiet: '#09131b', expanded: '#0f1d28'} as const;
 const tvRailShiftPx = 270;
 
-export function NowPlayingCard({occupant, onAction, expanded = false, railExpanded = false, onExpandedChange, returnFocusRef, returningFromPlayer = false, visible = true, style, testID}: NowPlayingCardProps) {
+export function NowPlayingCard({occupant, onAction, progressSource, expanded = false, railExpanded = false, onExpandedChange, returnFocusRef, returningFromPlayer = false, visible = true, style, testID}: NowPlayingCardProps) {
   const theme = useTheme(), motion = useMotion(), t = defaultI18n.t;
   const opener = useRef<View>(null), pause = useRef<View>(null);
   const registry = useOptionalFocusRegistry();
@@ -46,7 +91,6 @@ export function NowPlayingCard({occupant, onAction, expanded = false, railExpand
   const fade = useSharedValue(1);
   const railShift = useSharedValue(railExpanded ? 1 : 0);
   const {presentation: p, playback} = occupant;
-  const progress = progressOf(occupant);
   const wasExpanded = useRef(false), restoringOpener = useRef(returningFromPlayer);
   const fold = useCallback(() => onExpandedChange(false), [onExpandedChange]);
   useEffect(() => {
@@ -103,7 +147,10 @@ export function NowPlayingCard({occupant, onAction, expanded = false, railExpand
   useTVKeyEvent(event => {
     if (!expanded || !visible || event.phase !== 'press') return;
     if (event.key === 'down') fold();
-    else if (seekFocused && (event.key === 'left' || event.key === 'right')) seek(playbackPosition(occupant) + (event.key === 'left' ? -p.skipBackSeconds : p.skipForwardSeconds ?? p.skipBackSeconds));
+    else if (seekFocused && (event.key === 'left' || event.key === 'right')) {
+      const livePos = progressSource ? progressSource.getPositionSeconds() : playbackPosition(occupant);
+      seek(livePos + (event.key === 'left' ? -p.skipBackSeconds : p.skipForwardSeconds ?? p.skipBackSeconds));
+    }
   });
   // TV never has a minimized video surface or a phone's sender controls.
   if (occupant.mode !== 'music' && occupant.mode !== 'audiobook') return null;
@@ -117,7 +164,7 @@ export function NowPlayingCard({occupant, onAction, expanded = false, railExpand
         <View style={{marginTop: 3}}><DockFacts parts={p.identity.subtitle} gap={16} style={{...dockType(theme, 20, 600), color: theme.colors.textSecondary}}/></View>
       </View>
       <View style={[s.center, {width: 28}]}>{playback.playing ? <LevelMeter large/> : <Icon name="i-pause" size={22} color={theme.colors.textTertiary}/>}</View>
-      {progress !== undefined && <View pointerEvents="none" style={{position: 'absolute', left: 0, right: 0, bottom: 0, height: 4, backgroundColor: alpha(theme.colors.text, .14)}}><View style={{height: 4, width: `${progress * 100}%`, backgroundColor: playback.playing ? theme.colors.accentStrong : alpha(theme.colors.text, .5)}}/></View>}
+      <NowPlayingQuietProgress occupant={occupant} progressSource={progressSource} playing={playback.playing}/>
     </Focusable>
   </Animated.View>;
 
@@ -143,15 +190,7 @@ export function NowPlayingCard({occupant, onAction, expanded = false, railExpand
           {p.album?.length ? <View style={{marginTop: 6}}><DockFacts parts={p.album} gap={16} style={{...dockType(theme, 22, 400), color: theme.colors.textTertiary}}/></View> : null}
         </View>
       </View>
-      <Focusable testID={controlID(testID, 'seek')} accessibilityRole="adjustable" accessibilityLabel={t('player.position')} focusRadius={8} disabled={!visible || !p.capabilities.seek || !bounds}
-        accessibilityValue={{min: bounds?.start, max: bounds?.end, now: playbackPosition(occupant), text: clockText(playbackPosition(occupant))}}
-        accessibilityActions={[{name: 'increment'}, {name: 'decrement'}]} onAccessibilityAction={event => seek(playbackPosition(occupant) + (event.nativeEvent.actionName === 'decrement' ? -p.skipBackSeconds : p.skipForwardSeconds ?? p.skipBackSeconds))}
-        onFocus={() => setSeekFocused(true)} onBlur={() => setSeekFocused(false)} onLongPressAction={fold} onLayout={event => {seekWidth.current = event.nativeEvent.layout.width;}}
-        onPress={event => {if (bounds) seek(bounds.start + Math.max(0, Math.min(1, event.nativeEvent.locationX / seekWidth.current)) * (bounds.end - bounds.start));}}
-        style={{height: 8, borderRadius: 8, marginTop: 28, backgroundColor: alpha(theme.colors.text, .2)}}>
-        {progress !== undefined && <View pointerEvents="none" style={{height: 8, borderRadius: 8, width: `${progress * 100}%`, backgroundColor: theme.colors.text}}/>}
-      </Focusable>
-      <View style={{flexDirection: 'row', justifyContent: 'space-between', marginTop: 10}}>{[playbackPosition(occupant), p.durationSeconds].map((seconds, index) => <Text key={index} style={[dockType(theme, 20, 600), {color: theme.colors.textTertiary, fontVariant: ['tabular-nums']}]}>{clockText(seconds)}</Text>)}</View>
+      <NowPlayingExpandedSeek occupant={occupant} progressSource={progressSource} bounds={bounds} testID={testID} visible={visible} seek={seek} fold={fold} onFocusChange={setSeekFocused} seekWidth={seekWidth}/>
       <View style={{flexDirection: 'row', alignItems: 'center', gap: 18, marginTop: 22}}>
         {control('previous', 't-prev', p.previousLabel ?? t('player.previous'))}
         {control(playAction, p.finished ? 'i-restart' : playback.playing ? 't-pause' : 'i-play', playLabel, true)}

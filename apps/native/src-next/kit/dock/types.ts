@@ -60,9 +60,16 @@ export type CastDockOccupant=Readonly<{
 }>;
 export type DockRenderOccupant=DockOccupant|CastDockOccupant;
 export type CastDockBinding=Readonly<{occupant:CastDockOccupant;isCurrent:(identity:CastDockIdentity)=>boolean}>;
+/** Live position subscription for dock progress/clock leaves so 2-4 Hz playback ticks
+ *  never re-render DockHost, MediaBar, or NowPlayingCard chrome. */
+export type DockProgressSource = Readonly<{
+  subscribe: (listener: () => void) => () => void;
+  getPositionSeconds: () => number;
+}>;
 export type DockRenderProps = {
   occupant: DockRenderOccupant;
   onAction: (command: DockCommand) => void;
+  progressSource?: DockProgressSource;
   visible?: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string;
@@ -94,6 +101,7 @@ export type DockHostProps = {
   castView?:CastDockBinding;
   presentation: Readonly<{local?: DockPresentation; remote?: DockPresentation}>;
   onAction: (command: DockCommand) => void;
+  progressSource?: DockProgressSource;
   bottomInset?: number;
   /** The shell's navigation width: the dock sits at the foot of the content beside it. */
   contentInset?: number;

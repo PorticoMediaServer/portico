@@ -43,7 +43,7 @@ import {nativeSignInEnded, rememberNativeSignInHint, type NativeSignInHint, type
 import {nativeIdentityFailure, nativeRouteIdentityFailure, type NativeIdentityFailure, type NativeIdentityServer} from '../platform/identity-failure';
 import {profilePictureSource} from '../platform/profile-avatars';
 import {notOnThisServer} from '../../../../packages/client-core/src/query/server-api';
-import {nativeAmbientSource, type ProfileOption} from '../kit/artwork';
+import {nativeAmbientSource, type AmbientArtSource, type ArtworkSource, type ProfileOption} from '../kit/artwork';
 import {LastLibraryMemory} from './library-memory';
 import {createNativeShellPlaybackAdapter} from '../platform/playback';
 import {nativePlaybackSettings} from './playback-settings';
@@ -627,6 +627,28 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
     };
     cleanups.push(context.subscribePreferences(rememberReadingSettings)); rememberReadingSettings();
     const resolve = (path: string) => current() ? resolveShellMediaUrl(local, path) : undefined;
+    const ARTWORK_CACHE_MAX = 1024;
+    let artworkToken: string | undefined;
+    let artworkBaseUrl: string | undefined;
+    let artworkHeaders: Readonly<Record<string, string>> | undefined;
+    const artworkCache = new Map<string, ArtworkSource>();
+    const ambientCache = new Map<string, AmbientArtSource>();
+    const clearArtworkCaches = () => {artworkCache.clear(); ambientCache.clear();};
+    const currentArtworkHeaders = (): Readonly<Record<string, string>> => {
+      const token = session!.accessToken, baseUrl = local.baseUrl;
+      if (token !== artworkToken || baseUrl !== artworkBaseUrl || !artworkHeaders) {
+        artworkToken = token;
+        artworkBaseUrl = baseUrl;
+        artworkHeaders = Object.freeze({Authorization: `Bearer ${token}`});
+        clearArtworkCaches();
+      }
+      return artworkHeaders;
+    };
+    const memoryWarning = AppState.addEventListener('memoryWarning', () => {
+      clearArtworkCaches();
+      void import('../platform/ArtworkPipeline').then(m => m.evictArtworkMemoryCaches?.()).catch(() => {});
+    });
+    cleanups.push(() => {memoryWarning?.remove?.(); clearArtworkCaches(); artworkToken = undefined; artworkBaseUrl = undefined; artworkHeaders = undefined;});
     const skipBackMs = currentPreferences().effective['playback.skipBackMs'];
     if (typeof skipBackMs !== 'number' || !Number.isFinite(skipBackMs) || skipBackMs < 0) throw Object.assign(new Error('invalid_playback_preference'), {code: 'invalid_response'});
     const playbackSkipSeconds = (direction: 'back' | 'forward') => {
@@ -663,9 +685,34 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
       lyricsEnabled: () => current() && currentPreferences().effective['playback.showSyncedLyrics'] !== false,
       artwork: path => {
         if (!path || !current()) return undefined;
+        const headers = currentArtworkHeaders();
+        const cached = artworkCache.get(path);
+        if (cached) {
+          artworkCache.delete(path);
+          artworkCache.set(path, cached);
+          return cached;
+        }
         const uri = resolve(path);
-        return uri ? {uri, cacheKey: JSON.stringify([scopeIdentity, uri]), headers: {Authorization: `Bearer ${session!.accessToken}`}} : undefined;
-      }, ambient: path => current() ? nativeAmbientSource(ambientArtworkSourceV2(path, {serverId: authority.serverId, viewerId: authority.profileId, authorityKey: scopeIdentity}), resolve, {Authorization: `Bearer ${session!.accessToken}`}) : undefined,
+        if (!uri) return undefined;
+        const entry: ArtworkSource = Object.freeze({uri, cacheKey: JSON.stringify([scopeIdentity, uri]), headers});
+        artworkCache.set(path, entry);
+        if (artworkCache.size > ARTWORK_CACHE_MAX) artworkCache.delete(artworkCache.keys().next().value!);
+        return entry;
+      }, ambient: path => {
+        if (!path || !current()) return undefined;
+        const headers = currentArtworkHeaders();
+        const cached = ambientCache.get(path);
+        if (cached) {
+          ambientCache.delete(path);
+          ambientCache.set(path, cached);
+          return cached;
+        }
+        const entry = nativeAmbientSource(ambientArtworkSourceV2(path, {serverId: authority.serverId, viewerId: authority.profileId, authorityKey: scopeIdentity}), resolve, headers);
+        if (!entry) return undefined;
+        ambientCache.set(path, entry);
+        if (ambientCache.size > ARTWORK_CACHE_MAX) ambientCache.delete(ambientCache.keys().next().value!);
+        return entry;
+      },
       dispose, refresh};
     // Spreading the bindings evaluates their account getter. Keep that private menu
     // behind the live authority too, instead of retaining the copied menu on retirement.

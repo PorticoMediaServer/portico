@@ -5,7 +5,7 @@ import {artworkArrivalScreen, type createArtworkArrivals} from '../../platform/a
 import {useTheme} from '../theme';
 import {useLiteEffects, useReducedMotion} from '../useMotion';
 import {artworkDescriptor} from '../../../../../packages/client-core/src/artwork/index';
-import {artworkArrivalDuration, artworkAttemptSource, artworkFrame, artworkPlaceholderState} from './model';
+import {artworkArrivalDuration, artworkAttemptSource, artworkDecodeScale, artworkFrame, artworkHeadersKey, artworkPlaceholderState, artworkResizeMultiplier, isAmbientArtworkSource} from './model';
 import type {ArtworkProps, ArtworkSource} from './types';
 import {Picture} from './Picture';
 
@@ -55,16 +55,33 @@ export function ArtworkShimmer({width, animate, testID}: {width: number; animate
   </View>;
 }
 
+const DESCRIPTOR_CACHE_LIMIT = 512;
+const descriptorCache = new Map<string, ReturnType<typeof artworkDescriptor>>();
+function cachedDescriptor(uri: string): ReturnType<typeof artworkDescriptor> {
+  if (descriptorCache.has(uri)) {
+    const hit = descriptorCache.get(uri);
+    descriptorCache.delete(uri);
+    descriptorCache.set(uri, hit);
+    return hit;
+  }
+  const parsed = artworkDescriptor(uri);
+  descriptorCache.set(uri, parsed);
+  if (descriptorCache.size > DESCRIPTOR_CACHE_LIMIT) descriptorCache.delete(descriptorCache.keys().next().value!);
+  return parsed;
+}
+
 function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resizeMode, position, zoom = 1, saturation = 1, brightness = 1, blurRadius, filter, priority = false, arrivalDurationMs, sized = false, imageStyle, imageOverlay, fallback, shimmer = true, testID, onReady, onLoad, onSize, onError, onStatusChange}: ScheduledProps) {
   const placement = useArtworkPlacement();
-  // The request URL is chosen before anything is keyed on it: two boxes that need different
-  // slots of one picture are two images, and one slot is one image wherever it appears.
-  const scale = PixelRatio.get();
-  const uri = sized ? source.uri : sizedUri(source.uri, boxWidth, boxHeight, scale, (resizeMode ?? fit) === 'contain' ? 'contain' : 'cover', zoom);
-  const slot = useArtworkSlot(uri === source.uri ? source.cacheKey : JSON.stringify([source.cacheKey, uri]), placement, priority);
   const reduced = useReducedMotion();
   const lite = useLiteEffects();
   const theme = useTheme();
+  // The request URL is chosen before anything is keyed on it: two boxes that need different
+  // slots of one picture are two images, and one slot is one image wherever it appears.
+  const pixelRatio = PixelRatio.get();
+  const decodeScale = artworkDecodeScale(pixelRatio, lite, blurRadius);
+  const mode = resizeMode ?? fit;
+  const uri = sized ? source.uri : sizedUri(source.uri, boxWidth, boxHeight, decodeScale, mode === 'contain' ? 'contain' : 'cover', zoom);
+  const slot = useArtworkSlot(uri === source.uri ? source.cacheKey : JSON.stringify([source.cacheKey, uri]), placement, priority);
   const surfaceArrival = useContext(ArtworkArrivalContext), arrivalMs = arrivalDurationMs ?? surfaceArrival;
   const arrivalMotion = useRef({arrivalDurationMs: arrivalMs, standard: theme.motion.standard, reduced});
   arrivalMotion.current = {arrivalDurationMs: arrivalMs, standard: theme.motion.standard, reduced};
@@ -114,11 +131,11 @@ function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resize
     return () => {ticket.retire(); if (arrival.current === ticket) arrival.current = undefined;};
   }, [attemptIdentity, cachedAtMount, ordered, slot.gaveUp, arrivalQueue]);
   useEffect(() => {if (order !== undefined) arrival.current?.move(order);}, [order]);
-  const mode = resizeMode ?? fit;
   const crop = mode === 'cover' || mode === 'contain';
+  const ambient = isAmbientArtworkSource(source, uri);
   // The page described the chosen slot's actual size, so its painted frame is known before it
   // loads; the decoded size is learned on load for an undescribed picture.
-  const chosen = artworkDescriptor(source.uri)?.[uri.includes('size=large') ? 'large' : 'small'];
+  const chosen = cachedDescriptor(source.uri)?.[uri.includes('size=large') ? 'large' : 'small'];
   const natural = intrinsic ?? (chosen && !sized ? {width: chosen.width, height: chosen.height} : null);
   const frame = natural && crop ? artworkFrame(boxWidth, boxHeight, natural.width, natural.height, mode, position, zoom) : {width: boxWidth, height: boxHeight};
   const loaded = (event: Parameters<NonNullable<React.ComponentProps<typeof Image>['onLoad']>>[0]) => {
@@ -151,11 +168,22 @@ function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resize
     if (arrival.current) arrival.current.ready(reveal); else reveal();
   };
   const frameWidth = Math.round(frame.width), frameHeight = Math.round(frame.height);
-  // Keep Image source referentially stable across decode/settle/parent renders to prevent redundant native source updates.
+  const headersKey = artworkHeadersKey(source.headers);
+  const headersCache = useRef<{key: string; value: ArtworkSource['headers']}>({key: headersKey, value: source.headers});
+  if (headersCache.current.key !== headersKey) headersCache.current = {key: headersKey, value: source.headers};
+  const stableHeaders = headersCache.current.value;
+  // Keep Image source referentially stable across decode/settle/parent renders, even when a
+  // caller creates a fresh source wrapper with identical uri and headers.
   const pictureSource = useMemo(
-    () => artworkAttemptSource(source, uri, requestAttempt, sized ? undefined : {width: frameWidth, height: frameHeight, scale}),
-    [source, uri, requestAttempt, sized, frameWidth, frameHeight, scale],
+    () => artworkAttemptSource(
+      stableHeaders ? {uri: source.uri, cacheKey: source.cacheKey, headers: stableHeaders} : {uri: source.uri, cacheKey: source.cacheKey},
+      uri,
+      requestAttempt,
+      ambient ? undefined : {width: frameWidth, height: frameHeight, scale: decodeScale},
+    ),
+    [source.uri, source.cacheKey, stableHeaders, uri, requestAttempt, ambient, frameWidth, frameHeight, decodeScale],
   );
+  const resizeMultiplier = artworkResizeMultiplier(pixelRatio, lite, blurRadius);
   const placeholder = artworkPlaceholderState(true, status, cachedAtMount && !slot.recovering, shimmer);
   const showFallback = placeholder === 'fallback';
   const showShimmer = placeholder === 'shimmer' || (shimmer && status === 'ready' && !settled);
@@ -166,11 +194,10 @@ function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resize
       <Picture key={requestAttempt} source={pictureSource}
         accessible={Boolean(alt)} accessibilityLabel={alt} fadeDuration={0} blurRadius={blurRadius}
         // Decode at display size. iOS and tvOS decode to the declared painted
-        // size × scale (the source's width, height and scale). Android decodes
-        // oversized art near twice its displayed dimensions before GPU scaling;
-        // its full-size scaling path visibly aliases detail. Already-sized
-        // ambient64 keeps its original decoded representation.
-        resizeMethod={sized ? 'scale' : 'resize'} resizeMultiplier={2}
+        // size × decodeScale. Android scales ResizeOptions from physical view pixels
+        // using artworkResizeMultiplier so 3x/lite/blurred slots never decode 4x bitmaps.
+        // Only 64px ambient washes bypass decode downsampling.
+        resizeMethod={ambient ? 'scale' : 'resize'} resizeMultiplier={resizeMultiplier}
         resizeMode={intrinsic && crop ? 'stretch' : mode}
         style={[{position: 'absolute'}, frame, !intrinsic && zoom !== 1 ? {transform: [{scale: zoom}]} : undefined, imageStyle]}
         onLoad={loaded} onError={() => {

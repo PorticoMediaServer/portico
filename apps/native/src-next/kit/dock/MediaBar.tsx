@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {ActivityIndicator, Image, Text, View, type LayoutChangeEvent} from 'react-native';
 import {Gesture, GestureDetector} from 'react-native-gesture-handler';
 import Animated, {cancelAnimation, runOnJS, useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring, withTiming} from 'react-native-reanimated';
@@ -16,9 +16,101 @@ import {selectionHaptic} from '../../platform/haptics';
 import {DockHandover, DockPaintRow} from './DockHandover';
 import {sameDockFence, commandAllowed, dockCommand, expandedDockMetrics, mediumDockMetrics, playbackPosition, progressOf, releaseAside, remoteSubtitle, seekBounds, seekTo, validRect} from './model';
 import {alpha, DockFacts, dockStyles as s, dockType} from './visual';
-import type {DockAction, DockRect, DockRenderProps, DockSlotAdmission, PlayerMorphController} from './types';
+import type {DockAction, DockProgressSource, DockRect, DockRenderOccupant, DockRenderProps, DockSlotAdmission, PlayerMorphController} from './types';
 
-const dockPaintTypes = [DockPaintRow, View, Text, Image, React.Fragment, Artwork, Button, Focusable, Icon, DockFacts, ActivityIndicator, ListeningCoverLocalPaint];
+const noProgressSubscribe = () => () => {};
+
+/** Isolated progress line leaf so 2-4 Hz playback ticks never re-render MediaBar chrome. */
+function MediaBarProgressLine({occupant, progressSource, wide}: {occupant: DockRenderOccupant; progressSource?: DockProgressSource; wide: boolean}) {
+  const theme = useTheme();
+  const readProgress = useCallback(() => {
+    if (!progressSource) return progressOf(occupant);
+    const bounds = seekBounds(occupant);
+    if (!bounds) return undefined;
+    const span = bounds.end - bounds.start;
+    if (!(span > 0)) return 0;
+    const pos = progressSource.getPositionSeconds();
+    return Math.max(0, Math.min(1, (pos - bounds.start) / span));
+  }, [occupant, progressSource]);
+  const progress = useSyncExternalStore(progressSource ? progressSource.subscribe : noProgressSubscribe, readProgress);
+  if (progress === undefined) return null;
+  return <View pointerEvents="none" style={[s.line, {backgroundColor: alpha(theme.colors.text, .14)}]}>
+    <View style={{height: 2, width: '100%', transformOrigin: 'left center', transform: [{scaleX: progress}], backgroundColor: wide ? theme.colors.accentStrong : theme.colors.text}}/>
+  </View>;
+}
+
+/** Isolated scrubber + time leaf for the expanded desktop/iPad dock bar. */
+function MediaBarExpandedScrubber({occupant, progressSource, bounds, scrubSize, seekAllowed, visible, lifetime, run, seekFraction, skipBackSeconds, skipForwardSeconds}: {
+  occupant: DockRenderOccupant; progressSource?: DockProgressSource; bounds: Readonly<{start: number; end: number}>;
+  scrubSize: number; seekAllowed: boolean; visible: boolean;
+  lifetime: ReturnType<typeof useSharedValue<number>>; run: ReturnType<typeof useSharedValue<number>>;
+  seekFraction: (fraction: number) => void; skipBackSeconds: number; skipForwardSeconds: number;
+}) {
+  const theme = useTheme(), t = defaultI18n.t;
+  const scrubWidth = useSharedValue(0), scrubAt = useSharedValue(-1);
+  const scrubEpoch = useSharedValue(-1), scrubVersion = useSharedValue(0), scrubActive = useSharedValue(0);
+  const readPosition = useCallback(
+    () => progressSource ? progressSource.getPositionSeconds() : playbackPosition(occupant),
+    [occupant, progressSource],
+  );
+  const position = useSyncExternalStore(progressSource ? progressSource.subscribe : noProgressSubscribe, readPosition);
+  const span = bounds.end - bounds.start;
+  const progress = span > 0 ? Math.max(0, Math.min(1, (position - bounds.start) / span)) : 0;
+  const commitScrub = useCallback((fraction: number, epoch: number, version: number) => {
+    if (lifetime.value !== epoch || run.value !== version) return;
+    seekFraction(fraction);
+  }, [lifetime, run, seekFraction]);
+  const scrubGesture = useMemo(() => Gesture.Pan().enabled(seekAllowed && visible).minDistance(0).activeOffsetX([-2, 2]).failOffsetY([-14, 14])
+    .onBegin(event => {
+      scrubActive.value = 1;
+      scrubEpoch.value = lifetime.value;
+      scrubVersion.value = run.value;
+      scrubAt.value = Math.max(0, Math.min(1, event.x / Math.max(1, scrubWidth.value)));
+    })
+    .onUpdate(event => {
+      if (!scrubActive.value || scrubEpoch.value !== lifetime.value) {scrubAt.value = -1; return;}
+      scrubAt.value = Math.max(0, Math.min(1, event.x / Math.max(1, scrubWidth.value)));
+    })
+    .onEnd((_event, success) => {
+      const fraction = scrubAt.value, epoch = scrubEpoch.value, version = scrubVersion.value;
+      scrubActive.value = 0; scrubAt.value = -1;
+      if (!success || fraction < 0 || epoch !== lifetime.value) return;
+      runOnJS(commitScrub)(fraction, epoch, version);
+    })
+    .onFinalize(() => {scrubActive.value = 0; scrubAt.value = -1;}),
+    [seekAllowed, visible, scrubAt, scrubWidth, scrubActive, scrubEpoch, scrubVersion, lifetime, run, commitScrub]);
+  const scrubFill = useAnimatedStyle(() => {
+    const fraction = Math.max(0, Math.min(1, scrubAt.value < 0 ? progress : scrubAt.value));
+    const width = Math.max(1, scrubWidth.value);
+    return {transform: [{translateX: -(width * (1 - fraction)) / 2}, {scaleX: fraction}]};
+  }, [progress]);
+  return <View style={[s.expandedScrub, {width: scrubSize}]}>
+    <Text style={[dockType(theme, 12, 600), {color: theme.colors.textSecondary, fontVariant: ['tabular-nums']}]}>{clockText(position)}</Text>
+    <GestureDetector gesture={scrubGesture}>
+      <Focusable accessibilityRole="adjustable" accessibilityLabel={t('player.position')} disabled={!seekAllowed}
+        accessibilityValue={{min: Math.round(bounds.start), max: Math.round(bounds.end), now: Math.round(position)}}
+        accessibilityActions={[{name: 'increment'}, {name: 'decrement'}]}
+        onAccessibilityAction={event => {
+          const step = event.nativeEvent.actionName === 'increment' ? skipForwardSeconds : -skipBackSeconds;
+          seekFraction((readPosition() + step - bounds.start) / (bounds.end - bounds.start));
+        }}
+        onPress={event => {
+          const total = scrubWidth.value, at = event.nativeEvent.locationX;
+          if (!seekAllowed || total <= 0) return;
+          seekFraction(at / total);
+        }}
+        onLayout={event => {scrubWidth.value = event.nativeEvent.layout.width;}}
+        style={{flex: 1, height: expandedDockMetrics.scrubZone, justifyContent: 'center', opacity: seekAllowed ? 1 : .4}}>
+        <View pointerEvents="none" style={{height: expandedDockMetrics.scrubHeight, borderRadius: 2, backgroundColor: alpha(theme.colors.text, .18)}}>
+          <Animated.View style={[{width: '100%', height: expandedDockMetrics.scrubHeight, borderRadius: 2, backgroundColor: theme.colors.text}, scrubFill]}/>
+        </View>
+      </Focusable>
+    </GestureDetector>
+    <Text style={[dockType(theme, 12, 600), {color: theme.colors.textSecondary, fontVariant: ['tabular-nums']}]}>{clockText(Math.max(0, bounds.end - position))}</Text>
+  </View>;
+}
+
+const dockPaintTypes = [DockPaintRow, View, Text, Image, React.Fragment, Artwork, Button, Focusable, Icon, DockFacts, ActivityIndicator, ListeningCoverLocalPaint, MediaBarProgressLine, MediaBarExpandedScrubber];
 
 export type MediaBarProps = DockRenderProps & {
   onVideoSlot?: (rect: DockRect, sourceCurrent?: () => boolean) => void;
@@ -32,14 +124,13 @@ export type MediaBarProps = DockRenderProps & {
 };
 
 /** This chrome has no video element, segment input, prompt slot, queue preview, or volume. */
-export function MediaBar({occupant, onAction, visible = true, onVideoSlot, slotAdmission, onMenuOpenChange, isCurrent, morph, menuOpen, style, testID}: MediaBarProps) {
+export function MediaBar({occupant, onAction, progressSource, visible = true, onVideoSlot, slotAdmission, onMenuOpenChange, isCurrent, morph, menuOpen, style, testID}: MediaBarProps) {
   const theme = useTheme(), motion = useMotion(), t = defaultI18n.t;
   const bar = useRef<View>(null), art = useRef<View>(null), openerRef = useRef<View>(null), firstMenu = useRef<View>(null);
   const castButton = useRef<View>(null);
   const [internalMenu, setMenu] = useState(false), [expandedWidth, setExpandedWidth] = useState(0);
   const menu = menuOpen ?? internalMenu;
   const width = useSharedValue(374), localX = useSharedValue(0), xOrigin = useSharedValue(0), held = useSharedValue(1), localFade = useSharedValue(1);
-  const scrubWidth = useSharedValue(0), scrubAt = useSharedValue(-1);
   const {presentation: p, remote, playback} = occupant;
   const menuSource = useRef(playback.fence), menuRemote = useRef(remote?.id);
   const video = occupant.mode === 'video', wide = video || !!remote;
@@ -49,14 +140,14 @@ export function MediaBar({occupant, onAction, visible = true, onVideoSlot, slotA
   const sharedPicture = video && morph?.dockMotionHosted === true, x = sharedPicture ? morph.dockX : localX, fade = sharedPicture ? morph.dockFade : localFade;
   const terminal = !!remote && ['stopped', 'replaced', 'error'].includes(remote.phase);
   const connecting = !!remote && ['connecting', 'pairing', 'waiting'].includes(remote.phase);
-  const progress = progressOf(occupant);
   const act = useCallback((type: DockAction, anchorRef?: React.RefObject<View | null>) => {
     if (commandAllowed(occupant, type)) onAction({...dockCommand(occupant, type), ...(type === 'cast' ? {anchorRef: anchorRef ?? castButton} : {})});
   }, [occupant, onAction]);
   const seekBy = useCallback((seconds: number) => {
-    const command = seekTo(occupant, playbackPosition(occupant) + seconds);
+    const livePos = progressSource ? progressSource.getPositionSeconds() : playbackPosition(occupant);
+    const command = seekTo(occupant, livePos + seconds);
     if (command) onAction(command);
-  }, [occupant, onAction]);
+  }, [occupant, onAction, progressSource]);
   const seekBack = useCallback(() => seekBy(-p.skipBackSeconds), [seekBy, p.skipBackSeconds]);
   const seekForward = useCallback(() => seekBy(p.skipForwardSeconds ?? 30), [seekBy, p.skipForwardSeconds]);
   const bounds = seekBounds(occupant), seekAllowed = commandAllowed(occupant, 'seek');
@@ -111,43 +202,11 @@ export function MediaBar({occupant, onAction, visible = true, onVideoSlot, slotA
   const exitTiming = useMemo(() => motion.timing('standard', 'out'), [motion]);
   const outwardTiming = useMemo(() => motion.reduce ? exitTiming : {...exitTiming, duration: 200}, [motion, exitTiming]);
   const transforms = motion.transforms;
-  const scrubEpoch = useSharedValue(-1), scrubVersion = useSharedValue(0), scrubActive = useSharedValue(0);
   const seekFraction = useCallback((fraction: number) => {
     if (!currentInteraction() || scrubStart === undefined || scrubEnd === undefined) return;
     const command = seekTo(latest.current.occupant, scrubStart + Math.max(0, Math.min(1, fraction)) * (scrubEnd - scrubStart));
     if (command) latest.current.onAction(command);
   }, [currentInteraction, scrubStart, scrubEnd]);
-  const commitScrub = useCallback((fraction: number, epoch: number, version: number) => {
-    if (lifetime.value !== epoch || run.value !== version) return;
-    seekFraction(fraction);
-  }, [lifetime, run, seekFraction]);
-  const scrubGesture = useMemo(() => Gesture.Pan().enabled(seekAllowed && visible).minDistance(0).activeOffsetX([-2, 2]).failOffsetY([-14, 14])
-    .onBegin(event => {
-      scrubActive.value = 1;
-      scrubEpoch.value = lifetime.value;
-      scrubVersion.value = run.value;
-      scrubAt.value = Math.max(0, Math.min(1, event.x / Math.max(1, scrubWidth.value)));
-    })
-    .onUpdate(event => {
-      if (!scrubActive.value || scrubEpoch.value !== lifetime.value) {scrubAt.value = -1; return;}
-      scrubAt.value = Math.max(0, Math.min(1, event.x / Math.max(1, scrubWidth.value)));
-    })
-    .onEnd((_event, success) => {
-      const fraction = scrubAt.value, epoch = scrubEpoch.value, version = scrubVersion.value;
-      scrubActive.value = 0; scrubAt.value = -1;
-      if (!success || fraction < 0 || epoch !== lifetime.value) return;
-      runOnJS(commitScrub)(fraction, epoch, version);
-    })
-    .onFinalize(() => {scrubActive.value = 0; scrubAt.value = -1;}),
-    [seekAllowed, visible, scrubAt, scrubWidth, scrubActive, scrubEpoch, scrubVersion, lifetime, run, commitScrub]);
-  // The fill is a fixed full-width layer scaled from its left edge, so a scrub
-  // frame never re-lays-out the bar; the fraction and every seek callback are
-  // unchanged.
-  const scrubFill = useAnimatedStyle(() => {
-    const fraction = Math.max(0, Math.min(1, scrubAt.value < 0 ? progress ?? 0 : scrubAt.value));
-    const width = Math.max(1, scrubWidth.value);
-    return {transform: [{translateX: -(width * (1 - fraction)) / 2}, {scaleX: fraction}]};
-  }, [progress]);
   const aside = useMemo(() => Gesture.Pan().enabled(visible && !expandedBar).activeOffsetX([-10, 10]).failOffsetY([-12, 12])
     .onBegin(() => {
       if (!gestureSource.visible || lifetime.value !== gestureSource.epoch) return;
@@ -315,31 +374,8 @@ export function MediaBar({occupant, onAction, visible = true, onVideoSlot, slotA
     : <>{back}{play}{remote ? button('stop', 'i-stop', t('next.dock.native.stopRemote', {device: p.device ?? t('cast.theTV')}), 20) : next}{!remote && button('close', 'i-x', t('next.dock.native.stopClose'), 18, true)}</>;
   const mid = <View style={expandedBar ? s.expandedMid : s.transports} pointerEvents="box-none">
     <View style={{flexDirection: 'row', alignItems: 'center'}}>{transport}</View>
-    {expandedBar && !connecting && progress !== undefined && bounds && <View style={[s.expandedScrub, {width: scrubSize}]}>
-      <Text style={[dockType(theme, 12, 600), {color: theme.colors.textSecondary, fontVariant: ['tabular-nums']}]}>{clockText(playbackPosition(occupant))}</Text>
-      <GestureDetector gesture={scrubGesture}>
-        <Focusable accessibilityRole="adjustable" accessibilityLabel={t('player.position')} disabled={!seekAllowed}
-          accessibilityValue={{min: Math.round(bounds.start), max: Math.round(bounds.end), now: Math.round(playbackPosition(occupant))}}
-          accessibilityActions={[{name: 'increment'}, {name: 'decrement'}]}
-          onAccessibilityAction={event => {
-            if (scrubStart === undefined || scrubEnd === undefined) return;
-            const step = event.nativeEvent.actionName === 'increment' ? p.skipForwardSeconds ?? 30 : -p.skipBackSeconds;
-            seekFraction((playbackPosition(occupant) + step - scrubStart) / (scrubEnd - scrubStart));
-          }}
-          onPress={event => {
-            const total = scrubWidth.value, at = event.nativeEvent.locationX;
-            if (!seekAllowed || total <= 0) return;
-            seekFraction(at / total);
-          }}
-          onLayout={event => {scrubWidth.value = event.nativeEvent.layout.width;}}
-          style={{flex: 1, height: expandedDockMetrics.scrubZone, justifyContent: 'center', opacity: seekAllowed ? 1 : .4}}>
-          <View pointerEvents="none" style={{height: expandedDockMetrics.scrubHeight, borderRadius: 2, backgroundColor: alpha(theme.colors.text, .18)}}>
-            <Animated.View style={[{width: '100%', height: expandedDockMetrics.scrubHeight, borderRadius: 2, backgroundColor: theme.colors.text}, scrubFill]}/>
-          </View>
-        </Focusable>
-      </GestureDetector>
-      <Text style={[dockType(theme, 12, 600), {color: theme.colors.textSecondary, fontVariant: ['tabular-nums']}]}>{clockText(Math.max(0, bounds.end - playbackPosition(occupant)))}</Text>
-    </View>}
+    {expandedBar && !connecting && bounds && <MediaBarExpandedScrubber occupant={occupant} progressSource={progressSource} bounds={bounds} scrubSize={scrubSize}
+      seekAllowed={seekAllowed} visible={visible} lifetime={lifetime} run={run} seekFraction={seekFraction} skipBackSeconds={p.skipBackSeconds} skipForwardSeconds={p.skipForwardSeconds ?? 30}/>}
   </View>;
   const terminalTools = <>
     {remote?.phase === 'stopped' && p.positionKnown !== false && <Button variant="primary" size="small" accessibilityLabel={t('web.cast.continueHere', {position: clockText(playbackPosition(occupant)) ?? ''})}
@@ -366,7 +402,7 @@ export function MediaBar({occupant, onAction, visible = true, onVideoSlot, slotA
           openerGap={expandedBar ? 12 : theme.platform === 'tablet' ? mediumDockMetrics.gap : wide ? 11 : 12}
           rowGap={expandedBar ? 0 : theme.platform === 'tablet' ? mediumDockMetrics.gap : 12} textStyle={s.text}
           containerStyle={[expandedBar ? s.expanded : s.phone, !expandedBar && wide && s.video, !expandedBar && theme.platform === 'tablet' && s.medium, {height: undefined, borderRadius: 0, overflow: 'visible'}]}
-          line={!expandedBar && !connecting && !terminal && progress !== undefined ? <View pointerEvents="none" style={[s.line, {backgroundColor: alpha(theme.colors.text, .14)}]}><View style={{height: 2, width: '100%', transformOrigin: 'left center', transform: [{scaleX: progress}], backgroundColor: wide ? theme.colors.accentStrong : theme.colors.text}}/></View> : undefined}/>} />
+          line={!expandedBar && !connecting && !terminal && bounds ? <MediaBarProgressLine occupant={occupant} progressSource={progressSource} wide={wide}/> : undefined}/>} />
       </View>
     </Animated.View></GestureDetector>
     <Popover open={menu && !remote} onOpenChange={changeMenu} anchorRef={bar} returnFocusRef={openerRef} initialFocusRef={firstMenu} title={p.identity.title} modal backdropOpacity={0} placement="top-start" width={250} offset={8}

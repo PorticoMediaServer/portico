@@ -154,7 +154,7 @@ export function useLibraryGrid(props: NativeLibraryScreenProps, source: NativeLi
   const onVisibleRange = useCallback((first: number, last: number) => {
     if (revision.current !== view.revision) return;
     lastRange.current = {first, last};
-    setRange(lastRange.current);
+    setRange(previous => previous.first === first && previous.last === last ? previous : lastRange.current);
     destination.remember(first, offset.current);
     if (!selection) return;
     const entries: ContentEntry[] = [];
@@ -277,14 +277,22 @@ export function useTVLibraryGrid(props: LibraryProps, view: ReturnType<typeof us
     memory.set(regionId, {key: nativeLibraryEntryKey(item), index});
     if (memory.size > 64) memory.delete(memory.keys().next().value!);
   }, [activation, regionId, resource, runtime]);
+  const region = useMemo(() => ({
+    id: regionId, entry: regionEntry, enabled: active.visible,
+    edges: {left: ids.rail, up: applied ? appliedId : toolbarId, ...(alphabet ? {right: alphabetId} : {})},
+    screenStart: {regionId: toolbarId, childId: 'sort'}, count: grid.data.total,
+  }), [regionId, regionEntry, active.visible, ids.rail, applied, appliedId, toolbarId, alphabet, alphabetId, grid.data.total]);
+  const alphabetRegion = useMemo(
+    () => alphabet ? {id: alphabetId, enabled: active.visible && !selected, edges: {left: regionId}} : undefined,
+    [alphabet, alphabetId, active.visible, selected, regionId],
+  );
   return {...grid,
     count: count && unfiltered ? view.t('title.shownOfTotal', {shown: defaultI18n.number(grid.data.total!), total: view.t(unfiltered.totalIsLowerBound ? 'lib.countAtLeast' : 'lib.count', {count: unfiltered.total, pivot: source.tab.pivot ?? 'other'})}) : count,
     initialIndex: restore ? startingIndex : grid.initialIndex,
     toolbar,
     applied: appliedRegion,
-    region: {id: regionId, entry: regionEntry, enabled: active.visible,
-      edges: {left: ids.rail, up: applied ? appliedId : toolbarId, ...alphabet ? {right: alphabetId} : {}}, screenStart: {regionId: toolbarId, childId: 'sort'}, count: grid.data.total},
-    alphabet: alphabet ? {id: alphabetId, enabled: active.visible && !selected, edges: {left: regionId}} : undefined,
+    region,
+    alphabet: alphabetRegion,
     onJump: grid.onJump,
     onItemFocus,
   };

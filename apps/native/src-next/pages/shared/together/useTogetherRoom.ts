@@ -1,4 +1,4 @@
-import {useEffect, useId, useMemo, useRef, useState, useSyncExternalStore} from 'react';
+import {useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import type {View} from 'react-native';
 import {readCatalogueItemResponse} from '../../../../../../packages/client-core/src/query/catalogue-reads';
 import {defaultI18n} from '../../../../../../packages/i18n/src';
@@ -20,7 +20,20 @@ export type TogetherRoomProps = {isCurrent: () => boolean; controller: NativeTog
 export function useTogetherRoom({controller, ports, runtime, isCurrent}: TogetherRoomProps) {
   const theme = useTheme(), t = runtime.text.t, phone = theme.platform === 'phone', gradientId = useId().replace(/:/g, '');
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot), group = state.group!;
-  const playback = useSyncExternalStore(ports.context.playback.subscribe, ports.context.playback.getSnapshot);
+  const playbackRef = useRef<ReturnType<typeof ports.context.playback.getSnapshot> | undefined>(undefined);
+  const readPlayback = useCallback(() => {
+    const next = ports.context.playback.getSnapshot(), prev = playbackRef.current;
+    const prevActive = Boolean(prev?.fence), nextActive = Boolean(next.fence);
+    if (prev && prev.retired === next.retired && prevActive === nextActive && prev.authority === next.authority
+      && prev.subject === next.subject && prev.dock?.local?.expanded === next.dock?.local?.expanded
+      && prev.playback?.playbackRun === next.playback?.playbackRun && prev.playback?.intentId === next.playback?.intentId
+      && prev.playback?.session === next.playback?.session
+      && prev.playback?.itemId === next.playback?.itemId && prev.playback?.phase === next.playback?.phase
+      && prev.playback?.intent === next.playback?.intent) return prev;
+    playbackRef.current = next;
+    return next;
+  }, [ports.context.playback]);
+  const playback = useSyncExternalStore(ports.context.playback.subscribe, readPlayback);
   const [items, setItems] = useState<Readonly<Record<string, MediaItem | null>>>({}), [confirm, setConfirm] = useState<'end' | 'leave'>();
   const [memberMenu, setMemberMenu] = useState<string>(), [queueMenu, setQueueMenu] = useState<string>();
   const menuReturn = useRef<View | null>(null), memberRefs = useRef(new Map<string, View>()), queueRefs = useRef(new Map<string, View>());

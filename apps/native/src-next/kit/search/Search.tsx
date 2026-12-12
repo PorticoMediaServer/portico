@@ -1,6 +1,5 @@
-import React, {useId, useRef, type ReactNode} from 'react';
+import React, {useRef, type ReactNode} from 'react';
 import {Text, View} from 'react-native';
-import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import {frameSpec} from '@portico/design';
 import {Artwork, missingArt, type ArtworkSource} from '../artwork';
 import {Button} from '../controls/Button';
@@ -83,8 +82,13 @@ export type TopResultProps = Readonly<{
 /** The Top result (phone-app 8, desktop-search s-top, final3-tv-09): the title's picture with its words over it. A phone's
  * is a card the width of the page with a round Play; wider forms put the words beside the picture with the title's own
  * buttons. */
+const hexAlpha = (color: string, opacity: number): string =>
+  color.startsWith('#') && (color.length === 7 || color.length === 9)
+    ? `${color.slice(0, 7)}${Math.round(Math.max(0, Math.min(1, opacity)) * 255).toString(16).padStart(2, '0')}`
+    : color;
+
 export function TopResult({eyebrow, title, facts, details, synopsis, artwork, actions, play, onPress, testID, focusId, disabled, selection, selectionLabel, onMenu, menuOpen}: TopResultProps) {
-  const theme = useTheme(), frame = useFrameMetrics(), gradient = useId(), anchor = useRef<View>(null), phone = frame.form === 'phone', tv = frame.form === 'tv';
+  const theme = useTheme(), frame = useFrameMetrics(), anchor = useRef<View>(null), phone = frame.form === 'phone', tv = frame.form === 'tv';
   const width = frame.width - 2 * frame.cardInset, height = phone ? width * .5 : Math.min(width * .32, frame.form === 'tv' ? 300 : 360);
   const words = <View style={{gap: theme.space.tight}}>
     <Text style={[theme.type.rowHelp, {color: theme.colors.accentStrong, fontFamily: theme.type.listLabel.fontFamily}]}>{eyebrow}</Text>
@@ -112,11 +116,9 @@ export function TopResult({eyebrow, title, facts, details, synopsis, artwork, ac
       onNavigate={onPress} onMore={onMenu && (() => onMenu(anchor))}
       pressableStyle={{minHeight: height, borderRadius: frame.cardRadius, overflow: 'hidden', backgroundColor: theme.colors.raised, justifyContent: 'flex-end'}}>
       {() => <>
-      <View style={{position: 'absolute', top: 0, bottom: 0, right: 0, width: phone ? width : width * .62}}><Artwork source={artwork} height={height}/></View>
-      <Svg pointerEvents="none" width={width} height={height} style={{position: 'absolute', top: 0, left: 0}}>
-        <Defs><LinearGradient id={gradient} x1="0" y1="0" x2="1" y2="0"><Stop offset="0" stopColor={theme.colors.ink} stopOpacity={.94}/><Stop offset={phone ? .5 : .42} stopColor={theme.colors.ink} stopOpacity={.6}/><Stop offset={phone ? .8 : .66} stopColor={theme.colors.ink} stopOpacity={0}/></LinearGradient></Defs>
-        <Rect width={width} height={height} fill={`url(#${gradient})`}/>
-      </Svg>
+      <View style={{position: 'absolute', top: 0, bottom: 0, right: 0, width: phone ? width : width * .62}}><Artwork source={artwork} width={phone ? width : width * .62} height={height}/></View>
+      <View pointerEvents="none" style={{position: 'absolute', top: 0, left: 0, width, height,
+        experimental_backgroundImage: `linear-gradient(to right, ${hexAlpha(theme.colors.ink, 0.94)} 0%, ${hexAlpha(theme.colors.ink, 0.6)} ${phone ? 50 : 42}%, ${hexAlpha(theme.colors.ink, 0)} ${phone ? 80 : 66}%)`}}/>
       <View style={{marginLeft: frame.cardPadding, marginRight: phone ? frame.cardPadding + theme.targets.touch + theme.space.sm : width * .5, marginTop: frame.cardPadding, marginBottom: frame.cardPadding, gap: frame.headingGap}}>
         {words}
         {!phone && (actions || play && !selection?.active) && <View style={{flexDirection: 'row', flexWrap: 'wrap', gap: theme.space.xs}}>

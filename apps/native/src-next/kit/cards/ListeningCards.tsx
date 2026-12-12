@@ -35,11 +35,11 @@ function Resume({read = false, kind = 'book', ...props}: ReadResumeCardProps & {
   return <CardFrame {...props} width={width} overlay={s => <CardOverlays props={props} hovered={s.hovered} holding={s.holding} height={height} />}>
     {s => <ArtFrame style={{minHeight: height, borderWidth: 0}} radius={14} focused={s.focused} hovered={s.hovered} holding={s.holding} hoverScale={1.02} selected={props.selection?.selected}>
       {props.artwork ? <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFillObject, {overflow: 'hidden', opacity: 0.36}]}>
-        <Artwork source={props.artwork} alt="" fit="cover" zoom={1.25} blurRadius={t.isTV ? 22 : 28} saturation={1.35} visible={props.visible} priority={props.priority} style={StyleSheet.absoluteFillObject} />
+        <Artwork source={props.artwork} width={width} height={height} alt="" fit="cover" zoom={1.25} blurRadius={t.isTV ? 22 : 28} saturation={1.35} visible={props.visible} priority={props.priority} style={StyleSheet.absoluteFillObject} />
       </View> : <AmbientArt source={props.ambient} palette={props.palette} treatment="cover" visible={props.visible} priority={props.priority} />}
       <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFillObject, {backgroundColor: alpha(t.colors.ink, 0.62)}]} />
       <View style={{minHeight: height, flexDirection: 'row', alignItems: 'center', gap: 14, padding: pad, paddingRight: 16, paddingBottom: pad + (hasProgress ? 3 : 0)}}>
-        <View style={{width: coverWidth, height: coverHeight, borderRadius: coverRadius, shadowColor: t.colors.ink, shadowOpacity: 0.55, shadowOffset: {width: 0, height: 6}, shadowRadius: 12, elevation: 6, boxShadow: [{offsetX: 0, offsetY: 6, blurRadius: 14, spreadDistance: -2, color: alpha(t.colors.ink, 0.65)}]}}>
+        <View style={{width: coverWidth, height: coverHeight, borderRadius: coverRadius, boxShadow: [{offsetX: 0, offsetY: 6, blurRadius: 14, spreadDistance: -2, color: alpha(t.colors.ink, 0.65)}]}}>
           <MediaArt {...props.artworkProps} visible={props.visible ?? props.artworkProps?.visible} priority={props.priority ?? props.artworkProps?.priority} kind={read ? kind : 'square'} source={props.artwork} fallback={props.artworkFallback} width={coverWidth} height={coverHeight} style={{borderRadius: coverRadius}} />
         </View>
         <View style={{flex: 1, minWidth: 0, alignSelf: 'stretch', justifyContent: hasDetail ? 'flex-start' : 'center', paddingTop: hasDetail ? 4 : 0}}>

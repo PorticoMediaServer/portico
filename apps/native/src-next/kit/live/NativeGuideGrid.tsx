@@ -1,8 +1,7 @@
-import React, {type ComponentProps, type Ref, useId} from 'react';
+import React, {type ComponentProps, type Ref} from 'react';
 import {Text, View, VirtualizedList} from 'react-native';
 import {GestureDetector} from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
-import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import {Focusable} from '../controls';
 import {FocusRegion} from '../focus';
 import {Icon} from '../Icon';
@@ -11,6 +10,11 @@ import {guideSpec} from './Guide';
 import {GuideRuler} from './GuideRuler';
 
 type Shift = ComponentProps<typeof Animated.View>['style'];
+
+const hexAlpha = (color: string, opacity: number): string =>
+  color.startsWith('#') && (color.length === 7 || color.length === 9)
+    ? `${color.slice(0, 7)}${Math.round(Math.max(0, Math.min(1, opacity)) * 255).toString(16).padStart(2, '0')}`
+    : color;
 
 export function NativeGuideGrid({gesture, rows, listRef, region, ruler, marker, docked}: {
   gesture: ComponentProps<typeof GestureDetector>['gesture'];
@@ -21,17 +25,15 @@ export function NativeGuideGrid({gesture, rows, listRef, region, ruler, marker, 
   marker?: Readonly<{channelWidth: number; nowAt: number; clock?: string; shift: Shift; pill: Shift; past?: Shift}>;
   docked?: Readonly<{earlier: Shift; later: Shift; label: string; earlierLabel: string; laterLabel: string; onPress: () => void}>;
 }) {
-  const theme = useTheme(), shadeId = useId().replace(/:/g, '');
+  const theme = useTheme();
   const rulerHeight = guideSpec.ruler + (theme.isTV ? theme.space.sm : 0);
+  const pastGradient = `linear-gradient(to right, ${hexAlpha(theme.colors.ink, 0.38)} 0%, ${hexAlpha(theme.colors.ink, 0.12)} 100%)`;
   return <GestureDetector gesture={gesture}><View style={{flex: 1}}>
     {ruler && <GuideRuler {...ruler}/>}
     <FocusRegion {...region} style={{flex: 1}}><VirtualizedList {...rows} ref={listRef}/></FocusRegion>
     {marker && <>
-      {marker.past && <Animated.View pointerEvents="none" style={[{position: 'absolute', left: marker.channelWidth, top: guideSpec.ruler, bottom: 0}, marker.past]}>
-        <Svg width="100%" height="100%" accessible={false}><Defs><LinearGradient id={shadeId} x1="0" y1="0" x2="1" y2="0">
-          <Stop offset="0" stopColor={theme.colors.ink} stopOpacity={.38}/><Stop offset="1" stopColor={theme.colors.ink} stopOpacity={.12}/>
-        </LinearGradient></Defs><Rect width="100%" height="100%" fill={`url(#${shadeId})`}/></Svg>
-      </Animated.View>}
+      {marker.past && <Animated.View pointerEvents="none" accessible={false}
+        style={[{position: 'absolute', left: marker.channelWidth, top: guideSpec.ruler, bottom: 0, experimental_backgroundImage: pastGradient}, marker.past]}/>}
       <View testID="live-now-ruler-marker" pointerEvents="none" style={{position: 'absolute', left: marker.channelWidth, right: 0, top: 0, height: rulerHeight, overflow: 'hidden'}}>
         <Animated.View style={[{position: 'absolute', left: marker.nowAt, top: 0, height: rulerHeight}, marker.shift]}>
           <Animated.View testID="live-now-pill" style={[{position: 'absolute', top: 0, width: guideSpec.nowPill / 2, alignItems: 'center'}, marker.pill]}>
