@@ -1,5 +1,6 @@
 import type {HttpLocalApi} from '../index.ts';
 import {callServer, type ServerRequester} from '../query/server-api.ts';
+import {linkAbortSignals} from '../abort-lifetime.ts';
 import type {ProblemReport, ServerSkippedFile, LogLine, ActivityEntry} from '../../../contracts/src/next/api.ts';
 export type AppReport=ProblemReport;
 export type RecordLane='runtime'|'audit';
@@ -19,9 +20,10 @@ export class OwnerAppLogsSource {
  }
  private current(){if(this.lifetime.signal.aborted)return false;if(!this.isCurrent()){this.dispose();return false;}return true;}
  private async request<T>(input:AbortSignal|undefined,send:(signal:AbortSignal)=>Promise<T>):Promise<T>{
-  if(!this.current()||input?.aborted)throw new DOMException('Report scope ended','AbortError');const signal=input?AbortSignal.any([input,this.lifetime.signal]):this.lifetime.signal;
+  if(!this.current()||input?.aborted)throw new DOMException('Report scope ended','AbortError');const link=input?linkAbortSignals([input,this.lifetime.signal]):undefined,signal=link?link.signal:this.lifetime.signal;
   try{const result=await send(signal);if(!this.current()||signal.aborted)throw new DOMException('Report scope ended','AbortError');return result;}
   catch(error){const e=error as {status?:number;statusCode?:number;code?:string};if(this.current()&&([e?.status,e?.statusCode].some(status=>status===401||status===403)||['unauthorized','forbidden','not_permitted'].includes(e?.code??''))){this.dispose();this.reportError(Object.assign(new Error('reports_authority_ended'),{status:e.status===401||e.statusCode===401?401:403}));}throw error;}
+  finally{link?.dispose();}
  }
  getSnapshot=()=>this.current()?this.state:empty;
  subscribe=(listener:()=>void)=>{this.listeners.add(listener);return()=>{this.listeners.delete(listener);};};

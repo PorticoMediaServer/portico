@@ -367,7 +367,7 @@ export class HttpLocalApi {
     // The caller's own operation id is the entry's id, so a second tap is the same entry. The present
     // server reads that id from the body; a stop has none, so its session and generation name it.
     const stop = method === 'DELETE' && typeof fields.generation === 'number' ? `stop-${path.split('?')[0]!.split('/').pop()}-${fields.generation}` : undefined;
-    const id = header('idempotency-key') ?? named ?? stop ?? randomId();
+    const id = header('idempotency-key') || named || stop || randomId();
     const again = Object.fromEntries(Object.entries(headers ?? {}).filter(([key]) => ['content-type', 'if-match'].includes(key.toLowerCase())));
     const write = {id, method, path, ...(body === undefined ? {} : {body: JSON.parse(JSON.stringify(body))}), ...(Object.keys(again).length ? {headers: again} : {})};
     return this.outbox!.add(write, signal).catch(error => {
@@ -741,8 +741,8 @@ export class HttpLocalApi {
     options: Readonly<{manageGate?: false; /** Sent with this request only, e.g. a create's `Idempotency-Key`. */ headers?: Readonly<Record<string, string>>}> = {},
   ): Promise<T> {
     if (this.outbox && isOutboxRoute(path, method)) {
-      const answer = await this.outboxWrite(path, method, body, undefined, signal);
-      return this.readAnswered<T>(new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {status: answer.status, headers: {...answer.headers}}));
+      const answer = await this.outboxWrite(path, method, body, options.headers, signal);
+      return this.readAnswered<T>(new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {status: answer.status, headers: {...answer.headers}}), signal, options.manageGate !== false);
     }
     // A change the writer refused before it began is sent again, not dropped (`writer-capacity.ts`).
     return retryWriterCapacity(

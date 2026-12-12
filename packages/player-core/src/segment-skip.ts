@@ -35,8 +35,7 @@ export const skipsAutomatically = (marker: SegmentMarker, modes: Readonly<Record
  * post-credits scene when there is one, otherwise the end of the title, where the end card takes
  * over. Anything else lands a moment before its end. */
 export function skipTarget(marker: SegmentMarker, durationSeconds?: number): number {
-  if (closingKind(marker.kind)) return marker.endSeconds;
-  const target = Math.max(marker.startSeconds, marker.endSeconds - SKIP_LEAD_SECONDS);
+  const target = closingKind(marker.kind) ? marker.endSeconds : Math.max(marker.startSeconds, marker.endSeconds - SKIP_LEAD_SECONDS);
   return durationSeconds !== undefined && Number.isFinite(durationSeconds) && durationSeconds > 0 ? Math.min(target, durationSeconds) : target;
 }
 

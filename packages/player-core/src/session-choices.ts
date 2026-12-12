@@ -36,7 +36,7 @@ export class PlayerSessionChoices {
     if ((sourceChoice || source!==undefined) && (!source || !sameFence(this.source,source))) return false;
     const track = (v: unknown) => typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
     const finite = (min:number,max:number) => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
-    const language=(v:unknown)=>typeof v==='string'&&/^[a-z]{2,16}$/.test(v);
+    const language=(v:unknown)=>typeof v==='string'&&v.length<=35&&/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,4}$/.test(v);
     const valid = name === 'audioLanguage' ? language(value) : name === 'subtitleLanguage' ? value===null||language(value) : name === 'quality' ? isQualityChoice(value) : name === 'speed' ? finite(0.5,3) : name === 'subtitleTrackId' ? value === null || track(value) : name === 'audioTrackId' ? track(value) : name === 'forcedOnly' || name === 'fill' ? typeof value === 'boolean' : name === 'subtitleOffsetMs' ? finite(-600000,600000) : name === 'subtitleSize' ? ['small','medium','large','extra-large'].includes(String(value)) : name === 'subtitlePosition' ? finite(0,100) : name === 'subtitleBackground' && ['none','translucent','opaque'].includes(String(value));
     if (!valid) invalidState();
     this.held = {...this.held,[name]:value}; this.changed(); return true;

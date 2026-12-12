@@ -1,4 +1,6 @@
 import {serverNow} from './server-clock.ts';
+import {linkAbortSignals} from './abort-lifetime.ts';
+import {normalizePrograms} from './guide/layout.ts';
 import {nextOnNowSource} from './guide/next-source.ts';
 import type {GuideChannelRow, GuideProgram} from './guide/types.ts';
 import type {ChannelApi} from './channel-guide.ts';
@@ -56,7 +58,7 @@ export class SearchOnNowController {
     return this.read();
   };
   private read(): Promise<void> {
-    const generation = this.generation, controller = new AbortController(), signal = AbortSignal.any([controller.signal, this.signal]);
+    const generation = this.generation, controller = new AbortController(), link = linkAbortSignals([controller.signal, this.signal]), signal = link.signal;
     this.controller = controller;
     this.publish({phase: 'loading', cards: Object.freeze([]), sourceNames: Object.freeze([])});
     const task = (async () => {
@@ -73,7 +75,7 @@ export class SearchOnNowController {
           channel: Object.freeze({sourceId: channel.sourceId ?? '', id: channel.id, name: channel.name,
             ...(channel.number !== undefined ? {number: channel.number} : {}), ...(channel.mark ? {mark: channel.mark} : {}),
             ...(channel.logoUrl ? {logoUrl: channel.logoUrl} : {})}),
-          programmes: Object.freeze(programmes[channel.id] ?? []),
+          programmes: Object.freeze(normalizePrograms(programmes[channel.id] ?? [])),
         })));
         // The viewer DTO has global channel ids, not provider source identities. The web
         // already shows its known source count when no provider names are supplied.
@@ -83,6 +85,7 @@ export class SearchOnNowController {
         this.publish({phase: this.active() ? 'hidden' : 'idle', cards: Object.freeze([]), sourceNames: Object.freeze([]), ...(this.active() ? {error} : {})});
         throw error;
       } finally {
+        link.dispose();
         if (generation === this.generation) {this.controller = undefined;this.pending = undefined;}
       }
     })();
