@@ -86,7 +86,6 @@ def fetch(args,cwd=ROOT):
             time.sleep(2)
 
 def go(plan,index,report=None):
-    validate_tags(plan)
     selected=plan['shards'][index]
     mandatory=set()
     allowed=policy(json.loads((ROOT/'ci/quarantine.json').read_text())); blocked=False
@@ -94,7 +93,7 @@ def go(plan,index,report=None):
     workers=os.environ.get('PORTICO_CI_GO_PACKAGE_JOBS','4')
     if workers not in ('1','2','4'): raise ValueError('invalid Go package worker budget')
     def command(groups, whole):
-        args=['go','test','-json','-count=1','-p='+workers,'-timeout=780s','-tags',plan['tags']]
+        args=['go','test','-json','-count=1','-p='+workers,'-timeout=780s']
         if os.environ.get('PORTICO_CI_GO_RACE')=='1': args+=['-race']
         modes={short_package(plan, package) for package,tests in groups}
         if len(modes)!=1: raise ValueError('Go batch mixes short and full packages')
@@ -328,21 +327,17 @@ def vet_cross(plan, goos):
     # //go:build linux, syscall.Getrusage) used to surface first in a macOS or Windows release build.
     # Static only: cross-vet compiles every package and test for the other OS, nothing runs.
     if goos not in ('darwin','windows'): raise ValueError('vet-cross: darwin or windows')
-    validate_tags(plan)
     env=dict(os.environ,GOOS=goos,GOARCH='arm64' if goos=='darwin' else 'amd64')
     for module in ['apikit']:
-        for tags in ['',plan['tags']]:
-            print(f'vet {module} GOOS={goos} tags={tags or "(none)"}',flush=True)
-            subprocess.run(['sh',str(ROOT/'scripts/vet-go.sh'),'--tags',tags],cwd=ROOT/module,env=env,check=True)
+        print(f'vet {module} GOOS={goos}',flush=True)
+        subprocess.run(['sh',str(ROOT/'scripts/vet-go.sh'),'--tags',''],cwd=ROOT/module,env=env,check=True)
 
 def build(plan):
-    validate_tags(plan)
     execute(['node',str(ROOT/'server-next/receiver/generate-cast-text.mjs'),'--check'])
     execute(['git','diff','--exit-code'])
     for module in ['apikit']:
-        for tags in ['',plan['tags']]:
-            execute(['go','build','-p=2','-tags',tags,'./...'],ROOT/module)
-            execute(['sh',str(ROOT/'scripts/vet-go.sh'),'--tags',tags],ROOT/module)
+        execute(['go','build','-p=2','./...'],ROOT/module)
+        execute(['sh',str(ROOT/'scripts/vet-go.sh'),'--tags',''],ROOT/module)
 
 if __name__=='__main__':
     ap=argparse.ArgumentParser(); ap.add_argument('kind',choices=['go','build','vet-cross','js','js-static','aggregate','download','ffmpeg']); ap.add_argument('--goos'); ap.add_argument('--plan',default='ci-plan.json'); ap.add_argument('--index',type=int,default=0); ap.add_argument('--component'); ap.add_argument('--needs'); a=ap.parse_args(); plan=None if a.kind=='download' else json.loads(Path(a.plan).read_text())

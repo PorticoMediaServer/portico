@@ -18,6 +18,11 @@ class PolicyTests(unittest.TestCase):
         self.assertIn('apps/native',components(['packages/client-core/src/auth.ts'])[0])
     def test_server_next_is_independent(self):
         self.assertEqual(components(['server-next/go.mod', 'server-next/internal/db/schema.sql']), ([], False))
+    def test_contracts_do_not_trigger_apikit_go_while_apikit_still_does(self):
+        selected, go = components(['packages/contracts/src/schemas.ts'])
+        self.assertFalse(go)
+        self.assertEqual(selected, ['apps/native', 'apps/vega', 'packages', 'web'])
+        self.assertEqual(components(['apikit/generate.go']), ([], True))
     def test_stream(self): self.assertEqual(decode_stream('{}\n{}'),[{},{}])
     def test_aggregate_absent_cancelled_skipped(self):
         p={'packages':[],'js':[]}; n={k:{'result':v} for k,v in [('planner','success'),('hygiene','success'),('go_build','skipped'),('go_vet_cross','skipped'),('go_tests','skipped'),('decoder_sandbox','skipped'),('js','skipped'),('js_static','skipped'),('android','skipped'),('roku','skipped')]}
@@ -74,19 +79,25 @@ class IntegrationTests(unittest.TestCase):
             self.assertEqual(components(['docs/guide.md','web/logo.svg']),([],False))
         with patch('plan.Path.is_file',return_value=False):
             self.assertTrue(components(['missing.svg'])[1])
-    def test_build_validates_and_covers_apikit_and_both_tagsets(self):
+    def test_build_covers_apikit_without_unused_dual_tags(self):
         from unittest.mock import patch
-        from run import build
+        from run import build, vet_cross
         with patch('run.execute') as execute, patch('run.Path.mkdir'):
             build({'tags':'portico_rar7z,portico_cb7'})
         calls=[c.args for c in execute.call_args_list]
         builds=[c for c in calls if c[0][:3]==['go','build','-p=2']]
         vets=[c for c in calls if c[0][:1]==['sh'] and 'vet-go.sh' in c[0][1]]
-        self.assertEqual(len(builds),2); self.assertEqual(len(vets),2)
-        self.assertEqual({c[0][4] for c in builds},{'', 'portico_rar7z,portico_cb7'})
+        self.assertEqual(len(builds),1); self.assertEqual(len(vets),1)
+        self.assertEqual(builds[0],(['go','build','-p=2','./...'],ROOT/'apikit'))
+        self.assertEqual(vets[0],(['sh',str(ROOT/'scripts/vet-go.sh'),'--tags',''],ROOT/'apikit'))
         generator=next(i for i,c in enumerate(calls) if c[0]==['node',str(ROOT/'server-next/receiver/generate-cast-text.mjs'),'--check'])
         drift=next(i for i,c in enumerate(calls) if c[0]==['git','diff','--exit-code'])
         self.assertLess(generator,drift)
+        with patch('run.subprocess.run') as subrun:
+            vet_cross({'tags':'portico_rar7z,portico_cb7'},'darwin')
+        self.assertEqual(len(subrun.call_args_list),1)
+        self.assertEqual(subrun.call_args.args[0],['sh',str(ROOT/'scripts/vet-go.sh'),'--tags',''])
+        self.assertEqual(subrun.call_args.kwargs['cwd'],ROOT/'apikit')
 
 class MergeGroupTests(unittest.TestCase):
     def test_merge_group_plans_against_the_target_branch_tip(self):
