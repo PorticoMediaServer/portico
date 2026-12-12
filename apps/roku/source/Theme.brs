@@ -89,7 +89,7 @@ function frames() as object
         ' inside its right end, a name with a note under it at `nameTop` and `noteTop`; the landing
         ' line `dropLine` thick; the buttons on `footY`; while a row is held, the key hints on Home's
         ' own foot at `hintsY`.
-        customize: {x: 1060, width: 860, pad: 60, padRight: 96, top: 60, introY: 124, rowsY: 218, rowsBottom: 944,
+        customize: {x: 1060, width: 860, pad: 60, padRight: 96, top: 60, introY: 124, rowsY: 230, rowsBottom: 944,
             rowPitch: 76, rowHeight: 70, gripX: 12, gripWidth: 44, gap: 18, endPad: 18, nameTop: 8, noteTop: 41,
             dropLine: 6, footY: 960, hintsY: 1000}
         ' The red-verb dialog: a panel `width` wide from `x`, its words and buttons `pad` inside it.
@@ -97,9 +97,9 @@ function frames() as object
         ' File info (tv-detail frame 8): the panel from `x`, its words `pad` inside it; the eyebrow on
         ' `top`, the name above the meta line on `metaY`, the table from `tableY` with rows
         ' `rowPitch` apart and its columns at `columns` from the words' left; Done on `doneY`.
-        fileInfo: {x: 1020, pad: 56, top: 64, metaY: 176, tableY: 240, rowPitch: 58, columns: [0, 170, 300, 450, 610, 710], doneY: 952}
+        fileInfo: {x: 1020, pad: 56, top: 64, metaY: 176, tableY: 240, rowPitch: 58, columns: [0, 160, 290, 485, 615, 715], doneY: 952}
         ' A library (tv.html frame 4): the toolbar under the page title, the chosen filters' chips and the count on one line under it, then the grid's first cards; its Discover tab, Home's hero and rows, sits `discoverDrop` lower than Home so the hero's words stay under the tabs.
-        grid: {toolsY: 144, chipsY: 220, countY: 236, cardsY: 318, discoverDrop: 48}
+        grid: {toolsY: 144, chipsY: 234, countY: 252, cardsY: 330, discoverDrop: 48}
         ' A person or a collection (tv-detail frames 9 and 10, tv-detail.html .pcopy and .tvc): the
         ' words in fixed slots from `eyebrowY` (a person's beside a face `face` across, its top on the
         ' same line); a person's first row's heading on `rowsY`, a collection's on `actionRowsY`, which
@@ -135,7 +135,7 @@ function frames() as object
         player: {left: 96, right: 1824, top: 80, liveTextX: 184, barY: 828, timeY: 862, buttonsY: 912, waitY: 470, noticeDrop: 40, promptBottom: 796, finished: {top: 84, titleY: 120, metaY: 326, buttonsY: 372, rateY: 474, rowY: 578}}
         ' Recordings (from Live TV): the list's sections from `listY`, `width` wide, a section's heading
         ' `headingGap` above its card and `sectionGap` after it; the row in focus is kept above `bottom`.
-        recordings: {listY: 176, width: 1300, headingGap: 52, sectionGap: 44, bottom: 1024}
+        recordings: {listY: 216, width: 1300, headingGap: 64, sectionGap: 48, bottom: 1024}
         ' Every page beside the rail: its content ends at `rightEdge`.
         rightEdge: 1824
         ' Saved (tv-more frames 1 to 5), on Browse's lines: its groups `rowGap` apart, a heading `headingGap` over its rows, and what scrolls stops `bottom` above the foot.
@@ -356,10 +356,10 @@ function shelfMetrics(shape as string) as object
     if shape = "landscape" then card = [400, 225]
     if shape = "square" then card = [214, 214]
     if shape = "episode" then card = [384, 340]     ' a 16:9 still with the episode's name and number under it
-    if shape = "gridPoster" then card = [200, 372]     ' a poster 200 x 300 with its title and year under it, one line each
-    if shape = "gridSquare" then card = [200, 272]     ' a square cover 200 across (music, audiobooks) with its title and year under it
+    if shape = "gridPoster" then card = [200, 384]     ' a poster 200 x 300 with its title and year under it, one line each
+    if shape = "gridSquare" then card = [200, 284]     ' a square cover 200 across (music, audiobooks) with its title and year under it
     if shape = "person" then card = [190, 250]     ' a round face 150 across with a name and a part under it
-    return {card: card, headingGap: 60, block: 60 + card[1] + 52}
+    return {card: card, headingGap: 74, block: 74 + card[1] + 52}
 end function
 
 ' A profile's face colour from the name the server gives it; blue when it names none we know.

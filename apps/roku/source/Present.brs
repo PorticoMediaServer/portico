@@ -463,7 +463,7 @@ function viewName(kind as string) as string
 end function
 
 function sortName(id as string) as string
-    names = {title: "Title A–Z", added: "Recently added", year: "Year", release: "Release date", duration: "Duration", communityRating: "Rating", criticRating: "Critics' rating", plays: "Most played", playCount: "Most played", userRating: "Your rating", lastPlayed: "Last played", resolution: "Resolution", latest: "Latest", artist: "Artist", random: "Random"}
+    names = {title: "Title A–Z", added: "Recently added", year: "Year", release: "Release date", duration: "Duration", communityRating: "Rating", criticRating: "Critics' rating", plays: "Most played", playCount: "Most played", userRating: "Your rating", lastPlayed: "Last played", resolution: "Resolution", latest: "Latest", artist: "Artist", random: "Random", fileSize: "File size", popular: "Popular", order: "Order"}
     if names[id] <> invalid then return names[id]
     return ucase(left(id, 1)) + mid(id, 2)
 end function
@@ -476,7 +476,8 @@ function sortOrderName(id as string, order as string) as string
     words = {added: newest, year: newest, release: newest, latest: newest, title: ["Title A to Z", "Title Z to A"],
         communityRating: rated, criticRating: rated, userRating: rated, duration: ["Shortest first", "Longest first"],
         lastPlayed: ["Played longest ago first", "Last played first"], plays: ["Least played first", "Most played first"],
-        playCount: ["Least played first", "Most played first"]}
+        playCount: ["Least played first", "Most played first"], fileSize: ["Smallest first", "Largest first"],
+        resolution: ["Lowest first", "Highest first"]}
     pair = words[id]
     if pair = invalid then return ""
     if order = "asc" then return pair[0]

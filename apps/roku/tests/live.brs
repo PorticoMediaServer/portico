@@ -50,6 +50,13 @@ sub main()
     same("reminder none", [reminderDue([], 0, {}).wait.toStr()], ["-1"])
     same("size", [recordingSizeText(500), recordingSizeText(640000000), recordingSizeText(1200000000), recordingSizeText(3000000000)], ["under 1 MB", "640 MB", "1.2 GB", "3 GB"])
 
+    ' In-progress cell progress bar ends directly on nowX even for earlier-started programmes, and now-line stops at last visible channel
+    gFull = {headerY: 244, rowsY: 296, pitch: 100, cell: 90, gridX: 520, perMinute: 8}
+    same("live progress width", [liveProgressWidth(520, 470, 720).toStr(), liveProgressWidth(640, 470, 720).toStr(), liveProgressWidth(800, 200, 720).toStr(), liveProgressWidth(520, 100, 720).toStr()], ["200", "80", "0", "100"])
+    same("now line height", [nowLineHeight(0, gFull).toStr(), nowLineHeight(5, gFull).toStr(), nowLineHeight(7, gFull).toStr(), nowLineHeight(12, gFull).toStr()], ["0", "508", "708", "802"])
+    ' ChannelMark initials preserve short trailing numbers ("Northwind 24" -> "N24")
+    same("channel initials", [initialsOfChannel("Northwind 24"), initialsOfChannel("Summit Sports Extra"), initialsOfChannel("Lantern Movies"), initialsOfChannel("Pebble Kids"), initialsOfChannel("Channel 100")], ["N24", "SSE", "LM", "PK", "C1"])
+
     print "PASSED " + m.passed.toStr() + " FAILED " + m.failed.toStr()
 end sub
 

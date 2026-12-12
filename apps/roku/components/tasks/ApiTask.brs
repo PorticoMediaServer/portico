@@ -92,6 +92,7 @@ sub finish(msg as object)
     if p = invalid then return
     m.pending.delete(key)
     status = msg.getResponseCode()
+    if status < 0 then status = 0
     text = msg.getString()
     data = invalid
     if text <> invalid and text <> "" then data = parseJson(text)
@@ -173,7 +174,7 @@ end sub
 ' What the address answered: "same" (the server signed in to), "other" (another Portico server),
 ' "notPortico" (something answers, not as Portico) or "unreachable" (no answer, or a server error).
 function serverAnswer(status as integer, data as dynamic, serverId as string) as string
-    if status = 0 or status >= 500 then return "unreachable"
+    if status <= 0 or status >= 500 then return "unreachable"
     if status <> 200 or type(data) <> "roAssociativeArray" or getInterface(data.id, "ifString") = invalid or data.apiMajor = invalid then return "notPortico"
     if data.id = serverId then return "same"
     return "other"

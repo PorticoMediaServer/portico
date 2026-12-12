@@ -27,14 +27,19 @@ sub listen()
     clock = createObject("roTimespan")
     buffer = createObject("roByteArray")
     buffer[1499] = 0      ' room for one packet
-    while clock.totalMilliseconds() < 10000 and m.top.cancel <> true
+    cancelled = false
+    while clock.totalMilliseconds() < 10000 and not cancelled
         if asks.count() > 0 and clock.totalMilliseconds() >= asks[0]
             socket.send(question, 0, question.count())
             asks.shift()
         end if
         msg = wait(250, port)
-        if m.top.cancel = true then exit while
-        if type(msg) = "roSocketEvent" and socket.isReadable()
+        if type(msg) = "roSGNodeEvent"
+            if msg.getData() = true
+                cancelled = true
+                exit while
+            end if
+        else if type(msg) = "roSocketEvent" and socket.isReadable()
             n = socket.receive(buffer, 0, 1500)
             server = invalid
             if n > 0 then server = mdnsServer(buffer, n)
@@ -47,5 +52,5 @@ sub listen()
     end while
     m.top.unobserveField("cancel")
     socket.close()
-    if m.top.cancel <> true then m.top.done = true
+    if not cancelled then m.top.done = true
 end sub

@@ -306,6 +306,9 @@ sub main()
     ' Hero clearlogo support (images.logo)
     same("hero logo", [heroFor({title: "Dune", kind: "movie", images: {logo: "/v1/images/logo1"}}).logo, heroFor({title: "Dune", kind: "movie"}).logo], ["/v1/images/logo1", ""])
 
+    ' Sort labels cover fileSize, popular, and order cleanly (never raw camelCase)
+    same("sort names", [sortName("fileSize"), sortName("popular"), sortName("order"), sortOrderName("fileSize", "asc"), sortOrderName("fileSize", "desc")], ["File size", "Popular", "Order", "Smallest first", "Largest first"])
+
     ' RSA server-list signature helpers (single object, rotation array, strict base64url)
     same("rsa signatures", [
         rsaSignaturesOf({listRsa: {keyId: "eSciPMCuwQAE", signature: "abc"}}).count(),

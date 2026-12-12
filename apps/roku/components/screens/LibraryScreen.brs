@@ -15,15 +15,19 @@ sub init()
     name.translation = [f.gutter, f.browse.titleY]
     m.views.translation = [0, f.browse.titleY + 12]
     m.top.findNode("viewMark").color = c.accent
-    m.tools.translation = [f.gutter, f.grid.toolsY]
+    m.toolsY = f.grid.toolsY
+    m.tools.translation = [f.gutter, m.toolsY]
+    m.top.findNode("toolWindow").clippingRect = [f.gutter - 40, m.toolsY - 40, 1920 - f.gutter + 40, 72 + 80]
     m.chips = m.top.findNode("chips")
     m.chips.translation = [f.gutter, f.grid.chipsY]
     count = m.top.findNode("count")
     setType(count, "meta", c.textSecondary)
     count.translation = [f.gutter, f.grid.countY]
-    m.grid.translation = [f.gutter, f.grid.cardsY - k.cardPad]
-    m.grid.itemSpacing = [k.cardGap, 10]
-    m.grid.clippingRect = [-60, -40, 1840, 1080 - f.grid.cardsY + 56]
+    m.grid.translation = [f.gutter - 14, f.grid.cardsY - 20]
+    gapX = k.cardGap - 28
+    if gapX < 0 then gapX = 0
+    m.grid.itemSpacing = [gapX, 2]
+    m.grid.clippingRect = [-60, -40, 1860, 1080 - f.grid.cardsY + 60]
     m.gridState.translation = [f.gutter, f.grid.cardsY]
     m.gridState.width = f.state.width
     m.grid.observeField("itemFocused", "onCardFocused")
@@ -96,9 +100,13 @@ sub onLibraries(event as object)
     end for
 end sub
 
+function hasLibrary() as boolean
+    return m.top.library <> invalid and m.top.library.id <> invalid and m.top.library.id <> ""
+end function
+
 sub onDetail(event as object)
     result = event.getData()
-    if event.getRoSGNode().ctx.id <> m.top.library.id then return
+    if not hasLibrary() or event.getRoSGNode().ctx.id <> m.top.library.id then return
     if not result.ok
         showPageState(result)
         return
@@ -118,7 +126,7 @@ end sub
 
 sub onLanding(event as object)
     result = event.getData()
-    if event.getRoSGNode().ctx.id <> m.top.library.id then return
+    if not hasLibrary() or event.getRoSGNode().ctx.id <> m.top.library.id then return
     m.landingDone = true
     if result.ok and result.data <> invalid and result.data.rows <> invalid and result.data.rows.count() > 0
         m.landingData = result.data
@@ -202,7 +210,7 @@ end sub
 ' A view that showed nothing: is it empty in itself, or only narrowed to nothing? The view's own
 ' count, with nothing narrowing it, says which.
 sub askEmpty()
-    if m.top.library.id = invalid then return       ' a list that is not a library's (Search's See all) has no empty page
+    if not hasLibrary() then return       ' a list that is not a library's (Search's See all) has no empty page
     view = m.detail.views[m.view]
     path = "/v1/items?library=" + m.top.library.id
     if view.kind <> "" then path = path + "&kind=" + view.kind
@@ -219,7 +227,9 @@ sub showPageState(result as object)
     m.grid.visible = false
     m.gridState.visible = false
     m.page.icon = "warning"
-    m.page.title = "Couldn't open " + m.top.library.name
+    libName = "this library"
+    if m.top.library <> invalid and m.top.library.name <> invalid and m.top.library.name <> "" then libName = m.top.library.name
+    m.page.title = "Couldn't open " + libName
     m.page.body = whyFailed(result)
     m.page.buttons = [{id: "retry", text: "Try again now", icon: "refresh"}]
     m.page.visible = true
@@ -251,7 +261,7 @@ sub drawTools()
     ' toolbar's last control, at its right end, and only on a library's own page
     if m.savedAs = invalid then m.savedAs = ""
     last = m.toolSpecs.count() - 1
-    if m.top.library.id <> invalid and m.top.view = invalid and (last < 0 or m.toolSpecs[last].id <> "save") then m.toolSpecs.push({id: "save", text: "Save view", icon: "plus"})
+    if hasLibrary() and m.top.view = invalid and (last < 0 or m.toolSpecs[last].id <> "save") then m.toolSpecs.push({id: "save", text: "Save view", icon: "plus"})
     c = colours()
     m.tools.removeChildrenIndex(m.tools.getChildCount(), 0)
     m.toolNodes = []
@@ -272,8 +282,11 @@ sub drawTools()
         else if spec.id = "save" and m.saveFailed = true
             b.text = "Not saved: try again"
         end if
+        if spec.id = "save"
+            rightAt = frames().rightEdge - frames().gutter - b.buttonWidth
+            if rightAt > x then x = rightAt
+        end if
         b.translation = [x, 0]
-        if spec.id = "save" then b.translation = [frames().rightEdge - frames().gutter - b.buttonWidth, 0]
         m.toolNodes.push(b)
         x = x + b.buttonWidth + 18
         if i = m.leading - 1 and m.toolSpecs.count() > m.leading
@@ -286,6 +299,24 @@ sub drawTools()
         end if
     end for
     paint()
+end sub
+
+' Keeps the focused toolbar button inside [gutter, rightEdge] when filters + Save view exceed one row.
+sub slideTools()
+    if m.toolNodes = invalid or m.toolNodes.count() = 0 then return
+    f = frames()
+    room = f.rightEdge - f.gutter
+    x = m.tools.translation[0] - f.gutter
+    if m.region = "tools" and m.tool >= 0 and m.tool < m.toolNodes.count()
+        btn = m.toolNodes[m.tool]
+        bx = btn.translation[0]
+        bw = btn.buttonWidth
+        if bx + x + bw > room then x = room - bw - bx
+        if bx + x < 0 then x = -bx
+    else
+        x = 0
+    end if
+    m.tools.translation = [f.gutter + x, m.toolsY]
 end sub
 
 function chosenCount() as integer
@@ -402,6 +433,7 @@ end sub
 
 function listPath() as string
     if m.list <> invalid then return m.list.path
+    if not hasLibrary() then return ""
     view = m.detail.views[m.view]
     q = "/v1/items?library=" + m.top.library.id
     if view.kind <> "" then q = q + "&kind=" + view.kind
@@ -415,9 +447,9 @@ end function
 ' Read the list from its start (a new view, sort or filter). The page never waits for the count.
 sub loadList()
     if m.detail = invalid then return
-    ' the grid's cells hold the card with headroom for the one in focus to grow (metrics().cardPad)
+    ' the grid's cells hold the card with headroom for the focused card and ring inside MarkupGrid
     card = shelfMetrics(gridShape()).card
-    m.grid.itemSize = [card[0], card[1] + metrics().cardPad * 2]
+    m.grid.itemSize = [card[0] + 28, card[1] + 40]
     m.gridState.visible = false
     m.grid.visible = true
     showEmpty(false)
@@ -429,7 +461,7 @@ sub loadList()
     m.top.findNode("count").text = ""
     api("GET", listPath() + "&limit=60", invalid, "onPage", {generation: m.generation, first: true})
     api("GET", listPath() + "&limit=1&total=true", invalid, "onTotal", {generation: m.generation, all: false})
-    if narrowed() and m.allTotal = invalid
+    if narrowed() and m.allTotal = invalid and hasLibrary()
         view = m.detail.views[m.view]
         whole = "/v1/items?library=" + m.top.library.id
         if view.kind <> "" then whole = whole + "&kind=" + view.kind
@@ -535,9 +567,14 @@ function cardOf(item as object, found as dynamic) as object
     if item.kind = "artist"
         if art = "" then art = pick(item.images, ["photo", "portrait", "cover", "poster"])
         if art <> "" then art = imageUrl(art, 150, 150)
-        return personCard({personId: item.id, name: item.title, role: "", image: art})
+        card = personCard({personId: item.id, name: item.title, role: "", image: art})
+        card.padX = 14
+        card.padY = 20
+        return card
     end if
     card = gridCard(item)
+    card.padX = 14
+    card.padY = 20
     if art <> "" then card.art = art
     if found <> invalid and found.total > 0 and card.sub = "" then card.sub = countText(found.total, "title", "titles")
     if found <> invalid and found.tiles.count() = 4
@@ -619,7 +656,7 @@ sub onCardFocused(event as object)
         pad = (columns - m.items.count() mod columns) mod columns + columns
         tall = m.grid.content.getChild(m.items.count() - 1).artHeight     ' the box of the cards above it
         for i = 1 to pad
-            m.grid.content.createChild("ContentNode").addFields({skeleton: true, kind: "", art: "", title: "", artHeight: tall})
+            m.grid.content.createChild("ContentNode").addFields({skeleton: true, kind: "", art: "", title: "", artHeight: tall, padX: 14, padY: 20})
         end for
     end if
 end sub
@@ -730,6 +767,7 @@ sub paint()
         for i = 0 to m.toolNodes.count() - 1
             m.toolNodes[i].on = (has and m.region = "tools" and i = m.tool)
         end for
+        slideTools()
     end if
     for i = 0 to m.chips.getChildCount() - 1
         m.chips.getChild(i).on = (has and m.region = "chips" and i = m.chip)
@@ -1211,12 +1249,13 @@ sub showViewHead()
     actions.observeField("pressed", "onViewAction")
     ' everything of the library's page moves down by the header: its toolbar sits under the buttons
     down = f.savedView.toolsY - f.grid.toolsY
-    k = metrics()
-    m.tools.translation = [f.gutter, f.grid.toolsY + down]
+    m.toolsY = f.grid.toolsY + down
+    m.tools.translation = [f.gutter, m.toolsY]
+    m.top.findNode("toolWindow").clippingRect = [f.gutter - 40, m.toolsY - 40, 1920 - f.gutter + 40, 72 + 80]
     m.chips.translation = [f.gutter, f.grid.chipsY + down]
     ' and, with no chips' line, the cards straight under it
-    m.grid.translation = [f.gutter, f.savedView.cardsY - k.cardPad]
-    m.grid.clippingRect = [-60, -40, 1840, 1080 - f.savedView.cardsY + 56]
+    m.grid.translation = [f.gutter - 14, f.savedView.cardsY - 20]
+    m.grid.clippingRect = [-60, -40, 1860, 1080 - f.savedView.cardsY + 60]
     m.gridState.translation = [f.gutter, f.savedView.cardsY]
     m.viewOpening = true      ' the page opens on Play once the first titles are in (drawViewHead)
     readPins()
