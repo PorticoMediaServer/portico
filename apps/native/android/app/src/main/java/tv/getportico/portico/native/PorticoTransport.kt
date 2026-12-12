@@ -66,7 +66,7 @@ internal object PorticoTransport {
   private val endedStreams = LinkedHashMap<String, StreamEnd>()
   private val deadlines = Executors.newSingleThreadScheduledExecutor { task -> Thread(task, "portico-request-deadlines").apply { isDaemon = true } }
 
-  private val client: OkHttpClient by lazy {
+  internal val client: OkHttpClient by lazy {
     OkHttpClient.Builder().porticoTrust()
         .followRedirects(false)
         .followSslRedirects(false)

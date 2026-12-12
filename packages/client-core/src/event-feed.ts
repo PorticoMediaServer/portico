@@ -39,10 +39,19 @@ export function openBrowserEventFeed(api: Pick<HttpLocalApi, 'routeFetch' | 'bas
   return api.routeFetch(api.baseUrl + routePath('get_events'), {signal, cache: 'no-store', headers: {...headers, Authorization: 'Bearer ' + token()}});
 }
 
+/** Server SSE heartbeat cadence (25 seconds). */
+export const EVENT_STREAM_HEARTBEAT_MS = 25_000;
+/** Default watchdog silence limit for an open SSE stream (under two heartbeats). */
+export const EVENT_STREAM_QUIET_MS = 45_000;
+
 /** The device's feed over a phone or TV's own stream transport: the same route and sign-in as the
  * browser's, with the token in use at each connect. */
-export function nativeEventStream(open: (path: string, headers: Record<string, string>, signal: AbortSignal) => Promise<Response>, token: () => string): StreamOpener {
-  return eventStreamOpener((headers, signal) => open(routePath('get_events'), {...headers, Authorization: 'Bearer ' + token()}, signal));
+export function nativeEventStream(
+  open: (path: string, headers: Record<string, string>, signal: AbortSignal) => Promise<Response>,
+  token: () => string,
+  options?: EventStreamOpenerOptions,
+): StreamOpener {
+  return eventStreamOpener((headers, signal) => open(routePath('get_events'), {...headers, Authorization: 'Bearer ' + token()}, signal), options);
 }
 
 export type EventStreamOpenerOptions = Timers & Readonly<{
@@ -50,6 +59,8 @@ export type EventStreamOpenerOptions = Timers & Readonly<{
   firstByteMs?: number;
   /** The longest an open stream may say nothing at all (the server's heartbeat is 25 seconds). */
   quietMs?: number;
+  /** Clock for recording the last received frame/heartbeat timestamp. */
+  now?: () => number;
 }>;
 
 function failure(code: string, extra: Record<string, unknown> = {}): Error {
@@ -64,13 +75,15 @@ function retryAfterMs(response: Response): number | undefined {
 
 /** An `EventsClient` stream opener over any way of fetching a streaming response. */
 export function eventStreamOpener(fetchStream: EventStreamFetch, options: EventStreamOpenerOptions = {}): StreamOpener {
-  const firstByteMs = options.firstByteMs ?? 10_000, quietMs = options.quietMs ?? 70_000;
-  const setTimer = setT(options), clearTimer = clearT(options);
-  return async (lastEventId, onEvent, signal) => {
+  const firstByteMs = options.firstByteMs ?? 10_000, quietMs = options.quietMs ?? EVENT_STREAM_QUIET_MS;
+  const setTimer = setT(options), clearTimer = clearT(options), now = options.now ?? Date.now;
+  let lastFrame = 0;
+  const opener: StreamOpener = async (lastEventId, onEvent, signal) => {
     const inner = new AbortController();
     let problem: Error | undefined, timer: unknown;
     const stop = () => inner.abort();
     if (signal.aborted) return;
+    lastFrame = now();
     signal.addEventListener('abort', stop, {once: true});
     const watch = (ms: number, code: string) => {
       if (timer !== undefined) clearTimer(timer);
@@ -89,7 +102,7 @@ export function eventStreamOpener(fetchStream: EventStreamFetch, options: EventS
       const source = (response.body as unknown as {getReader(): {read(): Promise<{value?: Uint8Array | string; done: boolean}>; cancel(): Promise<void>; releaseLock(): void}}).getReader();
       const watched = {
         ok: true, status: response.status, body: {getReader: () => ({
-          read: async () => { const piece = await source.read(); if (!piece.done) watch(quietMs, 'event_stream_silent'); return piece; },
+          read: async () => { const piece = await source.read(); if (!piece.done) { lastFrame = now(); watch(quietMs, 'event_stream_silent'); } return piece; },
           cancel: () => source.cancel(),
           releaseLock: () => source.releaseLock(),
         })},
@@ -106,6 +119,8 @@ export function eventStreamOpener(fetchStream: EventStreamFetch, options: EventS
       inner.abort();
     }
   };
+  opener.lastFrameAt = () => lastFrame;
+  return opener;
 }
 
 export type EventFeedEnvironment = Timers & Readonly<{
@@ -120,6 +135,8 @@ export type EventFeedEnvironment = Timers & Readonly<{
   onRetain?(listener: () => void): () => void;
   /** How long after leaving the foreground the feed is held before it is stopped. */
   graceMs?: number;
+  /** Maximum quiet frame age on foreground resume before reopening the stream immediately. */
+  staleOnResumeMs?: number;
 }>;
 
 /**
@@ -128,20 +145,28 @@ export type EventFeedEnvironment = Timers & Readonly<{
  */
 export function runEventFeed(events: EventsClient, hub: FreshnessHub | undefined, env: EventFeedEnvironment): () => void {
   const setTimer = setT(env), clearTimer = clearT(env), graceMs = env.graceMs ?? 30_000;
+  const staleOnResumeMs = env.staleOnResumeMs ?? EVENT_STREAM_HEARTBEAT_MS;
   let timer: unknown, stopped = false;
   const wanted = () => env.visible() || !!env.busy?.() || !!env.retain?.();
-  let was: string | undefined;
+  let wasVisible: boolean | undefined, wasWanted: boolean | undefined;
   const follow = () => {
     if (stopped) return;
+    const isVisible = env.visible(), isWanted = wanted();
     // `onBusy` may fire with every tick of a player: only a change of state does anything.
-    const state = `${env.visible()}:${wanted()}`;
-    if (state === was) return;
-    was = state;
-    events.resyncReads.setActive(env.visible());
-    hub?.setActive(env.visible());
+    if (isVisible === wasVisible && isWanted === wasWanted) return;
+    const resumed = wasVisible === false && isVisible;
+    wasVisible = isVisible;
+    wasWanted = isWanted;
+    events.resyncReads.setActive(isVisible);
+    hub?.setActive(isVisible);
     if (timer !== undefined) { clearTimer(timer); timer = undefined; }
-    if (wanted()) { events.start(); return; }
+    if (isWanted) {
+      if (events.getStatus().mode === 'stopped') events.start();
+      else if (resumed) events.reopenIfStale?.(staleOnResumeMs);
+      return;
+    }
     if (events.getStatus().mode === 'stopped') return;
+    if (graceMs <= 0) { events.stop(); return; }
     timer = setTimer(() => { timer = undefined; if (!stopped && !wanted()) events.stop(); }, graceMs);
   };
   const offVisibility = env.onVisibility(follow);
@@ -186,8 +211,10 @@ const relay = (message: unknown): Relay | undefined => {
  * heard, so the server replays anything in between.
  */
 export function sharedStreamOpener(name: string, open: StreamOpener, env: SharedStreamEnvironment): StreamOpener {
-  return async (lastEventId, onEvent, signal) => {
+  let lastFrame = 0;
+  const shared: StreamOpener = async (lastEventId, onEvent, signal) => {
     if (signal.aborted) return;
+    lastFrame = Date.now();
     // Everything this call starts (its place in the queue for the lock, its stream) ends with it.
     const inner = new AbortController();
     const stop = () => inner.abort();
@@ -196,9 +223,10 @@ export function sharedStreamOpener(name: string, open: StreamOpener, env: Shared
     let acknowledged = false;
     let last = lastEventId, holding = false, failed: unknown, lost: (() => void) | undefined;
     // An empty frame is not an event; it tells the feed the stream is alive, as the first bytes of a real one would.
-    const alive = () => { if (!inner.signal.aborted) onEvent({data: '{}'}); };
+    const alive = () => { if (!inner.signal.aborted) { lastFrame = Date.now(); onEvent({data: '{}'}); } };
     const heard = (event: RawStreamEvent) => {
       if (inner.signal.aborted) return;
+      lastFrame = Date.now();
       if (event.id) last = event.id;
       onEvent(event);
     };
@@ -256,4 +284,6 @@ export function sharedStreamOpener(name: string, open: StreamOpener, env: Shared
       channel.close();
     }
   };
+  shared.lastFrameAt = () => Math.max(lastFrame, open.lastFrameAt?.() ?? 0);
+  return shared;
 }

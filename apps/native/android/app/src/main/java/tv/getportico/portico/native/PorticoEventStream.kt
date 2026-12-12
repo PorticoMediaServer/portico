@@ -31,8 +31,8 @@ internal object PorticoEventStream {
   /** The maps handed back to JavaScript; a JVM test, which has no React Native library, swaps in JavaOnlyMap. */
   internal var newMap: () -> WritableMap = { Arguments.createMap() }
   private val readers = Executors.newFixedThreadPool(4)
-  private val client by lazy {
-    OkHttpClient.Builder().porticoTrust()
+  internal val client by lazy {
+    PorticoTransport.client.newBuilder()
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .cache(null).callTimeout(2100, TimeUnit.SECONDS)
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS)

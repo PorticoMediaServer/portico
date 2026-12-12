@@ -67,7 +67,10 @@ pub fn allowed(request: &Request) -> bool {
 
 /// Headers the page may set: the ones Services reads. Cookies and hop-by-hop headers never go.
 fn passed(name: &str) -> bool {
-    matches!(name.to_ascii_lowercase().as_str(), "authorization" | "content-type" | "idempotency-key" | "accept" | "if-match")
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "authorization" | "content-type" | "idempotency-key" | "accept" | "if-match" | "if-none-match"
+    )
 }
 
 pub fn send(request: Request) -> Result<Answer, String> {
@@ -166,8 +169,65 @@ mod tests {
 
     #[test]
     fn only_the_headers_services_reads_are_sent() {
-        assert!(passed("Authorization") && passed("content-type") && passed("Idempotency-Key"));
+        assert!(
+            passed("Authorization")
+                && passed("content-type")
+                && passed("Idempotency-Key")
+                && passed("If-Match")
+                && passed("If-None-Match")
+                && passed("if-none-match")
+        );
         assert!(!passed("Cookie") && !passed("Host") && !passed("Origin"));
+    }
+
+    #[test]
+    fn if_none_match_is_forwarded_and_gzip_responses_are_decoded() {
+        // Precomputed gzip stream for `{"ok":true}` (verifies ureq's gzip feature end-to-end).
+        const GZIP_OK: &[u8] = &[
+            0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xab, 0x56, 0xca, 0xcf,
+            0x56, 0xb2, 0x2a, 0x29, 0x2a, 0x4d, 0xad, 0x05, 0x00, 0x90, 0x5f, 0xd4, 0xa7, 0x0b,
+            0x00, 0x00, 0x00,
+        ];
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            // Request 1: conditional GET carrying If-None-Match -> 304 Not Modified.
+            let (mut s1, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let n1 = s1.read(&mut buf).unwrap();
+            let req1 = String::from_utf8_lossy(&buf[..n1]).to_ascii_lowercase();
+            assert!(req1.contains("if-none-match: \"etag-v1\""), "missing If-None-Match: {req1}");
+            assert!(!req1.contains("cookie:"), "Cookie must never be forwarded: {req1}");
+            let _ = s1.write_all(b"HTTP/1.1 304 Not Modified\r\nETag: \"etag-v1\"\r\nConnection: close\r\n\r\n");
+
+            // Request 2: gzipped JSON response -> ureq advertises gzip and decodes body.
+            let (mut s2, _) = listener.accept().unwrap();
+            let n2 = s2.read(&mut buf).unwrap();
+            let req2 = String::from_utf8_lossy(&buf[..n2]).to_ascii_lowercase();
+            assert!(req2.contains("accept-encoding:") && req2.contains("gzip"), "missing gzip Accept-Encoding: {req2}");
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                GZIP_OK.len()
+            );
+            let _ = s2.write_all(head.as_bytes());
+            let _ = s2.write_all(GZIP_OK);
+        });
+        let cond = Request {
+            method: "GET".into(),
+            path: "/v1/account".into(),
+            headers: vec![
+                ("If-None-Match".into(), "\"etag-v1\"".into()),
+                ("Cookie".into(), "secret=1".into()),
+            ],
+            body: None,
+        };
+        let r1 = send_to(&origin, cond).unwrap();
+        assert_eq!(r1.status, 304);
+        assert_eq!(r1.body, "");
+        let r2 = send_to(&origin, request("GET", "/v1/account")).unwrap();
+        assert_eq!(r2.status, 200);
+        assert_eq!(r2.body, r#"{"ok":true}"#);
+        handle.join().unwrap();
     }
 
     #[test]

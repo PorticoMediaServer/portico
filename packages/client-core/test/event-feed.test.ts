@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventsClient, type RawStreamEvent, type StreamOpener} from '../src/playback-v1/events.ts';
-import {eventStreamOpener, runEventFeed, sharedStreamOpener, type SharedStreamEnvironment} from '../src/event-feed.ts';
+import {EVENT_STREAM_HEARTBEAT_MS, EVENT_STREAM_QUIET_MS, eventStreamOpener, runEventFeed, sharedStreamOpener, type SharedStreamEnvironment} from '../src/event-feed.ts';
 import {FreshnessHub} from '../src/freshness-hub.ts';
 
 const tick = async (n = 12) => { for (let i = 0; i < n; i++) await Promise.resolve(); };
@@ -27,6 +27,7 @@ function manualTimers() {
   let now = 0, next = 1;
   const timers = new Map<number, {at: number; fn: () => void}>();
   return {
+    now: () => now,
     setTimer: (fn: () => void, ms: number) => { const id = next++; timers.set(id, {at: now + ms, fn}); return id; },
     clearTimer: (id: unknown) => { timers.delete(id as number); },
     async advance(ms: number) { now += ms; for (const [id, t] of [...timers]) if (t.at <= now) { timers.delete(id); t.fn(); } await tick(); },
@@ -288,4 +289,115 @@ test('opt-in retained ownership keeps the background feed indefinitely without m
   retained = true; retention.forEach(fn => fn()); await timers.advance(30000); assert.equal(ended, 0);
   retained = false; retention.forEach(fn => fn()); await timers.advance(30000); assert.equal(ended, 1);
   stop(); assert.equal(visibility.size, 0); assert.equal(retention.size, 0); hub.dispose();
+});
+
+test('default quiet watchdog is 45s instead of 70s so dead sockets fail under two heartbeats', async () => {
+  assert.equal(EVENT_STREAM_QUIET_MS, 45_000);
+  const timers = manualTimers(), s = streamed();
+  const open = eventStreamOpener(async () => s.response, timers);
+  let error: unknown;
+  const run = open(undefined, () => {}, new AbortController().signal).catch(e => { error = e; });
+  await tick();
+  s.send('retry: 1000\n\n');
+  await tick();
+  await timers.advance(44_999);
+  assert.equal(error, undefined, 'still alive just before 45s quiet limit');
+  await timers.advance(1);
+  await run;
+  assert.equal((error as {code?: string})?.code, 'event_stream_silent');
+  assert.equal(s.cancelled(), true);
+});
+
+test('graceMs: 0 closes idle non-playing SSE synchronously on backgrounding and resumes with cursor', async () => {
+  const timers = manualTimers();
+  const cursors: (string | undefined)[] = [];
+  let aborted = 0;
+  let emit!: (e: RawStreamEvent) => void;
+  const openStream: StreamOpener = (lastEventId, onEvent, signal) => new Promise<void>(resolve => {
+    cursors.push(lastEventId);
+    emit = onEvent;
+    signal.addEventListener('abort', () => { aborted++; resolve(); }, {once: true});
+  });
+  const events = new EventsClient({http: {send: async () => { throw new Error('unused'); }}, openStream, random: () => 0, now: timers.now});
+  let visible = true, busy = false;
+  const visibility = new Set<() => void>();
+  const stop = runEventFeed(events, undefined, {
+    ...timers,
+    visible: () => visible,
+    onVisibility: fn => { visibility.add(fn); return () => { visibility.delete(fn); }; },
+    busy: () => busy,
+    graceMs: 0,
+  });
+  await tick();
+  assert.equal(events.getStatus().mode, 'stream');
+  emit({id: 'ev-9', event: 'change', data: JSON.stringify({topic: 'item', libraryId: 'lib1'})});
+  assert.equal(events.getStatus().cursor, 'ev-9');
+  // Backgrounding when idle must stop synchronously without waiting for any timer.
+  visible = false;
+  for (const fn of visibility) fn();
+  assert.equal(events.getStatus().mode, 'stopped');
+  assert.equal(aborted, 1);
+  // Returning to foreground immediately opens a fresh stream with the last cursor.
+  visible = true;
+  for (const fn of visibility) fn();
+  await tick();
+  assert.deepEqual(cursors, [undefined, 'ev-9']);
+  stop();
+});
+
+test('foreground resume immediately reopens stale open SSE past the heartbeat interval but keeps fresh streams', async () => {
+  const timers = manualTimers();
+  const streams: ReturnType<typeof streamed>[] = [];
+  const cursors: (string | undefined)[] = [];
+  const openStream = eventStreamOpener(async headers => {
+    cursors.push(headers['Last-Event-ID']);
+    const s = streamed();
+    streams.push(s);
+    return s.response;
+  }, timers);
+  const events = new EventsClient({
+    http: {send: async () => { throw new Error('unused'); }},
+    openStream,
+    setTimer: timers.setTimer,
+    clearTimer: timers.clearTimer,
+    now: timers.now,
+    random: () => 0,
+  });
+  let visible = true;
+  const visibility = new Set<() => void>();
+  const stop = runEventFeed(events, undefined, {
+    ...timers,
+    visible: () => visible,
+    onVisibility: fn => { visibility.add(fn); return () => { visibility.delete(fn); }; },
+    busy: () => true,
+    graceMs: 0,
+  });
+  await tick();
+  assert.equal(streams.length, 1);
+  streams[0]!.send('id: 100\nevent: change\ndata: {"topic":"item","libraryId":"movies"}\n\n');
+  await tick();
+  assert.equal(events.getStatus().cursor, '100');
+
+  // Background with active playback, receive a heartbeat at t=15s, resume at t=30s (age 15s <= 25s): keep stream.
+  visible = false; for (const fn of visibility) fn();
+  await timers.advance(15_000);
+  streams[0]!.send(': keep-alive\n\n');
+  await tick();
+  await timers.advance(15_000);
+  visible = true; for (const fn of visibility) fn();
+  await tick();
+  assert.equal(streams.length, 1, 'recent heartbeat keeps healthy stream open on resume');
+  assert.equal(streams[0]!.cancelled(), false);
+
+  // Background again and suspend past the 25s heartbeat interval (41s total since last heartbeat, < 45s watchdog).
+  visible = false; for (const fn of visibility) fn();
+  await timers.advance(EVENT_STREAM_HEARTBEAT_MS + 1000);
+  assert.equal(streams.length, 1, 'watchdog has not fired yet before the 45s quiet limit');
+  visible = true; for (const fn of visibility) fn();
+  await tick();
+  assert.equal(streams[0]!.cancelled(), true, 'stale zombie stream closed immediately on foreground resume');
+  assert.equal(streams.length, 2, 'fresh stream opened immediately with zero backoff');
+  assert.deepEqual(cursors, [undefined, '100']);
+  assert.equal(events.getStatus().failures, 0);
+  stop();
 });

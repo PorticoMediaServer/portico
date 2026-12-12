@@ -1,6 +1,33 @@
-import {NativeModules} from 'react-native';
+import {NativeModules, type AppState} from 'react-native';
+import type {EventFeedEnvironment} from '../../../../packages/client-core/src/event-feed';
 import type {HttpLocalApi} from '../../../../packages/client-core/src/index';
 import {routeBytes} from '../../../../packages/client-core/src/route-identity';
+
+/** Native event-feed lifecycle over React Native's `AppState`: closes idle non-playing SSE
+ * promptly on backgrounding (`graceMs: 0`) instead of relying on a frozen 30s timer, while
+ * letting foreground resume probe/reopen stale streams kept open during active playback. */
+export function nativeEventFeedEnvironment(
+  appState: Pick<typeof AppState, 'currentState' | 'addEventListener'>,
+  busy: () => boolean,
+  onBusy: (listener: () => void) => () => void,
+  options: Pick<EventFeedEnvironment, 'setTimer' | 'clearTimer' | 'staleOnResumeMs'> = {},
+): EventFeedEnvironment {
+  let active = appState.currentState === 'active';
+  return {
+    ...options,
+    visible: () => active,
+    onVisibility: listener => {
+      const subscription = appState.addEventListener('change', state => {
+        active = state === 'active';
+        listener();
+      });
+      return () => subscription.remove();
+    },
+    busy,
+    onBusy,
+    graceMs: 0,
+  };
+}
 
 /** A bounded native SSE reader on the same verified connection as ordinary API traffic.
  * Native transports refuse redirects before credentials follow; route changes close the reader

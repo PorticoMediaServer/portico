@@ -108,6 +108,8 @@ final class PorticoNetwork: RCTEventEmitter, NetServiceDelegate {
     private var monitor: NWPathMonitor?
     private var listening = false
     private var lastPath = ""
+    private var lastTopology = ""
+    private var pathKey: Data?
     private var tvService: NetService?
     private var tvExpiry: Timer?
     private var playerService: NetService?
@@ -124,6 +126,57 @@ final class PorticoNetwork: RCTEventEmitter, NetServiceDelegate {
     @objc func verify(_ publicKey: String, signature: String, payload: String, resolver resolve: RCTPromiseResolveBlock, rejecter reject: RCTPromiseRejectBlock) {
         do { let key = try Curve25519.Signing.PublicKey(rawRepresentation: decodeURL(publicKey, count: 32)); resolve(key.isValidSignature(try decodeURL(signature, count: 64), for: try decodeURL(payload))) } catch { reject("crypto_input", "Invalid signed identity.", nil) }
     }
+    /// Canonical topology string for `NWPath` updates. Masks global/ULA IPv6 addresses to their
+    /// `/64` prefix and deduplicates so RFC 4941/8981 temporary privacy IID rotations, link-local
+    /// churn, inactive interfaces (e.g. `awdl0`), and non-topology ticks do not bounce connections.
+    private static func pathTopology(path: NWPath, transport: String) -> String {
+        let online = path.status == .satisfied
+        var parts = Set<String>(["online:\(online)", "transport:\(transport)"])
+        let activeInterfaces = Set(path.availableInterfaces.map(\.name))
+        var first: UnsafeMutablePointer<ifaddrs>?
+        if getifaddrs(&first) == 0 {
+            defer { freeifaddrs(first) }
+            var row = first
+            while let current = row {
+                defer { row = current.pointee.ifa_next }
+                let value = current.pointee
+                guard (value.ifa_flags & UInt32(IFF_UP)) != 0,
+                      (value.ifa_flags & UInt32(IFF_LOOPBACK)) == 0,
+                      let addr = value.ifa_addr else { continue }
+                let ifName = String(cString: value.ifa_name)
+                if !activeInterfaces.isEmpty && !activeInterfaces.contains(ifName) { continue }
+                if addr.pointee.sa_family == UInt8(AF_INET) {
+                    var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                    if getnameinfo(addr, socklen_t(addr.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
+                        let ip = String(cString: host)
+                        if !ip.hasPrefix("127.") && !ip.hasPrefix("169.254.") {
+                            parts.insert("if:\(ifName):v4:\(ip)")
+                        }
+                    }
+                } else if addr.pointee.sa_family == UInt8(AF_INET6) {
+                    let saLen = Int(addr.pointee.sa_len)
+                    if saLen >= MemoryLayout<sockaddr_in6>.size,
+                       let offset = MemoryLayout<sockaddr_in6>.offset(of: \.sin6_addr) {
+                        let raw = UnsafeRawBufferPointer(start: UnsafeRawPointer(addr), count: saLen)
+                        let b0 = raw[offset], b1 = raw[offset + 1]
+                        let allZeroPrefix = (0..<15).allSatisfy { raw[offset + $0] == 0 }
+                        // Skip unspecified (::), loopback (::1), link-local (fe80::/10), multicast (ff00::/8).
+                        if !(allZeroPrefix && (raw[offset + 15] == 0 || raw[offset + 15] == 1))
+                            && !(b0 == 0xfe && (b1 & 0xc0) == 0x80)
+                            && b0 != 0xff {
+                            let hex = (0..<8).map { i -> String in
+                                let v = raw[offset + i]
+                                return (v < 16 ? "0" : "") + String(v, radix: 16)
+                            }.joined()
+                            parts.insert("if:\(ifName):v6:\(hex)/64")
+                        }
+                    }
+                }
+            }
+        }
+        return parts.sorted().joined(separator: "\n")
+    }
+
     @objc func startMonitoring() {
         guard !invalidated, monitor == nil else { return }; let m = NWPathMonitor(); monitor = m
         m.pathUpdateHandler = { [weak self, weak m] path in DispatchQueue.main.async {
@@ -133,17 +186,19 @@ final class PorticoNetwork: RCTEventEmitter, NetServiceDelegate {
             // The kind of link, as one coarse word, is the only thing about the path that leaves the device:
             // the viewer's own server uses it to apply their per-network quality choice.
             let transport = path.usesInterfaceType(.wiredEthernet) ? "ethernet" : path.usesInterfaceType(.wifi) ? "wifi" : path.usesInterfaceType(.cellular) ? "cellular" : "unknown"
-            var parts = [String(describing: path.status), String(path.isExpensive), String(path.isConstrained), transport]
-            var first: UnsafeMutablePointer<ifaddrs>?
-            if getifaddrs(&first) == 0 { defer { freeifaddrs(first) }; var row = first
-                while let current = row { defer { row = current.pointee.ifa_next }; let value = current.pointee
-                    guard let addr = value.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET) || addr.pointee.sa_family == UInt8(AF_INET6) else { continue }
-                    var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                    if getnameinfo(addr, socklen_t(addr.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 { parts.append(String(cString: value.ifa_name) + ":" + String(cString: host)) }
+            let topology = Self.pathTopology(path: path, transport: transport)
+            if topology == self.lastTopology { return }
+            self.lastTopology = topology
+            do {
+                let key: Data
+                if let cached = self.pathKey {
+                    key = cached
+                } else {
+                    let loaded = try secret("path-hmac-v1") { var data = Data(count: 32); let status = data.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) }; guard status == errSecSuccess else { throw NetworkFailure.unavailable }; return data }
+                    self.pathKey = loaded
+                    key = loaded
                 }
-            }
-            do { let key = try secret("path-hmac-v1") { var data = Data(count: 32); let status = data.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) }; guard status == errSecSuccess else { throw NetworkFailure.unavailable }; return data }
-                let digest = encodeURL(Data(HMAC<SHA256>.authenticationCode(for: Data(parts.sorted().joined(separator: "\n").utf8), using: SymmetricKey(data: key))))
+                let digest = encodeURL(Data(HMAC<SHA256>.authenticationCode(for: Data(topology.utf8), using: SymmetricKey(data: key))))
                 if digest != self.lastPath { self.lastPath = digest; if self.listening { self.sendEvent(withName: "portico.network", body: ["generation": digest, "online": path.status == .satisfied, "transport": transport]) } }
             } catch { if self.listening { self.sendEvent(withName: "portico.network", body: ["generation": UUID().uuidString, "online": path.status == .satisfied, "transport": transport]) } }
         } }; m.start(queue: DispatchQueue(label: "tv.getportico.network.path"))

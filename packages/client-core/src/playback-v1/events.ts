@@ -31,7 +31,10 @@ export type RawStreamEvent = Readonly<{id?: string; event?: string; data: string
  * Opens the SSE stream from `lastEventId`, calls `onEvent` for each message, and resolves when the
  * stream ends or rejects on failure (with `status` for an HTTP refusal).
  */
-export type StreamOpener = (lastEventId: string | undefined, onEvent: (event: RawStreamEvent) => void, signal: AbortSignal) => Promise<void>;
+export type StreamOpener = ((lastEventId: string | undefined, onEvent: (event: RawStreamEvent) => void, signal: AbortSignal) => Promise<void>) & {
+  /** Timestamp (ms) of the last wire chunk/heartbeat received on the active stream, if tracked. */
+  lastFrameAt?: () => number;
+};
 
 export type EventsClientOptions = Readonly<{
   http: V1Http;
@@ -80,7 +83,11 @@ export class EventsClient {
   private streamFailures = 0;
   private setTimer: (fn: () => void, ms: number) => unknown;
   private clearTimer: (t: unknown) => void;
+  private now: () => number;
   private sleeping?: {timer: unknown; resolve: () => void};
+  private activeStream?: {controller: AbortController; reopen: () => void};
+  private lastActivityAt = 0;
+  private directedWaitUntil = 0;
   /** Until then (by `now`), polls read with `waitMs=0`: the installation's parked polls are taken. */
   private unparkedUntil = 0;
 
@@ -90,6 +97,7 @@ export class EventsClient {
     this.status = Object.freeze({mode: 'stopped', connected: false, cursor: options.cursor, failures: 0});
     this.setTimer = options.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
     this.clearTimer = options.clearTimer ?? (t => clearTimeout(t as ReturnType<typeof setTimeout>));
+    this.now = options.now ?? Date.now;
   }
 
   getStatus = (): EventsStatus => this.status;
@@ -136,9 +144,40 @@ export class EventsClient {
 
   stop(): void {
     this.running = false;
+    this.activeStream = undefined;
+    this.directedWaitUntil = 0;
     this.controller?.abort();
     if (this.sleeping) { this.clearTimer(this.sleeping.timer); this.sleeping.resolve(); this.sleeping = undefined; }
     this.setStatus({mode: 'stopped', connected: false});
+  }
+
+  /** Timestamp (ms) of the last observed stream activity (wire chunk, heartbeat, event, or attempt start). */
+  lastFrameAt(): number {
+    return Math.max(this.lastActivityAt, this.o.openStream?.lastFrameAt?.() ?? 0);
+  }
+
+  /**
+   * Immediately reopen an open SSE stream if the last received frame/heartbeat age exceeds
+   * `maxAgeMs` (e.g. after mobile suspension left a dead TCP socket), or wake a client backoff wait.
+   */
+  reopenIfStale(maxAgeMs = 25_000): boolean {
+    if (!this.running || this.status.mode !== 'stream') return false;
+    const now = this.now();
+    if (this.activeStream && !this.activeStream.controller.signal.aborted) {
+      if (now - this.lastFrameAt() > maxAgeMs) {
+        this.activeStream.reopen();
+        return true;
+      }
+      return false;
+    }
+    if (this.sleeping && now >= this.directedWaitUntil) {
+      this.clearTimer(this.sleeping.timer);
+      const wake = this.sleeping.resolve;
+      this.sleeping = undefined;
+      wake();
+      return true;
+    }
+    return false;
   }
 
   /** Deliver one envelope (also used by tests and by platforms that receive events elsewhere). */
@@ -232,20 +271,27 @@ export class EventsClient {
         const directed = (e as {retryAfterMs?: unknown} | null)?.retryAfterMs;
         const minimum = typeof directed === 'number' && Number.isFinite(directed) && directed > 0 ? directed : 0;
         if (streaming && pollOnly() && !minimum) continue; // unsupported streams can fall back immediately
-        await this.sleep(Math.max(this.backoff(failures), minimum ? this.spread(minimum) : 0), signal);
+        const directedWait = minimum ? this.spread(minimum) : 0;
+        this.directedWaitUntil = directedWait ? this.now() + directedWait : 0;
+        await this.sleep(Math.max(this.backoff(failures), directedWait), signal);
+        this.directedWaitUntil = 0;
       }
     }
   }
 
   /** One SSE connection. Resolves with a delay before reconnecting (`stream.closed`), or 0. */
   private async streamOnce(signal: AbortSignal): Promise<number> {
-    let reconnectAfter: number | undefined, answered = false;
+    let reconnectAfter: number | undefined, answered = false, reopened = false;
     const inner = new AbortController();
     const abort = () => inner.abort();
+    const active = {controller: inner, reopen: () => { reopened = true; inner.abort(); }};
+    this.activeStream = active;
+    this.lastActivityAt = this.now();
     signal.addEventListener('abort', abort, {once: true});
     try {
       await this.o.openStream!(this.status.cursor, raw => {
         if (signal.aborted || inner.signal.aborted) return;
+        this.lastActivityAt = this.now();
         this.setStatus({connected: true});
         if (signal.aborted) return;
         if (raw.resync) {
@@ -267,9 +313,11 @@ export class EventsClient {
     } catch (e) {
       if (!inner.signal.aborted || signal.aborted) throw e;
     } finally {
+      if (this.activeStream === active) this.activeStream = undefined;
       signal.removeEventListener('abort', abort);
       if (!signal.aborted) this.setStatus({connected: false});
     }
+    if (reopened && !signal.aborted) return 0;
     // A proxy/platform may close SSE without a stream.closed envelope. Treat it as a failure
     // so repeated quiet EOFs back off and eventually fall back instead of spinning.
     if (reconnectAfter === undefined && !signal.aborted) throw new Error('event_stream_closed');

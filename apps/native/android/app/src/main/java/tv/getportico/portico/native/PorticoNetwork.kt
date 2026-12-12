@@ -20,10 +20,12 @@ import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableType
 import com.facebook.react.bridge.WritableMap
 import java.io.IOException
+import java.net.Inet4Address
 import java.net.Inet6Address
 import java.util.concurrent.TimeUnit
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.ConnectionPool
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -66,6 +68,8 @@ class PorticoNetwork(context: ReactApplicationContext) : PorticoEventModule(cont
   @Volatile private var invalidated = false
   private var monitor: ConnectivityManager.NetworkCallback? = null
   private var lastPath = ""
+  private var lastTopology = ""
+  private var pathKey: ByteArray? = null
   private val searches = HashMap<String, Search>()
   private var tvService: Advertisement? = null
   private var tvExpiry: Runnable? = null
@@ -187,8 +191,7 @@ class PorticoNetwork(context: ReactApplicationContext) : PorticoEventModule(cont
         body.toByteArray(Charsets.UTF_8).size > 4096 || !validBody) {
       promise.reject("certificate_proof", "certificate_proof"); return
     }
-    val client = PorticoServerTrust.proofClient(OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).cache(null)
-        .retryOnConnectionFailure(false).cookieJar(okhttp3.CookieJar.NO_COOKIES).callTimeout(5, TimeUnit.SECONDS), origin, fingerprint)
+    val client = PorticoServerTrust.proofClient(proofBaseClient.newBuilder(), origin, fingerprint)
     val request = Request.Builder().url(target).header("Accept", "application/json; portico-route-proof=2")
         .method(method!!, body.toByteArray(Charsets.UTF_8).toRequestBody("application/json".toMediaType())).build()
     client.newCall(request).enqueue(object : Callback {
@@ -253,23 +256,25 @@ class PorticoNetwork(context: ReactApplicationContext) : PorticoEventModule(cont
       capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
       else -> "unknown"
     }
-    val parts = ArrayList<String>()
-    parts.add(online.toString())
-    parts.add((capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false).toString())
-    parts.add((capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED) == false).toString())
-    parts.add(transport)
-    for (address in properties?.linkAddresses ?: emptyList()) parts.add((properties?.interfaceName ?: "") + ":" + address.address.hostAddress)
+    val topology = pathTopology(online, transport, properties?.interfaceName, (properties?.linkAddresses ?: emptyList()).map { it.address })
+    synchronized(this) {
+      if (invalidated || monitor !== source) return
+      if (topology == lastTopology) return
+    }
     // This stays on the device. Neither interface names and addresses nor this keyed network
     // generation are sent to Hosted.
     val generation = try {
-      val key = secret("path-hmac-v1") { ByteArray(32).also { SecureRandom().nextBytes(it) } }
+      val key = synchronized(this) { pathKey }
+          ?: secret("path-hmac-v1") { ByteArray(32).also { SecureRandom().nextBytes(it) } }.also { synchronized(this) { pathKey = it } }
       val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }
-      encodeURL(mac.doFinal(parts.sorted().joinToString("\n").toByteArray(Charsets.UTF_8)))
+      encodeURL(mac.doFinal(topology.toByteArray(Charsets.UTF_8)))
     } catch (_: Exception) {
       null
     }
     synchronized(this) {
       if (invalidated || monitor !== source) return
+      if (topology == lastTopology) return
+      lastTopology = topology
       if (generation != null && generation == lastPath) return
       if (generation != null) lastPath = generation
     }
@@ -629,6 +634,58 @@ class PorticoNetwork(context: ReactApplicationContext) : PorticoEventModule(cont
     private val URL_TEXT = Regex("^[A-Za-z0-9_-]+$")
     private val CERT_FINGERPRINT = Regex("^[A-Za-z0-9_-]{43}$")
     private val DATE = Regex("^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,9}))?(Z|[+-]\\d{2}:\\d{2})$")
+
+    /**
+     * Shared base for one-shot TLS identity proofs: reuses [PorticoTransport.client]'s dispatcher
+     * (preventing per-proof thread-pool leaks) with a zero-idle connection pool so custom-TLS
+     * proof sockets close immediately and never bleed into ordinary traffic.
+     */
+    internal val proofBaseClient: OkHttpClient by lazy {
+      PorticoTransport.client.newBuilder()
+          .connectionPool(ConnectionPool(0, 1, TimeUnit.MILLISECONDS))
+          .followRedirects(false).followSslRedirects(false).cache(null)
+          .retryOnConnectionFailure(false).cookieJar(okhttp3.CookieJar.NO_COOKIES)
+          .callTimeout(5, TimeUnit.SECONDS)
+          .build()
+    }
+
+    /**
+     * Canonical topology fingerprint for Android path changes. Collapses global/ULA IPv6 addresses
+     * to deduplicated `/64` prefixes and excludes loopback, link-local, multicast, and non-topology
+     * capability ticks (RSSI, RTT, bandwidth) so benign jitter never bounces connections.
+     */
+    internal fun pathTopology(
+      online: Boolean,
+      transport: String,
+      interfaceName: String?,
+      addresses: Iterable<InetAddress>,
+    ): String {
+      val parts = LinkedHashSet<String>()
+      parts.add("online:$online")
+      parts.add("transport:$transport")
+      val iface = interfaceName ?: ""
+      for (address in addresses) {
+        if (address.isLoopbackAddress || address.isLinkLocalAddress || address.isAnyLocalAddress || address.isMulticastAddress) continue
+        when (address) {
+          is Inet4Address -> {
+            val host = address.hostAddress ?: continue
+            parts.add("if:$iface:v4:$host")
+          }
+          is Inet6Address -> {
+            val raw = address.address
+            if (raw.size < 16) continue
+            val prefix = StringBuilder(16)
+            for (i in 0 until 8) {
+              val v = raw[i].toInt() and 0xff
+              if (v < 16) prefix.append('0')
+              prefix.append(v.toString(16))
+            }
+            parts.add("if:$iface:v6:$prefix/64")
+          }
+        }
+      }
+      return parts.sorted().joinToString("\n")
+    }
 
     /** Parses `_portico._tcp` TXT records, falling back to the resolved SRV port and `/` path when omitted. */
     internal fun parseServerDiscoveryTxt(txt: Map<String, ByteArray?>, servicePort: Int): ParsedServerDiscovery? {

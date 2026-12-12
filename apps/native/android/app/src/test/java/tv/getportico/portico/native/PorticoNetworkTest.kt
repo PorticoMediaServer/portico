@@ -1,7 +1,10 @@
 package tv.getportico.portico.native
 
+import java.net.InetAddress
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class PorticoNetworkTest {
@@ -69,5 +72,42 @@ class PorticoNetworkTest {
         servicePort = 0,
       ),
     )
+  }
+
+  @Test
+  fun pathTopology_ignoresIpv6TemporaryRotationsLinkLocalAndLoopback() {
+    val stable = InetAddress.getByName("2605:a144:2327:3137:1111:2222:3333:4444")
+    val temp1 = InetAddress.getByName("2605:a144:2327:3137:aaaa:bbbb:cccc:0001")
+    val temp2 = InetAddress.getByName("2605:a144:2327:3137:dddd:eeee:ffff:0002")
+    val linkLocal = InetAddress.getByName("fe80::1234:5678")
+    val loopback4 = InetAddress.getByName("127.0.0.1")
+    val loopback6 = InetAddress.getByName("::1")
+    val lan4 = InetAddress.getByName("192.168.1.42")
+
+    val before = PorticoNetwork.pathTopology(true, "wifi", "wlan0", listOf(lan4, stable, temp1, linkLocal, loopback4))
+    val afterRotation = PorticoNetwork.pathTopology(true, "wifi", "wlan0", listOf(lan4, stable, temp1, temp2, loopback6))
+    val tempOnlyNext = PorticoNetwork.pathTopology(true, "wifi", "wlan0", listOf(lan4, temp2))
+    assertEquals(before, afterRotation)
+    assertEquals(before, tempOnlyNext)
+
+    // Real topology changes (new IPv6 /64 prefix, new IPv4, transport, or online status) must differ.
+    val otherPrefix = PorticoNetwork.pathTopology(true, "wifi", "wlan0", listOf(lan4, InetAddress.getByName("2001:db8:cafe:1::1")))
+    val otherV4 = PorticoNetwork.pathTopology(true, "wifi", "wlan0", listOf(InetAddress.getByName("10.0.0.5"), stable))
+    val cellular = PorticoNetwork.pathTopology(true, "cellular", "rmnet0", listOf(stable))
+    val offline = PorticoNetwork.pathTopology(false, "wifi", "wlan0", listOf(lan4, stable))
+    assertNotEquals(before, otherPrefix)
+    assertNotEquals(before, otherV4)
+    assertNotEquals(before, cellular)
+    assertNotEquals(before, offline)
+  }
+
+  @Test
+  fun transportClientsSharePoolsAndDispatchers() {
+    assertSame(PorticoTransport.client.connectionPool, PorticoEventStream.client.connectionPool)
+    assertSame(PorticoTransport.client.dispatcher, PorticoEventStream.client.dispatcher)
+    assertSame(PorticoTransport.client.dispatcher, PorticoNetwork.proofBaseClient.dispatcher)
+    assertEquals(60_000, PorticoEventStream.client.readTimeoutMillis)
+    assertEquals(2_100_000, PorticoEventStream.client.callTimeoutMillis)
+    assertEquals(5_000, PorticoNetwork.proofBaseClient.callTimeoutMillis)
   }
 }

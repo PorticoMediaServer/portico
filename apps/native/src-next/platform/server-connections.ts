@@ -307,7 +307,7 @@ function ensureMonitoring() {
       pathOnline = typeof event?.online === 'boolean' ? event.online : undefined;
       transport = event?.transport ?? transport;
       activeApi?.setTransportClass(transport);
-      active?.networkChanged(String(++revision));
+      active?.networkChanged(String(++revision), {transport});
       for (const listener of networkListeners) listener(pathOnline);
     },
   );
