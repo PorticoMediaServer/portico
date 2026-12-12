@@ -25,11 +25,12 @@
  * (metro.config.js); `src/bridge` and this folder import the SDK's package by its own name.
  */
 import * as Vega from '@amazon-devices/react-native-kepler';
-import React, {useCallback, useEffect, useMemo, useRef} from 'react';
+import React, {useEffect, useMemo, useRef} from 'react';
 import {porticoModules, porticoViewConfigs, porticoViews} from '../bridge';
 import {eventsOf, type ModuleEvents} from '../bridge/events';
 import {Canvas, canvasFor, currentCanvas} from './canvas';
 import {keyboardHasBack} from './typing';
+import {createRemoteEventTranslator, type TVRemoteEvent} from './tv-events';
 import {DebugConsole, debugConsole, trace} from '../debug';
 
 export * from '@amazon-devices/react-native-kepler';
@@ -124,62 +125,17 @@ export const TVEventControl = {
 };
 
 /** A remote event as the Apple TV build reports it. */
-export type TVRemoteEvent = {eventType: string; eventKeyAction?: number; tag?: number; body?: unknown};
-
-// The SDK names keys its own way and reports each press twice (down, then up). The Apple TV
-// reports one event for a press and a `long…` pair for a key held down.
-// (While something plays, the same keys arrive under other names: `play`, `forward`, `enter`.)
-const appleNames: Record<string, string> = {
-  playpause: 'playPause', play: 'playPause', pause: 'playPause',
-  skip_backward: 'rewind', backward: 'rewind', rewind: 'rewind',
-  skip_forward: 'fastForward', forward: 'fastForward', fastforward: 'fastForward',
-  enter: 'select', back: 'menu',
-};
-const HOLD_MS = 500;
-/** Keys that move along the picture: the device repeats their "down" while they are held. */
-const directions = new Set(['up', 'down', 'left', 'right', 'rewind', 'fastForward']);
-const longName = (name: string) => 'long' + name.charAt(0).toUpperCase() + name.slice(1);
+export type {TVRemoteEvent};
 
 export function useTVEventHandler(handler: (event: TVRemoteEvent) => void): void {
   const latest = useRef(handler);
   latest.current = handler;
-  const held = useRef(new Map<string, {timer: ReturnType<typeof setTimeout>; long: boolean}>());
-  useEffect(() => {
-    const keys = held.current;
-    return () => { for (const key of keys.values()) clearTimeout(key.timer); keys.clear(); };
-  }, []);
-  const translate = useCallback((raw: {eventType?: string; eventKeyAction?: number}) => {
-    if (!raw || typeof raw.eventType !== 'string') return;
-    // Back that closed the keyboard is not Back for the screen (see `typing.ts`).
-    if (raw.eventType === 'back' && keyboardHasBack()) return;
-    const name = appleNames[raw.eventType] ?? raw.eventType;
-    trace(`key ${name}${raw.eventKeyAction === undefined ? '' : ' ' + raw.eventKeyAction}`);
-    const keys = held.current;
-    // A direction is delivered as it arrives: the first down and every repeat the device sends
-    // are that direction with `eventKeyAction: 0`, and its release is the same direction with 1.
-    // The device's own repeat rate is the cadence, and the event keeps whatever else the raw
-    // event carried.
-    if (directions.has(name)) {
-      latest.current(raw.eventKeyAction === undefined ? {eventType: name} : {...raw, eventType: name, eventKeyAction: raw.eventKeyAction});
-      return;
-    }
-    if (raw.eventKeyAction === 0) {
-      // A held key repeats its "down"; only the first one starts the hold.
-      if (keys.has(name)) return;
-      const key = {long: false, timer: setTimeout(() => { key.long = true; latest.current({eventType: longName(name), eventKeyAction: 0}); }, HOLD_MS)};
-      keys.set(name, key);
-      return;
-    }
-    if (raw.eventKeyAction === 1) {
-      const key = keys.get(name);
-      keys.delete(name);
-      if (key) clearTimeout(key.timer);
-      latest.current(key?.long ? {eventType: longName(name), eventKeyAction: 1} : {eventType: name});
-      return;
-    }
-    latest.current({eventType: name});
-  }, []);
-  Vega.useTVEventHandler(translate as never);
+  const translator = useMemo(
+    () => createRemoteEventTranslator(event => latest.current(event), keyboardHasBack, label => trace(label)),
+    [],
+  );
+  useEffect(() => () => translator.reset(), [translator]);
+  Vega.useTVEventHandler(translator.translate as never);
 }
 
 type Window = {width: number; height: number; scale: number; fontScale: number};

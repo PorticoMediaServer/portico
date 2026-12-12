@@ -41,6 +41,7 @@ function secret(account: string, create?: () => Uint8Array): Promise<Uint8Array>
 
 let stopWatching: (() => void) | undefined;
 let lastPath: string | undefined;
+let fallbackPathKey: Uint8Array | undefined;
 
 /** One coarse word for the kind of link: the only thing about the path that leaves the device. */
 function transportOf(state: NetInfoState): string {
@@ -56,7 +57,9 @@ async function pathChanged(state: NetInfoState): Promise<void> {
   try {
     // A keyed digest of the path, so "the network changed" can be told without the addresses
     // themselves being held or sent anywhere.
-    const key = await secret('path-hmac-v1', () => randomBytes(32));
+    let key: Uint8Array;
+    try { key = await secret('path-hmac-v1', () => randomBytes(32)); }
+    catch { fallbackPathKey ??= randomBytes(32); key = fallbackPathKey; }
     generation = base64Url(hmac(sha256, key, utf8(parts.join('\n'))));
     if (generation === lastPath) return;
     lastPath = generation;
@@ -90,7 +93,7 @@ export const PorticoNetwork = withEvents({
   startMonitoring(): void {
     if (stopWatching) return;
     try {
-      stopWatching = watchNetwork(state => { void pathChanged(state); });
+      stopWatching = watchNetwork(state => { void pathChanged(state).catch(() => {}); });
     } catch (error) {
       // Without the network service the app still works; it just isn't told when the path changes.
       console.warn('Network monitoring is unavailable.', error);
@@ -128,17 +131,25 @@ export const PorticoNetwork = withEvents({
       if (!isUuid(requestId) || envelope.kind !== 'portico.tv-grant' || envelope.version !== 1 || envelope.requestId !== requestId) throw invalid;
       if (typeof issuer !== 'string' || typeof serverKey !== 'string' || typeof recipient !== 'string' || typeof salt !== 'string' || typeof nonce !== 'string' || typeof ciphertext !== 'string') throw invalid;
       const local = await secret('tv-v1:' + requestId);
-      if (base64Url(x25519.getPublicKey(local)) !== recipient) throw invalid;
-      const peer = fromBase64Url(serverKey, 32);
-      const context = utf8(['portico.tv-grant.v1', issuer, requestId, recipient, serverKey].join('\u0000'));
-      const shared = x25519.getSharedSecret(local, peer);
-      const key = hkdf(sha256, shared, fromBase64Url(salt, 32), context, 32);
-      const sealed = fromBase64Url(ciphertext, undefined, 65536);
-      if (sealed.length <= 16) throw invalid;
-      const plain = gcm(key, fromBase64Url(nonce, 12), context).decrypt(sealed);
-      const json = fromUtf8(plain);
-      if (json === null) throw invalid;
-      return json;
+      let shared: Uint8Array | undefined, key: Uint8Array | undefined, plain: Uint8Array | undefined;
+      try {
+        if (base64Url(x25519.getPublicKey(local)) !== recipient) throw invalid;
+        const peer = fromBase64Url(serverKey, 32);
+        const context = utf8(['portico.tv-grant.v1', issuer, requestId, recipient, serverKey].join('\u0000'));
+        shared = x25519.getSharedSecret(local, peer);
+        key = hkdf(sha256, shared, fromBase64Url(salt, 32), context, 32);
+        const sealed = fromBase64Url(ciphertext, undefined, 65536);
+        if (sealed.length <= 16) throw invalid;
+        plain = gcm(key, fromBase64Url(nonce, 12), context).decrypt(sealed);
+        const json = fromUtf8(plain);
+        if (json === null) throw invalid;
+        return json;
+      } finally {
+        local.fill(0);
+        shared?.fill(0);
+        key?.fill(0);
+        plain?.fill(0);
+      }
     } catch {
       throw failure('tv_grant_invalid', 'The TV setup response could not be verified. No sign-in was installed.');
     }

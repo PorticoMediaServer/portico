@@ -45,8 +45,8 @@ function bounded(identifier: string, url: string, method: string, headers: unkno
   return submit({identifier, url, method, headers, body: text, limit, domain: 'queue_transport', busy: 'Too many queue requests.'});
 }
 
-async function load(service: Service, account: string, missing: string | null, problem: string): Promise<string | null> {
-  try { return (await readRecord(service, account)) ?? missing; } catch { throw failure('secure_storage', problem); }
+async function load(service: Service, account: string, missing: string | null, problem: string, strict = false): Promise<string | null> {
+  try { return (await readRecord(service, account, {strict})) ?? missing; } catch { throw failure('secure_storage', problem); }
 }
 
 async function save(service: Service, account: string, json: string, full: [string, string], problem: string): Promise<boolean> {
@@ -102,8 +102,8 @@ export const PorticoRuntime = {
   loadSelectedViewer(): Promise<string | null> {
     return serialized(VIEWER, async () => {
       try {
-        if ((await readRecord('credentials', QUARANTINE)) !== null) return null;
-        const json = await readRecord('credentials', VIEWER);
+        if ((await readRecord('credentials', QUARANTINE, {strict: true})) !== null) return null;
+        const json = await readRecord('credentials', VIEWER, {strict: true});
         rememberSelection(json);
         return json;
       } catch {
@@ -137,11 +137,12 @@ export const PorticoRuntime = {
   },
 
   loadCredentials: async (origin: string) => {
-    const json = await load('credentials', origin, null, 'Account credentials could not be read.');
+    const json = await load('credentials', origin, null, 'Account credentials could not be read.', true);
     rememberCredentials(origin, jsonValue(json));
     return json;
   },
-  saveCredentials: (origin: string, json: string) => {
+  saveCredentials: async (origin: string, json: string) => {
+    if (typeof json !== 'string' || utf8Length(json) > RECORD_LIMIT) throw failure('credential_size', 'Account credential storage is full.');
     rememberCredentials(origin, jsonValue(json));
     return save('credentials', origin, json, ['credential_size', 'Account credential storage is full.'], 'Account credentials could not be saved.');
   },
@@ -163,7 +164,7 @@ function rememberSelection(json: string | null): void {
 
 onCredentialExposure(exposure => {
   // Start revocation immediately, independently of the ordinary request queue and UI cleanup.
-  void revokeExposedSessions(exposure);
+  void revokeExposedSessions(exposure).catch(() => {});
   void serialized(VIEWER, async () => {
     const record = jsonValue(await readRecord('credentials', VIEWER)) as {serverUrl?: string} | undefined;
     if (record?.serverUrl && (exposure.origins ?? [exposure.origin]).includes(originOf(record.serverUrl))) {

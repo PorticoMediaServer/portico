@@ -18,7 +18,9 @@ async function native(crypto: Crypto, secret: Uint8Array, salt: Uint8Array, iter
   keys.bits = secret.length * 8;
   keys.exportable = false;
   keys.purposes = [KeyPurpose.DERIVE];
-  const key = await keys.buildFromRaw(buffer(secret));
+  const raw = buffer(secret);
+  let key: Awaited<ReturnType<typeof keys.buildFromRaw>>;
+  try { key = await keys.buildFromRaw(raw); } finally { new Uint8Array(raw).fill(0); }
   const builder = crypto.makePbkdf2ContextBuilder();
   builder.iterations = iterations;
   builder.salt = buffer(salt);
