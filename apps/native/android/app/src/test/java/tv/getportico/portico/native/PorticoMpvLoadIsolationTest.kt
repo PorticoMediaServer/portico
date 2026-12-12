@@ -22,7 +22,7 @@ class PorticoMpvLoadIsolationTest {
     return raw.split(',').filter { it.isNotEmpty() }.toSet()
   }
 
-  private fun assertIsolation(plan: PorticoMpvController.LoadPlan, expectLocal: Boolean, expectRefs: Boolean) {
+  private fun assertIsolation(plan: PorticoMpvController.Companion.LoadPlan, expectLocal: Boolean, expectRefs: Boolean) {
     assertEquals(expectLocal, plan.isLocal)
     assertEquals(expectRefs, plan.referencesAllowed)
     assertEquals(if (expectRefs) "yes" else "no", plan.options["access-references"])
