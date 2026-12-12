@@ -56,6 +56,12 @@ sub onLandingData()
     renderHome(m.top.landing)
 end sub
 
+sub onStartUnreachable()
+    if m.top.startUnreachable <> true or m.loaded = true then return
+    m.loaded = true
+    unreachable()
+end sub
+
 sub load()
     m.loaded = true
     ' while Home is trying again by itself its notice stays up, saying so, until the server answers
@@ -90,6 +96,7 @@ sub renderHome(home as object)
         m.notice.status = ""
         m.notice.footnote = ""
         m.notice.visible = false
+        m.top.recovered = true
     end if
     ' a late answer never takes focus from the rail or a sheet: only a Home that had it keeps it
     own = m.top.isInFocusChain()

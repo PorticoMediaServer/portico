@@ -18,6 +18,14 @@ function probeFanout() as integer
     return 3
 end function
 
+function httpsHeadStartMs() as integer
+    return 300
+end function
+
+function isHttpsOrigin(origin as dynamic) as boolean
+    return isText(origin) and left(lcase(origin), 8) = "https://"
+end function
+
 function failoverThreshold() as integer
     return 2
 end function
@@ -37,6 +45,8 @@ sub ensureFailoverState()
     if m.failoverTransferKey = invalid then m.failoverTransferKey = ""
     if m.lastFailoverFailedAt = invalid then m.lastFailoverFailedAt = -1000000
     if m.servicesBlockedUntil = invalid then m.servicesBlockedUntil = 0&
+    if m.activeProbes = invalid then m.activeProbes = []
+    if m.nextProbeId = invalid then m.nextProbeId = 0
 end sub
 
 sub serve()
@@ -55,7 +65,7 @@ sub serve()
     m.clock = createObject("roTimespan")
     while true
         timeout = 0
-        if m.pending.count() > 0 then timeout = nextTimeoutMs()
+        if m.pending.count() > 0 or hasDeferredProbes() then timeout = nextTimeoutMs()
         msg = wait(timeout, m.port)
         t = type(msg)
         if t = "roSGNodeEvent"
@@ -68,7 +78,7 @@ sub serve()
         else if t = "roUrlEvent"
             finish(msg)
         end if
-        if m.pending.count() > 0 then giveUpOnSilent()
+        if m.pending.count() > 0 or hasDeferredProbes() then giveUpOnSilent()
     end while
 end sub
 
@@ -121,7 +131,18 @@ sub cancelTransfer(xfer as object)
     end if
 end sub
 
+function hasDeferredProbes() as boolean
+    ensureFailoverState()
+    for each probe in m.activeProbes
+        if probe <> invalid and not probe.done and probe.nextIdx < probe.queue.count() and probe.active.count() < probe.fanout
+            return true
+        end if
+    end for
+    return false
+end function
+
 function nextTimeoutMs() as integer
+    ensureFailoverState()
     now = m.clock.totalMilliseconds()
     best = 1000
     for each key in m.pending.keys()
@@ -133,6 +154,14 @@ function nextTimeoutMs() as integer
             if leftMs < best then best = leftMs
         end if
     end for
+    for each probe in m.activeProbes
+        if probe <> invalid and not probe.done and probe.nextIdx < probe.queue.count() and probe.active.count() < probe.fanout
+            if not isHttpsOrigin(probe.queue[probe.nextIdx]) and hasEarlierHttpsPending(probe, probe.nextIdx)
+                leftMs = (probe.started + httpsHeadStartMs()) - now
+                if leftMs < best then best = leftMs
+            end if
+        end if
+    end for
     if best < 50 then best = 50
     return best
 end function
@@ -140,6 +169,7 @@ end function
 ' Roku's transfers have no time limit of their own. Route probes time out in 3.5 seconds so dead
 ' LAN/IPv6 routes never stall connection; regular requests time out in 20 seconds.
 sub giveUpOnSilent()
+    ensureFailoverState()
     now = m.clock.totalMilliseconds()
     for each key in m.pending.keys()
         p = m.pending[key]
@@ -161,6 +191,17 @@ sub giveUpOnSilent()
             end if
         end if
     end for
+    pumpDeferredProbes()
+end sub
+
+sub pumpDeferredProbes()
+    ensureFailoverState()
+    if m.activeProbes.count() = 0 then return
+    snapshot = []
+    snapshot.append(m.activeProbes)
+    for each probe in snapshot
+        if probe <> invalid and not probe.done then pumpProbe(probe)
+    end for
 end sub
 
 ' --- Concurrent Happy Eyeballs route probing (2-3 transfers at once on m.port, 3.5s timeout) ---
@@ -172,7 +213,36 @@ function probeMatches(status as integer, data as dynamic, expectedServerId as st
     return status = 200 and type(data) = "roAssociativeArray" and isText(data.id) and data.id <> "" and data.apiMajor <> invalid
 end function
 
+' Returns true when any higher-priority (earlier index) HTTPS candidate in this probe has not yet
+' failed or timed out, so cleartext HTTP can never silently downgrade an in-flight HTTPS route.
+function hasEarlierHttpsPending(probe as object, idx as integer) as boolean
+    if probe = invalid then return false
+    for each k in probe.active.keys()
+        entry = probe.active[k]
+        if entry <> invalid and entry.idx < idx and isHttpsOrigin(entry.origin) then return true
+    end for
+    j = probe.nextIdx
+    while j < idx and j < probe.queue.count()
+        if isHttpsOrigin(probe.queue[j]) then return true
+        j = j + 1
+    end while
+    return false
+end function
+
+sub removeActiveProbe(probe as dynamic)
+    ensureFailoverState()
+    if probe = invalid then return
+    kept = []
+    for each item in m.activeProbes
+        if item <> invalid and not item.done and item.id <> probe.id
+            kept.push(item)
+        end if
+    end for
+    m.activeProbes = kept
+end sub
+
 sub startProbe(req as object, failover as dynamic)
+    ensureFailoverState()
     addresses = dedupeAddresses(req.probeAddresses)
     expectedId = ""
     if isText(req.expectedServerId) then expectedId = req.expectedServerId
@@ -180,7 +250,9 @@ sub startProbe(req as object, failover as dynamic)
     if req.timeoutMs <> invalid and req.timeoutMs > 0 then timeoutMs = req.timeoutMs
     fanout = probeFanout()
     if req.fanout <> invalid and req.fanout > 0 then fanout = req.fanout
+    m.nextProbeId = m.nextProbeId + 1
     probe = {
+        id: m.nextProbeId,
         req: req,
         failover: failover,
         queue: addresses,
@@ -189,6 +261,8 @@ sub startProbe(req as object, failover as dynamic)
         expectedServerId: expectedId,
         timeoutMs: timeoutMs,
         fanout: fanout,
+        started: m.clock.totalMilliseconds(),
+        fallbackWinner: invalid,
         done: false
     }
     if failover <> invalid then m.failoverProbe = probe
@@ -196,20 +270,35 @@ sub startProbe(req as object, failover as dynamic)
         finishProbe(probe, false, "", invalid)
         return
     end if
+    m.activeProbes.push(probe)
     pumpProbe(probe)
 end sub
 
 sub pumpProbe(probe as object)
+    if probe = invalid or probe.done then return
+    now = m.clock.totalMilliseconds()
     while not probe.done and probe.active.count() < probe.fanout and probe.nextIdx < probe.queue.count()
-        origin = probe.queue[probe.nextIdx]
-        probe.nextIdx = probe.nextIdx + 1
+        idx = probe.nextIdx
+        origin = probe.queue[idx]
+        ' Give higher-priority HTTPS candidates a brief head-start before sending cleartext HTTP.
+        if not isHttpsOrigin(origin) and hasEarlierHttpsPending(probe, idx) and (now - probe.started) < httpsHeadStartMs()
+            exit while
+        end if
+        probe.nextIdx = idx + 1
         x = newTransfer(origin + "/v1/system")
         if x.asyncGetToString()
             key = x.getIdentity().toStr()
-            probe.active[key] = x
-            m.pending[key] = {xfer: x, probe: probe, probeOrigin: origin, started: m.clock.totalMilliseconds(), timeoutMs: probe.timeoutMs}
+            probe.active[key] = {xfer: x, origin: origin, idx: idx}
+            m.pending[key] = {xfer: x, probe: probe, probeOrigin: origin, probeIdx: idx, started: now, timeoutMs: probe.timeoutMs}
         end if
     end while
+    if not probe.done and probe.fallbackWinner <> invalid and not hasEarlierHttpsPending(probe, probe.fallbackWinner.idx)
+        winner = probe.fallbackWinner
+        probe.done = true
+        cancelProbeLosers(probe)
+        finishProbe(probe, true, winner.origin, winner.data)
+        return
+    end if
     if not probe.done and probe.active.count() = 0 and probe.nextIdx >= probe.queue.count()
         finishProbe(probe, false, "", invalid)
     end if
@@ -221,7 +310,11 @@ sub cancelProbeLosers(probe as object)
         loser = probe.active[loserKey]
         probe.active.delete(loserKey)
         m.pending.delete(loserKey)
-        cancelTransfer(loser)
+        if loser <> invalid and loser.xfer <> invalid
+            cancelTransfer(loser.xfer)
+        else
+            cancelTransfer(loser)
+        end if
     end for
 end sub
 
@@ -230,16 +323,25 @@ sub onProbeReply(p as object, key as string, status as integer, data as dynamic)
     if probe = invalid or probe.done then return
     probe.active.delete(key)
     if probeMatches(status, data, probe.expectedServerId)
-        probe.done = true
-        cancelProbeLosers(probe)
-        finishProbe(probe, true, p.probeOrigin, data)
-        return
+        idx = 0
+        if p.probeIdx <> invalid then idx = p.probeIdx
+        if isHttpsOrigin(p.probeOrigin) or not hasEarlierHttpsPending(probe, idx)
+            probe.done = true
+            cancelProbeLosers(probe)
+            finishProbe(probe, true, p.probeOrigin, data)
+            return
+        end if
+        ' Hold cleartext HTTP match as fallback until all higher-priority HTTPS candidates finish.
+        if probe.fallbackWinner = invalid or idx < probe.fallbackWinner.idx
+            probe.fallbackWinner = {origin: p.probeOrigin, data: data, idx: idx}
+        end if
     end if
     pumpProbe(probe)
 end sub
 
 sub finishProbe(probe as object, ok as boolean, winnerOrigin as string, data as dynamic)
     probe.done = true
+    removeActiveProbe(probe)
     if probe.failover <> invalid
         m.failoverProbe = invalid
         onFailoverProbeDone(ok, winnerOrigin, probe.failover)
@@ -275,7 +377,7 @@ function handleSessionNetworkFailure(req as object, failedOrigin as string) as b
         return false
     end if
     m.consecutiveFailures = m.consecutiveFailures + 1
-    if m.consecutiveFailures < failoverThreshold() then return false
+    if m.consecutiveFailures < failoverThreshold() and req.failoverImmediate <> true then return false
     ' Cooldown guard: do not storm alternates or Services when the network is genuinely down.
     now = m.clock.totalMilliseconds()
     if now - m.lastFailoverFailedAt < failoverCooldownMs() then return false
@@ -485,6 +587,7 @@ sub abortFailover()
     ensureFailoverState()
     if m.failoverProbe <> invalid
         m.failoverProbe.done = true
+        removeActiveProbe(m.failoverProbe)
         cancelProbeLosers(m.failoverProbe)
         m.failoverProbe = invalid
     end if

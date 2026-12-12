@@ -199,6 +199,15 @@ sub main()
     updatedEntry = serverAt(rememberedServers(storeRead("servers")), "https://wan.example")
     check("onRouteChanged updates m.global.origin, store origin/addresses, and remembered servers", m.global.origin = "https://wan.example" and storeRead("origin") = "https://wan.example" and updatedAddrs[0] = "https://wan.example" and updatedEntry <> invalid and updatedEntry.serverId = "srv_home" and updatedEntry.addresses[0] = "https://wan.example")
 
+    ' Live hardware fix: unreachable /v1/me on cold launch opens Home in startUnreachable mode without double 20s stall
+    m.entered = false
+    m.screens = makeScreens()
+    m.sent = []
+    onMe({data: {ok: false, status: 0, error: {code: "unreachable"}}, getData: function() as object : return m.data : end function})
+    check("unreachable /v1/me opens HomeScreen with startUnreachable=true and skips doomed startup requests", m.screen.subtype() = "HomeScreen" and m.screen.startUnreachable = true and m.entered = false and m.sent.count() = 0)
+    onHomeRecovered()
+    check("Home recovery triggers enter() to load profile and libraries once server returns", m.sent.count() = 1 and m.sent[0].path = "/v1/me")
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 
@@ -214,7 +223,7 @@ end sub
 ' --- stand-ins for what the scene's other scripts give it ---------------------------------------
 function makeNode(kind as string) as object
     return {
-        _kind: kind, visible: true, active: false, art: "", item: invalid, closeNow: false, cleanup: false,
+        _kind: kind, visible: true, active: false, art: "", item: invalid, closeNow: false, cleanup: false, startUnreachable: false,
         unobserved: [],
         subtype: function() as string : return m._kind : end function,
         hasField: function(f as string) as boolean : return f = "closeNow" or f = "covered" or f = "quiet" or f = "menu" or f = "cleanup" or f = "art" or f = "open" : end function,

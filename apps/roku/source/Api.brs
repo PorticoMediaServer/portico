@@ -21,6 +21,7 @@ function api(method as string, path as string, body as dynamic, callback as stri
         if ctx.expectedServerId <> invalid then req.expectedServerId = ctx.expectedServerId
         if ctx.timeoutMs <> invalid then req.timeoutMs = ctx.timeoutMs
         if ctx.fanout <> invalid then req.fanout = ctx.fanout
+        if ctx.failoverImmediate <> invalid then req.failoverImmediate = ctx.failoverImmediate
     end if
     m.global.api.request = req
     return reply
