@@ -52,8 +52,13 @@ func (s *Server) liveProgrammeRoutes() {
 	Handle(s, "DELETE /v1/live/reminders/{id}", WithProfile, s.deleteReminder)
 }
 
+type programmeRefKey struct {
+	Channel string `json:"c"`
+	Starts  int64  `json:"s"`
+}
+
 func programmeRef(channel string, at time.Time) string {
-	return encodeOpaque(map[string]any{"c": channel, "s": at.UnixMilli()})
+	return encodeOpaque(programmeRefKey{Channel: channel, Starts: at.UnixMilli()})
 }
 
 func (s *Server) getProgramme(r *http.Request, _ None) (LiveProgrammeDetail, error) {

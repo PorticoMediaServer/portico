@@ -1,11 +1,12 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -211,8 +212,8 @@ type PlayCount struct {
 const SummaryWindow = 20_000
 
 // SummarizePlays counts top people, top played and busiest times over the newest
-// SummaryWindow plays of the range. CountedFrom says when the oldest play counted was, when
-// the range held more than that. The three counts are separate short reads, run at once.
+// SummaryWindow plays of the range in a single pass. CountedFrom says when the oldest play
+// counted was, when the range held more than that.
 func (d *DB) SummarizePlays(ctx context.Context, q PlayQuery) (PlaySummary, error) {
 	var out PlaySummary
 	q.Before = 0
@@ -232,62 +233,139 @@ func (d *DB) SummarizePlays(ctx context.Context, q PlayQuery) (PlaySummary, erro
 	if window != "" {
 		args = append(args, edgeAt, edgeID)
 	}
-	from := ` FROM play_history h WHERE ` + indexed + ` AND ` + filtered + window
-	top := func(query string) ([]PlayCount, error) {
-		rows, err := d.read.QueryContext(ctx, query, args...)
+	rows, err := d.read.QueryContext(ctx, `SELECT h.played_at, ifnull(h.watched_ms, 0), ifnull(h.user_id, -1), h.account_name,
+		ifnull(h.item_id, -1), h.title, ifnull(h.subtitle, '')
+		FROM play_history h WHERE `+indexed+` AND `+filtered+window, args...)
+	if err != nil {
+		return out, err
+	}
+	type personKey struct {
+		userID int64
+		name   string
+	}
+	type titleKey struct {
+		itemID int64
+		title  string
+	}
+	type agg struct {
+		rowID     int64
+		name      string
+		detail    string
+		plays     int
+		watchedMS int64
+	}
+	peopleMap := map[personKey]*agg{}
+	titlesMap := map[titleKey]*agg{}
+	for rows.Next() {
+		var playedAt, watchedMS, userID, itemID int64
+		var accountName, title, subtitle string
+		if err := rows.Scan(&playedAt, &watchedMS, &userID, &accountName, &itemID, &title, &subtitle); err != nil {
+			rows.Close()
+			return out, err
+		}
+		t := time.Unix(playedAt/1000, 0).In(time.Local)
+		out.Busiest[int(t.Weekday())][t.Hour()]++
+
+		pk := personKey{userID: userID}
+		if userID == -1 {
+			pk.name = accountName
+		}
+		pa := peopleMap[pk]
+		if pa == nil {
+			pa = &agg{rowID: userID, name: accountName}
+			peopleMap[pk] = pa
+		} else if accountName > pa.name {
+			pa.name = accountName
+		}
+		pa.plays++
+		pa.watchedMS += watchedMS
+
+		tk := titleKey{itemID: itemID}
+		if itemID == -1 {
+			tk.title = title
+		}
+		ta := titlesMap[tk]
+		if ta == nil {
+			ta = &agg{rowID: itemID, name: title, detail: subtitle}
+			titlesMap[tk] = ta
+		} else {
+			if title > ta.name {
+				ta.name = title
+			}
+			if subtitle > ta.detail {
+				ta.detail = subtitle
+			}
+		}
+		ta.plays++
+		ta.watchedMS += watchedMS
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return out, err
+	}
+	rows.Close()
+
+	topAgg := func(m map[personKey]*agg) []*agg {
+		list := make([]*agg, 0, len(m))
+		for _, a := range m {
+			list = append(list, a)
+		}
+		slices.SortFunc(list, func(a, b *agg) int {
+			return cmp.Or(cmp.Compare(b.plays, a.plays), cmp.Compare(a.name, b.name))
+		})
+		return list[:min(len(list), 10)]
+	}
+	topPeople := topAgg(peopleMap)
+	topTitles := make([]*agg, 0, len(titlesMap))
+	for _, a := range titlesMap {
+		topTitles = append(topTitles, a)
+	}
+	slices.SortFunc(topTitles, func(a, b *agg) int {
+		return cmp.Or(cmp.Compare(b.plays, a.plays), cmp.Compare(a.name, b.name))
+	})
+	topTitles = topTitles[:min(len(topTitles), 10)]
+
+	resolveIDs := func(table string, list []*agg) (map[int64]string, error) {
+		ids := make([]int64, 0, len(list))
+		for _, a := range list {
+			if a.rowID > 0 {
+				ids = append(ids, a.rowID)
+			}
+		}
+		resolved := map[int64]string{}
+		if len(ids) == 0 {
+			return resolved, nil
+		}
+		r, err := d.read.QueryContext(ctx, `SELECT t.id, t.public_id FROM json_each(@ids) j CROSS JOIN `+table+` t ON t.id = j.value`,
+			sql.Named("ids", encodeInt64s(ids)))
 		if err != nil {
 			return nil, err
 		}
-		defer rows.Close()
-		var list []PlayCount
-		for rows.Next() {
-			var c PlayCount
-			if err := rows.Scan(&c.Name, &c.Detail, &c.ID, &c.Plays, &c.WatchedMS); err != nil {
+		defer r.Close()
+		for r.Next() {
+			var id int64
+			var pub string
+			if err := r.Scan(&id, &pub); err != nil {
 				return nil, err
 			}
-			list = append(list, c)
+			resolved[id] = pub
 		}
-		return list, rows.Err()
+		return resolved, r.Err()
 	}
-	busiest := func() error {
-		rows, err := d.read.QueryContext(ctx, `SELECT CAST(strftime('%w', h.played_at / 1000, 'unixepoch', 'localtime') AS INTEGER),
-			CAST(strftime('%H', h.played_at / 1000, 'unixepoch', 'localtime') AS INTEGER), count(*)`+from+` GROUP BY 1, 2`, args...)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var day, hour, count int
-			if err := rows.Scan(&day, &hour, &count); err != nil {
-				return err
-			}
-			if day >= 0 && day < 7 && hour >= 0 && hour < 24 {
-				out.Busiest[day][hour] = count
-			}
-		}
-		return rows.Err()
+
+	userPubs, err := resolveIDs("users", topPeople)
+	if err != nil {
+		return out, err
 	}
-	var wg sync.WaitGroup
-	errs := make([]error, 3)
-	wg.Add(3)
-	go func() {
-		defer wg.Done()
-		out.People, errs[0] = top(`SELECT p.name, '', ifnull(u.public_id, ''), p.plays, p.watched FROM (SELECT h.user_id AS user_id,
-			max(h.account_name) AS name, count(*) AS plays, ifnull(sum(h.watched_ms), 0) AS watched` + from + `
-			GROUP BY ifnull(h.user_id, -1), CASE WHEN h.user_id IS NULL THEN h.account_name END ORDER BY plays DESC, name LIMIT 10) p
-			LEFT JOIN users u ON u.id = p.user_id ORDER BY p.plays DESC, p.name`)
-	}()
-	go func() {
-		defer wg.Done()
-		out.Titles, errs[1] = top(`SELECT t.title, t.subtitle, ifnull(i.public_id, ''), t.plays, t.watched FROM (SELECT h.item_id AS item_id,
-			max(h.title) AS title, ifnull(max(h.subtitle), '') AS subtitle, count(*) AS plays, ifnull(sum(h.watched_ms), 0) AS watched` + from + `
-			GROUP BY ifnull(h.item_id, -1), CASE WHEN h.item_id IS NULL THEN h.title END ORDER BY plays DESC, title LIMIT 10) t
-			LEFT JOIN items i ON i.id = t.item_id ORDER BY t.plays DESC, t.title`)
-	}()
-	go func() {
-		defer wg.Done()
-		errs[2] = busiest()
-	}()
-	wg.Wait()
-	return out, errors.Join(errs...)
+	itemPubs, err := resolveIDs("items", topTitles)
+	if err != nil {
+		return out, err
+	}
+	for _, a := range topPeople {
+		out.People = append(out.People, PlayCount{Name: a.name, ID: userPubs[a.rowID], Plays: a.plays, WatchedMS: a.watchedMS})
+	}
+	for _, a := range topTitles {
+		out.Titles = append(out.Titles, PlayCount{Name: a.name, Detail: a.detail, ID: itemPubs[a.rowID], Plays: a.plays, WatchedMS: a.watchedMS})
+	}
+	return out, nil
 }

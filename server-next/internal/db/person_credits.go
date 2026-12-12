@@ -16,8 +16,11 @@ func loadPersonCredits(ctx context.Context, tx *sql.Tx, person int64, items []It
 	for n, it := range items {
 		at[it.ID], ids[n] = n, it.ID
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT c.item_id, p.public_id, p.name, c.role, ifnull(c.character, '') FROM credits c
-		JOIN people p ON p.id = c.person_id WHERE c.person_id = ? AND c.item_id IN `+intList(ids)+` ORDER BY c.item_id, c.position`, person)
+	rows, err := tx.QueryContext(ctx, `SELECT c.item_id, p.public_id, p.name, c.role, ifnull(c.character, '')
+		FROM json_each(@ids) j CROSS JOIN credits c ON c.item_id = j.value
+		JOIN people p ON p.id = c.person_id
+		WHERE c.person_id = @person ORDER BY c.item_id, c.position`,
+		sql.Named("ids", encodeInt64s(ids)), sql.Named("person", person))
 	if err != nil {
 		return err
 	}

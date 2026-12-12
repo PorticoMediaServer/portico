@@ -35,7 +35,7 @@ func (s *Server) homeRowRoutes() {
 func (s *Server) homeRow(r *http.Request, _ None) (HomeRow, error) {
 	id, values := r.PathValue("id"), r.URL.Query()
 	if strings.HasPrefix(id, "because:") {
-		row, err := s.becauseHomeRow(r, id)
+		row, seedID, err := s.becauseHomeRow(r, id)
 		if err != nil {
 			return row, err
 		}
@@ -43,7 +43,7 @@ func (s *Server) homeRow(r *http.Request, _ None) (HomeRow, error) {
 		if err != nil {
 			return row, err
 		}
-		page, err := s.db.BecauseWatchedPage(r.Context(), viewer(r), id, q)
+		page, err := s.db.BecauseWatchedSeedPage(r.Context(), viewer(r), seedID, q)
 		return s.homeRowPage(r, row, page, q.WithTotal, err)
 	}
 	row := HomeRow{ID: id, Shape: "poster"}
@@ -148,7 +148,7 @@ func (s *Server) homePage(row HomeRow, page db.ItemPage, total bool) HomeRow {
 func (s *Server) pageHomeRows(r *http.Request, rows []HomeRow, library string) ([]db.Item, error) {
 	var continuing []db.Item
 	for n := range rows {
-		if rows[n].ID == "recently_added" {
+		if rows[n].ID == "recently_added" && library != "" {
 			items, err := s.db.RecentlyAddedIn(r.Context(), viewer(r), library)
 			if err != nil {
 				return nil, err

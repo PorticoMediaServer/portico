@@ -3,8 +3,10 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -36,12 +38,12 @@ type Genre struct {
 const genrePosters = 2
 
 // postersOf is the SQL for the file hashes, joined by commas, of the posters of the first
-// genrePosters titles the viewer may see among a genre's candidates (an SQL query of item_id),
-// in roles (an SQL list of image roles). visible is the viewer's condition on the items row i.
-func postersOf(candidates, roles, visible string) string {
-	return fmt.Sprintf(`(SELECT group_concat(h, ',') FROM (SELECT min(im.file_hash) AS h FROM (%s) c CROSS JOIN items i ON i.id = c.item_id
-		CROSS JOIN images im ON im.item_id = i.id AND im.role IN %s AND im.selected = 1 WHERE im.file_hash IS NOT NULL AND %s
-		GROUP BY i.id ORDER BY i.id LIMIT %d))`, candidates, roles, visible, genrePosters)
+// genrePosters titles among a genre's already-visible candidates (an SQL query of item_id),
+// in roles (an SQL list of image roles).
+func postersOf(candidates, roles string) string {
+	return fmt.Sprintf(`(SELECT group_concat(h, ',') FROM (SELECT min(im.file_hash) AS h FROM (%s) c
+		CROSS JOIN images im ON im.item_id = c.item_id AND im.role IN %s AND im.selected = 1 WHERE im.file_hash IS NOT NULL
+		GROUP BY c.item_id ORDER BY c.item_id LIMIT %d))`, candidates, roles, genrePosters)
 }
 
 // splitPosters reads postersOf's answer.
@@ -77,15 +79,16 @@ func (d *DB) Genres(ctx context.Context, v Viewer, library string, counts bool) 
 	in, kinds := intList(libraries), fmt.Sprintf("(%d, %d)", KindMovie, KindShow)
 	// The first candidates of a genre, in the order of item_tags_library: by library, kind,
 	// rating and item. With a rating limit the index skips what is above it.
-	candidates := fmt.Sprintf(`SELECT x.item_id FROM item_tags x INDEXED BY item_tags_library CROSS JOIN items candidate ON candidate.id = x.item_id
- WHERE x.library_id IN %s AND x.kind IN %s AND x.tag_id = t.id%s AND %s ORDER BY x.library_id, x.kind, x.rating_age, x.item_id LIMIT %d`,
-		in, kinds, acc.rated("x", ""), acc.visible("candidate"), genreCandidates)
+	candidateBase := fmt.Sprintf(`SELECT x.item_id FROM item_tags x INDEXED BY item_tags_library CROSS JOIN items candidate ON candidate.id = x.item_id
+ WHERE x.library_id IN %s AND x.kind IN %s AND x.tag_id = t.id%s AND %s ORDER BY x.library_id, x.kind, x.rating_age, x.item_id`,
+		in, kinds, acc.rated("x", ""), acc.visible("candidate"))
+	candidates := fmt.Sprintf(`%s LIMIT %d`, candidateBase, genreCandidates)
 	genres, err := queryAll(ctx, tx, fmt.Sprintf(`SELECT t.id, t.public_id, t.name, ifnull((SELECT im.file_hash FROM (%s) c
-			CROSS JOIN items i ON i.id = c.item_id CROSS JOIN images im ON im.item_id = i.id AND im.role = %d AND im.selected = 1
-			WHERE im.file_hash IS NOT NULL AND %s LIMIT 1), ''), ifnull(%s, '') FROM tags t WHERE t.kind = '%s'
-		AND EXISTS (SELECT 1 FROM (%s) c CROSS JOIN items i ON i.id = c.item_id WHERE %s) ORDER BY t.norm_name LIMIT %d`,
-		candidates, ImageBackdrop, acc.visible("i"), postersOf(candidates, fmt.Sprintf("(%d)", ImagePoster), acc.visible("i")),
-		TagGenre, candidates, acc.visible("i"), maxGenres), v.args(),
+			CROSS JOIN images im ON im.item_id = c.item_id AND im.role = %d AND im.selected = 1
+			WHERE im.file_hash IS NOT NULL LIMIT 1), ''), ifnull(%s, '') FROM tags t WHERE t.kind = '%s'
+		AND EXISTS (%s LIMIT 1) ORDER BY t.norm_name LIMIT %d`,
+		candidates, ImageBackdrop, postersOf(candidates, fmt.Sprintf("(%d)", ImagePoster)),
+		TagGenre, candidateBase, maxGenres), v.args(),
 		func(g *struct {
 			id      int64
 			posters string
@@ -185,51 +188,78 @@ func (d *DB) libraryGenres(ctx context.Context, v Viewer, library string) ([]Gen
 		return nil, err
 	}
 	count := map[string]int{}
-	args := v.args()
-	marks := make([]string, len(counted))
+	genreIDs := make([]string, len(counted))
 	for n, c := range counted {
-		count[c.Value], marks[n] = c.Count, fmt.Sprintf("@genre%d", n)
-		args = append(args, sql.Named(fmt.Sprintf("genre%d", n), c.Value))
+		count[c.Value], genreIDs[n] = c.Count, c.Value
 	}
+	genreJSON, err := json.Marshal(genreIDs)
+	if err != nil {
+		return nil, err
+	}
+	args := append(v.args(), sql.Named("genres", string(genreJSON)))
 	roles, posterRoles, posterRole := fmt.Sprintf("(%d)", ImageBackdrop), fmt.Sprintf("(%d)", ImagePoster), ImagePoster
 	if kind != LibraryMovies && kind != LibraryShows && kind != LibraryAnime {
 		roles = fmt.Sprintf("(%d, %d)", ImageCover, ImagePoster) // what is listened to or read has a cover
 		posterRoles, posterRole = roles, ImageCover
 	}
-	// The first few titles of the library that carry the genre, in the order of the tag
-	// table's own key, and the first of them the viewer may see that has a picture.
-	cover := fmt.Sprintf(`FROM (SELECT x.item_id FROM item_tags x CROSS JOIN items candidate ON candidate.id = x.item_id
- WHERE x.tag_id = t.id AND x.library_id = %d AND %s LIMIT %d) c CROSS JOIN items i ON i.id = c.item_id CROSS JOIN images im ON im.item_id = i.id AND im.role IN %s AND im.selected = 1
-		WHERE im.file_hash IS NOT NULL AND %s LIMIT 1`, libraryID, acc.visible("candidate"), genreCandidates, roles, acc.visible("i"))
 	var kinds []int64
+	hasNonTopLevel := false
+	allPlayable := len(genreKinds[kind]) > 0
 	for _, k := range genreKinds[kind] {
 		kinds = append(kinds, int64(k))
+		if !k.TopLevel() {
+			hasNonTopLevel = true
+		}
+		if !k.Playable() {
+			allPlayable = false
+		}
 	}
-	// The posters are of the titles the genre is counted over (a music library's albums), and
-	// as it counts them: a title carrying the genre itself, or one whose artist (its root) does.
+	candVis := acc.visible("candidate")
+	if allPlayable {
+		candVis = acc.visibleLeaf("candidate")
+	}
+	// The first few titles of the library that carry the genre, in the order of the tag
+	// table's own key, and the first of them the viewer may see that has a picture.
 	ofKinds := ""
+	candIndex := "item_tags_tag"
 	if len(kinds) > 0 {
 		ofKinds = " AND x.kind IN " + intList(kinds)
+		candIndex = "item_tags_library"
 	}
-	candidates := fmt.Sprintf(`SELECT x.item_id FROM item_tags x CROSS JOIN items candidate ON candidate.id = x.item_id
- WHERE x.tag_id = t.id AND x.library_id = %d%s AND %s LIMIT %d`,
-		libraryID, ofKinds, acc.visible("candidate"), genreCandidates)
-	if len(kinds) > 0 {
+	coverIndex, coverKinds, coverVis := "item_tags_tag", "", acc.visible("candidate")
+	if len(kinds) > 0 && !hasNonTopLevel {
+		coverIndex, coverKinds, coverVis = "item_tags_library", ofKinds, candVis
+	}
+	cover := fmt.Sprintf(`FROM (SELECT x.item_id FROM item_tags x INDEXED BY %s CROSS JOIN items candidate ON candidate.id = x.item_id
+ WHERE x.tag_id = t.id AND x.library_id = %d%s%s AND %s LIMIT %d) c CROSS JOIN images im ON im.item_id = c.item_id AND im.role IN %s AND im.selected = 1
+		WHERE im.file_hash IS NOT NULL LIMIT 1`, coverIndex, libraryID, coverKinds, acc.rated("x", ""), coverVis, genreCandidates, roles)
+	// The posters are of the titles the genre is counted over (a music library's albums), and
+	// as it counts them: a title carrying the genre itself, or one whose artist (its root) does.
+	candidates := fmt.Sprintf(`SELECT x.item_id FROM item_tags x INDEXED BY %s CROSS JOIN items candidate ON candidate.id = x.item_id
+ WHERE x.tag_id = t.id AND x.library_id = %d%s%s AND %s LIMIT %d`,
+		candIndex, libraryID, ofKinds, acc.rated("x", ""), candVis, genreCandidates)
+	if len(kinds) > 0 && hasNonTopLevel {
 		candidates = fmt.Sprintf(`SELECT item_id FROM (%s) UNION SELECT item_id FROM (SELECT a.id AS item_id FROM item_tags x
 			CROSS JOIN items a ON a.root_id = x.item_id AND a.kind IN %s WHERE x.tag_id = t.id AND x.library_id = %d AND %s LIMIT %d)`,
 			candidates, intList(kinds), libraryID, acc.visible("a"), genreCandidates)
 	}
 	type row struct {
 		Genre
+		cover   string
 		posters string
 	}
-	genres, err := queryAll(ctx, tx, fmt.Sprintf(`SELECT t.public_id, t.name, ifnull((SELECT im.file_hash %s), ''), ifnull((SELECT im.role %s), 0),
-		ifnull(%s, '') FROM tags t WHERE t.public_id IN (%s) ORDER BY t.norm_name`, cover, cover, postersOf(candidates, posterRoles, acc.visible("i")),
-		strings.Join(marks, ", ")), args,
-		func(g *row) []any { return []any{&g.PublicID, &g.Name, &g.CoverHash, &g.CoverRole, &g.posters} })
+	genres, err := queryAll(ctx, tx, fmt.Sprintf(`SELECT t.public_id, t.name, ifnull((SELECT im.role || ':' || im.file_hash %s), ''),
+		ifnull(%s, '') FROM json_each(@genres) j CROSS JOIN tags t ON t.public_id = j.value ORDER BY t.norm_name`,
+		cover, postersOf(candidates, posterRoles)), args,
+		func(g *row) []any { return []any{&g.PublicID, &g.Name, &g.cover, &g.posters} })
 	out := make([]Genre, len(genres))
 	for n, g := range genres {
 		out[n] = g.Genre
+		if roleStr, hash, ok := strings.Cut(g.cover, ":"); ok {
+			if r, err := strconv.Atoi(roleStr); err == nil {
+				out[n].CoverRole, out[n].CoverHash = ImageRole(r), hash
+			}
+		}
 		out[n].Count, out[n].Posters, out[n].PosterRole = count[g.PublicID], splitPosters(g.posters), posterRole
 	}
 	return out, err

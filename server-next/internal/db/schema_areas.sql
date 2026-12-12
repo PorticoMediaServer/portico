@@ -578,3 +578,18 @@ CREATE TABLE tmdb_trending (
 -- do: the run of titles a viewer has no value for under a sort by their own state (their
 -- rating, last play, plays), read in id order and stopped at a page, not sorted whole.
 CREATE INDEX items_by_id ON items (library_id, kind, id, rating_age);
+
+-- A library's holders of one kind ordered by when their newest child was added, ending with
+-- rating_age as the other list indexes do: serves SortLatest pages without sorting the library.
+CREATE INDEX items_by_latest ON items (library_id, kind, last_child_added_at, id, rating_age)
+  WHERE last_child_added_at IS NOT NULL;
+
+-- Unfinished titles a profile has a position in, in recency order: Continue rows and the
+-- inProgress filter read only started items instead of every state row the profile has.
+CREATE INDEX user_item_state_in_progress ON user_item_state (profile_id, last_played_at, item_id)
+  WHERE played = 0 AND (position_ms > 0 OR position_text IS NOT NULL);
+
+-- Profiles that share their play activity with other server members: Popular rows read only
+-- those profiles instead of scanning every preference row.
+CREATE INDEX preferences_shared_activity ON preferences (profile_id)
+  WHERE key = 'privacy.showActivityToMembers' AND value = 'true' AND device_class = '' AND device_id IS NULL;

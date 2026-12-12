@@ -290,7 +290,7 @@ func (s *Server) programmes(ctx context.Context, v db.Viewer, lv db.LiveViewer, 
 	for n, rows := range all {
 		out[n] = []LiveProgramme{}
 		for _, p := range rows {
-			item := LiveProgramme{ID: encodeOpaque(map[string]any{"c": channels[n].PublicID, "s": p.StartsAt.UnixMilli()}),
+			item := LiveProgramme{ID: programmeRef(channels[n].PublicID, p.StartsAt),
 				StartsAt: p.StartsAt.UTC(), EndsAt: p.EndsAt.UTC()}
 			switch {
 			case channels[n].Kind == db.ChannelFromLibrary && p.ItemID == 0:
@@ -413,6 +413,10 @@ func (s *Server) liveNowAt(r *http.Request, now time.Time) (Page[LiveOnNow], err
 	if err != nil {
 		return Page[LiveOnNow]{}, err
 	}
+	return s.liveNowFor(r, lv, now)
+}
+
+func (s *Server) liveNowFor(r *http.Request, lv db.LiveViewer, now time.Time) (Page[LiveOnNow], error) {
 	c, err := readLiveCursor(r)
 	if err != nil {
 		return Page[LiveOnNow]{}, err

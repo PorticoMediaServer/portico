@@ -119,32 +119,6 @@ func readList(ctx context.Context, tx *sql.Tx, v Viewer, acc access, publicID st
 	return l, loadCovers(ctx, tx, v, acc, []*List{&l})
 }
 
-// loadCovers attaches the first four entries the viewer may see to each list.
-func loadCovers(ctx context.Context, tx *sql.Tx, v Viewer, acc access, lists []*List) error {
-	for _, l := range lists {
-		rows, err := tx.QueryContext(ctx, `SELECT `+itemColumns(acc)+` FROM list_entries e CROSS JOIN items i ON i.id = e.item_id`+stateJoin+
-			`e.list_id = @list AND `+acc.visible("i")+` ORDER BY e.position LIMIT 4`, append(v.args(), sql.Named("list", l.ID))...)
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var it Item
-			if err := scanItem(rows, &it); err != nil {
-				rows.Close()
-				return err
-			}
-			l.Covers = append(l.Covers, it)
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-		if err := loadImages(ctx, tx, l.Covers); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // List returns one list the viewer may read.
 func (d *DB) List(ctx context.Context, v Viewer, publicID string) (List, error) {
 	tx, err := d.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -751,14 +725,38 @@ func (e *listEdit) add(publicIDs []string, after int64) (added, already int, err
 		return 0, 0, err
 	}
 	if e.kind == ListCollection {
+		held := map[int64]bool{}
+		unique := make([]int64, 0, len(items))
+		seenUnique := make(map[int64]bool, len(items))
+		for _, id := range items {
+			if !seenUnique[id] {
+				seenUnique[id] = true
+				unique = append(unique, id)
+			}
+		}
+		rows, err := e.tx.Query(`SELECT e.item_id FROM json_each(@ids) j CROSS JOIN list_entries e ON e.item_id = j.value AND e.list_id = @list`,
+			sql.Named("ids", encodeInt64s(unique)), sql.Named("list", e.id))
+		if err != nil {
+			return 0, 0, err
+		}
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return 0, 0, err
+			}
+			held[id] = true
+		}
+		if err := rows.Close(); err != nil {
+			return 0, 0, err
+		}
+		if err := rows.Err(); err != nil {
+			return 0, 0, err
+		}
 		var fresh []int64
 		seen := map[int64]bool{}
 		for _, id := range items {
-			var held bool
-			if err := e.tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM list_entries WHERE item_id = ? AND list_id = ?)`, id, e.id).Scan(&held); err != nil {
-				return 0, 0, err
-			}
-			if held || seen[id] {
+			if held[id] || seen[id] {
 				if err := listJobAddition(e.tx, e.jobID, id, false); err != nil {
 					return 0, 0, err
 				}
