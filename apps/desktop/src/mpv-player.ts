@@ -17,7 +17,7 @@ export type DesktopMpvOptions = Readonly<{
  * tracks, and supports S/PDIF/HDMI bitstream passthrough & exclusive hi-res output when configured. */
 export function withDesktopMpv(document: CapabilityDocument, options: DesktopMpvOptions = {}): CapabilityDocument {
   return withMpvEngine(
-    {...document, client: {...document.client, form: 'desktop', app: 'portico-desktop'}},
+    {...document, client: {...document.client, form: 'desktop', app: document.client.app || 'Portico Desktop'}},
     {softwareMaxHeight: 2160, dolbyVisionProfiles: [5, 7, 8], ...(options.passthrough ? {passthrough: true} : {})},
   );
 }

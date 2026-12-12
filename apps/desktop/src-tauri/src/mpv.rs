@@ -574,6 +574,7 @@ impl Mpv {
     }
 
     /// Opens the presentation at `start_ms`, playing or paused, with optional title and fullscreen state.
+    #[cfg(test)]
     pub fn load(&self, url: &str, start_ms: f64, autoplay: bool, extra: &[&str]) -> Result<(), String> {
         self.load_with_options(url, start_ms, autoplay, None, None, extra)
     }
@@ -607,6 +608,7 @@ impl Mpv {
     /// Answers which opening this is ([`Mpv::opening`] moves on when anything else is opened).
     /// `subtitles` are the download's own subtitle files with their languages, offered (not
     /// chosen) beside the file's own once it is open; they belong to that file alone.
+    #[cfg(test)]
     pub fn load_files(
         &self,
         files: &[std::path::PathBuf],

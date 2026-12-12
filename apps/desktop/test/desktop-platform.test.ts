@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {desktopInstallationIdentity, desktopSettingsPlatform, detectDesktopOs, withDesktopIdentity, type StorageLike} from '../src/desktop-platform.ts';
+import {withDesktopMpv} from '../src/mpv-player.ts';
 import {rewriteDesktopIndexHtml} from '../scripts/csp-html.mjs';
 
 function memoryStorage(): StorageLike & {data: Map<string, string>} {
@@ -78,14 +79,19 @@ test('desktopSettingsPlatform exposes desktop environment, local device settings
   dl.dispose();
 });
 
-test('withDesktopIdentity stamps desktop form and app onto capability documents', () => {
-  const base = {client: {form: 'web', platform: 'web', os: 'linux', app: 'Portico Web', appVersion: ''}} as never;
+test('withDesktopIdentity stamps desktop form and app onto capability documents and survives withDesktopMpv', () => {
+  const base = {version: 2, client: {family: 'chromium', form: 'browser', platform: 'web', os: 'linux', app: 'Portico Web', appVersion: ''}, engines: {native: {evidence: 'probed'}}} as never;
   const stamped = withDesktopIdentity(base, 'windows', '0.0.9');
   assert.equal(stamped.client.form, 'desktop');
   assert.equal(stamped.client.platform, 'windows');
   assert.equal(stamped.client.os, 'windows');
   assert.equal(stamped.client.app, 'Portico Desktop');
   assert.equal(stamped.client.appVersion, '0.0.9');
+  const withMpv = withDesktopMpv(stamped);
+  assert.equal(withMpv.client.app, 'Portico Desktop', 'withDesktopMpv preserves desktop identity app name');
+  assert.equal(withMpv.client.platform, 'windows');
+  assert.equal(withMpv.client.os, 'windows');
+  assert.equal(withMpv.client.appVersion, '0.0.9');
 });
 
 test('rewriteDesktopIndexHtml rewrites only <style nonce> and preserves <meta name="portico-style-nonce">', () => {
