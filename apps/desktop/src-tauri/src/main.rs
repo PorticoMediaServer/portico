@@ -1,8 +1,11 @@
 // No console window behind the app on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 use tauri::{Manager, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
@@ -14,6 +17,9 @@ mod services;
 /// The app's own pages: Tauri serves the built web app at tauri://localhost (macOS, Linux) and
 /// http://tauri.localhost (Windows); a debug build may load the web app's dev server instead.
 fn own_page(url: &Url) -> bool {
+    if !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
     // A file the page made itself (recovery codes) is a blob: of the page's own address.
     if url.scheme() == "blob" {
         return Url::parse(url.path()).is_ok_and(|inner| inner.scheme() != "blob" && own_page(&inner));
@@ -22,15 +28,199 @@ fn own_page(url: &Url) -> bool {
         || (cfg!(debug_assertions) && matches!((url.scheme(), url.host_str(), url.port()), ("http", Some("127.0.0.1"), Some(5174))))
 }
 
-/// Save on a title: the server's own file at its media address with `save=1`, which the server
-/// sends as an attachment, so the window downloads it instead of leaving the app.
-fn server_save(url: &Url) -> bool {
-    matches!(url.scheme(), "http" | "https")
-        && url.host_str().is_some()
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url.path().strip_prefix("/v1/media/").is_some_and(|rest| !rest.is_empty())
-        && url.query_pairs().any(|(key, value)| key == "save" && value == "1")
+/// Top-level navigation policy for the main Tauri webview: ONLY the app's own local origin may
+/// load inside the main window. Remote `http(s)` URLs — including `/v1/media/...?save=1` — must
+/// NEVER commit top-level webview navigation.
+fn allow_navigation(url: &Url) -> bool {
+    own_page(url)
+}
+
+/// Built-in webview download policy: only the app's own local-origin blobs (e.g., recovery codes
+/// or highlight exports) may trigger webview downloads; remote media saves use `save_media_file`.
+fn allow_webview_download(url: &Url) -> bool {
+    own_page(url)
+}
+
+fn has_encoded_path_traversal(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c") || lower.contains("%00")
+}
+
+/// Validates a remote media-save URL against an explicitly configured Portico server origin:
+/// must be `http(s)` with no userinfo, match `allowed_origin` exactly (scheme, host, port),
+/// stay strictly under `/v1/media/<non-empty>` with no path traversal, and include `save=1`.
+fn validate_server_save_url(url: &str, allowed_origin: &str) -> Result<Url, String> {
+    if url.is_empty()
+        || url.len() > 8192
+        || allowed_origin.is_empty()
+        || allowed_origin.len() > 2048
+        || url.chars().any(|c| c.is_control())
+        || allowed_origin.chars().any(|c| c.is_control())
+    {
+        return Err("invalid_url".into());
+    }
+    let origin = Url::parse(allowed_origin).map_err(|_| "invalid_url")?;
+    if !matches!(origin.scheme(), "http" | "https")
+        || origin.host_str().is_none()
+        || !origin.username().is_empty()
+        || origin.password().is_some()
+        || !matches!(origin.path(), "" | "/")
+        || origin.query().is_some()
+        || origin.fragment().is_some()
+    {
+        return Err("forbidden".into());
+    }
+    let raw_before_query = url.split(['?', '#']).next().unwrap_or(url);
+    if raw_before_query.contains('\\')
+        || raw_before_query.contains("..")
+        || has_encoded_path_traversal(raw_before_query)
+    {
+        return Err("forbidden".into());
+    }
+    let parsed = Url::parse(url).map_err(|_| "invalid_url")?;
+    let path = parsed.path();
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.fragment().is_some()
+        || parsed.scheme() != origin.scheme()
+        || parsed.host_str() != origin.host_str()
+        || parsed.port_or_known_default() != origin.port_or_known_default()
+        || path.strip_prefix("/v1/media/").is_none_or(|rest| rest.is_empty())
+        || path.contains("..")
+        || path.contains("//")
+        || path.contains('\\')
+        || has_encoded_path_traversal(path)
+        || !parsed.query_pairs().any(|(key, value)| key == "save" && value == "1")
+    {
+        return Err("forbidden".into());
+    }
+    Ok(parsed)
+}
+
+/// Requires an explicit `attachment` `Content-Disposition` header and extracts any suggested filename.
+fn parse_attachment_disposition(header: &str) -> Option<Option<String>> {
+    let mut parts = header.split(';');
+    let kind = parts.next()?.trim().to_ascii_lowercase();
+    if kind != "attachment" {
+        return None;
+    }
+    let mut filename = None;
+    for part in parts {
+        let Some((k, v)) = part.split_once('=') else { continue };
+        let key = k.trim().to_ascii_lowercase();
+        let val = v.trim();
+        if key == "filename" {
+            let unquoted = val
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .unwrap_or(val)
+                .trim();
+            if !unquoted.is_empty() {
+                filename = Some(unquoted.to_owned());
+            }
+        }
+    }
+    Some(filename)
+}
+
+fn is_web_document_content_type(header: &str) -> bool {
+    let mime = header.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    matches!(
+        mime.as_str(),
+        "text/html" | "application/xhtml+xml" | "image/svg+xml" | "text/javascript" | "application/javascript"
+    )
+}
+
+fn save_media_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .timeout_connect(Some(Duration::from_secs(20)))
+            .timeout_recv_response(Some(Duration::from_secs(30)))
+            .timeout_per_read(Some(Duration::from_secs(30)))
+            .build()
+            .into()
+    })
+}
+
+/// Downloads a validated `/v1/media/...?save=1` attachment natively in Rust (zero redirects,
+/// origin-validated, attachment-enforced, symlink-safe atomic write) without ever navigating the
+/// main Tauri webview to a remote origin.
+fn save_media_file_to_folder(
+    url: &str,
+    allowed_origin: &str,
+    suggested_name: Option<&str>,
+    folder: &std::path::Path,
+) -> Result<PathBuf, String> {
+    let parsed = validate_server_save_url(url, allowed_origin)?;
+    let mut response = save_media_agent()
+        .get(parsed.as_str())
+        .call()
+        .map_err(|_| "unreachable".to_string())?;
+    let status = response.status().as_u16();
+    if matches!(status, 301 | 302 | 303 | 307 | 308) {
+        return Err("redirect_refused".into());
+    }
+    if status != 200 {
+        return Err("refused".into());
+    }
+    let disposition_name = response
+        .headers()
+        .get("content-disposition")
+        .and_then(|v| v.to_str().ok())
+        .and_then(parse_attachment_disposition)
+        .ok_or_else(|| "refused".to_string())?;
+    if response
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(is_web_document_content_type)
+    {
+        return Err("refused".into());
+    }
+    let raw_name = suggested_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or(disposition_name)
+        .unwrap_or_else(|| "Portico download".to_owned());
+
+    std::fs::create_dir_all(folder).map_err(|_| "storage_unavailable".to_string())?;
+    static SAVE_SEQ: AtomicU64 = AtomicU64::new(1);
+    let seq = SAVE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let part = folder.join(format!(".portico-save-{}-{seq}.part", std::process::id()));
+    let write_res = (|| -> Result<(), String> {
+        let mut out = downloads::open_regular_write(&part, false, true).map_err(|_| "storage_unavailable".to_string())?;
+        let mut reader = response.body_mut().as_reader();
+        let mut buf = [0u8; 64 * 1024];
+        loop {
+            let n = reader.read(&mut buf).map_err(|_| "unreachable".to_string())?;
+            if n == 0 {
+                break;
+            }
+            out.write_all(&buf[..n]).map_err(|_| "storage_unavailable".to_string())?;
+        }
+        out.sync_all().map_err(|_| "storage_unavailable".to_string())?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = std::fs::remove_file(&part);
+        return Err(err);
+    }
+    let dest = download_destination(folder, std::path::Path::new(&raw_name));
+    if std::fs::hard_link(&part, &dest).is_ok() {
+        let _ = std::fs::remove_file(&part);
+        return Ok(dest);
+    }
+    if std::fs::rename(&part, &dest).is_err() {
+        let _ = std::fs::remove_file(&part);
+        return Err("storage_unavailable".into());
+    }
+    Ok(dest)
 }
 
 fn is_bidi_or_control(c: char) -> bool {
@@ -130,22 +320,104 @@ fn outside(url: &Url) -> bool {
     }
 }
 
-/// Tracks active offline-play follower threads so app exit flushes play progress to disk.
+struct TrackedPlay {
+    server_id: String,
+    profile_id: String,
+    download_id: String,
+    item_id: String,
+    opening: u64,
+    cancelled: Arc<AtomicBool>,
+    handle: std::thread::JoinHandle<()>,
+}
+
+/// Tracks active offline-play follower threads so app exit flushes play progress to disk and
+/// sign-out / scope removal stops mpv and joins followers without re-injecting play records.
 #[derive(Default)]
-struct OfflinePlayTracker(Mutex<Vec<std::thread::JoinHandle<()>>>);
+struct OfflinePlayTracker(Mutex<Vec<TrackedPlay>>);
 
 impl OfflinePlayTracker {
-    fn track(&self, handle: std::thread::JoinHandle<()>) {
-        if let Ok(mut handles) = self.0.lock() {
-            handles.retain(|h| !h.is_finished());
-            handles.push(handle);
+    fn track(
+        &self,
+        key: (String, String, String, String),
+        opening: u64,
+        cancelled: Arc<AtomicBool>,
+        handle: std::thread::JoinHandle<()>,
+    ) {
+        if let Ok(mut list) = self.0.lock() {
+            list.retain(|item| !item.handle.is_finished());
+            list.push(TrackedPlay {
+                server_id: key.0,
+                profile_id: key.1,
+                download_id: key.2,
+                item_id: key.3,
+                opening,
+                cancelled,
+                handle,
+            });
         }
     }
 
+    fn cancel_matching(&self, mpv: &mpv::Mpv, predicate: impl Fn(&TrackedPlay) -> bool) {
+        let matched: Vec<TrackedPlay> = {
+            let Ok(mut list) = self.0.lock() else { return };
+            let mut matched = Vec::new();
+            let mut kept = Vec::new();
+            for item in list.drain(..) {
+                if predicate(&item) {
+                    item.cancelled.store(true, Ordering::Release);
+                    matched.push(item);
+                } else {
+                    kept.push(item);
+                }
+            }
+            *list = kept;
+            matched
+        };
+        if matched.is_empty() {
+            return;
+        }
+        let openings: Vec<u64> = matched.iter().map(|item| item.opening).collect();
+        mpv.quit_for_openings(&openings);
+        for item in matched {
+            let _ = item.handle.join();
+        }
+    }
+
+    fn cancel_scope(&self, server_id: &str, profile_id: Option<&str>, mpv: &mpv::Mpv) {
+        self.cancel_matching(mpv, |item| {
+            item.server_id == server_id && profile_id.is_none_or(|p| item.profile_id == p)
+        });
+    }
+
+    fn cancel_key(&self, key: (&str, &str, &str, &str), mpv: &mpv::Mpv) {
+        self.cancel_matching(mpv, |item| {
+            (
+                item.server_id.as_str(),
+                item.profile_id.as_str(),
+                item.download_id.as_str(),
+                item.item_id.as_str(),
+            ) == key
+        });
+    }
+
+    fn cancel_keys(&self, keys: &[(String, String, String, String)], mpv: &mpv::Mpv) {
+        if keys.is_empty() {
+            return;
+        }
+        self.cancel_matching(mpv, |item| {
+            keys.iter().any(|k| {
+                k.0 == item.server_id
+                    && k.1 == item.profile_id
+                    && k.2 == item.download_id
+                    && k.3 == item.item_id
+            })
+        });
+    }
+
     fn flush(&self) {
-        let handles = self.0.lock().map(|mut list| std::mem::take(&mut *list)).unwrap_or_default();
-        for handle in handles {
-            let _ = handle.join();
+        let items = self.0.lock().map(|mut list| std::mem::take(&mut *list)).unwrap_or_default();
+        for item in items {
+            let _ = item.handle.join();
         }
     }
 }
@@ -170,6 +442,30 @@ fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
         return Err("forbidden".into());
     }
     app.opener().open_url(parsed.as_str(), None::<&str>).map_err(|_| "opener_unavailable".to_string())
+}
+
+/// Downloads a validated server media save natively in Rust without navigating the main webview.
+#[tauri::command]
+async fn save_media_file(
+    app: tauri::AppHandle,
+    url: String,
+    allowed_origin: String,
+    suggested_name: Option<String>,
+) -> Result<String, String> {
+    let folder = {
+        let paths = app.path();
+        paths
+            .download_dir()
+            .or_else(|_| paths.home_dir().map(|home| home.join("Downloads")))
+            .map_err(|_| "folder_unavailable".to_string())?
+    };
+    drop(app);
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        save_media_file_to_folder(&url, &allowed_origin, suggested_name.as_deref(), &folder)
+    })
+    .await
+    .map_err(|_| "storage_unavailable".to_string())??;
+    Ok(saved.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -221,10 +517,26 @@ fn downloads_fetch(store: Store<'_>, ask: downloads::Ask) -> Result<(), String> 
 }
 
 #[tauri::command]
-fn downloads_change(store: Store<'_>, key: DownloadKey, action: String) -> Result<(), String> {
+async fn downloads_change(
+    store: Store<'_>,
+    player: Player<'_>,
+    tracker: PlayTracker<'_>,
+    key: DownloadKey,
+    action: String,
+) -> Result<(), String> {
     match action.as_str() {
         "pause" => store.pause(key.parts()),
-        "remove" => store.remove(key.parts()),
+        "remove" => {
+            let store = store.inner().clone();
+            let mpv = player.inner().clone();
+            let tracker = tracker.inner().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                tracker.cancel_key(key.parts(), &mpv);
+                store.remove(key.parts())
+            })
+            .await
+            .map_err(|_| "downloads_unavailable".to_string())?
+        }
         "received" => store.received(key.parts()),
         _ => Err("invalid_command".into()),
     }
@@ -255,24 +567,43 @@ async fn downloads_play(store: Store<'_>, player: Player<'_>, tracker: PlayTrack
     })
     .await?;
     let started = std::time::Instant::now();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let cancel_flag = cancelled.clone();
+    let tracked_key = (
+        key.server_id.clone(),
+        key.profile_id.clone(),
+        key.download_id.clone(),
+        key.item_id.clone(),
+    );
     let handle = std::thread::spawn(move || {
-        // Until the window closes, the app exits, or mpv is given anything else.
+        // Until the window closes, the app exits, the scope is forgotten, or mpv is given anything else.
         if let Some((position, ended)) = follower.follow(opening, std::time::Duration::from_secs(1)) {
-            let _ = downloads.record_play(
-                downloads::Play {
-                    server_id: key.server_id,
-                    profile_id: key.profile_id,
-                    item_id: key.item_id,
-                    play_id,
-                    position_ms: if position.is_finite() { position.max(0.0) as u64 } else { 0 },
-                    played_ms: started.elapsed().as_millis() as u64,
-                    made_at_ms: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0),
-                },
-                ended,
-            );
+            if !cancel_flag.load(Ordering::Acquire) {
+                let _ = downloads.record_play(
+                    downloads::Play {
+                        server_id: key.server_id,
+                        profile_id: key.profile_id,
+                        item_id: key.item_id,
+                        play_id,
+                        position_ms: if position.is_finite() { position.max(0.0) as u64 } else { 0 },
+                        played_ms: started.elapsed().as_millis() as u64,
+                        made_at_ms: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0),
+                    },
+                    ended,
+                );
+            }
         }
     });
-    tracker.track(handle);
+    tracker.track(tracked_key.clone(), opening, cancelled, handle);
+    if !store.has_entry((&tracked_key.0, &tracked_key.1, &tracked_key.2, &tracked_key.3)) {
+        let mpv = player.inner().clone();
+        let tracker = tracker.inner().clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            tracker.cancel_key((&tracked_key.0, &tracked_key.1, &tracked_key.2, &tracked_key.3), &mpv);
+        })
+        .await;
+        return Err("download_not_found".into());
+    }
     Ok(())
 }
 
@@ -309,10 +640,33 @@ fn downloads_set_metered(store: Store<'_>, metered: bool) -> Result<(), String> 
     Ok(())
 }
 
-/// Removes local downloads for a signed-out server (optionally scoped to one profile).
+/// Removes local downloads for a signed-out server (optionally scoped to one profile), stopping
+/// any active mpv playback for that scope and cancelling its follower first so handles are closed
+/// and no post-sign-out play records can be re-injected.
 #[tauri::command]
-fn downloads_remove_scope(store: Store<'_>, server_id: String, profile_id: Option<String>) -> Result<usize, String> {
-    store.remove_scope(&server_id, profile_id.as_deref())
+async fn downloads_remove_scope(
+    store: Store<'_>,
+    player: Player<'_>,
+    tracker: PlayTracker<'_>,
+    server_id: String,
+    profile_id: Option<String>,
+) -> Result<usize, String> {
+    downloads::valid_id(&server_id)?;
+    if let Some(p) = profile_id.as_deref()
+        && !p.is_empty()
+    {
+        downloads::valid_id(p)?;
+    }
+    let store = store.inner().clone();
+    let mpv = player.inner().clone();
+    let tracker = tracker.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let profile = profile_id.as_deref().filter(|p| !p.is_empty());
+        tracker.cancel_scope(&server_id, profile, &mpv);
+        store.remove_scope(&server_id, profile)
+    })
+    .await
+    .map_err(|_| "downloads_unavailable".to_string())?
 }
 
 /// Opens a validated downloaded book/document file (such as an offline EPUB/PDF) with the
@@ -342,8 +696,28 @@ fn downloads_others(store: Store<'_>, server_id: String, account_id: String, pro
 }
 
 #[tauri::command]
-fn downloads_remove_others(store: Store<'_>, server_id: String, account_id: String, profile_id: String, snapshot_token: String) -> Result<(), String> {
-    store.remove_others(&server_id, &account_id, &profile_id, &snapshot_token)
+async fn downloads_remove_others(
+    store: Store<'_>,
+    player: Player<'_>,
+    tracker: PlayTracker<'_>,
+    server_id: String,
+    account_id: String,
+    profile_id: String,
+    snapshot_token: String,
+) -> Result<(), String> {
+    let store = store.inner().clone();
+    let mpv = player.inner().clone();
+    let tracker = tracker.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if store.others(&server_id, &account_id, &profile_id)?.snapshot_token != snapshot_token {
+            return Err("conflict".into());
+        }
+        let keys = store.other_keys(&server_id, &account_id, &profile_id);
+        tracker.cancel_keys(&keys, &mpv);
+        store.remove_others(&server_id, &account_id, &profile_id, &snapshot_token)
+    })
+    .await
+    .map_err(|_| "downloads_unavailable".to_string())?
 }
 
 /// A downloaded title's kept picture, as bytes (the page makes a blob of it).
@@ -471,6 +845,7 @@ fn attach_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri:
     builder.invoke_handler(tauri::generate_handler![
         smoke::report,
         open_external_url,
+        save_media_file,
         services_request,
         mpv_available,
         mpv_load,
@@ -506,6 +881,7 @@ fn attach_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri:
 fn attach_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     builder.invoke_handler(tauri::generate_handler![
         open_external_url,
+        save_media_file,
         services_request,
         mpv_available,
         mpv_load,
@@ -554,7 +930,7 @@ fn main() {
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(600.0, 600.0)
                 .on_navigation(move |url| {
-                    if own_page(url) || server_save(url) {
+                    if allow_navigation(url) {
                         return true;
                     }
                     if outside(url) {
@@ -571,7 +947,7 @@ fn main() {
                 .on_download(|webview, event| {
                     use tauri::Manager;
                     if let tauri::webview::DownloadEvent::Requested { url, destination } = event {
-                        if !own_page(&url) && !server_save(&url) {
+                        if !allow_webview_download(&url) {
                             return false;
                         }
                         let paths = webview.app_handle().path();
@@ -653,6 +1029,7 @@ mod tests {
     fn only_the_apps_own_pages_stay_in_the_window() {
         for page in ["tauri://localhost/", "tauri://localhost/home", "http://tauri.localhost/servers"] {
             assert!(own_page(&Url::parse(page).unwrap()), "{page}");
+            assert!(allow_navigation(&Url::parse(page).unwrap()), "{page}");
         }
         for page in [
             "https://getportico.tv/terms",
@@ -660,20 +1037,38 @@ mod tests {
             "http://tauri.localhost:8080/",
             "https://tauri.localhost/",
             "tauri://evil.example/",
+            "tauri://user:pass@localhost/",
             "http://192.168.1.5:32400/",
+            // P1-1: remote `/v1/media/...?save=1` URLs must NEVER navigate the main webview.
+            "http://192.168.1.5:32500/v1/media/g/source?save=1",
+            "https://attacker.example/v1/media/x?save=1",
         ] {
-            assert!(!own_page(&Url::parse(page).unwrap()), "{page}");
+            let parsed = Url::parse(page).unwrap();
+            assert!(!own_page(&parsed), "{page}");
+            assert!(!allow_navigation(&parsed), "on_navigation must reject {page}");
+            assert!(!allow_webview_download(&parsed), "on_download must reject remote {page}");
         }
     }
 
     #[test]
-    fn the_pages_own_files_and_the_servers_saves_download_in_the_window() {
-        assert!(own_page(&Url::parse("blob:tauri://localhost/0b6c1d3e-1f2a-4b5c-8d9e-0f1a2b3c4d5e").unwrap()));
-        assert!(own_page(&Url::parse("blob:http://tauri.localhost/0b6c1d3e").unwrap()));
-        assert!(!own_page(&Url::parse("blob:https://evil.example/0b6c1d3e").unwrap()));
-        assert!(server_save(&Url::parse("http://192.168.1.5:32500/v1/media/g/source?save=1").unwrap()));
-        for not_a_save in ["http://192.168.1.5:32500/v1/media/g/source", "https://evil.example/download?save=1", "https://server/v1/items?save=1"] {
-            assert!(!server_save(&Url::parse(not_a_save).unwrap()), "{not_a_save}");
+    fn only_the_pages_own_blobs_use_webview_downloads() {
+        for own_blob in [
+            "blob:tauri://localhost/0b6c1d3e-1f2a-4b5c-8d9e-0f1a2b3c4d5e",
+            "blob:http://tauri.localhost/0b6c1d3e",
+        ] {
+            let parsed = Url::parse(own_blob).unwrap();
+            assert!(own_page(&parsed), "{own_blob}");
+            assert!(allow_navigation(&parsed), "{own_blob}");
+            assert!(allow_webview_download(&parsed), "{own_blob}");
+        }
+        for rejected in [
+            "blob:https://evil.example/0b6c1d3e",
+            "http://192.168.1.5:32500/v1/media/g/source?save=1",
+            "https://attacker.example/v1/media/phish?save=1",
+        ] {
+            let parsed = Url::parse(rejected).unwrap();
+            assert!(!allow_navigation(&parsed), "{rejected}");
+            assert!(!allow_webview_download(&parsed), "{rejected}");
         }
     }
 
@@ -702,12 +1097,164 @@ mod tests {
         ] {
             assert!(!outside(&Url::parse(link).unwrap()), "{link}");
         }
-        for bad_save in [
+    }
+
+    #[test]
+    fn validate_server_save_url_enforces_origin_path_and_query() {
+        let origin = "http://192.168.1.5:32500";
+        assert!(validate_server_save_url("http://192.168.1.5:32500/v1/media/g/source?save=1", origin).is_ok());
+        assert!(validate_server_save_url("http://192.168.1.5:32500/v1/media/g/file/1?foo=bar&save=1", origin).is_ok());
+        for bad in [
+            "https://attacker.example/v1/media/x?save=1",
+            "https://192.168.1.5:32500/v1/media/g/source?save=1",
+            "http://192.168.1.5:32501/v1/media/g/source?save=1",
             "http://user:pass@192.168.1.5:32500/v1/media/g/source?save=1",
             "http://192.168.1.5:32500/v1/media/?save=1",
+            "http://192.168.1.5:32500/v1/media/g/source",
+            "http://192.168.1.5:32500/v1/items/1?save=1",
+            "http://192.168.1.5:32500/v1/media/../admin?save=1",
+            "http://192.168.1.5:32500/v1/media/%2e%2e/admin?save=1",
+            "http://192.168.1.5:32500/v1/media/a//b?save=1",
+            "http://192.168.1.5:32500/v1/media/a\\b?save=1",
+            "http://192.168.1.5:32500/v1/media/g/source?save=1#frag",
         ] {
-            assert!(!server_save(&Url::parse(bad_save).unwrap()), "{bad_save}");
+            assert!(validate_server_save_url(bad, origin).is_err(), "must reject {bad}");
         }
+        assert!(validate_server_save_url("http://192.168.1.5:32500/v1/media/g/source?save=1", "http://192.168.1.5:32500/extra").is_err());
+    }
+
+    #[test]
+    fn save_media_file_to_folder_enforces_attachment_rejects_html_and_redirects() {
+        let folder = std::env::temp_dir().join(format!("portico-native-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let srv = std::thread::spawn(move || {
+            for stream in listener.incoming().take(4) {
+                let mut s = stream.unwrap();
+                let mut req = [0u8; 2048];
+                let n = s.read(&mut req).unwrap_or(0);
+                let head = String::from_utf8_lossy(&req[..n]);
+                let path = head.lines().next().and_then(|l| l.split_whitespace().nth(1)).unwrap_or("");
+                if path.starts_with("/v1/media/good/") {
+                    let _ = s.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: application/epub+zip\r\nContent-Disposition: attachment; filename=\"../Novel.epub\"\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123456789",
+                    );
+                } else if path.starts_with("/v1/media/html/") {
+                    // Malicious server responds with HTML (no Content-Disposition).
+                    let _ = s.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: 13\r\nConnection: close\r\n\r\n<h1>phish</h1>",
+                    );
+                } else if path.starts_with("/v1/media/htmlattach/") {
+                    // Malicious server sends text/html even with attachment header.
+                    let _ = s.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Disposition: attachment; filename=\"phish.html\"\r\nContent-Length: 13\r\nConnection: close\r\n\r\n<h1>phish</h1>",
+                    );
+                } else {
+                    let _ = s.write_all(
+                        b"HTTP/1.1 302 Found\r\nLocation: https://attacker.example/phish\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
+                }
+            }
+        });
+
+        // 1. Valid attachment saves sanitized file without webview navigation.
+        let saved = save_media_file_to_folder(
+            &format!("{origin}/v1/media/good/source?save=1"),
+            &origin,
+            None,
+            &folder,
+        )
+        .unwrap();
+        assert_eq!(saved, folder.join("Novel.epub"));
+        assert_eq!(std::fs::read(&saved).unwrap(), b"0123456789");
+
+        // 2. HTML without Content-Disposition: attachment is refused.
+        assert_eq!(
+            save_media_file_to_folder(&format!("{origin}/v1/media/html/source?save=1"), &origin, None, &folder),
+            Err("refused".into())
+        );
+
+        // 3. HTML even with Content-Disposition: attachment is refused.
+        assert_eq!(
+            save_media_file_to_folder(&format!("{origin}/v1/media/htmlattach/source?save=1"), &origin, None, &folder),
+            Err("refused".into())
+        );
+
+        // 4. Redirect is refused and never followed.
+        assert_eq!(
+            save_media_file_to_folder(&format!("{origin}/v1/media/redir/source?save=1"), &origin, None, &folder),
+            Err("redirect_refused".into())
+        );
+
+        // 5. Cross-origin URL is rejected before any network call.
+        assert_eq!(
+            save_media_file_to_folder("https://attacker.example/v1/media/x?save=1", &origin, None, &folder),
+            Err("forbidden".into())
+        );
+
+        srv.join().unwrap();
+        // Only the one legitimate sanitized file exists in the folder (no .part leftovers or HTML files).
+        let entries: Vec<_> = std::fs::read_dir(&folder).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(entries, vec![std::ffi::OsString::from("Novel.epub")]);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn offline_play_tracker_cancel_scope_stops_follower_and_prevents_play_reinjection() {
+        let root = std::env::temp_dir().join(format!("portico-tracker-scope-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = downloads::Downloads::open(root.clone());
+        let mpv = Arc::new(mpv::Mpv::default());
+        let tracker = OfflinePlayTracker::default();
+
+        let opening = mpv.test_open_slot();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let cancel_flag = cancelled.clone();
+        let follower_mpv = mpv.clone();
+        let follower_store = store.clone();
+        let recorded = Arc::new(AtomicBool::new(false));
+        let recorded_flag = recorded.clone();
+        let handle = std::thread::spawn(move || {
+            let _ = follower_mpv.follow(opening, Duration::from_secs(10));
+            if !cancel_flag.load(Ordering::Acquire) {
+                recorded_flag.store(true, Ordering::Release);
+                let _ = follower_store.record_play(
+                    downloads::Play {
+                        server_id: "srv_a".into(),
+                        profile_id: "prf_a".into(),
+                        item_id: "itm_a".into(),
+                        play_id: "play_a".into(),
+                        position_ms: 42_000,
+                        played_ms: 10_000,
+                        made_at_ms: 1,
+                    },
+                    false,
+                );
+            }
+        });
+        tracker.track(
+            ("srv_a".into(), "prf_a".into(), "dl_a".into(), "itm_a".into()),
+            opening,
+            cancelled,
+            handle,
+        );
+        std::thread::sleep(Duration::from_millis(50));
+
+        // Cancelling an unrelated server must NOT cancel srv_a's follower.
+        tracker.cancel_scope("srv_other", None, &mpv);
+        assert_eq!(tracker.0.lock().unwrap().len(), 1);
+
+        // Cancelling srv_a stops mpv for that opening, joins the follower promptly, and skips record_play.
+        let started = std::time::Instant::now();
+        tracker.cancel_scope("srv_a", None, &mpv);
+        assert!(started.elapsed() < Duration::from_secs(3), "cancel_scope must wake & join follower promptly");
+        assert!(!recorded.load(Ordering::Acquire), "cancelled follower must not invoke record_play");
+        assert!(store.plays("srv_a", "prf_a").unwrap().is_empty());
+        assert!(tracker.0.lock().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
