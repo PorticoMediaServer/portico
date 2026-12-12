@@ -45,7 +45,7 @@ class WorkingPackageTests(unittest.TestCase):
     def test_default_release_still_refuses_incomplete_qualification(self):
         result = self.run_package()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('repeat-build.json', result.stderr)
+        self.assertIn('dovi-profile-build.json', result.stderr)
         self.assertFalse((self.output / 'toolchain-manifest.json').exists())
 
 

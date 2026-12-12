@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Regression controls for exact source reuse, replay and four-target planning."""
+from datetime import datetime, timezone
 import hashlib
 import io
 import lzma
@@ -47,7 +48,10 @@ class RebuildControls(unittest.TestCase):
 
     def test_retained_source_seed_extracts_only_command_named_regular_snapshots(self):
         seed = runpy.run_path(str(ROOT / 'scripts/seed-engine-download-cache.py'))
-        windows = seed['source_pin']('windows-x64'); arm = seed['source_pin']('linux-arm64')
+        within_window = datetime(2026, 11, 2, tzinfo=timezone.utc)
+        windows = seed['source_pin']('windows-x64', now=within_window); arm = seed['source_pin']('linux-arm64', now=within_window)
+        with self.assertRaises(ValueError):
+            seed['source_pin']('windows-x64', now=datetime(2026, 11, 16, tzinfo=timezone.utc))
         self.assertNotEqual(windows['archiveSHA256'], arm['archiveSHA256'])
         self.assertEqual(arm['origin']['artifactId'], 13092526098)
         self.assertEqual(arm['target'], 'linux-arm64')
@@ -123,8 +127,10 @@ class RebuildControls(unittest.TestCase):
         print('Native system Bash empty-array proof: ' + platform.system() + ': ' + subprocess.check_output(['/bin/bash', '--version'], text=True).splitlines()[0], flush=True)
 
     def test_native_rerun_keeps_original_attempt_and_rejects_future_cross_run_cross_source(self):
-        self.assertEqual(CI['native_retry_pin']('windows-x64', replay_run_id='41346289584')['origin']['runId'], 41346289584)
-        with self.assertRaises(ValueError): CI['native_retry_pin']('windows-x64', replay_run_id='1')
+        within_window = datetime(2026, 11, 2, tzinfo=timezone.utc)
+        self.assertEqual(CI['native_retry_pin']('windows-x64', now=within_window, replay_run_id='41346289584')['origin']['runId'], 41346289584)
+        with self.assertRaises(ValueError): CI['native_retry_pin']('windows-x64', now=within_window, replay_run_id='1')
+        with self.assertRaises(ValueError): CI['native_retry_pin']('windows-x64', now=datetime(2026, 11, 16, tzinfo=timezone.utc), replay_run_id='41346289584')
         qualifier = dict(engineSourceSHA='a' * 40, runId=17, runAttempt=2, context='github-actions')
         sender = dict(qualifier, runAttempt=1, target='windows-x64', constructionPassed=True, qualified=False, release=False)
         producer = CI['check_native_transfer'](sender, 'windows-x64', qualifier)
