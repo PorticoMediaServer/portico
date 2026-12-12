@@ -9,6 +9,19 @@ import {trickplayTileUrl, type TrickplaySet} from '@core/trickplay.ts';
 
 export {artworkFailure, foregroundArtwork, memberProfileAvatarArtwork, trickplayTileArtwork};
 
+/** Cap DPR at 2 so 3x/4x mobile screens decode crisp Retina art without oversized bitmap allocations. */
+export function artworkDpr(): number {
+  const raw = typeof globalThis.devicePixelRatio === 'number' && Number.isFinite(globalThis.devicePixelRatio) ? globalThis.devicePixelRatio : 1;
+  return Math.min(Math.max(1, raw), 2);
+}
+
+/** Bounded physical backdrop width for hero stages so mobile and Retina displays never decode 4K images unnecessarily. */
+export function heroBackdropPixels(width: number, platform: string, sizeClass?: string): number {
+  const cap = platform === 'desktop' ? 1920 : sizeClass === 'medium' ? 1280 : 960;
+  const floor = platform === 'desktop' ? 960 : 360;
+  return Math.min(cap, Math.round(Math.max(width, floor) * artworkDpr()));
+}
+
 /** Real credentials go through the selected route transport, never an img URL or localStorage. */
 export function authenticatedArtwork(options: {
   api: Pick<HttpLocalApi, 'baseUrl' | 'routeFetch'>;

@@ -45,6 +45,8 @@ export type DockRendererProps = Readonly<{
 }>;
 export type DockHostProps = Readonly<{
   state: DockState; presentations: readonly DockPresentation[]; binding: DockBinding; layout: DockLayout;
+  /** Optional live subscription so the dock absorbs 2-4 Hz clock ticks without re-rendering its parent host. */
+  subscribeState?: (listener: () => void) => () => void;
   t?: DockTranslate; className?: string; style?: CSSProperties;
   artSlotRef?: RefObject<HTMLSpanElement | null>; videoSurface?: boolean; artworkSurface?: boolean;
   /** Paint the SAME actual current music occupant while its full view is open; caller makes it inert. */

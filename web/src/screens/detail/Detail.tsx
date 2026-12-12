@@ -31,6 +31,7 @@ import {StateView} from '../../kit/states';
 import {Icon} from '../../kit/Icon';
 import {TitleFrame, type TitleAction, type TitleCredit, type TitlePrimary} from '../../kit/frames';
 import {useShellWidth} from '../../shell/viewport';
+import {artworkDpr} from '../../shell/artwork';
 import {entryCard, titlePageFacts, calendarDate, instantDate} from './model';
 import type {DetailBindings} from './bindings';
 import styles from './detail.module.css';
@@ -182,7 +183,7 @@ function FilmTitle({binding, data, artworkClaim, showBackdrops, tabs, tab, child
   const picture = item.stillUrl ?? item.backdropUrl ?? item.posterUrl, foreground = art.foreground(picture, phone ? 800 : 1920, 16 / 9, {priority: 'high'});
   const logo = item.logoUrl ? art.foreground(item.logoUrl, phone ? 640 : 920, 3, {priority: 'high'}) : undefined;
   return <TitleFrame
-    art={showBackdrops && <TitleArtwork key={phone ? 'phone' : 'desktop'} artworkClaim={artworkClaim} titleKey={item.id} reduced={reduced} treatment={phone ? 'phone' : 'title'} source={art.ambient(picture)} foreground={foreground} />}
+    art={showBackdrops && <TitleArtwork key={phone ? 'phone' : 'desktop'} artworkClaim={artworkClaim} titleKey={item.id} reduced={reduced} treatment={phone ? 'phone' : 'title'} fetchPriority="high" source={art.ambient(picture)} foreground={foreground} />}
     back={binding.context.effects.back ? {label: t('next.states.back'), onPress: command(() => binding.context.effects.back?.())} : undefined}
     kicker={kicker || undefined}
     title={item.title} logo={logo} metadata={<TitleFactsLine parts={parts} genres={genres} />} primary={primary} actions={actions}
@@ -206,7 +207,7 @@ function TitleHero({binding, data, artworkClaim, showBackdrops}: {binding: Detai
     const phoneParts = [...parts.filter(part => part.id === 'year' || part.id === 'genres'), ...parts.filter(part => part.id !== 'year' && part.id !== 'genres')];
     return <header className={styles.phoneHero}>
       <div className={styles.phonePicture}>
-        {showBackdrops && <TitleArtwork key="phone" artworkClaim={artworkClaim} titleKey={item.id} reduced={reduced} className={styles.phoneHeroArt} treatment="phone" source={art.ambient(item.backdropUrl ?? item.posterUrl)} foreground={foreground} position="22% 30%" />}
+        {showBackdrops && <TitleArtwork key="phone" artworkClaim={artworkClaim} titleKey={item.id} reduced={reduced} className={styles.phoneHeroArt} treatment="phone" fetchPriority="high" source={art.ambient(item.backdropUrl ?? item.posterUrl)} foreground={foreground} position="22% 30%" />}
         <div className={styles.phoneCopy} ref={setCopyNode}><Lockup title={item.title} long platform="phone-web" /><TitleFactsLine parts={phoneParts} genres={genres} /></div>
       </div>
       <TitleActions binding={binding} data={data} />
@@ -214,7 +215,7 @@ function TitleHero({binding, data, artworkClaim, showBackdrops}: {binding: Detai
     </header>;
   }
   return <header className={styles.hero}>
-    {showBackdrops && <TitleArtwork key="desktop" artworkClaim={artworkClaim} titleKey={item.id} reduced={reduced} className={styles.heroArt} treatment={phone ? 'phone' : 'title'} source={art.ambient(item.backdropUrl ?? item.posterUrl)} foreground={foreground} />}
+    {showBackdrops && <TitleArtwork key="desktop" artworkClaim={artworkClaim} titleKey={item.id} reduced={reduced} className={styles.heroArt} treatment={phone ? 'phone' : 'title'} fetchPriority="high" source={art.ambient(item.backdropUrl ?? item.posterUrl)} foreground={foreground} />}
     <div className={styles.copy} ref={setCopyNode}>
       {data.collections?.[0] && <CollectionLink collection={data.collections[0]} onOpen={() => runScreenCommand(binding.context, () => { binding.current(data); binding.context.effects.openEntry({id: data.collections![0].id, libraryId: data.scope.libraryId, kind: 'collection', title: data.collections![0].name, navigation: {view: 'collection', entityId: data.collections![0].id}}); })} />}
       <Lockup title={item.title} platform={phone ? 'phone-web' : 'desktop'} />
@@ -457,7 +458,7 @@ function TitleMore({binding, data, trigger: drawn}: {binding: DetailBindings; da
 }
 
 export function TitleDetails({binding, data}: {binding: DetailBindings; data: DetailProjection}) {
-  const phone = useShellWidth() < 1024;
+  const width = useShellWidth(), phone = width < 1024;
   const {item, facts, metadata} = data, collection = data.collections?.[0], {artwork} = binding.context;
   const language = (code: string) => { try { return new Intl.DisplayNames(locale(), {type: 'language'}).of(code) ?? code; } catch { return code; } };
   const number = (value: number) => new Intl.NumberFormat(locale(), {maximumFractionDigits: 1}).format(value);
@@ -495,7 +496,7 @@ export function TitleDetails({binding, data}: {binding: DetailBindings; data: De
     {collection && (phone
       ? <section className={styles.phoneCollectionWrap}>
         <button type="button" className={styles.phoneCollection} aria-label={`${collection.name} ${t('next.detail.collection')}`} onClick={() => openCollection(binding, data, collection)}>
-          {collection.posterUrls[0] && <span className={styles.phoneCollectionGlow} aria-hidden="true"><Artwork source={artwork.foreground(collection.posterUrls[0], 780, 16 / 9)} alt="" shimmer={false} /></span>}
+          {collection.posterUrls[0] && <span className={styles.phoneCollectionGlow} aria-hidden="true"><Artwork source={artwork.foreground(collection.posterUrls[0], 160, 16 / 9)} alt="" fetchPriority="low" shimmer={false} /></span>}
           {collection.posterUrls.length > 0 && <span className={styles.phoneCollectionFan} aria-hidden="true">{collection.posterUrls.slice(0, 2).map((poster, index) => <span key={`${poster}:${index}`}><Artwork source={artwork.foreground(poster, 96, 2 / 3)} alt="" /></span>)}</span>}
           <span className={styles.phoneCollectionCopy}><i>{t('next.detail.collection')}</i><b>{collection.name}</b><small>{t('lib.count', {count: collection.memberCount, pivot: 'other'})}</small></span>
           <Icon name="i-right" size={18} />
@@ -507,8 +508,8 @@ export function TitleDetails({binding, data}: {binding: DetailBindings; data: De
             ? t('next.detail.collectionSummary', {count: collection.memberCount, from: collection.yearFrom, to: collection.yearTo})
             : t('lib.count', {count: collection.memberCount, pivot: 'other'})}
           actionLabel={t('next.home.openCollection')} actionVariant="glass" position="50% 38%"
-          artwork={artwork.foreground(collection.posterUrls[0], 1312 * devicePixelRatio, 16 / 9)}
-          covers={collection.posterUrls.slice(0, 4).flatMap(poster => { const art = artwork.foreground(poster, 64 * devicePixelRatio, 2 / 3); return art ? [art] : []; })}
+          artwork={artwork.foreground(collection.posterUrls[0], Math.min(1600, Math.round(Math.min(width, 1312) * 0.7 * artworkDpr())), 16 / 9)}
+          covers={collection.posterUrls.slice(0, 4).flatMap(poster => { const art = artwork.foreground(poster, 64 * artworkDpr(), 2 / 3); return art ? [art] : []; })}
           onAction={() => openCollection(binding, data, collection)} onNavigate={() => openCollection(binding, data, collection)} />
       </section>)}
   </div>;
@@ -555,7 +556,7 @@ export function TitleRow({heading, subtitle, entries, binding, guard, pagination
   // The row's type and gutters follow the window like Home's and Discover's rows (phone heading 19, not desktop's 22).
   const props = {focusScope: binding.context, platform: width >= 1024 ? 'desktop' as const : 'phone-web' as const, heading, subtitle: phone ? undefined : subtitle, items: entries, getKey: (entry: ContentEntry) => entry.id, renderItem: (entry: ContentEntry) => {
     const onPlay = titleMenu.play(entry, current);
-    const props = {model: entryCard(entry, env), artwork: binding.context.artwork.foreground(entry.posterUrl, 380, 2 / 3), onNavigate: () => runScreenCommand(binding.context, () => { if (binding.context.isCurrent()) { guard?.(); binding.context.effects.openEntry(entry); } }), watched: entry.watched,
+    const props = {model: entryCard(entry, env), artwork: binding.context.artwork.foreground(entry.posterUrl, Math.round((width < 600 ? 132 : 190) * artworkDpr()), 2 / 3), onNavigate: () => runScreenCommand(binding.context, () => { if (binding.context.isCurrent()) { guard?.(); binding.context.effects.openEntry(entry); } }), watched: entry.watched,
       onMore: (anchor: HTMLButtonElement) => titleMenu.open(anchor, {entry, title: entry.displayTitle ?? entry.title, current, ...(onPlay ? {onPlay} : {})})};
     return ['album', 'book'].includes(entry.kind) ? <SquareCard {...props} /> : <PosterCard {...props} />;
   }};

@@ -1,5 +1,5 @@
 import {defaultI18n} from '@i18n';
-import {formatBehindSec} from '@core/presentation/index.ts';
+import {formatBehindSec} from '@core/presentation/live-label.ts';
 import {sameFence, type ChannelPlaybackFence} from '../../../../packages/player-core/src/index.ts';
 import type {LiveChromeDrag, LiveChromePort, LiveChromeWindow} from './live-types';
 

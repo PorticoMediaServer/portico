@@ -5,7 +5,8 @@ export {SettingsListFrame, SettingsPageFrame, SheetFrame, SignInFrame, PageState
 export {PlayerChromeFrame, AudioPlayerFrame} from './PlayerFrames';
 export type {PlayerReadouts, PlayerChromeFrameProps, PlayerForm, AudioPlayerFrameProps, AudioControl, AudioOption, AudioTimes} from './PlayerFrames';
 export type {SettingsListFrameProps, SettingsPageFrameProps, SheetFrameProps, SheetBarProps, SignInFrameProps, PageStateProps, PageHeaderProps, FrameBack} from './frames';
-export {Section, SectionCard, StateRow, ArtBox, ArtPlaceholder, type StateRowProps, type SectionStale} from './parts';
+export {Section, StateRow, ArtBox, ArtPlaceholder, type StateRowProps} from './parts';
+export {SectionCard, type SectionStale} from './section-card';
 export {TitleFrame, type TitleFrameProps, type TitleAction, type TitlePrimary, type TitleCredit, type TitleKicker, type TitleCover} from './TitleFrame';
 export {SeasonBar, SeasonMenu, EpisodeList, EpisodeListOpened, EpisodeNeighbour, episodeRowClass, PanelBlock, PanelHeading, PanelText, AboutTable, CastRow, TrackPicker, NumberedRow, OwnerCard, VersionRows, EpisodeDisplay,
   type SeasonMenuRow, type AboutValue, type CastPerson} from './title-parts';

@@ -113,7 +113,6 @@
 .pin .codeBoxes > span { width: 68px; height: 76px; }
 .codeBoxes[data-pin] > span::after { content: ''; grid-area: 1 / 1; width: 14px; height: 14px; border-radius: 50%; background: var(--color-text); opacity: 0; transition: opacity var(--motion-quick) var(--ease-out); }
 .codeBoxes[data-pin] > [data-filled]::after { opacity: 1; }
-.codeBoxes[data-pin] > span { transition: box-shadow var(--motion-quick) var(--ease-out); }
 .codeBoxes[data-pin] > [data-current]::before { grid-area: 1 / 1; }
 .codeBoxes > [data-current] { box-shadow: inset 0 0 0 1.5px var(--color-accent-strong); }
 .codeBoxes > [data-current]::before { content: ''; width: 2px; height: 30px; border-radius: 1px; background: var(--color-accent-strong); }
@@ -305,11 +304,9 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .signInLabel > span, .codeBoxes[data-pin] > span::after { transition: opacity var(--motion-reduced) linear; }
-  .codeBoxes[data-pin] > span { transition: none; }
   .pin .codeError { animation-duration: var(--motion-reduced); animation-timing-function: linear; }
 }
 :global([data-reduce-motion="true"]) .signInLabel > span, :global([data-reduce-motion="true"]) .codeBoxes[data-pin] > span::after { transition: opacity var(--motion-reduced) linear; }
-:global([data-reduce-motion="true"]) .codeBoxes[data-pin] > span { transition: none; }
 :global([data-reduce-motion="true"]) .pin .codeError { animation-duration: var(--motion-reduced); animation-timing-function: linear; }
 
 /* The same stage inside a dialog: no page backdrop, wordmark or legal footer. */

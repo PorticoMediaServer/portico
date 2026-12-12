@@ -13,5 +13,20 @@ export default defineConfig(() => ({
     fs: {allow: ['..']},
     proxy: {'/v1': {target: process.env.PORTICO_DEV_SERVER_URL ?? 'http://127.0.0.1:32500', changeOrigin: false}},
   },
-  build: {sourcemap: false, target: browserFloor, cssTarget: browserFloor, assetsInlineLimit: 0, rolldownOptions: {output: assetNames}},
+  build: {
+    sourcemap: false, target: browserFloor, cssTarget: browserFloor, assetsInlineLimit: 0,
+    rolldownOptions: {
+      output: assetNames,
+      treeshake: {
+        // Pure re-export barrels carry no runtime side effects; marking them lets Rolldown
+        // drop unused kit and client-core siblings (and their CSS modules) from cold-boot chunks.
+        moduleSideEffects: [
+          {test: /\/web\/src\/kit\/(?:.*\/)?index\.ts$/, sideEffects: false},
+          {test: /\/web\/src\/screens\/read\/index\.ts$/, sideEffects: false},
+          {test: /\/packages\/client-core\/src\/(?:.*\/)?index\.ts$/, sideEffects: false},
+          {test: /\/packages\/contracts\/src\/(?:.*\/)?index\.ts$/, sideEffects: false},
+        ],
+      },
+    },
+  },
 }));

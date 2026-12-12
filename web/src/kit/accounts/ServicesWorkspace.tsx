@@ -46,7 +46,7 @@ const sections: readonly {id: ServicesSection; icon: IconName; label: string}[] 
 /** No server/library controls exist in the Services header. */
 export function ServicesHeader({avatar, unread = false, notifications = true}: {avatar: ReactNode; unread?: boolean; notifications?: boolean}) {
   return <header className={styles.header}>
-    <a className={styles.brand} href="/" aria-label={t('next.platform.appName')} onClick={event => inPageClick(event.nativeEvent, '/')}><img src={wordmark} alt="" /></a>
+    <a className={styles.brand} href="/" aria-label={t('next.platform.appName')} onClick={event => inPageClick(event.nativeEvent, '/')}><img src={wordmark} alt="" decoding="async" /></a>
     <a className={styles.home} href="/" onClick={event => inPageClick(event.nativeEvent, '/')}>{t('web.shell.home')}</a>
     <div className={styles.tools}>{notifications && <a className={styles.bell} href="/account?tab=notifications" aria-label={t('services.workspace.notifications')} onClick={event => inPageClick(event.nativeEvent, '/account?tab=notifications')}><Icon name="i-bell" size={22} />{unread && <span className={styles.unread} />}</a>}{avatar}</div>
   </header>;

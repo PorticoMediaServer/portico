@@ -3,7 +3,7 @@ import {homeLayout} from './layout';
 import {Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode} from 'react';
 import {defaultI18n, type I18n} from '@i18n';
 import {useI18n} from '../../shell/i18n';
-import {generatedCoverTint, heroSpec} from '@design';
+import {generatedCoverTint} from '@design';
 import {HomeService, type HomeSnapshot} from '@core/home-service.ts';
 import {hasHomeRowContent} from '@core/home.ts';
 import type {HomeChannel, HomeDocument, HomeRow, HomeSeeAll, HomeSpotlight} from '@core/home.ts';
@@ -27,7 +27,7 @@ import {Icon} from '../../kit/Icon';
 import {CollectionBanner, LiveCard, PosterCard, RankedCard, ReadResumeCard, ResumeCard, SquareCard, WideCard, type CardSelection} from '../../kit/cards';
 import {curateCardModel} from '@core/presentation/curated-metadata.ts';
 import {HomeSkeleton, StateLayout, StateView} from '../../kit/states';
-import type {ShellArtwork} from '../../shell/artwork';
+import {artworkDpr, heroBackdropPixels, type ShellArtwork} from '../../shell/artwork';
 import {useShellWidth} from '../../shell/viewport';
 import {currentHomeLive, homeCardModel, homeLiveDeadline, homeLiveDelay, homePlaybackTarget, HOME_LIVE_MIN_MS, type HomeLiveSchedule} from './model';
 import {HomeHeroArtwork} from './HeroArtwork';
@@ -36,7 +36,7 @@ import {PagedShelf} from '../browse/PagedShelf';
 import {cardScale, type ScreenAppearance} from '../browse/appearance';
 import styles from './home.module.css';
 import type {HomeCustomizationBindings} from './customization';
-import {HomeCustomizeEntry} from './Customize';
+import {HomeCustomizeEntry} from './CustomizeEntry';
 import type {MusicMixesBinding} from '../browse/music-mixes-binding';
 import {MusicMixesRow} from '../browse/MusicMixesRow';
 import {observeHomeIntersection, subscribePageVisibility} from './visibility';
@@ -167,7 +167,8 @@ export function HomeView({service, customization, document, nowMs, onMore, refre
   const i18n = useI18n() ?? defaultI18n, t = i18n.t;
   const locale = i18n === defaultI18n ? time.locale : i18n.region.formatLocale;
   const width = useShellWidth(), layout = homeLayout(width), {platform, sizeClass} = layout;
-  const heroPixels = Math.max(width, heroSpec.backdropWidth[platform === 'desktop' || sizeClass === 'medium' ? 'web' : 'phone']) * devicePixelRatio;
+  const dpr = artworkDpr();
+  const heroPixels = heroBackdropPixels(width, platform, sizeClass);
   const hero = useVisible(), env = useMemo(() => ({t, locale}), [t, locale]);
   const hoverCapable = useHoverCapable();
   // Touch / phone (< 600px) renders the clean default hero without hover-linking or the 5-card strip.
@@ -226,7 +227,7 @@ export function HomeView({service, customization, document, nowMs, onMore, refre
     <BrowseFrame hero={activeHero ? <div ref={hero.ref}><SelectionHero<WebHomeFocusCandidate> entry={activeHero} moderate platform={platform} sizeClass={sizeClass} visible={hero.visible} reducedMotion={appearance?.reducedMotion ?? reducedMotion}
       renderReason={slide => slide.reason}
       titleLink={slide => { const href = effects.entryHref?.(slide.entry); return href ? {href, open: () => effects.openEntry(slide.entry)} : undefined; }}
-      logoSource={(slide, context) => slide.artwork.logoUrl ? artwork.foreground(slide.artwork.logoUrl, 920 * devicePixelRatio, 3, {group: 'home-hero-logo', order: context.index, priority: 'high'}) : undefined}
+      logoSource={(slide, context) => slide.artwork.logoUrl ? artwork.foreground(slide.artwork.logoUrl, (platform === 'desktop' ? 440 : 320) * dpr, 3, {group: 'home-hero-logo', order: context.index, priority: 'high'}) : undefined}
       renderMetadata={slide => (slide.facts?.length || slide.progress !== undefined)
         ? <HeroFacts parts={slide.facts ?? []} platform={platform} sizeClass={sizeClass}>{slide.progress !== undefined && slide.remaining && <HeroProgress progress={slide.progress} remaining={slide.remaining}/>}</HeroFacts>
         : null}
@@ -337,13 +338,13 @@ function HomeRowContents({row, rowIndex, platform, layout, nowMs, onMore, onRang
 
 function VisibleCollection({row, rowIndex, artwork, effects, selection, time, appearance}: HomePresentation & {row: HomeRow; rowIndex: number}) {
   const i18n = useI18n() ?? defaultI18n, t = i18n.t, locale = i18n === defaultI18n ? time.locale : i18n.region.formatLocale;
-  const interest = useVisible(), collection = row.collection!;
+  const interest = useVisible(), width = useShellWidth(), dpr = artworkDpr(), collection = row.collection!;
   const open = () => effects.openSeeAll({type: 'collection', resourceId: collection.collection.id, libraryId: collection.collection.libraryId});
   return <div ref={interest.ref} className={styles.collection}><CollectionBanner model={{title: collection.collection.name, caption: []}} description={homeCollectionCaption(collection, {t, locale})[0]?.text} kindLabel={t('next.home.collection')} position="60% 30%"
     visible={interest.visible} arrivalDurationMs={240}
     selection={selection.collection(row)}
-    artwork={appearance?.showBackdrops === false ? undefined : artwork.foreground(collection.backdropUrl, 1312 * devicePixelRatio, 16 / 9, {order: rowIndex * 1000, group: row.id})}
-    covers={collection.members.slice(0, 4).flatMap((entry, index) => { const art = artwork.foreground(entry.posterUrl, 50 * devicePixelRatio, 2 / 3, {order: rowIndex * 1000 + index, group: row.id}); return art ? [art] : []; })}
+    artwork={appearance?.showBackdrops === false ? undefined : artwork.foreground(collection.backdropUrl, Math.min(1600, Math.round(Math.min(width, 1312) * 0.7 * dpr)), 16 / 9, {order: rowIndex * 1000, group: row.id})}
+    covers={collection.members.slice(0, 4).flatMap((entry, index) => { const art = artwork.foreground(entry.posterUrl, 52 * dpr, 2 / 3, {order: rowIndex * 1000 + index, group: row.id}); return art ? [art] : []; })}
     actionLabel={t('next.home.openCollection')} actionVariant="glass" onAction={open} onNavigate={open} /></div>;
 }
 
@@ -361,7 +362,7 @@ function VisibleCard({entry, row, rowIndex, index, layout, artwork, effects, sel
   // The drawn ranked card carries the number and the title only (mock.html#home).
   const ranked = row.id === 'community_watching' && !!row.period;
   const props = {model: ranked ? {...model, caption: []} : model, visible: interest.visible, arrivalDurationMs: 240, watched: entry.watched, isNew: entry.new, style: {width: '100%'},
-    artwork: artwork.foreground(source, width * devicePixelRatio, wide ? 16 / 9 : square ? 1 : 2 / 3, {order: rowIndex * 1000 + index, group: row.id}),
+    artwork: artwork.foreground(source, width * artworkDpr(), wide ? 16 / 9 : square ? 1 : 2 / 3, {order: rowIndex * 1000 + index, group: row.id}),
     // FX-S1: a title without artwork draws the generated cover with its title (mock.html "No artwork",
     // as browse cards and the native W-1 cover do), never a bare initial.
     fallback: <GeneratedCover title={coverTitle(entry)} glyph={Array.from(coverTitle(entry).trim())[0] ?? ''} tint={generatedCoverTint(coverTitle(entry))} />,
@@ -390,7 +391,7 @@ function VisibleBookCard({entry, row, rowIndex, index, artwork, effects, selecti
     ...(facts.where ? {location: {id: 'where', text: facts.where, role: 'context' as const}} : {}),
     ...(facts.left ? {remaining: {id: 'left', text: facts.left, role: 'context' as const}} : {}),
     visible: interest.visible, arrivalDurationMs: 240, style: {width: '100%'},
-    artwork: artwork.foreground(entry.posterUrl, 380, facts.shape === 'audiobook' ? 1 : facts.shape === 'book' ? 2 / 3 : 3 / 4, {order: rowIndex * 1000 + index, group: row.id}),
+    artwork: artwork.foreground(entry.posterUrl, (facts.shape === 'audiobook' ? 112 : 84) * artworkDpr(), facts.shape === 'audiobook' ? 1 : facts.shape === 'book' ? 2 / 3 : 3 / 4, {order: rowIndex * 1000 + index, group: row.id}),
     palette: generatedCoverTint(title),
     fallback: <GeneratedCover title={title} glyph={Array.from(title.trim())[0] ?? ''} tint={generatedCoverTint(title)} />,
     onNavigate: facts.reading ? () => effects.openReader ? effects.openReader(entry) : effects.openEntry(entry) : () => { void effects.play(entry, resume).catch(effects.reportError); },
@@ -420,5 +421,5 @@ function VisibleLive({item, mark, nowMs, order, row, artwork, effects, time, sel
   const canPlay = homeChannelSelection(item, {platform: 'web', playbackAvailable: true, queueAvailable: true}).capabilities.play;
   return <div ref={interest.ref}><LiveCard style={{width: '100%', height: (width >= 1024 ? 178 : 140) * cardScale(appearance)}} channel={{sourceId: channel.sourceId, id: channel.id, name: channel.name, number: channel.number, mark}}
     programme={programme ? {title: programme.title, facts: onNowFacts(end, liveTime, t), progress: start !== undefined && end !== undefined && end > start ? (nowMs - start) / (end - start) : undefined, live: programme.flags?.live === true, isNew: programme.flags?.new === true, premiere: programme.flags?.premiere === true} : undefined}
-    visible={interest.visible} selection={selection.channel(row, item)} logo={artwork.foreground(channel.logoPath, 34 * devicePixelRatio, 1, {group: row.id, order})} onNavigate={canPlay ? play : () => { if (current()) effects.openSeeAll({type: 'guide', sourceId: channel.sourceId}); }} onPlay={canPlay ? play : undefined} /></div>;
+    visible={interest.visible} selection={selection.channel(row, item)} logo={artwork.foreground(channel.logoPath, 34 * artworkDpr(), 1, {group: row.id, order})} onNavigate={canPlay ? play : () => { if (current()) effects.openSeeAll({type: 'guide', sourceId: channel.sourceId}); }} onPlay={canPlay ? play : undefined} /></div>;
 }

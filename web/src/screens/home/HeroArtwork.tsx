@@ -1,7 +1,7 @@
 import {useEffect, useRef} from 'react';
 import {Artwork, AmbientArt, GeneratedArt} from '../../kit/artwork';
 import type {LayoutPlatform} from '../../kit/layout';
-import type {ShellArtwork} from '../../shell/artwork';
+import {artworkDpr, type ShellArtwork} from '../../shell/artwork';
 import type {ScreenAppearance} from '../browse/appearance';
 import {heroArtworkTreatment} from './model';
 import styles from './home.module.css';
@@ -19,7 +19,7 @@ export type HeroArtworkSlide = Readonly<{
   /** Square covers (music albums, audiobooks) keep a 1:1 side cover when no wide backdrop exists. */
   coverShape?: 'poster' | 'square';
 }>;
-export type HeroArtworkContext = Readonly<{index: number; visible: boolean; onReady?: () => void; onError?: () => void}>;
+export type HeroArtworkContext = Readonly<{index: number; active?: boolean; visible: boolean; onReady?: () => void; onError?: () => void}>;
 
 /**
  * The drawn hero uses only the artwork the entry actually has: a backdrop, a poster/cover only
@@ -37,21 +37,23 @@ export function HomeHeroArtwork({slide, context, platform, artwork, appearance, 
 }) {
   const backdrop = slide.artwork.backdropUrl, poster = slide.artwork.posterUrl;
   const treatment = heroArtworkTreatment(slide.artwork, appearance?.showBackdrops !== false, variant);
-  const dpr = globalThis.devicePixelRatio ?? 1;
+  const dpr = artworkDpr();
+  const priority = context.active !== false ? 'high' : 'low';
   // No artwork: the hero is transparent over the window's standard backdrop.
   if (treatment === 'colour') return <ImmediateReady onReady={context.onReady} />;
   // No backdrop: the generated art fades into the page at its foot, as every art edge does (no hard band above the rows).
   if (treatment === 'generated') return <><ImmediateReady onReady={context.onReady} /><GeneratedArt className={styles.heroGenerated} glyph={Array.from(slide.title.trim())[0] ?? ''}/></>;
   if (treatment === 'poster') {
     const ratio = slide.coverShape === 'square' ? 1 : 2 / 3;
+    const posterPixels = Math.min(heroPixels, Math.round((platform === 'desktop' ? 400 : 480) * dpr));
     return <div className={styles.heroPoster}>
-      <span className={styles.heroPosterWash}><Artwork source={artwork.foreground(poster, heroPixels, ratio, {group: `${group}-poster`, order: context.index, priority: 'high'})} alt="" visible={context.visible}/></span>
+      <span className={styles.heroPosterWash}><Artwork source={artwork.foreground(poster, 160, ratio, {group: `${group}-poster`, order: context.index, priority: 'normal'})} alt="" fetchPriority="low" visible={context.visible}/></span>
       <span className={styles.heroPosterShade}/>
-      <span className={styles.heroPosterArt} data-shape={slide.coverShape === 'square' ? 'square' : undefined}><Artwork source={artwork.foreground(poster, 740 * dpr, ratio, {group: `${group}-poster-art`, order: context.index, priority: 'high', large: true})} alt="" visible={context.visible} onReady={context.onReady} onError={context.onError}/></span>
+      <span className={styles.heroPosterArt} data-shape={slide.coverShape === 'square' ? 'square' : undefined}><Artwork source={artwork.foreground(poster, posterPixels, ratio, {group: `${group}-poster-art`, order: context.index, priority: 'high', large: true})} alt="" fetchPriority={priority} visible={context.visible} onReady={context.onReady} onError={context.onError}/></span>
     </div>;
   }
-  if (treatment === 'panel') return <span className={styles.heroPanelBackdrop}><Artwork source={artwork.foreground(backdrop, heroPixels, 16 / 9, {group: `${group}-panel`, order: context.index})} alt="" visible={context.visible} onReady={context.onReady} onError={context.onError}/></span>;
+  if (treatment === 'panel') return <span className={styles.heroPanelBackdrop}><Artwork source={artwork.foreground(backdrop, heroPixels, 16 / 9, {group: `${group}-panel`, order: context.index})} alt="" fetchPriority={priority} visible={context.visible} onReady={context.onReady} onError={context.onError}/></span>;
   return <AmbientArt source={artwork.ambient(backdrop, {group, order: context.index, priority: 'high'})}
     foreground={artwork.foreground(backdrop, heroPixels, 16 / 9, {group, order: context.index, priority: 'high', large: true})}
-    treatment={platform === 'desktop' ? 'hero' : 'phone'} visible={context.visible} onReady={context.onReady} onError={context.onError} />;
+    fetchPriority={priority} treatment={platform === 'desktop' ? 'hero' : 'phone'} visible={context.visible} onReady={context.onReady} onError={context.onError} />;
 }

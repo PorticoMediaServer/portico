@@ -5,10 +5,8 @@ import {entryStartDisplay} from '../../platform/playback/subject';
 import {useGuardedLibraryContext, useLibraryRouteGuard} from './library-route-guard';
 import {useRouteLibrary} from './route-library';
 import {useShellFacts} from '../../shell/fact-hooks';
-import {ReadSeriesEntry} from '../read/ReadSeriesEntry';
-import {ReadPeriodicalEntry} from '../read/ReadPeriodicalEntry';
 import type {ReadingPeriodicalType} from '@portico/client-core';
-import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
+import {lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {ToastHost, type ToastData} from '../../kit/overlays';
 import {copyLink} from '../../shell/copy-link';
 import {useLocation, useParams, useSearch} from '@tanstack/react-router';
@@ -28,13 +26,8 @@ import {Skeleton, StateView} from '../../kit/states';
 import {LibraryEmpty} from '../../kit/states/LibraryEmpty';
 
 import {useShellWidth} from '../../shell/viewport';
-import {ShowBody} from '../detail/Show';
 import {DetailLoading} from '../detail/Loading';
 import {useShowRoute} from '../detail/use-show-route';
-import {AlbumScreen} from '../detail/Album';
-import {CollectionScreen} from '../detail/Collection';
-import {ArtistScreen} from '../detail/Artist';
-import {AudiobookEntry} from '../detail/audiobooks/Entry';
 import type {ScreenContext} from '../detail/context';
 import {screenLifetime} from '../detail/context';
 import type {WebPlaybackRuntimeSnapshot} from '../../platform/playback/types';
@@ -46,7 +39,6 @@ import {useMusicLibrarySummary} from './music-discover-navigation';
 import {LibraryIdentity, LibraryScreen, type LibraryBindings} from './Library';
 import {LibraryMenu} from '../../kit/browse';
 import {Button} from '../../kit/controls';
-import {NeedsAttention} from '../metadata/NeedsAttention';
 import type {UnmatchedEntry} from '@core/fix-match.ts';
 import {LibraryDiscoveryScreen} from './Discovery';
 import {discoverySections} from './discovery-selection';
@@ -58,13 +50,23 @@ import type {BrowseSource, BrowseState, BrowseController, BrowseMember} from './
 import {useBrowseController} from './browse-cache';
 import {queryKeys} from '@core/query/keys.ts';
 import {SaveView} from './SaveView';
-import {ReadLibraryEntry, useReadLibrarySummary} from '../read';
-import {ReadingAuthorOpen} from '../read/ReadingAuthorOpen';
+import {useReadLibrarySummary} from '../read';
+import {ArtistScreen} from '../detail/Artist';
 import {isReadingLibrary} from './reading-library';
 import {useReadingMarkAll} from '../read/useReadingMarkAll';
 import {libraryCountText} from '@core/presentation/library-counts.ts';
 import {usePinEditor} from '../pins/PinEditor';
 import {entryPlayable} from '@core/library-content.ts';
+
+const LazyShowBody = lazy(() => import('../detail/Show').then(module => ({default: module.ShowBody})));
+const LazyAlbumScreen = lazy(() => import('../detail/Album').then(module => ({default: module.AlbumScreen})));
+const LazyCollectionScreen = lazy(() => import('../detail/Collection').then(module => ({default: module.CollectionScreen})));
+const LazyAudiobookEntry = lazy(() => import('../detail/audiobooks/Entry').then(module => ({default: module.AudiobookEntry})));
+const LazyNeedsAttention = lazy(() => import('../metadata/NeedsAttention').then(module => ({default: module.NeedsAttention})));
+const LazyReadLibraryEntry = lazy(() => import('../read/ReadLibraryEntry').then(module => ({default: module.ReadLibraryEntry})));
+const LazyReadSeriesEntry = lazy(() => import('../read/ReadSeriesEntry').then(module => ({default: module.ReadSeriesEntry})));
+const LazyReadPeriodicalEntry = lazy(() => import('../read/ReadPeriodicalEntry').then(module => ({default: module.ReadPeriodicalEntry})));
+const LazyReadingAuthorOpen = lazy(() => import('../read/ReadingAuthorOpen').then(module => ({default: module.ReadingAuthorOpen})));
 
 const t = defaultI18n.t;
 const noSelectionSubscribe = () => () => {};
@@ -195,22 +197,22 @@ function LiveReadingLibrary({captured, library, search, onMarked, context, life}
   if (periodicalPivot) {
     if (!capabilities) return <>{header}{snapshot?.phase === 'error' ? <StateView title={t('next.states.pageFailed')} body={t('next.states.pageFailedBody')} primary={{id: 'retry', label: t('next.states.tryAgain'), onPress: retryCapabilities}}/> : <Skeleton quiet height={320}/>}</>;
     if (selected.shows !== 'periodicals' || selected.id !== periodicalPivot || search.query || search.sort?.length || search.q) return <>{header}<StateView title={t('title.nothingHere')}/></>;
-    return <>{header}<ReadPeriodicalEntry captured={captured} libraryId={library.id} kind={selected.publicationType} seriesId={search.entityId}/></>;
+    return <>{header}<Suspense fallback={<Skeleton quiet height={320}/>}><LazyReadPeriodicalEntry captured={captured} libraryId={library.id} kind={selected.publicationType} seriesId={search.entityId}/></Suspense></>;
   }
   // A series is its own page, as a book is (desktop-read 4): no library header, the wash behind the top bar.
-  if (search.view === 'series' && search.entityId) return <ReadSeriesEntry captured={captured} libraryId={library.id} seriesId={search.entityId}/>;
+  if (search.view === 'series' && search.entityId) return <Suspense fallback={<DetailLoading/>}><LazyReadSeriesEntry captured={captured} libraryId={library.id} seriesId={search.entityId}/></Suspense>;
   // A Reading library's Authors and Series are the shared browse grid; a series card opens its
   // page, and an author's card opens the books grid filtered to them, as their name on a book does.
-  if (search.view === 'book_series' && search.entityId) return <ReadSeriesEntry captured={captured} libraryId={library.id} seriesId={search.entityId}/>;
-  if (search.view === 'author' && search.entityId) return <ReadingAuthorOpen navigate={navigate} pivot={gridPivot} authorId={search.entityId}/>;
+  if (search.view === 'book_series' && search.entityId) return <Suspense fallback={<DetailLoading/>}><LazyReadSeriesEntry captured={captured} libraryId={library.id} seriesId={search.entityId}/></Suspense>;
+  if (search.view === 'author' && search.entityId) return <Suspense fallback={<Skeleton quiet height={320}/>}><LazyReadingAuthorOpen navigate={navigate} pivot={gridPivot} authorId={search.entityId}/></Suspense>;
   if (search.view === 'browse' || search.query) return <BoundLibrary captured={captured} library={library} search={search} tabs={tabs} readingMarkAll={markAll}/>;
-  return <ReadLibraryEntry captured={captured} libraryId={library.id} header={header} view="discover"/>;
+  return <Suspense fallback={<Skeleton quiet height={320}/>}><LazyReadLibraryEntry captured={captured} libraryId={library.id} header={header} view="discover"/></Suspense>;
 }
 function LibraryShow({captured, libraryId, search}: {captured: ProtectedLibraryScreen; libraryId: string; search: LibraryScreenSearch}) {
   const href = useLocation({select: location => location.href});
   const context = useCommittedLibraryScreenContext(captured, href, () => router.state.location.href === href);
   const owned = useShowRoute(context, captured, {libraryId, ...(search.view === 'season' ? {seasonId: search.entityId} : {showId: search.entityId})});
-  return owned ? <ShowBody binding={owned.binding} selection={owned.selection}/> : <DetailLoading/>;
+  return owned ? <Suspense fallback={<DetailLoading/>}><LazyShowBody binding={owned.binding} selection={owned.selection}/></Suspense> : <DetailLoading/>;
 }
 type ScanLease = Readonly<{context: ScreenContext; libraryId: string; life: {api: {request<T>(path: string, method?: string, body?: unknown, signal?: AbortSignal): Promise<T>}; current: () => boolean}; signal: AbortSignal; service: LibraryManagementService; pending: {current: boolean}}>;
 /** Every library's ⋯ (desktop-browse #grid, desktop-listen #music, phone-app 4c) draws only the rows whose ports this
@@ -570,16 +572,16 @@ function CommittedLibrary({captured, library, search, readingMarkAll, frame, res
     void edit({libraryId: library.id, itemId: entry.itemId, kind, title: entry.title}, anchor).catch(context.effects.reportError);
   };
   if (library.kind === 'audiobook' && (view === 'book' || view === 'author' || view === 'book_series') && search.entityId)
-    return <AudiobookEntry context={context} target={{libraryId: library.id, view, entityId: search.entityId}}/>;
-  return <>{unmatched ? <><LibraryIdentity {...header}/><NeedsAttention libraryId={library.id} libraryName={library.name} api={resources.life.api} onEdit={context.effects.editMetadata ? editAttention : undefined}/></>
+    return <Suspense fallback={<DetailLoading/>}><LazyAudiobookEntry context={context} target={{libraryId: library.id, view, entityId: search.entityId}}/></Suspense>;
+  return <>{unmatched ? <><LibraryIdentity {...header}/><Suspense fallback={<Skeleton quiet height={320}/>}><LazyNeedsAttention libraryId={library.id} libraryName={library.name} api={resources.life.api} onEdit={context.effects.editMetadata ? editAttention : undefined}/></Suspense></>
     : view === 'show' || view === 'season' ? <LibraryShow captured={captured} libraryId={library.id} search={search}/>
     : view === 'artist' && search.entityId ? <ArtistScreen context={context} libraryId={library.id} artistId={search.entityId}
       onBack={() => {const back = context.effects.back; if (back) {back(); return;} void router.navigate({to: '/library/$libraryId', params: {libraryId: library.id}, search: {}}).catch(context.effects.reportError);}} />
-    : view === 'collection' && search.entityId ? <CollectionScreen context={context} libraryId={library.id} collectionId={search.entityId} onOpen={entry => actions(entry).onOpen()}
-      onBack={() => {const back = context.effects.back; if (back) {back(); return;} void router.navigate({to: '/library/$libraryId', params: {libraryId: library.id}, search: {pivot: 'collections'}}).catch(context.effects.reportError);}} />
-    : view === 'album' && search.entityId ? <AlbumScreen context={context} libraryId={library.id} albumId={search.entityId} actions={actions} playingItemId={nowPlaying?.itemId}
+    : view === 'collection' && search.entityId ? <Suspense fallback={<DetailLoading/>}><LazyCollectionScreen context={context} libraryId={library.id} collectionId={search.entityId} onOpen={entry => actions(entry).onOpen()}
+      onBack={() => {const back = context.effects.back; if (back) {back(); return;} void router.navigate({to: '/library/$libraryId', params: {libraryId: library.id}, search: {pivot: 'collections'}}).catch(context.effects.reportError);}} /></Suspense>
+    : view === 'album' && search.entityId ? <Suspense fallback={<DetailLoading/>}><LazyAlbumScreen context={context} libraryId={library.id} albumId={search.entityId} actions={actions} playingItemId={nowPlaying?.itemId}
       onArtist={artistId => navigate({view: 'artist', entityId: artistId})}
-      onBack={() => {const back = context.effects.back; if (back) {back(); return;} void router.navigate({to: '/library/$libraryId', params: {libraryId: library.id}, search: {}}).catch(context.effects.reportError);}} />
+      onBack={() => {const back = context.effects.back; if (back) {back(); return;} void router.navigate({to: '/library/$libraryId', params: {libraryId: library.id}, search: {}}).catch(context.effects.reportError);}} /></Suspense>
     : browse ? <LibraryScreen {...bindings}/> : <LibraryDiscoveryScreen menuContext={context} service={resources.service} route={contentRoute} musicMixes={musicMixes} mixesTarget={search.section === 'mixes'} reportError={context.effects.reportError} header={<LibraryIdentity {...header} action={shuffleAll}/>} empty={empty}
       appearance={appearanceBase} preferences={appearance} reducedMotion={appearance.reducedMotion} artwork={context.artwork} env={bindings.env}
       actions={discoveryActions} nowPlayingAlbumId={nowPlayingAlbumId} onSeeAll={section => {

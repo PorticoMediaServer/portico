@@ -20,7 +20,7 @@ export function AuthStage({children, layout = 'column', service = false, topRigh
     <div className={[styles.content, contentClassName].filter(Boolean).join(' ')} data-auth-content>{children}</div>
   </section>;
   return <section className={[styles.stage, className].filter(Boolean).join(' ')} data-layout={layout}>
-    <header className={styles.brand}><img src={wordmark} alt={t('accounts.brand')} />{service && <span>{t('next.account.brand')}</span>}</header>
+    <header className={styles.brand}><img src={wordmark} alt={t('accounts.brand')} decoding="async" />{service && <span>{t('next.account.brand')}</span>}</header>
     {topRight && <div className={styles.topRight}>{topRight}</div>}
     <div className={[styles.content, contentClassName].filter(Boolean).join(' ')} data-auth-content>{children}</div>
     {legal && <footer className={styles.legal}><a href="https://getportico.tv/terms">{t('auth.terms')}</a><a href="https://getportico.tv/privacy">{t('accounts.legal.privacy')}</a></footer>}

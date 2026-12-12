@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode} from 'react';
+import {memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode} from 'react';
 import {channelUnavailableMessage} from '@core/presentation/live-availability.ts';
 import {defaultI18n} from '@i18n';
 import {layoutRow, legacyChannel, type GuideCell, type GuideChannelRow, type GuideProgram} from '@core/guide/index.ts';
@@ -143,10 +143,23 @@ function GuideChannelCell({channel, list, phone, landscape = false, logo, childr
 
 export const channelKey = (channel: GuideChannelRow) => JSON.stringify([channel.kind, channel.sourceId ?? '', channel.id]);
 
+const guideDateFormats = new Map<string, Intl.DateTimeFormat>();
+function guideDateFormat(locale: string, timezone: string, kind: 'day' | 'time'): Intl.DateTimeFormat {
+  const key = `${locale}\0${timezone}\0${kind}`;
+  let formatter = guideDateFormats.get(key);
+  if (!formatter) {
+    if (guideDateFormats.size > 32) guideDateFormats.clear();
+    formatter = new Intl.DateTimeFormat(locale, kind === 'day'
+      ? {weekday: 'short', month: 'short', day: 'numeric', timeZone: timezone}
+      : {hour: 'numeric', minute: '2-digit', timeZone: timezone});
+    guideDateFormats.set(key, formatter);
+  }
+  return formatter;
+}
+
 /** Format a ruler tick in the guide's timezone: local midnight ticks display the new day cleanly. */
 export function guideTickLabel(tick: RulerTick, timezone: string): string {
-  if (tick.kind === 'day') return new Intl.DateTimeFormat(defaultI18n.region.formatLocale, {weekday: 'short', month: 'short', day: 'numeric', timeZone: timezone}).format(tick.atMs);
-  return new Intl.DateTimeFormat(defaultI18n.region.formatLocale, {hour: 'numeric', minute: '2-digit', timeZone: timezone}).format(tick.atMs);
+  return guideDateFormat(defaultI18n.region.formatLocale, timezone, tick.kind === 'day' ? 'day' : 'time').format(tick.atMs);
 }
 
 /** Whether a ruler tick's label box collides with the centred Now pill so it should stay hidden. */
@@ -357,6 +370,86 @@ function PhoneListProgramme({channel, current, next, now, timezone, onSelect}: R
   </div>;
 }
 
+const COMPACT_TIERS = Object.freeze({full: 50, title2: 50, title: 24});
+
+/** Memoized EPG timeline row so hovering, menu opens, or selecting another row never re-layouts all visible rows. */
+const GuideGridRow = memo(function GuideGridRow({row, rowHeight, start, end, scale, now, timezone, phone, landscape, compactHeader, channelLogo, channelMenu, menuOpen, onMenuOpenChange, rowSelected, selectedProgrammeId, onSelect, onRetry}: Readonly<{
+  row: GuideRowData; rowHeight: number; start: number; end: number; scale: number; now: number; timezone: string;
+  phone: boolean; landscape: boolean; compactHeader: boolean;
+  channelLogo?: (url: string | undefined) => ArtworkSource | undefined;
+  channelMenu?: (channel: GuideChannelRow, witness?: RowWitness) => readonly MenuEntry[];
+  menuOpen: boolean; onMenuOpenChange: (key: string | undefined) => void;
+  rowSelected: boolean; selectedProgrammeId?: string;
+  onSelect: (channel: GuideChannelRow, programme?: GuideProgram, witness?: RowWitness) => void;
+  onRetry?: () => void;
+}>) {
+  const key = row.channel ? channelKey(row.channel) : undefined;
+  const cells = useMemo(() => !row.channel || !row.complete ? undefined
+    : layoutRow(row.programs, {viewStart: start, viewEnd: end, pxPerMs: scale, now, gapPx: 2, ...(compactHeader ? {tiers: COMPACT_TIERS} : {})}),
+    [row.channel, row.complete, row.programs, start, end, scale, now, compactHeader]);
+  return <GuideRowFrame className={styles.guideRow} style={{top: row.index * rowHeight}} channel={row.channel}
+    onMenu={key && channelMenu ? () => onMenuOpenChange(key) : undefined}>
+    <GuideChannelCell channel={row.channel} list={false} phone={phone} landscape={landscape} logo={channelLogo}>
+      {row.channel && key && channelMenu && <ChannelMenu channel={row.channel} items={channelMenu(row.channel, row.witness)} button={!phone} className={styles.guideChannelMore}
+        open={menuOpen} onOpenChange={open => onMenuOpenChange(open ? key : undefined)}/>}
+    </GuideChannelCell>
+    <div className={styles.guideLane}>
+      {!cells
+        ? row.failed ? <StateView title={t('guide.tileFailed')} primary={{id: 'retry', label: t('next.states.tryAgain'), onPress: () => onRetry?.()}}/>
+          : <Skeleton width="100%" height={rowHeight - 8}/>
+        : cells.map(cell => cell.kind === 'gap'
+          ? <div key={`gap:${cell.start}`} className={styles.guideCell} data-kind="gap" data-tier={cell.tier} data-wide-gap={row.channel!.guide === 'none' || undefined}
+              role="note" aria-label={row.channel!.guide === 'none' ? t('guide.noGuide') : t('guide.noInformation')}
+              style={{left: cell.x + (row.channel!.guide === 'none' ? 0 : GUIDE_CELL_INSET), width: Math.max(0, cell.width - (row.channel!.guide === 'none' ? 0 : GUIDE_CELL_INSET))}}>
+              {cell.tier === 'full' && <><span className={styles.guideCellTitle}>{row.channel!.guide === 'none' ? t('guide.noGuide') : t('guide.noInformation')}</span>
+                {row.channel!.guide === 'none' && <span className={styles.guideCellDetail}>{t('guide.noGuideBody')}</span>}</>}
+            </div>
+          : <CellButton key={`cell:${cell.start}`} cell={cell} channel={row.channel!} witness={row.witness} now={now} timezone={timezone}
+              selected={rowSelected && (selectedProgrammeId === undefined || selectedProgrammeId === cell.program?.id)} onSelect={onSelect}/>)}
+    </div>
+  </GuideRowFrame>;
+});
+
+/** Memoized EPG list row so menu/selection changes only update the affected channel row. */
+const GuideListRow = memo(function GuideListRow({row, bodyRowHeight, rowHeight, now, timezone, phone, channelLogo, channelMenu, menuOpen, onMenuOpenChange, onSelect, onPlay, onRetry}: Readonly<{
+  row: GuideRowData; bodyRowHeight: number; rowHeight: number; now: number; timezone: string; phone: boolean;
+  channelLogo?: (url: string | undefined) => ArtworkSource | undefined;
+  channelMenu?: (channel: GuideChannelRow, witness?: RowWitness) => readonly MenuEntry[];
+  menuOpen: boolean; onMenuOpenChange: (key: string | undefined) => void;
+  onSelect: (channel: GuideChannelRow, programme?: GuideProgram, witness?: RowWitness) => void;
+  onPlay?: (channel: GuideChannelRow, witness?: RowWitness) => void;
+  onRetry?: () => void;
+}>) {
+  const key = row.channel ? channelKey(row.channel) : undefined;
+  const programmes = useMemo(() => row.channel && row.complete ? liveListPrograms(row.programs, now) : undefined, [row.channel, row.complete, row.programs, now]);
+  const [current, next, later] = programmes ?? [];
+  return <GuideRowFrame className={styles.guideListRow} style={{top: row.index * bodyRowHeight, height: bodyRowHeight}} channel={row.channel}
+    onMenu={key && channelMenu ? () => onMenuOpenChange(key) : undefined}>
+    <GuideChannelCell channel={row.channel} list phone={phone} logo={channelLogo}>
+      {phone && row.channel && key && channelMenu && <ChannelMenu channel={row.channel} items={channelMenu(row.channel, row.witness)} button={false}
+        open={menuOpen} onOpenChange={open => onMenuOpenChange(open ? key : undefined)}/>}
+    </GuideChannelCell>
+    {!programmes
+      ? <div className={styles.guideListNow}>{row.failed ? <StateView title={t('guide.tileFailed')} primary={{id: 'retry', label: t('next.states.tryAgain'), onPress: () => onRetry?.()}}/> : <Skeleton width="100%" height={rowHeight - 20}/>}</div>
+      : phone ? <PhoneListProgramme channel={row.channel!} current={current} next={next} now={now} timezone={timezone} onSelect={programme => onSelect(row.channel!, programme, row.witness)}/>
+      : <>
+        <div className={styles.guideListNow}>{current
+          ? <ProgrammeSummary programme={current} channel={row.channel!} now={now} timezone={timezone} current onSelect={() => onSelect(row.channel!, current, row.witness)}/>
+          : <><b><span className={styles.guideListMuted}>{row.channel?.guide === 'none' ? t('guide.noGuide') : t('guide.noInformation')}</span></b>
+            {row.channel?.guide === 'none'
+              ? <small>{t('guide.noGuideBody')}</small>
+              : next ? <small>{t('guide.until', {time: defaultI18n.time(next.start)})}</small> : null}</>}</div>
+        <div className={styles.guideListNext}>{next ? <ProgrammeSummary programme={next} channel={row.channel!} now={now} timezone={timezone} onSelect={() => onSelect(row.channel!, next, row.witness)}/> : null}</div>
+        <div className={`${styles.guideListNext} ${styles.guideListLater}`}>{later ? <ProgrammeSummary programme={later} channel={row.channel!} now={now} timezone={timezone} onSelect={() => onSelect(row.channel!, later, row.witness)}/> : null}</div>
+        <div className={styles.guideListActions} data-menu-open={menuOpen || undefined}>
+          {row.channel?.tuneAvailable && onPlay && <Button size="compact" icon="i-play" onClick={() => onPlay(row.channel!, row.witness)}>{t('channels.watch')}</Button>}
+          {key && channelMenu && <ChannelMenu channel={row.channel!} items={channelMenu(row.channel!, row.witness)} button
+            open={menuOpen} onOpenChange={open => onMenuOpenChange(open ? key : undefined)}/>}
+        </div>
+      </>}
+  </GuideRowFrame>;
+});
+
 export function GuideScreen({title, channelLogo, switcher, summary, conflicts, onTabChange, chips, onNow, problem, notice, empty, day, sort, view, time, onViewChange,
   span, rows, total, selected, onSelect, onPlay, onRecord, channelMenu, onVisibleWindow, onRetry}: GuideScreenProps) {
   const body = useRef<HTMLDivElement>(null);
@@ -369,21 +462,29 @@ export function GuideScreen({title, channelLogo, switcher, summary, conflicts, o
   const bodyRowHeight = view === 'list' ? guideListRowHeight(phone) : rowHeight;
   const ticks = useMemo(() => rulerTicks(start, end, scale, timezone), [start, end, scale, timezone]);
   const nowX = now >= start && now < end ? (now - start) * scale : undefined;
+  const localVirtualize = !onVisibleWindow && rows.length > 48;
+  const [localWindow, setLocalWindow] = useState(() => guideVisibleRows(0, typeof globalThis.innerHeight === 'number' && globalThis.innerHeight > 0 ? globalThis.innerHeight : 900, bodyRowHeight, total));
 
   // The guide body scrolls with the page, so the loaded window follows the page scroll.
   useEffect(() => {
-    if (!onVisibleWindow) return;
+    if (!onVisibleWindow && !localVirtualize) return;
     const update = () => {
       const element = body.current;
       if (!element) return;
-      const {first, last} = guideVisibleRows(element.getBoundingClientRect().top, globalThis.innerHeight, bodyRowHeight, total);
-      onVisibleWindow(first, last);
+      const next = guideVisibleRows(element.getBoundingClientRect().top, globalThis.innerHeight, bodyRowHeight, total);
+      onVisibleWindow?.(next.first, next.last);
+      if (localVirtualize) setLocalWindow(previous => previous.first === next.first && previous.last === next.last ? previous : next);
     };
     update();
     globalThis.addEventListener('scroll', update, {passive: true});
     globalThis.addEventListener('resize', update);
     return () => {globalThis.removeEventListener('scroll', update);globalThis.removeEventListener('resize', update);};
-  }, [onVisibleWindow, bodyRowHeight, total, view]);
+  }, [onVisibleWindow, localVirtualize, bodyRowHeight, total, view]);
+
+  const drawnRows = useMemo(() => {
+    if (!localVirtualize) return rows;
+    return rows.filter(row => row.index >= localWindow.first && row.index <= localWindow.last);
+  }, [localVirtualize, rows, localWindow]);
 
   const onKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
     handleGuideGridKeyDown(event, {rows, onPlay, onRecord, onSelect, onNow: time.onNow});
@@ -444,30 +545,14 @@ export function GuideScreen({title, channelLogo, switcher, summary, conflicts, o
         <div className={styles.guideBody} ref={body}>
           {nowX !== undefined && <div className={styles.guidePastShade} style={{width: nowX}} aria-hidden="true"/>}
           <div className={styles.guideRows} style={{height: Math.max(0, total) * rowHeight}} onKeyDown={onKeyDown}>
-            {rows.map(row => <GuideRowFrame className={styles.guideRow} key={row.channel ? channelKey(row.channel) : row.index} style={{top: row.index * rowHeight}} channel={row.channel}
-              onMenu={row.channel && channelMenu ? () => setMenuFor(channelKey(row.channel!)) : undefined}>
-              <GuideChannelCell channel={row.channel} list={false} phone={phone} landscape={landscape} logo={channelLogo}>
-                {row.channel && channelMenu && <ChannelMenu channel={row.channel} items={channelMenu(row.channel, row.witness)} button={!phone} className={styles.guideChannelMore}
-                  open={menuFor === channelKey(row.channel)} onOpenChange={open => setMenuFor(open ? channelKey(row.channel!) : undefined)}/>}
-              </GuideChannelCell>
-              <div className={styles.guideLane}>
-                {!row.channel || !row.complete
-                  ? row.failed ? <StateView title={t('guide.tileFailed')} primary={{id: 'retry', label: t('next.states.tryAgain'), onPress: () => onRetry?.()}}/>
-                    : <Skeleton width="100%" height={rowHeight - 8}/>
-                  : <>
-                    {layoutRow(row.programs, {viewStart: start, viewEnd: end, pxPerMs: scale, now, gapPx: 2, ...(compactHeader ? {tiers: {full: 50, title2: 50, title: 24}} : {})})
-                      .map(cell => cell.kind === 'gap'
-                        ? <div key={`gap:${cell.start}`} className={styles.guideCell} data-kind="gap" data-tier={cell.tier} data-wide-gap={row.channel!.guide === 'none' || undefined}
-                            role="note" aria-label={row.channel!.guide === 'none' ? t('guide.noGuide') : t('guide.noInformation')}
-                            style={{left: cell.x + (row.channel!.guide === 'none' ? 0 : GUIDE_CELL_INSET), width: Math.max(0, cell.width - (row.channel!.guide === 'none' ? 0 : GUIDE_CELL_INSET))}}>
-                            {cell.tier === 'full' && <><span className={styles.guideCellTitle}>{row.channel!.guide === 'none' ? t('guide.noGuide') : t('guide.noInformation')}</span>
-                              {row.channel!.guide === 'none' && <span className={styles.guideCellDetail}>{t('guide.noGuideBody')}</span>}</>}
-                          </div>
-                        : <CellButton key={`cell:${cell.start}`} cell={cell} channel={row.channel!} witness={row.witness} now={now} timezone={timezone}
-                            selected={!!selected && (selected.channelKey !== undefined ? selected.channelKey === channelKey(row.channel!) : selected.channelId === row.channel!.id) && (selected.programmeId === undefined || selected.programmeId === cell.program?.id)} onSelect={onSelect}/>)}
-                  </>}
-              </div>
-            </GuideRowFrame>)}
+            {drawnRows.map(row => {
+              const key = row.channel ? channelKey(row.channel) : undefined;
+              const rowSelected = !!selected && !!row.channel && (selected.channelKey !== undefined ? selected.channelKey === key : selected.channelId === row.channel.id);
+              return <GuideGridRow key={key ?? row.index} row={row} rowHeight={rowHeight} start={start} end={end} scale={scale} now={now} timezone={timezone}
+                phone={phone} landscape={landscape} compactHeader={compactHeader} channelLogo={channelLogo} channelMenu={channelMenu}
+                menuOpen={!!key && menuFor === key} onMenuOpenChange={setMenuFor} rowSelected={rowSelected} selectedProgrammeId={rowSelected ? selected?.programmeId : undefined}
+                onSelect={onSelect} onRetry={onRetry}/>;
+            })}
           </div>
         </div>
       </div>
@@ -476,34 +561,12 @@ export function GuideScreen({title, channelLogo, switcher, summary, conflicts, o
           <span>{t('guide.channelColumn')}</span><span>{t('guide.onNow')}</span><span>{t('guide.nextColumn')}</span><span>{t('guide.laterColumn')}</span><span/>
         </div>
         <div className={styles.guideListRows} ref={body} style={{height: Math.max(0, total) * bodyRowHeight}}>
-        {rows.map(row => <GuideRowFrame className={styles.guideListRow} key={row.channel ? channelKey(row.channel) : row.index} style={{top: row.index * bodyRowHeight, height: bodyRowHeight}} channel={row.channel}
-          onMenu={row.channel && channelMenu ? () => setMenuFor(channelKey(row.channel!)) : undefined}>
-          <GuideChannelCell channel={row.channel} list phone={phone} logo={channelLogo}>
-            {phone && row.channel && channelMenu && <ChannelMenu channel={row.channel} items={channelMenu(row.channel, row.witness)} button={false}
-              open={menuFor === channelKey(row.channel)} onOpenChange={open => setMenuFor(open ? channelKey(row.channel!) : undefined)}/>}
-          </GuideChannelCell>
-          {!row.channel || !row.complete
-            ? <div className={styles.guideListNow}>{row.failed ? <StateView title={t('guide.tileFailed')} primary={{id: 'retry', label: t('next.states.tryAgain'), onPress: () => onRetry?.()}}/> : <Skeleton width="100%" height={rowHeight - 20}/>}</div>
-            : (() => {
-              const [current, next, later] = liveListPrograms(row.programs, now);
-              if (phone) return <PhoneListProgramme channel={row.channel!} current={current} next={next} now={now} timezone={timezone} onSelect={programme => onSelect(row.channel!, programme, row.witness)}/>;
-              return <>
-                <div className={styles.guideListNow}>{current
-                  ? <ProgrammeSummary programme={current} channel={row.channel!} now={now} timezone={timezone} current onSelect={() => onSelect(row.channel!, current, row.witness)}/>
-                  : <><b><span className={styles.guideListMuted}>{row.channel?.guide === 'none' ? t('guide.noGuide') : t('guide.noInformation')}</span></b>
-                    {row.channel?.guide === 'none'
-                      ? <small>{t('guide.noGuideBody')}</small>
-                      : liveListPrograms(row.programs, now)[1] ? <small>{t('guide.until', {time: defaultI18n.time(liveListPrograms(row.programs, now)[1]!.start)})}</small> : null}</>}</div>
-                <div className={styles.guideListNext}>{next ? <ProgrammeSummary programme={next} channel={row.channel!} now={now} timezone={timezone} onSelect={() => onSelect(row.channel!, next, row.witness)}/> : null}</div>
-                <div className={`${styles.guideListNext} ${styles.guideListLater}`}>{later ? <ProgrammeSummary programme={later} channel={row.channel!} now={now} timezone={timezone} onSelect={() => onSelect(row.channel!, later, row.witness)}/> : null}</div>
-                <div className={styles.guideListActions} data-menu-open={menuFor === channelKey(row.channel!) || undefined}>
-                  {row.channel?.tuneAvailable && onPlay && <Button size="compact" icon="i-play" onClick={() => onPlay(row.channel!, row.witness)}>{t('channels.watch')}</Button>}
-                  {channelMenu && <ChannelMenu channel={row.channel!} items={channelMenu(row.channel!, row.witness)} button
-                    open={menuFor === channelKey(row.channel!)} onOpenChange={open => setMenuFor(open ? channelKey(row.channel!) : undefined)}/>}
-                </div>
-              </>;
-            })()}
-        </GuideRowFrame>)}</div>
+        {drawnRows.map(row => {
+          const key = row.channel ? channelKey(row.channel) : undefined;
+          return <GuideListRow key={key ?? row.index} row={row} bodyRowHeight={bodyRowHeight} rowHeight={rowHeight} now={now} timezone={timezone}
+            phone={phone} channelLogo={channelLogo} channelMenu={channelMenu} menuOpen={!!key && menuFor === key} onMenuOpenChange={setMenuFor}
+            onSelect={onSelect} onPlay={onPlay} onRetry={onRetry}/>;
+        })}</div>
       </div>)}
   </section></LiveFrame>;
 }

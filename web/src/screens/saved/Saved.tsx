@@ -19,7 +19,7 @@ import {CoverMosaic, type ArtworkSource} from '../../kit/artwork';
 import {Icon} from '../../kit/Icon';
 import {WindowedGrid, shellBottomClearance} from '../../kit/layout';
 import {Skeleton, StateView} from '../../kit/states';
-import type {ShellArtwork} from '../../shell/artwork';
+import {artworkDpr, type ShellArtwork} from '../../shell/artwork';
 import {useQuietRefresh} from '../../platform/freshness';
 import {useShellWidth} from '../../shell/viewport';
 import {savedCardModel} from '../home/model';
@@ -390,7 +390,7 @@ export function SavedSection(bindings: SavedViewBindings & {service: SavedServic
         if (!media) return <StateView title={t('card.unavailable')} />;
         const selectable = bindings.catalogueSelection?.member(media);
         return <CatalogueSelectionEntry selection={selectable ? bindings.catalogueSelection : undefined} entry={selectable ?? media} position={selectable ? bindings.catalogueSelection!.position(selectable) : context.index}>{documentSelection => {
-        const common = {model: savedCardModel(media, {t, locale: i18n.region.formatLocale}), artwork: artwork.foreground(media.posterUrl, presentation.cardWidth * devicePixelRatio, ratio),
+        const common = {model: savedCardModel(media, {t, locale: i18n.region.formatLocale}), artwork: artwork.foreground(media.posterUrl, presentation.cardWidth * artworkDpr(), ratio),
           selection: documentSelection ?? cardSelection, context: 'grid' as const, watched: media.watched, onNavigate: () => effects.openEntry(media),
           onPlay: media.playback && media.available !== false && !media.missing ? () => { void bindings.operations.run(signal => effects.playEntry(media, signal)).catch(effects.reportError); } : undefined,
           onMore: bindings.onMore ? (anchor: HTMLButtonElement) => bindings.onMore!(entry, anchor)

@@ -1,7 +1,7 @@
 import {playbackIdentity, type TextEnvironment} from '@core/presentation/kit-model/index.ts';
 import type {WebPlaybackRuntimeSnapshot} from '../platform/playback';
 import type {DockNoticeData, DockPresentation, DockStarting} from '../kit/dock';
-import type {ShellArtwork} from './artwork';
+import {artworkDpr, type ShellArtwork} from './artwork';
 import {playbackFence} from '../../../packages/player-core/src/index.ts';
 
 export const fenceKey = (fence: NonNullable<WebPlaybackRuntimeSnapshot['fence']>) => JSON.stringify(playbackFence(fence));
@@ -25,7 +25,7 @@ export function retainedPlaybackNotice<Runtime>(notice: Readonly<{runtime: Runti
 export function startingDock(starting: NonNullable<WebPlaybackRuntimeSnapshot['starting']>, environment: TextEnvironment, artwork: ShellArtwork): DockStarting {
   const subject = starting.display.subject, kind = subject.kind === 'music' || subject.kind === 'audiobook' ? subject.kind : 'video', audio = kind !== 'video';
   return {key: starting.key, kind, identity: playbackIdentity(subject, 'dock', environment), stop: starting.stop, ...(starting.waiting ? {waiting: starting.waiting} : {}),
-    artwork: artwork.foreground(starting.display.posterUrl, (audio ? 64 : 98) * (globalThis.devicePixelRatio || 1), audio ? 1 : 16 / 9, {group: 'playback', priority: 'high'})};
+    artwork: artwork.foreground(starting.display.posterUrl, (audio ? 64 : 98) * artworkDpr(), audio ? 1 : 16 / 9, {group: 'playback', priority: 'high'})};
 }
 export function playbackPresentation(snapshot: WebPlaybackRuntimeSnapshot, environment: TextEnvironment, artwork: ShellArtwork, skips: {back: number; forward: number}): DockPresentation | undefined {
   const current = snapshot.presentation;
@@ -34,7 +34,7 @@ export function playbackPresentation(snapshot: WebPlaybackRuntimeSnapshot, envir
   return {fence: current.fence, identity: playbackIdentity(current.subject, 'dock', environment), durationSeconds: current.durationSeconds,
     controls: current.controls, finished: current.finished, ...(current.kind === 'audiobook' && snapshot.bookChapters?.phase === 'ready' ? {byChapter: true} : {}), rate: current.rate, volume: current.volume, muted: current.muted,
     skipBackSeconds: skips.back, skipForwardSeconds: skips.forward,
-    artwork: artwork.foreground(current.posterUrl ?? current.backdropUrl, (audio ? 64 : 98) * (globalThis.devicePixelRatio || 1), audio ? 1 : 16 / 9, {group: 'playback', priority: 'high'}),
+    artwork: artwork.foreground(current.posterUrl ?? current.backdropUrl, (audio ? 64 : 98) * artworkDpr(), audio ? 1 : 16 / 9, {group: 'playback', priority: 'high'}),
     ambient: artwork.ambient(current.backdropUrl ?? current.posterUrl, {group: 'playback', priority: 'high'}),
   };
 }

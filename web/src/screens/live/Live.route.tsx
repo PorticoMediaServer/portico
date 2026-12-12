@@ -295,7 +295,10 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
   }
   const hiddenGroupCount = Math.max(0, groups.length - visibleGroups.length);
   const through = range.end, days = guideDayMenu(now, start, timezone, range), today = localDayStart(now, timezone);
-  const throughDay = through === undefined ? undefined : new Intl.DateTimeFormat(defaultI18n.region.formatLocale, {weekday: 'long', timeZone: timezone}).format(through - 1);
+  const weekdayFormat = new Intl.DateTimeFormat(defaultI18n.region.formatLocale, {weekday: 'long', timeZone: timezone});
+  const shortDayFormat = new Intl.DateTimeFormat(defaultI18n.region.formatLocale, {weekday: 'short', month: 'short', day: 'numeric', timeZone: timezone});
+  const monthDayFormat = new Intl.DateTimeFormat(defaultI18n.region.formatLocale, {month: 'short', day: 'numeric', timeZone: timezone});
+  const throughDay = through === undefined ? undefined : weekdayFormat.format(through - 1);
   // A server without the sources list (the server follow-up) still has channels: the page goes by the channels it reads,
   // offering All and Favorites, and says there are none only when there are none.
   const noChannels = !!sources && !sources.length && snapshot.total === 0;
@@ -344,9 +347,9 @@ function LiveArea({captured, context, search, pathname}: {captured: ProtectedLib
             onOpen={(channel, programme, witness) => {if (!witness || witness.row !== channel || !witness.current() || !admittedChannel(lease.options, channel)) return;selectRow({lease, channel, programme, admission: witness});}}
             onPlay={onPlay}/> : undefined}
           day={{label: t('guide.day'), value: String(localDayStart(start, timezone)),
-            options: days.map((day, index) => ({value: String(day), label: day === today ? t('guide.today') : index > 0 && days[index - 1] === today ? t('guide.tomorrow') : new Intl.DateTimeFormat(defaultI18n.region.formatLocale, {weekday: 'long', timeZone: timezone}).format(day),
+            options: days.map((day, index) => ({value: String(day), label: day === today ? t('guide.today') : index > 0 && days[index - 1] === today ? t('guide.tomorrow') : weekdayFormat.format(day),
               // final3-mobileweb-05: each day says its date beside its name ("Today  Wed, Oct 21", "Friday  Oct 23").
-              description: new Intl.DateTimeFormat(defaultI18n.region.formatLocale, day === today || index > 0 && days[index - 1] === today ? {weekday: 'short', month: 'short', day: 'numeric', timeZone: timezone} : {month: 'short', day: 'numeric', timeZone: timezone}).format(day)})),
+              description: (day === today || index > 0 && days[index - 1] === today ? shortDayFormat : monthDayFormat).format(day)})),
             onChange: value => {const day = days.find(day => String(day) === value);if (day === undefined) return;
               if (day === today) setStart(guideNowStart(serverNow(), spanMs, range)); else moveTo(dayPrimeTime(day, timezone));}}}
           sort={{value: search.sort === 'name' ? 'name' : 'number', options: [{value: 'number', label: t('channels.sortNumber')}, {value: 'name', label: t('channels.sortName')}],

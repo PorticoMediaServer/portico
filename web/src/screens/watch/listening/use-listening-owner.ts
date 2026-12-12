@@ -1,4 +1,4 @@
-import {useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import type {WebPlaybackRuntimeSnapshot} from '../../../platform/playback';
 import type {WatchBindings} from '../types';
 import {fenceKey} from '../../../shell/playback-model';
@@ -26,5 +26,5 @@ export function useListeningOwner(binding: WatchBindings | undefined, snapshot: 
   const state = useSyncExternalStore(owner?.subscribe ?? noSubscribe, owner?.getSnapshot ?? noState, noState);
   const expanded = snapshot?.dock.local?.expanded === true;
   useLayoutEffect(() => {owner?.commitExpanded(expanded);}, [owner, expanded]);
-  return owner && state?.current ? {owner, state} : undefined;
+  return useMemo(() => owner && state?.current ? {owner, state} : undefined, [owner, state]);
 }

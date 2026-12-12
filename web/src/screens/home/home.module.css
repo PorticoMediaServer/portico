@@ -1,8 +1,8 @@
 .home { min-height: 100dvh; }
 /* mock.html#extras: a poster-only hero uses its poster for the wash and a sharp side poster. */
-.heroPoster { position: absolute; inset: 0; overflow: hidden; background: var(--color-ink); }
-.heroPosterWash { position: absolute; inset: -20%; width: 140%; height: 140%; opacity: .55; }
-.heroPosterWash img { filter: blur(70px) saturate(1.5); }
+.heroPoster { position: absolute; inset: 0; overflow: hidden; contain: strict; background: var(--color-ink); }
+.heroPosterWash { position: absolute; top: 50%; left: 50%; width: 35%; height: 35%; transform: translate3d(-50%, -50%, 0) scale(4); opacity: .55; }
+.heroPosterWash img { filter: blur(18px) saturate(1.5); }
 .heroPosterShade { position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--color-ink) 85%, transparent), color-mix(in srgb, var(--color-ink) 35%, transparent)); }
 .heroPosterArt { position: absolute; right: var(--shell-gutter); top: clamp(48px, 12%, 88px); bottom: 116px; height: auto; aspect-ratio: 2/3; border-radius: 10px; overflow: hidden; box-shadow: 0 24px 40px -14px var(--color-shadow); }
 .heroPosterArt[data-shape='square'] { aspect-ratio: 1; }

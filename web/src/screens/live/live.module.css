@@ -40,7 +40,7 @@
 .guidePastShade { position: absolute; left: var(--guide-column); top: 0; bottom: 0; pointer-events: none; z-index: var(--layer-content);
   background: linear-gradient(90deg, color-mix(in srgb, var(--color-ink) 38%, transparent), color-mix(in srgb, var(--color-ink) 12%, transparent)); }
 .guideRows { position: relative; }
-.guideRow { position: absolute; left: 0; right: 0; height: var(--guide-row); display: flex; }
+.guideRow { position: absolute; left: 0; right: 0; height: var(--guide-row); display: flex; contain: layout style; }
 .guideChannel { width: var(--guide-column); flex: none; padding: 0 14px 0 var(--shell-gutter); display: flex; align-items: center; gap: 12px; min-width: 0; position: relative; }
 /* The row's ⋯ lies over the end of the channel cell, so at rest the name has the whole width (desktop-live: no ⋯ is drawn at rest). */
 .guideChannelMore { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); flex: none; opacity: 0; transition: opacity var(--motion-quick) var(--ease-out); }
@@ -57,8 +57,8 @@
 .guideFavorite { color: var(--color-accent-strong); }
 .guideChannelText small { line-height: normal; display: block; margin-top: 2px; font-size: calc(var(--type-caption-size) - .5px); color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; }
 .guideChannelText small span { margin-left: 12px; }
-.guideCell { position: absolute; top: 4px; bottom: 4px; padding: 0 14px; border: 0; border-radius: 9px; background: var(--color-raised); display: flex; flex-direction: column; justify-content: center; gap: 5px; overflow: hidden; color: var(--color-text); text-align: left; font-family: var(--font); cursor: pointer;
-  transition: background var(--motion-standard) var(--ease-out), box-shadow var(--motion-standard) var(--ease-out); }
+.guideCell { position: absolute; top: 4px; bottom: 4px; padding: 0 14px; border: 0; border-radius: 9px; background: var(--color-raised); display: flex; flex-direction: column; justify-content: center; gap: 5px; overflow: hidden; contain: layout style paint; color: var(--color-text); text-align: left; font-family: var(--font); cursor: pointer;
+  transition: background var(--motion-standard) var(--ease-out); }
 .guideCell:hover { background: var(--color-raised-high); }
 .guideCell[data-state='now'] { background: var(--color-raised-high); }
 .guideCell[data-state='now']:hover { background: var(--color-raised-bright); }

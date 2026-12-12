@@ -11,7 +11,7 @@ import {CircleCard, CollectionTile, CoverCard, GenreTile, PosterCard, ResumeCard
 import {curateCardModel} from '@core/presentation/curated-metadata.ts';
 import {continueBookFacts} from '@core/presentation/continue-books.ts';
 import {homeContinuationCard} from '@core/presentation/home-continuation.ts';
-import type {ShellArtwork} from '../../shell/artwork';
+import {artworkDpr, type ShellArtwork} from '../../shell/artwork';
 import {collectionWatchedCount, collectionWatchedProgress} from './collection-card';
 
 export type BrowseItemActions = Readonly<{
@@ -55,7 +55,7 @@ export function BrowseEntryCard({entry, actions, artwork, env, width, family, mi
     onNavigate: actions.onOpen, onPlay: actions.onPlay, onMore: actions.onMore, moreExpanded: actions.moreExpanded,
     onNotInterested: actions.onNotInterested, selection: actions.selection, style: {'--cards-width': `${width}px`} as CSSProperties,
     fallback: <GeneratedCover title={coverTitle(entry)} glyph={Array.from(coverTitle(entry).trim())[0] ?? ''} tint={generatedCoverTint(coverTitle(entry))}/>};
-  const dpr = globalThis.devicePixelRatio ?? 1;
+  const dpr = artworkDpr();
   // The art is asked for in its own shape, never the slot's: a slot of another shape draws it whole, uncropped.
   const source = artwork.foreground(entry.posterUrl, width * dpr, own === 'poster' ? 2 / 3 : 1, {group, order});
   if (entry.kind === 'category' && family === 'music') return <GenreTile variant="music" context="grid" visible={visible} onNavigate={actions.onOpen} selection={actions.selection} style={props.style}
@@ -101,7 +101,7 @@ export function BrowseContinueBookCard({entry, actions, artwork, env, order, gro
   return <ResumeCard model={{title, caption: author ? [{id: 'author', text: author, role: 'identity'}] : [], ...(facts.progress === undefined ? {} : {progress: facts.progress})}}
     {...(facts.where ? {location: {id: 'where', text: facts.where, role: 'context' as const}} : {})}
     {...(facts.left ? {remaining: {id: 'left', text: facts.left, role: 'context' as const}} : {})}
-    visible={visible} style={{width: '100%'}} artwork={artwork.foreground(entry.posterUrl, 140 * devicePixelRatio, 1, {group, order})}
+    visible={visible} style={{width: '100%'}} artwork={artwork.foreground(entry.posterUrl, 112 * artworkDpr(), 1, {group, order})}
     fallback={<GeneratedCover title={title} glyph={Array.from(title.trim())[0] ?? ''} tint={generatedCoverTint(title)}/>}
     onNavigate={actions.onPlay ?? actions.onOpen} onMore={actions.onMore} moreExpanded={actions.moreExpanded} selection={actions.selection}/>;
 }

@@ -36,7 +36,7 @@
 .lock { position: absolute; right: -3px; bottom: -3px; width: 20px; height: 20px; padding: 3px; border-radius: 50%; display: grid; place-items: center; color: var(--color-text); background: var(--color-raised-bright); box-shadow: 0 0 0 2px var(--color-raised); }
 .avatar[data-size='168'] .lock { right: 6px; bottom: 6px; width: 40px; height: 40px; padding: 10px; box-shadow: 0 0 0 4px var(--color-ink); }
 .avatar[data-size='168'] .lock svg { width: 20px; height: 20px; }
-.avatarButton:has(.avatar[data-size='168']) .avatar { transition: transform 260ms var(--ease-out), box-shadow 260ms var(--ease-out); }
+.avatarButton:has(.avatar[data-size='168']) .avatar { transition: transform 260ms var(--ease-out); }
 .avatarButton:has(.avatar[data-size='168']):hover .avatar, .avatarButton:has(.avatar[data-size='168']):focus-visible .avatar { transform: scale(1.06); box-shadow: 0 30px 50px -22px color-mix(in srgb, var(--color-shadow) 90%, transparent); }
 .avatarButton:has(.avatar[data-size='168']):focus-visible { outline: none; }
 .avatarButton:has(.avatar[data-size='168']):focus-visible .avatar { box-shadow: 0 0 0 4px var(--color-ink), 0 0 0 7px var(--color-focus), 0 0 40px 6px color-mix(in srgb, var(--color-focus) 22%, transparent), 0 30px 50px -22px color-mix(in srgb, var(--color-shadow) 90%, transparent); }

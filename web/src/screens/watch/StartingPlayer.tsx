@@ -2,24 +2,21 @@ import {useLayoutEffect, useRef} from 'react';
 import {defaultI18n} from '@i18n';
 import {playbackIdentity, type TextEnvironment} from '@core/presentation/kit-model/index.ts';
 import type {WebPlaybackStartDisplay, WebPlaybackStarting} from '../../platform/playback/types';
-import type {ShellArtwork} from '../../shell/artwork';
+import {artworkDpr, type ShellArtwork} from '../../shell/artwork';
 import {Artwork} from '../../kit/artwork';
 import {Button} from '../../kit/controls';
 import {restoreFocus, trapFocusTab} from '../../kit/overlays/focus-trap';
 import styles from './starting-player.module.css';
 
 const t = defaultI18n.t;
-/** A video start is drawn as the full player from the press (J-17): the title's picture, its name
- * and a loading ring, with Close to stop it. Music, audiobooks and channels keep their starting dock. */
-export function startsInPlayer(display: WebPlaybackStartDisplay | undefined): boolean {
-  return !!display && display.subject.kind === 'video';
-}
+export {startsInPlayer} from './start-display';
 
 /** The title's picture behind a start or its failure: the backdrop, else the poster, dimmed. */
 export function StartPicture({display, artwork}: {display: WebPlaybackStartDisplay; artwork: ShellArtwork}) {
   const source = display.backdropUrl ?? display.posterUrl;
+  const pixels = Math.min(1920, Math.round((globalThis.innerWidth || 1280) * artworkDpr()));
   return <div className={styles.picture} aria-hidden="true">
-    {source && <Artwork source={artwork.foreground(source, 1920, 16 / 9, {group: 'playback', priority: 'high'})} alt="" width="100%" height="100%"/>}
+    {source && <Artwork source={artwork.foreground(source, pixels, 16 / 9, {group: 'playback', priority: 'high'})} alt="" width="100%" height="100%"/>}
     <div className={styles.veil}/>
   </div>;
 }

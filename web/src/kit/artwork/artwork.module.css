@@ -13,11 +13,12 @@
 
 .ambient { --art-first: #2f86bb; --art-second: #1e5b52; position: absolute; inset: 0; pointer-events: none; }
 .washLayer { position: absolute; inset: 0; overflow: hidden; contain: layout style; -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent 100%); mask-image: linear-gradient(180deg, #000 30%, transparent 100%); }
-.ambientImage { position: absolute; inset: -12%; width: 124%; height: 124%; filter: blur(90px) saturate(1.4); opacity: .32; }
-/* Hero/title/phone ambient washes use a 64px pre-blurred asset; blurring at 1/4th dimensions
-   and GPU-upscaling 4x yields the same ~88px soft glow at ~1/64th the rasterization cost. */
+.ambientImage { position: absolute; inset: auto; top: 50%; left: 50%; width: 31%; height: 31%; transform: translate3d(-50%, -50%, 0) scale(4); filter: blur(22px) saturate(1.4); opacity: .32; }
+/* Ambient washes use a 64px pre-blurred asset; blurring at 1/4th dimensions
+   and GPU-upscaling 4x yields the same soft glow at ~1/16th VRAM and ~1/64th raster cost. */
 .hero .washLayer, .title .washLayer, .phone .washLayer { contain: strict; }
-.hero .ambientImage, .title .ambientImage, .phone .ambientImage { inset: auto; top: 50%; left: 50%; width: 31%; height: 31%; transform: translate3d(-50%, -50%, 0) scale(4); filter: blur(22px) saturate(1.4); }
+.wash .washLayer, .library .washLayer, .library-phone .washLayer, .artist .washLayer, .poster .washLayer, .resume .washLayer, .resume-phone .washLayer, .collection-tile .washLayer { contain: strict; }
+.hero .ambientImage, .title .ambientImage, .phone .ambientImage { transform: translate3d(-50%, -50%, 0) scale(4); filter: blur(22px) saturate(1.4); }
 .palette { position: absolute; inset: 0; background: radial-gradient(90% 120% at 15% 0%, var(--art-first), transparent 70%), radial-gradient(80% 100% at 90% 110%, var(--art-second), transparent 70%); }
 /* A hero's wash keeps the drawn lower hero, then fades out at its own bottom edge, so the page's backdrop runs on with no line.
    A full-screen listening wash (music Now Playing, audiobook listening) fills the whole screen and never fades. */
@@ -48,35 +49,35 @@
 .phone::after { content: ''; position: absolute; inset: 0;
   background: linear-gradient(180deg, rgba(7,16,24,.46) 0%, rgba(7,16,24,0) 24%, rgba(7,16,24,0) 42%, rgba(7,16,24,.56) 66%, rgba(7,16,24,.9) 85%, var(--color-ink) 100%); }
 .wash { bottom: auto; height: 900px; }
-.wash .ambientImage { left: -15%; top: -50%; width: 130%; height: 160%; filter: blur(120px) saturate(1.8); opacity: .62; }
+.wash .ambientImage { top: 30%; left: 50%; width: 32.5%; height: 40%; filter: blur(30px) saturate(1.8); opacity: .62; }
 .wash .washLayer::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(7,16,24,.15), rgba(7,16,24,.5)); }
 .library { bottom: auto; height: 620px; }
 .library .washLayer { -webkit-mask-image: linear-gradient(180deg, #000 0, rgba(0,0,0,.6) 45%, transparent 100%); mask-image: linear-gradient(180deg, #000 0, rgba(0,0,0,.6) 45%, transparent 100%); }
-.library .ambientImage { inset: auto; top: -40%; left: calc(-10% + var(--art-order, 0) * 38%); width: 48%; height: 150%; filter: blur(110px) saturate(1.6); opacity: .42; }
+.library .ambientImage { top: 35%; left: calc(14% + var(--art-order, 0) * 38%); width: 12%; height: 37.5%; filter: blur(28px) saturate(1.6); opacity: .42; }
 .library .ambientImage:nth-child(2 of .ambientImage) { opacity: .32; }
-.library .ambientImage:nth-child(3 of .ambientImage) { left: 62%; }
+.library .ambientImage:nth-child(3 of .ambientImage) { left: 86%; }
 /* Mobile-web See all (collections.html#47): one full-bleed image, 760px, softer mask. */
 .library-phone { bottom: auto; height: 760px; }
 .library-phone .washLayer { -webkit-mask-image: linear-gradient(180deg, #000 25%, transparent 100%); mask-image: linear-gradient(180deg, #000 25%, transparent 100%); }
-.library-phone .ambientImage { inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(60px) saturate(1.5); opacity: .42; transform: scale(1.3); }
+.library-phone .ambientImage { top: 50%; left: 50%; width: 32.5%; height: 32.5%; object-fit: cover; filter: blur(15px) saturate(1.5); opacity: .42; }
 .artist { bottom: auto; height: 640px; }
-.artist .ambientImage { inset: -30%; width: 160%; height: 160%; filter: blur(100px) saturate(2); opacity: .85; }
+.artist .ambientImage { top: 50%; left: 50%; width: 40%; height: 40%; filter: blur(25px) saturate(2); opacity: .85; }
 /* The wash fades out over the standard backdrop rather than into flat ink, so its foot has no edge. */
 .artist .washLayer { -webkit-mask-image: linear-gradient(180deg, #000 45%, transparent 100%); mask-image: linear-gradient(180deg, #000 45%, transparent 100%); }
 .artist .washLayer::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(7,16,24,.62), rgba(7,16,24,.1) 62%), linear-gradient(180deg, rgba(7,16,24,.15), rgba(7,16,24,0) 45%); }
 .cover .washLayer { overflow: visible; -webkit-mask-image: none; mask-image: none; }
-.cover .ambientImage { inset: auto; left: 6%; top: 12%; width: 88%; height: 88%; filter: blur(44px) saturate(1.8); opacity: .85; }
+.cover .ambientImage { left: 6%; top: 12%; width: 88%; height: 88%; transform: none; filter: blur(44px) saturate(1.8); opacity: .85; }
 .cover .palette { left: 6%; top: 12%; width: 88%; height: 88%; filter: blur(44px); opacity: .85; }
 .cover .foreground { inset: 0; width: 100%; border-radius: 12px; -webkit-mask-image: none; mask-image: none; box-shadow: 0 40px 70px -30px rgba(0,0,0,.9), 0 0 0 1px rgba(237,245,250,.08); }
 .resume .washLayer, .resume-phone .washLayer, .library-row .washLayer, .collection-tile .washLayer, .session-audio .washLayer { -webkit-mask-image: none; mask-image: none; }
-.resume .ambientImage, .resume-phone .ambientImage { inset: -40%; width: 180%; height: 180%; filter: blur(50px) saturate(1.6); opacity: .5; }
+.resume .ambientImage, .resume-phone .ambientImage { top: 50%; left: 50%; width: 45%; height: 45%; filter: blur(12.5px) saturate(1.6); opacity: .5; }
 .resume .palette, .resume-phone .palette { opacity: .6; }
-.resume-phone .ambientImage { filter: blur(40px) saturate(1.6); }
-.library-row .ambientImage { inset: auto; right: -40px; top: -60%; width: 80%; height: 220%; filter: blur(34px) saturate(1.5); opacity: .5;
+.resume-phone .ambientImage { filter: blur(10px) saturate(1.6); }
+.library-row .ambientImage { left: auto; right: -40px; top: -60%; width: 80%; height: 220%; transform: none; filter: blur(34px) saturate(1.5); opacity: .5;
   -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 60%); mask-image: linear-gradient(90deg, transparent 0%, #000 60%); }
-.collection-tile .ambientImage { inset: -20%; width: 140%; height: 140%; filter: blur(60px) saturate(1.5); opacity: .5; }
-.session-audio .ambientImage { inset: -30%; width: 160%; height: 160%; filter: blur(22px) saturate(1.4); opacity: .8; }
-.poster .ambientImage { inset: -20%; width: 140%; height: 140%; filter: blur(70px) saturate(1.5); opacity: .55; }
+.collection-tile .ambientImage { top: 50%; left: 50%; width: 35%; height: 35%; filter: blur(15px) saturate(1.5); opacity: .5; }
+.session-audio .ambientImage { inset: -30%; width: 160%; height: 160%; transform: none; filter: blur(22px) saturate(1.4); opacity: .8; }
+.poster .ambientImage { top: 50%; left: 50%; width: 35%; height: 35%; filter: blur(18px) saturate(1.5); opacity: .55; }
 .poster .washLayer { -webkit-mask-image: none; mask-image: none; }
 .poster .foreground { inset: 26px 44px auto auto; width: auto; height: 184px; aspect-ratio: 2/3; border-radius: 10px; -webkit-mask-image: none; mask-image: none; box-shadow: 0 24px 40px -14px #000; }
 

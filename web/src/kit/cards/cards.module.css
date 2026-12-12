@@ -27,6 +27,9 @@
   .card:hover { --cards-art-scale:1.045; }
   .card:hover .artShadow { opacity:1; }
   .card:hover .art::before { opacity:1; }
+  .card:hover .more, .card:focus-within .more, .more[aria-expanded='true'],
+  .card:hover .notInterested, .card:focus-within .notInterested { -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px); }
+  .wide:hover .play, .wide:focus-within .play { -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px); }
 }
 /* R5: the caption is a reserved two-line slot (title, then year or subtitle) with fixed line boxes, so every card of
    a row is the same height with or without a second line, and a row's height includes its captions. */
@@ -60,7 +63,7 @@
 .card:has(.more):hover .watched, .card:has(.more):focus-within .watched { opacity:0; }
 .play, .more, .notInterested { appearance:none; padding:0; border:0; display:grid; place-items:center; cursor:pointer; border-radius:50%; color:var(--color-text); }
 .play { position:absolute; z-index:3; top:auto; bottom:10px; right:10px; width:40px; height:40px; background:var(--color-text); color:var(--color-ink); box-shadow:0 4px 14px rgba(7,16,24,.45),0 0 0 1px rgba(7,16,24,.12); opacity:0; transform:translateY(6px); transition:opacity 200ms var(--ease-out),transform 200ms var(--ease-out); }
-.more, .notInterested { width:32px; height:32px; background:rgba(7,16,24,.55); -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px); transition:opacity 200ms var(--ease-out),background 160ms var(--ease-out); }
+.more, .notInterested { width:32px; height:32px; background:rgba(7,16,24,.55); transition:opacity 200ms var(--ease-out),background 160ms var(--ease-out); }
 .more { position:absolute; top:8px; right:8px; z-index:3; opacity:0; }
 .more:hover { background:rgba(237,245,250,.22); }
 .notInterestedWrap { position:relative; display:inline-flex; }
@@ -136,7 +139,7 @@
 /* A phone's 16:9 card says the episode number only (phone-app 1), so its line is never cut; wider cards add the episode's name. */
 @media (max-width: 599px) { .wideSubtitle > [data-fact='episode-title'] { display: none; } }
 .finished { width:auto; gap:5px; padding:4px 8px; border-radius:6px; font-size:11.5px; font-weight:700; }
-.wide .play { width:48px; height:48px; right:auto; left:50%; top:46%; bottom:auto; margin-top:-24px; margin-left:-24px; background:rgba(255,255,255,.2); color:#ffffff; -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px); box-shadow:0 10px 26px rgba(0,0,0,.55); transform:scale(.88); transition:opacity 200ms var(--ease-out), transform 220ms cubic-bezier(.22,1,.36,1), background 180ms var(--ease-out); }
+.wide .play { width:48px; height:48px; right:auto; left:50%; top:46%; bottom:auto; margin-top:-24px; margin-left:-24px; background:rgba(255,255,255,.2); color:#ffffff; box-shadow:0 10px 26px rgba(0,0,0,.55); transform:scale(.88); transition:opacity 200ms var(--ease-out), transform 220ms cubic-bezier(.22,1,.36,1), background 180ms var(--ease-out); }
 .wide .play:hover { background:rgba(255,255,255,.32); }
 .episode { --cards-width:316px; }
 .episode .artWrap, .episode .artAuxiliary { width:var(--episode-art-width, 100%); aspect-ratio:16/9; }
@@ -488,13 +491,14 @@
 .actionOutput { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 @media (hover:none), (pointer:coarse) {
   .play, .more, .notInterestedPosition, .sessionActions { opacity:1; transform:none; }
+  .more, .notInterested { background:rgba(7,16,24,.72); }
   .card:has(.more) .watched { right:46px; }
 }
 /* On touch a 16:9 card's ▶ is always shown, so it may not sit in the middle of the picture, where it covered the title written
    over the picture's foot ("Game of Thro", audit). It takes the top-left corner, opposite ⋯ (the selection circle replaces it
    while selecting). */
 @media (hover:none), (pointer:coarse) {
-  .wide .play { width:36px; height:36px; min-width:36px; min-height:36px; left:8px; top:8px; right:auto; bottom:auto; margin:0; transform:none; }
+  .wide .play { width:36px; height:36px; min-width:36px; min-height:36px; left:8px; top:8px; right:auto; bottom:auto; margin:0; transform:none; background:rgba(7,16,24,.58); box-shadow:0 4px 14px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.22); }
 }
 /* A generated cover under the New badge starts its title below the badge, the badge taking the place of
    its rule (W-1, as the native cover does). */

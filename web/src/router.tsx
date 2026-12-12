@@ -7,8 +7,6 @@ import {accountReturnPath} from './route-registry-return';
 import {ShellRoot} from './shell/Root';
 import {ChildRouteError, RootErrorRethrow} from './shell/DestinationError';
 import {NotFoundScreen} from './shell/NotFound';
-import {useShellBindings} from './shell/bindings';
-import {HomeScreen} from './screens/home/Home';
 import {librarySearch, searchQuery} from './shell/navigation';
 import {localDeviceHint} from './platform/local-device-entry';
 import {createServerScope, scopedLinks} from './platform/server-scope';
@@ -23,14 +21,11 @@ if (typeof location !== 'undefined' && typeof history !== 'undefined') localDevi
 /** O-161: Hosted paths name their server; the router reads and writes them through this scope. */
 export const serverScope = createServerScope(typeof location !== 'undefined' && currentWebEnvironment().hostedWeb, link => scopedLinks.remember(link));
 
-function BoundHome() { const binding = useShellBindings(); return binding ? <HomeScreen {...binding.home} /> : null; }
-
-// A root/shell failure is the app's, not a destination's: rethrow it to the App last resort.
 export const rootRoute = createRootRoute({component: ShellRoot, notFoundComponent: NotFoundScreen, errorComponent: RootErrorRethrow});
 // Each screen owns its component/registration; the shared router owns only stable URLs.
 const screenSearch = (id: WebScreenId, fallback?: WebScreenSearchValidator) => (raw: Record<string, unknown>) => webScreens.validateSearch(id, raw, fallback);
 const screen = (id: WebScreenId) => function RegisteredScreen() {return <WebScreenOutlet id={id} />;};
-export const homeRoute = createRoute({getParentRoute: () => rootRoute, path: '/', component: () => <WebScreenOutlet id="home" fallback={<BoundHome />} />, validateSearch: screenSearch('home')});
+export const homeRoute = createRoute({getParentRoute: () => rootRoute, path: '/', component: screen('home'), validateSearch: screenSearch('home')});
 export const searchRoute = createRoute({getParentRoute: () => rootRoute, component: screen('search'), path: '/search', validateSearch: screenSearch('search', searchQuery)});
 export const librariesRoute = createRoute({getParentRoute: () => rootRoute, component: screen('libraries'), path: '/libraries', validateSearch: screenSearch('libraries')});
 export const libraryRoute = createRoute({getParentRoute: () => rootRoute, component: screen('library'), path: '/library/$libraryId', validateSearch: screenSearch('library', librarySearch)});

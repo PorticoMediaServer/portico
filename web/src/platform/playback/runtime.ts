@@ -32,7 +32,7 @@ import type {SubtitleLines} from '@core/subtitle-originals.ts';
 import {PlaybackDock, PlaybackPolicy, PlayerSessionChoices, playbackFence, progressiveSmartRewindSeconds, queueScope, sameFence, type DockPlayback, type DockTransition, type PlaybackFence, type PolicyView, type QueuePlaybackFence, type ChannelPlaybackFence} from '../../../../packages/player-core/src/index.ts';
 import {takePendingTrackChoice} from '@core/pending-track-choice.ts';
 import {WebPlayback} from './web-playback.ts';
-import {DecodeAudioRender} from './DecodeAudioRender.ts';
+import {createLazyDecodeAudioRender} from './lazy-decode-render.ts';
 import {loadDeviceEqualizer, subscribeDeviceEqualizer} from './audio/equalizer-store.ts';
 import type {EqualizerSettings} from './audio/equalizer.ts';
 import type {EqualizerPort} from '../../kit/media/equalizer-port.ts';
@@ -295,7 +295,7 @@ export class WebShellPlaybackRuntime {
       deviceMemory: typeof navigator === 'undefined' ? undefined : (navigator as Navigator & {deviceMemory?: number}).deviceMemory,
       createPlayer: this.env.createPlayer, secondEngine: this.env.secondEngine,
       currentTitle: () => { const s = stackReference.subject; return s ? (s.kind === 'channel' ? (s.programmeTitle || s.channelName) : s.item.title) : undefined; },
-      createRender: this.env.createRender === null ? undefined : this.env.createRender ?? ((service, element) => new DecodeAudioRender(service, this.mediaUrl, element as HTMLVideoElement, (current, next) => !!current && (service.getQueueController()?.sameAlbum?.(current, next) ?? false), this.audioCache, this.recordDiagnostic)),
+      createRender: this.env.createRender === null ? undefined : this.env.createRender ?? ((service, element) => createLazyDecodeAudioRender(service, this.mediaUrl, element, (current, next) => !!current && (service.getQueueController()?.sameAlbum?.(current, next) ?? false), this.audioCache, this.recordDiagnostic)),
     });
     const service = new PlaybackService({...web.transport, progressPlayback: async (id, payload) => {
       const before = service.getSnapshot();

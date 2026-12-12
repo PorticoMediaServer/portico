@@ -1,7 +1,5 @@
 import {randomId} from '@core/random-id.ts';
 import {setRouteCryptoFallback} from '@core/route-identity.ts';
-import {sha256} from '@noble/hashes/sha2.js';
-import {ed25519} from '@noble/curves/ed25519.js';
 /**
  * PERF-27: older TV browsers (Chromium < 116, Safari < 17.4) lack `AbortSignal.any`, and some
  * lack `AbortSignal.timeout`; without them every artwork and account request throws before it is
@@ -50,7 +48,10 @@ export function installInsecureContextFallbacks(target: {crypto?: Crypto; naviga
   }
   const nav = target.navigator as (Navigator & {locks?: unknown}) | undefined;
   if (nav && !nav.locks) Object.defineProperty(nav, 'locks', {configurable: true, value: tabLocks()});
-  if (!c?.subtle) setRouteCryptoFallback({sha256: async b => sha256(b), verify: async (key, sig, raw) => { try { return ed25519.verify(sig, raw, key); } catch { return false; } }});
+  if (!c?.subtle) setRouteCryptoFallback({
+    sha256: async b => (await import('@noble/hashes/sha2.js')).sha256(b),
+    verify: async (key, sig, raw) => { try { return (await import('@noble/curves/ed25519.js')).ed25519.verify(sig, raw, key); } catch { return false; } },
+  });
 }
 
 /** Exclusive locks within this tab: without Web Locks, tabs can't coordinate, but work in one

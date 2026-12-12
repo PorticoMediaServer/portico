@@ -1,7 +1,9 @@
 import {installationIdentity} from '@core/installation.ts';
-import {browserSettingsEnvironment} from '@core/presentation/settings-visibility.ts';
+import type {SettingsEnvironment} from '@core/presentation/settings-visibility.ts';
 import type {SettingsValue} from '@core/presentation/settings-spec.ts';
 import type {SettingsDevicePort, SettingsPlatform} from './settings-platform';
+
+const browserSettingsEnvironment: SettingsEnvironment = Object.freeze({platform: 'web', os: 'browser'});
 
 const STORAGE_KEY = 'portico.web.device-settings.v1';
 /** Device-scope settings a browser can actually own. Everything else stays hidden. */

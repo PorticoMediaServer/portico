@@ -7,6 +7,7 @@ import {presentError} from '@core/presentation/errors.ts';
 import {summarizeSelection} from '@core/selection-model/index.ts';
 import {CoverMosaic} from '../kit/artwork';
 import {CollectionPicker, PickerAddedToast, PlaylistPicker, pickerResultSucceeded, type PickerResult} from '../kit/selection';
+import {artworkDpr} from './artwork';
 import type {SelectionRendererSource} from './SelectionSurfaces';
 import {retryPickerError, retryPickerOperation, retryPickerWindow, runSelectionCommand} from './selection-actions';
 import {pickerResultView} from './selection-presentation';
@@ -28,7 +29,7 @@ function PickerSessionSurface({source, snapshot, picker}: {source: SelectionRend
   const summary = summarizeSelection(snapshot.displayMembers.map(member => member.item));
   const selection = {count: summary.count, kind: summary.types.length === 1 ? summary.types[0].kind : undefined};
   const mosaic = (entries: HomeSelectionPicker['rows'][number]['artwork']) => <CoverMosaic alt="" covers={entries.flatMap((entry, index) => {
-    const art = source.artwork.foreground(entry.posterUrl ?? entry.backdropUrl, 40 * (globalThis.devicePixelRatio || 1), 1, {group: 'home-destination-picker', order: index, priority: 'high'});
+    const art = source.artwork.foreground(entry.posterUrl ?? entry.backdropUrl, 40 * artworkDpr(), 1, {group: 'home-destination-picker', order: index, priority: 'high'});
     return art ? [art] : [];
   })} />;
   const facts: NonNullable<PickerResult['jobFacts']>[number][] = [];

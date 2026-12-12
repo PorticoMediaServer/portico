@@ -1,11 +1,11 @@
 import {defineWebScreen} from '../../route-registry';
-import {useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {useProtectedWebScreenContext} from '../../route-registry-view';
-import {createDetailBindings, WatchTitleBody, type ScreenContext, type WatchMyList} from '../detail';
+import type {DetailBindings, ScreenContext, WatchMyList} from '../detail';
 import {WatchBodyPlaybackProvider} from './WatchBodyPlayback';
 import {WatchPlayback} from './WatchPlayback';
 import type {WatchBindings, WatchPanelContext} from './types';
-import {WatchBodyOwner, type RetainedWatchBody} from './RetainedBody';
+import type {RetainedWatchBody} from './RetainedBody';
 import {watchBodyTarget, watchBodyKey} from './body-target';
 import {TogetherOwner} from '../together/owner';
 import {WatchVersionPresentationOwner} from './VersionPresentationOwner';
@@ -16,22 +16,57 @@ import {fenceKey} from '../../shell/playback-model';
 import type {DetailProjection} from '@core/detail.ts';
 import {watchEndCard} from './end-card';
 import {readCollectionNext, type WatchCollectionNext} from './collection-next';
-import {PlayerEpisodes} from '../../kit/player';
 import {WatchQueueList} from './QueueList';
 import {watchEpisodes, type WatchEpisodeRow} from './episodes';
+import {watchRouteSnapshotEqual} from './playback-snapshot-selector';
+import type {WebPlaybackRuntimeSnapshot, WebShellPlaybackRuntime} from '../../platform/playback';
 import {router} from '../../router';
+
+const LazyWatchBodyOwner = lazy(() => import('./RetainedBody').then(module => ({default: module.WatchBodyOwner})));
+const LazyWatchTitleBody = lazy(() => import('./RetainedBody').then(module => ({default: module.WatchTitleBody})));
+const LazyPlayerEpisodes = lazy(() => import('../../kit/player/PlayerEpisodes').then(module => ({default: module.PlayerEpisodes})));
+const MemoTogetherOwner = memo(TogetherOwner);
+const MemoWatchVersionPresentationOwner = memo(WatchVersionPresentationOwner);
 
 const noSubscribe = () => () => {};
 const noSnapshot = () => undefined;
 const emptyList: WatchMyList = Object.freeze({available: false, busy: false});
 const noList = () => emptyList;
 
+function useSelectedRuntimeSnapshot(
+  runtime: WebShellPlaybackRuntime | undefined,
+  equal: (previous: WebPlaybackRuntimeSnapshot, next: WebPlaybackRuntimeSnapshot) => boolean,
+): WebPlaybackRuntimeSnapshot | undefined {
+  const retained = useRef<{runtime: WebShellPlaybackRuntime | undefined; value: WebPlaybackRuntimeSnapshot | undefined}>({runtime: undefined, value: undefined});
+  const subscribe = useCallback((notify: () => void) => {
+    if (!runtime) return () => {};
+    return runtime.subscribe(() => {
+      const next = runtime.getSnapshot();
+      const current = retained.current;
+      if (current.runtime === runtime && current.value && equal(current.value, next)) return;
+      notify();
+    });
+  }, [runtime, equal]);
+  const getSnapshot = useCallback((): WebPlaybackRuntimeSnapshot | undefined => {
+    if (!runtime) {
+      retained.current = {runtime: undefined, value: undefined};
+      return undefined;
+    }
+    const next = runtime.getSnapshot();
+    const current = retained.current;
+    if (current.runtime === runtime && current.value && equal(current.value, next)) return current.value;
+    retained.current = {runtime, value: next};
+    return next;
+  }, [runtime, equal]);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
 /** The persistent host renders the live player across routes; the outlet owns no media. */
 export function renderWatch() { return null; }
 function RegisteredWatchPlayback({binding}: {binding: WatchBindings | undefined}) {
   const captured = useProtectedWebScreenContext();
   const runtime = binding?.runtime;
-  const snapshot = useSyncExternalStore(runtime?.subscribe ?? noSubscribe, runtime?.getSnapshot ?? noSnapshot, noSnapshot);
+  const snapshot = useSelectedRuntimeSnapshot(runtime, watchRouteSnapshotEqual);
   const target = watchBodyTarget(snapshot), [body, setBody] = useState<RetainedWatchBody | undefined>(undefined);
   const owner = captured && runtime && captured.binding.playback?.runtime === runtime ? captured : undefined;
   const held = body && body.runtime === runtime && body.context.isCurrent() ? body : undefined;
@@ -74,7 +109,7 @@ function RegisteredWatchPlayback({binding}: {binding: WatchBindings | undefined}
   // member. Its lease keeps the original completed-title context, runtime, full
   // playback fence, title and collection receipt; reads, draws and actions repeat
   // that tuple.
-  type NextMember = {live: boolean; context: ScreenContext; runtime: NonNullable<typeof runtime>; fence: NonNullable<typeof completedFence>; titleId: string; collectionNext: WatchCollectionNext; binding: ReturnType<typeof createDetailBindings>};
+  type NextMember = {live: boolean; context: ScreenContext; runtime: NonNullable<typeof runtime>; fence: NonNullable<typeof completedFence>; titleId: string; collectionNext: WatchCollectionNext; binding: DetailBindings};
   const memberLive = useRef<NextMember | undefined>(undefined);
   const [nextMember, setNextMember] = useState<NextMember | undefined>(undefined);
   const [listPending, setListPending] = useState<NextMember | undefined>(undefined);
@@ -100,7 +135,7 @@ function RegisteredWatchPlayback({binding}: {binding: WatchBindings | undefined}
     const completed = detail.data, context = held.context, live = runtime.getSnapshot(), liveFence = live.presentation?.fence;
     if (!liveFence || liveFence.kind !== 'queue' || liveFence.itemId !== completed.item.id || live.presentation?.finished !== true) return;
     if (!context.isCurrent() || live.disposed || completed.scope.itemId !== completed.item.id) return;
-    const memberBinding = createDetailBindings(context);
+    const memberBinding = held.createDetail();
     const member: NextMember = {live: true, context, runtime, fence: liveFence, titleId: completed.item.id, collectionNext, binding: memberBinding};
     memberLive.current = member;setNextMember(member);
     void memberBinding.select({itemId: collectionNext.id}).catch(error => {
@@ -163,9 +198,7 @@ function RegisteredWatchPlayback({binding}: {binding: WatchBindings | undefined}
   const showBinding = held && held.binding.body.kind === 'show' ? held.binding.body.binding : undefined;
   const show = useSyncExternalStore(showBinding?.service.subscribe ?? noSubscribe, showBinding?.service.getSnapshot ?? noSnapshot, noSnapshot);
   const showData = showBinding && show?.phase === 'ready' ? show.data : null;
-  const episodes = binding && held && showData && snapshot?.fence?.kind === 'queue' && matches
-    ? watchEpisodes({data: showData, queue: snapshot.queueView, playingItemId: snapshot.fence.itemId,
-      positionSeconds: snapshot.presentation?.positionSeconds, durationSeconds: snapshot.presentation?.durationSeconds}) : undefined;
+  const hasEpisodes = !!(binding && held && showData && snapshot?.fence?.kind === 'queue' && matches);
   const playEpisode = (row: WatchEpisodeRow) => {
     if (!binding) return Promise.reject(new DOMException('Playback source retired', 'AbortError'));
     const live = binding.runtime.getSnapshot();
@@ -179,22 +212,25 @@ function RegisteredWatchPlayback({binding}: {binding: WatchBindings | undefined}
   // f1q: the queue list keeps the captured run's own port; shows keep the authored Episodes drawer.
   const renderPanel = (context: WatchPanelContext) => context.panel === 'queue' && panels?.queue
     ? <WatchQueueList port={panels.queue} context={context} />
-    : context.panel === 'episodes' && episodes && binding
-    ? <PlayerEpisodes episodes={episodes} context={context} locale={binding.environment.locale}
+    : context.panel === 'episodes' && hasEpisodes && showData && binding && context.snapshot.fence?.kind === 'queue'
+    ? <Suspense fallback={null}><LazyPlayerEpisodes episodes={watchEpisodes({data: showData, queue: context.snapshot.queueView, playingItemId: context.snapshot.fence.itemId,
+      positionSeconds: context.snapshot.presentation?.positionSeconds, durationSeconds: context.snapshot.presentation?.durationSeconds})} context={context} locale={binding.environment.locale}
       artwork={url => binding.artwork.foreground(url, 632, 16 / 9, {group: 'playback'})}
-      onPlay={row => playEpisode(row).then(() => context.close())} onSeason={selectSeason} reportError={binding.reportError} />
+      onPlay={row => playEpisode(row).then(() => context.close())} onSeason={selectSeason} reportError={binding.reportError} /></Suspense>
     : panels?.render(context) ?? null;
+  const reportError = binding?.reportError;
+  const bodyNode = useMemo(() => held ? <div hidden={!matches}><Suspense fallback={null}>{runtime && reportError ? <WatchBodyPlaybackProvider runtime={runtime} reportError={reportError}><LazyWatchTitleBody binding={held.binding} compact /></WatchBodyPlaybackProvider> : <LazyWatchTitleBody binding={held.binding} compact />}</Suspense></div> : undefined, [held, matches, runtime, reportError]);
   return <>
-    {owner && runtime && <WatchBodyOwner captured={owner} runtime={runtime} target={target} onReady={setBody} />}
-    <WatchPlayback binding={binding} context={owner?.context} surfaces={held ? {...panels, available: [...(panels?.available ?? []), ...(episodes ? ['episodes' as const] : [])],
+    {owner && runtime && (target || held) && <Suspense fallback={null}><LazyWatchBodyOwner captured={owner} runtime={runtime} target={target} onReady={setBody} /></Suspense>}
+    <WatchPlayback binding={binding} context={owner?.context} surfaces={held ? {...panels, available: [...(panels?.available ?? []), ...(hasEpisodes ? ['episodes' as const] : [])],
       render: renderPanel,
-      body: <div hidden={!matches}>{runtime && binding ? <WatchBodyPlaybackProvider runtime={runtime} reportError={binding.reportError}><WatchTitleBody binding={held.binding} compact /></WatchBodyPlaybackProvider> : <WatchTitleBody binding={held.binding} compact />}</div>, bodyIdentity: `${captured?.binding.scopeKey}:${held.key}`,
+      body: bodyNode, bodyIdentity: `${captured?.binding.scopeKey}:${held.key}`,
       myList: matches && list.available && typeof list.watchlisted === 'boolean' ? {selected: list.watchlisted, pending: list.busy,
         toggle: () => {const current = held.binding.myList.getSnapshot();if (typeof current.watchlisted !== 'boolean') throw new DOMException('Title state changed', 'AbortError');return held.binding.myList.set(!current.watchlisted);}} : undefined,
       ...(end ? {end} : {}),
     } : panels} live={live} />
-    {owner && binding && <TogetherOwner context={owner.context} playback={binding} />}
-    {owner && binding && <WatchVersionPresentationOwner context={owner.context} reportError={binding.reportError} />}
+    {owner && binding && <MemoTogetherOwner context={owner.context} playback={binding} />}
+    {owner && binding && <MemoWatchVersionPresentationOwner context={owner.context} reportError={binding.reportError} />}
   </>;
 }
 

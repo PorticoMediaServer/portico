@@ -4,7 +4,7 @@ import {presentError} from '@core/presentation/errors.ts';
 import type {HomeSelectionPicker} from '@core/home-selection/types.ts';
 import type {EntryActionPorts, EntryDestination} from '../../shell/entry-actions';
 import {pickerResultView} from '../../shell/selection-presentation';
-import type {ShellArtwork} from '../../shell/artwork';
+import {artworkDpr, type ShellArtwork} from '../../shell/artwork';
 import {CoverMosaic} from '../../kit/artwork';
 import {CollectionPicker, PickerAddedToast, PlaylistPicker, pickerResultSucceeded, type PickerEntry} from '../../kit/selection';
 import {LibraryPickerProducer, type LibraryPickerTarget} from './selection-picker';
@@ -39,7 +39,7 @@ export function LibraryPickerSurface({destination, target, ports, artwork, onVie
   const mosaic = (rows: HomeSelectionPicker['rows'][number]['artwork'] | undefined) => {
     const source = artwork; if (!source || !rows) return undefined;
     const covers = rows.flatMap((row, index) => {
-      const art = source.foreground(row.posterUrl ?? row.backdropUrl, 40 * (globalThis.devicePixelRatio || 1), 1, {group: 'library-destination-picker', order: index, priority: 'high'});
+      const art = source.foreground(row.posterUrl ?? row.backdropUrl, 40 * artworkDpr(), 1, {group: 'library-destination-picker', order: index, priority: 'high'});
       return art ? [art] : [];
     });
     return covers.length ? <CoverMosaic alt="" covers={covers} /> : undefined;

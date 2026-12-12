@@ -70,7 +70,7 @@ let imageMountSequence = 0;
 // scheduler/group when the last registration leaves.
 const paintAdmission = createPaintAdmission();
 
-export function Artwork({source, alt, fit = 'cover', position, zoom = 1, saturation = 1, brightness = 1, visible = true, arrivalDurationMs, fallback, shimmer = true, className, style, width, height, onStatusChange, onReady, onError}: ArtworkProps) {
+export function Artwork({source, alt, fit = 'cover', position, zoom = 1, saturation = 1, brightness = 1, visible = true, arrivalDurationMs, fallback, shimmer = true, fetchPriority, loading, className, style, width, height, onStatusChange, onReady, onError}: ArtworkProps) {
   const read = useArtwork(source, visible, {onStatusChange, onReady, onError});
   const element = useRef<HTMLImageElement>(null), container = useRef<HTMLSpanElement>(null), visualOwner = useRef<VisualOwner | undefined>(undefined);
   // A same-key new image or original request gets its own DOM node: a queued
@@ -153,7 +153,7 @@ export function Artwork({source, alt, fit = 'cover', position, zoom = 1, saturat
   return <span key={read.lease?.id ?? 'empty'} ref={container} className={artClass(styles.artwork, className)} style={artSize({width, height, style: {...arrivalStyle, ...style}})} data-artwork-status={status} data-artwork-cached={read.cached || undefined} role={alt ? 'img' : undefined} aria-label={alt || undefined} aria-hidden={alt ? undefined : true}>
     {placeholder === 'fallback' && fallback != null && <span className={styles.artworkFallback}>{fallback}</span>}
     {placeholder === 'shimmer' && <span className={styles.artworkShimmer} data-artwork-shimmer={visible ? 'animated' : 'static'} aria-hidden="true" />}
-    {read.image && !failed && <img ref={element} key={mount.id} src={read.image.src} alt="" draggable={false} className={styles.image}
+    {read.image && !failed && <img ref={element} key={mount.id} src={read.image.src} alt="" draggable={false} decoding="async" loading={loading} fetchPriority={fetchPriority} className={styles.image}
       style={{objectFit: fit, objectPosition: position, transform: zoom === 1 ? undefined : `scale(${zoom})`, filter: saturation === 1 && brightness === 1 ? undefined : `saturate(${saturation}) brightness(${brightness})`}}
       onError={event => {if (mount.image) mount.owner?.decoder.fail(mount.image, event.currentTarget);}} />}
   </span>;

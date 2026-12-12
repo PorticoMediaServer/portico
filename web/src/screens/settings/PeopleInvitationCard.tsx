@@ -82,7 +82,7 @@ export function PeopleInvitationCard({open, invitation, invitations, serverName,
   return <div>
     {!available ? <p role="status">{t('accounts.invitation.expiredBody')}</p> : visible ? <>
       <article className={styles.card}>
-        <div className={styles.top}><img src={wordmark} alt="Portico" /><span>{expiry}</span></div>
+        <div className={styles.top}><img src={wordmark} alt="Portico" decoding="async" /><span>{expiry}</span></div>
         <p className={styles.why}>{t('accounts.invitation.to')}</p><h2>{facts.serverName}</h2><p className={styles.libraries}>{access}</p>
         <div className={styles.qr}><svg viewBox={`-4 -4 ${visible.qr.size + 8} ${visible.qr.size + 8}`} role="img" aria-label={t('qr.label')} shapeRendering="crispEdges"><rect x={-4} y={-4} width={visible.qr.size + 8} height={visible.qr.size + 8} fill="white" /><path d={visible.path} fill="black" /></svg></div>
         <p className={styles.scan}>{t('accounts.invitation.scanHelp')}</p>

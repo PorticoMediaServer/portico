@@ -36,7 +36,7 @@ function Cell({value, kind}: {value?: SettingsTableCell; kind?: SettingsTableCol
   const cell = typeof value === 'string' ? {title: value} : value;
   if (!cell) return null;
   return <div className={styles.cell} data-kind={kind} title={[cell.title, cell.meta].filter(Boolean).join('\n')}>
-    {kind === 'main' && (cell.artwork ? <Artwork source={cell.artwork} alt="" className={styles.poster} /> : cell.image ? <img src={cell.image} alt="" className={styles.poster} loading="lazy" /> : cell.avatar ? <span className={styles.avatar} style={cell.avatarKey !== undefined ? accountAvatarStyle(cell.avatarKey) : undefined} data-gradient={cell.avatarKey !== undefined || undefined} aria-hidden="true">{cell.avatar}</span> : null)}
+    {kind === 'main' && (cell.artwork ? <Artwork source={cell.artwork} alt="" className={styles.poster} /> : cell.image ? <img src={cell.image} alt="" className={styles.poster} loading="lazy" decoding="async" /> : cell.avatar ? <span className={styles.avatar} style={cell.avatarKey !== undefined ? accountAvatarStyle(cell.avatarKey) : undefined} data-gradient={cell.avatarKey !== undefined || undefined} aria-hidden="true">{cell.avatar}</span> : null)}
     <span className={kind === 'badge' ? styles.badge : styles.cellText} data-tone={cell.tone}><b>{cell.title}</b>{cell.meta && <small>{cell.meta}</small>}</span>
   </div>;
 }

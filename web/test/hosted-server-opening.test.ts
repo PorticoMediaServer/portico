@@ -31,14 +31,8 @@ test('HostedServerOpening hands off unsaved single-profile hosted servers on rea
     getSnapshot = () => ({factor: undefined, busy: false, inputEpoch: 0, username: ''});
     dispose() { this.listeners.clear(); }
   }
-  const mod = await componentModule(new URL('../src/shell/SwitchProfileServerHost.tsx', import.meta.url), {
+  const mod = await componentModule(new URL('../src/shell/HostedServerOpening.tsx', import.meta.url), {
     react: h.react,
-    '@i18n': {defaultI18n: {t: (key: string) => key}},
-    '../kit/accounts': {AuthError: 'AuthError'},
-    '../kit/shell/SwitchProfileServerDialog': {SwitchProfileServerDialog: 'SwitchProfileServerDialog'},
-    '../platform/server-connections': {browserAppSessions: () => ({}), observeBrowserSessionChanges: () => () => {}},
-    '../platform/server-display': {browserServerDisplay: () => ({})},
-    '../platform/portico-account-holder': {porticoAccountHolder: {signedIn: () => false}},
     '../platform/account-entry': {createBrowserAccountEntry: () => currentEntry.entry},
     '../platform/two-step-continuation': {hasTwoStepSetup: () => twoStepOwed},
     '../screens/accounts/AccountSignInView': {AccountSignInView: 'AccountSignInView'},
