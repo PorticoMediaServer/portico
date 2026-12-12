@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -18,6 +19,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -421,5 +423,276 @@ func TestEdgeMonthlyQuotaEnforcement(t *testing.T) {
 	if resp2, err := client.Get("https://" + relayHost + "/big"); err == nil {
 		resp2.Body.Close()
 		t.Fatalf("expected subsequent request after quota exhaustion to be rejected")
+	}
+}
+
+func TestEdgeMakeBeforeBreakGrantRotationEndToEnd(t *testing.T) {
+	ctlPub, ctlPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const relayHost = "relay.ptc-mbb12345678901234567.portico.direct"
+	edgeCert, edgePool := selfSignedCert(t, "relay-edge.test")
+	serverCert, serverPool := selfSignedCert(t, "*.ptc-mbb12345678901234567.portico.direct")
+
+	tunnelLn, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+		Certificates: []tls.Certificate{edgeCert},
+		MinVersion:   tls.VersionTLS12,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	edge, err := NewEdge(EdgeConfig{
+		Node:          "us-east-1",
+		ControlPubKey: ctlPub,
+		KeepAlive:     -1,
+		DrainTimeout:  3 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	edgeDone := make(chan struct{})
+	go func() {
+		defer close(edgeDone)
+		_ = edge.Serve(ctx, tunnelLn, publicLn)
+	}()
+	defer func() {
+		cancel()
+		<-edgeDone
+	}()
+
+	var grantSeq atomic.Int32
+	mgr := relayclient.New(relayclient.Options{
+		Enabled:      true,
+		KeepAlive:    -1,
+		DrainTimeout: 3 * time.Second,
+		TLSConfig:    &tls.Config{ServerName: "relay-edge.test", RootCAs: edgePool},
+		FetchGrant: func(context.Context, string) (hosted.RelayGrantResult, error) {
+			seq := grantSeq.Add(1)
+			now := time.Now().UTC()
+			claims := relayproto.GrantClaims{
+				Version:              1,
+				ServerID:             "srv_mbb_e2e",
+				Namespace:            "ptc-mbb12345678901234567",
+				Node:                 "us-east-1",
+				TunnelAddress:        tunnelLn.Addr().String(),
+				PublicOrigin:         "https://" + relayHost,
+				MaxStreamBitrateBps:  20_000_000,
+				MaxConcurrentStreams: 4,
+				IssuedAt:             now,
+				ExpiresAt:            now.Add(time.Hour),
+			}
+			if seq == 1 {
+				// First grant triggers proactive rotation at ~900ms while remaining valid until 1200ms+.
+				claims.MaxStreamBitrateBps = 10_000_000
+				claims.IssuedAt = now.Add(-time.Second)
+				claims.ExpiresAt = now.Add(1200 * time.Millisecond)
+			}
+			tok, signErr := relayproto.SignGrant(ctlPriv, claims)
+			if signErr != nil {
+				return hosted.RelayGrantResult{}, signErr
+			}
+			return hosted.RelayGrantResult{Grant: tok, Relay: claims}, nil
+		},
+	})
+	mgr.Linked("srv_mbb_e2e")
+	mgrDone := make(chan struct{})
+	go func() {
+		defer close(mgrDone)
+		mgr.Run(ctx)
+	}()
+	defer func() {
+		cancel()
+		<-mgrDone
+	}()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for edge.TunnelCount() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if edge.TunnelCount() != 1 {
+		t.Fatalf("expected 1 registered tunnel, got %d", edge.TunnelCount())
+	}
+
+	primaryLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := tlsport.NewStore(t.TempDir(), nil, time.Now)
+	store.ServeZone("ptc-mbb12345678901234567.portico.direct", func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+		return &serverCert, nil
+	})
+	multiLn := tlsport.ListenMulti(primaryLn, &tls.Config{
+		GetCertificate: store.GetCertificate,
+		MinVersion:     tls.VersionTLS12,
+	}, mgr.Listener())
+	defer multiLn.Close()
+
+	releaseStream := make(chan struct{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("/stream", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		flusher, _ := w.(http.Flusher)
+		_, _ = w.Write([]byte("part1:"))
+		if flusher != nil {
+			flusher.Flush()
+		}
+		select {
+		case <-releaseStream:
+		case <-r.Context().Done():
+			return
+		}
+		_, _ = w.Write([]byte("part2"))
+		if flusher != nil {
+			flusher.Flush()
+		}
+	})
+	mux.HandleFunc("/whoami", func(w http.ResponseWriter, r *http.Request) {
+		info, ok := api.RelayInfoFromContext(r.Context())
+		if !ok {
+			http.Error(w, "missing relay context", http.StatusInternalServerError)
+			return
+		}
+		_, _ = fmt.Fprintf(w, "bitrate:%d", info.MaxStreamBitrateBps)
+	})
+
+	httpSrv := &http.Server{
+		Handler: mux,
+		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
+			if info, ok := api.ExtractRelayInfo(c); ok {
+				return api.WithRelayInfo(ctx, info)
+			}
+			return ctx
+		},
+	}
+	go func() { _ = httpSrv.Serve(multiLn) }()
+	defer httpSrv.Close()
+
+	newPublicClient := func() *http.Client {
+		return &http.Client{
+			Timeout: 5 * time.Second,
+			Transport: &http.Transport{
+				DisableKeepAlives: true,
+				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+					var d net.Dialer
+					return d.DialContext(ctx, "tcp", publicLn.Addr().String())
+				},
+				TLSClientConfig: &tls.Config{ServerName: relayHost, RootCAs: serverPool},
+			},
+		}
+	}
+
+	// 1. Start an in-flight stream on Grant 1 and read part 1 before rotation triggers.
+	c1 := newPublicClient()
+	resp1, err := c1.Get("https://" + relayHost + "/stream")
+	if err != nil {
+		t.Fatalf("GET /stream before rotation: %v", err)
+	}
+	defer resp1.Body.Close()
+	part1 := make([]byte, len("part1:"))
+	if _, err := io.ReadFull(resp1.Body, part1); err != nil {
+		t.Fatalf("read part1: %v", err)
+	}
+	if string(part1) != "part1:" {
+		t.Fatalf("part1 = %q, want part1:", string(part1))
+	}
+
+	// 2. Wait for Grant 2 to register while stream 1 is still open on the draining Grant 1 session.
+	rotDeadline := time.Now().Add(3 * time.Second)
+	for (grantSeq.Load() < 2 || edge.DrainingCount() == 0) && time.Now().Before(rotDeadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if edge.TunnelCount() != 1 {
+		t.Fatalf("edge.TunnelCount() during rotation = %d, want 1", edge.TunnelCount())
+	}
+	if edge.DrainingCount() != 1 {
+		t.Fatalf("edge.DrainingCount() during rotation = %d, want 1", edge.DrainingCount())
+	}
+
+	// 3. A brand-new public request must route to Grant 2 (bitrate 20_000_000) while stream 1 is still active.
+	c2 := newPublicClient()
+	resp2, err := c2.Get("https://" + relayHost + "/whoami")
+	if err != nil {
+		t.Fatalf("GET /whoami on replacement session: %v", err)
+	}
+	whoBody, _ := io.ReadAll(resp2.Body)
+	resp2.Body.Close()
+	if string(whoBody) != "bitrate:20000000" {
+		t.Fatalf("new request routed to %q, want bitrate:20000000 (replacement session)", string(whoBody))
+	}
+
+	// 4. Release stream 1 and prove it finishes cleanly on the draining Grant 1 session.
+	close(releaseStream)
+	part2, err := io.ReadAll(resp1.Body)
+	resp1.Body.Close()
+	if err != nil {
+		t.Fatalf("in-flight stream dropped during grant rotation: %v", err)
+	}
+	if string(part2) != "part2" {
+		t.Fatalf("part2 = %q, want part2", string(part2))
+	}
+
+	// 5. Draining session must retire cleanly on both edge and relayclient once stream 1 closes.
+	retireDeadline := time.Now().Add(3 * time.Second)
+	for (edge.DrainingCount() != 0 || mgr.DrainingCount() != 0) && time.Now().Before(retireDeadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if edge.DrainingCount() != 0 || mgr.DrainingCount() != 0 {
+		t.Fatalf("draining sessions did not retire cleanly: edge=%d mgr=%d", edge.DrainingCount(), mgr.DrainingCount())
+	}
+	if edge.TunnelCount() != 1 {
+		t.Fatalf("edge.TunnelCount() after drain = %d, want 1", edge.TunnelCount())
+	}
+}
+
+func TestEdgeRejectsServerInitiatedStreams(t *testing.T) {
+	edge, ctlPriv, tunnelLn, _, clientTLS, _ := startTestEdge(t, "us-east-1")
+	const sni = "relay.ptc-srvopen1234567890123.portico.direct"
+	now := time.Now().UTC()
+	claims := relayproto.GrantClaims{
+		Version:              1,
+		ServerID:             "srv_rogue_open",
+		Namespace:            "ptc-srvopen1234567890123",
+		Node:                 "us-east-1",
+		TunnelAddress:        tunnelLn.Addr().String(),
+		PublicOrigin:         "https://" + sni,
+		MaxConcurrentStreams: 2,
+		IssuedAt:             now.Add(-time.Minute),
+		ExpiresAt:            now.Add(time.Hour),
+	}
+	tok, err := relayproto.SignGrant(ctlPriv, claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, status, msg, err := dialTunnelHandshake(t, tunnelLn.Addr().String(), clientTLS, tok)
+	if err != nil || status != relayproto.StatusOK {
+		t.Fatalf("handshake = (%d %q, %v)", status, msg, err)
+	}
+	sess := relayproto.NewServerSession(conn, relayproto.MuxConfig{KeepAliveInterval: 0})
+	defer sess.Close()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for edge.TunnelCount() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// Attempt to open a stream from server -> edge (edge only initiates streams, never accepts them).
+	st, err := sess.OpenStream(context.Background())
+	if err != nil {
+		t.Fatalf("OpenStream: %v", err)
+	}
+	defer st.Close()
+	_ = st.SetReadDeadline(time.Now().Add(2 * time.Second))
+	buf := make([]byte, 16)
+	_, rerr := st.Read(buf)
+	if !errors.Is(rerr, relayproto.ErrStreamReset) {
+		t.Fatalf("expected edge to reset server-initiated stream with ErrStreamReset, got %v", rerr)
 	}
 }

@@ -77,12 +77,8 @@ func (e *Edge) FlushUsage(ctx context.Context) {
 
 func (e *Edge) collectUsageReports() ([]relayproto.UsageReport, map[string]int64) {
 	now := e.now().UTC()
-	activeByServer := make(map[string]int)
 
 	e.mu.RLock()
-	for _, t := range e.tunnels {
-		activeByServer[t.claims.ServerID] = int(t.active.Load())
-	}
 	usages := make([]*serverUsage, 0, len(e.usage))
 	for _, u := range e.usage {
 		usages = append(usages, u)
@@ -96,7 +92,7 @@ func (e *Edge) collectUsageReports() ([]relayproto.UsageReport, map[string]int64
 		delta := u.pendingDelta
 		serverID := u.serverID
 		u.mu.Unlock()
-		active := activeByServer[serverID]
+		active := int(u.activeStreams.Load())
 		if delta == 0 && active == 0 {
 			continue
 		}

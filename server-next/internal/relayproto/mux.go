@@ -1,12 +1,9 @@
 package relayproto
 
 import (
-	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
-	"fmt"
-	"io"
 	"math"
 	"net"
 	"sync"
@@ -20,8 +17,21 @@ const (
 	FrameHeaderSize = 9
 	// MaxFramePayload bounds any single mux frame body.
 	MaxFramePayload = 32 * 1024
-	// DefaultStreamWindow is the initial per-stream flow-control receive window.
-	DefaultStreamWindow = 256 * 1024
+	// initialStreamWindow is the wire-compatible initial per-stream receive window (256 KiB).
+	// Senders initialize their send window to min(StreamWindow, initialStreamWindow) so newer
+	// peers never overrun older 256 KiB peers before receiving a FrameWindowUpdate boost.
+	initialStreamWindow = 256 * 1024
+	// fastStartWindow is the immediate post-open receive window target for low-concurrency
+	// sessions so high-RTT remote playback starts quickly before scaling up to DefaultStreamWindow.
+	fastStartWindow = 1024 * 1024
+	// fastStartMaxStreams caps the open stream count eligible for an immediate fastStartWindow boost.
+	fastStartMaxStreams = 4
+	// DefaultStreamWindow is the target per-stream flow-control receive window (2 MiB),
+	// sustaining ~160 Mbps per stream at 100 ms RTT for 4K remux remote playback.
+	DefaultStreamWindow = 2 * 1024 * 1024
+	// DefaultMaxSessionBuffer caps total unread received bytes across all streams in a session
+	// to bound memory usage against slow-reader DoS.
+	DefaultMaxSessionBuffer = 16 * 1024 * 1024
 	// DefaultAcceptBacklog bounds unaccepted streams before new opens are reset.
 	DefaultAcceptBacklog = 128
 	// DefaultMaxStreams caps concurrent open streams per tunnel session.
@@ -32,6 +42,11 @@ const (
 	maxCtrlQueue = 1024
 	// maxSendWindow caps cumulative flow-control credit per stream (2^31 - 1, matching HTTP/2).
 	maxSendWindow int64 = math.MaxInt32
+	// smallChunkSize is the pooled chunk size used for small incoming data frames.
+	smallChunkSize = 4 * 1024
+	// maxWindowUpdateThreshold caps how many consumed bytes accumulate before sending
+	// a FrameWindowUpdate so large windows stay filled across high-RTT links.
+	maxWindowUpdateThreshold = 256 * 1024
 )
 
 // FrameType identifies a mux wire frame.
@@ -58,13 +73,16 @@ var (
 	ErrStreamReset   = errors.New("relayproto: mux stream reset by peer")
 	ErrProtocol      = errors.New("relayproto: mux protocol error")
 	ErrMaxStreams    = errors.New("relayproto: maximum concurrent mux streams reached")
+	ErrBufferLimit   = errors.New("relayproto: mux receive buffer limit exceeded")
 )
 
 // MuxConfig configures a multiplexed relay tunnel session.
 type MuxConfig struct {
 	StreamWindow      int
+	MaxSessionBuffer  int
+	GlobalBuffer      *BufferBudget
 	MaxStreams        int
-	AcceptBacklog     int
+	AcceptBacklog     int // 0 uses DefaultAcceptBacklog; < 0 rejects all peer-initiated streams
 	KeepAliveInterval time.Duration
 	KeepAliveTimeout  time.Duration
 }
@@ -73,10 +91,23 @@ func (c MuxConfig) withDefaults() MuxConfig {
 	if c.StreamWindow <= 0 {
 		c.StreamWindow = DefaultStreamWindow
 	}
+	const maxAllowedStreamWindow = int(maxSendWindow / 2)
+	if c.StreamWindow > maxAllowedStreamWindow {
+		c.StreamWindow = maxAllowedStreamWindow
+	}
+	if c.MaxSessionBuffer <= 0 {
+		c.MaxSessionBuffer = DefaultMaxSessionBuffer
+		if minBuf := c.StreamWindow * 2; minBuf > c.MaxSessionBuffer {
+			c.MaxSessionBuffer = minBuf
+		}
+	}
+	if c.StreamWindow > c.MaxSessionBuffer {
+		c.StreamWindow = c.MaxSessionBuffer
+	}
 	if c.MaxStreams <= 0 {
 		c.MaxStreams = DefaultMaxStreams
 	}
-	if c.AcceptBacklog <= 0 {
+	if c.AcceptBacklog == 0 {
 		c.AcceptBacklog = DefaultAcceptBacklog
 	}
 	if c.KeepAliveInterval > 0 && c.KeepAliveTimeout <= 0 {
@@ -88,19 +119,16 @@ func (c MuxConfig) withDefaults() MuxConfig {
 	return c
 }
 
-type rawFrame struct {
-	typ      FrameType
-	streamID uint32
-	payload  []byte
-}
-
 // Session multiplexes bidirectional flow-controlled streams over a single net.Conn.
 type Session struct {
 	conn   net.Conn
 	cfg    MuxConfig
 	client bool // true for initiator (odd stream IDs), false for responder (even)
 
-	nextID atomic.Uint32
+	nextID        atomic.Uint32
+	startTime     time.Time
+	lastRecvNs    atomic.Int64 // monotonic nanoseconds since startTime of last received frame
+	bufferedBytes atomic.Int64 // total unread data bytes buffered across all streams
 
 	mu       sync.Mutex
 	streams  map[uint32]*Stream
@@ -113,10 +141,18 @@ type Session struct {
 	done     chan struct{}
 	closeOne sync.Once
 
-	writeMu    sync.Mutex
-	ctrlMu     sync.Mutex
-	ctrlQueue  []rawFrame
-	ctrlNotify chan struct{}
+	// Write arbitration: data writers serialize on dataWriteMu and yield whenever any
+	// control frame is queued or in flight (ctrlPending > 0). Control frames acquire
+	// writeMu directly without ever touching dataWriteMu.
+	dataWriteMu sync.Mutex
+	writeMu     sync.Mutex
+
+	ctrlMu      sync.Mutex
+	ctrlQueue   []rawFrame
+	ctrlNotify  chan struct{}
+	ctrlActive  int
+	ctrlDrained chan struct{}
+	ctrlPending atomic.Int32
 }
 
 // NewClientSession starts a mux session on conn as the initiator (opens odd stream IDs).
@@ -131,13 +167,18 @@ func NewServerSession(conn net.Conn, cfg MuxConfig) *Session {
 
 func newSession(conn net.Conn, cfg MuxConfig, client bool) *Session {
 	cfg = cfg.withDefaults()
+	var acceptCh chan *Stream
+	if cfg.AcceptBacklog > 0 {
+		acceptCh = make(chan *Stream, cfg.AcceptBacklog)
+	}
 	s := &Session{
 		conn:       conn,
 		cfg:        cfg,
 		client:     client,
+		startTime:  time.Now(),
 		streams:    make(map[uint32]*Stream),
 		pings:      make(map[uint64]chan struct{}),
-		acceptCh:   make(chan *Stream, cfg.AcceptBacklog),
+		acceptCh:   acceptCh,
 		done:       make(chan struct{}),
 		ctrlNotify: make(chan struct{}, 1),
 	}
@@ -170,6 +211,83 @@ func (s *Session) NumStreams() int {
 	return len(s.streams)
 }
 
+// BufferedBytes returns the total unread payload bytes currently buffered across all streams.
+func (s *Session) BufferedBytes() int64 {
+	return s.bufferedBytes.Load()
+}
+
+func (s *Session) initStreamWindows() (initWin, maxWin int) {
+	maxWin = s.cfg.StreamWindow
+	initWin = min(maxWin, initialStreamWindow)
+	return initWin, maxWin
+}
+
+// initialWindowBoostLocked grants an immediate post-open receive window boost (up to fastStartWindow)
+// when concurrency and buffer pressure are low so high-RTT playback avoids slow-start stalls while
+// maintaining strict 256 KiB wire compatibility on FrameOpen.
+func (s *Session) initialWindowBoostLocked(st *Stream) uint32 {
+	if st.recvWindow >= st.maxWindow {
+		return 0
+	}
+	if len(s.streams) > fastStartMaxStreams {
+		return 0
+	}
+	if s.bufferedBytes.Load() >= int64(s.cfg.MaxSessionBuffer)/4 {
+		return 0
+	}
+	if s.cfg.GlobalBuffer != nil && s.cfg.GlobalBuffer.Used() >= s.cfg.GlobalBuffer.Limit()/2 {
+		return 0
+	}
+	target := min(st.maxWindow, fastStartWindow)
+	if target <= st.recvWindow {
+		return 0
+	}
+	boost := uint32(target - st.recvWindow)
+	st.recvWindow = target
+	return boost
+}
+
+func (s *Session) canGrowWindow() bool {
+	if s.bufferedBytes.Load() >= int64(s.cfg.MaxSessionBuffer)/2 {
+		return false
+	}
+	if s.cfg.GlobalBuffer != nil && s.cfg.GlobalBuffer.Used() >= s.cfg.GlobalBuffer.Limit()*3/4 {
+		return false
+	}
+	return true
+}
+
+func (s *Session) tryReserveBuffer(n int64) bool {
+	if n <= 0 {
+		return true
+	}
+	limit := int64(s.cfg.MaxSessionBuffer)
+	for {
+		cur := s.bufferedBytes.Load()
+		if cur+n > limit {
+			return false
+		}
+		if s.bufferedBytes.CompareAndSwap(cur, cur+n) {
+			break
+		}
+	}
+	if s.cfg.GlobalBuffer != nil && !s.cfg.GlobalBuffer.TryReserve(n) {
+		s.bufferedBytes.Add(-n)
+		return false
+	}
+	return true
+}
+
+func (s *Session) releaseBuffer(n int64) {
+	if n <= 0 {
+		return
+	}
+	s.bufferedBytes.Add(-n)
+	if s.cfg.GlobalBuffer != nil {
+		s.cfg.GlobalBuffer.Release(n)
+	}
+}
+
 // OpenStream opens a new multiplexed stream to the peer.
 func (s *Session) OpenStream(ctx context.Context) (*Stream, error) {
 	if ctx != nil && ctx.Err() != nil {
@@ -179,7 +297,8 @@ func (s *Session) OpenStream(ctx context.Context) (*Stream, error) {
 	if id == 0 {
 		return nil, ErrSessionClosed
 	}
-	st := newStream(s, id, s.cfg.StreamWindow)
+	initWin, maxWin := s.initStreamWindows()
+	st := newStream(s, id, initWin, maxWin)
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -190,17 +309,25 @@ func (s *Session) OpenStream(ctx context.Context) (*Stream, error) {
 		return nil, ErrMaxStreams
 	}
 	s.streams[id] = st
+	boost := s.initialWindowBoostLocked(st)
 	s.mu.Unlock()
 
-	if err := s.writeFrame(FrameOpen, id, nil); err != nil {
+	if err := s.writeControlFrame(FrameOpen, id, nil); err != nil {
 		s.removeStream(id)
 		return nil, err
+	}
+	if boost > 0 {
+		s.enqueueControl(makeWindowUpdateFrame(id, boost))
 	}
 	return st, nil
 }
 
 // AcceptStream waits for and returns the next peer-initiated stream.
 func (s *Session) AcceptStream() (*Stream, error) {
+	if s.acceptCh == nil {
+		<-s.done
+		return nil, ErrSessionClosed
+	}
 	select {
 	case st := <-s.acceptCh:
 		return st, nil
@@ -214,7 +341,7 @@ func (s *Session) Accept() (net.Conn, error) {
 	return s.AcceptStream()
 }
 
-// Ping sends a keepalive ping and waits for the matching pong.
+// Ping sends a keepalive ping with control-frame priority and waits for the matching pong.
 func (s *Session) Ping(ctx context.Context) (time.Duration, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -233,7 +360,7 @@ func (s *Session) Ping(ctx context.Context) (time.Duration, error) {
 
 	var payload [8]byte
 	binary.BigEndian.PutUint64(payload[:], seq)
-	if err := s.writeFrame(FramePing, 0, payload[:]); err != nil {
+	if err := s.writeControlFrame(FramePing, 0, payload[:]); err != nil {
 		s.mu.Lock()
 		delete(s.pings, seq)
 		s.mu.Unlock()
@@ -262,7 +389,7 @@ func (s *Session) shutdown(cause error, sendGoAway bool) error {
 	s.closeOne.Do(func() {
 		if sendGoAway {
 			_ = s.conn.SetWriteDeadline(time.Now().Add(200 * time.Millisecond))
-			_ = s.writeFrame(FrameGoAway, 0, nil)
+			_ = s.writeControlFrame(FrameGoAway, 0, nil)
 		}
 		s.mu.Lock()
 		s.closed = true
@@ -283,207 +410,50 @@ func (s *Session) shutdown(cause error, sendGoAway bool) error {
 	return err
 }
 
+func (s *Session) markRecv() {
+	s.lastRecvNs.Store(int64(time.Since(s.startTime)))
+}
+
 func (s *Session) keepAliveLoop() {
-	ticker := time.NewTicker(s.cfg.KeepAliveInterval)
-	defer ticker.Stop()
+	interval := s.cfg.KeepAliveInterval
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
 	for {
 		select {
 		case <-s.done:
 			return
-		case <-ticker.C:
+		case <-timer.C:
+			nowNs := int64(time.Since(s.startTime))
+			idle := time.Duration(nowNs - s.lastRecvNs.Load())
+			if idle < interval {
+				rem := interval - idle
+				if rem <= 0 {
+					rem = time.Millisecond
+				}
+				timer.Reset(rem)
+				continue
+			}
+			pingStartNs := int64(time.Since(s.startTime))
 			ctx, cancel := context.WithTimeout(context.Background(), s.cfg.KeepAliveTimeout)
 			_, err := s.Ping(ctx)
 			cancel()
 			if err != nil {
+				// Any frame received after initiating the ping proves session liveness even
+				// if a pong was delayed behind peer traffic.
+				if errors.Is(err, context.DeadlineExceeded) && s.lastRecvNs.Load() >= pingStartNs {
+					rem := interval - time.Duration(int64(time.Since(s.startTime))-s.lastRecvNs.Load())
+					if rem <= 0 {
+						rem = interval
+					}
+					timer.Reset(rem)
+					continue
+				}
 				_ = s.shutdown(err, false)
 				return
 			}
+			timer.Reset(interval)
 		}
 	}
-}
-
-func (s *Session) enqueueControl(f rawFrame) {
-	s.ctrlMu.Lock()
-	if len(s.ctrlQueue) >= maxCtrlQueue {
-		s.ctrlMu.Unlock()
-		_ = s.shutdown(ErrProtocol, false)
-		return
-	}
-	s.ctrlQueue = append(s.ctrlQueue, f)
-	s.ctrlMu.Unlock()
-	select {
-	case s.ctrlNotify <- struct{}{}:
-	default:
-	}
-}
-
-func (s *Session) ctrlLoop() {
-	for {
-		select {
-		case <-s.done:
-			return
-		case <-s.ctrlNotify:
-			for {
-				s.ctrlMu.Lock()
-				if len(s.ctrlQueue) == 0 {
-					s.ctrlMu.Unlock()
-					break
-				}
-				f := s.ctrlQueue[0]
-				s.ctrlQueue[0] = rawFrame{}
-				s.ctrlQueue = s.ctrlQueue[1:]
-				if len(s.ctrlQueue) == 0 {
-					s.ctrlQueue = s.ctrlQueue[:0]
-				}
-				s.ctrlMu.Unlock()
-				if err := s.writeFrame(f.typ, f.streamID, f.payload); err != nil {
-					_ = s.shutdown(err, false)
-					return
-				}
-			}
-		}
-	}
-}
-
-func (s *Session) writeFrame(typ FrameType, streamID uint32, payload []byte) error {
-	if len(payload) > MaxFramePayload {
-		return fmt.Errorf("%w: frame payload %d exceeds %d", ErrProtocol, len(payload), MaxFramePayload)
-	}
-	var hdr [FrameHeaderSize]byte
-	hdr[0] = byte(typ)
-	binary.BigEndian.PutUint32(hdr[1:5], streamID)
-	binary.BigEndian.PutUint32(hdr[5:9], uint32(len(payload)))
-
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	if _, err := s.conn.Write(hdr[:]); err != nil {
-		return err
-	}
-	if len(payload) > 0 {
-		if _, err := s.conn.Write(payload); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (s *Session) readLoop() {
-	var hdr [FrameHeaderSize]byte
-	for {
-		if _, err := io.ReadFull(s.conn, hdr[:]); err != nil {
-			_ = s.shutdown(err, false)
-			return
-		}
-		typ := FrameType(hdr[0])
-		streamID := binary.BigEndian.Uint32(hdr[1:5])
-		length := binary.BigEndian.Uint32(hdr[5:9])
-		if length > MaxFramePayload {
-			_ = s.shutdown(ErrProtocol, false)
-			return
-		}
-		var payload []byte
-		if length > 0 {
-			payload = make([]byte, length)
-			if _, err := io.ReadFull(s.conn, payload); err != nil {
-				_ = s.shutdown(err, false)
-				return
-			}
-		}
-		if err := s.handleFrame(typ, streamID, payload); err != nil {
-			_ = s.shutdown(err, false)
-			return
-		}
-	}
-}
-
-func (s *Session) handleFrame(typ FrameType, streamID uint32, payload []byte) error {
-	switch typ {
-	case FrameOpen:
-		return s.handleOpen(streamID)
-	case FrameData:
-		st := s.getStream(streamID)
-		if st == nil {
-			return nil
-		}
-		if err := st.pushData(payload); err != nil {
-			s.removeStream(streamID)
-			st.forceClose(err)
-			s.enqueueControl(rawFrame{typ: FrameClose, streamID: streamID, payload: []byte{closeFlagRST}})
-		}
-		return nil
-	case FrameWindowUpdate:
-		if len(payload) != 4 {
-			return ErrProtocol
-		}
-		delta := binary.BigEndian.Uint32(payload)
-		if delta == 0 {
-			return ErrProtocol
-		}
-		if st := s.getStream(streamID); st != nil {
-			if err := st.addSendWindow(int64(delta)); err != nil {
-				return err
-			}
-		}
-		return nil
-	case FrameClose:
-		rst := len(payload) > 0 && payload[0] == closeFlagRST
-		if st := s.getStream(streamID); st != nil {
-			st.handlePeerClose(rst)
-		}
-		return nil
-	case FramePing:
-		if len(payload) > MaxPingPayload {
-			return ErrProtocol
-		}
-		cp := append([]byte(nil), payload...)
-		s.enqueueControl(rawFrame{typ: FramePong, streamID: 0, payload: cp})
-		return nil
-	case FramePong:
-		if len(payload) == 8 {
-			seq := binary.BigEndian.Uint64(payload)
-			s.mu.Lock()
-			if ch, ok := s.pings[seq]; ok {
-				delete(s.pings, seq)
-				close(ch)
-			}
-			s.mu.Unlock()
-		}
-		return nil
-	case FrameGoAway:
-		return ErrSessionClosed
-	default:
-		return ErrProtocol
-	}
-}
-
-func (s *Session) handleOpen(streamID uint32) error {
-	// Clients initiate odd stream IDs and servers initiate even stream IDs; reject peers
-	// attempting to open stream IDs from the local parity space (which would collide with nextID).
-	if streamID == 0 || (streamID%2 == 1) == s.client {
-		return ErrProtocol
-	}
-	st := newStream(s, streamID, s.cfg.StreamWindow)
-	s.mu.Lock()
-	if s.closed {
-		s.mu.Unlock()
-		return nil
-	}
-	if _, exists := s.streams[streamID]; exists || len(s.streams) >= s.cfg.MaxStreams {
-		s.mu.Unlock()
-		s.enqueueControl(rawFrame{typ: FrameClose, streamID: streamID, payload: []byte{closeFlagRST}})
-		return nil
-	}
-	s.streams[streamID] = st
-	s.mu.Unlock()
-
-	select {
-	case s.acceptCh <- st:
-	default:
-		s.removeStream(streamID)
-		st.forceClose(ErrStreamReset)
-		s.enqueueControl(rawFrame{typ: FrameClose, streamID: streamID, payload: []byte{closeFlagRST}})
-	}
-	return nil
 }
 
 func (s *Session) getStream(id uint32) *Stream {
@@ -498,311 +468,3 @@ func (s *Session) removeStream(id uint32) {
 	delete(s.streams, id)
 	s.mu.Unlock()
 }
-
-// Stream is a single flow-controlled bidirectional byte stream over a Session.
-// It implements net.Conn.
-type Stream struct {
-	session   *Session
-	id        uint32
-	maxWindow int
-
-	mu            sync.Mutex
-	readBuf       bytes.Buffer
-	unackedRead   int
-	sendWindow    int64
-	peerClosed    bool
-	peerReset     bool
-	localClosed   bool
-	closeErr      error
-	readDeadline  time.Time
-	writeDeadline time.Time
-
-	readNotify  chan struct{}
-	writeNotify chan struct{}
-}
-
-func newStream(s *Session, id uint32, window int) *Stream {
-	return &Stream{
-		session:     s,
-		id:          id,
-		maxWindow:   window,
-		sendWindow:  int64(window),
-		readNotify:  make(chan struct{}, 1),
-		writeNotify: make(chan struct{}, 1),
-	}
-}
-
-// ID returns the stream's numeric identifier within the session.
-func (st *Stream) ID() uint32 { return st.id }
-
-func (st *Stream) signalRead() {
-	select {
-	case st.readNotify <- struct{}{}:
-	default:
-	}
-}
-
-func (st *Stream) signalWrite() {
-	select {
-	case st.writeNotify <- struct{}{}:
-	default:
-	}
-}
-
-func (st *Stream) pushData(data []byte) error {
-	st.mu.Lock()
-	if st.localClosed {
-		st.mu.Unlock()
-		return nil
-	}
-	if st.readBuf.Len()+len(data) > st.maxWindow*2 {
-		st.mu.Unlock()
-		return ErrProtocol
-	}
-	st.readBuf.Write(data)
-	st.mu.Unlock()
-	st.signalRead()
-	return nil
-}
-
-func (st *Stream) addSendWindow(delta int64) error {
-	if delta <= 0 {
-		return ErrProtocol
-	}
-	st.mu.Lock()
-	if delta > maxSendWindow-st.sendWindow {
-		st.mu.Unlock()
-		return ErrProtocol
-	}
-	st.sendWindow += delta
-	st.mu.Unlock()
-	st.signalWrite()
-	return nil
-}
-
-func (st *Stream) handlePeerClose(reset bool) {
-	st.mu.Lock()
-	st.peerClosed = true
-	if reset {
-		st.peerReset = true
-		if st.closeErr == nil {
-			st.closeErr = ErrStreamReset
-		}
-	}
-	bothClosed := st.localClosed
-	st.mu.Unlock()
-	if bothClosed {
-		st.session.removeStream(st.id)
-	}
-	st.signalRead()
-	st.signalWrite()
-}
-
-func (st *Stream) forceClose(err error) {
-	st.mu.Lock()
-	st.localClosed = true
-	st.peerClosed = true
-	if st.closeErr == nil {
-		st.closeErr = err
-	}
-	st.mu.Unlock()
-	st.signalRead()
-	st.signalWrite()
-}
-
-func (st *Stream) Read(p []byte) (int, error) {
-	if len(p) == 0 {
-		return 0, nil
-	}
-	for {
-		st.mu.Lock()
-		if st.readBuf.Len() > 0 {
-			n, _ := st.readBuf.Read(p)
-			st.unackedRead += n
-			var credit uint32
-			if st.unackedRead >= st.maxWindow/4 && !st.peerClosed && !st.localClosed {
-				credit = uint32(st.unackedRead)
-				st.unackedRead = 0
-			}
-			st.mu.Unlock()
-			if credit > 0 {
-				var buf [4]byte
-				binary.BigEndian.PutUint32(buf[:], credit)
-				st.session.enqueueControl(rawFrame{typ: FrameWindowUpdate, streamID: st.id, payload: buf[:]})
-			}
-			return n, nil
-		}
-		if st.peerReset {
-			err := st.closeErr
-			st.mu.Unlock()
-			if err == nil {
-				err = ErrStreamReset
-			}
-			return 0, err
-		}
-		if st.peerClosed {
-			st.mu.Unlock()
-			return 0, io.EOF
-		}
-		if st.localClosed {
-			err := st.closeErr
-			st.mu.Unlock()
-			if err == nil {
-				err = net.ErrClosed
-			}
-			return 0, err
-		}
-		deadline := st.readDeadline
-		st.mu.Unlock()
-
-		var timer *time.Timer
-		var timeoutCh <-chan time.Time
-		if !deadline.IsZero() {
-			rem := time.Until(deadline)
-			if rem <= 0 {
-				return 0, timeoutError{}
-			}
-			timer = time.NewTimer(rem)
-			timeoutCh = timer.C
-		}
-		select {
-		case <-st.readNotify:
-			if timer != nil {
-				timer.Stop()
-			}
-		case <-st.session.done:
-			if timer != nil {
-				timer.Stop()
-			}
-			return 0, io.EOF
-		case <-timeoutCh:
-			return 0, timeoutError{}
-		}
-	}
-}
-
-func (st *Stream) Write(p []byte) (int, error) {
-	written := 0
-	for written < len(p) {
-		st.mu.Lock()
-		if st.localClosed {
-			err := st.closeErr
-			st.mu.Unlock()
-			if err == nil {
-				err = net.ErrClosed
-			}
-			return written, err
-		}
-		if st.peerReset {
-			err := st.closeErr
-			st.mu.Unlock()
-			if err == nil {
-				err = ErrStreamReset
-			}
-			return written, err
-		}
-		avail := st.sendWindow
-		deadline := st.writeDeadline
-		if avail > 0 {
-			chunk := len(p) - written
-			if int64(chunk) > avail {
-				chunk = int(avail)
-			}
-			if chunk > MaxFramePayload {
-				chunk = MaxFramePayload
-			}
-			st.sendWindow -= int64(chunk)
-			st.mu.Unlock()
-
-			if err := st.session.writeFrame(FrameData, st.id, p[written:written+chunk]); err != nil {
-				return written, err
-			}
-			written += chunk
-			continue
-		}
-		st.mu.Unlock()
-
-		var timer *time.Timer
-		var timeoutCh <-chan time.Time
-		if !deadline.IsZero() {
-			rem := time.Until(deadline)
-			if rem <= 0 {
-				return written, timeoutError{}
-			}
-			timer = time.NewTimer(rem)
-			timeoutCh = timer.C
-		}
-		select {
-		case <-st.writeNotify:
-			if timer != nil {
-				timer.Stop()
-			}
-		case <-st.session.done:
-			if timer != nil {
-				timer.Stop()
-			}
-			return written, ErrSessionClosed
-		case <-timeoutCh:
-			return written, timeoutError{}
-		}
-	}
-	return written, nil
-}
-
-// Close closes this stream and notifies the peer.
-func (st *Stream) Close() error {
-	st.mu.Lock()
-	if st.localClosed {
-		st.mu.Unlock()
-		return nil
-	}
-	st.localClosed = true
-	if st.closeErr == nil {
-		st.closeErr = net.ErrClosed
-	}
-	peerClosed := st.peerClosed
-	st.mu.Unlock()
-
-	if peerClosed {
-		st.session.removeStream(st.id)
-	}
-	st.session.enqueueControl(rawFrame{typ: FrameClose, streamID: st.id, payload: []byte{closeFlagFIN}})
-	st.signalRead()
-	st.signalWrite()
-	return nil
-}
-
-func (st *Stream) LocalAddr() net.Addr  { return st.session.conn.LocalAddr() }
-func (st *Stream) RemoteAddr() net.Addr { return st.session.conn.RemoteAddr() }
-
-func (st *Stream) SetDeadline(t time.Time) error {
-	st.mu.Lock()
-	st.readDeadline = t
-	st.writeDeadline = t
-	st.mu.Unlock()
-	st.signalRead()
-	st.signalWrite()
-	return nil
-}
-
-func (st *Stream) SetReadDeadline(t time.Time) error {
-	st.mu.Lock()
-	st.readDeadline = t
-	st.mu.Unlock()
-	st.signalRead()
-	return nil
-}
-
-func (st *Stream) SetWriteDeadline(t time.Time) error {
-	st.mu.Lock()
-	st.writeDeadline = t
-	st.mu.Unlock()
-	st.signalWrite()
-	return nil
-}
-
-type timeoutError struct{}
-
-func (timeoutError) Error() string   { return "i/o timeout" }
-func (timeoutError) Timeout() bool   { return true }
-func (timeoutError) Temporary() bool { return true }
