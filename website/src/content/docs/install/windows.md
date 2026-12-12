@@ -1,39 +1,51 @@
 ---
-title: Install on Windows
-description: Install Portico Server on a Windows computer and check that it is running.
+title: Windows
+description: Install, run, upgrade, and uninstall Portico Server on Windows 10 and 11.
 category: install
 order: 1
 audience: Server owners
-updated: 2026-11-18
+updated: 2026-12-02
 ---
 
-Download the Windows installer from the [Download Portico](/download/) page. Run it signed in as the person Portico should run as. It asks for administrator rights to install the program and its firewall rule.
+Portico Server ships as a native Windows x64 installer (`Setup.exe`) and a portable `.zip` archive for Windows 10 and 11. Windows ARM64 is not yet packaged.
 
-## Install
+> Current prerelease installers are unsigned, so Windows SmartScreen may show an unknown publisher prompt. Download only from the official [Download page](/download/) or GitHub Releases and verify the file against `SHA256SUMS`.
 
-1. Open the installer and choose the application installation location.
-2. Let the installer add its inbound TCP `32500` firewall rule. Portico starts when the installer finishes.
-3. Open Portico from the Start menu, or visit `http://127.0.0.1:32500/`.
-4. Follow [Complete first-run setup](/docs/install/first-run/).
+## Install with the Setup program
 
-Portico runs as you, the way Plex does: it starts when you sign in to Windows and runs while you're signed in, with no window of its own. It keeps its data in `%LOCALAPPDATA%\Portico`, separate from the application folder. See [Portico data folder](/docs/install/server-data-folder/).
+Run `Portico-Media-Server-Windows-x64-Setup….exe` while signed in as the Windows user you want Portico to run under.
 
-## Media folders and network storage
+1. Approve the one-time administrator prompt.
+2. Setup installs Portico to `C:\Program Files\Portico Media Server`, adds a Windows Firewall rule for TCP **32500**, registers startup at sign-in, and starts the server.
+3. Open `http://127.0.0.1:32500/` in your browser and complete [first-run setup](/docs/start/quick-start/#2-finish-first-run-setup).
 
-Portico reads what your Windows account can read: your own folders, mapped drives and network shares you've signed in to. Nothing needs extra permissions.
+## How Portico runs on Windows
 
-## Stop and start Portico
+Portico runs inside your signed-in Windows session (just like Plex):
 
-- To stop it, end `portico-server.exe` in Task Manager. Signing out also stops it.
-- To start it again, choose **Start Portico Media Server** in the Start menu, or sign in again.
-- To stop it starting at sign-in, turn off **Portico Media Server** in **Settings > Apps > Startup**.
+- It opens no console window and can read any local folder, mapped drive, or network share your Windows user can access.
+- It stops when you sign out of Windows.
+- **Stop:** End `portico-server.exe` in Task Manager.
+- **Start manually:** Choose **Start Portico Media Server** from the Start menu.
+- **Disable startup at sign-in:** Turn it off in **Windows Settings → Apps → Startup**.
 
-The installer creates a TCP `32500` firewall rule for all Windows network profiles. Review its scope for the networks you intend to allow. If you change the listening port, update the rule.
+If a different Windows user enters their administrator credentials during installation, Portico is configured for that account instead.
 
-## Confirm the installation
+## Data and transcode folders
 
-Restart the computer and sign in. Check that Portico, your media folders and local playback work. If the server doesn't answer, look in `%LOCALAPPDATA%\Portico\logs` before reinstalling.
+| Folder | Default Windows path |
+| --- | --- |
+| **Data folder** (`main.db`, logs, artwork, backups, `setup-code.txt`) | `%LOCALAPPDATA%\Portico` |
+| **Conversion cache** (temporary transcodes) | `%LOCALAPPDATA%\Portico Transcode` |
 
-## Portable ZIP
+Set `PORTICO_DATA_DIR` before launching if you want the data folder elsewhere, or change the conversion cache under **Settings → Server → Streaming → Conversion location**.
 
-The portable ZIP runs from `start-portico.cmd` under your account, in that window, with the same data folder unless you set an absolute `PORTICO_DATA_DIR`. It doesn't start at sign-in or add a firewall rule.
+## Portable `.zip` archive
+
+Unpack the `.zip` into any writable folder and run `start-portico.cmd`. The portable build runs until you close it, registers no startup entry, and adds no firewall rule.
+
+## Upgrade and uninstall
+
+- **Upgrade (installer):** Run the newer Setup program. It stops the running server, replaces the binaries, and restarts Portico while keeping `%LOCALAPPDATA%\Portico`.
+- **Upgrade (portable):** Stop Portico, unpack the new `.zip` into a fresh folder, and run `start-portico.cmd`. Your data folder stays where it was.
+- **Uninstall:** Remove Portico Media Server from Windows **Installed apps**. Uninstalling removes the binaries, startup entry, Start menu shortcut, and firewall rule, while leaving your data folder intact.

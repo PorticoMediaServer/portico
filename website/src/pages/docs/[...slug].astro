@@ -20,7 +20,7 @@ const sequence = (await getCollection('docs')).sort((a, b) => {
 const currentIndex = sequence.findIndex((item) => item.id === entry.id);
 const previous = currentIndex > 0 ? sequence[currentIndex - 1] : undefined;
 const next = currentIndex < sequence.length - 1 ? sequence[currentIndex + 1] : undefined;
-const sourceUrl = `https://github.com/PorticoMediaServer/getportico-tv/blob/main/src/content/docs/${entry.id}.md`;
+const sourceUrl = `https://github.com/PorticoMediaServer/portico/blob/main/website/src/content/docs/${entry.id}.md`;
 ---
 
 <DocsLayout
