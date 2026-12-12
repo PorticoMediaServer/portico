@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/certclient"
+	"github.com/PorticoMediaServer/portico/server-next/internal/remote"
 )
 
 // RemoteManagedCertificate identifies the managed certificate without its key, chain or paths.
@@ -41,6 +42,10 @@ func (s *Server) ListeningOn(addr net.Addr) {
 		if s.strm != nil {
 			s.strm.ListensOn(tcp.Port)
 		}
+		if s.updates != nil {
+			s.updates.ListensOn(tcp.Port)
+		}
+		remote.ListensOn(tcp.Port)
 	}
 }
 
@@ -55,10 +60,11 @@ func (s *Server) listenerFacts() *RemoteListenerFacts {
 }
 
 func (s *Server) managedCertificate() *RemoteManagedCertificate {
-	if s.portico == nil {
+	p := s.porticoClient()
+	if p == nil {
 		return nil
 	}
-	st := s.portico.Status()
+	st := p.Status()
 	out := &RemoteManagedCertificate{State: st.State, Ready: st.CertificateReady && s.porticoZone() != "",
 		ExpiresAt: st.ExpiresAt, LastAttemptAt: st.LastAttemptAt, NextTryAt: st.NextTryAt, Problem: st.LastProblem}
 	if st.NameSpace != "" {

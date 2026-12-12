@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -25,6 +26,12 @@ const (
 	DefaultAcceptBacklog = 128
 	// DefaultMaxStreams caps concurrent open streams per tunnel session.
 	DefaultMaxStreams = 1024
+	// MaxPingPayload caps a FramePing body to prevent memory amplification in pong replies.
+	MaxPingPayload = 256
+	// maxCtrlQueue bounds pending outbound control frames before closing a stalled/flooding peer.
+	maxCtrlQueue = 1024
+	// maxSendWindow caps cumulative flow-control credit per stream (2^31 - 1, matching HTTP/2).
+	maxSendWindow int64 = math.MaxInt32
 )
 
 // FrameType identifies a mux wire frame.
@@ -169,6 +176,9 @@ func (s *Session) OpenStream(ctx context.Context) (*Stream, error) {
 		return nil, ctx.Err()
 	}
 	id := s.nextID.Add(2) - 2
+	if id == 0 {
+		return nil, ErrSessionClosed
+	}
 	st := newStream(s, id, s.cfg.StreamWindow)
 	s.mu.Lock()
 	if s.closed {
@@ -294,6 +304,11 @@ func (s *Session) keepAliveLoop() {
 
 func (s *Session) enqueueControl(f rawFrame) {
 	s.ctrlMu.Lock()
+	if len(s.ctrlQueue) >= maxCtrlQueue {
+		s.ctrlMu.Unlock()
+		_ = s.shutdown(ErrProtocol, false)
+		return
+	}
 	s.ctrlQueue = append(s.ctrlQueue, f)
 	s.ctrlMu.Unlock()
 	select {
@@ -401,8 +416,13 @@ func (s *Session) handleFrame(typ FrameType, streamID uint32, payload []byte) er
 			return ErrProtocol
 		}
 		delta := binary.BigEndian.Uint32(payload)
+		if delta == 0 {
+			return ErrProtocol
+		}
 		if st := s.getStream(streamID); st != nil {
-			st.addSendWindow(int64(delta))
+			if err := st.addSendWindow(int64(delta)); err != nil {
+				return err
+			}
 		}
 		return nil
 	case FrameClose:
@@ -412,6 +432,9 @@ func (s *Session) handleFrame(typ FrameType, streamID uint32, payload []byte) er
 		}
 		return nil
 	case FramePing:
+		if len(payload) > MaxPingPayload {
+			return ErrProtocol
+		}
 		cp := append([]byte(nil), payload...)
 		s.enqueueControl(rawFrame{typ: FramePong, streamID: 0, payload: cp})
 		return nil
@@ -434,7 +457,9 @@ func (s *Session) handleFrame(typ FrameType, streamID uint32, payload []byte) er
 }
 
 func (s *Session) handleOpen(streamID uint32) error {
-	if streamID == 0 {
+	// Clients initiate odd stream IDs and servers initiate even stream IDs; reject peers
+	// attempting to open stream IDs from the local parity space (which would collide with nextID).
+	if streamID == 0 || (streamID%2 == 1) == s.client {
 		return ErrProtocol
 	}
 	st := newStream(s, streamID, s.cfg.StreamWindow)
@@ -540,14 +565,19 @@ func (st *Stream) pushData(data []byte) error {
 	return nil
 }
 
-func (st *Stream) addSendWindow(delta int64) {
+func (st *Stream) addSendWindow(delta int64) error {
 	if delta <= 0 {
-		return
+		return ErrProtocol
 	}
 	st.mu.Lock()
+	if delta > maxSendWindow-st.sendWindow {
+		st.mu.Unlock()
+		return ErrProtocol
+	}
 	st.sendWindow += delta
 	st.mu.Unlock()
 	st.signalWrite()
+	return nil
 }
 
 func (st *Stream) handlePeerClose(reset bool) {

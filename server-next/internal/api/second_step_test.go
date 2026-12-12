@@ -14,8 +14,8 @@ import (
 // up has shown its code already.
 func TestAnEarlierSignInStaysAndIsAskedForTheCodeAtASensitiveAction(t *testing.T) {
 	s, owner, _, _ := twoMembers(t)
-	now := time.Now()
-	s.setClock(func() time.Time { return now })
+	clock := newRigClock(time.Now())
+	s.setClock(clock.Now)
 	phone := signInAs(t, s, "max", testPassword, 2)
 	saveSignIn(t, s, owner, `{"requireTwoStep":"everyone"}`, 200)
 
@@ -58,7 +58,7 @@ func TestAnEarlierSignInStaysAndIsAskedForTheCodeAtASensitiveAction(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code := status(t, s, "POST", "/v1/me/two-factor/confirm", laptop.Session.AccessToken, TwoFactorVerify{Code: auth.TOTPCode(secret, auth.TOTPStep(now))}); code != 200 {
+	if code := status(t, s, "POST", "/v1/me/two-factor/confirm", laptop.Session.AccessToken, TwoFactorVerify{Code: auth.TOTPCode(secret, auth.TOTPStep(clock.Now()))}); code != 200 {
 		t.Fatalf("confirming two-step answered %d", code)
 	}
 
@@ -80,8 +80,8 @@ func TestAnEarlierSignInStaysAndIsAskedForTheCodeAtASensitiveAction(t *testing.T
 	want("after a wrong code", sensitive(phone.AccessToken), 403)
 
 	// The code, once, and it carries on.
-	now = now.Add(time.Minute)
-	if code := status(t, s, "POST", "/v1/me/two-factor/verify", phone.AccessToken, TwoFactorVerify{Code: auth.TOTPCode(secret, auth.TOTPStep(now))}); code != 204 {
+	clock.Add(time.Minute)
+	if code := status(t, s, "POST", "/v1/me/two-factor/verify", phone.AccessToken, TwoFactorVerify{Code: auth.TOTPCode(secret, auth.TOTPStep(clock.Now()))}); code != 204 {
 		t.Fatalf("showing the code answered %d, want 204", code)
 	}
 	want("after showing the code", sensitive(phone.AccessToken), 200)

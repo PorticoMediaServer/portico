@@ -16,8 +16,8 @@ import (
 // nothing signs a tool in from anywhere.
 func TestTheCompatibleSignInIsHeldToHomeAndToViewingHours(t *testing.T) {
 	s, owner, max, _ := twoMembers(t)
-	now := time.Now().UTC()
-	s.setClock(func() time.Time { return now })
+	clock := newRigClock(time.Now().UTC())
+	s.setClock(clock.Now)
 	on := true
 	if got := status(t, s, "PUT", "/v1/admin/settings/integrations", owner, IntegrationSettingsEdit{CompatibleRoutes: &on}); got != 200 {
 		t.Fatalf("turning the compatible routes on answered %d", got)
@@ -76,7 +76,7 @@ func TestTheCompatibleSignInIsHeldToHomeAndToViewingHours(t *testing.T) {
 
 	// Viewing hours: tomorrow only.
 	limits = noLimits()
-	limits.ViewingHours = &auth.ViewingHours{Timezone: "UTC", Windows: []auth.ViewingWindow{{Days: []int{int(now.Weekday()+1) % 7}, StartMinute: 0, EndMinute: 1440}}}
+	limits.ViewingHours = &auth.ViewingHours{Timezone: "UTC", Windows: []auth.ViewingWindow{{Days: []int{int(clock.Now().Weekday()+1) % 7}, StartMinute: 0, EndMinute: 1440}}}
 	hold(t, s, owner, max.ID, limits)
 	if w := signIn(atHome, "max"); w.Code != 403 || !strings.Contains(w.Body.String(), "outside_viewing_hours") {
 		t.Errorf("a tool signing in outside viewing hours answered %d %s", w.Code, w.Body)
@@ -85,7 +85,7 @@ func TestTheCompatibleSignInIsHeldToHomeAndToViewingHours(t *testing.T) {
 		t.Errorf("a tool's token outside viewing hours answered %d", w.Code)
 	}
 	token(signIn(atHome, "eve"))
-	now = now.Add(24 * time.Hour)
+	clock.Add(24 * time.Hour)
 	token(signIn(away, "max"))
 	if w := ask(away, "GET", "/System/Info", "", held); w.Code != 200 {
 		t.Errorf("a tool's token inside viewing hours answered %d %s", w.Code, w.Body)

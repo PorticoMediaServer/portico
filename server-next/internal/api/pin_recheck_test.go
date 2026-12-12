@@ -12,8 +12,8 @@ import (
 // good on its own device only, until the PIN changes or the owner stops PINs being remembered.
 func TestARememberedPINAndSensitiveSettings(t *testing.T) {
 	s := newTestServer(t)
-	now := time.Now()
-	s.setClock(func() time.Time { return now })
+	clock := newRigClock(time.Now())
+	s.setClock(clock.Now)
 	first := setup(t, s)
 	main := first.Profiles[0].ID
 	owner := onMain(t, s, first)
@@ -90,7 +90,7 @@ func TestARememberedPINAndSensitiveSettings(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("typing the PIN again answered %d", code)
 	}
-	now = now.Add(10 * time.Minute)
+	clock.Add(10 * time.Minute)
 	if got := sensitive(typed.AccessToken, "cat"); got != 200 {
 		t.Errorf("a sensitive change ten minutes after typing the PIN answered %d", got)
 	}
@@ -112,7 +112,7 @@ func TestARememberedPINAndSensitiveSettings(t *testing.T) {
 	if w := call(t, s, "POST", choose, in.Session.AccessToken, ProfileSelect{PIN: "1234", RememberPIN: true}, &hour); w.Code != 200 {
 		t.Fatalf("choosing with the PIN on a third device answered %d", w.Code)
 	}
-	now = now.Add(61 * time.Minute)
+	clock.Add(61 * time.Minute)
 	code, hour = renew(t, s, in.Session.RefreshToken, 7, "an-hour-later")
 	if code != 200 {
 		t.Fatalf("renewing an hour later answered %d", code)
@@ -169,8 +169,8 @@ func TestRememberedPINFollowsDeviceUse(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newTestServer(t)
-			now := time.Now()
-			s.setClock(func() time.Time { return now })
+			clock := newRigClock(time.Now())
+			s.setClock(clock.Now)
 			first := setup(t, s)
 			owner := onMain(t, s, first)
 			if tc.policy != "" {
@@ -186,7 +186,7 @@ func TestRememberedPINFollowsDeviceUse(t *testing.T) {
 				t.Fatalf("remembering the PIN answered %d, token present %t", got, typed.PINToken != "")
 			}
 			for day := 1; day <= tc.daysOfUse; day++ {
-				now = now.Add(24 * time.Hour)
+				clock.Add(24 * time.Hour)
 				code, renewed := renew(t, s, session.RefreshToken, 5, "daily-use")
 				if code != 200 || renewed.SessionID != session.SessionID {
 					t.Fatalf("renewal on day %d answered %d", day, code)
@@ -197,7 +197,7 @@ func TestRememberedPINFollowsDeviceUse(t *testing.T) {
 			if got := status(t, s, "POST", profile+"/select", session.AccessToken, kept); got != 200 {
 				t.Fatalf("remembered PIN after %d days of daily use answered %d", tc.daysOfUse, got)
 			}
-			now = now.Add(time.Duration(tc.idleDays) * 24 * time.Hour)
+			clock.Add(time.Duration(tc.idleDays) * 24 * time.Hour)
 			code, renewed := renew(t, s, session.RefreshToken, 5, "after-idle")
 			if tc.policy == "" {
 				if code != 401 {

@@ -129,15 +129,23 @@ func (v *Viewings) StopDevice(userID, signInID int64) {
 }
 
 // Start records a viewing of an input the caller has already tuned with use, in the place
-// held (Hold) for it, if any.
-func (v *Viewings) Start(userID, profileID, signInID int64, channelID string, in *Input, use *Use, held string) *Viewing {
+// held (Hold) for it, if any, and returns a snapshot of the registered viewing.
+func (v *Viewings) Start(userID, profileID, signInID int64, channelID string, in *Input, use *Use, held string) Viewing {
+	return v.StartWithAuth(userID, profileID, signInID, db.TokenStamp{}, 0, channelID, in, use, held)
+}
+
+// StartWithAuth records a viewing with its authorizing session stamp and API key id set
+// atomically before it becomes visible to concurrent lookups and rechecks.
+func (v *Viewings) StartWithAuth(userID, profileID, signInID int64, stamp db.TokenStamp, keyID int64, channelID string, in *Input, use *Use, held string) Viewing {
 	v.mu.Lock()
 	delete(v.held, held)
-	w := &Viewing{ID: "lvs_" + token(10), UserID: userID, ProfileID: profileID, SignInID: signInID, ChannelID: channelID, Grant: token(24),
-		Input: in, done: make(chan struct{}), use: use, Lease: v.now().Add(Lease), Away: use.Away, Name: use.Name, StartedAt: v.now()}
+	w := &Viewing{ID: "lvs_" + token(10), UserID: userID, ProfileID: profileID, SignInID: signInID, Stamp: stamp, KeyID: keyID,
+		ChannelID: channelID, Grant: token(24), Input: in, done: make(chan struct{}), use: use, Lease: v.now().Add(Lease),
+		Away: use.Away, Name: use.Name, StartedAt: v.now()}
 	v.byID[w.ID], v.byGrant[w.Grant] = w, w
+	snap := *w
 	v.mu.Unlock()
-	return w
+	return snap
 }
 
 // Get answers a viewing of the account, or false.
@@ -249,16 +257,17 @@ func (v *Viewings) SignInsChanged(ended, changed []int64) {
 	}()
 }
 
-// SetPlay records how a viewing's device plays its channel, and says whether the viewing is
-// still there: one that ended meanwhile (the device started again) is not.
-func (v *Viewings) SetPlay(id string, play *Play) bool {
+// SetPlay records how a viewing's device plays its channel and returns a snapshot of the
+// updated viewing, or false if the viewing already ended (e.g. the device started again).
+func (v *Viewings) SetPlay(id string, play *Play) (Viewing, bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	w := v.byID[id]
-	if w != nil {
-		w.Play = play
+	if w == nil {
+		return Viewing{}, false
 	}
-	return w != nil
+	w.Play = play
+	return *w, true
 }
 
 // Count is how many live viewings an account has on other sign-ins, and the server

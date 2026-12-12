@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/certclient"
@@ -26,7 +27,7 @@ type setupArea struct {
 	// in the background. It contacts nothing until the link's client says the server is
 	// linked (portico.Linked, with the link's issue time), so a server with local sign-in
 	// never does.
-	portico *certclient.Client
+	portico atomic.Pointer[certclient.Client]
 	// setupCode is what creating the owner needs. It is made at start while there is no
 	// account, and written to the log and to setupFile, never sent to an app. See setup.go.
 	setupCode, setupFile string
@@ -53,13 +54,16 @@ type setupArea struct {
 	relayStreams relayStreamTracker
 }
 
+func (s *Server) porticoClient() *certclient.Client { return s.portico.Load() }
+
 // startSetup builds this area's services and registers its routes and job kinds. New calls it
 // once, after the job runner exists and before the jobs left from the last run are taken up.
 func (s *Server) startSetup(ctx context.Context) error {
 	s.networkLog = s.log.With("log_kind", "network")
-	s.portico = certclient.New(certclient.Options{ServerID: s.id, Key: s.identity.key, Keys: filepath.Join(s.dataDir, "Keys"),
+	portico := certclient.New(certclient.Options{ServerID: s.id, Key: s.identity.key, Keys: filepath.Join(s.dataDir, "Keys"),
 		Log: s.networkLog, Now: func() time.Time { return s.now() }, OnChange: s.porticoCertificate})
-	s.goBackground(func() { s.portico.Run(ctx) })
+	s.portico.Store(portico)
+	s.goBackground(func() { portico.Run(ctx) })
 	if err := s.loadSetupCode(ctx, s.dataDir); err != nil {
 		return err
 	}

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
@@ -204,11 +205,10 @@ type Service struct {
 	// stream limits as titles do. Set once before serving; nil is none.
 	OtherStreams func(userID, signInID int64) (account, total int)
 
-	db      *db.DB
-	planner Planner
-	streams Streams
-	log     *slog.Logger
-	now     func() time.Time
+	db     *db.DB
+	engine atomic.Pointer[enginePair]
+	log    atomic.Pointer[slog.Logger]
+	now    func() time.Time
 	// totals counts the server's lifetime statistics; nil counts nothing. See totals.go.
 	totals Counter
 	// settings are the owner's settings, for the limits away from home. See away.go.
@@ -292,11 +292,18 @@ func (s *Service) SendCommand(id string, userID int64, cmd Command, key string) 
 // New returns the session service. Run must be started for leases and progress to be kept.
 // now is the server's clock.
 func New(d *db.DB, planner Planner, streams Streams, log *slog.Logger, now func() time.Time) *Service {
-	s := &Service{db: d, planner: planner, streams: streams, log: log, now: now,
+	s := &Service{db: d, now: now,
 		sessions: map[string]*session{}, starts: map[startKey]*startRecord{}}
+	s.SetLog(log)
+	s.SetEngine(planner, streams)
 	d.WatchSessions(s.signInsChanged)
 	return s
 }
+
+// SetLog replaces the logger safely while background loops may read it.
+func (s *Service) SetLog(log *slog.Logger) { s.log.Store(log) }
+
+func (s *Service) logger() *slog.Logger { return s.log.Load() }
 
 // Run saves progress in batches and ends sessions whose device went quiet, until ctx ends.
 // Then it saves what is left, so a clean shutdown loses nothing.
@@ -549,7 +556,7 @@ func (s *Service) Save(ctx context.Context, p db.Priority, only ...string) {
 		}
 	}
 	if err != nil {
-		s.log.Error("saving playback progress failed", "error", err)
+		s.logger().Error("saving playback progress failed", "error", err)
 		s.mu.Lock()
 		for _, sess := range owners {
 			sess.dirty = true
@@ -641,7 +648,7 @@ func (s *Service) finish(ctx context.Context, sess *session) {
 	s.Save(ctx, db.User, sess.ID)
 	s.tellEnded(sess)
 	sess.op.Lock()
-	s.streams.Stop(sess.ID)
+	s.Streams().Stop(sess.ID)
 	sess.op.Unlock()
 }
 

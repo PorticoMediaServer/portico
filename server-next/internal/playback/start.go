@@ -115,7 +115,7 @@ func (s *Service) Prepare(ctx context.Context, c Caller, itemID, from string) (*
 		}
 	}}
 	s.retryRememberedFailure(ctx, device, r)
-	stream, err := s.streams.Start(ctx, request)
+	stream, err := s.Streams().Start(ctx, request)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +128,7 @@ func (s *Service) Prepare(ctx context.Context, c Caller, itemID, from string) (*
 // Drop stops a prepared stream that will not be played.
 func (s *Service) Drop(p *Prepared) {
 	if p != nil {
-		s.streams.Stop(p.SessionID)
+		s.Streams().Stop(p.SessionID)
 	}
 }
 
@@ -202,7 +202,7 @@ func (s *Service) start(ctx context.Context, in StartInput) (out Session, ready,
 
 // CheckCapabilities refuses a capability document this server cannot plan from.
 func (s *Service) CheckCapabilities(document json.RawMessage) error {
-	return s.planner.CheckCapabilities(document)
+	return s.Engine().CheckCapabilities(document)
 }
 
 // AccountLimit is how many streams the account behind a sign-in may play at once, 0 for no limit.
@@ -235,7 +235,7 @@ func (s *Service) awaitReady(ctx context.Context, sess *session) (Session, bool,
 	}
 	wait, cancel := context.WithTimeout(ctx, readyWait)
 	defer cancel()
-	err := s.streams.Ready(wait, sess.ID)
+	err := s.Streams().Ready(wait, sess.ID)
 	switch {
 	case err == nil:
 		s.mu.Lock()
@@ -362,7 +362,7 @@ func (s *Service) create(ctx context.Context, in StartInput) (*session, error) {
 	stream := sess.Stream
 	if in.Prepared == nil {
 		s.retryRememberedFailure(ctx, device, r)
-		stream, err = s.streams.Start(ctx, StartRequest{SessionID: sess.ID, Item: r.item, Version: r.version, Plan: r.plan, PositionMs: position,
+		stream, err = s.Streams().Start(ctx, StartRequest{SessionID: sess.ID, Item: r.item, Version: r.version, Plan: r.plan, PositionMs: position,
 			Replaced: s.replaced(sess), Failed: s.failed(sess)})
 	}
 	s.mu.Lock()
@@ -376,7 +376,7 @@ func (s *Service) create(ctx context.Context, in StartInput) (*session, error) {
 	s.mu.Unlock()
 	if ended {
 		// Stopped or signed out while the stream was starting.
-		s.streams.Stop(sess.ID)
+		s.Streams().Stop(sess.ID)
 	}
 	if r.audioPicked || r.subtitlePicked {
 		s.remember(ctx, c.Viewer, r, r.audioPicked, r.subtitlePicked)
@@ -515,7 +515,7 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 		s.mu.Unlock()
 		s.Save(ctx, db.User, id)
 		s.tellEnded(sess)
-		s.streams.Stop(id)
+		s.Streams().Stop(id)
 		return Session{}, err
 	}
 	if ch.PositionMs != nil {
@@ -590,17 +590,17 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 		return failed(ErrEnded)
 	}
 	if restart {
-		s.streams.Stop(id)
+		s.Streams().Stop(id)
 		s.retryRememberedFailure(ctx, before.Device, r)
 		request := StartRequest{SessionID: id, Item: r.item, Version: r.version, Plan: r.plan, PositionMs: position, Replaced: s.replaced(sess), Failed: s.failed(sess)}
-		if stream, err = s.streams.Start(ctx, request); err != nil {
+		if stream, err = s.Streams().Start(ctx, request); err != nil {
 			if failedGrant != "" {
 				// The stream it had is the one that failed: there is nothing to go back to.
 				return failed(err)
 			}
 			// Playback is left as it was: the stream it had is started again.
 			old := StartRequest{SessionID: id, Item: r.item, Version: version, Plan: before.Plan, PositionMs: position, Replaced: s.replaced(sess), Failed: s.failed(sess)}
-			if _, again := s.streams.Start(ctx, old); again != nil {
+			if _, again := s.Streams().Start(ctx, old); again != nil {
 				return failed(err)
 			}
 			return Session{}, err
@@ -624,7 +624,7 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 	out := sess.Session
 	s.mu.Unlock()
 	if ended {
-		s.streams.Stop(id)
+		s.Streams().Stop(id)
 		return Session{}, ErrEnded
 	}
 	if a.Audio != nil || a.Subtitle != nil {
@@ -633,7 +633,7 @@ func (s *Service) change(ctx context.Context, id string, c Caller, ch Change, fa
 	if a.SubtitleOffsetMs != nil {
 		// A timing nudge is kept for this title, and does not carry to the next.
 		if err := s.db.SetSubtitleOffset(ctx, c.Viewer, r.item.PublicID, *a.SubtitleOffsetMs, s.now()); err != nil {
-			s.log.Error("keeping a subtitle timing nudge failed", "error", err)
+			s.logger().Error("keeping a subtitle timing nudge failed", "error", err)
 		}
 	}
 	return out, nil

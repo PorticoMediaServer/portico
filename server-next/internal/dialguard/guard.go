@@ -40,6 +40,14 @@ func (g *Guard) ListensOn(port int) {
 	}
 }
 
+// OwnPort returns the configured Portico listen port, or 0 if unset.
+func (g *Guard) OwnPort() int {
+	if g == nil {
+		return 0
+	}
+	return int(g.ownPort.Load())
+}
+
 // CheckDial refuses forbidden IP classes and Portico's own listen address/port.
 func (g *Guard) CheckDial(address string) error {
 	ap, err := netip.ParseAddrPort(address)
