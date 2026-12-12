@@ -3,7 +3,7 @@ import {Text, View} from 'react-native';
 import Animated, {useAnimatedStyle, type SharedValue} from 'react-native-reanimated';
 import {SLOT_MS, layoutRow, legacyChannel, nowNext, type GuideCell, type GuideChannelRow, type GuideProgram} from '../../../../../packages/client-core/src/guide';
 import {channelUnavailableMessage} from '../../../../../packages/client-core/src/presentation/live-availability';
-import {channelArtMark, programmeFactParts} from '../../../../../packages/client-core/src/presentation/kit-model';
+import {channelArtMark, programmeFactParts, type ChannelMarkModel} from '../../../../../packages/client-core/src/presentation/kit-model';
 import {ChannelMark} from '../artwork';
 import {Focusable} from '../controls';
 import {FocusItem, useCovered} from '../focus';
@@ -159,8 +159,31 @@ const NativeLiveGuideCell = React.memo(function NativeLiveGuideCell({selected, c
   </Focusable>;
 });
 
+const channelNameWords = (name: string): string[] => name.match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** Derive a 2-letter monogram from a channel name (matching client-core `channelMonograms` and Web `GuideScreen`). */
+export function channelNameInitials(name: string | undefined): string {
+  if (!name) return '';
+  const letters = channelNameWords(name).filter(token => /\p{L}/u.test(token));
+  if (!letters.length) return '';
+  return (letters.length > 1
+    ? letters.slice(0, 2).map(token => [...token][0]).join('')
+    : [...letters[0]!].slice(0, 2).join('')
+  ).toUpperCase();
+}
+
+/** Resolve a channel badge mark: preserves the server's authoritative mark when supplied; otherwise derives a letter
+ * monogram from the channel name so logo-less channels never duplicate their numeric channel number above the caption. */
+export function guideChannelMark(channel: Readonly<{id: string; sourceId?: string; name?: string; number?: string; mark?: {text: string; seed: string}}>): ChannelMarkModel {
+  if (channel.mark && channel.mark.text.trim() && channel.mark.seed.trim()) return channelArtMark(channel);
+  const monogram = channelNameInitials(channel.name);
+  if (!monogram) return channelArtMark(channel);
+  const sourceId = channel.sourceId ?? '';
+  return Object.freeze({sourceId, id: channel.id, text: monogram, seed: `${sourceId}:${channel.id}`});
+}
+
 /** A channel's art in the guide, its list row and its programme sheet: always the rounded mark box, its logo over it when
- * it has one; a channel with no mark from the server shows its number (or "TV") on its tint, as Home's On now does. */
+ * it has one; a channel with no published mark shows its name monogram (falling back to number/"TV") on its tint. */
 export function GuideChannelArt({channel, source, size}: {channel: GuideChannelRow; source: ReturnType<NativeShellRuntime['artwork']>; size: number}) {
-  return <ChannelMark mark={channelArtMark(channel)} source={source} size={size}/>;
+  return <ChannelMark mark={guideChannelMark(channel)} source={source} size={size}/>;
 }

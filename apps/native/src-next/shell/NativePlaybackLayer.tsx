@@ -54,7 +54,7 @@ const noPlayOnState = () => undefined;
 const listeningRouteKey = (route: Readonly<{kind: string}> | undefined) => route ? JSON.stringify(route) : '';
 
 /** Lives above route/tab contents. A stable Surface type keeps the actual native view mounted. */
-export function NativePlaybackLayer({adapter, runtime, authority, contentInset, onTVListeningPresenceChange}: {adapter: NativeShellPlaybackAdapter; runtime: NativeShellRuntime; authority: ShellAuthority; contentInset?: number; onTVListeningPresenceChange?: (present: boolean) => void}) {
+export function NativePlaybackLayer({adapter, runtime, authority, contentInset, tvRailExpanded = false, onTVListeningPresenceChange}: {adapter: NativeShellPlaybackAdapter; runtime: NativeShellRuntime; authority: ShellAuthority; contentInset?: number; tvRailExpanded?: boolean; onTVListeningPresenceChange?: (present: boolean) => void}) {
   const snapshot = useSyncExternalStore(adapter.subscribe, adapter.getSnapshot);
   const {width, height} = useWindowDimensions(), theme = useTheme(), insets = useSafeAreaInsets();
   // A real server preparation can precede any output fence or session. Its
@@ -433,7 +433,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
       <View pointerEvents="box-none" style={{position: 'absolute', inset: 0}}>
         {(!theme.isTV || (!nowPlaying && !dockedLocal?.expanded && !tvStarting)) && <DockHost testID={theme.isTV && fence ? focusTestID(tvFocusIds(authority).surface('playback'), JSON.stringify(fence)) : undefined} dock={adapter.dock} snapshot={snapshot.dock} presentation={{local: presentation,remote:remotePresentation}} castView={castView} morph={morph} onVideoSlot={onSlot} contentInset={contentInset}
           visible={snapshot.pictureInPicture?.active !== true && !dockSuppressed}
-          tvExpanded={!!dockedLocal?.expanded} returningFromPlayer={!!fence && !!returnedListening.current && sameFence(fence, returnedListening.current)}
+          tvExpanded={!!dockedLocal?.expanded} tvRailExpanded={tvRailExpanded} returningFromPlayer={!!fence && !!returnedListening.current && sameFence(fence, returnedListening.current)}
           onTVExpandedChange={open => {
             if (!fence) return;
             if (open) returnedListening.current = undefined;
