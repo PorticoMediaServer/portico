@@ -1,9 +1,10 @@
-import {useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {lazy, Suspense, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {useProtectedWebScreenContext} from '../../route-registry-view';
 import type {ShellAssemblyContext} from '../../shell/bootstrap';
 import {ViewerFeedback} from './feedback-controller';
 import {installFeedback} from './feedback';
-import {FeedbackDialog} from '../../kit/accounts/FeedbackDialog';
+
+const LazyFeedbackDialog = lazy(() => import('../../kit/accounts/FeedbackDialog').then(module => ({default: module.FeedbackDialog})));
 
 type FeedbackSession = Pick<ReturnType<ShellAssemblyContext['session']>, 'sessionFamilyId' | 'viewer'>;
 type FeedbackLease = Readonly<{context: ShellAssemblyContext; session: FeedbackSession; controller: ViewerFeedback; key: number; current: () => boolean}>;
@@ -37,5 +38,5 @@ export function FeedbackHost() {
 }
 function BoundFeedback({controller}: {controller: ViewerFeedback}) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
-  return state.open ? <FeedbackDialog snapshot={state} title={state.target?.item.title} problem={controller.problem()} onChange={patch => controller.change(patch)} onSubmit={() => {void controller.submit();}} onClose={controller.close} /> : null;
+  return state.open ? <Suspense fallback={null}><LazyFeedbackDialog snapshot={state} title={state.target?.item.title} problem={controller.problem()} onChange={patch => controller.change(patch)} onSubmit={() => {void controller.submit();}} onClose={controller.close} /></Suspense> : null;
 }

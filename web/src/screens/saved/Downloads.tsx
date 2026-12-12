@@ -58,7 +58,7 @@ function NativeArtwork({id, revision, title, port}: {id: string; revision: numbe
     }).catch(() => {});
     return () => { controller.abort(); if (retained) URL.revokeObjectURL(retained); };
   }, [port, id, revision]);
-  return <span className={styles.art} data-shape={downloadShape(title)}>{url && <img src={url} alt="" />}</span>;
+  return <span className={styles.art} data-shape={downloadShape(title)}>{url && <img src={url} alt="" loading="lazy" decoding="async" />}</span>;
 }
 
 function LocalStatus({item, items}: {item: SavedLocalDownload; items: readonly SavedLocalDownload[]}) {

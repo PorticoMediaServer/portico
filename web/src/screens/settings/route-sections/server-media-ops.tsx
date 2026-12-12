@@ -1,16 +1,13 @@
-import type {MutableRefObject} from 'react';
+import {lazy, Suspense, type MutableRefObject} from 'react';
 import {defaultI18n} from '@i18n';
 import {captureReportContext, type ReportContext} from '@core/report-context.ts';
 import type {ShellAssemblyContext} from '../../../shell/bootstrap';
-import {DashboardScreen, HistoryScreen, createDashboardBindings, type DashboardBindings} from '../../dashboard';
+import {createDashboardBindings, type DashboardBindings} from '../../dashboard/bindings';
 import {createScreenPlayEffect} from '../../browse/playback-effect';
-import {LibraryChannelsPage} from '../server/channels/LibraryChannelsPage';
 import {libraryChannelAdmission} from '../../live/owner/library-channel-admission';
-import {createOwnerSources, OwnerSourcesPage} from '../../live/owner/OwnerSourcesPage';
-import {ServerIntros} from '../server-intros/ServerIntros';
+import {createOwnerSources} from '../../live/owner/owner-sources-factory';
 import {SegmentIntrosSource} from '../server-intros/source';
 import {SegmentsBulkAction} from '../server-intros/BulkAction';
-import {IntegrationsPage} from '../server/integrations/ApiKeys';
 import {SettingsApiKeysSource} from '../server/integrations/api-keys-source';
 import {SettingsWebhooksSource} from '../server/integrations/webhooks-source';
 import {createTroubleshootingSurfaces} from '../server/troubleshooting';
@@ -19,6 +16,13 @@ import type {SettingsController} from '../controller';
 import {activeServerSection, type ServerSectionGateInput} from './access-gate';
 import {selfLoadedPageSnapshot} from './server-remote-metadata';
 import type {SettingsRouteEnv, SettingsSectionSurface} from './types';
+
+const LazyDashboardScreen = lazy(() => import('../../dashboard/Dashboard').then(module => ({default: module.DashboardScreen})));
+const LazyHistoryScreen = lazy(() => import('../../dashboard/History').then(module => ({default: module.HistoryScreen})));
+const LazyIntegrationsPage = lazy(() => import('../server/integrations/ApiKeys').then(module => ({default: module.IntegrationsPage})));
+const LazyLibraryChannelsPage = lazy(() => import('../server/channels/LibraryChannelsPage').then(module => ({default: module.LibraryChannelsPage})));
+const LazyOwnerSourcesPage = lazy(() => import('../../live/owner/OwnerSourcesPage').then(module => ({default: module.OwnerSourcesPage})));
+const LazyServerIntros = lazy(() => import('../server-intros/ServerIntros').then(module => ({default: module.ServerIntros})));
 
 // A carry contains calendar bounds only. The captured session object owns its lifetime.
 const historyContexts = new WeakMap<ShellAssemblyContext, ReportContext>();
@@ -111,21 +115,21 @@ export function createServerMediaOpsSection(
     },
     section: (selected, _openPanel, renderRows, ctrl) => {
       if (selected.section.id === 'integrations' && integrationKeys && webhooks) {
-        return <IntegrationsPage api={api} source={integrationKeys} webhooks={webhooks} baseUrl={api.baseUrl} isCurrent={current} reportError={reportError}
+        return <Suspense fallback={null}><LazyIntegrationsPage api={api} source={integrationKeys} webhooks={webhooks} baseUrl={api.baseUrl} isCurrent={current} reportError={reportError}
           otherRows={renderRows({groups: selected.section.groups?.filter(group => !group.rows.some(row => integrationBuiltInRows.has(row.id)))})}
-          advancedRows={renderRows({advanced: selected.section.advanced})} />;
+          advancedRows={renderRows({advanced: selected.section.advanced})} /></Suspense>;
       }
       if (selected.section.id === 'live' && live) {
-        return <OwnerSourcesPage source={live} tab={selected.pageTab} libraryChannels={<LibraryChannelsPage ports={channelPorts!} />} />;
+        return <Suspense fallback={null}><LazyOwnerSourcesPage source={live} tab={selected.pageTab} libraryChannels={<Suspense fallback={null}><LazyLibraryChannelsPage ports={channelPorts!} /></Suspense>} /></Suspense>;
       }
       if (selected.section.id === 'segments' && intros) {
-        return <ServerIntros source={intros} artwork={context.artwork.foreground}
+        return <Suspense fallback={null}><LazyServerIntros source={intros} artwork={context.artwork.foreground}
           onPreview={(libraryId, itemId, startSeconds) => {if (current()) void preview({libraryId, itemId, startSeconds}, previewLife.signal, current).catch(reportActionError);}}
           modeRows={renderRows({groups: selected.section.groups?.map(group => ({...group, rows: group.rows.filter(row => row.id === 'segments.mode')})).filter(group => group.rows.length)})}
-          advancedRows={renderRows({advanced: selected.section.advanced})} />;
+          advancedRows={renderRows({advanced: selected.section.advanced})} /></Suspense>;
       }
-      if (selected.section.id === 'dashboard' && dashboard) return <DashboardScreen bindings={dashboard} embedded />;
-      if (selected.section.id === 'history' && dashboard) return <HistoryScreen bindings={dashboard} embedded />;
+      if (selected.section.id === 'dashboard' && dashboard) return <Suspense fallback={null}><LazyDashboardScreen bindings={dashboard} embedded /></Suspense>;
+      if (selected.section.id === 'history' && dashboard) return <Suspense fallback={null}><LazyHistoryScreen bindings={dashboard} embedded /></Suspense>;
       if (selected.section.id === 'troubleshooting') {
         return troubleshooting?.render(
           troubleshooting.parts.has('logSettings') && <MessageOptions>{renderRows({

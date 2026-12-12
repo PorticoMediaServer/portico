@@ -1,10 +1,8 @@
-import {useMemo, useRef, useSyncExternalStore} from 'react';
-import {defaultI18n} from '@i18n';
-import {Dialog} from '../kit/overlays';
-import {MetadataEditor} from '../screens/metadata/MetadataEditor';
-import styles from '../screens/metadata/metadata.module.css';
+import {lazy, Suspense, useMemo, useRef, useSyncExternalStore} from 'react';
 import type {ShellArtwork} from './artwork';
 import type {EntryActionPorts, EntryActionTarget} from './entry-actions';
+
+const LazyOpenedMetadataDialog = lazy(() => import('./OpenedMetadataDialog').then(module => ({default: module.OpenedMetadataDialog})));
 
 type RequestRaw = (path: string, method: string, options: Readonly<{headers?: Readonly<Record<string, string>>; body?: unknown; signal?: AbortSignal}>) => Promise<{status: number; body?: unknown}>;
 export type EntryMetadataPorts = Omit<EntryActionPorts, 'api'> & Readonly<{artwork?: ShellArtwork; api: EntryActionPorts['api'] & Readonly<{requestRaw?: RequestRaw; requestMetadataUpload?: <T>(path: string, body: Blob, signal?: AbortSignal) => Promise<T>}>}>;
@@ -55,10 +53,10 @@ function OpenedMetadata({value}: {value: Open}) {
     ? {kind: value.target.entityKind, id: value.target.entityId, libraryId: value.target.libraryId}
     : {kind: 'item' as const, id: value.target.itemId, libraryId: value.target.libraryId}, [value]);
   const initialTab = 'entityKind' in value.target ? value.target.initialTab : undefined;
-  return <Dialog open responsive={false} onOpenChange={open => {if (!open && opened === value) close();}} title={defaultI18n.t('next.home.editSelection')}
-    returnFocusRef={anchor} placement="right" width={720} headerClassName={styles.hostTitle} bodyClassName={styles.hostBody}>
-    <MetadataEditor artwork={value.ports.artwork} api={api} scope={scope} target={target} initialTab={initialTab} onClose={() => {if (opened === value) close();}}/>
-  </Dialog>;
+  return <Suspense fallback={null}>
+    <LazyOpenedMetadataDialog artwork={value.ports.artwork} api={api} scope={scope} target={target} initialTab={initialTab}
+      returnFocusRef={anchor} onClose={() => {if (opened === value) close();}}/>
+  </Suspense>;
 }
 
 export function EntryMetadataHost() {

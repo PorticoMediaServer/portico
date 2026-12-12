@@ -1,3 +1,4 @@
+import {lazy, Suspense} from 'react';
 import {defaultI18n} from '@i18n';
 import {createDirectMember, type NewDirectMember} from '@core/direct-member-create.ts';
 import {uploadOwnerMemberAvatar} from '@core/owner-upload-requests.ts';
@@ -11,7 +12,7 @@ import {browserAppSessions} from '../../../platform/server-connections';
 import serverStyles from '../server/server.module.css';
 import {SettingsStorageSource} from '../server/storage-source';
 import {StorageDataFolder} from '../server/StorageUsage';
-import {PeopleScreen, type PeopleBindings} from '../People';
+import type {PeopleBindings} from '../People';
 import {createPeopleDevicesApi} from '../people-devices-api';
 import {createPeopleMemberProfilesApi} from '../people-member-profiles-api';
 import {SignInSettingsSource} from '../signin-source';
@@ -19,16 +20,18 @@ import {LocalOwnerTransferSource} from '../local-owner-transfer';
 import {MemberResetCodeSource} from '../member-reset-code';
 import {localOwnerTransferTransport} from '../settings-request';
 import {SettingsOwnerSwitch} from '../owner-switch';
-import {OwnerSignInSwitch} from '../OwnerSignInSwitch';
-import {LocalMoveSwitch} from '../LocalMoveSwitch';
 import {MoveCodesHost} from '../MoveCodesHost';
 import {MoveInProgress, SignInMoveWatch} from '../MoveInProgress';
 import {MoveCodesPortProvider, MoveCodeRowAction} from '../move-codes-port';
-import {ChangeOwner} from '../ChangeOwner';
-import {LocalChangeOwnerRow} from '../LocalChangeOwnerRow';
 import {SettingsInvitations} from '../invitations';
 import {activeServerSection, canManageServerSection, type ServerSectionGateInput} from './access-gate';
 import type {SettingsRouteEnv, SettingsSectionSurface} from './types';
+
+const LazyPeopleScreen = lazy(() => import('../People').then(module => ({default: module.PeopleScreen})));
+const LazyOwnerSignInSwitch = lazy(() => import('../OwnerSignInSwitch').then(module => ({default: module.OwnerSignInSwitch})));
+const LazyLocalMoveSwitch = lazy(() => import('../LocalMoveSwitch').then(module => ({default: module.LocalMoveSwitch})));
+const LazyChangeOwner = lazy(() => import('../ChangeOwner').then(module => ({default: module.ChangeOwner})));
+const LazyLocalChangeOwnerRow = lazy(() => import('../LocalChangeOwnerRow').then(module => ({default: module.LocalChangeOwnerRow})));
 
 export type ServerSigninPeopleHandle = Readonly<{
   surface: SettingsSectionSurface;
@@ -207,13 +210,13 @@ export function createServerSigninPeopleSection(
       }
       if (row.id === 'signin.dataFolder' && signinStorage) return <StorageDataFolder source={signinStorage} label={defaultI18n.t(row.label)} />;
       if (['signin.switchToPortico', 'signin.startOverPortico'].includes(row.id) && signIn?.ownerSwitch) {
-        return <OwnerSignInSwitch source={signIn.ownerSwitch} startOver={row.id === 'signin.startOverPortico'} isCurrent={current} onError={reportActionError} />;
+        return <Suspense fallback={null}><LazyOwnerSignInSwitch source={signIn.ownerSwitch} startOver={row.id === 'signin.startOverPortico'} isCurrent={current} onError={reportActionError} /></Suspense>;
       }
       if (['signin.switchToLocal', 'signin.startOverLocal'].includes(row.id) && signIn?.ownerSwitch) {
-        return <LocalMoveSwitch source={signIn.ownerSwitch} startOver={row.id === 'signin.startOverLocal'} isCurrent={current} onError={reportActionError} />;
+        return <Suspense fallback={null}><LazyLocalMoveSwitch source={signIn.ownerSwitch} startOver={row.id === 'signin.startOverLocal'} isCurrent={current} onError={reportActionError} /></Suspense>;
       }
-      if (row.id === 'signin.changeOwner' && signIn?.ownerSwitch) return <ChangeOwner source={signIn.ownerSwitch} isCurrent={current} onError={reportActionError} />;
-      if (row.id === 'signin.changeOwnerLocal' && signIn?.localOwnerTransfer) return <LocalChangeOwnerRow source={signIn.localOwnerTransfer} isCurrent={current} onError={reportActionError} />;
+      if (row.id === 'signin.changeOwner' && signIn?.ownerSwitch) return <Suspense fallback={null}><LazyChangeOwner source={signIn.ownerSwitch} isCurrent={current} onError={reportActionError} /></Suspense>;
+      if (row.id === 'signin.changeOwnerLocal' && signIn?.localOwnerTransfer) return <Suspense fallback={null}><LazyLocalChangeOwnerRow source={signIn.localOwnerTransfer} isCurrent={current} onError={reportActionError} /></Suspense>;
       return undefined;
     },
     section: (selected, _openPanel, renderRows) => {
@@ -227,10 +230,10 @@ export function createServerSigninPeopleSection(
       if (selected.section.id === 'people' && people) {
         return <MoveCodesPortProvider>
           {signIn?.ownerSwitch && <MoveCodesHost source={signIn.ownerSwitch} serverName={buildContext.facts.identity.serverName} isCurrent={current} onError={reportActionError} />}
-          <SignInMoveWatch source={signIn?.ownerSwitch}>{move => <PeopleScreen bindings={people}
+          <SignInMoveWatch source={signIn?.ownerSwitch}>{move => <Suspense fallback={null}><LazyPeopleScreen bindings={people}
             advancedRows={selected.section.advanced ? renderRows({advanced: selected.section.advanced}) : undefined}
             initialStatus={move ? 'waiting' : undefined}
-            rowActions={person => person.status === 'waiting' ? <MoveCodeRowAction accountId={person.accountId} hasCode={person.hasMoveCode} /> : null} />}</SignInMoveWatch>
+            rowActions={person => person.status === 'waiting' ? <MoveCodeRowAction accountId={person.accountId} hasCode={person.hasMoveCode} /> : null} /></Suspense>}</SignInMoveWatch>
         </MoveCodesPortProvider>;
       }
       return undefined;

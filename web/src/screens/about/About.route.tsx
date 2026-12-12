@@ -42,7 +42,7 @@ function About() {
       {link('https://getportico.tv/privacy', t('web.about.privacy'))}
     </SectionCard>
     {feedback && <SectionCard><SettingsRow label={t('next.shell.feedback')}><Button variant="icon" size="small" iconOnly icon="i-right" aria-label={t('next.shell.feedback')} onClick={feedback}/></SettingsRow></SectionCard>}
-    <p className={styles.legal}><img src={tmdbLogo} alt="TMDB" height={16}/>{t('web.about.legal')} {t('web.about.tmdb')}</p>
+    <p className={styles.legal}><img src={tmdbLogo} alt="TMDB" height={16} loading="lazy" decoding="async"/>{t('web.about.legal')} {t('web.about.tmdb')}</p>
     <p className={styles.legal}>{t('about.datasetCredit')}</p>
     <Licences open={licenses} onOpenChange={setLicenses}/>
   </SettingsPageFrame>;

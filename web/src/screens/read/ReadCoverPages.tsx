@@ -84,7 +84,7 @@ function Pages({session, context, opening, upload, busy, onChosen}: {session: Re
     finally {requests.current.delete(operation); if (choice.current === operation) {pending.current = false; if (!signal.aborted && opening.isCurrent()) setChoosing(false);}}
   };
   return <><div className={styles.pages}>{pages.map(page => <button key={page.index} type="button" disabled={busy || choosing || !page.url} onClick={() => {void choose(page.index);}}>
-    {page.url ? <img src={page.url} alt=""/> : <span className={styles.blank} aria-hidden="true"/>}<span>{t('next.reader.pageLabel', {page: defaultI18n.number(page.index + 1)})}</span></button>)}</div>
+    {page.url ? <img src={page.url} alt="" loading="lazy" decoding="async"/> : <span className={styles.blank} aria-hidden="true"/>}<span>{t('next.reader.pageLabel', {page: defaultI18n.number(page.index + 1)})}</span></button>)}</div>
     {failed && <Button disabled={busy || choosing} onClick={() => setRetry(value => value + 1)}>{t('next.states.tryAgain')}</Button>}
     <div className={styles.navigation}><Button size="small" disabled={start === 0 || busy || choosing} onClick={() => setStart(value => Math.max(0, value - 6))}>{t('next.reader.previous')}</Button>
       <Button size="small" disabled={end >= count || busy || choosing} onClick={() => setStart(end)}>{t('next.reader.next')}</Button></div></>;

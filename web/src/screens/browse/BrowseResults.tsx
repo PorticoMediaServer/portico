@@ -15,7 +15,7 @@ import {Icon} from '../../kit/Icon';
 import {SelectionCircle} from '../../kit/selection';
 import {useCardHold} from '../../kit/cards/useCardHold';
 import {usePhone} from '../../kit/overlays/shared';
-import type {ShellArtwork} from '../../shell/artwork';
+import {artworkDpr, type ShellArtwork} from '../../shell/artwork';
 import {useRetainedLayoutPaint} from '../../kit/layout/retained-paint';
 import {BrowseEntryCard, type BrowseItemActions} from './EntryCard';
 import type {BrowseController, BrowseMember} from './controller';
@@ -193,7 +193,7 @@ function BrowseListRow({member, index, artwork, env, actions, reading, music}: P
   // select.html 16/17: on touch, press and hold opens the title's menu, whose Select row starts selection (the
   // library's wrapped actions route a long-press toggle to that menu).
   const hold = useCardHold({selection, disabled: retained, row: member});
-  const art = useMemo(() => artwork.foreground(entry.posterUrl, music ? 42 * devicePixelRatio : 72 * devicePixelRatio, music ? 1 : 2 / 3, {group: entry.libraryId, order: index}), [artwork, entry.posterUrl, entry.libraryId, music, index]);
+  const art = useMemo(() => artwork.foreground(entry.posterUrl, (music ? 42 : 72) * artworkDpr(), music ? 1 : 2 / 3, {group: entry.libraryId, order: index}), [artwork, entry.posterUrl, entry.libraryId, music, index]);
   if (!originalAction) return null;
   const action = {...originalAction, selection};
   const added = formatAddedDate(entry.addedAt ?? undefined, env.locale);

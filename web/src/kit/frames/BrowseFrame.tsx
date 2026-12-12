@@ -7,7 +7,7 @@ import {Hero, HeroFacts, HeroProgress, type HeroCandidate, type HeroProps} from 
 import {useFrameForm, usePhone} from '../overlays/shared';
 import {Skeleton} from '../states';
 import {useCoarsePointer} from '../theme';
-import {PageHeader, PageStateFrame, type PageHeaderProps, type PageStateProps} from './frames';
+import {PageHeader, PageStateFrame, type PageHeaderProps, type PageStateProps} from './page-frame';
 import frames from './frames.module.css';
 import styles from './browse.module.css';
 

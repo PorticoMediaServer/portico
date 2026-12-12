@@ -11,7 +11,6 @@ import {parseLiveScreenSearch} from './screens/live/route-search';
 import {parseSavedScreenRoute} from './screens/saved/route';
 import {savedDownloadsBinder, subscribeSavedDownloadsBinder} from './screens/saved/native-binding';
 import {readSearch} from './screens/read/route-search';
-import {settingsRoute} from './kit/settings/search';
 
 type RouteScreenMeta = Readonly<{
   module: string;
@@ -26,8 +25,14 @@ const serversSearchQuery: WebScreenSearchValidator = raw => ({
   ...(raw.local === true || raw.local === 'true' ? {local: true} : {}),
   ...(typeof raw.link === 'string' && /^[A-Za-z0-9._~-]{1,128}$/.test(raw.link) ? {link: raw.link} : {}),
 });
-const settingsSearchQuery: WebScreenSearchValidator = raw =>
-  raw.scope === undefined && raw.section === undefined && raw.row === undefined ? {} : settingsRoute(raw, () => true);
+const settingsSearchQuery: WebScreenSearchValidator = raw => {
+  if (raw.scope === undefined && raw.section === undefined && raw.row === undefined) return {};
+  const scope = raw.scope === 'server' ? 'server' : 'account';
+  const section = typeof raw.section === 'string' && /^[a-z0-9-]{1,64}$/.test(raw.section) ? raw.section : undefined;
+  const row = typeof raw.row === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(raw.row) ? raw.row : undefined;
+  const channelId = scope === 'server' && section === 'live' && typeof raw.channelId === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(raw.channelId) ? raw.channelId : undefined;
+  return {scope, ...(section ? {section} : {}), ...(row ? {row} : {}), ...(channelId ? {channelId} : {})};
+};
 
 // Lightweight synchronous route metadata. Heavy screen modules stay in lazy
 // chunks discovered by import.meta.glob below and load only when visited.

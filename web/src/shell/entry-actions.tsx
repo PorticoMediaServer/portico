@@ -1,13 +1,17 @@
-import {useEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {defaultI18n} from '@i18n';
 import {Button} from '../kit/controls';
 import {Dialog} from '../kit/overlays';
-import {CollectionPicker, DeleteMediaDialog, PlaylistPicker, type PickerEntry} from '../kit/selection';
+import type {PickerEntry} from '../kit/selection';
 import {entryActions, type EntryActionPorts, type EntryActionTarget, type EntryDestination} from './entry-actions';
 import {deleteSurfaceFor, EntryDeleteProducer} from './entry-delete';
 import {EntryPickerProducer} from './entry-picker';
 import type {HomeSelectionPicker} from '@core/home-selection/types.ts';
 import {pickerResultView} from './selection-presentation';
+
+const LazyCollectionPicker = lazy(() => import('../kit/selection/SelectionPicker').then(module => ({default: module.CollectionPicker})));
+const LazyPlaylistPicker = lazy(() => import('../kit/selection/SelectionPicker').then(module => ({default: module.PlaylistPicker})));
+const LazyDeleteMediaDialog = lazy(() => import('../kit/selection/DeleteMediaDialog').then(module => ({default: module.DeleteMediaDialog})));
 
 const t = defaultI18n.t;
 function errorText(code: string | undefined): string | undefined {
@@ -38,8 +42,8 @@ function EntryPickerSurface({destination, target, ports, anchor, canCreate, onCl
   };
   const entries: readonly PickerEntry[] = picker?.rows.map(row => ({id: row.id, name: row.name, size: row.count, canAdd: row.canAdd, alreadyIn: row.alreadyIn})) ?? [];
   const result = picker && pickerResultView(picker, () => t('next.selection.pickerFailed'));
-  const Picker = destination === 'playlist' ? PlaylistPicker : CollectionPicker;
-  return <Picker open onOpenChange={value => {if (!value) close();}} selection={{count: 1}} anchorRef={anchorRef} returnFocusRef={anchorRef}
+  const Picker = destination === 'playlist' ? LazyPlaylistPicker : LazyCollectionPicker;
+  return <Suspense fallback={null}><Picker open onOpenChange={value => {if (!value) close();}} selection={{count: 1}} anchorRef={anchorRef} returnFocusRef={anchorRef}
     entries={entries} query={picker?.query ?? ''} onQueryChange={value => run(owned => owned.search(value))}
     loading={!picker || picker.phase === 'loading'} busy={picker?.phase === 'adding'}
     hasNext={picker?.next} hasPrevious={picker?.previous} onNext={picker?.next ? () => run(owned => owned.page()) : undefined}
@@ -49,7 +53,7 @@ function EntryPickerSurface({destination, target, ports, anchor, canCreate, onCl
     onRetry={ids => {const failures = picker?.receipt?.failures.map(row => row.itemId) ?? []; if (picker?.phase !== 'partial' || ids.length !== failures.length || ids.some((id, index) => id !== failures[index])) return; run(owned => owned.retry());}}
     onRetryOperation={picker?.phase === 'uncertain' ? () => run(owned => owned.retry()) : undefined}
     onRetryError={picker?.phase === 'error' || error ? () => run(owned => owned.retry()) : undefined}
-    result={result} error={error ?? (picker?.error ? t('next.selection.pickerFailed') : undefined)} />;
+    result={result} error={error ?? (picker?.error ? t('next.selection.pickerFailed') : undefined)} /></Suspense>;
 }
 
 /** Mounted once by the shell. It renders nothing until a screen effect opens a surface. */
@@ -77,11 +81,11 @@ export function EntryActionHost() {
       <p role="alert">{errorText(state.errorCode)}</p>
     </Dialog>;
   }
-  return <DeleteMediaDialog owner open onOpenChange={value => { if (!value && state.phase !== 'deleting' && state.phase !== 'confirming') entryActions.close(); }}
+  return <Suspense fallback={null}><LazyDeleteMediaDialog owner open onOpenChange={value => { if (!value && state.phase !== 'deleting' && state.phase !== 'confirming') entryActions.close(); }}
     returnFocusRef={anchor} selectionCount={1} preview={state.preview ?? null}
     confirmation={state.confirmation} onConfirmationChange={value => producer.current.setConfirmation(value)}
     removeFiles={state.removeFiles} onRemoveFilesChange={value => producer.current.setRemoveFiles(value)}
     onDelete={deleteNow} busy={state.phase === 'loading' || state.phase === 'confirming' || state.phase === 'deleting'}
     error={errorText(state.errorCode)} result={state.result}
-    ownerTag={<span>{t('next.selection.owner')}</span>} />;
+    ownerTag={<span>{t('next.selection.owner')}</span>} /></Suspense>;
 }

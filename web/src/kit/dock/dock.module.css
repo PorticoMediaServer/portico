@@ -107,8 +107,8 @@ button.identity:hover .expandTip, button.identity:focus-visible .expandTip { dis
 .tvCard[data-paused] .tvLine > i { background: rgba(237,245,250,.5); }
 .tvScrim { position: fixed; z-index: var(--layer-player); inset: 0; background: rgba(7,16,24,.5); }
 .tvFlyout { position: absolute; z-index: var(--layer-menu); right: 96px; top: 44px; width: 700px; padding: 30px; border-radius: 24px; overflow: hidden; background: #0f1d28; box-shadow: 0 40px 90px -20px rgba(0,0,0,.9), inset 0 0 0 1px rgba(237,245,250,.1); }
-.tvGlow { position: absolute; inset: 0; pointer-events: none; }
-.tvGlow > div > [data-artwork-status] { inset: -40%; width: 180%; height: 180%; filter: blur(80px) saturate(1.7) brightness(.7); opacity: .55; }
+.tvGlow { position: absolute; inset: 0; overflow: hidden; contain: strict; pointer-events: none; }
+.tvGlow > div > [data-artwork-status] { inset: auto; top: 50%; left: 50%; width: 45%; height: 45%; transform: translate3d(-50%, -50%, 0) scale(4); filter: blur(20px) saturate(1.7) brightness(.7); opacity: .55; }
 .tvShade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(15,29,40,.2), rgba(15,29,40,.75)); }
 .tvFlyout > :not(.tvGlow):not(.tvShade) { position: relative; }
 .tvHead { display: flex; gap: 26px; align-items: center; }

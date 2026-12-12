@@ -172,7 +172,7 @@ function Candidate({candidate, show, disabled, onUse}: {candidate: MatchCandidat
   // The server's own copy of the provider's poster (rule 7); a provider with none answers 404 and the letter tile stays.
   const poster = candidate.posterUrl && !noPoster ? candidate.posterUrl + (candidate.posterUrl.includes('?') ? '&' : '?') + 'size=small' : undefined;
   return <div className={styles.candidate}>
-    <span className={styles.candidatePoster} aria-hidden="true">{poster ? <img src={poster} alt="" loading="lazy" onError={() => setNoPoster(true)}/> : <i>{Array.from(candidate.title.trim())[0] ?? ''}</i>}</span>
+    <span className={styles.candidatePoster} aria-hidden="true">{poster ? <img src={poster} alt="" loading="lazy" decoding="async" onError={() => setNoPoster(true)}/> : <i>{Array.from(candidate.title.trim())[0] ?? ''}</i>}</span>
     <div><div className={styles.candidateTitle}><b>{candidate.title}</b>{candidate.year ? <span className={styles.candidateYear}>{candidate.year}</span> : null}<span className={styles.provider}>{providerName(candidate.provider)}</span></div>
       {candidate.originalTitle && candidate.originalTitle !== candidate.title ? <small>{candidate.originalTitle}</small> : null}
       {facts.length ? <div className={styles.facts}>{facts.map(([value, words]) => <span key={words} className={styles.fact} data-positive={value === 'same' || undefined}>{t(words)}</span>)}</div> : null}

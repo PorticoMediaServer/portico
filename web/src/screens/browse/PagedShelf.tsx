@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Shelf, type ShelfProps} from '../../kit/layout';
 import {Skeleton} from '../../kit/states';
+import {observeHomeIntersection} from '../home/visibility';
 import styles from './browse.module.css';
 
 type Slot<T> = Readonly<{kind: 'item'; value: T}> | Readonly<{kind: 'pending'}>;
@@ -20,8 +21,7 @@ export function PagedShelf<T>({items, getKey, renderItem, onItemFocus, onVisible
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     const element = root.current; if (!element) return;
-    const observer = new IntersectionObserver(entries => setVisible(entries.some(entry => entry.isIntersecting)));
-    observer.observe(element);return () => observer.disconnect();
+    return observeHomeIntersection(element, setVisible);
   }, []);
   const slots = useMemo<readonly Slot<T>[]>(() => [...items.map(value => ({kind: 'item' as const, value})), ...(hasMore ? [{kind: 'pending' as const}] : [])], [items, hasMore]);
   const visibleRange = useCallback((first: number, last: number) => {

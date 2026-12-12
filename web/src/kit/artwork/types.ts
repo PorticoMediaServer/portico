@@ -19,6 +19,10 @@ export type ArtworkProps = ArtStyleProps & Readonly<{
   fallback?: ReactNode;
   /** Show the loading skeleton shimmer while a supplied source is loading; false for ambient washes and transparent marks. */
   shimmer?: boolean;
+  /** Hint browser resource/decode prioritization; reserve `'high'` for the LCP hero foreground only. */
+  fetchPriority?: 'high' | 'low' | 'auto';
+  /** Native image loading hint when explicitly requested by callers. */
+  loading?: 'eager' | 'lazy';
   onStatusChange?: (status: ArtworkStatus) => void;
   onReady?: (source: ArtworkSource) => void;
   onError?: (source: ArtworkSource) => void;

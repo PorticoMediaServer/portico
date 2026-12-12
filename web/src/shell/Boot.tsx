@@ -24,7 +24,7 @@ function useBootNavigation() {
  * Home and the neutral avatar slot are drawn; no cached library facts enter. */
 export function BootShell({children}: {children: ReactNode}) {
   const {size, coarse, navigation} = useBootNavigation();
-  const brand = <Link className={shell.brand} to="/" aria-label={t('next.platform.appName')}><img src={wordmark} alt="" /></Link>;
+  const brand = <Link className={shell.brand} to="/" aria-label={t('next.platform.appName')}><img src={wordmark} alt="" decoding="async" /></Link>;
   const avatar = <span className={styles.avatar} aria-hidden="true" />;
   const home = <Link to="/" activeOptions={{exact: true}} activeProps={{'aria-current': 'page'}}><Icon name="i-home" size={22}/><span>{t('next.home.shell.home')}</span></Link>;
   return <div className={`${shell.shell} ${styles.shell}`} data-desktop={navigation === 'topbar'} data-size-class={size} data-pointer={coarse ? 'coarse' : 'fine'} data-navigation={navigation}>
@@ -35,7 +35,7 @@ export function BootShell({children}: {children: ReactNode}) {
         <header className={shell.phoneHeader}>{brand}{avatar}</header>
         <nav className={`${shell.tabbar} ${styles.tabs}`} aria-label={t('next.home.shell.main')}>{home}</nav>
       </> : <nav className={shell.rail} aria-label={t('next.home.shell.main')}>
-        {navigation === 'rail' ? <div className={shell.nativeRailMark}><span><img src={wordmark} alt={t('next.platform.appName')} /></span></div> : <div className={shell.railBrand}>{brand}</div>}
+        {navigation === 'rail' ? <div className={shell.nativeRailMark}><span><img src={wordmark} alt={t('next.platform.appName')} decoding="async" /></span></div> : <div className={shell.railBrand}>{brand}</div>}
         <div className={shell.railPrimary}><Link className={shell.railItem} to="/" aria-current="page"><Icon name="i-home" size={22}/><span data-nav-label>{t('next.home.shell.home')}</span></Link></div>
         <div className={shell.railBottom}>{avatar}</div>
       </nav>}

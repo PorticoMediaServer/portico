@@ -44,7 +44,7 @@ export function useReadLibrarySummary({context, libraryId, artwork, api, signal,
   }, [context, libraryId, api, signal, isCurrent, reportError, enabled]);
   const current = enabled && snapshot && snapshot.context === context && snapshot.libraryId === libraryId ? snapshot : undefined;
   const wash = current && current.covers.length > 0
-    ? <ReadLibraryWash covers={current.covers.flatMap((path, index) => {const cover = artwork.foreground(path, 760, 2 / 3, {group: libraryId, order: index});return cover ? [cover] : [];})}/>
+    ? <ReadLibraryWash covers={current.covers.flatMap((path, index) => {const cover = artwork.foreground(path, 160, 2 / 3, {group: libraryId, order: index});return cover ? [cover] : [];})}/>
     : undefined;
   const counts = (current?.publicationCounts ?? []).filter(row => row.count > 0).map(row => ({id: row.kind, role: 'context' as const,
     text: defaultI18n.t(row.atLeast ? 'lib.countAtLeast' : 'lib.count', {count: row.count, pivot: publicationPivot[row.kind] ?? row.kind})}));

@@ -1,14 +1,16 @@
+import {lazy, Suspense} from 'react';
 import {defaultI18n} from '@i18n';
 import {settingsRowIndex} from '@core/presentation/settings-spec.ts';
 import {OwnerRemoteSettings} from '@core/server-admin/remote-settings.ts';
 import {Button} from '../../../kit/controls';
 import {SettingsStringList} from '../../../kit/settings/SettingsStringList';
 import type {SettingsPageSnapshot} from '../Settings';
-import {RemoteSourcesPage} from '../remote-sources/RemoteSourcesPage';
 import {OwnerRemotePage, OwnAddressControl, OwnerRefusedAddresses, OwnerBlockedNetworks} from '../server-remote/OwnerRemotePage';
-import {MetadataSettingsPage} from '../metadata/MetadataSettingsPage';
 import {activeServerSection, canManageServerSection, type ServerSectionGateInput} from './access-gate';
 import type {SettingsRouteEnv, SettingsSectionSurface} from './types';
+
+const LazyRemoteSourcesPage = lazy(() => import('../remote-sources/RemoteSourcesPage').then(module => ({default: module.RemoteSourcesPage})));
+const LazyMetadataSettingsPage = lazy(() => import('../metadata/MetadataSettingsPage').then(module => ({default: module.MetadataSettingsPage})));
 
 /** Stable snapshot for self-loading owner pages that never enter the generic section loader. */
 export const selfLoadedPageSnapshot: SettingsPageSnapshot = Object.freeze({loading: false});
@@ -114,11 +116,11 @@ export function createServerRemoteMetadataSection(
           advanced={selected.section.advanced ? renderRows({advanced: selected.section.advanced}) : null} /> : null;
       }
       if (selected.section.scope === 'server' && selected.section.id === 'metadata' && metadataCurrent()) {
-        return <MetadataSettingsPage api={api} isCurrent={metadataCurrent} onLibraries={() => openSettings('libraries')} reportError={reportError}
-          recommendations={renderRows({groups: selected.section.groups?.filter(group => group.rows.some(row => row.id === 'metadata.titleDataset'))})} />;
+        return <Suspense fallback={null}><LazyMetadataSettingsPage api={api} isCurrent={metadataCurrent} onLibraries={() => openSettings('libraries')} reportError={reportError}
+          recommendations={renderRows({groups: selected.section.groups?.filter(group => group.rows.some(row => row.id === 'metadata.titleDataset'))})} /></Suspense>;
       }
       if (selected.section.id === 'remote-sources') {
-        return <RemoteSourcesPage api={api} serverId={viewer.serverId} viewerId={viewerId} isCurrent={current} reportError={reportError} openSection={openSettings} />;
+        return <Suspense fallback={null}><LazyRemoteSourcesPage api={api} serverId={viewer.serverId} viewerId={viewerId} isCurrent={current} reportError={reportError} openSection={openSettings} /></Suspense>;
       }
       return undefined;
     },

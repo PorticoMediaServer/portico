@@ -120,7 +120,7 @@ function unreachableText(row: MobileChooserRow, formatSeen: (iso: string) => str
 }
 function ChooserHeader({initial}: {initial?: string}) {
   return <header className={styles.header}>
-    <img src={wordmark} alt={t('accounts.brand')} />
+    <img src={wordmark} alt={t('accounts.brand')} decoding="async" />
     {initial && <span className={styles.avatar}><ProfileAvatarFace initial={initial} size={30} /></span>}
   </header>;
 }

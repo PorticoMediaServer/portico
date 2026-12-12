@@ -1,10 +1,10 @@
 /* desktop-read 1b/2/2c draw the library's wash as three covers, blurred and faded out. */
 .wash {
-  position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+  position: absolute; inset: 0; overflow: hidden; contain: strict; pointer-events: none;
   -webkit-mask-image: linear-gradient(180deg, var(--color-shadow) 0, color-mix(in srgb, var(--color-shadow) 60%, transparent) 45%, transparent 100%);
   mask-image: linear-gradient(180deg, var(--color-shadow) 0, color-mix(in srgb, var(--color-shadow) 60%, transparent) 45%, transparent 100%);
 }
-.frame { position: absolute; top: -40%; width: 48%; height: 150%; filter: blur(110px) saturate(1.6); opacity: .42; }
-.frame:nth-child(1) { left: -10%; }
-.frame:nth-child(2) { left: 28%; opacity: .32; }
-.frame:nth-child(3) { left: 62%; }
+.frame { position: absolute; top: 35%; width: 12%; height: 37.5%; transform: translate3d(-50%, -50%, 0) scale(4); filter: blur(28px) saturate(1.6); opacity: .42; }
+.frame:nth-child(1) { left: 14%; }
+.frame:nth-child(2) { left: 52%; opacity: .32; }
+.frame:nth-child(3) { left: 86%; }

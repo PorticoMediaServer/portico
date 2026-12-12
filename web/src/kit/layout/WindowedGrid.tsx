@@ -58,8 +58,10 @@ export function WindowedGrid<T>({collection, renderItem, renderPlaceholder, labe
   const rowHeight = typeof drawnHeight === 'function' ? drawnHeight(cardWidth) : drawnHeight;
   const total = snapshot.total ?? collection.pageSize, pitch = rowHeight + rowGap;
   const logicalHeight = Math.max(0, Math.ceil(total / columns) * pitch - rowGap), scrollHeight = Math.min(MAX_SCROLL_HEIGHT, logicalHeight);
+  const compressed = logicalHeight > MAX_SCROLL_HEIGHT;
   const usableHeight = Math.max(1, viewport.height - stickyOffset), maxPhysical = Math.max(1, scrollHeight - usableHeight), maxLogical = Math.max(1, logicalHeight - usableHeight);
-  const logicalTop = viewport.top * maxLogical / maxPhysical;
+  const logicalTop = compressed ? viewport.top * maxLogical / maxPhysical : viewport.top;
+  const scrollShift = compressed ? viewport.top - logicalTop : 0;
   const range = gridWindow(total, columns, pitch, logicalTop, usableHeight, overscanRows);
   const firstPage = collection.pageOf(range.renderFirst), lastPage = collection.pageOf(Math.max(range.renderFirst, range.renderLast));
   const subscribePages = useCallback((changed: () => void) => {
@@ -83,13 +85,14 @@ export function WindowedGrid<T>({collection, renderItem, renderPlaceholder, labe
   const jump = useCallback((index: number, focus = false, repeat = false) => {
     const element = root.current; if (!element || index < 0 || index >= total) return;
     if (focus) { pendingFocus.current = index; element.focus({preventScroll: true}); }
+    const liveLogicalTop = compressed ? element.scrollTop * maxLogical / maxPhysical : element.scrollTop;
     const rowTop = Math.floor(index / columns) * pitch, rowBottom = rowTop + rowHeight;
-    const target = focus && rowTop >= logicalTop && rowBottom <= logicalTop + usableHeight ? logicalTop : focus && rowBottom > logicalTop + usableHeight ? rowBottom - usableHeight : rowTop;
+    const target = focus && rowTop >= liveLogicalTop && rowBottom <= liveLogicalTop + usableHeight ? liveLogicalTop : focus && rowBottom > liveLogicalTop + usableHeight ? rowBottom - usableHeight : rowTop;
     // Alphabet/End jumps go straight to their sparse window instead of fetching every crossed page.
-    const instant = motion.reduced || !focus || Math.abs(target - logicalTop) > usableHeight * 2;
+    const instant = motion.reduced || !focus || Math.abs(target - liveLogicalTop) > usableHeight * 2;
     scrollLayout(element, 0, Math.min(maxPhysical, Math.max(0, target * maxPhysical / maxLogical)), instant, repeat);
     if (focus) setViewport(previous => ({...previous}));
-  }, [total, columns, pitch, rowHeight, logicalTop, usableHeight, maxPhysical, maxLogical, motion.reduced]);
+  }, [total, columns, pitch, rowHeight, compressed, usableHeight, maxPhysical, maxLogical, motion.reduced]);
   useLayoutEffect(() => {
     if (initialPosition.current === collection || initialIndex === undefined || !Number.isSafeInteger(initialIndex)
       || initialIndex < 0 || snapshot.total === undefined || snapshot.total <= 0 || viewport.width <= 0 || viewport.height <= 0) return;
@@ -126,12 +129,12 @@ export function WindowedGrid<T>({collection, renderItem, renderPlaceholder, labe
     // The exact original React child and its Artwork/source/action props stay with this slot.
     const node = <div key={slot.key} className={styles.gridItem} role="listitem" aria-posinset={index + 1} aria-setsize={snapshot.total ?? -1}
       tabIndex={-1} data-grid-index={index} data-item-id={slot.kind === 'item' ? slot.key : undefined} data-layout-item={slot.kind === 'item' ? slot.key : undefined}
-      style={{width: cardWidth, height: rowHeight, left: column * (cardWidth + gap), top: row * pitch - logicalTop + viewport.top + stickyOffset}}
+      style={{width: cardWidth, height: rowHeight, left: column * (cardWidth + gap), top: row * pitch + scrollShift + stickyOffset}}
       onFocusCapture={onFocusCapture}>
       <RetainedLayoutPaint.Provider value={false}>{content}</RetainedLayoutPaint.Provider>
     </div>;
     return {key: slot.key, node, content};
-  }), [contents, snapshot.total, columns, cardWidth, rowHeight, gap, pitch, logicalTop, viewport.top, stickyOffset]);
+  }), [contents, snapshot.total, columns, cardWidth, rowHeight, gap, pitch, scrollShift, stickyOffset]);
   const paintOwner = useMemo(() => ({collection, paintScope}), [collection, paintScope]);
   // Scrolling across buffered windows, a different original source, or a layout replacement
   // is not a removal animation; intra-window scroll pixels share the same quantized window.
@@ -167,8 +170,18 @@ export function WindowedGrid<T>({collection, renderItem, renderPlaceholder, labe
     onScroll={event => {
       const element = event.currentTarget;
       if (leavingCount.current > 0) setScrollCancel(count => count + 1);
-      setViewport(previous => previous.width === element.clientWidth && previous.height === element.clientHeight && previous.top === element.scrollTop
-        ? previous : {width: element.clientWidth, height: element.clientHeight, top: element.scrollTop});
+      const width = element.clientWidth, height = element.clientHeight, top = element.scrollTop;
+      setViewport(previous => {
+        if (previous.width === width && previous.height === height && previous.top === top) return previous;
+        // Skip intra-row scroll re-renders when the quantized visible window is unchanged and scrolling is uncompressed.
+        if (!compressed && leavingCount.current === 0 && (snapshot.total ?? 1) > 0 && previous.width === width && previous.height === height) {
+          const nextRange = gridWindow(total, columns, pitch, top, usableHeight, overscanRows);
+          if (nextRange.first === range.first && nextRange.last === range.last && nextRange.renderFirst === range.renderFirst && nextRange.renderLast === range.renderLast) {
+            return previous;
+          }
+        }
+        return {width, height, top};
+      });
     }}
     onBlurCapture={event => { const next = event.relatedTarget as HTMLElement | null; if (!next || !event.currentTarget.contains(next) || !next.closest('[data-item-id]')) setFocused(null); }}
     onKeyDown={event => {

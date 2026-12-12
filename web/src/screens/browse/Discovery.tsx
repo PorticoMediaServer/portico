@@ -1,10 +1,9 @@
 import {useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {defaultI18n} from '@i18n';
-import {heroSpec} from '@design';
 import type {LibraryContentService, ContentEntry, ContentRoute, ContentSection} from '@core/library-content.ts';
 import type {TextEnvironment} from '@portico/client-core/kit-model';
 import {useI18n} from '../../shell/i18n';
-import type {ShellArtwork} from '../../shell/artwork';
+import {artworkDpr, heroBackdropPixels, type ShellArtwork} from '../../shell/artwork';
 import {HomeSkeleton, StateView} from '../../kit/states';
 import {useLoadingClock} from '../detail/Loading';
 import {Artwork} from '../../kit/artwork';
@@ -112,8 +111,8 @@ export function LibraryDiscoveryScreen({menuContext, service, route, header, emp
     primary={{id: 'retry', label: t('next.states.tryAgain'), onPress: () => {void service.retry();}}}/></>;
   const orderBase = new Map<string, number>(); let offset = 0;
   for (const section of ordered) {orderBase.set(section.id, offset); offset += section.entries.length;}
-  const dpr = globalThis.devicePixelRatio ?? 1;
-  const heroPixels = Math.max(width, heroSpec.backdropWidth[platform === 'desktop' || sizeClass === 'medium' ? 'web' : 'phone']) * dpr;
+  const dpr = artworkDpr();
+  const heroPixels = heroBackdropPixels(width, platform, sizeClass);
   const heroAppearance = {showBackdrops: appearance.backdrops};
   const renderSection = (section: ContentSection) => {
       // Music's authored quick grid precedes Mixes on both web widths. Its entries
@@ -149,7 +148,7 @@ export function LibraryDiscoveryScreen({menuContext, service, route, header, emp
     {heroCandidates.length > 0 && <div ref={heroVisible.ref} className={styles.discoverHero} data-discover-hero="">
       <HomeHero<DiscoverHeroCandidate> candidates={heroCandidates} visible={heroVisible.visible} reducedMotion={preferences?.reducedMotion ?? reducedMotion}
         renderReason={slide => slide.reason}
-        logoSource={(slide, context) => slide.artwork.logoUrl ? artwork.foreground(slide.artwork.logoUrl, 920 * dpr, 3, {group: 'library-discover-hero-logo', order: context.index, priority: 'high'}) : undefined}
+        logoSource={(slide, context) => slide.artwork.logoUrl ? artwork.foreground(slide.artwork.logoUrl, (platform === 'desktop' ? 440 : 320) * dpr, 3, {group: 'library-discover-hero-logo', order: context.index, priority: 'high'}) : undefined}
         renderMetadata={slide => slide.facts?.length || slide.progress !== undefined
           ? <HeroFacts parts={slide.facts ?? []} platform={platform} sizeClass={sizeClass} runtimeChip>{slide.progress !== undefined && slide.remaining && <HeroProgress progress={slide.progress} remaining={slide.remaining}/>}</HeroFacts>
           : null}
@@ -171,7 +170,7 @@ export function LibraryDiscoveryScreen({menuContext, service, route, header, emp
 }
 function RecentTiles({section, actions, artwork, nowPlayingAlbumId, selection, wrapCard, base}: {section: ContentSection; actions: DiscoveryBindings['actions']; artwork: ShellArtwork; nowPlayingAlbumId?: string;
   selection?: CatalogueDocumentSelection; wrapCard: (base: BrowseItemActions, entry: ContentEntry) => BrowseItemActions; base: number}) {
-  const artSize = (useShellWidth() >= 1024 ? 76 : 52) * devicePixelRatio;
+  const artSize = (useShellWidth() >= 1024 ? 76 : 52) * artworkDpr();
   const heading = discoveryHeading(section);
   return <section className={styles.section} aria-label={heading}>
     <header className={styles.heading}><h2>{heading}</h2></header>

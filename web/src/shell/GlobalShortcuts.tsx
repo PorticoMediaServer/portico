@@ -1,7 +1,8 @@
-import {useEffect, useRef, useState} from 'react';
-import {KeyboardShortcuts} from '../kit/states';
+import {lazy, Suspense, useEffect, useRef, useState} from 'react';
 import {router} from '../router';
 import type {ShellPlaybackBinding} from './Playback';
+
+const LazyKeyboardShortcuts = lazy(() => import('../kit/states/KeyboardShortcuts').then(module => ({default: module.KeyboardShortcuts})));
 
 const IGNORED_TARGET = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="slider"],[role="menu"],[role="dialog"],[role="alertdialog"]';
 const BLOCKING_SURFACES = '[role="dialog"],[role="alertdialog"],[role="menu"],[aria-modal="true"],[data-watch-screen]';
@@ -61,6 +62,7 @@ export function GlobalShortcuts({playback, onSearch}: {playback: Pick<ShellPlayb
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
   }, []);
-  return <KeyboardShortcuts open={open} onOpenChange={setOpen} initialSection="anywhere"
-    skipBackSeconds={playback.skips.back} skipForwardSeconds={playback.skips.forward} returnFocusRef={returnFocus}/>;
+  if (!open) return null;
+  return <Suspense fallback={null}><LazyKeyboardShortcuts open={open} onOpenChange={setOpen} initialSection="anywhere"
+    skipBackSeconds={playback.skips.back} skipForwardSeconds={playback.skips.forward} returnFocusRef={returnFocus}/></Suspense>;
 }

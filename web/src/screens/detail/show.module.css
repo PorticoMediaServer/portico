@@ -19,7 +19,7 @@
 
 .facts dd { margin: 0; color: var(--color-text); }
 
-.personLink { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; border-radius: 3px; box-shadow: inset 0 -1px 0 color-mix(in srgb,var(--color-text) 20%,transparent); transition: box-shadow 160ms var(--ease-out), color 160ms var(--ease-out); }
+.personLink { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; border-radius: 3px; box-shadow: inset 0 -1px 0 color-mix(in srgb,var(--color-text) 20%,transparent); transition: color 160ms var(--ease-out); }
 
 .personLink:hover { color: var(--color-text); box-shadow: inset 0 -1px 0 color-mix(in srgb,var(--color-text) 70%,transparent); }
 

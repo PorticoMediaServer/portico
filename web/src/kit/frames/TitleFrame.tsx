@@ -6,7 +6,7 @@ import {HeroTitleLogo} from '../layout';
 import {Icon, type IconName} from '../Icon';
 import {usePhone} from '../overlays/shared';
 import {Skeleton} from '../states';
-import {PageStateFrame, type FrameBack, type PageStateProps} from './frames';
+import {PageStateFrame, type FrameBack, type PageStateProps} from './page-frame';
 import type {AboutValue} from './title-parts';
 import styles from './title.module.css';
 

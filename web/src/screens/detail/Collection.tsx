@@ -111,7 +111,7 @@ export function CollectionScreen({context, libraryId, collectionId, onOpen, onBa
     onPress: () => runScreenCommand(context, () => playAll(collectionId, true, life.signal(), current))}] : [];
   const backdrop = collection.backdropUrl ?? films.find(film => film.backdropUrl)?.backdropUrl;
   return <><TitleFrame back={back}
-    art={backdrop ? <AmbientArt treatment="title" source={context.artwork.ambient(backdrop)} foreground={context.artwork.foreground(backdrop, phone ? 800 : 1920, 16 / 9)} /> : undefined}
+    art={backdrop ? <AmbientArt treatment="title" fetchPriority="high" source={context.artwork.ambient(backdrop)} foreground={context.artwork.foreground(backdrop, phone ? 800 : 1920, 16 / 9, {priority: 'high'})} /> : undefined}
     kicker={{icon: 'i-layers', label: t('next.detail.collection')}} title={collection.title} metadata={<TitleFactsLine parts={facts} />}
     primary={playAll ? {icon: 'i-play', label: t('next.cards.playAll'), disabled: !anyPlayable, onPress: () => runScreenCommand(context, () => playAll(collectionId, false, life.signal(), current))} : undefined}
     actions={actions} synopsis={collection.overview}

@@ -244,7 +244,7 @@ export function ShowBody({binding, compact = false, selection}: {binding: ShowBi
     const source = show.backdropUrl ?? show.posterUrl;
     const logo = show.logoUrl ? art.foreground(show.logoUrl, phone ? 640 : 920, 3, {priority: 'high'}) : undefined;
     return <div data-show-id={show.id}><TitleFrame
-      art={showBackdrops && <AmbientArt treatment={phone ? 'phone' : 'title'} source={art.ambient(source)} foreground={art.foreground(source, phone ? 800 : 1920, 16 / 9, {priority: 'high'})} />}
+      art={showBackdrops && <AmbientArt treatment={phone ? 'phone' : 'title'} fetchPriority="high" source={art.ambient(source)} foreground={art.foreground(source, phone ? 800 : 1920, 16 / 9, {priority: 'high'})} />}
       back={binding.context.effects.back ? {label: t('next.states.back'), onPress: () => runScreenCommand(binding.context, () => { binding.current(data); binding.context.effects.back?.(); })} : undefined}
       title={show.title} logo={logo} metadata={titleFacts} primary={framePrimary} actions={frameActions} synopsis={show.overview} credits={frameCredits}
       tabs={{items: tabItems, value: tab, onValueChange: onTab}}>{panel}</TitleFrame></div>;

@@ -2,7 +2,7 @@ import {profileTargetKey, switchAuthorityKey, switchOfferKey} from './profile-of
 import {enterContinuesProfile, profileContinueEnabled, profileDialogText} from './profile-pin-enter';
 import {usePINLockSeconds} from '../kit/accounts/pin-feedback';
 import type {ManageGate} from './manage-gate';
-import {useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode} from 'react';
+import {lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode} from 'react';
 import {Link, useNavigate, useRouterState} from '@tanstack/react-router';
 import {ownerSwitchContextAllowed} from '../platform/secure-pending';
 import {defaultI18n} from '@i18n';
@@ -26,7 +26,9 @@ import type {OwnerActivityProps} from './Activity';
 import {LibraryNavigation, RailScroll} from './LibraryNavigation';
 import {DesktopNavigation} from './DesktopNavigation';
 import {usePageWindowChrome} from './window-chrome';
-import {SwitchProfileServerHost, HostedServerOpening, type SwitchProfileServerOpening, type HostedSwitchSelection} from './SwitchProfileServerHost';
+import {SwitchProfileServerHost, type SwitchProfileServerOpening, type HostedSwitchSelection} from './SwitchProfileServerHost';
+
+const HostedServerOpening = lazy(() => import('./HostedServerOpening').then(module => ({default: module.HostedServerOpening})));
 import {PendingChanges} from './PendingChanges';
 import type {Outbox} from '@core/outbox.ts';
 import {ConnectionAway} from './ConnectionAway';
@@ -231,7 +233,7 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
     void navigate(twoStepSetupOwed ? {to: '/settings', search: {scope: 'account', section: 'profile'}, replace: true} : {to: '/', replace: true});
     if (onSwitchServer) void onSwitchServer(serverId);
   };
-  if (hostedSelection) return <HostedServerOpening selection={hostedSelection} cancel={() => setHostedSelection(undefined)} onComplete={completeHosted} />;
+  if (hostedSelection) return <Suspense fallback={null}><HostedServerOpening selection={hostedSelection} cancel={() => setHostedSelection(undefined)} onComplete={completeHosted} /></Suspense>;
   const captionRenderer = windowChrome ?? chrome.renderer;
   return <div className={styles.shell} data-shell-root data-desktop={desktop} data-size-class={sizeClass} data-pointer={coarsePointer ? 'coarse' : 'fine'} data-navigation={navigation} data-has-dock={dockVisible} data-window-os={chrome.os} data-window-fullscreen={chrome.fullscreen}>
     <a className={styles.skip} href="#portico-content">{t('next.home.shell.skip')}</a>
@@ -241,7 +243,7 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
     {captionRenderer && <div data-window-chrome-host data-window-no-drag>{captionRenderer}</div>}
     <div className={styles.navigation} data-shell-navigation>
       {desktop ? <nav className={styles.topnav} data-solid={scrolled} data-window-drag-region="page-topbar" aria-label={t('next.home.shell.main')}>
-        <Link className={styles.brand} to="/" data-window-no-drag aria-label={t('next.platform.appName')}><img src={wordmark} alt="" /></Link>
+        <Link className={styles.brand} to="/" data-window-no-drag aria-label={t('next.platform.appName')}><img src={wordmark} alt="" decoding="async" /></Link>
         <DesktopNavigation libraries={identity.libraries} liveAvailable={identity.liveAvailable} activeLibraryId={activeLibrary} liveActive={pathname === '/live' || pathname.startsWith('/live/')} moreOpen={moreOpen} onMoreOpenChange={setMoreOpen} />
         <div className={styles.tools} data-window-no-drag>
           {pending}
@@ -255,9 +257,9 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
           {account}
         </div>
       </nav> : !compact ? <nav className={styles.rail} data-window-drag-region="rail-empty" aria-label={t('next.home.shell.main')}>
-        {sizeClass === 'medium' && <div className={styles.nativeRailMark}><span><img src={wordmark} alt={t('next.platform.appName')} /></span></div>}
+        {sizeClass === 'medium' && <div className={styles.nativeRailMark}><span><img src={wordmark} alt={t('next.platform.appName')} decoding="async" /></span></div>}
         {sizeClass === 'expanded' && <div className={styles.railBrand} data-window-no-drag>
-          {navigation === 'sidebar' && <Link className={styles.brand} to="/" aria-label={t('next.platform.appName')}><img src={wordmark} alt="" /></Link>}
+          {navigation === 'sidebar' && <Link className={styles.brand} to="/" aria-label={t('next.platform.appName')}><img src={wordmark} alt="" decoding="async" /></Link>}
           <button type="button" className={styles.collapse} aria-label={t(sidebarCollapsed ? 'web.shell.expand' : 'web.shell.collapse')} aria-expanded={!sidebarCollapsed} onClick={toggleSidebar}><Icon name="i-panels" size={22} /></button>
         </div>}
         <RailScroll scrollKey={`${navigation}:${identity.libraries.length}:${identity.liveAvailable}:${waiting > 0}`}>
@@ -277,7 +279,7 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
           </div>
         </RailScroll>
       </nav> : <>
-        <header className={styles.phoneHeader}><Link className={styles.brand} to="/" aria-label={t('next.platform.appName')}><img src={wordmark} alt="" /></Link><div className={styles.phoneTools}>
+        <header className={styles.phoneHeader}><Link className={styles.brand} to="/" aria-label={t('next.platform.appName')}><img src={wordmark} alt="" decoding="async" /></Link><div className={styles.phoneTools}>
           {pending}
           {account}
         </div></header>

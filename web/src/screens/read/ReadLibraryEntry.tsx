@@ -182,7 +182,7 @@ function LibraryRows({resources, libraryId, name, comic, view, onMore, onRetry, 
         {id: 'count', text: comic ? t('next.reader.volumeCount', {count: summary.count}) : t('lib.count', {count: summary.count, pivot: 'books'}), role: 'context' as const},
         {id: 'read', text: t('next.reader.seriesReadCount', {read: defaultI18n.number(summary.readCount), count: defaultI18n.number(summary.count)}), role: 'identity' as const},
       ]},
-      covers: summary.preview.map(item => resources.artwork.foreground(item.coverUrl, 380, 2 / 3) ?? {id: item.id, generated: {title: item.title, glyph: Array.from(item.title)[0] ?? '', tint: generatedCoverTint(item.title)}}),
+      covers: summary.preview.map(item => resources.artwork.foreground(item.coverUrl, 160, 2 / 3) ?? {id: item.id, generated: {title: item.title, glyph: Array.from(item.title)[0] ?? '', tint: generatedCoverTint(item.title)}}),
       segments: summary.preview.length === summary.count && summary.preview.every(item => previewMarks.has(item.id))
         ? summary.preview.map(item => ({id: item.id, state: previewMarks.get(item.id)!.read ? 'read' as const : 'unread' as const})) : [],
       visible: true,
@@ -212,8 +212,8 @@ function LibraryRows({resources, libraryId, name, comic, view, onMore, onRetry, 
         <CollectionBanner kindLabel={newspaper.latest.issueDate === today || newspaper.latest.issueDate === today.slice(0, 7) ? t('next.reader.todaysPaper') : t('next.reader.onThisDay')}
           model={{title: newspaper.name, caption: [], detail: []}}
           description={t('next.reader.archiveIssues', {date: calendarDate(defaultI18n, newspaper.latest.issueDate), count: newspaper.issueCount})}
-          covers={[resources.artwork.foreground(newspaper.latest.item.coverUrl, 1000, 3 / 4)].flatMap(cover => cover ? [cover] : [])}
-          artwork={resources.artwork.foreground(newspaper.latest.item.coverUrl, 1000, 3 / 4)} fallback={generated(newspaper.latest.item)}
+          covers={[resources.artwork.foreground(newspaper.latest.item.coverUrl, 160, 3 / 4)].flatMap(cover => cover ? [cover] : [])}
+          artwork={resources.artwork.foreground(newspaper.latest.item.coverUrl, platform === 'desktop' ? 960 : 640, 3 / 4)} fallback={generated(newspaper.latest.item)}
           actionLabel={t('next.reader.readThisEdition')} actionVariant="primary"
           onAction={newspaper.latest.item.inventoryAvailable ? () => {if (resources.bindings.authority.isCurrent()) void router.navigate(readChosenDestination(newspaper.latest.item.id)).catch(resources.reportError);} : undefined}
           visible disabled={!newspaper.latest.item.inventoryAvailable}

@@ -145,7 +145,7 @@ function OfflineThumb({id, revision, port}: {id: string; revision: number; port?
     };
   }, [id, revision, port]);
   if (!url) return null;
-  return <img src={url} alt="" width={40} height={40} />;
+  return <img src={url} alt="" width={40} height={40} loading="lazy" decoding="async" />;
 }
 
 /** In-app reader overlay for Desktop offline books using a byte-range ReaderSource (never shelling out to OS viewer). */
@@ -396,7 +396,7 @@ export function LaunchUnreachableScreen({facts, onRetry, onSwitchServer, now: fi
       <video ref={surfaceRef} playsInline preload="none" aria-label={t('next.dock.nowPlaying')} />
     </div>}
     <StateLayout className={styles.page} backdrop={{kind: 'colour', shape: width < 600 ? 'top' : 'side'}} tone="warning" icon="i-srvoff"
-      chrome={<img className={bootStyles.stateBrand} src={wordmark} alt={t('next.platform.appName')}/>}
+      chrome={<img className={bootStyles.stateBrand} src={wordmark} alt={t('next.platform.appName')} decoding="async"/>}
       contentStyle={{top: width >= 1024 ? 500 : 250}}
       title={computerOffline ? t('next.boot.offline') : facts.serverName ? t('next.states.cantReach', {server: facts.serverName}) : t('next.states.cantReachServer')}
       retry={facts.retrying ? {progress: null, label: t('next.states.retrying')} : {progress: retryProgress(facts.startedAt, facts.nextRetryAt, now), label: t('next.states.retryIn', {seconds: retrySeconds(facts.nextRetryAt, now)})}}

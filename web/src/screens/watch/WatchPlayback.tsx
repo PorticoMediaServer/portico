@@ -1,21 +1,14 @@
 import {subscribePresentation} from '../../shell/fact-hooks';
-import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
+import {lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps} from 'react';
 import {defaultI18n} from '@i18n';
 import {playbackIdentity} from '@core/presentation/kit-model/index.ts';
 import {sameFence, type PlaybackFence} from '../../../../packages/player-core/src/index.ts';
 import {entrySubject} from '../../platform/playback/subject';
 import type {WebPlaybackRuntimeSnapshot, WebShellPlaybackRuntime} from '../../platform/playback';
 import {playOnOffered, type PlayOnSnapshot} from '../../platform/playback/play-on';
-import {CastPlayback} from '../../kit/player';
 import {ListeningNotice} from '../../kit/media/ListeningNotice';
 import {DockHost, DockNotice, MediaSurface, type DockBinding, type DockNoticeData, type DockPresentation} from '../../kit/dock';
-import {WatchScreen} from './WatchScreen';
 import {useVideoGesture} from './use-video-gesture';
-import {WatchSkipPrompt} from './SkipPrompt';
-import {WatchUndoPrompt} from './UndoPrompt';
-import {WatchMetadataPrompt} from './MetadataPrompt';
-import {WatchUpNextPrompt} from './UpNextPrompt';
-import {WatchStillWatchingPrompt} from './StillWatchingPrompt';
 import {watchStillWatching} from './still-watching';
 import {preferenceValue} from '@core/preferences.ts';
 import {useListeningOwner} from './listening/use-listening-owner';
@@ -23,10 +16,7 @@ import type {ListeningSettingsInput} from './listening/library-settings';
 import {AudiobookHost} from './listening/AudiobookHost';
 import {WatchMusicNowPlaying} from './music/NowPlaying';
 import {MusicExpansionSurface, useMusicExpansion} from './music/expansion-owner';
-import {WatchCapacityWait} from './CapacityWait';
-import {WatchStartFailure, WatchStartTimedOut} from './StartFailure';
-import {StartingPlayer, startsInPlayer} from './StartingPlayer';
-import {StartPreparationNotice} from './StartPreparationNotice';
+import {startsInPlayer} from './start-display';
 import type {WatchBindings, WatchSurfaces, WatchGeometry} from './types';
 import type {WatchDockPanelOffer} from './dock-panel-opening';
 import type {LiveChromePort} from '../live/live-chrome-types';
@@ -40,7 +30,62 @@ import {fenceKey, localVideoSurfaceActive, playbackPresentation, PlaybackPresent
 import {PlaybackMediaOwner} from '../../shell/playback-media-owner';
 import {useShellWidth} from '../../shell/viewport';
 import {ExpandedPlaybackFocus} from './expanded-focus';
+import {playbackStructuralEqual} from './playback-snapshot-selector';
 import styles from './playback-host.module.css';
+
+const LazyWatchVideoHost = lazy(() => import('./WatchVideoHost').then(module => ({default: module.WatchVideoHost})));
+const LazyWatchStartStates = lazy(() => import('./WatchStartStates').then(module => ({default: module.WatchStartStates})));
+const LazyCastPlayback = lazy(() => import('../../kit/player/CastPlayback').then(module => ({default: module.CastPlayback})));
+
+function useSelectedRuntimeSnapshot(
+  runtime: WebShellPlaybackRuntime | undefined,
+  equal: (previous: WebPlaybackRuntimeSnapshot, next: WebPlaybackRuntimeSnapshot) => boolean,
+): WebPlaybackRuntimeSnapshot | undefined {
+  const retained = useRef<{runtime: WebShellPlaybackRuntime | undefined; value: WebPlaybackRuntimeSnapshot | undefined}>({runtime: undefined, value: undefined});
+  const subscribe = useCallback((notify: () => void) => {
+    if (!runtime) return () => {};
+    return runtime.subscribe(() => {
+      const next = runtime.getSnapshot();
+      const current = retained.current;
+      if (current.runtime === runtime && current.value && equal(current.value, next)) return;
+      notify();
+    });
+  }, [runtime, equal]);
+  const getSnapshot = useCallback((): WebPlaybackRuntimeSnapshot | undefined => {
+    if (!runtime) {
+      retained.current = {runtime: undefined, value: undefined};
+      return undefined;
+    }
+    const next = runtime.getSnapshot();
+    const current = retained.current;
+    if (current.runtime === runtime && current.value && equal(current.value, next)) return current.value;
+    retained.current = {runtime, value: next};
+    return next;
+  }, [runtime, equal]);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+function useLiveRuntimeSnapshot(runtime: WebShellPlaybackRuntime | undefined, fallback: WebPlaybackRuntimeSnapshot, active: boolean): WebPlaybackRuntimeSnapshot {
+  const subscribe = useCallback((notify: () => void) => active && runtime ? runtime.subscribe(notify) : () => {}, [active, runtime]);
+  const read = useCallback(() => active && runtime ? runtime.getSnapshot() : fallback, [active, runtime, fallback]);
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+/** Tick-isolated expanded music surface: receives live ticks only when music Now Playing is open or transitioning. */
+const LiveMusicNowPlaying = memo(function LiveMusicNowPlaying({runtime, fallback, active, ...props}: Omit<ComponentProps<typeof WatchMusicNowPlaying>, 'snapshot'> & {
+  runtime: WebShellPlaybackRuntime | undefined; fallback: WebPlaybackRuntimeSnapshot; active: boolean;
+}) {
+  const live = useLiveRuntimeSnapshot(runtime, fallback, active);
+  return <WatchMusicNowPlaying {...props} snapshot={live} />;
+});
+
+/** Tick-isolated expanded audiobook surface: receives live ticks only when expanded. */
+const LiveAudiobookHost = memo(function LiveAudiobookHost({runtime, fallback, active, ...props}: Omit<ComponentProps<typeof AudiobookHost>, 'snapshot'> & {
+  runtime: WebShellPlaybackRuntime | undefined; fallback: WebPlaybackRuntimeSnapshot; active: boolean;
+}) {
+  const live = useLiveRuntimeSnapshot(runtime, fallback, active);
+  return <AudiobookHost {...props} snapshot={live} />;
+});
 
 export type WatchPlaybackProps = Readonly<{binding?: WatchBindings; context?: WatchPlaybackContext; surfaces?: WatchSurfaces; geometry?: WatchGeometry; live?: LiveChromePort}>;
 const noSubscription = () => () => {};
@@ -174,7 +219,7 @@ function CurrentListeningNotice({snapshot, phone}: {snapshot: WebPlaybackRuntime
 /** This parent and its one video stay mounted through routes AND authority handovers. */
 export function WatchPlayback({binding, context, surfaces, geometry, live}: WatchPlaybackProps) {
   const runtime = binding?.runtime;
-  const snapshot = useSyncExternalStore<WebPlaybackRuntimeSnapshot | undefined>(runtime?.subscribe ?? noSubscription, runtime?.getSnapshot ?? noSnapshot, runtime?.getSnapshot ?? noSnapshot);
+  const snapshot = useSelectedRuntimeSnapshot(runtime, playbackStructuralEqual);
   const canReport = useSyncExternalStore(subscribeFeedback, feedbackAvailable, () => false);
   const feedbackTarget = binding && snapshot ? watchFeedbackTarget(binding, snapshot) : undefined;
   const width = useShellWidth(), phone = width < 1024;
@@ -234,8 +279,9 @@ export function WatchPlayback({binding, context, surfaces, geometry, live}: Watc
   const starting = useMemo(() => snapshot?.starting && binding && !startsInPlayer(snapshot.starting.display) ? startingDock(snapshot.starting, binding.environment, binding.artwork) : undefined, [snapshot?.starting, binding]);
   const dockBinding: DockBinding | undefined = useMemo(() => runtime && binding ? {
     getSnapshot: () => runtime.dock.getSnapshot(), onAction: action => {
+      const liveFence = runtime.getSnapshot().fence;
       if(!action.remote&&['lyrics','queue','chapters','speed','sleep'].includes(action.kind)){
-        if(listening&&snapshot?.fence&&sameFence(snapshot.fence,action.fence)){try{listening.owner.requestDock(listening.state,action.kind as 'lyrics'|'queue'|'chapters'|'speed'|'sleep',document.activeElement instanceof HTMLElement?document.activeElement:undefined);}catch(error){if(listening.owner.canReportDock(listening.state))binding.reportError(error);}}
+        if(listening&&liveFence&&sameFence(liveFence,action.fence)){try{listening.owner.requestDock(listening.state,action.kind as 'lyrics'|'queue'|'chapters'|'speed'|'sleep',document.activeElement instanceof HTMLElement?document.activeElement:undefined);}catch(error){if(listening.owner.canReportDock(listening.state))binding.reportError(error);}}
       }else if (!action.remote && (action.kind === 'subtitles-audio' || action.kind === 'options')) {
         if (dockPanels && sameFence(dockPanels.fence, action.fence)) dockPanels.request(action.kind);
       } else if (action.kind === 'play-on' && cast && castAvailable) {
@@ -246,7 +292,7 @@ export function WatchPlayback({binding, context, surfaces, geometry, live}: Watc
         }
       } else void runtime.onAction(action).catch(binding.reportError);
     },
-  } : undefined, [runtime, binding, cast, castAvailable, dockPanels,listening,snapshot]);
+  } : undefined, [runtime, binding, cast, castAvailable, dockPanels, listening]);
   const expanded = !!snapshot?.dock.local?.expanded;
   const focusOwner = useRef<ExpandedPlaybackFocus | null>(null);
   useLayoutEffect(() => {
@@ -388,16 +434,12 @@ export function WatchPlayback({binding, context, surfaces, geometry, live}: Watc
   const layout = width < 1024 ? 'phone' : globalThis.matchMedia?.('(pointer: coarse)').matches ? 'tablet' : 'desktop';
   // f6e hides the player's own chrome only while this exact dialog is really admitted.
   const stillWatching = policy && snapshot ? watchStillWatching(policy, snapshot) : null;
-  const drawnSurfaces: WatchSurfaces = {...surfaces, available: [...new Set([...(surfaces?.available ?? []), ...(castAvailable ? ['play-on' as const] : [])])], render: surfaces?.render ?? (() => null),
+  const drawnSurfaces: WatchSurfaces = useMemo(() => ({...surfaces, available: [...new Set([...(surfaces?.available ?? []), ...(castAvailable ? ['play-on' as const] : [])])], render: surfaces?.render ?? (() => null),
     more: [...(surfaces?.more ?? []), ...(canReport && feedbackTarget ? [{id: 'report-problem', label: defaultI18n.t('web.player.error.report'),
       action: () => {dispatchWatchFeedback(feedbackTarget, {available: feedbackAvailable, open: openFeedback});}}] : [])],
     playOn: cast && castAvailable ? {active: remoteState?.panel === 'play-on', open: anchor => {castAnchor.current = anchor ?? null;cast.controller.openPlayOn();}, close: () => cast.controller.closePanel()} : surfaces?.playOn,
     ...(stillWatching ? {modal: 'still-watching' as const} : {}),
-    prompts: <>{surfaces?.prompts}{policy && snapshot && <><WatchSkipPrompt binding={policy} snapshot={snapshot} expanded={expanded} controlsVisible={controlsVisible} layout={layout} />
-      <WatchUndoPrompt binding={policy} snapshot={snapshot} expanded={expanded} controlsVisible={controlsVisible} layout={layout} />
-      {runtime && <WatchMetadataPrompt runtime={runtime} snapshot={snapshot} expanded={expanded} controlsVisible={controlsVisible} layout={layout} />}
-      <WatchUpNextPrompt binding={policy} snapshot={snapshot} expanded={expanded} controlsVisible={controlsVisible} layout={layout} artwork={binding!.artwork} environment={binding!.environment} />
-      <WatchStillWatchingPrompt binding={policy} snapshot={snapshot} expanded={expanded} layout={layout} environment={binding!.environment} /></>}</>};
+  }), [surfaces, castAvailable, canReport, feedbackTarget, cast, remoteState?.panel, stillWatching]);
   const remote = remoteState?.remote;
   const visualId = remote?.phase === 'playing' ? remoteState?.cast.receiver?.itemId : remote?.itemId;
   const item = visualId ? cast?.item(visualId) : undefined;
@@ -415,26 +457,34 @@ export function WatchPlayback({binding, context, surfaces, geometry, live}: Watc
   const videoCurrent = useCallback(() => musicCurrent() && (!policy || !watchStillWatching(policy, policy.getSnapshot())), [musicCurrent, policy]);
   const videoGesture = useVideoGesture(binding, snapshot, phone && activeVideo && !snapshot?.nativeVideoSurfaceActive
     && !fullscreen && !pipActive && !drawnSurfaces.modal && !remoteState?.remote, videoCurrent, dockSlot, expandedSlot, musicBar);
+  const dockLiveActive = !expanded || !!remotePlaying || !!musicMotion.scope || videoGesture.retain;
+  const subscribeDockState = useCallback((notify: () => void) => runtime ? runtime.subscribe(notify) : () => {}, [runtime]);
+  const musicLiveActive = (expanded && !remotePlaying && snapshot?.presentation?.kind === 'music') || !!musicMotion.scope;
+  const audiobookLiveActive = expanded && !remotePlaying && snapshot?.presentation?.kind === 'audiobook';
+  const videoLiveActive = (expanded && !remotePlaying && snapshot?.presentation?.kind !== 'music' && snapshot?.presentation?.kind !== 'audiobook') || videoGesture.active || videoGesture.retain;
+  const videoNeeded = !!playerStart || snapshot?.presentation?.kind === 'video' || videoGesture.active || videoGesture.retain;
+  const [videoMounted, setVideoMounted] = useState(videoNeeded);
+  useLayoutEffect(() => { if (!videoMounted && videoNeeded) setVideoMounted(true); }, [videoMounted, videoNeeded]);
+  const startPreparation = snapshot ? currentStartPreparation(snapshot, remotePlaying) : undefined;
+  const showStarting = !!playerStart && startingPlayerShown(snapshot);
+  const hasStartState = !!snapshot && (!!snapshot.capacityWait || !!startPreparation || (!!binding && showStarting) || (!!binding && !!snapshot.startTimedOut) || (!!binding && !!snapshot.startFailure));
+  const castUiActive = !!cast && !!binding && !!visuals && !!remoteState && (!!remoteState.remote || remoteState.panel !== null || !!remoteState.cast.takeover);
   return <div ref={host} className={styles.dock} data-phone={phone} data-shell-dock data-watch-playback-host data-music-expanded={!phone && expanded && !remotePlaying && snapshot?.presentation?.kind === 'music' ? 'true' : undefined}>
-    {snapshot && dockBinding && <div ref={musicBar} className={styles.localDock} data-covered={!!remote && !alongside} data-music-retained={!!musicMotion.scope || undefined} data-video-retained={videoGesture.retain && expanded || undefined} inert={expanded && !remotePlaying || undefined} aria-hidden={expanded && !remotePlaying || undefined}><DockHost state={snapshot.dock} presentations={presentations} binding={dockBinding} layout={phone ? 'phone' : 'desktop'} artSlotRef={dockSlot} videoSurface={!!activeVideo} artworkSurface={!!musicMotion.scope} retainExpandedMusic={!!musicMotion.scope} retainExpandedVideo={videoGesture.retain} videoGesture={videoGesture.port} videoGestureActive={videoGesture.active} starting={starting} />
+    {snapshot && dockBinding && <div ref={musicBar} className={styles.localDock} data-covered={!!remote && !alongside} data-music-retained={!!musicMotion.scope || undefined} data-video-retained={videoGesture.retain && expanded || undefined} inert={expanded && !remotePlaying || undefined} aria-hidden={expanded && !remotePlaying || undefined}><DockHost state={snapshot.dock} subscribeState={dockLiveActive ? subscribeDockState : undefined} presentations={presentations} binding={dockBinding} layout={phone ? 'phone' : 'desktop'} artSlotRef={dockSlot} videoSurface={!!activeVideo} artworkSurface={!!musicMotion.scope} retainExpandedMusic={!!musicMotion.scope} retainExpandedVideo={videoGesture.retain} videoGesture={videoGesture.port} videoGestureActive={videoGesture.active} starting={starting} />
       {!expanded && !remote && noticeIdentity && <CurrentListeningNotice key={noticeIdentity} snapshot={snapshot} phone={phone}/>}
       <DockNotice notice={currentNotice} nowMs={now} binding={dockBinding} phone={phone} /></div>}
     <MediaSurface gesturePaint={videoGesture.paint} finished={snapshot?.presentation?.finished} expanded={expanded} dockSlot={dockSlot} expandedSlot={expandedSlot} hidden={!activeVideo} nativeRenderActive={snapshot?.nativeVideoSurfaceActive} className={styles.surface}>
       <video ref={video} playsInline preload="none" aria-label={playbackIdentityLabel(presentations, snapshot?.fence && fenceKey(snapshot.fence))} />
     </MediaSurface>
-    {snapshot?.capacityWait && <WatchCapacityWait wait={snapshot.capacityWait} />}
-    {snapshot && <StartPreparationNotice preparation={currentStartPreparation(snapshot, remotePlaying)} />}
-    {binding && playerStart && startingPlayerShown(snapshot) && <StartingPlayer starting={playerStart} artwork={binding.artwork} environment={binding.environment}/>}
-    {binding && snapshot?.startTimedOut && <WatchStartTimedOut timedOut={snapshot.startTimedOut} reportError={binding.reportError}/>}
-    {binding && snapshot?.startFailure && <WatchStartFailure failure={snapshot.startFailure} authority={snapshot.authority} context={context} reportError={binding.reportError}/>}
+    {hasStartState && <Suspense fallback={null}><LazyWatchStartStates binding={binding} snapshot={snapshot} context={context} playerStart={playerStart} showStarting={showStarting} preparation={startPreparation} /></Suspense>}
     <MusicExpansionSurface motion={musicMotion}/>
-    {binding && snapshot && <WatchMusicNowPlaying context={context} playOn={listeningPlayOn} listening={listening} motion={musicMotion} isCurrent={dockPanelsCurrent} binding={binding} snapshot={snapshot} expanded={expanded && !remotePlaying} onCollapse={collapse} phone={phone} />}
-    {binding&&snapshot?.presentation?.kind==='audiobook'&&<AudiobookHost binding={binding} snapshot={snapshot} host={listening} expanded={expanded&&!remotePlaying} phone={phone} playOn={listeningPlayOn?()=>listeningPlayOn():undefined}/>}
-    {binding && snapshot && <WatchScreen videoGesture={videoGesture} binding={binding} snapshot={snapshot} expanded={expanded && !remotePlaying} onCollapse={collapse} surfaceSlotRef={expandedSlot} onControlsVisibleChange={setControlsVisible}
+    {binding && snapshot && <LiveMusicNowPlaying runtime={runtime} fallback={snapshot} active={musicLiveActive} context={context} playOn={listeningPlayOn} listening={listening} motion={musicMotion} isCurrent={dockPanelsCurrent} binding={binding} expanded={expanded && !remotePlaying} onCollapse={collapse} phone={phone} />}
+    {binding&&snapshot?.presentation?.kind==='audiobook'&&<LiveAudiobookHost runtime={runtime} fallback={snapshot} active={audiobookLiveActive} binding={binding} host={listening} expanded={expanded&&!remotePlaying} phone={phone} playOn={listeningPlayOn?()=>listeningPlayOn():undefined}/>}
+    {binding && snapshot && videoMounted && <Suspense fallback={null}><LazyWatchVideoHost runtime={runtime} fallback={snapshot} active={videoLiveActive} policy={policy} controlsVisible={controlsVisible} promptLayout={layout} videoGesture={videoGesture} binding={binding} expanded={expanded && !remotePlaying} onCollapse={collapse} surfaceSlotRef={expandedSlot} onControlsVisibleChange={setControlsVisible}
       publishDockPanels={publishDockPanels} dockPanelsCurrent={dockPanelsCurrent} subscribeDockPanels={subscribeDockPanels}
       surfaces={drawnSurfaces} geometry={geometry} live={live}
-      windowPort={windowPort} />}
-    {cast && binding && visuals && <div className={styles.remote}><CastPlayback controller={cast.controller} visuals={visuals} phone={phone} anchorRef={castAnchor} reportError={binding.reportError} receivers={cast.receivers} linkTv={cast.linkTv} alongside={alongside} /></div>}
+      windowPort={windowPort} /></Suspense>}
+    {castUiActive && <div className={styles.remote}><Suspense fallback={null}><LazyCastPlayback controller={cast.controller} visuals={visuals} phone={phone} anchorRef={castAnchor} reportError={binding.reportError} receivers={cast.receivers} linkTv={cast.linkTv} alongside={alongside} /></Suspense></div>}
   </div>;
 }
 function playbackIdentityLabel(presentations: readonly DockPresentation[], key: string | undefined) { return presentations.find(value => fenceKey(value.fence) === key)?.identity.title ?? defaultI18n.t('next.dock.nowPlaying'); }

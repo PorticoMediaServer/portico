@@ -1,26 +1,65 @@
 import {useEffect, useState} from 'react';
 import {motion} from '@design';
 
-function readLayoutMotion() {
+type LayoutMotionEnvironment = Readonly<{reduced: boolean; visible: boolean}>;
+
+function readLayoutMotion(): LayoutMotionEnvironment {
   if (typeof window === 'undefined' || typeof document === 'undefined') return {reduced: false, visible: true};
   const media = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const reduced = media || document.documentElement?.dataset?.reduceMotion === 'true' || document.body?.dataset?.reduceMotion === 'true';
   return {reduced, visible: document.visibilityState !== 'hidden'};
 }
 
+const layoutMotionListeners = new Set<(next: LayoutMotionEnvironment) => void>();
+let detachLayoutMotion: (() => void) | undefined;
+let attachedMotionDocument: Document | undefined;
+
+function subscribeLayoutMotion(listener: (next: LayoutMotionEnvironment) => void): () => void {
+  layoutMotionListeners.add(listener);
+  if (typeof document !== 'undefined' && typeof matchMedia === 'function' && attachedMotionDocument !== document) {
+    detachLayoutMotion?.();
+    const doc = document;
+    const media = matchMedia('(prefers-reduced-motion: reduce)');
+    const emit = () => {
+      const next: LayoutMotionEnvironment = {
+        reduced: media.matches || doc.documentElement?.dataset?.reduceMotion === 'true' || doc.body?.dataset?.reduceMotion === 'true',
+        visible: doc.visibilityState !== 'hidden',
+      };
+      for (const subscriber of [...layoutMotionListeners]) subscriber(next);
+    };
+    media.addEventListener('change', emit);
+    doc.addEventListener('visibilitychange', emit);
+    const observer = typeof MutationObserver === 'function' ? new MutationObserver(emit) : undefined;
+    if (observer) {
+      if (doc.documentElement) observer.observe(doc.documentElement, {attributes: true, attributeFilter: ['data-reduce-motion']});
+      if (doc.body) observer.observe(doc.body, {attributes: true, attributeFilter: ['data-reduce-motion']});
+    }
+    attachedMotionDocument = doc;
+    detachLayoutMotion = () => {
+      media.removeEventListener('change', emit);
+      doc.removeEventListener('visibilitychange', emit);
+      observer?.disconnect();
+    };
+  }
+  return () => {
+    layoutMotionListeners.delete(listener);
+    if (layoutMotionListeners.size === 0 && detachLayoutMotion) {
+      const detach = detachLayoutMotion;
+      detachLayoutMotion = undefined;
+      attachedMotionDocument = undefined;
+      detach();
+    }
+  };
+}
+
 /** System and in-app preferences both pause rotation, including preference changes in another shell. */
 export function useLayoutMotion(reduce = false) {
   const [environment, setEnvironment] = useState(readLayoutMotion);
   useEffect(() => {
-    const media = matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setEnvironment({reduced: media.matches || document.documentElement.dataset.reduceMotion === 'true' || document.body?.dataset?.reduceMotion === 'true', visible: document.visibilityState !== 'hidden'});
-    update();
-    media.addEventListener('change', update);
-    document.addEventListener('visibilitychange', update);
-    const observer = new MutationObserver(update);
-    observer.observe(document.documentElement, {attributes: true, attributeFilter: ['data-reduce-motion']});
-    if (document.body) observer.observe(document.body, {attributes: true, attributeFilter: ['data-reduce-motion']});
-    return () => { media.removeEventListener('change', update); document.removeEventListener('visibilitychange', update); observer.disconnect(); };
+    const sync = (next: LayoutMotionEnvironment) => setEnvironment(current =>
+      current.reduced === next.reduced && current.visible === next.visible ? current : next);
+    sync(readLayoutMotion());
+    return subscribeLayoutMotion(sync);
   }, []);
   return {reduced: reduce || environment.reduced, visible: environment.visible};
 }
