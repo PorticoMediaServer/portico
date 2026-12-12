@@ -82,10 +82,55 @@ if [[ -n "${PORTICO_NOTARY_KEY_FILE:-}" && -n "${PORTICO_MACOS_INSTALLER_IDENTIT
   notarize "$OUT/Portico-Media-Server-macOS-arm64$SUFFIX.pkg"
 fi
 
+create_dmg() {
+  local volname="$1"
+  local srcfolder="$2"
+  local dmg="$3"
+  local attempt=1
+  local max_attempts=5
+  local delays=(2 4 8 12)
+  local output=""
+  local status=0
+  local delay=0
+
+  while true; do
+    rm -f "$dmg"
+    output=""
+    if output="$(hdiutil create -volname "$volname" -srcfolder "$srcfolder" -nospotlight -ov -format UDZO "$dmg" 2>&1)"; then
+      if [[ -f "$dmg" ]]; then
+        if [[ $attempt -gt 1 ]]; then
+          echo "hdiutil create succeeded on attempt $attempt/$max_attempts" >&2
+        fi
+        return 0
+      fi
+      status=1
+      echo "hdiutil create failed on attempt $attempt/$max_attempts (exited 0 without creating $dmg)" >&2
+    else
+      status=$?
+      echo "hdiutil create failed on attempt $attempt/$max_attempts (exit $status)" >&2
+    fi
+
+    if [[ -n "$output" ]]; then
+      printf '%s\n' "$output" >&2
+    fi
+    rm -f "$dmg"
+
+    if [[ $attempt -ge $max_attempts ]]; then
+      return "$status"
+    fi
+
+    delay="${delays[$((attempt - 1))]}"
+    echo "retrying hdiutil create in ${delay}s..." >&2
+    sync || true
+    sleep "$delay"
+    attempt=$((attempt + 1))
+  done
+}
+
 rm -rf "${DMG_ROOT:?}"
 mkdir -p "$DMG_ROOT"
 cp "$OUT/Portico-Media-Server-macOS-arm64$SUFFIX.pkg" "$DMG_ROOT/"
-hdiutil create -quiet -volname "Portico Media Server" -srcfolder "$DMG_ROOT" -ov -format UDZO "$OUT/Portico-Media-Server-macOS-arm64$SUFFIX.dmg"
+create_dmg "Portico Media Server" "$DMG_ROOT" "$OUT/Portico-Media-Server-macOS-arm64$SUFFIX.dmg"
 # The disk image is signed with the Developer ID Application identity and notarised as well.
 if [[ -n "${PORTICO_NOTARY_KEY_FILE:-}" && -n "${PORTICO_MACOS_SIGNING_IDENTITY:-}" ]]; then
   codesign --force --timestamp --sign "$PORTICO_MACOS_SIGNING_IDENTITY" "$OUT/Portico-Media-Server-macOS-arm64$SUFFIX.dmg"
