@@ -129,6 +129,9 @@ func (m *Manager) startScan(ctx context.Context, libraryID string, ownerID int64
 	if scope.Folder != nil && (ask.Folder == nil || *scope.Folder != *ask.Folder) {
 		return db.Job{}, ErrScanBusy
 	}
+	if ask.AllFiles && !scope.AllFiles {
+		return db.Job{}, ErrScanBusy
+	}
 	return job, nil
 }
 

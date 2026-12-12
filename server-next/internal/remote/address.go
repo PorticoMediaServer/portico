@@ -197,10 +197,12 @@ var (
 )
 
 // ListensOn records the TCP port Portico itself serves on so WebDAV dials never reach
-// Portico's own HTTP API on loopback or any local interface address.
+// Portico's own HTTP API on loopback or any local interface address, and drops any
+// already-pooled keep-alive sockets so subsequent requests re-dial through dialControl.
 func ListensOn(port int) {
 	webdavGuard.ListensOn(port)
 	webdavOwnPort.Store(int32(port))
+	closeIdleWebDAVTransports()
 }
 
 // dialControl is the WebDAV dialer's Control for one request: it fails closed on unparseable
@@ -280,11 +282,12 @@ func rcloneHosts(options map[string]string) []string {
 }
 
 // valuePieces are the parts of an option's value that could each be a host, however it is
-// written: split on commas, slashes, "@" and spaces (so an address with a scheme, a user in it,
-// a list of hosts, a node@host), each with any port taken off.
+// written: split on commas, slashes, "@", spaces, query/fragment/assignment and line
+// delimiters (so an address with a scheme, a user in it, a list of hosts, a node@host, or a
+// query parameter), each with any port taken off.
 func valuePieces(value string) []string {
 	var pieces []string
-	for _, piece := range strings.FieldsFunc(value, func(c rune) bool { return strings.ContainsRune(",/@ \t;", c) }) {
+	for _, piece := range strings.FieldsFunc(value, func(c rune) bool { return strings.ContainsRune(",/@ \t;?#=\r\n", c) }) {
 		if host, _, err := net.SplitHostPort(piece); err == nil {
 			piece = host
 		}

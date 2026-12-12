@@ -37,9 +37,18 @@ const (
 func (m *Manager) Run(ctx context.Context) {
 	w := newWatcher()
 	changed := make(chan string, 256)
+	var watchDone chan struct{}
 	if w != nil {
-		defer w.close()
-		go w.run(ctx, func(library string) { changed <- library })
+		watchDone = make(chan struct{})
+		go func() {
+			defer close(watchDone)
+			w.run(ctx, func(library string) {
+				select {
+				case changed <- library:
+				case <-ctx.Done():
+				}
+			})
+		}()
 	}
 	m.mu.Lock()
 	m.watcher, m.changed = w, changed
@@ -47,7 +56,13 @@ func (m *Manager) Run(ctx context.Context) {
 	defer func() {
 		m.mu.Lock()
 		m.running = false
+		m.watcher = nil
+		m.changed = nil
 		m.mu.Unlock()
+		if watchDone != nil {
+			<-watchDone
+			w.close()
+		}
 	}()
 
 	libraries, _ := m.scanner.DB.AllLibraries(ctx)

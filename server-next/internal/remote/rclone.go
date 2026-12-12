@@ -173,17 +173,44 @@ type rclone struct {
 	tokenMu sync.Mutex
 	latest  string
 
-	mu   sync.Mutex
-	cmd  *exec.Cmd
-	dav  *WebDAV
-	done chan struct{}
+	closeCtx    context.Context
+	closeCancel context.CancelFunc
+
+	mu     sync.Mutex
+	closed bool
+	cmd    *exec.Cmd
+	dav    *WebDAV
+	done   chan struct{}
 }
 
 // NewRclone serves one remote, given its options, from a folder within it. The folder is as
 // rclone reads it: on sftp, ftp or smb a leading slash starts from the server's top rather
 // than the user's home folder; bucket kinds (s3 and the like) ignore it.
 func NewRclone(options map[string]string, root string) *rclone {
-	return &rclone{options: options, root: strings.TrimRight(root, "/"), latest: options["token"]}
+	closeCtx, closeCancel := context.WithCancel(context.Background())
+	return &rclone{
+		options:     options,
+		root:        strings.TrimRight(root, "/"),
+		latest:      options["token"],
+		closeCtx:    closeCtx,
+		closeCancel: closeCancel,
+	}
+}
+
+func (r *rclone) withClose(ctx context.Context) (context.Context, context.CancelFunc) {
+	derived, cancel := context.WithCancel(ctx)
+	if r.closeCtx == nil {
+		return derived, cancel
+	}
+	stop := context.AfterFunc(r.closeCtx, cancel)
+	return derived, func() {
+		stop()
+		cancel()
+	}
+}
+
+func (r *rclone) isClosed() bool {
+	return r.closed || (r.closeCtx != nil && r.closeCtx.Err() != nil)
 }
 
 // current returns the WebDAV client of the running rclone, starting rclone if it is not
@@ -191,15 +218,23 @@ func NewRclone(options map[string]string, root string) *rclone {
 func (r *rclone) current(ctx context.Context) (*WebDAV, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.isClosed() {
+		return nil, context.Canceled
+	}
 	if r.done != nil {
 		select {
 		case <-r.done:
+			if r.dav != nil {
+				r.dav.Close()
+			}
 			r.cmd, r.dav, r.done = nil, nil, nil
 		default:
 			return r.dav, nil
 		}
 	}
-	if err := checkRcloneHost(ctx, r.options); err != nil {
+	startCtx, cancelStart := r.withClose(ctx)
+	defer cancelStart()
+	if err := checkRcloneHost(startCtx, r.options); err != nil {
 		return nil, err
 	}
 	var secret [16]byte
@@ -209,8 +244,11 @@ func (r *rclone) current(ctx context.Context) (*WebDAV, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := r.checkRemote(ctx, home); err != nil {
+	if err := r.checkRemote(startCtx, home); err != nil {
 		return nil, err
+	}
+	if r.isClosed() {
+		return nil, context.Canceled
 	}
 	var name [16]byte
 	rand.Read(name[:])
@@ -229,6 +267,7 @@ func (r *rclone) current(ctx context.Context) (*WebDAV, error) {
 	cmd.Env = append(r.remoteEnv(config, home), "RCLONE_USER=portico", "RCLONE_PASS="+password)
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
+		os.Remove(config)
 		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
@@ -268,9 +307,20 @@ func (r *rclone) current(ctx context.Context) (*WebDAV, error) {
 		os.Remove(config)
 		close(done)
 	}()
-	stop := func() { childprocess.Kill(cmd); <-done }
+	stop := func() {
+		select {
+		case <-done:
+		default:
+			childprocess.Kill(cmd)
+			<-done
+		}
+	}
 	select {
 	case at := <-address:
+		if r.isClosed() {
+			stop()
+			return nil, context.Canceled
+		}
 		dav, err := NewWebDAV(at, "portico", password)
 		if err != nil {
 			stop()
@@ -283,9 +333,12 @@ func (r *rclone) current(ctx context.Context) (*WebDAV, error) {
 	case <-time.After(30 * time.Second):
 		stop()
 		return nil, errors.New("rclone did not start serving the remote")
-	case <-ctx.Done():
+	case <-startCtx.Done():
 		stop()
-		return nil, ctx.Err()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, context.Canceled
 	}
 }
 
@@ -347,14 +400,45 @@ func (r *rclone) Open(ctx context.Context, path string) (File, error) {
 	return dav.Open(ctx, path)
 }
 
-// Close stops rclone.
+// Close stops the running rclone process. A standalone rclone storage may start again on a
+// later request; Registry evictions call retire instead so replaced instances never restart.
 func (r *rclone) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.dav != nil {
+		r.dav.Close()
+	}
 	if r.done != nil {
-		childprocess.Kill(r.cmd)
-		<-r.done
+		select {
+		case <-r.done:
+		default:
+			childprocess.Kill(r.cmd)
+			<-r.done
+		}
 		r.cmd, r.dav, r.done = nil, nil, nil
 	}
 	return nil
+}
+
+// retire permanently stops rclone, cancels any in-flight startup, and refuses any subsequent
+// start on this instance (used when Registry replaces, forgets, or closes a source).
+func (r *rclone) retire() {
+	if r.closeCancel != nil {
+		r.closeCancel()
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.closed = true
+	if r.dav != nil {
+		r.dav.Close()
+	}
+	if r.done != nil {
+		select {
+		case <-r.done:
+		default:
+			childprocess.Kill(r.cmd)
+			<-r.done
+		}
+		r.cmd, r.dav, r.done = nil, nil, nil
+	}
 }

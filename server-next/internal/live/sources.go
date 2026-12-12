@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -87,11 +86,11 @@ const (
 
 // Service refreshes sources in the background and answers previews.
 type Service struct {
-	pictures *artwork.Store
-	Settings *settings.Settings
-	db       *db.DB
-	log      *slog.Logger
-	now      func() time.Time
+	pictures      *artwork.Store
+	Settings      *settings.Settings
+	db            *db.DB
+	log           *slog.Logger
+	now           func() time.Time
 	dir           string // where uploaded playlists and guides are kept
 	client        *http.Client
 	streamClient  *http.Client
@@ -159,14 +158,20 @@ func (s *Service) StreamClient() *http.Client { return s.streamClient }
 func (s *Service) SetClient(c *http.Client) { s.client = c }
 
 // checkRedirect enforces the outbound redirect policy shared by source fetches, logos,
-// and live streams: at most 5 redirects, only http/https schemes, and no HTTPS->HTTP
-// downgrade (so credentials embedded in Xtream/IPTV URLs never travel in cleartext).
+// and live streams: at most 5 redirects, only http/https schemes, no HTTPS->HTTP
+// downgrade (so credentials embedded in Xtream/IPTV URLs never travel in cleartext),
+// and no public->private/local SSRF pivot (ErrRedirectInward).
 func checkRedirect(r *http.Request, via []*http.Request) error {
 	switch {
 	case len(via) >= 5:
 		return errors.New("too many redirects")
 	case r.URL.Scheme != "http" && r.URL.Scheme != "https", via[0].URL.Scheme == "https" && r.URL.Scheme == "http":
 		return errors.New("a redirect to a less safe address")
+	}
+	if viaWentPublic(r.Context(), via) {
+		if err := checkHostPublic(r.Context(), r.URL.Hostname(), chainFromContext(r.Context()) == nil); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -176,10 +181,9 @@ func checkRedirect(r *http.Request, via []*http.Request) error {
 // Every TCP dial passes through control (dialguard), blocking loopback, link-local,
 // unspecified, multicast, and Portico's own port while permitting RFC1918 LAN devices.
 func newClient(timeout time.Duration, control func(network, address string, c syscall.RawConn) error) *http.Client {
-	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second, Control: control}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
-	transport.DialContext = dialer.DialContext
+	transport.DialContext = localityDialContext(10*time.Second, 30*time.Second, control)
 	return &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: checkRedirect}
 }
 
@@ -247,24 +251,51 @@ func EncodeLocatorHeaders(rawURL string, h StreamHeaders) string {
 }
 
 // DecodeLocatorHeaders splits optional pipe-delimited HTTP headers from a stream locator.
+// It splits on the final pipe so URLs containing '|' stay intact, parses options left-to-right
+// deterministically, and skips malformed query parameters without dropping valid headers.
 func DecodeLocatorHeaders(locator string) (string, StreamHeaders) {
-	base, rawOpts, ok := strings.Cut(locator, "|")
-	if !ok {
+	idx := strings.LastIndexByte(locator, '|')
+	if idx < 0 {
 		return locator, StreamHeaders{}
 	}
+	base, rawOpts := locator[:idx], locator[idx+1:]
 	var h StreamHeaders
-	if vals, err := url.ParseQuery(rawOpts); err == nil {
-		for k, vs := range vals {
-			if len(vs) == 0 {
-				continue
+	sawHeaderKey := false
+	for _, part := range strings.Split(rawOpts, "&") {
+		if part == "" {
+			continue
+		}
+		rawKey, rawVal, hasEq := strings.Cut(part, "=")
+		if !hasEq {
+			continue
+		}
+		key, err := url.QueryUnescape(rawKey)
+		if err != nil {
+			continue
+		}
+		key = strings.ToLower(strings.TrimSpace(key))
+		if key != "user-agent" && key != "referer" && key != "referrer" {
+			continue
+		}
+		sawHeaderKey = true
+		val, err := url.QueryUnescape(rawVal)
+		if err != nil {
+			continue
+		}
+		cleaned := cleanStreamHeader(val)
+		switch key {
+		case "user-agent":
+			if cleaned != "" && h.UserAgent == "" {
+				h.UserAgent = cleaned
 			}
-			switch strings.ToLower(strings.TrimSpace(k)) {
-			case "user-agent":
-				h.UserAgent = cleanStreamHeader(vs[0])
-			case "referer", "referrer":
-				h.Referer = cleanStreamHeader(vs[0])
+		case "referer", "referrer":
+			if cleaned != "" && h.Referer == "" {
+				h.Referer = cleaned
 			}
 		}
+	}
+	if !sawHeaderKey {
+		return locator, StreamHeaders{}
 	}
 	return strings.TrimSpace(base), h
 }
@@ -410,13 +441,17 @@ func (s *Service) fetch(ctx context.Context, address string, limit int64) (io.Re
 	if !validLocator(address) {
 		return nil, fmt.Errorf("use an http or https address")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	fetchCtx, _ := withLocalityChain(ctx, nil)
+	req, err := http.NewRequestWithContext(fetchCtx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", Document.Get(s.Settings).IdentifyAs())
 	resp, err := s.client.Do(req)
 	if err != nil {
+		if errors.Is(err, ErrRedirectInward) {
+			return nil, ErrRedirectInward
+		}
 		return nil, fmt.Errorf("the address could not be reached")
 	}
 	switch {

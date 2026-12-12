@@ -108,7 +108,7 @@ func (in *Input) followMediaPlaylist(ctx context.Context, address *url.URL, list
 			if piece.initMap != nil {
 				initData, err := in.hlsInitSegment(ctx, piece.initMap, keyCache, initCache)
 				if err != nil {
-					if errors.Is(err, errPermanent) || ctx.Err() != nil {
+					if errors.Is(err, errPermanent) || errors.Is(err, ErrRedirectInward) || ctx.Err() != nil {
 						return err
 					}
 					continue
@@ -126,7 +126,7 @@ func (in *Input) followMediaPlaylist(ctx context.Context, address *url.URL, list
 			// A piece that cannot be fetched is a moment lost, not the channel; but a playlist
 			// whose pieces never come is a channel that stopped.
 			ok, err := in.copyPiece(ctx, piece, keyCache, out, sw)
-			if err != nil && errors.Is(err, errPermanent) {
+			if err != nil && (errors.Is(err, errPermanent) || errors.Is(err, ErrRedirectInward)) {
 				return err
 			}
 			if ok {
@@ -189,6 +189,9 @@ func (in *Input) tryMuxSeparateAudio(ctx context.Context, videoURL, audioURL *ur
 	}
 	aText, aAddr, err := in.hlsPlaylist(ctx, audioURL)
 	if err != nil {
+		if errors.Is(err, ErrRedirectInward) {
+			return err, true
+		}
 		in.t.log.Warn("HLS separate audio rendition unavailable; falling back to video only", "channel", in.ChannelID, "error", err)
 		return nil, false
 	}
@@ -256,23 +259,30 @@ func (in *Input) tryMuxSeparateAudio(ctx context.Context, videoURL, audioURL *ur
 
 	var vSeq, aSeq int64
 	var vStarted, aStarted bool
-	errCh := make(chan error, 2)
+	vErrCh := make(chan error, 1)
+	aErrCh := make(chan error, 1)
 	go func() {
 		err := in.followMediaPlaylist(muxCtx, vAddr, vList, vW, &vSeq, &vStarted)
 		vW.Close()
-		errCh <- err
+		if err != nil && !errors.Is(err, io.EOF) {
+			muxCancel()
+		}
+		vErrCh <- err
 	}()
 	go func() {
 		err := in.followMediaPlaylist(muxCtx, aAddr, aList, aW, &aSeq, &aStarted)
 		aW.Close()
-		errCh <- err
+		if err != nil && !errors.Is(err, io.EOF) {
+			muxCancel()
+		}
+		aErrCh <- err
 	}()
 
 	_, copyErr := io.Copy(w, stdout)
 	muxCancel()
 	waitErr := cmd.Wait()
-	vErr := <-errCh
-	<-errCh
+	vErr := <-vErrCh
+	aErr := <-aErrCh
 
 	if w.delivered {
 		if copyErr != nil {
@@ -281,14 +291,20 @@ func (in *Input) tryMuxSeparateAudio(ctx context.Context, videoURL, audioURL *ur
 		if vErr != nil {
 			return vErr, true
 		}
+		if aErr != nil {
+			return aErr, true
+		}
 		return waitErr, true
 	}
 	// Nothing was delivered (e.g., incompatible codecs); allow caller to fall back cleanly.
 	if ctx.Err() != nil {
 		return ctx.Err(), true
 	}
-	if errors.Is(vErr, errPermanent) {
+	if errors.Is(vErr, errPermanent) || errors.Is(vErr, ErrRedirectInward) {
 		return vErr, true
+	}
+	if errors.Is(aErr, ErrRedirectInward) {
+		return aErr, true
 	}
 	return nil, false
 }

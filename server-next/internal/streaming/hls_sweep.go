@@ -100,6 +100,9 @@ func (h *HLS) cancelSession(id string) {
 	}
 	for key, cancel := range h.active {
 		if producerSession(key) == id {
+			if w := h.windows[key]; w != nil {
+				w.retired = true
+			}
 			cancels = append(cancels, cancel)
 		}
 	}
@@ -118,7 +121,10 @@ func (h *HLS) cancelAll() {
 			cancels = append(cancels, s.bookAhead.cancel)
 		}
 	}
-	for _, cancel := range h.active {
+	for key, cancel := range h.active {
+		if w := h.windows[key]; w != nil {
+			w.retired = true
+		}
 		cancels = append(cancels, cancel)
 	}
 	h.mu.Unlock()

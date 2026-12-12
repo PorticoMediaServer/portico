@@ -258,11 +258,32 @@ func (s *Service) Delete(ctx context.Context, r db.Recording) error {
 }
 
 func (s *Service) deleteRecord(ctx context.Context, r db.Recording, rescan bool) error {
-	s.Stop(r.ID)
+	var done chan struct{}
+	var activeFolder string
+	s.mu.Lock()
+	if run := s.running[r.ID]; run != nil {
+		activeFolder = run.folder
+		done = run.done
+		run.byHand.Store(true)
+		run.deleted.Store(true)
+		run.stop()
+		if run.cancelPost != nil {
+			run.cancelPost()
+		}
+	}
+	s.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+	if r.ItemID == 0 {
+		if latest, err := s.db.Recording(ctx, r.PublicID); err == nil && latest.ItemID != 0 {
+			r.ItemID = latest.ItemID
+		}
+	}
 	if r.ItemID != 0 && s.Deleted != nil {
 		s.Deleted(ctx, r.ItemID)
 	}
-	s.removeFiles(r)
+	s.removeFilesIn(r, activeFolder)
 	if err := s.db.DeleteRecording(ctx, r.ID); err != nil {
 		return err
 	}
@@ -323,8 +344,23 @@ func (s *Service) files(r db.Recording) []string {
 }
 
 func (s *Service) removeFiles(r db.Recording) {
+	s.removeFilesIn(r, "")
+}
+
+func (s *Service) removeFilesIn(r db.Recording, activeFolder string) {
+	seen := map[string]bool{}
 	for _, path := range s.files(r) {
+		seen[path] = true
 		os.Remove(path)
+	}
+	if activeFolder != "" {
+		dir, name := Layout(r)
+		tsPath := filepath.Join(activeFolder, filepath.FromSlash(dir), name)
+		for _, path := range []string{tsPath, strings.TrimSuffix(tsPath, filepath.Ext(tsPath)) + ".nfo"} {
+			if !seen[path] {
+				os.Remove(path)
+			}
+		}
 	}
 }
 

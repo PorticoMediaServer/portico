@@ -215,10 +215,17 @@ type prepared struct {
 	timer   *time.Timer
 }
 
+type playbackBackend interface {
+	Prepare(ctx context.Context, c playback.Caller, itemID, from string) (*playback.Prepared, error)
+	Drop(p *playback.Prepared)
+	Get(id string, v db.Viewer, signInID int64) (playback.Session, error)
+	Start(ctx context.Context, in playback.StartInput) (playback.Session, bool, bool, error)
+}
+
 // Service builds and runs queues.
 type Service struct {
 	db       *db.DB
-	playback *playback.Service
+	playback playbackBackend
 	now      func() time.Time
 
 	// SoundRadio gives the next songs of a radio by sound from a seed, leaving out those
@@ -234,6 +241,9 @@ type Service struct {
 	// token became, so a commit whose reply was lost can be sent again.
 	prepared  map[string]*prepared
 	committed map[string]string
+	// mutGen increments on every queue mutation so an in-flight PrepareNext cannot install a
+	// stale stream after the queue was modified concurrently.
+	mutGen map[string]uint64
 	// advances counts, by queue id, the entries that played to their end one after another
 	// without the person touching the queue: what "Still watching?" goes by.
 	advances map[string]int
@@ -241,11 +251,37 @@ type Service struct {
 	// The same session ending again is the same report sent again: with repeat one the entry
 	// does not change, so only the session tells a resent report from the entry played again.
 	ended map[string]string
+	// queueStripes serializes read-refill-step transactions per queue id so concurrent
+	// Advance / PrepareNext / Change calls never refill from the same selection cursor twice.
+	queueStripes [64]sync.Mutex
 }
 
 func New(d *db.DB, p *playback.Service, now func() time.Time) *Service {
-	return &Service{db: d, playback: p, now: now, prepared: map[string]*prepared{}, committed: map[string]string{}, advances: map[string]int{},
-		ended: map[string]string{}}
+	var pb playbackBackend
+	if p != nil {
+		pb = p
+	}
+	return &Service{db: d, playback: pb, now: now, prepared: map[string]*prepared{}, committed: map[string]string{}, mutGen: map[string]uint64{},
+		advances: map[string]int{}, ended: map[string]string{}}
+}
+
+func (s *Service) lockQueue(id string) func() {
+	var h uint32
+	for i := 0; i < len(id); i++ {
+		h = h*31 + uint32(id[i])
+	}
+	mu := &s.queueStripes[h%uint32(len(s.queueStripes))]
+	mu.Lock()
+	return mu.Unlock
+}
+
+func (s *Service) bumpMutGen(id string) {
+	s.mu.Lock()
+	if s.mutGen == nil {
+		s.mutGen = map[string]uint64{}
+	}
+	s.mutGen[id]++
+	s.mu.Unlock()
 }
 
 func newSeed() int64 { return rand.Int64N(1<<62) + 1 }
@@ -545,17 +581,26 @@ func (s *Service) Add(ctx context.Context, c Caller, id string, ifMatch int64, s
 	if len(items) == 0 {
 		return db.Queue{}, ErrUnsupported
 	}
+	unlock := s.lockQueue(id)
+	defer unlock()
+	s.bumpMutGen(id)
 	s.cancelPrepared(id)
 	return s.db.AddToQueue(ctx, c.Viewer, id, ifMatch, items, place, s.now())
 }
 
 // Remove takes an entry out and Move puts one before or after another.
 func (s *Service) Remove(ctx context.Context, c Caller, id string, ifMatch, entryID int64) (db.Queue, error) {
+	unlock := s.lockQueue(id)
+	defer unlock()
+	s.bumpMutGen(id)
 	s.cancelPrepared(id)
 	return s.db.RemoveFromQueue(ctx, c.Viewer, id, ifMatch, entryID, s.now())
 }
 
 func (s *Service) Move(ctx context.Context, c Caller, id string, ifMatch, entryID, before, after int64) (db.Queue, error) {
+	unlock := s.lockQueue(id)
+	defer unlock()
+	s.bumpMutGen(id)
 	s.cancelPrepared(id)
 	return s.db.MoveInQueue(ctx, c.Viewer, id, ifMatch, entryID, before, after, s.now())
 }
@@ -564,6 +609,9 @@ func (s *Service) Move(ctx context.Context, c Caller, id string, ifMatch, entryI
 // and shuffles the rest; shuffle off carries on in the original order from the current
 // entry. In a queue built from a selection, "the rest" is the rest of the selection.
 func (s *Service) Change(ctx context.Context, c Caller, id string, ifMatch int64, repeat string, shuffle *bool) (db.Queue, error) {
+	unlock := s.lockQueue(id)
+	defer unlock()
+	s.bumpMutGen(id)
 	s.cancelPrepared(id)
 	q, err := s.db.Queue(ctx, c.Viewer, id)
 	if err != nil {
@@ -631,6 +679,9 @@ func (s *Service) Advance(ctx context.Context, c Caller, id string, ifMatch int6
 			return s.db.Queue(ctx, c.Viewer, id)
 		}
 	}
+	unlock := s.lockQueue(id)
+	defer unlock()
+	s.bumpMutGen(id)
 	s.cancelPrepared(id)
 	q, err := s.db.Queue(ctx, c.Viewer, id)
 	if err != nil {
@@ -646,7 +697,7 @@ func (s *Service) Advance(ctx context.Context, c Caller, id string, ifMatch int6
 	if q, err = s.refill(ctx, c.Viewer, q); err != nil {
 		return q, err
 	}
-	if q, err = s.db.StepQueue(ctx, c.Viewer, id, 0, reason, entryID, from, s.now()); err != nil {
+	if q, err = s.db.StepQueue(ctx, c.Viewer, id, q.Revision, reason, entryID, from, s.now()); err != nil {
 		return q, err
 	}
 	s.mu.Lock()
@@ -691,10 +742,14 @@ func (s *Service) Begin(ctx context.Context, c Caller, id string, entryID int64)
 
 // Delete clears a queue.
 func (s *Service) Delete(ctx context.Context, c Caller, id string) error {
+	unlock := s.lockQueue(id)
+	defer unlock()
+	s.bumpMutGen(id)
 	s.cancelPrepared(id)
 	s.mu.Lock()
 	delete(s.advances, id)
 	delete(s.ended, id)
+	delete(s.mutGen, id)
 	s.mu.Unlock()
 	return s.db.DeleteQueue(ctx, c.Viewer, id)
 }
@@ -711,18 +766,26 @@ type PreparedNext struct {
 // the two join without a gap. from is the session playing now. It lasts a minute, and any
 // other change to the queue cancels it.
 func (s *Service) PrepareNext(ctx context.Context, c Caller, id, from string) (PreparedNext, error) {
+	unlock := s.lockQueue(id)
 	s.cancelPrepared(id)
+	s.mu.Lock()
+	gen := s.mutGen[id]
+	s.mu.Unlock()
 	q, err := s.db.Queue(ctx, c.Viewer, id)
 	if err != nil {
+		unlock()
 		return PreparedNext{}, err
 	}
 	if q, err = s.refill(ctx, c.Viewer, q); err != nil {
+		unlock()
 		return PreparedNext{}, err
 	}
 	if q.NextEntry == 0 || q.NextEntry == q.CurrentEntry {
+		unlock()
 		return PreparedNext{}, db.ErrQueueEnded
 	}
 	item, err := s.db.QueueEntryItem(ctx, c.Viewer, id, q.NextEntry)
+	unlock()
 	if err != nil {
 		return PreparedNext{}, err
 	}
@@ -731,10 +794,20 @@ func (s *Service) PrepareNext(ctx context.Context, c Caller, id, from string) (P
 		return PreparedNext{}, err
 	}
 	p := &prepared{token: db.NewID("nxt"), queueID: id, entryID: q.NextEntry, stream: stream}
-	p.timer = time.AfterFunc(preparedFor, func() { s.cancel(id, p) })
 	s.mu.Lock()
+	if s.mutGen[id] != gen {
+		s.mu.Unlock()
+		s.playback.Drop(stream)
+		return PreparedNext{}, ErrNotPrepared
+	}
+	old := s.prepared[id]
+	p.timer = time.AfterFunc(preparedFor, func() { s.cancel(id, p) })
 	s.prepared[id] = p
 	s.mu.Unlock()
+	if old != nil {
+		old.timer.Stop()
+		s.playback.Drop(old.stream)
+	}
 	return PreparedNext{Token: p.token, ExpiresAt: s.now().Add(preparedFor), EntryID: p.entryID, Stream: stream}, nil
 }
 
@@ -779,7 +852,10 @@ func (s *Service) CommitNext(ctx context.Context, c Caller, id, token string) (d
 		q, err := s.db.Queue(ctx, c.Viewer, id)
 		return q, session, err
 	}
+	unlock := s.lockQueue(id)
+	s.bumpMutGen(id)
 	q, err := s.db.StepQueue(ctx, c.Viewer, id, 0, "entry", p.entryID, 0, s.now())
+	unlock()
 	if err != nil {
 		s.playback.Drop(p.stream)
 		return q, playback.Session{}, err
@@ -799,6 +875,11 @@ func (s *Service) CommitNext(ctx context.Context, c Caller, id, token string) (d
 		s.committed[token] = session.ID
 	}
 	s.mu.Unlock()
+	unlock = s.lockQueue(id)
+	defer unlock()
+	if cur, err := s.db.Queue(ctx, c.Viewer, id); err == nil {
+		q = cur
+	}
 	q, err = s.refill(ctx, c.Viewer, q)
 	return q, session, err
 }

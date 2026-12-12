@@ -164,7 +164,11 @@ func (s *Store) buildAmbient(id, variant string) ([]byte, error) {
 		}
 		data, err := ambientPNG(source, variant == AmbientVariantV2)
 		if err == nil {
-			err = atomicfile.Write(place, data, 0o644)
+			unlock := s.lockID(id)
+			if _, statErr := os.Stat(s.place(id, "small")); statErr == nil {
+				err = atomicfile.Write(place, data, 0o644)
+			}
+			unlock()
 		}
 		return data, err
 	})

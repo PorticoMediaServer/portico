@@ -70,6 +70,9 @@ func (r *rclone) checkRemote(ctx context.Context, home string) error {
 			return ErrFolderMissing
 		}
 	case ctx.Err() != nil:
+		if r.closeCtx != nil && r.closeCtx.Err() != nil {
+			return context.Canceled
+		}
 		return errors.New("rclone did not answer in time")
 	case !errors.As(err, &exited):
 		return fmt.Errorf("%w: %v", ErrRcloneMissing, err)
@@ -91,11 +94,19 @@ func (r *rclone) checkRemote(ctx context.Context, home string) error {
 
 // check is checkRemote for a source already open: its saved Test.
 func (r *rclone) check(ctx context.Context) error {
+	r.mu.Lock()
+	closed := r.isClosed()
+	r.mu.Unlock()
+	if closed {
+		return context.Canceled
+	}
 	home, err := rcloneHome()
 	if err != nil {
 		return err
 	}
-	return r.checkRemote(ctx, home)
+	checkCtx, cancel := r.withClose(ctx)
+	defer cancel()
+	return r.checkRemote(checkCtx, home)
 }
 
 // signInRefused reads what rclone printed for a provider refusing the remote's sign-in. rclone

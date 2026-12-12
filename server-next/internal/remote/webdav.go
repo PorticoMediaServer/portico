@@ -12,8 +12,44 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"weak"
 )
+
+var (
+	webdavTransportsMu sync.Mutex
+	webdavTransports   []weak.Pointer[http.Transport]
+)
+
+func trackWebDAVTransport(t *http.Transport) {
+	webdavTransportsMu.Lock()
+	defer webdavTransportsMu.Unlock()
+	kept := webdavTransports[:0]
+	for _, p := range webdavTransports {
+		if p.Value() != nil {
+			kept = append(kept, p)
+		}
+	}
+	webdavTransports = append(kept, weak.Make(t))
+}
+
+func closeIdleWebDAVTransports() {
+	webdavTransportsMu.Lock()
+	kept := webdavTransports[:0]
+	live := make([]*http.Transport, 0, len(webdavTransports))
+	for _, p := range webdavTransports {
+		if t := p.Value(); t != nil {
+			kept = append(kept, p)
+			live = append(live, t)
+		}
+	}
+	webdavTransports = kept
+	webdavTransportsMu.Unlock()
+	for _, t := range live {
+		t.CloseIdleConnections()
+	}
+}
 
 // ErrSignIn says the source refused its user name and password, or its key: its page says
 // "Needs its sign-in again".
@@ -46,12 +82,14 @@ func NewWebDAV(address, user, password string) (*WebDAV, error) {
 	}
 	base.RawPath = ""
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
 	transport.ResponseHeaderTimeout = 30 * time.Second
 	// What a name resolves to is checked as it is dialed, every time, for the request dialing.
 	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		dialer := net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: dialControl(ctx)}
 		return dialer.DialContext(ctx, network, address)
 	}
+	trackWebDAVTransport(transport)
 	client := &http.Client{Transport: transport, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		// A debrid service sends a file's bytes from another host. The password never goes
 		// to it (Go drops it when the host changes), and never over http after https.
@@ -68,6 +106,12 @@ func NewWebDAV(address, user, password string) (*WebDAV, error) {
 		return checkRedirect(req.URL, from, req.Context())
 	}}
 	return &WebDAV{base: base, user: user, password: password, client: client}, nil
+}
+
+// Close closes idle HTTP connections held by this WebDAV client.
+func (w *WebDAV) Close() error {
+	w.client.CloseIdleConnections()
+	return nil
 }
 
 // at is the address of a path within the source. A path is relative to the address the
@@ -321,6 +365,9 @@ func (f *davFile) ReadAt(p []byte, off int64) (int, error) {
 
 // Stream is one GET for everything from off.
 func (f *davFile) Stream(off int64) (io.ReadCloser, error) {
+	if off < 0 {
+		return nil, errors.New("negative offset")
+	}
 	if off >= f.size {
 		return io.NopCloser(strings.NewReader("")), nil
 	}
