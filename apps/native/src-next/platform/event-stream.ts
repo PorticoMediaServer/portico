@@ -1,7 +1,78 @@
 import {NativeModules, type AppState} from 'react-native';
 import type {EventFeedEnvironment} from '../../../../packages/client-core/src/event-feed';
 import type {HttpLocalApi} from '../../../../packages/client-core/src/index';
+import type {RawStreamEvent, StreamOpener} from '../../../../packages/client-core/src/playback-v1/events';
 import {routeBytes} from '../../../../packages/client-core/src/route-identity';
+
+type EventStreamOpen = (path: string, headers: Record<string, string>, signal: AbortSignal) => Promise<Response>;
+type EventStreamReader = {
+  read(): Promise<{value?: Uint8Array | string; done: boolean}>;
+  cancel(): Promise<void>;
+  releaseLock(): void;
+};
+
+/**
+ * Wraps a `StreamOpener` builder (such as `nativeEventStream`) so the first non-empty wire bytes
+ * from an HTTP 200 SSE response — including `: connected` comment frames sent when reconnecting
+ * with `Last-Event-ID` on an idle server — immediately signal stream liveness (`{data: '{}'}`) to
+ * `EventsClient`. Matches `sharedStreamOpener` and prevents `FreshnessHub` from raising a stuck
+ * "Can't reach <server>" banner after background/foreground resume (`graceMs: 0`).
+ */
+export function nativeLivenessEventStream(
+  build: (open: EventStreamOpen) => StreamOpener,
+  open: EventStreamOpen,
+  now: () => number = Date.now,
+): StreamOpener {
+  let lastFrame = 0;
+  let innerLastFrameAt: (() => number) | undefined;
+  const opener: StreamOpener = async (lastEventId, onEvent, signal) => {
+    let signaled = false;
+    lastFrame = now();
+    const inner = build(async (path, headers, streamSignal) => {
+      const response = await open(path, headers, streamSignal);
+      if (!response.ok || !response.body) return response;
+      const contentType = response.headers?.get?.('content-type');
+      const isEventStream = !contentType || contentType.toLowerCase().includes('text/event-stream');
+      const rawBody = response.body as unknown as {getReader(): EventStreamReader};
+      return {
+        ok: response.ok,
+        status: response.status,
+        headers: response.headers,
+        body: {
+          getReader: () => {
+            const reader = rawBody.getReader();
+            return {
+              read: async () => {
+                const chunk = await reader.read();
+                if (!chunk.done && chunk.value !== undefined) {
+                  const size = typeof chunk.value === 'string' ? chunk.value.length : chunk.value.byteLength;
+                  if (size > 0) {
+                    lastFrame = now();
+                    if (isEventStream && !signaled && !signal.aborted && !streamSignal.aborted) {
+                      signaled = true;
+                      onEvent({data: '{}'});
+                    }
+                  }
+                }
+                return chunk;
+              },
+              cancel: () => reader.cancel(),
+              releaseLock: () => reader.releaseLock(),
+            };
+          },
+        },
+      } as unknown as Response;
+    });
+    innerLastFrameAt = inner.lastFrameAt;
+    await inner(lastEventId, (event: RawStreamEvent) => {
+      signaled = true;
+      lastFrame = now();
+      onEvent(event);
+    }, signal);
+  };
+  opener.lastFrameAt = () => Math.max(lastFrame, innerLastFrameAt?.() ?? 0);
+  return opener;
+}
 
 /** Native event-feed lifecycle over React Native's `AppState`: closes idle non-playing SSE
  * promptly on backgrounding (`graceMs: 0`) instead of relying on a frozen 30s timer, while
