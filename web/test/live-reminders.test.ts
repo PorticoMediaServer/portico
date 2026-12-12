@@ -75,7 +75,7 @@ test('reminder scheduler chains capped setTimeouts for long timers, fires once a
   const restore = installMemoryStorage();
   try {
     const scope = {serverId: 'srv-1', viewerId: 'alice'};
-    let now = Date.parse('2026-11-01T12:00:00Z');
+    let now = Math.max(Date.now(), Date.parse('2026-11-01T12:00:00Z'));
     const scheduled: {id: number; delay: number; cb: () => void; cleared: boolean}[] = [];
     let nextId = 1;
     const setTimer = (cb: () => void, ms: number) => {

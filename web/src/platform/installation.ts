@@ -23,7 +23,8 @@ function browserDeviceName(userAgent: string): string {
  */
 export function initializeBrowserInstallation(appVersion: string): InstallationIdentity | undefined {
   // Polyfills already supply the accepted per-tab implementation on plain HTTP.
-  setCredentialLock((name, work) => navigator.locks.request(name, work));
+  // Bound lock acquisition so a suspended/BFCached Safari tab cannot stall session renewal indefinitely.
+  setCredentialLock((name, work) => navigator.locks.request(name, {signal: AbortSignal.timeout(30_000)}, work));
   let installationId: string;
   try {
     const saved = localStorage.getItem(installationKey);

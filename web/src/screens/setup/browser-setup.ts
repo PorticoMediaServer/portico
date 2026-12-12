@@ -4,7 +4,7 @@ import {knownServerRoutes} from '@core/app-sessions.ts';
 import {connectPairedServer, inspectDirectServer} from '@core/server-connections.ts';
 import {parseServerSignIn} from '@core/sign-in.ts';
 import type {SetupPairing} from '../../platform/setup-adapter';
-import {browserAppSessions, browserConnectionEnvironment} from '../../platform/server-connections';
+import {browserConnectionEnvironment, readEntryAppSessions} from '../../platform/server-connections';
 
 /** The verified pairing of the server that served this page: its pinned identity, checked on first contact. */
 export function browserSetupPairing(origin: () => string = () => location.origin) {
@@ -15,7 +15,7 @@ export function browserSetupPairing(origin: () => string = () => location.origin
     try {
       const server = parseServerSignIn(await readServerSystem(connected.api, signal));
       if (server.id !== pin.serverId) throw Object.assign(new Error('The server identity changed.'), {code: 'identity_mismatch'});
-      assertFirstContactIdentity(address, pin, {knownRoutes: knownServerRoutes(await browserAppSessions().read())});
+      assertFirstContactIdentity(address, pin, {knownRoutes: knownServerRoutes(await readEntryAppSessions())});
       return Object.freeze({server, api: connected.api, pin, dispose: () => connected.connection.dispose()});
     } catch (error) {
       connected.connection.dispose();

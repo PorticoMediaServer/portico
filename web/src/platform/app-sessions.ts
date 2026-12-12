@@ -5,7 +5,7 @@ import {AppSessionStore, type AppServerSession, type PorticoAccountScope} from '
 import {ServerSignInProbe} from '@core/sign-in.ts';
 import {parseDirectSnapshot, profileRememberMarker, selectDirectProfile} from '@core/profile-management.ts';
 import {rememberNativeSession, restoreNativeSession, type ConnectionEnvironment, type RememberedServer} from '@core/server-connections.ts';
-import {browserAppSessions, browserConnectionEnvironment} from './server-connections';
+import {browserAppSessions, browserConnectionEnvironment, readEntryAppSessions} from './server-connections';
 import {porticoAccountHolder} from './portico-account-holder';
 import {installationIdentity} from '@core/installation.ts';
 import {admitProfile, forgetTabServer} from './tab-session-gate';
@@ -99,7 +99,7 @@ export function browserAppSessionActions(){return actions??=new BrowserAppSessio
  * own sign-in (`porticoAccountHolder`). */
 export async function signOutBrowserPorticoAccount(){
  const pageOrigin=typeof location!=='undefined'?location.origin:undefined;
- const servers=(await browserAppSessions().read()).servers;
+ const servers=(await readEntryAppSessions()).servers;
  const saved=(pageOrigin?servers.find(value=>value.signIn==='portico'&&value.connection.hosted?.origin===pageOrigin):undefined)?.connection.hosted
   ??servers.find(value=>value.signIn==='portico'&&value.connection.hosted)?.connection.hosted;
  const who=saved||!porticoAccountHolder.signedIn()?undefined:await porticoAccountHolder.who().catch(()=>undefined);

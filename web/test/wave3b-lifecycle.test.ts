@@ -250,20 +250,22 @@ test('signOutBrowserPorticoAccount skips portico entries without connection.host
   Object.defineProperty(globalThis, 'location', {configurable: true, value: {origin: 'https://web.getportico.tv'}});
   try {
     const signedOut: unknown[] = [];
+    const store = {
+      read: async () => ({
+        version: 1, revision: 1, selectedServerId: 'srv_hosted',
+        servers: [
+          // First portico server has no hosted scope (owner reset file session).
+          {signIn: 'portico', resetFileOwner: true, connection: {pin: {serverId: 'srv_reset'}}},
+          // Second portico server holds the actual hosted Portico Account scope.
+          {signIn: 'portico', connection: {pin: {serverId: 'srv_hosted'}, hosted: {origin: 'https://web.getportico.tv', accountId: 'acct_real'}}},
+        ],
+      }),
+      signOutPorticoAccount: async (account: unknown) => { signedOut.push(account); return []; },
+    };
     const mod = await componentModule(new URL('../src/platform/app-sessions.ts', import.meta.url), {
       './server-connections': {
-        browserAppSessions: () => ({
-          read: async () => ({
-            version: 1, revision: 1, selectedServerId: 'srv_hosted',
-            servers: [
-              // First portico server has no hosted scope (owner reset file session).
-              {signIn: 'portico', resetFileOwner: true, connection: {pin: {serverId: 'srv_reset'}}},
-              // Second portico server holds the actual hosted Portico Account scope.
-              {signIn: 'portico', connection: {pin: {serverId: 'srv_hosted'}, hosted: {origin: 'https://web.getportico.tv', accountId: 'acct_real'}}},
-            ],
-          }),
-          signOutPorticoAccount: async (account: unknown) => { signedOut.push(account); return []; },
-        }),
+        browserAppSessions: () => store,
+        readEntryAppSessions: () => store.read(),
         browserConnectionEnvironment: () => ({}),
       },
       './portico-account-holder': {
