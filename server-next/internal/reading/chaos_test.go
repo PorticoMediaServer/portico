@@ -432,11 +432,17 @@ func TestChaosCorruptPDFNoPanicOrFDLeak(t *testing.T) {
 func TestChaosConcurrentOpenServeAndNoTempFileOrFDLeak(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
+	fdBaseline := openFDs(t)
 	d, err := db.Open(ctx, filepath.Join(dir, "main.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	dbClosed := false
+	defer func() {
+		if !dbClosed {
+			_ = d.Close()
+		}
+	}()
 
 	now := time.Now().UTC().Truncate(time.Second)
 	session, err := d.CreateOwner(ctx, db.NewOwner{
@@ -546,10 +552,9 @@ func TestChaosConcurrentOpenServeAndNoTempFileOrFDLeak(t *testing.T) {
 		wg.Wait()
 	}
 
-	// Warm up DB read connection pool, then run two more full concurrent batches and verify
-	// zero leaked temp files and zero leaked file descriptors pointing at the library or copies.
+	// Run three full concurrent batches and verify zero leaked temp files and zero leaked file
+	// descriptors pointing at the library or copies, then close the DB pool and check total FDs.
 	runBatch()
-	fdWarm := openFDs(t)
 	runBatch()
 	runBatch()
 
@@ -560,9 +565,6 @@ func TestChaosConcurrentOpenServeAndNoTempFileOrFDLeak(t *testing.T) {
 			}
 		}
 	}
-	if fdAfter := openFDs(t); fdWarm > 0 && fdAfter > fdWarm+4 {
-		t.Errorf("possible FD leak across repeated batches: warm=%d after=%d", fdWarm, fdAfter)
-	}
 	if runtime.GOOS == "linux" {
 		if entries, err := os.ReadDir("/proc/self/fd"); err == nil {
 			for _, e := range entries {
@@ -572,5 +574,12 @@ func TestChaosConcurrentOpenServeAndNoTempFileOrFDLeak(t *testing.T) {
 				}
 			}
 		}
+	}
+	dbClosed = true
+	if err := d.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
+	}
+	if fdAfter := openFDs(t); fdBaseline > 0 && fdAfter > fdBaseline+4 {
+		t.Errorf("possible FD leak across repeated batches: baseline=%d after=%d", fdBaseline, fdAfter)
 	}
 }
