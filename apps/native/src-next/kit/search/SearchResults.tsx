@@ -3,7 +3,8 @@ import {FlatList, ScrollView, Text, View} from 'react-native';
 import {frameSpec} from '@portico/design';
 import type {ContentEntry} from '../../../../../packages/client-core/src/library-content';
 import type {SearchEntry, SearchGroup} from '../../../../../packages/client-core/src/search';
-import {channelArtMark, channelTint, programmeTimeRange} from '../../../../../packages/client-core/src/presentation/kit-model';
+import {channelTint, programmeTimeRange} from '../../../../../packages/client-core/src/presentation/kit-model';
+import {guideChannelMark} from '../live/NativeGuideRow';
 import {nowNext} from '../../../../../packages/client-core/src/guide/now-next';
 import type {NativeShellRuntime} from '../../shell/runtime';
 import {nativeSearchCardText} from '../../screens/home/model';
@@ -68,7 +69,7 @@ export function SearchOnNow({snapshot, runtime, now, onGuide}: {
         const range = programme && programmeTimeRange(programme.start, programme.end, runtime.text);
         return <LiveCard key={`${channel.sourceId}:${channel.id}`} testID={`search-on-now-${encodeURIComponent(channel.id)}`}
           title={programme?.title ?? t('guide.noInformation')} channel={channel.name} progress={programme ? current.progress : undefined}
-          mark={channelArtMark(channel)}
+          mark={guideChannelMark(channel)}
           logo={runtime.artwork(channel.logoUrl)} width={width} visible
           flags={programme?.flags?.live ? [{id: 'live', text: t('next.kit.live'), role: 'status'}] : []}
           range={range ? t('guide.ends', {time: range.end}) : undefined} primaryAction="navigate" onNavigate={onGuide}/>;

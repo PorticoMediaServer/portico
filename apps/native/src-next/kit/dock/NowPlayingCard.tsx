@@ -20,6 +20,8 @@ import {registerBack} from '../navigation/back';
 
 export type NowPlayingCardProps = DockRenderProps & {
   expanded?: boolean;
+  /** True while the TV navigation rail is expanded; shifts and hides the quiet top-right pill so it never overlaps page tabs. */
+  railExpanded?: boolean;
   onExpandedChange: (expanded: boolean) => void;
   returnFocusRef?: React.RefObject<View | null>;
   returningFromPlayer?: boolean;
@@ -27,8 +29,9 @@ export type NowPlayingCardProps = DockRenderProps & {
 
 // Page-local glass surfaces, verbatim tv-player.html:75 and351; all brand colours use Theme.
 const sourceSurfaces = {quiet: '#09131b', expanded: '#0f1d28'} as const;
+const tvRailShiftPx = 270;
 
-export function NowPlayingCard({occupant, onAction, expanded = false, onExpandedChange, returnFocusRef, returningFromPlayer = false, visible = true, style, testID}: NowPlayingCardProps) {
+export function NowPlayingCard({occupant, onAction, expanded = false, railExpanded = false, onExpandedChange, returnFocusRef, returningFromPlayer = false, visible = true, style, testID}: NowPlayingCardProps) {
   const theme = useTheme(), motion = useMotion(), t = defaultI18n.t;
   const opener = useRef<View>(null), pause = useRef<View>(null);
   const registry = useOptionalFocusRegistry();
@@ -41,6 +44,7 @@ export function NowPlayingCard({occupant, onAction, expanded = false, onExpanded
   const [seekFocused, setSeekFocused] = useState(false);
   const seekWidth = useRef(640);
   const fade = useSharedValue(1);
+  const railShift = useSharedValue(railExpanded ? 1 : 0);
   const {presentation: p, playback} = occupant;
   const progress = progressOf(occupant);
   const wasExpanded = useRef(false), restoringOpener = useRef(returningFromPlayer);
@@ -86,7 +90,14 @@ export function NowPlayingCard({occupant, onAction, expanded = false, onExpanded
     const timer = setTimeout(() => pause.current?.requestTVFocus?.(), motion.duration('standard'));
     return () => clearTimeout(timer);
   }, [expanded, motion, fade]);
+  useEffect(() => {
+    railShift.value = motion.transforms ? withTiming(railExpanded ? 1 : 0, motion.timing('standard')) : railExpanded ? 1 : 0;
+  }, [motion, railExpanded, railShift]);
   const animated = useAnimatedStyle(() => ({opacity: fade.value}));
+  const quietAnimated = useAnimatedStyle(() => ({
+    opacity: fade.value * (1 - railShift.value),
+    transform: motion.transforms ? [{translateX: railShift.value * tvRailShiftPx}] : [],
+  }));
   const act = useCallback((type: DockAction) => {if (commandAllowed(occupant, type)) onAction(dockCommand(occupant, type));}, [occupant, onAction]);
   const seek = useCallback((value: number) => {const command = seekTo(occupant, value); if (command) onAction(command);}, [occupant, onAction]);
   useTVKeyEvent(event => {
@@ -96,8 +107,9 @@ export function NowPlayingCard({occupant, onAction, expanded = false, onExpanded
   });
   // TV never has a minimized video surface or a phone's sender controls.
   if (occupant.mode !== 'music' && occupant.mode !== 'audiobook') return null;
-  if (!expanded) return <Animated.View style={[animated, style]} testID={testID}>
-    <Focusable testID={controlID(testID, 'open')} ref={opener} disabled={!visible} focusRadius={18} focusKind="card" focusTreatment="none" accessibilityRole="button" accessibilityLabel={t('player.nowPlayingTitle', {title: p.identity.title})}
+  if (!expanded) return <Animated.View pointerEvents={railExpanded ? 'none' : 'auto'} accessibilityElementsHidden={railExpanded}
+    importantForAccessibility={railExpanded ? 'no-hide-descendants' : 'auto'} style={[quietAnimated, style]} testID={testID}>
+    <Focusable testID={controlID(testID, 'open')} ref={opener} disabled={!visible || railExpanded} focusable={railExpanded ? false : undefined} focusRadius={18} focusKind="card" focusTreatment="none" accessibilityRole="button" accessibilityLabel={t('player.nowPlayingTitle', {title: p.identity.title})}
       onFocus={() => {if (restoringOpener.current) restoringOpener.current = false; else open();}} onPress={open} style={[s.tvQuiet, {backgroundColor: alpha(sourceSurfaces.quiet, .8), borderWidth: 1, borderColor: alpha(theme.colors.text, .1)}]}>
       {glassRecipe().nativeBlur && <BlurView pointerEvents="none" style={s.fill} blurType="dark" blurAmount={24} reducedTransparencyFallbackColor={sourceSurfaces.quiet}/>}
       <Artwork source={p.artwork} width={64} height={64} visible={visible} priority style={{borderRadius: 10, overflow: 'hidden'}}/>

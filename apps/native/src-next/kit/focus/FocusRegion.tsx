@@ -139,7 +139,11 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
   // Keeping the prior `destinations` prop for the single commit where `useLayoutEffect` clears the native guide
   // (with `autoFocus={false}`) removes `self.focusGuide` first, then synchronously drops `destinations` so
   // `isUserInteractionEnabled` stays `YES` and `canBecomeFocused` stays `NO`.
-  const clearingEntryGuide = isTV && enabled && entryPolicy === 'entry' && ownsFocus && nativeGuideLive.current;
+  // Skip this tvOS-only two-commit hold on Android TV (`Platform?.OS === 'android'`): on Android TV,
+  // `TVFocusGuideView`'s passive `useEffect` runs AFTER `useLayoutEffect` and would re-apply the held
+  // `destinations` prop right over `host.setDestinations([])`, leaving the Android guide permanently pinned
+  // to its entry target while open.
+  const clearingEntryGuide = isTV && Platform?.OS !== 'android' && enabled && entryPolicy === 'entry' && ownsFocus && nativeGuideLive.current;
   const autoFocus = !(entryPolicy === 'entry' && (ownsFocus || !!liveDestinations));
   const guideDestinations = liveDestinations ?? (clearingEntryGuide ? (lastLiveDestinations.current ?? emptyDestinations) : undefined);
   useLayoutEffect(() => {

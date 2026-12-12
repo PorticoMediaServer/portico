@@ -22,6 +22,7 @@ import {ShellUnreachableLine} from './UnreachableLine';
 const noNavigation = () => () => {};
 const fullFlex = {flex: 1} as const;
 const hiddenHomeStyle = {position: 'absolute', inset: 0, display: 'none'} as const;
+const noShiftStyle = {transform: [{translateX: 0}]} as const;
 
 export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snapshot: NativeShellSnapshot}) {
   const theme = useTheme(), motion = useMotion(), dimensions = useWindowDimensions();
@@ -396,14 +397,15 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     if (next.kind === 'library') openLibrary(next.libraryId); else navigate(next);
   }}
   onProfile={() => setAccountOpen(true)} profileRef={avatarRef} onExpandedChange={expanded}/>;
-  const routeRailLayer = railVisible ? <View pointerEvents="box-none" style={{position: 'absolute', left: layout.left, top: layout.top,
-    width: layout.width, height: layout.height, transformOrigin: 'top left', transform: [{scale: layout.scale}]}}>
+  const routeRailLayer = railVisible ? <View pointerEvents="box-none" collapsable={false} style={{position: 'absolute', left: layout.left, top: layout.top,
+    width: layout.width, height: layout.height, zIndex: theme.layers.navigation, transformOrigin: 'top left', transform: [{scale: layout.scale}]}}>
     {/* The rail's one scrim: the closed rail's own fade, cross-fading to the open panel running into one even dim over the page
         (tv.html f2). Plain views with a gradient and no input: tvOS's focus engine looks through them. */}
     <Animated.View pointerEvents="none" style={[{position: 'absolute', inset: 0, experimental_backgroundImage: tvRailScrim(theme.colors.ink, false)}, closedScrim]}/>
     <Animated.View pointerEvents="none" style={[{position: 'absolute', inset: 0, experimental_backgroundImage: tvRailScrim(theme.colors.ink, true)}, openScrim]}/>
     {tvRail}
   </View> : undefined;
+  const shiftsRoutePages = routeRail || pageInRouteLayer.current;
   const content = <>
     <Animated.View pointerEvents="auto" accessibilityElementsHidden={baseHidden} importantForAccessibility={baseHidden ? 'no-hide-descendants' : 'auto'} style={[{flex: 1}, pageStyle]}>
       {/* A pushed TV route covers this page: nothing under it may take D-pad focus (CoveredLayer). */}
@@ -416,12 +418,12 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     {runtime.playback && <View pointerEvents="box-none" style={{position: 'absolute', inset: 0, zIndex: theme.layers.player}}>
       {/* TV: under a page `Modal` (a refused link) the player and the listening screen are covered (context only), so
           nothing in them (the chrome's preferred picture as it hides) asks for focus in its own window. No native view. */}
-      <CoveredSignal covered={pageModalOpen}><NativePlaybackLayer adapter={runtime.playback} runtime={runtime} authority={snapshot.authority} contentInset={mediumRailMetrics.width} onTVListeningPresenceChange={setTVListeningPresent}/></CoveredSignal>
+      <CoveredSignal covered={pageModalOpen}><NativePlaybackLayer adapter={runtime.playback} runtime={runtime} authority={snapshot.authority} contentInset={mediumRailMetrics.width} tvRailExpanded={railExpanded} onTVListeningPresenceChange={setTVListeningPresent}/></CoveredSignal>
     </View>}
     {runtime.renderWatch && <View pointerEvents="box-none" style={{position: 'absolute', inset: 0, zIndex: theme.layers.player + 1}}>
       <CoveredSignal covered={pageModalOpen}>{runtime.renderWatch()}</CoveredSignal>
     </View>}
-    <CoveredSignal covered={pageModalOpen}>{runtime.renderRoutes({covered: !topLayer?.startsWith('route:') && !pageInRouteLayer.current, hostRef: routeLayer, rail: routeRailLayer, wrapPages: routeRail || pageInRouteLayer.current ? pages => <Animated.View pointerEvents="box-none" style={[{position: 'absolute', inset: 0}, pageStyle]}>{pages}</Animated.View> : undefined})}</CoveredSignal>
+    <CoveredSignal covered={pageModalOpen}>{runtime.renderRoutes({covered: !topLayer?.startsWith('route:') && !pageInRouteLayer.current, hostRef: routeLayer, rail: routeRailLayer, wrapPages: pages => <Animated.View pointerEvents="box-none" style={[{position: 'absolute', inset: 0, zIndex: theme.layers.content}, shiftsRoutePages ? pageStyle : noShiftStyle]}>{pages}</Animated.View>})}</CoveredSignal>
     <ShellUnreachableLine reachability={runtime.reachability} serverName={snapshot.serverName} layout={layout}
       hidden={!!snapshot.mediaExpanded || tvListeningPresent}/>
     {runtime.renderSelection()}

@@ -489,7 +489,7 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
             empty container never holds focus over the page (W-9, W-12). Overlays and music navigation stay above. */}
         {/* TV has no native stack: an open route is one layer over the shell's page. Only one route page shows at a
             time, so the layer covers the page beneath and draws the backdrop here, once, for all of them. */}
-        {Platform.isTV && route.kind !== 'shell' && <Layer pointerEvents="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/>}
+        {Platform.isTV && route.kind !== 'shell' && <Layer pointerEvents="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1}}/>}
         {Platform.isTV ? (options?.wrapPages ?? (value => value))(<CoveredLayer covered={options?.covered ?? route.kind === 'shell'} hostRef={options?.hostRef} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}} testID="native-shell-routes">{pages}</CoveredLayer>) : pages}
         {options?.rail}
         {musicNavigation.render()}

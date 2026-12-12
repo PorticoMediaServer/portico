@@ -310,25 +310,27 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
         <Animated.Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} style={[theme.type.bodyStrong, {color: selected || focused ? theme.colors.text : theme.colors.textTertiary, flexShrink: 1}, labels]}>{entry.label}</Animated.Text></>}
     </Focusable>;
   };
-  return <View pointerEvents="box-none" style={{position: 'absolute', left: 0, top: 0, bottom: 0, width: open ? openWidth : closedWidth, zIndex: theme.layers.navigation}}>
+  return <View pointerEvents="box-none" collapsable={false} style={{position: 'absolute', left: 0, top: 0, bottom: 0, width: open ? openWidth : closedWidth, zIndex: theme.layers.navigation}}>
     {/* The rail's scrim is the shell's one rail scrim (NativeShell `tvRailScrim`), not drawn here. */}
     <FocusRegion id={ids.rail} enabled={enabled} entry={entryKey} entryPolicy="entry" orientation="vertical"
       destinations={railDestinations}
       order={allRailKeys} edges={{right: returnRegion}} onFocusChange={focusChanged}
       accessibilityLabel={defaultI18n.t('next.home.native.mainNavigation')} style={{flex: 1}}>
-    <View style={{flex: 1, width: innerOpenWidth, paddingLeft: spec.insetLeft, paddingTop: spec.paddingTop, paddingBottom: spec.paddingBottom}}>
+    <View collapsable={false} style={{flex: 1, width: innerOpenWidth, paddingLeft: spec.insetLeft, paddingTop: spec.paddingTop, paddingBottom: spec.paddingBottom}}>
       {/* Closed, the column ends at the page's 200 gutter: anything wider (the 512-wide entry list) lies over the page's first
           column, and tvOS refuses focus to what it covers. Open, it takes the panel's width. */}
       {/* Its clip starts left of the items by the current mark's room, so the current page's accent bar (tv.html: 3 px, left
-          of the icon) shows on every page with the rail closed, not only open (r7 S6). */}
-      <View style={[{flex: 1}, open ? null : {width: tvRailClosedColumn + spec.markRoom, marginLeft: -spec.markRoom, paddingLeft: spec.markRoom, overflow: 'hidden'}, dimmed && !open ? {opacity: .5} : null]}>
+          of the icon) shows on every page with the rail closed, not only open (r7 S6).
+          Keep collapsable={false} so Android Fabric never flattens/destroys this wrapper when `overflow: 'hidden'`
+          toggles off on open, which would detach the ScrollView and blur the newly focused rail item. */}
+      <View collapsable={false} style={[{flex: 1}, open ? null : {width: tvRailClosedColumn + spec.markRoom, marginLeft: -spec.markRoom, paddingLeft: spec.markRoom, overflow: 'hidden'}, dimmed && !open ? {opacity: .5} : null]}>
         <View accessible={false} style={{height: 40, marginLeft: 16, marginBottom: 64}}>
           <Animated.View pointerEvents="none" style={[{position: 'absolute', left: 0, top: 0}, symbolStyle]}><BrandSymbol width={28} height={40}/></Animated.View>
           <Animated.View pointerEvents="none" style={[{position: 'absolute', left: 0, top: (40 - headerWordmark.tvRail.height) / 2}, wordmarkStyle]}><Image source={tvRailWordmark} resizeMode="contain" style={{...headerWordmark.tvRail, flexShrink: 0}}/></Animated.View>
         </View>
         {/* One unified scrollable column below the brand mark: reaches out for focus-ring and glow room on all sides so
             first/last items are never clipped, and fades at whichever edge has more items beyond it. */}
-        <View testID="tv-rail-list" style={{flex: 1, marginLeft: -railGlow, marginRight: -railGlow, marginTop: -tvRailScrollPadTop, marginBottom: -tvRailScrollPadBottom}}>
+        <View testID="tv-rail-list" collapsable={false} style={{flex: 1, marginLeft: -railGlow, marginRight: -railGlow, marginTop: -tvRailScrollPadTop, marginBottom: -tvRailScrollPadBottom}}>
           <ScrollView ref={scrollRef} {...scroll} scrollEventThrottle={16}
             onScroll={event => {scrollOffset.current = event.nativeEvent.contentOffset.y; scroll.onScroll?.(event);}}
             onLayout={event => {scrollViewport.current = event.nativeEvent.layout.height; scroll.onLayout?.(event);}}

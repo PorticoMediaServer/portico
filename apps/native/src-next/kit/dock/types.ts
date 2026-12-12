@@ -99,6 +99,8 @@ export type DockHostProps = {
   contentInset?: number;
   visible?: boolean;
   tvExpanded?: boolean;
+  /** True while the TV navigation rail is expanded and shifts page headers right by 270px. */
+  tvRailExpanded?: boolean;
   onTVExpandedChange?: (expanded: boolean) => void;
   returningFromPlayer?: boolean;
   returnFocusRef?: React.RefObject<View | null>;
