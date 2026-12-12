@@ -1,4 +1,4 @@
-// Canonical receiver catalogue c9bd642e87dc84f5ae2eb04771e9f837912c4f3c13c5f1377acc9414818d48d8; formatter 6d1d104075b7bc1f85a36b628212119ffc89c50468b63ea27781e5b660e9b24c.
+// Canonical receiver catalogue c9bd642e87dc84f5ae2eb04771e9f837912c4f3c13c5f1377acc9414818d48d8; formatter 406b907fa965a10787074e40e0afd57ba2a5602ee808a004ed5901578ec881ca.
 // Regenerate: node server-next/receiver/generate-cast-text.mjs
 (function () {
 'use strict';
@@ -127,11 +127,21 @@ function pluralCategory(locale        , n        , ordinal         )         {
   return t === 1 && h !== 11 ? 'one' : t === 2 && h !== 12 ? 'two' : t === 3 && h !== 13 ? 'few' : 'other';
 }
 
+// One Intl formatter per locale and options, made once: making one costs far more than using it,
+// and a screen of cards formats hundreds of numbers and dates on every render.
+const numberCache = new Map                           ();
+const dateCache = new Map                             ();
+
 function numberText(value        , o               , style         )         {
   try {
-    // `::group-off` (an ICU skeleton): a number that is a name more than an amount, "1080p" and not "1,080p".
-    const opts                           = style === 'integer' ? {maximumFractionDigits: 0} : style === 'percent' ? {style: 'percent', maximumFractionDigits: 0} : style === '::group-off' ? {useGrouping: false} : {};
-    return new Intl.NumberFormat(o.locale, opts).format(value);
+    const key = `${o.locale}|${style ?? ''}`;
+    let format = numberCache.get(key);
+    if (!format) {
+      // `::group-off` (an ICU skeleton): a number that is a name more than an amount, "1080p" and not "1,080p".
+      const opts                           = style === 'integer' ? {maximumFractionDigits: 0} : style === 'percent' ? {style: 'percent', maximumFractionDigits: 0} : style === '::group-off' ? {useGrouping: false} : {};
+      numberCache.set(key, format = new Intl.NumberFormat(o.locale, opts));
+    }
+    return format.format(value);
   } catch { return String(value); }
 }
 
@@ -140,7 +150,10 @@ function dateText(value               , o               , kind                 ,
   if (!Number.isFinite(d.getTime())) return '';
   const s = (['short', 'medium', 'long', 'full'].includes(style) ? style : 'medium')                                        ;
   try {
-    return new Intl.DateTimeFormat(o.locale, {...(kind === 'date' ? {dateStyle: s} : {timeStyle: s === 'full' || s === 'long' ? 'short' : s}), timeZone: o.timeZone, ...(kind === 'time' && o.hour12 !== undefined ? {hour12: o.hour12} : {})}).format(d);
+    const key = `${o.locale}|${kind}|${s}|${o.timeZone ?? ''}|${o.hour12 ?? ''}`;
+    let format = dateCache.get(key);
+    if (!format) dateCache.set(key, format = new Intl.DateTimeFormat(o.locale, {...(kind === 'date' ? {dateStyle: s} : {timeStyle: s === 'full' || s === 'long' ? 'short' : s}), timeZone: o.timeZone, ...(kind === 'time' && o.hour12 !== undefined ? {hour12: o.hour12} : {})}));
+    return format.format(d);
   } catch { return kind === 'date' ? d.toDateString() : d.toTimeString().slice(0, 5); }
 }
 
