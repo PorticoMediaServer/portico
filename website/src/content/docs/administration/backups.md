@@ -1,49 +1,66 @@
 ---
 title: Back up Portico Server
-description: Back up and restore the server database, settings, accounts, progress and other Portico data.
+description: Back up and restore the server database, keys, settings, accounts, progress, and other Portico data.
 category: administration
 order: 2
 audience: Server owners
-updated: 2026-10-18
+updated: 2026-12-12
 ---
 
-Back up Portico's server data separately from your media. The built-in backup protects the database and selected server files; your original media and recordings need their own backups.
+Back up Portico's server data separately from your media. The built-in backup protects the database, keys, and selected server files; your original media and recordings need their own backups.
 
 ## What a backup contains
 
-Each backup folder contains `portico.db`, a checksum manifest and selected files that can't be rebuilt from your media. Backups store a copy of the live `server.sqlite` database from the [Portico data folder](/docs/install/server-data-folder/) as `portico.db`. The selected files include server identity keys, TLS identity, the server state file `supervisor/authority-incarnation.v1`, managed-storage configuration, channel logos and subtitles. Database records include settings, accounts, permissions, libraries, metadata choices and watch progress.
+Each backup is a single `.tar.gz` archive (or `.tar.gz.enc` when passphrase-protected) holding:
 
-Backups exclude media files, recordings, generated artwork, conversion caches and logs. Certificates you supply outside the selected server files and operating-system service configuration need separate backups.
+- the main database (`main.db`) from the [Portico data folder](/docs/install/server-data-folder/) (settings, accounts, permissions, libraries, metadata choices, and watch progress)
+- the two key files that open sealed records (`secrets.key` and `remote-sources.key`)
+- pictures people uploaded (`artwork/`)
+- downloaded subtitles
+
+Backups never include media files, recordings, the TV guide or search databases (`guide.db` and `search.db`, which rebuild themselves), logs, or temporary conversions.
 
 ## Create and locate a backup
 
-1. Sign in as the owner and open **Settings → Server → Storage & backups**.
-2. Under **Backups**, select **Back up now**.
-3. Wait for the backup to finish and appear in the list. Each entry shows its time, type, size, schema version, server version and path.
-4. Copy the entire completed backup folder to separate storage, including its manifest and companion files.
+1. Sign in as the owner and open **Settings → Storage & backups**.
+2. Create a manual backup or review the scheduled backup settings.
+3. Copy completed `.tar.gz` / `.tar.gz.enc` archives to another disk or off-server storage.
 
-The default location is `backups/` inside the server data folder. Set `PORTICO_BACKUP_DIR` to an absolute path before starting Portico to use another destination. The service account needs write access there. Pre-restore recovery copies stay beside the live database.
-
-Scheduled backups run in the windows set under **Settings → Server → Schedule**. **Backups to keep** under **Settings → Server → Storage & backups → What Portico keeps** controls scheduled retention; the default is seven. Manual backups remain until deleted.
+By default Portico takes one scheduled backup every night and keeps the last 7 in the `backups/` folder inside the data folder. Keeping a copy on another disk is safer.
 
 ## When to back up
 
-Create a backup before an update, move, storage change, migration or repair. Keep at least one copy away from the server and its primary disk.
+Create a backup before an update, move, storage change, migration, or repair. Keep at least one copy away from the server and its primary disk.
 
-## Restore a backup
+## Restore from the app
 
-1. Open **Settings → Server → Storage & backups → Backups** as the owner.
-2. Select **Restore this backup** beside a listed backup. For a copied backup, choose **Restore from a file or folder…** and select its folder or a supported standalone Portico `.db` file on the server. This browses the server's files, not your browser's computer.
-3. Read the confirmation and select **Restore backup**.
-4. Wait while Portico validates, copies and stages the backup. It then restarts automatically, interrupting playback.
-5. Sign in again and check that the result says **Restored**. Check libraries, people, permissions, progress and server identity before normal use.
+1. Open **Settings → Storage & backups** as the owner.
+2. Choose the backup and select **Restore**.
+3. Re-enter the owner's password to confirm.
+4. Portico stages the backup and restarts automatically; everyone signs in again.
 
-Portico checks integrity and schema compatibility. A backup with a newer schema needs a newer server. It keeps the preceding data as a **Before restore** backup. If recovery can't finish safely, Portico refuses to start with partly restored data. Fix the reported disk or permission problem and start it again; keep the recovery files.
+## Restore while Portico is stopped (or on a new machine)
 
-A standalone database file doesn't contain the companion identity and other files in a full backup folder. Prefer a complete backup for moving a server. See [Move Portico to another computer](/docs/administration/move-a-server/).
+To restore a backup archive directly into the data folder while Portico is stopped — including passphrase-protected `.tar.gz.enc` backups, without running first-time setup — use `portico-server`:
+
+```sh
+# Restore directly into the data folder (passphrase via PORTICO_BACKUP_PASSPHRASE,
+# --passphrase-file, or stdin for encrypted backups):
+portico-server -data /path/to/data --restore-backup /path/to/portico-YYYYMMDD-HHMMSS.tar.gz.enc
+
+# Or decrypt an encrypted backup into a plain .tar.gz first:
+portico-server --decrypt-backup /path/to/portico-YYYYMMDD-HHMMSS.tar.gz.enc \
+  --out /path/to/portico-backup.tar.gz --passphrase-file /path/to/passphrase.txt
+```
+
+To restore a plain `.tar.gz` by hand:
+
+1. Stop Portico.
+2. In the data folder, put your copy in place of `main.db` (extract `main.db` from its `.tar.gz`, decrypting `.tar.gz.enc` first with `--decrypt-backup` if needed), and delete `main.db-wal` and `main.db-shm` if present. On another machine, also copy `secrets.key` and `remote-sources.key` from the same backup.
+3. Start Portico.
+
+A copy of `main.db` taken while Portico was stopped works the same way; never copy `main.db` while Portico is running. Portico refuses a file that isn't a readable database or one from a newer Portico version, and logs why without modifying it. See [Move Portico to another computer](/docs/administration/move-a-server/) for full migration steps.
 
 ## Review security after restoring
 
-People are signed out. Passwords, two-step verification and approved devices return to their backup-time state. API keys and personal access tokens survive, so a credential revoked after the backup can work again. Review them after restoring.
-
-Test important backups on an isolated installation. Don't point the test at production media it can write to. For a complete offline recovery copy, stop Portico cleanly and copy the whole data folder plus external media, recordings, certificate files and service configuration you need.
+Restoring brings back the sign-ins, passwords, devices, and keys present when the backup was taken, including any that were revoked afterward. Review **Devices** and **API keys** after restoring.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -16,17 +17,36 @@ func healthCheck(listen string) error {
 		return fmt.Errorf("the listening address is not host:port: %w", err)
 	}
 	// An address of every interface says where the server listens, not where to reach it.
+	// Try IPv4 loopback first, then IPv6 loopback for IPv6-only hosts and containers.
+	var hosts []string
 	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
-		host = "127.0.0.1"
+		if host == "0.0.0.0" {
+			hosts = []string{"127.0.0.1"}
+		} else {
+			hosts = []string{"127.0.0.1", "::1"}
+		}
+	} else {
+		hosts = []string{host}
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
 	client := &http.Client{Timeout: 2 * time.Second}
-	response, err := client.Get("http://" + net.JoinHostPort(host, port) + "/v1/health/ready")
-	if err != nil {
-		return fmt.Errorf("the server is not answering: %w", err)
+	var lastErr error
+	for _, candidate := range hosts {
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(candidate, port)+"/v1/health/ready", nil)
+		if reqErr != nil {
+			return fmt.Errorf("the server is not answering: %w", reqErr)
+		}
+		response, err := client.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			return fmt.Errorf("the server is not ready: it answered %d", response.StatusCode)
+		}
+		return nil
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("the server is not ready: it answered %d", response.StatusCode)
-	}
-	return nil
+	return fmt.Errorf("the server is not answering: %w", lastErr)
 }

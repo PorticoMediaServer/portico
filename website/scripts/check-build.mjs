@@ -41,6 +41,18 @@ const invalidLabels = labels.filter((label) => label !== 'Download' && label !==
 if (labels.length < 10 || invalidLabels.length > 0) {
   throw new Error(`Invalid download actions: ${invalidLabels.join(', ') || 'missing client actions'}`);
 }
+const releaseLinks = [...downloadHtml.matchAll(/href="https:\/\/github\.com\/PorticoMediaServer\/portico\/releases\/latest\/download\/([^"]+)"/g)].map((match) => match[1]);
+const manifestGenerator = await readFile(new URL('../../scripts/write-public-update-manifest.mjs', import.meta.url), 'utf8');
+const manifestNames = new Set(
+  [...manifestGenerator.matchAll(/`([^`]+)\$\{suffix\}([^`]+)`/g)].flatMap(([, prefix, ext]) => [
+    `${prefix}${ext}`,
+    `${prefix}-UNSEALED-NOT-FOR-USE${ext}`
+  ])
+);
+const unknownAssets = releaseLinks.filter((name) => !manifestNames.has(name));
+if (releaseLinks.length === 0 || unknownAssets.length > 0) {
+  throw new Error(`Download links do not match scripts/write-public-update-manifest.mjs: ${unknownAssets.join(', ') || 'no release links found'}`);
+}
 
 for (const asset of ['brand/portico-wordmark-white.svg', 'brand/portico-wordmark-black.svg', 'media/portico-home.png', 'media/portico-detail.png']) {
   await access(new URL(asset, root));

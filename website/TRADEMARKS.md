@@ -10,4 +10,4 @@ Unmodified redistribution may retain the original notices required by the GPL. M
 
 This policy does not prevent nominative fair use or other uses permitted by applicable law. No registration symbol is claimed by this document.
 
-Questions about brand use may be opened as a non-security issue in the primary [`portico-server` repository](https://github.com/PorticoMediaServer/portico-server/issues).
+Questions about brand use may be opened as a non-security issue in the [Portico repository](https://github.com/PorticoMediaServer/portico/issues).

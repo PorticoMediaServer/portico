@@ -13,6 +13,9 @@ if command -v systemctl >/dev/null 2>&1; then
   systemctl stop portico-media-server.service || true
   systemctl disable portico-media-server.service || true
 fi
-if [ -f /etc/apparmor.d/portico-media-server ] && [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser >/dev/null 2>&1; then
-  apparmor_parser -R /etc/apparmor.d/portico-media-server >/dev/null 2>&1 || true
+if [ -f /etc/apparmor.d/portico-media-server ]; then
+  if [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser >/dev/null 2>&1; then
+    apparmor_parser -R /etc/apparmor.d/portico-media-server >/dev/null 2>&1 || true
+  fi
+  rm -f /etc/apparmor.d/portico-media-server
 fi

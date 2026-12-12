@@ -190,6 +190,48 @@ if '--force' in sys.argv:
         self.assertFalse(self.keyfile.exists())
         self.assertFalse(self.sign_log.exists())
 
+    def test_media_tools_manifest_bundle_is_sealed_and_verified(self):
+        bundle = self.payload / "third_party/ffmpeg"
+        for child in list(bundle.rglob("*")):
+            if child.is_file():
+                child.unlink()
+        for name in ["bin/ffmpeg", "bin/ffprobe", "bin/portico-disc", "LICENSES/GPL-3.0.txt", "NOTICE.md"]:
+            (bundle / name).write_text("fixture " + name)
+        files = {p.relative_to(bundle).as_posix(): digest(p) for p in bundle.rglob("*") if p.is_file()}
+        (bundle / "manifest.json").write_text(json.dumps({
+            "schemaVersion": 2, "licence": "GPL-3.0-or-later", "target": "macos-arm64", "files": files}))
+        manifest = {
+            "schema": 1, "component": "server", "target": "darwin-arm64",
+            "version": "0.1.0", "sourceDigest": "a" * 64,
+            "buildId": "fixture", "officialRoot": "fixture-root",
+            "artifact": {"path": "portico-server", "sha256": digest(self.payload / "portico-server")},
+            "toolchainManifestSha256": digest(bundle / "manifest.json"),
+            "rcloneManifestSha256": digest(self.payload / "third_party/rclone/bundle-manifest.json"),
+        }
+        raw = (json.dumps(manifest, indent=2) + "\n").encode()
+        (self.payload / "manifest.json").write_bytes(raw)
+        (self.payload / "manifest.sig").write_bytes(self.key.sign(raw))
+        original_media_manifest = (bundle / "manifest.json").read_bytes()
+
+        result = self.package()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        server = self.root / "out/pkg-root/Applications/Portico Media Server.app/Contents/Resources/server"
+        sealed = json.loads((server / "manifest.json").read_bytes())
+        self.assertEqual(sealed["toolchainManifestSha256"], digest(server / "third_party/ffmpeg/manifest.json"))
+        self.assertEqual((server / "source-seal/toolchain-manifest.json").read_bytes(), original_media_manifest)
+        verify = subprocess.run(
+            ["python3", str(self.fixture.repo / "scripts/seal-macos-payload.py"),
+             str(server), "--public-key", str(self.publicfile), "--verify"],
+            env=self.env, capture_output=True, text=True)
+        self.assertEqual(verify.returncode, 0, verify.stderr)
+        with (server / "third_party/ffmpeg/bin/ffmpeg").open("ab") as stream:
+            stream.write(b"tampered")
+        tampered = subprocess.run(
+            ["python3", str(self.fixture.repo / "scripts/seal-macos-payload.py"),
+             str(server), "--public-key", str(self.publicfile), "--verify"],
+            env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(tampered.returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

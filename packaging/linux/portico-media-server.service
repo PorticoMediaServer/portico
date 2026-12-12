@@ -9,7 +9,7 @@ StartLimitBurst=5
 Type=simple
 User=portico
 Group=portico
-Environment=PORTICO_BIND=[::]:32500
+Environment=PORTICO_BIND=:32500
 Environment=PORTICO_DATA_DIR=/var/lib/portico
 Environment=PORTICO_SERVICE=1
 Environment=PORTICO_WEB_DIR=/usr/lib/portico-media-server/web

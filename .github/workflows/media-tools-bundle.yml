@@ -1,0 +1,263 @@
+name: Media tools bundle
+# Read-only reusable workflow for the "bundle" stage of Portico's media tools
+# (ffmpeg, ffprobe and portico-disc). Called by release.yml (including on PR
+# proofs) and by media-tools.yml (stage=bundle) so bundle builds only ever
+# receive packages: read and never GHCR write credentials.
+on:
+  workflow_call:
+    inputs:
+      platform:
+        type: string
+        required: true
+      ref:
+        description: The commit to build
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  PLATFORM: ${{ inputs.platform }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+          sparse-checkout: |
+            third_party/ffmpeg
+            third_party/portico-disc
+      - name: Lay Portico's additions on the pinned source
+        run: third_party/ffmpeg/build.sh prepare "$PLATFORM"
+      - name: Everything that needs no compiler
+        run: third_party/ffmpeg/build.sh check "$PLATFORM"
+
+  build:
+    if: inputs.platform != 'macos-arm64'
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Make room on the runner
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL && df -h / | tail -1
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+          sparse-checkout: |
+            third_party/ffmpeg
+            third_party/portico-disc
+            fixtures/discs
+            server-next
+      - name: Sign in to the project's container registry (read-only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - run: third_party/ffmpeg/build.sh prepare "$PLATFORM"
+      - name: Library sources and licence texts
+        run: |
+          command -v svn > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq subversion; }
+          third_party/ffmpeg/build.sh sources "$PLATFORM"
+      - name: Disc helper
+        run: third_party/ffmpeg/build.sh helper "$PLATFORM"
+      # An arm64 or Windows helper cannot run on this runner: the verify job below runs these tests.
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        if: inputs.platform == 'linux-x64'
+        with:
+          go-version-file: server-next/go.mod
+          cache: false
+      - name: Disc tests against the fixtures
+        if: inputs.platform == 'linux-x64'
+        working-directory: server-next
+        env:
+          GOWORK: 'off'
+          PORTICO_DISC_TEST_BINARY: ${{ github.workspace }}/.media-tools/${{ env.PLATFORM }}/out/portico-disc
+        run: go test ./internal/disc -run 'TestHelper' -count=1 -v | grep -E '^(=== RUN|--- |PASS|FAIL|ok|\s+\S+_test.go)' ; exit "${PIPESTATUS[0]}"
+      - name: ffmpeg and ffprobe
+        run: third_party/ffmpeg/build.sh compile "$PLATFORM"
+      - name: The bundle
+        run: third_party/ffmpeg/build.sh package "$PLATFORM"
+      - name: Sign out of the project's container registry
+        if: always()
+        run: docker logout ghcr.io 2>/dev/null || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          # An arm64 or Windows bundle built here has not been run yet; it gets its name from the verify job.
+          name: portico-media-tools-${{ env.PLATFORM }}${{ inputs.platform != 'linux-x64' && '-unverified' || '' }}
+          path: .media-tools/${{ env.PLATFORM }}/portico-media-tools-${{ env.PLATFORM }}.tar.xz
+          retention-days: ${{ inputs.platform != 'linux-x64' && 3 || 30 }}
+          compression-level: 0
+      # The library half of the complete source the GPL requires with the programs; the FFmpeg half
+      # is jellyfin-ffmpeg's tagged source with third_party/ffmpeg of the same commit.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: portico-media-tools-${{ env.PLATFORM }}-library-sources
+          path: .media-tools/${{ env.PLATFORM }}/library-sources-${{ env.PLATFORM }}.tar.zst
+          retention-days: 30
+          compression-level: 0
+
+  macos:
+    # The Mac bundle, built natively. The libraries are built into /opt/ffbuild/prefix (upstream's
+    # folder) and kept in GitHub's cache under the hash of what builds them; each finished library
+    # is marked there, so a run after a failure starts at the library that failed.
+    if: inputs.platform == 'macos-arm64'
+    needs: check
+    runs-on: macos-26
+    timeout-minutes: 330
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+          sparse-checkout: |
+            third_party/ffmpeg
+            third_party/portico-disc
+            fixtures/discs
+            server-next
+      - name: Xcode 26.6, a current bash for build.sh, and upstream's build folder
+        run: |
+          version="$(xcodebuild -version)"
+          echo "$version"
+          [ "${version%%$'\n'*}" = 'Xcode 26.6' ] || { echo 'expected Xcode 26.6' >&2; exit 1; }
+          brew install bash zstd
+          sudo mkdir -p /opt/ffbuild && sudo chown "$USER" /opt/ffbuild
+      - name: The libraries kept from earlier runs
+        id: restore
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: /opt/ffbuild/prefix
+          key: media-tools-libraries-macos-arm64-xcode-26.6-${{ hashFiles('third_party/ffmpeg/upstream.lock', 'third_party/ffmpeg/recipes/**', 'third_party/ffmpeg/patches/lib*-no-decryption.patch') }}
+          restore-keys: media-tools-libraries-macos-arm64-xcode-26.6-${{ hashFiles('third_party/ffmpeg/upstream.lock', 'third_party/ffmpeg/recipes/**', 'third_party/ffmpeg/patches/lib*-no-decryption.patch') }}-partial-
+      - run: third_party/ffmpeg/build.sh prepare "$PLATFORM"
+      - name: Libraries (only those not built yet)
+        id: libraries
+        run: third_party/ffmpeg/build.sh libraries "$PLATFORM"
+      - name: Keep the libraries
+        if: always() && steps.libraries.outcome != 'skipped' && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: /opt/ffbuild/prefix
+          key: ${{ steps.libraries.outcome == 'success' && steps.restore.outputs.cache-primary-key || format('{0}-partial-{1}-{2}', steps.restore.outputs.cache-primary-key, github.run_id, github.run_attempt) }}
+      - name: Library sources and licence texts
+        run: third_party/ffmpeg/build.sh sources "$PLATFORM"
+      - name: Disc helper
+        run: third_party/ffmpeg/build.sh helper "$PLATFORM"
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with:
+          go-version-file: server-next/go.mod
+          cache: false
+      - name: ffmpeg and ffprobe
+        run: third_party/ffmpeg/build.sh compile "$PLATFORM"
+      - name: The bundle, and its programs run
+        run: third_party/ffmpeg/build.sh package "$PLATFORM"
+      - name: Every disc test with the packed bundle
+        working-directory: server-next
+        env:
+          GOWORK: 'off'
+        # A skipped test is a failure here: with the bundle every disc test can run.
+        run: |
+          mkdir -p "$RUNNER_TEMP/bundle"
+          tar -xJf "$GITHUB_WORKSPACE/.media-tools/$PLATFORM/portico-media-tools-$PLATFORM.tar.xz" -C "$RUNNER_TEMP/bundle"
+          export PORTICO_DISC_TEST_BINARY="$RUNNER_TEMP/bundle/bin/portico-disc" PORTICO_DISC_TEST_FFMPEG="$RUNNER_TEMP/bundle/bin/ffmpeg"
+          go test ./internal/disc -count=1 -v > "$RUNNER_TEMP/disc.log" 2>&1 && passed=1
+          grep -E '^(--- |PASS|FAIL|ok|panic|\s+\S+_test.go)' "$RUNNER_TEMP/disc.log" || true
+          if grep -qE '^\s*--- SKIP' "$RUNNER_TEMP/disc.log"; then echo "a disc test was skipped, so the bundle was not tested by it"; exit 1; fi
+          [ "${passed:-0}" = 1 ]
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: portico-media-tools-${{ env.PLATFORM }}
+          path: .media-tools/${{ env.PLATFORM }}/portico-media-tools-${{ env.PLATFORM }}.tar.xz
+          retention-days: 30
+          compression-level: 0
+      # The library half of the complete source the GPL requires with the programs.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: portico-media-tools-${{ env.PLATFORM }}-library-sources
+          path: .media-tools/${{ env.PLATFORM }}/library-sources-${{ env.PLATFORM }}.tar.zst
+          retention-days: 30
+          compression-level: 0
+
+  verify:
+    # A bundle for arm64 or Windows is cross-compiled on Linux x86, so the checks that run its
+    # programs happen here, on a runner of its own kind: they start, need no extra library, list
+    # every wanted feature, and the disc reader reads the fixture discs. Only then is it kept
+    # under its real name. (On Windows this runs in Git Bash.)
+    # (The Mac bundle is built and verified on a Mac, in the macos job.)
+    if: inputs.platform != 'linux-x64' && inputs.platform != 'macos-arm64'
+    needs: build
+    runs-on: ${{ inputs.platform == 'windows-x64' && 'windows-latest' || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The fixtures are compared byte for byte, so Windows must not change their line endings.
+      - if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false && git config --global core.longpaths true
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+          sparse-checkout: |
+            third_party/ffmpeg
+            fixtures/discs
+            server-next
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: portico-media-tools-${{ env.PLATFORM }}-unverified
+          path: ${{ runner.temp }}/download
+      - name: Run the bundle's programs
+        run: |
+          mkdir -p "$RUNNER_TEMP/bundle" && cd "$RUNNER_TEMP/bundle"
+          tar -xJf "../download/portico-media-tools-$PLATFORM.tar.xz"
+          MEDIA_TOOLS_BUNDLE="$PWD" "$GITHUB_WORKSPACE/third_party/ffmpeg/build.sh" verify "$PLATFORM"
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with:
+          go-version-file: server-next/go.mod
+          cache: false
+      - name: Disc tests against the fixtures
+        working-directory: server-next
+        env:
+          GOWORK: 'off'
+          PORTICO_DISC_TEST_BINARY: ${{ runner.temp }}/bundle/bin/portico-disc${{ inputs.platform == 'windows-x64' && '.exe' || '' }}
+          PORTICO_DISC_TEST_FFMPEG: ${{ runner.temp }}/bundle/bin/ffmpeg${{ inputs.platform == 'windows-x64' && '.exe' || '' }}
+          # Windows has no "test" stage, so every disc test runs here, and a skipped one is a failure.
+          TESTS: ${{ inputs.platform == 'windows-x64' && '.' || 'TestHelper' }}
+        run: |
+          go test ./internal/disc -run "$TESTS" -count=1 -v > "$RUNNER_TEMP/disc.log" 2>&1 && passed=1
+          grep -E '^(=== RUN|--- |PASS|FAIL|ok|panic|\s+\S+_test.go)' "$RUNNER_TEMP/disc.log" || true
+          if grep -qE '^\s*--- SKIP' "$RUNNER_TEMP/disc.log"; then echo "a disc test was skipped, so the bundle was not tested by it"; exit 1; fi
+          [ "${passed:-0}" = 1 ]
+      - name: Real files played through the media engine, each conversion the server asks for (Windows)
+        # Windows has no "test" stage either: the same media matrix as Linux's and the Mac's, with
+        # the bundle as the server's FFmpeg. A skipped case, or a file the server cannot reach, fails.
+        if: inputs.platform == 'windows-x64'
+        working-directory: server-next
+        env:
+          GOWORK: 'off'
+          PORTICO_MEDIA_MATRIX: '1'
+          PORTICO_FFMPEG: ${{ runner.temp }}\bundle\bin\ffmpeg.exe
+          PORTICO_FFPROBE: ${{ runner.temp }}\bundle\bin\ffprobe.exe
+        run: |
+          go test ./internal/mediaengine -run '^TestMediaMatrix$' -count=1 -v > "$RUNNER_TEMP/matrix.log" 2>&1 && passed=1
+          grep -E '^\s*(--- |PASS|FAIL|ok|panic)|_test.go:[0-9]+:' "$RUNNER_TEMP/matrix.log" || true
+          [ "${passed:-0}" = 1 ] || grep -vE '"event":"conversion_started"|^=== ' "$RUNNER_TEMP/matrix.log"
+          if grep -qE '^\s*--- SKIP' "$RUNNER_TEMP/matrix.log"; then echo "a real-media case was skipped, so the bundle did not convert it"; exit 1; fi
+          [ "${passed:-0}" = 1 ]
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: portico-media-tools-${{ env.PLATFORM }}
+          path: ${{ runner.temp }}/download/portico-media-tools-${{ env.PLATFORM }}.tar.xz
+          retention-days: 30
+          compression-level: 0

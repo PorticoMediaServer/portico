@@ -38,6 +38,7 @@ on:
       - scripts/write-public-update-manifest.mjs
       - scripts/rclone-bundle.py
       - .github/workflows/media-tools.yml
+      - .github/workflows/media-tools-bundle.yml
       - third_party/ffmpeg/build.sh
       - packaging/**
       - Dockerfile
@@ -84,7 +85,8 @@ jobs:
           sha="$(git rev-parse HEAD)"
           if [ "$RELEASE" = true ]; then
             git fetch -q origin main
-            # Every earlier release and tag, drafts included, so a number is never reused.
+            # Every published release and tag (contents: read cannot list unpublished drafts;
+            # the draft job with contents: write rejects any pre-existing draft for the same tag).
             existing="$( (git tag -l 'v*'; gh api --paginate "repos/$GITHUB_REPOSITORY/releases" -q '.[].tag_name') | sort -u | paste -sd, -)"
             python3 scripts/release-version.py identity --version "$VERSION" --commit "$sha" --existing "$existing" >> "$GITHUB_OUTPUT"
           else
@@ -112,17 +114,16 @@ jobs:
           done
 
   media-tools:
-    # Portico's own ffmpeg, ffprobe and disc reader, from this commit, for each Linux server build.
-    # A called workflow may ask only for what its caller grants, for every job, run or not: its
-    # build job asks for packages: write (its other stages save build caches; the bundle stage only
-    # reads them) and its test job for actions: read.
+    # Portico's own ffmpeg, ffprobe and disc reader, from this commit, for each server build.
+    # Calls the read-only bundle workflow so neither PR proofs nor release runs ever receive
+    # packages: write in the media-tools build environment.
     needs: identity
     strategy:
       fail-fast: false
       matrix: {platform: [linux-x64, linux-arm64, windows-x64, macos-arm64]}
-    uses: ./.github/workflows/media-tools.yml
-    with: {platform: '${{ matrix.platform }}', stage: bundle, ref: '${{ needs.identity.outputs.sha }}'}
-    permissions: {contents: read, packages: write, actions: read}
+    uses: ./.github/workflows/media-tools-bundle.yml
+    with: {platform: '${{ matrix.platform }}', ref: '${{ needs.identity.outputs.sha }}'}
+    permissions: {contents: read, packages: read}
 
   gate:
     # Test the server actually shipped, including the tagged decoders, with the media tools it
@@ -456,15 +457,15 @@ jobs:
           # The one key both Play and GitHub installs use; assetlinks.json names its fingerprint.
           fingerprint="$(keytool -list -v -keystore "$RUNNER_TEMP/release.keystore" -storepass "$PASSWORD" -alias "$ALIAS" | awk '/SHA256:/ {print $2; exit}')"
           test "$fingerprint" = "$(python3 -c "import json;print(json.load(open('web/public/.well-known/assetlinks.json'))[0]['target']['sha256_cert_fingerprints'][0])")"
-          {
-            echo "ORG_GRADLE_PROJECT_porticoUploadStoreFile=$RUNNER_TEMP/release.keystore"
-            echo "ORG_GRADLE_PROJECT_porticoUploadStorePassword=$PASSWORD"
-            echo "ORG_GRADLE_PROJECT_porticoUploadKeyAlias=$ALIAS"
-            echo "ORG_GRADLE_PROJECT_porticoUploadKeyPassword=$PASSWORD"
-          } >> "$GITHUB_ENV"
       - name: APKs and App Bundle
         working-directory: apps/native/android
-        env: {VERSION: '${{ needs.identity.outputs.version }}', BUILD: '${{ needs.identity.outputs.build }}'}
+        env:
+          VERSION: ${{ needs.identity.outputs.version }}
+          BUILD: ${{ needs.identity.outputs.build }}
+          ORG_GRADLE_PROJECT_porticoUploadStoreFile: ${{ needs.identity.outputs.android_signing == 'true' && format('{0}/release.keystore', runner.temp) || '' }}
+          ORG_GRADLE_PROJECT_porticoUploadStorePassword: ${{ needs.identity.outputs.android_signing == 'true' && secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD || '' }}
+          ORG_GRADLE_PROJECT_porticoUploadKeyAlias: ${{ needs.identity.outputs.android_signing == 'true' && vars.ANDROID_RELEASE_KEY_ALIAS || '' }}
+          ORG_GRADLE_PROJECT_porticoUploadKeyPassword: ${{ needs.identity.outputs.android_signing == 'true' && secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD || '' }}
         # Two invocations: an App Bundle can't be built in the same run as split APKs
         # ("Multiple shrunk-resources files found", issuetracker 402800800).
         run: |
@@ -735,10 +736,14 @@ jobs:
           [ "$DESKTOP" = success ] && expected+=(portico-desktop-linux-x64-UNSIGNED-NOT-FOR-USE.tar.gz)
           for asset in "${expected[@]}"; do [[ -s "dist/$asset" ]] || { echo "missing release asset: $asset" >&2; exit 1; }; done
           ls dist/*.tar >/dev/null  # the Android media engine's corresponding source
-          (cd dist && sha256sum -- * | sort -k2 > SHA256SUMS)
-          ls -l dist
       - uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610
         with: {path: dist, format: spdx-json, output-file: dist/portico-release.spdx.json}
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -- * | sort -k2) > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" dist/SHA256SUMS
+          ls -l dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with: {name: release-files, path: dist/, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -760,11 +765,13 @@ jobs:
         with: {name: release-files, path: dist}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with: {name: release-server-manifests, path: manifests}
+      - name: Release tools
+        run: |
+          python3 -m pip install --user --only-binary=:all: -q -r scripts/requirements-release.txt
       - name: Seal the inventory
         env: {KEY: '${{ secrets.PORTICO_RELEASE_SIGNING_KEY_BASE64 }}', SHA: '${{ needs.identity.outputs.sha }}'}
         run: |
           set -euo pipefail
-          python3 -m pip install --user -q -r scripts/requirements-release.txt
           install -d -m 700 "$RUNNER_TEMP/seal"
           (umask 077; printf '%s' "$KEY" | base64 --decode > "$RUNNER_TEMP/seal/private-key")
           test "$(wc -c < "$RUNNER_TEMP/seal/private-key")" -eq 32
@@ -819,4 +826,8 @@ jobs:
           - **Container image:** attached as an OCI archive; it is pushed to GHCR only when this draft is published.
           - \`release-manifest.json\` and \`.sig\` (the release key) list exactly these files. They don't make any server build trusted: each server build carries its own manifest, here marked unsealed.
           EOF
+          if gh api --paginate "repos/$GITHUB_REPOSITORY/releases" -q '.[].tag_name' | grep -Fxq "$TAG"; then
+            echo "a release or draft for $TAG already exists; refusing to create a duplicate" >&2
+            exit 1
+          fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$SHA" --title "Portico $VERSION (internal, NOT FOR USE)" --notes-file notes.md dist/*

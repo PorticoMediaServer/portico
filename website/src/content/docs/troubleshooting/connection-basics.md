@@ -39,17 +39,17 @@ If the same account works elsewhere, update the failing app, check the device cl
 
 ## Find the log files
 
-The active file is `logs/messages.log` inside the server data folder. Rotated files use names such as `messages.1.log`.
+Server logs are stored as `logs/server-<date>.log` inside the [Portico data folder](/docs/install/server-data-folder/) (kept 30 days by default).
 
-| Installation | Default active log |
+| Installation | Default log directory |
 | --- | --- |
-| Linux package | `/var/lib/portico-media-server/logs/messages.log` |
-| Docker | `/var/lib/portico/logs/messages.log` inside the container's persistent state volume |
-| macOS package | `/Library/Application Support/Portico Media Server/logs/messages.log` |
-| Windows installer | the newest file in `%LOCALAPPDATA%\Portico\logs` |
-| Portable package | `state/logs/messages.log` beside the launcher |
+| Linux package (service) | `/var/lib/portico/logs/` |
+| Linux (started by you / portable) | `~/.local/share/portico/logs/` |
+| Docker | `/config/logs/` inside the container's mapped `/config` storage |
+| macOS package | `~/Library/Application Support/Portico/logs/` |
+| Windows (installer or portable) | `%LOCALAPPDATA%\Portico\logs\` |
 
-`PORTICO_STATE_DIR` changes the data folder. For service startup failures on Linux, run `journalctl -u portico-media-server -n 100`. For a container named `portico`, run `docker logs --tail 100 portico`.
+`PORTICO_DATA_DIR` (or `-data <folder>`) changes the data folder. For service startup failures on Linux, run `sudo journalctl -u portico-media-server -n 100`. For a container named `portico`, run `docker logs --tail 100 portico`.
 
 Logs can contain private paths and media details. Remove them and any credentials before sharing excerpts.
 

@@ -27,12 +27,13 @@ export HOME=/config TMPDIR=/config/Temp TMP=/config/Temp TEMP=/config/Temp
 if ! awk '$5 == "/config" { found=1 } END { exit !found }' /proc/self/mountinfo; then
  echo 'Map /config to persistent storage before starting Portico' >&2; exit 1
 fi
-# The temporary folder named above, for the server and the tools it starts: a fresh volume has none.
-mkdir -p "$TMPDIR"
+# Only operate on verified mountpoints as root; create and chmod $TMPDIR only
+# after dropping privileges so root never follows a symlink inside /config.
 if [ "$(id -u)" = 0 ]; then
- chown "$uid:$gid" /config "$TMPDIR"
- chmod 0700 /config "$TMPDIR"
- if awk '$5 == "/transcode" { found=1 } END { exit !found }' /proc/self/mountinfo; then chown "$uid:$gid" /transcode; fi
+ [ ! -L /config ] || { echo 'Refusing symlink at /config' >&2; exit 1; }
+ chown "$uid:$gid" /config
+ chmod 0700 /config
+ if awk '$5 == "/transcode" { found=1 } END { exit !found }' /proc/self/mountinfo && [ ! -L /transcode ]; then chown "$uid:$gid" /transcode; fi
  # Preserve explicit Docker --group-add device groups while dropping group 0.
  groups="$gid"
  for group in $(id -G); do
@@ -40,13 +41,26 @@ if [ "$(id -u)" = 0 ]; then
  done
  # Keep existing supplementary groups, then discover the actual device GIDs.
  # No /etc/passwd edits or recursive ownership changes to the owner's media.
- for device in /dev/dri/* /dev/nvidia* /dev/dxg /dev/mpp_service /dev/rga; do
+ for device in /dev/dri/* /dev/nvidia* /dev/dxg /dev/mpp_service /dev/rga /dev/dma_heap/*; do
   [ -c "$device" ] || continue
   group=$(stat -c '%g' "$device")
   case ",$groups," in *",$group,"*) ;; *) [ "$group" = 0 ] || groups="$groups,$group";; esac
  done
- exec setpriv --reuid="$uid" --regid="$gid" --groups="$groups" "$@"
-elif [ "$(stat -c '%u' /config 2>/dev/null || echo '')" = "$(id -u)" ]; then
+ exec setpriv --reuid="$uid" --regid="$gid" --groups="$groups" -- \
+  sh -eu -c '
+   if [ -L "$TMPDIR" ]; then echo "Refusing symlink at $TMPDIR" >&2; exit 1; fi
+   mkdir -p "$TMPDIR"
+   if [ -L "$TMPDIR" ]; then echo "Refusing symlink at $TMPDIR" >&2; exit 1; fi
+   chmod 0700 "$TMPDIR"
+   exec "$@"
+  ' portico-entrypoint "$@"
+fi
+if [ -L "$TMPDIR" ]; then echo "Refusing symlink at $TMPDIR" >&2; exit 1; fi
+mkdir -p "$TMPDIR"
+if [ -L "$TMPDIR" ]; then echo "Refusing symlink at $TMPDIR" >&2; exit 1; fi
+if [ "$(stat -c '%u' /config 2>/dev/null || echo '')" = "$(id -u)" ]; then
  chmod 0700 /config "$TMPDIR" 2>/dev/null || true
+else
+ chmod 0700 "$TMPDIR" 2>/dev/null || true
 fi
 exec "$@"

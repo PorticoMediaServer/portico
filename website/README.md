@@ -1,8 +1,8 @@
 <div align="center">
   <a href="https://getportico.tv">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/PorticoMediaServer/getportico-tv/main/public/brand/portico-wordmark-white.svg">
-      <img src="https://raw.githubusercontent.com/PorticoMediaServer/getportico-tv/main/public/brand/portico-wordmark-black.svg" alt="Portico" width="420">
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/PorticoMediaServer/portico/main/website/public/brand/portico-wordmark-white.svg">
+      <img src="https://raw.githubusercontent.com/PorticoMediaServer/portico/main/website/public/brand/portico-wordmark-black.svg" alt="Portico" width="420">
     </picture>
   </a>
 
@@ -11,9 +11,9 @@
   <p><strong>The public website and user documentation for Portico.</strong></p>
 
   <p>
-    <a href="https://github.com/PorticoMediaServer/portico-server">Portico Media Server</a> ·
+    <a href="https://github.com/PorticoMediaServer/portico">Portico repository</a> ·
     <a href="https://getportico.tv">Visit the website</a> ·
-    <a href="https://github.com/PorticoMediaServer/getportico-tv/issues">Report an issue</a>
+    <a href="https://github.com/PorticoMediaServer/portico/issues">Report an issue</a>
   </p>
 
   <p>
@@ -24,9 +24,9 @@
 
 ---
 
-> Portico Media Server is the heart of the project. Start with the [primary `portico-server` repository](https://github.com/PorticoMediaServer/portico-server) or visit the live site at [getportico.tv](https://getportico.tv).
+> Portico Media Server is the heart of the project. Start with the [main `portico` repository](https://github.com/PorticoMediaServer/portico) or visit the live site at [getportico.tv](https://getportico.tv).
 
-This repository contains the public Portico website. It explains the project, hosts user documentation, and points visitors to verified downloads published through GitHub Releases.
+This directory contains the public Portico website. It explains the project, hosts user documentation, and points visitors to downloads published through GitHub Releases.
 
 ## Technology
 
@@ -46,7 +46,7 @@ npm run check
 npm run build
 ```
 
-API references are generated from the server’s OpenAPI audience tags, with no endpoint curation. To update the pinned contract, run `npm run sync-api -- /path/to/portico-server <commit-or-ref>`, then `npm run test:api` and `npm run build`. Integration guides live in `src/content/integrations/`; generated routes are under the separate Integrations and Clients sections.
+API references are generated from the server’s OpenAPI audience tags (`../server-next/api/openapi.json`), with no endpoint curation. `npm run build` runs `npm run api` automatically; to test the generator, run `npm run test:api`. Integration guides live in `src/content/integrations/`; generated routes are under the separate Integrations and Clients sections.
 
 The generated site is written to `dist/`. Deployment configuration is intentionally separate from Hosted Services and is documented only where it is safe and useful to users.
 
@@ -56,7 +56,7 @@ Portico is provided **"AS IS", without warranty**, to the extent permitted by ap
 
 ## Feedback and contributions
 
-Website problems and documentation feedback are welcome through [GitHub Issues](https://github.com/PorticoMediaServer/getportico-tv/issues). Portico does not accept external code contributions. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Website problems and documentation feedback are welcome through [GitHub Issues](https://github.com/PorticoMediaServer/portico/issues). See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Please report security issues privately as described in [SECURITY.md](SECURITY.md).
 
