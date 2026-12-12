@@ -1,7 +1,84 @@
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
 // Runtime SDK fetching is disabled; CI provisions checksum-pinned jars first.
 def sdkDirectory = System.getenv('PORTICO_ROBOLECTRIC_SDK_DIR')
 if (!sdkDirectory) throw new GradleException('PORTICO_ROBOLECTRIC_SDK_DIR is required')
+
+// Prepend Google's official Maven Central GCS mirror ahead of Maven Central and
+// the Gradle Plugin Portal so CI builds (including included builds such as
+// @react-native/gradle-plugin) avoid repo.maven.apache.org 429 rate limits.
+def gcsMirrorName = 'GoogleMavenCentralMirror'
+def gcsMirrorUri = URI.create('https://maven-central.storage-download.googleapis.com/maven2/')
+
+def isGcsMirror = { repo ->
+    if (!(repo instanceof MavenArtifactRepository)) return false
+    def repoUri = repo.url
+    def host = repoUri?.host?.toLowerCase(Locale.ROOT)
+    def path = repoUri?.path ?: ''
+    return host == 'maven-central.storage-download.googleapis.com' &&
+        (path == '/maven2' || path.startsWith('/maven2/'))
+}
+
+def needsGcsMirror = { repo ->
+    if (!(repo instanceof MavenArtifactRepository)) return false
+    def repoUri = repo.url
+    def host = repoUri?.host?.toLowerCase(Locale.ROOT)
+    def path = repoUri?.path ?: ''
+    if ((host == 'repo.maven.apache.org' || host == 'repo1.maven.org') &&
+        (path == '/maven2' || path.startsWith('/maven2/'))) {
+        return true
+    }
+    return host == 'plugins.gradle.org'
+}
+
+def ensureGcsMirrorFirst = { repos ->
+    if (!repos.any { needsGcsMirror(it) }) return
+    def existing = repos.find { isGcsMirror(it) }
+    if (existing != null) {
+        if (repos.indexOf(existing) != 0) {
+            repos.remove(existing)
+            repos.addFirst(existing)
+        }
+        return
+    }
+    def mirror = repos.maven {
+        name = gcsMirrorName
+        url = gcsMirrorUri
+    }
+    repos.remove(mirror)
+    repos.addFirst(mirror)
+}
+
+def configureGcsMirror = { repos ->
+    ensureGcsMirrorFirst(repos)
+    repos.whenObjectAdded { repo ->
+        if (needsGcsMirror(repo)) {
+            ensureGcsMirrorFirst(repos)
+        }
+    }
+}
+
+gradle.beforeSettings { settings ->
+    configureGcsMirror(settings.pluginManagement.repositories)
+    configureGcsMirror(settings.buildscript.repositories)
+    configureGcsMirror(settings.dependencyResolutionManagement.repositories)
+}
+
+gradle.settingsEvaluated { settings ->
+    ensureGcsMirrorFirst(settings.pluginManagement.repositories)
+    ensureGcsMirrorFirst(settings.buildscript.repositories)
+    ensureGcsMirrorFirst(settings.dependencyResolutionManagement.repositories)
+}
+
+gradle.beforeProject { project ->
+    configureGcsMirror(project.buildscript.repositories)
+    configureGcsMirror(project.repositories)
+}
+
 allprojects {
+    afterEvaluate { project ->
+        ensureGcsMirrorFirst(project.repositories)
+    }
     tasks.withType(Test).configureEach {
         systemProperty 'robolectric.offline', 'true'
         systemProperty 'robolectric.dependency.dir', sdkDirectory
