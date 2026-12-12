@@ -46,42 +46,104 @@ sub init()
     m.row = 0
     m.stops = []
     m.data = {}
+    m.cachedAt = {}
+    m.inFlight = {}
+    m.loadGen = 0
+    m.cacheTtlMs = 30000
+    m.clock = createObject("roTimespan")
     m.pages = []
     m.top.observeField("focusedChild", "paint")
 end sub
 
+function nowMs() as integer
+    if m.clock = invalid then m.clock = createObject("roTimespan")
+    return m.clock.totalMilliseconds()
+end function
+
+function readsForPage(pageId as string, role as string) as object
+    if pageId = "dashboard"
+        reads = [{part: "sessions", path: "/v1/admin/sessions"}]
+        if role = "owner" then reads.push({part: "dashboard", path: "/v1/admin/dashboard"})
+        return reads
+    else if pageId = "libraries"
+        if role = "owner" then return [{part: "libraries", path: "/v1/admin/libraries"}]
+        return []
+    else if pageId = "people"
+        return [
+            {part: "members", path: "/v1/admin/members"}
+            {part: "invitations", path: "/v1/admin/invitations"}
+            {part: "devices", path: "/v1/admin/devices"}
+        ]
+    else if pageId = "remote"
+        if role = "owner" then return [{part: "remote", path: "/v1/admin/remote-access"}]
+        return []
+    end if
+    return serverPageReads(pageId)
+end function
+
 sub onRole()
     m.pages = serverPages(m.top.role)
+    m.at = 0
+    m.row = 0
+    invalidateCache()
     tag = "Owner only"
     if m.top.role <> "owner" then tag = "Administrators"
     m.who.text = tag
     m.who.translation = [m.f.listX + m.f.listWidth - 20 - m.who.boundingRect().width, m.cardY + 30]
     drawList()
-    load()
+    loadActivePage(false)
 end sub
 
-' Everything the pages read, asked for at once; a page draws what has arrived.
-sub load()
-    if m.top.role = "owner" then api("GET", "/v1/admin/dashboard", invalid, "onRead", {part: "dashboard"})
-    api("GET", "/v1/admin/sessions", invalid, "onRead", {part: "sessions"})
-    if m.top.role = "owner" then api("GET", "/v1/admin/libraries", invalid, "onRead", {part: "libraries"})
-    api("GET", "/v1/admin/members", invalid, "onRead", {part: "members"})
-    api("GET", "/v1/admin/invitations", invalid, "onRead", {part: "invitations"})
-    api("GET", "/v1/admin/devices", invalid, "onRead", {part: "devices"})
-    if m.top.role = "owner" then api("GET", "/v1/admin/remote-access", invalid, "onRead", {part: "remote"})
-    ' the other pages' reads (source/ServerPages.brs)
-    for each page in m.pages
-        for each read in serverPageReads(page.id)
-            api("GET", read.path, invalid, "onRead", {part: read.part})
-        end for
+function isPartFresh(part as string) as boolean
+    if m.data[part] = invalid or m.data[part].failed = true then return false
+    if m.cachedAt[part] = invalid then return false
+    return (nowMs() - m.cachedAt[part]) < m.cacheTtlMs
+end function
+
+' Fetch only the active tab's endpoints; other tabs lazy-load on selection and cache briefly in memory.
+sub loadActivePage(force = false as boolean)
+    if m.pages.count() = 0 or m.at < 0 or m.at >= m.pages.count() then return
+    page = m.pages[m.at]
+    for each read in readsForPage(page.id, m.top.role)
+        if not force and isPartFresh(read.part) then continue for
+        if not force and m.inFlight[read.part] = true then continue for
+        m.inFlight[read.part] = true
+        api("GET", read.path, invalid, "onRead", {part: read.part, pageId: page.id, gen: m.loadGen})
     end for
 end sub
 
-sub onRead(event as object)
-    result = event.getData()
-    part = event.getRoSGNode().ctx.part
-    if result.ok then m.data[part] = result.data else m.data[part] = {failed: true}
+sub invalidateCache()
+    m.loadGen = m.loadGen + 1
+    m.data = {}
+    m.cachedAt = {}
+    m.inFlight = {}
+end sub
+
+sub reloadPage()
+    invalidateCache()
     showPage()
+    loadActivePage(true)
+end sub
+
+sub onRefresh()
+    reloadPage()
+end sub
+
+sub onRead(event as object)
+    ctx = event.getRoSGNode().ctx
+    if ctx = invalid or ctx.gen <> m.loadGen then return
+    m.inFlight.delete(ctx.part)
+    result = event.getData()
+    if result.ok
+        m.data[ctx.part] = result.data
+        m.cachedAt[ctx.part] = nowMs()
+    else
+        m.data[ctx.part] = {failed: true}
+        m.cachedAt.delete(ctx.part)
+    end if
+    if m.pages.count() > 0 and m.at >= 0 and m.at < m.pages.count() and m.pages[m.at].id = ctx.pageId
+        showPage()
+    end if
 end sub
 
 sub drawList()
@@ -273,6 +335,7 @@ end sub
 sub onToTop()
     m.region = "list"
     m.top.active = true
+    reloadPage()
 end sub
 
 sub paint()
@@ -326,6 +389,7 @@ function pressKey(key as string) as boolean
         m.at = want
         m.row = 0
         showPage()
+        loadActivePage(false)
         return true
     end if
     want = m.row + by
@@ -338,6 +402,10 @@ end function
 function onKeyEvent(key as string, press as boolean) as boolean
     holdKey(key, press and (key = "up" or key = "down"))
     if not press then return false
+    if key = "replay"
+        reloadPage()
+        return true
+    end if
     if key = "up" or key = "down" then return pressKey(key)     ' Up at the top goes on to the scene
     if m.region = "list"
         if (key = "right" or key = "OK") and m.stops.count() > 0
@@ -358,4 +426,7 @@ end function
 
 sub onCleanup()
     stopHold()
+    invalidateCache()
+    m.stops = []
+    if m.page <> invalid then m.page.removeChildrenIndex(m.page.getChildCount(), 0)
 end sub

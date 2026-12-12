@@ -323,8 +323,9 @@ end sub
 
 sub checkNearby(index as integer)
     entry = m.nearby[index]
-    if entry.candidates.count() = 0 then return      ' it did not answer as itself at its address: not listed
-    ask("GET", "/v1/system", invalid, "onNearbySystem", "", entry.candidates.shift(), {index: index})
+    candidates = dedupeAddresses(entry.candidates)
+    if candidates.count() = 0 then return      ' it did not answer as itself at its address: not listed
+    ask("GET", "/v1/system", invalid, "onNearbySystem", "", candidates[0], {index: index, probeAddresses: candidates, expectedServerId: entry.id, timeoutMs: 3500})
 end sub
 
 sub onNearbySystem(event as object)
@@ -333,12 +334,12 @@ sub onNearbySystem(event as object)
     result = event.getData()
     entry = m.nearby[ctx.index]
     if result.ok and result.data <> invalid and result.data.id = entry.id
-        entry.origin = ctx.origin
+        winner = ctx.origin
+        if result.origin <> invalid and result.origin <> "" then winner = result.origin
+        entry.origin = winner
         entry.name = result.data.name
         entry.setupRequired = (result.data.setupRequired = true)
         drawNearby()
-    else
-        checkNearby(ctx.index)
     end if
 end sub
 
@@ -423,14 +424,15 @@ sub tryAddress(typed as string)
 end sub
 
 sub tryNext()
-    if m.candidates.count() = 0
+    candidates = dedupeAddresses(m.candidates)
+    if candidates.count() = 0
         m.localNote.color = colours().danger
         m.localNote.text = "No Portico server answered at that address. Check the address, and that this TV is on the same network as the server."
         return
     end if
-    m.origin = m.candidates.shift()
+    m.origin = candidates[0]
     m.step = m.step + 1
-    ask("GET", "/v1/system", invalid, "onSystem")
+    ask("GET", "/v1/system", invalid, "onSystem", "", candidates[0], {probeAddresses: candidates, expectedServerId: m.expectedId, timeoutMs: 3500})
 end sub
 
 sub onSystem(event as object)
@@ -438,9 +440,11 @@ sub onSystem(event as object)
     if late(event) then return
     ' a found server must answer as the server that announced itself
     if not result.ok or result.data = invalid or result.data.id = invalid or (m.expectedId <> "" and result.data.id <> m.expectedId)
-        tryNext()
+        m.localNote.color = colours().danger
+        m.localNote.text = "No Portico server answered at that address. Check the address, and that this TV is on the same network as the server."
         return
     end if
+    if result.origin <> invalid and result.origin <> "" then m.origin = result.origin
     m.system = result.data
     m.localNote.color = colours().danger
     if m.system.setupRequired = true
@@ -590,7 +594,8 @@ sub finish(event as object, signIn as object)
     end if
     profiles = []
     if signIn.profiles <> invalid then profiles = signIn.profiles
-    m.top.signedIn = {origin: event.getRoSGNode().ctx.origin, serverName: m.system.name, serverId: m.system.id, session: signIn.session, profiles: profiles, rememberProfiles: signIn.rememberProfiles = true}
+    origin = event.getRoSGNode().ctx.origin
+    m.top.signedIn = {origin: origin, addresses: [origin], serverName: m.system.name, serverId: m.system.id, session: signIn.session, profiles: profiles, rememberProfiles: signIn.rememberProfiles = true}
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean

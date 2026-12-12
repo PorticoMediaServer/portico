@@ -2,6 +2,43 @@ sub init()
     m.top.functionName = "serve"
 end sub
 
+function defaultTimeoutMs() as integer
+    return 20000
+end function
+
+function probeTimeoutMs() as integer
+    return 3500
+end function
+
+function servicesFailoverTimeoutMs() as integer
+    return 8000
+end function
+
+function probeFanout() as integer
+    return 3
+end function
+
+function failoverThreshold() as integer
+    return 2
+end function
+
+function failoverCooldownMs() as integer
+    return 30000
+end function
+
+sub ensureFailoverState()
+    if m.consecutiveFailures = invalid then m.consecutiveFailures = 0
+    if m.failingOver = invalid then m.failingOver = false
+    if m.failoverWaiting = invalid then m.failoverWaiting = []
+    if m.failoverOrigin = invalid then m.failoverOrigin = ""
+    if m.failoverServerId = invalid then m.failoverServerId = ""
+    if m.failoverTried = invalid then m.failoverTried = {}
+    if m.failoverProbe = invalid then m.failoverProbe = invalid
+    if m.failoverTransferKey = invalid then m.failoverTransferKey = ""
+    if m.lastFailoverFailedAt = invalid then m.lastFailoverFailedAt = -1000000
+    if m.servicesBlockedUntil = invalid then m.servicesBlockedUntil = 0&
+end sub
+
 sub serve()
     m.port = createObject("roMessagePort")
     m.top.observeField("request", m.port)
@@ -10,20 +47,21 @@ sub serve()
     m.session = m.top.session
     m.sessionSynced = true
     m.deviceInfo = createObject("roDeviceInfo")
-    m.pending = {}      ' transfer identity -> {xfer, req, retried}
+    m.pending = {}      ' transfer identity -> {xfer, req, retried, started, timeoutMs, ...}
     m.waiting = []      ' requests held while the sign-in is renewed
     m.renewing = false
+    ensureFailoverState()
     m.top.ready = true
     m.clock = createObject("roTimespan")
     while true
         timeout = 0
-        if m.pending.count() > 0 then timeout = 1000
+        if m.pending.count() > 0 then timeout = nextTimeoutMs()
         msg = wait(timeout, m.port)
         t = type(msg)
         if t = "roSGNodeEvent"
             field = msg.getField()
             if field = "session"
-                m.session = msg.getData()
+                onSessionUpdated(msg.getData())
             else if field = "request"
                 send(msg.getData(), false)
             end if
@@ -32,6 +70,29 @@ sub serve()
         end if
         if m.pending.count() > 0 then giveUpOnSilent()
     end while
+end sub
+
+sub onSessionUpdated(nextSession as dynamic)
+    ensureFailoverState()
+    prevOrigin = ""
+    prevServerId = ""
+    if m.session <> invalid
+        if m.session.origin <> invalid then prevOrigin = m.session.origin
+        if m.session.serverId <> invalid then prevServerId = m.session.serverId
+    end if
+    nextOrigin = ""
+    nextServerId = ""
+    if nextSession <> invalid
+        if nextSession.origin <> invalid then nextOrigin = nextSession.origin
+        if nextSession.serverId <> invalid then nextServerId = nextSession.serverId
+    end if
+    m.session = nextSession
+    if nextOrigin <> prevOrigin or nextServerId <> prevServerId
+        m.consecutiveFailures = 0
+        if m.failingOver = true and nextServerId <> m.failoverServerId
+            abortFailover()
+        end if
+    end if
 end sub
 
 function currentSession() as dynamic
@@ -51,31 +112,439 @@ sub taskLog(level as string, area as string, message as string)
     end if
 end sub
 
-' Roku's transfers have no time limit of their own. One the server has not answered in 20 seconds
-' is cancelled and counts as out of reach, so nothing (a renewal least of all) waits for ever.
+sub cancelTransfer(xfer as object)
+    if xfer = invalid then return
+    if type(xfer) = "roUrlTransfer"
+        xfer.asyncCancel()
+    else if type(xfer) = "roAssociativeArray" and xfer.asyncCancel <> invalid
+        xfer.asyncCancel()
+    end if
+end sub
+
+function nextTimeoutMs() as integer
+    now = m.clock.totalMilliseconds()
+    best = 1000
+    for each key in m.pending.keys()
+        p = m.pending[key]
+        if p <> invalid
+            limit = defaultTimeoutMs()
+            if p.timeoutMs <> invalid and p.timeoutMs > 0 then limit = p.timeoutMs
+            leftMs = (p.started + limit) - now
+            if leftMs < best then best = leftMs
+        end if
+    end for
+    if best < 50 then best = 50
+    return best
+end function
+
+' Roku's transfers have no time limit of their own. Route probes time out in 3.5 seconds so dead
+' LAN/IPv6 routes never stall connection; regular requests time out in 20 seconds.
 sub giveUpOnSilent()
     now = m.clock.totalMilliseconds()
     for each key in m.pending.keys()
         p = m.pending[key]
-        if now - p.started > 20000
-            p.xfer.asyncCancel()
+        if p = invalid then continue for
+        limit = defaultTimeoutMs()
+        if p.timeoutMs <> invalid and p.timeoutMs > 0 then limit = p.timeoutMs
+        if now - p.started >= limit
+            cancelTransfer(p.xfer)
             m.pending.delete(key)
-            if p.renewal = true
+            if p.probe <> invalid
+                onProbeReply(p, key, 0, invalid)
+            else if p.failoverStep <> invalid
+                onFailoverServicesReply(p, 0, invalid, invalid)
+            else if p.renewal = true
                 renewed(0, invalid)
             else
+                if p.isSessionReq = true and handleSessionNetworkFailure(p.req, p.targetOrigin) then continue for
                 answer(p.req, {ok: false, status: 0, error: {code: "unreachable", message: "The server could not be reached.", retry: true}})
             end if
         end if
     end for
 end sub
 
+' --- Concurrent Happy Eyeballs route probing (2-3 transfers at once on m.port, 3.5s timeout) ---
+
+function probeMatches(status as integer, data as dynamic, expectedServerId as string) as boolean
+    if expectedServerId <> ""
+        return serverAnswer(status, data, expectedServerId) = "same"
+    end if
+    return status = 200 and type(data) = "roAssociativeArray" and isText(data.id) and data.id <> "" and data.apiMajor <> invalid
+end function
+
+sub startProbe(req as object, failover as dynamic)
+    addresses = dedupeAddresses(req.probeAddresses)
+    expectedId = ""
+    if isText(req.expectedServerId) then expectedId = req.expectedServerId
+    timeoutMs = probeTimeoutMs()
+    if req.timeoutMs <> invalid and req.timeoutMs > 0 then timeoutMs = req.timeoutMs
+    fanout = probeFanout()
+    if req.fanout <> invalid and req.fanout > 0 then fanout = req.fanout
+    probe = {
+        req: req,
+        failover: failover,
+        queue: addresses,
+        nextIdx: 0,
+        active: {},
+        expectedServerId: expectedId,
+        timeoutMs: timeoutMs,
+        fanout: fanout,
+        done: false
+    }
+    if failover <> invalid then m.failoverProbe = probe
+    if addresses.count() = 0
+        finishProbe(probe, false, "", invalid)
+        return
+    end if
+    pumpProbe(probe)
+end sub
+
+sub pumpProbe(probe as object)
+    while not probe.done and probe.active.count() < probe.fanout and probe.nextIdx < probe.queue.count()
+        origin = probe.queue[probe.nextIdx]
+        probe.nextIdx = probe.nextIdx + 1
+        x = newTransfer(origin + "/v1/system")
+        if x.asyncGetToString()
+            key = x.getIdentity().toStr()
+            probe.active[key] = x
+            m.pending[key] = {xfer: x, probe: probe, probeOrigin: origin, started: m.clock.totalMilliseconds(), timeoutMs: probe.timeoutMs}
+        end if
+    end while
+    if not probe.done and probe.active.count() = 0 and probe.nextIdx >= probe.queue.count()
+        finishProbe(probe, false, "", invalid)
+    end if
+end sub
+
+sub cancelProbeLosers(probe as object)
+    if probe = invalid then return
+    for each loserKey in probe.active.keys()
+        loser = probe.active[loserKey]
+        probe.active.delete(loserKey)
+        m.pending.delete(loserKey)
+        cancelTransfer(loser)
+    end for
+end sub
+
+sub onProbeReply(p as object, key as string, status as integer, data as dynamic)
+    probe = p.probe
+    if probe = invalid or probe.done then return
+    probe.active.delete(key)
+    if probeMatches(status, data, probe.expectedServerId)
+        probe.done = true
+        cancelProbeLosers(probe)
+        finishProbe(probe, true, p.probeOrigin, data)
+        return
+    end if
+    pumpProbe(probe)
+end sub
+
+sub finishProbe(probe as object, ok as boolean, winnerOrigin as string, data as dynamic)
+    probe.done = true
+    if probe.failover <> invalid
+        m.failoverProbe = invalid
+        onFailoverProbeDone(ok, winnerOrigin, probe.failover)
+        return
+    end if
+    if ok
+        answer(probe.req, {ok: true, status: 200, origin: winnerOrigin, data: data})
+    else
+        answer(probe.req, {ok: false, status: 0, error: {code: "unreachable", message: "The server could not be reached.", retry: true}})
+    end if
+end sub
+
+' --- Mid-session route failover (saved alternates -> Portico Services refresh -> unreachable) ---
+
+function handleSessionNetworkFailure(req as object, failedOrigin as string) as boolean
+    ensureFailoverState()
+    s = currentSession()
+    if s = invalid or s.origin = invalid or s.origin = "" or s.serverId = invalid or s.serverId = "" then return false
+    ' Route already switched since this request was dispatched: replay once on the new route.
+    if failedOrigin <> "" and failedOrigin <> s.origin and req.failoverRetried <> true
+        req.failoverRetried = true
+        send(req, false)
+        return true
+    end if
+    ' Anti-loop guard: a request already replayed after failover never triggers another failover.
+    if req.failoverRetried = true then return false
+    ' Single-flight guard: concurrent failures on the dead origin join the active failover queue.
+    if m.failingOver = true
+        if m.failoverOrigin = s.origin
+            m.failoverWaiting.push(req)
+            return true
+        end if
+        return false
+    end if
+    m.consecutiveFailures = m.consecutiveFailures + 1
+    if m.consecutiveFailures < failoverThreshold() then return false
+    ' Cooldown guard: do not storm alternates or Services when the network is genuinely down.
+    now = m.clock.totalMilliseconds()
+    if now - m.lastFailoverFailedAt < failoverCooldownMs() then return false
+    alternates = alternateAddresses(s.addresses, s.origin)
+    hasPortico = (storeRead("porticoRefresh") <> "" and storeRead("porticoAccountId") <> "")
+    if alternates.count() = 0 and not hasPortico then return false
+    m.failingOver = true
+    m.failoverOrigin = s.origin
+    m.failoverServerId = s.serverId
+    m.failoverWaiting = [req]
+    m.failoverTried = {}
+    m.failoverTried[s.origin] = true
+    if alternates.count() > 0
+        for each addr in alternates
+            m.failoverTried[addr] = true
+        end for
+        startProbe({probeAddresses: alternates, expectedServerId: s.serverId, timeoutMs: probeTimeoutMs()}, {phase: "saved", serverId: s.serverId})
+    else
+        startFailoverServicesRefresh()
+    end if
+    return true
+end function
+
+sub onFailoverProbeDone(ok as boolean, winnerOrigin as string, failover as object)
+    ensureFailoverState()
+    if not m.failingOver then return
+    if ok and winnerOrigin <> ""
+        s = currentSession()
+        if s = invalid or s.serverId <> failover.serverId
+            finishFailoverFailed()
+            return
+        end if
+        baseAddrs = s.addresses
+        if failover.freshAddresses <> invalid then baseAddrs = failover.freshAddresses
+        adoptFailoverRoute(winnerOrigin, baseAddrs)
+        return
+    end if
+    if failover.phase = "saved"
+        startFailoverServicesRefresh()
+    else
+        finishFailoverFailed()
+    end if
+end sub
+
+sub startFailoverServicesRefresh()
+    ensureFailoverState()
+    accountId = storeRead("porticoAccountId")
+    refreshToken = storeRead("porticoRefresh")
+    if accountId = "" or refreshToken = ""
+        finishFailoverFailed()
+        return
+    end if
+    now& = m.clock.totalMilliseconds()
+    if m.servicesBlockedUntil > 0& and now& < m.servicesBlockedUntil
+        finishFailoverFailed()
+        return
+    end if
+    listToken = storeRead("porticoListToken:" + accountId)
+    listVersion = storeRead("porticoListVersion:" + accountId)
+    if listToken <> "" and listVersion <> ""
+        x = newTransfer(services() + serverListCheckPath(listToken, listVersion))
+        if x.asyncGetToString()
+            key = x.getIdentity().toStr()
+            m.failoverTransferKey = key
+            m.pending[key] = {xfer: x, failoverStep: "check", accountId: accountId, expectedVersion: listVersion, started: m.clock.totalMilliseconds(), timeoutMs: servicesFailoverTimeoutMs()}
+            return
+        end if
+        finishFailoverFailed()
+        return
+    end if
+    sendFailoverAccountRefresh(accountId)
+end sub
+
+sub sendFailoverAccountRefresh(accountId as string)
+    refreshToken = storeRead("porticoRefresh")
+    if refreshToken = ""
+        finishFailoverFailed()
+        return
+    end if
+    x = newTransfer(services() + "/v1/sessions/refresh")
+    if x.asyncPostFromString(formatJson({refreshToken: refreshToken}))
+        key = x.getIdentity().toStr()
+        m.failoverTransferKey = key
+        m.pending[key] = {xfer: x, failoverStep: "refresh", accountId: accountId, started: m.clock.totalMilliseconds(), timeoutMs: servicesFailoverTimeoutMs()}
+        return
+    end if
+    finishFailoverFailed()
+end sub
+
+sub onFailoverServicesReply(p as object, status as integer, data as dynamic, msg as dynamic)
+    ensureFailoverState()
+    m.failoverTransferKey = ""
+    if not m.failingOver then return
+    retryAfter = 0
+    if msg <> invalid then retryAfter = parseRetryAfter(responseHeader(msg, "Retry-After"))
+    if (status = 429 or status = 503) and retryAfter > 0
+        m.servicesBlockedUntil = (1& * m.clock.totalMilliseconds()) + (1& * retryAfter * 1000&)
+    end if
+    if p.failoverStep = "check"
+        if isServerListUnchanged({status: status, data: data}, p.expectedVersion)
+            ' Services reports no list change since our last fetch: no new WAN IP is published yet.
+            finishFailoverFailed()
+            return
+        end if
+        if status = 200 or status = 404
+            if status = 404
+                cleared = {}
+                cleared["porticoListToken:" + p.accountId] = ""
+                storeWrite(cleared)
+            end if
+            sendFailoverAccountRefresh(p.accountId)
+            return
+        end if
+        finishFailoverFailed()
+        return
+    else if p.failoverStep = "refresh"
+        if status = 200 and type(data) = "roAssociativeArray" and isText(data.accessToken) and data.accessToken <> ""
+            if isText(data.refreshToken) and data.refreshToken <> "" then storeWrite({porticoRefresh: data.refreshToken})
+            x = newTransfer(services() + "/v1/servers?signature=rsa")
+            x.addHeader("Authorization", "Bearer " + data.accessToken)
+            if x.asyncGetToString()
+                key = x.getIdentity().toStr()
+                m.failoverTransferKey = key
+                m.pending[key] = {xfer: x, failoverStep: "servers", accountId: p.accountId, started: m.clock.totalMilliseconds(), timeoutMs: servicesFailoverTimeoutMs()}
+                return
+            end if
+        end if
+        finishFailoverFailed()
+        return
+    else if p.failoverStep = "servers"
+        if status >= 200 and status < 300
+            if listCheck(data, p.accountId) = ""
+                listed = listedServers(data.list.payload)
+                cached = {}
+                cached["porticoListCache:" + p.accountId] = formatJson(compactListedServers(listed))
+                storeWrite(cached)
+                freshAddrs = []
+                for each server in listed
+                    if server.serverId = m.failoverServerId
+                        freshAddrs = dedupeAddresses(server.addresses)
+                        exit for
+                    end if
+                end for
+                untried = []
+                for each addr in freshAddrs
+                    if m.failoverTried[addr] = invalid
+                        m.failoverTried[addr] = true
+                        untried.push(addr)
+                    end if
+                end for
+                if untried.count() > 0
+                    startProbe({probeAddresses: untried, expectedServerId: m.failoverServerId, timeoutMs: probeTimeoutMs()}, {phase: "services", serverId: m.failoverServerId, freshAddresses: freshAddrs})
+                    return
+                end if
+            end if
+        end if
+        finishFailoverFailed()
+    end if
+end sub
+
+sub adoptFailoverRoute(newOrigin as string, candidateAddresses as dynamic)
+    ensureFailoverState()
+    s = currentSession()
+    if s = invalid or s.serverId <> m.failoverServerId
+        finishFailoverFailed()
+        return
+    end if
+    addrs = normalizeCandidateAddresses(newOrigin, candidateAddresses)
+    s.origin = newOrigin
+    s.addresses = addrs
+    m.session = s
+    m.top.session = s
+    m.top.routeChanged = {origin: newOrigin, addresses: addrs, serverId: s.serverId}
+    m.consecutiveFailures = 0
+    m.failingOver = false
+    m.failoverOrigin = ""
+    m.failoverServerId = ""
+    m.failoverTried = {}
+    m.failoverProbe = invalid
+    m.failoverTransferKey = ""
+    held = m.failoverWaiting
+    m.failoverWaiting = []
+    for each req in held
+        req.failoverRetried = true
+        send(req, false)
+    end for
+end sub
+
+sub finishFailoverFailed()
+    ensureFailoverState()
+    m.failingOver = false
+    m.failoverOrigin = ""
+    m.failoverServerId = ""
+    m.failoverTried = {}
+    m.failoverProbe = invalid
+    m.failoverTransferKey = ""
+    m.consecutiveFailures = 0
+    m.lastFailoverFailedAt = m.clock.totalMilliseconds()
+    held = m.failoverWaiting
+    m.failoverWaiting = []
+    for each req in held
+        answer(req, {ok: false, status: 0, error: {code: "unreachable", message: "The server could not be reached.", retry: true}})
+    end for
+end sub
+
+sub abortFailover()
+    ensureFailoverState()
+    if m.failoverProbe <> invalid
+        m.failoverProbe.done = true
+        cancelProbeLosers(m.failoverProbe)
+        m.failoverProbe = invalid
+    end if
+    if m.failoverTransferKey <> "" and m.pending[m.failoverTransferKey] <> invalid
+        cancelTransfer(m.pending[m.failoverTransferKey].xfer)
+        m.pending.delete(m.failoverTransferKey)
+    end if
+    m.failoverTransferKey = ""
+    m.failingOver = false
+    m.failoverOrigin = ""
+    m.failoverServerId = ""
+    m.failoverTried = {}
+    held = m.failoverWaiting
+    m.failoverWaiting = []
+    for each req in held
+        answer(req, {ok: false, status: 0, error: {code: "unreachable", message: "The server could not be reached.", retry: true}})
+    end for
+end sub
+
+function responseHeader(msg as dynamic, wanted as string) as string
+    if msg = invalid then return ""
+    headers = invalid
+    if type(msg) = "roUrlEvent"
+        headers = msg.getResponseHeaders()
+    else if type(msg) = "roAssociativeArray"
+        if msg.getResponseHeaders <> invalid
+            headers = msg.getResponseHeaders()
+        else if msg.headers <> invalid
+            headers = msg.headers
+        end if
+    end if
+    if type(headers) <> "roAssociativeArray" then return ""
+    low = lcase(wanted)
+    for each k in headers
+        if lcase(k) = low
+            v = headers[k]
+            if isText(v) then return v
+            if v <> invalid then return v.toStr()
+        end if
+    end for
+    return ""
+end function
+
 sub send(req as object, retried as boolean)
+    ensureFailoverState()
+    if type(req.probeAddresses) = "roArray" and req.probeAddresses.count() > 0
+        startProbe(req, invalid)
+        return
+    end if
     s = currentSession()
     ' A sign-in request names its own server; everything else goes to the one signed in to.
     origin = req.origin
-    if origin = invalid or origin = ""
-        if s = invalid or s.origin = invalid
+    isSessionReq = (origin = invalid or origin = "")
+    if isSessionReq
+        if s = invalid or s.origin = invalid or s.origin = ""
             answer(req, {ok: false, status: 0, error: {code: "no_server", message: "No server is chosen."}})
+            return
+        end if
+        if m.failingOver = true and req.public <> true
+            m.failoverWaiting.push(req)
             return
         end if
         origin = s.origin
@@ -109,10 +578,13 @@ sub send(req as object, retried as boolean)
         started = x.asyncPostFromString(body)
     end if
     if not started
+        if isSessionReq and handleSessionNetworkFailure(req, origin) then return
         answer(req, {ok: false, status: 0, error: {code: "unreachable", message: "The server could not be reached.", retry: true}})
         return
     end if
-    m.pending[x.getIdentity().toStr()] = {xfer: x, req: req, retried: retried, started: m.clock.totalMilliseconds()}
+    timeoutMs = defaultTimeoutMs()
+    if req.timeoutMs <> invalid and req.timeoutMs > 0 then timeoutMs = req.timeoutMs
+    m.pending[x.getIdentity().toStr()] = {xfer: x, req: req, retried: retried, started: m.clock.totalMilliseconds(), timeoutMs: timeoutMs, isSessionReq: isSessionReq, targetOrigin: origin}
 end sub
 
 sub finish(msg as object)
@@ -125,6 +597,14 @@ sub finish(msg as object)
     text = msg.getString()
     data = invalid
     if text <> invalid and text <> "" then data = parseJson(text)
+    if p.probe <> invalid
+        onProbeReply(p, key, status, data)
+        return
+    end if
+    if p.failoverStep <> invalid
+        onFailoverServicesReply(p, status, data, msg)
+        return
+    end if
     if p.check = true
         checked(status, data)
         return
@@ -132,6 +612,14 @@ sub finish(msg as object)
     if p.renewal = true
         renewed(status, data)
         return
+    end if
+    if p.isSessionReq = true
+        ensureFailoverState()
+        if status > 0
+            m.consecutiveFailures = 0
+        else
+            if handleSessionNetworkFailure(p.req, p.targetOrigin) then return
+        end if
     end if
     if status = 401 and p.req.public <> true and not p.retried
         ' The access token ran out: renew once, then send this again.
@@ -155,16 +643,23 @@ sub finish(msg as object)
         answer(p.req, {ok: true, status: status, data: data})
     else
         err = {code: "unreachable", message: "The server could not be reached.", retry: true}
-        if status > 0 then err = {code: "http_" + status.toStr(), message: "The server could not do that.", retry: false}
+        if status > 0 then err = {code: "http_" + status.toStr(), message: "The server could not do that.", retry: (status = 429 or status >= 500)}
         if data <> invalid and data.error <> invalid then err = data.error
-        answer(p.req, {ok: false, status: status, error: err})
+        out = {ok: false, status: status, error: err}
+        retryAfter = parseRetryAfter(responseHeader(msg, "Retry-After"))
+        if retryAfter > 0 then out.retryAfterSeconds = retryAfter
+        answer(p.req, out)
     end if
 end sub
 
 sub answer(req as object, result as object)
     if not result.ok
         ' the app's log: the route, the status, the server's error code and its request id
-        said = req.method + " " + req.path + " answered " + result.status.toStr()
+        method = "GET"
+        if isText(req.method) and req.method <> "" then method = req.method
+        path = "/v1/system"
+        if isText(req.path) and req.path <> "" then path = req.path
+        said = method + " " + path + " answered " + result.status.toStr()
         if result.error <> invalid and result.error.code <> invalid then said = said + " " + result.error.code
         if result.error <> invalid and result.error.requestId <> invalid then said = said + ", request " + result.error.requestId
         taskLog("warn", "network", said)
@@ -197,7 +692,7 @@ sub renew()
     ' in a server's private certificate stay open (the lane's item 4, owner question 16).
     x = newTransfer(s.origin + "/v1/system")
     x.asyncGetToString()
-    m.pending[x.getIdentity().toStr()] = {xfer: x, renewal: true, check: true, started: m.clock.totalMilliseconds()}
+    m.pending[x.getIdentity().toStr()] = {xfer: x, renewal: true, check: true, started: m.clock.totalMilliseconds(), timeoutMs: defaultTimeoutMs()}
 end sub
 
 ' What the address answered: "same" (the server signed in to), "other" (another Portico server),
@@ -241,7 +736,7 @@ sub sendRenewal()
     x = newTransfer(s.origin + "/v1/auth/refresh")
     x.addHeader("Idempotency-Key", requestId)
     x.asyncPostFromString(formatJson({refreshToken: s.refreshToken, installationId: s.installationId, requestId: requestId}))
-    m.pending[x.getIdentity().toStr()] = {xfer: x, renewal: true, started: m.clock.totalMilliseconds()}
+    m.pending[x.getIdentity().toStr()] = {xfer: x, renewal: true, started: m.clock.totalMilliseconds(), timeoutMs: defaultTimeoutMs()}
 end sub
 
 sub renewed(status as integer, data as dynamic)
@@ -322,13 +817,9 @@ function listCheck(data as dynamic, accountId as string) as string
     verified = false
     for each sig in knownSigs
         if isValidBase64url(sig.signature)
-            rsa = createObject("roRSA")
-            if rsa <> invalid and rsa.SetPublicKey("pkg:/source/services-list-" + sig.keyId + ".pem") = 1
-                rsa.SetDigestAlgorithm("sha256")
-                if rsa.Verify(digest, base64urlBytes(sig.signature)) = 1
-                    verified = true
-                    exit for
-                end if
+            if rsaVerifyDigest(sig.keyId, digest, base64urlBytes(sig.signature))
+                verified = true
+                exit for
             end if
         end if
     end for
@@ -338,25 +829,23 @@ function listCheck(data as dynamic, accountId as string) as string
     held = invalid
     if storeRead("porticoListVersion:" + accountId) <> "" then held = storeRead("porticoListVersion:" + accountId).toFloat()
     if listRules(list, accountId, held, serverIdOf) <> "" then return "rules"
-    ' pinned: the version (a lower one is refused from now on) and each server's key fingerprint, which a
-    ' server found on the home network must announce (Use a local server)
+    ' pinned: the version (a lower one is refused from now on), watch token (for free /v1/server-list
+    ' checks), and each server's key fingerprint, which a server found on the home network must announce.
     prints = {}
     for each server in list.servers
         prints[server.serverId] = bytesBase64url(digestOf(base64urlBytes(server.publicKey)))
     end for
     pinned = {}
-    pinned["porticoListVersion:" + accountId] = list.version.toStr()
+    pinned["porticoListVersion:" + accountId] = list.version.toStr().trim()
     pinned["porticoPrints:" + accountId] = formatJson(prints)
+    listToken = listTokenOf(data)
+    if listToken <> "" then pinned["porticoListToken:" + accountId] = listToken
     storeWrite(pinned)
     return ""
 end function
 
 function digestOf(bytes as object) as object
-    digest = createObject("roEVPDigest")
-    digest.Setup("sha256")
-    out = createObject("roByteArray")
-    out.fromHexString(digest.Process(bytes))
-    return out
+    return sha256Bytes(bytes)
 end function
 
 ' A server's id: srv_ + base64url(SHA-256("portico.server.identity.v1" 0x00 + its public key)).

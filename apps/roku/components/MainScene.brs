@@ -8,6 +8,7 @@ sub init()
     m.task = createObject("roSGNode", "ApiTask")
     m.global.addFields({api: m.task, origin: "", pageShownAgain: 0})
     m.task.observeField("signInEnded", "onSignInEnded")
+    m.task.observeField("routeChanged", "onRouteChanged")
     m.task.observeField("logEntry", "onTaskLog")
     ' the app's own log, a ring of recent lines (source/AppLog.brs)
     m.global.addFields({appLog: []})
@@ -70,7 +71,7 @@ sub onLaunchArgs()
     if args <> invalid and args.contentId <> invalid then m.linked = args
     if createObject("roAppInfo").isDev() and args <> invalid
         ' Development builds only: scripts can hand the app a sign-in, or clear it.
-        if args.devSignOut <> invalid then storeWrite({origin: "", serverId: "", refreshToken: "", profileId: "", renewalId: ""})
+        if args.devSignOut <> invalid then storeWrite({origin: "", addresses: "", serverId: "", refreshToken: "", profileId: "", renewalId: ""})
         ' the shared elements page (design decision 4), for bin/roku-kit; never in a viewer's build
         if args.devKit <> invalid
             show("KitScreen")
@@ -79,7 +80,7 @@ sub onLaunchArgs()
             return
         end if
         if args.devOrigin <> invalid and args.devRefresh <> invalid
-            storeWrite({origin: args.devOrigin, serverId: args.devServer, refreshToken: args.devRefresh, installationId: args.devInstallation, profileId: args.devProfile, renewalId: ""})
+            storeWrite({origin: args.devOrigin, addresses: formatJson([args.devOrigin]), serverId: args.devServer, refreshToken: args.devRefresh, installationId: args.devInstallation, profileId: args.devProfile, renewalId: ""})
         end if
     end if
     origin = storeRead("origin")
@@ -88,8 +89,9 @@ sub onLaunchArgs()
         showSignIn()
         return
     end if
+    addrs = normalizeCandidateAddresses(origin, parseAddresses(storeRead("addresses")))
     m.global.origin = origin
-    m.task.session = {origin: origin, serverId: storeRead("serverId"), refreshToken: token, installationId: installationId()}
+    m.task.session = {origin: origin, addresses: addrs, serverId: storeRead("serverId"), refreshToken: token, installationId: installationId()}
     m.starting = true      ' the first /v1/me of this run: a PIN profile not remembered here is asked for again
     api("GET", "/v1/me", invalid, "onMe")
 end sub
@@ -106,6 +108,23 @@ sub onTaskLog(event as object)
     if entry <> invalid and entry.level <> invalid and entry.area <> invalid and entry.message <> invalid
         logApp(entry.level, entry.area, entry.message)
     end if
+end sub
+
+' Mid-session route failover switched the active server to a healthy alternate/refreshed address.
+sub onRouteChanged(event as object)
+    info = event.getData()
+    if info = invalid or info.origin = invalid or info.origin = "" then return
+    oldOrigin = storeRead("origin")
+    serverId = ""
+    if info.serverId <> invalid then serverId = info.serverId
+    if serverId = "" then serverId = storeRead("serverId")
+    addrs = normalizeCandidateAddresses(info.origin, info.addresses)
+    m.global.origin = info.origin
+    storeWrite({origin: info.origin, addresses: formatJson(addrs)})
+    kept = rememberedServers(storeRead("servers"))
+    updated = updateRememberedRoute(kept, oldOrigin, serverId, info.origin, addrs)
+    storeWrite({servers: formatJson(updated)})
+    logApp("info", "network", "switched server route")
 end sub
 
 ' Stops timers/animations/video, clears remote Poster textures, and drops list/grid content on a
@@ -350,7 +369,7 @@ sub onSignedOut()
     m.global.appLog = []     ' the app's log goes with the sign-in
     ' signed out of this server: it is no longer one of this TV's servers
     storeWrite({servers: formatJson(withoutServer(rememberedServers(storeRead("servers")), storeRead("origin")))})
-    storeWrite({refreshToken: "", renewalId: "", profileId: "", pinProfile: "", pinToken: ""})
+    storeWrite({addresses: "", refreshToken: "", renewalId: "", profileId: "", pinProfile: "", pinToken: ""})
     m.task.session = {origin: storeRead("origin"), installationId: installationId()}
     showSignIn()
 end sub
@@ -637,10 +656,11 @@ end sub
 sub onSignedIn(event as object)
     signIn = event.getData()
     session = signIn.session
+    addrs = normalizeCandidateAddresses(signIn.origin, signIn.addresses)
     m.global.origin = signIn.origin
-    ' the server's id is kept beside its address: no renewal sends the token where it is not (ApiTask.renew)
-    m.task.session = {origin: signIn.origin, serverId: signIn.serverId, accessToken: session.accessToken, refreshToken: session.refreshToken, installationId: installationId()}
-    storeWrite({origin: signIn.origin, serverId: signIn.serverId, serverName: signIn.serverName, refreshToken: session.refreshToken, renewalId: ""})
+    ' the server's id and candidate addresses are kept beside its origin (ApiTask.renew & mid-session failover)
+    m.task.session = {origin: signIn.origin, addresses: addrs, serverId: signIn.serverId, accessToken: session.accessToken, refreshToken: session.refreshToken, installationId: installationId()}
+    storeWrite({origin: signIn.origin, addresses: formatJson(addrs), serverId: signIn.serverId, serverName: signIn.serverName, refreshToken: session.refreshToken, renewalId: ""})
     m.rememberProfiles = (signIn.rememberProfiles = true)
     storeWrite({pinProfile: "", pinToken: ""})      ' a new sign-in: nothing remembered from an earlier one
     m.switching = false
@@ -652,7 +672,7 @@ sub onSignedIn(event as object)
     end if
     serverId = ""
     if signIn.serverId <> invalid then serverId = signIn.serverId
-    rememberServer({origin: signIn.origin, name: signIn.serverName, serverId: serverId, kind: kind})
+    rememberServer({origin: signIn.origin, addresses: addrs, name: signIn.serverName, serverId: serverId, kind: kind})
     if session.viewer <> invalid and session.viewer.profileId <> invalid
         enter()
     else
@@ -760,7 +780,8 @@ sub onMe(event as object)
     if serverAt(rememberedServers(storeRead("servers")), storeRead("origin")) = invalid
         kind = "local"
         if result.data.account <> invalid and result.data.account.hostedAccountId <> invalid then kind = "portico"
-        rememberServer({origin: storeRead("origin"), name: storeRead("serverName"), serverId: storeRead("serverId"), kind: kind})
+        addrs = normalizeCandidateAddresses(storeRead("origin"), parseAddresses(storeRead("addresses")))
+        rememberServer({origin: storeRead("origin"), addresses: addrs, name: storeRead("serverName"), serverId: storeRead("serverId"), kind: kind})
     end if
     showHome()
 end sub
@@ -773,7 +794,8 @@ end sub
 
 ' The server in use keeps its own sign-in in its entry while another one is used.
 sub setAsideCurrent()
-    entry = {origin: storeRead("origin"), refreshToken: storeRead("refreshToken"), profileId: storeRead("profileId")}
+    curOrigin = storeRead("origin")
+    entry = {origin: curOrigin, addresses: normalizeCandidateAddresses(curOrigin, parseAddresses(storeRead("addresses"))), refreshToken: storeRead("refreshToken"), profileId: storeRead("profileId")}
     currentId = storeRead("serverId")
     if currentId <> "" then entry.serverId = currentId
     rememberServer(entry)
@@ -788,10 +810,11 @@ sub switchServer(origin as string)
     if target.serverId <> invalid then serverId = target.serverId
     profileId = ""
     if target.profileId <> invalid then profileId = target.profileId
-    storeWrite({origin: target.origin, serverId: serverId, serverName: target.name, refreshToken: target.refreshToken, profileId: profileId, renewalId: ""})
+    addrs = normalizeCandidateAddresses(target.origin, target.addresses)
+    storeWrite({origin: target.origin, addresses: formatJson(addrs), serverId: serverId, serverName: target.name, refreshToken: target.refreshToken, profileId: profileId, renewalId: ""})
     m.entered = false
     m.global.origin = target.origin
-    m.task.session = {origin: target.origin, serverId: serverId, refreshToken: target.refreshToken, installationId: installationId()}
+    m.task.session = {origin: target.origin, addresses: addrs, serverId: serverId, refreshToken: target.refreshToken, installationId: installationId()}
     api("GET", "/v1/me", invalid, "onMe")
 end sub
 

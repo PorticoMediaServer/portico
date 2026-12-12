@@ -183,6 +183,22 @@ sub main()
     releaseSubtree(tree)
     check("releaseSubtree stops Timer, clears Poster URI, and detaches MarkupGrid content", tNode.control = "stop" and pNode.uri = "" and gNode.content = invalid)
 
+    ' Track N3: candidate addresses persisted on sign-in / switchServer and updated on mid-session routeChanged
+    m.store = {}
+    m.global = {origin: ""}
+    m.task = {session: invalid}
+    m.logged = []
+    onSignedIn({data: {origin: "http://lan.local:32500", addresses: ["http://lan.local:32500", "https://wan.example", "https://relay.example/r/1"],
+        serverName: "Home", serverId: "srv_home",
+        session: {accessToken: "a", refreshToken: "r", viewer: {profileId: "p1"}}, profiles: []},
+        getData: function() as object : return m.data : end function})
+    savedAddrs = parseAddresses(storeRead("addresses"))
+    check("onSignedIn persists candidate addresses in store and task session", savedAddrs.count() = 3 and savedAddrs[0] = "http://lan.local:32500" and m.task.session.addresses.count() = 3)
+    onRouteChanged({getData: function() as object : return {origin: "https://wan.example", addresses: ["https://wan.example", "http://lan.local:32500", "https://relay.example/r/1"], serverId: "srv_home"} : end function})
+    updatedAddrs = parseAddresses(storeRead("addresses"))
+    updatedEntry = serverAt(rememberedServers(storeRead("servers")), "https://wan.example")
+    check("onRouteChanged updates m.global.origin, store origin/addresses, and remembered servers", m.global.origin = "https://wan.example" and storeRead("origin") = "https://wan.example" and updatedAddrs[0] = "https://wan.example" and updatedEntry <> invalid and updatedEntry.serverId = "srv_home" and updatedEntry.addresses[0] = "https://wan.example")
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 

@@ -147,13 +147,24 @@ end sub
 ' --- stand-ins: the network (components/tasks/Transfer.brs), the store, a request's reply -------------
 
 function newTransfer(url as string) as object
-    request = {url: url, body: "", n: m.sent.count(), headers: {},
+    request = {url: url, body: "", n: m.sent.count(), headers: {}, cancelled: false,
         addHeader: function(k as string, v as string) as boolean : m.headers[k] = v : return true : end function,
         asyncGetToString: function() as boolean : return true : end function,
         asyncPostFromString: function(body as string) as boolean : m.body = body : return true : end function,
+        asyncCancel: function() as boolean : m.cancelled = true : return true : end function,
         getIdentity: function() as integer : return m.n : end function}
     m.sent.push(request)
     return request
+end function
+
+function sha256Bytes(bytes as object) as object
+    out = createObject("roByteArray")
+    out.fromHexString("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
+    return out
+end function
+
+function rsaVerifyDigest(keyId as string, digest as object, sigBytes as object) as boolean
+    return false
 end function
 
 function storeRead(key as string) as string

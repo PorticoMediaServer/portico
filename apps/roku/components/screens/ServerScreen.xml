@@ -9,7 +9,9 @@
     <field id="toTop" type="boolean" alwaysNotify="true" onChange="onToTop"/>
     <!-- "owner" or "admin": which pages it shows (an administrator's are frame 39's). -->
     <field id="role" type="string" onChange="onRole"/>
+    <field id="refresh" type="boolean" alwaysNotify="true" onChange="onRefresh"/>
     <field id="cleanup" type="boolean" alwaysNotify="true" onChange="onCleanup"/>
+    <function name="reloadPage"/>
   </interface>
   <script type="text/brightscript" uri="ServerScreen.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Theme.brs"/>
