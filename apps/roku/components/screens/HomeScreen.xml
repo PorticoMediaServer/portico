@@ -22,6 +22,10 @@
     <field id="landing" type="assocarray" onChange="onLandingData"/>
     <!-- Set true once the first usable state (rows or notice) renders, for AppLaunchComplete. -->
     <field id="ready" type="boolean" value="false"/>
+    <!-- Set true when MainScene already confirmed the server is unreachable on startup. -->
+    <field id="startUnreachable" type="boolean" value="false" onChange="onStartUnreachable"/>
+    <!-- Set true when Home recovers after an unreachable state so MainScene can populate rail/profile. -->
+    <field id="recovered" type="boolean" value="false"/>
     <field id="cleanup" type="boolean" alwaysNotify="true" onChange="onCleanup"/>
   </interface>
   <script type="text/brightscript" uri="HomeScreen.brs"/>

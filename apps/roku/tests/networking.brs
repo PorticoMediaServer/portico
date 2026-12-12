@@ -18,6 +18,8 @@ sub main()
     testMidSessionFailoverSavedAlternates()
     testMidSessionFailoverServicesRefresh()
     testFailoverStormAndLoopGuards()
+    testProbeHttpsPreferenceOverCleartextHttp()
+    testColdLaunchImmediateFailover()
 
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
@@ -354,6 +356,100 @@ sub testFailoverStormAndLoopGuards()
     check("switching to another server aborts stale failover and cancels probe transfer", not m.failingOver and m.sent[2].cancelled = true and m.session.origin = "https://other.example" and rOld2.result <> invalid and rOld2.result.error.code = "unreachable")
 end sub
 
+sub testProbeHttpsPreferenceOverCleartextHttp()
+    ' Case 1: demo.getportico.tv style candidates — HTTPS head-start prevents cleartext HTTP from even firing when HTTPS answers promptly
+    fresh("", "", [])
+    r1 = {result: invalid}
+    send({
+        method: "GET",
+        path: "/v1/system",
+        public: true,
+        reply: r1,
+        probeAddresses: ["https://demo.getportico.tv", "https://demo.getportico.tv:32500", "http://demo.getportico.tv:32500"],
+        timeoutMs: 3500
+    }, false)
+    check("HTTPS candidates start at t=0 while lower-priority cleartext HTTP waits", m.sent.count() = 2 and m.sent[0].url = "https://demo.getportico.tv/v1/system" and m.sent[1].url = "https://demo.getportico.tv:32500/v1/system")
+    m.nowMs = 60
+    reply(1, 0, invalid)
+    check("HTTP still waits while primary HTTPS is within head-start window", m.sent.count() = 2 and r1.result = invalid)
+    m.nowMs = 114
+    reply(0, 200, {id: "srv_demo", name: "Portico Demo", apiMajor: 1})
+    check("HTTPS wins and cleartext HTTP was never sent on the wire", r1.result <> invalid and r1.result.ok = true and r1.result.origin = "https://demo.getportico.tv" and m.sent.count() = 2)
+
+    ' Case 2: Slow HTTPS (450ms) vs fast cleartext HTTP (350ms, started after 300ms head-start) — HTTPS STILL wins!
+    fresh("", "", [])
+    r2 = {result: invalid}
+    send({
+        method: "GET",
+        path: "/v1/system",
+        public: true,
+        reply: r2,
+        probeAddresses: ["https://slow.example", "http://slow.example:32500"],
+        timeoutMs: 3500
+    }, false)
+    check("slow HTTPS starts alone at t=0", m.sent.count() = 1)
+    m.nowMs = 200
+    check("nextTimeoutMs wakes at 300ms HTTPS head-start", nextTimeoutMs() = 100)
+    m.nowMs = 300
+    giveUpOnSilent()
+    check("at t=300ms cleartext HTTP fallback launches in parallel", m.sent.count() = 2 and m.sent[1].url = "http://slow.example:32500/v1/system")
+    m.nowMs = 350
+    reply(1, 200, {id: "srv_slow", name: "Slow", apiMajor: 1})
+    check("fast cleartext HTTP match is held as fallback while earlier HTTPS is still in flight", r2.result = invalid and not m.sent[0].cancelled)
+    m.nowMs = 450
+    reply(0, 200, {id: "srv_slow", name: "Slow", apiMajor: 1})
+    check("slower HTTPS reply beats held cleartext HTTP fallback (no downgrade)", r2.result <> invalid and r2.result.ok = true and r2.result.origin = "https://slow.example")
+
+    ' Case 3: Blackholed HTTPS times out at 3500ms -> held HTTP fallback promotes IMMEDIATELY at 3500ms!
+    fresh("", "", [])
+    r3 = {result: invalid}
+    send({
+        method: "GET",
+        path: "/v1/system",
+        public: true,
+        reply: r3,
+        probeAddresses: ["https://dead.example", "http://dead.example:32500"],
+        timeoutMs: 3500
+    }, false)
+    m.nowMs = 300
+    giveUpOnSilent()
+    m.nowMs = 360
+    reply(1, 200, {id: "srv_http_only", name: "HTTP Only", apiMajor: 1})
+    check("HTTP fallback held until blackholed HTTPS times out", r3.result = invalid)
+    m.nowMs = 3500
+    giveUpOnSilent()
+    check("when blackholed HTTPS times out at 3500ms, held HTTP fallback promotes immediately", r3.result <> invalid and r3.result.ok = true and r3.result.origin = "http://dead.example:32500")
+
+    ' Case 4: Fast-failing HTTPS promotes HTTP immediately with zero 300ms wait
+    fresh("", "", [])
+    r4 = {result: invalid}
+    send({
+        method: "GET",
+        path: "/v1/system",
+        public: true,
+        reply: r4,
+        probeAddresses: ["https://refused.example", "http://refused.example:32500"],
+        timeoutMs: 3500
+    }, false)
+    m.nowMs = 20
+    reply(0, 0, invalid)
+    check("fast-failing HTTPS starts HTTP fallback immediately at t=20ms", m.sent.count() = 2 and m.sent[1].url = "http://refused.example:32500/v1/system")
+    reply(1, 200, {id: "srv_ref", name: "Ref", apiMajor: 1})
+    check("HTTP fallback resolves cleanly once HTTPS failed", r4.result <> invalid and r4.result.ok = true and r4.result.origin = "http://refused.example:32500")
+end sub
+
+sub testColdLaunchImmediateFailover()
+    fresh("srv_home", "http://old-lan.local:32500", ["http://old-lan.local:32500", "https://wan.example"])
+    rMe = {result: invalid}
+    send({method: "GET", path: "/v1/me", reply: rMe, public: false, timeoutMs: 8000, failoverImmediate: true}, false)
+    reply(0, 0, invalid)
+    check("failoverImmediate triggers saved-alternate probe on first failure", m.failingOver = true and m.sent.count() = 2 and m.sent[1].url = "https://wan.example/v1/system")
+    reply(1, 200, {id: "srv_home", name: "Home", apiMajor: 1})
+    check("cold-launch failover adopts healthy alternate and replays /v1/me", m.session.origin = "https://wan.example" and m.sent.count() = 3 and m.sent[2].url = "https://wan.example/v1/me")
+    reply(2, 200, {profile: {id: "p1", name: "Living Room"}})
+    check("replayed /v1/me delivers 200 without reaching unreachable screen", rMe.result <> invalid and rMe.result.ok = true)
+end sub
+
 ' --- test harness & stand-ins ---
 
 sub fresh(serverId as string, origin as string, addresses as object)
@@ -372,6 +468,8 @@ sub fresh(serverId as string, origin as string, addresses as object)
     m.failoverTransferKey = ""
     m.lastFailoverFailedAt = -1000000
     m.servicesBlockedUntil = 0&
+    m.activeProbes = []
+    m.nextProbeId = 0
     m.rsaOk = false
     m.nowMs = 0
     m.clock = {totalMilliseconds: function() as integer : return m.parent.nowMs : end function, parent: m}

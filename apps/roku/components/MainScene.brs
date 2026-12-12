@@ -93,7 +93,7 @@ sub onLaunchArgs()
     m.global.origin = origin
     m.task.session = {origin: origin, addresses: addrs, serverId: storeRead("serverId"), refreshToken: token, installationId: installationId()}
     m.starting = true      ' the first /v1/me of this run: a PIN profile not remembered here is asked for again
-    api("GET", "/v1/me", invalid, "onMe")
+    api("GET", "/v1/me", invalid, "onMe", {timeoutMs: 8000, failoverImmediate: true})
 end sub
 
 ' Signal AppLaunchComplete once when the first usable screen renders (Roku Channel Store cert).
@@ -152,7 +152,7 @@ sub teardownScreen(screen as dynamic)
     if screen = invalid then return
     if screen.hasField("cleanup") then screen.cleanup = true
     if screen.subtype() = "PlayerScreen" and screen.hasField("closeNow") then screen.closeNow = true
-    fields = ["art", "open", "quiet", "menu", "closed", "signedIn", "pressed", "chosen", "ready", "goHome", "account"]
+    fields = ["art", "open", "quiet", "menu", "closed", "signedIn", "pressed", "chosen", "ready", "recovered", "goHome", "account"]
     if type(screen) = "roSGNode" or type(screen) = "Node"
         for each field in fields
             if screen.hasField(field) then screen.unobserveField(field)
@@ -758,7 +758,7 @@ sub onMe(event as object)
             storeWrite({refreshToken: "", renewalId: ""})
             showSignIn(signedOutText())
         else
-            showHome()   ' out of reach, or not allowed just now: Home says why and offers to try again
+            showHome(result.status = 0)   ' out of reach, or not allowed just now: Home says why and offers to try again
         end if
         return
     end if
@@ -832,8 +832,8 @@ sub onCapabilitiesSent(event as object)
     if not result.ok then ? "PORTICO capabilities refused "; result.status; " "; result.error
 end sub
 
-sub showHome()
-    if m.entered <> true
+sub showHome(startUnreachable = false as boolean)
+    if not startUnreachable and m.entered <> true
         m.entered = true
         api("PUT", "/v1/devices/current/capabilities", deviceProfile(), "onCapabilitiesSent")
         api("GET", "/v1/preferences?deviceClass=television", invalid, "onLooks")
@@ -846,10 +846,19 @@ sub showHome()
     m.screen.observeField("art", "onArt")
     m.screen.observeField("open", "onOpen")
     m.screen.observeField("ready", "signalLaunchComplete")
+    if startUnreachable
+        if m.rail.entries = invalid or m.rail.entries.count() = 0 then m.rail.entries = buildRailEntries()
+        m.screen.observeField("recovered", "onHomeRecovered")
+        m.screen.startUnreachable = true
+    end if
     m.rail.visible = true
     m.rail.current = "home"
     m.screen.active = true
     openLinked()
+end sub
+
+sub onHomeRecovered()
+    if m.entered <> true then enter()
 end sub
 
 function canOpenDeepLink() as boolean
