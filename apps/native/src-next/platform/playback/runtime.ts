@@ -375,6 +375,7 @@ export class NativePlaybackRuntime {
     this.offs.push(this.playback.subscribe(() => this.changed()));
     if (this.o.offlineDevice) this.offs.push(this.o.offlineDevice.subscribe(() => {if (this.active()) this.changed();}));
     this.offs.push(this.queue.subscribe(() => this.changed()));
+    this.offs.push(this.queue.listening.subscribe(() => {if (this.active()) this.publish();}));
     this.offs.push(this.path.subscribeSessions(() => this.changed()));
     this.offs.push(this.queue.connect());
     this.offs.push(this.coordinator.subscribe(() => {this.applyOptions(); this.publish();}));

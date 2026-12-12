@@ -274,8 +274,8 @@ export function MediaBar({occupant, onAction, visible = true, onVideoSlot, slotA
   const playIcon = p.finished ? 'i-restart' : playback.playing ? 'i-pause' : 'i-play';
   const playLabel = p.finished ? t('player.post.replay') : t(playback.playing ? 'action.pause' : 'action.play');
   const subtitle = p.finished && !remote ? [{id: 'finished', text: t('player.post.finished'), role: 'status' as const}] : remoteSubtitle(occupant);
-  const artStyle = expandedBar ? s.expandedCard : wide ? s.videoArt : s.art;
-  const artWidth = expandedBar ? expandedDockMetrics.cardWidth : wide ? 80 : 44, artHeight = expandedBar ? expandedDockMetrics.cardHeight : wide ? 45 : 44;
+  const artStyle = expandedBar ? (wide ? s.expandedCard : s.expandedSquareArt) : wide ? s.videoArt : s.art;
+  const artWidth = expandedBar ? (wide ? expandedDockMetrics.cardWidth : expandedDockMetrics.cardHeight) : wide ? 80 : 44, artHeight = expandedBar ? expandedDockMetrics.cardHeight : wide ? 45 : 44;
   // The frame's 232 body and 400 scrubber are kept where they fit, and clamped to
   // the bar the shell actually gave us: the centred mid must clear the body on
   // the left and the tools on the right at any expanded width.

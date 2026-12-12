@@ -49,7 +49,7 @@ export type NowPlayingScreenProps = Readonly<{
   /** The current song's issued Detail token and its one favorite ticket. */
   song?: Readonly<{token?: NativeListeningSong; pending: boolean; favorite: (token: NativeListeningSong, value: boolean) => void}>;
   /** Source-pinned facts and session-only choices; never stored per title. */
-  audiobook?: Readonly<{read: AudiobookRead; setRate: (fence: PlaybackFence, rate: number) => void; setSleepTimer?: (fence: PlaybackFence, choice: NativeSleepChoice) => Promise<void>;
+  audiobook?: Readonly<{read: AudiobookRead; subscribe?: (listener: () => void) => () => void; setRate: (fence: PlaybackFence, rate: number) => void; setSleepTimer?: (fence: PlaybackFence, choice: NativeSleepChoice) => Promise<void>;
     /** MU-2: the playing book's chapters across its parts, and a row's jump. */
     bookChapters?: (fence: PlaybackFence) => BookChaptersView | null; playBookChapter?: (fence: PlaybackFence, chapterId: string) => Promise<void>}>;
   sleepAtMs?: number | null;
