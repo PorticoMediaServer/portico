@@ -247,6 +247,14 @@ static BOOL PorticoDownloadMissingFile(NSError *error) {
   return [error.domain isEqual:NSCocoaErrorDomain] && error.code == NSFileReadNoSuchFileError;
 }
 
+// SEC-22: Files moved out of nsurlsessiond inherit NSFileProtectionNone; explicitly enforce
+// CompleteUntilFirstUserAuthentication and backup exclusion on every landed file.
+static void PorticoProtectDownloadFile(NSURL *url) {
+  if (!url) return;
+  [url setResourceValue:NSURLFileProtectionCompleteUntilFirstUserAuthentication forKey:NSURLFileProtectionKey error:nil];
+  [url setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
+}
+
 // A file name from the server is used as a path component, so it is reduced to its last
 // component and stripped of anything that could leave the download's own folder.
 static NSString *PorticoSafeFileName(NSString *value) {
@@ -476,6 +484,7 @@ static NSString *PorticoSafeFileName(NSString *value) {
     [[NSFileManager defaultManager] createDirectoryAtURL:[self directoryFor:identifier] withIntermediateDirectories:YES attributes:nil error:nil];
     [[NSFileManager defaultManager] removeItemAtURL:holding error:nil];
     moved = [[NSFileManager defaultManager] moveItemAtURL:location toURL:holding error:nil];
+    if (moved) PorticoProtectDownloadFile(holding);
   }
   dispatch_async(_queue, ^{ [self whenLoaded:^{
     NSMutableDictionary *entry = self->_entries[identifier];
@@ -544,7 +553,7 @@ static NSString *PorticoSafeFileName(NSString *value) {
     [self saveManifest]; [self changed:identifier force:YES];
     return;
   }
-  [final setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
+  PorticoProtectDownloadFile(final);
   NSFileHandle *durableFile = [NSFileHandle fileHandleForWritingToURL:final error:nil];
   BOOL durable = durableFile && [durableFile synchronizeAndReturnError:nil];
   [durableFile closeAndReturnError:nil];
@@ -616,7 +625,7 @@ static NSString *PorticoSafeFileName(NSString *value) {
     [self->_activeTasks removeObjectForKey:identifier];
     if (resume.length) {
       [[NSFileManager defaultManager] createDirectoryAtURL:[self directoryFor:identifier] withIntermediateDirectories:YES attributes:nil error:nil];
-      [resume writeToURL:[self resumeURLFor:identifier] options:NSDataWritingAtomic error:nil];
+      [resume writeToURL:[self resumeURLFor:identifier] options:NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:nil];
     } else if ([entry[@"resumed"] boolValue] && !([error.domain isEqual:NSURLErrorDomain] && error.code == NSURLErrorCancelled)) {
       // Any failed resume, including the same grant, must not replay an unusable old blob.
       [[NSFileManager defaultManager] removeItemAtURL:[self resumeURLFor:identifier] error:nil];
@@ -744,7 +753,7 @@ static NSString *PorticoSafeFileName(NSString *value) {
   [entry removeObjectForKey:@"retargeted"];
   if (resume.length > 0 && !sameGrant) {
     NSData *moved = sameFile ? PorticoDownloadRetargetResume(resume, url, self->_cellular) : nil;
-    if (moved.length && [moved writeToURL:resumeURL options:NSDataWritingAtomic error:nil]) {
+    if (moved.length && [moved writeToURL:resumeURL options:NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:nil]) {
       resume = moved;
       entry[@"retargeted"] = @YES;
       entry[@"cellularAllowed"] = @(self->_cellular);
@@ -825,17 +834,27 @@ static NSString *PorticoSafeFileName(NSString *value) {
 
 - (void)remove:(NSString *)identifier resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject {
   if (!PorticoSafeIdentifier(identifier)) { reject(@"invalid_download", @"The download is invalid.", nil); return; }
-  [self taskFor:identifier then:^(NSURLSessionDownloadTask *task) {
-    [task cancel];
-    dispatch_async(self->_queue, ^{
-      [self->_activeTasks[identifier] cancel];
-      [self->_activeTasks removeObjectForKey:identifier];
-      [self retirePublicationGeneration:identifier];
-      [self->_entries removeObjectForKey:identifier];
-      [[NSFileManager defaultManager] removeItemAtURL:[self directoryFor:identifier] error:nil];
-      [self saveManifest]; [self changed:identifier force:YES];
-      resolve(nil);
-    });
+  NSMutableDictionary *entry = self->_entries[identifier];
+  NSNumber *expectedTask = [entry[@"taskIdentifier"] isKindOfClass:NSNumber.class] ? entry[@"taskIdentifier"] : nil;
+  NSURLSessionDownloadTask *active = self->_activeTasks[identifier];
+  [active cancel];
+  [self->_activeTasks removeObjectForKey:identifier];
+  [self retirePublicationGeneration:identifier];
+  [self->_entries removeObjectForKey:identifier];
+  [[NSFileManager defaultManager] removeItemAtURL:[self directoryFor:identifier] error:nil];
+  [self saveManifest]; [self changed:identifier force:YES];
+  if (!expectedTask || (active && active.taskIdentifier == expectedTask.unsignedIntegerValue)) {
+    resolve(nil);
+    return;
+  }
+  [[self session] getTasksWithCompletionHandler:^(NSArray *data, NSArray *uploads, NSArray<NSURLSessionDownloadTask *> *downloads) {
+    for (NSURLSessionDownloadTask *task in downloads) {
+      if ([task.taskDescription isEqual:identifier] && task.taskIdentifier == expectedTask.unsignedIntegerValue) {
+        [task cancel];
+        break;
+      }
+    }
+    dispatch_async(self->_queue, ^{ resolve(nil); });
   }];
 }
 
@@ -1065,7 +1084,8 @@ static BOOL PorticoPublicationStateName(NSString *name) {
       else if (!error && status >= 200 && status <= 299 && size.longLongValue > 0) {
         // The temporary file is only valid during this call.
         holding = [[self root] URLByAppendingPathComponent:[NSString stringWithFormat:@"%@.extra", NSUUID.UUID.UUIDString]];
-        if (![[NSFileManager defaultManager] moveItemAtURL:location toURL:holding error:nil]) holding = nil;
+        if ([[NSFileManager defaultManager] moveItemAtURL:location toURL:holding error:nil]) PorticoProtectDownloadFile(holding);
+        else holding = nil;
       }
       dispatch_async(self->_queue, ^{
         // The download may have been removed while this was in flight: leave nothing behind.
@@ -1074,7 +1094,8 @@ static BOOL PorticoPublicationStateName(NSString *name) {
         if ([name isEqual:@"publication.json"]) [self retirePublicationGeneration:identifier];
         [[NSFileManager defaultManager] removeItemAtURL:file error:nil];
         BOOL kept = [[NSFileManager defaultManager] moveItemAtURL:holding toURL:file error:nil];
-        if (!kept) [[NSFileManager defaultManager] removeItemAtURL:holding error:nil];
+        if (kept) PorticoProtectDownloadFile(file);
+        else [[NSFileManager defaultManager] removeItemAtURL:holding error:nil];
         resolve(kept ? @"saved" : @"later");
       });
     }];
@@ -1129,7 +1150,7 @@ static BOOL PorticoPublicationStateName(NSString *name) {
             NSMutableDictionary *entry = self->_entries[identifier];
             if (entry != incarnation || !PorticoDownloadAcceptsTask(entry, task.taskIdentifier)) return;
             NSURL *resumeURL = [self resumeURLFor:identifier];
-            if (bytes.length) [bytes writeToURL:resumeURL options:NSDataWritingAtomic error:nil];
+            if (bytes.length) [bytes writeToURL:resumeURL options:NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:nil];
             [self->_activeTasks removeObjectForKey:identifier];
             [entry removeObjectForKey:@"taskIdentifier"];
             [self retirePublicationGeneration:identifier];

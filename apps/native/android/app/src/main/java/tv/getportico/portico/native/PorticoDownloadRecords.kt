@@ -160,12 +160,12 @@ internal fun resumeIfRangeHeader(expectedDigest: String, savedEtag: String): Str
   return null
 }
 
-/** Verifies a 206 Partial Content response ETag against the expected digest or persisted original ETag. */
+/** Verifies a 206 Partial Content response ETag against the validator sent in `If-Range`. */
 internal fun matchesResumeEtag(responseEtag: String?, expectedDigest: String, savedEtag: String): Boolean {
   val tag = responseEtag?.trim() ?: ""
   if (tag.isEmpty()) return true
-  if (expectedDigest.isNotEmpty()) return tag.equals("\"${expectedDigest.lowercase()}\"", ignoreCase = true)
   val saved = savedEtag.trim()
   if (isStrongEtag(saved)) return tag == saved
+  if (expectedDigest.isNotEmpty()) return tag.equals("\"${expectedDigest.lowercase()}\"", ignoreCase = true)
   return false
 }

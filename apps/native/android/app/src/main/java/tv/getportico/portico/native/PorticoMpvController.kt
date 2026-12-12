@@ -640,9 +640,13 @@ internal class PorticoMpvController(private val context: Context) {
     core?.stop()
     if (referencesToken != 0L) {
       referencesToken = 0
-      core?.set("access-references", "no")
     }
     referencesAllowed = false
+    core?.setAll(listOf(
+        "access-references" to "no",
+        "stream-lavf-o" to LOCAL_LAVF_PROTOCOLS,
+        "demuxer-lavf-o" to LOCAL_LAVF_PROTOCOLS,
+    ))
     setVideoAspect(null)
     updateOutput()
     if (wasOpen) sessionPlayer.changed()
@@ -726,31 +730,29 @@ internal class PorticoMpvController(private val context: Context) {
         start = target
       }
     }
-    val options = HashMap<String, String>()
-    if (linear != null) {
-      // A channel is placed by its clock: media time stays the stream's own (so the server's
-      // clock epochs apply), what has been read stays seekable, and a playlist reopened at a
-      // position is read from its first segment. The position itself is then reached by seek.
-      options["rebase-start-time"] = "no"
-      options["demuxer-seekable-cache"] = "yes"
-      if (linearOpenedAt) options["demuxer-lavf-o"] = "protocol_whitelist=%20%file,http,tcp,crypto,live_start_index=0"
-      if (startSeek != null) {
-        // The seek is made once the picture is up (applyPendingSeek), on the clock.
-        seeking = false
-        seekRevision = startSeek!!.first - 1
-        startSeek = null
-      }
-    } else if (start != null && start > 0) options["start"] = PorticoMpvSupport.decimal(start)
-    val media = PorticoMpvSupport.parse(source)
-    val localPlaylist = address.startsWith("edl://")
-    referencesAllowed = localPlaylist || media != null && media.scheme?.lowercase() != "file" && (media.path ?: "").lowercase().endsWith(".m3u8")
-    if (referencesAllowed) options["access-references"] = "yes"
-    if (referencesAllowed && !localPlaylist) {
-      options["access-references"] = "yes"
-      options["demuxer-lavf-format"] = "hls"
+    val plan = buildLoadPlan(
+        source = source,
+        address = address,
+        linear = linear != null,
+        linearOpenedAt = linearOpenedAt,
+        start = if (linear == null) start else null,
+    )
+    if (linear != null && startSeek != null) {
+      // The seek is made once the picture is up (applyPendingSeek), on the clock.
+      seeking = false
+      seekRevision = startSeek!!.first - 1
+      startSeek = null
     }
-    core.setAll(listOf("pause" to "yes", "sid" to "no", "aid" to "auto", "vid" to "auto", "sub-delay" to "0", "volume" to "100"))
-    core.load(address, options, epoch)
+    referencesAllowed = plan.referencesAllowed
+    // Narrow the live lavf protocol whitelist before opening the media so sidecar sub-add
+    // (including temporary VobSub access-references) cannot bridge local and network protocols.
+    core.setAll(listOf(
+        "pause" to "yes", "sid" to "no", "aid" to "auto", "vid" to "auto", "sub-delay" to "0", "volume" to "100",
+        "access-references" to if (plan.referencesAllowed) "yes" else "no",
+        "stream-lavf-o" to plan.streamLavfO,
+        "demuxer-lavf-o" to plan.demuxerLavfO,
+    ))
+    core.load(address, plan.options, epoch)
   }
 
   // --- mpv events ------------------------------------------------------------------------
@@ -2119,6 +2121,65 @@ internal class PorticoMpvController(private val context: Context) {
 
     /** A local `audioTrack` choice must produce its exact readback within this window. */
     const val AUDIO_TRACK_TIMEOUT_MS = 15_000L
+
+    internal const val LOCAL_LAVF_PROTOCOLS = "protocol_whitelist=file"
+    internal const val REMOTE_LAVF_PROTOCOLS = "protocol_whitelist=%15%http,tcp,crypto"
+
+    internal data class LoadPlan(
+        val isLocal: Boolean,
+        val referencesAllowed: Boolean,
+        val streamLavfO: String,
+        val demuxerLavfO: String,
+        val options: Map<String, String>,
+    )
+
+    /**
+     * Per-load protocol and reference isolation:
+     *  - Local loads (`file://` and `edl://`) allow only `file`, never `http`/`tcp`/`crypto`.
+     *  - Remote loads allow only `http,tcp,crypto`, never `file`.
+     *  - `access-references=yes` is enabled only for local `edl://` playlists or `.m3u8` HLS
+     *    streams explicitly routed through our loopback `PorticoMpvRelay` (`127.0.0.1`).
+     */
+    internal fun buildLoadPlan(
+        source: String,
+        address: String,
+        linear: Boolean = false,
+        linearOpenedAt: Boolean = false,
+        start: Double? = null,
+    ): LoadPlan {
+      val options = LinkedHashMap<String, String>()
+      val localPlaylist = address.startsWith("edl://")
+      val parsed = PorticoMpvSupport.parse(source)
+      val scheme = parsed?.scheme?.lowercase()
+          ?: source.substringBefore(':', missingDelimiterValue = "").lowercase().takeIf { it.isNotEmpty() && source.contains(':') }
+      val mediaPath = parsed?.path
+          ?: try { java.net.URI(source).path } catch (_: Exception) { source.substringBefore('?').substringBefore('#') }
+          ?: ""
+      val isLocal = localPlaylist || scheme == "file" || (!address.startsWith("http://") && !address.startsWith("https://"))
+      val isRelayHls = !isLocal && address.startsWith("http://127.0.0.1:") && mediaPath.lowercase().endsWith(".m3u8")
+      val referencesAllowed = localPlaylist || isRelayHls
+      val streamLavfO = if (isLocal) LOCAL_LAVF_PROTOCOLS else REMOTE_LAVF_PROTOCOLS
+      val demuxerLavfO = if (isLocal) {
+        LOCAL_LAVF_PROTOCOLS
+      } else if (linear && linearOpenedAt) {
+        "$REMOTE_LAVF_PROTOCOLS,live_start_index=0"
+      } else {
+        REMOTE_LAVF_PROTOCOLS
+      }
+      if (linear) {
+        options["rebase-start-time"] = "no"
+        options["demuxer-seekable-cache"] = "yes"
+      } else if (start != null && start > 0) {
+        options["start"] = PorticoMpvSupport.decimal(start)
+      }
+      options["stream-lavf-o"] = streamLavfO
+      options["demuxer-lavf-o"] = demuxerLavfO
+      options["access-references"] = if (referencesAllowed) "yes" else "no"
+      if (isRelayHls) {
+        options["demuxer-lavf-format"] = "hls"
+      }
+      return LoadPlan(isLocal, referencesAllowed, streamLavfO, demuxerLavfO, options)
+    }
 
     /**
      * Whether this engine plays live channels. The code is complete but has not yet been played

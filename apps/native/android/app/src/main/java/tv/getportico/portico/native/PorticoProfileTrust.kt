@@ -19,16 +19,29 @@ import org.json.JSONTokener
  * The profile trust vault: the port of `Native/PorticoProfileTrust.h`, rule for rule.
  *
  * Profile proofs have their own namespace, apart from account credentials, the selected server
- * session and playback journals. Callers hold the record store's lock across every operation,
- * including a failed-attempt write. No PIN and no derived key is ever stored.
+ * session and playback journals. Vault operations serialize on [vaultLock], acquiring the record
+ * store's lock only around fast storage reads and writes so 200,000-round PBKDF2 never stalls
+ * unrelated [PorticoRecordStore] callers (such as playback journal writes on the main thread).
+ * No PIN and no derived key is ever stored.
  *
  * A proof is sealed with keys derived (PBKDF2-HMAC-SHA256, 200,000 rounds) from the PIN, a
  * device key and the scope; AES-256-CBC with an HMAC over every field. The device key and the
  * records are themselves files in the Keystore-sealed record store.
  */
-internal class PorticoProfileTrust(private val store: PorticoRecordStore) {
+internal class PorticoProfileTrust(
+    private val store: PorticoRecordStore,
+    private val deriveKey: (ByteArray, ByteArray, Int) -> ByteArray = ::defaultPbkdf2,
+) {
+  private val vaultLock = Any()
 
   enum class Status { OK, NOT_FOUND, DECODE, AUTH_FAILED, PARAM, INTERNAL, STORAGE }
+
+  sealed interface Result<out T> {
+    class Ok<T>(val value: T) : Result<T>
+    class Error(val code: String, val message: String) : Result<Nothing>
+  }
+
+  fun <T> withVaultLock(block: () -> T): T = synchronized(vaultLock) { block() }
 
   /** The last operation's outcome, as the Apple helpers report through their `OSStatus *`. */
   var status = Status.OK
@@ -57,7 +70,7 @@ internal class PorticoProfileTrust(private val store: PorticoRecordStore) {
     return if (status == Status.OK) value else null
   }
 
-  private fun deviceKey(create: Boolean): ByteArray? {
+  internal fun deviceKey(create: Boolean): ByteArray? {
     val data = read("device-key")
     if (status == Status.OK) {
       if (data?.size != 32) status = Status.DECODE
@@ -93,13 +106,10 @@ internal class PorticoProfileTrust(private val store: PorticoRecordStore) {
     return pin.length == 4 && pin.all { it in '0'..'9' }
   }
 
-  private fun keys(scope: String, pin: String, salt: ByteArray, create: Boolean): ByteArray? {
-    val device = deviceKey(create) ?: return null
+  private fun keys(scope: String, pin: String, salt: ByteArray, device: ByteArray): ByteArray? {
     val material = pin.toByteArray(Charsets.UTF_8) + device + scope.toByteArray(Charsets.UTF_8)
     return try {
-      val generator = PKCS5S2ParametersGenerator(SHA256Digest())
-      generator.init(material, salt, 200000)
-      (generator.generateDerivedMacParameters(512) as KeyParameter).key
+      deriveKey(material, salt, PBKDF2_ITERATIONS)
     } catch (_: Exception) {
       status = Status.INTERNAL
       null
@@ -181,12 +191,22 @@ internal class PorticoProfileTrust(private val store: PorticoRecordStore) {
   }
 
   fun envelope(scope: String, metadataJSON: String, payloadJSON: String?, pin: String): JSONObject? {
+    val device = deviceKey(create = true) ?: return null
+    return try {
+      sealEnvelope(scope, metadataJSON, payloadJSON, pin, device)
+    } finally {
+      device.fill(0)
+    }
+  }
+
+  /** Pure-CPU proof sealing: runs 200,000-round PBKDF2 without holding [PorticoRecordStore]'s lock. */
+  internal fun sealEnvelope(scope: String, metadataJSON: String, payloadJSON: String?, pin: String, device: ByteArray): JSONObject? {
     val plain = payloadJSON?.toByteArray(Charsets.UTF_8)
     if (plain == null || plain.size > 32768 || parse(plain) !is JSONObject) { status = Status.PARAM; return null }
     val random = SecureRandom()
     val salt = ByteArray(32).also { random.nextBytes(it) }
     val iv = ByteArray(16).also { random.nextBytes(it) }
-    val keys = keys(scope, pin, salt, create = true) ?: return null
+    val keys = keys(scope, pin, salt, device) ?: return null
     try {
       val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
       cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(keys, 0, 32, "AES"), IvParameterSpec(iv))
@@ -206,6 +226,16 @@ internal class PorticoProfileTrust(private val store: PorticoRecordStore) {
   }
 
   fun decrypt(record: JSONObject, scope: String, pin: String): String? {
+    val device = deviceKey(create = false) ?: return null
+    return try {
+      decryptEnvelope(record, scope, pin, device)
+    } finally {
+      device.fill(0)
+    }
+  }
+
+  /** Pure-CPU proof opening: runs 200,000-round PBKDF2 without holding [PorticoRecordStore]'s lock. */
+  internal fun decryptEnvelope(record: JSONObject, scope: String, pin: String, device: ByteArray): String? {
     if (number(record.opt("version")) != 1.0 || record.opt("scope") != scope || !text(record.opt("metadata"), 8192)) {
       status = Status.DECODE
       return null
@@ -219,7 +249,7 @@ internal class PorticoProfileTrust(private val store: PorticoRecordStore) {
       status = Status.DECODE
       return null
     }
-    val keys = keys(scope, pin, salt, create = false) ?: return null
+    val keys = keys(scope, pin, salt, device) ?: return null
     try {
       val expected = mac(scope, record.getString("metadata"), salt, iv, sealed, keys.copyOfRange(32, 64))
       if (!MessageDigest.isEqual(tag, expected)) { status = Status.AUTH_FAILED; return null }
@@ -241,7 +271,141 @@ internal class PorticoProfileTrust(private val store: PorticoRecordStore) {
     }
   }
 
+  /**
+   * Saves a profile trust proof, running the 200,000-round PBKDF2 key derivation outside
+   * [PorticoRecordStore]'s global monitor so concurrent playback/queue reads and writes never block.
+   */
+  fun saveRecord(scope: String?, metadataJSON: String?, payloadJSON: String?, pin: String?): Result<Boolean> = withVaultLock {
+    val prepared = store.transaction<Result<Pair<String, ByteArray>>> {
+      val key = recordKey(scope)
+      val installation = installation()
+      val metadata = parse(metadataJSON?.toByteArray(Charsets.UTF_8))
+      if (key == null || scope == null || metadataJSON == null || installation == null || !metadata(scope, metadata, installation) ||
+          pin == null || !pin(pin, flag((metadata as JSONObject).opt("pinRequired")))) {
+        return@transaction Result.Error("profile_trust_invalid", "A current, fully scoped selection and its PIN are required to trust this profile.")
+      }
+      val index = activeIndex()
+          ?: return@transaction Result.Error("secure_storage", "Trusted profiles could not be read.")
+      if (index.size >= 64 && key !in index) {
+        return@transaction Result.Error("profile_trust_full", "Remove an unused trusted profile before remembering another.")
+      }
+      val plain = payloadJSON?.toByteArray(Charsets.UTF_8)
+      if (plain == null || plain.size > 32768 || parse(plain) !is JSONObject) {
+        return@transaction Result.Error("secure_storage", "The profile proof could not be protected on this device.")
+      }
+      val device = deviceKey(create = true)
+          ?: return@transaction Result.Error("secure_storage", "The profile proof could not be protected on this device.")
+      Result.Ok(Pair(key, device))
+    }
+    val (key, device) = when (prepared) {
+      is Result.Ok -> prepared.value
+      is Result.Error -> return@withVaultLock prepared
+    }
+    val record = try {
+      sealEnvelope(scope!!, metadataJSON!!, payloadJSON, pin!!, device)
+    } finally {
+      device.fill(0)
+    } ?: return@withVaultLock Result.Error("secure_storage", "The profile proof could not be protected on this device.")
+    store.transaction<Result<Boolean>> {
+      val index = activeIndex()
+          ?: return@transaction Result.Error("secure_storage", "Trusted profiles could not be read.")
+      if (index.size >= 64 && key !in index) {
+        return@transaction Result.Error("profile_trust_full", "Remove an unused trusted profile before remembering another.")
+      }
+      val old = read(key)
+      if (status != Status.OK && status != Status.NOT_FOUND) {
+        return@transaction Result.Error("secure_storage", "The existing profile proof could not be read.")
+      }
+      var saved = write(key, json(record))
+      if (saved == Status.OK && key !in index) saved = write("index.v1", json(index + key))
+      if (saved != Status.OK) {
+        write(key, old)
+        write("index.v1", json(index))
+        return@transaction Result.Error("secure_storage", "This profile selection could not be remembered.")
+      }
+      Result.Ok(true)
+    }
+  }
+
+  /**
+   * Unlocks a profile trust proof: charges the attempt durably under [PorticoRecordStore]'s lock,
+   * releases the store lock during 200,000-round PBKDF2 decryption, then clears the attempt counter
+   * on success if the stored record is still the same sealed envelope.
+   */
+  fun unlockRecord(scope: String?, pin: String?): Result<String> = withVaultLock {
+    val charged = store.transaction<Result<Triple<String, JSONObject, ByteArray>>> {
+      val key = recordKey(scope)
+      if (key == null || scope == null) {
+        return@transaction Result.Error("profile_trust_invalid", "Choose a previously trusted profile.")
+      }
+      val record = parse(read(key))
+      if (status != Status.OK || record !is JSONObject) {
+        return@transaction Result.Error("profile_trust_missing", "This profile is not available for offline selection on this device.")
+      }
+      if (!text(record.opt("metadata"), 8192) || !attempts(record)) {
+        return@transaction Result.Error("secure_storage", "The trusted profile record is invalid. Select it online again.")
+      }
+      val metadata = parse(record.getString("metadata").toByteArray(Charsets.UTF_8))
+      val installation = installation()
+      if (installation == null || !metadata(scope, metadata, installation)) {
+        return@transaction Result.Error("profile_trust_expired", "This trusted profile expired or belongs to another installation. Select it online again.")
+      }
+      val now = System.currentTimeMillis() / 1000.0
+      if (record.getDouble("lockedUntil") > now) {
+        return@transaction Result.Error("profile_pin_locked", "Profile PIN attempts are temporarily locked. Try again later.")
+      }
+      if (pin == null || !pin(pin, flag((metadata as JSONObject).opt("pinRequired")))) {
+        return@transaction Result.Error("profile_pin_required", "Enter this profile's four-digit PIN.")
+      }
+      val attempts = minOf(1000, record.getInt("attempts") + 1)
+      val delay = if (attempts >= 10) 900 else if (attempts >= 5) 300 else if (attempts >= 3) 30 else 2
+      record.put("attempts", attempts).put("lockedUntil", now + delay)
+      if (write(key, json(record)) != Status.OK) {
+        return@transaction Result.Error("secure_storage", "The profile unlock attempt could not be saved.")
+      }
+      val device = deviceKey(create = false)
+          ?: return@transaction Result.Error("secure_storage", "The protected profile proof could not be read.")
+      Result.Ok(Triple(key, record, device))
+    }
+    val (key, record, device) = when (charged) {
+      is Result.Ok -> charged.value
+      is Result.Error -> return@withVaultLock charged
+    }
+    val payload = try {
+      decryptEnvelope(record, scope!!, pin!!, device)
+    } finally {
+      device.fill(0)
+    }
+    if (payload == null) {
+      val wrong = status == Status.AUTH_FAILED
+      return@withVaultLock Result.Error(
+          if (wrong) "profile_pin_required" else "secure_storage",
+          if (wrong) "That profile PIN is not correct. Try again after the delay." else "The protected profile proof could not be read.",
+      )
+    }
+    store.transaction<Result<String>> {
+      val current = parse(read(key)) as? JSONObject
+      if (status != Status.OK || current == null ||
+          current.opt("salt") != record.opt("salt") || current.opt("mac") != record.opt("mac")) {
+        return@transaction Result.Error("secure_storage", "The profile unlock could not be saved.")
+      }
+      current.put("attempts", 0).put("lockedUntil", 0)
+      if (write(key, json(current)) != Status.OK) {
+        return@transaction Result.Error("secure_storage", "The profile unlock could not be saved.")
+      }
+      Result.Ok(payload)
+    }
+  }
+
   companion object {
+    internal const val PBKDF2_ITERATIONS = 200000
+
+    internal fun defaultPbkdf2(material: ByteArray, salt: ByteArray, iterations: Int): ByteArray {
+      val generator = PKCS5S2ParametersGenerator(SHA256Digest())
+      generator.init(material, salt, iterations)
+      return (generator.generateDerivedMacParameters(512) as KeyParameter).key
+    }
+
     fun json(value: List<*>): ByteArray = JSONArray(value).toString().toByteArray(Charsets.UTF_8)
 
     fun json(value: JSONObject): ByteArray = value.toString().toByteArray(Charsets.UTF_8)

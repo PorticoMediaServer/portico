@@ -101,18 +101,30 @@ internal object PorticoServerTrust {
     return host.removePrefix("[").removeSuffix("]").lowercase() + ":" + port
   }
 
-  private fun load() {
-    if (loaded) return
+  private fun load(): Boolean {
+    if (loaded) return true
     synchronized(this) {
-      if (loaded) return
-      val found = store?.read(PorticoRecordStore.NETWORK, RECORD) ?: return
-      if (found is RecordRead.Value) {
-        for (line in String(found.bytes, Charsets.UTF_8).split('\n')) {
-          val parts = line.split('\t')
-          if (parts.size == 3 && FINGERPRINT.matches(parts[1]) && (parts[2].isEmpty() || SERVER_ID.matches(parts[2]))) pins[parts[0]] = Pin(parts[1], parts[2])
+      if (loaded) return true
+      val found = store?.read(PorticoRecordStore.NETWORK, RECORD) ?: return false
+      return when (found) {
+        is RecordRead.Value -> {
+          for (line in String(found.bytes, Charsets.UTF_8).split('\n')) {
+            val parts = line.split('\t')
+            if (parts.size == 3 && FINGERPRINT.matches(parts[1]) && (parts[2].isEmpty() || SERVER_ID.matches(parts[2]))) {
+              pins[parts[0]] = Pin(parts[1], parts[2])
+            }
+          }
+          loaded = true
+          true
         }
+        RecordRead.Missing -> {
+          loaded = true
+          true
+        }
+        // Fail closed on transient store read failures: never mark trust state as loaded or
+        // allow subsequent writes to overwrite previously persisted certificates.
+        RecordRead.Unreadable -> false
       }
-      loaded = true
     }
   }
 
@@ -131,8 +143,8 @@ internal object PorticoServerTrust {
     val key = key(origin) ?: return false
     if (key == accountKey) return false
     if (fingerprint == null || !FINGERPRINT.matches(fingerprint) || serverId == null || (serverId.isNotEmpty() && !SERVER_ID.matches(serverId))) return false
-    load()
     synchronized(this) {
+      if (!load()) return false
       if (!pins.containsKey(key) && pins.size >= MAX_PINS) return false
       val previous = pins.put(key, Pin(fingerprint, serverId))
       if (!save()) { if (previous == null) pins.remove(key) else pins[key] = previous; return false }
@@ -148,16 +160,20 @@ internal object PorticoServerTrust {
 
   fun forget(origin: String?) {
     val key = key(origin) ?: return
-    load()
-    synchronized(this) { if (pins.remove(key) != null) save() }
+    synchronized(this) {
+      refused.remove(key)
+      if (!load()) return
+      val previous = pins.remove(key) ?: return
+      if (!save()) pins[key] = previous
+    }
   }
 
   /** Remove only the exact certificate shown by the confirmation. */
   fun forgetCaptured(origin: String?, fingerprint: String?, serverId: String?): Boolean {
     val key = key(origin) ?: return false
     if (key == accountKey || fingerprint == null || !FINGERPRINT.matches(fingerprint) || serverId == null || !SERVER_ID.matches(serverId)) return false
-    load()
     synchronized(this) {
+      if (!load()) return false
       val previous = pins[key] ?: return false
       if (previous.fingerprint != fingerprint || previous.serverId != serverId) return false
       pins.remove(key)
@@ -178,13 +194,17 @@ internal object PorticoServerTrust {
           origin != url.toString().removeSuffix("/")) return false
       originKeys.add(key(url.host, url.port) ?: return false)
     }
-    load()
     synchronized(this) {
+      if (!load()) return false
       val removed = pins.filter { (at, pin) -> pin.serverId == serverId || at in originKeys }
-      if (removed.isEmpty()) return true
+      if (removed.isEmpty()) {
+        for (at in originKeys) refused.remove(at)
+        return true
+      }
       for (at in removed.keys) pins.remove(at)
       if (!save()) { pins.putAll(removed); return false }
       for (at in removed.keys) refused.remove(at)
+      for (at in originKeys) refused.remove(at)
       return true
     }
   }

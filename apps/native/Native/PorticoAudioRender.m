@@ -265,9 +265,10 @@ static long long ARHeaderFrames(NSHTTPURLResponse *r,NSString *name){
 - (void)dealloc {[self close];}
 @end
 
-/** Refuses a redirect: the index is read from exactly the address the plan names. */
+/** Refuses a redirect and honors pinned server certificates: the index is read from exactly the address the plan names. */
 @interface ARIndexFetch : NSObject<NSURLSessionTaskDelegate> @end
 @implementation ARIndexFetch
+- (void)URLSession:(NSURLSession *)session didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))completionHandler {[PorticoServerTrust handleChallenge:challenge completion:completionHandler];}
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request completionHandler:(void (^)(NSURLRequest *))done {done(nil);}
 @end
 

@@ -87,7 +87,7 @@ internal object PorticoHomeShelf {
   private const val ACCOUNT = "feed"
   private const val MAX_CONTINUE = 10
   private const val MAX_NEXT = 10
-  private const val JOB = 4102
+  internal const val JOB = PorticoJobIds.HOME_SHELF
   const val AUTHORITY = tv.getportico.portico.BuildConfig.APPLICATION_ID + ".shelf"
   private val http: OkHttpClient by lazy {
     OkHttpClient.Builder().porticoTrust().followRedirects(false).followSslRedirects(false).cache(null).callTimeout(15, TimeUnit.SECONDS).build()
@@ -120,7 +120,11 @@ internal object PorticoHomeShelf {
     PorticoRecordStore.get(context).write(SERVICE, ACCOUNT, null)
     artDirectory(context).deleteRecursively()
     removeRows(context)
-    try { (context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler).cancel(JOB) } catch (_: Exception) {}
+    try {
+      val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+      val pending = scheduler.getPendingJob(JOB)
+      if (pending == null || pending.service.className == PorticoShelfJob::class.java.name) scheduler.cancel(JOB)
+    } catch (_: Exception) {}
   }
 
   private fun schedule(context: Context) {

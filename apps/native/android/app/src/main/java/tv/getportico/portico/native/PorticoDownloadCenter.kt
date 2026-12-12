@@ -227,6 +227,8 @@ internal object PorticoDownloadCenter {
     val entry = entries[id] ?: HashMap()
     if (entry["state"] == "removed") return null
     if (entry["state"] == "ready") return published(id, entry)
+    val filesToDelete = ArrayList<File>()
+    var dropPartial = false
     if (request["files"] != null) {
       val incoming = try { decodeDownloadFiles(request["files"]) } catch (_: Exception) { return null }
       if (incoming.sumOf { (it["bytes"] as Number).toDouble() } != bytes.toDouble()) return null
@@ -235,28 +237,37 @@ internal object PorticoDownloadCenter {
         (previous[n]["bytes"] as Number).toLong() == (incoming[n]["bytes"] as Number).toLong() &&
             listOf("sourceId", "sha256", "fileName").all { previous[n][it] == incoming[n][it] }
       }
-      if (!same) { previous.forEach { File(directory(id), safeFileName(it["fileName"] as? String)).delete() }; deletePartialWithEtag(partial(id)); entry["fileIndex"] = 0 }
+      if (!same) { previous.forEach { filesToDelete.add(File(directory(id), safeFileName(it["fileName"] as? String))) }; dropPartial = true; entry["fileIndex"] = 0 }
       else incoming.indices.forEach { n -> for (key in listOf("actualSha256", "file")) previous[n][key]?.let { incoming[n][key] = it } }
       entry["files"] = incoming
       val missing = incoming.take(fileIndex(entry)).indexOfFirst { part ->
         val file = File(directory(id), safeFileName(part["file"] as? String))
         !file.isFile || file.length() != (part["bytes"] as Number).toLong()
       }
-      if (missing >= 0) { entry["fileIndex"] = missing; deletePartialWithEtag(partial(id)) }
+      if (missing >= 0) { entry["fileIndex"] = missing; dropPartial = true }
     } else if (files(entry).isNotEmpty()) {
-      files(entry).forEach { File(directory(id), safeFileName(it["fileName"] as? String)).delete() }
-      entry.remove("files"); entry.remove("fileIndex"); deletePartialWithEtag(partial(id))
+      files(entry).forEach { filesToDelete.add(File(directory(id), safeFileName(it["fileName"] as? String))) }
+      entry.remove("files"); entry.remove("fileIndex"); dropPartial = true
     }
     retirePublicationGeneration(id)
     // Continue and retry both arrive here: an earlier transfer for the same download ends first.
     active.remove(id)?.let { it.stopped = "superseded"; it.call?.cancel() }
     // What is already on the device belongs to one exact file. It is continued under any address
     // for that same file, and thrown away only when the file asked for now is a different one.
-    if (entry["sha256"] != wanted || wanted.isEmpty() && (entry["sourceId"] != request["sourceId"] || PorticoMpvSupport.integer(entry["bytes"]) != bytes)) partial(id).delete()
+    if (entry["sha256"] != wanted || wanted.isEmpty() && (entry["sourceId"] != request["sourceId"] || PorticoMpvSupport.integer(entry["bytes"]) != bytes)) dropPartial = true
+    if (filesToDelete.isNotEmpty() || dropPartial) {
+      val part = partial(id)
+      // Serialize obsolete part and partial+etag deletion on fileWork so a superseded worker
+      // closes its RandomAccessFile first and the next attempt starts on a clean slate.
+      fileWork.execute(id) {
+        filesToDelete.forEach { it.delete() }
+        if (dropPartial) deletePartialWithEtag(part)
+      }
+    }
     for (key in TEXT_FIELDS) (request[key] as? String)?.let { entry[key] = it }
     entry["id"] = id
     entry["bytes"] = bytes.toDouble()
-    entry["bytesDone"] = completedBytes(entry) + (if (partial(id).isFile) partial(id).length() else 0L).toDouble()
+    entry["bytesDone"] = completedBytes(entry) + (if (!dropPartial && partial(id).isFile) partial(id).length() else 0L).toDouble()
     entry["error"] = ""
     entry["intent"] = "run"
     if (entry["addedAt"] == null) entry["addedAt"] = System.currentTimeMillis().toDouble()
@@ -1032,7 +1043,8 @@ class PorticoDownloadJob : JobService() {
   }
 
   companion object {
-    private const val JOB = 4102
+    internal const val JOB = PorticoJobIds.DOWNLOAD
+    private const val LEGACY_DUPLICATE_JOB = PorticoJobIds.HOME_SHELF
 
     /** Whether the job is running now: scheduling it again would stop it. */
     @Volatile private var running = false
@@ -1054,7 +1066,13 @@ class PorticoDownloadJob : JobService() {
       val wantsUser = userInitiated && Build.VERSION.SDK_INT >= 34
       try {
         val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
-        if (running || (scheduler.getPendingJob(JOB) != null && scheduledCellular == cellular && (!wantsUser || scheduledUserInitiated))) return
+        // Clear any leftover persisted download job from builds that shared ID 4102 with the home shelf.
+        if (scheduler.getPendingJob(LEGACY_DUPLICATE_JOB)?.service?.className == PorticoDownloadJob::class.java.name) {
+          scheduler.cancel(LEGACY_DUPLICATE_JOB)
+        }
+        val pending = scheduler.getPendingJob(JOB)
+        val pendingOurs = pending != null && pending.service.className == PorticoDownloadJob::class.java.name
+        if (running || (pendingOurs && scheduledCellular == cellular && (!wantsUser || scheduledUserInitiated))) return
         if (wantsUser && submit(scheduler, context, cellular, true)) return
         submit(scheduler, context, cellular, false)
       } catch (_: Exception) {}
