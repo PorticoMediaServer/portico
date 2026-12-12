@@ -254,7 +254,7 @@ internal class PorticoRateStage {
   private fun consumeProvenance(frames: Int) {
     var remaining = frames
     while (remaining > 0 && provenance.isNotEmpty()) {
-      val first = provenance.peekFirst()
+      val first = provenance.peekFirst() ?: break
       val consumed = minOf(remaining, first.frames)
       first.frames -= consumed
       remaining -= consumed

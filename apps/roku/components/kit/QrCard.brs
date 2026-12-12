@@ -27,5 +27,5 @@ sub onChange()
     m.top.findNode("qr").translation = [210, 52 + down]
     m.top.findNode("address").translation = [0, 388 + down]
     m.top.findNode("code").translation = [0, 421]
-    if hasCode then m.top.findNode("note").translation = [60, 550] else m.top.findNode("note").translation = [60, 444 + down]
+    if hasCode then m.top.findNode("note").translation = [90, 550] else m.top.findNode("note").translation = [90, 444 + down]
 end sub

@@ -243,6 +243,7 @@ pub struct Listing {
 struct ActiveWorker {
     stop: Arc<AtomicBool>,
     deleted: Arc<AtomicBool>,
+    requeue: Arc<AtomicBool>,
     done: Arc<(Mutex<bool>, Condvar)>,
 }
 
@@ -251,6 +252,7 @@ impl ActiveWorker {
         Self {
             stop: Arc::new(AtomicBool::new(false)),
             deleted: Arc::new(AtomicBool::new(false)),
+            requeue: Arc::new(AtomicBool::new(false)),
             done: Arc::new((Mutex::new(false), Condvar::new())),
         }
     }
@@ -1029,7 +1031,13 @@ impl Downloads {
                 });
             }
             if let Ok(mut scheduler) = downloads.scheduler.lock() {
-                scheduler.active.remove(&job.label);
+                let label = job.label.clone();
+                scheduler.active.remove(&label);
+                if worker.requeue.load(Ordering::Acquire) && !worker.deleted.load(Ordering::Acquire) {
+                    if !scheduler.pending.iter().any(|j| j.label == label) {
+                        scheduler.pending.push_front(job);
+                    }
+                }
             }
             worker.mark_done();
             downloads.pump_queue();
@@ -1402,7 +1410,12 @@ impl Downloads {
         let server = self.ensure_stream_server()?;
         static TOKEN_SEQ: AtomicU64 = AtomicU64::new(1);
         let seq = TOKEN_SEQ.fetch_add(1, Ordering::Relaxed);
+        use std::hash::{BuildHasher, Hasher};
+        let rand_a = std::collections::hash_map::RandomState::new().build_hasher().finish();
+        let rand_b = std::collections::hash_map::RandomState::new().build_hasher().finish();
         let mut hasher = Sha256::new();
+        hasher.update(&rand_a.to_le_bytes());
+        hasher.update(&rand_b.to_le_bytes());
         hasher.update(&now_ms().to_le_bytes());
         hasher.update(&seq.to_le_bytes());
         hasher.update(&std::process::id().to_le_bytes());
@@ -1599,26 +1612,25 @@ impl Downloads {
     }
 
     fn pause_active_for_metered(&self) {
-        let should_pause = self.index.lock().ok().is_some_and(|idx| idx.rules.unmetered_only);
-        if !should_pause {
+        let Ok(mut index) = self.index.lock() else { return };
+        if !index.rules.unmetered_only {
             return;
         }
         if let Ok(scheduler) = self.scheduler.lock() {
             for worker in scheduler.active.values() {
+                worker.requeue.store(true, Ordering::Release);
                 worker.stop.store(true, Ordering::Release);
             }
         }
-        if let Ok(mut index) = self.index.lock() {
-            let mut changed = false;
-            for e in &mut index.entries {
-                if e.state == "downloading" {
-                    e.state = "queued".into();
-                    changed = true;
-                }
+        let mut changed = false;
+        for e in &mut index.entries {
+            if e.state == "downloading" {
+                e.state = "queued".into();
+                changed = true;
             }
-            if changed {
-                self.save(&index);
-            }
+        }
+        if changed {
+            self.save(&index);
         }
     }
 
@@ -1809,6 +1821,32 @@ impl Downloads {
     }
 }
 
+fn allowed_stream_origin(origin: &str) -> bool {
+    matches!(origin, "tauri://localhost" | "http://tauri.localhost")
+        || (cfg!(debug_assertions) && origin == "http://127.0.0.1:5174")
+}
+
+fn read_http_head(stream: &mut std::net::TcpStream) -> Option<String> {
+    let mut buf = Vec::with_capacity(1024);
+    let mut chunk = [0u8; 1024];
+    while buf.len() < 8192 {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                buf.extend_from_slice(&chunk[..n]);
+                if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            Err(_) => return None,
+        }
+    }
+    if buf.is_empty() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
 fn serve_local_range_connection(
     mut stream: std::net::TcpStream,
     store: &Downloads,
@@ -1816,12 +1854,7 @@ fn serve_local_range_connection(
 ) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
-    let mut buf = [0u8; 4096];
-    let Ok(n) = stream.read(&mut buf) else { return };
-    if n == 0 {
-        return;
-    }
-    let req = String::from_utf8_lossy(&buf[..n]);
+    let Some(req) = read_http_head(&mut stream) else { return };
     let mut lines = req.lines();
     let Some(first) = lines.next() else { return };
     let mut parts = first.split_whitespace();
@@ -1830,6 +1863,20 @@ fn serve_local_range_connection(
     if method != "GET" && method != "HEAD" {
         let _ = stream.write_all(b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         return;
+    }
+    let mut range_header: Option<String> = None;
+    let mut origin_header: Option<String> = None;
+    for line in lines {
+        if line.is_empty() {
+            break;
+        }
+        if let Some((name, val)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("range") {
+                range_header = Some(val.trim().to_owned());
+            } else if name.eq_ignore_ascii_case("origin") {
+                origin_header = Some(val.trim().to_owned());
+            }
+        }
     }
     let token = path.strip_prefix("/stream/").unwrap_or("").split('?').next().unwrap_or("");
     let grant = grants.lock().ok().and_then(|g| g.get(token).map(|x| (x.key.clone(), x.file_index, x.mime.clone())));
@@ -1851,10 +1898,6 @@ fn serve_local_range_connection(
     };
     let Ok(meta) = file.metadata() else { return };
     let total = meta.len();
-    let range_header = lines.find_map(|line| {
-        let (name, val) = line.split_once(':')?;
-        name.eq_ignore_ascii_case("range").then(|| val.trim().to_owned())
-    });
     let (status_line, start, end) = if let Some(spec) = range_header.as_deref().and_then(|r| r.strip_prefix("bytes=")) {
         let first_range = spec.split(',').next().unwrap_or("").trim();
         let (s_str, e_str) = first_range.split_once('-').unwrap_or(("", ""));
@@ -1882,8 +1925,11 @@ fn serve_local_range_connection(
     };
     let length = if total == 0 { 0 } else { end - start + 1 };
     let mut headers = format!(
-        "{status_line}\r\nContent-Type: {mime}\r\nAccept-Ranges: bytes\r\nContent-Length: {length}\r\nCache-Control: private, no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n"
+        "{status_line}\r\nContent-Type: {mime}\r\nAccept-Ranges: bytes\r\nContent-Length: {length}\r\nCache-Control: private, no-store\r\nConnection: close\r\n"
     );
+    if let Some(origin) = origin_header.as_deref().filter(|o| allowed_stream_origin(o)) {
+        headers.push_str(&format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n"));
+    }
     if status_line.starts_with("HTTP/1.1 206") {
         headers.push_str(&format!("Content-Range: bytes {start}-{end}/{total}\r\n"));
     }
@@ -2428,9 +2474,87 @@ mod tests {
         let streamed = resp.body_mut().read_to_vec().unwrap();
         assert_eq!(streamed, &body[5..15]);
 
-        // Unmetered-only rule queues downloads while metered.
+        // Verify loopback stream server echoes CORS only for desktop origins and rejects arbitrary origins.
+        let mut cors_ok = ureq::Agent::new_with_defaults()
+            .get(&stream_url)
+            .header("Origin", "tauri://localhost")
+            .call()
+            .unwrap();
+        assert_eq!(
+            cors_ok.headers().get("access-control-allow-origin").and_then(|v| v.to_str().ok()),
+            Some("tauri://localhost")
+        );
+        let _ = cors_ok.body_mut().read_to_vec();
+        let mut cors_blocked = ureq::Agent::new_with_defaults()
+            .get(&stream_url)
+            .header("Origin", "https://evil.example")
+            .call()
+            .unwrap();
+        assert!(cors_blocked.headers().get("access-control-allow-origin").is_none());
+        let _ = cors_blocked.body_mut().read_to_vec();
+
+        // Unmetered-only rule queues downloads while metered and resumes active ones once unmetered.
         let rev = downloads.list("srv_1", "prf_1").unwrap().rules_revision;
         downloads.set_rules(rev, Rules { remove_watched: false, unmetered_only: true, limit_bytes: 0 }).unwrap();
+        let resume_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let resume_url = format!("http://{}/v1/media/g/file/resume", resume_listener.local_addr().unwrap());
+        let resume_started = Arc::new((Mutex::new(false), Condvar::new()));
+        let resume_release = Arc::new((Mutex::new(false), Condvar::new()));
+        let rs_srv = resume_started.clone();
+        let rr_srv = resume_release.clone();
+        let resume_handle = std::thread::spawn(move || {
+            for (n, stream) in resume_listener.incoming().take(2).enumerate() {
+                let mut stream = stream.unwrap();
+                let _ = stream.read(&mut [0u8; 1024]);
+                if n == 0 {
+                    *rs_srv.0.lock().unwrap() = true;
+                    rs_srv.1.notify_all();
+                    let mut go = rr_srv.0.lock().unwrap();
+                    while !*go {
+                        go = rr_srv.1.wait(go).unwrap();
+                    }
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\n1234");
+                } else {
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\n12345678");
+                }
+            }
+        });
+        downloads.fetch(Ask { download_id: "dl_active_metered".into(), ..ask(&resume_url, 8) }).unwrap();
+        {
+            let mut s = resume_started.0.lock().unwrap();
+            while !*s {
+                s = resume_started.1.wait(s).unwrap();
+            }
+        }
+        downloads.set_metered(true);
+        *resume_release.0.lock().unwrap() = true;
+        resume_release.1.notify_all();
+        let queued_now = downloads
+            .list("srv_1", "prf_1")
+            .unwrap()
+            .entries
+            .into_iter()
+            .find(|e| e.download_id == "dl_active_metered")
+            .unwrap();
+        assert_eq!(queued_now.state, "queued");
+        downloads.set_metered(false);
+        let started = Instant::now();
+        loop {
+            let entry = downloads
+                .list("srv_1", "prf_1")
+                .unwrap()
+                .entries
+                .into_iter()
+                .find(|e| e.download_id == "dl_active_metered")
+                .unwrap();
+            if entry.state == "ready" {
+                break;
+            }
+            assert!(started.elapsed() < Duration::from_secs(10), "active download did not resume after unmetered: {entry:?}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        resume_handle.join().unwrap();
+
         downloads.set_metered(true);
         downloads.fetch(Ask { download_id: "dl_metered".into(), ..ask("http://127.0.0.1:9/v1/media/g/file/1", 10) }).unwrap();
         let metered_entry = downloads.list("srv_1", "prf_1").unwrap().entries.into_iter().find(|e| e.download_id == "dl_metered").unwrap();
@@ -2438,7 +2562,7 @@ mod tests {
 
         // remove_scope cleans up server downloads on sign-out.
         let removed = downloads.remove_scope("srv_1", Some("prf_1")).unwrap();
-        assert_eq!(removed, 2);
+        assert_eq!(removed, 3);
         assert!(downloads.list("srv_1", "prf_1").unwrap().entries.is_empty());
 
         std::fs::remove_dir_all(root).unwrap();

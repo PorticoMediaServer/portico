@@ -23,8 +23,8 @@ echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/signin.brs components/screens/SignInScreen.brs source/Address.brs source/Servers.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
-# Live TV's rules (source/Live.brs): the guide's time grid, its filters, the red dot and the rest.
-out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/live.brs source/Live.brs source/Present.brs 2>&1) || true
+# Live TV's rules (source/Live.brs) and ChannelMark monograms: the guide's time grid, now-line, filters, red dot and the rest.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/live.brs source/Live.brs source/Present.brs components/kit/ChannelMark.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED [0-9]* FAILED 0$'
 # Watch Together's rules: codes, who may control, keeping in step, what a newer room changes.
@@ -64,7 +64,15 @@ echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/home.brs components/screens/HomeScreen.brs source/Theme.brs source/Present.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
-# LibraryScreen: Discover default with zero wasted grid fetch, Save view Idempotency-Key preservation.
+# LibraryScreen: Discover default with zero wasted grid fetch, Save view Idempotency-Key preservation, list mode & toolbar non-overlap.
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/library.brs components/screens/LibraryScreen.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# PageState: automatic title fit & wrapping so long error headings never truncate.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/pagestate.brs components/kit/PageState.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# SearchScreen caret placement & clamping.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/search_caret.brs components/screens/SearchScreen.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'

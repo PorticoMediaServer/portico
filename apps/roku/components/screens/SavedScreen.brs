@@ -241,7 +241,11 @@ sub showGrids()
             end if
             rows = int((source.items.count() + source.columns - 1) / source.columns)
             source.grid.numRows = rows
-            source.grid.translation = [f.gutter, y - k.cardPad]
+            if source.wide
+                source.grid.translation = [f.gutter, y - k.cardPad]
+            else
+                source.grid.translation = [f.gutter - 14, y - 20]
+            end if
             source.pitch = source.grid.itemSize[1] + source.grid.itemSpacing[1]
             y = y + rows * source.pitch + f.saved.rowGap
         end if
@@ -275,8 +279,10 @@ sub makeGrid(source as object, headed as boolean)
     ' a square's cell: art as wide as the poster's (a 2:3 poster is 1.5 times as tall) over the same words
     card = shelfMetrics("gridPoster").card
     if source.square then card = [card[0], card[1] - card[0] * 1.5 + card[0]]
-    grid.itemSize = [card[0], card[1] + k.cardPad * 2]
-    grid.itemSpacing = [k.cardGap, 10]
+    grid.itemSize = [card[0] + 28, card[1] + 40]
+    gapX = k.cardGap - 28
+    if gapX < 0 then gapX = 0
+    grid.itemSpacing = [gapX, 2]
     if source.wide
         ' saved views: three wide tiles across (collections frame 17)
         v = frames().savedView
@@ -340,11 +346,13 @@ function cardOf(entry as object, square as boolean) as object
         else if entry.updatedAt <> invalid
             line = line + "   " + dayName(entry.updatedAt)
         end if
-        card = {id: entry.id, kind: "savedList", art: imageUrl(art, side, side), whole: false, title: entry.name, sub: line, progress: -1, badge: "", overlay: false, under: true, oneLine: true, artHeight: side}
+        card = {id: entry.id, kind: "savedList", art: imageUrl(art, side, side), whole: false, title: entry.name, sub: line, progress: -1, badge: "", overlay: false, under: true, oneLine: true, artHeight: side, padX: 14, padY: 20}
         if tiles.count() = 4 then card.tiles = tiles
         return card
     end if
     card = gridCard(entry)
+    card.padX = 14
+    card.padY = 20
     if square then card.artHeight = shelfMetrics("gridPoster").card[0]
     if entry.state <> invalid then card.played = (entry.state.watched = true)
     card.art = imageUrl(card.art, 200, card.artHeight)
@@ -363,8 +371,9 @@ end sub
 ' The window moves only to keep the row in focus clear of the screen's foot and the toolbar.
 sub placeFocusedRow(source as object, row as integer)
     f = frames()
-    k = metrics()
-    top = source.grid.translation[1] + k.cardPad + row * source.pitch
+    padY = 20
+    if source.wide then padY = metrics().cardPad
+    top = source.grid.translation[1] + padY + row * source.pitch
     bottom = top + source.pitch
     if bottom - m.scroll > 1080 - f.saved.bottom then m.scroll = bottom - (1080 - f.saved.bottom)
     if top - m.scroll < f.grid.cardsY then m.scroll = top - f.grid.cardsY
@@ -531,6 +540,7 @@ sub emptyTab()
     ' nothing to sort or filter: no toolbar (frame 5), so Up from the state reaches the tabs
     m.tools.removeChildrenIndex(m.tools.getChildCount(), 0)
     m.toolSpecs = []
+    m.top.findNode("count").text = ""
     if m.region <> "tabs" then m.region = "page"
     focusRegion()
 end sub
