@@ -265,8 +265,8 @@ func (h *HLS) startWindow(ctx context.Context, id string, from int, relocate boo
 		if window == nil {
 			return nil
 		}
-		if !relocate && !window.throttled {
-			if !window.relocating && window.paused && window.cmd != nil {
+		if !relocate {
+			if !window.relocating && !window.throttled && window.paused && window.cmd != nil {
 				cmd := window.cmd
 				window.paused = false
 				h.mu.Unlock()

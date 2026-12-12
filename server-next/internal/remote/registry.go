@@ -103,8 +103,12 @@ var kinds = map[string]func(Config, Secret) (Storage, error){
 	},
 }
 
-// closeStorage stops whatever a source runs to be reached (rclone).
+// closeStorage permanently stops whatever a source runs to be reached (rclone).
 func closeStorage(s Storage) {
+	if r, ok := s.(interface{ retire() }); ok {
+		r.retire()
+		return
+	}
 	if c, ok := s.(io.Closer); ok {
 		c.Close()
 	}
@@ -147,17 +151,15 @@ func TestKeepingToken(ctx context.Context, kind string, c Config, s *Secret) err
 // way serving cannot show (for rclone, its top listed by rclone itself), and records how it
 // went. It is the owner's Test of a saved source.
 func (r *Registry) Check(ctx context.Context, id int64) error {
-	if _, _, err := r.Open(ctx, id); err != nil {
+	o, err := r.openEntry(ctx, id)
+	if err != nil {
 		return err
 	}
-	r.mu.Lock()
-	o := r.open[id]
-	r.mu.Unlock()
 	checker, ok := o.raw.(interface{ check(context.Context) error })
 	if !ok {
 		return nil
 	}
-	err := resting(o.throttle.Do(ctx, func() error { return checker.check(ctx) }), o.throttle)
+	err = resting(o.throttle.Do(ctx, func() error { return checker.check(ctx) }), o.throttle)
 	r.found(id, err, false)
 	return err
 }
@@ -176,14 +178,17 @@ func resting(err error, t *Throttle) error {
 // attention" and the owner edits the connection or chooses folders inside the large one.
 var ErrNeedsAttention = errors.New("the source needs attention")
 
+var errRegistryClosed = errors.New("remote registry is closed")
+
 // Registry opens saved sources for scans and playback. It keeps one throttle per source, so
 // everything Portico asks of a source shares its limits.
 type Registry struct {
 	db   *db.DB
 	aead cipher.AEAD
 
-	mu   sync.Mutex
-	open map[int64]*opened
+	mu     sync.Mutex
+	closed bool
+	open   map[int64]*opened
 }
 
 type opened struct {
@@ -283,37 +288,49 @@ func (r *Registry) Secret(ctx context.Context, id int64) (Secret, error) {
 // Open opens a saved source by its row id: its storage behind its throttle, and how often it
 // is scanned by itself. It is Scanner.Remote. A changed source is opened afresh.
 func (r *Registry) Open(ctx context.Context, id int64) (Storage, time.Duration, error) {
-	row, err := r.db.RemoteSourceByID(ctx, id)
+	o, err := r.openEntry(ctx, id)
 	if err != nil {
 		return nil, 0, err
 	}
+	return watched{o.storage, r, id, o.listOnly}, o.every, nil
+}
+
+func (r *Registry) openEntry(ctx context.Context, id int64) (*opened, error) {
+	row, err := r.db.RemoteSourceByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
 	sealed, revision, err := r.db.RemoteSourceSecret(ctx, id)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	if revision != row.Revision {
 		// The source was changed between the two reads. Read both again, so a new password
 		// is never used with the address it replaced.
-		return r.Open(ctx, id)
+		return r.openEntry(ctx, id)
 	}
 	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return nil, errRegistryClosed
+	}
 	o := r.open[id]
 	r.mu.Unlock()
-	if o != nil && o.revision == revision {
-		return watched{o.storage, r, id, o.listOnly}, o.every, nil
+	if o != nil && o.revision >= revision {
+		return o, nil
 	}
 	var c Config
 	if err := json.Unmarshal([]byte(row.Config), &c); err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	secret, err := r.unseal(row.PublicID, sealed)
 	if err != nil {
 		r.found(id, err, false)
-		return nil, 0, err
+		return nil, err
 	}
 	storage, err := Build(row.Kind, c, secret)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	if rc, ok := storage.(*rclone); ok {
 		rc.saved = func(token string) { r.keepToken(id, revision, row.PublicID, row.Kind, &secret, token) }
@@ -322,13 +339,26 @@ func (r *Registry) Open(ctx context.Context, id int64) (Storage, time.Duration, 
 	throttle := NewThrottle(c.limits())
 	o = &opened{revision: revision, raw: storage, storage: Throttled(storage, throttle), throttle: throttle, every: preset.RescanEvery, listOnly: preset.Name == "list-only",
 		state: row.State}
+	var stale Storage
 	r.mu.Lock()
-	if old := r.open[id]; old != nil {
-		closeStorage(old.raw)
+	if r.closed {
+		r.mu.Unlock()
+		closeStorage(o.raw)
+		return nil, errRegistryClosed
+	}
+	if existing := r.open[id]; existing != nil && existing.revision >= revision {
+		r.mu.Unlock()
+		closeStorage(o.raw)
+		return existing, nil
+	} else if existing != nil {
+		stale = existing.raw
 	}
 	r.open[id] = o
 	r.mu.Unlock()
-	return watched{o.storage, r, id, o.listOnly}, o.every, nil
+	if stale != nil {
+		closeStorage(stale)
+	}
+	return o, nil
 }
 
 // tokenLine is the token line of a pasted rclone remote.
@@ -399,21 +429,30 @@ func (r *Registry) Waiting(id int64) (time.Time, bool) {
 // Close stops whatever every open source runs (rclone), when the server stops.
 func (r *Registry) Close() {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.closed = true
+	var toClose []Storage
 	for id, o := range r.open {
-		closeStorage(o.raw)
+		toClose = append(toClose, o.raw)
 		delete(r.open, id)
+	}
+	r.mu.Unlock()
+	for _, s := range toClose {
+		closeStorage(s)
 	}
 }
 
 // Forget drops what is open for a source that was removed.
 func (r *Registry) Forget(id int64) {
 	r.mu.Lock()
+	var stale Storage
 	if o := r.open[id]; o != nil {
-		closeStorage(o.raw)
+		stale = o.raw
 	}
 	delete(r.open, id)
 	r.mu.Unlock()
+	if stale != nil {
+		closeStorage(stale)
+	}
 }
 
 // found records how a request to a source went, and keeps it when the state changed: a

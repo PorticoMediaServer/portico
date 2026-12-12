@@ -19,6 +19,8 @@ func (s *Store) PutSheet(id string, data []byte) error {
 	if err != nil || shape.Width < 1 || shape.Height < 1 || shape.Width > 4096 || shape.Height > 4096 {
 		return ErrNotAPicture
 	}
+	unlock := s.lockID(id)
+	defer unlock()
 	if err := os.MkdirAll(filepath.Dir(s.place(id, "sheet")), 0o755); err != nil {
 		return err
 	}

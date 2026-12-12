@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // restart discards every converted segment and moves the producer to the grid
@@ -29,34 +30,42 @@ func (h *HLS) restart(ctx context.Context, id string, positionSeconds float64) {
 	if index < 0 || index >= HLSMaxSegments {
 		return
 	}
-	h.mu.Lock()
-	waits := []<-chan struct{}{}
-	for key, cancel := range h.active {
-		if producerSession(key) == id {
-			cancel()
-			if w := h.windows[key]; w != nil {
-				waits = append(waits, w.done)
+	var waits []<-chan struct{}
+	var cancels []context.CancelFunc
+	for {
+		if err := h.waitOutputMove(ctx, id); err != nil {
+			return
+		}
+		h.mu.Lock()
+		if h.moving[id] != nil {
+			h.mu.Unlock()
+			continue
+		}
+		if h.cleaning[id] {
+			h.mu.Unlock()
+			return
+		}
+		// Reserve cleaning before releasing h.mu so no new producer, reader, or spill
+		// can enter while active producers and readers drain.
+		if h.cleaning == nil {
+			h.cleaning = map[string]bool{}
+		}
+		h.cleaning[id] = true
+		if s := h.streams[id]; s != nil && s.bookAhead != nil {
+			cancels = append(cancels, s.bookAhead.cancel)
+		}
+		for key, cancel := range h.active {
+			if producerSession(key) == id {
+				if w := h.windows[key]; w != nil {
+					w.retired = true
+					waits = append(waits, w.done)
+				}
+				cancels = append(cancels, cancel)
 			}
 		}
-	}
-	h.mu.Unlock()
-	for _, done := range waits {
-		<-done
-	}
-	if err := h.waitOutputMove(ctx, id); err != nil {
-		return
-	}
-	h.mu.Lock()
-	if h.moving[id] != nil || h.cleaning[id] {
 		h.mu.Unlock()
-		return
+		break
 	}
-	if h.cleaning == nil {
-		h.cleaning = map[string]bool{}
-	}
-	h.cleaning[id] = true
-	dir := h.outputDirLocked(id)
-	h.mu.Unlock()
 	cleared := false
 	clear := func() {
 		if cleared {
@@ -68,6 +77,36 @@ func (h *HLS) restart(ctx context.Context, id string, positionSeconds float64) {
 		h.mu.Unlock()
 	}
 	defer clear()
+	for _, cancel := range cancels {
+		cancel()
+	}
+	for _, done := range waits {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return
+		}
+	}
+	drainCtx, stopDrain := context.WithTimeout(ctx, 10*time.Second)
+	defer stopDrain()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	var dir string
+	for {
+		h.mu.Lock()
+		busy := h.sessionActiveLocked(id) || h.outputBusy[id] > 0 || h.moving[id] != nil
+		if !busy {
+			dir = h.outputDirLocked(id)
+			h.mu.Unlock()
+			break
+		}
+		h.mu.Unlock()
+		select {
+		case <-drainCtx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil && !os.IsNotExist(err) {
 		return

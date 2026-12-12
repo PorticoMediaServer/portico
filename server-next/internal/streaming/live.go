@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/childprocess"
@@ -86,10 +87,17 @@ type liveConversion struct {
 	segments                []liveSegment
 	sequence, discontinuity int
 	// runs counts converter runs; the latest is the one running, if any. Each writes files of
-	// its own, so nothing a run left behind is ever mistaken for another's.
-	runs   int
-	cancel context.CancelFunc
-	done   chan struct{}
+	// its own, so nothing a run left behind is ever mistaken for another's. At most one worker
+	// goroutine runs per liveConversion, serializing seeks and retries so concurrent FFmpegs
+	// never overlap and done is never overwritten while a worker is active.
+	runs     int
+	working  bool
+	hasWork  bool
+	wantFrom time.Time
+	nextPlan *DeliveryPlan
+	cancel   context.CancelFunc
+	done     chan struct{}
+	wg       sync.WaitGroup
 	// asked is the last at= this device asked for. Its player asks the same address again and
 	// again; only a new moment restarts the conversion.
 	asked         string
@@ -190,22 +198,22 @@ func (s *Streams) StopLive(sessionID string) {
 	h.mu.Lock()
 	l := s.live[sessionID]
 	delete(s.live, sessionID)
-	var done chan struct{}
 	if l != nil {
+		l.hasWork = false
 		if l.cancel != nil {
 			l.cancel()
+			l.cancel = nil
 		}
-		done = l.done
 		l.signal()
 	}
 	h.mu.Unlock()
 	if l == nil {
 		return
 	}
+	h.producers.Add(1)
 	go func() {
-		if done != nil {
-			<-done
-		}
+		defer h.producers.Done()
+		l.wg.Wait()
 		os.RemoveAll(l.dir)
 	}()
 }
@@ -222,73 +230,190 @@ func (s *Streams) LiveStatusOf(sessionID string) (LiveStatus, bool) {
 	return LiveStatus{Ended: l.ended, Failure: l.failure, Plan: *l.plan}, true
 }
 
-// runLiveLocked starts a converter run from the moment from (zero: live). Caller holds h.mu.
+// runLiveLocked schedules a converter run from the moment from (zero: live). If a worker is
+// already running for l, its active converter is cancelled and the single worker loop picks
+// up the newest seek once the previous converter exits, preventing concurrent FFmpeg storms.
+// Caller holds h.mu.
 func (s *Streams) runLiveLocked(l *liveConversion, from time.Time) {
 	h := s.hls
-	ctx, cancel := context.WithCancel(h.ctx)
 	l.runs++
-	run, done, plan := l.runs, make(chan struct{}), *l.plan
-	l.cancel, l.done = cancel, done
+	l.wantFrom = from
+	l.hasWork = true
+	l.nextPlan = nil
+	if l.cancel != nil {
+		l.cancel()
+		l.cancel = nil
+	}
+	if l.working {
+		return
+	}
+	done := make(chan struct{})
+	l.working = true
+	l.done = done
+	l.wg.Add(1)
 	h.producers.Add(1)
 	supervise.Go("playback.live.run", func() {
 		defer h.producers.Done()
-		defer close(done)
-		defer cancel()
-		s.liveRun(ctx, l, run, from, &plan)
+		defer l.wg.Done()
+		defer func() {
+			h.mu.Lock()
+			if l.done == done {
+				l.working = false
+				l.cancel = nil
+				l.done = nil
+				close(done)
+			}
+			h.mu.Unlock()
+		}()
+		s.liveLoop(l, done)
 	})
 }
 
-// liveRun runs the converter once and decides what follows: the end of the channel, another
-// run (a converter that died, a hardware encoder that failed), or the conversion's failure.
-func (s *Streams) liveRun(ctx context.Context, l *liveConversion, run int, from time.Time, plan *DeliveryPlan) {
-	h := s.hls
-	e, diagnostic, made := s.liveConvert(ctx, l, run, from, plan)
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if ctx.Err() != nil || s.live[l.session] != l || l.runs != run {
-		return // stopped here: the viewing ended, nobody fetched, or another moment was asked for
-	}
-	l.cancel = nil
-	defer l.signal()
-	if made > 0 {
-		l.deaths = 0
-	}
-	switch {
-	case e == nil && l.input.Stopped() != nil:
-		// The source stopped and everything it sent is converted.
-		l.ended = true
+// removeLiveRunFiles removes segments, init, and playlist written by a superseded live run.
+func removeLiveRunFiles(dir string, run int) {
+	id := strconv.Itoa(run)
+	segPrefix := "segment-" + id + "-"
+	playlist := "run-" + id + ".m3u8"
+	initFile := "init-" + id + ".mp4"
+	entries, err := os.ReadDir(dir)
+	if err != nil {
 		return
-	case e != nil && plan.VideoAction == "convert" && plan.HardwareBackend != "" && plan.HardwareBackend != string(decoder.BackendSoftware) &&
-		!converterStoppedOutside(e):
-		// The hardware encoder refused the channel, or was full: software carries on from
-		// where it got to, and later runs stay in software.
-		software := *plan
-		software.HardwareBackend, software.HardwareNative, software.HardwareDevice = string(decoder.BackendSoftware), false, ""
-		if !errors.Is(e, errHardwarePermitUnavailable) {
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if name == playlist || name == initFile || strings.HasPrefix(name, segPrefix) {
+			_ = os.Remove(filepath.Join(dir, name))
+		}
+	}
+}
+
+// liveLoop serializes all converter runs for one liveConversion and decides what follows each
+// run: a queued seek, the end of the channel, a transient software fallback on hardware permit
+// contention (without downgrading l.plan), a permanent software fallback on hardware failure,
+// a retry after a crash, or conversion failure.
+func (s *Streams) liveLoop(l *liveConversion, done chan struct{}) {
+	h := s.hls
+	finishLocked := func() {
+		if l.done == done {
+			l.working = false
+			l.cancel = nil
+			l.done = nil
+			close(done)
+		}
+	}
+	for {
+		h.mu.Lock()
+		if s.live[l.session] != l || h.ctx.Err() != nil || l.ended || l.failure != nil || !l.hasWork {
+			finishLocked()
+			h.mu.Unlock()
+			return
+		}
+		run := l.runs
+		from := l.wantFrom
+		plan := *l.plan
+		if l.nextPlan != nil {
+			plan = *l.nextPlan
+			l.nextPlan = nil
+		}
+		l.hasWork = false
+		ctx, cancel := context.WithCancel(h.ctx)
+		l.cancel = cancel
+		h.mu.Unlock()
+
+		e, diagnostic, made := s.liveConvert(ctx, l, run, from, &plan)
+		cancelled := ctx.Err() != nil
+		cancel()
+
+		h.mu.Lock()
+		if l.runs == run {
+			l.cancel = nil
+		}
+		if s.live[l.session] != l || h.ctx.Err() != nil {
+			finishLocked()
+			h.mu.Unlock()
+			return
+		}
+		if l.runs != run || l.hasWork {
+			dir := l.dir
+			h.mu.Unlock()
+			removeLiveRunFiles(dir, run)
+			continue
+		}
+		if cancelled {
+			// Stopped while idle (liveIdle) or cancelled without a queued seek.
+			l.signal()
+			finishLocked()
+			h.mu.Unlock()
+			return
+		}
+		if made > 0 {
+			l.deaths = 0
+		}
+		switch {
+		case e == nil && l.input.Stopped() != nil:
+			// The source stopped and everything it sent is converted.
+			l.ended = true
+			l.signal()
+			finishLocked()
+			h.mu.Unlock()
+			return
+		case e != nil && errors.Is(e, errHardwarePermitUnavailable) && plan.VideoAction == "convert" &&
+			plan.HardwareBackend != "" && plan.HardwareBackend != string(decoder.BackendSoftware):
+			// Hardware permits were temporarily full: run this attempt in software without
+			// permanently overwriting l.plan, matching VOD behavior.
+			software := plan
+			software.HardwareBackend, software.HardwareNative, software.HardwareDevice = string(decoder.BackendSoftware), false, ""
+			l.runs++
+			l.wantFrom = l.resumeOr(from)
+			l.nextPlan = &software
+			l.hasWork = true
+			l.signal()
+			h.mu.Unlock()
+			continue
+		case e != nil && plan.VideoAction == "convert" && plan.HardwareBackend != "" && plan.HardwareBackend != string(decoder.BackendSoftware) &&
+			!converterStoppedOutside(e):
+			// The hardware encoder refused the channel: software carries on from
+			// where it got to, and later runs stay in software.
+			software := plan
+			software.HardwareBackend, software.HardwareNative, software.HardwareDevice = string(decoder.BackendSoftware), false, ""
 			software.ReasonCodes = append(append([]string{}, plan.ReasonCodes...), ReasonHardwareFailedSoftware)
 			h.hardwareFailures.Add(1)
+			l.plan = &software
+			l.runs++
+			l.wantFrom = l.resumeOr(from)
+			l.hasWork = true
+			l.signal()
+			h.mu.Unlock()
+			continue
+		case e != nil && !converterKilled(e):
+			l.failure = &ConversionFailure{Code: classifyConverterFailure(diagnostic), Diagnostic: diagnostic, At: time.Now(), Strategy: string(plan.Strategy),
+				Backend: plan.HardwareBackend, Video: plan.OutputVideoCodec, Audio: plan.OutputAudioCodec}
+			log.Printf("Live conversion of %s failed (%s)", l.session, l.failure.Code)
+			l.signal()
+			finishLocked()
+			h.mu.Unlock()
+			return
 		}
-		l.plan = &software
-		s.runLiveLocked(l, l.resumeOr(from))
-		return
-	case e != nil && !converterKilled(e):
-		l.failure = &ConversionFailure{Code: classifyConverterFailure(diagnostic), Diagnostic: diagnostic, At: time.Now(), Strategy: string(plan.Strategy),
-			Backend: plan.HardwareBackend, Video: plan.OutputVideoCodec, Audio: plan.OutputAudioCodec}
-		log.Printf("Live conversion of %s failed (%s)", l.session, l.failure.Code)
-		return
+		// The converter stopped from outside, crashed or ended with the source still sending: it
+		// starts again where it got to, a few times in a row without progress, and then the
+		// conversion fails, as a title's does.
+		l.deaths++
+		if l.deaths >= converterDeaths {
+			l.failure = &ConversionFailure{Code: FailureConverterStopped, Diagnostic: diagnostic, At: time.Now(), Strategy: string(plan.Strategy),
+				Backend: plan.HardwareBackend, Video: plan.OutputVideoCodec, Audio: plan.OutputAudioCodec}
+			log.Printf("Live conversion of %s failed (%s)", l.session, l.failure.Code)
+			l.signal()
+			finishLocked()
+			h.mu.Unlock()
+			return
+		}
+		log.Printf("Live conversion of %s: the converter stopped; it starts again", l.session)
+		l.runs++
+		l.wantFrom = l.resumeOr(from)
+		l.hasWork = true
+		l.signal()
+		h.mu.Unlock()
 	}
-	// The converter stopped from outside, crashed or ended with the source still sending: it
-	// starts again where it got to, a few times in a row without progress, and then the
-	// conversion fails, as a title's does.
-	l.deaths++
-	if l.deaths >= converterDeaths {
-		l.failure = &ConversionFailure{Code: FailureConverterStopped, Diagnostic: diagnostic, At: time.Now(), Strategy: string(plan.Strategy),
-			Backend: plan.HardwareBackend, Video: plan.OutputVideoCodec, Audio: plan.OutputAudioCodec}
-		log.Printf("Live conversion of %s failed (%s)", l.session, l.failure.Code)
-		return
-	}
-	log.Printf("Live conversion of %s: the converter stopped; it starts again", l.session)
-	s.runLiveLocked(l, l.resumeOr(from))
 }
 
 func (l *liveConversion) resumeOr(from time.Time) time.Time {
@@ -697,15 +822,11 @@ func (s *Streams) ServeLive(w http.ResponseWriter, r *http.Request, sessionID, f
 		l.asked = asked
 		if !l.holds(at) && !l.ended && l.failure == nil {
 			// Another moment: this device's conversion starts again from there.
-			if l.cancel != nil {
-				l.cancel()
-				l.cancel = nil
-			}
 			l.clear()
 			s.runLiveLocked(l, at)
 		}
 	}
-	if l.cancel == nil && !l.ended && l.failure == nil {
+	if (!l.working || l.cancel == nil && !l.hasWork) && !l.ended && l.failure == nil {
 		// Stopped while nobody fetched: it carries on from where it stopped.
 		s.runLiveLocked(l, l.resume())
 	}

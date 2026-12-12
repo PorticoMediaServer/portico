@@ -99,6 +99,8 @@ type Member struct {
 	EntryID    string
 	PositionMs int64
 	SeenAt     time.Time
+
+	joinedGen uint64
 }
 
 // Entry is one title in the group's queue. It names the title by its database id; who may
@@ -128,6 +130,11 @@ type End struct {
 	At     time.Time
 }
 
+type cantSeePending struct {
+	gen uint64
+	at  time.Time
+}
+
 // Group is a copy of one group as it stands.
 type Group struct {
 	ID      string
@@ -138,11 +145,14 @@ type Group struct {
 	Host          int64
 	HostGoneSince time.Time
 	Members       []Member
-	Queue         []Entry
-	Clock         Clock
-	Code          string
-	CodeExpires   time.Time
-	JoinsLeft     int
+	// MemberGen increments whenever a member joins or leaves, allowing visibility checks
+	// (SetCantSeeFor) to discard stale snapshots.
+	MemberGen   uint64
+	Queue       []Entry
+	Clock       Clock
+	Code        string
+	CodeExpires time.Time
+	JoinsLeft   int
 	// CantSee are the members' profiles that may not see the current entry. They are not
 	// waited for once whoever controls says go ahead; until then the title does not start.
 	CantSee []int64
@@ -150,6 +160,7 @@ type Group struct {
 
 	createdBy             int64
 	createKey, createHash string
+	pendingChecks         []cantSeePending
 }
 
 // Position is where the group is at a moment.
@@ -252,6 +263,7 @@ func (s *Service) tellLocked(g *Group, also ...int64) {
 func copyGroup(g *Group) Group {
 	out := *g
 	out.Members, out.Queue, out.CantSee = slices.Clone(g.Members), slices.Clone(g.Queue), slices.Clone(g.CantSee)
+	out.pendingChecks = nil
 	if g.Ended != nil {
 		end := *g.Ended
 		out.Ended = &end
@@ -320,8 +332,8 @@ func (s *Service) Create(m Member, name, control, key, hash string) (Group, bool
 	if s.inGroupsLocked(m.ProfileID)+recent >= groupsPerProfile {
 		return Group{}, false, ErrTooSoon
 	}
-	m.ID, m.SeenAt = db.NewID("gm"), s.now()
-	g := &Group{ID: db.NewID("grp"), Name: name, Control: control, Host: m.ProfileID, Members: []Member{m},
+	m.ID, m.SeenAt, m.joinedGen = db.NewID("gm"), s.now(), 1
+	g := &Group{ID: db.NewID("grp"), Name: name, Control: control, Host: m.ProfileID, Members: []Member{m}, MemberGen: 1,
 		createdBy: m.ProfileID, createKey: key, createHash: hash}
 	s.groups[g.ID] = g
 	s.newCodeLocked(g, DefaultJoins)
@@ -380,8 +392,13 @@ func (s *Service) Join(code string, m Member) (Group, error) {
 		return Group{}, ErrTooMany
 	}
 	g.JoinsLeft--
-	m.ID, m.SeenAt = db.NewID("gm"), s.now()
+	now := s.now()
+	g.MemberGen++
+	m.ID, m.SeenAt, m.joinedGen = db.NewID("gm"), now, g.MemberGen
 	g.Members = append(g.Members, m)
+	if g.Clock.EntryID != "" {
+		g.pendingChecks = append(g.pendingChecks, cantSeePending{gen: g.MemberGen, at: now})
+	}
 	s.tellLocked(g)
 	return copyGroup(g), nil
 }
@@ -473,6 +490,7 @@ func (s *Service) Leave(id string, profileID int64) error {
 		return nil // leaving is safe to repeat
 	}
 	g.Members = slices.DeleteFunc(g.Members, func(m Member) bool { return m.ProfileID == profileID })
+	g.MemberGen++
 	g.CantSee = slices.DeleteFunc(g.CantSee, func(p int64) bool { return p == profileID })
 	if g.Host == profileID {
 		g.Host, g.HostGoneSince = 0, s.now()
@@ -562,7 +580,7 @@ func (s *Service) Change(id string, profileID int64, e Edit) (Group, error) {
 		if next.ProfileID != profileID && g.Status(*next, now) != StatusInStep {
 			return Group{}, ErrNotInStep
 		}
-		g.Host = next.ProfileID
+		g.Host, g.HostGoneSince = next.ProfileID, time.Time{}
 	}
 	if e.NewCode != nil {
 		joins := *e.NewCode
@@ -619,6 +637,7 @@ func (s *Service) Play(id string, profileID int64, a Action) (Group, error) {
 		}
 		*c = Clock{EntryID: a.EntryID, PositionMs: max(a.PositionMs, 0), At: now, Playing: true, WaitUntil: now.Add(WaitForAll)}
 		g.CantSee = nil // the caller says who cannot see the new title, with SetCantSee
+		g.pendingChecks = []cantSeePending{{gen: g.MemberGen, at: now}}
 	case "goAhead":
 		c.GoAhead = true
 		if !c.WaitUntil.IsZero() {
@@ -630,17 +649,87 @@ func (s *Service) Play(id string, profileID int64, a Action) (Group, error) {
 	return copyGroup(g), nil
 }
 
+const pendingCheckWindow = 10 * time.Second
+
+func filterCantSee(g *Group, profiles []int64) []int64 {
+	var out []int64
+	for _, p := range profiles {
+		if g.Member(p) != nil && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// SetCantSeeFor records which members may not see the current entry only when the caller's
+// snapshot still matches g.MemberGen, discarding stale asynchronous visibility checks.
+func (s *Service) SetCantSeeFor(id, entryID string, memberGen uint64, profiles []int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g := s.groups[id]
+	if g == nil || g.Ended != nil || g.Clock.EntryID != entryID || g.MemberGen != memberGen {
+		return false
+	}
+	g.pendingChecks = nil
+	next := filterCantSee(g, profiles)
+	if slices.Equal(g.CantSee, next) {
+		return true
+	}
+	g.CantSee = next
+	s.startIfReadyLocked(g, s.now())
+	s.tellLocked(g)
+	return true
+}
+
 // SetCantSee records which members may not see the current entry. The caller reads it from
-// the database after anything that changes the entry or the members.
+// the database after anything that changes the entry or the members. Members who joined after
+// an older in-flight snapshot are preserved so a slower Play("watch") check cannot clobber
+// a concurrently joining restricted member.
 func (s *Service) SetCantSee(id, entryID string, profiles []int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	g := s.groups[id]
-	if g == nil || g.Ended != nil || g.Clock.EntryID != entryID || slices.Equal(g.CantSee, profiles) {
+	if g == nil || g.Ended != nil || g.Clock.EntryID != entryID {
 		return
 	}
-	g.CantSee = profiles
-	s.startIfReadyLocked(g, s.now())
+	now := s.now()
+	next := filterCantSee(g, profiles)
+	if len(g.pendingChecks) > 0 {
+		kept := g.pendingChecks[:0]
+		for _, pc := range g.pendingChecks {
+			if now.Sub(pc.at) <= pendingCheckWindow {
+				kept = append(kept, pc)
+			}
+		}
+		g.pendingChecks = kept
+	}
+	if len(g.pendingChecks) > 0 {
+		var minGen uint64
+		for _, p := range next {
+			if m := g.Member(p); m != nil && m.joinedGen > minGen {
+				minGen = m.joinedGen
+			}
+		}
+		matchIdx := 0
+		for i, pc := range g.pendingChecks {
+			if pc.gen >= minGen {
+				matchIdx = i
+				break
+			}
+		}
+		matchedGen := g.pendingChecks[matchIdx].gen
+		g.pendingChecks = slices.Delete(g.pendingChecks, matchIdx, matchIdx+1)
+		for _, p := range g.CantSee {
+			if m := g.Member(p); m != nil && m.joinedGen > matchedGen && !slices.Contains(next, p) {
+				next = append(next, p)
+			}
+		}
+	}
+	if slices.Equal(g.CantSee, next) {
+		return
+	}
+	g.CantSee = next
+	s.startIfReadyLocked(g, now)
 	s.tellLocked(g)
 }
 
@@ -678,7 +767,7 @@ func (s *Service) SetQueue(id string, profileID int64, entries []Entry) (Group, 
 	}
 	g.Queue = queue
 	if !slices.ContainsFunc(queue, func(e Entry) bool { return e.ID == g.Clock.EntryID }) {
-		g.Clock, g.CantSee = Clock{}, nil
+		g.Clock, g.CantSee, g.pendingChecks = Clock{}, nil, nil
 	}
 	s.tellLocked(g)
 	return copyGroup(g), nil

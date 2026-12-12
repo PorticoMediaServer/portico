@@ -181,7 +181,10 @@ func (r IgnoreRules) Match(relative string, directory bool) bool {
 	if len(relative) > MaxPathBytes || len(strings.Split(slash(relative), "/")) > MaxDepth {
 		return false
 	}
-	p := path.Clean(slash(relative))
+	p := strings.Trim(path.Clean(slash(relative)), "/")
+	if p == "" || p == "." {
+		return false
+	}
 	if r.Scope != "" {
 		if !strings.HasPrefix(p, r.Scope+"/") {
 			return false

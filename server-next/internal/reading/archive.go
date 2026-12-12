@@ -199,7 +199,7 @@ func checkDirectory(r io.ReaderAt, size int64) error {
 	listSize := uint64(binary.LittleEndian.Uint32(record[12:]))
 	if entries == 0xffff || listSize == 0xffffffff {
 		locator := size - tailLen + int64(at) - locatorLen
-		if locator < 0 {
+		if locator < end64Len {
 			return errDamaged
 		}
 		var locBuf [locatorLen]byte
@@ -207,7 +207,7 @@ func checkDirectory(r io.ReaderAt, size int64) error {
 			return errDamaged
 		}
 		offset := binary.LittleEndian.Uint64(locBuf[8:])
-		if offset > uint64(size-end64Len) {
+		if offset > uint64(locator-end64Len) {
 			return errDamaged
 		}
 		var end64Buf [end64Len]byte

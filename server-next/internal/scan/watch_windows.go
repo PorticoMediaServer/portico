@@ -22,6 +22,7 @@ type watchedTop struct {
 
 type watcher struct {
 	mu      sync.Mutex
+	closed  bool
 	tops    map[string]watchedTop // the folders watched, each with everything under it
 	changes chan string
 }
@@ -37,6 +38,10 @@ func newWatcher() *watcher {
 func (w *watcher) close() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.closed {
+		return
+	}
+	w.closed = true
 	for _, entry := range w.tops {
 		windows.CancelIoEx(entry.handle, nil)
 		windows.CloseHandle(entry.handle)
@@ -47,6 +52,9 @@ func (w *watcher) close() {
 func (w *watcher) remove(library string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.closed {
+		return
+	}
 	for folder, entry := range w.tops {
 		if entry.library == library {
 			windows.CancelIoEx(entry.handle, nil)
@@ -62,6 +70,9 @@ func (w *watcher) remove(library string) {
 func (w *watcher) add(library, folder string) (ok, fresh bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.closed {
+		return false, false
+	}
 	for top := range w.tops {
 		if insideOrSame(folder, top) {
 			return true, false

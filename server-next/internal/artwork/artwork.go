@@ -101,8 +101,9 @@ type Store struct {
 	box    *secrets.Box
 	keyErr error
 
-	metaMu sync.RWMutex
-	meta   map[string]pictureMeta
+	metaMu  sync.RWMutex
+	meta    map[string]pictureMeta
+	stripes [64]sync.Mutex
 
 	fallbackOnce   sync.Once
 	fallbackByID   map[string]FallbackSpec
@@ -135,6 +136,18 @@ func ValidID(id string) bool {
 }
 
 func (s *Store) place(id, size string) string { return filepath.Join(s.dir, id[:2], id+"."+size) }
+
+// lockID serializes filesystem writes and Sweep removals for the same artwork hash
+// without blocking unrelated hashes or image decoding.
+func (s *Store) lockID(id string) func() {
+	var h uint32
+	for i := 0; i < len(id); i++ {
+		h = h*31 + uint32(id[i])
+	}
+	mu := &s.stripes[h%uint32(len(s.stripes))]
+	mu.Lock()
+	return mu.Unlock
+}
 
 // maxPixels is the largest picture decoded. Decoded, a picture takes four or eight bytes a
 // pixel, so this is at most about 200 MB.
@@ -199,10 +212,14 @@ func (s *Store) PutSized(id string, data []byte, sizes Sizes) (width, height int
 	if !ValidID(id) {
 		return 0, 0, fmt.Errorf("artwork: %q cannot name a picture", id)
 	}
+	unlock := s.lockID(id)
 	if w, h, err := s.Stored(id); err == nil {
 		now := time.Now()
-		return w, h, os.Chtimes(s.place(id, "small"), now, now)
+		err = os.Chtimes(s.place(id, "small"), now, now)
+		unlock()
+		return w, h, err
 	}
+	unlock()
 	config, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || config.Width <= 0 || config.Height <= 0 || config.Width > maxPixels/config.Height {
 		return 0, 0, ErrNotAPicture
@@ -213,11 +230,8 @@ func (s *Store) PutSized(id string, data []byte, sizes Sizes) (width, height int
 	if err != nil {
 		return 0, 0, ErrNotAPicture
 	}
-	if err := os.MkdirAll(filepath.Dir(s.place(id, "small")), 0o755); err != nil {
-		return 0, 0, err
-	}
-	// Write the large and ambient sizes before small: small marks a completed arrival.
-	// Shrink directly from the decoded image without copying it to a full-resolution RGBA buffer.
+	// Shrink and encode all variants outside the per-hash stripe lock so concurrent
+	// writes and sweeps are never blocked on CPU-bound encoding.
 	largeImg := shrink(source, sizes.Large)
 	width, height = largeImg.Bounds().Dx(), largeImg.Bounds().Dy()
 	largeEncoded, largeType, err := encode(largeImg, sizes.LargeCap)
@@ -225,10 +239,6 @@ func (s *Store) PutSized(id string, data []byte, sizes Sizes) (width, height int
 	if err != nil {
 		return 0, 0, err
 	}
-	if err := atomicfile.Write(s.place(id, "large"), largeEncoded, 0o644); err != nil {
-		return 0, 0, err
-	}
-	largeEncoded = nil
 
 	smallImg := shrink(source, sizes.Small)
 	source = nil
@@ -237,17 +247,33 @@ func (s *Store) PutSized(id string, data []byte, sizes Sizes) (width, height int
 	if err != nil {
 		return 0, 0, err
 	}
-	if err := atomicfile.Write(s.place(id, AmbientVariant), ambData, 0o644); err != nil {
-		return 0, 0, err
-	}
-	ambData = nil
 
 	smallEncoded, smallType, err := encode(smallImg, sizes.SmallCap)
 	smallImg = nil
 	if err != nil {
 		return 0, 0, err
 	}
+
+	unlock = s.lockID(id)
+	defer unlock()
+	if w, h, err := s.Stored(id); err == nil {
+		now := time.Now()
+		return w, h, os.Chtimes(s.place(id, "small"), now, now)
+	}
+	if err := os.MkdirAll(filepath.Dir(s.place(id, "small")), 0o755); err != nil {
+		return 0, 0, err
+	}
+	// Write the large and ambient sizes before small: small marks a completed arrival.
+	if err := atomicfile.Write(s.place(id, "large"), largeEncoded, 0o644); err != nil {
+		return 0, 0, err
+	}
+	if err := atomicfile.Write(s.place(id, AmbientVariant), ambData, 0o644); err != nil {
+		_ = os.Remove(s.place(id, "large"))
+		return 0, 0, err
+	}
 	if err := atomicfile.Write(s.place(id, "small"), smallEncoded, 0o644); err != nil {
+		_ = os.Remove(s.place(id, "large"))
+		_ = os.Remove(s.place(id, AmbientVariant))
 		return 0, 0, err
 	}
 	s.putMeta(id, pictureMeta{smallW: smallW, smallH: smallH, smallType: smallType, largeType: largeType})
@@ -522,25 +548,110 @@ func (s *Store) Sweep(ctx context.Context, before time.Time, used func(id string
 		if err != nil {
 			return removed, err
 		}
+		seen := map[string]bool{}
+		var orphanIDs []string
+		orphanQueued := map[string]bool{}
 		for _, e := range entries {
-			// One entry a picture: its small size (the last file to be written) or its sheet.
-			id, small := strings.CutSuffix(e.Name(), ".small")
-			if !small {
-				id, small = strings.CutSuffix(e.Name(), ".sheet")
-			}
-			if !small || !ValidID(id) || used(id) {
+			name := e.Name()
+			if id, ok := strings.CutSuffix(name, ".small"); ok {
+				if !ValidID(id) || used(id) {
+					seen[id] = true
+					continue
+				}
+				if info, err := e.Info(); err != nil || !info.ModTime().Before(before) {
+					seen[id] = true
+					continue
+				}
+				unlock := s.lockID(id)
+				info, statErr := os.Stat(s.place(id, "small"))
+				if statErr != nil || !info.ModTime().Before(before) {
+					unlock()
+					seen[id] = true
+					continue
+				}
+				s.forgetMeta(id)
+				// Remove auxiliary variants before removing small, so an interrupted sweep
+				// leaves small present for the next sweep rather than stranding orphans.
+				for _, size := range []string{"large", AmbientVariant, AmbientVariantV2, "sheet", "small"} {
+					if err := os.Remove(s.place(id, size)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+						unlock()
+						return removed, err
+					}
+				}
+				unlock()
+				removed++
+				seen[id] = true
 				continue
 			}
-			if info, err := e.Info(); err != nil || !info.ModTime().Before(before) {
+			if id, ok := strings.CutSuffix(name, ".sheet"); ok {
+				if !ValidID(id) || used(id) {
+					seen[id] = true
+					continue
+				}
+				if info, err := e.Info(); err != nil || !info.ModTime().Before(before) {
+					seen[id] = true
+					continue
+				}
+				unlock := s.lockID(id)
+				info, statErr := os.Stat(s.place(id, "sheet"))
+				if statErr != nil || !info.ModTime().Before(before) {
+					unlock()
+					seen[id] = true
+					continue
+				}
+				s.forgetMeta(id)
+				for _, size := range []string{"large", AmbientVariant, AmbientVariantV2, "small", "sheet"} {
+					if err := os.Remove(s.place(id, size)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+						unlock()
+						return removed, err
+					}
+				}
+				unlock()
+				removed++
+				seen[id] = true
 				continue
 			}
-			removed++
-			s.forgetMeta(id)
-			for _, size := range []string{"small", "large", AmbientVariant, AmbientVariantV2, "sheet"} {
-				if err := os.Remove(s.place(id, size)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-					return removed, err
+			for _, ext := range []string{".large", "." + AmbientVariant, "." + AmbientVariantV2} {
+				if id, ok := strings.CutSuffix(name, ext); ok && ValidID(id) {
+					if !orphanQueued[id] {
+						if info, err := e.Info(); err == nil && info.ModTime().Before(before) {
+							orphanQueued[id] = true
+							orphanIDs = append(orphanIDs, id)
+						}
+					}
+					break
 				}
 			}
+		}
+		// Clean up aged .large / .ambient orphans whose sibling .small file is absent
+		// (e.g. from a crash mid-PutSized or partial removal).
+		for _, id := range orphanIDs {
+			if seen[id] || used(id) {
+				continue
+			}
+			unlock := s.lockID(id)
+			if _, err := os.Stat(s.place(id, "small")); !errors.Is(err, fs.ErrNotExist) {
+				unlock()
+				continue
+			}
+			deletedAny := false
+			for _, size := range []string{"large", AmbientVariant, AmbientVariantV2} {
+				p := s.place(id, size)
+				info, err := os.Stat(p)
+				if err != nil || !info.ModTime().Before(before) {
+					continue
+				}
+				if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					unlock()
+					return removed, err
+				}
+				deletedAny = true
+			}
+			if deletedAny {
+				s.forgetMeta(id)
+				removed++
+			}
+			unlock()
 		}
 	}
 	return removed, nil

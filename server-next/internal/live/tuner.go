@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"math/rand/v2"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -109,10 +108,9 @@ func StreamClient() *http.Client {
 }
 
 func streamClientWith(control func(network, address string, c syscall.RawConn) error) *http.Client {
-	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second, Control: control}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
-	transport.DialContext = dialer.DialContext
+	transport.DialContext = localityDialContext(10*time.Second, 30*time.Second, control)
 	transport.ResponseHeaderTimeout = 15 * time.Second
 	return &http.Client{Transport: transport, CheckRedirect: checkRedirect}
 }
@@ -126,14 +124,53 @@ type Tuners struct {
 	now    func() time.Time
 	tuning func() Tuning
 
-	mu     sync.Mutex
-	inputs map[int64]*Input
+	mu           sync.Mutex
+	inputs       map[int64]*Input
+	closing      map[int64][]<-chan struct{}
+	recentClosed map[int64]time.Time
 }
 
 // NewTuners empties dir and makes the tuner manager.
 func NewTuners(dir string, client *http.Client, log *slog.Logger, now func() time.Time, tuning func() Tuning) *Tuners {
 	os.RemoveAll(dir)
-	return &Tuners{dir: dir, client: client, log: log, now: now, tuning: tuning, inputs: map[int64]*Input{}}
+	return &Tuners{dir: dir, client: client, log: log, now: now, tuning: tuning, inputs: map[int64]*Input{}, closing: map[int64][]<-chan struct{}{}}
+}
+
+func (t *Tuners) recordClosingLocked(sourceID int64, done <-chan struct{}) {
+	if t.recentClosed == nil {
+		t.recentClosed = map[int64]time.Time{}
+	}
+	t.recentClosed[sourceID] = t.now()
+	if done == nil {
+		return
+	}
+	if t.closing == nil {
+		t.closing = map[int64][]<-chan struct{}{}
+	}
+	t.closing[sourceID] = append(t.closing[sourceID], done)
+}
+
+func (t *Tuners) pendingClosingLocked(sourceID int64) []<-chan struct{} {
+	list := t.closing[sourceID]
+	if len(list) == 0 {
+		return nil
+	}
+	kept := list[:0]
+	for _, ch := range list {
+		select {
+		case <-ch:
+		default:
+			kept = append(kept, ch)
+		}
+	}
+	if len(kept) == 0 {
+		delete(t.closing, sourceID)
+		return nil
+	}
+	t.closing[sourceID] = kept
+	out := make([]<-chan struct{}, len(kept))
+	copy(out, kept)
+	return out
 }
 
 // Input is one channel's connection to its source, shared by everyone watching or recording
@@ -149,6 +186,7 @@ type Input struct {
 	changed  *sync.Cond
 	uses     map[*Use]bool
 	segments []segment
+	nextSeg  uint64
 	started  time.Time
 	stopped  error // why the source stopped sending, once it has
 	left     time.Time
@@ -200,24 +238,31 @@ func (t *Tuners) TuneWithHeaders(channelID, sourceID int64, tuners int, locator 
 	}
 	// An input nobody holds lingers for a minute in case its viewer comes back; a tuner that is
 	// needed now is taken back from it at once.
+	evicted := false
 	for _, id := range idle {
 		if busy < max(tuners, 1) {
 			break
 		}
-		t.inputs[id].cancel()
+		old := t.inputs[id]
+		old.cancel()
+		t.recordClosingLocked(sourceID, old.done)
 		delete(t.inputs, id)
 		busy--
+		evicted = true
 	}
 	if busy >= max(tuners, 1) {
 		return nil, &NoTuner{Using: using}
 	}
+	waitClosed := t.pendingClosingLocked(sourceID)
+	recentlyClosed := evicted || len(waitClosed) > 0 ||
+		(!t.recentClosed[sourceID].IsZero() && t.now().Sub(t.recentClosed[sourceID]) < 2*time.Second)
 	ctx, cancel := context.WithCancel(context.Background())
 	in := &Input{ChannelID: channelID, SourceID: sourceID, locator: locator, headers: headers, t: t, uses: map[*Use]bool{}, started: t.now(),
 		dir: filepath.Join(t.dir, fmt.Sprintf("%d-%d", channelID, t.now().UnixNano())), cancel: cancel, done: make(chan struct{})}
 	in.changed = sync.NewCond(&in.mu)
 	in.uses[use] = true
 	t.inputs[channelID] = in
-	go in.pump(ctx)
+	go in.pump(ctx, waitClosed, recentlyClosed)
 	return in, nil
 }
 
@@ -267,6 +312,7 @@ func (t *Tuners) Run(ctx context.Context) {
 			in.mu.Unlock()
 			if idle || ended {
 				in.cancel()
+				t.recordClosingLocked(in.SourceID, in.done)
 				delete(t.inputs, id)
 			}
 		}
@@ -314,13 +360,34 @@ func (in *Input) Window() (oldest, live time.Time) {
 }
 
 // pump reads the source into segment files, trying again for the retry time when it stops,
-// and drops segments older than the rewind stretch.
-func (in *Input) pump(ctx context.Context) {
+// and drops segments older than the rewind stretch. When idle inputs on the same source were
+// stopped to free a tuner, pump waits briefly for their upstream connections to close first.
+func (in *Input) pump(ctx context.Context, waitClosed []<-chan struct{}, recentlyClosed bool) {
 	defer close(in.done)
-	defer os.RemoveAll(in.dir)
+	defer func() {
+		in.mu.Lock()
+		in.segments = nil
+		in.changed.Broadcast()
+		in.mu.Unlock()
+		os.RemoveAll(in.dir)
+	}()
 	if err := os.MkdirAll(in.dir, 0o700); err != nil {
 		in.stop(err)
 		return
+	}
+	if len(waitClosed) > 0 {
+		timer := time.NewTimer(2 * time.Second)
+		for _, done := range waitClosed {
+			select {
+			case <-done:
+			case <-ctx.Done():
+				timer.Stop()
+				in.stop(context.Canceled)
+				return
+			case <-timer.C:
+			}
+		}
+		timer.Stop()
 	}
 	// A source that drops is connected again at once. It is given up on only when it has sent
 	// nothing for the retry time and at least three connections in a row have brought nothing,
@@ -328,12 +395,25 @@ func (in *Input) pump(ctx context.Context) {
 	// starts the count again, so a source that blips now and then keeps playing.
 	var failingSince time.Time
 	failures := 0
+	takeoverRetries := 0
 	for ctx.Err() == nil {
 		delivered, err := in.read(ctx)
 		if ctx.Err() != nil {
 			break
 		}
-		if errors.Is(err, errPermanent) {
+		if recentlyClosed && !delivered && errors.Is(err, ErrNoTuner) && takeoverRetries < 4 {
+			// An HDHomeRun or upstream gateway may take a moment after TCP FIN to release
+			// the hardware tuner from an idle input we just stopped.
+			takeoverRetries++
+			select {
+			case <-ctx.Done():
+				in.stop(context.Canceled)
+				return
+			case <-time.After(150 * time.Millisecond):
+			}
+			continue
+		}
+		if errors.Is(err, errPermanent) || errors.Is(err, ErrRedirectInward) {
 			in.stop(fmt.Errorf("the channel stopped: %w", err))
 			return
 		}
@@ -441,17 +521,21 @@ func (in *Input) stop(err error) {
 func (in *Input) read(ctx context.Context) (delivered bool, _ error) {
 	reqCtx, reqCancel := context.WithCancel(ctx)
 	defer reqCancel()
+	reqCtx, chain := withLocalityChain(reqCtx, nil)
 	resp, err := in.get(reqCtx, in.locator)
 	if err != nil {
 		return false, err
 	}
+	stopBody := context.AfterFunc(reqCtx, func() { resp.Body.Close() })
+	defer stopBody()
 	guarded := newIdleTimeoutReader(resp.Body, reqCancel, in.readTimeout())
 	defer guarded.Close()
 	w := &segmentWriter{in: in}
 	defer w.close()
 	body := bufio.NewReaderSize(guarded, packet*348) // about 64 KiB
 	if start, _ := body.Peek(64); strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(string(start), "\uFEFF")), "#EXTM3U") {
-		err = in.followHLS(ctx, resp.Request.URL, body, w)
+		hlsCtx, _ := withLocalityChain(ctx, chain)
+		err = in.followHLS(hlsCtx, resp.Request.URL, body, w)
 	} else {
 		_, err = io.Copy(w, body)
 	}
@@ -484,6 +568,9 @@ func (in *Input) get(ctx context.Context, address string) (*http.Response, error
 
 // getRange asks the source for one address, with an optional HTTP Range header.
 func (in *Input) getRange(ctx context.Context, address, byteRange string) (*http.Response, error) {
+	if err := checkTargetLocality(ctx, address); err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
@@ -659,7 +746,11 @@ func (in *Input) segmentDue(now time.Time) bool {
 }
 
 func (in *Input) newSegment(now time.Time) (*os.File, error) {
-	path := filepath.Join(in.dir, fmt.Sprintf("%d.ts", now.UnixNano()))
+	in.mu.Lock()
+	in.nextSeg++
+	seq := in.nextSeg
+	in.mu.Unlock()
+	path := filepath.Join(in.dir, fmt.Sprintf("%d-%d.ts", now.UnixNano(), seq))
 	file, err := os.Create(path)
 	if err != nil {
 		return nil, err
@@ -732,13 +823,38 @@ func (in *Input) ReadFrom(ctx context.Context, at time.Time, w io.Writer, began 
 			current, offset = in.segments[0], 0
 			in.mu.Unlock()
 		}
+		file, err := os.Open(current.path)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				in.mu.Lock()
+				stillListed := false
+				for _, s := range in.segments {
+					if s.path == current.path {
+						stillListed = true
+						break
+					}
+				}
+				if !stillListed {
+					if len(in.segments) > 0 {
+						current, offset = in.segments[0], 0
+						in.mu.Unlock()
+						continue
+					}
+					stopped := in.stopped
+					in.mu.Unlock()
+					if stopped != nil {
+						return stopped
+					}
+					current, offset = segment{}, 0
+					continue
+				}
+				in.mu.Unlock()
+			}
+			return err
+		}
 		if began != nil {
 			began(current.start)
 			began = nil
-		}
-		file, err := os.Open(current.path)
-		if err != nil {
-			return err
 		}
 		for {
 			if ctx.Err() != nil {

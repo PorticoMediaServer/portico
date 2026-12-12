@@ -20,6 +20,7 @@ type watcher struct {
 	limit int // the most folders that may be held open
 
 	mu      sync.Mutex
+	closed  bool
 	folders map[int]watchedFolder // by the folder's open descriptor
 	open    map[string]int        // the descriptor of each folder watched
 	settle  settling
@@ -52,15 +53,25 @@ func newWatcher() *watcher {
 func (w *watcher) close() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.closed {
+		return
+	}
+	w.closed = true
 	for fd := range w.folders {
 		unix.Close(fd)
 	}
+	w.folders = map[int]watchedFolder{}
+	w.open = map[string]int{}
 	unix.Close(w.kq)
+	w.kq = -1
 }
 
 func (w *watcher) remove(library string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.closed {
+		return
+	}
 	for fd, f := range w.folders {
 		if f.library == library {
 			unix.Close(fd)
@@ -76,6 +87,9 @@ func (w *watcher) remove(library string) {
 func (w *watcher) add(library, folder string) (ok, fresh bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.closed {
+		return false, false
+	}
 	if _, watched := w.open[folder]; watched {
 		return true, false
 	}

@@ -94,7 +94,9 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 	path := input.Argument
 	if delivery != nil {
 		if e = h.loadTextRenditions(ctx, id, delivery); e != nil {
-			h.failed(ctx, id)
+			if ctx.Err() == nil {
+				h.failed(ctx, id)
+			}
 			return
 		}
 	}
@@ -110,8 +112,13 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 	if grid && delivery != nil && delivery.VideoAction == "copy" {
 		timeline, e = h.copyTimelineFor(ctx, id, input, remoteInput, duration)
 		if e != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			if delivery, e = h.downgradeCopyPlan(ctx, id, delivery); e != nil {
-				h.failedWith(ctx, id, FailureCopyTimeline, "")
+				if ctx.Err() == nil {
+					h.failedWith(ctx, id, FailureCopyTimeline, "")
+				}
 				return
 			}
 		}
@@ -166,7 +173,9 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 			}
 			input, remoteInput, e = h.joinedVideoInput(baseCtx, id, delivery, position, timeline)
 			if e != nil {
-				h.failedWith(baseCtx, id, FailureSourceUnreadable, "")
+				if baseCtx.Err() == nil {
+					h.failedWith(baseCtx, id, FailureSourceUnreadable, "")
+				}
 				return
 			}
 			ctx, releaseInput = input.BorrowContext(baseCtx)
@@ -190,7 +199,7 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 	}
 	burn, cleanupBurn, burnErr := h.prepareBurnInput(ctx, id, dir, position, delivery, input, remoteInput)
 	if burnErr != nil {
-		if h.retryMemoryPathError(id, dir, burnErr) {
+		if ctx.Err() != nil || h.retryMemoryPathError(id, dir, burnErr) {
 			return
 		}
 		h.failedWith(ctx, id, FailureConverter, "subtitle input unavailable")
@@ -739,7 +748,9 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 	}
 	if input.Validate != nil {
 		if err := validateOwnedInput(ctx, input.Validate); err != nil {
-			h.failedWith(ctx, id, FailureConverter, "")
+			if ctx.Err() == nil {
+				h.failedWith(ctx, id, FailureConverter, "")
+			}
 			return
 		}
 	}
@@ -848,10 +859,15 @@ func (h *HLS) failed(ctx context.Context, id string) bool {
 // written to the server log, which is the only history of failed conversions there is: a
 // stream never fails without one line there saying why, with the program and the folder.
 func (h *HLS) fail(ctx context.Context, id, code, diagnostic string) bool {
+	if ctx != nil && ctx.Err() != nil {
+		return false
+	}
 	h.mu.Lock()
 	moving := h.moving[id] != nil
-	if w, _ := ctx.Value(producerWindowKey{}).(*hlsWindow); w != nil {
-		moving = moving || w.spillCancelled || w.retired
+	if ctx != nil {
+		if w, _ := ctx.Value(producerWindowKey{}).(*hlsWindow); w != nil {
+			moving = moving || w.spillCancelled || w.retired
+		}
 	}
 	h.mu.Unlock()
 	if moving || h.memoryOutputPressure(id) {

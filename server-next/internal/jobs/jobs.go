@@ -139,6 +139,12 @@ type Runner struct {
 	ctx context.Context
 	log *slog.Logger
 
+	// opMu serializes short DB job state transitions (StartJob, RunJob, CancelJob, FinishJob,
+	// PauseJob) so a cancelled worker finishing an older runToken can never clobber a newly
+	// re-started job sharing the same row id. Lock order is always opMu -> mu; never held
+	// across k.Check or k.Run.
+	opMu sync.Mutex
+
 	mu     sync.Mutex
 	kinds  map[string]Kind
 	lanes  map[string]*lane
@@ -149,10 +155,11 @@ type Runner struct {
 
 // lane is one queue of jobs that run one at a time.
 type lane struct {
-	queue   []db.Job
-	working bool
-	current int64 // the job being run
-	stop    context.CancelFunc
+	queue    []db.Job
+	working  bool
+	current  int64 // the job being run
+	runToken uint64
+	stop     context.CancelFunc
 	// cancelled says the job being run was cancelled and is on its way out. Its row is
 	// already marked, and asking for the same work again queues it afresh.
 	cancelled bool
@@ -221,11 +228,13 @@ func (r *Runner) Start(ctx context.Context, kind string, req Request) (db.Job, e
 		sum := sha256.Sum256(append([]byte(kind+"\n"), payload...))
 		hash = hex.EncodeToString(sum[:])
 	}
+	r.opMu.Lock()
 	job, err := r.db.StartJob(ctx, db.NewJob{Kind: kind, Target: target, Payload: string(payload), OwnerID: req.UserID,
 		ProfileID: idempotencyProfileID, IdempotencyKey: req.IdempotencyKey, RequestHash: hash})
 	if err == nil && job.State == db.JobWaiting {
 		r.enqueue(k, job)
 	}
+	r.opMu.Unlock()
 	return job, err
 }
 
@@ -277,6 +286,8 @@ const Interrupted = "The server stopped unexpectedly twice while doing this, so 
 // server no longer has is ended as failed too.
 func (r *Runner) Resume() error {
 	unfinished, err := r.db.UnfinishedJobs(r.ctx)
+	r.opMu.Lock()
+	defer r.opMu.Unlock()
 	for _, job := range unfinished {
 		k, ok := r.Kind(job.Kind)
 		switch {
@@ -313,6 +324,8 @@ func (r *Runner) enqueue(k Kind, job db.Job) {
 
 // Cancel stops a job. Whatever it has done so far stays done.
 func (r *Runner) Cancel(ctx context.Context, job db.Job) error {
+	r.opMu.Lock()
+	defer r.opMu.Unlock()
 	r.mu.Lock()
 	for _, l := range r.lanes {
 		if l.current == job.ID && l.stop != nil {
@@ -349,26 +362,30 @@ func (r *Runner) work(l *lane) {
 		job := l.queue[0]
 		l.queue = l.queue[1:]
 		ctx, stop := context.WithCancel(r.ctx)
-		l.current, l.stop = job.ID, stop
+		l.runToken++
+		token := l.runToken
+		l.current, l.stop, l.cancelled = job.ID, stop, false
 		k := r.kinds[job.Kind]
 		r.mu.Unlock()
 
-		err := r.run(ctx, k, job)
+		err := r.run(ctx, k, job, l, token)
 		stopped := ctx.Err() != nil
 		stop()
+		r.opMu.Lock()
 		r.mu.Lock()
-		cancelled := l.cancelled
+		cancelled := l.cancelled || l.runToken != token
 		l.current, l.stop, l.cancelled = 0, nil, false
 		r.mu.Unlock()
 		switch {
-		case stopped && !cancelled:
+		case cancelled:
+			// The job was cancelled for this run token, and Cancel has recorded that.
+			// Nothing is recorded here, because the same work may already have been asked
+			// for again under the same row.
+		case stopped:
 			// The server is stopping in good order: the job waits for the next start.
 			pause, done := context.WithTimeout(context.Background(), 2*time.Second)
 			r.db.PauseJob(pause, job.ID)
 			done()
-		case stopped:
-			// The job was cancelled, and Cancel has recorded that. Nothing is recorded here,
-			// because the same work may already have been asked for again under the same row.
 		case errors.As(err, new(DoneWith)):
 			r.db.FinishJob(r.ctx, job.ID, db.JobDone, stored(err))
 		case err != nil:
@@ -377,13 +394,44 @@ func (r *Runner) work(l *lane) {
 		default:
 			r.db.FinishJob(r.ctx, job.ID, db.JobDone, "")
 		}
+		r.opMu.Unlock()
 	}
 }
 
-func (r *Runner) run(ctx context.Context, k Kind, job db.Job) (err error) {
+func (r *Runner) run(ctx context.Context, k Kind, job db.Job, l *lane, token uint64) (err error) {
 	// The job is marked as running, in a write of its own, before any of its work begins.
-	if ran, err := r.db.RunJob(ctx, job.ID); err != nil || !ran {
+	// Guard with opMu and runToken so a run cancelled before RunJob cannot steal a re-started row.
+	r.opMu.Lock()
+	r.mu.Lock()
+	stale := l.runToken != token || l.cancelled || ctx.Err() != nil
+	r.mu.Unlock()
+	if stale {
+		r.opMu.Unlock()
+		return nil
+	}
+	ran, err := r.db.RunJob(ctx, job.ID)
+	if err == nil && !ran {
+		r.mu.Lock()
+		if l.runToken == token {
+			l.cancelled = true
+		}
+		r.mu.Unlock()
+	}
+	r.opMu.Unlock()
+	if err != nil || !ran {
 		return err
+	}
+	cancelSelf := func() error {
+		r.opMu.Lock()
+		defer r.opMu.Unlock()
+		r.mu.Lock()
+		if l.runToken != token || l.cancelled {
+			r.mu.Unlock()
+			return nil
+		}
+		l.cancelled = true
+		r.mu.Unlock()
+		return r.db.CancelJob(ctx, job.ID)
 	}
 	work := Work{Job: job}
 	if err := json.Unmarshal([]byte(job.Payload), &work.Request); err != nil {
@@ -398,7 +446,7 @@ func (r *Runner) run(ctx context.Context, k Kind, job db.Job) (err error) {
 			return err
 		}
 		if !there || job.OwnerID == 0 {
-			return r.db.CancelJob(ctx, job.ID)
+			return cancelSelf()
 		}
 	}
 	if job.OwnerID != 0 && k.Access != Internal {
@@ -419,7 +467,7 @@ func (r *Runner) run(ctx context.Context, k Kind, job db.Job) (err error) {
 			}
 		}
 		if !allowed {
-			return r.db.CancelJob(ctx, job.ID)
+			return cancelSelf()
 		}
 	}
 	// A fault in a kind's code ends that job as failed and takes nothing else down.
@@ -442,11 +490,20 @@ func (r *Runner) run(ctx context.Context, k Kind, job db.Job) (err error) {
 		}
 	}
 	err = k.Run(ctx, work)
-	// The last count is always written, so a job that ends shows how far it really got.
+	// The last count is always written, so a job that ends shows how far it really got,
+	// unless this run was already cancelled (in which case a fresh run may own the row).
 	mu.Lock()
-	defer mu.Unlock()
-	if last != written {
-		r.db.JobProgress(context.WithoutCancel(ctx), job.ID, last[0], last[1])
+	final, changed := last, last != written
+	mu.Unlock()
+	if changed && ctx.Err() == nil {
+		r.opMu.Lock()
+		r.mu.Lock()
+		active := l.runToken == token && !l.cancelled
+		r.mu.Unlock()
+		if active {
+			r.db.JobProgress(context.WithoutCancel(ctx), job.ID, final[0], final[1])
+		}
+		r.opMu.Unlock()
 	}
 	return err
 }

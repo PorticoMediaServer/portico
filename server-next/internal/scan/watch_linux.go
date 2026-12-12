@@ -14,7 +14,11 @@ import (
 // watcher hears of changes in folders through the kernel (inotify), which costs nothing
 // while nothing changes. It says which library changed, not what: the scan finds that out.
 type watcher struct {
-	fd int
+	fdMu   sync.RWMutex
+	fd     int
+	wakeR  int
+	wakeW  int
+	closed bool
 
 	mu        sync.Mutex
 	libraries map[int32]string // by watch
@@ -31,14 +35,52 @@ func newWatcher() *watcher {
 	if err != nil {
 		return nil
 	}
-	return &watcher{fd: fd, libraries: map[int32]string{}}
+	var wake [2]int
+	if err := unix.Pipe2(wake[:], unix.O_NONBLOCK|unix.O_CLOEXEC); err != nil {
+		unix.Close(fd)
+		return nil
+	}
+	return &watcher{fd: fd, wakeR: wake[0], wakeW: wake[1], libraries: map[int32]string{}}
 }
 
-func (w *watcher) close() { unix.Close(w.fd) }
+func (w *watcher) wake() {
+	w.fdMu.RLock()
+	defer w.fdMu.RUnlock()
+	if w.closed || w.wakeW < 0 {
+		return
+	}
+	_, _ = unix.Write(w.wakeW, []byte{1})
+}
+
+func (w *watcher) close() {
+	w.fdMu.Lock()
+	defer w.fdMu.Unlock()
+	if w.closed {
+		return
+	}
+	w.closed = true
+	if w.fd >= 0 {
+		unix.Close(w.fd)
+		w.fd = -1
+	}
+	if w.wakeR >= 0 {
+		unix.Close(w.wakeR)
+		w.wakeR = -1
+	}
+	if w.wakeW >= 0 {
+		unix.Close(w.wakeW)
+		w.wakeW = -1
+	}
+}
 
 // remove drops every watch belonging to a library, e.g. when a mountpoint becomes a network
 // share or a new drive mounts over it.
 func (w *watcher) remove(library string) {
+	w.fdMu.RLock()
+	defer w.fdMu.RUnlock()
+	if w.closed || w.fd < 0 {
+		return
+	}
 	w.mu.Lock()
 	var wds []int32
 	for wd, lib := range w.libraries {
@@ -57,6 +99,11 @@ func (w *watcher) remove(library string) {
 // often the kernel's limit on watches is reached. A folder that is gone is not a failure.
 // fresh says the folder was not watched before, so changes in it until now went unheard.
 func (w *watcher) add(library, folder string) (ok, fresh bool) {
+	w.fdMu.RLock()
+	defer w.fdMu.RUnlock()
+	if w.closed || w.fd < 0 {
+		return false, false
+	}
 	wd, err := unix.InotifyAddWatch(w.fd, folder, watchMask)
 	if err != nil {
 		return errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ENOTDIR), false
@@ -71,15 +118,37 @@ func (w *watcher) add(library, folder string) (ok, fresh bool) {
 // run calls changed with the library of every change until ctx ends. When the kernel says it
 // lost changes, every watched library is reported.
 func (w *watcher) run(ctx context.Context, changed func(library string)) {
-	poll := []unix.PollFd{{Fd: int32(w.fd), Events: unix.POLLIN}}
+	stopWake := context.AfterFunc(ctx, w.wake)
+	defer stopWake()
+	w.fdMu.RLock()
+	if w.closed || w.fd < 0 {
+		w.fdMu.RUnlock()
+		return
+	}
+	fd, wakeR := w.fd, w.wakeR
+	w.fdMu.RUnlock()
+	poll := []unix.PollFd{
+		{Fd: int32(fd), Events: unix.POLLIN},
+		{Fd: int32(wakeR), Events: unix.POLLIN},
+	}
 	buf := make([]byte, 64<<10)
 	for ctx.Err() == nil {
+		poll[0].Revents, poll[1].Revents = 0, 0
 		if n, err := unix.Poll(poll, 500); err != nil && !errors.Is(err, unix.EINTR) {
 			return
 		} else if n <= 0 || poll[0].Revents == 0 {
 			continue
 		}
+		if ctx.Err() != nil {
+			return
+		}
+		w.fdMu.RLock()
+		if w.closed || w.fd < 0 {
+			w.fdMu.RUnlock()
+			return
+		}
 		n, err := unix.Read(w.fd, buf)
+		w.fdMu.RUnlock()
 		if err != nil {
 			if errors.Is(err, unix.EAGAIN) || errors.Is(err, unix.EINTR) {
 				continue
@@ -107,6 +176,9 @@ func (w *watcher) run(ctx context.Context, changed func(library string)) {
 			}
 		}
 		for library := range told {
+			if ctx.Err() != nil {
+				return
+			}
 			changed(library)
 		}
 	}

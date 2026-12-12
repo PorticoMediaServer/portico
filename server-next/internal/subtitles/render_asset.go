@@ -17,6 +17,13 @@ import (
 const MaxBinaryBytes = medialimits.MaxSubtitleFileMiB << 20
 const MaxAssetBytes = MaxBinaryBytes * 3 / 2
 
+// Package-private overrides for unit tests so boundary behavior can be verified without
+// allocating hundreds of megabytes.
+var (
+	maxBinaryBytes = MaxBinaryBytes
+	maxAssetBytes  = MaxAssetBytes
+)
+
 func BinaryLimitBytes() int { return medialimits.SubtitleFileBytes() }
 func AssetLimitBytes() int  { return medialimits.SubtitleAssetBytes() }
 
@@ -36,7 +43,7 @@ type RenderAsset struct {
 
 func DecodeRenderAsset(raw []byte) (RenderAsset, error) {
 	var a RenderAsset
-	if len(raw) > MaxAssetBytes || json.Unmarshal(raw, &a) != nil || a.Version != 2 || a.TimeDomain != "source-relative" || a.Renderer != "burn_in" || len(a.Data) == 0 {
+	if len(raw) > maxAssetBytes || json.Unmarshal(raw, &a) != nil || a.Version != 2 || a.TimeDomain != "source-relative" || a.Renderer != "burn_in" || len(a.Data) == 0 {
 		return a, ErrInput
 	}
 	if a.TextOnly {
@@ -49,11 +56,34 @@ func DecodeRenderAsset(raw []byte) (RenderAsset, error) {
 	}
 	return a, nil
 }
-func assetJSON(format string, data, companion []byte) ([]byte, error) {
-	if len(data)+len(companion) > MaxBinaryBytes {
+func marshalRenderAsset(a RenderAsset) ([]byte, error) {
+	if len(a.Data) == 0 {
+		return nil, ErrInput
+	}
+	if len(a.Data)+len(a.Companion) > maxBinaryBytes {
 		return nil, ErrCapacity
 	}
-	return json.Marshal(RenderAsset{Version: 2, TimeDomain: "source-relative", Renderer: "burn_in", Format: format, Data: data, Companion: companion})
+	if bytes.Equal(a.Authored, a.Data) {
+		a.Authored = nil
+	}
+	out, err := json.Marshal(a)
+	if err != nil {
+		return nil, err
+	}
+	if len(out) > maxAssetBytes && len(a.Authored) > 0 {
+		a.Authored = nil
+		out, err = json.Marshal(a)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(out) > maxAssetBytes {
+		return nil, ErrCapacity
+	}
+	return out, nil
+}
+func assetJSON(format string, data, companion []byte) ([]byte, error) {
+	return marshalRenderAsset(RenderAsset{Version: 2, TimeDomain: "source-relative", Renderer: "burn_in", Format: format, Data: data, Companion: companion})
 }
 func assetRenderer(raw []byte) string {
 	var h struct {
@@ -86,7 +116,7 @@ func CanonicalAssetWithLanguage(raw, companion []byte, format string, durationUS
 		if json.Unmarshal(canonical, &a) == nil {
 			a.Authored = original
 			a.Encoding = encoding
-			canonical, e = json.Marshal(a)
+			canonical, e = marshalRenderAsset(a)
 		}
 	}
 	return canonical, e
@@ -137,9 +167,15 @@ func CanonicalAsset(raw, companion []byte, format string, durationUS int64) ([]b
 		if len(companion) != 0 {
 			return nil, ErrInput
 		}
+		if len(raw) > maxBinaryBytes {
+			return nil, ErrCapacity
+		}
 		text, enc, e := decodeSubtitleText(raw, "")
 		if e != nil {
 			return nil, e
+		}
+		if len(text) > maxBinaryBytes {
+			return nil, ErrCapacity
 		}
 		if e = validateASS(text, durationUS); e != nil {
 			if e != ErrText {
@@ -148,17 +184,9 @@ func CanonicalAsset(raw, companion []byte, format string, durationUS int64) ([]b
 			if _, err := ParseASSAsText(text, durationUS); err != nil {
 				return nil, e
 			}
-			return json.Marshal(RenderAsset{Version: 2, TimeDomain: "source-relative", Renderer: "burn_in", Format: format, Data: text, Authored: raw, Encoding: enc, TextOnly: true})
+			return marshalRenderAsset(RenderAsset{Version: 2, TimeDomain: "source-relative", Renderer: "burn_in", Format: format, Data: text, Authored: raw, Encoding: enc, TextOnly: true})
 		}
-		out, e := assetJSON(format, text, nil)
-		if e != nil {
-			return nil, e
-		}
-		var a RenderAsset
-		_ = json.Unmarshal(out, &a)
-		a.Authored = raw
-		a.Encoding = enc
-		return json.Marshal(a)
+		return marshalRenderAsset(RenderAsset{Version: 2, TimeDomain: "source-relative", Renderer: "burn_in", Format: format, Data: text, Authored: raw, Encoding: enc})
 	case "srt", "vtt", "smi", "sami", "ttml", "dfxp":
 		if len(companion) != 0 {
 			return nil, ErrInput
@@ -216,25 +244,33 @@ func validatePGS(raw []byte) error {
 	return nil
 }
 func validateASS(raw []byte, durationUS int64) error {
-	lower := strings.ToLower(string(raw))
-	if !strings.Contains(lower, "[script info]") || !strings.Contains(lower, "[events]") || !strings.Contains(lower, "dialogue:") {
+	if bytes.IndexByte(raw, 0) >= 0 {
 		return ErrText
 	}
-	if strings.Contains(lower, "[fonts]") || strings.Contains(lower, "[graphics]") || strings.ContainsRune(lower, 0) {
+	normalized := strings.ReplaceAll(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\r", "\n")
+	lower := strings.ToLower(normalized)
+	if !strings.Contains(lower, "[script info]") || !strings.Contains(lower, "[events]") || !strings.Contains(lower, "dialogue:") {
 		return ErrText
 	}
 	// Preserve script order and overlapping events. ASS layers need not be sorted.
 	// Default to the standard 10-column ASS [Events] layout when Format: is omitted.
 	section := ""
 	fields := []string{"layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text"}
+	limitMS := int64(0)
+	if durationUS > 0 {
+		limitMS = durationUS/1000 + 2000
+	}
 	count := 0
-	for _, line := range strings.Split(string(raw), "\n") {
+	for _, line := range strings.Split(normalized, "\n") {
 		line = strings.TrimSpace(line)
-		if len(line) > MaxCueBytes*4 {
-			continue
-		}
 		if strings.HasPrefix(line, "[") {
 			section = strings.ToLower(line)
+			if section == "[fonts]" || section == "[graphics]" || strings.HasPrefix(section, "[fonts]") || strings.HasPrefix(section, "[graphics]") {
+				return ErrText
+			}
+			continue
+		}
+		if len(line) > MaxCueBytes*4 {
 			continue
 		}
 		if section != "[events]" {
@@ -275,7 +311,18 @@ func validateASS(raw []byte, durationUS int64) error {
 					}
 				}
 			}
-			if start < 0 || end <= start || end > MaxDurationMS || durationUS > 0 && end*1000 > durationUS+2000000 {
+			if start < 0 || end <= start || end > MaxDurationMS || start > MaxDurationMS {
+				continue
+			}
+			if limitMS > 0 {
+				if start >= limitMS {
+					continue
+				}
+				if end > limitMS {
+					end = limitMS
+				}
+			}
+			if end <= start {
 				continue
 			}
 			count++

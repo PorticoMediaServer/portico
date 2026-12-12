@@ -104,16 +104,20 @@ type Service struct {
 }
 
 type running struct {
-	folder       string
-	sourceID     int64
-	channelID    int64
-	endsAt       time.Time
-	stop         context.CancelFunc
-	done         chan struct{}
-	byHand       atomic.Bool
-	yielded      atomic.Bool
-	written      atomic.Int64 // total bytes on disk for this active recording file
-	scannedBytes atomic.Int64 // bytes already accounted for in DB files table
+	folder        string
+	sourceID      int64
+	channelID     int64
+	endsAt        time.Time
+	stop          context.CancelFunc
+	cancelPost    context.CancelFunc
+	tunerReleased chan struct{}
+	done          chan struct{}
+	tunerFreed    atomic.Bool
+	byHand        atomic.Bool
+	yielded       atomic.Bool
+	deleted       atomic.Bool
+	written       atomic.Int64 // total bytes on disk for this active recording file
+	scannedBytes  atomic.Int64 // bytes already accounted for in DB files table
 }
 
 // New makes the service; Run starts the recorder.
@@ -370,13 +374,16 @@ func (s *Service) start(ctx context.Context, r db.Recording, end time.Time) {
 	}
 	s.db.RecordingStarted(ctx, r.ID, reason, s.now())
 	work, cancel := context.WithDeadline(context.WithoutCancel(ctx), end)
+	postCtx, cancelPost := context.WithCancel(context.WithoutCancel(ctx))
 	run := &running{
-		stop:      cancel,
-		folder:    opts.Folder,
-		sourceID:  sourceID,
-		channelID: r.ChannelID,
-		endsAt:    r.EndsAt,
-		done:      make(chan struct{}),
+		stop:          cancel,
+		cancelPost:    cancelPost,
+		folder:        opts.Folder,
+		sourceID:      sourceID,
+		channelID:     r.ChannelID,
+		endsAt:        r.EndsAt,
+		tunerReleased: make(chan struct{}),
+		done:          make(chan struct{}),
 	}
 	run.written.Store(initialSize)
 	run.scannedBytes.Store(initialSize)
@@ -384,35 +391,61 @@ func (s *Service) start(ctx context.Context, r db.Recording, end time.Time) {
 	s.running[r.ID] = run
 	s.mu.Unlock()
 	go func() {
+		var releaseOnce sync.Once
+		releaseTuner := func() {
+			releaseOnce.Do(func() {
+				cancel()
+				in.Leave(use)
+				file.Close()
+				run.tunerFreed.Store(true)
+				close(run.tunerReleased)
+			})
+		}
 		defer func() {
-			cancel()
-			in.Leave(use)
-			file.Close()
+			releaseTuner()
+			cancelPost()
 			s.mu.Lock()
 			delete(s.running, r.ID)
 			s.mu.Unlock()
 			close(run.done)
 		}()
-		title := func() {
+		title := func(tctx context.Context) {
+			if run.deleted.Load() || tctx.Err() != nil {
+				return
+			}
 			writtenAtScan := run.written.Load()
-			if err := s.scanLibrary(context.WithoutCancel(ctx), lib); err != nil {
-				s.log.Warn("scanning Recorded TV failed", "error", err)
+			if err := s.scanLibrary(tctx, lib); err != nil {
+				if !run.deleted.Load() && tctx.Err() == nil {
+					s.log.Warn("scanning Recorded TV failed", "error", err)
+				}
+				return
+			}
+			if run.deleted.Load() {
 				return
 			}
 			run.scannedBytes.Store(writtenAtScan)
-			item, err := s.db.ItemForFile(context.WithoutCancel(ctx), lib.ID, dir, name)
+			item, err := s.db.ItemForFile(tctx, lib.ID, dir, name)
 			if err != nil {
-				s.log.Warn("the scan made no title of a recording", "file", name, "error", err)
+				if !run.deleted.Load() && tctx.Err() == nil {
+					s.log.Warn("the scan made no title of a recording", "file", name, "error", err)
+				}
 				return
 			}
-			s.db.RecordingTitle(context.WithoutCancel(ctx), r.ID, item)
+			if run.deleted.Load() {
+				return
+			}
+			s.db.RecordingTitle(context.WithoutCancel(tctx), r.ID, item)
 		}
 		// The title appears a moment after recording begins, so it can be watched from its start.
+		initialTitleDone := make(chan struct{})
 		go func() {
+			defer close(initialTitleDone)
+			timer := time.NewTimer(3 * time.Second)
+			defer timer.Stop()
 			select {
 			case <-work.Done():
-			case <-time.After(3 * time.Second):
-				title()
+			case <-timer.C:
+				title(work)
 			}
 		}()
 		var sessionBytes atomic.Int64
@@ -422,8 +455,10 @@ func (s *Service) start(ctx context.Context, r db.Recording, end time.Time) {
 			onWrite: func(n int64) { sessionBytes.Add(n); run.written.Add(n) },
 		}
 		err := in.Read(work, time.Time{}, rc)
+		inStopped := in.Stopped()
 		state, why := db.RecordingRecorded, ""
 		current, _ := s.db.Recording(context.WithoutCancel(ctx), r.PublicID)
+		serverStopping := false
 		switch {
 		case errors.Is(err, errNoRoom):
 			state, why = db.RecordingPartial, "Space ran out"
@@ -439,16 +474,24 @@ func (s *Service) start(ctx context.Context, r db.Recording, end time.Time) {
 				state = db.RecordingPartial
 			}
 		case ctx.Err() != nil:
-			return // the server is stopping: the restart carries on and marks it partly recorded
-		case errors.Is(err, live.ErrNoTuner) || errors.Is(in.Stopped(), live.ErrNoTuner):
+			serverStopping = true
+		case errors.Is(err, live.ErrNoTuner) || errors.Is(inStopped, live.ErrNoTuner):
 			state, why = db.RecordingPartial, "Every tuner was busy"
 		default:
 			state, why = db.RecordingPartial, "The source stopped"
 		}
 		file.Sync()
-		if info, statErr := file.Stat(); statErr == nil && info.Size() == 0 {
+		info, statErr := file.Stat()
+		// Release the tuner and close the file before running the serialized library scan
+		// so back-to-back recordings (yieldPadAfter) acquire the tuner immediately.
+		releaseTuner()
+		<-initialTitleDone
+		if serverStopping || run.deleted.Load() {
+			return // server stopping (restart marks partial) or deleted by user
+		}
+		if statErr == nil && info.Size() == 0 {
 			// Nothing came: there is nothing to play, so it fails and leaves no title behind.
-			s.discardEmpty(context.WithoutCancel(ctx), r, why)
+			s.discardEmpty(postCtx, r, why)
 			return
 		}
 		if sessionBytes.Load() == 0 {
@@ -460,8 +503,11 @@ func (s *Service) start(ctx context.Context, r db.Recording, end time.Time) {
 				why = "Nothing came from the source"
 			}
 		}
-		title()
-		s.finishRecording(context.WithoutCancel(ctx), r, state, why, s.now())
+		title(postCtx)
+		if run.deleted.Load() {
+			return
+		}
+		s.finishRecording(postCtx, r, state, why, s.now())
 	}()
 }
 
@@ -472,6 +518,9 @@ func (s *Service) yieldPadAfter(sourceID, exceptChannel int64, now time.Time) bo
 	s.mu.Lock()
 	var candidate *running
 	for _, run := range s.running {
+		if run.tunerFreed.Load() {
+			continue
+		}
 		if run.sourceID == sourceID && run.channelID != exceptChannel && !now.Before(run.endsAt) {
 			if candidate == nil || run.endsAt.Before(candidate.endsAt) {
 				candidate = run
@@ -485,7 +534,7 @@ func (s *Service) yieldPadAfter(sourceID, exceptChannel int64, now time.Time) bo
 	candidate.yielded.Store(true)
 	candidate.stop()
 	select {
-	case <-candidate.done:
+	case <-candidate.tunerReleased:
 	case <-time.After(2 * time.Second):
 	}
 	return true
@@ -857,4 +906,3 @@ func (s *Service) FollowRules(ctx context.Context) error {
 	}
 	return nil
 }
-

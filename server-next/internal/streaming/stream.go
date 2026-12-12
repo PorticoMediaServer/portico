@@ -172,6 +172,9 @@ type producerWindowKey struct{}
 func (h *HLS) cancelRenditionsLocked(id string) {
 	for key, cancel := range h.active {
 		if key != id && producerSession(key) == id && cancel != nil {
+			if w := h.windows[key]; w != nil {
+				w.retired = true
+			}
 			cancel()
 		}
 	}

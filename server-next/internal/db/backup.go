@@ -55,7 +55,17 @@ func (d *DB) BackupTo(ctx context.Context, path string, progress func(left int))
 	if err != nil {
 		return fmt.Errorf("starting the backup: %w", err)
 	}
-	finish := func() error { return step(func(any) error { return b.Finish() }) }
+	// The backup object is the write connection's: finish it there even when the caller's
+	// context has already been cancelled.
+	finish := func() error {
+		req := writeRequest{ctx: context.Background(), raw: func(any) error { return b.Finish() }, done: make(chan error, 1)}
+		select {
+		case d.queues[Background] <- req:
+			return <-req.done
+		case <-d.closed:
+			return errClosed
+		}
+	}
 	for {
 		var more bool
 		var left int
@@ -66,21 +76,17 @@ func (d *DB) BackupTo(ctx context.Context, path string, progress func(left int))
 			return err
 		})
 		if err != nil {
-			// The backup object is the write connection's: it is finished there even when the
-			// caller has given up.
-			req := writeRequest{ctx: context.Background(), raw: func(any) error { return b.Finish() }, done: make(chan error, 1)}
-			select {
-			case d.queues[Background] <- req:
-				<-req.done
-			case <-d.closed:
-			}
+			_ = finish()
 			return err
 		}
 		if progress != nil {
 			progress(left)
 		}
 		if !more {
-			return finish()
+			if err := finish(); err != nil {
+				return err
+			}
+			return ctx.Err()
 		}
 	}
 }
