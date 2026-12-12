@@ -51,8 +51,10 @@ type DB struct {
 	path       string
 	helper     *sql.DB
 	helperDone chan struct{}
+	drainWake  chan struct{}
 	// backingUp is set while an online backup runs. See checkpointHelper.
 	backingUp atomic.Bool
+	profile   memoryProfile
 
 	// titleData is the title data file the reads use, or nil. See titledata.go.
 	titleData  atomic.Pointer[titleData]
@@ -83,23 +85,28 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	if err := checkIsOurs(ctx, path); err != nil {
 		return nil, err
 	}
-	write, err := open(path, "rwc", 1, writeCacheKiB)
+	profile := currentMemoryProfile()
+	write, err := openWithLimit(path, "rwc", 1, profile.writeCacheKiB, profile.keptStatements)
 	if err != nil {
 		return nil, err
 	}
-	d := &DB{writeConn: write, closed: make(chan struct{}), path: path, helperDone: make(chan struct{}), changed: make(chan struct{}, 1), commitCh: make(chan struct{})}
+	d := &DB{
+		writeConn: write, closed: make(chan struct{}), path: path,
+		helperDone: make(chan struct{}), drainWake: make(chan struct{}, 1),
+		changed: make(chan struct{}, 1), commitCh: make(chan struct{}), profile: profile,
+	}
 	d.upgradesDone = make(chan struct{})
 	d.queues[User], d.queues[Background] = make(chan writeRequest), make(chan writeRequest)
 	if err := d.ensureSchema(ctx); err != nil {
 		write.Close()
 		return nil, err
 	}
-	if d.read, err = open(path, "ro", 8, readCacheKiB); err != nil {
+	if d.read, err = openWithLimit(path, "ro", profile.readConns, profile.readCacheKiB, profile.keptStatements); err != nil {
 		write.Close()
 		return nil, err
 	}
 	d.marks.boot = time.Now().UnixNano()
-	if d.helper, err = open(path, "rw", 1, 0); err != nil {
+	if d.helper, err = openWithLimit(path, "rw", 1, 0, profile.keptStatements); err != nil {
 		write.Close()
 		d.read.Close()
 		return nil, err
@@ -112,7 +119,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	}
 	// The helper never waits long for anyone: what it cannot do now it does next time.
 	d.helper.Exec(`PRAGMA busy_timeout = 50`)
-	if d.guide, err = openGuide(ctx, guidePath(path)); err != nil {
+	if d.guide, err = openGuideWithProfile(ctx, guidePath(path), profile); err != nil {
 		write.Close()
 		d.read.Close()
 		d.helper.Close()
@@ -174,6 +181,10 @@ func checkIsOurs(ctx context.Context, path string) error {
 }
 
 func open(path, mode string, conns, cacheKiB int) (*sql.DB, error) {
+	return openWithLimit(path, mode, conns, cacheKiB, keptStatements)
+}
+
+func openWithLimit(path, mode string, conns, cacheKiB, stmtLimit int) (*sql.DB, error) {
 	q := url.Values{}
 	q.Set("mode", mode)
 	q.Set("_txlock", "immediate")
@@ -191,7 +202,7 @@ func open(path, mode string, conns, cacheKiB int) (*sql.DB, error) {
 		if err != nil {
 			return nil, err
 		}
-		conn := sql.OpenDB(keepStatements{connector})
+		conn := sql.OpenDB(keepStatements{Connector: connector, limit: stmtLimit})
 		// All of them stay open between requests, and so keep their statements and their
 		// page caches; database/sql would otherwise close all but two after a busy moment.
 		conn.SetMaxOpenConns(conns)

@@ -114,10 +114,12 @@ func (r *run) bookUnits(f *folder) []unit {
 	return units
 }
 
+var nameReplacer = strings.NewReplacer("_", " ", ".", " ")
+
 // cleanName is a file's name as a title: no extension, dots and underscores as spaces.
 func cleanName(name string) string {
 	name = strings.TrimSuffix(name, path.Ext(name))
-	return strings.Join(strings.Fields(strings.NewReplacer("_", " ", ".", " ").Replace(name)), " ")
+	return strings.Join(strings.Fields(nameReplacer.Replace(name)), " ")
 }
 
 // issueNumber finds the issue number at the end of a comic's name: "Saga 012", "Saga #12",

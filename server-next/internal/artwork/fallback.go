@@ -2,6 +2,7 @@ package artwork
 
 import (
 	"bytes"
+	"container/list"
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"image/png"
 	"path/filepath"
 
+	"github.com/PorticoMediaServer/portico/server-next/internal/hostlimits"
 	"github.com/PorticoMediaServer/portico/server-next/internal/secrets"
 )
 
@@ -56,6 +58,21 @@ type FallbackSpec struct {
 type fallbackCacheKey struct {
 	spec    FallbackSpec
 	variant string
+}
+
+type fallbackCacheEntry struct {
+	key  fallbackCacheKey
+	data []byte
+}
+
+func fallbackCacheLimitBytes(memory int64) int64 {
+	if memory > 0 && memory <= 768<<20 {
+		return 16 << 20
+	}
+	if memory > 0 && memory < 2<<30 {
+		return 24 << 20
+	}
+	return 48 << 20
 }
 
 type fallbackPair struct {
@@ -143,7 +160,11 @@ func (s *Store) initFallbacks() error {
 		}
 		s.fallbackByID = byID
 		s.fallbackIDs = ids
-		s.fallbackCache = make(map[fallbackCacheKey][]byte)
+		s.fallbackCache = make(map[fallbackCacheKey]*list.Element)
+		s.fallbackOrder = list.New()
+		if s.fallbackLimit <= 0 {
+			s.fallbackLimit = fallbackCacheLimitBytes(hostlimits.EffectiveMemoryBytes())
+		}
 	})
 	return s.fallbackErr
 }
@@ -182,57 +203,98 @@ func fallbackSizeChoice(aspect FallbackAspect, w, h int) (variant string, width,
 	return "large", lw, lh
 }
 
+func (s *Store) getFallbackCache(key fallbackCacheKey) []byte {
+	s.fallbackMu.Lock()
+	defer s.fallbackMu.Unlock()
+	if elem, ok := s.fallbackCache[key]; ok {
+		s.fallbackOrder.MoveToFront(elem)
+		return elem.Value.(*fallbackCacheEntry).data
+	}
+	return nil
+}
+
+func (s *Store) putFallbackCache(key fallbackCacheKey, data []byte) []byte {
+	s.fallbackMu.Lock()
+	defer s.fallbackMu.Unlock()
+	if elem, ok := s.fallbackCache[key]; ok {
+		s.fallbackOrder.MoveToFront(elem)
+		return elem.Value.(*fallbackCacheEntry).data
+	}
+	if s.fallbackCache == nil {
+		s.fallbackCache = make(map[fallbackCacheKey]*list.Element)
+		s.fallbackOrder = list.New()
+	}
+	limit := s.fallbackLimit
+	if limit <= 0 {
+		limit = fallbackCacheLimitBytes(hostlimits.EffectiveMemoryBytes())
+		s.fallbackLimit = limit
+	}
+	size := int64(len(data))
+	if size <= limit {
+		elem := s.fallbackOrder.PushFront(&fallbackCacheEntry{key: key, data: data})
+		s.fallbackCache[key] = elem
+		s.fallbackBytes += size
+		for s.fallbackBytes > limit && s.fallbackOrder.Len() > 1 {
+			oldest := s.fallbackOrder.Back()
+			entry := oldest.Value.(*fallbackCacheEntry)
+			s.fallbackOrder.Remove(oldest)
+			delete(s.fallbackCache, entry.key)
+			s.fallbackBytes -= int64(len(entry.data))
+		}
+	}
+	return data
+}
+
 func (s *Store) readFallback(spec FallbackSpec, w, h int) ([]byte, string, error) {
 	variant, width, height := fallbackSizeChoice(spec.Aspect, w, h)
 	key := fallbackCacheKey{spec: spec, variant: variant}
-	s.fallbackMu.RLock()
-	cached := s.fallbackCache[key]
-	s.fallbackMu.RUnlock()
-	if cached != nil {
+	if cached := s.getFallbackCache(key); cached != nil {
 		return cached, "image/png", nil
 	}
-	rendered := RenderFallbackImage(spec, width, height)
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, rendered); err != nil {
+	data, err := s.fallbackFlight.do(key, func() ([]byte, error) {
+		if cached := s.getFallbackCache(key); cached != nil {
+			return cached, nil
+		}
+		rendered := RenderFallbackImage(spec, width, height)
+		buf := acquireEncodeBuf()
+		defer releaseEncodeBuf(buf)
+		if err := png.Encode(buf, rendered); err != nil {
+			return nil, err
+		}
+		// Copy to an exact-sized slice so the cache never retains bytes.Buffer growth slack.
+		return s.putFallbackCache(key, bytes.Clone(buf.Bytes())), nil
+	})
+	if err != nil {
 		return nil, "", err
 	}
-	data := buf.Bytes()
-	s.fallbackMu.Lock()
-	if existing := s.fallbackCache[key]; existing != nil {
-		data = existing
-	} else {
-		s.fallbackCache[key] = data
-	}
-	s.fallbackMu.Unlock()
 	return data, "image/png", nil
 }
 
 func (s *Store) readFallbackAmbient(spec FallbackSpec, variant string) ([]byte, string, error) {
 	key := fallbackCacheKey{spec: spec, variant: variant}
-	s.fallbackMu.RLock()
-	cached := s.fallbackCache[key]
-	s.fallbackMu.RUnlock()
-	if cached != nil {
+	if cached := s.getFallbackCache(key); cached != nil {
 		return cached, "image/png", nil
 	}
-	smallBytes, _, err := s.readFallback(spec, 1, 1)
+	data, err := s.fallbackFlight.do(key, func() ([]byte, error) {
+		if cached := s.getFallbackCache(key); cached != nil {
+			return cached, nil
+		}
+		smallBytes, _, err := s.readFallback(spec, 1, 1)
+		if err != nil {
+			return nil, err
+		}
+		source, _, err := image.Decode(bytes.NewReader(smallBytes))
+		if err != nil {
+			return nil, err
+		}
+		encoded, err := ambientPNG(source, variant == AmbientVariantV2)
+		if err != nil {
+			return nil, err
+		}
+		return s.putFallbackCache(key, encoded), nil
+	})
 	if err != nil {
 		return nil, "", err
 	}
-	source, _, err := image.Decode(bytes.NewReader(smallBytes))
-	if err != nil {
-		return nil, "", err
-	}
-	data, err := ambientPNG(source, variant == AmbientVariantV2)
-	if err != nil {
-		return nil, "", err
-	}
-	s.fallbackMu.Lock()
-	if existing := s.fallbackCache[key]; existing != nil {
-		data = existing
-	} else {
-		s.fallbackCache[key] = data
-	}
-	s.fallbackMu.Unlock()
 	return data, "image/png", nil
 }

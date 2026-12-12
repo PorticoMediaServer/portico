@@ -20,6 +20,34 @@ import (
 // fold reduces a title to its letters and digits in lower case, so "Heat", "heat." and "HEAT"
 // are one name.
 func fold(s string) string {
+	ascii := true
+	alreadyFolded := true
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 0x80 {
+			ascii = false
+			break
+		}
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+			alreadyFolded = false
+		}
+	}
+	if ascii {
+		if alreadyFolded {
+			return s
+		}
+		buf := make([]byte, 0, len(s))
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			switch {
+			case c >= 'a' && c <= 'z', c >= '0' && c <= '9':
+				buf = append(buf, c)
+			case c >= 'A' && c <= 'Z':
+				buf = append(buf, c+('a'-'A'))
+			}
+		}
+		return string(buf)
+	}
 	return strings.Map(func(r rune) rune {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			return unicode.ToLower(r)
@@ -75,7 +103,7 @@ func FileTitle(libraryKind, rel string) (string, int) {
 func title(file *found) (string, int) {
 	name, year := file.reading.PreferredTitle()
 	if name == "" {
-		name = strings.TrimSpace(strings.NewReplacer(".", " ", "_", " ").Replace(strings.TrimSuffix(path.Base(file.rel), path.Ext(file.rel))))
+		name = strings.TrimSpace(nameReplacer.Replace(strings.TrimSuffix(path.Base(file.rel), path.Ext(file.rel))))
 	}
 	if name == "" {
 		name = path.Base(file.rel)

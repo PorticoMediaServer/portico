@@ -83,8 +83,11 @@ func source(distance int) Source {
 		return AncestorFolder
 	}
 }
+
+var cleanReplacer = strings.NewReplacer(".", " ", "_", " ")
+
 func clean(s string) string {
-	s = strings.NewReplacer(".", " ", "_", " ").Replace(s)
+	s = cleanReplacer.Replace(s)
 	s = strings.TrimSpace(strings.Trim(s, " -"))
 	for _, pair := range []string{"[]", "()", "{}"} {
 		if strings.HasPrefix(s, pair[:1]) && !strings.Contains(s, pair[1:]) {
@@ -94,7 +97,13 @@ func clean(s string) string {
 			s = strings.TrimSuffix(s, pair[1:])
 		}
 	}
-	return norm.NFC.String(strings.Join(strings.Fields(s), " "))
+	joined := strings.Join(strings.Fields(s), " ")
+	for i := 0; i < len(joined); i++ {
+		if joined[i] >= 0x80 {
+			return norm.NFC.String(joined)
+		}
+	}
+	return joined
 }
 func same(a, b string) bool {
 	key := func(s string) string {

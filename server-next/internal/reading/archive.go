@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"strings"
+	"sync"
 	"unicode"
 )
 
@@ -166,6 +167,13 @@ func (a *archive) read(name string, limit int64) ([]byte, error) {
 	return data, nil
 }
 
+var zipTailPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 22+65535)
+		return &b
+	},
+}
+
 // checkDirectory finds the archive's end record and refuses an archive whose list of entries
 // is longer than maxEntries or larger than maxDirectory, so a small file cannot make the
 // server hold a list of millions. Archives over 4 GB or 65,535 entries keep these counts in a
@@ -176,7 +184,9 @@ func checkDirectory(r io.ReaderAt, size int64) error {
 		return errDamaged
 	}
 	tailLen := min(size, endLen+65535)
-	tail := make([]byte, tailLen)
+	bufPtr := zipTailPool.Get().(*[]byte)
+	defer zipTailPool.Put(bufPtr)
+	tail := (*bufPtr)[:tailLen]
 	if _, err := r.ReadAt(tail, size-tailLen); err != nil && err != io.EOF {
 		return errDamaged
 	}
@@ -192,19 +202,19 @@ func checkDirectory(r io.ReaderAt, size int64) error {
 		if locator < 0 {
 			return errDamaged
 		}
-		buf := make([]byte, locatorLen)
-		if _, err := r.ReadAt(buf, locator); err != nil || !bytes.Equal(buf[:4], []byte("PK\x06\x07")) {
+		var locBuf [locatorLen]byte
+		if _, err := r.ReadAt(locBuf[:], locator); err != nil || !bytes.Equal(locBuf[:4], []byte("PK\x06\x07")) {
 			return errDamaged
 		}
-		offset := binary.LittleEndian.Uint64(buf[8:])
+		offset := binary.LittleEndian.Uint64(locBuf[8:])
 		if offset > uint64(size-end64Len) {
 			return errDamaged
 		}
-		buf = make([]byte, end64Len)
-		if _, err := r.ReadAt(buf, int64(offset)); err != nil || !bytes.Equal(buf[:4], []byte("PK\x06\x06")) {
+		var end64Buf [end64Len]byte
+		if _, err := r.ReadAt(end64Buf[:], int64(offset)); err != nil || !bytes.Equal(end64Buf[:4], []byte("PK\x06\x06")) {
 			return errDamaged
 		}
-		entries, listSize = binary.LittleEndian.Uint64(buf[32:]), binary.LittleEndian.Uint64(buf[40:])
+		entries, listSize = binary.LittleEndian.Uint64(end64Buf[32:]), binary.LittleEndian.Uint64(end64Buf[40:])
 	}
 	if entries > maxEntries || listSize > maxDirectory {
 		return errDamaged

@@ -89,14 +89,24 @@ func (l *Load) Sample() {
 	for first < len(l.live) && !l.live[first].at.After(now.Add(-liveSpan)) {
 		first++
 	}
-	l.live = l.live[first:]
+	if first > 0 {
+		n := copy(l.live, l.live[first:])
+		clear(l.live[n:])
+		l.live = l.live[:n]
+	}
 
 	start := now.Truncate(time.Hour)
 	if n := len(l.hours); n == 0 || !l.hours[n-1].start.Equal(start) {
 		l.hours = append(l.hours, hour{start: start, sums: map[string]float64{}, counts: map[string]int{}})
 	}
-	for len(l.hours) > 0 && !l.hours[0].start.After(start.Add(-dayHours*time.Hour)) {
-		l.hours = l.hours[1:]
+	firstHour := 0
+	for firstHour < len(l.hours) && !l.hours[firstHour].start.After(start.Add(-dayHours*time.Hour)) {
+		firstHour++
+	}
+	if firstHour > 0 {
+		n := copy(l.hours, l.hours[firstHour:])
+		clear(l.hours[n:])
+		l.hours = l.hours[:n]
 	}
 	current := l.hours[len(l.hours)-1]
 	for name, v := range values {

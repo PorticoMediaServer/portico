@@ -17,8 +17,10 @@ var extraSuffixes = []struct{ suffix, kind string }{
 		"behind_the_scenes"}, {"-interview", "interview"}, {"-scene", "scene"}, {"-short", "short"}, {"-other", "other"},
 }
 
+var extraFolderReplacer = strings.NewReplacer("-", " ", "_", " ")
+
 func extraFolder(s string, episodic bool) (string, bool) {
-	s = strings.ToLower(strings.Join(strings.Fields(strings.NewReplacer("-", " ", "_", " ").Replace(s)), " "))
+	s = strings.ToLower(strings.Join(strings.Fields(extraFolderReplacer.Replace(s)), " "))
 	if episodic && s == "specials" {
 		return "", false
 	}

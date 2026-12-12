@@ -24,6 +24,9 @@ var articles = map[string][]string{
 
 // Fold removes case and accents: "Éclair" and "eclair" fold to the same text.
 func Fold(value string) string {
+	if folded, ok := foldASCII(value); ok {
+		return folded
+	}
 	value = cases.Fold().String(strings.TrimSpace(value))
 	value = norm.NFD.String(value)
 	var b strings.Builder
@@ -50,6 +53,43 @@ func Fold(value string) string {
 		}
 	}
 	return norm.NFC.String(b.String())
+}
+
+func isASCIISpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r'
+}
+
+func foldASCII(value string) (string, bool) {
+	hasUpper := false
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if c >= 0x80 {
+			return "", false
+		}
+		if c >= 'A' && c <= 'Z' {
+			hasUpper = true
+		}
+	}
+	start, end := 0, len(value)
+	for start < end && isASCIISpace(value[start]) {
+		start++
+	}
+	for end > start && isASCIISpace(value[end-1]) {
+		end--
+	}
+	value = value[start:end]
+	if !hasUpper {
+		return value, true
+	}
+	buf := make([]byte, len(value))
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		buf[i] = c
+	}
+	return string(buf), true
 }
 
 // Key honors an explicit sort title without removing its articles.
@@ -95,7 +135,18 @@ func stripLeading(value string) string {
 // integer overflow. The leading digit keeps numeric titles in the # bucket.
 // Equal numeric values (including leading zeroes) share a key; the item id breaks ties.
 func natural(value string) string {
+	hasDigit := false
+	for i := 0; i < len(value); i++ {
+		if value[i] >= '0' && value[i] <= '9' {
+			hasDigit = true
+			break
+		}
+	}
+	if !hasDigit {
+		return value
+	}
 	var b strings.Builder
+	b.Grow(len(value) + 16)
 	for i := 0; i < len(value); {
 		if value[i] < '0' || value[i] > '9' {
 			b.WriteByte(value[i])

@@ -117,3 +117,34 @@ func CachedRuntimeIdentity(ctx context.Context, executable string) (string, bool
 	}
 	return entry.identity, true
 }
+
+// VerifiedRuntimeIdentity returns a completed native generation only after
+// immediately re-statting every executable, library, alias and search directory
+// in its closure (including ctime and inode). Unlike CachedRuntimeIdentity, it
+// never skips verification inside a time window, so replacement or in-place
+// edits invalidate on the very next call without re-hashing unchanged files.
+func VerifiedRuntimeIdentity(ctx context.Context, executable string) (string, bool) {
+	if ctx == nil || ctx.Err() != nil {
+		return "", false
+	}
+	key := runtimeGenerationKey(executable, configuredLibraries())
+	runtimeGenerations.Lock()
+	entry, found := runtimeGenerations.entries[key]
+	runtimeGenerations.Unlock()
+	if !found {
+		return "", false
+	}
+	if !entry.watch.generationCurrent(ctx) {
+		return "", false
+	}
+	if ctx.Err() != nil || key != runtimeGenerationKey(executable, configuredLibraries()) {
+		return "", false
+	}
+	runtimeGenerations.Lock()
+	if current, ok := runtimeGenerations.entries[key]; ok && current.identity == entry.identity {
+		current.checked = time.Now()
+		runtimeGenerations.entries[key] = current
+	}
+	runtimeGenerations.Unlock()
+	return entry.identity, true
+}

@@ -186,11 +186,15 @@ func (d *DB) StartSearch(path string, log *slog.Logger) {
 	go ix.run(!current)
 }
 
-func openSearchFile(path, mode string, conns int, journal, synchronous string) (*sql.DB, error) {
+func openSearchFile(path, mode string, conns, cacheKiB int, journal, synchronous string) (*sql.DB, error) {
 	q := url.Values{}
 	q.Set("mode", mode)
 	q.Set("_txlock", "immediate")
-	for _, pragma := range []string{"busy_timeout(5000)", "journal_mode(" + journal + ")", "synchronous(" + synchronous + ")", "cache_size(-8192)"} {
+	if cacheKiB <= 0 {
+		cacheKiB = 8 << 10
+	}
+	for _, pragma := range []string{"busy_timeout(5000)", "journal_mode(" + journal + ")", "synchronous(" + synchronous + ")",
+		"cache_size(-" + strconv.Itoa(cacheKiB) + ")"} {
 		q.Add("_pragma", pragma)
 	}
 	conn, err := sql.Open("sqlite", "file:"+url.PathEscape(path)+"?"+q.Encode())
@@ -209,11 +213,15 @@ func removeSearchFile(path string) {
 
 // open opens the file at the index's path for the indexer and for searches.
 func (ix *searchIndex) open() error {
-	write, err := openSearchFile(ix.path, "rw", 1, "WAL", "NORMAL")
+	cacheKiB, readConns := ix.d.profile.searchCacheKiB, ix.d.profile.searchReadConns
+	if readConns <= 0 {
+		readConns = 4
+	}
+	write, err := openSearchFile(ix.path, "rw", 1, cacheKiB, "WAL", "NORMAL")
 	if err != nil {
 		return err
 	}
-	read, err := openSearchFile(ix.path, "ro", 4, "WAL", "NORMAL")
+	read, err := openSearchFile(ix.path, "ro", readConns, cacheKiB, "WAL", "NORMAL")
 	if err != nil {
 		write.Close()
 		return err
@@ -779,7 +787,7 @@ func (ix *searchIndex) build() error {
 	removeSearchFile(tmp)
 	defer removeSearchFile(tmp)
 	// No journal and no sync: a build that is interrupted is started again from nothing.
-	conn, err := openSearchFile(tmp, "rwc", 1, "OFF", "OFF")
+	conn, err := openSearchFile(tmp, "rwc", 1, ix.d.profile.searchCacheKiB, "OFF", "OFF")
 	if err != nil {
 		return err
 	}

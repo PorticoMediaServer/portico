@@ -25,3 +25,35 @@ func TestNumbersSortByValue(t *testing.T) {
 		}
 	}
 }
+
+func TestFoldASCIIFastPathMatchesUnicode(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"", ""},
+		{"   already lower   ", "already lower"},
+		{"The Dark Knight", "the dark knight"},
+		{"\tSpider-Man: Into the Spider-Verse\n", "spider-man: into the spider-verse"},
+		{"Café Éclair", "cafe eclair"},
+		{"A\u0301", "a"},
+		{"Øresund", "oresund"},
+		{"Æon Flux", "aeon flux"},
+		{"Œdipus", "oedipus"},
+	}
+	for _, tc := range cases {
+		if got := Fold(tc.in); got != tc.want {
+			t.Errorf("Fold(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	if allocs := testing.AllocsPerRun(100, func() { _ = Fold("already lower") }); allocs != 0 {
+		t.Fatalf("Fold on already-lowercase ASCII allocated %.1f times, want 0", allocs)
+	}
+	if allocs := testing.AllocsPerRun(100, func() { _ = natural("already lower") }); allocs != 0 {
+		t.Fatalf("natural on digit-free string allocated %.1f times, want 0", allocs)
+	}
+}
+
+func BenchmarkFoldASCII(b *testing.B) {
+	b.ReportAllocs()
+	for range b.N {
+		_ = Fold("The Grand Budapest Hotel")
+	}
+}

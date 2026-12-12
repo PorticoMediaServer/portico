@@ -48,9 +48,15 @@ func TestLoadKeepsTwoMinutesLiveAndADayOfHourlyAverages(t *testing.T) {
 	if !points[1].At.Equal(at.Truncate(time.Hour)) || points[1].Value != 1 {
 		t.Errorf("the current hour so far reads %+v", points[1])
 	}
-	// What is held stays bounded however long the server runs.
+	// What is held stays bounded however long the server runs, without retaining expired slices.
 	if len(l.hours) != 2 || len(l.live) != int(liveSpan/loadEvery) {
 		t.Errorf("%d hours and %d samples are held", len(l.hours), len(l.live))
+	}
+	if cap(l.live) > 4*int(liveSpan/loadEvery) {
+		t.Errorf("live slice capacity grew unboundedly to %d", cap(l.live))
+	}
+	if cap(l.hours) > 4*dayHours {
+		t.Errorf("hours slice capacity grew unboundedly to %d", cap(l.hours))
 	}
 
 	if runtime.GOOS == "linux" {

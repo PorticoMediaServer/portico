@@ -22,14 +22,21 @@ import (
 const keptStatements = 400
 
 // keepStatements opens read connections.
-type keepStatements struct{ driver.Connector }
+type keepStatements struct {
+	driver.Connector
+	limit int
+}
 
 func (k keepStatements) Connect(ctx context.Context) (driver.Conn, error) {
 	c, err := k.Connector.Connect(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return &keptConn{readConn: c.(readConn), byText: map[string]*list.Element{}}, nil
+	limit := k.limit
+	if limit <= 0 {
+		limit = keptStatements
+	}
+	return &keptConn{readConn: c.(readConn), byText: map[string]*list.Element{}, limit: limit}, nil
 }
 
 // readConn is what database/sql uses of a SQLite connection.
@@ -49,6 +56,7 @@ type keptConn struct {
 	readConn
 	byText map[string]*list.Element
 	used   list.List
+	limit  int
 	hits   int64
 	misses int64
 }
@@ -75,7 +83,7 @@ func (c *keptConn) QueryContext(ctx context.Context, text string, args []driver.
 		}
 		s = &keptStatement{text: text, stmt: stmt}
 		c.byText[text] = c.used.PushFront(s)
-		if c.used.Len() > keptStatements {
+		if c.used.Len() > c.limit {
 			c.drop(c.used.Back())
 		}
 	}

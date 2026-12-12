@@ -112,6 +112,20 @@ func (s *Service) run(ctx context.Context, work jobs.Work) error {
 	if err != nil {
 		return err
 	}
+	current := lib
+	lastLibCheck := time.Now()
+	const libRecheckInterval = 250 * time.Millisecond
+	checkLibrary := func(force bool) (bool, error) {
+		if force || time.Since(lastLibCheck) >= libRecheckInterval {
+			refreshed, err := s.library(ctx, lib.PublicID)
+			if err != nil {
+				return false, err
+			}
+			current = refreshed
+			lastLibCheck = time.Now()
+		}
+		return s.MeasurementMode(current) == measuredMode, nil
+	}
 	for {
 		entries, err := s.DB.SegmentPendingEntries(ctx, lib.PublicID, measuredMode, after)
 		if err != nil {
@@ -120,15 +134,17 @@ func (s *Service) run(ctx context.Context, work jobs.Work) error {
 		if len(entries) == 0 {
 			break
 		}
+		batchStart := true
 		for _, e := range entries {
 			if err := s.wait(ctx); err != nil {
 				return err
 			}
-			current, err := s.library(ctx, lib.PublicID)
+			sameMode, err := checkLibrary(batchStart)
+			batchStart = false
 			if err != nil {
 				return err
 			}
-			if s.MeasurementMode(current) != measuredMode {
+			if !sameMode {
 				return nil
 			}
 			state, problem := "complete", ""
@@ -181,6 +197,7 @@ func (s *Service) run(ctx context.Context, work jobs.Work) error {
 			if len(entries) == 0 {
 				break
 			}
+			batchStart := true
 			for _, e := range entries {
 				after = e.MediaID
 				if e.Kind != "episode" || e.State != "complete" || e.Mode != measuredMode || e.SourceKey != e.Key() {
@@ -189,11 +206,12 @@ func (s *Service) run(ctx context.Context, work jobs.Work) error {
 				if err := s.wait(ctx); err != nil {
 					return err
 				}
-				current, err := s.library(ctx, lib.PublicID)
+				sameMode, err := checkLibrary(batchStart)
+				batchStart = false
 				if err != nil {
 					return err
 				}
-				if s.MeasurementMode(current) != measuredMode {
+				if !sameMode {
 					return nil
 				}
 				var self measurement

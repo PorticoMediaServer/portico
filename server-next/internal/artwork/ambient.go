@@ -53,9 +53,12 @@ func ambientPNG(source image.Image, saturate bool) ([]byte, error) {
 			}
 		}
 	}
-	var out bytes.Buffer
-	err := png.Encode(&out, a)
-	return out.Bytes(), err
+	out := acquireEncodeBuf()
+	defer releaseEncodeBuf(out)
+	if err := png.Encode(out, a); err != nil {
+		return nil, err
+	}
+	return bytes.Clone(out.Bytes()), nil
 }
 
 func ambientBoxPass(dst, src *image.RGBA, horizontal bool) {
@@ -90,6 +93,39 @@ func (s *Store) ReadAmbientV2(id string) ([]byte, string, error) {
 	return s.readAmbient(id, AmbientVariantV2)
 }
 
+// OpenAmbient returns an open file (or in-memory bytes for generated fallbacks and freshly
+// built ambient copies) for the requested ambient variant.
+func (s *Store) OpenAmbient(id, variant string) (Opened, error) {
+	if !ValidID(id) {
+		return Opened{}, ErrNotFound
+	}
+	if spec, ok := s.lookupFallback(id); ok {
+		data, contentType, err := s.readFallbackAmbient(spec, variant)
+		if err != nil {
+			return Opened{}, err
+		}
+		return Opened{Data: data, Size: int64(len(data)), ContentType: contentType}, nil
+	}
+	place := s.place(id, variant)
+	f, err := os.Open(place)
+	if err == nil {
+		info, statErr := f.Stat()
+		if statErr != nil {
+			f.Close()
+			return Opened{}, statErr
+		}
+		return Opened{File: f, Size: info.Size(), ContentType: "image/png"}, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return Opened{}, err
+	}
+	data, err := s.buildAmbient(id, variant)
+	if err != nil {
+		return Opened{}, err
+	}
+	return Opened{Data: data, Size: int64(len(data)), ContentType: "image/png"}, nil
+}
+
 func (s *Store) readAmbient(id, variant string) ([]byte, string, error) {
 	if !ValidID(id) {
 		return nil, "", ErrNotFound
@@ -102,23 +138,34 @@ func (s *Store) readAmbient(id, variant string) ([]byte, string, error) {
 	if !errors.Is(err, fs.ErrNotExist) {
 		return data, "image/png", err
 	}
-	decoding <- struct{}{}
-	defer func() { <-decoding }()
-	// A concurrent arrival or first request may have written it while we waited.
-	if data, err = os.ReadFile(place); !errors.Is(err, fs.ErrNotExist) {
-		return data, "image/png", err
-	}
-	data, _, err = s.Read(id, 1, 1)
-	if err != nil {
-		return nil, "", err
-	}
-	source, _, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
-		return nil, "", err
-	}
-	data, err = ambientPNG(source, variant == AmbientVariantV2)
-	if err == nil {
-		err = atomicfile.Write(place, data, 0o644)
-	}
+	data, err = s.buildAmbient(id, variant)
 	return data, "image/png", err
+}
+
+func (s *Store) buildAmbient(id, variant string) ([]byte, error) {
+	return s.ambientFlight.do(ambientFlightKey{id: id, variant: variant}, func() ([]byte, error) {
+		place := s.place(id, variant)
+		if data, err := os.ReadFile(place); !errors.Is(err, fs.ErrNotExist) {
+			return data, err
+		}
+		release := acquireDecode()
+		defer release()
+		// A concurrent arrival or first request may have written it while we waited.
+		if data, err := os.ReadFile(place); !errors.Is(err, fs.ErrNotExist) {
+			return data, err
+		}
+		sharp, _, err := s.Read(id, 1, 1)
+		if err != nil {
+			return nil, err
+		}
+		source, _, err := image.Decode(bytes.NewReader(sharp))
+		if err != nil {
+			return nil, err
+		}
+		data, err := ambientPNG(source, variant == AmbientVariantV2)
+		if err == nil {
+			err = atomicfile.Write(place, data, 0o644)
+		}
+		return data, err
+	})
 }
