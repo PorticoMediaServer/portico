@@ -181,7 +181,7 @@ export function useTitle(props: NativeTitleScreenProps): TitleView {
     ...(watched !== undefined ? [{icon: 'i-check' as const, label: t(watched ? 'entry.markUnwatched' : 'entry.markWatched'), shortLabel: t('card.watched'), active: watched, labelled: true, wide: true,
       testID: 'watch-title-watched', onPress: () => {void controller.personal({action: 'watched', value: !watched}).catch(fail);}}] : []),
     ...(props.download ? [{icon: 'i-dl' as const, label: t('next.cards.download'), labelled: true, onPress: () => props.download!(entry)}] : []),
-    {icon: 'i-more', label: t('card.more', {title}), testID: 'watch-title-more', onPress: () => props.more(entry)},
+    {icon: 'i-more', label: t('card.more', {title}), testID: 'watch-title-more', onPress: anchor => props.more(entry, anchor)},
   ];
 
   const collection = detail?.collections?.[0];
@@ -368,7 +368,7 @@ export function useTitle(props: NativeTitleScreenProps): TitleView {
         ...(props.download ? [{icon: 'i-dl' as const, label: t('next.cards.download'), testID: 'watch-episode-download',
           onPress: () => props.download!(episode)}] : []),
         {icon: 'i-more' as const, label: t('card.more', {title: episode.displayTitle ?? episode.title}), testID: 'watch-episode-more',
-          onPress: () => props.more(episode)}],
+          onPress: anchor => props.more(episode, anchor)}],
       credits: [...(guests.length ? [{kind: 'guests' as const, label: t('next.watch.guestStars'), people: guests.map(credit => ({name: credit.name, ...(credit.role ? {role: t('next.watch.asCharacter', {character: credit.role})} : {}),
         ...(credit.personId && props.person ? {onPress: () => props.person!(credit.personId!)} : {})}))}] : []),
         ...(of(['directing', 'director', 'direction']).length ? [{kind: 'directors' as const, label: t('title.directedBy', {names: ''}).trim(), people: of(['directing', 'director', 'direction']).map(name => ({name}))}] : []),
