@@ -43,12 +43,19 @@ class ContainerPackagingTests(unittest.TestCase):
                 self.assertTrue(volumes["/media"]["read_only"])
                 self.assertFalse(service.get("privileged", False))
                 self.assertNotIn("SYS_ADMIN", service.get("cap_add", []))
+                # 45s graceful stop lets SQLite finish its WAL checkpoint before SIGKILL.
+                self.assertIn(service.get("stop_grace_period"), ("45s", 45_000_000_000))
+                env = service.get("environment", {})
+                self.assertEqual(env.get("UMASK"), "0077")
+                if path.parent.name == "truenas":
+                    self.assertEqual(env.get("PORTICO_PLATFORM"), "truenas")
 
     def test_unraid_retains_disk_mapping_and_unprivileged_runtime(self):
         for path in sorted((ROOT / "packaging/unraid").glob("*.xml")):
             with self.subTest(example=path.name):
                 template = ET.parse(path).getroot()
                 self.assertEqual(template.findtext("Privileged"), "false")
+                self.assertIn("--stop-timeout 45", template.findtext("ExtraParams") or "")
                 disk = template.find("Config[@Target='/transcode']")
                 self.assertIsNotNone(disk)
                 self.assertEqual(disk.get("Type"), "Path")

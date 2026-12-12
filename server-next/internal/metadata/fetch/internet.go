@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strings"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/dialguard"
 )
@@ -62,12 +63,15 @@ func InternetTransport(checked func(host string) bool) *http.Transport {
 		if err != nil || !checked(host) {
 			return dialer.DialContext(ctx, network, address)
 		}
+		if strings.Contains(host, "%") {
+			return nil, fmt.Errorf("%s is not on the Internet", host)
+		}
 		addresses, err := net.DefaultResolver.LookupIPAddr(ctx, host)
 		if err != nil {
 			return nil, err
 		}
 		for _, a := range addresses {
-			if !PublicAddress(a.IP) {
+			if a.Zone != "" || !PublicAddress(a.IP) {
 				return nil, fmt.Errorf("%s is not on the Internet", host)
 			}
 		}

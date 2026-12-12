@@ -64,6 +64,7 @@ type tunnelEntry struct {
 type serverUsage struct {
 	mu           sync.Mutex
 	serverID     string
+	lastIssuedAt time.Time
 	quotaBytes   int64
 	baseUsed     int64
 	localUsed    int64
@@ -71,16 +72,22 @@ type serverUsage struct {
 	quotaResets  time.Time
 }
 
-func (u *serverUsage) syncGrant(claims relayproto.GrantClaims) {
+// syncGrant applies the limits from claims unless an even newer grant was already accepted
+// for this server (which rejects replayed older grants trying to roll back downgrades).
+func (u *serverUsage) syncGrant(claims relayproto.GrantClaims) bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	if !u.lastIssuedAt.IsZero() && claims.IssuedAt.Before(u.lastIssuedAt) {
+		return false
+	}
+	u.lastIssuedAt = claims.IssuedAt
 	u.quotaBytes = claims.MonthlyBytesQuota
 	if !claims.QuotaResetsAt.IsZero() && claims.QuotaResetsAt.After(u.quotaResets) {
 		// Control plane rolled over to a new billing window.
 		u.quotaResets = claims.QuotaResetsAt
 		u.baseUsed = claims.MonthlyBytesUsed
 		u.localUsed = 0
-		return
+		return true
 	}
 	if u.quotaResets.IsZero() && !claims.QuotaResetsAt.IsZero() {
 		u.quotaResets = claims.QuotaResetsAt
@@ -89,6 +96,7 @@ func (u *serverUsage) syncGrant(claims relayproto.GrantClaims) {
 		u.baseUsed = claims.MonthlyBytesUsed
 		u.localUsed = 0
 	}
+	return true
 }
 
 func (u *serverUsage) quotaExceeded() bool {
@@ -248,7 +256,12 @@ func (e *Edge) handleTunnel(ctx context.Context, conn net.Conn) {
 		_ = conn.Close()
 		return
 	}
-	usage := e.getOrCreateUsage(claims)
+	usage, fresh := e.getOrCreateUsage(claims)
+	if !fresh {
+		_ = relayproto.WriteHandshakeReply(conn, relayproto.StatusInvalidGrant, "grant superseded by a newer grant")
+		_ = conn.Close()
+		return
+	}
 	if usage.quotaExceeded() {
 		_ = relayproto.WriteHandshakeReply(conn, relayproto.StatusQuotaExceeded, "monthly relay quota exceeded")
 		_ = conn.Close()
@@ -271,6 +284,11 @@ func (e *Edge) handleTunnel(ctx context.Context, conn net.Conn) {
 	var replaced *tunnelEntry
 	e.mu.Lock()
 	if prev, ok := e.tunnels[sni]; ok {
+		if claims.IssuedAt.Before(prev.claims.IssuedAt) {
+			e.mu.Unlock()
+			_ = sess.Close()
+			return
+		}
 		replaced = prev
 	}
 	e.tunnels[sni] = entry
@@ -282,10 +300,19 @@ func (e *Edge) handleTunnel(ctx context.Context, conn net.Conn) {
 	e.log.Info("relay tunnel registered", "serverId", claims.ServerID, "sni", sni,
 		"maxBitrateBps", claims.MaxStreamBitrateBps, "maxStreams", claims.MaxConcurrentStreams)
 
-	select {
-	case <-sess.Closed():
-	case <-ctx.Done():
+	ttl := claims.ExpiresAt.Sub(e.now())
+	if ttl <= 0 {
 		_ = sess.Close()
+	} else {
+		expTimer := time.NewTimer(ttl)
+		defer expTimer.Stop()
+		select {
+		case <-sess.Closed():
+		case <-expTimer.C:
+			_ = sess.Close()
+		case <-ctx.Done():
+			_ = sess.Close()
+		}
 	}
 
 	e.mu.Lock()
@@ -298,7 +325,7 @@ func (e *Edge) handleTunnel(ctx context.Context, conn net.Conn) {
 	e.triggerUsageFlush()
 }
 
-func (e *Edge) getOrCreateUsage(claims relayproto.GrantClaims) *serverUsage {
+func (e *Edge) getOrCreateUsage(claims relayproto.GrantClaims) (*serverUsage, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	u, ok := e.usage[claims.ServerID]
@@ -306,8 +333,10 @@ func (e *Edge) getOrCreateUsage(claims relayproto.GrantClaims) *serverUsage {
 		u = &serverUsage{serverID: claims.ServerID}
 		e.usage[claims.ServerID] = u
 	}
-	u.syncGrant(claims)
-	return u
+	if !u.syncGrant(claims) {
+		return nil, false
+	}
+	return u, true
 }
 
 func (e *Edge) lookupTunnel(sni string) *tunnelEntry {
