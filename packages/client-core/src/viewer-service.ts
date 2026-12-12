@@ -1,6 +1,7 @@
 /** Who is signed in to the selected server, as a screen subscribes to it. */
 import {parseLocalSession} from './local-session.ts';
 import {type LocalSession} from './http.ts';
+import {compareSessionAuthority} from './session-authority.ts';
 export type ViewerSnapshot = {
   generation: number;
   phase: "signedOut" | "ready";
@@ -45,9 +46,8 @@ export class ViewerService {
     const current = this.snapshot.session;
     if (!current || current.sessionFamilyId !== session.sessionFamilyId || (['accountId','profileId','serverId','authority'] as const).some(k => current.viewer[k] !== session.viewer[k])) return false;
     const {refreshToken: _refresh, ...checked} = parseLocalSession(session);
-    const nextGen = BigInt(checked.tokenGeneration), currentGen = BigInt(current.tokenGeneration);
-    if (nextGen < currentGen) return false;
-    if (nextGen === currentGen && checked.accessToken !== current.accessToken) return false;
+    const change = compareSessionAuthority(current, checked);
+    if (change === 'stale' || change === 'replaced') return false;
     this.publish({ ...this.snapshot, session: checked });
     return true;
   }

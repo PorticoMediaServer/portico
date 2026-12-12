@@ -23,6 +23,7 @@ import {readViewerIdentity} from './query/connection-operations.ts';
  *   for good ends the sign-in too, without touching the store.
  */
 import {parseLocalSession} from "./local-session.ts";
+import {hasCapturedAccessToken} from './session-authority.ts';
 import type {AuthRecovery, HttpLocalApi, LocalSession} from './index.ts';
 import {REFRESH_MIN_VALID_MS, SessionRefreshError, refreshStoredSession, type ConnectionEnvironment, type RefreshStoredOptions, type RememberedServer} from './server-connections.ts';
 
@@ -166,7 +167,7 @@ export class LocalSessionRefresher implements AuthRecovery {
       const next = (await this.run(rejected)).accessToken;
       // If this 401 joined a proactive refresh that returned the unchanged token (e.g. the store's
       // token still appeared fresh by serverNow), perform one reactive refresh naming `rejected`.
-      if (joined && next === rejected && !this.done && !this.waiting() && rejected === this.session.accessToken) {
+      if (joined && next === rejected && !this.done && !this.waiting() && hasCapturedAccessToken(this.session, rejected)) {
         return (await this.run(rejected)).accessToken;
       }
       return next;
