@@ -335,6 +335,9 @@ func (s *Supervisor) admit(ctx context.Context, key string, limited bool) (pool,
 			s.active[key] = true
 			s.counts[p]++
 			s.admitted.Add(1)
+			if len(s.waitQueues[p]) > 0 && s.counts[p] < s.limitLocked(p) {
+				s.signalLocked()
+			}
 			return p, nil
 		}
 		background := backgroundPool(p)
@@ -529,7 +532,7 @@ func (s *Supervisor) waitHelper(cmd *exec.Cmd) error {
 	if s.waitForTest != nil {
 		return s.waitForTest(cmd)
 	}
-	return cmd.Wait()
+	return childprocess.Wait(cmd)
 }
 
 func (s *Supervisor) Active() int {

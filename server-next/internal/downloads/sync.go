@@ -181,16 +181,30 @@ func (s *Service) keepNext(ctx context.Context, v db.Viewer, request db.Download
 	next = next[:min(len(next), request.KeepNext)]
 	wanted := map[string]bool{}
 	var add []db.DownloadTitle
+	var releases []func()
+	defer func() {
+		for _, release := range releases {
+			release()
+		}
+	}()
 	changed := false
 	for position, source := range next {
 		wanted[source.PublicID] = true
 		t, ok := stored[source.ID]
 		switch {
 		case !ok:
-			add = append(add, s.plan(ctx, source, "", request.Quality, position))
+			planned, release := s.plan(ctx, source, "", request.Quality, position)
+			if release != nil {
+				releases = append(releases, release)
+			}
+			add = append(add, planned)
 		case t.State == db.DownloadWanted && request.Quality != Original && t.Prepared == nil:
 			keep = append(keep, source.ID)
-			if planned := s.plan(ctx, source, "", request.Quality, position); planned.Prepared != nil {
+			planned, release := s.plan(ctx, source, "", request.Quality, position)
+			if release != nil {
+				releases = append(releases, release)
+			}
+			if planned.Prepared != nil {
 				if err := s.DB.UseCopy(ctx, request.ID, source.ID, planned.Prepared.ID); err != nil {
 					return titles, err
 				}

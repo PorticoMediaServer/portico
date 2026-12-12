@@ -256,12 +256,16 @@ func probeWorkerHelper() (string, error) {
 }
 
 type probeWorker struct {
-	cmd      *exec.Cmd
-	control  *os.File
-	jobs     int
-	lastUsed time.Time
-	exited   chan struct{}
-	stderr   *bytes.Buffer
+	cmd       *exec.Cmd
+	control   *os.File
+	jobs      int
+	lastUsed  time.Time
+	exited    chan struct{}
+	stderr    *bytes.Buffer
+	closeOnce sync.Once
+
+	killMu sync.Mutex
+	reaped bool
 }
 
 func takeProbeWorker(key string, spec probeWorkerArgs) (*probeWorker, error) {
@@ -369,11 +373,36 @@ func startProbeWorker(spec probeWorkerArgs) (*probeWorker, error) {
 	}
 	w.cmd = cmd
 	probePool.started.Add(1)
+	w.startWait()
+	return w, nil
+}
+
+// waitProbeWorkerExit blocks until pid has exited without reaping it so a
+// concurrent close cannot signal a recycled PID or PGID.
+func waitProbeWorkerExit(pid int) {
+	var info unix.Siginfo
+	for {
+		err := unix.Waitid(unix.P_PID, pid, &info, unix.WEXITED|unix.WNOWAIT, nil)
+		if err == unix.EINTR {
+			continue
+		}
+		return
+	}
+}
+
+func (w *probeWorker) startWait() {
 	supervise.Go("mediaexec.probe-worker.wait", func() {
 		defer close(w.exited)
-		_ = cmd.Wait()
+		if w.cmd != nil && w.cmd.Process != nil {
+			waitProbeWorkerExit(w.cmd.Process.Pid)
+		}
+		w.killMu.Lock()
+		w.reaped = true
+		w.killMu.Unlock()
+		if w.cmd != nil {
+			_ = w.cmd.Wait()
+		}
 	})
-	return w, nil
 }
 
 // lowerProcessPriority gives a freshly started worker the background policy a
@@ -395,13 +424,32 @@ func passedEnvironmentList() []string {
 	return env
 }
 
-// close kills the worker's whole sandbox and waits for it.
-func (w *probeWorker) close() {
-	if w.cmd != nil && w.cmd.Process != nil {
-		_ = unix.Kill(-w.cmd.Process.Pid, unix.SIGKILL)
-		_ = w.cmd.Process.Kill()
+// killProbeGroupHook is a test seam wrapping unix.Kill(-pid, SIGKILL); nil in production.
+var killProbeGroupHook atomic.Pointer[func(pid int) error]
+
+func killProbeWorkerGroup(pid int) error {
+	if hook := killProbeGroupHook.Load(); hook != nil {
+		return (*hook)(pid)
 	}
-	_ = w.control.Close()
+	return unix.Kill(-pid, unix.SIGKILL)
+}
+
+// close kills the worker's whole sandbox (if not already exited/reaped) and waits for it.
+func (w *probeWorker) close() {
+	w.closeOnce.Do(func() {
+		if w.cmd != nil && w.cmd.Process != nil {
+			w.killMu.Lock()
+			if !w.reaped {
+				if err := killProbeWorkerGroup(w.cmd.Process.Pid); err != nil {
+					_ = w.cmd.Process.Kill()
+				}
+			}
+			w.killMu.Unlock()
+		}
+		if w.control != nil {
+			_ = w.control.Close()
+		}
+	})
 	if w.exited != nil {
 		<-w.exited
 	}

@@ -81,5 +81,23 @@ func kill(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil {
 		return
 	}
+	g := gateFor(cmd)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.reaped {
+		return
+	}
 	_ = cmd.Process.Kill()
+}
+
+func wait(cmd *exec.Cmd) error {
+	if cmd == nil {
+		return nil
+	}
+	err := cmd.Wait()
+	g := gateFor(cmd)
+	g.mu.Lock()
+	g.reaped = true
+	g.mu.Unlock()
+	return err
 }

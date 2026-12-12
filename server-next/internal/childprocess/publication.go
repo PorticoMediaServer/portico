@@ -77,7 +77,7 @@ func Run(ctx context.Context, cmd *exec.Cmd) error {
 	if err := Start(ctx, cmd); err != nil {
 		return err
 	}
-	return cmd.Wait()
+	return Wait(cmd)
 }
 
 type ownedIOKey struct{}

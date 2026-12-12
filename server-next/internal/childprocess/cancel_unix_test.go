@@ -38,7 +38,7 @@ func TestContextCancellationKillsProcessGroup(t *testing.T) {
 		t.Fatal("child did not start")
 	}
 	cancel()
-	_ = cmd.Wait()
+	_ = Wait(cmd)
 	// Startup scheduling must not consume the separate reaping hang bound.
 	deadline = time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {

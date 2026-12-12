@@ -14,18 +14,20 @@ type Stream struct {
 	id        uint32
 	maxWindow int
 
-	mu            sync.Mutex
-	chunks        chunkQueue
-	readLen       int
-	recvWindow    int
-	unackedRead   int
-	sendWindow    int64
-	peerClosed    bool
-	peerReset     bool
-	localClosed   bool
-	closeErr      error
-	readDeadline  time.Time
-	writeDeadline time.Time
+	mu             sync.Mutex
+	chunks         chunkQueue
+	readLen        int
+	recvWindow     int
+	unackedRead    int
+	sendWindow     int64
+	peerClosed     bool
+	peerReset      bool
+	localClosed    bool
+	inflightWrites int
+	pendingFIN     bool
+	closeErr       error
+	readDeadline   time.Time
+	writeDeadline  time.Time
 
 	readNotify  chan struct{}
 	writeNotify chan struct{}
@@ -163,6 +165,7 @@ func (st *Stream) forceClose(err error) {
 	st.mu.Lock()
 	st.localClosed = true
 	st.peerClosed = true
+	st.pendingFIN = false
 	if st.closeErr == nil {
 		st.closeErr = err
 	}
@@ -312,9 +315,23 @@ func (st *Stream) Write(p []byte) (int, error) {
 				chunk = MaxFramePayload
 			}
 			st.sendWindow -= int64(chunk)
+			st.inflightWrites++
 			st.mu.Unlock()
 
-			if err := st.session.writeDataFrame(st.id, p[written:written+chunk]); err != nil {
+			err := st.session.writeDataFrame(st.id, p[written:written+chunk])
+
+			st.mu.Lock()
+			st.inflightWrites--
+			sendFIN := st.inflightWrites == 0 && st.pendingFIN
+			if sendFIN {
+				st.pendingFIN = false
+			}
+			st.mu.Unlock()
+			if sendFIN {
+				st.session.enqueueControl(makeCloseFrame(st.id, closeFlagFIN))
+			}
+
+			if err != nil {
 				return written, err
 			}
 			written += chunk
@@ -360,6 +377,10 @@ func (st *Stream) Close() error {
 	if st.closeErr == nil {
 		st.closeErr = net.ErrClosed
 	}
+	sendFIN := st.inflightWrites == 0
+	if !sendFIN {
+		st.pendingFIN = true
+	}
 	peerClosed := st.peerClosed
 	dropped, chunks := st.clearChunksLocked()
 	st.mu.Unlock()
@@ -368,7 +389,9 @@ func (st *Stream) Close() error {
 	if peerClosed {
 		st.session.removeStream(st.id)
 	}
-	st.session.enqueueControl(makeCloseFrame(st.id, closeFlagFIN))
+	if sendFIN {
+		st.session.enqueueControl(makeCloseFrame(st.id, closeFlagFIN))
+	}
 	st.signalRead()
 	st.signalWrite()
 	return nil
