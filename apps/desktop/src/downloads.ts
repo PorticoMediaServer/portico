@@ -248,7 +248,8 @@ export class OfflineAudioController {
     const current = this.active;
     if (!current || current.flushed) return;
     this.active = {...current, flushed: true};
-    const posMs = Math.max(0, Math.floor((this.element?.currentTime ?? 0) * 1000));
+    const rawTime = this.element?.currentTime;
+    const posMs = typeof rawTime === 'number' && Number.isFinite(rawTime) ? Math.max(0, Math.floor(rawTime * 1000)) : 0;
     const playedMs = Math.max(0, Date.now() - current.startedAt);
     await this.invoke('downloads_record_play', {
       play: {
@@ -264,17 +265,16 @@ export class OfflineAudioController {
     }).catch(() => {});
   }
 
-  private async resolvePartUrl(entry: Entry, partIndex: number): Promise<string> {
+  private async resolvePartUrl(entry: Entry, partIndex: number): Promise<{url: string; isBlob: boolean}> {
     const key = {serverId: entry.serverId, profileId: entry.profileId, downloadId: entry.downloadId, itemId: entry.itemId};
     // Stream via Rust's loopback HTTP Range endpoint (zero full-file RAM load).
     const streamUrl = await this.invoke<string>('downloads_media_url', {key, index: partIndex}).catch(() => undefined);
-    if (typeof streamUrl === 'string' && streamUrl.length > 0) return streamUrl;
+    if (typeof streamUrl === 'string' && streamUrl.length > 0) return {url: streamUrl, isBlob: false};
     // Fallback only for test mocks that only stub `downloads_file`.
     const bytes = await this.invoke<ArrayBuffer>('downloads_file', {key, index: partIndex});
     const mime = mimeTypeForDownloadFile(entry.files[partIndex]?.name ?? '');
     const url = URL.createObjectURL(new Blob([bytes], {type: mime}));
-    this.blobUrl = url;
-    return url;
+    return {url, isBlob: true};
   }
 
   async play(entry: Entry, partIndex = 0, seekSeconds?: number): Promise<void> {
@@ -295,11 +295,32 @@ export class OfflineAudioController {
       flushed: false,
     };
     this.publishCurrent('loading');
-    const url = await this.resolvePartUrl(entry, boundedPart);
+    const resolved = await this.resolvePartUrl(entry, boundedPart);
+    if (this.active?.playId !== playId) {
+      if (resolved.isBlob) {
+        try { URL.revokeObjectURL(resolved.url); } catch { /* ignore */ }
+      }
+      return;
+    }
+    if (resolved.isBlob) {
+      this.blobUrl = resolved.url;
+    }
     const el = this.ensureElement();
+    const startAt = seekSeconds !== undefined
+      ? (Number.isFinite(seekSeconds) ? Math.max(0, seekSeconds) : 0)
+      : (boundedPart === 0 && entry.positionMs && entry.positionMs > 0 ? entry.positionMs / 1000 : 0);
+    let pendingSeek = startAt > 0 ? startAt : undefined;
     const onPlay = () => this.publishCurrent('playing');
     const onTime = () => {
       if (this.state.phase === 'playing' || this.state.phase === 'paused') this.publishCurrent(this.state.phase);
+    };
+    const onMetadata = () => {
+      if (pendingSeek !== undefined) {
+        const target = pendingSeek;
+        pendingSeek = undefined;
+        try { el.currentTime = target; } catch { /* ignore */ }
+      }
+      onTime();
     };
     const onPause = () => {
       if (this.state.phase === 'ended') return;
@@ -318,25 +339,25 @@ export class OfflineAudioController {
     const onError = () => this.publishCurrent('error');
     el.addEventListener('playing', onPlay);
     el.addEventListener('timeupdate', onTime);
-    el.addEventListener('loadedmetadata', onTime);
+    el.addEventListener('loadedmetadata', onMetadata);
     el.addEventListener('pause', onPause);
     el.addEventListener('ended', onEnded);
     el.addEventListener('error', onError);
     this.releaseMediaListeners.push(
       () => el.removeEventListener('playing', onPlay),
       () => el.removeEventListener('timeupdate', onTime),
-      () => el.removeEventListener('loadedmetadata', onTime),
+      () => el.removeEventListener('loadedmetadata', onMetadata),
       () => el.removeEventListener('pause', onPause),
       () => el.removeEventListener('ended', onEnded),
       () => el.removeEventListener('error', onError),
     );
-    el.src = url;
+    el.src = resolved.url;
     try { el.playbackRate = this.rate; } catch { /* ignore */ }
-    const startAt = seekSeconds !== undefined ? seekSeconds : (boundedPart === 0 && entry.positionMs && entry.positionMs > 0 ? entry.positionMs / 1000 : 0);
     if (startAt > 0) {
-      try { el.currentTime = startAt; } catch { /* wait for metadata if needed */ }
+      try { el.currentTime = startAt; } catch { /* will apply in loadedmetadata */ }
     }
     await Promise.resolve(el.play());
+    if (this.active?.playId !== playId) return;
     if (this.state.phase === 'loading') this.publishCurrent('playing');
   }
 
@@ -519,14 +540,19 @@ export function desktopDownloads(invoke: Invoke, options: DesktopDownloadsOption
         offlineAccess: listing.playableUntilMs > effectiveNow() ? 'valid' : 'needsCheckIn', onServer: e.title.onServer});
     };
     const read = async () => {
+      if (all.aborted) return;
       listing = await invoke<Listing>('downloads_list', {serverId, profileId});
+      if (all.aborted) return;
       // The server is told once each title's whole file is here, so a copy it made can go.
       for (const e of listing.entries.filter(e => e.state === 'ready' && !e.received)) {
+        if (all.aborted) return;
         await callServer(api, 'POST /v1/downloads/{id}/items/{itemId}/received', {id: e.downloadId, ids: {itemId: e.itemId}, signal: all})
           .then(() => invoke('downloads_change', {key: key(e), action: 'received'})).catch(() => {});
       }
+      if (all.aborted) return;
       // The disk and what downloads take of it, other profiles' included (downloads rule 27).
       const storage = await invoke<NonNullable<SavedDownloadsSnapshot['storage']>>('downloads_storage', {serverId, accountId, profileId}).catch(() => undefined);
+      if (all.aborted) return;
       currentRows = Object.freeze(listing.entries.map(row));
       currentGroups = buildDownloadGroups(currentRows);
       const rules = listing.rules && listing.rulesRevision !== undefined
@@ -567,16 +593,24 @@ export function desktopDownloads(invoke: Invoke, options: DesktopDownloadsOption
       if (sent.length) await invoke('downloads_sent', {playIds: sent});
     };
     const step = async () => {
+      if (all.aborted) return;
       reportMetered();
       await read();
+      if (all.aborted) return;
       // Drain offline plays BEFORE downloads/sync so watched episodes immediately rotate keepNext
       // and trigger deleteWatched on the very first reconnect pass.
       await drainPlays();
+      if (all.aborted) return;
       await keepDownloadsInStep(api, holdings, Date.now, all);
+      if (all.aborted) return;
+      // Reload listing after sync so titles removed by the server are never immediately re-fetched.
+      listing = await invoke<Listing>('downloads_list', {serverId, profileId});
+      if (all.aborted) return;
       // Titles waiting for room, and transient failures whose backoff elapsed, retry automatically with fresh addresses.
       const now = Date.now();
       for (const e of listing.entries.filter(e =>
         e.state === 'queued' || (e.state === 'failed' && typeof e.retryAfterMs === 'number' && e.retryAfterMs > 0 && now >= e.retryAfterMs))) {
+        if (all.aborted) return;
         await fetchTitle(e.downloadId, e.itemId).catch(() => {});
       }
       await read();
@@ -766,17 +800,21 @@ export function offlineDownloads(
         revision: first.sha256 || `${first.bytes}`,
         size: first.bytes,
         readRange: async (start: number, end: number) => {
-          const buf = await invoke<ArrayBuffer>('downloads_file_range', {key, index: 0, start, end});
+          if (!Number.isFinite(start) || !Number.isFinite(end)) return new Uint8Array(0);
+          const safeStart = Math.max(0, Math.floor(start));
+          const safeEnd = Math.max(safeStart, Math.floor(end));
+          const buf = await invoke<ArrayBuffer>('downloads_file_range', {key, index: 0, start: safeStart, end: safeEnd});
           return new Uint8Array(buf);
         },
         recordProgress: async (progression: number, ended: boolean) => {
+          const safeProgression = Number.isFinite(progression) ? Math.max(0, Math.min(1, progression)) : 0;
           await invoke('downloads_record_play', {
             play: {
               serverId,
               profileId,
               itemId: e.itemId,
               playId,
-              positionMs: Math.max(0, Math.round(progression * 10000)),
+              positionMs: Math.round(safeProgression * 10000),
               playedMs: Math.max(0, Date.now() - startedAt),
               madeAtMs: Date.now(),
             },

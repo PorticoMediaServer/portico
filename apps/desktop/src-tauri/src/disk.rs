@@ -8,7 +8,8 @@ pub fn free(path: &std::path::Path) -> Option<u64> {
     // SAFETY: `path` is a NUL-terminated string and `stats` a zeroed struct statvfs fills in.
     let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
     if unsafe { libc::statvfs(path.as_ptr(), &mut stats) } != 0 { return None; }
-    Some((stats.f_bavail as u64).saturating_mul(stats.f_frsize as u64))
+    let unit = if stats.f_frsize > 0 { stats.f_frsize as u64 } else { stats.f_bsize as u64 };
+    Some((stats.f_bavail as u64).saturating_mul(unit))
 }
 
 /// The size of the disk holding `path`, or None if the system won't say.
@@ -19,7 +20,8 @@ pub fn total(path: &std::path::Path) -> Option<u64> {
     // SAFETY: as in `free`.
     let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
     if unsafe { libc::statvfs(path.as_ptr(), &mut stats) } != 0 { return None; }
-    Some((stats.f_blocks as u64).saturating_mul(stats.f_frsize as u64))
+    let unit = if stats.f_frsize > 0 { stats.f_frsize as u64 } else { stats.f_bsize as u64 };
+    Some((stats.f_blocks as u64).saturating_mul(unit))
 }
 
 #[cfg(windows)]

@@ -190,9 +190,12 @@ pub struct Reading {
     pub muted: bool,
 }
 
-/// Only the server's own http(s) media addresses go to mpv: never a file, a playlist protocol or
-/// an option.
+/// Only the server's own http(s) media addresses go to mpv: never a file, a playlist protocol,
+/// control characters, or an option.
 pub fn media_url(url: &str) -> Result<&str, String> {
+    if url.chars().any(|c| c.is_control()) {
+        return Err("invalid_source".into());
+    }
     let parsed = tauri::Url::parse(url).map_err(|_| "invalid_source")?;
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
         return Err("invalid_source".into());
@@ -245,13 +248,17 @@ fn command(binary: &std::path::Path) -> Command {
 pub fn available() -> bool {
     static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *FOUND.get_or_init(|| {
-        command(&binary())
-            .arg("--version")
+        let mut cmd = command(&binary());
+        cmd.arg("--version")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        cmd.status().is_ok_and(|status| status.success())
     })
 }
 
@@ -269,16 +276,25 @@ fn ipc_address() -> Result<(String, Option<std::path::PathBuf>), String> {
     if cfg!(windows) {
         return Ok((format!(r"\\.\pipe\portico-mpv-{}", random_name()), None));
     }
-    let base = std::env::var_os("XDG_RUNTIME_DIR")
+    let name = format!("portico-{}", random_name());
+    let candidate_base = std::env::var_os("XDG_RUNTIME_DIR")
         .map(std::path::PathBuf::from)
         .filter(|dir| dir.is_dir())
         .unwrap_or_else(std::env::temp_dir);
-    let folder = base.join(format!("portico-{}", random_name()));
+    // Keep Unix socket path below macOS's 104-byte sun_path limit.
+    let base = if candidate_base.join(&name).join("mpv.sock").as_os_str().len() < 100 {
+        candidate_base
+    } else {
+        std::path::PathBuf::from("/tmp")
+    };
+    let folder = base.join(&name);
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
     builder.create(&folder).map_err(|_| "mpv_unavailable")?;
-    Ok((folder.join("mpv.sock").to_string_lossy().into_owned(), Some(folder)))
+    let sock = folder.join("mpv.sock");
+    let sock_str = sock.to_str().ok_or("mpv_unavailable")?.to_owned();
+    Ok((sock_str, Some(folder)))
 }
 
 fn connect(address: &str) -> std::io::Result<(Pipe, Pipe)> {
@@ -322,7 +338,8 @@ fn existing_external_subtitle(list: &Value, path_or_url: &str) -> Option<i64> {
 }
 
 /// Batch all state property reads into a single pipelined IPC write/drain instead of 9 serial RTTs.
-fn read_state(running: &mut Running) -> Reading {
+/// Propagates IPC errors so callers can reap a hung or closed mpv child rather than reporting `loading`.
+fn read_state(running: &mut Running) -> Result<Reading, String> {
     const PROPS: [&str; 9] = [
         "idle-active",
         "time-pos",
@@ -335,12 +352,12 @@ fn read_state(running: &mut Running) -> Reading {
         "mute",
     ];
     let commands: Vec<Value> = PROPS.iter().map(|name| json!(["get_property", name])).collect();
-    let values = Mpv::request_batch(running, &commands, IPC_TIMEOUT).unwrap_or_else(|_| vec![None; PROPS.len()]);
+    let values = Mpv::request_batch(running, &commands, IPC_TIMEOUT)?;
     let flag = |idx: usize| values.get(idx).and_then(|v| v.as_ref()).and_then(Value::as_bool).unwrap_or(false);
     let number = |idx: usize| values.get(idx).and_then(|v| v.as_ref()).and_then(Value::as_f64);
     let idle = flag(0);
     let position = number(1);
-    Reading {
+    Ok(Reading {
         state: if idle {
             "idle"
         } else if flag(2) {
@@ -359,7 +376,7 @@ fn read_state(running: &mut Running) -> Reading {
         rate: number(6).unwrap_or(1.0),
         volume: number(7).unwrap_or(100.0),
         muted: flag(8),
-    }
+    })
 }
 
 /// Validates an optional S/PDIF/HDMI bitstream passthrough codec list.
@@ -399,10 +416,10 @@ impl Mpv {
         .into_iter()
         .map(str::to_owned)
         .collect();
-        if let Ok(spdif) = std::env::var("PORTICO_MPV_AUDIO_SPDIF") {
-            if let Some(clean) = sanitize_spdif_codecs(&spdif) {
-                args.push(format!("--audio-spdif={clean}"));
-            }
+        if let Ok(spdif) = std::env::var("PORTICO_MPV_AUDIO_SPDIF")
+            && let Some(clean) = sanitize_spdif_codecs(&spdif)
+        {
+            args.push(format!("--audio-spdif={clean}"));
         }
         if std::env::var("PORTICO_MPV_AUDIO_EXCLUSIVE")
             .ok()
@@ -415,6 +432,54 @@ impl Mpv {
         args
     }
 
+    /// On Linux, `PR_SET_PDEATHSIG` triggers when the *calling OS thread* exits — NOT when the
+    /// process exits. Spawning mpv from a transient tokio `spawn_blocking` thread would kill mpv
+    /// ~10s later when tokio reaps the idle worker thread. Routing spawns through one permanent
+    /// process-lifetime thread keeps mpv alive for normal playback while still terminating it
+    /// immediately if Portico crashes.
+    #[cfg(target_os = "linux")]
+    fn spawn_child(cmd: Command) -> std::io::Result<Child> {
+        use std::os::unix::process::CommandExt;
+        use std::sync::{OnceLock, mpsc};
+        type Job = (Command, mpsc::SyncSender<std::io::Result<Child>>);
+        static SPAWNER: OnceLock<mpsc::Sender<Job>> = OnceLock::new();
+        let tx = SPAWNER.get_or_init(|| {
+            let (tx, rx) = mpsc::channel::<Job>();
+            let _ = std::thread::Builder::new()
+                .name("portico-mpv-spawner".into())
+                .spawn(move || {
+                    let parent_pid = unsafe { libc::getpid() };
+                    while let Ok((mut cmd, reply)) = rx.recv() {
+                        // SAFETY: only async-signal-safe syscalls (`prctl`, `getppid`, `raise`) run in `pre_exec`.
+                        unsafe {
+                            cmd.pre_exec(move || {
+                                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+                                    return Err(std::io::Error::last_os_error());
+                                }
+                                if libc::getppid() != parent_pid {
+                                    libc::raise(libc::SIGTERM);
+                                }
+                                Ok(())
+                            });
+                        }
+                        let _ = reply.send(cmd.spawn());
+                    }
+                });
+            tx
+        });
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        tx.send((cmd, reply_tx))
+            .map_err(|_| std::io::Error::other("spawner_unavailable"))?;
+        reply_rx
+            .recv()
+            .map_err(|_| std::io::Error::other("spawner_unavailable"))?
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn spawn_child(mut cmd: Command) -> std::io::Result<Child> {
+        cmd.spawn()
+    }
+
     fn start(extra: &[&str]) -> Result<Running, String> {
         let (address, folder) = ipc_address()?;
         let mut cmd = command(&binary());
@@ -423,25 +488,7 @@ impl Mpv {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
 
-        #[cfg(target_os = "linux")]
-        {
-            use std::os::unix::process::CommandExt;
-            let parent_pid = unsafe { libc::getpid() };
-            // SAFETY: only async-signal-safe syscalls (`prctl`, `getppid`, `raise`) run in `pre_exec`.
-            unsafe {
-                cmd.pre_exec(move || {
-                    if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
-                        return Err(std::io::Error::last_os_error());
-                    }
-                    if libc::getppid() != parent_pid {
-                        libc::raise(libc::SIGTERM);
-                    }
-                    Ok(())
-                });
-            }
-        }
-
-        let mut child = cmd.spawn().map_err(|_| {
+        let mut child = Self::spawn_child(cmd).map_err(|_| {
             if let Some(folder) = &folder {
                 let _ = std::fs::remove_dir_all(folder);
             }
@@ -488,9 +535,10 @@ impl Mpv {
         let mut remaining = commands.len();
         let mut line = String::new();
         while remaining > 0 {
-            if Instant::now() >= deadline {
+            let Some(left) = deadline.checked_duration_since(Instant::now()) else {
                 return Err("mpv_closed".into());
-            }
+            };
+            set_pipe_timeouts(running, left.max(Duration::from_millis(1)));
             line.clear();
             match running.reader.read_line(&mut line) {
                 Ok(0) => return Err("mpv_closed".into()),
@@ -523,9 +571,10 @@ impl Mpv {
         let deadline = Instant::now() + timeout;
         let mut answer = String::new();
         loop {
-            if Instant::now() >= deadline {
+            let Some(left) = deadline.checked_duration_since(Instant::now()) else {
                 return Err("mpv_closed".into());
-            }
+            };
+            set_pipe_timeouts(running, left.max(Duration::from_millis(1)));
             answer.clear();
             match running.reader.read_line(&mut answer) {
                 Ok(0) => return Err("mpv_closed".into()),
@@ -549,13 +598,16 @@ impl Mpv {
         if held.as_mut().is_some_and(|running| running.child.try_wait().ok().flatten().is_some()) {
             *held = None;
         }
-        if held.is_none() {
-            if !start {
-                return Err("mpv_closed".into());
+        let running = match held.as_mut() {
+            Some(running) => running,
+            None => {
+                if !start {
+                    return Err("mpv_closed".into());
+                }
+                held.insert(Self::start(extra)?)
             }
-            *held = Some(Self::start(extra)?);
-        }
-        let result = run(held.as_mut().expect("started above"));
+        };
+        let result = run(running);
         if result.as_ref().err().is_some_and(|error| error == "mpv_closed") {
             *held = None;
         }
@@ -589,11 +641,13 @@ impl Mpv {
         extra: &[&str],
     ) -> Result<(), String> {
         let url = media_url(url)?;
+        let start_secs = if start_ms.is_finite() { start_ms.max(0.0) / 1000.0 } else { 0.0 };
         self.opened();
         self.with(true, extra, |running| {
-            // `start`, `pause`, title and optional fullscreen are set before `loadfile`.
-            Self::request(running, json!(["set_property", "start", format!("{:.3}", start_ms.max(0.0) / 1000.0)]))?;
+            // `start`, `pause`, `chapters-file`, title and optional fullscreen are set before `loadfile`.
+            Self::request(running, json!(["set_property", "start", format!("{start_secs:.3}")]))?;
             Self::request(running, json!(["set_property", "pause", !autoplay]))?;
+            let _ = Self::request(running, json!(["set_property", "chapters-file", ""]));
             Self::apply_title(running, title);
             if let Some(fs) = fullscreen {
                 let _ = Self::request(running, json!(["set_property", "fullscreen", fs]));
@@ -616,7 +670,7 @@ impl Mpv {
         start_ms: f64,
         extra: &[&str],
     ) -> Result<u64, String> {
-        self.load_files_with_title(files, subtitles, start_ms, None, extra)
+        self.load_files_with_title(files, subtitles, start_ms, None, None, extra)
     }
 
     pub fn load_files_with_title(
@@ -625,34 +679,54 @@ impl Mpv {
         subtitles: &[(std::path::PathBuf, String)],
         start_ms: f64,
         title: Option<&str>,
+        chapters_file: Option<&std::path::Path>,
         extra: &[&str],
     ) -> Result<u64, String> {
         let (first, rest) = files.split_first().ok_or("download_not_ready")?;
+        let first_str = first.to_str().ok_or("invalid_source")?;
+        let rest_strs: Vec<&str> = rest.iter().map(|p| p.to_str().ok_or("invalid_source")).collect::<Result<_, _>>()?;
+        let subtitle_strs: Vec<(&str, &str)> = subtitles
+            .iter()
+            .map(|(p, lang)| Ok((p.to_str().ok_or("invalid_source")?, lang.as_str())))
+            .collect::<Result<_, String>>()?;
+        let chapters_str = match chapters_file {
+            Some(path) => path.to_str().ok_or("invalid_source")?,
+            None => "",
+        };
+        let start_secs = if start_ms.is_finite() { start_ms.max(0.0) / 1000.0 } else { 0.0 };
         let opening = self.opened();
         self.with(true, extra, |running| {
-            Self::request(running, json!(["set_property", "start", format!("{:.3}", start_ms.max(0.0) / 1000.0)]))?;
+            Self::request(running, json!(["set_property", "start", format!("{start_secs:.3}")]))?;
             Self::request(running, json!(["set_property", "pause", false]))?;
+            let _ = Self::request(running, json!(["set_property", "chapters-file", chapters_str]));
             Self::apply_title(running, title);
-            Self::request(running, json!(["loadfile", first, "replace"]))?;
-            for part in rest {
+            Self::request(running, json!(["loadfile", first_str, "replace"]))?;
+            for part in &rest_strs {
                 Self::request(running, json!(["loadfile", part, "append"]))?;
             }
-            if !subtitles.is_empty() {
+            if !subtitle_strs.is_empty() {
                 // A subtitle is added to the file that is open, so wait for it (a local file: moments).
                 let started = Instant::now();
-                while Self::request(running, json!(["get_property", "path"])).ok() != Some(json!(first)) {
+                loop {
+                    match Self::request(running, json!(["get_property", "path"])) {
+                        Ok(val) if val == json!(first_str) => break,
+                        Err(err) if err == "mpv_closed" => return Err(err),
+                        _ => {}
+                    }
+                    if running.child.try_wait().ok().flatten().is_some() {
+                        return Err("mpv_closed".into());
+                    }
                     if started.elapsed() > Duration::from_secs(10) {
                         return Ok(opening);
                     }
                     std::thread::sleep(Duration::from_millis(20));
                 }
                 let list = Self::request(running, json!(["get_property", "track-list"])).unwrap_or(Value::Null);
-                for (path, language) in subtitles {
-                    let path_str = path.to_string_lossy();
-                    if existing_external_subtitle(&list, &path_str).is_some() {
+                for (path_str, language) in &subtitle_strs {
+                    if existing_external_subtitle(&list, path_str).is_some() {
                         continue;
                     }
-                    let _ = Self::request(running, json!(["sub-add", path, "auto", "", language]));
+                    let _ = Self::request(running, json!(["sub-add", path_str, "auto", "", language]));
                 }
             }
             Ok(opening)
@@ -680,12 +754,11 @@ impl Mpv {
             } else {
                 std::thread::sleep(every);
             }
-            if let Ok(final_reading) = self.final_reading.lock() {
-                if let Some((op, pos, ended)) = *final_reading {
-                    if op == opening {
-                        return Some((pos, ended));
-                    }
-                }
+            if let Ok(final_reading) = self.final_reading.lock()
+                && let Some((op, pos, ended)) = *final_reading
+                && op == opening
+            {
+                return Some((pos, ended));
             }
             if self.opening.load(Ordering::SeqCst) != opening {
                 return last;
@@ -705,9 +778,24 @@ impl Mpv {
         let command = match action {
             "play" => json!(["set_property", "pause", false]),
             "pause" => json!(["set_property", "pause", true]),
-            "seek" => json!(["seek", value.max(0.0) / 1000.0, "absolute+exact"]),
-            "rate" => json!(["set_property", "speed", value]),
-            "volume" => json!(["set_property", "volume", value.clamp(0.0, 100.0)]),
+            "seek" => {
+                if !value.is_finite() {
+                    return Err("invalid_command".into());
+                }
+                json!(["seek", value.max(0.0) / 1000.0, "absolute+exact"])
+            }
+            "rate" => {
+                if !value.is_finite() || value <= 0.0 {
+                    return Err("invalid_command".into());
+                }
+                json!(["set_property", "speed", value.clamp(0.1, 16.0)])
+            }
+            "volume" => {
+                if !value.is_finite() {
+                    return Err("invalid_command".into());
+                }
+                json!(["set_property", "volume", value.clamp(0.0, 100.0)])
+            }
             "mute" => json!(["set_property", "mute", value != 0.0]),
             "fullscreen" => json!(["set_property", "fullscreen", value != 0.0]),
             "audio-spdif" => json!(["set_property", "audio-spdif", if value != 0.0 { "ac3,eac3,dts,dts-hd,truehd" } else { "" }]),
@@ -727,10 +815,10 @@ impl Mpv {
         self.with(false, &[], |running| match url {
             Some(url) => {
                 let url = media_url(url)?;
-                if let Ok(list) = Self::request(running, json!(["get_property", "track-list"])) {
-                    if let Some(id) = existing_external_subtitle(&list, url) {
-                        return Self::request(running, json!(["set_property", "sid", id])).map(|_| ());
-                    }
+                if let Ok(list) = Self::request(running, json!(["get_property", "track-list"]))
+                    && let Some(id) = existing_external_subtitle(&list, url)
+                {
+                    return Self::request(running, json!(["set_property", "sid", id])).map(|_| ());
                 }
                 Self::request(running, json!(["sub-add", url, "select"])).map(|_| ())
             }
@@ -773,7 +861,7 @@ impl Mpv {
     }
 
     pub fn observe(&self) -> Reading {
-        self.with(false, &[], |running| Ok(read_state(running)))
+        self.with(false, &[], read_state)
             .unwrap_or(Reading { state: "idle", rate: 1.0, volume: 100.0, ..Reading::default() })
     }
 
@@ -781,29 +869,30 @@ impl Mpv {
     /// short timeout, then forces kill + wait if mpv does not exit promptly.
     pub fn quit(&self) {
         let opening = self.opening.load(Ordering::SeqCst);
-        if let Ok(mut held) = self.running.lock() {
-            if let Some(mut running) = held.take() {
-                let reading = read_state(&mut running);
-                if reading.state != "idle" && reading.state != "loading" {
-                    if let Ok(mut final_reading) = self.final_reading.lock() {
-                        *final_reading = Some((opening, reading.position_ms, reading.state == "ended"));
-                    }
-                }
-                let _ = Self::request_with_timeout(&mut running, json!(["quit"]), Duration::from_millis(500));
-                let deadline = Instant::now() + QUIT_TIMEOUT;
-                loop {
-                    if running.child.try_wait().ok().flatten().is_some() {
-                        break;
-                    }
-                    if Instant::now() >= deadline {
-                        let _ = running.child.kill();
-                        let _ = running.child.wait();
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(25));
-                }
-                // `running` drops here, cleaning up the IPC socket folder (and ensuring child is reaped).
+        if let Ok(mut held) = self.running.lock()
+            && let Some(mut running) = held.take()
+        {
+            if let Ok(reading) = read_state(&mut running)
+                && reading.state != "idle"
+                && reading.state != "loading"
+                && let Ok(mut final_reading) = self.final_reading.lock()
+            {
+                *final_reading = Some((opening, reading.position_ms, reading.state == "ended"));
             }
+            let _ = Self::request_with_timeout(&mut running, json!(["quit"]), Duration::from_millis(500));
+            let deadline = Instant::now() + QUIT_TIMEOUT;
+            loop {
+                if running.child.try_wait().ok().flatten().is_some() {
+                    break;
+                }
+                if Instant::now() >= deadline {
+                    let _ = running.child.kill();
+                    let _ = running.child.wait();
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            // `running` drops here, cleaning up the IPC socket folder (and ensuring child is reaped).
         }
         self.notify_followers();
     }
@@ -937,9 +1026,138 @@ mod tests {
     fn only_http_media_addresses_reach_mpv() {
         assert!(media_url("https://server.example/v1/media/g/file/1").is_ok());
         assert!(media_url("http://192.168.1.5:32500/v1/media/g/master.m3u8").is_ok());
-        for refused in ["file:///etc/passwd", "https://", "--script=x", "edl://a", "lavfi://sine", "ytdl://x"] {
-            assert!(media_url(refused).is_err(), "{refused}");
+        for refused in [
+            "file:///etc/passwd",
+            "https://",
+            "--script=x",
+            "edl://a",
+            "lavfi://sine",
+            "ytdl://x",
+            "https://server.example/v1/media\n--script=x",
+            "https://server.example/v1/media\r\nfoo",
+            "https://server.example/v1/media\0x",
+        ] {
+            assert!(media_url(refused).is_err(), "{refused:?}");
         }
+    }
+
+    #[test]
+    fn commands_reject_non_finite_and_invalid_rate_values() {
+        let mpv = Mpv::default();
+        assert_eq!(mpv.command("seek", f64::NAN), Err("invalid_command".into()));
+        assert_eq!(mpv.command("seek", f64::INFINITY), Err("invalid_command".into()));
+        assert_eq!(mpv.command("rate", f64::NAN), Err("invalid_command".into()));
+        assert_eq!(mpv.command("rate", 0.0), Err("invalid_command".into()));
+        assert_eq!(mpv.command("rate", -1.5), Err("invalid_command".into()));
+        assert_eq!(mpv.command("volume", f64::NAN), Err("invalid_command".into()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_files_rejects_non_utf8_paths_without_panicking() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        let mpv = Mpv::default();
+        let bad_path = std::path::PathBuf::from(OsStr::from_bytes(b"/tmp/portico-\xff.mkv"));
+        assert_eq!(
+            mpv.load_files_with_title(&[bad_path], &[], 0.0, None, None, &[]),
+            Err("invalid_source".into())
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn observe_reaps_hung_mpv_and_returns_idle_instead_of_loading() {
+        use std::os::unix::net::UnixListener;
+        let (sock, folder) = ipc_address().unwrap();
+        let dir = folder.unwrap();
+        let listener = UnixListener::bind(&sock).unwrap();
+        let child = Command::new("sleep").arg("30").spawn().unwrap();
+        let pid = child.id();
+        let (writer, reader) = connect(&sock).unwrap();
+        let _peer = listener.accept().unwrap();
+        let mpv = Mpv::default();
+        *mpv.running.lock().unwrap() = Some(Running {
+            child,
+            writer,
+            reader: BufReader::new(reader),
+            next: 0,
+            folder: Some(dir.clone()),
+        });
+        // Drop the peer so read immediately sees EOF (hung/broken IPC).
+        drop(_peer);
+        let reading = mpv.observe();
+        assert_eq!(reading.state, "idle", "broken IPC must report idle, never stuck loading");
+        assert!(mpv.running.lock().unwrap().is_none(), "broken Running instance dropped");
+        assert!(!dir.exists(), "socket folder removed when hung child reaped");
+        assert_ne!(unsafe { libc::kill(pid as libc::pid_t, 0) }, 0, "hung child reaped on observe error");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn chapters_file_is_managed_via_ipc_and_cleared_for_subsequent_stream() {
+        use std::os::unix::net::UnixListener;
+        let (sock, folder) = ipc_address().unwrap();
+        let dir = folder.unwrap();
+        let listener = UnixListener::bind(&sock).unwrap();
+        let recorded = std::sync::Arc::new(Mutex::new(Vec::<Value>::new()));
+        let rec_srv = recorded.clone();
+        let srv = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                if let Ok(req) = serde_json::from_str::<Value>(&line) {
+                    let id = req["request_id"].as_u64().unwrap_or(0);
+                    rec_srv.lock().unwrap().push(req["command"].clone());
+                    let resp = json!({"request_id": id, "error": "success", "data": null}).to_string() + "\n";
+                    let _ = stream.write_all(resp.as_bytes());
+                }
+                line.clear();
+            }
+        });
+        let child = Command::new("sleep").arg("30").spawn().unwrap();
+        let (writer, reader) = connect(&sock).unwrap();
+        let mpv = Mpv::default();
+        *mpv.running.lock().unwrap() = Some(Running {
+            child,
+            writer,
+            reader: BufReader::new(reader),
+            next: 0,
+            folder: Some(dir),
+        });
+        let chapters = std::path::Path::new("/tmp/test-chapters.ffmeta");
+        mpv.load_files_with_title(&[std::path::PathBuf::from("/tmp/1.mkv")], &[], 0.0, Some("Film"), Some(chapters), &[])
+            .unwrap();
+        mpv.load_with_options("https://server.example/v1/media/g/file/1", 0.0, true, Some("Stream"), None, &[])
+            .unwrap();
+        mpv.quit();
+        let _ = srv.join();
+        let cmds = recorded.lock().unwrap();
+        let chapter_sets: Vec<&Value> = cmds
+            .iter()
+            .filter(|c| c.get(0) == Some(&json!("set_property")) && c.get(1) == Some(&json!("chapters-file")))
+            .collect();
+        assert_eq!(chapter_sets.len(), 2);
+        assert_eq!(chapter_sets[0], &json!(["set_property", "chapters-file", "/tmp/test-chapters.ffmeta"]));
+        assert_eq!(chapter_sets[1], &json!(["set_property", "chapters-file", ""]));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_spawn_child_survives_short_lived_caller_thread_exit() {
+        let mut child = std::thread::spawn(|| {
+            let mut cmd = Command::new("sleep");
+            cmd.arg("30").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+            Mpv::spawn_child(cmd).unwrap()
+        })
+        .join()
+        .unwrap();
+        // Caller thread has now exited; child MUST stay alive (not killed by PR_SET_PDEATHSIG).
+        std::thread::sleep(Duration::from_millis(150));
+        assert!(child.try_wait().unwrap().is_none(), "child must not die when transient caller thread exits");
+        let _ = child.kill();
+        let _ = child.wait();
     }
 
     /// A download's own subtitle files reach mpv with their language, and never follow into a

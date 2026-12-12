@@ -118,3 +118,17 @@ test('Tauri CSP allows style-src-attr unsafe-inline and capabilities/default.jso
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   assert.ok(typeof pkg.scripts['build:release'] === 'string' && pkg.scripts['build:release'].includes('--release'));
 });
+
+test('desktopSettingsPlatform rejects prototype keys and ignores corrupt prototype properties in storage', async () => {
+  const storage = memoryStorage();
+  storage.data.set('portico.desktop.device-settings.v1', '{"revision":2,"values":{"toString":"bad","lossNotices":false}}');
+  const invoke = async <T,>() => undefined as T;
+  const platform = desktopSettingsPlatform(invoke, 'linux', {storage, getIdentity: () => undefined});
+  const snap = platform.device!.getSnapshot();
+  assert.equal(snap.document?.values.lossNotices, false);
+  assert.equal(Object.hasOwn(snap.document!.values, 'toString'), false);
+  await assert.rejects(
+    () => platform.device!.apply!('2', {toString: 'evil'} as never, new AbortController().signal),
+    /Unknown device setting/,
+  );
+});

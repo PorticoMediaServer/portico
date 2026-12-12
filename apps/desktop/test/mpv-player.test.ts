@@ -147,3 +147,52 @@ test('track_unavailable degrades gracefully without failing playback', async () 
   assert.equal(player.observe().state, 'playing');
   player.dispose();
 });
+
+test('stale async play() after unload/pause does not revive source, invalid seek/rate are ignored, and failed sidecar rolls back', async () => {
+  let resolveObserve: ((r: {state: string; positionMs: number; durationMs: number; rate: number; volume: number; muted: boolean}) => void) | undefined;
+  let failSubtitle = true;
+  const calls: [string, Record<string, unknown> | undefined][] = [];
+  const invoke = async <T,>(command: string, args?: Record<string, unknown>) => {
+    calls.push([command, args]);
+    if (command === 'mpv_observe') {
+      return await new Promise<T>(resolve => {
+        resolveObserve = resolve as unknown as typeof resolveObserve;
+      });
+    }
+    if (command === 'mpv_subtitle' && failSubtitle) {
+      failSubtitle = false;
+      throw new Error('mpv_refused');
+    }
+    return undefined as T;
+  };
+  const player = new MpvPlayer(invoke, path => 'http://server.test' + path);
+  player.load(source);
+  await settle();
+
+  // Invalid seek / rate values are ignored instead of poisoning mpv_command.
+  player.seek(Number.NaN);
+  player.seek(Number.POSITIVE_INFINITY);
+  player.setRate(0);
+  player.setRate(-2);
+  player.setRate(Number.NaN);
+  assert.equal(calls.filter(([c]) => c === 'mpv_command').length, 0);
+
+  // Failed sidecar subtitle rolls back activeSidecarUrl so retrying succeeds.
+  player.selectSidecarSubtitle('sub_en');
+  await settle();
+  player.selectSidecarSubtitle('sub_en');
+  await settle();
+  assert.equal(calls.filter(([c]) => c === 'mpv_subtitle').length, 2, 'retry after failed sidecar is not deduplicated away');
+
+  // Move to paused state, call play() (which starts async mpv_observe), then unload before observe resolves.
+  const observePromise = (player as unknown as {poll(): Promise<void>}).poll();
+  resolveObserve!({state: 'paused', positionMs: 10_000, durationMs: 60_000, rate: 1, volume: 100, muted: false});
+  await observePromise;
+  const loadsBefore = calls.filter(([c]) => c === 'mpv_load').length;
+  player.play();
+  player.unload();
+  resolveObserve!({state: 'idle', positionMs: 0, durationMs: 60_000, rate: 1, volume: 100, muted: false});
+  await settle();
+  assert.equal(calls.filter(([c]) => c === 'mpv_load').length, loadsBefore, 'stale play() must not re-load after unload()');
+  player.dispose();
+});

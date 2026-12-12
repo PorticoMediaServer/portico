@@ -18,37 +18,116 @@ fn own_page(url: &Url) -> bool {
     if url.scheme() == "blob" {
         return Url::parse(url.path()).is_ok_and(|inner| inner.scheme() != "blob" && own_page(&inner));
     }
-    match (url.scheme(), url.host_str(), url.port()) {
-        ("tauri", Some("localhost"), None) | ("http", Some("tauri.localhost"), None) => true,
-        ("http", Some("127.0.0.1"), Some(5174)) => cfg!(debug_assertions),
-        _ => false,
-    }
+    matches!((url.scheme(), url.host_str(), url.port()), ("tauri", Some("localhost"), None) | ("http", Some("tauri.localhost"), None))
+        || (cfg!(debug_assertions) && matches!((url.scheme(), url.host_str(), url.port()), ("http", Some("127.0.0.1"), Some(5174))))
 }
 
 /// Save on a title: the server's own file at its media address with `save=1`, which the server
 /// sends as an attachment, so the window downloads it instead of leaving the app.
 fn server_save(url: &Url) -> bool {
-    matches!(url.scheme(), "http" | "https") && url.path().starts_with("/v1/media/") && url.query_pairs().any(|(key, value)| key == "save" && value == "1")
+    matches!(url.scheme(), "http" | "https")
+        && url.host_str().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path().strip_prefix("/v1/media/").is_some_and(|rest| !rest.is_empty())
+        && url.query_pairs().any(|(key, value)| key == "save" && value == "1")
 }
 
-/// Downloads go to the person's Downloads folder under the name the page gave, as in a browser,
-/// numbered when that name is taken.
+fn is_bidi_or_control(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+        )
+}
+
+fn is_windows_reserved_stem(stem: &str) -> bool {
+    let upper = stem.trim_end_matches(['.', ' ']).to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
+/// Downloads go to the person's Downloads folder under a sanitized version of the name the page
+/// gave, numbered when that name is taken (including dangling symlinks).
 fn download_destination(folder: &std::path::Path, suggested: &std::path::Path) -> PathBuf {
-    let name = suggested.file_name().map(PathBuf::from).unwrap_or_else(|| "Portico download".into());
-    let (stem, extension) = (name.file_stem().unwrap_or_default().to_string_lossy().into_owned(), name.extension().map(|e| e.to_string_lossy().into_owned()));
-    (0..)
-        .map(|n| {
-            let base = if n == 0 { stem.clone() } else { format!("{stem} ({n})") };
-            folder.join(match &extension { Some(extension) => format!("{base}.{extension}"), None => base })
-        })
-        .find(|path| !path.exists())
-        .expect("a free name")
+    let raw = suggested.to_string_lossy();
+    let leaf = raw
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .chars()
+        .filter(|&c| !is_bidi_or_control(c) && !matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+        .collect::<String>();
+    let cleaned = leaf.trim().trim_start_matches('.').trim_end_matches(['.', ' ']);
+    let candidate = if cleaned.is_empty() { "Portico download" } else { cleaned };
+    let candidate_path = std::path::Path::new(candidate);
+    let mut stem: String = candidate_path
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .trim()
+        .chars()
+        .take(160)
+        .collect();
+    let extension: Option<String> = candidate_path
+        .extension()
+        .map(|e| e.to_string_lossy().trim().chars().take(16).collect::<String>())
+        .filter(|e| !e.is_empty());
+    if stem.is_empty() || is_windows_reserved_stem(&stem) {
+        stem = if stem.is_empty() {
+            "Portico download".to_owned()
+        } else {
+            format!("_{stem}")
+        };
+    }
+    let format_name = |base: &str| match &extension {
+        Some(ext) => format!("{base}.{ext}"),
+        None => base.to_owned(),
+    };
+    for n in 0..10_000u32 {
+        let base = if n == 0 { stem.clone() } else { format!("{stem} ({n})") };
+        let path = folder.join(format_name(&base));
+        // `symlink_metadata().is_err()` also rejects dangling symlinks (unlike `!path.exists()`).
+        if path.symlink_metadata().is_err() {
+            return path;
+        }
+    }
+    use std::hash::{BuildHasher, Hasher};
+    let rand = std::collections::hash_map::RandomState::new().build_hasher().finish();
+    folder.join(format_name(&format!("{stem} ({rand:016x})")))
 }
 
 /// A link to anywhere else (the terms, help, web.getportico.tv) opens in the person's browser,
 /// so the app never turns into a website with no way back.
 fn outside(url: &Url) -> bool {
-    matches!(url.scheme(), "http" | "https" | "mailto")
+    match url.scheme() {
+        "http" | "https" => url.host_str().is_some() && url.username().is_empty() && url.password().is_none(),
+        "mailto" => !url.path().trim().is_empty(),
+        _ => false,
+    }
 }
 
 /// Tracks active offline-play follower threads so app exit flushes play progress to disk.
@@ -83,6 +162,9 @@ async fn blocking<T: Send + 'static>(run: impl FnOnce() -> Result<T, String> + S
 /// `window.open` after an async boundary (which WKWebView/WebKitGTK popup-block).
 #[tauri::command]
 fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    if url.len() > 8192 || url.chars().any(|c| c.is_control()) {
+        return Err("invalid_url".into());
+    }
     let parsed = Url::parse(&url).map_err(|_| "invalid_url")?;
     if !outside(&parsed) {
         return Err("forbidden".into());
@@ -157,23 +239,19 @@ fn downloads_permission(store: Store<'_>, server_id: String, profile_id: String,
 /// with or without the server. Non-video downloads (books, audiobooks, music) are never routed to mpv.
 #[tauri::command]
 async fn downloads_play(store: Store<'_>, player: Player<'_>, tracker: PlayTracker<'_>, key: DownloadKey, play_id: String) -> Result<(), String> {
+    downloads::valid_id(&play_id)?;
     if store.media_kind(key.parts())? != downloads::MediaKind::Video {
         return Err("non_video_download".into());
     }
     let (files, subtitles) = (store.files(key.parts())?, store.subtitles(key.parts())?);
     let title = store.title_name(key.parts())?;
-    let chapters_arg = store
-        .chapters_file(key.parts())
-        .ok()
-        .flatten()
-        .map(|p| format!("--chapters-file={}", p.to_string_lossy()));
+    let chapters = store.chapters_file(key.parts()).ok().flatten();
     // Where this computer last left it, else where the person was when it was downloaded.
     let start_ms = store.position(key.parts())? as f64;
     let (mpv, downloads) = (player.inner().clone(), store.inner().clone());
     let follower = mpv.clone();
     let opening = blocking(move || {
-        let extra: Vec<&str> = chapters_arg.as_deref().into_iter().collect();
-        mpv.load_files_with_title(&files, &subtitles, start_ms, title.as_deref(), &extra)
+        mpv.load_files_with_title(&files, &subtitles, start_ms, title.as_deref(), chapters.as_deref(), &[])
     })
     .await?;
     let started = std::time::Instant::now();
@@ -186,7 +264,7 @@ async fn downloads_play(store: Store<'_>, player: Player<'_>, tracker: PlayTrack
                     profile_id: key.profile_id,
                     item_id: key.item_id,
                     play_id,
-                    position_ms: position as u64,
+                    position_ms: if position.is_finite() { position.max(0.0) as u64 } else { 0 },
                     played_ms: started.elapsed().as_millis() as u64,
                     made_at_ms: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0),
                 },
@@ -237,11 +315,11 @@ fn downloads_remove_scope(store: Store<'_>, server_id: String, profile_id: Optio
     store.remove_scope(&server_id, profile_id.as_deref())
 }
 
-/// Opens a downloaded non-video file (such as an offline ebook/PDF) with the system's default viewer.
+/// Opens a validated downloaded book/document file (such as an offline EPUB/PDF) with the
+/// system's default viewer. Refuses non-books, symlinks, executables, scripts, and HTML files.
 #[tauri::command]
 fn downloads_open_file(app: tauri::AppHandle, store: Store<'_>, key: DownloadKey, index: usize) -> Result<(), String> {
-    let files = store.files(key.parts())?;
-    let path = files.get(index).ok_or("download_not_found")?;
+    let path = store.openable_book_file(key.parts(), index)?;
     app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|_| "opener_unavailable".to_string())
 }
 
@@ -270,8 +348,12 @@ fn downloads_remove_others(store: Store<'_>, server_id: String, account_id: Stri
 
 /// A downloaded title's kept picture, as bytes (the page makes a blob of it).
 #[tauri::command]
-fn downloads_artwork(store: Store<'_>, key: DownloadKey) -> Result<tauri::ipc::Response, String> {
-    store.artwork(key.parts()).map(tauri::ipc::Response::new)
+async fn downloads_artwork(store: Store<'_>, key: DownloadKey) -> Result<tauri::ipc::Response, String> {
+    let store = store.inner().clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || store.artwork(key.parts()))
+        .await
+        .map_err(|_| "artwork_unavailable".to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[tauri::command]
@@ -306,26 +388,32 @@ fn pick_folder_native() -> Result<Option<PathBuf>, String> {
         if !out.status.success() {
             return Ok(None);
         }
-        let picked = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-        return Ok((!picked.is_empty()).then(|| PathBuf::from(picked)));
+        let picked = String::from_utf8(out.stdout)
+            .map_err(|_| "folder_unavailable".to_string())?;
+        let trimmed = picked.trim_end_matches(['\r', '\n']);
+        return Ok((!trimmed.is_empty()).then(|| PathBuf::from(trimmed)));
     }
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
         let out = std::process::Command::new("powershell")
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
             .args([
                 "-NoProfile",
                 "-NonInteractive",
                 "-STA",
                 "-Command",
-                "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write($d.SelectedPath) }",
+                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write($d.SelectedPath) }",
             ])
             .output()
             .map_err(|_| "folder_picker_unavailable".to_string())?;
         if !out.status.success() {
             return Ok(None);
         }
-        let picked = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-        return Ok((!picked.is_empty()).then(|| PathBuf::from(picked)));
+        let picked = String::from_utf8(out.stdout)
+            .map_err(|_| "folder_unavailable".to_string())?;
+        let trimmed = picked.trim_end_matches(['\r', '\n']);
+        return Ok((!trimmed.is_empty()).then(|| PathBuf::from(trimmed)));
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -337,8 +425,10 @@ fn pick_folder_native() -> Result<Option<PathBuf>, String> {
                 if !out.status.success() {
                     return Ok(None);
                 }
-                let picked = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-                return Ok((!picked.is_empty()).then(|| PathBuf::from(picked)));
+                let picked = String::from_utf8(out.stdout)
+                    .map_err(|_| "folder_unavailable".to_string())?;
+                let trimmed = picked.trim_end_matches(['\r', '\n']);
+                return Ok((!trimmed.is_empty()).then(|| PathBuf::from(trimmed)));
             }
         }
         Err("folder_picker_unavailable".into())
@@ -480,7 +570,10 @@ fn main() {
                 })
                 .on_download(|webview, event| {
                     use tauri::Manager;
-                    if let tauri::webview::DownloadEvent::Requested { destination, .. } = event {
+                    if let tauri::webview::DownloadEvent::Requested { url, destination } = event {
+                        if !own_page(&url) && !server_save(&url) {
+                            return false;
+                        }
                         let paths = webview.app_handle().path();
                         // Without a desktop's folder settings, the usual Downloads in the home folder.
                         let Some(folder) = paths.download_dir().or_else(|_| paths.home_dir().map(|home| home.join("Downloads"))).ok() else {
@@ -506,6 +599,7 @@ fn main() {
             if let tauri::RunEvent::Exit = event {
                 app.state::<Arc<mpv::Mpv>>().quit();
                 app.state::<Arc<OfflinePlayTracker>>().flush();
+                app.state::<Arc<downloads::Downloads>>().shutdown();
             }
         });
 }
@@ -598,8 +692,48 @@ mod tests {
     fn only_web_and_mail_links_open_in_the_browser() {
         assert!(outside(&Url::parse("https://getportico.tv/privacy").unwrap()));
         assert!(outside(&Url::parse("mailto:support@getportico.tv").unwrap()));
-        for link in ["file:///etc/passwd", "javascript:alert(1)", "smb://server/share"] {
+        for link in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "smb://server/share",
+            "https://getportico.tv@evil.example/phish",
+            "https://user:pass@evil.example/",
+            "mailto:",
+        ] {
             assert!(!outside(&Url::parse(link).unwrap()), "{link}");
         }
+        for bad_save in [
+            "http://user:pass@192.168.1.5:32500/v1/media/g/source?save=1",
+            "http://192.168.1.5:32500/v1/media/?save=1",
+        ] {
+            assert!(!server_save(&Url::parse(bad_save).unwrap()), "{bad_save}");
+        }
+    }
+
+    #[test]
+    fn download_destination_sanitizes_names_and_avoids_dangling_symlinks() {
+        let folder = std::env::temp_dir().join(format!("portico-dl-dest-harden-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+
+        // Strips dotfiles, Windows separators, BiDi overrides, and guards Windows reserved names.
+        assert_eq!(download_destination(&folder, std::path::Path::new(".bashrc")), folder.join("bashrc"));
+        assert_eq!(download_destination(&folder, std::path::Path::new("..\\..\\secret.txt")), folder.join("secret.txt"));
+        assert_eq!(download_destination(&folder, std::path::Path::new("movie\u{202e}4pm.exe")), folder.join("movie4pm.exe"));
+        assert_eq!(download_destination(&folder, std::path::Path::new("CON.txt")), folder.join("_CON.txt"));
+        assert_eq!(download_destination(&folder, std::path::Path::new("...")), folder.join("Portico download"));
+
+        #[cfg(unix)]
+        {
+            // A dangling symlink must count as occupied so downloads never write through it.
+            let link = folder.join("recovery-codes.txt");
+            std::os::unix::fs::symlink("/nonexistent/portico-target", &link).unwrap();
+            assert_eq!(
+                download_destination(&folder, std::path::Path::new("recovery-codes.txt")),
+                folder.join("recovery-codes (1).txt")
+            );
+        }
+
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }
