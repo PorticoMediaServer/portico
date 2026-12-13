@@ -1,4 +1,4 @@
-import {outboxKind} from './outbox-routes.ts';
+import {outboxKind, stateBatchPath} from './outbox-routes.ts';
 import {nextDelay, systemScheduler, type Scheduler} from './timer.ts';
 
 /**
@@ -84,7 +84,7 @@ function supersedes(older: OutboxEntry, newer: OutboxEntry): boolean {
     const oldKeys = Object.keys(oldValues);
     return oldKeys.length > 0 && oldKeys.every(k => Object.prototype.hasOwnProperty.call(newValues, k));
   }
-  if (older.method === 'POST' && kind === 'personal' && older.path.split('?')[0] === '/v1/items/state:batch') {
+  if (older.method === 'POST' && kind === 'personal' && older.path.split('?')[0] === stateBatchPath) {
     if (!plainObject(older.body) || !plainObject(newer.body)) return false;
     const oldItems = older.body.items, newItems = newer.body.items;
     const oldPlays = older.body.plays, newPlays = newer.body.plays;

@@ -95,7 +95,7 @@ test('after the server restarts and forgets the session, the title starts again 
   screen.at(42_000);
   forgotten = true;
   await controller.flush();
-  for (let n = 0; n < 50 && starts < 2; n++) await new Promise(resolve => setTimeout(resolve, 5));
+  for (let n = 0; n < 50 && (starts < 2 || screen.loads.length < 2); n++) await new Promise(resolve => setTimeout(resolve, 5));
   assert.equal(starts, 2, 'the title was started again');
   const again = http.sent.filter(r => r.method === 'POST')[1]!;
   assert.equal((again.body as {startPositionMs?: number}).startPositionMs, 42_000);

@@ -26,7 +26,8 @@ const downloadRoutes = nextRoutes('download', ['POST /v1/downloads', 'DELETE /v1
 const listRoutes = nextRoutes('list', ['POST /v1/lists', 'PATCH /v1/lists/{id}', 'DELETE /v1/lists/{id}', 'POST /v1/lists/{id}/entries',
   'PATCH /v1/lists/{id}/entries/{entryId}', 'DELETE /v1/lists/{id}/entries/{entryId}']);
 const playRouteName: keyof Routes = 'POST /v1/items/state:batch';
-const playRoute = {kind: 'personal' as OutboxKind, method: 'POST', parts: playRouteName.slice(playRouteName.indexOf(' ') + 1).split('/')};
+export const stateBatchPath = playRouteName.slice(playRouteName.indexOf(' ') + 1);
+const playRoute = {kind: 'personal' as OutboxKind, method: 'POST', parts: stateBatchPath.split('/')};
 const outboxRoutes = [itemState, settings, playRoute, ...downloadRoutes, ...listRoutes, ...routes.filter(route => kindOf.has(route.id)).map(route => ({kind: kindOf.get(route.id)!, method: route.method, parts: route.path.split('/')}))];
 if (outboxRoutes.length !== kindOf.size + 3 + downloadRoutes.length + listRoutes.length) throw new Error('An outbox route is missing from the generated routes.');
 
