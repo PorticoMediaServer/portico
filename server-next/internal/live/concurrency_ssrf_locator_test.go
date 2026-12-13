@@ -187,6 +187,8 @@ func TestSeparateAudioHLSMuxTerminatesOnRenditionError(t *testing.T) {
 	// Make a large video segment (>128 KiB, exceeding 64 KiB Linux pipe buffer).
 	bigSeg := bytes.Repeat([]byte{0x47, 0x40, 0x00, 0x10}, 1024*48) // ~192 KiB
 	var audioPlaylistHits, audioSegHits, videoSegHits atomic.Int32
+	videoEntered := make(chan struct{})
+	var videoEnteredOnce sync.Once
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/video.m3u8":
@@ -194,6 +196,7 @@ func TestSeparateAudioHLSMuxTerminatesOnRenditionError(t *testing.T) {
 				"#EXTINF:1.0,\nv1.ts\n#EXTINF:1.0,\nv2.ts\n#EXTINF:1.0,\nv3.ts\n")
 		case "/v1.ts", "/v2.ts", "/v3.ts":
 			videoSegHits.Add(1)
+			videoEnteredOnce.Do(func() { close(videoEntered) })
 			w.Write(bigSeg)
 		case "/audio.m3u8":
 			// First fetch succeeds so tryMuxSeparateAudio starts FFmpeg + pipes;
@@ -206,6 +209,10 @@ func TestSeparateAudioHLSMuxTerminatesOnRenditionError(t *testing.T) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 		case "/a1.ts":
 			audioSegHits.Add(1)
+			select {
+			case <-videoEntered:
+			case <-r.Context().Done():
+			}
 			http.Error(w, "forbidden", http.StatusForbidden)
 		default:
 			http.NotFound(w, r)
