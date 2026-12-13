@@ -9,6 +9,7 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/audiofacts"
@@ -62,13 +63,10 @@ func (e *Engine) loudnessSummary(path string, place db.FileOnDisk, startMS, endM
 	}
 	key := fmt.Sprint(path, "\x00", place.Size, "\x00", place.ModifiedNS, "\x00", startVal, "\x00", endVal)
 	e.mu.Lock()
-	entry := e.loudness[key]
+	entry, _ := e.loudness.Get(key)
 	if entry == nil {
-		if e.loudness == nil || len(e.loudness) > 2000 {
-			e.loudness = map[string]*measuredLoudness{}
-		}
 		entry = &measuredLoudness{done: make(chan struct{})}
-		e.loudness[key] = entry
+		e.loudness.Put(key, entry)
 		go func() {
 			defer close(entry.done)
 			run, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -87,6 +85,28 @@ func (e *Engine) loudnessSummary(path string, place db.FileOnDisk, startMS, endM
 	return ""
 }
 
+var (
+	resolvedLibrariesMu sync.Mutex
+	resolvedLibraries   = map[string][]string{}
+)
+
+func resolveCachedLibraries(binary string) ([]string, error) {
+	resolvedLibrariesMu.Lock()
+	libs, ok := resolvedLibraries[binary]
+	resolvedLibrariesMu.Unlock()
+	if ok {
+		return libs, nil
+	}
+	libs, err := mediaexec.ResolveLibraries(binary, binary, nil)
+	if err != nil {
+		return nil, err
+	}
+	resolvedLibrariesMu.Lock()
+	resolvedLibraries[binary] = libs
+	resolvedLibrariesMu.Unlock()
+	return libs, nil
+}
+
 func (e *Engine) measureLoudnessFull(ctx context.Context, place db.FileOnDisk, startMS, endMS int64, totalDuration float64) (string, error) {
 	if e.processes == nil || place.Path == "" {
 		return "", fmt.Errorf("loudness measurement unavailable")
@@ -102,7 +122,7 @@ func (e *Engine) measureLoudnessFull(ctx context.Context, place db.FileOnDisk, s
 	if err != nil {
 		return "", err
 	}
-	libraries, err := mediaexec.ResolveLibraries(binary, binary, nil)
+	libraries, err := resolveCachedLibraries(binary)
 	if err != nil {
 		return "", err
 	}
@@ -154,17 +174,31 @@ func (e *Engine) measureLoudnessFull(ctx context.Context, place db.FileOnDisk, s
 	return string(raw), nil
 }
 
+// peekMeasured returns an already-completed in-memory measurement without starting one.
+func (e *Engine) peekMeasured(path string, place db.FileOnDisk) (*measuredMusic, bool) {
+	key := fmt.Sprint(path, "\x00", place.Size, "\x00", place.ModifiedNS)
+	e.mu.Lock()
+	m, _ := e.music.Get(key)
+	e.mu.Unlock()
+	if m == nil {
+		return nil, false
+	}
+	select {
+	case <-m.done:
+		return m, m.err == nil
+	default:
+		return nil, false
+	}
+}
+
 // measured starts the existing measurement and returns immediately if it is still running.
 func (e *Engine) measured(ctx context.Context, fileID int64, path string, place db.FileOnDisk) (*measuredMusic, bool) {
 	key := fmt.Sprint(path, "\x00", place.Size, "\x00", place.ModifiedNS)
 	e.mu.Lock()
-	m := e.music[key]
+	m, _ := e.music.Get(key)
 	if m == nil {
-		if e.music == nil || len(e.music) > 2000 {
-			e.music = map[string]*measuredMusic{}
-		}
 		m = &measuredMusic{done: make(chan struct{})}
-		e.music[key] = m
+		e.music.Put(key, m)
 		go func() {
 			defer close(m.done)
 			// Not this request's: it outlives a plan that stopped waiting.
@@ -204,23 +238,29 @@ func (e *Engine) musicPlan(ctx context.Context, r playback.PlanRequest, request 
 		remoteID != 0 || len(r.Failures) > 0 {
 		return nil
 	}
-	m, ok := e.measured(ctx, r.Version.FileID, place.Path, place)
-	if !ok && m != nil {
-		wait := ctx
-		if !r.PrepareAudio {
-			var cancel context.CancelFunc
-			wait, cancel = context.WithTimeout(ctx, 3*time.Second)
-			defer cancel()
+	if r.Preview {
+		m, ok := e.peekMeasured(place.Path, place)
+		if !ok {
+			return nil
 		}
+		return e.buildMusicPlan(r, request, path, place, facts, converter, m)
+	}
+	m, ok := e.measured(ctx, r.Version.FileID, place.Path, place)
+	if !ok && m != nil && r.PrepareAudio {
 		select {
 		case <-m.done:
 			ok = m.err == nil
-		case <-wait.Done():
+		case <-ctx.Done():
 		}
 	}
 	if !ok {
 		return nil
 	}
+	return e.buildMusicPlan(r, request, path, place, facts, converter, m)
+}
+
+func (e *Engine) buildMusicPlan(r playback.PlanRequest, request streaming.PlanRequest, path string, place db.FileOnDisk,
+	facts mediafacts.Facts, converter bool, m *measuredMusic) *playback.Plan {
 	choice := request.Choice
 	choice.AudioDecode, choice.Remote = request.Device.DecodeCaps(), r.Network != playback.NetworkLocal
 	source := streaming.SourceFromFacts(request.File)

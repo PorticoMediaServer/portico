@@ -27,7 +27,7 @@ func TestToneMappingObservesFrameMasteringOnTheVideoStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	supervisor := &processpool.Supervisor{Limit: 1}
-	e := &Engine{db: d, processes: supervisor, probe: mediafacts.Probe{Binary: probe, Supervisor: supervisor}, facts: map[string]mediafacts.Facts{}}
+	e := &Engine{db: d, processes: supervisor, probe: mediafacts.Probe{Binary: probe, Supervisor: supervisor}}
 	for _, mastered := range []bool{true, false} {
 		file := filepath.Join(root, fmt.Sprint(mastered)+".mkv")
 		params := "pools=1:frame-threads=1:log-level=error:hdr10=1:repeat-headers=1"
@@ -58,10 +58,10 @@ func TestToneMappingObservesFrameMasteringOnTheVideoStream(t *testing.T) {
 			t.Fatal("observation mutated shared header facts")
 		}
 		key := fmt.Sprint(0, "\x00", file, "\x00", place.Size, "\x00", place.ModifiedNS)
-		if !e.facts[key].FrameHDRChecked {
+		if cached, ok := e.facts.Peek(key); !ok || !cached.FrameHDRChecked {
 			t.Fatal("successful observation was not cached for this file version")
 		}
-		clear(e.facts)
+		e.facts.Clear()
 		e.probe.Binary = filepath.Join(root, "missing-ffprobe")
 		failed := e.observeToneMappingSource(ctx, file, place, 0, facts)
 		if !failed.FrameHDRChecked || failed.Streams[1].Detail.MasterDisplay != "" {

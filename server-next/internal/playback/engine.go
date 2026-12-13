@@ -128,8 +128,11 @@ type Choice struct {
 type PlanRequest struct {
 	// PrepareAudio may wait for exact music facts while another track is playing.
 	PrepareAudio bool
-	Item         db.PlaybackItem
-	Version      db.PlaybackVersion
+	// Preview is true for playback-options previews that must avoid blocking
+	// frame-decode or full-track audio measurement probes.
+	Preview bool
+	Item    db.PlaybackItem
+	Version db.PlaybackVersion
 	// Capabilities is the document the device last published, as it was sent. Nil plans for
 	// a device that can play only the most widely supported formats.
 	Capabilities json.RawMessage

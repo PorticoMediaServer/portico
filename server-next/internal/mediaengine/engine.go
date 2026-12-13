@@ -93,11 +93,12 @@ type Engine struct {
 	processes *processpool.Supervisor
 
 	mu       sync.Mutex
-	facts    map[string]mediafacts.Facts  // by path, size and modified time
-	discs    map[string]*measuredDisc     // a disc's main feature, by its index file's path, size and modified time
-	music    map[string]*measuredMusic    // the same, for the exact measurement of a music file
-	loudness map[string]*measuredLoudness // background full-resolution loudness + Sweet Fade envelope
-	live     []measuredInput              // what was measured of each live channel's input
+	facts    lruCache[mediafacts.Facts]  // by path, size and modified time
+	inflight map[string]*sourceProbeCall // deduplicates concurrent cold ffprobe calls
+	discs    lruCache[*measuredDisc]     // a disc's main feature, by its index file's path, size and modified time
+	music    lruCache[*measuredMusic]    // the same, for the exact measurement of a music file
+	loudness lruCache[*measuredLoudness] // background full-resolution loudness + Sweet Fade envelope
+	live     []measuredInput             // what was measured of each live channel's input
 }
 
 // New starts the media engine. Asking ffmpeg what it can do takes several seconds, so it
@@ -105,8 +106,11 @@ type Engine struct {
 // arrives in those first seconds waits for the answer. Run must be called for the engine to
 // do its housekeeping.
 func New(ctx context.Context, d *db.DB, o Options) (*Engine, error) {
-	e := &Engine{db: d, ctx: ctx, log: o.Log, probe: mediafacts.Probe{Binary: o.FFprobe, CodecSetup: true, Waiting: true}, facts: map[string]mediafacts.Facts{}, remote: o.Remote, strm: o.STRM,
-		discs: map[string]*measuredDisc{}, by: map[string]*place{}, folder: o.Folder, program: o.FFmpeg, kept: o.Kept, settings: o.Settings, subtitleDir: o.SubtitleDir,
+	e := &Engine{db: d, ctx: ctx, log: o.Log, probe: mediafacts.Probe{Binary: o.FFprobe, CodecSetup: true, Waiting: true},
+		facts: lruCache[mediafacts.Facts]{cap: defaultFactsCacheCap}, inflight: map[string]*sourceProbeCall{},
+		remote: o.Remote, strm: o.STRM, discs: lruCache[*measuredDisc]{cap: defaultDiscCacheCap},
+		music: lruCache[*measuredMusic]{cap: defaultFactsCacheCap}, loudness: lruCache[*measuredLoudness]{cap: defaultFactsCacheCap},
+		by: map[string]*place{}, folder: o.Folder, program: o.FFmpeg, kept: o.Kept, settings: o.Settings, subtitleDir: o.SubtitleDir,
 		// No limit of its own: a limit here would refuse the fifth remote film being converted
 		// at once, since a converter is not made to wait for a slot.
 		processes: &processpool.Supervisor{}}
@@ -262,84 +266,66 @@ func subtitleFormat(track db.Track) string {
 // file is measured once and remembered until it changes. A file on remote storage is measured
 // through its source, by range, and its remote source id is returned with its path there.
 func (e *Engine) source(ctx context.Context, version db.PlaybackVersion) (string, db.FileOnDisk, int64, mediafacts.Facts, error) {
+	path, place, remoteID, facts, _, err := e.sourceWithSummary(ctx, version)
+	return path, place, remoteID, facts, err
+}
+
+func (e *Engine) sourceWithSummary(ctx context.Context, version db.PlaybackVersion) (string, db.FileOnDisk, int64, mediafacts.Facts, bool, error) {
 	place, err := e.db.FileOnDisk(ctx, version.FileID)
 	var path string
 	var remoteID int64
 	switch {
 	case errors.Is(err, db.ErrNotFound) && e.remote != nil:
 		if remoteID, place, err = e.db.RemoteFileOf(ctx, version.FileID); errors.Is(err, db.ErrNotFound) {
-			return "", place, 0, mediafacts.Facts{}, playback.ErrSourceUnavailable
+			return "", place, 0, mediafacts.Facts{}, false, playback.ErrSourceUnavailable
 		}
 		path = place.Path
 	case errors.Is(err, db.ErrNotFound):
-		return "", place, 0, mediafacts.Facts{}, playback.ErrSourceUnavailable
+		return "", place, 0, mediafacts.Facts{}, false, playback.ErrSourceUnavailable
 	case err == nil:
 		if path, err = libraryfile.Resolve(place.Path, e.folders()); err != nil {
-			return "", place, 0, mediafacts.Facts{}, playback.ErrSourceUnavailable
+			return "", place, 0, mediafacts.Facts{}, false, playback.ErrSourceUnavailable
 		}
 	}
 	if err != nil {
-		return "", place, 0, mediafacts.Facts{}, err
+		return "", place, 0, mediafacts.Facts{}, false, err
 	}
 	if strings.EqualFold(filepath.Ext(place.Path), ".strm") {
 		facts, err := e.inspectSTRM(ctx, version.FileID, place, remoteID)
 		if err != nil {
-			return "", place, 0, mediafacts.Facts{}, playback.ErrSourceUnavailable
+			return "", place, 0, mediafacts.Facts{}, false, playback.ErrSourceUnavailable
 		}
-		return path, place, remoteID, facts, nil
+		return path, place, remoteID, facts, false, nil
 	}
 	if scan.DiscTitle(place.Path) {
 		// A film disc: an image, or a folder whose index file the scanner lists. ffprobe reads
 		// neither: Plan measures the disc's main feature (disc.go). A server
 		// without the disc reader, and for now a disc on remote storage, says so plainly.
 		if remoteID != 0 || !discPlayable() {
-			return "", place, 0, mediafacts.Facts{}, playback.ErrDisc
+			return "", place, 0, mediafacts.Facts{}, false, playback.ErrDisc
 		}
-		return path, place, 0, mediafacts.Facts{}, nil
+		return path, place, 0, mediafacts.Facts{}, false, nil
 	}
-	key := fmt.Sprint(remoteID, "\x00", path, "\x00", place.Size, "\x00", place.ModifiedNS)
+	key := sourceKey(remoteID, path, place)
 	e.mu.Lock()
-	facts, ok := e.facts[key]
+	facts, ok := e.facts.Get(key)
 	e.mu.Unlock()
 	if ok {
-		return path, place, remoteID, facts, nil
+		return path, place, remoteID, facts, false, nil
 	}
-	read := func() (mediafacts.Facts, error) {
-		if remoteID != 0 {
-			return e.inspectRemote(ctx, remoteID, path, place.Size)
+	if hydrated, summaryOnly, ok := e.hydrateDBFacts(ctx, version, path, place, remoteID); ok {
+		if !summaryOnly {
+			e.mu.Lock()
+			e.facts.Put(key, hydrated)
+			e.mu.Unlock()
 		}
-		return e.probe.Inspect(ctx, path)
+		return path, place, remoteID, hydrated, summaryOnly, nil
 	}
-	if facts, err = read(); err != nil && ctx.Err() == nil {
-		// The reader itself can die (stopped from outside, a helper that crashed). One more
-		// try, and only one, tells that from a file that cannot be read.
-		facts, err = read()
-	}
+	facts, err = e.liveProbeSource(ctx, version, path, place, remoteID)
 	if err != nil {
-		return "", place, 0, facts, playback.ErrSourceUnavailable
+		return "", place, 0, facts, false, err
 	}
-	e.mu.Lock()
-	if len(e.facts) > 2000 {
-		clear(e.facts)
-	}
-	e.facts[key] = facts
-	e.mu.Unlock()
-	if !place.Read {
-		// A scan has listed this file and not yet read it. What was just measured is stored
-		// the way the scan would store it, so the title's length and its audio and subtitle
-		// lists are there at once. It is one background write, and playing does not wait for it.
-		found := scan.FromMedia(facts)
-		go func() {
-			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-			defer cancel()
-			err := e.db.StoreProbes(ctx, []db.Probe{{FileID: version.FileID, Size: place.Size, ModifiedNS: place.ModifiedNS, Container: found.Container,
-				DurationMS: found.DurationMS, Bitrate: found.Bitrate, Streams: found.Streams, Chapters: found.Chapters}})
-			if err != nil {
-				slog.Warn("what was measured at play time was not stored", "error", err)
-			}
-		}()
-	}
-	return path, place, remoteID, facts, nil
+	return path, place, remoteID, facts, false, nil
 }
 
 // inspectRemote reads a remote file's facts through its source, so a file on Just list the
@@ -472,7 +458,7 @@ func (s saved) PreferenceSource(key string) string {
 func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	path, place, remoteID, facts, err := e.source(ctx, r.Version)
+	path, place, remoteID, facts, summaryOnly, err := e.sourceWithSummary(ctx, r.Version)
 	if err != nil {
 		return playback.Plan{}, err
 	}
@@ -603,23 +589,22 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 			request.BurnIn = &streaming.BurnInSpec{ResourceID: r.Choice.SubtitleTrackID, Revision: 1, Format: burn.format}
 		}
 	}
-	if !isSTRM && disc == nil {
-		if preVideo := streaming.SourceFromFacts(request.File).Video; preVideo != nil {
-			if !facts.FrameHDRChecked && needsPrePlanFrameHDR(preVideo) {
-				facts = e.observeToneMappingSource(ctx, path, place, remoteID, facts)
-				request.File.Streams = facts.Streams
+	plan, err := e.planWithHardware(ctx, tools, request)
+	if err == nil && summaryOnly && plan.Strategy != streaming.DeliveryOriginal && !r.Preview && !isSTRM && disc == nil {
+		// Upgrade scanned audio summary facts to a full probe before starting HLS/ffmpeg
+		// so raw stream indices match even if the file carries an attached cover stream first.
+		if full, probeErr := e.liveProbeSource(ctx, r.Version, path, place, remoteID); probeErr == nil {
+			facts = full
+			request.File.Container, request.File.VideoCodec, request.File.AudioCodec = facts.Container, facts.VideoCodec, facts.AudioCodec
+			request.File.Duration, request.File.Width, request.File.Height, request.File.Streams = facts.Duration, facts.Width, facts.Height, facts.Streams
+			if index, ok := fileStream(r.Version, facts, r.Choice.AudioTrackID); ok {
+				request.Choice.AudioStream = &index
 			}
-			if !facts.FrameCadenceChecked && needsFrameCadenceInspection(preVideo) {
-				facts = e.observeFrameCadence(ctx, path, place, remoteID, facts)
-				request.File.Streams = facts.Streams
-			}
+			plan, err = e.planWithHardware(ctx, tools, request)
 		}
 	}
-	plan, err := e.planWithHardware(ctx, tools, request)
-	if err == nil && plan.ToneMap && plan.HardwareBackend != "software" && !facts.FrameHDRChecked && !isSTRM && disc == nil {
-		facts = e.observeToneMappingSource(ctx, path, place, remoteID, facts)
-		request.File.Streams = facts.Streams
-		plan, err = e.planWithHardware(ctx, tools, request)
+	if !isSTRM && disc == nil {
+		facts, plan, err = e.refineVideoPlan(ctx, tools, r, &request, path, place, remoteID, facts, plan, err)
 	}
 	if err != nil && !errors.Is(err, streaming.ErrTranscodingDisabled) && owner.ConversionMode != "all" {
 		// Nothing plays under the owner's "Convert when needed". If it would with converting
@@ -651,10 +636,8 @@ func (e *Engine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 		if burn.picture && streaming.SubtitleNeedsBurnIn(device.Profile(plan.Engine), burn.kind, plan.Mode, true) {
 			request.BurnIn = &streaming.BurnInSpec{ResourceID: r.Choice.SubtitleTrackID, Revision: 1, Format: burn.format}
 			plan, err = e.planWithHardware(ctx, tools, request)
-			if err == nil && plan.ToneMap && plan.HardwareBackend != "software" && !facts.FrameHDRChecked && !isSTRM && disc == nil {
-				facts = e.observeToneMappingSource(ctx, path, place, remoteID, facts)
-				request.File.Streams = facts.Streams
-				plan, err = e.planWithHardware(ctx, tools, request)
+			if err == nil && !isSTRM && disc == nil {
+				facts, plan, err = e.refineVideoPlan(ctx, tools, r, &request, path, place, remoteID, facts, plan, err)
 			}
 			if err != nil {
 				if errors.Is(err, streaming.ErrTranscodingDisabled) {

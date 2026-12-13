@@ -18,7 +18,8 @@ func TestColdMusicStartsWhileMeasurementRuns(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	m := &measuredMusic{done: make(chan struct{})}
-	e := Engine{music: map[string]*measuredMusic{"track\x000\x000": m}}
+	var e Engine
+	e.music.Put("track\x000\x000", m)
 	got, ok := e.measured(ctx, 1, "track", db.FileOnDisk{})
 	if got != m || ok {
 		t.Fatal("a pending measurement must be returned without waiting")
@@ -44,12 +45,6 @@ func TestMusicPlanCUESliceGainEnvelopeAndFirstPlayWait(t *testing.T) {
 			RawFrames: 44100 * 120, DurationFrames: 44100 * 120, TrimSource: "flac",
 		},
 	}
-	// Simulate a fast first-play measurement finishing in 20ms: Track 1 must wait
-	// briefly and produce a gapless plan instead of falling back to HLS.
-	go func() {
-		time.Sleep(20 * time.Millisecond)
-		close(m.done)
-	}()
 
 	l := &measuredLoudness{
 		done:    make(chan struct{}),
@@ -57,10 +52,9 @@ func TestMusicPlanCUESliceGainEnvelopeAndFirstPlayWait(t *testing.T) {
 	}
 	close(l.done)
 
-	e := Engine{
-		music:    map[string]*measuredMusic{musicKey: m},
-		loudness: map[string]*measuredLoudness{loudKey: l},
-	}
+	var e Engine
+	e.music.Put(musicKey, m)
+	e.loudness.Put(loudKey, l)
 	dev := streaming.CapabilityDocument{
 		AudioDecode: []streaming.ClientAudioDecode{{Codec: "flac", Containers: []string{"flac"}, MaxSampleRate: 96000, MaxBitDepth: 24}},
 	}
@@ -80,9 +74,25 @@ func TestMusicPlanCUESliceGainEnvelopeAndFirstPlayWait(t *testing.T) {
 		Tags:     map[string]string{"replaygain_track_gain": "-5.5 dB"},
 	}
 
+	// Normal play start must never block waiting for an unmeasured track.
+	started := time.Now()
+	if plan := e.musicPlan(ctx, r, req, place.Path, place, 0, facts, true); plan != nil {
+		t.Fatalf("expected unmeasured cold start to return nil immediately, got %+v", plan)
+	}
+	if elapsed := time.Since(started); elapsed > 50*time.Millisecond {
+		t.Fatalf("unmeasured musicPlan blocked for %v (want <50ms)", elapsed)
+	}
+
+	// Preparing a future track may wait for the measurement, and once done
+	// subsequent plays receive the gapless plan with CUE slice, ReplayGain, and envelope.
+	go func() {
+		time.Sleep(10 * time.Millisecond)
+		close(m.done)
+	}()
+	r.PrepareAudio = true
 	plan := e.musicPlan(ctx, r, req, place.Path, place, 0, facts, true)
 	if plan == nil {
-		t.Fatal("expected gapless musicPlan on Track 1 fast measurement")
+		t.Fatal("expected gapless musicPlan when PrepareAudio waits for measurement")
 	}
 	var render streaming.AudioPlan
 	if err := json.Unmarshal(plan.AudioRender, &render); err != nil {
