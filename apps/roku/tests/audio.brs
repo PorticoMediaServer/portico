@@ -71,6 +71,50 @@ sub main()
     onKeyEvent("rewind", true)
     check("rewind seeks audiobook back 15s", m.audio.seek = 115.0)
 
+    ' A3 P2-1: Stale onSession is ignored and cleans up orphaned server session
+    setupAudio()
+    m._seq = {}
+    m.queue = {id: "q_2", current: {entryId: "e_2"}}
+    staleSesSeq = nextSeq("session")
+    curSesSeq = nextSeq("session")
+    onSession(ev({ok: true, status: 201, data: {id: "ses_old", presentation: {url: "/a/old.mp3"}}}, {seq: staleSesSeq, queueId: "q_2"}))
+    check("stale AudioScreen onSession drops old session and sends DELETE", m.session = invalid and m.sent.count() = 1 and m.sent[0].method = "DELETE" and m.sent[0].path = "/v1/playback/sessions/ses_old")
+
+    ' A3 P2-1: Stale onAdvanced does not call leave() or overwrite current queue
+    setupAudio()
+    m._seq = {}
+    m.queue = {id: "q_1", current: {entryId: "e_1"}}
+    advance("next")
+    advance("next")
+    check("double advance stamps distinct advance seqs", m.sent.count() = 2 and m.sent[0].ctx.seq < m.sent[1].ctx.seq)
+    onAdvanced(ev({ok: false, status: 500, data: invalid}, m.sent[0].ctx))
+    check("stale onAdvanced error does not leave or clear queue", m.top.closed = false and m.queue <> invalid and m.queue.id = "q_1")
+
+    ' A3 P2-1: onCommitted retries transient error once, then falls back to advance("next") instead of desyncing
+    setupAudio()
+    m._seq = {}
+    m.queue = {id: "q_1", current: {entryId: "e_1"}}
+    m.session = {id: "ses_t1", progressToken: "pt_1"}
+    m.index = 0
+    m.audio.contentIndex = 1
+    m.prepared = {token: "tok_next"}
+    onIndex()
+    check("onIndex sends commit-next with queueId/seq/token ctx", m.sent.count() = 1 and m.sent[0].path = "/v1/queues/q_1/commit-next" and m.sent[0].ctx.token = "tok_next" and m.sent[0].ctx.retried = false)
+    ' First commit-next fails with 500 -> retries once
+    onCommitted(ev({ok: false, status: 500, data: invalid}, m.sent[0].ctx))
+    check("transient commit-next failure retries once with same token", m.sent.count() = 2 and m.sent[1].path = "/v1/queues/q_1/commit-next" and m.sent[1].ctx.retried = true)
+    ' Retry also fails -> stops old session and advances queue cleanly so m.session never stays stuck on Track 1
+    onCommitted(ev({ok: false, status: 500, data: invalid}, m.sent[1].ctx))
+    check("repeated commit-next failure stops old session and falls back to advance(next)", m.session = invalid and m.sent.count() = 4 and m.sent[2].method = "DELETE" and m.sent[3].path = "/v1/queues/q_1/advance")
+
+    ' Stale onCommitted for old queueId is ignored and deletes orphaned committed session
+    setupAudio()
+    m._seq = {}
+    m.queue = {id: "q_new", current: {entryId: "e_new"}}
+    m.session = {id: "ses_new"}
+    onCommitted(ev({ok: true, status: 200, data: {session: {id: "ses_stale"}, queue: {id: "q_old"}}}, {queueId: "q_old", seq: 1}))
+    check("stale onCommitted preserves current queue/session and deletes orphaned session", m.queue.id = "q_new" and m.session.id = "ses_new" and m.sent.count() = 1 and m.sent[0].method = "DELETE" and m.sent[0].path = "/v1/playback/sessions/ses_stale")
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 

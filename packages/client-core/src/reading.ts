@@ -535,6 +535,7 @@ export class ReadingClient {
     } catch (error) {
       if (op.signal.aborted) throw cancellation(op.signal);
       if (error instanceof ReadingError) throw error;
+      if (error && typeof error === 'object' && (error as {code?: unknown}).code === 'sync_pending') throw new ReadingError('sync_pending');
       throw new ReadingError('network_error');
     } finally { op.release(); }
   }
@@ -991,7 +992,12 @@ export class ReadingSession {
     this.#check(); const expectedRevision = request.expectedRevision, location = {...request.location};
     if (!integer(expectedRevision, 0, Number.MAX_SAFE_INTEGER)) fail('invalid_revision'); validateLocation(location, this.manifest);
     const place = readingPlacePosition(location, this.manifest);
-    const state = await this.#client.setState(this.manifest.itemId, {position: place}, signal);
+    let state: {position?: string};
+    try { state = await this.#client.setState(this.manifest.itemId, {position: place}, signal); }
+    catch (error) {
+      if (error instanceof ReadingError && error.code === 'sync_pending') return {saved: false, progress: null};
+      throw error;
+    }
     this.#check();
     if (state.position !== place) return {saved: false, progress: null};
     return {saved: true, progress: {location, observedAt: Date.now(), revision: expectedRevision + 1, sourceId: this.manifest.sourceId, sourceRevision: this.manifest.revision, stale: false}};

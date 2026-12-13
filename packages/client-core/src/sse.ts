@@ -11,7 +11,7 @@
 export type ServerEvent=Readonly<{event:string;data:string;id:string}>;
 const MAX_FRAME=262144;
 
-export async function readEventStream(response:Response,onEvent:(event:ServerEvent)=>void,signal?:AbortSignal):Promise<void>{
+export async function readEventStream(response:Response,onEvent:(event:ServerEvent)=>void,signal?:AbortSignal,onComment?:(comment:string)=>void):Promise<void>{
  if(!response.ok)throw Object.assign(new Error('The event stream was refused.'),{status:response.status});
  if(!response.body)throw new Error('This client cannot read event streams.');
  // A platform without streaming fetch (React Native) adapts its own transport and may hand over
@@ -40,7 +40,7 @@ export async function readEventStream(response:Response,onEvent:(event:ServerEve
     buffer=buffer.slice(index+(crlf?2:1));
     if(line.length>MAX_FRAME)throw oversized();
     if(line===''){dispatch();continue;}
-    if(line.startsWith(':'))continue;
+    if(line.startsWith(':')){onComment?.(line.slice(1));continue;}
     const colon=line.indexOf(':'),field=colon<0?line:line.slice(0,colon);
     let value2=colon<0?'':line.slice(colon+1);if(value2.startsWith(' '))value2=value2.slice(1);
     if(field==='event')event=value2;else if(field==='data'){data.push(value2);held+=value2.length+1;}else if(field==='id'&&!value2.includes('\0'))id=value2;

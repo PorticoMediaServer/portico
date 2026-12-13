@@ -99,3 +99,113 @@ test('stops without a receipt keep the immediate legacy and Live TV request shap
   assert.deepEqual(sent, [{positionMs: 1235}, undefined]);
   assert.equal(parseSession({...session, progressToken: undefined}).progressToken, undefined);
 });
+
+test('A3 P1-6: ProgressReporter coalesces and dispatches ended/paused reports arriving while a periodic PUT is in flight', async () => {
+  let now = 5_000;
+  let nextTimer = 1;
+  const timersMap = new Map<number, {at: number; fn: () => void}>();
+  const timers = {
+    now: () => now,
+    setTimer: (fn: () => void, ms: number) => { const id = nextTimer++; timersMap.set(id, {at: now + ms, fn}); return id; },
+    clearTimer: (id: unknown) => { timersMap.delete(id as number); },
+  };
+  const fireTimers = () => {
+    for (const [id, t] of [...timersMap]) if (t.at <= now) { timersMap.delete(id); t.fn(); }
+  };
+
+  // Case 1: ended arrives while periodic playing PUT is in flight -> confirmEnded() waits for follow-up ended PUT.
+  const puts: {state: string; positionMs: number; playClockMs: number}[] = [];
+  let releaseFirstPut!: () => void;
+  let currentObs = {generation: 1, state: 'playing' as const, positionMs: 120_000, rate: 1};
+  let emit!: (e: PlayerEvent) => void;
+  const player: MediaPlayer = {
+    load() {}, play() {}, pause() {}, seek() {}, setRate() {}, selectSidecarSubtitle() {}, dispose() {},
+    observe: () => currentObs,
+    onEvent(fn) { emit = fn; return () => {}; },
+  };
+  const http = {
+    send: async (req: {method: string; path: string; body?: unknown}) => {
+      if (req.method === 'POST') return {status: 201, headers: {}, body: session};
+      if (req.method === 'PUT') {
+        const body = req.body as {state: string; positionMs: number; playClockMs: number};
+        puts.push(body);
+        if (puts.length === 1) await new Promise<void>(resolve => { releaseFirstPut = resolve; });
+        return {status: 200, headers: {}, body: {state: body.state, generation: 1, lease: {reportEveryMs: 10_000}}};
+      }
+      return {status: 204, headers: {}};
+    },
+  };
+  const controller = new PlaybackSessionController({http, player, timers});
+  try {
+    await controller.start({itemId: 'itm_film'});
+    emit({type: 'time', observation: currentObs});
+    now += 10_000;
+    fireTimers(); // Starts periodic PUT #1 (playing @ 120_000).
+    await settle();
+    assert.equal(puts.length, 1);
+    assert.equal(puts[0]!.state, 'playing');
+
+    // While PUT #1 is still in flight, playback finishes at 180_000 and confirmEnded() is called.
+    currentObs = {generation: 1, state: 'ended' as never, positionMs: 180_000, rate: 1};
+    emit({type: 'ended', observation: currentObs});
+    let confirmed = false;
+    const confirming = controller.confirmEnded().then(() => { confirmed = true; });
+    await settle();
+    assert.equal(confirmed, false, 'confirmEnded waits for coalesced ended PUT after in-flight PUT settles');
+
+    // Resolve PUT #1 -> follow-up PUT #2 with state='ended', positionMs=180_000 must fire automatically!
+    releaseFirstPut();
+    await confirming;
+    assert.equal(confirmed, true);
+    assert.equal(puts.length, 2);
+    assert.equal(puts[1]!.state, 'ended');
+    assert.equal(puts[1]!.positionMs, 180_000);
+  } finally {
+    controller.dispose();
+  }
+});
+
+test('A3 P1-5: detachForStop preserves progressToken, positionMs, madeAgoMs, and playClockMs for stopPlayback()', async () => {
+  let now = 20_000;
+  const timers = {now: () => now, setTimer: () => 0, clearTimer: () => {}};
+  let releaseFlush!: () => void;
+  let emit!: (e: PlayerEvent) => void;
+  const obs = {generation: 1, state: 'playing' as const, positionMs: 420_000, rate: 1};
+  const player: MediaPlayer = {
+    load() {}, play() {}, pause() {}, seek() {}, setRate() {}, selectSidecarSubtitle() {}, dispose() {},
+    observe: () => obs,
+    onEvent(fn) { emit = fn; return () => {}; },
+  };
+  const http = {
+    send: async (req: {method: string}) => {
+      if (req.method === 'POST') return {status: 201, headers: {}, body: session};
+      if (req.method === 'PUT') {
+        await new Promise<void>(resolve => { releaseFlush = resolve; });
+        return {status: 503, headers: {}, body: {error: {code: 'offline'}}};
+      }
+      return {status: 204, headers: {}};
+    },
+  };
+  const controller = new PlaybackSessionController({http, player, timers});
+  try {
+    await controller.start({itemId: 'itm_film'});
+    emit({type: 'time', observation: obs});
+    now += 4000;
+    const captured = controller.detachForStop();
+    assert.ok(captured, 'detachForStop captures active session receipt before stopPlayback runs');
+    assert.equal(controller.getSnapshot().phase, 'idle', 'controller detaches immediately for clean UI release');
+    now += 1500;
+    releaseFlush();
+    await captured!.finalFlush;
+    const payload = captured!.finalPayload(0);
+    assert.equal(typeof payload, 'object');
+    assert.deepEqual(payload, {
+      progressToken: session.progressToken,
+      positionMs: 420_000,
+      madeAgoMs: 5500,
+      playClockMs: 4000,
+    });
+  } finally {
+    controller.dispose();
+  }
+});

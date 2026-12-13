@@ -351,3 +351,49 @@ test('saved highlights are drawn when the book opens and drawn again when they c
   assert.deepEqual(drawn, [['before-open'], ['before-open', 'made'], ['made']]);
   await f.controller.close();
 });
+
+test('A3 P2-3: mount.enqueue serializes EPUB internal link clicks strictly against concurrent controller navigation', async () => {
+  const f = fixture();
+  const events: string[] = [];
+  let inFlight = 0, peakInFlight = 0;
+  const gateNav = deferred<void>();
+  const gateLink = deferred<void>();
+  f.view.navigate = async () => {
+    inFlight++;
+    peakInFlight = Math.max(peakInFlight, inFlight);
+    events.push('nav:start');
+    await gateNav.promise;
+    events.push('nav:end');
+    inFlight--;
+  };
+  await f.controller.open({source, format: 'epub', container});
+  assert.equal(typeof f.mount.enqueue, 'function', 'ReaderController provides mount.enqueue to adapters');
+
+  const navRun = f.controller.navigate({kind: 'progression', value: 0.5});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, ['nav:start']);
+
+  // Simulate an internal EPUB <a href="#fn1"> click routed through mount.enqueue while navigate() is in flight.
+  const linkRun = f.mount.enqueue!(async signal => {
+    assert.equal(signal.aborted, false);
+    inFlight++;
+    peakInFlight = Math.max(peakInFlight, inFlight);
+    events.push('link:start');
+    await gateLink.promise;
+    events.push('link:end');
+    inFlight--;
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, ['nav:start'], 'internal link click waits behind in-flight controller navigation');
+
+  gateNav.resolve();
+  await navRun;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, ['nav:start', 'nav:end', 'link:start'], 'internal link starts only after navigation finishes');
+
+  gateLink.resolve();
+  await linkRun;
+  assert.equal(peakInFlight, 1, 'controller navigation and internal EPUB link clicks never overlap');
+  assert.deepEqual(events, ['nav:start', 'nav:end', 'link:start', 'link:end']);
+  await f.controller.close();
+});

@@ -21,10 +21,18 @@ export function bindReadingProgress({controller, session, initial, authority, re
   let accepting = true, blocked = false, staleRevision = false, consecutiveConflicts = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pending: ReturnType<typeof readingLocationFromReader> | undefined;
+  let lastFailedLocation: ReturnType<typeof readingLocationFromReader> | undefined;
   let observed = initial.progress && !initial.progress.stale ? JSON.stringify(initial.progress.location) : undefined;
   let writing: Promise<void> | undefined, stopping: Promise<void> | undefined;
   const life = new AbortController();
   const current = () => !life.signal.aborted && !session.signal.aborted && authority.isCurrent();
+  const isDeferred = (error: unknown) => !!error && typeof error === 'object' && (error as {code?: unknown}).code === 'sync_pending';
+  const withStepDeadline = async <T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> => {
+    const request = new AbortController(), signal = AbortSignal.any([life.signal, request.signal]);
+    // Bound each request independently so an earlier slow write cannot starve a newer turn or departure flush.
+    const deadline = setTimeout(() => request.abort(), 2000);
+    try { return await work(signal); } finally { clearTimeout(deadline); }
+  };
   const refreshRevision = async (signal: AbortSignal): Promise<'refreshed' | 'aborted' | 'failed'> => {
     if (typeof session.progress !== 'function') return 'failed';
     try {
@@ -43,38 +51,50 @@ export function bindReadingProgress({controller, session, initial, authority, re
   const flush = (): Promise<void> => {
     if (writing) return writing;
     if (timer !== undefined) {clearTimeout(timer); timer = undefined;}
-    const request = new AbortController(), signal = AbortSignal.any([life.signal, request.signal]);
-    // A departure must also finish when the server stops answering. The reader
-    // remains usable if another blocker cancels navigation or Settings covers it.
-    const deadline = setTimeout(() => request.abort(), 2000);
     writing = (async () => {
-      while (pending && !blocked && current() && !signal.aborted) {
+      while (pending && !blocked && current()) {
         if (staleRevision) {
-          const outcome = await refreshRevision(signal);
+          const outcome = await withStepDeadline(signal => refreshRevision(signal));
           if (outcome !== 'refreshed') break;
         }
         const location = pending; pending = undefined;
         try {
-          const result = await session.saveProgress({expectedRevision, location}, signal);
+          const result = await withStepDeadline(signal => session.saveProgress({expectedRevision, location}, signal));
           consecutiveConflicts = 0;
+          lastFailedLocation = undefined;
           if (result.progress !== null) expectedRevision = result.progress.revision;
           // saved:false/null is an actual unsaved observation, never revision+1.
         } catch (error) {
+          if (isDeferred(error)) {
+            consecutiveConflicts = 0;
+            lastFailedLocation = undefined;
+            continue;
+          }
           if (error instanceof ReadingError && error.status === 412) {
             if (typeof session.progress === 'function' && consecutiveConflicts < maxConflictRecoveries) {
               consecutiveConflicts++;
               staleRevision = true;
-              const outcome = await refreshRevision(signal);
-              if (outcome === 'refreshed') continue;
+              const outcome = await withStepDeadline(signal => refreshRevision(signal));
+              if (outcome === 'refreshed') {
+                // Keep the conflicted location unless the reader has already moved to a newer one.
+                pending ??= location;
+                continue;
+              }
+              pending ??= location;
+              lastFailedLocation = location;
               break;
             }
             blocked = true;
+          } else {
+            // Preserve the unsaved location on transient failure/timeout so stop() or a later turn retries it.
+            pending ??= location;
+            lastFailedLocation = location;
           }
           if (current()) reportError(error);
           break;
         }
       }
-    })().finally(() => {clearTimeout(deadline);writing = undefined;});
+    })().finally(() => {writing = undefined;});
     return writing;
   };
   const update = () => {
@@ -93,7 +113,15 @@ export function bindReadingProgress({controller, session, initial, authority, re
     if (stopping) return stopping;
     accepting = false; off();
     if (timer !== undefined) {clearTimeout(timer); timer = undefined;}
-    stopping = (save ? flush() : Promise.resolve()).finally(() => {life.abort(); pending = undefined;});
+    stopping = (async () => {
+      if (!save) return;
+      if (writing) {
+        await writing;
+        if (pending && pending !== lastFailedLocation && !blocked && current()) await flush();
+      } else if (pending && !blocked && current()) {
+        await flush();
+      }
+    })().finally(() => {life.abort(); pending = undefined;});
     return stopping;
   };
   const landed = () => {

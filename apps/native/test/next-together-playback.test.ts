@@ -74,3 +74,59 @@ test('native Room adopts each occurrence once, cancels old openings and applies 
     assert.deepEqual(messages, []);
   } finally {dispose();service.dispose();}
 });
+
+test('A3 P1-7: bindNativeTogether retries transient playback.start() failure after backoff instead of wedging in buffering', async t => {
+  t.mock.timers.enable({apis: ['setTimeout', 'Date']});
+  const authority = {serverId: 'server', accountId: 'account', profileId: 'profile', epoch: 'epoch', viewerFence: 'home'};
+  const scope = {serverId: 'server', authority: 'local', accountId: 'account', profileId: 'profile', controllerId: 'controller', controllerEpoch: 'epoch', commandLaneId: 'lane'};
+  const group = roomFixture({
+    clock: {entryId: 'first', positionMs: 1000, at: new Date().toISOString(), playing: true, ready: 1, waitingFor: 0},
+    queue: [{entryId: 'first', itemId: 'movie', available: true}],
+  });
+  let snapshot: any = {authority, queue: {}, playback: {playbackRun: 0, intent: 'paused', phase: 'idle'}};
+  let attempts = 0;
+  const playback: any = {
+    getSnapshot: () => snapshot,
+    start: async (input: any) => {
+      attempts++;
+      if (attempts === 1) throw Object.assign(new Error('transient 503'), {status: 503});
+      const fence = {kind: 'queue', itemId: 'movie', sourceId: 'version', entryId: 'local-1', sessionId: 'ses-1', generation: 1, playback: {scope, run: 1}};
+      snapshot = {
+        authority, fence, retired: false,
+        session: {id: 'ses-1', itemId: 'movie', role: 'local', state: 'active', presentation: {generation: 1}, versionId: 'version', queue: {queueId: 'queue', entryId: 'local-1'}},
+        queue: {view: {queue: {id: 'queue', scope, currentEntryId: 'local-1', currentPlaybackId: 'ses-1', entries: [{id: 'local-1', itemId: 'movie'}]}}},
+        playback: {playbackRun: 1, itemId: 'movie', session: {id: 'ses-1', generation: 1}, phase: 'ready', intent: input.state, duration: 30, positionSeconds: input.target.startSeconds},
+      };
+    },
+    toggle: async () => {}, seek: async () => {}, skip: async () => {}, next: async () => {}, previous: async () => {}, replay: async () => {}, queuePlay: async () => {}, setRate() {}, open() {},
+  };
+  const context: any = {
+    authority: () => authority, current: () => true, session: () => undefined, subscribeAuthority: () => () => {}, playback,
+    events: {on: () => () => {}, onResync: () => () => {}, subscribeStatus: () => () => {}, getStatus: () => ({connected: false})},
+    navigation: {getSnapshot: () => ({route: {kind: 'together'}}), subscribe: () => () => {}},
+    api: {
+      baseUrl: 'https://room.test',
+      request: async () => ({id: 'movie', libraryId: 'films', kind: 'movie', title: 'Movie', available: true, durationMs: 30000, progressMs: 0}),
+      requestRaw: async () => ({status: 200, headers: {}, body: group}),
+    },
+  };
+  const service = nativeTogetherSession(context);
+  service.report = async () => {};
+  await service.open(group.id);
+  const dispose = bindNativeTogether(context, true);
+  try {
+    await settle();
+    assert.equal(attempts, 1, 'initial load attempted once and failed');
+    assert.equal(groupPort()?.matches?.(), false);
+
+    // Advance past 1s RoomFollower backoff -> retries playback.start() and adopts room occurrence!
+    t.mock.timers.tick(1500);
+    await settle();
+    await settle();
+    assert.equal(attempts, 2, 'bindNativeTogether retried load after transient failure');
+    assert.equal(groupPort()?.matches?.(snapshot.fence), true);
+  } finally {
+    dispose();
+    service.dispose();
+  }
+});

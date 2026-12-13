@@ -18,7 +18,7 @@ export function bindRuntimeGroup(options: Options) {
     loading?.abort();const life = new AbortController();loading = life;
     const entryId = group.clock.entryId!;
     const isCurrent = () => {const live = active();return !life.signal.aborted && live?.id === group.id && live.clock.entryId === entryId && roomEntry(live)?.itemId === itemId;};
-    void options.load(itemId, seconds, playing, {signal: life.signal, isCurrent}).then(() => {if (isCurrent()) {adopted = {groupId: group.id, entryId};options.changed();}}).catch(error => {if (isCurrent()) options.reportError(error);});
+    return options.load(itemId, seconds, playing, {signal: life.signal, isCurrent}).then(() => {if (isCurrent()) {adopted = {groupId: group.id, entryId};options.changed();}}, error => {if (isCurrent()) {options.reportError(error);throw error;}});
   }};
   const sync = () => {
     const group = active(), next = group ? `${group.id}:${group.clock.entryId}` : '';

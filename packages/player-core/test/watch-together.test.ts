@@ -90,3 +90,20 @@ test('the queue-only group contract cannot mistake a live channel for a matching
  assert.deepEqual(s.tick(local({fence:live as never,positionSeconds:5}),T0+20000),[]);
  assert.ok(s.tick(local({positionSeconds:5}),T0+20000).some(e=>e.kind==='seek'));
 });
+
+test('A4 #10c: WatchTogetherSync clamps oversized target to duration before validating and GroupClock rejects huge positive RTT',()=>{
+ // Oversized elapsed time pushes raw group target past 1e9 seconds; clamping to local.durationSeconds avoids invalid_player_state throw.
+ const s=follower();
+ const farFutureMs=T0+1_500_000_000_000;
+ const effects=s.tick(local({positionSeconds:30,durationSeconds:7200}),farFutureMs);
+ const seek=effects.find((e): e is Extract<FollowerEffect,{kind:'seek'}> => e.kind==='seek');
+ assert.ok(seek,'clamped target emits a valid seek instead of throwing');
+ assert.equal(seek.positionSeconds,7200);
+
+ // Huge post-sleep positive RTT (> 30_000 ms) is rejected even after earlier samples expire past 120s.
+ const c=new GroupClock();
+ assert.equal(c.sample(10_000,10_000,{sent:9_950,received:10_000}),25);
+ // Advance 200s (> 120s expiry window) with a 600s post-sleep RTT -> must NOT overwrite offset with -300_000ms.
+ assert.equal(c.sample(210_000,810_000,{sent:210_000,received:810_000}),25);
+ assert.equal(c.offsetMs,25);
+});

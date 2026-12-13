@@ -390,6 +390,10 @@ end sub
 sub onCloseNow()
     if m.ended then return
     m.ended = true
+    nextSeq("start")
+    nextSeq("queue")
+    nextSeq("queueCreate")
+    nextSeq("groupItem")
     m.sheetOpen = false
     for each timer in [m.report, m.tick, m.hide, m.settle, m.again, m.retry, m.top.findNode("count"), m.top.findNode("sleep"), m.top.findNode("follow")]
         if timer <> invalid then timer.control = "stop"
@@ -404,6 +408,32 @@ sub onCloseNow()
     releasePlayerResources()
     m.session = invalid
 end sub
+
+function nextSeq(name as string) as integer
+    if m._seq = invalid then m._seq = {}
+    n = 0
+    if m._seq[name] <> invalid then n = m._seq[name]
+    n = n + 1
+    m._seq[name] = n
+    return n
+end function
+
+function curSeq(name as string) as integer
+    if m._seq = invalid or m._seq[name] = invalid then return 0
+    return m._seq[name]
+end function
+
+function eventCtx(event as object) as dynamic
+    if event = invalid then return invalid
+    node = invalid
+    if type(event) = "roSGNodeEvent"
+        node = event.getRoSGNode()
+    else if type(event) = "roAssociativeArray" and event.getRoSGNode <> invalid
+        node = event.getRoSGNode()
+    end if
+    if node = invalid then return invalid
+    return node.ctx
+end function
 
 ' --- the session with the server -----------------------------------------------------------
 
@@ -449,6 +479,7 @@ sub start()
                 return
             end if
             m.followed = entry.entryId
+            m.switchingEntryId = invalid
         end if
         m.queueAsked = true
         room = m.group.room
@@ -459,7 +490,7 @@ sub start()
         m.queueAsked = true
         body = m.top.queue
         if body = invalid or body.source = invalid then body = queueBody(item)
-        api("POST", "/v1/queues", body, "onQueue")
+        api("POST", "/v1/queues", body, "onQueue", {seq: nextSeq("queueCreate")})
         return
     end if
     ' a queued play names its entry; the server knows the title from it
@@ -471,12 +502,16 @@ sub start()
     if item.versionId <> invalid then body.versionId = item.versionId
     ' one start is one request however often it is asked again while the stream gets ready (202)
     if m.startKey = invalid then m.startKey = createObject("roDeviceInfo").getRandomUUID()
-    api("POST", "/v1/playback/sessions", body, "onSession", invalid, false, m.startKey)
-    if m.options = invalid then api("GET", "/v1/items/" + item.id + "/playback-options", invalid, "onOptions")
+    api("POST", "/v1/playback/sessions", body, "onSession", {seq: nextSeq("start")}, false, m.startKey)
+    if m.options = invalid then api("GET", "/v1/items/" + item.id + "/playback-options", invalid, "onOptions", {itemId: item.id, seq: nextSeq("options")})
     if m.prefs = invalid then api("GET", "/v1/preferences?deviceClass=television", invalid, "onPrefs")
 end sub
 
 sub onOptions(event as object)
+    ctx = eventCtx(event)
+    if m.ended then return
+    if ctx <> invalid and ctx.seq <> invalid and ctx.seq <> curSeq("options") then return
+    if ctx <> invalid and ctx.itemId <> invalid and (m.top = invalid or m.top.item = invalid or ctx.itemId <> m.top.item.id) then return
     result = event.getData()
     if result.ok then m.options = result.data
     paint()
@@ -742,14 +777,19 @@ sub onMenuChosen(event as object)
         return
     end if
     change.positionMs = int(m.video.position * 1000)
-    api("PATCH", "/v1/playback/sessions/" + m.session.id, change, "onChanged", {at: m.video.position, subtitles: kind = "sub:"})
+    api("PATCH", "/v1/playback/sessions/" + m.session.id, change, "onChanged", {at: m.video.position, subtitles: kind = "sub:", sessionId: m.session.id, seq: nextSeq("change")})
 end sub
 
 ' The server answers a change with how the title reaches this TV now: a new stream is loaded where
 ' the picture was; on the same stream the subtitle or the audio track is switched in place.
 sub onChanged(event as object)
     result = event.getData()
-    if m.session = invalid then return
+    if m.ended or m.session = invalid then return
+    ctx = eventCtx(event)
+    if ctx <> invalid
+        if ctx.sessionId <> invalid and ctx.sessionId <> m.session.id then return
+        if ctx.seq <> invalid and ctx.seq <> curSeq("change") then return
+    end if
     if not result.ok
         raise()
         return
@@ -758,11 +798,11 @@ sub onChanged(event as object)
     m.session = result.data
     p = m.session.presentation
     if p.url <> before.url
-        if p.startPositionMs = invalid or p.startPositionMs = 0 then p.startPositionMs = int(event.getRoSGNode().ctx.at * 1000)
+        if (p.startPositionMs = invalid or p.startPositionMs = 0) and ctx <> invalid and ctx.at <> invalid then p.startPositionMs = int(ctx.at * 1000)
         load(p)
     else
         m.presentation = p
-        if event.getRoSGNode().ctx.subtitles = true then drawSubtitle(p, true)
+        if ctx <> invalid and ctx.subtitles = true then drawSubtitle(p, true)
         if p.audioTrackId <> before.audioTrackId then switchAudio(p.audioTrackId)
     end if
     raise()
@@ -863,7 +903,14 @@ end sub
 
 sub onSession(event as object)
     result = event.getData()
-    if m.ended then return
+    ctx = eventCtx(event)
+    stale = (m.ended = true) or (ctx <> invalid and ctx.seq <> invalid and ctx.seq <> curSeq("start"))
+    if stale
+        if result.ok and result.status <> 202 and result.data <> invalid and result.data.id <> invalid
+            api("DELETE", "/v1/playback/sessions/" + result.data.id, {positionMs: 0}, "onStopped")
+        end if
+        return
+    end if
     if result.ok and result.status = 202
         wait = 1
         if result.data <> invalid and result.data.retryAfterMs <> invalid then wait = result.data.retryAfterMs / 1000
@@ -1118,6 +1165,10 @@ end sub
 sub leave(tell as boolean)
     if m.ended then return
     m.ended = true
+    nextSeq("start")
+    nextSeq("queue")
+    nextSeq("queueCreate")
+    nextSeq("groupItem")
     for each timer in [m.report, m.tick, m.hide, m.settle, m.again, m.retry, m.top.findNode("count"), m.top.findNode("sleep"), m.top.findNode("follow")]
         if timer <> invalid then timer.control = "stop"
     end for
@@ -1136,6 +1187,9 @@ end sub
 
 '' Ends the session with where the picture got to and the viewing time.
 sub stopSession()
+    nextSeq("start")
+    nextSeq("change")
+    nextSeq("seek")
     m.report.control = "stop"
     m.tick.control = "stop"
     if m.session = invalid then return
@@ -1518,7 +1572,7 @@ sub startLive()
     makeButtons(false, false)
     busy("Getting ready…")
     if m.startKey = invalid then m.startKey = createObject("roDeviceInfo").getRandomUUID()
-    api("POST", "/v1/playback/sessions", {channel: item.channel.id}, "onSession", invalid, false, m.startKey)
+    api("POST", "/v1/playback/sessions", {channel: item.channel.id}, "onSession", {seq: nextSeq("start")}, false, m.startKey)
 end sub
 
 function isoSeconds(iso as string) as integer
@@ -1845,6 +1899,8 @@ end sub
 sub onQueue(event as object)
     result = event.getData()
     if m.ended then return
+    ctx = eventCtx(event)
+    if ctx <> invalid and ctx.seq <> invalid and ctx.seq <> curSeq("queueCreate") then return
     if result.ok
         m.queue = result.data.queue
         m.window = result.data.window
@@ -1879,25 +1935,37 @@ sub moveQueue(reason as string, entryId as dynamic)
     stopSession()
     hideAll()
     busy("Getting ready…")
-    api("POST", "/v1/queues/" + m.queue.id + "/advance", body, "onAdvanced")
+    seq = nextSeq("queue")
+    api("POST", "/v1/queues/" + m.queue.id + "/advance", body, "onAdvanced", {queueId: m.queue.id, seq: seq})
 end sub
 
 sub onAdvanced(event as object)
     result = event.getData()
     if m.ended then return
+    ctx = eventCtx(event)
+    if ctx <> invalid
+        if ctx.seq <> invalid and ctx.seq <> curSeq("queue") then return
+        if ctx.queueId <> invalid and (m.queue = invalid or ctx.queueId <> m.queue.id) then return
+    end if
     if not result.ok or result.data.current = invalid
         leave(false)
         return
     end if
     m.queue = result.data
-    api("GET", "/v1/queues/" + m.queue.id + "/entries?around=current&before=1&after=1", invalid, "onWindow")
+    api("GET", "/v1/queues/" + m.queue.id + "/entries?around=current&before=1&after=1", invalid, "onWindow", {queueId: m.queue.id, seq: curSeq("queue"), entryId: m.queue.current.entryId})
 end sub
 
 sub onWindow(event as object)
     result = event.getData()
     if m.ended then return
+    ctx = eventCtx(event)
+    if ctx <> invalid
+        if ctx.seq <> invalid and ctx.seq <> curSeq("queue") then return
+        if ctx.queueId <> invalid and (m.queue = invalid or ctx.queueId <> m.queue.id) then return
+        if ctx.entryId <> invalid and (m.queue = invalid or m.queue.current = invalid or ctx.entryId <> m.queue.current.entryId) then return
+    end if
     entry = invalid
-    if result.ok then entry = queueEntry(result.data.items, m.queue.current.entryId)
+    if result.ok and m.queue <> invalid and m.queue.current <> invalid then entry = queueEntry(result.data.items, m.queue.current.entryId)
     if entry = invalid
         leave(false)
         return
@@ -1912,6 +1980,10 @@ end sub
 
 ' Everything that belonged to the title before.
 sub fresh()
+    nextSeq("start")
+    nextSeq("change")
+    nextSeq("seek")
+    nextSeq("options")
     m.options = invalid
     m.presentation = invalid
     m.resumeAt = invalid
@@ -2456,18 +2528,25 @@ end sub
 
 sub seekTo(target as float)
     m.last = target
+    seq = nextSeq("seek")
     if m.presentation.mode = "direct" or m.presentation.mode = "live"
         m.video.seek = target
-    else
+    else if m.session <> invalid
         ' A converted stream is the server's: it is told, and answers with where to play from.
-        api("PATCH", "/v1/playback/sessions/" + m.session.id, {seek: {positionMs: int(target * 1000), id: createObject("roDeviceInfo").getRandomUUID()}}, "onSeekAnswer", {target: target})
+        api("PATCH", "/v1/playback/sessions/" + m.session.id, {seek: {positionMs: int(target * 1000), id: createObject("roDeviceInfo").getRandomUUID()}}, "onSeekAnswer", {target: target, sessionId: m.session.id, seq: seq})
     end if
 end sub
 
 sub onSeekAnswer(event as object)
     result = event.getData()
-    if m.session = invalid then return
-    target = event.getRoSGNode().ctx.target
+    if m.ended or m.session = invalid then return
+    ctx = eventCtx(event)
+    if ctx <> invalid
+        if ctx.sessionId <> invalid and ctx.sessionId <> m.session.id then return
+        if ctx.seq <> invalid and ctx.seq <> curSeq("seek") then return
+    end if
+    target = 0.0
+    if ctx <> invalid and ctx.target <> invalid then target = ctx.target
     if result.ok and result.data.presentation <> invalid and result.data.presentation.url <> m.presentation.url
         m.session = result.data
         load(m.session.presentation)
@@ -2646,6 +2725,7 @@ sub startTogether()
     m.group.observeFieldScoped("answer", "onGroupAnswer")
     m.pillKey = ""
     m.followed = invalid    ' the group's entry this play is, once the group is on it
+    m.switchingEntryId = invalid
     m.offSince = -1         ' since when (UpTime) the picture has been out of step; -1 while in step
     m.jumpedAt = -1         ' when the player last jumped to the group's place; -1 once it has landed
     m.atEnd = false         ' the title ran to its end here
@@ -2661,6 +2741,8 @@ sub stopFollowing()
     m.group.unobserveFieldScoped("room")
     m.group.unobserveFieldScoped("answer")
     m.group = invalid
+    m.switchingEntryId = invalid
+    nextSeq("groupItem")
     m.top.findNode("follow").control = "stop"
     m.top.findNode("pill").visible = false
     if m.focus = -2 then m.focus = -1
@@ -2685,7 +2767,20 @@ sub follow()
     entry = roomEntry(room)
     if entry = invalid then return
     if m.followed = invalid
-        if entry.itemId = m.top.item.id then start()     ' Watch with group: the group is on this title now
+        if m.switchingEntryId <> invalid
+            if entry.entryId <> m.switchingEntryId
+                if entry.available = true then switchTo(entry) else m.video.control = "pause"
+            end if
+            return
+        end if
+        if entry.itemId = m.top.item.id
+            start()     ' Watch with group: the group is on this title now
+        else
+            ask = m.group.ask
+            if ask = invalid or ask.do <> "watch" or ask.itemId <> m.top.item.id
+                if entry.available = true then switchTo(entry) else m.video.control = "pause"
+            end if
+        end if
         return
     end if
     if entry.entryId <> m.followed
@@ -2728,16 +2823,28 @@ end sub
 ' The group moved on to another title: it is read, then played from where the group is.
 sub switchTo(entry as object)
     m.followed = invalid
+    m.switchingEntryId = entry.entryId
+    m.failed = false
+    if m.notice <> invalid then m.notice.visible = false
     m.atEnd = false
     stopSession()
     hideAll()
     busy("Getting ready…")
-    api("GET", "/v1/items/" + entry.itemId, invalid, "onGroupItem")
+    seq = nextSeq("groupItem")
+    api("GET", "/v1/items/" + entry.itemId, invalid, "onGroupItem", {seq: seq, entryId: entry.entryId, itemId: entry.itemId})
 end sub
 
 sub onGroupItem(event as object)
     result = event.getData()
     if m.ended or m.group = invalid then return
+    ctx = eventCtx(event)
+    if ctx <> invalid and ctx.seq <> invalid and ctx.seq <> curSeq("groupItem") then return
+    currentEntry = roomEntry(m.group.room)
+    if ctx <> invalid and ctx.entryId <> invalid and currentEntry <> invalid and currentEntry.entryId <> ctx.entryId
+        if currentEntry.available = true then switchTo(currentEntry) else m.video.control = "pause"
+        return
+    end if
+    m.switchingEntryId = invalid
     if not result.ok
         fail("This title could not be played on this TV.")
         return

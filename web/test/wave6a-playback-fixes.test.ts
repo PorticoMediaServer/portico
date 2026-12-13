@@ -8,6 +8,10 @@ import {MediaCarrier, type CarrierElement} from '../src/platform/playback/audio/
 import {bindRuntimeGroup} from '../src/platform/playback/group-binding.ts';
 import {bindRuntimeTogether, handleExternalTransport, type TogetherRuntimeHost} from '../src/platform/playback/runtime-together.ts';
 import {WebShellPlaybackRuntime} from '../src/platform/playback/runtime.ts';
+import {WebPlayback} from '../src/platform/playback/web-playback.ts';
+import {HttpLocalApi, type LocalSession} from '@core/http.ts';
+import type {OutboxEntry} from '@core/outbox.ts';
+import {localV1Http} from '@core/playback-v1/local-http.ts';
 import {StyledSubtitleRenderer, loadLibass, type LibassOptions} from '../src/platform/playback/subtitles/ass-renderer.ts';
 import {ImageSubtitleRenderer, type ImageWorkerLike} from '../src/platform/playback/subtitles/image-renderer.ts';
 import {WatchReceivers} from '../src/screens/watch/receivers.ts';
@@ -499,4 +503,132 @@ test('WatchReceivers catches rejected receiver command promises and reports erro
 test('WebShellPlaybackRuntime.browserAirPlayReady returns false without dead AirPlay state', () => {
   const runtime = Object.create(WebShellPlaybackRuntime.prototype) as WebShellPlaybackRuntime;
   assert.equal(runtime.browserAirPlayReady(queueFence), false);
+});
+
+// ── 7. A3 P1-5 & P1-7 regressions ────────────────────────────────────────
+
+test('A3 P1-7: bindRuntimeGroup retries failed load() after backoff instead of wedging in buffering', async t => {
+  t.mock.timers.enable({apis: ['setTimeout', 'Date']});
+  const at = new Date().toISOString();
+  const room: Room = {
+    id: 'g_retry', name: 'Retry Night', control: 'host',
+    you: {memberId: 'me', host: true, mayControl: true, mayBecomeHost: false},
+    clock: {entryId: 'e1', positionMs: 5000, at, playing: true, ready: 1, waitingFor: 0},
+    host: {present: true}, members: [],
+    queue: [{entryId: 'e1', itemId: 'movie', available: true}],
+    inStepMs: 750, jumpMs: 3000, reportEveryMs: 5000,
+  };
+  const listeners = new Set<() => void>();
+  const service = {
+    getSnapshot: () => ({phase: 'live' as const, group: room}),
+    serverNow: () => Date.parse(at),
+    subscribe: (l: () => void) => { listeners.add(l); return () => listeners.delete(l); },
+    report: async () => true,
+  } as unknown as RoomSessionService;
+  let attempts = 0;
+  let loaded = false;
+  const errors: unknown[] = [];
+  const binding = bindRuntimeGroup({
+    service, isCurrent: () => true, changed() {}, reportError: e => { errors.push(e); },
+    player: {
+      state: () => ({itemId: loaded ? 'movie' : '', positionSeconds: 5, playing: loaded, buffering: !loaded, ready: loaded, seeking: false}),
+      play() {}, pause() {}, seek() {}, setRate() {},
+    },
+    load: async () => {
+      attempts++;
+      if (attempts === 1) throw Object.assign(new Error('transient 503'), {status: 503});
+      loaded = true;
+    },
+  });
+  try {
+    await settle();
+    assert.equal(attempts, 1);
+    assert.equal(loaded, false);
+    // After 1s backoff, RoomFollower retries load() and adopts the occurrence cleanly.
+    t.mock.timers.tick(1500);
+    await settle();
+    assert.equal(attempts, 2, 'bindRuntimeGroup retried after transient load failure');
+    assert.equal(loaded, true);
+    assert.equal(binding.matches({kind: 'queue', itemId: 'movie'} as PlaybackFence), true);
+  } finally {
+    binding.dispose();
+  }
+});
+
+test('A3 P1-5: WebPlayback release() + stopPlayback() keeps progressToken/madeAgoMs/playClockMs in offline Outbox DELETE', async t => {
+  let now = 1_000_000;
+  t.mock.method(Date, 'now', () => now);
+  const viewer = {
+    accessToken: 'tok', expiresAt: '2099-01-01T00:00:00Z', authorizationHorizon: '2099-01-02T00:00:00Z',
+    tokenGeneration: '1', sessionFamilyId: 'fam',
+    viewer: {serverId: 'srv', authority: 'local', accountId: 'acc', profileId: 'prof', role: 'member'},
+  } as LocalSession;
+  const session = {
+    id: 'pbs_leave', kind: 'vod', state: 'playing', itemId: 'itm_1', versionId: 'ver_1',
+    progressToken: 'receipt-leave-1', lease: {reportEveryMs: 10_000},
+    presentation: {generation: 1, mode: 'direct', url: '/v1/media/file.mp4', startPositionMs: 0,
+      engine: 'native', route: 'direct', quality: {mode: 'original'}, subtitles: [], decision: {}},
+  };
+  const kept = new Map<string, OutboxEntry>();
+  const deletes: unknown[] = [];
+  let online = true;
+  const api = new HttpLocalApi('https://server.test', 'tok', async (_input, init) => {
+    if (init?.method === 'POST') return Response.json(session, {status: 201});
+    if (init?.method === 'PUT') return online ? Response.json({state: 'playing', generation: 1}) : Promise.reject(new TypeError('offline'));
+    if (init?.method === 'DELETE') {
+      deletes.push(JSON.parse(String(init.body)));
+      if (!online) throw new TypeError('offline');
+      return new Response(null, {status: 204});
+    }
+    return new Response(null, {status: 404});
+  });
+  api.setOutboxSession(viewer);
+  const outbox = api.configureOutbox({
+    list: async () => [...kept.values()],
+    put: async entry => { kept.set(entry.id, structuredClone(entry)); },
+    delete: async id => { kept.delete(id); },
+  });
+  let playerListener: ((e: any) => void) | undefined;
+  const port = {
+    loaded: 1, settling: false,
+    load() {}, play() {}, pause() {}, seek() {}, setRate() {}, selectSidecarSubtitle() {}, dispose() {},
+    unload() {}, suspend() {}, resume() {},
+    observe: () => ({generation: 1, state: 'playing' as const, positionMs: 321_000, rate: 1}),
+    onEvent(fn: (e: any) => void) { playerListener = fn; return () => { playerListener = undefined; }; },
+    onNotice: () => () => {},
+  };
+  const playback = new WebPlayback({
+    http: localV1Http(api),
+    mediaUrl: p => p,
+    createPlayer: () => port as never,
+    timers: {now: () => now, setTimer: () => 0, clearTimer: () => {}},
+  });
+  const unmount = playback.mount({} as never);
+  try {
+    const started = await playback.transport.createPlayback('itm_1', 'req-leave-1');
+    assert.equal(started.id, 'pbs_leave');
+    // Attach controller via apply() (what PlaybackService does when session becomes active).
+    playback.apply({
+      phase: 'ready', intent: 'playing', itemId: 'itm_1', session: started, positionSeconds: 0, rate: 1, muted: false, volume: 1,
+    } as never);
+    playerListener?.({type: 'time', observation: {generation: 1, state: 'playing', positionMs: 321_000, rate: 1}});
+    now += 4000;
+
+    // Network drops, then PlaybackService.leave() runs release() BEFORE stopPlayback()!
+    online = false;
+    playback.release();
+    await playback.transport.stopPlayback('pbs_leave');
+
+    assert.equal(deletes.length, 1);
+    const body = deletes[0] as Record<string, unknown>;
+    assert.equal(body.progressToken, 'receipt-leave-1', 'leave() preserves progressToken on DELETE');
+    assert.equal(body.positionMs, 321_000, 'leave() preserves final positionMs');
+    assert.equal(body.playClockMs, 4000, 'leave() preserves playClockMs');
+    assert.equal(typeof body.madeAgoMs, 'number');
+    assert.equal(kept.size, 1, 'offline DELETE persisted in outbox with full receipt');
+  } finally {
+    unmount();
+    playback.dispose();
+    outbox.dispose();
+  }
 });

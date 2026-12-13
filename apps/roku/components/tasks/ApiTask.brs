@@ -47,6 +47,10 @@ sub ensureFailoverState()
     if m.servicesBlockedUntil = invalid then m.servicesBlockedUntil = 0&
     if m.activeProbes = invalid then m.activeProbes = []
     if m.nextProbeId = invalid then m.nextProbeId = 0
+    if m.sessionEpoch = invalid then m.sessionEpoch = 0
+    if m.renewalEpoch = invalid then m.renewalEpoch = -1
+    if m.renewalServerId = invalid then m.renewalServerId = ""
+    if m.renewalOrigin = invalid then m.renewalOrigin = ""
 end sub
 
 sub serve()
@@ -84,25 +88,70 @@ end sub
 
 sub onSessionUpdated(nextSession as dynamic)
     ensureFailoverState()
+    prev = currentSession()
     prevOrigin = ""
     prevServerId = ""
-    if m.session <> invalid
-        if m.session.origin <> invalid then prevOrigin = m.session.origin
-        if m.session.serverId <> invalid then prevServerId = m.session.serverId
+    prevRefresh = ""
+    if prev <> invalid
+        if isText(prev.origin) then prevOrigin = prev.origin
+        if isText(prev.serverId) then prevServerId = prev.serverId
+        if isText(prev.refreshToken) then prevRefresh = prev.refreshToken
     end if
     nextOrigin = ""
     nextServerId = ""
+    nextRefresh = ""
     if nextSession <> invalid
-        if nextSession.origin <> invalid then nextOrigin = nextSession.origin
-        if nextSession.serverId <> invalid then nextServerId = nextSession.serverId
+        if isText(nextSession.origin) then nextOrigin = nextSession.origin
+        if isText(nextSession.serverId) then nextServerId = nextSession.serverId
+        if isText(nextSession.refreshToken) then nextRefresh = nextSession.refreshToken
     end if
     m.session = nextSession
-    if nextOrigin <> prevOrigin or nextServerId <> prevServerId
+    m.sessionSynced = true
+    serverBoundary = (nextOrigin <> prevOrigin or nextServerId <> prevServerId or (prevRefresh <> "" and nextRefresh = ""))
+    if serverBoundary
+        oldEpoch = m.sessionEpoch
+        m.sessionEpoch = oldEpoch + 1
         m.consecutiveFailures = 0
-        if m.failingOver = true and nextServerId <> m.failoverServerId
+        if m.failingOver = true and (nextServerId <> m.failoverServerId or nextRefresh = "")
             abortFailover()
         end if
+        abortRenewal()
+        abortSessionRequests(oldEpoch)
+    else if prevRefresh <> nextRefresh and m.renewing = true
+        m.sessionEpoch = m.sessionEpoch + 1
+        abortRenewal()
     end if
+end sub
+
+sub abortRenewal()
+    ensureFailoverState()
+    for each key in m.pending.keys()
+        p = m.pending[key]
+        if p <> invalid and (p.renewal = true or p.check = true)
+            cancelTransfer(p.xfer)
+            m.pending.delete(key)
+        end if
+    end for
+    m.renewing = false
+    m.renewalEpoch = -1
+    m.renewalServerId = ""
+    m.renewalOrigin = ""
+    held = m.waiting
+    m.waiting = []
+    for each req in held
+        answer(req, {ok: false, status: 0, error: {code: "session_changed", message: "The server session changed.", retry: false}})
+    end for
+end sub
+
+sub abortSessionRequests(oldEpoch as integer)
+    for each key in m.pending.keys()
+        p = m.pending[key]
+        if p <> invalid and p.isSessionReq = true and p.sessionEpoch <> invalid and p.sessionEpoch <= oldEpoch
+            cancelTransfer(p.xfer)
+            m.pending.delete(key)
+            answer(p.req, {ok: false, status: 0, error: {code: "session_changed", message: "The server session changed.", retry: false}})
+        end if
+    end for
 end sub
 
 function currentSession() as dynamic
@@ -131,10 +180,29 @@ sub cancelTransfer(xfer as object)
     end if
 end sub
 
+function isCandidateLaunched(probe as object, idx as integer) as boolean
+    if probe = invalid then return true
+    if probe.launched <> invalid then return probe.launched[idx.toStr()] = true
+    return idx < probe.nextIdx
+end function
+
+function hasUnlaunchedCandidates(probe as object) as boolean
+    if probe = invalid then return false
+    for idx = 0 to probe.queue.count() - 1
+        if not isCandidateLaunched(probe, idx) then return true
+    end for
+    return false
+end function
+
+function isCandidateDeferred(probe as object, idx as integer, now as integer) as boolean
+    origin = probe.queue[idx]
+    return (not isHttpsOrigin(origin)) and hasEarlierHttpsPending(probe, idx) and (now - probe.started) < httpsHeadStartMs()
+end function
+
 function hasDeferredProbes() as boolean
     ensureFailoverState()
     for each probe in m.activeProbes
-        if probe <> invalid and not probe.done and probe.nextIdx < probe.queue.count() and probe.active.count() < probe.fanout
+        if probe <> invalid and not probe.done and probe.active.count() < probe.fanout and hasUnlaunchedCandidates(probe)
             return true
         end if
     end for
@@ -155,11 +223,14 @@ function nextTimeoutMs() as integer
         end if
     end for
     for each probe in m.activeProbes
-        if probe <> invalid and not probe.done and probe.nextIdx < probe.queue.count() and probe.active.count() < probe.fanout
-            if not isHttpsOrigin(probe.queue[probe.nextIdx]) and hasEarlierHttpsPending(probe, probe.nextIdx)
-                leftMs = (probe.started + httpsHeadStartMs()) - now
-                if leftMs < best then best = leftMs
-            end if
+        if probe <> invalid and not probe.done and probe.active.count() < probe.fanout
+            for idx = 0 to probe.queue.count() - 1
+                if not isCandidateLaunched(probe, idx) and not isHttpsOrigin(probe.queue[idx]) and hasEarlierHttpsPending(probe, idx)
+                    leftMs = (probe.started + httpsHeadStartMs()) - now
+                    if leftMs < best then best = leftMs
+                    exit for
+                end if
+            end for
         end if
     end for
     if best < 50 then best = 50
@@ -184,9 +255,15 @@ sub giveUpOnSilent()
             else if p.failoverStep <> invalid
                 onFailoverServicesReply(p, 0, invalid, invalid)
             else if p.renewal = true
-                renewed(0, invalid)
+                renewed(p, 0, invalid)
             else
-                if p.isSessionReq = true and handleSessionNetworkFailure(p.req, p.targetOrigin) then continue for
+                if p.isSessionReq = true
+                    if (p.sessionEpoch <> invalid and p.sessionEpoch <> m.sessionEpoch)
+                        answer(p.req, {ok: false, status: 0, error: {code: "session_changed", message: "The server session changed.", retry: false}})
+                        continue for
+                    end if
+                    if handleSessionNetworkFailure(p.req, p.targetOrigin) then continue for
+                end if
                 answer(p.req, {ok: false, status: 0, error: {code: "unreachable", message: "The server could not be reached.", retry: true}})
             end if
         end if
@@ -221,9 +298,9 @@ function hasEarlierHttpsPending(probe as object, idx as integer) as boolean
         entry = probe.active[k]
         if entry <> invalid and entry.idx < idx and isHttpsOrigin(entry.origin) then return true
     end for
-    j = probe.nextIdx
+    j = 0
     while j < idx and j < probe.queue.count()
-        if isHttpsOrigin(probe.queue[j]) then return true
+        if not isCandidateLaunched(probe, j) and isHttpsOrigin(probe.queue[j]) then return true
         j = j + 1
     end while
     return false
@@ -257,6 +334,7 @@ sub startProbe(req as object, failover as dynamic)
         failover: failover,
         queue: addresses,
         nextIdx: 0,
+        launched: {},
         active: {},
         expectedServerId: expectedId,
         timeoutMs: timeoutMs,
@@ -277,20 +355,24 @@ end sub
 sub pumpProbe(probe as object)
     if probe = invalid or probe.done then return
     now = m.clock.totalMilliseconds()
-    while not probe.done and probe.active.count() < probe.fanout and probe.nextIdx < probe.queue.count()
-        idx = probe.nextIdx
-        origin = probe.queue[idx]
-        ' Give higher-priority HTTPS candidates a brief head-start before sending cleartext HTTP.
-        if not isHttpsOrigin(origin) and hasEarlierHttpsPending(probe, idx) and (now - probe.started) < httpsHeadStartMs()
-            exit while
+    idx = 0
+    while not probe.done and probe.active.count() < probe.fanout and idx < probe.queue.count()
+        if not isCandidateLaunched(probe, idx)
+            ' Give higher-priority HTTPS candidates a brief head-start before sending cleartext HTTP,
+            ' without stalling later HTTPS candidates behind a deferred HTTP entry.
+            if not isCandidateDeferred(probe, idx, now)
+                origin = probe.queue[idx]
+                probe.launched[idx.toStr()] = true
+                if idx >= probe.nextIdx then probe.nextIdx = idx + 1
+                x = newTransfer(origin + "/v1/system")
+                if x.asyncGetToString()
+                    key = x.getIdentity().toStr()
+                    probe.active[key] = {xfer: x, origin: origin, idx: idx}
+                    m.pending[key] = {xfer: x, probe: probe, probeOrigin: origin, probeIdx: idx, started: now, timeoutMs: probe.timeoutMs}
+                end if
+            end if
         end if
-        probe.nextIdx = idx + 1
-        x = newTransfer(origin + "/v1/system")
-        if x.asyncGetToString()
-            key = x.getIdentity().toStr()
-            probe.active[key] = {xfer: x, origin: origin, idx: idx}
-            m.pending[key] = {xfer: x, probe: probe, probeOrigin: origin, probeIdx: idx, started: now, timeoutMs: probe.timeoutMs}
-        end if
+        idx = idx + 1
     end while
     if not probe.done and probe.fallbackWinner <> invalid and not hasEarlierHttpsPending(probe, probe.fallbackWinner.idx)
         winner = probe.fallbackWinner
@@ -299,7 +381,7 @@ sub pumpProbe(probe as object)
         finishProbe(probe, true, winner.origin, winner.data)
         return
     end if
-    if not probe.done and probe.active.count() = 0 and probe.nextIdx >= probe.queue.count()
+    if not probe.done and probe.active.count() = 0 and not hasUnlaunchedCandidates(probe)
         finishProbe(probe, false, "", invalid)
     end if
 end sub
@@ -657,10 +739,17 @@ sub send(req as object, retried as boolean)
         return
     end if
     x = newTransfer(origin + req.path)
+    sentToken = ""
+    usedSessionToken = false
     if req.token <> invalid and req.token <> ""
         x.addHeader("Authorization", "Bearer " + req.token)
-    else if req.public <> true and s <> invalid and s.accessToken <> invalid
-        x.addHeader("Authorization", "Bearer " + s.accessToken)
+        sentToken = req.token
+    else if req.public <> true and s <> invalid
+        usedSessionToken = true
+        if isText(s.accessToken) and s.accessToken <> ""
+            x.addHeader("Authorization", "Bearer " + s.accessToken)
+            sentToken = s.accessToken
+        end if
     end if
     if req.ifMatch <> invalid and req.ifMatch <> "" then x.addHeader("If-Match", req.ifMatch)
     method = req.method
@@ -687,7 +776,9 @@ sub send(req as object, retried as boolean)
     end if
     timeoutMs = defaultTimeoutMs()
     if req.timeoutMs <> invalid and req.timeoutMs > 0 then timeoutMs = req.timeoutMs
-    m.pending[x.getIdentity().toStr()] = {xfer: x, req: req, retried: retried, started: m.clock.totalMilliseconds(), timeoutMs: timeoutMs, isSessionReq: isSessionReq, targetOrigin: origin}
+    reqServerId = ""
+    if isSessionReq and s <> invalid and isText(s.serverId) then reqServerId = s.serverId
+    m.pending[x.getIdentity().toStr()] = {xfer: x, req: req, retried: retried, started: m.clock.totalMilliseconds(), timeoutMs: timeoutMs, isSessionReq: isSessionReq, targetOrigin: origin, sessionEpoch: m.sessionEpoch, serverId: reqServerId, sentToken: sentToken, usedSessionToken: usedSessionToken}
 end sub
 
 sub finish(msg as object)
@@ -709,15 +800,24 @@ sub finish(msg as object)
         return
     end if
     if p.check = true
-        checked(status, data)
+        checked(p, status, data)
         return
     end if
     if p.renewal = true
-        renewed(status, data)
+        renewed(p, status, data)
         return
     end if
     if p.isSessionReq = true
         ensureFailoverState()
+        if (p.sessionEpoch <> invalid and p.sessionEpoch <> m.sessionEpoch)
+            answer(p.req, {ok: false, status: 0, error: {code: "session_changed", message: "The server session changed.", retry: false}})
+            return
+        end if
+        curS = currentSession()
+        if isText(p.serverId) and p.serverId <> "" and (curS = invalid or curS.serverId <> p.serverId)
+            answer(p.req, {ok: false, status: 0, error: {code: "session_changed", message: "The server session changed.", retry: false}})
+            return
+        end if
         if status > 0
             m.consecutiveFailures = 0
         else
@@ -725,6 +825,13 @@ sub finish(msg as object)
         end if
     end if
     if status = 401 and p.req.public <> true and not p.retried
+        s = currentSession()
+        if p.usedSessionToken = true and s <> invalid and isText(s.accessToken) and s.accessToken <> "" and p.sentToken <> s.accessToken
+            ' Another request already rotated the session access token while this one was in flight.
+            p.req.retriedAfterRenewal = true
+            send(p.req, true)
+            return
+        end if
         ' The access token ran out: renew once, then send this again.
         p.req.retriedAfterRenewal = true
         m.waiting.push(p.req)
@@ -773,6 +880,7 @@ end sub
 ' Renewal follows the server's rule: the request id is saved before it is sent, so a renewal
 ' whose answer was lost is asked again with the same id and gets the same new token.
 sub renew()
+    ensureFailoverState()
     if m.renewing then return
     s = currentSession()
     if s = invalid or s.refreshToken = invalid or s.refreshToken = ""
@@ -785,6 +893,9 @@ sub renew()
         return
     end if
     m.renewing = true
+    m.renewalEpoch = m.sessionEpoch
+    m.renewalServerId = s.serverId
+    m.renewalOrigin = s.origin
     ' Before the refresh token goes anywhere, the address is asked who it is (security finding F9,
     ' setup rules 68 and 71). This catches "the address is now another machine or another
     ' server": a home address handed to another computer, a server reinstalled with a new
@@ -795,8 +906,32 @@ sub renew()
     ' in a server's private certificate stay open (the lane's item 4, owner question 16).
     x = newTransfer(s.origin + "/v1/system")
     x.asyncGetToString()
-    m.pending[x.getIdentity().toStr()] = {xfer: x, renewal: true, check: true, started: m.clock.totalMilliseconds(), timeoutMs: defaultTimeoutMs()}
+    m.pending[x.getIdentity().toStr()] = {xfer: x, renewal: true, check: true, sessionEpoch: m.sessionEpoch, serverId: s.serverId, targetOrigin: s.origin, started: m.clock.totalMilliseconds(), timeoutMs: defaultTimeoutMs()}
 end sub
+
+function isRenewalCurrent(p as dynamic) as boolean
+    ensureFailoverState()
+    if not m.renewing then return false
+    if p <> invalid and p.sessionEpoch <> invalid and p.sessionEpoch <> m.sessionEpoch then return false
+    if m.renewalEpoch <> m.sessionEpoch then return false
+    s = currentSession()
+    if s = invalid then return false
+    curServerId = ""
+    if isText(s.serverId) then curServerId = s.serverId
+    curOrigin = ""
+    if isText(s.origin) then curOrigin = s.origin
+    if p <> invalid and isText(p.serverId) and p.serverId <> "" and p.serverId <> curServerId then return false
+    if p <> invalid and isText(p.targetOrigin) and p.targetOrigin <> "" and p.targetOrigin <> curOrigin then return false
+    if m.renewalServerId <> "" and m.renewalServerId <> curServerId then return false
+    if m.renewalOrigin <> "" and m.renewalOrigin <> curOrigin then return false
+    ' Cross-thread fence: if MainScene already switched servers or signed out in the registry
+    ' before the roSGNodeEvent("session") was dequeued ahead of a late roUrlEvent, drop it.
+    storedServerId = storeRead("serverId")
+    if storedServerId <> "" and curServerId <> "" and storedServerId <> curServerId then return false
+    if storedServerId <> "" and p <> invalid and isText(p.serverId) and p.serverId <> "" and storedServerId <> p.serverId then return false
+    if isText(s.refreshToken) and s.refreshToken <> "" and storeRead("refreshToken") = "" then return false
+    return true
+end function
 
 ' What the address answered: "same" (the server signed in to), "other" (another Portico server),
 ' "notPortico" (something answers, not as Portico) or "unreachable" (no answer, or a server error).
@@ -807,19 +942,23 @@ function serverAnswer(status as integer, data as dynamic, serverId as string) as
     return "other"
 end function
 
-sub checked(status as integer, data as dynamic)
+sub checked(p as dynamic, status as integer, data as dynamic)
+    if not isRenewalCurrent(p) then return
     s = currentSession()
     serverId = ""
     if s <> invalid and s.serverId <> invalid then serverId = s.serverId
     who = serverAnswer(status, data, serverId)
     if who = "same"
-        sendRenewal()
+        sendRenewal(p)
     else if who = "unreachable"
-        renewed(0, invalid)
+        renewed(p, 0, invalid)
     else
         ' Not the server signed in to: the refresh token is not sent, and is kept, so the viewer
         ' can try again once the address is right. Waiting requests get the reason.
         m.renewing = false
+        m.renewalEpoch = -1
+        m.renewalServerId = ""
+        m.renewalOrigin = ""
         held = m.waiting
         m.waiting = []
         for each req in held
@@ -829,7 +968,8 @@ sub checked(status as integer, data as dynamic)
     end if
 end sub
 
-sub sendRenewal()
+sub sendRenewal(p as dynamic)
+    if not isRenewalCurrent(p) then return
     s = currentSession()
     requestId = storeRead("renewalId")
     if requestId = ""
@@ -839,11 +979,15 @@ sub sendRenewal()
     x = newTransfer(s.origin + "/v1/auth/refresh")
     x.addHeader("Idempotency-Key", requestId)
     x.asyncPostFromString(formatJson({refreshToken: s.refreshToken, installationId: s.installationId, requestId: requestId}))
-    m.pending[x.getIdentity().toStr()] = {xfer: x, renewal: true, started: m.clock.totalMilliseconds(), timeoutMs: defaultTimeoutMs()}
+    m.pending[x.getIdentity().toStr()] = {xfer: x, renewal: true, sessionEpoch: m.sessionEpoch, serverId: s.serverId, targetOrigin: s.origin, started: m.clock.totalMilliseconds(), timeoutMs: defaultTimeoutMs()}
 end sub
 
-sub renewed(status as integer, data as dynamic)
+sub renewed(p as dynamic, status as integer, data as dynamic)
+    if not isRenewalCurrent(p) then return
     m.renewing = false
+    m.renewalEpoch = -1
+    m.renewalServerId = ""
+    m.renewalOrigin = ""
     held = m.waiting
     m.waiting = []
     if status = 200 and data <> invalid and data.accessToken <> invalid

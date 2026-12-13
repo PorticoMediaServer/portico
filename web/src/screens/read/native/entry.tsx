@@ -45,7 +45,7 @@ function NativeReading({guest}: {guest: ReadingGuest}) {
   const reportError = useCallback(() => {connection.failed(); setFailed(true);}, []);
   const progressRef = useRef<ReturnType<typeof bindReadingProgress>>(undefined);
   useEffect(() => {
-    let alive = true, fonts: ReadFonts | undefined;
+    let alive = true, closing = false, fonts: ReadFonts | undefined;
     let publication: Awaited<ReturnType<typeof createReadingPublication>> | undefined;
     let reader: ReturnType<typeof bindReadPreferences> | undefined, progress: ReturnType<typeof bindReadingProgress> | undefined;
     const offActive = guest.onActive(setActive), offCrease = guest.onCrease(() => setCrease(guest.crease));
@@ -54,6 +54,8 @@ function NativeReading({guest}: {guest: ReadingGuest}) {
     const offTheme = guest.preferences.subscribe(syncTheme);
     const authority = {isCurrent: () => alive && !guest.session.signal.aborted,
       subscribe(listener: () => void) {guest.session.signal.addEventListener('abort', listener); return () => guest.session.signal.removeEventListener('abort', listener);}};
+    // Keep progress authority live during unmount flush so hardware Back / swipe-back saves the last page turn.
+    const progressAuthority = {isCurrent: () => (alive || closing) && !guest.session.signal.aborted, subscribe: authority.subscribe};
     void (async () => {
       publication = await createReadingPublication(guest.session);
       if (publication.format === 'epub') fonts = await loadReadFonts({document, signal: publication.signal});
@@ -64,13 +66,17 @@ function NativeReading({guest}: {guest: ReadingGuest}) {
           ...(publication.comicPages ? {pages: publication.comicPages} : {localArchive: true})})];
       reader = bindReadPreferences({adapters, preferences: guest.preferences, authority, reportError: () => {if (alive) {connection.failed(); setFailed(true);}}});
       const near = guest.contentsTarget ? undefined : readerNear(guest.initialProgress);
-      progress = bindReadingProgress({controller: reader.controller, session: guest.session, initial: guest.initialProgress, authority, reportError: () => {if (alive) {connection.failed(); setFailed(true);}}, held: near !== undefined});
+      progress = bindReadingProgress({controller: reader.controller, session: guest.session, initial: guest.initialProgress, authority: progressAuthority, reportError: error => {
+        // Transient or offline progress-save errors never tear down an already-open book.
+        const status = (error as {status?: unknown} | null)?.status;
+        if (alive && (status === 401 || status === 403 || status === 410)) {connection.failed(); setFailed(true);}
+      }, held: near !== undefined});
       progressRef.current = progress;
       setBook({...(guest.session.manifest.canAnnotate === true && guest.session.annotations && guest.session.mutateAnnotation ? {annotations:{manifest:guest.session.manifest,signal:guest.session.signal,annotations:guest.session.annotations,mutateAnnotation:guest.session.mutateAnnotation}} : {}), publication, controller: reader.controller, authority, contentsTarget: guest.contentsTarget, location: publication.resumeLocation(guest.initialProgress) ?? undefined, near, landed: progress.landed});
     })().catch(() => {if (alive) {connection.failed(); setFailed(true);}});
     return () => {
-      alive = false; offActive(); offCrease(); offTheme(); progressRef.current = undefined;
-      void (async () => {try {await progress?.stop(); await reader?.dispose();} finally {publication?.dispose(); fonts?.dispose(); guest.dispose();}})();
+      alive = false; closing = true; offActive(); offCrease(); offTheme(); progressRef.current = undefined;
+      void (async () => {try {await progress?.stop();} finally {closing = false; try {await reader?.dispose();} finally {publication?.dispose(); fonts?.dispose(); guest.dispose();}}})();
     };
   }, [guest]);
   if (failed) return <StateView variant="page" title={defaultI18n.t('next.states.pageFailed')} body={defaultI18n.t('next.states.pageFailedBody')}/>;

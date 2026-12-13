@@ -31,7 +31,7 @@ export type RawStreamEvent = Readonly<{id?: string; event?: string; data: string
  * Opens the SSE stream from `lastEventId`, calls `onEvent` for each message, and resolves when the
  * stream ends or rejects on failure (with `status` for an HTTP refusal).
  */
-export type StreamOpener = ((lastEventId: string | undefined, onEvent: (event: RawStreamEvent) => void, signal: AbortSignal) => Promise<void>) & {
+export type StreamOpener = ((lastEventId: string | undefined, onEvent: (event: RawStreamEvent) => void, signal: AbortSignal, onAlive?: () => void) => Promise<void>) & {
   /** Timestamp (ms) of the last wire chunk/heartbeat received on the active stream, if tracked. */
   lastFrameAt?: () => number;
 };
@@ -306,7 +306,12 @@ export class EventsClient {
           if (!event.type.startsWith('stream.') && !this.recentSet.has(event.id)) this.streamFailures = 0;
           this.deliver(event);
         }
-      }, inner.signal);
+      }, inner.signal, () => {
+        if (signal.aborted || inner.signal.aborted) return;
+        answered = true;
+        this.lastActivityAt = this.now();
+        this.setStatus({connected: true});
+      });
       // The server ends every stream after a while and the feed opens the next from where it stood.
       // A stream that said nothing at all before ending is still a failure (a proxy holding it back).
       if (answered) reconnectAfter = 1000;

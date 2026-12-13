@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fixedPageViewport} from '../src/pdf/fixed-view.ts';
+import {fixedPageViewport, mountFixed, type FixedPageLoader, type FixedPreferences, type PageSurface} from '../src/pdf/fixed-view.ts';
 
 // Geometry only: this exercises the pure projection that the fixed view
 // publishes on `ReaderLocation.viewport`. Mounting needs a real DOM, so the
@@ -69,4 +69,167 @@ test('an unusable box or page publishes nothing instead of a guessed rectangle',
   assert.equal(fixedPageViewport({...page,page:0,scale:Number.NaN,fittedScale:1,scroll:{left:0,top:0,width:800,height:600},viewport}),undefined);
   assert.equal(fixedPageViewport({...page,page:-1,scale:2,fittedScale:1,scroll:{left:0,top:0,width:800,height:600},viewport}),undefined);
   assert.equal(fixedPageViewport({pageWidth:0,pageHeight:800,page:0,scale:2,fittedScale:1,scroll:{left:0,top:0,width:800,height:600},viewport}),undefined);
+});
+
+test('A3 P2-2: vertical webtoon re-runs scroll sync after in-flight syncVerticalWindow and infers page in spacer territory', async () => {
+  // Minimal mock DOM sufficient for mountFixed() vertical windowing without a real browser.
+  type FakeEl = {
+    tagName: string;
+    dataset: Record<string, string>;
+    style: Record<string, string>;
+    children: FakeEl[];
+    parent: FakeEl | null;
+    listeners: Map<string, Set<(e: unknown) => void>>;
+    scrollTop: number;
+    scrollLeft: number;
+    clientWidth: number;
+    clientHeight: number;
+    offsetTop: number;
+    tabIndex: number;
+    ownerDocument: unknown;
+    setAttribute: (k: string, v: string) => void;
+    append: (...nodes: FakeEl[]) => void;
+    insertBefore: (node: FakeEl, ref: FakeEl | null) => FakeEl;
+    remove: () => void;
+    replaceChildren: (...nodes: FakeEl[]) => void;
+    addEventListener: (type: string, fn: (e: unknown) => void) => void;
+    removeEventListener: (type: string, fn: (e: unknown) => void) => void;
+    dispatch: (type: string) => void;
+    querySelector: (sel: string) => FakeEl | null;
+    querySelectorAll: (sel: string) => FakeEl[];
+    getBoundingClientRect: () => {top: number; bottom: number; left: number; right: number; width: number; height: number};
+  };
+  const makeEl = (tag: string, ownerDocument: unknown): FakeEl => {
+    const el: FakeEl = {
+      tagName: tag.toUpperCase(),
+      dataset: {},
+      style: {},
+      children: [],
+      parent: null,
+      listeners: new Map(),
+      scrollTop: 0,
+      scrollLeft: 0,
+      clientWidth: 800,
+      clientHeight: 1000,
+      offsetTop: 0,
+      tabIndex: 0,
+      ownerDocument,
+      setAttribute() {},
+      append(...nodes) {
+        for (const n of nodes) {
+          if (n.parent) n.remove();
+          n.parent = el;
+          el.children.push(n);
+        }
+      },
+      insertBefore(node, ref) {
+        if (node.parent) node.remove();
+        node.parent = el;
+        const idx = ref ? el.children.indexOf(ref) : -1;
+        if (idx >= 0) el.children.splice(idx, 0, node);
+        else el.children.push(node);
+        return node;
+      },
+      remove() {
+        if (!el.parent) return;
+        const i = el.parent.children.indexOf(el);
+        if (i >= 0) el.parent.children.splice(i, 1);
+        el.parent = null;
+      },
+      replaceChildren(...nodes) {
+        for (const c of [...el.children]) c.parent = null;
+        el.children = [];
+        el.append(...nodes);
+      },
+      addEventListener(type, fn) {
+        let set = el.listeners.get(type);
+        if (!set) { set = new Set(); el.listeners.set(type, set); }
+        set.add(fn);
+      },
+      removeEventListener(type, fn) { el.listeners.get(type)?.delete(fn); },
+      dispatch(type) { for (const fn of [...(el.listeners.get(type) ?? [])]) fn({type, target: el}); },
+      querySelector(sel) { return el.querySelectorAll(sel)[0] ?? null; },
+      querySelectorAll(sel) {
+        const out: FakeEl[] = [];
+        const pageMatch = /^\[data-reader-page="(\d+)"\]$/.exec(sel);
+        const walk = (node: FakeEl) => {
+          for (const child of node.children) {
+            if (sel === '[data-reader-page]' && child.dataset.readerPage !== undefined) out.push(child);
+            else if (pageMatch && child.dataset.readerPage === pageMatch[1]) out.push(child);
+            walk(child);
+          }
+        };
+        walk(el);
+        return out;
+      },
+      getBoundingClientRect() {
+        if (el.dataset.readerFixed) return {top: 0, bottom: el.clientHeight, left: 0, right: el.clientWidth, width: el.clientWidth, height: el.clientHeight};
+        if (el.dataset.readerPage !== undefined) {
+          const idx = Number(el.dataset.readerPage);
+          // Host scrollTop shifts each 1000px-tall page in viewport coordinates.
+          const host = el.parent?.parent;
+          const top = idx * 1000 - (host?.scrollTop ?? 0);
+          return {top, bottom: top + 1000, left: 0, right: 800, width: 800, height: 1000};
+        }
+        return {top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0};
+      },
+    };
+    return el;
+  };
+  const fakeDoc: Record<string, unknown> = {
+    defaultView: {devicePixelRatio: 1},
+    head: null,
+    createElement: (tag: string) => makeEl(tag, fakeDoc),
+    querySelector: () => null,
+  };
+  fakeDoc.head = makeEl('head', fakeDoc);
+  const container = makeEl('div', fakeDoc);
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = (() => 1) as typeof requestAnimationFrame;
+  globalThis.cancelAnimationFrame = (() => {}) as typeof cancelAnimationFrame;
+
+  const locations: number[] = [];
+  const gates = new Map<number, () => void>();
+  const makeSurface = (): PageSurface => ({width: 800, height: 1000, async mount() { return () => {}; }, dispose() {}});
+  const loader: FixedPageLoader = async pageIdx => {
+    if (pageIdx === 4) {
+      await new Promise<void>(resolve => { gates.set(4, resolve); });
+    }
+    return makeSurface();
+  };
+  const prefs: FixedPreferences = {twoPages: false, firstPageAlone: false, comicFit: 'width', comicDirection: 'vertical', pdfView: 'width'};
+  const ac = new AbortController();
+  const view = await mountFixed('cbz', 10, 'vertical', loader, {
+    container: container as unknown as HTMLElement,
+    viewport: {width: 800, height: 1000},
+    preferences: prefs,
+    signal: ac.signal,
+    onLocation: loc => { if (loc.format !== 'epub') locations.push(loc.page); },
+  });
+  try {
+    const host = container.children[0]!;
+    // Scroll to page 2 -> triggers syncVerticalWindow(2), which blocks on slow load(4).
+    host.scrollTop = 2000;
+    host.dispatch('scroll');
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    assert.ok(gates.has(4), 'syncVerticalWindow(2) is in flight awaiting page 4');
+    assert.equal(locations.at(-1), 2);
+
+    // While scrolling === true, user scrolls rapidly into unmounted spacer territory at page 6!
+    host.scrollTop = 6000;
+    host.dispatch('scroll');
+    // Resolve page 4 so syncVerticalWindow(2) finishes -> finishScroll() MUST re-run onScroll(),
+    // infer page 6 from host.scrollTop even though page 6 was in spacer territory, mount [5..8], and publish page 6!
+    gates.get(4)!();
+    for (let i = 0; i < 40; i++) await Promise.resolve();
+    assert.equal(locations.at(-1), 6, 'dropped scroll during in-flight window sync recovers via scrollDirty + inferVerticalPage');
+    const mountedPages = host.querySelectorAll('[data-reader-page]').map(el => Number(el.dataset.readerPage)).sort((a, b) => a - b);
+    assert.deepEqual(mountedPages, [5, 6, 7, 8]);
+  } finally {
+    view.dispose();
+    ac.abort();
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancelRaf;
+  }
 });

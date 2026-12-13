@@ -128,6 +128,8 @@ export type ReaderMount<Preferences extends object> = Readonly<{
   signal: AbortSignal; onLocation(location: ReaderLocation): void;
   onSelection(selection: ReaderSelection | null): void;
   onSurfaceInput?(input: ReaderSurfaceInput): void;
+  /** Runs an internal renderer navigation (such as an EPUB link click) serially on the controller queue. */
+  enqueue?(operation: (signal: AbortSignal) => Promise<void>): Promise<void>;
 }>;
 export interface ReaderDocument<Preferences extends object> {
   readonly id: string;

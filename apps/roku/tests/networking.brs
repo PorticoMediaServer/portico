@@ -19,6 +19,7 @@ sub main()
     testMidSessionFailoverServicesRefresh()
     testFailoverStormAndLoopGuards()
     testProbeHttpsPreferenceOverCleartextHttp()
+    testProbeNoHeadOfLineStallBehindDeferredHttp()
     testColdLaunchImmediateFailover()
 
     ? "PASSED "; m.passed; " FAILED "; m.failed
@@ -436,6 +437,43 @@ sub testProbeHttpsPreferenceOverCleartextHttp()
     check("fast-failing HTTPS starts HTTP fallback immediately at t=20ms", m.sent.count() = 2 and m.sent[1].url = "http://refused.example:32500/v1/system")
     reply(1, 200, {id: "srv_ref", name: "Ref", apiMajor: 1})
     check("HTTP fallback resolves cleanly once HTTPS failed", r4.result <> invalid and r4.result.ok = true and r4.result.origin = "http://refused.example:32500")
+end sub
+
+sub testProbeNoHeadOfLineStallBehindDeferredHttp()
+    ' A4 #10a: [https://a, http://b, https://c] must launch https://c immediately at t=0
+    ' instead of stalling behind deferred cleartext http://b for 300ms.
+    fresh("", "", [])
+    r1 = {result: invalid}
+    send({
+        method: "GET",
+        path: "/v1/system",
+        public: true,
+        reply: r1,
+        probeAddresses: ["https://a.example", "http://b.local:32500", "https://c.example"],
+        timeoutMs: 3500
+    }, false)
+    check("https://c launches immediately at t=0 without stalling behind deferred http://b", m.sent.count() = 2 and m.sent[0].url = "https://a.example/v1/system" and m.sent[1].url = "https://c.example/v1/system")
+    m.nowMs = 20
+    reply(1, 200, {id: "srv_c", name: "C", apiMajor: 1})
+    check("https://c wins at t=20ms, cancels https://a, and never touches http://b", r1.result <> invalid and r1.result.ok = true and r1.result.origin = "https://c.example" and m.sent[0].cancelled = true and m.sent.count() = 2)
+
+    ' When both HTTPS candidates remain silent past the 300ms head-start, deferred http://b launches at t=300ms
+    fresh("", "", [])
+    r2 = {result: invalid}
+    send({
+        method: "GET",
+        path: "/v1/system",
+        public: true,
+        reply: r2,
+        probeAddresses: ["https://slow-a.example", "http://fallback-b.local:32500", "https://slow-c.example"],
+        timeoutMs: 3500
+    }, false)
+    check("both HTTPS candidates start at t=0 and http://b is deferred", m.sent.count() = 2 and hasDeferredProbes() = true)
+    m.nowMs = 200
+    check("nextTimeoutMs still wakes at 300ms for deferred http://b", nextTimeoutMs() = 100)
+    m.nowMs = 300
+    giveUpOnSilent()
+    check("deferred http://b launches at t=300ms while HTTPS candidates stay active", m.sent.count() = 3 and m.sent[2].url = "http://fallback-b.local:32500/v1/system")
 end sub
 
 sub testColdLaunchImmediateFailover()

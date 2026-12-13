@@ -855,21 +855,21 @@ export class OfflineDownloads {
   /** Bytes promised to transfers that haven't finished: counted against the limit (whole files)
    * and against free space (what is still to arrive), so starting several at once can't overshoot. */
   private starting = new Map<string, number>();
-  private inFlight() {
+  private inFlight(excludeId?: string) {
     let whole = 0, remaining = 0;
-    for (const e of this.all) if (e.state !== 'ready') { whole += e.bytes; remaining += Math.max(0, e.bytes - e.bytesDone); }
-    for (const [id, bytes] of this.starting) if (!this.all.some(e => e.id === id)) { whole += bytes; remaining += bytes; }
+    for (const e of this.all) if (e.state !== 'ready' && e.id !== excludeId) { whole += e.bytes; remaining += Math.max(0, e.bytes - e.bytesDone); }
+    for (const [id, bytes] of this.starting) if (id !== excludeId && !this.all.some(e => e.id === id)) { whole += bytes; remaining += bytes; }
     return {whole, remaining};
   }
   /** Why a server-prepared file cannot be fetched right now, or '' when it can. */
   blocked(preparation: DownloadPreparation): string {
     if (preparation.state !== 'ready') return serviceText('downloads.blocked.preparing');
-    return this.admission(preparation.artifact.bytes);
+    return this.admission(preparation.artifact.bytes, preparation.id);
   }
   /** The same device-space calculation used by collection and both download sheets. */
-  admission(size: number): string {
+  admission(size: number, excludeId?: string): string {
     if (!this.state.ready || !this.storageMeasured || !Number.isSafeInteger(size) || size < 0) return serviceText('downloads.checking');
-    const limit = this.state.settings.limitBytes, pending = this.inFlight();
+    const limit = this.state.settings.limitBytes, pending = this.inFlight(excludeId);
     if (limit > 0 && this.state.usedBytes + pending.whole + size > limit) return serviceText('downloads.blocked.limit');
     if (size + pending.remaining + 500 * 1048576 > this.state.freeBytes) return serviceText('downloads.blocked.space');
     return '';
@@ -942,7 +942,7 @@ export class OfflineDownloads {
     await this.syncDownloads(generation); current();
     if (!this.stored.permissions[owner] || this.stored.permissions[owner] <= this.permissionNow()) throw new Error(serviceText('downloads.offline.needsCheckIn'));
     const grant = await service.grant(target); const entry = current();
-    const reason = this.admission(grant.artifact.bytes); if (!continuing && reason) throw new Error(reason);
+    const reason = this.admission(grant.artifact.bytes, target.id); if (!continuing && reason) throw new Error(reason);
     const bundle = downloadedBundle(target.id, described);
     const mergedTitle = mergeDownloadTitle(held.title, bundle.title);
     const meta: Meta = {...held, owner, title: mergedTitle, libraryId: described.item.libraryId, kind: mergedTitle.kind, onServer: true};
@@ -1549,7 +1549,9 @@ export class OfflineDownloads {
         for (const play of entries) {
           const observedMs = Date.parse(play.observedAt);
           const madeAgoMs = Math.min(maxEditAgeMs, Math.max(0, Number.isFinite(observedMs) ? Date.now() - observedMs : 0));
-          const receipt = await reportDownloadPlay(api, {itemId: play.itemId, playId: play.playId, positionMs: Math.round(play.positionSeconds * 1000), playedMs: play.playedMs ?? 0, madeAgoMs});
+          const observedStamp = Number.isFinite(observedMs) ? String(Math.trunc(observedMs)) : play.observedAt.replace(/[^A-Za-z0-9_-]/g, '');
+          const idempotencyKey = `offline-play-${play.playId.replace(/[^A-Za-z0-9_-]/g, '')}-${observedStamp}`.slice(0, 128);
+          const receipt = await reportDownloadPlay(api, {itemId: play.itemId, playId: play.playId, positionMs: Math.round(play.positionSeconds * 1000), playedMs: play.playedMs ?? 0, madeAgoMs}, undefined, idempotencyKey);
           if (this.generation !== generation) return;
           const result = receipt?.plays?.find(result => result.itemId === play.itemId && result.playId === play.playId);
           if (!result) return;

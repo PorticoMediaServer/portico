@@ -46,7 +46,7 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
   const paneStyle=createNonceStyle(document,'[data-reader-fixed] [data-reader-page]{scrollbar-width:none}[data-reader-fixed] [data-reader-page]::-webkit-scrollbar{display:none}');document.head.append(paneStyle);
   host.tabIndex=0;host.setAttribute('role','document');
   host.dataset.readerFixed=format;Object.assign(host.style,{position:'relative',display:'flex',width:'100%',height:'100%',overflow:'auto',overscrollBehavior:'contain',touchAction:'none'});
-  let preferences=options.preferences,viewport=options.viewport,page=0,closed=false,version=0,mutation=0,rendering=0,scrolling=false;
+  let preferences=options.preferences,viewport=options.viewport,page=0,closed=false,version=0,mutation=0,rendering=0,scrolling=false,scrollDirty=false;
   let zoom:Zoom|undefined,scale=1,fittedScale=1,verticalWidth:number|undefined,location:ReaderLocation|null=null,cleanup:(()=>void)[]=[],pending:AbortController|undefined;
   let foldPanes:Map<number,{clip:HTMLDivElement;scale:number}>|undefined,dragPane:HTMLDivElement|undefined,gesturePage:number|undefined;
   let pageGeometry:{page:number;width:number;height:number;scale:number;fittedScale:number}|undefined,reportedViewport:ReaderFixedViewport|undefined,viewportFrame:number|undefined;
@@ -597,22 +597,43 @@ export async function mountFixed<P extends FixedPreferences>(format:'pdf'|'cbz'|
     async pan(position,taskSignal){throwIfAborted(taskSignal);if(closed||!Number.isFinite(position.x)||!Number.isFinite(position.y))throw new Error('pan_invalid');scrollTo(position.x,position.y,page);publishViewport();},
     dispose(){if(closed)return;closed=true;version++;cancelPreload();if(pinchState){clearPinchTransform(pinchState.element);pinchState=undefined;}turning?.finish();settled();dropPeek();if(gesture)clearTimeout(gesture.timer);gesture=undefined;clearTap();if(viewportFrame!==undefined){cancelAnimationFrame(viewportFrame);viewportFrame=undefined;}pending?.abort();lifetime.abort();scope.dispose();clean();for(const surface of surfacesByPage.values())surface.dispose();surfacesByPage.clear();surfaceWidths.clear();knownHeights.clear();paneStyle.remove();host.remove();}
   };
+  const inferVerticalPage=():number|undefined=>{
+    const vs=verticalState;
+    if(!vs)return undefined;
+    const fallback=estimatedHeight(vs.width,vs.requested);
+    const center=Math.max(0,host.scrollTop+(host.clientHeight||viewport.height)/2);
+    let y=0;
+    for(let i=0;i<pageCount;i++){
+      const h=knownHeights.get(i)??fallback;
+      if(center<y+h)return i;
+      y+=h;
+    }
+    return pageCount-1;
+  };
   const onScroll=()=>{
-    clearTap();if(closed||rendering||scrolling)return;options.onSurfaceInput?.({kind:'activity'});scheduleViewport();
+    clearTap();if(closed||rendering)return;
+    if(scrolling){scrollDirty=true;return;}
+    scrollDirty=false;
+    options.onSurfaceInput?.({kind:'activity'});scheduleViewport();
     if(direction()!=='vertical')return;
     const bounds=host.getBoundingClientRect();let greatest=0,visible:HTMLElement|undefined;
     for(const element of host.querySelectorAll<HTMLElement>('[data-reader-page]')){
       const rect=element.getBoundingClientRect(),intersection=Math.max(0,Math.min(bounds.bottom,rect.bottom)-Math.max(bounds.top,rect.top));
       if(intersection>greatest){greatest=intersection;visible=element;}
     }
-    if(!visible)return;const at=Number(visible.dataset.readerPage);if(at===page)return;
+    const at=visible?Number(visible.dataset.readerPage):inferVerticalPage();
+    if(at===undefined||!Number.isInteger(at)||at<0||at>=pageCount||at===page)return;
     page=at;location=locate();options.onLocation(location);
     mutation++;scrolling=true;
+    const finishScroll=()=>{
+      scrolling=false;
+      if(!closed&&scrollDirty){scrollDirty=false;onScroll();}
+    };
     if(verticalState){
-      void syncVerticalWindow(at,signal).then(()=>{if(!closed)options.onSurfaceInput?.({kind:'activity'});}).catch(()=>{}).finally(()=>{scrolling=false;});
+      void syncVerticalWindow(at,signal).then(()=>{if(!closed)options.onSurfaceInput?.({kind:'activity'});}).catch(()=>{}).finally(finishScroll);
     }else{
-      const offset=host.scrollTop-visible.offsetTop;
-      void render(at,signal,offset).then(()=>{if(!closed)options.onSurfaceInput?.({kind:'activity'});}).catch(()=>{}).finally(()=>{scrolling=false;});
+      const offset=visible?host.scrollTop-visible.offsetTop:0;
+      void render(at,signal,offset).then(()=>{if(!closed)options.onSurfaceInput?.({kind:'activity'});}).catch(()=>{}).finally(finishScroll);
     }
   };
   host.addEventListener('pointerdown',onDown,{signal});host.addEventListener('pointermove',onMove,{signal});host.addEventListener('pointerup',onUp,{signal});host.addEventListener('pointercancel',onUp,{signal});host.addEventListener('wheel',onWheel,{passive:false,signal});

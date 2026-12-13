@@ -93,7 +93,76 @@ sub onLaunchArgs()
     m.global.origin = origin
     m.task.session = {origin: origin, addresses: addrs, serverId: storeRead("serverId"), refreshToken: token, installationId: installationId()}
     m.starting = true      ' the first /v1/me of this run: a PIN profile not remembered here is asked for again
-    api("GET", "/v1/me", invalid, "onMe", {timeoutMs: 8000, failoverImmediate: true})
+    api("GET", "/v1/me", invalid, "onMe", epochCtx({timeoutMs: 8000, failoverImmediate: true}))
+end sub
+
+function currentServerEpoch() as integer
+    if m.serverEpoch = invalid then m.serverEpoch = 0
+    return m.serverEpoch
+end function
+
+function epochCtx(extra = invalid as dynamic) as object
+    ctx = {epoch: currentServerEpoch()}
+    if extra <> invalid and type(extra) = "roAssociativeArray"
+        for each k in extra
+            ctx[k] = extra[k]
+        end for
+    end if
+    return ctx
+end function
+
+function isCurrentEpoch(event as object) as boolean
+    if event = invalid then return true
+    node = invalid
+    if type(event) = "roSGNodeEvent"
+        node = event.getRoSGNode()
+    else if type(event) = "roAssociativeArray" and event.getRoSGNode <> invalid
+        node = event.getRoSGNode()
+    end if
+    if node = invalid then return true
+    ctx = node.ctx
+    if ctx = invalid or ctx.epoch = invalid then return true
+    return ctx.epoch = currentServerEpoch()
+end function
+
+sub resetServerState()
+    m.serverEpoch = currentServerEpoch() + 1
+    m.entered = false
+    m.libraries = invalid
+    m.hasLive = false
+    m.role = ""
+    m.listedProfiles = invalid
+    m.reminders = []
+    m.remindersShown = {}
+    if m.reminderSeq <> invalid then m.reminderSeq = m.reminderSeq + 1
+    if m.global <> invalid
+        if type(m.global) = "roSGNode" or type(m.global) = "Node"
+            if m.global.hasField("libraryNames") then m.global.libraryNames = {}
+            if m.global.hasField("looks") then m.global.looks = {}
+            if m.global.hasField("together") and m.global.together <> invalid then m.global.together.ask = {do: "forget"}
+        else
+            if m.global.libraryNames <> invalid then m.global.libraryNames = {}
+            if m.global.looks <> invalid then m.global.looks = {}
+            if m.global.together <> invalid then m.global.together.ask = {do: "forget"}
+        end if
+    end if
+    if m.rail <> invalid
+        m.rail.entries = buildRailEntries()
+        m.railHome = invalid
+    end if
+    if m.top <> invalid
+        poll = m.top.findNode("reminderPoll")
+        if poll <> invalid then poll.control = "stop"
+        timer = m.top.findNode("reminderTimer")
+        if timer <> invalid then timer.control = "stop"
+        audio = m.top.findNode("audioPlayer")
+        if audio <> invalid
+            if audio.now <> invalid and audio.now.title <> invalid then audio.command = "stop"
+            audio.visible = false
+        end if
+        card = m.top.findNode("nowPlaying")
+        if card <> invalid then card.visible = false
+    end if
 end sub
 
 ' Signal AppLaunchComplete once when the first usable screen renders (Roku Channel Store cert).
@@ -115,9 +184,11 @@ sub onRouteChanged(event as object)
     info = event.getData()
     if info = invalid or info.origin = invalid or info.origin = "" then return
     oldOrigin = storeRead("origin")
+    storedServerId = storeRead("serverId")
     serverId = ""
     if info.serverId <> invalid then serverId = info.serverId
-    if serverId = "" then serverId = storeRead("serverId")
+    if serverId <> "" and storedServerId <> "" and serverId <> storedServerId then return
+    if serverId = "" then serverId = storedServerId
     addrs = normalizeCandidateAddresses(info.origin, info.addresses)
     m.global.origin = info.origin
     storeWrite({origin: info.origin, addresses: formatJson(addrs)})
@@ -263,7 +334,7 @@ sub onSheetChosen(event as object)
         if which = "switch"
             ' choosing again: the profile this TV remembered is forgotten, and Who's watching shows
             storeWrite({pinProfile: "", pinToken: ""})
-            api("GET", "/v1/profiles", invalid, "onProfiles")
+            api("GET", "/v1/profiles", invalid, "onProfiles", epochCtx())
         else if which = "server"
             showServer()
         else if which = "together"
@@ -292,6 +363,7 @@ end sub
 
 ' The account's role on this server: the owner and administrators have Server settings (view only).
 sub onRole(event as object)
+    if not isCurrentEpoch(event) then return
     result = event.getData()
     m.role = ""
     if result.ok and result.data.role <> invalid then m.role = result.data.role
@@ -366,6 +438,7 @@ sub onSignOutAnswer()
 end sub
 
 sub onSignedOut()
+    resetServerState()
     m.global.appLog = []     ' the app's log goes with the sign-in
     ' signed out of this server: it is no longer one of this TV's servers
     storeWrite({servers: formatJson(withoutServer(rememberedServers(storeRead("servers")), storeRead("origin")))})
@@ -547,7 +620,7 @@ sub onOpenAsk(ask as object)
             markLibrary(showItem)
             return
         else if ask.item.id <> invalid and ask.item.id <> ""
-            api("GET", "/v1/items/" + ask.item.id, invalid, "onEpisodeOpen")
+            api("GET", "/v1/items/" + ask.item.id, invalid, "onEpisodeOpen", epochCtx())
             return
         end if
     end if
@@ -588,6 +661,7 @@ function episodeShowItem(episode as object) as object
 end function
 
 sub onEpisodeOpen(event as object)
+    if not isCurrentEpoch(event) then return
     result = event.getData()
     if not result.ok or result.data = invalid then return
     item = result.data
@@ -656,6 +730,7 @@ end sub
 sub onSignedIn(event as object)
     signIn = event.getData()
     session = signIn.session
+    resetServerState()
     addrs = normalizeCandidateAddresses(signIn.origin, signIn.addresses)
     m.global.origin = signIn.origin
     ' the server's id and candidate addresses are kept beside its origin (ApiTask.renew & mid-session failover)
@@ -719,6 +794,7 @@ end sub
 ' Who's watching, or straight into the PIN profile this TV remembers (owner's rule, 18 Nov: a
 ' remembered profile is not asked for again while the device stays signed in).
 sub onProfiles(event as object)
+    if not isCurrentEpoch(event) then return
     result = event.getData()
     if not result.ok or result.data.items = invalid
         showSignIn()
@@ -727,7 +803,7 @@ sub onProfiles(event as object)
     m.listedProfiles = result.data.items
     for each profile in result.data.items
         if storeRead("pinToken") <> "" and profile.id = storeRead("pinProfile")
-            api("POST", "/v1/profiles/" + profile.id + "/select", {pinToken: storeRead("pinToken")}, "onRemembered", {profile: profile})
+            api("POST", "/v1/profiles/" + profile.id + "/select", {pinToken: storeRead("pinToken")}, "onRemembered", epochCtx({profile: profile}))
             return
         end if
     end for
@@ -735,6 +811,7 @@ sub onProfiles(event as object)
 end sub
 
 sub onRemembered(event as object)
+    if not isCurrentEpoch(event) then return
     result = event.getData()
     if result.ok and result.data.accessToken <> invalid
         useProfile({session: result.data, profile: event.getRoSGNode().ctx.profile})
@@ -747,10 +824,11 @@ end sub
 
 ' Signed in with a profile: the rail's facts, then Home.
 sub enter()
-    api("GET", "/v1/me", invalid, "onMe")
+    api("GET", "/v1/me", invalid, "onMe", epochCtx())
 end sub
 
 sub onMe(event as object)
+    if not isCurrentEpoch(event) then return
     result = event.getData()
     if not result.ok and result.error <> invalid and result.error.code = "server_changed" then return     ' its own page comes (onServerChanged)
     if not result.ok
@@ -770,7 +848,7 @@ sub onMe(event as object)
     ' (the person turned Remember off) is asked for again when the app starts
     if profile <> invalid and starting and profile.pinRequired = true and not (storeRead("pinProfile") = profile.id and storeRead("pinToken") <> "") then profile = invalid
     if profile = invalid
-        api("GET", "/v1/profiles", invalid, "onProfiles")
+        api("GET", "/v1/profiles", invalid, "onProfiles", epochCtx())
         return
     end if
     m.rail.profileName = profile.name
@@ -811,11 +889,11 @@ sub switchServer(origin as string)
     profileId = ""
     if target.profileId <> invalid then profileId = target.profileId
     addrs = normalizeCandidateAddresses(target.origin, target.addresses)
+    resetServerState()
     storeWrite({origin: target.origin, addresses: formatJson(addrs), serverId: serverId, serverName: target.name, refreshToken: target.refreshToken, profileId: profileId, renewalId: ""})
-    m.entered = false
     m.global.origin = target.origin
     m.task.session = {origin: target.origin, addresses: addrs, serverId: serverId, refreshToken: target.refreshToken, installationId: installationId()}
-    api("GET", "/v1/me", invalid, "onMe")
+    api("GET", "/v1/me", invalid, "onMe", epochCtx())
 end sub
 
 ' A server of the Portico Account this TV has not signed in to yet, or a local server's address: the
@@ -835,11 +913,11 @@ end sub
 sub showHome(startUnreachable = false as boolean)
     if not startUnreachable and m.entered <> true
         m.entered = true
-        api("PUT", "/v1/devices/current/capabilities", deviceProfile(), "onCapabilitiesSent")
-        api("GET", "/v1/preferences?deviceClass=television", invalid, "onLooks")
-        api("GET", "/v1/libraries", invalid, "onLibraries")
-        api("GET", "/v1/live/channels?limit=1", invalid, "onLive")
-        api("GET", "/v1/me", invalid, "onRole")
+        api("PUT", "/v1/devices/current/capabilities", deviceProfile(), "onCapabilitiesSent", epochCtx())
+        api("GET", "/v1/preferences?deviceClass=television", invalid, "onLooks", epochCtx())
+        api("GET", "/v1/libraries", invalid, "onLibraries", epochCtx())
+        api("GET", "/v1/live/channels?limit=1", invalid, "onLive", epochCtx())
+        api("GET", "/v1/me", invalid, "onRole", epochCtx())
     end if
     show("HomeScreen")
     m.screen.observeField("menu", "onMenu")
@@ -881,7 +959,7 @@ end sub
 
 sub openLinked()
     if m.linked = invalid or m.linked.contentId = invalid or m.linked.contentId = "" then return
-    api("GET", "/v1/items/" + m.linked.contentId, invalid, "onLinked", {mediaType: m.linked.mediaType})
+    api("GET", "/v1/items/" + m.linked.contentId, invalid, "onLinked", epochCtx({mediaType: m.linked.mediaType}))
     m.linked = invalid
 end sub
 
@@ -912,6 +990,7 @@ end sub
 ' A film, episode, or series asked for by its media type plays at once, as Roku expects;
 ' a season or an item with no media type opens its page.
 sub onLinked(event as object)
+    if not isCurrentEpoch(event) then return
     result = event.getData()
     if not result.ok or result.data = invalid then return
     item = result.data
@@ -925,7 +1004,7 @@ sub onLinked(event as object)
             onOpenAsk({item: item.nextEpisode, play: true})
             return
         end if
-        api("GET", "/v1/items?parent=" + item.id + "&limit=100", invalid, "onLinkedSeasons", {show: item})
+        api("GET", "/v1/items?parent=" + item.id + "&limit=100", invalid, "onLinkedSeasons", epochCtx({show: item}))
         return
     end if
     if kind = "season" and item.rootId <> invalid and item.rootId <> ""
@@ -943,6 +1022,7 @@ sub onLinked(event as object)
 end sub
 
 sub onLinkedSeasons(event as object)
+    if not isCurrentEpoch(event) then return
     result = event.getData()
     series = event.getRoSGNode().ctx.show
     if result.ok and result.data <> invalid and result.data.items <> invalid and result.data.items.count() > 0
@@ -951,7 +1031,7 @@ sub onLinkedSeasons(event as object)
             if chosen = invalid and season.index <> 0 then chosen = season
         end for
         if chosen = invalid then chosen = result.data.items[0]
-        api("GET", "/v1/items?parent=" + chosen.id + "&limit=1", invalid, "onLinkedEpisode", {show: series})
+        api("GET", "/v1/items?parent=" + chosen.id + "&limit=1", invalid, "onLinkedEpisode", epochCtx({show: series}))
         return
     end if
     prepareDeepLinkOpen()
@@ -959,6 +1039,7 @@ sub onLinkedSeasons(event as object)
 end sub
 
 sub onLinkedEpisode(event as object)
+    if not isCurrentEpoch(event) then return
     result = event.getData()
     series = event.getRoSGNode().ctx.show
     prepareDeepLinkOpen()
@@ -981,6 +1062,7 @@ sub onQuiet(event as object)
 end sub
 
 sub onLooks(event as object)
+    if not isCurrentEpoch(event) then return
     result = event.getData()
     if result.ok then m.global.looks = appearanceLooks(result.data.effective)
 end sub
@@ -1040,6 +1122,7 @@ function buildRailEntries() as object
 end function
 
 sub onLibraries(event as object)
+    if not isCurrentEpoch(event) then return
     result = event.getData()
     m.libraries = invalid
     if result.ok and result.data <> invalid and result.data.items <> invalid
@@ -1056,6 +1139,7 @@ end sub
 
 ' Live TV is in the rail only when this profile has channels to watch.
 sub onLive(event as object)
+    if not isCurrentEpoch(event) then return
     result = event.getData()
     m.hasLive = result.ok and result.data.items <> invalid and result.data.items.count() > 0
     if m.hasLive and m.libraries <> invalid then onLibrariesAgain()
@@ -1076,13 +1160,17 @@ sub readReminders()
         ' Live TV counts here each reminder it sets or clears
         m.global.addFields({remindersChanged: 0})
         m.global.observeField("remindersChanged", "readReminders")
+    else if m.top <> invalid
+        poll = m.top.findNode("reminderPoll")
+        if poll <> invalid and poll.control <> "start" then poll.control = "start"
     end if
     m.reminderSeq = m.reminderSeq + 1
     m.reminders = []
-    api("GET", "/v1/live/reminders", invalid, "onReminders", {seq: m.reminderSeq})
+    api("GET", "/v1/live/reminders", invalid, "onReminders", epochCtx({seq: m.reminderSeq}))
 end sub
 
 sub onReminders(event as object)
+    if not isCurrentEpoch(event) then return
     result = event.getData()
     ctx = event.getRoSGNode().ctx
     if ctx.seq <> m.reminderSeq or not result.ok then return
@@ -1126,6 +1214,7 @@ end sub
 
 ' The server ended this sign-in (signed out elsewhere, or it ran out): start again at the front door.
 sub onSignInEnded()
+    resetServerState()
     storeWrite({refreshToken: "", renewalId: ""})
     showSignIn(signedOutText())
 end sub

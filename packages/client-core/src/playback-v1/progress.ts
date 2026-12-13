@@ -60,6 +60,7 @@ function status(error: unknown): number | undefined {
 export class ProgressReporter {
   private readonly gate = new GenerationGate();
   private latest?: PlayerObservation;
+  private sentObservation?: PlayerObservation;
   private sentState?: ProgressState;
   private everyMs = 10_000;
   private playClock = 0;
@@ -71,6 +72,7 @@ export class ProgressReporter {
   private healthy = true;
   private leaseWarned = false;
   private stopped = false;
+  private followUp = false;
   private inFlight?: Promise<void>;
   private timer?: unknown;
   private readonly now: () => number;
@@ -96,6 +98,8 @@ export class ProgressReporter {
     if (this.stopped || !this.gate.advance(generation)) return;
     this.mark();
     this.latest = undefined;
+    this.sentObservation = undefined;
+    this.followUp = false;
   }
 
   /** A player reading. A change of state (a pause, an end, an error) is reported at once. */
@@ -107,7 +111,7 @@ export class ProgressReporter {
     this.latest = observation;
     this.playingSince = state === 'playing' ? this.now() : undefined;
     // Buffering after a seek or at the start is not news; anything else that changed is.
-    if (this.sentState !== undefined && state !== this.sentState && state !== 'buffering') void this.tick();
+    if (this.sentState !== undefined && state !== this.sentState && state !== 'buffering') void this.tick(true);
     else this.schedule();
   }
 
@@ -117,17 +121,18 @@ export class ProgressReporter {
     this.mark();
     this.latest = Object.freeze({...this.latest, state: 'error'});
     this.playingSince = undefined;
-    void this.tick();
+    void this.tick(true);
   }
 
   /** Send the newest reading now (a stop, the page being hidden): one attempt, never a retry. */
   flush(): Promise<void> {
-    return this.tick();
+    return this.tick(true);
   }
 
   /** No more reports for this session. */
   stop(): void {
     this.stopped = true;
+    this.followUp = false;
     if (this.timer !== undefined) this.clearTimer(this.timer);
     this.timer = undefined;
   }
@@ -154,12 +159,25 @@ export class ProgressReporter {
     this.timer = this.setTimer(() => { this.timer = undefined; void this.tick().finally(() => this.schedule()); }, wait);
   }
 
-  private tick(): Promise<void> {
+  private tick(urgent = false): Promise<void> {
     if (this.stopped) return Promise.resolve();
-    if (this.inFlight) return this.inFlight;
+    if (this.inFlight) {
+      // A newer state transition, error, or explicit flush arriving while a periodic report is
+      // already in flight queues one coalesced follow-up send once the in-flight request settles.
+      if (urgent && this.latest && this.latest !== this.sentObservation) this.followUp = true;
+      return this.inFlight;
+    }
     if (this.timer !== undefined) { this.clearTimer(this.timer); this.timer = undefined; }
-    this.inFlight = this.send().finally(() => { this.inFlight = undefined; this.schedule(); });
+    this.followUp = false;
+    this.inFlight = this.drain().finally(() => { this.inFlight = undefined; this.schedule(); });
     return this.inFlight;
+  }
+
+  private async drain() {
+    do {
+      this.followUp = false;
+      await this.send();
+    } while (!this.stopped && this.followUp && this.latest && this.latest !== this.sentObservation);
   }
 
   private async send() {
@@ -167,6 +185,7 @@ export class ProgressReporter {
     if (!o || generation === undefined || o.generation !== generation) return;
     const state = reportable[o.state];
     if (!state) return;
+    this.sentObservation = o;
     const report: ProgressReport = Object.freeze({state, positionMs: Math.max(0, Math.round(o.positionMs)), playClockMs: this.clock()});
     this.sentState = state;
     try {

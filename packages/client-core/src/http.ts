@@ -601,6 +601,12 @@ export class HttpLocalApi {
   private auth?: AuthRecovery;
   /** Keep this transport's access token alive: refresh before expiry and once on a 401. */
   setAuthRecovery(auth: AuthRecovery | undefined) { this.auth = auth; }
+  /** Recover a fresh access token after an authenticated stream (such as SSE) gets HTTP 401. */
+  async recoverAuth(rejectedToken: string, signal?: AbortSignal): Promise<string | undefined> {
+    if (!this.auth || !rejectedToken || signal?.aborted) return undefined;
+    try { return await waitForAuth(this.auth.recover(rejectedToken), signal); }
+    catch { throwIfAborted(signal); return undefined; }
+  }
   private async send(path: string, method: string, body: unknown, signal: AbortSignal | undefined, token: string, extra?: Readonly<Record<string, string>>, keepalive = false, privateResource = false) {
     const sentAt = Date.now();
     const response = await this.fetcher(this.baseUrl + path, {

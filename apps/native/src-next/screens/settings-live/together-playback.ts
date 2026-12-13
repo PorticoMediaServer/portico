@@ -99,7 +99,7 @@ export function bindNativeTogether(context: NativeTogetherPlaybackContext, telev
       const current = () => {const live = room();return !disposed && !abort.signal.aborted && pending === abort && live?.id === original.groupId
         && live.you.memberId === original.viewer && live.clock.entryId === original.entryId && roomEntry(live)?.itemId === itemId;};
       pendingCurrent = current;
-      void (async () => {
+      return (async () => {
         const item = parseMediaItem(await readTogetherPlaybackItem(context.api, itemId, abort.signal));
         if (!current()) return;
         if (item.id !== itemId || !item.available || !contentEntryKind(item.kind)) throw new Error('together_media_unavailable');
@@ -109,7 +109,7 @@ export function bindNativeTogether(context: NativeTogetherPlaybackContext, telev
           state: latest.clock.playing && !latest.clock.waitUntil ? 'playing' : 'paused', lifetime: {signal: abort.signal, isCurrent: current}});
         if (!current()) return;
         const bound = boundOccurrence();
-        if (!bound || bound.fence.itemId !== itemId) return;
+        if (!bound || bound.fence.itemId !== itemId) throw Object.assign(new Error('together_unadopted'), {silent: true});
         const {actual: value, fence, queue} = bound;
         local = {...original, run: value.playback.playbackRun, queueId: queue.id, localEntry: fence.entryId, sessionId: fence.sessionId, scope: fence.playback.scope};
         direct.setRate(fence, 1);
@@ -119,7 +119,7 @@ export function bindNativeTogether(context: NativeTogetherPlaybackContext, telev
         if (!current() || !matches(fence)) return;
         const live = room()!, shouldPlay = live.clock.playing && !live.clock.waitUntil;
         if ((playback.getSnapshot().playback.intent === 'playing') !== shouldPlay) await direct.toggle(fence);
-      })().catch(error => {if (current() && !(error instanceof Error && error.name === 'AbortError')) service.notice(playbackUserMessage(error));});
+      })().catch(error => {if (current() && !(error instanceof Error && error.name === 'AbortError')) {if (!(error as {silent?: boolean})?.silent) service.notice(playbackUserMessage(error)); throw error;}});
     },
     play() {const value = playback.getSnapshot();if (matches() && value.fence && value.playback.intent !== 'playing') void direct.toggle(value.fence).catch(() => {});},
     pause() {const value = playback.getSnapshot();if (matches() && value.fence && value.playback.intent === 'playing') void direct.toggle(value.fence).catch(() => {});},
