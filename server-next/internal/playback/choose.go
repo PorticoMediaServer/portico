@@ -201,6 +201,7 @@ func trackForPick(v db.PlaybackVersion, kind db.StreamKind, pick string) (db.Tra
 // and then to the viewer's settings.
 type Ask struct {
 	prepareAudio bool
+	preview      bool
 	VersionID    string
 	Audio        *string
 	// Subtitle is a track id, or "" for off.
@@ -377,8 +378,9 @@ type resolved struct {
 	audioPicked, subtitlePicked bool
 	// awayKbps is what the play takes of the upload speed, 0 at home. held says the upload
 	// speed lowered the quality it asked for.
-	awayKbps int
-	held     bool
+	awayKbps          int
+	held              bool
+	hasExpiredFailure bool
 }
 
 func versionLabel(v db.PlaybackVersion) string {
@@ -439,7 +441,8 @@ func (s *Service) resolve(ctx context.Context, c Caller, device db.SessionDevice
 		autoAudio, autoSubtitle string
 		awayKbps                int
 		// held says the upload speed lowered the quality this play asked for.
-		held bool
+		held              bool
+		hasExpiredFailure bool
 	}
 	plan := func(version db.PlaybackVersion) attempt {
 		a := attempt{version: version, menu: s.Engine().Qualities(version, item.Kind, out.network)}
@@ -499,18 +502,19 @@ func (s *Service) resolve(ctx context.Context, c Caller, device db.SessionDevice
 			}
 			a.held = upload && a.choice.Quality != asked
 		}
-		failures, err := s.db.RouteFailures(ctx, device.ID, version.FileID, s.now())
+		failures, hasExpired, err := s.db.RouteFailureLookup(ctx, device.ID, version.FileID, s.now())
 		if err != nil {
 			a.err = err
 			return a
 		}
+		a.hasExpiredFailure = hasExpired
 		a.choice.Quality = ceiling(a.choice.Quality, ask.MaxKbps)
 		if c.RelayMaxKbps > 0 && !audioKind(item.Kind) {
 			if m := measure(version, item.Kind, a.menu, a.choice.Quality); m == 0 || m > c.RelayMaxKbps {
 				a.choice.Quality = ceiling(a.choice.Quality, c.RelayMaxKbps)
 			}
 		}
-		request := PlanRequest{PrepareAudio: ask.prepareAudio, Item: item, Version: version, Capabilities: capabilities,
+		request := PlanRequest{PrepareAudio: ask.prepareAudio, Preview: ask.preview, Item: item, Version: version, Capabilities: capabilities,
 			Choice: a.choice, Network: out.network,
 			Failures: failures, Preferences: prefs}
 		request.AppLanguage = c.Language
@@ -595,7 +599,7 @@ func (s *Service) resolve(ctx context.Context, c Caller, device db.SessionDevice
 		return out, err
 	}
 	out.version, out.choice, out.plan, out.menu, out.awayKbps = chosen.version, chosen.choice, chosen.plan, chosen.menu, chosen.awayKbps
-	out.held = chosen.held
+	out.held, out.hasExpiredFailure = chosen.held, chosen.hasExpiredFailure
 	out.audioPicked = ask.Audio != nil && current == nil && *ask.Audio != chosen.autoAudio
 	out.subtitlePicked = ask.Subtitle != nil && current == nil && *ask.Subtitle != chosen.autoSubtitle
 	for n := range attempts {
@@ -650,6 +654,7 @@ func (s *Service) Options(ctx context.Context, c Caller, itemID string, ask Ask)
 			return Options{}, err
 		}
 	}
+	ask.preview = true
 	r, err := s.resolve(ctx, c, device, itemID, ask, nil, "", true)
 	if err != nil {
 		return Options{}, err

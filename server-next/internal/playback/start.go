@@ -355,8 +355,9 @@ func (s *Service) create(ctx context.Context, in StartInput) (*session, error) {
 		s.totals.Most("streams_peak", int64(total+1))
 	}
 	defer sess.op.Unlock()
+	var replacedStops []<-chan struct{}
 	for _, other := range replaced {
-		s.finish(ctx, other)
+		replacedStops = append(replacedStops, s.finishReplaced(ctx, other))
 	}
 
 	stream := sess.Stream
@@ -378,10 +379,55 @@ func (s *Service) create(ctx context.Context, in StartInput) (*session, error) {
 		// Stopped or signed out while the stream was starting.
 		s.Streams().Stop(sess.ID)
 	}
+	waitReplacedStops(replacedStops, replacedStopGrace)
 	if r.audioPicked || r.subtitlePicked {
 		s.remember(ctx, c.Viewer, r, r.audioPicked, r.subtitlePicked)
 	}
 	return sess, nil
+}
+
+// replacedStopGrace bounds how long a new play start yields for an instant
+// replaced-stream stop before continuing asynchronously.
+const replacedStopGrace = 5 * time.Millisecond
+
+// finishReplaced tears down a session replaced by a new start on the same device
+// without blocking the new start on slow progress saves or stream cleanup.
+func (s *Service) finishReplaced(ctx context.Context, sess *session) <-chan struct{} {
+	s.mu.Lock()
+	dirty := sess.dirty
+	s.mu.Unlock()
+	if dirty {
+		saveCtx := context.WithoutCancel(ctx)
+		go func() {
+			s.Save(saveCtx, db.Background, sess.ID)
+			s.tellEnded(sess)
+		}()
+	} else {
+		s.tellEnded(sess)
+	}
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		sess.op.Lock()
+		s.Streams().Stop(sess.ID)
+		sess.op.Unlock()
+	}()
+	return stopped
+}
+
+func waitReplacedStops(stops []<-chan struct{}, grace time.Duration) {
+	if len(stops) == 0 {
+		return
+	}
+	timer := time.NewTimer(grace)
+	defer timer.Stop()
+	for _, done := range stops {
+		select {
+		case <-done:
+		case <-timer.C:
+			return
+		}
+	}
 }
 
 // replaced is what the engine calls when a session's stream gave way to another by itself:

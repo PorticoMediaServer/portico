@@ -469,34 +469,55 @@ func (d *DB) RecordRouteFailure(ctx context.Context, deviceID, fileID int64, f R
 
 // RouteFailures returns what is remembered now for one file on one device, for planning.
 func (d *DB) RouteFailures(ctx context.Context, deviceID, fileID int64, now time.Time) ([]RouteFailure, error) {
+	active, _, err := d.RouteFailureLookup(ctx, deviceID, fileID, now)
+	return active, err
+}
+
+// RouteFailureLookup returns active route failures for planning and whether any expired
+// failure row exists for the same device and file, avoiding a write lock on clean starts.
+func (d *DB) RouteFailureLookup(ctx context.Context, deviceID, fileID int64, now time.Time) ([]RouteFailure, bool, error) {
 	rows, err := d.read.QueryContext(ctx, `SELECT player, route, code, ifnull(detail, ''), failed_at, expires_at
-		FROM playback_route_failures WHERE device_id = ? AND file_id = ? AND expires_at > ?
-		ORDER BY failed_at DESC, id DESC LIMIT 500`, deviceID, fileID, now.UnixMilli())
+		FROM playback_route_failures WHERE device_id = ? AND file_id = ?
+		ORDER BY failed_at DESC, id DESC LIMIT 500`, deviceID, fileID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer rows.Close()
+	nowMS := now.UnixMilli()
 	var out []RouteFailure
+	hasExpired := false
 	for rows.Next() {
 		var f RouteFailure
 		var failed, expires int64
 		if err := rows.Scan(&f.Player, &f.Route, &f.Code, &f.Detail, &failed, &expires); err != nil {
-			return nil, err
+			return nil, false, err
+		}
+		if expires <= nowMS {
+			hasExpired = true
+			continue
 		}
 		f.FailedAt, f.ExpiresAt = time.UnixMilli(failed), time.UnixMilli(expires)
 		out = append(out, f)
 	}
-	return out, rows.Err()
+	return out, hasExpired, rows.Err()
 }
 
 // RetryRouteFailure consumes an expired failure only when its way is actually tried again.
 // Expired rows never affect planning; keeping them until then lets Messages say it once,
 // including after a restart. There is at most one row per device, file, player and route.
 func (d *DB) RetryRouteFailure(ctx context.Context, deviceID, fileID int64, player, route string, now time.Time) (bool, error) {
+	nowMS := now.UnixMilli()
+	var exists bool
+	err := d.read.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM playback_route_failures
+		WHERE device_id = ? AND file_id = ? AND player = ? AND route = ? AND expires_at <= ?)`,
+		deviceID, fileID, player, route, nowMS).Scan(&exists)
+	if err != nil || !exists {
+		return false, err
+	}
 	retried := false
-	err := d.write(ctx, User, func(tx *sql.Tx) error {
+	err = d.write(ctx, User, func(tx *sql.Tx) error {
 		r, err := tx.Exec(`DELETE FROM playback_route_failures WHERE device_id = ? AND file_id = ? AND player = ? AND route = ? AND expires_at <= ?`,
-			deviceID, fileID, player, route, now.UnixMilli())
+			deviceID, fileID, player, route, nowMS)
 		if err != nil {
 			return err
 		}
@@ -901,6 +922,9 @@ type FileOnDisk struct {
 	// joined as they are only when theirs are the same.
 	AudioShape     string
 	PacketLengthUS int64
+	Container      string
+	Bitrate        int64
+	PlaybackFacts  string
 }
 
 // KeepAudioExact keeps a music file's exact measurement with the file, if the file is still
@@ -910,6 +934,26 @@ func (d *DB) KeepAudioExact(ctx context.Context, fileID int64, file FileOnDisk, 
 		_, err := tx.ExecContext(ctx, `UPDATE files SET audio_exact = ? WHERE id = ? AND size = ? AND modified_ns = ?`, exact, fileID, file.Size, file.ModifiedNS)
 		return err
 	})
+}
+
+// KeepPlaybackFacts stores full playback-planning facts in files.extra without a schema change.
+func (d *DB) KeepPlaybackFacts(ctx context.Context, fileID int64, file FileOnDisk, raw string) error {
+	return d.write(ctx, Background, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE files SET extra = json_set(CASE WHEN json_valid(extra) THEN extra ELSE '{}' END, '$.playbackFacts', json(?))
+			WHERE id = ? AND size = ? AND modified_ns = ?`, raw, fileID, file.Size, file.ModifiedNS)
+		return err
+	})
+}
+
+// FilePlaybackFacts reads probed summary metadata and persisted playback facts for a file.
+func (d *DB) FilePlaybackFacts(ctx context.Context, fileID int64) (read bool, container string, bitrate int64, raw string, err error) {
+	err = d.read.QueryRowContext(ctx, `SELECT probed_at IS NOT NULL, ifnull(container, ''), ifnull(bitrate, 0),
+		ifnull(json_extract(extra, '$.playbackFacts'), '') FROM files WHERE id = ? AND missing_since_at IS NULL`,
+		fileID).Scan(&read, &container, &bitrate, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, "", 0, "", ErrNotFound
+	}
+	return read, container, bitrate, raw, err
 }
 
 // soundShape is FileOnDisk.AudioShape read from a file's first sound track (kind bound by the caller).
@@ -922,11 +966,11 @@ func (d *DB) FileOnDisk(ctx context.Context, fileID int64) (FileOnDisk, error) {
 	var out FileOnDisk
 	err := d.read.QueryRowContext(ctx, `SELECT rtrim(lp.path, '/') || '/' || CASE WHEN dir.rel_path = '' THEN '' ELSE dir.rel_path || '/' END || f.name,
 		f.size, f.modified_ns, f.probed_at IS NOT NULL, ifnull(f.audio_exact, ''), ifnull(f.duration_ms, 0), ifnull(json_extract(f.extra, '$.packets.lengthUs'), 0),
-		`+soundShape+`
+		ifnull(f.container, ''), ifnull(f.bitrate, 0), ifnull(json_extract(f.extra, '$.playbackFacts'), ''), `+soundShape+`
 		FROM files f JOIN directories dir ON dir.id = f.directory_id
 		JOIN library_paths lp ON lp.id = dir.library_path_id
 		WHERE f.id = ? AND f.missing_since_at IS NULL AND lp.remote_source_id IS NULL`, StreamAudio, fileID).Scan(&out.Path, &out.Size, &out.ModifiedNS, &out.Read, &out.AudioExact,
-		&out.DurationMS, &out.PacketLengthUS, &out.AudioShape)
+		&out.DurationMS, &out.PacketLengthUS, &out.Container, &out.Bitrate, &out.PlaybackFacts, &out.AudioShape)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, ErrNotFound
 	}

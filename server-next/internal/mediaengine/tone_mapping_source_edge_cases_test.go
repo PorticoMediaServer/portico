@@ -15,7 +15,6 @@ func TestObserveFactsCachePreservesConcurrentHDRAndCadenceFlags(t *testing.T) {
 	// Verify that marking FrameHDRChecked or FrameCadenceChecked on a cached key
 	// preserves the other check's flag and stream detail rather than overwriting it.
 	e := &Engine{
-		facts: map[string]mediafacts.Facts{},
 		remote: func(context.Context, int64) (remote.Storage, time.Duration, error) {
 			return nil, 0, errors.New("offline")
 		},
@@ -40,7 +39,7 @@ func TestObserveFactsCachePreservesConcurrentHDRAndCadenceFlags(t *testing.T) {
 			},
 		},
 	}
-	e.facts[key] = base
+	e.facts.Put(key, base)
 
 	// A concurrent Play starting with stale facts (FrameCadenceChecked == false) calls
 	// observeToneMappingSource; even when the probe cannot open the remote file, the
@@ -57,8 +56,8 @@ func TestObserveFactsCachePreservesConcurrentHDRAndCadenceFlags(t *testing.T) {
 	if got.Streams[0].Detail.FrameRateMode != "variable" {
 		t.Fatalf("cadence detail was clobbered: %+v", got.Streams[0].Detail)
 	}
-	cached := e.facts[key]
-	if !cached.FrameCadenceChecked || !cached.FrameHDRChecked || cached.Streams[0].Detail.FrameRateMode != "variable" {
+	cached, ok := e.facts.Peek(key)
+	if !ok || !cached.FrameCadenceChecked || !cached.FrameHDRChecked || cached.Streams[0].Detail.FrameRateMode != "variable" {
 		t.Fatalf("cached entry lost concurrent cadence result: %+v", cached)
 	}
 }

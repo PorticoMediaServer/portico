@@ -49,7 +49,7 @@ func discPlayable() bool {
 func (e *Engine) measureDisc(ctx context.Context, index string, place db.FileOnDisk) (*measuredDisc, error) {
 	key := fmt.Sprint(index, "\x00", place.Size, "\x00", place.ModifiedNS)
 	e.mu.Lock()
-	d := e.discs[key]
+	d, _ := e.discs.Get(key)
 	e.mu.Unlock()
 	if d != nil {
 		return d, nil
@@ -63,10 +63,10 @@ func (e *Engine) measureDisc(ctx context.Context, index string, place db.FileOnD
 		return nil, playback.ErrSourceUnavailable
 	}
 	e.mu.Lock()
-	if len(e.discs) > 200 {
-		clear(e.discs)
+	if e.discs.cap <= 0 {
+		e.discs.cap = defaultDiscCacheCap
 	}
-	e.discs[key] = d
+	e.discs.Put(key, d)
 	e.mu.Unlock()
 	return d, nil
 }
