@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventsClient, type RawStreamEvent, type StreamOpener} from '../src/playback-v1/events.ts';
-import {EVENT_STREAM_HEARTBEAT_MS, EVENT_STREAM_QUIET_MS, eventStreamOpener, runEventFeed, sharedStreamOpener, type SharedStreamEnvironment} from '../src/event-feed.ts';
+import {EVENT_STREAM_HEARTBEAT_MS, EVENT_STREAM_QUIET_MS, eventStreamOpener, nativeEventStream, openBrowserEventFeed, runEventFeed, sharedStreamOpener, type SharedStreamEnvironment} from '../src/event-feed.ts';
 import {FreshnessHub} from '../src/freshness-hub.ts';
+import {HttpLocalApi} from '../src/http.ts';
 
 const tick = async (n = 12) => { for (let i = 0; i < n; i++) await Promise.resolve(); };
 const encoder = new TextEncoder();
@@ -400,4 +401,172 @@ test('foreground resume immediately reopens stale open SSE past the heartbeat in
   assert.deepEqual(cursors, [undefined, '100']);
   assert.equal(events.getStatus().failures, 0);
   stop();
+});
+
+test('A3 P1-2 & A4 #2: comment-only SSE reconnect restores connected=true and FreshnessHub reachability without moving cursor', async () => {
+  const timers = manualTimers();
+  let attempt = 0;
+  const streams: ReturnType<typeof streamed>[] = [];
+  const openStream = eventStreamOpener(async () => {
+    attempt++;
+    if (attempt === 2) throw Object.assign(new Error('offline'), {code: 'network'});
+    const s = streamed(200, {'content-type': 'text/event-stream; charset=utf-8'});
+    streams.push(s);
+    return s.response;
+  }, timers);
+  const events = new EventsClient({
+    http: {send: async () => { throw new Error('unexpected poll'); }},
+    openStream,
+    setTimer: timers.setTimer,
+    clearTimer: timers.clearTimer,
+    now: timers.now,
+    random: () => 0,
+  });
+  const hub = new FreshnessHub(timers);
+  hub.attach(events);
+  try {
+    events.start();
+    await tick();
+    // Deliver one event so Last-Event-ID is set to '42'.
+    streams[0]!.send('id: 42\nevent: change\ndata: {"topic":"item","libraryId":"lib1"}\n\n');
+    await tick();
+    assert.equal(events.getStatus().connected, true);
+    assert.equal(events.getStatus().cursor, '42');
+    assert.equal(hub.getReachability(), 'reachable');
+
+    // Drop the stream long enough for FreshnessHub to declare 'unreachable' (> 30s).
+    streams[0]!.end();
+    await tick();
+    await timers.advance(35_000);
+    assert.equal(events.getStatus().connected, false);
+    assert.equal(hub.getReachability(), 'unreachable');
+
+    // Next attempt reconnects with 200 text/event-stream and sends ONLY comments (: connected / : heartbeat).
+    await timers.advance(5_000);
+    assert.equal(streams.length, 2);
+    streams[1]!.send(': connected\n\n');
+    await tick();
+    assert.equal(events.getStatus().connected, true, 'comment-only : connected marks EventsClient connected');
+    assert.equal(events.getStatus().cursor, '42', 'comment-only liveness does not alter Last-Event-ID cursor');
+    assert.equal(hub.getReachability(), 'reachable', 'ConnectionAway clears immediately on comment-only reconnect');
+
+    // Keep sending only : heartbeat every 20s for 60s -> stays connected and reachable.
+    for (let i = 0; i < 3; i++) {
+      await timers.advance(20_000);
+      streams[1]!.send(': heartbeat\n\n');
+      await tick();
+      assert.equal(events.getStatus().connected, true);
+      assert.equal(hub.getReachability(), 'reachable');
+    }
+
+    // Clean idle EOF after comment-only liveness counts as answered (does not fall back to polling).
+    streams[1]!.end();
+    await tick();
+    assert.equal(events.getStatus().mode, 'stream');
+  } finally {
+    hub.attach(null);
+    events.stop();
+    hub.dispose();
+  }
+});
+
+test('A3 P1-2: sharedStreamOpener propagates comment-only liveness to leader and follower tabs and rejects captive portal HTML', async () => {
+  const b = browser();
+  const timers = manualTimers();
+  let attempt = 0;
+  const streams: ReturnType<typeof streamed>[] = [];
+  const underlying = eventStreamOpener(async () => {
+    attempt++;
+    if (attempt === 1) throw Object.assign(new Error('offline'), {code: 'network'});
+    const s = streamed(200, {'content-type': 'text/event-stream'});
+    streams.push(s);
+    return s.response;
+  }, timers);
+  const evA = new EventsClient({http: {send: async () => { throw new Error('unused'); }}, openStream: sharedStreamOpener('feed-alive', underlying, b.tab()), ...timers, random: () => 0});
+  const evB = new EventsClient({http: {send: async () => { throw new Error('unused'); }}, openStream: sharedStreamOpener('feed-alive', underlying, b.tab()), ...timers, random: () => 0});
+  try {
+    evA.start();
+    await tick();
+    evB.start();
+    await tick();
+    assert.equal(evA.getStatus().connected, false);
+    assert.equal(evB.getStatus().connected, false);
+    // Reconnect after initial failure -> stream opens and sends only : connected
+    await timers.advance(5_000);
+    assert.equal(streams.length, 1);
+    streams[0]!.send(': connected\n\n');
+    await tick(20);
+    assert.equal(evA.getStatus().connected, true, 'leader marks connected on : connected');
+    assert.equal(evB.getStatus().connected, true, 'follower marks connected on : connected');
+  } finally {
+    evA.stop();
+    evB.stop();
+  }
+
+  // Captive portal returning 200 text/html with a leading colon must NEVER trigger onAlive.
+  const portal = streamed(200, {'content-type': 'text/html'});
+  const portalOpener = eventStreamOpener(async () => portal.response, timers);
+  let aliveCalls = 0;
+  const run = portalOpener(undefined, () => {}, new AbortController().signal, () => { aliveCalls++; });
+  await tick();
+  portal.send(': fake-html-comment\n\n');
+  portal.end();
+  await run;
+  assert.equal(aliveCalls, 0, 'non-text/event-stream response must not mark SSE alive');
+});
+
+test('A3 P1-3: browser and native SSE invoke auth recovery on 401 and immediately retry with fresh token', async () => {
+  const seenAuth: string[] = [];
+  const recovered: string[] = [];
+  let token = 'expired-T0';
+  const sOk = streamed(200, {'content-type': 'text/event-stream'});
+  const api = new HttpLocalApi('https://server.test', token, async (_input, init) => {
+    const auth = new Headers(init?.headers).get('authorization') ?? '';
+    seenAuth.push(auth);
+    if (auth === 'Bearer expired-T0') return new Response(JSON.stringify({error: {code: 'unauthorized'}}), {status: 401});
+    return sOk.response;
+  });
+  api.setAuthRecovery({
+    recover: async rejected => {
+      recovered.push(rejected);
+      token = 'fresh-T1';
+      api.setAccessToken(token);
+      return token;
+    },
+  });
+  const res = await openBrowserEventFeed(api, () => token, {Accept: 'text/event-stream'}, new AbortController().signal);
+  assert.equal(res.status, 200);
+  assert.deepEqual(recovered, ['expired-T0']);
+  assert.deepEqual(seenAuth, ['Bearer expired-T0', 'Bearer fresh-T1']);
+
+  // Native SSE transport: onUnauthorized refreshes token once inside the same attempt.
+  const nativeAuth: string[] = [];
+  const nativeRecovered: string[] = [];
+  let nativeToken = 'native-T0';
+  const nativeStream = streamed(200, {'content-type': 'text/event-stream'});
+  const openNative = nativeEventStream(
+    async (_path, headers) => {
+      const auth = headers.Authorization ?? '';
+      nativeAuth.push(auth);
+      if (auth === 'Bearer native-T0') return new Response(null, {status: 401});
+      return nativeStream.response;
+    },
+    () => nativeToken,
+    {
+      onUnauthorized: async rejected => {
+        nativeRecovered.push(rejected);
+        nativeToken = 'native-T1';
+        return nativeToken;
+      },
+    },
+  );
+  let alive = 0;
+  const run = openNative(undefined, () => {}, new AbortController().signal, () => { alive++; });
+  await tick();
+  nativeStream.send(': connected\n\n');
+  nativeStream.end();
+  await run;
+  assert.deepEqual(nativeRecovered, ['native-T0']);
+  assert.deepEqual(nativeAuth, ['Bearer native-T0', 'Bearer native-T1']);
+  assert.equal(alive, 1);
 });

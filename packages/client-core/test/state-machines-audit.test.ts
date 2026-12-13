@@ -943,3 +943,78 @@ test('channelMonograms and channelArtMark disambiguate Northwind 24 vs Northwind
   assert.equal(channelArtMark({id: 'c1', number: ' 42 '}).text, '42');
   assert.equal(channelArtMark({id: 'c1', number: '42', mark: {text: ' ', seed: 's:c1'}}).text, '42');
 });
+
+test('A4 #7: concurrent Outbox.add coalescing and per-target barrier never reorder older writes after newer writes', async () => {
+  const scope: OutboxScope = {serverId: 'srv-1', authority: 'local', accountId: 'acc-1', profileId: 'prof-1'};
+  const stored = new Map<string, OutboxEntry>();
+  const sent: {id: string; body: unknown}[] = [];
+  let releaseDelete!: () => void;
+  let deletePaused = false;
+  let online = false;
+  let now = 10_000;
+
+  const outbox = new Outbox({
+    scope: () => scope,
+    store: {
+      list: async () => [...stored.values()],
+      put: async entry => { stored.set(entry.id, structuredClone(entry)); },
+      delete: async id => {
+        if (!deletePaused && id === 'id-1') {
+          deletePaused = true;
+          await new Promise<void>(resolve => { releaseDelete = resolve; });
+        }
+        stored.delete(id);
+      },
+    },
+    send: async entry => {
+      if (!online) throw new TypeError('offline');
+      sent.push({id: entry.id, body: entry.body});
+      return {status: 200, body: {ok: true}};
+    },
+    onDropped: () => {},
+    wallNow: () => now,
+  });
+
+  try {
+    // Seed entry 1 offline.
+    await assert.rejects(() => outbox.add({id: 'id-1', method: 'PUT', path: '/v1/items/itm_1/state', body: {favorite: true}}), OutboxWaiting);
+    assert.equal(stored.size, 1);
+
+    // Concurrent entry 2 (pauses mid-store.delete('id-1')) raced by newer entry 3 (same target, createdAt >= entry 2).
+    now += 10;
+    const add2 = outbox.add({id: 'id-2', method: 'PUT', path: '/v1/items/itm_1/state', body: {favorite: false}}).catch(e => e);
+    for (let i = 0; i < 50 && !deletePaused; i++) await Promise.resolve();
+    assert.equal(deletePaused, true, 'add(id-2) paused while deleting superseded id-1');
+    now += 10;
+    const add3 = outbox.add({id: 'id-3', method: 'PUT', path: '/v1/items/itm_1/state', body: {favorite: true}}).catch(e => e);
+    releaseDelete();
+    await Promise.all([add2, add3]);
+
+    // Bring network online and flush: writes must arrive in strict causal order (favorite: false BEFORE favorite: true),
+    // never reordered with the older write overwriting the newer write!
+    online = true;
+    outbox.wake();
+    await settle();
+    assert.deepEqual(sent.map(s => s.body), [{favorite: false}, {favorite: true}], 'older concurrent write must never be reordered after newer write');
+
+    // A3 P1-8 support: POST /v1/items/state:batch single-play entries with matching (itemId, playId) coalesce in the Outbox.
+    online = false;
+    sent.length = 0;
+    for (let i = 0; i < 5; i++) {
+      now += 1000;
+      await assert.rejects(
+        () => outbox.add({
+          id: `batch-${i}`,
+          method: 'POST',
+          path: '/v1/items/state:batch',
+          body: {items: [], plays: [{itemId: 'itm_dl', playId: 'play_1', positionMs: 120_000, madeAgoMs: i * 1000}]},
+          headers: {'Idempotency-Key': 'offline-play-play_1-1000'},
+        }),
+        OutboxWaiting,
+      );
+    }
+    assert.equal(stored.size, 1, 'repeated offline drain retries for the same playId coalesce to a single outbox entry');
+  } finally {
+    outbox.dispose();
+  }
+});

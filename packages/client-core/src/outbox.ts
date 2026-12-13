@@ -84,12 +84,29 @@ function supersedes(older: OutboxEntry, newer: OutboxEntry): boolean {
     const oldKeys = Object.keys(oldValues);
     return oldKeys.length > 0 && oldKeys.every(k => Object.prototype.hasOwnProperty.call(newValues, k));
   }
+  if (older.method === 'POST' && kind === 'personal' && older.path.split('?')[0] === '/v1/items/state:batch') {
+    if (!plainObject(older.body) || !plainObject(newer.body)) return false;
+    const oldItems = older.body.items, newItems = newer.body.items;
+    const oldPlays = older.body.plays, newPlays = newer.body.plays;
+    if (!Array.isArray(oldItems) || oldItems.length !== 0 || !Array.isArray(newItems) || newItems.length !== 0) return false;
+    if (!Array.isArray(oldPlays) || oldPlays.length !== 1 || !Array.isArray(newPlays) || newPlays.length !== 1) return false;
+    const op = oldPlays[0], np = newPlays[0];
+    if (!plainObject(op) || !plainObject(np) || typeof op.playId !== 'string' || op.playId !== np.playId || op.itemId !== np.itemId) return false;
+    const playEffectiveAt = (entry: OutboxEntry, row: Record<string, unknown>) => {
+      const ago = typeof row.madeAgoMs === 'number' && Number.isFinite(row.madeAgoMs) && row.madeAgoMs > 0 ? row.madeAgoMs : 0;
+      return entry.createdAt - ago;
+    };
+    return playEffectiveAt(newer, np) >= playEffectiveAt(older, op);
+  }
   return false;
 }
 
 export class Outbox {
   private entries: OutboxEntry[] = [];
   private callers = new Map<string, Caller>();
+  private order = new Map<string, number>();
+  private seq = 0;
+  private pendingAdds: Array<{id: string; target: string; seq: number}> = [];
   private listeners = new Set<() => void>();
   private loaded?: Promise<void>;
   private running = false;
@@ -106,10 +123,20 @@ export class Outbox {
 
   constructor(options: OutboxOptions) { this.options = options; this.clock = options.scheduler ?? systemScheduler; }
 
+  private compare(a: OutboxEntry, b: OutboxEntry): number {
+    return (a.createdAt - b.createdAt) || ((this.order.get(a.id) ?? 0) - (this.order.get(b.id) ?? 0));
+  }
+
+  private insertSorted(entry: OutboxEntry): void {
+    this.entries.push(entry);
+    this.entries.sort((a, b) => this.compare(a, b));
+  }
+
   /** Reads what an earlier run of the app left waiting. */
   start(): Promise<void> {
     this.loaded ??= this.options.store.list().then(saved => {
       this.entries = saved.sort((a, b) => a.createdAt - b.createdAt);
+      for (const entry of this.entries) if (!this.order.has(entry.id)) this.order.set(entry.id, ++this.seq);
       this.changed();
       this.wake();
     }, error => { this.loaded = undefined; throw storeFailed(error); });
@@ -128,10 +155,18 @@ export class Outbox {
     if (signal?.aborted) throw signal.reason ?? Object.assign(new Error('Aborted'), {name: 'AbortError'});
     const first = this.callers.get(write.id);
     if (first) return first.promise; // a second tap while the first is still on its way
-    if (this.entries.some(entry => entry.id === write.id)) { this.wake(); throw new OutboxWaiting(); }
+    if (this.entries.some(entry => entry.id === write.id) || this.pendingAdds.some(p => p.id === write.id)) { this.wake(); throw new OutboxWaiting(); }
     const scope = this.options.scope();
     if (this.stopped || !scope) throw Object.assign(new Error('Sign in to save this change.'), {code: 'signed_out'});
     const entry: OutboxEntry = {...write, scope, createdAt: this.wallNow(), attempts: 0};
+    const seq = ++this.seq;
+    this.order.set(entry.id, seq);
+    const pendingAdd = {id: entry.id, target: targetOf(entry), seq};
+    this.pendingAdds.push(pendingAdd);
+    const clearPendingAdd = () => {
+      const idx = this.pendingAdds.indexOf(pendingAdd);
+      if (idx >= 0) this.pendingAdds.splice(idx, 1);
+    };
     let resolve!: Caller['resolve'], reject!: Caller['reject'];
     const promise = new Promise<OutboxAnswer>((yes, no) => { resolve = yes; reject = no; });
     const caller: Caller = {promise, resolve, reject};
@@ -145,33 +180,50 @@ export class Outbox {
       signal.addEventListener('abort', onAbort, {once: true});
     }
     this.options.store.put(entry).then(async () => {
+      // If a newer queued entry already supersedes this write and its caller aborted while
+      // store.put was in flight, remove this stale copy instead of inserting it out of order.
+      if (!this.callers.has(entry.id) && this.entries.some(existing => this.compare(entry, existing) <= 0 && supersedes(entry, existing))) {
+        this.order.delete(entry.id);
+        try { await this.options.store.delete(entry.id); } catch { /* best-effort cleanup */ }
+        clearPendingAdd();
+        if (this.stopped) this.tellWaiting(); else this.wake();
+        return;
+      }
       // Coalesce superseded queued state writes for the same item/field so repeated offline
       // toggles never bloat the single-blob store. The new entry is persisted first so a crash
-      // never loses the latest state. Remove each obsolete entry from memory before awaiting
-      // store.delete so pump() cannot start sending it concurrently and resurrect it on failure.
+      // never loses the latest state. Insert this entry and remove obsolete entries synchronously
+      // in causal order BEFORE awaiting store.delete so concurrent add() calls see it and never
+      // reorder older writes behind newer ones.
       const obsolete = this.entries.filter(existing =>
-        existing.id !== this.inFlightId && !this.callers.has(existing.id) && supersedes(existing, entry));
+        existing.id !== this.inFlightId && !this.callers.has(existing.id)
+        && this.compare(existing, entry) <= 0 && supersedes(existing, entry));
       for (const old of obsolete) {
-        if (old.id === this.inFlightId || this.callers.has(old.id)) continue;
-        if (!this.entries.some(each => each.id === old.id)) continue;
         this.entries = this.entries.filter(each => each.id !== old.id);
         this.failed.delete(old.id);
-        try { await this.options.store.delete(old.id); }
-        catch {
+      }
+      this.insertSorted(entry);
+      this.changed();
+      for (const old of obsolete) {
+        try {
+          await this.options.store.delete(old.id);
+          this.order.delete(old.id);
+        } catch {
           if (!this.entries.some(each => each.id === old.id)) {
-            this.entries.push(old);
-            this.entries.sort((a, b) => a.createdAt - b.createdAt);
+            this.insertSorted(old);
+            this.changed();
           }
         }
       }
-      this.entries.push(entry);
-      this.changed();
+      clearPendingAdd();
       if (this.stopped) this.tellWaiting(); else this.wake();
     }, error => {
+      clearPendingAdd();
+      this.order.delete(entry.id);
       const waiting = this.callers.get(entry.id);
       if (waiting === caller) this.callers.delete(entry.id);
       caller.cleanup?.();
       reject(storeFailed(error));
+      if (!this.stopped) this.wake();
     });
     return promise;
   }
@@ -203,7 +255,10 @@ export class Outbox {
   private changed() { for (const listener of [...this.listeners]) { try { listener(); } catch { /* a screen never stops the queue */ } } }
   /** Whoever still waits for an answer hears that the edit is kept and will be sent later. */
   private tellWaiting() {
-    for (const entry of this.entries) { const caller = this.callers.get(entry.id); this.callers.delete(entry.id); caller?.cleanup?.(); caller?.reject(new OutboxWaiting()); }
+    for (const entry of this.entries) {
+      if (!this.stopped && this.pendingAdds.some(p => p.target === targetOf(entry))) continue;
+      const caller = this.callers.get(entry.id); this.callers.delete(entry.id); caller?.cleanup?.(); caller?.reject(new OutboxWaiting());
+    }
   }
   private retryIn(ms: number) { this.retryAt = this.clock.now() + ms; }
 
@@ -219,7 +274,7 @@ export class Outbox {
         const scope = this.options.scope();
         const mine = scope ? this.entries.filter(candidate => sameOutboxScope(candidate.scope, scope)) : [];
         if (!mine.length) break; // idle: nothing to send for the profile signed in
-        const now = this.clock.now(), held = new Set<string>();
+        const now = this.clock.now(), held = new Set<string>(this.pendingAdds.map(p => p.target));
         let entry: OutboxEntry | undefined, wait = this.retryAt - now;
         if (wait <= 0) {
           // The first entry that is not waiting after a 5xx, nor an edit to the same thing as an earlier one that is.
@@ -232,7 +287,7 @@ export class Outbox {
             wait = Math.min(wait, until - now);
           }
         }
-        if (!entry) { this.timer = this.clock.setTimeout(() => { void this.pump(); }, wait); break; }
+        if (!entry) { if (Number.isFinite(wait)) this.timer = this.clock.setTimeout(() => { void this.pump(); }, wait); break; }
         const answer = await this.send(entry);
         if (this.stopped) break;
         if (answer && settles(answer.status)) { this.serverAskedToWait = false; await this.finish(entry, answer); continue; }
@@ -266,6 +321,7 @@ export class Outbox {
     await this.options.store.delete(entry.id);
     this.entries = this.entries.filter(each => each.id !== entry.id);
     this.failed.delete(entry.id);
+    this.order.delete(entry.id);
     const caller = this.callers.get(entry.id);
     this.callers.delete(entry.id);
     caller?.cleanup?.();

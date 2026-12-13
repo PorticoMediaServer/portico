@@ -185,3 +185,89 @@ test('native abort runtime needs no any or throwIfAborted; cancelled enter stays
     life.abort(); assert.equal(await opening, false); assert.equal(f.service.getSnapshot().phase, 'idle');
   } finally {f.service.dispose();}
 });
+
+test('A3 P1-7 & A4 #10c: RoomFollower retries failed player.load() with backoff instead of wedging in buffering, and caps post-sleep positive RTT', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  let now = T0;
+  const current = room({queue: entries, clock: {entryId: 'first', positionMs: 5000, at: stamp(), playing: true, ready: 0, waitingFor: 1}});
+  const reports: any[] = [];
+  const service = new GroupSessionService({
+    now: () => now,
+    api: {
+      requestRaw: async (path, _method, options) => {
+        if (path.endsWith('/me')) reports.push(options?.body);
+        return {status: 200, headers: {}, body: current};
+      },
+    },
+  });
+  let loadAttempts = 0;
+  let local = {itemId: undefined as string | undefined, positionSeconds: 0, playing: false, buffering: true, ready: false, seeking: false, durationSeconds: 100};
+  const player: GroupPlayer = {
+    state: () => local,
+    load: async (itemId, seconds, playing) => {
+      loadAttempts++;
+      if (loadAttempts === 1) throw Object.assign(new Error('transient 503'), {status: 503});
+      local = {itemId, positionSeconds: seconds, playing, buffering: false, ready: true, seeking: false, durationSeconds: 100};
+    },
+    play: () => { local.playing = true; },
+    pause: () => { local.playing = false; },
+    seek: seconds => { local.positionSeconds = seconds; },
+    setRate: () => {},
+  };
+  await service.open('room');
+  const follower = new GroupFollower(service, player, () => now);
+  try {
+    follower.start();
+    await settle();
+    assert.equal(loadAttempts, 1, 'initial load attempted once and rejected');
+    assert.equal(local.ready, false);
+
+    // Before 1s backoff expires, tick must not hammer load().
+    now += 500;
+    t.mock.timers.tick(500);
+    await settle();
+    assert.equal(loadAttempts, 1);
+
+    // Once backoff expires, RoomFollower retries load() and recovers from buffering -> ready.
+    now += 1000;
+    t.mock.timers.tick(1000);
+    await settle();
+    assert.equal(loadAttempts, 2, 'RoomFollower retried load after transient failure backoff');
+    assert.equal(local.itemId, 'movie');
+    assert.equal(local.ready, true);
+    now += 1000;
+    t.mock.timers.tick(1000);
+    await settle();
+    assert.ok(reports.some(r => (r.state === 'playing' || r.state === 'ready') && r.entryId === 'first'), 'follower recovers from buffering and reports playing/ready once retry succeeds');
+  } finally {
+    follower.stop();
+    service.dispose();
+  }
+
+  // A4 #10c: RoomSessionService.sample() ignores post-sleep huge positive RTT (> 30_000 ms).
+  let clockNow = T0;
+  let serverCalls = 0;
+  const rttService = new GroupSessionService({
+    now: () => clockNow,
+    api: {
+      requestRaw: async () => {
+        serverCalls++;
+        if (serverCalls === 3) {
+          // Simulate device sleep during refresh() (calls 1 & 2 happen inside open()): 600s RTT with stale server timestamp!
+          clockNow += 600_000;
+          return {status: 200, headers: {}, body: room({queue: entries, clock: {entryId: 'first', positionMs: 5000, at: stamp(T0 + 1_000), playing: true, ready: 1, waitingFor: 1}})};
+        }
+        return {status: 200, headers: {}, body: room({queue: entries, clock: {entryId: 'first', positionMs: 5000, at: stamp(clockNow), playing: true, ready: 1, waitingFor: 1}})};
+      },
+    },
+  });
+  try {
+    await rttService.open('room');
+    const offsetBefore = rttService.serverNow() - clockNow;
+    await rttService.refresh();
+    const offsetAfter = rttService.serverNow() - clockNow;
+    assert.equal(offsetAfter, offsetBefore, '600s post-sleep RTT sample must not poison server clock offset');
+  } finally {
+    rttService.dispose();
+  }
+});

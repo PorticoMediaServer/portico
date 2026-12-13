@@ -24,6 +24,8 @@ export function groupCorrection(sync:GroupSync,driftUs:bigint,targetUs:bigint):G
  return Object.freeze({action:'rate',rate:bound,holdMs:sync.rateCorrectionMaxMs});
 }
 
+const MAX_CLOCK_RTT_MS = 30_000;
+
 /** Clock sampling extracted from GroupSessionService; eight recent samples, least RTT wins. */
 export class GroupClock {
   private samples: {offsetMs:number;rttMs:number;at:number}[]=[];
@@ -37,7 +39,9 @@ export class GroupClock {
       if(!this.samples.length)this.offset=serverTimeMs-nowMs;
       return this.offset;
     }
-    this.samples.push({offsetMs:serverTimeMs-(timing.sent+timing.received)/2,rttMs:timing.received-timing.sent,at:nowMs});
+    const rttMs=timing.received-timing.sent;
+    if(rttMs>MAX_CLOCK_RTT_MS)return this.offset;
+    this.samples.push({offsetMs:serverTimeMs-(timing.sent+timing.received)/2,rttMs,at:nowMs});
     if(this.samples.length>8)this.samples.shift();
     this.offset=Math.round(this.samples.reduce((best,s)=>s.rttMs<best.rttMs?s:best).offsetMs);
     return this.offset;
@@ -119,8 +123,8 @@ export class WatchTogetherSync {
     if(!timeline.itemId&&timeline.currentEntryId){emit({kind:'pause'});report('buffering',0);return Object.freeze(effects);}
     if(!timeline.itemId||timeline.state==='idle'||timeline.state==='stopped'){if(timeline.state==='stopped'&&local.playing)emit({kind:'pause'});return Object.freeze(effects);}
     let target=Number(groupTargetPositionUs(timeline,Date.parse(timeline.anchorAt),nowMs+this.clock.offsetMs)/1000n)/1000;
+    if(local.fence.itemId===timeline.itemId&&local.durationSeconds!==undefined&&local.durationSeconds>0&&Number.isFinite(target)&&target>=0)target=Math.min(target,local.durationSeconds);
     if(!seconds(target))invalidState();
-    if(local.fence.itemId===timeline.itemId&&local.durationSeconds!==undefined&&local.durationSeconds>0)target=Math.min(target,local.durationSeconds);
     const key=timeline.itemId+'/'+timeline.currentEntryId,wantPlaying=timeline.state==='playing';
     if(local.fence.itemId!==timeline.itemId||local.fence.entryId!==timeline.currentEntryId){
       if(this.loadedFor!==key){this.loadedFor=key;this.own=undefined;this.lead=0;emit({kind:'load',itemId:timeline.itemId,entryId:timeline.currentEntryId,positionSeconds:target,playing:wantPlaying});}

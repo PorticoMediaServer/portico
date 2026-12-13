@@ -395,8 +395,37 @@ end sub
 
 ' --- the queue and the sessions ----------------------------------------------------------
 
+function nextSeq(name as string) as integer
+    if m._seq = invalid then m._seq = {}
+    n = 0
+    if m._seq[name] <> invalid then n = m._seq[name]
+    n = n + 1
+    m._seq[name] = n
+    return n
+end function
+
+function curSeq(name as string) as integer
+    if m._seq = invalid or m._seq[name] = invalid then return 0
+    return m._seq[name]
+end function
+
+function eventCtx(event as object) as dynamic
+    if event = invalid then return invalid
+    node = invalid
+    if type(event) = "roSGNodeEvent"
+        node = event.getRoSGNode()
+    else if type(event) = "roAssociativeArray" and event.getRoSGNode <> invalid
+        node = event.getRoSGNode()
+    end if
+    if node = invalid then return invalid
+    return node.ctx
+end function
+
 sub onPlay()
     ask = m.top.play
+    nextSeq("play")
+    nextSeq("advance")
+    nextSeq("commit")
     stopSession()
     showNoticeUi(false)
     m.item = ask.item
@@ -411,7 +440,7 @@ sub onPlay()
     m.rows.visible = true
     m.top.findNode("chapterLine").text = ""
     m.top.findNode("nextHeading").text = "Up next"
-    if ask.item.kind = "audiobook" then api("GET", "/v1/items/" + ask.item.id, invalid, "onBookRead")
+    if ask.item.kind = "audiobook" then api("GET", "/v1/items/" + ask.item.id, invalid, "onBookRead", {id: ask.item.id, playSeq: curSeq("play")})
     m.queue = invalid
     m.prepared = invalid
     m.parked = false
@@ -434,7 +463,7 @@ sub createQueue()
     body = m.ask.queue
     if body = invalid or body.source = invalid then body = queueBody(m.ask.item)
     if m.queueKey = invalid then m.queueKey = createObject("roDeviceInfo").getRandomUUID()
-    api("POST", "/v1/queues", body, "onQueue", invalid, false, m.queueKey)
+    api("POST", "/v1/queues", body, "onQueue", {playSeq: curSeq("play")}, false, m.queueKey)
 end sub
 
 ' An item as the queue's entries carry it, for drawing before the queue answers.
@@ -443,6 +472,8 @@ function queueItemEntry(item as object) as object
 end function
 
 sub onQueue(event as object)
+    ctx = eventCtx(event)
+    if ctx <> invalid and ctx.playSeq <> invalid and ctx.playSeq <> curSeq("play") then return
     result = event.getData()
     if not result.ok
         msg = "This audio could not be played on this TV."
@@ -470,11 +501,24 @@ sub startSession()
         body.startPositionMs = m.resumeAtMs
         m.resumeAtMs = invalid
     end if
-    api("POST", "/v1/playback/sessions", body, "onSession", invalid, false, m.startKey)
+    seq = nextSeq("session")
+    api("POST", "/v1/playback/sessions", body, "onSession", {seq: seq, queueId: m.queue.id, entryId: m.queue.current.entryId}, false, m.startKey)
 end sub
 
 sub onSession(event as object)
     result = event.getData()
+    ctx = eventCtx(event)
+    stale = false
+    if ctx <> invalid
+        if ctx.seq <> invalid and ctx.seq <> curSeq("session") then stale = true
+        if ctx.queueId <> invalid and (m.queue = invalid or ctx.queueId <> m.queue.id) then stale = true
+    end if
+    if stale
+        if result.ok and result.status <> 202 and result.data <> invalid and result.data.id <> invalid
+            api("DELETE", "/v1/playback/sessions/" + result.data.id, {positionMs: 0}, "onStopped")
+        end if
+        return
+    end if
     if result.ok and result.status = 202
         again = m.top.findNode("again")
         again.duration = 1
@@ -586,16 +630,43 @@ end sub
 
 ' Roku moved on to the song got ready: it becomes the session, and the queue moves with it.
 sub onIndex()
-    if m.audio.contentIndex <= m.index or m.prepared = invalid or m.prepared.token = invalid then return
+    if m.queue = invalid or m.audio.contentIndex <= m.index or m.prepared = invalid or m.prepared.token = invalid then return
     m.index = m.audio.contentIndex
     m.awaitStart = true
-    api("POST", "/v1/queues/" + m.queue.id + "/commit-next", {token: m.prepared.token}, "onCommitted")
+    token = m.prepared.token
     m.prepared = invalid
+    seq = nextSeq("commit")
+    api("POST", "/v1/queues/" + m.queue.id + "/commit-next", {token: token}, "onCommitted", {queueId: m.queue.id, seq: seq, token: token, retried: false})
 end sub
 
 sub onCommitted(event as object)
     result = event.getData()
-    if not result.ok then return
+    ctx = eventCtx(event)
+    stale = false
+    if ctx <> invalid
+        if ctx.seq <> invalid and ctx.seq <> curSeq("commit") then stale = true
+        if ctx.queueId <> invalid and (m.queue = invalid or ctx.queueId <> m.queue.id) then stale = true
+    end if
+    if stale
+        if result.ok and result.data <> invalid and result.data.session <> invalid and result.data.session.id <> invalid
+            api("DELETE", "/v1/playback/sessions/" + result.data.session.id, {positionMs: 0}, "onStopped")
+        end if
+        return
+    end if
+    if not result.ok
+        ' Retry transient commit-next once; otherwise re-sync via advance("next") so m.session never drifts.
+        canRetry = (ctx <> invalid and ctx.retried <> true and ctx.token <> invalid and (result.status = 0 or result.status >= 500 or result.status = 429))
+        if canRetry and m.queue <> invalid
+            api("POST", "/v1/queues/" + m.queue.id + "/commit-next", {token: ctx.token}, "onCommitted", {queueId: m.queue.id, seq: ctx.seq, token: ctx.token, retried: true})
+            return
+        end if
+        if m.queue <> invalid and m.queue.current <> invalid
+            m.awaitStart = false
+            m.audio.control = "stop"
+            advance("next")
+        end if
+        return
+    end if
     m.session = result.data.session
     m.queue = result.data.queue
     m.playedMs = 0
@@ -641,13 +712,20 @@ sub advance(reason as string, entryId = "" as string)
     body = {reason: reason, fromEntryId: m.queue.current.entryId}
     if entryId <> "" then body.entryId = entryId
     if reason = "completion" and m.session <> invalid then body.sessionId = m.session.id
+    nextSeq("commit")
     stopSession()
     m.prepared = invalid
-    api("POST", "/v1/queues/" + m.queue.id + "/advance", body, "onAdvanced")
+    seq = nextSeq("advance")
+    api("POST", "/v1/queues/" + m.queue.id + "/advance", body, "onAdvanced", {seq: seq, queueId: m.queue.id})
 end sub
 
 sub onAdvanced(event as object)
     result = event.getData()
+    ctx = eventCtx(event)
+    if ctx <> invalid
+        if ctx.seq <> invalid and ctx.seq <> curSeq("advance") then return
+        if ctx.queueId <> invalid and (m.queue = invalid or ctx.queueId <> m.queue.id) then return
+    end if
     if not result.ok or result.data.current = invalid
         leave()
         return
@@ -659,8 +737,10 @@ end sub
 ' --- a book's chapters ---------------------------------------------------------------------
 
 sub onBookRead(event as object)
+    ctx = eventCtx(event)
+    if ctx <> invalid and ctx.playSeq <> invalid and ctx.playSeq <> curSeq("play") then return
     result = event.getData()
-    if not result.ok then return
+    if not result.ok or m.item = invalid then return
     ' a book started from a card does not carry its author: the book names it
     if m.item.rootTitle = invalid and result.data.credits <> invalid
         for each credit in result.data.credits
@@ -867,6 +947,7 @@ end sub
 
 ' The session ends with where the song got to and the time played, in one step (as the video player does).
 sub stopSession()
+    nextSeq("session")
     m.top.findNode("report").control = "stop"
     if m.session = invalid then return
     body = {positionMs: int(here() * 1000)}
@@ -917,6 +998,9 @@ sub onNotice(event as object)
 end sub
 
 sub leave()
+    nextSeq("play")
+    nextSeq("advance")
+    nextSeq("commit")
     stopSession()
     m.top.findNode("again").control = "stop"
     m.audio.control = "stop"
@@ -947,7 +1031,7 @@ sub onEnqueue()
     if m.queue = invalid then return
     ' the server asks every change to a queue's entries to name its revision; a song added goes in
     ' whatever else changed meanwhile, so it names any ("*")
-    api("POST", "/v1/queues/" + m.queue.id + "/entries", {source: {items: [ask.item.id]}, placement: ask.placement}, "onQueueChanged", invalid, false, "", "", "*")
+    api("POST", "/v1/queues/" + m.queue.id + "/entries", {source: {items: [ask.item.id]}, placement: ask.placement}, "onQueueChanged", {queueId: m.queue.id}, false, "", "", "*")
 end sub
 
 sub onCommand()
@@ -1076,15 +1160,17 @@ sub pressControl(kind as string)
         ' a song a few seconds in starts again; at its start, the one before
         if m.audio.position > 3 then m.audio.seek = 0 else advance("previous")
     else if kind = "shuffle" and m.queue <> invalid
-        api("PATCH", "/v1/queues/" + m.queue.id, {shuffle: not (m.queue.shuffle = true)}, "onQueueChanged")
+        api("PATCH", "/v1/queues/" + m.queue.id, {shuffle: not (m.queue.shuffle = true)}, "onQueueChanged", {queueId: m.queue.id})
     else if kind = "repeat" and m.queue <> invalid
         modes = {off: "all", all: "one", one: "off"}
-        api("PATCH", "/v1/queues/" + m.queue.id, {repeat: modes[m.queue.repeat]}, "onQueueChanged")
+        api("PATCH", "/v1/queues/" + m.queue.id, {repeat: modes[m.queue.repeat]}, "onQueueChanged", {queueId: m.queue.id})
     end if
 end sub
 
 ' Shuffle or repeat changed: what comes next may have changed, so a song got ready is dropped.
 sub onQueueChanged(event as object)
+    ctx = eventCtx(event)
+    if ctx <> invalid and ctx.queueId <> invalid and (m.queue = invalid or ctx.queueId <> m.queue.id) then return
     result = event.getData()
     if not result.ok then return
     m.queue = result.data

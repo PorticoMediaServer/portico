@@ -103,6 +103,88 @@ sub main()
 
     check("listAccount prefers req.accountId without reading reply.ctx", listAccount({accountId: "acc_fast", reply: invalid}) = "acc_fast")
 
+    ' A3 P1-1 Trace A: Switching servers mid-renewal cancels Server A refresh, never overwrites Server B tokens,
+    ' and never replays Server A waiting requests onto Server B.
+    fresh("srv_a")
+    m.sessionSynced = true
+    m.session = {origin: "https://a.example", serverId: "srv_a", accessToken: "a_old", refreshToken: "ref_a", installationId: "inst_1"}
+    m.top.session = m.session
+    m.store = {serverid: "srv_a", refreshtoken: "ref_a"}
+    reqA = {result: invalid}
+    m.waiting = [{method: "GET", path: "/v1/home", reply: reqA, public: false}]
+    renew()
+    reply(0, 200, {id: "srv_a", name: "Server A", apiMajor: 1})
+    check("Server A refresh is in flight", m.sent.count() = 2 and m.sent[1].url = "https://a.example/v1/auth/refresh" and m.renewing = true)
+    ' Switch to Server B while Server A /v1/auth/refresh is in flight
+    m.store = {serverid: "srv_b", refreshtoken: "ref_b"}
+    serverB = {origin: "https://b.example", serverId: "srv_b", accessToken: "b_tok", refreshToken: "ref_b", installationId: "inst_1"}
+    m.top.session = serverB
+    onSessionUpdated(serverB)
+    check("switching to Server B cancels Server A refresh and clears renewing", m.sent[1].cancelled = true and m.renewing = false and m.waiting.count() = 0)
+    check("Server A waiting request fails with session_changed instead of replaying to Server B", reqA.result <> invalid and not reqA.result.ok and reqA.result.error.code = "session_changed")
+    ' Late Server A refresh response arrives after switch
+    reply(1, 200, {accessToken: "a_fresh", refreshToken: "ref_a2"})
+    check("late Server A refresh leaves Server B session and store untouched and sends nothing to Server B", m.session.serverId = "srv_b" and m.session.accessToken = "b_tok" and m.session.refreshToken = "ref_b" and m.store.refreshtoken = "ref_b" and m.sent.count() = 2)
+
+    ' A3 P1-1 Cross-thread race: MainScene writes Server B to registry before ApiTask dequeues onSessionUpdated
+    fresh("srv_a")
+    m.sessionSynced = true
+    m.session = {origin: "https://a.example", serverId: "srv_a", accessToken: "a_old", refreshToken: "ref_a", installationId: "inst_1"}
+    m.top.session = m.session
+    m.store = {serverid: "srv_a", refreshtoken: "ref_a"}
+    reqACross = {result: invalid}
+    m.waiting = [{method: "GET", path: "/v1/home", reply: reqACross, public: false}]
+    renew()
+    reply(0, 200, {id: "srv_a", name: "Server A", apiMajor: 1})
+    ' MainScene switches registry to Server B before roSGNodeEvent("session") runs
+    m.store = {serverid: "srv_b", refreshtoken: "ref_b"}
+    reply(1, 200, {accessToken: "a_fresh", refreshToken: "ref_a2"})
+    check("registry serverId fence prevents late Server A refresh from overwriting Server B refreshToken", m.store.refreshtoken = "ref_b" and m.sent.count() = 2)
+
+    ' A3 P1-1 Trace B: Switching servers mid-/v1/system check never triggers false serverChanged lock
+    fresh("srv_a")
+    m.sessionSynced = true
+    m.session = {origin: "https://a.example", serverId: "srv_a", accessToken: "a_old", refreshToken: "ref_a", installationId: "inst_1"}
+    m.top.session = m.session
+    m.store = {serverid: "srv_a", refreshtoken: "ref_a"}
+    renew()
+    m.store = {serverid: "srv_b", refreshtoken: "ref_b"}
+    serverB2 = {origin: "https://b.example", serverId: "srv_b", accessToken: "b_tok", refreshToken: "ref_b", installationId: "inst_1"}
+    m.top.session = serverB2
+    onSessionUpdated(serverB2)
+    reply(0, 200, {id: "srv_a", name: "Server A", apiMajor: 1})
+    check("late Server A /v1/system check never triggers false serverChanged on Server B", m.top.serverChanged = "" and m.sent.count() = 1)
+
+    ' A3 P1-1 Refresh storm: N parallel 401s with expired token T0 trigger exactly one renewal
+    fresh("srv_home")
+    m.sessionSynced = true
+    m.session = {origin: "http://home.example", serverId: "srv_home", accessToken: "T0", refreshToken: "ref_0", installationId: "inst_1"}
+    m.top.session = m.session
+    m.store = {serverid: "srv_home", refreshtoken: "ref_0"}
+    m.waiting = []
+    p1 = {result: invalid}
+    p2 = {result: invalid}
+    p3 = {result: invalid}
+    p4 = {result: invalid}
+    send({method: "GET", path: "/v1/me", reply: p1, public: false}, false)
+    send({method: "GET", path: "/v1/home", reply: p2, public: false}, false)
+    send({method: "GET", path: "/v1/libraries", reply: p3, public: false}, false)
+    send({method: "GET", path: "/v1/live/channels", reply: p4, public: false}, false)
+    ' First request gets 401 -> triggers renewal (sent[4]=/v1/system, sent[5]=/v1/auth/refresh)
+    reply(0, 401, {})
+    reply(1, 401, {})
+    reply(4, 200, here)
+    reply(5, 200, {accessToken: "T1", refreshToken: "ref_1"})
+    ' Now p3 and p4 return 401 AFTER renewal already rotated accessToken to T1
+    reply(2, 401, {})
+    reply(3, 401, {})
+    refreshCount = 0
+    for each reqSent in m.sent
+        if instr(1, reqSent.url, "/v1/auth/refresh") > 0 then refreshCount = refreshCount + 1
+    end for
+    check("4 parallel 401s with stale T0 trigger exactly 1 /v1/auth/refresh", refreshCount = 1)
+    check("late 401s immediately retry with rotated T1 bearer token", m.sent.count() = 10 and m.sent[8].headers["Authorization"] = "Bearer T1" and m.sent[9].headers["Authorization"] = "Bearer T1")
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 

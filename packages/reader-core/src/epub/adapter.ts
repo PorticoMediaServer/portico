@@ -567,7 +567,16 @@ async function mountEpub<P extends EpubDisplayPreferences>(book:Book,mount:Reade
       const link=(event.target as Element|null)?.closest('a[href]');if(!link)return;event.preventDefault();
       const href=link.getAttribute('href');if(!href||/^[a-z][a-z\d+.-]*:|^\//i.test(href))return;
       const target=book.resolveHref(book.sections[index].resolveHref(href));
-      if(target){clearSearchMark();void cancellable(renderer.goTo(target),signal).catch(()=>{});}
+      if(!target)return;
+      const run=(active:AbortSignal)=>{
+        if(dead||active.aborted)return Promise.resolve();
+        clearSearchMark();
+        return cancellable(renderer.goTo(target),active);
+      };
+      void (mount.enqueue ? mount.enqueue(active=>{
+        const task=abortScope([signal,active]);
+        return run(task.signal).catch(()=>{}).finally(()=>task.dispose());
+      }) : run(signal)).catch(()=>{});
     },opts);
   };
   const turned=()=>{if(!dead&&!signal.aborted){try{unchanged();if(!dead&&!signal.aborted)mount.onSurfaceInput?.({kind:'turned'});}catch{/* Original publication retired. */}}};

@@ -12,8 +12,18 @@
  * No React and no timers of its own beyond the read deadline: tested under Node.
  */
 import {readHomeLayoutSettings, saveHomeLayoutSettings} from './home-layout-settings.ts';
+import {serverDidNotAnswer} from './no-answer.ts';
 import type {DeviceClass} from './preferences.ts';
 import {appendHomeRowPage, fetchHome, fetchHomeRow, type HomeApi, type HomeDocument, type HomeLayout, type HomeLayoutView, type HomeRow} from './home.ts';
+
+export class HomeReadNotAnswered extends Error {
+  readonly retryable = true;
+  readonly code = 'network';
+  constructor(cause?: unknown) {
+    super('Home read was not adopted.', cause === undefined ? undefined : {cause});
+    this.name = 'HomeReadNotAnswered';
+  }
+}
 
 /** `deviceClass`: the kind of device this app is, which a settings save names (Customize Home is saved as settings). */
 export type HomeServiceOptions = Readonly<{timeoutMs?: number; deviceClass?: DeviceClass}>;
@@ -128,20 +138,35 @@ export class HomeService {
   }
   retry = (): Promise<void> => this.load();
 
-  /** The quiet read: what is shown stays until the answer arrives, and a failure changes nothing on screen. */
-  async refresh(context?: {signal?: AbortSignal; settle?: () => Promise<void>; restartRowId?: string}): Promise<'adopted' | 'not-answered' | 'superseded'> {
-    if (this.disposed) return 'superseded';
-    if (!this.state.document) { await this.load(); return this.state.document ? 'adopted' : 'not-answered'; }
+  private async refreshWithCause(context?: {signal?: AbortSignal; settle?: () => Promise<void>; restartRowId?: string}): Promise<{status: 'adopted' | 'superseded'} | {status: 'not-answered'; error?: unknown}> {
+    if (this.disposed) return {status: 'superseded'};
+    if (!this.state.document) { await this.load(); return this.state.document ? {status: 'adopted'} : {status: 'not-answered', error: this.state.error}; }
     const mine = this.generation;
     let fresh: HomeDocument;
-    try { fresh = await this.read(context?.signal); } catch { return this.disposed || mine !== this.generation ? 'superseded' : 'not-answered'; }
+    try { fresh = await this.read(context?.signal); } catch (error) {
+      if (this.disposed || mine !== this.generation || context?.signal?.aborted) return {status: 'superseded'};
+      return {status: 'not-answered', error};
+    }
     await context?.settle?.();
-    if (this.disposed || mine !== this.generation || context?.signal?.aborted || !this.state.document) return 'superseded';
+    if (this.disposed || mine !== this.generation || context?.signal?.aborted || !this.state.document) return {status: 'superseded'};
     const merged = mergeHomeDocument(this.state.document, fresh, context?.restartRowId);
     if (merged !== this.state.document || this.state.phase !== 'ready') this.publish({phase: 'ready', error: undefined, document: merged});
-    return 'adopted';
+    return {status: 'adopted'};
   }
-  async revalidate(context?: {signal?: AbortSignal; settle?: () => Promise<void>}): Promise<void> { await this.refresh(context); }
+
+  /** The quiet read: what is shown stays until the answer arrives, and a failure changes nothing on screen. */
+  async refresh(context?: {signal?: AbortSignal; settle?: () => Promise<void>; restartRowId?: string}): Promise<'adopted' | 'not-answered' | 'superseded'> {
+    return (await this.refreshWithCause(context)).status;
+  }
+
+  async revalidate(context?: {signal?: AbortSignal; settle?: () => Promise<void>}): Promise<void> {
+    const result = await this.refreshWithCause(context);
+    if (result.status === 'adopted' || this.disposed || context?.signal?.aborted) return;
+    if (result.status !== 'not-answered') throw Object.assign(new Error('Home read was superseded.'), {name: 'HomeReadSuperseded', retryable: true});
+    const error = result.error;
+    if (error && typeof error === 'object' && (typeof (error as {status?: unknown}).status === 'number' || serverDidNotAnswer(error))) throw error;
+    throw new HomeReadNotAnswered(error);
+  }
 
   /** The rows near the screen, as the app sees them. A saved view's row the server deferred is read once while it is
    * near; a row that leaves has its read stopped. A row whose
@@ -249,7 +274,7 @@ export class HomeService {
     return () => {
       if (this.disposed) return;
       if (this.state.document === after) this.publish({document: before});
-      else void this.revalidate();
+      else void this.revalidate().catch(() => {});
     };
   }
 

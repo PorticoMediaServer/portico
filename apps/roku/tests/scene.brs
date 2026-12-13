@@ -208,6 +208,30 @@ sub main()
     onHomeRecovered()
     check("Home recovery triggers enter() to load profile and libraries once server returns", m.sent.count() = 1 and m.sent[0].path = "/v1/me")
 
+    ' A3 P1-1 Trace C: switchServer clears server-scoped state and drops late epoch-fenced callbacks from Server A
+    m.store = {origin: "http://first.example", serverid: "srv_first", servername: "First", refreshtoken: "r1", profileid: "p1", servers: ""}
+    m.global = {origin: "http://first.example", together: {ask: invalid}, libraryNames: {libA: "Server A Movies"}, looks: {showBackdrops: false, reduceMotion: true}, pageShownAgain: 0, appLog: []}
+    m.task = {session: {origin: "http://first.example", serverId: "srv_first", refreshToken: "r1"}}
+    rememberServer({origin: "http://first.example", name: "First", serverId: "srv_first", kind: "local", refreshToken: "r1", profileId: "p1"})
+    rememberServer({origin: "http://second.example", name: "Second", serverId: "srv_second", kind: "local", refreshToken: "r2", profileId: "p2"})
+    m.role = "owner"
+    m.hasLive = true
+    m.libraries = {ok: true, data: {items: [{id: "libA", name: "Server A Movies", kind: "movies"}]}}
+    m.rail.entries = buildRailEntries()
+    staleEpoch = currentServerEpoch()
+    m.sent = []
+    switchServer("http://second.example")
+    check("switchServer clears Server A libraries, hasLive, role, libraryNames, and looks", m.libraries = invalid and m.hasLive = false and m.role = "" and m.global.libraryNames.count() = 0 and m.global.looks.count() = 0)
+    staleNode = {ctx: {epoch: staleEpoch}}
+    onLibraries({data: {ok: true, data: {items: [{id: "libA", name: "Server A Movies", kind: "movies"}]}}, node: staleNode, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m.node : end function})
+    onLive({data: {ok: true, data: {items: [{id: "ch1"}]}}, node: staleNode, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m.node : end function})
+    onRole({data: {ok: true, data: {role: "owner"}}, node: staleNode, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m.node : end function})
+    onLooks({data: {ok: true, data: {effective: {"appearance.showBackdrops": false}}}, node: staleNode, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m.node : end function})
+    check("late Server A callbacks are dropped after switchServer", m.libraries = invalid and m.hasLive = false and m.role = "" and m.global.libraryNames.count() = 0 and m.global.looks.count() = 0)
+    ' Stale routeChanged from Server A cannot clobber Server B origin
+    onRouteChanged({getData: function() as object : return {origin: "http://first-alt.example", addresses: ["http://first-alt.example"], serverId: "srv_first"} : end function})
+    check("stale routeChanged for Server A does not overwrite Server B origin", m.global.origin = "http://second.example" and storeRead("origin") = "http://second.example")
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 
@@ -306,6 +330,6 @@ function installationId() as string
 end function
 
 function api(method as string, path as string, body as dynamic, callback as string, ctx = invalid as dynamic, isPublic = false as boolean, key = "" as string, origin = "" as string) as object
-    if m.sent <> invalid then m.sent.push({path: path, body: body})
+    if m.sent <> invalid then m.sent.push({path: path, body: body, callback: callback, ctx: ctx})
     return {}
 end function

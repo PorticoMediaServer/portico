@@ -8,15 +8,23 @@ export const HOUR_MS = 60 * MINUTE_MS;
 /** Guide tiles are 3-hour blocks aligned to UTC multiples of 3 h (store.ts). */
 export const BLOCK_MS = 3 * HOUR_MS;
 export const DAY_MS = 24 * HOUR_MS;
+/** Safe UTC ms ceiling within ECMAScript Date (±8.64e15 ms) leaving room for ±26h DST stepping. */
+const MAX_DATE_MS = 8.64e15 - 48 * HOUR_MS;
+const MAX_BLOCKS = 10_000;
 
 export const floorTo = (ms: number, step: number) => Math.floor(ms / step) * step;
 export const ceilTo = (ms: number, step: number) => Math.ceil(ms / step) * step;
 
 /** Block starts whose blocks intersect [start, end). */
 export function blocksCovering(start: number, end: number, blockMs = BLOCK_MS): number[] {
-  if (!(end > start)) return [];
+  if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(blockMs) || blockMs <= 0 || !(end > start)) return [];
+  const first = floorTo(start, blockMs);
+  if (!Number.isFinite(first)) return [];
   const out: number[] = [];
-  for (let t = floorTo(start, blockMs); t < end; t += blockMs) out.push(t);
+  for (let t = first; t < end && out.length < MAX_BLOCKS; t += blockMs) {
+    out.push(t);
+    if (t + blockMs <= t) break;
+  }
   return out;
 }
 
@@ -68,11 +76,17 @@ export function localDayStart(ms: number, timeZone: string): number {
 
 /** Local day starts from the day containing `from` up to `to` (the day menu). */
 export function dayStarts(from: number, to: number, timeZone: string): number[] {
+  if (!Number.isFinite(from) || !Number.isFinite(to) || Math.abs(from) > MAX_DATE_MS || !(to > from)) return [];
   const out: number[] = [];
   let t = localDayStart(from, timeZone);
+  if (!Number.isFinite(t)) return [];
   while (t < to && out.length < 400) {
     out.push(t);
-    t = localDayStart(t + 26 * HOUR_MS, timeZone); // lands in the next local day whatever its length
+    const probe = t + 26 * HOUR_MS;
+    if (Math.abs(probe) > MAX_DATE_MS) break;
+    const next = localDayStart(probe, timeZone); // lands in the next local day whatever its length
+    if (!Number.isFinite(next) || next <= t) break;
+    t = next;
   }
   return out;
 }
@@ -86,7 +100,7 @@ export type RulerTick = Readonly<{atMs: number; x: number; kind: 'hour' | 'half'
  */
 export function rulerTicks(viewStart: number, viewEnd: number, pxPerMs: number, timeZone: string, slotMs = SLOT_MS): RulerTick[] {
   const out: RulerTick[] = [];
-  if (!Number.isFinite(slotMs) || slotMs <= 0 || !Number.isFinite(viewStart) || !Number.isFinite(viewEnd) || !(viewEnd > viewStart)) return out;
+  if (!Number.isFinite(slotMs) || slotMs <= 0 || !Number.isFinite(viewStart) || !Number.isFinite(viewEnd) || Math.abs(viewStart) > MAX_DATE_MS || Math.abs(viewEnd) > MAX_DATE_MS || !(viewEnd > viewStart)) return out;
   const alignedAt = (ms: number): boolean => {
     const local = ms + zoneOffset(ms, timeZone);
     return ((local % slotMs) + slotMs) % slotMs === 0;
@@ -131,6 +145,11 @@ export function spanAt(anchor: number, spanMs: number, lead = 0.25): Readonly<{s
 
 /** Keep a span inside the published range [rangeStart, rangeEnd). */
 export function clampSpan(start: number, spanMs: number, rangeStart: number, rangeEnd: number): Readonly<{start: number; end: number}> {
-  const s = Math.max(rangeStart, Math.min(start, rangeEnd - spanMs));
-  return {start: s, end: s + spanMs};
+  if (!Number.isFinite(rangeStart) || !Number.isFinite(rangeEnd)) return {start: 0, end: 0};
+  if (rangeEnd <= rangeStart) return {start: rangeStart, end: rangeStart};
+  const available = rangeEnd - rangeStart;
+  const clampedSpan = Number.isNaN(spanMs) || spanMs <= 0 ? 0 : Math.min(spanMs, available);
+  const candidate = Number.isFinite(start) ? start : start === Infinity ? rangeEnd - clampedSpan : rangeStart;
+  const s = Math.max(rangeStart, Math.min(candidate, rangeEnd - clampedSpan));
+  return {start: s, end: s + clampedSpan};
 }

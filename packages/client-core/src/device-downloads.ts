@@ -115,8 +115,17 @@ export async function keepDownloadsInStep(api: ServerRequester, holdings: Downlo
  * adds how long ago it was. The same play id sent again changes nothing; past the profile's
  * watched point the title is marked watched and the play counted once.
  */
-export const reportDownloadPlay = (api: ServerRequester, play: Omit<OfflinePlay, 'madeAgoMs'> & {madeAgoMs?: number}, signal?: AbortSignal): Promise<StateBatchReply> =>
-  callServer(api, 'POST /v1/items/state:batch', {body: {items: [], plays: [{...play, madeAgoMs: play.madeAgoMs ?? 0}]}, signal});
+export const reportDownloadPlay = (
+  api: ServerRequester,
+  play: Omit<OfflinePlay, 'madeAgoMs'> & {madeAgoMs?: number},
+  signal?: AbortSignal,
+  idempotencyKey?: string,
+): Promise<StateBatchReply> =>
+  callServer(api, 'POST /v1/items/state:batch', {
+    body: {items: [], plays: [{...play, madeAgoMs: play.madeAgoMs ?? 0}]},
+    signal,
+    ...(idempotencyKey ? {headers: {'Idempotency-Key': idempotencyKey}} : {}),
+  });
 
 /** Sidecar SubRip timing is WebVTT timing with a comma. Cue numbers remain valid cue ids. */
 export function downloadedSubtitleText(format: string, text: string): string {

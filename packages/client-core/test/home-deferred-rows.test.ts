@@ -2,7 +2,8 @@
 // through the row endpoint when it comes near the screen.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {HomeService} from '../src/home-service.ts';
+import {HomeReadNotAnswered, HomeService} from '../src/home-service.ts';
+import {FreshnessHub, dependsOn} from '../src/freshness-hub.ts';
 
 const item = (id: string) => ({id, kind: 'movie', title: id, libraryId: 'lib_films', state: {watched: false, playCount: 0, favorite: false, inList: false}});
 const deferred = (id: string, query = 'genre=Drama&sort=year') => ({id: 'view:' + id, title: 'View ' + id, shape: 'poster', items: [], deferred: true, library: 'lib_films', query});
@@ -107,4 +108,95 @@ test('at most three deferred rows are read at once; each finished read starts th
   while (gates.length) {gates.shift()!(); await new Promise(resolve => setImmediate(resolve));}
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(home.getSnapshot().document!.rows.filter(row => !row.deferred).map(row => row.id), ['view:a', 'view:b', 'view:c']);
+});
+
+test('A3 P1-4: HomeService.revalidate rejects on network failure so FreshnessHub retries and does not falsely mark reachable', async () => {
+  let now = 0, nextId = 1;
+  const timersMap = new Map<number, {at: number; fn: () => void}>();
+  const timers = {
+    now: () => now,
+    setTimer: (fn: () => void, ms: number) => { const id = nextId++; timersMap.set(id, {at: now + ms, fn}); return id; },
+    clearTimer: (id: unknown) => { timersMap.delete(id as number); },
+    async advance(ms: number) {
+      const target = now + ms;
+      while (true) {
+        let earliestId: number | undefined;
+        let earliestAt = Infinity;
+        for (const [id, t] of timersMap) {
+          if (t.at <= target && t.at < earliestAt) { earliestAt = t.at; earliestId = id; }
+        }
+        if (earliestId === undefined) break;
+        const t = timersMap.get(earliestId)!;
+        timersMap.delete(earliestId);
+        now = t.at;
+        t.fn();
+        for (let i = 0; i < 12; i++) await Promise.resolve();
+      }
+      now = target;
+      for (let i = 0; i < 12; i++) await Promise.resolve();
+    },
+  };
+  let online = true;
+  let version = 1;
+  let calls = 0;
+  const home = new HomeService({
+    request: async <T>(path: string): Promise<T> => {
+      if (path !== '/v1/home') throw new Error('unexpected ' + path);
+      calls++;
+      if (!online) throw Object.assign(new Error('offline'), {code: 'network'});
+      return {rows: [{id: 'recently_added', title: 'Recently Added', shape: 'poster', items: [item(`m-${version}`)]}]} as T;
+    },
+  });
+  let feedConnected = true;
+  let onStatus!: () => void;
+  const fakeEvents = {
+    onAny: () => () => {},
+    onResync: () => () => {},
+    subscribeStatus: (fn: () => void) => { onStatus = fn; return () => {}; },
+    getStatus: () => ({connected: feedConnected, mode: 'stream', failures: feedConnected ? 0 : 1, answered: false}),
+    resyncReads: {run: <T>(_signal: AbortSignal, fn: () => Promise<T>) => fn()},
+  };
+  const hub = new FreshnessHub({...timers, random: () => 0});
+  hub.attach(fakeEvents as never);
+  hub.setActive(true);
+  const doc = hub.document({
+    dependencies: [dependsOn.content()],
+    revalidate: ctx => home.revalidate(ctx),
+    hasContent: () => Boolean(home.getSnapshot().document),
+  });
+  doc.setOpen(true);
+  try {
+    await home.load();
+    assert.deepEqual(home.getSnapshot().document!.rows[0]!.entries.map(e => e.id), ['m-1']);
+
+    // Feed drops and network goes down; home invalidation triggers revalidate() which MUST reject.
+    feedConnected = false;
+    onStatus();
+    online = false;
+    version = 2;
+    await assert.rejects(() => home.revalidate(), (err: unknown) => err instanceof HomeReadNotAnswered || (err as {code?: string})?.code === 'network');
+
+    // Invalidate via FreshnessHub while offline: revalidate fails, hub stays dirty and advances into unreachable.
+    const callsBefore = calls;
+    hub.note(dependsOn.content());
+    await timers.advance(5_000);
+    assert.ok(calls > callsBefore, 'FreshnessHub attempted Home revalidation');
+    await timers.advance(35_000);
+    assert.equal(hub.getReachability(), 'unreachable', 'failed Home revalidate must not falsely reset reachability to reachable');
+
+    // Network returns: FreshnessHub backoff retry automatically refreshes Home with version 2!
+    online = true;
+    await timers.advance(60_000);
+    assert.deepEqual(home.getSnapshot().document!.rows[0]!.entries.map(e => e.id), ['m-2'], 'retried Home revalidation delivered updated shelf once network recovered');
+
+    // Aborted context signal resolves quietly instead of rejecting.
+    const ac = new AbortController();
+    ac.abort();
+    await home.revalidate({signal: ac.signal});
+  } finally {
+    doc.dispose();
+    hub.attach(null);
+    hub.dispose();
+    home.dispose();
+  }
 });

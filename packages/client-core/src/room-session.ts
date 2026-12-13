@@ -130,7 +130,9 @@ export class RoomSessionService {
     if (!Number.isFinite(received) || !Number.isFinite(serverAt)) return {};
     this.clockSamples = this.clockSamples.filter(x => x.at <= received && received - x.at < 120000).slice(-7);
     if (Number.isFinite(sent) && received >= sent) {
-      this.clockSamples.push({at: received, offset: serverAt - (sent + received) / 2, rtt: received - sent});
+      const rtt = received - sent;
+      if (rtt > 30_000) return {};
+      this.clockSamples.push({at: received, offset: serverAt - (sent + received) / 2, rtt});
     }
     if (!this.clockSamples.length) return {clockOffsetMs: serverAt - received};
     const best = this.clockSamples.reduce((a, b) => a.rtt < b.rtt ? a : b);
@@ -264,7 +266,7 @@ export type RoomPlayer=Readonly<{
   * `durationSeconds` is the length of the title, when known. Without it nothing is aimed ahead
   * either, because where the end is cannot be known. */
  state():{itemId:string;positionSeconds:number;playing:boolean;buffering:boolean;ready:boolean;seeking?:boolean;durationSeconds?:number};
- load(itemId:string,positionSeconds:number,playing:boolean):void;
+ load(itemId:string,positionSeconds:number,playing:boolean):void|Promise<void>;
  play():void;pause():void;seek(positionSeconds:number):void;
  /** 1 restores normal speed. A player that cannot change speed may ignore it; drift then resolves by seeking. */
  setRate(rate:number):void;
@@ -289,7 +291,7 @@ const SEEK_END_ROOM_SECONDS=5;
  * behind it again. It aims ahead only for a player that says when its seeks land, and only where
  * that leaves room before the end of the title. */
 export class RoomFollower{
- private timer?:Repeating;private running=false;private correctingUntil=0;private correctingRate=1;private loadedFor='';private unsubscribe?:()=>void;
+ private timer?:Repeating;private running=false;private correctingUntil=0;private correctingRate=1;private loadedFor='';private loadRetryKey='';private loadFailures=0;private loadRetryAt=0;private loadSeq=0;private unsubscribe?:()=>void;
  /** The follower's own seek that is not known to be over: when it was asked, the group clock it
   * was aimed at, and the position asked for. */
  private own?:{at:number;clock:string;aim:number};
@@ -299,7 +301,7 @@ export class RoomFollower{
  private service:RoomSessionService;private player:RoomPlayer;private now:()=>number;
  constructor(service:RoomSessionService,player:RoomPlayer,now:()=>number=()=>Date.now()){this.service=service;this.player=player;this.now=now;}
  start(){if(this.timer)return;this.running=true;this.timer=repeat(async()=>{this.tick();},{everyMs:1000,backoff:{baseMs:1000,maxMs:1000},immediate:false});this.unsubscribe=this.service.subscribe(()=>this.tick());this.tick();}
- stop(){this.running=false;this.timer?.stop();this.timer=undefined;this.unsubscribe?.();this.unsubscribe=undefined;this.correctingUntil=0;this.correctingRate=1;this.loadedFor='';this.own=undefined;this.lead=0;this.epoch='';this.endReported='';this.anchor=0;this.player.setRate(1);}
+ stop(){this.running=false;this.loadSeq++;this.timer?.stop();this.timer=undefined;this.unsubscribe?.();this.unsubscribe=undefined;this.correctingUntil=0;this.correctingRate=1;this.loadedFor='';this.loadRetryKey='';this.loadFailures=0;this.loadRetryAt=0;this.own=undefined;this.lead=0;this.epoch='';this.endReported='';this.anchor=0;this.player.setRate(1);}
  /** Where the group is now, in seconds, or undefined when nothing is loaded. */
  target(): number | undefined {
   const group = this.service.getSnapshot().group;
@@ -322,10 +324,34 @@ export class RoomFollower{
   const local = this.player.state(), wantPlaying = timeline.playing && !timeline.waitUntil;
   const occurrence = this.player.occurrence?.(), key = group.id + '/' + entry.entryId;
   if (local.itemId !== entry.itemId || this.player.occurrence && (!occurrence || occurrence.groupId !== group.id || occurrence.entryId !== entry.entryId)) {
-   if (this.loadedFor !== key) {this.loadedFor = key; this.own = undefined; this.lead = 0; this.player.load(entry.itemId, target, wantPlaying);}
+   if (this.loadedFor !== key) {
+    if (this.loadRetryKey !== key) {this.loadRetryKey = key; this.loadFailures = 0; this.loadRetryAt = 0;}
+    if (this.now() >= this.loadRetryAt) {
+     this.loadedFor = key; this.own = undefined; this.lead = 0;
+     const seq = ++this.loadSeq;
+     const scheduleRetry = () => {
+      if (!this.running || this.loadSeq !== seq || this.loadedFor !== key) return;
+      this.loadFailures++;
+      const backoffMs = Math.min(30_000, 1000 * Math.pow(2, Math.min(this.loadFailures - 1, 5)));
+      this.loadRetryAt = this.now() + backoffMs;
+      this.loadedFor = '';
+     };
+     try {
+      const pending = this.player.load(entry.itemId, target, wantPlaying);
+      if (pending && typeof (pending as PromiseLike<void>).then === 'function') {
+       void Promise.resolve(pending).then(undefined, scheduleRetry);
+      }
+     } catch {
+      scheduleRetry();
+     }
+    }
+   }
    this.report('buffering', 0); return;
   }
   this.loadedFor = key;
+  this.loadRetryKey = '';
+  this.loadFailures = 0;
+  this.loadRetryAt = 0;
   const length = local.durationSeconds;
   if (length !== undefined && Number.isFinite(length) && length > 0 && local.positionSeconds >= length - .25 && !local.playing && target >= length - .25) {
    this.correctingUntil = 0; this.correctingRate = 1;

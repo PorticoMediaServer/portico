@@ -33,10 +33,24 @@ const clearT = (t: Timers | undefined) => t?.clearTimer ?? ((timer: unknown) => 
 export type EventStreamFetch = (headers: Readonly<Record<string, string>>, signal: AbortSignal) => Promise<Response>;
 
 /** Browser SSE request policy. Stream sharing, visibility and reconnect remain
- * with the existing feed; read the current route and bearer at each opening. */
-export function openBrowserEventFeed(api: Pick<HttpLocalApi, 'routeFetch' | 'baseUrl'>, token: () => string,
-  headers: Readonly<Record<string, string>>, signal: AbortSignal): Promise<Response> {
-  return api.routeFetch(api.baseUrl + routePath('get_events'), {signal, cache: 'no-store', headers: {...headers, Authorization: 'Bearer ' + token()}});
+ * with the existing feed; read the current route and bearer at each opening, and
+ * trigger auth recovery once on HTTP 401 instead of looping with a dead token. */
+export async function openBrowserEventFeed(
+  api: Pick<HttpLocalApi, 'routeFetch' | 'baseUrl'> & Partial<Pick<HttpLocalApi, 'recoverAuth'>>,
+  token: () => string,
+  headers: Readonly<Record<string, string>>,
+  signal: AbortSignal,
+): Promise<Response> {
+  const sent = token();
+  const response = await api.routeFetch(api.baseUrl + routePath('get_events'), {signal, cache: 'no-store', headers: {...headers, Authorization: 'Bearer ' + sent}});
+  if (response.status === 401 && sent && api.recoverAuth && !signal.aborted) {
+    const next = await api.recoverAuth(sent, signal);
+    if (next && next !== sent && !signal.aborted) {
+      try { await (response.body as unknown as {cancel?: () => Promise<void>} | null)?.cancel?.(); } catch { /* nothing to release */ }
+      return api.routeFetch(api.baseUrl + routePath('get_events'), {signal, cache: 'no-store', headers: {...headers, Authorization: 'Bearer ' + next}});
+    }
+  }
+  return response;
 }
 
 /** Server SSE heartbeat cadence (25 seconds). */
@@ -44,14 +58,30 @@ export const EVENT_STREAM_HEARTBEAT_MS = 25_000;
 /** Default watchdog silence limit for an open SSE stream (under two heartbeats). */
 export const EVENT_STREAM_QUIET_MS = 45_000;
 
+export type NativeEventStreamOptions = EventStreamOpenerOptions & Readonly<{
+  /** Invoked on HTTP 401 with the rejected bearer token; returns a fresh token to retry once. */
+  onUnauthorized?: (rejectedToken: string, signal: AbortSignal) => Promise<string | undefined>;
+}>;
+
 /** The device's feed over a phone or TV's own stream transport: the same route and sign-in as the
- * browser's, with the token in use at each connect. */
+ * browser's, with the token in use at each connect and one 401 recovery retry when wired. */
 export function nativeEventStream(
   open: (path: string, headers: Record<string, string>, signal: AbortSignal) => Promise<Response>,
   token: () => string,
-  options?: EventStreamOpenerOptions,
+  options?: NativeEventStreamOptions,
 ): StreamOpener {
-  return eventStreamOpener((headers, signal) => open(routePath('get_events'), {...headers, Authorization: 'Bearer ' + token()}, signal), options);
+  return eventStreamOpener(async (headers, signal) => {
+    const sent = token();
+    const response = await open(routePath('get_events'), {...headers, Authorization: 'Bearer ' + sent}, signal);
+    if (response.status === 401 && sent && options?.onUnauthorized && !signal.aborted) {
+      const next = await options.onUnauthorized(sent, signal);
+      if (next && next !== sent && !signal.aborted) {
+        try { await (response.body as unknown as {cancel?: () => Promise<void>} | null)?.cancel?.(); } catch { /* nothing to release */ }
+        return open(routePath('get_events'), {...headers, Authorization: 'Bearer ' + next}, signal);
+      }
+    }
+    return response;
+  }, options);
 }
 
 export type EventStreamOpenerOptions = Timers & Readonly<{
@@ -78,7 +108,7 @@ export function eventStreamOpener(fetchStream: EventStreamFetch, options: EventS
   const firstByteMs = options.firstByteMs ?? 10_000, quietMs = options.quietMs ?? EVENT_STREAM_QUIET_MS;
   const setTimer = setT(options), clearTimer = clearT(options), now = options.now ?? Date.now;
   let lastFrame = 0;
-  const opener: StreamOpener = async (lastEventId, onEvent, signal) => {
+  const opener: StreamOpener = async (lastEventId, onEvent, signal, onAlive) => {
     const inner = new AbortController();
     let problem: Error | undefined, timer: unknown;
     const stop = () => inner.abort();
@@ -97,6 +127,8 @@ export function eventStreamOpener(fetchStream: EventStreamFetch, options: EventS
         throw failure('event_stream_refused', {status: response.status, retryAfterMs: retryAfterMs(response)});
       }
       if (!response.body) throw failure('event_stream_unsupported', {status: 405});
+      const contentType = response.headers?.get?.('content-type');
+      const isEventStream = !contentType || contentType.toLowerCase().includes('text/event-stream');
       watch(firstByteMs, 'event_stream_silent');
       // Every read that brings bytes (an event, or only the server's heartbeat) restarts the watchdog.
       const source = (response.body as unknown as {getReader(): {read(): Promise<{value?: Uint8Array | string; done: boolean}>; cancel(): Promise<void>; releaseLock(): void}}).getReader();
@@ -107,7 +139,12 @@ export function eventStreamOpener(fetchStream: EventStreamFetch, options: EventS
           releaseLock: () => source.releaseLock(),
         })},
       } as unknown as Response;
-      await readEventStream(watched, event => onEvent({id: event.id || undefined, event: event.event, data: event.data}), inner.signal);
+      await readEventStream(
+        watched,
+        event => onEvent({id: event.id || undefined, event: event.event, data: event.data}),
+        inner.signal,
+        () => { if (isEventStream && !inner.signal.aborted) { lastFrame = now(); onAlive?.(); } },
+      );
       if (problem) throw problem;
     } catch (error) {
       if (problem) throw problem;
@@ -212,7 +249,7 @@ const relay = (message: unknown): Relay | undefined => {
  */
 export function sharedStreamOpener(name: string, open: StreamOpener, env: SharedStreamEnvironment): StreamOpener {
   let lastFrame = 0;
-  const shared: StreamOpener = async (lastEventId, onEvent, signal) => {
+  const shared: StreamOpener = async (lastEventId, onEvent, signal, onAlive) => {
     if (signal.aborted) return;
     lastFrame = Date.now();
     // Everything this call starts (its place in the queue for the lock, its stream) ends with it.
@@ -222,8 +259,8 @@ export function sharedStreamOpener(name: string, open: StreamOpener, env: Shared
     const channel = env.channel(name);
     let acknowledged = false;
     let last = lastEventId, holding = false, failed: unknown, lost: (() => void) | undefined;
-    // An empty frame is not an event; it tells the feed the stream is alive, as the first bytes of a real one would.
-    const alive = () => { if (!inner.signal.aborted) { lastFrame = Date.now(); onEvent({data: '{}'}); } };
+    // Tell the feed the stream is alive without fabricating a domain event or moving the cursor.
+    const alive = () => { if (!inner.signal.aborted) { lastFrame = Date.now(); if (onAlive) onAlive(); else onEvent({data: '{}'}); } };
     const heard = (event: RawStreamEvent) => {
       if (inner.signal.aborted) return;
       lastFrame = Date.now();
@@ -262,7 +299,12 @@ export function sharedStreamOpener(name: string, open: StreamOpener, env: Shared
           if (lease?.aborted) taken();
           else {
             channel.post({kind: 'open', cursor: last});
-            await open(last, event => { if (!stream.signal.aborted) { channel.post({kind: 'event', event}); heard(event); } }, stream.signal);
+            await open(
+              last,
+              event => { if (!stream.signal.aborted) { channel.post({kind: 'event', event}); heard(event); } },
+              stream.signal,
+              () => { if (!stream.signal.aborted) { channel.post({kind: 'open', cursor: last}); alive(); } },
+            );
           }
         } catch (error) {
           failed ??= error ?? failure('event_stream_failed');

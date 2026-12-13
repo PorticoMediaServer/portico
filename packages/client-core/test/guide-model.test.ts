@@ -154,3 +154,60 @@ test('quarter-hour offset zones label local hours and midnight',()=>{
  assert.ok(ticks.some(v=>v.kind==='day'));assert.ok(ticks.some(v=>v.kind==='hour'));
  assert.ok(ticks.every(v=>new Date(v.atMs).getUTCMinutes()===15||new Date(v.atMs).getUTCMinutes()===45));
 });
+
+test('A4 #8: blocksCovering, dayStarts, rulerTicks, and clampSpan handle degenerate, extreme, and DST inputs safely', () => {
+  // blocksCovering never infinite-loops on blockMs <= 0, non-finite inputs, or floating-point stagnation.
+  const t0 = at('2026-09-22T19:00:00Z');
+  for (const badBlock of [0, -1, -HOUR_MS, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    assert.deepEqual(blocksCovering(t0, t0 + HOUR_MS, badBlock), []);
+  }
+  for (const [from, to] of [[Number.NaN, t0], [t0, Number.NaN], [Number.NEGATIVE_INFINITY, t0], [t0, Number.POSITIVE_INFINITY], [t0, t0]]) {
+    assert.deepEqual(blocksCovering(from, to), []);
+  }
+  assert.ok(blocksCovering(1e20, 1e20 + 1000, 1).length <= 1, 'floating-point stagnation terminates immediately');
+  assert.ok(blocksCovering(0, 1e15, 1).length <= 10_000, 'huge span respects output cap');
+
+  // dayStarts and rulerTicks never throw RangeError on non-finite or out-of-Date-range values, and hold across tricky DST zones.
+  const zones = ['UTC', 'America/New_York', 'Australia/Lord_Howe', 'America/Havana', 'Pacific/Chatham', 'Asia/Kathmandu'];
+  for (const zone of zones) {
+    for (const [from, to] of [
+      [Number.NaN, t0], [t0, Number.NaN], [Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY],
+      [-9e15, 9e15], [8.64e15 - HOUR_MS, 8.64e15 + HOUR_MS], [-8.64e15 - HOUR_MS, -8.64e15 + HOUR_MS],
+    ]) {
+      const days = dayStarts(from, to, zone);
+      assert.ok(Array.isArray(days));
+      for (let i = 1; i < days.length; i++) assert.ok(days[i]! > days[i - 1]!);
+      const ticks = rulerTicks(from, to, pxPerMsFor(240), zone);
+      assert.ok(Array.isArray(ticks));
+    }
+    // Normal multi-day span across spring/fall transitions produces strictly increasing day starts.
+    const spring = dayStarts(at('2026-03-01T00:00:00Z'), at('2026-04-15T00:00:00Z'), zone);
+    assert.ok(spring.length >= 44 && spring.length <= 47);
+    for (let i = 1; i < spring.length; i++) assert.ok(spring[i]! > spring[i - 1]!);
+  }
+
+  // clampSpan property matrix: narrow ranges, inverted ranges, NaN, and infinities always return bounded finite spans.
+  const ranges: [number, number][] = [
+    [1000, 1500],          // narrower than spanMs
+    [1000, 1000],          // zero-width range
+    [2000, 1000],          // inverted range
+    [0, 10_000],           // normal range
+    [Number.NaN, 10_000],
+    [0, Number.POSITIVE_INFINITY],
+  ];
+  const targets = [Number.NaN, Number.NEGATIVE_INFINITY, -5000, 0, 1200, 5000, 20_000, Number.POSITIVE_INFINITY];
+  const spans = [Number.NaN, -100, 0, 500, 3000, Number.POSITIVE_INFINITY];
+  for (const [rs, re] of ranges) {
+    for (const target of targets) {
+      for (const spanMs of spans) {
+        const res = clampSpan(target, spanMs, rs, re);
+        assert.ok(Number.isFinite(res.start) && Number.isFinite(res.end), `finite result for target=${target} span=${spanMs} range=[${rs},${re}]`);
+        assert.ok(res.start <= res.end, 'start <= end');
+        if (Number.isFinite(rs) && Number.isFinite(re) && rs <= re) {
+          assert.ok(res.start >= rs && res.end <= re, `bounded within [${rs},${re}], got [${res.start},${res.end}]`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(clampSpan(1200, 3000, 1000, 1500), {start: 1000, end: 1500}, 'narrow range clamps to full available range');
+});

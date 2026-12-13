@@ -298,7 +298,9 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
     const events = new EventsClient({
       http: localV1Http(local),
       openStream: nativeLivenessEventStream(
-        open => nativeEventStream(open, () => local.getOutboxSession()?.accessToken ?? session?.accessToken ?? ''),
+        open => nativeEventStream(open, () => local.getOutboxSession()?.accessToken ?? session?.accessToken ?? '', {
+          onUnauthorized: (rejected, streamSignal) => local.recoverAuth(rejected, streamSignal),
+        }),
         (path, headers, streamSignal) => openEventStream(local, path, headers, streamSignal),
       ),
     });

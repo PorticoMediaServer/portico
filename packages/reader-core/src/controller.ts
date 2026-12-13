@@ -123,6 +123,10 @@ export class ReaderController<P extends object> {
         onSelection: selection => {
           if (!this.current(session)) return;
           this.publish({selection: selection ? Object.freeze({...selection, rects: Object.freeze(selection.rects.map(copy)), ...(selection.pageRects ? {pageRects:Object.freeze(selection.pageRects.map(copy))} : {})}) : null});
+        },
+        enqueue: operation => {
+          if (!this.current(session)) return Promise.reject(new ReaderError('closed'));
+          return this.enqueue((_view, active) => operation(active));
         }});
       if (!this.current(session)) { await view.dispose(); return; }
       session.view = view;

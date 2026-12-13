@@ -34,7 +34,7 @@ import {PlaybackApiError, idempotencyKey, type V1Http} from '../../../../../pack
 import {PlaybackOptionsClient} from '../../../../../packages/client-core/src/playback-v1/options';
 import type {MediaPlayer, PlayerEvent, PlayerObservation, PlayerSource, PlayerState} from '../../../../../packages/client-core/src/playback-v1/port';
 import {parseObservedPlayback, type ObservedPlayback} from '../../../../../packages/client-core/src/playback-v1/observed-playback';
-import {PlaybackSessionController, SessionsClient, type SessionChange, type SessionChangeContext, type StartOptions, type StartTarget, type StartContext, type Timers} from '../../../../../packages/client-core/src/playback-v1/sessions';
+import {PlaybackSessionController, SessionsClient, type CapturedFinalStop, type SessionChange, type SessionChangeContext, type StartOptions, type StartTarget, type StartContext, type Timers} from '../../../../../packages/client-core/src/playback-v1/sessions';
 import {requireSessionChangeCurrent} from '../../../../../packages/client-core/src/playback-v1/change-context';
 import {toPlaybackSession} from '../../../../../packages/client-core/src/playback-v1/session-shape';
 import type {DiscTitleRef, Session} from '../../../../../packages/client-core/src/playback-v1/types';
@@ -139,6 +139,7 @@ export class NativePlayback {
   private readonly registrations = new QueueSelectionRegistrations();
   private readonly selectionAdoptions = new WeakMap<PlaybackSession, {id: string; registration: QueueSelectionRegistration}>();
   private readonly positions = new Map<string, number>();
+  private readonly stops = new Map<string, CapturedFinalStop>();
   private readonly retired = new Set<string>();
   private readonly changedListeners = new Set<(session: Session) => void>();
   private readonly endedListeners = new Set<(sessionId: string, end: SessionEndInfo) => void>();
@@ -192,6 +193,7 @@ export class NativePlayback {
     this.host.preparingStarts?.dispose();
     for (const off of this.offs.splice(0)) off();
     this.controller.dispose();
+    this.stops.clear();
     this.engine.dispose();
     this.endedListeners.clear();
     this.changedListeners.clear();
@@ -232,13 +234,29 @@ export class NativePlayback {
     if (!known || known.presentation.generation !== session.generation) return;
     this.attached = key;
     this.lastState = undefined;
+    if (this.controller.getSnapshot().session?.id !== known.id) this.detachControllerForStop();
     this.controller.attach(known, {autoplay: next.intent === 'playing', startPositionMs: Math.max(0, Math.round((next.pendingSeek?.positionSeconds ?? session.resumeSeconds) * 1000))});
   }
 
-  private release(): void {
+  private rememberStop(captured: CapturedFinalStop): void {
+    this.stops.set(captured.sessionId, captured);
+    if (this.stops.size > 32) this.stops.delete(this.stops.keys().next().value!);
+  }
+
+  private detachControllerForStop(): void {
     const held = this.controller.getSnapshot();
-    if (held.session && held.observation) this.remember(held.session.id, held.observation.positionMs);
-    if (held.session) this.controller.detach();
+    if (!held.session) return;
+    if (held.observation) this.remember(held.session.id, held.observation.positionMs);
+    if (held.phase !== 'ended' && !this.retired.has(held.session.id)) {
+      const captured = this.controller.detachForStop();
+      if (captured) this.rememberStop(captured);
+    } else {
+      this.controller.detach();
+    }
+  }
+
+  private release(): void {
+    this.detachControllerForStop();
     this.attached = '';
     this.lastState = undefined;
   }
@@ -411,7 +429,7 @@ export class NativePlayback {
     return this.registrations.capture(id, unowned, () => {
       if (!unowned()) return false;
       this.registrations.changed(id);
-      if (original) {this.known.delete(id); this.positions.delete(id); this.sessionsChanged();}
+      if (original) {this.known.delete(id); this.positions.delete(id); this.stops.delete(id); this.sessionsChanged();}
       return true;
     });
   }
@@ -421,6 +439,7 @@ export class NativePlayback {
     this.registrations.changed(id);
     this.known.delete(id);
     this.positions.delete(id);
+    this.stops.delete(id);
     if (this.controller.getSnapshot().session?.id === id) { this.controller.detach(); this.attached = ''; this.lastState = undefined; }
     this.sessionsChanged();
   }
@@ -496,16 +515,23 @@ export class NativePlayback {
       createPlayback: (itemId: string, requestId: string, signal?: AbortSignal) => start({itemId}, {startFrom: 'resume', state: 'playing'}, requestId, undefined, signal).then(r => r.playback),
       async stopPlayback(id: string, signal?: AbortSignal) {
         const held = self.controller.getSnapshot();
+        const captured = self.stops.get(id);
         if (held.session?.id === id && held.phase !== 'ended') {
           await self.controller.stop();
           self.controller.detach();
           self.attached = '';
         } else if (!self.retired.has(id)) {
-          await self.client.stop(id, self.positions.get(id), signal);
+          if (captured) {
+            await captured.finalFlush;
+            await self.client.stop(id, captured.finalPayload(self.positions.get(id)), signal);
+          } else {
+            await self.client.stop(id, self.positions.get(id), signal);
+          }
         }
         self.registrations.changed(id);
         self.known.delete(id);
         self.positions.delete(id);
+        self.stops.delete(id);
         self.sessionsChanged();
       },
       // Progress is the controller's timeline, fed by the engine's own readings. Only the end is

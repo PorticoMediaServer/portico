@@ -32,7 +32,7 @@ import {PlaybackApiError, idempotencyKey, type V1Http} from '@core/playback-v1/h
 import {PlaybackOptionsClient} from '@core/playback-v1/options.ts';
 import type {MediaPlayer, PlayerEvent, PlayerObservation, PlayerSource} from '@core/playback-v1/port.ts';
 import {localPlayerSource, localPlayerLoadReceipt, type LocalPlayerSource, type LocalPlayerLoadContext, type LocalPlayerLoadReceipt} from '@core/playback-v1/local-port.ts';
-import {PlaybackSessionController, SessionsClient, type SessionChange, type StartContext, type StartOptions, type StartTarget, type Timers} from '@core/playback-v1/sessions.ts';
+import {PlaybackSessionController, SessionsClient, type CapturedFinalStop, type SessionChange, type StartContext, type StartOptions, type StartTarget, type Timers} from '@core/playback-v1/sessions.ts';
 import {requireSessionChangeCurrent, type SessionChangeContext} from '@core/playback-v1/change-context.ts';
 import {playerFailureCommand} from '@core/player-failure-command.ts';
 import {toPlaybackSession} from '@core/playback-v1/session-shape.ts';
@@ -294,6 +294,7 @@ export class WebPlayback implements PlaybackAdapter {
   private readonly selectionAdoptions = new WeakMap<PlaybackSession, Readonly<{id: string; registration: QueueSelectionRegistration}>>();
   private readonly changedListeners = new Set<(session: Session) => void>();
   private readonly positions = new Map<string, number>();
+  private readonly stops = new Map<string, CapturedFinalStop>();
   private readonly retired = new Set<string>();
   private readonly endedListeners = new Set<(sessionId: string, end: SessionEndInfo) => void>();
   private readonly noticeListeners = new Set<(notice: WebPlaybackNotice) => void>();
@@ -383,6 +384,7 @@ export class WebPlayback implements PlaybackAdapter {
     for (const off of this.offs.splice(0)) off();
     this.endRender();
     this.controller.dispose();
+    this.stops.clear();
     this.slot.dispose();
     this.endedListeners.clear();
     this.noticeListeners.clear();
@@ -457,7 +459,7 @@ export class WebPlayback implements PlaybackAdapter {
     this.slot.hold(false);
     if (next.channel) {
       // A channel's session, lease and reports belong to the channel control.
-      this.controller.detach();
+      this.detachControllerForStop();
       // A stream counted in media time (a Library Channel's title) is placed by its media time, not by program dates.
       const origin = next.linear?.media.clock === 'media' ? undefined : next.linear?.media.originMs;
       this.slot.load({url: session.streamUrl, generation: session.generation, mode: session.mode === 'direct' ? 'direct' : 'stream', startPositionMs, subtitles: [], autoplay, sessionId: session.id, ...(origin !== undefined ? {liveOriginMs: origin} : {})});
@@ -472,7 +474,10 @@ export class WebPlayback implements PlaybackAdapter {
       this.direct = false;
       // A same-session handoff resumes where the renderer was, under the same reporter and seq.
       if (handoff && this.holdsPresentation(session)) this.controller.reloadMedia({autoplay, startPositionMs: next.pendingSeek ? startPositionMs : Math.max(0, Math.round(next.positionSeconds * 1000))});
-      else this.controller.attach(known, {autoplay, startPositionMs});
+      else {
+        if (this.controller.getSnapshot().session?.id !== known.id) this.detachControllerForStop();
+        this.controller.attach(known, {autoplay, startPositionMs});
+      }
       return true;
     }
     // The service was handed a newer presentation than the controller has seen: a subtitle
@@ -491,11 +496,26 @@ export class WebPlayback implements PlaybackAdapter {
     return true;
   }
 
-  private release() {
+  private rememberStop(captured: CapturedFinalStop) {
+    this.stops.set(captured.sessionId, captured);
+    if (this.stops.size > 32) this.stops.delete(this.stops.keys().next().value!);
+  }
+
+  private detachControllerForStop() {
     const held = this.controller.getSnapshot();
-    if (held.session && held.observation) this.positions.set(held.session.id, held.observation.positionMs);
+    if (!held.session) return;
+    if (held.observation) this.positions.set(held.session.id, held.observation.positionMs);
+    if (held.phase !== 'ended' && !this.retired.has(held.session.id)) {
+      const captured = this.controller.detachForStop();
+      if (captured) this.rememberStop(captured);
+    } else {
+      this.controller.detach();
+    }
+  }
+
+  private release() {
     this.endRender();
-    if (held.session) this.controller.detach();
+    this.detachControllerForStop();
     this.slot.hold(false);
     this.slot.unload();
     this.loadedKey = '';
@@ -899,6 +919,7 @@ export class WebPlayback implements PlaybackAdapter {
     this.registrations.changed(id);
     this.known.delete(id);
     this.positions.delete(id);
+    this.stops.delete(id);
     if (this.controller.getSnapshot().session?.id === id) {
       this.controller.detach();
       // The element keeps what it shows until the service names the next session.
@@ -912,7 +933,7 @@ export class WebPlayback implements PlaybackAdapter {
     const uninstalled = () => !this.disposed && this.controller.getSnapshot().session?.id !== id && this.service?.getSnapshot().session?.id !== id;
     return this.registrations.capture(id, () => uninstalled() && this.known.get(id) === original, () => {
       if (!uninstalled() || this.known.get(id) !== original) return false;
-      this.known.delete(id);this.positions.delete(id);this.registrations.changed(id);this.startRegistration?.forget(id);
+      this.known.delete(id);this.positions.delete(id);this.stops.delete(id);this.registrations.changed(id);this.startRegistration?.forget(id);
       return true;
     });
   }
@@ -986,16 +1007,23 @@ export class WebPlayback implements PlaybackAdapter {
       createPlayback: (itemId: string, requestId: string, signal?: AbortSignal) => start({itemId}, {startFrom: 'resume', state: 'playing'}, requestId, undefined, signal).then(r => r.playback),
       async stopPlayback(id: string, signal?: AbortSignal) {
         const held = self.controller.getSnapshot();
+        const captured = self.stops.get(id);
         if (held.session?.id === id && held.phase !== 'ended') {
           await self.controller.stop();
           self.controller.detach();
         } else if (!self.retired.has(id)) {
-          await self.client.stop(id, self.positions.get(id), signal);
+          if (captured) {
+            await captured.finalFlush;
+            await self.client.stop(id, captured.finalPayload(self.positions.get(id)), signal);
+          } else {
+            await self.client.stop(id, self.positions.get(id), signal);
+          }
         }
         self.registrations.changed(id);
         self.known.delete(id);
         self.startRegistration?.forget(id);
         self.positions.delete(id);
+        self.stops.delete(id);
       },
       // Progress is the controller's timeline, fed by the port itself. Only the end is waited
       // for here: the queue moves on once the server has it.
