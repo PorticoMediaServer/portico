@@ -71,6 +71,9 @@ func limitsPayload(l db.AccountLimits) map[string]any {
 
 func TestAdminDelegationMonotonicityCounterexamples(t *testing.T) {
 	s := newTestServer(t)
+	// Pin the clock at 12:00 UTC before signing in so jumping to midday never expires the owner's token after 00:00 UTC.
+	clock := newRigClock(s.now().UTC().Truncate(24 * 60 * 60 * 1e9).Add(12 * 60 * 60 * 1e9))
+	s.setClock(clock.Now)
 	owner := onMainProfile(t, s).AccessToken
 	ctx := context.Background()
 	if _, err := seed.Import(ctx, s.db, seed.Config{Seed: 5, Items: 200}, nil); err != nil {
@@ -115,9 +118,7 @@ func TestAdminDelegationMonotonicityCounterexamples(t *testing.T) {
 	}, &restrictedAda); w.Code != 200 {
 		t.Fatalf("restricting admin answered %d: %s", w.Code, w.Body)
 	}
-	// Sign in at home inside viewing hours (use a fixed clock at 12:00 UTC).
-	clock := newRigClock(s.now().UTC().Truncate(24 * 60 * 60 * 1e9).Add(12 * 60 * 60 * 1e9))
-	s.setClock(clock.Now)
+	// Sign in at home inside viewing hours (clock pinned to 12:00 UTC above).
 	var signInRes SignInResponse
 	if w := sent(t, s, atHome, "POST", "/v1/auth/sign-in", "", SignInRequest{Username: "ada", Password: testPassword, Device: device(1)}, &signInRes); w.Code != 200 {
 		t.Fatalf("admin sign-in answered %d: %s", w.Code, w.Body)
