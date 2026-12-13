@@ -74,6 +74,11 @@ test('RouteConnection clears revoked held and relayHeld candidates when fresh() 
   const freshHttps = 'https://fresh.example:32500';
   let releaseSlow!: () => void;
   let releaseFresh!: () => void;
+  let freshStarted!: () => void;
+  const freshReady = new Promise<void>(resolve => { freshStarted = resolve; });
+  let revokedProbed!: () => void;
+  const revokedReady = new Promise<void>(resolve => { revokedProbed = resolve; });
+  const baseMs = Date.now();
   const verified = (generation: string, candidates: VerifiedRoutes['document']['candidates']): VerifiedRoutes => ({
     envelope: {payload: 'p', signature: 's'},
     document: {
@@ -87,8 +92,8 @@ test('RouteConnection clears revoked held and relayHeld candidates when fresh() 
       credentialGeneration: '1',
       generation,
       candidates,
-      issuedAt: new Date().toISOString(),
-      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      issuedAt: new Date(baseMs + Number(generation) * 1000).toISOString(),
+      expiresAt: new Date(baseMs + 3_600_000).toISOString(),
       algorithm: 'Ed25519',
       keyId: 'k1',
     },
@@ -107,9 +112,15 @@ test('RouteConnection clears revoked held and relayHeld candidates when fresh() 
     freshAfterMs: 25,
     policy: () => ({insecure: 'local', platform: 'native'}),
     readConnection: async () => ({remote: false, secureConnections: 'preferred'}),
-    fresh: () => new Promise<VerifiedRoutes>(resolve => { releaseFresh = () => resolve(freshDoc); }),
+    fresh: () => new Promise<VerifiedRoutes>(resolve => {
+      releaseFresh = () => resolve(freshDoc);
+      freshStarted();
+    }),
     probe: async (origin, _pin, options) => {
-      if (origin === revokedHttp) return pin;
+      if (origin === revokedHttp) {
+        revokedProbed();
+        return pin;
+      }
       if (origin === slowHttps) {
         await new Promise<void>((_, reject) => {
           releaseSlow = () => reject(new Error('slow failed'));
@@ -123,7 +134,8 @@ test('RouteConnection clears revoked held and relayHeld candidates when fresh() 
   try {
     const resolving = connection.resolve();
     // Wait until revokedHttp succeeds (held while slowHttps is pending) and fresh() starts.
-    await new Promise(r => setTimeout(r, 80));
+    await Promise.all([revokedReady, freshReady]);
+    await new Promise(r => setTimeout(r, 15));
     releaseFresh();
     releaseSlow?.();
     const winner = await resolving;
