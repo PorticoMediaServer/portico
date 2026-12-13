@@ -30,7 +30,7 @@ import org.robolectric.annotation.Config
 class PorticoSystemMediaTest {
   private class StubPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
     override fun getState(): State =
-        State.Builder().setAvailableCommands(Player.Commands.EMPTY).setPlaybackState(Player.STATE_READY).build()
+        State.Builder().setAvailableCommands(Player.Commands.EMPTY).setPlaybackState(Player.STATE_IDLE).build()
   }
 
   private class UniqueSessionRegistry {
