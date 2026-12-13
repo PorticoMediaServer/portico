@@ -233,7 +233,7 @@ func (s *Server) recheckPlaybackAccess(ctx context.Context, userID, profileID in
 				continue
 			}
 			if !s.playbackStillPermitted(ctx, sess.UserID, sess.ProfileID, sess.SignInID, sess.Item.ID) {
-				s.playback.Stop(ctx, sess.ID, sess.UserID, 0, nil)
+				s.playback.RevokeAccess(ctx, sess.ID)
 			}
 		}
 	}
@@ -324,7 +324,7 @@ func (s *Server) playbackSessionsChanged(ended, changed []int64) {
 		}
 		for _, sess := range checkSessions {
 			if !s.playbackStillPermitted(ctx, sess.UserID, sess.ProfileID, sess.SignInID, sess.Item.ID) {
-				s.playback.Stop(ctx, sess.ID, sess.UserID, 0, nil)
+				s.playback.RevokeAccess(ctx, sess.ID)
 			}
 		}
 	}()

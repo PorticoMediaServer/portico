@@ -608,6 +608,11 @@ func (s *Service) Terminate(ctx context.Context, id, message string) {
 	s.end(ctx, id, EndTerminated, message)
 }
 
+// RevokeAccess ends a session because its viewer may no longer see the title.
+func (s *Service) RevokeAccess(ctx context.Context, id string) {
+	s.end(ctx, id, EndAccess, "")
+}
+
 func (s *Service) end(ctx context.Context, id, reason, message string) {
 	s.mu.Lock()
 	sess := s.sessions[id]
