@@ -144,34 +144,57 @@ func (s *Server) homePage(row HomeRow, page db.ItemPage, total bool) HomeRow {
 	return row
 }
 
-// pageHomeRows gives initial rows the same page and continuation as See all.
+// pageHomeRows gives initial rows the same page and continuation as See all. Each row is its
+// own read, so they run side by side (see sideBySide).
 func (s *Server) pageHomeRows(r *http.Request, rows []HomeRow, library string) ([]db.Item, error) {
 	var continuing []db.Item
-	for n := range rows {
-		if rows[n].ID == "recently_added" && library != "" {
-			items, err := s.db.RecentlyAddedIn(r.Context(), viewer(r), library)
-			if err != nil {
-				return nil, err
-			}
-			rows[n].Items, rows[n].NextCursor = s.itemShapes(items), db.RecentlyAddedCursor(items)
-			continue
-		}
-		page, err := s.db.HomeRowItems(r.Context(), viewer(r), rows[n].ID, db.ItemQuery{Library: library, Limit: 40, HomeAt: s.now(), HomeFirst: true})
-		if err != nil {
-			return nil, refuse(err)
-		}
-		if rows[n].ID == "continue" {
-			continuing = page.Items
-		}
-		rows[n] = s.homePage(rows[n], page, false)
-		if rows[n].ID == "continue" {
-			// The hero's extra facts are a nicety: Home is served without them if they can't be read.
-			if err := s.addEpisodeContext(r, rows[n].Items); err != nil && r.Context().Err() == nil {
-				s.log.Warn("Home's Continue Watching was sent without its episodes' show facts", "error", err)
-			}
-		}
+	if err := sideBySide(s.homeRowReads(r, rows, library, &continuing)...); err != nil {
+		return nil, err
 	}
 	return continuing, nil
+}
+
+// homeRowReads is one read for each row, in the rows' order. The Continue Watching read
+// also leaves its titles in continuing.
+func (s *Server) homeRowReads(r *http.Request, rows []HomeRow, library string, continuing *[]db.Item) []func() error {
+	reads := make([]func() error, len(rows))
+	for n := range rows {
+		reads[n] = func() error { return s.pageHomeRow(r, &rows[n], library, continuing) }
+	}
+	return reads
+}
+
+func (s *Server) pageHomeRow(r *http.Request, row *HomeRow, library string, continuing *[]db.Item) error {
+	if row.ID == "recently_added" && library != "" {
+		items, err := s.db.RecentlyAddedIn(r.Context(), viewer(r), library)
+		if err != nil {
+			return err
+		}
+		row.Items, row.NextCursor = s.itemShapes(items), db.RecentlyAddedCursor(items)
+		return nil
+	}
+	page, err := s.firstHomePage(r, row, library)
+	if err != nil {
+		return err
+	}
+	if row.ID == "continue" {
+		*continuing = page.Items
+		// The hero's extra facts are a nicety: Home is served without them if they can't be read.
+		if err := s.addEpisodeContext(r, row.Items); err != nil && r.Context().Err() == nil {
+			s.log.Warn("Home's Continue Watching was sent without its episodes' show facts", "error", err)
+		}
+	}
+	return nil
+}
+
+// firstHomePage reads a row's first titles into it, as See all would, and gives the page.
+func (s *Server) firstHomePage(r *http.Request, row *HomeRow, library string) (db.ItemPage, error) {
+	page, err := s.db.HomeRowItems(r.Context(), viewer(r), row.ID, db.ItemQuery{Library: library, Limit: 40, HomeAt: s.now(), HomeFirst: true})
+	if err != nil {
+		return page, refuse(err)
+	}
+	*row = s.homePage(*row, page, false)
+	return page, nil
 }
 
 // addEpisodeContext gives each episode in Home's Continue Watching what the hero says about it
@@ -224,4 +247,34 @@ func (s *Server) addRowSummaries(r *http.Request, rows []HomeRow) error {
 		}
 	}
 	return nil
+}
+
+// baseHomeRows are the rows every Home starts from, without their titles and without the
+// ones the profile hid.
+func (s *Server) baseHomeRows(skipHidden func(string) bool) []HomeRow {
+	all := []HomeRow{
+		{ID: "continue", Title: "Continue Watching", Shape: "landscape", Items: []Item{}},
+		{ID: "continue_listening", Title: "Continue Listening", Shape: "poster", Items: []Item{}},
+		{ID: "continue_books", Title: "Continue your books", Shape: "poster", Items: []Item{}},
+		{ID: "recently_added", Title: "Recently Added", Shape: "poster", Items: []Item{}},
+		{ID: "popular", Title: popularHomeTitle, Shape: "poster", Items: []Item{}},
+		{ID: "recently_released", Title: "Recently Released", Shape: "poster", Items: []Item{}},
+		{ID: "trending", Title: "Trending now", Shape: "poster", Items: []Item{}},
+	}
+	home := make([]HomeRow, 0, len(all))
+	for _, row := range all {
+		if !skipHidden(row.ID) {
+			home = append(home, row)
+		}
+	}
+	return home
+}
+
+func moodHomeRows(s *Server, moods []db.MoodRow) []HomeRow {
+	rows := make([]HomeRow, 0, len(moods))
+	for _, mood := range moods {
+		rows = append(rows, HomeRow{ID: mood.Key, Title: moodRowTitle(mood.Label), Reason: because(mood.Because),
+			Shape: "poster", Items: s.itemShapes(mood.Items), NextCursor: mood.NextCursor})
+	}
+	return rows
 }

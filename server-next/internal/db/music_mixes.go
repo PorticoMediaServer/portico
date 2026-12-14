@@ -26,8 +26,9 @@ const soundOn = `l.kind = 'music' AND ifnull(json_extract(l.options, '$.noSoundA
 // RecentPlayedSongs reads the songs among the profile's last `plays` plays that were listened
 // to (half the song, or 30 seconds of a long one; a play made while its history was paused is
 // left out) that it may still see, that are available and that the model has read, each with
-// how many of those plays it had. It reads at most that many rows of Play history through the
-// profile's index, and one row of each table per song.
+// how many of those plays it had. It reads at most that many rows of Play history, through
+// the index of the profile's plays of songs alone, and one row of each table per song: the
+// plays are read first whatever the library's size, never the library's songs.
 func (d *DB) RecentPlayedSongs(ctx context.Context, v Viewer, model string, plays int) ([]PlayedSong, error) {
 	tx, err := d.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -39,13 +40,13 @@ func (d *DB) RecentPlayedSongs(ctx context.Context, v Viewer, model string, play
 		return nil, err
 	}
 	rows, err := tx.QueryContext(ctx, `WITH recent AS (
-			SELECT h.item_id, h.played_at, ifnull(h.watched_ms, 0) AS watched FROM play_history h
+			SELECT h.item_id, h.played_at, ifnull(h.watched_ms, 0) AS watched FROM play_history h INDEXED BY play_history_profile_kind
 			WHERE h.profile_id = ? AND h.item_kind = ? AND h.hidden_from_profile = 0 AND h.item_id IS NOT NULL
-			ORDER BY h.played_at DESC LIMIT ?)
+			ORDER BY h.played_at DESC, h.id DESC LIMIT ?)
 		SELECT i.id, i.public_id, sum(recent.watched >= min(30000, ifnull(i.duration_ms, 0) / 2)) AS plays, e.embedding, e.tags, ifnull(a.public_id, ''),
 			ifnull((SELECT g.file_hash FROM images g WHERE g.item_id = a.id AND g.role = ? AND g.file_hash IS NOT NULL ORDER BY g.selected DESC, g.position LIMIT 1), ''),
 			ifnull(r.public_id, ''), ifnull(r.title, '')
-		FROM recent JOIN items i ON i.id = recent.item_id
+		FROM recent CROSS JOIN items i ON i.id = recent.item_id
 		JOIN libraries l ON l.id = i.library_id
 		JOIN track_embeddings e ON e.item_id = i.id AND e.model = ? AND e.failed IS NULL AND e.embedding IS NOT NULL
 		LEFT JOIN items a ON a.id = i.parent_id AND `+acc.visible("a")+`

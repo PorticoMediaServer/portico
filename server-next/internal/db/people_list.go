@@ -29,8 +29,8 @@ type peopleCursor struct {
 // each with how many of the library's titles the viewer may see credit them in that role. A
 // person all of whose titles the viewer may not see is not listed, and not counted.
 //
-// The read goes through the library's titles and their credits, not through everyone the
-// server knows of, so it costs in proportion to the library and not to the cast of every film.
+// The read goes through the library's credits of that role, not through everyone the server
+// knows of, so it costs in proportion to the library's authors and not to the cast of every film.
 func (d *DB) People(ctx context.Context, v Viewer, library, role, cursor string, limit int, withTotal bool) (PeoplePage, error) {
 	var page PeoplePage
 	code, ok := PeopleRoles[role]
@@ -61,9 +61,7 @@ func (d *DB) People(ctx context.Context, v Viewer, library, role, cursor string,
 	if err := tx.QueryRowContext(ctx, `SELECT l.id FROM libraries l WHERE l.public_id = ? AND `+acc.libraryVisible("l.id"), library).Scan(&libraryID); err != nil {
 		return page, notFound(err)
 	}
-	// CROSS JOIN: read the library's titles and look each one's credits up by its key.
-	credited := fmt.Sprintf(`FROM items i CROSS JOIN credits c ON c.item_id = i.id AND c.role = %d WHERE i.library_id = %d AND %s`,
-		code, libraryID, acc.visible("i"))
+	credited := creditedIn(acc, libraryID, code)
 	args := append(v.args(), sql.Named("after_name", after.Name), sql.Named("after_id", after.ID), sql.Named("limit", limit+1))
 	type row struct {
 		Person
@@ -76,7 +74,7 @@ func (d *DB) People(ctx context.Context, v Viewer, library, role, cursor string,
 	if withTotal {
 		total = "(SELECT count(*) FROM who)"
 	}
-	rows, err := queryAll(ctx, tx, `WITH who(person, titles) AS MATERIALIZED (SELECT c.person_id, count(DISTINCT i.id) `+credited+` GROUP BY 1)
+	rows, err := queryAll(ctx, tx, `WITH who(person, titles) AS MATERIALIZED (`+credited+`)
 		SELECT p.id, p.public_id, p.name, p.sort_name, who.titles, `+total+` FROM who JOIN people p ON p.id = who.person
 		WHERE (p.sort_name, p.id) > (@after_name, @after_id) ORDER BY p.sort_name, p.id LIMIT @limit`, args,
 		func(r *row) []any { return []any{&r.id, &r.PublicID, &r.Name, &r.sort, &r.Titles, &r.total} })
@@ -115,4 +113,24 @@ func (d *DB) People(ctx context.Context, v Viewer, library, role, cursor string,
 		}
 	}
 	return page, nil
+}
+
+// creditedIn is a query for each person one library's titles credit in one role, with how many
+// of those titles the viewer may see do. It reads the index that holds
+// a credit's library, role and rating and never a row of the titles: the library's titles were
+// read and each one's credits looked up, which an audiobook library's Authors tab and its
+// summary's author count paid on every request. A rating limit is checked on the credit's copy
+// of the title's rating. Only a title a blocked label could cover, or a holder the profile
+// may be left with nothing under (the few flagged ones), is looked at itself.
+func creditedIn(acc access, libraryID int64, role CreditRole) string {
+	pairs := fmt.Sprintf(`SELECT c.person_id AS person, count(DISTINCT c.item_id) AS titles FROM credits c INDEXED BY credits_library_role
+		WHERE c.library_id = %d AND c.role = %d`, libraryID, role)
+	switch {
+	case len(acc.blockedTags) > 0:
+		pairs += ` AND EXISTS (SELECT 1 FROM items i WHERE i.id = c.item_id AND ` + acc.visible("i") + `)`
+	case acc.maxAge != nil:
+		pairs += acc.rated("c", "") + fmt.Sprintf(` AND (c.item_id NOT IN (SELECT id FROM items INDEXED BY items_may_empty WHERE library_id = %d AND may_empty = 1)
+			OR EXISTS (SELECT 1 FROM items i WHERE i.id = c.item_id AND `+acc.visible("i")+`))`, libraryID)
+	}
+	return pairs + ` GROUP BY c.person_id`
 }

@@ -97,5 +97,7 @@ func (s *Server) startConsole(ctx context.Context) error {
 	s.jobs.Tidy("activity record", 24*time.Hour, func(ctx context.Context) error {
 		return s.db.RemoveOldActivity(ctx, s.now().AddDate(-1, 0, 0))
 	})
+	// The planner's statistics follow the library as it grows. See db/planner_stats.go.
+	s.jobs.Tidy("planner statistics", time.Hour, s.db.RefreshPlannerStats)
 	return nil
 }

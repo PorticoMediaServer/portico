@@ -406,19 +406,14 @@ func albumFolder(rel string) string {
 // cueSheet is the cue sheet that describes an audio file: one with the file's name, or, for
 // the only audio file of its folder, one with the folder's name.
 func (r *run) cueSheet(f *folder, audio *found) *found {
-	var named *found
-	for _, file := range f.files {
-		if file.role != db.FileCueSheet {
-			continue
-		}
-		if stem(file.entry.Name) == stem(audio.entry.Name) {
-			return file
-		}
-		if len(f.media) == 1 && stem(file.entry.Name) == strings.ToLower(path.Base(f.rel)) {
-			named = file
-		}
+	ix := f.index()
+	if sheet := ix.cues[stem(audio.entry.Name)]; sheet != nil {
+		return sheet
 	}
-	return named
+	if len(f.media) == 1 {
+		return ix.folderCue
+	}
+	return nil
 }
 
 // bookFolderOf is the folder an audiobook has to itself: the file's folder, or the one above
@@ -707,12 +702,8 @@ func (r *run) albumCover(f *folder, folder string, tags audiotags.Tags) []db.Imp
 // folder's picture files are read once for the folder, however many songs it holds.
 func (r *run) cover(f *folder, own bool, tags audiotags.Tags) []db.ImportImage {
 	if own {
-		if f.cover == nil {
-			found := r.pictures(f.files, "", 0, true, false)
-			f.cover = &found
-		}
-		if len(*f.cover) > 0 {
-			return *f.cover
+		if found := r.ownPictures(f); len(found) > 0 {
+			return found
 		}
 	}
 	if r.s.Pictures == nil || len(tags.Pictures) == 0 {
@@ -726,8 +717,5 @@ func (r *run) cover(f *folder, own bool, tags audiotags.Tags) []db.ImportImage {
 			break
 		}
 	}
-	if out, ok := r.pictureData(picture.Data, db.ImagePoster, db.ImageFromEmbedded); ok {
-		return []db.ImportImage{out}
-	}
-	return nil
+	return r.songCover(f, picture.Data)
 }

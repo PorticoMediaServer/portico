@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"path"
 	"time"
@@ -80,28 +81,67 @@ type FilePlace struct {
 	Missing bool
 }
 
-// SameFiles returns the stored media files of a library with exactly this size and modified
-// time: the candidates for "this new file is that one, moved". It returns at most three; more
-// than one that could have moved is too many to tell apart.
-func (d *DB) SameFiles(ctx context.Context, libraryID, size, modifiedNS int64) ([]FilePlace, error) {
-	rows, err := d.read.QueryContext(ctx, `SELECT f.id, p.id, p.path, d.rel_path, f.name, f.missing_since_at IS NOT NULL
-		FROM files f JOIN directories d ON d.id = f.directory_id JOIN library_paths p ON p.id = d.library_path_id
-		WHERE f.size = ? AND f.modified_ns = ? AND f.role = 1 AND p.library_id = ? LIMIT 3`, size, modifiedNS, libraryID)
-	if err != nil {
-		return nil, err
+// FileStamp is a file's size and modified time, which together say "most likely the same file".
+type FileStamp struct{ Size, ModifiedNS int64 }
+
+// sameFilesStep is how many stamps one read looks up.
+const sameFilesStep = 500
+
+// SameFiles returns, for each size and modified time given, the stored media files of a
+// library with exactly that size and time: the candidates for "this new file is that one,
+// moved". A scan asks once for all the new files of a folder. Each stamp gets at most three;
+// more than one that could have moved is too many to tell apart.
+func (d *DB) SameFiles(ctx context.Context, libraryID int64, stamps []FileStamp) (map[FileStamp][]FilePlace, error) {
+	out := map[FileStamp][]FilePlace{}
+	var unique [][2]int64
+	for _, stamp := range stamps {
+		if _, seen := out[stamp]; !seen {
+			out[stamp] = nil
+			unique = append(unique, [2]int64{stamp.Size, stamp.ModifiedNS})
+		}
 	}
-	defer rows.Close()
-	var out []FilePlace
-	for rows.Next() {
-		var f FilePlace
-		var dir, name string
-		if err := rows.Scan(&f.ID, &f.PathID, &f.Root, &dir, &name, &f.Missing); err != nil {
+	for start := 0; start < len(unique); start += sameFilesStep {
+		raw, _ := json.Marshal(unique[start:min(len(unique), start+sameFilesStep)])
+		if err := d.sameFiles(ctx, libraryID, string(raw), out); err != nil {
 			return nil, err
 		}
-		f.Rel = path.Join(dir, name)
-		out = append(out, f)
 	}
-	return out, rows.Err()
+	return out, nil
+}
+
+func (d *DB) sameFiles(ctx context.Context, libraryID int64, stamps string, out map[FileStamp][]FilePlace) error {
+	rows, err := d.read.QueryContext(ctx, `SELECT f.size, f.modified_ns, f.id, p.id, p.path, d.rel_path, f.name, f.missing_since_at IS NOT NULL
+		FROM json_each(@stamps) j
+		CROSS JOIN files f ON f.id IN (SELECT s.id FROM files s INDEXED BY files_same
+			CROSS JOIN directories sd ON sd.id = s.directory_id CROSS JOIN library_paths sp ON sp.id = sd.library_path_id
+			WHERE s.size = j.value ->> 0 AND s.modified_ns = j.value ->> 1 AND s.role = 1 AND sp.library_id = @library LIMIT 3)
+		CROSS JOIN directories d ON d.id = f.directory_id CROSS JOIN library_paths p ON p.id = d.library_path_id`,
+		sql.Named("stamps", stamps), sql.Named("library", libraryID))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var stamp FileStamp
+		var f FilePlace
+		var dir, name string
+		if err := rows.Scan(&stamp.Size, &stamp.ModifiedNS, &f.ID, &f.PathID, &f.Root, &dir, &name, &f.Missing); err != nil {
+			return err
+		}
+		f.Rel = path.Join(dir, name)
+		out[stamp] = append(out[stamp], f)
+	}
+	return rows.Err()
+}
+
+// HasMediaFiles reports whether a library has any media file stored. A scan of a library
+// that has none has nothing a new file could have moved from.
+func (d *DB) HasMediaFiles(ctx context.Context, libraryID int64) (bool, error) {
+	var has bool
+	err := d.read.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM library_paths p
+		CROSS JOIN directories d ON d.library_path_id = p.id CROSS JOIN files f ON f.directory_id = d.id
+		WHERE p.library_id = ? AND f.role = 1)`, libraryID).Scan(&has)
+	return has, err
 }
 
 // FilesUnder counts the files stored under a library path that are not missing. A path that
@@ -134,10 +174,11 @@ func (d *DB) UnavailablePathIDs(ctx context.Context, libraryID int64) ([]int64, 
 
 // MarkFolderGone marks every file under a folder missing: a complete listing of the folder's
 // parent no longer has the folder. Files that play nothing are forgotten, and so are the
-// folder rows left empty. It works a few hundred files at a time.
+// folder rows left empty. It works a few hundred files at a time, in the order of their
+// folder's path and then their name, and each step starts after the last file the step
+// before reached: a step never reads again the files an earlier one marked.
 func (d *DB) MarkFolderGone(ctx context.Context, libraryID, pathID int64, rel string) error {
-	const under = `library_path_id = ? AND (rel_path = ? OR rel_path > ? AND rel_path < ?)`
-	args := []any{pathID, rel, rel + "/", rel + "0"}
+	fromRel, fromName := rel, ""
 	for {
 		done := false
 		err := d.write(ctx, Background, func(tx *sql.Tx) (err error) {
@@ -149,10 +190,30 @@ func (d *DB) MarkFolderGone(ctx context.Context, libraryID, pathID int64, rel st
 					err = b.settleWatchedForAll(now)
 				}
 			}()
-			var changed []int64
-			if err := goneFiles(b, now, &changed, `id IN (SELECT f.id FROM files f JOIN directories d ON d.id = f.directory_id
-				WHERE f.missing_since_at IS NULL AND d.`+under+` LIMIT 300)`, args...); err != nil {
+			args := []any{sql.Named("path", pathID), sql.Named("rel", rel), sql.Named("inside", rel+"/"), sql.Named("end", rel+"0"),
+				sql.Named("from", fromRel), sql.Named("name", fromName)}
+			rows, err := tx.Query(folderGoneStep, args...)
+			if err != nil {
 				return err
+			}
+			var files []int64
+			lastRel, lastName := fromRel, fromName
+			for rows.Next() {
+				var id int64
+				if err := rows.Scan(&id, &lastRel, &lastName); err != nil {
+					rows.Close()
+					return err
+				}
+				files = append(files, id)
+			}
+			if err := rows.Close(); err != nil {
+				return err
+			}
+			var changed []int64
+			if len(files) > 0 {
+				if err := goneFiles(b, now, &changed, `id IN `+intList(files)); err != nil {
+					return err
+				}
 			}
 			items := map[int64]bool{}
 			for _, file := range changed {
@@ -169,18 +230,15 @@ func (d *DB) MarkFolderGone(ctx context.Context, libraryID, pathID int64, rel st
 					return err
 				}
 			}
-			var left int
-			if err := tx.QueryRow(`SELECT count(*) FROM (SELECT 1 FROM files f JOIN directories d ON d.id = f.directory_id
-				WHERE f.missing_since_at IS NULL AND d.`+under+` LIMIT 1)`, args...).Scan(&left); err != nil {
-				return err
-			}
-			if done = left == 0; !done {
+			if done = len(files) < folderGoneStepSize; !done {
+				fromRel, fromName = lastRel, lastName
 				return nil
 			}
 			// Folder rows that hold nothing any more go, deepest first.
+			args[4] = sql.Named("from", rel)
 			for {
-				res, err := tx.Exec(`DELETE FROM directories WHERE `+under+` AND NOT EXISTS (SELECT 1 FROM files WHERE directory_id = directories.id)
-					AND NOT EXISTS (SELECT 1 FROM directories c WHERE c.parent_id = directories.id)`, args...)
+				res, err := tx.Exec(`DELETE FROM directories WHERE `+folderRows("directories")+` AND NOT EXISTS (SELECT 1 FROM files WHERE directory_id = directories.id)
+					AND NOT EXISTS (SELECT 1 FROM directories c WHERE c.parent_id = directories.id)`, args[:5]...)
 				if err != nil {
 					return err
 				}
@@ -193,6 +251,24 @@ func (d *DB) MarkFolderGone(ctx context.Context, libraryID, pathID int64, rel st
 			return err
 		}
 	}
+}
+
+// folderGoneStepSize is how many files one step of MarkFolderGone marks, and folderGoneStep the
+// files it marks: those still present under the folder, after the last one the step before reached.
+const folderGoneStepSize = 300
+
+var folderGoneStep = `SELECT f.id, d.rel_path, f.name FROM directories d CROSS JOIN files f ON f.directory_id = d.id
+	WHERE ` + folderRows("d") + `
+	AND (d.rel_path > @from OR f.name > @name) AND f.missing_since_at IS NULL
+	ORDER BY d.rel_path, f.name LIMIT ` + itoa(folderGoneStepSize)
+
+// folderRows is the condition for the folder @rel and the folders under it, on the table
+// named, from the path @from on. They lie between @rel and @end (rel+"0") in the index of
+// folder paths. So do the folder's neighbours whose names begin with its name ("Films (old)"
+// beside "Films"), which the last part leaves out: @inside is rel+"/".
+func folderRows(t string) string {
+	return t + `.library_path_id = @path AND ` + t + `.rel_path >= @from AND ` + t + `.rel_path < @end
+		AND (` + t + `.rel_path = @rel OR ` + t + `.rel_path > @inside)`
 }
 
 // BeginScan numbers a new scan of a library and notes when it started.

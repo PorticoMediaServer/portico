@@ -34,11 +34,12 @@ func TestLocalSimilarUsesNarrowSignalsAndNeverPadsEnhancedData(t *testing.T) {
 			`INSERT INTO item_tags(item_id,tag_id,library_id,kind,rating_age) SELECT id,1,1,1,rating_age FROM items WHERE kind=1`,
 			`INSERT INTO item_tags(item_id,tag_id,library_id,kind,rating_age) VALUES(1,2,1,1,0),(1,3,1,1,0),(2,2,1,1,0),(2,3,1,1,0)`,
 			`WITH RECURSIVE n(x) AS(VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<9) INSERT INTO people(id,public_id,name,sort_name,updated_at) SELECT x,'p'||x,'Person '||x,'Person '||x,0 FROM n`,
-			`INSERT INTO credits(item_id,position,person_id,role) VALUES(1,0,1,1),(1,1,2,1),(1,2,3,1),(1,3,4,1),(1,4,5,2),(1,5,6,3),
-    (2,0,1,1),(3,0,5,2),(4,0,6,3),(6,0,7,1),(6,1,8,1),(6,2,9,1),(6,4,1,1),(9,0,4,1)`,
-			`INSERT INTO credits(item_id,position,person_id,role) SELECT id,0,1,1 FROM items WHERE id BETWEEN 10 AND 14 OR id BETWEEN 20 AND 85`,
+			`INSERT INTO credits(item_id,position,person_id,role,library_id) SELECT column1,column2,column3,column4,
+    (SELECT library_id FROM items WHERE id=column1) FROM (VALUES(1,0,1,1),(1,1,2,1),(1,2,3,1),(1,3,4,1),(1,4,5,2),(1,5,6,3),
+    (2,0,1,1),(3,0,5,2),(4,0,6,3),(6,0,7,1),(6,1,8,1),(6,2,9,1),(6,4,1,1),(9,0,4,1))`,
+			`INSERT INTO credits(item_id,position,person_id,role,library_id) SELECT id,0,1,1,library_id FROM items WHERE id BETWEEN 10 AND 14 OR id BETWEEN 20 AND 85`,
 			`INSERT INTO item_relations(item_id,kind,related_item_id,position) VALUES(100,1,1,0),(100,1,5,1)`,
-			`INSERT INTO user_item_state(profile_id,item_id,played,hidden,updated_at) VALUES(1,13,1,0,0),(1,14,0,1,0),(2,13,1,0,0),(2,14,0,1,0)`,
+			`INSERT INTO user_item_state(profile_id,item_id,played,hidden,updated_at,item_kind) VALUES(1,13,1,0,0,1),(1,14,0,1,0,1),(2,13,1,0,0,1),(2,14,0,1,0,1)`,
 			`INSERT INTO item_external_ids(item_id,provider,external_id) VALUES(1,'tmdb','1001'),(4,'tmdb','1004')`,
 		}
 		for _, stmt := range statements {
@@ -115,11 +116,12 @@ func TestLocalSimilarUsesNarrowSignalsAndNeverPadsEnhancedData(t *testing.T) {
 			`INSERT INTO libraries(id,public_id,name,kind,created_at,updated_at) VALUES(2,'lib4k','Movies 4K','movies',0,0)`,
 			`UPDATE items SET year=2001 WHERE id IN (1,2,5)`,
 			`INSERT INTO items(id,public_id,library_id,kind,title,sort_title,year,rating_age,added_at,updated_at) VALUES(904,'copy1',2,1,'Title 1','Title 1',2001,0,0,0)`,
-			`INSERT INTO credits(item_id,position,person_id,role) VALUES(904,0,1,1)`,
+			`INSERT INTO credits(item_id,position,person_id,role,library_id) SELECT column1,column2,column3,column4,(SELECT library_id FROM items WHERE id=column1) FROM (VALUES(904,0,1,1))`,
 			`INSERT INTO items(id,public_id,library_id,kind,title,sort_title,year,rating_age,added_at,updated_at) VALUES
 				(900,'copy2',2,1,'Title 2','Title 2',2001,0,0,0),(901,'copy5',2,1,'Title 5','Title 5',2001,0,0,0),
 				(902,'copy4',2,1,'Title 4','Title 4',NULL,0,0,0),(903,'other3',2,1,'Title 3','Title 3',NULL,0,0,0)`,
-			`INSERT INTO credits(item_id,position,person_id,role) VALUES(900,0,1,1),(901,0,1,1),(903,0,5,2)`,
+			`INSERT INTO credits(item_id,position,person_id,role,library_id) SELECT column1,column2,column3,column4,
+    (SELECT library_id FROM items WHERE id=column1) FROM (VALUES(900,0,1,1),(901,0,1,1),(903,0,5,2))`,
 			`INSERT INTO item_external_ids(item_id,provider,external_id) VALUES(902,'tmdb','1004')`,
 		} {
 			if _, err := tx.ExecContext(ctx, stmt); err != nil {

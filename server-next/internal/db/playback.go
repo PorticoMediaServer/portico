@@ -256,8 +256,8 @@ func (d *DB) RememberTracks(ctx context.Context, v Viewer, itemID int64, audio, 
 			targets = append(targets, rootID)
 		}
 		for _, id := range targets {
-			if _, err := tx.Exec(`INSERT INTO user_item_state (profile_id, item_id, audio_language, subtitle_language, updated_at)
-				VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (profile_id, item_id) DO UPDATE SET
+			if _, err := tx.Exec(`INSERT INTO user_item_state (profile_id, item_id, audio_language, subtitle_language, updated_at, item_kind)
+				VALUES (?1, ?2, ?3, ?4, ?5, (SELECT kind FROM items WHERE id = ?2)) ON CONFLICT (profile_id, item_id) DO UPDATE SET
 				audio_language = ifnull(?3, audio_language), subtitle_language = ifnull(?4, subtitle_language), updated_at = ?5`,
 				v.ProfileID, id, audio, subtitle, now.UnixMilli()); err != nil {
 				return err
@@ -284,7 +284,8 @@ func (d *DB) SetSubtitleOffset(ctx context.Context, v Viewer, itemPublicID strin
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(`INSERT INTO user_item_state (profile_id, item_id, subtitle_offset_ms, updated_at) VALUES (?1, ?2, nullif(?3, 0), ?4)
+		_, err = tx.Exec(`INSERT INTO user_item_state (profile_id, item_id, subtitle_offset_ms, updated_at, item_kind)
+			VALUES (?1, ?2, nullif(?3, 0), ?4, (SELECT kind FROM items WHERE id = ?2))
 			ON CONFLICT (profile_id, item_id) DO UPDATE SET subtitle_offset_ms = nullif(?3, 0)`, v.ProfileID, id, offsetMS, now.UnixMilli())
 		return err
 	})
@@ -804,7 +805,8 @@ func (w *stateWriter) saveProgress(sample Progress, prefs map[string]string) (fi
 				return false, err
 			}
 		}
-		_, err = w.exec(`INSERT INTO user_item_state (profile_id, item_id, play_count, last_played_at, updated_at) VALUES (?1, ?2, 1, ?3, ?4)
+		_, err = w.exec(`INSERT INTO user_item_state (profile_id, item_id, play_count, last_played_at, updated_at, item_kind)
+			VALUES (?1, ?2, 1, ?3, ?4, (SELECT kind FROM items WHERE id = ?2))
 			ON CONFLICT (profile_id, item_id) DO UPDATE SET play_count = play_count + 1,
 			last_played_at = max(ifnull(last_played_at, 0), ?3), updated_at = ?4`, w.viewer.ProfileID, id, sample.At.UnixMilli(), w.now)
 		if err != nil {

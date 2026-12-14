@@ -189,12 +189,10 @@ func seasonKey(season int) string { return "s" + strconv.Itoa(season) }
 // NFO file, a picture) was added, changed or removed since the last scan. alone says the
 // title has the folder to itself, so the folder's own sidecars are its too.
 func (f *folder) sidecarChanged(mediaStem string, alone bool) bool {
-	for _, name := range f.changed {
-		if _, own := ownSidecar(name, mediaStem); own || alone {
-			return true
-		}
+	if alone {
+		return len(f.changed) > 0
 	}
-	return false
+	return len(f.changed) > 0 && f.index().changed[mediaStem]
 }
 
 // rereadUnits are the titles whose details live in this folder while their files are deeper:

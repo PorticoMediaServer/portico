@@ -179,13 +179,23 @@ func (b *batchTx) insertMedia(itemID int64, position int, v *ImportVersion, fact
 const widestPresent = `(SELECT max(m.width) FROM media m WHERE m.item_id = items.id AND NOT EXISTS (SELECT 1 FROM media_parts p
 	JOIN files f ON f.id = p.file_id WHERE p.media_id = m.id AND f.missing_since_at IS NOT NULL))`
 
+// versionSizes is what the versions of the items row in scope take on disk, and versionClasses
+// the resolution classes it has a version in, as the resolution filter matches them: a bit for
+// each (1 SD, 2 720p, 4 1080p, 8 4K).
+const (
+	versionSizes   = `(SELECT sum(m.size) FROM media m WHERE m.item_id = items.id)`
+	versionClasses = `(SELECT ifnull(sum(DISTINCT 1 << (` + resolutionSQL + ` - 1)), 0) FROM media m WHERE m.item_id = items.id AND m.width IS NOT NULL)`
+)
+
 // versionsChanged must be called, in the same transaction, by whatever has just given an item
-// a version, taken one from it, changed a version's picture size, or found one of a version's
-// files gone or back. It writes the width of the item's widest playable version on the item,
-// which the sort by resolution is read from.
+// a version, taken one from it, changed a version's picture size or its size on disk, or found
+// one of a version's files gone or back. It writes on the item the width of its widest playable
+// version, which the sort by resolution is read from, what its versions take on disk, for the
+// sort by file size, and the resolution classes it has, for the resolution filter's counts.
 func (b *batchTx) versionsChanged(items ...int64) error {
 	for _, id := range items {
-		if _, err := b.exec(`UPDATE items SET best_width = `+widestPresent+` WHERE id = ? AND best_width IS NOT `+widestPresent, id); err != nil {
+		if _, err := b.exec(`UPDATE items SET best_width = `+widestPresent+`, file_size = `+versionSizes+`, resolutions = `+versionClasses+`
+			WHERE id = ? AND (best_width IS NOT `+widestPresent+` OR file_size IS NOT `+versionSizes+` OR resolutions <> `+versionClasses+`)`, id); err != nil {
 			return err
 		}
 	}
@@ -208,8 +218,10 @@ func (b *batchTx) insertCredit(itemID int64, position int, personID int64, role 
 	if err := checkCode("credits.role", creditRoleNames, role); err != nil {
 		return err
 	}
-	_, err := b.exec(`INSERT INTO credits (item_id, position, person_id, role, character) VALUES (?, ?, ?, ?, ?)`,
-		itemID, position, personID, role, nz(character))
+	// The row takes its copies of the item's library and rating from the item itself, as a
+	// tag row does (tagItem), so they cannot be given wrongly.
+	_, err := b.exec(`INSERT INTO credits (item_id, position, person_id, role, character, library_id, rating_age)
+		SELECT id, ?, ?, ?, ?, library_id, rating_age FROM items WHERE id = ?`, position, personID, role, nz(character), itemID)
 	return err
 }
 
@@ -274,6 +286,11 @@ func (b *batchTx) movedUnder(id, root int64, rating *int) error {
 // with settleWatchedForAll.
 func (b *batchTx) ratingChanged(itemID int64) error {
 	if _, err := b.exec(`UPDATE item_tags SET rating_age = (SELECT rating_age FROM items WHERE id = item_tags.item_id)
+		WHERE item_id = ?1 OR item_id IN (SELECT id FROM items WHERE root_id = ?1)`, itemID); err != nil {
+		return err
+	}
+	// And into its credit rows, which a limited profile's authors and narrators are counted from.
+	if _, err := b.exec(`UPDATE credits SET rating_age = (SELECT rating_age FROM items WHERE id = credits.item_id)
 		WHERE item_id = ?1 OR item_id IN (SELECT id FROM items WHERE root_id = ?1)`, itemID); err != nil {
 		return err
 	}

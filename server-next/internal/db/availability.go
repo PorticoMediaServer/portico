@@ -197,9 +197,13 @@ type MissingItem struct {
 }
 
 // topMissing picks the missing titles that are not inside another missing title: a missing
-// show is one entry, not one for every episode.
-const topMissing = ` FROM items i WHERE i.library_id = ? AND i.available = 0
+// show is one entry, not one for every episode. It reads the index of missing titles alone, so
+// a library with nothing missing costs nothing, whatever its size.
+const topMissing = ` FROM items i INDEXED BY items_missing WHERE i.library_id = ? AND i.available = 0
 	AND NOT EXISTS (SELECT 1 FROM items p WHERE p.id = i.parent_id AND p.available = 0) AND i.kind <> ? `
+
+// trashToEmpty is the next few titles EmptyTrashItems removes.
+const trashToEmpty = `SELECT i.id` + topMissing + ` AND i.missing_since_at <= ? LIMIT 20`
 
 // MissingItems lists a library's trash, the longest missing first.
 func (d *DB) MissingItems(ctx context.Context, libraryID int64, limit int) ([]MissingItem, int, error) {
@@ -240,7 +244,7 @@ func (d *DB) EmptyTrashItems(ctx context.Context, libraryID int64, missingBy tim
 	for {
 		var batch []RemovedItem
 		err := d.write(ctx, Background, func(tx *sql.Tx) (err error) {
-			ids, err := queryInts(tx, `SELECT i.id`+topMissing+` AND i.missing_since_at <= ? LIMIT 20`, libraryID, KindExtra, missingBy.UnixMilli())
+			ids, err := queryInts(tx, trashToEmpty, libraryID, KindExtra, missingBy.UnixMilli())
 			if err != nil {
 				return err
 			}

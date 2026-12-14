@@ -407,13 +407,16 @@ func (s *Service) childGroups(ctx context.Context, p Provider, locale Locale, it
 		if err != nil {
 			return err
 		}
-		// An episode's still, recorded for the picture pass as the title's own pictures are.
+		// An episode's still, recorded for the picture pass as the title's own pictures are:
+		// the whole group's together.
+		var stills []titlePictures
 		for i, id := range ids {
 			if id != 0 {
-				if err := s.storePictures(ctx, id, records[i].Pictures, "", db.Background); err != nil {
-					return err
-				}
+				stills = append(stills, titlePictures{id, records[i].Pictures})
 			}
+		}
+		if err := s.notePictures(ctx, stills); err != nil {
+			return err
 		}
 	}
 	return nil

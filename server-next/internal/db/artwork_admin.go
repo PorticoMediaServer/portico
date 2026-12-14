@@ -36,65 +36,122 @@ type NewPicture struct {
 
 // ProviderPictureURLs are the addresses of a title's provider pictures already fetched.
 func (d *DB) ProviderPictureURLs(ctx context.Context, itemID int64) (map[string]bool, error) {
-	rows, err := d.read.QueryContext(ctx, `SELECT source_url FROM images WHERE item_id = ? AND source = ? AND file_hash IS NOT NULL
-		AND source_url IS NOT NULL`, itemID, ImageFromProvider)
+	all, err := d.ProviderPictureURLsOf(ctx, []int64{itemID})
+	if err != nil {
+		return nil, err
+	}
+	if have := all[itemID]; have != nil {
+		return have, nil
+	}
+	return map[string]bool{}, nil
+}
+
+// ProviderPictureURLsOf is ProviderPictureURLs for several titles in one read, by title. A
+// title with none fetched has no entry.
+func (d *DB) ProviderPictureURLsOf(ctx context.Context, itemIDs []int64) (map[int64]map[string]bool, error) {
+	out := map[int64]map[string]bool{}
+	if len(itemIDs) == 0 {
+		return out, nil
+	}
+	rows, err := d.read.QueryContext(ctx, `SELECT g.item_id, g.source_url FROM json_each(?) j CROSS JOIN images g ON g.item_id = j.value
+		WHERE g.source = ? AND g.file_hash IS NOT NULL AND g.source_url IS NOT NULL`, idsJSON(itemIDs), ImageFromProvider)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]bool{}
 	for rows.Next() {
+		var item int64
 		var url string
-		if err := rows.Scan(&url); err != nil {
+		if err := rows.Scan(&item, &url); err != nil {
 			return nil, err
 		}
-		out[url] = true
+		if out[item] == nil {
+			out[item] = map[string]bool{}
+		}
+		out[item][url] = true
 	}
 	return out, rows.Err()
 }
+
+// TitlePictures are a provider's pictures of one title.
+type TitlePictures struct {
+	ItemID   int64
+	Pictures []NewPicture
+}
+
+// providerPicturesStep is how many titles' pictures one write records: a season's episodes
+// are one write or two, and a show of a thousand episodes in one group still lets other
+// writes in between.
+const providerPicturesStep = 200
 
 // AddProviderPictures records a provider's pictures of a title, after the server fetched them,
 // and works out again which is shown for each role: a picture beside the media, or one a
 // person chose, still comes first. One already recorded by its address is passed over.
 func (d *DB) AddProviderPictures(ctx context.Context, p Priority, itemID int64, pictures []NewPicture) error {
-	if len(pictures) == 0 {
-		return nil
+	return d.AddProviderPicturesOf(ctx, p, []TitlePictures{{ItemID: itemID, Pictures: pictures}})
+}
+
+// AddProviderPicturesOf is AddProviderPictures for several titles, in the order given, a
+// few hundred titles to a write: a season's episode stills are recorded together instead of
+// in a write, and a wait for the disk, for every episode.
+func (d *DB) AddProviderPicturesOf(ctx context.Context, p Priority, titles []TitlePictures) error {
+	var with []TitlePictures
+	for _, title := range titles {
+		if len(title.Pictures) > 0 {
+			with = append(with, title)
+		}
 	}
-	return d.write(ctx, p, func(tx *sql.Tx) error {
-		b := newBatchTx(tx)
-		defer b.close()
-		var library int64
-		if err := b.queryRow(`SELECT library_id FROM items WHERE id = ?`, itemID).Scan(&library); errors.Is(err, sql.ErrNoRows) {
-			return nil // gone since it was asked about
-		} else if err != nil {
+	for start := 0; start < len(with); start += providerPicturesStep {
+		step := with[start:min(len(with), start+providerPicturesStep)]
+		err := d.write(ctx, p, func(tx *sql.Tx) error {
+			b := newBatchTx(tx)
+			defer b.close()
+			for _, title := range step {
+				if err := addProviderPictures(b, title.ItemID, title.Pictures); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
 			return err
 		}
-		roles := map[ImageRole]bool{}
-		for _, pic := range pictures {
-			if err := checkCode("images.role", imageRoleNames, pic.Role); err != nil {
-				return err
-			}
-			res, err := b.exec(`INSERT INTO images (item_id, role, source, file_hash, source_url, width, height, language, position)
-				SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, (SELECT ifnull(max(position), -1) + 1 FROM images WHERE item_id = ?1 AND role = ?2)
-				WHERE NOT EXISTS (SELECT 1 FROM images WHERE item_id = ?1 AND source = ?3 AND source_url = ?5)`,
-				itemID, pic.Role, ImageFromProvider, nz(pic.Hash), pic.SourceURL, nz(pic.Width), nz(pic.Height), nz(pic.Language))
-			if err != nil {
-				return err
-			}
-			if n, _ := res.RowsAffected(); n == 1 {
-				roles[pic.Role] = true
-			}
+	}
+	return nil
+}
+
+func addProviderPictures(b *batchTx, itemID int64, pictures []NewPicture) error {
+	var library int64
+	if err := b.queryRow(`SELECT library_id FROM items WHERE id = ?`, itemID).Scan(&library); errors.Is(err, sql.ErrNoRows) {
+		return nil // gone since it was asked about
+	} else if err != nil {
+		return err
+	}
+	roles := map[ImageRole]bool{}
+	for _, pic := range pictures {
+		if err := checkCode("images.role", imageRoleNames, pic.Role); err != nil {
+			return err
 		}
-		for role := range roles {
-			if err := selectPicture(b, itemID, role); err != nil {
-				return err
-			}
+		res, err := b.exec(`INSERT INTO images (item_id, role, source, file_hash, source_url, width, height, language, position)
+			SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, (SELECT ifnull(max(position), -1) + 1 FROM images WHERE item_id = ?1 AND role = ?2)
+			WHERE NOT EXISTS (SELECT 1 FROM images WHERE item_id = ?1 AND source = ?3 AND source_url = ?5)`,
+			itemID, pic.Role, ImageFromProvider, nz(pic.Hash), pic.SourceURL, nz(pic.Width), nz(pic.Height), nz(pic.Language))
+		if err != nil {
+			return err
 		}
-		if len(roles) == 0 {
-			return nil
+		if n, _ := res.RowsAffected(); n == 1 {
+			roles[pic.Role] = true
 		}
-		return appendChange(tx, Change{At: time.Now().UnixMilli(), Topic: TopicItem, Op: OpUpdated, RefID: itemID, LibraryID: library})
-	})
+	}
+	for role := range roles {
+		if err := selectPicture(b, itemID, role); err != nil {
+			return err
+		}
+	}
+	if len(roles) == 0 {
+		return nil
+	}
+	return appendChange(b.tx, Change{At: time.Now().UnixMilli(), Topic: TopicItem, Op: OpUpdated, RefID: itemID, LibraryID: library})
 }
 
 // Picture is one picture a title could show for a role.

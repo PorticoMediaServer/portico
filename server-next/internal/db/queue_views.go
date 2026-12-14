@@ -36,6 +36,15 @@ func (c containerCursor) encode() string {
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
+// cardBatch is how many of a view's cards are read at once to fill a queue from what they hold:
+// few to begin with, as one artist can fill a queue alone, and more each time the cards turn
+// out to hold little.
+const cardBatch, cardBatchGrowth = 4, 4
+
+// containerViewItems reads the playable titles under a view's cards, in the view's order and
+// each card's own, up to limit, and says where to carry on. The cards come a batch at a time
+// and a batch's titles are read in one transaction: a card at a time, each with a transaction
+// for the card and another for its titles, a queue of a thousand albums took two thousand.
 func (d *DB) containerViewItems(ctx context.Context, v Viewer, q ItemQuery, limit int) (items []int64, next string, err error) {
 	var at containerCursor
 	if q.Cursor != "" {
@@ -44,47 +53,67 @@ func (d *DB) containerViewItems(ctx context.Context, v Viewer, q ItemQuery, limi
 			return nil, "", ErrCursorExpired
 		}
 	}
-	q.WithTotal, q.Limit, q.Cursor = false, 1, at.Next
+	q.WithTotal, q.Cursor = false, at.Next
+	batch := cardBatch
 	for len(items) < limit {
+		cards := []containerCursor{at}
 		if at.Holder == 0 {
+			q.Limit = min(batch, limit-len(items), maxPageSize)
+			batch *= cardBatchGrowth
 			page, err := d.queueCard(ctx, v, q)
 			if err != nil || len(page.Items) == 0 {
 				return items, "", err
 			}
-			card := page.Items[0]
-			at = containerCursor{Holder: card.ID, Kind: card.Kind, Next: page.NextCursor}
+			cards = cards[:0]
+			for n, card := range page.Items {
+				cards = append(cards, containerCursor{Holder: card.ID, Kind: card.Kind, Next: page.cursors[n]})
+			}
 		}
-		children, childNext, err := d.queueChildren(ctx, v, at, limit-len(items))
-		if err != nil {
-			return nil, "", err
+		var done bool
+		if items, next, done, err = d.queueCardChildren(ctx, v, cards, items, limit); err != nil || done {
+			return items, next, err
 		}
-		items = append(items, children...)
-		at.Child = childNext
-		if childNext != "" {
-			return items, at.encode(), nil
-		}
-		if at.Next == "" {
-			return items, "", nil
-		}
-		q.Cursor = at.Next
-		if len(items) == limit {
-			return items, (containerCursor{Next: at.Next}).encode(), nil
-		}
-		at = containerCursor{Next: at.Next}
+		at = containerCursor{}
+		q.Cursor = cards[len(cards)-1].Next
 	}
 	return items, "", nil
 }
 
-func (d *DB) queueChildren(ctx context.Context, v Viewer, at containerCursor, limit int) ([]int64, string, error) {
+// queueCardChildren adds the playable titles under some cards, in order, to items. done says
+// the read is over, with next where to carry on ("" at the end of the view): the limit was
+// reached or the view has no more cards. Otherwise every card was read whole and more follow.
+func (d *DB) queueCardChildren(ctx context.Context, v Viewer, cards []containerCursor, items []int64, limit int) ([]int64, string, bool, error) {
 	tx, err := d.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return nil, "", err
+		return nil, "", false, err
 	}
 	defer tx.Rollback()
 	acc, err := loadAccess(ctx, tx, v)
 	if err != nil {
-		return nil, "", err
+		return nil, "", false, err
 	}
+	for _, at := range cards {
+		children, childNext, err := queueChildren(ctx, tx, v, acc, at, limit-len(items))
+		if err != nil {
+			return nil, "", false, err
+		}
+		items = append(items, children...)
+		at.Child = childNext
+		switch {
+		case childNext != "":
+			return items, at.encode(), true, nil
+		case at.Next == "":
+			return items, "", true, nil
+		case len(items) == limit:
+			return items, (containerCursor{Next: at.Next}).encode(), true, nil
+		}
+	}
+	return items, "", false, nil
+}
+
+// queueChildren reads up to limit of the playable titles under one card, in the card's own
+// order, from where at.Child left off, and says where to carry on within the card.
+func queueChildren(ctx context.Context, tx *sql.Tx, v Viewer, acc access, at containerCursor, limit int) ([]int64, string, error) {
 	if at.Kind.Playable() {
 		items, err := ids(ctx, tx, `SELECT i.id FROM items i WHERE i.id = @holder AND `+acc.visible("i"),
 			append(v.args(), sql.Named("holder", at.Holder))...)
@@ -99,21 +128,17 @@ func (d *DB) queueChildren(ctx context.Context, v Viewer, at containerCursor, li
 	if err != nil || after != nil && !after.fits(spec) {
 		return nil, "", ErrCursorExpired
 	}
-	var page ItemPage
-	if err := listRun(ctx, tx, acc, w, spec, ItemQuery{Limit: limit}, after, false, &page); err != nil {
+	// Only the ids are wanted, so only the ids are read.
+	found, values, err := pageIDs(ctx, tx, w, spec, false, after, false, limit+1)
+	if err != nil {
 		return nil, "", err
 	}
 	next := ""
-	if len(page.Items) > limit {
-		last := page.Items[limit-1]
-		next = (listCursor{Sort: SortOrder, ID: last.ID, Values: last.sortValues}).encode()
-		page.Items = page.Items[:limit]
+	if len(found) > limit {
+		next = (listCursor{Sort: SortOrder, ID: found[limit-1], Values: values[limit-1]}).encode()
+		found = found[:limit]
 	}
-	items := make([]int64, len(page.Items))
-	for n, item := range page.Items {
-		items[n] = item.ID
-	}
-	return items, next, nil
+	return found, next, nil
 }
 
 func queueChildOrder(kind ItemKind) sortSpec {

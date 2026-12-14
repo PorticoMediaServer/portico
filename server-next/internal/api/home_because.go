@@ -7,27 +7,47 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 )
 
+// becauseHomeRows are the Because you watched rows, with their titles when Home asks for
+// them all (named is empty).
 func (s *Server) becauseHomeRows(r *http.Request, named string, skipHidden func(string) bool) ([]HomeRow, error) {
+	rows, seeds, err := s.becauseSeedRows(r, named, skipHidden)
+	if err != nil || named != "" {
+		return rows, err
+	}
+	for n := range rows {
+		if err := s.becausePage(r, &rows[n], seeds[n]); err != nil {
+			return nil, err
+		}
+	}
+	return rows, nil
+}
+
+// becauseSeedRows are the Because you watched rows without their titles, and the title each
+// one starts from.
+func (s *Server) becauseSeedRows(r *http.Request, named string, skipHidden func(string) bool) ([]HomeRow, []int64, error) {
 	seeds, err := s.db.BecauseSeeds(r.Context(), viewer(r), named)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	rows := []HomeRow{}
+	rows, from := []HomeRow{}, []int64{}
 	for _, seed := range seeds {
 		row := HomeRow{ID: "because:" + seed.PublicID, Title: "Because you watched " + seed.Title, Shape: "poster"}
 		if skipHidden != nil && skipHidden(row.ID) {
 			continue
 		}
-		if named == "" {
-			page, err := s.db.BecauseWatchedSeedPage(r.Context(), viewer(r), seed.ID, db.ItemQuery{Limit: 40})
-			if err != nil {
-				return nil, refuse(err)
-			}
-			row = s.homePage(row, page, false)
-		}
-		rows = append(rows, row)
+		rows, from = append(rows, row), append(from, seed.ID)
 	}
-	return rows, nil
+	return rows, from, nil
+}
+
+// becausePage reads a Because you watched row's first titles into it.
+func (s *Server) becausePage(r *http.Request, row *HomeRow, seed int64) error {
+	page, err := s.db.BecauseWatchedSeedPage(r.Context(), viewer(r), seed, db.ItemQuery{Limit: 40})
+	if err != nil {
+		return refuse(err)
+	}
+	*row = s.homePage(*row, page, false)
+	return nil
 }
 
 func (s *Server) becauseHomeRow(r *http.Request, id string) (HomeRow, int64, error) {

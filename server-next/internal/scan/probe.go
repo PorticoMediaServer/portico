@@ -54,8 +54,13 @@ var (
 	ErrNotMedia     = errors.New("the file is not a media file")
 )
 
+// What has been read is written when there are probeCommitBatch files of it or
+// probeCommitEvery has passed, whichever is first. Reading a film takes far longer than the
+// time, so the number only matters where reading is quick (a music library's tags): there a
+// hundred to a write is a fifth of the waits for the disk that twenty were, and one write
+// still holds the database for about as long as a scan's batch of files does.
 const (
-	probeCommitBatch = 20
+	probeCommitBatch = 100
 	probeCommitEvery = 500 * time.Millisecond
 )
 

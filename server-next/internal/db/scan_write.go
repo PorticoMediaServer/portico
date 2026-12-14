@@ -602,8 +602,15 @@ func (im *importer) ensureParts(mediaID int64, v *ImportVersion, facts versionFa
 			return err
 		}
 	}
-	_, err = im.exec(`UPDATE media SET size = ?, duration_ms = ? WHERE id = ?`, nz(facts.size), nz(facts.durationMS), mediaID)
-	return err
+	if _, err = im.exec(`UPDATE media SET size = ?, duration_ms = ? WHERE id = ?`, nz(facts.size), nz(facts.durationMS), mediaID); err != nil {
+		return err
+	}
+	// The version's size on disk changed with its files, and so the title's.
+	items, err := queryInts(im.tx, `SELECT item_id FROM media WHERE id = ?`, mediaID)
+	if err != nil {
+		return err
+	}
+	return im.versionsChanged(items...)
 }
 
 // settle works out again what is available, for every item whose files came, went or moved.

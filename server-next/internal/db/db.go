@@ -101,6 +101,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 		write.Close()
 		return nil, err
 	}
+	d.seedPlannerStats(ctx)
 	if d.read, err = openWithLimit(path, "ro", profile.readConns, profile.readCacheKiB, profile.keptStatements); err != nil {
 		write.Close()
 		return nil, err
@@ -256,6 +257,7 @@ func (d *DB) Close() error {
 	<-d.writerDone
 	<-d.helperDone
 	<-d.upgradesDone
+	d.closePlannerStats()
 	return errors.Join(d.UseTitleData(""), d.guide.close(), d.read.Close(), d.helper.Close(), d.writeConn.Close(), d.file.Close())
 }
 

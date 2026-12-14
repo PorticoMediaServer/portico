@@ -8,6 +8,13 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/childprocess"
 )
 
+// firstSegmentPoll is how often a window is looked at while its first segment is awaited,
+// for at most firstSegmentPollFor.
+const (
+	firstSegmentPoll    = 20 * time.Millisecond
+	firstSegmentPollFor = 3 * time.Second
+)
+
 // watchWindow enforces the throttle and published progress. When production
 // runs far enough ahead of the viewer, the converter process tree is paused
 // (SIGSTOP) and resumed (SIGCONT) once consumption drains down to half buffer;
@@ -30,8 +37,12 @@ func (h *HLS) watchWindow(
 		// them, so it runs at the pace a player waits at.
 		interval = 100 * time.Millisecond
 	}
-	tick := time.NewTicker(interval)
+	// Until the window's first segment is out, a player is waiting for exactly that, so
+	// the loop looks often. It settles to its usual pace once the segment is published, or
+	// after firstSegmentPollFor on a conversion slow to start.
+	tick := time.NewTicker(firstSegmentPoll)
 	defer tick.Stop()
+	starting, started := true, time.Now()
 	// progressed is when the converter last finished a segment, or started.
 	progressed, seen := time.Now(), from-1
 	for {
@@ -85,6 +96,10 @@ func (h *HLS) watchWindow(
 					return false
 				}
 				produced = min(produced, hlsSegmentCount(plan.Duration)-1)
+			}
+			if starting && (produced >= from || time.Since(started) > firstSegmentPollFor) {
+				starting = false
+				tick.Reset(interval)
 			}
 			h.mu.Lock()
 			window := h.windows[id]

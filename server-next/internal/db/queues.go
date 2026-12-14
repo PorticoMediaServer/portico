@@ -80,21 +80,28 @@ type QueueEntry struct {
 	ParentTitle string
 }
 
-func queueByID(ctx context.Context, tx *sql.Tx, v Viewer, acc access, publicID string) (Queue, error) {
-	var q Queue
-	var selection, source sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT q.id, q.public_id, q.device_id, q.medium, q.repeat, q.shuffle_seed, q.selection, q.source, q.revision,
+// queueHeader reads a queue's own row: what it is, where it stands and its revision, and
+// nothing about its entries. It is all a change to a queue needs before it is made; source is
+// what the queue was started from, as stored.
+func queueHeader(ctx context.Context, tx *sql.Tx, v Viewer, publicID string) (q Queue, source string, err error) {
+	var selection, from sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT q.id, q.public_id, q.device_id, q.medium, q.repeat, q.shuffle_seed, q.selection, q.source, q.revision,
 		ifnull(q.current_entry_id, 0), ifnull((SELECT position FROM queue_entries WHERE id = q.current_entry_id), -1), q.played_at
 		FROM play_queues q WHERE q.public_id = ? AND q.profile_id = ?`, publicID, v.ProfileID).
-		Scan(&q.ID, &q.PublicID, &q.DeviceID, &q.Medium, &q.Repeat, &q.seed, &selection, &source, &q.Revision, &q.CurrentEntry, &q.currentPosition, &q.PlayedAt)
+		Scan(&q.ID, &q.PublicID, &q.DeviceID, &q.Medium, &q.Repeat, &q.seed, &selection, &from, &q.Revision, &q.CurrentEntry, &q.currentPosition, &q.PlayedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return q, ErrNotFound
+		return q, "", ErrNotFound
 	}
+	q.Shuffled, q.Selection = q.seed.Valid, selection.String
+	return q, from.String, err
+}
+
+func queueByID(ctx context.Context, tx *sql.Tx, v Viewer, acc access, publicID string) (Queue, error) {
+	q, source, err := queueHeader(ctx, tx, v, publicID)
 	if err != nil {
 		return q, err
 	}
-	q.Shuffled, q.Selection = q.seed.Valid, selection.String
-	if q.Source, q.SourceLabel, err = queueSource(ctx, tx, v, acc, source.String); err != nil {
+	if q.Source, q.SourceLabel, err = queueSource(ctx, tx, v, acc, source); err != nil {
 		return q, err
 	}
 	var before, after, afterMS sql.NullInt64
@@ -381,13 +388,16 @@ func insertQueue(tx *sql.Tx, n NewQueue, publicID string) error {
 }
 
 // queueEdit is one change to a queue, run inside the transaction that checks the revision.
+// q is the queue's own row as the change found it (queueHeader): its counts are not read.
+// keepsOrder is set by a change that moves no entry, adds none and takes none away.
 type queueEdit struct {
-	ctx context.Context
-	tx  *sql.Tx
-	v   Viewer
-	acc access
-	q   Queue
-	now time.Time
+	ctx        context.Context
+	tx         *sql.Tx
+	v          Viewer
+	acc        access
+	q          Queue
+	now        time.Time
+	keepsOrder bool
 }
 
 // editQueue runs one change to a queue. With ifMatch not zero, the change is refused as
@@ -399,20 +409,26 @@ func (d *DB) editQueue(ctx context.Context, v Viewer, publicID string, ifMatch i
 		if err != nil {
 			return err
 		}
-		q, err := queueByID(ctx, tx, v, acc, publicID)
+		// Only the queue's own row is read before the change: counting its entries here, to
+		// count them again for the answer, read a queue of ten thousand twice for every skip.
+		q, _, err := queueHeader(ctx, tx, v, publicID)
 		if err != nil {
 			return err
 		}
 		if ifMatch != 0 && ifMatch != q.Revision {
 			return ErrStale
 		}
-		if err := fn(&queueEdit{ctx, tx, v, acc, q, now}); err != nil {
+		edit := &queueEdit{ctx: ctx, tx: tx, v: v, acc: acc, q: q, now: now}
+		if err := fn(edit); err != nil {
 			return err
 		}
-		// While a queue is not shuffled, the order it plays in is its original order.
-		if _, err := tx.Exec(`UPDATE queue_entries SET source_position = position WHERE queue_id = ?1 AND source_position <> position
-			AND (SELECT shuffle_seed FROM play_queues WHERE id = ?1) IS NULL`, q.ID); err != nil {
-			return err
+		// While a queue is not shuffled, the order it plays in is its original order. A change
+		// that moved nothing left every entry where that was already so.
+		if !edit.keepsOrder {
+			if _, err := tx.Exec(`UPDATE queue_entries SET source_position = position WHERE queue_id = ?1 AND source_position <> position
+				AND (SELECT shuffle_seed FROM play_queues WHERE id = ?1) IS NULL`, q.ID); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(`UPDATE play_queues SET revision = revision + 1 WHERE id = ?`, q.ID); err != nil {
 			return err
@@ -696,6 +712,7 @@ func (d *DB) ChangeQueue(ctx context.Context, v Viewer, publicID string, ifMatch
 // is answered as it stands without moving again.
 func (d *DB) StepQueue(ctx context.Context, v Viewer, publicID string, ifMatch int64, reason string, entryID, from int64, now time.Time) (Queue, error) {
 	q, err := d.editQueue(ctx, v, publicID, ifMatch, now, func(e *queueEdit) error {
+		e.keepsOrder = true // a step moves the queue's place, never an entry
 		if from != 0 && reason != "entry" && e.q.CurrentEntry != from {
 			return errAlreadyMoved
 		}

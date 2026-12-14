@@ -74,7 +74,7 @@ func storeWatched(b *batchTx, profileID, holder, library int64, watched bool, no
 	var res sql.Result
 	var err error
 	if watched {
-		res, err = b.exec(`INSERT INTO user_item_state (profile_id, item_id, played, updated_at) VALUES (?, ?, 1, ?)
+		res, err = b.exec(`INSERT INTO user_item_state (profile_id, item_id, played, updated_at, item_kind) VALUES (?1, ?2, 1, ?3, (SELECT kind FROM items WHERE id = ?2))
 			ON CONFLICT (profile_id, item_id) DO UPDATE SET played = 1, updated_at = excluded.updated_at WHERE played = 0`,
 			profileID, holder, now)
 	} else {

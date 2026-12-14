@@ -35,7 +35,7 @@ func TestBecauseWatchedUsesOwnHistoryAndLocalSignals(t *testing.T) {
 	}
 	exec(`INSERT INTO people(public_id,name,sort_name,updated_at) VALUES('local_writer','Writer','Writer',0)`)
 	for _, film := range films {
-		exec(`INSERT INTO credits(item_id,position,person_id,role) SELECT id,999,(SELECT id FROM people WHERE public_id='local_writer'),3 FROM items WHERE public_id=?`, film.ID)
+		exec(`INSERT INTO credits(item_id,position,person_id,role,library_id) SELECT id,999,(SELECT id FROM people WHERE public_id='local_writer'),3,library_id FROM items WHERE public_id=?`, film.ID)
 	}
 	profile := []int64{}
 	for _, who := range members {

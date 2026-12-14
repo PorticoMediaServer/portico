@@ -324,24 +324,17 @@ func (s *Service) storePictures(ctx context.Context, itemID int64, pictures []Pi
 	if s.Pictures == nil || len(pictures) == 0 {
 		return nil
 	}
+	if role == "" {
+		return s.notePictures(ctx, []titlePictures{{itemID, pictures}})
+	}
 	have, err := s.DB.ProviderPictureURLs(ctx, itemID)
 	if err != nil {
 		return err
 	}
-	firsts := map[string]bool{}
 	var found []db.NewPicture
 	for _, p := range pictures {
 		code, known := pictureRoles[p.Role]
-		switch {
-		case !known || p.URL == "", role != "" && p.Role != role, role == "" && firsts[p.Role]:
-			continue
-		}
-		firsts[p.Role] = true
-		if have[p.URL] {
-			continue
-		}
-		if role == "" {
-			found = append(found, db.NewPicture{Role: code, SourceURL: p.URL, Width: p.Width, Height: p.Height, Language: p.Language})
+		if !known || p.URL == "" || p.Role != role || have[p.URL] {
 			continue
 		}
 		data, err := fetchPicture(ctx, p.URL)
@@ -366,25 +359,66 @@ func (s *Service) storePictures(ctx context.Context, itemID int64, pictures []Pi
 	return s.DB.AddProviderPictures(ctx, priority, itemID, found)
 }
 
-// storeTitlePictures records the provider's pictures of a title a lookup or refresh asked
-// about and, for a show, those of each season the library has.
-func (s *Service) storeTitlePictures(ctx context.Context, itemID int64, record Record) error {
-	if err := s.storePictures(ctx, itemID, record.Pictures, "", db.Background); err != nil {
-		return err
-	}
-	if s.Pictures == nil || len(record.GroupPictures) == 0 {
+// titlePictures are the pictures a provider gave for one title.
+type titlePictures struct {
+	itemID   int64
+	pictures []Picture
+}
+
+// notePictures records, for the picture pass, the addresses of the provider's pictures that
+// the titles do not have yet: the first of each role. The titles of one lookup (a show and
+// its seasons, a season's episodes) are read together and written together, so a season of
+// episodes is one write and not one for every episode.
+func (s *Service) notePictures(ctx context.Context, titles []titlePictures) error {
+	if s.Pictures == nil {
 		return nil
 	}
-	seasons, err := s.DB.Seasons(ctx, itemID)
+	var ids []int64
+	for _, title := range titles {
+		if len(title.pictures) > 0 {
+			ids = append(ids, title.itemID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	have, err := s.DB.ProviderPictureURLsOf(ctx, ids)
 	if err != nil {
 		return err
 	}
-	for number, id := range seasons {
-		if err := s.storePictures(ctx, id, record.GroupPictures[number], "", db.Background); err != nil {
+	var found []db.TitlePictures
+	for _, title := range titles {
+		firsts := map[string]bool{}
+		var pictures []db.NewPicture
+		for _, p := range title.pictures {
+			code, known := pictureRoles[p.Role]
+			if !known || p.URL == "" || firsts[p.Role] {
+				continue
+			}
+			firsts[p.Role] = true
+			if !have[title.itemID][p.URL] {
+				pictures = append(pictures, db.NewPicture{Role: code, SourceURL: p.URL, Width: p.Width, Height: p.Height, Language: p.Language})
+			}
+		}
+		found = append(found, db.TitlePictures{ItemID: title.itemID, Pictures: pictures})
+	}
+	return s.DB.AddProviderPicturesOf(ctx, db.Background, found)
+}
+
+// storeTitlePictures records the provider's pictures of a title a lookup or refresh asked
+// about and, for a show, those of each season the library has.
+func (s *Service) storeTitlePictures(ctx context.Context, itemID int64, record Record) error {
+	titles := []titlePictures{{itemID, record.Pictures}}
+	if s.Pictures != nil && len(record.GroupPictures) > 0 {
+		seasons, err := s.DB.Seasons(ctx, itemID)
+		if err != nil {
 			return err
 		}
+		for number, id := range seasons {
+			titles = append(titles, titlePictures{id, record.GroupPictures[number]})
+		}
 	}
-	return nil
+	return s.notePictures(ctx, titles)
 }
 
 // CandidatePoster fetches the poster of a title offered as a match from its provider into the

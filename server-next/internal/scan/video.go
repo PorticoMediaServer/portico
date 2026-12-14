@@ -210,10 +210,13 @@ func (r *run) versions(f *folder, key func(*found) (string, bool)) []*version {
 			continue
 		}
 		// The longest media name this name starts with: "Film.en.srt" is Film's, not Fi's.
+		// The name is tried whole and then cut at each dot from the right, so the first
+		// media name found is the longest, whatever the number of media files.
 		name, best := stem(file.entry.Name), ""
-		for candidate := range byStem {
-			if (name == candidate || strings.HasPrefix(name, candidate+".")) && len(candidate) > len(best) {
-				best = candidate
+		for cut := len(name); cut > 0; cut = strings.LastIndexByte(name[:cut], '.') {
+			if byStem[name[:cut]] != nil {
+				best = name[:cut]
+				break
 			}
 		}
 		if best == "" {
@@ -274,7 +277,8 @@ func (r *run) filmUnits(f *folder) []unit {
 		for i := range u.items {
 			if item := &u.items[i]; item.Kind == db.KindMovie {
 				item.RereadLocal = reread
-				item.Images = r.pictures(f.files, stem(v.parts[0].entry.Name), db.ImagePoster, alone, reread)
+				name := stem(v.parts[0].entry.Name)
+				item.Images = r.pictures(f.art(name, alone), name, db.ImagePoster, alone, reread)
 			}
 		}
 		units = append(units, u)
@@ -461,7 +465,12 @@ func (r *run) episodeItems(f *folder, v *version, ep episode) []db.ImportItem {
 		// The show's and its seasons' pictures are in the show's own folder, which is this
 		// folder or one above it.
 		if folder == f.rel {
-			local = r.showPictures(folder, f.files, false)
+			// Read once for the folder, however many episodes it holds.
+			if f.show == nil {
+				read := r.showPictures(folder, f.files, false)
+				f.show = &read
+			}
+			local = *f.show
 		} else {
 			local = r.showPictures(folder, nil, false)
 		}
@@ -482,7 +491,7 @@ func (r *run) episodeItems(f *folder, v *version, ep episode) []db.ImportItem {
 	season := db.ImportItem{Kind: db.KindSeason, Title: seasonTitle, IndexNumber: &ep.season, ParentRow: 1, ChildKey: seasonKey(ep.season),
 		Images: local.seasons[ep.season]}
 	if _, isSeason := naming.SeasonFolder(path.Base(f.rel)); isSeason {
-		season.Images = append(season.Images, r.pictures(f.files, "", 0, true, false)...)
+		season.Images = append(season.Images, r.ownPictures(f)...)
 	}
 	items := []db.ImportItem{show, season}
 	if ep.decimal != "" {
@@ -537,7 +546,8 @@ func (r *run) episodeItems(f *folder, v *version, ep episode) []db.ImportItem {
 func (r *run) episodeLocal(f *folder, lead *found, item *db.ImportItem, season, episode, index int, multi, changedOnly bool) {
 	nfoPath := strings.TrimSuffix(lead.rel, path.Ext(lead.rel)) + ".nfo"
 	describe(item, r.episodeNFO(nfoPath, season, episode, index, multi), "episode")
-	item.Images = r.pictures(f.files, stem(lead.entry.Name), db.ImageThumb, false, changedOnly)
+	name := stem(lead.entry.Name)
+	item.Images = r.pictures(f.art(name, false), name, db.ImageThumb, false, changedOnly)
 }
 
 // episodeReread is one or more episodes already stored, found by their file, with what is beside it now.

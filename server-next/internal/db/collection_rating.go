@@ -45,6 +45,9 @@ func (b *batchTx) collectionsRated(collections ...int64) error {
 		if _, err := b.exec(`UPDATE item_tags SET rating_age = (SELECT rating_age FROM items WHERE id = ?1) WHERE item_id = ?1`, id); err != nil {
 			return err
 		}
+		if _, err := b.exec(`UPDATE credits SET rating_age = (SELECT rating_age FROM items WHERE id = ?1) WHERE item_id = ?1`, id); err != nil {
+			return err
+		}
 		if _, err := b.exec(`UPDATE items SET may_empty = 1 WHERE id = ? AND may_empty = 0 AND `+differsBelow, id); err != nil {
 			return err
 		}

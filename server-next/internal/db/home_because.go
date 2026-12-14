@@ -39,13 +39,20 @@ func (d *DB) BecauseSeeds(ctx context.Context, v Viewer, named string) ([]Becaus
 	seenCanonical := newCanonicalSet()
 	at, id := int64(1<<62), int64(1<<62)
 	for len(out) < 3 {
-		rows, err := queryAll(ctx, tx, `SELECT i.id,i.public_id,i.title,h.played_at,h.id FROM play_history h
+		// Films and episodes each have their own run of the profile's history, newest first, so
+		// the songs a profile played since are never read: a listener's last fifty thousand
+		// plays stood between this and its last three films.
+		played := func(kind ItemKind) string {
+			return `SELECT * FROM (SELECT i.id AS id,i.public_id AS public_id,i.title AS title,h.played_at AS played_at,h.id AS history
+   FROM play_history h INDEXED BY play_history_profile_kind
    CROSS JOIN items leaf ON leaf.id=h.item_id CROSS JOIN items i ON i.id=ifnull(leaf.root_id,leaf.id)
    LEFT JOIN user_item_state s ON s.profile_id=@viewer_profile AND s.item_id=i.id
-   WHERE `+historyShown+` AND h.played_at>`+tasteSince+` AND (h.played_at,h.id)<(@at,@history)
-    AND leaf.kind IN (`+itoa(int64(KindMovie))+`,`+itoa(int64(KindEpisode))+`) AND i.kind IN (`+itoa(int64(KindMovie))+`,`+itoa(int64(KindShow))+`)
+   WHERE ` + historyShown + ` AND h.item_kind=` + itoa(int64(kind)) + ` AND h.played_at>` + tasteSince + ` AND (h.played_at,h.id)<(@at,@history)
+    AND leaf.kind=` + itoa(int64(kind)) + ` AND i.kind IN (` + itoa(int64(KindMovie)) + `,` + itoa(int64(KindShow)) + `)
     AND (@named='' OR i.public_id=@named) AND ifnull(s.hidden,0)=0 AND ifnull(s.rating,10)>4
-    AND `+acc.visible("leaf")+` AND `+acc.visible("i")+` ORDER BY h.played_at DESC,h.id DESC LIMIT 50`,
+    AND ` + acc.visible("leaf") + ` AND ` + acc.visible("i") + ` ORDER BY h.played_at DESC,h.id DESC LIMIT 50)`
+		}
+		rows, err := queryAll(ctx, tx, played(KindMovie)+` UNION ALL `+played(KindEpisode)+` ORDER BY played_at DESC,history DESC LIMIT 50`,
 			append(v.args(), sql.Named("at", at), sql.Named("history", id), sql.Named("named", named)),
 			func(p *play) []any { return []any{&p.ID, &p.PublicID, &p.Title, &p.at, &p.history} })
 		if err != nil {
