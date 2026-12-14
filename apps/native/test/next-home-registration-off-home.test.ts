@@ -51,7 +51,7 @@ test('Home rows reporting while another page is open raise no error toast, and H
     assert.deepEqual([continueRow?.id, recentRow?.id], ['continue', 'recently_added']);
     runtime.setHomeWindow(continueRow, 0, 0, 0, true);
     runtime.setHomeWindow(recentRow, 1, 0, 0, true);
-    assert.equal(runtime.homeMenuRow('home-row:recently_added'), recentRow, 'both rows register while Home is on screen');
+    assert.equal(runtime.homeMenuRow?.('home-row:recently_added'), recentRow, 'both rows register while Home is on screen');
 
     shell.navigation.open({kind: 'shell', destination: {kind: 'live'}}, shell.authority());
     assert.equal(destination(), 'live');
@@ -64,7 +64,7 @@ test('Home rows reporting while another page is open raise no error toast, and H
 
     shell.navigation.open({kind: 'shell', destination: {kind: 'home'}}, shell.authority());
     assert.equal(destination(), 'home');
-    assert.equal(runtime.homeMenuRow('home-row:recently_added'), rows()[1], 'back on Home, the row that stayed registers against the new document');
+    assert.equal(runtime.homeMenuRow?.('home-row:recently_added'), rows()[1], 'back on Home, the row that stayed registers against the new document');
     assert.deepEqual(toasts(), []);
   } finally {
     console.warn = warn;
