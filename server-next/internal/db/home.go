@@ -143,17 +143,6 @@ func (d *DB) continueItems(ctx context.Context, v Viewer, kinds []ItemKind, libr
 // limit is -1 for all of Home's source; show is 0 for Home or one show's detail page.
 // A show's play target ignores Home dismissal.
 func continueNext(ctx context.Context, tx *sql.Tx, v Viewer, acc access, library string, items []Item, started []int64, limit int, show int64) ([]Item, error) {
-	scope := ` AND p.last_played_at > ifnull(p.continue_dismissed_at, 0)`
-	whole := ` AND NOT EXISTS (SELECT 1 FROM user_item_state done WHERE done.profile_id = @viewer_profile AND done.item_id = e.root_id AND done.played = 1)`
-	dismissed := `@at > ifnull(s.continue_dismissed_at, 0)`
-	from := `user_item_state p CROSS JOIN items e ON e.id = p.item_id`
-	if show != 0 {
-		scope = fmt.Sprintf(" AND e.root_id = %d", show)
-		from = `items e CROSS JOIN user_item_state p ON p.item_id=e.id`
-		whole = ""
-		dismissed = "1"
-	}
-
 	within := ""
 	if library != "" {
 		libraries, err := librariesInScope(ctx, tx, acc, library)
@@ -162,21 +151,10 @@ func continueNext(ctx context.Context, tx *sql.Tx, v Viewer, acc access, library
 		}
 		within = " AND e.library_id IN " + intList(libraries)
 	}
-	type recentEpisode struct{ root, last, season, number, at int64 }
-	recent, err := queryAll(ctx, tx, `SELECT root, last, season, number, at FROM (
-		SELECT e.root_id AS root, e.id AS last, ifnull(e.parent_index, 0) AS season,
-			ifnull(e.index_number, 0) AS number, p.last_played_at AS at,
-			row_number() OVER (PARTITION BY e.root_id ORDER BY p.last_played_at DESC,
-				e.parent_index DESC, e.index_number DESC, e.id DESC) AS chosen
-		FROM `+from+`
-		WHERE p.profile_id = @viewer_profile AND p.played = 1 AND p.last_played_at IS NOT NULL
-			`+scope+`
-			AND e.kind = @episode AND e.root_id IS NOT NULL AND `+acc.visibleLeaf("e")+within+whole+`
-		) WHERE chosen = 1 ORDER BY at DESC`,
-		append(v.args(), sql.Named("episode", KindEpisode)),
-		func(e *recentEpisode) []any { return []any{&e.root, &e.last, &e.season, &e.number, &e.at} })
-	if err != nil {
-		return nil, err
+	// The shows to offer a next episode of, the most recently watched first, a few at a time.
+	more := watchedShows(ctx, tx, v, acc, within, limit)
+	if show != 0 {
+		more = oneWatchedShow(ctx, tx, v, acc, show)
 	}
 	seen, activity := map[int64]bool{}, map[int64]int64{}
 	for _, item := range items {
@@ -188,47 +166,62 @@ func continueNext(ctx context.Context, tx *sql.Tx, v Viewer, acc access, library
 	for _, root := range started {
 		seen[root] = true
 	}
-	if len(recent) == 0 {
-		return items, nil
-	}
-	nextEpisodeSQL := `SELECT ` + itemColumns(acc) + `, ` + dismissed + itemFrom + `
-		i.root_id = @root AND i.kind = @episode
-		AND (ifnull(i.parent_index, 0), ifnull(i.index_number, 0), i.id) > (@season, @number, @last)
-		AND (@season = 0 OR ifnull(i.parent_index, 0) > 0) AND ` + acc.visibleLeaf("i") + `
-		AND ifnull(s.played, 0) = 0
-		ORDER BY i.parent_index, i.index_number, i.id LIMIT 1`
-	for _, previous := range recent {
-		if limit >= 0 {
-			// The shows still to look at were played no later than this one: once a row's worth
-			// of titles is newer, none of their next episodes can be among them.
-			newer := 0
-			for _, item := range items {
-				if activity[item.ID] > previous.at {
-					newer++
-				}
-			}
-			if newer >= limit {
-				break
-			}
-		}
-		if seen[previous.root] {
-			continue
-		}
-		var next Item
-		var notDismissed bool
-		err := scanItem(tx.QueryRowContext(ctx, nextEpisodeSQL,
-			append(v.args(), sql.Named("root", previous.root), sql.Named("episode", KindEpisode), sql.Named("at", previous.at),
-				sql.Named("season", previous.season), sql.Named("number", previous.number), sql.Named("last", previous.last))...), &next, &notDismissed)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
+	added := false
+	for {
+		recent, err := more()
 		if err != nil {
 			return nil, err
 		}
-		if notDismissed {
-			items = append(items, next)
-			activity[next.ID] = previous.at
+		if len(recent) == 0 {
+			break
 		}
+		// A row's worth of shows at a time: each batch is one look for all its next episodes.
+		full := false
+		for len(recent) > 0 && !full {
+			batch := recent[:min(len(recent), nextEpisodeBatch)]
+			recent = recent[len(batch):]
+			var ask []recentEpisode
+			for _, previous := range batch {
+				if !seen[previous.root] {
+					ask = append(ask, previous)
+				}
+			}
+			found, err := nextEpisodes(ctx, tx, v, acc, ask)
+			if err != nil {
+				return nil, err
+			}
+			for _, previous := range batch {
+				if limit >= 0 {
+					// The shows still to look at were played no later than this one: once a row's worth
+					// of titles is newer, none of their next episodes can be among them.
+					newer := 0
+					for _, item := range items {
+						if activity[item.ID] > previous.at {
+							newer++
+						}
+					}
+					if newer >= limit {
+						full = true
+						break
+					}
+				}
+				next, ok := found[previous.root]
+				if seen[previous.root] || !ok {
+					continue
+				}
+				if show != 0 || previous.at > next.dismissedAt {
+					items = append(items, next.Item)
+					activity[next.ID] = previous.at
+					added = true
+				}
+			}
+		}
+		if full {
+			break
+		}
+	}
+	if !added {
+		return items, nil
 	}
 	slices.SortFunc(items, func(a, b Item) int {
 		return cmp.Or(cmp.Compare(activity[b.ID], activity[a.ID]), cmp.Compare(b.ID, a.ID))

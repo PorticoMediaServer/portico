@@ -433,8 +433,8 @@ func (w *stateWriter) load(itemID int64) (stateRow, error) {
 // store is the one write to user_item_state.
 func (w *stateWriter) store(itemID int64, row stateRow) error {
 	_, err := w.exec(`INSERT INTO user_item_state (profile_id, item_id, position_ms, position_text, position_at, played, played_at,
-		favorite, favorite_at, in_list, in_list_at, hidden, hidden_at, rating, rating_at, last_played_at, continue_dismissed_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		favorite, favorite_at, in_list, in_list_at, hidden, hidden_at, rating, rating_at, last_played_at, continue_dismissed_at, updated_at, item_kind)
+		VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, (SELECT kind FROM items WHERE id = ?2))
 		ON CONFLICT (profile_id, item_id) DO UPDATE SET position_ms = excluded.position_ms, position_text = excluded.position_text,
 			position_at = excluded.position_at, played = excluded.played, played_at = excluded.played_at,
 			favorite = excluded.favorite, favorite_at = excluded.favorite_at, in_list = excluded.in_list,
@@ -487,8 +487,8 @@ func (w *stateWriter) markLeaves(holderID int64, watched bool, at int64) (*undoO
 		return nil, err
 	}
 	for _, leaf := range offer.leaves {
-		if _, err := w.exec(`INSERT INTO user_item_state (profile_id, item_id, played, played_at, position_at, updated_at)
-			VALUES (?1, ?2, ?3, ?4, ?4, ?5) ON CONFLICT (profile_id, item_id) DO UPDATE SET played = excluded.played,
+		if _, err := w.exec(`INSERT INTO user_item_state (profile_id, item_id, played, played_at, position_at, updated_at, item_kind)
+			VALUES (?1, ?2, ?3, ?4, ?4, ?5, (SELECT kind FROM items WHERE id = ?2)) ON CONFLICT (profile_id, item_id) DO UPDATE SET played = excluded.played,
 			played_at = excluded.played_at, updated_at = excluded.updated_at,
 			position_ms = CASE WHEN ifnull(position_at, 0) <= ?4 THEN NULL ELSE position_ms END,
 			position_text = CASE WHEN ifnull(position_at, 0) <= ?4 THEN NULL ELSE position_text END,

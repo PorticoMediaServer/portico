@@ -7,6 +7,29 @@
 -- memory. Setup, remote access and the Portico Account link need no table either: their
 -- state is settings rows, columns on users, auth_codes kinds and key files.
 
+-- ---------------------------------------------------------------------------------------
+-- G. Playback
+-- ---------------------------------------------------------------------------------------
+
+-- "This way of delivering this file failed on this device's player." Planning starts with the
+-- next way until expires_at, then tries this one again. It belongs to the device and the file,
+-- so it holds for every profile on the device and outlives a sign-out and a restart.
+CREATE TABLE playback_route_failures (
+  id         INTEGER NOT NULL PRIMARY KEY,
+  public_id  TEXT    NOT NULL UNIQUE,
+  device_id  INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  file_id    INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  player     TEXT    NOT NULL,
+  route      TEXT    NOT NULL,
+  code       TEXT    NOT NULL,
+  detail     TEXT,
+  failed_at  INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  UNIQUE (device_id, file_id, player, route)
+) STRICT;
+CREATE INDEX playback_route_failures_file ON playback_route_failures (file_id);
+CREATE INDEX playback_route_failures_expiry ON playback_route_failures (expires_at);
+
 -- large. Titles processed by a profile job; names and visibility are read from the current item.
 -- These go with the job at its existing 30-day tidy-up, or with a deleted title.
 CREATE TABLE job_item_outcomes (
@@ -593,3 +616,30 @@ CREATE INDEX user_item_state_in_progress ON user_item_state (profile_id, last_pl
 -- those profiles instead of scanning every preference row.
 CREATE INDEX preferences_shared_activity ON preferences (profile_id)
   WHERE key = 'privacy.showActivityToMembers' AND value = 'true' AND device_class = '' AND device_id IS NULL;
+
+-- A library's trash: its missing titles, the longest missing first. Emptying the trash and
+-- listing it read only these, and nothing at all while the library has no missing title.
+CREATE INDEX items_missing ON items (library_id, missing_since_at, id) WHERE available = 0;
+
+-- A library's titles of one kind by content rating, ending with rating_age as the list indexes
+-- do: the content-rating filter's counts are read from it without a row of items. And by
+-- critic rating and by what their versions take on disk, for pages in those orders.
+CREATE INDEX items_by_content_rating ON items (library_id, kind, content_rating, rating_age);
+CREATE INDEX items_by_critic_rating ON items (library_id, kind, critic_rating, id, rating_age);
+CREATE INDEX items_by_file_size ON items (library_id, kind, file_size, id, rating_age);
+
+-- A profile's plays of one kind, newest first, without the plays made while its history was
+-- paused: the songs it played lately and the films and episodes its "Because you watched"
+-- rows start from are read apart from everything else it played.
+CREATE INDEX play_history_profile_kind ON play_history (profile_id, item_kind, played_at DESC, id DESC)
+  WHERE hidden_from_profile = 0;
+
+-- The titles a profile has played or rated, in the order of the count or the rating: a library
+-- sorted by either is read from the profile's few own values, in order, and stopped at a page.
+CREATE INDEX user_item_state_play_count ON user_item_state (profile_id, play_count, item_id) WHERE play_count > 0;
+CREATE INDEX user_item_state_rating ON user_item_state (profile_id, rating, item_id) WHERE rating IS NOT NULL;
+
+-- The episodes a profile has watched, newest first: Continue Watching finds the shows to offer
+-- a next episode of from the newest of these, whatever else the profile has played.
+CREATE INDEX user_item_state_watched_episodes ON user_item_state (profile_id, last_played_at, item_id)
+  WHERE played = 1 AND item_kind = 4 AND last_played_at IS NOT NULL;

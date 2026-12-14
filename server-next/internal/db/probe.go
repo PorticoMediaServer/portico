@@ -4,7 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"path"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/sorttext"
@@ -123,6 +126,11 @@ func storeProbe(b *batchTx, p *Probe, now int64) error {
 			p.Problem, now, p.FileID, p.Size, p.ModifiedNS, p.Problem)
 		return err
 	}
+	// What the file held before, to tell afterwards whether this reading changed anything.
+	before, err := probedFile(b.tx, p.FileID)
+	if err != nil {
+		return err
+	}
 	res, err := b.exec(`UPDATE files SET probed_at = ?, container = ?, duration_ms = ?, bitrate = ?, audio_exact = NULL, problem = NULL,
 		extra = json_remove(CASE WHEN ? = '' THEN json_remove(ifnull(extra, '{}'), '$.title') ELSE json_set(ifnull(extra, '{}'), '$.title', ?) END, '$.packets')
 		WHERE id = ? AND size = ? AND modified_ns = ?`, now, nz(p.Container), nz(p.DurationMS), nz(p.Bitrate), p.Title, p.Title,
@@ -168,8 +176,17 @@ func storeProbe(b *batchTx, p *Probe, now int64) error {
 	if err := rows.Close(); err != nil {
 		return err
 	}
+	after, err := probedFile(b.tx, p.FileID)
+	if err != nil {
+		return err
+	}
+	fileSame := before == after
 	facts := streamFacts(p.Streams)
 	for _, v := range versions {
+		was, err := probedVersion(b.tx, v.id, v.item)
+		if err != nil {
+			return err
+		}
 		if v.position == 0 {
 			if _, err := b.exec(`UPDATE media SET container = ?, bitrate = ?, width = ?, height = ?, video_codec = ?, audio_codec = ?,
 				audio_channels = ?, hdr = ? WHERE id = ?`, nz(p.Container), nz(p.Bitrate), nz(facts.width), nz(facts.height),
@@ -206,11 +223,78 @@ func storeProbe(b *batchTx, p *Probe, now int64) error {
 				return err
 			}
 		}
+		// A file read again and found as it was (Scan all files does this to a whole library)
+		// changes nothing anyone can see, so nothing is announced: the apps and the search
+		// index are not sent to read every title again.
+		is, err := probedVersion(b.tx, v.id, v.item)
+		if err != nil {
+			return err
+		}
+		if fileSame && was == is {
+			continue
+		}
 		if err := appendChange(b.tx, Change{At: now, Topic: TopicItem, Op: OpUpdated, RefID: v.item, LibraryID: v.library}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// probedFile is what reading a file writes about the file itself, as text to compare: its
+// own facts and its tracks, in track order. When it was read is left out.
+func probedFile(tx *sql.Tx, fileID int64) (string, error) {
+	file, err := rowsText(tx, []string{"probed_at"}, `SELECT * FROM files WHERE id = ?`, fileID)
+	if err != nil {
+		return "", err
+	}
+	streams, err := rowsText(tx, nil, `SELECT * FROM media_streams WHERE file_id = ? ORDER BY stream_index`, fileID)
+	return file + streams, err
+}
+
+// probedVersion is what reading a file can change in a version it is part of and in the
+// version's title, as text to compare: the version, its chapters and the title's own row.
+func probedVersion(tx *sql.Tx, mediaID, itemID int64) (string, error) {
+	version, err := rowsText(tx, nil, `SELECT * FROM media WHERE id = ?`, mediaID)
+	if err != nil {
+		return "", err
+	}
+	chapters, err := rowsText(tx, []string{"id"}, `SELECT * FROM media_markers WHERE media_id = ? AND source = ? ORDER BY id`, mediaID, MarkerFromFile)
+	if err != nil {
+		return "", err
+	}
+	title, err := rowsText(tx, []string{"updated_at"}, `SELECT * FROM items WHERE id = ?`, itemID)
+	return version + chapters + title, err
+}
+
+// rowsText is the rows a query gives, written out column by column without the columns
+// named: enough to say whether two readings of the same rows differ.
+func rowsText(tx *sql.Tx, without []string, query string, args ...any) (string, error) {
+	rows, err := tx.Query(query, args...)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	columns, err := rows.Columns()
+	if err != nil {
+		return "", err
+	}
+	values, into := make([]any, len(columns)), make([]any, len(columns))
+	for n := range values {
+		into[n] = &values[n]
+	}
+	var out strings.Builder
+	for rows.Next() {
+		if err := rows.Scan(into...); err != nil {
+			return "", err
+		}
+		for n, column := range columns {
+			if !slices.Contains(without, column) {
+				fmt.Fprintf(&out, "%T %v\x1f", values[n], values[n])
+			}
+		}
+		out.WriteByte('\n')
+	}
+	return out.String(), rows.Err()
 }
 
 // providerLocal is the metadata provider of a library that uses local metadata only.
@@ -291,24 +375,34 @@ func (d *DB) ForgetProbes(ctx context.Context, libraryID int64) error {
 	return d.ForgetFolderProbes(ctx, libraryID, 0)
 }
 
+// forgetProbesStep and forgetProbesEnd are one step of ForgetFolderProbes, with the condition
+// on the folder between them.
+const (
+	forgetProbesStep = `UPDATE files SET probed_at = NULL WHERE id IN (SELECT f.id FROM files f
+		CROSS JOIN directories d ON d.id = f.directory_id CROSS JOIN library_paths p ON p.id = d.library_path_id
+		WHERE f.id > ? AND p.library_id = ? AND f.role = 1 AND f.probed_at IS NOT NULL`
+	forgetProbesEnd = ` ORDER BY f.id LIMIT 500) RETURNING id`
+)
+
 // ForgetFolderProbes leaves the other folders' measurements intact; 0 means the whole library.
+// It works through the files in id order, 500 at a time, and each step starts after the last
+// file the step before reached, so a step never reads again what an earlier one cleared.
 func (d *DB) ForgetFolderProbes(ctx context.Context, libraryID, pathID int64) error {
 	folder := ""
-	args := []any{libraryID}
 	if pathID != 0 {
-		folder = " AND p.id = ?"
-		args = append(args, pathID)
+		folder = " AND p.id = " + itoa(pathID)
 	}
+	var after int64
 	for {
-		var n int64
+		n := 0
 		err := d.write(ctx, Background, func(tx *sql.Tx) error {
-			res, err := tx.Exec(`UPDATE files SET probed_at = NULL WHERE id IN (SELECT f.id FROM files f JOIN directories d ON d.id = f.directory_id
-				JOIN library_paths p ON p.id = d.library_path_id WHERE p.library_id = ? AND f.role = 1 AND f.probed_at IS NOT NULL
-				`+folder+` LIMIT 500)`, args...)
+			ids, err := queryInts(tx, forgetProbesStep+folder+forgetProbesEnd, after, libraryID)
 			if err != nil {
 				return err
 			}
-			n, _ = res.RowsAffected()
+			if n = len(ids); n > 0 {
+				after = slices.Max(ids)
+			}
 			return nil
 		})
 		if err != nil || n == 0 {

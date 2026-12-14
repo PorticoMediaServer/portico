@@ -504,7 +504,7 @@ func TestCrossLibraryHomeRowsDeduplicateCanonicalTitles(t *testing.T) {
 	// 3. "Because you watched ..." cross-library dedup (seeds & candidates).
 	// Link all films (including both library copies, Local Classic, Dune 1984 & 2021) via a shared director.
 	exec(`INSERT INTO people(public_id,name,sort_name,updated_at) VALUES('shared_dir','Director','Director',0)`)
-	exec(`INSERT INTO credits(item_id,position,person_id,role) SELECT id,0,(SELECT id FROM people WHERE public_id='shared_dir'),2 FROM items WHERE kind=?`, db.KindMovie)
+	exec(`INSERT INTO credits(item_id,position,person_id,role,library_id) SELECT id,0,(SELECT id FROM people WHERE public_id='shared_dir'),2,library_id FROM items WHERE kind=?`, db.KindMovie)
 
 	ownerAccess, _ := s.tokens.CheckAccess(owner, time.Now())
 	now := time.Now().Add(-time.Minute).UnixMilli()

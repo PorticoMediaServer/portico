@@ -227,7 +227,7 @@ func TestDeleteMemberBatchesLargeTablesAndPreservesPlayHistory(t *testing.T) {
 			}
 			dlID, _ := dlres.LastInsertId()
 			for n, itemID := range itemIDs {
-				if _, err := tx.Exec(`INSERT INTO user_item_state (profile_id, item_id, played, updated_at) VALUES (?, ?, 1, 1)`, pid, itemID); err != nil {
+				if _, err := tx.Exec(`INSERT INTO user_item_state (profile_id, item_id, played, updated_at, item_kind) VALUES (?1, ?2, 1, 1, (SELECT kind FROM items WHERE id = ?2))`, pid, itemID); err != nil {
 					return err
 				}
 				if _, err := tx.Exec(`INSERT INTO list_entries (list_id, item_id, position, added_at) VALUES (?, ?, ?, 1)`, listID, itemID, (n+1)*100); err != nil {

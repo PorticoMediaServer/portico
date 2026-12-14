@@ -65,9 +65,12 @@ func (d *DB) HomeQueueSource(ctx context.Context, v Viewer, row string, q ItemQu
 	return HomeQueueSource{Query: q, IDs: q.homeIDs, Recent: q.homeRecent, Released: q.homeReleased, Popular: q.homePopular, Unplayed: q.homeUnplayed, Dedup: q.homeDedup, HomeOnly: q.homeOnly}, nil
 }
 
-// queueCard reads one ranked Home card using only a short run of the kept ids. A CASE over
-// an entire recommendation ranking would make every refill sort the whole ranking again.
+// queueCard reads the next cards of a view, up to q.Limit, each with where the view carries on
+// after it (ItemPage.cursors). A ranked Home row is read using only a short run of the kept
+// ids: a CASE over an entire recommendation ranking would make every refill sort the whole
+// ranking again.
 func (d *DB) queueCard(ctx context.Context, v Viewer, q ItemQuery) (ItemPage, error) {
+	q.eachCursor = true
 	if q.homeIDs == nil || q.Sort != SortOrder {
 		return d.Items(ctx, v, q)
 	}
@@ -99,18 +102,19 @@ func (d *DB) queueCard(ctx context.Context, v Viewer, q ItemQuery) (ItemPage, er
 			at += step
 		}
 		read := q
-		read.homeIDs, read.Desc, read.Cursor = batch, false, ""
+		read.homeIDs, read.Desc, read.Cursor, read.eachCursor = batch, false, "", false
 		page, err := d.Items(ctx, v, read)
 		if err != nil {
 			return page, err
 		}
 		if len(page.Items) > 0 {
-			card := page.Items[0]
-			place := positions[card.ID]
-			page.NextCursor = ""
-			if place+step >= 0 && place+step < len(q.homeIDs) {
-				page.NextCursor = (listCursor{Sort: SortOrder, Desc: q.Desc, ID: card.ID, Values: []any{int64(place)}}).encode()
+			page.cursors = make([]string, len(page.Items))
+			for n, card := range page.Items {
+				if place := positions[card.ID]; place+step >= 0 && place+step < len(q.homeIDs) {
+					page.cursors[n] = (listCursor{Sort: SortOrder, Desc: q.Desc, ID: card.ID, Values: []any{int64(place)}}).encode()
+				}
 			}
+			page.NextCursor = page.cursors[len(page.Items)-1]
 			return page, nil
 		}
 	}

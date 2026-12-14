@@ -470,7 +470,12 @@ func earlierCanonicalSiblings(
 		}
 	}
 
-	// 2. Siblings matching (kind, normalized title, year[, root]) via items_by_year.
+	// 2. Siblings matching (kind, normalized title, year[, root]). A copy of a title in another
+	// library sorts where the title does: under its own sort key, or the key its name has in
+	// that library's language. Only the titles at those keys are read, through the title index,
+	// where every title of every year on the page was read, twenty-five years of a library for
+	// one page of forty. A copy whose sort title a person changed is not found this way, and is
+	// then shown beside the other: no title is ever left out.
 	if len(yearsByKind) > 0 {
 		kinds := make([]ItemKind, 0, len(yearsByKind))
 		for k := range yearsByKind {
@@ -489,14 +494,32 @@ func earlierCanonicalSiblings(
 			if len(visLibs) <= 1 {
 				continue
 			}
+			languages, err := queryAll(ctx, tx, `SELECT DISTINCT ifnull(language, '') FROM libraries WHERE id IN `+intList(visLibs), nil,
+				func(l *string) []any { return []any{l} })
+			if err != nil {
+				return nil, err
+			}
+			keySeen := map[string]bool{}
+			var keys []string
+			for _, it := range batch {
+				if _, ok := batchCIDs[it.ID].fallbackKey(); !ok || it.Kind != kind {
+					continue
+				}
+				for _, key := range append([]string{it.sortTitle, sorttext.Key(it.Title, "", "")}, canonicalSortKeys(it.Title, languages)...) {
+					if !keySeen[key] {
+						keySeen[key] = true
+						keys = append(keys, key)
+					}
+				}
+			}
 			years := make([]int64, len(yearsByKind[kind]))
 			for n, y := range yearsByKind[kind] {
 				years[n] = int64(y)
 			}
 			rows, err := queryAll(ctx, tx, `SELECT i.id, i.kind, i.title, ifnull(i.year, 0), `+canonicalRootSQL+
-				` FROM items i WHERE i.library_id IN `+intList(visLibs)+` AND i.kind = `+strconv.Itoa(int(kind))+
-				` AND i.year IN `+intList(years),
-				nil, func(r *yearRow) []any { return []any{&r.id, &r.kind, &r.title, &r.year, &r.rootTitle} })
+				` FROM items i INDEXED BY items_by_title WHERE i.library_id IN `+intList(visLibs)+` AND i.kind = `+strconv.Itoa(int(kind))+
+				` AND i.sort_title IN (SELECT value FROM json_each(@titles)) AND i.year IN `+intList(years),
+				[]any{sql.Named("titles", encodeStrings(keys))}, func(r *yearRow) []any { return []any{&r.id, &r.kind, &r.title, &r.year, &r.rootTitle} })
 			if err != nil {
 				return nil, err
 			}
@@ -712,43 +735,69 @@ func listRunDedup(ctx context.Context, tx *sql.Tx, acc access, where *query, spe
 	return nil
 }
 
-// dedupTotal counts distinct canonical titles matching where.pageWhere().
-func dedupTotal(ctx context.Context, tx *sql.Tx, where *query) (int, error) {
-	type row struct {
-		id        int64
-		kind      ItemKind
-		title     string
-		year      int
-		rootTitle string
+// canonicalSortKeys is the sort key a title has in a library of each of these languages.
+func canonicalSortKeys(title string, languages []string) []string {
+	keys := make([]string, len(languages))
+	for n, language := range languages {
+		keys[n] = sorttext.Key(title, "", language)
 	}
-	rows, err := queryAll(ctx, tx, `SELECT i.id, i.kind, i.title, ifnull(i.year, 0), `+canonicalRootSQL+
-		` FROM `+where.from+` WHERE `+where.pageWhere(), where.args,
-		func(r *row) []any { return []any{&r.id, &r.kind, &r.title, &r.year, &r.rootTitle} })
-	if err != nil || len(rows) <= 1 {
-		return len(rows), err
-	}
-	itemIDs := make([]int64, len(rows))
-	for n, r := range rows {
-		itemIDs[n] = r.id
-	}
-	extByID, err := loadExternalIDsFor(ctx, tx, itemIDs)
+	return keys
+}
+
+// dedupTotal counts the titles a cross-library list shows: every title of a kind only one
+// visible library holds, which the list never folds together, and each distinct canonical
+// title of the kinds two libraries share. Those are read once, each with its provider ids
+// beside it, and told apart as they pass: the list was held whole in memory and its ids looked
+// up again two thousand at a time, for every kind, to return one number.
+func dedupTotal(ctx context.Context, tx *sql.Tx, acc access, where *query) (int, error) {
+	overlaps, err := overlappingLibrariesByKind(ctx, tx, acc)
 	if err != nil {
 		return 0, err
 	}
+	shared := make([]int64, 0, len(overlaps))
+	for kind := range overlaps {
+		shared = append(shared, int64(kind))
+	}
+	slices.Sort(shared)
+	var count int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM `+where.from+` WHERE `+where.pageWhere()+` AND i.kind NOT IN `+intList(shared),
+		where.args...).Scan(&count); err != nil || len(shared) == 0 {
+		return count, err
+	}
+	// Each title's provider ids follow it, one row for each, so a title's rows come together.
+	rows, err := tx.QueryContext(ctx, `SELECT i.id, i.kind, i.title, ifnull(i.year, 0), `+canonicalRootSQL+`, x.provider, x.external_id
+		FROM `+where.from+` LEFT JOIN item_external_ids x ON x.item_id = i.id WHERE `+where.pageWhere()+` AND i.kind IN `+intList(shared), where.args...)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
 	seen := newCanonicalSet()
-	count := 0
-	for _, r := range rows {
-		cid := canonicalIdentity{
-			itemID:    r.id,
-			kind:      r.kind,
-			normTitle: normalizeCanonicalTitle(r.title),
-			year:      r.year,
-			normRoot:  canonicalRootTitle(r.kind, r.rootTitle),
-			extIDs:    extByID[r.id],
-		}
-		if seen.addIfNew(cid) {
+	var cid canonicalIdentity
+	settle := func() {
+		if cid.itemID != 0 && seen.addIfNew(cid) {
 			count++
 		}
 	}
-	return count, nil
+	for rows.Next() {
+		var id int64
+		var kind ItemKind
+		var title, rootTitle string
+		var year int
+		var provider, external sql.NullString
+		if err := rows.Scan(&id, &kind, &title, &year, &rootTitle, &provider, &external); err != nil {
+			return 0, err
+		}
+		if id != cid.itemID {
+			settle()
+			cid = canonicalIdentity{itemID: id, kind: kind, normTitle: normalizeCanonicalTitle(title), year: year, normRoot: canonicalRootTitle(kind, rootTitle)}
+		}
+		if p, v, ok := normalizeExternalID(provider.String, external.String); ok {
+			if cid.extIDs == nil {
+				cid.extIDs = map[string]string{}
+			}
+			cid.extIDs[p] = v
+		}
+	}
+	settle()
+	return count, rows.Err()
 }

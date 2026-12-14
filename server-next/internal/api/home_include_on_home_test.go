@@ -239,7 +239,7 @@ func TestLibraryIncludeOnHomeOptionAndFiltering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rawDB, err := sql.Open("sqlite", filepath.Join(s.dataDir, "main.db"))
+	rawDB, err := sql.Open("sqlite", "file:"+filepath.Join(s.dataDir, "main.db")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestLibraryIncludeOnHomeOptionAndFiltering(t *testing.T) {
 	}
 	execSQL(`INSERT INTO preferences(profile_id,device_class,key,value,updated_at) VALUES(?,'',?,'true',0)`, ownerAccess.ProfileID, db.PrefShareActivity)
 	execSQL(`INSERT INTO people(public_id,name,sort_name,updated_at) VALUES('shared_dir','Director','Director',0)`)
-	execSQL(`INSERT INTO credits(item_id,position,person_id,role) SELECT id,0,(SELECT id FROM people WHERE public_id='shared_dir'),2 FROM items WHERE kind=?`, db.KindMovie)
+	execSQL(`INSERT INTO credits(item_id,position,person_id,role,library_id) SELECT id,0,(SELECT id FROM people WHERE public_id='shared_dir'),2,library_id FROM items WHERE kind=?`, db.KindMovie)
 
 	nowMS := time.Now().Add(-time.Minute).UnixMilli()
 	for idx, id := range []string{

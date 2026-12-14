@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -117,52 +118,116 @@ func (s *Server) topShelf(r *http.Request, _ None) (TopShelf, error) {
 	}
 	r = r.WithContext(context.WithValue(r.Context(), callerKey, Caller{SessionID: c.SessionID, UserID: c.UserID, ProfileID: c.ProfileID,
 		Role: c.Role, Manage: c.Manage}))
-	rows, _, err := s.homeRows(r, false)
+	rows, read, err := s.topShelfRows(r)
 	if err != nil {
 		return TopShelf{}, err
 	}
 	out := TopShelf{Sections: []TopShelfSection{}}
-	seen, posters := map[string]bool{}, map[string]string{}
+	seen := map[string]bool{}
 	// Continue Watching, then the first other row with something new to show. The other
 	// Continue rows are songs and books, which the shelf does not hold.
-	add := func(row HomeRow) (bool, error) {
-		section, err := s.topShelfSection(r, row, seen, posters)
+	add := func(n int) (bool, error) {
+		if err := read(n); err != nil {
+			return false, err
+		}
+		section, err := s.topShelfSection(r, rows[n], seen)
 		if err == nil && len(section.Entries) > 0 {
 			out.Sections = append(out.Sections, section)
 		}
 		return len(section.Entries) > 0, err
 	}
-	for _, row := range rows {
-		if row.ID == "continue" {
-			if _, err := add(row); err != nil {
+	for n := range rows {
+		if rows[n].ID == "continue" {
+			if _, err := add(n); err != nil {
 				return TopShelf{}, err
 			}
 		}
 	}
-	for _, row := range rows {
-		if strings.HasPrefix(row.ID, "continue") {
+	for n := range rows {
+		if strings.HasPrefix(rows[n].ID, "continue") {
 			continue
 		}
-		if added, err := add(row); added || err != nil {
+		if added, err := add(n); added || err != nil {
 			return out, err
 		}
 	}
 	return out, nil
 }
 
+// topShelfRows are Home's rows in the profile's order, as homeRows lays them out, and a read
+// that fills the row at a place in them. The shelf shows Continue Watching and one more row,
+// so it reads a row's titles only when it reaches the row: a profile whose second row has
+// something to show costs two rows' reads, not all of Home's. The mood rows come with their
+// titles, which is one read for all of them. On now holds channels and never titles, so the
+// shelf leaves it out.
+func (s *Server) topShelfRows(r *http.Request) ([]HomeRow, func(n int) error, error) {
+	stored, err := s.db.Preferences(r.Context(), viewer(r).ProfileID, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	hidden := homeHiddenRowSet(stored)
+	skipHidden := func(id string) bool { return slices.Contains(hidden, id) && !slices.Contains(alwaysOnRows, id) }
+	home := s.baseHomeRows(skipHidden)
+	base, seeds := map[string]bool{}, map[string]int64{}
+	for _, row := range home {
+		base[row.ID] = true
+	}
+	var (
+		moods                           []db.MoodRow
+		collections, becauseRows, views []HomeRow
+		from                            []int64
+	)
+	err = sideBySide(
+		func() (err error) { moods, err = s.db.MoodRows(r.Context(), viewer(r)); return },
+		func() (err error) { collections, err = s.addedCollectionHomeRowsWithPrefs(r, stored); return },
+		func() (err error) { becauseRows, from, err = s.becauseSeedRows(r, "", skipHidden); return },
+		func() (err error) { views, err = s.savedViewRowsWithPrefs(r, stored); return })
+	if err != nil {
+		return nil, nil, err
+	}
+	for n, row := range becauseRows {
+		seeds[row.ID] = from[n]
+	}
+	home = append(home, collections...)
+	home = append(home, moodHomeRows(s, moods)...)
+	home = append(home, becauseRows...)
+	rows := homeLayoutWithPrefs(stored, append(home, views...), false)
+	filled := 0
+	return rows, func(n int) error {
+		row := &rows[n]
+		if seed, ok := seeds[row.ID]; ok {
+			return s.becausePage(r, row, seed)
+		}
+		if base[row.ID] {
+			_, err := s.firstHomePage(r, row, "")
+			return err
+		}
+		// A saved view or a collection: Home fills the first few of these, so the shelf does.
+		if !row.Deferred || filled == filledViewRows {
+			return nil
+		}
+		filled++
+		return s.fillViewRows(r, rows[n:n+1])
+	}, nil
+}
+
 // topShelfSection is a Home row's first ten titles with a poster that are not already on the shelf.
-func (s *Server) topShelfSection(r *http.Request, row HomeRow, seen map[string]bool, posters map[string]string) (TopShelfSection, error) {
+func (s *Server) topShelfSection(r *http.Request, row HomeRow, seen map[string]bool) (TopShelfSection, error) {
 	section := TopShelfSection{ID: row.ID, Title: row.Title, TitleText: TopShelfText{Code: topShelfTitleCodes[row.ID]}, Entries: []TopShelfEntry{}}
 	if section.TitleText.Code == "" {
 		section.TitleText.Code = row.ID
+	}
+	posters, err := s.topShelfShowPosters(r, row.Items)
+	if err != nil {
+		return section, err
 	}
 	for _, item := range row.Items {
 		if len(section.Entries) == topShelfMost {
 			break
 		}
-		poster, err := s.topShelfPoster(r, item, posters)
-		if err != nil {
-			return section, err
+		poster := item.Images["poster"]
+		if poster == "" && item.Kind == "episode" {
+			poster = posters[item.RootID]
 		}
 		if seen[item.ID] || poster == "" {
 			continue
@@ -180,24 +245,26 @@ func (s *Server) topShelfSection(r *http.Request, row HomeRow, seen map[string]b
 	return section, nil
 }
 
-// topShelfPoster is a title's poster, or its show's for an episode, which has only a still.
-// known keeps the shows already read.
-func (s *Server) topShelfPoster(r *http.Request, item Item, known map[string]string) (string, error) {
-	if poster := item.Images["poster"]; poster != "" || item.Kind != "episode" || item.RootID == "" {
-		return poster, nil
+// topShelfShowPosters are the posters of the shows of a row's episodes, which have only a
+// still of their own, read together. A show the profile may not see has none, and its
+// episodes are left off the shelf.
+func (s *Server) topShelfShowPosters(r *http.Request, items []Item) (map[string]string, error) {
+	var shows []string
+	for _, item := range items {
+		if item.Kind == "episode" && item.Images["poster"] == "" && item.RootID != "" && !slices.Contains(shows, item.RootID) {
+			shows = append(shows, item.RootID)
+		}
 	}
-	if poster, ok := known[item.RootID]; ok {
-		return poster, nil
+	posters := map[string]string{}
+	if len(shows) == 0 {
+		return posters, nil
 	}
-	show, err := s.db.Item(r.Context(), viewer(r), item.RootID)
-	if errors.Is(err, db.ErrNotFound) {
-		// The profile may see the episode but not its show: the episode is left out.
-		known[item.RootID] = ""
-		return "", nil
-	}
+	found, err := s.db.ItemCards(r.Context(), viewer(r), shows)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	known[item.RootID] = s.itemImages(show.Item)["poster"]
-	return known[item.RootID], nil
+	for id, show := range found {
+		posters[id] = s.itemImages(show)["poster"]
+	}
+	return posters, nil
 }

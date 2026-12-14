@@ -398,7 +398,8 @@ func (s *Server) catalogueRoutes() {
 }
 
 // homeRows is Home's rows in the profile's order, with the hidden ones when withHidden, and
-// the Continue Watching titles the spotlight starts from. The Top Shelf reads the same rows.
+// the Continue Watching titles the spotlight starts from. The Top Shelf lays out the same rows
+// and reads only the ones it shows (see topShelfRows).
 func (s *Server) homeRows(r *http.Request, withHidden bool) ([]HomeRow, []db.Item, error) {
 	stored, err := s.db.Preferences(r.Context(), viewer(r).ProfileID, 0)
 	if err != nil {
@@ -408,52 +409,31 @@ func (s *Server) homeRows(r *http.Request, withHidden bool) ([]HomeRow, []db.Ite
 	skipHidden := func(id string) bool {
 		return !withHidden && slices.Contains(hidden, id) && !slices.Contains(alwaysOnRows, id)
 	}
-	moods, err := s.db.MoodRows(r.Context(), viewer(r))
-	if err != nil {
-		return nil, nil, err
+	home := s.baseHomeRows(skipHidden)
+	// Nothing below reads what another read found, so they run side by side. The order
+	// here is the order they used to run in, which decides whose failure is answered.
+	var (
+		moods                           []db.MoodRow
+		continuing                      []db.Item
+		collections, becauseRows, views []HomeRow
+		onNow                           HomeRow
+	)
+	reads := []func() (err error){func() (err error) { moods, err = s.db.MoodRows(r.Context(), viewer(r)); return }}
+	reads = append(reads, s.homeRowReads(r, home, "", &continuing)...)
+	reads = append(reads,
+		func() (err error) { collections, err = s.addedCollectionHomeRowsWithPrefs(r, stored); return },
+		func() (err error) { becauseRows, err = s.becauseHomeRows(r, "", skipHidden); return },
+		func() (err error) { views, err = s.savedViewRowsWithPrefs(r, stored); return })
+	if !skipHidden("on_now") {
+		reads = append(reads, func() (err error) { onNow, err = s.initialOnNowHomeRow(r); return })
 	}
-	allHome := []HomeRow{
-		{ID: "continue", Title: "Continue Watching", Shape: "landscape", Items: []Item{}},
-		{ID: "continue_listening", Title: "Continue Listening", Shape: "poster", Items: []Item{}},
-		{ID: "continue_books", Title: "Continue your books", Shape: "poster", Items: []Item{}},
-		{ID: "recently_added", Title: "Recently Added", Shape: "poster", Items: []Item{}},
-		{ID: "popular", Title: popularHomeTitle, Shape: "poster", Items: []Item{}},
-		{ID: "recently_released", Title: "Recently Released", Shape: "poster", Items: []Item{}},
-		{ID: "trending", Title: "Trending now", Shape: "poster", Items: []Item{}},
-	}
-	home := make([]HomeRow, 0, len(allHome))
-	for _, row := range allHome {
-		if !skipHidden(row.ID) {
-			home = append(home, row)
-		}
-	}
-	continuing, err := s.pageHomeRows(r, home, "")
-	if err != nil {
-		return nil, nil, err
-	}
-	collections, err := s.addedCollectionHomeRowsWithPrefs(r, stored)
-	if err != nil {
+	if err := sideBySide(reads...); err != nil {
 		return nil, nil, err
 	}
 	home = append(home, collections...)
-	for _, mood := range moods {
-		home = append(home, HomeRow{ID: mood.Key, Title: moodRowTitle(mood.Label), Reason: because(mood.Because),
-			Shape: "poster", Items: s.itemShapes(mood.Items), NextCursor: mood.NextCursor})
-	}
-	becauseRows, err := s.becauseHomeRows(r, "", skipHidden)
-	if err != nil {
-		return nil, nil, err
-	}
+	home = append(home, moodHomeRows(s, moods)...)
 	home = append(home, becauseRows...)
-	views, err := s.savedViewRowsWithPrefs(r, stored)
-	if err != nil {
-		return nil, nil, err
-	}
 	if !skipHidden("on_now") {
-		onNow, err := s.initialOnNowHomeRow(r)
-		if err != nil {
-			return nil, nil, err
-		}
 		home = append(home, onNow)
 	}
 	rows := homeLayoutWithPrefs(stored, append(home, views...), withHidden)

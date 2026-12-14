@@ -249,6 +249,11 @@ CREATE TABLE items (
   -- The width of the item's widest version, for the sort by resolution. Whatever adds a
   -- version, moves one or reads a new picture size calls versionsChanged in the same transaction.
   best_width       INTEGER,
+  -- What the item's own versions take on disk, for the sort by file size, and the resolution
+  -- classes it has a version in, for the resolution filter's counts: 1 SD, 2 720p, 4 1080p,
+  -- 8 4K, added together. versionsChanged writes both, with best_width.
+  file_size        INTEGER,
+  resolutions      INTEGER NOT NULL DEFAULT 0,
   -- For a show, season, artist, album, collection or series: 1 when some playable title it
   -- holds (under it, or by relation for a collection or a book series) is rated or covered
   -- by labels differently from it, so a profile may see it and none of what it holds. Every
@@ -276,7 +281,7 @@ CREATE INDEX items_home_release ON items (release_date, id, rating_age, library_
 -- These indexes keep library pages ordered by duration, community rating and resolution.
 CREATE INDEX items_by_duration ON items (library_id, kind, duration_ms, id, rating_age);
 CREATE INDEX items_by_community_rating ON items (library_id, kind, community_rating, id, rating_age);
-CREATE INDEX items_by_resolution ON items (library_id, kind, best_width, id, rating_age);
+CREATE INDEX items_by_resolution ON items (library_id, kind, best_width, id, rating_age, resolutions);
 -- For a profile with a rating limit: how many titles of a kind it may see, and which, when few.
 CREATE INDEX items_by_rating ON items (library_id, kind, rating_age);
 -- The few items a label covers, so "what does this label hide in this library" reads only them.
@@ -448,16 +453,21 @@ CREATE TABLE person_external_ids (
 ) WITHOUT ROWID;
 CREATE INDEX person_external_ids_person ON person_external_ids (person_id);
 
--- large. Who did what on an item, in display order.
+-- large. Who did what on an item, in display order. library_id and rating_age are copies of
+-- the item's own, as on item_tags and kept the same way (creditItem, ratingChanged): a
+-- library's authors and narrators are listed and counted from credits_library_role alone.
 CREATE TABLE credits (
   item_id   INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
   position  INTEGER NOT NULL,
   person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
   role      INTEGER NOT NULL,
   character TEXT,
+  library_id INTEGER NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+  rating_age INTEGER,
   PRIMARY KEY (item_id, position)
 ) WITHOUT ROWID;
 CREATE INDEX credits_person ON credits (person_id, role, item_id);
+CREATE INDEX credits_library_role ON credits (library_id, role, person_id, item_id, rating_age);
 
 -- large. Typed links between items: member of a collection, extra or trailer of a film,
 -- guest artist on a track, book in a series. item_id is always the one that holds (the
@@ -837,6 +847,9 @@ CREATE TABLE user_item_state (
   subtitle_offset_ms INTEGER,
   continue_dismissed_at INTEGER,
   updated_at       INTEGER NOT NULL,
+  -- The item's kind, which never changes: every insert copies it. With it the watched episodes
+  -- a show's next episode is offered from are read apart from the songs a profile has played.
+  item_kind        INTEGER NOT NULL,
   PRIMARY KEY (profile_id, item_id)
 ) WITHOUT ROWID;
 CREATE INDEX user_item_state_item ON user_item_state (item_id);
@@ -974,27 +987,3 @@ CREATE TABLE queue_entries (
 );
 CREATE INDEX queue_entries_order ON queue_entries (queue_id, position);
 CREATE INDEX queue_entries_item ON queue_entries (item_id);
-
--- ---------------------------------------------------------------------------------------
--- G. Playback
--- ---------------------------------------------------------------------------------------
-
--- "This way of delivering this file failed on this device's player." Planning starts with the
--- next way until expires_at, then tries this one again. It belongs to the device and the file,
--- so it holds for every profile on the device and outlives a sign-out and a restart.
-CREATE TABLE playback_route_failures (
-  id         INTEGER NOT NULL PRIMARY KEY,
-  public_id  TEXT    NOT NULL UNIQUE,
-  device_id  INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
-  file_id    INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
-  player     TEXT    NOT NULL,
-  route      TEXT    NOT NULL,
-  code       TEXT    NOT NULL,
-  detail     TEXT,
-  failed_at  INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL,
-  UNIQUE (device_id, file_id, player, route)
-) STRICT;
-CREATE INDEX playback_route_failures_file ON playback_route_failures (file_id);
-CREATE INDEX playback_route_failures_expiry ON playback_route_failures (expires_at);
-

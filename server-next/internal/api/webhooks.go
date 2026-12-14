@@ -270,21 +270,23 @@ func (s *Server) startWebhooks(ctx context.Context) {
 				"scheduled": params.Scheduled,
 			})
 		}
-		s.scans.OnScanFinish = func(_ context.Context, lib db.Library, stats scan.Stats, took time.Duration) {
-			for _, id := range stats.AddedIDs {
-				s.emitTitleAdded(id)
-			}
+		s.scans.OnScanFinish = func(ctx context.Context, lib db.Library, stats scan.Stats, took time.Duration) {
+			omitted := s.emitTitlesAdded(ctx, stats.AddedIDs)
 			for _, item := range stats.RemovedItems {
 				s.emitTitleRemoved(lib.PublicID, item)
 			}
-			s.webhooks.Emit(webhooks.ScanFinished, map[string]any{
+			finished := map[string]any{
 				"library":      ref{ID: lib.PublicID, Name: lib.Name},
 				"kind":         string(lib.Kind),
 				"itemsAdded":   stats.ItemsNew,
 				"itemsRemoved": stats.Removed,
 				"filesScanned": stats.Files,
 				"durationMs":   took.Milliseconds(),
-			})
+			}
+			if omitted > 0 {
+				finished["titleAddedOmitted"] = omitted
+			}
+			s.webhooks.Emit(webhooks.ScanFinished, finished)
 		}
 		s.scans.OnItemsRemoved = func(lib db.Library, items []db.RemovedItem) {
 			for _, item := range items {
@@ -458,6 +460,28 @@ func (s *Server) itemWatchedFacts(ctx context.Context, v db.Viewer, item db.Webh
 	var err error
 	m.Person.ID, m.Person.Name, m.Profile.ID, m.Profile.Name, err = s.db.AccountNames(ctx, v.UserID, v.ProfileID)
 	return m, err
+}
+
+// titlesAddedMost is how many titles of one scan get a title.added message each. The first
+// scan of a library adds every title in it: a message for each would fill the queue of
+// messages waiting to be written many times over, and the scan's own scan.finished and
+// whatever else happened meanwhile would be dropped with them. Past this many, scan.finished
+// says how many titles were added in all and how many of them got no message of their own.
+const titlesAddedMost = 200
+
+// emitTitlesAdded queues title.added for the titles a scan added, and answers how many it
+// left out. Nothing is queued when no webhook wants the event.
+func (s *Server) emitTitlesAdded(ctx context.Context, ids []int64) (omitted int) {
+	if s.webhooks == nil || len(ids) == 0 {
+		return 0
+	}
+	if wanted, err := s.db.WantedWebhookEvents(ctx); err == nil && !wanted[webhooks.TitleAdded] {
+		return 0
+	}
+	for _, id := range ids[:min(len(ids), titlesAddedMost)] {
+		s.emitTitleAdded(id)
+	}
+	return max(0, len(ids)-titlesAddedMost)
 }
 
 func (s *Server) emitTitleAdded(itemID int64) {

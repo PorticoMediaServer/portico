@@ -293,7 +293,7 @@ func (r *run) readingPictures(f *folder, file *found, alone bool) []db.ImportIma
 		name = stem(file.entry.Name)
 	}
 	var covers []db.ImportImage
-	for _, image := range r.pictures(f.files, name, db.ImagePoster, alone, false) {
+	for _, image := range r.pictures(f.art(name, alone), name, db.ImagePoster, alone, false) {
 		if image.Role == db.ImagePoster {
 			image.Role = db.ImageCover
 			covers = append(covers, image)

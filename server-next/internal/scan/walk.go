@@ -97,6 +97,11 @@ func (s *Scanner) Scan(ctx context.Context, lib db.Library) (Stats, error) {
 	}
 	r := s.metadataRun(ctx, lib)
 	r.scan = scan
+	had, err := s.DB.HasMediaFiles(ctx, lib.ID)
+	if err != nil {
+		return Stats{}, err
+	}
+	r.startedEmpty = !had
 	paths := map[int64]error{}
 	for _, p := range lib.Paths {
 		if s.OnlyPathID != 0 && p.ID != s.OnlyPathID {
@@ -196,6 +201,33 @@ type run struct {
 	bookPictures   map[string]bool
 	albumSidecars  map[string]bool // music album folders above disc folders whose album.nfo or cover changed
 	hadUnavailable bool            // true when any path or subfolder errored or appeared emptied during this scan
+	startedEmpty   bool            // the library had no media file stored when this scan began
+	// peeked are the stored folders read to decide whether to list a folder at all, kept
+	// for the folder's own walk. flushes counts this scan's writes, which can change them.
+	peeked  map[string]peekedFolder
+	flushes int
+}
+
+// peekedFolder is what was stored about a folder of one library path and how many writes the
+// scan had made when it was read.
+type peekedFolder struct {
+	stored  db.StoredFolder
+	path    int64
+	flushes int
+}
+
+// storedFolder is what is stored about a folder. A scheduled scan has often just read it, to
+// decide whether the folder needed listing; that reading is used when this scan has written
+// nothing since, which is the only thing that could have changed it. A file found moved out
+// of the folder is such a write.
+func (r *run) storedFolder(rel string) (db.StoredFolder, error) {
+	if peek, ok := r.peeked[rel]; ok {
+		delete(r.peeked, rel)
+		if peek.path == r.path.ID && peek.flushes == r.flushes {
+			return peek.stored, nil
+		}
+	}
+	return r.s.DB.Folder(r.ctx, r.path.ID, rel)
 }
 
 // source is the tree of one of the library's folders, opened once for the scan.
@@ -307,13 +339,16 @@ func (f *found) touched() bool { return f.state == added || f.state == moved }
 
 // folder is one folder being scanned.
 type folder struct {
-	rel     string
-	modNS   int64
-	files   []*found // every file the scan keeps, by name
-	media   []*found
-	differs bool
-	cover   *[]db.ImportImage // the folder's own pictures as an album's or a book's, once read
-	fresh   bool              // the last scan did not store this folder
+	rel      string
+	modNS    int64
+	files    []*found // every file the scan keeps, by name
+	media    []*found
+	differs  bool
+	cover    *[]db.ImportImage // the folder's own pictures as an album's or a book's, once read
+	show     *showLocal        // the folder's pictures as a show's own folder, once read
+	fresh    bool              // the last scan did not store this folder
+	ix       *folderIndex      // the folder's sidecars arranged for lookup, once asked for
+	embedded *embeddedPicture  // the last picture taken from inside one of the folder's audio files
 	// changed are the names, in lower case, of the NFO files and pictures here that were
 	// added, changed or removed since the last scan.
 	changed []string
@@ -347,7 +382,7 @@ func (r *run) walkFolder(rel string, entries []Entry, depth int, modNS int64) er
 	}
 	defer func() { r.rules = r.rules[:len(r.rules)-pushed] }()
 
-	stored, err := r.s.DB.Folder(r.ctx, r.path.ID, rel)
+	stored, err := r.storedFolder(rel)
 	if err != nil {
 		return err
 	}
@@ -485,8 +520,8 @@ func (r *run) walkFolder(rel string, entries []Entry, depth int, modNS int64) er
 			// On scheduled rescans, skip listing leaf folders whose mtime matches the stored
 			// directory mtime and that have no missing, zero-byte, or damaged files or parent sidecar changes.
 			if r.s.Scheduled && !r.s.AllFiles && cd.modNS != 0 && len(r.rules) == 0 && !r.bookPictures[rel] && !r.albumSidecars[rel] {
-				if cs, err := r.s.DB.Folder(r.ctx, r.path.ID, child); err == nil && cs.Known && cs.ModifiedNS == cd.modNS &&
-					len(cs.Folders) == 0 && !storedNeedsRescan(cs) {
+				cs, err := r.s.DB.Folder(r.ctx, r.path.ID, child)
+				if err == nil && cs.Known && cs.ModifiedNS == cd.modNS && len(cs.Folders) == 0 && !storedNeedsRescan(cs) {
 					results[i].skipped = true
 					r.stats.Folders++
 					r.stats.Files += len(cs.Files)
@@ -494,6 +529,10 @@ func (r *run) walkFolder(rel string, entries []Entry, depth int, modNS int64) er
 						r.s.Progress(r.stats)
 					}
 					continue
+				}
+				if err == nil {
+					// The folder is walked after all: its walk uses what was just read.
+					r.peeked[child] = peekedFolder{stored: cs, path: r.path.ID, flushes: r.flushes}
 				}
 			}
 			toList = append(toList, i)
@@ -729,6 +768,7 @@ func (r *run) flush() error {
 	if len(batch.Dirs) == 0 {
 		return nil
 	}
+	r.flushes++
 	stats, err := r.s.DB.Import(r.ctx, batch)
 	// While someone is using the server the next transaction is kept short, so a tap does
 	// not wait for two hundred files; with nobody waiting it goes back to the full batch.
@@ -772,49 +812,6 @@ func (r *run) flush() error {
 		r.pending.Gone = batch.Gone[:0]
 	}
 	return err
-}
-
-// findMoves recognises new media files that are stored files at a new place: the same size
-// and modified time, where the stored place no longer has the file. Exactly one stored file
-// must fit; with two there is no telling which moved.
-func (r *run) findMoves(f *folder, gone *[]db.FileRef) error {
-	for _, file := range f.media {
-		if file.state != added {
-			continue
-		}
-		places, err := r.s.DB.SameFiles(r.ctx, r.lib.ID, file.entry.Size, file.entry.ModifiedNS)
-		if err != nil {
-			return err
-		}
-		var from *db.FilePlace
-		fits := 0
-		for i := range places {
-			place := &places[i]
-			if r.claimed[place.ID] || path.Ext(place.Rel) != path.Ext(file.rel) {
-				continue
-			}
-			if !place.Missing {
-				if there, err := r.source(place.PathID).Exists(r.ctx, place.Rel); err != nil || there {
-					continue
-				}
-			}
-			from = place
-			fits++
-		}
-		if fits != 1 {
-			continue
-		}
-		r.claimed[from.ID] = true
-		file.state, file.from = moved, from
-		// A file renamed inside this folder is not also gone from it.
-		for i, ref := range *gone {
-			if from.PathID == r.path.ID && path.Join(ref.Dir, ref.Name) == from.Rel {
-				*gone = append((*gone)[:i], (*gone)[i+1:]...)
-				break
-			}
-		}
-	}
-	return nil
 }
 
 // units groups a folder's files into titles, for the kind of library this is.

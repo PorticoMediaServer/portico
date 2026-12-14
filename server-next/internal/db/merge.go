@@ -119,8 +119,9 @@ var mergeStateSQL = func() string {
 	for _, at := range []string{"position_at", "played_at", "favorite_at", "in_list_at", "rating_at", "last_played_at", "updated_at"} {
 		sets = append(sets, at+` = nullif(max(ifnull(excluded.`+at+`, 0), ifnull(user_item_state.`+at+`, 0)), 0)`)
 	}
-	return `INSERT INTO user_item_state (profile_id, item_id, ` + mergeStateColumns + `) SELECT profile_id, ?, ` + mergeStateColumns + `
-		FROM user_item_state WHERE item_id = ? AND true ON CONFLICT (profile_id, item_id) DO UPDATE SET ` + strings.Join(sets, ", ")
+	return `INSERT INTO user_item_state (profile_id, item_id, item_kind, ` + mergeStateColumns + `)
+		SELECT profile_id, ?1, (SELECT kind FROM items WHERE id = ?1), ` + mergeStateColumns + `
+		FROM user_item_state WHERE item_id = ?2 AND true ON CONFLICT (profile_id, item_id) DO UPDATE SET ` + strings.Join(sets, ", ")
 }()
 
 // mergeInto moves everything one item has onto another and leaves the first to be deleted:

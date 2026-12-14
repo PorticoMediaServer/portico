@@ -157,6 +157,8 @@ func (h *HLS) produce(ctx context.Context, id string, from int, owned *hlsWindow
 	} else {
 		delete(h.timelines, id)
 	}
+	// The playlists are published: whoever waits in Ready looks now, not on its next tick.
+	h.signalLocked(h.streams[id])
 	h.mu.Unlock()
 	position := float64(from) * HLSSegmentSeconds
 	staging := ""

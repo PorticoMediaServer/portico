@@ -147,7 +147,8 @@ type ItemQuery struct {
 	homeDedup                bool // cross-library Home row: deduplicate canonical copies across libraries
 	homeOnly                 bool // cross-library Home row: exclude libraries with options.includeOnHome == false
 
-	entries bool // the rows are a list's entries, already narrowed to a list the viewer may read
+	entries    bool // the rows are a list's entries, already narrowed to a list the viewer may read
+	eachCursor bool // the page says where the list carries on after each of its items (ItemPage.cursors)
 }
 
 // ItemPage is one page of a list. NextCursor is empty at the end. Total is the whole list's
@@ -156,6 +157,9 @@ type ItemPage struct {
 	Items      []Item
 	NextCursor string
 	Total      int
+	// cursors, for a list read with eachCursor, is where the list carries on after each item:
+	// "" after the last item of the list.
+	cursors []string
 }
 
 // MaxAtOffset bounds ItemQuery.At so large SQLite OFFSET scans cannot tie up a reader.
@@ -182,9 +186,11 @@ var sortSpecs = map[string]sortSpec{
 	SortCriticRating:    {columns: []string{"i.critic_rating"}, nullable: true},
 	SortLatest:          {columns: []string{"i.last_child_added_at"}, nullable: true},
 	SortResolution:      {columns: []string{"i.best_width"}, nullable: true},
-	SortUserRating:      {columns: []string{ownState("rating")}, nullable: true, state: "rating IS NOT NULL"},
-	SortLastPlayed:      {columns: []string{ownState("last_played_at")}, nullable: true, state: "last_played_at IS NOT NULL"},
-	SortPlayCount:       {columns: []string{ownState("nullif(play_count, 0)")}, nullable: true, state: "play_count <> 0"},
+	SortUserRating:      {columns: []string{ownState("rating")}, nullable: true, state: "rating IS NOT NULL", own: "rating", ownIndex: "user_item_state_rating"},
+	SortLastPlayed: {columns: []string{ownState("last_played_at")}, nullable: true, state: "last_played_at IS NOT NULL",
+		own: "last_played_at", ownIndex: "user_item_state_recent"},
+	SortPlayCount: {columns: []string{ownState("nullif(play_count, 0)")}, nullable: true, state: "play_count > 0",
+		own: "play_count", ownIndex: "user_item_state_play_count"},
 	SortFileSize:        {columns: []string{fileSizeSQL}, nullable: true},
 }
 
@@ -219,7 +225,7 @@ func (q ItemQuery) sortSpec(seed int64) (sortSpec, bool) {
 	if q.Sort == SortPopular {
 		return popularOrder(time.Now()), true
 	}
-	return sortFor(q.Sort, seed)
+	return q.ownSort(seed)
 }
 
 // listCursor is where the next page starts: the sort it belongs to and the position of the
@@ -431,28 +437,20 @@ func (d *DB) Items(ctx context.Context, v Viewer, q ItemQuery) (ItemPage, error)
 			}
 		}
 	}
-	if len(page.Items) > q.Limit {
-		page.Items = page.Items[:q.Limit]
-		last := page.Items[q.Limit-1]
-		next := listCursor{Sort: q.Sort, Desc: q.Desc, ID: last.ID}
-		if q.Sort == SortRandom {
-			next.Seed = seed
+	if more := len(page.Items) > q.Limit; more || q.eachCursor {
+		page.Items = page.Items[:min(q.Limit, len(page.Items))]
+		for n := range page.Items {
+			if next := ""; q.eachCursor || n == len(page.Items)-1 {
+				if more || n < len(page.Items)-1 {
+					next = q.cursorAfter(page.Items[n], seed)
+				}
+				page.cursors = append(page.cursors, next)
+				page.NextCursor = next
+			}
 		}
-		if q.homePopular != 0 {
-			next.AsOf = q.homePopular
-		}
-		if q.homeTrending {
-			next.Version = q.trendingVersion
-		}
-		if last.sortValues[0] == nil {
-			next.Nulls = true
-		} else {
-			next.Values = last.sortValues
-		}
-		page.NextCursor = next.encode()
 	}
 	if dedupCrossLib && q.WithTotal {
-		if page.Total, err = dedupTotal(ctx, tx, where); err != nil {
+		if page.Total, err = dedupTotal(ctx, tx, acc, where); err != nil {
 			return page, err
 		}
 	} else if err := listTotal(ctx, tx, where, q, acc, &page); err != nil {
@@ -571,57 +569,7 @@ func total(ctx context.Context, tx *sql.Tx, where *query, acc access) (int, erro
 
 // listRun reads one run of a page: the rows that have a sort value, or the rows that do not.
 func listRun(ctx context.Context, tx *sql.Tx, acc access, where *query, spec sortSpec, q ItemQuery, after *listCursor, nulls bool, page *ItemPage) error {
-	run := &query{args: append([]any(nil), where.args...)}
-	// First the ids of the page's rows, in order, and nothing else: when a list has to be
-	// sorted, every candidate row passes through here, so it carries only what the sort needs.
-	run.add(`SELECT i.id, `, strings.Join(spec.columns, ", "), ` FROM `, where.from, ` WHERE `, where.pageWhere())
-	columns := append(append([]string(nil), spec.columns...), "i.id")
-	if nulls {
-		run.add(` AND `, spec.columns[0], ` IS NULL`)
-		columns = []string{"i.id"}
-	} else if spec.nullable {
-		run.add(` AND `, spec.columns[0], ` IS NOT NULL`, spec.stateFilter())
-	}
-	direction, compare := "", ">"
-	if q.Desc {
-		direction, compare = " DESC", "<"
-	}
-	if after != nil {
-		names := make([]string, 0, len(columns))
-		for _, value := range after.Values {
-			names = append(names, run.arg(value))
-		}
-		names = append(names, run.arg(after.ID))
-		run.add(` AND (`, strings.Join(columns, ", "), `) `, compare, ` (`, strings.Join(names, ", "), `)`)
-	}
-	run.add(` ORDER BY `, strings.Join(columns, direction+", "), direction, ` LIMIT @page_limit`)
-	positions, err := tx.QueryContext(ctx, run.sql.String(), append(run.args, sql.Named("page_limit", q.Limit+1-len(page.Items)))...)
-	if err != nil {
-		return err
-	}
-	var found []int64
-	var values [][]any
-	for positions.Next() {
-		var id int64
-		sortValues := make([]any, len(spec.columns))
-		dest := []any{&id}
-		for n := range sortValues {
-			dest = append(dest, &sortValues[n])
-		}
-		if err := positions.Scan(dest...); err != nil {
-			positions.Close()
-			return err
-		}
-		for n, value := range sortValues {
-			if text, ok := value.([]byte); ok {
-				sortValues[n] = string(text)
-			}
-		}
-		found = append(found, id)
-		values = append(values, sortValues)
-	}
-	err = positions.Err()
-	positions.Close()
+	found, values, err := pageIDs(ctx, tx, where, spec, q.Desc, after, nulls, q.Limit+1-len(page.Items))
 	if err != nil || len(found) == 0 {
 		return err
 	}

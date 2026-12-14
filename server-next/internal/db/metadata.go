@@ -261,16 +261,14 @@ func (d *DB) ApplyChildren(ctx context.Context, p Priority, itemID int64, kind I
 		defer b.close()
 		now := time.Now().UnixMilli()
 		clear(ids)
+		numbered, err := childrenByNumber(tx, holder, itemID, kind, group)
+		if err != nil {
+			return err
+		}
 		for i := range children {
-			var id int64
-			// A negative group is any: episodes in absolute order are numbered through the show.
-			err := b.queryRow(`SELECT id FROM items WHERE `+holder+` = ? AND kind = ? AND (? < 0 OR parent_index = ?) AND index_number = ?
-				ORDER BY parent_index, id LIMIT 1`, itemID, kind, group, group, children[i].Index).Scan(&id)
-			if errors.Is(err, sql.ErrNoRows) {
+			id, has := numbered[children[i].Index]
+			if !has {
 				continue
-			}
-			if err != nil {
-				return err
 			}
 			if err := applyDetails(b, id, &children[i], now); err != nil {
 				return err

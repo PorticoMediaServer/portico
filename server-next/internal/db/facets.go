@@ -1,6 +1,7 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -169,14 +170,14 @@ func (d *DB) Facets(ctx context.Context, v Viewer, q ItemQuery, facet string) ([
 		query = fmt.Sprintf(`SELECT (i.year / 10 * 10) || '..' || (i.year / 10 * 10 + 9), (i.year / 10 * 10) || 's', count(*) FROM %s
 			WHERE %s AND i.year IS NOT NULL GROUP BY 1 ORDER BY 1 DESC`, from, where)
 	case FacetRating:
-		query = fmt.Sprintf(`SELECT i.content_rating, i.content_rating, count(*) FROM %s
-			WHERE %s AND i.content_rating IS NOT NULL GROUP BY 1 ORDER BY 3 DESC, 1`, from, where)
+		// Grouped in the order of the content-rating index, which a whole library is counted
+		// from alone; the few ratings are put in order here, the most used first.
+		values, err := queryAll(ctx, tx, fmt.Sprintf(`SELECT i.content_rating, i.content_rating, count(*) FROM %s
+			WHERE %s AND i.content_rating IS NOT NULL GROUP BY 1`, from, where), w.args, func(f *FacetValue) []any { return []any{&f.Value, &f.Label, &f.Count} })
+		slices.SortStableFunc(values, func(a, b FacetValue) int { return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Value, b.Value)) })
+		return values, err
 	case FacetResolution:
-		// A title counts under each resolution it has a version in, as the filter matches it.
-		query = fmt.Sprintf(`SELECT CASE class WHEN 4 THEN '4k' WHEN 3 THEN '1080p' WHEN 2 THEN '720p' ELSE 'sd' END,
-			CASE class WHEN 4 THEN '4K' WHEN 3 THEN '1080p' WHEN 2 THEN '720p' ELSE 'SD' END, count(*) FROM (
-			SELECT DISTINCT i.id, %s AS class FROM %s JOIN media m ON m.item_id = i.id AND m.width IS NOT NULL WHERE %s)
-			GROUP BY class ORDER BY class DESC`, resolutionSQL, from, where)
+		return resolutionCounts(ctx, tx, w, from, where)
 	case FacetIssueYear, FacetIssueDay:
 		width := map[string]int{FacetIssueYear: 4, FacetIssueDay: 10}[facet]
 		query = fmt.Sprintf(`SELECT substr(i.release_date, 1, %d), substr(i.release_date, 1, %d), count(*) FROM %s
@@ -310,6 +311,30 @@ func (d *DB) Related(ctx context.Context, v Viewer, itemID string) (map[Relation
 	out := map[RelationKind][]Item{}
 	for n, it := range items {
 		out[kinds[n]] = append(out[kinds[n]], it)
+	}
+	return out, nil
+}
+
+// resolutionCounts counts a list's titles under each resolution they have a version in, as
+// the filter matches them. Each title carries the classes of its versions (items.resolutions,
+// kept by versionsChanged), so the count reads no version: a whole library and kind is added up
+// from the resolution index alone, where joining every title to its versions and sorting the
+// pairs read a hundred thousand version rows to open the filter.
+func resolutionCounts(ctx context.Context, tx *sql.Tx, w *query, from, where string) ([]FacetValue, error) {
+	if w.whole && from == "items i" {
+		from = "items i INDEXED BY items_by_resolution"
+	}
+	var counts [4]sql.NullInt64
+	err := tx.QueryRowContext(ctx, `SELECT sum(i.resolutions & 8 <> 0), sum(i.resolutions & 4 <> 0), sum(i.resolutions & 2 <> 0),
+		sum(i.resolutions & 1 <> 0) FROM `+from+` WHERE `+where, w.args...).Scan(&counts[0], &counts[1], &counts[2], &counts[3])
+	if err != nil {
+		return nil, err
+	}
+	var out []FacetValue
+	for n, class := range []FacetValue{{Value: "4k", Label: "4K"}, {Value: "1080p", Label: "1080p"}, {Value: "720p", Label: "720p"}, {Value: "sd", Label: "SD"}} {
+		if class.Count = int(counts[n].Int64); class.Count > 0 {
+			out = append(out, class)
+		}
 	}
 	return out, nil
 }
