@@ -27,6 +27,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 )
 
@@ -73,9 +74,24 @@ func canonicalDataDir(base string) (string, bool) {
 	return evalClosest(abs)
 }
 
+// DefaultRecordingsDir is the folder name Portico uses for DVR recordings under $HOME.
+// On standard Linux package installs the service user's home directory is ServerData
+// (/var/lib/portico under ProtectSystem=strict), so <ServerData>/Recorded TV is allowed
+// as library media while every other path inside ServerData (databases, keys, tokens,
+// backups, setup code) remains strictly refused.
+const DefaultRecordingsDir = "Recorded TV"
+
+func isAllowedDataSubdir(relative string) bool {
+	return relative == DefaultRecordingsDir ||
+		strings.HasPrefix(relative, DefaultRecordingsDir+string(filepath.Separator))
+}
+
 func overlapsDataDir(real, data string, directory bool) bool {
 	relative, err := filepath.Rel(data, real)
 	if err == nil && (relative == "." || filepath.IsLocal(relative)) {
+		if isAllowedDataSubdir(relative) {
+			return false
+		}
 		return true
 	}
 	if directory {

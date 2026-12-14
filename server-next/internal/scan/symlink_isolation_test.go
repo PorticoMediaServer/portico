@@ -304,3 +304,49 @@ func TestScanLocalSymlinkGraphProperty(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalScanAllowsDefaultRecordedTVInsideServerData(t *testing.T) {
+	dataDir := t.TempDir()
+	recRoot := filepath.Join(dataDir, libraryfile.DefaultRecordingsDir)
+	showDir := filepath.Join(recRoot, "Morning Show")
+	if err := os.MkdirAll(showDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(showDir, "ep1.ts"), []byte("recording-bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "main.db"), []byte("db-secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("..", "..", "main.db"), filepath.Join(showDir, "leak.ts")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("..", filepath.Join(recRoot, "data-escape")); err != nil {
+		t.Fatal(err)
+	}
+
+	src := scan.Local{Root: recRoot, DataDir: dataDir}
+	rootEntries, err := src.List(context.Background(), "")
+	if err != nil {
+		t.Fatalf("List(Recorded TV root) failed: %v", err)
+	}
+	if len(rootEntries) != 1 || rootEntries[0].Name != "Morning Show" || !rootEntries[0].Dir {
+		t.Fatalf("unexpected root entries: %+v", rootEntries)
+	}
+	showEntries, err := src.List(context.Background(), "Morning Show")
+	if err != nil {
+		t.Fatalf("List(Morning Show) failed: %v", err)
+	}
+	if len(showEntries) != 1 || showEntries[0].Name != "ep1.ts" {
+		t.Fatalf("expected only ep1.ts (leak.ts skipped), got %+v", showEntries)
+	}
+	f, err := src.Open(context.Background(), "Morning Show/ep1.ts")
+	if err != nil {
+		t.Fatalf("Open(ep1.ts) failed: %v", err)
+	}
+	f.Close()
+	if f, err := src.Open(context.Background(), "Morning Show/leak.ts"); err == nil {
+		f.Close()
+		t.Fatal("Open(leak.ts) unexpectedly succeeded")
+	}
+}
