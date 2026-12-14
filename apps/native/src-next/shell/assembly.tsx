@@ -140,6 +140,9 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
     release(cleanup);
   };
   const register = (window: Window, ids?: readonly string[]) => {
+    // Only the Home on screen registers: the controller refuses every window otherwise (stale-home-context),
+    // which reached the viewer as an error toast on another page. Returning to Home registers again (onDocument).
+    if (!currentHome()) return;
     const row = window.row, stamp = registrationContext(), coordinate = coordinates.get(row) ?? -1;
     const count = row.live?.channels.length ?? row.entries.length;
     const first = Math.min(Math.max(0, window.first - 2), Math.max(0, count - 1)), last = Math.min(Math.max(first, window.last + 2), Math.max(0, count - 1));
