@@ -262,3 +262,74 @@ func TestSymlinkGraphPropertyIsolation(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultRecordedTVSubdirAllowedWhileServerDataRemainsIsolated(t *testing.T) {
+	data := t.TempDir()
+	recRoot := filepath.Join(data, DefaultRecordingsDir)
+	showDir := filepath.Join(recRoot, "Evening News")
+	if err := os.MkdirAll(showDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	epFile := filepath.Join(showDir, "Evening News - S2026E01.ts")
+	if err := os.WriteFile(epFile, []byte("ts-media-payload"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Sensitive ServerData files and lookalike sibling directory must remain blocked.
+	dbFile := filepath.Join(data, "main.db")
+	if err := os.WriteFile(dbFile, []byte("sqlite-secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lookalikeDir := filepath.Join(data, DefaultRecordingsDir+"-evil")
+	if err := os.MkdirAll(lookalikeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lookalikeFile := filepath.Join(lookalikeDir, "leak.ts")
+	if err := os.WriteFile(lookalikeFile, []byte("lookalike"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Symlinks inside Recorded TV escaping to ServerData must remain blocked.
+	escapeFile := filepath.Join(showDir, "escape.ts")
+	if err := os.Symlink(filepath.Join("..", "..", "main.db"), escapeFile); err != nil {
+		t.Fatal(err)
+	}
+	escapeDir := filepath.Join(recRoot, "escape-root")
+	if err := os.Symlink("..", escapeDir); err != nil {
+		t.Fatal(err)
+	}
+
+	if IsPrivateDir(recRoot, data) {
+		t.Fatalf("expected %s to be allowed as Recorded TV root", recRoot)
+	}
+	if IsPrivate(epFile, data) {
+		t.Fatalf("expected %s to be allowed inside Recorded TV", epFile)
+	}
+	f, err := OpenWith(epFile, []string{recRoot}, data)
+	if err != nil {
+		t.Fatalf("OpenWith(%s) failed: %v", epFile, err)
+	}
+	f.Close()
+	if _, err := ResolveWith(epFile, []string{recRoot}, data); err != nil {
+		t.Fatalf("ResolveWith(%s) failed: %v", epFile, err)
+	}
+	if _, _, err := ResolveDelete(epFile, []string{recRoot}, data); err != nil {
+		t.Fatalf("ResolveDelete(%s) failed: %v", epFile, err)
+	}
+
+	// ServerData itself, main.db, lookalike sibling, and symlinks out of Recorded TV must all be refused.
+	for _, blockedDir := range []string{data, filepath.Dir(data), lookalikeDir} {
+		if !IsPrivateDir(blockedDir, data) {
+			t.Fatalf("expected %s to be rejected by IsPrivateDir", blockedDir)
+		}
+	}
+	for _, blocked := range []string{dbFile, lookalikeFile, escapeFile, filepath.Join(escapeDir, "main.db")} {
+		if f, err := OpenWith(blocked, []string{recRoot, lookalikeDir, data}, data); !errors.Is(err, ErrOutside) {
+			if f != nil {
+				f.Close()
+			}
+			t.Fatalf("OpenWith(%s) = %v, want ErrOutside", blocked, err)
+		}
+		if _, _, err := ResolveDelete(blocked, []string{recRoot, lookalikeDir, data}, data); !errors.Is(err, ErrOutside) {
+			t.Fatalf("ResolveDelete(%s) = %v, want ErrOutside", blocked, err)
+		}
+	}
+}

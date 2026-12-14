@@ -395,7 +395,7 @@ func (s *Server) checkFolders(folders []string, field string) error {
 		if here == string(filepath.Separator) {
 			return ErrField(at, "The whole disk cannot be a library. Choose the folder your media is in.")
 		}
-		if data := real(s.dataDir); s.dataDir != "" && (within(here, data) || within(data, here)) {
+		if data := real(s.dataDir); s.dataDir != "" && libraryfile.IsPrivateDir(here, data) {
 			return ErrField(at, "This folder holds Portico's own data, or is inside it. Choose another folder.")
 		}
 	}
