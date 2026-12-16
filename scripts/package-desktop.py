@@ -601,11 +601,21 @@ def sign_windows(paths: list[pathlib.Path], dry_run: bool = False, check_configu
         if not path.is_file():
             fail(f"cannot sign missing file: {path}")
 
-    metadata = {
-        "Endpoint": cfg["Endpoint"],
+    metadata: dict[str, object] = {
+        "Endpoint": cfg["Endpoint"].rstrip("/"),
         "CodeSigningAccountName": cfg["CodeSigningAccountName"],
         "CertificateProfileName": cfg["CertificateProfileName"],
     }
+    if not os.environ.get("AZURE_CLIENT_SECRET", "").strip():
+        metadata["ExcludeCredentials"] = [
+            "ManagedIdentityCredential",
+            "InteractiveBrowserCredential",
+            "VisualStudioCredential",
+            "VisualStudioCodeCredential",
+            "SharedTokenCacheCredential",
+            "AzurePowerShellCredential",
+            "AzureDeveloperCliCredential",
+        ]
     if dry_run:
         log(f"dry-run Azure Trusted Signing metadata={json.dumps(metadata)} targets={[str(p) for p in paths]}")
         return 0

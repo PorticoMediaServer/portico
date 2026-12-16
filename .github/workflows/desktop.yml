@@ -7,6 +7,7 @@ name: Desktop app
 #   optional Apple Developer ID / Azure Trusted Signing hooks (unsigned on PR proofs), and install
 #   verification.
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - 'apps/desktop/**'
@@ -176,7 +177,7 @@ jobs:
             echo "::warning::package install attempt $attempt failed or stalled; trying again"
           done
       - name: Optional macOS Developer ID signing material
-        if: runner.os == 'macOS' && github.event_name != 'pull_request'
+        if: runner.os == 'macOS' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           P12: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
           P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
@@ -208,14 +209,14 @@ jobs:
             echo "PORTICO_NOTARY_ISSUER=$ASC_ISSUER"
           } >> "$GITHUB_ENV"
       - name: Optional Windows Azure Artifact Signing login (OIDC)
-        if: runner.os == 'Windows' && github.event_name != 'pull_request' && vars.AZURE_SIGNING_ENDPOINT != '' && vars.AZURE_SIGNING_ACCOUNT_NAME != '' && vars.AZURE_SIGNING_CERT_PROFILE != '' && vars.AZURE_CLIENT_ID != '' && vars.AZURE_TENANT_ID != '' && vars.AZURE_SUBSCRIPTION_ID != ''
+        if: runner.os == 'Windows' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AZURE_SIGNING_ENDPOINT != '' && vars.AZURE_SIGNING_ACCOUNT_NAME != '' && vars.AZURE_SIGNING_CERT_PROFILE != '' && vars.AZURE_CLIENT_ID != '' && vars.AZURE_TENANT_ID != '' && vars.AZURE_SUBSCRIPTION_ID != ''
         uses: Azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Optional Windows Azure Artifact Signing client
-        if: runner.os == 'Windows' && github.event_name != 'pull_request'
+        if: runner.os == 'Windows' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
@@ -233,15 +234,16 @@ jobs:
           $pkgDir = Join-Path $env:RUNNER_TEMP 'azure-signing'
           New-Item -ItemType Directory -Force -Path $pkgDir | Out-Null
           nuget install Microsoft.Trusted.Signing.Client -OutputDirectory $pkgDir -NonInteractive
+          if ($LASTEXITCODE) { throw "nuget install failed ($LASTEXITCODE)" }
           $dlib = Get-ChildItem -Path $pkgDir -Recurse -Filter 'Azure.CodeSigning.Dlib.dll' | Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -First 1
           if (-not $dlib) { throw 'Azure.CodeSigning.Dlib.dll (x64) not found after nuget install' }
           "AZURE_SIGNING_DLIB=$($dlib.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Build release bundle, pinned mpv, and GPL source offer
         env:
-          AZURE_SIGNING_ENDPOINT: ${{ github.event_name != 'pull_request' && vars.AZURE_SIGNING_ENDPOINT || '' }}
-          AZURE_SIGNING_ACCOUNT_NAME: ${{ github.event_name != 'pull_request' && vars.AZURE_SIGNING_ACCOUNT_NAME || '' }}
-          AZURE_SIGNING_CERT_PROFILE: ${{ github.event_name != 'pull_request' && vars.AZURE_SIGNING_CERT_PROFILE || '' }}
-          AZURE_SIGNING_TIMESTAMP_URL: ${{ vars.AZURE_SIGNING_TIMESTAMP_URL }}
+          AZURE_SIGNING_ENDPOINT: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AZURE_SIGNING_ENDPOINT || '' }}
+          AZURE_SIGNING_ACCOUNT_NAME: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AZURE_SIGNING_ACCOUNT_NAME || '' }}
+          AZURE_SIGNING_CERT_PROFILE: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AZURE_SIGNING_CERT_PROFILE || '' }}
+          AZURE_SIGNING_TIMESTAMP_URL: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AZURE_SIGNING_TIMESTAMP_URL || '' }}
         run: |
           set -euo pipefail
           py=$(command -v python3 || command -v python)

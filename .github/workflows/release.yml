@@ -35,12 +35,15 @@ on:
       - scripts/build-server-release.py
       - scripts/package-release.sh
       - scripts/package-macos.sh
+      - scripts/package-desktop.py
+      - scripts/package-roku.py
       - scripts/seal-macos-payload.py
       - scripts/seal-windows-payload.py
       - scripts/seal-release-artifacts.py
       - scripts/write-public-update-manifest.mjs
       - scripts/container-release.mjs
       - scripts/rclone-bundle.py
+      - apps/desktop/mpv.lock.json
       - .github/workflows/media-tools.yml
       - .github/workflows/media-tools-bundle.yml
       - third_party/ffmpeg/build.sh
@@ -1047,12 +1050,8 @@ jobs:
             fi
           done
           if [ '${{ matrix.platform }}' = ios ]; then
-            if [ -d third_party/apple-subtitles/out/apple/source ]; then
-              COPYFILE_DISABLE=1 tar -cf dist/portico-apple-subtitles-source.tar -C third_party/apple-subtitles/out/apple source
-            fi
-            if [ -f third_party/apple-subtitles/out/apple/notices/THIRD-PARTY-NOTICES.txt ]; then
-              cp third_party/apple-subtitles/out/apple/notices/THIRD-PARTY-NOTICES.txt dist/apple-subtitles-THIRD-PARTY-NOTICES.txt
-            fi
+            cp third_party/apple-subtitles/out/apple/source/*.tar dist/
+            cp third_party/apple-subtitles/out/apple/notices/THIRD-PARTY-NOTICES.txt dist/apple-subtitles-THIRD-PARTY-NOTICES.txt
           fi
       - name: Forget the signing material
         if: always()
@@ -1105,34 +1104,169 @@ jobs:
           rm -rf "$RUNNER_TEMP/asc-key.p8" ~/.appstoreconnect
 
   desktop:
-    # "If it builds": the desktop app's Linux build, unsigned. A failure here never blocks the
-    # draft; the draft's notes say whether it is attached.
+    # Wave 1 cross-platform Desktop builds (Windows x64 NSIS, macOS ARM64 DMG, Linux x64 .deb/.rpm)
+    # with pinned SHA-256-verified mpv (+ MoltenVK on macOS), GPL-2.0+ corresponding source archives,
+    # and release-only Apple Developer ID / Windows Azure Artifact Signing.
     needs: identity
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {platform: windows-x64, os: windows-2025}
+          - {platform: macos-arm64, os: macos-15}
+          - {platform: linux-x64, os: ubuntu-24.04}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: bash
     steps:
+      - name: Allow the monorepo's long fixture paths (Windows)
+        if: matrix.platform == 'windows-x64'
+        run: git config --global core.longpaths true
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: {ref: '${{ needs.identity.outputs.sha }}', persist-credentials: false}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with: {node-version-file: .node-version, cache: npm}
-      - name: Build
-        env: {VERSION: '${{ needs.identity.outputs.version }}', BUILD: '${{ needs.identity.outputs.build }}'}
+      - name: Rust
+        run: rustup toolchain install 1.99.0 --profile minimal && rustup default 1.99.0
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            apps/desktop/src-tauri/target
+          key: desktop-installers-release-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+          restore-keys: desktop-installers-release-${{ runner.os }}-
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        if: matrix.platform != 'linux-x64'
+        with:
+          path: .cache/desktop-mpv
+          key: desktop-mpv-${{ runner.os }}-${{ hashFiles('apps/desktop/mpv.lock.json') }}
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund --legacy-peer-deps --workspaces=false
+        working-directory: apps/desktop
+      - name: Build libraries (Linux)
+        if: matrix.platform == 'linux-x64'
+        timeout-minutes: 40
         run: |
           set -euo pipefail
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libwebkit2gtk-4.1-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
-          rustup toolchain install 1.99.0 --profile minimal && rustup default 1.99.0
-          python3 scripts/release-version.py stamp --version "$VERSION" --build "$BUILD" --product desktop
-          npm ci --no-audit --no-fund
-          (cd apps/desktop && npm ci --no-audit --no-fund --legacy-peer-deps --workspaces=false && npm run build:release)
-          mkdir -p dist
-          tar -C apps/desktop/src-tauri/target/release -czf dist/portico-desktop-linux-x64-UNSIGNED-NOT-FOR-USE.tar.gz portico-desktop
+          apt=(sudo DEBIAN_FRONTEND=noninteractive apt-get -q -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o DPkg::Lock::Timeout=60)
+          for attempt in 1 2 3 4; do
+            if timeout 120 "${apt[@]}" update && timeout 480 "${apt[@]}" install -y --no-install-recommends libwebkit2gtk-4.1-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev; then break; fi
+            [ "$attempt" = 4 ] && exit 1
+            echo "::warning::package install attempt $attempt failed or stalled; trying again"
+          done
+      - name: Developer ID signing identity (macOS)
+        if: matrix.platform == 'macos-arm64' && needs.identity.outputs.mac_signing == 'true'
+        env:
+          P12: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/signing.keychain-db"; password="$(openssl rand -hex 24)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          (umask 077; printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/developer-id.p12")
+          security import "$RUNNER_TEMP/developer-id.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/developer-id.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk -F'"' '/Developer ID Application/ {print $2; exit}')"
+          test -n "$identity"
+          (umask 077; python3 -c 'import base64,os,sys; v=os.environ["ASC_KEY"].strip(); d=(v+"\n").encode() if v.startswith("-----BEGIN") else base64.b64decode(v); assert d.startswith(b"-----BEGIN " + b"PRIVATE KEY-----"), "APP_STORE_CONNECT_KEY_P8 is not a PKCS#8 key"; open(sys.argv[1],"wb").write(d)' "$RUNNER_TEMP/asc-key.p8")
+          {
+            echo "PORTICO_MACOS_SIGNING_IDENTITY=$identity"
+            echo "PORTICO_NOTARY_KEY_FILE=$RUNNER_TEMP/asc-key.p8"
+            echo "PORTICO_NOTARY_KEY_ID=$ASC_KEY_ID"
+            echo "PORTICO_NOTARY_ISSUER=$ASC_ISSUER"
+          } >> "$GITHUB_ENV"
+      - name: Windows Azure Artifact Signing login (OIDC)
+        if: matrix.platform == 'windows-x64' && needs.identity.outputs.windows_signing == 'true'
+        uses: Azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Windows Azure Artifact Signing client
+        if: matrix.platform == 'windows-x64' && needs.identity.outputs.windows_signing == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pkgDir = Join-Path $env:RUNNER_TEMP 'azure-signing'
+          New-Item -ItemType Directory -Force -Path $pkgDir | Out-Null
+          nuget install Microsoft.Trusted.Signing.Client -OutputDirectory $pkgDir -NonInteractive
+          if ($LASTEXITCODE) { throw "nuget install failed ($LASTEXITCODE)" }
+          $dlib = Get-ChildItem -Path $pkgDir -Recurse -Filter 'Azure.CodeSigning.Dlib.dll' | Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -First 1
+          if (-not $dlib) { throw 'Azure.CodeSigning.Dlib.dll (x64) not found after nuget install' }
+          "AZURE_SIGNING_DLIB=$($dlib.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build and package
+        env:
+          VERSION: ${{ needs.identity.outputs.version }}
+          BUILD: ${{ needs.identity.outputs.build }}
+          AZURE_SIGNING_ENDPOINT: ${{ needs.identity.outputs.windows_signing == 'true' && vars.AZURE_SIGNING_ENDPOINT || '' }}
+          AZURE_SIGNING_ACCOUNT_NAME: ${{ needs.identity.outputs.windows_signing == 'true' && vars.AZURE_SIGNING_ACCOUNT_NAME || '' }}
+          AZURE_SIGNING_CERT_PROFILE: ${{ needs.identity.outputs.windows_signing == 'true' && vars.AZURE_SIGNING_CERT_PROFILE || '' }}
+          AZURE_SIGNING_TIMESTAMP_URL: ${{ needs.identity.outputs.windows_signing == 'true' && vars.AZURE_SIGNING_TIMESTAMP_URL || '' }}
+        run: |
+          set -euo pipefail
+          py=$(command -v python3 || command -v python)
+          "$py" scripts/package-desktop.py build --platform "${{ matrix.platform }}" --version "$VERSION" --build-number "$BUILD" --out-dir dist --cache-dir .cache/desktop-mpv
+          # Remove per-platform checksum files so parallel desktop artifacts never collide on
+          # SHA256SUMS during assemble's merge-multiple download (assemble writes master SHA256SUMS).
+          rm -f dist/SHA256SUMS dist/*.sha256
+          ls -la dist
+      - name: Verify Windows Authenticode signature
+        if: matrix.platform == 'windows-x64' && needs.identity.outputs.windows_signing == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = 'dist\Portico-Desktop-Windows-x64.exe'
+          $sig = Get-AuthenticodeSignature -FilePath $setup
+          Write-Host "$setup : $($sig.Status) ($($sig.SignerCertificate.Subject))"
+          if ($sig.Status -ne 'Valid') { throw "Authenticode signature invalid for $setup : $($sig.Status) - $($sig.StatusMessage)" }
+      - name: Forget macOS signing material
+        if: matrix.platform == 'macos-arm64' && always()
+        run: |
+          rm -f "$RUNNER_TEMP/asc-key.p8"
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with: {name: assets-desktop, path: dist/, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
+        with: {name: 'assets-desktop-${{ matrix.platform }}', path: dist/, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
+
+  roku:
+    # Deterministic, Channel-Store-validated Roku release package (<= 4 MiB, no dev-only files).
+    # Signing to a Roku Channel Store .pkg requires a physical Roku in Developer Mode via
+    # apps/roku/tools/sign-pkg.py.
+    needs: identity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {ref: '${{ needs.identity.outputs.sha }}', persist-credentials: false}
+      - name: Verify and package Roku release archive
+        env:
+          VERSION: ${{ needs.identity.outputs.version }}
+          BUILD: ${{ needs.identity.outputs.build }}
+        run: |
+          set -euo pipefail
+          python3 apps/roku/tools/perf-check.py
+          python3 scripts/test-package-roku.py
+          mkdir -p dist
+          python3 scripts/package-roku.py --version "$VERSION" --build "$BUILD" --output dist/Portico-Roku.zip
+          ls -la dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: {name: assets-roku, path: dist/, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
 
   assemble:
     # Everything the draft will carry, checked against what this run was able to produce.
-    needs: [identity, server, server-seal, server-macos, server-macos-seal, server-windows-sign, server-windows-sign-unsealed, docker, android, apple, apple_testflight, desktop]
+    needs: [identity, server, server-seal, server-macos, server-macos-seal, server-windows-sign, server-windows-sign-unsealed, docker, android, apple, apple_testflight, desktop, roku]
     if: >-
       ${{
         !cancelled() &&
@@ -1141,7 +1275,9 @@ jobs:
         needs.docker.result == 'success' &&
         needs.android.result == 'success' &&
         needs.apple.result == 'success' &&
-        (needs.apple_testflight.result == 'success' || needs.apple_testflight.result == 'skipped')
+        (needs.apple_testflight.result == 'success' || needs.apple_testflight.result == 'skipped') &&
+        needs.desktop.result == 'success' &&
+        needs.roku.result == 'success'
       }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -1158,9 +1294,10 @@ jobs:
         env:
           VERSION: ${{ needs.identity.outputs.version }}
           SEALED: ${{ needs.identity.outputs.sealed }}
-          DESKTOP: ${{ needs.desktop.result }}
           ANDROID_SIGNED: ${{ needs.identity.outputs.android_signing }}
           APPLE_SIGNED: ${{ needs.identity.outputs.apple_signing }}
+          MAC_SIGNED: ${{ needs.identity.outputs.mac_signing }}
+          WINDOWS_SIGNED: ${{ needs.identity.outputs.windows_signing }}
         run: |
           set -euo pipefail
           # The complete source of the media tools: jellyfin-ffmpeg's tagged source (the archive
@@ -1185,14 +1322,21 @@ jobs:
             portico-media-tools-windows-x64-library-sources.tar.zst portico-media-tools-macos-arm64-library-sources.tar.zst
             media-engine-android-THIRD-PARTY-NOTICES.txt
             apple-subtitles-THIRD-PARTY-NOTICES.txt
-            portico-apple-subtitles-source.tar
+            portico-desktop-linux-x64.deb
+            portico-desktop-linux-x64.rpm
+            Portico-Roku.zip
           )
           a=""; [ "$ANDROID_SIGNED" = true ] || a=-DEBUG-SIGNED-NOT-FOR-USE
           expected+=("Portico-Android$a.aab" "Portico-Android-universal$a.apk" "Portico-FireTV-universal$a.apk")
           if [ "$APPLE_SIGNED" = true ]; then expected+=(Portico-ios.ipa Portico-tvos.ipa); else expected+=(Portico-ios-UNSIGNED-NOT-FOR-USE.xcarchive.zip Portico-tvos-UNSIGNED-NOT-FOR-USE.xcarchive.zip); fi
-          [ "$DESKTOP" = success ] && expected+=(portico-desktop-linux-x64-UNSIGNED-NOT-FOR-USE.tar.gz)
+          w=""; [ "$WINDOWS_SIGNED" = true ] || w=-UNSIGNED-NOT-FOR-USE
+          m=""; [ "$MAC_SIGNED" = true ] || m=-UNSIGNED-NOT-FOR-USE
+          expected+=("Portico-Desktop-Windows-x64$w.exe" "Portico-Desktop-macOS-arm64$m.dmg")
           for asset in "${expected[@]}"; do [[ -s "dist/$asset" ]] || { echo "missing release asset: $asset" >&2; exit 1; }; done
           ls dist/portico-media-engine-android-source-*.tar >/dev/null  # the Android media engine's corresponding source
+          ls dist/portico-apple-subtitles-source-*.tar >/dev/null      # the Apple subtitle engine's corresponding source
+          ls dist/portico-desktop-mpv-windows-x64-source-*.tar >/dev/null  # Desktop Windows bundled mpv corresponding source
+          ls dist/portico-desktop-mpv-macos-arm64-source-*.tar >/dev/null  # Desktop macOS bundled mpv (+ MoltenVK) corresponding source
           python3 - "$SEALED" <<'PY'
           import json, pathlib, sys
           sealed = sys.argv[1] == 'true'
@@ -1262,9 +1406,7 @@ jobs:
         with: {name: release-seal, path: 'dist/release-manifest.*', if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
 
   draft:
-    needs: [identity, assemble, seal, desktop]
-    # The desktop build is optional (the notes say whether it is attached): a desktop job that
-    # fails or runs out of time must not cost the release its draft.
+    needs: [identity, assemble, seal]
     if: ${{ !cancelled() && needs.identity.outputs.release == 'true' && needs.seal.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1286,7 +1428,6 @@ jobs:
           PRERELEASE: ${{ needs.identity.outputs.prerelease }}
           SHA: ${{ needs.identity.outputs.sha }}
           BUILD: ${{ needs.identity.outputs.build }}
-          DESKTOP: ${{ needs.desktop.result }}
           ANDROID_SIGNED: ${{ needs.identity.outputs.android_signing }}
           APPLE_SIGNED: ${{ needs.identity.outputs.apple_signing }}
           MAC_SIGNED: ${{ needs.identity.outputs.mac_signing }}
@@ -1296,11 +1437,12 @@ jobs:
           set -euo pipefail
           if [ "$SEALED" = true ]; then
             title="Portico $VERSION"
-            win_note=$([ "$WINDOWS_SIGNED" = true ] && echo 'Authenticode-signed with Azure Trusted Signing (`portico-server.exe` and `Portico-Media-Server-Windows-x64-Setup.exe`)' || echo 'unsigned (Azure Trusted Signing not configured for this run)')
+            win_note=$([ "$WINDOWS_SIGNED" = true ] && echo 'Authenticode-signed with Azure Artifact Signing (`portico-server.exe` and `Portico-Media-Server-Windows-x64-Setup.exe`)' || echo 'unsigned (Azure Artifact Signing not configured for this run)')
             mac_note=$([ "$MAC_SIGNED" = true ] && { [ "$MAC_INSTALLER_SIGNED" = true ] && echo 'the app, the installer package and the disk image are signed with Developer ID and notarised' || echo 'the app and the disk image are signed with Developer ID and notarised; the installer package is unsigned'; } || echo 'unsigned')
             and_note=$([ "$ANDROID_SIGNED" = true ] && echo 'signed with the Portico app signing key' || echo 'debug-signed')
             app_note=$([ "$APPLE_SIGNED" = true ] && echo 'App Store-signed .ipa files' || echo 'unsigned archives')
-            dsk_note=$([ "$DESKTOP" = success ] && echo 'an unsigned Linux build is attached' || echo 'not built this time')
+            dsk_win_note=$([ "$WINDOWS_SIGNED" = true ] && echo 'Windows x64 installer (Authenticode-signed with Azure Artifact Signing)' || echo 'Windows x64 installer (unsigned — Azure Artifact Signing not configured for this run)')
+            dsk_mac_note=$([ "$MAC_SIGNED" = true ] && echo 'macOS Apple Silicon DMG (signed with Developer ID and notarised)' || echo 'macOS Apple Silicon DMG (unsigned)')
             latest_note=$([ "$PRERELEASE" = true ] && echo '' || echo ' and `:latest`')
             cat > notes.md <<EOF
           Portico $VERSION (build $BUILD, commit $SHA).
@@ -1310,18 +1452,20 @@ jobs:
           - **macOS server:** $mac_note.
           - **Media tools:** every server build and the container image carry Portico's own build of FFmpeg (jellyfin-ffmpeg 8.1.3-1 with Portico's patches, GPL-3.0-or-later) and the portico-disc reader, so they play Blu-ray and DVD folders and images. The complete source is attached: jellyfin-ffmpeg's source, each platform's library sources, and Portico's patches and build script in this commit's \`third_party/ffmpeg\`. The Linux builds and the container image also carry music analysis (Sonic: the pinned portico-sonic helper, ONNX Runtime and the musicnn model, with their licences and the helper's source).
           - **Android and Fire TV:** $and_note (tv.getportico.app). Corresponding source and third-party notices for the Android media engine are attached.
-          - **iPhone, iPad and Apple TV:** $app_note. Corresponding source and third-party notices for the Apple subtitle engine are attached.
-          - **Desktop:** $dsk_note.
+          - **iPhone, iPad and Apple TV:** $app_note. Corresponding LGPL-2.1+ source and third-party notices for the Apple subtitle engine are attached.
+          - **Desktop:** $dsk_win_note, $dsk_mac_note, and Linux x64 \`.deb\`/\`.rpm\` packages. Corresponding GPL-2.0+ source archives for the pinned bundled \`mpv\` (+ MoltenVK on macOS) are attached.
+          - **Roku:** deterministic release package (\`Portico-Roku.zip\`), ready for physical-Roku \`.pkg\` signing via \`apps/roku/tools/sign-pkg.py\`.
           - **Container image:** attached as a multi-architecture OCI archive (\`portico-server-image.oci.tar\`, \`linux/amd64\` and \`linux/arm64\`); publishing this draft pushes \`ghcr.io/porticomediaserver/portico-server:$VERSION\`$latest_note.
           - **Verification:** \`SHA256SUMS\`, \`portico-release.spdx.json\`, and \`release-manifest.json\` / \`.sig\` (signed with the release key) cover every attached file.
           EOF
           else
             title="Portico $VERSION (internal, NOT FOR USE)"
-            win_note=$([ "$WINDOWS_SIGNED" = true ] && echo 'Authenticode-signed with Azure Trusted Signing' || echo 'unsigned')
+            win_note=$([ "$WINDOWS_SIGNED" = true ] && echo 'Authenticode-signed with Azure Artifact Signing' || echo 'unsigned')
             mac_note=$([ "$MAC_SIGNED" = true ] && { [ "$MAC_INSTALLER_SIGNED" = true ] && echo 'the app, the installer package and the disk image are signed with Developer ID and notarised' || echo 'the app and the disk image are signed with Developer ID and notarised; the installer package is unsigned'; } || echo 'unsigned')
             and_note=$([ "$ANDROID_SIGNED" = true ] && echo 'signed with the Portico app signing key' || echo 'debug-signed')
             app_note=$([ "$APPLE_SIGNED" = true ] && echo 'App Store-signed .ipa files' || echo 'unsigned archives')
-            dsk_note=$([ "$DESKTOP" = success ] && echo 'an unsigned Linux build is attached' || echo 'not built this time')
+            dsk_win_note=$([ "$WINDOWS_SIGNED" = true ] && echo 'Windows x64 installer (Authenticode-signed with Azure Artifact Signing)' || echo 'Windows x64 installer (unsigned)')
+            dsk_mac_note=$([ "$MAC_SIGNED" = true ] && echo 'macOS Apple Silicon DMG (signed with Developer ID and notarised)' || echo 'macOS Apple Silicon DMG (unsigned)')
             cat > notes.md <<EOF
           **Internal build, NOT FOR USE.** Portico $VERSION, build $BUILD, from $SHA.
 
@@ -1330,8 +1474,9 @@ jobs:
           - **Media tools:** every server build and the container image carry Portico's own build of FFmpeg (jellyfin-ffmpeg 8.1.3-1 with Portico's patches, GPL-3.0-or-later) and the portico-disc reader, so they play Blu-ray and DVD folders and images. The complete source is attached: jellyfin-ffmpeg's source, each platform's library sources, and Portico's patches and build script in this commit's \`third_party/ffmpeg\`. The Linux builds and the container image also carry music analysis (Sonic: the pinned portico-sonic helper, ONNX Runtime and the musicnn model, with their licences and the helper's source).
           - **macOS server:** $mac_note.
           - **Android and Fire TV:** $and_note (tv.getportico.app). Sideloaded APKs on certified Android devices need tv.getportico.app and this key registered in Android developer verification.
-          - **iPhone, iPad and Apple TV:** $app_note. Corresponding source and third-party notices for the Apple subtitle engine are attached.
-          - **Desktop:** $dsk_note.
+          - **iPhone, iPad and Apple TV:** $app_note. Corresponding LGPL-2.1+ source and third-party notices for the Apple subtitle engine are attached.
+          - **Desktop:** $dsk_win_note, $dsk_mac_note, and Linux x64 \`.deb\`/\`.rpm\` packages. Corresponding GPL-2.0+ source archives for the pinned bundled \`mpv\` (+ MoltenVK on macOS) are attached.
+          - **Roku:** deterministic release package (\`Portico-Roku.zip\`), ready for physical-Roku \`.pkg\` signing via \`apps/roku/tools/sign-pkg.py\`.
           - **Container image:** attached as an OCI archive; it is pushed to GHCR only when this draft is published.
           - \`release-manifest.json\` and \`.sig\` (the release key) list exactly these files. They don't make any server build trusted: each server build carries its own manifest, here marked unsealed.
           EOF

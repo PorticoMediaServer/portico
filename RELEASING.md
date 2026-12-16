@@ -17,7 +17,9 @@ Every product in a release shares one SemVer version chosen by the person who st
   - server: `buildinfo.Version`;
   - Android: `-PporticoVersionName` and `-PporticoVersionCode`;
   - Apple: `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION`;
-  - desktop, Vega and Roku: `release-version.py stamp --product desktop|vega|roku`.
+  - desktop: `scripts/package-desktop.py build` invokes `release-version.py stamp --product desktop`;
+  - Roku: `scripts/package-roku.py` stamps `major_version`, `minor_version` (from the `X.Y.Z` core, including SemVer prereleases), and `build_version` into the packaged manifest without modifying the working tree;
+  - Vega: `release-version.py stamp --product vega`.
 - A build made by hand reports `0.0.0-dev` (or `0.0.0` for proof runs), never a real version, and is recognized as a dev build by the update checker so it never reports updates available.
 
 ## How a release is made
@@ -38,16 +40,17 @@ Every product in a release shares one SemVer version chosen by the person who st
 - The server does not install updates automatically today. When an updater exists, it must verify the sealed manifest.
 
 **Signing:**
-- **Windows Server (optional Azure Artifact Signing via OIDC):** Authenticode-signs `portico-server.exe` and `Portico-Media-Server-Windows-x64-Setup.exe` via `Azure/login` (OIDC, `id-token: write`, zero client secrets) and `Azure/artifact-signing-action` on `windows-latest` when all six GitHub repository variables are configured:
+- **Windows Server and Desktop (optional Azure Artifact Signing via OIDC):** Authenticode-signs `portico-server.exe` and `Portico-Media-Server-Windows-x64-Setup.exe` (via `Azure/artifact-signing-action`) and `Portico-Desktop-Windows-x64.exe` (via `Microsoft.Trusted.Signing.Client` + `signtool` invoked by `scripts/package-desktop.py sign-windows`, excluding IMDS/IDE credentials in OIDC mode so `AzureCliCredential` resolves immediately) using `Azure/login` (OIDC, `id-token: write`, zero client secrets) when all six GitHub repository variables are configured:
   - `AZURE_CLIENT_ID` (Entra ID App Registration client ID with federated credentials for `release-seal` / `main`)
   - `AZURE_TENANT_ID`
   - `AZURE_SUBSCRIPTION_ID`
-  - `AZURE_SIGNING_ENDPOINT` (regional Artifact Signing URI, e.g. `https://eus.codesigning.azure.net/`)
+  - `AZURE_SIGNING_ENDPOINT` (regional Artifact Signing URI, e.g. `https://eus.codesigning.azure.net`)
   - `AZURE_SIGNING_ACCOUNT_NAME`
   - `AZURE_SIGNING_CERT_PROFILE`
-  - When any of these are absent (including all PR proof runs, or before `AZURE_SIGNING_CERT_PROFILE` is set), Windows Authenticode signing skips gracefully (noted in the workflow summary and draft notes) and the Windows server packages are still built and sealed (for `>= 0.1.0`).
+  - When any of these are absent (including all PR proof runs, or before `AZURE_SIGNING_CERT_PROFILE` is set), Windows Authenticode signing skips gracefully (noted in the workflow summary and draft notes); Windows server packages are still built and sealed (for `>= 0.1.0`), and the Windows desktop installer carries the `-UNSIGNED-NOT-FOR-USE` suffix.
 - **Android:** one Portico app signing key, shared by GitHub downloads and Google Play.
-- **Apple:** App Store Connect automatic signing for iPhone, iPad and Apple TV, and Developer ID plus notarisation for the macOS server app, its installer package and its disk image.
+- **Apple:** App Store Connect automatic signing for iPhone, iPad and Apple TV, and Developer ID plus notarisation for both the macOS server (`.app`, `.pkg`, and `.dmg`) and the macOS Desktop app (inside-out Hardened Runtime signing of nested `mpv` / `lib/*.dylib` and `Portico.app`, plus a signed and notarised `.dmg`).
+- **Roku:** `Portico-Roku.zip` is built deterministically in CI; signing to a Roku Channel Store `.pkg` is performed against a physical Roku in Developer Mode using `apps/roku/tools/sign-pkg.py`.
 - Each signing step skips gracefully when its credentials aren't configured.
 
 ## The media tools (FFmpeg)
@@ -57,27 +60,29 @@ The server runs three programs beside it: `ffmpeg`, `ffprobe` and `portico-disc`
 - **What they are.** FFmpeg from jellyfin-ffmpeg at the tag in `third_party/ffmpeg/upstream.lock`, built with jellyfin-ffmpeg's own builder, plus Portico's four FFmpeg patches, four library recipes and two patches that stop the disc libraries loading a decryption module. FDK AAC is removed, and the build refuses `--enable-nonfree`. The result is GPL-3.0-or-later. Nothing in it can decrypt a commercial disc.
 - **Where.** Every server build (Linux x64 and ARM64, Windows x64, macOS on Apple Silicon) and the container image. The macOS app is code-signed and notarised with the tools inside it.
 - **What travels with them.** Each server package has `third_party/ffmpeg/` whole: the three programs, `NOTICE.md`, `LICENSES/` (the GPL text and every built-in library's own licence text) and `manifest.json` (`schemaVersion: 2` — every library, its licence and exact source, and each file's SHA-256). The release builder refuses a bundle whose files differ from its manifest. Linux packages and the container image also carry music analysis (Sonic) in `third_party/ffmpeg/bin`: the pinned bundle from `third_party/portico-sonic/runtime.lock.json`, checked against its own manifest (`scripts/sonic-bundle.py`), with its licences and the helper's source.
-- **The source offer.** Every release that carries them attaches their complete source: `jellyfin-ffmpeg-8.1.3-1-source.tar.gz` (the tagged source, its builder included), `portico-media-tools-<platform>-library-sources.tar.zst` (every library's source as built), and this repository's `third_party/ffmpeg` and `third_party/portico-disc` at the release commit (the patches, recipes, helper source and the build script). `build.sh prepare <platform>` lays them out the way they were built. Releases also attach the corresponding source and `THIRD-PARTY-NOTICES.txt` for both the Android media engine (`third_party/media-engine`) and the Apple subtitle engine (`third_party/apple-subtitles`).
+- **The source offer.** Every release that carries them attaches their complete source: `jellyfin-ffmpeg-8.1.3-1-source.tar.gz` (the tagged source, its builder included), `portico-media-tools-<platform>-library-sources.tar.zst` (every library's source as built), and this repository's `third_party/ffmpeg` and `third_party/portico-disc` at the release commit (the patches, recipes, helper source and the build script). `build.sh prepare <platform>` lays them out the way they were built. Releases also attach the corresponding source and `THIRD-PARTY-NOTICES.txt` for the Android media engine (`third_party/media-engine`, `portico-media-engine-android-source-*.tar`) and the Apple subtitle engine (`third_party/apple-subtitles`, LGPL-2.1+, `portico-apple-subtitles-source-r*.tar` and `apple-subtitles-THIRD-PARTY-NOTICES.txt`).
 - **Changing FFmpeg** means changing `upstream.lock` (and the patches if they stop applying), then proving the build with `media-tools.yml` before a release takes it.
 
 ## The desktop app's bundled mpv
 
-The Windows installer and the macOS app carry mpv, so they play files the app's web view can't (the CI's `installers` job builds them). Before a desktop release ships:
+The Windows x64 installer and the macOS Apple Silicon app carry pinned `mpv` (staged and verified by `scripts/package-desktop.py`), so they play files the app's web view can't; Linux `.deb` and `.rpm` packages declare system `mpv` (and `zenity | kdialog` on Debian/Ubuntu) as package dependencies instead.
 
-- **Licence and source.** mpv is GPL-2.0-or-later. The release must include mpv's licence text and a written offer of its source (or the exact source beside the release), covering mpv and every library bundled with it: on macOS that is everything in `Portico.app/Contents/Resources/mpv/lib`, MoltenVK included.
-- **Not Portico's FFmpeg.** The bundled mpv uses the FFmpeg its package came with (Chocolatey on Windows, Homebrew on macOS), not Portico's own qualified FFmpeg build. Its codecs and fixes can differ from the server's.
-- **Versions aren't pinned yet.** The job installs whatever Chocolatey and Homebrew offer that day (seen on 18 November 2026: mpv 0.41.0 from Chocolatey, and 0.41.0 or 0.42.0 from Homebrew), so two proof builds can carry different mpv. A release must pin the versions, or at least record them.
-- **On macOS**, mpv draws through Vulkan, which a Mac only has through MoltenVK. The app ships MoltenVK and its manifest in `mpv/lib`, and sets `VK_DRIVER_FILES` (and `VK_ICD_FILENAMES`) when it starts mpv. Signing the app must cover those libraries too. The CI only proves that mpv's picture output opens on that driver: GitHub's macOS runners crash MoltenVK at the first frame, Homebrew's own mpv included. A picture on a real Mac still needs checking by hand.
+- **Pinned versions and SHA-256 verification.** `apps/desktop/mpv.lock.json` pins the exact upstream `mpv` binary archives, `mpv` source tarball, and (on macOS) Khronos MoltenVK binary and source tarballs with SHA-256 digests and sizes. `scripts/package-desktop.py stage-mpv` verifies every download before staging and writes `mpv/manifest.json`.
+- **Licence and corresponding source.** `mpv` is GPL-2.0-or-later and MoltenVK is Apache-2.0. Every Windows and macOS Desktop package bundles `mpv/LICENSES/` (`GPL-2.0.txt`, `MPV-Copyright.txt`, `NOTICE.md`, plus `MoltenVK-LICENSE.txt` on macOS), and every release attaches the corresponding GPL-2.0+ source archives (`portico-desktop-mpv-windows-x64-source-v*.tar` and `portico-desktop-mpv-macos-arm64-source-v*.tar`).
+- **Not Portico's FFmpeg.** The bundled `mpv` uses the FFmpeg its pinned upstream build came with, not Portico's own qualified server FFmpeg build. Its codecs and fixes can differ from the server's.
+- **On macOS**, `mpv` draws through Vulkan via MoltenVK. The app ships `libMoltenVK.dylib` (thinned to `arm64`, with `@loader_path/libMoltenVK.dylib`) and `MoltenVK_icd.json` in `Portico.app/Contents/Resources/mpv/lib`, sets `VK_DRIVER_FILES` (and `VK_ICD_FILENAMES`) when it starts `mpv`, and signs every nested binary and dylib inside-out with Hardened Runtime when Developer ID credentials are configured. CI checks `otool -L` and that `mpv` opens `VO: [gpu-next]` on MoltenVK (GitHub's virtual GPU crashes MoltenVK at the first frame, so real-Mac visual playback is verified by hand).
 
 ## What a release builds
 
 A Portico release is built from one commit on `main`; publishing its draft creates the `v<version>` tag (e.g. `v0.1.0`). The release workflow builds the media tools, runs the server gate and web build, and produces:
 
-- A Windows x64 installer (`Portico-Media-Server-Windows-x64-Setup.exe`), plus a portable ZIP (`Portico-Media-Server-Windows-x64-Portable.zip`) — no Windows ARM64 build for V1
-- An Apple Silicon macOS PKG (`Portico-Media-Server-macOS-arm64.pkg`), and a DMG (`Portico-Media-Server-macOS-arm64.dmg`) that contains it
-- Linux x64 and ARM64 `.tar.gz` bundles, DEB files and RPM files
-- A Linux amd64/arm64 container image (`portico-server-image.oci.tar`) pushed to GitHub Container Registry on publish
-- Android & Fire TV APKs/AAB, iOS & tvOS archives/IPAs, and their corresponding media/subtitle engine source archives and notices
+- A Windows x64 server installer (`Portico-Media-Server-Windows-x64-Setup.exe`), plus a portable ZIP (`Portico-Media-Server-Windows-x64-Portable.zip`) — no Windows ARM64 build for V1
+- An Apple Silicon macOS server PKG (`Portico-Media-Server-macOS-arm64.pkg`), and a DMG (`Portico-Media-Server-macOS-arm64.dmg`) that contains it
+- Linux x64 and ARM64 server `.tar.gz` bundles, DEB files and RPM files
+- A Linux amd64/arm64 server container image (`portico-server-image.oci.tar`) pushed to GitHub Container Registry on publish
+- Cross-platform Desktop apps: Windows x64 NSIS installer (`Portico-Desktop-Windows-x64.exe`), macOS Apple Silicon DMG (`Portico-Desktop-macOS-arm64.dmg`), Linux x64 `.deb` and `.rpm` (`portico-desktop-linux-x64.{deb,rpm}`), and GPL-2.0+ corresponding source archives for bundled `mpv` (+ MoltenVK)
+- Deterministic Roku release package (`Portico-Roku.zip`), validated against Channel Store requirements and ready for physical-Roku `.pkg` signing via `apps/roku/tools/sign-pkg.py`
+- Android & Fire TV APKs/AAB, iOS & tvOS archives/IPAs, and their corresponding media engine and LGPL-2.1+ Apple subtitle source archives and notices
 
 Each server binary is built from an isolated copy of `server-next/` (`github.com/PorticoMediaServer/portico/server-next`, command `./cmd/portico-server`) and sealed with a signed manifest by [the release builder](scripts/build-server-release.py). The verifier checks its linked build identity and the Hosted Services root the binary uses. Every shipped build uses the same Go build tags from `scripts/release-build-tags.py`: `release`, plus the `portico_rar7z` and `portico_cb7` reader tags. The release is built and tested with those tags, and the verifier rejects any binary built with a different set.
 

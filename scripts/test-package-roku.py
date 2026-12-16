@@ -42,7 +42,14 @@ class VersionAndManifestTests(unittest.TestCase):
         self.assertEqual(PACKAGER['parse_version']('0.1.0'), (0, 1, 0))
         self.assertEqual(PACKAGER['parse_version']('0.0.0'), (0, 0, 0))
         self.assertEqual(PACKAGER['parse_version']('1.23.45'), (1, 23, 45))
-        for bad in ('v0.1.0', '0.1', '0.01.0', '0.1.0-beta.1', '-1.0.0', '', '1.2.3.4'):
+        self.assertEqual(PACKAGER['parse_version']('0.1.0-beta.1'), (0, 1, 0))
+        self.assertEqual(PACKAGER['parse_version']('0.1.0-rc.12'), (0, 1, 0))
+        self.assertEqual(PACKAGER['parse_version']('1.23.45-alpha.0'), (1, 23, 45))
+        self.assertEqual(PACKAGER['parse_version']('2.0.0-beta-1.rc'), (2, 0, 0))
+        for bad in (
+            'v0.1.0', '0.1', '0.01.0', '0.1.0-', '0.1.0-beta.01', '0.1.0-beta..1',
+            '0.1.0+build.1', '-1.0.0', '', '1.2.3.4',
+        ):
             with self.assertRaises(PACKAGER['PackageError'], msg=bad):
                 PACKAGER['parse_version'](bad)
 
@@ -65,6 +72,27 @@ class VersionAndManifestTests(unittest.TestCase):
         self.assertNotIn('\r', stamped)
         # Source file on disk remains untouched.
         self.assertEqual((ROOT / 'apps' / 'roku' / 'manifest').read_text(encoding='utf-8'), original)
+
+    def test_prerelease_version_stamps_core_major_minor_and_packages_cleanly(self):
+        original = (ROOT / 'apps' / 'roku' / 'manifest').read_text(encoding='utf-8')
+        stamped, fields = PACKAGER['stamp_manifest'](original, version='0.1.0-beta.1', build=5801)
+        self.assertEqual(fields['major_version'], '0')
+        self.assertEqual(fields['minor_version'], '1')
+        self.assertEqual(fields['build_version'], '5801')
+        self.assertIn('major_version=0\n', stamped)
+        self.assertIn('minor_version=1\n', stamped)
+        self.assertIn('build_version=5801\n', stamped)
+
+        tmp = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+        out = tmp / 'portico-roku-prerelease.zip'
+        res = PACKAGER['build_package']('0.1.0-beta.1', 5801, out)
+        self.assertEqual(res['version'], '0.1.0-beta.1')
+        self.assertEqual(res['manifest_version'], '0.1.5801')
+        with zipfile.ZipFile(out, 'r') as zf:
+            manifest_text = zf.read('manifest').decode('utf-8')
+            self.assertIn('major_version=0\n', manifest_text)
+            self.assertIn('minor_version=1\n', manifest_text)
+            self.assertIn('build_version=5801\n', manifest_text)
 
     def test_stamp_manifest_rejects_duplicate_keys(self):
         bad = 'title=Portico\nmajor_version=1\nminor_version=0\nbuild_version=1\ntitle=Dup\n'
