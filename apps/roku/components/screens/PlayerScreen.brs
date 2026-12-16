@@ -1214,6 +1214,7 @@ sub onVideoState()
     else if state = "playing"
         m.loading = false
         m.restarts = 0
+        if m.top.ready <> true then m.top.ready = true
         if m.video.duration > 0 then m.duration = m.video.duration
         ' at the live edge the picture sits a little behind the playlist's end: that much counts as live
         if m.live = true and m.atLiveEdge = true and m.video.duration > 0
@@ -1256,6 +1257,7 @@ sub fail(message as string)
     m.notice.buttons = [{id: "retry", text: "Try again", icon: "refresh"}]
     m.notice.visible = true
     m.notice.active = true
+    if m.top.ready <> true then m.top.ready = true
 end sub
 
 sub onNotice(event as object)

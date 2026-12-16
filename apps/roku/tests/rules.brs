@@ -303,6 +303,12 @@ sub main()
     end for
     same("dead settings removed", deadFound, [])
 
+    ' Account deletion disclosure is searchable and names both web.getportico.tv/account and getportico.tv/account-deletion/
+    delMatches = settingsMatches(settingsPages(), "delete")
+    delHelp = ""
+    if delMatches.count() > 0 and delMatches[0].rows.count() > 0 then delHelp = delMatches[0].rows[0].row.help
+    same("account deletion disclosure", [delMatches.count(), instr(1, delHelp, "web.getportico.tv/account") > 0, instr(1, delHelp, "getportico.tv/account-deletion/") > 0], [1, true, true])
+
     ' Hero clearlogo support (images.logo)
     same("hero logo", [heroFor({title: "Dune", kind: "movie", images: {logo: "/v1/images/logo1"}}).logo, heroFor({title: "Dune", kind: "movie"}).logo], ["/v1/images/logo1", ""])
 

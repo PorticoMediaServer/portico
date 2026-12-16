@@ -389,6 +389,12 @@ function accountRows(spec as object) as object
             return [{label: spec.label, value: "Signed in with your Portico Account", help: "This server keeps no passwords.", act: does}]
         end if
         return [{label: spec.label, value: "Signed in with a local account", help: "This server never contacts Portico Services.", act: does}]
+    else if id = "accountManage"
+        if m.me = invalid then return []
+        if m.me.account.hostedAccountId <> invalid
+            return [{label: spec.label, value: "web.getportico.tv/account", help: "Account deletion info: getportico.tv/account-deletion/", act: does}]
+        end if
+        return [{label: spec.label, help: "Ask your server owner to remove a local account. Portico Account deletion: getportico.tv/account-deletion/", act: does}]
     else if id = "devices"
         if m.devices = invalid then return []
         rows = []

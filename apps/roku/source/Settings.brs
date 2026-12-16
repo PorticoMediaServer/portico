@@ -14,7 +14,10 @@ function settingsPages() as object
     return [
         {id: "profile", title: "Profile & account", icon: "profile", intro: "", sections: [
             {title: "Signed in as", rows: [{type: "info", id: "identity"}]},
-            {title: "", rows: [{type: "info", id: "porticoAccount", label: "Portico Account"}]},
+            {title: "", rows: [
+                {type: "info", id: "porticoAccount", label: "Portico Account"},
+                {type: "info", id: "accountManage", label: "Manage or delete account", help: "Manage at web.getportico.tv/account. Account deletion info: getportico.tv/account-deletion/."}
+            ]},
             {title: "Devices", rows: [{type: "info", id: "devices"}]},
             {title: "", rows: [{type: "action", id: "signout", label: "Sign out", icon: "signOut", danger: true}]}
         ]},
@@ -85,7 +88,7 @@ function settingsPages() as object
         ]},
         {id: "device", title: "This device", icon: "tvDevice", intro: "", sections: [
             {title: "", rows: [{type: "info", id: "deviceName", label: "Device name"}]},
-            {title: "About Portico", note: "Terms of Use and Privacy Policy: getportico.tv/terms and getportico.tv/privacy. Metadata and artwork are provided by TMDB and other providers configured on your server. Recommendation tags and similar titles in part from the Portico Title Dataset (CC BY-SA 4.0), built from Wikipedia and Wikidata.", rows: [
+            {title: "About Portico", note: "Terms of Use, Privacy Policy, and account deletion: getportico.tv/terms, getportico.tv/privacy, and getportico.tv/account-deletion/. Manage your Portico Account at web.getportico.tv/account. Metadata and artwork are provided by TMDB and other providers configured on your server. Recommendation tags and similar titles in part from the Portico Title Dataset (CC BY-SA 4.0), built from Wikipedia and Wikidata.", rows: [
                 {type: "info", id: "appVersion", label: "App version"},
                 {type: "info", id: "server", label: "Server"},
                 {type: "info", id: "serverVersion", label: "Server version"},
