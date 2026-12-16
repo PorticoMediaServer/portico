@@ -1,27 +1,24 @@
 {
   "schemaVersion": 1,
-  "revision": 2,
-  "policy": "Apple subtitle and Opus libraries. AVPlayer owns video/audio playback. Exact checked Jellyfin source with every recorded patch; GPLv3, no nonfree or libfdk-aac.",
+  "revision": 3,
+  "policy": "Apple subtitle and Opus libraries. AVPlayer owns video/audio playback. Upstream FFmpeg built as LGPL-2.1-or-later (no GPL, version3, nonfree or libfdk-aac).",
   "components": {
     "ffmpeg": {
-      "version": "8.1.3-1",
-      "tag": "v8.1.3-1",
-      "url": "https://codeload.github.com/jellyfin/jellyfin-ffmpeg/tar.gz/refs/tags/v8.1.3-1",
-      "file": "jellyfin-ffmpeg-8.1.3-1.tar.gz",
-      "sha256": "87bedcefc860cd234cdeddbebdcd3ce45aeedc81d0fbb258ed839ff778be3140",
-      "licence": "GPL-3.0-or-later",
+      "version": "8.1.2",
+      "tag": "n8.1.2",
+      "url": "https://ffmpeg.org/releases/ffmpeg-8.1.2.tar.xz",
+      "file": "ffmpeg-8.1.2.tar.xz",
+      "sha256": "464beb5e7bf0c311e68b45ae2f04e9cc2af88851abb4082231742a74d97b524c",
+      "licence": "LGPL-2.1-or-later (as configured here: no gpl, version3 or nonfree parts)",
       "licenceFiles": [
-        "COPYING.GPLv3",
+        "COPYING.LGPLv2.1",
         "LICENSE.md",
         "CREDITS"
       ],
       "platforms": [
         "apple"
       ],
-      "why": "Bounded in-memory PGS, VobSub, DVB and Opus demuxing/decoding. No network, video renderer or alternate playback engine.",
-      "sourceLock": "jellyfin-ffmpeg.source.lock.json",
-      "sourceCommit": "253db2a7b0a8045c54ce68ce33d7f601229b1822",
-      "patchSeriesSha256": "66a6451dee4a020daed5fd8f6a016e66a7e68482773bef7e0bd34066a45b484c"
+      "why": "Bounded in-memory PGS, VobSub, DVB and Opus demuxing/decoding. No network, video renderer or alternate playback engine."
     },
     "fribidi": {
       "version": "1.0.17",

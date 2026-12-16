@@ -1,12 +1,16 @@
-import React from 'react';
+import React, {useRef, useState} from 'react';
+import type {View} from 'react-native';
 import type {SettingsCustomId} from '../../../../../../packages/client-core/src/presentation/settings-structure';
 import type {MessageId} from '../../../../../../packages/i18n/src';
 import {installationIdentity} from '../../../../../../packages/client-core/src/installation';
 import {Button} from '../../../kit/controls';
-import {Menu} from '../../../kit/overlays';
+import {Dialog, Menu} from '../../../kit/overlays';
+import {OverlayFootRow} from '../../../kit/overlays/surface';
 import {SettingsRow} from '../../../kit/shell';
 import {useTheme} from '../../../kit/theme';
 import {SettingsPrivacyNote, SettingsRemoteControls} from '../../../kit/settings/SettingsPanelParts';
+import {SettingsAccountDeletionCard} from '../../../kit/settings/SettingsParts';
+import {hostedUrl} from '../../../platform/account-authority';
 import type {NativeShellRuntime} from '../../../shell/runtime';
 import type {NativeSettingsDownloads} from '../../../screens/settings-live/ports';
 import type {NativeSettingsPanelDeps} from '../../../screens/settings-live/settings-panel-deps';
@@ -31,11 +35,31 @@ function IdentityPanel({context, t}: NativeSettingsPanelDeps) {
   return <SettingsRow first testID="settings-panel-identity" label={t(theme.isTV ? 'account.signedInAs' : 'settings.row.identity')} value={account.username} description={description}/>;
 }
 
+function tvAccountDeletionUrl(): string {
+  try {return new URL('/account?tab=security', hostedUrl).href;}
+  catch {return 'https://web.getportico.tv/account?tab=security';}
+}
+
 function PorticoAccountPanel({context, t}: NativeSettingsPanelDeps) {
+  const theme = useTheme();
   const hosted = !!context.account.account.hostedAccountId;
-  return <SettingsRow first testID="settings-panel-portico-account" label={t('settings.row.porticoAccount')}
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const doneRef = useRef<View>(null);
+  const row = <SettingsRow first testID="settings-panel-portico-account" label={t('settings.row.porticoAccount')}
     value={t(hosted ? 'accounts.session.portico' : 'accounts.session.local')}
     description={t(hosted ? 'accounts.settings.porticoPrivacy' : 'accounts.settings.localPrivacy')}/>;
+  if (!theme.isTV || !hosted) return row;
+  const deleteUrl = tvAccountDeletionUrl();
+  return <>
+    {row}
+    <SettingsRow destructive navigates testID="settings-panel-delete-account" label={t('web.deleteAccount.row')}
+      description={t('next.account.delete.rowHelp')} onPress={() => setDeleteOpen(true)}/>
+    <Dialog testID="settings-tv-delete-account-dialog" open={deleteOpen} onOpenChange={open => {if (!open) setDeleteOpen(false);}}
+      initialFocusRef={doneRef} title={t('web.deleteAccount.title')} description={t('next.account.delete.rowHelp')}
+      footer={<OverlayFootRow layout="end"><Button focusId="done" ref={doneRef} onPress={() => setDeleteOpen(false)}>{t('action.done')}</Button></OverlayFootRow>}>
+      <SettingsAccountDeletionCard url={deleteUrl} t={t}/>
+    </Dialog>
+  </>;
 }
 
 function ProfilesPanel({context, t, openRoute}: NativeSettingsPanelDeps) {

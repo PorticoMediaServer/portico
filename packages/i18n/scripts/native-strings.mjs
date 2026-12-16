@@ -115,9 +115,9 @@ export function nativeOutputs(tables) {
   const add = (platform, file, value) => outputs.set(file, {platform, value});
   add('apple', 'ios/Portico/Strings/Localizable.xcstrings', stringCatalog(tables, codes.filter(key => key.startsWith('system.siri.') && !phraseKey(key)), source, (_key, value) => value));
   for (const [locale, table] of tables) add('apple', `ios/Portico/Strings/${appleLocale(locale)}.lproj/AppShortcuts.strings`, shortcutStrings(source, table));
-  for (const platform of ['ios', 'tvos']) {
-    add('apple', `${platform}/Portico/Strings/InfoPlist.xcstrings`, stringCatalog(tables, [`system.apple.localNetwork.${platform}`], source, () => 'NSLocalNetworkUsageDescription'));
-  }
+  const infoPlistKey = code => code.startsWith('system.apple.camera.') ? 'NSCameraUsageDescription' : 'NSLocalNetworkUsageDescription';
+  add('apple', 'ios/Portico/Strings/InfoPlist.xcstrings', stringCatalog(tables, ['system.apple.camera.ios', 'system.apple.localNetwork.ios'], source, infoPlistKey));
+  add('apple', 'tvos/Portico/Strings/InfoPlist.xcstrings', stringCatalog(tables, ['system.apple.localNetwork.tvos'], source, infoPlistKey));
   add('apple', 'tvos/TopShelf/Strings/PorticoSystem.xcstrings', stringCatalog(tables, rows, source));
   const androidCodes = codes.filter(key => key.startsWith('system.android.') || rowKey(key));
   for (const [locale, table] of tables) {
@@ -160,6 +160,10 @@ function validateAppleSources(nativeRoot, tables) {
     const plist = readFileSync(path.join(nativeRoot, `${platform}/Portico/Info.plist`), 'utf8');
     const matches = [...plist.matchAll(/<key>NSLocalNetworkUsageDescription<\/key>\s*<string>([\s\S]*?)<\/string>/g)];
     if (matches.length !== 1 || matches[0][1] !== source[`system.apple.localNetwork.${platform}`]) throw new Error(`${platform} Info.plist Local Network text differs from the catalogue.`);
+    if (platform === 'ios') {
+      const camera = [...plist.matchAll(/<key>NSCameraUsageDescription<\/key>\s*<string>([\s\S]*?)<\/string>/g)];
+      if (camera.length !== 1 || camera[0][1] !== source['system.apple.camera.ios']) throw new Error('ios Info.plist Camera text differs from the catalogue.');
+    }
     const project = readFileSync(path.join(nativeRoot, `${platform}/Portico.xcodeproj/project.pbxproj`), 'utf8');
     const regions = /\bknownRegions\s*=\s*\(([\s\S]*?)\);/.exec(project)?.[1];
     const known = new Set((regions ?? '').split(',').map(value => value.trim().replace(/^"|"$/g, '')));

@@ -208,7 +208,8 @@ build_ffmpeg() {
         --extra-cflags="$CFLAGS_T -I$PREFIX/include" --extra-ldflags="$LDFLAGS_T -L$PREFIX/lib" \
         --install-name-dir='@rpath' \
         --disable-autodetect --disable-everything --disable-programs --disable-doc --disable-network \
-        --enable-gpl --enable-version3 --enable-shared --disable-static --disable-avdevice --disable-avfilter --disable-swscale \
+        --disable-gpl --disable-version3 --disable-nonfree \
+        --enable-shared --disable-static --disable-avdevice --disable-avfilter --disable-swscale \
         --enable-avformat --enable-avcodec --enable-avutil --enable-swresample \
         --enable-decoder=pgssub,dvdsub,dvbsub,opus --enable-demuxer=sup,vobsub,matroska,ogg \
         --enable-parser=dvdsub,dvbsub,opus --enable-protocol=file --disable-videotoolbox --disable-audiotoolbox --disable-asm \
@@ -220,7 +221,6 @@ build_ffmpeg() {
     mkdir -p "$ME_OUT/$PLATFORM/meta/$TAG"
     cp config.h "$ME_OUT/$PLATFORM/meta/$TAG/ffmpeg-config.h"
     cp config_components.h "$ME_OUT/$PLATFORM/meta/$TAG/ffmpeg-config_components.h"
-    cp "$ME_WORK/src/ffmpeg/portico-source-receipt.json" "$ME_OUT/$PLATFORM/meta/$TAG/"
 }
 
 build_core() {
@@ -248,9 +248,6 @@ component_key() {
         declare -f "build_$name" set_target write_cross_file meson_build
         declare -f me_path_forms me_path_map_pairs me_path_map_cflags me_neutralize
         declare -f me_libass_common_flags me_harfbuzz_common_flags me_freetype_common_flags me_fribidi_common_flags
-        if [[ "$name" == ffmpeg ]]; then
-            cat "$ME_ROOT/jellyfin-ffmpeg.source.lock.json" "$ME_ROOT/prepare-ffmpeg-source.py"
-        fi
     } | shasum -a 256 | cut -d' ' -f1
 }
 
@@ -258,16 +255,7 @@ EXTRACTED=" "
 prepare_source() {
     local name="$1"
     [[ "$EXTRACTED" == *" $name "* ]] && return
-    if [[ "$name" == ffmpeg ]]; then
-        rm -rf "$ME_WORK/src/ffmpeg"
-        # The checked preparer verifies the archive and every one of the 100 patches,
-        # applies them in exact order with --fuzz=0 and writes the source receipt.
-        python3 -I "$ME_ROOT/prepare-ffmpeg-source.py" "$ME_WORK/src/ffmpeg" \
-            --lock "$ME_ROOT/jellyfin-ffmpeg.source.lock.json" \
-            --archive "$ME_DOWNLOADS/$(me_lock ffmpeg file)"
-    else
-        me_extract "$name"
-    fi
+    me_extract "$name"
     EXTRACTED+="$name "
 }
 
@@ -303,7 +291,7 @@ done
 # Frameworks.
 
 me_write_build_info "$PLATFORM" "$ME_OUT/$PLATFORM/build-info.json"
-python3 "$ME_ROOT/notices.py" "$ME_LOCK" "$ME_DOWNLOADS" "$ME_OUT/$PLATFORM"
+python3 -I "$ME_ROOT/notices.py" "$ME_LOCK" "$ME_DOWNLOADS" "$ME_OUT/$PLATFORM"
 
 # library stem -> component (for the version and the notice)
 STEMS="avcodec:ffmpeg avformat:ffmpeg avutil:ffmpeg swresample:ffmpeg porticosubtitle:ffmpeg ass:libass freetype:freetype harfbuzz:harfbuzz fribidi:fribidi unibreak:libunibreak"

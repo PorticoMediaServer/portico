@@ -23,9 +23,9 @@ import com.google.android.gms.common.GoogleApiAvailability
 import java.util.UUID
 import tv.getportico.portico.TelevisionDisplay
 
-/** What only this build has: Google Cast, on phones and tablets with Google Play services. */
+/** What only this build has: Android TV home-screen rows on televisions, Google Cast on phones and tablets. */
 internal fun flavorModules(context: ReactApplicationContext): List<NativeModule> =
-    if (TelevisionDisplay.isTelevision) emptyList() else listOf(PorticoCast(context))
+    if (TelevisionDisplay.isTelevision) listOf(PorticoTopShelf(context)) else listOf(PorticoCast(context))
 
 private fun castApplicationId(context: Context): String = try {
   context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA).metaData?.getString("PorticoCastApplicationID") ?: ""

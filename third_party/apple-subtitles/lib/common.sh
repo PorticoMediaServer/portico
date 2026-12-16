@@ -42,10 +42,8 @@ me_fetch() {
     [[ "$(me_sha256 "$path")" == "$sum" ]] || me_die "$file does not match its pinned SHA-256."
 }
 
-# FFmpeg must go through the checked Jellyfin preparer, never this plain extractor.
 me_extract() {
     local name="$1" file dest
-    [[ "$name" != ffmpeg ]] || me_die "Use prepare-ffmpeg-source.py for Jellyfin FFmpeg."
     file=$(me_lock "$name" file); dest="$ME_WORK/src/$name"
     [[ "$(me_sha256 "$ME_DOWNLOADS/$file")" == "$(me_lock "$name" sha256)" ]] || me_die "Source checksum mismatch: $name"
     rm -rf "$dest"; mkdir -p "$dest"

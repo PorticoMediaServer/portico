@@ -94,6 +94,23 @@ export function SettingsKeyHints({t}: {t: NativeShellRuntime['text']['t']}) {
   </View>;
 }
 
+export function SettingsAccountDeletionCard({url, t}: {url: string; t: NativeShellRuntime['text']['t']}) {
+  const theme = useTheme(), frame = useFrameMetrics(), address = publicTVHandoffAddress(url);
+  const qr = frameSpec.settings.managementQR;
+  const intro = t('settings.openOnWeb', {url: '{url}'});
+  return <View testID="settings-tv-delete-account-card" style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.lg,
+    padding: frame.cardPadding, borderRadius: frame.cardRadius, backgroundColor: theme.colors.raisedBright,
+    borderWidth: theme.space.hairline, borderColor: theme.colors.line}}>
+    <View style={{padding: theme.space.sm, borderRadius: theme.baseRadii.control, backgroundColor: theme.colors.white}}>
+      <QRCode value={address.url} size={qr}/>
+    </View>
+    <View style={{flex: 1, gap: theme.space.controlGap}}>
+      <Text style={[theme.type.intro, {color: theme.colors.textSecondary}]}>{stateSentenceParts(intro, {url: address.display}, ['url']).map((part, index) =>
+        <Text key={index} style={part.strong ? [theme.type.captionStrong, {color: theme.colors.text}] : undefined}>{part.text}</Text>)}</Text>
+    </View>
+  </View>;
+}
+
 export function SettingsManagementCard({url, text, server}: {url: string; text: NativeShellRuntime['text']; server?: boolean}) {
   const theme = useTheme(), frame = useFrameMetrics(), address = publicTVHandoffAddress(url), t = text.t;
   const qr = frameSpec.settings.managementQR;

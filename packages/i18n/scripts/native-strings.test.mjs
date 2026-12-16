@@ -7,6 +7,7 @@ import {nativeText,nativeTables,nativeOutputs,shortcutStrings,androidText,appleL
 
 // Expected text is independently copied from the binding system-copy note, not generated.
 const ios='Portico searches for servers, TVs, and Google Cast devices on your network. Without this, server addresses and TV codes still work.';
+const iosCamera='Scan a QR code you choose. Camera images stay on this device.';
 const tvos='Portico looks for servers and TVs on your network. Without it, addresses and sign-in codes still work.';
 const swift=String.raw`
 static var typeDisplayRepresentation: TypeDisplayRepresentation = "Title"
@@ -23,7 +24,8 @@ function fixture(t){
  const put=(file,value)=>{const p=path.join(root,file);mkdirSync(path.dirname(p),{recursive:true});writeFileSync(p,value);};
  put('ios/Portico/PorticoIntents.swift',swift);
  for(const [platform,text] of [['ios',ios],['tvos',tvos]]){
-  put(`${platform}/Portico/Info.plist`,`<plist><dict><key>NSLocalNetworkUsageDescription</key><string>${text}</string></dict></plist>`);
+  const extra=platform==='ios'?`<key>NSCameraUsageDescription</key><string>${iosCamera}</string>`:'';
+  put(`${platform}/Portico/Info.plist`,`<plist><dict><key>NSLocalNetworkUsageDescription</key><string>${text}</string>${extra}</dict></plist>`);
   put(`${platform}/Portico.xcodeproj/project.pbxproj`,'knownRegions = (en, "en-CA", "en-GB", Base, );');
  }
  return {root,put};
@@ -48,8 +50,12 @@ test('native resource escaping and locale folders follow the exact platform rule
 test('production tables have complete regional keys, exact system words and parameterized Siri resources',()=>{
  const {tables}=nativeTables();const outputs=nativeOutputs(tables);
  const sourceKeys=Object.keys(tables.get('en-US'));
- assert.equal(sourceKeys.filter(k=>k.startsWith('system.')).length,18);
+ assert.equal(sourceKeys.filter(k=>k.startsWith('system.')).length,19);
  for(const table of tables.values())assert.deepEqual(Object.keys(table),sourceKeys);
+ const iosInfo=JSON.parse(outputs.get('ios/Portico/Strings/InfoPlist.xcstrings').value);
+ assert.equal(iosInfo.strings.NSCameraUsageDescription.localizations.en.stringUnit.value,iosCamera);
+ const tvosInfo=JSON.parse(outputs.get('tvos/Portico/Strings/InfoPlist.xcstrings').value);
+ assert.equal('NSCameraUsageDescription' in tvosInfo.strings,false);
  const siri=JSON.parse(outputs.get('ios/Portico/Strings/Localizable.xcstrings').value);
  assert.equal(siri.strings['Play a title'].localizations.en.stringUnit.value,'Play a title');
  assert.equal(siri.strings['Which title?'].localizations['en-GB'].stringUnit.value,'Which title?');
@@ -82,6 +88,9 @@ test('every run validates genuine Swift/plist/language inputs before any selecte
  put('ios/Portico/PorticoIntents.swift',swift);put('tvos/Portico/Info.plist','<plist/>');
  assert.throws(()=>generateNativeStrings({nativeRoot:root}),/Local Network text/);
  put('tvos/Portico/Info.plist',`<key>NSLocalNetworkUsageDescription</key><string>${tvos}</string>`);
+ put('ios/Portico/Info.plist',`<key>NSLocalNetworkUsageDescription</key><string>${ios}</string>`);
+ assert.throws(()=>generateNativeStrings({nativeRoot:root}),/Camera text/);
+ put('ios/Portico/Info.plist',`<key>NSLocalNetworkUsageDescription</key><string>${ios}</string><key>NSCameraUsageDescription</key><string>${iosCamera}</string>`);
  put('ios/Portico.xcodeproj/project.pbxproj','knownRegions = (en, Base, );');
  assert.throws(()=>generateNativeStrings({nativeRoot:root}),/knownRegions is missing/);
 });
