@@ -2,10 +2,10 @@ blank_issues_enabled: false
 contact_links:
   - name: Feature request or idea
     url: https://github.com/PorticoMediaServer/portico/discussions/categories/ideas
-    about: Ideas start in Discussions. Once one is accepted, it becomes an issue.
-  - name: Questions and help
+    about: Start feature ideas in Discussions before building or opening a PR.
+  - name: Questions and setup help
     url: https://github.com/PorticoMediaServer/portico/discussions/categories/q-a
-    about: Ask how something works or get help setting Portico up.
-  - name: Security problem
+    about: Ask how something works or get help with your setup.
+  - name: Security vulnerability
     url: https://github.com/PorticoMediaServer/portico/security/advisories/new
-    about: Report it privately. Please don't open a public issue.
+    about: Report security issues privately instead of opening a public issue.

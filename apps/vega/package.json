@@ -1,6 +1,7 @@
 {
   "name": "portico-vega",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "start": "node scripts/vega.mjs start",

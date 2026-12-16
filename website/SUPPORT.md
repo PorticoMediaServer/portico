@@ -1,15 +1,10 @@
-# Support and warranty
+# Support
 
-Portico is provided **"AS IS", without warranty**, to the extent permitted by applicable law. See [LICENSE](LICENSE) for the full warranty disclaimer and limitation of liability.
+This site follows the root [SUPPORT.md](../SUPPORT.md).
 
-## Voluntary support
+- **Website bugs or doc issues:** [Open an issue](https://github.com/PorticoMediaServer/portico/issues)
+- **Questions and ideas:** [GitHub Discussions](https://github.com/PorticoMediaServer/portico/discussions)
+- **Private non-security contact:** [admin@getportico.tv](mailto:admin@getportico.tv)
+- **Security vulnerabilities:** report privately per [../SECURITY.md](../SECURITY.md)
 
-Support is voluntary and offered at the maintainers' discretion. Using Portico, opening an issue, or contacting the maintainers does not create a support obligation. There is no guaranteed response, investigation, fix, maintenance, or update schedule.
-
-Questions, bug reports, and feature requests are welcome in the issue tracker for the affected repository. Search existing issues first and include your Portico version, platform, installation method, and sanitized logs. Help may be offered, but should not be expected.
-
-For private contact that is not suitable for an issue, email [admin@getportico.tv](mailto:admin@getportico.tv). Contacting this address does not guarantee a response or support.
-
-## Security reports
-
-Report suspected vulnerabilities privately as described in [SECURITY.md](SECURITY.md), rather than in a public issue. Security reports are subject to the same voluntary-support policy; no response, resolution, or patch schedule is guaranteed.
+Portico and its website are provided **as is, without warranty** under the [MIT License](LICENSE). Support is best-effort with no guaranteed response time.

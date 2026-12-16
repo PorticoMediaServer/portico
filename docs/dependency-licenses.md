@@ -5,8 +5,14 @@ Includes development, transitive and optional packages fetched by npm for the
 supported build environments. A package appearing here is not necessarily shipped
 in the browser bundle. The lockfiles retain resolved artifacts and integrity
 hashes; full copyrights and licence texts are in the upstream package archives.
-Refresh this table whenever the root lockfile changes. Runtime assets and Go/native
-components are described in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md).
+Refresh this table whenever the root lockfile changes. Runtime assets, Go server
+modules, the Android LGPL-2.1 `libmpv` + FFmpeg media engine (`third_party/media-engine/`,
+without `libdovi`), and Apple's AVPlayer subtitle/Opus framework
+(`third_party/apple-subtitles/`) are described in
+[THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) and captured in the
+generated in-app licence inventories (`web/src/generated/licences.json`,
+`apps/native/licences/generated/{android,apple}.json`,
+`apps/vega/src/licences/vega.json`, and `apps/roku/source/licences.json`).
 
 | Package | Version | Declared licence |
 | --- | --- | --- |

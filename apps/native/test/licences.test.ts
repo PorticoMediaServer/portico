@@ -37,11 +37,15 @@ for (const [client, file] of Object.entries(lists)) {
     assert.ok(parseLicenceData(data));
     assert.equal(data.client, client);
     assert.equal(data.components[0]!.id, 'portico');
-    assert.match(data.texts[data.components[0]!.text!]!, /GNU GENERAL PUBLIC LICENSE\s+Version 3/);
+    assert.equal(data.components[0]!.licence, 'MIT');
+    assert.equal(data.components[0]!.url, 'https://github.com/PorticoMediaServer/portico');
+    assert.match(data.texts[data.components[0]!.text!]!, /MIT License/);
     assert.equal(data.sources[0]!.id, 'portico-apps');
+    assert.equal(data.sources[0]!.url, 'https://github.com/PorticoMediaServer/portico');
     for (const c of data.components) {
       assert.ok(c.text === undefined || typeof data.texts[c.text] === 'string', c.id);
-      assert.ok(c.text !== undefined || c.textPending || (c.textAtUrl && c.url), `${c.id} has no licence text`);
+      assert.equal(c.textPending, undefined, `${c.id} has a pending licence text stub`);
+      assert.ok(c.text !== undefined || (c.textAtUrl && c.url), `${c.id} has no licence text`);
     }
     assert.equal(new Set(data.texts).size, data.texts.length, 'identical texts are stored once');
     for (const id of ['font:manrope', 'icons:lucide']) assert.ok(data.components.some(c => c.id === id), id);
@@ -110,7 +114,10 @@ test('every pod that is not React Native’s generated code or an npm package of
       assert.ok(names.has(pod.name) || names.has(pod.name === 'hermes-engine' ? 'Hermes' : pod.name), `${variant}: ${pod.name}`);
     }
   }
-  assert.deepEqual(data.components.find(c => c.name === 'google-cast-sdk')?.only, ['ios']);
+  const cast = data.components.find(c => c.name === 'google-cast-sdk');
+  assert.deepEqual(cast?.only, ['ios']);
+  assert.equal(cast?.textAtUrl, true);
+  assert.equal(cast?.url, 'https://developers.google.com/cast/docs/terms');
 });
 
 test('every font the apps carry is in the asset inventory', () => {

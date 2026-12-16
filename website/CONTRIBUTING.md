@@ -1,23 +1,7 @@
-# Contributing to Portico
+# Contributing to getportico.tv
 
-Portico is developed in the open, and user feedback is an important part of that process.
+This site lives inside the main [Portico repository](https://github.com/PorticoMediaServer/portico) and follows the root [CONTRIBUTING.md](../CONTRIBUTING.md).
 
-## What we welcome
+Doc fixes, typo corrections, broken links, and clear bug reports are always welcome. For larger layout, copy, or design changes to getportico.tv, open an [issue](https://github.com/PorticoMediaServer/portico/issues) or [discussion](https://github.com/PorticoMediaServer/portico/discussions) first before spending time on a PR.
 
-- Clear bug reports with steps to reproduce the problem.
-- Feature requests that explain the user need.
-- Compatibility reports for media formats, devices, operating systems, and hardware acceleration.
-- Documentation corrections submitted as issues.
-- Constructive discussion in existing issues.
-
-Please search existing issues first. Include the Portico version, operating system, installation method, relevant logs with private information removed, and the smallest reproducible example you can provide. Screenshots are helpful when the problem is visual.
-
-Reports and suggestions do not create an obligation to respond, provide support, or make changes. See [SUPPORT.md](SUPPORT.md).
-
-## External code contributions
-
-Portico does not accept external code contributions. External pull requests will be closed without review.
-
-## Security issues
-
-Do not report suspected vulnerabilities in a public issue. Follow [SECURITY.md](SECURITY.md) instead.
+For security issues, report them privately per [../SECURITY.md](../SECURITY.md) instead of opening a public issue.
