@@ -129,6 +129,9 @@ jobs:
         os: [windows-2025, macos-15, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
     defaults:
       run:
         shell: bash
@@ -173,7 +176,7 @@ jobs:
             echo "::warning::package install attempt $attempt failed or stalled; trying again"
           done
       - name: Optional macOS Developer ID signing material
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && github.event_name != 'pull_request'
         env:
           P12: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
           P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
@@ -204,17 +207,27 @@ jobs:
             echo "PORTICO_NOTARY_KEY_ID=$ASC_KEY_ID"
             echo "PORTICO_NOTARY_ISSUER=$ASC_ISSUER"
           } >> "$GITHUB_ENV"
-      - name: Optional Windows Azure Trusted Signing client
-        if: runner.os == 'Windows'
+      - name: Optional Windows Azure Artifact Signing login (OIDC)
+        if: runner.os == 'Windows' && github.event_name != 'pull_request' && vars.AZURE_SIGNING_ENDPOINT != '' && vars.AZURE_SIGNING_ACCOUNT_NAME != '' && vars.AZURE_SIGNING_CERT_PROFILE != '' && vars.AZURE_CLIENT_ID != '' && vars.AZURE_TENANT_ID != '' && vars.AZURE_SUBSCRIPTION_ID != ''
+        uses: Azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Optional Windows Azure Artifact Signing client
+        if: runner.os == 'Windows' && github.event_name != 'pull_request'
         shell: pwsh
         env:
           AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
-          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_ACCOUNT_NAME: ${{ vars.AZURE_SIGNING_ACCOUNT_NAME }}
           AZURE_SIGNING_CERT_PROFILE: ${{ vars.AZURE_SIGNING_CERT_PROFILE }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if (-not ($env:AZURE_SIGNING_ENDPOINT -and $env:AZURE_SIGNING_ACCOUNT -and $env:AZURE_SIGNING_CERT_PROFILE)) {
-            Write-Host 'Azure Trusted Signing not configured; continuing with unsigned proof build'
+          if (-not ($env:AZURE_SIGNING_ENDPOINT -and $env:AZURE_SIGNING_ACCOUNT_NAME -and $env:AZURE_SIGNING_CERT_PROFILE -and $env:AZURE_CLIENT_ID -and $env:AZURE_TENANT_ID -and $env:AZURE_SUBSCRIPTION_ID)) {
+            Write-Host 'Azure Artifact Signing not configured; continuing with unsigned proof build'
             exit 0
           }
           $pkgDir = Join-Path $env:RUNNER_TEMP 'azure-signing'
@@ -225,13 +238,10 @@ jobs:
           "AZURE_SIGNING_DLIB=$($dlib.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Build release bundle, pinned mpv, and GPL source offer
         env:
-          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
-          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
-          AZURE_SIGNING_CERT_PROFILE: ${{ vars.AZURE_SIGNING_CERT_PROFILE }}
+          AZURE_SIGNING_ENDPOINT: ${{ github.event_name != 'pull_request' && vars.AZURE_SIGNING_ENDPOINT || '' }}
+          AZURE_SIGNING_ACCOUNT_NAME: ${{ github.event_name != 'pull_request' && vars.AZURE_SIGNING_ACCOUNT_NAME || '' }}
+          AZURE_SIGNING_CERT_PROFILE: ${{ github.event_name != 'pull_request' && vars.AZURE_SIGNING_CERT_PROFILE || '' }}
           AZURE_SIGNING_TIMESTAMP_URL: ${{ vars.AZURE_SIGNING_TIMESTAMP_URL }}
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         run: |
           set -euo pipefail
           py=$(command -v python3 || command -v python)

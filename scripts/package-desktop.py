@@ -262,8 +262,8 @@ def stage_mpv(
             if lic_member not in names:
                 fail(f"{archive.name} missing expected license member {lic_member}")
             write_checked_bytes(dest / "mpv.exe", zf.read(bin_member), executable=True)
-            upstream_gpl = zf.read(lic_member)
-            checked_in_gpl = (licenses_dir / "GPL-2.0.txt").read_bytes()
+            upstream_gpl = zf.read(lic_member).replace(b"\r\n", b"\n")
+            checked_in_gpl = (licenses_dir / "GPL-2.0.txt").read_bytes().replace(b"\r\n", b"\n")
             if upstream_gpl != checked_in_gpl:
                 fail("upstream LICENSE.GPL in Windows mpv archive differs from apps/desktop/src-tauri/licenses/GPL-2.0.txt")
         copy_licenses(platform, dest / "LICENSES", licenses_dir)
@@ -520,7 +520,10 @@ def azure_signing_config(env: dict[str, str] | None = None) -> dict[str, str] | 
         environ.get("AZURE_SIGNING_ENDPOINT") or environ.get("AZURE_TRUSTED_SIGNING_ENDPOINT") or ""
     ).strip()
     account = (
-        environ.get("AZURE_SIGNING_ACCOUNT") or environ.get("AZURE_TRUSTED_SIGNING_ACCOUNT") or ""
+        environ.get("AZURE_SIGNING_ACCOUNT_NAME")
+        or environ.get("AZURE_SIGNING_ACCOUNT")
+        or environ.get("AZURE_TRUSTED_SIGNING_ACCOUNT")
+        or ""
     ).strip()
     profile = (
         environ.get("AZURE_SIGNING_CERT_PROFILE") or environ.get("AZURE_TRUSTED_SIGNING_CERT_PROFILE") or ""
