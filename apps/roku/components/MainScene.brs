@@ -37,7 +37,7 @@ sub init()
     m.launchDialogOpen = false
     m.sheet.observeField("dismissed", "onSheetClosed")
     ' each library's name by id, for the words over a title's menu (kit/CardMenu.brs)
-    m.global.addFields({libraryNames: {}})
+    m.global.addFields({libraryNames: {}, serverCaps: {loaded: false, list: []}})
     m.rail.observeField("isOpen", "onRailOpen")
     if createObject("roAppInfo").isDev()
         m.frames = 0
@@ -142,10 +142,12 @@ sub resetServerState()
         if type(m.global) = "roSGNode" or type(m.global) = "Node"
             if m.global.hasField("libraryNames") then m.global.libraryNames = {}
             if m.global.hasField("looks") then m.global.looks = {}
+            if m.global.hasField("serverCaps") then m.global.serverCaps = {loaded: false, list: []}
             if m.global.hasField("together") and m.global.together <> invalid then m.global.together.ask = {do: "forget"}
         else
             if m.global.libraryNames <> invalid then m.global.libraryNames = {}
             if m.global.looks <> invalid then m.global.looks = {}
+            if m.global.serverCaps <> invalid then m.global.serverCaps = {loaded: false, list: []}
             if m.global.together <> invalid then m.global.together.ask = {do: "forget"}
         end if
     end if
@@ -944,10 +946,26 @@ sub onCapabilitiesSent(event as object)
     if not result.ok then ? "PORTICO capabilities refused "; result.status; " "; result.error
 end sub
 
+sub onSystemCaps(event as object)
+    if not isCurrentEpoch(event) then return
+    result = event.getData()
+    if not result.ok or result.data = invalid then return
+    list = []
+    if type(result.data.capabilities) = "roArray" then list = result.data.capabilities
+    if m.global <> invalid
+        if type(m.global) = "roSGNode" or type(m.global) = "Node"
+            if m.global.hasField("serverCaps") then m.global.serverCaps = {loaded: true, list: list}
+        else
+            m.global.serverCaps = {loaded: true, list: list}
+        end if
+    end if
+end sub
+
 sub showHome(startUnreachable = false as boolean)
     if not startUnreachable and m.entered <> true
         m.entered = true
         api("PUT", "/v1/devices/current/capabilities", deviceProfile(), "onCapabilitiesSent", epochCtx())
+        api("GET", "/v1/system", invalid, "onSystemCaps", epochCtx())
         api("GET", "/v1/preferences?deviceClass=television", invalid, "onLooks", epochCtx())
         api("GET", "/v1/libraries", invalid, "onLibraries", epochCtx())
         api("GET", "/v1/live/channels?limit=1", invalid, "onLive", epochCtx())

@@ -10,7 +10,11 @@ contract are the reference, since none of that code can run on a Roku.
 - `source/Theme.brs` holds every colour, type size and shared measurement; `source/Present.brs`
   holds how a title is worded and pictured. `components/kit/` holds the shared pieces every screen
   is built from (backdrop, rail, shelf, card, hero, buttons, notice).
-- `components/tasks/ApiTask` makes every request to the server.
+- `components/tasks/ApiTask` makes every request to the server (including authenticated binary
+  trickplay sprite-sheet fetches to `tmp:/`).
+- `source/Trickplay.brs` and `components/screens/PlayerScreen` implement visual trickplay scrub
+  previews using `GET /v1/items/{id}/scrub-previews` (Roku Channel Store Certification Requirement
+  4.7), gated on the server's `scrub-previews` capability with graceful fallback when unavailable.
 - `images/` is generated: `python3 apps/roku/tools/make-assets.py` draws the backdrop, scrims, focus
   ring, masks, generated covers and icons from the shared design tokens. Roku cannot blur, draw a
   gradient or round a picture's corners, so those are pictures.
@@ -142,7 +146,7 @@ Prepare these fields and assets in the Roku Developer Dashboard before submittin
     a user's own Portico server or Portico Account), plus a Roku Remote Tool navigation script for
     Automated Channel Behavior Analysis if requested by the dashboard.
 
-## Channel Store certification checklist & known gaps
+## Channel Store certification checklist
 
 | Requirement | Status in `apps/roku/` |
 | --- | --- |
@@ -152,4 +156,4 @@ Prepare these fields and assets in the Roku Developer Dashboard before submittin
 | **Closed captions / globalCaptionMode** | `PlayerScreen.brs` sets `m.video.subtitleTrack` only and never mutates the device's `globalCaptionMode`. |
 | **Account deletion disclosure** | Displayed in **Settings > Profile & account > Manage or delete account** (`web.getportico.tv/account` and `getportico.tv/account-deletion/`) and **Settings > This device > About Portico**. |
 | **Package size & dev exclusions** | Enforced by `scripts/package-roku.py` (<= 4 MB cap, `KitScreen`/`tools/`/`tests/` excluded; `MainScene.brs` guards missing `KitScreen`). |
-| **BIF / Trickplay thumbnails (Req 4.7)** | **Gap for public GA store submission.** Roku requires visual scene-based trickplay thumbnails during FF/RW/scrubbing for VOD titles longer than 15 minutes (Live TV and VOD <= 15 min are exempt). `PlayerScreen.brs` currently uses a custom seek/scrub overlay (`enableUI="false"`) with timestamp indicators only and does not yet render preview thumbnails. Portico Server already serves JPEG sprite sheets at `GET /v1/items/{id}/scrub-previews` (not `.bif` files yet). Wave 1 sideload/Beta Channel builds are unaffected; before public Channel Store certification with long-form VOD, render `/v1/items/{id}/scrub-previews` tiles above the scrub bar in `PlayerScreen` (or add a server `.bif` endpoint and wire `ContentNode.hdBifUrl`/`sdBifUrl`). |
+| **Trickplay scrub previews (Req 4.7)** | Implemented in `source/Trickplay.brs`, `components/screens/PlayerScreen.{xml,brs}`, and `components/tasks/ApiTask.brs`. When the server advertises `scrub-previews` in `GET /v1/system`, VOD playback asynchronously fetches `GET /v1/items/{id}/scrub-previews?version=<versionId>`, downloads the active authenticated sprite sheet JPEG via `ApiTask` to `tmp:/` only while scrubbing, and renders a framed, edge-clamped preview tile with timestamp above the scrub thumb (clearing `Poster.uri` immediately when scrubbing ends and falling back cleanly to the timestamp-only scrubber for Live TV or unavailable titles). |

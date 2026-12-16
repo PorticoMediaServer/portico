@@ -15,6 +15,20 @@ function newTransfer(url as string) as object
     return x
 end function
 
+' One authenticated binary file download (e.g. a trickplay JPEG sprite sheet written to tmp:/).
+function newFileTransfer(url as string, accept = "image/jpeg" as string) as object
+    x = createObject("roUrlTransfer")
+    x.setMessagePort(m.port)
+    x.setUrl(url)
+    x.retainBodyOnError(false)
+    if left(url, 5) = "https"
+        x.setCertificatesFile("common:/certs/ca-bundle.crt")
+        x.initClientCertificates()
+    end if
+    if accept <> "" then x.addHeader("Accept", accept)
+    return x
+end function
+
 function sha256Bytes(bytes as object) as object
     digest = createObject("roEVPDigest")
     digest.Setup("sha256")

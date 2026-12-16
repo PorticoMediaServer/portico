@@ -185,6 +185,23 @@ sub main()
     check("4 parallel 401s with stale T0 trigger exactly 1 /v1/auth/refresh", refreshCount = 1)
     check("late 401s immediately retry with rotated T1 bearer token", m.sent.count() = 10 and m.sent[8].headers["Authorization"] = "Bearer T1" and m.sent[9].headers["Authorization"] = "Bearer T1")
 
+    ' Authenticated binary file download (trickplay sprite sheet): Bearer auth + Accept: image/jpeg + 401 retry
+    fresh("srv_home")
+    m.sessionSynced = true
+    m.session = {origin: "https://home.example", serverId: "srv_home", accessToken: "old_tok", refreshToken: "kept-token", installationId: "inst_1"}
+    m.top.session = m.session
+    m.waiting = []
+    fileReply = {result: invalid}
+    send({method: "GET", path: "/v1/items/mv_1/scrub-previews?version=v1&sheet=0", reply: fileReply, public: false, destFile: "tmp:/tp_test_0.jpg", accept: "image/jpeg"}, false)
+    check("destFile request uses asyncGetToFile with Bearer auth and image/jpeg Accept", m.sent.count() = 1 and m.sent[0].fileDest = "tmp:/tp_test_0.jpg" and m.sent[0].headers["Authorization"] = "Bearer old_tok" and m.sent[0].headers["Accept"] = "image/jpeg")
+    ' 401 triggers silent renewal and retries file download with rotated token
+    reply(0, 401, invalid)
+    reply(1, 200, here)
+    reply(2, 200, {accessToken: "fresh_tok", refreshToken: "kept-token-2"})
+    check("401 on trickplay sheet download renews and retries asyncGetToFile with fresh bearer token", m.sent.count() = 4 and m.sent[3].fileDest = "tmp:/tp_test_0.jpg" and m.sent[3].headers["Authorization"] = "Bearer fresh_tok")
+    reply(3, 200, invalid)
+    check("200 on destFile download returns {ok: true, data: {file: destFile}}", fileReply.result <> invalid and fileReply.result.ok = true and fileReply.result.data.file = "tmp:/tp_test_0.jpg")
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 
@@ -229,14 +246,21 @@ end sub
 ' --- stand-ins: the network (components/tasks/Transfer.brs), the store, a request's reply -------------
 
 function newTransfer(url as string) as object
-    request = {url: url, body: "", n: m.sent.count(), headers: {}, cancelled: false,
+    request = {url: url, body: "", n: m.sent.count(), headers: {}, cancelled: false, fileDest: "",
         addHeader: function(k as string, v as string) as boolean : m.headers[k] = v : return true : end function,
         asyncGetToString: function() as boolean : return true : end function,
+        asyncGetToFile: function(dest as string) as boolean : m.fileDest = dest : return true : end function,
         asyncPostFromString: function(body as string) as boolean : m.body = body : return true : end function,
         asyncCancel: function() as boolean : m.cancelled = true : return true : end function,
         getIdentity: function() as integer : return m.n : end function}
     m.sent.push(request)
     return request
+end function
+
+function newFileTransfer(url as string, accept = "image/jpeg" as string) as object
+    req = newTransfer(url)
+    if accept <> "" then req.addHeader("Accept", accept)
+    return req
 end function
 
 function sha256Bytes(bytes as object) as object

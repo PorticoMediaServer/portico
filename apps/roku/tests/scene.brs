@@ -305,6 +305,16 @@ sub main()
     show("KitScreen")
     check("show(""KitScreen"") leaves m.screen invalid without crashing when KitScreen is excluded", m.screen = invalid)
 
+    ' Server capabilities: cached on onSystemCaps, cleared on switchServer, and epoch-fenced against late Server A replies
+    m.global.serverCaps = {loaded: false, list: []}
+    curEpoch = currentServerEpoch()
+    onSystemCaps({data: {ok: true, data: {capabilities: ["queue-transitions", "scrub-previews"]}}, node: {ctx: {epoch: curEpoch}}, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m.node : end function})
+    check("onSystemCaps stores server capabilities in m.global.serverCaps", m.global.serverCaps.loaded = true and m.global.serverCaps.list.count() = 2 and m.global.serverCaps.list[1] = "scrub-previews")
+    resetServerState()
+    check("resetServerState clears cached serverCaps", m.global.serverCaps.loaded = false and m.global.serverCaps.list.count() = 0)
+    onSystemCaps({data: {ok: true, data: {capabilities: ["scrub-previews"]}}, node: {ctx: {epoch: curEpoch}}, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m.node : end function})
+    check("stale onSystemCaps from prior server epoch is ignored", m.global.serverCaps.loaded = false and m.global.serverCaps.list.count() = 0)
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 

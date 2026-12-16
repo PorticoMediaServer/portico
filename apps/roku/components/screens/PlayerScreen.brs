@@ -158,6 +158,37 @@ sub init()
     m.liveCaptions = false
     m.captionsOn = false
     m.video.observeField("availableSubtitleTracks", "onLiveTracks")
+    m.scrubBox = m.top.findNode("scrubBox")
+    m.scrubPlate = m.top.findNode("scrubPlate")
+    m.scrubBack = m.top.findNode("scrubBack")
+    m.scrubClip = m.top.findNode("scrubClip")
+    m.scrubSheet = m.top.findNode("scrubSheet")
+    m.scrubTime = m.top.findNode("scrubTime")
+    m.scrubBorder = m.top.findNode("scrubBorder")
+    if m.scrubPlate <> invalid then m.scrubPlate.blendColor = c.promptPlate
+    if m.scrubBack <> invalid then m.scrubBack.color = c.ink
+    if m.scrubBorder <> invalid then m.scrubBorder.blendColor = c.coverRule
+    if m.scrubTime <> invalid then setType(m.scrubTime, "metaStrong", c.text)
+    if m.scrubSheet <> invalid then m.scrubSheet.observeField("loadStatus", "onScrubSheetStatus")
+    m.trickplay = invalid
+    m.trickplayKey = ""
+    m.scrubReady = false
+    m.scrubCommitted = false
+    m.scrubCachedIndex = -1
+    m.scrubCachedFile = ""
+    m.scrubFetchingIndex = -1
+    m.scrubFailedSheets = {}
+    m.scrubFileCounter = 0
+    m.scrubPrefix = left(createObject("roDeviceInfo").getRandomUUID(), 8)
+    m.scrubMaxW = f.scrubWidth
+    m.scrubMaxH = f.scrubHeight
+    m.scrubPad = f.scrubPad
+    m.scrubFooter = f.scrubFooter
+    m.scrubGap = f.scrubGap
+    m.scrubDisplayW = f.scrubWidth
+    m.scrubDisplayH = f.scrubHeight
+    m.scrubCardW = f.scrubWidth + f.scrubPad * 2
+    m.scrubCardH = f.scrubPad + f.scrubHeight + f.scrubFooter
     makeButtons(false, false)
     makeHints()
 end sub
@@ -358,6 +389,7 @@ sub openSheet(model as object)
     m.sheetOpen = true
     m.hide.control = "stop"
     m.controls.visible = false
+    hideTrickplay(false)
     m.top.menu = model
 end sub
 
@@ -382,6 +414,7 @@ sub releasePlayerResources()
     if unStill <> invalid and unStill.uri <> "" then unStill.uri = ""
     finArt = m.top.findNode("finArt")
     if finArt <> invalid and finArt.uri <> "" then finArt.uri = ""
+    resetTrickplay()
     if m.finRelated <> invalid then m.finRelated.cards = invalid
     if m.video <> invalid then m.video.content = invalid
 end sub
@@ -931,6 +964,7 @@ sub onSession(event as object)
     if m.session.lease <> invalid and m.session.lease.reportEveryMs <> invalid then m.report.duration = m.session.lease.reportEveryMs / 1000
     m.report.control = "start"
     m.tick.control = "start"
+    if m.live <> true then fetchScrubPreviews()
 end sub
 
 function streamFormat(p as object) as string
@@ -1265,6 +1299,7 @@ sub onNotice(event as object)
     m.notice.visible = false
     m.failed = false
     m.controls.visible = false
+    hideTrickplay(false)
     m.tries = 0
     if m.session <> invalid
         ' the failed session is ended with where it got to; a new one starts there
@@ -1446,6 +1481,7 @@ end sub
 sub autoSkip(marker as object)
     skipTo(marker)
     m.controls.visible = false
+    hideTrickplay(false)
     m.undoMarker = marker
     words = {intro: "Skipped intro", recap: "Skipped recap", credits: "Skipped credits", outro: "Skipped outro"}
     label = m.top.findNode("undoText")
@@ -1521,6 +1557,7 @@ sub startLive()
     c = colours()
     item = m.top.item
     m.live = true
+    resetTrickplay()
     m.queueAsked = true
     now = createObject("roDateTime").asSeconds()
     m.liveProgramme = invalid
@@ -1845,6 +1882,7 @@ end sub
 sub openMiniGuide()
     m.hide.control = "stop"
     m.controls.visible = false
+    hideTrickplay(false)
     m.tools.visible = false
     m.miniGuide.lineup = m.top.item.lineup
     m.miniGuide.current = ""
@@ -1997,6 +2035,7 @@ sub fresh()
     m.dismissed = {}
     m.promptKey = ""
     m.startKey = invalid
+    resetTrickplay()
 end sub
 
 sub hideAll()
@@ -2006,6 +2045,7 @@ sub hideAll()
     m.cardMode = ""
     m.undo.visible = false
     m.controls.visible = false
+    hideTrickplay(false)
     m.prompt.visible = false
     m.upNext.visible = false
     m.promptKey = ""
@@ -2099,6 +2139,7 @@ sub ended()
     if m.next <> invalid
         m.promptKey = ""
         m.controls.visible = false
+        hideTrickplay(false)
         if passoutCheckDue()
             showUpNext(invalid, "still")
         else if pref("playback.autoplayNext") <> true
@@ -2242,6 +2283,7 @@ sub lower()
     ' still catching up after a jump: the controls stay, and their time runs again once the picture plays
     if m.video.state = "buffering" or m.pending >= 0 then return
     m.controls.visible = false
+    hideTrickplay(false)
     m.focus = m.playIndex
     focusPrompt()
 end sub
@@ -2419,6 +2461,7 @@ sub paint()
         ' a member's Play, Pause or seek, refused: the room's sentence over the transport
         if UpTime(0) < m.refusedUntil then showLabel(flab, "The host controls playback", 960, m.f.buttonsY - 12)
     end if
+    paintTrickplay(position, x)
     if m.live = true then paintLive()
 end sub
 
@@ -2491,6 +2534,7 @@ sub nudge(seconds as float)
     m.pending = m.pending + seconds
     if m.pending < 0 then m.pending = 0
     if m.pending > duration - 2 then m.pending = duration - 2
+    m.scrubCommitted = false
     if m.video.state = "paused" then m.scrub = true
     m.settle.control = "stop"
     if not m.scrub then m.settle.control = "start"
@@ -2501,6 +2545,8 @@ sub cancelScrub()
     m.settle.control = "stop"
     m.pending = -1
     m.scrub = false
+    m.scrubCommitted = true
+    hideTrickplay(false)
 end sub
 
 ' A held Left or Right on the seek bar (from Hold.brs): each repeat is a scrub step.
@@ -2508,6 +2554,7 @@ function pressKey(key as string) as boolean
     if m.live = true then return false
     if m.focus <> -1 or not m.controls.visible then return false
     m.scrub = true
+    m.scrubCommitted = false
     if key = "left" then nudge(-10) else if key = "right" then nudge(10) else return false
     return true
 end function
@@ -2517,6 +2564,8 @@ sub applySeek()
     target = m.pending
     m.pending = -1
     m.scrub = false
+    m.scrubCommitted = true
+    hideTrickplay(false)
     if m.group <> invalid
         ' the group moves, and the player with it
         m.group.ask = {do: "seek", positionMs: target * 1000}
@@ -2589,6 +2638,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
             raise()
         else if m.controls.visible and m.video.state <> "paused"
             m.controls.visible = false
+            hideTrickplay(false)
             m.focus = m.playIndex
             focusPrompt()
         else
@@ -2702,10 +2752,12 @@ function onKeyEvent(key as string, press as boolean) as boolean
             m.focus = -2
         else if m.focus <> -2
             m.focus = -1
+            m.scrubCommitted = false
         end if
     else if key = "down"
         if m.focus = -2
             m.focus = -1
+            m.scrubCommitted = false
         else if m.focus < 0
             if m.scrub then cancelScrub()
             m.focus = m.playIndex
@@ -2952,4 +3004,297 @@ sub openGroupSheet()
     body = ""
     if room.you.mayControl <> true then body = "The host controls playback"
     openSheet({eyebrow: "Watch Together", title: room.name, status: status, body: body, rows: rows, hints: [{keys: ["Back"], text: "Close"}]})
+end sub
+
+' --- Trickplay scrub previews (Roku Channel Store cert 4.7) ----------------------------------
+
+sub ensureTrickplayState()
+    if m.scrubMaxW = invalid then m.scrubMaxW = 320
+    if m.scrubMaxH = invalid then m.scrubMaxH = 180
+    if m.scrubPad = invalid then m.scrubPad = 8
+    if m.scrubFooter = invalid then m.scrubFooter = 42
+    if m.scrubGap = invalid then m.scrubGap = 44
+    if m.scrubDisplayW = invalid then m.scrubDisplayW = m.scrubMaxW
+    if m.scrubDisplayH = invalid then m.scrubDisplayH = m.scrubMaxH
+    if m.scrubCardW = invalid then m.scrubCardW = m.scrubDisplayW + m.scrubPad * 2
+    if m.scrubCardH = invalid then m.scrubCardH = m.scrubPad + m.scrubDisplayH + m.scrubFooter
+    if m.scrubReady = invalid then m.scrubReady = false
+    if m.scrubCommitted = invalid then m.scrubCommitted = false
+    if m.scrubCachedIndex = invalid then m.scrubCachedIndex = -1
+    if m.scrubCachedFile = invalid then m.scrubCachedFile = ""
+    if m.scrubFetchingIndex = invalid then m.scrubFetchingIndex = -1
+    if m.scrubFailedSheets = invalid then m.scrubFailedSheets = {}
+    if m.scrubFileCounter = invalid then m.scrubFileCounter = 0
+    if m.trickplayKey = invalid then m.trickplayKey = ""
+    if m.scrubPrefix = invalid or m.scrubPrefix = "" then m.scrubPrefix = left(createObject("roDeviceInfo").getRandomUUID(), 8)
+end sub
+
+function globalServerCaps() as dynamic
+    if m.global = invalid then return invalid
+    if type(m.global) = "roSGNode" or type(m.global) = "Node"
+        if m.global.hasField("serverCaps") then return m.global.serverCaps
+        return invalid
+    end if
+    return m.global.serverCaps
+end function
+
+sub setGlobalServerCaps(list as object)
+    if m.global = invalid then return
+    val = {loaded: true, list: list}
+    if type(m.global) = "roSGNode" or type(m.global) = "Node"
+        if m.global.hasField("serverCaps") then m.global.serverCaps = val
+    else
+        m.global.serverCaps = val
+    end if
+end sub
+
+' Starts an async scrub-previews lookup for the playing VOD item/version without blocking playback.
+sub fetchScrubPreviews()
+    if m.ended = true or m.live = true or m.session = invalid then return
+    ensureTrickplayState()
+    itemId = ""
+    if m.session.itemId <> invalid and getInterface(m.session.itemId, "ifString") <> invalid
+        itemId = m.session.itemId
+    else if m.top <> invalid and m.top.item <> invalid and m.top.item.id <> invalid
+        itemId = m.top.item.id
+    end if
+    versionId = ""
+    if m.session.versionId <> invalid and getInterface(m.session.versionId, "ifString") <> invalid then versionId = m.session.versionId
+    if itemId = "" or versionId = "" then return
+    key = itemId + "|" + versionId
+    if m.trickplayKey = key then return
+    m.trickplayKey = key
+    caps = globalServerCaps()
+    if caps <> invalid and caps.loaded = true
+        if serverOffersScrubPreviews({capabilities: caps.list})
+            requestScrubPreviews(itemId, versionId)
+        end if
+        return
+    end if
+    api("GET", "/v1/system", invalid, "onScrubSystem", {seq: nextSeq("scrub"), itemId: itemId, versionId: versionId})
+end sub
+
+sub onScrubSystem(event as object)
+    ctx = eventCtx(event)
+    if m.ended = true or m.live = true then return
+    if ctx = invalid or ctx.seq = invalid or ctx.seq <> curSeq("scrub") then return
+    result = event.getData()
+    if not result.ok or result.data = invalid then return
+    list = []
+    if type(result.data.capabilities) = "roArray" then list = result.data.capabilities
+    setGlobalServerCaps(list)
+    if serverOffersScrubPreviews(result.data)
+        requestScrubPreviews(ctx.itemId, ctx.versionId)
+    end if
+end sub
+
+sub requestScrubPreviews(itemId as string, versionId as string)
+    path = scrubPreviewsPath(itemId, versionId)
+    if path = "" then return
+    api("GET", path, invalid, "onScrubPreviews", {seq: nextSeq("scrub"), itemId: itemId, versionId: versionId})
+end sub
+
+sub onScrubPreviews(event as object)
+    ctx = eventCtx(event)
+    if m.ended = true or m.live = true then return
+    if ctx = invalid or ctx.seq = invalid or ctx.seq <> curSeq("scrub") then return
+    result = event.getData()
+    if not result.ok or result.data = invalid then return
+    tp = parseScrubPreviews(result.data, ctx.itemId, ctx.versionId)
+    if tp = invalid then return
+    m.trickplay = tp
+    layoutTrickplayBox(tp)
+    if isTrickplayActive() then refreshTrickplay()
+end sub
+
+sub layoutTrickplayBox(tp as object)
+    ensureTrickplayState()
+    display = trickplayDisplaySize(tp.frameWidth, tp.frameHeight, m.scrubMaxW, m.scrubMaxH)
+    m.scrubDisplayW = display.width
+    m.scrubDisplayH = display.height
+    m.scrubCardW = display.width + m.scrubPad * 2
+    m.scrubCardH = m.scrubPad + display.height + m.scrubFooter
+    if m.scrubPlate <> invalid
+        m.scrubPlate.width = m.scrubCardW
+        m.scrubPlate.height = m.scrubCardH
+    end if
+    if m.scrubBorder <> invalid
+        m.scrubBorder.width = m.scrubCardW
+        m.scrubBorder.height = m.scrubCardH
+    end if
+    if m.scrubBack <> invalid
+        m.scrubBack.translation = [m.scrubPad, m.scrubPad]
+        m.scrubBack.width = display.width
+        m.scrubBack.height = display.height
+    end if
+    if m.scrubClip <> invalid
+        m.scrubClip.translation = [m.scrubPad, m.scrubPad]
+        m.scrubClip.clippingRect = [0, 0, display.width, display.height]
+    end if
+    if m.scrubTime <> invalid
+        m.scrubTime.translation = [0, m.scrubPad + display.height + 4]
+        m.scrubTime.width = m.scrubCardW
+        m.scrubTime.height = m.scrubFooter - 8
+    end if
+end sub
+
+function isTrickplayActive() as boolean
+    if m.ended = true or m.failed = true or m.live = true then return false
+    if m.controls = invalid or m.controls.visible <> true then return false
+    if m.trickplay = invalid then return false
+    if m.group <> invalid and m.group.room <> invalid and m.group.room.you <> invalid and m.group.room.you.mayControl <> true then return false
+    if m.scrub = true or m.pending >= 0 then return true
+    return m.focus = -1 and m.scrubCommitted <> true
+end function
+
+' Releases the GPU texture immediately (Poster.uri = "") whenever scrubbing stops or chrome hides,
+' and optionally removes the cached tmp:/ JPEG file on title switch or screen teardown.
+sub hideTrickplay(deleteFiles = false as boolean)
+    m.scrubReady = false
+    if m.scrubBox <> invalid then m.scrubBox.visible = false
+    if m.scrubSheet <> invalid and m.scrubSheet.uri <> "" then m.scrubSheet.uri = ""
+    if m.scrubFetchingIndex <> invalid and m.scrubFetchingIndex >= 0
+        nextSeq("scrubSheet")
+        m.scrubFetchingIndex = -1
+    end if
+    if deleteFiles = true
+        if m.scrubCachedFile <> invalid and m.scrubCachedFile <> "" then DeleteFile(m.scrubCachedFile)
+        m.scrubCachedFile = ""
+        m.scrubCachedIndex = -1
+    end if
+end sub
+
+sub resetTrickplay()
+    nextSeq("scrub")
+    nextSeq("scrubSheet")
+    m.trickplay = invalid
+    m.trickplayKey = ""
+    m.scrubFailedSheets = {}
+    m.scrubFetchingIndex = -1
+    hideTrickplay(true)
+end sub
+
+sub refreshTrickplay()
+    if not isTrickplayActive()
+        hideTrickplay(false)
+        return
+    end if
+    duration = m.duration
+    if duration <= 0 and m.top <> invalid and m.top.item <> invalid and m.top.item.durationMs <> invalid then duration = m.top.item.durationMs / 1000
+    position = 0.0
+    if m.video <> invalid then position = m.video.position
+    if m.pending >= 0 then position = m.pending
+    anchorX = 96.0
+    if m.f <> invalid then anchorX = barX(position, duration)
+    paintTrickplay(position, anchorX)
+end sub
+
+sub paintTrickplay(position as float, anchorX as float)
+    if not isTrickplayActive()
+        hideTrickplay(false)
+        return
+    end if
+    ensureTrickplayState()
+    frame = trickplayFrameAtMs(m.trickplay, cdbl(position) * cdbl(1000), m.scrubDisplayW, m.scrubDisplayH)
+    if frame = invalid
+        hideTrickplay(false)
+        return
+    end if
+    if m.scrubBox <> invalid
+        leftEdge = 96.0
+        rightEdge = 1824.0
+        barY = 828
+        if m.f <> invalid
+            if m.f.left <> invalid then leftEdge = m.f.left
+            if m.f.right <> invalid then rightEdge = m.f.right
+            if m.f.barY <> invalid then barY = m.f.barY
+        end if
+        boxX = trickplayClampX(anchorX, m.scrubCardW, leftEdge, rightEdge)
+        boxY = barY - m.scrubGap - m.scrubCardH
+        m.scrubBox.translation = [boxX, boxY]
+    end if
+    if m.scrubTime <> invalid then m.scrubTime.text = clockText(position)
+    if m.scrubSheet <> invalid then m.scrubSheet.translation = [frame.offsetX, frame.offsetY]
+
+    if m.scrubCachedIndex = frame.sheetIndex and m.scrubCachedFile <> ""
+        if m.scrubSheet <> invalid and m.scrubSheet.uri <> m.scrubCachedFile
+            loadSize = trickplaySheetLoadSize(m.trickplay.sheetWidth, m.trickplay.sheetHeight, 2048)
+            m.scrubReady = false
+            if m.scrubBox <> invalid then m.scrubBox.visible = false
+            m.scrubSheet.loadWidth = loadSize.width
+            m.scrubSheet.loadHeight = loadSize.height
+            m.scrubSheet.width = frame.sheetWidth
+            m.scrubSheet.height = frame.sheetHeight
+            m.scrubSheet.uri = m.scrubCachedFile
+            if m.scrubSheet.loadStatus = "ready" then m.scrubReady = true
+        end if
+        if m.scrubBox <> invalid then m.scrubBox.visible = (m.scrubReady = true)
+        return
+    end if
+
+    ' Different sheet needed: hide preview and drop previous sheet texture until the new sheet loads.
+    m.scrubReady = false
+    if m.scrubBox <> invalid then m.scrubBox.visible = false
+    if m.scrubSheet <> invalid and m.scrubSheet.uri <> "" then m.scrubSheet.uri = ""
+    sheetKey = frame.sheetIndex.toStr()
+    if m.scrubFailedSheets[sheetKey] = true then return
+    if m.scrubFetchingIndex = frame.sheetIndex then return
+    m.scrubFetchingIndex = frame.sheetIndex
+    seq = nextSeq("scrubSheet")
+    m.scrubFileCounter = m.scrubFileCounter + 1
+    destFile = "tmp:/tp_" + m.scrubPrefix + "_" + m.scrubFileCounter.toStr() + ".jpg"
+    api("GET", frame.sheetUrl, invalid, "onScrubSheetDownloaded", {seq: seq, sheetIndex: frame.sheetIndex, destFile: destFile, accept: "image/jpeg", timeoutMs: 10000})
+end sub
+
+sub onScrubSheetDownloaded(event as object)
+    result = event.getData()
+    ctx = eventCtx(event)
+    destFile = ""
+    if ctx <> invalid and ctx.destFile <> invalid then destFile = ctx.destFile
+    stale = (m.ended = true) or (m.live = true) or (m.trickplay = invalid) or (ctx = invalid) or (ctx.seq = invalid) or (ctx.seq <> curSeq("scrubSheet"))
+    if stale
+        if destFile <> "" then DeleteFile(destFile)
+        return
+    end if
+    m.scrubFetchingIndex = -1
+    if not result.ok or destFile = ""
+        if destFile <> "" then DeleteFile(destFile)
+        if ctx.sheetIndex <> invalid then m.scrubFailedSheets[ctx.sheetIndex.toStr()] = true
+        return
+    end if
+    oldFile = m.scrubCachedFile
+    if m.scrubSheet <> invalid and m.scrubSheet.uri <> "" and m.scrubSheet.uri = oldFile then m.scrubSheet.uri = ""
+    if oldFile <> "" and oldFile <> destFile then DeleteFile(oldFile)
+    m.scrubCachedIndex = ctx.sheetIndex
+    m.scrubCachedFile = destFile
+    if isTrickplayActive() then refreshTrickplay()
+end sub
+
+sub onScrubSheetStatus()
+    if m.ended = true or m.live = true or m.trickplay = invalid or m.scrubSheet = invalid
+        hideTrickplay(false)
+        return
+    end if
+    if m.scrubSheet.uri = "" or m.scrubSheet.uri <> m.scrubCachedFile
+        m.scrubReady = false
+        if m.scrubBox <> invalid then m.scrubBox.visible = false
+        return
+    end if
+    status = m.scrubSheet.loadStatus
+    if status = "ready"
+        m.scrubReady = true
+        if isTrickplayActive()
+            if m.scrubBox <> invalid then m.scrubBox.visible = true
+        else
+            hideTrickplay(false)
+        end if
+    else if status = "failed"
+        m.scrubReady = false
+        if m.scrubBox <> invalid then m.scrubBox.visible = false
+        m.scrubSheet.uri = ""
+        if m.scrubCachedFile <> "" then DeleteFile(m.scrubCachedFile)
+        if m.scrubCachedIndex >= 0 then m.scrubFailedSheets[m.scrubCachedIndex.toStr()] = true
+        m.scrubCachedFile = ""
+        m.scrubCachedIndex = -1
+    end if
 end sub

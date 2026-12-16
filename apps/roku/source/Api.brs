@@ -22,6 +22,8 @@ function api(method as string, path as string, body as dynamic, callback as stri
         if ctx.timeoutMs <> invalid then req.timeoutMs = ctx.timeoutMs
         if ctx.fanout <> invalid then req.fanout = ctx.fanout
         if ctx.failoverImmediate <> invalid then req.failoverImmediate = ctx.failoverImmediate
+        if ctx.destFile <> invalid then req.destFile = ctx.destFile
+        if ctx.accept <> invalid then req.accept = ctx.accept
     end if
     m.global.api.request = req
     return reply
