@@ -4,6 +4,9 @@ set -euo pipefail
 # limited is retained for existing callers; target requirements always apply.
 [[ ${2:-full} == full || ${2:-full} == limited ]] || exit 2
 python3 "$(dirname "$0")/verify-ffmpeg-manifest.py" "$1"
+if [[ -f "$1/manifest.json" && ! -e "$1/toolchain-manifest.json" ]]; then
+  exit 0
+fi
 if [[ "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["target"])' "$1/toolchain-manifest.json")" == linux-* ]]; then
   python3 "$(dirname "$0")/verify-ffmpeg-abi.py" "$1" --report "$1/../abi-report-$(basename "$1").json"
 fi

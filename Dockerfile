@@ -41,7 +41,8 @@ COPY scripts/container-release.mjs ./scripts/container-release.mjs
 COPY Dockerfile ./
 ARG PORTICO_VERSION
 ARG PORTICO_BUILT_AT
-RUN PORTICO_VERSION="$PORTICO_VERSION" PORTICO_BUILT_AT="$PORTICO_BUILT_AT" node scripts/container-release.mjs
+ARG PORTICO_RELEASE_PROOF=
+RUN PORTICO_VERSION="$PORTICO_VERSION" PORTICO_BUILT_AT="$PORTICO_BUILT_AT" PORTICO_RELEASE_PROOF="$PORTICO_RELEASE_PROOF" node scripts/container-release.mjs
 RUN npm ci --ignore-scripts --no-audit --no-fund
 WORKDIR /src/web
 # This is the server-hosted application: no VITE_* switch reaches the build, so
@@ -87,7 +88,8 @@ ENV PORTICO_DISC_FIXTURES=/fixtures/discs/manifest.json \
     PORTICO_DISC_FIXTURES_SHA256=d531e2332adb16261add1fca78f3670be0b4ec2385453018a45fa96c6add77fa \
     PORTICO_FFMPEG_TEST_FONT=/fixtures/Literata.ttf \
     TMPDIR=/tmp/portico-verify
-RUN mkdir -p "$TMPDIR" && bash /tmp/verify-ffmpeg-bundle.sh /ffmpeg full
+RUN mkdir -p "$TMPDIR" && bash /tmp/verify-ffmpeg-bundle.sh /ffmpeg full \
+ && python3 -c 'import json, pathlib, sys; target = "linux-x64" if sys.argv[1] == "amd64" else "linux-arm64"; p = pathlib.Path("/ffmpeg/manifest.json") if pathlib.Path("/ffmpeg/manifest.json").is_file() and not pathlib.Path("/ffmpeg/toolchain-manifest.json").exists() else pathlib.Path("/ffmpeg/toolchain-manifest.json"); actual = json.loads(p.read_text()).get("target"); assert actual == target, f"FFmpeg bundle target {actual!r} != {target!r}"' "$TARGETARCH"
 
 # The Sonic bundle is fetched for this architecture only and accepted only as the
 # exact archive bytes pinned in runtime.lock.json. (Extraction needs Python 3.12's
@@ -201,6 +203,48 @@ COPY --from=payload ${TARGETOS}-${TARGETARCH}/web/ /opt/portico/web/
 COPY --from=payload ${TARGETOS}-${TARGETARCH}/third_party/ /opt/portico/third_party/
 COPY --from=payload ${TARGETOS}-${TARGETARCH}/licenses/ /usr/share/doc/portico/licenses/
 
+# Sealed release images (scripts/release-version.py; .github/workflows/release.yml): the
+# release workflow's already-built, Ed25519-sealed Linux payload for each architecture,
+# with its signed manifest.sig and media tools (schemaVersion 2 manifest.json), from the
+# build context `payload` (payload/linux-amd64, payload/linux-arm64).
+FROM runtime-base AS sealed
+ARG TARGETOS
+ARG TARGETARCH
+LABEL tv.getportico.release="sealed"
+COPY --from=payload ${TARGETOS}-${TARGETARCH}/portico-server /usr/local/bin/portico-server
+COPY --from=payload ${TARGETOS}-${TARGETARCH}/manifest.json /opt/portico/manifest.json
+COPY --from=payload ${TARGETOS}-${TARGETARCH}/manifest.sig /opt/portico/manifest.sig
+COPY --from=payload ${TARGETOS}-${TARGETARCH}/web/ /opt/portico/web/
+COPY --from=payload ${TARGETOS}-${TARGETARCH}/third_party/ /opt/portico/third_party/
+COPY --from=payload ${TARGETOS}-${TARGETARCH}/licenses/ /usr/share/doc/portico/licenses/
+RUN python3 -c '\
+import hashlib, json, pathlib, sys; \
+tos, tarch = sys.argv[1], sys.argv[2]; \
+expected_target = f"{tos}-{tarch}"; \
+expected_media_target = f"{tos}-" + ("x64" if tarch == "amd64" else tarch); \
+h = lambda p: hashlib.sha256(p.read_bytes()).hexdigest(); \
+m = json.loads(pathlib.Path("/opt/portico/manifest.json").read_text()); \
+assert m.get("sealed") is True and not m.get("engine", {}).get("development"), "sealed image requires a sealed non-development manifest"; \
+actual_target = m.get("target"); \
+assert actual_target == expected_target, f"target mismatch: {actual_target!r} != {expected_target!r}"; \
+sig = pathlib.Path("/opt/portico/manifest.sig"); \
+assert sig.is_file() and sig.stat().st_size == 64, "missing or invalid 64-byte manifest.sig"; \
+assert h(pathlib.Path("/usr/local/bin/portico-server")) == m["artifact"]["sha256"], "server binary digest mismatch"; \
+ff = pathlib.Path("/opt/portico/third_party/ffmpeg"); \
+fmp = ff / "manifest.json"; \
+assert fmp.is_file() and h(fmp) == m.get("toolchainManifestSha256"), "media tools manifest.json missing or digest mismatch"; \
+fm = json.loads(fmp.read_text()); \
+assert fm.get("schemaVersion") == 2 and fm.get("licence") == "GPL-3.0-or-later" and fm.get("target") == expected_media_target, "invalid media tools manifest.json"; \
+assert all((not (ff / rel).is_symlink()) and (ff / rel).is_file() and h(ff / rel) == dig for rel, dig in fm["files"].items()), "media tools file digest mismatch"; \
+assert (not m.get("sonicManifestSha256")) or h(ff / "bin/sonic-manifest.json") == m["sonicManifestSha256"], "sonic manifest digest mismatch"; \
+assert h(pathlib.Path("/opt/portico/third_party/rclone/bundle-manifest.json")) == m.get("rcloneManifestSha256"), "rclone manifest digest mismatch"; \
+pb = pathlib.Path("/opt/portico/web/portico-build.json"); \
+meta = json.loads(pb.read_text()) if pb.is_file() else {}; \
+identity = {"version": m["version"], "buildId": m["buildId"], "sourceDigest": m["sourceDigest"], "builtAt": m["builtAt"], "proof": "sealed"}; \
+meta.update(identity); \
+pb.write_text(json.dumps(meta, indent=2) + "\n"); \
+pathlib.Path("/opt/portico/release.json").write_text(json.dumps(identity, indent=2) + "\n")' "$TARGETOS" "$TARGETARCH"
+
 FROM runtime-base
 COPY --from=rclone /rclone/LICENSE /usr/share/doc/portico/licenses/rclone.txt
 COPY --from=rclone /rclone/DEPENDENCY-NOTICES.txt /usr/share/doc/portico/licenses/rclone-dependencies.txt
@@ -208,6 +252,6 @@ COPY --from=rclone /rclone/ /opt/portico/third_party/rclone/
 COPY --from=build /out/portico-server /usr/local/bin/portico-server
 COPY --from=web /out/web /opt/portico/web
 COPY --from=web /out/release.json /opt/portico/release.json
-# Supply the qualified bundle from the manual toolchain workflow (see the
-# ffmpeg stage above for where it goes).
+# Supply the Portico media tools bundle (manifest.json schemaVersion 2) or legacy
+# qualified toolchain bundle (see the ffmpeg stage above for where it goes).
 COPY --from=media-tools /ffmpeg/ /opt/portico/third_party/ffmpeg/

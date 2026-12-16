@@ -228,13 +228,23 @@ type semver struct {
 	pre  []string
 }
 
+// isDevBuild reports whether v is a development or proof build rather than a real
+// release. Default buildinfo.Version ("0.0.0-dev"), proof builds ("0.0.0"), and
+// any "-dev" prerelease are treated as dev builds.
+func isDevBuild(v semver) bool {
+	if v.core == [3]int{0, 0, 0} {
+		return true
+	}
+	return len(v.pre) > 0 && strings.EqualFold(v.pre[0], "dev")
+}
+
 // newer says release is a later version than current using SemVer 2.0.0 ordering,
 // including prerelease identifiers (e.g. v0.1.0-alpha.1 < v0.1.0-alpha.2 < v0.1.0-beta.1 < v0.1.0).
 // A build that is not a release (a development build) is never told a release is newer.
 func newer(release, current string) bool {
 	r, ok1 := parse(release)
 	c, ok2 := parse(current)
-	if !ok1 || !ok2 {
+	if !ok1 || !ok2 || isDevBuild(c) || isDevBuild(r) {
 		return false
 	}
 	for i := range r.core {

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/PorticoMediaServer/portico/server-next/internal/buildinfo"
 	"github.com/PorticoMediaServer/portico/server-next/internal/dialguard"
 )
 
@@ -72,6 +73,51 @@ func TestPrereleaseSemverComparison(t *testing.T) {
 	}
 	if newer("v0.1.0-", "v0.1.0-alpha.1") || newer("v0.1.0-alpha..1", "v0.1.0-alpha.1") {
 		t.Error("malformed prerelease must not be considered newer")
+	}
+}
+
+func TestDevBuildNeverReportsUpdates(t *testing.T) {
+	devVersions := []string{
+		buildinfo.Version,
+		"0.0.0-dev",
+		"v0.0.0-dev",
+		"0.0.0-dev+abc123",
+		"0.0.0",
+		"v0.0.0",
+		"0.1.0-dev",
+		"dev",
+		"",
+	}
+	for _, current := range devVersions {
+		for _, candidate := range []string{"v0.0.1", "v0.1.0", "v1.0.0", "v0.0.0"} {
+			if newer(candidate, current) {
+				t.Errorf("dev build %q must never see %q as newer", current, candidate)
+			}
+		}
+	}
+	if newer("v0.1.0-dev", "0.0.1") || newer("v0.0.0", "0.0.1") {
+		t.Error("dev release candidate must never be reported as newer")
+	}
+	if !newer("v0.1.0", "0.0.1") {
+		t.Error("real version 0.0.1 should still see v0.1.0 as newer")
+	}
+
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"tag_name":"v0.1.0","name":"Portico 0.1.0","body":"First public release","html_url":"https://example.invalid/v0.1.0"}`))
+	}))
+	defer feed.Close()
+	c := &Checker{Version: buildinfo.Version, Now: time.Now}
+	t.Setenv("PORTICO_UPDATES_ORIGIN", feed.URL)
+	got := c.Check(context.Background())
+	if got.Error != "" {
+		t.Fatalf("unexpected check error: %s", got.Error)
+	}
+	if got.Newest == nil || got.Newest.Version != "v0.1.0" {
+		t.Fatalf("expected newest v0.1.0, got %+v", got.Newest)
+	}
+	if got.Newer {
+		t.Fatalf("default dev build %q must not report Newer=true for v0.1.0", buildinfo.Version)
 	}
 }
 

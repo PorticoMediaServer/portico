@@ -50,7 +50,8 @@ cp "$ROOT/packages/reader-core/assets/OFL.txt" "$PAYLOAD/licenses/reader/literat
 cp "$ROOT/web/src/kit/fonts/OFL.txt" "$PAYLOAD/licenses/manrope.txt"
 cp "$ROOT/packages/design/LICENSE-LUCIDE" "$PAYLOAD/licenses/lucide.txt"
 find "$PAYLOAD" \( -name '.DS_Store' -o -name '._*' \) -delete
-printf '{"version":"%s","build":"%s"}\n' "$VERSION" "$BUILD_NUMBER" > "$PAYLOAD/web/portico-build.json"
+PROOF=$([[ "${PORTICO_UNSEALED:-}" == 1 ]] && echo unsealed || echo sealed)
+printf '{"version":"%s","build":"%s","proof":"%s"}\n' "$VERSION" "$BUILD_NUMBER" "$PROOF" > "$PAYLOAD/web/portico-build.json"
 
 case "$OS" in
   linux)
