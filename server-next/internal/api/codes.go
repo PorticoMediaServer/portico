@@ -29,8 +29,6 @@ type codeRateBuckets struct {
 	buckets map[string]*bucket
 }
 
-var tvCodeRates codeRateBuckets
-
 func (r *codeRateBuckets) take(key string, rate float64, now time.Time) time.Duration {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -151,7 +149,7 @@ func (s *Server) startCode(r *http.Request, req CodeStart) (CodeStarted, error) 
 	} else if wait > 0 {
 		return CodeStarted{}, errTooManyAttempts(wait)
 	}
-	if wait := tvCodeRates.take(s.codeRateKey(r, "start"), tvCodeStartRate, now); wait > 0 {
+	if wait := s.tvCodeRates.take(s.codeRateKey(r, "start"), tvCodeStartRate, now); wait > 0 {
 		return CodeStarted{}, errTooManyAttempts(wait)
 	}
 	device, err := checkDevice(req.Device)
@@ -241,7 +239,7 @@ func (s *Server) collectCode(r *http.Request, req CodeCollect) (CodeResult, erro
 	} else if wait > 0 {
 		return CodeResult{}, errTooManyAttempts(wait)
 	}
-	if wait := tvCodeRates.take(s.codeRateKey(r, "collect"), tvCodeCollectRate, now); wait > 0 {
+	if wait := s.tvCodeRates.take(s.codeRateKey(r, "collect"), tvCodeCollectRate, now); wait > 0 {
 		return CodeResult{}, errTooManyAttempts(wait)
 	}
 	if s.ownerOnlyAway(r) {

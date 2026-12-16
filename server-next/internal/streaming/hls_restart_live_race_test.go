@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -267,14 +268,30 @@ func TestLiveSeekStormSerializesFFmpegAndKeepsHardwarePlan(t *testing.T) {
 		execStartedCh = make(chan struct{}, 32)
 	)
 
+	// Use the host platform's supported hardware backend so liveArgs plans hardware encoding
+	// on Linux, macOS (VideoToolbox), and Windows (NVENC), with a non-empty device id so
+	// PermitCell.Valid() accepts the ceiling.
+	backend := decoder.BackendVAAPI
+	device := "/dev/dri/renderD128"
+	switch runtime.GOOS {
+	case "darwin":
+		backend = decoder.BackendVideoToolbox
+		device = "videotoolbox-default"
+	case "windows":
+		backend = decoder.BackendNVENC
+		device = "0"
+	}
+
 	// Configure a 1-permit hardware cell and hold it during the first attempt to simulate
 	// transient errHardwarePermitUnavailable, verifying l.plan stays hardware.
 	cell := decoder.PermitCell{
 		Identity: decoder.PermitIdentity(fakeBin),
-		Backend:  decoder.BackendVAAPI,
-		Device:   "/dev/dri/renderD128",
+		Backend:  backend,
+		Device:   device,
 	}
-	decoder.HardwarePermits().RecordCeiling(cell, 1)
+	if !decoder.HardwarePermits().RecordCeiling(cell, 1) {
+		t.Fatalf("failed to record test hardware permit ceiling for %+v", cell)
+	}
 	t.Cleanup(func() { decoder.HardwarePermits().Retire(cell.Identity, cell.Backend, cell.Device) })
 	releaseHeldPermit, ok := decoder.HardwarePermits().Reserve(cell)
 	if !ok {
@@ -329,8 +346,8 @@ func TestLiveSeekStormSerializesFFmpegAndKeepsHardwarePlan(t *testing.T) {
 		OutputAudioCodec: "aac",
 		AudioChannels:    2,
 		OutputContainer:  "mpegts_hls",
-		HardwareBackend:  string(decoder.BackendVAAPI),
-		HardwareDevice:   "/dev/dri/renderD128",
+		HardwareBackend:  string(backend),
+		HardwareDevice:   device,
 	}
 	if _, stages, err := liveArgs(&plan, 1, root, 2, 10); err != nil || !hardwareEncodeStage(stages) {
 		t.Fatalf("liveArgs precondition failed: err=%v stages=%+v", err, stages)
@@ -357,7 +374,7 @@ func TestLiveSeekStormSerializesFFmpegAndKeepsHardwarePlan(t *testing.T) {
 	if !exists {
 		t.Fatal("live session missing")
 	}
-	if status.Plan.HardwareBackend != string(decoder.BackendVAAPI) {
+	if status.Plan.HardwareBackend != string(backend) {
 		t.Fatalf("transient permit exhaustion permanently downgraded l.plan to %q", status.Plan.HardwareBackend)
 	}
 

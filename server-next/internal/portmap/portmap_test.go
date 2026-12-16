@@ -75,12 +75,10 @@ func (f *fakePMP) serve() {
 		case req[0] == 2 && n == 60:
 			resp = make([]byte, 60)
 			resp[0], resp[1] = 2, 0x81
-			if f.external.Is6() && (netip.AddrFrom16([16]byte(req[8:24])) != from.AddrPort().Addr() || [16]byte(req[44:60]) != [16]byte{}) {
-				resp[3] = 2 // The client must name its own IPv6 source, with an IPv6 hint.
-			}
 			life := binary.BigEndian.Uint32(req[4:])
 			internal, external := binary.BigEndian.Uint16(req[40:]), binary.BigEndian.Uint16(req[42:])
 			f.mu.Lock()
+			extIP := f.external
 			if f.assigns != 0 {
 				external = uint16(f.assigns)
 			}
@@ -100,12 +98,15 @@ func (f *fakePMP) serve() {
 				f.nonces[internal] = string(req[24:36])
 			}
 			f.mu.Unlock()
+			if extIP.Is6() && (netip.AddrFrom16([16]byte(req[8:24])) != from.AddrPort().Addr() || [16]byte(req[44:60]) != [16]byte{}) {
+				resp[3] = 2 // The client must name its own IPv6 source, with an IPv6 hint.
+			}
 			binary.BigEndian.PutUint32(resp[4:], life)
 			copy(resp[24:36], req[24:36])
 			resp[36] = 6
 			binary.BigEndian.PutUint16(resp[40:], internal)
 			binary.BigEndian.PutUint16(resp[42:], external)
-			copy(resp[44:60], netip.AddrFrom16(f.external.As16()).AsSlice())
+			copy(resp[44:60], netip.AddrFrom16(extIP.As16()).AsSlice())
 			if life == 0 {
 				f.note(fmt.Sprintf("delete %d", internal))
 			} else {
@@ -485,7 +486,9 @@ func TestCGNATAndPrivateRouterExternalIPReportProblem(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakePMP(t, true)
+			f.mu.Lock()
 			f.external = netip.MustParseAddr(tc.ip)
+			f.mu.Unlock()
 			m := mapperFor(Router{Gateway: loopback, PMPPort: f.port()})
 			m.Set(true, 32400, 32500)
 			m.round(ctx)

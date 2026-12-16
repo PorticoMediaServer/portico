@@ -177,16 +177,16 @@ func (e *Engine) setConversion(folder, ffmpeg string) error {
 			next.stop()
 			return fmt.Errorf("%s cannot be used, so the one in use stays: %w", ffmpeg, err)
 		}
+		e.asking = tools
+		if tools.hardware == nil {
+			tools.hardware = &decoder.HardwareDetector{}
+		}
 		if tools.converter {
 			if tools.problem != "" {
 				e.log.Warn("ffmpeg is missing required components; some conversions, HDR tone mapping, or subtitle burn-in may fail", "ffmpeg", tools.ffmpeg, "missing", tools.problem)
 			}
 			decoder.ConfigureToolchain(facts)
 			e.tryGraphics(tools, tools.ffmpeg, facts)
-		}
-		e.asking = tools
-		if tools.hardware == nil {
-			tools.hardware = &decoder.HardwareDetector{}
 		}
 		go e.testHardware(tools, false)
 	}
@@ -377,8 +377,11 @@ func (e *Engine) answer(ctx context.Context, ffmpeg, ffprobe string) (*toolset, 
 // ask asks the ffmpeg the server starts with what it can do. That takes several seconds,
 // so it happens beside the start: the server serves at once, and only a play that arrives
 // in those seconds waits.
-func (e *Engine) ask(ffmpeg string) *toolset {
+func (e *Engine) ask(ffmpeg string) {
 	t := &toolset{asked: make(chan struct{})}
+	e.mu.Lock()
+	e.asking = t
+	e.mu.Unlock()
 	go func() {
 		defer close(t.asked)
 		answered, facts, err := e.answer(e.ctx, ffmpeg, mediatools.Resolve("ffprobe"))
@@ -413,7 +416,6 @@ func (e *Engine) ask(ffmpeg string) *toolset {
 		// that: until it is done a conversion is planned in software.
 		e.testHardware(t, false)
 	}()
-	return t
 }
 
 // tryGraphics asks, beside the start or a switch, whether a graphics device can run the

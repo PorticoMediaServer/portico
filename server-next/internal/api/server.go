@@ -82,6 +82,8 @@ type Server struct {
 	driveSignIns remote.DriveSignIns
 	// keyRequests slows a key that makes too many requests. See key_check.go.
 	keyRequests keyRequests
+	// tvCodeRates limits unauthenticated TV code start/collect requests per IP. See codes.go.
+	tvCodeRates codeRateBuckets
 
 	// The newer areas each keep their fields in a type of their own, in area_<name>.go,
 	// beside their start-up. Nothing below this line changes when an area grows.
@@ -283,7 +285,6 @@ func (s *Server) goBackground(run func()) {
 // itself has stopped and written what it had to: jobs in hand put back to waiting, every
 // area's background work. Only then may the database close. It gives up when ctx ends.
 func (s *Server) Wait(ctx context.Context) {
-	s.jobs.Wait(ctx)
 	stopped := make(chan struct{})
 	go func() {
 		s.background.Wait()
@@ -292,7 +293,9 @@ func (s *Server) Wait(ctx context.Context) {
 	select {
 	case <-stopped:
 	case <-ctx.Done():
+		return
 	}
+	s.jobs.Wait(ctx)
 }
 
 // EndHeldReplies ends the replies the server holds open for as long as an app listens: the

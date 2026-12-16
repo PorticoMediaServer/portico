@@ -89,10 +89,13 @@ type Service struct {
 	scanWaiting []chan error
 
 	// ticking makes one Tick at a time, so one booking is never started twice.
-	ticking sync.Mutex
-	mu      sync.Mutex
-	running map[int64]*running
-	warned  map[sourceChannel]time.Time // a source channel input told it will be stopped, and when
+	ticking    sync.Mutex
+	mu         sync.Mutex
+	stopping   atomic.Bool
+	stopCtx    context.Context
+	stopCancel context.CancelFunc
+	running    map[int64]*running
+	warned     map[sourceChannel]time.Time // a source channel input told it will be stopped, and when
 	// Deleted is told the title of each recording deleted, so anyone playing it is stopped,
 	// whether the owner deleted it or a keep rule did.
 	Deleted func(ctx context.Context, itemID int64)
@@ -116,6 +119,7 @@ type running struct {
 	byHand        atomic.Bool
 	yielded       atomic.Bool
 	deleted       atomic.Bool
+	serverStop    atomic.Bool
 	written       atomic.Int64 // total bytes on disk for this active recording file
 	scannedBytes  atomic.Int64 // bytes already accounted for in DB files table
 }
@@ -123,8 +127,10 @@ type running struct {
 // New makes the service; Run starts the recorder.
 func New(d *db.DB, tuners *live.Tuners, sources *live.Service, viewers Viewers, log *slog.Logger, now func() time.Time,
 	options func() Options) *Service {
+	stopCtx, stopCancel := context.WithCancel(context.Background())
 	return &Service{db: d, tuners: tuners, sources: sources, viewers: viewers, log: log, now: now, options: options,
-		scanner: &scan.Scanner{DB: d}, running: map[int64]*running{}, warned: map[sourceChannel]time.Time{}, busy: map[int64]bool{}}
+		scanner: &scan.Scanner{DB: d}, stopCtx: stopCtx, stopCancel: stopCancel,
+		running: map[int64]*running{}, warned: map[sourceChannel]time.Time{}, busy: map[int64]bool{}}
 }
 
 // Library is the one Recorded TV library, made with the first booking.
@@ -213,8 +219,38 @@ func (s *Service) Run(ctx context.Context) {
 		s.Tick(ctx)
 		select {
 		case <-ctx.Done():
+			s.stopAll()
 			return
 		case <-tick.C:
+		}
+	}
+}
+
+// stopAll stops every active recording and waits for its worker (including any post-recording
+// scan) to exit before Run returns, so server shutdown never races with database close or
+// background job runner teardown.
+func (s *Service) stopAll() {
+	if s.stopCancel != nil {
+		s.stopCancel()
+	}
+	for {
+		s.mu.Lock()
+		s.stopping.Store(true)
+		var done []chan struct{}
+		for _, run := range s.running {
+			run.serverStop.Store(true)
+			run.stop()
+			if run.cancelPost != nil {
+				run.cancelPost()
+			}
+			done = append(done, run.done)
+		}
+		s.mu.Unlock()
+		if len(done) == 0 {
+			return
+		}
+		for _, ch := range done {
+			<-ch
 		}
 	}
 }
@@ -388,6 +424,14 @@ func (s *Service) start(ctx context.Context, r db.Recording, end time.Time) {
 	run.written.Store(initialSize)
 	run.scannedBytes.Store(initialSize)
 	s.mu.Lock()
+	if s.stopping.Load() {
+		s.mu.Unlock()
+		cancel()
+		cancelPost()
+		in.Leave(use)
+		file.Close()
+		return
+	}
 	s.running[r.ID] = run
 	s.mu.Unlock()
 	go func() {
@@ -410,7 +454,7 @@ func (s *Service) start(ctx context.Context, r db.Recording, end time.Time) {
 			close(run.done)
 		}()
 		title := func(tctx context.Context) {
-			if run.deleted.Load() || tctx.Err() != nil {
+			if run.deleted.Load() || run.serverStop.Load() || tctx.Err() != nil {
 				return
 			}
 			writtenAtScan := run.written.Load()
@@ -473,7 +517,7 @@ func (s *Service) start(ctx context.Context, r db.Recording, end time.Time) {
 			if current.Reason != "" {
 				state = db.RecordingPartial
 			}
-		case ctx.Err() != nil:
+		case ctx.Err() != nil || run.serverStop.Load():
 			serverStopping = true
 		case errors.Is(err, live.ErrNoTuner) || errors.Is(inStopped, live.ErrNoTuner):
 			state, why = db.RecordingPartial, "Every tuner was busy"
@@ -486,7 +530,7 @@ func (s *Service) start(ctx context.Context, r db.Recording, end time.Time) {
 		// so back-to-back recordings (yieldPadAfter) acquire the tuner immediately.
 		releaseTuner()
 		<-initialTitleDone
-		if serverStopping || run.deleted.Load() {
+		if serverStopping || run.serverStop.Load() || run.deleted.Load() {
 			return // server stopping (restart marks partial) or deleted by user
 		}
 		if statErr == nil && info.Size() == 0 {

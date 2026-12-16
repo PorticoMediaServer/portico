@@ -9,9 +9,9 @@ import (
 func TestMemoryOwnershipRefusesUnownedMatchingDirectories(t *testing.T) {
 	for _, duplicate := range []bool{false, true} {
 		t.Run(map[bool]string{false: "no disk duplicate", true: "disk duplicate"}[duplicate], func(t *testing.T) {
-			h := newSweepFixture(t.TempDir())
+			h := newSweepFixture(realTempDir(t))
 			h.memoryCheck = func(string) error { return nil }
-			memory := t.TempDir()
+			memory := realTempDir(t)
 			writeSessionOutput(t, memory, "customer-files", 1)
 			if duplicate {
 				writeSessionOutput(t, h.root, "customer-files", 1)
@@ -35,7 +35,7 @@ func TestMemoryOwnershipRefusesUnownedMatchingDirectories(t *testing.T) {
 func TestMemoryOwnershipRefusesOtherInstallationAndLinkedParents(t *testing.T) {
 	h := memoryFixture(t)
 	source := writeMemoryOutput(t, h, "owned")
-	other := newSweepFixture(t.TempDir())
+	other := newSweepFixture(realTempDir(t))
 	other.memoryCheck = func(string) error { return nil }
 	if err := other.ConfigureMemory(h.memoryRoot); err == nil {
 		t.Fatal("adopted another installation's output")
@@ -43,7 +43,7 @@ func TestMemoryOwnershipRefusesOtherInstallationAndLinkedParents(t *testing.T) {
 	if !segmentReady(filepath.Join(source, hlsSegmentFile(0))) {
 		t.Fatal("changed another installation's output")
 	}
-	linked := filepath.Join(t.TempDir(), "alias")
+	linked := filepath.Join(realTempDir(t), "alias")
 	if err := os.Symlink(h.memoryRoot, linked); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestMemoryOwnershipRefusesSharedFilesystemRoot(t *testing.T) {
 	if _, err := os.Stat("/dev/shm"); err != nil {
 		t.Skip("Linux shared memory unavailable")
 	}
-	h := newSweepFixture(t.TempDir())
+	h := newSweepFixture(realTempDir(t))
 	h.memoryCheck = func(string) error { return nil }
 	if err := h.ConfigureMemory("/dev/shm"); err == nil {
 		t.Fatal("accepted shared filesystem root")
