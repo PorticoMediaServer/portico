@@ -114,7 +114,7 @@ jobs:
           APPLE: ${{ secrets.APPLE_TEAM_ID != '' && secrets.APPLE_DISTRIBUTION_P12_BASE64 != '' && secrets.APP_STORE_CONNECT_KEY_P8 != '' }}
           MAC: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 != '' && secrets.APP_STORE_CONNECT_KEY_P8 != '' }}
           MAC_INSTALLER: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 != '' && secrets.APPLE_DEVELOPER_ID_INSTALLER_P12_BASE64 != '' && secrets.APP_STORE_CONNECT_KEY_P8 != '' }}
-          WINDOWS: ${{ vars.AZURE_SIGNING_ENDPOINT != '' && vars.AZURE_SIGNING_ACCOUNT_NAME != '' && vars.AZURE_SIGNING_CERT_PROFILE != '' && secrets.AZURE_TENANT_ID != '' && secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_CLIENT_SECRET != '' }}
+          WINDOWS: ${{ vars.AZURE_SIGNING_ENDPOINT != '' && vars.AZURE_SIGNING_ACCOUNT_NAME != '' && vars.AZURE_SIGNING_CERT_PROFILE != '' && vars.AZURE_TENANT_ID != '' && vars.AZURE_CLIENT_ID != '' && vars.AZURE_SUBSCRIPTION_ID != '' }}
         run: |
           {
             echo "### Release identity"
@@ -354,14 +354,17 @@ jobs:
         with: {name: windows-signing-payload, path: windows-payload/payload-windows-x64, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
 
   server-windows-sign:
-    # Optional Azure Trusted Signing for sealed Windows x64 server builds: signs portico-server.exe,
+    # Optional Azure Artifact Signing (OIDC) for sealed Windows x64 server builds: signs portico-server.exe,
     # re-seals manifest.json + manifest.sig around the Authenticode signature, rebuilds Portable.zip
-    # and Setup.exe, and signs Setup.exe. Skipped gracefully when Azure vars/secrets are absent.
+    # and Setup.exe, and signs Setup.exe. Skipped gracefully when Azure vars are absent.
     needs: [identity, server-seal]
     if: needs.identity.outputs.sealed == 'true' && needs.identity.outputs.windows_signing == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
     environment: release-seal
+    permissions:
+      contents: read
+      id-token: write
     defaults:
       run: {shell: pwsh}
     steps:
@@ -384,12 +387,15 @@ jobs:
           $ErrorActionPreference = 'Stop'
           python scripts/seal-windows-payload.py prepare "$env:RUNNER_TEMP\windows-payload" --public-key trust/release-public-key.bin --work-dir "$env:RUNNER_TEMP\seal-work"
           if ($LASTEXITCODE) { throw "seal-windows-payload prepare failed ($LASTEXITCODE)" }
-      - name: Sign portico-server.exe (Azure Trusted Signing)
+      - name: Azure login (OIDC)
+        uses: Azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign portico-server.exe (Azure Artifact Signing)
         uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
-          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
           signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT_NAME }}
           certificate-profile-name: ${{ vars.AZURE_SIGNING_CERT_PROFILE }}
@@ -432,12 +438,9 @@ jobs:
           & $nsis -V2 "-DOUTPUT_FILE=$setupExe" "-DSTAGE_DIR=$payloadDir" "-DPRODUCT_VERSION=$env:VERSION" packaging/windows/installer.nsi
           if ($LASTEXITCODE) { throw "makensis failed ($LASTEXITCODE)" }
           Copy-Item (Join-Path $payloadDir 'manifest.json') (Join-Path $manifestsDir 'server-windows-x64.json')
-      - name: Sign Windows installer (Azure Trusted Signing)
+      - name: Sign Windows installer (Azure Artifact Signing)
         uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
-          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
           signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT_NAME }}
           certificate-profile-name: ${{ vars.AZURE_SIGNING_CERT_PROFILE }}
@@ -463,11 +466,14 @@ jobs:
         with: {name: manifest-server-windows-x64, path: '${{ runner.temp }}\manifests', if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
 
   server-windows-sign-unsealed:
-    # Optional Azure Trusted Signing for unsealed 0.0.N internal release runs (no release-seal approval).
+    # Optional Azure Artifact Signing (OIDC) for unsealed 0.0.N internal release runs (no release-seal approval).
     needs: [identity, server]
     if: needs.identity.outputs.sealed != 'true' && needs.identity.outputs.windows_signing == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
     defaults:
       run: {shell: pwsh}
     steps:
@@ -485,12 +491,15 @@ jobs:
           if ($LASTEXITCODE) { throw "pip install failed ($LASTEXITCODE)" }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with: {name: windows-signing-payload, path: '${{ runner.temp }}\windows-payload'}
-      - name: Sign portico-server.exe (Azure Trusted Signing)
+      - name: Azure login (OIDC)
+        uses: Azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign portico-server.exe (Azure Artifact Signing)
         uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
-          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
           signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT_NAME }}
           certificate-profile-name: ${{ vars.AZURE_SIGNING_CERT_PROFILE }}
@@ -519,12 +528,9 @@ jobs:
           & $nsis -V2 "-DOUTPUT_FILE=$setupExe" "-DSTAGE_DIR=$payloadDir" "-DPRODUCT_VERSION=$env:VERSION" packaging/windows/installer.nsi
           if ($LASTEXITCODE) { throw "makensis failed ($LASTEXITCODE)" }
           Copy-Item (Join-Path $payloadDir 'manifest.json') (Join-Path $manifestsDir 'server-windows-x64.json')
-      - name: Sign Windows installer (Azure Trusted Signing)
+      - name: Sign Windows installer (Azure Artifact Signing)
         uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
-          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
           signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT_NAME }}
           certificate-profile-name: ${{ vars.AZURE_SIGNING_CERT_PROFILE }}

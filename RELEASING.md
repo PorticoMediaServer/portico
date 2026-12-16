@@ -38,16 +38,14 @@ Every product in a release shares one SemVer version chosen by the person who st
 - The server does not install updates automatically today. When an updater exists, it must verify the sealed manifest.
 
 **Signing:**
-- **Windows Server (optional Azure Trusted Signing):** Authenticode-signs `portico-server.exe` and `Portico-Media-Server-Windows-x64-Setup.exe` via `Azure/artifact-signing-action` on `windows-latest` when all six GitHub repository/environment credentials are configured:
-  - Variables (`vars`):
-    - `AZURE_SIGNING_ENDPOINT` (regional Artifact/Trusted Signing URI, e.g. `https://eus.codesigning.azure.net/`)
-    - `AZURE_SIGNING_ACCOUNT_NAME`
-    - `AZURE_SIGNING_CERT_PROFILE`
-  - Secrets (`secrets`):
-    - `AZURE_TENANT_ID`
-    - `AZURE_CLIENT_ID`
-    - `AZURE_CLIENT_SECRET`
-  - When any of these are absent (including all PR proof runs), Windows Authenticode signing skips gracefully (noted in the workflow summary and draft notes) and the Windows server packages are still built and sealed (for `>= 0.1.0`).
+- **Windows Server (optional Azure Artifact Signing via OIDC):** Authenticode-signs `portico-server.exe` and `Portico-Media-Server-Windows-x64-Setup.exe` via `Azure/login` (OIDC, `id-token: write`, zero client secrets) and `Azure/artifact-signing-action` on `windows-latest` when all six GitHub repository variables are configured:
+  - `AZURE_CLIENT_ID` (Entra ID App Registration client ID with federated credentials for `release-seal` / `main`)
+  - `AZURE_TENANT_ID`
+  - `AZURE_SUBSCRIPTION_ID`
+  - `AZURE_SIGNING_ENDPOINT` (regional Artifact Signing URI, e.g. `https://eus.codesigning.azure.net/`)
+  - `AZURE_SIGNING_ACCOUNT_NAME`
+  - `AZURE_SIGNING_CERT_PROFILE`
+  - When any of these are absent (including all PR proof runs, or before `AZURE_SIGNING_CERT_PROFILE` is set), Windows Authenticode signing skips gracefully (noted in the workflow summary and draft notes) and the Windows server packages are still built and sealed (for `>= 0.1.0`).
 - **Android:** one Portico app signing key, shared by GitHub downloads and Google Play.
 - **Apple:** App Store Connect automatic signing for iPhone, iPad and Apple TV, and Developer ID plus notarisation for the macOS server app, its installer package and its disk image.
 - Each signing step skips gracefully when its credentials aren't configured.
