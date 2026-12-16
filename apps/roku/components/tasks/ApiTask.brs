@@ -148,6 +148,7 @@ sub abortSessionRequests(oldEpoch as integer)
         p = m.pending[key]
         if p <> invalid and p.isSessionReq = true and p.sessionEpoch <> invalid and p.sessionEpoch <= oldEpoch
             cancelTransfer(p.xfer)
+            if isText(p.destFile) and p.destFile <> "" then DeleteFile(p.destFile)
             m.pending.delete(key)
             answer(p.req, {ok: false, status: 0, error: {code: "session_changed", message: "The server session changed.", retry: false}})
         end if
@@ -249,6 +250,7 @@ sub giveUpOnSilent()
         if p.timeoutMs <> invalid and p.timeoutMs > 0 then limit = p.timeoutMs
         if now - p.started >= limit
             cancelTransfer(p.xfer)
+            if isText(p.destFile) and p.destFile <> "" then DeleteFile(p.destFile)
             m.pending.delete(key)
             if p.probe <> invalid
                 onProbeReply(p, key, 0, invalid)
@@ -738,7 +740,16 @@ sub send(req as object, retried as boolean)
         m.waiting.push(req)
         return
     end if
-    x = newTransfer(origin + req.path)
+    destFile = ""
+    if isText(req.destFile) and req.destFile <> "" then destFile = req.destFile
+    isFileReq = (destFile <> "")
+    if isFileReq
+        accept = "image/jpeg"
+        if isText(req.accept) and req.accept <> "" then accept = req.accept
+        x = newFileTransfer(origin + req.path, accept)
+    else
+        x = newTransfer(origin + req.path)
+    end if
     sentToken = ""
     usedSessionToken = false
     if req.token <> invalid and req.token <> ""
@@ -756,7 +767,9 @@ sub send(req as object, retried as boolean)
     body = ""
     if req.body <> invalid then body = formatJson(req.body)
     started = false
-    if method = "GET"
+    if isFileReq
+        started = x.asyncGetToFile(destFile)
+    else if method = "GET"
         started = x.asyncGetToString()
     else
         if method = "POST"
@@ -770,6 +783,7 @@ sub send(req as object, retried as boolean)
         started = x.asyncPostFromString(body)
     end if
     if not started
+        if isFileReq then DeleteFile(destFile)
         if isSessionReq and handleSessionNetworkFailure(req, origin) then return
         answer(req, {ok: false, status: 0, error: {code: "unreachable", message: "The server could not be reached.", retry: true}})
         return
@@ -778,7 +792,7 @@ sub send(req as object, retried as boolean)
     if req.timeoutMs <> invalid and req.timeoutMs > 0 then timeoutMs = req.timeoutMs
     reqServerId = ""
     if isSessionReq and s <> invalid and isText(s.serverId) then reqServerId = s.serverId
-    m.pending[x.getIdentity().toStr()] = {xfer: x, req: req, retried: retried, started: m.clock.totalMilliseconds(), timeoutMs: timeoutMs, isSessionReq: isSessionReq, targetOrigin: origin, sessionEpoch: m.sessionEpoch, serverId: reqServerId, sentToken: sentToken, usedSessionToken: usedSessionToken}
+    m.pending[x.getIdentity().toStr()] = {xfer: x, req: req, retried: retried, started: m.clock.totalMilliseconds(), timeoutMs: timeoutMs, isSessionReq: isSessionReq, targetOrigin: origin, sessionEpoch: m.sessionEpoch, serverId: reqServerId, sentToken: sentToken, usedSessionToken: usedSessionToken, destFile: destFile}
 end sub
 
 sub finish(msg as object)
@@ -788,9 +802,14 @@ sub finish(msg as object)
     m.pending.delete(key)
     status = msg.getResponseCode()
     if status < 0 then status = 0
-    text = msg.getString()
+    isFileReq = (isText(p.destFile) and p.destFile <> "")
     data = invalid
-    if text <> invalid and text <> "" then data = parseJson(text)
+    if not isFileReq
+        text = msg.getString()
+        if text <> invalid and text <> "" then data = parseJson(text)
+    else if status < 200 or status >= 300
+        DeleteFile(p.destFile)
+    end if
     if p.probe <> invalid
         onProbeReply(p, key, status, data)
         return
@@ -810,11 +829,13 @@ sub finish(msg as object)
     if p.isSessionReq = true
         ensureFailoverState()
         if (p.sessionEpoch <> invalid and p.sessionEpoch <> m.sessionEpoch)
+            if isFileReq then DeleteFile(p.destFile)
             answer(p.req, {ok: false, status: 0, error: {code: "session_changed", message: "The server session changed.", retry: false}})
             return
         end if
         curS = currentSession()
         if isText(p.serverId) and p.serverId <> "" and (curS = invalid or curS.serverId <> p.serverId)
+            if isFileReq then DeleteFile(p.destFile)
             answer(p.req, {ok: false, status: 0, error: {code: "session_changed", message: "The server session changed.", retry: false}})
             return
         end if
@@ -850,7 +871,11 @@ sub finish(msg as object)
             answer(p.req, {ok: true, status: status, data: data})
         end if
     else if status >= 200 and status < 300
-        answer(p.req, {ok: true, status: status, data: data})
+        if isFileReq
+            answer(p.req, {ok: true, status: status, data: {file: p.destFile}})
+        else
+            answer(p.req, {ok: true, status: status, data: data})
+        end if
     else
         err = {code: "unreachable", message: "The server could not be reached.", retry: true}
         if status > 0 then err = {code: "http_" + status.toStr(), message: "The server could not do that.", retry: (status = 429 or status >= 500)}

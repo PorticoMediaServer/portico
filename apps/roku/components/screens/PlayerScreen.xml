@@ -35,6 +35,7 @@
   <script type="text/brightscript" uri="pkg:/source/Queue.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Together.brs"/>
   <script type="text/brightscript" uri="pkg:/source/Live.brs"/>
+  <script type="text/brightscript" uri="pkg:/source/Trickplay.brs"/>
   <script type="text/brightscript" uri="pkg:/components/kit/Hold.brs"/>
   <children>
     <!-- Takes focus back from Undo: the player cannot take focus back from its own child. -->
@@ -92,6 +93,16 @@
       </Group>
       <!-- While a scrub waits for OK, these key hints stand in the button row's place. -->
       <Group id="hints" visible="false"/>
+      <!-- Visual trickplay preview tile above the scrub thumb (Roku Channel Store cert 4.7). -->
+      <Group id="scrubBox" visible="false">
+        <Poster id="scrubPlate" uri="pkg:/images/round-10.9.png"/>
+        <Rectangle id="scrubBack"/>
+        <Group id="scrubClip" clippingRect="[0, 0, 320, 180]">
+          <Poster id="scrubSheet" loadWidth="2048" loadHeight="1152" loadDisplayMode="scaleToFill"/>
+        </Group>
+        <Label id="scrubTime" horizAlign="center" vertAlign="center"/>
+        <Poster id="scrubBorder" uri="pkg:/images/line-10.9.png"/>
+      </Group>
     </Group>
     <!-- Skip intro, Skip credits: at the lower right, above where the overlay goes, so it never
          moves when the overlay comes up. It takes focus only while the overlay is down. -->

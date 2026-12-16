@@ -199,6 +199,160 @@ sub main()
     onGroupItem(ev({ok: true, status: 200, data: {id: "item_C", kind: "movie", title: "Movie C"}}, ctxC))
     check("C response adopts item_C, sets m.followed=e_C, and starts playback", m.top.item.id = "item_C" and m.followed = "e_C" and m.switchingEntryId = invalid and m.sent.count() >= 3 and m.sent[2].path = "/v1/playback/sessions")
 
+    ' --- Roku cert 4.7: Trickplay scrub previews lifecycle, rendering & texture release ---
+    m.sent = []
+    m._seq = {}
+    m.ended = false
+    m.failed = false
+    m.live = false
+    m.group = invalid
+    m.sheetOpen = false
+    m.miniGuide = {visible: false}
+    m.controls = {visible: true}
+    m.f = {left: 96, right: 1824, top: 80, barY: 828, scrubWidth: 320, scrubHeight: 180, scrubGap: 44, scrubPad: 8, scrubFooter: 42}
+    m.scrubBox = {visible: false, translation: [0, 0]}
+    m.scrubPlate = {width: 0, height: 0, blendColor: ""}
+    m.scrubBorder = {width: 0, height: 0, blendColor: ""}
+    m.scrubBack = {width: 0, height: 0, translation: [0, 0], color: ""}
+    m.scrubClip = {translation: [0, 0], clippingRect: [0, 0, 0, 0]}
+    m.scrubSheet = {uri: "", width: 0, height: 0, loadWidth: 0, loadHeight: 0, translation: [0, 0], loadStatus: "none"}
+    m.scrubTime = {text: "", translation: [0, 0], width: 0, height: 0}
+    m.scrubMaxW = 320
+    m.scrubMaxH = 180
+    m.scrubPad = 8
+    m.scrubFooter = 42
+    m.scrubGap = 44
+    m.scrubPrefix = "testpref"
+    resetTrickplay()
+
+    ' 1. Server WITHOUT scrub-previews capability sends no scrub-previews request
+    m.global = {origin: "http://home.example", serverCaps: {loaded: true, list: ["queue-transitions"]}}
+    m.session = {id: "ses_tp1", itemId: "mv_42", versionId: "ver_1"}
+    m.top.item = {id: "mv_42", kind: "movie", title: "Long Film", durationMs: 1500000}
+    fetchScrubPreviews()
+    check("server without scrub-previews capability skips scrub-previews fetch", m.sent.count() = 0)
+
+    ' 2. Server with unknown caps queries /v1/system first, then fetches scrub-previews
+    m.sent = []
+    resetTrickplay()
+    m.global = {origin: "http://home.example", serverCaps: {loaded: false, list: []}}
+    fetchScrubPreviews()
+    check("unloaded serverCaps asks /v1/system before scrub-previews", m.sent.count() = 1 and m.sent[0].path = "/v1/system")
+    onScrubSystem(ev({ok: true, status: 200, data: {capabilities: ["scrub-previews"]}}, m.sent[0].ctx))
+    check("onScrubSystem caches capabilities and requests item scrub-previews", m.global.serverCaps.loaded = true and m.sent.count() = 2 and m.sent[1].path = "/v1/items/mv_42/scrub-previews?version=ver_1")
+
+    ' 3. 404 or available=false falls back gracefully with box hidden
+    onScrubPreviews(ev({ok: false, status: 404, data: invalid}, m.sent[1].ctx))
+    check("404 scrub-previews leaves m.trickplay invalid and box hidden", m.trickplay = invalid and m.scrubBox.visible = false)
+
+    m.sent = []
+    resetTrickplay()
+    fetchScrubPreviews()
+    check("cached scrub-previews capability requests scrub-previews directly", m.sent.count() = 1 and m.sent[0].path = "/v1/items/mv_42/scrub-previews?version=ver_1")
+    onScrubPreviews(ev({ok: true, status: 200, data: {version: "ver_1", available: false}}, m.sent[0].ctx))
+    check("available=false keeps plain scrubber with box hidden", m.trickplay = invalid and m.scrubBox.visible = false)
+
+    ' 4. Valid ScrubPreviews downloads active sheet only while scrubbing, stays hidden until loadStatus=ready
+    m.sent = []
+    resetTrickplay()
+    fetchScrubPreviews()
+    tpResp = {
+        version: "ver_1", available: true, durationMs: 1500000, intervalMs: 10000,
+        frameWidth: 320, frameHeight: 180, columns: 10, rows: 10, frameCount: 150,
+        sheets: ["/v1/items/mv_42/scrub-previews?version=ver_1&sheet=0", "/v1/items/mv_42/scrub-previews?version=ver_1&sheet=1"]
+    }
+    m.focus = 1
+    m.pending = -1
+    m.scrub = false
+    onScrubPreviews(ev({ok: true, status: 200, data: tpResp}, m.sent[0].ctx))
+    check("valid ScrubPreviews parsed and laid out without downloading sheet while not scrubbing", m.trickplay <> invalid and m.sent.count() = 1 and m.scrubSheet.uri = "" and m.scrubBox.visible = false and m.scrubClip.clippingRect[2] = 320 and m.scrubClip.clippingRect[3] = 180)
+
+    ' Start scrubbing at 1234s (sheet 1, col 3, row 2) near right edge
+    m.duration = 1500.0
+    m.pending = 1234.0
+    m.scrub = true
+    m.scrubCommitted = false
+    paintTrickplay(1234.0, 1780.0)
+    check("active scrub requests authenticated sheet 1 JPEG to tmp:/ and stays hidden before download completes", m.sent.count() = 2 and m.sent[1].path = "/v1/items/mv_42/scrub-previews?version=ver_1&sheet=1" and m.sent[1].ctx.accept = "image/jpeg" and left(m.sent[1].ctx.destFile, 8) = "tmp:/tp_" and m.scrubBox.visible = false)
+    check("preview box clamps cleanly inside right margin (1824 - 336 = 1488) and sets frame translation", m.scrubBox.translation[0] = 1488.0 and m.scrubSheet.translation[0] = -960 and m.scrubSheet.translation[1] = -360 and m.scrubTime.text = "20:34")
+
+    ' Sheet download finishes -> Poster.uri assigned with capped loadWidth/loadHeight, still hidden until loadStatus="ready"
+    m.scrubSheet.loadStatus = "loading"
+    dlFile = m.sent[1].ctx.destFile
+    onScrubSheetDownloaded(ev({ok: true, status: 200, data: {file: dlFile}}, m.sent[1].ctx))
+    check("sheet download assigns bounded loadWidth/loadHeight before uri and stays hidden while Poster decodes", m.scrubSheet.uri = dlFile and m.scrubSheet.loadWidth = 2048 and m.scrubSheet.loadHeight = 1152 and m.scrubSheet.width = 3200 and m.scrubSheet.height = 1800 and m.scrubBox.visible = false)
+
+    ' Poster loadStatus becomes ready -> box appears!
+    m.scrubSheet.loadStatus = "ready"
+    onScrubSheetStatus()
+    check("box becomes visible only once Poster loadStatus reaches ready", m.scrubReady = true and m.scrubBox.visible = true)
+
+    ' Scrubbing to another frame on the SAME sheet updates translation with zero extra download
+    paintTrickplay(1050.0, 1300.0)
+    check("same-sheet scrub updates offset instantaneously without re-downloading", m.sent.count() = 2 and m.scrubSheet.translation[0] = -1600 and m.scrubSheet.translation[1] = 0 and m.scrubBox.visible = true)
+
+    ' Stopping scrub / hiding HUD / applying seek releases Poster.uri = "" immediately (zero texture RAM leak)
+    m.playedMs = 0
+    m.clockRunning = false
+    m.sheetOpen = true ' suppress full-chrome paint inside raise() after hideTrickplay()
+    m.pending = 1050.0
+    m.presentation = {mode: "direct"}
+    applySeek()
+    check("applySeek hides trickplay box and releases Poster.uri immediately", m.scrubBox.visible = false and m.scrubSheet.uri = "")
+
+    ' Re-entering scrub on the same sheet reuses the cached tmp:/ file with zero extra network request
+    m.sheetOpen = false
+    m.pending = 1100.0
+    m.scrub = true
+    m.scrubCommitted = false
+    m.scrubSheet.loadStatus = "ready"
+    paintTrickplay(1100.0, 1400.0)
+    check("re-scrubbing same sheet reuses cached tmp file without re-downloading", m.sent.count() = 3 and m.scrubSheet.uri = dlFile and m.scrubBox.visible = true)
+
+    ' Hiding chrome via openSheet or lower releases Poster.uri = "" immediately
+    openSheet({title: "Playback options", rows: []})
+    check("openSheet hides trickplay box and clears Poster.uri", m.scrubBox.visible = false and m.scrubSheet.uri = "")
+    m.sheetOpen = false
+    m.controls.visible = true
+    m.scrubSheet.loadStatus = "ready"
+    paintTrickplay(1100.0, 1400.0)
+    check("trickplay restores cleanly after closing sheet while scrubbing", m.scrubBox.visible = true and m.scrubSheet.uri = dlFile)
+    cancelScrub()
+    check("cancelScrub hides trickplay box and releases Poster.uri", m.scrubBox.visible = false and m.scrubSheet.uri = "")
+
+    ' Sheet rollover (sheet 1 -> sheet 0): hides box, releases old texture, downloads sheet 0, swaps cleanly
+    m.pending = 50.0
+    m.scrub = true
+    m.scrubCommitted = false
+    m.scrubSheet.loadStatus = "loading"
+    paintTrickplay(50.0, 120.0)
+    check("sheet rollover requests sheet 0 and clamps card to left safe margin (96)", m.sent.count() = 4 and m.sent[3].path = "/v1/items/mv_42/scrub-previews?version=ver_1&sheet=0" and m.scrubBox.translation[0] = 96.0 and m.scrubBox.visible = false and m.scrubSheet.uri = "")
+    dlFile0 = m.sent[3].ctx.destFile
+    m.scrubSheet.loadStatus = "ready"
+    onScrubSheetDownloaded(ev({ok: true, status: 200, data: {file: dlFile0}}, m.sent[3].ctx))
+    check("sheet 0 completion swaps cache to sheet 0 and displays frame 5 (col 5, row 0)", m.scrubCachedIndex = 0 and m.scrubCachedFile = dlFile0 and m.scrubSheet.uri = dlFile0 and m.scrubSheet.translation[0] = -1600 and m.scrubSheet.translation[1] = 0 and m.scrubBox.visible = true)
+
+    ' Poster decode failure falls back cleanly without breaking playback
+    m.scrubSheet.loadStatus = "failed"
+    onScrubSheetStatus()
+    check("Poster loadStatus=failed hides box, clears uri, and marks sheet failed", m.scrubBox.visible = false and m.scrubSheet.uri = "" and m.scrubFailedSheets["0"] = true)
+
+    ' Live TV never fetches or displays trickplay
+    m.sent = []
+    m.live = true
+    m.pending = 60.0
+    m.scrub = true
+    fetchScrubPreviews()
+    paintTrickplay(60.0, 500.0)
+    check("Live TV never fetches or shows trickplay preview", m.sent.count() = 0 and m.scrubBox.visible = false and m.scrubSheet.uri = "")
+
+    ' releasePlayerResources clears trickplay state, Poster URI, and cached file
+    m.live = false
+    m.scrubSheet.uri = "tmp:/leftover.jpg"
+    m.scrubCachedFile = "tmp:/leftover.jpg"
+    releasePlayerResources()
+    check("releasePlayerResources clears trickplay sheet URI and cached file", m.trickplay = invalid and m.scrubSheet.uri = "" and m.scrubCachedFile = "" and m.scrubBox.visible = false)
+
     ? "PASSED "; m._passed; " FAILED "; m._failed
 end sub
 
