@@ -30,7 +30,7 @@ def compose_service(path):
 
 class ContainerPackagingTests(unittest.TestCase):
     def test_compose_maps_config_and_conversions_to_disk(self):
-        self.assertEqual(len(EXAMPLES), 6)
+        self.assertEqual(len(EXAMPLES), 7)
         for path in EXAMPLES:
             with self.subTest(example=str(path.relative_to(ROOT))):
                 service = compose_service(path)
@@ -49,6 +49,8 @@ class ContainerPackagingTests(unittest.TestCase):
                 self.assertEqual(env.get("UMASK"), "0077")
                 if path.parent.name == "truenas":
                     self.assertEqual(env.get("PORTICO_PLATFORM"), "truenas")
+                elif path.parent.name == "synology":
+                    self.assertEqual(env.get("PORTICO_PLATFORM"), "synology")
 
     def test_unraid_retains_disk_mapping_and_unprivileged_runtime(self):
         for path in sorted((ROOT / "packaging/unraid").glob("*.xml")):

@@ -1,5 +1,14 @@
-# TrueNAS SCALE 24.10+ custom app (Install via YAML). Replace host paths with
-# datasets on a local pool; import this compose document through Apps.
+# Portico Media Server — TrueNAS SCALE 24.10+ (Electric Eel / Fangtooth) Custom App
+# Install via: Apps -> Discover Apps -> Install via YAML
+#
+# Before clicking Save:
+#   1. Replace `/mnt/pool/...` below with your real pool and dataset paths.
+#   2. Create datasets for `/config` and `/transcode` on a local pool (owned by
+#      the built-in `apps` user/group, UID 568 / GID 568).
+#   3. Grant `apps` (UID/GID 568) read access to your media dataset(s).
+#   4. Set `TZ` to your IANA time zone (for example, America/New_York).
+#
+# For hardware transcoding, use `compose-intel-amd.yaml` or `compose-nvidia.yaml`.
 services:
   portico:
     image: ghcr.io/porticomediaserver/portico-server:latest
@@ -13,10 +22,14 @@ services:
       TZ: "Etc/UTC"
     ports:
       - "32500:32500"
+    # Optional: for LAN auto-discovery (mDNS UDP 5353 and DLNA SSDP UDP 1900),
+    # remove `ports:` above and uncomment `network_mode: host` below.
+    # network_mode: host
     volumes:
       - /mnt/pool/apps/portico:/config
       - /mnt/pool/transcode/portico:/transcode
       - /mnt/pool/media:/media:ro
-    # Optional hardware acceleration; grant UID/GID access on the host.
+    # Optional Intel/AMD hardware acceleration: uncomment `devices:` below
+    # (or use `compose-intel-amd.yaml`).
     # devices:
     #   - /dev/dri:/dev/dri

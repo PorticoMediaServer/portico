@@ -12,7 +12,7 @@ Download from the releases page: <https://github.com/PorticoMediaServer/portico/
 | Debian and Ubuntu (x64, ARM64) | `portico-media-server-linux-<arch>….deb` |
 | Fedora and other RPM systems (x64, ARM64) | `portico-media-server-linux-<arch>….rpm` |
 | Other Linux (x64, ARM64) | `portico-media-server-linux-<arch>….tar.gz` |
-| Docker (amd64, arm64) | `ghcr.io/porticomediaserver/portico-server` |
+| Docker, TrueNAS SCALE, Unraid, Synology (amd64, arm64) | `ghcr.io/porticomediaserver/portico-server` |
 
 There is no Windows ARM64 build yet. The packages are not signed yet, so your system may warn
 about an unknown publisher: download only from the page above and compare the file with the
@@ -119,28 +119,195 @@ folder and start that one: the data folder stays where it was.
 
 ## Docker
 
+Use `ghcr.io/porticomediaserver/portico-server:latest` (multi-arch `amd64` and `arm64`). The image
+bundles Portico Server, Portico Web, FFmpeg, FFprobe, and Intel/AMD userspace drivers, with `tini`
+as PID 1 and a built-in health check (`portico-server --health-check`).
+
+### Quick start (`docker run`)
+
+Create your host folders first (`mkdir -p /srv/portico/config /srv/portico/transcode`), set `TZ`
+to your IANA time zone, and run:
+
 ```sh
 docker run -d --name portico --restart unless-stopped --stop-timeout 45 \
-  -p 32500:32500 -e TZ=America/Halifax -e PUID=1000 -e PGID=1000 \
-  -v /srv/portico/config:/config -v /srv/portico/transcode:/transcode -v /srv/media:/media:ro \
+  -p 32500:32500 \
+  -e TZ=America/Halifax \
+  -e PUID=1000 -e PGID=1000 -e UMASK=0077 \
+  -v /srv/portico/config:/config \
+  -v /srv/portico/transcode:/transcode \
+  -v /srv/media:/media:ro \
   ghcr.io/porticomediaserver/portico-server:latest
+
+# Read your first-run setup code:
 docker logs portico 2>&1 | grep -i 'setup code'
 ```
 
-- `/config` must be a mapped folder or volume (the container refuses to start without one). Keep
-  it on a local disk.
-- `/transcode` is for conversions; map it to a fast local disk, or to a RAM disk if you prefer.
-- Mount media read-only unless you want Portico to be able to delete it.
-- The server runs as `PUID:PGID` (default `1000:1000`); that user needs to read your media.
-  `UMASK` (default `0077`) and `TZ` are honoured.
-- Hardware conversion: Intel or AMD, pass `--device /dev/dri`; NVIDIA, use the NVIDIA container
-  runtime (`--gpus all`). The image has the drivers, and finds the devices' groups itself.
-- Compose files: `packaging/compose/`. NAS templates: `packaging/unraid/`, `packaging/truenas/`,
-  `packaging/synology/`.
-- To upgrade, pull the new image, remove the old container and run the same command. Your data is
-  in `/config`.
-- For first-run setup, the setup code is in the log (above) and in `/config/setup-code.txt`.
-- The container has a health check (`portico-server --health-check`).
+Open `http://<host-ip>:32500/` and enter the setup code (also written to `/config/setup-code.txt`).
+When adding libraries in Portico, use the container path (for example, `/media/Movies`).
+
+### Docker Compose
+
+Ready-to-use Compose files live in [`packaging/compose/`](packaging/compose/):
+
+| Setup | Compose file | Command |
+| --- | --- | --- |
+| Standard (CPU) | [`packaging/compose/compose.yaml`](packaging/compose/compose.yaml) | `docker compose -f packaging/compose/compose.yaml up -d` |
+| Intel Quick Sync / AMD VA-API | [`packaging/compose/intel-amd.yaml`](packaging/compose/intel-amd.yaml) | `docker compose -f packaging/compose/intel-amd.yaml up -d` |
+| NVIDIA NVENC | [`packaging/compose/nvidia.yaml`](packaging/compose/nvidia.yaml) | `docker compose -f packaging/compose/nvidia.yaml up -d` |
+
+#### Standard (CPU)
+
+```yaml
+services:
+  portico:
+    image: ghcr.io/porticomediaserver/portico-server:latest
+    restart: unless-stopped
+    stop_grace_period: 45s
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      UMASK: "0077"
+      TZ: "America/Halifax"
+    ports:
+      - "32500:32500"
+    volumes:
+      - /srv/portico/config:/config
+      - /srv/portico/transcode:/transcode
+      - /srv/media:/media:ro
+```
+
+#### Intel & AMD hardware transcoding (VA-API / Quick Sync)
+
+Add the host render device to the `portico` service (or pass `--device /dev/dri` to `docker run`):
+
+```yaml
+    devices:
+      - /dev/dri:/dev/dri
+```
+
+#### NVIDIA hardware transcoding (NVENC)
+
+Install the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
+on the host, then add to the `portico` service (or pass `--gpus all` to `docker run`):
+
+```yaml
+    gpus: all
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+```
+
+### Persistent storage, permissions, and upgrades
+
+- **`/config` (required):** Must be mapped to a persistent folder or volume on a **local disk** (the
+  container refuses to start without it). Never place `/config` on an SMB/NFS network share — SQLite
+  needs local disk locking.
+- **`/transcode` (recommended):** Map to a fast local SSD/NVMe (or a RAM disk if you have ample
+  memory). Conversions are temporary and never backed up; if `/transcode` is unmapped, conversions
+  fall back to `/config/transcodes`.
+- **`/media`:** Mount your media read-only (`:ro`) unless you want Portico to delete media or write
+  DVR recordings there. You can mount multiple folders (e.g., `/media/movies`, `/media/tv`).
+- **User IDs & shutdown:** Portico runs as `PUID:PGID` (default `1000:1000`, or `0:0` in rootless
+  Docker) with `UMASK` defaulting to `0077`. Keep `--stop-timeout 45` / `stop_grace_period: 45s` so
+  SQLite finishes its WAL checkpoint cleanly on stop.
+- **Hardware transcoding checklist:**
+  1. **Intel / AMD:** Verify `/dev/dri/renderD128` exists on the host and pass `/dev/dri`. The
+     image already includes the userspace drivers and detects the render/video device GIDs
+     automatically — no manual `--group-add` is usually needed.
+  2. **NVIDIA:** Confirm `nvidia-smi` works on the host and the NVIDIA Container Toolkit is
+     configured for Docker, then pass `--gpus all` (or `gpus: all`).
+  3. Open **Settings > Streaming** in Portico to confirm your GPU is detected.
+- **LAN discovery (mDNS & DLNA):** Bridge networking works for all direct connections by IP or
+  hostname. If you want automatic LAN discovery (mDNS UDP `5353` and DLNA SSDP UDP `1900`), switch
+  the container to `network_mode: host` (and remove `ports:`).
+- **Upgrade:** Back up first, then run `docker compose pull && docker compose up -d` (or pull the
+  new image, remove the old container, and re-run `docker run` with the same mounts). Your data
+  stays in `/config`.
+
+## TrueNAS SCALE
+
+Portico supports **TrueNAS SCALE 24.10+ (Electric Eel / Fangtooth)** via Custom App YAML today, with
+an upstream-ready official Apps Catalog package in
+[`packaging/truenas/truenas-apps/`](packaging/truenas/truenas-apps/).
+
+### Install via YAML (3 steps)
+
+1. **Create datasets & permissions:**
+   - Under **Datasets**, create two local datasets (for example `apps/portico` and
+     `apps/portico-transcode`) owned by the built-in `apps` user and group (UID `568` / GID `568`).
+   - Grant `apps` (UID/GID `568`) read permission to your existing media dataset(s).
+   - If you have an **NVIDIA GPU**, go to **Apps > Configuration > Settings** and check **Install
+     NVIDIA Drivers** first.
+2. **Deploy in Apps:**
+   - Open **Apps > Discover Apps > Install via YAML** (the `⋮` menu in the top right).
+   - Enter `portico` as the application name and paste the matching Compose YAML from
+     [`packaging/truenas/`](packaging/truenas/):
+     - **Standard (CPU):** [`packaging/truenas/compose.yaml`](packaging/truenas/compose.yaml)
+     - **Intel / AMD GPU:** [`packaging/truenas/compose-intel-amd.yaml`](packaging/truenas/compose-intel-amd.yaml)
+     - **NVIDIA GPU:** [`packaging/truenas/compose-nvidia.yaml`](packaging/truenas/compose-nvidia.yaml)
+   - Update `/mnt/pool/...` paths to your real pool/dataset paths and set `TZ` to your IANA time
+     zone, then click **Save**.
+3. **Finish setup:**
+   - Once the app shows **Running**, open the container logs in **Apps > portico > Workloads > Logs**
+     (or read `setup-code.txt` inside your config dataset) to get your first-run setup code.
+   - Open `http://<truenas-ip>:32500/` and enter the setup code.
+
+> To enable LAN auto-discovery (mDNS / DLNA) on TrueNAS SCALE, remove the `ports:` section from the
+> YAML and uncomment `network_mode: host`.
+
+## Unraid
+
+Portico ships ready-to-use Unraid DockerMan v2 templates in [`packaging/unraid/`](packaging/unraid/):
+[`portico.xml`](packaging/unraid/portico.xml) (CPU, Intel, and AMD) and
+[`portico-nvidia.xml`](packaging/unraid/portico-nvidia.xml) (NVIDIA).
+
+### Install on Unraid (3 steps)
+
+1. **Add the template:**
+   - Once published in **Community Applications**, open the **Apps** tab, search for **Portico**,
+     and click **Install**.
+   - **Before CA listing (manual template import):** copy
+     [`packaging/unraid/portico.xml`](packaging/unraid/portico.xml) (or
+     [`portico-nvidia.xml`](packaging/unraid/portico-nvidia.xml) for NVIDIA) into
+     `/boot/config/plugins/dockerMan/templates-user/my-portico.xml`, then open **Docker > Add
+     Container** and choose **Portico** from the **Template** dropdown.
+2. **Verify paths and GPU:**
+   - **Data (`/config`):** Prefer a direct cache-pool path such as `/mnt/cache/appdata/portico`
+     instead of `/mnt/user/appdata/portico` so SQLite avoids Unraid's FUSE layer.
+   - **Transcode (`/transcode`):** Point to a fast cache path (default
+     `/mnt/cache/appdata/portico-transcode`).
+   - **Media (`/media`):** Point to your media share (mounted read-only by default). Add extra Path
+     mappings if your libraries live in separate shares.
+   - **GPU (optional):**
+     - **Intel / AMD:** For Intel GPUs, install the **Intel GPU TOP** plugin from Apps and keep the
+       `/dev/dri` device mapping. Remove `/dev/dri` if your server has no Intel or AMD GPU.
+     - **NVIDIA:** Install the **Nvidia Driver** plugin from Apps, then either use
+       `portico-nvidia.xml` or edit `portico.xml` to remove `/dev/dri`, add `--runtime=nvidia` to
+       **Extra Parameters**, and add variable `NVIDIA_VISIBLE_DEVICES=all` (or your GPU UUID from
+       **Settings > Nvidia Driver**).
+   - Keep `PUID=99`, `PGID=100`, `UMASK=0077`, and `--stop-timeout 45` (already set by the
+     template), and set `TZ` to your IANA time zone under **Show more settings**.
+3. **Start and finish setup:**
+   - Click **Apply**, then click the Portico container icon > **Logs** (or open
+     `/mnt/cache/appdata/portico/setup-code.txt`) to copy your setup code.
+   - Click the Portico container icon > **WebUI** (`http://<unraid-ip>:32500/`) and complete setup.
+
+> For LAN auto-discovery (mDNS / DLNA), switch **Network Type** from `Bridge` to `Host`.
+
+## Synology
+
+Portico supports Synology DSM via **Container Manager** using
+[`packaging/synology/compose.yaml`](packaging/synology/compose.yaml).
+
+1. Create `/volume1/docker/portico/config` and `/volume1/docker/portico/transcode` in File Station.
+2. Open **Container Manager > Project > Create**, give the project a name (`portico`), select
+   **Create docker-compose.yml**, and paste
+   [`packaging/synology/compose.yaml`](packaging/synology/compose.yaml).
+3. Update the `/volume1/...` paths, set `PUID`/`PGID` to a DSM user that can read your media (run
+   `id` over SSH; typically `1026` / `100`), and set `TZ`. **Remove the `devices:` block** if your
+   Synology uses an AMD or ARM CPU (only Intel-based Synology models expose `/dev/dri`).
+4. Build and start the project, check the container log for the setup code, and open
+   `http://<nas-ip>:32500/`.
 
 ## Network
 

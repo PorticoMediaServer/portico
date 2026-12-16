@@ -1,5 +1,14 @@
-# TrueNAS SCALE 24.10+ custom app (Install via YAML). Replace host paths with
-# datasets on a local pool; import this compose document through Apps.
+# Portico Media Server (NVIDIA GPU) — TrueNAS SCALE 24.10+ Custom App
+# Install via: Apps -> Discover Apps -> Install via YAML
+#
+# Prerequisites & setup:
+#   1. In TrueNAS, go to Apps -> Configuration -> Settings and enable
+#      "Install NVIDIA Drivers".
+#   2. Replace `/mnt/pool/...` below with your real pool and dataset paths.
+#   3. Create datasets for `/config` and `/transcode` on a local pool (owned by
+#      the built-in `apps` user/group, UID 568 / GID 568).
+#   4. Grant `apps` (UID/GID 568) read access to your media dataset(s).
+#   5. Set `TZ` to your IANA time zone (for example, America/New_York).
 services:
   portico:
     image: ghcr.io/porticomediaserver/portico-server:latest
@@ -11,10 +20,13 @@ services:
       PGID: "568"
       UMASK: "0077"
       TZ: "Etc/UTC"
-      NVIDIA_VISIBLE_DEVICES: "${PORTICO_NVIDIA_GPU}"
+      NVIDIA_VISIBLE_DEVICES: "${PORTICO_NVIDIA_GPU:-all}"
       NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
     ports:
       - "32500:32500"
+    # Optional: for LAN auto-discovery (mDNS UDP 5353 and DLNA SSDP UDP 1900),
+    # remove `ports:` above and uncomment `network_mode: host` below.
+    # network_mode: host
     volumes:
       - /mnt/pool/apps/portico:/config
       - /mnt/pool/transcode/portico:/transcode
@@ -24,6 +36,9 @@ services:
         reservations:
           devices:
             - driver: nvidia
-              device_ids: ["${PORTICO_NVIDIA_GPU:?Choose the GPU UUID in Apps settings}"]
+              count: all
               capabilities: [gpu]
+              # Multi-GPU hosts: replace `count: all` above with `device_ids`
+              # using your GPU UUID from `nvidia-smi -L` in TrueNAS Shell:
+              # device_ids: ["GPU-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"]
     # Device supplementary groups are detected automatically by the entrypoint.

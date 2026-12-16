@@ -1,9 +1,17 @@
+# Portico Media Server — Docker Compose with NVIDIA NVENC
+#
+# Requires the NVIDIA Container Toolkit on the host.
+# Run: docker compose -f nvidia.yaml up -d
 services:
   portico:
     image: ghcr.io/porticomediaserver/portico-server:latest
     restart: unless-stopped
     stop_grace_period: 45s
-    ports: ["32500:32500"]
+    ports:
+      - "32500:32500"
+    # Optional: for LAN auto-discovery (mDNS UDP 5353 and DLNA SSDP UDP 1900),
+    # remove `ports:` above and uncomment `network_mode: host` below.
+    # network_mode: host
     volumes:
       - ${PORTICO_CONFIG:-./config}:/config
       - ${PORTICO_TRANSCODE:-./transcode}:/transcode

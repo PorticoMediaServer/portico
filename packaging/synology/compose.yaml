@@ -1,3 +1,12 @@
+# Portico Media Server — Synology DSM (Container Manager Project)
+#
+# Before deploying in Container Manager -> Project -> Create:
+#   1. Create `/volume1/docker/portico/config` and `/volume1/docker/portico/transcode`.
+#   2. Replace `/volume1/media` with your real media shared folder(s).
+#   3. Set PUID and PGID to a user that can read your media (`id` over SSH,
+#      commonly 1026 and 100 on DSM) and set TZ to your IANA time zone.
+#   4. Only Intel-based Synology models have `/dev/dri` hardware transcoding;
+#      remove the `devices:` block on AMD or ARM Synology models.
 services:
   portico:
     image: ghcr.io/porticomediaserver/portico-server:latest
@@ -9,7 +18,11 @@ services:
       PGID: "${PGID:-1000}"
       UMASK: "${UMASK:-0077}"
       TZ: "${TZ:-Etc/UTC}"
-    ports: ["32500:32500"]
+    ports:
+      - "32500:32500"
+    # Optional: for LAN auto-discovery (mDNS UDP 5353 and DLNA SSDP UDP 1900),
+    # remove `ports:` above and uncomment `network_mode: host` below.
+    # network_mode: host
     volumes:
       - /volume1/docker/portico/config:/config
       - /volume1/docker/portico/transcode:/transcode

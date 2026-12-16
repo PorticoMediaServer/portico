@@ -1,19 +1,30 @@
 <?xml version="1.0"?>
 <Container version="2">
-  <Name>Portico</Name><Repository>ghcr.io/porticomediaserver/portico-server:latest</Repository>
-  <Registry>https://ghcr.io/porticomediaserver/portico-server</Registry><Network>bridge</Network><Privileged>false</Privileged>
-  <Support>https://github.com/PorticoMediaServer/portico/issues</Support><Project>https://getportico.tv</Project>
-  <Overview>Portico media server. Store the database on a local cache pool. /mnt/user/appdata is the conventional mapping; prefer /mnt/cache/appdata/portico to avoid the FUSE pool. For Intel hardware transcoding, install the Intel GPU TOP plugin and keep the render device below. AMD uses that render device too, and codec availability is probed. For NVIDIA, use the Portico-NVIDIA template and install the Nvidia Driver plugin.</Overview>
-  <WebUI>http://[IP]:[PORT:32500]/</WebUI><Category>MediaServer:Video</Category>
-  <Config Name="Data" Target="/config" Default="/mnt/user/appdata/portico" Mode="rw" Description="Persistent data. Prefer a local cache-pool path such as /mnt/cache/appdata/portico." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/portico</Config>
-  <Config Name="Transcode" Target="/transcode" Default="/mnt/cache/appdata/portico-transcode" Mode="rw" Description="Fast local disk folder for conversions. They are temporary and never backed up." Type="Path" Display="always" Required="false" Mask="false">/mnt/cache/appdata/portico-transcode</Config>
-  <Config Name="Media" Target="/media" Default="/mnt/user/media" Mode="ro" Description="Your media library" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/media</Config>
-  <Config Name="Web" Target="32500" Default="32500" Mode="tcp" Type="Port" Display="always" Required="true" Mask="false">32500</Config>
-  <Config Name="PUID" Target="PUID" Default="99" Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
-  <Config Name="PGID" Target="PGID" Default="100" Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
-  <Config Name="UMASK" Target="UMASK" Default="0077" Type="Variable" Display="advanced" Required="true" Mask="false">0077</Config>
-  <Config Name="TZ" Target="TZ" Default="Etc/UTC" Type="Variable" Display="advanced" Required="true" Mask="false">Etc/UTC</Config>
+  <Name>Portico</Name>
+  <Repository>ghcr.io/porticomediaserver/portico-server:latest</Repository>
+  <Registry>https://ghcr.io/porticomediaserver/portico-server</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/PorticoMediaServer/portico/issues</Support>
+  <Project>https://getportico.tv</Project>
+  <ReadMe>https://github.com/PorticoMediaServer/portico/blob/main/INSTALLING.md#unraid</ReadMe>
+  <Overview>Portico is a free, self-hosted media server for your movies, shows, music, and books. Store /config on a local cache pool (prefer /mnt/cache/appdata/portico over /mnt/user/appdata/portico to bypass Unraid FUSE overhead on SQLite). On first start, open the WebUI and enter the setup code printed in the container logs or /config/setup-code.txt. For Intel hardware transcoding, install the Intel GPU TOP plugin and keep the /dev/dri device below (AMD uses /dev/dri too; remove /dev/dri if this server has no Intel or AMD GPU). For NVIDIA hardware transcoding, install the Nvidia Driver plugin, remove /dev/dri, add --runtime=nvidia to Extra Parameters, and add NVIDIA_VISIBLE_DEVICES=all (or your GPU UUID) — or import the portico-nvidia.xml template.</Overview>
+  <Category>MediaServer:Video MediaServer:Music MediaServer:Books</Category>
+  <WebUI>http://[IP]:[PORT:32500]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/PorticoMediaServer/portico/main/packaging/unraid/portico.xml</TemplateURL>
+  <Icon>https://getportico.tv/icon-512.png</Icon>
   <ExtraParams>--stop-timeout 45</ExtraParams>
-  <Config Name="Intel or AMD render device" Target="/dev/dri" Default="/dev/dri" Mode="" Description="The Intel or AMD render device for hardware transcoding. Remove it if this server has no GPU; actual codec availability is still probed." Type="Device" Display="always" Required="false" Mask="false">/dev/dri</Config>
-  <Config Name="Platform" Target="PORTICO_PLATFORM" Default="unraid" Type="Variable" Display="advanced" Required="false" Mask="false">unraid</Config>
+  <Date>2026-12-16</Date>
+  <Config Name="Web UI &amp; Streaming Port" Target="32500" Default="32500" Mode="tcp" Description="TCP port for Portico Web and client connections (handles both HTTP and HTTPS on the same port)." Type="Port" Display="always" Required="true" Mask="false">32500</Config>
+  <Config Name="Data" Target="/config" Default="/mnt/user/appdata/portico" Mode="rw" Description="Persistent server data (database, keys, artwork, backups, logs). Prefer a local cache-pool path such as /mnt/cache/appdata/portico to avoid FUSE overhead." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/portico</Config>
+  <Config Name="Transcode" Target="/transcode" Default="/mnt/cache/appdata/portico-transcode" Mode="rw" Description="Fast local disk folder for temporary conversions. Conversions are temporary and never backed up." Type="Path" Display="always" Required="false" Mask="false">/mnt/cache/appdata/portico-transcode</Config>
+  <Config Name="Media" Target="/media" Default="/mnt/user/media" Mode="ro" Description="Your media library share (mounted read-only by default). Add additional Path mappings if your libraries live in separate shares." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/media</Config>
+  <Config Name="Intel or AMD GPU (/dev/dri)" Target="/dev/dri" Default="/dev/dri" Mode="" Description="Intel or AMD render device for hardware transcoding. Install the Intel GPU TOP plugin for Intel GPUs; remove this entry if your server has no Intel or AMD GPU." Type="Device" Display="always" Required="false" Mask="false">/dev/dri</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="User ID to run Portico as (Unraid default: 99 = nobody)." Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group ID to run Portico as (Unraid default: 100 = users)." Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
+  <Config Name="UMASK" Target="UMASK" Default="0077" Mode="" Description="File creation mask for new server files (default 0077 keeps database and keys private)." Type="Variable" Display="advanced" Required="true" Mask="false">0077</Config>
+  <Config Name="Timezone" Target="TZ" Default="Etc/UTC" Mode="" Description="IANA time zone for maintenance schedules and logs (for example, America/New_York or America/Halifax)." Type="Variable" Display="advanced" Required="true" Mask="false">Etc/UTC</Config>
+  <Config Name="Platform" Target="PORTICO_PLATFORM" Default="unraid" Mode="" Description="Identifies this install as Unraid so hardware diagnostics show Unraid-specific guidance." Type="Variable" Display="advanced" Required="false" Mask="false">unraid</Config>
 </Container>
