@@ -38,6 +38,11 @@
       "testTimeoutSeconds": 60
     },
     {
+      "path": "scripts/test-windows-seal.py",
+      "timeoutSeconds": 180,
+      "testTimeoutSeconds": 60
+    },
+    {
       "path": "scripts/test-macos-dmg.py",
       "timeoutSeconds": 60,
       "testTimeoutSeconds": 30

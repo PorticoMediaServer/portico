@@ -26,8 +26,13 @@ async function add(name) { sourceFiles.push({path:name, sha256:createHash('sha25
 for (const dir of ['server-next','web','packages','third_party/hls.js','third_party/libass-wasm','third_party/subtitle-fonts']) await walk(dir);
 for (const name of ['package.json','package-lock.json','scripts/container-release.mjs','Dockerfile']) await add(name);
 const sourceDigest = createHash('sha256').update(JSON.stringify(sourceFiles)).digest('hex');
+const [major, minor] = version.split('.').map((part) => Number.parseInt(part, 10));
+const defaultProof = major > 0 || minor > 0 ? 'sealed' : 'unsealed';
+const proof = process.env.PORTICO_RELEASE_PROOF || defaultProof;
+if (proof !== 'sealed' && proof !== 'unsealed') throw new Error('PORTICO_RELEASE_PROOF must be sealed or unsealed');
+if (proof === 'sealed' && major === 0 && minor === 0) throw new Error('0.0.x internal and proof builds cannot be stamped as sealed');
 const buildId = `container-${version}-${sourceDigest.slice(0,16)}`;
-const identity = {version, buildId, sourceDigest, builtAt, proof:'unsealed'};
+const identity = {version, buildId, sourceDigest, builtAt, proof};
 const output = process.env.PORTICO_RELEASE_OUTPUT || '/out';
 await mkdir(output, {recursive:true});
 await writeFile(path.join(output,'build.env'), Object.entries({VERSION:version, BUILD_ID:buildId, SOURCE_DIGEST:sourceDigest, BUILT_AT:builtAt}).map(([k,v])=>`${k}=${v}`).join('\n')+'\n');

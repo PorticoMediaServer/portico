@@ -1,31 +1,68 @@
 #!/usr/bin/env python3
 """The release version and build number (scripts/release-version.py)."""
+import io
 import json
 import pathlib
 import runpy
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RV = runpy.run_path(str(ROOT / 'scripts/release-version.py'))
 
 
 class Version(unittest.TestCase):
-    def test_only_zero_zero_n_until_v010(self):
-        for good in ('0.0.0', '0.0.1', '0.0.12'):
+    def test_accepts_semver_releases_prereleases_and_internal_builds(self):
+        for good in (
+            '0.0.0', '0.0.1', '0.0.12',
+            '0.1.0', '0.1.1', '1.0.0', '2.10.3',
+            '0.1.0-alpha.1', '0.1.0-beta.1', '0.1.0-rc.1', '1.0.0-rc.12',
+        ):
             self.assertEqual(RV['check_version'](good, []), good)
-        for bad in ('0.1.0', '1.0.0', '0.0.01', 'v0.0.1', '0.0.1-beta.1', '0.0', ''):
+        for bad in (
+            '0.0.01', '0.1.01', 'v0.0.1', 'v0.1.0', '0.0', '0.1', '',
+            '0.0.0-dev', '0.0.1-beta.1', '0.1.0-', '0.1.0-beta.01',
+            '0.1.0-beta..1', '0.1.0+build.1',
+        ):
             with self.assertRaises(SystemExit, msg=bad):
                 RV['check_version'](bad, [])
+
+    def test_sealed_and_prerelease_classification(self):
+        for unsealed in ('0.0.0', '0.0.1', '0.0.99'):
+            self.assertFalse(RV['is_sealed'](unsealed), unsealed)
+            self.assertFalse(RV['is_prerelease'](unsealed), unsealed)
+        for sealed in ('0.1.0', '0.1.1', '1.0.0'):
+            self.assertTrue(RV['is_sealed'](sealed), sealed)
+            self.assertFalse(RV['is_prerelease'](sealed), sealed)
+        for pre in ('0.1.0-beta.1', '0.1.0-rc.1', '1.0.0-alpha.2'):
+            self.assertTrue(RV['is_sealed'](pre), pre)
+            self.assertTrue(RV['is_prerelease'](pre), pre)
 
     def test_higher_than_every_existing_release_tag(self):
         existing = ['v0.0.1', 'v0.0.3-rc.1', 'apikit/v0.1.1', 'ffmpeg-8.1.3-jellyfin-portico.3', 'sonic-1.20.1-mtt-1']
         with self.assertRaises(SystemExit):
-            RV['check_version']('0.0.3', existing)  # v0.0.3-rc.1 already names 0.0.3
-        with self.assertRaises(SystemExit):
             RV['check_version']('0.0.1', existing)
+        # SemVer 2.0.0: 0.0.3 > 0.0.3-rc.1, and 0.1.0 > 0.0.3-rc.1
+        self.assertEqual(RV['check_version']('0.0.3', existing), '0.0.3')
         self.assertEqual(RV['check_version']('0.0.4', existing), '0.0.4')
+        self.assertEqual(RV['check_version']('0.1.0-beta.1', existing), '0.1.0-beta.1')
+        self.assertEqual(RV['check_version']('0.1.0', existing), '0.1.0')
+        # Prerelease monotonicity: beta.1 < beta.2 < beta.10 < rc.1 < release
+        self.assertEqual(RV['check_version']('0.1.0-beta.2', ['v0.1.0-beta.1']), '0.1.0-beta.2')
+        self.assertEqual(RV['check_version']('0.1.0-beta.10', ['v0.1.0-beta.2']), '0.1.0-beta.10')
+        self.assertEqual(RV['check_version']('0.1.0-rc.1', ['v0.1.0-beta.10']), '0.1.0-rc.1')
+        self.assertEqual(RV['check_version']('0.1.0', ['v0.1.0-rc.1']), '0.1.0')
+        for rejected in ('0.1.0-beta.1', '0.1.0-beta.2', '0.1.0-rc.1'):
+            with self.assertRaises(SystemExit, msg=rejected):
+                RV['check_version'](rejected, ['v0.1.0-rc.1'])
+        for rejected in ('0.1.0-rc.2', '0.1.0'):
+            with self.assertRaises(SystemExit, msg=rejected):
+                RV['check_version'](rejected, ['v0.1.0'])
+        with self.assertRaises(SystemExit):
+            RV['check_version']('0.1.0', ['v0.1.0+meta.1'])
+        self.assertEqual(RV['check_version']('0.1.1', ['v0.1.0']), '0.1.1')
         # Other products' and toolchains' tags never count as Portico releases.
         self.assertEqual(RV['check_version']('0.0.1', ['apikit/v0.1.1', 'ffmpeg-8.1.3-jellyfin-portico.3']), '0.0.1')
 
@@ -56,32 +93,70 @@ class BuildNumber(unittest.TestCase):
             build_number(side)
         self.assertEqual(build_number(side, proof=True), 3, 'a proof run may build a branch')
 
+    def test_identity_cli_outputs_sealed_and_prerelease(self):
+        d, main, side = self.repo()
+        mod = runpy.run_path(str(ROOT / 'scripts/release-version.py'), init_globals={})
+        mod['build_number'].__globals__['ROOT'] = d
+
+        def run_cli(*argv):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                mod['main'](list(argv))
+            return dict(line.split('=', 1) for line in buf.getvalue().strip().splitlines())
+
+        self.assertEqual(
+            run_cli('identity', '--proof', '--commit', side),
+            {'version': '0.0.0', 'tag': 'v0.0.0', 'build': '3', 'sealed': 'false', 'prerelease': 'false'},
+        )
+        self.assertEqual(
+            run_cli('identity', '--version', '0.0.2', '--commit', main, '--existing', 'v0.0.1'),
+            {'version': '0.0.2', 'tag': 'v0.0.2', 'build': '3', 'sealed': 'false', 'prerelease': 'false'},
+        )
+        self.assertEqual(
+            run_cli('identity', '--version', '0.1.0-beta.1', '--commit', main, '--existing', 'v0.0.1'),
+            {'version': '0.1.0-beta.1', 'tag': 'v0.1.0-beta.1', 'build': '3', 'sealed': 'true', 'prerelease': 'true'},
+        )
+        self.assertEqual(
+            run_cli('identity', '--version', '0.1.0', '--commit', main, '--existing', 'v0.0.1,v0.1.0-rc.1'),
+            {'version': '0.1.0', 'tag': 'v0.1.0', 'build': '3', 'sealed': 'true', 'prerelease': 'false'},
+        )
+
 
 class Stamp(unittest.TestCase):
     def tree(self):
         d = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
-        for rel in ('apps/vega/manifest.toml', 'apps/desktop/src-tauri/tauri.conf.json'):
+        for rel in ('apps/vega/manifest.toml', 'apps/desktop/src-tauri/tauri.conf.json', 'apps/roku/manifest'):
             (d / rel).parent.mkdir(parents=True, exist_ok=True)
             (d / rel).write_text((ROOT / rel).read_text())
         return d
 
     def test_vega_package_version_only(self):
         d = self.tree()
-        RV['stamp']('vega', '0.0.7', 207, root=d)
+        RV['stamp']('vega', '0.1.0', 207, root=d)
         text = (d / 'apps/vega/manifest.toml').read_text()
-        self.assertIn('[package]\ntitle = "Portico"\nversion = "0.0.7"', text)
+        self.assertIn('[package]\ntitle = "Portico"\nversion = "0.1.0"', text)
         original = (ROOT / 'apps/vega/manifest.toml').read_text()
         self.assertEqual(text.count('version'), original.count('version'), 'no other version line moved')
         self.assertIn('[os.version]', text)
 
     def test_desktop_version(self):
         d = self.tree()
-        RV['stamp']('desktop', '0.0.7', 207, root=d)
+        RV['stamp']('desktop', '0.1.0-rc.1', 207, root=d)
         conf = json.loads((d / 'apps/desktop/src-tauri/tauri.conf.json').read_text())
-        self.assertEqual(conf['version'], '0.0.7')
+        self.assertEqual(conf['version'], '0.1.0-rc.1')
         before = json.loads((ROOT / 'apps/desktop/src-tauri/tauri.conf.json').read_text())
-        before['version'] = '0.0.7'
+        before['version'] = '0.1.0-rc.1'
         self.assertEqual(conf, before, 'nothing else changed')
+
+    def test_roku_manifest_version(self):
+        d = self.tree()
+        RV['stamp']('roku', '0.1.0', 5801, root=d)
+        text = (d / 'apps/roku/manifest').read_text()
+        self.assertIn('major_version=0\n', text)
+        self.assertIn('minor_version=1\n', text)
+        self.assertIn('build_version=5801\n', text)
+        self.assertIn('title=Portico\n', text)
+        self.assertIn('rsg_version=1.3\n', text)
 
 
 if __name__ == '__main__':

@@ -1,13 +1,31 @@
 #!/usr/bin/env python3
 import hashlib,json,pathlib,re,sys
-root=pathlib.Path(sys.argv[1]).resolve();m=json.loads((root/'toolchain-manifest.json').read_text())
+root=pathlib.Path(sys.argv[1]).resolve()
+def digest_file(path):
+ with path.open('rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
+if (root/'manifest.json').is_file() and not (root/'toolchain-manifest.json').exists():
+ m=json.loads((root/'manifest.json').read_text())
+ if m.get('schemaVersion')!=2 or m.get('licence')!='GPL-3.0-or-later':raise SystemExit('Invalid media tools manifest')
+ target=m.get('target','')
+ if target not in {'linux-x64','linux-arm64','windows-x64','windows-arm64','macos-arm64'}:raise SystemExit('Unknown media tools target: '+str(target))
+ files=m.get('files')
+ if not isinstance(files,dict):raise SystemExit('Invalid media tools file inventory')
+ exe='.exe' if target.startswith('windows-') else ''
+ for required in ['bin/ffmpeg'+exe,'bin/ffprobe'+exe,'bin/portico-disc'+exe,'LICENSES/GPL-3.0.txt','NOTICE.md']:
+  if required not in files:raise SystemExit('Missing media tools member: '+required)
+ actual={p.relative_to(root).as_posix() for p in root.rglob('*') if (p.is_file() or p.is_symlink()) and p.name!='manifest.json'}
+ if actual!=set(files):raise SystemExit('Media tools file inventory mismatch')
+ for name,digest in files.items():
+  path=root/name
+  if not path.resolve().is_relative_to(root) or path.is_symlink() or not path.is_file() or digest_file(path)!=digest:raise SystemExit('Media tools verification failed: '+name)
+ print('Verified media tools bundle hashes for '+target)
+ raise SystemExit(0)
+m=json.loads((root/'toolchain-manifest.json').read_text())
 if m.get('development'):raise SystemExit('A development engine (scripts/development-engine.py) is never a release engine')
 if m.get('schemaVersion')!=1 or m.get('licenseMode')!='gpl3':raise SystemExit('Invalid manifest')
 files=m['files']
 actual={p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file() and p.name!='toolchain-manifest.json'}
 if actual!=set(files):raise SystemExit('Bundle file inventory mismatch')
-def digest_file(path):
- with path.open('rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
 for required in ['corresponding-source.tar.xz','NOTICE.md','sources.lock.json','requirements.v1.json','portico-dovi-profile.v1.json','portico-disc-build.json','LICENSES/portico-disc.txt']:
  if required not in files:raise SystemExit('Missing provenance: '+required)
 if m['target']=='linux-x64':

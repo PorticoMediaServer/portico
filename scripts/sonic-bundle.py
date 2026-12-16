@@ -238,6 +238,12 @@ def verify(directory, target, additional_files=()):
     return manifest
 
 
+def ffmpeg_manifest_name(ffmpeg):
+    if (ffmpeg / 'manifest.json').is_file() and not (ffmpeg / 'toolchain-manifest.json').exists():
+        return 'manifest.json'
+    return 'toolchain-manifest.json'
+
+
 def verify_installed(ffmpeg, target):
     """Verify both sealed inventories; never edit/extend the FFmpeg manifest.
 
@@ -245,10 +251,11 @@ def verify_installed(ffmpeg, target):
     standalone FFmpeg verifier check its original inventory, while the final
     exact union below rejects any undeclared composite-package member.
     """
-    original = json.loads((ffmpeg / 'toolchain-manifest.json').read_text())
+    manifest_name = ffmpeg_manifest_name(ffmpeg)
+    original = json.loads((ffmpeg / manifest_name).read_text())
     if original.get('target') != target:
         raise ValueError('Sonic and FFmpeg targets differ')
-    names = set(original['files']) | {'toolchain-manifest.json'}
+    names = set(original['files']) | {manifest_name}
     extra_bin = []
     for name in names:
         safe_path(name)
@@ -279,7 +286,8 @@ def verify_installed(ffmpeg, target):
 
 def install(bundle, ffmpeg, target):
     manifest = verify(bundle, target)
-    if json.loads((ffmpeg / 'toolchain-manifest.json').read_text()).get('target') != target:
+    manifest_name = ffmpeg_manifest_name(ffmpeg)
+    if json.loads((ffmpeg / manifest_name).read_text()).get('target') != target:
         raise ValueError('Sonic and FFmpeg targets differ')
     subprocess.run(['python3', str(ROOT / 'scripts/verify-ffmpeg-manifest.py'), str(ffmpeg)], check=True,
                    stdout=subprocess.DEVNULL)

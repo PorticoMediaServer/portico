@@ -4,22 +4,23 @@ name: Release
 # (pressing Publish on the draft) is Justin's act; release-published.yml then pushes the container
 # image. See RELEASING.md.
 #
-#  - A dispatch on main with `version` (0.0.N until v0.1.0) is a release: signed where the secrets
-#    exist, then the inventory seal in the `release-seal` environment (Justin approves), then the
-#    draft. The draft names its commit; GitHub creates the tag when the draft is published.
+#  - A dispatch on main with `version` >= 0.1.0 (e.g. 0.1.0, 0.1.0-beta.1, 1.0.0) is a sealed
+#    public release: server builds are sealed in `release-seal` (Justin approves), signed where
+#    the secrets exist (including optional Azure Trusted Signing for Windows), then the final
+#    inventory is sealed in `release-seal` (Justin approves), then the draft is created.
+#  - A dispatch on main with `version` 0.0.N is an internal unsealed build (`UNSEALED-NOT-FOR-USE`).
 #  - A pull request that changes the release machinery, or a dispatch on another branch, is a
-#    proof: the same builds, version 0.0.0, no signing, no seal and no draft.
+#    proof: the same builds, version 0.0.0, unsealed, no signing, no seal and no draft.
 #
 # Every server build and the container image carry Portico's own media tools (ffmpeg, ffprobe
 # and the portico-disc reader), built from this commit by media-tools.yml; their library sources
 # are attached for the GPL, with jellyfin-ffmpeg's source (scripts/development-engine.py source).
-# Internal 0.0.N server builds are --unsealed and their assets say UNSEALED-NOT-FOR-USE.
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version, 0.0.N (leave empty for a proof run on a branch)'
+        description: 'Release version, e.g. 0.1.0 or 0.0.N (leave empty for a proof run on a branch)'
         required: false
       testflight:
         description: Also upload the signed iPhone/iPad and Apple TV builds to TestFlight
@@ -34,8 +35,11 @@ on:
       - scripts/build-server-release.py
       - scripts/package-release.sh
       - scripts/package-macos.sh
+      - scripts/seal-macos-payload.py
+      - scripts/seal-windows-payload.py
       - scripts/seal-release-artifacts.py
       - scripts/write-public-update-manifest.mjs
+      - scripts/container-release.mjs
       - scripts/rclone-bundle.py
       - .github/workflows/media-tools.yml
       - .github/workflows/media-tools-bundle.yml
@@ -63,6 +67,8 @@ jobs:
     timeout-minutes: 10
     outputs:
       release: ${{ steps.id.outputs.release }}
+      sealed: ${{ steps.id.outputs.sealed }}
+      prerelease: ${{ steps.id.outputs.prerelease }}
       version: ${{ steps.id.outputs.version }}
       tag: ${{ steps.id.outputs.tag }}
       build: ${{ steps.id.outputs.build }}
@@ -72,6 +78,7 @@ jobs:
       apple_signing: ${{ steps.secrets.outputs.apple }}
       mac_signing: ${{ steps.secrets.outputs.mac }}
       mac_installer_signing: ${{ steps.secrets.outputs.mac_installer }}
+      windows_signing: ${{ steps.secrets.outputs.windows }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: {fetch-depth: 0, persist-credentials: false}
@@ -101,16 +108,28 @@ jobs:
         # Which signing a release run can do. A proof run never signs.
         env:
           RELEASE: ${{ steps.id.outputs.release }}
+          SEALED: ${{ steps.id.outputs.sealed }}
+          VERSION: ${{ steps.id.outputs.version }}
           ANDROID: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 != '' && secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD != '' && vars.ANDROID_RELEASE_KEY_ALIAS != '' }}
           APPLE: ${{ secrets.APPLE_TEAM_ID != '' && secrets.APPLE_DISTRIBUTION_P12_BASE64 != '' && secrets.APP_STORE_CONNECT_KEY_P8 != '' }}
           MAC: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 != '' && secrets.APP_STORE_CONNECT_KEY_P8 != '' }}
           MAC_INSTALLER: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 != '' && secrets.APPLE_DEVELOPER_ID_INSTALLER_P12_BASE64 != '' && secrets.APP_STORE_CONNECT_KEY_P8 != '' }}
+          WINDOWS: ${{ vars.AZURE_SIGNING_ENDPOINT != '' && vars.AZURE_SIGNING_ACCOUNT_NAME != '' && vars.AZURE_SIGNING_CERT_PROFILE != '' && secrets.AZURE_TENANT_ID != '' && secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_CLIENT_SECRET != '' }}
         run: |
-          for name in android apple mac mac_installer; do
+          {
+            echo "### Release identity"
+            echo "- Version: \`$VERSION\` (release: \`$RELEASE\`, sealed: \`$SEALED\`)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for name in android apple mac mac_installer windows; do
             value=false
             if [ "$RELEASE" = true ]; then eval "value=\${${name^^}}"; fi
             echo "$name=$value" >> "$GITHUB_OUTPUT"
-            [ "$value" = true ] || echo "not signed: $name (proof run, or its secrets are not set)"
+            if [ "$value" = true ]; then
+              echo "- Signing \`$name\`: enabled" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "not signed: $name (proof run, or its secrets/variables are not set)"
+              echo "- Signing \`$name\`: skipped (proof run, or credentials not configured)" >> "$GITHUB_STEP_SUMMARY"
+            fi
           done
 
   media-tools:
@@ -203,9 +222,10 @@ jobs:
         with: {name: web, path: web/dist, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
 
   server:
-    # Cross-compiled on Linux (CGO off), so these run no tests of their own: the gate tested this
-    # commit. Windows gets its NSIS installer here.
+    # Unsealed builds for 0.0.0 PR proofs and 0.0.N internal runs. Cross-compiled on Linux
+    # (CGO off), so these run no tests of their own: the gate tested this commit.
     needs: [identity, gate, web, media-tools]
+    if: needs.identity.outputs.sealed != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -241,20 +261,302 @@ jobs:
           mkdir -p manifests && cp "$stage/manifest.json" "manifests/server-${{ matrix.target }}.json"
           rm -rf dist/nfpm-*.yaml dist/portable-*
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: matrix.os != 'windows' || needs.identity.outputs.windows_signing != 'true'
         with: {name: 'assets-server-${{ matrix.target }}', path: 'dist/*NOT-FOR-USE*', if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: matrix.os != 'windows' || needs.identity.outputs.windows_signing != 'true'
         with: {name: 'manifest-server-${{ matrix.target }}', path: manifests/, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: matrix.os == 'linux'
         with: {name: 'payload-${{ matrix.target }}', path: 'dist/payload-linux-*', if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: matrix.os == 'windows' && needs.identity.outputs.windows_signing == 'true'
+        with: {name: windows-signing-payload, path: dist/payload-windows-x64, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
+
+  server-seal:
+    # First release-seal job (>= 0.1.0): builds and seals Linux x64, Linux ARM64, and Windows x64
+    # server payloads with the Ed25519 release signing key in one approval.
+    needs: [identity, gate, web, media-tools]
+    if: needs.identity.outputs.sealed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: release-seal
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {ref: '${{ needs.identity.outputs.sha }}', persist-credentials: false}
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with: {go-version-file: server-next/go.mod, cache-dependency-path: server-next/go.sum}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: web, path: .release/web}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: portico-media-tools-linux-x64, path: .release/download}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: portico-media-tools-linux-arm64, path: .release/download}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: portico-media-tools-windows-x64, path: .release/download}
+      - name: Release tools
+        run: |
+          python3 -m pip install --user --only-binary=:all: -q -r scripts/requirements-release.txt
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.43.4
+          sudo apt-get update -qq && sudo apt-get install -y -qq nsis zip
+      - name: Build (sealed) and package Linux and Windows server releases
+        env:
+          VERSION: ${{ needs.identity.outputs.version }}
+          BUILD: ${{ needs.identity.outputs.build }}
+          KEY: ${{ secrets.PORTICO_RELEASE_SIGNING_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 "$RUNNER_TEMP/seal"
+          (umask 077; printf '%s' "$KEY" | base64 --decode > "$RUNNER_TEMP/seal/private-key")
+          test "$(wc -c < "$RUNNER_TEMP/seal/private-key")" -eq 32
+          export PORTICO_RELEASE_SIGNING_KEY_FILE="$RUNNER_TEMP/seal/private-key"
+          export PORTICO_RELEASE_PUBLIC_KEY_FILE="$PWD/trust/release-public-key.bin"
+          for spec in linux:amd64:linux-x64 linux:arm64:linux-arm64 windows:amd64:windows-x64; do
+            IFS=: read -r os arch target <<< "$spec"
+            mkdir -p ".release/engine-$target" "dist-$target" "manifests/$target"
+            tar -xJf ".release/download/portico-media-tools-$target.tar.xz" -C ".release/engine-$target"
+            result="$(python3 scripts/build-server-release.py --version "$VERSION" --os "$os" --arch "$arch" --ffmpeg-bundle ".release/engine-$target" --tests none | tail -1)"
+            stage="$(python3 -c "import json,sys;print(json.loads(sys.argv[1])['directory'])" "$result")"
+            scripts/package-release.sh "$os" "$arch" "$VERSION" "$stage" .release/web "dist-$target" "$BUILD"
+            cp "$stage/manifest.json" "manifests/$target/server-$target.json"
+            rm -rf "dist-$target"/nfpm-*.yaml "dist-$target"/portable-*
+            if [ "$os" = linux ]; then
+              mkdir -p "payloads/$target"
+              mv "dist-$target/payload-$target" "payloads/$target/"
+            else
+              mkdir -p windows-payload
+              mv "dist-$target/payload-windows-x64" windows-payload/
+            fi
+          done
+      - name: Forget the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/seal"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: {name: assets-server-linux-x64, path: dist-linux-x64, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: {name: assets-server-linux-arm64, path: dist-linux-arm64, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: needs.identity.outputs.windows_signing != 'true'
+        with: {name: assets-server-windows-x64, path: dist-windows-x64, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: {name: manifest-server-linux-x64, path: manifests/linux-x64, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: {name: manifest-server-linux-arm64, path: manifests/linux-arm64, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: needs.identity.outputs.windows_signing != 'true'
+        with: {name: manifest-server-windows-x64, path: manifests/windows-x64, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: {name: payload-linux-x64, path: payloads/linux-x64, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: {name: payload-linux-arm64, path: payloads/linux-arm64, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: needs.identity.outputs.windows_signing == 'true'
+        with: {name: windows-signing-payload, path: windows-payload/payload-windows-x64, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
+
+  server-windows-sign:
+    # Optional Azure Trusted Signing for sealed Windows x64 server builds: signs portico-server.exe,
+    # re-seals manifest.json + manifest.sig around the Authenticode signature, rebuilds Portable.zip
+    # and Setup.exe, and signs Setup.exe. Skipped gracefully when Azure vars/secrets are absent.
+    needs: [identity, server-seal]
+    if: needs.identity.outputs.sealed == 'true' && needs.identity.outputs.windows_signing == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    environment: release-seal
+    defaults:
+      run: {shell: pwsh}
+    steps:
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {ref: '${{ needs.identity.outputs.sha }}', persist-credentials: false}
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with: {go-version-file: server-next/go.mod, cache-dependency-path: server-next/go.sum}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with: {python-version: '3.13'}
+      - name: Release tools
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --only-binary=:all: -q -r scripts/requirements-release.txt
+          if ($LASTEXITCODE) { throw "pip install failed ($LASTEXITCODE)" }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: windows-signing-payload, path: '${{ runner.temp }}\windows-payload'}
+      - name: Verify source seal before Authenticode signing
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python scripts/seal-windows-payload.py prepare "$env:RUNNER_TEMP\windows-payload" --public-key trust/release-public-key.bin --work-dir "$env:RUNNER_TEMP\seal-work"
+          if ($LASTEXITCODE) { throw "seal-windows-payload prepare failed ($LASTEXITCODE)" }
+      - name: Sign portico-server.exe (Azure Trusted Signing)
+        uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_CERT_PROFILE }}
+          files: ${{ runner.temp }}\windows-payload\portico-server.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Re-seal Windows payload after Authenticode signing
+        env:
+          KEY: ${{ secrets.PORTICO_RELEASE_SIGNING_KEY_BASE64 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sealDir = Join-Path $env:RUNNER_TEMP 'seal'
+          New-Item -ItemType Directory -Force -Path $sealDir | Out-Null
+          $keyPath = Join-Path $sealDir 'private-key'
+          $bytes = [Convert]::FromBase64String($env:KEY.Trim())
+          if ($bytes.Length -ne 32) { throw "expected 32-byte release signing key, got $($bytes.Length)" }
+          [IO.File]::WriteAllBytes($keyPath, $bytes)
+          python scripts/seal-windows-payload.py finalize "$env:RUNNER_TEMP\windows-payload" --work-dir "$env:RUNNER_TEMP\seal-work" --key $keyPath --trusted-public-key trust/release-public-key.bin
+          if ($LASTEXITCODE) { throw "seal-windows-payload finalize failed ($LASTEXITCODE)" }
+      - name: Forget the key
+        if: always()
+        run: Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$env:RUNNER_TEMP\seal"
+      - name: Package signed Windows Portable ZIP and NSIS Setup.exe
+        env:
+          VERSION: ${{ needs.identity.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $distDir = Join-Path $env:RUNNER_TEMP 'dist'
+          $manifestsDir = Join-Path $env:RUNNER_TEMP 'manifests'
+          $payloadDir = Join-Path $env:RUNNER_TEMP 'windows-payload'
+          New-Item -ItemType Directory -Force -Path $distDir, $manifestsDir | Out-Null
+          $portableZip = Join-Path $distDir 'Portico-Media-Server-Windows-x64-Portable.zip'
+          $setupExe = Join-Path $distDir 'Portico-Media-Server-Windows-x64-Setup.exe'
+          python scripts/seal-windows-payload.py package-portable $payloadDir --output $portableZip
+          if ($LASTEXITCODE) { throw "package-portable failed ($LASTEXITCODE)" }
+          $nsis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+          if (-not $nsis) { $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }
+          if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress | Out-Null; $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }
+          & $nsis -V2 "-DOUTPUT_FILE=$setupExe" "-DSTAGE_DIR=$payloadDir" "-DPRODUCT_VERSION=$env:VERSION" packaging/windows/installer.nsi
+          if ($LASTEXITCODE) { throw "makensis failed ($LASTEXITCODE)" }
+          Copy-Item (Join-Path $payloadDir 'manifest.json') (Join-Path $manifestsDir 'server-windows-x64.json')
+      - name: Sign Windows installer (Azure Trusted Signing)
+        uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_CERT_PROFILE }}
+          files: ${{ runner.temp }}\dist\Portico-Media-Server-Windows-x64-Setup.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Verify Authenticode signatures and sealed manifest
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $payloadDir = Join-Path $env:RUNNER_TEMP 'windows-payload'
+          $setupExe = Join-Path $env:RUNNER_TEMP 'dist\Portico-Media-Server-Windows-x64-Setup.exe'
+          foreach ($exe in (Join-Path $payloadDir 'portico-server.exe'), $setupExe) {
+            $sig = Get-AuthenticodeSignature -FilePath $exe
+            Write-Host "$exe : $($sig.Status) ($($sig.SignerCertificate.Subject))"
+            if ($sig.Status -ne 'Valid') { throw "Authenticode signature invalid for $exe : $($sig.Status) - $($sig.StatusMessage)" }
+          }
+          python scripts/rclone-bundle.py verify-release $payloadDir --target windows-amd64 --public-key trust/release-public-key.bin
+          if ($LASTEXITCODE) { throw "rclone verify-release failed ($LASTEXITCODE)" }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: {name: assets-server-windows-x64, path: '${{ runner.temp }}\dist', if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: {name: manifest-server-windows-x64, path: '${{ runner.temp }}\manifests', if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
+
+  server-windows-sign-unsealed:
+    # Optional Azure Trusted Signing for unsealed 0.0.N internal release runs (no release-seal approval).
+    needs: [identity, server]
+    if: needs.identity.outputs.sealed != 'true' && needs.identity.outputs.windows_signing == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run: {shell: pwsh}
+    steps:
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {ref: '${{ needs.identity.outputs.sha }}', persist-credentials: false}
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with: {go-version-file: server-next/go.mod, cache-dependency-path: server-next/go.sum}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with: {python-version: '3.13'}
+      - name: Release tools
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --only-binary=:all: -q -r scripts/requirements-release.txt
+          if ($LASTEXITCODE) { throw "pip install failed ($LASTEXITCODE)" }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: windows-signing-payload, path: '${{ runner.temp }}\windows-payload'}
+      - name: Sign portico-server.exe (Azure Trusted Signing)
+        uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_CERT_PROFILE }}
+          files: ${{ runner.temp }}\windows-payload\portico-server.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Update unsealed manifest and package Windows assets
+        env:
+          VERSION: ${{ needs.identity.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $distDir = Join-Path $env:RUNNER_TEMP 'dist'
+          $manifestsDir = Join-Path $env:RUNNER_TEMP 'manifests'
+          $payloadDir = Join-Path $env:RUNNER_TEMP 'windows-payload'
+          New-Item -ItemType Directory -Force -Path $distDir, $manifestsDir | Out-Null
+          python scripts/seal-windows-payload.py update-unsealed $payloadDir
+          if ($LASTEXITCODE) { throw "seal-windows-payload update-unsealed failed ($LASTEXITCODE)" }
+          $portableZip = Join-Path $distDir 'Portico-Media-Server-Windows-x64-Portable-UNSEALED-NOT-FOR-USE.zip'
+          $setupExe = Join-Path $distDir 'Portico-Media-Server-Windows-x64-Setup-UNSEALED-NOT-FOR-USE.exe'
+          python scripts/seal-windows-payload.py package-portable $payloadDir --output $portableZip
+          if ($LASTEXITCODE) { throw "package-portable failed ($LASTEXITCODE)" }
+          $nsis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+          if (-not $nsis) { $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }
+          if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress | Out-Null; $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }
+          & $nsis -V2 "-DOUTPUT_FILE=$setupExe" "-DSTAGE_DIR=$payloadDir" "-DPRODUCT_VERSION=$env:VERSION" packaging/windows/installer.nsi
+          if ($LASTEXITCODE) { throw "makensis failed ($LASTEXITCODE)" }
+          Copy-Item (Join-Path $payloadDir 'manifest.json') (Join-Path $manifestsDir 'server-windows-x64.json')
+      - name: Sign Windows installer (Azure Trusted Signing)
+        uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_CERT_PROFILE }}
+          files: ${{ runner.temp }}\dist\Portico-Media-Server-Windows-x64-Setup-UNSEALED-NOT-FOR-USE.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Verify Authenticode signatures and unsealed manifest
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $payloadDir = Join-Path $env:RUNNER_TEMP 'windows-payload'
+          $setupExe = Join-Path $env:RUNNER_TEMP 'dist\Portico-Media-Server-Windows-x64-Setup-UNSEALED-NOT-FOR-USE.exe'
+          foreach ($exe in (Join-Path $payloadDir 'portico-server.exe'), $setupExe) {
+            $sig = Get-AuthenticodeSignature -FilePath $exe
+            Write-Host "$exe : $($sig.Status) ($($sig.SignerCertificate.Subject))"
+            if ($sig.Status -ne 'Valid') { throw "Authenticode signature invalid for $exe : $($sig.Status) - $($sig.StatusMessage)" }
+          }
+          python scripts/rclone-bundle.py verify-unsealed $payloadDir --target windows-amd64
+          if ($LASTEXITCODE) { throw "rclone verify-unsealed failed ($LASTEXITCODE)" }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: {name: assets-server-windows-x64, path: '${{ runner.temp }}\dist', if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: {name: manifest-server-windows-x64, path: '${{ runner.temp }}\manifests', if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
 
   server-macos:
-    # Built natively, so it runs the plain (no -race) server suite for macOS; code-signed and the
-    # app notarised when the Developer ID and App Store Connect secrets exist.
+    # Unsealed macOS build for 0.0.0 PR proofs and 0.0.N internal runs; code-signed and notarised
+    # when the Developer ID and App Store Connect secrets exist.
     needs: [identity, gate, web, media-tools]
+    if: needs.identity.outputs.sealed != 'true'
     runs-on: macos-26
     env: {DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer}
-    # The macOS suite, then three notarisation waits (app, installer package, disk image).
+    # Three notarisation waits (app, installer package, disk image).
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -347,10 +649,116 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with: {name: manifest-server-macos-arm64, path: manifests/, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
 
+  server-macos-seal:
+    # Sealed Apple Silicon macOS server build (>= 0.1.0): builds and seals with the Ed25519 key
+    # in release-seal, then code-signs, re-seals via seal-macos-payload.py, and notarises when
+    # Developer ID and App Store Connect secrets exist.
+    needs: [identity, gate, web, media-tools]
+    if: needs.identity.outputs.sealed == 'true'
+    runs-on: macos-26
+    env: {DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer}
+    timeout-minutes: 120
+    environment: release-seal
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {ref: '${{ needs.identity.outputs.sha }}', persist-credentials: false}
+      - name: Xcode 26.6
+        run: |
+          set -euo pipefail
+          version="$(xcodebuild -version)"
+          echo "$version"
+          [ "${version%%$'\n'*}" = 'Xcode 26.6' ] || { echo 'expected Xcode 26.6' >&2; exit 1; }
+          xcodebuild -showsdks
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with: {go-version-file: server-next/go.mod, cache-dependency-path: server-next/go.sum}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: web, path: .release/web}
+      - name: Release tools
+        run: |
+          python3 -m venv .release/venv && .release/venv/bin/pip install --only-binary=:all: -q -r scripts/requirements-release.txt
+          echo "$PWD/.release/venv/bin" >> "$GITHUB_PATH"
+      - name: Developer ID signing identity
+        if: needs.identity.outputs.mac_signing == 'true'
+        env:
+          P12: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          INSTALLER_P12: ${{ secrets.APPLE_DEVELOPER_ID_INSTALLER_P12_BASE64 }}
+          INSTALLER_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_INSTALLER_P12_PASSWORD }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/signing.keychain-db"; password="$(openssl rand -hex 24)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          (umask 077; printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/developer-id.p12")
+          security import "$RUNNER_TEMP/developer-id.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/developer-id.p12"
+          if [ -n "$INSTALLER_P12" ]; then
+            (umask 077; printf '%s' "$INSTALLER_P12" | base64 --decode > "$RUNNER_TEMP/developer-id-installer.p12")
+            security import "$RUNNER_TEMP/developer-id-installer.p12" -k "$keychain" -P "$INSTALLER_P12_PASSWORD" -T /usr/bin/pkgbuild -T /usr/bin/productsign
+            rm -f "$RUNNER_TEMP/developer-id-installer.p12"
+          fi
+          security set-key-partition-list -S apple-tool:,apple:,codesign:,productbuild: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk -F'"' '/Developer ID Application/ {print $2; exit}')"
+          test -n "$identity"
+          installer=""
+          if [ -n "$INSTALLER_P12" ]; then
+            installer="$(security find-identity -v -p basic "$keychain" | awk -F'"' '/Developer ID Installer/ {print $2; exit}')"
+            test -n "$installer"
+          else
+            echo "not signed: the installer package (APPLE_DEVELOPER_ID_INSTALLER_P12_BASE64 not set)"
+          fi
+          (umask 077; python3 -c 'import base64,os,sys; v=os.environ["ASC_KEY"].strip(); d=(v+"\n").encode() if v.startswith("-----BEGIN") else base64.b64decode(v); assert d.startswith(b"-----BEGIN " + b"PRIVATE KEY-----"), "APP_STORE_CONNECT_KEY_P8 is not a PKCS#8 key"; open(sys.argv[1],"wb").write(d)' "$RUNNER_TEMP/asc-key.p8")
+          {
+            echo "PORTICO_MACOS_SIGNING_IDENTITY=$identity"
+            echo "PORTICO_MACOS_INSTALLER_IDENTITY=$installer"
+            echo "PORTICO_NOTARY_KEY_FILE=$RUNNER_TEMP/asc-key.p8"
+            echo "PORTICO_NOTARY_KEY_ID=$ASC_KEY_ID"
+            echo "PORTICO_NOTARY_ISSUER=$ASC_ISSUER"
+          } >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: portico-media-tools-macos-arm64, path: .release/download}
+      - name: Portico's own media tools
+        run: mkdir -p .release/engine && tar -xJf .release/download/portico-media-tools-macos-arm64.tar.xz -C .release/engine
+      - name: Build (sealed) and package
+        env:
+          VERSION: ${{ needs.identity.outputs.version }}
+          BUILD: ${{ needs.identity.outputs.build }}
+          KEY: ${{ secrets.PORTICO_RELEASE_SIGNING_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 "$RUNNER_TEMP/seal"
+          (umask 077; printf '%s' "$KEY" | base64 --decode > "$RUNNER_TEMP/seal/private-key")
+          test "$(wc -c < "$RUNNER_TEMP/seal/private-key")" -eq 32
+          export PORTICO_RELEASE_SIGNING_KEY_FILE="$RUNNER_TEMP/seal/private-key"
+          export PORTICO_RELEASE_PUBLIC_KEY_FILE="$PWD/trust/release-public-key.bin"
+          # Like the other server builds, no suite here: the gate ran the full suite on this commit.
+          result="$(python3 scripts/build-server-release.py --version "$VERSION" --os darwin --arch arm64 --ffmpeg-bundle .release/engine --tests none | tail -1)"
+          stage="$(python3 -c "import json,sys;print(json.loads(sys.argv[1])['directory'])" "$result")"
+          payload="$(scripts/package-release.sh darwin arm64 "$VERSION" "$stage" .release/web dist "$BUILD" | tail -1)"
+          scripts/package-macos.sh "$VERSION" "$payload" dist "$BUILD"
+          mkdir -p manifests
+          cp "dist/pkg-root/Applications/Portico Media Server.app/Contents/Resources/server/manifest.json" manifests/server-macos-arm64.json
+      - name: Forget the signing material
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/seal" "$RUNNER_TEMP/asc-key.p8"
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: {name: assets-server-macos-arm64, path: 'dist/Portico-Media-Server-macOS-arm64*', if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: {name: manifest-server-macos-arm64, path: manifests/, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
+
   docker:
-    # The tested unsealed Linux payloads, both architectures, as one OCI image archive attached to
-    # the draft. Nothing is pushed here: release-published.yml pushes it once Justin publishes.
-    needs: [identity, server]
+    # The tested Linux payloads (sealed for >= 0.1.0, unsealed for 0.0.0 / 0.0.N), both
+    # architectures, as one OCI image archive attached to the draft. Nothing is pushed here:
+    # release-published.yml pushes it once Justin publishes.
+    needs: [identity, server, server-seal]
+    if: ${{ !cancelled() && ((needs.identity.outputs.sealed == 'true' && needs.server-seal.result == 'success') || (needs.identity.outputs.sealed != 'true' && needs.server.result == 'success')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -364,29 +772,47 @@ jobs:
           mkdir -p .release/context
           mv .release/payloads/payload-linux-x64 .release/context/linux-amd64
           mv .release/payloads/payload-linux-arm64 .release/context/linux-arm64
-          chmod +x .release/context/*/portico-server .release/context/*/third_party/ffmpeg/bin/* .release/context/*/third_party/rclone/rclone
+          chmod +x .release/context/*/portico-server \
+            .release/context/*/third_party/ffmpeg/bin/ffmpeg \
+            .release/context/*/third_party/ffmpeg/bin/ffprobe \
+            .release/context/*/third_party/ffmpeg/bin/portico-disc \
+            .release/context/*/third_party/ffmpeg/bin/portico-sonic \
+            .release/context/*/third_party/rclone/rclone
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
       - name: Image archive (not pushed)
-        env: {VERSION: '${{ needs.identity.outputs.version }}'}
+        env:
+          VERSION: ${{ needs.identity.outputs.version }}
+          SEALED: ${{ needs.identity.outputs.sealed }}
         run: |
           set -euo pipefail
           mkdir -p dist
-          docker buildx build --target unsealed --platform linux/amd64,linux/arm64 \
+          target=unsealed; suffix=-UNSEALED-NOT-FOR-USE
+          if [ "$SEALED" = true ]; then
+            target=sealed; suffix=""
+          fi
+          docker buildx build --target "$target" --platform linux/amd64,linux/arm64 \
             --build-context payload=.release/context \
             --label org.opencontainers.image.version="$VERSION" \
             --label org.opencontainers.image.revision='${{ needs.identity.outputs.sha }}' \
             --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
-            --output "type=oci,dest=dist/portico-server-image-UNSEALED-NOT-FOR-USE.oci.tar,name=ghcr.io/porticomediaserver/portico-server:$VERSION" .
+            --output "type=oci,dest=dist/portico-server-image$suffix.oci.tar,name=ghcr.io/porticomediaserver/portico-server:$VERSION" .
       - name: The image starts on a fresh volume, serves, has its temporary folder, and its disc reader reads a disc
         # The amd64 half of the same build, from the builder's cache, as a person runs it.
+        env:
+          SEALED: ${{ needs.identity.outputs.sealed }}
         run: |
           set -euo pipefail
-          docker buildx build --target unsealed --platform linux/amd64 --build-context payload=.release/context --load -t portico-proof .
+          target=unsealed
+          if [ "$SEALED" = true ]; then target=sealed; fi
+          docker buildx build --target "$target" --platform linux/amd64 --build-context payload=.release/context --load -t portico-proof .
           docker run -d --name portico-proof -v portico-proof-config:/config -v "$PWD/fixtures/discs:/discs:ro" -p 127.0.0.1:32500:32500 portico-proof
           for i in $(seq 60); do curl -fsS -o /dev/null http://127.0.0.1:32500/v1/health/ready && break; sleep 1; done
           curl -fsS -o /dev/null http://127.0.0.1:32500/v1/health/ready || { docker logs portico-proof; exit 1; }
           docker exec portico-proof sh -c 'test -d /config/Temp && test -f /config/main.db && test -f /config/setup-code.txt'
+          if [ "$SEALED" = true ]; then
+            docker exec portico-proof python3 -c 'import json, pathlib; assert pathlib.Path("/opt/portico/manifest.sig").stat().st_size == 64; assert json.loads(pathlib.Path("/opt/portico/manifest.json").read_text()).get("sealed") is True; assert json.loads(pathlib.Path("/opt/portico/release.json").read_text()).get("proof") == "sealed"; assert json.loads(pathlib.Path("/opt/portico/web/portico-build.json").read_text()).get("proof") == "sealed"; assert json.loads(pathlib.Path("/opt/portico/third_party/ffmpeg/manifest.json").read_text()).get("schemaVersion") == 2'
+          fi
           docker exec portico-proof /opt/portico/third_party/ffmpeg/bin/ffmpeg -hide_banner -version | head -1
           for disc in bluray-two-clip-bdmv dvd-two-title-video-ts bluray-udf250.iso; do
             out="$(docker exec portico-proof /opt/portico/third_party/ffmpeg/bin/portico-disc probe "/discs/$disc")"
@@ -614,6 +1040,14 @@ jobs:
               ditto -c -k --keepParent "$archive" "dist/Portico-$platform-UNSIGNED-NOT-FOR-USE.xcarchive.zip"
             fi
           done
+          if [ '${{ matrix.platform }}' = ios ]; then
+            if [ -d third_party/apple-subtitles/out/apple/source ]; then
+              COPYFILE_DISABLE=1 tar -cf dist/portico-apple-subtitles-source.tar -C third_party/apple-subtitles/out/apple source
+            fi
+            if [ -f third_party/apple-subtitles/out/apple/notices/THIRD-PARTY-NOTICES.txt ]; then
+              cp third_party/apple-subtitles/out/apple/notices/THIRD-PARTY-NOTICES.txt dist/apple-subtitles-THIRD-PARTY-NOTICES.txt
+            fi
+          fi
       - name: Forget the signing material
         if: always()
         run: |
@@ -692,8 +1126,17 @@ jobs:
 
   assemble:
     # Everything the draft will carry, checked against what this run was able to produce.
-    needs: [identity, server, server-macos, docker, android, apple, apple_testflight, desktop]
-    if: ${{ !cancelled() && needs.server.result == 'success' && needs.server-macos.result == 'success' && needs.docker.result == 'success' && needs.android.result == 'success' && needs.apple.result == 'success' && (needs.apple_testflight.result == 'success' || needs.apple_testflight.result == 'skipped') }}
+    needs: [identity, server, server-seal, server-macos, server-macos-seal, server-windows-sign, server-windows-sign-unsealed, docker, android, apple, apple_testflight, desktop]
+    if: >-
+      ${{
+        !cancelled() &&
+        ((needs.identity.outputs.sealed == 'true' && needs.server-seal.result == 'success' && needs.server-macos-seal.result == 'success' && (needs.identity.outputs.windows_signing != 'true' || needs.server-windows-sign.result == 'success')) ||
+         (needs.identity.outputs.sealed != 'true' && needs.server.result == 'success' && needs.server-macos.result == 'success' && (needs.identity.outputs.windows_signing != 'true' || needs.server-windows-sign-unsealed.result == 'success'))) &&
+        needs.docker.result == 'success' &&
+        needs.android.result == 'success' &&
+        needs.apple.result == 'success' &&
+        (needs.apple_testflight.result == 'success' || needs.apple_testflight.result == 'skipped')
+      }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -708,6 +1151,7 @@ jobs:
       - name: Engine source, update feed and checksums
         env:
           VERSION: ${{ needs.identity.outputs.version }}
+          SEALED: ${{ needs.identity.outputs.sealed }}
           DESKTOP: ${{ needs.desktop.result }}
           ANDROID_SIGNED: ${{ needs.identity.outputs.android_signing }}
           APPLE_SIGNED: ${{ needs.identity.outputs.apple_signing }}
@@ -718,8 +1162,13 @@ jobs:
           # of this commit, and each platform's library sources.
           python3 scripts/development-engine.py source --output dist/jellyfin-ffmpeg-8.1.3-1-source.tar.gz
           for p in linux-x64 linux-arm64 windows-x64 macos-arm64; do mv ".release/library-sources/library-sources-$p.tar.zst" "dist/portico-media-tools-$p-library-sources.tar.zst"; done
-          node scripts/write-public-update-manifest.mjs "$VERSION" "$GITHUB_REPOSITORY" unsealed
-          s=-UNSEALED-NOT-FOR-USE
+          if [ "$SEALED" = true ]; then
+            node scripts/write-public-update-manifest.mjs "$VERSION" "$GITHUB_REPOSITORY" sealed
+            s=""
+          else
+            node scripts/write-public-update-manifest.mjs "$VERSION" "$GITHUB_REPOSITORY" unsealed
+            s=-UNSEALED-NOT-FOR-USE
+          fi
           expected=(
             "portico-media-server-linux-x64$s.tar.gz" "portico-media-server-linux-x64$s.deb" "portico-media-server-linux-x64$s.rpm"
             "portico-media-server-linux-arm64$s.tar.gz" "portico-media-server-linux-arm64$s.deb" "portico-media-server-linux-arm64$s.rpm"
@@ -729,13 +1178,35 @@ jobs:
             portico-media-tools-linux-x64-library-sources.tar.zst portico-media-tools-linux-arm64-library-sources.tar.zst
             portico-media-tools-windows-x64-library-sources.tar.zst portico-media-tools-macos-arm64-library-sources.tar.zst
             media-engine-android-THIRD-PARTY-NOTICES.txt
+            apple-subtitles-THIRD-PARTY-NOTICES.txt
+            portico-apple-subtitles-source.tar
           )
           a=""; [ "$ANDROID_SIGNED" = true ] || a=-DEBUG-SIGNED-NOT-FOR-USE
           expected+=("Portico-Android$a.aab" "Portico-Android-universal$a.apk" "Portico-FireTV-universal$a.apk")
           if [ "$APPLE_SIGNED" = true ]; then expected+=(Portico-ios.ipa Portico-tvos.ipa); else expected+=(Portico-ios-UNSIGNED-NOT-FOR-USE.xcarchive.zip Portico-tvos-UNSIGNED-NOT-FOR-USE.xcarchive.zip); fi
           [ "$DESKTOP" = success ] && expected+=(portico-desktop-linux-x64-UNSIGNED-NOT-FOR-USE.tar.gz)
           for asset in "${expected[@]}"; do [[ -s "dist/$asset" ]] || { echo "missing release asset: $asset" >&2; exit 1; }; done
-          ls dist/*.tar >/dev/null  # the Android media engine's corresponding source
+          ls dist/portico-media-engine-android-source-*.tar >/dev/null  # the Android media engine's corresponding source
+          python3 - "$SEALED" <<'PY'
+          import json, pathlib, sys
+          sealed = sys.argv[1] == 'true'
+          manifests = sorted(pathlib.Path('manifests').glob('server-*.json'))
+          expected_targets = {'linux-amd64', 'linux-arm64', 'windows-amd64', 'darwin-arm64'}
+          seen = set()
+          for path in manifests:
+              m = json.loads(path.read_text())
+              seen.add(m['target'])
+              if sealed and (m.get('sealed') is not True or m.get('engine', {}).get('development')):
+                  raise SystemExit(f'sealed release has unsealed/development server manifest: {path}')
+              if not sealed and m.get('sealed') is not False:
+                  raise SystemExit(f'unsealed run has sealed server manifest: {path}')
+          if seen != expected_targets:
+              raise SystemExit(f'server manifest targets {sorted(seen)} != {sorted(expected_targets)}')
+          if sealed:
+              stray = [p.name for p in pathlib.Path('dist').iterdir() if 'UNSEALED-NOT-FOR-USE' in p.name]
+              if stray:
+                  raise SystemExit(f'sealed release carries UNSEALED-NOT-FOR-USE assets: {stray}')
+          PY
       - uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610
         with: {path: dist, format: spdx-json, output-file: dist/portico-release.spdx.json}
       - name: Checksums
@@ -750,9 +1221,9 @@ jobs:
         with: {name: release-server-manifests, path: manifests/, if-no-files-found: error, retention-days: '${{ env.RETENTION_DAYS }}'}
 
   seal:
-    # The second release-seal approval (the first, the sealed server builds, arrives with the
-    # qualified toolchain): Justin approves, and the key signs the inventory of exactly these files.
-    # The inventory states each server build's own sealed state; it never makes a build trusted.
+    # Final release-seal approval: Justin approves, and the release key signs the inventory of
+    # exactly these files. The inventory states each server build's own sealed state; it never
+    # makes a server build trusted on its own.
     needs: [identity, assemble]
     if: needs.identity.outputs.release == 'true'
     runs-on: ubuntu-24.04
@@ -805,6 +1276,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.identity.outputs.tag }}
           VERSION: ${{ needs.identity.outputs.version }}
+          SEALED: ${{ needs.identity.outputs.sealed }}
+          PRERELEASE: ${{ needs.identity.outputs.prerelease }}
           SHA: ${{ needs.identity.outputs.sha }}
           BUILD: ${{ needs.identity.outputs.build }}
           DESKTOP: ${{ needs.desktop.result }}
@@ -812,22 +1285,55 @@ jobs:
           APPLE_SIGNED: ${{ needs.identity.outputs.apple_signing }}
           MAC_SIGNED: ${{ needs.identity.outputs.mac_signing }}
           MAC_INSTALLER_SIGNED: ${{ needs.identity.outputs.mac_installer_signing }}
+          WINDOWS_SIGNED: ${{ needs.identity.outputs.windows_signing }}
         run: |
           set -euo pipefail
-          cat > notes.md <<EOF
+          if [ "$SEALED" = true ]; then
+            title="Portico $VERSION"
+            win_note=$([ "$WINDOWS_SIGNED" = true ] && echo 'Authenticode-signed with Azure Trusted Signing (`portico-server.exe` and `Portico-Media-Server-Windows-x64-Setup.exe`)' || echo 'unsigned (Azure Trusted Signing not configured for this run)')
+            mac_note=$([ "$MAC_SIGNED" = true ] && { [ "$MAC_INSTALLER_SIGNED" = true ] && echo 'the app, the installer package and the disk image are signed with Developer ID and notarised' || echo 'the app and the disk image are signed with Developer ID and notarised; the installer package is unsigned'; } || echo 'unsigned')
+            and_note=$([ "$ANDROID_SIGNED" = true ] && echo 'signed with the Portico app signing key' || echo 'debug-signed')
+            app_note=$([ "$APPLE_SIGNED" = true ] && echo 'App Store-signed .ipa files' || echo 'unsigned archives')
+            dsk_note=$([ "$DESKTOP" = success ] && echo 'an unsigned Linux build is attached' || echo 'not built this time')
+            latest_note=$([ "$PRERELEASE" = true ] && echo '' || echo ' and `:latest`')
+            cat > notes.md <<EOF
+          Portico $VERSION (build $BUILD, commit $SHA).
+
+          - **Server:** sealed release builds for Linux x64 and ARM64, Windows x64, and macOS Apple Silicon. Each server build carries its own Ed25519-signed \`manifest.json\` and \`manifest.sig\`.
+          - **Windows server:** $win_note.
+          - **macOS server:** $mac_note.
+          - **Media tools:** every server build and the container image carry Portico's own build of FFmpeg (jellyfin-ffmpeg 8.1.3-1 with Portico's patches, GPL-3.0-or-later) and the portico-disc reader, so they play Blu-ray and DVD folders and images. The complete source is attached: jellyfin-ffmpeg's source, each platform's library sources, and Portico's patches and build script in this commit's \`third_party/ffmpeg\`. The Linux builds and the container image also carry music analysis (Sonic: the pinned portico-sonic helper, ONNX Runtime and the musicnn model, with their licences and the helper's source).
+          - **Android and Fire TV:** $and_note (tv.getportico.app). Corresponding source and third-party notices for the Android media engine are attached.
+          - **iPhone, iPad and Apple TV:** $app_note. Corresponding source and third-party notices for the Apple subtitle engine are attached.
+          - **Desktop:** $dsk_note.
+          - **Container image:** attached as a multi-architecture OCI archive (\`portico-server-image.oci.tar\`, \`linux/amd64\` and \`linux/arm64\`); publishing this draft pushes \`ghcr.io/porticomediaserver/portico-server:$VERSION\`$latest_note.
+          - **Verification:** \`SHA256SUMS\`, \`portico-release.spdx.json\`, and \`release-manifest.json\` / \`.sig\` (signed with the release key) cover every attached file.
+          EOF
+          else
+            title="Portico $VERSION (internal, NOT FOR USE)"
+            win_note=$([ "$WINDOWS_SIGNED" = true ] && echo 'Authenticode-signed with Azure Trusted Signing' || echo 'unsigned')
+            mac_note=$([ "$MAC_SIGNED" = true ] && { [ "$MAC_INSTALLER_SIGNED" = true ] && echo 'the app, the installer package and the disk image are signed with Developer ID and notarised' || echo 'the app and the disk image are signed with Developer ID and notarised; the installer package is unsigned'; } || echo 'unsigned')
+            and_note=$([ "$ANDROID_SIGNED" = true ] && echo 'signed with the Portico app signing key' || echo 'debug-signed')
+            app_note=$([ "$APPLE_SIGNED" = true ] && echo 'App Store-signed .ipa files' || echo 'unsigned archives')
+            dsk_note=$([ "$DESKTOP" = success ] && echo 'an unsigned Linux build is attached' || echo 'not built this time')
+            cat > notes.md <<EOF
           **Internal build, NOT FOR USE.** Portico $VERSION, build $BUILD, from $SHA.
 
           - **Server:** unsealed. Linux x64 and ARM64, Windows x64, and macOS Apple Silicon only. The update feed lists no build, so no server offers this as an update.
+          - **Windows server:** $win_note.
           - **Media tools:** every server build and the container image carry Portico's own build of FFmpeg (jellyfin-ffmpeg 8.1.3-1 with Portico's patches, GPL-3.0-or-later) and the portico-disc reader, so they play Blu-ray and DVD folders and images. The complete source is attached: jellyfin-ffmpeg's source, each platform's library sources, and Portico's patches and build script in this commit's \`third_party/ffmpeg\`. The Linux builds and the container image also carry music analysis (Sonic: the pinned portico-sonic helper, ONNX Runtime and the musicnn model, with their licences and the helper's source).
-          - **macOS server:** $([ "$MAC_SIGNED" = true ] && { [ "$MAC_INSTALLER_SIGNED" = true ] && echo 'the app, the installer package and the disk image are signed with Developer ID and notarised' || echo 'the app and the disk image are signed with Developer ID and notarised; the installer package is unsigned'; } || echo 'unsigned').
-          - **Android and Fire TV:** $([ "$ANDROID_SIGNED" = true ] && echo 'signed with the Portico app signing key' || echo 'debug-signed') (tv.getportico.app). Sideloaded APKs on certified Android devices need tv.getportico.app and this key registered in Android developer verification.
-          - **iPhone, iPad and Apple TV:** $([ "$APPLE_SIGNED" = true ] && echo 'App Store-signed .ipa files' || echo 'unsigned archives').
-          - **Desktop:** $([ "$DESKTOP" = success ] && echo 'an unsigned Linux build is attached' || echo 'not built this time').
+          - **macOS server:** $mac_note.
+          - **Android and Fire TV:** $and_note (tv.getportico.app). Sideloaded APKs on certified Android devices need tv.getportico.app and this key registered in Android developer verification.
+          - **iPhone, iPad and Apple TV:** $app_note. Corresponding source and third-party notices for the Apple subtitle engine are attached.
+          - **Desktop:** $dsk_note.
           - **Container image:** attached as an OCI archive; it is pushed to GHCR only when this draft is published.
           - \`release-manifest.json\` and \`.sig\` (the release key) list exactly these files. They don't make any server build trusted: each server build carries its own manifest, here marked unsealed.
           EOF
+          fi
           if gh api --paginate "repos/$GITHUB_REPOSITORY/releases" -q '.[].tag_name' | grep -Fxq "$TAG"; then
             echo "a release or draft for $TAG already exists; refusing to create a duplicate" >&2
             exit 1
           fi
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$SHA" --title "Portico $VERSION (internal, NOT FOR USE)" --notes-file notes.md dist/*
+          extra=()
+          if [ "$SEALED" = true ] && [ "$PRERELEASE" = true ]; then extra+=(--prerelease); fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$SHA" --title "$title" --notes-file notes.md ${extra[@]+"${extra[@]}"} dist/*

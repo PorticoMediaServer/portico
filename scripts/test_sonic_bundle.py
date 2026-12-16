@@ -256,6 +256,30 @@ class SonicBundleTests(unittest.TestCase):
                 with self.assertRaises((ValueError, bundle.subprocess.CalledProcessError)):
                     bundle.verify_installed(ffmpeg, 'linux-arm64')
 
+    def test_media_tools_schema_v2_manifest_install_and_verify(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _, output = self.package(root, 'linux-x64')
+            ffmpeg = root / 'ffmpeg'
+            ffmpeg.mkdir()
+            names = ['bin/ffmpeg', 'bin/ffprobe', 'bin/portico-disc', 'LICENSES/GPL-3.0.txt', 'NOTICE.md']
+            for name in names:
+                file = ffmpeg / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(b'media tools v2 fixture: ' + name.encode())
+            manifest = {
+                'schemaVersion': 2,
+                'licence': 'GPL-3.0-or-later',
+                'target': 'linux-x64',
+                'files': {name: bundle.digest(ffmpeg / name) for name in names},
+            }
+            (ffmpeg / 'manifest.json').write_text(json.dumps(manifest))
+            bundle.install(output, ffmpeg, 'linux-x64')
+            bundle.verify_installed(ffmpeg, 'linux-x64')
+            (ffmpeg / 'bin/ffmpeg').write_bytes(b'tampered')
+            with self.assertRaises(bundle.subprocess.CalledProcessError):
+                bundle.verify_installed(ffmpeg, 'linux-x64')
+
 
     def model_export(self, root):
         _, _, model, _ = self.fixture(root)
