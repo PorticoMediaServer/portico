@@ -12,6 +12,7 @@ import (
 // Even a previously issued subtitle/font address stops at the title's current
 // library and rating restrictions, without waiting for the playback sweep.
 func TestSubtitleMediaChecksCurrentProfileVisibility(t *testing.T) {
+	t.Parallel()
 	for _, restriction := range []string{"library", "rating"} {
 		t.Run(restriction, func(t *testing.T) {
 			th := newTheatre(t)

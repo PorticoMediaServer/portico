@@ -60,6 +60,7 @@ func programmes(t *testing.T, s *Server, channelID string, from, to time.Time) [
 // gaps, and saving a change on an out-of-date copy, an overlapping block or a missing library
 // is refused with the field named.
 func TestALibraryChannelIsMadeAndScheduledAWeekAhead(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 600, 0)
 	var templates Page[LibraryChannelTemplate]
 	call(t, s, "GET", "/v1/admin/library-channels/templates", owner, nil, &templates)
@@ -127,6 +128,7 @@ func TestALibraryChannelIsMadeAndScheduledAWeekAhead(t *testing.T) {
 // A TV channel plays each show's episodes in order, and Regenerate schedule builds the rest
 // again from the end of the programme now on without skipping the week of episodes it threw away.
 func TestShowsPlayInEpisodeOrderAndRegenerateKeepsTheirPlace(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 600, 0)
 	ctx := context.Background()
 	shows := libraryOfKind(t, s, owner, "shows")
@@ -176,6 +178,7 @@ func TestShowsPlayInEpisodeOrderAndRegenerateKeepsTheirPlace(t *testing.T) {
 // the block's whole time leaves that evening's block empty. Every evening the schedule covers
 // is one or the other, whatever the time the test runs at.
 func TestABlockThatCutsOffEndsOnTime(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 600, 0)
 	films := libraryOfKind(t, s, owner, "movies")
 	shows := libraryOfKind(t, s, owner, "shows")
@@ -236,6 +239,7 @@ func TestABlockThatCutsOffEndsOnTime(t *testing.T) {
 
 // The preview plays the same titles in the same order as the schedule saving makes.
 func TestThePreviewIsTheScheduleSavingMakes(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 600, 0)
 	s.setClock(newRigClock(s.now()).Now)
 	films := libraryOfKind(t, s, owner, "movies")
@@ -274,6 +278,7 @@ func TestThePreviewIsTheScheduleSavingMakes(t *testing.T) {
 // values match the same titles in the list and on the channel, groups and Exclude work on
 // top of them, and a field that reads the viewer's own state is refused.
 func TestAChannelSpeaksTheListFiltersConditions(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 600, 0)
 	films := libraryOfKind(t, s, owner, "movies")
 	decade := db.LibraryChannelCondition{Field: "decade", Values: []string{"1990"}}
@@ -308,6 +313,7 @@ func TestAChannelSpeaksTheListFiltersConditions(t *testing.T) {
 // block can play one pinned title at a fixed time each week, and an uploaded logo is kept
 // small and shown with the channel.
 func TestPresetsFixedTimesAndALogo(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 600, 1)
 	ctx := context.Background()
 	films := libraryOfKind(t, s, owner, "movies")
@@ -409,6 +415,7 @@ func TestPresetsFixedTimesAndALogo(t *testing.T) {
 }
 
 func TestChannelEditorChoicesAndRowsCarryActualServerFacts(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 30, 0)
 	choices := get[LibraryChannelTemplateChoices](t, s, owner, "/v1/admin/library-channels/templates")
 	if choices.TimeZone != s.serverZone() || choices.MoodAvailable || len(choices.MoodLabels) != 0 || len(choices.Items) != 9 {

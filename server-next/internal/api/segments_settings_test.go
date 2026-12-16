@@ -9,6 +9,7 @@ import (
 )
 
 func TestSegmentConfidenceAndChapterSettingsReachPlayback(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "Film.2020.mkv")
 	engine := &fakeEngine{}
 	sh.s.playback.SetEngine(engine, engine)
@@ -57,6 +58,7 @@ func TestSegmentConfidenceAndChapterSettingsReachPlayback(t *testing.T) {
 }
 
 func TestSegmentRetryOnlyQueuesUnreadableFiles(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 60, 0)
 	s.settings.PauseBackground(s.now(), true)
 	libs, err := s.db.AllLibraries(context.Background())

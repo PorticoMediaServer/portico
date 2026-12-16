@@ -14,6 +14,7 @@ import (
 // app remembered. The proof must verify, name the id that comes from that key, and be the
 // same server after a restart.
 func TestIdentityProof(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "main.db")
 	s := openTestServer(t, path)
 	var system System
@@ -55,6 +56,7 @@ func TestIdentityProof(t *testing.T) {
 // serverId digest), so the code the owner reads out is the one an app accepts. This golden vector
 // is also verified in packages/client-core/test/route-identity.test.ts.
 func TestIdentityCode(t *testing.T) {
+	t.Parallel()
 	public := make([]byte, 32)
 	for i := range public {
 		public[i] = byte(i)
@@ -67,6 +69,7 @@ func TestIdentityCode(t *testing.T) {
 // With the owner's own certificate served, the identity proof vouches for it, so an app that
 // met it over HTTPS can trust it, and a renewal asks nothing.
 func TestIdentityProofVouchesForTheOwnCertificate(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	leaf := writeTestCertificate(t, filepath.Join(filepath.Dir(s.setupFile), "Keys"), "media.example.com")

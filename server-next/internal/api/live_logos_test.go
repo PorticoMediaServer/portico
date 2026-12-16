@@ -19,6 +19,7 @@ import (
 )
 
 func TestSourceChannelLogosAreHeldByTheServerAndRespectItsImageChoice(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 20, 1)
 	var pictures [2][]byte
 	for n := range pictures {
@@ -142,6 +143,7 @@ func TestSourceChannelLogosAreHeldByTheServerAndRespectItsImageChoice(t *testing
 }
 
 func TestFailedSourceLogosCannotKeepNewLogosBehindTheBudget(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 20, 0)
 	ctx := context.Background()
 	if _, err := s.settings.Write(ctx, 1, "live", json.RawMessage(`{"importImages":false}`), -1, s.now()); err != nil {
@@ -244,6 +246,7 @@ func TestFailedSourceLogosCannotKeepNewLogosBehindTheBudget(t *testing.T) {
 }
 
 func TestLogoBudgetLeavesTheNewGuideAndChannelsReadableBeforeItFinishes(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 20, 0)
 	if _, err := s.settings.Write(context.Background(), 1, "live", json.RawMessage(`{"importImages":false}`), -1, s.now()); err != nil {
 		t.Fatal(err)

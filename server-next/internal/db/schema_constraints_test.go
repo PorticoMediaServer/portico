@@ -11,6 +11,7 @@ import (
 // Large tables must not be STRICT so a later upgrade can add a column without rewriting
 // every row.
 func TestLargeTablesAreNotStrict(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
@@ -31,6 +32,7 @@ func TestLargeTablesAreNotStrict(t *testing.T) {
 
 // Each profile keeps at most one play queue per device and medium.
 func TestPlayQueuesUniquePerProfileDeviceMedium(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
@@ -67,6 +69,7 @@ func TestPlayQueuesUniquePerProfileDeviceMedium(t *testing.T) {
 // Retrying an idempotent playlist addition looks up entries by (list_id, addition_key) using
 // the partial index instead of scanning every entry in the list.
 func TestListEntriesAdditionIndexIsUsed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {

@@ -13,6 +13,7 @@ import (
 // card per title with every role they have on it (browse rule 26), all of them or one role's,
 // a page at a time with the total. A title the profile may not see is in no group and no count.
 func TestAPersonsRolesAndCredits(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	ctx := context.Background()

@@ -12,6 +12,7 @@ import (
 // book, from the parts' stored lengths in order; from a part whose length is not known yet,
 // no place is given.
 func TestABookInPartsGivesEachPartItsPlace(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	ctx := context.Background()

@@ -10,6 +10,7 @@ import (
 // The owner and administrators sort by file size, largest first, and filter by whether a title
 // is matched, an episode by its show's match; a member may do neither.
 func TestOwnerSortsBySizeAndFiltersByMatched(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 600)
 	admin, member := l.viewers[0], l.viewers[1]
 	if err := l.d.ExecForTest(ctx, `UPDATE users SET role = 'admin' WHERE id = ?`, admin.UserID); err != nil {

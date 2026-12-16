@@ -10,6 +10,7 @@ import (
 )
 
 func TestEPUBOpeningLinesAreScannedAndRead(t *testing.T) {
+	t.Parallel()
 	first := "At dawn the harbour lamps were still shining above the quiet water while Mara carried her father's old map along the empty quay and listened for the bells beyond the island."
 	second := "She had promised to return before the fishing boats left, but the folded letter in her pocket gave her a reason to follow the narrow road toward the abandoned lighthouse instead."
 	want := first + " " + second

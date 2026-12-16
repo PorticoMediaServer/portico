@@ -10,6 +10,7 @@ import (
 // a save from a page that is out of date is refused, a name that cannot be used is refused
 // naming the field, and nobody but the owner reads or saves the settings.
 func TestOwnerSettingsDocuments(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	addMember(t, s, owner.AccessToken, "ada", "admin")

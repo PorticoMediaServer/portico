@@ -68,6 +68,7 @@ func keptStats(t *testing.T, d *DB) (kept, hits, misses int64) {
 // automatic indexes, or temp B-tree sorts on library sorts, Continue rows, Popular, facets,
 // and Live TV lookups.
 func TestHotPathQueryPlans(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
@@ -267,6 +268,7 @@ func TestHotPathQueryPlans(t *testing.T) {
 // Batched hot paths must stay O(1) in query count and reuse prepared statements across
 // different seeds, ids, and bursts.
 func TestHotPathBatchingAndStatementCache(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
@@ -387,6 +389,7 @@ func TestHotPathBatchingAndStatementCache(t *testing.T) {
 // MatchSourceProgrammes caches now/next programmes across searches and invalidates cleanly
 // on guide replacement, deletion, and clock transitions across programme boundaries.
 func TestMatchSourceProgrammesCacheAndBoundaries(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
@@ -466,6 +469,7 @@ func TestMatchSourceProgrammesCacheAndBoundaries(t *testing.T) {
 // SummarizePlays must aggregate top people, top titles (including removed user/item rows),
 // and local-time weekday/hour buckets in one pass.
 func TestSummarizePlaysSinglePass(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {

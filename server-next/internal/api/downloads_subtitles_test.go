@@ -16,6 +16,7 @@ import (
 // source about twice when its copy is made (once to convert, once for all its subtitles),
 // not once more for every subtitle track.
 func TestACopysSubtitlesAreReadInOnePass(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	if !rig.s.prepare.Converts() {
 		t.Skip("this machine cannot run the sandboxed encoder")

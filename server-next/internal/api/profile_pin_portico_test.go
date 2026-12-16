@@ -14,6 +14,7 @@ import (
 // Portico Account is refused even with a real note; nobody reaches another account's profile
 // this way; and the account's other device on that profile is sent back to the chooser.
 func TestAForgottenPINIsReplacedWithTheAccountsOwnPorticoAccount(t *testing.T) {
+	t.Parallel()
 	t.Run("password checked", func(t *testing.T) { testForgottenPorticoPIN(t, false) })
 	t.Run("fresh provider checked", func(t *testing.T) { testForgottenPorticoPIN(t, true) })
 }

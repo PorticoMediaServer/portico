@@ -3,6 +3,7 @@ package db
 import "testing"
 
 func TestSameCanonicalTitle(t *testing.T) {
+	t.Parallel()
 	movie := func(id int64, title string, year int, ext map[string]string) canonicalIdentity {
 		return canonicalIdentity{
 			itemID:    id,
@@ -142,6 +143,7 @@ func TestSameCanonicalTitle(t *testing.T) {
 }
 
 func TestCanonicalSetTransitivityAndConflict(t *testing.T) {
+	t.Parallel()
 	s := newCanonicalSet()
 	unmatched := canonicalIdentity{itemID: 1, kind: KindMovie, normTitle: "interstellar", year: 2014}
 	matched := canonicalIdentity{itemID: 2, kind: KindMovie, normTitle: "interstellar", year: 2014, extIDs: map[string]string{"tmdb": "157336"}}

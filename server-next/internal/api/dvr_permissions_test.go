@@ -3,6 +3,7 @@ package api
 import "testing"
 
 func TestRecordingPermissionsUseAccountCeilingsAndProfileChoices(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 20, 1)
 	path := "/v1/admin/dvr/permissions"
 	page := get[Page[DvrPermission]](t, s, owner, path)

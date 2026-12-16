@@ -10,6 +10,7 @@ import (
 )
 
 func TestReadingInProgressIsBetweenStartAndFinish(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token, ctx := th.owner.AccessToken, context.Background()
 	other, err := th.s.db.CreateSeedProfile(ctx, db.SeedProfile{Name: "another reader"})

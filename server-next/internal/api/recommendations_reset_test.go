@@ -5,6 +5,7 @@ import "testing"
 // Reset recommendations answers with this server's id, accepts an optional Idempotency-Key
 // header, and refuses a malformed Idempotency-Key.
 func TestResetRecommendationsAnswers(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	var done RecommendationsResetDone

@@ -9,6 +9,7 @@ import (
 // A person who left is refused until the owner lets them back in; then they sign in to the
 // account they had, and Portico Services lists them on the server again.
 func TestTheOwnerCanLetAPersonWhoLeftBackIn(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	p.link(accountJustin)
 	code, _, before := p.signIn(accountSam, p.invite(), 1)
@@ -57,6 +58,7 @@ func TestTheOwnerCanLetAPersonWhoLeftBackIn(t *testing.T) {
 // A request Portico Services refuses for its signature, with the clocks agreeing, is not a
 // matter of the server's name: the owner is told to link the server again.
 func TestARequestRefusedForItsSignatureTellsTheOwnerToLinkAgain(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	p.link(accountJustin)
 	p.servicesAnswer(func(r *http.Request) *http.Response {

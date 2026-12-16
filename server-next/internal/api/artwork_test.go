@@ -39,6 +39,7 @@ func (sh *shelf) uploadPoster(token, id string, data []byte) *httptest.ResponseR
 // brings the others; the owner uses one, uploads one, removes the upload and falls back, and
 // undoes a choice from History. Only a real picture is taken, and a limited admin is told nothing.
 func TestArtwork(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "Heat (1995).mkv")
 	var films ItemPage
 	sh.do("GET", "/v1/items?kind=movie&library="+sh.library, nil, &films, 200)
@@ -180,6 +181,7 @@ func (sh *shelf) detail(id string) Item {
 
 // Undo of an older choice of a poster leaves a poster chosen since as the one choice.
 func TestUndoOfAnOlderPictureChoiceKeepsALaterOne(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "Heat (1995).mkv")
 	var films ItemPage
 	sh.do("GET", "/v1/items?kind=movie&library="+sh.library, nil, &films, 200)
@@ -211,6 +213,7 @@ func TestUndoOfAnOlderPictureChoiceKeepsALaterOne(t *testing.T) {
 // A library's lookup or refresh starts its picture pass by itself: the film's details come
 // first, and its pictures fill in after without anyone asking.
 func TestPicturesFillInAfterTheDetails(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "Heat (1995).mkv")
 	var films ItemPage
 	sh.do("GET", "/v1/items?kind=movie&library="+sh.library, nil, &films, 200)
@@ -238,6 +241,7 @@ func TestPicturesFillInAfterTheDetails(t *testing.T) {
 // Re-fetch chosen downloads the provider's picture in use again, keeping it chosen; a picture
 // that is not the provider's has nothing to fetch again (definition area 4, section 3).
 func TestRefetchChosenDownloadsTheProvidersPictureAgain(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "Heat (1995).mkv")
 	var films ItemPage
 	sh.do("GET", "/v1/items?kind=movie&library="+sh.library, nil, &films, 200)
@@ -269,6 +273,7 @@ func TestRefetchChosenDownloadsTheProvidersPictureAgain(t *testing.T) {
 // Make from the video is for an episode only, and says so plainly when the server cannot read
 // video (the frame itself is mediaanalysis.MakeEpisodeThumbnail's, tested there).
 func TestMakeFromTheVideoIsForAnEpisode(t *testing.T) {
+	t.Parallel()
 	sh := shelfOf(t, db.LibraryShows, "Breaking Bad/Season 01/Breaking Bad - S01E01.mkv")
 	var episodes ItemPage
 	sh.do("GET", "/v1/items?kind=episode&library="+sh.library, nil, &episodes, 200)
@@ -285,6 +290,7 @@ func TestMakeFromTheVideoIsForAnEpisode(t *testing.T) {
 // channel's logo (TestPresetsFixedTimesAndALogo), a History entry's upload (TestArtwork) and
 // scrub sheets (TestScrubPreviewsAreMadeInBackgroundAndRestricted).
 func TestTheSweepKeepsEveryPictureInUse(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "Heat (1995).mkv")
 	ctx := context.Background()
 	picture := func(width int) []byte {

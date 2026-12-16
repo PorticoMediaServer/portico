@@ -21,6 +21,7 @@ func sendPicture(s *Server, token, path string, body []byte) *httptest.ResponseR
 // to people signed in to that account and to the owner and admins: never by an address that
 // works without signing in.
 func TestProfilePictures(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	in := setup(t, s)
 	owner, profile := onMain(t, s, in), "/v1/profiles/"+in.Profiles[0].ID
@@ -115,6 +116,7 @@ func TestProfilePictures(t *testing.T) {
 // Where people sign in with a Portico Account, a profile's picture belongs to that account:
 // this server refuses to take or remove one, says why, and stores nothing.
 func TestProfilePicturesOnAPorticoAccountsServer(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	in := setup(t, s)
 	owner, avatar := onMain(t, s, in), "/v1/profiles/"+in.Profiles[0].ID+"/avatar"

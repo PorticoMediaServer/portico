@@ -12,6 +12,7 @@ import (
 )
 
 func TestRecentlyReleasedPagesVisibleTitlesAndFollowsLayout(t *testing.T) {
+	t.Parallel()
 	s, _, members := seededWith(t, 600, 4) // unrestricted, Tag, library and rating limits
 	today := time.Now().UTC().Format(time.DateOnly)
 	library := get[Libraries](t, s, members[0], "/v1/libraries").Items[0].ID

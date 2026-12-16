@@ -5,6 +5,7 @@ import "testing"
 // A list of a library, a title or a person the profile may not see answers "not found",
 // exactly like one that does not exist and like opening that thing on its own.
 func TestAListOfSomethingHiddenIsNotFound(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 1500, 4)
 	labelled, libraryLimited := members[1], members[2] // the seeder's viewer-1 and viewer-2
 	notFound := func(token, path string) {

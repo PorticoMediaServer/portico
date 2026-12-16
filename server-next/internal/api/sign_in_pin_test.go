@@ -6,6 +6,7 @@ import (
 )
 
 func TestRememberedOwnerPINCannotSwitchSignIn(t *testing.T) {
+	t.Parallel()
 	for _, startOver := range []bool{false, true} {
 		t.Run(map[bool]string{false: "switch", true: "start over"}[startOver], func(t *testing.T) {
 			s, owner, _ := porticoServer(t)

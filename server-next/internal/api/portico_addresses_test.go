@@ -9,6 +9,7 @@ import (
 // The Portico zone is set only once its certificate can be served: until then it is an
 // address still waiting for its certificate, and when the link ends both go.
 func TestThePorticoZoneWaitsForItsCertificate(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	p.link(accountJustin)
 	zone := "abc123." + certclient.Zone
@@ -41,6 +42,7 @@ func TestThePorticoZoneWaitsForItsCertificate(t *testing.T) {
 // Review desk A, #2889. The certificate client can be inside a call to Portico Services when
 // the link ends; its report, arriving afterwards, must not bring the zone back.
 func TestReviewAALateCertificateReportDoesNotBringTheZoneBackAfterTheLinkEnded(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	p.link(accountJustin)
 	p.s.porticoCertificate(certclient.Status{State: "issued", NameSpace: "abc123", CertificateReady: true})

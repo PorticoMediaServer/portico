@@ -10,6 +10,7 @@ import (
 // Updates and storage are the owner's pages: an administrator and a member read neither. The
 // storage page names the database among what uses space.
 func TestUpdatesAndStorageAreTheOwners(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
 	addMember(t, s, owner, "ada", "admin")
@@ -37,6 +38,7 @@ func TestUpdatesAndStorageAreTheOwners(t *testing.T) {
 // The storage page measures the data folder once and reuses the sizes for ten minutes, so
 // opening it again on a large library answers at once; free space is read each time.
 func TestStorageSizesAreReused(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "main.db")
 	s := openTestServer(t, path)
 	clock := newRigClock(time.Now())

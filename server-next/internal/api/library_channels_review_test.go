@@ -11,6 +11,7 @@ import (
 // A condition whose value the schedule cannot use is refused when saved, or the channel says
 // it needs attention; it never sits in "building" for good.
 func TestReviewABadConditionValueNeverLeavesTheChannelBuilding(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 200, 0)
 	films := libraryOfKind(t, s, owner, "movies")
 	name := "Bad"

@@ -12,6 +12,7 @@ import (
 // from the resume point and was sought back. A kept point still counts the title as played, so
 // one taken off Continue Watching comes back (rule 13). Out-of-reach plays keep R09.
 func TestAShortMisStartKeepsAnEarlierResumePoint(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token, ep := th.owner.AccessToken, th.eps[0]
 	const point = 20 * 60_000
@@ -156,6 +157,7 @@ func TestAShortMisStartKeepsAnEarlierResumePoint(t *testing.T) {
 // episode from the start by mistake, the TV resumes it and plays on to 25:00, and the phone's stop
 // at 0:30 leaves 25:00.
 func TestAMisStartKeepsWhatAnotherDevicePlayed(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	phone, ep := th.owner.AccessToken, th.eps[0]
 	tv := onMain(t, th.s, signIn(t, th.s, 2)).AccessToken

@@ -4,6 +4,7 @@ import "testing"
 
 // F-07: deleting a profile removes it from any active Watch Together groups immediately.
 func TestWatchTogetherLeavesOnProfileDelete(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	host := th.owner.AccessToken
 	addMember(t, th.s, host, "ada", "member")

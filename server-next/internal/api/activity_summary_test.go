@@ -14,6 +14,7 @@ import (
 // order, with the server's name and the scans and tasks running. Only the owner reads it
 // (console rule 9).
 func TestTheOwnersActivitySummary(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	owner := th.owner.AccessToken
 	addMember(t, th.s, owner, "ada", "admin")
@@ -58,6 +59,7 @@ func TestTheOwnersActivitySummary(t *testing.T) {
 
 // Now playing names an episode's show and its season and episode numbers.
 func TestNowPlayingNamesAnEpisodesShowAndNumbers(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	owner := th.owner.AccessToken
 	session := th.play(owner, th.eps[1])
@@ -74,6 +76,7 @@ func TestNowPlayingNamesAnEpisodesShowAndNumbers(t *testing.T) {
 }
 
 func TestDashboardCarriesThePlayedTitlesPicture(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, owner := th.s, th.owner.AccessToken
 	ada := addMember(t, s, owner, "ada", "admin")

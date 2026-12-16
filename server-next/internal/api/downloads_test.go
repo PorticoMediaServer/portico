@@ -30,7 +30,9 @@ func TestMain(m *testing.M) {
 			os.Exit(0)
 		}
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	cleanupTestDBTemplates()
+	os.Exit(code)
 }
 
 // downloadRig is a server with a real two-second film (rated 16) and a subtitle file beside
@@ -151,6 +153,7 @@ func (rig *downloadRig) fetch(url string, headers ...string) (*http.Response, []
 // it or learn it exists, a TV cannot download, and once the download is removed its address
 // stops working.
 func TestAnOriginalDownloadIsFetchedByRangeAndOnlyByWhoMaySeeIt(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	code, first := rig.ask(rig.owner, DownloadAsk{ItemID: rig.film, Quality: "original"})
 	if code != 201 || first.Counts.Ready != 1 || first.Counts.Titles != 1 {
@@ -221,6 +224,7 @@ func TestAnOriginalDownloadIsFetchedByRangeAndOnlyByWhoMaySeeIt(t *testing.T) {
 // with the same copy counted once, and the file fetched is the one whose hash the device
 // is told. A browser saves it under the title's name.
 func TestASmallerCopyIsPreparedOnceForEveryoneWhoAsks(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	if !rig.s.prepare.Converts() {
 		t.Skip("this machine cannot run the sandboxed encoder")
@@ -289,6 +293,7 @@ func TestASmallerCopyIsPreparedOnceForEveryoneWhoAsks(t *testing.T) {
 // the device, or the owner signs the device out), the address stops at its next range, as it
 // does when the download is removed.
 func TestADownloadAddressStopsWhenItsSignInEnds(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	code, dl := rig.ask(rig.owner, DownloadAsk{ItemID: rig.film, Quality: "original"})
 	if code != 201 {
@@ -312,6 +317,7 @@ func TestADownloadAddressStopsWhenItsSignInEnds(t *testing.T) {
 // Using a download address keeps it working from day to day, but not for ever: a week after
 // it was given it stops, and the device asks for the title's addresses again.
 func TestADownloadAddressDoesNotLiveForEver(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	_, dl := rig.ask(rig.owner, DownloadAsk{ItemID: rig.film, Quality: "original"})
 	var item DownloadedItem
@@ -335,6 +341,7 @@ func TestADownloadAddressDoesNotLiveForEver(t *testing.T) {
 // days. When its profile may no longer see a title, the device is told to remove that one;
 // when Downloads is turned off for the profile, everything, and it may not ask again.
 func TestADeviceIsToldToRemoveWhatItsProfileLost(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	var partner Profile
 	call(t, rig.s, "POST", "/v1/profiles", rig.owner, ProfileCreate{Name: "Partner"}, &partner)
@@ -426,6 +433,7 @@ func (rig *downloadRig) importShow(from, to int) string {
 // one is watched it is told to remove it and fetch the fourth; an episode added later joins
 // when its turn comes. With "Delete watched downloads" on, a watched film is removed too.
 func TestKeepTheNextFollowsWhatIsWatchedAndWhatArrives(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	show := rig.importShow(1, 4)
 	code, dl := rig.ask(rig.owner, DownloadAsk{ItemID: show, Quality: "original", Selection: "next", KeepNext: 3})
@@ -486,6 +494,7 @@ func TestKeepTheNextFollowsWhatIsWatchedAndWhatArrives(t *testing.T) {
 // the server removed before the device fetched it (a phone away from Wi-Fi past the copy's
 // 48 hours) is asked for again at the next sync.
 func TestKeepTheNextAsksAgainForAnExpiredCopy(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	if !rig.s.prepare.Converts() {
 		t.Skip("this machine cannot convert")
@@ -545,6 +554,7 @@ func (rig *downloadRig) waitReady(token, id string) Download {
 // A film kept as two files downloads whole: at Original the device is given both files in
 // order, and a smaller copy is made of each part, each with its own hash.
 func TestAFilmInTwoFilesDownloadsWhole(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	ctx := context.Background()
 	var files []db.ImportFile
@@ -616,6 +626,7 @@ func TestAFilmInTwoFilesDownloadsWhole(t *testing.T) {
 // A copy nobody fetched for longer than the owner keeps them is removed and its title reads
 // Expired; Try again makes it again and the title is ready to fetch.
 func TestAnExpiredCopyIsMadeAgainOnRetry(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	if !rig.s.prepare.Converts() {
 		t.Skip("this machine cannot run the sandboxed encoder")
@@ -647,6 +658,7 @@ func TestAnExpiredCopyIsMadeAgainOnRetry(t *testing.T) {
 // A subtitle someone searched for or uploaded is a file the server keeps, not a track inside
 // the film: an original download lists it with an address and serves its text.
 func TestADownloadCarriesASubtitleSomeoneFetched(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	ctx := context.Background()
 	item, err := rig.s.db.PlaybackItem(ctx, db.Viewer{UserID: 1, ProfileID: 1}, rig.film)

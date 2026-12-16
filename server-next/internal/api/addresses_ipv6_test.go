@@ -10,6 +10,7 @@ import (
 )
 
 func TestIPv6ManualOpeningPublishesItsListenerAndStableName(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	client := netip.MustParseAddr("2605:a144:2327:3137::1")
 	var clientMu sync.Mutex

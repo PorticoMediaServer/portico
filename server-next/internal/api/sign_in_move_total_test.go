@@ -9,6 +9,7 @@ import (
 )
 
 func TestMoveTotalStaysWhenAnAccountMovesOrIsRemoved(t *testing.T) {
+	t.Parallel()
 	// Two accounts were asked to move; Sam has already moved, Alex still waits.
 	s, owner, _ := porticoServer(t)
 	var state SignInState

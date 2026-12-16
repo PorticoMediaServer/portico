@@ -9,6 +9,7 @@ import (
 )
 
 func TestContinueWatchingOffersTheNextVisibleEpisode(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	ctx, token := context.Background(), th.owner.AccessToken
 	lib := th.libs[db.LibraryShows]

@@ -15,6 +15,7 @@ import (
 // before Finish) must still finish the *sqlite.Backup handle on the write connection so the
 // destination file is cleanly closed and subsequent backups keep working.
 func TestBackupToFinishesHandleOnCancelBeforeFinish(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	d, err := Open(context.Background(), filepath.Join(dir, "main.db"))
 	if err != nil {
@@ -65,6 +66,7 @@ func TestBackupToFinishesHandleOnCancelBeforeFinish(t *testing.T) {
 
 // Cancelling mid-way through a multi-step backup must also finish the backup handle cleanly.
 func TestBackupToFinishesHandleOnMidBackupCancel(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	d, err := Open(context.Background(), filepath.Join(dir, "main.db"))
 	if err != nil {

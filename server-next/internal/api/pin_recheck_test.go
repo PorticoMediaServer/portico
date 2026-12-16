@@ -11,6 +11,7 @@ import (
 // hour. The person can turn the check off, which itself needs the PIN. A remembered PIN is
 // good on its own device only, until the PIN changes or the owner stops PINs being remembered.
 func TestARememberedPINAndSensitiveSettings(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	clock := newRigClock(time.Now())
 	s.setClock(clock.Now)
@@ -159,6 +160,7 @@ func TestARememberedPINAndSensitiveSettings(t *testing.T) {
 }
 
 func TestRememberedPINFollowsDeviceUse(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, policy string
 		daysOfUse    int
@@ -224,6 +226,7 @@ func TestRememberedPINFollowsDeviceUse(t *testing.T) {
 // Profiles are put in the order asked for, the main one always first, and a list that is not
 // exactly the account's profiles is refused.
 func TestProfilesArePutInOrder(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
 	var a, b Profile
@@ -250,6 +253,7 @@ func TestProfilesArePutInOrder(t *testing.T) {
 
 // Every route named as sensitive exists: a renamed route must not drop out of the check unseen.
 func TestSensitiveRoutesExist(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	known := map[string]bool{}
 	for _, route := range s.Routes() {

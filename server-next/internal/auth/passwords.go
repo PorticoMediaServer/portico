@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
@@ -21,17 +22,46 @@ const (
 type Passwords struct {
 	passwordCost, pinCost int
 	slots                 chan struct{}
+	dummyOnce             sync.Once
 	dummy                 string
+}
+
+var (
+	dummyHashesMu sync.Mutex
+	dummyHashes   = map[int]string{}
+)
+
+func dummyHashForCost(cost int) string {
+	dummyHashesMu.Lock()
+	h, ok := dummyHashes[cost]
+	dummyHashesMu.Unlock()
+	if ok {
+		return h
+	}
+	generated, _ := bcrypt.GenerateFromPassword([]byte(NewKey()), cost)
+	h = string(generated)
+	dummyHashesMu.Lock()
+	if existing, ok := dummyHashes[cost]; ok {
+		dummyHashesMu.Unlock()
+		return existing
+	}
+	dummyHashes[cost] = h
+	dummyHashesMu.Unlock()
+	return h
 }
 
 // NewPasswords returns a hasher with the given costs. Tests pass bcrypt.MinCost to stay fast.
 func NewPasswords(passwordCost, pinCost int) *Passwords {
-	p := &Passwords{passwordCost: passwordCost, pinCost: pinCost, slots: make(chan struct{}, 2)}
-	// What a username nobody has is compared against, so the answer takes as long as for a
-	// real account. No password matches it.
-	dummy, _ := bcrypt.GenerateFromPassword([]byte(NewKey()), passwordCost)
-	p.dummy = string(dummy)
-	return p
+	return &Passwords{passwordCost: passwordCost, pinCost: pinCost, slots: make(chan struct{}, 2)}
+}
+
+func (p *Passwords) dummyHash() string {
+	p.dummyOnce.Do(func() {
+		// What a username nobody has is compared against, so the answer takes as long as for a
+		// real account. No password matches it.
+		p.dummy = dummyHashForCost(p.passwordCost)
+	})
+	return p.dummy
 }
 
 func (p *Passwords) slot(ctx context.Context) (func(), error) {
@@ -72,7 +102,7 @@ func (p *Passwords) Check(ctx context.Context, hash, secret string) (bool, error
 	}
 	defer done()
 	if hash == "" {
-		bcrypt.CompareHashAndPassword([]byte(p.dummy), []byte(secret))
+		bcrypt.CompareHashAndPassword([]byte(p.dummyHash()), []byte(secret))
 		return false, nil
 	}
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(secret)) == nil, nil

@@ -13,6 +13,7 @@ import (
 // an anime library a show library's, and a comic library its comics and their series. Every
 // kind is filtered by collection.
 func TestBrowseViews(t *testing.T) {
+	t.Parallel()
 	for kind, want := range map[string][]View{
 		db.LibraryMovies:     {{"movie"}, {"collection"}},
 		db.LibraryShows:      {{"show"}, {"episode"}, {"collection"}},
@@ -43,6 +44,7 @@ func TestBrowseViews(t *testing.T) {
 // in no series beside them, never a series' issues again: the scan files a comic in a series'
 // folder as an issue under the series, and only a comic in no series as a comic.
 func TestAComicLibrarysTabHoldsSeriesAndLooseComics(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	page := pngPicture(t, 64, 96)
 	zipFile(t, filepath.Join(b.comics, "One Shot.cbz"), [2]string{"p1.png", page})
@@ -76,6 +78,7 @@ func TestAComicLibrarysTabHoldsSeriesAndLooseComics(t *testing.T) {
 
 // Only the owner and administrators are offered the sort by file size and the matched filter.
 func TestOnlyTheOwnerIsOfferedFileSizeAndMatched(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 60, 1)
 	for who, token := range map[string]string{"owner": owner, "member": members[0]} {
 		library := get[Library](t, s, token, "/v1/libraries/"+get[Libraries](t, s, token, "/v1/libraries").Items[0].ID)

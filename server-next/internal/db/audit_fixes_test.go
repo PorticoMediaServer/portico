@@ -10,6 +10,7 @@ import (
 )
 
 func TestToRefreshIncludesMusicAlbums(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
@@ -63,6 +64,7 @@ func TestToRefreshIncludesMusicAlbums(t *testing.T) {
 }
 
 func TestSearchIndexSkipsUnchangedSeasonFanout(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	d, err := Open(ctx, filepath.Join(dir, "main.db"))
@@ -150,6 +152,7 @@ func TestSearchIndexSkipsUnchangedSeasonFanout(t *testing.T) {
 }
 
 func TestImportExtraSubtypePersistedInExtraJSON(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 // With a web app given, the server answers it at every address that is not the API's, and
 // nothing under /v1/ ever reaches it: an unknown API address is still the API's 404.
 func TestTheWebAppNeverShadowsTheAPI(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	s.ServeWebWith(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("the app")) }))
 	answer := func(method, path string) (int, string) {

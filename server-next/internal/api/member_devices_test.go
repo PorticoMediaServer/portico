@@ -7,6 +7,7 @@ import "testing"
 // someone they do not manage. The member list says when each account was last active and
 // names its profiles.
 func TestMemberDevicesAndListFields(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	ada := addMember(t, s, owner.AccessToken, "ada", "admin")

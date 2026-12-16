@@ -14,6 +14,7 @@ import (
 // a playlist by its name as it is now, with the entries that came with it naming it and what was
 // added by hand naming nothing. Titles named one by one play from no name of their own.
 func TestAQueueNamesWhatItPlaysFrom(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	album, tracks := th.album("After Hours", 3)
 	_, others := th.album("Starboy", 2)
@@ -77,6 +78,7 @@ func TestAQueueNamesWhatItPlaysFrom(t *testing.T) {
 // stays added by hand. A second profile of the account that takes on a queue played from a
 // playlist it may not see is told neither the playlist's name nor its id.
 func TestATakenOnQueueKeepsItsSourceAndWhatWasAddedByHand(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	album, _ := th.album("After Hours", 3)
 	_, others := th.album("Starboy", 1)

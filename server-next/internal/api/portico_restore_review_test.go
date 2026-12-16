@@ -17,6 +17,7 @@ import (
 // one Portico Services holds, it is what "this server has left" must name to be acted on, and
 // it is what makes the approval good only once.
 func TestReviewAAfterARestoreThePorticoServerHoldsTheLinkItsApprovalMade(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	p.link(accountJustin)
 	p.run(documentGap)
@@ -78,6 +79,7 @@ func (p *porticoRig) restart() {
 // sign-in. It has no link, and Portico Services is told once that the server has left, naming
 // the link the approval made, so the server goes from people's lists as after a switch.
 func TestARestoreToBeforePorticoAccountsTellsPorticoServicesTheServerLeft(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	var started BackupStarted
 	call(t, p.s, "POST", "/v1/admin/backups", p.owner.AccessToken, nil, &started)

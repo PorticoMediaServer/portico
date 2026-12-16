@@ -18,6 +18,7 @@ import (
 )
 
 func TestAuthzRoleMatrixBoundaries(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	addMember(t, s, owner, "adm", "admin")
@@ -85,6 +86,7 @@ func TestAuthzRoleMatrixBoundaries(t *testing.T) {
 }
 
 func TestRestrictedAdminCompatAndMCPNowPlayingRedaction(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, owner := th.s, th.owner.AccessToken
 	on := true
@@ -145,6 +147,7 @@ func TestRestrictedAdminCompatAndMCPNowPlayingRedaction(t *testing.T) {
 }
 
 func TestScanChangedPathEnumerationOracleBlocked(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, owner := th.s, th.owner.AccessToken
 	on := true
@@ -190,6 +193,7 @@ func TestScanChangedPathEnumerationOracleBlocked(t *testing.T) {
 }
 
 func TestAdminCannotReadInternalJobs(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	addMember(t, s, owner, "adm", "admin")
@@ -218,6 +222,7 @@ func TestAdminCannotReadInternalJobs(t *testing.T) {
 }
 
 func TestDvrProgrammeHidesUnseenRecording(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	late := programmeID(t, s, owner, "Late News")
 
@@ -250,6 +255,7 @@ func TestDvrProgrammeHidesUnseenRecording(t *testing.T) {
 }
 
 func TestOwnerOnlyAwayBlocksAllPublicSessionRoutes(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	clock := newRigClock(time.Now().UTC())
 	s.setClock(clock.Now)
@@ -350,6 +356,7 @@ func TestOwnerOnlyAwayBlocksAllPublicSessionRoutes(t *testing.T) {
 }
 
 func TestAPIKeyCannotDisablePinRecheckPreference(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 
@@ -369,6 +376,7 @@ func TestAPIKeyCannotDisablePinRecheckPreference(t *testing.T) {
 }
 
 func TestAccountUnavailableReturns403AndStopsLiveRecheck(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	s, owner := b.s, b.owner.AccessToken
 	mem := addMember(t, s, owner, "disableduser", "member")
@@ -419,6 +427,7 @@ func TestAccountUnavailableReturns403AndStopsLiveRecheck(t *testing.T) {
 }
 
 func TestHostileInputValidationAndHeaderInjection(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 

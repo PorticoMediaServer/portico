@@ -12,6 +12,7 @@ import (
 // "Continue Watching" over comics, nor draw them as landscape video cards. An audiobooks
 // library's row is "Continue Listening" (the lead's ruling, 11 Nov).
 func TestAReadingLibrarysLandingSaysContinueReading(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	ctx := context.Background()
 	for kind, want := range map[string]struct {

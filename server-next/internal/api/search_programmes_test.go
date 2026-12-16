@@ -16,6 +16,7 @@ import (
 // Programme-only matches continue past the first channel batch and page normally. Listings
 // later than now/next, adult listings and owner-only sources never leak into the count.
 func TestSearchFindsOnlyVisibleNowAndNextProgrammes(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 50, 4)
 	viewer, child := members[0], members[3]
 	fake := fakeProvider(t, s.now())

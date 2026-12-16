@@ -31,6 +31,7 @@ func (e *scrubTestEngine) AnalysisTools(context.Context) (*processpool.Superviso
 // and HTTP path. A new profile's rating/library limits apply to both the manifest and sheets;
 // deleting the library removes its references and makes the sheets eligible for normal cleanup.
 func TestScrubPreviewsAreMadeInBackgroundAndRestricted(t *testing.T) {
+	t.Parallel()
 	ffmpeg := decodertest.QualifiedFFmpeg(t)
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
@@ -149,6 +150,7 @@ func TestScrubPreviewsAreMadeInBackgroundAndRestricted(t *testing.T) {
 // A long decode can overlap the ordinary sweep. A completed sheet must stay in the job's
 // scratch until the decode ends, then be published immediately before recording the set.
 func TestScrubSheetsSurviveASweepDuringDecode(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	e := db.SegmentEntry{MediaID: 1, VersionID: "test", DurationMS: 1000000}
 	decode := func(ctx context.Context, key string, spec decoder.AnalysisSpec, consume func(io.Reader) error) error {

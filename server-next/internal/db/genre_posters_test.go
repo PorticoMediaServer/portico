@@ -11,7 +11,8 @@ import (
 // posters are at most two, each the poster of a different title that profile may see in that
 // genre, the same on every read; and a genre with titles that have posters gets two.
 func TestGenrePostersAreOfTitlesTheProfileMaySee(t *testing.T) {
-	l := newLibrary(t, 1500)
+	t.Parallel()
+	l := newLibrary(t, raceItems(1500, 600))
 	video := []db.ItemKind{db.KindMovie, db.KindShow}
 	// The two titles whose posters a genre shows everyone get the label one profile is kept
 	// from: that profile must be shown two others.

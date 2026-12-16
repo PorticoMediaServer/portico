@@ -16,6 +16,7 @@ import (
 //     and blocked labels for restricted admins while keeping all tags visible to unrestricted
 //     admins and the owner.
 func TestRestrictedAdminActivitySessionsAndTags(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	ctx := context.Background()
 	owner := th.owner.AccessToken
@@ -216,6 +217,7 @@ func TestRestrictedAdminActivitySessionsAndTags(t *testing.T) {
 // Kids and restricted non-primary profiles (and remembered-PIN stale primary sessions)
 // cannot review or authorize persistent account-wide TV sign-in sessions.
 func TestRestrictedAndKidsProfileCannotApproveTVSignIn(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	first := setup(t, s)
 	mainID := first.Profiles[0].ID

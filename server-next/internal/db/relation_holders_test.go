@@ -15,6 +15,7 @@ import (
 // the list, in its total and opened directly, whether a rating limit or a blocked label hides
 // its titles, and after a title is re-rated, taken away or given a label.
 func TestSeriesAndCollectionsHoldNothingAProfileMayNotSee(t *testing.T) {
+	t.Parallel()
 	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -195,6 +196,7 @@ func TestSeriesAndCollectionsHoldNothingAProfileMayNotSee(t *testing.T) {
 // left with nothing in, and one a blocked label covers, as a library's list does, and counts
 // both out of the total.
 func TestAListOfOneTitlePersonOrCollectionLeavesOutEmptiedHolders(t *testing.T) {
+	t.Parallel()
 	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
 		t.Fatal(err)

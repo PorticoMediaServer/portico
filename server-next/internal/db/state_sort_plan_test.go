@@ -11,6 +11,7 @@ import (
 // library's titles of the kind in id order and stops at a page: sorted whole, it cost 100 to 120
 // ms for a 60,000-film library on every page past the titles with a value.
 func TestAStateSortsTitlesWithNoValueWalkInIDOrder(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {

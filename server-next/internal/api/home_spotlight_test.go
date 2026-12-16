@@ -9,6 +9,7 @@ import (
 )
 
 func TestHomeSpotlightIsVisiblePlayableAndPersonal(t *testing.T) {
+	t.Parallel()
 	s, token, limited := seeded(t)
 	read := func(who string) []HomeSpotlight { return get[Home](t, s, who, "/v1/home").Spotlight }
 	first := read(token)

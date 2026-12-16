@@ -12,6 +12,7 @@ import (
 // episode is on, so a films-only profile now sees the channel, and the episode left on the air
 // must say only that it is not available, and joining must play the slate.
 func TestReviewLibraryLimitedProfileAndTheProgrammeLeftOnAfterAnEdit(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 600, 4)
 	ctx := context.Background()
 	films := libraryOfKind(t, s, owner, "movies")

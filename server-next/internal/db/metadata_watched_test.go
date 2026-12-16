@@ -11,7 +11,8 @@ import (
 // adults only, loses it when Undo puts the rating back, and gets it again when the owner gives
 // the episode a label the profile blocks. Every stored mark stays right throughout.
 func TestAShowsWatchedMarkFollowsTheEditorAndUndo(t *testing.T) {
-	l := newLibrary(t, 1500)
+	t.Parallel()
+	l := newLibrary(t, raceItems(1500, 600))
 	shows := showsLibrary(l)
 	marks := func(when string) {
 		t.Helper()

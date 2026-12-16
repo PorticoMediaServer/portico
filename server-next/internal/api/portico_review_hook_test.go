@@ -12,6 +12,7 @@ import (
 )
 
 func TestReviewTheCertificateClientIsToldTheLinkAndItsEnd(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	var linked []time.Time
 	unlinked := 0

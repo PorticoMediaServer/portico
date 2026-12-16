@@ -12,6 +12,7 @@ import (
 // with that said to the viewer. No other way of playing is tried, and nothing is remembered
 // against this way of playing on the device: it was not the device's doing.
 func TestAConversionTheServerCannotStartEndsTheSessionSayingSo(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := th.owner.AccessToken
 	session := th.play(token, th.film)

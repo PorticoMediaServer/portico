@@ -12,6 +12,7 @@ import (
 // An assistant finds titles by name through the server's own search, as its key, so a key
 // acting as a limited profile does not find what that profile may not see (area 13 rule 34).
 func TestAssistantFindsTitles(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	th.s.db.StartSearch(filepath.Join(t.TempDir(), "search.db"), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err := th.s.db.SearchCaughtUp(context.Background()); err != nil {

@@ -11,6 +11,7 @@ import (
 )
 
 func TestReturnedSignInNoteWorksOnlyAtItsOwnHTTPSPageOnce(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	p.link(accountJustin)
 	settings, _ := p.s.access.current()
@@ -61,6 +62,7 @@ func TestReturnedSignInNoteWorksOnlyAtItsOwnHTTPSPageOnce(t *testing.T) {
 }
 
 func TestReturnedSignInAudienceMustBeAnAddressTheServerServes(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s))
 	settings, _ := s.access.current()

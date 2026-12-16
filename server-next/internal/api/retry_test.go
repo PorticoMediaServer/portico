@@ -48,6 +48,7 @@ func safeToRepeat(reasons map[string]string) {
 // the thing made the first time, nothing is made twice, and the key with a different body is
 // refused.
 func TestCreatesAreSafeToRepeat(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := func() string { return th.owner.AccessToken }
 	var cases []retryCase

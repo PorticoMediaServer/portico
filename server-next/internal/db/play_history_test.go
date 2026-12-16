@@ -12,6 +12,7 @@ import (
 // given, the day it is removed. The list shows them the play with its title withheld (the
 // lead's ruling, 12 Nov); the summary counts it for nobody but those with every library.
 func TestARemovedLibrarysPlaysAreNotForALimitedAdministrator(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, err := Open(ctx, t.TempDir()+"/main.db")
 	if err != nil {

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -145,6 +146,7 @@ func (s *shelf) expect(text, kind, want string) {
 // Search matches whole words and the beginnings of words, ignoring case, accents and
 // punctuation, never the middle of a word and never a misspelling, and puts the best match first.
 func TestSearchMatchesWordsAndTheirBeginnings(t *testing.T) {
+	t.Parallel()
 	s := newShelf(t)
 	for _, c := range []struct{ text, kind, want string }{
 		{"amelie", "movie", "Amélie"},
@@ -236,6 +238,7 @@ func TestSearchMatchesWordsAndTheirBeginnings(t *testing.T) {
 // A new, a renamed and a deleted title each reach search, and so does everything that
 // carries a renamed or deleted title's name.
 func TestSearchFollowsChanges(t *testing.T) {
+	t.Parallel()
 	s := newShelf(t)
 	id := func(text, kind string) string {
 		t.Helper()
@@ -306,6 +309,7 @@ func (s *shelf) agrees(v db.Viewer, text, kind string, want int) {
 // blocks the label, in the results and in the counts, as soon as the index has followed the
 // change; and a show left with nothing the profile may see is hidden with it.
 func TestSearchFollowsALabel(t *testing.T) {
+	t.Parallel()
 	s := newShelf(t)
 	kids := film("Zardoz")
 	kids.Tags = []db.TagName{{Kind: db.TagLabel, Name: "Not for kids"}}
@@ -351,6 +355,7 @@ func TestSearchFollowsALabel(t *testing.T) {
 // may see, is left out of the show count once: the count already leaves it out for its label,
 // so it must not be taken away again for being empty.
 func TestSearchCountsAShowHiddenTwiceOnce(t *testing.T) {
+	t.Parallel()
 	s := newShelf(t)
 	label := []db.TagName{{Kind: db.TagLabel, Name: "Not for kids"}}
 	show, season := key("breaking point"), key("breaking point/1")
@@ -373,6 +378,7 @@ func TestSearchCountsAShowHiddenTwiceOnce(t *testing.T) {
 // A show's rating is copied to its episodes with one change, for the show. A profile with a
 // rating limit finds the episodes when the new rating lets it, and not when it does not.
 func TestSearchFollowsAShowsRating(t *testing.T) {
+	t.Parallel()
 	s := newShelf(t)
 	thirteen := 13
 	child, err := s.d.CreateSeedProfile(ctx, db.SeedProfile{Name: "child", MaxRatingAge: &thirteen})
@@ -416,6 +422,7 @@ func (s *shelf) expectEdited() {
 // leaves search correct once it has caught up: whether the index is merely behind, or is an
 // older copy that is given changes it has already seen.
 func TestSearchCatchesUpAfterAStop(t *testing.T) {
+	t.Parallel()
 	s := newShelf(t)
 	amelie, godfather := s.search("amelie", "movie").Items[0].PublicID, s.search("the godfather", "movie").Items[0].PublicID
 	s.d.Close()
@@ -563,7 +570,11 @@ func TestSearchRebuildsItself(t *testing.T) {
 // queries. What each profile may see is worked out here from what the unrestricted profile
 // sees, not by the query under test.
 func TestSearchNeverShowsARestrictedTitle(t *testing.T) {
-	l := newLibrary(t, 3000)
+	items := 3000
+	if db.RaceEnabled {
+		items = 1500
+	}
+	l := newLibrary(t, items)
 	l.d.StartSearch(filepath.Join(t.TempDir(), "search.db"), slog.New(slog.DiscardHandler))
 	byRating, byLibrary := l.viewers[9], l.viewers[8]
 
@@ -641,13 +652,13 @@ func TestSearchNeverShowsARestrictedTitle(t *testing.T) {
 			}
 		}
 	}
-	// paged reads every result of one kind, best first, and the count its first page gave.
-	paged := func(v db.Viewer, text, kind string) (ids []string, total int) {
+	// pagedErr reads every result of one kind, best first, and the count its first page gave.
+	pagedErr := func(v db.Viewer, text, kind string) (ids []string, total int, err error) {
 		q := db.SearchQuery{Text: text, Kind: kind, Limit: 50}
 		for {
 			found, err := l.d.Search(ctx, v, q)
 			if err != nil {
-				t.Fatalf("search %+v: %v", q, err)
+				return nil, 0, fmt.Errorf("search %+v: %w", q, err)
 			}
 			for _, g := range found.Groups {
 				if g.Kind != kind {
@@ -663,7 +674,7 @@ func TestSearchNeverShowsARestrictedTitle(t *testing.T) {
 			}
 			if q.Cursor == "" {
 				slices.Sort(ids)
-				return ids, total
+				return ids, total, nil
 			}
 		}
 	}
@@ -687,111 +698,153 @@ func TestSearchNeverShowsARestrictedTitle(t *testing.T) {
 	// A cap this small makes wide searches stop checking early, as they do in a large library.
 	defer db.SetSearchCheckCap(60)()
 
-	r := rand.New(rand.NewPCG(3, 4))
-	word := func() string {
-		w := vocabulary[r.IntN(len(vocabulary))]
-		return w[:1+r.IntN(len(w))]
-	}
 	sorts := []string{db.SearchBest, db.SortTitle, db.SortYear, db.SortAdded}
 	kinds := []string{"movie", "show", "episode", "artist", "album", "track", "book"}
-	queries, shown := 0, 0
-	for _, v := range []db.Viewer{byRating, byLibrary, byLabel, child} {
-		check := func(text string, g db.SearchGroup) {
-			t.Helper()
-			for _, item := range g.Items {
-				if shown++; !allowed(v, facts[item.PublicID]) {
-					t.Fatalf("search %q showed restricted %s %q", text, g.Kind, item.Title)
-				}
+	viewers := []db.Viewer{byRating, byLibrary, byLabel, child}
+	rounds := 150
+	minQueries, minShown := int64(2000), int64(6000)
+	if db.RaceEnabled {
+		rounds = 40
+		minQueries, minShown = 500, 1500
+	}
+	var queries, shown atomic.Int64
+	errs := make([]error, len(viewers))
+	var wg sync.WaitGroup
+	for idx, v := range viewers {
+		wg.Add(1)
+		go func(vi int, v db.Viewer) {
+			defer wg.Done()
+			r := rand.New(rand.NewPCG(uint64(3+vi), uint64(4+vi)))
+			word := func() string {
+				w := vocabulary[r.IntN(len(vocabulary))]
+				return w[:1+r.IntN(len(w))]
 			}
-			for _, person := range g.People {
-				if shown++; !slices.ContainsFunc(creditedOn[person.PublicID], func(f *fact) bool { return allowed(v, f) }) {
-					t.Fatalf("search %q showed %q, who is on no title this profile may see", text, person.Name)
-				}
-			}
-		}
-		for range 150 {
-			text := word()
-			if r.IntN(3) == 0 {
-				text += " " + word()
-			}
-			found, err := l.d.Search(ctx, v, db.SearchQuery{Text: text})
-			if err != nil {
-				t.Fatalf("search %q: %v", text, err)
-			}
-			unrestricted, err := l.d.Search(ctx, l.all, db.SearchQuery{Text: text})
-			if err != nil {
-				t.Fatal(err)
-			}
-			groups, everyone := found.Groups, unrestricted.Groups
-			queries += 2
-			for n, g := range groups {
-				check(text, g)
-				if g.Total > everyone[n].Total || g.Total < len(g.Items)+len(g.People) && !g.TotalIsMinimum {
-					t.Fatalf("search %q: %d %s results for a restricted profile, %d for everyone", text, g.Total, g.Kind, everyone[n].Total)
-				}
-			}
-			// One kind, sorted some way, paged to its end: every row is allowed, and there are
-			// as many as the count said.
-			q := db.SearchQuery{Text: text, Kind: kinds[r.IntN(len(kinds))], Sort: sorts[r.IntN(len(sorts))], Desc: r.IntN(2) == 0, Limit: 25}
-			if q.Kind == "artist" && q.Sort != db.SearchBest {
-				q.Sort = db.SortTitle
-			}
-			total, rows, minimum := -1, 0, false
-			for {
-				found, err := l.d.Search(ctx, v, q)
-				groups := found.Groups
-				if errors.Is(err, db.ErrInvalid) && q.Sort != db.SearchBest {
-					total, rows = 0, 0 // too many matches to sort
-					break
-				}
-				if err != nil {
-					t.Fatalf("search %+v: %v", q, err)
-				}
-				queries++
-				for _, g := range groups {
-					if g.Kind == q.Kind {
-						check(text, g)
-						if rows += len(g.Items); g.Counted {
-							total, minimum = g.Total, g.TotalIsMinimum
-						}
-						q.Cursor = g.NextCursor
+			check := func(text string, g db.SearchGroup) error {
+				for _, item := range g.Items {
+					if shown.Add(1); !allowed(v, facts[item.PublicID]) {
+						return fmt.Errorf("search %q showed restricted %s %q", text, g.Kind, item.Title)
 					}
 				}
-				if q.Cursor == "" {
-					break
+				for _, person := range g.People {
+					if shown.Add(1); !slices.ContainsFunc(creditedOn[person.PublicID], func(f *fact) bool { return allowed(v, f) }) {
+						return fmt.Errorf("search %q showed %q, who is on no title this profile may see", text, person.Name)
+					}
+				}
+				return nil
+			}
+			for range rounds {
+				text := word()
+				if r.IntN(3) == 0 {
+					text += " " + word()
+				}
+				found, err := l.d.Search(ctx, v, db.SearchQuery{Text: text})
+				if err != nil {
+					errs[vi] = fmt.Errorf("search %q: %w", text, err)
+					return
+				}
+				unrestricted, err := l.d.Search(ctx, l.all, db.SearchQuery{Text: text})
+				if err != nil {
+					errs[vi] = err
+					return
+				}
+				groups, everyone := found.Groups, unrestricted.Groups
+				queries.Add(2)
+				for n, g := range groups {
+					if err := check(text, g); err != nil {
+						errs[vi] = err
+						return
+					}
+					if g.Total > everyone[n].Total || g.Total < len(g.Items)+len(g.People) && !g.TotalIsMinimum {
+						errs[vi] = fmt.Errorf("search %q: %d %s results for a restricted profile, %d for everyone", text, g.Total, g.Kind, everyone[n].Total)
+						return
+					}
+				}
+				// One kind, sorted some way, paged to its end: every row is allowed, and there are
+				// as many as the count said.
+				q := db.SearchQuery{Text: text, Kind: kinds[r.IntN(len(kinds))], Sort: sorts[r.IntN(len(sorts))], Desc: r.IntN(2) == 0, Limit: 25}
+				if q.Kind == "artist" && q.Sort != db.SearchBest {
+					q.Sort = db.SortTitle
+				}
+				total, rows, minimum := -1, 0, false
+				for {
+					found, err := l.d.Search(ctx, v, q)
+					groups := found.Groups
+					if errors.Is(err, db.ErrInvalid) && q.Sort != db.SearchBest {
+						total, rows = 0, 0 // too many matches to sort
+						break
+					}
+					if err != nil {
+						errs[vi] = fmt.Errorf("search %+v: %w", q, err)
+						return
+					}
+					queries.Add(1)
+					for _, g := range groups {
+						if g.Kind == q.Kind {
+							if err := check(text, g); err != nil {
+								errs[vi] = err
+								return
+							}
+							if rows += len(g.Items); g.Counted {
+								total, minimum = g.Total, g.TotalIsMinimum
+							}
+							q.Cursor = g.NextCursor
+						}
+					}
+					if q.Cursor == "" {
+						break
+					}
+				}
+				if rows != total || minimum {
+					errs[vi] = fmt.Errorf("search %+v: counted %d (a minimum: %v), paged through %d; a count of titles is exact", q, total, minimum, rows)
+					return
+				}
+				// What the profile finds, and how many it is told there are, is exactly what
+				// everyone finds less what the profile cannot list.
+				mine, counted, err := pagedErr(v, text, q.Kind)
+				if err != nil {
+					errs[vi] = err
+					return
+				}
+				all, _, err := pagedErr(l.all, text, q.Kind)
+				if err != nil {
+					errs[vi] = err
+					return
+				}
+				all = slices.DeleteFunc(all, func(id string) bool { return !listable[v][id] })
+				if !slices.Equal(mine, all) || counted != len(all) {
+					errs[vi] = fmt.Errorf("search %q, %s: the profile was shown %d and told %d; it can list %d of what matches", text, q.Kind, len(mine), counted, len(all))
+					return
+				}
+				suggestions, err := l.d.SearchSuggestions(ctx, v, text, 20)
+				if err != nil {
+					errs[vi] = err
+					return
+				}
+				queries.Add(1)
+				for _, sug := range suggestions {
+					if f := facts[sug.PublicID]; sug.Kind != "person" && !allowed(v, f) {
+						errs[vi] = fmt.Errorf("search %q suggested restricted %q", text, sug.Title)
+						return
+					}
 				}
 			}
-			if rows != total || minimum {
-				t.Fatalf("search %+v: counted %d (a minimum: %v), paged through %d; a count of titles is exact", q, total, minimum, rows)
-			}
-			// What the profile finds, and how many it is told there are, is exactly what
-			// everyone finds less what the profile cannot list.
-			mine, counted := paged(v, text, q.Kind)
-			all, _ := paged(l.all, text, q.Kind)
-			all = slices.DeleteFunc(all, func(id string) bool { return !listable[v][id] })
-			if !slices.Equal(mine, all) || counted != len(all) {
-				t.Fatalf("search %q, %s: the profile was shown %d and told %d; it can list %d of what matches", text, q.Kind, len(mine), counted, len(all))
-			}
-			suggestions, err := l.d.SearchSuggestions(ctx, v, text, 20)
-			if err != nil {
-				t.Fatal(err)
-			}
-			queries++
-			for _, sug := range suggestions {
-				if f := facts[sug.PublicID]; sug.Kind != "person" && !allowed(v, f) {
-					t.Fatalf("search %q suggested restricted %q", text, sug.Title)
-				}
-			}
+		}(idx, v)
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
-	t.Logf("%d queries showed %d results", queries, shown)
-	if queries < 2000 || shown < 6000 {
-		t.Fatalf("%d queries showed %d results; the test should show many", queries, shown)
+	t.Logf("%d queries showed %d results", queries.Load(), shown.Load())
+	if queries.Load() < minQueries || shown.Load() < minShown {
+		t.Fatalf("%d queries showed %d results; the test should show many", queries.Load(), shown.Load())
 	}
 }
 
 // The recent searches are the last twenty, newest first, without repeats, per profile.
 func TestSearchHistory(t *testing.T) {
+	t.Parallel()
 	s := newShelf(t)
 	other, err := s.d.CreateSeedProfile(ctx, db.SeedProfile{Name: "other"})
 	if err != nil {

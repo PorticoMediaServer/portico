@@ -79,6 +79,7 @@ func (f *fakeLiveHLS) lastAt() string {
 //     live viewings without waiting for the 10-second background tick.
 //   - Crossing into a disallowed programme stops an open MPEG-TS stream immediately.
 func TestLiveRewindRatingClampAndRokuChannelWindow(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 20, 0)
 	if code := status(t, s, "PUT", "/v1/admin/settings/live", owner, map[string]any{"bufferSeconds": 0}); code != 200 {
 		t.Fatalf("disable live buffer: %d", code)
@@ -311,6 +312,7 @@ func TestLiveRewindRatingClampAndRokuChannelWindow(t *testing.T) {
 // TestGetProgrammeAiringsEnforcesRatingLimit verifies A1 P1-5: GET /v1/live/programmes/{id}
 // filters GuideAirings by rated(lv, a.RatingAge) across shared titles and series keys.
 func TestGetProgrammeAiringsEnforcesRatingLimit(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	if code := status(t, s, "PUT", "/v1/admin/settings/live", owner, map[string]any{"bufferSeconds": 0}); code != 200 {
 		t.Fatal(code)
@@ -357,10 +359,10 @@ func TestGetProgrammeAiringsEnforcesRatingLimit(t *testing.T) {
 
 	refG := programmeRef(channels[0].ID, base)
 	ageByStart := map[time.Time]*int{
-		base.UTC():                     &ageG,
-		base.Add(1 * time.Hour).UTC():  &age14,
-		base.Add(2 * time.Hour).UTC():  &ageMA,
-		base.Add(3 * time.Hour).UTC():  nil,
+		base.UTC():                    &ageG,
+		base.Add(1 * time.Hour).UTC(): &age14,
+		base.Add(2 * time.Hour).UTC(): &ageMA,
+		base.Add(3 * time.Hour).UTC(): nil,
 	}
 
 	var kid Profile

@@ -8,6 +8,7 @@ import (
 // The two switches read back, survive saves of other fields and actually govern the guide,
 // watching and bookings. An owner's profile can narrow its account too.
 func TestProfileLiveAndRecordingChoicesAreEnforced(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	var kid Profile
 	call(t, s, "POST", "/v1/profiles", owner, ProfileCreate{Name: "Kid"}, &kid)
@@ -86,6 +87,7 @@ func TestProfileLiveAndRecordingChoicesAreEnforced(t *testing.T) {
 }
 
 func TestProfileRecordingChoiceCannotLiftTheAccount(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 20, 1)
 	var member DvrPermission
 	for _, row := range get[Page[DvrPermission]](t, s, owner, "/v1/admin/dvr/permissions").Items {
@@ -113,6 +115,7 @@ func TestProfileRecordingChoiceCannotLiftTheAccount(t *testing.T) {
 // the guide or a channel, a profile's own switch cannot lift it, and on again it is back. An
 // invitation can carry it off from the account's first sign-in.
 func TestTheAccountsLiveTVSwitch(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	max := addMember(t, s, owner, "max", "member")
 	member := signInAs(t, s, "max", testPassword, 7).AccessToken

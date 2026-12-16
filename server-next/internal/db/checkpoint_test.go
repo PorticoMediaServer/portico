@@ -14,7 +14,12 @@ import (
 // While an import runs under constant reads, the WAL is emptied by holding the import back
 // for a moment, long before the size at which the writer would make people wait for reads.
 func TestWALStaysSmallUnderConstantReads(t *testing.T) {
-	const drain, insist = 1 << 20, 1 << 30
+	drain, insist := int64(1<<20), int64(1<<30)
+	initialItems, importItems := 500, 4000
+	if db.RaceEnabled {
+		drain = 256 << 10
+		initialItems, importItems = 100, 600
+	}
 	t.Cleanup(db.SetWALLimits(drain, insist, 2*time.Second))
 	dir := t.TempDir()
 	d, err := db.Open(ctx, filepath.Join(dir, "main.db"))
@@ -22,7 +27,7 @@ func TestWALStaysSmallUnderConstantReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	if _, err := seed.Import(ctx, d, seed.Config{Seed: 7, Items: 500}, nil); err != nil {
+	if _, err := seed.Import(ctx, d, seed.Config{Seed: 7, Items: initialItems}, nil); err != nil {
 		t.Fatal(err)
 	}
 	viewers, err := seed.Profiles(ctx, d, 4)
@@ -65,7 +70,7 @@ func TestWALStaysSmallUnderConstantReads(t *testing.T) {
 			}
 		}
 	})
-	if _, err := seed.Import(ctx, d, seed.Config{Seed: 8, Items: 4000}, nil); err != nil {
+	if _, err := seed.Import(ctx, d, seed.Config{Seed: 8, Items: importItems}, nil); err != nil {
 		t.Fatal(err)
 	}
 	close(done)
@@ -83,8 +88,16 @@ func TestWALStaysSmallUnderConstantReads(t *testing.T) {
 // On a server that is never quiet (reads one after another, a person writing every few
 // milliseconds) the WAL may never empty. Background work must go on all the same.
 func TestBackgroundWorkGoesOnWhenTheWALNeverEmpties(t *testing.T) {
-	t.Cleanup(db.SetWALLimits(1<<20, 1<<30, 50*time.Millisecond))
-	l := newLibrary(t, 500)
+	drain := int64(1 << 20)
+	baseItems, importItems := 500, 2000
+	writeEvery := 2 * time.Millisecond
+	if db.RaceEnabled {
+		drain = 256 << 10
+		baseItems, importItems = 200, 400
+		writeEvery = 5 * time.Millisecond
+	}
+	t.Cleanup(db.SetWALLimits(drain, 1<<30, 50*time.Millisecond))
+	l := newLibrary(t, baseItems)
 	films, err := l.d.Items(ctx, l.all, db.ItemQuery{Library: l.libs[0].PublicID, Kinds: []db.ItemKind{db.KindMovie}})
 	if err != nil || len(films.Items) == 0 {
 		t.Fatalf("films: %d, %v", len(films.Items), err)
@@ -108,7 +121,7 @@ func TestBackgroundWorkGoesOnWhenTheWALNeverEmpties(t *testing.T) {
 			select {
 			case <-done:
 				return
-			case <-time.After(2 * time.Millisecond):
+			case <-time.After(writeEvery):
 				position := 1000 + n
 				l.d.SetState(ctx, l.all, films.Items[int(n)%len(films.Items)].PublicID, db.StateEdit{PositionMS: &position})
 			}
@@ -116,7 +129,7 @@ func TestBackgroundWorkGoesOnWhenTheWALNeverEmpties(t *testing.T) {
 	})
 	imported := make(chan error, 1)
 	go func() {
-		_, err := seed.Import(ctx, l.d, seed.Config{Seed: 8, Items: 2000}, nil)
+		_, err := seed.Import(ctx, l.d, seed.Config{Seed: 8, Items: importItems}, nil)
 		imported <- err
 	}()
 	select {

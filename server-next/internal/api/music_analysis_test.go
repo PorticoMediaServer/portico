@@ -18,6 +18,7 @@ import (
 // analysis by the model in force; a song whose file was replaced, or a newer model, brings it
 // back. A song that could not be read is not listed again.
 func TestSoundAnalysisReadsEachSongOnce(t *testing.T) {
+	t.Parallel()
 	s, _, _ := seededWith(t, 600, 0)
 	ctx := context.Background()
 	libraries, err := s.db.MusicLibraries(ctx)
@@ -70,6 +71,7 @@ func TestSoundAnalysisReadsEachSongOnce(t *testing.T) {
 // Without the sound model installed, the analysis job says it can't run and reads nothing;
 // outside the owner's hours for heavy work it waits for them.
 func TestSoundAnalysisWithoutTheModelAndOutsideItsHours(t *testing.T) {
+	t.Parallel()
 	s, _, _ := seededWith(t, 600, 0)
 	ctx := context.Background()
 	tools := func(context.Context) (*processpool.Supervisor, string, error) {
@@ -104,6 +106,7 @@ func TestSoundAnalysisWithoutTheModelAndOutsideItsHours(t *testing.T) {
 // the current hours, paused until the hours begin, all done, or off; and while the server has
 // not yet read enough songs to know its own pace, that it is still working it out.
 func TestTheSoundAnalysisLineSaysWhereItIsAndHowLongIsLeft(t *testing.T) {
+	t.Parallel()
 	noon := time.Date(2026, 11, 12, 12, 0, 0, 0, time.Local)
 	any, overnight := settings.HeavyWorkSettings{Hours: settings.HeavyAnyTime}, settings.HeavyWorkSettings{Hours: settings.HeavyOvernight}
 	base := SoundAnalysisStatus{Available: true, On: true, Songs: 1000, Analyzed: 400}
@@ -135,6 +138,7 @@ func TestTheSoundAnalysisLineSaysWhereItIsAndHowLongIsLeft(t *testing.T) {
 // back keeps it, and with it off the library's analysis does nothing; without the model the
 // line says it can't run and the switch is not offered.
 func TestTheSoundAnalysisSwitch(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 600, 0)
 	ctx := context.Background()
 	music := libraryOfKind(t, s, owner, "music")

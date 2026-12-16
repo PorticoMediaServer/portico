@@ -26,6 +26,7 @@ func (e *storageEngine) CachedConversions(_ context.Context, empty bool) (int64,
 }
 
 func TestStorageShowsActualDestinationsAndRefreshesAfterFolderChanges(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
 	ctx := context.Background()

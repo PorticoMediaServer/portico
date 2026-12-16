@@ -20,6 +20,15 @@ func TestBackupWhileWritingKeepsTheLogSmall(t *testing.T) {
 	if testing.Short() {
 		t.Skip("writes about half a gigabyte")
 	}
+	fillRows := 192
+	duringSlots := 64
+	if RaceEnabled {
+		// Under -race, pure-Go SQLite instrumentation slows bulk writes ~10x; reach the exact
+		// same WAL drain-during-backup invariant with a smaller threshold.
+		t.Cleanup(SetWALLimits(32<<20, 96<<20, 2*time.Second))
+		fillRows = 48
+		duringSlots = 32
+	}
 	ctx := context.Background()
 	dir := t.TempDir()
 	d, err := Open(ctx, dir+"/main.db")
@@ -35,7 +44,7 @@ func TestBackupWhileWritingKeepsTheLogSmall(t *testing.T) {
 			return err
 		})
 	}
-	for n := range 192 { // a database of about 200 MB
+	for n := range fillRows {
 		if err := put(Background, fmt.Sprintf("fill-%d", n)); err != nil {
 			t.Fatal(err)
 		}
@@ -52,7 +61,7 @@ func TestBackupWhileWritingKeepsTheLogSmall(t *testing.T) {
 				return
 			default:
 			}
-			if err := put(User, fmt.Sprintf("during-%d", n%64)); err != nil {
+			if err := put(User, fmt.Sprintf("during-%d", n%duringSlots)); err != nil {
 				writing <- err
 				return
 			}
@@ -93,8 +102,8 @@ func TestBackupWhileWritingKeepsTheLogSmall(t *testing.T) {
 	}
 	defer copied.Close()
 	var fills int
-	if err := copied.read.QueryRow(`SELECT count(*) FROM settings WHERE key LIKE 'fill-%'`).Scan(&fills); err != nil || fills != 192 {
-		t.Errorf("the copy holds %d of the 192 rows written before it: %v", fills, err)
+	if err := copied.read.QueryRow(`SELECT count(*) FROM settings WHERE key LIKE 'fill-%'`).Scan(&fills); err != nil || fills != fillRows {
+		t.Errorf("the copy holds %d of the %d rows written before it: %v", fills, fillRows, err)
 	}
 	var check string
 	if err := copied.read.QueryRow(`PRAGMA quick_check`).Scan(&check); err != nil || check != "ok" {

@@ -52,6 +52,7 @@ func probe(t *testing.T, raw []byte, entries string) string {
 // read from the share by range, and a smaller copy is made from it through the share, its
 // subtitle included.
 func TestACopyIsMadeFromAFileOnRemoteStorage(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	if !rig.s.prepare.Converts() {
 		t.Skip("this machine cannot run the sandboxed encoder")
@@ -109,6 +110,7 @@ func TestACopyIsMadeFromAFileOnRemoteStorage(t *testing.T) {
 // A song kept as FLAC and an audiobook kept as two MP3 files can be downloaded at 96 kbps:
 // each becomes AAC of the same length, the audiobook one copy per file, in order.
 func TestSongsAndAudiobooksAreMadeSmaller(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	if !rig.s.prepare.Converts() {
 		t.Skip("this machine cannot run the sandboxed encoder")

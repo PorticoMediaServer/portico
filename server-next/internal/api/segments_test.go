@@ -11,6 +11,7 @@ import (
 )
 
 func TestOwnerReviewsSegmentsAndKeepsEditsThroughRedetection(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "Film.2020.mkv")
 	ctx := context.Background()
 	page := get[SegmentTitlePage](t, sh.s, sh.owner, "/v1/admin/segments/titles?libraryId="+sh.library)
@@ -89,6 +90,7 @@ func TestOwnerReviewsSegmentsAndKeepsEditsThroughRedetection(t *testing.T) {
 }
 
 func TestSegmentReviewPagesTitlesBeforeLoadingTheirMarkers(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 600, 0)
 	status := get[SegmentDetectionStatus](t, s, owner, "/v1/admin/segments")
 	if len(status.Libraries) != 2 || status.Mode != "standard" || status.Files.Pending == 0 {

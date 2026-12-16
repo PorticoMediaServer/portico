@@ -25,6 +25,7 @@ func limitedKid(t *testing.T, s *Server, owner string) (Profile, string) {
 // A profile held to 13 never learns of a TV-MA booking someone else made: not in everyone's
 // upcoming list, not by its id.
 func TestALimitedProfileNeverSeesAnotherPersonsHiddenBooking(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	_, kid := limitedKid(t, s, owner)
 	var grim DvrRecording
@@ -45,6 +46,7 @@ func TestALimitedProfileNeverSeesAnotherPersonsHiddenBooking(t *testing.T) {
 // Deleting a series rule with its bookings passes a booking someone else also asked for on to
 // them, as cancelling it would.
 func TestDeletingARuleWithItsBookingsPassesOnOnesOthersWanted(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	kid := signIn(t, s, 1).Session.AccessToken
 	var other Profile
@@ -69,6 +71,7 @@ func TestDeletingARuleWithItsBookingsPassesOnOnesOthersWanted(t *testing.T) {
 // A recording stops before the recordings folder's disk falls below the floor, not only when
 // it starts: a three-hour recording must not fill the disk the database is on.
 func TestARecordingStopsWhenSpaceRunsOutWhileItRecords(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	options := s.dvrOptions()
 	var rec DvrRecording
@@ -100,6 +103,7 @@ func TestARecordingStopsWhenSpaceRunsOutWhileItRecords(t *testing.T) {
 // With two tuners, a series rule's airing that overlaps two back-to-back single bookings on
 // one other channel fits: that channel never uses more than one tuner at a time.
 func TestBackToBackBookingsOnOneChannelUseOneTuner(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	var news, film DvrRecording
 	call(t, s, "POST", "/v1/dvr/recordings", owner, DvrRecordingBook{Programme: programmeID(t, s, owner, "Late News")}, &news)

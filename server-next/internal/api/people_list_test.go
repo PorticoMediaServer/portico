@@ -14,6 +14,7 @@ import (
 // A profile limited to 12 sees no trace of the rated book: not in the series, not in an
 // author's count; and an author or series left with nothing it may see is not listed.
 func TestAnAudiobookLibrarysAuthorsAndSeries(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	ctx := context.Background()

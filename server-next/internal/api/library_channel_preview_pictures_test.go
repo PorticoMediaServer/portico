@@ -12,6 +12,7 @@ import (
 // "Some of what plays" in a Library Channel preview draws each title with its own poster (definition 11
 // rule 106): every sampled film carries its chosen pictures, as a title does everywhere else.
 func TestAChannelPreviewSampleCarriesEachTitlesPoster(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	ctx := context.Background()

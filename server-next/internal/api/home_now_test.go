@@ -17,6 +17,7 @@ import (
 )
 
 func TestOnNowHomePagesPermittedChannelsAndFollowsLayout(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 600, 4)
 	for _, row := range get[Home](t, s, members[0], "/v1/home").Rows {
 		if row.ID == "on_now" {

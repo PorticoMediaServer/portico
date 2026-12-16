@@ -11,6 +11,7 @@ import (
 // A move ticket keeps a mark of the password that made it (db.PasswordMark): a password changed
 // since, by any path, makes the ticket stand for nothing at the peek and at the move.
 func TestAPasswordChangedSinceVoidsAMoveTicketsMark(t *testing.T) {
+	t.Parallel()
 	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
 		t.Fatal(err)

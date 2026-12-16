@@ -23,6 +23,7 @@ func raceRuns() int {
 
 // However many callers redeem one single-use code at the same moment, exactly one gets it.
 func TestOneCodeIsRedeemedOnce(t *testing.T) {
+	t.Parallel()
 	ctx, now := context.Background(), time.Now()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {

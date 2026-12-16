@@ -13,6 +13,7 @@ import (
 // app password ask it for the code once, and then it carries on. The device that set two-step
 // up has shown its code already.
 func TestAnEarlierSignInStaysAndIsAskedForTheCodeAtASensitiveAction(t *testing.T) {
+	t.Parallel()
 	s, owner, _, _ := twoMembers(t)
 	clock := newRigClock(time.Now())
 	s.setClock(clock.Now)
@@ -90,6 +91,7 @@ func TestAnEarlierSignInStaysAndIsAskedForTheCodeAtASensitiveAction(t *testing.T
 // The Sign-in settings are changed only from a sign-in that has shown its second step, where
 // the owner's account has two-step sign-in.
 func TestTheSignInSettingsAskAnEarlierSignInForTheCode(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	now := time.Now()
 	s.setClock(func() time.Time { return now })

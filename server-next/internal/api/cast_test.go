@@ -192,6 +192,7 @@ func TestCastMovesTheCallersPlaybackOnlyWhenTheReceiverPlays(t *testing.T) {
 }
 
 func TestCastStaticReceiverIsServedByTheRebuiltServer(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	for _, path := range []string{"/receiver/cast/", "/receiver/cast/receiver.js", "/receiver/cast/assets/OFL.txt"} {
 		w := serve(th.s, newRequest("GET", path, "", nil))

@@ -13,6 +13,7 @@ import (
 // check reads the sign-in itself, so a signed-out sign-in's address stays dead after the
 // server has forgotten the sign-out.
 func TestABookAddressStaysDeadAfterItsEndedSignInIsForgotten(t *testing.T) {
+	t.Parallel()
 	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
 		t.Fatal(err)

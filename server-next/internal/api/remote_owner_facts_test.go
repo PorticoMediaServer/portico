@@ -14,6 +14,7 @@ import (
 )
 
 func TestRemoteOwnerReadsTheActualListenerWithoutPublicOrPrivateKeyFacts(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
 	socket := &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 47981}
@@ -40,6 +41,7 @@ func TestRemoteOwnerReadsTheActualListenerWithoutPublicOrPrivateKeyFacts(t *test
 }
 
 func TestRemoteOwnerReadsTheLiveCertificateRetryTime(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

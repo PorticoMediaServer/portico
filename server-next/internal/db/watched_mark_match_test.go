@@ -11,6 +11,7 @@ import (
 // A person chooses, for one show, the match another show already has: the two become one. A
 // profile that had finished the show that remains has not finished what it gained.
 func TestWatchedMarkFollowsAChosenMatchThatMerges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	p := newMarkProbe(t, "Bluey/Season 1/Bluey - S01E01.mkv", "Bluey 2018/Season 1/Bluey 2018 - S01E02.mkv")
 	v, err := p.d.CreateSeedProfile(ctx, db.SeedProfile{Name: "viewer"})
@@ -38,6 +39,7 @@ func TestWatchedMarkFollowsAChosenMatchThatMerges(t *testing.T) {
 // A person chooses another match for a show, and the new record's rating puts the show within
 // a limited profile's reach again, with an episode that arrived meanwhile.
 func TestWatchedMarkFollowsAChosenMatch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	p := newMarkProbe(t, "Bluey/Season 1/Bluey - S01E01.mkv")
 	viewers, err := seed.Profiles(ctx, p.d, 2)

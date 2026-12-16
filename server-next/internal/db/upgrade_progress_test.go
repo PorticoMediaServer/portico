@@ -10,6 +10,7 @@ import (
 // The Dashboard's upgrade task: none once every step's background part is done; the oldest
 // unfinished one, with how far it has got, while one is left.
 func TestUpgradeLeft(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {

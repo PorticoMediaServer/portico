@@ -7,6 +7,7 @@ import (
 )
 
 func TestScopedPlaylistTotalIgnoresHiddenTitlesOutsideIt(t *testing.T) {
+	t.Parallel()
 	s := newShelf(t)
 	allowed := film("Visible scope film")
 	allowed.Tags = []db.TagName{{Kind: db.TagGenre, Name: "Inside"}}

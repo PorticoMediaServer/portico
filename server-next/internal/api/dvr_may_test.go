@@ -11,6 +11,7 @@ import (
 // booking, as the recordings read does: the booker may change and cancel it, another profile
 // that only sees it may do neither, and the owner may do both.
 func TestTheProgrammePageAndTheClashesSayWhoMayChangeABooking(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 50, 0)
 	folder := t.TempDir()
 	options := s.dvrOptions()

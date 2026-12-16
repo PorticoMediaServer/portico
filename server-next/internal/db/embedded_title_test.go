@@ -23,6 +23,7 @@ func (p titled) Probe(context.Context, string) (scan.Facts, error) {
 // not match. Before a film is looked up it keeps the name its file name gave, and a matched
 // film, or one a person named, is never renamed by it.
 func TestTheTitleInsideAFileIsUsedOnlyWhereLocalDetailsAreAllThereIs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {

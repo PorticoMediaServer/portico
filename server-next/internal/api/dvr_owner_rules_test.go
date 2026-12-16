@@ -6,6 +6,7 @@ import (
 )
 
 func TestTheOwnerCreatesARuleForAPermittedProfile(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 30, 1)
 	fake := fakeProvider(t, s.now())
 	addSource(t, s, owner, LiveSourceSave{Kind: "playlist", Name: new("Antenna"), Config: &live.LiveSourceConfig{PlaylistURL: fake.URL + "/playlist.m3u", GuideURL: fake.URL + "/guide.xml.gz"}})

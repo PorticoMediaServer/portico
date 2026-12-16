@@ -14,6 +14,7 @@ import (
 // artist). Finding what is due reads the items_due index, so it costs what is due and not the
 // library.
 func TestARefreshFallsDueByKindAndAge(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 300)
 	day := 24 * time.Hour
 	var film, show, album db.Item

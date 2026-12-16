@@ -37,6 +37,7 @@ func compatCall(s *Server, method, path, body string, header map[string]string) 
 // capitals of its address and wherever the tool puts its key. Nothing in an answer can be
 // played. Turning the routes off closes them and ends the sign-ins made through them.
 func TestCompatibleRoutesForTools(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, owner := th.s, th.owner.AccessToken
 	if code, _, _ := compatCall(s, "GET", "/System/Info/Public", "", nil); code != 404 {
@@ -232,6 +233,7 @@ func kidsKey(t *testing.T, th *theatre) string {
 // A tool whose key acts as a limited profile sees that the account has a stream, but not the
 // title the profile may not see.
 func TestCompatSessionsHideTitlesTheKeyMayNotSee(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	on := true
 	status(t, th.s, "PUT", "/v1/admin/settings/integrations", th.owner.AccessToken, IntegrationSettingsEdit{CompatibleRoutes: &on})

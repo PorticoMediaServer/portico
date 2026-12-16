@@ -9,6 +9,7 @@ import (
 )
 
 func TestSortedListRemovalUsesListOrder(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	for _, kind := range []string{"collection", "playlist"} {
 		ids := []string{th.film, th.eps[0]}
@@ -41,6 +42,7 @@ func TestSortedListRemovalUsesListOrder(t *testing.T) {
 // something that no longer exists is left out when it opens, and the view says so. Its count and
 // tile are those of its list.
 func TestSavedViewOpensWithWhatStillExists(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	films := th.libs["movies"].PublicID
 	var made ListCreated
@@ -89,6 +91,7 @@ func TestSavedViewOpensWithWhatStillExists(t *testing.T) {
 
 // Deleting a title removes every occurrence from a playlist; its summary and items must agree.
 func TestListCountAfterTitleDeletion(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	var made ListCreated
 	if w := th.queue("POST", "/v1/lists", "", ListCreate{Kind: "playlist", Name: "Films", Items: []string{th.film, th.eps[0], th.film}}, &made); w.Code != 201 {

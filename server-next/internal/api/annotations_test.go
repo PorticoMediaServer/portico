@@ -15,6 +15,7 @@ import (
 // whatever order edits arrive in, a deleted one stays deleted, comics take bookmarks only, a
 // book holds 5,000, and nobody else sees them.
 func TestAnnotations(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	owner := b.owner.AccessToken
 	book := "/v1/items/" + b.find(db.KindBook, "Nineteen")

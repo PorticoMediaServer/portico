@@ -3,6 +3,7 @@ package api
 import "testing"
 
 func TestAdminCannotReadOrChangeAnAdminInvitation(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
 	addMember(t, s, owner, "manager", "admin")

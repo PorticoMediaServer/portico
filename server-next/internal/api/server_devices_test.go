@@ -12,6 +12,7 @@ import (
 // another administrator's or its own); a member reads none. Pages go on by cursor without
 // repeating or missing a row.
 func TestTheOwnerReadsEveryAccountsDevices(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	addMember(t, s, owner.AccessToken, "ada", "admin")

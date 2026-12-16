@@ -12,6 +12,7 @@ import (
 // folders only, by name, 200 at a time, hidden ones on request, and never the places that
 // are not for files. Nobody else may do either.
 func TestTheOwnerOrdersLibrariesAndExploresFolders(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	root := t.TempDir()

@@ -10,6 +10,7 @@ import (
 // SQLite like any other, so a copy holding one is refused like any other. A copy with a table
 // missing is refused too: it would open and then fail on the first request that needs it.
 func TestACopyWithAHiddenTriggerOrAMissingTableIsRefused(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, change := range map[string][]string{
 		"a trigger named like one of SQLite's own": {

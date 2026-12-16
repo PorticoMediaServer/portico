@@ -47,6 +47,7 @@ func (f *gatedHLS) LiveFailed(string) bool                                      
 // is never stopped: it keeps its place against the owner's limit on conversions, and its
 // folder, until the server restarts.
 func TestReviewAAConversionMadeForAViewingThatHasEndedIsStopped(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 50, 1)
 	fake := fakeProvider(t, s.now())
 	t.Cleanup(s.tuners.Close)

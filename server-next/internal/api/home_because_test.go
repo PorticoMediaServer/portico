@@ -14,6 +14,7 @@ import (
 )
 
 func TestBecauseWatchedUsesOwnHistoryAndLocalSignals(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 600, 4)
 	conn, err := sql.Open("sqlite", filepath.Join(filepath.Dir(s.setupFile), "main.db"))
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 // to another library must not go on reading the show's name and its episodes' names from the
 // Downloads list, which now carries every title.
 func TestReviewAATheDownloadsListDoesNotNameWhatTheProfileMayNoLongerSee(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	show := rig.importShow(1, 2)
 	var partner Profile

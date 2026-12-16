@@ -10,6 +10,7 @@ import (
 )
 
 func TestEmptyCacheWaitsForOpenDownloadFiles(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	code, dl := rig.ask(rig.owner, DownloadAsk{ItemID: rig.film, Quality: "240p"})
 	if code != 201 {
@@ -76,6 +77,7 @@ func TestEmptyCacheWaitsForOpenDownloadFiles(t *testing.T) {
 }
 
 func TestEmptyCacheKeepsAReadyUnfetchedDownload(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	code, dl := rig.ask(rig.owner, DownloadAsk{ItemID: rig.film, Quality: "240p"})
 	if code != 201 {

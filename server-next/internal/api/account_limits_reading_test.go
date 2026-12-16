@@ -12,6 +12,7 @@ import (
 // home network reads nothing with it from away, and one held to viewing hours reads nothing
 // once they end; an account held to nothing reads from anywhere.
 func TestABooksAddressIsHeldToHomeAndToViewingHours(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	s, owner := b.s, b.owner.AccessToken
 	base := time.Now().UTC()

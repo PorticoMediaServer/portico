@@ -10,6 +10,7 @@ import (
 )
 
 func TestOwnerCanPauseBackgroundWorkForAnHour(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
 	now := time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC)

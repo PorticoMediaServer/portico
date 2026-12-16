@@ -36,6 +36,7 @@ func (e *relayCapEngine) Plan(r playback.PlanRequest) (playback.Plan, error) {
 }
 
 func TestRelayPlaybackBitrateCapAndStreamLimit(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	eng := &relayCapEngine{}
 	th.s.playback.SetEngine(eng, eng)

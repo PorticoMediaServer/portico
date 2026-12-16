@@ -7,6 +7,7 @@ import (
 )
 
 func TestDownloadSyncDoesNotRevealAnUnownedHiddenTitle(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	reason := func(id string) string {
 		t.Helper()
@@ -24,6 +25,7 @@ func TestDownloadSyncDoesNotRevealAnUnownedHiddenTitle(t *testing.T) {
 }
 
 func TestDownloadSyncDoesNotOfferATitleAfterAccessIsLost(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	var partner Profile
 	call(t, rig.s, "POST", "/v1/profiles", rig.owner, ProfileCreate{Name: "Partner"}, &partner)
@@ -46,6 +48,7 @@ func TestDownloadSyncDoesNotOfferATitleAfterAccessIsLost(t *testing.T) {
 }
 
 func TestDownloadRetryCountsOnlyTheTitlesStillVisible(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	show := rig.importShow(1, 2)
 	code, made := rig.ask(rig.owner, DownloadAsk{ItemID: show, Quality: "original"})
@@ -73,6 +76,7 @@ func TestDownloadRetryCountsOnlyTheTitlesStillVisible(t *testing.T) {
 }
 
 func TestOwnedDownloadCannotProbeUntrackedTitleIDs(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	show := rig.importShow(1, 1)
 	code, dl := rig.ask(rig.owner, DownloadAsk{ItemID: show, Quality: "original"})

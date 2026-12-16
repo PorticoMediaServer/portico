@@ -14,6 +14,7 @@ import (
 // Albums get their format from the probed streams, including the audio bit depth that
 // FromMedia must keep. No list row, path, client aggregation or rescan is involved.
 func TestAlbumAudioComesFromVisibleSongsStoredProbeFacts(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	ctx := context.Background()

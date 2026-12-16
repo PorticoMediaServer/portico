@@ -8,6 +8,7 @@ import (
 // The owner adds a webhook pointed at the home network and is shown its secret once; an
 // address on this machine's loopback is refused, and a member cannot see the webhooks.
 func TestWebhookRoutes(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	var refused errorBody

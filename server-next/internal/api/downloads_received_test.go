@@ -13,6 +13,7 @@ import (
 // saying it twice changes nothing, and the title reads as received. A browser cannot say it:
 // one that was sent the whole file counts as having it.
 func TestADownloadCopyGoesWhenEveryDeviceThatAskedHasIt(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	page := pngPicture(t, 8, 12)
 	for _, name := range []string{"1.png", "2.png"} {

@@ -10,7 +10,8 @@ import (
 // A show whose every episode is rated past a profile's limit holds nothing that profile may
 // see. It must not be counted under its genres or lend them its backdrop.
 func TestGenresLeaveOutAShowEmptiedByTheRatingLimit(t *testing.T) {
-	l := newLibrary(t, 1500)
+	t.Parallel()
+	l := newLibrary(t, raceItems(1500, 600))
 	if err := l.d.ExecForTest(ctx, `UPDATE images SET role = ? WHERE role = ?`, db.ImageBackdrop, db.ImagePoster); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,8 @@ func TestGenresLeaveOutAShowEmptiedByTheRatingLimit(t *testing.T) {
 
 // An anime library's shows are shows: their genres belong in the list.
 func TestGenresTakeInAnAnimeLibrary(t *testing.T) {
-	l := newLibrary(t, 1500)
+	t.Parallel()
+	l := newLibrary(t, raceItems(1500, 600))
 	before, err := l.d.Genres(ctx, l.all, "", true)
 	if err != nil {
 		t.Fatal(err)

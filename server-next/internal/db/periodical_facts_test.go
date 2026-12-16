@@ -7,6 +7,7 @@ import (
 )
 
 func TestIssueFrequencyFromTheTypicalGap(t *testing.T) {
+	t.Parallel()
 	day := func(s string) time.Time { d, _ := time.Parse("2006-01-02", s); return d }
 	for want, dates := range map[string][]string{
 		"monthly": {"1929-01-01", "1929-02-01", "1929-03-01", "1929-04-01", "1929-06-01"}, // one issue missing

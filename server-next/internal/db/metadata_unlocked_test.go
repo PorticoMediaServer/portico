@@ -8,6 +8,7 @@ import (
 // A summary a person wrote and then unlocked stays theirs while the provider's answers say
 // nothing for it, and becomes the provider's with the first answer that gives one.
 func TestAnUnlockedEditStaysUntilTheProviderGivesTheField(t *testing.T) {
+	t.Parallel()
 	d, err := Open(t.Context(), filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
 		t.Fatal(err)

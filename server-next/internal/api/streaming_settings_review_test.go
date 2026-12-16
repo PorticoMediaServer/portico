@@ -11,6 +11,7 @@ import (
 // A viewer away from home can always lower their own stream's quality, even when the upload
 // speed is over-full (the owner gave or lowered the upload speed while streams were playing).
 func TestReviewLoweringQualityIsNeverRefusedForTheUploadSpeed(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	ladder := ladderEngine{th.engine}
 	th.s.playback.SetEngine(ladder, ladder)
@@ -36,6 +37,7 @@ func TestReviewLoweringQualityIsNeverRefusedForTheUploadSpeed(t *testing.T) {
 // 1,500: whatever the order, what is admitted fits in the share, and the Dashboard's counts
 // add up to the eight starts.
 func TestReviewStartsRacingForTheUploadSpeed(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	ladder := ladderEngine{th.engine}
 	th.s.playback.SetEngine(ladder, ladder)

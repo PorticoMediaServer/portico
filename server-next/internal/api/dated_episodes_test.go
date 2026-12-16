@@ -9,6 +9,7 @@ import (
 // A recording or daily show placed by its air date is said to be dated (apps label it by date,
 // not "S2026 E326"); a numbered episode is not.
 func TestADatedEpisodeHasNoMadeUpNumbers(t *testing.T) {
+	t.Parallel()
 	n := func(v int) *int { return &v }
 	s := &Server{}
 	dated := db.Item{Kind: db.KindEpisode, ReleaseDate: "2026-11-22", ParentIndex: n(2026), IndexNumber: n(326)}

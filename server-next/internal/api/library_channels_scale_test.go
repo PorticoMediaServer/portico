@@ -15,8 +15,8 @@ import (
 // channel list cost a page, not the number of channels. It takes about a minute, so -short
 // leaves it out.
 func TestAThousandChannelsOfFiftyBlocksStayBounded(t *testing.T) {
-	if testing.Short() {
-		t.Skip("a thousand channels take about a minute")
+	if testing.Short() || raceEnabled {
+		t.Skip("a thousand channels take about a minute (allocation/heap scale benchmark runs without -race)")
 	}
 	s, owner, members := seededWith(t, 600, 3)
 	s.setClock(newRigClock(s.now()).Now)

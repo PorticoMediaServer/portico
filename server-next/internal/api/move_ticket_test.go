@@ -48,6 +48,7 @@ func withTicket(t *testing.T, s *Server, ticket string) MoveCompleteRequest {
 // The old password proves a waiting person on the server's own page; the ticket it answers lets
 // the move finish where their Portico Account is, without the password leaving that page.
 func TestAMoveTicketStandsInForTheOldPasswordOnceForItsOwnAccount(t *testing.T) {
+	t.Parallel()
 	s, fake := switchedToPortico(t)
 
 	// The server says when the old password stops moving accounts.
@@ -89,6 +90,7 @@ func TestAMoveTicketStandsInForTheOldPasswordOnceForItsOwnAccount(t *testing.T) 
 
 // A ticket works once whether the move finishes or the note is refused, and not past its minutes.
 func TestAMoveTicketIsSpentByAFailedNoteAndEndsInMinutes(t *testing.T) {
+	t.Parallel()
 	s, fake := switchedToPortico(t)
 	fake.decision = hosted.Decision{Account: hosted.Account{ID: "pa_2", Username: "sammy"}}
 
@@ -151,6 +153,7 @@ func memberStateByName(t *testing.T, s *Server, username string) string {
 // The page finishing a move asks the server whose ticket it holds before asking anything of the
 // person, so a link can never put words in its mouth; asking spends nothing.
 func TestAMoveTicketNamesItsAccountWithoutBeingSpent(t *testing.T) {
+	t.Parallel()
 	s, fake := switchedToPortico(t)
 	fake.decision = hosted.Decision{Account: hosted.Account{ID: "pa_2", Username: "sammy"}}
 	ticket := moveTicket(t, s, "sam")

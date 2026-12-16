@@ -10,7 +10,8 @@ import (
 // are counted from copies of the rating on the tag rows, so they must follow: after a show
 // goes from allowed to not allowed, each genre's count is still the size of that genre's list.
 func TestGenreChoicesFollowAChangedRating(t *testing.T) {
-	l := newLibrary(t, 1500)
+	t.Parallel()
+	l := newLibrary(t, raceItems(1500, 600))
 	limited := l.viewers[9] // rating limit 13, unrated hidden
 	var shows db.Library
 	for _, lib := range l.libs {

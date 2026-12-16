@@ -14,6 +14,7 @@ import (
 // recent searches; a profile limited by rating is never shown what it may not see; and a
 // search is refused, in the one error format, when it is malformed or the index is not ready.
 func TestSearch(t *testing.T) {
+	t.Parallel()
 	s, token, limited := seeded(t)
 	libraries := get[Libraries](t, s, token, "/v1/libraries")
 	list := "/v1/items?library=" + libraries.Items[0].ID + "&kind=movie&limit=200"
@@ -144,6 +145,7 @@ func TestSearch(t *testing.T) {
 // The Top result is the one title equal to what was typed or, from three characters, the only
 // one beginning with those whole words; two candidates, or a kind without a page, give none.
 func TestSearchTopResult(t *testing.T) {
+	t.Parallel()
 	groups := func(movies []string, people ...string) []SearchGroup {
 		g := []SearchGroup{{Kind: "movie"}, {Kind: "episode", Items: []Item{{ID: "e", Title: "Alien"}}}, {Kind: "person"}}
 		for _, title := range movies {

@@ -11,6 +11,7 @@ import (
 
 // A long wait between releases never loses the show's place, including across seasons.
 func TestContinueWatchingReturnsWhenEpisodesArrive(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
@@ -99,6 +100,7 @@ func TestContinueWatchingReturnsWhenEpisodesArrive(t *testing.T) {
 // first page: here the oldest started episode is of a show whose later episode was watched
 // last, so the show offers no next episode even though that started episode is not read.
 func TestHomeReadsTheFirstPageOfContinueWatching(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {

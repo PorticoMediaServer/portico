@@ -13,6 +13,7 @@ import (
 )
 
 func TestTVDBOwnerKeyAndLibraryIDEntry(t *testing.T) {
+	t.Parallel()
 	sh := shelfOf(t, db.LibraryShows, "Quiet Harbour/Season 1/Quiet Harbour - S01E01.mkv")
 	stand := tvdbtest.New(t)
 	s, owner := sh.s, sh.owner

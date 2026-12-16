@@ -20,6 +20,7 @@ import (
 // owner's support export holds the messages with file paths replaced, the settings without
 // secrets and the activity record, and no password.
 func TestMessagesAndSupportExport(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	l, err := serverlog.Open(filepath.Join(t.TempDir(), "logs"), io.Discard)
 	if err != nil {

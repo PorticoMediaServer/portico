@@ -87,6 +87,7 @@ func watch(t *testing.T, l *library, v db.Viewer, itemID string) {
 // one row at most, and is told only of titles it may see. More like this lists, best first,
 // exactly the similar titles the profile may see.
 func TestMoodRowsAndMoreLikeThisShowOnlyWhatTheProfileMaySee(t *testing.T) {
+	t.Parallel()
 	l, films, shows := moodLibrary(t)
 	for n, v := range l.viewers {
 		watched := map[string]bool{}
@@ -144,6 +145,7 @@ func TestMoodRowsAndMoreLikeThisShowOnlyWhatTheProfileMaySee(t *testing.T) {
 // A title the profile may no longer see does not count towards what it likes: with one of its
 // three cozy films now hidden, it has no cozy row.
 func TestHiddenTitlesDoNotCountTowardsAMoodRow(t *testing.T) {
+	t.Parallel()
 	l, films, _ := moodLibrary(t)
 	kid := l.viewers[len(l.viewers)-1] // rating limit 13
 	v := l.viewers[1]
@@ -199,6 +201,7 @@ func TestHiddenTitlesDoNotCountTowardsAMoodRow(t *testing.T) {
 // the taste (the title is now "started"); the later ones must not have the profile's mood rows
 // chosen again, or every playing profile costs one full choice every five seconds.
 func TestLaterProgressReportsDoNotChooseMoodRowsAgain(t *testing.T) {
+	t.Parallel()
 	l, films, _ := moodLibrary(t)
 	v := l.viewers[0]
 	for _, film := range films[:3] {
@@ -232,6 +235,7 @@ func TestLaterProgressReportsDoNotChooseMoodRowsAgain(t *testing.T) {
 // Similar-work rank and title id continue without repeats even when the same work exists
 // in two libraries, and every page still applies the profile's limits.
 func TestMoreLikeThisPagesTheSignalInRankOrder(t *testing.T) {
+	t.Parallel()
 	l, films, _ := moodLibrary(t)
 	lib, err := l.d.CreateLibrary(ctx, "Another copy", db.LibraryMovies, "en", []string{t.TempDir()})
 	if err != nil {
@@ -282,6 +286,7 @@ func TestMoreLikeThisPagesTheSignalInRankOrder(t *testing.T) {
 // rule 12): three cozy films watched make a cozy row, and a cozy film marked Not interested
 // counts against it, so the row is no longer chosen.
 func TestNotInterestedCountsAgainstItsMoods(t *testing.T) {
+	t.Parallel()
 	l, films, _ := moodLibrary(t)
 	v := l.viewers[0]
 	for _, film := range films[:3] {

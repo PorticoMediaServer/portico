@@ -12,6 +12,7 @@ import (
 )
 
 func TestHomeTrimSummary(t *testing.T) {
+	t.Parallel()
 	if got := trimSummary("   \n\t  ", 300); got != "" {
 		t.Fatalf("whitespace-only = %q, want empty", got)
 	}
@@ -37,6 +38,7 @@ func TestHomeTrimSummary(t *testing.T) {
 }
 
 func TestHomeAndLandingRowsIncludeBoundedSummaries(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	ctx := context.Background()

@@ -12,6 +12,7 @@ import (
 // different orders and almost never in track order. (The multiply-modulo-prime walk this
 // replaced gave them 495 orders, 87 of them track order.)
 func TestEverySeedShufflesAnAlbumAfresh(t *testing.T) {
+	t.Parallel()
 	const tracks, seeds = 12, 2000
 	orders := map[string]bool{}
 	inOrder := 0
@@ -40,6 +41,7 @@ func TestEverySeedShufflesAnAlbumAfresh(t *testing.T) {
 // No two items share a place under a seed, so a walk that reads places after the last one
 // meets each item once.
 func TestAShuffleGivesEveryItemItsOwnPlace(t *testing.T) {
+	t.Parallel()
 	for _, seed := range []int64{1, 2, 77, 2147483646} {
 		seen := map[int64]int64{}
 		for id := int64(1); id <= 100_000; id++ {

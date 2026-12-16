@@ -32,6 +32,7 @@ func waitForCondition(t *testing.T, cond func() bool) {
 // alongside the primary sign-in method and POST /v1/auth/codes returns verificationUrl and
 // verificationUrlComplete pointing at /device and /device#code=XXXX-YYYY.
 func TestSystemAdvertisesCodeAndCodeVerificationURLs(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	_ = onMainProfile(t, s)
 
@@ -79,6 +80,7 @@ func TestSystemAdvertisesCodeAndCodeVerificationURLs(t *testing.T) {
 // TestAuthShortInstallationIDAccepted verifies that 8-char installationIds work for sign-in,
 // device codes, and token refresh, while 7-char IDs are still rejected.
 func TestAuthShortInstallationIDAccepted(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	_ = onMainProfile(t, s)
 
@@ -110,6 +112,7 @@ func TestAuthShortInstallationIDAccepted(t *testing.T) {
 // TestKeyRateLimitHeaders verifies RateLimit-Limit and RateLimit-Remaining on API-key/PAT
 // responses (both 2xx and 429) and verifies session tokens do not emit them.
 func TestKeyRateLimitHeaders(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	now := time.Now()
 	s.setClock(func() time.Time { return now })
@@ -162,6 +165,7 @@ func TestKeyRateLimitHeaders(t *testing.T) {
 // TestTokenProfileScoping verifies optional profileId on POST /v1/me/tokens, including validation
 // that the profile belongs to the caller's account and default binding to the main profile.
 func TestTokenProfileScoping(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	addMember(t, s, owner.AccessToken, "max", "member")
@@ -244,6 +248,7 @@ func TestTokenProfileScoping(t *testing.T) {
 // TestKeyScopesPlaybackReceiversAndReading verifies ScopeRead on playback/receiver inspection
 // routes and ScopePlayback on remote playback control, receiver requests, and book opening.
 func TestKeyScopesPlaybackReceiversAndReading(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	owner := th.owner.AccessToken
 	tv := onMain(t, th.s, signIn(t, th.s, 1)).AccessToken
@@ -385,6 +390,7 @@ func TestKeyScopesPlaybackReceiversAndReading(t *testing.T) {
 // playback.* and item.watched payloads include scrobbler-ready metadata without labeling music
 // under "show".
 func TestWebhookEmissionsAndScrobblerPayloads(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	owner := th.owner.AccessToken
 

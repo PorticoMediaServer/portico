@@ -36,6 +36,7 @@ func TestATestServerCannotReachTheRealPorticoServices(t *testing.T) {
 // be lost. The owner is warned from the first, people stay signed in and can still sign in,
 // and only the third check-in, days apart, ends the link. A good check-in in between clears it.
 func TestOneUnknownServerAnswerDoesNotEndTheLink(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	ended := 0
 	p.s.link.onUnlinked = func() { ended++ }
@@ -91,6 +92,7 @@ func TestOneUnknownServerAnswerDoesNotEndTheLink(t *testing.T) {
 // folder, a restart, and the setup code the server then writes switch the server to local
 // sign-in. Without the file the route does nothing, and a wrong code does nothing.
 func TestTheOwnerCanSwitchToLocalSignInFromTheDataFolder(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	p.link(accountJustin)
 	code, _, sam := p.signIn(accountSam, p.invite(), 1)

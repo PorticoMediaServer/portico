@@ -11,6 +11,7 @@ import (
 // stream starting, pausing, buffering, becoming a problem and stopping each change the summary;
 // a report of where it is does not. A change reaches the owner's devices as one `activity` hint.
 func TestTheOwnersDevicesAreToldWhenActivityChanges(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	owner := th.owner.AccessToken
 	cursor := th.s.live.Now()

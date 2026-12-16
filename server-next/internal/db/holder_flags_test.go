@@ -16,7 +16,8 @@ import (
 // nothing must then change none. Moves, splits and labels put on and taken off are checked by
 // TestLabelsFollowMovesAndSplits; what a profile sees, by the restricted-profile tests.
 func TestHolderFlagsAreSetByTheWritesThatCauseThem(t *testing.T) {
-	l := newLibrary(t, 1500)
+	t.Parallel()
+	l := newLibrary(t, raceItems(1500, 600))
 	check := func(when string) map[int64]bool {
 		t.Helper()
 		missing, extra, stored, err := db.HolderFlags(l.d)
@@ -104,7 +105,12 @@ func TestHolderFlagsAreSetByTheWritesThatCauseThem(t *testing.T) {
 // that profile's lists and its own page, and every total, genre count and letter rail must
 // still be the size of its list, for that profile and for one with either restriction alone.
 func TestAHolderEmptiedOnlyByARatingAndALabelTogether(t *testing.T) {
-	l := newLibrary(t, 3000)
+	t.Parallel()
+	items := 3000
+	if db.RaceEnabled {
+		items = 1500
+	}
+	l := newLibrary(t, items)
 	var music db.Library
 	for _, lib := range l.libs {
 		if lib.Kind == db.LibraryMusic {

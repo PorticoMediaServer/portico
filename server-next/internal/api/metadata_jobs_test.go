@@ -39,6 +39,7 @@ func genres(item Item) (out []string) {
 // with a sentence; a scan's new film is looked up by itself; an admin whose profile may not
 // see a title cannot start work on it.
 func TestMetadataJobs(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "the.matrix.1999.1080p.mkv", "Heat (1995).mkv")
 	var films ItemPage
 	sh.do("GET", "/v1/items?kind=movie&library="+sh.library, nil, &films, 200)

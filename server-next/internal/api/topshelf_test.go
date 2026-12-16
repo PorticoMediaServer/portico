@@ -18,6 +18,7 @@ func init() {
 // the next Home row, posters only, at most 10 of each, only titles the profile may see; the
 // feed token reads only the shelf and stops working when its sign-in ends.
 func TestTopShelfShowsTheProfilesContinueWatchingAndNextRow(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	ctx := context.Background()

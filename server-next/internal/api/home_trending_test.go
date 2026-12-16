@@ -17,6 +17,7 @@ import (
 )
 
 func TestTrendingFetchesOnScheduleAndIntersectsTMDBLibraries(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 600, 4)
 	libraries := get[Libraries](t, s, owner, "/v1/libraries").Items
 	library := libraries[0].ID

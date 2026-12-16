@@ -11,6 +11,7 @@ import (
 // A reader that asks for its screen width gets a page that is already narrower than that
 // whole and unchanged, as it does from a CBZ. (The size check reads the page's header first.)
 func TestAPictureComicPageNarrowerThanAskedIsSentWhole(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	folder := filepath.Join(b.comics, "Saga", "Saga 004")
 	if err := os.MkdirAll(folder, 0o755); err != nil {

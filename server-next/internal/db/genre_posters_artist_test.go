@@ -10,6 +10,7 @@ import (
 // A music library's genre that only an artist carries is counted over that artist's albums,
 // and so its posters are those albums' covers.
 func TestAGenreOnlyAnArtistCarriesHasItsAlbumsCovers(t *testing.T) {
+	t.Parallel()
 	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
 		t.Fatal(err)

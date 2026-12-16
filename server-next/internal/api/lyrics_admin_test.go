@@ -19,6 +19,7 @@ import (
 // LRCLIB's credit; pasted lyrics come first and no fetch replaces them; pasted text is checked;
 // a member may read lyrics but not set them.
 func TestLyricsRoutes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newTestServer(t)
 	signedIn := setup(t, s)
@@ -131,6 +132,7 @@ func TestLyricsRoutes(t *testing.T) {
 // why. No music library has a title provider yet, so a films library that holds a song
 // beside a film, with its provider down, stands in for one.
 func TestNewSongsGetLyricsWhenTheLookupAfterAScanFails(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
@@ -187,6 +189,7 @@ func TestNewSongsGetLyricsWhenTheLookupAfterAScanFails(t *testing.T) {
 // lyrics, neither needing a key: a new server's music library is looked up after its scans, as
 // a film library is at TMDB (definition area 4, rules 2, 8 and 64).
 func TestMusicLibrariesAskMusicBrainzAndLRCLIB(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newTestServer(t)
 	if s.metadata.Lyrics == nil {

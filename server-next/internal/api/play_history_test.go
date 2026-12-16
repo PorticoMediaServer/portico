@@ -14,6 +14,7 @@ import (
 // account is removed. An administrator held to some libraries reads every play, with the
 // titles outside those withheld, and a summary of only theirs.
 func TestPlayHistoryForTheOwnerAndAdministrators(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	owner := th.owner.AccessToken
 	ada := addMember(t, th.s, owner, "ada", "admin")
@@ -103,6 +104,7 @@ func TestPlayHistoryForTheOwnerAndAdministrators(t *testing.T) {
 // (personal state rule 18). A finished play is listed once, and a playing that never played a
 // second leaves nothing.
 func TestEveryPlayIsInPlayHistoryAndOnlyFinishedOnesInHistory(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	ctx, token, refresh := context.Background(), th.owner.AccessToken, th.owner.RefreshToken
 	renewals := 0

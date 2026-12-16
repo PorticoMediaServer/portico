@@ -12,6 +12,7 @@ import (
 // and come back only from what it watches or likes afterwards. Its watched marks, favourites,
 // ratings, resume points and Not interested marks stay as they were.
 func TestResetRecommendationsForgetsTheTasteAndNothingElse(t *testing.T) {
+	t.Parallel()
 	l, films, _ := moodLibrary(t)
 	v := l.viewers[0]
 	for _, film := range films[:3] {

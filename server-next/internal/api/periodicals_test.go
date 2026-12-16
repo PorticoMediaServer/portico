@@ -27,6 +27,7 @@ func magazine(t *testing.T, path, title, date string) {
 // publication, a run's issues come by date with their years and days counted, and the library's
 // Discover has New issues.
 func TestMagazinesAndNewspapers(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	token := b.owner.AccessToken
 	magazine(t, filepath.Join(b.books, "Monthly", "October.epub"), "Monthly October", "2026-10")

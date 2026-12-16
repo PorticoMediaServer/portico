@@ -10,6 +10,7 @@ import (
 // titles as the choice's count said, for the owner and for every seeded member: one with no
 // limits, one with a blocked label, one limited to some libraries and one with a rating limit.
 func TestEveryFilterChoiceWorksAsItsFilter(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 1500, 4)
 	tokens := map[string]string{"owner": owner}
 	for n, member := range members {

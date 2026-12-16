@@ -11,6 +11,7 @@ import (
 // A committed metadata save cannot keep an old failure, and a rolled-back save cannot lose
 // that failure. Current main-profile visibility still controls the write after a page read.
 func TestMetadataJobOutcomesCommitWithTheirWrites(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 60)
 	if err := l.d.ExecForTest(ctx, `UPDATE profiles SET is_primary = 1 WHERE id = ?`, l.all.ProfileID); err != nil {
 		t.Fatal(err)

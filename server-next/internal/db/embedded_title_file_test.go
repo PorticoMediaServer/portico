@@ -15,6 +15,7 @@ import (
 // the file. One a provider matched, a person typed or locked, or an NFO file gave is looked up
 // as it is, however badly its file is named.
 func TestOnlyATitleFromInsideItsFileIsLookedUpByTheFileName(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {

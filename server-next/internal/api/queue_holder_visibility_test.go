@@ -10,6 +10,7 @@ import (
 )
 
 func TestQueueDoesNotNameAHiddenShowOfAVisibleEpisode(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	ctx, s, owner := context.Background(), th.s, th.owner.AccessToken
 	episode := get[Item](t, s, owner, "/v1/items/"+th.eps[0])

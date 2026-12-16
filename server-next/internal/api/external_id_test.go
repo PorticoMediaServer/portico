@@ -9,6 +9,7 @@ import (
 )
 
 func TestExternalIDLookupIncludeAndQueryParity(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	ctx := context.Background()

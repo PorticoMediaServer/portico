@@ -19,6 +19,7 @@ func (e *hardwareEngine) HardwareState(context.Context) mediaengine.StreamingHar
 func (e *hardwareEngine) TestHardware() { e.tests++ }
 
 func TestOwnerReadsAndTestsHardwareWithoutARestart(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
 	initial := get[mediaengine.StreamingHardwareState](t, s, owner, "/v1/admin/hardware")

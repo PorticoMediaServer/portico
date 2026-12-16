@@ -13,6 +13,7 @@ import (
 )
 
 func TestRemoteOutsideIsCheckedOnlyByTheOwnerAndFailuresStayUnknown(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
 	s.link.stop()

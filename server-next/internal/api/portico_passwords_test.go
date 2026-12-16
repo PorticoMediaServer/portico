@@ -10,6 +10,7 @@ import (
 // account with a password, or set one, refuses, and an accepted invitation waits for Portico
 // Services instead of taking a password.
 func TestPorticoServerKeepsNoPasswords(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := porticoServer(t)
 	s.hosted = hosted.NotConnected{}
 	var before Page[Member]

@@ -82,6 +82,7 @@ func status(t *testing.T, s *Server, method, path, token string, body any) int {
 // The first person to set up a new server becomes its owner, exactly once, and can then
 // use the session: read who they are, choose their profile and act as the owner.
 func TestSetupSignInAndChooseAProfile(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	// Reaching a new server is not enough to own it: setup needs the code from its log or
 	// its data folder, and the server tells nobody what that is.
@@ -142,6 +143,7 @@ func TestSetupSignInAndChooseAProfile(t *testing.T) {
 
 // Many people racing to set up a new server get one owner between them.
 func TestOnlyOneSetupWins(t *testing.T) {
+	t.Parallel()
 	for run := range max(raceRuns()/10, 3) {
 		s := newTestServer(t)
 		var won atomic.Int32
@@ -164,6 +166,7 @@ func TestOnlyOneSetupWins(t *testing.T) {
 // A renewal whose reply was lost is repeated with the request id the app saved, and gets the
 // very same tokens. Using a replaced token any other way means it leaked: the session ends.
 func TestRenewalRepeatsSafelyAndReuseEndsTheSession(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	a := setup(t, s).Session
 
@@ -215,6 +218,7 @@ func TestRenewalRepeatsSafelyAndReuseEndsTheSession(t *testing.T) {
 // Many copies of one renewal sent at once, as tabs of one browser do, all get the same
 // tokens and the session lives on.
 func TestTheSameRenewalSentTogetherGivesOneAnswer(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	current := setup(t, s).Session
 	for run := range raceRuns() {
@@ -240,6 +244,7 @@ func TestTheSameRenewalSentTogetherGivesOneAnswer(t *testing.T) {
 // Once ending a session has returned, nothing works with it again, however the ending
 // raced with renewals and requests that were under way.
 func TestNothingWorksAfterASessionIsEnded(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s))
 	for run := range raceRuns() {
@@ -312,6 +317,7 @@ func TestNothingWorksAfterASessionIsEnded(t *testing.T) {
 // account's other devices out at once and keeps the one that made the change; only the new
 // password works afterwards.
 func TestPasswordChangeEndsEveryOtherSession(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	one := onMain(t, s, setup(t, s))
 	two := signIn(t, s, 1).Session
@@ -356,6 +362,7 @@ func TestPasswordChangeEndsEveryOtherSession(t *testing.T) {
 // be signed in to from another network. The wait survives a restart, is refused even with
 // the right password, never locks the account for good, and ends by itself.
 func TestGuessingIsSlowedTheSameForKnownAndUnknownNames(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "main.db")
 	s := openTestServer(t, path)
 	setup(t, s)
@@ -414,6 +421,7 @@ func TestGuessingIsSlowedTheSameForKnownAndUnknownNames(t *testing.T) {
 
 // A burst of guesses sent together gets no more tries than the same guesses sent in turn.
 func TestGuessesSentTogetherGainNothing(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	setup(t, s)
 	var refused, waited atomic.Int32
@@ -438,6 +446,7 @@ func TestGuessesSentTogetherGainNothing(t *testing.T) {
 // and slows guessing on the device that guesses, changing a PIN sends other devices back to
 // the chooser, and a forgotten PIN is replaced with the account's password.
 func TestProfilesPINsAndWhoMayManage(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	clock := newRigClock(time.Now())
 	s.setClock(clock.Now)
@@ -554,6 +563,7 @@ func TestProfilesPINsAndWhoMayManage(t *testing.T) {
 // Creating a profile twice with one Idempotency-Key creates one profile; the key with a
 // different request is refused.
 func TestProfileCreateIsSafeToRepeat(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	token := onMain(t, s, setup(t, s)).AccessToken
 	create := func(name string) (int, Profile) {
@@ -581,6 +591,7 @@ func TestProfileCreateIsSafeToRepeat(t *testing.T) {
 
 // Unchosen colours fill the account's palette; a person's choice is kept.
 func TestProfileDefaultColors(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	token := onMain(t, s, setup(t, s)).AccessToken
 	for _, want := range []string{"coral", "violet", "mint", "gold", "slate", "rose", "sky"} {
@@ -603,6 +614,7 @@ func TestProfileDefaultColors(t *testing.T) {
 // Forgetting a device ends the sessions on it and takes it off the list; renaming sticks
 // through the next sign-in.
 func TestDevicesAndSessions(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s))
 	tv := signIn(t, s, 1).Session
@@ -662,6 +674,7 @@ func TestDevicesAndSessions(t *testing.T) {
 // A change made BEFORE a restart to what a token says is still refused after it, by the
 // database check alone: nothing in memory remembers it.
 func TestAChangeBeforeARestartStillRefusesTheOldToken(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "main.db")
 	s := openTestServer(t, path)
 	owner := onMain(t, s, setup(t, s))
@@ -706,6 +719,7 @@ func TestAChangeBeforeARestartStillRefusesTheOldToken(t *testing.T) {
 // ended, a person turned off before it stays out, and a token that no longer matches its
 // sign-in after it is refused.
 func TestARestartSignsNobodyOut(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "main.db")
 	s := openTestServer(t, path)
 	first := setup(t, s)
@@ -767,6 +781,7 @@ func TestARestartSignsNobodyOut(t *testing.T) {
 // An ended sign-in stays in the list for 30 days, a fixed value (definition area 1 rule 44,
 // owner's ruling of 16 Nov 2026): it is listed 29 days after it ended and gone after 31.
 func TestAnEndedSignInIsListedForThirtyDays(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s))
 	tv := signIn(t, s, 1).Session

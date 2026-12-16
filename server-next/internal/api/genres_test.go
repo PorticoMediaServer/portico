@@ -5,6 +5,7 @@ import "testing"
 // Search before typing: the genres come at once without counts, and with counts=true each has
 // one, for the profile; what the data layer holds back is tested there.
 func TestGenresForSearch(t *testing.T) {
+	t.Parallel()
 	s, token, limited := seeded(t)
 	for _, who := range []string{token, limited} {
 		plain := get[GenreList](t, s, who, "/v1/genres").Genres
@@ -31,6 +32,7 @@ func TestGenresForSearch(t *testing.T) {
 // the profile. Each count is the number of albums the genre opens to in that library, for the
 // owner and for a limited profile alike, and a genre of another library is not among them.
 func TestGenresOfOneLibrary(t *testing.T) {
+	t.Parallel()
 	s, token, limited := seeded(t)
 	var music, films string
 	for _, l := range get[Libraries](t, s, token, "/v1/libraries").Items {

@@ -13,6 +13,7 @@ import (
 // Continue your books, with the chapter it is in; none of them is in another's row. The books row
 // cannot be hidden.
 func TestHomeHasAContinueRowForWatchingListeningAndBooks(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	ctx := context.Background()
 	owner := db.Viewer{UserID: 1, ProfileID: 1}

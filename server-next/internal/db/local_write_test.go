@@ -12,6 +12,7 @@ import (
 // An NFO file that changes after a person chose the title's match brings its new details and
 // leaves the match alone: the id it carries does not replace the chosen one.
 func TestAChangedNFOFileDoesNotReplaceAChosenMatch(t *testing.T) {
+	t.Parallel()
 	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -64,6 +65,7 @@ func TestAChangedNFOFileDoesNotReplaceAChosenMatch(t *testing.T) {
 // rating limit is offered follows in the same write: the genre's count stays the size of the
 // genre's list, and both lose the title, where another film of the genre is still offered.
 func TestGenreChoicesFollowARatingChangedByAnNFOFile(t *testing.T) {
+	t.Parallel()
 	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
 		t.Fatal(err)

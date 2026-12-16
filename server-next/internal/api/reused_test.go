@@ -11,6 +11,7 @@ import (
 )
 
 func TestAReusedRowIDNeverShowsTheOldTitle(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 300, 0)
 	ctx := context.Background()
 	films := libraryOfKind(t, s, owner, "movies")

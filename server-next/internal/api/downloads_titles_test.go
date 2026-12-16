@@ -35,6 +35,7 @@ func (rig *downloadRig) importAlbum() string {
 // season and episode, or its album and artist. A request for what the profile may no longer
 // see is absent, and comes back with access.
 func TestTheDownloadsListCarriesEveryTitleAndWhereItSits(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	show := rig.importShow(1, 2)
 	album := rig.importAlbum()
@@ -103,6 +104,7 @@ func TestTheDownloadsListCarriesEveryTitleAndWhereItSits(t *testing.T) {
 // instead, and not as something to fetch. Taking it out again, or out of a download that is
 // not there, succeeds.
 func TestATitleTakenOutOfADownloadIsRemovedAndStaysOut(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	show := rig.importShow(1, 4)
 	sync := func(holds []HeldTitle) DownloadSyncReply {
@@ -165,6 +167,7 @@ func TestATitleTakenOutOfADownloadIsRemovedAndStaysOut(t *testing.T) {
 }
 
 func TestARemovedDownloadCanBeAskedForAgain(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	ask := DownloadAsk{ItemID: rig.film, Quality: "original"}
 	code, first := rig.ask(rig.owner, ask)
@@ -191,6 +194,7 @@ func TestARemovedDownloadCanBeAskedForAgain(t *testing.T) {
 }
 
 func TestABrowserRemovalTellsThePhoneToDeleteItsHeldDownload(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	_, phone := rig.ask(rig.owner, DownloadAsk{ItemID: rig.film, Quality: "original"})
 	held := HeldTitle{DownloadID: phone.ID, ItemID: rig.film}

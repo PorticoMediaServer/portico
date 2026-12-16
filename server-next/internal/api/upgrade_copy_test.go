@@ -10,6 +10,7 @@ import (
 // before: the copy is gone and the database is not, the activity record says who removed it, and
 // asking again changes nothing. An administrator cannot remove it.
 func TestOwnerRemovesTheUpgradeCopy(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "main.db")
 	s := openTestServer(t, path)
 	owner := onMainProfile(t, s).AccessToken

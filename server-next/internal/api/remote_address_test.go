@@ -8,6 +8,7 @@ import (
 // B-44, first part: a source at a link-local address, where a cloud machine keeps its own
 // sign-in, is refused with a plain sentence and nothing is saved.
 func TestRemoteSourceAtALinkLocalAddressIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	for _, address := range []string{"http://169.254.169.254/latest/", "http://metadata.google.internal/"} {

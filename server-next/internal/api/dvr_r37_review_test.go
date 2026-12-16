@@ -14,6 +14,7 @@ import (
 // key is the channel and the start) still moves a booking when it shifts the programme by a
 // few minutes: one programme of the same title now covers most of the booked time.
 func TestReviewABookingFollowsAProgrammeWhoseKeyIsItsStart(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	var rec DvrRecording
 	call(t, s, "POST", "/v1/dvr/recordings", owner, DvrRecordingBook{Programme: programmeID(t, s, owner, "Night Film")}, &rec)
@@ -46,6 +47,7 @@ func TestReviewABookingFollowsAProgrammeWhoseKeyIsItsStart(t *testing.T) {
 // a booking stays on the airing it was made for: it never moves to another airing of that
 // id, and never to one that is already over.
 func TestReviewABookingNeverFollowsToAnotherAiringOfTheSameKey(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	var rec DvrRecording
 	call(t, s, "POST", "/v1/dvr/recordings", owner, DvrRecordingBook{Programme: programmeID(t, s, owner, "Night Film")}, &rec)
@@ -73,7 +75,9 @@ func TestReviewABookingNeverFollowsToAnotherAiringOfTheSameKey(t *testing.T) {
 // A series rule with no keep choice inherits the owner's default keep rule, while a
 // series rule with its own keep choice overrides the owner's default.
 func TestReviewTheDefaultKeepRuleLeavesARuleThatKeepsEveryEpisode(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
+	stopServer(s)
 	ctx := context.Background()
 	var inheritedRule DvrRule
 	if w := call(t, s, "POST", "/v1/dvr/rules", owner, DvrRuleSave{Programme: programmeID(t, s, owner, "Night Film")}, &inheritedRule); w.Code != 201 {
@@ -146,6 +150,7 @@ func TestReviewTheDefaultKeepRuleLeavesARuleThatKeepsEveryEpisode(t *testing.T) 
 // A profile the owner keeps out of the Recorded TV library does not read everyone's bookings
 // and recordings (definition rule 48: Everyone's is for those who may see the library).
 func TestReviewAProfileWithoutRecordedTVSeesNoOneElsesBookings(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	var news DvrRecording
 	if w := call(t, s, "POST", "/v1/dvr/recordings", owner, DvrRecordingBook{Programme: programmeID(t, s, owner, "Morning News")}, &news); w.Code != 200 {

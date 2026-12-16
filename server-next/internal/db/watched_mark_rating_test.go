@@ -122,6 +122,7 @@ func (p *markProbe) listedWatched(v db.Viewer, title string) bool {
 // A provider's answer changes a show's rating. A profile with a rating limit then sees more
 // or fewer of its episodes, so its watched mark on the show must be settled in that write.
 func TestWatchedMarkFollowsARatingChange(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	p := newMarkProbe(t, "Bluey/Season 1/Bluey - S01E01.mkv", "Bluey/Season 1/Bluey - S01E02.mkv")
 	viewers, err := seed.Profiles(ctx, p.d, 2)
@@ -172,6 +173,7 @@ func TestWatchedMarkFollowsARatingChange(t *testing.T) {
 // An unwatched episode's file is renamed into another show: the show it left is now all
 // watched, and the show it joined is not.
 func TestWatchedMarkFollowsAMove(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	p := newMarkProbe(t, "Bluey/Season 1/Bluey - S01E01.mkv", "Bluey/Season 1/Bluey - S01E02.mkv", "The Wire/Season 1/The Wire - S01E01.mkv")
 	viewers, err := seed.Profiles(ctx, p.d, 2)
@@ -205,6 +207,7 @@ func TestWatchedMarkFollowsAMove(t *testing.T) {
 // episode it has not watched, so the show is no longer watched. A profile that had finished
 // both has finished the merged show.
 func TestWatchedMarkFollowsAMerge(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	p := newMarkProbe(t, "Bluey/Season 1/Bluey - S01E01.mkv", "Bluey 2018/Season 1/Bluey 2018 - S01E02.mkv", "Bluey 2018/Season 2/Bluey 2018 - S02E01.mkv")
 	some, err := p.d.CreateSeedProfile(ctx, db.SeedProfile{Name: "finished one"})

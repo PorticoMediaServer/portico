@@ -11,6 +11,7 @@ import (
 )
 
 func TestLibraryLanguageChoicesAndValidation(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	page := get[AdminLibraryPage](t, s, owner, "/v1/admin/libraries")
@@ -64,6 +65,7 @@ func TestLibraryLanguageChoicesAndValidation(t *testing.T) {
 }
 
 func TestLibraryProviderSwitchResetsUnsupportedLanguage(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	var library AdminLibrary
@@ -98,6 +100,7 @@ func TestLibraryProviderSwitchResetsUnsupportedLanguage(t *testing.T) {
 }
 
 func TestLibraryEmptyLanguageReadsProviderDefault(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	// An older library stored with no language. A read resolves the default, without a migration.
@@ -117,6 +120,7 @@ func TestLibraryEmptyLanguageReadsProviderDefault(t *testing.T) {
 }
 
 func TestLegacyMusicLanguageReadsDefaultAndEchoDoesNotChangeIt(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	ctx := context.Background()

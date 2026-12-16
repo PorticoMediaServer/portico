@@ -15,6 +15,7 @@ import (
 // it must cost a handful of calls, as two days of no answer do
 // (TestTheDailyCheckInAndAnOutage), not thousands.
 func TestReviewABusyAnswerWithNoWaitBacksOff(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	p.link(accountJustin)
 	p.run(time.Hour)

@@ -42,6 +42,7 @@ func channelNames(page []LiveChannel) []string {
 // see: an owner-only source, and a Library Channel of a library the profile may not open, are
 // neither offered nor told apart from a source that does not exist.
 func TestTheGuideFiltersBySourceAndGroupWithinWhatTheProfileMaySee(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 600, 4)
 	everything, filmsAndMusic := members[0], members[2]
 	guideNow := s.now()
@@ -174,6 +175,7 @@ func TestTheGuideFiltersBySourceAndGroupWithinWhatTheProfileMaySee(t *testing.T)
 // filters, in the channel list and in the guide. A channel the profile may not see is not
 // found, as one that does not exist is not.
 func TestAroundAChannelGivesItsNeighbours(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 600, 4)
 	everything, filmsAndMusic := members[0], members[2]
 	var lineup []string

@@ -15,6 +15,7 @@ import (
 )
 
 func TestItemKeepsMissingVersionFactsWithoutOfferingMissingPlayback(t *testing.T) {
+	t.Parallel()
 	files := []string{"Heat (1995)/Heat (1995) {edition-First}.mkv", "Heat (1995)/Heat (1995) {edition-Other}.mkv"}
 	sh := newShelf(t, files...)
 	var page ItemPage
@@ -89,6 +90,7 @@ func TestItemKeepsMissingVersionFactsWithoutOfferingMissingPlayback(t *testing.T
 }
 
 func TestCompatMediaSourcesSkipMissingVersions(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	out := map[string]any{}
 	item := Item{ID: "film", Versions: []Media{{ID: "missing", Available: false, Parts: []Part{}}, {ID: "playable", Available: true, Parts: []Part{}}}}

@@ -9,6 +9,7 @@ import (
 )
 
 func TestALimitedChannelCapsEveryQuality(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := th.owner.AccessToken
 	b := th.filmChannel()

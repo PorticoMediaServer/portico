@@ -12,6 +12,7 @@ import (
 )
 
 func TestRefreshMetadataRereadsLocalTitlesAndSelections(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	token := b.owner.AccessToken
 	id := b.find(db.KindBook, "Nineteen")
@@ -65,6 +66,7 @@ func TestRefreshMetadataRereadsLocalTitlesAndSelections(t *testing.T) {
 // One unreadable local title must not stop the next title, and taking up the same job
 // after the file is restored must clear that title's earlier failure.
 func TestLocalRefreshJobKeepsAndClearsTitleFailures(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	token, ctx := b.owner.AccessToken, context.Background()
 	book, comic := b.find(db.KindBook, "Nineteen"), b.find(db.KindIssue, "Saga 001")

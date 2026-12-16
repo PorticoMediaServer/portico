@@ -19,6 +19,7 @@ import (
 )
 
 func TestGraphicsDeviceAlertLastsUntilAWorkingRetest(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
 	messages, err := serverlog.Open(filepath.Join(t.TempDir(), "logs"), io.Discard)

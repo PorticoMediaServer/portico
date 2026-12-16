@@ -18,6 +18,7 @@ import (
 // one for every few kilobytes; a source that says "slow down" is waited for; and a file that
 // changed at the source answers "book changed".
 func TestBooksOnARemoteSource(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	ctx := context.Background()
 	made := t.TempDir()

@@ -48,6 +48,7 @@ func programmeID(t *testing.T, s *Server, token, title string) string {
 // deleted, the booking passes to the next person who asked, and it is cancelled only when
 // nobody is left.
 func TestABookingPassesToTheNextPersonWhoAsked(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	var kid Profile
 	call(t, s, "POST", "/v1/profiles", owner, ProfileCreate{Name: "Kid"}, &kid)
@@ -90,6 +91,7 @@ func TestABookingPassesToTheNextPersonWhoAsked(t *testing.T) {
 // as Partly recorded. A booking whose whole time passed while the server was off goes to
 // History saying so.
 func TestAProgrammeIsRecordedIntoTheRecordedTVLibrary(t *testing.T) {
+	t.Parallel()
 	s, owner, folder := recordable(t)
 	var rec DvrRecording
 	if w := call(t, s, "POST", "/v1/dvr/recordings", owner, DvrRecordingBook{Programme: programmeID(t, s, owner, "Morning News")}, &rec); w.Code != 200 {
@@ -152,6 +154,7 @@ func TestAProgrammeIsRecordedIntoTheRecordedTVLibrary(t *testing.T) {
 // says whether it is booked or has a reminder, and one above the profile's rating limit says
 // only that it is not available and takes no reminder and no booking.
 func TestRemindersAndAProgrammesPage(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	late := programmeID(t, s, owner, "Late News")
 	if code := status(t, s, "PUT", "/v1/live/reminders/"+late, owner, nil); code != 204 {
@@ -193,6 +196,7 @@ func TestRemindersAndAProgrammesPage(t *testing.T) {
 // A series rule made from a programme the guide gives no series id follows the same title on
 // the same channel and books its airings; deleted with its bookings, they are cancelled.
 func TestASeriesRuleBooksItsAirings(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	var rule DvrRule
 	if w := call(t, s, "POST", "/v1/dvr/rules", owner, DvrRuleSave{Programme: programmeID(t, s, owner, "Night Film")}, &rule); w.Code != 201 || !rule.ByTitle {
@@ -219,6 +223,7 @@ func TestASeriesRuleBooksItsAirings(t *testing.T) {
 // their stream and record, the viewer's session shows a countdown with the reason, then its
 // stream ends and the recording takes the tuner.
 func TestAClashStopsAViewerAfterACountdownWhenTheOwnerChoseTo(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 50, 0)
 	clock := newRigClock(s.now())
 	s.setClock(clock.Now)
@@ -266,6 +271,7 @@ func TestAClashStopsAViewerAfterACountdownWhenTheOwnerChoseTo(t *testing.T) {
 // A booking follows its programme when the guide moves it, and one the guide no longer lists
 // says so and is never recorded in its place.
 func TestABookingFollowsItsProgrammeInTheGuide(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	var rec DvrRecording
 	call(t, s, "POST", "/v1/dvr/recordings", owner, DvrRecordingBook{Programme: programmeID(t, s, owner, "Night Film")}, &rec)
@@ -299,7 +305,9 @@ func TestABookingFollowsItsProgrammeInTheGuide(t *testing.T) {
 // The owner's default keep rule keeps the newest few recordings of each show and deletes the
 // older ones; a recording marked Keep is never deleted by it.
 func TestTheDefaultKeepRuleKeepsTheNewestOfEachShow(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
+	stopServer(s)
 	ctx := context.Background()
 	channels := get[Page[LiveChannel]](t, s, owner, "/v1/live/channels").Items
 	ch, err := s.db.LiveChannelByID(ctx, viewerOfToken(t, s, owner), channels[0].ID)

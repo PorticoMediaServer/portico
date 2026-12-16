@@ -11,7 +11,8 @@ import (
 // the profile may see, its count is the size of that genre's list for the profile, its cover is
 // a backdrop of one of those titles and stays the same between reads, and no genre is left out.
 func TestGenresShowOnlyWhatTheProfileMaySee(t *testing.T) {
-	l := newLibrary(t, 1500)
+	t.Parallel()
+	l := newLibrary(t, raceItems(1500, 600))
 	// The seed gives titles posters only; here every poster is a backdrop.
 	if err := l.d.ExecForTest(ctx, `UPDATE images SET role = ? WHERE role = ?`, db.ImageBackdrop, db.ImagePoster); err != nil {
 		t.Fatal(err)

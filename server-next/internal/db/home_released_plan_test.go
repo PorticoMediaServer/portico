@@ -11,6 +11,7 @@ import (
 // profile that sees everything, one with a rating limit and one kept from a label: a walk that
 // had to read each episode's row read thousands of scattered pages for one Home in a crowd.
 func TestRecentlyReleasedWalksOnlyItsIndex(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
@@ -75,6 +76,7 @@ func TestRecentlyReleasedWalksOnlyItsIndex(t *testing.T) {
 // Excluding a library from Home (options.includeOnHome = false) still keeps Recently Released
 // on COVERING INDEX items_home_release without reading the items table.
 func TestRecentlyReleasedWithExcludedLibraryStillWalksOnlyItsIndex(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {

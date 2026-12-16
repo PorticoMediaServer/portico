@@ -8,6 +8,7 @@ import (
 // An administrator key keeps the ordinary API's powers, deleting included, but can never
 // make or end keys, change a password, the sign-in settings or who is an administrator.
 func TestKeysCannotChangeWhoMaySignIn(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	var key KeyCreated
@@ -52,6 +53,7 @@ func TestKeysCannotChangeWhoMaySignIn(t *testing.T) {
 // from a network blocked for wrong guesses, where wrong keys count as wrong guesses. A key
 // that makes too many requests is made to wait.
 func TestKeysRefusedWherePersonCannotSignIn(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	clock := newRigClock(time.Now())
 	s.setClock(clock.Now)
@@ -108,6 +110,7 @@ func TestKeysRefusedWherePersonCannotSignIn(t *testing.T) {
 // An owner's key can change the streaming settings, but not the two that choose the program
 // the server runs and the folder it empties: those take the owner signed in.
 func TestAKeyCannotChooseTheConversionFolderOrProgram(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	var key KeyCreated
@@ -133,6 +136,7 @@ func TestAKeyCannotChooseTheConversionFolderOrProgram(t *testing.T) {
 // else: the owner must be signed in for either (ruling, 11 Nov). An administrator key is
 // refused before the request is read.
 func TestAKeyCannotRestoreABackupOrChangeTheOwner(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	var key KeyCreated
@@ -152,6 +156,7 @@ func TestAKeyCannotRestoreABackupOrChangeTheOwner(t *testing.T) {
 // Deleting files is for a key allowed Administer. One allowed only Libraries scans and
 // reports changed files: it is refused before the title is even looked up.
 func TestALibrariesKeyCannotDeleteFiles(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	var key KeyCreated

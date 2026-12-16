@@ -39,6 +39,7 @@ func capability(t *testing.T, all ServerCapabilities, area, name string) Capabil
 // is the engine's own answer, and the folders are looked at again only after a minute. Nobody
 // but the owner may read it.
 func TestWhatThisServerCanDoSaysWhatWorksAndWhyNot(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	clock := newRigClock(time.Now())
@@ -145,6 +146,7 @@ func TestWhatThisServerCanDoSaysWhatWorksAndWhyNot(t *testing.T) {
 }
 
 func TestFolderCheckKeepsOnlyOneLookInFlight(t *testing.T) {
+	t.Parallel()
 	var look folderLook
 	look.mu.Lock()
 	defer look.mu.Unlock()
@@ -178,6 +180,7 @@ func TestFolderCheckKeepsOnlyOneLookInFlight(t *testing.T) {
 }
 
 func TestCapabilitiesReportStrippedFFmpegAndMissingLibplacebo(t *testing.T) {
+	t.Parallel()
 	stripped := ffmpegCapability(mediaengine.Capabilities{
 		Converter: true,
 		FFmpeg:    "/usr/bin/ffmpeg",

@@ -11,6 +11,7 @@ import (
 // A pin's name is looked up with the other pinned ids, not by walking a directory or
 // reading each list separately. Every kind keeps the ordinary list visibility rules.
 func TestListIDsReadOnlyTheRequestedVisibleLists(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	owner := th.owner.AccessToken
 	addMember(t, th.s, owner, "reader", "member")

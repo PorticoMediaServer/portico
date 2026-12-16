@@ -11,7 +11,8 @@ import (
 // brings its labels with it, so its episodes stay hidden under their new show. The stored
 // covering labels stay exactly right throughout.
 func TestEditorLabelsUndoAndMergeKeepWhatABlockedLabelHides(t *testing.T) {
-	l := newLibrary(t, 1500)
+	t.Parallel()
+	l := newLibrary(t, raceItems(1500, 600))
 	shows := showsLibrary(l)
 	consistent := func(when string) {
 		t.Helper()

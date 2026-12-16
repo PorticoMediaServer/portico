@@ -10,6 +10,7 @@ import (
 // The owner sees where a title's files are and what reading them found; a member is refused
 // without being told whether the title exists.
 func TestOnlyTheOwnerSeesWhereFilesAre(t *testing.T) {
+	t.Parallel()
 	s, member, _ := seeded(t)
 	owner := onMain(t, s, signIn(t, s, 1)).AccessToken
 	libraries, err := s.db.AllLibraries(context.Background())

@@ -13,6 +13,7 @@ import (
 // required two-step does not apply, with the one line a screen shows in its place. A server
 // with local sign-in says no such thing.
 func TestRequiredTwoStepIsNotOfferedOnAPorticoAccountsServer(t *testing.T) {
+	t.Parallel()
 	local := newTestServer(t)
 	if doc := get[SettingsDocument](t, local, onMainProfile(t, local).AccessToken, "/v1/admin/settings/sign-in"); len(doc.NotApplicable) != 0 {
 		t.Errorf("a server with local sign-in says these settings do not apply: %v", doc.NotApplicable)
@@ -34,6 +35,7 @@ func TestRequiredTwoStepIsNotOfferedOnAPorticoAccountsServer(t *testing.T) {
 // On such a server a save that turns required two-step on is refused with that same line;
 // the other sign-in settings still save, and so does sending it as it is, off.
 func TestRequiredTwoStepCannotBeTurnedOnOnAPorticoAccountsServer(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := porticoServer(t)
 	for _, on := range []string{"admins", "everyone"} {
 		w := call(t, s, "PUT", "/v1/admin/settings/sign-in", owner, json.RawMessage(`{"requireTwoStep":"`+on+`"}`), nil)
@@ -50,6 +52,7 @@ func TestRequiredTwoStepCannotBeTurnedOnOnAPorticoAccountsServer(t *testing.T) {
 // Switching a server to Portico Accounts while two-step is required of everyone turns the
 // requirement off, and the activity record says so.
 func TestSwitchingToPorticoAccountsTurnsRequiredTwoStepOff(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	fake := &fakeHosted{t: t}
 	s.hosted = fake

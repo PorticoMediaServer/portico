@@ -19,6 +19,7 @@ import (
 // The owner backs up now, sees the backup listed with the credentials it holds, checks it and
 // deletes it; an administrator and a member do none of that.
 func TestOwnerBackups(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
 	addMember(t, s, owner, "ada", "admin")
@@ -71,6 +72,7 @@ func TestOwnerBackups(t *testing.T) {
 // A restore needs the owner's password again and is refused for a wrong one; an administrator
 // cannot restore; Restart says how many are playing until it is confirmed.
 func TestRestoreNeedsThePasswordAgain(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "main.db")
 	s := openTestServer(t, path)
 	in := setup(t, s)
@@ -143,6 +145,7 @@ func TestRestoreNeedsThePasswordAgain(t *testing.T) {
 // A backup whose mark does not match (made elsewhere, or changed since) is restored only once
 // the owner has been warned and confirmed: the first try answers the warning.
 func TestRestoreWarnsOfABackupNotMadeHere(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
 	var started BackupStarted

@@ -43,6 +43,7 @@ func recordUntilTitled(t *testing.T, s *Server, owner, title string) DvrRecordin
 // a booking not yet recorded takes nothing. Storage says what the recordings take, the floor
 // and cap, the keep rule behind its words, and about what the bookings ahead will take.
 func TestARecordingSaysItsSizeAndPlaceAndStorageItsForecast(t *testing.T) {
+	t.Parallel()
 	s, owner, folder := recordable(t)
 	options := s.dvrOptions()
 	options.Floor, options.Cap, options.KeepNewest = 1<<20, 500<<30, 4
@@ -96,6 +97,7 @@ func TestARecordingSaysItsSizeAndPlaceAndStorageItsForecast(t *testing.T) {
 // rule's channel can be changed to another channel of its source; a rule that matches by
 // title cannot follow every channel. A rule being made previews its airings too.
 func TestEditingASeriesRulePreviewsItAndCanChangeItsChannel(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	var made DvrRule
 	if w := call(t, s, "POST", "/v1/dvr/rules?preview=true", owner, DvrRuleSave{Programme: programmeID(t, s, owner, "Night Film")}, &made); w.Code != 200 {
@@ -170,6 +172,7 @@ func TestEditingASeriesRulePreviewsItAndCanChangeItsChannel(t *testing.T) {
 // A booking that loses a tuner says how many tuners the source has and what holds them: the
 // account's own recordings by title, except one above the asking profile's rating limit.
 func TestAConflictSaysHowManyTunersAndWhatHoldsThem(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 50, 0)
 	folder := t.TempDir()
 	options := s.dvrOptions()
@@ -199,6 +202,7 @@ func TestAConflictSaysHowManyTunersAndWhatHoldsThem(t *testing.T) {
 // The Recorded tab reads the recordings that were made, by title and then newest first, page
 // by page; bookings not yet made are not in it.
 func TestTheRecordedTabReadsTheRecordingsThatWereMade(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	made := recordUntilTitled(t, s, owner, "Morning News")
 	call(t, s, "POST", "/v1/dvr/recordings", owner, DvrRecordingBook{Programme: programmeID(t, s, owner, "Late News")}, nil)
@@ -215,6 +219,7 @@ func TestTheRecordedTabReadsTheRecordingsThatWereMade(t *testing.T) {
 // A recording that captured nothing, because the source answered but sent no picture, fails
 // with the reason and leaves no file and no title behind.
 func TestARecordingThatCapturedNothingFailsAndLeavesNoTitle(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 50, 0)
 	folder := t.TempDir()
 	options := s.dvrOptions()
@@ -268,6 +273,7 @@ func TestARecordingThatCapturedNothingFailsAndLeavesNoTitle(t *testing.T) {
 // for the booking too, and then may cancel its own ask. The header says whether Everyone's
 // shows more than the profile's own.
 func TestARowSaysWhatThisProfileMayDoWithIt(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	var kid Profile
 	call(t, s, "POST", "/v1/profiles", owner, ProfileCreate{Name: "Kid"}, &kid)
@@ -303,6 +309,7 @@ func TestARowSaysWhatThisProfileMayDoWithIt(t *testing.T) {
 
 // Recording space obeys both the drive floor and remaining cap, while the drive fact stays raw.
 func TestRecordingSpaceRespectsTheCapAndFreeSpaceFloor(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 20, 0)
 	opts := s.dvrOptions()
 	opts.Folder, opts.Floor, opts.Cap = t.TempDir(), 0, 1<<20

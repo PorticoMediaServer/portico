@@ -72,6 +72,7 @@ func hasVaryToken(h http.Header, want string) bool {
 }
 
 func TestNegotiateEncodingQualityWeights(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		headers []string
 		want    string
@@ -101,6 +102,7 @@ func TestNegotiateEncodingQualityWeights(t *testing.T) {
 }
 
 func TestCompressionMiddlewareAndWireRatios(t *testing.T) {
+	t.Parallel()
 	s, token, _ := seeded(t)
 	libs := get[Libraries](t, s, token, "/v1/libraries")
 	filmLibID := libs.Items[0].ID
@@ -136,8 +138,8 @@ func TestCompressionMiddlewareAndWireRatios(t *testing.T) {
 		}
 
 		for _, tc := range []struct {
-			accept   string
-			wantEnc  string
+			accept  string
+			wantEnc string
 		}{
 			{"gzip", "gzip"},
 			{"zstd", "zstd"},
@@ -213,6 +215,7 @@ func TestCompressionMiddlewareAndWireRatios(t *testing.T) {
 }
 
 func TestWeakETagAndIfNoneMatchCatalogueGETs(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 600, 1)
 	token := members[0]
 	libs := get[Libraries](t, s, token, "/v1/libraries")
@@ -303,6 +306,7 @@ func TestWeakETagAndIfNoneMatchCatalogueGETs(t *testing.T) {
 }
 
 func TestStreamingAndBinaryEndpointsNeverCompressed(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 20, 0)
 
 	// 1. SSE /v1/events with Accept-Encoding: zstd, gzip must remain uncompressed and flushable.
@@ -456,6 +460,7 @@ func openSSEWithHeaders(t *testing.T, s *Server, path, token string, extra map[s
 }
 
 func TestIdentityProofGETCORSSimpleAndConnectionHints(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	const hosted = "https://web.getportico.tv"
@@ -563,6 +568,7 @@ func TestIdentityProofGETCORSSimpleAndConnectionHints(t *testing.T) {
 }
 
 func TestColdConnectAndHomeWireByteAndRTTBudgets(t *testing.T) {
+	t.Parallel()
 	s, token, _ := seeded(t)
 	libs := get[Libraries](t, s, token, "/v1/libraries")
 	firstFilm := get[ItemPage](t, s, token, "/v1/items?library="+libs.Items[0].ID+"&kind=movie&limit=1").Items[0]

@@ -16,6 +16,7 @@ import (
 // replies; the reply arrives in the member's notifications and in their own list of reports.
 // The owner messages everyone. Nobody else reads the reports or messages everyone.
 func TestReportsRepliesAndNotices(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	addMember(t, s, owner.AccessToken, "ada", "admin")
@@ -113,6 +114,7 @@ func TestReportsRepliesAndNotices(t *testing.T) {
 // One profile sends at most 20 reports a day, and a report past that writes no app log to the
 // disk: a phone whose app crashes in a loop cannot fill the server's disk.
 func TestReportsPerDayAreCapped(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	for n := range 20 {
@@ -132,6 +134,7 @@ func TestReportsPerDayAreCapped(t *testing.T) {
 
 // A crash-only viewer must filter before paging, rather than dropping problem reports on a page.
 func TestOwnerFiltersReportsByKind(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
 	var crash ProblemReport
@@ -152,6 +155,7 @@ func TestOwnerFiltersReportsByKind(t *testing.T) {
 
 // Crash attachments follow their report's 30-day lifetime; ordinary problem reports remain.
 func TestCrashReportsAndTheirAppLogsExpireTogether(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := th.owner.AccessToken
 	var crash, problem ProblemReport

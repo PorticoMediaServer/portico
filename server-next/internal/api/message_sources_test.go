@@ -21,6 +21,7 @@ import (
 // The same root used by New reaches actual scanner warnings, network callbacks and
 // playback progress errors. No line in this test is given a log_kind attribute by hand.
 func TestEveryMessagesKindHasARealSource(t *testing.T) {
+	t.Parallel()
 	log, err := serverlog.Open(filepath.Join(t.TempDir(), "logs"), io.Discard)
 	if err != nil {
 		t.Fatal(err)

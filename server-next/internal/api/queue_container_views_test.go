@@ -93,6 +93,7 @@ func TestContainerViewsPlayAllTheirLeaves(t *testing.T) {
 // The container must be visible as well as each leaf: an allowed episode cannot reveal a
 // blocked show, and an adult episode is absent from both the count and shuffled traversal.
 func TestContainerViewQueuesRespectBothLevelsOfLimits(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	ctx := context.Background()
 	profile, err := th.s.db.CreateProfile(ctx, db.NewProfile{UserID: 1, Name: "Young", Now: th.s.now()})

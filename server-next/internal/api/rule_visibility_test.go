@@ -9,6 +9,7 @@ import (
 )
 
 func TestPersonalRulesFollowCurrentProfileLimits(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	id := programmeID(t, s, owner, "A Grim Film")
 	var kid Profile
@@ -48,6 +49,7 @@ func TestPersonalRulesFollowCurrentProfileLimits(t *testing.T) {
 }
 
 func TestPersonalRulesUseCurrentAiringsThenSavedRatingFallback(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	ctx := context.Background()
 	var adult, unknown DvrRule
@@ -129,6 +131,7 @@ func TestPersonalRulesUseCurrentAiringsThenSavedRatingFallback(t *testing.T) {
 }
 
 func TestRuleDoesNotUseSavedRatingWhileCurrentAiringIsHidden(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	ctx := context.Background()
 	var rule DvrRule

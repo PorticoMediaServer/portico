@@ -12,6 +12,7 @@ import (
 )
 
 func TestLabelsFollowMovesAndSplits(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
@@ -149,7 +150,12 @@ func TestLabelsFollowMovesAndSplits(t *testing.T) {
 
 // The seeded library: split every second version that sits under a labelled holder.
 func TestLabelsFollowASplitUnderALabelledShow(t *testing.T) {
-	l := newLibrary(t, 6000)
+	t.Parallel()
+	items := 6000
+	if db.RaceEnabled {
+		items = 1500
+	}
+	l := newLibrary(t, items)
 	covered, err := db.SplitSecondVersions(l.d, true)
 	if err != nil {
 		t.Fatal(err)

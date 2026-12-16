@@ -12,6 +12,7 @@ import (
 )
 
 func TestPublicSystemNamesOnlyTheAvailablePorticoHTTPSOrigin(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	onMainProfile(t, s)
 	found := make(chan struct{})

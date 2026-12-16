@@ -17,6 +17,7 @@ import (
 // the view's own order, and says how many; taken up again after a restart it adds nothing
 // twice.
 func TestAddAWholeViewToAPlaylist(t *testing.T) {
+	t.Parallel()
 	s, token, limited := seeded(t)
 	films := get[Libraries](t, s, token, "/v1/libraries").Items[0].ID
 	view := url.Values{"library": {films}, "kind": {"movie"}, "sort": {"title"}, "order": {"desc"}}.Encode()
@@ -103,6 +104,9 @@ func TestAddAWholeViewToAPlaylist(t *testing.T) {
 // One overfull show must not keep other shows from being added, and a server restart after
 // that partial commit must neither duplicate their episodes nor lose the failed title.
 func TestListJobKeepsPartialResultsAcrossRestart(t *testing.T) {
+	origQueueMax := db.QueueMax
+	db.QueueMax = 100
+	t.Cleanup(func() { db.QueueMax = origQueueMax })
 	s, owner, _ := seededWith(t, 60, 1)
 	ctx := context.Background()
 	var shows db.AdminLibrary

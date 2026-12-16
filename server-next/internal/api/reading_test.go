@@ -189,6 +189,7 @@ func body(r *http.Response) string {
 // outside each book's own lists can be asked for. A book this server cannot open yet says so
 // and can still be saved. A profile that may not see a book is told it does not exist.
 func TestOpeningBooks(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	token := b.owner.AccessToken
 	nineteen := b.find(db.KindBook, "Nineteen")
@@ -308,6 +309,7 @@ func TestOpeningBooks(t *testing.T) {
 // A comic archive made to cause harm lists only its plain pages, and asking for a page that
 // claims an enormous size refuses that page while the rest of the comic reads.
 func TestAHostileComicArchive(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	page := pngPicture(t, 8, 8)
 	var inner bytes.Buffer

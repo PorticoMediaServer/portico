@@ -11,6 +11,7 @@ import (
 )
 
 func TestReviewALeftOutChannelStaysLeftOutAfterARefresh(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 50, 0)
 	fake := fakeProvider(t, s.now())
 	src := addSource(t, s, owner, LiveSourceSave{Kind: "playlist", Name: new("Cable"),
@@ -31,6 +32,7 @@ func TestReviewALeftOutChannelStaysLeftOutAfterARefresh(t *testing.T) {
 }
 
 func TestReviewAStoredSignInIsNotSentToANewServerAddress(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 50, 0)
 	fake := fakeProvider(t, s.now())
 	src := addSource(t, s, owner, LiveSourceSave{Kind: "xtream", Name: new("Provider"), Config: &live.LiveSourceConfig{ServerURL: fake.URL + "/xtream"},

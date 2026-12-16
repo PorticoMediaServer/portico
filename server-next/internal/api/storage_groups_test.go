@@ -8,6 +8,7 @@ import (
 )
 
 func TestStorageGroupsNeverExposeMachineFileNames(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for _, name := range []string{"guide.db", "guide.db-wal", "guide.db-shm", "another.sqlite-wal", "secrets.key", "ffmpeg-abilities.json", "unexpected-folder/file"} {
 		path := filepath.Join(root, name)

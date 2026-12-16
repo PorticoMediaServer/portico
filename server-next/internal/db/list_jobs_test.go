@@ -13,6 +13,7 @@ import (
 // both its entries and its keys. Keys must also survive a shutdown beyond the client retry
 // window while the unfinished job still exists.
 func TestListJobPartialPagesAreSafeToReplay(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 600)
 	films := everything(t, l.d, l.all, db.ItemQuery{Library: l.libs[0].PublicID, Kinds: []db.ItemKind{db.KindMovie}})
 	now := time.Now()
@@ -101,6 +102,7 @@ func TestListJobPartialPagesAreSafeToReplay(t *testing.T) {
 }
 
 func TestListJobsExpandHoldersOnceAndKeepCollectionsUnique(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 600)
 	now := time.Now()
 	var music string

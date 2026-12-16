@@ -13,6 +13,7 @@ import (
 )
 
 func TestTracksUseAlbumArtworkAcrossReads(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, token, ctx := th.s, th.owner.AccessToken, context.Background()
 	album, tracks := th.album("Sleeve", 60)
@@ -86,6 +87,7 @@ func TestTracksUseAlbumArtworkAcrossReads(t *testing.T) {
 }
 
 func TestTracksDoNotBorrowArtworkFromAHiddenAlbum(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, token, ctx := th.s, th.owner.AccessToken, context.Background()
 	album, tracks := th.album("Hidden sleeve", 1)

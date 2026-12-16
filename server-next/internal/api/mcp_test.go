@@ -37,6 +37,7 @@ func toolCall(t *testing.T, s *Server, key, tool string, args map[string]any) (t
 // administrator key, read the server's status), whatever the key may do elsewhere; each acts
 // as the key, within what its profile may see. "Assistants" off closes the address.
 func TestAssistant(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, owner := th.s, th.owner.AccessToken
 	var admin KeyCreated
@@ -133,6 +134,7 @@ func TestAssistant(t *testing.T) {
 // title that profile may not see; and a tool call the server did not carry out is reported as
 // failed, never as done.
 func TestAssistantSeesOnlyWhatItsProfileMay(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	on := true
 	status(t, th.s, "PUT", "/v1/admin/settings/integrations", th.owner.AccessToken, IntegrationSettingsEdit{Assistants: &on})

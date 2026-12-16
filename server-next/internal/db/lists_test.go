@@ -42,6 +42,7 @@ func profileID(t *testing.T, d *db.DB, v db.Viewer) string {
 // A playlist keeps its maker's order through adds, moves and removals, holds a title twice,
 // and a profile it is shared with sees only the titles it may see, in counts as well.
 func TestPlaylistOrderAndWhatAReaderSees(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 600)
 	owner, child := l.all, l.viewers[9] // the seeder's profile limited by rating
 	films := everything(t, l.d, owner, db.ItemQuery{Library: l.libs[0].PublicID, Kinds: []db.ItemKind{db.KindMovie}, Limit: 200})
@@ -154,6 +155,7 @@ func TestPlaylistOrderAndWhatAReaderSees(t *testing.T) {
 // Moving entries over and over into the same place runs out of room between two positions;
 // the list is numbered afresh and keeps its order.
 func TestListRenumbersWhenAGapRunsOut(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 300)
 	owner := l.all
 	films := everything(t, l.d, owner, db.ItemQuery{Library: l.libs[0].PublicID, Kinds: []db.ItemKind{db.KindMovie}, Limit: 20})[:20]
@@ -185,6 +187,7 @@ func TestListRenumbersWhenAGapRunsOut(t *testing.T) {
 // may not see: every entry route answers not found for it, as for an entry that is not there,
 // and no count includes it.
 func TestAnEditorCannotReachAnEntryItMayNotSee(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 600)
 	owner, child := l.all, l.viewers[9]
 	films := everything(t, l.d, owner, db.ItemQuery{Library: l.libs[0].PublicID, Kinds: []db.ItemKind{db.KindMovie}, Limit: 200})
@@ -237,6 +240,7 @@ func TestAnEditorCannotReachAnEntryItMayNotSee(t *testing.T) {
 // read and play it and cannot change it, and see only its titles they may see. One holding
 // nothing a profile may see is not there for that profile.
 func TestCollectionVisibleToEveryone(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 600)
 	owner, child, other := l.all, l.viewers[9], l.viewers[1]
 	films := everything(t, l.d, owner, db.ItemQuery{Library: l.libs[0].PublicID, Kinds: []db.ItemKind{db.KindMovie}, Limit: 200})
@@ -313,6 +317,7 @@ func TestCollectionVisibleToEveryone(t *testing.T) {
 
 // A list read backwards (order=desc) starts at its last entry: Move to bottom and an Undo of a first entry name it.
 func TestAListReadBackwardsStartsAtItsLastEntry(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 600)
 	films := everything(t, l.d, l.all, db.ItemQuery{Library: l.libs[0].PublicID, Kinds: []db.ItemKind{db.KindMovie}, Limit: 3})
 	if len(films) < 3 {
@@ -334,6 +339,7 @@ func TestAListReadBackwardsStartsAtItsLastEntry(t *testing.T) {
 
 // Read backwards a page at a time, a list comes out whole and reversed: every entry once, none skipped.
 func TestAListPagesBackwardsToItsStart(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 600)
 	films := everything(t, l.d, l.all, db.ItemQuery{Library: l.libs[0].PublicID, Kinds: []db.ItemKind{db.KindMovie}, Limit: 7})
 	if len(films) < 7 {

@@ -11,6 +11,7 @@ import (
 // A whole-view edit reaches beyond its first page even when the edit removes titles from
 // the filter. Refresh uses that view too; explicit selections and role checks still work.
 func TestMetadataJobsOnAWholeView(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "the.matrix.1999.1080p.mkv", "Heat (1995).mkv")
 	ctx := context.Background()
 	libs, err := sh.s.db.AllLibraries(ctx)

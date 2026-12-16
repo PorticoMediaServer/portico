@@ -7,6 +7,7 @@ import (
 )
 
 func TestRemovedEpisodeDoesNotRestoreItsStillHiddenShowsName(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, owner := th.s, th.owner.AccessToken
 	ctx := context.Background()

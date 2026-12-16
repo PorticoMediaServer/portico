@@ -9,6 +9,7 @@ import (
 )
 
 func TestGenresDoNotSpendTheirCandidatesOnHiddenTitles(t *testing.T) {
+	t.Parallel()
 	s := newShelf(t)
 	for n := range 51 {
 		it := film(fmt.Sprintf("Genre scope %02d", n))
@@ -39,6 +40,7 @@ func TestGenresDoNotSpendTheirCandidatesOnHiddenTitles(t *testing.T) {
 }
 
 func TestSearchTotalsRecheckCurrentRatingBeforeFollowerCatchesUp(t *testing.T) {
+	t.Parallel()
 	s := newShelf(t)
 	it := film("Uniquevisibilityscope")
 	it.RatingAge = new(6)
@@ -244,6 +246,7 @@ func TestSearchHiddenWorkReturnsACursorWithoutLosingVisiblePeople(t *testing.T) 
 }
 
 func TestSearchBulkBacklogCountsOnlyCurrentVisibleTitles(t *testing.T) {
+	t.Parallel()
 	s := newShelf(t)
 	for n := range 101 {
 		it := film(fmt.Sprintf("Bulkscope %03d", n))

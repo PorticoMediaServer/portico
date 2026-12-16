@@ -13,7 +13,8 @@ import (
 // a whole library are counted by shortcuts that know nothing of filters; this is what holds
 // them to standing aside when there is one.
 func TestAFilteredTotalIsTheSizeOfTheFilteredList(t *testing.T) {
-	l := newLibrary(t, 1500)
+	t.Parallel()
+	l := newLibrary(t, raceItems(1500, 600))
 	viewers := map[string]db.Viewer{"unrestricted": l.all, "label": l.viewers[7], "library": l.viewers[8], "rating": l.viewers[9]}
 	filters := map[string]db.Condition{
 		"released in the nineties": {Field: "released", Values: []string{"1990-01-01..1999-12-31"}},

@@ -13,6 +13,7 @@ import (
 )
 
 func TestEndToEndScanMetadataAndDeleteFilesServerDataIsolation(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 
@@ -232,6 +233,7 @@ func TestEndToEndScanMetadataAndDeleteFilesServerDataIsolation(t *testing.T) {
 }
 
 func TestDeleteFilesSymlinkGraphProperty(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	root := filepath.Join(t.TempDir(), "lib")
 	benignDir := t.TempDir()

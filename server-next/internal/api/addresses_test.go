@@ -22,6 +22,7 @@ import (
 // through the router; the public address follows at the public port. Addresses that are not
 // on the home networks, the machine itself, and public addresses of the machine are not home.
 func TestHomeAddressesComeFirst(t *testing.T) {
+	t.Parallel()
 	ip := netip.MustParseAddr
 	networks := auth.Networks{Home: []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24"), netip.MustParsePrefix("10.8.0.0/16")}}
 	mine := []interfaceAddress{{"lo", ip("127.0.0.1")}, {"docker0", ip("172.17.0.1")}, {"eth1", ip("10.8.0.5")},
@@ -53,6 +54,7 @@ func TestHomeAddressesComeFirst(t *testing.T) {
 
 // A server that listens only on this machine publishes nothing.
 func TestLoopbackServerPublishesNoAddresses(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	if got := s.PublishedAddresses(); len(got) != 0 {
 		t.Fatalf("a loopback-only server publishes %+v", got)
@@ -62,6 +64,7 @@ func TestLoopbackServerPublishesNoAddresses(t *testing.T) {
 // Container bridges, virtual machine bridges and VPN tunnels are never home addresses, and
 // with no router found they cannot push the real home address out of the four.
 func TestVirtualInterfacesAreNotHome(t *testing.T) {
+	t.Parallel()
 	ip := netip.MustParseAddr
 	networks := auth.Networks{Home: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12"),
 		netip.MustParsePrefix("192.168.0.0/16")}}
@@ -77,6 +80,7 @@ func TestVirtualInterfacesAreNotHome(t *testing.T) {
 
 // Only an address the internet can route to is published as the public one.
 func TestOnlyARoutableAddressIsPublishedAsPublic(t *testing.T) {
+	t.Parallel()
 	for _, reported := range []string{"100.64.3.9", "0.0.0.0", "127.0.0.1", "169.254.1.1", "224.0.0.1", "10.0.0.1"} {
 		if got := publish(nil, 32500, reported, 32500, ""); len(got) != 0 {
 			t.Errorf("%s was published as the public address: %+v", reported, got)
@@ -90,6 +94,7 @@ func TestOnlyARoutableAddressIsPublishedAsPublic(t *testing.T) {
 // Under Enhanced, the name this server publishes for its public address is one it answers at:
 // an app away from home is given that name and nothing else. A zone alone puts Enhanced in force.
 func TestEnhancedAnswersAtThePublishedPorticoName(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := setupFrom(t, s, "127.0.0.1", SetupRemote{}).AccessToken
 	reach(s, "POST", "/v1/setup/finish", owner, "127.0.0.1", "localhost", false, SetupFinish{})
@@ -116,6 +121,7 @@ func TestEnhancedAnswersAtThePublishedPorticoName(t *testing.T) {
 }
 
 func TestIPv6NameUsesServicesCanonicalEdgeCompression(t *testing.T) {
+	t.Parallel()
 	if got := porticoName(netip.MustParseAddr("2606:4700::"), "fixture.portico.direct"); got != "2606-4700-0-0-0-0-0-0.fixture.portico.direct" {
 		t.Fatal(got)
 	}
@@ -123,6 +129,7 @@ func TestIPv6NameUsesServicesCanonicalEdgeCompression(t *testing.T) {
 
 // The saved choice filters local routes; losing it restores automatic discovery.
 func TestPreferredNetworkInterface(t *testing.T) {
+	t.Parallel()
 	ip := netip.MustParseAddr
 	all := []discovery.DiscoveryInterface{{Name: "eth0", Addresses: []string{"192.168.1.2"}}, {Name: "wg0", Addresses: []string{"10.1.0.2"}}}
 	mine := []interfaceAddress{{"eth0", ip("192.168.1.2")}, {"wg0", ip("10.1.0.2")}}
@@ -154,6 +161,7 @@ func TestPreferredNetworkInterface(t *testing.T) {
 // Home IPv6 addresses (ULA or global in the home networks) are advertised after IPv4
 // addresses (preserving IPv4 priority), while link-local IPv6 is excluded.
 func TestHomeAddressesIncludeRoutableIPv6AfterIPv4(t *testing.T) {
+	t.Parallel()
 	ip := netip.MustParseAddr
 	networks := auth.Networks{Home: []netip.Prefix{
 		netip.MustParsePrefix("192.168.1.0/24"),
@@ -173,6 +181,7 @@ func TestHomeAddressesIncludeRoutableIPv6AfterIPv4(t *testing.T) {
 
 // underOwnZone accepts the IPv6 mapped external port as well as listen/public/IPv4 ports.
 func TestUnderOwnZoneAcceptsIPv6MappedPort(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	s.access.mu.Lock()
 	s.access.listenPort = 32400
@@ -232,6 +241,7 @@ func TestUnderOwnZoneAcceptsIPv6MappedPort(t *testing.T) {
 
 // CGNAT and Double-NAT suppress unreachable IPv4 public routes and surface diagnostics in RemoteAccessStatus.
 func TestCGNATAndDoubleNATDetection(t *testing.T) {
+	t.Parallel()
 	if code, _ := ipv4NATIssue(portmap.Status{State: "open", ExternalIP: "198.51.100.7"}, "198.51.100.7"); code != "" {
 		t.Fatalf("matching public IP flagged as %q", code)
 	}

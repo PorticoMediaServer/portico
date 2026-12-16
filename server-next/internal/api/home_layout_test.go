@@ -8,6 +8,7 @@ import (
 // Customize Home, saved as the profile's settings, changes the order and the rows of that
 // profile's Home only, and Continue Watching cannot be hidden.
 func TestHomeFollowsTheSavedLayout(t *testing.T) {
+	t.Parallel()
 	s, token, limited := seeded(t)
 	films := get[Libraries](t, s, token, "/v1/libraries").Items[0].ID
 	for _, who := range []string{token, limited} {

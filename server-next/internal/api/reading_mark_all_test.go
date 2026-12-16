@@ -11,6 +11,7 @@ import (
 // same view its count read. A book already read that the person is reading again is not in that
 // view: its place survives, and only the unread titles are written.
 func TestMarkAllReadMarksOnlyTheUnreadAndKeepsAReadBooksPlace(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	token := b.owner.AccessToken
 	var books string

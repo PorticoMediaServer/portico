@@ -20,6 +20,97 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 )
 
+type dbTemplateEntry struct {
+	once sync.Once
+	dir  string
+	err  error
+}
+
+var (
+	testDBTemplatesMu  sync.Mutex
+	testDBTemplateRoot string
+	emptyDBTemplate    dbTemplateEntry
+	seededDBTemplates  = map[int]*dbTemplateEntry{}
+)
+
+func cleanupTestDBTemplates() {
+	testDBTemplatesMu.Lock()
+	root := testDBTemplateRoot
+	testDBTemplateRoot = ""
+	clear(seededDBTemplates)
+	testDBTemplatesMu.Unlock()
+	if root != "" {
+		_ = os.RemoveAll(root)
+	}
+}
+
+func ensureTemplateRootLocked() (string, error) {
+	if testDBTemplateRoot == "" {
+		root, err := os.MkdirTemp("", "portico-api-test-tpl-*")
+		if err != nil {
+			return "", err
+		}
+		testDBTemplateRoot = root
+	}
+	return testDBTemplateRoot, nil
+}
+
+func copyFileBytes(src, dst string) error {
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, data, 0o600)
+}
+
+func copyTemplateDB(srcDir, dstMainPath string) error {
+	if err := copyFileBytes(filepath.Join(srcDir, "main.db"), dstMainPath); err != nil {
+		return err
+	}
+	srcGuide := filepath.Join(srcDir, "guide.db")
+	dstGuide := filepath.Join(filepath.Dir(dstMainPath), "guide.db")
+	if _, err := os.Stat(srcGuide); err == nil {
+		if _, err := os.Stat(dstGuide); os.IsNotExist(err) {
+			if err := copyFileBytes(srcGuide, dstGuide); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func getEmptyDBTemplate(t *testing.T) string {
+	t.Helper()
+	emptyDBTemplate.once.Do(func() {
+		testDBTemplatesMu.Lock()
+		root, err := ensureTemplateRootLocked()
+		testDBTemplatesMu.Unlock()
+		if err != nil {
+			emptyDBTemplate.err = err
+			return
+		}
+		tplDir := filepath.Join(root, "empty")
+		if err := os.MkdirAll(tplDir, 0o700); err != nil {
+			emptyDBTemplate.err = err
+			return
+		}
+		d, err := db.Open(context.Background(), filepath.Join(tplDir, "main.db"))
+		if err != nil {
+			emptyDBTemplate.err = err
+			return
+		}
+		if err := d.Close(); err != nil {
+			emptyDBTemplate.err = err
+			return
+		}
+		emptyDBTemplate.dir = tplDir
+	})
+	if emptyDBTemplate.err != nil {
+		t.Fatal(emptyDBTemplate.err)
+	}
+	return emptyDBTemplate.dir
+}
+
 func newTestServer(t *testing.T) *Server {
 	t.Helper()
 	return openTestServer(t, filepath.Join(t.TempDir(), "main.db"))
@@ -33,10 +124,14 @@ func openTestServer(t *testing.T, path string) *Server {
 	// Private, as the program makes its data folder (a test's own folder is 0755), so that
 	// no test but the one about it has the data folder alert.
 	os.Chmod(filepath.Dir(path), 0o700)
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		_ = copyTemplateDB(getEmptyDBTemplate(t), path)
+	}
 	d, err := db.Open(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	d.SkipDiskSync()
 	t.Cleanup(func() { closeDB(d) })
 	ctx, cancel := context.WithCancel(context.Background())
 	s, err := New(ctx, d, filepath.Dir(path), "test", slog.New(slog.NewTextHandler(testLog(), nil)))
@@ -126,6 +221,7 @@ func call(t *testing.T, s *Server, method, path, token string, body, out any) *h
 // A fresh server says it needs setup, and every refusal, including the router's own, uses
 // the one error format with the request id that is also in the header.
 func TestSystemAndTheErrorFormat(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	var system System
 	if w := call(t, s, "GET", "/v1/system", "", nil, &system); w.Code != 200 {
@@ -180,6 +276,7 @@ func TestSystemAndTheErrorFormat(t *testing.T) {
 
 // A route that needs a sign-in refuses a missing or made-up token before reading the body.
 func TestSignedInRoutesRefuseWithoutAToken(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	Handle(s, "POST /v1/test/private", SignedIn, func(r *http.Request, _ None) (None, error) { return None{}, nil })
 	for _, token := range []string{"", "made-up"} {

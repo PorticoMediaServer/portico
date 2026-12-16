@@ -9,6 +9,7 @@ import (
 )
 
 func TestOwnerShowDisplayIsSharedAndEpisodesPageAcrossSeasons(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	episode := get[Item](t, th.s, th.owner.AccessToken, "/v1/items/"+th.eps[0])
 	show := get[Item](t, th.s, th.owner.AccessToken, "/v1/items/"+episode.RootID)

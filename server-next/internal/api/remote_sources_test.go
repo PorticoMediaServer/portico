@@ -14,6 +14,7 @@ import (
 // it and disconnects it. Its password is never sent back, is not in the database as typed,
 // and goes to no other address without being typed again. An admin cannot touch sources.
 func TestRemoteSources(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s := openTestServer(t, filepath.Join(dir, "main.db"))
 	owner := onMainProfile(t, s)

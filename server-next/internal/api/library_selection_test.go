@@ -11,6 +11,7 @@ import (
 // more than 200 at once is refused and never split, and nobody else may. An edit of a library
 // made on an out-of-date copy is refused.
 func TestTheOwnerDeletesASelectionAndEditsAreNotLost(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	root := filepath.Join(t.TempDir(), "films")

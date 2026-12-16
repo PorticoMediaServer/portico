@@ -3,6 +3,7 @@ package api
 import "testing"
 
 func TestAControllerSeesThePlayingVersionAndTracks(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	phone := th.owner.AccessToken
 	tv := onMain(t, th.s, signIn(t, th.s, 1)).AccessToken
