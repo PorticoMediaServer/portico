@@ -1,5 +1,15 @@
-# Intel/AMD TrueNAS SCALE 24.10+ custom app (Install via YAML). Replace host paths with
-# datasets on a local pool; import this compose document through Apps.
+# Portico Media Server (Intel / AMD GPU) — TrueNAS SCALE 24.10+ Custom App
+# Install via: Apps -> Discover Apps -> Install via YAML
+#
+# Before clicking Save:
+#   1. Replace `/mnt/pool/...` below with your real pool and dataset paths.
+#   2. Create datasets for `/config` and `/transcode` on a local pool (owned by
+#      the built-in `apps` user/group, UID 568 / GID 568).
+#   3. Grant `apps` (UID/GID 568) read access to your media dataset(s).
+#   4. Set `TZ` to your IANA time zone (for example, America/New_York).
+#
+# The container bundles Intel/AMD userspace drivers and automatically discovers
+# the host `/dev/dri` render-node GIDs at startup.
 services:
   portico:
     image: ghcr.io/porticomediaserver/portico-server:latest
@@ -13,10 +23,12 @@ services:
       TZ: "Etc/UTC"
     ports:
       - "32500:32500"
+    # Optional: for LAN auto-discovery (mDNS UDP 5353 and DLNA SSDP UDP 1900),
+    # remove `ports:` above and uncomment `network_mode: host` below.
+    # network_mode: host
     volumes:
       - /mnt/pool/apps/portico:/config
       - /mnt/pool/transcode/portico:/transcode
       - /mnt/pool/media:/media:ro
     devices:
       - /dev/dri:/dev/dri
-    # Entrypoint discovers the actual device GIDs. Host render nodes must exist.

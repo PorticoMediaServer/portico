@@ -1,19 +1,31 @@
 <?xml version="1.0"?>
 <Container version="2">
-  <Name>Portico-NVIDIA</Name><Repository>ghcr.io/porticomediaserver/portico-server:latest</Repository>
-  <Registry>https://ghcr.io/porticomediaserver/portico-server</Registry><Network>bridge</Network><Privileged>false</Privileged>
-  <Support>https://github.com/PorticoMediaServer/portico/issues</Support><Project>https://getportico.tv</Project>
-  <Overview>Portico media server. Install the Nvidia Driver plugin and choose the GPU UUID, or keep all GPUs. Store the database on a local cache pool. /mnt/user/appdata is the conventional mapping; prefer /mnt/cache/appdata/portico to avoid the FUSE pool.</Overview>
-  <WebUI>http://[IP]:[PORT:32500]/</WebUI><Category>MediaServer:Video</Category>
-  <Config Name="Data" Target="/config" Default="/mnt/user/appdata/portico" Mode="rw" Description="Persistent data. Prefer a local cache-pool path such as /mnt/cache/appdata/portico." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/portico</Config>
-  <Config Name="Transcode" Target="/transcode" Default="/mnt/cache/appdata/portico-transcode" Mode="rw" Description="Fast local disk folder for conversions. They are temporary and never backed up." Type="Path" Display="always" Required="false" Mask="false">/mnt/cache/appdata/portico-transcode</Config>
-  <Config Name="Media" Target="/media" Default="/mnt/user/media" Mode="ro" Description="Your media library" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/media</Config>
-  <Config Name="Web" Target="32500" Default="32500" Mode="tcp" Type="Port" Display="always" Required="true" Mask="false">32500</Config>
-  <Config Name="PUID" Target="PUID" Default="99" Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
-  <Config Name="PGID" Target="PGID" Default="100" Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
-  <Config Name="UMASK" Target="UMASK" Default="0077" Type="Variable" Display="advanced" Required="true" Mask="false">0077</Config>
-  <Config Name="TZ" Target="TZ" Default="Etc/UTC" Type="Variable" Display="advanced" Required="true" Mask="false">Etc/UTC</Config>
-  <ExtraParams>--runtime=nvidia --gpus=all --stop-timeout 45 --env PORTICO_PLATFORM=unraid</ExtraParams>
-  <Config Name="NVIDIA_VISIBLE_DEVICES" Target="NVIDIA_VISIBLE_DEVICES" Default="all" Type="Variable" Display="always" Required="true" Mask="false">all</Config>
-  <Config Name="NVIDIA_DRIVER_CAPABILITIES" Target="NVIDIA_DRIVER_CAPABILITIES" Default="compute,video,utility" Type="Variable" Display="advanced" Required="true" Mask="false">compute,video,utility</Config>
+  <Name>Portico-NVIDIA</Name>
+  <Repository>ghcr.io/porticomediaserver/portico-server:latest</Repository>
+  <Registry>https://ghcr.io/porticomediaserver/portico-server</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/PorticoMediaServer/portico/issues</Support>
+  <Project>https://getportico.tv</Project>
+  <ReadMe>https://github.com/PorticoMediaServer/portico/blob/main/INSTALLING.md#unraid</ReadMe>
+  <Overview>Portico media server preconfigured for NVIDIA hardware transcoding on Unraid. Install the Nvidia Driver plugin from Community Applications first, then keep NVIDIA_VISIBLE_DEVICES set to all or paste a specific GPU UUID from Settings -&gt; Nvidia Driver. Store /config on a local cache pool (prefer /mnt/cache/appdata/portico over /mnt/user/appdata/portico to bypass Unraid FUSE overhead on SQLite). On first start, open the WebUI and enter the setup code printed in the container logs or /config/setup-code.txt.</Overview>
+  <Category>MediaServer:Video MediaServer:Music MediaServer:Books</Category>
+  <WebUI>http://[IP]:[PORT:32500]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/PorticoMediaServer/portico/main/packaging/unraid/portico-nvidia.xml</TemplateURL>
+  <Icon>https://getportico.tv/icon-512.png</Icon>
+  <ExtraParams>--runtime=nvidia --stop-timeout 45</ExtraParams>
+  <Date>2026-12-16</Date>
+  <Config Name="Web UI &amp; Streaming Port" Target="32500" Default="32500" Mode="tcp" Description="TCP port for Portico Web and client connections (handles both HTTP and HTTPS on the same port)." Type="Port" Display="always" Required="true" Mask="false">32500</Config>
+  <Config Name="Data" Target="/config" Default="/mnt/user/appdata/portico" Mode="rw" Description="Persistent server data (database, keys, artwork, backups, logs). Prefer a local cache-pool path such as /mnt/cache/appdata/portico to avoid FUSE overhead." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/portico</Config>
+  <Config Name="Transcode" Target="/transcode" Default="/mnt/cache/appdata/portico-transcode" Mode="rw" Description="Fast local disk folder for temporary conversions. Conversions are temporary and never backed up." Type="Path" Display="always" Required="false" Mask="false">/mnt/cache/appdata/portico-transcode</Config>
+  <Config Name="Media" Target="/media" Default="/mnt/user/media" Mode="ro" Description="Your media library share (mounted read-only by default). Add additional Path mappings if your libraries live in separate shares." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/media</Config>
+  <Config Name="NVIDIA Visible Devices" Target="NVIDIA_VISIBLE_DEVICES" Default="all" Mode="" Description="Set to 'all' to expose all NVIDIA GPUs, or paste a specific GPU UUID from Settings -&gt; Nvidia Driver." Type="Variable" Display="always" Required="true" Mask="false">all</Config>
+  <Config Name="NVIDIA Driver Capabilities" Target="NVIDIA_DRIVER_CAPABILITIES" Default="compute,video,utility" Mode="" Description="NVIDIA runtime capabilities required for hardware decode, encode, and tone mapping." Type="Variable" Display="advanced" Required="true" Mask="false">compute,video,utility</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="User ID to run Portico as (Unraid default: 99 = nobody)." Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group ID to run Portico as (Unraid default: 100 = users)." Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
+  <Config Name="UMASK" Target="UMASK" Default="0077" Mode="" Description="File creation mask for new server files (default 0077 keeps database and keys private)." Type="Variable" Display="advanced" Required="true" Mask="false">0077</Config>
+  <Config Name="Timezone" Target="TZ" Default="Etc/UTC" Mode="" Description="IANA time zone for maintenance schedules and logs (for example, America/New_York or America/Halifax)." Type="Variable" Display="advanced" Required="true" Mask="false">Etc/UTC</Config>
+  <Config Name="Platform" Target="PORTICO_PLATFORM" Default="unraid" Mode="" Description="Identifies this install as Unraid so hardware diagnostics show Unraid-specific guidance." Type="Variable" Display="advanced" Required="false" Mask="false">unraid</Config>
 </Container>
