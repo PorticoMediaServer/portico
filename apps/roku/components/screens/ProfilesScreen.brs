@@ -194,6 +194,7 @@ sub onSelected(event as object)
         m.pinNote.text = result.error.message
     else
         m.note.text = result.error.message
+        if m.top.ready <> true then m.top.ready = true
     end if
 end sub
 

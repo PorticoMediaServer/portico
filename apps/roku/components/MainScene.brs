@@ -34,6 +34,7 @@ sub init()
     m.confirm.observeField("chosen", "onConfirmAnswer")
     m.confirmKind = ""
     m.launchSignalled = false
+    m.launchDialogOpen = false
     m.sheet.observeField("dismissed", "onSheetClosed")
     ' each library's name by id, for the words over a title's menu (kit/CardMenu.brs)
     m.global.addFields({libraryNames: {}})
@@ -68,16 +69,18 @@ sub onLaunchArgs()
     m.task.observeField("serverChanged", "onServerChanged")
     args = m.top.launchArgs
     ' A deep link: Roku started the app to open one title (contentId is the item's id on this server).
-    if args <> invalid and args.contentId <> invalid then m.linked = args
+    if args <> invalid and args.contentId <> invalid and args.contentId <> "" then m.linked = args
     if createObject("roAppInfo").isDev() and args <> invalid
         ' Development builds only: scripts can hand the app a sign-in, or clear it.
         if args.devSignOut <> invalid then storeWrite({origin: "", addresses: "", serverId: "", refreshToken: "", profileId: "", renewalId: ""})
-        ' the shared elements page (design decision 4), for bin/roku-kit; never in a viewer's build
+        ' the shared elements page (design decision 4), for bin/roku-kit; excluded from release packages
         if args.devKit <> invalid
             show("KitScreen")
-            m.screen.active = true
-            signalLaunchComplete()
-            return
+            if m.screen <> invalid
+                m.screen.active = true
+                signalLaunchComplete()
+                return
+            end if
         end if
         if args.devOrigin <> invalid and args.devRefresh <> invalid
             storeWrite({origin: args.devOrigin, addresses: formatJson([args.devOrigin]), serverId: args.devServer, refreshToken: args.devRefresh, installationId: args.devInstallation, profileId: args.devProfile, renewalId: ""})
@@ -165,9 +168,24 @@ sub resetServerState()
     end if
 end sub
 
+' Signal AppDialogInitiate once while a pre-home interactive screen blocks launch (Roku Channel Store cert).
+sub signalDialogInitiate()
+    if m.launchSignalled = true or m.launchDialogOpen = true then return
+    m.launchDialogOpen = true
+    if m.top <> invalid then m.top.signalBeacon("AppDialogInitiate")
+end sub
+
+' Close an open pre-home launch dialog beacon before advancing to Home or AppLaunchComplete.
+sub signalDialogComplete()
+    if m.launchDialogOpen <> true then return
+    m.launchDialogOpen = false
+    if m.top <> invalid then m.top.signalBeacon("AppDialogComplete")
+end sub
+
 ' Signal AppLaunchComplete once when the first usable screen renders (Roku Channel Store cert).
 sub signalLaunchComplete()
     if m.launchSignalled = true then return
+    if m.launchDialogOpen = true then signalDialogComplete()
     m.launchSignalled = true
     if m.top <> invalid then m.top.signalBeacon("AppLaunchComplete")
 end sub
@@ -476,6 +494,7 @@ sub playAudio(ask as object)
     m.rail.visible = false
     resetRailShift()
     player.active = true
+    signalLaunchComplete()
 end sub
 
 ' Go to album or artist from the song's menu: the screen goes (the music carries on) and the page opens.
@@ -592,6 +611,7 @@ sub onOpenAsk(ask as object)
         m.backdrop.tint = ""
         player = push("PlayerScreen")
         player.observeField("closed", "onPlayerClosed")
+        player.observeField("ready", "signalLaunchComplete")
         if ask.queue <> invalid then player.queue = ask.queue     ' a collection's Play all or Shuffle
         player.item = ask.item
         player.startOver = (ask.startOver = true)
@@ -757,18 +777,32 @@ end sub
 
 ' Who's watching, unless there is one profile with no PIN: then there is nothing to ask.
 sub showProfiles(profiles as object)
+    if profiles = invalid or profiles.count() = 0
+        showSignIn()
+        return
+    end if
     show("ProfilesScreen")
     m.screen.serverName = storeRead("serverName")
     m.screen.last = storeRead("profileId")
     m.screen.remember = (m.rememberProfiles = true)
     m.screen.profiles = profiles
     m.screen.observeField("chosen", "onProfileChosen")
+    m.screen.observeField("ready", "onProfilesReady")
     m.screen.active = true
+    if profiles.count() = 1 and profiles[0].pinRequired <> true
+        m.screen.callFunc("chooseOnly")
+    else
+        ' Pre-home interactive user selection: mark dialog duration so Roku subtracts user wait time.
+        signalDialogInitiate()
+    end if
+end sub
+
+sub onProfilesReady()
     signalLaunchComplete()
-    if profiles.count() = 1 and profiles[0].pinRequired <> true then m.screen.callFunc("chooseOnly")
 end sub
 
 sub onProfileChosen(event as object)
+    signalDialogComplete()
     useProfile(event.getData())
 end sub
 
@@ -796,7 +830,7 @@ end sub
 sub onProfiles(event as object)
     if not isCurrentEpoch(event) then return
     result = event.getData()
-    if not result.ok or result.data.items = invalid
+    if not result.ok or result.data = invalid or result.data.items = invalid or result.data.items.count() = 0
         showSignIn()
         return
     end if
@@ -932,7 +966,7 @@ sub showHome(startUnreachable = false as boolean)
     m.rail.visible = true
     m.rail.current = "home"
     m.screen.active = true
-    openLinked()
+    if canOpenDeepLink() then openLinked()
 end sub
 
 sub onHomeRecovered()
@@ -958,13 +992,47 @@ sub onDeepLink()
 end sub
 
 sub openLinked()
-    if m.linked = invalid or m.linked.contentId = invalid or m.linked.contentId = "" then return
-    api("GET", "/v1/items/" + m.linked.contentId, invalid, "onLinked", epochCtx({mediaType: m.linked.mediaType}))
+    if m.linked = invalid or m.linked.contentId = invalid then return
+    id = m.linked.contentId.trim()
+    if id = ""
+        m.linked = invalid
+        return
+    end if
+    mt = ""
+    if m.linked.mediaType <> invalid then mt = lcase(m.linked.mediaType.trim())
     m.linked = invalid
+    if mt = "live"
+        api("GET", "/v1/live/channels?limit=200", invalid, "onLinkedLive", epochCtx({channelId: id}))
+        return
+    end if
+    api("GET", "/v1/items/" + id.encodeUriComponent(), invalid, "onLinked", epochCtx({mediaType: mt}))
+end sub
+
+sub onLinkedLive(event as object)
+    if not isCurrentEpoch(event) then return
+    result = event.getData()
+    ctx = event.getRoSGNode().ctx
+    if result.ok and result.data <> invalid and result.data.items <> invalid
+        for each ch in result.data.items
+            if ch.id = ctx.channelId
+                prepareDeepLinkOpen()
+                onOpenAsk({play: true, item: {kind: "channel", id: ch.id, title: ch.name, channel: ch}})
+                return
+            end if
+        end for
+    end if
+    if m.hasLive = true
+        prepareDeepLinkOpen()
+        showLive()
+        signalLaunchComplete()
+    end if
 end sub
 
 ' Dismiss overlays and cleanly stop any active player before opening a deep-linked destination.
 sub prepareDeepLinkOpen()
+    if m.top <> invalid and (type(m.top) = "roSGNode" or type(m.top) = "Node") and m.top.dialog <> invalid
+        m.top.dialog.close = true
+    end if
     if m.sheet <> invalid
         m.sheet.visible = false
         m.sheetIsOwn = false
@@ -987,7 +1055,7 @@ sub prepareDeepLinkOpen()
     end if
 end sub
 
-' A film, episode, or series asked for by its media type plays at once, as Roku expects;
+' A film, episode, series, or live channel asked for by its media type plays at once, as Roku expects;
 ' a season or an item with no media type opens its page.
 sub onLinked(event as object)
     if not isCurrentEpoch(event) then return
@@ -1004,7 +1072,7 @@ sub onLinked(event as object)
             onOpenAsk({item: item.nextEpisode, play: true})
             return
         end if
-        api("GET", "/v1/items?parent=" + item.id + "&limit=100", invalid, "onLinkedSeasons", epochCtx({show: item}))
+        api("GET", "/v1/items?parent=" + item.id.encodeUriComponent() + "&limit=100", invalid, "onLinkedSeasons", epochCtx({show: item}))
         return
     end if
     if kind = "season" and item.rootId <> invalid and item.rootId <> ""
@@ -1014,11 +1082,13 @@ sub onLinked(event as object)
         if item.libraryId <> invalid then showItem.libraryId = item.libraryId
         prepareDeepLinkOpen()
         onOpenAsk({item: showItem, play: false})
+        signalLaunchComplete()
         return
     end if
-    play = (mt <> "" and mt <> "season" and (kind = "movie" or kind = "episode"))
+    play = (mt <> "" and mt <> "season" and (kind = "movie" or kind = "episode" or kind = "channel"))
     prepareDeepLinkOpen()
     onOpenAsk({item: item, play: play})
+    if not play then signalLaunchComplete()
 end sub
 
 sub onLinkedSeasons(event as object)
@@ -1031,11 +1101,12 @@ sub onLinkedSeasons(event as object)
             if chosen = invalid and season.index <> 0 then chosen = season
         end for
         if chosen = invalid then chosen = result.data.items[0]
-        api("GET", "/v1/items?parent=" + chosen.id + "&limit=1", invalid, "onLinkedEpisode", epochCtx({show: series}))
+        api("GET", "/v1/items?parent=" + chosen.id.encodeUriComponent() + "&limit=1", invalid, "onLinkedEpisode", epochCtx({show: series}))
         return
     end if
     prepareDeepLinkOpen()
     onOpenAsk({item: series, play: false})
+    signalLaunchComplete()
 end sub
 
 sub onLinkedEpisode(event as object)
@@ -1047,6 +1118,7 @@ sub onLinkedEpisode(event as object)
         onOpenAsk({item: result.data.items[0], play: true})
     else
         onOpenAsk({item: series, play: false})
+        signalLaunchComplete()
     end if
 end sub
 

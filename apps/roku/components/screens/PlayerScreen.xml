@@ -21,6 +21,8 @@
     <field id="menu" type="assocarray" alwaysNotify="true"/>
     <field id="menuChosen" type="string" alwaysNotify="true" onChange="onMenuChosen"/>
     <field id="menuClosed" type="boolean" alwaysNotify="true" onChange="onMenuClosed"/>
+    <!-- Set true when playback begins or shows an error state, for cold-launch deep-link AppLaunchComplete. -->
+    <field id="ready" type="boolean" value="false"/>
     <!-- Set true by MainScene to stop playback immediately before replacing the screen (e.g. deep link). -->
     <field id="closeNow" type="boolean" alwaysNotify="true" onChange="onCloseNow"/>
     <field id="cleanup" type="boolean" alwaysNotify="true" onChange="onCloseNow"/>

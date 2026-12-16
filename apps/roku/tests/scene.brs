@@ -232,6 +232,79 @@ sub main()
     onRouteChanged({getData: function() as object : return {origin: "http://first-alt.example", addresses: ["http://first-alt.example"], serverId: "srv_first"} : end function})
     check("stale routeChanged for Server A does not overwrite Server B origin", m.global.origin = "http://second.example" and storeRead("origin") = "http://second.example")
 
+    ' Wave 1 cert: AppDialogInitiate / AppDialogComplete bracket pre-home interactive ProfilesScreen before AppLaunchComplete
+    m.launchSignalled = false
+    m.launchDialogOpen = false
+    m.top.beacons = []
+    m.screens = makeScreens()
+    m.rememberProfiles = false
+    showProfiles([{id: "p1", name: "Alice", pinRequired: false}, {id: "p2", name: "Bob", pinRequired: true}])
+    check("interactive pre-home ProfilesScreen fires AppDialogInitiate (not AppLaunchComplete)", m.top.beacons.count() = 1 and m.top.beacons[0] = "AppDialogInitiate" and m.launchDialogOpen = true and m.launchSignalled = false)
+    m.sent = []
+    onProfileChosen({getData: function() as object : return {profile: {id: "p1", name: "Alice"}, session: {accessToken: "at1", refreshToken: "rt1"}} : end function})
+    check("selecting profile fires AppDialogComplete before Home finishes loading", m.top.beacons.count() = 2 and m.top.beacons[1] = "AppDialogComplete" and m.launchDialogOpen = false and m.launchSignalled = false)
+    signalLaunchComplete()
+    signalDialogInitiate()
+    check("AppLaunchComplete fires after dialog completes and later AppDialogInitiate is ignored", m.top.beacons.count() = 3 and m.top.beacons[2] = "AppLaunchComplete")
+
+    ' Wave 1 cert: single non-PIN profile auto-selects without premature AppLaunchComplete, and fires on error
+    m.launchSignalled = false
+    m.launchDialogOpen = false
+    m.top.beacons = []
+    m.screens = makeScreens()
+    showProfiles([{id: "p1", name: "Solo", pinRequired: false}])
+    check("single non-PIN profile invokes chooseOnly without premature AppLaunchComplete or dialog beacon", m.top.beacons.count() = 0 and m.screen.calledFuncs.count() = 1 and m.screen.calledFuncs[0] = "chooseOnly")
+    onProfilesReady()
+    check("chooseOnly failure fallback (onProfilesReady) fires AppLaunchComplete", m.top.beacons.count() = 1 and m.top.beacons[0] = "AppLaunchComplete")
+
+    ' Wave 1 cert: empty profile list falls back to SignInScreen and fires AppLaunchComplete
+    m.launchSignalled = false
+    m.launchDialogOpen = false
+    m.top.beacons = []
+    m.screens = makeScreens()
+    onProfiles({data: {ok: true, data: {items: []}}, getData: function() as object : return m.data : end function})
+    check("empty /v1/profiles falls back to SignInScreen and signals AppLaunchComplete", m.screen.subtype() = "SignInScreen" and m.top.beacons.count() = 1 and m.top.beacons[0] = "AppLaunchComplete")
+
+    ' Wave 1 cert: deep link queued while signed out or while server starts unreachable, and URL-encodes contentId
+    m.launchSignalled = false
+    m.launchDialogOpen = false
+    m.top.beacons = []
+    m.entered = false
+    m.screens = makeScreens()
+    m.screen = m.screens.createChild("SignInScreen")
+    m.sent = []
+    m.top.deepLink = {contentId: "mv/special?x=1", mediaType: "movie"}
+    onDeepLink()
+    check("deep link arriving while signed out waits in m.linked without firing API", m.linked <> invalid and m.sent.count() = 0)
+    showHome(true)
+    check("startUnreachable preserves pending deep link instead of dropping it", m.linked <> invalid and m.sent.count() = 0)
+    showHome(false)
+    foundEncoded = false
+    for each req in m.sent
+        if req.path = "/v1/items/mv%2Fspecial%3Fx%3D1" then foundEncoded = true
+    end for
+    check("signed-in Home opens queued deep link with URL-encoded contentId", m.linked = invalid and foundEncoded = true)
+
+    ' Wave 1 cert: mediaType=live deep link fetches /v1/live/channels and opens matching channel in PlayerScreen
+    m.entered = true
+    m.screens = makeScreens()
+    m.screen = m.screens.createChild("HomeScreen")
+    m.sent = []
+    m.top.deepLink = {contentId: "ch_7", mediaType: "live"}
+    onDeepLink()
+    check("live deep link queries /v1/live/channels", m.sent.count() = 1 and m.sent[0].path = "/v1/live/channels?limit=200")
+    onLinkedLive({data: {ok: true, data: {items: [{id: "ch_7", name: "News 7", number: "7.1"}]}},
+        node: {ctx: {channelId: "ch_7"}},
+        getData: function() as object : return m.data : end function,
+        getRoSGNode: function() as object : return m.node : end function})
+    check("live deep link tunes matching channel in PlayerScreen", m.screen.subtype() = "PlayerScreen" and m.screen.item.kind = "channel" and m.screen.item.id = "ch_7")
+
+    ' Wave 1 cert: release package excluding KitScreen never crashes show("KitScreen")
+    m.screens = makeScreens()
+    m.screens.missingKind = "KitScreen"
+    show("KitScreen")
+    check("show(""KitScreen"") leaves m.screen invalid without crashing when KitScreen is excluded", m.screen = invalid)
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 
@@ -248,20 +321,22 @@ end sub
 function makeNode(kind as string) as object
     return {
         _kind: kind, visible: true, active: false, art: "", item: invalid, closeNow: false, cleanup: false, startUnreachable: false,
-        unobserved: [],
+        unobserved: [], calledFuncs: [],
         subtype: function() as string : return m._kind : end function,
-        hasField: function(f as string) as boolean : return f = "closeNow" or f = "covered" or f = "quiet" or f = "menu" or f = "cleanup" or f = "art" or f = "open" : end function,
+        hasField: function(f as string) as boolean : return f = "closeNow" or f = "covered" or f = "quiet" or f = "menu" or f = "cleanup" or f = "art" or f = "open" or f = "ready" : end function,
         observeField: sub(f as string, cb as string) : end sub,
-        unobserveField: sub(f as string) : m.unobserved.push(f) : end sub
+        unobserveField: sub(f as string) : m.unobserved.push(f) : end sub,
+        callFunc: sub(name as string) : m.calledFuncs.push(name) : end sub
     }
 end function
 
 function makeScreens() as object
     return {
-        children: [], translation: [0, 0],
+        children: [], translation: [0, 0], missingKind: "",
         getChildCount: function() as integer : return m.children.count() : end function,
         getChild: function(i as integer) as object : return m.children[i] : end function,
-        createChild: function(kind as string) as object
+        createChild: function(kind as string) as dynamic
+            if m.missingKind <> "" and kind = m.missingKind then return invalid
             n = makeNode(kind)
             m.children.push(n)
             return n
@@ -289,6 +364,10 @@ function makeSceneTop() as object
             return invalid
         end function
     }
+end function
+
+function addressShown(origin as string) as string
+    return origin
 end function
 
 function faceColour(name as dynamic) as string

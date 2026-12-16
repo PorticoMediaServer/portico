@@ -15,6 +15,8 @@
     <field id="active" type="boolean" alwaysNotify="true" onChange="onActive"/>
     <!-- Set when a profile is chosen: {session, profile, pinToken} (pinToken when its PIN is to be remembered). -->
     <field id="chosen" type="assocarray"/>
+    <!-- Set true if auto-selection fails and the screen stays up, so MainScene can fire AppLaunchComplete. -->
+    <field id="ready" type="boolean" value="false"/>
     <field id="cleanup" type="boolean" alwaysNotify="true" onChange="onCleanup"/>
     <function name="chooseOnly"/>
   </interface>
