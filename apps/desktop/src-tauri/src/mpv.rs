@@ -232,13 +232,19 @@ fn binary() -> std::path::PathBuf {
 
 /// The command that starts mpv. The macOS app ships MoltenVK, the only Vulkan driver a Mac has,
 /// beside its mpv; the Vulkan loader never looks there by itself, so it is told where the
-/// driver's manifest is, or mpv has nothing to draw with.
+/// driver's manifest is, or mpv has nothing to draw with. On Windows, `CREATE_NO_WINDOW` prevents
+/// a console window from flashing behind the app or mpv's own video window.
 fn command(binary: &std::path::Path) -> Command {
     let mut command = Command::new(binary);
     let manifest = binary.parent().filter(|_| binary.is_absolute()).map(|dir| dir.join("lib").join("MoltenVK_icd.json"));
     if let Some(manifest) = manifest.filter(|path| path.is_file()) {
         // VK_ICD_FILENAMES is the same setting under the name older loaders read.
         command.env("VK_DRIVER_FILES", &manifest).env("VK_ICD_FILENAMES", &manifest);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     command
 }
@@ -253,11 +259,6 @@ pub fn available() -> bool {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        }
         cmd.status().is_ok_and(|status| status.success())
     })
 }
@@ -379,6 +380,41 @@ fn read_state(running: &mut Running) -> Result<Reading, String> {
     })
 }
 
+/// Optional desktop mpv audio output configuration read from `PORTICO_MPV_AUDIO_SPDIF`
+/// and `PORTICO_MPV_AUDIO_EXCLUSIVE`, surfaced to the web layer so capability negotiation
+/// and `MpvPlayer` stay aligned with mpv's launch flags.
+#[derive(Serialize, Debug, Clone, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioOptions {
+    pub passthrough: bool,
+    pub passthrough_codecs: Vec<String>,
+    pub audio_exclusive: bool,
+}
+
+fn parse_env_truthy(raw: Option<&str>) -> bool {
+    raw.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+}
+
+fn audio_options_from(spdif: Option<&str>, exclusive: Option<&str>) -> (Option<String>, AudioOptions) {
+    let spdif_clean = spdif.and_then(sanitize_spdif_codecs);
+    let passthrough_codecs: Vec<String> = spdif_clean
+        .as_deref()
+        .map(|s| s.split(',').map(str::to_owned).collect())
+        .unwrap_or_default();
+    let options = AudioOptions {
+        passthrough: !passthrough_codecs.is_empty(),
+        passthrough_codecs,
+        audio_exclusive: parse_env_truthy(exclusive),
+    };
+    (spdif_clean, options)
+}
+
+pub fn audio_options() -> AudioOptions {
+    let spdif = std::env::var("PORTICO_MPV_AUDIO_SPDIF").ok();
+    let exclusive = std::env::var("PORTICO_MPV_AUDIO_EXCLUSIVE").ok();
+    audio_options_from(spdif.as_deref(), exclusive.as_deref()).1
+}
+
 /// Validates an optional S/PDIF/HDMI bitstream passthrough codec list.
 fn sanitize_spdif_codecs(raw: &str) -> Option<String> {
     const ALLOWED: &[&str] = &["ac3", "eac3", "dts", "dts-hd", "truehd"];
@@ -416,15 +452,13 @@ impl Mpv {
         .into_iter()
         .map(str::to_owned)
         .collect();
-        if let Ok(spdif) = std::env::var("PORTICO_MPV_AUDIO_SPDIF")
-            && let Some(clean) = sanitize_spdif_codecs(&spdif)
-        {
+        let spdif_env = std::env::var("PORTICO_MPV_AUDIO_SPDIF").ok();
+        let exclusive_env = std::env::var("PORTICO_MPV_AUDIO_EXCLUSIVE").ok();
+        let (spdif_clean, options) = audio_options_from(spdif_env.as_deref(), exclusive_env.as_deref());
+        if let Some(clean) = spdif_clean {
             args.push(format!("--audio-spdif={clean}"));
         }
-        if std::env::var("PORTICO_MPV_AUDIO_EXCLUSIVE")
-            .ok()
-            .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
-        {
+        if options.audio_exclusive {
             args.push("--audio-exclusive=yes".to_owned());
         }
         args.extend(extra.iter().map(|s| (*s).to_owned()));
@@ -803,7 +837,17 @@ impl Mpv {
             }
             "mute" => json!(["set_property", "mute", value != 0.0]),
             "fullscreen" => json!(["set_property", "fullscreen", value != 0.0]),
-            "audio-spdif" => json!(["set_property", "audio-spdif", if value != 0.0 { "ac3,eac3,dts,dts-hd,truehd" } else { "" }]),
+            "audio-spdif" => {
+                let codecs = if value != 0.0 {
+                    std::env::var("PORTICO_MPV_AUDIO_SPDIF")
+                        .ok()
+                        .and_then(|raw| sanitize_spdif_codecs(&raw))
+                        .unwrap_or_else(|| "ac3,eac3,dts,dts-hd,truehd".to_owned())
+                } else {
+                    String::new()
+                };
+                json!(["set_property", "audio-spdif", codecs])
+            }
             "audio-exclusive" => json!(["set_property", "audio-exclusive", value != 0.0]),
             "stop" => json!(["stop"]),
             _ => return Err("invalid_command".into()),
@@ -1067,6 +1111,38 @@ mod tests {
         assert_eq!(sanitize_spdif_codecs(""), None);
         assert_eq!(sanitize_spdif_codecs("ac3;rm -rf /"), None);
         assert_eq!(sanitize_spdif_codecs("unknown_codec"), None);
+    }
+
+    #[test]
+    fn audio_options_from_reflects_valid_spdif_and_exclusive_flags() {
+        let (spdif, opts) = audio_options_from(None, None);
+        assert_eq!(spdif, None);
+        assert_eq!(opts, AudioOptions { passthrough: false, passthrough_codecs: vec![], audio_exclusive: false });
+
+        let (spdif, opts) = audio_options_from(Some("ac3, truehd"), Some("1"));
+        assert_eq!(spdif.as_deref(), Some("ac3,truehd"));
+        assert_eq!(
+            opts,
+            AudioOptions {
+                passthrough: true,
+                passthrough_codecs: vec!["ac3".into(), "truehd".into()],
+                audio_exclusive: true,
+            }
+        );
+
+        let (spdif, opts) = audio_options_from(Some("invalid"), Some("YES"));
+        assert_eq!(spdif, None);
+        assert_eq!(opts, AudioOptions { passthrough: false, passthrough_codecs: vec![], audio_exclusive: true });
+
+        let (_, opts) = audio_options_from(Some("dts"), Some("false"));
+        assert_eq!(
+            opts,
+            AudioOptions {
+                passthrough: true,
+                passthrough_codecs: vec!["dts".into()],
+                audio_exclusive: false,
+            }
+        );
     }
 
     #[test]

@@ -1,10 +1,14 @@
 {
-  "name": "portico-desktop-spike",
+  "name": "@portico/desktop",
   "version": "0.1.0",
   "license": "MIT",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
+    "check": "tsc --noEmit && npm test",
+    "test": "node --experimental-transform-types --test test/*.test.ts",
+    "build": "npm run build:web",
     "build:web": "node scripts/build-web.mjs",
     "build:unsigned": "npm run build:web && cargo build --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol",
     "build:release": "npm run build:web && cargo build --release --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol"

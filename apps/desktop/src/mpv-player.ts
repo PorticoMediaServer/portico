@@ -1,4 +1,4 @@
-import {withMpvEngine, type CapabilityDocument} from '../../../packages/client-core/src/client-profile.ts';
+import {withMpvEngine, type CapabilityDocument, type ClientAudioPassthrough} from '../../../packages/client-core/src/client-profile.ts';
 import type {PlayerEvent, PlayerObservation, PlayerSource, PlayerState} from '../../../packages/client-core/src/playback-v1/port.ts';
 import {repeat, type Repeating} from '../../../packages/client-core/src/timer.ts';
 import type {WebPlayerNotice} from '../../../web/src/platform/playback/web-media-player.ts';
@@ -9,17 +9,54 @@ type Reading = Readonly<{state: PlayerState | 'idle'; positionMs: number; durati
 
 export type DesktopMpvOptions = Readonly<{
   passthrough?: boolean;
+  passthroughCodecs?: readonly string[];
   audioExclusive?: boolean;
 }>;
+
+const DEFAULT_PASSTHROUGH_CODECS = ['ac3', 'eac3', 'dts', 'dts-hd', 'truehd'] as const;
+
+function desktopPassthroughEntries(codecs: readonly string[]): ClientAudioPassthrough[] {
+  const wanted = new Set(codecs.map(c => c.trim().toLowerCase()));
+  const entries: ClientAudioPassthrough[] = [];
+  if (wanted.has('ac3')) {
+    entries.push({codec: 'ac3', maxChannels: 6, evidence: 'declared'});
+  }
+  if (wanted.has('eac3')) {
+    entries.push({codec: 'eac3', maxChannels: 8, variants: ['eac3', 'eac3_joc'], objectAudio: ['atmos'], evidence: 'declared'});
+  }
+  if (wanted.has('dts-hd')) {
+    entries.push({codec: 'dts', maxChannels: 8, variants: ['dts_core', 'dts_hd_hra', 'dts_hd_ma', 'dtsx'], objectAudio: ['dtsx'], evidence: 'declared'});
+  } else if (wanted.has('dts')) {
+    entries.push({codec: 'dts', maxChannels: 8, variants: ['dts_core'], evidence: 'declared'});
+  }
+  if (wanted.has('truehd')) {
+    entries.push({codec: 'truehd', maxChannels: 8, variants: ['truehd', 'truehd_atmos'], objectAudio: ['atmos'], evidence: 'declared'});
+  }
+  return entries;
+}
 
 /** The page's own player plus mpv (src-tauri/src/mpv.rs). Desktop CPUs decode 4K in software;
  * mpv draws HDR/Dolby Vision (via gpu-next/libplacebo) and every subtitle kind, picks a file's own
  * tracks, and supports S/PDIF/HDMI bitstream passthrough & exclusive hi-res output when configured. */
 export function withDesktopMpv(document: CapabilityDocument, options: DesktopMpvOptions = {}): CapabilityDocument {
-  return withMpvEngine(
+  const built = withMpvEngine(
     {...document, client: {...document.client, form: 'desktop', app: document.client.app || 'Portico Desktop'}},
     {softwareMaxHeight: 2160, dolbyVisionProfiles: [5, 7, 8], ...(options.passthrough ? {passthrough: true} : {})},
   );
+  if (!options.passthrough || !built.engines.mpv) return built;
+  const codecs = options.passthroughCodecs?.length ? options.passthroughCodecs : DEFAULT_PASSTHROUGH_CODECS;
+  const audioPassthrough = desktopPassthroughEntries(codecs);
+  if (audioPassthrough.length === 0) return built;
+  return {
+    ...built,
+    engines: {
+      ...built.engines,
+      mpv: {
+        ...built.engines.mpv,
+        audioPassthrough,
+      },
+    },
+  };
 }
 
 /**

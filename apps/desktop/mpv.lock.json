@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "policy": "Pinned upstream mpv and MoltenVK binaries and corresponding source tarballs for Portico Desktop (Windows x64 and macOS ARM64). Linux packages depend on system mpv. Every download is verified against its SHA-256 digest before staging or source-offer packaging.",
+  "mpv": {
+    "version": "0.42.0",
+    "tag": "v0.42.0",
+    "license": "GPL-2.0-or-later",
+    "homepage": "https://mpv.io/",
+    "repository": "https://github.com/mpv-player/mpv",
+    "source": {
+      "file": "mpv-0.42.0.tar.gz",
+      "url": "https://github.com/mpv-player/mpv/archive/refs/tags/v0.42.0.tar.gz",
+      "sha256": "bcfebbfa2b65a6d88dc97ea18117831072373e38b5785a2afb874ed4df5070dd",
+      "size": 7515468
+    },
+    "platforms": {
+      "windows-x64": {
+        "file": "mpv-v0.42.0-x86_64-w64-mingw32-full.zip",
+        "url": "https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-w64-mingw32-full.zip",
+        "sha256": "c7d4ff6a67dd33659f71d81efa56335fea2213c7522fd67235f3abf0d9ea1dbd",
+        "size": 65699428,
+        "format": "zip",
+        "binaryMember": "mpv.exe",
+        "licenseMember": "LICENSE.GPL"
+      },
+      "macos-arm64": {
+        "file": "mpv-v0.42.0-macos-15-arm.zip",
+        "url": "https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-macos-15-arm.zip",
+        "sha256": "be1b8d2445e6880860869c080b8710dee189721f1fa4689840db6a2c10d7be69",
+        "size": 48835385,
+        "format": "zip-tar-gz",
+        "innerTarMember": "mpv.tar.gz",
+        "binaryMember": "mpv.app/Contents/MacOS/mpv",
+        "libPrefix": "mpv.app/Contents/MacOS/lib/"
+      }
+    }
+  },
+  "moltenvk": {
+    "version": "1.4.2",
+    "tag": "v1.4.2",
+    "license": "Apache-2.0",
+    "homepage": "https://github.com/KhronosGroup/MoltenVK",
+    "platforms": [
+      "macos-arm64"
+    ],
+    "source": {
+      "file": "MoltenVK-1.4.2.tar.gz",
+      "url": "https://github.com/KhronosGroup/MoltenVK/archive/refs/tags/v1.4.2.tar.gz",
+      "sha256": "6864db532f1dbbdb621a8d0ec13f24edae318fd9269dd3dd0cdff791334bb1cb",
+      "size": 1260733
+    },
+    "macos": {
+      "file": "MoltenVK-macos-1.4.2.tar",
+      "url": "https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar",
+      "sha256": "f95765a6229cb7b915990a2890ce12ebe36a730b021545d3d52ae69ce4c4024e",
+      "size": 59563008,
+      "format": "tar",
+      "dylibMember": "MoltenVK/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib",
+      "licenseMember": "MoltenVK/LICENSE"
+    }
+  }
+}

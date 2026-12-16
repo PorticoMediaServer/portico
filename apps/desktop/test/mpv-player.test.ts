@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {MpvPlayer} from '../src/mpv-player.ts';
+import {capabilityDocumentProblem} from '../../../packages/client-core/src/client-profile.ts';
+import {MpvPlayer, withDesktopMpv} from '../src/mpv-player.ts';
 import type {WebPlayerNotice} from '../../../web/src/platform/playback/web-media-player.ts';
 
 /** Records the app commands and answers `mpv_observe` with the reading set last. */
@@ -194,5 +195,28 @@ test('stale async play() after unload/pause does not revive source, invalid seek
   resolveObserve!({state: 'idle', positionMs: 0, durationMs: 60_000, rate: 1, volume: 100, muted: false});
   await settle();
   assert.equal(calls.filter(([c]) => c === 'mpv_load').length, loadsBefore, 'stale play() must not re-load after unload()');
+  player.dispose();
+});
+
+test('configured passthrough and exclusive audio options propagate to capabilities and mpv_command on load', async () => {
+  const base = {
+    version: 2,
+    client: {family: 'chromium', form: 'desktop', platform: 'windows', os: 'windows', app: 'Portico Desktop', appVersion: '0.0.0'},
+    engines: {native: {evidence: 'probed'}},
+  } as never;
+  const plain = withDesktopMpv(base);
+  const withPass = withDesktopMpv(base, {passthrough: true, passthroughCodecs: ['ac3', 'truehd'], audioExclusive: true});
+  assert.deepEqual(plain.engines.mpv?.audioPassthrough, []);
+  assert.equal(capabilityDocumentProblem(withPass), null, 'passthrough capability document passes client-core validation');
+  assert.deepEqual(withPass.engines.mpv?.audioPassthrough?.map(a => a.codec), ['ac3', 'truehd']);
+
+  const mpv = app();
+  const player = new MpvPlayer(mpv.invoke, path => 'http://server.test' + path, undefined, {passthrough: true, audioExclusive: true});
+  player.load(source);
+  await settle();
+  assert.deepEqual(mpv.calls.filter(([c]) => c === 'mpv_command'), [
+    ['mpv_command', {action: 'audio-spdif', value: 1}],
+    ['mpv_command', {action: 'audio-exclusive', value: 1}],
+  ]);
   player.dispose();
 });
