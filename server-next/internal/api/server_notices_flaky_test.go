@@ -19,6 +19,7 @@ import (
 // the other. That is one problem to the owner, and it must not fill the inbox: an hour in
 // which the source is found unreachable at every other look sends a notice or two, not 30.
 func TestReviewAFlakySourceDoesNotFillTheInbox(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
@@ -64,6 +65,7 @@ func TestReviewAFlakySourceDoesNotFillTheInbox(t *testing.T) {
 // Free space sitting at the warning line is one notice: once told, low storage counts as gone
 // only when free space is storageMargin points above the line.
 func TestFreeSpaceAtTheLineIsOneNotice(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
@@ -122,6 +124,7 @@ func TestFreeSpaceAtTheLineIsOneNotice(t *testing.T) {
 // at the first look after that and with no wait; not again while it lasts; and again after a
 // backup has succeeded and a later one has failed for as long.
 func TestAFailedBackupIsToldOnceItsRetriesAreUsedUp(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken

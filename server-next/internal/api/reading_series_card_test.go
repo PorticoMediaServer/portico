@@ -13,6 +13,7 @@ import (
 // search, a library tab) as a reading series or a periodical; an audiobook series names none and is
 // unchanged on the wire.
 func TestAReadingSeriesNamesItsPublication(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	magazine(t, filepath.Join(b.books, "Monthly", "October.epub"), "Monthly October", "2026-10")
 	magazine(t, filepath.Join(b.books, "Monthly", "November.epub"), "Monthly November", "2026-11-03")

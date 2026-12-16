@@ -15,6 +15,7 @@ import (
 // film is then offered. What they send back is checked. A profile that may not see the film
 // is told nothing; only the owner and administrators remove a download.
 func TestSubtitleSearchAndDownload(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "the.matrix.1999.1080p.mkv", "Heat (1995).mkv")
 	var films ItemPage
 	sh.do("GET", "/v1/items?kind=movie&library="+sh.library, nil, &films, 200)
@@ -114,6 +115,7 @@ func TestSubtitleSearchAndDownload(t *testing.T) {
 // Searching the same title again and again, in one language and then another, never stops
 // the latest search's results from being downloaded.
 func TestTheLatestSubtitleSearchCanAlwaysBeDownloaded(t *testing.T) {
+	t.Parallel()
 	var m subtitleSearches
 	key := searchKey{profile: 1, item: "itm_a"}
 	now := time.Now()

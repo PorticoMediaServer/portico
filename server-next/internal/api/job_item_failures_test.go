@@ -18,6 +18,7 @@ import (
 // A real state job reports every failed title, including past the first page, and keeps
 // that report when the database is closed and reopened.
 func TestStateJobFailureResultsSurviveRestart(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 600, 2)
 	var job Job
 	var music string
@@ -117,6 +118,7 @@ func TestStateJobFailureResultsSurviveRestart(t *testing.T) {
 // Job access and title access are separate: even an administrator must read the results
 // through their selected profile's current restrictions, before the page limit.
 func TestJobFailuresUseJobAccessAndCurrentTitleVisibility(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 600, 2)
 	ctx := context.Background()
 	addMember(t, s, owner, "failure-starter", "member")

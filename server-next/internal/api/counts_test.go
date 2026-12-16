@@ -9,6 +9,7 @@ import (
 // describes: a show's seasons, a season's episodes, an artist's albums, an album's tracks. A
 // count that included a hidden title would tell the profile it exists.
 func TestCountsAgreeWithWhatARestrictedProfileCanList(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 1500, 4)
 	// The seeder's members: viewer-1 has a label blocked, viewer-3 a rating limit.
 	hiddenSomewhere := false

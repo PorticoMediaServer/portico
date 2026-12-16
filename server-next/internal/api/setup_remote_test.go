@@ -30,6 +30,7 @@ func setupFrom(t *testing.T, s *Server, addr string, step SetupRemote) *Session 
 // Setup's remote access step: On unless the person turns it off, and turning it off from
 // outside the home networks, which would shut out the connection doing setup, must be confirmed.
 func TestSetupRemoteAccessStep(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	if setupFrom(t, s, away, SetupRemote{RemoteAccess: "off"}) != nil {
 		t.Fatal("Remote access Off from outside was accepted without confirming")
@@ -58,6 +59,7 @@ func TestSetupRemoteAccessStep(t *testing.T) {
 // only once there is an address it can allow; with a Portico address it waits for the
 // certificate, saying so in the owner's words, and turns on by itself when it arrives.
 func TestEnhancedWaitsForSetupAndCertificate(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := setupFrom(t, s, "127.0.0.1", SetupRemote{}).AccessToken
 	s.SetPorticoAddress("cabin.portico.example", false, "")
@@ -117,6 +119,7 @@ func TestEnhancedWaitsForSetupAndCertificate(t *testing.T) {
 // changes nothing; finishing setup from a connection Enhanced would refuse asks first, and the
 // owner can approve this address in the same step, or keep Standard.
 func TestEnhancedCheckAndConfirmation(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	s.SetPorticoAddress("cabin.portico.example", true, "")
 	owner := setupFrom(t, s, away, SetupRemote{}).AccessToken
@@ -171,6 +174,7 @@ func TestEnhancedCheckAndConfirmation(t *testing.T) {
 // Enhanced waits on the owner's own certificate as it does on the Portico one: with certificate
 // files named but not usable it works as Standard and says why; once they are, it takes effect.
 func TestEnhancedWaitsForTheOwnCertificate(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := setupFrom(t, s, "127.0.0.1", SetupRemote{}).AccessToken
 	usable := false
@@ -199,6 +203,7 @@ func TestEnhancedWaitsForTheOwnCertificate(t *testing.T) {
 // Port mapping waits for an owner, and starts as setup finishes, with no restart. The router
 // is never asked here: the mapper is not running, and only what it is told to want is read.
 func TestPortMappingStartsWhenSetupFinishes(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	s.access.mu.Lock()
 	s.access.listenPort = 32400 // as ServeNetwork would set it for a server the network can reach
@@ -220,6 +225,7 @@ func TestPortMappingStartsWhenSetupFinishes(t *testing.T) {
 // Enhanced does not turn on by itself there: it waits and says why. The owner can still turn it
 // on, and can let only the owner sign in from outside, each after confirming.
 func TestEnhancedWaitsForHomeNetworksUnlessTheOwnerTurnsItOn(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	const local, host = "127.0.0.1", "localhost"
 	owner := setupFrom(t, s, local, SetupRemote{}).AccessToken

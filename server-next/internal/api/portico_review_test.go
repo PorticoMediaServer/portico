@@ -42,6 +42,7 @@ func (p *porticoRig) servicesAnswer(answer func(*http.Request) *http.Response) {
 // The contract author's second point on this PR: a document Portico Services refuses is not
 // "Portico Services can't be reached … nothing is needed from you". Something is needed.
 func TestReviewARefusedDocumentIsNotCalledUnreachable(t *testing.T) {
+	t.Parallel()
 	for _, refused := range []struct {
 		status int
 		code   string
@@ -69,6 +70,7 @@ func TestReviewARefusedDocumentIsNotCalledUnreachable(t *testing.T) {
 // "Retry after" is obeyed as it stands, and the next try is saved. An answer that says years
 // (a fault at Portico Services) must not end this server's check-ins for good.
 func TestReviewAnEndlessRetryAfterDoesNotEndTheCheckIns(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	p.link(accountJustin)
 	p.servicesAnswer(func(r *http.Request) *http.Response {
@@ -87,6 +89,7 @@ func TestReviewAnEndlessRetryAfterDoesNotEndTheCheckIns(t *testing.T) {
 // A note that changes nothing must not set the background work going: anyone holding one
 // valid note (every member's app carries them) can send it as often as they like.
 func TestReviewARepeatedNoteDoesNotWakeTheBackgroundWork(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	p.link(accountJustin)
 	note := p.fake.Note(p.s.id)

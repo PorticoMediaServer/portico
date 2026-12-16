@@ -15,6 +15,7 @@ import (
 // pages, with a cover first, a page made smaller on request, nothing to save, and an address
 // that says "book changed" once a page is replaced.
 func TestAComicMadeOfPictures(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	folder := filepath.Join(b.comics, "Saga", "Saga 003")
 	if err := os.MkdirAll(folder, 0o755); err != nil {

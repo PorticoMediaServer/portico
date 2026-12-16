@@ -9,6 +9,7 @@ import (
 // The owner and administrators see every stream and can stop one with a message the viewer is
 // told; a member sees neither. The stop is in the activity record, which only the owner reads.
 func TestNowPlayingAndStop(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	owner := th.owner.AccessToken
 	ada := addMember(t, th.s, owner, "ada", "admin")
@@ -78,6 +79,7 @@ func TestNowPlayingAndStop(t *testing.T) {
 
 // Now playing marks a conversion the graphics device does (console rule 6), and only that.
 func TestNowPlayingSaysWhenTheGraphicsDeviceConverts(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	owner := th.owner.AccessToken
 	session := th.play(owner, th.film)

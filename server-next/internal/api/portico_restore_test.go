@@ -11,6 +11,7 @@ import (
 // approval from the Portico Account that owns the server, which works once. Whose approval
 // counts is the link's own rule (TestOnlyTheOwningAccountCanApproveALinkedServer).
 func TestARestoreOnAPorticoServerNeedsTheOwningAccountsApproval(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	p.link(accountJustin)
 	var started BackupStarted

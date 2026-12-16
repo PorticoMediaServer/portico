@@ -9,6 +9,7 @@ import (
 // Account they sign in with, for Settings > Sign-in; the members list never names anyone's;
 // and a local account names none.
 func TestTheAccountDocumentNamesItsOwnPorticoAccount(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	p.link(accountJustin)
 	code, _, in := p.signIn(accountJustin, "", 1)

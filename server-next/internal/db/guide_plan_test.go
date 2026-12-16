@@ -9,6 +9,7 @@ import (
 // The query serving each guide row must seek within its channel and time range,
 // rather than scanning all channels or sorting the guide before taking a page.
 func TestGuidePageSeeksItsChannelAndTimeRange(t *testing.T) {
+	t.Parallel()
 	g, err := openGuide(t.Context(), filepath.Join(t.TempDir(), "guide.db"))
 	if err != nil {
 		t.Fatal(err)

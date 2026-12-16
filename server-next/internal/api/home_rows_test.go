@@ -15,6 +15,7 @@ import (
 // A row continues beyond Home's preview, and See all uses the ordinary sorts, filters and
 // counts. Restricted profiles count and receive only what they may open.
 func TestHomeRowsPageTheirWholeSource(t *testing.T) {
+	t.Parallel()
 	s, token, limited := seeded(t)
 	library := get[Libraries](t, s, token, "/v1/libraries").Items[0].ID
 	for _, who := range []string{token, limited} {
@@ -86,6 +87,7 @@ func TestHomeRowsPageTheirWholeSource(t *testing.T) {
 
 // A preview's cursor starts exactly after its last card, including ties between libraries.
 func TestRecentlyAddedContinuesFromHome(t *testing.T) {
+	t.Parallel()
 	s, token, limited := seeded(t)
 	// One timestamp across two libraries exercises the id tie-break at Home's page edge.
 	tiedAt := time.Now().UTC().Add(24 * time.Hour).UnixMilli()
@@ -138,6 +140,7 @@ func TestRecentlyAddedContinuesFromHome(t *testing.T) {
 // A mood preview and its continuation are the same complete kept choice. Already liked
 // titles stay out, and sorting or filtering See all never widens that choice to the library.
 func TestMoodRowContinuesItsKeptChoiceFromHome(t *testing.T) {
+	t.Parallel()
 	s, token, other := seeded(t)
 	library := get[Libraries](t, s, token, "/v1/libraries").Items[0].ID
 	films := get[ItemPage](t, s, token, "/v1/items?library="+library+"&kind=movie&limit=100").Items
@@ -308,6 +311,7 @@ func TestMoodRowContinuesItsKeptChoiceFromHome(t *testing.T) {
 // A bulk import can put hundreds of new episodes of a few shows ahead of older shows.
 // The indexed preview must read another batch before choosing its continuation cursor.
 func TestRecentlyAddedContinuesAfterABulkEpisodeImport(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	ctx := context.Background()

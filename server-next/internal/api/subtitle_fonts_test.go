@@ -9,6 +9,7 @@ import (
 )
 
 func TestSubtitleCJKFallbackCanBeFetchedWithoutSignIn(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	font, tag := mediaexec.CJKFont()
 	for _, cached := range []bool{false, true} {

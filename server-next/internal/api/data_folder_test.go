@@ -14,6 +14,7 @@ import (
 // makes the folder private, the alert goes by itself, the activity record has it, and a second
 // fix answers the same. Nobody else may read or fix it.
 func TestFixPermissionsMakesTheDataFolderPrivateAndTheAlertGoes(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	if err := os.Chmod(s.dataDir, 0o755); err != nil {

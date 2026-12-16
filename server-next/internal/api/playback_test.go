@@ -292,6 +292,7 @@ func (th *theatre) options(token, item, query string) PlaybackOptions {
 // moment answers "preparing" and the same request then gets the same session; a start on a
 // device that is already playing replaces what it played.
 func TestStartIsSafeToRepeatAndADevicePlaysOneThing(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := th.owner.AccessToken
 	th.engine.notReady = true
@@ -331,6 +332,7 @@ func TestStartIsSafeToRepeatAndADevicePlaysOneThing(t *testing.T) {
 
 // Stop is safe to repeat, saves the final position, and an unknown session stops fine.
 func TestStopTwiceAndLeaseExpiry(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := th.owner.AccessToken
 	session := th.play(token, th.film)
@@ -381,6 +383,7 @@ func ptr(n int64) *int64 { return &n }
 // subtitle the app draws itself changes nothing in the stream; a change that cannot be made
 // leaves playback as it was.
 func TestChangeMidPlay(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := th.owner.AccessToken
 	session := th.play(token, th.film)
@@ -429,6 +432,7 @@ func TestChangeMidPlay(t *testing.T) {
 // streams can be listed and stopped; a paused stream counts; a change never counts twice;
 // lowering a limit cuts nobody off; the server's limit holds for everyone.
 func TestStreamLimits(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	phone := onMain(t, th.s, signIn(t, th.s, 1)).AccessToken
 	tv := onMain(t, th.s, signIn(t, th.s, 2)).AccessToken
@@ -478,6 +482,7 @@ func TestStreamLimits(t *testing.T) {
 // When a sign-in is ended, the account is turned off or the profile loses the library, what
 // was playing stops at once and its address no longer works.
 func TestRevocationEndsPlaybackAtOnce(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	owner := th.owner.AccessToken
 	member := addMember(t, th.s, owner, "sam", "member")
@@ -543,6 +548,7 @@ func TestRevocationEndsPlaybackAtOnce(t *testing.T) {
 // its watched point once: it is marked watched, its resume point cleared and one play
 // counted, however many more reports follow. A later Unwatched is not undone by them.
 func TestProgressBatchesAndThePlayIsCountedOnce(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := th.owner.AccessToken
 	ctx := context.Background()
@@ -608,6 +614,7 @@ func TestProgressBatchesAndThePlayIsCountedOnce(t *testing.T) {
 // An audio or subtitle pick is remembered for the title, and for an episode it carries to
 // the show's other episodes, subtitles off included, until another pick replaces it.
 func TestTrackPicksAreRemembered(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := th.owner.AccessToken
 	options := th.options(token, th.eps[0], "")
@@ -654,6 +661,7 @@ func TestTrackPicksAreRemembered(t *testing.T) {
 // A title that stops being visible without any change to the sign-in (here it is removed from
 // the library) ends its playback at the next once-a-minute check, not before and not never.
 func TestATitleRemovedWhilePlayingEndsWithinAMinute(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := th.owner.AccessToken
 	ctx := context.Background()
@@ -690,6 +698,7 @@ func TestATitleRemovedWhilePlayingEndsWithinAMinute(t *testing.T) {
 // Two phones sharing a profile each play their own, and a device with nothing saved plays
 // the default, not another device's choice.
 func TestSavedQualityStaysOnItsDevice(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	first := th.owner.AccessToken
 	second := onMain(t, th.s, signIn(t, th.s, 1)).AccessToken
@@ -718,6 +727,7 @@ func TestSavedQualityStaysOnItsDevice(t *testing.T) {
 // other than the one playing saves nothing that device sent: the title keeps the place its
 // own device last reported, and is not marked watched.
 func TestAStopFromAnotherDeviceSavesNothingItSent(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	main := th.owner.AccessToken
 	var kid Profile
@@ -749,6 +759,7 @@ func TestAStopFromAnotherDeviceSavesNothingItSent(t *testing.T) {
 
 // A device publishes what its players can do, as one document that is kept as it is.
 func TestCapabilitiesAreStoredAsPublished(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := th.owner.AccessToken
 	document := `{"version":3,"engines":{"native":{"video":["h264"]},"mpv":{"video":["hevc","av1"]}}}`
@@ -770,6 +781,7 @@ func TestCapabilitiesAreStoredAsPublished(t *testing.T) {
 // title and profile and does not reach another title; lyrics beside a song are read, timed
 // lines in order.
 func TestSubtitlesOffsetAndLyrics(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := th.owner.AccessToken
 	var list ItemSubtitles
@@ -846,6 +858,7 @@ func TestSubtitlesOffsetAndLyrics(t *testing.T) {
 // stream the engine replaces by itself becomes the session's, which the app hears of in its
 // next progress answer.
 func TestStopDuringStartAndAStreamReplacedByTheEngine(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := th.owner.AccessToken
 	th.engine.hold = make(chan struct{})
@@ -902,6 +915,7 @@ func TestStopDuringStartAndAStreamReplacedByTheEngine(t *testing.T) {
 // record has the play, hidden from the profile. What the engine cannot do yet is refused
 // by name.
 func TestCreditsPausedHistoryAndWhatIsNotAvailableYet(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := th.owner.AccessToken
 	ctx := context.Background()

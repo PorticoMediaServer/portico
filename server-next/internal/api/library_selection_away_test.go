@@ -9,6 +9,7 @@ import (
 // A library has two folders and the disk of the second is not connected. A selection with a
 // title in each is refused before anything is deleted: "Nothing was deleted" is then true.
 func TestASelectionIsRefusedWholeWhenALibraryFolderIsAway(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	here, away := filepath.Join(t.TempDir(), "here"), filepath.Join(t.TempDir(), "away")

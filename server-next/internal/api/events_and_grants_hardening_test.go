@@ -240,6 +240,7 @@ func TestEventsWakeupAndCoalescedResync(t *testing.T) {
 }
 
 func TestMediaGrantsEnforceOwnerOnlyAway(t *testing.T) {
+	t.Parallel()
 	t.Run("playback_and_subtitles", func(t *testing.T) {
 		s, owner, _ := seededWith(t, 20, 0)
 		engine := &fakeEngine{}
@@ -376,6 +377,7 @@ func TestMediaGrantsEnforceOwnerOnlyAway(t *testing.T) {
 }
 
 func TestMemoryResponseBounds(t *testing.T) {
+	t.Parallel()
 	rec := newMemoryResponse(8)
 	rec.Header().Set("Content-Type", "application/json")
 	rec.WriteHeader(http.StatusCreated)

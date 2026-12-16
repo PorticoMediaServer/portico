@@ -25,6 +25,7 @@ func (stubProber) Probe(context.Context, string) (scan.Facts, error) {
 // and deletes it; a member may not; a film of another library is refused. Its card counts its titles. A collection whose
 // last film leaves the server goes with it.
 func TestLibraryCollections(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newTestServer(t)
 	signedIn := setup(t, s)

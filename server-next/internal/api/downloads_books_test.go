@@ -20,6 +20,7 @@ import (
 // fetch that broke off carries on. An EPUB comes as itself. All name the file they were made
 // from as the book route does, so a place made offline is one made online.
 func TestABookDownloadsInTheFormTheAppReads(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	token := b.owner.AccessToken
 	page := pngPicture(t, 8, 12)
@@ -90,6 +91,7 @@ func TestABookDownloadsInTheFormTheAppReads(t *testing.T) {
 // takes as final. One whose copy cannot be made for now asks to be tried again, so a download
 // is not given up over a passing failure.
 func TestABookThatCannotCopyForNowIsTriedAgain(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	token := b.owner.AccessToken
 	mobiFile(t, filepath.Join(b.books, "Locked Book.mobi"), "locked.mobi")

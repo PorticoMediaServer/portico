@@ -14,6 +14,7 @@ import (
 // request so enabling home_only, crossing viewing_hours, or disabling the account stops
 // playback at once rather than waiting for the 2-minute lease.
 func TestMediaGrantsEnforceAccountOpenLimits(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	day := th.clock.Now().UTC()
 	noon := time.Date(day.Year(), day.Month(), day.Day(), 12, 0, 0, 0, time.UTC)

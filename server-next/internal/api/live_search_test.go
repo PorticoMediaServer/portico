@@ -16,6 +16,7 @@ import (
 // what was typed, best match first, counted, a page at a time on its own, and only those the
 // profile may see. A profile not allowed Live TV has no such group and cannot ask for one.
 func TestSearchFindsChannelsForAProfileAllowedLiveTV(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 600, 4)
 	everything, other := members[0], members[1]
 	addSource(t, s, owner, LiveSourceSave{Kind: "playlist", Name: new("Cable"), Config: &live.LiveSourceConfig{PlaylistURL: playlistOf(t,

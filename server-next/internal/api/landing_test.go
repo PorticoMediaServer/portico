@@ -11,6 +11,7 @@ import (
 // films library's Continue Watching and on no other library's, every title in it is from that
 // library, and a library that is not there is not found.
 func TestALibraryLandingHoldsOnlyItsOwnTitles(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := th.owner.AccessToken
 	th.clock.Set(time.Now())

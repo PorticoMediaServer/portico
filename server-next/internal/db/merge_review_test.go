@@ -64,6 +64,7 @@ func listsAndFinds(t *testing.T, s *shelf, v db.Viewer) []string {
 // An episode with a rating of its own keeps it when its season moves under another show in a
 // merge. A profile limited to 13 could not see the episode for 18 before, and cannot after.
 func TestAMergedEpisodeKeepsItsOwnRating(t *testing.T) {
+	t.Parallel()
 	s, alpha, beta := twoShows(t)
 	thirteen := 13
 	child, err := s.d.CreateSeedProfile(ctx, db.SeedProfile{Name: "child", MaxRatingAge: &thirteen})
@@ -81,6 +82,7 @@ func TestAMergedEpisodeKeepsItsOwnRating(t *testing.T) {
 // A label on the show that is merged away goes to the show that remains: a profile kept from
 // that label saw none of that show before the merge and sees none of the merged show after.
 func TestAMergeKeepsTheLabelOfTheShowMergedAway(t *testing.T) {
+	t.Parallel()
 	s, alpha, beta := twoShows(t)
 	if err := db.PutLabel(s.d, alpha, "Not for kids", false); err != nil {
 		t.Fatal(err)

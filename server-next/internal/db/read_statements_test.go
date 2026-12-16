@@ -12,6 +12,7 @@ import (
 // A read connection runs a statement it keeps again while the first run's rows are still
 // being read, and reads those rows to the end after the statement has left its statements.
 func TestReadPoolKeptStatements(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {

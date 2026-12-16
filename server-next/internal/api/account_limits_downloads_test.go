@@ -12,6 +12,7 @@ import (
 // for up to seven days, so it must be held to the same two limits: otherwise the account
 // fetches whole films away from home, or after its hours have ended, and watches them offline.
 func TestADownloadAddressIsHeldToHomeAndToViewingHours(t *testing.T) {
+	t.Parallel()
 	rig := newDownloadRig(t)
 	max := addMember(t, rig.s, rig.owner, "max", "member")
 	token := signInAs(t, rig.s, "max", testPassword, 7).AccessToken

@@ -14,6 +14,7 @@ import (
 // Finishing a volume offers the next one in its series: by number, then those with no number
 // by title. The last volume offers nothing.
 func TestTheNextVolume(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	for _, v := range []struct{ name, index string }{{"One", "1"}, {"Two", "2"}, {"Coda", ""}} {
 		epubFile(t, filepath.Join(b.books, "Fables", v.name+".epub"), chapterOne)

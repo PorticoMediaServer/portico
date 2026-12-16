@@ -21,6 +21,7 @@ func onMainProfile(t *testing.T, s *Server) Session {
 // code works once, a recovery code works once, a challenge gives up after five wrong codes,
 // and wrong codes make the wait grow although the password was right.
 func TestTwoStepSignIn(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	clock := newRigClock(time.Now())
 	s.setClock(clock.Now)
@@ -157,6 +158,7 @@ func TestTwoStepSignIn(t *testing.T) {
 // person's account at the profile chooser, with no more rights than the approver. However
 // many times the TV asks at once, one session is made.
 func TestSignInOnATVByCode(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	phone := onMainProfile(t, s)
 	start := func() CodeStarted {
@@ -254,6 +256,7 @@ func TestSignInOnATVByCode(t *testing.T) {
 // never set two-step up, cannot sign a TV in: the TV does no two-step of its own, so it would
 // be a new sign-in that never had it. Once the person sets it up, the same phone approves.
 func TestATVApprovalNeedsTwoStepWhereTheOwnerRequiresIt(t *testing.T) {
+	t.Parallel()
 	s, owner, _, _ := twoMembers(t)
 	now := time.Now()
 	s.setClock(func() time.Time { return now })

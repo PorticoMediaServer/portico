@@ -9,6 +9,7 @@ import (
 // A play counts towards today's totals once it has played a second, and the totals outlast a restart once the
 // server has written them, as it does as it stops. Only the owner reads them.
 func TestLifetimeStatistics(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	// Midday, so moving the clock on never crosses into the next day's totals.
 	now := time.Now()

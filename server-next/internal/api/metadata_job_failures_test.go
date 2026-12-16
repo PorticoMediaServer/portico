@@ -18,6 +18,7 @@ import (
 // Failures beyond the old 20-title note remain readable after restart, and retrying those
 // titles leaves the already saved titles alone, even when saving changes the view's filter.
 func TestBulkMetadataFailuresArePagedAndRetryOnlyThoseTitles(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 300, 1)
 	ctx := context.Background()
 	library := get[Libraries](t, s, owner, "/v1/libraries").Items[0].ID
@@ -125,6 +126,7 @@ func (p *jobFailureProvider) Details(ctx context.Context, ref metadata.Ref, loca
 // A provider's refusal of one title is durable and does not stop other titles. An outage
 // stops immediately and does not create pretend failures for the titles never attempted.
 func TestRefreshSelectionFailuresAndOutages(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "the.matrix.1999.1080p.mkv", "Heat (1995).mkv")
 	items := get[ItemPage](t, sh.s, sh.owner, "/v1/items?library="+sh.library+"&kind=movie").Items
 	doc, err := sh.s.db.MetadataDocument(context.Background(), items[0].ID)
@@ -209,6 +211,7 @@ func (p *childJobFailureProvider) Children(context.Context, metadata.Ref, int, m
 // A show's root may be saved before a child request fails. Resuming must retry that failed
 // title rather than mistake the root's refreshed timestamp for a completed title.
 func TestRefreshJobRetriesAChildFailureAfterRootWasSaved(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "Heat (1995).mkv")
 	ctx := context.Background()
 	lib, err := sh.s.db.CreateLibrary(ctx, "Shows", db.LibraryShows, "en", []string{filepath.Join(t.TempDir(), "shows")})

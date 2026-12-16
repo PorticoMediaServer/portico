@@ -31,7 +31,12 @@ func wholeScans(plan string, allowed ...string) []string {
 // for them: none reads a table from end to end, and none sorts what it read in a temporary
 // index. The plans are of the statements the calls really ran.
 func TestScalingPathsUseTheirIndexes(t *testing.T) {
-	l := newLibrary(t, 1200)
+	t.Parallel()
+	items := 1200
+	if db.RaceEnabled {
+		items = 1500 // reuse the cached 1500-item template under -race
+	}
+	l := newLibrary(t, items)
 	if _, err := seed.State(ctx, l.d, l.viewers, 300, 7); err != nil {
 		t.Fatal(err)
 	}

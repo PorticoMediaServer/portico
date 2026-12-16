@@ -16,6 +16,7 @@ import (
 // how many are available, under the list's filters and the viewer's limits. A film whose file
 // went is counted and not available; a profile that may see none of it counts nothing.
 func TestSelectionCountsAreTheListsOwnTitles(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newTestServer(t)
 	signedIn := setup(t, s)

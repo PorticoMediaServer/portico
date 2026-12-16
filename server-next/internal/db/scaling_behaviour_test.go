@@ -27,8 +27,13 @@ func libraryOf(t *testing.T, l *library, kind string) db.Library {
 // copy must still say what its source says after everything that changes the source: an
 // import, a version going missing, a split, a merge, and a change of rating.
 func TestStoredCopiesFollowWhatTheyCopy(t *testing.T) {
-	l := newLibrary(t, 1500)
-	if _, err := seed.State(ctx, l.d, l.viewers, 400, 7); err != nil {
+	t.Parallel()
+	items, stateItems := 1500, 400
+	if db.RaceEnabled {
+		items, stateItems = 600, 150
+	}
+	l := newLibrary(t, items)
+	if _, err := seed.State(ctx, l.d, l.viewers, stateItems, 7); err != nil {
 		t.Fatal(err)
 	}
 	check := func(when string) {
@@ -101,6 +106,7 @@ func TestStoredCopiesFollowWhatTheyCopy(t *testing.T) {
 // The resolution counts are read from a column on each title. They must be the totals the
 // resolution filter gives, title by title: a film with a 4K and a 1080p version counts in both.
 func TestResolutionCountsAreTheFiltersTotals(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 1500)
 	films := libraryOf(t, l, db.LibraryMovies)
 	q := db.ItemQuery{Library: films.PublicID, Kinds: []db.ItemKind{db.KindMovie}}
@@ -139,8 +145,13 @@ func TestResolutionCountsAreTheFiltersTotals(t *testing.T) {
 // list the same titles in the same order, page by page and in both directions, as the same
 // list read the ordinary way: a year filter that leaves nothing out makes it that.
 func TestOwnStateSortsListTheSameEitherWay(t *testing.T) {
-	l := newLibrary(t, 1500)
-	if _, err := seed.State(ctx, l.d, l.viewers, 600, 7); err != nil {
+	t.Parallel()
+	items, stateItems := 1500, 600
+	if db.RaceEnabled {
+		items, stateItems = 600, 200
+	}
+	l := newLibrary(t, items)
+	if _, err := seed.State(ctx, l.d, l.viewers, stateItems, 7); err != nil {
 		t.Fatal(err)
 	}
 	films := libraryOf(t, l, db.LibraryMovies)
@@ -227,6 +238,7 @@ func openScaling(t testing.TB) *db.DB {
 // Scan all files forgets what every file of the library was read as, in steps that each
 // start after the last: all of them, however many steps it takes, and no other library's.
 func TestForgetProbesClearsTheLibraryAndNoOther(t *testing.T) {
+	t.Parallel()
 	d := openScaling(t)
 	one := newScanLibrary(t, "One", d, map[string]int{"a": 700, "b": 650})
 	two := newScanLibrary(t, "Two", d, map[string]int{"a": 30})
@@ -249,6 +261,7 @@ func TestForgetProbesClearsTheLibraryAndNoOther(t *testing.T) {
 // A folder that is gone takes its files and the folders under it, in steps: all of them,
 // and nothing of the folder beside it whose name begins with its name.
 func TestMarkFolderGoneTakesTheFolderAndWhatIsUnderIt(t *testing.T) {
+	t.Parallel()
 	d := openScaling(t)
 	l := newScanLibrary(t, "Films", d, map[string]int{"": 3, "Films": 320, "Films/More": 310, "Films/More/Deep": 5, "Films (old)": 7, "Films-other": 4, "Films0": 2})
 	if err := d.MarkFolderGone(ctx, l.lib.ID, l.lib.Paths[0].ID, "Films"); err != nil {
@@ -274,6 +287,7 @@ func TestMarkFolderGoneTakesTheFolderAndWhatIsUnderIt(t *testing.T) {
 // The candidates for "this file moved" are read for a folder's new files together: each size
 // and time gets its own, at most three of them, and only this library's.
 func TestSameFilesAnswersEachStamp(t *testing.T) {
+	t.Parallel()
 	d := openScaling(t)
 	l := newScanLibrary(t, "Films", d, map[string]int{"a": 5, "b": 5, "c": 5, "d": 5})
 	other := newScanLibrary(t, "Other", d, map[string]int{"a": 5})
@@ -313,6 +327,7 @@ func TestSameFilesAnswersEachStamp(t *testing.T) {
 // Read again and found exactly as it was, it is not: Scan all files would otherwise send
 // every app and the search index to read the whole library again for nothing.
 func TestProbeFoundUnchangedIsNotAnnounced(t *testing.T) {
+	t.Parallel()
 	d := openScaling(t)
 	l := newScanLibrary(t, "Films", d, map[string]int{"a": 3})
 	files, err := d.UnprobedFiles(ctx, l.lib.ID, 0, 10)

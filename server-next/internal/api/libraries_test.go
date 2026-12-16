@@ -20,7 +20,8 @@ import (
 // sampleFilm is one small real film, made once: the server's scans read files for real.
 var sampleFilm struct {
 	sync.Once
-	data []byte
+	data    []byte
+	unavail string
 }
 
 // writeFile writes a small real film, with a few bytes after it so that sizes differ.
@@ -33,10 +34,14 @@ func writeFile(t *testing.T, path string, size int) {
 		out, err := exec.Command(ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:size=160x90:rate=24", "-f", "lavfi", "-i",
 			"anullsrc=r=48000:cl=stereo", "-t", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", file).CombinedOutput()
 		if err != nil {
-			decodertest.Unavailable(t, fmt.Sprintf("fixture encode unavailable: %v %s", err, out))
+			sampleFilm.unavail = fmt.Sprintf("fixture encode unavailable: %v %s", err, out)
+			return
 		}
 		sampleFilm.data, _ = os.ReadFile(file)
 	})
+	if sampleFilm.unavail != "" {
+		decodertest.Unavailable(t, sampleFilm.unavail)
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -76,6 +81,7 @@ func scanNow(t *testing.T, s *Server, token, library string) {
 // skipped and what is missing, empties the trash, deletes a title's files, takes a folder
 // out and removes the library. Nobody else may do any of it.
 func TestTheOwnerManagesLibrariesScansAndDeletes(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	root := filepath.Join(t.TempDir(), "films")
@@ -233,6 +239,7 @@ func memberToken(t *testing.T, s *Server, owner string) string {
 // With the library's disk not connected nothing is deleted and the title stays. The whole
 // disk and the server's own folder are refused as library folders.
 func TestDeleteNamesWhatSharesAFileAndRefusesAMissingDisk(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	for _, folder := range []string{"/", s.dataDir, filepath.Dir(s.dataDir)} {
@@ -314,6 +321,7 @@ func TestDeleteNamesWhatSharesAFileAndRefusesAMissingDisk(t *testing.T) {
 // A library's settings say how each folder is kept up to date: watched, or, where watching
 // was asked for and is not available, how often it is scanned instead.
 func TestALibrarySaysHowItsFoldersAreKeptUpToDate(t *testing.T) {
+	t.Parallel()
 	for every, want := range map[time.Duration]string{time.Hour: "every hour", 6 * time.Hour: "every 6 hours", 30 * time.Minute: "every 30 minutes",
 		24 * time.Hour: "every day", 72 * time.Hour: "every 3 days"} {
 		if got := everyText(every); got != want {
@@ -368,6 +376,7 @@ func TestALibrarySaysHowItsFoldersAreKeptUpToDate(t *testing.T) {
 // source each folder is on. A path that climbs out of the source, a source that is not there
 // and a folder the source does not have are refused, and the library keeps at least one folder.
 func TestALibraryOnARemoteSource(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	writeFile(t, filepath.Join(t.TempDir(), "sample.mkv"), 0) // makes the sample film

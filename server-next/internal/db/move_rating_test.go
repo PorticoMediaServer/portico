@@ -14,6 +14,7 @@ import (
 // An episode file moved from a show rated 8 into a show rated 18 takes the new show's rating
 // in the same write: a profile limited to 8 no longer lists it, opens it or counts it.
 func TestAnEpisodeMovedToAnotherShowTakesItsRating(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {

@@ -10,6 +10,7 @@ import (
 
 // Read frames define Short reads as under three hours at the ordinary 250 words/minute.
 func TestWordCountFilterSelectsShortReadsWithPaging(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	ctx := context.Background()
 	lib, err := th.s.db.CreateLibrary(ctx, "Books", db.LibraryBooks, "en", []string{t.TempDir()})

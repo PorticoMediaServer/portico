@@ -12,6 +12,7 @@ import (
 )
 
 func TestSavedViewPlaysFromSaved(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	_, want := th.album("Selected", 3)
 	library := th.libs[db.LibraryMusic].PublicID
@@ -40,6 +41,7 @@ func TestSavedViewPlaysFromSaved(t *testing.T) {
 }
 
 func TestHomeRowFacetsAndQueueShareTheFilteredSource(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	library := th.libs[db.LibraryMovies]
 	batch := db.ImportBatch{LibraryID: library.ID, PathID: library.Paths[0].ID, Scan: 2, Dirs: []db.ImportDir{{}}}

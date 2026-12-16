@@ -208,6 +208,7 @@ func (r *refuseAll) RoundTrip(req *http.Request) (*http.Response, error) {
 // when people sign in, when members change, over days of background work, across a restart,
 // or when someone calls the routes a Portico Accounts server answers.
 func TestALocalServerNeverContactsPorticoServices(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "main.db")
 	clock := newRigClock(time.Now().UTC())
 	transport := &refuseAll{t: t}
@@ -268,6 +269,7 @@ func TestALocalServerNeverContactsPorticoServices(t *testing.T) {
 // nothing else, a person joins with an invitation and their Portico Account, and the server
 // keeps each person's email address and username as Portico Services gave them.
 func TestLinkingAndSigningInWithAPorticoAccount(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	// The two minute-long runs must not cross this random server id's daily slot: a daily
 	// check-in there is legitimate, but unrelated to the restart this assertion measures.
@@ -354,6 +356,7 @@ func TestLinkingAndSigningInWithAPorticoAccount(t *testing.T) {
 // another server, under an earlier link, past its time, signed by anyone but Portico
 // Services, or used before signs nobody in.
 func TestASignInNoteIsBoundToThisServerThisLinkAndThisMoment(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	p.link(accountJustin)
 	refused := func(what string, challenge string, note trust.Envelope) {
@@ -436,6 +439,7 @@ func (p *porticoRig) relink(account hostedtest.Account) (int, string) {
 // a late one and one from an earlier link are acknowledged and change nothing, whatever
 // their fleet number says.
 func TestNotesAreAppliedOnceAndOnlyForThisLink(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	p.link(accountJustin)
 	code, _, sam := p.signIn(accountSam, p.invite(), 1)
@@ -567,6 +571,7 @@ func TestNotesAreAppliedOnceAndOnlyForThisLink(t *testing.T) {
 // approval from any other account, one for another purpose, an old one and a used one all
 // leave the server exactly as it was.
 func TestOnlyTheOwningAccountCanApproveALinkedServer(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	p.link(accountJustin)
 	link, _, _ := p.s.db.Link(context.Background())
@@ -668,6 +673,7 @@ func TestOnlyTheOwningAccountCanApproveALinkedServer(t *testing.T) {
 // is away the server backs off and keeps its place across a restart; when it returns, the
 // server is back on its own second the next day.
 func TestTheDailyCheckInAndAnOutage(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	p.link(accountJustin)
 	if code, _, _ := p.signIn(accountSam, p.invite(), 1); code != 200 {
@@ -747,6 +753,7 @@ func TestTheDailyCheckInAndAnOutage(t *testing.T) {
 // through a long outage comes back spread over hours, and a fleet that was switched off for
 // days and starts in the same second spreads itself over the next hour.
 func TestCheckInsAfterAnOutageStaySpread(t *testing.T) {
+	t.Parallel()
 	const fleet = 2000
 	random := rand.New(rand.NewPCG(7, 11))
 	start := time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC)
@@ -822,6 +829,7 @@ func itoa(n int) string {
 // it left, keeps trying while Portico Services is away, and after seven days gives up and
 // never calls again.
 func TestAServerThatLeftSaysSoOnceAndThenGivesUp(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	queue := func(p *porticoRig) {
 		// What the switch to local sign-in commits: the link gone, the one message queued.
@@ -880,6 +888,7 @@ func TestAServerThatLeftSaysSoOnceAndThenGivesUp(t *testing.T) {
 // changed waits five minutes, and what is sent then is the address that is true then. A
 // first link, a change of members and a change the owner makes by hand still go at once.
 func TestAnAddressThatKeepsChangingIsSentAtMostEveryFewMinutes(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	address := "203.0.113.1"
 	p.s.link.published = func() []hosted.Address {
@@ -965,6 +974,7 @@ func TestAnAddressThatKeepsChangingIsSentAtMostEveryFewMinutes(t *testing.T) {
 // JSON, without asking the server first. On a linked server the challenge route, which takes
 // nothing, refuses each of those; an app's JSON request gets its challenge.
 func TestAChallengeIsNotGivenToARequestAPageCanSendUnasked(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	p.link(accountJustin)
 	for name, kind := range map[string]string{"no body": "", "a form": "application/x-www-form-urlencoded", "JSON as text": "text/plain",

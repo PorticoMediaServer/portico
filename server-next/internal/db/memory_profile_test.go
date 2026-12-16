@@ -13,6 +13,7 @@ func totalPageCacheKiB(p memoryProfile) int {
 }
 
 func TestMemoryProfileScalesWithHostMemory(t *testing.T) {
+	t.Parallel()
 	small := memoryProfileFor(512 << 20)
 	medium := memoryProfileFor(1 << 30)
 	large := memoryProfileFor(4 << 30)
@@ -34,6 +35,7 @@ func TestMemoryProfileScalesWithHostMemory(t *testing.T) {
 }
 
 func TestCheckpointHelperDrainsPromptlyOnWake(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {

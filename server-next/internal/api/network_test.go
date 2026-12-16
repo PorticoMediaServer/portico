@@ -37,6 +37,7 @@ func from(t *testing.T, s *Server, peer, forwarded, method, path, token string, 
 // that person's network and nobody else's, and a forwarded address from anywhere else is
 // ignored, so nobody can claim to be at home.
 func TestTrustedProxiesAndHomeNetworks(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "main.db")
 	s := openTestServer(t, path)
 	// Setup works from any network: this one is not home by anyone's definition.
@@ -171,6 +172,7 @@ func TestTrustedProxiesAndHomeNetworks(t *testing.T) {
 // home, although the proxy itself is. They are away, the owner's network settings say what
 // is wrong, and once the proxy sends the address, a visitor at home is home again.
 func TestListedProxyThatSendsNoAddress(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	const proxy = "192.168.1.2"
@@ -218,6 +220,7 @@ func TestListedProxyThatSendsNoAddress(t *testing.T) {
 // once sixteen are noted it says nothing about any more: a wide trusted range must not let
 // anyone add a line to the owner's log with every request.
 func TestSilentProxiesAreLoggedOnceAndOnlyWhileNoted(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	var log bytes.Buffer
 	s.networkLog = slog.New(slog.NewTextHandler(&log, nil)).With("log_kind", "network")
@@ -239,6 +242,7 @@ func TestSilentProxiesAreLoggedOnceAndOnlyWhileNoted(t *testing.T) {
 // block says who to ask; the owner, already signed in, can still enter their profile, is
 // told what is wrong and how to fix it, and fixes it; and a PIN is still not guessable.
 func TestUnlistedProxyOnThisMachine(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	const proxy, ownerAt, stranger = "127.0.0.1", "198.51.100.20", "203.0.113.66"
 	in := setup(t, s)
@@ -333,6 +337,7 @@ func TestUnlistedProxyOnThisMachine(t *testing.T) {
 // however many addresses it uses, saying what to do if it is theirs and to ignore it if not.
 // A stranger sending the header cannot fill the settings or the log with it.
 func TestUnlistedProxyAtAPublicAddress(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	var log bytes.Buffer
@@ -461,6 +466,7 @@ func TestVisitorsFromTheGateway(t *testing.T) {
 // were typed, every device waits a minute, the right PIN included. The wait is short, it
 // is still there after a restart, and Forgot PIN ends it at once.
 func TestPINGuessesAcrossDevicesShareOneCount(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "main.db")
 	s := openTestServer(t, path)
 	owner := onMainProfile(t, s)
@@ -523,6 +529,7 @@ func TestPINGuessesAcrossDevicesShareOneCount(t *testing.T) {
 // The owner reads one list of warnings: the wide proxy list first, then each trusted proxy
 // address seen sending no X-Forwarded-For, each with its own code; saving starts it afresh.
 func TestNetworkWarningsAreOneList(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	if w := call(t, s, "PUT", "/v1/admin/settings/network", owner.AccessToken, NetworkSettingsEdit{TrustedProxies: []string{"0.0.0.0/0"}}, nil); w.Code != 200 {

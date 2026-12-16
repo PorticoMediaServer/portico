@@ -14,6 +14,7 @@ import (
 // titles it may see: by rating, by library, and never the label it is kept from. Pages join
 // up with nothing twice.
 func TestTagsFollowWhatEachProfileMaySee(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	in := setup(t, s)
 	owner := onMain(t, s, in).AccessToken

@@ -12,6 +12,7 @@ import (
 // only while it holds a film the profile may see, and then only those films: in the library,
 // on the collection's page, in a list filtered by it, and in a queue played from it.
 func TestCollectionShowsAChildOnlyWhatItMaySee(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 300)
 	owner, child := l.all, l.viewers[9] // the seeder's profile limited to a rating of 13
 	var films db.Library
@@ -102,6 +103,7 @@ func TestCollectionShowsAChildOnlyWhatItMaySee(t *testing.T) {
 // A collection the owner makes by hand shows a rating-limited child only while it holds a film
 // the child may see: taking that film out hides it again.
 func TestAHandMadeCollectionFollowsWhatItHolds(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 300)
 	owner, child := l.all, l.viewers[9] // the seeder's profile limited to a rating of 13
 	all, err := l.d.AllLibraries(ctx)
@@ -159,6 +161,7 @@ func TestAHandMadeCollectionFollowsWhatItHolds(t *testing.T) {
 // A collection made by grouping a series shows a rating-limited child while it holds a film
 // the child may see, and not once that film leaves it.
 func TestASeriesCollectionFollowsWhatItHolds(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 300)
 	owner, child := l.all, l.viewers[9] // the seeder's profile limited to a rating of 13
 	all, err := l.d.AllLibraries(ctx)

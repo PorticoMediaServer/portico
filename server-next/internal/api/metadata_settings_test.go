@@ -75,6 +75,7 @@ func asksTMDBWith(t *testing.T, s *Server, stand *tmdbtest.Server) string {
 // in any settings answer. Administrators cannot open the page, and a page saved since it was
 // read is refused.
 func TestProviderKeys(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "main.db")
 	var log lockedBuffer
 	s := openLoggedServer(t, path, &log)
@@ -206,6 +207,7 @@ func TestProviderKeys(t *testing.T) {
 // downloads left, a refused password, a refused key), and an account the server can no longer
 // open says so on the page.
 func TestOpenSubtitlesAccount(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "main.db")
 	var log lockedBuffer
 	s := openLoggedServer(t, path, &log)
@@ -300,6 +302,7 @@ func TestOpenSubtitlesAccount(t *testing.T) {
 // during the lookup after a scan, and OpenSubtitles refusing its key on a search and on Test
 // connection.
 func TestARefusedKeyIsNeverInAnErrorOrTheLog(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "main.db")
 	var log lockedBuffer
 	s := openLoggedServer(t, path, &log)

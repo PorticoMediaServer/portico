@@ -3,6 +3,7 @@ package api
 import "testing"
 
 func TestManagementJobResultIsNotReadableFromChildProfile(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, owner := th.s, th.owner.AccessToken
 	var job Job

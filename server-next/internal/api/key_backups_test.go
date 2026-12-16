@@ -5,6 +5,7 @@ import "testing"
 // A backup without protection holds what signs in as the owner, so a key neither removes the
 // protection nor chooses where backups are written (Justin, 18 Nov). It may still start one.
 func TestAKeyCannotUnprotectBackupsOrMoveThem(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	var key KeyCreated

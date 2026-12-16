@@ -21,6 +21,7 @@ type libraryNamedProvider struct {
 func (p libraryNamedProvider) Name() string { return p.name }
 
 func TestLibraryMetadataChoicesAndRegion(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, token, id := th.s, th.owner.AccessToken, th.libs[db.LibraryMovies].PublicID
 	provider := tmdb.New("fixture-token", tmdbtest.New(t).URL)

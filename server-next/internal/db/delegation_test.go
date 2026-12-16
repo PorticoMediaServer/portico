@@ -83,6 +83,7 @@ func randomCaps(rng *rand.Rand) AccountCaps {
 }
 
 func TestCapsWithinLatticeProperties(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewPCG(20261212, 101))
 	samples := make([]AccountCaps, 250)
 	for i := range samples {
@@ -205,6 +206,7 @@ func TestCapsWithinLatticeProperties(t *testing.T) {
 }
 
 func TestViewingHoursWithinSemantics(t *testing.T) {
+	t.Parallel()
 	// Cross-timezone & DST checks.
 	halifax := &auth.ViewingHours{
 		Timezone: "America/Halifax",
@@ -281,6 +283,7 @@ func TestViewingHoursWithinSemantics(t *testing.T) {
 }
 
 func TestDBDelegationDirectEnforcement(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {

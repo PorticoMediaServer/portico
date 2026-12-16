@@ -6,6 +6,7 @@ import "testing"
 // call every address home, which ends guess blocking, home-only accounts and "Only the owner"
 // from outside. A key still reads both.
 func TestAKeyCannotChangeNetworkOrRemoteAccess(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	var key KeyCreated

@@ -14,6 +14,7 @@ import (
 )
 
 func TestStartupRemovesLegacyBookTextAndDropsSearchRoute(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
 		if err := os.WriteFile(filepath.Join(dir, "booktext.db"+suffix), []byte("legacy"), 0o600); err != nil {
@@ -37,6 +38,7 @@ func TestStartupRemovesLegacyBookTextAndDropsSearchRoute(t *testing.T) {
 }
 
 func TestReadingMetadataProvidersAndCredentials(t *testing.T) {
+	t.Parallel()
 	var log lockedBuffer
 	s := openLoggedServer(t, filepath.Join(t.TempDir(), "main.db"), &log)
 	owner := onMain(t, s, setup(t, s)).AccessToken

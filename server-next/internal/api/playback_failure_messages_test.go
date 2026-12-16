@@ -17,6 +17,7 @@ import (
 // session moves to the next way, the next start begins there, and Messages say what failed
 // and when it is tried again. The former owner list and Forget routes are gone.
 func TestRememberedFailures(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	messages, err := serverlog.Open(filepath.Join(t.TempDir(), "logs"), io.Discard)
 	if err != nil {

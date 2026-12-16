@@ -23,6 +23,7 @@ func saveSignIn(t *testing.T, s *Server, owner, change string, want int) {
 // in to a session that can do nothing but set it up; once they have, the same device carries
 // on, and they cannot turn it off. Someone it does not apply to signs in as before.
 func TestRequiredTwoStepIsSetUpBeforeAnythingElse(t *testing.T) {
+	t.Parallel()
 	s, owner, _, _ := twoMembers(t)
 	clock := newRigClock(time.Now())
 	s.setClock(clock.Now)
@@ -78,6 +79,7 @@ func TestRequiredTwoStepIsSetUpBeforeAnythingElse(t *testing.T) {
 
 // A sign-in lasts as long as the owner's setting says.
 func TestHowLongASignInLasts(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
 	saveSignIn(t, s, owner, `{"staySignedInDays":8}`, 422)
@@ -95,6 +97,7 @@ func TestHowLongASignInLasts(t *testing.T) {
 // the file's contents nothing a request says changes the owner's password, and five wrong
 // codes cancel the code.
 func TestTheOwnerGetsBackInWithACodeFromTheDataFolder(t *testing.T) {
+	t.Parallel()
 	s, owner, _, _ := twoMembers(t)
 	clock := newRigClock(time.Now())
 	s.setClock(clock.Now)
@@ -206,6 +209,7 @@ func TestTheOwnerGetsBackInWithACodeFromTheDataFolder(t *testing.T) {
 // device never showed a second step: it must not become an ordinary sign-in when Max
 // finishes. It is signed out, or stays held; it does not get in.
 func TestAHeldSignInOnAnotherDeviceDoesNotGetInWhenTwoStepIsSetUp(t *testing.T) {
+	t.Parallel()
 	s, owner, _, _ := twoMembers(t)
 	clock := newRigClock(time.Now())
 	s.setClock(clock.Now)

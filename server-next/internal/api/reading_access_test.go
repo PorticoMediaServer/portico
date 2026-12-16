@@ -11,6 +11,7 @@ import (
 // still see the book. A profile given a rating limit stops reading within seconds, and an
 // address used after its sign-in ended, by anyone it reached, reads nothing.
 func TestABookAddressEndsWithItsSignInAndAccess(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	owner := b.owner.AccessToken
 	nineteen := "/v1/items/" + b.find(db.KindBook, "Nineteen") + "/book"

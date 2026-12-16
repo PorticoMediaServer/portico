@@ -13,6 +13,7 @@ import (
 // Two TV libraries behave as one scoped list without widening to other libraries. Each
 // profile's rating limits still decide both the cards/counts and Continue's next episodes.
 func TestListsAndHomeRowsScopeSeveralLibraries(t *testing.T) {
+	t.Parallel()
 	s, _, members := seededWith(t, 600, 3)
 	ctx := context.Background()
 	lib, err := s.db.CreateLibrary(ctx, "More shows", db.LibraryShows, "en", []string{t.TempDir()})

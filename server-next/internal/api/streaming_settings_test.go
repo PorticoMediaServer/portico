@@ -30,6 +30,7 @@ func (th *theatre) quality(sessionID string) string {
 // left, one that cannot fit even the lowest quality is refused with the definition's
 // sentence, and a stream already playing is never lowered. (Test requests come from away.)
 func TestUploadSpeedAndTheAwayLimit(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	ladder := ladderEngine{th.engine}
 	th.s.playback.SetEngine(ladder, ladder)
@@ -98,6 +99,7 @@ func TestUploadSpeedAndTheAwayLimit(t *testing.T) {
 // never lowers a stream because the owner lowered the away limit after it began. And music
 // counts toward the upload speed like video.
 func TestUploadSpeedEdges(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	ladder := ladderEngine{th.engine}
 	th.s.playback.SetEngine(ladder, ladder)

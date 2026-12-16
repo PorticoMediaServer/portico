@@ -10,6 +10,7 @@ import (
 // The explorer never opens /proc, /sys, /dev or /run, also when the path given reaches one
 // through a link (as /var/run reaches /run on most Linux systems).
 func TestTheExplorerNeverOpensAPlaceNotForFilesThroughALink(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	root := t.TempDir()
@@ -34,6 +35,7 @@ func TestTheExplorerNeverOpensAPlaceNotForFilesThroughALink(t *testing.T) {
 // A library cannot be saved at a place that is not for files, also when the folder given
 // reaches one through a link.
 func TestALibraryCannotBeSavedThroughALinkToAPlaceNotForFiles(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	root := t.TempDir()

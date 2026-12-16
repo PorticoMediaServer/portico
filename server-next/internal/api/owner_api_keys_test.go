@@ -8,6 +8,7 @@ import (
 )
 
 func TestOwnerAPIKeyHistoryKeepsEndedKeysWithoutSecrets(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	var live, revoked, expires KeyCreated

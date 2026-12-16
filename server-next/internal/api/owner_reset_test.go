@@ -38,6 +38,7 @@ func askOwnerReset(t *testing.T, s *Server) string {
 }
 
 func TestOwnerResetSessionPreservesTheServer(t *testing.T) {
+	t.Parallel()
 	s, owner, member := porticoServer(t)
 	// The Services worker updates the link's sync state independently of recovery.
 	s.link.stop()
@@ -163,6 +164,7 @@ func TestOwnerResetSessionPreservesTheServer(t *testing.T) {
 // Error bodies differ only by the ordinary tracing id. Timing classes are enforced by
 // the shared database path and constant-time digest comparison, not wall-clock assertions.
 func TestOwnerResetSessionDoesNotRevealPendingCodes(t *testing.T) {
+	t.Parallel()
 	s, _, _ := porticoServer(t)
 	clock := newRigClock(time.Now().Truncate(time.Millisecond))
 	s.setClock(clock.Now)
@@ -194,6 +196,7 @@ func TestOwnerResetSessionDoesNotRevealPendingCodes(t *testing.T) {
 }
 
 func TestOwnerResetFiveGuessesAcrossNetworksAndRoutes(t *testing.T) {
+	t.Parallel()
 	s, _, _ := porticoServer(t)
 	clock := newRigClock(time.Now().Truncate(time.Millisecond))
 	s.setClock(clock.Now)
@@ -227,6 +230,7 @@ func TestOwnerResetFiveGuessesAcrossNetworksAndRoutes(t *testing.T) {
 }
 
 func TestOwnerResetRefusesWrongMethodAndMemberAuthority(t *testing.T) {
+	t.Parallel()
 	t.Run("local code cannot issue a session", func(t *testing.T) {
 		s := newTestServer(t)
 		onMainProfile(t, s)
@@ -270,6 +274,7 @@ func TestOwnerResetRefusesWrongMethodAndMemberAuthority(t *testing.T) {
 }
 
 func TestOwnerResetInvalidDeviceDoesNotSpendTheCode(t *testing.T) {
+	t.Parallel()
 	s, _, _ := porticoServer(t)
 	code := askOwnerReset(t, s)
 	for _, bad := range []DeviceInfo{{}, {InstallationID: "short", Name: "Phone"}, {InstallationID: device(9).InstallationID},
@@ -284,6 +289,7 @@ func TestOwnerResetInvalidDeviceDoesNotSpendTheCode(t *testing.T) {
 }
 
 func TestOwnerResetSessionRollsBackAndRacesOnce(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := porticoServer(t)
 	now := s.now()
 	code := askOwnerReset(t, s)
@@ -330,6 +336,7 @@ func TestOwnerResetSessionRollsBackAndRacesOnce(t *testing.T) {
 }
 
 func TestOwnerResetProxyLimitsAndObservedAddress(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := porticoServer(t)
 	const proxy = "10.9.9.9"
 	if got := status(t, s, "PUT", "/v1/admin/settings/network", owner,
@@ -369,6 +376,7 @@ func TestOwnerResetProxyLimitsAndObservedAddress(t *testing.T) {
 }
 
 func TestOwnerResetFileDestinationIsPrivate(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"symlink", "directory"} {
 		t.Run(kind, func(t *testing.T) {
 			s, _, _ := porticoServer(t)
@@ -401,6 +409,7 @@ func TestOwnerResetFileDestinationIsPrivate(t *testing.T) {
 // The old file must not acquire the next owner's authority, even if the old owner
 // becomes an administrator rather than being deleted.
 func TestOwnerResetCodeDoesNotFollowAnOwnershipChange(t *testing.T) {
+	t.Parallel()
 	s, owner, _, _ := twoMembers(t)
 	code := askOwnerReset(t, s)
 	var target string
@@ -422,6 +431,7 @@ func TestOwnerResetCodeDoesNotFollowAnOwnershipChange(t *testing.T) {
 }
 
 func TestOwnerResetKeepsRecoveryCodesButEndsPendingGrants(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	claims, _ := s.tokens.CheckAccess(owner.AccessToken, s.now())
@@ -445,6 +455,7 @@ func TestOwnerResetKeepsRecoveryCodesButEndsPendingGrants(t *testing.T) {
 }
 
 func TestOwnerResetUntrustedForwardingCannotEvadeWait(t *testing.T) {
+	t.Parallel()
 	s, _, _ := porticoServer(t)
 	askOwnerReset(t, s)
 	for n := range 6 {
@@ -462,6 +473,7 @@ func TestOwnerResetUntrustedForwardingCannotEvadeWait(t *testing.T) {
 
 // F-05: invalid or missing owner reset codes must never invoke bcrypt hashing.
 func TestOwnerResetInvalidCodeSkipsBcrypt(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	onMainProfile(t, s)
 	base := time.Now().UTC()

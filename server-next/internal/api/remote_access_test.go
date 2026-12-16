@@ -49,6 +49,7 @@ func saveRemote(t *testing.T, s *Server, token string, change func(*RemoteAccess
 // plain HTTP from outside, a trusted reverse proxy's HTTPS counting as secure; Enhanced also
 // answers only at approved addresses and shows the owner what it refused.
 func TestRemoteAccessFromOutside(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	const home, away, proxy = "127.0.0.1", "203.0.113.9", "10.9.9.9"
@@ -111,6 +112,7 @@ func TestRemoteAccessFromOutside(t *testing.T) {
 // With "Only the owner", another account cannot sign in from outside, and a sign-in it made
 // at home stops working away from home; the owner and everyone at home are unaffected.
 func TestOnlyTheOwnerFromOutside(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	if w := call(t, s, "POST", "/v1/admin/members", owner, MemberCreate{Username: "sam", Password: testPassword}, nil); w.Code != 201 && w.Code != 200 {
@@ -144,6 +146,7 @@ func TestOnlyTheOwnerFromOutside(t *testing.T) {
 
 // A save with an old ETag is refused, and nonsense is refused naming the field.
 func TestRemoteAccessSettingsChecks(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	saveRemote(t, s, owner, func(v *RemoteAccessSettings) { v.PublicPort = 40000 })
@@ -180,6 +183,7 @@ func TestRemoteAccessSettingsChecks(t *testing.T) {
 // An owner who shut themselves out creates the reset file and restarts: remote access and the
 // home networks are back to safe defaults, Standard included, and the file is gone.
 func TestResetRemoteAccessFile(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "main.db")
 	s := openTestServer(t, path)
 	owner := onMain(t, s, setup(t, s)).AccessToken
@@ -216,6 +220,7 @@ func TestResetRemoteAccessFile(t *testing.T) {
 
 // Enhanced keeps the newest refused addresses, and a made-up Host header is never kept.
 func TestRefusedListKeepsTheNewest(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	for i := range maxRefused + 5 {
 		s.access.noteRefused("host"+strconv.Itoa(i)+".example:443", "address", []string{"allow"}, time.Now().Add(time.Duration(i)*time.Second))
@@ -230,6 +235,7 @@ func TestRefusedListKeepsTheNewest(t *testing.T) {
 // reminded while it holds, never refused. Enhanced with no address to allow is the example:
 // the default path never puts anyone there, but an owner who asks for it gets it.
 func TestRiskyChoicesAreWarnedAndAllowed(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	reach(s, "POST", "/v1/setup/finish", owner, "127.0.0.1", "localhost", false, SetupFinish{})
@@ -267,6 +273,7 @@ func TestRiskyChoicesAreWarnedAndAllowed(t *testing.T) {
 // Naming certificate files the Keys folder does not hold is saved, and the owner's status
 // says plainly what is missing.
 func TestOwnCertificateStatus(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	saveRemote(t, s, owner, func(v *RemoteAccessSettings) {
@@ -300,6 +307,7 @@ func writeTestCertificate(t *testing.T, dir, name string) []byte {
 // With the owner's own certificate loaded and valid for the address, Enhanced takes effect at
 // once; while the files are missing it waits as Standard.
 func TestEnhancedWithTheOwnCertificateLoaded(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	keys := filepath.Join(filepath.Dir(s.setupFile), "Keys")
@@ -323,6 +331,7 @@ func TestEnhancedWithTheOwnCertificateLoaded(t *testing.T) {
 
 // The IPv6 choice is kept, reaches the router worker, and Off leaves the router alone.
 func TestIPv6ChoiceIsKeptAndControlsRouterOpening(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	var v RemoteAccessSettings

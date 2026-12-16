@@ -15,6 +15,7 @@ import (
 // or served, even when the restored/branched database's changes head is at or above the
 // stale search.db cursor.
 func TestSearchDiscardsStaleIndexAfterRestoredOrBranchedDB(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	mainPath := filepath.Join(dir, "main.db")
 	searchPath := filepath.Join(dir, "search.db")

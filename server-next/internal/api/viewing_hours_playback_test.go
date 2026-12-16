@@ -12,6 +12,7 @@ import (
 // reason, so the app stops and says why; the sign-in is kept, and the session ends by itself
 // once its reports stop. Inside the hours the same report is taken.
 func TestViewingHoursEndPlaybackAtTheNextReport(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	// Noon, so the window below stays inside one day: the last noon, never a later one, because
 	// moving the clock forward past the owner's sign-in would end it (before noon UTC this failed).

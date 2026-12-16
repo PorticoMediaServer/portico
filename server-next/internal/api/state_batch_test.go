@@ -10,6 +10,7 @@ import (
 // may not see or a bad edit is refused without stopping the rest, a batch sent twice changes
 // nothing more, and an edit queued earlier offline does not undo a later one.
 func TestStateBatch(t *testing.T) {
+	t.Parallel()
 	s, token, limited := seeded(t)
 	libraries := get[Libraries](t, s, token, "/v1/libraries")
 	films := get[ItemPage](t, s, token, "/v1/items?library="+libraries.Items[0].ID+"&kind=movie&limit=90").Items
@@ -73,6 +74,7 @@ func TestStateBatch(t *testing.T) {
 // that is not there in the middle, is answered title by title in the order sent, and
 // every show it may see ends watched.
 func TestALargeBatchIsWrittenInPiecesAndAnsweredInOrder(t *testing.T) {
+	t.Parallel()
 	s, _, members := seededWith(t, 3000, 1)
 	viewer := members[0]
 	var shows []Item
@@ -117,6 +119,7 @@ func TestALargeBatchIsWrittenInPiecesAndAnsweredInOrder(t *testing.T) {
 // lasts; a play of a title that is gone, or one too old, is refused on its own; and none of
 // it uses a stream of the account's.
 func TestOfflinePlaysArriveInTheBatch(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	body := map[string]any{"plays": []OfflinePlay{
 		{ItemID: th.film, PlayID: "trip-1", PositionMs: hour, PlayedMs: 1000 * hour, MadeAgoMs: 2 * hour},

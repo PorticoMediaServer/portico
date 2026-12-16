@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +16,7 @@ import (
 	"unicode"
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/auth"
+	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 	"github.com/PorticoMediaServer/portico/server-next/internal/seed"
 )
 
@@ -25,11 +28,62 @@ func seeded(t *testing.T) (s *Server, token, limited string) {
 	return s, members[0], members[1]
 }
 
+func getSeededDBTemplate(t *testing.T, items int) string {
+	t.Helper()
+	emptyDir := getEmptyDBTemplate(t)
+	testDBTemplatesMu.Lock()
+	root, err := ensureTemplateRootLocked()
+	if err != nil {
+		testDBTemplatesMu.Unlock()
+		t.Fatal(err)
+	}
+	entry := seededDBTemplates[items]
+	if entry == nil {
+		entry = &dbTemplateEntry{}
+		seededDBTemplates[items] = entry
+	}
+	testDBTemplatesMu.Unlock()
+
+	entry.once.Do(func() {
+		tplDir := filepath.Join(root, fmt.Sprintf("seeded-%d", items))
+		if err := os.MkdirAll(tplDir, 0o700); err != nil {
+			entry.err = err
+			return
+		}
+		tplMain := filepath.Join(tplDir, "main.db")
+		_ = copyTemplateDB(emptyDir, tplMain)
+		d, err := db.Open(context.Background(), tplMain)
+		if err != nil {
+			entry.err = err
+			return
+		}
+		d.SkipDiskSync()
+		if _, err := seed.Import(context.Background(), d, seed.Config{Seed: 3, Items: items}, nil); err != nil {
+			d.Close()
+			entry.err = err
+			return
+		}
+		if err := d.Close(); err != nil {
+			entry.err = err
+			return
+		}
+		entry.dir = tplDir
+	})
+	if entry.err != nil {
+		t.Fatal(entry.err)
+	}
+	return entry.dir
+}
+
 // seededWith is a server holding a seeded library of some size and the seeder's members, with
 // a token for the owner and one for each member, in the seeder's order (see seed.Profiles).
 func seededWith(t *testing.T, items, profiles int) (s *Server, owner string, members []string) {
 	t.Helper()
-	s = newTestServer(t)
+	mainPath := filepath.Join(t.TempDir(), "main.db")
+	if err := copyTemplateDB(getSeededDBTemplate(t, items), mainPath); err != nil {
+		t.Fatal(err)
+	}
+	s = openTestServer(t, mainPath)
 	// The seeded members have no password, so their tokens are minted here. A token is only
 	// let in if it was made since this server started, and a real sign-in says when that was.
 	first := setup(t, s)
@@ -38,9 +92,6 @@ func seededWith(t *testing.T, items, profiles int) (s *Server, owner string, mem
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if _, err := seed.Import(ctx, s.db, seed.Config{Seed: 3, Items: items}, nil); err != nil {
-		t.Fatal(err)
-	}
 	viewers, err := seed.Profiles(ctx, s.db, profiles)
 	if err != nil {
 		t.Fatal(err)
@@ -65,6 +116,7 @@ func get[T any](t *testing.T, s *Server, token, path string) T {
 // An app can find its libraries, page a list to the end, open a title and a person, count a
 // filter's choices and read Home, and a profile limited by rating is shown less of each.
 func TestBrowse(t *testing.T) {
+	t.Parallel()
 	s, token, limited := seeded(t)
 	libraries := get[Libraries](t, s, token, "/v1/libraries")
 	if len(libraries.Items) != 4 {
@@ -208,6 +260,7 @@ func TestBrowse(t *testing.T) {
 
 // Marking a film and a show, undoing the show, and hearing about each change on the feed.
 func TestStateAndEvents(t *testing.T) {
+	t.Parallel()
 	s, token, limited := seeded(t)
 	libraries := get[Libraries](t, s, token, "/v1/libraries")
 	film := get[ItemPage](t, s, token, "/v1/items?library="+libraries.Items[0].ID+"&kind=movie&limit=1").Items[0]
@@ -389,6 +442,7 @@ func TestEventsDisconnectPromptlyForAPIKeyRevocationAndDisable(t *testing.T) {
 }
 
 func TestItemsAtOffsetBound(t *testing.T) {
+	t.Parallel()
 	s, token, _ := seededWith(t, 10, 0)
 	libs := get[Libraries](t, s, token, "/v1/libraries")
 	libID := libs.Items[0].ID

@@ -13,6 +13,7 @@ import (
 
 // A fresh database takes the whole schema, passes SQLite's own checks, and opens again.
 func TestOpenCreatesAndReopens(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "main.db")
 	for range 2 {
@@ -41,6 +42,7 @@ func TestOpenCreatesAndReopens(t *testing.T) {
 // Every foreign key column has an index that starts with it, so deleting a parent row never
 // scans a child table.
 func TestEveryForeignKeyIsIndexed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
@@ -71,6 +73,7 @@ func TestEveryForeignKeyIsIndexed(t *testing.T) {
 // Writes commit, a failed write leaves nothing behind, and background work still gets a turn
 // while user writes keep arriving.
 func TestWriteCommitsRollsBackAndSharesTheWriter(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
@@ -122,6 +125,7 @@ func TestWriteCommitsRollsBackAndSharesTheWriter(t *testing.T) {
 
 // A network that keeps failing is blocked for longer each time, and each block ends by itself.
 func TestARepeatedBlockDoublesAndEndsByItself(t *testing.T) {
+	t.Parallel()
 	d, err := Open(context.Background(), filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
 		t.Fatal(err)

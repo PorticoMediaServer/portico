@@ -11,7 +11,8 @@ import (
 // rating limit, library limit, blocked label), each genre shows at most two posters, each of a
 // different film that profile may see in that genre, the same on two reads.
 func TestOneLibrarysGenrePostersAreOfTitlesTheProfileMaySee(t *testing.T) {
-	l := newLibrary(t, 1500)
+	t.Parallel()
+	l := newLibrary(t, raceItems(1500, 600))
 	labels, err := l.d.Tags(ctx, db.TagLabel)
 	if err != nil || len(labels) == 0 {
 		t.Fatalf("labels: %v %v", labels, err)

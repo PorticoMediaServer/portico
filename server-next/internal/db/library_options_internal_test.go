@@ -12,6 +12,7 @@ import (
 // areas keep in the same document: the region metadata reads, what automatic collections
 // remember. A choice put back to its default is taken out again.
 func TestSavingOptionsKeepsOtherAreasKeys(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {

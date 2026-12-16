@@ -9,6 +9,7 @@ import (
 // Trending reads its few dozen rows first and looks each title up by id, whatever the size
 // of the library: read the other way, every Home read every TMDB id of the library.
 func TestTrendingReadsItsRowsFirst(t *testing.T) {
+	t.Parallel()
 	d, err := Open(t.Context(), filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
 		t.Fatal(err)

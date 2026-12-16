@@ -12,6 +12,7 @@ import (
 )
 
 func TestMetadataChoicesExistBeforeTheFirstLibrary(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	read := func() AdminLibraryPage { return get[AdminLibraryPage](t, s, owner, "/v1/admin/libraries") }

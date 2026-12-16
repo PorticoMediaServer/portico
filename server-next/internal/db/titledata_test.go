@@ -111,6 +111,7 @@ func sorted(ids ...string) []string {
 // their providers gave them. A new file replaces what an older one gave, a title that no longer
 // matches loses its tags, the tags show on no title's page, and with no file every one goes.
 func TestMoodTagsFollowTheTitleDataByProviderID(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 600)
 	films, shows := titles(t, l, db.KindMovie, 3), titles(t, l, db.KindShow, 1)
 	vocabulary := []titledatatest.Tag{{ID: 1, Key: "mood:cozy", RowLabel: "cozy stories"},

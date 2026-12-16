@@ -11,6 +11,7 @@ import (
 // that leaked cannot point the server at storage of its holder's choosing; it still reads the
 // sources, browses their folders and tests them.
 func TestRemoteSourceChangesNeedTheOwnerSignedIn(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	dav := remotetest.NewDAV(t, map[string]string{"Films/Heat.mkv": "x"})

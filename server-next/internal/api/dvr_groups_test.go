@@ -42,6 +42,7 @@ func finishGroupBooking(t *testing.T, s *Server, rec db.Recording, state string)
 }
 
 func TestDvrGroupsMatchTheRecordingsScopeAndVisibility(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 50, 3)
 	ctx := context.Background()
 	src := addSource(t, s, owner, LiveSourceSave{Kind: "playlist", Name: new("Aerial"), Config: &live.LiveSourceConfig{PlaylistURL: playlistOf(t, "1|News|News")}})
@@ -146,6 +147,7 @@ func TestDvrGroupsMatchTheRecordingsScopeAndVisibility(t *testing.T) {
 }
 
 func TestDvrGroupsPageAndAnExactGroupBeyondTheOldClientCap(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 50, 0)
 	ctx := context.Background()
 	src := addSource(t, s, owner, LiveSourceSave{Kind: "playlist", Name: new("Aerial"), Config: &live.LiveSourceConfig{PlaylistURL: playlistOf(t, "1|News|News")}})
@@ -201,6 +203,7 @@ func TestDvrGroupsPageAndAnExactGroupBeyondTheOldClientCap(t *testing.T) {
 }
 
 func TestRecordingPagesAndCursorsIgnoreHiddenRows(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 50, 1)
 	ctx := context.Background()
 	channel := func(audience string) db.LiveChannel {

@@ -13,6 +13,7 @@ import (
 // title and for another channel, the owner can stop it with a message the viewer is told,
 // and a title started on the same device replaces it.
 func TestALiveChannelWatchedIsAStream(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	fake := fakeProvider(t, th.s.now())
 	t.Cleanup(th.s.tuners.Close) // before the fake source closes, which waits for its streams
@@ -75,6 +76,7 @@ func TestALiveChannelWatchedIsAStream(t *testing.T) {
 // At a limit of one, two starts at once (two channels, or a channel and a title) let exactly
 // one in: a channel's place is taken when it is counted, before it reaches its source.
 func TestTwoStartsAtOnceAtALimitOfOneLetOneIn(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	fake := fakeProvider(t, th.s.now())
 	t.Cleanup(th.s.tuners.Close)
@@ -93,14 +95,20 @@ func TestTwoStartsAtOnceAtALimitOfOneLetOneIn(t *testing.T) {
 	for round := range 5 {
 		var codes [2]int
 		var wg sync.WaitGroup
-		wg.Go(func() { codes[0] = status(t, th.s, "POST", "/v1/playback/sessions", tv, PlaybackStart{Channel: channels[0].ID}) })
-		wg.Go(func() { codes[1] = status(t, th.s, "POST", "/v1/playback/sessions", den, PlaybackStart{Channel: channels[1].ID}) })
+		wg.Go(func() {
+			codes[0] = status(t, th.s, "POST", "/v1/playback/sessions", tv, PlaybackStart{Channel: channels[0].ID})
+		})
+		wg.Go(func() {
+			codes[1] = status(t, th.s, "POST", "/v1/playback/sessions", den, PlaybackStart{Channel: channels[1].ID})
+		})
 		wg.Wait()
 		if (codes[0] == 201) == (codes[1] == 201) {
 			t.Fatalf("round %d: two channel starts at once at a limit of one answered %v", round, codes)
 		}
 		stop()
-		wg.Go(func() { codes[0] = status(t, th.s, "POST", "/v1/playback/sessions", tv, PlaybackStart{Channel: channels[0].ID}) })
+		wg.Go(func() {
+			codes[0] = status(t, th.s, "POST", "/v1/playback/sessions", tv, PlaybackStart{Channel: channels[0].ID})
+		})
 		wg.Go(func() { codes[1], _ = th.start(den, "", PlaybackStart{ItemID: th.film}) })
 		wg.Wait()
 		titleIn := codes[1] == 201 || codes[1] == 202
@@ -114,6 +122,7 @@ func TestTwoStartsAtOnceAtALimitOfOneLetOneIn(t *testing.T) {
 // At a person's limit, the account's streams listed for them to stop include a channel being
 // watched on another device, named, and stopping it from there makes room.
 func TestAChannelIsInTheListShownAtAStreamLimit(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	fake := fakeProvider(t, th.s.now())
 	t.Cleanup(th.s.tuners.Close)

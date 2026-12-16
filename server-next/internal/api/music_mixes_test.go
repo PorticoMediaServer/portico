@@ -77,6 +77,7 @@ func listenTo(t *testing.T, th *theatre, song string, times int) {
 // music is analysed; a mix plays as a queue of its songs; and a profile kept from the music
 // gets none.
 func TestMixesAreMadeFromWhatTheProfileListensTo(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	_, quiet := th.album("Quiet", 6)
 	_, loud := th.album("Loud", 6)
@@ -136,6 +137,7 @@ func TestMixesAreMadeFromWhatTheProfileListensTo(t *testing.T) {
 // A radio from a song plays, after the song, the songs that sound closest to it first; one
 // from a song the model has not read goes by genre as before.
 func TestARadioPlaysWhatSoundsClosest(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	_, quiet := th.album("Quiet", 6)
 	_, loud := th.album("Loud", 6)
@@ -171,6 +173,7 @@ func TestARadioPlaysWhatSoundsClosest(t *testing.T) {
 // Save as playlist on a mix makes a new playlist of its songs, in the mix's order, without
 // touching any queue; another profile's mix is not found.
 func TestAMixIsSavedAsAPlaylistWithoutTouchingTheQueue(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	_, quiet := th.album("Quiet", 6)
 	_, loud := th.album("Loud", 6)

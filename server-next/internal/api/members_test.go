@@ -37,6 +37,7 @@ func addMember(t *testing.T, s *Server, token, username, role string) Member {
 // The owner manages admins and members, an admin manages members, and nobody else manages
 // anyone. Disabling ends the person's sessions at once; a demotion takes hold at once.
 func TestWhoMayManageWhom(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	ada := addMember(t, s, owner.AccessToken, "ada", "admin")
@@ -136,6 +137,7 @@ func TestWhoMayManageWhom(t *testing.T) {
 // invited sees the server, the role and what is shared, never who invited them. A revoked
 // or used one is refused like a code nobody made.
 func TestInvitations(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	admin := func() Session {
@@ -236,6 +238,7 @@ func TestInvitations(t *testing.T) {
 // first one made. Only that: another username or a wrong password is told the invitation is
 // used up, another invitation's code is told the username is taken, and no second account is made.
 func TestAcceptingAnInvitationAgain(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	invite := func() Invitation {
@@ -284,6 +287,7 @@ func TestAcceptingAnInvitationAgain(t *testing.T) {
 // The code lets them choose a new password, once. A wrong code and an unknown username are
 // answered the same, and five wrong codes cancel the code.
 func TestPasswordResetByCode(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	max := addMember(t, s, owner.AccessToken, "max", "member")
@@ -338,6 +342,7 @@ func TestPasswordResetByCode(t *testing.T) {
 // A key does what its scopes and its account allow and no more, cannot make keys or act as
 // a signed-in person, survives a password change, and stops the moment it is revoked.
 func TestKeysForTools(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	addMember(t, s, owner.AccessToken, "max", "member")
@@ -401,6 +406,7 @@ func TestKeysForTools(t *testing.T) {
 // A member's reset code lasts 15 minutes, a fixed value (definition area 1 rule 37, owner's
 // ruling of 16 Nov 2026): it works 14 minutes after it was made and not 16.
 func TestAResetCodeLastsFifteenMinutes(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	max := addMember(t, s, owner.AccessToken, "max", "member")
@@ -425,6 +431,7 @@ func TestAResetCodeLastsFifteenMinutes(t *testing.T) {
 
 // F-05: invalid or expired password reset codes must never invoke bcrypt hashing.
 func TestPasswordResetInvalidCodeSkipsBcrypt(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	max := addMember(t, s, owner.AccessToken, "max", "member")
@@ -475,6 +482,7 @@ func TestPasswordResetInvalidCodeSkipsBcrypt(t *testing.T) {
 
 // F-07: disabling or deleting a member removes their profiles from active Watch Together groups.
 func TestWatchTogetherLeavesOnMemberDisableAndDelete(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	host := th.owner.AccessToken
 	ada := addMember(t, th.s, host, "ada", "member")

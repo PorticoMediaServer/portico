@@ -37,6 +37,7 @@ func (th *theatre) here(token, group, state string, positionMs int64, entry stri
 // room, waits for whoever controls to go ahead, and does not play for it. Then the host's
 // connection drops: playback pauses at two minutes and Ada, in step, becomes host.
 func TestWatchTogether(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	host := th.owner.AccessToken
 	addMember(t, th.s, host, "ada", "member")
@@ -176,6 +177,7 @@ func TestWatchTogether(t *testing.T) {
 // Starting and ending groups in a loop stops at eight in two minutes: an ended group is kept
 // that long to tell its members why, and counts until it goes.
 func TestStartingAndEndingGroupsIsBounded(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	host := th.owner.AccessToken
 	start := func(n int) int {
@@ -209,6 +211,7 @@ func TestStartingAndEndingGroupsIsBounded(t *testing.T) {
 // Turning a profile's Watch Together off takes it out of its groups at once and refuses it
 // a group from then on; leaving the switch out of an edit leaves it as it was.
 func TestWatchTogetherSwitch(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	host := th.owner.AccessToken
 	var kid Profile
@@ -256,6 +259,7 @@ func TestWatchTogetherSwitch(t *testing.T) {
 // account's profiles out of the groups they are in at once; a member whose account is left
 // alone stays.
 func TestWatchTogetherOffForAWholeAccount(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	host := th.owner.AccessToken
 	max, eve := addMember(t, th.s, host, "max", "member"), addMember(t, th.s, host, "eve", "member")
@@ -282,6 +286,7 @@ func TestWatchTogetherOffForAWholeAccount(t *testing.T) {
 
 // A profile whose restrictions change is waited for, or not, by what it may see now.
 func TestWatchTogetherFollowsRestrictionChanges(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	host := th.owner.AccessToken
 	var kid Profile

@@ -11,6 +11,7 @@ import (
 // A final position remains a save of that play after its lease, retained record or process
 // has gone. Replaying it cannot spend a second play or lose the position silently.
 func TestFinalPositionSurvivesTheSession(t *testing.T) {
+	t.Parallel()
 	for _, stage := range []string{"expired", "forgotten", "restarted"} {
 		t.Run(stage, func(t *testing.T) {
 			th := newTheatre(t)
@@ -53,6 +54,7 @@ func TestFinalPositionSurvivesTheSession(t *testing.T) {
 }
 
 func TestDelayedFinalPositionCannotOverwriteANewerDevice(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	th.clock.Add(-time.Hour)
 	a := th.play(th.owner.AccessToken, th.film)
@@ -88,6 +90,7 @@ func TestDelayedFinalPositionCannotOverwriteANewerDevice(t *testing.T) {
 }
 
 func TestFinalPositionKeepsItsOriginalProfile(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	th.clock.Add(-time.Hour)
 	session := th.play(th.owner.AccessToken, th.film)
@@ -115,6 +118,7 @@ func TestFinalPositionKeepsItsOriginalProfile(t *testing.T) {
 // Deleting and re-creating a profile may reuse SQLite's internal id. A token keeps the
 // public identity too, and checks it in the same write as the observation.
 func TestFinalPositionDoesNotFollowADeletedProfile(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	th.clock.Add(-time.Hour)
 	var old Profile
@@ -141,6 +145,7 @@ func TestFinalPositionDoesNotFollowADeletedProfile(t *testing.T) {
 
 // A fresh sign-in and an age of zero cannot revive an old play's progress token.
 func TestFinalPositionTokenExpires(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	th.clock.Add(-time.Hour)
 	playing := th.play(th.owner.AccessToken, th.film)

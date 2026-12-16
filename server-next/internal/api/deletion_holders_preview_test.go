@@ -14,6 +14,7 @@ import (
 // Deleting one season's last episode keeps the show; deleting the last episode in the
 // remaining season removes both holders. Whole-title and version previews must match it.
 func TestDeletionPreviewCountsTheHoldersActuallyRemoved(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"versions", "items"} {
 		t.Run(mode, func(t *testing.T) {
 			sh := shelfOf(t, db.LibraryShows, "Lost (2004)/Season 1/Lost - S01E01.mkv", "Lost (2004)/Season 2/Lost - S02E01.mkv")

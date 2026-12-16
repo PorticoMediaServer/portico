@@ -16,6 +16,7 @@ import (
 // The owner's defaults reach the running tuner/recorder without restarting, persist, and
 // changing the recordings folder retains one Recorded TV library and its previous folders.
 func TestLiveAndRecordingDefaultsApplyWithoutRestart(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
 	if initial := live.Document.Get(s.sources.Settings); initial.BufferSeconds != 8 || initial.IdentifyAs() != "Portico" {
@@ -73,6 +74,7 @@ func TestLiveAndRecordingDefaultsApplyWithoutRestart(t *testing.T) {
 // A saved destination applies to new recordings. The files of an older recording still
 // supply its size and Delete, rather than being looked for under the new destination.
 func TestChangingRecordingFolderKeepsRecordedFile(t *testing.T) {
+	t.Parallel()
 	s, owner, folder := recordable(t)
 	recorded := recordUntilTitled(t, s, owner, "Morning News")
 	original := get[DvrRecording](t, s, owner, "/v1/dvr/recordings/"+recorded.ID)
@@ -113,6 +115,7 @@ func TestChangingRecordingFolderKeepsRecordedFile(t *testing.T) {
 // A folder change applies to future recordings. An active recording must still stop at
 // the free-space floor on the disk it is filling, even when the new folder is unavailable.
 func TestARecordingChecksSpaceWhereItStarted(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	var rec DvrRecording
 	call(t, s, "POST", "/v1/dvr/recordings", owner, DvrRecordingBook{Programme: programmeID(t, s, owner, "Morning News")}, &rec)

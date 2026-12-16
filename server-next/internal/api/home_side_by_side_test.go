@@ -14,6 +14,7 @@ import (
 // one after another would: every read runs, and the first failure in the given order is the
 // answer, whichever finished first.
 func TestSideBySideAnswersAsInOrder(t *testing.T) {
+	t.Parallel()
 	var running, most atomic.Int32
 	first, second := errors.New("first"), errors.New("second")
 	read := func(err error, wait time.Duration) func() error {
@@ -58,6 +59,7 @@ func TestSideBySideAnswersAsInOrder(t *testing.T) {
 // A read that panics panics again on the caller's goroutine, where the server's own recovery
 // answers for it, after the other reads have finished.
 func TestSideBySideRaisesAFaultOnTheCaller(t *testing.T) {
+	t.Parallel()
 	var finished atomic.Bool
 	defer func() {
 		if recover() != "broken" {
@@ -78,6 +80,7 @@ func TestSideBySideRaisesAFaultOnTheCaller(t *testing.T) {
 // get a title.added message each, and scan.finished says how many did not. Nothing is queued
 // while no webhook wants title.added.
 func TestScanTitlesAddedAreCapped(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	ids := make([]int64, titlesAddedMost+50)
 	for n := range ids {

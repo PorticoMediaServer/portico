@@ -108,6 +108,7 @@ func (sh *shelf) unmatched() []UnmatchedEntry {
 // match, keeps another as it is (TestKeepAsIsTakesAWrongMatchOff for a matched one), merges two by choosing the same match, splits them again,
 // and refreshes; a provider that is down changes nothing and says so.
 func TestFixMatchRoutes(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "the.matrix.1999.1080p.mkv", "Heat.mkv", "Zzyzx Home Video (2011).mkv")
 	list := sh.unmatched()
 	if len(list) != 2 || list[0].Title != "Heat" || list[0].Reason != "several_titles" || len(list[0].Matches) != 3 ||
@@ -186,6 +187,7 @@ func TestFixMatchRoutes(t *testing.T) {
 // A member may not use these routes, and an admin whose profile is limited is never told of a
 // title hidden from it, not even by the Unmatched items list.
 func TestMatchRoutesHideWhatTheCallerMayNotSee(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "Heat.mkv")
 	heat := sh.unmatched()[0].ItemID
 	for _, path := range []string{"/v1/admin/libraries/" + sh.library + "/unmatched", "/v1/admin/items/" + heat + "/matches"} {
@@ -211,6 +213,7 @@ func TestMatchRoutesHideWhatTheCallerMayNotSee(t *testing.T) {
 // A show matched in an episode order its provider does not have gets aired order, never
 // blank episodes, and the answer says so in a sentence for the person.
 func TestAnEpisodeOrderTheProviderLacksFallsBackToAired(t *testing.T) {
+	t.Parallel()
 	sh := shelfOf(t, db.LibraryShows, "Breaking Bad/Season 01/Breaking Bad - S01E01.mkv")
 	var shows, episodes ItemPage
 	sh.do("GET", "/v1/items?library="+sh.library+"&kind=show", nil, &shows, 200)
@@ -239,6 +242,7 @@ func TestAnEpisodeOrderTheProviderLacksFallsBackToAired(t *testing.T) {
 // go, the film is named as its file names it, it is not on Unmatched items, and neither a scan
 // nor a lookup pass matches it again by itself; Look it up again does.
 func TestKeepAsIsTakesAWrongMatchOff(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "the.matrix.1999.1080p.mkv")
 	ctx := context.Background()
 	libraryID, err := sh.s.db.LibraryID(ctx, sh.library)
@@ -292,6 +296,7 @@ func TestKeepAsIsTakesAWrongMatchOff(t *testing.T) {
 // section 1; owner-metadata frames 2 and 10). The poster is the server's copy, behind an
 // address of its own that an <img> can load: no provider address reaches an app.
 func TestMatchesCarryTheServersPosterAndWhy(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "Heat.mkv", "Zzyzx Home Video (2011).mkv")
 	list := sh.unmatched()
 	if len(list) != 2 || list[0].Title != "Heat" || len(list[0].Matches) != 3 {
@@ -328,6 +333,7 @@ func TestMatchesCarryTheServersPosterAndWhy(t *testing.T) {
 // the title merged away is the kept one now. Another title that was never merged into this
 // one is still not found.
 func TestAMergeSentAgainAnswersTheSame(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "Heat.mkv", "Zzyzx Home Video (2011).mkv")
 	list := sh.unmatched()
 	if len(list) != 2 {
@@ -351,6 +357,7 @@ func TestAMergeSentAgainAnswersTheSame(t *testing.T) {
 // A device that was offline while two titles became one still sends its edits to the old id:
 // they go to the title that remains, alone and in a batch.
 func TestStateSentToAMergedAwayTitleReachesTheOneThatRemains(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "Heat.mkv", "Zzyzx Home Video (2011).mkv")
 	list := sh.unmatched()
 	heat, zzyzx := list[0].ItemID, list[1].ItemID
@@ -371,6 +378,7 @@ func TestStateSentToAMergedAwayTitleReachesTheOneThatRemains(t *testing.T) {
 // A match keeps the language the title was made in, from TMDB's answer, and playback is given
 // it: what the default audio choice "the original language" plays.
 func TestAMatchKeepsTheOriginalLanguageForPlayback(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "Heat.mkv")
 	heat := sh.unmatched()[0].ItemID
 	sh.do("PUT", "/v1/admin/items/"+heat+"/match", MatchRequest{Provider: "tmdb", ID: "949"}, nil, 200)

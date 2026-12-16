@@ -23,6 +23,7 @@ func hideProfileJobTitle(t *testing.T, th *theatre, id string) {
 }
 
 func TestFinishedProfileJobCountsFollowCurrentReaderAccess(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	owner := th.owner.AccessToken
 	var job Job
@@ -96,6 +97,7 @@ func TestFinishedProfileJobCountsFollowCurrentReaderAccess(t *testing.T) {
 }
 
 func TestListJobNoteDoesNotCountANewlyHiddenExpandedChild(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	owner := th.owner.AccessToken
 	var list ListCreated

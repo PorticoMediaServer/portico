@@ -12,6 +12,7 @@ import (
 // server's identity is not checked, on the source and in the answer to saving it. One with
 // host_keys, and every other kind, carries no warning.
 func TestRemoteSftpWithoutAHostKeyIsWarnedAbout(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	for _, tc := range []struct {
 		paste string

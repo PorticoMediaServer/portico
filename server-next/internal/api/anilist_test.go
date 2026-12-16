@@ -13,6 +13,7 @@ import (
 )
 
 func TestAniListLibraryMatchingAndIDEntry(t *testing.T) {
+	t.Parallel()
 	sh := shelfOf(t, db.LibraryAnime, "The Quiet Sky/Season 1/The Quiet Sky - S01E01.mkv")
 	ctx := context.Background()
 	if p := sh.s.metadata.Providers["anilist"]; p == nil || p.Name() != "anilist" {

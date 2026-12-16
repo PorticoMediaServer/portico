@@ -31,6 +31,7 @@ import (
 //   - per-library landing pages and library-scoped rows still show their own
 //     library's items.
 func TestCrossLibraryHomeRowsDeduplicateCanonicalTitles(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	ctx := context.Background()

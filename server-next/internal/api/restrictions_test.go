@@ -11,6 +11,7 @@ import (
 // A parent limits a child's profile by rating, by library and by label, the child is shown
 // less at once, and the child's own sign-in can neither read nor lift the limits.
 func TestAProfilesRestrictionsAreSetFromTheMainProfile(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	parent := onMain(t, s, setup(t, s)).AccessToken
 	ctx := context.Background()

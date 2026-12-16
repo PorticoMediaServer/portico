@@ -4,6 +4,7 @@ import "testing"
 
 // The switch is off for existing/default libraries and survives an owner edit and read.
 func TestLibrarySTRMSwitch(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	var lib AdminLibrary

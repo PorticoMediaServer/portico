@@ -13,6 +13,7 @@ import (
 // A companion tool puts a notice to the owner and administrators in their Notifications; a
 // member's tool may not (area 13 rule 38).
 func TestAToolPutsANoticeToAdministrators(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, owner := th.s, th.owner.AccessToken
 	on := true
@@ -48,6 +49,7 @@ func TestAToolPutsANoticeToAdministrators(t *testing.T) {
 // puts at most toolNoticesPerHour in an hour, the rest are refused with when to try again,
 // and the same words again are taken as sent and stored once.
 func TestAToolCannotFillTheAdministratorsNotifications(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, owner := th.s, th.owner.AccessToken
 	on := true
@@ -97,6 +99,7 @@ func TestAToolCannotFillTheAdministratorsNotifications(t *testing.T) {
 
 // The bound refills as the hour passes, and the same words count as new once their window has.
 func TestToolNoticesRefillWithTime(t *testing.T) {
+	t.Parallel()
 	var n toolNotices
 	key, start := int64(7), time.Now()
 	words := func(i int) [32]byte { return sha256.Sum256([]byte(strconv.Itoa(i))) }
@@ -122,6 +125,7 @@ func TestToolNoticesRefillWithTime(t *testing.T) {
 // and shares one count with its notices through the compatible routes; the same words again
 // answer with the notice already stored. A signed-in owner using the app is not bounded.
 func TestAKeysNoticesShareOneBoundAndAPersonHasNone(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, owner := th.s, th.owner.AccessToken
 	on := true

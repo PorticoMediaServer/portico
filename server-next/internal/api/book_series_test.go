@@ -10,6 +10,7 @@ import (
 // An audiobook's own page names the series it is a volume of, to link to it; a book in no
 // series names none, and a profile kept from the series is not told of it (browse rules 1, 2).
 func TestABooksPageNamesItsSeries(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	ctx := context.Background()

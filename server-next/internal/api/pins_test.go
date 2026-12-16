@@ -10,6 +10,7 @@ import (
 // profile keeps to itself, or to a list since deleted, is kept as the id the profile saved: the
 // settings still read, and nothing the profile reads names it.
 func TestPinsNameNothingTheProfileMayNotSee(t *testing.T) {
+	t.Parallel()
 	s, token, other := seeded(t)
 	var private, mine ListCreated
 	if w := call(t, s, "POST", "/v1/lists", token, ListCreate{Kind: "playlist", Name: "Not for others"}, &private); w.Code != 201 {

@@ -111,6 +111,7 @@ func (th *theatre) create(body QueueCreate) QueueCreated {
 // and removed; an edit on an out-of-date copy is refused; the queue is paged; repeat and
 // the end of the queue behave; and all of it is still there after a restart.
 func TestQueueEditsPagingRepeatAndRestart(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	album, tracks := th.album("Record", 12)
 	made := th.create(QueueCreate{Source: playqueue.QueueSource{Container: album}, StartAt: tracks[2]})
@@ -263,6 +264,7 @@ func TestQueueEditsPagingRepeatAndRestart(t *testing.T) {
 
 // Shuffle with no title pressed does not always start with the source's first title.
 func TestShuffleStartsAnywhere(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	album, tracks := th.album("Record", 12)
 	firsts := map[string]bool{}
@@ -277,6 +279,7 @@ func TestShuffleStartsAnywhere(t *testing.T) {
 // Turning shuffle on keeps the current entry playing and shuffles the rest; turning it off
 // carries on in the original order from the current entry. (Definition rule 48.)
 func TestShuffleOnKeepsCurrentAndOffRestoresTheOrder(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	album, tracks := th.album("Record", 12)
 	q := th.create(QueueCreate{Source: playqueue.QueueSource{Container: album}, StartAt: tracks[4]}).Queue
@@ -441,6 +444,7 @@ func TestALongViewRefillsAndAFullQueueRefusesMore(t *testing.T) {
 // A queue nobody has played for 30 days is removed; one played more recently is kept. A
 // device keeps a music queue and a video queue side by side. (Definition rules 53 and 55.)
 func TestIdleQueuesAreRemovedAfterThirtyDays(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	album, _ := th.album("Record", 3)
 	music := th.create(QueueCreate{Source: playqueue.QueueSource{Container: album}}).Queue
@@ -472,6 +476,7 @@ func TestIdleQueuesAreRemovedAfterThirtyDays(t *testing.T) {
 // app commits it: no second stream is counted, the same token gives the same session, and
 // an edit to the queue in between cancels it.
 func TestPrepareAndCommitNext(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := th.owner.AccessToken
 	album, tracks := th.album("Record", 4)
@@ -540,6 +545,7 @@ func TestPrepareAndCommitNext(t *testing.T) {
 // The next entry is got ready only for a session that is playing: its stream is counted by no
 // stream limit, so one asked for with nothing playing would be a stream beyond every limit.
 func TestPrepareNextNeedsARunningSession(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	album, _ := th.album("Record", 4)
 	q := th.create(QueueCreate{Source: playqueue.QueueSource{Container: album}}).Queue
@@ -552,6 +558,7 @@ func TestPrepareNextNeedsARunningSession(t *testing.T) {
 
 // F-08: GET /v1/queues/{id}/entries?limit=<N> is clamped to the page ceiling (200).
 func TestQueueEntriesLimitClamped(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	a1, _ := th.album("Huge 1", 150)
 	a2, _ := th.album("Huge 2", 100)

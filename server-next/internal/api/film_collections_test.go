@@ -9,6 +9,7 @@ import (
 )
 
 func TestFilmCollectionsUseVisibleCountsAndPositions(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 600, 2)
 	limited := members[1]
 	libraries := get[Libraries](t, s, owner, "/v1/libraries")

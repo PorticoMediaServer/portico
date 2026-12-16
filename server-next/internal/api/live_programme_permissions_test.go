@@ -9,6 +9,7 @@ import (
 )
 
 func TestHiddenSourceProgrammeCannotBeWatched(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	if code := status(t, s, "PUT", "/v1/admin/settings/live", owner, map[string]any{"bufferSeconds": 0}); code != 200 {
 		t.Fatal(code)
@@ -38,6 +39,7 @@ func TestHiddenSourceProgrammeCannotBeWatched(t *testing.T) {
 }
 
 func TestHiddenProgrammeCannotCreateRecordingRule(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	if code := status(t, s, "PUT", "/v1/admin/settings/live", owner, map[string]any{"bufferSeconds": 0}); code != 200 {
 		t.Fatal(code)
@@ -55,6 +57,7 @@ func TestHiddenProgrammeCannotCreateRecordingRule(t *testing.T) {
 }
 
 func TestSourceSessionStopsWhenTheProgrammeBecomesHidden(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	if code := status(t, s, "PUT", "/v1/admin/settings/live", owner, map[string]any{"bufferSeconds": 0}); code != 200 {
 		t.Fatal(code)

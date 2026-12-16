@@ -11,6 +11,7 @@ import (
 // sorted all of them: at 400,000 items a background pass over the episodes took a processor
 // for half an hour and slowed every page people opened meanwhile.
 func TestALibraryWalkReadsOnlyItsPage(t *testing.T) {
+	t.Parallel()
 	d, err := Open(t.Context(), filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
 		t.Fatal(err)

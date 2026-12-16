@@ -66,6 +66,7 @@ func (sh *shelf) addFilm(name string) {
 // one. With grouping turned off a collection nobody changed goes; one the owner changed stays
 // as an ordinary collection and is not made again beside it. A deleted one does not come back.
 func TestAutomaticCollections(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "the.matrix.1999.1080p.mkv")
 	if got := sh.collections(); len(got) != 0 {
 		t.Fatalf("one film of a series made %v", got)

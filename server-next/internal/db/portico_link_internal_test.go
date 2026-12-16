@@ -15,6 +15,7 @@ import (
 // cancels a queued leave; a change of owner moves no number; and leaving queues the one
 // message only for a server that was linked.
 func TestTheLinkIsMadeEndedAndChangedInsideOtherTransactions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, err := Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {

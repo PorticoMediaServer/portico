@@ -22,6 +22,7 @@ func (p *streamFactsProber) Probe(context.Context, string) (scan.Facts, error) {
 }
 
 func TestScannedStreamFactsReachFileInfoAndPlaybackChoices(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	engine := &fakeEngine{}
 	s.playback.SetEngine(engine, engine)

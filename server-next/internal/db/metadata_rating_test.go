@@ -12,7 +12,8 @@ import (
 // makes half the shows it could see adults only, each genre's count is still the size of
 // that genre's list, for shows and for their episodes, and the shows are gone from them.
 func TestGenreChoicesFollowARatingChangedByAProvider(t *testing.T) {
-	l := newLibrary(t, 1500)
+	t.Parallel()
+	l := newLibrary(t, raceItems(1500, 600))
 	age := 13
 	limited, err := l.d.CreateSeedProfile(ctx, db.SeedProfile{Name: "limited-by-rating", MaxRatingAge: &age})
 	if err != nil {
@@ -75,7 +76,8 @@ func TestGenreChoicesFollowARatingChangedByAProvider(t *testing.T) {
 // The same for a rating a person types in the editor: the genre choices of a profile with a
 // rating limit follow it in the same write.
 func TestGenreChoicesFollowARatingChangedByHand(t *testing.T) {
-	l := newLibrary(t, 1500)
+	t.Parallel()
+	l := newLibrary(t, raceItems(1500, 600))
 	age := 13
 	limited, err := l.d.CreateSeedProfile(ctx, db.SeedProfile{Name: "limited-by-rating", MaxRatingAge: &age})
 	if err != nil {
@@ -118,7 +120,8 @@ func TestGenreChoicesFollowARatingChangedByHand(t *testing.T) {
 // edit made before its show became adults only must not hand a rating-limited profile the
 // episode.
 func TestUndoOnAnEpisodeKeepsItsShowsRatingNow(t *testing.T) {
-	l := newLibrary(t, 1500)
+	t.Parallel()
+	l := newLibrary(t, raceItems(1500, 600))
 	age := 13
 	limited, err := l.d.CreateSeedProfile(ctx, db.SeedProfile{Name: "limited-by-rating", MaxRatingAge: &age})
 	if err != nil {
@@ -161,7 +164,8 @@ func TestUndoOnAnEpisodeKeepsItsShowsRatingNow(t *testing.T) {
 
 // Merging a show into an adults-only show hides the episodes that move across.
 func TestMergedEpisodesTakeTheirNewShowsRating(t *testing.T) {
-	l := newLibrary(t, 1500)
+	t.Parallel()
+	l := newLibrary(t, raceItems(1500, 600))
 	age := 13
 	limited, err := l.d.CreateSeedProfile(ctx, db.SeedProfile{Name: "limited-by-rating", MaxRatingAge: &age})
 	if err != nil {
@@ -201,7 +205,8 @@ func showsLibrary(l *library) db.Library {
 // once in a change of its match, and once in an undo of one; an edit of the show's fields,
 // and an undo of that, keep none.
 func TestShowHistoryKeepsEpisodesOnlyForAMatchChange(t *testing.T) {
-	l := newLibrary(t, 1500)
+	t.Parallel()
+	l := newLibrary(t, raceItems(1500, 600))
 	shows := everything(t, l.d, l.all, db.ItemQuery{Library: showsLibrary(l).PublicID, Kinds: []db.ItemKind{db.KindShow}, Limit: 50})
 	var show db.Item
 	for _, s := range shows {
@@ -247,7 +252,8 @@ func TestShowHistoryKeepsEpisodesOnlyForAMatchChange(t *testing.T) {
 // A provider's refresh is not a person's change: Undo of an edit made before a refresh made
 // the film adults only leaves the film adults only.
 func TestUndoOfAnEditKeepsARatingARefreshGaveSince(t *testing.T) {
-	l := newLibrary(t, 1500)
+	t.Parallel()
+	l := newLibrary(t, raceItems(1500, 600))
 	age := 13
 	limited, err := l.d.CreateSeedProfile(ctx, db.SeedProfile{Name: "limited-by-rating", MaxRatingAge: &age})
 	if err != nil {
@@ -323,7 +329,8 @@ func TestUndoOfAnEditKeepsARatingARefreshGaveSince(t *testing.T) {
 // Undo of a show's match change puts its episodes back only where the change could reach them:
 // an episode the owner made adults only since stays adults only, and stays locked.
 func TestUndoOfAShowsMatchChangeKeepsAnEpisodesRatingSetSince(t *testing.T) {
-	l := newLibrary(t, 1500)
+	t.Parallel()
+	l := newLibrary(t, raceItems(1500, 600))
 	age := 13
 	limited, err := l.d.CreateSeedProfile(ctx, db.SeedProfile{Name: "limited-by-rating", MaxRatingAge: &age})
 	if err != nil {

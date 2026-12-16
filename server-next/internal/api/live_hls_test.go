@@ -52,6 +52,7 @@ func (f *standInHLS) LiveFailed(string) bool {
 // busy for is refused with the plain "busy" answer, and the tuner is given back at once, so
 // another channel on a one-tuner source plays.
 func TestAChannelTheDeviceCannotPlayIsServedAsHLS(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 50, 1)
 	fake := fakeProvider(t, s.now())
 	t.Cleanup(s.tuners.Close)

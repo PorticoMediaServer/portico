@@ -11,6 +11,7 @@ import (
 )
 
 func TestVersionDeletionPreviewReportsWhenDeletingIsTurnedOff(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "Heat (1995)/Heat (1995).mkv")
 	var page ItemPage
 	sh.do("GET", "/v1/items?library="+sh.library+"&kind=movie", nil, &page, 200)
@@ -36,6 +37,7 @@ func TestVersionDeletionPreviewReportsWhenDeletingIsTurnedOff(t *testing.T) {
 }
 
 func TestVersionDeletionPreviewUsesOnlyTheSelectedVersion(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "Heat (1995)/Heat (1995) {edition-Theatrical} - pt1.mkv",
 		"Heat (1995)/Heat (1995) {edition-Theatrical} - pt2.mkv", "Heat (1995)/Heat (1995) {edition-Other}.mkv")
 	var page ItemPage
@@ -75,6 +77,7 @@ func TestVersionDeletionPreviewUsesOnlyTheSelectedVersion(t *testing.T) {
 }
 
 func TestVersionDeletionPreviewCountsOnlySharedTitlesThatLoseTheirLastVersion(t *testing.T) {
+	t.Parallel()
 	sh := shelfOf(t, db.LibraryShows, "Lost (2004)/Season 1/Lost - S01E01-E03.mkv", "Lost (2004)/Season 1/Lost - S01E02 {edition-Other}.mkv")
 	var page ItemPage
 	sh.do("GET", "/v1/items?library="+sh.library+"&kind=episode", nil, &page, 200)

@@ -15,6 +15,7 @@ import (
 // its labels, so a profile with a rating limit or a blocked label neither gains nor loses an
 // episode it should not.
 func TestAMergeKeepsRatingLimitsAndBlockedLabels(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, from, into string
 		limited          int // episodes the profile limited to 13 lists afterwards
@@ -119,6 +120,7 @@ func TestAMergeKeepsRatingLimitsAndBlockedLabels(t *testing.T) {
 // restricted profile: it carries the film's labels and its rating, so a profile kept from the
 // film by either is kept from the new title too.
 func TestASplitTitleKeepsTheLabelsAndRatingOfTheFilmItCameFrom(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 1500)
 	films := db.ItemQuery{Library: l.libs[0].PublicID, Kinds: []db.ItemKind{db.KindMovie}, Limit: 200}
 	var film db.Item

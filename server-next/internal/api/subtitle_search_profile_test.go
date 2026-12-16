@@ -11,6 +11,7 @@ import (
 )
 
 func TestSubtitleSearchOfAHiddenShowIsUnavailableButKeptSubtitlesPlay(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, ctx, owner := th.s, context.Background(), th.owner.AccessToken
 	episode := get[Item](t, s, owner, "/v1/items/"+th.eps[0])
@@ -68,6 +69,7 @@ func TestSubtitleSearchOfAHiddenShowIsUnavailableButKeptSubtitlesPlay(t *testing
 }
 
 func TestASubtitleSearchResultCannotBeDownloadedAfterItsShowIsRestricted(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, ctx, owner := th.s, context.Background(), th.owner.AccessToken
 	episode, err := s.db.Item(ctx, viewerOfToken(t, s, owner), th.eps[0])

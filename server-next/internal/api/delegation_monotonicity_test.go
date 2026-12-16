@@ -70,6 +70,7 @@ func limitsPayload(l db.AccountLimits) map[string]any {
 }
 
 func TestAdminDelegationMonotonicityCounterexamples(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	// Pin the clock at 12:00 UTC before signing in so jumping to midday never expires the owner's token after 00:00 UTC.
 	clock := newRigClock(s.now().UTC().Truncate(24 * 60 * 60 * 1e9).Add(12 * 60 * 60 * 1e9))
@@ -147,19 +148,19 @@ func TestAdminDelegationMonotonicityCounterexamples(t *testing.T) {
 
 	// 2. PATCH /v1/admin/members/{id} MUST reject every widening vector with 403.
 	wideningEdits := map[string]any{
-		"allLibraries true":    map[string]any{"allLibraries": true},
-		"hidden library":       map[string]any{"libraries": []string{libKids, libHidden}},
-		"unknown library":      map[string]any{"libraries": []string{libKids, "lib_nonexistent"}},
-		"allowDownloads true":  map[string]any{"allowDownloads": true},
-		"homeOnly false":       map[string]any{"limits": map[string]any{"homeOnly": false}},
-		"maxRatingAge higher":  map[string]any{"limits": map[string]any{"maxRatingAge": 16}},
-		"maxRatingAge null":    map[string]any{"limits": map[string]any{"maxRatingAge": nil}},
-		"allowUnrated true":    map[string]any{"limits": map[string]any{"allowUnrated": true}},
-		"allowLiveTv true":     map[string]any{"limits": map[string]any{"allowLiveTv": true}},
-		"allowWatchTogether":   map[string]any{"limits": map[string]any{"allowWatchTogether": true}},
-		"allowTokens true":     map[string]any{"limits": map[string]any{"allowTokens": true}},
-		"drop blockedLabel":    map[string]any{"limits": map[string]any{"blockedLabels": []string{}}},
-		"viewingHours null":    map[string]any{"limits": map[string]any{"viewingHours": nil}},
+		"allLibraries true":   map[string]any{"allLibraries": true},
+		"hidden library":      map[string]any{"libraries": []string{libKids, libHidden}},
+		"unknown library":     map[string]any{"libraries": []string{libKids, "lib_nonexistent"}},
+		"allowDownloads true": map[string]any{"allowDownloads": true},
+		"homeOnly false":      map[string]any{"limits": map[string]any{"homeOnly": false}},
+		"maxRatingAge higher": map[string]any{"limits": map[string]any{"maxRatingAge": 16}},
+		"maxRatingAge null":   map[string]any{"limits": map[string]any{"maxRatingAge": nil}},
+		"allowUnrated true":   map[string]any{"limits": map[string]any{"allowUnrated": true}},
+		"allowLiveTv true":    map[string]any{"limits": map[string]any{"allowLiveTv": true}},
+		"allowWatchTogether":  map[string]any{"limits": map[string]any{"allowWatchTogether": true}},
+		"allowTokens true":    map[string]any{"limits": map[string]any{"allowTokens": true}},
+		"drop blockedLabel":   map[string]any{"limits": map[string]any{"blockedLabels": []string{}}},
+		"viewingHours null":   map[string]any{"limits": map[string]any{"viewingHours": nil}},
 		"viewingHours wider": map[string]any{"limits": map[string]any{
 			"viewingHours": auth.ViewingHours{Timezone: "UTC", Windows: []auth.ViewingWindow{{Days: []int{0}, StartMinute: 0, EndMinute: 1440}}},
 		}},
@@ -211,14 +212,14 @@ func TestAdminDelegationMonotonicityCounterexamples(t *testing.T) {
 
 	// Explicit widening on POST /v1/admin/invitations MUST fail with 403.
 	for name, body := range map[string]any{
-		"allLibraries true":   map[string]any{"allLibraries": true},
-		"hidden library":      map[string]any{"allLibraries": false, "libraries": []string{libHidden}},
+		"allLibraries true":    map[string]any{"allLibraries": true},
+		"hidden library":       map[string]any{"allLibraries": false, "libraries": []string{libHidden}},
 		"omitted all + hidden": map[string]any{"libraries": []string{libHidden}},
-		"homeOnly false":      map[string]any{"limits": map[string]any{"homeOnly": false}},
-		"maxRatingAge null":   map[string]any{"limits": map[string]any{"maxRatingAge": nil}},
-		"allowLiveTv true":    map[string]any{"limits": map[string]any{"allowLiveTv": true}},
-		"drop blockedLabel":   map[string]any{"limits": map[string]any{"blockedLabels": []string{}}},
-		"viewingHours null":   map[string]any{"limits": map[string]any{"viewingHours": nil}},
+		"homeOnly false":       map[string]any{"limits": map[string]any{"homeOnly": false}},
+		"maxRatingAge null":    map[string]any{"limits": map[string]any{"maxRatingAge": nil}},
+		"allowLiveTv true":     map[string]any{"limits": map[string]any{"allowLiveTv": true}},
+		"drop blockedLabel":    map[string]any{"limits": map[string]any{"blockedLabels": []string{}}},
+		"viewingHours null":    map[string]any{"limits": map[string]any{"viewingHours": nil}},
 	} {
 		if w := sent(t, s, atHome, "POST", "/v1/admin/invitations", admin, body, nil); w.Code != 403 {
 			t.Errorf("POST invitation (%s) answered %d, want 403: %s", name, w.Code, w.Body)
@@ -294,6 +295,7 @@ func TestAdminDelegationMonotonicityCounterexamples(t *testing.T) {
 }
 
 func TestAdminDelegationMonotonicityProperty(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	clock := newRigClock(s.now().UTC().Truncate(24 * 60 * 60 * 1e9).Add(12 * 60 * 60 * 1e9))
 	s.setClock(clock.Now)

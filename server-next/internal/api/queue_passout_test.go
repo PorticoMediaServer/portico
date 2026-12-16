@@ -10,6 +10,7 @@ import (
 // played one after another untouched (3 unless changed), never with it turned off, and not
 // after the person touches the queue.
 func TestStillWatchingIsDueAfterTheEpisodesTheProfileNames(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	q := th.create(QueueCreate{Source: playqueue.QueueSource{Items: []string{th.eps[0], th.eps[1]}}}).Queue
 	path := "/v1/queues/" + q.ID

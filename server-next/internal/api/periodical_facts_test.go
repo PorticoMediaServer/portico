@@ -12,6 +12,7 @@ import (
 // files and how often it comes out from their dates, and each issue its volume and number from
 // its name.
 func TestAMagazineArchiveNamesItsPublisherFrequencyAndIssues(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	token := b.owner.AccessToken
 	for _, date := range []string{"1929-10", "1929-11", "1929-12"} {

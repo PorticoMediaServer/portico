@@ -8,6 +8,7 @@ import (
 )
 
 func TestLiveSessionCannotBeReadOrRenewedByAnotherProfile(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, owner := th.s, th.owner.AccessToken
 	fake := fakeProvider(t, s.now())
@@ -51,6 +52,7 @@ func TestLiveSessionCannotBeReadOrRenewedByAnotherProfile(t *testing.T) {
 }
 
 func TestPlaybackStartReplayCannotCrossProfiles(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	owner := th.owner.AccessToken
 	req := PlaybackStart{ItemID: th.film}
@@ -71,6 +73,7 @@ func TestPlaybackStartReplayCannotCrossProfiles(t *testing.T) {
 }
 
 func TestPlaybackStartReplayUsesTheCurrentDeviceAndAccess(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	owner := th.owner.AccessToken
 	req := PlaybackStart{ItemID: th.film}

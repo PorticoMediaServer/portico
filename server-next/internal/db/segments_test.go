@@ -6,6 +6,7 @@ import (
 )
 
 func TestSegmentReviewKeepsOwnerDecisionsThroughDetection(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 60)
 	entries, err := l.d.SegmentEntries(ctx, l.libs[0].PublicID, "", 0, 25)
 	if err != nil || len(entries) == 0 {

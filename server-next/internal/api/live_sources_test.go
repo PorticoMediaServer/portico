@@ -125,6 +125,7 @@ func addSource(t *testing.T, s *Server, owner string, save LiveSourceSave) LiveS
 // a rated programme only as not available, and an owner's edit and a profile's favourite
 // survive the next refresh.
 func TestAPlaylistAndItsGuideComeIn(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 50, 4)
 	s.sources.AllowLoopbackForTest()
 	everything, thirteen := members[0], members[3]
@@ -241,6 +242,7 @@ func TestAPlaylistAndItsGuideComeIn(t *testing.T) {
 // An Xtream sign-in is stored and used, never shown; a refused one says the source needs its
 // sign-in again. An HDHomeRun's tuner count and channels come from the tuner itself.
 func TestAnXtreamSignInIsNeverShownAndATunerSaysItsTuners(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 50, 0)
 	fake := fakeProvider(t, s.now())
 	src := addSource(t, s, owner, LiveSourceSave{Kind: "xtream", Name: new("Provider"), Config: &live.LiveSourceConfig{ServerURL: fake.URL + "/xtream"},
@@ -278,6 +280,7 @@ func TestAnXtreamSignInIsNeverShownAndATunerSaysItsTuners(t *testing.T) {
 // one-tuner source is refused naming what uses the tuner; the stream plays from live or from
 // a moment in the rewind stretch, and its address stops working when the session ends.
 func TestWatchingASourcesChannelSharesItsTuner(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 50, 2)
 	// This test checks sharing/sign-in and short stream reads; buffering has its own controlled-clock test.
 	if code := status(t, s, "PUT", "/v1/admin/settings/live", owner, map[string]int{"bufferSeconds": 0}); code != 200 {
@@ -344,6 +347,7 @@ func TestWatchingASourcesChannelSharesItsTuner(t *testing.T) {
 // An Xtream channel plays from an address made at tune time from the sealed sign-in, which
 // no stored row and no answer ever holds.
 func TestAnXtreamChannelPlaysWithItsSealedSignIn(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 50, 0)
 	// This test checks sharing/sign-in and short stream reads; buffering has its own controlled-clock test.
 	if code := status(t, s, "PUT", "/v1/admin/settings/live", owner, map[string]int{"bufferSeconds": 0}); code != 200 {

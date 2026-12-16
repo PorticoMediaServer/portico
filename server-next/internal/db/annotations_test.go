@@ -15,13 +15,15 @@ import (
 // of its newest 5,000 deletions for a profile. A very late edit to one deleted before those
 // comes back; one to a newer deletion is still refused.
 func TestABookKeepsAtMost5000DeletionMarkers(t *testing.T) {
-	if testing.Short() {
-		t.Skip("writes 11,000 annotation edits, about a second and a half")
+	t.Parallel()
+	if testing.Short() || db.RaceEnabled {
+		t.Skip("writes 11,000 annotation edits (tested in non-race suite)")
 	}
 	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	d.SkipDiskSync()
 	defer d.Close()
 	if _, err := seed.Import(ctx, d, seed.Config{Seed: 3, Items: 300}, nil); err != nil {
 		t.Fatal(err)
@@ -72,10 +74,12 @@ func TestABookKeepsAtMost5000DeletionMarkers(t *testing.T) {
 // The daily tidy-up removes a deletion's marker after 70 days in a book nobody writes to again,
 // and keeps it, and every annotation not deleted, before that.
 func TestTheTidyUpRemovesOldAnnotationMarkers(t *testing.T) {
+	t.Parallel()
 	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	d.SkipDiskSync()
 	defer d.Close()
 	if _, err := seed.Import(ctx, d, seed.Config{Seed: 3, Items: 300}, nil); err != nil {
 		t.Fatal(err)

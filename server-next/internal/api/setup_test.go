@@ -74,6 +74,7 @@ func porticoProof(t *testing.T, s *Server) (string, json.RawMessage) {
 // restart until setup finishes; wrong codes slow that network down without locking setup; and
 // the server's name chosen in setup is what every app is told.
 func TestSetupCodeAndServerName(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "main.db")
 	s := openTestServer(t, path)
 	code := s.setupCode
@@ -121,6 +122,7 @@ func TestSetupCodeAndServerName(t *testing.T) {
 // approving account is the owner, with no password on this server, and the server says it
 // uses Portico Accounts. An approval made for another server changes nothing.
 func TestSetupWithPorticoAccounts(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	fake := &fakeHosted{t: t, decision: hosted.Decision{Purpose: hosted.PurposeSetup, ServerName: "Cabin",
 		Account: hosted.Account{ID: "pa_1", Username: "justin", DisplayName: "Justin"}}}
@@ -170,6 +172,7 @@ func TestSetupWithPorticoAccounts(t *testing.T) {
 // A server set up with local sign-in asks Portico Services nothing, and with no connection
 // to it the Portico path says so plainly and changes nothing.
 func TestLocalSetupNeverAsksPorticoServices(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	s.hosted = hosted.NotConnected{}
 	body := SetupPorticoRequest{SetupCode: s.setupCode, ReturnURL: "https://den.example/setup"}
@@ -193,6 +196,7 @@ func TestLocalSetupNeverAsksPorticoServices(t *testing.T) {
 // General's rule: a name that page would refuse is refused in setup too, before any account
 // is made.
 func TestSetupNameIsTheGeneralSettingsName(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	long := SetupOwnerRequest{SetupCode: s.setupCode, ServerName: strings.Repeat("n", 51), Username: "justin", Password: testPassword, Device: device(0)}
 	if w := call(t, s, "POST", "/v1/setup/owner", "", long, nil); w.Code != 400 {

@@ -9,6 +9,7 @@ import (
 // Scanning rule 12: the owner sets a source's download speed (none by default) beside its
 // other limits, and sees it; a negative one is refused.
 func TestRemoteSourceDownloadLimit(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	dav := remotetest.NewDAV(t, map[string]string{"Films/Heat.mkv": "x"})

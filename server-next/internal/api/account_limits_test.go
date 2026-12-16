@@ -61,6 +61,7 @@ func twoMembers(t *testing.T) (s *Server, owner string, max, eve Member) {
 // The same holds outside its viewing hours. An account held to nothing does all of it from
 // anywhere, and nobody lifts their own limits.
 func TestAnAccountHeldToHomeAndToViewingHours(t *testing.T) {
+	t.Parallel()
 	s, owner, max, _ := twoMembers(t)
 	signInFrom := func(peer, username string, n int) *httptest.ResponseRecorder {
 		return sent(t, s, peer, "POST", "/v1/auth/sign-in", "", SignInRequest{Username: username, Password: testPassword, Device: device(n)}, nil)
@@ -164,6 +165,7 @@ func TestAnAccountHeldToHomeAndToViewingHours(t *testing.T) {
 // member is shown less at once, cannot lift it from their own main profile, and sees where
 // the account is the stricter. Another member is shown everything throughout.
 func TestAnAccountHeldToARatingAndBlockedLabels(t *testing.T) {
+	t.Parallel()
 	s, owner, max, _ := twoMembers(t)
 	ctx := context.Background()
 	if _, err := seed.Import(ctx, s.db, seed.Config{Seed: 3, Items: 600}, nil); err != nil {
@@ -235,6 +237,7 @@ func TestAnAccountHeldToARatingAndBlockedLabels(t *testing.T) {
 // An account held to two profiles gets no third; one with tokens or Watch Together
 // turned off gets neither. Another member gets all of it.
 func TestAnAccountHeldToFewerProfilesAndSwitchedOff(t *testing.T) {
+	t.Parallel()
 	s, owner, max, _ := twoMembers(t)
 	limits := MemberLimits{MaxProfiles: new(2)}
 	hold(t, s, owner, max.ID, limits)
@@ -273,6 +276,7 @@ func TestAnAccountHeldToFewerProfilesAndSwitchedOff(t *testing.T) {
 }
 
 func TestPersonalTokenListReportsAccountPolicy(t *testing.T) {
+	t.Parallel()
 	s, owner, max, _ := twoMembers(t)
 	member := signInAs(t, s, "max", testPassword, 2).AccessToken
 	var made KeyCreated
@@ -294,6 +298,7 @@ func TestPersonalTokenListReportsAccountPolicy(t *testing.T) {
 // An edit of limits changes only the fields it names: holding an account to home leaves its
 // Watch Together and tokens as they were, and null lifts one limit.
 func TestALimitsEditChangesOnlyWhatItNames(t *testing.T) {
+	t.Parallel()
 	s, owner, max, _ := twoMembers(t)
 	edit := func(limits string) MemberLimits {
 		t.Helper()
@@ -324,6 +329,7 @@ func TestALimitsEditChangesOnlyWhatItNames(t *testing.T) {
 // member to everything else and cannot change that number. The choices are 1, 2 and 4; the
 // full eight is no lower limit.
 func TestOnlyTheOwnerLowersHowManyProfiles(t *testing.T) {
+	t.Parallel()
 	s, owner, max, _ := twoMembers(t)
 	addMember(t, s, owner, "ada", "admin")
 	admin := signInAs(t, s, "ada", testPassword, 1).AccessToken

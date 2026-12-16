@@ -8,6 +8,7 @@ import (
 )
 
 func TestListReplayRechecksCurrentTitleAccess(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, owner := th.s, th.owner.AccessToken
 	var list ListCreated
@@ -49,6 +50,7 @@ func hideRetryTitle(t *testing.T, th *theatre, id string) {
 }
 
 func TestListHolderReplayCountsOnlyOriginalVisibleEntries(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	owner := th.owner.AccessToken
 	show := get[Item](t, th.s, owner, "/v1/items/"+th.eps[0]).RootID
@@ -78,6 +80,7 @@ func TestListHolderReplayCountsOnlyOriginalVisibleEntries(t *testing.T) {
 }
 
 func TestSavedQueueRetryCountsCurrentVisibleEntries(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	owner := th.owner.AccessToken
 	var queue QueueCreated

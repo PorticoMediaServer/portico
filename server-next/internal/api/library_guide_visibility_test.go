@@ -11,6 +11,7 @@ import (
 )
 
 func TestLibraryGuideDoesNotNameAHiddenShowOfAVisibleEpisode(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, owner, ctx := th.s, th.owner.AccessToken, context.Background()
 	episode := get[Item](t, s, owner, "/v1/items/"+th.eps[0])

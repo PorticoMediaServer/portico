@@ -8,6 +8,7 @@ import (
 )
 
 func TestParseIfMatchTag(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		raw      string
 		rev      int64
@@ -39,6 +40,7 @@ func TestParseIfMatchTag(t *testing.T) {
 }
 
 func TestIfMatchConsistencyAcrossEndpoints(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, owner := th.s, th.owner.AccessToken
 

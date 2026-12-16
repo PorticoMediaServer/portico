@@ -100,6 +100,7 @@ func memberState(t *testing.T, s *Server, token, username string) string {
 // waiting, a waiting person comes back with the owner's code and a new username, the code
 // works once, and Finish now turns off whoever is left as "Didn't move".
 func TestSwitchToLocalSignIn(t *testing.T) {
+	t.Parallel()
 	s, owner, sam := porticoServer(t)
 	s.hosted = hosted.NotConnected{}
 
@@ -173,6 +174,7 @@ func TestSwitchToLocalSignIn(t *testing.T) {
 
 // Start over keeps the owner and removes everyone else, once the server's name is typed.
 func TestStartOver(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := porticoServer(t)
 	body := SignInSwitchRequest{To: "local", StartOver: true, ServerName: "Somewhere else", Username: "justin", Password: testPassword, Device: device(1)}
 	if code := status(t, s, "POST", "/v1/admin/sign-in/switch", owner, body); code != 400 {
@@ -198,6 +200,7 @@ func TestStartOver(t *testing.T) {
 // Change owner on a local server needs the owner's password; the new owner has the owner's
 // power at their next sign-in and the previous owner keeps none of it.
 func TestChangeOwner(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	var sam Member
@@ -226,6 +229,7 @@ func TestChangeOwner(t *testing.T) {
 // A change of owner is in the activity record with the new owner's name, also when the
 // previous owner's account is removed with it, and it turns the webhooks off.
 func TestChangeOwnerIsRecordedAndTurnsWebhooksOff(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	var sam Member
@@ -252,6 +256,7 @@ func TestChangeOwnerIsRecordedAndTurnsWebhooksOff(t *testing.T) {
 // A local server that starts over stays local and has nothing queued for Portico Services;
 // one that leaves Portico Accounts has its one message queued.
 func TestOnlyALeavingPorticoServerQueuesItsMessage(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	body := SignInSwitchRequest{To: "local", StartOver: true, ServerName: "Portico", CurrentPassword: testPassword, Username: "justin",
@@ -277,6 +282,7 @@ func TestOnlyALeavingPorticoServerQueuesItsMessage(t *testing.T) {
 // remove everyone else, so the owner's current password must be typed fresh: the owner's
 // sign-in token and the public server name are not enough.
 func TestSwitchNeedsTheOwnersPassword(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	call(t, s, "POST", "/v1/admin/members", owner, MemberCreate{Username: "sam", Password: testPassword}, nil)
@@ -299,6 +305,7 @@ func TestSwitchNeedsTheOwnersPassword(t *testing.T) {
 // An account the owner turned off stays off through a switch: it does not wait, gets no move
 // code, and neither a code nor its old password brings it back.
 func TestTurnedOffStaysOffThroughASwitch(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	fake := &fakeHosted{t: t}
 	s.hosted = fake
@@ -355,6 +362,7 @@ func TestTurnedOffStaysOffThroughASwitch(t *testing.T) {
 // An account with two-step sign-in never moves on its old password alone: it needs the owner's
 // move code. Wrong old passwords count against the account, as at sign-in.
 func TestOldPasswordMoveIsAsStrictAsSignIn(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	fake := &fakeHosted{t: t}
 	s.hosted = fake
@@ -397,6 +405,7 @@ func TestOldPasswordMoveIsAsStrictAsSignIn(t *testing.T) {
 // Moving to Portico Accounts, each person's pictures stored here go when that person moves:
 // the owner's with the switch, everyone else's with their own move, and not before.
 func TestPicturesGoWhenEachPersonMoves(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	fake := &fakeHosted{t: t}
 	s.hosted = fake
@@ -441,6 +450,7 @@ func TestPicturesGoWhenEachPersonMoves(t *testing.T) {
 // Accounts takes only that account's approval: another account's is refused and nothing
 // changes; the owning account's is accepted.
 func TestOnlyTheLinkedAccountMayStartOver(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := porticoServer(t)
 	fake := &fakeHosted{t: t}
 	s.hosted = fake
@@ -479,6 +489,7 @@ func kindMatchesLink(t *testing.T, s *Server) {
 // On a Portico Accounts server a change of owner moves the link to the new owner's Portico
 // Account and is not a new link: the link's time and note number stay where they were.
 func TestTheLinkFollowsAChangeOfOwner(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := porticoServer(t)
 	approval := "approved-for-" + s.id
 	before, _, _ := s.db.Link(t.Context())
@@ -497,6 +508,7 @@ func TestTheLinkFollowsAChangeOfOwner(t *testing.T) {
 // for an approval the new owner gives; that approval alone names the new owner. A local server
 // never asks Portico Services and still needs the account chosen there (definition area 2 rule 32).
 func TestChangeOwnerStartsAnApprovalOnPorticoAccounts(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := porticoServer(t)
 	fake := s.hosted.(*fakeHosted)
 	if code := status(t, s, "POST", "/v1/admin/owner/approval", owner, OwnerApprovalRequest{ReturnURL: "not an address"}); code != 400 {
@@ -535,6 +547,7 @@ func TestChangeOwnerStartsAnApprovalOnPorticoAccounts(t *testing.T) {
 // A person who finishes the move to local sign-in on a server that requires two-step of
 // everyone is held to setting it up, as at any other first sign-in.
 func TestMovingToLocalSignInKeepsRequiredTwoStep(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := porticoServer(t)
 	s.hosted = hosted.NotConnected{}
 	var switched SignInResponse

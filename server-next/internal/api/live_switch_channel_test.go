@@ -10,6 +10,7 @@ import (
 // source: what it was watching gives its tuner up, and its own viewing is not counted
 // against its account's limit.
 func TestADeviceChangesChannelOnAOneTunerSource(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 50, 1)
 	fake := fakeProvider(t, s.now())
 	t.Cleanup(s.tuners.Close)

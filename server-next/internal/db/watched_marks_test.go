@@ -12,7 +12,12 @@ import (
 // that can move it, each profile's stored mark on every holder must equal what is under the
 // holder for that profile, and working every mark out again from nothing must change none.
 func TestWatchedMarkFollowsEveryChange(t *testing.T) {
-	l := newLibrary(t, 1500)
+	t.Parallel()
+	initialItems, growItems := 1500, 2400
+	if db.RaceEnabled {
+		initialItems, growItems = 600, 900
+	}
+	l := newLibrary(t, initialItems)
 	v := l.all
 	var shows db.Library
 	for _, lib := range l.libs {
@@ -20,15 +25,16 @@ func TestWatchedMarkFollowsEveryChange(t *testing.T) {
 			shows = lib
 		}
 	}
-	check := func(when string) {
+	check := func(when string) map[[2]int64]bool {
 		t.Helper()
-		_, wrong, err := db.WatchedMarks(l.d)
+		stored, wrong, err := db.WatchedMarks(l.d)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(wrong) > 0 {
 			t.Fatalf("%s: %d marks are wrong, the first: %s", when, len(wrong), wrong[0])
 		}
+		return stored
 	}
 	yes, no := true, false
 	listed := func(show db.Item, watched bool) bool {
@@ -128,10 +134,10 @@ func TestWatchedMarkFollowsEveryChange(t *testing.T) {
 	check("after an episode was removed")
 
 	// More of the library arrives: new episodes under shows people had finished.
-	if _, err := seed.Import(ctx, l.d, seed.Config{Seed: 7, Items: 2400}, nil); err != nil {
+	if _, err := seed.Import(ctx, l.d, seed.Config{Seed: 7, Items: growItems}, nil); err != nil {
 		t.Fatal(err)
 	}
-	check("after more episodes arrived")
+	marked := check("after more episodes arrived")
 
 	// What a profile may see changes. Limited to the film library it sees no episode, so no
 	// show can be watched for it; given every library again, the shows it finished are.
@@ -145,30 +151,20 @@ func TestWatchedMarkFollowsEveryChange(t *testing.T) {
 			films = lib.PublicID
 		}
 	}
-	marked, _, err := db.WatchedMarks(l.d)
-	if err != nil {
-		t.Fatal(err)
-	}
 	age := 13
+	var back map[[2]int64]bool
 	for _, r := range []db.Restrictions{{Libraries: []string{films}}, {AllLibraries: true, MaxRatingAge: &age}, {AllLibraries: true}} {
 		if _, err := l.d.SetProfileRestrictions(ctx, v.UserID, profiles[0].PublicID, r, time.Now()); err != nil {
 			t.Fatal(err)
 		}
-		check("after what the profile may see changed")
-	}
-	back, _, err := db.WatchedMarks(l.d)
-	if err != nil {
-		t.Fatal(err)
+		back = check("after what the profile may see changed")
 	}
 	if len(back) != len(marked) || len(marked) == 0 {
 		t.Fatalf("%d holders were marked before the profile's limits came and went, %d after", len(marked), len(back))
 	}
 
 	// Working every mark out from nothing agrees with what the changes left.
-	before, _, err := db.WatchedMarks(l.d)
-	if err != nil {
-		t.Fatal(err)
-	}
+	before := back
 	if len(before) == 0 {
 		t.Fatal("no holder is marked watched for anyone, so this test compared nothing")
 	}

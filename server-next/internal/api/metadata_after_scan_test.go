@@ -34,6 +34,7 @@ func (p *searchTimesOut) Details(ctx context.Context, ref metadata.Ref, locale m
 // film the provider cannot be asked about leaves the lookup ended as provider down, and the
 // matched film that is due is refreshed all the same.
 func TestTheRefreshRunsWhateverTheLookupEndedWith(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "the.matrix.1999.1080p.mkv")
 	ctx := context.Background()
 	if err := os.WriteFile(filepath.Join(sh.root, "zeta.two.2003.mkv"), make([]byte, 300), 0o644); err != nil {

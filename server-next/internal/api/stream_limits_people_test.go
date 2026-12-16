@@ -8,6 +8,7 @@ import (
 // Separate People and Streaming saves change only named fields, so neither page can undo
 // the other. Null (inherit) and zero (unlimited) stay distinct.
 func TestAccountStreamLimitsKeepOtherAccounts(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	main := onMainProfile(t, s)
 	owner := main.AccessToken

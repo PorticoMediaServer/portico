@@ -13,6 +13,7 @@ import (
 // no value for the field (no content rating, no year), is in the excluded channel. The seed
 // gives about one film in six no content rating.
 func TestReviewExcludeKeepsTitlesWithNoValue(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 600, 0)
 	films := libraryOfKind(t, s, owner, "movies")
 	var all ItemPage
@@ -48,6 +49,7 @@ func TestReviewExcludeKeepsTitlesWithNoValue(t *testing.T) {
 
 // An empty group neither empties nor widens a channel: it is as if it were not there.
 func TestReviewAnEmptyGroupChangesNothing(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 600, 0)
 	films := libraryOfKind(t, s, owner, "movies")
 	titles := func(conds ...db.LibraryChannelCondition) int {
@@ -75,6 +77,7 @@ func TestReviewAnEmptyGroupChangesNothing(t *testing.T) {
 // A channel whose conditions hold more values together than any real channel would is refused
 // when saved, with a sentence, instead of making its schedule take minutes or fail.
 func TestTooManyConditionValuesAreRefusedAtSave(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 50, 0)
 	films := libraryOfKind(t, s, owner, "movies")
 	var conditions []db.LibraryChannelCondition

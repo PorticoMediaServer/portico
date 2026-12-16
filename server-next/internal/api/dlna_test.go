@@ -48,6 +48,7 @@ func browse(s *Server, peer, id, flag string) *httptest.ResponseRecorder {
 // this machine's loopback, a proxy the owner did not list, and a web page that re-points its own
 // name at the server are refused, with the same 404 as when DLNA is off.
 func TestDLNA(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
 	ctx := context.Background()
@@ -204,6 +205,7 @@ func TestDLNA(t *testing.T) {
 // answered and the owner warned, under Remote access Off, Secure connections Required and
 // Enhanced alike, while an unlisted proxy and a device away from home are still refused.
 func TestDLNABehindAListedProxyUnderEveryRemoteAccessSetting(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
 	const home, away, proxy = "192.168.1.20", "198.51.100.9", "192.168.1.5"

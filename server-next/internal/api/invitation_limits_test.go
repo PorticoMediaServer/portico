@@ -24,6 +24,7 @@ func memberNamed(t *testing.T, s *Server, owner, username string) Member {
 // refused and stays open, and accepted at home gives an account held to every limit it
 // carried. An administrator sets on an invitation only what they could set on a member.
 func TestAnInvitationCarriesTheAccountsLimits(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
 	var inv Invitation
@@ -68,6 +69,7 @@ func TestAnInvitationCarriesTheAccountsLimits(t *testing.T) {
 
 // Joining with a Portico Account holds the account to the invitation's limits too.
 func TestAPorticoJoinCarriesTheInvitationsLimits(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	p.link(accountJustin)
 	var inv Invitation

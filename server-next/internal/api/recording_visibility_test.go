@@ -8,6 +8,7 @@ import (
 )
 
 func TestRecordingsRespectCurrentItemAccess(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, owner := th.s, th.owner.AccessToken
 	addSource(t, s, owner, LiveSourceSave{Kind: "playlist", Name: new("Aerial"), Config: &live.LiveSourceConfig{PlaylistURL: playlistOf(t, "1|News|News")}})

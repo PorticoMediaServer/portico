@@ -3,9 +3,14 @@ package db_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/rand/v2"
+	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +21,105 @@ import (
 
 var ctx = context.Background()
 
+type libraryTemplate struct {
+	dir     string
+	viewers []db.Viewer
+}
+
+type libraryTemplateEntry struct {
+	once sync.Once
+	tpl  libraryTemplate
+	err  error
+}
+
+var (
+	libraryTemplatesMu  sync.Mutex
+	libraryTemplateRoot string
+	libraryTemplates    = map[int]*libraryTemplateEntry{}
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if libraryTemplateRoot != "" {
+		_ = os.RemoveAll(libraryTemplateRoot)
+	}
+	os.Exit(code)
+}
+
+func copyDBDir(t *testing.T, srcDir, dstDir string) {
+	t.Helper()
+	entries, err := os.ReadDir(srcDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(srcDir, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dstDir, entry.Name()), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func getLibraryTemplate(t *testing.T, items int) libraryTemplate {
+	t.Helper()
+	libraryTemplatesMu.Lock()
+	if libraryTemplateRoot == "" {
+		root, err := os.MkdirTemp("", "portico-db-test-tpl-*")
+		if err != nil {
+			libraryTemplatesMu.Unlock()
+			t.Fatal(err)
+		}
+		libraryTemplateRoot = root
+	}
+	root := libraryTemplateRoot
+	entry := libraryTemplates[items]
+	if entry == nil {
+		entry = &libraryTemplateEntry{}
+		libraryTemplates[items] = entry
+	}
+	libraryTemplatesMu.Unlock()
+
+	entry.once.Do(func() {
+		tplDir := filepath.Join(root, strconv.Itoa(items))
+		if err := os.MkdirAll(tplDir, 0o700); err != nil {
+			entry.err = err
+			return
+		}
+		d, err := db.Open(ctx, filepath.Join(tplDir, "main.db"))
+		if err != nil {
+			entry.err = err
+			return
+		}
+		d.SkipDiskSync()
+		if _, err := seed.Import(ctx, d, seed.Config{Seed: 7, Items: items}, nil); err != nil {
+			d.Close()
+			entry.err = err
+			return
+		}
+		viewers, err := seed.Profiles(ctx, d, 10)
+		if err != nil {
+			d.Close()
+			entry.err = err
+			return
+		}
+		if err := d.Close(); err != nil {
+			entry.err = err
+			return
+		}
+		entry.tpl = libraryTemplate{dir: tplDir, viewers: viewers}
+	})
+	if entry.err != nil {
+		t.Fatal(entry.err)
+	}
+	return entry.tpl
+}
+
 // library is a small seeded database with ten profiles, three of them restricted.
 type library struct {
 	d       *db.DB
@@ -25,21 +129,26 @@ type library struct {
 	libs    []db.Library
 }
 
+func raceItems(n, underRace int) int {
+	if db.RaceEnabled {
+		return underRace
+	}
+	return n
+}
+
 func newLibrary(t *testing.T, items int) *library {
 	t.Helper()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "main.db"))
+	tpl := getLibraryTemplate(t, items)
+	dir := t.TempDir()
+	copyDBDir(t, tpl.dir, dir)
+	d, err := db.Open(ctx, filepath.Join(dir, "main.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	d.SkipDiskSync()
 	t.Cleanup(func() { d.Close() })
-	l := &library{d: d, cfg: seed.Config{Seed: 7, Items: items}}
-	if _, err := seed.Import(ctx, d, l.cfg, nil); err != nil {
-		t.Fatal(err)
-	}
-	if l.viewers, err = seed.Profiles(ctx, d, 10); err != nil {
-		t.Fatal(err)
-	}
-	l.all = l.viewers[0]
+	viewers := slices.Clone(tpl.viewers)
+	l := &library{d: d, cfg: seed.Config{Seed: 7, Items: items}, viewers: viewers, all: viewers[0]}
 	if l.libs, err = d.Libraries(ctx, l.all); err != nil || len(l.libs) != 4 {
 		t.Fatalf("libraries: %d, %v", len(l.libs), err)
 	}
@@ -73,8 +182,13 @@ func everything(t *testing.T, d *db.DB, v db.Viewer, q db.ItemQuery) []db.Item {
 // The seeder's output passes SQLite's checks, holds the awkward cases it promises, and
 // importing the same tree again writes nothing: every folder, file and item is found by its key.
 func TestImportIsSoundAndRepeatable(t *testing.T) {
-	l := newLibrary(t, 3000)
-	if rows, err := seed.State(ctx, l.d, l.viewers, 300, 7); err != nil || rows < 2000 {
+	t.Parallel()
+	items, stateItems, minStateRows := 3000, 300, 2000
+	if db.RaceEnabled {
+		items, stateItems, minStateRows = 1500, 150, 1000
+	}
+	l := newLibrary(t, items)
+	if rows, err := seed.State(ctx, l.d, l.viewers, stateItems, 7); err != nil || rows < minStateRows {
 		t.Fatalf("seeding state wrote %d rows: %v", rows, err)
 	}
 	if err := l.d.Check(ctx); err != nil {
@@ -116,7 +230,8 @@ func TestImportIsSoundAndRepeatable(t *testing.T) {
 // Every sort, in both directions, sends each row exactly once, in order, and the total is the
 // real count. Films without a release date come last either way.
 func TestPagingSendsEveryRowOnceInOrder(t *testing.T) {
-	l := newLibrary(t, 1500)
+	t.Parallel()
+	l := newLibrary(t, raceItems(1500, 600))
 	films := l.libs[0].PublicID
 	want := len(everything(t, l.d, l.all, db.ItemQuery{Library: films, Kinds: []db.ItemKind{db.KindMovie}, Limit: 200}))
 	if want != l.cfg.Leaves(db.LibraryMovies) {
@@ -173,6 +288,7 @@ var ratingAges = map[string]int{"G": 0, "PG": 8, "PG-13": 13, "R": 17, "NC-17": 
 // person's page or a person's count, over a few thousand random queries. What each profile may
 // see is worked out here from what the unrestricted profile sees, not by the query under test.
 func TestRestrictedProfileNeverReceivesARestrictedTitle(t *testing.T) {
+	defer db.SetRareTag(2000)
 	l := newLibrary(t, 3000)
 	byRating, byLibrary := l.viewers[9], l.viewers[8]
 	// One show suitable for 13 has every episode rated R on its own, as an NFO file can say.
@@ -208,48 +324,72 @@ func TestRestrictedProfileNeverReceivesARestrictedTitle(t *testing.T) {
 		genres  []string        // its own and those of the title it belongs to
 		under   map[string]bool // for a show, season, artist or album: the playable titles in it
 	}
-	facts := map[string]*fact{}
-	var ids, people []string
+	type listedItem struct {
+		libKind string
+		item    db.Item
+	}
+	var allListed []listedItem
 	for _, lib := range l.libs {
 		for _, kind := range []db.ItemKind{db.KindMovie, db.KindShow, db.KindSeason, db.KindEpisode, db.KindArtist, db.KindAlbum, db.KindTrack, db.KindBook} {
 			for _, item := range everything(t, l.d, l.all, db.ItemQuery{Library: lib.PublicID, Kinds: []db.ItemKind{kind}, Limit: 200}) {
-				detail, err := l.d.Item(ctx, l.all, item.PublicID)
-				if err != nil {
-					t.Fatal(err)
-				}
-				f := &fact{item: item, library: lib.Kind, rating: detail.ContentRating, under: map[string]bool{}}
-				for _, tag := range detail.Tags {
-					if tag.Kind == db.TagLabel {
-						f.labels = append(f.labels, tag.PublicID)
-					}
-					if tag.Kind == db.TagGenre {
-						f.genres = append(f.genres, tag.Name)
-					}
-				}
-				for _, credit := range detail.Credits {
-					f.people = append(f.people, credit.PersonID)
-					people = append(people, credit.PersonID)
-				}
-				if detail.Root != nil { // a show's rating and labels cover its seasons and episodes
-					root := facts[detail.Root.PublicID]
-					if f.rating == "" { // unless it has a rating of its own
-						f.rating = root.rating
-					}
-					f.labels = append(f.labels, root.labels...)
-					f.genres = append(f.genres, root.genres...)
-				}
-				// A label on a season or an album covers what is in it, like one on the show or artist.
-				if detail.Parent != nil && (detail.Root == nil || detail.Parent.PublicID != detail.Root.PublicID) {
-					f.labels = append(f.labels, facts[detail.Parent.PublicID].labels...)
-				}
-				facts[item.PublicID] = f
-				ids = append(ids, item.PublicID)
-				if item.Kind.Playable() {
-					for _, holder := range []*db.ItemRef{detail.Parent, detail.Root} {
-						if holder != nil {
-							facts[holder.PublicID].under[item.PublicID] = true
-						}
-					}
+				allListed = append(allListed, listedItem{libKind: lib.Kind, item: item})
+			}
+		}
+	}
+	details := make([]db.ItemDetail, len(allListed))
+	detailErrs := make([]error, len(allListed))
+	detailWorkers := max(1, min(4, runtime.GOMAXPROCS(0)))
+	var detailWG sync.WaitGroup
+	for w := range detailWorkers {
+		detailWG.Add(1)
+		go func(worker int) {
+			defer detailWG.Done()
+			for i := worker; i < len(allListed); i += detailWorkers {
+				details[i], detailErrs[i] = l.d.Item(ctx, l.all, allListed[i].item.PublicID)
+			}
+		}(w)
+	}
+	detailWG.Wait()
+
+	facts := map[string]*fact{}
+	var ids, people []string
+	for i, entry := range allListed {
+		if detailErrs[i] != nil {
+			t.Fatal(detailErrs[i])
+		}
+		item := entry.item
+		detail := details[i]
+		f := &fact{item: item, library: entry.libKind, rating: detail.ContentRating, under: map[string]bool{}}
+		for _, tag := range detail.Tags {
+			if tag.Kind == db.TagLabel {
+				f.labels = append(f.labels, tag.PublicID)
+			}
+			if tag.Kind == db.TagGenre {
+				f.genres = append(f.genres, tag.Name)
+			}
+		}
+		for _, credit := range detail.Credits {
+			f.people = append(f.people, credit.PersonID)
+			people = append(people, credit.PersonID)
+		}
+		if detail.Root != nil { // a show's rating and labels cover its seasons and episodes
+			root := facts[detail.Root.PublicID]
+			if f.rating == "" { // unless it has a rating of its own
+				f.rating = root.rating
+			}
+			f.labels = append(f.labels, root.labels...)
+			f.genres = append(f.genres, root.genres...)
+		}
+		// A label on a season or an album covers what is in it, like one on the show or artist.
+		if detail.Parent != nil && (detail.Root == nil || detail.Parent.PublicID != detail.Root.PublicID) {
+			f.labels = append(f.labels, facts[detail.Parent.PublicID].labels...)
+		}
+		facts[item.PublicID] = f
+		ids = append(ids, item.PublicID)
+		if item.Kind.Playable() {
+			for _, holder := range []*db.ItemRef{detail.Parent, detail.Root} {
+				if holder != nil {
+					facts[holder.PublicID].under[item.PublicID] = true
 				}
 			}
 		}
@@ -376,9 +516,8 @@ func TestRestrictedProfileNeverReceivesARestrictedTitle(t *testing.T) {
 		}
 	}
 
-	r := rand.New(rand.NewPCG(1, 2))
-	yes, no := true, false
-	for _, v := range []db.Viewer{byRating, byRatingOrNone, byLibrary, byLabel} {
+	viewers := []db.Viewer{byRating, byRatingOrNone, byLibrary, byLabel}
+	for _, v := range viewers {
 		hidden := 0
 		for _, f := range facts {
 			if !allowed(v, f) {
@@ -388,87 +527,144 @@ func TestRestrictedProfileNeverReceivesARestrictedTitle(t *testing.T) {
 		if hidden == 0 || hidden == len(facts) {
 			t.Fatalf("the test library hides %d of %d titles from a restricted profile; it should hide some", hidden, len(facts))
 		}
-		for range 1200 {
-			id := ids[r.IntN(len(ids))]
-			f := facts[id]
-			switch r.IntN(4) {
-			case 0: // detail
-				_, err := l.d.Item(ctx, v, id)
-				if allowed(v, f) != (err == nil) || err != nil && !errors.Is(err, db.ErrNotFound) {
-					t.Fatalf("detail of %q (allowed %v): %v", f.item.Title, allowed(v, f), err)
+	}
+	everythingErr := func(v db.Viewer, q db.ItemQuery) ([]db.Item, error) {
+		var out []db.Item
+		seen := map[string]bool{}
+		for {
+			page, err := l.d.Items(ctx, v, q)
+			if err != nil {
+				return nil, fmt.Errorf("%+v: %w", q, err)
+			}
+			for _, item := range page.Items {
+				if seen[item.PublicID] {
+					return nil, fmt.Errorf("%+v: %s (%s) was sent twice", q, item.PublicID, item.Title)
 				}
-			case 1: // a person and their count
-				person := people[r.IntN(len(people))]
-				got, err := l.d.Person(ctx, v, person)
-				want := titles(v, person)
-				if got.Titles != want || (want == 0) != errors.Is(err, db.ErrNotFound) {
-					t.Fatalf("person %s: %d titles, %v; want %d", person, got.Titles, err, want)
-				}
-				if want == 0 {
-					// Someone the profile may not know of has no list of titles either.
-					if _, err := l.d.Items(ctx, v, db.ItemQuery{Person: person}); !errors.Is(err, db.ErrNotFound) {
-						t.Fatalf("the titles of hidden person %s: %v, want not found", person, err)
+				seen[item.PublicID] = true
+			}
+			out = append(out, page.Items...)
+			if page.NextCursor == "" {
+				return out, nil
+			}
+			q.Cursor = page.NextCursor
+		}
+	}
+	yes, no := true, false
+	queriesPerPass := 600
+	if db.RaceEnabled {
+		queriesPerPass = 150
+	}
+	// Common tags and rare tags are read by different statements; run both paths across all four
+	// read-only viewers concurrently to utilize SQLite's read pool under -race.
+	for pass, rare := range []int{1, 2000} {
+		db.SetRareTag(rare)
+		errs := make([]error, len(viewers))
+		var wg sync.WaitGroup
+		for idx, v := range viewers {
+			wg.Add(1)
+			go func(vi int, v db.Viewer) {
+				defer wg.Done()
+				r := rand.New(rand.NewPCG(uint64(1+pass*10+vi), uint64(2+vi)))
+				for range queriesPerPass {
+					id := ids[r.IntN(len(ids))]
+					f := facts[id]
+					switch r.IntN(4) {
+					case 0: // detail
+						_, err := l.d.Item(ctx, v, id)
+						if allowed(v, f) != (err == nil) || err != nil && !errors.Is(err, db.ErrNotFound) {
+							errs[vi] = fmt.Errorf("detail of %q (allowed %v): %v", f.item.Title, allowed(v, f), err)
+							return
+						}
+					case 1: // a person and their count
+						person := people[r.IntN(len(people))]
+						got, err := l.d.Person(ctx, v, person)
+						want := titles(v, person)
+						if got.Titles != want || (want == 0) != errors.Is(err, db.ErrNotFound) {
+							errs[vi] = fmt.Errorf("person %s: %d titles, %v; want %d", person, got.Titles, err, want)
+							return
+						}
+						if want == 0 {
+							// Someone the profile may not know of has no list of titles either.
+							if _, err := l.d.Items(ctx, v, db.ItemQuery{Person: person}); !errors.Is(err, db.ErrNotFound) {
+								errs[vi] = fmt.Errorf("the titles of hidden person %s: %v, want not found", person, err)
+								return
+							}
+							continue
+						}
+						items, err := everythingErr(v, db.ItemQuery{Person: person})
+						if err != nil {
+							errs[vi] = err
+							return
+						}
+						for _, item := range items {
+							if !allowed(v, facts[item.PublicID]) {
+								errs[vi] = fmt.Errorf("a person's titles included restricted %q", item.Title)
+								return
+							}
+						}
+					default: // a list with random filters, and its total
+						lib := l.libs[r.IntN(len(l.libs))]
+						q := db.ItemQuery{Library: lib.PublicID, Limit: 1 + r.IntN(60), WithTotal: true, Desc: r.IntN(2) == 0,
+							Sort: []string{db.SortTitle, db.SortAdded, db.SortYear, db.SortRelease}[r.IntN(4)]}
+						kinds := map[string][]db.ItemKind{db.LibraryMovies: {db.KindMovie}, db.LibraryShows: {db.KindShow, db.KindSeason, db.KindEpisode},
+							db.LibraryMusic: {db.KindArtist, db.KindAlbum, db.KindTrack}, db.LibraryBooks: {db.KindBook}}[lib.Kind]
+						q.Kinds = kinds[r.IntN(len(kinds)):][:1]
+						matches := func(f *fact) bool { return f.library == lib.Kind && f.item.Kind == q.Kinds[0] }
+						switch r.IntN(6) {
+						case 0:
+							if len(f.genres) > 0 {
+								genre := f.genres[0]
+								q.Genre = genre
+								inner := matches
+								matches = func(f *fact) bool { return inner(f) && slices.Contains(f.genres, genre) }
+							}
+						case 1:
+							q.YearFrom, q.YearTo = 1980, 2005
+							inner := matches
+							matches = func(f *fact) bool { return inner(f) && f.item.Year >= 1980 && f.item.Year <= 2005 }
+						case 2:
+							q.Watched = []*bool{&yes, &no}[r.IntN(2)]
+						case 3:
+							q.Favorite = &no
+						case 4:
+							q.Resolution = []string{"sd", "720p", "1080p", "4k"}[r.IntN(4)]
+						}
+						page, err := l.d.Items(ctx, v, q)
+						if hidden := v == byLibrary && lib.Kind != db.LibraryMovies && lib.Kind != db.LibraryMusic; hidden {
+							if !errors.Is(err, db.ErrNotFound) {
+								errs[vi] = fmt.Errorf("list of a hidden library %+v: %v, want not found", q, err)
+								return
+							}
+							continue
+						}
+						if err != nil {
+							errs[vi] = err
+							return
+						}
+						for _, item := range page.Items {
+							if !allowed(v, facts[item.PublicID]) {
+								errs[vi] = fmt.Errorf("list %+v included restricted %q", q, item.Title)
+								return
+							}
+						}
+						want, exact := 0, q.Watched == nil && q.Resolution == ""
+						for _, f := range facts {
+							if matches(f) && allowed(v, f) {
+								want++
+							}
+						}
+						if exact && page.Total != want || page.Total > want {
+							errs[vi] = fmt.Errorf("list %+v: total %d, but the profile may see %d", q, page.Total, want)
+							return
+						}
 					}
-					continue
 				}
-				for _, item := range everything(t, l.d, v, db.ItemQuery{Person: person}) {
-					if !allowed(v, facts[item.PublicID]) {
-						t.Fatalf("a person's titles included restricted %q", item.Title)
-					}
-				}
-			default: // a list with random filters, and its total
-				lib := l.libs[r.IntN(len(l.libs))]
-				q := db.ItemQuery{Library: lib.PublicID, Limit: 1 + r.IntN(60), WithTotal: true, Desc: r.IntN(2) == 0,
-					Sort: []string{db.SortTitle, db.SortAdded, db.SortYear, db.SortRelease}[r.IntN(4)]}
-				kinds := map[string][]db.ItemKind{db.LibraryMovies: {db.KindMovie}, db.LibraryShows: {db.KindShow, db.KindSeason, db.KindEpisode},
-					db.LibraryMusic: {db.KindArtist, db.KindAlbum, db.KindTrack}, db.LibraryBooks: {db.KindBook}}[lib.Kind]
-				q.Kinds = kinds[r.IntN(len(kinds)):][:1]
-				matches := func(f *fact) bool { return f.library == lib.Kind && f.item.Kind == q.Kinds[0] }
-				switch r.IntN(6) {
-				case 0:
-					if len(f.genres) > 0 {
-						genre := f.genres[0]
-						q.Genre = genre
-						inner := matches
-						matches = func(f *fact) bool { return inner(f) && slices.Contains(f.genres, genre) }
-					}
-					// Common tags and rare tags are read by different statements; try both.
-					db.SetRareTag([]int{1, 2000}[r.IntN(2)])
-				case 1:
-					q.YearFrom, q.YearTo = 1980, 2005
-					inner := matches
-					matches = func(f *fact) bool { return inner(f) && f.item.Year >= 1980 && f.item.Year <= 2005 }
-				case 2:
-					q.Watched = []*bool{&yes, &no}[r.IntN(2)]
-				case 3:
-					q.Favorite = &no
-				case 4:
-					q.Resolution = []string{"sd", "720p", "1080p", "4k"}[r.IntN(4)]
-				}
-				page, err := l.d.Items(ctx, v, q)
-				if hidden := v == byLibrary && lib.Kind != db.LibraryMovies && lib.Kind != db.LibraryMusic; hidden {
-					if !errors.Is(err, db.ErrNotFound) {
-						t.Fatalf("list of a hidden library %+v: %v, want not found", q, err)
-					}
-					continue
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, item := range page.Items {
-					if !allowed(v, facts[item.PublicID]) {
-						t.Fatalf("list %+v included restricted %q", q, item.Title)
-					}
-				}
-				want, exact := 0, q.Watched == nil && q.Resolution == ""
-				for _, f := range facts {
-					if matches(f) && allowed(v, f) {
-						want++
-					}
-				}
-				if exact && page.Total != want || page.Total > want {
-					t.Fatalf("list %+v: total %d, but the profile may see %d", q, page.Total, want)
-				}
+			}(idx, v)
+		}
+		wg.Wait()
+		for _, err := range errs {
+			if err != nil {
+				t.Fatal(err)
 			}
 		}
 	}
@@ -488,6 +684,7 @@ func state(t *testing.T, d *db.DB, v db.Viewer, item string, edit db.StateEdit) 
 // The later edit wins field by field, by when each edit was made and not by when it arrived;
 // a progress report never undoes a later deliberate mark; a repeat changes nothing.
 func TestStateLaterEditWinsFieldByField(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 300)
 	v, yes, no := l.all, true, false
 	films := everything(t, l.d, v, db.ItemQuery{Library: l.libs[0].PublicID, Kinds: []db.ItemKind{db.KindMovie}})
@@ -551,6 +748,7 @@ func TestStateLaterEditWinsFieldByField(t *testing.T) {
 // Marking a show watched marks its episodes in one go, and the undo token puts back exactly
 // what was there, except where an episode has been edited since.
 func TestStateOnAShowSetsItsEpisodesAndUndoes(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 600)
 	v, yes := l.all, true
 	shows := everything(t, l.d, v, db.ItemQuery{Library: l.libs[1].PublicID, Kinds: []db.ItemKind{db.KindShow}})
@@ -598,6 +796,7 @@ func TestStateOnAShowSetsItsEpisodesAndUndoes(t *testing.T) {
 // Undo puts back exactly what each track held before the mark, except a track that has been
 // edited since: that later edit stands. A token works once.
 func TestUndoPutsBackWhatWasThere(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 600)
 	v, yes := l.all, true
 	var album string // a season with at least four episodes
@@ -729,6 +928,7 @@ func TestHomeRowsAndEvents(t *testing.T) {
 // there, in every sort and direction, across the titles with no year, for a restricted
 // profile too; and the letter rail's counts add up to where each letter begins.
 func TestAListOpensAtAnyPositionAndByLetter(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 900)
 	for _, who := range []db.Viewer{l.all, l.viewers[9], l.viewers[7]} {
 		for _, sort := range []string{db.SortTitle, db.SortYear, db.SortRelease, db.SortAdded} {
@@ -790,6 +990,7 @@ func TestAListOpensAtAnyPositionAndByLetter(t *testing.T) {
 // rows that have no value last either way, for a restricted profile too. A random order is
 // one order while it is paged and another the next time it is asked for.
 func TestEverySortPagesEveryRowOnce(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 900)
 	v, limited, yes := l.all, l.viewers[9], true
 	films := db.ItemQuery{Library: l.libs[0].PublicID, Kinds: []db.ItemKind{db.KindMovie}}

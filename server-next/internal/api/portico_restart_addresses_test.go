@@ -14,6 +14,7 @@ import (
 )
 
 func TestRestartKeepsPublishedAddresses(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	addresses := []hosted.Address{{Address: "192.168.1.20", Port: 32500}, {Address: "203.0.113.7", Port: 40123}}
 	p.s.link.published = func() []hosted.Address { return addresses }
@@ -53,6 +54,7 @@ func TestRestartKeepsPublishedAddresses(t *testing.T) {
 }
 
 func TestRestartWithdrawsPublicAddressAfterFailedDiscovery(t *testing.T) {
+	t.Parallel()
 	p := newPorticoRig(t)
 	p.s.link.published = func() []hosted.Address {
 		return []hosted.Address{{Address: "192.168.1.20", Port: 32500}, {Address: "203.0.113.7", Port: 40123}}

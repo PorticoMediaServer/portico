@@ -12,6 +12,7 @@ import (
 // never shows a play made while history was paused, or another profile's; removing one entry
 // and clearing it all leave watched marks alone.
 func TestHistory(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := th.owner.AccessToken
 	finish := func(item string) {

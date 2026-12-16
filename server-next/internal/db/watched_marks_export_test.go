@@ -22,6 +22,25 @@ func WatchedMarks(d *DB) (stored map[[2]int64]bool, wrong []string, err error) {
 		if err != nil {
 			return err
 		}
+		markRows, err := tx.Query(`SELECT profile_id, item_id FROM user_item_state WHERE played = 1`)
+		if err != nil {
+			return err
+		}
+		playedSet := map[[2]int64]bool{}
+		for markRows.Next() {
+			var pid, iid int64
+			if err := markRows.Scan(&pid, &iid); err != nil {
+				markRows.Close()
+				return err
+			}
+			playedSet[[2]int64{pid, iid}] = true
+		}
+		if err := markRows.Close(); err != nil {
+			return err
+		}
+		if err := markRows.Err(); err != nil {
+			return err
+		}
 		for _, profile := range profiles {
 			acc, err := profileAccess(b, profile)
 			if err != nil {
@@ -37,11 +56,7 @@ func WatchedMarks(d *DB) (stored map[[2]int64]bool, wrong []string, err error) {
 				if err != nil {
 					return err
 				}
-				var mark bool
-				err = b.queryRow(`SELECT EXISTS (SELECT 1 FROM user_item_state WHERE profile_id = ? AND item_id = ? AND played = 1)`, profile, holder).Scan(&mark)
-				if err != nil {
-					return err
-				}
+				mark := playedSet[[2]int64{profile, holder}]
 				if mark {
 					stored[[2]int64{profile, holder}] = true
 				}

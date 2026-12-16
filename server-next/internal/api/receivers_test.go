@@ -79,6 +79,7 @@ func (th *theatre) answer(token, request string, body ReceiverAnswer) ReceiverRe
 // playing until the TV plays, the two count as one stream, and the phone then stops. The
 // phone can then pause the TV, which hears of it on its feed.
 func TestMovingPlaybackToAnotherDevice(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	phone := th.owner.AccessToken
 	tv := onMain(t, th.s, signIn(t, th.s, 1)).AccessToken
@@ -172,6 +173,7 @@ func TestMovingPlaybackToAnotherDevice(t *testing.T) {
 // A device that is not asked in time, that declines, or that turned Play from other devices
 // off leaves the asking device as it was, and nobody controls a device it did not allow.
 func TestPlayOnRefusals(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	phone := th.owner.AccessToken
 	tvIn := onMain(t, th.s, signIn(t, th.s, 1))
@@ -242,6 +244,7 @@ func (th *theatre) live(token string) int {
 // a stream limit of one is never passed. Nobody but the two devices reads the request, and
 // nobody else copies the queue it names.
 func TestAFailedMoveLeavesTheAccountAsItWas(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	phone := th.owner.AccessToken
 	tv := onMain(t, th.s, signIn(t, th.s, 1)).AccessToken

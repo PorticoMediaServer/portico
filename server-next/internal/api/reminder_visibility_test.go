@@ -9,6 +9,7 @@ import (
 )
 
 func TestReminderDoesNotKeepAProgrammeHiddenByNewLimits(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	id := programmeID(t, s, owner, "A Grim Film")
 	var kid Profile
@@ -25,6 +26,7 @@ func TestReminderDoesNotKeepAProgrammeHiddenByNewLimits(t *testing.T) {
 }
 
 func TestLibraryReminderUsesCurrentVisibleProgrammeTitle(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, owner := th.s, th.owner.AccessToken
 	ctx := context.Background()

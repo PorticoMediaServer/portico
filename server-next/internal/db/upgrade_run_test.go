@@ -10,9 +10,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -45,14 +47,35 @@ func useUpgrades(t *testing.T, steps []upgrade) {
 	t.Cleanup(func() { upgrades = before })
 }
 
+type firstReleaseKey struct {
+	schema string
+	titles int
+}
+
+var (
+	firstReleaseMu    sync.Mutex
+	firstReleaseCache = map[firstReleaseKey][]byte{}
+)
+
 // firstReleaseDatabase makes a database as the first release would leave it, with some titles.
 func firstReleaseDatabase(t *testing.T, path string, titles int) {
 	t.Helper()
 	useUpgrades(t, nil)
+	key := firstReleaseKey{schema: schemaSQL, titles: titles}
+	firstReleaseMu.Lock()
+	cached, ok := firstReleaseCache[key]
+	firstReleaseMu.Unlock()
+	if ok {
+		if err := os.WriteFile(path, cached, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
 	d, err := Open(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	d.SkipDiskSync()
 	err = d.write(context.Background(), User, func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`INSERT INTO libraries (id, public_id, name, kind, created_at, updated_at) VALUES (1, 'lib_1', 'Films', 'movies', 0, 0)`); err != nil {
 			return err
@@ -72,6 +95,11 @@ func firstReleaseDatabase(t *testing.T, path string, titles int) {
 	if err := d.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if raw, err := os.ReadFile(path); err == nil {
+		firstReleaseMu.Lock()
+		firstReleaseCache[key] = raw
+		firstReleaseMu.Unlock()
+	}
 }
 
 // upgradeState is what the trial upgrade has left in a database file, read with a plain
@@ -89,42 +117,69 @@ type upgradeState struct {
 
 func readUpgradeState(t *testing.T, path string) upgradeState {
 	t.Helper()
-	conn, err := open(path, "rw", 1, 0)
+	s, err := readUpgradeStateErr(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return s
+}
+
+func readUpgradeStateErr(path string) (upgradeState, error) {
+	conn, err := open(path, "rw", 1, 0)
+	if err != nil {
+		return upgradeState{}, err
+	}
 	defer conn.Close()
-	scan := func(dest any, query string, args ...any) {
-		t.Helper()
+	scan := func(dest any, query string, args ...any) error {
 		if err := conn.QueryRow(query, args...).Scan(dest); err != nil {
-			t.Fatalf("%s: %s: %v", path, query, err)
+			return fmt.Errorf("%s: %s: %w", path, query, err)
 		}
+		return nil
 	}
 	var s upgradeState
 	var ok string
-	if scan(&ok, `PRAGMA integrity_check`); ok != "ok" {
-		t.Fatalf("%s: integrity_check says %s", path, ok)
+	if err := scan(&ok, `PRAGMA integrity_check`); err != nil {
+		return s, err
+	}
+	if ok != "ok" {
+		return s, fmt.Errorf("%s: integrity_check says %s", path, ok)
 	}
 	var broken int
-	if scan(&broken, `SELECT count(*) FROM pragma_foreign_key_check`); broken != 0 {
-		t.Fatalf("%s: %d broken references", path, broken)
+	if err := scan(&broken, `SELECT count(*) FROM pragma_foreign_key_check`); err != nil {
+		return s, err
 	}
-	scan(&s.version, `SELECT max(version) FROM schema_migrations`)
-	scan(&s.titles, `SELECT count(*) FROM items`)
-	scan(&s.notesTable, `SELECT count(*) FROM sqlite_master WHERE name = 'trial_notes'`)
-	scan(&s.lengthColumn, `SELECT count(*) FROM pragma_table_info('items') WHERE name = 'title_length'`)
-	scan(&s.lengthIndex, `SELECT count(*) FROM sqlite_master WHERE name = 'items_by_title_length'`)
+	if broken != 0 {
+		return s, fmt.Errorf("%s: %d broken references", path, broken)
+	}
+	for _, check := range []struct {
+		dest  any
+		query string
+	}{
+		{&s.version, `SELECT max(version) FROM schema_migrations`},
+		{&s.titles, `SELECT count(*) FROM items`},
+		{&s.notesTable, `SELECT count(*) FROM sqlite_master WHERE name = 'trial_notes'`},
+		{&s.lengthColumn, `SELECT count(*) FROM pragma_table_info('items') WHERE name = 'title_length'`},
+		{&s.lengthIndex, `SELECT count(*) FROM sqlite_master WHERE name = 'items_by_title_length'`},
+	} {
+		if err := scan(check.dest, check.query); err != nil {
+			return s, err
+		}
+	}
 	var after sql.NullInt64
-	scan(&after, `SELECT max(background_after) FROM schema_migrations`)
+	if err := scan(&after, `SELECT max(background_after) FROM schema_migrations`); err != nil {
+		return s, err
+	}
 	s.backgroundPending, s.backgroundAfter = after.Valid, after.Int64
 	if s.lengthColumn {
 		filledUpTo := int64(s.titles)
 		if s.backgroundPending {
 			filledUpTo = s.backgroundAfter
 		}
-		scan(&s.wrongLengths, `SELECT count(*) FROM items WHERE title_length IS NOT CASE WHEN id <= ? THEN length(title) END`, filledUpTo)
+		if err := scan(&s.wrongLengths, `SELECT count(*) FROM items WHERE title_length IS NOT CASE WHEN id <= ? THEN length(title) END`, filledUpTo); err != nil {
+			return s, err
+		}
 	}
-	return s
+	return s, nil
 }
 
 // A person upgrades Portico and the server is killed part way: by a power cut, by an
@@ -140,62 +195,114 @@ func TestAnUpgradeKilledAtAnyPointResumes(t *testing.T) {
 	original := filepath.Join(t.TempDir(), "main.db")
 	firstReleaseDatabase(t, original, titles)
 
-	run := func(path string, killAt int) (killedAt string) {
-		t.Helper()
+	run := func(path string, killAt int) (string, error) {
 		child := exec.Command(os.Args[0], "-test.run=^TestUpgradeChild$", "-test.count=1")
 		child.Env = append(os.Environ(), "PORTICO_UPGRADE_CHILD_DB="+path, "PORTICO_UPGRADE_CHILD_KILL="+strconv.Itoa(killAt),
 			"PORTICO_UPGRADE_CHILD_BATCH="+strconv.Itoa(batch))
 		out, _ := child.CombinedOutput()
 		if point, err := os.ReadFile(path + ".killed"); err == nil {
 			os.Remove(path + ".killed")
-			return string(point)
+			return string(point), nil
 		}
 		if _, err := os.Stat(path + ".finished"); err != nil {
-			t.Fatalf("the upgrade neither finished nor was killed (kill point %d):\n%s", killAt, out)
+			return "", fmt.Errorf("the upgrade neither finished nor was killed (kill point %d):\n%s", killAt, out)
 		}
 		os.Remove(path + ".finished")
-		return ""
+		return "", nil
 	}
-	finished := func(path string) {
-		t.Helper()
-		s := readUpgradeState(t, path)
+	checkFinished := func(path string) error {
+		s, err := readUpgradeStateErr(path)
+		if err != nil {
+			return err
+		}
 		want := upgradeState{version: 3, titles: titles, notesTable: true, lengthColumn: true, lengthIndex: true}
 		if s != want {
-			t.Fatalf("after the upgrade finished the database is %+v, want %+v", s, want)
+			return fmt.Errorf("after the upgrade finished the database is %+v, want %+v", s, want)
 		}
+		return nil
 	}
-
-	seen := map[string]int{}
-	for killAt := 1; ; killAt++ {
-		path := filepath.Join(t.TempDir(), "main.db")
-		copyFile(t, original, path)
-		point := run(path, killAt)
-		if point == "" {
-			finished(path)
-			break
+	testKillAt := func(dir string, killAt int) (string, error) {
+		path := filepath.Join(dir, "main.db")
+		if err := copyFileErr(original, path); err != nil {
+			return "", err
 		}
-		seen[point]++
-
-		s := readUpgradeState(t, path)
+		point, err := run(path, killAt)
+		if err != nil {
+			return "", err
+		}
+		if point == "" {
+			return "", checkFinished(path)
+		}
+		s, err := readUpgradeStateErr(path)
+		if err != nil {
+			return "", err
+		}
 		whole := s.titles == titles && s.notesTable == (s.version >= 2) && s.lengthColumn == (s.version >= 3) && s.wrongLengths == 0 &&
 			s.backgroundAfter%batch == 0 && s.lengthIndex == (s.version == 3 && !s.backgroundPending)
 		if !whole {
-			t.Fatalf("killed at point %d (%s), the database is not at a whole version: %+v", killAt, point, s)
+			return "", fmt.Errorf("killed at point %d (%s), the database is not at a whole version: %+v", killAt, point, s)
 		}
 		// Once anything has changed, the copy from before is there and is the first release's database.
 		copied := copyPath(path, firstVersion, 3)
 		if _, err := os.Stat(copied); err == nil {
-			if b := readUpgradeState(t, copied); b != (upgradeState{version: firstVersion, titles: titles}) {
-				t.Fatalf("killed at point %d (%s), the copy from before the upgrade is %+v", killAt, point, b)
+			b, err := readUpgradeStateErr(copied)
+			if err != nil {
+				return "", err
+			}
+			if b != (upgradeState{version: firstVersion, titles: titles}) {
+				return "", fmt.Errorf("killed at point %d (%s), the copy from before the upgrade is %+v", killAt, point, b)
 			}
 		} else if s.version > firstVersion {
-			t.Fatalf("killed at point %d (%s) at version %d with no copy from before the upgrade", killAt, point, s.version)
+			return "", fmt.Errorf("killed at point %d (%s) at version %d with no copy from before the upgrade", killAt, point, s.version)
 		}
 
-		if again := run(path, 0); again != "" {
-			t.Fatalf("the second start was killed at %s", again)
+		again, err := run(path, 0)
+		if err != nil {
+			return "", err
 		}
-		finished(path)
+		if again != "" {
+			return "", fmt.Errorf("the second start was killed at %s", again)
+		}
+		return point, checkFinished(path)
+	}
+
+	type killResult struct {
+		point string
+		err   error
+	}
+	workers := max(1, min(4, runtime.GOMAXPROCS(0)))
+	seen := map[string]int{}
+	for base := 1; ; base += workers {
+		results := make([]killResult, workers)
+		dirs := make([]string, workers)
+		for i := range workers {
+			dirs[i] = t.TempDir()
+		}
+		var wg sync.WaitGroup
+		for i := range workers {
+			killAt := base + i
+			wg.Add(1)
+			go func(idx, k int, dir string) {
+				defer wg.Done()
+				p, err := testKillAt(dir, k)
+				results[idx] = killResult{point: p, err: err}
+			}(i, killAt, dirs[i])
+		}
+		wg.Wait()
+		done := false
+		for _, res := range results {
+			if res.err != nil {
+				t.Fatal(res.err)
+			}
+			if res.point == "" {
+				done = true
+				break
+			}
+			seen[res.point]++
+		}
+		if done {
+			break
+		}
 	}
 	// Three batches of titles and one for the index, each cut short before and after its
 	// commit; two steps likewise; the copy before it has its name.
@@ -459,21 +566,26 @@ func TestAStopDuringWorkBeforeServingIsNotAFailure(t *testing.T) {
 
 func copyFile(t *testing.T, from, to string) {
 	t.Helper()
+	if err := copyFileErr(from, to); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func copyFileErr(from, to string) error {
 	in, err := os.Open(from)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	defer in.Close()
 	out, err := os.Create(to)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	if _, err := io.Copy(out, in); err != nil {
-		t.Fatal(err)
+		out.Close()
+		return err
 	}
-	if err := out.Close(); err != nil {
-		t.Fatal(err)
-	}
+	return out.Close()
 }
 
 // TestUpgradeAtSize is a measurement, not a check. It runs the trial upgrade through the

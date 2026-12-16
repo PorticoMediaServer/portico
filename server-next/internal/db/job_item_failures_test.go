@@ -10,6 +10,7 @@ import (
 // Per-title failures commit with the state changes; joining or resuming keeps them, while
 // successful replay, a fresh run, title deletion and the existing job tidy-up remove them.
 func TestJobStateOutcomesAndTheirLifetime(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 600)
 	films := everything(t, l.d, l.all, db.ItemQuery{Library: l.libs[0].PublicID, Kinds: []db.ItemKind{db.KindMovie}})
 	var music string

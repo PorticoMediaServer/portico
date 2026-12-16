@@ -10,7 +10,8 @@ import (
 // versions say after an import, after a version is split off into a title of its own, and
 // after two titles are merged.
 func TestStoredWidthFollowsTheVersions(t *testing.T) {
-	l := newLibrary(t, 1500)
+	t.Parallel()
+	l := newLibrary(t, raceItems(1500, 600))
 	check := func(when string) {
 		t.Helper()
 		wrong, set, err := db.WidthsNotKept(l.d)

@@ -10,6 +10,7 @@ import (
 // a choice's count is what the list then holds; a restricted profile is shown no more through
 // a filter than without one; and a filter that is too long is refused.
 func TestFiltersTakeSeveralValues(t *testing.T) {
+	t.Parallel()
 	s, token, limited := seeded(t)
 	library := get[Libraries](t, s, token, "/v1/libraries").Items[0].ID
 	list := "/v1/items?library=" + library + "&kind=movie&total=true&limit=200"

@@ -16,6 +16,7 @@ import (
 // profile sees in the view is marked, nothing of another profile changes, and running the job
 // again (as after a restart) does not undo what the person changed since.
 func TestMarkAWholeViewWatched(t *testing.T) {
+	t.Parallel()
 	s, token, limited := seeded(t)
 	films := get[Libraries](t, s, token, "/v1/libraries").Items[0].ID
 	view := url.Values{"library": {films}, "kind": {"movie"}}.Encode()
@@ -94,6 +95,7 @@ func TestMarkAWholeViewWatched(t *testing.T) {
 // A second, different action on the same view, asked for while the first is still waiting or
 // running, must happen too.
 func TestASecondActionOnTheSameViewIsNotSwallowed(t *testing.T) {
+	t.Parallel()
 	s, _, limited := seeded(t)
 	films := get[Libraries](t, s, limited, "/v1/libraries").Items[0].ID
 	view := url.Values{"library": {films}, "kind": {"movie"}}.Encode()
@@ -135,6 +137,7 @@ func TestASecondActionOnTheSameViewIsNotSwallowed(t *testing.T) {
 // at=N, and the job must still cover the whole view (or refuse the request), as it does for
 // sort, cursor and limit.
 func TestAViewOpenedAtAPositionIsStillTheWholeView(t *testing.T) {
+	t.Parallel()
 	s, _, limited := seeded(t)
 	films := get[Libraries](t, s, limited, "/v1/libraries").Items[0].ID
 	view := url.Values{"library": {films}, "kind": {"movie"}}.Encode()
@@ -159,6 +162,7 @@ func TestAViewOpenedAtAPositionIsStillTheWholeView(t *testing.T) {
 // A page that cannot be read must not end the job as done.
 // A closed database stands in here for any failed read.
 func TestAFailedReadDoesNotEndTheJobAsDone(t *testing.T) {
+	t.Parallel()
 	s, _, limited := seeded(t)
 	films := get[Libraries](t, s, limited, "/v1/libraries").Items[0].ID
 	view := url.Values{"library": {films}, "kind": {"movie"}}.Encode()
@@ -187,6 +191,7 @@ func CallerOf(t *testing.T, s *Server, token string) Caller {
 // show holds: a page of shows is split, a show larger than that is a write of its own, and
 // favourites on shows or a page of films are one write.
 func TestStateWritesAreBoundedByTitlesWritten(t *testing.T) {
+	t.Parallel()
 	yes := true
 	shows := []db.Item{{Kind: db.KindShow, Leaves: 100}, {Kind: db.KindShow, Leaves: 150}, {Kind: db.KindShow, Leaves: 100},
 		{Kind: db.KindShow, Leaves: stateWrite + 200}, {Kind: db.KindShow, Leaves: 10}}

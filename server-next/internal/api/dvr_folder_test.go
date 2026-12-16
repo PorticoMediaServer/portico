@@ -8,6 +8,7 @@ import (
 )
 
 func TestTheOwnerReadsTheEffectiveRecordingFolderAndChangesItWithoutRestart(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 20, 1)
 	path := "/v1/admin/dvr/folder"
 	first := get[DvrFolderStatus](t, s, owner, path)

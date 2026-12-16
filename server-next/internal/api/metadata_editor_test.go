@@ -28,6 +28,7 @@ func (sh *shelf) patch(id, revision string, body MetadataPatch, out any, want in
 // refresh; a stale or out-of-range edit changes nothing; History lists the edit and a chosen
 // match, and Undo puts the film back.
 func TestMetadataEditorHistoryAndUndo(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "Heat (1995).mkv")
 	var items ItemPage
 	sh.do("GET", "/v1/items?kind=movie&library="+sh.library, nil, &items, 200)
@@ -87,6 +88,7 @@ func TestMetadataEditorHistoryAndUndo(t *testing.T) {
 // Undo of an older change puts back only what that change made: a label and a genre added
 // after it, and a field edited after it, all stay.
 func TestUndoOfAnOlderChangeKeepsWhatCameAfter(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "Heat (1995).mkv")
 	var items ItemPage
 	sh.do("GET", "/v1/items?kind=movie&library="+sh.library, nil, &items, 200)
@@ -118,6 +120,7 @@ func TestUndoOfAnOlderChangeKeepsWhatCameAfter(t *testing.T) {
 // The editor shows the sort title a person set, as they typed it, and empty when none was set:
 // never the server's sort key (Builder X, 16 Nov: the demo showed "portico hdr00000000002:10; …").
 func TestTheEditorShowsTheSortTitleAsTyped(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "Heat (1995).mkv")
 	var items ItemPage
 	sh.do("GET", "/v1/items?kind=movie&library="+sh.library, nil, &items, 200)
@@ -150,6 +153,7 @@ func TestTheEditorShowsTheSortTitleAsTyped(t *testing.T) {
 // provider's value, kept through a refresh, and taking it puts the provider's value back now,
 // unlocked and the provider's again.
 func TestTheEditorOffersTheProvidersValueBesideAnEditedField(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "Heat (1995).mkv")
 	var items ItemPage
 	sh.do("GET", "/v1/items?kind=movie&library="+sh.library, nil, &items, 200)
@@ -180,6 +184,7 @@ func TestTheEditorOffersTheProvidersValueBesideAnEditedField(t *testing.T) {
 // A film's own Metadata language (definition area 4, rule 19) is the language its details are
 // fetched in instead of its library's; clearing it goes back to the library's.
 func TestAFilmsOwnMetadataLanguage(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "Heat (1995).mkv")
 	var items ItemPage
 	sh.do("GET", "/v1/items?kind=movie&library="+sh.library, nil, &items, 200)

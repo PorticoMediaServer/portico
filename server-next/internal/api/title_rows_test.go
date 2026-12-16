@@ -12,6 +12,7 @@ import (
 // then its genre, always in that order; each of other titles the profile may see, never the
 // title itself, and a row with nothing in it left out.
 func TestATitlesPageRowsOfItsCastCreatorAndGenre(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	ctx := context.Background()

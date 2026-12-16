@@ -9,6 +9,7 @@ import (
 )
 
 func TestAudioDepthIsOnlyPublishedForLosslessTracks(t *testing.T) {
+	t.Parallel()
 	stored := []db.Stream{{Kind: db.StreamAudio, Codec: "dts", BitDepth: 24},
 		{Kind: db.StreamAudio, Codec: "flac", BitDepth: 24}, {Kind: db.StreamVideo, Codec: "hevc", BitDepth: 10}}
 	facts := streamShapes(stored)

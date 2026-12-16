@@ -11,6 +11,7 @@ import (
 // The address an item gives for its poster can be fetched as it is, with no token, in the
 // stored size that fits what was asked for; a picture the server does not hold is not found.
 func TestAnItemsPictureCanBeFetched(t *testing.T) {
+	t.Parallel()
 	s, token, _ := seeded(t)
 	library := get[Libraries](t, s, token, "/v1/libraries").Items[0].ID
 	var address string

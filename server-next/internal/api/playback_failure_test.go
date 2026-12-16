@@ -11,6 +11,7 @@ import (
 // moved to the next way of playing by the server, where the viewer was, without waiting for
 // the player to find the dead address. When no way is left the session ends as failed.
 func TestAStreamThatFailsMidPlayMovesToTheNextWay(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := th.owner.AccessToken
 	session := th.play(token, th.film)

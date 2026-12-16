@@ -30,6 +30,7 @@ func (p *localeProvider) Details(ctx context.Context, ref metadata.Ref, locale m
 // A bulk language choice is saved, shown and used at refresh. Undo and clearing the choice
 // restore inheritance, and a language the provider cannot use is refused beside the field.
 func TestMetadataLanguageIsUsedAndCanBeUndone(t *testing.T) {
+	t.Parallel()
 	sh := newShelf(t, "the.matrix.1999.1080p.mkv", "Heat (1995).mkv")
 	provider := &localeProvider{Provider: tmdb.New("test-token", sh.tmdb.URL)}
 	sh.s.UseProvider(provider)

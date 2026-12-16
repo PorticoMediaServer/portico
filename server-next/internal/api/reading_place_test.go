@@ -35,6 +35,7 @@ func (b *bookShelf) homeRow(id string) []string {
 // opens near it, reaching the end marks the book read, marking by hand clears the place, and
 // with Pause history on no place is kept.
 func TestAPlaceInABook(t *testing.T) {
+	t.Parallel()
 	b := newBookShelf(t)
 	nineteen := b.find(db.KindBook, "Nineteen")
 	book := get[BookAnswer](t, b.s, b.owner.AccessToken, "/v1/items/"+nineteen+"/book")

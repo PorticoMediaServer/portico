@@ -15,6 +15,7 @@ import (
 // fallback cards through GET /v1/images/{id}, with backdrops left absent and real artwork
 // replacing the fallback as soon as it arrives.
 func TestItemsAndPeopleServeEditorialFallbackArtwork(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	ctx := context.Background()

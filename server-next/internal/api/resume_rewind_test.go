@@ -5,6 +5,7 @@ import "testing"
 // "Rewind on resume" starts a film that much before where it stopped, in what playback offers
 // and in the stream it starts; a film never started still starts at the beginning.
 func TestRewindOnResume(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := th.owner.AccessToken
 	stop := int64(30 * 60_000)

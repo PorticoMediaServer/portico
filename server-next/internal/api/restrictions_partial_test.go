@@ -14,6 +14,7 @@ import (
 // leaves what the other saved in the meantime: a Tag blocked on the phone is still blocked
 // after the TV saves a rating, and the other way round. null lifts the rating and nothing else.
 func TestARestrictionsSaveChangesOnlyWhatItNames(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	phone := onMain(t, s, setup(t, s)).AccessToken
 	tv := onMain(t, s, signIn(t, s, 1)).AccessToken
@@ -76,6 +77,7 @@ func TestARestrictionsSaveChangesOnlyWhatItNames(t *testing.T) {
 // changes nothing: the profile's access marker, which every open app compares to decide
 // whether to throw away what it has cached, stays as it was.
 func TestARestrictionsSaveThatChangesNothingMovesNoMarker(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	var kid Profile

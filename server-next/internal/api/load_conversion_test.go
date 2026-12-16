@@ -11,6 +11,7 @@ type splitLoadEngine struct{ playback.NoEngine }
 func (splitLoadEngine) ConversionLoad() (int, int) { return 2, 1 }
 
 func TestDashboardLoadExposesSplitConversionSeries(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	engine := splitLoadEngine{}

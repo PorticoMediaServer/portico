@@ -12,6 +12,7 @@ import (
 // An invitation still waiting to be used is always in the list, first, however many newer
 // invitations a server has made and revoked since.
 func TestAWaitingInvitationIsNeverPushedOffTheList(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	var waiting Invitation

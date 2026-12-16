@@ -14,6 +14,7 @@ import (
 )
 
 func TestIdempotencyCrossProfileIsolation(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s := th.s
 	profileA := th.owner.AccessToken
@@ -77,6 +78,7 @@ func TestIdempotencyCrossProfileIsolation(t *testing.T) {
 }
 
 func TestIdempotencyCrossTargetAndCrossRouteRejection(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
@@ -153,6 +155,7 @@ func TestIdempotencyCrossTargetAndCrossRouteRejection(t *testing.T) {
 }
 
 func TestIdempotencyKeyValidationAndReservedPrefixes(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s, owner := th.s, th.owner.AccessToken
 

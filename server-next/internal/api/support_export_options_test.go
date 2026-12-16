@@ -12,6 +12,7 @@ import (
 )
 
 func TestSupportExportHonoursComponentsWindowAndAppLogPrivacy(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	clock := newRigClock(s.now())

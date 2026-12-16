@@ -20,6 +20,7 @@ import (
 // immediately ends active live TV viewings and closes open stream responses,
 // and blocks subsequent requests on the stream grant.
 func TestLiveStreamRevokedImmediatelyOnSignOutAndProfileDelete(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	if code := status(t, s, "PUT", "/v1/admin/settings/live", owner, map[string]any{"bufferSeconds": 0}); code != 200 {
 		t.Fatalf("bufferSeconds=0: %d", code)
@@ -97,6 +98,7 @@ func TestLiveStreamRevokedImmediatelyOnSignOutAndProfileDelete(t *testing.T) {
 
 // P0 #1: GET /v1/live/guide?channelIds=... resolves requested channels directly in O(1).
 func TestLiveGuideDirectChannelIDsLookup(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	channels := get[Page[LiveChannel]](t, s, owner, "/v1/live/channels").Items
 	if len(channels) < 2 {
@@ -117,6 +119,7 @@ func TestLiveGuideDirectChannelIDsLookup(t *testing.T) {
 
 // P1 #4: Chunked ReplaceSourceGuide handles >5,000 rows in batches and preserves existing data on error.
 func TestChunkedReplaceSourceGuideAndAtomicRollback(t *testing.T) {
+	t.Parallel()
 	s, _, _ := recordable(t)
 	ctx := context.Background()
 	sources, err := s.db.LiveSources(ctx)
@@ -185,6 +188,7 @@ func TestChunkedReplaceSourceGuideAndAtomicRollback(t *testing.T) {
 // P1 #7: A recording running inside its PadAfter tail yields cleanly as "recorded" (not partial/failed)
 // when another booking needs the single tuner.
 func TestDVRPadAfterYieldsCleanlyToNextRecording(t *testing.T) {
+	t.Parallel()
 	s, owner, folder := recordable(t)
 	ctx := context.Background()
 	sources, _ := s.db.LiveSources(ctx)
@@ -285,6 +289,7 @@ func TestDVRPadAfterYieldsCleanlyToNextRecording(t *testing.T) {
 // P1 #11: On a multi-tuner source with viewers on two channels, a single DVR clash
 // preempts ONLY the single oldest input — the newer channel stays live with no countdown.
 func TestDVRClashPreemptsOnlySingleOldestInput(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 50, 0)
 	if code := status(t, s, "PUT", "/v1/admin/settings/live", owner, map[string]any{"bufferSeconds": 0}); code != 200 {
 		t.Fatalf("bufferSeconds: %d", code)
@@ -400,7 +405,9 @@ func TestDVRClashPreemptsOnlySingleOldestInput(t *testing.T) {
 // - Duplicate detection catches pruned recording history via dvr.recorded_history.
 // - Explicit admin tunerCount sets tunerCountManual and survives refresh.
 func TestDVRKeepCandidatesTunersConflictsDuplicatesAndManualTunerCount(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
+	stopServer(s)
 	ctx := context.Background()
 	sources, _ := s.db.LiveSources(ctx)
 	srcID := sources[0].ID
@@ -519,6 +526,7 @@ func TestDVRKeepCandidatesTunersConflictsDuplicatesAndManualTunerCount(t *testin
 
 // Verify upstream HTTP 503 ("All Tuners In Use") maps cleanly to 409 no_tuner instead of 502.
 func TestUpstream503MapsToNoTuner(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 50, 0)
 	t.Cleanup(s.tuners.Close)
 	busy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -9,6 +9,7 @@ import (
 // whether a show is still running, its episode order): all of them are kept. SQLite keeps only
 // the last of several assignments to one column, so they must be one.
 func TestAnAnswersExtraFactsAreAllKept(t *testing.T) {
+	t.Parallel()
 	d, err := Open(t.Context(), filepath.Join(t.TempDir(), "main.db"))
 	if err != nil {
 		t.Fatal(err)

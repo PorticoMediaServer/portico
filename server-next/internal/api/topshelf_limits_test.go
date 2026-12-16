@@ -9,6 +9,7 @@ import (
 // home-only rule as a sign-in is: away from home it says why and shows nothing, and at home it
 // works again with the same token.
 func TestTopShelfIsHeldToTheAccountsHomeRule(t *testing.T) {
+	t.Parallel()
 	s, owner, max, _ := twoMembers(t)
 	tv := signInAs(t, s, "max", testPassword, 2)
 	var grant TopShelfToken

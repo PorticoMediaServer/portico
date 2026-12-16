@@ -14,6 +14,7 @@ import (
 // Idempotency-Key starts nothing; a member is refused the owner's kinds but starts, reads and
 // stops a job on their own view, which nobody else's account sees.
 func TestStartingReadingAndCancellingJobs(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	root := filepath.Join(t.TempDir(), "films")
@@ -123,6 +124,7 @@ func TestStartingReadingAndCancellingJobs(t *testing.T) {
 // made a member is cancelled when its turn comes and never runs. And a failed job's reason
 // names a title to the owner alone: an admin is given the count, or a plain sentence.
 func TestAJobDoesNotOutliveARoleAndItsReasonNamesTitlesToTheOwnerOnly(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	ann := addMember(t, s, owner, "ann", "admin")

@@ -13,6 +13,7 @@ import (
 // nothing must change none. What a profile with a blocked label may see is held to the rule,
 // title by title, by TestRestrictedProfileNeverReceivesARestrictedTitle.
 func TestStoredLabelsAreTheTitlesOwnAndItsAncestors(t *testing.T) {
+	t.Parallel()
 	l := newLibrary(t, 1500)
 	check := func(when string) map[int64]string {
 		t.Helper()

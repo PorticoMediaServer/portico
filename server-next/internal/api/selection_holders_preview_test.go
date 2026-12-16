@@ -10,6 +10,7 @@ import (
 )
 
 func TestSelectionPreviewCountsHoldersEmptiedByTheWholeSelection(t *testing.T) {
+	t.Parallel()
 	sh := shelfOf(t, db.LibraryShows, "Lost (2004)/Season 1/Lost - S01E01.mkv", "Lost (2004)/Season 2/Lost - S02E01.mkv")
 	sh.do("PATCH", "/v1/admin/libraries/"+sh.library,
 		LibraryEdit{Options: &LibraryOptions{Depth: "basic", Trash: TrashRule{Mode: "manual"}, AllowDelete: true}}, nil, 200)

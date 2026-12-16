@@ -14,6 +14,7 @@ import (
 // such a programme shows only that it is not available, and joining the channel then plays
 // the slate.
 func TestARestrictedProfileNeverLearnsOfAHiddenTitleThroughALibraryChannel(t *testing.T) {
+	t.Parallel()
 	s, owner, members := seededWith(t, 600, 4)
 	films := libraryOfKind(t, s, owner, "movies")
 	shows := libraryOfKind(t, s, owner, "shows")
@@ -108,6 +109,7 @@ func TestARestrictedProfileNeverLearnsOfAHiddenTitleThroughALibraryChannel(t *te
 // A library the channel draws from that no longer exists hides the channel from everyone but
 // the owner.
 func TestAChannelWithAMissingLibraryIsSeenOnlyByTheOwner(t *testing.T) {
+	t.Parallel()
 	seesAll := db.LiveViewer{LiveTV: true, Libraries: map[string]bool{"lib_a": true, "lib_b": true}}
 	for _, c := range []struct {
 		viewer    db.LiveViewer
@@ -138,6 +140,7 @@ func viewerOfToken(t *testing.T, s *Server, token string) db.Viewer {
 // Joining a Library Channel plays the title on now from where the programme is, through the
 // ordinary player, and saves no place in it for the viewer.
 func TestJoiningALibraryChannelStartsWhereTheProgrammeIs(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := th.owner.AccessToken
 	ch := makeChannel(t, th.s, token, "Films", *th.filmChannel())

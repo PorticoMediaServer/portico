@@ -6,6 +6,7 @@ import "testing"
 // booking, a change to one and a series rule each refuse more: it would record the programmes
 // that follow, whatever their rating, and hold a tuner other people's recordings need.
 func TestRecordingPaddingHasALimit(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := recordable(t)
 	day, quarter := int64(24*60*60*1000), int64(15*60*1000)
 	programme := programmeID(t, s, owner, "Late News")

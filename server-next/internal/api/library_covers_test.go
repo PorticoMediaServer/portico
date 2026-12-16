@@ -11,6 +11,7 @@ import (
 )
 
 func TestOwnerLibrariesHaveFourStableSelectedCovers(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	ctx := context.Background()
@@ -58,6 +59,7 @@ func TestOwnerLibrariesHaveFourStableSelectedCovers(t *testing.T) {
 }
 
 func TestLibrarySummaryOnlyCountsAndShowsPermittedTitles(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	ctx := context.Background()

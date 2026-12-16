@@ -12,6 +12,7 @@ import (
 // devices; a profile that may not see that title is not told it, and a queue at its end has
 // nothing next.
 func TestWhatADevicePlaysSaysWhatComesNext(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	album, tracks := th.album("Record", 3)
 	made := th.create(QueueCreate{Source: playqueue.QueueSource{Container: album}, StartAt: tracks[0]})

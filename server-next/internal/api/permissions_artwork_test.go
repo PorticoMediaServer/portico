@@ -9,6 +9,7 @@ import (
 )
 
 func TestKnownPublicPosterBytesCannotProbeTheArtworkStore(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	s := th.s
 	data := []byte(pngPicture(t, 8, 12))

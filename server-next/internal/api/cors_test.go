@@ -35,6 +35,7 @@ func readable(w *httptest.ResponseRecorder, origin string) bool {
 // what needs no sign-in and, with the person's token, what does. No answer ever says "any
 // origin" or asks the browser to send cookies.
 func TestTheHostedWebAppMayReadAnswers(t *testing.T) {
+	t.Parallel()
 	s := openTestServer(t, filepath.Join(t.TempDir(), "main.db"))
 	owner := onMainProfile(t, s)
 	const hosted = "https://web.getportico.tv"
@@ -62,6 +63,7 @@ func TestTheHostedWebAppMayReadAnswers(t *testing.T) {
 // that keeps the answer from the page, and a program that is not a browser was never held
 // by any of this.
 func TestOtherOriginsAndLookAlikesMayNotReadAnswers(t *testing.T) {
+	t.Parallel()
 	s := openTestServer(t, filepath.Join(t.TempDir(), "main.db"))
 	owner := onMainProfile(t, s)
 	for _, origin := range []string{
@@ -104,6 +106,7 @@ func TestOtherOriginsAndLookAlikesMayNotReadAnswers(t *testing.T) {
 // answered, only from a television's own browser engine; the same origins from a phone's or
 // computer's browser, and any other origin from a television, are refused as before.
 func TestTheLGAndSamsungAppsMayReadAnswers(t *testing.T) {
+	t.Parallel()
 	s := openTestServer(t, filepath.Join(t.TempDir(), "main.db"))
 	owner := onMainProfile(t, s)
 	const (
@@ -144,6 +147,7 @@ func TestTheLGAndSamsungAppsMayReadAnswers(t *testing.T) {
 // or http://tauri.localhost (Windows). It may read answers and have its preflights answered;
 // look-alikes may not.
 func TestTheDesktopAppMayReadAnswers(t *testing.T) {
+	t.Parallel()
 	s := openTestServer(t, filepath.Join(t.TempDir(), "main.db"))
 	owner := onMainProfile(t, s)
 	for _, origin := range []string{"tauri://localhost", "http://tauri.localhost"} {
@@ -167,6 +171,7 @@ func TestTheDesktopAppMayReadAnswers(t *testing.T) {
 // send it. An allowed origin is told yes without any sign-in, since that question never
 // carries one, and told which methods and headers it may use.
 func TestAPreflightFromAnAllowedOriginIsAnsweredWithoutSignIn(t *testing.T) {
+	t.Parallel()
 	s := openTestServer(t, filepath.Join(t.TempDir(), "main.db"))
 	onMainProfile(t, s)
 	const hosted = "https://web.getportico.tv"
@@ -187,6 +192,7 @@ func TestAPreflightFromAnAllowedOriginIsAnsweredWithoutSignIn(t *testing.T) {
 // The owner allows a web address of their own in the network settings: exactly one origin
 // each, kept as a browser sends it. Anything that is not one origin is refused.
 func TestTheOwnerAddsWebOrigins(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "main.db")
 	s := openTestServer(t, path)
 	owner := onMainProfile(t, s)
@@ -245,6 +251,7 @@ func TestTheOwnerAddsWebOrigins(t *testing.T) {
 // believed: at start each saved entry is held to the rule a save is held to, and what fails
 // it is ignored. "null" is what a sandboxed frame or a page opened from a file sends.
 func TestASavedOriginThatIsNotOneAddressIsIgnored(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "main.db")
 	s := openTestServer(t, path)
 	onMainProfile(t, s)
@@ -270,6 +277,7 @@ var bodiless = map[string]string{}
 // body that is not JSON, without asking first. No route that needs no sign-in may act on
 // one: each must refuse it. A new route that would accept one fails here.
 func TestNoRouteWithoutSignInActsOnABodyAPageCanSendUnasked(t *testing.T) {
+	t.Parallel()
 	s := openTestServer(t, filepath.Join(t.TempDir(), "main.db"))
 	onMainProfile(t, s)
 	checked := 0
@@ -314,6 +322,7 @@ func TestNoRouteWithoutSignInActsOnABodyAPageCanSendUnasked(t *testing.T) {
 
 // The web app this server serves itself, and its files, are not the API: no header is added.
 func TestNothingChangesOutsideTheAPI(t *testing.T) {
+	t.Parallel()
 	s := openTestServer(t, filepath.Join(t.TempDir(), "main.db"))
 	s.ServeWebWith(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("the web app")) }))
 	w := asked(s, "https://web.getportico.tv", "GET", "/index.html", "")
@@ -325,6 +334,7 @@ func TestNothingChangesOutsideTheAPI(t *testing.T) {
 // Scan every client-core and web source, so adding a request header in a new
 // module cannot silently break the hosted web app's cross-origin preflight.
 func TestBrowserClientHeadersFitTheCORSPreflight(t *testing.T) {
+	t.Parallel()
 	required := []string{"Authorization", "Content-Type", "Idempotency-Key", "If-Match", "If-None-Match", "Range", "Last-Event-ID", "Cache-Control"}
 	custom := regexp.MustCompile(`['"]((?:Portico-|X-Portico-)[A-Za-z0-9-]+)['"]`)
 	sourceFile := regexp.MustCompile(`\.[cm]?[jt]sx?$`)

@@ -15,6 +15,7 @@ import (
 // tool is refused in plain words, and at home inside the hours it works. An account held to
 // nothing signs a tool in from anywhere.
 func TestTheCompatibleSignInIsHeldToHomeAndToViewingHours(t *testing.T) {
+	t.Parallel()
 	s, owner, max, _ := twoMembers(t)
 	clock := newRigClock(time.Now().UTC())
 	s.setClock(clock.Now)
@@ -96,6 +97,7 @@ func TestTheCompatibleSignInIsHeldToHomeAndToViewingHours(t *testing.T) {
 // compatible address, the ones this server answers without its ordinary routes included
 // (what is playing), and keeps working at home.
 func TestAToolIsHeldToOnlyTheOwnerFromOutside(t *testing.T) {
+	t.Parallel()
 	s, owner, _, _ := twoMembers(t)
 	on := true
 	if got := status(t, s, "PUT", "/v1/admin/settings/integrations", owner, IntegrationSettingsEdit{CompatibleRoutes: &on}); got != 200 {

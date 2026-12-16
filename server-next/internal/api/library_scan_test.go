@@ -12,6 +12,7 @@ import (
 )
 
 func TestScanRequestNamesOneFolderOfThisLibrary(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	lib, err := s.db.CreateLibrary(context.Background(), "Films", db.LibraryMovies, "en", []string{t.TempDir(), t.TempDir()})
@@ -48,6 +49,7 @@ func TestScanRequestNamesOneFolderOfThisLibrary(t *testing.T) {
 }
 
 func TestAddingAFolderDuringAFolderScanStillSavesAndScansIt(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	ctx := context.Background()
 	owner := onMain(t, s, setup(t, s)).AccessToken

@@ -13,6 +13,7 @@ import (
 // may see, newest added first, a finished one among them, never the book itself nor the other
 // books of its own series.
 func TestAnAudiobooksPageHasMoreAudiobooks(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	ctx := context.Background()

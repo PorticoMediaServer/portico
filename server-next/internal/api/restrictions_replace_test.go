@@ -8,6 +8,7 @@ import (
 )
 
 func TestChangingAnExistingRatingLimitPersistsTheNewAge(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
 	var kid Profile
@@ -28,6 +29,7 @@ func TestChangingAnExistingRatingLimitPersistsTheNewAge(t *testing.T) {
 }
 
 func TestReplacingExistingRestrictionListsPersistsTheNewValues(t *testing.T) {
+	t.Parallel()
 	s, owner, _ := seededWith(t, 600, 0)
 	libs := get[Libraries](t, s, owner, "/v1/libraries").Items
 	tags, err := s.db.Tags(context.Background(), db.TagLabel)

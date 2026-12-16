@@ -12,6 +12,7 @@ import (
 // A show's own state selects its continuation even after sixty other episodes were played.
 // The answer carries the season and episode numbers, and follows in-progress/visibility rules.
 func TestShowDetailNamesItsNextEpisodeBeyondRecentHistory(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMain(t, s, setup(t, s)).AccessToken
 	ctx := context.Background()

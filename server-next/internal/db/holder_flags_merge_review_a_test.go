@@ -12,6 +12,7 @@ import (
 // none of them would otherwise meet an empty show. Both merges are tried: the owner's Merge,
 // and the one a chosen match makes when another show of the library has that match already.
 func TestReviewAMergeFlagsTheShowItsTitlesLandUnder(t *testing.T) {
+	t.Parallel()
 	for _, how := range []struct {
 		name  string
 		merge func(d *db.DB, a, b string) error

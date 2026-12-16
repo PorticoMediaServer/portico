@@ -18,6 +18,7 @@ import (
 // run again from here. The tidy-up removes tasks that ended over 30 days ago. An
 // administrator and a member read none of it.
 func TestOwnersTasks(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s).AccessToken
 	addMember(t, s, owner, "ada", "admin")

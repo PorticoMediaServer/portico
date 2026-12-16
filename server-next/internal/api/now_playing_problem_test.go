@@ -11,6 +11,7 @@ import (
 // ten seconds of waiting it is a problem, listed before every other stream and counted on the
 // Dashboard; the next time it says it is playing, it is neither.
 func TestAStreamWaitingForItsStreamIsAProblemAfterTenSeconds(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	owner := th.owner.AccessToken
 	tv := onMain(t, th.s, signIn(t, th.s, 2)).AccessToken

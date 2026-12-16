@@ -8,6 +8,7 @@ import (
 // Removing a title from Continue Watching takes it off the row until it is played again and
 // changes nothing else; Not interested leaves it there.
 func TestRemoveFromContinueWatching(t *testing.T) {
+	t.Parallel()
 	th := newTheatre(t)
 	token := th.owner.AccessToken
 	stopAt := func(positionMs int64) {

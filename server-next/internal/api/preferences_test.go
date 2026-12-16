@@ -24,6 +24,7 @@ func patchPreferences(t *testing.T, s *Server, token, scope string, values map[s
 // on the devices it was saved for and nowhere else, the narrowest saved value wins, a null
 // goes back to the wider value, and a value the setting does not take is refused.
 func TestPreferences(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	token := owner.AccessToken
@@ -93,6 +94,7 @@ func TestPreferences(t *testing.T) {
 // member gets a new access marker and its open apps are told on the feed, so they throw
 // their cache away without asking again and again.
 func TestAccessChangesMoveTheMarkerAndReachTheFeed(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	max := addMember(t, s, owner.AccessToken, "max", "member")
@@ -136,6 +138,7 @@ func TestAccessChangesMoveTheMarkerAndReachTheFeed(t *testing.T) {
 // A token that is no longer good is answered 401 at an address this server does not have,
 // so an app learns to renew; a stranger and a good token are both told 404.
 func TestABadTokenIsToldSoAtAnUnknownAddress(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	old := owner.AccessToken
@@ -159,6 +162,7 @@ func TestABadTokenIsToldSoAtAnUnknownAddress(t *testing.T) {
 // Whether two-step sign-in is on is part of how the account is secured: only the main
 // profile is told, like the rest of managing the account.
 func TestTwoStepStateNeedsTheMainProfile(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	var kid Profile
@@ -183,6 +187,7 @@ func TestTwoStepStateNeedsTheMainProfile(t *testing.T) {
 // Sent after a later change from another device, it does not overwrite it; a later clear wins
 // over an older value in the same way, and playback reads a cleared setting as not saved.
 func TestTheLaterSettingsChangeWins(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	phone := onMainProfile(t, s).AccessToken
 	tv := onMain(t, s, signIn(t, s, 5)).AccessToken
@@ -223,6 +228,7 @@ func TestTheLaterSettingsChangeWins(t *testing.T) {
 // A book's page settings belong to each kind of device (10-reading rule 36): a second phone
 // starts from the text size chosen on the first, and a desktop keeps its own.
 func TestReadingPageSettingsBelongToEachKindOfDevice(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	owner := onMainProfile(t, s)
 	edit := PreferencesEdit{Scope: "profile-device-class", DeviceClass: "mobile", Values: map[string]any{"reading.textSize": 7, "comics.fit": "width"}}
