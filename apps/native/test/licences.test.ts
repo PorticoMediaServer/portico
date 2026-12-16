@@ -98,7 +98,9 @@ test('each platform lists its own shipped native recipe without libdovi crates',
       assert.deepEqual(data.components.filter(c => c.group === 'engine').map(c => c.id).sort(), Object.entries(lock.components).map(([name, entry]) => `engine:${name}@${entry.version}`).sort());
       assert.ok(!data.components.some(c => /mpv|moltenvk|glslang|libdovi/i.test(c.id)));
       assert.ok(!('third_party/media-engine/sources.lock.json' in data.inputs));
-      assert.ok('third_party/apple-subtitles/jellyfin-ffmpeg.source.lock.json' in data.inputs);
+      assert.ok('third_party/apple-subtitles/sources.lock.json' in data.inputs);
+      assert.ok(!('third_party/apple-subtitles/jellyfin-ffmpeg.source.lock.json' in data.inputs));
+      assert.equal(data.components.find(c => c.id.startsWith('engine:ffmpeg@'))?.licence, 'LGPL-2.1-or-later');
     }
     assert.ok(data.sources.some(s => s.id === 'media-engine'), client);
   }
