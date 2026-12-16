@@ -159,16 +159,47 @@ test('scripts/package-desktop.py overlays, signing hooks, staging, verification,
     execFileSync(PYTHON, [PACKAGER, 'sign-windows', '--paths', fakeExe], {
       env: {...process.env, AZURE_SIGNING_ENDPOINT: '', AZURE_SIGNING_ACCOUNT: '', AZURE_SIGNING_CERT_PROFILE: ''},
     });
-    const winDry = execFileSync(PYTHON, [PACKAGER, 'sign-windows', '--dry-run', '--paths', fakeExe], {
+    const winDryOidc = execFileSync(PYTHON, [PACKAGER, 'sign-windows', '--dry-run', '--paths', fakeExe], {
       env: {
         ...process.env,
+        AZURE_CLIENT_SECRET: '',
         AZURE_SIGNING_ENDPOINT: 'https://eus.codesigning.azure.net/',
         AZURE_SIGNING_ACCOUNT: 'portico-signing',
         AZURE_SIGNING_CERT_PROFILE: 'portico-desktop',
       },
       encoding: 'utf8',
     });
-    assert.ok(winDry.includes('portico-signing'));
+    const oidcMatch = winDryOidc.match(/metadata=(\{.*\}) targets=/);
+    assert.ok(oidcMatch, `expected dry-run metadata JSON in: ${winDryOidc}`);
+    const oidcMeta = JSON.parse(oidcMatch[1]);
+    assert.equal(oidcMeta.Endpoint, 'https://eus.codesigning.azure.net');
+    assert.equal(oidcMeta.CodeSigningAccountName, 'portico-signing');
+    assert.equal(oidcMeta.CertificateProfileName, 'portico-desktop');
+    assert.deepEqual(oidcMeta.ExcludeCredentials, [
+      'ManagedIdentityCredential',
+      'InteractiveBrowserCredential',
+      'VisualStudioCredential',
+      'VisualStudioCodeCredential',
+      'SharedTokenCacheCredential',
+      'AzurePowerShellCredential',
+      'AzureDeveloperCliCredential',
+    ]);
+
+    const winDrySecret = execFileSync(PYTHON, [PACKAGER, 'sign-windows', '--dry-run', '--paths', fakeExe], {
+      env: {
+        ...process.env,
+        AZURE_CLIENT_SECRET: 'test-client-secret',
+        AZURE_SIGNING_ENDPOINT: 'https://eus.codesigning.azure.net/',
+        AZURE_SIGNING_ACCOUNT: 'portico-signing',
+        AZURE_SIGNING_CERT_PROFILE: 'portico-desktop',
+      },
+      encoding: 'utf8',
+    });
+    const secretMatch = winDrySecret.match(/metadata=(\{.*\}) targets=/);
+    assert.ok(secretMatch, `expected dry-run metadata JSON in: ${winDrySecret}`);
+    const secretMeta = JSON.parse(secretMatch[1]);
+    assert.equal(secretMeta.Endpoint, 'https://eus.codesigning.azure.net');
+    assert.equal('ExcludeCredentials' in secretMeta, false);
 
     const fakeApp = join(tmp, 'Portico.app');
     mkdirSync(join(fakeApp, 'Contents/Resources/mpv/lib'), {recursive: true});

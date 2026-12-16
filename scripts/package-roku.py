@@ -3,7 +3,7 @@
 
 Reads apps/roku/ without modifying the working tree, stamps major_version,
 minor_version, and build_version into the packaged manifest (matching
-scripts/release-version.py --version <X.Y.Z> --build <N> conventions), excludes
+scripts/release-version.py --version <X.Y.Z[-prerelease]> --build <N> conventions), excludes
 development-only files (KitScreen, tools/, tests/, README.md, dotfiles), checks
 required Roku Channel Store manifest fields and exact artwork dimensions, writes
 a deterministic zip archive, and reports its SHA-256 digest.
@@ -27,7 +27,10 @@ import zipfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_SOURCE = ROOT / 'apps' / 'roku'
 
-SEMVER_RE = re.compile(r'^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')
+NUMERIC_RE = r'(?:0|[1-9][0-9]*)'
+PRERELEASE_IDENT_RE = r'(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
+PRERELEASE_RE = rf'{PRERELEASE_IDENT_RE}(?:\.{PRERELEASE_IDENT_RE})*'
+SEMVER_RE = re.compile(rf'^({NUMERIC_RE})\.({NUMERIC_RE})\.({NUMERIC_RE})(?:-({PRERELEASE_RE}))?$')
 HEX_COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
 RSG_VERSION_RE = re.compile(r'^([0-9]+)\.([0-9]+)$')
 
@@ -93,7 +96,10 @@ def fail(message: str) -> None:
 def parse_version(version: str) -> tuple[int, int, int]:
     match = SEMVER_RE.match(version)
     if not match:
-        fail(f'invalid --version {version!r}; expected X.Y.Z with non-negative integers and no leading zeros')
+        fail(
+            f'invalid --version {version!r}; expected X.Y.Z (or X.Y.Z-prerelease) '
+            'with non-negative integers and no leading zeros'
+        )
     return int(match.group(1)), int(match.group(2)), int(match.group(3))
 
 
@@ -399,7 +405,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description='Build a deterministic, Channel-Store-validated Portico Roku release .zip.',
     )
-    parser.add_argument('--version', required=True, help='Release version X.Y.Z (e.g. 0.1.0)')
+    parser.add_argument('--version', required=True, help='Release version X.Y.Z or X.Y.Z-prerelease (e.g. 0.1.0, 0.1.0-beta.1)')
     parser.add_argument('--build', required=True, type=int, help='Positive monotonic build number (e.g. git rev-list --count)')
     parser.add_argument(
         '-o', '--output',
