@@ -71,6 +71,13 @@ func (in *Input) followHLS(ctx context.Context, address *url.URL, body io.Reader
 	if list.variant != nil {
 		audioURL := list.audioVariant
 		if audioURL != nil {
+			// Enforce the public->private locality boundary on EXT-X-MEDIA audio URIs
+			// before checking whether ffmpeg is installed to mux separate audio.
+			if c := chainFromContext(ctx); c != nil && c.isPublic() {
+				if err := checkHostPublic(ctx, audioURL.Hostname(), true); err != nil {
+					return err
+				}
+			}
 			if muxErr, ok := in.tryMuxSeparateAudio(ctx, list.variant, audioURL, w); ok {
 				return muxErr
 			}

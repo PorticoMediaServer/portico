@@ -223,11 +223,12 @@ func NewRegistry(d *db.DB, dataDir string) (*Registry, error) {
 	if len(key) != 32 {
 		return nil, fmt.Errorf("%s is not a key Portico made", name)
 	}
-	RcloneHome = filepath.Join(dataDir, "rclone")
+	home := filepath.Join(dataDir, "rclone")
+	setRcloneHome(home)
 	// rclone's files hold a sign-in token in plain text while it runs, and are removed when it
 	// stops. One left by a crash or a power cut (with rclone's own temporary file beside it
 	// while it saved) is removed now, before any rclone starts.
-	if left, _ := filepath.Glob(filepath.Join(RcloneHome, "*.conf*")); len(left) > 0 {
+	if left, _ := filepath.Glob(filepath.Join(home, "*.conf*")); len(left) > 0 {
 		for _, name := range left {
 			os.Remove(name)
 		}

@@ -12,9 +12,21 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/subtitles"
 )
 
+// realTempDir resolves OS-level symlinks in t.TempDir() (such as /var -> /private/var on macOS)
+// so ConfigureMemory's real-directory-parent check tests actual path confinement rather than
+// tripping on the platform's temp root symlink.
+func realTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func memoryFixture(t *testing.T) *HLS {
 	t.Helper()
-	h := newSweepFixture(t.TempDir())
+	h := newSweepFixture(realTempDir(t))
 	h.ctx = context.Background()
 	cfg := DefaultDeliveryConfiguration()
 	cfg.TranscodeLocation = "memory"
@@ -28,7 +40,7 @@ func memoryFixture(t *testing.T) *HLS {
 	h.memoryFacts = func(string) (memoryFacts, error) {
 		return memoryFacts{available: 8 << 30, total: 16 << 30, free: 512 << 20, filesystemLimit: 512 << 20}, nil
 	}
-	if err = h.ConfigureMemory(t.TempDir()); err != nil {
+	if err = h.ConfigureMemory(realTempDir(t)); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { h.closeOrphanDirectory(); h.outputRoot.Close(); h.memoryOutputRoot.Close() })
@@ -191,7 +203,7 @@ func TestMemorySpillCopyFailureDropsRAM(t *testing.T) {
 				}
 			} else {
 				// A nondirectory disk root makes staging creation fail, like ENOSPC.
-				h.root = filepath.Join(t.TempDir(), "full")
+				h.root = filepath.Join(realTempDir(t), "full")
 				if err := os.WriteFile(h.root, []byte("full"), 0600); err != nil {
 					t.Fatal(err)
 				}
@@ -214,8 +226,8 @@ func TestMemorySpillCopyFailureDropsRAM(t *testing.T) {
 }
 
 func TestMemoryStartupAdoptionAndDuplicateDiskWins(t *testing.T) {
-	h := newSweepFixture(t.TempDir())
-	memory := t.TempDir()
+	h := newSweepFixture(realTempDir(t))
+	memory := realTempDir(t)
 	owned, err := prepareMemoryOwnership(memory, h.root)
 	if err != nil {
 		t.Fatal(err)

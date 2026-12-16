@@ -131,7 +131,7 @@ func New(ctx context.Context, d *db.DB, o Options) (*Engine, error) {
 		return nil, err
 	}
 	e.startFFmpeg, e.startFFprobe = mediatools.ResolvePair()
-	e.asking = e.ask(o.FFmpeg)
+	e.ask(o.FFmpeg)
 	current, err := e.open(o.Folder, o.FFmpeg)
 	e.current = current
 	if err == nil && e.settings != nil {

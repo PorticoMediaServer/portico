@@ -232,8 +232,19 @@ func (s *Service) scanLibrary(ctx context.Context, lib db.Library) error {
 			return firstErr
 		}
 		s.scanWaiting = nil
+		stopping := s.stopping.Load()
 		s.scanMu.Unlock()
-		err := runOne(context.WithoutCancel(ctx))
+		if stopping {
+			for _, ch := range waiters {
+				ch <- context.Canceled
+			}
+			continue
+		}
+		followCtx := s.stopCtx
+		if followCtx == nil {
+			followCtx = context.WithoutCancel(ctx)
+		}
+		err := runOne(followCtx)
 		for _, ch := range waiters {
 			ch <- err
 		}

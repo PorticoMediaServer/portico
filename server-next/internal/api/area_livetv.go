@@ -100,6 +100,13 @@ func (s *Server) scanRecordedTV(ctx context.Context, lib db.Library) error {
 	if s.scans == nil {
 		return nil
 	}
+	if s.liveContext != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		stop := context.AfterFunc(s.liveContext, cancel)
+		defer stop()
+	}
 	var job db.Job
 	for {
 		var err error

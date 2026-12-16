@@ -140,11 +140,23 @@ func rcloneLocalOption(key, value string) bool {
 // RcloneHome is rclone's home folder: the server's own, inside its data folder, never a shared
 // one, because rclone and its libraries read credentials from files there. NewRegistry sets
 // it; with none, a private temporary folder is made.
-var RcloneHome string
+var (
+	rcloneHomeMu sync.RWMutex
+	RcloneHome   string
+)
+
+func setRcloneHome(dir string) {
+	rcloneHomeMu.Lock()
+	RcloneHome = dir
+	rcloneHomeMu.Unlock()
+}
 
 func rcloneHome() (string, error) {
-	if RcloneHome != "" {
-		return RcloneHome, os.MkdirAll(RcloneHome, 0o700)
+	rcloneHomeMu.RLock()
+	home := RcloneHome
+	rcloneHomeMu.RUnlock()
+	if home != "" {
+		return home, os.MkdirAll(home, 0o700)
 	}
 	return privateHome()
 }

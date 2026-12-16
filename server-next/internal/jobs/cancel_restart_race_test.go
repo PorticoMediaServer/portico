@@ -156,3 +156,42 @@ func TestCancelRestartStressRace(t *testing.T) {
 		}
 	}
 }
+
+// Concurrent Start and Wait calls (including right as the runner's context ends) must never
+// trigger a WaitGroup Add/Wait data race.
+func TestConcurrentStartAndWaitNoRace(t *testing.T) {
+	d, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "main.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	for iter := range 10 {
+		ctx, stop := context.WithCancel(context.Background())
+		r := New(ctx, d, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		r.Register(Kind{
+			Name:     "quick",
+			Access:   Admins,
+			Distinct: true,
+			Run:      func(context.Context, Work) error { return nil },
+		})
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for j := range 5 {
+				_, _ = r.Start(context.Background(), "quick", Request{Target: Target{Library: fmt.Sprintf("lib_%d_%d", iter, j)}})
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			stop()
+			waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			r.Wait(waitCtx)
+		}()
+		wg.Wait()
+		waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		r.Wait(waitCtx)
+		cancel()
+	}
+}

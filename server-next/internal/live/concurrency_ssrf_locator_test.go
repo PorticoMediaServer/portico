@@ -331,6 +331,7 @@ func TestPublicOriginRefusesInwardRedirectAndHLSSubURIs(t *testing.T) {
 	hlsCases := []struct {
 		name     string
 		playlist string
+		noFFmpeg bool
 	}{
 		{
 			name:     "master variant inward",
@@ -353,10 +354,19 @@ func TestPublicOriginRefusesInwardRedirectAndHLSSubURIs(t *testing.T) {
 			playlist: "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"en\",DEFAULT=YES,URI=\"" + privateSrv.URL + "/aud.m3u8\"\n" +
 				"#EXT-X-STREAM-INF:BANDWIDTH=1000000,AUDIO=\"a\"\n" + pubSrv.URL + "/vid.m3u8\n",
 		},
+		{
+			name: "EXT-X-MEDIA audio inward without ffmpeg",
+			playlist: "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"en\",DEFAULT=YES,URI=\"" + privateSrv.URL + "/aud.m3u8\"\n" +
+				"#EXT-X-STREAM-INF:BANDWIDTH=1000000,AUDIO=\"a\"\n" + pubSrv.URL + "/vid.m3u8\n",
+			noFFmpeg: true,
+		},
 	}
 
 	for _, tc := range hlsCases {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.noFFmpeg {
+				t.Setenv("PATH", t.TempDir())
+			}
 			privateHits.Store(0)
 			publicHandler = func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {

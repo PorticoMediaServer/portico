@@ -149,8 +149,11 @@ type Runner struct {
 	kinds  map[string]Kind
 	lanes  map[string]*lane
 	tidies []*tidy
-	// working counts the lanes with a job in hand, for Wait.
-	working sync.WaitGroup
+	// active counts the lanes with a worker goroutine running; idle is closed when
+	// active drops back to zero (and nil whenever active == 0). Guarded by mu so
+	// concurrent Start/enqueue and Wait calls never race on a WaitGroup.
+	active int
+	idle   chan struct{}
 }
 
 // lane is one queue of jobs that run one at a time.
@@ -306,6 +309,9 @@ func (r *Runner) Resume() error {
 func (r *Runner) enqueue(k Kind, job db.Job) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.ctx.Err() != nil {
+		return
+	}
 	l := r.lanes[k.Lane]
 	if l == nil {
 		l = &lane{}
@@ -317,7 +323,10 @@ func (r *Runner) enqueue(k Kind, job db.Job) {
 	l.queue = append(l.queue, job)
 	if !l.working {
 		l.working = true
-		r.working.Add(1)
+		if r.active == 0 {
+			r.idle = make(chan struct{})
+		}
+		r.active++
 		go r.work(l)
 	}
 }
@@ -342,20 +351,42 @@ func (r *Runner) Cancel(ctx context.Context, job db.Job) error {
 // ends. A stopping server calls it before it closes the database: a job whose pause was not
 // written would be taken at the next start for one that was cut short.
 func (r *Runner) Wait(ctx context.Context) {
-	stopped := make(chan struct{})
-	go func() { r.working.Wait(); close(stopped) }()
+	r.mu.Lock()
+	idle := r.idle
+	r.mu.Unlock()
+	if idle == nil {
+		return
+	}
 	select {
-	case <-stopped:
+	case <-idle:
 	case <-ctx.Done():
 	}
 }
 
 func (r *Runner) work(l *lane) {
-	defer r.working.Done()
+	finished := false
+	defer func() {
+		if !finished {
+			r.mu.Lock()
+			l.working = false
+			r.active--
+			if r.active == 0 && r.idle != nil {
+				close(r.idle)
+				r.idle = nil
+			}
+			r.mu.Unlock()
+		}
+	}()
 	for {
 		r.mu.Lock()
 		if len(l.queue) == 0 || r.ctx.Err() != nil {
 			l.working = false
+			r.active--
+			if r.active == 0 && r.idle != nil {
+				close(r.idle)
+				r.idle = nil
+			}
+			finished = true
 			r.mu.Unlock()
 			return
 		}
