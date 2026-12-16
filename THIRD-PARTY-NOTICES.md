@@ -1,6 +1,6 @@
 # Third-party notices
 
-Portico is licensed under the GPL, version 3 or later. It's built on a lot of other people's work, and those parts keep their own copyrights and licences. This file lists them.
+Portico is licensed under the MIT License. It's built on a lot of other people's work, and those parts keep their own copyrights and licences. This file lists them.
 
 The licence names below are an inventory, not a substitute for the licence texts themselves. If you distribute a Portico binary, keep the upstream notices and the matching source and build materials with it. Updates are identified by the versioned source files and lockfiles in this repository, never by an upstream project's moving default branch.
 
@@ -124,15 +124,17 @@ The server runs these as separate programs. Portico builds them itself with [thi
 - Each bundle's `manifest.json` lists every library built in, with its licence and exact source, and its `LICENSES/` folder holds each library's licence text. Packaging carries the bundle over unchanged into `third_party/ffmpeg/`.
 - Each release attaches the complete source: jellyfin-ffmpeg's source, each platform's library sources, and this repository's `third_party/ffmpeg` and `third_party/portico-disc` at the release commit. See [RELEASING.md](RELEASING.md#the-media-tools-ffmpeg).
 
-## The media engine in the apps
+## Media and subtitle engines in the apps
 
-The phone, tablet and TV apps use a second player engine, mpv, which Portico builds from pinned source in `third_party/media-engine/`. Every source URL and SHA-256 is in its `sources.lock.json`. It isn't part of the Go server.
+The native apps no longer share a single mpv build, and neither client build is part of the Go server. Each app lists its shipped components under Settings › About › Open-source licenses. This section is a summary; it doesn't prove that any particular app release carries its notices and source.
 
-The same recipe builds for Android (phones, Android TV and Fire TV) and Apple (iPhone, iPad and Apple TV). Each library is its own replaceable dynamic library: a `.so` on Android, a framework on Apple. The whole engine is LGPL-2.1-or-later. FFmpeg is configured without `--enable-gpl`, `--enable-version3` or `--enable-nonfree`, and mpv is built with `-Dgpl=false`. It uses the same FFmpeg version as the server.
+### Android (`third_party/media-engine/`)
+
+Android phones, Android TV, and Fire TV ship a `libmpv` player engine alongside ExoPlayer / OS `MediaCodec`, built from pinned source in `third_party/media-engine/` (`sources.lock.json` records every source URL and SHA-256). Each library is its own replaceable dynamic `.so`. The whole engine is **LGPL-2.1-or-later**: FFmpeg is configured without `--enable-gpl`, `--enable-version3`, or `--enable-nonfree` (and with patented software `eac3`, `truehd`, `mlp`, and `dca` decoders disabled), `mpv` is built with `-Dgpl=false`, and `libplacebo` is built without `libdovi` (`-Ddovi=disabled -Dlibdovi=disabled`).
 
 | Component | Version | Licence |
 | --- | --- | --- |
-| FFmpeg (decoders, demuxers, parsers; no encoders or muxers) | 8.1.2 | LGPL-2.1-or-later |
+| FFmpeg (decoders, demuxers, parsers; no encoders, muxers, or software E-AC-3/TrueHD/MLP/DTS decoders) | 8.1.2 | LGPL-2.1-or-later |
 | OpenSSL | 3.5.9 | Apache-2.0 |
 | mpv (libmpv) | 0.41.0 | LGPL-2.1-or-later |
 | libass | 0.17.5 | ISC |
@@ -141,17 +143,29 @@ The same recipe builds for Android (phones, Android TV and Fire TV) and Apple (i
 | FriBidi | 1.0.17 | LGPL-2.1-or-later |
 | libunibreak | 8.0 | Zlib |
 | dav1d | 1.5.4 | BSD-2-Clause |
-| libplacebo | 7.360.1 | LGPL-2.1-or-later |
+| libplacebo (without `libdovi`) | 7.360.1 | LGPL-2.1-or-later |
 | Little CMS 2 | 2.19.1 | MIT |
-| libdovi | 3.4.0 | MIT |
 | uchardet | 0.0.8 | LGPL-2.1-or-later (tri-licence) |
-| libiconv (Android only) | 1.19 | LGPL-2.1-or-later |
-| MoltenVK (Apple only; Khronos release build) | 1.4.2 | Apache-2.0 |
-| glslang (Apple only; linked into libplacebo) | 16.6.0 | BSD-3-Clause and others |
+| libiconv | 1.19 | LGPL-2.1-or-later |
 
-zlib, and the C++ runtime on Android, come from the platform. The engines the apps used before (MPVKit on Apple, media-kit's libmpv on Android) are gone, and nothing from them ships. That means no GnuTLS, Nettle, GMP, mbedTLS, libbluray, libsmbclient or uavs3d, and `verify.py` fails any build that contains them.
+zlib and the C++ runtime (`libc++_shared.so`) come from the Android NDK. The older media-kit `libmpv` and `libdovi` are gone, and `third_party/media-engine/verify.py` fails any build containing GnuTLS, Nettle, GMP, mbedTLS, libbluray, libsmbclient, uavs3d, `libdovi`, or software `eac3`/`truehd`/`mlp`/`dca` decoders. `third_party/media-engine/collect-notices.sh` produces the full licence texts and the matching source bundle each Android release carries.
 
-`third_party/media-engine/collect-notices.sh` produces the full licence texts and the matching source bundle each app release has to carry. Each app also lists the engine's components under Settings › About › Open-source licenses. This section is a summary. It doesn't prove that any particular app release carries its notices and source.
+### Apple (`third_party/apple-subtitles/`)
+
+iPhone, iPad, and Apple TV use Apple's native **AVPlayer** for video and audio playback. The older Apple mpv / MPVKit build (including MoltenVK and glslang) is retired and no longer ships.
+
+For styled (ASS/SSA), bitmap (PGS, VobSub, DVB), and Opus subtitle/audio decoding, Apple ships a dedicated subtitle and Opus framework built from pinned source in `third_party/apple-subtitles/` (`sources.lock.json` and `jellyfin-ffmpeg.source.lock.json`).
+
+| Component | Version | Licence |
+| --- | --- | --- |
+| FFmpeg (bounded in-memory PGS, VobSub, DVB, and Opus demuxing/decoding; no video renderer or alternate playback engine) | 8.1.3-1 | GPL-3.0-or-later |
+| libass | 0.17.5 | ISC |
+| FreeType | 2.15.0 | FTL |
+| HarfBuzz | 14.6.0 | MIT |
+| FriBidi | 1.0.17 | LGPL-2.1-or-later |
+| libunibreak | 8.0 | Zlib |
+
+`third_party/apple-subtitles/notices.py` extracts the full licence texts and matching corresponding source bundle for each Apple build.
 
 ## Container image and release tools
 
@@ -188,4 +202,4 @@ ONNX Runtime 1.20.1 is MIT licensed, and its original LICENSE and ThirdPartyNoti
 
 Portico ships with its own TMDB and TheTVDB application credentials. They identify Portico and are meant to be public; they aren't secrets belonging to server owners. The app shows each provider's attribution, and their data and API terms are separate from any software licence. Owners can supply their own credentials for the whole server. MusicBrainz, AniList and any subtitle services you configure have their own terms.
 
-The Cast receiver loads Google's hosted Cast Application Framework script when it runs, under Google's SDK terms. It isn't copied into this repository, and Portico doesn't license it under the GPL. Access to these services, and Apple's store and distribution rights, are separate from this software inventory.
+The Cast receiver loads Google's hosted Cast Application Framework script when it runs, under Google's SDK terms. It isn't copied into this repository, and Portico doesn't license it under the MIT License. Access to these services, and Apple's store and distribution rights, are separate from this software inventory.

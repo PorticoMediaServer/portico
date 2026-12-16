@@ -89,7 +89,7 @@ Toolchains and signing only run for releases. See [ci/README.md](ci/README.md).
 | --- | --- |
 | `server-next` | The server (Go module `github.com/PorticoMediaServer/portico/server-next`), with its API reference in `server-next/api/openapi.json` |
 | `web` | The web app every server includes |
-| `apps/native`, `apps/vega`, `apps/desktop` | The phone, tablet and TV apps, the Vega TV app, and the desktop app |
+| `apps/native`, `apps/vega`, `apps/roku`, `apps/desktop` | The phone, tablet and TV apps, the Vega TV app, the Roku app, and the desktop app |
 | `packages/client-core` | Client logic shared by the web and native apps |
 | `packages/design`, `packages/i18n` | Design tokens and component specs; text and formatting |
 | `packages/contracts` | TypeScript API types generated from the server |

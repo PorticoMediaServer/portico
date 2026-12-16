@@ -25,7 +25,7 @@
 //   third_party/media-engine/sources.lock.json (Android) and third_party/apple-subtitles/sources.lock.json
 //       (Apple), with each build's own notices
 //       (MEDIA_ENGINE_OUT_DIR or third_party/media-engine/out, <platform>/notices): the player
-//       engine's components and their licence files, including libdovi's Rust crates.
+//       engine's and Apple subtitle framework's components and their licence files.
 //   assets.json
 //       Fonts and other vendored assets with their licence files; the test fails when a font in
 //       apps/native/assets is not listed.
@@ -50,7 +50,7 @@ import {standardLicenceText} from '../../../packages/client-core/src/licences/st
 import type {LicenceData, LicenceSource} from '../../../packages/client-core/src/presentation/licences.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const APPS_SOURCE = 'https://github.com/PorticoMediaServer/portico-react-native';
+const APPS_SOURCE = 'https://github.com/PorticoMediaServer/portico';
 const ENGINE_SOURCE = `${APPS_SOURCE}/releases`;
 export const OUTPUTS = {android: 'apps/native/licences/generated/android.json', apple: 'apps/native/licences/generated/apple.json', vega: 'apps/vega/src/licences/vega.json'} as const;
 type Client = keyof typeof OUTPUTS;
@@ -143,19 +143,24 @@ function npmComponents(client: Client, read: (rel: string) => string): Collected
 // ---------------------------------------------------------------------------------------------
 // The player engine
 
-function engineComponents(platform: 'android' | 'apple', read: (rel: string) => string): CollectedComponent[] {
+function engineComponents(platform: 'android' | 'apple', read: (rel: string) => string, inputs: Record<string, string>): CollectedComponent[] {
   // Apple ships AVPlayer plus subtitle/Opus libraries, independently of Android's mpv build.
   const recipe = platform === 'apple' ? 'third_party/apple-subtitles' : 'third_party/media-engine';
-  const lock = JSON.parse(read(`${recipe}/sources.lock.json`));
+  const lockRel = `${recipe}/sources.lock.json`;
+  const lock = JSON.parse(read(lockRel));
+  const appleSourceRel = platform === 'apple' ? `${recipe}/${lock.components.ffmpeg.sourceLock}` : undefined;
+  const appleSource = appleSourceRel ? JSON.parse(read(appleSourceRel)) : undefined;
   const configured = platform === 'apple' ? process.env.APPLE_SUBTITLE_OUT_DIR : process.env.MEDIA_ENGINE_OUT_DIR;
   const outDir = configured ? path.resolve(configured) : path.join(root, recipe, 'out');
   const noticeDirs = (platform === 'apple' ? ['apple'] : ['android', 'apple']).map(p => path.join(outDir, p, 'notices')).filter(d => existsSync(d));
-  if (!noticeDirs.length) throw new Error(`licences: no ${platform} notices under ${outDir} (run ${recipe}/build-${platform}.sh, or set ${platform === 'apple' ? 'APPLE_SUBTITLE_OUT_DIR' : 'MEDIA_ENGINE_OUT_DIR'})`);
-  if (platform === 'apple') {
-    const source = JSON.parse(read(`${recipe}/${lock.components.ffmpeg.sourceLock}`));
+  const engineInputRels = appleSourceRel ? [lockRel, appleSourceRel] : [lockRel];
+  const canReuseRecorded = !configured && !noticeDirs.length
+    && engineInputRels.every(rel => inputs[rel] && recordedInputs[rel] === inputs[rel]);
+  if (!noticeDirs.length && !canReuseRecorded) throw new Error(`licences: no ${platform} notices under ${outDir} (run ${recipe}/build-${platform}.sh, or set ${platform === 'apple' ? 'APPLE_SUBTITLE_OUT_DIR' : 'MEDIA_ENGINE_OUT_DIR'})`);
+  if (platform === 'apple' && noticeDirs.length) {
     const receipt = JSON.parse(readFileSync(path.join(outDir, 'apple/source/portico-source-receipt.json'), 'utf8'));
-    if (source.ffmpeg.commit !== lock.components.ffmpeg.sourceCommit || source.ffmpeg.sha256 !== lock.components.ffmpeg.sha256 || source.ffmpeg.patches.length !== 100 ||
-      Object.keys(receipt).length !== 4 || receipt.sourceCommit !== source.ffmpeg.commit || receipt.sourceSha256 !== source.ffmpeg.sha256 || receipt.sourceDateEpoch !== source.sourceDateEpoch || JSON.stringify(receipt.patches) !== JSON.stringify(source.ffmpeg.patches)) {
+    if (appleSource.ffmpeg.commit !== lock.components.ffmpeg.sourceCommit || appleSource.ffmpeg.sha256 !== lock.components.ffmpeg.sha256 || appleSource.ffmpeg.patches.length !== 100 ||
+      Object.keys(receipt).length !== 4 || receipt.sourceCommit !== appleSource.ffmpeg.commit || receipt.sourceSha256 !== appleSource.ffmpeg.sha256 || receipt.sourceDateEpoch !== appleSource.sourceDateEpoch || JSON.stringify(receipt.patches) !== JSON.stringify(appleSource.ffmpeg.patches)) {
       throw new Error('licences: Apple corresponding source does not match the checked Jellyfin patch receipt');
     }
   }
@@ -167,14 +172,22 @@ function engineComponents(platform: 'android' | 'apple', read: (rel: string) => 
   const out: CollectedComponent[] = [];
   for (const [name, entry] of Object.entries(lock.components) as [string, {version: string; licence: string; platforms: string[]; url: string; prebuilt?: boolean}][]) {
     if (!entry.platforms.includes(platform)) continue;
-    const folder = noticeDirs.map(d => path.join(d, name)).find(d => existsSync(d));
-    if (platform === 'apple' && !folder) throw new Error(`licences: missing Apple build notice for ${name}`);
+    const id = `engine:${name}@${entry.version}`;
     const licence = entry.licence.replace(/\s*\(.*$/, '');
-    // Before the other platform's build has collected a component's files (MoltenVK before the
-    // first Mac build), a single standard licence is shown in its standard wording.
-    const text = folder ? filesUnder(folder, path.join(folder, 'crates')).map(f => readFileSync(f, 'utf8').trim()).join('\n\n') : standardLicenceText(licence);
+    let folder: string | undefined;
+    let text: string | undefined;
+    if (noticeDirs.length) {
+      folder = noticeDirs.map(d => path.join(d, name)).find(d => existsSync(d));
+      if (platform === 'apple' && !folder) throw new Error(`licences: missing Apple build notice for ${name}`);
+      // Before the other platform's build has collected a component's files (MoltenVK before the
+      // first Mac build), a single standard licence is shown in its standard wording.
+      text = folder ? filesUnder(folder, path.join(folder, 'crates')).map(f => readFileSync(f, 'utf8').trim()).join('\n\n') : standardLicenceText(licence);
+    } else {
+      text = recorded.get(id);
+      if (!text) throw new Error(`licences: missing recorded ${platform} build notice for ${id} (run ${recipe}/build-${platform}.sh)`);
+    }
     out.push({
-      id: `engine:${name}@${entry.version}`, name: displayName(name), version: entry.version, licence, group: 'engine',
+      id, name: displayName(name), version: entry.version, licence, group: 'engine',
       url: entry.url, ...(text ? {text} : {textPending: true}),
     });
     const crates = folder ? path.join(folder, 'crates') : undefined;
@@ -243,14 +256,25 @@ function pomOf(group: string, artifact: string, version: string, depth = 0): {li
   return info;
 }
 
-function mavenComponents(read: (rel: string) => string): CollectedComponent[] {
-  const flavours = {google: readDependencyList(read(`${INVENTORY}/android-google.txt`)), firetv: readDependencyList(read(`${INVENTORY}/android-firetv.txt`))};
+function mavenComponents(read: (rel: string) => string, inputs: Record<string, string>): CollectedComponent[] {
+  const googleRel = `${INVENTORY}/android-google.txt`;
+  const firetvRel = `${INVENTORY}/android-firetv.txt`;
+  const flavours = {google: readDependencyList(read(googleRel)), firetv: readDependencyList(read(firetvRel))};
   const all = new Map<string, {group: string; artifact: string; version: string; only: string[]}>();
   for (const [flavour, list] of Object.entries(flavours)) for (const d of list) {
     const key = `${d.group}:${d.artifact}:${d.version}`;
     const seen = all.get(key) ?? {...d, only: []};
     seen.only.push(flavour);
     all.set(key, seen);
+  }
+  const hasAllPoms = [...all.values()].every(d => artifactFiles(d.group, d.artifact, d.version).some(f => f.endsWith('.pom')));
+  if (!hasAllPoms && !process.env.GRADLE_USER_HOME
+    && inputs[googleRel] && recordedInputs[googleRel] === inputs[googleRel]
+    && inputs[firetvRel] && recordedInputs[firetvRel] === inputs[firetvRel]) {
+    const byId = new Map(recordedComponents.map(c => [c.id, c]));
+    if ([...all.keys()].every(key => byId.has(`maven:${key}`))) {
+      return recordedComponents.filter(c => c.id.startsWith('maven:') || c.id.startsWith('google-notice:'));
+    }
   }
   const out: CollectedComponent[] = [];
   const bundled = new Map<string, {text: string; only: Set<string>}>();
@@ -290,9 +314,9 @@ function mavenComponents(read: (rel: string) => string): CollectedComponent[] {
 
 const PODS_DIR = 'apps/native/ios/Pods';
 /** Licences of pods from the CocoaPods trunk, whose podspecs are not on disk before `pod install`. */
-const TRUNK_LICENCES: Record<string, {licence: string; url: string}> = {
+const TRUNK_LICENCES: Record<string, {licence: string; url: string; textAtUrl?: boolean}> = {
   SocketRocket: {licence: 'BSD-3-Clause', url: 'https://github.com/facebookincubator/SocketRocket'},
-  'google-cast-sdk': {licence: 'Google Cast SDK Additional Developer Terms of Service', url: 'https://developers.google.com/cast/docs/terms'},
+  'google-cast-sdk': {licence: 'Google Cast SDK Additional Developer Terms of Service', url: 'https://developers.google.com/cast/docs/terms', textAtUrl: true},
 };
 
 function podspecInfo(file: string): {licence?: string; url?: string} {
@@ -303,21 +327,35 @@ function podspecInfo(file: string): {licence?: string; url?: string} {
   };
 }
 
-/** Texts the list being regenerated already holds, by component id (which pins name and version). */
+/** Texts, inputs and components the list being regenerated already holds, by component id (which pins name and version). */
 let recorded = new Map<string, string>();
-function recordedTexts(client: Client): Map<string, string> {
+let recordedInputs: Record<string, string> = {};
+let recordedComponents: CollectedComponent[] = [];
+let recordedApplePods = new Map<string, string>();
+function recordedSnapshot(client: Client): {texts: Map<string, string>; inputs: Record<string, string>; components: CollectedComponent[]} {
   const file = path.join(root, OUTPUTS[client]);
-  if (!existsSync(file)) return new Map();
+  if (!existsSync(file)) return {texts: new Map(), inputs: {}, components: []};
   const data = JSON.parse(readFileSync(file, 'utf8')) as LicenceData;
   // The copyright lines were split off the text when it was recorded: put them back in front, so they are split off the same way.
-  return new Map(data.components.flatMap(c => typeof c.text === 'number' && data.texts[c.text]
+  const texts = new Map(data.components.flatMap(c => typeof c.text === 'number' && data.texts[c.text]
     ? [[c.id, [...(c.copyright?.length ? [c.copyright.join('\n')] : []), data.texts[c.text]!].join('\n\n')] as const] : []));
+  const components: CollectedComponent[] = data.components.map(c => {
+    const {text: idx, copyright, ...rest} = c;
+    const text = typeof idx === 'number' ? data.texts[idx] : undefined;
+    return {
+      ...rest,
+      ...(copyright?.length ? {copyright: [...copyright]} : {}),
+      ...(text !== undefined ? {text} : {}),
+    };
+  });
+  return {texts, inputs: data.inputs ?? {}, components};
 }
 
 /** A pod's text from Pods/ (a Mac after `pod install`); elsewhere, the text a Mac run already
- * recorded for this exact pod and version, so regenerating on Linux never loses it. */
-function podText(name: string, id: string): string | undefined {
-  return folderLicence(path.join(root, PODS_DIR, name)) ?? recorded.get(id);
+ * recorded for this exact pod and version (including apple.json for React Native's shared
+ * third-party podspecs built into both Apple and Android), so regenerating on Linux never loses it. */
+function podText(name: string, id: string, fallbackPodId?: string): string | undefined {
+  return folderLicence(path.join(root, PODS_DIR, name)) ?? recorded.get(id) ?? (fallbackPodId ? recordedApplePods.get(fallbackPodId) : undefined);
 }
 
 function nativeLibraryComponents(read: (rel: string) => string, group: 'android' | 'apple'): CollectedComponent[] {
@@ -329,8 +367,9 @@ function nativeLibraryComponents(read: (rel: string) => string, group: 'android'
     const podspec = sources.get(pod.name)?.podspec;
     if (!podspec || !podspec.includes('react-native/third-party-podspecs/')) continue;
     const info = podspecInfo(path.join(root, 'apps/native/ios', podspec));
+    const podId = `pod:${pod.name}@${pod.version}`;
     const id = `${group === 'android' ? 'rn-native' : 'pod'}:${pod.name}@${pod.version}`;
-    const text = podText(pod.name, id);
+    const text = podText(pod.name, id, group === 'android' ? podId : undefined);
     out.push({id, name: pod.name, version: pod.version, licence: info.licence ?? 'See text', group, ...(info.url ? {url: info.url} : {}), ...(text ? {text} : {textPending: true})});
   }
   return out;
@@ -374,7 +413,7 @@ function podComponents(read: (rel: string) => string, inJs: Set<string>): Collec
     const trunk = TRUNK_LICENCES[name];
     if (!trunk) throw new Error(`licences: pod ${name} comes from ${located ?? 'the CocoaPods trunk'}; add its licence to TRUNK_LICENCES in apps/native/scripts/licences.mts`);
     const text = podText(name, `pod:${name}@${version}`);
-    out.push({id: `pod:${name}@${version}`, name, version, licence: trunk.licence, group: 'apple', url: trunk.url, ...only2, ...(text ? {text} : {textPending: true})});
+    out.push({id: `pod:${name}@${version}`, name, version, licence: trunk.licence, group: 'apple', url: trunk.url, ...only2, ...(text ? {text} : trunk.textAtUrl ? {textAtUrl: true} : {textPending: true})});
   }
   return out;
 }
@@ -432,18 +471,22 @@ function appleNativeScope(components: CollectedComponent[], read: (rel: string) 
 
 export function generate(client: Client): LicenceData {
   const {inputs, read} = reader();
-  recorded = recordedTexts(client);
+  const snapshot = recordedSnapshot(client);
+  recorded = snapshot.texts;
+  recordedInputs = snapshot.inputs;
+  recordedComponents = snapshot.components;
+  recordedApplePods = client === 'android' ? recordedSnapshot('apple').texts : recorded;
   const sources: LicenceSource[] = [{id: 'portico-apps', url: APPS_SOURCE}, ...(client === 'vega' ? [] : [{id: 'media-engine' as const, url: ENGINE_SOURCE}])];
   const npm = npmComponents(client, read);
   const native = client === 'vega' ? [] : nativeNpm(client, new Set(npm.map(c => c.name)), read);
   const components: CollectedComponent[] = [
-    {id: 'portico', name: 'Portico apps', licence: 'GPL-3.0-or-later', group: 'portico', text: read('LICENSE'), url: APPS_SOURCE},
+    {id: 'portico', name: 'Portico apps', licence: 'MIT', group: 'portico', text: read('LICENSE'), url: APPS_SOURCE},
     ...npm,
     ...(client === 'apple' ? appleNativeScope(native, read) : native),
     ...assetComponents(read),
   ];
-  if (client === 'android') components.push(...engineComponents('android', read), ...mavenComponents(read), ...nativeLibraryComponents(read, 'android'));
-  if (client === 'apple') components.push(...engineComponents('apple', read), ...podComponents(read, new Set([...npm, ...native].map(c => c.name))));
+  if (client === 'android') components.push(...engineComponents('android', read, inputs), ...mavenComponents(read, inputs), ...nativeLibraryComponents(read, 'android'));
+  if (client === 'apple') components.push(...engineComponents('apple', read, inputs), ...podComponents(read, new Set([...npm, ...native].map(c => c.name))));
   return buildLicenceData({client, sources, components, inputs});
 }
 

@@ -7,8 +7,7 @@ they use the native Apple player and their independent dependencies.
 
 ## Why we build it ourselves (licensing in plain words)
 
-Portico is GPLv3 and Justin owns all of its copyright, so his own code can go on the app
-stores. Third-party GPL code cannot, and LGPL code can only when it is used the way the LGPL
+Portico is MIT-licensed, so its own code can go on the app stores. Third-party GPL code cannot, and LGPL code can only when it is used the way the LGPL
 expects: as **separate, replaceable dynamic libraries**, with the licence texts and the
 **corresponding source** shipped with the app. The engines used before did not fit that well:
 

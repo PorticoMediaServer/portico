@@ -33,8 +33,11 @@ test('every production package of the lockfile is listed, and nothing else from 
 test('the file is well formed: Portico first, every text present, sources stated', () => {
   assert.ok(parseLicenceData(data));
   assert.equal(data.components[0]!.id, 'portico');
-  assert.equal(data.components[0]!.licence, 'GPL-3.0-or-later');
-  assert.match(data.texts[data.components[0]!.text!]!, /GNU GENERAL PUBLIC LICENSE\s+Version 3/);
+  assert.equal(data.components[0]!.licence, 'MIT');
+  assert.match(data.texts[data.components[0]!.text!]!, /MIT License/);
+  const ffmpeg = data.components.find(c => c.id === 'server:ffmpeg')!;
+  assert.equal(ffmpeg.licence, 'GPL-3.0-or-later');
+  assert.match(data.texts[ffmpeg.text!]!, /GNU GENERAL PUBLIC LICENSE\s+Version 3/);
   for (const c of data.components) {
     assert.ok(c.text === undefined || typeof data.texts[c.text] === 'string', c.id);
     assert.ok(c.text !== undefined || c.textPending || (c.textAtUrl && c.url), `${c.id} has no licence text`);

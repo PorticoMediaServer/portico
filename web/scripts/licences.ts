@@ -4,7 +4,7 @@
 //   node --experimental-strip-types web/scripts/licences.ts --check   # fail if it differs from a fresh run
 //
 // What it lists, from the real inventories:
-//   * Portico itself (LICENSE, GPL-3.0-or-later) and where its source is published.
+//   * Portico itself (LICENSE, MIT) and where its source is published.
 //   * The npm packages the browser bundle is built from: the production packages of the root
 //     package-lock.json (the lockfile the release build installs), without development tooling,
 //     Portico's own workspace packages and type declarations. Texts from node_modules (the
@@ -162,7 +162,7 @@ function goModules(): {path: string; version: string; dir: string}[] {
   return [...found.values()];
 }
 
-function serverComponents(read: (rel: string) => string, licenceText: string): CollectedComponent[] {
+function serverComponents(read: (rel: string) => string): CollectedComponent[] {
   read('server-next/go.mod');
   read('server-next/go.sum');
   // The tag list decides which modules are linked, so it is a generation input.
@@ -192,10 +192,11 @@ function serverComponents(read: (rel: string) => string, licenceText: string): C
   ];
   for (const [name, file, licence, url] of fonts) out.push({id: `server-font:${name}`, name, licence, group: 'server', text: read(file), url});
   const ffmpeg = JSON.parse(read('third_party/ffmpeg/sources.lock.json'));
+  const ffmpegLicence = read('third_party/ffmpeg/licenses/GPL-3.0.txt');
   out.push({
     id: 'server:ffmpeg', name: 'FFmpeg (qualified server build)', version: ffmpeg.ffmpeg?.version ?? ffmpeg.releaseTag, licence: 'GPL-3.0-or-later',
     // The bundle installed with the server carries every library's own licence in its licenses folder.
-    group: 'server', text: licenceText, url: `${FFMPEG_SOURCE}/releases/tag/${ffmpeg.releaseTag}`,
+    group: 'server', text: ffmpegLicence, url: `${FFMPEG_SOURCE}/releases/tag/${ffmpeg.releaseTag}`,
   });
   // PDFium as WebAssembly, embedded in the go-pdfium module: its own and its bundled libraries' notices.
   const pdfium = JSON.parse(read('third_party/pdfium-wasm/provenance.json'));
@@ -216,10 +217,10 @@ export function generate() {
     {id: 'ffmpeg', url: `${FFMPEG_SOURCE}/releases/tag/${ffmpeg.releaseTag}`},
   ];
   const components: CollectedComponent[] = [
-    {id: 'portico', name: 'Portico Media Server and web app', licence: 'GPL-3.0-or-later', group: 'portico', text: licence, url: PORTICO_SOURCE},
+    {id: 'portico', name: 'Portico Media Server and web app', licence: 'MIT', group: 'portico', text: licence, url: PORTICO_SOURCE},
     ...npmComponents(read),
     ...subtitleAndFontComponents(read),
-    ...serverComponents(read, licence),
+    ...serverComponents(read),
   ];
   return buildLicenceData({client: 'web', sources, components, inputs});
 }
