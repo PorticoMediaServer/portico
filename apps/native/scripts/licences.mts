@@ -148,22 +148,13 @@ function engineComponents(platform: 'android' | 'apple', read: (rel: string) => 
   const recipe = platform === 'apple' ? 'third_party/apple-subtitles' : 'third_party/media-engine';
   const lockRel = `${recipe}/sources.lock.json`;
   const lock = JSON.parse(read(lockRel));
-  const appleSourceRel = platform === 'apple' ? `${recipe}/${lock.components.ffmpeg.sourceLock}` : undefined;
-  const appleSource = appleSourceRel ? JSON.parse(read(appleSourceRel)) : undefined;
   const configured = platform === 'apple' ? process.env.APPLE_SUBTITLE_OUT_DIR : process.env.MEDIA_ENGINE_OUT_DIR;
   const outDir = configured ? path.resolve(configured) : path.join(root, recipe, 'out');
   const noticeDirs = (platform === 'apple' ? ['apple'] : ['android', 'apple']).map(p => path.join(outDir, p, 'notices')).filter(d => existsSync(d));
-  const engineInputRels = appleSourceRel ? [lockRel, appleSourceRel] : [lockRel];
+  const engineInputRels = [lockRel];
   const canReuseRecorded = !configured && !noticeDirs.length
     && engineInputRels.every(rel => inputs[rel] && recordedInputs[rel] === inputs[rel]);
   if (!noticeDirs.length && !canReuseRecorded) throw new Error(`licences: no ${platform} notices under ${outDir} (run ${recipe}/build-${platform}.sh, or set ${platform === 'apple' ? 'APPLE_SUBTITLE_OUT_DIR' : 'MEDIA_ENGINE_OUT_DIR'})`);
-  if (platform === 'apple' && noticeDirs.length) {
-    const receipt = JSON.parse(readFileSync(path.join(outDir, 'apple/source/portico-source-receipt.json'), 'utf8'));
-    if (appleSource.ffmpeg.commit !== lock.components.ffmpeg.sourceCommit || appleSource.ffmpeg.sha256 !== lock.components.ffmpeg.sha256 || appleSource.ffmpeg.patches.length !== 100 ||
-      Object.keys(receipt).length !== 4 || receipt.sourceCommit !== appleSource.ffmpeg.commit || receipt.sourceSha256 !== appleSource.ffmpeg.sha256 || receipt.sourceDateEpoch !== appleSource.sourceDateEpoch || JSON.stringify(receipt.patches) !== JSON.stringify(appleSource.ffmpeg.patches)) {
-      throw new Error('licences: Apple corresponding source does not match the checked Jellyfin patch receipt');
-    }
-  }
   const filesUnder = (dir: string, skip?: string): string[] => readdirSync(dir, {withFileTypes: true}).flatMap(e => {
     const full = path.join(dir, e.name);
     if (e.isDirectory()) return full === skip ? [] : filesUnder(full, skip);

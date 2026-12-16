@@ -154,11 +154,11 @@ zlib and the C++ runtime (`libc++_shared.so`) come from the Android NDK. The old
 
 iPhone, iPad, and Apple TV use Apple's native **AVPlayer** for video and audio playback. The older Apple mpv / MPVKit build (including MoltenVK and glslang) is retired and no longer ships.
 
-For styled (ASS/SSA), bitmap (PGS, VobSub, DVB), and Opus subtitle/audio decoding, Apple ships a dedicated subtitle and Opus framework built from pinned source in `third_party/apple-subtitles/` (`sources.lock.json` and `jellyfin-ffmpeg.source.lock.json`).
+For styled (ASS/SSA), bitmap (PGS, VobSub, DVB), and Opus subtitle/audio decoding, Apple ships a dedicated **LGPL-2.1-or-later** subtitle and Opus framework built from pinned source in `third_party/apple-subtitles/` (`sources.lock.json`, configured with `--disable-gpl --disable-version3 --disable-nonfree`).
 
 | Component | Version | Licence |
 | --- | --- | --- |
-| FFmpeg (bounded in-memory PGS, VobSub, DVB, and Opus demuxing/decoding; no video renderer or alternate playback engine) | 8.1.3-1 | GPL-3.0-or-later |
+| FFmpeg (bounded in-memory PGS, VobSub, DVB, and Opus demuxing/decoding; no video renderer or alternate playback engine) | 8.1.2 | LGPL-2.1-or-later |
 | libass | 0.17.5 | ISC |
 | FreeType | 2.15.0 | FTL |
 | HarfBuzz | 14.6.0 | MIT |
