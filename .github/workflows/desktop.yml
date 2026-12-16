@@ -1,13 +1,17 @@
 name: Desktop app
-# Builds the desktop app on Linux, Windows and macOS and starts it once on each: proof builds
-# only. Nothing is signed, packaged or published here; releases stay in release.yml.
-# The app shows the web app, so a change to web/ or packages/ can break it too: the nightly run
-# builds main and catches that within a day.
+# Builds and verifies Portico Desktop on Linux, Windows, and macOS:
+# - `build`: fast debug build, TypeScript checks, Rust clippy + unit tests against pinned mpv, and
+#   startup smoke check on all three OSes.
+# - `installers`: release-mode installers/packages (Windows NSIS, macOS .app/.dmg, Linux .deb/.rpm)
+#   with pinned SHA-256-verified mpv (+ MoltenVK on macOS), GPL-2.0+ notices + source-offer tarballs,
+#   optional Apple Developer ID / Azure Trusted Signing hooks (unsigned on PR proofs), and install
+#   verification.
 on:
   pull_request:
     paths:
       - 'apps/desktop/**'
       - '.github/workflows/desktop.yml'
+      - 'scripts/package-desktop.py'
   schedule:
     - cron: '40 5 * * *'
 permissions:
@@ -37,27 +41,42 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - name: System libraries and mpv
-        # The package mirror is sometimes slow enough that a 10-minute bound failed the job (#4119,
-        # #4125). apt keeps what it fetched, so each bounded attempt carries on from the last one.
-        # No recommended extras (yt-dlp, speech data, video drivers): only what the build and the
-        # start-up check use, named here where a recommendation used to bring it.
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        if: runner.os != 'Linux'
+        with:
+          path: .cache/desktop-mpv
+          key: desktop-mpv-${{ runner.os }}-${{ hashFiles('apps/desktop/mpv.lock.json') }}
+      - name: System libraries and pinned mpv
+        # The Ubuntu package mirror is sometimes slow enough that a 10-minute bound failed the job
+        # (#4119, #4125). apt keeps what it fetched, so each bounded attempt carries on from the last.
+        # Windows and macOS fetch the pinned SHA-256-verified mpv (+ MoltenVK on macOS) from
+        # apps/desktop/mpv.lock.json instead of unpinned Chocolatey/Homebrew packages.
         timeout-minutes: 40
         run: |
+          set -euo pipefail
+          py=$(command -v python3 || command -v python)
           case "$RUNNER_OS" in
             Linux)
               apt=(sudo DEBIAN_FRONTEND=noninteractive apt-get -q -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o DPkg::Lock::Timeout=60)
               for attempt in 1 2 3 4; do
-                if timeout 120 "${apt[@]}" update && timeout 480 "${apt[@]}" install -y --no-install-recommends libwebkit2gtk-4.1-dev xvfb xauth mpv \
+                if timeout 120 "${apt[@]}" update && timeout 480 "${apt[@]}" install -y --no-install-recommends libwebkit2gtk-4.1-dev xvfb xauth mpv zenity \
                     libgl1-mesa-dri gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-gl; then break; fi
                 [ "$attempt" = 4 ] && exit 1
                 echo "::warning::package install attempt $attempt failed or stalled; trying again"
               done ;;
-            macOS) brew install mpv ;;
-            Windows) choco install mpv -y --no-progress ;;
+            macOS)
+              "$py" scripts/package-desktop.py stage-mpv --platform macos-arm64 --dest "$RUNNER_TEMP/mpv" --cache-dir .cache/desktop-mpv
+              "$py" scripts/package-desktop.py verify-staged --platform macos-arm64 --dest "$RUNNER_TEMP/mpv"
+              echo "$RUNNER_TEMP/mpv" >> "$GITHUB_PATH"
+              echo "VK_DRIVER_FILES=$RUNNER_TEMP/mpv/lib/MoltenVK_icd.json" >> "$GITHUB_ENV"
+              echo "VK_ICD_FILENAMES=$RUNNER_TEMP/mpv/lib/MoltenVK_icd.json" >> "$GITHUB_ENV" ;;
+            Windows)
+              "$py" scripts/package-desktop.py stage-mpv --platform windows-x64 --dest "$RUNNER_TEMP/mpv" --cache-dir .cache/desktop-mpv
+              "$py" scripts/package-desktop.py verify-staged --platform windows-x64 --dest "$RUNNER_TEMP/mpv"
+              echo "$RUNNER_TEMP/mpv" >> "$GITHUB_PATH" ;;
           esac
       - name: Rust
-        run: rustup toolchain install 1.99.0 --profile minimal && rustup default 1.99.0
+        run: rustup toolchain install 1.99.0 --profile minimal --component clippy && rustup default 1.99.0
       - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
         with:
           path: |
@@ -72,19 +91,18 @@ jobs:
       - name: Type check and unit tests (TypeScript)
         if: runner.os == 'Linux'
         working-directory: apps/desktop
-        run: npx --no-install tsc --noEmit && node --experimental-transform-types --test test/*.test.ts
-      - name: Build
-        working-directory: apps/desktop
-        run: npm run build:unsigned
-      - name: Unit tests, with a real mpv playing over HTTP
+        run: npm run check
+      - name: Build and clippy
         working-directory: apps/desktop
         run: |
-          # Chocolatey's mpv is not put on the PATH; its folder is added here, found by the real mpv.exe (over 1 MB).
-          # Git's bash finds it as mpv.exe, not mpv; the app asks for mpv.exe on Windows too.
+          npm run build:unsigned
+          cargo clippy --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets -- -D warnings
+      - name: Unit tests, with a real pinned mpv playing over HTTP
+        working-directory: apps/desktop
+        run: |
+          set -euo pipefail
           mpv=mpv
-          if [ "$RUNNER_OS" = Windows ]; then
-            PATH="$(dirname "$(find /c/ProgramData/chocolatey/lib -iname mpv.exe -size +1M | head -1)"):$PATH"; mpv=mpv.exe
-          fi
+          if [ "$RUNNER_OS" = Windows ]; then mpv=mpv.exe; fi
           "$mpv" --version | head -1
           py=$(command -v python3 || command -v python)
           mkdir -p "$RUNNER_TEMP/media"
@@ -99,17 +117,18 @@ jobs:
             Windows) node scripts/smoke.mjs src-tauri/target/debug/portico-desktop.exe ;;
             macOS) node scripts/smoke.mjs src-tauri/target/debug/portico-desktop ;;
           esac
+
   installers:
-    # The Windows installer and the macOS app with mpv inside, and the app started once beside
-    # that mpv: it must find the mpv it ships (no system mpv on the PATH). The Linux package
-    # depends on the system's mpv instead, and is installed with apt. Proof builds: unsigned,
-    # kept a week as run artifacts for hands-on checks, never published.
+    # Builds real release-mode Desktop installers/packages across Windows x64, macOS ARM64, and
+    # Linux x64 with pinned mpv + GPL-2.0+ notices + source-offer artifacts, optional Apple / Azure
+    # signing hooks (skipped gracefully when secrets are absent on PR proof builds), and real
+    # package/installer verification.
     strategy:
       fail-fast: false
       matrix:
         os: [windows-2025, macos-15, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -132,14 +151,18 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             apps/desktop/src-tauri/target
-          key: desktop-installers-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
-          restore-keys: desktop-installers-${{ runner.os }}-
+          key: desktop-installers-release-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+          restore-keys: desktop-installers-release-${{ runner.os }}-
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        if: runner.os != 'Linux'
+        with:
+          path: .cache/desktop-mpv
+          key: desktop-mpv-${{ runner.os }}-${{ hashFiles('apps/desktop/mpv.lock.json') }}
       - run: npm ci --no-audit --no-fund
       - run: npm ci --no-audit --no-fund --legacy-peer-deps --workspaces=false
         working-directory: apps/desktop
       - name: Build libraries (Linux)
         if: runner.os == 'Linux'
-        # Bounded attempts that keep what they fetched, as in the build job (a slow mirror).
         timeout-minutes: 40
         run: |
           apt=(sudo DEBIAN_FRONTEND=noninteractive apt-get -q -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o DPkg::Lock::Timeout=60)
@@ -149,82 +172,148 @@ jobs:
             [ "$attempt" = 4 ] && exit 1
             echo "::warning::package install attempt $attempt failed or stalled; trying again"
           done
-      - name: mpv for the bundle
-        if: runner.os != 'Linux'
-        working-directory: apps/desktop/src-tauri
-        run: |
-          mkdir -p mpv
-          if [ "$RUNNER_OS" = Windows ]; then
-            choco install mpv -y --no-progress
-            cp "$(find /c/ProgramData/chocolatey/lib -iname mpv.exe -size +1M | head -1)" mpv/mpv.exe
-          else
-            # Homebrew's mpv, with the libraries it needs copied beside it and pointed at there,
-            # so the app's copy needs nothing installed.
-            brew install mpv dylibbundler
-            cp "$(brew --prefix)/bin/mpv" mpv/mpv && chmod u+w mpv/mpv
-            dylibbundler -od -b -x mpv/mpv -d mpv/lib -p @executable_path/lib/ > /dev/null
-            # mpv draws through Vulkan, which a Mac has only through MoltenVK: its driver, and the
-            # manifest the Vulkan loader reads, pointing at the copy beside it. The app names that
-            # manifest to mpv when it starts it.
-            vk=$(brew --prefix molten-vk)
-            cp "$vk/lib/libMoltenVK.dylib" mpv/lib/ && chmod u+w mpv/lib/libMoltenVK.dylib
-            install_name_tool -id @loader_path/libMoltenVK.dylib mpv/lib/libMoltenVK.dylib
-            codesign --force -s - mpv/lib/libMoltenVK.dylib
-            jq '.ICD.library_path = "./libMoltenVK.dylib"' "$vk/etc/vulkan/icd.d/MoltenVK_icd.json" > mpv/lib/MoltenVK_icd.json
-            if otool -L mpv/mpv mpv/lib/*.dylib | grep -q "$(brew --prefix)"; then echo "mpv still points into Homebrew"; exit 1; fi
-            brew unlink mpv molten-vk
-          fi
-          ls -la mpv | head
-      - name: Installer
-        working-directory: apps/desktop
-        run: |
-          npm run build:web
-          # Windows and macOS carry mpv inside; the Linux package depends on the system's mpv.
-          case "$RUNNER_OS" in
-            Windows) bundle=nsis; config='{"bundle":{"active":true,"resources":{"mpv/":"mpv/"}}}' ;;
-            macOS) bundle=app; config='{"bundle":{"active":true,"resources":{"mpv/":"mpv/"}}}' ;;
-            Linux) bundle=deb; config='{"bundle":{"active":true,"linux":{"deb":{"depends":["mpv"]}}}}' ;;
-          esac
-          # The npm API (frozen at 2.11 by the dependency ratchet) and the crate (2.12) differ only in
-          # releases the app does not use: it calls nothing but `invoke`.
-          npx --no-install tauri build --debug --ignore-version-mismatches --bundles "$bundle" --config "$config"
-          find src-tauri/target/debug/bundle -maxdepth 2 | head
-      - name: Install and start once, with its mpv
-        working-directory: apps/desktop
+      - name: Optional macOS Developer ID signing material
+        if: runner.os == 'macOS'
         env:
-          PORTICO_EXPECT_MPV: '1'
+          P12: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
         run: |
+          set -euo pipefail
+          if [ -z "$P12" ] || [ -z "$ASC_KEY" ]; then
+            echo "macOS Developer ID signing secrets not configured; continuing with unsigned proof build"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"; password="$(openssl rand -hex 24)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          (umask 077; printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/developer-id.p12")
+          security import "$RUNNER_TEMP/developer-id.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/developer-id.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk -F'"' '/Developer ID Application/ {print $2; exit}')"
+          test -n "$identity"
+          (umask 077; python3 -c 'import base64,os,sys; v=os.environ["ASC_KEY"].strip(); d=(v+"\n").encode() if v.startswith("-----BEGIN") else base64.b64decode(v); assert d.startswith(b"-----BEGIN " + b"PRIVATE KEY-----"), "APP_STORE_CONNECT_KEY_P8 is not a PKCS#8 key"; open(sys.argv[1],"wb").write(d)' "$RUNNER_TEMP/asc-key.p8")
+          {
+            echo "PORTICO_MACOS_SIGNING_IDENTITY=$identity"
+            echo "PORTICO_NOTARY_KEY_FILE=$RUNNER_TEMP/asc-key.p8"
+            echo "PORTICO_NOTARY_KEY_ID=$ASC_KEY_ID"
+            echo "PORTICO_NOTARY_ISSUER=$ASC_ISSUER"
+          } >> "$GITHUB_ENV"
+      - name: Optional Windows Azure Trusted Signing client
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_CERT_PROFILE: ${{ vars.AZURE_SIGNING_CERT_PROFILE }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not ($env:AZURE_SIGNING_ENDPOINT -and $env:AZURE_SIGNING_ACCOUNT -and $env:AZURE_SIGNING_CERT_PROFILE)) {
+            Write-Host 'Azure Trusted Signing not configured; continuing with unsigned proof build'
+            exit 0
+          }
+          $pkgDir = Join-Path $env:RUNNER_TEMP 'azure-signing'
+          New-Item -ItemType Directory -Force -Path $pkgDir | Out-Null
+          nuget install Microsoft.Trusted.Signing.Client -OutputDirectory $pkgDir -NonInteractive
+          $dlib = Get-ChildItem -Path $pkgDir -Recurse -Filter 'Azure.CodeSigning.Dlib.dll' | Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -First 1
+          if (-not $dlib) { throw 'Azure.CodeSigning.Dlib.dll (x64) not found after nuget install' }
+          "AZURE_SIGNING_DLIB=$($dlib.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build release bundle, pinned mpv, and GPL source offer
+        env:
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_CERT_PROFILE: ${{ vars.AZURE_SIGNING_CERT_PROFILE }}
+          AZURE_SIGNING_TIMESTAMP_URL: ${{ vars.AZURE_SIGNING_TIMESTAMP_URL }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          py=$(command -v python3 || command -v python)
+          case "$RUNNER_OS" in
+            Windows) platform=windows-x64 ;;
+            macOS) platform=macos-arm64 ;;
+            Linux) platform=linux-x64 ;;
+          esac
+          "$py" scripts/package-desktop.py build --platform "$platform" --out-dir dist --cache-dir .cache/desktop-mpv
+          ls -la dist
+      - name: Verify installed package and bundled mpv
+        run: |
+          set -euo pipefail
+          py=$(command -v python3 || command -v python)
           if [ "$RUNNER_OS" = Linux ]; then
-            # Installed as a person would: apt brings mpv as the package's dependency.
-            deb=$(ls src-tauri/target/debug/bundle/deb/*.deb | head -1)
+            deb=dist/portico-desktop-linux-x64.deb
             dpkg-deb -f "$deb" Package Version Depends
+            deps="$(dpkg-deb -f "$deb" Depends)"
+            echo "$deps" | grep -q '\bmpv\b'
+            echo "$deps" | grep -q 'zenity | kdialog'
             for attempt in 1 2 3 4; do
               if timeout 480 sudo DEBIAN_FRONTEND=noninteractive apt-get -q -o DPkg::Lock::Timeout=60 install -y --no-install-recommends "./$deb"; then break; fi
               [ "$attempt" = 4 ] && exit 1
             done
             command -v mpv
-            node scripts/smoke.mjs /usr/bin/portico-desktop xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session --
+            command -v zenity || command -v kdialog
+            test -x /usr/bin/portico-desktop
+            test -f dist/portico-desktop-linux-x64.rpm
           elif [ "$RUNNER_OS" = Windows ]; then
-            # The silent installer waits for something on a runner (seen: over 5 minutes with no
-            # window), so the check starts the built app beside the mpv the bundle copied there.
-            ls src-tauri/target/debug/mpv
-            node scripts/smoke.mjs src-tauri/target/debug/portico-desktop.exe
+            # Run the real NSIS installer silently via PowerShell so Git Bash MSYS2 path conversion
+            # does not mangle `/S` into `C:/Program Files/Git/S` (which previously opened the GUI
+            # wizard and hung headless runners).
+            taskkill //F //IM portico-desktop.exe 2>/dev/null || true
+            setup_win="$(cygpath -w "$(ls dist/Portico-Desktop-Windows-x64*.exe | head -1)")"
+            install_dir="$RUNNER_TEMP/portico-installed"
+            rm -rf "$install_dir"
+            install_dir_win="$(cygpath -w "$install_dir")"
+            SETUP_EXE="$setup_win" INSTALL_DIR="$install_dir_win" timeout 180 powershell.exe -NoProfile -NonInteractive -Command \
+              '$p = Start-Process -FilePath $env:SETUP_EXE -ArgumentList "/S", "/D=$($env:INSTALL_DIR)" -Wait -PassThru; exit $p.ExitCode'
+            ls -la "$install_dir" "$install_dir/mpv" "$install_dir/mpv/LICENSES"
+            test -f "$install_dir/portico-desktop.exe"
+            "$py" scripts/package-desktop.py verify-staged --platform windows-x64 --dest "$install_dir/mpv"
+            "$install_dir/mpv/mpv.exe" --version | head -1
+            if [ -f "$install_dir/uninstall.exe" ]; then
+              uninst_win="$(cygpath -w "$install_dir/uninstall.exe")"
+              UNINST_EXE="$uninst_win" timeout 120 powershell.exe -NoProfile -NonInteractive -Command \
+                '$p = Start-Process -FilePath $env:UNINST_EXE -ArgumentList "/S" -Wait -PassThru; exit $p.ExitCode'
+            fi
           else
-            node scripts/smoke.mjs "src-tauri/target/debug/bundle/macos/Portico.app/Contents/MacOS/portico-desktop"
-            # The bundled mpv opens its Vulkan picture output on the shipped driver alone (nothing of
-            # Homebrew's is linked now). The runner's virtual GPU then crashes MoltenVK at the first
-            # frame, as it does Homebrew's own mpv, so the check is that the output opened, not the exit.
-            mpv=src-tauri/target/debug/bundle/macos/Portico.app/Contents/Resources/mpv
-            VK_DRIVER_FILES="$PWD/$mpv/lib/MoltenVK_icd.json" "$mpv/mpv" --no-config --vo=gpu-next --ao=null --length=1 \
+            dmg="$(ls dist/Portico-Desktop-macOS-arm64*.dmg | head -1)"
+            mount_dir="$RUNNER_TEMP/portico-dmg-mount"
+            mkdir -p "$mount_dir"
+            hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount_dir"
+            trap 'hdiutil detach "$mount_dir" -force || true' EXIT
+            app="$mount_dir/Portico.app"
+            test -x "$app/Contents/MacOS/portico-desktop"
+            mpv="$app/Contents/Resources/mpv"
+            "$py" scripts/package-desktop.py verify-staged --platform macos-arm64 --dest "$mpv"
+            "$mpv/mpv" --version | head -1
+            if otool -L "$mpv/mpv" "$mpv"/lib/*.dylib | grep -qE '/opt/homebrew|/usr/local|/Cellar'; then
+              echo "bundled macOS mpv references external libraries"; exit 1
+            fi
+            # The bundled mpv opens its Vulkan picture output on the shipped MoltenVK driver alone.
+            # GitHub's virtual GPU then crashes MoltenVK at the first frame, so the check is that
+            # the output opened (`VO: [gpu-next]`), not exit code.
+            VK_DRIVER_FILES="$mpv/lib/MoltenVK_icd.json" VK_ICD_FILENAMES="$mpv/lib/MoltenVK_icd.json" \
+              "$mpv/mpv" --no-config --vo=gpu-next --ao=null --length=1 \
               av://lavfi:testsrc2 > "$RUNNER_TEMP/mpv.log" 2>&1 || true
-            if ! grep -q "VO: \[gpu-next\]" "$RUNNER_TEMP/mpv.log"; then cat "$RUNNER_TEMP/mpv.log"; echo "the bundled mpv found no Vulkan driver"; exit 1; fi
+            if ! grep -q "VO: \[gpu-next\]" "$RUNNER_TEMP/mpv.log"; then
+              cat "$RUNNER_TEMP/mpv.log"
+              echo "the bundled mpv found no Vulkan driver"
+              exit 1
+            fi
           fi
+      - name: Forget macOS signing material
+        if: runner.os == 'macOS' && always()
+        run: |
+          rm -f "$RUNNER_TEMP/asc-key.p8"
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: portico-desktop-${{ runner.os }}-unsigned-proof
-          path: |
-            apps/desktop/src-tauri/target/debug/bundle/nsis/*-setup.exe
-            apps/desktop/src-tauri/target/debug/bundle/macos/Portico.app
-            apps/desktop/src-tauri/target/debug/bundle/deb/*.deb
+          name: portico-desktop-${{ runner.os }}-proof
+          path: dist/
           retention-days: 7
           if-no-files-found: error

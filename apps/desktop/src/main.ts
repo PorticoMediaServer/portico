@@ -5,7 +5,7 @@ import {installPlaybackEnvironment} from '../../../web/src/platform/playback/env
 import {browserClientProfile} from '../../../web/src/platform/playback/client-profile.ts';
 import {installPlatformInstallationProvider} from '../../../web/src/platform/installation-provider.ts';
 import {installSettingsPlatform} from '../../../web/src/platform/settings-platform.ts';
-import {MpvPlayer, withDesktopMpv} from './mpv-player.ts';
+import {MpvPlayer, withDesktopMpv, type DesktopMpvOptions} from './mpv-player.ts';
 import {installPorticoCodeSignIn} from '../../../web/src/platform/portico-code-sign-in.ts';
 import {signInWithCode} from './portico-code.ts';
 import {installSavedDownloadsBinder} from '../../../web/src/screens/saved/native-binding.ts';
@@ -25,14 +25,19 @@ const appVersion = import.meta.env.VITE_APP_VERSION ?? '';
 installPlatformInstallationProvider(() => desktopInstallationIdentity(appVersion, {system: desktop}));
 installSettingsPlatform(desktopSettingsPlatform(invoke, desktop.os));
 
+// V1 desktop audio passthrough (PORTICO_MPV_AUDIO_SPDIF) and exclusive output
+// (PORTICO_MPV_AUDIO_EXCLUSIVE) are configured via environment variables and propagated from Rust
+// so both server capability negotiation and MpvPlayer match mpv's launch flags.
+const mpvAudioOptions = await invoke<DesktopMpvOptions>('mpv_audio_options').catch((): DesktopMpvOptions => ({}));
+
 installPlaybackEnvironment({
   // mpv is declared only where it runs, so a computer without it keeps being sent what its web view plays.
   capabilities: async () => {
     const [document, mpv] = await Promise.all([browserClientProfile(true), invoke<boolean>('mpv_available').catch(() => false)]);
     const desktopDoc = withDesktopIdentity(document, desktop.os, appVersion);
-    return mpv ? withDesktopMpv(desktopDoc) : desktopDoc;
+    return mpv ? withDesktopMpv(desktopDoc, mpvAudioOptions) : desktopDoc;
   },
-  secondEngine: ({resolveUrl, currentTitle}) => new MpvPlayer(invoke, resolveUrl, currentTitle),
+  secondEngine: ({resolveUrl, currentTitle}) => new MpvPlayer(invoke, resolveUrl, currentTitle, mpvAudioOptions),
 });
 
 // Portico Account sign-in by a code approved in the browser; uses Rust opener so WKWebView/WebKitGTK never popup-blocks it.

@@ -1087,8 +1087,10 @@ impl Downloads {
         let quarantined_marker = root.join(CORRUPT_QUARANTINE_MARKER).symlink_metadata().is_ok();
         let unrecoverable = || {
             mark_corrupt_quarantine(root);
-            let mut idx = Index::default();
-            idx.orphan_sweep_quarantined = true;
+            let idx = Index {
+                orphan_sweep_quarantined: true,
+                ..Index::default()
+            };
             LoadedIndex {
                 index: idx,
                 sweep_orphans: false,
@@ -1785,10 +1787,11 @@ impl Downloads {
                     index.entries[n].audio = ask.audio;
                     index.entries[n].lyrics = ask.lyrics;
                     index.entries[n].storage_root = active_root.clone();
-                    if !old_worker_active && !self.is_folder_owned(&index, &scheduler, &old_folder) {
-                        if let Some(staged) = stage_folder_for_trash(&old_folder) {
-                            trash_to_delete.push(staged);
-                        }
+                    if !old_worker_active
+                        && !self.is_folder_owned(&index, &scheduler, &old_folder)
+                        && let Some(staged) = stage_folder_for_trash(&old_folder)
+                    {
+                        trash_to_delete.push(staged);
                     }
                     let default_folder = active_root
                         .as_deref()
@@ -3044,7 +3047,8 @@ impl Downloads {
             index.entries = kept;
             self.save_purging_backup(&index);
 
-            let gone_meta: Vec<(u64, String, (String, String, String, String), PathBuf)> = gone
+            type RemovedEntryMeta = (u64, String, (String, String, String, String), PathBuf);
+            let gone_meta: Vec<RemovedEntryMeta> = gone
                 .iter()
                 .map(|e| {
                     let lbl = key_label((&e.server_id, &e.profile_id, &e.download_id, &e.item_id));

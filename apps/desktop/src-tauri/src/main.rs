@@ -577,21 +577,21 @@ async fn downloads_play(store: Store<'_>, player: Player<'_>, tracker: PlayTrack
     );
     let handle = std::thread::spawn(move || {
         // Until the window closes, the app exits, the scope is forgotten, or mpv is given anything else.
-        if let Some((position, ended)) = follower.follow(opening, std::time::Duration::from_secs(1)) {
-            if !cancel_flag.load(Ordering::Acquire) {
-                let _ = downloads.record_play(
-                    downloads::Play {
-                        server_id: key.server_id,
-                        profile_id: key.profile_id,
-                        item_id: key.item_id,
-                        play_id,
-                        position_ms: if position.is_finite() { position.max(0.0) as u64 } else { 0 },
-                        played_ms: started.elapsed().as_millis() as u64,
-                        made_at_ms: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0),
-                    },
-                    ended,
-                );
-            }
+        if let Some((position, ended)) = follower.follow(opening, std::time::Duration::from_secs(1))
+            && !cancel_flag.load(Ordering::Acquire)
+        {
+            let _ = downloads.record_play(
+                downloads::Play {
+                    server_id: key.server_id,
+                    profile_id: key.profile_id,
+                    item_id: key.item_id,
+                    play_id,
+                    position_ms: if position.is_finite() { position.max(0.0) as u64 } else { 0 },
+                    played_ms: started.elapsed().as_millis() as u64,
+                    made_at_ms: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0),
+                },
+                ended,
+            );
         }
     });
     tracker.track(tracked_key.clone(), opening, cancelled, handle);
@@ -751,10 +751,38 @@ fn downloads_open_folder(app: tauri::AppHandle, store: Store<'_>) -> Result<(), 
     app.opener().open_path(store.folder_root().to_string_lossy(), None::<&str>).map_err(|_| "folder_unavailable".to_string())
 }
 
+fn parse_folder_picker_stdout(bytes: &[u8]) -> Result<Option<PathBuf>, String> {
+    let picked = String::from_utf8(bytes.to_vec()).map_err(|_| "folder_unavailable".to_string())?;
+    let trimmed = picked.trim_end_matches(['\r', '\n']);
+    Ok((!trimmed.is_empty()).then(|| PathBuf::from(trimmed)))
+}
+
+#[cfg(any(all(unix, not(target_os = "macos")), test))]
+fn linux_folder_picker_candidates(start_dir: Option<&std::path::Path>) -> Vec<(&'static str, Vec<String>)> {
+    let start_str = start_dir.and_then(|p| p.to_str()).filter(|s| !s.is_empty());
+    let mut zenity_args = vec![
+        "--file-selection".to_owned(),
+        "--directory".to_owned(),
+        "--title=Choose downloads folder".to_owned(),
+    ];
+    if let Some(dir) = start_str {
+        let with_slash = if dir.ends_with('/') { dir.to_owned() } else { format!("{dir}/") };
+        zenity_args.push(format!("--filename={with_slash}"));
+    }
+    let kdialog_args = vec![
+        "--getexistingdirectory".to_owned(),
+        start_str.unwrap_or(".").to_owned(),
+        "--title".to_owned(),
+        "Choose downloads folder".to_owned(),
+    ];
+    vec![("zenity", zenity_args), ("kdialog", kdialog_args)]
+}
+
 /// Opens the OS native folder picker from Rust (never trusting a path from the page).
-fn pick_folder_native() -> Result<Option<PathBuf>, String> {
+fn pick_folder_native(start_dir: Option<&std::path::Path>) -> Result<Option<PathBuf>, String> {
     #[cfg(target_os = "macos")]
     {
+        let _ = start_dir;
         let out = std::process::Command::new("osascript")
             .args(["-e", r#"POSIX path of (choose folder with prompt "Choose downloads folder")"#])
             .output()
@@ -762,14 +790,12 @@ fn pick_folder_native() -> Result<Option<PathBuf>, String> {
         if !out.status.success() {
             return Ok(None);
         }
-        let picked = String::from_utf8(out.stdout)
-            .map_err(|_| "folder_unavailable".to_string())?;
-        let trimmed = picked.trim_end_matches(['\r', '\n']);
-        return Ok((!trimmed.is_empty()).then(|| PathBuf::from(trimmed)));
+        parse_folder_picker_stdout(&out.stdout)
     }
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
+        let _ = start_dir;
         let out = std::process::Command::new("powershell")
             .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
             .args([
@@ -784,25 +810,21 @@ fn pick_folder_native() -> Result<Option<PathBuf>, String> {
         if !out.status.success() {
             return Ok(None);
         }
-        let picked = String::from_utf8(out.stdout)
-            .map_err(|_| "folder_unavailable".to_string())?;
-        let trimmed = picked.trim_end_matches(['\r', '\n']);
-        return Ok((!trimmed.is_empty()).then(|| PathBuf::from(trimmed)));
+        parse_folder_picker_stdout(&out.stdout)
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        for (bin, args) in [
-            ("zenity", &["--file-selection", "--directory", "--title=Choose downloads folder"][..]),
-            ("kdialog", &["--getexistingdirectory", "."][..]),
-        ] {
-            if let Ok(out) = std::process::Command::new(bin).args(args).output() {
-                if !out.status.success() {
+        // On Linux, zenity (GTK4/XDG Desktop Portal) and kdialog (KDE/XDG portal) are declared as
+        // `zenity | kdialog` in the Debian package dependencies. Exit code 1 means user cancel;
+        // missing binaries or unexpected runtime failures fall through to the next candidate.
+        for (bin, args) in linux_folder_picker_candidates(start_dir) {
+            if let Ok(out) = std::process::Command::new(bin).args(&args).output() {
+                if out.status.success() {
+                    return parse_folder_picker_stdout(&out.stdout);
+                }
+                if out.status.code() == Some(1) {
                     return Ok(None);
                 }
-                let picked = String::from_utf8(out.stdout)
-                    .map_err(|_| "folder_unavailable".to_string())?;
-                let trimmed = picked.trim_end_matches(['\r', '\n']);
-                return Ok((!trimmed.is_empty()).then(|| PathBuf::from(trimmed)));
             }
         }
         Err("folder_picker_unavailable".into())
@@ -812,7 +834,8 @@ fn pick_folder_native() -> Result<Option<PathBuf>, String> {
 #[tauri::command]
 async fn downloads_choose_folder(store: Store<'_>) -> Result<bool, String> {
     let store = store.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || match pick_folder_native()? {
+    let start_dir = store.folder_root();
+    tauri::async_runtime::spawn_blocking(move || match pick_folder_native(Some(&start_dir))? {
         Some(path) => {
             store.set_folder(path)?;
             Ok(true)
@@ -826,6 +849,11 @@ async fn downloads_choose_folder(store: Store<'_>) -> Result<bool, String> {
 #[tauri::command]
 async fn mpv_available() -> Result<bool, String> {
     blocking(|| Ok(mpv::available())).await
+}
+
+#[tauri::command]
+fn mpv_audio_options() -> mpv::AudioOptions {
+    mpv::audio_options()
 }
 
 #[tauri::command]
@@ -848,6 +876,7 @@ fn attach_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri:
         save_media_file,
         services_request,
         mpv_available,
+        mpv_audio_options,
         mpv_load,
         mpv_command,
         mpv_subtitle,
@@ -884,6 +913,7 @@ fn attach_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri:
         save_media_file,
         services_request,
         mpv_available,
+        mpv_audio_options,
         mpv_load,
         mpv_command,
         mpv_subtitle,
@@ -913,65 +943,166 @@ fn attach_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri:
     ])
 }
 
+#[cfg(target_os = "macos")]
+fn build_macos_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{AboutMetadataBuilder, Menu, PredefinedMenuItem, Submenu, WINDOW_SUBMENU_ID};
+
+    let version = app.package_info().version.to_string();
+    let about = AboutMetadataBuilder::new()
+        .name(Some("Portico"))
+        .version(Some(version))
+        .copyright(Some("Portico contributors"))
+        .build();
+
+    let app_menu = Submenu::with_items(
+        app,
+        "Portico",
+        true,
+        &[
+            &PredefinedMenuItem::about(app, None, Some(about))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::services(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::show_all(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::quit(app, None)?,
+        ],
+    )?;
+
+    let file_menu = Submenu::with_items(
+        app,
+        "File",
+        true,
+        &[&PredefinedMenuItem::close_window(app, None)?],
+    )?;
+
+    // Standard macOS Edit menu enables Cmd+C/V/X/A/Z shortcuts inside WKWebView.
+    let edit_menu = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+
+    let view_menu = Submenu::with_items(
+        app,
+        "View",
+        true,
+        &[&PredefinedMenuItem::fullscreen(app, None)?],
+    )?;
+
+    let window_menu = Submenu::with_id_and_items(
+        app,
+        WINDOW_SUBMENU_ID,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::close_window(app, None)?,
+        ],
+    )?;
+
+    Menu::with_items(app, &[&app_menu, &file_menu, &edit_menu, &view_menu, &window_menu])
+}
+
+fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+    let handle = app.clone();
+    let browser = app.clone();
+    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .title("Portico")
+        .inner_size(1280.0, 800.0)
+        .min_inner_size(600.0, 600.0)
+        .on_navigation(move |url| {
+            if allow_navigation(url) {
+                return true;
+            }
+            if outside(url) {
+                let _ = handle.opener().open_url(url.as_str(), None::<&str>);
+            }
+            false
+        })
+        .on_new_window(move |url, _| {
+            if outside(&url) {
+                let _ = browser.opener().open_url(url.as_str(), None::<&str>);
+            }
+            tauri::webview::NewWindowResponse::Deny
+        })
+        .on_download(|webview, event| {
+            use tauri::Manager;
+            if let tauri::webview::DownloadEvent::Requested { url, destination } = event {
+                if !allow_webview_download(&url) {
+                    return false;
+                }
+                let paths = webview.app_handle().path();
+                // Without a desktop's folder settings, the usual Downloads in the home folder.
+                let Some(folder) = paths.download_dir().or_else(|_| paths.home_dir().map(|home| home.join("Downloads"))).ok() else {
+                    return false;
+                };
+                let _ = std::fs::create_dir_all(&folder);
+                *destination = download_destination(&folder, destination);
+            }
+            true
+        });
+
+    #[cfg(debug_assertions)]
+    let window = window
+        .initialization_script(smoke::collect())
+        .on_page_load(|window, payload| smoke::loaded(&window, payload.event()));
+
+    window.build()
+}
+
 fn main() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(Arc::new(mpv::Mpv::default()))
         .manage(Arc::new(OfflinePlayTracker::default()));
 
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_window_event(|window, event| {
+        if window.label() == "main"
+            && let tauri::WindowEvent::CloseRequested { api, .. } = event
+        {
+            let _ = window.hide();
+            api.prevent_close();
+        }
+    });
+
     attach_commands(builder)
         .setup(|app| {
             // The app's own data folder (LocalAppData on Windows), never a folder the page names.
             app.manage(downloads::Downloads::open(app.path().app_local_data_dir()?.join("downloads")));
-            let handle = app.handle().clone();
-            let browser = app.handle().clone();
-            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Portico")
-                .inner_size(1280.0, 800.0)
-                .min_inner_size(600.0, 600.0)
-                .on_navigation(move |url| {
-                    if allow_navigation(url) {
-                        return true;
-                    }
-                    if outside(url) {
-                        let _ = handle.opener().open_url(url.as_str(), None::<&str>);
-                    }
-                    false
-                })
-                .on_new_window(move |url, _| {
-                    if outside(&url) {
-                        let _ = browser.opener().open_url(url.as_str(), None::<&str>);
-                    }
-                    tauri::webview::NewWindowResponse::Deny
-                })
-                .on_download(|webview, event| {
-                    use tauri::Manager;
-                    if let tauri::webview::DownloadEvent::Requested { url, destination } = event {
-                        if !allow_webview_download(&url) {
-                            return false;
-                        }
-                        let paths = webview.app_handle().path();
-                        // Without a desktop's folder settings, the usual Downloads in the home folder.
-                        let Some(folder) = paths.download_dir().or_else(|_| paths.home_dir().map(|home| home.join("Downloads"))).ok() else {
-                            return false;
-                        };
-                        let _ = std::fs::create_dir_all(&folder);
-                        *destination = download_destination(&folder, destination);
-                    }
-                    true
-                });
-
-            #[cfg(debug_assertions)]
-            let window = window
-                .initialization_script(smoke::collect())
-                .on_page_load(|window, payload| smoke::loaded(&window, payload.event()));
-
-            window.build()?;
+            #[cfg(target_os = "macos")]
+            app.set_menu(build_macos_menu(app.handle())?)?;
+            create_main_window(app.handle())?;
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("Portico could not start")
         .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { has_visible_windows: false, .. } = &event {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                } else {
+                    let _ = create_main_window(app);
+                }
+                return;
+            }
             if let tauri::RunEvent::Exit = event {
                 app.state::<Arc<mpv::Mpv>>().quit();
                 app.state::<Arc<OfflinePlayTracker>>().flush();
@@ -1282,5 +1413,26 @@ mod tests {
         }
 
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn folder_picker_stdout_and_linux_candidates_are_sanitized() {
+        assert_eq!(
+            parse_folder_picker_stdout(b"/home/justin/Media\n"),
+            Ok(Some(PathBuf::from("/home/justin/Media")))
+        );
+        assert_eq!(parse_folder_picker_stdout(b"\r\n"), Ok(None));
+        assert_eq!(parse_folder_picker_stdout(b"\xff\xfe"), Err("folder_unavailable".into()));
+
+        let candidates = linux_folder_picker_candidates(Some(std::path::Path::new("/home/justin/Downloads")));
+        assert_eq!(candidates.len(), 2);
+        assert_eq!(candidates[0].0, "zenity");
+        assert!(candidates[0].1.iter().any(|arg| arg == "--filename=/home/justin/Downloads/"));
+        assert_eq!(candidates[1].0, "kdialog");
+        assert_eq!(candidates[1].1[0], "--getexistingdirectory");
+        assert_eq!(candidates[1].1[1], "/home/justin/Downloads");
+
+        let fallback = linux_folder_picker_candidates(None);
+        assert_eq!(fallback[1].1[1], ".");
     }
 }
