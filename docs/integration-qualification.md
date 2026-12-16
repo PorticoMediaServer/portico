@@ -1,8 +1,9 @@
 # Automation qualification
 
 Portico's compatibility adapter is a bounded automation vocabulary, not a
-Jellyfin player server. The current 30 behaviours and four registered spellings
-per behaviour stay in place. No smaller **qualified** minimum has been established.
+Jellyfin player server. The current 30 behaviours stay in place and match
+paths case-insensitively with or without the `/mediabrowser` prefix. No
+smaller **qualified** minimum has been established.
 A source inspection or adapter unit test is not a stock-tool acceptance test.
 
 Before advertising a supported version, run its actual released HTTP client on
@@ -19,16 +20,17 @@ Never publish app passwords, access tokens, media grants or real paths in eviden
 | Bazarr | Library/item/numbered-episode lookup, ValidationOnly sidecar publication; explicit library fallback refusal | Pending released pin and trace |
 | Seerr or named Jellyseerr release | Dedicated owner/admin app-password wizard, derived-key POST/GET readback, bounded library/movie/show/season/episode sync; no cross-grant recovery | Pending released pin and trace |
 | Home Assistant | Declared released Python dependency, setup and actual entity construction; playing/paused position/time; monitoring-only feature flags; account/global authority | Stock session monitoring supported by merged #882; qualification against released Home Assistant and its declared dependency remains pending |
-| Jellystat | REST setup/poll/users/folders/latest/hierarchy/media facts, websockets disabled, correct IDs/ticks and empty plugin handling | Blocked for the inspected mixed-case media-info request; see below |
+| Jellystat | REST setup/poll/users/folders/latest/hierarchy/media facts, websockets disabled, correct IDs/ticks and empty plugin handling | Pending released pin and trace; mixed-case `/Items/{id}/playbackinfo` is matched by the case-insensitive adapter (see below) |
 | Lidarr Custom Script (if advertised) | Actual released tool invokes script for artist/album import, move/delete with its real environment paths; strict targeting and retry | Pending separate released-tool test |
 
 Jellystat source `e0a38eeeff4c4bbaba60abad5f76e8a54415d1a8`,
 `backend/classes/jellyfin-api.js:322`, requests `/Items/{id}/playbackinfo`.
-The current adapter registers `/Items/{id}/PlaybackInfo` and the entirely
-lowercase form (plus their `/mediabrowser` copies). The mixed-case request is
-absent. Do not advertise that Jellystat version as qualified. Adding an endpoint
-or treating routing as case-insensitive requires a separate decision; this work
-adds neither. A REST-polling setup does not establish complete playback history.
+Portico's compatibility adapter matches the 30 operations case-insensitively
+(with or without `/mediabrowser`), so that mixed-case media-info request is
+accepted alongside `/Items/{id}/PlaybackInfo` and `/items/{id}/playbackinfo`.
+Do not advertise Jellystat as qualified until a released version pin and
+request trace are completed. A REST-polling setup still does not establish
+complete playback history.
 
 The research inspected the following immutable upstream source pins, which are
 **not** reviewed release qualification pins:

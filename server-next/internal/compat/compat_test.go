@@ -59,6 +59,28 @@ func TestToolAddresses(t *testing.T) {
 	}
 }
 
+// Jellystat requests mixed-case /Items/{id}/playbackinfo; ensure the compatibility matcher
+// accepts mixed, canonical, and lowercase spellings (with or without /mediabrowser and a
+// trailing slash), preserves the item id verbatim, and refuses unsupported methods.
+func TestJellystatMixedCasePlaybackInfo(t *testing.T) {
+	const itemID = "0a1B2c3D4e5F67890a1B2c3D4e5F6789"
+	for _, path := range []string{
+		"/Items/" + itemID + "/playbackinfo",
+		"/Items/" + itemID + "/PlaybackInfo",
+		"/items/" + itemID + "/playbackinfo",
+		"/mediabrowser/Items/" + itemID + "/playbackinfo",
+		"/MediaBrowser/Items/" + itemID + "/playbackinfo/",
+	} {
+		op, values, ok := Match("GET", path)
+		if !ok || op != PlaybackInfo || len(values) != 1 || values[0] != itemID {
+			t.Errorf("GET %s -> (op=%q, values=%v, ok=%v), want (%q, [%s], true)", path, op, values, ok, PlaybackInfo, itemID)
+		}
+	}
+	if op, _, ok := Match("POST", "/Items/"+itemID+"/playbackinfo"); !ok || op != "" {
+		t.Errorf("POST /Items/%s/playbackinfo -> (op=%q, ok=%v), want (\"\", true) for 405", itemID, op, ok)
+	}
+}
+
 func lower(s string) string {
 	b := []byte(s)
 	for i, c := range b {
