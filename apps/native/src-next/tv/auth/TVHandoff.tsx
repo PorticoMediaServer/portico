@@ -23,6 +23,9 @@ export function publicTVHandoffAddress(value: string): {url: string; display: st
   // web.getportico.tv opening one server from the account's list (a Portico Accounts server's Forgot PIN).
   if (url.pathname === '/servers' && keys.length === 1 && /^srv_[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('open') ?? ''))
     return {url: url.href, display: `${url.host}${url.pathname}`, pathname: url.pathname, search: url.search};
+  // Portico Account Security page (TV account-deletion handoff to web.getportico.tv/account?tab=security).
+  if (url.pathname === '/account' && keys.length === 1 && url.searchParams.get('tab') === 'security')
+    return {url: url.href, display: `${url.host}${url.pathname}${url.search}`, pathname: url.pathname, search: url.search};
   const management = url.searchParams.get('scope') === 'server' && url.searchParams.get('section') === 'live';
   const profile = url.searchParams.get('scope') === 'account' && url.searchParams.get('section') === 'profile';
   if (keys.length && (url.pathname !== '/settings' || keys.length !== 2 || new Set(keys).size !== 2

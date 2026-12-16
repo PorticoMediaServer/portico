@@ -19,6 +19,7 @@ export const systemMessages = {
   'system.spotlight.continueWatching': 'Continue Watching',
   'system.spotlight.myList': 'My List',
   'system.nowPlaying.episodeLine': '{label}, {title}',
+  'system.apple.camera.ios': 'Scan a QR code you choose. Camera images stay on this device.',
   'system.apple.localNetwork.ios': 'Portico searches for servers, TVs, and Google Cast devices on your network. Without this, server addresses and TV codes still work.',
   'system.apple.localNetwork.tvos': 'Portico looks for servers and TVs on your network. Without it, addresses and sign-in codes still work.',
   'system.android.channel.downloads': 'Downloads',

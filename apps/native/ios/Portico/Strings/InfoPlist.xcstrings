@@ -2,6 +2,30 @@
   "sourceLanguage" : "en",
   "version" : "1.0",
   "strings" : {
+    "NSCameraUsageDescription" : {
+      "comment" : "system.apple.camera.ios. Generated from packages/i18n; do not edit.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan a QR code you choose. Camera images stay on this device."
+          }
+        },
+        "en-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan a QR code you choose. Camera images stay on this device."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan a QR code you choose. Camera images stay on this device."
+          }
+        }
+      }
+    },
     "NSLocalNetworkUsageDescription" : {
       "comment" : "system.apple.localNetwork.ios. Generated from packages/i18n; do not edit.",
       "extractionState" : "manual",

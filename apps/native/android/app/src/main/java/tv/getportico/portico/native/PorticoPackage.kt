@@ -32,9 +32,9 @@ class PorticoPackage : ReactPackage {
       PorticoSubtitleFiles(reactContext),
       PorticoDocumentFiles(reactContext),
   ) + (if (BuildConfig.DEBUG) listOf(PorticoLayoutObservation(reactContext)) else emptyList()) + (
-      // Downloads belong to phones and tablets, the home-screen rows to televisions: the other
-      // kind of device has no such module, and the shared screens hide the feature.
-      if (TelevisionDisplay.isTelevision) listOf(PorticoTopShelf(reactContext)) else listOf(PorticoHighlightsSave(reactContext), PorticoDownloads(reactContext), PorticoReaderAssets(reactContext), PorticoQRScanner(reactContext), PorticoFullWindow(reactContext))) + flavorModules(reactContext)
+      // Downloads belong to phones and tablets; Android TV home-screen rows and Google Cast live
+      // in flavorModules (absent on Fire OS). The shared screens hide absent modules.
+      if (TelevisionDisplay.isTelevision) emptyList() else listOf(PorticoHighlightsSave(reactContext), PorticoDownloads(reactContext), PorticoReaderAssets(reactContext), PorticoQRScanner(reactContext), PorticoFullWindow(reactContext))) + flavorModules(reactContext)
 
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> = listOf(
       PorticoPlayerManager(),
