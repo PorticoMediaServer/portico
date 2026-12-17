@@ -1,13 +1,13 @@
 // @fabric-react
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import * as React from 'react';
 import {defaultI18n} from '../../../packages/i18n/src';
 import {ApiError, routeBase64} from '../../../packages/client-core/src';
 import {MFARequiredError, parseAccountReturn, parseNativeAccountContinuation} from '../../../packages/client-core/src/hosted-security';
 import {PorticoServicesAccountClient} from '../../../packages/client-core/src/portico-services-native';
 import {presentError} from '../../../packages/client-core/src/presentation/errors';
-import {webRouteCrypto} from '../../../packages/client-core/src/route-identity';
 import {CodedError} from '../../../packages/client-core/src/server-messages';
 import * as serverAddress from '../../../packages/client-core/src/server-address';
 import * as passwordPolicy from '../../../packages/client-core/src/password-strength';
@@ -33,6 +33,11 @@ const deferred = <T,>() => {
   const promise = new Promise<T>((res, rej) => {resolve = res; reject = rej;});
   return {promise, resolve, reject};
 };
+const flush = async () => {
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+};
 
 type RenderSnapshot = Readonly<{
   kind: 'sign-in' | 'server-list-loading' | 'other';
@@ -52,10 +57,14 @@ async function fixture(context: import('node:test').TestContext, config: {
   let session: any;
   let bindings = 0;
   let optionsGate = deferred<void>();
+  let startReached = deferred<void>();
   let startGate = deferred<void>();
+  let sheetOpened = deferred<void>();
   let browserGate = deferred<string>();
   let appleGate = deferred<{idToken: string; displayName: string}>();
+  let completeReached = deferred<void>();
   let completeGate = deferred<[number, unknown]>();
+  let serversReached = deferred<void>();
   let serversGate = deferred<{items: any[]}>();
   const rendered: RenderSnapshot[] = [];
 
@@ -63,6 +72,7 @@ async function fixture(context: import('node:test').TestContext, config: {
     const path = new URL(url).pathname;
     const body = init.body ? JSON.parse(String(init.body)) : undefined;
     if (path === '/v1/sessions/provider') {
+      startReached.resolve();
       await startGate.promise;
       const answer = body.kind === 'app'
         ? {id: 'sso_fixture', nonce: 'nonce-from-services', expiresAt: new Date(Date.now() + 600000).toISOString()}
@@ -70,6 +80,7 @@ async function fixture(context: import('node:test').TestContext, config: {
       return new Response(JSON.stringify(answer), {status: 200});
     }
     if (path === '/v1/sessions/provider/complete' || path === '/v1/sessions/apple') {
+      completeReached.resolve();
       const [status, answer] = await completeGate.promise;
       return new Response(JSON.stringify(answer), {status});
     }
@@ -99,8 +110,8 @@ async function fixture(context: import('node:test').TestContext, config: {
     saveContinuation: async () => {},
     newBinding: async () => ++bindings === 1 ? 'b'.repeat(43) : secret,
     cancel() {},
-    openBrowser: async () => browserGate.promise,
-    signInApple: async () => appleGate.promise,
+    openBrowser: async () => {sheetOpened.resolve(); return browserGate.promise;},
+    signInApple: async () => {sheetOpened.resolve(); return appleGate.promise;},
   };
 
   const listeners = new Set<() => void>();
@@ -123,7 +134,7 @@ async function fixture(context: import('node:test').TestContext, config: {
       for (const fn of listeners) fn();
       return result;
     },
-    porticoServers: async () => serversGate.promise,
+    porticoServers: async () => {serversReached.resolve(); return serversGate.promise;},
   };
 
   const auth = await screenModule(new URL('../src-next/platform/portico-sign-in.ts', import.meta.url), {
@@ -132,7 +143,7 @@ async function fixture(context: import('node:test').TestContext, config: {
       NativeModules: {
         PorticoAccountAuth: bridge,
         PorticoNetwork: {
-          sha256: async (input: string) => routeBase64(await webRouteCrypto.sha256(Uint8Array.from(atob(input.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)))),
+          sha256: async (input: string) => routeBase64(createHash('sha256').update(Buffer.from(input, 'base64url')).digest()),
         },
       },
     },
@@ -243,31 +254,75 @@ async function fixture(context: import('node:test').TestContext, config: {
     rendered,
     renderSignIn,
     SignInPage: phone.SignInPage,
-    resolveOptions: async () => {await act(async () => {optionsGate.resolve(); await Promise.resolve();});},
-    resolveStart: async () => {await act(async () => {startGate.resolve(); await Promise.resolve();});},
+    resolveOptions: async (expectStart = true) => {
+      await act(async () => {
+        optionsGate.resolve();
+        if (expectStart) await startReached.promise;
+        await flush();
+      });
+    },
+    resolveStart: async () => {
+      await act(async () => {
+        await startReached.promise;
+        startGate.resolve();
+        await sheetOpened.promise;
+        await flush();
+      });
+    },
     resolveBrowser: async (value = `portico://account-return?transactionId=sso_fixture&code=${code}`) => {
-      await act(async () => {browserGate.resolve(value); await Promise.resolve();});
+      await act(async () => {
+        await sheetOpened.promise;
+        browserGate.resolve(value);
+        await completeReached.promise;
+        await flush();
+      });
     },
     rejectBrowser: async (reason: unknown) => {
-      await act(async () => {browserGate.reject(reason); await Promise.resolve();});
+      await act(async () => {
+        await sheetOpened.promise;
+        browserGate.reject(reason);
+        await flush();
+      });
     },
     resolveApple: async (value = {idToken: 'apple-token', displayName: 'Ada'}) => {
-      await act(async () => {appleGate.resolve(value); await Promise.resolve();});
+      await act(async () => {
+        await sheetOpened.promise;
+        appleGate.resolve(value);
+        await completeReached.promise;
+        await flush();
+      });
     },
     rejectApple: async (reason: unknown) => {
-      await act(async () => {appleGate.reject(reason); await Promise.resolve();});
+      await act(async () => {
+        await sheetOpened.promise;
+        appleGate.reject(reason);
+        await flush();
+      });
     },
     resolveComplete: async (value: [number, unknown] = [200, {tokens}]) => {
-      await act(async () => {completeGate.resolve(value); await Promise.resolve();});
+      await act(async () => {
+        await completeReached.promise;
+        completeGate.resolve(value);
+        if (value[0] === 200) await serversReached.promise;
+        await flush();
+      });
     },
     resolveServers: async (items: any[] = []) => {
-      await act(async () => {serversGate.resolve({items}); await Promise.resolve();});
+      await act(async () => {
+        await serversReached.promise;
+        serversGate.resolve({items});
+        await flush();
+      });
     },
     resetProviderGates: () => {
+      startReached = deferred<void>();
       startGate = deferred<void>();
+      sheetOpened = deferred<void>();
       browserGate = deferred<string>();
       appleGate = deferred<{idToken: string; displayName: string}>();
+      completeReached = deferred<void>();
       completeGate = deferred<[number, unknown]>();
+      serversReached = deferred<void>();
       serversGate = deferred<{items: any[]}>();
     },
   };
@@ -372,7 +427,7 @@ test('unavailable provider clears busy state without showing "Loading your serve
 
   // Tap Apple when only Google is offered.
   await act(() => {f.tree().props.onProvider('apple');});
-  await f.resolveOptions();
+  await f.resolveOptions(false);
   assert.equal(f.tree().type, f.SignInPage);
   assert.equal(f.tree().props.busy, false);
   assert.equal(f.tree().props.busyProvider, undefined);
