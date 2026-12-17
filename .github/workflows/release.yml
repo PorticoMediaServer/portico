@@ -1195,6 +1195,11 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Setup .NET 10 for Azure Artifact Signing client
+        if: matrix.platform == 'windows-x64' && needs.identity.outputs.windows_signing == 'true'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
       - name: Windows Azure Artifact Signing client
         if: matrix.platform == 'windows-x64' && needs.identity.outputs.windows_signing == 'true'
         shell: pwsh
@@ -1202,7 +1207,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $pkgDir = Join-Path $env:RUNNER_TEMP 'azure-signing'
           New-Item -ItemType Directory -Force -Path $pkgDir | Out-Null
-          nuget install Microsoft.Trusted.Signing.Client -OutputDirectory $pkgDir -NonInteractive
+          nuget install Microsoft.ArtifactSigning.Client -Version 1.0.151 -OutputDirectory $pkgDir -NonInteractive
           if ($LASTEXITCODE) { throw "nuget install failed ($LASTEXITCODE)" }
           $dlib = Get-ChildItem -Path $pkgDir -Recurse -Filter 'Azure.CodeSigning.Dlib.dll' | Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -First 1
           if (-not $dlib) { throw 'Azure.CodeSigning.Dlib.dll (x64) not found after nuget install' }
