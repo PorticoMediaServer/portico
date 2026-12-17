@@ -49,7 +49,10 @@ const t = defaultI18n.t;
 export function useAccountEntry({downloads, incomingInvitation, onBack, onComplete, onSetupComplete, onStageChange, initialStage = 'welcome', initialAddress = '', endedSignIn, resumeAccount}: AccountEntryProps) {
   const latestEndedHint = useRef(endedSignIn); latestEndedHint.current = endedSignIn;
   const preparedAuthSource = useRef<NativePorticoSignIn | undefined>(undefined);
+  const pendingIntent = useRef<AccountIntent | undefined>(undefined);
   const [providerLoading, setProviderLoading] = useState<NativePorticoSignIn>();
+  const [busyProvider, setBusyProvider] = useState<'apple' | 'google'>();
+  const [pendingAccountBusy, setPendingAccountBusy] = useState(false);
   const theme = useTheme();
   const [stage, setStage] = useState<NativeAccountEntryStage>(endedSignIn ? 'ended-sign-in' : initialStage);
   const [busy, setBusy] = useState(false);
@@ -271,7 +274,8 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
     stopMemberMove(); retireRecovery(); stageRef.current = initialStage;
     acting.current = false; preparedAuthSource.current = undefined;
     operation.current?.dispose(); operation.current = undefined; account.current?.dispose(); account.current = undefined;
-    setBusy(false); setAccountEnded(false); setPassword(''); setSetupPasswordConfirm(''); setCode('');
+    setBusy(false); setPendingAccountBusy(false); setBusyProvider(undefined); setProviderLoading(undefined); pendingIntent.current = undefined;
+    setAccountEnded(false); setPassword(''); setSetupPasswordConfirm(''); setCode('');
     setIdentityCode(''); setIdentityWrong(false); setIdentityAddress(''); identityOrigin.current = undefined;
     setError(undefined); setStage(initialStage);
   }, [initialStage, invitationIntent, memberFactorOperation, ownerResetIntent, resetDirectory, retireAccountWorkspace, retireInvitation, retireInvitationEntry, retireInvitationSwitch, retireOwnerRecoveryContact, retireOwnerReset, retireRecovery, retireTVOpening, stopMemberMove]);
@@ -308,17 +312,30 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
     if (publishPreparedAccount(next, available, current)) {stageRef.current = 'portico'; setStage('portico');}
   };
 
-  const pendingIntent = useRef<AccountIntent | undefined>(undefined), intentRunner = useRef<((intent: AccountIntent) => void) | undefined>(undefined);
+  const intentRunner = useRef<((intent: AccountIntent) => void) | undefined>(undefined);
   const [providerNotice, setProviderNotice] = useState<'apple' | 'google'>();
   useEffect(() => {
-    if (stage !== 'portico') {if (stage !== 'welcome') pendingIntent.current = undefined; return;}
+    if (stage !== 'portico') {
+      if (stage !== 'welcome') {pendingIntent.current = undefined; setPendingAccountBusy(false); setBusyProvider(undefined);}
+      return;
+    }
     const intent = pendingIntent.current;
     if (busy || !intent || !intentRunner.current) return;
-    pendingIntent.current = undefined; intentRunner.current(intent);
+    pendingIntent.current = undefined; setPendingAccountBusy(false); intentRunner.current(intent);
   }, [stage, busy, options]);
   const startAccount = (intent: AccountIntent) => {
     if (!lifetime.current || stageRef.current !== 'welcome' || busyRef.current || acting.current) return;
-    setProviderNotice(undefined); pendingIntent.current = intent; void run(portico);
+    setProviderNotice(undefined); pendingIntent.current = intent;
+    setPendingAccountBusy(true); setBusyProvider(intent.kind === 'provider' ? intent.id : undefined);
+    void run(async () => {
+      try {await portico();}
+      finally {
+        if (lifetime.current && stageRef.current !== 'portico') {
+          if (pendingIntent.current === intent) pendingIntent.current = undefined;
+          setPendingAccountBusy(false); setBusyProvider(undefined);
+        }
+      }
+    });
   };
 
   const tvDoor = Platform.isTV && tvKind === 'portico' && initialStage === 'welcome' && !onBack;
@@ -430,7 +447,7 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
   const shareDownloadPage = async () => {await Share.share({message: 'https://getportico.tv/download/'});};
 
   return {
-    latestEndedHint, preparedAuthSource, providerLoading, setProviderLoading, theme, stage, setStage, busy, error, setError,
+    latestEndedHint, preparedAuthSource, providerLoading, setProviderLoading, busyProvider, setBusyProvider, pendingAccountBusy, theme, stage, setStage, busy, error, setError,
     accountEnded, address, setAddress, username, setUsername, password, setPassword, code, setCode, wrongCodeTimer,
     ...openings,
     setupAddress, acceptTerms, setAcceptTerms, setupPasswordConfirm, setSetupPasswordConfirm,

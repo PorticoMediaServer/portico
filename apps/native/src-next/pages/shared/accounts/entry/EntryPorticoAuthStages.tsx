@@ -13,14 +13,14 @@ const t = defaultI18n.t;
 /** Renders Portico Account sign-in, two-step verification, password reset, registration, email verify, provider completion, and contact verify stages. */
 export function renderEntryPorticoAuthStage({view, kit}: EntryStageContext): React.ReactElement | null | undefined {
   const {
-    preparedAuthSource, setProviderLoading, theme, stage, setStage, busy, setError,
+    preparedAuthSource, setProviderLoading, busyProvider, setBusyProvider, pendingAccountBusy, theme, stage, setStage, busy, setError,
     username, setUsername, password, setPassword, code, setCode,
     usernameUnavailable, setUsernameUnavailable, registerOpening, verifyOpening, setVerifyOpening, verifyOpeningRef,
     providerOpening, providerUsernameUnavailable, setProviderUsernameUnavailable, factorOpening,
     acceptTerms, name, setName, email, setEmail, masked, setMasked,
     invitationIntent, invitationSwitch, options, transaction, setTransaction,
     recovery, setRecovery, recoveryCode, setRecoveryCode,
-    memberFactorOperation, stopMemberMove,
+    memberMoveRef, memberOperation, memberFactorOperation, stopMemberMove,
     lifetime, operation, account, busyRef, stageRef, registerOpeningRef, providerOpeningRef, registerDraftRev,
     contact, factorKind, acting, run, back, consume, directory, intentRunner, setProviderNotice,
     requestReset, submitTVFactor, action, tvDevice, openLegalLink, providerOffered,
@@ -91,19 +91,23 @@ export function renderEntryPorticoAuthStage({view, kit}: EntryStageContext): Rea
       && (!ticket || (ticket.active && invitationIntent.current === ticket.entry));
     // Apple and Google are always offered; one Services has not turned on, or this device can't open, says so plainly.
     const onProvider = (id: 'apple' | 'google') => {
-      if (!current() || busy) return;
-      if (!availableProviders.some(value => value.id === id)) {setProviderNotice(id); return;}
-      setProviderNotice(undefined); void run(async () => {
+      if (busy) return;
+      if (!current()) {setBusyProvider(undefined); return;}
+      if (!availableProviders.some(value => value.id === id)) {setBusyProvider(undefined); setProviderNotice(id); return;}
+      setProviderNotice(undefined); setBusyProvider(id); void run(async () => {
         if (!current() || !source) return;
-        setProviderLoading(source);
+        const settlingToDirectory = () => current() && !ticket
+          && !(memberMoveRef.current && memberOperation.current === operation.current && memberMoveRef.current.getSnapshot().phase === 'portico');
         try {
-          const tx = await source.provider(id, current); if (!current()) return; setTransaction(tx);
+          const tx = await source.provider(id, current, () => {if (settlingToDirectory()) setProviderLoading(source);});
+          if (!current()) return; setTransaction(tx);
           if (tx.status === 'verified' && !tx.needsUsername && !tx.mfaRequired) {
+            if (settlingToDirectory()) setProviderLoading(source);
             const caller = new AbortController(); await source.finishProvider(undefined, undefined, undefined, {signal: caller.signal, isCurrent: current});
             if (current()) await directory();
           } else if (current()) setStage('provider');
         } catch (err) {if (current()) throw err;}
-        finally {if (lifetime.current) setProviderLoading(value => value === source ? undefined : value);}
+        finally {if (lifetime.current) {setProviderLoading(value => value === source ? undefined : value); setBusyProvider(undefined);}}
       });
     };
     const onContinue = () => {
@@ -122,7 +126,7 @@ export function renderEntryPorticoAuthStage({view, kit}: EntryStageContext): Rea
       else if (intent.kind === 'forgot') onForgot();
       else onCreate();
     };
-    return <SignInPage busy={busy} error={status ?? providerNoticeView} onOpenLink={openLegalLink}
+    return <SignInPage busy={busy || pendingAccountBusy} busyProvider={busyProvider} error={status ?? providerNoticeView} onOpenLink={openLegalLink}
       passwordEnabled={!!authOptions?.password} registration={!!authOptions?.registration} recovery={authOptions?.recovery !== false}
       username={username} password={password} onUsernameChange={value => {if (current()) setUsername(value);}} onPasswordChange={value => {if (current()) setPassword(value);}}
       onProvider={onProvider} onContinue={onContinue} onForgot={onForgot} onCreate={onCreate}

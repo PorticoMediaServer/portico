@@ -15,7 +15,7 @@ const t = defaultI18n.t;
 export function renderEntryWelcomeStage({view, props, kit}: EntryStageContext): React.ReactElement | null | undefined {
   const {onBack, endedSignIn, resumeAccount} = props;
   const {
-    latestEndedHint, theme, stage, setStage, busy, setError, address, setAddress, username, setUsername,
+    latestEndedHint, busyProvider, pendingAccountBusy, theme, stage, setStage, busy, setError, address, setAddress, username, setUsername,
     password, setPassword, setCode, server, endedTarget, tvKind, requiredSetup, setRequiredSetup,
     memberMoveRef, memberOperation, lifetime, operation, account, busyRef, stageRef, stageError,
     accountWorkspace, retireAccountWorkspace, accountScope, acting, run, reset, openInvitationEntry,
@@ -100,7 +100,7 @@ export function renderEntryWelcomeStage({view, props, kit}: EntryStageContext): 
   }
 
   if (stage === 'welcome') {
-    return <SignInPage busy={busy} error={status ?? providerNoticeView} onOpenLink={openLegalLink}
+    return <SignInPage busy={busy || pendingAccountBusy} busyProvider={busyProvider} error={status ?? providerNoticeView} onOpenLink={openLegalLink}
       passwordEnabled registration recovery username={username} password={password}
       onUsernameChange={value => {if (lifetime.current && stageRef.current === 'welcome') setUsername(value);}}
       onPasswordChange={value => {if (lifetime.current && stageRef.current === 'welcome') setPassword(value);}}
