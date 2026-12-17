@@ -415,6 +415,28 @@ def verify_staged(platform: str, dest: pathlib.Path) -> None:
     log(f"verified staged {platform} bundle ({len(recorded)} files)")
 
 
+def refresh_staged_mpv_manifest(mpv_dir: pathlib.Path) -> bool:
+    manifest_path = mpv_dir / "manifest.json"
+    if not manifest_path.is_file():
+        return False
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    if (
+        not isinstance(manifest, dict)
+        or isinstance(manifest.get("schemaVersion"), bool)
+        or manifest.get("schemaVersion") != 1
+        or manifest.get("platform") not in ("windows-x64", "macos-arm64")
+    ):
+        return False
+    manifest["signed"] = True
+    manifest["files"] = build_file_inventory(mpv_dir)
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    log(f"refreshed signed manifest {manifest_path}")
+    return True
+
+
 def _add_tar_bytes(tf: tarfile.TarFile, arcname: str, data: bytes, mode: int = 0o644) -> None:
     info = tarfile.TarInfo(name=arcname)
     info.size = len(data)
@@ -654,6 +676,7 @@ def sign_windows(paths: list[pathlib.Path], dry_run: bool = False, check_configu
                 ]
             )
             run_cmd([signtool, "verify", "/pa", "/v", str(path)])
+            refresh_staged_mpv_manifest(path.parent)
     return 0
 
 
@@ -811,12 +834,7 @@ def sign_macos(
                 ]
             )
         # Refresh mpv/manifest.json with final post-codesign hashes BEFORE sealing Portico.app.
-        mpv_manifest_path = mpv_dir / "manifest.json"
-        if mpv_manifest_path.is_file():
-            mpv_manifest = json.loads(mpv_manifest_path.read_text(encoding="utf-8"))
-            mpv_manifest["signed"] = True
-            mpv_manifest["files"] = build_file_inventory(mpv_dir)
-            mpv_manifest_path.write_text(json.dumps(mpv_manifest, indent=2) + "\n", encoding="utf-8")
+        refresh_staged_mpv_manifest(mpv_dir)
         run_cmd(
             [
                 "codesign",

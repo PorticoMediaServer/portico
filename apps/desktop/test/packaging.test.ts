@@ -336,3 +336,144 @@ lock = {
     rmSync(tmp, {recursive: true, force: true});
   }
 });
+
+test('refresh_staged_mpv_manifest updates post-signing windows-x64 manifest and ignores non-manifest dirs', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'portico-desktop-refresh-test-'));
+  try {
+    const cacheDir = join(tmp, 'cache');
+    mkdirSync(cacheDir, {recursive: true});
+    const fixtureScript = `
+import hashlib, json, pathlib, zipfile
+cache = pathlib.Path(${JSON.stringify(cacheDir)})
+gpl = pathlib.Path(${JSON.stringify(join(TAURI_ROOT, 'licenses/GPL-2.0.txt'))}).read_bytes()
+def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+win_zip = cache / 'mpv-win.zip'
+with zipfile.ZipFile(win_zip, 'w') as z:
+    z.writestr('mpv.exe', b'MZunsigned-mpv-exe')
+    z.writestr('LICENSE.GPL', gpl)
+mpv_src = cache / 'mpv-0.42.0.tar.gz'
+mpv_src.write_bytes(b'fake-mpv-source-tarball')
+lock = {
+  'schemaVersion': 1,
+  'mpv': {
+    'version': '0.42.0',
+    'tag': 'v0.42.0',
+    'license': 'GPL-2.0-or-later',
+    'source': {'file': mpv_src.name, 'url': 'https://example.invalid/mpv.tar.gz', 'sha256': sha(mpv_src), 'size': mpv_src.stat().st_size},
+    'platforms': {
+      'windows-x64': {'file': win_zip.name, 'url': 'https://example.invalid/win.zip', 'sha256': sha(win_zip), 'size': win_zip.stat().st_size, 'binaryMember': 'mpv.exe', 'licenseMember': 'LICENSE.GPL'},
+    },
+  },
+}
+(cache / 'lock.json').write_text(json.dumps(lock))
+`;
+    execFileSync(PYTHON, ['-c', fixtureScript]);
+
+    const stageWin = join(tmp, 'stage-win');
+    execFileSync(PYTHON, [
+      PACKAGER,
+      'stage-mpv',
+      '--platform',
+      'windows-x64',
+      '--dest',
+      stageWin,
+      '--lock',
+      join(cacheDir, 'lock.json'),
+      '--cache-dir',
+      cacheDir,
+    ]);
+    execFileSync(PYTHON, [PACKAGER, 'verify-staged', '--platform', 'windows-x64', '--dest', stageWin]);
+
+    const manifestPath = join(stageWin, 'manifest.json');
+    const beforeManifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    assert.equal(beforeManifest.signed, undefined);
+    const beforeMpv = beforeManifest.files.find((f: {path: string}) => f.path === 'mpv.exe');
+    assert.ok(beforeMpv);
+
+    // Simulate in-place Authenticode signing modifying mpv.exe bytes and size.
+    const signedBytes = Buffer.from('MZunsigned-mpv-exe-plus-authenticode-pkcs7-signature-blob');
+    writeFileSync(join(stageWin, 'mpv.exe'), signedBytes);
+    assert.throws(() =>
+      execFileSync(PYTHON, [PACKAGER, 'verify-staged', '--platform', 'windows-x64', '--dest', stageWin], {stdio: 'pipe'}),
+    );
+
+    // Non-manifest and unrelated-manifest directories must be left completely untouched.
+    const noManifestDir = join(tmp, 'no-manifest');
+    mkdirSync(noManifestDir, {recursive: true});
+    writeFileSync(join(noManifestDir, 'portico-desktop.exe'), 'exe');
+
+    const unrelatedDir = join(tmp, 'unrelated-manifest');
+    mkdirSync(unrelatedDir, {recursive: true});
+    const unrelatedContent = '{"name":"unrelated","schemaVersion":1,"platform":"linux-x64"}\n';
+    writeFileSync(join(unrelatedDir, 'manifest.json'), unrelatedContent);
+
+    const invalidJsonDir = join(tmp, 'invalid-manifest');
+    mkdirSync(invalidJsonDir, {recursive: true});
+    const invalidContent = 'not-json';
+    writeFileSync(join(invalidJsonDir, 'manifest.json'), invalidContent);
+
+    const refreshScript = `
+import importlib.util, pathlib
+spec = importlib.util.spec_from_file_location('pkg_desktop', ${JSON.stringify(PACKAGER)})
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+assert mod.refresh_staged_mpv_manifest(pathlib.Path(${JSON.stringify(stageWin)})) is True
+assert mod.refresh_staged_mpv_manifest(pathlib.Path(${JSON.stringify(noManifestDir)})) is False
+assert mod.refresh_staged_mpv_manifest(pathlib.Path(${JSON.stringify(unrelatedDir)})) is False
+assert mod.refresh_staged_mpv_manifest(pathlib.Path(${JSON.stringify(invalidJsonDir)})) is False
+`;
+    const refreshOut = execFileSync(PYTHON, ['-c', refreshScript], {encoding: 'utf8'});
+    assert.ok(refreshOut.includes('[package-desktop] refreshed signed manifest '), `expected refresh log in: ${refreshOut}`);
+
+    const afterManifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    assert.equal(afterManifest.signed, true);
+    const afterMpv = afterManifest.files.find((f: {path: string}) => f.path === 'mpv.exe');
+    assert.ok(afterMpv);
+    assert.equal(afterMpv.size, signedBytes.length);
+    assert.equal(afterMpv.sha256, createHash('sha256').update(signedBytes).digest('hex'));
+    assert.notEqual(afterMpv.sha256, beforeMpv.sha256);
+    assert.notEqual(afterMpv.size, beforeMpv.size);
+
+    execFileSync(PYTHON, [PACKAGER, 'verify-staged', '--platform', 'windows-x64', '--dest', stageWin]);
+
+    assert.equal(existsSync(join(noManifestDir, 'manifest.json')), false);
+    assert.equal(readFileSync(join(unrelatedDir, 'manifest.json'), 'utf8'), unrelatedContent);
+    assert.equal(readFileSync(join(invalidJsonDir, 'manifest.json'), 'utf8'), invalidContent);
+
+    // Also verify sign_windows invokes refresh_staged_mpv_manifest after verifying a signed file.
+    const resignedBytes = Buffer.from('MZunsigned-mpv-exe-plus-second-authenticode-signature');
+    const signWindowsScript = `
+import importlib.util, pathlib
+spec = importlib.util.spec_from_file_location('pkg_desktop', ${JSON.stringify(PACKAGER)})
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.locate_signtool = lambda: 'signtool.exe'
+mod.locate_azure_dlib = lambda: 'Azure.CodeSigning.Dlib.dll'
+calls = []
+def fake_run_cmd(cmd, cwd=None, env=None):
+    calls.append(cmd)
+    if cmd[1] == 'sign':
+        pathlib.Path(cmd[-1]).write_bytes(${JSON.stringify(resignedBytes.toString('utf8'))}.encode('utf-8'))
+mod.run_cmd = fake_run_cmd
+rc = mod.sign_windows([pathlib.Path(${JSON.stringify(join(stageWin, 'mpv.exe'))})])
+assert rc == 0
+assert [c[1] for c in calls] == ['sign', 'verify']
+`;
+    execFileSync(PYTHON, ['-c', signWindowsScript], {
+      env: {
+        ...process.env,
+        AZURE_SIGNING_ENDPOINT: 'https://eus.codesigning.azure.net/',
+        AZURE_SIGNING_ACCOUNT_NAME: 'portico-signing',
+        AZURE_SIGNING_CERT_PROFILE: 'portico-desktop',
+      },
+    });
+    const resignedManifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    assert.equal(resignedManifest.signed, true);
+    const resignedMpv = resignedManifest.files.find((f: {path: string}) => f.path === 'mpv.exe');
+    assert.equal(resignedMpv.size, resignedBytes.length);
+    assert.equal(resignedMpv.sha256, createHash('sha256').update(resignedBytes).digest('hex'));
+    execFileSync(PYTHON, [PACKAGER, 'verify-staged', '--platform', 'windows-x64', '--dest', stageWin]);
+  } finally {
+    rmSync(tmp, {recursive: true, force: true});
+  }
+});
