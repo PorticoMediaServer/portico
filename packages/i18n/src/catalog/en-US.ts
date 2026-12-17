@@ -1223,7 +1223,7 @@ export const enUS = {
   'auth.whosWatchingOnServer': 'Who’s watching on {server}?',
   'auth.enterVerificationCode': 'Enter your verification code',
   'auth.chooseUsername': 'Choose a username',
-  'auth.welcomeHome': 'Welcome home.',
+  'auth.welcomeHome': 'Sign In To Portico',
   'auth.accountLead': 'Sign in with your Portico Account to access servers shared with you.',
   'pin.fourDigit': 'Four-digit PIN',
   'portico.landing.pickTitle': 'Choose a server',
