@@ -177,6 +177,7 @@ test('scripts/package-desktop.py overlays, signing hooks, staging, verification,
     assert.equal(oidcMeta.CertificateProfileName, 'portico-desktop');
     assert.deepEqual(oidcMeta.ExcludeCredentials, [
       'ManagedIdentityCredential',
+      'WorkloadIdentityCredential',
       'InteractiveBrowserCredential',
       'VisualStudioCredential',
       'VisualStudioCodeCredential',
@@ -184,6 +185,30 @@ test('scripts/package-desktop.py overlays, signing hooks, staging, verification,
       'AzurePowerShellCredential',
       'AzureDeveloperCliCredential',
     ]);
+
+    // Verify locate_azure_dlib prefers Microsoft.ArtifactSigning.Client* over legacy Microsoft.Trusted.Signing.Client*
+    const dlibRoot = join(tmp, 'dlib-search');
+    const legacyDlib = join(dlibRoot, 'Microsoft.Trusted.Signing.Client.1.0.50/bin/x64/Azure.CodeSigning.Dlib.dll');
+    const artifactDlib = join(dlibRoot, 'Microsoft.ArtifactSigning.Client.1.0.151/bin/x64/Azure.CodeSigning.Dlib.dll');
+    mkdirSync(join(dlibRoot, 'Microsoft.Trusted.Signing.Client.1.0.50/bin/x64'), {recursive: true});
+    writeFileSync(legacyDlib, 'legacy');
+    const locateCheck = `
+import importlib.util, pathlib
+spec = importlib.util.spec_from_file_location('pkg_desktop', ${JSON.stringify(PACKAGER)})
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+assert pathlib.Path(mod.locate_azure_dlib({}, search_roots=[${JSON.stringify(dlibRoot)}])) == pathlib.Path(${JSON.stringify(legacyDlib)})
+art = pathlib.Path(${JSON.stringify(artifactDlib)})
+art.parent.mkdir(parents=True, exist_ok=True)
+art.write_text('artifact')
+assert pathlib.Path(mod.locate_azure_dlib({}, search_roots=[${JSON.stringify(dlibRoot)}])) == art
+try:
+    mod.locate_azure_dlib({}, search_roots=[${JSON.stringify(join(tmp, 'empty-dlib'))}])
+    raise AssertionError('expected SystemExit')
+except SystemExit as exc:
+    assert 'Microsoft.ArtifactSigning.Client' in str(exc), str(exc)
+`;
+    execFileSync(PYTHON, ['-c', locateCheck]);
 
     const winDrySecret = execFileSync(PYTHON, [PACKAGER, 'sign-windows', '--dry-run', '--paths', fakeExe], {
       env: {

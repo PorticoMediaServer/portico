@@ -557,33 +557,41 @@ def locate_signtool() -> str:
     raise AssertionError("unreachable")
 
 
-def locate_azure_dlib(env: dict[str, str] | None = None) -> str:
+def locate_azure_dlib(
+    env: dict[str, str] | None = None,
+    search_roots: list[str] | None = None,
+) -> str:
     environ = os.environ if env is None else env
     explicit = (environ.get("AZURE_SIGNING_DLIB") or environ.get("AZURE_TRUSTED_SIGNING_DLIB") or "").strip()
     if explicit:
         if not pathlib.Path(explicit).is_file():
             fail(f"AZURE_SIGNING_DLIB does not exist: {explicit}")
         return explicit
-    search_roots = [
-        environ.get("LOCALAPPDATA", ""),
-        environ.get("USERPROFILE", ""),
-        r"C:\Program Files",
-        r"C:\ProgramData",
-    ]
-    for root in search_roots:
-        if not root:
-            continue
-        matches = sorted(
-            glob.glob(
-                os.path.join(root, "**", "Microsoft.Trusted.Signing.Client*", "bin", "x64", "Azure.CodeSigning.Dlib.dll"),
-                recursive=True,
-            ),
-            reverse=True,
-        )
-        if matches:
-            return matches[0]
+    roots = (
+        [
+            environ.get("LOCALAPPDATA", ""),
+            environ.get("USERPROFILE", ""),
+            r"C:\Program Files",
+            r"C:\ProgramData",
+        ]
+        if search_roots is None
+        else search_roots
+    )
+    for pkg_pattern in ("Microsoft.ArtifactSigning.Client*", "Microsoft.Trusted.Signing.Client*"):
+        for root in roots:
+            if not root:
+                continue
+            matches = sorted(
+                glob.glob(
+                    os.path.join(root, "**", pkg_pattern, "bin", "x64", "Azure.CodeSigning.Dlib.dll"),
+                    recursive=True,
+                ),
+                reverse=True,
+            )
+            if matches:
+                return matches[0]
     fail(
-        "Azure.CodeSigning.Dlib.dll not found; set AZURE_SIGNING_DLIB or install Microsoft.Trusted.Signing.Client"
+        "Azure.CodeSigning.Dlib.dll not found; set AZURE_SIGNING_DLIB or install Microsoft.ArtifactSigning.Client"
     )
     raise AssertionError("unreachable")
 
@@ -609,6 +617,7 @@ def sign_windows(paths: list[pathlib.Path], dry_run: bool = False, check_configu
     if not os.environ.get("AZURE_CLIENT_SECRET", "").strip():
         metadata["ExcludeCredentials"] = [
             "ManagedIdentityCredential",
+            "WorkloadIdentityCredential",
             "InteractiveBrowserCredential",
             "VisualStudioCredential",
             "VisualStudioCodeCredential",

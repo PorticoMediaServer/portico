@@ -40,7 +40,7 @@ Every product in a release shares one SemVer version chosen by the person who st
 - The server does not install updates automatically today. When an updater exists, it must verify the sealed manifest.
 
 **Signing:**
-- **Windows Server and Desktop (optional Azure Artifact Signing via OIDC):** Authenticode-signs `portico-server.exe` and `Portico-Media-Server-Windows-x64-Setup.exe` (via `Azure/artifact-signing-action`) and `Portico-Desktop-Windows-x64.exe` (via `Microsoft.Trusted.Signing.Client` + `signtool` invoked by `scripts/package-desktop.py sign-windows`, excluding IMDS/IDE credentials in OIDC mode so `AzureCliCredential` resolves immediately) using `Azure/login` (OIDC, `id-token: write`, zero client secrets) when all six GitHub repository variables are configured:
+- **Windows Server and Desktop (optional Azure Artifact Signing via OIDC):** Authenticode-signs `portico-server.exe` and `Portico-Media-Server-Windows-x64-Setup.exe` (via `Azure/artifact-signing-action`) and `Portico-Desktop-Windows-x64.exe` (via `Microsoft.ArtifactSigning.Client` + `signtool` invoked by `scripts/package-desktop.py sign-windows`, excluding IMDS/IDE credentials in OIDC mode so `AzureCliCredential` resolves immediately) using `Azure/login` (OIDC, `id-token: write`, zero client secrets) when all six GitHub repository variables are configured:
   - `AZURE_CLIENT_ID` (Entra ID App Registration client ID with federated credentials for `release-seal` / `main`)
   - `AZURE_TENANT_ID`
   - `AZURE_SUBSCRIPTION_ID`
