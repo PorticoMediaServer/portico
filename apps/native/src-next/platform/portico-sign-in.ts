@@ -143,8 +143,9 @@ export class NativePorticoSignIn {
     await Linking.openURL(hostedUrl + '/reset');
     this.checkCaller(callerCurrent);
   }
-  /** The same entry point used by phone/tablet and TV account buttons. */
-  async provider(provider: IdentityProvider, callerCurrent?: () => boolean): Promise<IdentityTransaction> {
+  /** The same entry point used by phone/tablet and TV account buttons. `onSettling` fires only after the
+   * provider sheet/browser has returned a valid assertion or callback, right as Portico Services settles it. */
+  async provider(provider: IdentityProvider, callerCurrent?: () => boolean, onSettling?: () => void): Promise<IdentityTransaction> {
     this.checkCaller(callerCurrent);
     if (!this.offered.includes(provider)) throw new CodedError('unavailable', 'native_provider_unavailable');
     if (this.providerStarting || this.authenticating) throw new CodedError('busy', 'native_account_attempt_active');
@@ -169,6 +170,7 @@ export class NativePorticoSignIn {
       } else throw new CodedError('invalid_response', 'native_provider_start_invalid');
       const flow = {provider, proof, expiresAt: started.expiresAt, suggestedName};
       this.providerFlow = flow;
+      onSettling?.();
       let needsUsername = false, mfaRequired = false;
       try {await this.finishProvider(undefined, suggestedName, undefined, {signal: this.abort.signal, isCurrent: callerCurrent ?? (() => true)});}
       catch (error) {

@@ -7,9 +7,9 @@ import {ProviderButton} from '../../../kit/accounts/ProviderButton';
 
 /** auth.html frame 4, the first screen a signed-out phone or tablet shows. Apple and Google are always drawn; the
  * screen that owns it says plainly when one is not available yet. */
-export function SignInPage({busy, error, passwordEnabled, registration, recovery, username, password,
+export function SignInPage({busy, busyProvider, error, passwordEnabled, registration, recovery, username, password,
   onUsernameChange, onPasswordChange, onContinue, onProvider, onForgot, onCreate, onLocal, onRetry, onOpenLink}: {
-  busy: boolean; error?: React.ReactNode; passwordEnabled: boolean;
+  busy: boolean; busyProvider?: 'apple' | 'google'; error?: React.ReactNode; passwordEnabled: boolean;
   registration: boolean; recovery: boolean; username: string; password: string;
   onUsernameChange: (value: string) => void; onPasswordChange: (value: string) => void;
   onContinue: () => void; onProvider: (id: 'apple' | 'google') => void; onForgot: () => void; onCreate: () => void; onLocal: () => void; onRetry?: () => void; onOpenLink: (url: string) => void;
@@ -19,7 +19,7 @@ export function SignInPage({busy, error, passwordEnabled, registration, recovery
     {error}
     {onRetry && <Button testID="accounts-auth-retry" variant="glass" align="stretch" disabled={busy} onPress={onRetry}>{t('action.tryAgain')}</Button>}
     <AccountFields>
-      {(['apple', 'google'] as const).map(id => <ProviderButton key={id} provider={id} testID={`accounts-auth-${id}`} busy={busy}
+      {(['apple', 'google'] as const).map(id => <ProviderButton key={id} provider={id} testID={`accounts-auth-${id}`} busy={busy} loading={busy && busyProvider === id}
         label={t(id === 'google' ? 'auth.signInWithGoogle' : 'auth.signInWithApple')} onPress={() => onProvider(id)}/>)}
     </AccountFields>
     {passwordEnabled && <>

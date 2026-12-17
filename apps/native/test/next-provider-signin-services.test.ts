@@ -173,3 +173,21 @@ test('Google rejects an unrelated return or an opening retired while its browser
     assert.equal(f.calls.length, 1); assert.equal(f.adopted(), 0); f.source.dispose();
   }
 });
+
+test('onSettling fires only after the provider sheet or browser returns a valid assertion, never before or on failure', async () => {
+  for (const provider of ['google', 'apple'] as const) {
+    const events: string[] = [];
+    const f = await fixture(provider === 'apple', () => {events.push('complete'); return [200, {tokens}];}, provider);
+    if (provider === 'google') f.onBrowser(() => events.push('browser'));
+    else f.onSheet(() => events.push('apple-sheet'));
+    await f.source.provider(provider, () => true, () => events.push('settling'));
+    assert.deepEqual(events, [provider === 'google' ? 'browser' : 'apple-sheet', 'settling', 'complete']);
+    f.source.dispose();
+  }
+  const invalid = await fixture(false, () => [200, {tokens}], 'google');
+  let settled = 0;
+  invalid.setBrowser(`portico://account-return?transactionId=other&code=${code}`);
+  await assert.rejects(invalid.source.provider('google', () => true, () => {settled++;}));
+  assert.equal(settled, 0);
+  invalid.source.dispose();
+});
