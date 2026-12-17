@@ -295,9 +295,10 @@ jobs:
             if [ -f dist/Portico-Desktop-Windows-x64.exe ]; then
               signed_setup_win="$(cygpath -w dist/Portico-Desktop-Windows-x64.exe)"
               installed_exe_win="$(cygpath -w "$install_dir/portico-desktop.exe")"
+              installed_mpv_win="$(cygpath -w "$install_dir/mpv/mpv.exe")"
               cat > "$RUNNER_TEMP/verify-authenticode.ps1" <<'PS1'
           $ErrorActionPreference = 'Stop'
-          foreach ($exe in $env:SIGNED_SETUP, $env:INSTALLED_EXE) {
+          foreach ($exe in $env:SIGNED_SETUP, $env:INSTALLED_EXE, $env:INSTALLED_MPV) {
             $sig = Get-AuthenticodeSignature -FilePath $exe
             Write-Host "$exe : $($sig.Status) ($($sig.SignerCertificate.Subject))"
             if ($sig.Status -ne 'Valid') {
@@ -305,7 +306,7 @@ jobs:
             }
           }
           PS1
-              SIGNED_SETUP="$signed_setup_win" INSTALLED_EXE="$installed_exe_win" pwsh -NoProfile -NonInteractive -File "$(cygpath -w "$RUNNER_TEMP/verify-authenticode.ps1")"
+              SIGNED_SETUP="$signed_setup_win" INSTALLED_EXE="$installed_exe_win" INSTALLED_MPV="$installed_mpv_win" pwsh -NoProfile -NonInteractive -File "$(cygpath -w "$RUNNER_TEMP/verify-authenticode.ps1")"
             fi
             if [ -f "$install_dir/uninstall.exe" ]; then
               uninst_win="$(cygpath -w "$install_dir/uninstall.exe")"
