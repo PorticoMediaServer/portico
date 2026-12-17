@@ -29,7 +29,7 @@
     <Group id="nearbyStop" focusable="true"/>
     <Group id="door">
       <Poster id="doorMark" uri="pkg:/images/wordmark.png" width="176" height="40"/>
-      <Label id="welcome" text="Welcome home."/>
+      <Label id="welcome" text="Sign In To Portico"/>
       <ButtonRow id="doorButtons"/>
       <Label id="doorNote" width="1000" wrap="true" maxLines="3"/>
     </Group>

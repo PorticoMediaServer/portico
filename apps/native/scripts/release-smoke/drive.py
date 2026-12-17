@@ -209,7 +209,7 @@ def main():
         return "launched"
 
     def sign_in():
-        assert device.wait_text(r"Welcome home|Sign in with Portico Account|Use a local server", 90), "the app drew no entry screen"
+        assert device.wait_text(r"Sign In To Portico|Sign in with Portico Account|Use a local server", 90), "the app drew no entry screen"
         if not device.tap_where(lambda node: node["id"].endswith("accounts-welcome-local")) and not device.tap_where(
                 lambda node: re.search(r"use a local server|sign in directly to a server", node["text"] + node["desc"], re.I)):
             raise AssertionError("the entry screen draws no local-server option")

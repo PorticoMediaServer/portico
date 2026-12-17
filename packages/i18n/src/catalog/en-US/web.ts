@@ -1360,7 +1360,7 @@ export const webMessages = {
   'web.setup.addLibraryScan': 'Add library',
   'web.setup.skip': 'Skip for now',
   'web.signin.accountLede': 'Sign in with your Portico Account to access servers shared with you.',
-  'web.signin.welcomeHome': 'Welcome home.',
+  'web.signin.welcomeHome': 'Sign In To Portico',
   'web.group.ownOrder': '{group, select, playlist {Playlist order} collection {Collection order} season {Episode order} row {Row order} history {Most recently played} parts {Part order} other {Default order}}',
   'web.metadata.editorLede': '{kind, select, film {Film} episode {Episode} show {Show} season {Season} album {Album} artist {Artist} song {Song} book {Audiobook} audiobook_file {Audiobook part} reading {Reading title} other {Item}} metadata. Changes stay in Portico — your media files aren’t modified.',
   'web.metadata.editorLockHelp': 'Editing a field locks it, so a refresh won’t undo your change. {unlock} it to let providers update it again.',
