@@ -791,7 +791,7 @@ export function PorticoPlayer({lease: viewLease, surfaceActive = true, pictureIn
     setSize(prev => prev.width === width && prev.height === height ? prev : {width, height});
     onLayout?.(event);
   }, [onLayout]);
-  return React.createElement(View, {...view, onLayout: laidOut},
+  return React.createElement(View, {...view, style: active ? [{backgroundColor: '#000'}, view.style] : view.style, onLayout: laidOut},
     active && viewLease ? React.createElement(LeaseSurface, {key: viewLease, heldLease: viewLease}) : null,
     active ? React.createElement(CaptionLabel, size) : null);
 }

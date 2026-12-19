@@ -102,7 +102,10 @@ export function useTVSearch({focusScope, destination, runtime, activation, explo
   // Where a vanished result section sends focus: the key that held focus when the results were last drawn.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- read with the results they belong to
   const screenStart = useMemo(() => lastKey(), [lastKey, results]);
-  useEffect(() => runtime.registerScrollToTop({kind: 'search'}, () => scroll.current?.scrollTo({y: 0, animated: !theme.reduceMotion})), [runtime, theme.reduceMotion]);
+  useEffect(() => runtime.registerScrollToTop({kind: 'search'}, () => {
+    scroll.current?.scrollTo({y: 0, animated: !theme.reduceMotion});
+    if (theme.isTV) registry.focusRegion(keyboardRow.current ?? ids.searchKeyboardRow(0));
+  }), [ids, registry, runtime, theme.isTV, theme.reduceMotion]);
   const beginVoice = () => {
     const finish = retainRecognizerReturn(registry, lastKey());
     if (!voice.begin?.(finish)) finish(false);

@@ -416,3 +416,40 @@ test('BUG-011: embedded TVServerSettingsPanel preserves Left-to-Settings-list an
     }
   }
 });
+
+test('full-screen Switch server lands focus on the preferred server once async snapshot arrives after loading (BUG-078)', async () => {
+  for (const platform of ['android', 'ios'] as const) {
+    const h = await mountChooserHarness(platform);
+    const noopProps = {
+      busy: false,
+      owner: true,
+      onSelect() {},
+      onSignOut() {},
+      onForget() {},
+      onRefresh() {},
+      onAdd() {},
+    };
+    try {
+      await h.engine.render(h.e(h.TVServerChooserPage, {
+        ...noopProps,
+        snapshot: undefined,
+        footer: (bind: any) => h.footer(bind, true),
+      }));
+      assert.equal(focusIdOf(h.engine.focused), 'refresh', `${platform} loading state focuses Refresh servers`);
+      await h.engine.render(h.e(h.TVServerChooserPage, {
+        ...noopProps,
+        snapshot: {
+          selectedServerId: 'demo',
+          servers: [
+            {id: 'demo', name: 'Portico Demo', labelKey: 'accounts.servers.portico', signIn: 'portico', signedIn: true},
+            {id: 'local-qa', name: 'Portico Local QA', labelKey: 'accounts.servers.portico', signIn: 'portico', signedIn: false},
+          ],
+        },
+        footer: (bind: any) => h.footer(bind, true),
+      }));
+      assert.equal(focusIdOf(h.engine.focused), 'server:local-qa', `${platform} loaded snapshot advances focus to preferred offered server`);
+    } finally {
+      await h.engine.unmount();
+    }
+  }
+});

@@ -529,7 +529,7 @@ function LibrarySelectionBars({store, artwork}: {store: Store; artwork: (path?: 
     {/* The library draws these bars in its toolbar's place, so the phone's action bar goes to the shell's root overlay
         layer: inside the toolbar it sat at the toolbar's foot and covered Cancel and the count. That layer is above the
         player, so the bar is not drawn while the player or listening cover is open. */}
-    {!theme.isTV && !mediaExpanded && <OverlayPortal><View pointerEvents="box-none" style={{position: 'absolute', inset: 0}}>
+    {!theme.isTV && !mediaExpanded && <OverlayPortal><View pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
       <View style={{position: 'absolute', left: 0, right: 0, bottom: 0}}><SelectionPhoneActionBar {...props} bottomInset={Math.max(34, insets.bottom)}/></View>
     </View></OverlayPortal>}
     {theme.isTV ? <View style={{marginLeft: 200, marginRight: 96}}><SelectionBar {...props}/></View> : <SelectionBar {...props}/>}

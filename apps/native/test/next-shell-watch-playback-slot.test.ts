@@ -311,7 +311,7 @@ test('old fixture runtimes without a watch reader preserve the existing full-win
   try {
     assert.deepEqual(d.picture().fullFrame, {x: 0, y: 0, width: 840, height: 880});
     assert.deepEqual(d.surface().props.expandedBounds, {x: 0, y: 0, width: 840, height: 880});
-    assert.deepEqual(nodes(d.tree).find(node => node.type === 'GestureDetector').props.children.props.style, {position: 'absolute', inset: 0});
+    assert.deepEqual(nodes(d.tree).find(node => node.type === 'GestureDetector').props.children.props.style, {position: 'absolute', top: 0, right: 0, bottom: 0, left: 0});
     assert.equal(d.callbacks.length, 0);
   } finally {await d.close();}
 });

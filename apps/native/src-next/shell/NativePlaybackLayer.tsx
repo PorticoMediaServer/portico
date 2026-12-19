@@ -446,15 +446,16 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
     }
     if (slot.current) onSlot(slot.current);
     measureExpandedSlot();
-  }} pointerEvents="box-none" testID="native-persistent-playback" style={{position: 'absolute', inset: 0, zIndex: theme.layers.player}}>
-    <Animated.View pointerEvents="box-none" style={[{position: 'absolute', inset: 0}, dockMotion]}>
+  }} pointerEvents="box-none" testID="native-persistent-playback" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.player}}>
+    <Animated.View pointerEvents="box-none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, dockMotion]}>
+      {theme.isTV && isVideo && !docked && <View testID="native-tv-player-backdrop" pointerEvents="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#000'}}/>}
       <PlayerMorph controller={morph} fence={pictureFence} docked={docked} fullFrame={fullFrame} dockFrame={dockSlot ?? (pictureFence ? estimatedDockFrame : undefined) ?? fullFrame}>
         {context => <Surface dockBounds={pictureFence && (dockSlot || collapsingVideo) ? context.bounds : undefined} expandedBounds={pictureFence && expandedReady ? context.bounds : undefined} docked={context.docked || (!expandedReady && !!dockSlot)} subtitlesVisible={context.subtitlesVisible} subtitleBottomInset={!context.docked && expandedReady ? subtitleBottomInset : 0} surfaceActive={!!pictureFence && context.surfaceActive}/>}
       </PlayerMorph>
       {pictureFence && local?.expanded && !theme.isTV && expandedReady && <GestureDetector gesture={morph.gesture}>
-        <View accessible={false} style={watch ? {position: 'absolute', left: fullFrame.x, top: fullFrame.y, width: fullFrame.width, height: fullFrame.height} : {position: 'absolute', inset: 0}}/>
+        <View accessible={false} style={watch ? {position: 'absolute', left: fullFrame.x, top: fullFrame.y, width: fullFrame.width, height: fullFrame.height} : {position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/>
       </GestureDetector>}
-      <View pointerEvents="box-none" style={{position: 'absolute', inset: 0}}>
+      <View pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
         {(!theme.isTV || (!nowPlaying && !dockedLocal?.expanded && !tvStarting)) && <DockHost testID={theme.isTV && fence ? focusTestID(tvFocusIds(authority).surface('playback'), JSON.stringify(fence)) : undefined} dock={adapter.dock} snapshot={dockSnapshot} progressSource={progressSource} presentation={{local: presentation,remote:remotePresentation}} castView={castView} morph={morph} onVideoSlot={onSlot} contentInset={contentInset}
           visible={snapshot.pictureInPicture?.active !== true && !dockSuppressed}
           tvExpanded={!!dockedLocal?.expanded} tvRailExpanded={tvRailExpanded} returningFromPlayer={!!fence && !!returnedListening.current && sameFence(fence, returnedListening.current)}

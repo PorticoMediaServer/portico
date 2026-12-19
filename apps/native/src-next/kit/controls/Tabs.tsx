@@ -63,8 +63,12 @@ export function Tabs({items, value, defaultValue, onValueChange, disabled, passi
   const strip = (children: React.ReactNode) => pivot
     ? <View testID={testID ? `${testID}-capsule` : undefined} style={styles.pivotCapsule}>
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.pivotBackdrop]}>
-          <BlurView pointerEvents="none" style={StyleSheet.absoluteFill} blurType="dark" blurAmount={18} reducedTransparencyFallbackColor="rgba(7,16,24,0.72)"/>
-          {glassRecipe().nativeBlur ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, {backgroundColor: 'rgba(7,16,24,0.42)'}]}/> : null}
+          {glassRecipe().nativeBlur
+            ? <>
+                <BlurView pointerEvents="none" style={StyleSheet.absoluteFill} blurType="dark" blurAmount={18} reducedTransparencyFallbackColor="rgba(7,16,24,0.72)"/>
+                <View pointerEvents="none" style={[StyleSheet.absoluteFill, {backgroundColor: 'rgba(7,16,24,0.42)'}]}/>
+              </>
+            : <View pointerEvents="none" style={[StyleSheet.absoluteFill, {backgroundColor: 'rgba(7,16,24,0.72)'}]}/>}
         </View>
         <View focusable={false} style={stripStyle} accessibilityRole={passive ? undefined : 'tablist'} accessibilityLabel={accessibilityLabel}>{children}</View>
       </View>

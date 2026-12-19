@@ -62,7 +62,7 @@ export function HomeSelectionBars({controller, runtime, ownerTag, reportError}: 
     },
     actions, menu, onMenuChange: setMenu, ownerTag,
     topInset: insets.top, fourthSlot};
-  return <View pointerEvents="box-none" style={{position: 'absolute', inset: 0, zIndex: theme.layers.navigation + 1}}>
+  return <View pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.navigation + 1}}>
     <View style={theme.isTV ? {position: 'absolute', left: 200, right: 96, top: 58} : {position: 'absolute', left: 0, right: 0, top: 0}}><SelectionBar {...props}/></View>
     {!theme.isTV && <View style={{position: 'absolute', left: 0, right: 0, bottom: 0}}><SelectionPhoneActionBar actions={props.actions} onAction={props.onAction} onMenuChange={setMenu} fourthSlot={props.fourthSlot} bottomInset={Math.max(34, insets.bottom)}/></View>}
   </View>;

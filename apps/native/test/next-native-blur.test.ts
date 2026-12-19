@@ -17,7 +17,7 @@ const compiledBlur = require('@babel/core').transformSync(await readFile(blurFil
   plugins: [require.resolve('@babel/plugin-transform-modules-commonjs')],
 }).code;
 
-type PlatformState = {OS: 'android' | 'ios'; isTV: boolean};
+type PlatformState = {OS: 'android' | 'ios' | 'kepler'; isTV: boolean};
 
 function loadBlur(platform: PlatformState, initialLite = false) {
   let lite = initialLite;
@@ -158,5 +158,22 @@ test('Apple platforms keep hardware NativeBlurView and switch to translucent Vie
     assert.deepEqual(tvos.tree.props.style, [{flex: 1}, {backgroundColor: 'rgba(12, 24, 34, 0.88)'}]);
   } finally {
     await tvos.unmount();
+  }
+});
+
+test('Vega Kepler renders a translucent View fallback even when lite effects is false (BUG-079)', async () => {
+  const {BlurView} = loadBlur({OS: 'kepler', isTV: true}, false);
+  const pivot = await renderBlur(BlurView, {
+    style: {position: 'absolute'},
+    pointerEvents: 'none',
+    blurType: 'dark',
+    blurAmount: 18,
+    reducedTransparencyFallbackColor: 'rgba(7,16,24,0.72)',
+  });
+  try {
+    assert.equal(pivot.tree.type, 'View');
+    assert.deepEqual(pivot.tree.props.style, [{position: 'absolute'}, {backgroundColor: 'rgba(7,16,24,0.72)'}]);
+  } finally {
+    await pivot.unmount();
   }
 });

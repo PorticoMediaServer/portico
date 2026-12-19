@@ -30,5 +30,5 @@ export function ShellUnreachableLine({reachability, serverName, layout, hidden}:
     message={name ? <Text>{t('next.overlays.unreachableStart')}<Text style={{fontFamily: fontFamilies[700], color: theme.colors.text}}>{name}</Text>{t('next.overlays.unreachableEnd')}</Text> : spoken}/>;
   // Nothing here takes a touch or focus: the page under it stays usable.
   return <View pointerEvents="none" style={layout.kind === 'tv' ? {position: 'absolute', left: layout.left, top: layout.top, width: layout.width, height: layout.height,
-    transformOrigin: 'top left', transform: [{scale: layout.scale}], zIndex: theme.layers.notice} : {position: 'absolute', inset: 0, zIndex: theme.layers.notice}}>{line}</View>;
+    transformOrigin: 'top left', transform: [{scale: layout.scale}], zIndex: theme.layers.notice} : {position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.notice}}>{line}</View>;
 }

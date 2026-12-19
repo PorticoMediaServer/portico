@@ -63,8 +63,12 @@ export function NativePlaybackFailed({context, failure, retry, details, differen
       {(retry || facts || differentVersion) && <FocusRegion id="watch-failed" orientation="horizontal" edges={{down: 'watch-controls'}} enabled={!detailsOpen}
         entry={entry} entryPolicy="entry" style={{flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 18}}>
         {retry && <Button focusId="watch-failed-retry" testID="watch-failed-retry" icon="i-restart" preferredFocus={entry === 'watch-failed-retry'} disabled={detailsOpen} onPress={() => retry(failure)}>{t('next.states.tryAgain')}</Button>}
-        {differentVersion && <Button focusId="watch-failed-version" testID="watch-failed-version" variant="glass" preferredFocus={entry === 'watch-failed-version'} disabled={detailsOpen} onPress={() => differentVersion(failure)}>{t('next.overlays.differentVersion')}</Button>}
-        {facts && <Button ref={detailsOpener} focusId="watch-failed-details" testID="watch-failed-details" variant="glass" preferredFocus={entry === 'watch-failed-details'} disabled={detailsOpen} onPress={() => {if (details?.(failure)) setDetailsFor(identityKey);}}>{t('next.states.details')}</Button>}
+        {differentVersion && <Button focusId="watch-failed-version" testID="watch-failed-version" variant="glass" preferredFocus={entry === 'watch-failed-version'} disabled={detailsOpen}
+          style={{backgroundColor: theme.colors.raisedHigh, borderWidth: 1, borderColor: theme.colors.lineStrong}}
+          onPress={() => differentVersion(failure)}>{t('next.overlays.differentVersion')}</Button>}
+        {facts && <Button ref={detailsOpener} focusId="watch-failed-details" testID="watch-failed-details" variant="glass" preferredFocus={entry === 'watch-failed-details'} disabled={detailsOpen}
+          style={{backgroundColor: theme.colors.raisedHigh, borderWidth: 1, borderColor: theme.colors.lineStrong}}
+          onPress={() => {if (details?.(failure)) setDetailsFor(identityKey);}}>{t('next.states.details')}</Button>}
       </FocusRegion>}
     </View>
     <SidePanel testID="watch-failed-details-panel" open={detailsOpen} onOpenChange={open => setDetailsFor(open ? identityKey : undefined)}

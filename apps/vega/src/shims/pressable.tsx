@@ -1,6 +1,7 @@
 import * as Vega from '@amazon-devices/react-native-kepler';
 import React, {forwardRef, useCallback, useContext, useEffect, useRef} from 'react';
 import {Unreachable, useGuides, type Member} from './focus';
+import {wrapCanvasMeasure} from './canvas';
 import {useSnap} from './snap';
 import {isTyping, preferAfterTyping} from './typing';
 
@@ -31,9 +32,10 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
 ) {
   const node = useRef<React.ComponentRef<typeof Vega.Pressable> | null>(null);
   const attach = useCallback((value: React.ComponentRef<typeof Vega.Pressable> | null) => {
-    node.current = value;
-    if (typeof forwarded === 'function') forwarded(value);
-    else if (forwarded) forwarded.current = value;
+    const target = value ? wrapCanvasMeasure(value) : null;
+    node.current = target;
+    if (typeof forwarded === 'function') forwarded(target);
+    else if (forwarded) forwarded.current = target;
   }, [forwarded]);
   const snap = useSnap();
   // Inside a guide that cannot be reached, neither can this (see `focus.tsx`).

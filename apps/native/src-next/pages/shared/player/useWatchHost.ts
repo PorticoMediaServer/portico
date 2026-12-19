@@ -275,7 +275,7 @@ export function useWatchHost({authority, current, playback, outlet, runtime, con
     // cannot issue another fold reveal or extend its three-second deadline.
     // states 11 keeps the retained bar up while nothing can play, so Minimize/Back and recovery never auto-hide.
     setPresentation({autoHide: source.playback.phase === 'error' ? false : layout?.controlsAutoHide ?? false, hiddenByPanel: layout?.controlsHidden ?? false,
-      scrubbing: scrubbing === true, focusHeld: focusHeld === true || screenReader});
+      scrubbing: scrubbing === true, focusHeld: focusHeld === true || screenReader, failed: source.playback.phase === 'error'});
     const next = isTV && panelOpen ? 0 : playerControlsRevealDeadline(previous.current, input, Date.now(), deadline.current);
     if (fence && next !== deadline.current && next > 0) controls.revealAfterLayout(fence, next);
     deadline.current = next; previous.current = input;

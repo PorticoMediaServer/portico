@@ -270,12 +270,23 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
   }, [visible, motion, opacity, state.hideReason, initialEntering]);
   const fade = useAnimatedStyle(() => ({opacity: opacity.value}));
   const returnedPanelTarget = useRef<typeof state.returnTarget>(undefined), lastChromeVisible = useRef(visible);
+  const lastFailureAction = useRef(false);
   useEffect(() => {
     const raised = visible && !lastChromeVisible.current;
     lastChromeVisible.current = visible;
+    const failureEntered = !!props.failureAction && !lastFailureAction.current;
+    lastFailureAction.current = !!props.failureAction;
     if (groupSheetOpen) {wasGroupSheetOpen.current = true; return;}
     if (wasGroupSheetOpen.current) {wasGroupSheetOpen.current = false; return;}
     if (!theme.isTV || !fence || !current() || state.panel || state.panelReturning || liveOverlayOpen || miniPaintPresent) return;
+    if (failureEntered) {
+      // Hand focus to the failure block's primary action after layout settles so any prior bottom-bar focus
+      // (e.g. Quality) blurs cleanly instead of lingering beside Try again on Vega / Android TV.
+      const frame = requestAnimationFrame(() => {
+        if (registry.capture()?.regionId !== 'watch-failed') registry.focusRegion('watch-failed');
+      });
+      return () => cancelAnimationFrame(frame);
+    }
     const returning = miniReturn.current;miniReturn.current = undefined;
     if (returning) {
       if (visible && sameFence(returning.fence, fence) && returning.current()) {
@@ -292,14 +303,16 @@ export function useWatchChrome(props: NativeWatchChromeProps) {
     // F-PLAYER-60: a direction key on a prompt with the controls hidden raises them on Play/Pause.
     if (visible && promptRevealToToggle.current) {promptRevealToToggle.current = false; toggle.current?.requestTVFocus?.(); return;}
     const active = registry.capture();
-    if (visible && !raised && active && ['watch-controls', 'watch-transport', 'watch-seek-region', 'watch-group', 'watch-live-actions', 'watch-live-edge', 'watch-skip'].includes(active.regionId)) return;
+    if (props.failureAction && active?.regionId === 'watch-failed') return;
+    if (visible && !raised && active && ['watch-controls', 'watch-transport', 'watch-seek-region', 'watch-group', 'watch-live-actions', 'watch-live-edge', 'watch-skip', 'watch-failed'].includes(active.regionId)) return;
+    if (!visible && props.failureAction) return;
     if (!visible && promptLive.current.entry) {registry.focus({regionId: 'watch-skip', childId: promptLive.current.entry}); return;}
     const node = visible ? toggle.current : picture.current;
     if (visible && !raised) {node?.requestTVFocus?.(); return;}
     // Wait for the new target to become focusable before Android chooses the nearest control.
     const frame = requestAnimationFrame(() => node?.requestTVFocus?.());
     return () => cancelAnimationFrame(frame);
-  }, [visible, fence, theme.isTV, current, state.panel, state.panelReturning, state.returnTarget, liveOverlayOpen, miniPaintPresent, groupSheetOpen, registry]); // The native focus engine owns movement inside the region.
+  }, [visible, fence, theme.isTV, current, state.panel, state.panelReturning, state.returnTarget, liveOverlayOpen, miniPaintPresent, groupSheetOpen, registry, props.failureAction]); // The native focus engine owns movement inside the region.
   // The full player gives Play/Pause its meaning while it is up and nothing over it does (a PIN pad).
   const playerKeys = () => theme.isTV && !!fence && current() && source.dock.local?.expanded === true && !state.panel && !state.panelReturning && !liveOverlayOpen && !miniPaintPresent && !groupSheetOpen;
   const ownsPlayPause = useTVPlayPauseOwner('surface', playerKeys);

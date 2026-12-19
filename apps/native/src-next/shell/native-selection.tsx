@@ -478,7 +478,7 @@ function NativeSelectionBars({store, artwork}: {store: Store; artwork: (path?: s
     if (change.remove.length) parts.push(`−${defaultI18n.list(change.remove)}`);
     return parts.length ? [{id: field, text: `${spec.label}: ${parts.join(' · ')}`}] : [];
   }) : [];
-  return <><View pointerEvents="box-none" style={{position: 'absolute', inset: 0, zIndex: theme.layers.navigation + 1}}>
+  return <><View pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.navigation + 1}}>
     <View style={theme.isTV ? {position: 'absolute', left: 200, right: 96, top: 58} : undefined}><SelectionBar {...props}/></View>
     {!theme.isTV && <View style={{position: 'absolute', left: 0, right: 0, bottom: 0}}><SelectionPhoneActionBar {...props} bottomInset={Math.max(34, insets.bottom)}/></View>}
   </View>
