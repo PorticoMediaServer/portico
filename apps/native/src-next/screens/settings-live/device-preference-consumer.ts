@@ -32,8 +32,8 @@ const rows: Readonly<Partial<Record<CompositeId, Row>>> = Object.freeze({
   }),
   playerEngine: Object.freeze({
     row: 'device.player',
-    shown: (current: unknown) => current === 'auto' || current === 'native' || current === 'mpv' ? current : undefined,
-    asked: (value: NativeDevicePreferenceValue) => value === 'auto' || value === 'native' || value === 'mpv' ? value : undefined,
+    shown: (current: unknown) => current === 'auto' ? 'automatic' : current === 'native' || current === 'mpv' ? current : undefined,
+    asked: (value: NativeDevicePreferenceValue) => value === 'automatic' ? 'auto' : value === 'native' || value === 'mpv' ? value : undefined,
   }),
   forceStereo: Object.freeze({
     row: 'audioSubtitles.surround',

@@ -61,7 +61,7 @@ const preferenceEffects = new Set([
   // ST-8, Pause when idle: the listening engine pauses after this many quiet minutes
   // (client-core listening.ts passoutMinutes, served by catalog/listening_preferences.go).
   'playback.sleepTimerMinutes',
-  'quality.downloads',
+  'downloads.quality',
 ]);
 function preferenceEffect(binding: SettingsBinding): boolean {
   if (preferenceEffects.has(binding.key) || binding.key.startsWith('subtitles.')) return true;
