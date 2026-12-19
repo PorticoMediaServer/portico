@@ -2,7 +2,7 @@ import React, {useCallback, useRef, type ReactNode} from 'react';
 import {heroSpec} from '@portico/design';
 import {FocusItem, FocusRegion} from '../../../kit/focus';
 import {BrowseFrame} from '../../../kit/frames';
-import {HomeCard, HomeCardSlot, HomeCollectionCard, HomeCollectionRow, HomeHeroArt, HomeHeroFacts, HomeHeroReason,
+import {HomeCard, HomeCardSlot, HomeCollectionCard, HomeCollectionRow, HomeHeroArt, HomeHeroFacts,
   HomeLiveRow, HomePendingRow, HomeRemoteHint, HomeRowPlace, HomeWindow, type TVFocusHeroCandidate} from '../../../kit/home';
 import {TVHomeCustomize, TVHomeRow} from '../../../kit/home/HomeTVParts';
 import {Row, TVFocusHero, TVFocusHeroBackdrop, tvFocusHeroSpec, useTVFocusHero, type ArtworkRenderContext, type LayoutItemContext} from '../../../kit/layout';
@@ -41,10 +41,6 @@ export function TVHomePage(props: TVHomeProps) {
       picture={home.showBackdrops ? runtime.artwork(artPath) : undefined}
       context={context} width={home.width} height={tvFocusHeroSpec.backdropHeight} visible={home.visible}/>;
   }, [home.showBackdrops, home.visible, home.width, runtime]);
-  const renderReason = useCallback((candidate: TVHomeCandidate) => {
-    const caption = homeCardText(candidate.entry, true, runtime.text).caption;
-    return caption.length ? <HomeHeroReason parts={caption} flush/> : null;
-  }, [runtime.text]);
   const renderMetadata = useCallback((candidate: TVHomeCandidate) => (
     <HomeHeroFacts facts={candidate.facts ?? []} continuation={homeCardText(candidate.entry, true, runtime.text)}/>
   ), [runtime.text]);
@@ -77,7 +73,7 @@ export function TVHomePage(props: TVHomeProps) {
   ) : undefined;
   const pinnedHero = (
     <TVFocusHero testID={home.ids.surface('hero')} stage="home" entry={stagedHero}
-      renderReason={renderReason} renderMetadata={renderMetadata} renderHint={renderHint}/>
+      renderMetadata={renderMetadata} renderHint={renderHint}/>
   );
   return <LoadingPaint ready immediate={home.cachedAtMount} skeleton={null}>
     <BrowseFrame testID="home-frame" hero={null} backdrop={backdrop} pinnedHero={pinnedHero} notice={notice}

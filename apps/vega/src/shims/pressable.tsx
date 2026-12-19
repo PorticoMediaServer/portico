@@ -78,12 +78,16 @@ export function guardedSyncKeplerNextFocus(
 ): boolean {
   const fromTag = resolveKeplerTag(node);
   if (fromTag === null || detachedPressableTags.has(fromTag)) return false;
+  const sanitizeTarget = (raw: unknown): number | undefined => {
+    const tag = sanitizeKeplerNextFocusTag(raw);
+    return tag === fromTag ? undefined : tag;
+  };
   const sanitized: NextFocusMap = available
     ? {
-      up: sanitizeKeplerNextFocusTag(desired.up),
-      down: sanitizeKeplerNextFocusTag(desired.down),
-      left: sanitizeKeplerNextFocusTag(desired.left),
-      right: sanitizeKeplerNextFocusTag(desired.right),
+      up: sanitizeTarget(desired.up),
+      down: sanitizeTarget(desired.down),
+      left: sanitizeTarget(desired.left),
+      right: sanitizeTarget(desired.right),
     }
     : {up: undefined, down: undefined, left: undefined, right: undefined};
   if (appliedFromTag.current === fromTag && sameNextFocusMap(applied, sanitized)) return false;

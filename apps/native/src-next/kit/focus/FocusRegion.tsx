@@ -320,10 +320,11 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
         if (config.orientation === 'vertical' && (direction === 'up' && order?.[0] !== childId || direction === 'down' && order?.at(-1) !== childId)) continue;
         const handle = nativeHandle(regionTarget(target));
         if (handle != null) edgeProps[key[direction]] = handle;
-      } else if (leaves && selfHandle != null && config.stops?.[direction]) {
+      } else if (!isKepler && leaves && selfHandle != null && config.stops?.[direction]) {
         // Android TV Fabric (`HostPlatformViewProps.cpp`) omits `trapFocus*` from `getDiffProps`,
         // while `nextFocus*` is always diffed. Self-clamping unambiguous boundary stops prevents
         // Android FocusFinder from leaking diagonally onto adjacent regions (e.g. rail <-> page).
+        // Skip on Kepler where Volta FocusFinder treats self-edges as an unfocusable cycle.
         const onBoundary = singleChild
           || (direction === 'up' && (config.orientation === 'horizontal' || config.orientation === 'vertical' && order?.[0] === childId))
           || (direction === 'down' && (config.orientation === 'horizontal' || config.orientation === 'vertical' && order?.at(-1) === childId))
