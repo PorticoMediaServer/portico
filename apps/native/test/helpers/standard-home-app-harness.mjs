@@ -337,11 +337,14 @@ const loader = registerHooks({
  * resolve from source unchanged; no runtime prop or business facade is supplied.
  * Native secure records contain synthetic test credentials, never device state.
  */
-/** @param {{setup?: boolean, mountUI?: boolean, accountRole?: 'owner' | 'member', deleteCapability?: boolean, privacyFence?: string, nativeResponse?: (request: any, fixture: any) => Promise<any>, setupResponse?: (request: any, fixture: any) => Promise<any>}} options */
+/** @param {{setup?: boolean, mountUI?: boolean, accountRole?: 'owner' | 'member', signIn?: 'local' | 'portico', hostedAccountId?: string, accessTokenTtlMs?: number, deleteCapability?: boolean, privacyFence?: string, nativeResponse?: (request: any, fixture: any) => Promise<any>, setupResponse?: (request: any, fixture: any) => Promise<any>}} options */
 export async function standardHomeApp({
   setup = false,
   mountUI = true,
   accountRole = 'member',
+  signIn = 'local',
+  hostedAccountId = 'portico_fixture_account',
+  accessTokenTtlMs = 3600000,
   deleteCapability = false,
   privacyFence,
   nativeResponse,
@@ -398,24 +401,26 @@ export async function standardHomeApp({
     accessToken: 'fixture_access_only',
     refreshToken: 'fixture_refresh_only',
     installationId,
-    expiresAt: new Date(Date.now() + 3600000).toISOString(),
+    expiresAt: new Date(Date.now() + accessTokenTtlMs).toISOString(),
     sessionFamilyId: 'fixture_family',
     tokenGeneration: '1',
     authorizationHorizon: new Date(Date.now() + 86400000).toISOString(),
     viewer,
   };
+  const hosted = signIn === 'portico' ? {origin: 'https://accounts.portico.test', accountId: hostedAccountId} : undefined;
   const store = new Map(
     setup
       ? []
       : [
           [
             'accounts.sessions.v1',
-            JSON.stringify({version: 1, revision: 1, selectedServerId: pin.serverId, servers: [{signIn: 'local', connection: {
+            JSON.stringify({version: 1, revision: 1, selectedServerId: pin.serverId, servers: [{signIn, connection: {
               version: '1',
               logicalOrigin: origin,
               session,
               pin,
               routes: {paired: [origin]},
+              ...(hosted ? {hosted} : {}),
             }}]}),
           ],
         ],
@@ -554,7 +559,7 @@ export async function standardHomeApp({
     data: value,
   });
   // The signed-in account as the server describes it (`GET /v1/me`, `GET /v1/profiles`).
-  const described = () => ({account: {id: 'account', username: 'fixture_member', role: accountRole},
+  const described = () => ({account: {id: 'account', username: 'fixture_member', role: accountRole, ...(hosted ? {hostedAccountId: hosted.accountId} : {})},
     profiles: [{id: 'profile', name: 'Fixture profile', primary: true, art: 'mint'}], canManage: accountRole === 'owner'});
   let fault;
   const reply = async request => {
@@ -601,7 +606,7 @@ export async function standardHomeApp({
       if (response) return response;
     }
     if (path === routePath('get_user_mutation_policy')) return {status: 200, body: {serverTimeMs: Date.now(), retiredBeforeMs: 0}};
-    if (path === '/v1/system') return {status: 200, body: systemAnswer({id: pin.serverId, name: 'Synthetic living room', version: '1'})};
+    if (path === '/v1/system') return {status: 200, body: systemAnswer({id: pin.serverId, name: 'Synthetic living room', version: '1', signIn})};
     if (accountPath(path)) return {status: 200, body: accountAnswer(path, described())};
     if (path === routePath('get_home')) return {status: 200, body: homeDoc()};
     if (path === routePath('get_preferences'))

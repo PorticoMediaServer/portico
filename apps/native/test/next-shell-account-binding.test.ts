@@ -79,6 +79,31 @@ test('same-epoch token rotation is allowed, a token-generation rollback is refus
   await assert.rejects(f.binding.assertCurrent(), {code: 'identity_mismatch'});
 });
 
+test('forward token rotation with a sliding authorizationHorizon stays current for both Portico and Local sign-ins', async () => {
+  for (const portico of [true, false]) {
+    const f = fixture(portico);
+    const renewed = {...f.session, accessToken: 'test-access-2', tokenGeneration: '4', authorizationHorizon: '2026-10-27T22:00:00Z'};
+    f.state.session = renewed;
+    f.state.selected = {...f.selected, connection: {...f.selected.connection, session: renewed}};
+    assert.equal(f.binding.current(), true);
+    await f.binding.assertCurrent();
+    assert.doesNotThrow(() => f.binding.assertAccount(f.snapshot));
+    assert.doesNotThrow(() => f.binding.assertSameAccount(f.snapshot));
+
+    // A backwards or invalid horizon on rotation is still refused.
+    for (const badHorizon of ['2026-10-26T21:00:00Z', 'not-a-date']) {
+      f.state.session = {...f.session, accessToken: 'test-access-bad', tokenGeneration: '5', authorizationHorizon: badHorizon};
+      assert.equal(f.binding.current(), false);
+      await assert.rejects(f.binding.assertCurrent(), {name: 'AbortError'});
+    }
+
+    // Storage rolling back behind the already-adopted live generation is refused.
+    f.state.session = renewed;
+    f.state.selected = {...f.selected, connection: {...f.selected.connection, session: f.session}};
+    await assert.rejects(f.binding.assertCurrent(), {code: 'identity_mismatch'});
+  }
+});
+
 // E-tv-41: switching from the owner's main profile to Guest verifies the account snapshot read
 // under the new Guest session. The server reports that snapshot's account role as the session's
 // role (member), so comparing it to the owner binding's role refused a valid switch. The cross-
