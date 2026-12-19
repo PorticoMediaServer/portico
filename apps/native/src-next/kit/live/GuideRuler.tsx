@@ -30,7 +30,31 @@ export function GuideRuler({marks, nowAt, nowVisible, paneWidth, channelWidth, l
 function RulerMark({mark, nowAt, nowVisible, paneWidth, shift}: {
   mark: GuideTimeMark; nowAt: number; nowVisible: boolean; paneWidth: number; shift: SharedValue<number>;
 }) {
-  const theme = useTheme(), tv = theme.isTV;
+  const theme = useTheme();
+  if (theme.isTV) return <TVRulerMark mark={mark} nowAt={nowAt} nowVisible={nowVisible} paneWidth={paneWidth}/>;
+  return <PanningRulerMark mark={mark} nowAt={nowAt} nowVisible={nowVisible} paneWidth={paneWidth} shift={shift}/>;
+}
+
+function TVRulerMark({mark, nowAt, nowVisible, paneWidth}: {
+  mark: GuideTimeMark; nowAt: number; nowVisible: boolean; paneWidth: number;
+}) {
+  const theme = useTheme();
+  const [labelWidth, setLabelWidth] = React.useState(0);
+  const pillWidth = guideSpec.nowPill / 2, gap = theme.space.xs;
+  if (mark.left < 0) return null;
+  const markerStart = Math.max(0, Math.min(nowAt - pillWidth / 2, paneWidth - pillWidth));
+  const nearNow = nowVisible && mark.left < markerStart + pillWidth + gap && mark.left + labelWidth + gap * 2 > markerStart;
+  return <View style={[{position: 'absolute', left: mark.left, height: guideSpec.ruler, borderLeftWidth: theme.space.hairline,
+    borderLeftColor: theme.colors.line, paddingLeft: gap}, nearNow && {opacity: 0}]}>
+    <Text onLayout={event => setLabelWidth(event.nativeEvent.layout.width)}
+      style={[theme.type.rowHelp, {color: theme.colors.textSecondary}]}>{mark.label}</Text>
+  </View>;
+}
+
+function PanningRulerMark({mark, nowAt, nowVisible, paneWidth, shift}: {
+  mark: GuideTimeMark; nowAt: number; nowVisible: boolean; paneWidth: number; shift: SharedValue<number>;
+}) {
+  const theme = useTheme();
   const [labelWidth, setLabelWidth] = React.useState(0);
   const pillWidth = guideSpec.nowPill / 2, gap = theme.space.xs;
   const style = useAnimatedStyle(() => {
@@ -44,11 +68,6 @@ function RulerMark({mark, nowAt, nowVisible, paneWidth, shift}: {
   const layout = {position: 'absolute' as const, left: mark.left, height: guideSpec.ruler, borderLeftWidth: theme.space.hairline,
     borderLeftColor: theme.colors.line, paddingLeft: gap};
   const label = <Text onLayout={event => setLabelWidth(event.nativeEvent.layout.width)}
-    style={[tv ? theme.type.rowHelp : theme.type.caption, {color: theme.colors.textSecondary}]}>{mark.label}</Text>;
-  if (tv) {
-    const markerStart = Math.max(0, Math.min(nowAt - pillWidth / 2, paneWidth - pillWidth));
-    const nearNow = nowVisible && mark.left < markerStart + pillWidth + gap && mark.left + labelWidth + gap * 2 > markerStart;
-    return mark.left >= 0 ? <View style={[layout, nearNow && {opacity: 0}]}>{label}</View> : null;
-  }
+    style={[theme.type.caption, {color: theme.colors.textSecondary}]}>{mark.label}</Text>;
   return <Animated.View style={[layout, style]}>{label}</Animated.View>;
 }

@@ -120,6 +120,7 @@ internal class PorticoMpvController(private val context: Context) {
   private var loaded = false
   private var sourceFailed = false
   private var restarted = false
+  private var restartLog: List<String> = emptyList()
   private var displayHold = false
   private var backgroundHold = false
   private var endedEmitted = false
@@ -630,6 +631,7 @@ internal class PorticoMpvController(private val context: Context) {
     loaded = false
     sourceFailed = false
     restarted = false
+    restartLog = emptyList()
     displayHold = false
     pendingDisplayReady = null
     startSeek = null
@@ -690,6 +692,7 @@ internal class PorticoMpvController(private val context: Context) {
     loaded = false
     sourceFailed = false
     restarted = false
+    restartLog = emptyList()
     displayHold = false
     endedEmitted = false
     directRefused = false
@@ -802,7 +805,8 @@ internal class PorticoMpvController(private val context: Context) {
         val flight = seekInFlight
         if (!restarted) {
           restarted = true
-          firstFrame()
+          restartLog = event.log
+          firstFrame(event.log)
         } else if (flight != null) {
           flight.restartSeen = true
           finishRestartedSeek()
@@ -862,7 +866,7 @@ internal class PorticoMpvController(private val context: Context) {
         "vid" -> {
           if (!restarted && hwdecRefused && snapshot.vid != "no" && loaded) {
             restarted = true
-            firstFrame()
+            firstFrame(restartLog)
           } else {
             pictureLost()
           }
@@ -916,7 +920,7 @@ internal class PorticoMpvController(private val context: Context) {
   }
 
   /** The first frame of a newly opened file is decoded and on screen. */
-  private fun firstFrame() {
+  private fun firstFrame(log: List<String> = emptyList()) {
     cancelSoftwareFallbackTimeout()
     // mpv plays on without a picture, or without sound, when it has no decoder for a track.
     // That is a failure of this engine for this file, and the server is told so.
@@ -940,9 +944,15 @@ internal class PorticoMpvController(private val context: Context) {
       return
     }
     if (PorticoMpvSupport.tracks(tracks, "audio").isNotEmpty() && snapshot.aid == "no") {
+      if (PorticoMpvSupport.hasAudioDecoderFailure(log)) {
+        // An audio codec disabled in Android libmpv (such as eac3/truehd/dca) failed to open a
+        // decoder: report `decode_error` so the server can re-plan with compatible audio.
+        publishFailure(PorticoMpvNative.ERROR_UNSUPPORTED, "audio track could not be decoded", log, "decode_error")
+        return
+      }
       // No sound is as often the output refusing to open (a call in progress) as a track mpv
       // cannot decode, so the media is not blamed for it.
-      publishFailure(PorticoMpvNative.ERROR_AO_INIT_FAILED, "audio could not start", emptyList())
+      publishFailure(PorticoMpvNative.ERROR_AO_INIT_FAILED, "audio could not start", log)
       return
     }
     hasPlayed = true

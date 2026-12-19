@@ -53,6 +53,19 @@ internal object PorticoMpvSupport {
   fun audioSpdifOption(tokens: Collection<String>): String =
       if (SPDIF_PASSTHROUGH_SUPPORTED) tokens.joinToString(",") else ""
 
+  /**
+   * Whether mpv's recent warning/error log proves that an audio track's codec had no decoder
+   * (for example `eac3`, `truehd`, `mlp` or `dca` disabled in Android `portico-mpv`'s FFmpeg),
+   * as opposed to the audio output device refusing to open (such as an active phone call).
+   */
+  fun hasAudioDecoderFailure(logs: Collection<String>): Boolean = logs.any { line ->
+    val lower = line.lowercase()
+    (lower.startsWith("ad:") || lower.startsWith("ffmpeg/audio:")) &&
+        (lower.contains("failed to initialize a decoder for codec") ||
+            lower.contains("could not open codec") ||
+            lower.contains("decoder not found"))
+  }
+
   // --- values from JavaScript -------------------------------------------------------------
 
   /** A JSON boolean, and nothing that merely converts to one. */

@@ -37,7 +37,7 @@ internal sealed class PorticoMpvEvent {
   /** The file is open: its tracks and chapters are known. Nothing has been shown yet. */
   class FileLoaded(val tracks: List<Map<String, Any?>>, val chapters: List<Map<String, Any?>>) : PorticoMpvEvent()
   /** Playback (re)started after a load or a seek: the frame at the new position is ready. */
-  object PlaybackRestart : PorticoMpvEvent()
+  class PlaybackRestart(val log: List<String> = emptyList()) : PorticoMpvEvent()
   class EndFile(val reason: Int, val code: Int, val message: String, val log: List<String>) : PorticoMpvEvent()
   class TracksChanged(val tracks: List<Map<String, Any?>>) : PorticoMpvEvent()
   /** A fresh property snapshot after this exact file-track command ran on the core thread. */
@@ -446,7 +446,7 @@ internal class PorticoMpvCore private constructor() : PorticoMpvNative.Listener 
         // A property notification can trail restart. The first frame's colour information
         // must reach the controller before it chooses the output and releases the display hold.
         deliver(PorticoMpvEvent.VideoParams(PorticoMpvSupport.jsonMap(string("video-params"))))
-        deliver(PorticoMpvEvent.PlaybackRestart)
+        deliver(PorticoMpvEvent.PlaybackRestart(logTail.toList()))
       }
       PorticoMpvNative.EVENT_END_FILE -> {
         if (!started) return

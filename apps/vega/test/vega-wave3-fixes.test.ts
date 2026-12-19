@@ -188,12 +188,14 @@ test('BUG-089: foreground capability refresh ignores cold-launch unknown/active 
   assert.equal(fromActive('inactive'), false);
   assert.equal(fromActive('active'), true, 'inactive -> active re-probes');
 
-  // Kepler cold launch starts in 'unknown' before delivering the first 'active' event.
-  const fromUnknown = createForegroundRefreshGuard('unknown');
-  assert.equal(fromUnknown('active'), false, 'cold-launch unknown -> active must not duplicate startup probe');
-  assert.equal(fromUnknown('active'), false, 'subsequent active stays no-op');
-  assert.equal(fromUnknown('background'), false);
-  assert.equal(fromUnknown('active'), true, 'actual resume after background re-probes');
+  // Kepler cold launch can start in 'unknown', 'inactive', or 'background' before delivering the first 'active' event.
+  for (const coldStart of ['unknown', 'inactive', 'background'] as const) {
+    const guard = createForegroundRefreshGuard(coldStart);
+    assert.equal(guard('active'), false, `cold-launch ${coldStart} -> active must not duplicate startup probe`);
+    assert.equal(guard('active'), false, `subsequent active after ${coldStart} stays no-op`);
+    assert.equal(guard('background'), false);
+    assert.equal(guard('active'), true, `actual resume after background re-probes (from ${coldStart})`);
+  }
 });
 
 test('BUG-089: cold-boot capability controller returns immediately without blocking boot and runs one deferred probe', async () => {

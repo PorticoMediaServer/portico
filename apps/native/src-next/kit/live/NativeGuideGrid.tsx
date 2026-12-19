@@ -35,7 +35,21 @@ export function NativeGuideGrid({gesture, rows, listRef, region, ruler, marker, 
       {marker.past && <Animated.View pointerEvents="none" accessible={false}
         style={[{position: 'absolute', left: marker.channelWidth, top: guideSpec.ruler, bottom: 0, experimental_backgroundImage: pastGradient}, marker.past]}/>}
       <View testID="live-now-ruler-marker" pointerEvents="none" style={{position: 'absolute', left: marker.channelWidth, right: 0, top: 0, height: rulerHeight, overflow: 'hidden'}}>
-        <Animated.View style={[{position: 'absolute', left: marker.nowAt, top: 0, height: rulerHeight}, marker.shift]}>
+        {theme.isTV ? (() => {
+          const pillWidth = guideSpec.nowPill / 2;
+          const paneWidth = ruler?.paneWidth ?? 0;
+          const pillLeft = paneWidth > 0
+            ? Math.max(0, Math.min(marker.nowAt - pillWidth / 2, paneWidth - pillWidth))
+            : Math.max(0, marker.nowAt - pillWidth / 2);
+          return <View testID="live-now-pill" style={{position: 'absolute', left: pillLeft, top: 0, width: pillWidth, alignItems: 'center'}}>
+            <View style={{width: '100%', minHeight: theme.type.rowHelp.lineHeight, paddingVertical: 2, alignItems: 'center', justifyContent: 'center',
+              borderRadius: theme.baseRadii.control, backgroundColor: theme.colors.accentStrong}}>
+              <Text style={[theme.type.rowHelp, {color: theme.colors.ink, fontFamily: theme.type.groupLabel.fontFamily}]}>{marker.clock}</Text>
+            </View>
+            <View testID="live-now-pointer" style={{width: 0, height: 0, borderLeftWidth: 4, borderRightWidth: 4, borderTopWidth: 5,
+              borderLeftColor: 'transparent', borderRightColor: 'transparent', borderTopColor: theme.colors.accentStrong}}/>
+          </View>;
+        })() : <Animated.View style={[{position: 'absolute', left: marker.nowAt, top: 0, height: rulerHeight}, marker.shift]}>
           <Animated.View testID="live-now-pill" style={[{position: 'absolute', top: 0, width: guideSpec.nowPill / 2, alignItems: 'center'}, marker.pill]}>
             <View style={{width: '100%', minHeight: theme.type.rowHelp.lineHeight, paddingVertical: 2, alignItems: 'center', justifyContent: 'center',
               borderRadius: theme.baseRadii.control, backgroundColor: theme.colors.accentStrong}}>
@@ -44,7 +58,7 @@ export function NativeGuideGrid({gesture, rows, listRef, region, ruler, marker, 
             <View testID="live-now-pointer" style={{width: 0, height: 0, borderLeftWidth: 4, borderRightWidth: 4, borderTopWidth: 5,
               borderLeftColor: 'transparent', borderRightColor: 'transparent', borderTopColor: theme.colors.accentStrong}}/>
           </Animated.View>
-        </Animated.View>
+        </Animated.View>}
       </View>
     </>}
     {docked && ruler && (['earlier', 'later'] as const).map(direction => <Animated.View key={direction}

@@ -7,11 +7,16 @@ const source = (patch: object = {}): any => ({id: 'session-1', itemId: 'item', v
   presentation: {mode: 'direct', audioTrackId: 'a7'}, ...patch});
 const options = (audio = [{id: 'a1'}, {id: 'a7'}]): any => ({itemId: 'item', versions: [{id: 'version', audio}]});
 
-test('mpv and native use the accepted absolute stream ID, including nonfirst tracks and index zero', () => {
+test('mpv and native use the accepted absolute stream ID, including server-next plain decimal IDs and legacy a-prefixed IDs', () => {
   assert.equal(directAudioStreamIndex('mpv', source(), options()), 7);
   assert.equal(directAudioStreamIndex('native', source(), options()), 7);
   assert.equal(directAudioStreamIndex('mpv', source(), undefined), 7, 'the accepted canonical ID is not gated on an unrelated options read');
   assert.equal(directAudioStreamIndex('mpv', source({presentation: {mode: 'direct', audioTrackId: 'a0'}}), options([{id: 'a0'}])), 0);
+  // server-next playback.TrackID emits plain decimal stream indices ("0", "1", "7").
+  assert.equal(directAudioStreamIndex('mpv', source({presentation: {mode: 'direct', audioTrackId: '1'}}), options([{id: '1'}])), 1);
+  assert.equal(directAudioStreamIndex('native', source({presentation: {mode: 'direct', audioTrackId: '1'}}), options([{id: '1'}])), 1);
+  assert.equal(directAudioStreamIndex('mpv', source({presentation: {mode: 'direct', audioTrackId: '0'}}), options([{id: '0'}])), 0);
+  assert.equal(directAudioStreamIndex('mpv', source({presentation: {mode: 'direct', audioTrackId: '12'}}), undefined), 12);
 });
 
 test('other engines, remuxes and unmatched or ambiguous offers never receive a file track command', () => {
@@ -22,7 +27,7 @@ test('other engines, remuxes and unmatched or ambiguous offers never receive a f
   assert.equal(directAudioStreamIndex('mpv', source({itemId: 'other'}), options()), undefined);
   assert.equal(directAudioStreamIndex('mpv', source(), options([{id: 'a1'}])), undefined);
   assert.equal(directAudioStreamIndex('mpv', source(), options([{id: 'a7'}, {id: 'a7'}])), undefined);
-  for (const id of ['commentary', 'a-1', 'a01', 'a65536'])
+  for (const id of ['commentary', 'a-1', 'a01', 'a65536', '-1', '01', '65536', 'f1-2', 'd123'])
     assert.equal(directAudioStreamIndex('mpv', source({presentation: {mode: 'direct', audioTrackId: id}}), options([{id}])), undefined);
 });
 

@@ -75,9 +75,13 @@ function Chooser(props: ChooserProps & {embedded?: boolean}) {
   const row = (value: ServerRow, connected = false) => {
     const serverId = `server:${value.id}`;
     const selectable = !connected || connectedSelectable;
+    const orderIndex = serverOrder.indexOf(serverId);
+    const prevServerId = orderIndex > 0 ? serverOrder[orderIndex - 1] : undefined;
+    const nextServerId = orderIndex >= 0 && orderIndex < serverOrder.length - 1 ? serverOrder[orderIndex + 1] : undefined;
     const isFirstOffered = !connected && serverId === firstOffered;
     const isLast = serverId === lastServer;
-    const rowDown = connected ? connectedDown : isLast ? belowServers : undefined;
+    const rowUp = isFirstOffered ? handle(connectedTop) : handle(prevServerId);
+    const rowDown = connected ? connectedDown : isLast ? belowServers : handle(nextServerId);
     const hasForget = value.saved !== false;
     const rowRight = value.signedIn ? `signout:${value.id}` : hasForget ? `forget:${value.id}` : undefined;
     return <TVAccountRow key={value.id} title={value.name} detail={serverRowDetail(value)}
@@ -86,7 +90,7 @@ function Chooser(props: ChooserProps & {embedded?: boolean}) {
       // Up from the first offered server reaches the connected row (when selectable) or its Sign out / Forget;
       // Down from the connected row reaches the first offered server or Refresh servers;
       // Down from the last server reaches certificates' Refresh, else Refresh servers (by position it could hit Use a local server).
-      nextFocusUp={isFirstOffered ? handle(connectedTop) : undefined}
+      nextFocusUp={rowUp}
       nextFocusDown={rowDown}
       nextFocusRight={selectable ? handle(rowRight) : undefined}
       accessibilityLabel={value.name} accessibilityState={{selected: connected}} onPress={() => onSelect(value)}
