@@ -1,4 +1,4 @@
-import type {CapabilityDocument, CapabilityOverrides} from '../../../../../../../packages/client-core/src/client-profile';
+import type {CapabilityDocument, CapabilityOverrides, DynamicRange} from '../../../../../../../packages/client-core/src/client-profile';
 import type {NativeFacts} from '../../../../../../native/src-next/platform/playback/device-profile';
 import {vegaCapabilityDocument, probedSettings} from '../../../../bridge/capability-profile';
 
@@ -16,3 +16,6 @@ export function deviceCapabilityDocument(input: CapabilityDocumentInput): Capabi
 }
 export function nativeEngineCapabilities(document: CapabilityDocument) {return document.engines.native;}
 export const probedDevice = probedSettings;
+
+/** Vega has no mpv engine; kept for runtime export parity with the shared capability-document module. */
+export function mpvDisplayRanges(_facts?: unknown): readonly DynamicRange[] {return ['sdr'];}
