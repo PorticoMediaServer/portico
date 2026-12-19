@@ -7,7 +7,7 @@ import {AlphabetRail, TVFocusHero, TVFocusHeroBackdrop, tvFocusHeroSpec, useTVFo
 import {LibraryCard} from '../../../kit/browse/LibraryCard';
 import {LibraryShelf} from '../../../kit/browse/LibraryShelf';
 import {useLibraryFrameFilters} from '../../../kit/browse/LibraryFilterFields';
-import {HomeHeroArt, HomeHeroFacts, HomeHeroReason, HomeRemoteHint, type TVFocusHeroCandidate} from '../../../kit/home';
+import {HomeHeroArt, HomeHeroFacts, HomeRemoteHint, type TVFocusHeroCandidate} from '../../../kit/home';
 import {StateView} from '../../../kit/states';
 import {Artwork} from '../../../kit/artwork';
 import {Banner} from '../../../kit/overlays';
@@ -72,10 +72,6 @@ export function LibraryPage(props: LibraryProps) {
       picture={discoverHero?.showBackdrops !== false ? runtime.artwork(artPath) : undefined}
       context={context} width={heroSpec.tvHome.canvasWidth} height={tvFocusHeroSpec.backdropHeight} visible={active.visible}/>;
   };
-  const renderReason = (candidate: TVFocusHeroCandidate) => {
-    const caption = homeCardText(candidate.entry, true, runtime.text).caption;
-    return caption.length ? <HomeHeroReason parts={caption} flush/> : null;
-  };
   const renderMetadata = (candidate: TVFocusHeroCandidate) => (
     <HomeHeroFacts facts={candidate.facts ?? []} continuation={homeCardText(candidate.entry, true, runtime.text)}/>
   );
@@ -88,7 +84,7 @@ export function LibraryPage(props: LibraryProps) {
   ) : undefined;
   const pinnedHero = discoverHero ? (
     <TVFocusHero testID="tv-library-discover-hero" stage="discover" entry={stagedHero}
-      renderReason={renderReason} renderMetadata={renderMetadata} renderHint={renderHint}/>
+      renderMetadata={renderMetadata} renderHint={renderHint}/>
   ) : undefined;
   return <BrowseFrame testID="library-frame" header={header} backdrop={backdrop} pinnedHero={pinnedHero}
     scroll={discoverHero?.scroll}

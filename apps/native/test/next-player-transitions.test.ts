@@ -459,14 +459,20 @@ test('WatchHost panes and status band track morph progress so expand/collapse ha
 
     // At progress=1 (start of expand from mini-bar): opaque watch panes and status band start invisible.
     assert.equal(panesStyle().opacity, 0);
-    assert.equal(panesStyle().transform[0].translateY, 28);
+    assert.equal(panesStyle().transform[0].translateY, 16);
     assert.equal(bandStyle().opacity, 0);
 
-    // Mid-transition (progress=0.5): partially visible and gliding up.
+    // Mid-transition (progress=0.5): companion panes are already clear so they never double-expose over the title page.
     progress.value = 0.5;
-    assert.ok(Math.abs(panesStyle().opacity - 0.3) < 1e-6);
-    assert.equal(panesStyle().transform[0].translateY, 14);
-    assert.ok(Math.abs(bandStyle().opacity - 0.3) < 1e-6);
+    assert.equal(panesStyle().opacity, 0);
+    assert.equal(panesStyle().transform[0].translateY, 8);
+    assert.equal(bandStyle().opacity, 0);
+
+    // Near expanded (progress=0.1): smoothly fading in as the picture nears its full slot.
+    progress.value = 0.1;
+    assert.ok(Math.abs(panesStyle().opacity - 0.55) < 1e-6);
+    assert.ok(Math.abs(panesStyle().transform[0].translateY - 1.6) < 1e-6);
+    assert.ok(Math.abs(bandStyle().opacity - 0.55) < 1e-6);
 
     // Settled expanded (progress=0): fully opaque and at rest.
     progress.value = 0;

@@ -62,7 +62,7 @@ test('TVFocusHero renders a fixed-height stage with 2-line title/overview clamps
   assert.equal(lockup.props.size, tvHeroMod.tvFocusHeroSpec.home.compactTitleSize, 'long 2-line hero titles step to compact display size on frame 0 so line 2 never clips');
   assert.equal(lockup.props.style.flexShrink, 0, '2-line hero title never shrinks vertically');
   const overview = descendants(longHome).find(node => node.type === 'Text' && (node.props.children === longEntry.overview || node.props.children?.[0] === longEntry.overview));
-  assert.equal(overview.props.numberOfLines, 2, 'overview clamps cleanly to 2 lines');
+  assert.equal(overview.props.numberOfLines, 3, 'overview allows up to 3 lines cleanly');
   assert.equal(overview.props.style[1].fontSize, tvHeroMod.tvFocusHeroSpec.home.synopsisSize);
   assert.equal(overview.props.style[1].lineHeight, tvHeroMod.tvFocusHeroSpec.home.synopsisLineHeight);
   assert.ok(tvHeroMod.tvFocusHeroSpec.home.synopsisLineHeight >= Math.ceil(tvHeroMod.tvFocusHeroSpec.home.synopsisSize * measuredLineFloor), 'Home synopsis lineHeight clears measuredLineFloor');
@@ -341,27 +341,27 @@ test('TVFocusHero fits overflowing copy deterministically without clipping 2-lin
   measureView.props.onLayout({nativeEvent: {layout: {height: 365}}});
   tree = h.render(() => tvHeroMod.TVFocusHero({entry: wideShort, stage: 'home'}));
   assert.equal(descendants(tree).find(node => node.type === 'Lockup').props.size, 46, 'post-layout overflow steps wide title to compact size');
-  assert.equal(descendants(tree).find(node => node.type === 'Text' && (node.props.children === wideShort.overview || node.props.children?.[0] === wideShort.overview)).props.numberOfLines, 2);
+  assert.equal(descendants(tree).find(node => node.type === 'Text' && (node.props.children === wideShort.overview || node.props.children?.[0] === wideShort.overview)).props.numberOfLines, 3);
 
-  // Clearlogo entry keeps its exact bounds (560x120 on Home) and non-shrinking slot.
+  // Clearlogo entry keeps its exact bounds (560x104 on Home) and non-shrinking slot.
   const logoEntry = {id: 'logo-item', title: 'Dune', logo: {uri: 'https://example.test/logo.png', cacheKey: 'dune-logo'}, overview: 'Desert planet.'};
   const logoTree = h.render(() => tvHeroMod.TVFocusHero({entry: logoEntry, stage: 'home'}));
   const logoNode = descendants(logoTree).find(node => node.type === 'HeroTitleLogo');
   assert.ok(logoNode, 'clearlogo entry still renders HeroTitleLogo');
   assert.equal(logoNode.props.maxWidth, 560);
-  assert.equal(logoNode.props.maxHeight, 120);
+  assert.equal(logoNode.props.maxHeight, 104);
   assert.equal(logoNode.props.style.flexShrink, 0);
   assert.equal(logoNode.props.lockupStyle.flexShrink, 0);
 
-  // Discover synopsis 1 -> 0 drop unmounts both the 29px line AND its synopsisGap marginBottom.
+  // Discover synopsis 1 -> 0 drop unmounts both the 27px line AND its synopsisGap marginBottom.
   // Re-measuring the shrunk height MUST NOT restore synopsisLines back to 1 (prevents 0 <-> 1 flicker).
   const discoverEntry = {id: 'percy', title: 'Percy Jackson', logo: {uri: 'https://example.test/percy.png', cacheKey: 'percy-logo'}, overview: 'Percy finds his place at Camp Half-Blood.'};
   let discoverTree = h.render(() => tvHeroMod.TVFocusHero({entry: discoverEntry, stage: 'discover'}));
   const discoverLogo = descendants(discoverTree).find(node => node.type === 'HeroTitleLogo');
-  assert.equal(discoverLogo.props.maxHeight, 80, 'Discover clearlogo reserves comfortable room for a 1-line synopsis');
+  assert.equal(discoverLogo.props.maxHeight, 72, 'Discover clearlogo reserves comfortable room for a 2-3 line synopsis');
   let discoverMeasure = descendants(discoverTree).find(node => node.type === 'View' && typeof node.props.onLayout === 'function');
-  // 2 lines overflow by 18px (270 > 252) -> drops to 1 line.
-  discoverMeasure.props.onLayout({nativeEvent: {layout: {height: 270}}});
+  // 3 lines overflow by 45px (297 > 252) -> drops 2 lines to 1 line.
+  discoverMeasure.props.onLayout({nativeEvent: {layout: {height: 297}}});
   discoverTree = h.render(() => tvHeroMod.TVFocusHero({entry: discoverEntry, stage: 'discover'}));
   let discoverSynopsis = descendants(discoverTree).find(node => node.type === 'Text' && (node.props.children === discoverEntry.overview || node.props.children?.[0] === discoverEntry.overview));
   assert.equal(discoverSynopsis.props.numberOfLines, 1);
@@ -370,10 +370,10 @@ test('TVFocusHero fits overflowing copy deterministically without clipping 2-lin
   discoverMeasure.props.onLayout({nativeEvent: {layout: {height: 255}}});
   discoverTree = h.render(() => tvHeroMod.TVFocusHero({entry: discoverEntry, stage: 'discover'}));
   assert.equal(descendants(discoverTree).find(node => node.type === 'Text' && (node.props.children === discoverEntry.overview || node.props.children?.[0] === discoverEntry.overview)), undefined);
-  // Unmounting 1 line + 10px synopsisGap shrinks measured height to 216 (36px below 252).
+  // Unmounting 1 line + 10px synopsisGap shrinks measured height to 218 (34px below 252).
   // Must stay at 0 lines instead of oscillating back to 1!
   discoverMeasure = descendants(discoverTree).find(node => node.type === 'View' && typeof node.props.onLayout === 'function');
-  discoverMeasure.props.onLayout({nativeEvent: {layout: {height: 216}}});
+  discoverMeasure.props.onLayout({nativeEvent: {layout: {height: 218}}});
   discoverTree = h.render(() => tvHeroMod.TVFocusHero({entry: discoverEntry, stage: 'discover'}));
   assert.equal(descendants(discoverTree).find(node => node.type === 'Text' && (node.props.children === discoverEntry.overview || node.props.children?.[0] === discoverEntry.overview)), undefined, 'shrinking after 1 -> 0 drop never oscillates back to 1');
 });

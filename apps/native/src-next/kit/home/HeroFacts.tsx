@@ -51,7 +51,8 @@ export function HomeHeroFacts({facts, continuation, centered, size}: {facts: rea
     {curated.map((fact, index) => {
       const prev = index > 0 ? curated[index - 1] : undefined;
       const showDot = !!prev && !prev.badge && !fact.badge;
-      const text = <Text style={[fact.badge ? theme.type.tag : theme.type.meta, {...size?.text, includeFontPadding: false, color: fact.badge || fact.id === 'year' ? theme.colors.text : theme.colors.textSecondary, ...(!fact.badge && fact.id === 'year' ? {fontFamily: homeFactStrong(theme)} : {})}]}>{fact.text}</Text>;
+      const strong = !fact.badge && (fact.id === 'year' || fact.id === 'episode');
+      const text = <Text style={[fact.badge ? theme.type.tag : theme.type.meta, {...size?.text, includeFontPadding: false, color: fact.badge || strong ? theme.colors.text : theme.colors.textSecondary, ...(strong ? {fontFamily: homeFactStrong(theme)} : {})}]}>{fact.text}</Text>;
       return <React.Fragment key={fact.id}>
         {showDot && <Text accessible={false} importantForAccessibility="no-hide-descendants" style={[theme.type.meta, {...size?.text, includeFontPadding: false, color: theme.colors.textTertiary, opacity: 0.65}]}>·</Text>}
         {fact.badge ? <View style={homeFactTag(theme)}>{text}</View> : text}

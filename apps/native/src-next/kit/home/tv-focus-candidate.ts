@@ -19,7 +19,12 @@ export function tvFocusHeroCandidate(
   target?: ContentEntry,
   artwork?: (path?: string) => ArtworkSource | undefined,
 ): TVFocusHeroCandidate {
-  const baseFacts = homeTitleFactParts(entry, text);
+  const rawFacts = homeTitleFactParts(entry, text);
+  // On episode items (Continue Watching / Up Next), surface the compact S1 E2 code first
+  // in the metadata row and omit redundant show season count ("1 season").
+  const baseFacts = entry.kind === 'episode'
+    ? rawFacts.filter(part => part.id !== 'seasons')
+    : rawFacts;
   const rating = entry.contentRating?.trim();
   let facts: readonly FactPart[] = baseFacts;
   if (rating && !baseFacts.some(part => part.id === 'content-rating')) {
@@ -28,6 +33,12 @@ export function tvFocusHeroCandidate(
     facts = yearIndex >= 0
       ? [...baseFacts.slice(0, yearIndex + 1), ratingPart, ...baseFacts.slice(yearIndex + 1)]
       : [ratingPart, ...baseFacts];
+  }
+  if (entry.kind === 'episode' && entry.episodeNumber != null && !facts.some(part => part.id === 'episode')) {
+    const code = entry.seasonNumber != null
+      ? text.t('next.kit.episodeCode', {season: entry.seasonNumber, episode: entry.episodeNumber})
+      : text.t('next.kit.episode', {number: entry.episodeNumber});
+    if (code) facts = [{id: 'episode', text: code, role: 'value'}, ...facts];
   }
   const resolvedTarget = target ?? (entry.playback && entry.available !== false && !entry.missing ? entry : undefined);
   const logoUrl = extractLogoUrl(entry);

@@ -28,12 +28,12 @@ export const tvFocusHeroSpec = {
     titleSize: 64,
     compactTitleSize: 46,
     titleLineRatio: 1.06,
-    titleGap: 14,
+    titleGap: 12,
     eyebrowGap: 8,
-    factsGap: 12,
+    factsGap: 10,
     synopsisSize: 22,
     synopsisLineHeight: 30,
-    synopsisGap: 18,
+    synopsisGap: 14,
     copyWidth: 920,
     synopsisMaxWidth: 800,
   },
@@ -44,11 +44,11 @@ export const tvFocusHeroSpec = {
     titleSize: 52,
     compactTitleSize: 38,
     titleLineRatio: 1.06,
-    titleGap: 8,
+    titleGap: 6,
     eyebrowGap: 6,
     factsGap: 8,
-    synopsisSize: 21,
-    synopsisLineHeight: 29,
+    synopsisSize: 20,
+    synopsisLineHeight: 28,
     synopsisGap: 10,
     copyWidth: 920,
     synopsisMaxWidth: 800,
@@ -351,8 +351,9 @@ export function TVFocusHero<T extends HeroCandidate>({
   const copyFade = useAnimatedStyle(() => ({opacity: opacity.value}));
   const fitKey = `${entry?.id ?? ''}|${entry?.title ?? ''}|${entry?.logo?.cacheKey ?? ''}|${stage}|${stageHeight}|${theme.textScale}`;
   const defaultCompactTitle = entry ? tvFocusHeroCompactTitle(entry.title, stage, theme.textScale) : false;
+  const maxSynopsisLines = 3;
   const [fitState, setFitState] = useState<Readonly<{key: string; fit: TVFocusHeroFit; maxRejectedLines?: number}>>();
-  const fit: TVFocusHeroFit = fitState?.key === fitKey ? fitState.fit : {compactTitle: defaultCompactTitle, synopsisLines: 2};
+  const fit: TVFocusHeroFit = fitState?.key === fitKey ? fitState.fit : {compactTitle: defaultCompactTitle, synopsisLines: maxSynopsisLines};
   const availableHeight = Math.max(0, stageHeight - spec.copyTop - spec.copyBottom);
   const titleSize = fit.compactTitle ? spec.compactTitleSize : spec.titleSize;
   const synopsisLineHeight = spec.synopsisLineHeight * theme.textScale;
@@ -363,13 +364,13 @@ export function TVFocusHero<T extends HeroCandidate>({
     const measured = event.nativeEvent.layout.height;
     setFitState(previous => {
       const sameKey = previous?.key === fitKey;
-      const base = sameKey ? previous.fit : {compactTitle: defaultCompactTitle, synopsisLines: 2};
+      const base = sameKey ? previous.fit : {compactTitle: defaultCompactTitle, synopsisLines: maxSynopsisLines};
       const rejected = sameKey ? previous.maxRejectedLines : undefined;
       // Restore synopsis lines only when freed vertical slack covers the full added height
       // (including spec.synopsisGap when going from 0 -> 1) and never re-enter a line count
       // that already overflowed for this fitKey (prevents infinite 0 <-> 1 layout oscillation).
-      if (hasOverview && base.synopsisLines < 2 && measured <= availableHeight + 0.5) {
-        const ceiling = rejected !== undefined ? Math.min(2, rejected - 1) : 2;
+      if (hasOverview && base.synopsisLines < maxSynopsisLines && measured <= availableHeight + 0.5) {
+        const ceiling = rejected !== undefined ? Math.min(maxSynopsisLines, rejected - 1) : maxSynopsisLines;
         if (ceiling > base.synopsisLines) {
           const rowStep = Math.max(1, synopsisLineHeight);
           const extraGap = base.synopsisLines === 0 ? spec.synopsisGap : 0;
@@ -413,7 +414,7 @@ export function TVFocusHero<T extends HeroCandidate>({
             {reason ? <View style={{marginBottom: spec.eyebrowGap}}>{reason}</View> : null}
             {entry.logo ? (
               <HeroTitleLogo title={entry.title} logo={entry.logo} logoDimensions={entry.logoDimensions} variant="tv" align="left" size={titleSize}
-                lineRatio={spec.titleLineRatio} lines={2} maxWidth={560} maxHeight={stage === 'home' ? 120 : 80}
+                lineRatio={spec.titleLineRatio} lines={2} maxWidth={560} maxHeight={stage === 'home' ? 104 : 72}
                 style={{flexShrink: 0, marginBottom: spec.titleGap}} lockupStyle={{textAlign: 'left', flexShrink: 0}}/>
             ) : (
               <Lockup title={entry.title} variant="tv" size={titleSize} lineRatio={spec.titleLineRatio} lines={2}

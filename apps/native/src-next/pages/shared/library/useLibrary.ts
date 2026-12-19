@@ -413,6 +413,8 @@ export function useTVLibrary(props: LibraryProps) {
   // Between two catalogues (Artists to Albums) the page is drawn twice, loading then the grid, so the ask lasts until the
   // tab has focus on the loaded page.
   const tabChosen = useRef<number | undefined>(undefined), [refocusTab, setRefocusTab] = useState<string>();
+  const refocusTabRef = useRef<string | undefined>(undefined);
+  refocusTabRef.current = refocusTab;
   // When returning via Back from a pushed detail route onto an already-mounted Library page,
   // Android TV uncovers baseLayer synchronously before layer-stack's rAF restores focus to the
   // opener card. Guard against Frame-0 native focus recovery dropping onto the first tab ("Discover")
@@ -440,6 +442,29 @@ export function useTVLibrary(props: LibraryProps) {
     return () => {off(); clearRestoreGuard();};
   }, [active.visible, active.intent, active.revision, clearRestoreGuard, registry, state.tab.id, tabsId]);
   const settled = state.phase !== 'loading' && state.phase !== 'idle';
+  // When switching between Discover (rows) and a catalogue tab (Shows/Movies), LibraryPage
+  // swaps BrowseFrame trees and mounts a fresh Tabs strip. Guard against Kepler's FocusFinder
+  // dropping transient Frame-0 focus onto the first tab ("discover") before refocusTab lands.
+  useEffect(() => {
+    if (!refocusTab || !active.visible) return;
+    let cancelled = false;
+    const attempt = () => {
+      if (cancelled || refocusTabRef.current !== refocusTab) return;
+      if (registry.capture()?.regionId === tabsId && registry.capture()?.childId === refocusTab) {
+        if (settled) setRefocusTab(undefined);
+        return;
+      }
+      registry.focus({regionId: tabsId, childId: refocusTab});
+    };
+    const frame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(attempt) : undefined;
+    const timer = setTimeout(() => {if (!cancelled && refocusTabRef.current === refocusTab) setRefocusTab(undefined);}, 600);
+    (timer as {unref?: () => void} | undefined)?.unref?.();
+    return () => {
+      cancelled = true;
+      if (frame !== undefined && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [active.visible, refocusTab, registry, settled, tabsId, state.collection]);
   const discoverRows = state.tab.shows === 'rows';
   const musicDiscover = state.library.kind === 'music' && state.tab.id === 'discover';
   const mixPort = musicDiscover ? props.runtime.mixes : undefined;
@@ -608,6 +633,10 @@ export function useTVLibrary(props: LibraryProps) {
       itemProps: (item: {value: string}) => ({focusId: item.value, preferredFocus: refocusTab === item.value, onFocus: () => {
         if (state.tab.id !== item.value) {
           if (restoreTabGuard.current) return;
+          if (refocusTabRef.current && refocusTabRef.current === state.tab.id && item.value !== refocusTabRef.current) {
+            registry.focus({regionId: tabsId, childId: refocusTabRef.current});
+            return;
+          }
           tabChosen.current = active.revision; setRefocusTab(item.value); view.tabs.onValueChange(item.value);
         } else {
           clearRestoreGuard();
