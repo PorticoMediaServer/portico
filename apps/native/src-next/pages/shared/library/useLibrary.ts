@@ -570,7 +570,9 @@ export function useTVLibrary(props: LibraryProps) {
     onContentHeight: (height: number) => {contentHeightRef.current = height;},
   } : undefined, [hasDiscoverMedia, vertical.onScroll, vertical.scrollRef, vertical.scrollStyle, vertical.stop]);
   return {...view, failure, emptyState, gridId, toolbarId, tabsId, stateId, tabChosen: tabChosen.current === active.revision,
-    tabs: {...view.tabs, region: {id: tabsId, entry: state.tab.id, enabled: active.visible, edges: {left: ids.rail,
+    tabs: {...view.tabs, region: {id: tabsId, entry: state.tab.id, enabled: active.visible,
+      screenStart: allowShelfFocus && startRegion && startChild ? shelfEntry : undefined,
+      edges: {left: ids.rail,
       down: firstAction ? stateId : state.collection ? toolbarId : regions[0]}},
       itemProps: (item: {value: string}) => ({focusId: item.value, preferredFocus: refocusTab === item.value, onFocus: () => {
         if (state.tab.id !== item.value) {

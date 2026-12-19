@@ -46,6 +46,33 @@ type AudioOperation = {owner: AudioSelectionOwner; controller: AbortController; 
   cancelled: boolean; completed: boolean; mutated: boolean; writing: boolean; clock?: () => boolean; current: () => boolean};
 
 const AHEAD_S = 30, BEHIND_S = 30, RELOAD_MS = 4000, IDLE_MS = 400;
+/**
+ * Upper bound (in seconds) passed to native `SourceBuffer.remove(start, end)`.
+ * Vega's `W3CMediaTurboModule.sourceBuffer_Remove` converts seconds into native `int64_t`
+ * microsecond/nanosecond timestamps; passing `Number.MAX_SAFE_INTEGER` (`9e15` s) overflows
+ * native arithmetic and throws a TurboModule exception. `1e9` s (~31.7 years) stays safely
+ * inside `int64_t` nanoseconds (`1e18 < 9.22e18`) while clearing every real stream.
+ */
+export const MAX_NATIVE_REMOVE_SECONDS = 1_000_000_000;
+
+/** Resolves a finite native upper bound for `SourceBuffer.remove` without overflowing native timestamps. */
+export function finiteRemoveEnd(
+  requestedTo: number,
+  duration: number,
+  spans: readonly (readonly [number, number])[],
+  lastTrackEnd = 0,
+): number {
+  if (requestedTo !== Number.MAX_SAFE_INTEGER) {
+    return Math.min(requestedTo, MAX_NATIVE_REMOVE_SECONDS);
+  }
+  let bound = 0;
+  if (Number.isFinite(duration) && duration > 0) bound = Math.max(bound, duration + 1);
+  for (const [, end] of spans) {
+    if (Number.isFinite(end) && end > bound) bound = end + 1;
+  }
+  if (Number.isFinite(lastTrackEnd) && lastTrackEnd > bound) bound = lastTrackEnd + 1;
+  return bound > 0 ? Math.min(bound, MAX_NATIVE_REMOVE_SECONDS) : MAX_NATIVE_REMOVE_SECONDS;
+}
 /** The server answers 503 while it is still writing a segment. */
 const PREPARING_TRIES = 30, PREPARING_MS = 1000;
 /** A measurement of the connection is said only while it is fresh, and only from a download big
@@ -732,6 +759,18 @@ export class HlsSource {
     });
   }
 
+  private removeEnd(buffer: SourceBuffer, requestedTo: number): number {
+    let duration = NaN;
+    try { duration = Number(this.source.duration); } catch { /* duration not readable yet */ }
+    let lastTrackEnd = 0;
+    for (const track of this.tracks) {
+      if (track.buffer !== buffer) continue;
+      const last = track.playlist.segments[track.playlist.segments.length - 1];
+      if (last) lastTrackEnd = Math.max(lastTrackEnd, last.start + last.duration + Math.max(0, this.offset));
+    }
+    return finiteRemoveEnd(requestedTo, duration, this.spans(buffer), lastTrackEnd);
+  }
+
   /** A superseded seek/audio switch cannot remove a successor's buffered data. */
   private async remove(buffer: SourceBuffer, from: number, to: number, generation: number, operation?: AudioOperation, cohort?: RetainedCohort): Promise<void> {
     this.assertCurrent(generation, operation);
@@ -743,6 +782,11 @@ export class HlsSource {
     // Capture the original entries before the asynchronous removal; a successor's entries
     // can never be refunded by this operation's late updateend.
     const wholeBuffer = from <= 0 && to === Number.MAX_SAFE_INTEGER;
+    let duration = NaN;
+    try { duration = Number(this.source.duration); } catch { /* duration not readable yet */ }
+    if (!wholeBuffer && Number.isFinite(duration) && duration >= 0 && from > duration) return;
+    const nativeTo = this.removeEnd(buffer, to);
+    if (!(nativeTo > from)) return;
     const removed = cohort ? cohort.entries : wholeBuffer ? [...this.retained].filter(entry => entry.buffer === buffer && entry.kind !== 'staging' &&
       (entry.kind !== 'init' || !!operation)) : [];
     // Never add a newer append to a charge captured by this asynchronous removal.
@@ -778,7 +822,7 @@ export class HlsSource {
       buffer.addEventListener('updateend', done); buffer.addEventListener('error', broke); buffer.addEventListener('abort', broke);
       try { this.audioMutation(generation, operation, () => {
         if (cohort && !this.cohortPlayed(cohort)) throw new SourceError(false, 'superseded');
-        buffer.remove(from, to);
+        buffer.remove(from, nativeTo);
       }); } catch (error) {off(); reject(error instanceof SourceError ? error : new SourceError(false, 'buffer removal failed'));}
     });
   }
@@ -798,6 +842,16 @@ export class HlsSource {
   private covered(track: Track, position: number): boolean {
     const at = position + this.offset;
     return this.spans(track.buffer).some(([start, end]) => start <= at + 0.05 && end > at + 0.5);
+  }
+
+  /**
+   * Whether `track` is already positioned for `position`: either it already covers `position`
+   * or it is still empty right after `open(position)` and already aimed at the exact segment
+   * for `position` so the running pump will fill it without a destructive buffer wipe.
+   */
+  private positioned(track: Track, position: number): boolean {
+    if (this.covered(track, position)) return true;
+    return this.spans(track.buffer).length === 0 && track.next === numberAt(track.playlist, position);
   }
 
   /** Aims every track at `position` seconds of a title. */
@@ -822,7 +876,9 @@ export class HlsSource {
     if (this.closed || !this.tracks.length) return this.live ? Promise.reject(new SourceError(false, 'closed')) : this.elementTime(position);
     if (this.live) return this.seekLive(position);
     this.target = position;
-    if (!this.cohortRemoving && this.tracks.every(track => this.covered(track, position))) return this.elementTime(position);
+    if (!this.cohortRemoving && this.tracks.some(track => this.covered(track, position)) && this.tracks.every(track => this.positioned(track, position))) {
+      return this.elementTime(position);
+    }
     const generation = this.nextGeneration();
     void (async () => {
       try {
