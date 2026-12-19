@@ -102,12 +102,18 @@ func (e *Engine) testHardware(t *toolset, force bool) {
 		if force {
 			probe = t.hardware.Reprobe
 		}
+		observedIdentity := ""
+		recordIdentity := func(p decoder.HardwareProbe) {
+			if observedIdentity == "" && p.Identity != "" {
+				observedIdentity = p.Identity
+			}
+		}
 		// Default selectors also cover platforms whose driver cannot name an adapter.
 		for _, b := range decoder.HardwareBackends {
 			if ctx.Err() != nil {
 				return
 			}
-			probe(ctx, t.ffmpeg, b, "")
+			recordIdentity(probe(ctx, t.ffmpeg, b, ""))
 		}
 		for _, d := range devices {
 			if d.Path == "" {
@@ -117,10 +123,42 @@ func (e *Engine) testHardware(t *toolset, force bool) {
 				if ctx.Err() != nil {
 					return
 				}
-				probe(ctx, t.ffmpeg, b, d.Path)
+				recordIdentity(probe(ctx, t.ffmpeg, b, d.Path))
 			}
 		}
+		e.reconcileToolchainAfterHardwareProbe(ctx, t, observedIdentity, force)
 	}()
+}
+
+// reconcileToolchainAfterHardwareProbe keeps the installed toolchain's runtime
+// identity aligned with freshly measured hardware probes (and refreshes
+// graphics filters on explicit re-tests). If the kept toolchain cache or
+// runtime libraries drifted from the probed hardware identity, the planner
+// would reject every hardware probe as a runtime mismatch and fall back to CPU.
+func (e *Engine) reconcileToolchainAfterHardwareProbe(ctx context.Context, t *toolset, observedIdentity string, force bool) {
+	if ctx.Err() != nil || observedIdentity == "" || t.ffmpeg == "" {
+		return
+	}
+	installed := decoder.InstalledToolchain()
+	if installed == nil {
+		return
+	}
+	if installed.Identity != observedIdentity {
+		facts, err := decoder.RefreshToolchainKept(ctx, t.ffmpeg, e.kept)
+		if err != nil || facts.Identity == "" {
+			return
+		}
+		e.switching.Lock()
+		if e.tools() == t {
+			decoder.ConfigureToolchain(facts)
+			e.tryGraphics(t, t.ffmpeg, facts)
+		}
+		e.switching.Unlock()
+		return
+	}
+	if force && e.tools() == t {
+		e.tryGraphics(t, t.ffmpeg, *installed)
+	}
 }
 
 // hardwareCandidates is also what the owner sees selected. A physical choice goes first,

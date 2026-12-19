@@ -16,7 +16,10 @@ import (
 
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 	"github.com/PorticoMediaServer/portico/server-next/internal/decoder"
+	"github.com/PorticoMediaServer/portico/server-next/internal/decodertest"
+	"github.com/PorticoMediaServer/portico/server-next/internal/mediafacts"
 	"github.com/PorticoMediaServer/portico/server-next/internal/settings"
+	"github.com/PorticoMediaServer/portico/server-next/internal/streaming"
 )
 
 // Two cards of one backend must remain two choices. Reads use only completed probes;
@@ -219,5 +222,100 @@ func TestHardwareStateMatchesDefaultSelectorDevices(t *testing.T) {
 	cand := e.hardwareCandidates(ctx, tools, false)
 	if len(cand) == 0 || cand[0].SelectedDeviceID != "drm-nvidia-fallback" || cand[0].Backend != decoder.BackendNVENC {
 		t.Fatalf("selecting default-selector device by ID failed: %+v", cand)
+	}
+}
+
+// If the installed toolchain identity ever drifts from the live hardware
+// detector's runtime identity (for example after an upgrade or environment
+// change), TestHardware must refresh the toolchain and kept abilities file so
+// live playback stops hitting software_encode_fallback.
+func TestTestHardwareReconcilesDriftedToolchainIdentity(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	previous := decoder.CurrentToolchain()
+	defer decoder.RestoreToolchain(previous)
+
+	ffmpeg := decodertest.QualifiedFFmpeg(t)
+	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "main.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	docs, _, err := settings.Open(ctx, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keptFile := filepath.Join(t.TempDir(), "ffmpeg-abilities.json")
+
+	// Seed a stale toolchain identity that does NOT match ffmpeg's live runtime identity.
+	decoder.RestoreToolchain(&decoder.ToolchainFacts{
+		Identity: "stale-drifted-identity",
+		Version:  "stale",
+		Encoders: map[string]bool{"libx264": true, "libx265": true, "aac": true},
+		Decoders: map[string]bool{"h264": true, "hevc": true, "aac": true},
+		Filters:  map[string]bool{"zscale": true, "tonemap": true},
+		Muxers:   map[string]bool{"hls": true, "mp4": true, "mpegts": true},
+	})
+
+	detector := &decoder.HardwareDetector{
+		Devices: func(context.Context) []decoder.HardwareDevice {
+			return []decoder.HardwareDevice{
+				{ID: "drm-vaapi-0", Name: "Intel UHD 630", Path: "/dev/dri/renderD128", Backends: []decoder.HardwareBackend{decoder.BackendVAAPI}},
+			}
+		},
+		Run: func(_ context.Context, cmd *exec.Cmd) error {
+			args := strings.Join(cmd.Args, " ")
+			if strings.Contains(args, "h264_vaapi") {
+				return nil
+			}
+			return errors.New("unsupported in fixture")
+		},
+	}
+	ready := make(chan struct{})
+	close(ready)
+	tools := &toolset{asked: ready, converter: true, fragmented: true, ffmpeg: ffmpeg, hardware: detector}
+	e := &Engine{ctx: ctx, settings: docs, asking: tools, kept: keptFile}
+
+	e.TestHardware()
+	deadline := time.Now().Add(30 * time.Second)
+	for e.HardwareState(ctx).Checking {
+		if time.Now().After(deadline) {
+			t.Fatal("TestHardware did not finish")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	candidates := e.hardwareCandidates(ctx, tools, false)
+	if len(candidates) == 0 || candidates[0].Backend != decoder.BackendVAAPI || !candidates[0].Available {
+		t.Fatalf("expected VA-API hardware candidate after TestHardware, got %+v", candidates)
+	}
+	current := decoder.CurrentToolchain()
+	if current == nil || current.Identity != candidates[0].Identity {
+		t.Fatalf("installed toolchain identity not reconciled: toolchain=%v probe=%q", current, candidates[0].Identity)
+	}
+	if _, err := os.Stat(keptFile); err != nil {
+		t.Fatalf("kept ffmpeg-abilities.json was not rewritten after drift reconciliation: %v", err)
+	}
+
+	req := streaming.PlanRequest{
+		File: streaming.FileFacts{
+			ID: "test-1080p", Container: "mkv", VideoCodec: "h264", AudioCodec: "aac", Width: 1920, Height: 1080,
+			DetailVersion: mediafacts.StreamDetailVersion, StreamsCurrent: true,
+			Streams: []mediafacts.Stream{
+				{Index: 0, Type: "video", Codec: "h264", Detail: mediafacts.StreamDetail{Width: 1920, Height: 1080, BitDepth: 8, FrameRate: 24, DynamicRange: mediafacts.RangeSDR}},
+				{Index: 1, Type: "audio", Codec: "aac", Channels: 2, Detail: mediafacts.StreamDetail{SampleRate: 48000, BitRate: 192000}},
+			},
+		},
+		Settings:           streaming.DefaultDeliveryConfiguration(),
+		TranscodingEnabled: true,
+		FragmentedOutput:   true,
+		Choice:             streaming.Choice{AssetID: "test-1080p", QualityID: "720p-high", Limit: true, MaxVideoHeight: 720, MaxVideoBitrateBPS: 3_000_000},
+	}
+	plan, err := e.planWithHardware(ctx, tools, req)
+	if err != nil {
+		t.Fatalf("planWithHardware failed: %v", err)
+	}
+	if plan.HardwareBackend != string(decoder.BackendVAAPI) || plan.OutputVideoCodec != "h264" {
+		t.Fatalf("expected live plan on vaapi/h264 after reconciliation, got backend=%s codec=%s reasons=%v", plan.HardwareBackend, plan.OutputVideoCodec, plan.ReasonCodes)
 	}
 }
