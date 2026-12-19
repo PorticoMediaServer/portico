@@ -37,7 +37,7 @@ export function tvHomeRegionMap(authority: ShellAuthority, rowIds: readonly stri
       const row = region(regions[index], regions[index - 1] ?? ids.spotlight, regions[index + 1] ?? ids.customize);
       return [id, index === 0 && options.spotlightFocusable === false ? {...row, edges: {...row.edges, up: undefined}, stops: {up: true}} : row];
     })),
-    customize: {...region(ids.customize, regions.at(-1) ?? ids.spotlight), entry: 'customize'},
+    customize: {...region(ids.customize, regions.at(-1) ?? ids.spotlight), entry: 'customize', stops: {down: true, right: true}},
   };
 }
 

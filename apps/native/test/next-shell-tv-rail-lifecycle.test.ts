@@ -610,21 +610,123 @@ test('UX-26: open TVRail chains explicit nextFocusUp and nextFocusDown across th
     node.props.ref({tag});
   });
 
-  // Closed rail: no vertical handles wired.
+  // Closed rail on tvOS: no vertical handles wired (single-entry UIFocusGuide handles entry).
   const closed = renderRail(false).filter(node => node.type === 'Focusable');
-  assert.ok(closed.every(node => node.props.nextFocusUp === undefined && node.props.nextFocusDown === undefined), 'closed rail omits vertical focus chaining');
+  assert.ok(closed.every(node => node.props.nextFocusUp === undefined && node.props.nextFocusDown === undefined && node.props.nextFocusLeft === undefined), 'closed tvOS rail omits vertical focus chaining');
 
-  // Open rail: every consecutive item chains nextFocusUp/nextFocusDown across search -> home -> saved -> films -> tv -> live -> settings -> profile.
+  // Open rail: every consecutive item chains nextFocusUp/nextFocusDown across search -> home -> saved -> films -> tv -> live -> settings -> profile,
+  // with explicit self-clamps at top (Search Up), bottom (Profile Down), and Left on every item.
   const openItems = renderRail(true).filter(node => node.type === 'Focusable');
   const order = ['search', 'home', 'saved', 'library:films', 'library:tv', 'live', 'settings', ids.profile];
   assert.deepEqual(openItems.map(node => node.props.focusId), order);
   openItems.forEach((node, index) => {
-    const expectedUp = index > 0 ? handles.get(order[index - 1]!) : undefined;
-    const expectedDown = index < order.length - 1 ? handles.get(order[index + 1]!) : undefined;
+    const selfHandle = handles.get(order[index]!);
+    const expectedUp = index > 0 ? handles.get(order[index - 1]!) : selfHandle;
+    const expectedDown = index < order.length - 1 ? handles.get(order[index + 1]!) : selfHandle;
     assert.equal(node.props.nextFocusUp, expectedUp, `${order[index]} nextFocusUp`);
     assert.equal(node.props.nextFocusDown, expectedDown, `${order[index]} nextFocusDown`);
+    assert.equal(node.props.nextFocusLeft, selfHandle, `${order[index]} clamps nextFocusLeft to self`);
     assert.equal(node.props.nextFocusRight, 999, `${order[index]} preserves nextFocusRight return handle`);
   });
+});
+
+test('BUG-007: overflowing TVRail disables conflicting Android scroll animations, resists stale onScroll during rapid repeats, keeps Android chains live before open, and reveals active entry on close', async () => {
+  const {hooks} = await import('./helpers/screen-harness.mjs');
+  const {motionRules} = await import('../../../packages/design/src/index');
+  const {defaultI18n} = await import('../../../packages/i18n/src');
+  const h = hooks(), registry = createFocusRegistry(), theme = createTheme({isTV: true, width: 1920}), ids = focusModel.tvFocusIds(authority);
+  const platform = {OS: 'android', isTV: true};
+  const {TVRail} = await screenModule(new URL('../src-next/shell/TVRail.tsx', import.meta.url), {
+    react: h.react, '@portico/design': {motionRules},
+    'react-native': {Image: 'Image', Platform: platform, ScrollView: 'ScrollView', Text: 'Text', View: 'View', findNodeHandle: (host: any) => host?.tag ?? null},
+    'react-native-svg': {default: 'Svg', Path: 'Path'}, '../kit/shell/BrandSymbol': {BrandSymbol: 'BrandSymbol'},
+    'react-native-reanimated': {default: {View: 'AnimatedView', Text: 'AnimatedText'}, useAnimatedStyle: (fn: () => unknown) => fn(), useSharedValue: (value: number) => ({value}), withTiming: (value: unknown) => value, withDelay: (_delay: unknown, value: unknown) => value},
+    '../../../../packages/i18n/src': {defaultI18n}, '../kit/controls': {Focusable: 'Focusable'},
+    '../kit/focus': {FocusRegion: 'FocusRegion', FocusWithin: 'FocusWithin', useFocusRegistry: () => registry, focusTestID: (await import('../src-next/kit/focus/registry')).focusTestID}, './tv-focus': focusModel,
+    '../kit/artwork': {ProfileFace: 'ProfileFace'}, '../kit/Icon': {Icon: 'Icon'}, '../kit/shell/brand': {headerWordmark}, '../kit/theme': {useTheme: () => theme},
+    '../kit/useMotion': {useMotion: () => ({transforms: false, reduce: false, timing: () => ({duration: 0})})}, './model': shellModel,
+    '../kit/layout/ListEdgeFade': {ListEdgeFade: 'ListEdgeFade', useListEdges: () => ({edges: {top: false, bottom: true}, scroll: {}})}, './tv-profile-return': await import('../src-next/shell/tv-profile-return.ts'),
+  });
+
+  const libraries = Array.from({length: 14}, (_, index) => ({id: `lib${index}`, name: `Library ${index}`, kind: index % 2 === 0 ? 'movie' : 'tv'}));
+  const renderRail = (expanded: boolean, destination: shellModel.ShellDestination = {kind: 'home'}) => nodes(h.render(() => TVRail({
+    authority, libraries, hasLiveTV: true, destination, profile: {id: 'p', name: 'Owner'},
+    onNavigate() {}, onProfile() {}, profileRef: {current: null}, onExpandedChange() {}, expanded,
+  })));
+
+  // Attach host handles for every item.
+  const firstTree = renderRail(false);
+  const handles = new Map<string, number>();
+  const hosts = new Map<string, {tag: number}>();
+  firstTree.filter(node => node.type === 'Focusable').forEach((node, index) => {
+    const host = {tag: 200 + index};
+    handles.set(node.props.focusId, host.tag);
+    hosts.set(node.props.focusId, host);
+    node.props.ref(host);
+  });
+
+  // 1. On Android TV, ScrollView disables competing scroll animations/clipping and wires vertical + left handles even before `open` flips true.
+  const closedAndroid = renderRail(false);
+  const scroller = closedAndroid.find(node => node.type === 'ScrollView');
+  assert.equal(scroller.props.scrollAnimationEnabled, false, 'TVRail ScrollView disables native scroll animations that fight rapid D-pad repeats');
+  assert.equal(scroller.props.removeClippedSubviews, false, 'TVRail ScrollView never clips off-screen rail items');
+  assert.equal(scroller.props.snapToAlignment, 'item', 'Android TV TVRail uses item snap alignment so ReactScrollView.arrowScroll bypasses AOSP ScrollView self-focus-stealing');
+  const focusRegion = closedAndroid.find(node => node.type === 'FocusRegion');
+  assert.deepEqual(focusRegion.props.stops, {left: true}, 'TVRail FocusRegion traps Left');
+  const homeClosed = closedAndroid.find(node => node.type === 'Focusable' && node.props.focusId === 'home');
+  const searchClosed = closedAndroid.find(node => node.type === 'Focusable' && node.props.focusId === 'search');
+  const profileClosed = closedAndroid.find(node => node.type === 'Focusable' && node.props.focusId === ids.profile);
+  assert.equal(homeClosed.props.nextFocusDown, handles.get('saved'), 'Android TV wires nextFocusDown on frame 0 before TVShell commits open=true');
+  assert.equal(searchClosed.props.nextFocusUp, handles.get('search'), 'top rail item clamps nextFocusUp to self');
+  assert.equal(profileClosed.props.nextFocusDown, handles.get(ids.profile), 'bottom rail item clamps nextFocusDown to self');
+  assert.equal(profileClosed.props.nextFocusLeft, handles.get(ids.profile), 'rail items clamp nextFocusLeft to self');
+
+  // 2. Wire layout geometry for the overflowing 14-library rail and verify Android rapid reveals use animated: false and close resets scroll to Home.
+  const openTree = renderRail(true);
+  const openScroller = openTree.find(node => node.type === 'ScrollView');
+  const within = openTree.find(node => node.type === 'FocusWithin');
+  const scrollCalls: Array<{y: number; animated: boolean}> = [];
+  openScroller.props.ref.current = {scrollTo: (args: {y: number; animated: boolean}) => scrollCalls.push(args)};
+  openScroller.props.onLayout({nativeEvent: {layout: {height: 880}}});
+  openScroller.props.onContentSizeChange(384, 1576);
+  openTree.find(node => node.props?.testID === 'tv-rail-core').props.onLayout({nativeEvent: {layout: {y: 0}}});
+  openTree.find(node => node.props?.testID === 'tv-rail-libraries').props.onLayout({nativeEvent: {layout: {y: 236}}});
+  openTree.find(node => node.props?.testID === 'tv-rail-bottom').props.onLayout({nativeEvent: {layout: {y: 1380}}});
+  openTree.find(node => node.type === 'Focusable' && node.props.focusId === 'home').props.onLayout({nativeEvent: {layout: {y: 72, height: 64}}});
+  openTree.find(node => node.type === 'Focusable' && node.props.focusId === 'library:lib10').props.onLayout({nativeEvent: {layout: {y: 720, height: 64}}});
+  openTree.find(node => node.type === 'Focusable' && node.props.focusId === ids.profile).props.onLayout({nativeEvent: {layout: {y: 72, height: 76}}});
+
+  const openRegion = openTree.find(node => node.type === 'FocusRegion');
+  openRegion.props.onFocusChange(true);
+  scrollCalls.length = 0;
+
+  // Rapidly focus lower library then Profile -> Android scrolls synchronously (animated: false) with no 250ms ValueAnimator race.
+  within.props.onChange(true, hosts.get('library:lib10'));
+  within.props.onChange(true, hosts.get(ids.profile));
+  assert.deepEqual(scrollCalls, [
+    {y: 220, animated: false},
+    {y: 696, animated: false},
+  ], 'Android TV rapid rail focus reveals synchronously without conflicting ValueAnimator scrolls');
+
+  // Closing the rail while scrolled at bottom (y=696) immediately scrolls active entry (Home) back into view!
+  openRegion.props.onFocusChange(false);
+  assert.deepEqual(scrollCalls.at(-1), {y: 0, animated: false}, 'closing a scrolled overflowing rail immediately brings active Home entry back on-screen');
+
+  // 3. On animated platforms (ios), stale intermediate onScroll frames during rapid repeats never drag offset backwards.
+  platform.OS = 'ios';
+  const iosTree = renderRail(true);
+  const iosScroller = iosTree.find(node => node.type === 'ScrollView');
+  const iosWithin = iosTree.find(node => node.type === 'FocusWithin');
+  const iosScrollCalls: Array<{y: number; animated: boolean}> = [];
+  iosScroller.props.ref.current = {scrollTo: (args: {y: number; animated: boolean}) => iosScrollCalls.push(args)};
+  iosScroller.props.onScroll({nativeEvent: {contentOffset: {y: 0}, contentSize: {height: 1576}, layoutMeasurement: {height: 880}}});
+  iosTree.find(node => node.type === 'Focusable' && node.props.focusId === 'library:lib11').props.onLayout({nativeEvent: {layout: {y: 792, height: 64}}});
+  iosWithin.props.onChange(true, hosts.get('library:lib10'));
+  assert.deepEqual(iosScrollCalls, [{y: 220, animated: true}]);
+  // Stale intermediate onScroll frame arrives while animated scroll is still moving (y=40 instead of 220), then user presses Down again!
+  iosScroller.props.onScroll({nativeEvent: {contentOffset: {y: 40}, contentSize: {height: 1576}, layoutMeasurement: {height: 880}}});
+  iosWithin.props.onChange(true, hosts.get('library:lib11'));
+  assert.deepEqual(iosScrollCalls, [{y: 220, animated: true}, {y: 292, animated: true}], 'stale mid-animation onScroll frames do not cause backwards bounce on rapid D-pad repeats');
 });
 
 test('Apple TV: focus coming back to Profile and server after its menu stays there; an entry by position still goes to the page item', async () => {

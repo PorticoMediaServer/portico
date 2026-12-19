@@ -393,3 +393,35 @@ test('UX-25: entryPolicy=entry FocusRegion disables autoFocus and clears native 
     await root.unmount();
   }
 });
+
+test('BUG-007 (Android TV): useFocusTarget self-clamps declared boundary stops on single-child, horizontal, and vertical regions without trapping multi-child free regions', async () => {
+  const {mod, contexts} = await focusModule(true, 'android'), registry = registryModule.createFocusRegistry();
+  contexts[0]!.current = registry;
+  registry.attachRegion('rail', {nativeTag: 201, requestTVFocus() {}} as Host);
+
+  // 1. Single-child region (like Customize Home): stops={down: true, right: true} self-clamps Down and Right while keeping Left -> rail.
+  contexts[1]!.current = 'customize';
+  registry.configure({id: 'customize', order: ['customize'], edges: {left: 'rail'}, stops: {down: true, right: true}});
+  const customizeHost = {nativeTag: 301, requestTVFocus() {}} as Host;
+  let bound: any;
+  const driver = createFabricHookHost(() => {bound = mod.useFocusTarget({focusId: 'customize'});});
+  await driver.mount();
+  try {
+    bound.ref(customizeHost); await driver.flush();
+    assert.equal(bound.nextFocusLeft, 201, 'Left still targets rail');
+    assert.equal(bound.nextFocusDown, 301, 'Down self-clamps on single-child bottom stop');
+    assert.equal(bound.nextFocusRight, 301, 'Right self-clamps on single-child right stop');
+    assert.equal(bound.nextFocusUp, undefined, 'undeclared Up stays unset');
+  } finally {await driver.unmount();}
+
+  // 2. Multi-child free region with stops={down: true} must NOT self-clamp internal items.
+  contexts[1]!.current = 'free-multi';
+  registry.configure({id: 'free-multi', orientation: 'free', order: ['a', 'b'], stops: {down: true}});
+  const freeHost = {nativeTag: 302, requestTVFocus() {}} as Host;
+  const freeDriver = createFabricHookHost(() => {bound = mod.useFocusTarget({focusId: 'a'});});
+  await freeDriver.mount();
+  try {
+    bound.ref(freeHost); await freeDriver.flush();
+    assert.equal(bound.nextFocusDown, undefined, 'multi-child free region preserves internal vertical search');
+  } finally {await freeDriver.unmount();}
+});
