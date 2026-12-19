@@ -315,6 +315,22 @@ sub main()
     onSystemCaps({data: {ok: true, data: {capabilities: ["scrub-previews"]}}, node: {ctx: {epoch: curEpoch}}, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m.node : end function})
     check("stale onSystemCaps from prior server epoch is ignored", m.global.serverCaps.loaded = false and m.global.serverCaps.list.count() = 0)
 
+    ' BUG-002: switching from an Owner primary profile to a Kids non-primary profile clears m.role and re-enters Home
+    m.entered = true
+    m.role = "owner"
+    m.screens = makeScreens()
+    m.sent = []
+    useProfile({profile: {id: "p_kids", name: "Kids", isPrimary: false}, session: {accessToken: "at_kids"}})
+    check("useProfile clears stale owner role and m.entered before re-entering", m.role = "" and m.entered = false and m.sent.count() = 1 and m.sent[0].path = "/v1/me")
+    m.sent = []
+    onMe({data: {ok: true, data: {role: "member", account: {role: "owner"}, profile: {id: "p_kids", name: "Kids", color: "mint", isPrimary: false}, rememberProfiles: true}}, getData: function() as object : return m.data : end function})
+    check("onMe adopts Kids session role (member) rather than account.role (owner) and re-enters Home", m.role = "member" and m.entered = true)
+    ' Switching back to the primary Owner profile restores m.role = "owner"
+    m.sent = []
+    useProfile({profile: {id: "p_main", name: "Main", isPrimary: true}, session: {accessToken: "at_main"}})
+    onMe({data: {ok: true, data: {role: "owner", account: {role: "owner"}, profile: {id: "p_main", name: "Main", color: "blue", isPrimary: true}, rememberProfiles: true}}, getData: function() as object : return m.data : end function})
+    check("switching back to primary Owner profile restores owner role", m.role = "owner" and m.entered = true)
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 

@@ -73,13 +73,17 @@ export type SettingsCapabilities = Readonly<{
   layoutChoice?: boolean;
   /** This member makes personal access tokens for their own scripts. Absent or false: not offered (the owner makes API keys on the Server pages instead). */
   accessTokens?: boolean;
+  /** This active session may administer the server (main profile of an owner or administrator). Absent: follows `context.owner` / `context.administrator` and `context.isPrimary`. */
+  manageServer?: boolean;
 }>;
 
 /**
  * `owner`: the server's owner. `administrator`: an account of the administrator tier, which sees
  * only the Server sections marked for administrators (what the server lets that tier do).
+ * `isPrimary`: whether the active session is on the account's primary profile (defaults to true
+ * when omitted); non-primary / Kids profiles never see Server administration pages or Dashboard.
  */
-export type SettingsContext = Readonly<{owner: boolean; administrator?: boolean; platform: SettingsPlatform; capabilities: SettingsCapabilities}>;
+export type SettingsContext = Readonly<{owner: boolean; administrator?: boolean; isPrimary?: boolean; platform: SettingsPlatform; capabilities: SettingsCapabilities}>;
 
 export type SettingsChoice = Readonly<{value: string | number | boolean; label: MessageId; labelValues?: MessageValues}>;
 
@@ -871,11 +875,14 @@ export function settingsScopeLabel(scope: SettingsScope | undefined, platform: S
   return undefined;
 }
 
-/** The Settings screen for this viewer on this device: Account for everyone, Server for owners and (what they may do) administrators. */
+/** The Settings screen for this viewer on this device: Account for everyone, Server for owners and (what they may do) administrators on their primary profile. */
 export function settingsStructure(context: SettingsContext): SettingsStructure {
   const headings: SettingsHeading[] = [{id: 'account', title: 'settings.heading.account', pages: resolve(accountPages, context)}];
-  if (context.owner || context.administrator) {
-    const pages = resolve(context.platform === 'tv' ? serverPages.filter(p => TV_SERVER_PAGES.has(p.id)) : serverPages, context, !context.owner);
+  const canManageServer = context.isPrimary !== false && context.capabilities.manageServer !== false;
+  const owner = canManageServer && context.owner;
+  const administrator = canManageServer && !!context.administrator;
+  if (owner || administrator) {
+    const pages = resolve(context.platform === 'tv' ? serverPages.filter(p => TV_SERVER_PAGES.has(p.id)) : serverPages, context, !owner);
     if (pages.length) headings.push({id: 'server', title: 'settings.heading.server', pages});
   }
   return Object.freeze({headings});

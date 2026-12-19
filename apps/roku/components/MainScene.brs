@@ -713,6 +713,7 @@ end sub
 sub showSignIn(why = "" as string)
     if m.screen <> invalid and m.screen.subtype() = "SignInScreen" then return
     m.entered = false
+    m.role = ""
     m.global.appLog = []     ' a sign-in that ended, or another server: the app's log starts again
     show("SignInScreen")
     m.screen.observeField("signedIn", "onSignedIn")
@@ -810,6 +811,8 @@ end sub
 
 ' A profile chosen (on Who's watching, or remembered): its tokens, then Home.
 sub useProfile(chosen as object)
+    m.entered = false
+    m.role = ""
     session = m.task.session
     session.accessToken = chosen.session.accessToken
     if chosen.session.refreshToken <> invalid
@@ -877,6 +880,8 @@ sub onMe(event as object)
         return
     end if
     m.rememberProfiles = (result.data.rememberProfiles = true)
+    m.role = ""
+    if result.data.role <> invalid then m.role = result.data.role
     profile = result.data.profile
     starting = (m.starting = true)
     m.starting = false

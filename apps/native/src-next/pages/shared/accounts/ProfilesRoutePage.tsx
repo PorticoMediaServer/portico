@@ -1,7 +1,7 @@
 import React from 'react';
 import {defaultI18n} from '../../../../../../packages/i18n/src';
 import {presentError} from '../../../../../../packages/client-core/src/presentation/errors';
-import {nextProfileArt} from '../../../../../../packages/client-core/src/profile-management';
+import {effectiveServerRole, nextProfileArt} from '../../../../../../packages/client-core/src/profile-management';
 import {Button, TextField, FormError} from '../../../kit/controls';
 import {BottomSheet, Dialog} from '../../../kit/overlays';
 import {ProfileColorPicker} from '../../../kit/settings/ProfileEditorFields';
@@ -186,7 +186,7 @@ export function ProfilesRoutePage({context, route, onBack, embedded = false}: Pr
       {retirement !== 'removed' ? <TextField label={t('profile.name')} description={deletion?.preview.name ?? profiles.find(value => value.id === deletion?.preview.profileId)?.name} value={deleteName} onChangeText={value => {if (deletionCurrent() && !activeTicket.current) {deleteNameRef.current = value; setDeleteName(value);}}} editable={!actionBusy}/> : null}
       {problem ? <FormError placement="inline">{problem}</FormError> : null}
     </BottomSheet>
-    {limitsProfile && limitsLease && editorCurrent() ? <ProfileLimitsSheet profile={limitsProfile} lease={limitsLease} serverOwner={context.account.account.role === 'owner'} identityFor={identityForLimits} onClose={closeEdit} onSaved={() => {if (editorCurrent()) {setNotice(t('limits.saved', {name: limitsProfile.name})); closeEdit();}}}/> : null}
+    {limitsProfile && limitsLease && editorCurrent() ? <ProfileLimitsSheet profile={limitsProfile} lease={limitsLease} serverOwner={effectiveServerRole(context.account, context.session?.()?.viewer ?? context.authority?.()) === 'owner'} identityFor={identityForLimits} onClose={closeEdit} onSaved={() => {if (editorCurrent()) {setNotice(t('limits.saved', {name: limitsProfile.name})); closeEdit();}}}/> : null}
   </>;
 }
 

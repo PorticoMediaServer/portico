@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {AppState, type ScrollView} from 'react-native';
+import {effectiveServerRole} from '../../../../../../packages/client-core/src/profile-management';
 import {serverNow} from '../../../../../../packages/client-core/src/server-clock';
 import {repeat} from '../../../../../../packages/client-core/src/timer';
 import {KEEP_MESSAGE_DAYS, MESSAGE_KINDS, SettingsMessagesSource, type KeepMessageDays, type MessageKind} from '../../../../../../packages/client-core/src/server-admin/messages-source';
@@ -30,7 +31,8 @@ type ViewerRole = 'owner' | 'administrator' | 'member';
  * could not prepare (console rule 1); Feedback, Reports and Support are the owner's. */
 export function useTroubleshooting(ports: NativeSettingsLivePorts, runtime: NativeShellRuntime, initialTab?: TroubleshootingTab) {
   const t = runtime.text.t as Translate, context = ports.context;
-  const viewerRole: ViewerRole = context.account.account.role === 'owner' ? 'owner' : context.account.canManage ? 'administrator' : 'member';
+  const effectiveRole = effectiveServerRole(context.account, context.session?.()?.viewer ?? context.authority?.());
+  const viewerRole: ViewerRole = effectiveRole === 'owner' ? 'owner' : effectiveRole === 'admin' ? 'administrator' : 'member';
   const [tab, setTab] = useState<TroubleshootingTab>(initialTab ?? 'messages'), [scrollY, setScrollY] = useState(0);
   const scrollRef = useRef<ScrollView>(null);
   const feedback = useFeedbackGroup(ports, runtime), reports = useReportsGroup(ports, runtime), support = useSupportGroup(ports);
@@ -51,7 +53,7 @@ export function troubleshootingApi(context: NativeShellBootstrapContext, lifetim
 }
 export function messagesReader(context: NativeShellBootstrapContext): boolean {
   const authority = context.authority(), account = context.account;
-  return nativeStorageOwner(context) || context.current() && account.serverId === authority.serverId && account.account.id === authority.accountId && !account.account.disabled && account.canManage;
+  return nativeStorageOwner(context) || context.current() && effectiveServerRole(account, context.session?.()?.viewer ?? authority) === 'admin';
 }
 function createMessages(context: NativeShellBootstrapContext, reportError: NativeShellRuntime['reportError']) {
   const lifetime = new NativeScreenLifetime(context), listeners = new Set<() => void>(), owner = nativeStorageOwner(context);
@@ -234,7 +236,7 @@ export function useReportsGroup(ports: NativeSettingsLivePorts, runtime: NativeS
   const context = ports.context, reportError = runtime.reportError, [group, setGroup] = useState<ReportsGroup>();
   useLayoutEffect(() => {const next = createReports(context, reportError); setGroup(next); return next.dispose;}, [context, reportError]);
   // Reports are the owner's alone; an administrator's page never asks for them.
-  const owner = context.account.account.role === 'owner';
+  const owner = effectiveServerRole(context.account, context.session?.()?.viewer ?? context.authority?.()) === 'owner';
   useEffect(() => {if (owner && group?.context === context) void group.source.load();}, [group, context, owner]);
   return group?.context === context ? group : undefined;
 }

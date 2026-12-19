@@ -1,14 +1,15 @@
 import {ownerTvAdministratorReads as administratorReads, withOwnerTvReadRaw} from '../../../../../../packages/client-core/src/owner-settings-policy';
 import type {HttpLocalApi} from '../../../../../../packages/client-core/src';
-import type {DirectSnapshot} from '../../../../../../packages/client-core/src/profile-management';
+import {effectiveServerRole, type DirectSnapshot} from '../../../../../../packages/client-core/src/profile-management';
 import {serverPath} from '../../../../../../packages/client-core/src/query/server-api';
 import type {NativeScreenLifetime} from '../lifetime';
 type Context = {account: DirectSnapshot; api: {request<T>(path: string, method?: string, body?: unknown, signal?: AbortSignal): Promise<T>} & Partial<Pick<HttpLocalApi, 'requestRaw'>>};
 
 /** The same primary-profile membership boundary applies to both Server destinations. */
 export function nativeServerAdmission(account: DirectSnapshot, lifetime: NativeScreenLifetime): 'owner' | 'administrator' | 'denied' {
-  if (!lifetime.current() || !account.canManage || account.account.primaryProfileId !== lifetime.authority.profileId || account.account.disabled) return 'denied';
-  return account.account.role === 'owner' ? 'owner' : account.account.role === 'admin' ? 'administrator' : 'denied';
+  if (!lifetime.current()) return 'denied';
+  const role = effectiveServerRole(account, lifetime.authority);
+  return role === 'owner' ? 'owner' : role === 'admin' ? 'administrator' : 'denied';
 }
 
 /** Troubleshooting is the one Server page a TV never shows (definition 12 rule 2, G35): the server's messages and their

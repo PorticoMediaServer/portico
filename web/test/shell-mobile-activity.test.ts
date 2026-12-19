@@ -102,6 +102,17 @@ test('genuine owner and administrator account actions navigate to their existing
   }
   for (const role of ['member', 'unknown', '']) assert.equal(render(role).menu.serverAction, undefined);
 });
+test('BUG-002: non-primary profile never gets Dashboard serverAction or OwnerActivity even if viewer.role were owner', () => {
+  for (const width of [390, 600, 1023, 1440]) {
+    Object.assign(state, {width, pathname: '/', menus: [], navigated: []});
+    let mounts = 0;
+    const kidsIdentity: ShellIdentity = {...identity('owner'), primaryProfile: false};
+    const html = renderToStaticMarkup(createElement(Shell, {identity: kidsIdentity, OwnerActivity: () => { mounts++; return createElement('span', {}, 'Owner-only reads'); }, dockVisible: false, onSignOut() {}}, null));
+    assert.equal(mounts, 0, `width ${width}: OwnerActivity must not mount for non-primary profile`);
+    assert.equal(state.menus[0]?.serverAction, undefined, `width ${width}: Dashboard serverAction must be hidden for non-primary profile`);
+    assert.doesNotMatch(html, /Owner-only reads/);
+  }
+});
 test('real AccountMenu places its optional server action immediately after profile switches and before the first separator', () => {
   const {menu} = render('owner');
   const content = elements(AccountMenu(menu).props.children)[1];

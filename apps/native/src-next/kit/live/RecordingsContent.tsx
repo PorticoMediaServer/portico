@@ -1,5 +1,6 @@
 import React from 'react';
 import {activeRecording, playableRecording, type DVRView} from '../../../../../packages/client-core/src/dvr';
+import {effectiveServerRole} from '../../../../../packages/client-core/src/profile-management';
 import {programmeTimeRange} from '../../../../../packages/client-core/src/presentation/kit-model';
 import {serverNow} from '../../../../../packages/client-core/src/server-clock';
 import {defaultI18n} from '../../../../../packages/i18n/src';
@@ -86,7 +87,7 @@ export function recordingsFrame(props: RecordingsProps, model: ReturnType<typeof
       {state.error !== undefined ? <StateView testID="recordings-error" {...runtime.error(state.error, () => {void controller.load(); void controller.loadFacts();}, 'live')}/>
         : query.view === 'storage' ? state.storage && <RecordingSpaceFacts {...storageFacts(state.storage)}
           remaining={t('recordings.hoursLeft', {count: state.storage.hoursLeft})}
-          policy={ports.context.account.account.role === 'owner' && ports.context.account.account.primaryProfileId === controller.lifetime.authority.profileId && state.storage.keepRule
+          policy={effectiveServerRole(ports.context.account, ports.context.session?.()?.viewer ?? controller.lifetime.authority) === 'owner' && state.storage.keepRule
             ? t('next.live.keepRule', {rule: state.storage.keepRule}) : undefined}
           warning={state.storage.writeHealthy ? undefined : t('recordings.writeUnhealthy')}/>
         : state.loading && !state.page && !state.groups ? <Quiet><StateView title={t('recordings.loading')}/></Quiet>

@@ -199,7 +199,8 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
   };
   const current = {id: viewer.profileId, username: identity.username, name: identity.profileName, initial: Array.from(identity.profileName.trim())[0] ?? '', art: identity.profileArt};
   const dashboard = () => { void navigate({to: '/dashboard', search: viewer.role === 'owner' ? {} : {section: 'streams'}}); };
-  const serverAction = !desktop && identity.capabilities?.manageServer === true && (viewer.role === 'owner' || viewer.role === 'admin' || viewer.role === 'administrator')
+  const canManageServer = identity.primaryProfile !== false && identity.capabilities?.manageServer === true;
+  const serverAction = !desktop && canManageServer && (viewer.role === 'owner' || viewer.role === 'admin' || viewer.role === 'administrator')
     ? <MenuItem className={styles.dashboardCard} onSelect={dashboard}>
       <span className={styles.dashboardIcon}><Icon name="i-pulse" size={22} /></span>
       <span className={styles.dashboardText}><small>{t('next.shell.server')}</small><b>{t('next.shell.dashboard')}</b></span>
@@ -212,7 +213,7 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
       ...(identity.canManageProfiles ? {addProfile: () => { void navigate({to: '/settings', search: {scope: 'account', section: 'profile'}}); }} : {}),
       switchProfile: profile => {if(onSwitchProfile){offerProfile(profile);if(!profile.pinRequired)void chooseProfile(profile);}else{void navigate({to: '/profiles', search: {profileId: profile.id}});}},
       switchServer: () => {if (desktop) openSwitcher(); else void navigate({to: '/servers'});},
-      ...(identity.signIn === 'portico' && viewer.role === 'owner' && identity.capabilities?.manageServer === true && ownerSwitchContextAllowed() ? {switchToLocalSignIn: () => { void navigate({to: '/settings', search: {scope: 'server', section: 'signin'}}); }} : {}),
+      ...(identity.signIn === 'portico' && viewer.role === 'owner' && canManageServer && ownerSwitchContextAllowed() ? {switchToLocalSignIn: () => { void navigate({to: '/settings', search: {scope: 'server', section: 'signin'}}); }} : {}),
       settings: () => { void navigate({to: '/settings'}); },
       ...(!desktop ? {notifications: () => { void navigate({to: '/notifications'}); }} : {}),
       watchTogether: () => { void navigate({to: '/watch-together'}); }, feedback: onFeedback,
@@ -253,7 +254,7 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
           <button ref={bell} type="button" className={styles.icon} aria-haspopup="dialog" aria-expanded={bellOpen} aria-label={identity.unread > 0 ? t('next.home.shell.unread', {count: identity.unread}) : t('next.home.shell.notifications')}
             onClick={() => setBellOpen(value => !value)}><Icon name="i-bell" size={22} />{identity.showNotificationDot && identity.unread > 0 && <span className={styles.dot} />}</button>
           {bellPresent && NotificationsPopover && <NotificationsPopover open={bellOpen} anchorRef={bell} onClose={closeBell} />}
-          {identity.capabilities?.manageServer === true && !manageLocked && showOwnerActivity(viewer.role, desktop) && !awayShown && <OwnerActivity />}
+          {canManageServer && !manageLocked && showOwnerActivity(viewer.role, desktop) && !awayShown && <OwnerActivity />}
           {account}
         </div>
       </nav> : !compact ? <nav className={styles.rail} data-window-drag-region="rail-empty" aria-label={t('next.home.shell.main')}>
@@ -273,7 +274,7 @@ function ShellFrame({identity, OwnerActivity, dockVisible, serverAway, insecureR
             <div className={styles.railDivider} />
             {pending}
             <Link className={styles.railItem} to="/notifications" data-icon-only={navigation === 'rail' || undefined} aria-label={identity.unread > 0 ? t('next.home.shell.unread', {count: identity.unread}) : t('next.home.shell.notifications')} activeProps={{'aria-current': 'page'}}><Icon name="i-bell" size={22} />{navigation === 'sidebar' && <span data-nav-label>{t('next.home.shell.notifications')}</span>}{identity.showNotificationDot && identity.unread > 0 && <span data-nav-count aria-hidden="true">{identity.unread}</span>}</Link>
-            {identity.capabilities?.manageServer === true && !manageLocked && viewer.role === 'owner' && !awayShown && <OwnerActivity presentation={navigation === 'sidebar' ? 'sidebar' : 'rail'} className={styles.railItem} />}
+            {canManageServer && !manageLocked && viewer.role === 'owner' && !awayShown && <OwnerActivity presentation={navigation === 'sidebar' ? 'sidebar' : 'rail'} className={styles.railItem} />}
             <Link className={styles.railItem} to="/settings" activeProps={{'aria-current': 'page'}}><Icon name="i-settings" size={22} /><span data-nav-label>{t('next.shell.settings')}</span></Link>
             {account}
           </div>

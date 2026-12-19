@@ -416,7 +416,7 @@ function accountRows(spec as object) as object
         help = "Signed in with a local account"
         if m.me.account.hostedAccountId <> invalid then help = "Signed in with your Portico Account"
         value = ""
-        if m.me.account.role = "owner" then value = "Owner"
+        if m.me.role = "owner" then value = "Owner"
         return [{label: storeRead("serverName"), help: help, value: value, icon: "server", act: does}]
     else if id = "accountServers"
         if m.accountServers = invalid then return []

@@ -82,3 +82,27 @@ test('Forget remembered profile is the last avatar-menu action, offered only whe
   // It is not a route, so a screen that is not registered never hides it.
   assert.deepEqual(nativeAccountMenu(account, () => {}, false, () => false, forget).actions.map(action => action.id), ['forget-remembered']);
 });
+
+test('BUG-002: non-primary Kids profile on an Owner account hides Server Dashboard on touch and Server settings on TV', () => {
+  const kids = {id: 'kids', name: 'Kids', primary: false, position: 1, art: 'mint' as const, accessMarker: 'b', pinRequired: false};
+  const ownerPrimary = {...account, profiles: [profile, kids]};
+  const ownerKids: DirectSnapshot = {
+    ...ownerPrimary,
+    canManage: false,
+    capabilities: {manageAccount: false, managePeople: false, manageServer: false, manageSignIn: false},
+  };
+  for (const tv of [false, true]) {
+    const primaryMenu = nativeAccountMenu(ownerPrimary, () => {}, tv, () => true, undefined, profile.id);
+    assert.equal(primaryMenu.viewerRole, 'owner');
+    assert.equal(primaryMenu.serverAction?.id, 'server');
+
+    const kidsMenu = nativeAccountMenu(ownerKids, () => {}, tv, () => true, undefined, kids.id);
+    assert.equal(kidsMenu.viewerRole, 'member');
+    assert.equal(kidsMenu.serverAction, undefined);
+
+    // Even if snapshot flags were stale, passing a non-primary currentProfileId hides serverAction.
+    const staleKidsMenu = nativeAccountMenu(ownerPrimary, () => {}, tv, () => true, undefined, kids.id);
+    assert.equal(staleKidsMenu.viewerRole, 'member');
+    assert.equal(staleKidsMenu.serverAction, undefined);
+  }
+});

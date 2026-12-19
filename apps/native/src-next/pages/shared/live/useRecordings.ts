@@ -4,6 +4,7 @@ import {activeRecording, playableRecording, type DeletePreview, type DVRView, ty
 import {validateContentEntry} from '../../../../../../packages/client-core/src/library-content';
 import {parseMediaItem} from '../../../../../../packages/client-core/src/media-item';
 import type { RecordingSpace } from '../../../../../../packages/client-core/src/next-dvr';
+import {effectiveServerRole} from '../../../../../../packages/client-core/src/profile-management';
 import {readCatalogueItemEncodedResponse} from '../../../../../../packages/client-core/src/query/catalogue-reads';
 import {defaultI18n, type MessageId} from '../../../../../../packages/i18n/src';
 import {useFocusRegistry} from '../../../kit/focus';
@@ -49,7 +50,7 @@ export type RecordingsProps = {controller: NativeRecordingsController; ports: Pi
 export function useRecordings({controller, ports, runtime, onGuide}: RecordingsProps) {
   const theme = useTheme(), t = runtime.text.t;
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot), query = state.query;
-  const ownerCanSeeRules = ports.context.account.account.role === 'owner';
+  const ownerCanSeeRules = effectiveServerRole(ports.context.account, ports.context.session?.()?.viewer ?? controller.lifetime.authority) === 'owner';
   const canSeeRules = useCallback((snapshot: typeof state) => ownerCanSeeRules || snapshot.summary?.canRecord === true, [ownerCanSeeRules]);
   const availableViews = canSeeRules(state) ? views : views.filter(view => view !== 'rules');
   const ids = useMemo(() => tvFocusIds(controller.lifetime.authority), [controller]), tabs = ids.surface('recordings.views'), body = ids.surface('recordings.page');
