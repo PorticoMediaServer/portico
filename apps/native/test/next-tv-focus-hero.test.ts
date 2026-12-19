@@ -352,6 +352,30 @@ test('TVFocusHero fits overflowing copy deterministically without clipping 2-lin
   assert.equal(logoNode.props.maxHeight, 120);
   assert.equal(logoNode.props.style.flexShrink, 0);
   assert.equal(logoNode.props.lockupStyle.flexShrink, 0);
+
+  // Discover synopsis 1 -> 0 drop unmounts both the 29px line AND its synopsisGap marginBottom.
+  // Re-measuring the shrunk height MUST NOT restore synopsisLines back to 1 (prevents 0 <-> 1 flicker).
+  const discoverEntry = {id: 'percy', title: 'Percy Jackson', logo: {uri: 'https://example.test/percy.png', cacheKey: 'percy-logo'}, overview: 'Percy finds his place at Camp Half-Blood.'};
+  let discoverTree = h.render(() => tvHeroMod.TVFocusHero({entry: discoverEntry, stage: 'discover'}));
+  const discoverLogo = descendants(discoverTree).find(node => node.type === 'HeroTitleLogo');
+  assert.equal(discoverLogo.props.maxHeight, 80, 'Discover clearlogo reserves comfortable room for a 1-line synopsis');
+  let discoverMeasure = descendants(discoverTree).find(node => node.type === 'View' && typeof node.props.onLayout === 'function');
+  // 2 lines overflow by 18px (270 > 252) -> drops to 1 line.
+  discoverMeasure.props.onLayout({nativeEvent: {layout: {height: 270}}});
+  discoverTree = h.render(() => tvHeroMod.TVFocusHero({entry: discoverEntry, stage: 'discover'}));
+  let discoverSynopsis = descendants(discoverTree).find(node => node.type === 'Text' && (node.props.children === discoverEntry.overview || node.props.children?.[0] === discoverEntry.overview));
+  assert.equal(discoverSynopsis.props.numberOfLines, 1);
+  // 1 line overflows slightly (255 > 252) -> drops to 0 lines.
+  discoverMeasure = descendants(discoverTree).find(node => node.type === 'View' && typeof node.props.onLayout === 'function');
+  discoverMeasure.props.onLayout({nativeEvent: {layout: {height: 255}}});
+  discoverTree = h.render(() => tvHeroMod.TVFocusHero({entry: discoverEntry, stage: 'discover'}));
+  assert.equal(descendants(discoverTree).find(node => node.type === 'Text' && (node.props.children === discoverEntry.overview || node.props.children?.[0] === discoverEntry.overview)), undefined);
+  // Unmounting 1 line + 10px synopsisGap shrinks measured height to 216 (36px below 252).
+  // Must stay at 0 lines instead of oscillating back to 1!
+  discoverMeasure = descendants(discoverTree).find(node => node.type === 'View' && typeof node.props.onLayout === 'function');
+  discoverMeasure.props.onLayout({nativeEvent: {layout: {height: 216}}});
+  discoverTree = h.render(() => tvHeroMod.TVFocusHero({entry: discoverEntry, stage: 'discover'}));
+  assert.equal(descendants(discoverTree).find(node => node.type === 'Text' && (node.props.children === discoverEntry.overview || node.props.children?.[0] === discoverEntry.overview)), undefined, 'shrinking after 1 -> 0 drop never oscillates back to 1');
 });
 
 test('TV Home poster row metrics reserve the full 2-line poster caption height so prior-row year text never peeks above lower rails (BUG-024)', async () => {

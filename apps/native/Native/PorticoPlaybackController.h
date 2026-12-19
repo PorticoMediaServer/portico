@@ -51,4 +51,7 @@
 - (double)currentSubtitlePosition;
 /** OS-02: the chosen subtitles are drawn by the app, so PiP and AirPlay won't carry them. */
 @property(nonatomic,readonly) BOOL subtitleOverlayActive;
+/** Set by PorticoPlayerView while AVPictureInPictureController is active or stopping so foreground
+ * activation does not emit a spurious systemPaused during PiP -> inline handoff. */
+@property(nonatomic) BOOL pictureInPictureActive;
 @end

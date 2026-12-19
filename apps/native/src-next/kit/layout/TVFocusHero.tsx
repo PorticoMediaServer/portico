@@ -44,12 +44,12 @@ export const tvFocusHeroSpec = {
     titleSize: 52,
     compactTitleSize: 38,
     titleLineRatio: 1.06,
-    titleGap: 10,
+    titleGap: 8,
     eyebrowGap: 6,
-    factsGap: 10,
+    factsGap: 8,
     synopsisSize: 21,
     synopsisLineHeight: 29,
-    synopsisGap: 14,
+    synopsisGap: 10,
     copyWidth: 920,
     synopsisMaxWidth: 800,
   },
@@ -179,18 +179,8 @@ function BackdropLayer<T extends HeroCandidate>({
   );
 }
 
-function hexAlpha(color: string, opacity: number): string {
-  return color.startsWith('#') && (color.length === 7 || color.length === 9)
-    ? `${color.slice(0, 7)}${Math.round(Math.max(0, Math.min(1, opacity)) * 255).toString(16).padStart(2, '0')}`
-    : color;
-}
-
 function TopHeaderScrim() {
-  const {colors} = useTheme(), motion = useMotion(), id = useId();
-  if (motion.lite) {
-    const gradient = `linear-gradient(to bottom, ${hexAlpha(colors.ink, 0.76)} 0%, ${hexAlpha(colors.ink, 0.32)} 55%, ${hexAlpha(colors.ink, 0)} 100%)`;
-    return <View pointerEvents="none" accessible={false} style={{position: 'absolute', top: 0, left: 0, right: 0, height: tvFocusHeroSpec.topScrimHeight, experimental_backgroundImage: gradient}}/>;
-  }
+  const {colors} = useTheme(), id = useId();
   return (
     <Svg pointerEvents="none" accessible={false} width="100%" height={tvFocusHeroSpec.topScrimHeight}
       style={{position: 'absolute', top: 0, left: 0, right: 0}}>
@@ -361,7 +351,7 @@ export function TVFocusHero<T extends HeroCandidate>({
   const copyFade = useAnimatedStyle(() => ({opacity: opacity.value}));
   const fitKey = `${entry?.id ?? ''}|${entry?.title ?? ''}|${entry?.logo?.cacheKey ?? ''}|${stage}|${stageHeight}|${theme.textScale}`;
   const defaultCompactTitle = entry ? tvFocusHeroCompactTitle(entry.title, stage, theme.textScale) : false;
-  const [fitState, setFitState] = useState<Readonly<{key: string; fit: TVFocusHeroFit}>>();
+  const [fitState, setFitState] = useState<Readonly<{key: string; fit: TVFocusHeroFit; maxRejectedLines?: number}>>();
   const fit: TVFocusHeroFit = fitState?.key === fitKey ? fitState.fit : {compactTitle: defaultCompactTitle, synopsisLines: 2};
   const availableHeight = Math.max(0, stageHeight - spec.copyTop - spec.copyBottom);
   const titleSize = fit.compactTitle ? spec.compactTitleSize : spec.titleSize;
@@ -372,21 +362,35 @@ export function TVFocusHero<T extends HeroCandidate>({
     if (!entry) return;
     const measured = event.nativeEvent.layout.height;
     setFitState(previous => {
-      const base = previous?.key === fitKey ? previous.fit : {compactTitle: defaultCompactTitle, synopsisLines: 2};
-      // If a temporary tall layout shrank synopsisLines earlier and space has freed up (e.g. logo settled), restore lines up to 2.
+      const sameKey = previous?.key === fitKey;
+      const base = sameKey ? previous.fit : {compactTitle: defaultCompactTitle, synopsisLines: 2};
+      const rejected = sameKey ? previous.maxRejectedLines : undefined;
+      // Restore synopsis lines only when freed vertical slack covers the full added height
+      // (including spec.synopsisGap when going from 0 -> 1) and never re-enter a line count
+      // that already overflowed for this fitKey (prevents infinite 0 <-> 1 layout oscillation).
       if (hasOverview && base.synopsisLines < 2 && measured <= availableHeight + 0.5) {
-        const rowStep = Math.max(1, synopsisLineHeight);
-        const gain = Math.floor((availableHeight - measured + 0.5) / rowStep);
-        if (gain > 0) {
-          const restored = Math.min(2, base.synopsisLines + gain);
-          if (restored !== base.synopsisLines) return {key: fitKey, fit: {...base, synopsisLines: restored}};
+        const ceiling = rejected !== undefined ? Math.min(2, rejected - 1) : 2;
+        if (ceiling > base.synopsisLines) {
+          const rowStep = Math.max(1, synopsisLineHeight);
+          const extraGap = base.synopsisLines === 0 ? spec.synopsisGap : 0;
+          const slack = availableHeight - measured - extraGap;
+          if (slack >= rowStep) {
+            const gain = 1 + Math.floor((slack - rowStep) / rowStep);
+            const restored = Math.min(ceiling, base.synopsisLines + gain);
+            if (restored > base.synopsisLines) {
+              return {key: fitKey, fit: {...base, synopsisLines: restored}, maxRejectedLines: rejected};
+            }
+          }
         }
       }
       const next = tvFocusHeroNextFit(base, measured, availableHeight, {hasLogo, hasOverview, synopsisLineHeight});
       if (next.compactTitle === base.compactTitle && next.synopsisLines === base.synopsisLines) return previous;
-      return {key: fitKey, fit: next};
+      const nextRejected = next.synopsisLines < base.synopsisLines
+        ? Math.min(rejected ?? Infinity, base.synopsisLines)
+        : rejected;
+      return {key: fitKey, fit: next, maxRejectedLines: nextRejected};
     });
-  }, [availableHeight, defaultCompactTitle, entry, fitKey, hasLogo, hasOverview, synopsisLineHeight]);
+  }, [availableHeight, defaultCompactTitle, entry, fitKey, hasLogo, hasOverview, spec.synopsisGap, synopsisLineHeight]);
   const reason = entry ? (renderReason ? renderReason(entry) : entry.reason ? (
     <Text {...textLines(1)} style={[theme.type.eyebrow, {includeFontPadding: false, color: theme.colors.accentStrong}]}>
       {entry.reason}
@@ -409,7 +413,7 @@ export function TVFocusHero<T extends HeroCandidate>({
             {reason ? <View style={{marginBottom: spec.eyebrowGap}}>{reason}</View> : null}
             {entry.logo ? (
               <HeroTitleLogo title={entry.title} logo={entry.logo} logoDimensions={entry.logoDimensions} variant="tv" align="left" size={titleSize}
-                lineRatio={spec.titleLineRatio} lines={2} maxWidth={560} maxHeight={stage === 'home' ? 120 : 88}
+                lineRatio={spec.titleLineRatio} lines={2} maxWidth={560} maxHeight={stage === 'home' ? 120 : 80}
                 style={{flexShrink: 0, marginBottom: spec.titleGap}} lockupStyle={{textAlign: 'left', flexShrink: 0}}/>
             ) : (
               <Lockup title={entry.title} variant="tv" size={titleSize} lineRatio={spec.titleLineRatio} lines={2}

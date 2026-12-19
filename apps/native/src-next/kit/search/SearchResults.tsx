@@ -41,7 +41,7 @@ export function SearchSection({title, detail, action, children}: {
 export function SearchGenres({genres, backdrop, runtime, open}: {
   genres: readonly NativeSearchGenre[]; backdrop: boolean; runtime: NativeShellRuntime; open: (genre: NativeSearchGenre) => void;
 }) {
-  const theme = useTheme(), frame = useFrameMetrics(), gap = theme.space.xs, width = (frame.width - 2 * frame.gutter - gap) / 2;
+  const theme = useTheme(), frame = useFrameMetrics(), gap = theme.space.sm, width = (frame.width - 2 * frame.gutter - gap) / 2;
   return <View style={{marginHorizontal: frame.gutter, gap, flexDirection: 'row', flexWrap: 'wrap'}}>
     {genres.map(genre => {
       const tint = channelTint(genre.id), source = backdrop ? runtime.artwork(genre.backdropPath) : undefined;

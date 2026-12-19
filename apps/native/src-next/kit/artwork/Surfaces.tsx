@@ -155,23 +155,6 @@ function MusicScrims() {
 // Capability memory lasts for this app session, shared by all native ambient surfaces.
 const ambientV1Servers = new Set<string>();
 
-/** Native directional ink scrims for lite-tier hardware (e.g. Vega 1 GiB sticks): zero 4K RNCMaskedView or SVG buffers. */
-function LiteHeroScrims({left}: {left: boolean}) {
-  const {colors} = useTheme();
-  const leftGradient = useMemo(
-    () => `linear-gradient(to right, ${hexAlpha(colors.ink, 0.96)} 0%, ${hexAlpha(colors.ink, 0.84)} 22%, ${hexAlpha(colors.ink, 0.44)} 44%, ${hexAlpha(colors.ink, 0)} 72%)`,
-    [colors.ink],
-  );
-  const bottomGradient = useMemo(
-    () => `linear-gradient(to bottom, ${hexAlpha(colors.ink, 0)} 44%, ${hexAlpha(colors.ink, 0.48)} 72%, ${hexAlpha(colors.ink, 0.92)} 92%, ${hexAlpha(colors.ink, 1)} 100%)`,
-    [colors.ink],
-  );
-  return <>
-    {left ? <View pointerEvents="none" accessible={false} style={[StyleSheet.absoluteFillObject, {experimental_backgroundImage: leftGradient}]}/> : null}
-    <View pointerEvents="none" accessible={false} style={[StyleSheet.absoluteFillObject, {experimental_backgroundImage: bottomGradient}]}/>
-  </>;
-}
-
 /** Continuous ambient wash and independently sharp foreground, with Q43's cheap TV representation. */
 export function AmbientArt({source, sources, foreground, palette, treatment = 'hero', width, height, visible = true, priority = false, arrivalDurationMs, position, style, foregroundFrameStyle, foregroundStyle, foregroundFraction, foregroundFade, onReady, onFallbackReady, onError, onStatusChange, testID}: AmbientArtProps) {
   const theme = useTheme();
@@ -233,8 +216,8 @@ export function AmbientArt({source, sources, foreground, palette, treatment = 'h
       onReady={onReady} onError={onError} onStatusChange={onStatusChange}/>
   </Reanimated.View>;
   const fallback = <>
-    <Animated.View style={[StyleSheet.absoluteFillObject, {backgroundColor: theme.colors.ink, opacity: fallbackOpacity}]}>
-      {lite ? null : <PaletteWash palette={palette ?? defaultPalette}/>}
+    <Animated.View style={[StyleSheet.absoluteFillObject, {backgroundColor: cover && list.length === 0 ? theme.colors.raised : lite && !cover ? 'transparent' : theme.colors.ink, opacity: fallbackOpacity}]}>
+      {lite && !cover ? null : <PaletteWash palette={palette ?? defaultPalette}/>}
     </Animated.View>
   </>;
   const washes = <>
@@ -286,12 +269,6 @@ export function AmbientArt({source, sources, foreground, palette, treatment = 'h
   // person/series washes, or heroes with backdrops disabled) dissolves out by alpha to 0 at its box's foot instead of
   // painting solid ink over the lighter teal-navy ambient canvas.
   if (!foreground && !music && treatment !== 'cover') {
-    if (lite) {
-      return <View pointerEvents="none" accessible={false} testID={testID} style={[StyleSheet.absoluteFillObject, {overflow: 'hidden', width, height}, style]}>
-        <View style={[StyleSheet.absoluteFillObject, {overflow: 'hidden'}]}>{fallback}{washes}</View>
-        <LiteHeroScrims left={false}/>
-      </View>;
-    }
     return <View pointerEvents="none" accessible={false} testID={testID} style={[StyleSheet.absoluteFillObject, {width, height}, style]}>
       <ArtworkAlphaMask leftOpaqueAt={0} bottomOpaqueAt={HERO_FADE.washBottomOpaqueAt} width={width} height={height}><View style={[StyleSheet.absoluteFillObject, {overflow: 'hidden'}]}>{fallback}{washes}</View></ArtworkAlphaMask>
     </View>;
@@ -305,19 +282,10 @@ export function AmbientArt({source, sources, foreground, palette, treatment = 'h
     <OverlayStops id="phone-hero-overlay" stops={PHONE_HERO_OVERLAY}/>
   </View>;
   // Wide tablet & TV heroes (Home, Title, Collection): wash, foreground art, and the left readability scrim all dissolve
-  // smoothly to alpha 0 before the hero's foot so StandardBackdrop continues underneath with zero horizontal seam.
-  // On lite-tier hardware (Vega 1 GiB sticks), bypass 4K RNCMaskedView and SVG masks completely in favour of native linear gradients.
+  // smoothly to alpha 0 before the hero's foot and left edge so StandardBackdrop continues underneath with zero seam.
+  // Explicit width/height keep the single persistent TVBackdropStage mask allocation static on lite-tier hardware (Vega/Fire TV)
+  // without relying on CSS linear-gradient scrims that Kepler ignores or hard-edged ink cutoffs.
   if (maskedHero) {
-    if (lite) {
-      return <View pointerEvents="none" accessible={false} testID={testID} style={[StyleSheet.absoluteFillObject, {overflow: 'hidden', width, height}, style]}>
-        <View style={[StyleSheet.absoluteFillObject, {overflow: 'hidden'}]}>{fallback}{washes}</View>
-        <View style={[{position: 'absolute', top: 0, right: 0, height: '100%',
-          width: foregroundFraction !== undefined ? `${foregroundFraction * 100}%` : `${foregroundWidth * 100}%`, overflow: 'hidden'}, foregroundFrameStyle]}>
-          {sharp}
-        </View>
-        <LiteHeroScrims left/>
-      </View>;
-    }
     return <View pointerEvents="none" accessible={false} testID={testID} style={[StyleSheet.absoluteFillObject, {overflow: 'hidden', width, height}, style]}>
       <ArtworkAlphaMask leftOpaqueAt={0} bottomOpaqueAt={HERO_FADE.washBottomOpaqueAt} width={width} height={height}><View style={[StyleSheet.absoluteFillObject, {overflow: 'hidden'}]}>{fallback}{washes}</View></ArtworkAlphaMask>
       <View style={[{position: 'absolute', top: 0, right: 0, height: '100%',

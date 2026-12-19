@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
-import {View, useWindowDimensions} from 'react-native';
+import {Platform, View, useWindowDimensions} from 'react-native';
 import Animated, {useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
 import {layout as designLayout} from '@portico/design';
 import {useTheme} from '../kit/theme';
@@ -431,9 +431,23 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   const routeRailLayer = railVisible ? <View pointerEvents="box-none" collapsable={false} style={{position: 'absolute', left: layout.left, top: layout.top,
     width: layout.width, height: layout.height, zIndex: theme.layers.navigation, transformOrigin: 'top left', transform: [{scale: layout.scale}]}}>
     {/* The rail's one scrim: the closed rail's own fade, cross-fading to the open panel running into one even dim over the page
-        (tv.html f2). Plain views with a gradient and no input: tvOS's focus engine looks through them. */}
-    <Animated.View pointerEvents="none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, experimental_backgroundImage: tvRailScrim(theme.colors.ink, false)}, closedScrim]}/>
-    <Animated.View pointerEvents="none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, experimental_backgroundImage: tvRailScrim(theme.colors.ink, true)}, openScrim]}/>
+        (tv.html f2). Plain views with a gradient and no input: tvOS's focus engine looks through them.
+        Kepler (Vega OS) ignores experimental_backgroundImage, so fall back to feathered ink bands there. */}
+    {Platform?.OS === 'kepler' ? <>
+      <Animated.View pointerEvents="none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, closedScrim]}>
+        <View pointerEvents="none" style={{position: 'absolute', top: 0, bottom: 0, left: 0, width: 96, backgroundColor: theme.colors.ink, opacity: 0.72}}/>
+        <View pointerEvents="none" style={{position: 'absolute', top: 0, bottom: 0, left: 96, width: 48, backgroundColor: theme.colors.ink, opacity: 0.36}}/>
+        <View pointerEvents="none" style={{position: 'absolute', top: 0, bottom: 0, left: 144, width: 36, backgroundColor: theme.colors.ink, opacity: 0.14}}/>
+      </Animated.View>
+      <Animated.View pointerEvents="none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, openScrim]}>
+        <View pointerEvents="none" style={{position: 'absolute', top: 0, bottom: 0, left: 0, width: 370, backgroundColor: theme.colors.ink, opacity: 0.96}}/>
+        <View pointerEvents="none" style={{position: 'absolute', top: 0, bottom: 0, left: 370, width: 190, backgroundColor: theme.colors.ink, opacity: 0.68}}/>
+        <View pointerEvents="none" style={{position: 'absolute', top: 0, bottom: 0, left: 560, right: 0, backgroundColor: theme.colors.ink, opacity: 0.42}}/>
+      </Animated.View>
+    </> : <>
+      <Animated.View pointerEvents="none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, experimental_backgroundImage: tvRailScrim(theme.colors.ink, false)}, closedScrim]}/>
+      <Animated.View pointerEvents="none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, experimental_backgroundImage: tvRailScrim(theme.colors.ink, true)}, openScrim]}/>
+    </>}
     {tvRail}
   </View> : undefined;
   const content = <>
