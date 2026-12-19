@@ -22,6 +22,9 @@ export type NativeWatchEpisodesProps = Readonly<{
   onClose: () => void;
   /** foldable4/5: the episodes that follow the playing one, with no panel chrome. */
   pane?: boolean;
+  /** Docked tablet or paged side panel flush with the window's top/right edges. */
+  docked?: boolean;
+  safeInsets?: Readonly<{top: number; right: number; bottom: number; left: number}>;
 }>
 
 const numbering = (entry: ContentEntry) => entry.absoluteNumber !== undefined ? {mode: 'absolute' as const, number: entry.absoluteNumber}
@@ -30,7 +33,7 @@ const numbering = (entry: ContentEntry) => entry.absoluteNumber !== undefined ? 
 
 /** The episode panel's reads and actions: the title controller's snapshot, the season sheet's lease, the TV entry focus,
  * paging, and each episode's words. Moved from screens/watch/EpisodePanel; `WatchEpisodesView` draws what this returns. */
-export function useWatchEpisodes({controller, currentId, playing, text, artwork, onPlay, onClose, pane = false}: NativeWatchEpisodesProps) {
+export function useWatchEpisodes({controller, currentId, playing, text, artwork, onPlay, onClose, pane = false, docked = false, safeInsets}: NativeWatchEpisodesProps) {
   const theme = useTheme(), t = defaultI18n.t;
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const [seasonsSheet, setSeasonsSheet] = useState<NativeTitlePageLease>();
@@ -74,7 +77,7 @@ export function useWatchEpisodes({controller, currentId, playing, text, artwork,
   };
   /** The list or band keeps going as it nears its end. */
   const nearEnd = (remaining: number, viewport: number) => {if (remaining < viewport) void controller.moreEpisodes().catch(() => {});};
-  return {pane, playing, onClose, episodes, following, initialId, loading, count, seasonLabel, seasons, selected, interactive,
+  return {pane, docked, safeInsets, playing, onClose, episodes, following, initialId, loading, count, seasonLabel, seasons, selected, interactive,
     total: data?.seasonTotalCount ?? seasons.length, hideWatched: snapshot.place.hideWatched,
     scroll, first, seasonOpener, seasonsOpen: !!seasonsSheet, openSeasons, closeSeasons, episode, nearEnd,
     selectSeason: (id: string) => {const sheet = seasonsSheet; closeSeasons(); if (sheet) void controller.season(id, sheet).catch(() => {});},

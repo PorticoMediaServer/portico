@@ -166,7 +166,7 @@ export function SubtitlePreview({paint, source, visible = true, testID}: {paint:
   const place = paint.position === 'top' ? {top: '8%' as const} : {bottom: paint.position === 'raised' ? '17%' as const : '6.5%' as const};
   const edge = paint.edge === 'none' ? {} : {textShadowColor: theme.colors.shadow, textShadowOffset: {width: 0, height: paint.edge === 'shadow' ? 2 : 0}, textShadowRadius: paint.edge === 'shadow' ? 3 : 1.5};
   return <View testID={testID} accessibilityRole="image" accessibilityLabel={line} onLayout={event => setHeight(event.nativeEvent.layout.height)}
-    style={{width: '100%', maxWidth: theme.isTV ? undefined : 480, ...(theme.isTV ? {height: 190, marginBottom: 20} : {aspectRatio: 16 / 9}), borderRadius: 12, overflow: 'hidden', backgroundColor: theme.colors.ink, borderWidth: 1, borderColor: theme.colors.line}}>
+    style={{alignSelf: 'stretch', width: '100%', ...(theme.isTV ? {height: 190, marginBottom: 20} : {aspectRatio: 16 / 9}), borderRadius: 12, overflow: 'hidden', backgroundColor: theme.colors.ink, borderWidth: 1, borderColor: theme.colors.line}}>
     {source && <Artwork source={source} visible={visible} position={{x: .5, y: .3}}/>}
     {height > 0 && <View pointerEvents="none" style={{position: 'absolute', left: '5%', right: '5%', alignItems: 'center', ...place}}>
       <Text allowFontScaling={false} style={[shellType(cue, 600, cue * 1.3), {color: paint.color, backgroundColor: paint.backgroundColor,

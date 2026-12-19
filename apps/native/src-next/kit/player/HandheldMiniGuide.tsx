@@ -46,7 +46,7 @@ export function NativeHandheldMiniGuide({context, guide, snapshot}: {
     </View>}
     {upright && <View pointerEvents="none" style={{height: 5, width: 36, borderRadius: 3, backgroundColor: '#9bbdce66', alignSelf: 'center', marginTop: 8}}/>}
     <FocusRegion id="watch-mini-guide" hold orientation="vertical" style={{flex: 1}}>
-      <MiniGuideHead docked={tablet} upright={upright} close={{label: t('action.close'), onPress: close, ref: first}}/>
+      <MiniGuideHead docked={tablet} upright={upright} insets={docked || paged ? context.safeInsets : undefined} close={{label: t('action.close'), onPress: close, ref: first}}/>
       {!!snapshot.error && <Text accessibilityRole="alert" style={[theme.type.body, {color: theme.colors.textSecondary, paddingHorizontal: 18, paddingBottom: 10}]}>{playbackUserMessage(snapshot.error)}</Text>}
       {loading && <Text style={[theme.type.caption, {color: theme.colors.textTertiary, paddingHorizontal: 18, paddingBottom: 10}]}>{t('next.browse.native.markAllPreparing')}</Text>}
       <ScrollView contentContainerStyle={{paddingTop: 4, paddingHorizontal: tablet ? 0 : 8, paddingBottom: tablet ? 24 : 8}}>

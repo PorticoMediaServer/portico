@@ -583,7 +583,8 @@ export function createNativeWatchScreens(ports: NativeWatchFactoryPorts) {
     const key = `watch:${titleKey(entry)}`;
     let controller = controllers.get(key);
     if (!controller) controller = createTitleController(key, entry, true);
-    return <WatchEpisodesPage controller={controller} currentId={entry.id} playing={source.playback.intent === 'playing'} text={host.runtime.text} pane={pane}
+    const docked = !pane && !ports.isTV && (host.layout.panelPaged === true || host.layout.mode === 'full-window' && !!host.layout.surface && host.layout.surface.width < host.renderer.width);
+    return <WatchEpisodesPage controller={controller} currentId={entry.id} playing={source.playback.intent === 'playing'} text={host.runtime.text} pane={pane} docked={docked} safeInsets={host.safeInsets}
       artwork={host.runtime.artwork} onClose={host.closePanel}
       onPlay={next => {
         if (!next.playback) return;

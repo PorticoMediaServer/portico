@@ -33,6 +33,8 @@ export type NativeWatchHostContext = Readonly<{
   runtime: NativeShellRuntime;
   /** Drawn UI coordinates. Native surface measurements always use layout.surface. */
   renderer: Readonly<{width: number; height: number; scale: number; panel?: PlayerRect}>;
+  /** Safe-area insets of the host window so edge-docked panels clear the status bar / notch / home indicator. */
+  safeInsets?: Readonly<{top: number; right: number; bottom: number; left: number}>;
   closePanel: () => void;
   backPanel: () => void;
   openPanel: (panel: NativeWatchPanel) => void;
@@ -202,7 +204,9 @@ export function useWatchHost({authority, current, playback, outlet, runtime, con
   const liveGuide = useSyncExternalStore(bindings.liveGuide?.subscribe ?? noLiveGuideSubscription, bindings.liveGuide?.getSnapshot ?? emptyLiveGuide);
   // Keep bindings.chrome (e.g. liveGuide.guideAction) bound to the live route after launch pop or navigation transitions.
   useSyncExternalStore(runtime.navigation?.subscribe ?? noNoticeSubscription, runtime.navigation?.getSnapshot ?? noNavigationSnapshot);
-  const window = useWindowDimensions(), posture = usePlatformPosture(), safeTop = useSafeAreaInsets().top;
+  const window = useWindowDimensions(), posture = usePlatformPosture(), rawInsets = useSafeAreaInsets(), safeTop = rawInsets.top ?? 0;
+  const safeInsets = useMemo(() => ({top: rawInsets.top ?? 0, right: rawInsets.right ?? 0, bottom: rawInsets.bottom ?? 0, left: rawInsets.left ?? 0}),
+    [rawInsets.top, rawInsets.right, rawInsets.bottom, rawInsets.left]);
   const local = source.dock.local, fence = source.fence;
   const {scrubbing, focusHeld, presentation} = bindings;
   const screenReader = useScreenReader(), registry = useOptionalFocusRegistry();
@@ -323,7 +327,7 @@ export function useWatchHost({authority, current, playback, outlet, runtime, con
   // declared above every conditional return; it only ever captures with a valid fence.
   const failureRef = useRef<{key: string; failure: NativePlaybackFailure} | undefined>(undefined);
   if (!expanded || !fence || !layout?.surface) return undefined;
-  const context: NativeWatchHostContext = {source, fence, layout, state, runtime,
+  const context: NativeWatchHostContext = {source, fence, layout, state, runtime, safeInsets,
     renderer: {width: television?.canvas.width ?? window.width, height: television?.canvas.height ?? window.height, scale: television?.canvas.scale ?? 1,
       panel: television?.panel ?? (layout.mode === 'watch' ? layout.content : layout.panel)},
     closePanel: () => {controls.closePanel(fence);}, backPanel: () => {controls.back(fence);}, openPanel: panel => {controls.open(panel, fence, registry?.capture());}, rememberPanel: offset => controls.rememberPanel(fence, offset),

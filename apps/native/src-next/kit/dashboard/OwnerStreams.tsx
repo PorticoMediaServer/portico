@@ -1,4 +1,4 @@
-import React from 'react';
+import React, {useState} from 'react';
 import {defaultI18n} from '../../../../../packages/i18n/src';
 import {Text, View} from 'react-native';
 import {ProfileFace, type ArtworkSource} from '../artwork';
@@ -60,14 +60,23 @@ export function OwnerStreamCards({streams, loading, error, onRetry, onStop, onMe
   onMenu: (view: OwnerStreamView) => void;
   t: Translate;
 }) {
+  const [availableWidth, setAvailableWidth] = useState(0);
+  const gap = 12;
+  const columns = streams.length >= 2 && availableWidth >= 820 ? 2 : 1;
+  const cardWidth = availableWidth > 0 ? Math.floor((availableWidth - gap * (columns - 1)) / columns) : undefined;
   return <View style={{paddingHorizontal: 16}}>
-    {error !== undefined && !streams.length ? <OwnerCalm icon="i-warn" tone="error" title={t('next.shell.activityError')} action={{label: t('next.shell.tryAgain'), onPress: onRetry}}/> : null}
-    {!loading && error === undefined && !streams.length ? <OwnerCalm icon="i-play" title={t('web.nowPlaying.empty')} body={t('next.dashboard.calmStreamsBody')}/> : null}
-    {streams.map((entry, index) => <View key={entry.view.id} style={{marginBottom: 12}}>
-      <SessionCard testID={`owner-stream-${entry.view.id}`} title={entry.view.title} identity={entry.view.identity} facts={[...entry.view.facts, ...(entry.view.state ? [entry.view.state] : []), ...(entry.view.position ? [entry.view.position] : [])]}
-        viewer={entry.view.viewer} viewerBadge={face(index, entry.view.viewer.username || entry.view.viewer.name)} artwork={entry.artwork} progress={entry.view.progress} paused={entry.view.paused}
-        primaryAction="play" onPlay={() => onMenu(entry.view)} onStop={() => onStop(entry.view)} onMore={() => onMenu(entry.view)} accessibilityLabel={`${entry.view.title}, ${entry.view.viewer.username || entry.view.viewer.name}, ${entry.view.viewer.device}`} menuVisibility="always"/>
-    </View>)}
+    <View onLayout={event => {
+      const next = Math.floor(event.nativeEvent.layout.width);
+      setAvailableWidth(previous => previous === next ? previous : next);
+    }}>
+      {error !== undefined && !streams.length ? <OwnerCalm icon="i-warn" tone="error" title={t('next.shell.activityError')} action={{label: t('next.shell.tryAgain'), onPress: onRetry}}/> : null}
+      {!loading && error === undefined && !streams.length ? <OwnerCalm icon="i-play" title={t('web.nowPlaying.empty')} body={t('next.dashboard.calmStreamsBody')}/> : null}
+      {streams.length ? <View testID="owner-stream-cards" style={{flexDirection: 'row', flexWrap: 'wrap', gap}}>
+        {streams.map((entry, index) => <SessionCard key={entry.view.id} width={cardWidth} testID={`owner-stream-${entry.view.id}`} title={entry.view.title} identity={entry.view.identity} facts={[...entry.view.facts, ...(entry.view.state ? [entry.view.state] : []), ...(entry.view.position ? [entry.view.position] : [])]}
+          viewer={entry.view.viewer} viewerBadge={face(index, entry.view.viewer.username || entry.view.viewer.name)} artwork={entry.artwork} progress={entry.view.progress} paused={entry.view.paused}
+          primaryAction="play" onPlay={() => onMenu(entry.view)} onStop={() => onStop(entry.view)} onMore={() => onMenu(entry.view)} accessibilityLabel={`${entry.view.title}, ${entry.view.viewer.username || entry.view.viewer.name}, ${entry.view.viewer.device}`} menuVisibility="always"/>)}
+      </View> : null}
+    </View>
   </View>;
 }
 

@@ -199,15 +199,20 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
   </Focusable>;
   // phone-player 1: the pill row — Episodes, Subtitles, Audio and the Quality chip that
   // shows the current choice, last on the right.
-  const chip = (name: NativeWatchPanel, icon: IconName, label: string, value: string | undefined, onPress?: () => void, tall = false) => <Focusable key={`${name}:${label}`}
-    focusId={onPress ? `watch-chip-${name}` : `watch-option-${name}`} testID={onPress ? `watch-chip-${name}` : `watch-option-${name}`} accessibilityRole="button" focusable={controlsEnabled} disabled={!controlsEnabled}
-    hitSlop={tall || theme.isTV ? undefined : {top: 4, bottom: 4, left: 4, right: 4}}
-    onPress={() => {if (!controlsCurrent()) return;if (onPress) onPress(); else panel(name);}} style={{height: tall ? 44 : 36, paddingLeft: tall ? 14 : 11, paddingRight: tall ? 18 : 14, borderRadius: tall ? 22 : 18, flexDirection: 'row', alignItems: 'center', gap: 7,
-      backgroundColor: 'rgba(237,245,250,.14)'}}>
-    <Icon name={icon} size={18} color={theme.colors.textSecondary}/>
-    {!!label && <Text style={[shellType(13.5, 700, 'normal', 0, 1), {color: theme.colors.text}]}>{label}</Text>}
-    {!!value && <Text style={[shellType(13.5, 600, 'normal', 0, 1), {marginLeft: label ? 3 : 0, color: label ? theme.colors.textTertiary : theme.colors.text}]}>{value}</Text>}
-  </Focusable>;
+  const chip = (name: NativeWatchPanel, icon: IconName, label: string, value: string | undefined, onPress?: () => void, tall = false, compactValue = false) => {
+    const text = compactValue && value ? undefined : label;
+    const accessibleName = [label, value].filter(Boolean).join(' ');
+    return <Focusable key={`${name}:${label}`}
+      focusId={onPress ? `watch-chip-${name}` : `watch-option-${name}`} testID={onPress ? `watch-chip-${name}` : `watch-option-${name}`} accessibilityRole="button"
+      accessibilityLabel={accessibleName || undefined} focusable={controlsEnabled} disabled={!controlsEnabled}
+      hitSlop={tall || theme.isTV ? undefined : {top: 4, bottom: 4, left: 4, right: 4}}
+      onPress={() => {if (!controlsCurrent()) return;if (onPress) onPress(); else panel(name);}} style={{height: tall ? 44 : 36, minWidth: tall ? 44 : 36, paddingLeft: tall ? 13 : 11, paddingRight: tall ? 15 : 14, borderRadius: tall ? 22 : 18, flexDirection: 'row', alignItems: 'center', gap: 7,
+        flexShrink: name === 'episodes' ? 0 : name === 'quality' ? 1 : 2, overflow: 'hidden', backgroundColor: 'rgba(237,245,250,.14)'}}>
+      <Icon name={icon} size={18} color={theme.colors.textSecondary}/>
+      {!!text && <Text {...textLines(1)} style={[shellType(13.5, 700, 'normal', 0, 1), {flexShrink: value ? 0 : 1, minWidth: 0, color: theme.colors.text}]}>{text}</Text>}
+      {!!value && <Text {...textLines(1)} style={[shellType(13.5, text ? 600 : 700, 'normal', 0, 1), {flexShrink: 1, minWidth: 0, marginLeft: text ? 3 : 0, color: text ? theme.colors.textTertiary : theme.colors.text}]}>{value}</Text>}
+    </Focusable>;
+  };
   const qualityChip = (small = false) => <Focusable focusId="watch-option-quality" testID="watch-option-quality" accessibilityRole="button" focusable={controlsEnabled} disabled={!controlsEnabled}
     hitSlop={theme.isTV ? undefined : small ? {top: 8, bottom: 8, left: 4, right: 4} : {top: 4, bottom: 4, left: 4, right: 4}}
     onPress={() => panel('quality')} style={small ? {height: 28, paddingLeft: 8, paddingRight: 10, borderRadius: 14, flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: 'rgba(237,245,250,.16)'}
@@ -395,17 +400,18 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
                     </View>
                   : <Text style={[theme.type.bodyStrong, shellType(13, 600, 'normal', 0, 1), {color: theme.colors.textSecondary, fontVariant: ['tabular-nums']}]}>{liveTime(visible, pos => clockText(Math.max(0, source.playback.duration - pos)) ?? '')}</Text>}
             </View>
-            <View style={{height: 62, marginTop: 8}}>
-              <View pointerEvents="box-none" style={{position: 'absolute', left: 32, right: 32, top: 0, height: 62, flexDirection: 'row', alignItems: 'center'}}>
+            <View testID="watch-bar-controls" pointerEvents="box-none" style={{height: 62, marginTop: 8, marginHorizontal: 32, flexDirection: 'row', alignItems: 'center', gap: 16}}>
+              <View testID="watch-bar-leading" pointerEvents="box-none" style={{flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', gap: 8, overflow: 'hidden'}}>
                 {linear
                   ? (props.onGuide ? chip('episodes', 'i-list', t('player.live.guide'), undefined, () => {if (controlsCurrent() && props.onGuide) {controls.reveal(fence); props.onGuide();}}, true) : null)
                   : fence.kind === 'queue' && fence.showId ? chip('episodes', 'i-stack', t('title.episodes'), undefined, undefined, true) : null}
-                <View style={{flex: 1}}/>
-                {source.capabilities.subtitleTrack && chip('subtitles', 'i-cc', linear ? t('player.live.captions') : t('player.opt.subtitles'), props.subtitle ?? (linear ? t('player.opt.off') : undefined), undefined, true)}
-                {source.capabilities.audioTrack && audioTracks > 1 && chip('audio', 'i-audio', t('title.audio'), props.audio, undefined, true)}
-                {chip('quality', 'i-quality', t('player.opt.quality'), props.quality, undefined, true)}
               </View>
-              <View pointerEvents="box-none" style={{position: 'absolute', left: 0, right: 0, top: 0, height: 62, alignItems: 'center', justifyContent: 'center'}}>{transport}</View>
+              <View testID="watch-bar-transport" pointerEvents="box-none" style={{flexShrink: 0, alignItems: 'center', justifyContent: 'center'}}>{transport}</View>
+              <View testID="watch-bar-trailing" pointerEvents="box-none" style={{flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, overflow: 'hidden'}}>
+                {source.capabilities.subtitleTrack && chip('subtitles', 'i-cc', linear ? t('player.live.captions') : t('player.opt.subtitles'), props.subtitle ?? (linear ? t('player.opt.off') : undefined), undefined, true, true)}
+                {source.capabilities.audioTrack && audioTracks > 1 && chip('audio', 'i-audio', t('title.audio'), props.audio, undefined, true, true)}
+                {chip('quality', 'i-quality', t('player.opt.quality'), props.quality, undefined, true, true)}
+              </View>
             </View>
           </View>
         </View>

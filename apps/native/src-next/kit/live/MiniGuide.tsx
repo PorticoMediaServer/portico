@@ -15,15 +15,19 @@ import {nativeType, useTheme} from '../theme';
 const prefix = (tv: boolean) => tv ? 'tv-mini-guide' : 'watch-mini-guide';
 
 /** "Guide", with Close on a phone and tablet and the remote's hint on TV. `docked`: the tablet's pane beside the picture. */
-export function MiniGuideHead({close, docked = false, upright = false}: Readonly<{
+export function MiniGuideHead({close, docked = false, upright = false, insets}: Readonly<{
   close?: Readonly<{label: string; onPress: () => void; ref?: Ref<View>}>; docked?: boolean; upright?: boolean;
+  insets?: Readonly<{top?: number; right?: number}>;
 }>) {
   const theme = useTheme(), t = defaultI18n.t;
   if (theme.isTV) return <View style={{flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', paddingHorizontal: 12, paddingTop: 4, paddingBottom: 12}}>
     <Text style={[nativeType({size: 30, weight: 800, tracking: -.02, lineHeight: 'normal'}, theme.textScale), {color: theme.colors.text}]}>{t('next.controls.guide')}</Text>
     <Text style={[nativeType({size: 19, weight: 600, tracking: 0, lineHeight: 'normal'}, theme.textScale), {color: theme.colors.textTertiary}]}>{t('next.live.miniGuideHint')}</Text>
   </View>;
-  return <View style={{flexDirection: 'row', alignItems: 'center', paddingTop: docked ? 24 : 8, paddingLeft: docked ? 24 : 18, paddingRight: docked ? 16 : 6, paddingBottom: docked ? 10 : 0}}>
+  const safeTop = insets?.top ?? 0, safeRight = insets?.right ?? 0;
+  const paddingTop = docked ? Math.max(26, safeTop + 8) : insets ? Math.max(14, safeTop + 8) : 8;
+  const paddingRight = docked ? Math.max(16, safeRight + 6) : Math.max(6, safeRight);
+  return <View style={{flexDirection: 'row', alignItems: 'center', paddingTop, paddingLeft: docked ? 24 : 18, paddingRight, paddingBottom: docked ? 10 : 0}}>
     <Text accessibilityRole="header" style={[nativeType({size: docked ? 24 : upright ? 19 : 18, weight: 800, tracking: docked ? -.025 : -.02, lineHeight: 'normal'}, theme.textScale), {color: theme.colors.text, flex: 1}]}>{t('next.controls.guide')}</Text>
     {close && <Button ref={close.ref} testID="watch-mini-guide-close" focusId="watch-mini-guide-close" variant="text" iconOnly icon="i-close"
       accessibilityLabel={close.label} onPress={close.onPress} style={{width: 44, height: 44, borderRadius: 22}}/>}
