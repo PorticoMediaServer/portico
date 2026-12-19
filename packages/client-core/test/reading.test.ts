@@ -165,3 +165,29 @@ test('EPUB parts compressed by a proxy with wire Content-Length still read when 
   mode = 'identity-wrong-header';
   await assert.rejects(second.readAsset('OEBPS/chapter 1.xhtml'), (error: unknown) => error instanceof ReadingError && error.code === 'response_size');
 });
+
+test('readAsset accepts wire-compressed EPUB parts whose Content-Length differs from uncompressed size, while still enforcing exact decoded size', async () => {
+  const bigChapter = new TextEncoder().encode('<html xmlns="http://www.w3.org/1999/xhtml"><body>' + 'Harbour chapter paragraph. '.repeat(80) + '</body></html>');
+  const book = {
+    itemId: 'itm_book', version: 'med_one', versions: [{id: 'med_one', format: 'epub'}],
+    format: 'epub', fingerprint, size: 8192, mediaUrl: '/v1/media/b.gz',
+    parts: [{path: 'OEBPS/ch1.xhtml', type: 'application/xhtml+xml', size: bigChapter.length}],
+    spine: ['OEBPS/ch1.xhtml'],
+  };
+  let partBody: Uint8Array = bigChapter;
+  const client = new HttpLocalApi('http://127.0.0.1:39117', 'token', async input => {
+    const path = new URL(String(input)).pathname;
+    if (path === '/v1/items/itm_book/book') return json(book);
+    if (path === '/v1/items/itm_book') return json({id: 'itm_book', title: 'A Book', state: {position: '', watched: false}});
+    // Simulate a compressed wire response (Content-Length much smaller than decoded entry.size, Content-Encoding hidden by CORS).
+    if (path === '/v1/media/b.gz/parts/OEBPS/ch1.xhtml') return new Response(partBody, {headers: {'Content-Type': 'application/xhtml+xml', 'Content-Length': '240'}});
+    throw new Error('unexpected ' + path);
+  }).reading({viewer, isCurrent: () => true});
+  const session = await client.open({itemId: 'itm_book', sourceId: 'med_one'});
+  assert.deepEqual(await session.readAsset('OEBPS/ch1.xhtml'), bigChapter);
+  // A truncated decoded stream still fails with response_size.
+  partBody = bigChapter.subarray(0, bigChapter.length - 10);
+  await assert.rejects(session.readAsset('OEBPS/ch1.xhtml'),
+    (error: unknown) => error instanceof ReadingError && error.code === 'response_size');
+  client.dispose();
+});

@@ -371,8 +371,15 @@ async function text(response: Response, max: number, check: () => void): Promise
   return out.length > max ? fail('response_size') : out;
 }
 async function bytes(response: Response, max: number, signal: AbortSignal, check: () => void, exact?: number): Promise<Uint8Array> {
+  // HTTP Content-Length measures the wire (possibly compressed) representation while response.body
+  // streams decoded bytes, and cross-origin responses may omit Content-Encoding while exposing
+  // Content-Length. Only enforce wire Content-Length === exact when Content-Encoding is explicitly
+  // 'identity'; otherwise reject malformed or oversized wire lengths up front and enforce max and
+  // exact bounds against the decoded byte stream.
+  const encoding = response.headers.get('Content-Encoding')?.trim().toLowerCase();
   const declared = responseEncoded(response) ? null : response.headers.get('Content-Length');
-  if (declared !== null && (!/^\d+$/.test(declared) || !integer(Number(declared), 0, max) || (exact !== undefined && Number(declared) !== exact))) {
+  const declaredMax = exact !== undefined ? max + 1024 : max;
+  if (declared !== null && (!/^\d+$/.test(declared) || !integer(Number(declared), 0, declaredMax) || (encoding === 'identity' && exact !== undefined && Number(declared) !== exact))) {
     await discard(response); return fail('response_size');
   }
   if (!response.body) { if (exact === 0) { check(); return new Uint8Array(); } return fail('stream_unsupported'); }
@@ -393,7 +400,7 @@ async function bytes(response: Response, max: number, signal: AbortSignal, check
       if (!(next.value instanceof Uint8Array) || total + next.value.byteLength > max) return fail('response_size');
       total += next.value.byteLength; chunks.push(next.value.slice());
     }
-    if ((declared !== null && total !== Number(declared)) || (exact !== undefined && total !== exact)) return fail('response_size');
+    if (exact !== undefined && total !== exact) return fail('response_size');
     const out = new Uint8Array(total); let offset = 0;
     for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.byteLength; }
     check(); return out;

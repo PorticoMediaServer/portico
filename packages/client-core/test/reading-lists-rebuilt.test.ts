@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {HttpLocalApi, type Viewer} from '../src/index.ts';
+import http from 'node:http';
+import zlib from 'node:zlib';
+import {HttpLocalApi, ReadingError, type Viewer} from '../src/index.ts';
 
 // A Read library's lists on the rebuilt server: its titles, Recently added, Continue reading and a
 // series' volumes, read from the item list and the landing and Home rows.
@@ -111,4 +113,54 @@ test("More by reads the author's readable titles in the book's library, by the a
   assert.deepEqual(Object.fromEntries(calls[0].searchParams), {library: 'lib_books', author: 'per_frank', kind: 'book,comic,issue', sort: 'title', limit: '13'});
   assert.deepEqual(items.map(item => item.id), ['itm_a', 'itm_b']);
   await assert.rejects(reading.byAuthor('lib_books', 'not an id'));
+});
+
+test('Discover and list accept compressed HTTP responses whose wire Content-Length is smaller than decoded JSON', async () => {
+  const books = Array.from({length: 6}, (_, index) => wire(`itm_book_${index}`, 'book', {
+    title: `Public Domain Book Volume ${index + 1} - ${'Extended Title '.repeat(6)}`,
+    images: {poster: `/v1/images/cover_${index}`},
+  }));
+  const payload = JSON.stringify({items: books});
+  const compressed = zlib.gzipSync(payload);
+  assert.ok(compressed.length < payload.length, 'fixture compresses below uncompressed length');
+
+  const httpServer = http.createServer((_req, res) => {
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      'Content-Encoding': 'gzip',
+      'Content-Length': String(compressed.length),
+    });
+    res.end(compressed);
+  });
+  await new Promise<void>(resolve => httpServer.listen(0, '127.0.0.1', resolve));
+  const address = httpServer.address();
+  assert.ok(address && typeof address === 'object');
+  try {
+    const reading = new HttpLocalApi(`http://127.0.0.1:${address.port}`, 'token').reading({viewer, isCurrent: () => true});
+    const discover = await reading.discover({libraryId: 'lib_books', limit: 20, newIssuesLimit: 12});
+    assert.equal(discover.rows[0]?.items.length, 6);
+    const page = await reading.list({libraryId: 'lib_books', limit: 60});
+    assert.equal(page.items.length, 6);
+    reading.dispose();
+  } finally {
+    await new Promise<void>(resolve => httpServer.close(() => resolve()));
+  }
+
+  // Cross-origin responses may expose Content-Length (CORS-safelisted) while hiding Content-Encoding.
+  const corsReading = new HttpLocalApi('https://server.example', 'token', async () => new Response(payload, {
+    status: 200,
+    headers: {'Content-Type': 'application/json', 'Content-Length': String(compressed.length)},
+  })).reading({viewer, isCurrent: () => true});
+  const corsDiscover = await corsReading.discover({libraryId: 'lib_books', limit: 20});
+  assert.equal(corsDiscover.rows[0]?.items.length, 6);
+  corsReading.dispose();
+
+  // Decoded stream still refuses bodies exceeding the 4 MiB JSON bound even when wire Content-Length is small.
+  const oversize = new HttpLocalApi('https://server.example', 'token', async () => new Response(new Uint8Array((4 << 20) + 16), {
+    status: 200,
+    headers: {'Content-Type': 'application/json', 'Content-Length': '128'},
+  })).reading({viewer, isCurrent: () => true});
+  await assert.rejects(oversize.list({libraryId: 'lib_books', limit: 20}),
+    (error: unknown) => error instanceof ReadingError && error.code === 'response_size');
+  oversize.dispose();
 });

@@ -9,6 +9,12 @@
 .titleLogoSlot[data-logo-ready='true'] .titleLogoHeading { position: relative; opacity: 1; pointer-events: auto; }
 .titleLogoFrame { display: block; width: min(440px, 100%); height: clamp(68px, 7.6vw, 114px); filter: drop-shadow(0 8px 28px rgba(7,16,24,.76)) drop-shadow(0 2px 6px rgba(7,16,24,.56)); }
 .titleLogoFrame[data-align='center'] { margin-inline: auto; width: min(320px, 84%); height: 74px; }
+/* When HeroTitleLogo wraps its logo frame in an inline-block link (.titleLink), percentage widths
+   inside a shrink-to-fit container with only position:absolute children collapse to 0px. Give any
+   wrapper element a definite block box matching the logo frame and let the nested frame fill it. */
+.titleLogoHeading > :not(.titleLogoFrame) { display: block; width: min(440px, 100%); }
+.titleLogoSlot[data-align='center'] .titleLogoHeading > :not(.titleLogoFrame) { margin-inline: auto; width: min(320px, 84%); }
+.titleLogoHeading > :not(.titleLogoFrame) > .titleLogoFrame { width: 100%; }
 .titleLogoArt { width: 100%; height: 100%; }
 .srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 /* H06: the hero title opens its page. It keeps the lockup's drawn type; pointing at it says so quietly. */

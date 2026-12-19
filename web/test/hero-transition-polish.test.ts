@@ -52,3 +52,10 @@ test('hero ambient wash uses downscaled GPU-composited blur instead of full-blee
   assert.match(artworkCss, /\.hero \.washLayer,\s*\.title \.washLayer,\s*\.phone \.washLayer\s*\{\s*contain:\s*strict;\s*\}/);
   assert.match(artworkCss, /\.hero \.ambientImage,\s*\.title \.ambientImage,\s*\.phone \.ambientImage\s*\{[^}]*scale\(4\)[^}]*blur\(22px\)/);
 });
+
+test('HeroTitleLogo gives wrapped title links a definite block width so logo artwork never collapses to 0px', () => {
+  const layoutCss = read('../src/kit/layout/layout.module.css');
+  assert.match(layoutCss, /\.titleLogoHeading\s*>\s*:not\(\.titleLogoFrame\)\s*\{\s*display:\s*block;\s*width:\s*min\(440px,\s*100%\);\s*\}/);
+  assert.match(layoutCss, /\.titleLogoSlot\[data-align='center'\]\s+\.titleLogoHeading\s*>\s*:not\(\.titleLogoFrame\)\s*\{\s*margin-inline:\s*auto;\s*width:\s*min\(320px,\s*84%\);\s*\}/);
+  assert.match(layoutCss, /\.titleLogoHeading\s*>\s*:not\(\.titleLogoFrame\)\s*>\s*\.titleLogoFrame\s*\{\s*width:\s*100%;\s*\}/);
+});
