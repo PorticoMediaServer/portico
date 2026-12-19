@@ -76,7 +76,9 @@ export function FocusBoundary({modal, children, style, testID, layer, entry, ent
   layer?: object; entry?: string; entryPolicy?: 'memory' | 'entry'}) {
   const {isTV} = useTheme();
   if (!isTV) return <View style={style}>{children}</View>;
-  return <FocusRegion id={testID} hold={modal} entry={entry} entryPolicy={entryPolicy} style={style}>{layer ? <OverlayLayer.Provider value={layer}>{children}</OverlayLayer.Provider> : children}</FocusRegion>;
+  // A modal overlay runs in its own native window/layer and must never inherit a calling FocusRegion
+  // (such as SettingsControlRows) as its parent, which would pollute the caller's focus graph.
+  return <FocusRegion id={testID} parent={modal ? '' : undefined} hold={modal} entry={entry} entryPolicy={entryPolicy} style={style}>{layer ? <OverlayLayer.Provider value={layer}>{children}</OverlayLayer.Provider> : children}</FocusRegion>;
 }
 export function SurfaceHeader({title, description, action, side = false, inset = true, dialog = false, titleType: suppliedType, titleTextStyle, descriptionTextStyle, style}: Pick<SurfaceProps, 'title' | 'description' | 'titleType' | 'titleTextStyle' | 'descriptionTextStyle'> & {action?: React.ReactNode; side?: boolean; inset?: boolean; dialog?: boolean; style?: StyleProp<ViewStyle>}) {
   const theme = useTheme();

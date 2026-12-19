@@ -107,5 +107,5 @@ function LibraryCatalogue(props: LibraryProps & {
       testID={list ? 'library-list' : 'library-grid'} shape={list ? 'list' : grid.shape} alphabet={alphabet}
       collection={grid.collection} getKey={nativeLibraryEntryKey} selection={grid.selected}
       onVisibleRange={grid.onVisibleRange} onScrollOffset={grid.onScrollOffset} refreshControl={grid.refresh}
-      initialIndex={grid.initialIndex} renderItem={renderGridItem}/>}/>;
+      initialIndex={grid.initialIndex} initialOffset={grid.initialOffset} renderItem={renderGridItem}/>}/>;
 }

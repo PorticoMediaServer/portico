@@ -3,7 +3,7 @@ import type {ComponentProps, ReactNode} from 'react';
 import type {ViewProps} from 'react-native';
 import {heroSpec} from '@portico/design';
 import type {MusicMixesRow} from '../../../kit/music/MusicMixesRow';
-import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {defaultI18n} from '../../../../../../packages/i18n/src';
 import type {BrowseNode} from '../../../../../../packages/client-core/src/browse';
 import type {ContentEntry} from '../../../../../../packages/client-core/src/library-content';
@@ -140,22 +140,45 @@ export function useLibraryGrid(props: NativeLibraryScreenProps, source: NativeLi
   const selected = useSyncExternalStore(selection?.subscribe ?? subscribeEmpty, selection?.getSnapshot ?? getEmpty);
   const grid = useRef<WindowedGridHandle>(null);
   const refresh = usePullRefresh(() => collection.revalidate(), runtime.reportError);
-  const initialIndex = useRef(source.memory.firstVisibleIndex).current;
+  const savedMemory = destination.getMemory?.() ?? source.memory;
+  const initialIndex = useRef(savedMemory.firstVisibleIndex).current;
+  const initialOffset = useRef(savedMemory.offset).current;
   const [range, setRange] = useState({first: initialIndex, last: initialIndex});
-  const lastRange = useRef(range), offset = useRef(source.memory.offset);
+  const lastRange = useRef(range), offset = useRef(savedMemory.offset);
   const [choice, setView] = useState<{value: 'grid' | 'list'; anchor: number; revision: number}>();
   const view = choice ?? {value: !tv && source.tab.shows === 'tracks' ? 'list' as const : 'grid' as const, anchor: initialIndex, revision: 0};
   const revision = useRef(0);
   const unregister = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => unregister.current?.(), [collection]);
   const top = useCallback(() => grid.current?.scrollToIndex(0), []);
-  useEffect(() => {if (source.queryRevision > 0) top();}, [source.queryRevision, top]);
+  const lastQueryRevision = useRef(source.queryRevision);
+  useEffect(() => {
+    if (source.queryRevision !== lastQueryRevision.current) {
+      lastQueryRevision.current = source.queryRevision;
+      if (source.queryRevision > 0) top();
+    }
+  }, [source.queryRevision, top]);
   useEffect(() => tv ? undefined : runtime.registerScrollToTop({kind: 'library', libraryId: source.library.id}, top), [runtime, source.library.id, top, tv]);
+  const activeKey = useSyncExternalStore(activation.subscribe, () => {
+    const a = activation.getSnapshot();
+    return `${a.visible ? 1 : 0}:${a.intent ?? ''}`;
+  });
+  const isVisible = activeKey.startsWith('1:');
+  const activeIntent = activeKey.slice(2);
+  const wasVisible = useRef(isVisible);
+  useLayoutEffect(() => {
+    const returning = !wasVisible.current && isVisible;
+    wasVisible.current = isVisible;
+    if (tv || !returning || activeIntent !== 'restore') return;
+    const remembered = destination.getMemory?.() ?? source.memory;
+    if (remembered.offset > 0) grid.current?.scrollToOffset(remembered.offset);
+    else if (remembered.firstVisibleIndex > 0) grid.current?.scrollToIndex(remembered.firstVisibleIndex);
+  }, [activeIntent, destination, isVisible, source.memory, tv]);
   const onVisibleRange = useCallback((first: number, last: number) => {
     if (revision.current !== view.revision) return;
     lastRange.current = {first, last};
     setRange(previous => previous.first === first && previous.last === last ? previous : lastRange.current);
-    destination.remember(first, offset.current);
+    if (activation.getSnapshot().visible) destination.remember(first, offset.current);
     if (!selection) return;
     const entries: ContentEntry[] = [];
     for (let index = first; index <= last; index++) {
@@ -164,12 +187,12 @@ export function useLibraryGrid(props: NativeLibraryScreenProps, source: NativeLi
     }
     unregister.current?.();
     unregister.current = selection.register(destination.getSnapshot(), entries, first, last);
-  }, [collection, destination, selection, view.revision]);
+  }, [activation, collection, destination, selection, view.revision]);
   const onScrollOffset = useCallback((value: number) => {
-    if (revision.current !== view.revision) return;
+    if (revision.current !== view.revision || !activation.getSnapshot().visible) return;
     offset.current = value;
     destination.remember(lastRange.current.first, value);
-  }, [destination, view.revision]);
+  }, [activation, destination, view.revision]);
   const viewValue = view.value;
   const onValueChange = useCallback((value: 'grid' | 'list') => {
     if (!activation.getSnapshot().visible || viewValue === value) return;
@@ -209,7 +232,7 @@ export function useLibraryGrid(props: NativeLibraryScreenProps, source: NativeLi
   const remove = useCallback((id: string) => destination.setQuery(predicates.filter(node => JSON.stringify(node) !== id)), [destination, predicates]);
   const reshuffle = useCallback(() => setSort({...sort!, seed: Math.floor(Math.random() * 4294967296)}), [setSort, sort]);
   return {grid, data, collection, selected, selection, refresh, range, view, viewControl, onValueChange, onVisibleRange, onScrollOffset, onJump, top, offset,
-    initialIndex: view.revision ? view.anchor : initialIndex, hasAlphabet: libraryAlphabetRail(data.positionIndex, data.total, sort),
+    initialIndex: view.revision ? view.anchor : initialIndex, initialOffset: view.revision ? 0 : initialOffset, hasAlphabet: libraryAlphabetRail(data.positionIndex, data.total, sort),
     model, appliedChips, shape: shape as 'genre' | 'square' | 'poster', clear, setSort,
     remove,
     reshuffle,

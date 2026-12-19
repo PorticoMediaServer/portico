@@ -105,7 +105,11 @@ function Stack({id, presentations, modal, tabActive, active, port, slots, tier, 
   // An iOS edge swipe already showed the page underneath under the finger: it doesn't fade again.
   const swiped = useRef(false);
   React.useEffect(() => {swiped.current = false;});
-  const dismissed = useCallback((count: number) => {
+  const dismissed = useCallback((occurrence: string, count: number) => {
+    // Programmatic back pops `presentations` before react-native-screens finishes tearing down
+    // the native screen; ignore late onDismissed events for occurrences JS already popped so
+    // we never bump `generation` and remount the entire ScreenStack (which resets scroll views).
+    if (!latest.current.some(entry => entry.occurrence === occurrence)) return;
     if (Platform.OS === 'ios') swiped.current = true;
     for (let index = 0; index < count; index++) {
       const top = latest.current.at(-1);
@@ -130,7 +134,7 @@ function Stack({id, presentations, modal, tabActive, active, port, slots, tier, 
       // Only this stack's own pushes and pops count; a tab switch has the tab's fade.
       const content = tier === 'reduced' ? <FadeIn run={index === presentations.length - 1} appear={index > 0} ms={swiped.current ? 0 : NATIVE_PUSH_FADE_MS}>{page}</FadeIn> : page;
       return <ScreenStackItem key={key} screenId={key} headerConfig={{hidden: true}} stackPresentation="push" stackAnimation={animation}
-        gestureEnabled={index > 0} onDismissed={index > 0 ? event => dismissed(event.nativeEvent.dismissCount) : undefined}
+        gestureEnabled={index > 0} onDismissed={index > 0 ? event => dismissed(presentation.occurrence, event.nativeEvent.dismissCount) : undefined}
         style={StyleSheet.absoluteFill} contentStyle={{flex: 1, backgroundColor: modal && index === 0 ? 'transparent' : background}}>
         {/* Each stack screen is a layer: it covers the screen under it and draws the backdrop once. Settings' modal
             root is the exception: the shell decides whether it is a sheet over the live page or a page of its own. */}

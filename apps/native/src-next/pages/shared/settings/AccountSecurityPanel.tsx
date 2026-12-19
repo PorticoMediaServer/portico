@@ -1,4 +1,5 @@
-import React from 'react';
+import React, {useRef} from 'react';
+import type {View} from 'react-native';
 import {defaultI18n} from '../../../../../../packages/i18n/src';
 import {Button, TextField} from '../../../kit/controls';
 import {EnrolmentCode, PasswordMeter, SecuritySheet, SecurityText} from '../../../kit/settings/SecurityParts';
@@ -11,6 +12,7 @@ import {useLocalAccountSecurity, type LocalAccountSecurityProps} from './useLoca
 export function AccountSecurityPanel(props: LocalAccountSecurityProps) {
   const {kind, t, runtime} = props;
   const theme = useTheme();
+  const triggerRef = useRef<View>(null), cancelRef = useRef<View>(null);
   const model = useLocalAccountSecurity(props);
   const {allowed, hosted, showing, label, busy, error, notice, factor, enrolment, codes, copied, mode,
     password, nextPassword, confirmation, code, strength, matching, canSave, canVerify, devices, device, deviceName} = model;
@@ -76,10 +78,11 @@ export function AccountSecurityPanel(props: LocalAccountSecurityProps) {
     }
   }
   return <>
-    <SettingsRow first navigates testID={`settings-panel-${kind}`} label={label} onPress={model.open}/>
+    <SettingsRow first navigates focusRef={triggerRef} testID={`settings-panel-${kind}`} label={label} onPress={model.open}/>
     {notice && <SecurityText announce>{notice}</SecurityText>}
     <SecuritySheet id={`account-security-${kind}`} open={showing} onClose={model.dismiss} title={title} description={description} locked={!!codes}
-      actions={<>{!codes && <Button testID="account-security-cancel" variant="glass" disabled={busy} onPress={model.cancel}>{t(device ? 'action.back' : 'action.cancel')}</Button>}{actions}</>}>
+      initialFocusRef={cancelRef} returnFocusRef={triggerRef}
+      actions={<>{!codes && <Button ref={cancelRef} testID="account-security-cancel" variant="glass" disabled={busy} onPress={model.cancel}>{t(device ? 'action.back' : 'action.cancel')}</Button>}{actions}</>}>
       {error !== undefined && <StateView testID="account-security-error" {...runtime.error(error, model.clearError, 'account')}/>}
       {busy && !factor && !devices && <SecurityText>{t('status.loading')}</SecurityText>}
       {!busy && error !== undefined && !factor && !devices && <Button testID="account-security-retry" onPress={model.retry}>{t('action.tryAgain')}</Button>}

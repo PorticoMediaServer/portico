@@ -30,7 +30,7 @@ export function ServerPersonDetails({source, person, runtime, ask}: {
     items={detail.tabs.map((value, index) => ({value, label: t(tabTitles[index]!)}))}/>;
   const devices = state.devices?.person === person ? state.devices.items : [];
   let body: React.ReactNode;
-  if (tab === 'devices') body = <SettingsDataList testID="people-devices" items={devices} itemKey={device => device.id}
+  if (tab === 'devices') body = <SettingsDataList testID="people-devices" items={devices} itemKey={device => device.id} itemGap={12}
     row={(device, index) => <SectionCard>
       <SettingsRow first={index === 0} label={device.name || device.platform}
         description={[device.platform, device.app, device.appVersion, device.profileName, t('web.devices.lastSeen', {when: defaultI18n.date(device.lastSeenAt)})]

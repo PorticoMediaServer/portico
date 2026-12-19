@@ -59,9 +59,11 @@ export function DockHost({dock, snapshot, presentation, castView, onAction, prog
   const dimStyle = useAnimatedStyle(() => ({opacity: dim.value}));
   const shown = presence.shown;
   const barHeight = theme.platform === 'web' ? expandedDockMetrics.height : theme.platform === 'tablet' ? 66 : 62;
-  useDockClearanceReport(!theme.isTV && shown ? frame.bottom + barHeight : 0);
-  if (!shown) return null;
   const tvOpen = tvExpanded ?? expanded;
+  const tvPillWidth = typeof dockStyles.tvQuiet?.width === 'number' ? dockStyles.tvQuiet.width : 440;
+  const tvPillClearance = theme.isTV && shown && !tvOpen && !tvRailExpanded ? tvPillWidth + (theme.space?.lg ?? 24) : 0;
+  useDockClearanceReport(!theme.isTV && shown ? frame.bottom + barHeight : 0, tvPillClearance);
+  if (!shown) return null;
   return <View pointerEvents="box-none" style={[dockStyles.fill, {zIndex: theme.layers.player}, style]}>
     {theme.isTV
       ? tvOpen && <View pointerEvents="none" style={[dockStyles.fill, {backgroundColor: alpha(theme.colors.ink, .5)}]}/>

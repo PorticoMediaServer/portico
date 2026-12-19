@@ -111,7 +111,7 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
   const nativeGuideLive = useRef(true);
   const lastLiveDestinations = useRef<readonly View[] | undefined>(undefined);
   const [, setGuideClearTick] = useState(0);
-  const config = {id, entry, entryRegion, parent: configuredParent ?? parent, entryPolicy, order, neighbors, screenStart, edges, grid, timeGrid, stops, orientation, hold, loadingHold, enabled};
+  const config = {id, entry, entryRegion, parent: configuredParent !== undefined ? configuredParent || undefined : parent, entryPolicy, order, neighbors, screenStart, edges, grid, timeGrid, stops, orientation, hold, loadingHold, enabled};
   useLayoutEffect(() => {registry.configure(config);});
   useLayoutEffect(() => {
     const registrationOwner = owner.current;

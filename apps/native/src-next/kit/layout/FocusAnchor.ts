@@ -55,8 +55,13 @@ export function useFocusAnchor(horizontal: boolean, ownsFocus = true, alignment:
       : anchoredOffset(start, size, viewport, offset.value, extent, leading, trailing));
   }, [alignment, move, offset]);
   const stop = useCallback(() => {driving.value = false; cancelAnimation(target); cancelAnimation(opacity); opacity.value = 1;}, [driving, opacity, target]);
+  const previouslyOwnedFocus = useRef(ownsFocus);
   useEffect(() => {
-    if (!ownsFocus) {
+    const leftFocus = previouslyOwnedFocus.current && !ownsFocus;
+    previouslyOwnedFocus.current = ownsFocus;
+    // Only cancel an active scroll drive when leaving focus; cancelling on initial mount when
+    // `ownsFocus` starts false would abort touch grids' initial scroll restoration scheduled in layout.
+    if (leftFocus) {
       stop(); repeatStroke.current = false; setRepeating(false); last.current = {key: '', at: 0};
       if (release.current) clearTimeout(release.current);
     }

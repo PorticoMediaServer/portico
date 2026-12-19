@@ -178,7 +178,7 @@ function BrowsePage({header, hero, backdrop, pinnedHero, toolbar, grid, alphabet
     {form === 'tv' && loading && !!header?.back && <TVLoadingFocusHold id={`browse.loading.${testID ?? 'page'}`}/>}
     {/* Docked filters take their width from the page, so the page is told (as a sidebar's width is): otherwise the grid sized
         its cards for the whole room and drew fewer columns, leaving a gap before the letters (iPad, 21 Nov). */}
-    <View style={{flex: 1, flexDirection: 'row'}}>{docked ? pageInsetElement(pageInset + frameSpec.browse.filtersWidth.expanded, page) : page}{docked && <FiltersDock testID={testID && `${testID}-filters`}><Pane filters={filters}/></FiltersDock>}</View>
+    <View style={{flex: 1, flexDirection: 'row'}}>{pageInsetElement(docked ? pageInset + frameSpec.browse.filtersWidth.expanded : pageInset, page)}{docked && <FiltersDock testID={testID && `${testID}-filters`}><Pane filters={filters}/></FiltersDock>}</View>
     {filters && <FiltersSurface filters={filters} testID={testID && `${testID}-filters`}/>}
   </View>;
 }

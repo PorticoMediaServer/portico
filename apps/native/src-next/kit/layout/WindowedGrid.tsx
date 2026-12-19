@@ -36,6 +36,8 @@ export type WindowedGridProps<T> = {
   stickyHeader?: ReactNode;
   overscanRows?: number;
   initialIndex?: number;
+  /** Exact initial vertical scroll offset (px) to restore ahead of row-granularity `initialIndex`. */
+  initialOffset?: number;
   selection?: LayoutSelection;
   onVisibleRange?: (first: number, last: number) => void;
   /** Actual native contentOffset.y, including a final position within a row. */
@@ -49,7 +51,7 @@ export type WindowedGridProps<T> = {
   testID?: string;
 };
 
-function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativeSlot, itemWidth, itemHeight: authoredItemHeight, measureItemHeight, captionHeight = 0, gap, rowGap, gutter, rightGutter, paddingTop: authoredPaddingTop = 0, paddingBottom = 0, stickyOffset: contentStickyOffset = 0, header, stickyHeader, overscanRows = 2, initialIndex = 0, selection, onVisibleRange, onScrollOffset, onItemFocus, onGeometry, refreshControl, style, testID}: WindowedGridProps<T>, ref: React.ForwardedRef<WindowedGridHandle>) {
+function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativeSlot, itemWidth, itemHeight: authoredItemHeight, measureItemHeight, captionHeight = 0, gap, rowGap, gutter, rightGutter, paddingTop: authoredPaddingTop = 0, paddingBottom = 0, stickyOffset: contentStickyOffset = 0, header, stickyHeader, overscanRows = 2, initialIndex = 0, initialOffset, selection, onVisibleRange, onScrollOffset, onItemFocus, onGeometry, refreshControl, style, testID}: WindowedGridProps<T>, ref: React.ForwardedRef<WindowedGridHandle>) {
   const theme = useTheme();
   const itemHeight = captionItemHeight(authoredItemHeight, captionHeight, theme.fontScale);
   const committedSlots = useRef<NativeSlotProjection | undefined>(undefined);
@@ -65,7 +67,8 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
   const leadingHeight = (header ? headerHeight : 0) + (stickyHeader ? toolbarHeight : 0);
   const paddingTop = contentPaddingTop + leadingHeight;
   const stickyOffset = contentStickyOffset + (stickyHeader ? toolbarHeight : 0);
-  const [scroll, setScroll] = useState(0), [focused, setFocused] = useState<number>();
+  const initialScrollOffset = useRef(typeof initialOffset === 'number' && Number.isFinite(initialOffset) && initialOffset > 0 ? initialOffset : 0);
+  const [scroll, setScroll] = useState(initialScrollOffset.current), [focused, setFocused] = useState<number>();
   const anchor = useFocusAnchor(false, focused !== undefined);
   // The last focused card keeps its page in memory until another card takes focus, so
   // a covered page, an interrupted scroll, Back or Undo always finds it (never on blur:
@@ -105,10 +108,17 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
     // The first row is the page's top, where it opens. Any other row lands where the first row sits at the top: the ring room
     // above the first row is drawn under the scroller's raised top, so it is not scrolled past.
     const row = Math.floor(bounded / columns);
-    anchor.move(row === 0 ? 0 : Math.max(0, Math.min(height - viewport.height, paddingTop - ringRoom + row * stride - stickyOffset)), true);
-  }, [anchor, columns, height, paddingTop, ringRoom, stickyOffset, stride, total, viewport.height]);
+    const maxOffset = Math.max(0, height - viewport.height);
+    const next = row === 0 ? 0 : Math.max(0, Math.min(maxOffset, paddingTop - ringRoom + row * stride - stickyOffset));
+    anchor.move(next, true);
+    setScroll(next);
+    onScrollOffset?.(next);
+  }, [anchor, columns, height, onScrollOffset, paddingTop, ringRoom, stickyOffset, stride, total, viewport.height]);
   const moveToOffset = useCallback((offset: number) => {
-    if (Number.isFinite(offset)) anchor.move(Math.max(0, offset), true);
+    if (!Number.isFinite(offset)) return;
+    const next = Math.max(0, offset);
+    anchor.move(next, true);
+    setScroll(next);
   }, [anchor]);
   useImperativeHandle(ref, () => ({scrollToIndex: moveToIndex, scrollToOffset: moveToOffset, scrollToLetter(key) {
     const index = collection.indexOfLetter(key);
@@ -132,8 +142,11 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
     retained.current = undefined;
     geometry.current = {collection, generation: snapshot.generation, columns, stride, paddingTop, stickyOffset};
     if (!previous) {
-      const opening = initialIndex === 0 ? 0 : Math.max(0, Math.min(height - viewport.height, paddingTop + Math.floor(initialIndex / columns) * stride - stickyOffset));
-      if (opening) {moveAnchor(opening, true); setScroll(opening);}
+      const maxOffset = Math.max(0, height - viewport.height);
+      const opening = initialScrollOffset.current > 0
+        ? Math.max(0, Math.min(maxOffset, initialScrollOffset.current))
+        : initialIndex === 0 ? 0 : Math.max(0, Math.min(maxOffset, paddingTop + Math.floor(initialIndex / columns) * stride - stickyOffset));
+      if (opening) {measuredOffset.value = opening; moveAnchor(opening, true); setScroll(opening);}
       return;
     }
     // A new result generation owns its own restoration. Never carry an old
@@ -225,6 +238,7 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
     for (const key of [...cells.current.keys()]) if (!shown.has(key)) cells.current.delete(key);
   });
   return <Animated.ScrollView ref={anchor.scrollRef} testID={testID} style={[style, ringRoom ? {marginTop: -ringRoom} : undefined, anchor.scrollStyle]} refreshControl={theme.isTV ? undefined : refreshControl}
+    contentOffset={initialScrollOffset.current > 0 ? {x: 0, y: initialScrollOffset.current} : undefined}
     stickyHeaderIndices={stickyHeader ? [header ? 1 : 0] : undefined}
     onLayout={event => {captureBeforeLayout(); setViewport(event.nativeEvent.layout);}} onScroll={onScroll} scrollEventThrottle={16}
     onScrollEndDrag={onScrollOffset ? reportOffsetEnd : undefined}

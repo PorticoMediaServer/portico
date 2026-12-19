@@ -90,7 +90,7 @@ test('SettingsListFrame and SettingsPageFrame reserve full TV glow bleed without
   const expectedPageRoom = tvFocusRoom(400, 72, 'button');
   assert.ok(pageScroll);
   assert.equal(pageScroll.props.style.marginLeft, -expectedPageRoom.side);
-  assert.equal(pageScroll.props.style.marginTop, -expectedPageRoom.top);
+  assert.equal(pageScroll.props.style.marginTop, 0, 'scrolled Settings rows clip cleanly below the page title');
   assert.equal(pageScroll.props.contentContainerStyle.paddingLeft, expectedPageRoom.side);
   assert.equal(pageScroll.props.contentContainerStyle.paddingTop, expectedPageRoom.top);
 });

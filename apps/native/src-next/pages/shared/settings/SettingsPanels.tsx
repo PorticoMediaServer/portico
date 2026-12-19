@@ -44,7 +44,7 @@ function PorticoAccountPanel({context, t}: NativeSettingsPanelDeps) {
   const theme = useTheme();
   const hosted = !!context.account.account.hostedAccountId;
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const doneRef = useRef<View>(null);
+  const doneRef = useRef<View>(null), deleteTrigger = useRef<View>(null);
   const row = <SettingsRow first testID="settings-panel-portico-account" label={t('settings.row.porticoAccount')}
     value={t(hosted ? 'accounts.session.portico' : 'accounts.session.local')}
     description={t(hosted ? 'accounts.settings.porticoPrivacy' : 'accounts.settings.localPrivacy')}/>;
@@ -52,10 +52,10 @@ function PorticoAccountPanel({context, t}: NativeSettingsPanelDeps) {
   const deleteUrl = tvAccountDeletionUrl();
   return <>
     {row}
-    <SettingsRow destructive navigates testID="settings-panel-delete-account" label={t('web.deleteAccount.row')}
+    <SettingsRow destructive navigates focusRef={deleteTrigger} testID="settings-panel-delete-account" label={t('web.deleteAccount.row')}
       description={t('next.account.delete.rowHelp')} onPress={() => setDeleteOpen(true)}/>
     <Dialog testID="settings-tv-delete-account-dialog" open={deleteOpen} onOpenChange={open => {if (!open) setDeleteOpen(false);}}
-      initialFocusRef={doneRef} title={t('web.deleteAccount.title')} description={t('next.account.delete.rowHelp')}
+      initialFocusRef={doneRef} returnFocusRef={deleteTrigger} title={t('web.deleteAccount.title')} description={t('next.account.delete.rowHelp')}
       footer={<OverlayFootRow layout="end"><Button focusId="done" ref={doneRef} onPress={() => setDeleteOpen(false)}>{t('action.done')}</Button></OverlayFootRow>}>
       <SettingsAccountDeletionCard url={deleteUrl} t={t}/>
     </Dialog>
