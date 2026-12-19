@@ -44,8 +44,8 @@ func TestAPictureIsStoredInThreeSizesAndServedFromThem(t *testing.T) {
 	if err := s.Put(id, file.Bytes()); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct{ w, h, width, height int }{{0, 0, 1000, 1500}, {300, 0, 533, 800}, {533, 800, 533, 800}, {534, 0, 1000, 1500},
-		{0, 801, 1000, 1500}, {5000, 0, 1000, 1500}} {
+	for _, c := range []struct{ w, h, width, height int }{{0, 0, 1000, 1500}, {300, 0, 333, 500}, {333, 500, 333, 500}, {334, 0, 1000, 1500},
+		{0, 501, 1000, 1500}, {5000, 0, 1000, 1500}} {
 		data, kind, err := s.Read(id, c.w, c.h)
 		if err != nil || kind != "image/jpeg" {
 			t.Fatalf("asked for %dx%d: %s, %v", c.w, c.h, kind, err)
@@ -54,8 +54,8 @@ func TestAPictureIsStoredInThreeSizesAndServedFromThem(t *testing.T) {
 			t.Errorf("asked for %dx%d: served %dx%d, want %dx%d", c.w, c.h, w, h, c.width, c.height)
 		}
 	}
-	if files, _ := filepath.Glob(filepath.Join(dir, "artwork", "00", "*")); len(files) != 3 {
-		t.Errorf("%d files kept for one picture, want its three sizes", len(files))
+	if files, _ := filepath.Glob(filepath.Join(dir, "artwork", "00", "*")); len(files) != 4 {
+		t.Errorf("%d files kept for one picture, want its four variants (small, large, ambient-v1, ambient-v2)", len(files))
 	}
 	os.WriteFile(filepath.Join(dir, "secret"), []byte("x"), 0o600)
 	for _, name := range []string{"00aa11bb22cc33de", "../secret", "..%2fsecret", "00AA11BB22CC33DD", ""} {
@@ -78,7 +78,7 @@ func TestPicturesOfEachKindAreNormalised(t *testing.T) {
 		t.Fatalf("a large transparent picture: %dx%d, %v", w, h, err)
 	}
 	small, kind, _ := s.Read("11aa11bb22cc33dd", 100, 0)
-	if w, h, format := size(t, small); w != 800 || h != 533 || format != "png" || kind != "image/png" {
+	if w, h, format := size(t, small); w != 500 || h != 333 || format != "png" || kind != "image/png" {
 		t.Errorf("its small size: %dx%d %s", w, h, format)
 	}
 
@@ -246,13 +246,27 @@ func TestAmbientV2SaturationLeavesV1Unchanged(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := os.Stat(s.place(id, AmbientVariantV2)); !errors.Is(err, os.ErrNotExist) {
-			t.Fatal("v2 must be lazy", err)
+		if _, err := os.Stat(s.place(id, AmbientVariantV2)); err != nil {
+			t.Fatal("v2 must be eagerly pre-built on arrival:", err)
 		}
 		v2, kind, err := s.ReadAmbientV2(id)
 		if err != nil || kind != "image/png" {
 			t.Fatalf("v2: %s %v", kind, err)
 		}
+		// Legacy images lacking ambient-v2 still rebuild cleanly on first read and persist.
+		if err := os.Remove(s.place(id, AmbientVariantV2)); err != nil {
+			t.Fatal(err)
+		}
+		rebuiltV2, kind, err := s.ReadAmbientV2(id)
+		if err != nil || kind != "image/png" {
+			t.Fatalf("rebuilt v2: %s %v", kind, err)
+		}
+		if w1, h1, _ := size(t, v2); w1 == 0 || h1 == 0 {
+			t.Fatalf("eager v2 invalid size: %dx%d", w1, h1)
+		} else if w2, h2, _ := size(t, rebuiltV2); w1 != w2 || h1 != h2 {
+			t.Fatalf("rebuilt v2 size %dx%d != eager %dx%d", w2, h2, w1, h1)
+		}
+		v2 = rebuiltV2
 		if i == 1 && !bytes.Equal(v1, v2) {
 			t.Fatal("v2 changed a grey picture")
 		}

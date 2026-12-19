@@ -181,28 +181,36 @@ func (req ItemQueryRequest) query() (db.ItemQuery, error) {
 // FilmCollection is a visible library collection containing this film.
 type FilmCollection = db.FilmCollection
 
+// ImageMeta describes the stored large-tier pixel dimensions of one artwork role so clients
+// can compute exact aspect ratios before an image finishes decoding.
+type ImageMeta struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
 // Item is anything a person can browse. Credits are the first of the cast and crew on
 // GET /v1/items/{id}, and on a list of one person's titles (GET /v1/items?person=) that
 // person's credits on the title: every role they have on it, in billing order.
 type Item struct {
-	PublicationType string            `json:"publicationType,omitempty"`
-	WordCount       *int              `json:"wordCount,omitempty"`
-	ID              string            `json:"id"`
-	Kind            string            `json:"kind"`
-	Title           string            `json:"title"`
-	Year            int               `json:"year,omitempty"`
-	ReleaseDate     string            `json:"releaseDate,omitempty"`
-	ParentID        string            `json:"parentId,omitempty"`
-	RootID          string            `json:"rootId,omitempty"`
-	RootTitle       string            `json:"rootTitle,omitempty"` // Names rootId; omitted if the root is hidden.
-	Index           *int              `json:"index,omitempty"`
-	ParentIndex     *int              `json:"parentIndex,omitempty"`
-	DurationMs      int64             `json:"durationMs,omitempty"`
-	ContentRating   string            `json:"contentRating,omitempty"`
-	Ratings         *Ratings          `json:"ratings,omitempty"`
-	AddedAt         string            `json:"addedAt"`
-	Images          map[string]string `json:"images"`
-	Counts          *ItemCounts       `json:"counts,omitempty"`
+	PublicationType string               `json:"publicationType,omitempty"`
+	WordCount       *int                 `json:"wordCount,omitempty"`
+	ID              string               `json:"id"`
+	Kind            string               `json:"kind"`
+	Title           string               `json:"title"`
+	Year            int                  `json:"year,omitempty"`
+	ReleaseDate     string               `json:"releaseDate,omitempty"`
+	ParentID        string               `json:"parentId,omitempty"`
+	RootID          string               `json:"rootId,omitempty"`
+	RootTitle       string               `json:"rootTitle,omitempty"` // Names rootId; omitted if the root is hidden.
+	Index           *int                 `json:"index,omitempty"`
+	ParentIndex     *int                 `json:"parentIndex,omitempty"`
+	DurationMs      int64                `json:"durationMs,omitempty"`
+	ContentRating   string               `json:"contentRating,omitempty"`
+	Ratings         *Ratings             `json:"ratings,omitempty"`
+	AddedAt         string               `json:"addedAt"`
+	Images          map[string]string    `json:"images"`
+	ImageMeta       map[string]ImageMeta `json:"imageMeta,omitempty"`
+	Counts          *ItemCounts          `json:"counts,omitempty"`
 	State           ItemState         `json:"state"`
 	// DateBased is an episode placed by its air date (a daily show, a recording): its index and
 	// parentIndex are the day of the year and the year, so apps label it by releaseDate.
@@ -221,8 +229,11 @@ type Item struct {
 	// On GET /v1/items/{id} only, except Summary, which Home and library landing rows carry
 	// (capped to 300 runes) and episodes carry in a list of their season's or show's children.
 	// NextEpisode is a show's play target for this profile; its parentId names the season to open.
+	// Seasons and Episodes are opt-in expansions on GET /v1/items/{id}?include=seasons,episodes.
 	EpisodeDisplay *EpisodeDisplay    `json:"episodeDisplay,omitempty"`
 	NextEpisode    *Item              `json:"nextEpisode,omitempty"`
+	Seasons        []Item             `json:"seasons,omitempty"`
+	Episodes       *ItemPage          `json:"episodes,omitempty"`
 	OriginalTitle  string             `json:"originalTitle,omitempty"`
 	Summary        string             `json:"summary,omitempty"`
 	Tagline        string             `json:"tagline,omitempty"`
@@ -630,11 +641,41 @@ func stateShape(s db.State) ItemState {
 		UpdatedAt: timeString(s.UpdatedAt)}
 }
 
+func (s *Server) imageDimensions(hash string, dbWidth, dbHeight int) (int, int) {
+	if dbWidth > 0 && dbHeight > 0 {
+		return dbWidth, dbHeight
+	}
+	if s != nil && s.artwork != nil && hash != "" {
+		if w, h, ok := s.artwork.Dimensions(hash); ok {
+			return w, h
+		}
+	}
+	return 0, 0
+}
+
+func (s *Server) itemImageMeta(images []db.Image) map[string]ImageMeta {
+	var out map[string]ImageMeta
+	for _, img := range images {
+		if img.FileHash == "" {
+			continue
+		}
+		w, h := s.imageDimensions(img.FileHash, img.Width, img.Height)
+		if w <= 0 || h <= 0 {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]ImageMeta, len(images))
+		}
+		out[img.Role.String()] = ImageMeta{Width: w, Height: h}
+	}
+	return out
+}
+
 func (s *Server) itemShape(it db.Item) Item {
 	out := Item{ID: it.PublicID, Kind: it.Kind.String(), Title: it.Title, Year: it.Year, ReleaseDate: it.ReleaseDate,
 		ParentID: it.ParentPublicID, RootID: it.RootPublicID, RootTitle: it.RootTitle, Index: it.IndexNumber, ParentIndex: it.ParentIndex,
 		DurationMs: it.DurationMS, ContentRating: it.ContentRating, AddedAt: timeString(it.AddedAt), Images: s.itemImages(it),
-		State: stateShape(it.State), LibraryID: it.LibraryID}
+		ImageMeta: s.itemImageMeta(it.Images), State: stateShape(it.State), LibraryID: it.LibraryID}
 	out.DateBased = datedEpisode(it)
 	if c := it.Chapter; c != nil {
 		out.Chapter = &ItemChapter{Number: c.Number, Title: c.Title, StartMs: c.StartMS, EndMs: c.EndMS}

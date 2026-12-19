@@ -115,9 +115,15 @@ func routeMetadata() (map[string][]paramSpec, map[string]bool) {
 
 		// Catalogue, browsing, search & home
 		"GET /v1/items":           itemParams,
+		"GET /v1/items/{id}": {
+			qStr("include", "Comma-separated optional expansions for a show: seasons, episodes."),
+		},
 		"GET /v1/items/selection": itemParams,
 		"GET /v1/facets":          append(append([]paramSpec{}, itemParams...), qStr("facet", "Facet field name to compute.")),
-		"GET /v1/home":            {qStr("hidden", `Set to "include" to return rows the profile hid.`)},
+		"GET /v1/home": {
+			qStr("hidden", `Set to "include" to return rows the profile hid.`),
+			qInt("rowLimit", "Maximum items per row (clamped 1-40, default 40)."),
+		},
 		"GET /v1/home/rows/{id}":  itemParams,
 		"GET /v1/items/{id}/credits": {
 			pCursor, pLimit, qStr("part", "Credit partition such as cast or crew."),

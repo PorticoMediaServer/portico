@@ -259,6 +259,84 @@ func letters(ctx context.Context, tx *sql.Tx, w *query) ([]FacetValue, error) {
 	return out, nil
 }
 
+// RelatedBundle holds all groups served by GET /v1/items/{id}/related, loaded in a single
+// read transaction for ordinary movies, shows, and audiobooks.
+type RelatedBundle struct {
+	Relations      map[RelationKind][]Item
+	MoreLikeThis   ItemPage
+	TitleRows      []TitleRow
+	MoreAudiobooks []Item
+}
+
+// ItemRelated reads item relations, more-like-this, cast/creator/genre rows, and more
+// audiobooks for one item in a single read transaction whenever possible.
+func (d *DB) ItemRelated(ctx context.Context, v Viewer, itemID string, limit int) (RelatedBundle, error) {
+	var out RelatedBundle
+	tx, err := d.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return out, err
+	}
+	defer tx.Rollback()
+	acc, err := loadAccess(ctx, tx, v)
+	if err != nil {
+		return out, err
+	}
+	var id, libraryID int64
+	var kind ItemKind
+	err = tx.QueryRowContext(ctx, `SELECT i.id, i.kind, i.library_id FROM items i WHERE i.public_id = ? AND `+acc.visible("i"), itemID).
+		Scan(&id, &kind, &libraryID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, ErrNotFound
+	}
+	if err != nil {
+		return out, err
+	}
+	out.Relations, err = relatedInTx(ctx, tx, v, acc, id)
+	if err != nil {
+		return out, err
+	}
+	if kind == KindMovie || kind == KindShow {
+		out.TitleRows, err = titleRowsInTx(ctx, tx, v, acc, id, kind, libraryID)
+		if err != nil {
+			return out, err
+		}
+	}
+	if kind == KindAudiobook {
+		out.MoreAudiobooks, err = moreAudiobooksInTx(ctx, tx, v, acc, id, libraryID)
+		if err != nil {
+			return out, err
+		}
+	}
+	needSeparateMoreLikeThis := false
+	switch kind {
+	case KindCollection:
+		needSeparateMoreLikeThis = true
+	case KindMovie, KindShow:
+		enhanced, err := d.hasSimilarTitlesInTx(ctx, tx, id, kind)
+		if err != nil {
+			return out, err
+		}
+		if enhanced {
+			needSeparateMoreLikeThis = true
+		} else {
+			out.MoreLikeThis, err = localSimilarPageInTx(ctx, tx, v, acc, id, kind, nil, limit)
+			if err != nil {
+				return out, err
+			}
+		}
+	default:
+		out.MoreLikeThis = ItemPage{Items: []Item{}}
+	}
+	if needSeparateMoreLikeThis {
+		tx.Rollback()
+		out.MoreLikeThis, err = d.MoreLikeThisPage(ctx, v, itemID, "", limit)
+		if err != nil {
+			return out, err
+		}
+	}
+	return out, nil
+}
+
 // Related lists the items tied to one item by a relation, such as the films of a collection or
 // the extras of a film, in the relation's own order. Only items the viewer may see are listed.
 func (d *DB) Related(ctx context.Context, v Viewer, itemID string) (map[RelationKind][]Item, error) {
@@ -272,7 +350,6 @@ func (d *DB) Related(ctx context.Context, v Viewer, itemID string) (map[Relation
 		return nil, err
 	}
 	var id int64
-	args := append(v.args(), sql.Named("id", itemID))
 	err = tx.QueryRowContext(ctx, `SELECT i.id FROM items i WHERE i.public_id = ? AND `+acc.visible("i"), itemID).Scan(&id)
 	if err == sql.ErrNoRows {
 		return nil, ErrNotFound
@@ -280,9 +357,14 @@ func (d *DB) Related(ctx context.Context, v Viewer, itemID string) (map[Relation
 	if err != nil {
 		return nil, err
 	}
+	return relatedInTx(ctx, tx, v, acc, id)
+}
+
+func relatedInTx(ctx context.Context, tx *sql.Tx, v Viewer, acc access, id int64) (map[RelationKind][]Item, error) {
+	args := append(v.args(), sql.Named("item_id", id))
 	rows, err := tx.QueryContext(ctx, `SELECT r.kind, `+itemColumns(acc)+` FROM item_relations r CROSS JOIN items i ON i.id = r.related_item_id
 		LEFT JOIN user_item_state s ON s.profile_id = @viewer_profile AND s.item_id = i.id
-		WHERE r.item_id = (SELECT id FROM items WHERE public_id = @id) AND `+acc.visible("i")+`
+		WHERE r.item_id = @item_id AND `+acc.visible("i")+`
 		ORDER BY r.kind, r.position, `+volumeOrder+` LIMIT 500`, args...)
 	if err != nil {
 		return nil, err

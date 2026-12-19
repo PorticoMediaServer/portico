@@ -207,13 +207,13 @@ func (q ItemQuery) sortSpec(seed int64) (sortSpec, bool) {
 		return sortSpec{columns: []string{"because.score"}}, true
 	}
 	if q.homeTrending && q.Sort == SortOrder {
-		return sortSpec{columns: []string{idOrder(q.trendingIDs)}}, true
+		return sortSpec{columns: []string{"trending.pos"}}, true
 	}
 	if q.homeRecent && q.Sort == SortAdded {
 		return sortSpec{columns: []string{"i.home_added_at"}}, true
 	}
 	if q.homeIDs != nil && q.Sort == SortOrder {
-		return sortSpec{columns: []string{idOrder(q.homeIDs)}}, true
+		return sortSpec{columns: []string{"home_ids.pos"}}, true
 	}
 	if q.Sort == SortOrder && q.Collection != "" {
 		return sortSpec{columns: []string{`(SELECT r.position FROM item_relations r WHERE r.item_id =
@@ -640,10 +640,6 @@ func (q ItemQuery) filters(ctx context.Context, tx *sql.Tx, w *query, acc access
 		w.add(` AND EXISTS (SELECT 1 FROM play_history h WHERE h.item_id = i.id AND `, sharedPlay, `)`)
 	}
 	scoped := q.homeIDs != nil
-	if q.homeIDs != nil {
-		w.add(" AND i.id IN ", intList(q.homeIDs))
-		w.scope = "SELECT id FROM items WHERE id IN " + intList(q.homeIDs)
-	}
 	if q.homeUnplayed {
 		w.add(" AND ifnull(", ownState("played"), ", 0) = 0 AND ifnull(", ownState("favorite"), ", 0) = 0 AND ifnull(", ownState("hidden"), ", 0) = 0")
 	}
@@ -684,8 +680,9 @@ func (q ItemQuery) filters(ctx context.Context, tx *sql.Tx, w *query, acc access
 		if kind == KindShow && len(q.Kinds) == 1 && q.Kinds[0] == KindEpisode {
 			column = "root_id"
 		}
-		w.add(` AND i.`, column, ` = `, fmt.Sprint(parent))
-		w.scope = "SELECT id FROM items WHERE " + column + " = " + fmt.Sprint(parent)
+		parentArg := w.arg(parent)
+		w.add(` AND i.`, column, ` = `, parentArg)
+		w.scope = "SELECT id FROM items WHERE " + column + " = " + parentArg
 		scoped = true
 	}
 	if len(q.Kinds) > 0 {
@@ -730,19 +727,20 @@ func (q ItemQuery) filters(ctx context.Context, tx *sql.Tx, w *query, acc access
 		if err != nil {
 			return false, notFound(err)
 		}
-		w.add(` AND i.id IN (SELECT item_id FROM credits WHERE person_id = `, fmt.Sprint(person), `)`)
-		w.scope = "SELECT item_id FROM credits WHERE person_id = " + fmt.Sprint(person)
+		personArg := w.arg(person)
+		w.add(` AND i.id IN (SELECT item_id FROM credits WHERE person_id = `, personArg, `)`)
+		w.scope = "SELECT item_id FROM credits WHERE person_id = " + personArg
 		scoped = true
 		// One group of a person's page: the titles where they have that role.
 		if q.PersonRole != 0 {
-			w.add(` AND i.id IN (SELECT item_id FROM credits WHERE person_id = `, fmt.Sprint(person), ` AND role = `, itoa(int64(q.PersonRole)), `)`)
+			w.add(` AND i.id IN (SELECT item_id FROM credits WHERE person_id = `, personArg, ` AND role = `, itoa(int64(q.PersonRole)), `)`)
 		}
 		if q.PersonGroup != "" {
 			op := "IN"
 			if q.PersonGroup == "crew" {
 				op = "NOT IN"
 			}
-			w.add(` AND i.id IN (SELECT item_id FROM credits WHERE person_id = `, fmt.Sprint(person), ` AND role `, op, ` (`, itoa(int64(RoleActor)), `, `, itoa(int64(RoleGuest)), `))`)
+			w.add(` AND i.id IN (SELECT item_id FROM credits WHERE person_id = `, personArg, ` AND role `, op, ` (`, itoa(int64(RoleActor)), `, `, itoa(int64(RoleGuest)), `))`)
 		}
 		w.person = person
 	}
@@ -750,7 +748,7 @@ func (q ItemQuery) filters(ctx context.Context, tx *sql.Tx, w *query, acc access
 		scoped = true
 	}
 	if q.List != "" {
-		in, err := listInQuery(ctx, tx, acc, w.args[0], q.List)
+		in, err := listInQuery(ctx, tx, acc, w, q.List)
 		if err != nil {
 			return false, err
 		}
@@ -768,7 +766,8 @@ func (q ItemQuery) filters(ctx context.Context, tx *sql.Tx, w *query, acc access
 		if err != nil {
 			return false, err
 		}
-		members := `SELECT related_item_id FROM item_relations WHERE kind = ` + itoa(int64(RelationCollectionMember)) + ` AND item_id = ` + itoa(collection)
+		colArg := w.arg(collection)
+		members := `SELECT related_item_id FROM item_relations WHERE kind = ` + itoa(int64(RelationCollectionMember)) + ` AND item_id = ` + colArg
 		w.add(` AND i.id IN (`, members, `)`)
 		w.scope = members
 		w.args = append(w.args, sql.Named("order_collection", q.Collection))
@@ -783,10 +782,11 @@ func (q ItemQuery) filters(ctx context.Context, tx *sql.Tx, w *query, acc access
 			return false, notFound(err)
 		}
 		// A book or audiobook is tied to its series; a comic's issues sit under theirs.
+		seriesArg := w.arg(series)
 		w.add(` AND (i.id IN (SELECT related_item_id FROM item_relations WHERE kind = `, itoa(int64(RelationSeriesMember)),
-			` AND item_id = `, itoa(series), `) OR i.parent_id = `, itoa(series), `)`)
-		w.scope = `SELECT related_item_id FROM item_relations WHERE kind = ` + itoa(int64(RelationSeriesMember)) + ` AND item_id = ` + itoa(series) +
-			` UNION ALL SELECT id FROM items WHERE parent_id = ` + itoa(series)
+			` AND item_id = `, seriesArg, `) OR i.parent_id = `, seriesArg, `)`)
+		w.scope = `SELECT related_item_id FROM item_relations WHERE kind = ` + itoa(int64(RelationSeriesMember)) + ` AND item_id = ` + seriesArg +
+			` UNION ALL SELECT id FROM items WHERE parent_id = ` + seriesArg
 		scoped = true
 	}
 	q.publicationFilter(w, acc)
@@ -928,6 +928,10 @@ func (q ItemQuery) filters(ctx context.Context, tx *sql.Tx, w *query, acc access
 		q.trendingSource(w)
 		scoped = true
 	}
+	if q.homeIDs != nil {
+		q.homeIDsSource(w)
+		scoped = true
+	}
 	// Other lists of holders find the emptied ones once. A series lists only volumes and issues.
 	if w.holders == "" && q.Series == "" && (len(q.Kinds) == 0 || w.holderKinds != "") {
 		if set := acc.emptiedWithin(library, w.holderKinds, w.within("f")); set != "" {
@@ -945,4 +949,13 @@ func (q ItemQuery) filters(ctx context.Context, tx *sql.Tx, w *query, acc access
 		return false, invalid("Choose a library, a title, a person, a genre, Favorites or My List to list.")
 	}
 	return true, nil
+}
+
+func (q ItemQuery) homeIDsSource(w *query) {
+	idsArg := w.arg(encodeInt64s(q.homeIDs))
+	source := `(SELECT value AS item_id, key AS pos FROM json_each(` + idsArg + `)) home_ids`
+	w.tagTotal, w.plainKinds, w.plainLibrary, w.whole = "", "", 0, false
+	w.scope = `SELECT value FROM json_each(` + idsArg + `)`
+	w.from = source + " CROSS JOIN items i ON i.id = home_ids.item_id"
+	w.countFrom = source + " CROSS JOIN items i ON i.id = home_ids.item_id"
 }

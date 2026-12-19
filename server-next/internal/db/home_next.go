@@ -55,10 +55,10 @@ func oneWatchedShow(ctx context.Context, tx *sql.Tx, v Viewer, acc access, show 
 					e.parent_index DESC, e.index_number DESC, e.id DESC) AS chosen
 			FROM items e CROSS JOIN user_item_state p ON p.item_id=e.id
 			WHERE p.profile_id = @viewer_profile AND p.played = 1 AND p.last_played_at IS NOT NULL
-				AND e.root_id = `+strconv.FormatInt(show, 10)+`
+				AND e.root_id = @show
 				AND e.kind = @episode AND e.root_id IS NOT NULL AND `+acc.visibleLeaf("e")+`
 			) WHERE chosen = 1 ORDER BY at DESC`,
-			append(v.args(), sql.Named("episode", KindEpisode)),
+			append(v.args(), sql.Named("episode", KindEpisode), sql.Named("show", show)),
 			func(e *recentEpisode) []any { return []any{&e.root, &e.last, &e.season, &e.number, &e.at} })
 	}
 }

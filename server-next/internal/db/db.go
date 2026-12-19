@@ -80,7 +80,7 @@ type DB struct {
 
 // Open opens the database at path, creating it with the current schema if it is new and
 // upgrading it if an earlier version of Portico made it (see upgrade.go).
-// Every commit is synced to disk before it returns (synchronous=FULL).
+// WAL mode runs with synchronous=NORMAL (corruption-safe across crashes; checkpoints sync).
 func Open(ctx context.Context, path string) (*DB, error) {
 	if err := checkIsOurs(ctx, path); err != nil {
 		return nil, err
@@ -189,7 +189,7 @@ func openWithLimit(path, mode string, conns, cacheKiB, stmtLimit int) (*sql.DB, 
 	q := url.Values{}
 	q.Set("mode", mode)
 	q.Set("_txlock", "immediate")
-	for _, pragma := range []string{fmt.Sprintf("busy_timeout(%d)", busyTimeoutMs), "journal_mode(WAL)", "synchronous(FULL)", "foreign_keys(1)",
+	for _, pragma := range []string{fmt.Sprintf("busy_timeout(%d)", busyTimeoutMs), "journal_mode(WAL)", "synchronous(NORMAL)", "foreign_keys(1)",
 		"wal_autocheckpoint(0)", fmt.Sprintf("journal_size_limit(%d)", walKeepBytes)} {
 		q.Add("_pragma", pragma)
 	}

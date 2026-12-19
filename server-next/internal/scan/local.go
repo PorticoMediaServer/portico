@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/PorticoMediaServer/portico/server-next/internal/artwork"
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 	"github.com/PorticoMediaServer/portico/server-next/internal/naming"
 )
@@ -97,6 +98,15 @@ func (r *run) pictureData(raw []byte, role db.ImageRole, source db.ImageSource) 
 	id, err := r.s.Pictures.Hash(raw)
 	if err != nil {
 		return db.ImportImage{}, false
+	}
+	if sized, ok := r.s.Pictures.(interface {
+		PutSized(id string, data []byte, sizes artwork.Sizes) (int, int, error)
+	}); ok {
+		w, h, err := sized.PutSized(id, raw, artwork.Artwork)
+		if err != nil {
+			return db.ImportImage{}, false
+		}
+		return db.ImportImage{Role: role, Source: source, FileHash: id, Width: w, Height: h}, true
 	}
 	if err := r.s.Pictures.Put(id, raw); err != nil {
 		return db.ImportImage{}, false

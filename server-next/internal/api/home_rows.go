@@ -9,7 +9,10 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/db"
 )
 
-const homeSummaryMaxRunes = 300
+const (
+	homeSummaryMaxRunes = 300
+	defaultHomeRowLimit = 40
+)
 
 // trimSummary trims surrounding whitespace and caps a synopsis to maxRunes runes
 // without splitting UTF-8 sequences or leaving trailing whitespace.
@@ -29,7 +32,7 @@ func trimSummary(s string, maxRunes int) string {
 }
 
 func (s *Server) homeRowRoutes() {
-	Handle(s, "GET /v1/home/rows/{id}", WithProfile, s.homeRow)
+	Handle(s, "GET /v1/home/rows/{id}", WithProfile, s.homeRow).WeakETag = true
 }
 
 func (s *Server) homeRow(r *http.Request, _ None) (HomeRow, error) {
@@ -130,6 +133,11 @@ func (s *Server) homeRowPage(r *http.Request, row HomeRow, page db.ItemPage, tot
 		return row, refuse(err)
 	}
 	rows := []HomeRow{s.homePage(row, page, total)}
+	if row.ID == "continue" {
+		if cErr := s.addEpisodeContext(r, rows[0].Items); cErr != nil && r.Context().Err() == nil {
+			s.log.Warn("Home's Continue Watching row was sent without its episodes' show facts", "error", cErr)
+		}
+	}
 	if sErr := s.addRowSummaries(r, rows); sErr != nil && r.Context().Err() == nil {
 		s.log.Warn("Home row was sent without item summaries", "row", row.ID, "error", sErr)
 	}
@@ -157,14 +165,21 @@ func (s *Server) pageHomeRows(r *http.Request, rows []HomeRow, library string) (
 // homeRowReads is one read for each row, in the rows' order. The Continue Watching read
 // also leaves its titles in continuing.
 func (s *Server) homeRowReads(r *http.Request, rows []HomeRow, library string, continuing *[]db.Item) []func() error {
+	return s.homeRowReadsWithLimit(r, rows, library, defaultHomeRowLimit, continuing)
+}
+
+func (s *Server) homeRowReadsWithLimit(r *http.Request, rows []HomeRow, library string, rowLimit int, continuing *[]db.Item) []func() error {
+	if rowLimit <= 0 {
+		rowLimit = defaultHomeRowLimit
+	}
 	reads := make([]func() error, len(rows))
 	for n := range rows {
-		reads[n] = func() error { return s.pageHomeRow(r, &rows[n], library, continuing) }
+		reads[n] = func() error { return s.pageHomeRow(r, &rows[n], library, rowLimit, continuing) }
 	}
 	return reads
 }
 
-func (s *Server) pageHomeRow(r *http.Request, row *HomeRow, library string, continuing *[]db.Item) error {
+func (s *Server) pageHomeRow(r *http.Request, row *HomeRow, library string, rowLimit int, continuing *[]db.Item) error {
 	if row.ID == "recently_added" && library != "" {
 		items, err := s.db.RecentlyAddedIn(r.Context(), viewer(r), library)
 		if err != nil {
@@ -173,7 +188,7 @@ func (s *Server) pageHomeRow(r *http.Request, row *HomeRow, library string, cont
 		row.Items, row.NextCursor = s.itemShapes(items), db.RecentlyAddedCursor(items)
 		return nil
 	}
-	page, err := s.firstHomePage(r, row, library)
+	page, err := s.firstHomePageWithLimit(r, row, library, rowLimit)
 	if err != nil {
 		return err
 	}
@@ -189,7 +204,14 @@ func (s *Server) pageHomeRow(r *http.Request, row *HomeRow, library string, cont
 
 // firstHomePage reads a row's first titles into it, as See all would, and gives the page.
 func (s *Server) firstHomePage(r *http.Request, row *HomeRow, library string) (db.ItemPage, error) {
-	page, err := s.db.HomeRowItems(r.Context(), viewer(r), row.ID, db.ItemQuery{Library: library, Limit: 40, HomeAt: s.now(), HomeFirst: true})
+	return s.firstHomePageWithLimit(r, row, library, defaultHomeRowLimit)
+}
+
+func (s *Server) firstHomePageWithLimit(r *http.Request, row *HomeRow, library string, rowLimit int) (db.ItemPage, error) {
+	if rowLimit <= 0 {
+		rowLimit = defaultHomeRowLimit
+	}
+	page, err := s.db.HomeRowItems(r.Context(), viewer(r), row.ID, db.ItemQuery{Library: library, Limit: rowLimit, HomeAt: s.now(), HomeFirst: true})
 	if err != nil {
 		return page, refuse(err)
 	}
@@ -198,7 +220,8 @@ func (s *Server) firstHomePage(r *http.Request, row *HomeRow, library string) (d
 }
 
 // addEpisodeContext gives each episode in Home's Continue Watching what the hero says about it
-// beyond its card: its story, and its show's year, genres and seasons.
+// beyond its card: its story, its show's year, genres and seasons, and its show's clearlogo +
+// dimensions so opening or focusing an episode has the show logo on Frame 0.
 func (s *Server) addEpisodeContext(r *http.Request, items []Item) error {
 	var episodes []string
 	for _, it := range items {
@@ -211,6 +234,18 @@ func (s *Server) addEpisodeContext(r *http.Request, items []Item) error {
 		if c, ok := found[it.ID]; ok {
 			items[n].Summary = trimSummary(c.Summary, homeSummaryMaxRunes)
 			items[n].HomeTitleContext = &HomeTitleContext{Kind: "show", Year: c.ShowYear, Genres: append([]string{}, c.Genres...), SeasonCount: c.Seasons}
+			if c.Logo != nil && c.Logo.FileHash != "" && items[n].Images["logo"] == "" {
+				if items[n].Images == nil {
+					items[n].Images = map[string]string{}
+				}
+				items[n].Images["logo"] = imageAddress(c.Logo.FileHash)
+				if w, h := s.imageDimensions(c.Logo.FileHash, c.Logo.Width, c.Logo.Height); w > 0 && h > 0 {
+					if items[n].ImageMeta == nil {
+						items[n].ImageMeta = map[string]ImageMeta{}
+					}
+					items[n].ImageMeta["logo"] = ImageMeta{Width: w, Height: h}
+				}
+			}
 		}
 	}
 	return err

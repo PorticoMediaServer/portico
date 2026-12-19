@@ -58,6 +58,18 @@ func (d *DB) localSimilarPage(ctx context.Context, v Viewer, itemID, cursor stri
 	if err != nil || (kind != KindMovie && kind != KindShow) {
 		return page, err
 	}
+	return localSimilarPageInTx(ctx, tx, v, acc, seed, kind, after, limit)
+}
+
+func localSimilarPageInTx(ctx context.Context, tx *sql.Tx, v Viewer, acc access, seed int64, kind ItemKind, after *listCursor, limit int) (ItemPage, error) {
+	page := ItemPage{Items: []Item{}}
+	if kind != KindMovie && kind != KindShow {
+		return page, nil
+	}
+	if limit <= 0 {
+		limit = 15
+	}
+	limit = min(limit, maxPageSize)
 	w := newQuery(v)
 	w.args = append(w.args, sql.Named("seed", seed), sql.Named("limit", limit+1))
 	// Copies of one title in two libraries (copyPartition) are suggested once, the best scored,
@@ -126,6 +138,14 @@ func (d *DB) hasSimilarTitles(ctx context.Context, v Viewer, itemID string) (boo
 	}
 	if err != nil || (kind != KindMovie && kind != KindShow) {
 		return false, err
+	}
+	return d.hasSimilarTitlesInTx(ctx, tx, id, kind)
+}
+
+func (d *DB) hasSimilarTitlesInTx(ctx context.Context, tx *sql.Tx, id int64, kind ItemKind) (bool, error) {
+	td := d.titleData.Load()
+	if td == nil || (kind != KindMovie && kind != KindShow) {
+		return false, nil
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT provider,external_id FROM item_external_ids WHERE item_id=?`, id)
 	if err != nil {

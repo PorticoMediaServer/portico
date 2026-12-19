@@ -17,6 +17,107 @@ type BecauseSeed struct {
 	PublicID, Title string
 }
 
+// BecauseHomeRow pairs a seed title with its first page of recommendations.
+type BecauseHomeRow struct {
+	Seed BecauseSeed
+	Page ItemPage
+}
+
+// BecauseHomeRows discovers up to three "Because you watched" seeds and loads their initial
+// pages in a single read transaction, batching item hydration, images, and leaf counts once.
+func (d *DB) BecauseHomeRows(ctx context.Context, v Viewer, limit int, skipHidden func(string) bool) ([]BecauseHomeRow, error) {
+	if limit <= 0 {
+		limit = defaultPageSize
+	}
+	limit = min(limit, maxPageSize)
+	tx, err := d.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	acc, err := loadAccess(ctx, tx, v)
+	if err != nil {
+		return nil, err
+	}
+	if acc, err = acc.forHome(ctx, tx); err != nil {
+		return nil, err
+	}
+	seeds, err := becauseSeedsInTx(ctx, tx, v, acc, "")
+	if err != nil || len(seeds) == 0 {
+		return nil, err
+	}
+	type rowPlan struct {
+		seed    BecauseSeed
+		chosen  []scoredItem
+		hasMore bool
+	}
+	var plans []rowPlan
+	var allIDs []int64
+	seenIDs := map[int64]bool{}
+	for _, seed := range seeds {
+		if skipHidden != nil && skipHidden("because:"+seed.PublicID) {
+			continue
+		}
+		winners, err := becauseCandidatesInTx(ctx, tx, v, acc, seed.ID, "")
+		if err != nil {
+			return nil, err
+		}
+		slices.SortFunc(winners, func(a, b scoredItem) int {
+			return -cmp.Or(cmp.Compare(a.score, b.score), cmp.Compare(a.id, b.id))
+		})
+		chosen := winners[:min(limit+1, len(winners))]
+		hasMore := len(chosen) > limit
+		if hasMore {
+			chosen = chosen[:limit]
+		}
+		plans = append(plans, rowPlan{seed: seed, chosen: chosen, hasMore: hasMore})
+		for _, s := range chosen {
+			if !seenIDs[s.id] {
+				seenIDs[s.id] = true
+				allIDs = append(allIDs, s.id)
+			}
+		}
+	}
+	if len(plans) == 0 {
+		return nil, nil
+	}
+	byID := make(map[int64]Item, len(allIDs))
+	if len(allIDs) > 0 {
+		fetched, err := queryAll(ctx, tx, `SELECT `+itemColumns(acc)+` FROM json_each(@ids) j CROSS JOIN items i ON i.id = j.value`+stateJoin+`1`,
+			append(v.args(), sql.Named("ids", encodeInt64s(allIDs))),
+			func(it *Item) []any { return it.dest() })
+		if err != nil {
+			return nil, err
+		}
+		if err := loadImages(ctx, tx, fetched); err != nil {
+			return nil, err
+		}
+		if err := loadLeafCounts(ctx, tx, v, acc, fetched); err != nil {
+			return nil, err
+		}
+		for _, it := range fetched {
+			byID[it.ID] = it
+		}
+	}
+	out := make([]BecauseHomeRow, len(plans))
+	for n, p := range plans {
+		items := make([]Item, 0, len(p.chosen))
+		for _, s := range p.chosen {
+			if it, ok := byID[s.id]; ok {
+				it.sortValues = []any{s.score}
+				items = append(items, it)
+			}
+		}
+		page := ItemPage{Items: items}
+		if p.hasMore && len(items) > 0 {
+			last := items[len(items)-1]
+			page.NextCursor = (listCursor{Sort: SortOrder, Desc: true, Values: last.sortValues, ID: last.ID}).encode()
+		}
+		out[n] = BecauseHomeRow{Seed: p.seed, Page: page}
+	}
+	return out, nil
+}
+
 func (d *DB) BecauseSeeds(ctx context.Context, v Viewer, named string) ([]BecauseSeed, error) {
 	tx, err := d.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -30,6 +131,10 @@ func (d *DB) BecauseSeeds(ctx context.Context, v Viewer, named string) ([]Becaus
 	if acc, err = acc.forHome(ctx, tx); err != nil {
 		return nil, err
 	}
+	return becauseSeedsInTx(ctx, tx, v, acc, named)
+}
+
+func becauseSeedsInTx(ctx context.Context, tx *sql.Tx, v Viewer, acc access, named string) ([]BecauseSeed, error) {
 	type play struct {
 		BecauseSeed
 		at, history int64

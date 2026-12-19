@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
 )
 
@@ -149,10 +148,12 @@ func (d *DB) trendingIDsFor(ctx context.Context, v Viewer, library string) ([]in
 		id     int64
 		hidden bool
 	}
-	visRows, err := queryAll(ctx, tx, `SELECT i.id, ifnull(s.hidden, 0) <> 0 FROM items i
+	visRows, err := queryAll(ctx, tx, `SELECT i.id, ifnull(s.hidden, 0) <> 0
+		FROM json_each(@raw) j CROSS JOIN items i ON i.id = j.value
 		LEFT JOIN user_item_state s ON s.profile_id = @viewer_profile AND s.item_id = i.id
-		WHERE i.id IN `+intList(raw)+` AND `+acc.visible("i")+within,
-		v.args(), func(r *vis) []any { return []any{&r.id, &r.hidden} })
+		WHERE `+acc.visible("i")+within,
+		append(v.args(), sql.Named("raw", encodeInt64s(raw))),
+		func(r *vis) []any { return []any{&r.id, &r.hidden} })
 	if err != nil || len(visRows) == 0 {
 		return nil, err
 	}
@@ -207,16 +208,11 @@ const trendingIDsSQL = `SELECT matched.id FROM tmdb_trending trending
 	ORDER BY trending.position, matched.available DESC, ifnull(matched.best_width, 0) DESC, l.position, matched.id`
 
 func (q ItemQuery) trendingSource(w *query) {
+	idsArg := w.arg(encodeInt64s(q.trendingIDs))
+	source := `(SELECT value AS item_id, key AS pos FROM json_each(` + idsArg + `)) trending`
 	w.tagTotal, w.plainKinds, w.plainLibrary, w.whole = "", "", 0, false
-	w.scope = "SELECT id FROM items WHERE id IN " + intList(q.trendingIDs)
-	w.add(` AND i.id IN `+intList(q.trendingIDs)+` AND ifnull(`, ownState("hidden"), `,0)=0`)
-}
-
-// idOrder sorts a list given as ids by each one's place among them.
-func idOrder(ids []int64) string {
-	order := "CASE i.id WHEN -1 THEN -1"
-	for n, id := range ids {
-		order += fmt.Sprintf(" WHEN %d THEN %d", id, n)
-	}
-	return order + " ELSE -1 END"
+	w.scope = `SELECT value FROM json_each(` + idsArg + `)`
+	w.from = source + " CROSS JOIN items i ON i.id = trending.item_id"
+	w.countFrom = source + " CROSS JOIN items i ON i.id = trending.item_id"
+	w.add(` AND ifnull(`, ownState("hidden"), `,0)=0`)
 }

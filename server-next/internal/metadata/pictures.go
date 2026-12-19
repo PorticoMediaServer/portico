@@ -22,6 +22,17 @@ type PictureStore interface {
 	Put(id string, data []byte) error
 }
 
+type sizedPictureStore interface {
+	PutSized(id string, data []byte, sizes artwork.Sizes) (width, height int, err error)
+}
+
+func putPicture(store PictureStore, hash string, data []byte) (width, height int, err error) {
+	if sized, ok := store.(sizedPictureStore); ok {
+		return sized.PutSized(hash, data, artwork.Artwork)
+	}
+	return 0, 0, store.Put(hash, data)
+}
+
 // maxPictureBytes is the largest picture fetched from a provider.
 const maxPictureBytes = 10 << 20
 
@@ -214,6 +225,8 @@ func (s *Service) FetchPictures(ctx context.Context, libraryID int64, limit int)
 	type result struct {
 		id     int64
 		hash   string
+		width  int
+		height int
 		gone   bool
 		outage error
 		fatal  error
@@ -272,14 +285,15 @@ func (s *Service) FetchPictures(ctx context.Context, libraryID int64, limit int)
 						results[i] = result{id: p.ID, fatal: err}
 						return
 					}
-					if err := s.Pictures.Put(hash, data); errors.Is(err, artwork.ErrNotAPicture) {
+					w, h, err := putPicture(s.Pictures, hash, data)
+					if errors.Is(err, artwork.ErrNotAPicture) {
 						results[i] = result{id: p.ID, gone: true}
 						return
 					} else if err != nil {
 						results[i] = result{id: p.ID, fatal: err}
 						return
 					}
-					results[i] = result{id: p.ID, hash: hash}
+					results[i] = result{id: p.ID, hash: hash, width: w, height: h}
 				}(i, p)
 			}
 			wg.Wait()
@@ -303,7 +317,7 @@ func (s *Service) FetchPictures(ctx context.Context, libraryID int64, limit int)
 				}
 				inARow = 0
 				if res.hash != "" {
-					batchFetched = append(batchFetched, db.FetchedPicture{ID: res.id, Hash: res.hash})
+					batchFetched = append(batchFetched, db.FetchedPicture{ID: res.id, Hash: res.hash, Width: res.width, Height: res.height})
 				}
 			}
 		}
@@ -349,12 +363,16 @@ func (s *Service) storePictures(ctx context.Context, itemID int64, pictures []Pi
 			return err
 		}
 		// Stored in its two sizes now. A picture this server cannot read is passed over.
-		if err := s.Pictures.Put(hash, data); errors.Is(err, artwork.ErrNotAPicture) {
+		w, h, err := putPicture(s.Pictures, hash, data)
+		if errors.Is(err, artwork.ErrNotAPicture) {
 			continue
 		} else if err != nil {
 			return err
 		}
-		found = append(found, db.NewPicture{Role: code, Hash: hash, SourceURL: p.URL, Width: p.Width, Height: p.Height, Language: p.Language})
+		if w <= 0 || h <= 0 {
+			w, h = p.Width, p.Height
+		}
+		found = append(found, db.NewPicture{Role: code, Hash: hash, SourceURL: p.URL, Width: w, Height: h, Language: p.Language})
 	}
 	return s.DB.AddProviderPictures(ctx, priority, itemID, found)
 }

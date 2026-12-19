@@ -36,6 +36,10 @@ func (d *DB) MoreAudiobooks(ctx context.Context, v Viewer, itemID string) ([]Ite
 	if err != nil || kind != KindAudiobook {
 		return nil, err
 	}
+	return moreAudiobooksInTx(ctx, tx, v, acc, id, library)
+}
+
+func moreAudiobooksInTx(ctx context.Context, tx *sql.Tx, v Viewer, acc access, id, library int64) ([]Item, error) {
 	// Read newest first through the library's index of when titles were added.
 	rows, err := tx.QueryContext(ctx, `SELECT `+itemColumns(acc)+` FROM items i INDEXED BY items_by_added`+stateJoin+`
 		i.library_id = @library AND i.kind = @kind AND i.id <> @id AND `+acc.visible("i")+`

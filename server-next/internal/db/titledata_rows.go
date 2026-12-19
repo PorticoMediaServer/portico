@@ -256,12 +256,20 @@ func (d *DB) RefreshMoodRows(ctx context.Context) error {
 // it asks for a new one and Home shows it on its next read. With no title data in use there
 // are none.
 func (d *DB) MoodRows(ctx context.Context, v Viewer) ([]MoodRow, error) {
-	return d.moodRows(ctx, v, "", true)
+	return d.moodRows(ctx, v, "", true, homeRowSize)
+}
+
+// MoodRowsWithLimit is MoodRows capped to limit items per row (clamped to 1..homeRowSize).
+func (d *DB) MoodRowsWithLimit(ctx context.Context, v Viewer, limit int) ([]MoodRow, error) {
+	if limit <= 0 || limit > homeRowSize {
+		limit = homeRowSize
+	}
+	return d.moodRows(ctx, v, "", true, limit)
 }
 
 // MoodRow opens a kept source for Home even when fewer than a Home preview remain.
 func (d *DB) MoodRow(ctx context.Context, v Viewer, key string) (MoodRow, error) {
-	rows, err := d.moodRows(ctx, v, key, true)
+	rows, err := d.moodRows(ctx, v, key, true, homeRowSize)
 	if err == nil && len(rows) == 0 {
 		err = ErrNotFound
 	}
@@ -274,7 +282,7 @@ func (d *DB) MoodRow(ctx context.Context, v Viewer, key string) (MoodRow, error)
 // MoodRowForLibrary opens a kept mood source for one library's Discover/See all view,
 // including libraries excluded from cross-library Home.
 func (d *DB) MoodRowForLibrary(ctx context.Context, v Viewer, key string) (MoodRow, error) {
-	rows, err := d.moodRows(ctx, v, key, false)
+	rows, err := d.moodRows(ctx, v, key, false, homeRowSize)
 	if err == nil && len(rows) == 0 {
 		err = ErrNotFound
 	}
@@ -284,7 +292,7 @@ func (d *DB) MoodRowForLibrary(ctx context.Context, v Viewer, key string) (MoodR
 	return rows[0], err
 }
 
-func (d *DB) moodRows(ctx context.Context, v Viewer, key string, homeOnly bool) ([]MoodRow, error) {
+func (d *DB) moodRows(ctx context.Context, v Viewer, key string, homeOnly bool, rowLimit int) ([]MoodRow, error) {
 	if d.titleData.Load() == nil {
 		return nil, nil
 	}
@@ -318,8 +326,9 @@ func (d *DB) moodRows(ctx context.Context, v Viewer, key string, homeOnly bool) 
 		if len(because) == 0 {
 			continue // every title it came from is hidden now
 		}
+		rowCap := min(max(rowLimit, 1), homeRowSize)
 		var items []Item
-		for start := 0; start < len(k.items) && len(items) < homeRowSize; start += homeRowSize * 2 {
+		for start := 0; start < len(k.items) && len(items) < rowCap; start += homeRowSize * 2 {
 			part, err := itemsByID(ctx, tx, v, acc, k.items[start:min(len(k.items), start+homeRowSize*2)],
 				` AND ifnull(s.played, 0) = 0 AND ifnull(s.favorite, 0) = 0 AND ifnull(s.hidden, 0) = 0`)
 			if err != nil {
@@ -332,8 +341,8 @@ func (d *DB) moodRows(ctx context.Context, v Viewer, key string, homeOnly bool) 
 			Source: k.items, Version: k.version,
 			LibrarySource: k.allItems, LibraryVersion: k.allVersion,
 		}
-		row.Items = items[:min(len(items), homeRowSize)]
-		if key == "" && len(row.Items) < moodRowMin {
+		row.Items = items[:min(len(items), rowCap)]
+		if key == "" && len(row.Items) < min(moodRowMin, rowCap) {
 			continue
 		}
 		if len(row.Items) > 0 {
