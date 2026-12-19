@@ -193,7 +193,7 @@ test('scheduled native Image callbacks (natural size included) reject an old ret
       original.props.onLoad({nativeEvent: {source: {width: 240, height: 360}}}); assert.deepEqual(calls, []);
       const actual = picture(image.tree);
       actual.props.onLoad({nativeEvent: {source: {width: 240, height: 360}}}); await image.host.flush();
-      assert.deepEqual(calls, ['size 240x360', 'loaded'], 'the natural size is reported once known; decode completes before the actual placed-art arrival turn');
+      assert.deepEqual(calls, ['size 240x360', 'loaded', 'ready'], 'the natural size is reported once known and unblocked artwork reveals immediately on decode');
       t.mock.timers.tick(0); await image.host.flush();
       assert.deepEqual(calls, ['size 240x360', 'loaded', 'ready']);
       await image.host.unmount(); actual.props.onError(); assert.deepEqual(calls, ['size 240x360', 'loaded', 'ready']);

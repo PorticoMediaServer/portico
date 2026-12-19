@@ -35,7 +35,7 @@ test('extractLogoUrl reads logoUrl and images.logo defensively', () => {
   assert.equal(extractLogoUrl({logoUrl: '/v1/a.png', images: {logo: '/v1/b.png'}}), '/v1/a.png');
 });
 
-test('HeroTitleLogo renders bounded clearlogo on ready and falls back seamlessly to tightened Lockup when absent, decoding, or errored', async () => {
+test('HeroTitleLogo reserves a stable immutable box with zero Lockup flash while loading, requests ?size=small, and falls back only on absent/error/timeout', async () => {
   for (const [form, width, isTV, expectedAlign] of [
     ['phone', 390, false, 'center'],
     ['expanded', 1180, false, 'left'],
@@ -58,24 +58,32 @@ test('HeroTitleLogo renders bounded clearlogo on ready and falls back seamlessly
     assert.equal(flat(fallbackLockup.props.style).textAlign, expectedAlign);
     assert.equal(elements(noLogo).some(node => node.type === 'Artwork'), false);
 
-    // Decoding logo -> Lockup remains visible while Artwork decodes invisibly; onSize + onReady swaps cleanly.
+    // Loading logo -> NEVER flashes Lockup; reserves stable bounded contain box and drops `sized` for ?size=small.
     const logo = {uri: 'https://example.test/logo.png', cacheKey: `logo-${form}`};
+    const bounds = heroTitleLogoBounds(form);
     let tree = h.render(() => mod.HeroTitleLogo({title: 'Dune', logo}));
-    assert.equal(elements(tree).filter(node => node.type === 'Lockup').length, 1, 'Lockup visible while decoding');
+    assert.equal(elements(tree).filter(node => node.type === 'Lockup').length, 0, 'never flashes Lockup while clearlogo loads');
     const art = elements(tree).find(node => node.type === 'Artwork')!;
     assert.ok(art);
     assert.equal(art.props.fit, 'contain');
-    assert.equal(art.props.sized, true);
+    assert.equal(art.props.sized, undefined, 'drops sized=true so Artwork requests ?size=small instead of full 1920px PNG');
+    assert.equal(art.props.arrivalDurationMs, 160);
+    assert.deepEqual([art.props.width, art.props.height], [bounds.maxWidth, bounds.maxHeight]);
     assert.equal(art.props.position.x, expectedAlign === 'center' ? 0.5 : 0);
+    assert.equal(art.props.position.y, 1);
 
-    art.props.onSize({width: 800, height: 200});
+    // Ready -> Artwork width/height remain strictly immutable (zero resize/re-decode on load).
     art.props.onReady(logo);
     tree = h.render(() => mod.HeroTitleLogo({title: 'Dune', logo}));
-    assert.equal(elements(tree).filter(node => node.type === 'Lockup').length, 0, 'Lockup removed once clearlogo decoded');
+    assert.equal(elements(tree).filter(node => node.type === 'Lockup').length, 0);
     const readyArt = elements(tree).find(node => node.type === 'Artwork')!;
-    const bounds = heroTitleLogoBounds(form);
+    assert.deepEqual([readyArt.props.width, readyArt.props.height], [bounds.maxWidth, bounds.maxHeight]);
+
+    // Pre-known logoDimensions aspect-fit cleanly on frame 0 and stay immutable.
+    const fittedTree = h.render(() => mod.HeroTitleLogo({title: 'Dune', logo: {...logo, cacheKey: `logo-dim-${form}`}, logoDimensions: {width: 800, height: 200}}));
+    const fittedArt = elements(fittedTree).find(node => node.type === 'Artwork')!;
     const expectedSize = fittedLogoSize(800, 200, bounds);
-    assert.deepEqual([readyArt.props.width, readyArt.props.height], [expectedSize.width, expectedSize.height]);
+    assert.deepEqual([fittedArt.props.width, fittedArt.props.height], [expectedSize.width, expectedSize.height]);
 
     // Error -> automatic fallback back to Lockup.
     readyArt.props.onError(logo);

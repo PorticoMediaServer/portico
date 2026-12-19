@@ -179,8 +179,18 @@ function BackdropLayer<T extends HeroCandidate>({
   );
 }
 
+function hexAlpha(color: string, opacity: number): string {
+  return color.startsWith('#') && (color.length === 7 || color.length === 9)
+    ? `${color.slice(0, 7)}${Math.round(Math.max(0, Math.min(1, opacity)) * 255).toString(16).padStart(2, '0')}`
+    : color;
+}
+
 function TopHeaderScrim() {
-  const {colors} = useTheme(), id = useId();
+  const {colors} = useTheme(), motion = useMotion(), id = useId();
+  if (motion.lite) {
+    const gradient = `linear-gradient(to bottom, ${hexAlpha(colors.ink, 0.76)} 0%, ${hexAlpha(colors.ink, 0.32)} 55%, ${hexAlpha(colors.ink, 0)} 100%)`;
+    return <View pointerEvents="none" accessible={false} style={{position: 'absolute', top: 0, left: 0, right: 0, height: tvFocusHeroSpec.topScrimHeight, experimental_backgroundImage: gradient}}/>;
+  }
   return (
     <Svg pointerEvents="none" accessible={false} width="100%" height={tvFocusHeroSpec.topScrimHeight}
       style={{position: 'absolute', top: 0, left: 0, right: 0}}>
@@ -221,6 +231,8 @@ export function TVFocusHeroBackdrop<T extends HeroCandidate>({
   onArtworkError,
   testID,
 }: TVFocusHeroBackdropProps<T>) {
+  const motion = useMotion();
+  const lite = !!motion.lite;
   const [layers, setLayers] = useState<readonly StagedLayer<T>[]>([]), [shown, setShown] = useState<number>();
   const layersRef = useRef(layers), shownRef = useRef(shown), target = useRef<number | undefined>(undefined), generation = useRef(0);
   const onReadyRef = useRef(onArtworkReady), onErrorRef = useRef(onArtworkError);
@@ -246,26 +258,57 @@ export function TVFocusHeroBackdrop<T extends HeroCandidate>({
       setLayers([{...currentShown, entry}]); return;
     }
     const incoming = {entry, generation: ++generation.current};
-    target.current = incoming.generation; gate.stage(incoming.generation);
+    target.current = incoming.generation;
+    if (lite) {
+      gate.clear();
+      setShown(incoming.generation);
+      setLayers([incoming]);
+      return;
+    }
+    gate.stage(incoming.generation);
     setLayers(currentShown ? [currentShown, incoming] : [incoming]);
-  }, [entry, gate]);
+  }, [entry, gate, lite]);
   useEffect(() => () => {target.current = undefined; gate.clear();}, [gate]);
   const ready = useCallback((layerGeneration: number) => {
+    if (lite) {
+      if (target.current !== layerGeneration) return;
+      const layer = layersRef.current.find(candidate => candidate.generation === layerGeneration);
+      if (layer) onReadyRef.current?.(layer.entry);
+      return;
+    }
     if (target.current !== layerGeneration || !gate.ready(layerGeneration)) return;
     const layer = layersRef.current.find(candidate => candidate.generation === layerGeneration);
     if (layer) onReadyRef.current?.(layer.entry);
-  }, [gate]);
+  }, [gate, lite]);
   const failed = useCallback((layerGeneration: number, error: unknown) => {
+    if (lite) {
+      if (target.current !== layerGeneration) return;
+      const layer = layersRef.current.find(candidate => candidate.generation === layerGeneration);
+      if (layer) onErrorRef.current?.(error, layer.entry);
+      return;
+    }
     if (target.current === layerGeneration) gate.error(layerGeneration, error);
-  }, [gate]);
+  }, [gate, lite]);
   const departed = useCallback((layerGeneration: number) => {
     if (target.current === layerGeneration || shownRef.current === layerGeneration) return;
     setLayers(current => current.filter(layer => layer.generation !== layerGeneration));
   }, []);
+  const activeLayer = lite ? layers.at(-1) : undefined;
   return (
     <View testID={testID} pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={{position: 'absolute', top: 0, left: 0, right: 0, height}}>
-      {layers.map(layer => (
+      {lite ? (activeLayer ? (
+        <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+          style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
+          {renderArtwork(activeLayer.entry, {
+            onReady: () => ready(activeLayer.generation),
+            onError: error => failed(activeLayer.generation, error),
+            visible,
+            active: true,
+            foregroundStyle: undefined,
+          })}
+        </View>
+      ) : null) : layers.map(layer => (
         <BackdropLayer key={`${layer.entry.id}:${layer.generation}`} layer={layer} renderArtwork={renderArtwork}
           visible={visible} reducedMotion={reducedMotion} shown={shown === layer.generation}
           pending={target.current === layer.generation && shown !== layer.generation}
@@ -316,7 +359,7 @@ export function TVFocusHero<T extends HeroCandidate>({
     return () => cancelAnimation(opacity);
   }, [entry, motion, opacity, reduced, theme.motion.standard]);
   const copyFade = useAnimatedStyle(() => ({opacity: opacity.value}));
-  const fitKey = `${entry?.id ?? ''}|${entry?.title ?? ''}|${stage}|${stageHeight}|${theme.textScale}`;
+  const fitKey = `${entry?.id ?? ''}|${entry?.title ?? ''}|${entry?.logo?.cacheKey ?? ''}|${stage}|${stageHeight}|${theme.textScale}`;
   const defaultCompactTitle = entry ? tvFocusHeroCompactTitle(entry.title, stage, theme.textScale) : false;
   const [fitState, setFitState] = useState<Readonly<{key: string; fit: TVFocusHeroFit}>>();
   const fit: TVFocusHeroFit = fitState?.key === fitKey ? fitState.fit : {compactTitle: defaultCompactTitle, synopsisLines: 2};
@@ -330,6 +373,15 @@ export function TVFocusHero<T extends HeroCandidate>({
     const measured = event.nativeEvent.layout.height;
     setFitState(previous => {
       const base = previous?.key === fitKey ? previous.fit : {compactTitle: defaultCompactTitle, synopsisLines: 2};
+      // If a temporary tall layout shrank synopsisLines earlier and space has freed up (e.g. logo settled), restore lines up to 2.
+      if (hasOverview && base.synopsisLines < 2 && measured <= availableHeight + 0.5) {
+        const rowStep = Math.max(1, synopsisLineHeight);
+        const gain = Math.floor((availableHeight - measured + 0.5) / rowStep);
+        if (gain > 0) {
+          const restored = Math.min(2, base.synopsisLines + gain);
+          if (restored !== base.synopsisLines) return {key: fitKey, fit: {...base, synopsisLines: restored}};
+        }
+      }
       const next = tvFocusHeroNextFit(base, measured, availableHeight, {hasLogo, hasOverview, synopsisLineHeight});
       if (next.compactTitle === base.compactTitle && next.synopsisLines === base.synopsisLines) return previous;
       return {key: fitKey, fit: next};

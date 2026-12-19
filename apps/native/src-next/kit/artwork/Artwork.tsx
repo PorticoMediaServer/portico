@@ -133,17 +133,28 @@ function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resize
   useEffect(() => {if (order !== undefined) arrival.current?.move(order);}, [order]);
   const crop = mode === 'cover' || mode === 'contain';
   const ambient = isAmbientArtworkSource(source, uri);
-  // The page described the chosen slot's actual size, so its painted frame is known before it
-  // loads; the decoded size is learned on load for an undescribed picture.
+  const customPosition = position !== undefined && (position.x !== 0.5 || position.y !== 0.5);
+  const needsCustomFrame = crop && (customPosition || zoom !== 1);
+  // Decode target dimensions MUST stay deterministic before `onLoad` (never mutated by post-load
+  // `intrinsic`), so undescribed `/v1/images/{hash}` URLs decode strictly once per image.
   const chosen = cachedDescriptor(source.uri)?.[uri.includes('size=large') ? 'large' : 'small'];
-  const natural = intrinsic ?? (chosen && !sized ? {width: chosen.width, height: chosen.height} : null);
-  const frame = natural && crop ? artworkFrame(boxWidth, boxHeight, natural.width, natural.height, mode, position, zoom) : {width: boxWidth, height: boxHeight};
+  const described = chosen && !sized ? {width: chosen.width, height: chosen.height} : null;
+  const decodeBox = described && crop
+    ? artworkFrame(boxWidth, boxHeight, described.width, described.height, mode, position, zoom)
+    : {width: boxWidth, height: boxHeight};
+  const decodeWidth = Math.round(decodeBox.width), decodeHeight = Math.round(decodeBox.height);
+  const natural = needsCustomFrame ? (intrinsic ?? described) : described;
+  const frame = natural && needsCustomFrame
+    ? artworkFrame(boxWidth, boxHeight, natural.width, natural.height, mode, position, zoom)
+    : {width: boxWidth, height: boxHeight};
   const loaded = (event: Parameters<NonNullable<React.ComponentProps<typeof Image>['onLoad']>>[0]) => {
     if (!live.current || currentAttempt.current !== attemptIdentity) return;
-    const natural = event.nativeEvent.source;
-    if (natural?.width > 0 && natural.height > 0) {
-      setIntrinsic(previous => previous?.width === natural.width && previous.height === natural.height ? previous : {width: natural.width, height: natural.height});
-      callbacks.current.onSize?.({width: natural.width, height: natural.height});
+    const loadedSize = event.nativeEvent.source;
+    if (loadedSize?.width > 0 && loadedSize.height > 0) {
+      if (needsCustomFrame) {
+        setIntrinsic(previous => previous?.width === loadedSize.width && previous.height === loadedSize.height ? previous : {width: loadedSize.width, height: loadedSize.height});
+      }
+      callbacks.current.onSize?.({width: loadedSize.width, height: loadedSize.height});
     }
     slot.loaded();
     reportedFailure.current = false;
@@ -151,10 +162,12 @@ function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resize
     const reveal = () => {
       if (!live.current || currentAttempt.current !== attemptIdentity) return;
       setAdmitted(true);
-      callbacks.current.onReady?.(source);
+      callbacks.current.onReady?.(source, cachedAtMount);
       callbacks.current.onLoad?.(source);
       const policy = arrivalMotion.current;
-      const duration = artworkArrivalDuration(policy.arrivalDurationMs, policy.standard, policy.reduced, cachedAtMount);
+      // On lite-tier hardware (e.g. Vega 1 GiB sticks where RN.Animated is forced onto JS),
+      // reveal decoded bitmaps immediately without spawning 60fps JS opacity timers.
+      const duration = lite ? 0 : artworkArrivalDuration(policy.arrivalDurationMs, policy.standard, policy.reduced, cachedAtMount);
       opacity.stopAnimation();
       if (duration <= 0) {
         opacity.setValue(1);
@@ -167,7 +180,6 @@ function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resize
     };
     if (arrival.current) arrival.current.ready(reveal); else reveal();
   };
-  const frameWidth = Math.round(frame.width), frameHeight = Math.round(frame.height);
   const headersKey = artworkHeadersKey(source.headers);
   const headersCache = useRef<{key: string; value: ArtworkSource['headers']}>({key: headersKey, value: source.headers});
   if (headersCache.current.key !== headersKey) headersCache.current = {key: headersKey, value: source.headers};
@@ -179,9 +191,9 @@ function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resize
       stableHeaders ? {uri: source.uri, cacheKey: source.cacheKey, headers: stableHeaders} : {uri: source.uri, cacheKey: source.cacheKey},
       uri,
       requestAttempt,
-      ambient ? undefined : {width: frameWidth, height: frameHeight, scale: decodeScale},
+      ambient ? undefined : {width: decodeWidth, height: decodeHeight, scale: decodeScale},
     ),
-    [source.uri, source.cacheKey, stableHeaders, uri, requestAttempt, ambient, frameWidth, frameHeight, decodeScale],
+    [source.uri, source.cacheKey, stableHeaders, uri, requestAttempt, ambient, decodeWidth, decodeHeight, decodeScale],
   );
   const resizeMultiplier = artworkResizeMultiplier(pixelRatio, lite, blurRadius);
   const placeholder = artworkPlaceholderState(true, status, cachedAtMount && !slot.recovering, shimmer);
@@ -198,8 +210,8 @@ function ScheduledImage({source, boxWidth, boxHeight, alt, fit = 'cover', resize
         // using artworkResizeMultiplier so 3x/lite/blurred slots never decode 4x bitmaps.
         // Only 64px ambient washes bypass decode downsampling.
         resizeMethod={ambient ? 'scale' : 'resize'} resizeMultiplier={resizeMultiplier}
-        resizeMode={intrinsic && crop ? 'stretch' : mode}
-        style={[{position: 'absolute'}, frame, !intrinsic && zoom !== 1 ? {transform: [{scale: zoom}]} : undefined, imageStyle]}
+        resizeMode={mode}
+        style={[{position: 'absolute'}, frame, !(natural && needsCustomFrame) && zoom !== 1 ? {transform: [{scale: zoom}]} : undefined, imageStyle]}
         onLoad={loaded} onError={() => {
           if (!live.current || currentAttempt.current !== attemptIdentity) return;
           setDecoded(false); setSettled(false); opacity.stopAnimation(); opacity.setValue(0);

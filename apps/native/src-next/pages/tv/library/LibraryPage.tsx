@@ -14,6 +14,7 @@ import {Banner} from '../../../kit/overlays';
 import {FocusItem} from '../../../kit/focus';
 import {MusicMixesRow} from '../../../kit/music/MusicMixesRow';
 import {homeCardText} from '../../../screens/home/model';
+import {useTVBackdropStage} from '../../../shell/tv-backdrop';
 import {nativeLibraryEntryKey, useTVLibrary, useTVLibraryGrid, type LibraryProps} from '../../shared/library/useLibrary';
 
 type TVShelfEntry = Parameters<typeof nativeLibraryEntryKey>[0];
@@ -46,6 +47,15 @@ export function LibraryPage(props: LibraryProps) {
     repeating: discoverHero?.repeating,
     resetKey: `${state.library.id}:${state.tab.id}`,
   });
+  const discoverArtPath = !state.collection && !view.failure && discoverHero && stagedHero
+    ? (stagedHero.entry.backdropUrl ?? stagedHero.entry.stillUrl ?? stagedHero.entry.posterUrl)
+    : undefined;
+  const usesShellBackdrop = useTVBackdropStage('base', {
+    artPath: discoverArtPath,
+    showBackdrops: discoverHero?.showBackdrops !== false,
+    topScrim: Boolean(discoverArtPath),
+    visible: Boolean(discoverArtPath),
+  });
   const header: BrowseHeaderProps = {title: state.library.name, library: true, tabs: view.tabs};
   const notice = view.summaryError && <Banner placement="inline" variant="notice" tone="warning" icon="i-alert"
     message={t('next.browse.librarySummariesUnavailable')} action={{label: t('next.states.tryAgain'), onPress: view.retrySummaries}}/>;
@@ -72,7 +82,7 @@ export function LibraryPage(props: LibraryProps) {
   const renderHint = (candidate: TVFocusHeroCandidate) => (
     <HomeRemoteHint resume={!!candidate.target?.progressSeconds} text={runtime.text}/>
   );
-  const backdrop = discoverHero && stagedHero ? (
+  const backdrop = !usesShellBackdrop && discoverHero && stagedHero ? (
     <TVFocusHeroBackdrop testID="tv-library-discover-hero-backdrop" entry={stagedHero} visible={active.visible} topScrim
       renderArtwork={renderArtwork} onArtworkError={(error, candidate) => runtime.onArtworkError(error, candidate.entry)}/>
   ) : undefined;

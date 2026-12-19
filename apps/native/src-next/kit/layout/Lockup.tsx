@@ -34,6 +34,39 @@ export function smallerStep(size: number, column: 'handheld' | 'desktop' | 'tenF
  * phone, still a title); there it wraps as far as it needs. It is never cut (owner, 13 Nov: "never end a title in dots"). */
 export const pageTitleLines = 3;
 
+/** True only when a line break splits a word in the middle rather than at a space, hyphen, or soft hyphen.
+ *  Android / Fire TV / Vega `onTextLayout` strips trailing spaces from wrapped lines (e.g. `["Abbott", "Elementary"]`),
+ *  so check against the source `title` before treating an untrailed line as a mid-word split. */
+export function hasMidWordSplit(title: string, lines: readonly Readonly<{text?: string}>[]): boolean {
+  if (lines.length <= 1) return false;
+  const source = title.trim();
+  let cursor = 0;
+  for (let index = 0; index < lines.length - 1; index++) {
+    const raw = lines[index]?.text ?? '';
+    const nextRaw = lines[index + 1]?.text ?? '';
+    const chunk = raw.trim();
+    while (cursor < source.length && /\s/.test(source[cursor]!)) cursor++;
+    let after = -1;
+    if (chunk.length > 0) {
+      const found = source.startsWith(chunk, cursor) ? cursor : source.indexOf(chunk, cursor);
+      if (found >= 0) {
+        after = found + chunk.length;
+        cursor = after;
+      }
+    }
+    if (!raw || /[\s\-\u00ad]$/.test(raw) || /^\s/.test(nextRaw)) continue;
+    if (after >= 0) {
+      if (after >= source.length) continue;
+      const beforeChar = source[after - 1] ?? '';
+      const afterChar = source[after] ?? '';
+      if (/[\s\-\u00ad/]/.test(beforeChar) || /[\s\-\u00ad/]/.test(afterChar)) continue;
+      return true;
+    }
+    return true;
+  }
+  return false;
+}
+
 /** The one page title: Home's hero, a title, album, artist, book or collection page. It steps down, then wraps; it is never
  * cut. A word wider than the line also takes the next size down rather than break in the middle. `lines` caps it (TV's Home
  * hero, two lines); a capped title does not step on TV. */
@@ -65,7 +98,7 @@ export function Lockup({title, long = false, lines, size, lineRatio, tracking = 
   const giveBack = column === 'tenFoot' && box > framed ? -(box - framed) / 2 : 0;
   return <Text {...props} accessibilityRole="header" numberOfLines={lines} ellipsizeMode="tail"
     onTextLayout={page && next < current ? event => {
-      const shown = event.nativeEvent.lines, split = shown.slice(0, -1).some(line => !/[\s\-\u00ad]$/.test(line.text));
+      const shown = event.nativeEvent.lines, split = hasMidWordSplit(title, shown);
       if (split || (shown.length > pageTitleLines && current > floor)) setFit({key, size: next});
     } : undefined}
     textBreakStrategy="balanced" android_hyphenationFrequency="none"

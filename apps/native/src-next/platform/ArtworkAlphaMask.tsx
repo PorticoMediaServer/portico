@@ -16,19 +16,23 @@ export function easedAlphaStops(opaqueAt: number): readonly Readonly<{offset: nu
 }
 
 /** A stationary alpha mask; the authenticated Image and its drift stay inside.
- * Re-measures on layout changes (tablet rotation, growing title heads) so the mask never pins to an old size. */
-export function ArtworkAlphaMask({leftOpaqueAt, bottomOpaqueAt, children}: {
-  leftOpaqueAt: number; bottomOpaqueAt: number; children: React.ReactNode;
+ *  When explicit `width`/`height` are passed, uses them synchronously on Frame 0 (zero `onLayout -> setState` SVG rebuilds).
+ *  Otherwise re-measures on layout changes (tablet rotation, growing title heads) so the mask never pins to an old size. */
+export function ArtworkAlphaMask({leftOpaqueAt, bottomOpaqueAt, width, height, children}: {
+  leftOpaqueAt: number; bottomOpaqueAt: number; width?: number; height?: number; children: React.ReactNode;
 }) {
-  const [size, setSize] = useState<Readonly<{width: number; height: number}>>();
+  const explicitSize = typeof width === 'number' && width > 0 && typeof height === 'number' && height > 0
+    ? {width, height} : undefined;
+  const [measured, setMeasured] = useState<Readonly<{width: number; height: number}>>();
+  const size = explicitSize ?? measured;
   const leftStops = leftOpaqueAt > 0 ? easedAlphaStops(leftOpaqueAt) : undefined;
   const bottomStops = bottomOpaqueAt > 0 ? easedAlphaStops(bottomOpaqueAt) : undefined;
-  const svgKey = size ? `${Math.round(size.width)}x${Math.round(size.height)}` : undefined;
+  const svgKey = !explicitSize && measured ? `${Math.round(measured.width)}x${Math.round(measured.height)}` : undefined;
   return <MaskedView style={StyleSheet.absoluteFillObject} androidRenderingMode="hardware"
-    onLayout={event => {
-      const {width, height} = event.nativeEvent.layout;
-      if (width <= 0 || height <= 0) return;
-      setSize(current => current && Math.round(current.width) === Math.round(width) && Math.round(current.height) === Math.round(height) ? current : {width, height});
+    onLayout={explicitSize ? undefined : event => {
+      const {width: nextWidth, height: nextHeight} = event.nativeEvent.layout;
+      if (nextWidth <= 0 || nextHeight <= 0) return;
+      setMeasured(current => current && Math.round(current.width) === Math.round(nextWidth) && Math.round(current.height) === Math.round(nextHeight) ? current : {width: nextWidth, height: nextHeight});
     }}
     maskElement={
       <Svg key={svgKey} accessible={false} pointerEvents="none" width={size?.width ?? '100%'} height={size?.height ?? '100%'} viewBox="0 0 1000 1000" preserveAspectRatio="none">

@@ -1,8 +1,9 @@
-import React from 'react';
+import React, {useContext} from 'react';
 import {StatusBar, View, type ViewProps} from 'react-native';
 import {useTheme} from '../theme';
 import {AmbientArt, StandardBackdrop} from '../artwork/Surfaces';
 import type {AmbientArtSource} from '../artwork/types';
+import {TVRouteBackdropTransparentContext} from '../../shell/tv-backdrop';
 
 type Kind = 'page' | 'audio' | 'player';
 
@@ -23,6 +24,10 @@ type Kind = 'page' | 'audio' | 'player';
  * anywhere else. No motion, no variants, no other props. */
 export function Layer({kind = 'page', art, style, children, ...view}: ViewProps & {kind?: Kind; /** `audio` only. */ art?: AmbientArtSource | null}) {
   const {colors} = useTheme();
+  const transparentRouteBackdrop = useContext(TVRouteBackdropTransparentContext);
+  if (transparentRouteBackdrop && kind === 'page' && view.pointerEvents === 'none' && children === undefined) {
+    return null;
+  }
   return <View {...view} style={[{flex: 1, backgroundColor: kind === 'player' ? '#000' : colors.ink}, style]}>
     <LayerStatusBar kind={kind}/>
     {kind === 'player' ? null : kind === 'audio' && art

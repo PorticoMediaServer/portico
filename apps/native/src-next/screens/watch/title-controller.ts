@@ -44,6 +44,22 @@ export type NativeTitlePageHost = Readonly<{revision?: number; fence?: PlaybackF
 /** One sheet's or control's page: the rendered workspace plus its exact host. */
 export type NativeTitlePageLease = Readonly<{page: ShowWorkspaceData; host: NativeTitlePageHost}>;
 
+type WorkspaceShowWithState = Readonly<{
+  id: string;
+  libraryId?: string;
+  state?: Readonly<{inList?: boolean; watched?: boolean; favorite?: boolean}>;
+}>;
+
+function workspaceShowContainerState(show: WorkspaceShowWithState | undefined): ContainerState | undefined {
+  if (!show?.state || typeof show.state.inList !== 'boolean') return undefined;
+  return Object.freeze({
+    watched: Boolean(show.state.watched),
+    watchlisted: show.state.inList,
+    favorite: Boolean(show.state.favorite),
+    ...(show.libraryId ? {libraryId: show.libraryId} : {}),
+  });
+}
+
 /** Real lazy title/show services, retained independently of full-window/docked presentation. */
 export class NativeTitleController {
   readonly detail: DetailService;
@@ -118,8 +134,21 @@ export class NativeTitleController {
     const detail = this.detail.getSnapshot();
     if (detail.target && detail.data) void this.detail.refresh().catch(() => {});
     const workspace = this.workspace.getSnapshot();
-    if (workspace.route && workspace.data) void this.workspace.refresh().catch(() => {});
-    if (workspace.data?.show.id) void this.readShowState().catch(() => {});
+    if (workspace.route && workspace.data) {
+      void this.workspace.refresh().then(() => {
+        if (!this.current()) return;
+        const refreshed = this.workspace.getSnapshot().data?.show as WorkspaceShowWithState | undefined;
+        const embedded = workspaceShowContainerState(refreshed);
+        if (refreshed && embedded) {
+          this.showState = Object.freeze({showId: refreshed.id, state: embedded});
+          this.changed();
+        } else if (refreshed?.id) {
+          void this.readShowState().catch(() => {});
+        }
+      }).catch(() => {});
+    } else if (workspace.data?.show.id) {
+      void this.readShowState().catch(() => {});
+    }
   };
   private current(): boolean {return !this.retired && sameAuthority(this.options.authority, this.options.current());}
   /** The exact page and host a control was drawn under, captured once. */
@@ -167,7 +196,9 @@ export class NativeTitleController {
     const related: Record<string, NativeRelatedRowSnapshot> = {};
     for (const [id, row] of this.related) related[id] = row.getSnapshot();
     for (const [id, row] of this.recommended) related[id] = row.getSnapshot();
-    const showId = data?.show.id, show = showId && this.showState?.showId === showId ? this.showState.state : undefined;
+    const showId = data?.show.id;
+    const embeddedShowState = workspaceShowContainerState(data?.show as WorkspaceShowWithState | undefined);
+    const show = showId && this.showState?.showId === showId ? this.showState.state : showId ? embeddedShowState : undefined;
     return Object.freeze({entry: this.entry, detail, credits: this.credits?.getSnapshot(), related: Object.freeze(related), recommendationRows: this.retired ? [] : this.recommendationRows, workspace, ...this.pages.getSnapshot(), place: this.memory.getSnapshot(), retired: this.retired,
       showState: show, showStateBusy: this.showStateBusy});
   }
@@ -213,10 +244,17 @@ export class NativeTitleController {
     if (kind === 'show' || kind === 'season' || kind === 'episode') {
       jobs.push(this.workspace.select({libraryId, ...(kind === 'show' ? {showId: id} : kind === 'season' ? {seasonId: id} : {episodeId: id})}).then(() => {
         if (!this.current()) return;
-        const selected = this.workspace.getSnapshot().data?.selected;
+        const data = this.workspace.getSnapshot().data;
+        const selected = data?.selected;
         if (selected) this.memory.select({seasonId: selected.seasonId, group: selected.group ?? null});
-        this.changed();
-        void this.readShowState().catch(() => { /* No My List until the show's state reads; the rest of the page is unaffected. */ });
+        const embedded = workspaceShowContainerState(data?.show as WorkspaceShowWithState | undefined);
+        if (data?.show.id && embedded) {
+          this.showState = Object.freeze({showId: data.show.id, state: embedded});
+          this.changed();
+        } else {
+          this.changed();
+          void this.readShowState().catch(() => { /* No My List until the show's state reads; the rest of the page is unaffected. */ });
+        }
       }));
     }
     if (kind === 'movie') jobs.push(this.detail.select({libraryId, itemId: id}, {related: 'none'}).then(async () => {
@@ -236,7 +274,13 @@ export class NativeTitleController {
   };
   /** Add the show to My List or take it off. Only the show this page still shows. */
   setShowMyList = async (value: boolean): Promise<void> => {
-    const held = this.showState, showId = this.workspace.getSnapshot().data?.show.id;
+    const show = this.workspace.getSnapshot().data?.show as WorkspaceShowWithState | undefined;
+    const showId = show?.id;
+    if (showId && this.showState?.showId !== showId) {
+      const embedded = workspaceShowContainerState(show);
+      if (embedded) this.showState = Object.freeze({showId, state: embedded});
+    }
+    const held = this.showState;
     if (!held || held.showId !== showId || this.showStateBusy || !this.current()) return;
     this.showStateBusy = true; this.changed();
     try {

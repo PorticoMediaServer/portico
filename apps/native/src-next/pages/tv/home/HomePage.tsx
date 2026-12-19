@@ -1,4 +1,4 @@
-import React, {useRef, type ReactNode} from 'react';
+import React, {useCallback, useRef, type ReactNode} from 'react';
 import {heroSpec} from '@portico/design';
 import {FocusItem, FocusRegion} from '../../../kit/focus';
 import {BrowseFrame} from '../../../kit/frames';
@@ -11,6 +11,7 @@ import {HomeSkeleton, LoadingPaint, StateView, TVHomeRecovery} from '../../../ki
 import {MusicMixesRow} from '../../../kit/music/MusicMixesRow';
 import {homeCardText} from '../../../screens/home/model';
 import {authorityKey} from '../../../shell/model';
+import {useTVBackdropStage} from '../../../shell/tv-backdrop';
 import {useTVHome, type TVHomeCandidate, type TVHomeProps} from '../../shared/home/useTVHome';
 import {useTVHomeRecoveryView} from '../../shared/home/useTVHomeRecoveryView';
 
@@ -26,6 +27,35 @@ export function TVHomePage(props: TVHomeProps) {
     repeating: home.repeating,
     resetKey: authorityKey(authority),
   });
+  const stagedArtPath = home.document && !home.startModel.actionless && stagedHero
+    ? (stagedHero.entry.backdropUrl ?? stagedHero.entry.stillUrl ?? stagedHero.entry.posterUrl)
+    : undefined;
+  const usesShellBackdrop = useTVBackdropStage('home', stagedArtPath ? {
+    artPath: stagedArtPath,
+    showBackdrops: home.showBackdrops,
+    visible: home.heroVisible,
+  } : undefined);
+  const renderArtwork = useCallback((candidate: TVHomeCandidate, context: ArtworkRenderContext) => {
+    const artPath = candidate.entry.backdropUrl ?? candidate.entry.stillUrl ?? candidate.entry.posterUrl;
+    return <HomeHeroArt ambient={runtime.ambient(artPath)}
+      picture={home.showBackdrops ? runtime.artwork(artPath) : undefined}
+      context={context} width={home.width} height={tvFocusHeroSpec.backdropHeight} visible={home.visible}/>;
+  }, [home.showBackdrops, home.visible, home.width, runtime]);
+  const renderReason = useCallback((candidate: TVHomeCandidate) => {
+    const caption = homeCardText(candidate.entry, true, runtime.text).caption;
+    return caption.length ? <HomeHeroReason parts={caption} flush/> : null;
+  }, [runtime.text]);
+  const renderMetadata = useCallback((candidate: TVHomeCandidate) => (
+    <HomeHeroFacts facts={candidate.facts ?? []} continuation={homeCardText(candidate.entry, true, runtime.text)}/>
+  ), [runtime.text]);
+  const renderHint = useCallback((candidate: TVHomeCandidate) => (
+    <HomeRemoteHint resume={!!candidate.target?.progressSeconds}
+      action={candidate.primaryAction === 'play' ? (candidate.target?.progressSeconds ? 'resume' : 'play') : candidate.primaryAction === 'navigate' ? 'details' : undefined}
+      text={runtime.text}/>
+  ), [runtime.text]);
+  const handleBackdropError = useCallback((error: unknown, candidate: TVHomeCandidate) => {
+    runtime.onArtworkError(error, candidate.entry);
+  }, [runtime]);
   const mixes = runtime.mixes && <MusicMixesRow focusScope={`home:${authorityKey(authority)}.mixes`} port={runtime.mixes}
     artwork={runtime.artwork} reportError={runtime.reportError} title={t('music.mixesForYou')} onOpen={runtime.musicDiscover} active={active}
     onCardFocus={home.onMixesFocus} onLayout={home.onMixesLayout}
@@ -40,28 +70,10 @@ export function TVHomePage(props: TVHomeProps) {
   if (home.startModel.actionless) return <LoadingPaint ready immediate={home.cachedAtMount} skeleton={null}>
     {notice ? <BrowseFrame testID="home-frame" hero={null} notice={notice}/> : runtime.renderHomeEmpty()}{mixes}
   </LoadingPaint>;
-  const renderArtwork = (candidate: TVHomeCandidate, context: ArtworkRenderContext) => {
-    const artPath = candidate.entry.backdropUrl ?? candidate.entry.stillUrl ?? candidate.entry.posterUrl;
-    return <HomeHeroArt ambient={runtime.ambient(artPath)}
-      picture={home.showBackdrops ? runtime.artwork(artPath) : undefined}
-      context={context} width={home.width} height={tvFocusHeroSpec.backdropHeight} visible={home.visible}/>;
-  };
-  const renderReason = (candidate: TVHomeCandidate) => {
-    const caption = homeCardText(candidate.entry, true, runtime.text).caption;
-    return caption.length ? <HomeHeroReason parts={caption} flush/> : null;
-  };
-  const renderMetadata = (candidate: TVHomeCandidate) => (
-    <HomeHeroFacts facts={candidate.facts ?? []} continuation={homeCardText(candidate.entry, true, runtime.text)}/>
-  );
-  const renderHint = (candidate: TVHomeCandidate) => (
-    <HomeRemoteHint resume={!!candidate.target?.progressSeconds}
-      action={candidate.primaryAction === 'play' ? (candidate.target?.progressSeconds ? 'resume' : 'play') : candidate.primaryAction === 'navigate' ? 'details' : undefined}
-      text={runtime.text}/>
-  );
-  const backdrop = stagedHero ? (
+  const backdrop = !usesShellBackdrop && stagedHero ? (
     <TVFocusHeroBackdrop testID={`${home.ids.surface('hero')}-backdrop`} entry={stagedHero}
       visible={home.visible && home.heroVisible} renderArtwork={renderArtwork}
-      onArtworkError={(error, candidate) => runtime.onArtworkError(error, candidate.entry)}/>
+      onArtworkError={handleBackdropError}/>
   ) : undefined;
   const pinnedHero = (
     <TVFocusHero testID={home.ids.surface('hero')} stage="home" entry={stagedHero}

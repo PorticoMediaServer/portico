@@ -179,6 +179,13 @@ const leaf = (source, react, native) => source === '@portico/design' ? design : 
   // TVRow (kit/layout/TVRow) leaves its scroller as the caller wrote it; the row rule has its own engine tests.
   : /(^|\/)platform\/native-blur$/.test(source) ? {BlurView: 'BlurView', glassRecipe: () => ({nativeBlur: false})}
   : /(^|\/)TVRow$/.test(source) ? {TVRow: ({children}) => children}
+  : /(^|\/)tv-backdrop$/.test(source) ? {
+      TVBackdropStageContext: {Provider: ({children}) => children},
+      TVRouteBackdropTransparentContext: {Provider: ({children}) => children},
+      createTVBackdropStore: () => ({publish() {}, clear() {}, getSnapshot: () => undefined, hasLayer: () => false, subscribe: () => () => {}}),
+      useTVBackdropStage: () => false,
+    }
+  : /(^|\/)TVBackdropStage$/.test(source) ? {TVBackdropStage: 'TVBackdropStage'}
   : /(^|\/)navigation\/back$/.test(source) ? {registerBack: (handler, options) => {
       const subscription = native?.BackHandler?.addEventListener('hardwareBackPress', () => (!options?.active || options.active()) && handler() === true);
       return () => subscription?.remove();

@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Text, View, type StyleProp, type TextStyle} from 'react-native';
+import {textLines} from '../theme';
 
 export function PreviewText({text, lines, style, onTruncated}: {text: string; lines: number; style: StyleProp<TextStyle>; onTruncated?: (truncated: boolean) => void}) {
   const [preview, setPreview] = useState<{text: string; lines: number; value: string}>();
@@ -15,10 +16,9 @@ export function PreviewText({text, lines, style, onTruncated}: {text: string; li
     const timer = setTimeout(() => {if (!heard.current) setAttempt({key, count: tries + 1});}, 400);
     return () => clearTimeout(timer);
   }, [value, tries, key]);
-  if (value === undefined && tries >= 3) return null;
   return <View>
-    <Text textBreakStrategy="simple" style={style}>{value}</Text>
-    <Text key={tries} accessible={false} importantForAccessibility="no" textBreakStrategy="simple"
+    <Text textBreakStrategy="simple" {...(value === undefined ? textLines(lines) : undefined)} style={style}>{value ?? text}</Text>
+    {tries < 3 ? <Text key={tries} accessible={false} importantForAccessibility="no" textBreakStrategy="simple"
       style={[style, {position: 'absolute', left: 0, right: 0, opacity: 0}]}
       onTextLayout={({nativeEvent}) => {
         heard.current = true;
@@ -40,6 +40,6 @@ export function PreviewText({text, lines, style, onTruncated}: {text: string; li
           next = words.length ? words.join(' ').replace(/[\s,;:–—-]+$/u, '') + '…' : visible.slice(0, lines).map(line => line.text ?? '').join('').trim();
         }
         if (next !== value) setPreview({text, lines, value: next});
-      }}>{text}</Text>
+      }}>{text}</Text> : null}
   </View>;
 }

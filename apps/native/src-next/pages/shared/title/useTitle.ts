@@ -35,7 +35,7 @@ export type TitleView = Readonly<{
   entry: ContentEntry;
   title: string;
   logo?: ArtworkSource;
-  art: Readonly<{source?: AmbientArtSource; foreground?: ArtworkSource; ref: RefObject<View | null>; onReady: (art: ArtworkSource) => void; onError: (art: ArtworkSource) => void}>;
+  art: Readonly<{path?: string; source?: AmbientArtSource; foreground?: ArtworkSource; ref: RefObject<View | null>; onReady: (art: ArtworkSource) => void; onError: (art: ArtworkSource) => void}>;
   /** Where the page was scrolled, kept by the title controller (Back to the page returns there). */
   scroll: Readonly<{offset: number; onOffset: (y: number) => void}>;
   /** The frame's `onEnd`: on a show's Episodes, the season's next page of episodes (the old screen's scroll paging). */
@@ -114,7 +114,9 @@ export function useTitle(props: NativeTitleScreenProps): TitleView {
   const [peopleOpen, setPeopleOpen] = useState(false);
   useEffect(() => () => removal.current?.abort(), []);
   const title = workspace?.show.title ?? entry.displayTitle ?? detail?.item.title ?? entry.title;
-  const backdrop = workspace?.show.backdropUrl ?? detail?.item.backdropUrl ?? entry.backdropUrl;
+  const backdrop = workspace?.show.backdropUrl ?? detail?.item.backdropUrl ?? entry.backdropUrl
+    ?? detail?.item.stillUrl ?? entry.stillUrl
+    ?? workspace?.show.posterUrl ?? detail?.item.posterUrl ?? entry.posterUrl;
   const logoUrl = workspace?.show.logoUrl ?? extractLogoUrl(detail?.item) ?? extractLogoUrl(entry);
   const logo = logoUrl ? props.artwork(logoUrl) : undefined;
 
@@ -253,7 +255,7 @@ export function useTitle(props: NativeTitleScreenProps): TitleView {
 
   const state = ((): TitleView['state'] => {
     const read = show ? snapshot.workspace : snapshot.detail, loaded = show ? workspace : detail, phase = read?.phase, error = read?.error;
-    if (phase === 'loading' && !loaded) return {kind: 'loading'};
+    if ((phase === 'loading' || phase === 'idle' || phase === undefined) && !loaded && !error) return {kind: 'loading'};
     if (!error || loaded) return undefined;
     const presented = presentError(error, 'detail'), captured = (entry.displayTitle || entry.title).trim();
     // states13: a permission refusal names nothing; a gone title is named from the captured entry and the saved server.
@@ -383,7 +385,7 @@ export function useTitle(props: NativeTitleScreenProps): TitleView {
 
   const anchor = snapshot.place.anchor;
   return {retired: snapshot.retired, entry, title, logo, kicker,
-    art: {source: props.ambient(backdrop), foreground, ref: artRef, onReady: art => {drawn.current = art;}, onError: art => {if (drawn.current === art) {drawn.current = undefined; tell();}}},
+    art: {path: backdrop, source: props.ambient(backdrop), foreground, ref: artRef, onReady: art => {drawn.current = art;}, onError: art => {if (drawn.current === art) {drawn.current = undefined; tell();}}},
     scroll: {offset: anchor && !anchor.itemId ? anchor.offset : 0, onOffset: y => {moved.current++; tell(); controller.remember({itemId: null, offset: y});}}, facts, primary, actions,
     tagline: detail?.facts?.tagline || undefined, synopsis: workspace?.show.overview ?? detail?.item.overview ?? entry.overview,
     credits: [...(directors.length ? [{label: t('title.directedBy', {names: ''}).trim(), names: names(directors)}] : []), ...(castNames.length ? [{label: t('title.starring', {names: ''}).trim(), names: defaultI18n.list(castNames)}] : [])],
