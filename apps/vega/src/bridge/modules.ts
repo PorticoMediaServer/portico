@@ -1,7 +1,6 @@
 import DeviceInfo from '@amazon-devices/react-native-device-info';
 import {AppState, Platform} from '@amazon-devices/react-native-kepler';
-import {createForegroundRefreshGuard, probeVegaPlayer} from './capability-probe';
-import {boundedVegaProbe} from './capability-output';
+import {createCapabilityController, createForegroundRefreshGuard, probeVegaPlayer} from './capability-probe';
 import type {CapabilityDocument} from '../../../../packages/client-core/src/client-profile';
 import {base64Url} from './encoding';
 import {ModuleEvents, failure, withEvents} from './events';
@@ -39,33 +38,22 @@ function deviceName(): Promise<string> {
  * `portico.capabilities`, sent when the answer may have changed.
  */
 export const capabilityEvents = new ModuleEvents();
-let playerProfile: CapabilityDocument | null = null;
-let probing: Promise<CapabilityDocument | null> | undefined;
-let capabilityGeneration = 0;
-/** A late device answer republishes capabilities; unknown never becomes an invented fact. */
-function capabilityProfile(refresh = false): Promise<CapabilityDocument | null> {
-  if (refresh) {++capabilityGeneration; probing = undefined; playerProfile = null;}
-  const generation = capabilityGeneration;
-  probing ??= probeVegaPlayer(refresh).then(profile => {
-    if (generation !== capabilityGeneration) return null;
-    playerProfile = profile;
-    if (profile) capabilityEvents.emit('portico.capabilities');
-    return profile;
-  });
-  return boundedVegaProbe(probing, 2000).then(profile => generation === capabilityGeneration ? profile ?? playerProfile : null);
-}
+const capabilities = createCapabilityController(
+  refresh => probeVegaPlayer(refresh),
+  () => capabilityEvents.emit('portico.capabilities'),
+);
 // Output facts must be asked again after the television/receiver could have changed (returning from
-// background/inactive). Ignore redundant cold-launch 'active' emissions so startup does not double-probe.
+// background/inactive). Ignore cold-launch 'unknown' -> 'active' and redundant 'active' emissions
+// so startup never double-probes.
 const shouldRefreshCapabilities = createForegroundRefreshGuard(AppState.currentState);
 AppState.addEventListener('change', state => {
   if (!shouldRefreshCapabilities(state)) return;
-  void capabilityProfile(true);
-  capabilityEvents.emit('portico.capabilities');
+  capabilities.refreshOnResume();
 });
 export const PorticoCapabilities = withEvents({
   async facts(): Promise<{model: string; osVersion: string; deviceName: string; appVersion: string; vegaProfile: CapabilityDocument | null}> {
     const constants = Platform.constants as {Model?: string; Release?: string};
-    return {model: constants.Model ?? '', osVersion: constants.Release ?? String(Platform.Version ?? ''), deviceName: await deviceName(), appVersion, vegaProfile: await capabilityProfile()};
+    return {model: constants.Model ?? '', osVersion: constants.Release ?? String(Platform.Version ?? ''), deviceName: await deviceName(), appVersion, vegaProfile: capabilities.readImmediate()};
   },
 }, capabilityEvents);
 

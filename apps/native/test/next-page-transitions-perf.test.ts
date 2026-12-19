@@ -180,23 +180,43 @@ test('MediaArt passes explicit width and aspect-derived height directly to Artwo
   await act(() => host.unmount());
 });
 
-test('MotionItem omits exiting animation when exit is false', async () => {
+test('MotionItem omits exiting animation when exit is false and bypasses Reanimated hooks on lite tier', async () => {
   const react = {...React, default: React};
+  let lite = false;
+  let sharedValues = 0, animatedStyles = 0;
   const {MotionItem} = await screenModule(new URL('../src-next/kit/layout/MotionItem.tsx', import.meta.url), {
     react,
-    'react-native-reanimated': reanimatedStub,
-    '../useMotion': {useMotion: () => ({reduce: false, transforms: true, effects: {enterFades: true, transforms: true}, timing: () => ({duration: 200})})},
+    'react-native': {View: 'View'},
+    'react-native-reanimated': {
+      ...reanimatedStub,
+      useSharedValue: <T,>(v: T) => {sharedValues++; return React.useRef({value: v}).current;},
+      useAnimatedStyle: (fn: () => unknown) => {animatedStyles++; return fn();},
+    },
+    '../useMotion': {useMotion: () => ({lite, reduce: false, transforms: true, effects: {enterFades: true, transforms: true}, timing: () => ({duration: 200})})},
   });
 
   let withoutExit: any, withExit: any;
   const host = createFabricHookHost(() => {
-    withoutExit = MotionItem({enter: false, exit: false, children: 'card'});
-    withExit = MotionItem({enter: false, exit: true, children: 'card'});
+    const a = MotionItem({enter: false, exit: false, children: 'card'});
+    const b = MotionItem({enter: false, exit: true, children: 'card'});
+    withoutExit = typeof a.type === 'function' ? a.type(a.props) : a;
+    withExit = typeof b.type === 'function' ? b.type(b.props) : b;
   });
   await act(() => host.mount());
   assert.equal(withoutExit.props.exiting, undefined, 'exit={false} suppresses exiting worklet');
   assert.equal(typeof withExit.props.exiting, 'function', 'exit={true} preserves exiting worklet');
   await act(() => host.unmount());
+
+  lite = true; sharedValues = 0; animatedStyles = 0;
+  let liteNode: any;
+  const liteHost = createFabricHookHost(() => {
+    liteNode = MotionItem({enter: true, exit: true, children: 'card'});
+  });
+  await act(() => liteHost.mount());
+  assert.equal(liteNode.type, 'View', 'lite tier renders a plain View without Animated.View');
+  assert.equal(sharedValues, 0, 'lite tier allocates zero useSharedValue mutables');
+  assert.equal(animatedStyles, 0, 'lite tier registers zero useAnimatedStyle mappers');
+  await act(() => liteHost.unmount());
 });
 
 test('LibraryCard only subscribes to runtime.playback for album entries', async () => {

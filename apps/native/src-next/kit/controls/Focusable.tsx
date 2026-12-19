@@ -1,5 +1,5 @@
 import React, {forwardRef, useEffect, useRef, useState} from 'react';
-import {Pressable, StyleSheet, View, type PressableProps, type PressableStateCallbackType, type StyleProp, type ViewStyle} from 'react-native';
+import {Platform, Pressable, StyleSheet, View, type PressableProps, type PressableStateCallbackType, type StyleProp, type ViewStyle} from 'react-native';
 import Animated, {useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
 import {fieldSpec, focusSpec} from '@portico/design';
 import {useTheme} from '../theme';
@@ -62,8 +62,82 @@ const AnimatedPressable = Animated.createAnimatedComponent(PressableStyleAdapter
 // re-exported here so a part with its own Pressable calls it from the kit `Focusable`'s module.
 export {focusFromTouch, noteTouch};
 
-/** The platform moves focus; this primitive only draws it and owns its Menu registration. */
-export const Focusable = forwardRef<View, FocusableProps>(function Focusable({
+/** Lite-tier Focusable (1 GiB Vega sticks): zero Reanimated shared values, mappers, or AnimatedViews. */
+export const LiteFocusable = forwardRef<View, FocusableProps>(function LiteFocusable({
+  children, style, disabled, focusable, focusableWhenDisabled, preferredFocus = false, onPress, onAccessibilityAction, onAccessibilityTap, onMagicTap, focusId, testID, focusKind = 'button', focusRadius = 10,
+  focusInset = false, focusTreatment = 'default', focusScale: focusedScale, pressDurationMs: _pressDurationMs, pressScale, onFocus, onBlur, onHoverIn, onHoverOut, onPressIn, onPressOut, onLongPress,
+  onLongPressAction, longPressAccessibilityAction, accessibilityActions, accessibilityState, ...props
+}, ref) {
+  const {isTV, colors, layers, column: platform} = useTheme();
+  const motion = useMotion(), paint = useOverlayPaintMode();
+  const retainDisabledFocus = isTV && focusableWhenDisabled === true && paint.interactive;
+  const nativeDisabled = !paint.interactive || disabled && !retainDisabledFocus;
+  const covered = useCovered(), layerCovered = useLayerCovered(), inert = !paint.interactive || covered;
+  const {waiting, ...binding} = useFocusTarget({focusId, testID, disabled: nativeDisabled || focusable === false, ref, preferred: isTV && preferredFocus, preferredBlocked: inert});
+  const accessibilityRole = props.accessibilityRole ?? (onPress ? 'button' : undefined);
+  const observation = useNativeObservation<View>({kind: 'view', semanticId: binding.testID, role: accessibilityRole,
+    flattenedStyle: typeof __DEV__ !== 'undefined' && __DEV__ && typeof style !== 'function' ? StyleSheet.flatten(style) : undefined,
+    declaredStyleComplete: typeof style !== 'function'}, binding.ref);
+  const [nativeFocused, setNativeFocused] = useState(false);
+  const setFocused = (next: boolean) => setNativeFocused(next && !focusFromTouch(isTV));
+  const topLayer = useInTopLayer(isTV), focused = nativeFocused && !inert && (!isTV || topLayer);
+  const [hovered, setHovered] = useState(false);
+  const [pressedState, setPressedState] = useState(false);
+
+  const inner = isTV && focusKind === 'row' && !focusInset && focusTreatment === 'default';
+  const activeFocus = focused && (!disabled || retainDisabledFocus);
+  const allowGlow = isTV && motion.effects?.glow !== false;
+  useFocusedMenu(isTV, focused, disabled || inert, waiting || inert ? undefined : onLongPressAction);
+
+  const canTransform = motion.transforms && focusTreatment === 'default';
+  const targetScale = canTransform && !inner && activeFocus ? focusedScale ?? focusScale(focusKind, isTV) : 1;
+  const pressFactor = isTV && pressScale === undefined ? 0 : 1 - (pressScale ?? .97);
+  const currentScale = canTransform ? targetScale * (1 - (pressedState ? pressFactor : 0)) : 1;
+  const offset = focusInset ? 0 : focusSpec.offsetOuter[platform] + focusSpec.ringWidth[platform];
+
+  const declaredEdges = Object.fromEntries((['nextFocusUp', 'nextFocusDown', 'nextFocusLeft', 'nextFocusRight'] as const)
+    .flatMap(key => props[key] == null && binding[key] != null ? [[key, binding[key]]] : []));
+  return <PressableStyleAdapter {...binding} {...props} {...declaredEdges} testID={binding.testID} ref={observation.ref} disabled={nativeDisabled} focusable={nativeDisabled || layerCovered ? false : focusable}
+    accessibilityRole={accessibilityRole}
+    accessibilityActions={longPressAccessibilityAction && onLongPressAction
+      ? [...(accessibilityActions ?? []).filter(action => action.name !== longPressAccessibilityAction.name), ...(waiting ? [] : [longPressAccessibilityAction])] : accessibilityActions}
+    onPress={disabled || inert ? undefined : onPress} onAccessibilityAction={disabled || inert ? undefined : event => {
+      if (longPressAccessibilityAction && onLongPressAction && event.nativeEvent.actionName === longPressAccessibilityAction.name) {if (!waiting) onLongPressAction();}
+      else onAccessibilityAction?.(event);
+    }}
+    onAccessibilityTap={disabled || inert ? undefined : onAccessibilityTap} onMagicTap={disabled || inert ? undefined : onMagicTap}
+    accessibilityState={{...accessibilityState, disabled: !!disabled || accessibilityState?.disabled}}
+    tvParallaxProperties={{...props.tvParallaxProperties, enabled: false}}
+    onFocus={event => {setFocused(true); if (inert) return; binding.onFocus(); onFocus?.(event); observation.recordFocus(event, true);}}
+    onBlur={event => {setFocused(false); setPressedState(false); if (!paint.interactive) return; binding.onBlur(); onBlur?.(event); observation.recordFocus(event, false);}}
+    onHoverIn={event => {if (inert) return; setHovered(true); onHoverIn?.(event);}}
+    onHoverOut={event => {if (!paint.interactive) return; setHovered(false); onHoverOut?.(event);}}
+    onPressIn={disabled || inert ? undefined : event => {noteTouch(); setPressedState(true); onPressIn?.(event);}}
+    onPressOut={disabled || inert ? undefined : event => {setPressedState(false); onPressOut?.(event);}}
+    onLongPress={disabled || waiting || inert ? undefined : event => {onLongPressAction?.(); onLongPress?.(event);}}
+    pressableStyleInput={typeof style === 'function' ? style : undefined}
+    observeResolvedStyle={typeof __DEV__ !== 'undefined' && __DEV__ ? observation.recordDeclaredStyle : undefined}
+    style={[typeof style === 'function' ? undefined : style, {zIndex: focused ? layers.tvFocus : undefined}, currentScale !== 1 ? {transform: [{scale: currentScale}]} : undefined]}>
+    {(state: PressableStateCallbackType) => <>
+      {activeFocus && inner ? <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={[styles.ring, ringEdges(0), {borderRadius: focusRadius}]}>
+        <View style={[styles.ring, ringEdges(0), {borderRadius: focusRadius, backgroundColor: colorAlpha(colors.text, focusSpec.rowFillAlpha)}]}/>
+        <View style={[styles.ring, ringEdges(0), {borderRadius: focusRadius, borderWidth: focusSpec.ringWidth.tv + focusSpec.offsetOuter.tv, borderColor: colors.ink}]}/>
+        <View style={[styles.ring, ringEdges(0), {borderRadius: focusRadius, borderWidth: focusSpec.ringWidth.tv, borderColor: colors.focus, ...(allowGlow ? {boxShadow: tvFocusGlow(colors.accentStrong)} : {})}]}/>
+      </View> : null}
+      {activeFocus && focusTreatment === 'default' && isTV && !focusInset && !inner ? <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
+        style={[styles.ring, ringEdges(-focusSpec.offsetOuter.tv), {borderRadius: focusRadius + focusSpec.offsetOuter.tv,
+          borderWidth: focusSpec.offsetOuter.tv, borderColor: colors.ink}]} /> : null}
+      {activeFocus && focusTreatment === 'default' && !inner ? <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
+        style={[styles.ring, ringEdges(-offset), {borderRadius: focusRadius + offset,
+          borderWidth: focusSpec.ringWidth[platform], borderColor: colors.focus,
+          ...(allowGlow && (focusKind !== 'field' || fieldSpec.focusGlow) ? {boxShadow: tvFocusGlow(colors.accentStrong)} : {})}]} /> : null}
+      {typeof children === 'function' ? children({...state, pressed: disabled || inert ? false : state.pressed, focused, hovered}) : children}
+    </>}
+  </PressableStyleAdapter>;
+});
+
+/** Full-tier Focusable: Reanimated focus scale & halo transitions with primitive worklet captures. */
+const FullFocusable = forwardRef<View, FocusableProps>(function FullFocusable({
   children, style, disabled, focusable, focusableWhenDisabled, preferredFocus = false, onPress, onAccessibilityAction, onAccessibilityTap, onMagicTap, focusId, testID, focusKind = 'button', focusRadius = 10,
   focusInset = false, focusTreatment = 'default', focusScale: focusedScale, pressDurationMs, pressScale, onFocus, onBlur, onHoverIn, onHoverOut, onPressIn, onPressOut, onLongPress,
   onLongPressAction, longPressAccessibilityAction, accessibilityActions, accessibilityState, ...props
@@ -91,17 +165,17 @@ export const Focusable = forwardRef<View, FocusableProps>(function Focusable({
   const topLayer = useInTopLayer(isTV), focused = nativeFocused && !inert && (!isTV || topLayer);
   const [hovered, setHovered] = useState(false);
   const scale = useSharedValue(1);
-  const halo = useSharedValue(0);
   const pressed = useSharedValue(0);
+  const halo = useSharedValue(0);
 
   // R1: ONE TV focus look, the ring with its gap and glow. A row (settings, panel, menu and queue rows, a nav entry) sits
   // inside a card or a column that clips, so it draws that same ring inside its own edges, over the focus fill, and does
   // not grow: a ring drawn outside it, or a row grown past its card, was cut to a line along one edge (r7 S1).
   const inner = isTV && focusKind === 'row' && !focusInset && focusTreatment === 'default';
+  const activeFocus = focused && (!disabled || retainDisabledFocus);
   // motion.html 4.1: native focus draws with quick/out tokens. Skip no-op animations on mount.
   const prevTargets = useRef({scale: 1, halo: 0});
   useEffect(() => {
-    const activeFocus = focused && (!disabled || retainDisabledFocus);
     const nextScale = motion.transforms && focusTreatment === 'default' && !inner && activeFocus ? focusedScale ?? focusScale(focusKind, isTV) : 1;
     const nextHalo = activeFocus ? 1 : 0;
     if (nextScale !== prevTargets.current.scale) {
@@ -112,7 +186,7 @@ export const Focusable = forwardRef<View, FocusableProps>(function Focusable({
       prevTargets.current.halo = nextHalo;
       halo.value = withTiming(nextHalo, motion.timing('quick'));
     }
-  }, [focused, disabled, retainDisabledFocus, isTV, focusKind, focusTreatment, focusedScale, motion, scale, halo, inner]);
+  }, [activeFocus, isTV, focusKind, focusTreatment, focusedScale, motion, scale, halo, inner]);
   // Lazy-mount focus rings on first focus so touch controls and never-focused TV controls avoid
   // mounting hidden Animated.View ring and boxShadow glow layers.
   const everFocused = useRef(focused);
@@ -120,7 +194,10 @@ export const Focusable = forwardRef<View, FocusableProps>(function Focusable({
   const allowGlow = isTV && motion.effects?.glow !== false;
   useFocusedMenu(isTV, focused, disabled || inert, waiting || inert ? undefined : onLongPressAction);
 
-  const animated = useAnimatedStyle(() => ({transform: [{scale: motion.transforms && focusTreatment === 'default' ? scale.value * (isTV && pressScale === undefined ? 1 : 1 - pressed.value * (1 - (pressScale ?? .97))) : 1}]}));
+  // Extract primitive flags so the worklet closure never captures/serializes the `motion` object.
+  const canTransform = motion.transforms && focusTreatment === 'default';
+  const pressFactor = isTV && pressScale === undefined ? 0 : 1 - (pressScale ?? .97);
+  const animated = useAnimatedStyle(() => ({transform: [{scale: canTransform ? scale.value * (1 - pressed.value * pressFactor) : 1}]}));
   const ring = useAnimatedStyle(() => ({opacity: halo.value}));
   const offset = focusInset ? 0 : focusSpec.offsetOuter[platform] + focusSpec.ringWidth[platform];
 
@@ -170,6 +247,9 @@ export const Focusable = forwardRef<View, FocusableProps>(function Focusable({
     </>}
   </AnimatedPressable>;
 });
+
+/** The platform moves focus; this primitive only draws it and owns its Menu registration. */
+export const Focusable = (Platform as {OS?: string} | undefined)?.OS === 'kepler' ? LiteFocusable : FullFocusable;
 
 const styles = StyleSheet.create({ring: {position: 'absolute'}});
 /** Explicit top/right/bottom/left edges (never CSS `inset:` shorthand) so Vega Kepler (RN 0.72) renders rings identically to tvOS and Android TV. */

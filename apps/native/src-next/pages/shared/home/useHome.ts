@@ -151,7 +151,9 @@ export function useHome({runtime, authority, active = true, heroObscured = false
     liveTimer.current = {expiry: plan.expiry, timer};
   }, [active, clearLiveTimer, current, document, foreground, rowDemand, runtime]);
   useEffect(() => {runtime.home.demand(active && foreground && current() ? JSON.parse(rowDemand) as string[] : []);}, [active, current, foreground, rowDemand, runtime]);
+  const lastOffsetRef = useRef(0);
   const updateViewport = useCallback((y: number) => {
+    lastOffsetRef.current = y;
     setHeroVisible(y < heroHeight);
     if (scrolled.current !== (y > 0)) {scrolled.current = y > 0; onScrolledChange?.(scrolled.current);}
     const all = boxesRef.current, range = homeVisibleRange(all, y, height - bottomInset);
@@ -159,10 +161,13 @@ export function useHome({runtime, authority, active = true, heroObscured = false
     setVisibleRange(previous => previous[0] === range[0] && previous[1] === range[1] ? previous : range);
     setVisibleRows(previous => previous.size === visible.size && [...visible].every(id => previous.has(id)) ? previous : visible);
   }, [bottomInset, heroHeight, onScrolledChange, height]);
-  useLayoutEffect(() => {scrollBoxes.value = boxes; reportedRange.value = ''; updateViewport(vertical.offset.value);}, [boxes, scrollBoxes, reportedRange, updateViewport, vertical.offset]);
+  // Extract the shared value before creating the worklet so the scroll handler never captures
+  // and serializes the entire `vertical` FocusAnchor handle.
+  const verticalOffset = vertical.offset;
+  useLayoutEffect(() => {scrollBoxes.value = boxes; reportedRange.value = ''; updateViewport(lastOffsetRef.current);}, [boxes, scrollBoxes, reportedRange, updateViewport]);
   const onScroll = useAnimatedScrollHandler(event => {
     const y = event.contentOffset.y;
-    vertical.offset.value = y;
+    verticalOffset.value = y;
     const range = homeVisibleRange(scrollBoxes.value, y, height - bottomInset);
     const next = `${range[0]}:${range[1]}:${y < heroHeight}:${y > 0}`;
     if (reportedRange.value !== next) {reportedRange.value = next; runOnJS(updateViewport)(y);}

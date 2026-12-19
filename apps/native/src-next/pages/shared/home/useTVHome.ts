@@ -274,7 +274,9 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
   // Saved views on Home past the first few arrive deferred: the demanded rows (mounted, plus the drawn pending ones) are
   // read by client-core's HomeService, one read per row, stopped when a row stops being demanded.
   useEffect(() => {runtime.home.demand(active && foreground && current() ? JSON.parse(rowDemand) as string[] : []);}, [active, current, foreground, rowDemand, runtime]);
+  const lastOffsetRef = useRef(0);
   const updateViewport = useCallback((y: number) => {
+    lastOffsetRef.current = y;
     if (startModel.actionless) return;
     if (scrolled.current !== (y > 0)) {scrolled.current = y > 0; onScrolledChange?.(scrolled.current);}
     const boxes = boxesRef.current, range = homeVisibleRange(boxes, y, rowsViewportHeightRef.current - bottomInset);
@@ -282,10 +284,13 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     setVisibleRange(previous => previous[0] === range[0] && previous[1] === range[1] ? previous : range);
     setVisibleRows(previous => previous.size === visible.size && [...visible].every(id => previous.has(id)) ? previous : visible);
   }, [bottomInset, onScrolledChange, startModel.actionless]);
-  useLayoutEffect(() => {scrollBoxes.value = rowBoxes; reportedRange.value = ''; updateViewport(vertical.offset.value);}, [rowBoxes, scrollBoxes, reportedRange, updateViewport, vertical.offset]);
+  // Extract the shared value before creating the worklet so the scroll handler never captures
+  // and serializes the entire `vertical` FocusAnchor handle (onScroll, scrollRef, scrollStyle, etc.).
+  const verticalOffset = vertical.offset;
+  useLayoutEffect(() => {scrollBoxes.value = rowBoxes; reportedRange.value = ''; updateViewport(lastOffsetRef.current);}, [rowBoxes, scrollBoxes, reportedRange, updateViewport]);
   const onScroll = useAnimatedScrollHandler(event => {
     const y = event.contentOffset.y;
-    vertical.offset.value = y;
+    verticalOffset.value = y;
     const range = homeVisibleRange(scrollBoxes.value, y, rowsViewportHeight.value - bottomInset);
     const next = `${range[0]}:${range[1]}:${y > 0}`;
     if (reportedRange.value !== next) {reportedRange.value = next; runOnJS(updateViewport)(y);}

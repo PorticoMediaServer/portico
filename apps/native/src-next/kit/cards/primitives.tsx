@@ -66,6 +66,17 @@ export type CardFrameProps = CardFrameSurfaceProps & {children: (state: Interact
   /** TV: how much the card grows with focus, when not a card's (a page-wide banner grows like a row, R1). */
   focusScale?: number};
 
+function AnimatedCardScale({target, style, children}: {target: number; style?: StyleProp<ViewStyle>; children: ReactNode}) {
+  const motion = useMotion(), scale = useSharedValue(target), scaleTarget = useRef(target);
+  useEffect(() => {
+    if (target === scaleTarget.current) return;
+    scaleTarget.current = target;
+    scale.value = withTiming(target, motion.timing('quick'));
+  }, [target, motion, scale]);
+  const animated = useAnimatedStyle(() => ({transform: [{scale: scale.value}]}));
+  return <Animated.View style={[style, animated]}>{children}</Animated.View>;
+}
+
 /** One root TV focus target. Images and secondary affordances never register Menu. */
 export function CardFrame({children, overlay, frame: _frame, title, titleMargin: _titleMargin, onCaptionLayout: _onCaptionLayout, caption, detail, accessibilityDetails = [], watched, isNew, playing, progress, primaryAction, onNavigate, onPlay, onMore, selection, width, style, onFocus, onBlur, disabled, accessibilityLabel, testID, focusId, focusable, moreExpanded, pressableStyle, menuAnchorRef, preferredFocus = false, focusScale, ...native}: CardFrameProps) {
   const theme = useTheme(), motion = useMotion(), covered = useCovered(), layerCovered = useLayerCovered();
@@ -74,7 +85,7 @@ export function CardFrame({children, overlay, frame: _frame, title, titleMargin:
   const [nativeFocused, setFocused] = useState(false), [hovered, setHovered] = useState(false), [pressed, setPressed] = useState(false);
   // R1, TV: only the top layer draws focus (`useInTopLayer`); a card left focused under an open sheet draws none.
   const topLayer = useInTopLayer(theme.isTV), focused = nativeFocused && (!theme.isTV || topLayer);
-  const owner = useRef({}), menuRegistration = useRef<(() => void) | undefined>(undefined), tvHeld = useRef(false), scale = useSharedValue(1);
+  const owner = useRef({}), menuRegistration = useRef<(() => void) | undefined>(undefined), tvHeld = useRef(false);
   const actions = {primaryAction, onNavigate, onPlay, onMore, selection} as CardActions;
   const commandDisabled = !!disabled || waiting || !(primaryAction === 'play' ? onPlay : onNavigate);
   const touch = useTouchHold(() => {
@@ -87,18 +98,12 @@ export function CardFrame({children, overlay, frame: _frame, title, titleMargin:
     menuRegistration.current = focused && !disabled && !waiting && onMore && theme.isTV ? registerFocusedMenu(owner.current, onMore) : undefined;
     return () => {menuRegistration.current?.(); menuRegistration.current = undefined;};
   }, [focused, disabled, waiting, onMore, theme.isTV]);
-  const scaleTarget = useRef(1);
-  useEffect(() => {
-    const next = !motion.transforms || disabled ? 1 : theme.isTV && focused ? focusScale ?? theme.spec.focus.scale.card.tv : pressed ? 0.97 : 1;
-    if (next === scaleTarget.current) return;
-    scaleTarget.current = next;
-    scale.value = withTiming(next, motion.timing('quick'));
-  }, [focused, pressed, disabled, theme.isTV, theme.spec.focus.scale.card.tv, focusScale, motion, scale]);
-  const animated = useAnimatedStyle(() => ({transform: [{scale: scale.value}]}));
+  const nextScale = !motion.transforms || disabled ? 1 : theme.isTV && focused ? focusScale ?? theme.spec.focus.scale.card.tv : pressed ? 0.97 : 1;
   const label = waiting ? defaultI18n.t('next.selection.native.loading') : accessibilityLabel ?? cardAccessibilityLabel(title, caption, detail,
     [...accessibilityDetails, watched ? defaultI18n.t('card.watched') : undefined, isNew ? defaultI18n.t('next.kit.new') : undefined, playing ? defaultI18n.t('next.kit.session.playing') : undefined]);
   const fraction = cardProgress(progress);
-  const frame = <Animated.View style={[{width, flex: pressableStyle ? 1 : undefined}, theme.isTV && style, animated]}>
+  const frameStyle = [{width, flex: pressableStyle ? 1 : undefined}, theme.isTV && style];
+  const body = <>
     <Pressable {...binding} {...nativePressableProps(native)} ref={binding.ref} style={pressableStyle} testID={binding.testID} disabled={commandDisabled} focusable={eligible && !layerCovered} accessibilityRole="button" accessibilityLabel={label}
       accessibilityValue={waiting ? undefined : native.accessibilityValue ?? (fraction === undefined ? undefined : {min: 0, max: 100, now: Math.round(fraction * 100)})}
       onAccessibilityTap={commandDisabled ? undefined : native.onAccessibilityTap} onMagicTap={commandDisabled ? undefined : native.onMagicTap}
@@ -138,8 +143,40 @@ export function CardFrame({children, overlay, frame: _frame, title, titleMargin:
       {children({focused: focused && !disabled, hovered: hovered && !disabled, pressed: pressed && !disabled, holding})}
     </Pressable>
     {!waiting && overlay?.({focused: focused && !disabled, hovered: hovered && !disabled, pressed: pressed && !disabled, holding})}
-  </Animated.View>;
+  </>;
+  // On lite devices (1 GiB Vega sticks / low-RAM Fire TV), apply card focus scale directly on a
+  // plain View so mounting 50+ Home cards avoids 50 Reanimated worklet/mapper registrations.
+  const frame = motion.lite
+    ? <View style={[frameStyle, nextScale !== 1 ? {transform: [{scale: nextScale}]} : undefined]}>{body}</View>
+    : <AnimatedCardScale target={nextScale} style={frameStyle}>{body}</AnimatedCardScale>;
   return theme.isTV ? frame : <SelectionHoldFeedback active={holding || !selection?.active && (touch.phase === 'fired' || !!moreExpanded)} progress={touch.phase === 'fired' || moreExpanded ? 1 : 0} style={[{width, zIndex: holding || moreExpanded ? 4 : undefined}, style]}>{frame}</SelectionHoldFeedback>;
+}
+
+function ArtHoverBox({target, style, children}: {target: number; style?: StyleProp<ViewStyle>; children: ReactNode}) {
+  const motion = useMotion(), scale = useSharedValue(target), prev = useRef(target);
+  useEffect(() => {
+    if (target === prev.current) return;
+    prev.current = target;
+    scale.value = withTiming(target, motion.timing('hover'));
+  }, [target, motion, scale]);
+  const artStyle = useAnimatedStyle(() => ({transform: [{scale: scale.value}]}));
+  return <Animated.View style={[style, artStyle]}>{children}</Animated.View>;
+}
+
+function ArtFadeRing({visible, lite, style}: {visible: boolean; lite: boolean; style: StyleProp<ViewStyle>}) {
+  if (lite) return <View pointerEvents="none" style={[style, {opacity: visible ? 1 : 0}]} />;
+  return <AnimatedArtFadeRing visible={visible} style={style} />;
+}
+
+function AnimatedArtFadeRing({visible, style}: {visible: boolean; style: StyleProp<ViewStyle>}) {
+  const motion = useMotion(), opacity = useSharedValue(visible ? 1 : 0), prev = useRef(visible);
+  useEffect(() => {
+    if (visible === prev.current) return;
+    prev.current = visible;
+    opacity.value = withTiming(visible ? 1 : 0, motion.timing('quick'));
+  }, [visible, motion, opacity]);
+  const fadeStyle = useAnimatedStyle(() => ({opacity: opacity.value}));
+  return <Animated.View pointerEvents="none" style={[style, fadeStyle]} />;
 }
 
 /** Geometry belongs to the art, so focusing a poster never outlines its caption. */
@@ -147,46 +184,29 @@ export function ArtFrame({children, width, height, radius, focused, selected, ho
   children: ReactNode; width?: number; height?: number; radius?: number; focused: boolean; selected?: boolean; hovered?: boolean; holding?: boolean; hoverScale?: number; circle?: boolean; style?: StyleProp<ViewStyle>;
 }) {
   const waiting = useFocusWaiting();
-  const t = useTheme(), motion = useMotion(), scale = useSharedValue(1), focusOpacity = useSharedValue(focused ? 1 : 0), selectionOpacity = useSharedValue(selected ? 1 : 0);
-  // Skip redundant no-op withTiming animations on card mount/scroll recycle (1->1, 0->0).
-  const prevTargets = useRef({scale: 1, focus: focused ? 1 : 0, selection: selected ? 1 : 0});
-  useEffect(() => {
-    const nextScale = motion.transforms && !holding && hovered && !selected ? hoverScale ?? t.spec.card.hover.artScale : 1;
-    const nextFocus = focused ? 1 : 0;
-    const nextSelection = selected ? 1 : 0;
-    if (nextScale !== prevTargets.current.scale) {
-      prevTargets.current.scale = nextScale;
-      scale.value = withTiming(nextScale, motion.timing('hover'));
-    }
-    if (nextFocus !== prevTargets.current.focus) {
-      prevTargets.current.focus = nextFocus;
-      focusOpacity.value = withTiming(nextFocus, motion.timing('quick'));
-    }
-    if (nextSelection !== prevTargets.current.selection) {
-      prevTargets.current.selection = nextSelection;
-      selectionOpacity.value = withTiming(nextSelection, motion.timing('quick'));
-    }
-  }, [focused, hovered, holding, hoverScale, selected, t.spec.card.hover.artScale, motion, scale, focusOpacity, selectionOpacity]);
-  // Lazy-mount focus and selection ring layers on first activation so resting touch/TV cards
-  // avoid mounting 2 hidden Animated.Views and offscreen boxShadow glow layers per card.
+  const t = useTheme(), motion = useMotion();
+  const lite = motion.lite === true;
+  const hoverTarget = !t.isTV && motion.transforms && !holding && hovered && !selected ? hoverScale ?? t.spec.card.hover.artScale : 1;
+  // Lazy-mount focus and selection ring layers (along with their Reanimated shared values and
+  // mappers) on first activation so resting TV/touch cards allocate zero Reanimated worklets.
   const everFocused = useRef(focused);
   if (focused) everFocused.current = true;
   const everSelected = useRef(!!selected || holding);
   if (selected || holding) everSelected.current = true;
-  const artStyle = useAnimatedStyle(() => ({transform: [{scale: scale.value}]}));
-  const focusStyle = useAnimatedStyle(() => ({opacity: focusOpacity.value}));
-  const selectionStyle = useAnimatedStyle(() => ({opacity: selectionOpacity.value}));
   const r = circle && height !== undefined ? height / 2 : radius ?? t.spec.card.radius[t.column];
   const offset = t.spec.focus.offsetOuter[t.column], ring = t.spec.focus.ringWidth[t.column];
   const allowGlow = t.isTV && motion.effects?.glow !== false;
   const allowShadow = holding && motion.effects?.shadows !== false;
-  return <Animated.View style={[{width, height, borderRadius: r, borderWidth: 0, backgroundColor: t.colors.raised}, style, artStyle]}>
+  const baseStyle = [{width, height, borderRadius: r, borderWidth: 0, backgroundColor: t.colors.raised}, style];
+  const content = <>
     <View style={[height === undefined ? undefined : StyleSheet.absoluteFill, {overflow: 'hidden', borderRadius: r}]}>{waiting ? <View style={[StyleSheet.absoluteFill, {backgroundColor: t.colors.raisedHigh}]} /> : children}</View>
-    {everSelected.current ? <Animated.View pointerEvents="none" style={[{position: 'absolute', top: -3, left: -3, right: -3, bottom: -3, borderRadius: r + 3, borderWidth: 3, borderColor: holding ? t.colors.text : t.colors.accentStrong,
-      ...(allowShadow ? {shadowColor: t.colors.ink, shadowOpacity: 0.9, shadowOffset: {width: 0, height: 24}, shadowRadius: 20, elevation: 8} : {})}, selectionStyle]} /> : null}
-    {everFocused.current ? <Animated.View pointerEvents="none" style={[{position: 'absolute', top: -offset - ring, left: -offset - ring, right: -offset - ring, bottom: -offset - ring, borderRadius: r + offset + ring, borderWidth: ring, borderColor: t.colors.focus,
-      ...(allowGlow ? {boxShadow: [{offsetX: t.spec.focus.glow.x, offsetY: t.spec.focus.glow.y, blurRadius: t.spec.focus.glow.blur, spreadDistance: t.spec.focus.glow.spread, color: alpha(t.colors.accentStrong, t.spec.focus.glow.alpha)}]} : {})}, focusStyle]} /> : null}
-  </Animated.View>;
+    {everSelected.current ? <ArtFadeRing visible={!!selected} lite={lite} style={[{position: 'absolute', top: -3, left: -3, right: -3, bottom: -3, borderRadius: r + 3, borderWidth: 3, borderColor: holding ? t.colors.text : t.colors.accentStrong,
+      ...(allowShadow ? {shadowColor: t.colors.ink, shadowOpacity: 0.9, shadowOffset: {width: 0, height: 24}, shadowRadius: 20, elevation: 8} : {})}]} /> : null}
+    {everFocused.current ? <ArtFadeRing visible={focused} lite={lite} style={[{position: 'absolute', top: -offset - ring, left: -offset - ring, right: -offset - ring, bottom: -offset - ring, borderRadius: r + offset + ring, borderWidth: ring, borderColor: t.colors.focus,
+      ...(allowGlow ? {boxShadow: [{offsetX: t.spec.focus.glow.x, offsetY: t.spec.focus.glow.y, blurRadius: t.spec.focus.glow.blur, spreadDistance: t.spec.focus.glow.spread, color: alpha(t.colors.accentStrong, t.spec.focus.glow.alpha)}]} : {})}]} /> : null}
+  </>;
+  if (t.isTV || lite) return <View style={baseStyle}>{content}</View>;
+  return <ArtHoverBox target={hoverTarget} style={baseStyle}>{content}</ArtHoverBox>;
 }
 
 /**

@@ -293,7 +293,8 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
   const openWidth = innerOpenWidth + railGlow;
   const symbolStyle = useAnimatedStyle(() => ({opacity: 1 - expanded.value}));
   const wordmarkStyle = useAnimatedStyle(() => ({opacity: labelOpacity.value}));
-  const labels = useAnimatedStyle(() => ({opacity: labelOpacity.value, transform: motion.transforms ? [{translateX: -8 * (1 - labelOpacity.value)}] : []}));
+  const railTransforms = motion.transforms;
+  const labels = useAnimatedStyle(() => ({opacity: labelOpacity.value, transform: railTransforms ? [{translateX: -8 * (1 - labelOpacity.value)}] : []}));
   // One unified vertical rail below the brand mark: core destinations (Search, Home, Saved), then libraries
   // (including Live TV when available), then Settings and Profile resting at the bottom when space allows or
   // flowing cleanly below libraries and scrolling naturally on servers with many libraries.

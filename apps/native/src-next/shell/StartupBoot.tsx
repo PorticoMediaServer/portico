@@ -72,7 +72,7 @@ export function StartupBoot({active, waiting, serverName, children, onHidden}: {
         resizeMode="contain" style={{width: wordmarkWidth, height: wordmarkHeight}}/></Reanimated.View>
       <Reanimated.View pointerEvents="none" style={[StyleSheet.absoluteFillObject, activityStyle]}>
         <View style={{position: 'absolute', top: '50%', left: '50%', marginLeft: -diameter / 2, marginTop: wordmarkHeight / 2 + gap}}>
-          <BootSpinner shown={waiting.spinner} size={diameter} stroke={stroke}/>
+          <BootSpinner shown={active && waiting.spinner} size={diameter} stroke={stroke}/>
         </View>
         <View style={{position: 'absolute', top: '50%', left: 24, right: 24, marginTop: wordmarkHeight / 2 + gap + diameter + messageGap}}>
           <BootMessage visible={waiting.message === 'connecting'} size={size}>{connecting}</BootMessage>

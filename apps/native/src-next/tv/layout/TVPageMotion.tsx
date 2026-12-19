@@ -36,6 +36,7 @@ export function TVPageGroup({index, style, children}: {index: number; style?: St
       withTiming(open ? 1 : 0, {...motion.timing(open ? 'standard' : 'quick', open ? 'out' : 'in'), duration: motion.reduce ? 160 : open ? 180 : 120}));
     return () => cancelAnimation(progress);
   }, [open, motion, index, progress]);
-  const animated = useAnimatedStyle(() => ({opacity: progress.value, transform: motion.transforms ? [{translateY: (1 - progress.value) * 24}] : []}));
+  const pageTransforms = motion.transforms;
+  const animated = useAnimatedStyle(() => ({opacity: progress.value, transform: pageTransforms ? [{translateY: (1 - progress.value) * 24}] : []}));
   return <Animated.View pointerEvents="box-none" style={[style, animated]}>{children}</Animated.View>;
 }
