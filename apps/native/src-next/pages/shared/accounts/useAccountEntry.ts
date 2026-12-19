@@ -46,7 +46,7 @@ export {profileFace, setupElsewhereRefusal};
 const t = defaultI18n.t;
 
 /** Everything the sign-in flow holds and does: its stages, the server and account operations, and their guards. */
-export function useAccountEntry({downloads, incomingInvitation, onBack, onComplete, onSetupComplete, onStageChange, initialStage = 'welcome', initialAddress = '', endedSignIn, resumeAccount}: AccountEntryProps) {
+export function useAccountEntry({downloads, incomingInvitation, onBack, onComplete, onSetupComplete, onStageChange, initialStage = 'welcome', initialAddress = '', initialHostedServer, endedSignIn, resumeAccount}: AccountEntryProps) {
   const latestEndedHint = useRef(endedSignIn); latestEndedHint.current = endedSignIn;
   const preparedAuthSource = useRef<NativePorticoSignIn | undefined>(undefined);
   const pendingIntent = useRef<AccountIntent | undefined>(undefined);
@@ -54,7 +54,7 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
   const [busyProvider, setBusyProvider] = useState<'apple' | 'google'>();
   const [pendingAccountBusy, setPendingAccountBusy] = useState(false);
   const theme = useTheme();
-  const [stage, setStage] = useState<NativeAccountEntryStage>(endedSignIn ? 'ended-sign-in' : initialStage);
+  const [stage, setStage] = useState<NativeAccountEntryStage>(endedSignIn ? 'ended-sign-in' : initialHostedServer ? 'servers' : initialStage);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const [accountEnded, setAccountEnded] = useState(false);
@@ -189,7 +189,7 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
   const directoryFlow = useDirectoryFlow({
     stage, busy, error, appActive, activeRef, lifetime, busyRef, acting, adoptingTV, stageRef,
     operation, account, accountScope, invitationSwitch, invitationIntent, memberMoveRef, memberOperation,
-    resetRef, inspectRef, retireInvitationSwitch, retireOwnerRecoveryContact, retireOwnerReset, retireRecovery,
+    resetRef, inspectRef, onBackRef, initialHostedServer, retireInvitationSwitch, retireOwnerRecoveryContact, retireOwnerReset, retireRecovery,
     consume, setStage, setBusy, setError, setPassword, setServer, setAccountEnded,
   });
   const {
@@ -404,15 +404,18 @@ export function useAccountEntry({downloads, incomingInvitation, onBack, onComple
     if (stage === 'member-move') {stopMemberMove(); setStage(server?.signIn === 'local' ? 'local' : 'uses-portico'); return;}
     if (stage === 'tv-move-handoff') {setStage('uses-portico'); return;}
     if (pinRecoveryRef.current) {retireRecovery(); setCode(''); return;}
-    if (stage === 'servers' && target) {cancelDirectory(); return;}
+    if (stage === 'servers' && target) {cancelDirectory(); if (initialHostedServer) onBack?.(); return;}
     if (stage === 'profile-forgot-pin' && profile && operation.current) {openPIN(profile, operation.current); return;}
     if (stage === 'forgot' || stage === 'forgot-sent') {setPassword(''); setError(undefined); setStage('portico'); return;}
     if (stage === 'profile-pin') {
       pinOpening.current = undefined; stageRef.current = 'profiles';
       setCode(''); setProfile(undefined); setError(undefined); setStage('profiles'); return;
     }
-    if (Platform.isTV && (stage === 'tv-credentials' || stage === 'factor' || stage === 'tv-required-setup')) {void run(returnToTVCode); return;}
-    if (stage === initialStage) onBack?.(); else reset();
+    if (!initialHostedServer && Platform.isTV && (stage === 'tv-credentials' || stage === 'factor' || stage === 'tv-required-setup')) {void run(returnToTVCode); return;}
+    if (stage === initialStage || initialHostedServer && (stage === 'servers' || stage === 'profiles' || stage === 'factor' || stage === 'tv-required-setup')) {
+      if (initialHostedServer) reset();
+      onBack?.();
+    } else reset();
   };
   backRef.current = back;
 

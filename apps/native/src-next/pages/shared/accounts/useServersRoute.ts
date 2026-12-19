@@ -1,6 +1,7 @@
-import {useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {Dimensions, Platform} from 'react-native';
 import {defaultI18n} from '../../../../../../packages/i18n/src';
+import type {HostedServer} from '../../../../../../packages/client-core/src';
 import {presentError} from '../../../../../../packages/client-core/src/presentation/errors';
 import type {SetupPreview} from '../../../../../../packages/client-core/src/setup-code';
 import type {TVConsentApprover} from '../../../../../../packages/client-core/src/tv-consent';
@@ -15,24 +16,31 @@ import {registerBack} from '../../../kit/navigation/back';
 import {createAccountDownloadsEntry, type AccountDownloadsEntry} from '../../../screens/accounts/downloads-entry';
 import {completeTVLinkCode, formatTVLinkCode} from '../../../screens/accounts/account-form-values';
 import {removeCapturedServerDownloads} from '../../../screens/accounts/sign-out-downloads';
+// Named through pages/shared (not `./`) so the screen harness loads the helper for real.
+import {mergeServerSnapshot, type SavedSnapshot, type ServerRow} from '../../../pages/shared/accounts/useServerChooser';
 
 const t = defaultI18n.t;
-export type ServersPanel = 'servers' | 'add' | 'sign-out-server' | 'forget-server' | 'sign-out-account' | 'consent-kind' | 'consent-code' | 'consent-review' | 'consent-done';
+export type ServersPanel = 'servers' | 'add' | 'connect-hosted' | 'sign-out-server' | 'forget-server' | 'sign-out-account' | 'consent-kind' | 'consent-code' | 'consent-review' | 'consent-done';
+const isEntryPanel = (panel: ServersPanel) => panel === 'add' || panel === 'connect-hosted';
 
 /** `embedded`: a TV's Switch server Settings page (connect-24) draws the chooser inside Settings, which owns Back; Use a local
- * server and Sign out of Portico Account open this route on their own panel (`openPanel`), and leaving that panel leaves the route. */
+ * server, Sign out of Portico Account and connecting to an unvisited hosted server open this route on their own panel (`openPanel`),
+ * and leaving that panel leaves the route. */
 export type ServersRouteProps = {
   context?: NativeShellBootstrapContext; fallbackDownloads?: AccountDownloadsEntry; initialPanel?: 'servers' | NativeServersPanel;
-  embedded?: boolean; openPanel?: (panel: NativeServersPanel) => void; onBack?: () => void; onComplete?: () => void;
+  connectServer?: HostedServer;
+  embedded?: boolean; openPanel?: (panel: NativeServersPanel, connectServer?: HostedServer) => void; onBack?: () => void; onComplete?: () => void;
   onSetupComplete?: (serverId: string) => void;
 };
-type SavedServer = {id: string; familyId: string; fingerprint: string; name: string};
 
-/** Every saved server, Sign out and Forget, Use a local server, Link a TV and Sign out of Portico Account: the panel shown,
- * each action and its guard. Moved from ServersRoute as it was; the page only draws. */
+/** Every saved server plus the signed-in Portico Account's hosted servers, Sign out and Forget, Use a local server, Link a TV
+ * and Sign out of Portico Account: the panel shown, each action and its guard. Moved from ServersRoute as it was; the page only draws. */
 export function useServersRoute(props: ServersRouteProps) {
-  const {context, fallbackDownloads, initialPanel = 'servers', embedded = false, openPanel, onBack, onComplete} = props;
-  const theme = useTheme(), [panel, setPanel] = useState<ServersPanel>(initialPanel), [servers, setServers] = useState<Awaited<ReturnType<typeof nativeAccounts.snapshot>>>(), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
+  const {context, fallbackDownloads, initialPanel = 'servers', connectServer, embedded = false, openPanel, onBack, onComplete} = props;
+  const theme = useTheme(), [panel, setPanel] = useState<ServersPanel>(initialPanel);
+  const [savedServers, setSavedServers] = useState<SavedSnapshot>(), [hostedServers, setHostedServers] = useState<readonly HostedServer[]>([]);
+  const [busy, setBusy] = useState(false), [refreshing, setRefreshing] = useState(false), [error, setError] = useState<unknown>(), [directoryError, setDirectoryError] = useState<unknown>();
+  const [connectingHosted, setConnectingHosted] = useState<HostedServer | undefined>(initialPanel === 'connect-hosted' ? connectServer : undefined);
   const [captured, setCaptured] = useState<{session: AppServerSession; name: string}>(), [code, setCode] = useState('');
   // Opened straight on Sign out of Portico Account (from a TV's Settings page): the account signed in now is the one asked about.
   const [accountScope, setAccountScope] = useState<{accountId: string; familyId: string} | undefined>(() => {
@@ -47,7 +55,11 @@ export function useServersRoute(props: ServersRouteProps) {
   const [addGeneration, setAddGeneration] = useState(0);
   // "Sign out of Portico Account" is offered whenever this app holds one, whatever servers are saved (ruling, 13 Nov).
   const accountCredentials = nativeAccounts.accountCredentials();
-  const accountHeld = useSyncExternalStore(accountCredentials.subscribe, () => accountCredentials.getSnapshot().session !== undefined, () => false);
+  const accountKey = useSyncExternalStore(accountCredentials.subscribe, () => {
+    const session = accountCredentials.getSnapshot().session;
+    return session ? `${session.account.id}:${session.familyId}` : undefined;
+  }, () => undefined);
+  const accountHeld = accountKey !== undefined;
   // Whether this app holds a Portico Account is known only once the stored session has been read.
   const [accountChecked, setAccountChecked] = useState(false);
   useEffect(() => {
@@ -59,50 +71,87 @@ export function useServersRoute(props: ServersRouteProps) {
   const addOwner = useRef<AddOpening | undefined>(undefined), [committedAdd, setCommittedAdd] = useState<AddOpening>();
   const panelRef = useRef(panel), addIntent = useRef({generation: addGeneration, context});
   panelRef.current = panel; addIntent.current = {generation: addGeneration, context};
-  if (addOwner.current && (panel !== 'add' || addOwner.current.context !== context || addOwner.current.generation !== addGeneration || addOwner.current.fallback !== fallbackDownloads)) addOwner.current.active = false;
+  if (addOwner.current && (!isEntryPanel(panel) || addOwner.current.context !== context || addOwner.current.generation !== addGeneration || addOwner.current.fallback !== fallbackDownloads)) addOwner.current.active = false;
   useLayoutEffect(() => {
-    if (panel !== 'add') return;
+    if (!isEntryPanel(panel)) return;
     const opening: AddOpening = {active: true, generation: addGeneration, context, fallback: fallbackDownloads}; addOwner.current = opening;
     if (context && !Platform.isTV) {try {opening.downloads = createAccountDownloadsEntry(context,
-      () => opening.active && addOwner.current === opening && panelRef.current === 'add'); opening.disposeDownloads = opening.downloads.dispose;} catch {opening.downloads = undefined;}}
+      () => opening.active && addOwner.current === opening && isEntryPanel(panelRef.current)); opening.disposeDownloads = opening.downloads.dispose;} catch {opening.downloads = undefined;}}
     if (!context && !Platform.isTV) opening.downloads = fallbackDownloads;
     setCommittedAdd(opening);
     return () => {opening.active = false; if (addOwner.current === opening) addOwner.current = undefined; opening.disposeDownloads?.();};
   }, [panel, context, addGeneration, fallbackDownloads]);
-  const addCurrent = () => !!committedAdd?.active && addOwner.current === committedAdd && panelRef.current === 'add';
+  const addCurrent = () => !!committedAdd?.active && addOwner.current === committedAdd && isEntryPanel(panelRef.current);
   const retireAdd = () => {const opening = addOwner.current; addOwner.current = undefined; if (opening) {opening.active = false; opening.disposeDownloads?.();}};
-  const openAdd = () => {if (panelRef.current !== 'servers') return; retireAdd(); setAddGeneration(value => value + 1); setPanel('add');};
-  const approver = useRef<TVConsentApprover | undefined>(undefined), alive = useRef(true);
-  useEffect(() => {alive.current = true; let read = 0;
-    const update = () => {const owned = ++read; void nativeAccounts.snapshot().then(value => {if (alive.current && owned === read) setServers(value);}, failure => {if (alive.current) setError(failure);});};
+  const openAdd = () => {if (panelRef.current !== 'servers') return; retireAdd(); setConnectingHosted(undefined); setAddGeneration(value => value + 1); setPanel('add');};
+  const approver = useRef<TVConsentApprover | undefined>(undefined), alive = useRef(true), busyRef = useRef(false);
+  const snapshotRead = useRef(0), directoryAttempt = useRef(0), directoryAbort = useRef<AbortController | undefined>(undefined);
+  const lastAccountKey = useRef(accountKey);
+  useEffect(() => {alive.current = true;
+    const update = () => {const owned = ++snapshotRead.current; void nativeAccounts.snapshot().then(value => {if (alive.current && owned === snapshotRead.current) setSavedServers(value);}, failure => {if (alive.current) setError(failure);});};
     update(); const off = subscribeNativeAppSessions(update);
-    return () => {alive.current = false; off(); approver.current?.dispose();};
+    return () => {alive.current = false; off(); approver.current?.dispose(); directoryAbort.current?.abort(); directoryAbort.current = undefined;};
   }, []);
-  const run = async (work: () => Promise<void>) => {if (busy || context && !context.current()) return; setBusy(true); setError(undefined);
-    try {await work();} catch (failure) {if (alive.current) setError(failure);} finally {if (alive.current) setBusy(false);}
+  useEffect(() => {
+    if (lastAccountKey.current !== accountKey) {
+      lastAccountKey.current = accountKey;
+      setHostedServers([]);
+      setDirectoryError(undefined);
+    }
+    if (!accountKey) {
+      directoryAbort.current?.abort(); directoryAbort.current = undefined; ++directoryAttempt.current;
+      return;
+    }
+    if (panel !== 'servers' || typeof nativeAccounts.porticoDirectory !== 'function') return;
+    directoryAbort.current?.abort();
+    const controller = directoryAbort.current = new AbortController();
+    const attempt = ++directoryAttempt.current;
+    setDirectoryError(undefined);
+    void nativeAccounts.porticoDirectory(controller.signal).then(
+      listed => {
+        if (!alive.current || controller.signal.aborted || directoryAttempt.current !== attempt) return;
+        setHostedServers(listed ?? []);
+        setDirectoryError(undefined);
+      },
+      failure => {
+        if (!alive.current || controller.signal.aborted || directoryAttempt.current !== attempt) return;
+        if (presentError(failure, 'portico-account').silent) return;
+        setDirectoryError(failure);
+      },
+    );
+    return () => {
+      controller.abort();
+      if (directoryAbort.current === controller) directoryAbort.current = undefined;
+    };
+  }, [accountKey, panel]);
+  const servers = useMemo(() => mergeServerSnapshot(savedServers, hostedServers), [savedServers, hostedServers]);
+  const run = async (work: () => Promise<void>) => {if (busyRef.current || busy || context && !context.current()) return; busyRef.current = true; setBusy(true); setError(undefined);
+    try {await work();} catch (failure) {if (alive.current) setError(failure);} finally {busyRef.current = false; if (alive.current) setBusy(false);}
   };
-  // A route opened on Use a local server or Sign out of Portico Account from Settings goes back there, not to a second chooser.
-  const leaveOnClose = initialPanel === 'add' || initialPanel === 'sign-out-account'
+  // A route opened on Use a local server, Sign out of Portico Account or connecting to a hosted server from Settings goes back there, not to a second chooser.
+  const leaveOnClose = initialPanel === 'add' || initialPanel === 'sign-out-account' || initialPanel === 'connect-hosted'
     || Platform.isTV && initialPanel === 'consent-kind';
   const close = () => {
     retireAdd(); approver.current?.dispose(); approver.current = undefined;
-    setPreview(undefined); setCode(''); setError(undefined);
+    setConnectingHosted(undefined); setPreview(undefined); setCode(''); setError(undefined);
     if (leaveOnClose) onBack?.(); else setPanel('servers');};
   const cancel = () => {if (panel === 'servers') onBack?.(); else close();};
-  useEffect(() => {if (panel === 'add' || embedded && panel === 'servers') return; const subscription = registerBack(() => {
-    if (busy) return true;
+  useEffect(() => {if (isEntryPanel(panel) || embedded && panel === 'servers') return; const subscription = registerBack(() => {
+    if (busyRef.current || busy) return true;
     if (panel === 'servers' && !onBack) return false;
     cancel(); return true;
   }, {scope: 'surface'}); return () => subscription();});
   const action = (id: string, label: string, work: () => Promise<void>, disabled = false) => ({id, label, disabled: busy || disabled, loading: busy, onPress: () => {void run(work);}});
-  const errorBody = error ? presentError(error, 'account').body : undefined;
+  const presentedError = error ? presentError(error, 'account')
+    : panel === 'servers' && directoryError ? presentError(directoryError, 'portico-account') : undefined;
+  const errorBody = presentedError && !presentedError.silent && presentedError.body ? presentedError.body : undefined;
   const secondaryAction = panel !== 'servers' || onBack ? {id: 'back', label: t('action.back'), disabled: busy, onPress: cancel} : undefined;
 
   const addDownloads = addCurrent() ? committedAdd?.downloads : undefined;
   const addBack = () => {if (addCurrent()) close();};
   const addComplete = () => {
     // Successful publication can retire the borrowed Downloads entry before this callback.
-    if (!alive.current || panelRef.current !== 'add' || !addOwner.current || addIntent.current.generation !== addGeneration || addIntent.current.context !== context) return;
+    if (!alive.current || !isEntryPanel(panelRef.current) || !addOwner.current || addIntent.current.generation !== addGeneration || addIntent.current.context !== context) return;
     close(); onComplete?.();
   };
   const signOutAccountAction = action('sign-out-account', t('action.signOut'), async () => {
@@ -163,14 +212,62 @@ export function useServersRoute(props: ServersRouteProps) {
     forgetBody: forgetting ? t('accounts.servers.forgetBody', {server: captured.name}) : undefined,
     toggleRemove: () => setRemoveDownloads(value => !value), confirm: confirmSheet, dismiss: dismissSheet} : undefined;
 
-  const capture = (next: 'sign-out-server' | 'forget-server') => (value: SavedServer) => {void run(async () => {
-    const state = await nativeAppSessions.read(), found = state.servers.find(item => item.connection.pin.serverId === value.id);
-    if (!found || found.connection.session.sessionFamilyId !== value.familyId || found.connection.pin.fingerprint !== value.fingerprint)
-      throw Object.assign(new Error('native_server_changed'), {code: 'cancelled'});
-    setCaptured({session: found, name: value.name}); setPanel(next);
-  });};
-  const select = (value: {id: string}) => {void run(async () => {await nativeAccounts.switchServer(value.id); onComplete?.();});};
-  const refresh = () => {void run(async () => {const value = await nativeAccounts.snapshot(); if (alive.current) setServers(value);});};
+  // On a TV's Switch server Settings page (embedded), the panels that fill the screen open this route on their own panel.
+  // They open outside run(): a busy turn ending would ask for the chooser's start while the opened route is on top.
+  const opens = embedded ? openPanel : undefined;
+  const openHosted = (server: HostedServer) => {
+    if (panelRef.current !== 'servers' || busyRef.current || busy || context && !context.current()) return;
+    if (opens) {opens('connect-hosted', server); return;}
+    retireAdd(); panelRef.current = 'connect-hosted';
+    setConnectingHosted(server); setError(undefined);
+    setAddGeneration(value => value + 1); setPanel('connect-hosted');
+  };
+  const capture = (next: 'sign-out-server' | 'forget-server') => (value: ServerRow) => {
+    if (value.saved === false) return;
+    void run(async () => {
+      const state = await nativeAppSessions.read(), found = state.servers.find(item => item.connection.pin.serverId === value.id);
+      if (!found || found.connection.session.sessionFamilyId !== value.familyId || found.connection.pin.fingerprint !== value.fingerprint)
+        throw Object.assign(new Error('native_server_changed'), {code: 'cancelled'});
+      setCaptured({session: found, name: value.name}); setPanel(next);
+    });
+  };
+  const select = (value: ServerRow) => {
+    if (value.saved === false) {openHosted(value.hosted); return;}
+    void run(async () => {await nativeAccounts.switchServer(value.id); onComplete?.();});
+  };
+  const refresh = () => {
+    void run(async () => {
+      setRefreshing(true);
+      directoryAbort.current?.abort();
+      const controller = directoryAbort.current = new AbortController();
+      const attempt = ++directoryAttempt.current;
+      const owned = ++snapshotRead.current;
+      try {
+        const value = await nativeAccounts.snapshot();
+        if (!alive.current || controller.signal.aborted) return;
+        if (owned === snapshotRead.current) setSavedServers(value);
+        if (!accountChecked) await accountCredentials.synchronize().catch(() => {});
+        if (!alive.current || controller.signal.aborted || directoryAttempt.current !== attempt) return;
+        if (!accountCredentials.getSnapshot().session) {
+          setHostedServers([]); setDirectoryError(undefined); return;
+        }
+        if (typeof nativeAccounts.porticoDirectory !== 'function') return;
+        setDirectoryError(undefined);
+        try {
+          const listed = await nativeAccounts.porticoDirectory(controller.signal);
+          if (!alive.current || controller.signal.aborted || directoryAttempt.current !== attempt) return;
+          setHostedServers(listed ?? []); setDirectoryError(undefined);
+        } catch (failure) {
+          if (!alive.current || controller.signal.aborted || directoryAttempt.current !== attempt) return;
+          if (presentError(failure, 'portico-account').silent) return;
+          setDirectoryError(failure);
+        }
+      } finally {
+        if (directoryAbort.current === controller) directoryAbort.current = undefined;
+        if (alive.current) setRefreshing(false);
+      }
+    });
+  };
   const add = () => {void run(async () => {openAdd();});};
   const linkTV = () => setPanel('consent-kind');
   const signOutAccount = async (open: (session: {accountId: string; familyId: string}) => void) => {
@@ -183,9 +280,6 @@ export function useServersRoute(props: ServersRouteProps) {
   const openSignOutAccount = (scope: {accountId: string; familyId: string}) => {setAccountScope(scope); setPanel('sign-out-account');};
   const signOutPortico = () => {void run(() => signOutAccount(openSignOutAccount));};
 
-  // On a TV's Switch server Settings page (embedded), the panels that fill the screen open this route on their own panel.
-  // They open outside run(): a busy turn ending would ask for the chooser's start while the opened route is on top.
-  const opens = embedded ? openPanel : undefined;
   // Embedded: the route opened on Sign out of Portico Account reads the scope itself once this has synchronized.
   const signOutFromSettings = (open: (panel: NativeServersPanel) => void) => {
     if (openingSignOut.current) return;
@@ -201,7 +295,7 @@ export function useServersRoute(props: ServersRouteProps) {
   const tvLinkTV = opens ? () => opens('consent-kind') : linkTV;
   const tvSignOutPortico = opens ? () => signOutFromSettings(opens) : signOutPortico;
 
-  return {tv: theme.isTV, panel, busy, errorBody, secondaryAction, back: onBack ? cancel : undefined, addGeneration, addDownloads, addBack, addComplete,
+  return {tv: theme.isTV, panel, busy, refreshing, errorBody, secondaryAction, back: onBack ? cancel : undefined, addGeneration, addDownloads, addBack, addComplete, connectingHosted,
     signOutAccountAction, localConsentOffered, consentUnavailable, consentPortico: consentKind === 'portico', chooseLocalConsent, choosePorticoConsent, code, changeCode, reviewAction, previewFacts, reviewTitle, approveAction, deny,
     done, doneAction, sheet, servers, select, signOut: capture('sign-out-server'), forget: capture('forget-server'), refresh, add, linkTV, signOutPortico,
     accountHeld, owner, tvAdd, tvLinkTV, tvSignOutPortico};

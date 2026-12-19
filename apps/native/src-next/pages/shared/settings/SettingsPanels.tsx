@@ -71,7 +71,7 @@ function ProfilesPanel({context, t, openRoute}: NativeSettingsPanelDeps) {
 function ServersPanel({context, t, openRoute}: NativeSettingsPanelDeps) {
   const theme = useTheme();
   // connect-24: a TV's Switch server page is the chooser itself, drawn in Settings.
-  return theme.isTV ? <ServersRoute context={context} embedded openPanel={initialPanel => openRoute({kind: 'servers', initialPanel})}/>
+  return theme.isTV ? <ServersRoute context={context} embedded openPanel={(initialPanel, connectServer) => openRoute({kind: 'servers', initialPanel, ...(connectServer ? {connectServer} : {})})}/>
     : <SettingsRow first testID="settings-panel-servers" label={t('settings.section.servers')} value={context.serverName}
       onPress={() => openRoute({kind: 'servers'})}/>;
 }

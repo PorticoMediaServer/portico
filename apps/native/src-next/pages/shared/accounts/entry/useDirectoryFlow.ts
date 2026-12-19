@@ -37,6 +37,8 @@ type DirectoryFlowParams = {
   memberOperation: MutableRefObject<NativeServerSignIn | undefined>;
   resetRef: MutableRefObject<() => void>;
   inspectRef: MutableRefObject<(origin?: string) => Promise<NativeServerSignIn | undefined>>;
+  onBackRef: MutableRefObject<(() => void) | undefined>;
+  initialHostedServer?: HostedServer;
   retireInvitationSwitch: () => void;
   retireOwnerRecoveryContact: () => void;
   retireOwnerReset: () => void;
@@ -55,13 +57,15 @@ export function useDirectoryFlow(params: DirectoryFlowParams) {
   const {
     stage, busy, error, appActive, activeRef, lifetime, busyRef, acting, adoptingTV, stageRef,
     operation, account, accountScope, invitationSwitch, invitationIntent, memberMoveRef, memberOperation,
-    resetRef, inspectRef, retireInvitationSwitch, retireOwnerRecoveryContact, retireOwnerReset, retireRecovery,
+    resetRef, inspectRef, onBackRef, initialHostedServer, retireInvitationSwitch, retireOwnerRecoveryContact, retireOwnerReset, retireRecovery,
     consume, setStage, setBusy, setError, setPassword, setServer, setAccountEnded,
   } = params;
   const paramsRef = useRef(params);
   paramsRef.current = params;
   const [servers, setServers] = useState<HostedServer[]>([]);
-  const [target, setTarget] = useState<HostedServer>();
+  const [target, setTarget] = useState<HostedServer | undefined>(initialHostedServer);
+  const initialHostedRef = useRef(initialHostedServer);
+  const startedInitialHosted = useRef(false);
   const [retryIn, setRetryIn] = useState(20);
   const [directoryList, setDirectoryList] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle');
   const directoryAttempt = useRef(0);
@@ -138,7 +142,8 @@ export function useDirectoryFlow(params: DirectoryFlowParams) {
 
   const connectDirectory = (value: HostedServer, automatic = false, expectedTarget = value) => {
     if (busyRef.current || acting.current || adoptingTV.current || !lifetime.current) return;
-    if (automatic && (stageRef.current !== 'servers' || targetRef.current !== expectedTarget || !activeRef.current || !servers.includes(value))) return;
+    if (automatic && (stageRef.current !== 'servers' || targetRef.current !== expectedTarget || !activeRef.current
+      || !(servers.includes(value) || value === initialHostedRef.current))) return;
     stopRetry(); targetRef.current = value;
     if (!automatic) {retryDelay.current = 20; setRetryIn(20);}
     remainingRetry.current = retryDelay.current;
@@ -163,7 +168,30 @@ export function useDirectoryFlow(params: DirectoryFlowParams) {
     })();
   };
   directoryConnectRef.current = connectDirectory;
-  const chooseAnother = () => cancelDirectory();
+  const chooseAnother = () => {
+    cancelDirectory();
+    if (initialHostedRef.current) onBackRef.current?.();
+  };
+
+  useEffect(() => {
+    if (!initialHostedServer || startedInitialHosted.current) return;
+    startedInitialHosted.current = true;
+    let active = true;
+    const credentials = nativeAccounts.accountCredentials();
+    void credentials.synchronize().then(() => {
+      if (!active || !lifetime.current || stageRef.current !== 'servers') return;
+      const session = credentials.getSnapshot().session;
+      if (!session) {
+        onBackRef.current?.();
+        return;
+      }
+      accountScope.current = {accountId: session.account.id, familyId: session.familyId};
+      directoryConnectRef.current(initialHostedServer);
+    }, failure => {
+      if (active && lifetime.current && stageRef.current === 'servers') setError(failure);
+    });
+    return () => {active = false;};
+  }, [accountScope, initialHostedServer, lifetime, onBackRef, setError, stageRef]);
 
   const directoryView = stage === 'servers' ? directoryFailure(target, error) : 'other';
   const hostedWaiting = stage === 'servers' && !!target && error instanceof HostedSignInUnavailable;
@@ -176,12 +204,18 @@ export function useDirectoryFlow(params: DirectoryFlowParams) {
       if (retired || !lifetime.current || stageRef.current !== 'servers' || accountScope.current !== directoryScope) return;
       const live = credentials.getSnapshot().session;
       if (live?.account.id === directoryScope.accountId && live.familyId === directoryScope.familyId) return;
-      retired = true; resetRef.current(); // retire this view; canonical owner alone ends credentials
-      if (credentials.getSnapshot().ended) setAccountEnded(true);
+      retired = true;
+      if (initialHostedRef.current) {
+        cancelDirectory();
+        onBackRef.current?.();
+      } else {
+        resetRef.current(); // retire this view; canonical owner alone ends credentials
+        if (credentials.getSnapshot().ended) setAccountEnded(true);
+      }
     };
     const off = credentials.subscribe(changed); changed(); return off;
     // resetRef keeps one identity for this entry, so the stage and scope alone reopen this view.
-  }, [accountScope, directoryScope, lifetime, resetRef, setAccountEnded, stage, stageRef]);
+  }, [accountScope, cancelDirectory, directoryScope, lifetime, onBackRef, resetRef, setAccountEnded, stage, stageRef]);
 
   const offlineRows = stage === 'servers' && directoryList === 'ready' ? directoryRows(servers) : [];
   const allDirectoryOffline = offlineRows.length > 0 && offlineRows.every(row => row.offline);

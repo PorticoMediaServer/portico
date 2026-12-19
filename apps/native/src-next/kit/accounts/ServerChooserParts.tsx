@@ -24,7 +24,7 @@ export function ServerGroup({title, children}: {title: string; children: ReactNo
   </View>;
 }
 
-export function ServerChooserRow({server, selected = false, busy, onSelect, onMenu}: {server: ServerRow; selected?: boolean; busy: boolean; onSelect: () => void; onMenu: () => void}) {
+export function ServerChooserRow({server, selected = false, busy, onSelect, onMenu}: {server: ServerRow; selected?: boolean; busy: boolean; onSelect: () => void; onMenu?: () => void}) {
   const theme = useTheme(), t = defaultI18n.t;
   // The ⋯ button keeps a few points inside the card's edge; flush, its round surface ran into the card's border.
   return <View style={{flexDirection: 'row', alignItems: 'center', paddingRight: 8, borderBottomWidth: 1, borderBottomColor: theme.colors.lineSoft}}>
@@ -36,8 +36,8 @@ export function ServerChooserRow({server, selected = false, busy, onSelect, onMe
         <Text style={[theme.type.rowHelp, {color: theme.colors.textSecondary}]}>{serverRowDetail(server)}</Text></View>
       {!selected && <Icon name="i-right" size={16} color={theme.colors.textTertiary}/>}
     </Focusable>
-    <Button testID={`phone-server-menu-${server.id}`} variant="icon" iconOnly size="compact" icon="i-more" disabled={busy}
-      accessibilityLabel={t('next.browse.native.moreFor', {title: server.name})} onPress={onMenu} style={{minWidth: 42, paddingHorizontal: 8}}/>
+    {server.saved !== false && onMenu && <Button testID={`phone-server-menu-${server.id}`} variant="icon" iconOnly size="compact" icon="i-more" disabled={busy}
+      accessibilityLabel={t('next.browse.native.moreFor', {title: server.name})} onPress={onMenu} style={{minWidth: 42, paddingHorizontal: 8}}/>}
   </View>;
 }
 
