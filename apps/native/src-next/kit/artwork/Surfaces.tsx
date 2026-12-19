@@ -1,5 +1,5 @@
 import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {Animated, Platform, StyleSheet, View} from 'react-native';
+import {Animated, StyleSheet, View} from 'react-native';
 import Reanimated from 'react-native-reanimated';
 import Svg, {Defs, LinearGradient, Mask, RadialGradient, Rect, Stop} from 'react-native-svg';
 import {useTheme} from '../theme';
@@ -100,33 +100,71 @@ function ArtScrims({phone, side, bottom = true, bottomAt = 0.42, top = false, ph
   const [measured, setMeasured] = useState<Readonly<{width: number; height: number}>>();
   const size = explicitSize ?? measured;
   const tvFadeStops = tvSide && tvSideBottomFade > 0 ? easedFadeStops(tvSideBottomFade) : undefined;
-  const keplerTvSideFade = tvSide && tvSideBottomFade > 0 && (Platform?.OS as string | undefined) === 'kepler';
-  const svgNode = <Svg accessible={false} pointerEvents="none" width={size?.width ?? '100%'} height={size?.height ?? '100%'} viewBox="0 0 1000 1000" preserveAspectRatio="none">
-    <Defs>
-      {bottom ? <LinearGradient id="art-bottom" x1="0" y1="100%" x2="0" y2="0"><Stop offset="0" stopColor={colors.ink}/><Stop offset={bottomAt} stopColor={colors.ink} stopOpacity={0}/></LinearGradient> : null}
-      {side ? <LinearGradient id="art-side"><Stop offset="0" stopColor={colors.ink}/><Stop offset={phone ? 0.48 : 0.38} stopColor={colors.ink} stopOpacity={0}/></LinearGradient> : null}
-      {top ? <LinearGradient id="art-top" x1="0" y1="0" x2="0" y2="100%"><Stop offset="0" stopColor={colors.ink} stopOpacity={0.4}/><Stop offset="0.35" stopColor={colors.ink} stopOpacity={0}/></LinearGradient> : null}
-      {phoneOverlay ? <LinearGradient id="phone-overlay" x1="0" y1="0" x2="0" y2="100%">{spec.hero.scrim.phoneOverlay.map(stop => <Stop key={stop.at} offset={stop.at} stopColor={colors.ink} stopOpacity={stop.alpha}/>)}</LinearGradient> : null}
-      {tvSide ? <LinearGradient id="art-tv-side" x1="0%" y1="0%" x2="100%" y2="0%">{spec.hero.scrim.tvLeft.map(stop => <Stop key={stop.at} offset={stop.at} stopColor={colors.ink} stopOpacity={stop.alpha}/>)}</LinearGradient> : null}
-      {tvFadeStops && !keplerTvSideFade ? <>
-        <LinearGradient id="art-tv-side-bottom" x1="0%" y1="100%" x2="0%" y2="0%">
-          {tvFadeStops.map(stop => <Stop key={stop.offset} offset={stop.offset} stopColor="#fff" stopOpacity={stop.opacity}/>)}
-        </LinearGradient>
-        <Mask id="art-tv-side-mask" x="0" y="0" width="1000" height="1000" maskUnits="userSpaceOnUse" maskType="alpha">
-          <Rect width="1000" height="1000" fill="url(#art-tv-side-bottom)"/>
-        </Mask>
-      </> : null}
-    </Defs>
-    {bottom ? <Rect width="1000" height="1000" fill="url(#art-bottom)"/> : null}
-    {side ? <Rect width="1000" height="1000" fill="url(#art-side)"/> : null}
-    {top ? <Rect width="1000" height="1000" fill="url(#art-top)"/> : null}
-    {phoneOverlay ? <Rect width="1000" height="1000" fill="url(#phone-overlay)"/> : null}
-    {tvSide ? <Rect width="1000" height="1000" fill="url(#art-tv-side)" mask={tvFadeStops && !keplerTvSideFade ? 'url(#art-tv-side-mask)' : undefined}/> : null}
-  </Svg>;
   return <View pointerEvents="none" style={StyleSheet.absoluteFillObject} onLayout={explicitSize ? undefined : event => {const {width: w, height: h} = event.nativeEvent.layout; if (w > 0 && h > 0) setMeasured(prev => prev?.width === w && prev.height === h ? prev : {width: w, height: h});}}>
-    {keplerTvSideFade ? <ArtworkAlphaMask leftOpaqueAt={0} bottomOpaqueAt={tvSideBottomFade} width={size?.width} height={size?.height}>{svgNode}</ArtworkAlphaMask> : svgNode}
+    <Svg accessible={false} pointerEvents="none" width={size?.width ?? '100%'} height={size?.height ?? '100%'} viewBox="0 0 1000 1000" preserveAspectRatio="none">
+      <Defs>
+        {bottom ? <LinearGradient id="art-bottom" x1="0" y1="100%" x2="0" y2="0"><Stop offset="0" stopColor={colors.ink}/><Stop offset={bottomAt} stopColor={colors.ink} stopOpacity={0}/></LinearGradient> : null}
+        {side ? <LinearGradient id="art-side"><Stop offset="0" stopColor={colors.ink}/><Stop offset={phone ? 0.48 : 0.38} stopColor={colors.ink} stopOpacity={0}/></LinearGradient> : null}
+        {top ? <LinearGradient id="art-top" x1="0" y1="0" x2="0" y2="100%"><Stop offset="0" stopColor={colors.ink} stopOpacity={0.4}/><Stop offset="0.35" stopColor={colors.ink} stopOpacity={0}/></LinearGradient> : null}
+        {phoneOverlay ? <LinearGradient id="phone-overlay" x1="0" y1="0" x2="0" y2="100%">{spec.hero.scrim.phoneOverlay.map(stop => <Stop key={stop.at} offset={stop.at} stopColor={colors.ink} stopOpacity={stop.alpha}/>)}</LinearGradient> : null}
+        {tvSide ? <LinearGradient id="art-tv-side" x1="0%" y1="0%" x2="100%" y2="0%">{spec.hero.scrim.tvLeft.map(stop => <Stop key={stop.at} offset={stop.at} stopColor={colors.ink} stopOpacity={stop.alpha}/>)}</LinearGradient> : null}
+        {tvFadeStops ? <>
+          <LinearGradient id="art-tv-side-bottom" x1="0%" y1="100%" x2="0%" y2="0%">
+            {tvFadeStops.map(stop => <Stop key={stop.offset} offset={stop.offset} stopColor="#fff" stopOpacity={stop.opacity}/>)}
+          </LinearGradient>
+          <Mask id="art-tv-side-mask" x="0" y="0" width="1000" height="1000" maskUnits="userSpaceOnUse" maskType="alpha">
+            <Rect width="1000" height="1000" fill="url(#art-tv-side-bottom)"/>
+          </Mask>
+        </> : null}
+      </Defs>
+      {bottom ? <Rect width="1000" height="1000" fill="url(#art-bottom)"/> : null}
+      {side ? <Rect width="1000" height="1000" fill="url(#art-side)"/> : null}
+      {top ? <Rect width="1000" height="1000" fill="url(#art-top)"/> : null}
+      {phoneOverlay ? <Rect width="1000" height="1000" fill="url(#phone-overlay)"/> : null}
+      {tvSide ? <Rect width="1000" height="1000" fill="url(#art-tv-side)" mask={tvFadeStops ? 'url(#art-tv-side-mask)' : undefined}/> : null}
+    </Svg>
   </View>;
 }
+
+const LITE_HERO_SHARP_HEIGHT_RATIO = 0.82;
+const LITE_HERO_BOTTOM_STOPS = Object.freeze([
+  {at: 0, alpha: 0},
+  {at: 0.36, alpha: 0},
+  {at: 0.50, alpha: 0.18},
+  {at: 0.62, alpha: 0.48},
+  {at: 0.72, alpha: 0.80},
+  {at: 0.78, alpha: 0.95},
+  {at: LITE_HERO_SHARP_HEIGHT_RATIO, alpha: 1},
+  {at: 1, alpha: 1},
+] as const);
+
+/** Single static SVG scrim for motion.lite TV hardware (Fire TV Vega OS / low-RAM Android TV):
+ *  uses two plain LinearGradients (zero RNCMaskedView, zero SVG <Mask>, zero CSS linear-gradient)
+ *  over a full-width sharp backdrop so both left readability and bottom dissolve stay seamless
+ *  across the full 1080p canvas with zero ANR or frame-time stalls. */
+const LiteHeroSvgScrims = React.memo(function LiteHeroSvgScrims({width, height}: Readonly<{width?: number; height?: number}>) {
+  const {colors, spec} = useTheme();
+  const explicitSize = typeof width === 'number' && width > 0 && typeof height === 'number' && height > 0
+    ? {width, height} : undefined;
+  const leftStops = spec.hero.scrim.tvLeft.at(-1)?.at === 1
+    ? spec.hero.scrim.tvLeft
+    : [...spec.hero.scrim.tvLeft, {at: 1, alpha: 0}];
+  return <Svg accessible={false} pointerEvents="none"
+    width={explicitSize?.width ?? '100%'} height={explicitSize?.height ?? '100%'}
+    viewBox="0 0 1000 1000" preserveAspectRatio="none"
+    style={StyleSheet.absoluteFillObject}>
+    <Defs>
+      <LinearGradient id="lite-tv-left" x1="0%" y1="0%" x2="100%" y2="0%">
+        {leftStops.map(stop => <Stop key={stop.at} offset={stop.at} stopColor={colors.ink} stopOpacity={stop.alpha}/>)}
+      </LinearGradient>
+      <LinearGradient id="lite-tv-bottom" x1="0%" y1="0%" x2="0%" y2="100%">
+        {LITE_HERO_BOTTOM_STOPS.map(stop => <Stop key={stop.at} offset={stop.at} stopColor={colors.ink} stopOpacity={stop.alpha}/>)}
+      </LinearGradient>
+    </Defs>
+    <Rect width="1000" height="1000" fill="url(#lite-tv-left)"/>
+    <Rect width="1000" height="1000" fill="url(#lite-tv-bottom)"/>
+  </Svg>;
+});
 
 /** An ink overlay drawn from a token's stops, top to bottom, using a native linear-gradient (zero SVG or layout re-measure). */
 function OverlayStops({stops}: {id: string; stops: readonly Readonly<{at: number; alpha: number}>[]}) {
@@ -208,14 +246,16 @@ export function AmbientArt({source, sources, foreground, palette, treatment = 'h
   const defaultPalette = {first: theme.colors.accentDeep, second: theme.colors.generatedGreen};
   // ambient-v1 is already blurred by the server. Android TV never runs a live blur filter.
   const allowLiveBlur = !theme.isTV;
-  const fgFraction = foregroundFraction !== undefined ? foregroundFraction : phone ? 1 : foregroundWidth;
+  const liteMaskedHero = maskedHero && lite;
+  const fgFraction = liteMaskedHero ? 1 : foregroundFraction !== undefined ? foregroundFraction : phone ? 1 : foregroundWidth;
   const sharpWidth = width !== undefined && !(phoneTitle || pageWash) ? width * fgFraction : width;
+  const sharpHeight = liteMaskedHero && height !== undefined ? Math.round(height * LITE_HERO_SHARP_HEIGHT_RATIO) : height;
   const washWidthFactor = person ? 1.4 : music ? 1.5 : wash && list.length > 1 ? 0.7 : cover ? 1.3 : 1.24;
   const washHeightFactor = person ? 1.4 : music ? 1.5 : cover ? 1.6 : wash ? 1.3 : 1.24;
   const washWidth = width !== undefined ? width * washWidthFactor : undefined;
   const washHeight = height !== undefined ? height * washHeightFactor : undefined;
   const sharp = <Reanimated.View style={[StyleSheet.absoluteFillObject, foregroundStyle]}>
-    <Artwork source={foreground} width={sharpWidth} height={height} style={StyleSheet.absoluteFillObject} visible={visible} priority={priority} arrivalDurationMs={arrivalDurationMs} shimmer={false} position={position ?? (desktop && treatment === 'title' ? {x: 0.3, y: 0.25} : {x: phone ? 0.38 : 0.5, y: 0.3})}
+    <Artwork source={foreground} width={sharpWidth} height={sharpHeight} style={StyleSheet.absoluteFillObject} visible={visible} priority={priority} arrivalDurationMs={arrivalDurationMs} shimmer={false} position={position ?? (desktop && treatment === 'title' ? {x: 0.3, y: 0.25} : {x: phone ? 0.38 : 0.5, y: 0.3})}
       onReady={onReady} onError={onError} onStatusChange={onStatusChange}/>
   </Reanimated.View>;
   const fallback = <>
@@ -270,8 +310,14 @@ export function AmbientArt({source, sources, foreground, palette, treatment = 'h
   }
   // Any page/hero wash without a sharp foreground over StandardBackdrop (library/Saved headers, tablet album/artist/book/
   // person/series washes, or heroes with backdrops disabled) dissolves out by alpha to 0 at its box's foot instead of
-  // painting solid ink over the lighter teal-navy ambient canvas.
+  // painting solid ink over the lighter teal-navy ambient canvas. On motion.lite (1 GiB Vega/Fire TV), skip RNCMaskedView
+  // to avoid JSReactThread ANRs and let the gentle blurred wash span the full canvas over StandardBackdrop.
   if (!foreground && !music && treatment !== 'cover') {
+    if (lite) {
+      return <View pointerEvents="none" accessible={false} testID={testID} style={[StyleSheet.absoluteFillObject, {overflow: 'hidden', width, height}, style]}>
+        {fallback}{washes}
+      </View>;
+    }
     return <View pointerEvents="none" accessible={false} testID={testID} style={[StyleSheet.absoluteFillObject, {width, height}, style]}>
       <ArtworkAlphaMask leftOpaqueAt={0} bottomOpaqueAt={HERO_FADE.washBottomOpaqueAt} width={width} height={height}><View style={[StyleSheet.absoluteFillObject, {overflow: 'hidden'}]}>{fallback}{washes}</View></ArtworkAlphaMask>
     </View>;
@@ -284,11 +330,22 @@ export function AmbientArt({source, sources, foreground, palette, treatment = 'h
     </View>
     <OverlayStops id="phone-hero-overlay" stops={PHONE_HERO_OVERLAY}/>
   </View>;
-  // Wide tablet & TV heroes (Home, Title, Collection): wash, foreground art, and the left readability scrim all dissolve
-  // smoothly to alpha 0 before the hero's foot and left edge so StandardBackdrop continues underneath with zero seam.
-  // Explicit width/height keep the single persistent TVBackdropStage mask allocation static on lite-tier hardware (Vega/Fire TV)
-  // without relying on CSS linear-gradient scrims that Kepler ignores or hard-edged ink cutoffs.
+  // Wide tablet & TV heroes (Home, Title, Collection):
+  // - Full tier: wash, foreground art, and the left readability scrim all dissolve smoothly to alpha 0 before the hero's
+  //   foot and left edge so StandardBackdrop continues underneath with zero seam.
+  // - Lite tier (1 GiB Fire TV Vega OS / low-RAM Android TV): avoids RNCMaskedView (which stalls JSReactThread into ANR
+  //   on Vega) and spans the sharp backdrop across the full width (zero left cutoff) with a single static <Svg> dual
+  //   LinearGradient overlay that dissolves seamlessly to ink across the full 1080p canvas (zero horizon seam).
   if (maskedHero) {
+    if (lite) {
+      return <View pointerEvents="none" accessible={false} testID={testID} style={[StyleSheet.absoluteFillObject, {overflow: 'hidden', width, height}, style]}>
+        {fallback}{washes}
+        <View style={[{position: 'absolute', top: 0, left: 0, right: 0, height: `${LITE_HERO_SHARP_HEIGHT_RATIO * 100}%`, overflow: 'hidden'}, foregroundFrameStyle]}>
+          {sharp}
+        </View>
+        <LiteHeroSvgScrims width={width} height={height}/>
+      </View>;
+    }
     return <View pointerEvents="none" accessible={false} testID={testID} style={[StyleSheet.absoluteFillObject, {overflow: 'hidden', width, height}, style]}>
       <ArtworkAlphaMask leftOpaqueAt={0} bottomOpaqueAt={HERO_FADE.washBottomOpaqueAt} width={width} height={height}><View style={[StyleSheet.absoluteFillObject, {overflow: 'hidden'}]}>{fallback}{washes}</View></ArtworkAlphaMask>
       <View style={[{position: 'absolute', top: 0, right: 0, height: '100%',

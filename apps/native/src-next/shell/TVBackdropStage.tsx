@@ -50,16 +50,17 @@ export const TVBackdropStage = React.memo(function TVBackdropStage({
     () => artPath ? {id: artPath, title: '', artPath} : undefined,
     [artPath],
   );
+  const backdropHeight = motion.lite ? heroSpec.tvHome.canvasHeight : tvFocusHeroSpec.backdropHeight;
   const renderArtwork = useCallback((candidate: StageCandidate, context: ArtworkRenderContext) => (
     <HomeHeroArt
       ambient={runtime.ambient(candidate.artPath)}
       picture={showBackdrops ? runtime.artwork(candidate.artPath) : undefined}
       context={context}
       width={heroSpec.tvHome.canvasWidth}
-      height={tvFocusHeroSpec.backdropHeight}
+      height={backdropHeight}
       visible={effectiveVisible}
     />
-  ), [effectiveVisible, runtime, showBackdrops]);
+  ), [backdropHeight, effectiveVisible, runtime, showBackdrops]);
 
   if (!entry) return null;
 
@@ -70,7 +71,7 @@ export const TVBackdropStage = React.memo(function TVBackdropStage({
       entry={entry}
       visible={effectiveVisible}
       topScrim={Boolean(activeSpec?.topScrim)}
-      height={tvFocusHeroSpec.backdropHeight}
+      height={backdropHeight}
       renderArtwork={renderArtwork}
     />
     {motion.lite ? (

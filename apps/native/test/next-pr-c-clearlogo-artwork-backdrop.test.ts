@@ -171,7 +171,7 @@ test('Artwork keeps pictureSource and resizeMode strictly immutable across onLoa
   }
 });
 
-test('Surfaces AmbientArt on motion.lite keeps explicit-sized alpha masks with transparent fallback and skips fallback fade for cached backdrops', async () => {
+test('Surfaces AmbientArt on motion.lite skips RNCMaskedView, spans full-width sharp art with static SVG LinearGradient scrims, and skips fallback fade for cached backdrops', async () => {
   const theme = createTheme({isTV: true, width: 1920});
   let lite = true;
   let timings = 0;
@@ -199,19 +199,32 @@ test('Surfaces AmbientArt on motion.lite keeps explicit-sized alpha masks with t
   const art = {uri: 'https://example.test/bd', cacheKey: 'bd'};
   const ambient = {uri: 'https://example.test/amb', url: '/amb', cacheKey: 'amb', variant: 'ambient-v1', version: 'a'.repeat(64), maxEdge: 64};
 
-  // Lite tier maskedHero -> keeps explicit-sized ArtworkAlphaMask (so Kepler/Vega dissolves smoothly into
-  // StandardBackdrop on both left and bottom edges without relying on unsupported experimental_backgroundImage)
-  // while keeping fallback transparent and skipping JS-thread Animated.timing.
+  // Lite tier maskedHero -> 0 ArtworkAlphaMask (avoids Vega RNCMaskedView ANR), full-width sharp layer (zero left seam),
+  // static dual-LinearGradient <Svg> (zero <Mask>, zero CSS linear-gradient), transparent fallback, and zero fallback fade.
   let tree: any;
-  const host = createFabricHookHost(() => {tree = mod.AmbientArt({source: ambient, foreground: art, treatment: 'hero', width: 1920, height: 900});});
+  const host = createFabricHookHost(() => {tree = mod.AmbientArt({source: ambient, foreground: art, treatment: 'hero', width: 1920, height: 1080});});
   await host.mount();
   await act(() => {});
   try {
     const all = nodes(tree);
-    const masks = all.filter(n => n.type === 'ArtworkAlphaMask');
-    assert.equal(masks.length, 2, 'lite tier keeps explicit-sized alpha masks so left and bottom edges dissolve seamlessly');
-    assert.equal(masks[0]!.props.width, 1920);
-    assert.equal(masks[0]!.props.height, 900);
+    assert.equal(all.filter(n => n.type === 'ArtworkAlphaMask').length, 0, 'lite tier mounts zero RNCMaskedView instances');
+    const sharpArtwork = all.find(n => n.type === 'Artwork' && n.props.source === art)!;
+    assert.equal(sharpArtwork.props.width, 1920, 'lite hero sharp backdrop spans full 1920px width (zero vertical left edge)');
+    assert.equal(sharpArtwork.props.height, Math.round(1080 * 0.82), 'lite hero sharp backdrop matches 82% bottom dissolve height');
+    const scrimEl = all.find(n => typeof n.type === 'object' && typeof n.type?.type === 'function')!;
+    let scrimTree: any;
+    const scrimHost = createFabricHookHost(() => {scrimTree = scrimEl.type.type(scrimEl.props);});
+    await scrimHost.mount();
+    await act(() => {});
+    try {
+      const scrimNodes = nodes(scrimTree);
+      assert.equal(scrimNodes.some(n => n.type === 'Svg'), true, 'lite hero uses native Svg scrims');
+      assert.equal(scrimNodes.some(n => n.type === 'Mask'), false, 'lite hero avoids unsupported SVG <Mask>');
+      const gradients = scrimNodes.filter(n => n.type === 'LinearGradient');
+      assert.deepEqual(gradients.map(g => g.props.id), ['lite-tv-left', 'lite-tv-bottom']);
+    } finally {
+      await scrimHost.unmount();
+    }
     const fallbackView = all.find(n => n.type === 'AnimatedView')!;
     assert.equal(flat(fallbackView.props.style).backgroundColor, 'transparent', 'lite hero fallback stays transparent over StandardBackdrop');
     const ambientArt = all.find(n => n.type === 'Artwork' && n.props.sized === true)!;
@@ -219,6 +232,18 @@ test('Surfaces AmbientArt on motion.lite keeps explicit-sized alpha masks with t
     assert.equal(timings, 0, 'lite tier skips JS-thread fallback Animated.timing');
   } finally {
     await host.unmount();
+  }
+
+  // Lite tier wash-only hero (e.g. showBackdrops === false) -> zero RNCMaskedView and full-canvas wash.
+  let washOnlyTree: any;
+  const washOnlyHost = createFabricHookHost(() => {washOnlyTree = mod.AmbientArt({source: ambient, treatment: 'hero', width: 1920, height: 1080});});
+  await washOnlyHost.mount();
+  await act(() => {});
+  try {
+    const washNodes = nodes(washOnlyTree);
+    assert.equal(washNodes.filter(n => n.type === 'ArtworkAlphaMask').length, 0, 'lite wash-only hero mounts zero RNCMaskedView');
+  } finally {
+    await washOnlyHost.unmount();
   }
 
   // Cover treatment without an image (e.g. GenreTile) sits on raised card surface instead of sinking into page ink.
