@@ -679,7 +679,7 @@ export class V1QueuePlayer implements QueueController {
       if (context?.recoverEnded !== false && e instanceof PlaybackApiError && (e.status === 404 || e.status === 410 || e.code === 'session_ended') && this.header?.current) {
         const p = this.playback.getSnapshot();
         const retained = session.discTitle && choices.versionId === undefined ? {versionId: session.versionId, discTitle: session.discTitle} : {};
-        await this.restartCurrent(p.pendingSeek?.positionSeconds ?? (p.phase === 'idle' ? undefined : p.positionSeconds), {...this.playback.playbackChoices(), ...choices, ...retained}, p.intent === 'paused' ? 'paused' : 'playing', true, context);
+        await this.restartCurrent(this.playback.recoveryTarget() ?? (p.phase === 'idle' ? undefined : p.positionSeconds), {...this.playback.playbackChoices(), ...choices, ...retained}, p.intent === 'paused' ? 'paused' : 'playing', true, context);
         requireSessionChangeCurrent(context);
         if (context && (this.disposed || sequence !== this.changeSequence || this.generation !== generation + 1
           || this.header?.id !== session.queue?.queueId || this.header?.current?.entryId !== session.queue?.entryId)) throw new DOMException('Playback change retired', 'AbortError');

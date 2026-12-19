@@ -144,7 +144,6 @@ func (h *HLS) watchWindow(
 			exhausted := limit >= 0 && window.produced >= limit-1 && limit < h.timelines[id].count()-1
 			if exhausted {
 				window.throttled = true
-				h.cancelRenditionsLocked(id)
 				h.mu.Unlock()
 				cancel()
 				return false
@@ -161,7 +160,6 @@ func (h *HLS) watchWindow(
 					return true
 				}
 				window.throttled = true
-				h.cancelRenditionsLocked(id)
 				h.mu.Unlock()
 				cancel()
 				return false

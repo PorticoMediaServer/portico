@@ -101,3 +101,35 @@ test('a start the server is converting waits through both windows and begins by 
   assert.equal(service.getSnapshot().phase, 'ready');
   service.leave();
 });
+
+test('quality switch and failure while a mid-playback presentation is still starting preserve position instead of resetting to 0:00', async () => {
+  const service = setup({seekTimeoutMs: 60_000, startupTimeoutMs: 60_000});
+  await service.play('movie');
+  const s = service.getSnapshot();
+  service.ready(s.intentId);
+  assert.ok(service.seekApplied(s.intentId, s.pendingSeek!.revision, 30, 'playing'));
+  service.fact(s.intentId, 43, 'playing');
+
+  // Switch Original -> 720p at 0:43 (gen 2 starts at 43s and stalls before ready/seekApplied).
+  const gen2: PlaybackSession = {...service.getSnapshot().session!, generation: 2, streamUrl: '/v1/media/720p/master.m3u8', resumeSeconds: 43};
+  assert.equal(service.installPresentation(gen2), true);
+  assert.equal(service.getSnapshot().phase, 'starting');
+  assert.equal(service.getSnapshot().pendingSeek?.positionSeconds, 43);
+  assert.equal(service.getSnapshot().positionSeconds, 43);
+
+  // Even if gen 2's seek failed before switching 720p -> 480p, position stays at 43s.
+  service.seekFailed(s.intentId, service.getSnapshot().pendingSeek!.revision, 'Seek timed out');
+  assert.equal(service.getSnapshot().failedSeek?.positionSeconds, 43);
+
+  const gen3: PlaybackSession = {...gen2, generation: 3, streamUrl: '/v1/media/480p/master.m3u8', resumeSeconds: 43};
+  assert.equal(service.installPresentation(gen3), true);
+  assert.equal(service.getSnapshot().pendingSeek?.positionSeconds, 43);
+  assert.equal(service.getSnapshot().positionSeconds, 43);
+
+  // If a starting presentation fails before seekApplied, snapshot.positionSeconds keeps the saved place (43s, not 0:00).
+  service.fail(s.intentId, 'The server ended this stream.');
+  assert.equal(service.getSnapshot().phase, 'error');
+  assert.equal(service.getSnapshot().positionSeconds, 43);
+  assert.equal(service.recoveryTarget(), 43);
+  service.leave();
+});
