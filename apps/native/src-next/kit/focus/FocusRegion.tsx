@@ -270,22 +270,34 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
   const regionTarget = (id: string) => (leaves ? activeRegistry.entryTarget(id) : undefined) ?? activeRegistry.host(id);
   const edgeProps: Pick<ViewProps, 'nextFocusUp' | 'nextFocusDown' | 'nextFocusLeft' | 'nextFocusRight'> = {};
   const order = regionId && (config?.orientation === 'horizontal' || config?.orientation === 'vertical') ? activeRegistry.order(regionId) : undefined;
+  const address: FocusAddress | undefined = regionId && childId ? {regionId, childId} : undefined;
+  const selfHandle = leaves && address ? nativeHandle(activeRegistry.child(address)) : null;
   if (config && childId) {
+    const key = {up: 'nextFocusUp', down: 'nextFocusDown', left: 'nextFocusLeft', right: 'nextFocusRight'} as const;
+    const singleChild = config.order?.length === 1 && config.order[0] === childId;
     for (const direction of ['up', 'down', 'left', 'right'] as const) {
       // A region without its own edge in this direction takes its parent's when it leaves through the parent's side
       // (a choice matrix inside Settings rows: Left goes to the page column, never by geometry to search, D11).
       const own = config.edges?.[direction], target = own ?? (config.orientation === 'free' || config.stops?.[direction] ? undefined : inherited?.[direction]);
-      if (!target || config.hold) continue;
-      if (config.orientation === 'horizontal' && (direction === 'left' && order?.[0] !== childId || direction === 'right' && order?.at(-1) !== childId)) continue;
-      if (config.orientation === 'vertical' && (direction === 'up' && order?.[0] !== childId || direction === 'down' && order?.at(-1) !== childId)) continue;
-      const handle = nativeHandle(regionTarget(target));
-      if (handle != null) {
-        const key = {up: 'nextFocusUp', down: 'nextFocusDown', left: 'nextFocusLeft', right: 'nextFocusRight'} as const;
-        edgeProps[key[direction]] = handle;
+      if (config.hold) continue;
+      if (target) {
+        if (config.orientation === 'horizontal' && (direction === 'left' && order?.[0] !== childId || direction === 'right' && order?.at(-1) !== childId)) continue;
+        if (config.orientation === 'vertical' && (direction === 'up' && order?.[0] !== childId || direction === 'down' && order?.at(-1) !== childId)) continue;
+        const handle = nativeHandle(regionTarget(target));
+        if (handle != null) edgeProps[key[direction]] = handle;
+      } else if (leaves && selfHandle != null && config.stops?.[direction]) {
+        // Android TV Fabric (`HostPlatformViewProps.cpp`) omits `trapFocus*` from `getDiffProps`,
+        // while `nextFocus*` is always diffed. Self-clamping unambiguous boundary stops prevents
+        // Android FocusFinder from leaking diagonally onto adjacent regions (e.g. rail <-> page).
+        const onBoundary = singleChild
+          || (direction === 'up' && (config.orientation === 'horizontal' || config.orientation === 'vertical' && order?.[0] === childId))
+          || (direction === 'down' && (config.orientation === 'horizontal' || config.orientation === 'vertical' && order?.at(-1) === childId))
+          || (direction === 'left' && (config.orientation === 'vertical' || config.orientation === 'horizontal' && order?.[0] === childId))
+          || (direction === 'right' && (config.orientation === 'vertical' || config.orientation === 'horizontal' && order?.at(-1) === childId));
+        if (onBoundary) edgeProps[key[direction]] = selfHandle;
       }
     }
   }
-  const address: FocusAddress | undefined = regionId && childId ? {regionId, childId} : undefined;
   if (address && !config?.hold) {
     for (const [direction, target] of Object.entries(activeRegistry.destinations(address))) {
       const host = 'regionId' in target ? regionTarget(target.regionId) : activeRegistry.child({regionId: address.regionId, childId: target.childId});

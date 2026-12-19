@@ -889,3 +889,92 @@ test('UX-25 (tvOS): entering TVRail from Films lands directly on Films, clears a
     await h.dispose();
   }
 });
+
+for (const platform of ['android', 'tvos'] as const) {
+  test(`BUG-007 (${platform}): overflowing 14-library TVRail stays strictly inside the rail on rapid vertical traversal, clamps cleanly at Search/Owner, and enters cleanly on Left from Customize Home`, async () => {
+    const libraries = Array.from({length: 14}, (_, index) => ({
+      id: `lib-${index}`,
+      name: index === 5 ? 'Music' : `Library ${index}`,
+      kind: index === 5 ? 'music' : index % 2 === 0 ? 'movie' : 'show',
+    }));
+    const h = await createTVShellHarness({
+      initialDestination: {kind: 'home'},
+      libraries,
+      platform,
+    });
+    try {
+      const railOrder = [
+        'search',
+        'home',
+        'saved',
+        ...libraries.map(library => `library:${library.id}`),
+        'settings',
+        ids.profile,
+      ];
+      const railId = (key: string) => registryModule.focusTestID(ids.rail, key);
+
+      // 1. Focus Home in the rail (as in BUG-007 step 1).
+      await h.engine.focus('home-card-solo-leveling');
+      await h.engine.settle();
+      await h.engine.press('left');
+      h.flushFrames();
+      await h.engine.settle();
+      assert.equal(h.engine.focused, railId('home'), 'Left from Home card lands on Home in overflowing TVRail');
+      h.assertRailLockstep(true, 'overflowing rail open on Home');
+
+      // 2. Rapidly press Down all the way from Home through all 14 libraries -> Settings -> Owner, plus 3 overshoot presses.
+      // Never bounces back up (e.g. to Music) and never escapes sideways onto Customize Home!
+      for (let index = 2; index < railOrder.length; index++) {
+        await h.engine.press('down');
+        assert.equal(h.engine.focused, railId(railOrder[index]!), `rapid Down step ${index - 1} reaches ${railOrder[index]}`);
+        assert.equal(h.registry.capture()?.regionId, ids.rail, `focus stays inside TVRail at ${railOrder[index]}`);
+        assert.notEqual(h.engine.focused, 'home-customize', `never escapes to Customize Home at ${railOrder[index]}`);
+      }
+      for (let extra = 0; extra < 3; extra++) {
+        await h.engine.press('down');
+        assert.equal(h.engine.focused, railId(ids.profile), `extra Down ${extra + 1} clamps cleanly on Owner/Profile`);
+      }
+      await h.engine.press('left');
+      assert.equal(h.engine.focused, railId(ids.profile), 'Left on Owner/Profile clamps cleanly inside TVRail');
+
+      // 3. Rapidly press Up all the way back to Search, plus 3 overshoot presses.
+      for (let index = railOrder.length - 2; index >= 0; index--) {
+        await h.engine.press('up');
+        assert.equal(h.engine.focused, railId(railOrder[index]!), `rapid Up reaches ${railOrder[index]}`);
+      }
+      for (let extra = 0; extra < 3; extra++) {
+        await h.engine.press('up');
+        assert.equal(h.engine.focused, railId('search'), `extra Up ${extra + 1} clamps cleanly on Search`);
+      }
+
+      // 4. Move back down to Owner, then return to Home and navigate to Customize Home at the bottom of Home.
+      await h.engine.focus(railId(ids.profile));
+      await h.engine.settle();
+      await h.engine.press('right');
+      await h.engine.settle();
+      assert.equal(h.engine.focused, 'home-card-solo-leveling', 'Right returns to Home card');
+      h.assertRailLockstep(false, 'overflowing rail closed cleanly');
+
+      await h.engine.press('down');
+      await h.engine.settle();
+      assert.equal(h.engine.focused, 'home-customize', 'Down reaches Customize Home at bottom of Home');
+
+      // Down and Right on Customize Home clamp cleanly on Customize Home.
+      await h.engine.press('down');
+      assert.equal(h.engine.focused, 'home-customize', 'Down on Customize Home clamps cleanly');
+      await h.engine.press('right');
+      assert.equal(h.engine.focused, 'home-customize', 'Right on Customize Home clamps cleanly');
+
+      // 5. Press Left from Customize Home -> enters TVRail cleanly on Home and expands shell + rail in lockstep!
+      await h.engine.press('left');
+      h.flushFrames();
+      await h.engine.settle();
+      assert.equal(h.engine.focused, railId('home'), 'Left from Customize Home enters overflowing TVRail cleanly on Home');
+      assert.equal(h.registry.capture()?.regionId, ids.rail);
+      h.assertRailLockstep(true, 'overflowing rail expanded cleanly after Left from Customize Home');
+      assert.ok(h.observedRailDestinations().every(d => d === undefined || d.length > 0), 'destinations prop is never []');
+    } finally {
+      await h.dispose();
+    }
+  });
+}

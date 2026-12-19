@@ -73,7 +73,10 @@ export function useSnap(): (() => void) | undefined {
   }, [scroller, mark]);
 }
 
-type ScrollProps = React.ComponentProps<typeof Vega.ScrollView> & {snapToItemPadding?: number};
+type ScrollProps = Omit<React.ComponentProps<typeof Vega.ScrollView>, 'snapToAlignment'> & {
+  snapToAlignment?: React.ComponentProps<typeof Vega.ScrollView>['snapToAlignment'] | 'item';
+  snapToItemPadding?: number;
+};
 type ScrollNode = React.ComponentRef<typeof Vega.ScrollView>;
 
 const SnapScroll = forwardRef<ScrollNode, ScrollProps>(function SnapScroll(
@@ -118,9 +121,9 @@ const SnapScroll = forwardRef<ScrollNode, ScrollProps>(function SnapScroll(
 const snaps = (props: {snapToAlignment?: unknown}): boolean => props.snapToAlignment === 'item';
 
 const ScrollViewShim = forwardRef<ScrollNode, ScrollProps>(function ScrollView(props, ref) {
-  return snaps(props) ? <SnapScroll ref={ref} {...props} /> : <Vega.ScrollView ref={ref} {...props} />;
+  return snaps(props) ? <SnapScroll ref={ref} {...props} /> : <Vega.ScrollView ref={ref} {...(props as React.ComponentProps<typeof Vega.ScrollView>)} />;
 });
-export const ScrollView = ScrollViewShim as unknown as typeof Vega.ScrollView;
+export const ScrollView = ScrollViewShim as unknown as React.ForwardRefExoticComponent<ScrollProps & React.RefAttributes<Vega.ScrollView>>;
 export type ScrollView = Vega.ScrollView;
 
 const snapScroll = (props: ScrollProps): React.ReactElement => <SnapScroll {...props} />;
