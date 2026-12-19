@@ -488,7 +488,8 @@ export function useTVLibrary(props: LibraryProps) {
   const vertical = useFocusAnchor(false, active.visible && discoverRows, 'start');
   const {anchor: anchorVertical, move: moveVertical} = vertical;
   const topBleed = tvFocusHeroSpec.rowsTopBleed;
-  const defaultViewportHeight = heroSpec.tvHome.canvasHeight - tvFocusHeroSpec.home.height;
+  const discoverHeaderHeight = 128;
+  const defaultViewportHeight = heroSpec.tvHome.canvasHeight - (tvFocusHeroSpec.discover?.height ?? 272) - discoverHeaderHeight;
   const shelfPositions = useRef(new Map<string, {y: number; height: number}>());
   const rowsTopRef = useRef<number | undefined>(undefined);
   const contentHeightRef = useRef<number>(defaultViewportHeight);
@@ -510,7 +511,10 @@ export function useTVLibrary(props: LibraryProps) {
     const entryId = nativeLibraryEntryKey(entry);
     setFocusedDiscover(previous => previous?.libraryId === id && previous.rowId === shelfRowId && previous.entryId === entryId
       ? previous : {libraryId: id, rowId: shelfRowId, entryId});
+    // Horizontal Left/Right moves inside the same shelf must never re-invoke vertical row anchoring.
+    const sameShelf = focusedShelfRef.current === shelfRowId;
     focusedShelfRef.current = shelfRowId;
+    if (sameShelf) return;
     requestAnimationFrame(() => {
       if (props.activation.getSnapshot().visible && focusedShelfRef.current === shelfRowId) anchorShelfRef.current(shelfRowId);
     });
@@ -518,11 +522,18 @@ export function useTVLibrary(props: LibraryProps) {
   const onMixFocus = useCallback((cardId: string) => {
     rememberShelf(mixId, cardId);
     // Keep last-focused media item's hero intact when focusing the mixes row; still anchor the row into view.
+    const sameShelf = focusedShelfRef.current === mixId;
     focusedShelfRef.current = mixId;
+    if (sameShelf) return;
     requestAnimationFrame(() => {
       if (props.activation.getSnapshot().visible && focusedShelfRef.current === mixId) anchorShelfRef.current(mixId);
     });
   }, [mixId, props.activation, rememberShelf]);
+  const onDiscoverContentHeight = useCallback((height: number) => {
+    if (!Number.isFinite(height) || height <= 0 || Math.abs(contentHeightRef.current - height) < 1) return;
+    contentHeightRef.current = height;
+    if (props.activation.getSnapshot().visible && focusedShelfRef.current) anchorShelfRef.current(focusedShelfRef.current);
+  }, [props.activation]);
   const onShelfLayout = useCallback((shelfId: string): ViewProps['onLayout'] => event => {
     const relative = event.nativeEvent.layout;
     shelfPositions.current.set(shelfId, relative);
@@ -567,8 +578,8 @@ export function useTVLibrary(props: LibraryProps) {
     style: vertical.scrollStyle,
     onScroll: vertical.onScroll,
     onScrollBeginDrag: vertical.stop,
-    onContentHeight: (height: number) => {contentHeightRef.current = height;},
-  } : undefined, [hasDiscoverMedia, vertical.onScroll, vertical.scrollRef, vertical.scrollStyle, vertical.stop]);
+    onContentHeight: onDiscoverContentHeight,
+  } : undefined, [hasDiscoverMedia, onDiscoverContentHeight, vertical.onScroll, vertical.scrollRef, vertical.scrollStyle, vertical.stop]);
   return {...view, failure, emptyState, gridId, toolbarId, tabsId, stateId, tabChosen: tabChosen.current === active.revision,
     tabs: {...view.tabs, region: {id: tabsId, entry: state.tab.id, enabled: active.visible,
       screenStart: allowShelfFocus && startRegion && startChild ? shelfEntry : undefined,

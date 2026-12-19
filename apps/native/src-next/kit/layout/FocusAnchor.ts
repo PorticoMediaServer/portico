@@ -10,6 +10,7 @@ export function useFocusAnchor(horizontal: boolean, ownsFocus = true, alignment:
   const {isTV} = useTheme(), motion = useMotion();
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
   const offset = useSharedValue(0), target = useSharedValue(0), driving = useSharedValue(false), requests = useSharedValue(0);
+  const settledTarget = useSharedValue(0), animating = useSharedValue(false), anchored = useSharedValue(false), lastCorrectedOffset = useSharedValue(-1);
   const opacity = useSharedValue(1);
   const opacityStyle = useAnimatedStyle(() => ({opacity: opacity.value}));
   const scrollStyle = motion.reduce ? opacityStyle : undefined;
@@ -37,24 +38,53 @@ export function useFocusAnchor(horizontal: boolean, ownsFocus = true, alignment:
   useAnimatedReaction(() => driving.value ? {value: target.value, requests: requests.value} : null, next => {
     if (next) scrollTo(scrollRef, horizontal ? next.value : 0, horizontal ? 0 : next.value, false);
   }, [horizontal]);
+  // Reconcile any unexpected native OS focus-scroll drift (Android requestChildRectangleOnScreen,
+  // Kepler Volta focus-reveal, UIScrollView focus scroll) back to the exact anchored vertical target.
+  useAnimatedReaction(
+    () => !horizontal && isTV && alignment === 'start' && anchored.value && !animating.value
+      ? {actual: offset.value, expected: settledTarget.value}
+      : null,
+    next => {
+      if (next && Math.abs(next.actual - next.expected) > 1 && next.actual !== lastCorrectedOffset.value) {
+        lastCorrectedOffset.value = next.actual;
+        scrollTo(scrollRef, 0, next.expected, false);
+      }
+    },
+    [alignment, horizontal, isTV],
+  );
   const onScroll = useAnimatedScrollHandler(event => {offset.value = horizontal ? event.contentOffset.x : event.contentOffset.y;});
   const move = useCallback((next: number, immediate = false) => {
     destination.current = next;
     // Native focus and the destination move immediately; only the newly positioned
     // scrolling surface fades. Direct finger scrolling never enters this path.
     if (motion.reduce && Math.abs(next - offset.value) >= .5) {opacity.value = 0; opacity.value = withTiming(1, motion.timing());}
+    settledTarget.value = next;
+    anchored.value = true;
+    lastCorrectedOffset.value = -1;
     requests.value += 1;
     driving.value = false;
     cancelAnimation(target);
     target.value = offset.value;
     driving.value = true;
-    target.value = motion.transforms && !immediate ? withTiming(next, motion.timing('slow', repeatStroke.current ? 'linear' : 'inOut')) : next;
-  }, [driving, motion, offset, opacity, requests, target]);
+    const animate = motion.transforms && !immediate;
+    animating.value = animate;
+    target.value = animate
+      ? withTiming(next, motion.timing('slow', repeatStroke.current ? 'linear' : 'inOut'), () => {'worklet'; animating.value = false;})
+      : next;
+  }, [anchored, animating, driving, lastCorrectedOffset, motion, offset, opacity, requests, settledTarget, target]);
   const anchor = useCallback((start: number, size: number, viewport: number, extent: number, leading = 0, trailing = 0) => {
     move(alignment === 'start' ? Math.max(0, Math.min(Math.max(0, extent - viewport), start - leading))
       : anchoredOffset(start, size, viewport, offset.value, extent, leading, trailing));
   }, [alignment, move, offset]);
-  const stop = useCallback(() => {driving.value = false; cancelAnimation(target); cancelAnimation(opacity); opacity.value = 1;}, [driving, opacity, target]);
+  const stop = useCallback(() => {
+    driving.value = false;
+    anchored.value = false;
+    animating.value = false;
+    lastCorrectedOffset.value = -1;
+    cancelAnimation(target);
+    cancelAnimation(opacity);
+    opacity.value = 1;
+  }, [anchored, animating, driving, lastCorrectedOffset, opacity, target]);
   const previouslyOwnedFocus = useRef(ownsFocus);
   useEffect(() => {
     const leftFocus = previouslyOwnedFocus.current && !ownsFocus;
@@ -70,9 +100,9 @@ export function useFocusAnchor(horizontal: boolean, ownsFocus = true, alignment:
   useEffect(() => {
     if (previousTransforms.current === motion.transforms) return;
     previousTransforms.current = motion.transforms;
-    if (!motion.transforms && driving.value) {cancelAnimation(target); target.value = destination.current; opacity.value = 0; opacity.value = withTiming(1, motion.timing());}
+    if (!motion.transforms && driving.value) {cancelAnimation(target); animating.value = false; settledTarget.value = destination.current; target.value = destination.current; opacity.value = 0; opacity.value = withTiming(1, motion.timing());}
     if (motion.transforms) {cancelAnimation(opacity); opacity.value = 1;}
-  }, [driving, motion, opacity, target]);
+  }, [animating, driving, motion, opacity, settledTarget, target]);
   useEffect(() => () => {stop(); if (release.current) clearTimeout(release.current);}, [stop]);
   return {scrollRef, scrollStyle, offset, onScroll, move, anchor, stop, repeating};
 }

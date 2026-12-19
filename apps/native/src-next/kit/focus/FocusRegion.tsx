@@ -159,6 +159,10 @@ const Region = forwardRef<View, FocusRegionProps>(function Region({id, entry, en
       sentDestination.current = undefined;
       return;
     }
+    // On Kepler, `setDestinations` updates React state inside the TVFocusGuideView shim; while a
+    // memory region already owns focus, intra-region moves do not need to re-render the guide tree.
+    // Once focus leaves (`!ownsFocus`), the remembered entry handle is pushed once.
+    if (platformOS() === 'kepler' && ownsFocus && entryPolicy !== 'entry' && !clearingEntryGuide && sentEnabled.current === enabled) return;
     const target = entryPolicy === 'entry' && ownsFocus ? undefined : registry.entryTarget(id);
     // Imperative destination API accepts real host handles (installed RN TV types).
     const handle = nativeHandle(target), host = native.current;
@@ -245,12 +249,27 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
   }, [activeRegistry, disabled, native, preferredBlocked, wanted]);
   const config = activeRegistry && regionId ? activeRegistry.config(regionId) : undefined;
   const inherited = activeRegistry && regionId ? inheritedEdges(activeRegistry, regionId) : undefined;
+  const order = activeRegistry && regionId && (config?.orientation === 'horizontal' || config?.orientation === 'vertical') ? activeRegistry.order(regionId) : undefined;
+  const activeEdgeTargets: string[] = [];
+  if (config && childId && !config.hold && !(config.grid || config.timeGrid)) {
+    for (const direction of ['up', 'down', 'left', 'right'] as const) {
+      const target = config.edges?.[direction] ?? (config.orientation === 'free' || config.stops?.[direction] ? undefined : inherited?.[direction]);
+      if (!target) continue;
+      if (config.orientation === 'horizontal' && (direction === 'left' && order?.[0] !== childId || direction === 'right' && order?.at(-1) !== childId)) continue;
+      if (config.orientation === 'vertical' && (direction === 'up' && order?.[0] !== childId || direction === 'down' && order?.at(-1) !== childId)) continue;
+      activeEdgeTargets.push(target);
+    }
+  } else if (activeRegistry && regionId && !config?.hold) {
+    for (const target of Object.values({...inherited, ...config?.edges})) {
+      if (target) activeEdgeTargets.push(target);
+    }
+  }
   // Edge props below also point at neighbour regions from destinations(); a
   // neighbour host that attaches later must republish them.
   const neighbours = activeRegistry && regionId && childId && !config?.hold
     ? Object.values(activeRegistry.destinations({regionId, childId})).flatMap(target => 'regionId' in target ? [target.regionId] : []) : undefined;
   const dependencyKey = activeRegistry && regionId
-    ? JSON.stringify([...new Set([...Object.values({...inherited, ...config?.edges}).filter((id): id is string => !!id), ...(neighbours ?? [])])])
+    ? JSON.stringify([...new Set([...activeEdgeTargets, ...(neighbours ?? [])])])
     : '';
   const dependencies = useMemo<readonly string[]>(() => dependencyKey ? JSON.parse(dependencyKey) : emptyDeps, [dependencyKey]);
   // Structure, edge hosts and (in grids) this cell's own focus: never another cell's focus move.
@@ -285,7 +304,6 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
     return (leaves ? activeRegistry.entryTarget(id) : undefined) ?? activeRegistry.host(id);
   };
   const edgeProps: Pick<ViewProps, 'nextFocusUp' | 'nextFocusDown' | 'nextFocusLeft' | 'nextFocusRight'> = {};
-  const order = regionId && (config?.orientation === 'horizontal' || config?.orientation === 'vertical') ? activeRegistry.order(regionId) : undefined;
   const address: FocusAddress | undefined = regionId && childId ? {regionId, childId} : undefined;
   const selfHandle = leaves && address ? nativeHandle(activeRegistry.child(address)) : null;
   const isCellGrid = !!(config?.grid || config?.timeGrid);

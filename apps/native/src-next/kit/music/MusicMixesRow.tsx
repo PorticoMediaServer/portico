@@ -1,12 +1,14 @@
-import React, {useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject} from 'react';
+import React, {useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject} from 'react';
 import {ScrollView, StyleSheet, Text, View} from 'react-native';
 import Svg, {Defs, RadialGradient, Rect, Stop} from 'react-native-svg';
+import {frameSpec} from '@portico/design';
 import {defaultI18n} from '../../../../../packages/i18n/src';
 import {Artwork} from '../artwork';
 import {Focusable} from '../controls';
 import {textLines, useTheme} from '../theme';
 import {browseType} from '../browse/presentation';
 import {FocusRegion} from '../focus';
+import {FrameRhythm} from '../frames/metrics';
 import {MenuRow, SidePanel} from '../overlays';
 import type {NativeMusicMixRow, NativeMusicMixesCaller, NativeMusicMixesPort} from '../../screens/destinations/music/mixes';
 import {mixSaveOnServer} from '../../../../../packages/client-core/src/music-mixes-controller';
@@ -70,7 +72,7 @@ export function MusicMixesRow({port, artwork, reportError, title = t('music.mixe
   onReady?: () => void;
   onLayout?: React.ComponentProps<typeof View>['onLayout'];
 }) {
-  const theme = useTheme(), snapshot = useSyncExternalStore(port.subscribe, port.getSnapshot);
+  const theme = useTheme(), framed = useContext(FrameRhythm), snapshot = useSyncExternalStore(port.subscribe, port.getSnapshot);
   const revision = useSyncExternalStore(port.subscribeRevision, port.getRevision);
   const [caller, setCaller] = useState<NativeMusicMixesCaller | null>(null);
   const [menu, setMenu] = useState<Readonly<{row: NativeMusicMixRow; caller: NativeMusicMixesCaller; ref: RefObject<View | null>; scope: string | undefined}> | undefined>();
@@ -107,22 +109,35 @@ export function MusicMixesRow({port, artwork, reportError, title = t('music.mixe
   const leading = marginHorizontal ?? (theme.isTV ? theme.gutter : 16);
   const trailing = marginHorizontal ?? (theme.isTV ? theme.layout?.gutter?.tvRight ?? 96 : 16);
   const {clipLeft, trackLeading} = tvRowRailClip(theme.isTV, leading, theme.layout?.gutter?.tv ?? theme.gutter);
-  const cards = <TVRow><ScrollView horizontal showsHorizontalScrollIndicator={false} style={clipLeft ? {marginLeft: clipLeft, overflow: 'hidden'} : undefined}
-    contentContainerStyle={{paddingLeft: trackLeading, paddingRight: trailing, paddingVertical: theme.isTV ? 16 : 0}}>
+  const tvHeadingHeight = theme.isTV ? (theme.type.rowHeading.lineHeight ?? Math.ceil((theme.type.rowHeading.fontSize ?? 24) * 1.4)) : undefined;
+  const headingMarginBottom = framed ? frameSpec.rhythm.rowHeadingGap[theme.form] : 12;
+  const tvFocusPad = theme.isTV ? 16 : 0;
+  const scrollerStyle = [
+    framed && tvFocusPad ? {marginVertical: -tvFocusPad} : undefined,
+    clipLeft ? {marginLeft: clipLeft, overflow: 'hidden' as const} : undefined,
+  ].filter((entry): entry is NonNullable<typeof entry> => entry !== undefined);
+  const cards = <TVRow><ScrollView horizontal showsHorizontalScrollIndicator={false} style={scrollerStyle.length ? (scrollerStyle.length === 1 ? scrollerStyle[0] : scrollerStyle) : undefined}
+    contentContainerStyle={{paddingLeft: trackLeading, paddingRight: trailing, paddingVertical: tvFocusPad}}>
     {snapshot.rows.map(row => <MusicMixTile key={row.id} row={row} artwork={artwork} width={theme.isTV ? 200 : theme.platform === 'tablet' ? 210 : 186}
       disabled={!active || !caller} onFocus={() => onCardFocus?.(`music-mix:${row.id}`)} onPlay={() => play(row)}
       onMenu={ref => {if (caller?.lifetime.isCurrent()) setMenu({row, caller, ref, scope: focus?.id ?? focusScope});}}/>)}
   </ScrollView></TVRow>;
+  const headingRowStyle = {
+    marginLeft: leading, marginRight: trailing, marginBottom: headingMarginBottom,
+    flexDirection: 'row' as const, flexWrap: theme.isTV ? ('nowrap' as const) : ('wrap' as const), alignItems: 'baseline' as const, gap: 16,
+    ...(tvHeadingHeight !== undefined ? {height: tvHeadingHeight, overflow: 'hidden' as const} : {}),
+  };
+  const tvSingleLine = theme.isTV ? textLines?.(1) : undefined;
   const headingButton = onOpen && <Focusable disabled={!active} focusId="music-mixes-open" testID="music-mixes-open" accessibilityRole="button" accessibilityLabel={title} onPress={onOpen}
-    style={{marginLeft: leading, marginRight: trailing, marginBottom: 12, flexDirection: 'row', alignItems: 'baseline', gap: 16}}>
-    <Text style={[heading, {color: theme.colors.text}]}>{title}</Text>
-    <Text style={[sub, {color: theme.colors.textTertiary}]}>{t('music.mixesFromListening')}</Text>
+    style={headingRowStyle}>
+    <Text {...tvSingleLine} style={[heading, {color: theme.colors.text, includeFontPadding: false}]}>{title}</Text>
+    <Text {...tvSingleLine} style={[sub, {color: theme.colors.textTertiary, includeFontPadding: false}]}>{t('music.mixesFromListening')}</Text>
   </Focusable>;
-  return <View onLayout={onLayout} testID="music-mixes-row" style={{marginTop: theme.isTV ? 44 : theme.layoutMode === 'phone' ? 28 : 26}}>
+  return <View onLayout={onLayout} testID="music-mixes-row" style={framed ? undefined : {marginTop: theme.isTV ? 44 : theme.layoutMode === 'phone' ? 28 : 26}}>
     {onOpen ? focus ? <FocusRegion id={`${focus.id}.more`} enabled={active} entry="music-mixes-open" order={['music-mixes-open']}
-      edges={{up: focus.up, down: focus.id, left: focus.left}}>{headingButton}</FocusRegion> : headingButton : <View style={{marginLeft: leading, marginRight: trailing, marginBottom: 12, flexDirection: 'row', alignItems: 'baseline', gap: 16}}>
-      <Text style={[heading, {color: theme.colors.text}]}>{title}</Text>
-      <Text style={[sub, {color: theme.colors.textTertiary}]}>{t('music.mixesFromListening')}</Text>
+      edges={{up: focus.up, down: focus.id, left: focus.left}}>{headingButton}</FocusRegion> : headingButton : <View style={headingRowStyle}>
+      <Text {...tvSingleLine} style={[heading, {color: theme.colors.text, includeFontPadding: false}]}>{title}</Text>
+      <Text {...tvSingleLine} style={[sub, {color: theme.colors.textTertiary, includeFontPadding: false}]}>{t('music.mixesFromListening')}</Text>
     </View>}
     {focus ? <FocusRegion id={focus.id} enabled={active} orientation="horizontal" entry={`music-mix:${snapshot.rows[0]!.id}`}
       order={snapshot.rows.map(row => `music-mix:${row.id}`)} edges={{up: onOpen ? `${focus.id}.more` : focus.up, down: focus.down, left: focus.left}}>{cards}</FocusRegion> : cards}

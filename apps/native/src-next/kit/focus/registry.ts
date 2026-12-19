@@ -73,11 +73,20 @@ export function createFocusRegistry() {
   // In a grid the cell memory a move updates changes edges, but only the focused cell's edges are
   // ever read (the native engine reads them from the focused view): it alone is told.
   const childListeners = new Map<string, Set<() => void>>(), childRevisions = new Map<string, number>();
+  const childEdgeDeps = new Map<string, Set<{edges: readonly string[]; seen: number}>>();
   const childKey = (regionId: string, childId: string) => `${regionId}\u0000${childId}`;
   const hostListeners = new Map<string, Set<() => void>>(), hostRevisions = new Map<string, number>();
+  const entryStructureListeners = new Map<string, Set<() => void>>(), entryStructureRevisions = new Map<string, number>();
+  const entryRevisions = new Map<string, number>();
+  const lastResolvedEntry = new Map<string, Readonly<{host: FocusHost | undefined; leaf: FocusHost | undefined}>>();
   const entryDependents = new Map<string, Set<string>>();
   const retained = new Map<object, FocusSnapshot[]>(), memory = new Map<string, string>();
   let active: FocusSnapshot | undefined, lastFocus: FocusAddress | undefined, revision = 0, epoch = 0, recoveredEpoch = -1, requestSeq = 0;
+  const maxEntryRevision = (edges: readonly string[]) => {
+    let latest = 0;
+    for (const edge of edges) latest = Math.max(latest, entryRevisions.get(edge) ?? 0);
+    return latest;
+  };
   const emit = (ids: readonly (string | undefined)[], hostId?: string, kind: 'structure' | 'focus' = 'structure', focused?: FocusAddress) => {
     revision++;
     const affected = new Set<string>();
@@ -92,6 +101,22 @@ export function createFocusRegistry() {
     for (const id of affected) {
       if (regions.has(id) || scopedListeners.has(id)) scopedRevisions.set(id, revision);
       for (const listener of scopedListeners.get(id) ?? []) notify.add(listener);
+      const nextHost = entryTarget(id);
+      const nextLeafAddress = entryAddress(id);
+      const nextLeaf = nextLeafAddress ? regions.get(nextLeafAddress.regionId)?.children.get(nextLeafAddress.childId)?.host : undefined;
+      const previousResolved = lastResolvedEntry.get(id);
+      const entryChanged = previousResolved === undefined
+        ? (nextHost !== undefined || nextLeaf !== undefined)
+        : (previousResolved.host !== nextHost || previousResolved.leaf !== nextLeaf);
+      if (entryChanged) {
+        if (nextHost === undefined && nextLeaf === undefined && !regions.has(id)) lastResolvedEntry.delete(id);
+        else lastResolvedEntry.set(id, {host: nextHost, leaf: nextLeaf});
+        entryRevisions.set(id, revision);
+        if (kind === 'structure') {
+          if (regions.has(id) || entryStructureListeners.has(id)) entryStructureRevisions.set(id, revision);
+          for (const listener of entryStructureListeners.get(id) ?? []) notify.add(listener);
+        }
+      }
       const config = regions.get(id)?.config;
       if (kind === 'structure') {
         if (regions.has(id) || targetListeners.has(id)) targetRevisions.set(id, revision);
@@ -100,6 +125,24 @@ export function createFocusRegistry() {
         const key = childKey(id, focused.childId);
         childRevisions.set(key, revision);
         for (const listener of childListeners.get(key) ?? []) notify.add(listener);
+      }
+    }
+    if (kind === 'focus' && focused) {
+      // On Android TV / Vega (`entries=true`), only the newly focused child's outgoing `nextFocus*`
+      // edges can be read by the native engine. Refresh that child alone if any edge region's
+      // remembered entry changed since it last rendered, instead of waking 16-20 adjacent-row cards.
+      const key = childKey(focused.regionId, focused.childId);
+      const deps = childEdgeDeps.get(key);
+      if (deps) {
+        let stale = false;
+        for (const dep of deps) {
+          const latest = maxEntryRevision(dep.edges);
+          if (latest > dep.seen) {dep.seen = latest; stale = true;}
+        }
+        if (stale) {
+          childRevisions.set(key, revision);
+          for (const listener of childListeners.get(key) ?? []) notify.add(listener);
+        }
       }
     }
     if (hostId !== undefined) {
@@ -141,6 +184,25 @@ export function createFocusRegistry() {
       if (!callbacks!.size) {hostListeners.delete(id); if (!regions.has(id)) hostRevisions.delete(id);}
     };
   };
+  const subscribeEntryStructure = (id: string, listener: () => void) => {
+    let callbacks = entryStructureListeners.get(id);
+    if (!callbacks) {callbacks = new Set(); entryStructureListeners.set(id, callbacks);}
+    callbacks.add(listener);
+    return () => {
+      callbacks!.delete(listener);
+      if (!callbacks!.size) {entryStructureListeners.delete(id); if (!regions.has(id)) entryStructureRevisions.delete(id);}
+    };
+  };
+  const subscribeChildEdges = (key: string, edges: readonly string[]) => {
+    let deps = childEdgeDeps.get(key);
+    if (!deps) {deps = new Set(); childEdgeDeps.set(key, deps);}
+    const dep = {edges, seen: maxEntryRevision(edges)};
+    deps.add(dep);
+    return () => {
+      deps!.delete(dep);
+      if (!deps!.size) childEdgeDeps.delete(key);
+    };
+  };
   const removeEntryDependency = (id: string, entry: string | undefined) => {
     if (!entry) return;
     const dependents = entryDependents.get(entry);
@@ -161,6 +223,8 @@ export function createFocusRegistry() {
     if (!scopedListeners.has(id)) scopedRevisions.delete(id);
     if (!targetListeners.has(id)) targetRevisions.delete(id);
     if (!hostListeners.has(id)) hostRevisions.delete(id);
+    if (!entryStructureListeners.has(id)) entryStructureRevisions.delete(id);
+    if (!regions.has(id)) lastResolvedEntry.delete(id);
   };
   const region = (id: string): Region => {
     let value = regions.get(id);
@@ -332,17 +396,36 @@ export function createFocusRegistry() {
     getSnapshot: () => revision,
     subscribeRegion,
     regionSnapshot: (id: string) => scopedRevisions.get(id) ?? 0,
-    /** `entries`: also follow each edge region's own changes (its children, and focus moving in or out of it or within it,
-     * which moves its remembered entry), for a control that points at that region's entry leaf rather than its guide
-     * (Android TV, R1). A focus move elsewhere still notifies nobody that points at an unchanged region. */
+    /** `entries`: follow each edge region's entry leaf (Android TV & Vega, R1).
+     * When `childId` is supplied (every mounted TV control), intra-row focus moves in an adjacent
+     * region NEVER wake unfocused sibling cards: structural entry changes still publish immediately
+     * when the resolved entry leaf changes, and remembered-entry focus changes refresh ONLY the
+     * newly focused child on arrival (`didFocus`). */
     subscribeTarget(id: string | undefined, edges: readonly string[], listener: () => void, childId?: string, entries = false) {
-      const releases = [...new Set(edges)].flatMap(edge => entries ? [subscribeHost(edge, listener), subscribeRegion(edge, listener)] : [subscribeHost(edge, listener)]);
+      const uniqueEdges = [...new Set(edges)];
+      const useChildEdges = entries && id !== undefined && childId !== undefined;
+      const releases = uniqueEdges.flatMap(edge => useChildEdges
+        ? [subscribeHost(edge, listener), subscribeEntryStructure(edge, listener)]
+        : entries ? [subscribeHost(edge, listener), subscribeRegion(edge, listener)] : [subscribeHost(edge, listener)]);
       if (id !== undefined) releases.push(subscribeTargetRegion(id, listener));
-      if (id !== undefined && childId !== undefined) releases.push(subscribeChild(childKey(id, childId), listener));
+      if (id !== undefined && childId !== undefined) {
+        const key = childKey(id, childId);
+        releases.push(subscribeChild(key, listener));
+        if (useChildEdges && uniqueEdges.length) releases.push(subscribeChildEdges(key, uniqueEdges));
+      }
       return () => {for (const release of releases) release();};
     },
-    targetSnapshot: (id: string | undefined, edges: readonly string[], childId?: string, entries = false) => edges.reduce((latest, edge) => Math.max(latest, hostRevisions.get(edge) ?? 0, entries ? scopedRevisions.get(edge) ?? 0 : 0),
-      id === undefined ? 0 : Math.max(targetRevisions.get(id) ?? 0, childId === undefined ? 0 : childRevisions.get(childKey(id, childId)) ?? 0)),
+    targetSnapshot: (id: string | undefined, edges: readonly string[], childId?: string, entries = false) => {
+      const useChildEdges = entries && id !== undefined && childId !== undefined;
+      return edges.reduce(
+        (latest, edge) => Math.max(
+          latest,
+          hostRevisions.get(edge) ?? 0,
+          useChildEdges ? (entryStructureRevisions.get(edge) ?? 0) : entries ? (scopedRevisions.get(edge) ?? 0) : 0,
+        ),
+        id === undefined ? 0 : Math.max(targetRevisions.get(id) ?? 0, childId === undefined ? 0 : childRevisions.get(childKey(id, childId)) ?? 0),
+      );
+    },
     capture: (): FocusSnapshot | undefined => active && {...currentSnapshot(active), order: [...currentSnapshot(active).order]},
     /** Counts native focus events: a caller that asked for focus can tell a real arrival from the registry's last record. */
     focusEpoch: (): number => epoch,
