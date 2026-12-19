@@ -19,7 +19,7 @@ Every product in a release shares one SemVer version chosen by the person who st
   - Apple: `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION`;
   - desktop: `scripts/package-desktop.py build` invokes `release-version.py stamp --product desktop`;
   - Roku: `scripts/package-roku.py` stamps `major_version`, `minor_version` (from the `X.Y.Z` core, including SemVer prereleases), and `build_version` into the packaged manifest without modifying the working tree;
-  - Vega: `release-version.py stamp --product vega`.
+  - Vega: `scripts/package-vega.py build` (and `release-version.py stamp --product vega`) stamps both `apps/vega/manifest.toml` (`[package].version`) and `apps/vega/package.json` (`version`), passes `--build-version` / `--build-number` to `react-native build-vega`, and restores the working tree when packaging completes.
 - A build made by hand reports `0.0.0-dev` (or `0.0.0` for proof runs), never a real version, and is recognized as a dev build by the update checker so it never reports updates available.
 
 ## How a release is made
@@ -51,6 +51,7 @@ Every product in a release shares one SemVer version chosen by the person who st
 - **Android:** one Portico app signing key, shared by GitHub downloads and Google Play.
 - **Apple:** App Store Connect automatic signing for iPhone, iPad and Apple TV, and Developer ID plus notarisation for both the macOS server (`.app`, `.pkg`, and `.dmg`) and the macOS Desktop app (inside-out Hardened Runtime signing of nested `mpv` / `lib/*.dylib` and `Portico.app`, plus a signed and notarised `.dmg`).
 - **Roku:** `Portico-Roku.zip` is built deterministically in CI; signing to a Roku Channel Store `.pkg` is performed against a physical Roku in Developer Mode using `apps/roku/tools/sign-pkg.py`.
+- **Fire TV (Vega OS):** CI verifies tests, typecheck, manifest/icon/release-flag/licence integrity, and the production `kepler` Metro JS bundle. `.vpkg` release artifacts (`Portico-FireTV-Vega-armv7.vpkg` for Fire TV Stick HD / 4K Select) are built locally with the proprietary Amazon Vega SDK using `scripts/package-vega.py build` (optional local developer X.509 signing via `vpt sign --resign`; Amazon Appstore re-signs uploaded `.vpkg` files on ingestion).
 - Each signing step skips gracefully when its credentials aren't configured.
 
 ## The media tools (FFmpeg)
@@ -82,6 +83,7 @@ A Portico release is built from one commit on `main`; publishing its draft creat
 - A Linux amd64/arm64 server container image (`portico-server-image.oci.tar`) pushed to GitHub Container Registry on publish
 - Cross-platform Desktop apps: Windows x64 NSIS installer (`Portico-Desktop-Windows-x64.exe`), macOS Apple Silicon DMG (`Portico-Desktop-macOS-arm64.dmg`), Linux x64 `.deb` and `.rpm` (`portico-desktop-linux-x64.{deb,rpm}`), and GPL-2.0+ corresponding source archives for bundled `mpv` (+ MoltenVK)
 - Deterministic Roku release package (`Portico-Roku.zip`), validated against Channel Store requirements and ready for physical-Roku `.pkg` signing via `apps/roku/tools/sign-pkg.py`
+- Fire TV (Vega OS) release verification gate (tests, typecheck, manifest/icon/licence validation, and production `kepler` JS bundle); `.vpkg` packages for Amazon Appstore submission (`armv7`) are built locally with the Vega SDK via `scripts/package-vega.py build`
 - Android & Fire TV APKs/AAB, iOS & tvOS archives/IPAs, and their corresponding media engine and LGPL-2.1+ Apple subtitle source archives and notices
 
 Each server binary is built from an isolated copy of `server-next/` (`github.com/PorticoMediaServer/portico/server-next`, command `./cmd/portico-server`) and sealed with a signed manifest by [the release builder](scripts/build-server-release.py). The verifier checks its linked build identity and the Hosted Services root the binary uses. Every shipped build uses the same Go build tags from `scripts/release-build-tags.py`: `release`, plus the `portico_rar7z` and `portico_cb7` reader tags. The release is built and tested with those tags, and the verifier rejects any binary built with a different set.
