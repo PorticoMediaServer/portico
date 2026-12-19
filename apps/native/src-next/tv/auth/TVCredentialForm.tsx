@@ -1,5 +1,5 @@
-import React, {useRef} from 'react';
-import {View} from 'react-native';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {findNodeHandle, Platform, TVFocusGuideView, View} from 'react-native';
 import {tvAccountSpec} from '@portico/design';
 import {defaultI18n, type MessageId} from '../../../../../packages/i18n/src';
 import {Button, TextField} from '../../kit/controls';
@@ -17,11 +17,13 @@ export type TVCredentialFormProps = Readonly<{
   {kind: 'local'; serverName: string; usernamePlaceholder?: never}
 >;
 
-function CredentialField({id, label, value, onChangeText, password, placeholder, busy, onSubmitEditing}: {
+function CredentialField({id, label, value, onChangeText, password, placeholder, busy, onSubmitEditing, focusRef, nextFocusDown, onFocus}: {
   id: string; label: string; value: string; onChangeText: (value: string) => void; password?: boolean;
   placeholder?: string; busy: boolean; onSubmitEditing: () => void;
+  focusRef?: React.Ref<View>; nextFocusDown?: number; onFocus?: () => void;
 }) {
-  return <TextField focusId={id} label={label} accessibilityLabel={label} value={value} onChangeText={onChangeText} editable={!busy}
+  return <TextField focusId={id} focusRef={focusRef} nextFocusDown={nextFocusDown} onFocus={onFocus}
+    label={label} accessibilityLabel={label} value={value} onChangeText={onChangeText} editable={!busy}
     secureTextEntry={password === true} textContentType={password ? 'password' : 'username'}
     autoComplete={password ? 'current-password' : 'username'} importantForAutofill="yes"
     autoCapitalize="none" autoCorrect={false} placeholder={placeholder} underlineColorAndroid="transparent"
@@ -37,7 +39,40 @@ function CredentialForm(props: TVCredentialFormProps) {
   const initial = useRef(!username ? 'username' : !password ? 'password' : 'submit');
   const entryRevision = useTVBusyEntryRevision(busy);
   useDestinationEntryFocus({visible: !busy, intent: 'enter', revision: entryRevision}, {regionId: id, childId: initial.current});
+  const [passwordHost, setPasswordHost] = useState<View | null>(null);
+  const [submitHost, setSubmitHost] = useState<View | null>(null);
+  const submitReady = !busy && !!username && !!password;
+  const handleOf = (host: View | null) => host && typeof findNodeHandle === 'function' ? findNodeHandle(host) ?? undefined : undefined;
+  const passwordHandle = useMemo(() => handleOf(passwordHost), [passwordHost]);
+  const submitHandle = useMemo(() => submitReady ? handleOf(submitHost) : undefined, [submitHost, submitReady]);
+  // BUG-010: the wide fields sit over [Continue, Back] so Down from Password geometrically aligns closer to Back.
+  // Aim both nextFocusDown (Android TV / Vega) and an autoFocus TVFocusGuideView (tvOS) at Continue while enabled.
+  const actionAim = useMemo(() => submitHost && submitReady ? [submitHost] : [], [submitHost, submitReady]);
+  const busyRef = useRef(busy); busyRef.current = busy;
+  const focusTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const clearFocusTimer = useCallback(() => {
+    if (focusTimer.current !== undefined) {clearTimeout(focusTimer.current); focusTimer.current = undefined;}
+  }, []);
+  useEffect(() => {if (busy) clearFocusTimer();}, [busy, clearFocusTimer]);
+  useEffect(() => clearFocusTimer, [clearFocusTimer]);
+  const moveFocus = useCallback((childId: 'password' | 'submit') => {
+    clearFocusTimer();
+    registry.focus({regionId: id, childId});
+    // BUG-010: on tvOS, the modal keyboard finishes dismissing asynchronously after onSubmitEditing, which
+    // can overwrite a synchronous focus move back to Username. Re-assert once dismissal settles if needed.
+    if (Platform?.OS === 'ios') {
+      focusTimer.current = setTimeout(() => {
+        focusTimer.current = undefined;
+        if (!busyRef.current && registry.capture?.()?.childId !== childId) registry.focus({regionId: id, childId});
+      }, 250);
+    }
+  }, [clearFocusTimer, id, registry]);
   const t = defaultI18n.t, submit = () => {if (!busy && username && password) props.onSubmit();};
+  const actionStyle = {flexDirection: 'row', gap: tvAccountSpec.actionGap} as const;
+  const actionButtons = <>
+    <Button ref={setSubmitHost} focusId="submit" disabled={!submitReady} loading={busy ? true : undefined} onFocus={clearFocusTimer} onPress={submit}>{t(kind === 'portico' ? 'action.continue' : 'auth.signIn')}</Button>
+    <Button focusId="back" variant="glass" disabled={busy} onFocus={clearFocusTimer} onPress={props.onBack}>{t('action.back')}</Button>
+  </>;
   return <TVAuthLayout testID={`tv-${kind}-credentials`} portico={kind === 'portico'}
     title={props.kind === 'portico' ? t('auth.welcomeHome') : props.serverName}
     eyebrow={kind === 'local' ? t('accounts.signIn.to') : undefined}
@@ -47,14 +82,15 @@ function CredentialForm(props: TVCredentialFormProps) {
       <TVAccountFields>
         <CredentialField id="username" label={t(kind === 'portico' ? 'auth.usernameOrEmail' : 'auth.username')} value={username}
           onChangeText={props.onUsernameChange} placeholder={props.kind === 'portico' ? t(props.usernamePlaceholder) : undefined} busy={busy}
-          onSubmitEditing={() => {registry.focus({regionId: id, childId: 'password'});}}/>
-        <CredentialField id="password" label={t('auth.password')} value={password} onChangeText={props.onPasswordChange} password busy={busy}
-          onSubmitEditing={() => {registry.focus({regionId: id, childId: 'submit'});}}/>
+          nextFocusDown={passwordHandle}
+          onSubmitEditing={() => {moveFocus('password');}}/>
+        <CredentialField id="password" focusRef={setPasswordHost} label={t('auth.password')} value={password} onChangeText={props.onPasswordChange} password busy={busy}
+          nextFocusDown={submitHandle} onFocus={clearFocusTimer}
+          onSubmitEditing={() => {moveFocus('submit');}}/>
       </TVAccountFields>
-      <View style={{flexDirection: 'row', gap: tvAccountSpec.actionGap}}>
-        <Button focusId="submit" disabled={busy || !username || !password} loading={busy ? true : undefined} onPress={submit}>{t(kind === 'portico' ? 'action.continue' : 'auth.signIn')}</Button>
-        <Button focusId="back" variant="glass" disabled={busy} onPress={props.onBack}>{t('action.back')}</Button>
-      </View>
+      {TVFocusGuideView
+        ? <TVFocusGuideView autoFocus destinations={actionAim} style={actionStyle}>{actionButtons}</TVFocusGuideView>
+        : <View style={actionStyle}>{actionButtons}</View>}
     </FocusRegion>
   </TVAuthLayout>;
 }

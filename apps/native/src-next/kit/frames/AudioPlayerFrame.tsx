@@ -17,7 +17,7 @@ import {AudioChoiceRow} from '../player/queue';
 import {ArtBox} from './parts';
 
 /** One control in a fixed place. A control the item doesn't support keeps its place with `disabled`, dimmed. */
-export type AudioControl = Readonly<{icon: IconName; label: string; onPress: () => void; disabled?: boolean; active?: boolean; /** Back or forward: the seconds it skips, drawn in the arrow. */ skip?: number; testID?: string; anchorRef?: React.Ref<View>; focusId?: string; busy?: boolean; repeatOne?: boolean}>;
+export type AudioControl = Readonly<{icon: IconName; label: string; onPress: () => void; disabled?: boolean; focusableWhenDisabled?: boolean; active?: boolean; /** Back or forward: the seconds it skips, drawn in the arrow. */ skip?: number; testID?: string; anchorRef?: React.Ref<View>; focusId?: string; busy?: boolean; repeatOne?: boolean}>;
 /** An audiobook's Speed, Sleep timer and Chapters. A phone draws each as a tile (its `value` over its label, outlined
  * in the accent when `active`); the wide forms draw Speed and Sleep timer as a row of their `choices` with `help`. */
 export type AudioOption = Omit<AudioControl, 'icon'> & Readonly<{icon?: IconName; value?: string; help?: string; choices?: readonly Readonly<{label: string; selected?: boolean; disabled?: boolean; onPress: () => void}>[]}>;
@@ -313,7 +313,8 @@ function TVAudio({more, context, source, artwork, cover, icon, title, byline = [
         <View style={{position: 'absolute', top: tvSpec.moreTop + shift}}><AudioFocusRegion region={tvFocus?.actions}><View style={{flexDirection: 'row', flexWrap: 'wrap', gap: theme.space.sm}}>
           {buttons.map(item => <Button key={item.focusId ?? item.label} ref={item.anchorRef} focusId={item.focusId} testID={item.testID} variant="glass" size="compact" icon={item.icon} disabled={item.disabled || loading} onPress={item.onPress}>{label(item)}</Button>)}
           {favourite && <Button focusId={favourite.focusId} testID={favourite.testID} variant="glass" size="compact" iconOnly icon={favourite.icon}
-            accessibilityState={{checked: favourite.active}} accessibilityLabel={favourite.label} disabled={favourite.disabled || loading} onPress={favourite.onPress}/>}
+            accessibilityState={{checked: favourite.active}} accessibilityLabel={favourite.label} disabled={favourite.disabled || loading}
+            focusableWhenDisabled={favourite.focusableWhenDisabled} onPress={favourite.onPress}/>}
           {more && <Button ref={more.anchorRef} focusId={more.focusId} testID={more.testID} variant="glass" size="compact" iconOnly icon={more.icon} accessibilityLabel={more.label} disabled={more.disabled || loading} onPress={more.onPress}/>}
         </View></AudioFocusRegion></View>
       </View>

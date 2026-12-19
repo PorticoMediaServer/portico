@@ -13,9 +13,15 @@ import type {TextFieldProps} from './TextField';
 export const TVTextField = forwardRef<TextInput, TextFieldProps>(function TVTextField({
   label, description, error, leadingIcon, iconSize, trailing, variant = 'field', containerStyle, fieldStyle,
   appearance: _appearance, editable = true, focusable, style, onFocus, onBlur, accessibilityLabel, accessibilityState,
-  placeholderTextColor, cursorColor, selectionColor, nativeID, multiline, focusId, testID, autoFocus, ...props
+  placeholderTextColor, cursorColor, selectionColor, nativeID, multiline, focusId, focusRef, testID, autoFocus,
+  nextFocusUp, nextFocusDown, nextFocusLeft, nextFocusRight, ...props
 }, ref) {
   const theme = useTheme(), paint = useOverlayPaintMode(), input = useRef<TextInput>(null), target = useRef<View>(null);
+  const setTarget = useCallback((node: View | null) => {
+    target.current = node;
+    if (typeof focusRef === 'function') focusRef(node);
+    else if (focusRef && 'current' in focusRef) (focusRef as React.MutableRefObject<View | null>).current = node;
+  }, [focusRef]);
   const [editing, setEditing] = useState(false), submitted = useRef(false);
   // tvOS opens its keyboard only for a text field the focus engine has focused; a hidden 1x1 field made first responder
   // after Select (Android's way) never shows it. So on Apple TV the drawn field stays the focus stop (its R1 ring, start
@@ -60,7 +66,8 @@ export const TVTextField = forwardRef<TextInput, TextFieldProps>(function TVText
     {color: value ? theme.colors.text : placeholderTextColor ?? theme.colors[fieldSpec.tv.muted]}];
   return <View style={[{gap: fieldSpec.tv.labelGap, alignSelf: 'stretch'}, containerStyle]}>
     {label !== undefined && <Text style={[theme.type[fieldSpec.tv.label], {color: theme.colors[fieldSpec.tv.muted]}]}>{label}</Text>}
-    <View><Focusable ref={target} focusId={focusId} testID={testID} disabled={!eligible} preferredFocus={autoFocus}
+    <View><Focusable ref={focusRef ? setTarget : target} focusId={focusId} testID={testID} disabled={!eligible} preferredFocus={autoFocus}
+      nextFocusUp={nextFocusUp} nextFocusDown={nextFocusDown} nextFocusLeft={nextFocusLeft} nextFocusRight={nextFocusRight}
       accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? (typeof label === 'string' ? label : props.placeholder)}
       accessibilityValue={{text: displayed || props.placeholder || ''}} accessibilityState={{...accessibilityState, disabled: !editable}}
       focusKind="field" focusRadius={radius} onPress={open} onAccessibilityTap={open} onFocus={event => {held.current = true; onFocus?.(event);}} onBlur={event => {held.current = false; onBlur?.(event);}}

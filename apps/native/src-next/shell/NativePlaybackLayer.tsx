@@ -410,7 +410,13 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
     occupant: nowPlaying, queue: snapshot.queue?.view ?? undefined, artwork: runtime.artwork,
     width, height, topInset: insets.top, bottomInset: insets.bottom, backgroundHosted: !theme.isTV,
     onAction: command => {void action(command).catch(runtime.reportError);},
-    onQueuePlay: adapter.queuePlay ? (queueId, entryId, revision) => {void adapter.queuePlay!(queueId, entryId, revision).catch(runtime.reportError);} : undefined,
+    onQueuePlay: adapter.queuePlay ? (queueId, entryId, revision) => {
+      void adapter.queuePlay!(queueId, entryId, revision).catch(error => {
+        const code = error && typeof error === 'object' ? (error as {code?: unknown}).code : undefined;
+        if (code === 'listening_stale' || code === 'cancelled' || code === 'stale') return;
+        runtime.reportError(error);
+      });
+    } : undefined,
     ...(listeningPorts ?? {}),
     onAddToPlaylist: theme.isTV && runtime.listeningPlaylist?.canOpen(nowPlaying.playback.fence) ? () => runtime.listeningPlaylist?.open(nowPlaying.playback.fence) : undefined,
     queuePolicy: runtime.listeningQueuePolicy, signal,

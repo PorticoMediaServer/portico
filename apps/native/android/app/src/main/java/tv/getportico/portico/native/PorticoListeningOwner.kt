@@ -727,12 +727,12 @@ internal class PorticoListeningOwner(private val context: Context, private val c
         emit()
         return@send
       }
-      acceptQueue(moved!!)
       @Suppress("UNCHECKED_CAST") val started2 = result?.get("session") as? Map<String, Any?>
       if (v1Session(started2)) { moveTo(started2!!, started, moved, action["reason"] == "completion"); return@send }
-      val current = moved["current"] as? Map<*, *>
+      val current = moved!!["current"] as? Map<*, *>
       val entry = current?.get("entryId")
-      if (v1Id(entry)) startEntry(entry as String, moved, action["reason"] == "completion", if (entry == action["entryId"]) action["startMs"] as? Long else null) else { safetyPaused = true; apply(); emit() }
+      if (v1Id(entry)) startEntry(entry as String, moved, action["reason"] == "completion", if (entry == action["entryId"]) action["startMs"] as? Long else null)
+      else { acceptQueue(moved); safetyPaused = true; apply(); emit() }
     }
   }
 
@@ -758,6 +758,7 @@ internal class PorticoListeningOwner(private val context: Context, private val c
       @Suppress("UNCHECKED_CAST") val answer = value as? Map<String, Any?>
       @Suppress("UNCHECKED_CAST") val moved = pending["queue"] as? Map<String, Any?>
       if ((status == 200 || status == 201) && v1Session(answer)) { moveTo(answer!!, started, moved, pending["automatic"] == true); return@send }
+      if (moved != null) acceptQueue(moved)
       fail("The next item couldn’t start. Open the queue to choose it again.", false)
     }
   }
@@ -771,6 +772,7 @@ internal class PorticoListeningOwner(private val context: Context, private val c
 
   /** The owner moved to another session (an advance, a start): report it from now on. */
   private fun moveTo(next: Map<String, Any?>, started: Double, moved: Map<String, Any?>?, automatic: Boolean = false) {
+    if (moved != null) acceptQueue(moved)
     carryTimer(next, automatic)
     val previous = (audible?.get("id") ?: session["id"]) as? String
     transition = mapOf("previousSessionId" to (transition?.get("previousSessionId") ?: previous), "queue" to moved)

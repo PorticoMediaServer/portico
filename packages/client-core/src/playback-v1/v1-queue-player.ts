@@ -964,6 +964,10 @@ export class V1QueuePlayer implements QueueController {
     }
     this.session = session;
     if (event.transition?.queue && event.transition.queue.id === this.header?.id) this.header = event.transition.queue;
+    else if (previous?.id !== session.id && this.header && session.queue?.queueId === this.header.id && session.queue.entryId !== this.header.current?.entryId) {
+      const matched = this.window.find(entry => entry.entryId === session.queue!.entryId);
+      this.header = Object.freeze({...this.header, current: Object.freeze({entryId: session.queue.entryId, position: matched?.position ?? this.header.current?.position ?? 0})});
+    }
     const moved = previous?.id !== session.id || (!!event.queue && !!this.header && event.queue.id === this.header.id && event.queue.revision !== this.header.revision);
     if (event.queue && this.header && event.queue.id === this.header.id && event.queue.revision !== this.header.revision) this.header = Object.freeze({...this.header, revision: event.queue.revision});
     this.playback.applyNativeQueueEvent(event, toPlaybackSession(session, event.durationSeconds));
@@ -1009,12 +1013,13 @@ export class V1QueuePlayer implements QueueController {
       if (generation !== this.generation) { this.abandon(r.session); return; }
       this.window = await this.client.window(r.queue.id, WINDOW_BEFORE, WINDOW_AFTER);
       if (generation !== this.generation) { this.abandon(r.session); return; }
-      this.accept(r.queue);
       // The server started the chosen entry at the chosen position; when it started nothing, the
-      // start below asks for that position itself.
+      // start below asks for that position itself. Publish the moved queue atomically with the adopted session
+      // so Up Next and center metadata never split across tracks while the session starts.
       const start = reason === 'entry' && r.queue.current?.entryId === entryId ? startSeconds : undefined;
       if (r.session) {if(reason==='completion')this.listening.acceptAutomaticTransition(r.session);await this.adopt(r.session, intent, generation);}
       else if (r.queue.current) await this.startEntry(r.queue.id, r.queue.current.entryId, intent, start, generation,undefined,'playing',undefined,undefined,undefined,reason==='completion');
+      if (generation === this.generation) this.accept(r.queue);
     } catch (e) {
       if (generation !== this.generation) return;
       if (e instanceof PlaybackApiError && e.status === 412) { await this.refresh().catch(() => {}); }
@@ -1165,7 +1170,11 @@ export class V1QueuePlayer implements QueueController {
 
   async playEntry(queueId: string, entryId: string, expectedRevision: string, startSeconds?: number): Promise<void> {
     this.listening.interact();
-    if (queueId !== this.header?.id || expectedRevision !== this.header.revision) throw new Error('Refresh the queue before selecting an item.');
+    if (queueId !== this.header?.id) throw Object.assign(new Error('Refresh the queue before selecting an item.'), {code: 'stale'});
+    if (entryId === this.header.current?.entryId) return;
+    if (expectedRevision !== this.header.revision && !this.window.some(entry => entry.entryId === entryId && entry.available)) {
+      throw Object.assign(new Error('Refresh the queue before selecting an item.'), {code: 'stale'});
+    }
     if (startSeconds !== undefined && !(Number.isFinite(startSeconds) && startSeconds >= 0)) throw new Error('Invalid start position.');
     this.listening.cancelBoundaryTimer();
     if (this.nativeOwns()) { await this.native!.advance('entry', entryId, startSeconds); return; }

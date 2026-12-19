@@ -52,7 +52,8 @@ function TVAudioPlayerContent(props: TVAudioPlayerProps) {
           anchorRef: lyricsRef, onPress: () => setPanel('lyrics')} : undefined}
         playlist={onAddToPlaylist ? {icon: 'i-listplus', label: t('entry.addToPlaylist'), focusId: 'playlist',
           testID: `${testID}-playlist`, anchorRef: playlistRef, onPress: onAddToPlaylist} : undefined}
-        favourite={favourite ? {icon: favourite.favorite ? 'i-heart-f' : 'i-heart', active: favourite.favorite, disabled: favourite.pending,
+        favourite={favourite ? {icon: favourite.favorite ? 'i-heart-f' : 'i-heart', active: favourite.favorite, disabled: favourite.pending || !song?.token,
+          focusableWhenDisabled: true,
           label: t(favourite.favorite ? 'entry.removeFromFavorites' : 'entry.addToFavorites'), focusId: 'favorite', testID: `${testID}-favorite`,
           onPress: () => {if (enabled && song?.token) song.favorite(song.token, !favourite.favorite);}} : undefined}
         tvFocus={{

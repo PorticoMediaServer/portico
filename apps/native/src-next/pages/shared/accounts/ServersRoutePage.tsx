@@ -1,4 +1,5 @@
-import React from 'react';
+import React, {useRef} from 'react';
+import type {View} from 'react-native';
 import {defaultI18n} from '../../../../../../packages/i18n/src';
 import {TVAuthLayout} from '../../../kit/frames/TVAuthLayout';
 import {StateLayout} from '../../../kit/states';
@@ -20,6 +21,7 @@ const t = defaultI18n.t;
  * Also usable when no selected server can restore: retained servers remain reachable. */
 export function ServersRoutePage(props: ServersRouteProps) {
   const view = useServersRoute(props), {panel, busy} = view;
+  const signOutCancelRef = useRef<View>(null);
   const errorView = view.errorBody !== undefined ? <FormError placement="block">{view.errorBody}</FormError> : null;
   const AccountLayout = view.tv ? TVAuthLayout : StateLayout;
   const layout = (title: string, body?: string, before?: React.ReactNode, primary?: typeof view.doneAction, more?: React.ReactNode) => <AccountLayout testID="accounts-servers" title={title} body={body}
@@ -44,10 +46,11 @@ export function ServersRoutePage(props: ServersRouteProps) {
   if (panel === 'consent-done') return layout(view.done, undefined, undefined, view.doneAction);
   const sheet = view.sheet;
   const signOutSheet = sheet ? <BottomSheet open={sheet.open} onOpenChange={open => {if (!open) sheet.dismiss();}} testID="accounts-sign-out-sheet" title={sheet.title}
-    footer={<ServerSignOutFooter label={sheet.confirmLabel} busy={busy} onConfirm={sheet.confirm} cancelLabel={t('action.cancel')} onCancel={sheet.dismiss}/>}>
+    initialFocusRef={view.tv ? signOutCancelRef : undefined}
+    footer={<ServerSignOutFooter label={sheet.confirmLabel} busy={busy} onConfirm={sheet.confirm} cancelLabel={t('action.cancel')} onCancel={sheet.dismiss} cancelRef={signOutCancelRef}/>}>
     <ServerSignOutBody>
-      <ServerSignOutText forgetBody={sheet.forgetBody} body={t('settings.signOutConfirm.bodyDownloads')}/>
-      {sheet.selectedServer && <ServerRemoveDownloads checked={sheet.removeDownloads} label={t('settings.signOutConfirm.removeDownloads')} onToggle={sheet.toggleRemove}/>}
+      <ServerSignOutText forgetBody={sheet.forgetBody} body={sheet.body}/>
+      {sheet.canRemoveDownloads && <ServerRemoveDownloads checked={sheet.removeDownloads} label={t('settings.signOutConfirm.removeDownloads')} onToggle={sheet.toggleRemove}/>}
     </ServerSignOutBody>
   </BottomSheet> : null;
   if (!view.tv) return <><ServerChooserPage certificates={<TrustedCertificatesPage context={props.context}/>} snapshot={view.servers} busy={busy} refreshing={view.refreshing} error={errorView} onBack={view.back}

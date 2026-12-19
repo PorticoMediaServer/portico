@@ -47,11 +47,20 @@ export function useTVAudioPlayer({occupant, queue, width, height, onAction, onAd
   const album = (p.album ?? []).filter(part => !!part.text);
   // Right names a queue containing a real readable native focus stop.
   const queueRegion = queue && nowPlayingQueueRows(queue).some(row => !row.current) ? `${id}.queue` : undefined;
-  const favourite = song && listeningSongFavorite(song.token, song.pending);
+  const liveFavourite = song && listeningSongFavorite(song.token, song.pending);
+  // BUG-062: once Favorite is admitted for this queue run, keep its button mounted in a neutral disabled
+  // state while the next track's detail loads so the actions row never collapses or drops focus.
+  const queueId = queue?.queue.id;
+  const admittedFavoriteQueue = useRef<string | undefined>(undefined);
+  if (liveFavourite && queueId) admittedFavoriteQueue.current = queueId;
+  else if (!queueId || !song) admittedFavoriteQueue.current = undefined;
+  const favourite = liveFavourite ?? (song && queueId && admittedFavoriteQueue.current === queueId ? {favorite: false, pending: true} : undefined);
   // ⋯ More is always there (Stop, at least), so the actions row always is.
   const actionsRegion = `${id}.actions`;
   const enabled = page.open && page.ready && !panel && !more;
-  const currentItem = queue?.items.find(item => item.entryId === queue.queue.currentEntryId);
+  const fenceEntryId = occupant.playback.fence.kind === 'queue' ? occupant.playback.fence.entryId : undefined;
+  const currentItem = (fenceEntryId ? queue?.items.find(item => item.entryId === fenceEntryId) : undefined)
+    ?? queue?.items.find(item => item.entryId === queue.queue.currentEntryId);
   const playingFrom = nowPlayingSource(queue);
   // W-9: the player is the top layer on TV; everything under it is covered and cannot hold focus,
   // so it takes focus itself as it opens: Play/Pause, or (at the end of a track, when that is not

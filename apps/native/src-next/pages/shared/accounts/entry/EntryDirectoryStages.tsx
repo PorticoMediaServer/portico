@@ -26,7 +26,7 @@ export function renderEntryDirectoryStage({view, props, kit}: EntryStageContext)
     run, cancelDirectory, openAccountWorkspace, openInvitationEntry, back, directory, connectDirectory, chooseAnother,
     inspect, directoryView, hostedWaiting, offlineRows, allDirectoryOffline, tvDevice, shareDownloadPage,
   } = view;
-  const {status, layout} = kit;
+  const {status, errorBanner, layout} = kit;
 
   if (stage !== 'servers') return undefined;
 
@@ -93,7 +93,7 @@ export function renderEntryDirectoryStage({view, props, kit}: EntryStageContext)
   if (target && directoryView === 'unreachable' && !singleTVFailure) {
     const body = directoryOfflineBody(target);
     return <StateLayout standalone testID="accounts-server-unreachable" title={t('web.chooser.unreachableTitle', {server: target.name})} body={t(body.key, body.values)}
-      primaryAction={{id: 'try-again', label: t('web.chooser.tryAgain'), loading: busy, onPress: () => connectDirectory(target, true)}}
+      primaryAction={{id: 'try-again', label: t('web.chooser.tryAgain'), loading: busy, preferredFocus: tvDevice, onPress: () => connectDirectory(target, true)}}
       secondaryAction={{id: 'choose-another', label: t('web.chooser.otherServer'), onPress: chooseAnother}}/>;
   }
 
@@ -120,7 +120,7 @@ export function renderEntryDirectoryStage({view, props, kit}: EntryStageContext)
     return <StateLayout standalone testID="accounts-server-waiting" title={t('web.chooser.waitingTitle', {server: target.name})}
       body={t('web.chooser.waitingBody')}
       retry={{progress: retryIn <= 0 ? 1 : 1 - retryIn / Math.max(retryDelay.current, 1), label: t('web.chooser.checkingAgain', {seconds: retryIn})}}
-      primaryAction={{id: 'check-now', label: t('web.chooser.checkNow'), loading: busy, onPress: () => connectDirectory(target, true)}}
+      primaryAction={{id: 'check-now', label: t('web.chooser.checkNow'), loading: busy, preferredFocus: tvDevice, onPress: () => connectDirectory(target, true)}}
       secondaryAction={{id: 'choose-another', label: t('web.chooser.otherServer'), onPress: chooseAnother}}/>;
   }
 
@@ -164,16 +164,23 @@ export function renderEntryDirectoryStage({view, props, kit}: EntryStageContext)
     );
   }
 
+  const rows = directoryRows(server && server.signIn === 'portico' ? servers.filter(value => value.id === server.id) : servers);
+  const focusServerId = target && rows.some(row => row.id === target.id) ? target.id : rows[0]?.id;
+  // Never silently return to 'Choose a server' with zero explanation if a connect attempt failed with a silent error.
+  const fallbackBanner = target && error !== undefined && !status
+    ? errorBanner(`${t('web.chooser.unreachableTitle', {server: target.name})} ${t('web.chooser.unreachableBodyUnknown')}`)
+    : null;
+
   return layout(
     t('portico.landing.pickTitle'),
     servers.length ? t('accounts.session.portico') : t('web.hostedAccount.noServersBody'),
-    <AccountEntryServerList>{directoryRows(server && server.signIn === 'portico' ? servers.filter(value => value.id === server.id) : servers).map((row, index) => {
+    <><AccountEntryServerList>{rows.map(row => {
       const value = servers.find(item => item.id === row.id)!;
       return <AccountEntryServerRow key={row.id} name={row.name} owner={row.owner ? t('accounts.settings.owner') : undefined}
-        subtitle={row.subtitle ? t(row.subtitle.key, row.subtitle.values) : undefined} offline={row.offline} disabled={busy} preferredFocus={tvDevice && index === 0 && !busy}
+        subtitle={row.subtitle ? t(row.subtitle.key, row.subtitle.values) : undefined} offline={row.offline} disabled={busy} preferredFocus={tvDevice && row.id === focusServerId && !busy}
         accessibilityLabel={`${row.name}${row.owner ? `, ${t('accounts.settings.owner')}` : ''}${row.subtitle ? `, ${t(row.subtitle.key, row.subtitle.values)}` : ''}`}
         onPress={() => connectDirectory(value)}/>;
-    })}</AccountEntryServerList>,
+    })}</AccountEntryServerList>{fallbackBanner}</>,
     undefined,
     undefined,
     {id: 'sign-out-portico', label: t('accounts.signOut.portico'), disabled: busy, onPress: () => setStage('account-sign-out')},

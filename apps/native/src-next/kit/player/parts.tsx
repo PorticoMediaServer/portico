@@ -40,6 +40,8 @@ export const PlayerNameTags = createContext(false);
 
 export type PlayerControlProps = Readonly<{
   icon: IconName; label: string; onPress: () => void; disabled?: boolean; active?: boolean;
+  /** TV: keep this control as a focus stop while transiently disabled (e.g. across track handovers). */
+  focusableWhenDisabled?: boolean;
   /** Play or Pause: the large white one. */
   primary?: boolean;
   /** A top-bar button over the picture: on a glass disc on a tablet, a plain white glyph on a phone and in the upright strip. */
@@ -72,7 +74,7 @@ function usePlayerTransport() {
  * others are plain white glyphs on a phone and a tablet, and sit on a disc only where the mock-ups draw one: a TV's
  * controls and a tablet's top bar. The 10 and 30 arrows are drawn larger than Previous and Next, with a legible
  * numeral (R6); a tool is the secondary class. A control the title doesn't support stays in its place with `disabled`. */
-export function PlayerControl({icon, label, onPress, disabled, active, primary = false, onPicture = false, plain = false, tool = false, skip, busy = false, size: boxSize, iconSize, tone, open = false, spare = false, detail, testID, focusId, anchorRef}: PlayerControlProps) {
+export function PlayerControl({icon, label, onPress, disabled, focusableWhenDisabled, active, primary = false, onPicture = false, plain = false, tool = false, skip, busy = false, size: boxSize, iconSize, tone, open = false, spare = false, detail, testID, focusId, anchorRef}: PlayerControlProps) {
   const theme = useTheme(), {form} = useFrameMetrics(), compact = useContext(PlayerCompact), beside = useContext(PlayerBeside), classes = usePlayerTransport();
   const tags = useContext(PlayerNameTags) && !tool && !plain, [focused, setFocused] = useState(false), window = useWindowDimensions();
   if (spare && beside) return null;
@@ -82,7 +84,7 @@ export function PlayerControl({icon, label, onPress, disabled, active, primary =
   const colour = primary ? undefined : active ? theme.colors.accentStrong : tone === 'secondary' || tool ? theme.colors.textSecondary : theme.colors.text;
   const button = <Button ref={anchorRef} focusId={focusId} testID={testID} variant={primary ? 'primary' : disc ? 'glass' : 'text'} size="transport" iconOnly icon={icon} loading={busy}
     iconSize={glyph} iconColor={colour} style={size === undefined ? undefined : {width: size, height: size, borderRadius: size / 2}} align="center"
-    accessibilityLabel={label} accessibilityState={{selected: active, expanded: open || undefined}} disabled={disabled} onPress={onPress} focusableWhenDisabled={busy}
+    accessibilityLabel={label} accessibilityState={{selected: active, expanded: open || undefined}} disabled={disabled} onPress={onPress} focusableWhenDisabled={busy || focusableWhenDisabled}
     onFocus={tags ? () => setFocused(true) : undefined} onBlur={tags ? () => setFocused(false) : undefined}/>;
   // The name tag rides above the focused disc, centred on it, at its words' width (its box spans the window so the disc's
   // width never squeezes it), and never takes focus or space (player-tv 1).

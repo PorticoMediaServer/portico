@@ -172,6 +172,7 @@ test('TV profile-switch hand-off preserves its current family, selection control
     '../../../../packages/client-core/src': {HttpHostedApi: 'HttpHostedApi'},
     '../platform/profile-recovery': {NativeProfileRecovery: 'Recovery', temporaryRecoveryApi: () => ({})},
     '../platform/account-authority': {hostedUrl: 'https://hosted.test'},
+    '../platform/tv-menu': {useTVMenuCapture() {}},
     '../platform/server-connections': {nativeNetworkFetch: async () => ({})},
     '../kit/accounts/PhoneAccountMoveNotice': {PhoneAccountMoveNotice: 'MoveNotice'}, '../pages/touch/accounts/MovePasswordPage': {MovePasswordPage: 'MovePassword'}, '../pages/touch/accounts/MoveCodePage': {MoveCodePage: 'MoveCode'}, '../pages/touch/accounts/ProfileRecoveryPage': {ProfileRecoveryPage: 'PhoneProfileRecovery'},
   });
@@ -262,6 +263,7 @@ test('R-16: a PIN submit on a stale context says so instead of returning silentl
     '../../../../packages/client-core/src': {HttpHostedApi: 'HttpHostedApi'},
     '../platform/profile-recovery': {NativeProfileRecovery: 'Recovery', temporaryRecoveryApi: () => ({})},
     '../platform/account-authority': {hostedUrl: 'https://hosted.test'},
+    '../platform/tv-menu': {useTVMenuCapture() {}},
     '../platform/server-connections': {nativeNetworkFetch: async () => ({})},
     '../kit/accounts/PhoneAccountMoveNotice': {PhoneAccountMoveNotice: 'MoveNotice'}, '../pages/touch/accounts/MovePasswordPage': {MovePasswordPage: 'MovePassword'}, '../pages/touch/accounts/MoveCodePage': {MoveCodePage: 'MoveCode'}, '../pages/touch/accounts/ProfileRecoveryPage': {ProfileRecoveryPage: 'PhoneProfileRecovery'},
   });

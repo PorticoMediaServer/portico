@@ -106,6 +106,7 @@ async function loadServersRoute(options: {
     '../../../platform/offline-downloads': {offlineDownloads: {getSnapshot: () => ({entries: []})}, offlineOwnerKey: () => 'owner'},
     '../../../kit/theme': {useTheme: () => theme},
     '../../../kit/navigation/back': {registerBack: () => () => {}},
+    '../../../platform/tv-menu': {useTVMenuCapture: () => {}},
     '../../../screens/accounts/downloads-entry': {createAccountDownloadsEntry: () => ({dispose() {}})},
     '../../../screens/accounts/account-form-values': {completeTVLinkCode: () => false, formatTVLinkCode: (value: string) => value},
     '../../../screens/accounts/sign-out-downloads': {removeCapturedServerDownloads: async () => {}},

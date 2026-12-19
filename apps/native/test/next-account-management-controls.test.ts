@@ -41,6 +41,7 @@ async function fixture() {
     '../platform/native-session-lifecycle': {switchNativeProfile: async () => {}},
     '../platform/profile-recovery': {NativeProfileRecovery: class {}, temporaryRecoveryApi: () => ({})},
     '../platform/account-authority': {hostedUrl: 'https://accounts.example.invalid'},
+    '../platform/tv-menu': {useTVMenuCapture() {}},
     '../platform/profile-avatars': {profileAvatarUpload: () => ({}), profilePictureSource: () => undefined, profilePicturePickerAvailable: () => false},
     '../platform/server-connections': {nativeNetworkFetch: () => {throw new Error('unexpected network');}},
     '../kit/settings/ProfileEditorFields': await profileEditorFields(React, theme),
