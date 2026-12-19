@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {OwnerStreamingSettings} from '../src/server-admin/streaming-settings.ts';
-import {readOwnerStreamingHardware, testOwnerStreamingHardware} from '../src/server-admin/streaming-hardware.ts';
+import {hardwareDeviceStatus, hardwareMethodName, readOwnerStreamingHardware, testOwnerStreamingHardware} from '../src/server-admin/streaming-hardware.ts';
 import {readSettingsBinding, settingsBinding} from '../src/presentation/settings-bindings.ts';
 
 const defaults = {convertWhenNeeded: 'picture-and-sound', awayVideoKbps: 0, awayMusicKbps: 0, uploadSpeedKbps: 0,
@@ -80,6 +80,17 @@ test('Hardware uses rebuilt read/test routes and retains both measured HDR cases
   assert.equal(Object.hasOwn(read, 'sessions'), false);
   assert.deepEqual(calls, [['/v1/admin/hardware', 'GET'], ['/v1/admin/hardware/test', 'POST']]);
   await assert.rejects(readOwnerStreamingHardware({request: async <T>() => ({...state, toneMappingWithoutMasteringData: undefined}) as T}));
+});
+
+test('hardwareDeviceStatus never reports Ready when a graphics adapter failed its probe or has no proven method', () => {
+  assert.deepEqual(hardwareDeviceStatus({inUse: true, method: 'vaapi'}), {kind: 'inUse', tone: 'ok', labelId: 'next.settings.hardware.device.inUse'});
+  assert.deepEqual(hardwareDeviceStatus({inUse: false, method: 'vaapi'}), {kind: 'ready', tone: 'quiet', labelId: 'next.settings.hardware.device.ready'});
+  assert.deepEqual(hardwareDeviceStatus({inUse: false}, true), {kind: 'checking', tone: 'quiet', labelId: 'next.settings.hardware.device.checking'});
+  assert.deepEqual(hardwareDeviceStatus({inUse: false, problem: 'Driver does not support any RC mode'}), {kind: 'unavailable', tone: 'warn', labelId: 'next.settings.hardware.device.unavailable'});
+  assert.deepEqual(hardwareDeviceStatus({inUse: false}, false), {kind: 'unavailable', tone: 'warn', labelId: 'next.settings.hardware.device.unavailable'});
+  assert.deepEqual(hardwareDeviceStatus({inUse: true, problem: 'probe_encode_failed'}), {kind: 'unavailable', tone: 'warn', labelId: 'next.settings.hardware.device.unavailable'});
+  assert.equal(hardwareMethodName('qsv'), 'Quick Sync');
+  assert.equal(hardwareMethodName('vaapi'), 'VA-API');
 });
 
 test('the processor cap appears only when honoured and saves independently of other conversion limits', async () => {

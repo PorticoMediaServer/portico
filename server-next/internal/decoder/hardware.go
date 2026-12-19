@@ -105,6 +105,7 @@ type HardwareProbe struct {
 	ToneMapWithoutMastering bool            `json:"toneMapWithoutMastering"`
 	OutputEncoders          map[string]bool `json:"outputEncoders,omitempty"`
 	OutputQuality           map[string]bool `json:"outputQuality,omitempty"`
+	OutputCQPOnly           map[string]bool `json:"outputCqpOnly,omitempty"`
 	Device                  string          `json:"device,omitempty"`
 	Identity                string          `json:"identity"`
 	DurationMS              int64           `json:"durationMs"`
@@ -318,7 +319,7 @@ func probeRuntimeIdentity(ctx context.Context, executable string) (string, error
 func invalidHardwareObservation(out HardwareProbe, reason string) HardwareProbe {
 	out.Available, out.Reason, out.Identity = false, reason, ""
 	out.NativeFilters, out.ScaleFilters, out.ToneMapFilters, out.ToneMapWithoutMastering, out.DeinterlaceFilters = false, false, false, false, false
-	out.OutputEncoders, out.OutputQuality, out.DecodeCodecs = nil, nil, nil
+	out.OutputEncoders, out.OutputQuality, out.OutputCQPOnly, out.DecodeCodecs = nil, nil, nil, nil
 	out.DolbyVisionFilters = false
 	return out
 }
@@ -391,6 +392,26 @@ func probeArgs(spec backendSpec, device string, filters string) []string {
 	}
 	args = append(args, "-b:v", "200k", "-an", "-sn", "-dn", "-f", "null", "-")
 	return args
+}
+
+// vaapiCQPOnlyFailure reports whether FFmpeg rejected bitrate-based VA-API rate
+// control because the driver only supports CQP mode (such as the open-source
+// intel-media-va-driver without HuC firmware).
+func vaapiCQPOnlyFailure(detail string) bool {
+	lower := strings.ToLower(detail)
+	if !strings.Contains(lower, "cqp") {
+		return false
+	}
+	return strings.Contains(lower, "rc mode") || strings.Contains(lower, "rate control")
+}
+
+// CQPOnly reports whether the measured encoder for (codec, depth) only accepts
+// constant-QP rate control and rejects bitrate-targeted -b:v arguments.
+func (p HardwareProbe) CQPOnly(codec string, depth int) bool {
+	if p.OutputCQPOnly == nil {
+		return false
+	}
+	return p.OutputCQPOnly[codec+":"+strconv.Itoa(depth)]
 }
 
 func (d *HardwareDetector) run(ctx context.Context, executable string, args []string) error {
@@ -545,6 +566,22 @@ func (d *HardwareDetector) probe(ctx context.Context, executable string, backend
 	bounded, cancel := context.WithTimeout(ctx, timeout)
 	detail, err := runner.runObserved(bounded, executable, probeArgs(spec, device, ""), nil)
 	cancel()
+	h264CQPOnly := false
+	if err != nil && backend == BackendVAAPI &&
+		!errors.Is(err, ErrInvalidConfiguration) &&
+		!errors.Is(err, mediaexec.ErrSandboxRequired) &&
+		!errors.Is(err, context.DeadlineExceeded) &&
+		busyDetail == "" &&
+		vaapiCQPOnlyFailure(detail) {
+		bounded, cancel = context.WithTimeout(ctx, timeout)
+		cqpDetail, cqpErr := runner.runObserved(bounded, executable, probeQualityArgs(spec, device, 8), nil)
+		cancel()
+		if cqpErr == nil {
+			err, detail, h264CQPOnly = nil, cqpDetail, true
+		} else {
+			err, detail = cqpErr, cqpDetail
+		}
+	}
 	out.DurationMS = time.Since(started).Milliseconds()
 	switch {
 	case err == nil:
@@ -580,6 +617,9 @@ func (d *HardwareDetector) probe(ctx context.Context, executable string, backend
 				scaleArgs[i+1] += "," + spec.scale(120)
 			}
 		}
+		if h264CQPOnly {
+			scaleArgs = probeArgsWithQuality(scaleArgs, scaleSpec.encoder)
+		}
 		out.ScaleFilters = runner.run(bounded, executable, scaleArgs) == nil
 		cancel()
 	}
@@ -587,11 +627,18 @@ func (d *HardwareDetector) probe(ctx context.Context, executable string, backend
 		chain := spec.toneMap(DefaultToneMapAlgorithm) + "," + spec.scale(120)
 		bounded, cancel = context.WithTimeout(ctx, timeout)
 		args := probeArgs(spec, device, chain)
+		if h264CQPOnly {
+			args = probeArgsWithQuality(args, spec.encoder)
+		}
 		out.NativeFilters = runner.probeHDRFilters(bounded, executable, args, hdrProbeClip) == nil
 		out.ToneMapFilters = out.NativeFilters
 		cancel()
 		bounded, cancel = context.WithTimeout(ctx, timeout)
-		out.ToneMapWithoutMastering = runner.probeHDRFilters(bounded, executable, probeArgs(spec, device, chain), hdrUnmasteredProbeClip) == nil
+		unmasteredArgs := probeArgs(spec, device, chain)
+		if h264CQPOnly {
+			unmasteredArgs = probeArgsWithQuality(unmasteredArgs, spec.encoder)
+		}
+		out.ToneMapWithoutMastering = runner.probeHDRFilters(bounded, executable, unmasteredArgs, hdrUnmasteredProbeClip) == nil
 		cancel()
 	}
 	if out.Available && backend == BackendVideoToolbox {
@@ -606,10 +653,15 @@ func (d *HardwareDetector) probe(ctx context.Context, executable string, backend
 	if out.Available {
 		out.OutputEncoders = map[string]bool{"h264:8": true}
 		out.OutputQuality = map[string]bool{}
-		qualityArgs := probeQualityArgs(spec, device, 8)
-		bounded, cancel = context.WithTimeout(ctx, timeout)
-		out.OutputQuality["h264:8"] = runner.run(bounded, executable, qualityArgs) == nil
-		cancel()
+		if h264CQPOnly {
+			out.OutputCQPOnly = map[string]bool{"h264:8": true}
+			out.OutputQuality["h264:8"] = true
+		} else {
+			qualityArgs := probeQualityArgs(spec, device, 8)
+			bounded, cancel = context.WithTimeout(ctx, timeout)
+			out.OutputQuality["h264:8"] = runner.run(bounded, executable, qualityArgs) == nil
+			cancel()
+		}
 		for _, cell := range []struct {
 			codec string
 			depth int
@@ -617,6 +669,18 @@ func (d *HardwareDetector) probe(ctx context.Context, executable string, backend
 			depth := cell.depth
 			codecSpec := spec
 			codecSpec.encoder = cell.codec + "_" + string(backend)
+			key := cell.codec + ":" + strconv.Itoa(depth)
+			if backend == BackendVAAPI && h264CQPOnly {
+				bounded, cancel = context.WithTimeout(ctx, timeout)
+				ok := runner.run(bounded, executable, probeQualityArgs(codecSpec, device, depth)) == nil
+				cancel()
+				out.OutputEncoders[key] = ok
+				if ok {
+					out.OutputQuality[key] = true
+					out.OutputCQPOnly[key] = true
+				}
+				continue
+			}
 			args := probeArgs(codecSpec, device, "")
 			if depth == 10 {
 				for i := 0; i+1 < len(args); i++ {
@@ -629,9 +693,23 @@ func (d *HardwareDetector) probe(ctx context.Context, executable string, backend
 				}
 			}
 			bounded, cancel = context.WithTimeout(ctx, timeout)
-			key := cell.codec + ":" + strconv.Itoa(depth)
-			out.OutputEncoders[key] = runner.run(bounded, executable, args) == nil
+			codecDetail, codecErr := runner.runObserved(bounded, executable, args, nil)
 			cancel()
+			if codecErr != nil && backend == BackendVAAPI && busyDetail == "" && vaapiCQPOnlyFailure(codecDetail) {
+				bounded, cancel = context.WithTimeout(ctx, timeout)
+				cqpOK := runner.run(bounded, executable, probeQualityArgs(codecSpec, device, depth)) == nil
+				cancel()
+				if cqpOK {
+					out.OutputEncoders[key] = true
+					out.OutputQuality[key] = true
+					if out.OutputCQPOnly == nil {
+						out.OutputCQPOnly = map[string]bool{}
+					}
+					out.OutputCQPOnly[key] = true
+				}
+				continue
+			}
+			out.OutputEncoders[key] = codecErr == nil
 			if out.OutputEncoders[key] {
 				bounded, cancel = context.WithTimeout(ctx, timeout)
 				out.OutputQuality[key] = runner.run(bounded, executable, probeQualityArgs(codecSpec, device, depth)) == nil
@@ -639,7 +717,7 @@ func (d *HardwareDetector) probe(ctx context.Context, executable string, backend
 			}
 		}
 		out.DecodeCodecs = runner.probeDecodeCodecs(ctx, executable, backend, device, timeout)
-		out.DeinterlaceFilters = runner.probeDeinterlace(ctx, executable, spec, backend, device, timeout)
+		out.DeinterlaceFilters = runner.probeDeinterlace(ctx, executable, spec, backend, device, timeout, h264CQPOnly)
 		out.BurnInFilters = runner.probeBurnIn(ctx, executable, spec, backend, device, timeout)
 	}
 	if busyDetail != "" {

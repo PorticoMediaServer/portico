@@ -243,7 +243,7 @@ func withoutMatrix(args []string) []string {
 	return out
 }
 
-func videoRateArgs(t ConversionTarget, encoder, preset string, threads int) []string {
+func videoRateArgs(t ConversionTarget, encoder, preset string, threads int, cqpOnly bool) []string {
 	quality := t.Quality
 	if quality == 0 {
 		quality = 20
@@ -261,6 +261,9 @@ func videoRateArgs(t ConversionTarget, encoder, preset string, threads int) []st
 		out = append(out, "-cpu-used", "6", "-row-mt", "1")
 	case "librav1e":
 		out = append(out, "-speed", "8")
+	}
+	if cqpOnly && isHardwareEncoder(encoder) {
+		return append(out, hardwareQualityArgs(encoder, cqpQualityForBitrate(t, quality))...)
 	}
 	if t.RateControl == "quality" {
 		if t.VideoBitrateBPS > 0 && isHardwareEncoder(encoder) {
@@ -372,27 +375,69 @@ func hardwareQualityArgs(encoder string, quality int) []string {
 	return nil
 }
 
-func probeQualityArgs(spec backendSpec, device string, depth int) []string {
-	args := probeArgs(spec, device, "")
-	filtered := []string{}
+// cqpQualityForBitrate maps a bitrate-targeted or bitrate-capped conversion onto
+// a constant-QP value when a hardware encoder only supports CQP rate control.
+// Each +6 QP roughly halves bitrate in H.264/HEVC, so stepping relative to the
+// codec's ladder bitrate keeps lower rungs smaller without passing -b:v.
+func cqpQualityForBitrate(t ConversionTarget, defaultQuality int) int {
+	if t.Quality > 0 {
+		return t.Quality
+	}
+	rate := t.VideoBitrateBPS
+	if rate <= 0 {
+		return defaultQuality
+	}
+	height := t.Height
+	if height <= 0 {
+		height = 1080
+	}
+	baseRate := CodecVideoBitrate(t.VideoCodec, height)
+	baseQP := defaultQuality
+	if t.RateControl == "bitrate" && baseQP < 22 {
+		baseQP = 22
+	}
+	if rate >= baseRate {
+		return baseQP
+	}
+	step := int(math.Round(6 * math.Log2(float64(baseRate)/float64(rate))))
+	qp := baseQP + step
+	if qp < baseQP {
+		return baseQP
+	}
+	if qp > 36 {
+		return 36
+	}
+	return qp
+}
+
+func probeArgsWithQuality(args []string, encoder string) []string {
+	filtered := make([]string, 0, len(args)+4)
 	for i := 0; i < len(args); i++ {
-		if args[i] == "-b:v" {
+		if args[i] == "-b:v" && i+1 < len(args) {
 			i++
 			continue
 		}
 		filtered = append(filtered, args[i])
 	}
+	if len(filtered) < 4 {
+		return append(filtered, hardwareQualityArgs(encoder, 20)...)
+	}
+	return append(filtered[:len(filtered)-4], append(hardwareQualityArgs(encoder, 20), filtered[len(filtered)-4:]...)...)
+}
+
+func probeQualityArgs(spec backendSpec, device string, depth int) []string {
+	args := probeArgs(spec, device, "")
 	if depth == 10 {
-		for i := 0; i+1 < len(filtered); i++ {
-			if filtered[i] == "-vf" {
-				filtered[i+1] = strings.NewReplacer("format=nv12", "format=p010le", "format=yuv420p", "format=p010le").Replace(filtered[i+1])
+		for i := 0; i+1 < len(args); i++ {
+			if args[i] == "-vf" {
+				args[i+1] = strings.NewReplacer("format=nv12", "format=p010le", "format=yuv420p", "format=p010le").Replace(args[i+1])
 			}
 		}
 		if spec.upload == "" {
-			filtered = append(filtered[:len(filtered)-4], append([]string{"-pix_fmt", "yuv420p10le"}, filtered[len(filtered)-4:]...)...)
+			args = append(args[:len(args)-4], append([]string{"-pix_fmt", "yuv420p10le"}, args[len(args)-4:]...)...)
 		}
 	}
-	return append(filtered[:len(filtered)-4], append(hardwareQualityArgs(spec.encoder, 20), filtered[len(filtered)-4:]...)...)
+	return probeArgsWithQuality(args, spec.encoder)
 }
 
 // svtHDRParams carries HDR10 static metadata into SVT-AV1, which takes the

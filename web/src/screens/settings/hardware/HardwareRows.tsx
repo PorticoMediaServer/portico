@@ -6,7 +6,7 @@ import {ServerFolderPicker} from '../../../kit/settings/ServerFolderPicker';
 import {Button} from '../../../kit/controls';
 import {SettingText} from '../../../kit/settings/SettingText';
 import type {LibraryContentApi} from '@core/library-content.ts';
-import {hardwareMethodName, hardwareTestResult} from './hardware-rows';
+import {hardwareDeviceStatus, hardwareMethodName, hardwareTestResult} from './hardware-rows';
 import type {SettingsHardwareSource} from './hardware-source';
 import styles from './hardware.module.css';
 
@@ -19,15 +19,17 @@ export function HardwareDevices({source}: {source: SettingsHardwareSource}) {
   const snapshot = useSyncExternalStore(source.subscribe, source.getSnapshot);
   const devices = snapshot.hardware?.devices ?? [];
   if (!devices.length) return null;
+  const checking = Boolean(snapshot.hardware?.checking || snapshot.testing);
   return <div className={styles.devices}>{devices.map(device => {
     const method = hardwareMethodName(device.method);
+    const status = hardwareDeviceStatus(device, checking);
     return <div key={device.id} className={styles.device}>
       <span className={styles.deviceIcon}><Icon name="i-chip" size={20} /></span>
       <div className={styles.deviceText}>
         <b>{device.name}</b>
         {method && <small>{method}</small>}
       </div>
-      <span className={styles.badge} data-tone={device.inUse ? 'ok' : 'quiet'}>{device.inUse ? t('next.settings.hardware.device.inUse') : t('next.settings.hardware.device.ready')}</span>
+      <span className={styles.badge} data-tone={status.tone}>{t(status.labelId)}</span>
     </div>;
   })}</div>;
 }
@@ -38,9 +40,10 @@ export function HardwareDevices({source}: {source: SettingsHardwareSource}) {
 export function TestHardware({source}: {source: SettingsHardwareSource}) {
   const snapshot = useSyncExternalStore(source.subscribe, source.getSnapshot);
   const result = hardwareTestResult(snapshot);
+  const problem = snapshot.tested === 'problem';
   return <div className={styles.test}>
     <SettingsAction loading={snapshot.testing} disabled={snapshot.phase !== 'ready'} onClick={() => {void source.test();}}>{t('next.settingsSpec.server.streaming.groups.3.rows.5.control.label')}</SettingsAction>
-    {result && <span className={styles.result} role="status"><Icon name="i-check" size={15} />{result}</span>}
+    {result && <span className={styles.result} data-tone={problem ? 'warn' : 'ok'} role="status"><Icon name={problem ? 'i-warn' : 'i-check'} size={15} />{result}</span>}
   </div>;
 }
 

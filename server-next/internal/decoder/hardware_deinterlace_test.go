@@ -62,15 +62,15 @@ func TestHardwareDeinterlaceProbeUsesInterlacedInputAndCannotBypassFilter(t *tes
 		}
 		return errors.New("controlled deinterlacer unavailable")
 	}}
-	if d.probeDeinterlace(context.Background(), fakeFFmpeg(t), spec, backend, "", time.Second) || calls != 1 {
+	if d.probeDeinterlace(context.Background(), fakeFFmpeg(t), spec, backend, "", time.Second, false) || calls != 1 {
 		t.Fatal("failed deinterlace test became available", calls)
 	}
-	if d.probeDeinterlace(context.Background(), fakeFFmpeg(t), backendSpec{}, BackendVideoToolbox, "", time.Second) || calls != 1 {
+	if d.probeDeinterlace(context.Background(), fakeFFmpeg(t), backendSpec{}, BackendVideoToolbox, "", time.Second, false) || calls != 1 {
 		t.Fatal("missing upload/filter chain became a deinterlace capability", calls)
 	}
 	// With VideoToolbox's real spec (scale_vt present), probeDeinterlace runs bwdif_videotoolbox.
 	wantBackend = BackendVideoToolbox
-	if d.probeDeinterlace(context.Background(), fakeFFmpeg(t), backendSpecs[BackendVideoToolbox], BackendVideoToolbox, "", time.Second) || calls != 2 {
+	if d.probeDeinterlace(context.Background(), fakeFFmpeg(t), backendSpecs[BackendVideoToolbox], BackendVideoToolbox, "", time.Second, false) || calls != 2 {
 		t.Fatalf("expected VideoToolbox deinterlace probe to run once (calls=%d)", calls)
 	}
 }

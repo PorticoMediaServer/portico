@@ -1,4 +1,4 @@
-import type {StreamingHardwareState} from '../../../contracts/src/next/api.ts';
+import type {StreamingHardwareDevice, StreamingHardwareState} from '../../../contracts/src/next/api.ts';
 import {callServer, type ServerRequester} from '../query/server-api.ts';
 import {unreadableServerResponse} from '../server-messages.ts';
 import {codecName} from '../presentation/playback-info.ts';
@@ -46,7 +46,8 @@ export async function runOwnerHardwareTest(api: ServerRequester, wait: (ms: numb
 
 /** The stable method tokens the server publishes for one adapter; an unknown token names nothing rather than showing code. */
 const methodNames: Readonly<Record<string, MessageId>> = {
-  quick_sync: 'next.settings.hardware.method.quick_sync', nvenc: 'next.settings.hardware.method.nvenc', vaapi: 'next.settings.hardware.method.vaapi',
+  quick_sync: 'next.settings.hardware.method.quick_sync', qsv: 'next.settings.hardware.method.quick_sync',
+  nvenc: 'next.settings.hardware.method.nvenc', vaapi: 'next.settings.hardware.method.vaapi',
   amf: 'next.settings.hardware.method.amf', videotoolbox: 'next.settings.hardware.method.videotoolbox', rkmpp: 'next.settings.hardware.method.rkmpp',
 };
 /** The server's format names that are not plain codec names (decoder/hardware_facts.go). */
@@ -76,4 +77,30 @@ export function hardwareFaultText(hardware: OwnerStreamingHardware, t: Translate
 export function hardwareToneMapping(hardware: OwnerStreamingHardware): 'hardware' | 'processor' | undefined {
   if (!hardware.devices.length) return undefined;
   return hardware.toneMappingWithMasteringData || hardware.toneMappingWithoutMasteringData ? 'hardware' : 'processor';
+}
+
+export type HardwareDeviceStatus = Readonly<{
+  kind: 'inUse' | 'ready' | 'checking' | 'unavailable';
+  tone: 'ok' | 'quiet' | 'warn';
+  labelId: MessageId;
+}>;
+
+/** Status badge for one discovered graphics adapter:
+ * - Only an adapter proven by a working probe (`method` present, no `problem`) is `inUse` or `ready`.
+ * - While the server is actively checking and no problem is recorded yet, report `checking`.
+ * - Any adapter without a working probe (or with a recorded `problem`) is `unavailable`, never `ready`. */
+export function hardwareDeviceStatus(
+  device: Pick<StreamingHardwareDevice, 'inUse' | 'method' | 'problem'>,
+  checking = false,
+): HardwareDeviceStatus {
+  if (device.inUse && device.method && !device.problem) {
+    return {kind: 'inUse', tone: 'ok', labelId: 'next.settings.hardware.device.inUse'};
+  }
+  if (device.method && !device.problem) {
+    return {kind: 'ready', tone: 'quiet', labelId: 'next.settings.hardware.device.ready'};
+  }
+  if (checking && !device.problem) {
+    return {kind: 'checking', tone: 'quiet', labelId: 'next.settings.hardware.device.checking'};
+  }
+  return {kind: 'unavailable', tone: 'warn', labelId: 'next.settings.hardware.device.unavailable'};
 }
