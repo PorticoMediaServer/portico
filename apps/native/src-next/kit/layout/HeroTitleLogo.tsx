@@ -6,7 +6,7 @@ import {Lockup, type LockupProps} from './Lockup';
 import {fittedLogoSize, heroTitleLogoBounds, smallArtworkUrl} from './cinematic';
 import type {LayoutVariant} from './types';
 
-export const HERO_LOGO_FALLBACK_TIMEOUT_MS = 2500;
+export const HERO_LOGO_FALLBACK_TIMEOUT_MS = 4500;
 export const HERO_LOGO_ARRIVAL_MS = 160;
 
 export type HeroTitleLogoProps = Readonly<{
@@ -125,13 +125,15 @@ export function HeroTitleLogo({
 
   return <View testID={testID} style={[alignmentStyle, style]}>
     <View
-      accessible
-      accessibilityRole="header"
-      accessibilityLabel={title}
+      accessible={!theme.isTV}
+      focusable={theme.isTV ? false : undefined}
+      importantForAccessibility={theme.isTV ? 'no-hide-descendants' : undefined}
+      accessibilityRole={theme.isTV ? undefined : 'header'}
+      accessibilityLabel={theme.isTV ? undefined : title}
       style={{width: box.width, height: box.height, maxWidth: '100%', justifyContent: 'flex-end'}}>
       <Artwork
         source={sizedLogo}
-        alt={title}
+        alt={theme.isTV ? undefined : title}
         width={box.width}
         height={box.height}
         fit="contain"
@@ -141,6 +143,8 @@ export function HeroTitleLogo({
         arrivalDurationMs={HERO_LOGO_ARRIVAL_MS}
         shimmer={false}
         visible={visible}
+        onSize={handleReady}
+        onLoad={handleReady}
         onReady={handleReady}
         onError={handleError}
       />

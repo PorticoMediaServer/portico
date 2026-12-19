@@ -41,7 +41,7 @@ test('Lockup hasMidWordSplit prevents 4-step shrink on Android/Vega stripped-spa
   assert.equal(flat(tree.props.style).fontSize, 100, 'wrapped lines at word boundary never trigger shrink cascade');
 });
 
-test('HeroTitleLogo falls back to Lockup after the 2500 ms safety timeout when onReady never arrives', async () => {
+test('HeroTitleLogo stays non-focusable on TV and falls back to Lockup after the 4500 ms safety timeout when onReady never arrives', async () => {
   const timers = new Map<number, {fn: () => void; ms: number}>();
   let nextId = 0;
   const origSetTimeout = globalThis.setTimeout, origClearTimeout = globalThis.clearTimeout;
@@ -62,12 +62,16 @@ test('HeroTitleLogo falls back to Lockup after the 2500 ms safety timeout when o
     await host.mount();
     await act(() => {});
     try {
-      assert.equal(nodes(tree).some(n => n.type === 'Lockup'), false, 'zero Lockup flash while clearlogo loads');
+      const all = nodes(tree);
+      assert.equal(all.some(n => n.type === 'Lockup'), false, 'zero Lockup flash while clearlogo loads');
+      const artwork = all.find(n => n.type === 'Artwork')!;
+      assert.equal(artwork.props.alt, undefined, 'TV HeroTitleLogo omits Image alt so Android TV ImageView never steals focus');
+      assert.equal(all.some(n => n.props?.accessible === true), false, 'TV HeroTitleLogo wrapper is non-accessible/non-focusable');
       assert.equal(timers.size, 1);
       const pending = [...timers.values()][0]!;
-      assert.equal(pending.ms, 2500);
+      assert.equal(pending.ms, 4500);
       await act(() => pending.fn());
-      assert.equal(nodes(tree).some(n => n.type === 'Lockup'), true, 'falls back to Lockup after 2500 ms timeout');
+      assert.equal(nodes(tree).some(n => n.type === 'Lockup'), true, 'falls back to Lockup after 4500 ms timeout');
       assert.equal(nodes(tree).some(n => n.type === 'Artwork'), false);
     } finally {
       await host.unmount();

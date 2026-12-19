@@ -1,7 +1,8 @@
 import React, {useCallback, useEffect, useMemo, useSyncExternalStore} from 'react';
-import {View} from 'react-native';
+import {StyleSheet, View} from 'react-native';
 import Animated, {useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
-import {frameSpec, heroSpec} from '@portico/design';
+import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
+import {frameSpec, heroSpec, layout as designLayout} from '@portico/design';
 import {HomeHeroArt} from '../kit/home';
 import {TVFocusHeroBackdrop, tvFocusHeroSpec, type ArtworkRenderContext, type HeroCandidate} from '../kit/layout';
 import {useTheme} from '../kit/theme';
@@ -80,4 +81,29 @@ export const TVBackdropStage = React.memo(function TVBackdropStage({
       <Animated.View pointerEvents="none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: theme.colors.ink}, dimStyle]}/>
     )}
   </View>;
+});
+
+/** Smooth native SVG rail scrim for Kepler (Vega OS), where CSS `experimental_backgroundImage`
+ *  is ignored and stepped opaque Views left visible vertical stripes behind the rail icons. */
+export const KeplerRailScrim = React.memo(function KeplerRailScrim({ink, open}: Readonly<{ink: string; open: boolean}>) {
+  const width = heroSpec.tvHome.canvasWidth;
+  const clear = designLayout.gutter.tv - 20;
+  const id = open ? 'kepler-rail-open' : 'kepler-rail-closed';
+  return <Svg pointerEvents="none" accessible={false} width="100%" height="100%"
+    viewBox={`0 0 ${width} 1000`} preserveAspectRatio="none" style={StyleSheet.absoluteFillObject}>
+    <Defs>
+      {open ? <LinearGradient id={id} x1="0%" y1="0%" x2="100%" y2="0%">
+        <Stop offset="0" stopColor={ink} stopOpacity={0.99}/>
+        <Stop offset={370 / width} stopColor={ink} stopOpacity={0.96}/>
+        <Stop offset={560 / width} stopColor={ink} stopOpacity={0.42}/>
+        <Stop offset="1" stopColor={ink} stopOpacity={0.42}/>
+      </LinearGradient> : <LinearGradient id={id} x1="0%" y1="0%" x2="100%" y2="0%">
+        <Stop offset="0" stopColor={ink} stopOpacity={0.78}/>
+        <Stop offset={Math.round(clear * 0.45) / width} stopColor={ink} stopOpacity={0.42}/>
+        <Stop offset={clear / width} stopColor={ink} stopOpacity={0}/>
+        <Stop offset="1" stopColor={ink} stopOpacity={0}/>
+      </LinearGradient>}
+    </Defs>
+    <Rect width={width} height="1000" fill={`url(#${id})`}/>
+  </Svg>;
 });

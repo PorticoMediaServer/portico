@@ -1,5 +1,5 @@
 import React, {forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
-import {View, type RefreshControlProps, type StyleProp, type ViewStyle} from 'react-native';
+import {Platform, View, type RefreshControlProps, type StyleProp, type ViewStyle} from 'react-native';
 import Animated, {runOnJS, useAnimatedScrollHandler, useSharedValue} from 'react-native-reanimated';
 import {tvFocusRoom} from '@portico/design';
 import type {WindowedCollection} from '../../../../../packages/client-core/src/collections/windowed';
@@ -397,6 +397,8 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
     for (const key of [...cells.current.keys()]) if (!shown.has(key)) cells.current.delete(key);
   });
   return <Animated.ScrollView ref={anchor.scrollRef} testID={testID} style={[style, ringRoom ? {marginTop: -ringRoom} : undefined, anchor.scrollStyle]} refreshControl={theme.isTV ? undefined : refreshControl}
+    scrollEnabled={theme.isTV && Platform?.OS === 'android' ? false : undefined}
+    focusable={theme.isTV && Platform?.OS === 'android' ? false : undefined}
     contentOffset={initialContentOffset}
     contentInsetAdjustmentBehavior="never" automaticallyAdjustContentInsets={false}
     stickyHeaderIndices={stickyHeader ? [header ? 1 : 0] : undefined}

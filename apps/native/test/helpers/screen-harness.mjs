@@ -185,7 +185,7 @@ const leaf = (source, react, native) => source === '@portico/design' ? design : 
       createTVBackdropStore: () => ({publish() {}, clear() {}, getSnapshot: () => undefined, hasLayer: () => false, subscribe: () => () => {}}),
       useTVBackdropStage: () => false,
     }
-  : /(^|\/)TVBackdropStage$/.test(source) ? {TVBackdropStage: 'TVBackdropStage'}
+  : /(^|\/)TVBackdropStage$/.test(source) ? {TVBackdropStage: 'TVBackdropStage', KeplerRailScrim: 'KeplerRailScrim'}
   : /(^|\/)navigation\/back$/.test(source) ? {registerBack: (handler, options) => {
       const subscription = native?.BackHandler?.addEventListener('hardwareBackPress', () => (!options?.active || options.active()) && handler() === true);
       return () => subscription?.remove();
