@@ -20,7 +20,7 @@ import type {LayoutItemContext} from '../layout/types';
 import {itemSelection} from '../layout/types';
 import type {FocusRegionProps} from '../focus';
 import {LoadingPaint, SkeletonBlock} from '../states';
-import {useTheme, type Theme} from '../theme';
+import {textLines, useTheme, type Theme} from '../theme';
 import {homeRowsSpec} from '@portico/design';
 import type {TextStyle} from 'react-native';
 import {homeActionDiagnostics} from '../../platform/home-action-diagnostics';
@@ -41,8 +41,9 @@ export function HomePendingRow({row, labels, viewportWidth}: {row: HomeRow; labe
   const width = wide ? theme.spec.card.width.wide[theme.column] : square ? theme.spec.card.width.square[theme.column] : theme.spec.card.width.poster[theme.column];
   const caption = homeRowsSpec.caption, height = wide ? width * 9 / 16 : square ? width + (theme.isTV ? caption.square.tv : caption.square.touch) : width * 1.5 + (theme.isTV ? cardCaptionHeight(theme, 2) : caption.poster.touch + cardTitleLine(theme));
   const gap = theme.isTV ? homeRowsSpec.pending.gap.tv : homeRowsSpec.pending.gap.touch, count = Math.max(1, Math.ceil(Math.max(0, viewportWidth - theme.gutter) / (width + gap)) + 1);
-  return <View testID={`home-pending-${row.id}`} style={theme.isTV ? {marginBottom: homeRowsSpec.pending.rowBottom.tv} : undefined}>
-    <View style={{paddingHorizontal: theme.gutter, marginBottom: theme.isTV ? homeRowsSpec.pending.headingMargin.tv : homeRowsSpec.pending.headingMargin.touch}}><Text style={[theme.type.rowHeading, {letterSpacing: (theme.type.rowHeading.fontSize ?? 18) * -0.025, color: theme.colors.text}]}>{formatShelfHeading(title)}</Text></View>
+  const tvHeadingHeight = theme.isTV ? (theme.type.rowHeading.lineHeight ?? Math.ceil((theme.type.rowHeading.fontSize ?? 24) * 1.4)) : undefined;
+  return <View testID={`home-pending-${row.id}`}>
+    <View style={{paddingHorizontal: theme.gutter, marginBottom: theme.isTV ? homeRowsSpec.pending.headingMargin.tv : homeRowsSpec.pending.headingMargin.touch, ...(tvHeadingHeight !== undefined ? {height: tvHeadingHeight, overflow: 'hidden'} : {})}}><Text {...(theme.isTV ? textLines?.(1) : undefined)} style={[theme.type.rowHeading, {letterSpacing: (theme.type.rowHeading.fontSize ?? 18) * -0.025, color: theme.colors.text, includeFontPadding: false}]}>{formatShelfHeading(title)}</Text></View>
     <LoadingPaint ready={false} style={{height, flexGrow: 0, flexShrink: 0, flexBasis: 'auto'}} skeleton={<View style={{flexDirection: 'row', gap, paddingLeft: theme.gutter, overflow: 'hidden'}}>{Array.from({length: count}, (_, index) =>
       <SkeletonBlock key={index} width={width} height={height} radius={theme.isTV ? homeRowsSpec.pending.radius.tv : homeRowsSpec.pending.radius.touch} shine={index === 0}/>)}</View>}/>
   </View>;

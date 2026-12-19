@@ -23,6 +23,75 @@ type SdkProps = React.ComponentProps<typeof Vega.Pressable>;
 type Props = SdkProps & {tvParallaxProperties?: unknown};
 type FocusNode = {requestTVFocus?: () => void};
 
+const MAX_DETACHED_TAGS = 512;
+const detachedPressableTags = new Set<number>();
+
+/** Records a newly attached Kepler Pressable tag so recycled tags are immediately valid again. */
+export function notePressableTagAttached(tag: number | null): void {
+  if (tag !== null && Number.isInteger(tag) && tag > 0) detachedPressableTags.delete(tag);
+}
+
+/** Records a detached/unmounted Kepler Pressable tag so stale `setNextFocus` writes are dropped. */
+export function notePressableTagDetached(tag: number | null): void {
+  if (tag === null || !Number.isInteger(tag) || tag <= 0) return;
+  detachedPressableTags.delete(tag);
+  detachedPressableTags.add(tag);
+  if (detachedPressableTags.size > MAX_DETACHED_TAGS) {
+    const oldest = detachedPressableTags.values().next().value;
+    if (oldest !== undefined) detachedPressableTags.delete(oldest);
+  }
+}
+
+/** Resets detached-tag tracking (for deterministic unit tests). */
+export function resetPressableTagTracking(): void {
+  detachedPressableTags.clear();
+}
+
+/** Sanitizes a directional next-focus tag, rejecting non-positive or already-unmounted Pressable tags. */
+export function sanitizeKeplerNextFocusTag(raw: unknown): number | undefined {
+  const tag = resolveKeplerTag(raw);
+  if (tag === null || detachedPressableTags.has(tag)) return undefined;
+  return tag;
+}
+
+/** Returns true when two directional next-focus maps hold the exact same four tag values. */
+export function sameNextFocusMap(a: NextFocusMap, b: NextFocusMap): boolean {
+  return a.up === b.up && a.down === b.down && a.left === b.left && a.right === b.right;
+}
+
+function hasAppliedNextFocus(map: NextFocusMap): boolean {
+  return map.up !== undefined || map.down !== undefined || map.left !== undefined || map.right !== undefined;
+}
+
+/**
+ * Guarded, deduplicated synchronization of Kepler `FocusManager.setNextFocus`/`clearNextFocus`.
+ * Skips unmounted/detached `fromTag` and `toTag` values and short-circuits unchanged tag writes
+ * so Volta never logs `invalid fromTag` / `invalid toTag` errors or repeats redundant C++ calls.
+ */
+export function guardedSyncKeplerNextFocus(
+  node: unknown,
+  desired: NextFocusMap,
+  applied: NextFocusMap,
+  appliedFromTag: {current: number | null},
+  available: boolean,
+  manager?: Parameters<typeof syncKeplerNextFocus>[3],
+): boolean {
+  const fromTag = resolveKeplerTag(node);
+  if (fromTag === null || detachedPressableTags.has(fromTag)) return false;
+  const sanitized: NextFocusMap = available
+    ? {
+      up: sanitizeKeplerNextFocusTag(desired.up),
+      down: sanitizeKeplerNextFocusTag(desired.down),
+      left: sanitizeKeplerNextFocusTag(desired.left),
+      right: sanitizeKeplerNextFocusTag(desired.right),
+    }
+    : {up: undefined, down: undefined, left: undefined, right: undefined};
+  if (appliedFromTag.current === fromTag && sameNextFocusMap(applied, sanitized)) return false;
+  appliedFromTag.current = fromTag;
+  syncKeplerNextFocus(node, sanitized, applied, manager);
+  return true;
+}
+
 /**
  * `Pressable` with the Apple TV's meaning of `hasTVPreferredFocus`: a preference the focus
  * engine reads when the control appears, or when the preference is first expressed.
@@ -53,6 +122,7 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
   const member = useRef<Member>({node: () => node.current, open: false, live: false, prefers: false}).current;
   const wrappedFocus = useRef<{node: FocusNode; own: FocusNode['requestTVFocus']} | undefined>(undefined);
   const appliedNextFocus = useRef<NextFocusMap>({});
+  const appliedFromTag = useRef<number | null>(null);
   const unwrapFocus = useCallback(() => {
     const previous = wrappedFocus.current;
     if (!previous) return;
@@ -64,12 +134,20 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
     const previousNode = node.current;
     const target = value ? wrapCanvasMeasure(value) : null;
     if (previousNode && previousNode !== target) {
-      clearKeplerNextFocus(previousNode, appliedNextFocus.current);
+      const prevTag = appliedFromTag.current ?? resolveKeplerTag(previousNode);
+      if (prevTag !== null && !detachedPressableTags.has(prevTag) && hasAppliedNextFocus(appliedNextFocus.current)) {
+        clearKeplerNextFocus(previousNode, appliedNextFocus.current);
+      } else {
+        appliedNextFocus.current = {};
+      }
       if (target === null) blurHostIfFocused(previousNode);
+      notePressableTagDetached(prevTag);
+      appliedFromTag.current = null;
     }
     if (wrappedFocus.current && wrappedFocus.current.node !== (target as FocusNode | null)) {
       unwrapFocus();
       appliedNextFocus.current = {};
+      appliedFromTag.current = null;
     }
     if (target && !wrappedFocus.current) {
       const focusNode = target as FocusNode;
@@ -77,6 +155,11 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
       wrappedFocus.current = {node: focusNode, own};
       markRawRequestTVFocus(target, own);
       focusNode.requestTVFocus = () => focusHost(target, own);
+    }
+    if (target) {
+      const nextTag = resolveKeplerTag(target);
+      notePressableTagAttached(nextTag);
+      appliedFromTag.current = nextTag;
     }
     node.current = target;
     if (previousNode && target === null) guidesRef.current.detached(member);
@@ -88,17 +171,17 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
     const currentNode = node.current;
     if (!currentNode) return;
     if (!available) blurHostIfFocused(currentNode);
-    syncKeplerNextFocus(
+    guardedSyncKeplerNextFocus(
       currentNode,
-      unreachable || !available
-        ? {up: undefined, down: undefined, left: undefined, right: undefined}
-        : {
-          up: resolveKeplerTag(props.nextFocusUp) ?? undefined,
-          down: resolveKeplerTag(props.nextFocusDown) ?? undefined,
-          left: resolveKeplerTag(props.nextFocusLeft) ?? undefined,
-          right: resolveKeplerTag(props.nextFocusRight) ?? undefined,
-        },
+      {
+        up: resolveKeplerTag(props.nextFocusUp) ?? undefined,
+        down: resolveKeplerTag(props.nextFocusDown) ?? undefined,
+        left: resolveKeplerTag(props.nextFocusLeft) ?? undefined,
+        right: resolveKeplerTag(props.nextFocusRight) ?? undefined,
+      },
       appliedNextFocus.current,
+      appliedFromTag,
+      !unreachable && available,
     );
   }, [available, unreachable, props.nextFocusUp, props.nextFocusDown, props.nextFocusLeft, props.nextFocusRight]);
   const wants = hasTVPreferredFocus === true;
@@ -123,5 +206,18 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
     guides.blurred(member);
     onBlur?.(event);
   }, [guides, member, onBlur]);
-  return <Vega.Pressable ref={attach} onFocus={focused} onBlur={blurred} {...props} focusable={unreachable ? false : props.focusable} />;
+  const activeEdges = !unreachable && available;
+  return (
+    <Vega.Pressable
+      ref={attach}
+      onFocus={focused}
+      onBlur={blurred}
+      {...props}
+      nextFocusUp={activeEdges ? sanitizeKeplerNextFocusTag(props.nextFocusUp) : undefined}
+      nextFocusDown={activeEdges ? sanitizeKeplerNextFocusTag(props.nextFocusDown) : undefined}
+      nextFocusLeft={activeEdges ? sanitizeKeplerNextFocusTag(props.nextFocusLeft) : undefined}
+      nextFocusRight={activeEdges ? sanitizeKeplerNextFocusTag(props.nextFocusRight) : undefined}
+      focusable={unreachable ? false : props.focusable}
+    />
+  );
 });

@@ -21,9 +21,14 @@ export function LibraryShelf<T>({title, items, shape, getKey, onVisibleRange, on
   const theme = useTheme(), card = theme.spec.card, width = card.width[shape][theme.column];
   const [measuredCaption, setMeasuredCaption] = React.useState(0);
   const onCaptionLayout = React.useCallback((height: number) => setMeasuredCaption(previous => Math.max(previous, height)), []);
-  const caption = Math.max(cardCaptionHeight(theme, 2), measuredCaption);
-  const renderShelfItem = React.useCallback((item: T, context: LayoutItemContext) => renderItem(item, context, width, onCaptionLayout), [onCaptionLayout, renderItem, width]);
-  const row = <Row title={title} items={items} selection={noSelection} itemWidth={width} itemHeight={width / card.aspect[shape] + caption} captionHeight={caption}
+  // cardCaptionHeight already scales by theme.fontScale. On TV, keep row geometry strictly deterministic
+  // (no async onCaptionLayout height mutations) and do not pass captionHeight to Row again (which would
+  // multiply by fontScale a second time via captionItemHeight).
+  const deterministicCaption = cardCaptionHeight(theme, 2);
+  const caption = theme.isTV ? deterministicCaption : Math.max(deterministicCaption, measuredCaption);
+  const captionReporter = theme.isTV ? undefined : onCaptionLayout;
+  const renderShelfItem = React.useCallback((item: T, context: LayoutItemContext) => renderItem(item, context, width, captionReporter), [captionReporter, renderItem, width]);
+  const row = <Row title={title} items={items} selection={noSelection} itemWidth={width} itemHeight={width / card.aspect[shape] + caption} captionHeight={0}
     getKey={getKey} focus={focus} onVisibleRange={onVisibleRange} onSeeAll={onSeeAll} onRepeatingChange={onRepeatingChange}
     renderItem={renderShelfItem}/>;
   return onLayout ? <View collapsable={false} onLayout={onLayout}>{row}</View> : row;

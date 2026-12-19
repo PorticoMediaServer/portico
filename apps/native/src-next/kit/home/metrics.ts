@@ -35,7 +35,9 @@ export function homeRowMetrics(theme: Theme, row: Pick<HomeRow, 'id' | 'artworkS
     : square ? itemWidth + captionHeight : posterWidth / theme.spec.card.aspect.poster + captionHeight;
   const cardHeight = row.live ? theme.isTV ? theme.spec.hero.tvHome.channelHeight : theme.spec.card.live.height.phone : itemHeight;
   const heading = theme.type.rowHeading.lineHeight ?? Math.ceil((theme.type.rowHeading.fontSize ?? 0) * 1.4);
-  const estimate = row.collection ? spec.collection[form]
-    : heading + theme.spec.shelf.headingMargin[theme.column] + cardHeight + theme.spec.shelf.phonePaddingTop + theme.spec.shelf.phonePaddingBottom;
+  const estimate = row.collection
+    ? (theme.isTV ? (theme.spec.banner?.height ?? 300) : spec.collection[form])
+    : heading + theme.spec.shelf.headingMargin[theme.column] + cardHeight
+      + (theme.isTV ? 0 : theme.spec.shelf.phonePaddingTop + theme.spec.shelf.phonePaddingBottom);
   return {itemWidth, itemHeight, captionHeight, estimate, gap: spec.phone.rowGap};
 }

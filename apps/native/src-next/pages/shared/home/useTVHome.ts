@@ -386,14 +386,15 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
   currentRef.current = current;
   const onRowFocus = useCallback((row: HomeRow, entryId: string) => {
     initialEntry.finish();
-    const alreadyFocused = focusTarget.current?.rowId === row.id && focusTarget.current?.entryId === entryId;
+    const sameRow = focusTarget.current?.rowId === row.id;
     setFocus({rowId: row.id, entryId}); setHeroFocused(false);
     if (row.entries.some(entry => entry.id === entryId)) setMediaFocus({rowId: row.id, entryId});
-    if (alreadyFocused) return;
-    const target = focusTarget.current;
+    // Horizontal Left/Right moves inside the same row must never re-invoke vertical row anchoring.
+    if (sameRow) return;
+    const targetRowId = row.id;
     requestAnimationFrame(() => {
-      if (!currentRef.current() || !canAnchor.current || focusTarget.current !== target) return;
-      const box = rowPositions.current.get(row.id);
+      if (!currentRef.current() || !canAnchor.current || focusTarget.current?.rowId !== targetRowId) return;
+      const box = rowPositions.current.get(targetRowId);
       if (box) anchorRowRef.current(box);
     });
   }, [initialEntry, setFocus, setMediaFocus]);
@@ -403,11 +404,12 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     initialEntry.finish();
     // Moving focus onto non-media chrome (Customize Home, Mixes) anchors it into the clipped rows viewport
     // while keeping `mediaFocus` (the last-focused media item's hero) gracefully intact.
+    const sameRow = focusTarget.current?.rowId === chromeId;
     setFocus({rowId: chromeId, entryId: chromeId});
     setHeroFocused(false);
-    const target = focusTarget.current;
+    if (sameRow) return;
     requestAnimationFrame(() => {
-      if (!currentRef.current() || !canAnchor.current || focusTarget.current !== target) return;
+      if (!currentRef.current() || !canAnchor.current || focusTarget.current?.rowId !== chromeId) return;
       const box = rowPositions.current.get(chromeId);
       if (box) anchorRowRef.current(box);
     });
@@ -431,12 +433,20 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     const target = focusTarget.current, box = target && rowPositions.current.get(target.rowId);
     if (box && canAnchor.current && currentRef.current()) anchorRowRef.current(box);
   }, [rowsViewportHeight]);
+  const onContentHeight = useCallback((height: number) => {
+    if (!Number.isFinite(height) || height <= 0 || Math.abs(contentHeight.current - height) < 1) return;
+    contentHeight.current = height;
+    const target = focusTarget.current, box = target && rowPositions.current.get(target.rowId);
+    if (box && canAnchor.current && currentRef.current()) anchorRowRef.current(box);
+  }, []);
   const rowHandlers = useRef(new Map<string, {
     row: HomeRow;
+    retainedEntryId?: string;
+    retainedIds?: readonly string[];
     onLayout: ViewProps['onLayout'];
     onItemFocus: (id: string) => void;
     onCardFocus: (item: HomeCardModel) => void;
-    rangeDeps?: readonly [HomeRow, HomeRow | undefined, number, boolean, readonly string[], string | undefined, typeof current, NativeShellRuntime];
+    rangeDeps?: readonly [HomeRow, HomeRow | undefined, number, boolean, readonly string[], typeof current, NativeShellRuntime];
     onRange?: (first: number, last: number) => void;
     onVisibleKeys?: (keys: readonly string[]) => void;
     seeAllDeps?: readonly [HomeRow['seeAll'], string, typeof guarded, NativeShellRuntime];
@@ -470,7 +480,6 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     const source = sourceById.get(row.id);
     const shown = active && foreground && (visibleRows.has(row.id) || !rowPositions.current.has(row.id) && index === 0);
     const retainedEntryId = registry.isRegionActive(ids.row(row.id)) && focus?.rowId === row.id ? focus.entryId : undefined;
-    const retainedIds = retainedEntryId !== undefined ? [retainedEntryId] : undefined;
     const pending = pages.state(row.id), waitingItem = presentation.cards.at(-1);
     const waitingId = pending?.loading ? pending.waitingId : ids.page(row.id, row.nextCursor);
     const paging = waitingItem && !row.live && !row.collection && source ? {hasMore: !!row.nextCursor || !!pending?.loading,
@@ -481,6 +490,8 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
       const rowId = row.id;
       const entry = {
         row,
+        retainedEntryId,
+        retainedIds: retainedEntryId !== undefined ? [retainedEntryId] : undefined,
         onItemFocus: (id: string) => onRowFocusRef.current(entry.row, id),
         onCardFocus: (item: HomeCardModel) => onRowFocusRef.current(entry.row, item.entry.id),
         onLayout: ((event: Parameters<NonNullable<ViewProps['onLayout']>>[0]) => {
@@ -500,20 +511,26 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
       rowHandlers.current.set(row.id, handlers);
     } else {
       handlers.row = row;
+      if (handlers.retainedEntryId !== retainedEntryId) {
+        handlers.retainedEntryId = retainedEntryId;
+        handlers.retainedIds = retainedEntryId !== undefined ? [retainedEntryId] : undefined;
+      }
     }
-    const rangeDeps = [row, source, index, shown, physicalIds, retainedEntryId, current, runtime] as const;
+    const retainedIds = handlers.retainedIds;
+    const rangeDeps = [row, source, index, shown, physicalIds, current, runtime] as const;
     if (!handlers.rangeDeps || rangeDeps.some((value, at) => !Object.is(value, handlers!.rangeDeps![at]))) {
+      const currentHandlers = handlers;
       handlers.rangeDeps = rangeDeps;
       handlers.onRange = (first: number, last: number) => {
         if (!source || !current()) return;
         const keys = ranges.current.get(row.id)?.keys;
-        ranges.current.set(row.id, {first, last, keys}); runtime.setHomeWindow(source, index, first, last, shown, physicalIds, retainedIds, keys);
+        ranges.current.set(row.id, {first, last, keys}); runtime.setHomeWindow(source, index, first, last, shown, physicalIds, currentHandlers.retainedIds, keys);
         if (shown && row.live && pageAtVisibleEnd(row, last, 10)) void runtime.home.more(row.id);
       };
       handlers.onVisibleKeys = (keys: readonly string[]) => {
         if (!source || !current()) return;
         const before = ranges.current.get(row.id) ?? {first: 0, last: -1};
-        ranges.current.set(row.id, {...before, keys}); runtime.setHomeWindow(source, index, before.first, before.last, shown, physicalIds, retainedIds, keys);
+        ranges.current.set(row.id, {...before, keys}); runtime.setHomeWindow(source, index, before.first, before.last, shown, physicalIds, currentHandlers.retainedIds, keys);
       };
     }
     const seeAllDeps = [row.seeAll, title, guarded, runtime] as const;
@@ -533,7 +550,7 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
     cardFocusId: homeCardFocusId, setRepeating, retry, customize: () => guarded(runtime.actions.customize),
     onCustomizeFocus, onCustomizeLayout, onMixesFocus, onMixesLayout, setViewportHeight,
     setRowsTop, scroll: {testID: 'native-home', ref: vertical.scrollRef, style: vertical.scrollStyle, onScroll, onScrollBeginDrag: vertical.stop,
-      bottomInset, onContentHeight: (height: number) => {contentHeight.current = height;}}};
+      bottomInset, onContentHeight}};
 }
 
 function sameTVRowOrder(a: HomeRow, b: HomeRow): boolean {

@@ -125,6 +125,15 @@ export function BrowseFrame({startFocus, focus, ...props}: BrowseFrameProps) {
 }
 function BrowsePage({header, hero, backdrop, pinnedHero, toolbar, grid, alphabet, filters, state, gridState, children, testID, scroller, onRowsLayout, onViewportLayout, notice, foot, scroll}: Omit<BrowseFrameProps, 'startFocus' | 'focus'>) {
   const theme = useTheme(), frame = useFrameMetrics(), insets = useSafeAreaInsets(), form = frame.form, pageInset = usePageInset();
+  const {height: windowHeight} = useWindowDimensions();
+  const [measuredViewportHeight, setMeasuredViewportHeight] = useState(0);
+  const handleViewportLayout = useCallback((event: LayoutChangeEvent) => {
+    const height = event.nativeEvent.layout.height;
+    if (Number.isFinite(height) && height > 0) {
+      setMeasuredViewportHeight(previous => Math.abs(previous - height) < 1 ? previous : height);
+    }
+    onViewportLayout?.(event);
+  }, [onViewportLayout]);
   const docked = !!filters?.open && form === 'expanded';
   const failure = state && 'title' in state ? state : undefined, loading = !!state && !failure;
   const {showSkeleton, arrivalStyle} = useFrameLoading(loading, form === 'tv');
@@ -147,24 +156,26 @@ function BrowsePage({header, hero, backdrop, pinnedHero, toolbar, grid, alphabet
   </>}</Animated.View></FrameRhythm.Provider>;
   const inlineTop = !pinned && !pinnedStage ? top : null;
   const pinnedPadding: ViewStyle | undefined = pinnedStage ? {paddingTop: tvFocusHeroSpec.rowsTopBleed} : undefined;
-  const pinnedBottom = pinnedStage ? Math.max(frame.bottomClear, tvFocusHeroSpec.rowsBottomClear) : undefined;
+  const defaultPinnedViewport = Math.max(0, windowHeight - (header ? 400 : (tvFocusHeroSpec.home?.height ?? 376)));
+  const rowsViewportHeight = measuredViewportHeight > 0 ? measuredViewportHeight : defaultPinnedViewport;
+  const pinnedBottom = pinnedStage ? Math.max(frame.bottomClear, tvFocusHeroSpec.rowsBottomClear, rowsViewportHeight) : undefined;
   const body = grid || (loading && toolbar)
     ? <View style={{flex: 1, marginTop: frameSpec.browse.gridGap[form]}}>
       {loading ? (showSkeleton ? <>{loadingMessage}<GridSkeleton/></> : loadingMessage) : <Animated.View style={[{flex: 1}, arrivalStyle]}>{grid}</Animated.View>}
       {gridState && <View style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: theme.colors.ink}}><PageStateFrame {...gridState}/></View>}
       {alphabet && !loading && <Animated.View pointerEvents="box-none" style={[{position: 'absolute', top: 0, bottom: frame.bottomClear, right: 0, width: frame.rightGutter, alignItems: 'center', justifyContent: 'center'}, arrivalStyle]}>{alphabet}</Animated.View>}
     </View>
-    : scroll ? <Animated.ScrollView ref={scroll.ref} testID={scroll.testID ?? (testID ? `${testID}-scroll` : undefined)} style={scroll.style} scrollEnabled={!loading} scrollEventThrottle={16}
+    : scroll ? <Animated.ScrollView ref={scroll.ref} testID={scroll.testID ?? (testID ? `${testID}-scroll` : undefined)} style={scroll.style} scrollEnabled={form === 'tv' ? false : !loading} scrollEventThrottle={16}
       onContentSizeChange={scroll.onContentHeight && ((_width, height) => scroll.onContentHeight?.(height))}
       onScroll={scroll.onScroll as never} onScrollBeginDrag={scroll.onScrollBeginDrag} showsVerticalScrollIndicator={false}
       refreshControl={!loading && scroll.refresh ? <RefreshControl refreshing={scroll.refresh.refreshing} tintColor={theme.colors.text} onRefresh={scroll.refresh.onRefresh}/> : undefined}
       contentContainerStyle={[pinnedPadding, {paddingBottom: form === 'phone' ? frame.bottomClear + (scroll.bottomInset ?? 0) : Math.max(pinnedBottom ?? frame.bottomClear, frameSpec.rhythm.bottomClear[form] + (scroll.bottomInset ?? 0))}]}>{inlineTop}{rows}</Animated.ScrollView>
     : scroller && !loading ? scroller(<>{inlineTop}{rows}</>, {...pinnedPadding, paddingBottom: pinnedBottom ?? frame.bottomClear})
-    : <ScrollView style={{flex: 1}} scrollEnabled={!loading} contentContainerStyle={[pinnedPadding, {paddingBottom: pinnedBottom ?? frame.bottomClear}]}>{inlineTop}{rows}</ScrollView>;
+    : <ScrollView style={{flex: 1}} scrollEnabled={form === 'tv' ? false : !loading} contentContainerStyle={[pinnedPadding, {paddingBottom: pinnedBottom ?? frame.bottomClear}]}>{inlineTop}{rows}</ScrollView>;
   const tabsUpGuide = form === 'tv' && Platform.OS === 'ios' && !toolbar && !grid && header?.tabs?.region && header.tabs.value !== undefined
     ? <TVTabsUpGuide region={header.tabs.region} value={header.tabs.value}/> : null;
   const rowsViewport = pinnedStage
-    ? <View testID={testID ? `${testID}-rows-viewport` : undefined} onLayout={onViewportLayout} style={{flex: 1, overflow: 'hidden'}}>{body}{tabsUpGuide}</View>
+    ? <View testID={testID ? `${testID}-rows-viewport` : undefined} onLayout={handleViewportLayout} style={{flex: 1, overflow: 'hidden'}}>{body}{tabsUpGuide}</View>
     : tabsUpGuide ? <View style={{flex: 1}}>{body}{tabsUpGuide}</View> : body;
   const page = <View style={{flex: 1}}>
     {backdrop}

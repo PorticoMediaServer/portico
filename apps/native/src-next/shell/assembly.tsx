@@ -48,10 +48,12 @@ import {registerBack} from '../kit/navigation/back';
 import {viewerQueriesFor} from './freshness';
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const sameIds = (a: readonly string[] | undefined, b: readonly string[] | undefined) =>
+  a === b || (!!a && !!b && a.length === b.length && a.every((value, index) => value === b[index]));
 const failure = (code: string) => Object.assign(new Error(code), {code});
 
 type Registration = {row: HomeRow; order: number; context: string; coordinate: number; first: number; last: number};
-type Window = {registration?: Registration; row: HomeRow; order: number; first: number; last: number; cleanup?: () => void; keys: Map<string, string>; memberWindows: Map<string, string>; physicalIds?: readonly string[]; retainedIds?: readonly string[]; visible: boolean; visibleIds?: readonly string[]};
+type Window = {registration?: Registration; registeredIdSet?: ReadonlySet<string>; row: HomeRow; order: number; first: number; last: number; cleanup?: () => void; keys: Map<string, string>; memberWindows: Map<string, string>; physicalIds?: readonly string[]; retainedIds?: readonly string[]; visible: boolean; visibleIds?: readonly string[]};
 
 /** Genuine default assembly. The controller and playback runtime retain all business state. */
 export function createNativeShellBindings(context: NativeShellBootstrapContext): NativeShellBindings {
@@ -119,16 +121,17 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
   let capturedMenu: {menu: NonNullable<ReturnType<HomeSelectionController['getSnapshot']>['menu']>; anchorRef?: RefObject<View | null>; owner: object} | undefined;
   const windowId = (rowId: string) => `home-row:${rowId}`;
   const members = new Map<string, Registration & {cleanup: () => void}>();
-  let coordinateDocument = initial;
+  let coordinateDocument = initial, cachedRegistrationContext = '';
   const coordinates = new Map<HomeRow, number>();
   const registrationContext = () => {
     const document = context.home.getSnapshot().document!;
-    if (coordinateDocument !== document || !coordinates.size) {
+    if (coordinateDocument !== document || !coordinates.size || !cachedRegistrationContext) {
       coordinateDocument = document; coordinates.clear();
       const visit = (row: HomeRow) => {coordinates.set(row, coordinates.size); for (const child of row.children ?? []) visit(child);};
       for (const row of document.rows) visit(row);
+      cachedRegistrationContext = JSON.stringify(homeSelectionContext(scope, document));
     }
-    return JSON.stringify(homeSelectionContext(scope, document));
+    return cachedRegistrationContext;
   };
   const sameRegistration = (before: Registration | undefined, next: Registration) => !!before && before.row === next.row && before.order === next.order
     && before.context === next.context && before.coordinate === next.coordinate && before.first === next.first && before.last === next.last;
@@ -137,7 +140,7 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
   // An expired Live row's window is dropped, never thrown: the next Home read brings a current one.
   const dropWindow = (window: Window) => {
     const cleanup = window.cleanup, prefix = `home-row-item:${JSON.stringify([window.row.id]).slice(0, -1)},`;
-    window.cleanup = undefined; window.registration = undefined; window.keys.clear(); window.memberWindows.clear();
+    window.cleanup = undefined; window.registration = undefined; window.registeredIdSet = undefined; window.keys.clear(); window.memberWindows.clear();
     for (const [id, member] of members) if (id.startsWith(prefix)) {release(member.cleanup); members.delete(id);}
     release(cleanup);
   };
@@ -150,14 +153,24 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
     const first = Math.min(Math.max(0, window.first - 2), Math.max(0, count - 1)), last = Math.min(Math.max(first, window.last + 2), Math.max(0, count - 1));
     const registration = {row, order: window.order, context: stamp, coordinate, first, last};
     if (!Platform.isTV || row.collection) {if (window.cleanup && sameRegistration(window.registration, registration)) return;}
-    window.keys.clear(); window.memberWindows.clear();
     // TV presentation may keep a different order while focused. Admission always
     // uses genuine latest document objects in bounded, contiguous one-item windows.
     if (Platform.isTV && window.physicalIds && !row.collection) {
-      for (const id of ids ?? []) {
-        const index = row.live ? row.live.channels.findIndex(value => JSON.stringify([value.channel.sourceId, value.channel.id]) === id)
-          : row.entries.findIndex(value => value.id === id);
-        if (index < 0) continue;
+      const nextIds = ids ?? [];
+      if (window.registration && window.registration.row === row && window.registration.order === window.order
+        && window.registration.context === stamp && window.registration.coordinate === coordinate
+        && window.registeredIdSet && window.registeredIdSet.size === nextIds.length
+        && nextIds.every(id => window.registeredIdSet!.has(id))) return;
+      window.keys.clear(); window.memberWindows.clear();
+      const indexById = new Map<string, number>();
+      if (row.live) {
+        row.live.channels.forEach((value, idx) => indexById.set(JSON.stringify([value.channel.sourceId, value.channel.id]), idx));
+      } else {
+        row.entries.forEach((value, idx) => indexById.set(value.id, idx));
+      }
+      for (const id of nextIds) {
+        const index = indexById.get(id);
+        if (index === undefined) continue;
         const memberWindow = `home-row-item:${JSON.stringify([row.id, id])}`;
         const entry = row.entries[index], channel = row.live?.channels[index];
         const memberRegistration = {...registration, first: index, last: index};
@@ -170,14 +183,17 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
         const identity = channel ? homeChannelSelection(channel, platform) : homeEntrySelection(entry, platform);
         if (identity) {window.keys.set(id, controller.key(identity)); window.memberWindows.set(id, memberWindow);}
       }
+      window.registration = registration;
+      window.registeredIdSet = new Set(nextIds);
       return;
     }
+    window.keys.clear(); window.memberWindows.clear();
     const entries = row.entries.slice(first, last + 1), channels = row.live?.channels.slice(first, last + 1);
     const result = controller.registerWindow({id: windowId(row.id), row, sectionOrder: window.order, start: row.start + first,
       ...(channels ? {channels} : row.collection ? {} : {entries})});
     if (!result.ok && result.reason === 'stale-home-live-window') {dropWindow(window); return;}
     if (!result.ok) throw failure(result.reason);
-    const previousCleanup = window.cleanup; window.cleanup = result.unregister; window.registration = registration; previousCleanup?.();
+    const previousCleanup = window.cleanup; window.cleanup = result.unregister; window.registration = registration; window.registeredIdSet = undefined; previousCleanup?.();
     for (const entry of entries) {const identity = homeEntrySelection(entry, platform); if (identity) window.keys.set(entry.id, controller.key(identity));}
     for (const channel of channels ?? []) window.keys.set(JSON.stringify([channel.channel.sourceId, channel.channel.id]), controller.key(homeChannelSelection(channel, platform)));
     if (row.collection) window.keys.set(row.collection.collection.id, controller.key(homeCollectionSelection(row.collection, platform)));
@@ -197,7 +213,7 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
     }
     for (const [id, member] of members) if (!desired.has(id)) {member.cleanup(); members.delete(id);}
     for (const window of windows.values()) {
-      if (window.row.collection && !(plan.get(window.row.id)?.length)) {window.cleanup?.(); window.cleanup = undefined; window.keys.clear(); window.memberWindows.clear();}
+      if (window.row.collection && !(plan.get(window.row.id)?.length)) {window.cleanup?.(); window.cleanup = undefined; window.registration = undefined; window.registeredIdSet = undefined; window.keys.clear(); window.memberWindows.clear();}
       else register(window, plan.get(window.row.id));
     }
   };
@@ -470,7 +486,7 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
       }
       const latest = context.home.getSnapshot().document?.rows.find(value => value.id === row.id);
       if (!latest) return;
-      if (before?.row === latest && before.order === order && before.first === first && before.last === last && before.visible === visible && same(before.physicalIds, physicalIds) && same(before.retainedIds, retainedIds) && same(before.visibleIds, visibleIds)) return;
+      if (before?.row === latest && before.order === order && before.first === first && before.last === last && before.visible === visible && sameIds(before.physicalIds, physicalIds) && sameIds(before.retainedIds, retainedIds) && sameIds(before.visibleIds, visibleIds)) return;
       const window = before ?? {row: latest, order, first, last, visible, keys: new Map(), memberWindows: new Map()};
       Object.assign(window, {row: latest, order, first, last, visible, physicalIds, retainedIds, visibleIds}); windows.set(row.id, window);
       try {reconcileWindows();} catch (error) {reportError(error, 'home-registration');}
