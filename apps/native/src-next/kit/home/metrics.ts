@@ -1,7 +1,7 @@
 import {homeRowsSpec} from '@portico/design';
 import type {HomeRow} from '../../../../../packages/client-core/src/home';
 import {wideDetailHeight} from '../cards';
-import {cardTitleLine} from '../cards/caption-metrics';
+import {cardCaptionHeight, cardTitleLine} from '../cards/caption-metrics';
 import type {Theme} from '../theme';
 import {booksCardSize} from './HomeRows';
 
@@ -30,7 +30,7 @@ export function homeRowMetrics(theme: Theme, row: Pick<HomeRow, 'id' | 'artworkS
   const posterWidth = ranked ? Math.round(rankedSpec.posterWidth * cardScale) : itemWidth;
   const form = theme.isTV ? 'tv' : 'touch';
   const captionHeight = books ? 0 : wide ? wideDetailHeight(theme) : square ? spec.caption.square[form]
-    : spec.caption.poster[form] + (theme.isTV ? 0 : cardTitleLine(theme));
+    : theme.isTV ? cardCaptionHeight(theme, 2) : spec.caption.poster.touch + cardTitleLine(theme);
   const itemHeight = books ? Math.round(booksCardSize(theme).height * cardScale) : wide ? itemWidth / theme.spec.card.aspect.wide + captionHeight
     : square ? itemWidth + captionHeight : posterWidth / theme.spec.card.aspect.poster + captionHeight;
   const cardHeight = row.live ? theme.isTV ? theme.spec.hero.tvHome.channelHeight : theme.spec.card.live.height.phone : itemHeight;

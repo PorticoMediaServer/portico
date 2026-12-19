@@ -13,7 +13,7 @@ import {continueBookFacts} from '../../../../../packages/client-core/src/present
 import {ArtworkPlacementContext} from '../../platform/ArtworkPipeline';
 import {ArtworkArrivalContext, generatedPoster} from '../artwork';
 import {CollectionBanner, LiveCard, PosterCard, RankedCard, ReadResumeCard, ResumeCard, SquareCard, WideCard, type CardProps} from '../cards';
-import {cardTitleLine} from '../cards/caption-metrics';
+import {cardCaptionHeight, cardTitleLine} from '../cards/caption-metrics';
 import {Row} from '../layout';
 import {formatHumanIsoDatesInText, formatShelfHeading} from '../layout/cinematic';
 import type {LayoutItemContext} from '../layout/types';
@@ -39,7 +39,7 @@ export function HomePendingRow({row, labels, viewportWidth}: {row: HomeRow; labe
   const theme = useTheme(), presentation = homeRowPresentation(row), title = serverTextLabel(labels, presentation.title);
   const wide = row.artworkShape === 'landscape', square = row.artworkShape === 'square';
   const width = wide ? theme.spec.card.width.wide[theme.column] : square ? theme.spec.card.width.square[theme.column] : theme.spec.card.width.poster[theme.column];
-  const caption = homeRowsSpec.caption, height = wide ? width * 9 / 16 : square ? width + (theme.isTV ? caption.square.tv : caption.square.touch) : width * 1.5 + (theme.isTV ? caption.poster.tv : caption.poster.touch + cardTitleLine(theme));
+  const caption = homeRowsSpec.caption, height = wide ? width * 9 / 16 : square ? width + (theme.isTV ? caption.square.tv : caption.square.touch) : width * 1.5 + (theme.isTV ? cardCaptionHeight(theme, 2) : caption.poster.touch + cardTitleLine(theme));
   const gap = theme.isTV ? homeRowsSpec.pending.gap.tv : homeRowsSpec.pending.gap.touch, count = Math.max(1, Math.ceil(Math.max(0, viewportWidth - theme.gutter) / (width + gap)) + 1);
   return <View testID={`home-pending-${row.id}`} style={theme.isTV ? {marginBottom: homeRowsSpec.pending.rowBottom.tv} : undefined}>
     <View style={{paddingHorizontal: theme.gutter, marginBottom: theme.isTV ? homeRowsSpec.pending.headingMargin.tv : homeRowsSpec.pending.headingMargin.touch}}><Text style={[theme.type.rowHeading, {letterSpacing: (theme.type.rowHeading.fontSize ?? 18) * -0.025, color: theme.colors.text}]}>{formatShelfHeading(title)}</Text></View>
