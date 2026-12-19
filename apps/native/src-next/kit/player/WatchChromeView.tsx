@@ -3,7 +3,6 @@ import {TVControlLabel} from './TVControlLabel';
 import {Text, View} from 'react-native';
 import {GestureDetector} from 'react-native-gesture-handler';
 import Animated, {cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
-import Svg, {Path, Text as SvgText} from 'react-native-svg';
 import type {PlaybackFence, SegmentMarker} from '../../../../../packages/player-core/src';
 import {channelSeconds} from '../../../../../packages/client-core/src/playback/linear-protocol';
 import {channelTint, playbackIdentity} from '../../../../../packages/client-core/src/presentation/kit-model';
@@ -80,10 +79,13 @@ function LossNotice({notice, top, gutter, available}: {notice: NonNullable<Nativ
 }
 
 function SkipIcon({seconds, forward, size, color}: {seconds: number; forward?: boolean; size: number; color: string}) {
-  return <Svg width={size} height={size} color={color} viewBox="0 0 32 32" accessible={false}>
-    <Path d={forward ? 'M25 9a11 11 0 1 1-8-4M25 2v7h-7' : 'M7 9a11 11 0 1 0 8-4M7 2v7h7'} stroke="currentColor" strokeWidth={2.3} fill="none" strokeLinecap="round" strokeLinejoin="round"/>
-    <SvgText x={16} y={19.9} textAnchor="middle" {...(({fontFamily, fontSize}) => ({fontFamily, fontSize}))(shellType(11, 700, 'normal', 0, 1))} fill="currentColor">{seconds}</SvgText>
-  </Svg>;
+  const numeralSize = Math.round(size * 0.29);
+  return <View accessible={false} style={{width: size, height: size, alignItems: 'center', justifyContent: 'center'}}>
+    <Icon name={forward ? 'i-ffw' : 'i-rew'} size={size} color={color}/>
+    <View pointerEvents="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center', paddingTop: 1}}>
+      <Text accessible={false} style={[shellType(numeralSize, 700, 'normal', 0, 1), {color, textAlign: 'center', includeFontPadding: false, fontVariant: ['tabular-nums']}]}>{seconds}</Text>
+    </View>
+  </View>;
 }
 
 /** Portico controls over the shell's one retained surface, from what `useWatchChrome` returns. This component owns no video view. */

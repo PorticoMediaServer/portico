@@ -221,7 +221,7 @@ export function PlayerMorph({controller, fence, docked, fullFrame, dockFrame, ch
   const moving = currentMorphFence(movingFor, fence);
   const full = useSharedValue(fullFrame), dock = useSharedValue(dockFrame), base = useSharedValue(frame);
   const target = useSharedValue(docked ? 1 : 0), surfaceFade = useSharedValue(fence ? 1 : 0);
-  const active = useSharedValue(fence !== undefined), dragRun = useSharedValue(0);
+  const active = useSharedValue(fence !== undefined), dragRun = useSharedValue(0), movingReportedRun = useSharedValue(-1);
   const targetFrame = docked && validRect(dockFrame) ? dockFrame : fullFrame;
   const lifetime = useRef({fence, docked, frame: targetFrame});
   if (lifetime.current.docked !== docked || !sameRect(lifetime.current.frame, targetFrame)
@@ -297,11 +297,17 @@ export function PlayerMorph({controller, fence, docked, fullFrame, dockFrame, ch
     if (!now.active) return;
     const beganDrag = now.drag && !previous?.drag;
     if (beganDrag) dragRun.value++;
-    const settled = !now.drag && Math.abs(now.p - now.goal) < .002 && Math.abs(now.v) < .02;
+    const displaced = Math.abs(now.p - now.goal) >= .002;
+    const settled = !now.drag && !displaced && Math.abs(now.v) < .02;
     const wasSettled = previous && !previous.drag && Math.abs(previous.p - previous.goal) < .002 && Math.abs(previous.v) < .02;
-    if (settled && !wasSettled) runOnJS(settle)(now.goal, dragRun.value);
-    else if (!settled && (wasSettled || beganDrag)) runOnJS(updateMoving)(true, dragRun.value);
-  }, [settle, updateMoving, dragRun]);
+    if (settled && !wasSettled) {
+      movingReportedRun.value = -1;
+      runOnJS(settle)(now.goal, dragRun.value);
+    } else if (!settled && displaced && (wasSettled || (now.drag && movingReportedRun.value !== dragRun.value))) {
+      movingReportedRun.value = dragRun.value;
+      runOnJS(updateMoving)(true, dragRun.value);
+    }
+  }, [settle, updateMoving, dragRun, movingReportedRun]);
   useEffect(() => {if (fence && currentMorphFence(currentFence.current, fence)) onPresentationChange?.({fence, docked, moving, hideSubtitles: docked || moving});}, [fence, docked, moving, onPresentationChange]);
   const interpolateFrame = () => {
     'worklet';
@@ -315,7 +321,15 @@ export function PlayerMorph({controller, fence, docked, fullFrame, dockFrame, ch
     const rect = interpolateFrame();
     const transform = (motion.transforms || dragging.value) && Platform.OS !== 'android';
     const bw = Math.max(1, base.value.width), bh = Math.max(1, base.value.height);
-    return {opacity: surfaceFade.value, transform: transform ? [{translateX: rect.x - base.value.x + (rect.width - base.value.width) / 2}, {translateY: rect.y - base.value.y + (rect.height - base.value.height) / 2}, {scaleX: rect.width / bw}, {scaleY: rect.height / bh}] : []};
+    const p = Math.max(0, Math.min(1, progress.value));
+    // Preserve picture aspect ratio with uniform scale during flight (no landscape squash/snap)
+    // and smoothly interpolate corner radius to match the docked 7 pt thumbnail slot.
+    const scale = Math.max(0.05, Math.min(rect.width / bw, rect.height / bh));
+    return {
+      opacity: surfaceFade.value,
+      ...(transform ? {borderRadius: (7 * p) / scale} : {}),
+      transform: transform ? [{translateX: rect.x - base.value.x + (rect.width - base.value.width) / 2}, {translateY: rect.y - base.value.y + (rect.height - base.value.height) / 2}, {scale}] : [],
+    };
   });
   // Android SurfaceView punches a native composition hole even beneath an alpha-zero
   // ancestor. Hide the idle host from native layout while retaining the SAME child.

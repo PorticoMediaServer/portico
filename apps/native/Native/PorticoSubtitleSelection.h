@@ -4,12 +4,16 @@
 @interface PorticoSubtitleSelection : NSObject
 /** App caption style, with explicit opt-in to the system caption appearance. */
 + (void)applyCaptionAppearanceToLabel:(UILabel * _Nonnull)label baseSize:(CGFloat)base style:(NSDictionary * _Nullable)style italic:(BOOL)italic NS_SWIFT_NAME(applyCaptionAppearance(to:baseSize:style:italic:));
+/** AVTextStyleRule array derived from Portico's subtitle style, applied only during PiP handoff. */
++ (NSArray<AVTextStyleRule *> * _Nonnull)textStyleRulesForStyle:(NSDictionary * _Nullable)style;
 @property(nonatomic,copy) void (^onText)(NSDictionary *cue);
 @property(nonatomic,copy) void (^onStatus)(NSString *error);
 /** Whether a `file:` address is one this app may read (a file inside its own Downloads folder).
  * A downloaded title's subtitles are WebVTT files there; without this block none is read. */
 @property(nonatomic,copy) BOOL (^allowsLocalFile)(NSURL *url);
 - (void)apply:(NSDictionary *)command item:(AVPlayerItem *)item source:(NSString *)source;
+/** Switches embedded text caption handoff to AVPlayer + AVTextStyleRule only while PiP is active. */
+- (void)setPictureInPictureActive:(BOOL)active style:(NSDictionary *)style;
 - (void)tick:(CMTime)time;
 - (void)invalidate;
 /** True while a chosen track is drawn by the app rather than by AVPlayer (so it can't appear in

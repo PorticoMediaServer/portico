@@ -196,7 +196,7 @@ export function applyPlaybackOptions(host: NativeOptionsHost): void {
         catch { /* an unavailable route cannot grant an optional filter */ }
       }
       subtitles = {binding, mode: 'track', revision: plan.revision, resourceId: selected?.id ?? drawn?.id, resourceRevision: resource?.revision ?? 1,
-        manifestName: resource?.manifestName, origin: resource?.origin ?? 'embedded', language: resource?.language ?? '', title: resource?.title ?? '', offsetUs: selected ? plan.offsetUs : '0',
+        manifestName: resource?.manifestName, origin: resource?.origin ?? 'sidecar', language: resource?.language ?? '', title: resource?.title ?? '', offsetUs: selected ? plan.offsetUs : '0',
         ...(selected && plan.documentUrl ? {documentUrl: resolveMediaUrl(plan.documentUrl)} : {}), ...(render ? {render} : {}), refreshRevision: 0, style};
     }
   }
@@ -213,7 +213,7 @@ export function applyPlaybackOptions(host: NativeOptionsHost): void {
     const offered = host.options?.versions.find(value => value.id === session.versionId)?.subtitles.find(value => value.id === shown.trackId);
     const revision = Math.max(1, session.presentation.generation);
     subtitles = visible && (file || render) ? {binding, mode: 'track', revision, resourceId: file?.trackId ?? shown.trackId, resourceRevision: file?.fileRevision ?? 1,
-      origin: offered?.source === 'sidecar' ? 'sidecar' : 'embedded', language: offered?.language ?? '', title: offered?.title ?? '',
+      origin: offered?.source === 'embedded' ? 'embedded' : 'sidecar', language: offered?.language ?? '', title: offered?.title ?? '',
       offsetUs: String(Math.round((file?.offsetMs ?? render?.offsetMs ?? 0) * 1000)), ...(documentUrl ? {documentUrl} : {}), ...(render ? {render} : {}), refreshRevision: 0, style}
       : {binding, mode: 'off', revision};
   }

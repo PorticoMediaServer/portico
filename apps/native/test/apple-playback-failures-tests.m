@@ -37,8 +37,14 @@ int main(void) {@autoreleasepool {
   // The engine: a decoder or a parser refused the media.
   for (NSNumber *code in @[@(AVErrorDecodeFailed), @(AVErrorDecoderNotFound), @(AVErrorDecoderTemporarilyUnavailable)])
     expect([NSString stringWithFormat:@"AV decode %@", code], classify(failure(AVFoundationErrorDomain, code.integerValue, nil)), NO, NO, 0, @"decode_error", NO);
-  for (NSNumber *code in @[@(AVErrorFileFormatNotRecognized), @(AVErrorFailedToParse), @(AVErrorFormatUnsupported)])
+  for (NSNumber *code in @[@(AVErrorFileFormatNotRecognized), @(AVErrorFailedToParse), @(AVErrorFormatUnsupported), @(-11829), @(-11848), @(-11850)])
     expect([NSString stringWithFormat:@"AV source %@", code], classify(failure(AVFoundationErrorDomain, code.integerValue, nil)), NO, NO, 0, @"source_not_supported", NO);
+  // E-2: underlying VideoToolbox decode and CoreMedia format/playlist refusals classify cleanly.
+  for (NSNumber *code in @[@(-12909), @(-12911), @(-12903)])
+    expect([NSString stringWithFormat:@"VideoToolbox decode %@", code], classify(wrapped(AVFoundationErrorDomain, AVErrorUnknown, failure(NSOSStatusErrorDomain, code.integerValue, nil))), NO, NO, 0, @"decode_error", NO);
+  expect(@"VideoToolbox unsupported format -12906", classify(wrapped(AVFoundationErrorDomain, AVErrorUnknown, failure(NSOSStatusErrorDomain, -12906, nil))), NO, NO, 0, @"source_not_supported", NO);
+  for (NSNumber *code in @[@(-12642), @(-12645), @(-12927), @(-12318)])
+    expect([NSString stringWithFormat:@"CoreMedia format %@", code], classify(wrapped(AVFoundationErrorDomain, AVErrorUnknown, failure(@"CoreMediaErrorDomain", code.integerValue, nil))), NO, NO, 0, @"source_not_supported", NO);
   // The system interrupted playback: not evidence about the media.
   for (NSNumber *code in @[@(-11818), @(-11819), @(-11847), @(-11801)])
     expect([NSString stringWithFormat:@"AV interrupted %@", code], classify(failure(AVFoundationErrorDomain, code.integerValue, nil)), NO, NO, 0, @"", YES);
@@ -66,7 +72,8 @@ int main(void) {@autoreleasepool {
   expect(@"recent log permanent URL failure", PorticoPlaybackFailureFacts(unknown, YES, NSURLErrorDomain, NSURLErrorFileDoesNotExist, nil), NO, YES, 0, @"", NO);
   expect(@"recent log HTTP comment", PorticoPlaybackFailureFacts(unknown, YES, @"CoreMediaErrorDomain", -12938, @"HTTP 404: File Not Found"), NO, YES, 404, @"", NO);
   expect(@"recent log HTTP status", PorticoPlaybackFailureFacts(unknown, YES, @"CoreMediaErrorDomain", 503, nil), YES, YES, 503, @"", NO);
-  expect(@"recent log without a cause is uncertain", PorticoPlaybackFailureFacts(unknown, YES, @"CoreMediaErrorDomain", -1, @"segment"), NO, NO, 0, @"", YES);
+  // E-1: generic CoreMedia segment log entries do NOT mark AVErrorUnknown uncertain (allowing pre-first-frame HLS fallback).
+  expect(@"recent CoreMedia segment log is not uncertain", PorticoPlaybackFailureFacts(unknown, YES, @"CoreMediaErrorDomain", -1, @"segment"), NO, NO, 0, @"", NO);
   expect(@"an old log is not read", PorticoPlaybackFailureFacts(unknown, NO, NSURLErrorDomain, NSURLErrorTimedOut, @"HTTP 503"), NO, NO, 0, @"", NO);
   expect(@"the engine verdict wins over a recent log", PorticoPlaybackFailureFacts(failure(AVFoundationErrorDomain, AVErrorDecodeFailed, nil), YES, NSURLErrorDomain, 503, @"HTTP 503"), NO, NO, 0, @"decode_error", NO);
   // The detail names the top error and its cause.
