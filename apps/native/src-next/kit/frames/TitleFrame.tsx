@@ -1,6 +1,6 @@
 import {PreviewText} from '../layout/PreviewText';
 import {defaultI18n} from '../../../../../packages/i18n/src/index';
-import React, {Children, isValidElement, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
+import React, {Children, isValidElement, useEffect, useId, useMemo, useRef, useState, type ReactNode} from 'react';
 import {ScrollView, StyleSheet, TVFocusGuideView, Text, View, useWindowDimensions, type ViewStyle} from 'react-native';
 import Animated, {useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -21,7 +21,7 @@ import {BarSurface, RoundBarButton, roundBarSize, type TopBarBack} from '../layo
 import {alpha} from '../shell/visual';
 import {SkeletonBlock} from '../states/SkeletonBlock';
 import {buttonGeometry} from '../controls/control-model';
-import {useTheme} from '../theme';
+import {textLines, useTheme} from '../theme';
 import {FocusRegion, FocusWithin, StartFocusScope, TVLoadingFocusHold} from '../focus';
 import {useMotion} from '../useMotion';
 import {FrameReveal, useFrameMetrics} from './metrics';
@@ -143,6 +143,10 @@ export type TitleFrameProps = Readonly<{
   testID?: string;
   /** TV: the control the page starts on (R1), by `focusId` or `testID`. Left out, it is the primary (Play or Resume). */
   startFocus?: string;
+  /** Stable per-title identity (e.g. entry.id) so TV FocusRegion IDs stay invariant across loading -> ready title arrival. */
+  focusScope?: string;
+  /** TV: notifies the host (e.g. persistent TVBackdropStage) when the hero folds/unfolds as focus moves into the panel. */
+  onFoldedChange?: (folded: boolean) => void;
 }>;
 
 /** Frame 2, a title page: a film, show, season, episode, person, collection, album, artist or book. Its regions are
@@ -171,7 +175,7 @@ export function TitleSection({children}: Readonly<{tab: string; children?: React
 const titlePrimaryId = 'title-primary';
 /** How far the folded head's words fade: almost away, never to zero (tvOS will not focus a transparent view). */
 const tvFoldedCopy = .03;
-function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, place, title, logo, metadata, picker, primary, actions = [], tagline, synopsis, note, quote, readMore, credits, cast, beside, tabs, seasons, children, aside, collapsed, state, scroller, topControl, artRef, scrollMemory, onEnd, selectionBar, testID}: Omit<TitleFrameProps, 'startFocus'>) {
+function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, place, title, logo, metadata, picker, primary, actions = [], tagline, synopsis, note, quote, readMore, credits, cast, beside, tabs, seasons, children, aside, collapsed, state, scroller, topControl, artRef, scrollMemory, onEnd, selectionBar, testID, focusScope, onFoldedChange}: Omit<TitleFrameProps, 'startFocus'>) {
   const theme = useTheme(), frame = useFrameMetrics(), insets = useSafeAreaInsets(), window = useWindowDimensions(), spec = frameSpec.hero.title;
   const [synopsisOpen, setSynopsisOpen] = useState(false);
   const {form} = frame, tv = form === 'tv', split = form === 'medium' && window.width > window.height, stacked = form === 'phone' || form === 'medium';
@@ -190,8 +194,14 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     ? synopsisOverflow.truncated : undefined;
   const topRef = useRef<View>(null), barTopRef = useRef<View>(null);
   const folded = tv && !scroller && !cover && (collapsed ?? where !== 'head');
-  const restored = useRef(false), scroll = useRef<ScrollView>(null), ys = useRef({content: 0, column: 0, sections: [] as number[]}), [bandHeight, setBandHeight] = useState(0);
+  const restored = useRef(false), scroll = useRef<ScrollView>(null), ys = useRef({content: 0, column: 0, sections: [] as number[]}), [bandHeight, setBandHeight] = useState(tv ? spec.tvFoldedSectionTop : 0);
   const fold = useSharedValue(0);
+  const fallbackScopeId = useId();
+  const latchedScope = useRef<string | undefined>(undefined);
+  if (focusScope) latchedScope.current = focusScope;
+  else if (latchedScope.current === undefined) latchedScope.current = title || fallbackScopeId;
+  const regionScope = focusScope ?? latchedScope.current;
+  useEffect(() => {onFoldedChange?.(folded);}, [folded, onFoldedChange]);
   // tvOS moves focus only to what is on screen, and folded, the buttons are scrolled away above: a guide over the first
   // section sends Up to Play (or, with no Play, into the head). It is live only while folded, so Down from Play is untouched.
   // The target goes to the guide as its `destinations` prop (with autoFocus while live): react-native-tvos makes a guide with
@@ -201,6 +211,10 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   const [primaryNode, setPrimaryNode] = useState<View | null>(null), [headNode, setHeadNode] = useState<View | null>(null);
   const upTarget = folded ? primaryNode ?? headNode : null;
   const upDestinations = useMemo(() => upTarget ? [upTarget] : [], [upTarget]);
+  const tvBandGradient = useMemo(
+    () => `linear-gradient(to bottom, ${spec.tvBand.map(([opacity, at]) => `${alpha(theme.colors.ink, opacity)} ${Math.round(at * 1000) / 10}%`).join(', ')})`,
+    [spec.tvBand, theme.colors.ink],
+  );
   useEffect(() => {fold.value = withTiming(folded ? 1 : 0, motion.timing('standard'));}, [fold, folded, motion]);
   // The words fade as the page folds, so they never show through the band; never to nothing, since tvOS will not move
   // focus to a fully transparent view and Up must still reach Play.
@@ -267,7 +281,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   // On TV each head link sits in a focus region of this page's own, so a page it opens gives focus back to it on Back
   // (the layer stack keeps the control it left only when a region holds it). The page is drawn again on Back, so the
   // region is named by the page itself, not by this mount.
-  const headLink = (id: string, link: ReactNode) => tv ? <FocusRegion id={`title.head.${testID ?? 'page'}.${title}.${id}`}>{link}</FocusRegion> : link;
+  const headLink = (id: string, link: ReactNode) => tv ? <FocusRegion id={`title.head.${testID ?? 'page'}.${regionScope}.${id}`}>{link}</FocusRegion> : link;
   // On TV a kicker that opens something (the collection, tv-detail frame 1) is a focus stop of its own, above the buttons:
   // text alone takes no D-pad focus.
   const kickerLine = kicker && (tv && kicker.onPress
@@ -282,7 +296,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   const identity = <>
     {kickerLine}
     {loading && !title ? (showSkeleton ? <SkeletonBlock width="70%" height={lockup}/> : <View style={{height: lockup}}/>)
-      : logo ? <HeroTitleLogo title={title} logo={logo} align={stacked ? 'center' : 'left'} size={lockup} lineRatio={frameSpec.hero.lockupLine} tracking={frameSpec.hero.lockupTracking} lockupStyle={{textAlign: stacked ? 'center' : 'left'}}/>
+      : logo ? <HeroTitleLogo title={title} logo={logo} align={stacked ? 'center' : 'left'} size={lockup} lineRatio={frameSpec.hero.lockupLine} tracking={frameSpec.hero.lockupTracking} maxHeight={tv ? 160 : undefined} lockupStyle={{textAlign: stacked ? 'center' : 'left'}}/>
       : <Lockup title={title} size={lockup} lineRatio={frameSpec.hero.lockupLine} tracking={frameSpec.hero.lockupTracking} style={{textAlign: stacked ? 'center' : 'left'}}/>}
     {byline && tvCover ? <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spec.parts.bylineRowTV.gap, rowGap: theme.space.controlGap, marginTop: theme.space.lg}}>
       {/* tv-more 6 `.mrow`: the artist (a 44 circle and the name in bold) and the facts on one line, in the line's colours. */}
@@ -323,7 +337,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
       ? <PreviewText text={synopsis} lines={spec.readMoreLines[form]} style={synopsisStyle}
           onTruncated={truncated => setSynopsisOverflow(current => current?.text === synopsis && current.lines === spec.readMoreLines[form] && current.truncated === truncated ? current : {text: synopsis, lines: spec.readMoreLines[form], truncated})}/>
       // TV (rule 14, Justin 17 Nov: "the synopsis keeps two lines"): two lines here, the whole synopsis in About.
-      : tv ? <PreviewText text={synopsis} lines={spec.synopsisLines.tv} style={synopsisStyle}/>
+      : tv ? <Text {...textLines?.(spec.synopsisLines.tv)} style={synopsisStyle}>{synopsis}</Text>
       : readMore || synopsisOpen ? <Text style={synopsisStyle}>{synopsis}</Text>
       : <Focusable accessibilityRole="button" accessibilityLabel={synopsis} accessibilityHint={defaultI18n.t('web.person.readMore')} onPress={() => setSynopsisOpen(true)} testID="title-synopsis">
         <PreviewText text={synopsis} lines={spec.synopsisLines[form]} style={synopsisStyle}/></Focusable>)}
@@ -347,7 +361,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   // TV: the buttons are one focus region, so the shell remembers the one in use (Play or Resume at first) and Right from the
   // side menu returns to it; without a region nothing on a pushed title page was remembered and Right went nowhere. Named
   // by page and title like the head links: pages kept mounted in the back stack (two collections) must not share it.
-  const actionsId = `title.actions.${testID ?? 'page'}.${title}`;
+  const actionsId = `title.actions.${testID ?? 'page'}.${regionScope}`;
   const row = actionRow && tv ? <FocusRegion id={actionsId} orientation="horizontal" loadingHold={loading}>{actionRow}</FocusRegion> : actionRow;
   const track = theme.spec.card.progress.height[theme.column];
   const resumeBar = lineUnder ? <View accessibilityRole="progressbar" accessibilityValue={{min: 0, max: 100, now: Math.round(primary!.progress! * 100)}} style={{flex: 1, height: track, borderRadius: track, overflow: 'hidden', backgroundColor: alpha(theme.colors.text, theme.spec.card.progress.trackAlpha)}}>
@@ -392,19 +406,19 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     ? <View style={{paddingTop: discRow, paddingHorizontal: frame.gutter, alignItems: 'center', gap: theme.space.sm}}>{split && discs}{coverBox}<View onLayout={event => setHeroEnd(event.nativeEvent.layout.y)} style={{alignSelf: 'stretch'}}>{identity}</View>
       {/* A cover page with no buttons and no words (a person without a biography) ends at its name: no empty gap. */}
       {(primary || actions.length > 0 || words || picker) && <View style={{alignSelf: 'stretch', marginTop: spec.actionGap.phone - theme.space.sm}}>{body}</View>}</View>
-    : <View onLayout={event => setHeroEnd(event.nativeEvent.layout.y + event.nativeEvent.layout.height)} style={{paddingTop: mosaicTV ? saved.top : artistTV || besideCoverTV ? ring.top : tv ? frame.titleTop : discRow, paddingLeft: frame.gutter, paddingRight: frame.rightGutter, flexDirection: cover.shape === 'circle' && (!tv || artistTV) ? 'row-reverse' : 'row', alignItems: (cover.shape === 'circle' || besideCoverTV) && tv ? 'flex-start' : 'center', gap: spec.coverGap}}>
+    : <View onLayout={tv ? undefined : event => setHeroEnd(event.nativeEvent.layout.y + event.nativeEvent.layout.height)} style={{paddingTop: mosaicTV ? saved.top : artistTV || besideCoverTV ? ring.top : tv ? frame.titleTop : discRow, paddingLeft: frame.gutter, paddingRight: frame.rightGutter, flexDirection: cover.shape === 'circle' && (!tv || artistTV) ? 'row-reverse' : 'row', alignItems: (cover.shape === 'circle' || besideCoverTV) && tv ? 'flex-start' : 'center', gap: spec.coverGap}}>
       {/* Where the name starts (a page offset: the head is the page's first part): the bar takes over as it reaches the bar. */}
-      {split && discs}{coverBox}<View onLayout={event => setWordsTop(event.nativeEvent.layout.y)} style={{flex: 1, minWidth: 0}}>{identity}<View style={{marginTop: theme.space.sm}}>{body}</View>
+      {split && discs}{coverBox}<View onLayout={tv ? undefined : event => setWordsTop(event.nativeEvent.layout.y)} style={{flex: 1, minWidth: 0}}>{identity}<View style={{marginTop: theme.space.sm}}>{body}</View>
         {besideCoverTV && beside && <View style={{marginTop: frame.sectionGap}}>{beside}</View>}</View></View>
     // A tablet on its side and TV: the art box is at least its drawn height and grows with its words, so a long title or a
     // second line of buttons pushes the panel down rather than rising under Back (the words never overlap the discs).
-    : <><View onLayout={event => setHeroEnd(event.nativeEvent.layout.y + event.nativeEvent.layout.height)} style={stacked ? {height} : {minHeight: height, justifyContent: 'flex-end', paddingTop: tv ? frame.titleTop : discRow, paddingBottom: spec.copyBottom[form]}}>
+    : <><View onLayout={tv ? undefined : event => setHeroEnd(event.nativeEvent.layout.y + event.nativeEvent.layout.height)} style={stacked ? {height} : {minHeight: height, justifyContent: 'flex-end', paddingTop: tv ? frame.titleTop : discRow, paddingBottom: spec.copyBottom[form]}}>
       <View ref={artRef} collapsable={false} pointerEvents="box-none" style={StyleSheet.absoluteFill}>{!tv && art}
       </View>
       {split && discs}
       {/* Everything in the art box hangs from its bottom edge, so a longer title grows upward and the row below never moves. */}
       {/* Where the kicker and title start (the art box is the page's first part, so a page offset): the bar takes over as they reach it. */}
-      <View pointerEvents="box-none" onLayout={event => setWordsTop(event.nativeEvent.layout.y)} style={stacked ? {position: 'absolute', left: frame.gutter, right: frame.gutter, bottom: split ? 0 : spec.copyBottom[form]} : {paddingLeft: frame.gutter, paddingRight: frame.rightGutter}}>
+      <View pointerEvents="box-none" onLayout={tv ? undefined : event => setWordsTop(event.nativeEvent.layout.y)} style={stacked ? {position: 'absolute', left: frame.gutter, right: frame.gutter, bottom: split ? 0 : spec.copyBottom[form]} : {paddingLeft: frame.gutter, paddingRight: frame.rightGutter}}>
         <View style={stacked || tv ? undefined : {maxWidth: theme.spec.hero.copy.titleWidth.web}}>{identity}</View>
         {/* The words keep the copy width; the action row takes the page's width, so its buttons stay on one line (tablet f6, detail-tv-2). */}
         {!stacked && <View style={{marginTop: theme.space.sm}}>{body}</View>}
@@ -492,7 +506,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     {scroller ? <View style={{flex: 1}}>{scroller(<>{tabBar()}{content}</>, {paddingTop: insets.top, paddingBottom: frame.bottomClear}, noBar)}</View>
       : <ScrollView style={{flex: 1}} contentContainerStyle={{paddingTop: insets.top, paddingBottom: frame.bottomClear}}>{tabBar()}{content}</ScrollView>}
   </View>;
-  const strip = tabs && !held && <View onLayout={event => {setTabsY(event.nativeEvent.layout.y); tabsHeight.current = event.nativeEvent.layout.height;}}>{tabBar({marginTop: stacked ? theme.space.sm : tv ? spec.tabsGap.tv : 0})}</View>;
+  const strip = tabs && !held && <View onLayout={tv ? undefined : event => {setTabsY(event.nativeEvent.layout.y); tabsHeight.current = event.nativeEvent.layout.height;}}>{tabBar({marginTop: stacked ? theme.space.sm : tv ? spec.tabsGap.tv : 0})}</View>;
   const page = tv ? <View ref={pageView} collapsable={false}>
     <FocusWithin onChange={focused => {if (!focused) return; setWhere('head'); if (tv && cover) scroll.current?.scrollTo({y: 0, animated: !motion.reduce});}}><Animated.View ref={setHeadNode as never} style={copyStyle}>{head}{strip}</Animated.View></FocusWithin>
     {content}
@@ -506,13 +520,15 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   </>;
   // TV: the art stays where it is while the page moves under it (the title page's backdrop never follows focus), and the
   // folded band (the title at display size and the tabs over a wash of ink) sits over the top of the page.
-  const band = tv && !scroller && <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onLayout={event => setBandHeight(event.nativeEvent.layout.height)}
+  const band = tv && !scroller && <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onLayout={event => {const h = event.nativeEvent.layout.height; if (h > 0) setBandHeight(prev => prev === h ? prev : h);}}
     style={[{position: 'absolute', left: 0, right: 0, top: 0, height: spec.tvFoldedSectionTop, paddingTop: frame.titleTop}, bandStyle]}>
     {/* Sized and placed by number: tvOS draws nothing for this wash when it is laid out by absoluteFill. */}
-    {bandHeight > 0 && <Svg pointerEvents="none" accessible={false} width="100%" height={bandHeight} style={{position: 'absolute', left: 0, top: 0}}>
-      <Defs><LinearGradient id="title-band" x1="0" y1="0" x2="0" y2="1">{spec.tvBand.map(([opacity, at]) => <Stop key={at} offset={at} stopColor={theme.colors.ink} stopOpacity={opacity}/>)}</LinearGradient></Defs>
-      <Rect width="100%" height="100%" fill="url(#title-band)"/>
-    </Svg>}
+    {bandHeight > 0 && (motion.lite
+      ? <View pointerEvents="none" accessible={false} style={{position: 'absolute', left: 0, right: 0, top: 0, height: bandHeight, experimental_backgroundImage: tvBandGradient}}/>
+      : <Svg pointerEvents="none" accessible={false} width="100%" height={bandHeight} style={{position: 'absolute', left: 0, top: 0}}>
+        <Defs><LinearGradient id="title-band" x1="0" y1="0" x2="0" y2="1">{spec.tvBand.map(([opacity, at]) => <Stop key={at} offset={at} stopColor={theme.colors.ink} stopOpacity={opacity}/>)}</LinearGradient></Defs>
+        <Rect width="100%" height="100%" fill="url(#title-band)"/>
+      </Svg>)}
     <View style={{paddingLeft: frame.gutter, paddingRight: frame.rightGutter}}><Lockup title={title} size={spec.tvFoldedLockup} lineRatio={frameSpec.hero.lockupLine} tracking={frameSpec.hero.lockupTracking} lines={1}/></View>
     {tabs && <View style={{position: 'absolute', left: 0, right: 0, top: spec.tvFoldedTabsTop}}>{tabBar()}</View>}
   </Animated.View>;
@@ -520,7 +536,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
     {tv && loading && !primary && <TVLoadingFocusHold id={`title.loading.${testID ?? 'page'}`}/>}
     {held && bar}
     {tv && art && !cover && <View pointerEvents="none" style={{position: 'absolute', left: 0, right: 0, top: 0, height}}>{art}</View>}
-    {tv && !scroller && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, {backgroundColor: theme.colors.ink}, scrimStyle]}/>}
+    {tv && art && !scroller && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, {backgroundColor: theme.colors.ink}, scrimStyle]}/>}
     {scroller ? <View style={{flex: 1}}>{scroller(page, {paddingBottom: frame.bottomClear}, {at: barAt, onChange: value => {setPassed(value); if (!tabs) setTabsPinned(value);}, ...(tabs ? {pinAt: tabsY - barHeight, onPin: setTabsPinned} : {})})}</View>
       : <ScrollView ref={scroll} style={{flex: 1}} scrollEnabled={!tv} contentContainerStyle={{paddingBottom: tv ? Math.max(frame.bottomClear, window.height - bandHeight) : frame.bottomClear}} scrollEventThrottle={32}
         onContentSizeChange={tv ? undefined : (_, contentHeight) => {

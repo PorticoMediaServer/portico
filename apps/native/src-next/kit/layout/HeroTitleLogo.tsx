@@ -1,14 +1,18 @@
-import React, {useCallback, useState} from 'react';
-import {StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle} from 'react-native';
+import React, {useCallback, useEffect, useState} from 'react';
+import {View, type StyleProp, type TextStyle, type ViewStyle} from 'react-native';
 import {Artwork, type ArtworkSource} from '../artwork';
 import {useTheme} from '../theme';
 import {Lockup, type LockupProps} from './Lockup';
 import {fittedLogoSize, heroTitleLogoBounds} from './cinematic';
 import type {LayoutVariant} from './types';
 
+export const HERO_LOGO_FALLBACK_TIMEOUT_MS = 2500;
+export const HERO_LOGO_ARRIVAL_MS = 160;
+
 export type HeroTitleLogoProps = Readonly<{
   title: string;
   logo?: ArtworkSource | null;
+  logoDimensions?: Readonly<{width: number; height: number}>;
   align?: 'left' | 'center';
   variant?: LayoutVariant;
   long?: boolean;
@@ -27,17 +31,18 @@ export type HeroTitleLogoProps = Readonly<{
 type LogoLoadState = Readonly<{
   key: string;
   status: 'loading' | 'ready' | 'error';
-  size?: Readonly<{width: number; height: number}>;
 }>;
 
 /**
- * Renders a transparent title clearlogo (`images.logo` / `logoUrl`) at bounded
- * theatrical dimensions with automatic, zero-flash fallback to tightened `Lockup`
- * display typography whenever the clearlogo is absent, still decoding, or fails.
+ * Renders a transparent title clearlogo (`images.logo` / `logoUrl`) inside a
+ * stable, immutable bottom-anchored box with zero Lockup flash while loading.
+ * Falls back to tightened `Lockup` display typography only when the clearlogo
+ * is absent, fails to load, or exceeds the 2500 ms safety timeout.
  */
 export function HeroTitleLogo({
   title,
   logo,
+  logoDimensions,
   align,
   variant,
   long,
@@ -65,22 +70,17 @@ export function HeroTitleLogo({
   const ready = activeState?.status === 'ready';
   const failed = activeState?.status === 'error';
 
-  const handleSize = useCallback((natural: Readonly<{width: number; height: number}>) => {
-    if (!cacheKey) return;
-    setLoadState(prev => ({
-      key: cacheKey,
-      status: prev?.key === cacheKey ? prev.status : 'loading',
-      size: natural,
-    }));
-  }, [cacheKey]);
+  useEffect(() => {
+    if (!cacheKey || !visible || ready || failed) return;
+    const timer = setTimeout(() => {
+      setLoadState(prev => prev?.key === cacheKey && prev.status === 'ready' ? prev : {key: cacheKey, status: 'error'});
+    }, HERO_LOGO_FALLBACK_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [cacheKey, failed, ready, visible]);
 
   const handleReady = useCallback(() => {
     if (!cacheKey) return;
-    setLoadState(prev => ({
-      key: cacheKey,
-      status: 'ready',
-      size: prev?.key === cacheKey ? prev.size : undefined,
-    }));
+    setLoadState({key: cacheKey, status: 'ready'});
   }, [cacheKey]);
 
   const handleError = useCallback(() => {
@@ -105,50 +105,39 @@ export function HeroTitleLogo({
     }, lockupStyle],
   };
 
+  const alignmentStyle: ViewStyle = {alignItems: resolvedAlign === 'center' ? 'center' : 'flex-start'};
+
   if (!logo || failed) {
-    return <View testID={testID} style={[{alignItems: resolvedAlign === 'center' ? 'center' : 'flex-start'}, style]}>
+    return <View testID={testID} style={[alignmentStyle, style]}>
       <Lockup {...lockupProps} />
     </View>;
   }
 
-  const fitted = activeState?.size
-    ? fittedLogoSize(activeState.size.width, activeState.size.height, bounds)
+  const box = logoDimensions && Number.isFinite(logoDimensions.width) && logoDimensions.width > 0 && Number.isFinite(logoDimensions.height) && logoDimensions.height > 0
+    ? fittedLogoSize(logoDimensions.width, logoDimensions.height, bounds)
     : {width: bounds.maxWidth, height: bounds.maxHeight};
-  const alignmentStyle: ViewStyle = {alignItems: resolvedAlign === 'center' ? 'center' : 'flex-start'};
 
   return <View testID={testID} style={[alignmentStyle, style]}>
-    {!ready && <Lockup {...lockupProps} />}
     <View
-      accessible={ready}
-      accessibilityRole={ready ? 'header' : undefined}
-      accessibilityLabel={ready ? title : undefined}
-      style={ready
-        ? {width: fitted.width, height: fitted.height, maxWidth: '100%'}
-        : [styles.decodingOverlay, {width: bounds.maxWidth, height: bounds.maxHeight}]}>
+      accessible
+      accessibilityRole="header"
+      accessibilityLabel={title}
+      style={{width: box.width, height: box.height, maxWidth: '100%', justifyContent: 'flex-end'}}>
       <Artwork
         source={logo}
-        alt={ready ? title : ''}
-        width={ready ? fitted.width : bounds.maxWidth}
-        height={ready ? fitted.height : bounds.maxHeight}
+        alt={title}
+        width={box.width}
+        height={box.height}
         fit="contain"
         resizeMode="contain"
         position={{x: resolvedAlign === 'center' ? 0.5 : 0, y: 1}}
-        sized
         priority
+        arrivalDurationMs={HERO_LOGO_ARRIVAL_MS}
         shimmer={false}
         visible={visible}
-        onSize={handleSize}
         onReady={handleReady}
         onError={handleError}
       />
     </View>
   </View>;
 }
-
-const styles = StyleSheet.create({
-  decodingOverlay: {
-    position: 'absolute',
-    opacity: 0,
-    pointerEvents: 'none',
-  },
-});

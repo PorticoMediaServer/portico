@@ -46,7 +46,7 @@ export type ArtworkProps = Readonly<{
   /** Show the loading skeleton shimmer while a supplied source is loading; false for ambient washes and transparent marks. */
   shimmer?: boolean;
   onStatusChange?: (status: ArtworkStatus) => void;
-  onReady?: (source: ArtworkSource) => void;
+  onReady?: (source: ArtworkSource, cached?: boolean) => void;
   onLoad?: (source: ArtworkSource) => void;
   /** The picture's natural size, once it is known (when it loads). A page that must draw a cover
    *  whole, in its own shape, sizes its box from this (owner's rule: a cover is never cropped). */

@@ -1,10 +1,12 @@
 import React, {useState} from 'react';
+import {heroSpec} from '@portico/design';
 import {defaultI18n} from '../../../../../../packages/i18n/src';
 import {AmbientArt} from '../../../kit/artwork';
 import {StateRow, TitleDetails, TitleFrame, TitleSection, TVEpisodeShelf, TVSeasonList, type EpisodeBandData} from '../../../kit/frames';
 import {HeroMetadata, PosterRow} from '../../../kit/layout';
 import {Menu} from '../../../kit/overlays';
 import type {NativeTitleScreenProps} from '../../../pages/shared/player/useTitleScreen';
+import {useTVBackdropStage} from '../../../shell/tv-backdrop';
 import {useTitle, type TitleView, type TVSeason} from '../../shared/title/useTitle';
 
 const t = defaultI18n.t;
@@ -20,14 +22,21 @@ export function TitlePage(props: NativeTitleScreenProps) {
   // The band describes the season in focus or the episode in focus (detail-tv-5a, 5b); a season's options are its Hold OK menu.
   const [band, setBand] = useState<Readonly<{season: string} | {episode: string}>>();
   const [menu, setMenu] = useState<TVSeason>();
+  const [folded, setFolded] = useState(false);
+  const usesShellBackdrop = useTVBackdropStage('route', view.retired ? undefined : {
+    artPath: view.art.path,
+    showBackdrops: true,
+    dimmed: folded,
+    visible: true,
+  });
   if (view.retired) return null;
   const {about, people} = view.details, tv = view.episodes?.tv;
   // An episode's own route (a Search hit, Continue Watching) lands on that episode once its season lists it: focus starts on
   // its tile, so the band describes it and OK plays it (the touch page opens it in place; desk, 19 Nov). Until then, Play.
   const landing = view.entry.kind === 'episode' && tv?.tiles.some(tile => tile.key === view.entry.id) ? view.entry.id : undefined;
   return <>
-    <TitleFrame testID="watch-title-screen" startFocus={landing} back={{label: t('action.back'), onPress: props.back, testID: 'watch-title-back'}}
-      art={<AmbientArt treatment="title" source={view.art.source} foreground={view.art.foreground}/>}
+    <TitleFrame testID="watch-title-screen" focusScope={view.entry.id} onFoldedChange={setFolded} startFocus={landing} back={{label: t('action.back'), onPress: props.back, testID: 'watch-title-back'}}
+      art={usesShellBackdrop ? undefined : <AmbientArt treatment="title" priority width={heroSpec.tvHome.canvasWidth} height={heroSpec.tvHome.artwork} source={view.art.source} foreground={view.art.foreground}/>}
       kicker={view.kicker} title={view.title} logo={view.logo} metadata={<HeroMetadata facts={view.facts}/>}
       // tv-detail 1 and 2 name it My List whether it is on or off; on, it carries the accent tick.
       primary={view.primary} actions={view.actions.map(action => action.testID === 'watch-title-my-list' ? {...action, label: t('next.controls.myList')} : action)}

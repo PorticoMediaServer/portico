@@ -18,6 +18,8 @@ import {TVRail} from './TVRail';
 import {TVProfileMenu} from './TVProfileMenu';
 import {NativePlaybackLayer} from './NativePlaybackLayer';
 import {ShellUnreachableLine} from './UnreachableLine';
+import {createTVBackdropStore, TVBackdropStageContext, TVRouteBackdropTransparentContext} from './tv-backdrop';
+import {TVBackdropStage} from './TVBackdropStage';
 
 const noNavigation = () => () => {};
 const fullFlex = {flex: 1} as const;
@@ -34,6 +36,8 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   const chromeHidden = useSyncExternalStore(subscribeNativeScreenChrome, nativeScreenChromeHidden);
   const layout = shellLayout(dimensions.width, dimensions.height, true);
   const destination = snapshot.destination, registry = useFocusRegistry(), ids = useMemo(() => tvFocusIds(snapshot.authority), [snapshot.authority]);
+  const backdropStore = useMemo(() => createTVBackdropStore(), []);
+  const hasRouteBackdrop = useSyncExternalStore(backdropStore.subscribe, () => backdropStore.hasLayer('route'), () => false);
   const [tvListeningPresent, setTVListeningPresent] = useState(false);
   const tvListeningPresentRef = useRef(tvListeningPresent); tvListeningPresentRef.current = tvListeningPresent;
   /** The element the rail returns to, per page (a rail page, or a pushed page that keeps the rail). */
@@ -361,6 +365,9 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   const fallbackPageReturn = useCallback(() => registry.fallbackReturnTo?.(ids.rail, 'left'), [ids.rail, registry]);
   // On TV the page is covered whenever another layer is on top (the stack's one answer).
   const baseHidden = topLayer !== 'page';
+  const activeRouteKind = navigationPort?.getSnapshot().route.kind;
+  const routeUsesStage = hasRouteBackdrop || activeRouteKind === 'title';
+  const backdropStageVisible = !snapshot.mediaExpanded && !tvListeningPresent && (!baseHidden || routeUsesStage);
   // Keep TV Home mounted across rail switches so returning to Home avoids full subtree remount,
   // re-measurement cascades, and hero decode/fade pop-in; increment entryEpoch on rail return.
   const onHome = destination.kind === 'home';
@@ -430,28 +437,35 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     {tvRail}
   </View> : undefined;
   const content = <>
-    <Animated.View pointerEvents="auto" accessibilityElementsHidden={baseHidden} importantForAccessibility={baseHidden ? 'no-hide-descendants' : 'auto'} style={[{flex: 1}, pageStyle]}>
+    <Animated.View pointerEvents={baseHidden && routeUsesStage ? 'none' : 'auto'} accessibilityElementsHidden={baseHidden} importantForAccessibility={baseHidden ? 'no-hide-descendants' : 'auto'} style={[baseHidden && routeUsesStage ? hiddenHomeStyle : fullFlex, pageStyle]}>
       {/* A pushed TV route covers this page: nothing under it may take D-pad focus (CoveredLayer). */}
       <CoveredSignal covered={pageModalOpen}><CoveredLayer covered={baseHidden} hostRef={baseLayer} style={{flex: 1}} testID="native-shell-base">{basePage}</CoveredLayer></CoveredSignal>
     </Animated.View>
     <TVProfileMenu snapshot={snapshot} open={accountOpen} onOpenChange={setAccountOpen} returnFocusRef={avatarRef}/>
   </>;
-  return <View testID="native-shell" style={{flex: 1, overflow: 'hidden'}}>
-    <View style={{position: 'absolute', left: layout.left, top: layout.top, width: layout.width, height: layout.height, transformOrigin: 'top left', transform: [{scale: layout.scale}]}}>{content}</View>
-    {runtime.playback && <View pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.player}}>
-      {/* TV: under a page `Modal` (a refused link) the player and the listening screen are covered (context only), so
-          nothing in them (the chrome's preferred picture as it hides) asks for focus in its own window. No native view. */}
-      <CoveredSignal covered={pageModalOpen}><NativePlaybackLayer adapter={runtime.playback} runtime={runtime} authority={snapshot.authority} contentInset={mediumRailMetrics.width} tvRailExpanded={railExpanded} onTVListeningPresenceChange={setTVListeningPresent}/></CoveredSignal>
-    </View>}
-    {runtime.renderWatch && <View pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.player + 1}}>
-      <CoveredSignal covered={pageModalOpen}>{runtime.renderWatch()}</CoveredSignal>
-    </View>}
-    <CoveredSignal covered={pageModalOpen}>{runtime.renderRoutes({covered: !topLayer?.startsWith('route:') && !pageInRouteLayer.current, hostRef: routeLayer, rail: routeRailLayer, wrapPages: pages => <Animated.View pointerEvents="box-none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.content}, routePageStyle]}>{pages}</Animated.View>})}</CoveredSignal>
-    <ShellUnreachableLine reachability={runtime.reachability} serverName={snapshot.serverName} layout={layout}
-      hidden={!!snapshot.mediaExpanded || tvListeningPresent}/>
-    {runtime.renderSelection()}
-    {runtime.renderDownloads?.()}
-  </View>;
+  return <TVBackdropStageContext.Provider value={backdropStore}>
+    <View testID="native-shell" style={{flex: 1, overflow: 'hidden'}}>
+      <View style={{position: 'absolute', left: layout.left, top: layout.top, width: layout.width, height: layout.height, transformOrigin: 'top left', transform: [{scale: layout.scale}]}}>
+        <TVBackdropStage store={backdropStore} runtime={runtime} visible={backdropStageVisible} allowHomeLayer={onHome}/>
+        {content}
+      </View>
+      {runtime.playback && <View pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.player}}>
+        {/* TV: under a page `Modal` (a refused link) the player and the listening screen are covered (context only), so
+            nothing in them (the chrome's preferred picture as it hides) asks for focus in its own window. No native view. */}
+        <CoveredSignal covered={pageModalOpen}><NativePlaybackLayer adapter={runtime.playback} runtime={runtime} authority={snapshot.authority} contentInset={mediumRailMetrics.width} tvRailExpanded={railExpanded} onTVListeningPresenceChange={setTVListeningPresent}/></CoveredSignal>
+      </View>}
+      {runtime.renderWatch && <View pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.player + 1}}>
+        <CoveredSignal covered={pageModalOpen}>{runtime.renderWatch()}</CoveredSignal>
+      </View>}
+      <TVRouteBackdropTransparentContext.Provider value={routeUsesStage}>
+        <CoveredSignal covered={pageModalOpen}>{runtime.renderRoutes({covered: !topLayer?.startsWith('route:') && !pageInRouteLayer.current, hostRef: routeLayer, rail: routeRailLayer, wrapPages: pages => <Animated.View pointerEvents="box-none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.content}, routePageStyle]}>{pages}</Animated.View>})}</CoveredSignal>
+      </TVRouteBackdropTransparentContext.Provider>
+      <ShellUnreachableLine reachability={runtime.reachability} serverName={snapshot.serverName} layout={layout}
+        hidden={!!snapshot.mediaExpanded || tvListeningPresent}/>
+      {runtime.renderSelection()}
+      {runtime.renderDownloads?.()}
+    </View>
+  </TVBackdropStageContext.Provider>;
 }
 
 /** The rail's one scrim (tv.html f1/f2). Closed: the rail's own fade, gone before the page's first column (the gutter, 200),
