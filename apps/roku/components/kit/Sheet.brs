@@ -230,7 +230,11 @@ sub closeGroup(top as integer, bottom as integer)
 end sub
 
 sub onActive()
-    if m.top.active then m.top.setFocus(true)
+    if m.top.active and m.top.visible
+        m.top.setFocus(true)
+    else
+        stopHold()
+    end if
     paint()
 end sub
 
@@ -288,6 +292,10 @@ function pressKey(key as string) as boolean
 end function
 
 function onKeyEvent(key as string, press as boolean) as boolean
+    if not m.top.visible
+        stopHold()
+        return false
+    end if
     holdKey(key, press and (key = "up" or key = "down"))
     if not press then return true
     if key = "OK"

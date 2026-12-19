@@ -470,6 +470,7 @@ end sub
 ' Focus returns to what opened the sheet.
 sub closeSheet()
     m.sheet.visible = false
+    m.sheet.active = false
     if m.sheetFor <> invalid
         m.sheetFor.active = true
     else if m.screen <> invalid

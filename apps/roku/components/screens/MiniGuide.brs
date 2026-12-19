@@ -28,7 +28,12 @@ sub onOpen()
 end sub
 
 sub onActive()
-    if m.top.active then m.top.setFocus(true)
+    if m.top.active and m.top.visible
+        m.top.setFocus(true)
+    else
+        stopHold()
+        if m.top.hasFocus() then m.top.setFocus(false)
+    end if
 end sub
 
 ' The five rows round the one in focus (fewer at the ends of the lineup), then Open the full guide.
@@ -154,11 +159,22 @@ function pressKey(key as string) as boolean
 end function
 
 function onKeyEvent(key as string, press as boolean) as boolean
+    if not m.top.visible or not m.top.active
+        stopHold()
+        return false
+    end if
     holdKey(key, press and (key = "up" or key = "down"))
     if not press then return true
     if key = "OK"
+        stopHold()
+        m.top.active = false
+        m.top.visible = false
+        if m.top.lineup = invalid then return true
         if m.focus = m.top.lineup.count() then m.top.chosen = "guide" else m.top.chosen = m.top.lineup[m.focus].channel.id
     else if key = "back"
+        stopHold()
+        m.top.active = false
+        m.top.visible = false
         m.top.dismissed = true
     else
         pressKey(key)

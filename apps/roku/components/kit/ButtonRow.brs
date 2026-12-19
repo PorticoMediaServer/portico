@@ -81,7 +81,7 @@ sub paint()
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
-    if not press then return false
+    if not press or not m.top.visible then return false
     if key = "right"
         if m.focused >= m.nodes.count() - 1 and m.top.passRight then return false
         if m.focused < m.nodes.count() - 1 then m.focused = m.focused + 1

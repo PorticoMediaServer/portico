@@ -22,7 +22,7 @@ sub init()
     m.empty.observeField("pressed", "showAll")
     m.rows = m.top.findNode("rows")
     m.ring = m.top.findNode("ring")
-    m.top.findNode("window").clippingRect = [frames().gutter - 40, m.g.rowsY - 30, 1920, 1080 - m.g.rowsY + 30]
+    m.top.findNode("window").clippingRect = guideWindowClip(frames().gutter, m.g)
     setType(m.top.findNode("nowText"), "keycap", c.actionInk)
     m.top.findNode("nowLine").color = c.accentStrong
     m.top.findNode("nowPill").blendColor = c.accent
@@ -265,7 +265,7 @@ sub onGuide(event as object)
     m.from = m.start
     m.time = nowSeconds()
     if m.day > 0 then m.time = m.start
-    m.first = m.r
+    m.first = clampGuideFirst(m.first, m.r, m.guide.count(), m.g.shown)
     draw()
     focusAt(m.time)
 end sub
@@ -369,6 +369,7 @@ sub draw()
         if cells.count() = 1 then cells.push(noGuideCell(y))
         m.cells.push(cells)
     end for
+    m.rows.translation = [0, g.rowsY - m.first * g.pitch]
     drawNow()
 end sub
 
@@ -467,15 +468,25 @@ sub drawNow()
     line = m.top.findNode("nowLine")
     pill = m.top.findNode("nowPill")
     text = m.top.findNode("nowText")
+    header = m.top.findNode("header")
     showing = (x >= g.gridX and x < 1920 and m.guide.count() > 0)
     line.visible = showing
     pill.visible = showing
     text.visible = showing
-    if not showing then return
+    if not showing
+        if header <> invalid
+            for i = 0 to header.getChildCount() - 1
+                child = header.getChild(i)
+                if child.subtype() = "Label" then child.visible = true
+            end for
+        end if
+        return
+    end if
     visibleRows = m.guide.count() - m.first
     if visibleRows > g.shown then visibleRows = g.shown
     line.translation = [x - 1, g.headerY + 34]
     line.height = nowLineHeight(visibleRows, g)
+    text.width = 0
     text.text = guideTime(now, false)
     w = text.boundingRect().width + 20
     pill.width = w
@@ -483,7 +494,6 @@ sub drawNow()
     text.width = w
     text.translation = [x - w / 2, g.headerY - 2]
     ' a half hour's label under the now pill steps aside for it
-    header = m.top.findNode("header")
     for i = 0 to header.getChildCount() - 1
         label = header.getChild(i)
         if label.subtype() = "Label"

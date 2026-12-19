@@ -36,12 +36,15 @@ sub onModel()
 end sub
 
 sub onPressed()
+    m.buttons.active = false
     m.top.visible = false
     m.top.chosen = m.buttons.pressed
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
+    if not m.top.visible then return false
     if press and key = "back"
+        m.buttons.active = false
         m.top.visible = false
         m.top.chosen = "cancel"
     end if

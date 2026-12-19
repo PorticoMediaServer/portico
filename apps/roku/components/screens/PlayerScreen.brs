@@ -3,6 +3,7 @@
 ' controls, and Back again leaves the player.
 sub init()
     c = colours()
+    m.focusStop = m.top.findNode("undoStop")
     m.video = m.top.findNode("video")
     m.controls = m.top.findNode("controls")
     m.notice = m.top.findNode("notice")
@@ -377,10 +378,38 @@ sub placeHints(target as float, from as float)
     end for
 end sub
 
+' Gives focus to the player itself through its focusable stand-in: on Roku a parent already in the
+' focus chain cannot pull focus back from a focused child (MiniGuide, Confirm, PageState, ButtonRow)
+' with m.top.setFocus(true).
+sub takeFocus()
+    stopNode = m.focusStop
+    if stopNode = invalid and m.top <> invalid and (type(m.top) = "roSGNode" or type(m.top) = "Node")
+        stopNode = m.top.findNode("undoStop")
+        m.focusStop = stopNode
+    end if
+    if stopNode <> invalid
+        stopNode.setFocus(true)
+        return
+    end if
+    if m.top <> invalid then m.top.setFocus(true)
+end sub
+
+function hasPlayerFocus() as boolean
+    if m.focusStop <> invalid then return m.focusStop.hasFocus()
+    if m.top <> invalid then return m.top.hasFocus()
+    return false
+end function
+
 sub onActive()
     if not m.top.active then return
-    m.top.setFocus(true)
-    if m.finished.visible then m.finRow.active = true
+    takeFocus()
+    if m.finished.visible
+        m.finRow.active = true
+    else if m.notice.visible
+        m.notice.active = true
+    else if m.miniGuide.visible
+        m.miniGuide.active = true
+    end if
     if m.session = invalid and not m.ended then start()
 end sub
 
@@ -428,6 +457,11 @@ sub onCloseNow()
     nextSeq("queueCreate")
     nextSeq("groupItem")
     m.sheetOpen = false
+    if m.miniGuide <> invalid
+        m.miniGuide.visible = false
+        m.miniGuide.active = false
+    end if
+    if m.confirm <> invalid then m.confirm.visible = false
     for each timer in [m.report, m.tick, m.hide, m.settle, m.again, m.retry, m.top.findNode("count"), m.top.findNode("sleep"), m.top.findNode("follow")]
         if timer <> invalid then timer.control = "stop"
     end for
@@ -1203,6 +1237,12 @@ sub leave(tell as boolean)
     nextSeq("queue")
     nextSeq("queueCreate")
     nextSeq("groupItem")
+    m.sheetOpen = false
+    if m.miniGuide <> invalid
+        m.miniGuide.visible = false
+        m.miniGuide.active = false
+    end if
+    if m.confirm <> invalid then m.confirm.visible = false
     for each timer in [m.report, m.tick, m.hide, m.settle, m.again, m.retry, m.top.findNode("count"), m.top.findNode("sleep"), m.top.findNode("follow")]
         if timer <> invalid then timer.control = "stop"
     end for
@@ -1279,6 +1319,12 @@ sub fail(message as string)
     end for
     m.video.control = "stop"
     m.failed = true
+    if m.miniGuide <> invalid
+        m.miniGuide.visible = false
+        m.miniGuide.active = false
+    end if
+    if m.tools <> invalid then m.tools.visible = true
+    if m.confirm <> invalid then m.confirm.visible = false
     cancelScrub()
     m.controls.visible = true
     paint()
@@ -1297,6 +1343,7 @@ end sub
 sub onNotice(event as object)
     if event.getData() <> "retry" then return
     m.notice.visible = false
+    m.notice.active = false
     m.failed = false
     m.controls.visible = false
     hideTrickplay(false)
@@ -1307,7 +1354,7 @@ sub onNotice(event as object)
         m.session = invalid
     end if
     if m.last > 0 then m.resumeAt = int(m.last * 1000)
-    m.top.setFocus(true)
+    takeFocus()
     start()
 end sub
 
@@ -1358,7 +1405,8 @@ sub updatePrompt()
     stopCard()
     if marker = invalid
         m.prompt.visible = false
-        if not m.top.hasFocus() and not m.controls.visible then m.top.setFocus(true)
+        m.prompt.active = false
+        if not hasPlayerFocus() and not m.controls.visible then takeFocus()
         return
     end if
     words = {intro: "Skip intro", recap: "Skip recap", credits: "Skip credits", outro: "Skip outro", commercial: "Skip ad"}
@@ -1417,12 +1465,14 @@ sub onPrompt(event as object)
         m.dismissed["next"] = true
         stopCard()
         m.promptKey = ""
-        m.top.setFocus(true)
+        takeFocus()
         return
     end if
     marker = activeMarker(m.video.position)
     if marker = invalid then return
-    m.top.setFocus(true)
+    m.prompt.visible = false
+    m.prompt.active = false
+    takeFocus()
     skipTo(marker)
     lower()
 end sub
@@ -1503,13 +1553,15 @@ end sub
 sub onUndoRun(event as object)
     if event.getData() <> "stopped" then return
     m.undo.visible = false
-    if m.undoRow.isInFocusChain() then m.top.findNode("undoStop").setFocus(true)
+    m.undoRow.active = false
+    if m.undoRow.isInFocusChain() then takeFocus()
 end sub
 
 sub onUndo()
     m.top.findNode("undoRun").control = "stop"
     m.undo.visible = false
-    m.top.findNode("undoStop").setFocus(true)
+    m.undoRow.active = false
+    takeFocus()
     if m.undoMarker = invalid then return
     m.pending = m.undoMarker.startMs / 1000
     m.undoMarker = invalid
@@ -1536,6 +1588,7 @@ sub stopCard()
     m.counting = false
     m.cardMode = ""
     m.upNext.visible = false
+    if m.unRow <> invalid then m.unRow.active = false
 end sub
 
 sub countDown(seconds as integer)
@@ -1815,7 +1868,8 @@ sub hideNote()
 end sub
 
 sub onLiveConfirm()
-    m.top.setFocus(true)
+    if m.confirm <> invalid then m.confirm.visible = false
+    takeFocus()
     raise()
     if m.confirm.chosen <> "confirm" or m.liveBooking = invalid then return
     api("DELETE", recordingCancelPath(m.liveBooking), invalid, "onLiveCancelled", {id: m.liveBooking.id})
@@ -1891,25 +1945,41 @@ sub openMiniGuide()
     m.miniGuide.active = true
 end sub
 
+sub hideMiniGuide()
+    if m.miniGuide <> invalid
+        m.miniGuide.visible = false
+        m.miniGuide.active = false
+    end if
+    if m.tools <> invalid then m.tools.visible = true
+    takeFocus()
+end sub
+
 sub closeMiniGuide()
-    m.miniGuide.visible = false
-    m.tools.visible = true
-    m.top.setFocus(true)
-    raise()
+    hideMiniGuide()
+    if not m.ended and not m.failed and not m.finished.visible then raise()
 end sub
 
 ' OK on a channel tunes it; Open the full guide leaves the player for the guide.
 sub onMiniGuide(event as object)
     id = event.getData()
-    closeMiniGuide()
     if id = "guide"
+        hideMiniGuide()
         leave(true)
         return
     end if
-    if id = m.liveChannel.id then return
+    if id = m.liveChannel.id
+        closeMiniGuide()
+        return
+    end if
+    hideMiniGuide()
     for each row in m.top.item.lineup
-        if row.channel.id = id then tune(row)
+        if row.channel.id = id
+            tune(row)
+            raise()
+            return
+        end if
     end for
+    raise()
 end sub
 
 ' Roku reads captions carried in the channel's stream itself: Captions shows once it has found some.
@@ -2040,16 +2110,29 @@ end sub
 
 sub hideAll()
     closeOptions()
+    if m.miniGuide <> invalid
+        m.miniGuide.visible = false
+        m.miniGuide.active = false
+    end if
+    if m.tools <> invalid then m.tools.visible = true
+    if m.confirm <> invalid then m.confirm.visible = false
+    if m.notice <> invalid
+        m.notice.visible = false
+        m.notice.active = false
+    end if
     m.top.findNode("count").control = "stop"
     m.counting = false
     m.cardMode = ""
     m.undo.visible = false
+    if m.undoRow <> invalid then m.undoRow.active = false
     m.controls.visible = false
     hideTrickplay(false)
     m.prompt.visible = false
+    m.prompt.active = false
     m.upNext.visible = false
+    if m.unRow <> invalid then m.unRow.active = false
     m.promptKey = ""
-    m.top.setFocus(true)
+    takeFocus()
 end sub
 
 ' The Up next card for the entry after this one, with Play now first.
@@ -2151,7 +2234,7 @@ sub ended()
             showUpNext(invalid, "count")
             countDown(int(pref("playback.upNextCountdownMs") / 1000))
         end if
-        m.top.setFocus(true)
+        takeFocus()
         focusPrompt()
     else if m.top.item.kind = "movie"
         showFinished()
@@ -2250,7 +2333,10 @@ end sub
 sub onFinished(event as object)
     if event.getData() = "replay"
         m.finished.visible = false
-        m.top.setFocus(true)
+        if m.finRow <> invalid then m.finRow.active = false
+        if m.finStars <> invalid then m.finStars.active = false
+        if m.finRelated <> invalid then m.finRelated.active = false
+        takeFocus()
         fresh()
         m.top.startOver = true
         start()
@@ -2263,7 +2349,7 @@ end sub
 
 sub raise()
     if m.sheetOpen = true or m.miniGuide.visible then return
-    if not m.top.hasFocus() then m.top.setFocus(true)
+    if not hasPlayerFocus() then takeFocus()
     m.controls.visible = true
     m.hide.control = "stop"
     if m.video.state <> "paused" then m.hide.control = "start"
