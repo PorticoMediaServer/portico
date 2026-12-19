@@ -38,7 +38,7 @@ const env = {
   ANDROID_ADB_SERVER_PORT: process.env.PORTICO_VEGA_ADB_PORT ?? '5039',
 };
 
-const fonts = {'manrope-400.ttf': 'Manrope-Regular.ttf', 'manrope-500.ttf': 'Manrope-Medium.ttf', 'manrope-600.ttf': 'Manrope-SemiBold.ttf', 'manrope-700.ttf': 'Manrope-Bold.ttf'};
+const fonts = {'manrope-400.ttf': 'Manrope-Regular.ttf', 'manrope-500.ttf': 'Manrope-Medium.ttf', 'manrope-600.ttf': 'Manrope-SemiBold.ttf', 'manrope-700.ttf': 'Manrope-Bold.ttf', 'manrope-800.ttf': 'Manrope-ExtraBold.ttf'};
 // The remote's keys, by their Linux input names.
 const keys = {up: 'KEY_UP', down: 'KEY_DOWN', left: 'KEY_LEFT', right: 'KEY_RIGHT', select: 'KEY_ENTER', back: 'KEY_BACK', menu: 'KEY_MENU', home: 'KEY_HOMEPAGE', playpause: 'KEY_PLAYPAUSE', rewind: 'KEY_REWIND', fastforward: 'KEY_FASTFORWARD'};
 

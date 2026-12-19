@@ -1,5 +1,5 @@
 // Vega's SDK has no WebView, and Metro replaces the shared reader host that imports one
-// (src/overrides/native-next/screens/read/NativeReadingGuestHost.tsx), so none of this is
+// (src/overrides/native-next/pages/touch/reading/ReaderGuestPage.tsx), so none of this is
 // bundled. tsc reads the shared sources without Metro's overrides; this declares the part of
 // react-native-webview they use, so they are still type-checked in this program.
 declare module 'react-native-webview' {
