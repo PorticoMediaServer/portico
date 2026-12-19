@@ -27,12 +27,13 @@
  * (metro.config.js); `src/bridge` and this folder import the SDK's package by its own name.
  */
 import * as Vega from '@amazon-devices/react-native-kepler';
-import React, {useEffect, useMemo, useRef} from 'react';
+import React, {useEffect, useLayoutEffect, useMemo, useRef} from 'react';
 import {porticoModules, porticoViewConfigs, porticoViews} from '../bridge';
 import {eventsOf, type ModuleEvents} from '../bridge/events';
 import {createSafeAccessibilityInfo} from './accessibility';
 import {createKeplerAnimated} from './animated';
 import {Canvas, canvasFor, currentCanvas} from './canvas';
+import {blurKeplerFocus, notifyModalClosed} from './focus';
 import {keyboardHasBack} from './typing';
 import {createRemoteEventMultiplexer, type TVRemoteEvent} from './tv-events';
 import {DebugConsole, debugConsole, trace} from '../debug';
@@ -208,7 +209,29 @@ export const StyleSheet: typeof Vega.StyleSheet = new Proxy(Vega.StyleSheet, {
   },
 });
 
-/** A modal is a window of its own, so its contents get the canvas too. */
+/**
+ * A modal is a window of its own, so its contents get the canvas too.
+ * Before its `RCTModalHostView` tears down on Kepler, blur any focused modal child so Volta
+ * never retains a dangling `RenderObject` focus target, then notify front guides to re-claim focus.
+ */
 export function Modal({children, ...props}: React.ComponentProps<typeof Vega.Modal>): React.ReactElement {
+  const visible = props.visible !== false;
+  const wasVisible = useRef(visible);
+  useLayoutEffect(() => {
+    if (visible) {
+      wasVisible.current = true;
+    } else if (wasVisible.current) {
+      wasVisible.current = false;
+      blurKeplerFocus();
+      notifyModalClosed();
+    }
+  }, [visible]);
+  useLayoutEffect(() => () => {
+    if (wasVisible.current) {
+      wasVisible.current = false;
+      blurKeplerFocus();
+      notifyModalClosed();
+    }
+  }, []);
   return React.createElement(Vega.Modal, props, React.createElement(Canvas, null, children, debugConsole ? React.createElement(DebugConsole) : null));
 }

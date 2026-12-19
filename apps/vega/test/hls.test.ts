@@ -868,8 +868,10 @@ function observeRetainedCohortRemovals(hls: any, player: any, buffer: any) {
   let removals = 0;
   const nativeRemove = buffer.remove.bind(buffer);
   buffer.remove = (from: number, to: number) => {
-    if (to === Number.MAX_SAFE_INTEGER) {
+    const whole = from === 0 && to < Number.MAX_SAFE_INTEGER && buffer.spans.every(([, end]: number[]) => to >= end);
+    if (whole && hls.cohorts.has(buffer)) {
       assert.equal(from, 0);
+      assert.ok(to <= 1_000_000_000, 'native SourceBuffer.remove end stays strictly bounded away from MAX_SAFE_INTEGER');
       assert.equal(hls.target, undefined); assert.equal(hls.arrival, undefined);
       assert.ok(buffer.spans.every(([, end]: number[]) => end <= player.currentTime), 'no current or arrival interval is evicted');
       const cohort = hls.cohorts.get(buffer);

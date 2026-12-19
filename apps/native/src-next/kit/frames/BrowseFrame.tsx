@@ -37,7 +37,7 @@ export type BrowseHeaderProps = PageHeaderProps & Readonly<{
   /** The page's tabs: Discover / Movies / Collections (Music: Discover / Artists / Albums / Songs / Genres). The frame draws
    * the kit `Tabs` from the gutter, its rule across the page. */
   tabs?: Pick<TabsProps, 'items' | 'value' | 'onValueChange' | 'disabled' | 'itemProps'> &
-    {region?: Pick<FocusRegionProps, 'id' | 'edges' | 'enabled'>};
+    {region?: Pick<FocusRegionProps, 'id' | 'edges' | 'enabled' | 'screenStart'>};
   /** A pushed list's one line saying why these titles are here (desktop-browse seeall, collections-46). */
   intro?: ReactNode;
   introParts?: readonly RowReasonPart[];

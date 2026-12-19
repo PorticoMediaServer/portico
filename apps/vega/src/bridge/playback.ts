@@ -176,7 +176,17 @@ class Engine {
     this.on('error', () => {
       const code = Number((this.player.error as {code?: number} | null)?.code);
       // 2 is the network; 3 a decode failure; 4 a source the element will not take.
-      this.fail(code === 2 ? {network: true} : code === 3 ? {engineCode: 'decode_error'} : code === 4 ? {engineCode: 'source_not_supported'} : {uncertain: true}, `media error ${code}`);
+      // On Vega GStreamer, a pipeline state-change failure (`GST_STATE_CHANGE_FAILURE`) before
+      // any frame renders can surface with an unset/0 media error code; classify startup failure
+      // as `decode_error` so Portico falls back cleanly to server-side transcoding with tone mapping.
+      this.fail(
+        code === 2 ? {network: true}
+          : code === 3 ? {engineCode: 'decode_error'}
+          : code === 4 ? {engineCode: 'source_not_supported'}
+          : !this.played ? {engineCode: 'decode_error'}
+          : {uncertain: true},
+        `media error ${code}`,
+      );
     });
     this.player.autoplay = false;
     this.attach();
@@ -355,7 +365,7 @@ class Engine {
     this.applyAudio(inBinding(command.audio?.binding, command.binding) ? command.audio : null);
     const held = this.heldAway();
     if (this.wantPaused || held || command.rate !== 1 || !!pending || !!this.seek) { if (!this.player.paused) this.player.pause(); }
-    else if (this.player.paused && !this.over) void this.player.play().catch(() => this.fail({uncertain: true}, 'play'));
+    else if (this.player.paused && !this.over) void this.player.play().catch(() => this.fail(this.played ? {uncertain: true} : {engineCode: 'decode_error'}, 'play'));
   }
 
   /**

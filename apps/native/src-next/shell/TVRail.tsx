@@ -83,35 +83,38 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
           regionId = returnRegionId;
           host = returnChildId !== undefined ? registry.child({regionId: returnRegionId, childId: returnChildId}) : undefined;
         }
-      } else if (fallbackReturnRef.current) {
+      }
+      if (!regionId && fallbackReturnRef.current) {
         const fallback = fallbackReturnRef.current();
         if (fallback && registry.config(fallback.regionId)?.enabled !== false) {
           regionId = fallback.regionId;
           host = registry.child(fallback);
         }
-      } else if (destination.kind === 'home' && (registry.entryTarget(ids.spotlight) || registry.host(ids.spotlight))) {
+      }
+      if (!regionId && destination.kind === 'home' && (registry.entryTarget(ids.spotlight) || registry.host(ids.spotlight))) {
         regionId = ids.spotlight;
       }
+      if (regionId && !host) host = registry.entryTarget(regionId);
       if (previous && previous.regionId === regionId && previous.host === host) return previous;
       return previous = {regionId, host};
     };
   }, [destination.kind, ids.spotlight, registry, returnChildId, returnRegionId]);
   const subscribeReturn = useCallback((listener: () => void) => {
-    if (returnRegionId !== undefined) {
-      let previous = getReturnSnapshot();
-      return registry.subscribeRegion(returnRegionId, () => {
-        const next = getReturnSnapshot();
-        if (next === previous) return;
-        previous = next; listener();
-      });
+    const check = (previous: {value: Readonly<{regionId?: string; host?: FocusHost}>}) => () => {
+      const next = getReturnSnapshot();
+      if (next === previous.value) return;
+      previous.value = next;
+      listener();
+    };
+    const previous = {value: getReturnSnapshot()};
+    if (returnRegionId !== undefined && (!fallbackReturn || !open)) {
+      return registry.subscribeRegion(returnRegionId, check(previous));
+    }
+    if (returnRegionId !== undefined && fallbackReturn && open) {
+      return registry.subscribe(check(previous));
     }
     if (!fallbackReturn || !open) return () => {};
-    let previous = getReturnSnapshot();
-    return registry.subscribe(() => {
-      const next = getReturnSnapshot();
-      if (next === previous) return;
-      previous = next; listener();
-    });
+    return registry.subscribe(check(previous));
   }, [fallbackReturn, getReturnSnapshot, open, registry, returnRegionId]);
   const {regionId: returnRegion, host: returnHost} = useSyncExternalStore(subscribeReturn, getReturnSnapshot, getReturnSnapshot);
   const returnHandle = returnHost ? findNodeHandle(returnHost as View) : null;
