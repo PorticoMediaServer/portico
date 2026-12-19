@@ -27,6 +27,14 @@ echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/live.brs source/Live.brs source/Present.brs components/kit/ChannelMark.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED [0-9]* FAILED 0$'
+# LiveScreen time-header clipping and Now pill width stability on re-entry and scroll (BUG-034).
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/livescreen.brs components/screens/LiveScreen.brs source/Live.brs source/Present.brs source/Theme.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# MiniGuide focus handoff, dismissal, and hidden-state key guard (BUG-033).
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/miniguide.brs components/screens/MiniGuide.brs components/kit/Hold.brs source/Theme.brs source/Present.brs source/Live.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # Watch Together's rules: codes, who may control, keeping in step, what a newer room changes.
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/together.brs source/Together.brs 2>&1) || true
 echo "$out" | tail -20
@@ -46,8 +54,8 @@ if grep -rln 'roUrlTransfer' components source | grep -v '^components/tasks/'; t
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/account.brs components/screens/AccountPages.brs source/Servers.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
-# PlayerScreen: caption mode non-clobbering, lease recovery, audio track matching, sheet chrome hiding, trickplay scrub previews.
-out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/player.brs components/screens/PlayerScreen.brs source/Present.brs source/Live.brs source/Together.brs source/Queue.brs source/Theme.brs source/Trickplay.brs 2>&1) || true
+# PlayerScreen: caption mode non-clobbering, lease recovery, audio track matching, sheet chrome hiding, trickplay scrub previews, overlay focus handoff.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/player.brs components/screens/PlayerScreen.brs components/kit/Hold.brs source/Present.brs source/Live.brs source/Together.brs source/Queue.brs source/Theme.brs source/Trickplay.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # Trickplay scrub previews (source/Trickplay.brs): capability gating, ScrubPreviews validation, clamping & sheet math.

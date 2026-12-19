@@ -41,6 +41,27 @@ function nowLineHeight(visibleRows as integer, g as object) as integer
     return bottom - top
 end function
 
+' The guide grid's clippingRect: clips scrolled-off channel rows strictly at g.rowsY so rows above
+' m.first never bleed upward into the time header (g.headerY..g.headerY+34).
+function guideWindowClip(gutter as integer, g as object) as object
+    x = gutter - 40
+    return [x, g.rowsY, 1920 - x, 1080 - g.rowsY]
+end function
+
+' Keeps the guide's top visible row `first` in bounds and keeps focused row `r` visible across
+' reloads (such as returning from Live TV playback after 60 s).
+function clampGuideFirst(first as integer, r as integer, count as integer, shown as integer) as integer
+    if count <= 0 then return 0
+    if first < 0 then first = 0
+    maxFirst = count - shown
+    if maxFirst < 0 then maxFirst = 0
+    if first > maxFirst then first = maxFirst
+    if r < first then first = r
+    if r > first + shown - 1 then first = r - shown + 1
+    if first < 0 then first = 0
+    return first
+end function
+
 ' The toolbar beside the page title, left to right: the channel source when there is more than
 ' one to choose from, the day, Now, and Recordings for a profile that may record or has recordings.
 function liveToolbar(sourceCount as integer, recordings as boolean) as object

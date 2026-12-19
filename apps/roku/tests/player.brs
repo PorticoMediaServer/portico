@@ -353,6 +353,192 @@ sub main()
     releasePlayerResources()
     check("releasePlayerResources clears trickplay sheet URI and cached file", m.trickplay = invalid and m.scrubSheet.uri = "" and m.scrubCachedFile = "" and m.scrubBox.visible = false)
 
+    ' --- BUG-033: Hidden MiniGuide and child overlays must never retain focus in PlayerScreen ---
+    focusState = {holder: "miniGuide"}
+    makeStop = function(state as object, name as string) as object
+        return {
+            _state: state, _name: name,
+            hasFocus: function() as boolean : return m._state.holder = m._name : end function,
+            setFocus: sub(v as boolean)
+                if v then m._state.holder = m._name
+            end sub
+        }
+    end function
+    m.focusStop = makeStop(focusState, "undoStop")
+    ' Simulate real Roku SceneGraph: m.top.setFocus(true) is a NO-OP while a child of m.top holds focus!
+    m.top = {
+        _state: focusState,
+        menu: invalid, closed: false, startOver: false, together: false, ready: false,
+        item: {
+            kind: "channel", id: "ch102", title: "Channel 102",
+            channel: {id: "ch102", name: "Channel 102", number: "102", kind: "source"},
+            programmes: [],
+            lineup: [
+                {channel: {id: "ch102", name: "Channel 102", number: "102", kind: "source"}, programmes: []},
+                {channel: {id: "ch201", name: "Channel 201", number: "201", kind: "source"}, programmes: []}
+            ]
+        },
+        hasFocus: function() as boolean : return m._state.holder = "playerTop" : end function,
+        isInFocusChain: function() as boolean : return true : end function,
+        setFocus: sub(v as boolean)
+            ' Real Roku OS: calling setFocus(true) on an ancestor does not move focus off a focused child.
+            if v and m._state.holder = "" then m._state.holder = "playerTop"
+        end sub,
+        findNode: function(id as string) as dynamic
+            if id = "undoStop" then return m._stop
+            if id = "waitText" or id = "waitTitle" or id = "title" or id = "code" or id = "sub" or id = "times" or id = "goLiveText" or id = "at" or id = "left" or id = "clock" or id = "ends" or id = "flabText"
+                return {text: "", color: "", width: 0, translation: [0, 0], visible: true, boundingRect: function() as object : return {width: 40, height: 24} : end function}
+            end if
+            if id = "liveMark" then return {size: 0, channel: invalid, translation: [0, 0], visible: false}
+            if id = "goLivePlate" or id = "goLive" or id = "pillRing" or id = "pill" or id = "edge" or id = "flab" or id = "flabPlate" or id = "hints" or id = "track"
+                return {width: 0, height: 0, translation: [0, 0], visible: false, blendColor: ""}
+            end if
+            if id = "recNote" then return {text: "", show: false}
+            if id = "spin" or id = "count" or id = "sleep" or id = "follow" or id = "undoRun" then return {control: "stop"}
+            return invalid
+        end function
+    }
+    m.top._stop = m.focusStop
+    m.f = {left: 96, right: 1824, top: 80, liveTextX: 184, barY: 828, timeY: 862, buttonsY: 912, scrubWidth: 320, scrubHeight: 180, scrubGap: 44, scrubPad: 8, scrubFooter: 42}
+    m.sent = []
+    m.ended = false
+    m.failed = false
+    m.live = true
+    m.liveWindow = false
+    m.liveCaptions = false
+    m.liveChannel = m.top.item.channel
+    m.sheetOpen = false
+    m.scrub = false
+    m.pending = -1
+    m.controls = {visible: false}
+    m.tools = {visible: false, getChildCount: function() as integer : return 0 : end function, removeChildrenIndex: sub(c as integer, i as integer) : end sub, createChild: function(t as string) as object : return {icon: "", dot: false, text: "", buttonWidth: 64, translation: [0, 0], on: false} : end function}
+    m.buttons = {visible: true, getChildCount: function() as integer : return 0 : end function, removeChildrenIndex: sub(c as integer, i as integer) : end sub, createChild: function(t as string) as object : return {uri: "", width: 0, height: 0, translation: [0, 0], text: "", horizAlign: "", vertAlign: "", blendColor: "", color: "", font: invalid, lineSpacing: 0, boundingRect: function() as object : return {width: 60, height: 30} : end function} : end function}
+    m.ring = {visible: false, width: 0, height: 0, translation: [0, 0]}
+    m.knob = {width: 22, height: 22, translation: [0, 0]}
+    m.knobRing = {visible: false, width: 80, height: 80, translation: [0, 0]}
+    m.played = {width: 0, height: 8, translation: [0, 0]}
+    m.ahead = {visible: false, width: 0, height: 8, translation: [0, 0]}
+    m.was = {visible: false, translation: [0, 0]}
+    m.hide = {control: "stop"}
+    m.report = {control: "stop"}
+    m.tick = {control: "stop"}
+    m.settle = {control: "stop"}
+    m.again = {control: "stop"}
+    m.retry = {control: "stop"}
+    m.wait = {visible: false}
+    m.prompt = {visible: false, active: false}
+    m.undo = {visible: false}
+    m.undoRow = {active: false, isInFocusChain: function() as boolean : return true : end function}
+    m.upNext = {visible: false}
+    m.unRow = {active: false}
+    m.finished = {visible: false}
+    m.finRow = {active: false}
+    m.finStars = {active: false}
+    m.finRelated = {active: false, cards: invalid}
+    m.notice = {visible: false, active: false}
+    m.confirm = {visible: false, chosen: "cancel"}
+    m.miniGuide = {visible: false, active: false, lineup: invalid, current: ""}
+    m.video = {state: "playing", position: 10.0, duration: 100.0, control: "play", seek: 0.0, content: invalid, errorCode: 0, errorMsg: "", subtitleTrack: "", audioTrack: "", availableAudioTracks: [], availableSubtitleTracks: []}
+    m.row = []
+    m.firstTransport = 0
+    m.firstPill = 0
+    m.playIndex = 0
+    m.focus = 0
+    m.backSeconds = 10
+    m.forwardSeconds = 30
+    m.toolSpecs = []
+    m.toolFocus = 0
+    m.group = invalid
+    m.session = {id: "ses_live_102"}
+
+    ' 1. Open MiniGuide -> select channel 201 -> MiniGuide closes, focus transfers to undoStop, Back hides HUD then exits
+    openMiniGuide()
+    focusState.holder = "miniGuide"
+    check("openMiniGuide activates miniGuide and hides controls", m.miniGuide.visible = true and m.miniGuide.active = true and m.controls.visible = false)
+    onMiniGuide({getData: function() as string : return "ch201" : end function})
+    check("onMiniGuide channel switch hides and deactivates miniGuide and transfers focus to focusStop", m.miniGuide.visible = false and m.miniGuide.active = false and m.tools.visible = true and focusState.holder = "undoStop" and m.liveChannel.id = "ch201")
+    check("after channel switch, Back hides HUD instead of trapping in MiniGuide", onKeyEvent("back", true) = true and m.controls.visible = false and m.ended = false)
+    check("second Back with HUD hidden leaves Live TV player cleanly", onKeyEvent("back", true) = true and m.ended = true and m.top.closed = true)
+
+    ' 2. Dismissing MiniGuide via Back (closeMiniGuide) clears active/visible and transfers focus to focusStop
+    m.ended = false
+    m.top.closed = false
+    m.controls.visible = false
+    openMiniGuide()
+    focusState.holder = "miniGuide"
+    closeMiniGuide()
+    check("closeMiniGuide clears active/visible, raises HUD, and transfers focus to focusStop", m.miniGuide.visible = false and m.miniGuide.active = false and m.controls.visible = true and focusState.holder = "undoStop")
+
+    ' 3. Selecting "guide" in MiniGuide clears miniGuide and leaves player without raising HUD
+    m.ended = false
+    m.top.closed = false
+    m.controls.visible = false
+    openMiniGuide()
+    focusState.holder = "miniGuide"
+    onMiniGuide({getData: function() as string : return "guide" : end function})
+    check("onMiniGuide(guide) hides/deactivates miniGuide, focuses focusStop, and exits player", m.miniGuide.visible = false and m.miniGuide.active = false and focusState.holder = "undoStop" and m.ended = true and m.top.closed = true and m.controls.visible = false)
+
+    ' 4. onCloseNow while MiniGuide is open clears visible and active
+    m.ended = false
+    openMiniGuide()
+    onCloseNow()
+    check("onCloseNow clears open MiniGuide visible and active state", m.miniGuide.visible = false and m.miniGuide.active = false and m.ended = true)
+
+    ' 5. Systemic child-overlay focus handoff: Confirm, Notice (Playback failed), Up Next, Undo, Finished, hideAll, raise
+    m.ended = false
+    m.failed = false
+    m.liveBooking = invalid
+    m.confirm.visible = true
+    m.confirm.chosen = "cancel"
+    focusState.holder = "confirm"
+    onLiveConfirm()
+    check("onLiveConfirm hides confirm and transfers focus to focusStop", m.confirm.visible = false and focusState.holder = "undoStop")
+
+    m.notice.visible = true
+    m.notice.active = true
+    m.failed = true
+    focusState.holder = "notice"
+    onNotice({getData: function() as string : return "retry" : end function})
+    check("onNotice(retry) clears notice visible/active and transfers focus to focusStop", m.notice.visible = false and m.notice.active = false and focusState.holder = "undoStop")
+
+    m.upNext.visible = true
+    m.unRow.active = true
+    m.dismissed = {}
+    focusState.holder = "unRow"
+    onPrompt({getData: function() as string : return "credits" : end function})
+    check("onPrompt(credits) hides Up Next, clears unRow.active, and transfers focus to focusStop", m.upNext.visible = false and m.unRow.active = false and focusState.holder = "undoStop")
+
+    m.undo.visible = true
+    m.undoRow.active = true
+    m.undoMarker = invalid
+    focusState.holder = "undoRow"
+    onUndo()
+    check("onUndo hides undo, clears undoRow.active, and transfers focus to focusStop", m.undo.visible = false and m.undoRow.active = false and focusState.holder = "undoStop")
+
+    m.finished.visible = true
+    m.finRow.active = true
+    m.finStars.active = true
+    m.finRelated.active = true
+    focusState.holder = "finRow"
+    onFinished({getData: function() as string : return "replay" : end function})
+    check("onFinished(replay) hides finished, clears child active flags, and transfers focus to focusStop", m.finished.visible = false and m.finRow.active = false and m.finStars.active = false and m.finRelated.active = false and focusState.holder = "undoStop")
+
+    m.controls.visible = false
+    m.prompt.visible = true
+    m.prompt.active = true
+    focusState.holder = "prompt"
+    raise()
+    check("raise() pulls focus from a focused child prompt back to focusStop", m.controls.visible = true and focusState.holder = "undoStop")
+
+    m.miniGuide.visible = true
+    m.miniGuide.active = true
+    m.confirm.visible = true
+    m.notice.visible = true
+    m.notice.active = true
+    focusState.holder = "miniGuide"
+    hideAll()
+    check("hideAll clears all child overlays and transfers focus to focusStop", m.miniGuide.visible = false and m.miniGuide.active = false and m.confirm.visible = false and m.notice.visible = false and m.notice.active = false and m.prompt.active = false and focusState.holder = "undoStop")
+
     ? "PASSED "; m._passed; " FAILED "; m._failed
 end sub
 

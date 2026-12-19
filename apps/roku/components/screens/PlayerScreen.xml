@@ -38,7 +38,8 @@
   <script type="text/brightscript" uri="pkg:/source/Trickplay.brs"/>
   <script type="text/brightscript" uri="pkg:/components/kit/Hold.brs"/>
   <children>
-    <!-- Takes focus back from Undo: the player cannot take focus back from its own child. -->
+    <!-- Holds focus for the player itself: on Roku a parent cannot take focus back from its own
+         child (MiniGuide, Confirm, PageState, Skip/Undo/Up next/Finished rows) with m.top.setFocus(true). -->
     <Group id="undoStop" focusable="true"/>
     <Rectangle width="1920" height="1080" color="0x000000FF"/>
     <Video id="video" width="1920" height="1080" enableUI="false"/>
