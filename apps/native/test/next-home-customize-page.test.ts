@@ -19,7 +19,7 @@ async function page(view: Record<string, unknown>) {
     '../../../kit/overlays/surface': {OverlayFootRow: 'OverlayFootRow'}, '../../../kit/states': {StateView: 'StateView'},
     '../../../kit/home/HomeLayout': {HomeAlwaysOn: 'HomeAlwaysOn', HomeDragHandle: 'HomeDragHandle', HomeLayoutCard: 'HomeLayoutCard', HomeLayoutRow: 'HomeLayoutRow',
       HomeLayoutScroll: 'HomeLayoutScroll', HomeSavedViewChoices: 'HomeSavedViewChoices', HomeViewMark: 'HomeViewMark'},
-    '../../shared/home/useHomeCustomize': {useHomeCustomize: () => ({...view, save: () => calls.push('save'), startReset: () => calls.push('reset')})},
+    '../../shared/home/useHomeCustomize': {useHomeCustomize: () => ({...view, save: () => calls.push('save'), startReset: () => calls.push('reset'), closeReset: () => calls.push('closeReset'), confirmReset: () => calls.push('confirmReset')})},
   });
   const copy = {title: 'Customize Home', save: 'Save', reset: 'Reset', alwaysOn: 'Always on Home', addView: 'Add a saved view', conflictTitle: 'c', conflictBody: 'c', reload: 'r', keepEditing: 'k'};
   const props = {controller: {toggle: () => calls.push('toggle')}, copy, i18n: {t: (key: string) => key}, onClose() {}, onAddView() {}, testID: 'home-customize',
@@ -33,10 +33,11 @@ const ready = {state: {rows, phase: 'ready', dirty: true, pending: false, confli
   heights: new Map(), positions: new Map(), targetY: undefined, dragGeometry: () => [], scrollGesture: {}, rowRefs: {current: new Map()}, picked: {}, first: {},
   firstView: {}, addView: {}, resetButton: {}, cancelReset: {}, setChoosing() {}, returnToAdd() {}, measure() {}, removeRow() {}, back() {}};
 
-test('Customize Home on a phone is the tall sheet: one card of rows, each its switch or "Always on Home", then Reset to default and Save', async () => {
+test('Customize Home on a phone is the tall inline sheet: one card of rows, each its switch or "Always on Home", then Reset to default and Save', async () => {
   const {tree, calls} = await page(ready);
   const sheet = nodes(tree).find(node => node.type === 'BottomSheet');
   assert.equal(sheet.props.title, 'Customize Home'); assert.equal(sheet.props.defaultDetent, 1);
+  assert.equal(sheet.props.host, 'inline', 'renders inline so the Reset confirmation Dialog is never stacked over a native Modal on iOS/iPadOS');
   const all = nodes(tree), card = all.find(node => node.type === 'HomeLayoutCard');
   const [first, second] = nodes(card).filter(node => node.type === 'HomeLayoutRow');
   assert.equal(nodes(first.props.trailing).some(node => node.type === 'HomeAlwaysOn'), true);
@@ -44,6 +45,17 @@ test('Customize Home on a phone is the tall sheet: one card of rows, each its sw
   const foot = nodes(sheet.props.footer).filter(node => node.type === 'Button');
   assert.deepEqual(foot.map(node => node.props.variant), ['text', undefined]);
   foot[0].props.onPress(); foot[1].props.onPress(); assert.deepEqual(calls, ['toggle', 'reset', 'save']);
+});
+
+test('Reset confirmation dialog opens over the inline Customize Home sheet and routes cancel/confirm', async () => {
+  const resetOpening = {controller: {}, layout: {revision: 0}, revision: 0};
+  const {tree, calls} = await page({...ready, resetOpening});
+  const dialog = nodes(tree).find(node => node.type === 'Dialog');
+  assert.equal(dialog.props.open, true);
+  const [cancel, confirm] = nodes(dialog.props.footer).filter(node => node.type === 'Button');
+  cancel.props.onPress();
+  confirm.props.onPress();
+  assert.deepEqual(calls, ['closeReset', 'confirmReset']);
 });
 
 test('while a row is lifted the list holds still and the foot steps away', async () => {

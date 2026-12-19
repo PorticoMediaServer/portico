@@ -189,6 +189,9 @@ const skipChoices = (key: string): SettingsChoice[] => (['ask', 'auto', 'off'] a
 // The server's quality ladder (the values `quality.*` takes), drawn with the web's words for each rung.
 const qualityChoices: SettingsChoice[] = (['original', 'automatic', '2160p', '1080p-high', '1080p-low', '720p-high', '720p-low', '480p', '240p'] as const)
   .map((value, index) => ({value, label: `next.settingsSpec.account.quality.groups.0.rows.0.control.options.${index}.label` as MessageId}));
+/** The saved download quality (`downloads.quality`): ask each time, the original, or a fixed step of the ladder (no Automatic). */
+const downloadQualityChoices: SettingsChoice[] = (['ask', 'original', '2160p', '1080p-high', '1080p-low', '720p-high', '720p-low', '480p', '240p'] as const)
+  .map((value, index) => ({value, label: `next.settingsSpec.account.quality.groups.1.rows.0.control.options.${index}.label` as MessageId}));
 const pref = (key: string, label: MessageId, control: SettingsControl, more: Partial<RowCopy> & Only = {}): Authored<SettingsRow> => ({kind: 'preference', key, label, control, ...more});
 const toggle = (key: string, label: MessageId, more: Partial<RowCopy> & Only = {}) => pref(key, label, {type: 'switch'}, more);
 const custom = (id: SettingsCustomId, label?: MessageId, only: Only = {}): Authored<SettingsRow> => ({kind: 'custom', id, ...(label ? {label} : {}), ...only});
@@ -304,9 +307,9 @@ const accountPages: readonly AuthoredPage[] = [
         // ST-6: the phone is where cellular transport happens (the server applies `quality.mobile` then).
         pref('quality.mobile', 'next.settingsSpec.account.quality.groups.0.rows.2.label', {type: 'choice', choices: qualityChoices}, {scope: 'device', help: 'next.settingsSpec.account.quality.groups.0.rows.2.help', platforms: ['phone']}),
       ]},
-      // ST-6: the quality new downloads are made in (`quality.downloads`, read by the download planner).
+      // ST-6: the quality new downloads are made in (`downloads.quality`, read by the download planner).
       {id: 'downloads', title: 'next.settingsSpec.account.quality.groups.1.title', platforms: ['phone'], rows: [
-        pref('quality.downloads', 'next.settingsSpec.account.quality.groups.1.rows.0.label', {type: 'choice', choices: qualityChoices}, {scope: 'device', help: 'next.settingsSpec.account.quality.groups.1.rows.0.help'}),
+        pref('downloads.quality', 'next.settingsSpec.account.quality.groups.1.rows.0.label', {type: 'choice', choices: downloadQualityChoices}, {scope: 'device', help: 'next.settingsSpec.account.quality.groups.1.rows.0.help'}),
       ]},
       {id: 'method', rows: [
         // One choice in place of three four-way policies; it writes a combination that makes sense.

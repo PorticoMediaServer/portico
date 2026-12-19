@@ -66,7 +66,7 @@ export function HomeCustomizePage(props: HomeCustomizeProps) {
         onPress={() => {if (views) view.setChoosing(true); props.onAddView();}}>{copy.addView}</Button>}
     </>;
   return <>
-    <BottomSheet open onOpenChange={open => {if (!open) view.back();}} title={choosing ? t('home.customize.addView') : copy.title}
+    <BottomSheet open host="inline" onOpenChange={open => {if (!open) view.back();}} title={choosing ? t('home.customize.addView') : copy.title}
       description={t(choosing ? 'home.customize.chooseView' : 'home.customize.subtitle')} testID={testID} initialFocusRef={choosing ? view.firstView : view.first}
       defaultDetent={1} showClose={false} footer={footer} scrollable={false}><HomeLayoutScroll locked={!!state.pickedId} scrollRef={view.scroller} gesture={scrollGesture}>{body}</HomeLayoutScroll></BottomSheet>
     <Dialog testID={`${testID}-reset-confirm`} open={!!view.resetOpening} onOpenChange={open => {if (!open) view.closeReset(view.resetOpening);}}

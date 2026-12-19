@@ -46,6 +46,24 @@ test('drawn device rows read through the canonical codecs and unbound rows read 
   assert.equal(consumer.read('disableHdr'), true);
 }));
 
+test('playerEngine maps canonical auto to automatic and round-trips mpv, native and automatic', async () => records(async state => {
+  const f = await fixture(), consumer = nativeDevicePreferences(f.context);
+  assert.equal(consumer.read('playerEngine'), 'automatic');
+  assert.equal(await consumer.write('playerEngine', 'mpv'), 'mpv');
+  assert.equal(consumer.read('playerEngine'), 'mpv');
+  assert.equal(JSON.parse(state.raw!).playerEngine, 'mpv');
+  assert.equal(await consumer.write('playerEngine', 'native'), 'native');
+  assert.equal(consumer.read('playerEngine'), 'native');
+  assert.equal(JSON.parse(state.raw!).playerEngine, 'native');
+  assert.equal(await consumer.write('playerEngine', 'automatic'), 'automatic');
+  assert.equal(consumer.read('playerEngine'), 'automatic');
+  assert.equal(JSON.parse(state.raw!).playerEngine, 'automatic');
+  for (const invalid of ['auto', 'speedy', true] as const) {
+    await assert.rejects(consumer.write('playerEngine', invalid), /Invalid setting value/);
+  }
+  assert.equal(state.saves, 3);
+}));
+
 test('a device write resolves only after the canonical save and actual reread', async () => records(async state => {
   const f = await fixture(), consumer = nativeDevicePreferences(f.context), begun = deferred(), durable = deferred();
   state.beforeSave = async () => {begun.resolve(); await durable.promise;};
