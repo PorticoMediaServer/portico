@@ -265,9 +265,19 @@ export class NativePlaybackCoordinator {
         : null;
     const subtitleBinding=(this.subtitles as any)?.binding;
     const subtitles=subtitleBinding && subtitleBinding.intentId===binding.intentId && subtitleBinding.sessionId===binding.sessionId && subtitleBinding.generation===binding.generation ? this.subtitles : null;
-    const trackBinding=(this.audioTrack as any)?.binding;
-    const audioTrack=trackBinding && trackBinding.intentId===binding.intentId && trackBinding.sessionId===binding.sessionId && trackBinding.generation===binding.generation
-      ? {revision:(this.audioTrack as any).revision,streamIndex:(this.audioTrack as any).streamIndex} : null;
+    const track = this.audioTrack as Record<string, unknown> | null;
+    const trackBinding = track?.binding as {intentId?: unknown; sessionId?: unknown; generation?: unknown} | undefined;
+    const audioTrack = trackBinding && trackBinding.intentId === binding.intentId && trackBinding.sessionId === binding.sessionId && trackBinding.generation === binding.generation
+      ? {
+          revision: track!.revision,
+          streamIndex: track!.streamIndex,
+          ...(typeof track!.audioOrdinal === 'number' ? {audioOrdinal: track!.audioOrdinal} : {}),
+          ...(typeof track!.audioCount === 'number' ? {audioCount: track!.audioCount} : {}),
+          ...(typeof track!.language === 'string' && track!.language ? {language: track!.language} : {}),
+          ...(typeof track!.codec === 'string' && track!.codec ? {codec: track!.codec} : {}),
+          ...(typeof track!.channels === 'number' ? {channels: track!.channels} : {}),
+        }
+      : null;
     const localTrackBinding=(this.localAudioTrack as any)?.binding;
     const localAudioTrack=state.session.mode==='local' && localTrackBinding && localTrackBinding.intentId===binding.intentId
       && localTrackBinding.sessionId===binding.sessionId && localTrackBinding.generation===binding.generation
