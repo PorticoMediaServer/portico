@@ -145,6 +145,11 @@ button.identity:hover .expandTip, button.identity:focus-visible .expandTip { dis
 .mediaSurface[data-native-video-active='true'] .surfacePicture { background: transparent; }
 .mediaSurface[data-native-video-active='true'] .surfacePicture > video { opacity: 0; }
 .surfacePicture > video { display: block; width: 100%; height: 100%; object-fit: contain; }
+/* Lift native WebKit/Chromium text-track cues clear of the bottom transport bar and dark player scrim. */
+.mediaSurface:not([data-docked]) .surfacePicture > video::-webkit-media-text-track-container { transform: translateY(max(-32px, -5%)); transition: transform var(--motion-standard) var(--ease-out); }
+.mediaSurface:not([data-docked]) .surfacePicture > video[data-controls-visible='true']::-webkit-media-text-track-container { transform: translateY(max(-196px, -28%)); }
+.mediaSurface:not([data-docked]) .surfacePicture > video[data-portico-caption-position='top']::-webkit-media-text-track-container { transform: translateY(min(20px, 4%)); }
+.mediaSurface:not([data-docked]) .surfacePicture > video[data-portico-caption-position='top'][data-controls-visible='true']::-webkit-media-text-track-container { transform: translateY(min(88px, 16%)); }
 .mediaSurface[data-docked] { border-radius: 8px; }
 .mediaSurface[data-docked] .surfacePicture > video { object-fit: cover; }
 .mediaSurface[data-docked][data-finished] .surfacePicture > video { filter: brightness(.38) saturate(.7); }
@@ -157,8 +162,10 @@ button.identity:hover .expandTip, button.identity:focus-visible .expandTip { dis
 @media (prefers-reduced-motion: reduce) {
   button.identity:hover .videoArt, button.identity:focus-visible .videoArt, .primary:hover, .tvTransport button:focus, .phoneBar[data-holding], .mediaSurface[data-docked][data-hover] .surfacePicture { transform: none; }
   .videoArt, .expandMark, .primary, .control { transition-property: opacity; transition-duration: 160ms; }
+  .mediaSurface:not([data-docked]) .surfacePicture > video::-webkit-media-text-track-container { transition: none; }
 }
 :global([data-reduce-motion="true"]) button.identity:hover .videoArt, :global([data-reduce-motion="true"]) button.identity:focus-visible .videoArt, :global([data-reduce-motion="true"]) .primary:hover, :global([data-reduce-motion="true"]) .tvTransport button:focus, :global([data-reduce-motion="true"]) .phoneBar[data-holding], :global([data-reduce-motion="true"]) .mediaSurface[data-docked][data-hover] .surfacePicture { transform: none; }
+:global([data-reduce-motion="true"]) .mediaSurface:not([data-docked]) .surfacePicture > video::-webkit-media-text-track-container { transition: none; }
 @media (prefers-reduced-transparency: reduce) { .bar, .phoneBar, .tvCard { background: var(--color-raised); backdrop-filter: none; } }
 @supports not (backdrop-filter: blur(1px)) { .bar, .phoneBar, .tvCard { background: var(--color-raised); } }
 

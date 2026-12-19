@@ -281,13 +281,14 @@ function BoundReadItem({captured, handoff, eligibility}: {captured: Captured; ha
         {canEdit && <MenuGroup ownerOnly label={<span>{t('next.browse.server')}<ServerMark size={22}/></span>}><MenuItem onSelect={() => {if (context.isCurrent()) setEditing(true);}}>{t('entry.editMetadata')}</MenuItem></MenuGroup>}
       </Menu></>},
   ];
+  const comicPageCount = metadata.pageCount ?? (isReaderComicFormat(manifest.format) && manifest.pageNames?.length ? manifest.pageNames.length : undefined);
   return <><TitleFrame back={phone && context.effects.back ? {label: t('next.states.back'), onPress: goBack} : undefined}
     cover={{shape: 'poster', node: <WholeArtwork source={context.artwork.foreground(manifest.metadata.coverUrl, 784, 2 / 3)} alt={title} fit="cover" slot={periodical ? 3 / 4 : 2 / 3}
       fallback={<GeneratedCover title={title} author={author} glyph={Array.from(title.trim())[0] ?? ''} tint={tint}/>}/>}}
     kicker={seriesPresentation ? {label: seriesPresentation.label, onPress: seriesPresentation.onOpen} : undefined} title={title}
     metadata={<TitleFactsLine lead={author ? <CoverHeroLink person={author} onOpen={openAuthor}>{author}</CoverHeroLink> : undefined} parts={[
       ...(metadata.wordCount !== undefined ? [{id: 'words', text: t('next.reader.wordCount', {count: metadata.wordCount}), role: 'context' as const}] : []),
-      ...(metadata.pageCount !== undefined ? [{id: 'pages', text: t('next.reader.pageCount', {count: metadata.pageCount}), role: 'context' as const}] : []),
+      ...(comicPageCount !== undefined ? [{id: 'pages', text: t('next.reader.pageCount', {count: comicPageCount}), role: 'context' as const}] : []),
       ...(metadata.estimatedSeconds !== undefined && metadata.estimatedSeconds > 0 ? [{id: 'estimate', text: t('next.reader.aboutDuration', {duration: defaultI18n.duration(readingDuration(metadata.estimatedSeconds))}), role: 'context' as const}] : []),
     ]}/>}
     primary={progression !== undefined && progression > 0 ? {icon: 'i-book', label: t('next.cards.read'), progress: progression, remaining: defaultI18n.percent(progression), onPress: () => open()}

@@ -62,7 +62,11 @@ export type DockHostProps = Readonly<{
 }>;
 export type MediaSurfaceProps = Readonly<{
   children: ReactNode; expanded: boolean; dockSlot: RefObject<HTMLElement | null>;
-  expandedSlot: RefObject<HTMLElement | null>; hidden?: boolean; finished?: boolean; className?: string;
+  expandedSlot: RefObject<HTMLElement | null>;
+  /** Optional committed slot nodes so late/lazy slot mounts trigger synchronous re-measurement. */
+  dockSlotElement?: HTMLElement | null;
+  expandedSlotElement?: HTMLElement | null;
+  hidden?: boolean; finished?: boolean; className?: string;
   /** Actual current native frame observation from the runtime; ordinary web playback omits it. */
   nativeRenderActive?: boolean;
   gesturePaint?: RefObject<VideoSurfacePaint | null>;

@@ -224,6 +224,11 @@ export function WatchPlayback({binding, context, surfaces, geometry, live}: Watc
   const feedbackTarget = binding && snapshot ? watchFeedbackTarget(binding, snapshot) : undefined;
   const width = useShellWidth(), phone = width < 1024;
   const host = useRef<HTMLDivElement>(null), video = useRef<HTMLVideoElement>(null), dockSlot = useRef<HTMLSpanElement>(null), expandedSlot = useRef<HTMLDivElement>(null);
+  const [expandedSlotNode, setExpandedSlotNode] = useState<HTMLDivElement | null>(null);
+  const attachExpandedSlot = useCallback((node: HTMLDivElement | null) => {
+    expandedSlot.current = node;
+    setExpandedSlotNode(node);
+  }, []);
   const castAnchor = useRef<HTMLElement | null>(null), musicBar = useRef<HTMLDivElement | null>(null);
   const [castOwner, setCastOwner] = useState<{runtime: WebShellPlaybackRuntime; context: WatchPlaybackContext; value: WatchPlayOnBinding} | null>(null);
   useEffect(() => {
@@ -462,7 +467,7 @@ export function WatchPlayback({binding, context, surfaces, geometry, live}: Watc
   const musicLiveActive = (expanded && !remotePlaying && snapshot?.presentation?.kind === 'music') || !!musicMotion.scope;
   const audiobookLiveActive = expanded && !remotePlaying && snapshot?.presentation?.kind === 'audiobook';
   const videoLiveActive = (expanded && !remotePlaying && snapshot?.presentation?.kind !== 'music' && snapshot?.presentation?.kind !== 'audiobook') || videoGesture.active || videoGesture.retain;
-  const videoNeeded = !!playerStart || snapshot?.presentation?.kind === 'video' || videoGesture.active || videoGesture.retain;
+  const videoNeeded = !!playerStart || snapshot?.starting?.display.subject.kind === 'channel' || snapshot?.presentation?.kind === 'video' || videoGesture.active || videoGesture.retain;
   const [videoMounted, setVideoMounted] = useState(videoNeeded);
   useLayoutEffect(() => { if (!videoMounted && videoNeeded) setVideoMounted(true); }, [videoMounted, videoNeeded]);
   const startPreparation = snapshot ? currentStartPreparation(snapshot, remotePlaying) : undefined;
@@ -473,14 +478,14 @@ export function WatchPlayback({binding, context, surfaces, geometry, live}: Watc
     {snapshot && dockBinding && <div ref={musicBar} className={styles.localDock} data-covered={!!remote && !alongside} data-music-retained={!!musicMotion.scope || undefined} data-video-retained={videoGesture.retain && expanded || undefined} inert={expanded && !remotePlaying || undefined} aria-hidden={expanded && !remotePlaying || undefined}><DockHost state={snapshot.dock} subscribeState={dockLiveActive ? subscribeDockState : undefined} presentations={presentations} binding={dockBinding} layout={phone ? 'phone' : 'desktop'} artSlotRef={dockSlot} videoSurface={!!activeVideo} artworkSurface={!!musicMotion.scope} retainExpandedMusic={!!musicMotion.scope} retainExpandedVideo={videoGesture.retain} videoGesture={videoGesture.port} videoGestureActive={videoGesture.active} starting={starting} />
       {!expanded && !remote && noticeIdentity && <CurrentListeningNotice key={noticeIdentity} snapshot={snapshot} phone={phone}/>}
       <DockNotice notice={currentNotice} nowMs={now} binding={dockBinding} phone={phone} /></div>}
-    <MediaSurface gesturePaint={videoGesture.paint} finished={snapshot?.presentation?.finished} expanded={expanded} dockSlot={dockSlot} expandedSlot={expandedSlot} hidden={!activeVideo} nativeRenderActive={snapshot?.nativeVideoSurfaceActive} className={styles.surface}>
-      <video ref={video} playsInline preload="none" aria-label={playbackIdentityLabel(presentations, snapshot?.fence && fenceKey(snapshot.fence))} />
+    <MediaSurface gesturePaint={videoGesture.paint} finished={snapshot?.presentation?.finished} expanded={expanded} dockSlot={dockSlot} expandedSlot={expandedSlot} expandedSlotElement={expandedSlotNode} hidden={!activeVideo} nativeRenderActive={snapshot?.nativeVideoSurfaceActive} className={styles.surface}>
+      <video ref={video} playsInline preload="none" data-controls-visible={expanded && !remotePlaying && controlsVisible ? 'true' : undefined} aria-label={playbackIdentityLabel(presentations, snapshot?.fence && fenceKey(snapshot.fence))} />
     </MediaSurface>
     {hasStartState && <Suspense fallback={null}><LazyWatchStartStates binding={binding} snapshot={snapshot} context={context} playerStart={playerStart} showStarting={showStarting} preparation={startPreparation} /></Suspense>}
     <MusicExpansionSurface motion={musicMotion}/>
     {binding && snapshot && <LiveMusicNowPlaying runtime={runtime} fallback={snapshot} active={musicLiveActive} context={context} playOn={listeningPlayOn} listening={listening} motion={musicMotion} isCurrent={dockPanelsCurrent} binding={binding} expanded={expanded && !remotePlaying} onCollapse={collapse} phone={phone} />}
     {binding&&snapshot?.presentation?.kind==='audiobook'&&<LiveAudiobookHost runtime={runtime} fallback={snapshot} active={audiobookLiveActive} binding={binding} host={listening} expanded={expanded&&!remotePlaying} phone={phone} playOn={listeningPlayOn?()=>listeningPlayOn():undefined}/>}
-    {binding && snapshot && videoMounted && <Suspense fallback={null}><LazyWatchVideoHost runtime={runtime} fallback={snapshot} active={videoLiveActive} policy={policy} controlsVisible={controlsVisible} promptLayout={layout} videoGesture={videoGesture} binding={binding} expanded={expanded && !remotePlaying} onCollapse={collapse} surfaceSlotRef={expandedSlot} onControlsVisibleChange={setControlsVisible}
+    {binding && snapshot && videoMounted && <Suspense fallback={null}><LazyWatchVideoHost runtime={runtime} fallback={snapshot} active={videoLiveActive} policy={policy} controlsVisible={controlsVisible} promptLayout={layout} videoGesture={videoGesture} binding={binding} expanded={expanded && !remotePlaying} onCollapse={collapse} surfaceSlotRef={attachExpandedSlot} onControlsVisibleChange={setControlsVisible}
       publishDockPanels={publishDockPanels} dockPanelsCurrent={dockPanelsCurrent} subscribeDockPanels={subscribeDockPanels}
       surfaces={drawnSurfaces} geometry={geometry} live={live}
       windowPort={windowPort} /></Suspense>}

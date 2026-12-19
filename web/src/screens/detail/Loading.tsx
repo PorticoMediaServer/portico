@@ -9,7 +9,7 @@ import styles from './detail.module.css';
 export function useLoadingClock() {
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
-    const started = performance.now(), timers = [300, 8000].map(at => setTimeout(() => setElapsed(performance.now() - started), at));
+    const started = performance.now(), timers = [300, 8000].map(at => setTimeout(() => setElapsed(Math.max(at, performance.now() - started)), at));
     return () => timers.forEach(clearTimeout);
   }, []);
   return elapsed;
