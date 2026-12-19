@@ -1331,7 +1331,7 @@ test('TV People keeps the accounts it drew when invitations fail, and the invita
   const authority = {serverId: 'server', accountId: 'account', profileId: 'primary', epoch: 'one', viewerFence: 'fence'};
   const owner = {authority: () => authority, current: () => true, subscribeAuthority: () => () => {}, navigation: {open() {}}};
   const lifetime = new NativeScreenLifetime(owner), feedback = new NativeScreenServices(owner as any, async () => 'id');
-  const account = {canManage: true, account: {role: 'admin', primaryProfileId: 'primary', disabled: false}};
+  const account = {canManage: true, capabilities: {manageServer: true}, account: {role: 'admin', primaryProfileId: 'primary', disabled: false}};
   const member = {id: 'amy', username: 'amy', role: 'member', disabled: false, state: 'active', createdAt: '2026-11-01T00:00:00Z', allLibraries: true, libraries: [], twoFactorEnabled: false, profiles: ['Amy']};
   let resolveInvitations!: (page: unknown) => void, failInvitations = true;
   const requests: string[] = [];

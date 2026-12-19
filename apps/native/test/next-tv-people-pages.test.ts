@@ -7,7 +7,7 @@ import {PeoplePagesController, type PeoplePages} from '../src-next/screens/setti
 // The TV People page reads the rebuilt server: the accounts (`GET /v1/admin/members`, with who is playing now) and the
 // waiting invitations (`GET /v1/admin/invitations`), each in one read, GET only, through the TV server reader.
 const authority = {serverId: 'server', accountId: 'account', profileId: 'primary', epoch: 'one', viewerFence: 'fence'};
-const account = {canManage: true, account: {role: 'admin', primaryProfileId: 'primary', disabled: false}} as DirectSnapshot;
+const account = {canManage: true, capabilities: {manageServer: true}, account: {role: 'admin', primaryProfileId: 'primary', disabled: false}} as DirectSnapshot;
 const member = (id: string, extra: Record<string, unknown> = {}) => ({id, username: id, role: 'member', disabled: false, createdAt: '2026-11-01T00:00:00Z', allLibraries: true, libraries: [], twoFactorEnabled: false, ...extra});
 const invitation = (id: string, state = 'open') => ({id, role: 'member', state, allLibraries: true, libraries: [], createdAt: '2026-11-01T00:00:00Z', expiresAt: '2027-01-01T00:00:00Z'});
 const lifetimeOf = () => new NativeScreenLifetime({authority: () => authority, current: () => true, subscribeAuthority: () => () => {}});
