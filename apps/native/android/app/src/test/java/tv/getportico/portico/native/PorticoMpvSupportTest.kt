@@ -307,4 +307,16 @@ class PorticoMpvSupportTest {
     assertEquals("", support.audioSpdifOption(listOf("ac3", "eac3", "truehd", "dts", "dts-hd")))
     assertEquals("", support.audioSpdifOption(emptyList()))
   }
+
+  @Test
+  fun audioDecoderFailuresAreDistinguishedFromAudioOutputInterruptions() {
+    assertTrue(support.hasAudioDecoderFailure(listOf("ad: Failed to initialize a decoder for codec 'eac3'.")))
+    assertTrue(support.hasAudioDecoderFailure(listOf("ffmpeg/audio: eac3: Could not open codec.")))
+    assertTrue(support.hasAudioDecoderFailure(listOf("ad: Decoder not found for codec truehd")))
+    assertFalse("audio output busy is not a codec decode failure",
+        support.hasAudioDecoderFailure(listOf("ao/audiotrack: AudioTrack initialization failed")))
+    assertFalse("video decoder warning does not blame audio",
+        support.hasAudioDecoderFailure(listOf("vd: Failed to initialize a decoder for codec 'hevc'.")))
+    assertFalse(support.hasAudioDecoderFailure(emptyList()))
+  }
 }

@@ -68,22 +68,21 @@ async function decoding(question: VideoDecodingQuestion, yieldSlice: () => Promi
 
 /**
  * Tracks foreground resume transitions so output capabilities re-probe only after returning from
- * background/inactive, never on cold-launch `'unknown' -> 'active'` or redundant `'active'` events.
+ * background/inactive, never on cold-launch `'unknown' | 'inactive' | 'background' -> 'active'`
+ * or redundant `'active'` events.
  */
 export function createForegroundRefreshGuard(initialState: string | null | undefined): (nextState: string) => boolean {
   let seenActive = initialState === 'active';
-  let wasBackgrounded = initialState === 'background' || initialState === 'inactive';
+  let wasBackgrounded = false;
   return (nextState: string) => {
     if (nextState === 'background' || nextState === 'inactive') {
-      wasBackgrounded = true;
+      if (seenActive) wasBackgrounded = true;
       return false;
     }
     if (nextState !== 'active') return false;
     if (!seenActive) {
       seenActive = true;
-      // Cold launch on Kepler can report 'unknown' before the first 'active'; only treat an
-      // explicit background/inactive -> active transition as a resume.
-      if (!wasBackgrounded) return false;
+      return false;
     }
     if (!wasBackgrounded) return false;
     wasBackgrounded = false;
@@ -91,7 +90,7 @@ export function createForegroundRefreshGuard(initialState: string | null | undef
   };
 }
 
-const DEFERRED_PROBE_DELAY_MS = 3500;
+const DEFERRED_PROBE_DELAY_MS = 5000;
 
 /**
  * Coordinates deferred cold-boot probing and foreground-resume re-probing without blocking

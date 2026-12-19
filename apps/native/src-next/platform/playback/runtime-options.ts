@@ -151,7 +151,10 @@ export function applyPlaybackOptions(host: NativeOptionsHost): void {
   const binding = {intentId: state.intentId, sessionId: state.session.id, generation: state.session.generation};
   const audioIndex = directAudioStreamIndex(host.coordinator.getEngine(), session, host.options);
   host.coordinator.setAudioTrack(host.audioTrackSelection.select(binding, audioIndex));
-  if (host.coordinator.getEngine() === 'mpv' && session?.kind === 'vod' && session.role === 'local' && session.presentation.mode === 'direct'
+  const optionsForOtherItem = !!host.options && !!session && host.options.itemId !== session.itemId;
+  const switchingToNative = session?.presentation.engine === 'native';
+  if (host.coordinator.getEngine() === 'mpv' && !switchingToNative && !optionsForOtherItem
+    && session?.kind === 'vod' && session.role === 'local' && session.presentation.mode === 'direct'
     && session.presentation.audioTrackId && audioIndex === undefined && (state.phase === 'starting' || state.phase === 'ready')) {
     host.playback.fail(state.intentId, serviceText('player.opt.unavailable')); return;
   }

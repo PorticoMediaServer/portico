@@ -407,6 +407,7 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
         <View testID="tv-rail-list" collapsable={false} style={{flex: 1, marginLeft: -railGlow, marginRight: -railGlow, marginTop: -tvRailScrollPadTop, marginBottom: -tvRailScrollPadBottom}}>
           <ScrollView ref={scrollRef} {...scroll} scrollEventThrottle={16}
             focusable={Platform.OS === 'android' ? false : undefined}
+            scrollEnabled={Platform.OS === 'android' ? false : undefined}
             scrollAnimationEnabled={false}
             removeClippedSubviews={false}
             snapToAlignment={Platform.OS === 'android' ? 'item' : undefined}

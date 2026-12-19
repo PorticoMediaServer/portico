@@ -238,7 +238,7 @@ export class AppleMediaPlayer implements MediaPlayer {
         else this.emit('state');
         return;
       }
-      case 'error': this.fail(f.engineCode ?? (f.networkError ? 'network_error' : 'engine_error'), f.errorDetail); return;
+      case 'error': this.fail((f.engineCode || undefined) ?? (f.networkError ? 'network_error' : 'engine_error'), f.errorDetail); return;
       default: return;
     }
   }

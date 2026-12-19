@@ -1,8 +1,8 @@
 import {decodingInfo} from '@amazon-devices/react-native-w3cmedia';
 import type {CapabilityDocument, ClientAudioCodec, DynamicRange} from '../../../../packages/client-core/src/client-profile';
 
-/** Yields one macrotask turn so Kepler's JSReactThread watchdog services heartbeats between native queries. */
-export function yieldProbeSlice(ms = 0): Promise<void> {
+/** Yields one frame turn so Kepler's JSReactThread watchdog services heartbeats between native queries. */
+export function yieldProbeSlice(ms = 16): Promise<void> {
   return new Promise(resolve => {
     const timer = setTimeout(resolve, ms);
     (timer as {unref?: () => void}).unref?.();
