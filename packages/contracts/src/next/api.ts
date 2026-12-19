@@ -1458,6 +1458,11 @@ export interface IdentityQuestion {
   nonce: string;
 }
 
+export interface ImageMeta {
+  width: number;
+  height: number;
+}
+
 export interface IntegrationSettings {
   assistants: boolean;
   compatibleRoutes: boolean;
@@ -1540,6 +1545,7 @@ export interface Item {
   ratings?: Ratings;
   addedAt: string;
   images: Record<string, string>;
+  imageMeta?: Record<string, ImageMeta>;
   counts?: ItemCounts;
   state: ItemState;
   dateBased?: boolean;
@@ -1550,6 +1556,8 @@ export interface Item {
   homeTitleContext?: HomeTitleContext;
   episodeDisplay?: EpisodeDisplay;
   nextEpisode?: Item;
+  seasons?: Item[];
+  episodes?: ItemPage;
   originalTitle?: string;
   summary?: string;
   tagline?: string;

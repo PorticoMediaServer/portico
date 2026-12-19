@@ -78,9 +78,9 @@ type LiveChannelMarks struct {
 }
 
 func (s *Server) liveRoutes() {
-	Handle(s, "GET /v1/live/channels", WithProfile, s.liveChannels)
-	Handle(s, "GET /v1/live/guide", WithProfile, s.liveGuide)
-	Handle(s, "GET /v1/live/now", WithProfile, s.liveNow)
+	Handle(s, "GET /v1/live/channels", WithProfile, s.liveChannels).WeakETag = true
+	Handle(s, "GET /v1/live/guide", WithProfile, s.liveGuide).WeakETag = true
+	Handle(s, "GET /v1/live/now", WithProfile, s.liveNow).WeakETag = true
 	Handle(s, "PUT /v1/live/channels/{id}/state", WithProfile, s.setChannelMarks)
 }
 

@@ -53,6 +53,10 @@ func (d *DB) TitleRows(ctx context.Context, v Viewer, itemID string) ([]TitleRow
 	if err != nil || (kind != KindMovie && kind != KindShow) {
 		return nil, err
 	}
+	return titleRowsInTx(ctx, tx, v, acc, id, kind, libraryID)
+}
+
+func titleRowsInTx(ctx context.Context, tx *sql.Tx, v Viewer, acc access, id int64, kind ItemKind, libraryID int64) ([]TitleRow, error) {
 	type specRow struct {
 		TitleRow
 		personRowID int64
@@ -84,7 +88,7 @@ func (d *DB) TitleRows(ctx context.Context, v Viewer, itemID string) ([]TitleRow
 		return nil, err
 	}
 	var genre specRow
-	err = tx.QueryRowContext(ctx, `SELECT t.id, t.public_id, t.name FROM item_tags it JOIN tags t ON t.id = it.tag_id
+	err := tx.QueryRowContext(ctx, `SELECT t.id, t.public_id, t.name FROM item_tags it JOIN tags t ON t.id = it.tag_id
 		WHERE it.item_id = ? AND t.kind = 'genre' ORDER BY t.name LIMIT 1`, id).Scan(&genre.tagRowID, &genre.TagID, &genre.TagName)
 	if err == nil {
 		genre.Relation = "genre"

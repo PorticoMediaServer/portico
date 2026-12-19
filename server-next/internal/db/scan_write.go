@@ -659,10 +659,13 @@ func (im *importer) linkSidecars(mediaID int64, v *ImportVersion, onlyTouched bo
 	return nil
 }
 
-// FetchedPicture pairs an images row id with the hash of the fetched artwork file.
+// FetchedPicture pairs an images row id with the hash and stored large-tier dimensions of
+// the fetched artwork file.
 type FetchedPicture struct {
-	ID   int64
-	Hash string
+	ID     int64
+	Hash   string
+	Width  int
+	Height int
 }
 
 // PicturesFetched records a batch of fetched pictures and removes gone ones in a single
@@ -692,7 +695,8 @@ func (d *DB) PicturesFetched(ctx context.Context, fetched []FetchedPicture, gone
 			if err != nil {
 				return err
 			}
-			if _, err := b.exec(`UPDATE images SET file_hash = ? WHERE id = ? AND file_hash IS NULL`, pic.Hash, pic.ID); err != nil {
+			if _, err := b.exec(`UPDATE images SET file_hash = ?, width = COALESCE(NULLIF(?, 0), width), height = COALESCE(NULLIF(?, 0), height) WHERE id = ? AND file_hash IS NULL`,
+				pic.Hash, pic.Width, pic.Height, pic.ID); err != nil {
 				return err
 			}
 			if err := selectPicture(b, item, role); err != nil {

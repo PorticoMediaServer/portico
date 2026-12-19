@@ -89,7 +89,7 @@ func (s *Server) catalogueRoutes() {
 			out.Filters = append(out.Filters, Filter{ID: "matched", Type: "boolean"})
 		}
 		return out, nil
-	})
+	}).WeakETag = true
 	// A library's landing page (its Discover tab): Home's rows, for this library alone, in the
 	// same shape. A row's "See all" is the item list: Recently Added is the library's titles
 	// sorted by date added.
@@ -152,7 +152,7 @@ func (s *Server) catalogueRoutes() {
 			s.log.Warn("Library landing rows were sent without item summaries", "library", l.PublicID, "error", err)
 		}
 		return Home{Rows: shown}, nil
-	})
+	}).WeakETag = true
 	Handle(s, "GET /v1/items", WithProfile, func(r *http.Request, _ None) (ItemPage, error) {
 		q, err := itemQuery(r.URL.Query())
 		if err != nil {
@@ -172,7 +172,7 @@ func (s *Server) catalogueRoutes() {
 			out.Total = &page.Total
 		}
 		return out, nil
-	})
+	}).WeakETag = true
 	Handle(s, "POST /v1/items/query", WithProfile, func(r *http.Request, req ItemQueryRequest) (ItemPage, error) {
 		q, err := req.query()
 		if err != nil {
@@ -193,11 +193,29 @@ func (s *Server) catalogueRoutes() {
 		return out, nil
 	}).Scope = ScopeRead
 	Handle(s, "GET /v1/items/{id}", WithProfile, func(r *http.Request, _ None) (Item, error) {
-		detail, err := s.db.Item(r.Context(), viewer(r), r.PathValue("id"))
+		var wantSeasons, wantEpisodes bool
+		for _, name := range strings.FieldsFunc(r.URL.Query().Get("include"), func(r rune) bool { return r == ',' }) {
+			switch name {
+			case "seasons":
+				wantSeasons = true
+			case "episodes":
+				wantEpisodes = true
+			default:
+				return Item{}, ErrField("include", `Use "seasons" or "episodes".`)
+			}
+		}
+		ctx, v := r.Context(), viewer(r)
+		detail, err := s.db.Item(ctx, v, r.PathValue("id"))
 		if err != nil {
 			return Item{}, refuse(err)
 		}
-		return s.detailShape(detail), nil
+		out := s.detailShape(detail)
+		if detail.Kind == db.KindShow && (wantSeasons || wantEpisodes) {
+			if err := s.includeShowDetails(ctx, v, detail, &out, wantSeasons, wantEpisodes); err != nil {
+				return Item{}, refuse(err)
+			}
+		}
+		return out, nil
 	}).WeakETag = true
 	Handle(s, "GET /v1/items/{id}/credits", WithProfile, func(r *http.Request, _ None) (CreditPage, error) {
 		query := r.URL.Query()
@@ -219,7 +237,7 @@ func (s *Server) catalogueRoutes() {
 			out.NextCursor = strconv.Itoa(offset + len(credits))
 		}
 		return out, nil
-	})
+	}).WeakETag = true
 	Handle(s, "GET /v1/items/{id}/related", WithProfile, func(r *http.Request, _ None) (Related, error) {
 		relation := r.URL.Query().Get("relation")
 		if relation != "" && relation != "more_like_this" {
@@ -232,32 +250,28 @@ func (s *Server) catalogueRoutes() {
 		if err != nil {
 			return Related{}, err
 		}
-		like, err := s.db.MoreLikeThisPage(r.Context(), viewer(r), r.PathValue("id"), r.URL.Query().Get("cursor"), limit)
-		if err != nil {
-			return Related{}, refuse(err)
-		}
-		likeGroup := RelatedGroup{Relation: "more_like_this", Items: s.itemShapes(like.Items), NextCursor: like.NextCursor}
 		if relation != "" {
+			like, err := s.db.MoreLikeThisPage(r.Context(), viewer(r), r.PathValue("id"), r.URL.Query().Get("cursor"), limit)
+			if err != nil {
+				return Related{}, refuse(err)
+			}
+			likeGroup := RelatedGroup{Relation: "more_like_this", Items: s.itemShapes(like.Items), NextCursor: like.NextCursor}
 			return Related{Groups: []RelatedGroup{likeGroup}}, nil
 		}
-		related, err := s.db.Related(r.Context(), viewer(r), r.PathValue("id"))
+		bundle, err := s.db.ItemRelated(r.Context(), viewer(r), r.PathValue("id"), limit)
 		if err != nil {
 			return Related{}, refuse(err)
 		}
 		out := Related{Groups: []RelatedGroup{}}
 		for _, kind := range []db.RelationKind{db.RelationCollectionMember, db.RelationSeriesMember, db.RelationExtra, db.RelationTrailer, db.RelationGuestArtist} {
-			if items := related[kind]; len(items) > 0 {
+			if items := bundle.Relations[kind]; len(items) > 0 {
 				out.Groups = append(out.Groups, RelatedGroup{Relation: kind.String(), Items: s.itemShapes(items)})
 			}
 		}
-		if len(like.Items) > 0 {
-			out.Groups = append(out.Groups, likeGroup)
+		if len(bundle.MoreLikeThis.Items) > 0 {
+			out.Groups = append(out.Groups, RelatedGroup{Relation: "more_like_this", Items: s.itemShapes(bundle.MoreLikeThis.Items), NextCursor: bundle.MoreLikeThis.NextCursor})
 		}
-		rows, err := s.db.TitleRows(r.Context(), viewer(r), r.PathValue("id"))
-		if err != nil {
-			return Related{}, refuse(err)
-		}
-		for _, row := range rows {
+		for _, row := range bundle.TitleRows {
 			group := RelatedGroup{Relation: row.Relation, Items: s.itemShapes(row.Items)}
 			if row.PersonID != "" {
 				group.Person = &RelatedPerson{ID: row.PersonID, Name: row.PersonName}
@@ -266,15 +280,11 @@ func (s *Server) catalogueRoutes() {
 			}
 			out.Groups = append(out.Groups, group)
 		}
-		more, err := s.db.MoreAudiobooks(r.Context(), viewer(r), r.PathValue("id"))
-		if err != nil {
-			return Related{}, refuse(err)
-		}
-		if len(more) > 0 {
-			out.Groups = append(out.Groups, RelatedGroup{Relation: "more_audiobooks", Items: s.itemShapes(more)})
+		if len(bundle.MoreAudiobooks) > 0 {
+			out.Groups = append(out.Groups, RelatedGroup{Relation: "more_audiobooks", Items: s.itemShapes(bundle.MoreAudiobooks)})
 		}
 		return out, nil
-	})
+	}).WeakETag = true
 	// A library's people by one role: the Authors tab of an audiobook or book library.
 	Handle(s, "GET /v1/people", WithProfile, func(r *http.Request, _ None) (PersonPage, error) {
 		query := r.URL.Query()
@@ -301,7 +311,7 @@ func (s *Server) catalogueRoutes() {
 			out.Total = &page.Total
 		}
 		return out, nil
-	})
+	}).WeakETag = true
 	Handle(s, "GET /v1/people/{id}", WithProfile, func(r *http.Request, _ None) (Person, error) {
 		p, err := s.db.Person(r.Context(), viewer(r), r.PathValue("id"))
 		if err != nil {
@@ -314,7 +324,7 @@ func (s *Server) catalogueRoutes() {
 			out.Roles = append(out.Roles, PersonRole{Role: role.Role.String(), TitleCount: role.Titles})
 		}
 		return out, nil
-	})
+	}).WeakETag = true
 	Handle(s, "GET /v1/facets", WithProfile, func(r *http.Request, _ None) (Facets, error) {
 		params := r.URL.Query()
 		q, err := itemQuery(params)
@@ -336,14 +346,22 @@ func (s *Server) catalogueRoutes() {
 			out.Values[n] = FacetValue{Value: v.Value, Label: v.Label, Count: v.Count}
 		}
 		return out, nil
-	})
+	}).WeakETag = true
 	Handle(s, "GET /v1/home", WithProfile, func(r *http.Request, _ None) (Home, error) {
 		// The Customize Home editor asks with hidden=include, to name the rows it can show again.
 		withHidden := r.URL.Query().Get("hidden") == "include"
 		if !withHidden && r.URL.Query().Get("hidden") != "" {
 			return Home{}, ErrField("hidden", `Leave this out, or send "include".`)
 		}
-		rows, continuing, err := s.homeRows(r, withHidden)
+		rowLimit := defaultHomeRowLimit
+		if raw := r.URL.Query().Get("rowLimit"); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil {
+				return Home{}, ErrField("rowLimit", "Use a whole number between 1 and 40.")
+			}
+			rowLimit = min(max(n, 1), defaultHomeRowLimit)
+		}
+		rows, continuing, err := s.homeRows(r, withHidden, rowLimit)
 		if err != nil {
 			return Home{}, err
 		}
@@ -400,7 +418,10 @@ func (s *Server) catalogueRoutes() {
 // homeRows is Home's rows in the profile's order, with the hidden ones when withHidden, and
 // the Continue Watching titles the spotlight starts from. The Top Shelf lays out the same rows
 // and reads only the ones it shows (see topShelfRows).
-func (s *Server) homeRows(r *http.Request, withHidden bool) ([]HomeRow, []db.Item, error) {
+func (s *Server) homeRows(r *http.Request, withHidden bool, rowLimit int) ([]HomeRow, []db.Item, error) {
+	if rowLimit <= 0 {
+		rowLimit = defaultHomeRowLimit
+	}
 	stored, err := s.db.Preferences(r.Context(), viewer(r).ProfileID, 0)
 	if err != nil {
 		return nil, nil, err
@@ -418,11 +439,11 @@ func (s *Server) homeRows(r *http.Request, withHidden bool) ([]HomeRow, []db.Ite
 		collections, becauseRows, views []HomeRow
 		onNow                           HomeRow
 	)
-	reads := []func() (err error){func() (err error) { moods, err = s.db.MoodRows(r.Context(), viewer(r)); return }}
-	reads = append(reads, s.homeRowReads(r, home, "", &continuing)...)
+	reads := []func() (err error){func() (err error) { moods, err = s.db.MoodRowsWithLimit(r.Context(), viewer(r), rowLimit); return }}
+	reads = append(reads, s.homeRowReadsWithLimit(r, home, "", rowLimit, &continuing)...)
 	reads = append(reads,
 		func() (err error) { collections, err = s.addedCollectionHomeRowsWithPrefs(r, stored); return },
-		func() (err error) { becauseRows, err = s.becauseHomeRows(r, "", skipHidden); return },
+		func() (err error) { becauseRows, err = s.becauseHomeRows(r, "", rowLimit, skipHidden); return },
 		func() (err error) { views, err = s.savedViewRowsWithPrefs(r, stored); return })
 	if !skipHidden("on_now") {
 		reads = append(reads, func() (err error) { onNow, err = s.initialOnNowHomeRow(r); return })
@@ -437,7 +458,7 @@ func (s *Server) homeRows(r *http.Request, withHidden bool) ([]HomeRow, []db.Ite
 		home = append(home, onNow)
 	}
 	rows := homeLayoutWithPrefs(stored, append(home, views...), withHidden)
-	if err := s.fillViewRows(r, rows); err != nil {
+	if err := s.fillViewRowsWithLimit(r, rows, min(rowLimit, viewRowLength)); err != nil {
 		return nil, nil, err
 	}
 	return rows, continuing, nil

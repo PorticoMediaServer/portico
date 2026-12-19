@@ -9,15 +9,19 @@ import (
 
 // becauseHomeRows are the Because you watched rows, with their titles when Home asks for
 // them all (named is empty).
-func (s *Server) becauseHomeRows(r *http.Request, named string, skipHidden func(string) bool) ([]HomeRow, error) {
-	rows, seeds, err := s.becauseSeedRows(r, named, skipHidden)
-	if err != nil || named != "" {
+func (s *Server) becauseHomeRows(r *http.Request, named string, limit int, skipHidden func(string) bool) ([]HomeRow, error) {
+	if named != "" {
+		rows, _, err := s.becauseSeedRows(r, named, skipHidden)
 		return rows, err
 	}
-	for n := range rows {
-		if err := s.becausePage(r, &rows[n], seeds[n]); err != nil {
-			return nil, err
-		}
+	found, err := s.db.BecauseHomeRows(r.Context(), viewer(r), limit, skipHidden)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]HomeRow, len(found))
+	for n, b := range found {
+		row := HomeRow{ID: "because:" + b.Seed.PublicID, Title: "Because you watched " + b.Seed.Title, Shape: "poster"}
+		rows[n] = s.homePage(row, b.Page, false)
 	}
 	return rows, nil
 }

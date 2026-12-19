@@ -13,6 +13,10 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/artwork"
 )
 
+// imageSmallMaxEdge is the longest-edge threshold for mapping ?w=&h= requests onto the
+// 500px small artwork tier; requests above this threshold receive the 1920px large tier.
+const imageSmallMaxEdge = 550
+
 // imageRoutes serves artwork. An item, a person or a credit carries the address of each of
 // its pictures, and an app fetches it as it is, adding only the size it will draw at.
 //
@@ -54,10 +58,23 @@ func (s *Server) imageRoutes() {
 		if variant == artwork.AmbientVariant || variant == artwork.AmbientVariantV2 {
 			pic, err = s.artwork.OpenAmbient(id, variant)
 		} else {
-			if variant == "small" {
+			switch variant {
+			case "small":
 				width, height = 1, 1
-			} else if variant == "large" {
+			case "large":
 				width, height = 0, 0
+			default:
+				if width > 0 || height > 0 {
+					if max(width, height) <= imageSmallMaxEdge {
+						width, height = 1, 1
+						variant = "small"
+					} else {
+						width, height = 0, 0
+						variant = "large"
+					}
+				} else {
+					variant = "large"
+				}
 			}
 			pic, err = s.artwork.Open(id, width, height)
 		}
@@ -75,7 +92,7 @@ func (s *Server) imageRoutes() {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 		w.Header().Set("ETag", etag)
-		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.Header.Get("If-None-Match") == etag {
+		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && matchIfNoneMatch(r.Header.Values("If-None-Match"), etag) {
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}

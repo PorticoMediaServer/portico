@@ -576,7 +576,7 @@ func (d *DB) Person(ctx context.Context, v Viewer, publicID string) (Person, err
 		return p, err
 	}
 	p.Images, err = queryAll(ctx, tx, `SELECT id, role, ifnull(file_hash, ''), ifnull(width, 0), ifnull(height, 0), ifnull(placeholder, '')
-		FROM images WHERE person_id = ? AND selected = 1`, []any{id},
+		FROM images WHERE person_id = ? AND person_id IS NOT NULL AND selected = 1`, []any{id},
 		func(i *Image) []any { return []any{&i.ID, &i.Role, &i.FileHash, &i.Width, &i.Height, &i.Placeholder} })
 	if err != nil {
 		return p, err

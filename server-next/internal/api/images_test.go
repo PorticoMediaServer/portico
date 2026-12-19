@@ -38,7 +38,7 @@ func TestAnItemsPictureCanBeFetched(t *testing.T) {
 	}
 	w := fetch(address + "?w=300")
 	got, _, err := image.DecodeConfig(w.Body)
-	if w.Code != 200 || w.Header().Get("Content-Type") != "image/jpeg" || err != nil || got.Width != 533 || got.Height != 800 {
+	if w.Code != 200 || w.Header().Get("Content-Type") != "image/jpeg" || err != nil || got.Width != 333 || got.Height != 500 {
 		t.Fatalf("the poster at w=300: %d %s %dx%d %v", w.Code, w.Header().Get("Content-Type"), got.Width, got.Height, err)
 	}
 	ambient := fetch(address + "?size=ambient-v1")
@@ -63,7 +63,7 @@ func TestAnItemsPictureCanBeFetched(t *testing.T) {
 	if w := fetch(address + "?size=ambient-v3"); w.Code != 400 {
 		t.Fatalf("unknown variant answered %d", w.Code)
 	}
-	for variant, edge := range map[string]int{"small": 800, "large": 1500} {
+	for variant, edge := range map[string]int{"small": 500, "large": 1500} {
 		w := fetch(address + "?size=" + variant)
 		cfg, _, err := image.DecodeConfig(w.Body)
 		if w.Code != 200 || err != nil || cfg.Height != edge {

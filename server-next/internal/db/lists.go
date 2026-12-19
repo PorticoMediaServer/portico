@@ -262,7 +262,7 @@ func (d *DB) ListEntries(ctx context.Context, v Viewer, q ItemQuery) (ItemPage, 
 	if found, err := q.filters(ctx, tx, where, acc); err != nil || !found {
 		return page, err
 	}
-	entries := ` FROM list_entries e CROSS JOIN items i ON i.id = e.item_id` + stateJoin + `e.list_id = ` + strconv.FormatInt(list, 10) + ` AND `
+	entries := ` FROM list_entries e CROSS JOIN items i ON i.id = e.item_id` + stateJoin + `e.list_id = ` + where.arg(list) + ` AND `
 	// Its own order, or that order backwards (`order=desc`, the list's last entries first); a cursor is the position
 	// of the last entry read, and the next page goes on past it in the same direction.
 	bound, order := ` AND e.position > `+where.arg(after), ` ORDER BY e.position`
@@ -318,16 +318,15 @@ const uniqueListOccurrence = `CASE WHEN @entry_list = '' THEN 0 ELSE (
 ) END`
 
 // listInQuery is the condition, for the item list, that an item is in a list the viewer may
-// read. A list the viewer may not read is not found. viewer is the statement's viewer_profile
-// value.
-func listInQuery(ctx context.Context, tx *sql.Tx, acc access, viewer any, publicID string) (string, error) {
+// read. A list the viewer may not read is not found.
+func listInQuery(ctx context.Context, tx *sql.Tx, acc access, w *query, publicID string) (string, error) {
 	var list int64
 	err := tx.QueryRowContext(ctx, `SELECT l.id FROM lists l WHERE l.public_id = @id AND l.kind <> 'saved_view' AND `+acc.readable(),
-		viewer, sql.Named("id", publicID)).Scan(&list)
+		w.args[0], sql.Named("id", publicID)).Scan(&list)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotFound
 	}
-	return ` AND i.id IN (SELECT item_id FROM list_entries WHERE list_id = ` + strconv.FormatInt(list, 10) + `)`, err
+	return ` AND i.id IN (SELECT item_id FROM list_entries WHERE list_id = ` + w.arg(list) + `)`, err
 }
 
 // NewList is a list to make. Items are the titles it starts with; a show, season, album or

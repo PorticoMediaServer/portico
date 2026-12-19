@@ -33,16 +33,35 @@ func (s *Server) collectionHomeRow(r *http.Request, id string) (HomeRow, error) 
 // Explicit promotion uses the existing layout/save path and its 64-id bound. Resetting the
 // order removes promoted collections; hiding one keeps its id there so it can be restored.
 func (s *Server) addedCollectionHomeRowsWithPrefs(r *http.Request, stored map[string]string) ([]HomeRow, error) {
-	rows := []HomeRow{}
+	var ids []string
+	seen := map[string]bool{}
 	for _, id := range savedList(stored, "home.rowOrder") {
 		if !strings.HasPrefix(id, "collection:") {
 			continue
 		}
-		found, err := s.collectionHomeRows(r, "", strings.TrimPrefix(id, "collection:"))
-		if err != nil {
-			return nil, err
+		pub := strings.TrimPrefix(id, "collection:")
+		if pub != "" && !seen[pub] {
+			seen[pub] = true
+			ids = append(ids, pub)
 		}
-		rows = append(rows, found...)
+	}
+	if len(ids) == 0 {
+		return []HomeRow{}, nil
+	}
+	found, err := s.db.HomeCollectionsByIDs(r.Context(), viewer(r), ids)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]HomeRow, len(found))
+	for _, c := range found {
+		byID[c.ID] = HomeRow{ID: "collection:" + c.ID, Title: c.Title, Shape: "poster", Items: []Item{}, Library: c.Library,
+			Query: url.Values{"collection": {c.ID}}.Encode(), Deferred: true}
+	}
+	rows := make([]HomeRow, 0, len(found))
+	for _, pub := range ids {
+		if row, ok := byID[pub]; ok {
+			rows = append(rows, row)
+		}
 	}
 	return rows, nil
 }

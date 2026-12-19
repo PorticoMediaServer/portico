@@ -22,13 +22,31 @@ const AmbientVariantV2 = "ambient-v2"
 // phone-app.html: album and title pages use .amb-l img { filter: ... saturate(1.5) }.
 const ambientV2Saturation = 1.5
 
-// ambient uses the original ambient-v1 treatment: at most 64 pixels on the long
-// edge, never enlarged, then three separable box-blur passes of radius four.
-func ambient(source image.Image) ([]byte, error) {
-	return ambientPNG(source, false)
+// ambientBoth builds both ambient-v1 (Web) and ambient-v2 (Native/Vega/Roku) from a single
+// 64px scale and blur pass so arrival eagerly precomputes both with no cold-hit semaphore stall.
+func ambientBoth(source image.Image) (v1, v2 []byte, err error) {
+	a := blurAmbient(source)
+	v1, err = encodeAmbientPNG(a)
+	if err != nil {
+		return nil, nil, err
+	}
+	saturateAmbient(a)
+	v2, err = encodeAmbientPNG(a)
+	if err != nil {
+		return nil, nil, err
+	}
+	return v1, v2, nil
 }
 
 func ambientPNG(source image.Image, saturate bool) ([]byte, error) {
+	a := blurAmbient(source)
+	if saturate {
+		saturateAmbient(a)
+	}
+	return encodeAmbientPNG(a)
+}
+
+func blurAmbient(source image.Image) *image.RGBA {
 	w, h := source.Bounds().Dx(), source.Bounds().Dy()
 	if edge := max(w, h); edge > 64 {
 		w, h = max(1, w*64/edge), max(1, h*64/edge)
@@ -42,17 +60,22 @@ func ambientPNG(source image.Image, saturate bool) ([]byte, error) {
 		ambientBoxPass(b, a, true)
 		ambientBoxPass(a, b, false)
 	}
-	if saturate {
-		// CSS saturate's sRGB matrix, applied to premultiplied channels; preserve alpha.
-		for i := 0; i < len(a.Pix); i += 4 {
-			p := a.Pix[i : i+4]
-			grey := .213*float64(p[0]) + .715*float64(p[1]) + .072*float64(p[2])
-			for c := 0; c < 3; c++ {
-				value := grey + ambientV2Saturation*(float64(p[c])-grey)
-				p[c] = uint8(min(float64(p[3]), max(0, value)) + .5)
-			}
+	return a
+}
+
+func saturateAmbient(a *image.RGBA) {
+	// CSS saturate's sRGB matrix, applied to premultiplied channels; preserve alpha.
+	for i := 0; i < len(a.Pix); i += 4 {
+		p := a.Pix[i : i+4]
+		grey := .213*float64(p[0]) + .715*float64(p[1]) + .072*float64(p[2])
+		for c := 0; c < 3; c++ {
+			value := grey + ambientV2Saturation*(float64(p[c])-grey)
+			p[c] = uint8(min(float64(p[3]), max(0, value)) + .5)
 		}
 	}
+}
+
+func encodeAmbientPNG(a *image.RGBA) ([]byte, error) {
 	out := acquireEncodeBuf()
 	defer releaseEncodeBuf(out)
 	if err := png.Encode(out, a); err != nil {

@@ -186,7 +186,7 @@ func (s *Server) searchRoutes() {
 			out.Items[n] = SearchSuggestion{ID: sug.PublicID, Kind: sug.Kind, Title: sug.Title}
 		}
 		return out, nil
-	})
+	}).WeakETag = true
 	Handle(s, "GET /v1/search/history", WithProfile, func(r *http.Request, _ None) (SearchHistory, error) {
 		history, err := s.db.SearchHistory(r.Context(), viewer(r))
 		out := SearchHistory{Items: make([]SearchHistoryEntry, len(history))}

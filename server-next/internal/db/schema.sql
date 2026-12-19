@@ -508,7 +508,9 @@ CREATE TABLE images (
   CHECK ((item_id IS NOT NULL) + (person_id IS NOT NULL) + (profile_id IS NOT NULL) = 1)
 );
 CREATE INDEX images_item ON images (item_id, role, selected) WHERE item_id IS NOT NULL;
+CREATE INDEX images_item_selected ON images (item_id, role, file_hash, width, height, placeholder) WHERE item_id IS NOT NULL AND selected = 1;
 CREATE INDEX images_person ON images (person_id, role, selected) WHERE person_id IS NOT NULL;
+CREATE INDEX images_person_selected ON images (person_id, role, file_hash, width, height, placeholder) WHERE person_id IS NOT NULL AND selected = 1;
 CREATE INDEX images_profile ON images (profile_id) WHERE profile_id IS NOT NULL;
 CREATE INDEX images_file ON images (file_id) WHERE file_id IS NOT NULL;
 -- A provider's pictures recorded by a lookup and not fetched yet: the picture pass reads only these.

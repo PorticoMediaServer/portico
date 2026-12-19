@@ -46,10 +46,21 @@ func selectedImages(ctx context.Context, q imageQueryer, ids []int64) (map[int64
 	if len(ids) == 0 {
 		return out, nil
 	}
+	if len(ids) > 1 {
+		seen := make(map[int64]bool, len(ids))
+		unique := make([]int64, 0, len(ids))
+		for _, id := range ids {
+			if !seen[id] {
+				seen[id] = true
+				unique = append(unique, id)
+			}
+		}
+		ids = unique
+	}
 	rows, err := q.QueryContext(ctx, `SELECT im.item_id, im.id, im.role, ifnull(im.file_hash, ''), ifnull(im.width, 0),
 		ifnull(im.height, 0), ifnull(im.placeholder, '')
 		FROM json_each(@ids) j CROSS JOIN images im ON im.item_id = j.value
-		WHERE im.item_id IS NOT NULL AND im.selected = 1 ORDER BY im.item_id, im.role`,
+		WHERE im.item_id IS NOT NULL AND im.selected = 1`,
 		sql.Named("ids", encodeInt64s(ids)))
 	if err != nil {
 		return nil, err

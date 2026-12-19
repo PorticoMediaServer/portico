@@ -49,7 +49,7 @@ func TestOpenServesDiskFilesAndTracksMetaCache(t *testing.T) {
 	}
 	coldSmall.Close()
 	m, ok := s.getMeta(id)
-	if !ok || m.smallW != 533 || m.smallH != 800 || m.smallType != "image/jpeg" {
+	if !ok || m.smallW != 333 || m.smallH != 500 || m.smallType != "image/jpeg" {
 		t.Fatalf("cached meta after cold small open = %+v (ok=%v)", m, ok)
 	}
 

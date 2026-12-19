@@ -5217,6 +5217,22 @@
         ],
         "type": "object"
       },
+      "ImageMeta": {
+        "description": "ImageMeta describes the stored large-tier pixel dimensions of one artwork role so clients can compute exact aspect ratios before an image finishes decoding.",
+        "properties": {
+          "height": {
+            "type": "integer"
+          },
+          "width": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "width",
+          "height"
+        ],
+        "type": "object"
+      },
       "IntegrationSettings": {
         "description": "IntegrationSettings are the owner's switches for outside tools.",
         "properties": {
@@ -5502,7 +5518,10 @@
           },
           "episodeDisplay": {
             "$ref": "#/components/schemas/EpisodeDisplay",
-            "description": "On GET /v1/items/{id} only, except Summary, which Home and library landing rows carry (capped to 300 runes) and episodes carry in a list of their season's or show's children. NextEpisode is a show's play target for this profile; its parentId names the season to open."
+            "description": "On GET /v1/items/{id} only, except Summary, which Home and library landing rows carry (capped to 300 runes) and episodes carry in a list of their season's or show's children. NextEpisode is a show's play target for this profile; its parentId names the season to open. Seasons and Episodes are opt-in expansions on GET /v1/items/{id}?include=seasons,episodes."
+          },
+          "episodes": {
+            "$ref": "#/components/schemas/ItemPage"
           },
           "externalIds": {
             "additionalProperties": {
@@ -5519,6 +5538,12 @@
           },
           "id": {
             "type": "string"
+          },
+          "imageMeta": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ImageMeta"
+            },
+            "type": "object"
           },
           "images": {
             "additionalProperties": {
@@ -5573,6 +5598,12 @@
           "rootTitle": {
             "description": "Names rootId; omitted if the root is hidden.",
             "type": "string"
+          },
+          "seasons": {
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "type": "array"
           },
           "series": {
             "$ref": "#/components/schemas/ItemRef"
@@ -30491,7 +30522,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Entity tag for optimistic concurrency (send back in If-Match) or caching.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -30548,7 +30587,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Entity tag for optimistic concurrency (send back in If-Match) or caching.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -31285,6 +31332,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Maximum items per row (clamped 1-40, default 40).",
+            "in": "query",
+            "name": "rowLimit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -31855,7 +31911,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Entity tag for optimistic concurrency (send back in If-Match) or caching.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -32590,7 +32654,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Entity tag for optimistic concurrency (send back in If-Match) or caching.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -33304,6 +33376,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Comma-separated optional expansions for a show: seasons, episodes.",
+            "in": "query",
+            "name": "include",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -33629,7 +33710,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Entity tag for optimistic concurrency (send back in If-Match) or caching.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -33963,7 +34052,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Entity tag for optimistic concurrency (send back in If-Match) or caching.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -34648,7 +34745,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Entity tag for optimistic concurrency (send back in If-Match) or caching.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -34695,7 +34800,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Entity tag for optimistic concurrency (send back in If-Match) or caching.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -35466,7 +35579,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Entity tag for optimistic concurrency (send back in If-Match) or caching.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -35661,7 +35782,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Entity tag for optimistic concurrency (send back in If-Match) or caching.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -35727,7 +35856,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Entity tag for optimistic concurrency (send back in If-Match) or caching.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -37306,7 +37443,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Entity tag for optimistic concurrency (send back in If-Match) or caching.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -37353,7 +37498,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Entity tag for optimistic concurrency (send back in If-Match) or caching.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -40111,7 +40264,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Entity tag for optimistic concurrency (send back in If-Match) or caching.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {

@@ -40,30 +40,40 @@ var ErrNotFound = errors.New("no such picture")
 var ErrNotAPicture = errors.New("not a picture this server can read")
 
 // Sizes are the two sizes a kind of picture is kept in: the longest edge in pixels of each,
-// and the number of bytes its JPEG aims to stay within.
+// the number of bytes its JPEG aims to stay within, and optional per-tier JPEG quality ladders.
 type Sizes struct {
-	Small, Large       int
-	SmallCap, LargeCap int
+	Small, Large                   int
+	SmallCap, LargeCap             int
+	SmallQualities, LargeQualities []int
 }
 
-// The sizes, as the old server kept them: library artwork small for cards and lists and large
-// for a full screen; profile pictures small for a list of profiles and large for a profile's
-// own page.
+// The sizes a picture is kept in: strictly two sharp tiers (small for cards, grids, episode
+// stills, search results and clearlogos; large for full-screen hero and detail backdrops),
+// plus profile pictures in their own two sizes.
 var (
-	Artwork        = Sizes{Small: 800, Large: 1920, SmallCap: 150_000, LargeCap: 500_000}
+	Artwork = Sizes{
+		Small:          500,
+		Large:          1920,
+		SmallCap:       65_000,
+		LargeCap:       220_000,
+		SmallQualities: []int{80, 74},
+		LargeQualities: []int{80, 72},
+	}
 	ProfilePicture = Sizes{Small: 160, Large: 512, SmallCap: 30_000, LargeCap: 120_000}
 )
 
-// qualities are the JPEG qualities tried in turn; the first that stays within the size's cap
-// is kept, and the last is kept whatever its size. A picture is never made smaller in pixels
-// to save bytes.
-var qualities = []int{90, 82, 75}
+// qualities are the default JPEG qualities tried in turn when a Sizes does not specify its own
+// ladder; the first that stays within the size's cap is kept, and the last is kept whatever its
+// size. A picture is never made smaller in pixels to save bytes.
+var qualities = []int{80, 74}
 
 // pictureMeta caches immutable dimensions and content types for stored artwork ids so hot
 // reads pick the right variant file and serve it directly without rereading headers.
 type pictureMeta struct {
 	smallW    int
 	smallH    int
+	largeW    int
+	largeH    int
 	smallType string
 	largeType string
 }
@@ -234,7 +244,7 @@ func (s *Store) PutSized(id string, data []byte, sizes Sizes) (width, height int
 	// writes and sweeps are never blocked on CPU-bound encoding.
 	largeImg := shrink(source, sizes.Large)
 	width, height = largeImg.Bounds().Dx(), largeImg.Bounds().Dy()
-	largeEncoded, largeType, err := encode(largeImg, sizes.LargeCap)
+	largeEncoded, largeType, err := encode(largeImg, sizes.LargeCap, sizes.LargeQualities)
 	largeImg = nil
 	if err != nil {
 		return 0, 0, err
@@ -243,12 +253,12 @@ func (s *Store) PutSized(id string, data []byte, sizes Sizes) (width, height int
 	smallImg := shrink(source, sizes.Small)
 	source = nil
 	smallW, smallH := smallImg.Bounds().Dx(), smallImg.Bounds().Dy()
-	ambData, err := ambient(smallImg)
+	ambData, ambV2Data, err := ambientBoth(smallImg)
 	if err != nil {
 		return 0, 0, err
 	}
 
-	smallEncoded, smallType, err := encode(smallImg, sizes.SmallCap)
+	smallEncoded, smallType, err := encode(smallImg, sizes.SmallCap, sizes.SmallQualities)
 	smallImg = nil
 	if err != nil {
 		return 0, 0, err
@@ -271,18 +281,28 @@ func (s *Store) PutSized(id string, data []byte, sizes Sizes) (width, height int
 		_ = os.Remove(s.place(id, "large"))
 		return 0, 0, err
 	}
-	if err := atomicfile.Write(s.place(id, "small"), smallEncoded, 0o644); err != nil {
+	if err := atomicfile.Write(s.place(id, AmbientVariantV2), ambV2Data, 0o644); err != nil {
 		_ = os.Remove(s.place(id, "large"))
 		_ = os.Remove(s.place(id, AmbientVariant))
 		return 0, 0, err
 	}
-	s.putMeta(id, pictureMeta{smallW: smallW, smallH: smallH, smallType: smallType, largeType: largeType})
+	if err := atomicfile.Write(s.place(id, "small"), smallEncoded, 0o644); err != nil {
+		_ = os.Remove(s.place(id, "large"))
+		_ = os.Remove(s.place(id, AmbientVariant))
+		_ = os.Remove(s.place(id, AmbientVariantV2))
+		return 0, 0, err
+	}
+	s.putMeta(id, pictureMeta{
+		smallW: smallW, smallH: smallH,
+		largeW: width, largeH: height,
+		smallType: smallType, largeType: largeType,
+	})
 	return width, height, nil
 }
 
 // encode makes a picture's file: lossless PNG when it has transparency, otherwise JPEG at the
-// first quality within the cap.
-func encode(picture *image.RGBA, limit int) ([]byte, string, error) {
+// first quality in ladder within the cap.
+func encode(picture *image.RGBA, limit int, ladder []int) ([]byte, string, error) {
 	out := acquireEncodeBuf()
 	defer releaseEncodeBuf(out)
 	if !picture.Opaque() {
@@ -291,7 +311,10 @@ func encode(picture *image.RGBA, limit int) ([]byte, string, error) {
 		}
 		return bytes.Clone(out.Bytes()), "image/png", nil
 	}
-	for _, quality := range qualities {
+	if len(ladder) == 0 {
+		ladder = qualities
+	}
+	for _, quality := range ladder {
 		out.Reset()
 		if err := jpeg.Encode(out, picture, &jpeg.Options{Quality: quality}); err != nil {
 			return nil, "", err
@@ -321,6 +344,25 @@ func (s *Store) Stored(id string) (width, height int, err error) {
 		return 0, 0, err
 	}
 	return config.Width, config.Height, nil
+}
+
+// Dimensions returns the cached stored large-tier width and height for id, reading the large
+// file's header once on a cold cache and returning ok=false if the picture is not stored.
+func (s *Store) Dimensions(id string) (width, height int, ok bool) {
+	if !ValidID(id) {
+		return 0, 0, false
+	}
+	if m, cached := s.getMeta(id); cached && m.largeW > 0 && m.largeH > 0 {
+		return m.largeW, m.largeH, true
+	}
+	w, h, err := s.Stored(id)
+	if err != nil || w <= 0 || h <= 0 {
+		return 0, 0, false
+	}
+	s.updateMeta(id, func(m *pictureMeta) {
+		m.largeW, m.largeH = w, h
+	})
+	return w, h, true
 }
 
 func (s *Store) getMeta(id string) (pictureMeta, bool) {

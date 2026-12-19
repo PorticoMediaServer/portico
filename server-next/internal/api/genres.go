@@ -58,5 +58,5 @@ func (s *Server) genreRoutes() {
 			}
 		}
 		return out, nil
-	})
+	}).WeakETag = true
 }

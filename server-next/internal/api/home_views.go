@@ -64,6 +64,13 @@ func (s *Server) savedViewRowsWithPrefs(r *http.Request, stored map[string]strin
 
 // fillViewRows reads the titles of the first saved-view rows Home shows, in place.
 func (s *Server) fillViewRows(r *http.Request, rows []HomeRow) error {
+	return s.fillViewRowsWithLimit(r, rows, viewRowLength)
+}
+
+func (s *Server) fillViewRowsWithLimit(r *http.Request, rows []HomeRow, limit int) error {
+	if limit <= 0 || limit > viewRowLength {
+		limit = viewRowLength
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), viewRowsBudget)
 	defer cancel()
 	filled := 0
@@ -80,12 +87,12 @@ func (s *Server) fillViewRows(r *http.Request, rows []HomeRow) error {
 		query := row.Query
 		var err error
 		if strings.HasPrefix(row.ID, "collection:") {
-			page, err = s.db.HomeRowItems(ctx, viewer(r), row.ID, db.ItemQuery{Library: row.Library, Limit: viewRowLength})
+			page, err = s.db.HomeRowItems(ctx, viewer(r), row.ID, db.ItemQuery{Library: row.Library, Limit: limit})
 			if errors.Is(err, db.ErrNotFound) {
 				page, err = db.ItemPage{}, nil
 			}
 		} else {
-			page, query, err = s.viewRowItems(ctx, r, row.Library, row.Query, viewRowLength, false)
+			page, query, err = s.viewRowItems(ctx, r, row.Library, row.Query, limit, false)
 		}
 		if ctx.Err() != nil && r.Context().Err() == nil {
 			filled = filledViewRows // out of time: this row and the rest stay deferred

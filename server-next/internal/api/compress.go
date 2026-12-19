@@ -190,15 +190,9 @@ type compressResponseWriter struct {
 }
 
 func (s *Server) serveCompressed(w http.ResponseWriter, r *http.Request, next func(http.ResponseWriter, *http.Request)) {
-	addVary(w.Header(), "Accept-Encoding")
-	if r.Method == http.MethodHead || r.Header.Get("Range") != "" {
-		next(w, r)
-		return
-	}
-	encoding := negotiateEncoding(r.Header.Values("Accept-Encoding"))
-	if encoding == "" {
-		next(w, r)
-		return
+	var encoding string
+	if r.Method != http.MethodHead && r.Header.Get("Range") == "" {
+		encoding = negotiateEncoding(r.Header.Values("Accept-Encoding"))
 	}
 	cw := &compressResponseWriter{w: w, encoding: encoding}
 	defer cw.close()
@@ -207,6 +201,12 @@ func (s *Server) serveCompressed(w http.ResponseWriter, r *http.Request, next fu
 
 func (cw *compressResponseWriter) Header() http.Header {
 	return cw.w.Header()
+}
+
+func (cw *compressResponseWriter) varyIfCompressible() {
+	if isCompressibleContentType(cw.w.Header().Get("Content-Type")) {
+		addVary(cw.w.Header(), "Accept-Encoding")
+	}
 }
 
 func (cw *compressResponseWriter) WriteHeader(code int) {
@@ -219,8 +219,9 @@ func (cw *compressResponseWriter) WriteHeader(code int) {
 	}
 	cw.wroteHeader = true
 	cw.status = code
-	if cw.shouldBypass(code) {
+	if cw.encoding == "" || cw.shouldBypass(code) {
 		cw.state = compressBypass
+		cw.varyIfCompressible()
 		cw.w.WriteHeader(code)
 	}
 }
@@ -274,6 +275,7 @@ func (cw *compressResponseWriter) Write(p []byte) (int, error) {
 
 func (cw *compressResponseWriter) bypassAndWrite(p []byte) (int, error) {
 	cw.state = compressBypass
+	cw.varyIfCompressible()
 	cw.w.WriteHeader(cw.status)
 	if len(cw.buf) > 0 {
 		if _, err := cw.w.Write(cw.buf); err != nil {
@@ -332,6 +334,7 @@ func (cw *compressResponseWriter) Flush() {
 		// release buffered bytes uncompressed right away so callers never stall.
 		cw.state = compressBypass
 		if cw.wroteHeader {
+			cw.varyIfCompressible()
 			cw.w.WriteHeader(cw.status)
 		}
 		if len(cw.buf) > 0 {
@@ -371,6 +374,7 @@ func (cw *compressResponseWriter) close() {
 	case compressPending:
 		cw.state = compressBypass
 		if cw.wroteHeader {
+			cw.varyIfCompressible()
 			cw.w.WriteHeader(cw.status)
 		}
 		if len(cw.buf) > 0 {
