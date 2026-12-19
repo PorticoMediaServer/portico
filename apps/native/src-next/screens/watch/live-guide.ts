@@ -1,5 +1,5 @@
 import {serverNow} from '../../../../../packages/client-core/src/server-clock';
-import {sameFence, type ChannelPlaybackFence} from '../../../../../packages/player-core/src';
+import {sameFence, type ChannelPlaybackFence, type PlaybackFence} from '../../../../../packages/player-core/src';
 import {legacyChannel, type LegacyGuideOptions} from '../../../../../packages/client-core/src/guide/legacy-source';
 import {readPlayerGuide} from '../../../../../packages/client-core/src/guide/player-guide';
 import type {GuideChannelRow, GuideProgram} from '../../../../../packages/client-core/src/guide/types';
@@ -139,17 +139,26 @@ export class NativeTVLiveGuide {
     if (this.state.phase === 'ready') void this.programmes(opening, panel);
     return true;
   };
+  private collapseForFullGuide(fence: PlaybackFence | undefined) {
+    if (!this.touch || !fence) return;
+    const transition = this.context.playback.dock?.collapse(fence);
+    if (transition) void this.context.playback.onTransition?.(transition).catch(() => {});
+  }
   guideAction = () => {
     const route = this.context.navigation.getSnapshot(), authority = this.context.authority(), fence = this.context.playback.getSnapshot().fence;
     return () => {
       if (!this.context.current() || !sameAuthority(authority, this.context.authority()) || this.context.navigation.getSnapshot() !== route
         || !fence || !sameFence(this.context.playback.getSnapshot().fence, fence)) return;
-      if (!this.open()) this.context.navigation.open({kind: 'shell', destination: {kind: 'live'}}, authority);
+      if (!this.open()) {
+        this.collapseForFullGuide(fence);
+        this.context.navigation.open({kind: 'shell', destination: {kind: 'live'}}, authority);
+      }
     };
   };
   fullGuide = (expected: NativeLiveGuideSnapshot) => {
     const opening = this.opening;
     if (this.state !== expected || !expected.open || !opening || !this.current(opening)) return;
+    this.collapseForFullGuide(opening.fence);
     this.context.navigation.open({kind: 'shell', destination: {kind: 'live'}}, opening.authority);
   };
   close = (expected?: NativeLiveGuideSnapshot) => {

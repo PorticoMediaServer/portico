@@ -89,6 +89,56 @@ test('TouchShell mounts with zero TV hooks or TV modules', async () => {
   } finally {await host.unmount();}
 });
 
+test('TouchShell blocks touches to underlying stacks while expanded and preserves pass-through when docked', async () => {
+  const theme = createTheme({isTV: false, width: 390});
+  let mediaExpanded = false;
+  const makeSnapshot = () => ({
+    authority, destination: {kind: 'live'}, libraries: [], hasLiveTV: true,
+    profile: {id: 'p', name: 'Viewer'}, account: {actions: []},
+    selectionActive: false, homeVisible: false, homeObscured: false, contentVisible: true, mediaExpanded,
+  });
+  const stacksSnapshot = {active: 'live', stacks: [{tab: 'live', presentations: [{occurrence: 'occ-1', route: {kind: 'shell', destination: {kind: 'live'}}, destination: {kind: 'live'}}]}]};
+  const runtime = {
+    getSnapshot: makeSnapshot, subscribe: () => () => {}, reportError(error: unknown) {throw error;},
+    onDestination() {}, scrollToTop() {},
+    stacks: {subscribe: () => () => {}, getSnapshot: () => stacksSnapshot, selectTab() {}, reselectTab() {}, commitNativePop: () => false, renderRoute: () => null},
+    memory: {read: async () => undefined, remember: async () => {}, readSidebar: async () => true, rememberSidebar: async () => {}},
+    renderRoutes: () => null, renderSelection: () => null, renderDestination: () => null,
+  };
+  const {TouchShell} = await screenModule(new URL('../src-next/shell/TouchShell.tsx', import.meta.url), {
+    ...stackSlotFixture,
+    react: {...React, default: React},
+    'react-native': {View: 'View', useWindowDimensions: () => ({width: 390, height: 844})},
+    'react-native-reanimated': {default: {View: 'AnimatedView'}, useAnimatedStyle: (fn: () => unknown) => fn()},
+    'react-native-safe-area-context': {useSafeAreaInsets: () => ({top: 44, bottom: 34})},
+    '../kit/dock/PlayerMorphBridge': {useInitialPlayerPagePaint: () => undefined},
+    '../kit/dock/ListeningCoverBridge': listeningCoverFixture,
+    '../kit/shell': {AccountMenu: 'AccountMenu'},
+    '../kit/theme': {useTheme: () => theme},
+    '../kit/useMotion': {useMotion: () => ({transforms: false, timing: () => ({duration: 0})})},
+    './tv-focus': {sameDestination: focusModel.sameDestination},
+    './HomeScreen': {HomeScreen: 'HomeScreen'},
+    './model': shellModel,
+    './chrome': {nativeScreenChromeHidden: () => false, subscribeNativeScreenChrome: () => () => {}},
+    './PhoneTabBar': {PhoneTabBar: 'PhoneTabBar'},
+    './PhoneHomeHeader': {PhoneHomeHeader: 'PhoneHomeHeader'},
+    './MediumRail': {MediumRail: 'MediumRail'},
+    './NativePlaybackLayer': {NativePlaybackLayer: 'NativePlaybackLayer'},
+    './TouchStacks': {TouchStacks: 'TouchStacks', nativeStackMotionTier: () => 'full'},
+    './UnreachableLine': {ShellUnreachableLine: () => null},
+  });
+  let tree: any;
+  const host = createFabricHookHost(() => {tree = TouchShell({runtime, snapshot: makeSnapshot()});});
+  const stacksWrapper = () => nodes(tree).find(node => node.type === 'View' && node.props.children?.type === 'TouchStacks');
+  try {
+    await act(async () => {await host.mount();});
+    assert.equal(stacksWrapper()?.props.pointerEvents, 'box-none', 'docked mini-player allows browsing underlying stacks');
+    mediaExpanded = true;
+    await act(async () => {await host.rerender();});
+    assert.equal(stacksWrapper()?.props.pointerEvents, 'none', 'expanded player blocks touches to underlying stacks');
+  } finally {await host.unmount();}
+});
+
 test('TVShell mounts with zero Touch hooks or Touch modules', async () => {
   const theme = createTheme({isTV: true, width: 1920}), registry = createFocusRegistry();
   const snapshot = {

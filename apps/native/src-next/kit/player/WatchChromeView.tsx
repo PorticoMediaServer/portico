@@ -148,7 +148,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
   // steps over an 80 centre and keeps the Episodes pill above the two rows.
   const stacked = tabletop === 'stacked';
   const side = tabletop ? 22 : undefined;
-  const pictureControlsBottom = compact ? 8 : 15;
+  const pictureControlsBottom = compact ? 20 : 15;
   const big = theme.isTV ? 88 : bar ? 62 : tabletop ? (stacked ? 80 : 84) : compact ? (tablet ? 84 : 58) : 74;
   const small = theme.isTV ? 64 : bar ? 48 : tabletop ? 56 : compact ? 46 : 58;
   const channelStep = (direction: -1 | 1) => {
@@ -159,7 +159,8 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     return <TVControlLabel focused={controlsEnabled && focus?.childId === id} label={t(direction < 0 ? 'player.channelDown' : 'player.channelUp')} detail={[target.channel.number, target.channel.name].filter(Boolean).join(' ')}>
       <Focusable focusId={id} testID={id} accessibilityRole="button" focusable={controlsEnabled} disabled={!controlsEnabled || liveGuide.busy}
         accessibilityLabel={t(direction < 0 ? 'next.live.channelDown' : 'next.live.channelUp', {channel: target.channel.name, number: target.channel.number})}
-        onPress={() => {if (controlsCurrent()) void props.liveGuide?.tune(target, liveGuide, props.reportError);}}
+        hitSlop={theme.isTV ? undefined : {top: 6, bottom: 6, left: 6, right: 6}}
+        onPress={() => {if (controlsCurrent()) {controls.reveal(fence); void props.liveGuide?.tune(target, liveGuide, props.reportError);}}}
         style={{width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center'}}>
         {theme.isTV && direction < 0 && !!target.channel.number && <Text style={[shellType(20, 800, 20, 0, theme.textScale), {color: theme.colors.textSecondary}]}>{target.channel.number}</Text>}
         <Icon name={direction < 0 ? 'i-chdown' : 'i-chup'} size={theme.isTV || bar ? 24 : 30} color={theme.colors.text}/>
@@ -171,11 +172,14 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
   // E-mobile-14b: Minimize is presentation only. It needs this screen current and not retired,
   // never the playback-control gates (a stopped or failed session still folds away).
   const minimizeCurrent = () => !source.retired && !playback.getSnapshot().retired;
-  const icon = (id: string, name: IconName, label: string, onPress: () => void, primary = false, disabled = false, size?: number, gate: () => boolean = controlsCurrent) => <TVControlLabel focused={controlsEnabled && focus?.childId === `watch-${id}`} label={label} primary={primary} align={id === 'options' || id === 'pip' ? 'end' : 'center'}><Button ref={id === 'cast' ? castButton : undefined} focusId={`watch-${id}`} testID={`watch-${id}`} variant={primary ? 'primary' : theme.isTV ? 'glass' : 'text'} iconOnly icon={name} accessibilityLabel={label}
-    // phone-player `.ib`: the player's own glyphs are the text colour; the `text` variant's accent is for words such as Clear.
-    iconColor={primary || theme.isTV ? undefined : theme.colors.text}
-    focusable={controlsEnabled} disabled={disabled || !controlsEnabled} onPress={() => {if (gate()) onPress();}} style={{width: size ?? (primary ? big : small), height: size ?? (primary ? big : small), borderRadius: (size ?? (primary ? big : small)) / 2}}
-    iconSize={size ? Math.round(size * .6) : primary ? theme.isTV ? 40 : 28 : theme.isTV ? 26 : 22}/></TVControlLabel>;
+  const icon = (id: string, name: IconName, label: string, onPress: () => void, primary = false, disabled = false, size?: number, gate: () => boolean = controlsCurrent) => {
+    const enabled = gate === minimizeCurrent ? visible && minimizeCurrent() : controlsEnabled;
+    return <TVControlLabel focused={enabled && focus?.childId === `watch-${id}`} label={label} primary={primary} align={id === 'options' || id === 'pip' ? 'end' : 'center'}><Button ref={id === 'cast' ? castButton : undefined} focusId={`watch-${id}`} testID={`watch-${id}`} variant={primary ? 'primary' : theme.isTV ? 'glass' : 'text'} iconOnly icon={name} accessibilityLabel={label}
+      // phone-player `.ib`: the player's own glyphs are the text colour; the `text` variant's accent is for words such as Clear.
+      iconColor={primary || theme.isTV ? undefined : theme.colors.text}
+      focusable={enabled} disabled={disabled || !enabled} onPress={() => {if (gate()) onPress();}} style={{width: size ?? (primary ? big : small), height: size ?? (primary ? big : small), borderRadius: (size ?? (primary ? big : small)) / 2}}
+      iconSize={size ? Math.round(size * .6) : primary ? theme.isTV ? 40 : 28 : theme.isTV ? 26 : 22}/></TVControlLabel>;
+  };
   const liveButtons = (size?: number, compact = true) => linear && liveOffer && props.liveActions ? <TVLiveActions enabled={controlsEnabled} size={size} compact={compact}
     record={liveOffer.channel.kind === 'live' && liveOffer.channel.recordAvailable ? {label: recordingLabel(recordState), recording: recordState === 'recording',
       busy: liveActions.busy, disabled: liveActions.busy || !!liveActions.recording || !!liveOffer.programme.recording,
@@ -197,6 +201,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
   // shows the current choice, last on the right.
   const chip = (name: NativeWatchPanel, icon: IconName, label: string, value: string | undefined, onPress?: () => void, tall = false) => <Focusable key={`${name}:${label}`}
     focusId={onPress ? `watch-chip-${name}` : `watch-option-${name}`} testID={onPress ? `watch-chip-${name}` : `watch-option-${name}`} accessibilityRole="button" focusable={controlsEnabled} disabled={!controlsEnabled}
+    hitSlop={tall || theme.isTV ? undefined : {top: 4, bottom: 4, left: 4, right: 4}}
     onPress={() => {if (!controlsCurrent()) return;if (onPress) onPress(); else panel(name);}} style={{height: tall ? 44 : 36, paddingLeft: tall ? 14 : 11, paddingRight: tall ? 18 : 14, borderRadius: tall ? 22 : 18, flexDirection: 'row', alignItems: 'center', gap: 7,
       backgroundColor: 'rgba(237,245,250,.14)'}}>
     <Icon name={icon} size={18} color={theme.colors.textSecondary}/>
@@ -204,6 +209,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     {!!value && <Text style={[shellType(13.5, 600, 'normal', 0, 1), {marginLeft: label ? 3 : 0, color: label ? theme.colors.textTertiary : theme.colors.text}]}>{value}</Text>}
   </Focusable>;
   const qualityChip = (small = false) => <Focusable focusId="watch-option-quality" testID="watch-option-quality" accessibilityRole="button" focusable={controlsEnabled} disabled={!controlsEnabled}
+    hitSlop={theme.isTV ? undefined : small ? {top: 8, bottom: 8, left: 4, right: 4} : {top: 4, bottom: 4, left: 4, right: 4}}
     onPress={() => panel('quality')} style={small ? {height: 28, paddingLeft: 8, paddingRight: 10, borderRadius: 14, flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: 'rgba(237,245,250,.16)'}
       : {height: 36, paddingLeft: 11, paddingRight: 14, borderRadius: 18, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(237,245,250,.14)'}}>
     <Icon name="i-quality" size={small ? 16 : 18} color={theme.colors.textSecondary}/>
@@ -220,7 +226,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     ? fence.kind === 'queue' && fence.showId ? 'watch-option-episodes' : 'watch-option-quality' : 'watch-toggle';
   const barUp = theme.isTV && source.playback.phase === 'error' && props.failureAction === true;
   // states 11: only the centred transport gives way while nothing can play.
-  const transport = source.playback.phase === 'error' && theme.isTV ? null : <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.isTV ? 22 : bar ? 14 : tabletop ? 36 : compact ? 12 : 38}}>
+  const transport = source.playback.phase === 'error' ? null : <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.isTV ? 22 : bar ? 14 : tabletop ? 36 : compact ? 12 : 38}}>
     {fence.kind === 'channel' ? channelStep(-1) : queue && icon('previous', 'i-prev', t('player.previous'), () => act(playback.previous), false, !source.capabilities.previous, bar ? 48 : theme.isTV || compact ? undefined : 46)}
     {skip(false)}
     <TVControlLabel focused={controlsEnabled && focus?.childId === 'watch-toggle'} label={t(source.playback.intent === 'playing' ? 'action.pause' : 'action.play')} primary><Button ref={toggle} testID="watch-toggle" focusId="watch-toggle" variant="primary" iconOnly icon={source.playback.intent === 'playing' ? 'i-pause' : 'i-play'}
@@ -335,9 +341,9 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     <FocusRegion id="watch-surface" entry="watch-picture" style={{position: 'absolute', inset: 0}}><Focusable ref={picture} focusId="watch-picture" testID="watch-picture" focusTreatment="none" accessibilityRole="button" accessibilityLabel={identity?.title ?? t('player.opt.menu')}
       focusable={false} onPress={() => {if (controlsCurrent()) controls.toggleVisibility(fence);}} style={{position: 'absolute', inset: 0}}/></FocusRegion>
     <Animated.View pointerEvents={visible ? 'box-none' : 'none'} accessibilityElementsHidden={!visible} importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'} style={[{position: 'absolute', inset: 0}, fade]}>
-      <FocusRegion id="watch-controls" orientation="horizontal" entry="watch-toggle" style={{position: 'absolute', inset: 0}}>
-        <View style={{flex: 1}}>
-          <View style={{height: 115, paddingTop: 26, paddingHorizontal: 32, flexDirection: 'row', alignItems: 'flex-start', gap: 16}}>
+      <FocusRegion id="watch-controls" orientation="horizontal" entry="watch-toggle" pointerEvents="box-none" style={{position: 'absolute', inset: 0}}>
+        <View pointerEvents="box-none" style={{flex: 1}}>
+          <View pointerEvents="box-none" style={{height: 115, paddingTop: 26, paddingHorizontal: 32, flexDirection: 'row', alignItems: 'flex-start', gap: 16}}>
             {icon('minimize', 'i-down', t('player.minimize'), () => props.onMinimize(fence), false, false, 48, minimizeCurrent)}
             {linear && <View testID="watch-live-identity" style={{flexDirection: 'row', alignItems: 'flex-start', gap: 14, flexShrink: 1, minWidth: 0, paddingTop: 2}}>
               <View style={{width: 48, height: 48, borderRadius: 11, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: liveRow?.mark ? channelTint(liveRow.mark.seed) : '#edf5fa14'}}>
@@ -392,7 +398,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
             <View style={{height: 62, marginTop: 8}}>
               <View pointerEvents="box-none" style={{position: 'absolute', left: 32, right: 32, top: 0, height: 62, flexDirection: 'row', alignItems: 'center'}}>
                 {linear
-                  ? (props.onGuide ? chip('episodes', 'i-list', t('player.live.guide'), undefined, () => {if (controlsCurrent() && props.onGuide) props.onGuide();}, true) : null)
+                  ? (props.onGuide ? chip('episodes', 'i-list', t('player.live.guide'), undefined, () => {if (controlsCurrent() && props.onGuide) {controls.reveal(fence); props.onGuide();}}, true) : null)
                   : fence.kind === 'queue' && fence.showId ? chip('episodes', 'i-stack', t('title.episodes'), undefined, undefined, true) : null}
                 <View style={{flex: 1}}/>
                 {source.capabilities.subtitleTrack && chip('subtitles', 'i-cc', linear ? t('player.live.captions') : t('player.opt.subtitles'), props.subtitle ?? (linear ? t('player.opt.off') : undefined), undefined, true)}
@@ -438,7 +444,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
           <View style={{height: stacked ? 80 : 84, alignItems: 'center', justifyContent: 'center', marginTop: stacked ? 9 : 0}}>{transport}</View>
           <View style={{height: 44, flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: stacked ? 10 : 0}}>
             {(stacked || linear) && (linear
-              ? (props.onGuide ? chip('episodes', 'i-list', t('player.live.guide'), undefined, () => {if (controlsCurrent() && props.onGuide) props.onGuide();}, true) : null)
+              ? (props.onGuide ? chip('episodes', 'i-list', t('player.live.guide'), undefined, () => {if (controlsCurrent() && props.onGuide) {controls.reveal(fence); props.onGuide();}}, true) : null)
               : fence.kind === 'queue' && fence.showId ? chip('episodes', 'i-stack', t('title.episodes'), undefined, undefined, true) : null)}
             <View style={{flex: 1}}/>
             {source.capabilities.subtitleTrack && chip('subtitles', 'i-cc', linear ? t('player.live.captions') : t('player.opt.subtitles'), props.subtitle ?? (linear ? t('player.opt.off') : undefined), undefined, true)}
@@ -584,10 +590,10 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
         <View pointerEvents="none" accessible={false} style={{position: 'absolute', left: 0, top: 0, width, height, experimental_backgroundImage: 'linear-gradient(to bottom, rgba(3,8,12,0.82) 0%, rgba(3,8,12,0) 36%)'}}/>
         <View pointerEvents="none" accessible={false} style={{position: 'absolute', left: 0, top: 0, width, height, experimental_backgroundImage: 'linear-gradient(to top, rgba(3,8,12,0.92) 0%, rgba(3,8,12,0) 50%)'}}/>
       </>}
-      <FocusRegion id="watch-controls" orientation="horizontal" entry={barEntry} style={{position: 'absolute', inset: 0}}>
-        <View style={{position: 'absolute', top: (compact ? 4 : 12) + (props.edgeInsets?.top ?? 0), left: (side ?? (compact ? 6 : 54)) + (props.edgeInsets?.left ?? 0), right: (side ?? (compact ? 6 : 54)) + (props.edgeInsets?.right ?? 0), flexDirection: 'row', alignItems: 'center'}}>
+      <FocusRegion id="watch-controls" orientation="horizontal" entry={barEntry} pointerEvents="box-none" style={{position: 'absolute', inset: 0}}>
+        <View pointerEvents="box-none" style={{position: 'absolute', top: (compact ? 4 : 12) + (props.edgeInsets?.top ?? 0), left: (side ?? (compact ? 6 : 54)) + (props.edgeInsets?.left ?? 0), right: (side ?? (compact ? 6 : 54)) + (props.edgeInsets?.right ?? 0), flexDirection: 'row', alignItems: 'center'}}>
           {icon('minimize', 'i-down', t('player.minimize'), () => props.onMinimize(fence), false, false, undefined, minimizeCurrent)}
-          {linear && <View style={{flexShrink: 1, minWidth: 0}}>
+          {linear && <View pointerEvents="none" style={{flexShrink: 1, minWidth: 0}}>
             <Text {...textLines(1)} style={[shellType(16.5, 800, 'normal', -.015, theme.textScale), {color: theme.colors.text}]}>{liveTitle}</Text>
             <View style={{flexDirection: 'row', alignItems: 'center', minWidth: 0, marginTop: 1}}>
               <Text {...textLines(1)} style={[theme.type.bodyStrong, shellType(13, 600, 'normal', 0, 1), {color: theme.colors.textSecondary, flexShrink: 0}]}>{liveName}</Text>
@@ -597,28 +603,31 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
               </View>
             </View>
           </View>}
-          {!linear && !compact && identity && <View style={{flexShrink: 1, minWidth: 0, marginLeft: 8}}>
+          {!linear && !compact && identity && <View pointerEvents="none" style={{flexShrink: 1, minWidth: 0, marginLeft: 8}}>
             <Text {...textLines(1)} style={[shellType(16.5, 800, 'normal', -.015, theme.textScale), {color: theme.colors.text}]}>{identity.title}</Text>
             <Text {...textLines(1)} style={[theme.type.bodyStrong, shellType(13, 600, 'normal', 0, 1), {marginTop: 1, color: theme.colors.textSecondary}]}>{identity.subtitle.map(part => part.text).join('  ')}</Text>
           </View>}
-          <View style={{flex: 1}}/>
+          <View pointerEvents="none" style={{flex: 1}}/>
           {props.onCast && !linear && icon('cast', 'i-cast', t('player.playOn'), () => props.onCast!(fence, castButton))}
           {pipOffered && icon('pip', 'i-pip', t('player.pictureInPicture'), () => props.onPictureInPicture!(fence))}
           {icon('options', 'i-sliders', t('player.opt.menu'), () => panel('options'))}
           {liveButtons(compact ? 46 : 48)}
         </View>
-        {!props.waiting && <View style={{position: 'absolute', left: 0, right: 0, top: height / 2 - big / 2, alignItems: 'center'}}>{transport}</View>}
-        <View testID="watch-picture-controls" onLayout={event => props.onPictureControlsLayout?.(event.nativeEvent.layout.height + pictureControlsBottom)}
+        {!props.waiting && transport && <View pointerEvents="box-none" style={{position: 'absolute', left: 0, right: 0, top: height / 2 - big / 2, alignItems: 'center'}}>{transport}</View>}
+        {compact && <View style={{position: 'absolute', left: (props.edgeInsets?.left ?? 0), right: (props.edgeInsets?.right ?? 0), bottom: -21}}>
+          <NativeWatchTimeline source={source} controls={controls} playback={playback} artwork={props.artwork} compact enabled={controlsEnabled} onPreview={setLanding} reportError={props.reportError} skipBackSeconds={props.skipBackSeconds} skipForwardSeconds={props.skipForwardSeconds}/>
+        </View>}
+        <View testID="watch-picture-controls" pointerEvents="box-none" onLayout={event => props.onPictureControlsLayout?.(event.nativeEvent.layout.height + pictureControlsBottom)}
           style={{position: 'absolute', left: (side ?? (compact ? 14 : 60)) + (props.edgeInsets?.left ?? 0), right: (side ?? (compact ? 6 : 60)) + (props.edgeInsets?.right ?? 0), bottom: pictureControlsBottom}}>
           {!compact && <View style={{marginBottom: 8}}>
             <NativeWatchTimeline source={source} controls={controls} playback={playback} artwork={props.artwork} compact={compact} enabled={controlsEnabled} liveEdge={liveEdge} onPreview={setLanding} reportError={props.reportError} skipBackSeconds={props.skipBackSeconds} skipForwardSeconds={props.skipForwardSeconds}/>
           </View>}
-          <View style={{flexDirection: 'row', alignItems: 'center', gap: 12}}>
+          <View pointerEvents="box-none" style={{flexDirection: 'row', alignItems: 'center', gap: 12}}>
             <Text style={[theme.type.bodyStrong, shellType(12.5, 600, 'normal', 0, 1), {color: theme.colors.text, fontVariant: ['tabular-nums']}]}>{liveTime(visible, pos => clockText(pos) ?? '')}</Text>
             {linear && behindLive > 30 && <Text style={[theme.type.bodyStrong, shellType(12, 600, 'normal', 0, 1), {marginLeft: 8, color: theme.colors.textSecondary}]}>{t('player.live.behindLive', {duration: durationText(Math.max(60, Math.round(behindLive / 60) * 60), t)})}</Text>}
             {/* A channel has no length to show: its upright row reads the position (and how far behind live), never "/ 0:00". */}
             {compact && !linear && <Text style={[theme.type.bodyStrong, shellType(12, 600, 'normal', 0, 1), {color: theme.colors.textSecondary}]}>{`/ ${clockText(source.playback.duration)}`}</Text>}
-            <View style={{flex: 1}}/>
+            <View pointerEvents="none" style={{flex: 1}}/>
             {!compact && (linear && behindLive > 5 && props.goLive
               ? <Focusable focusId="watch-go-live" testID="watch-go-live" accessibilityRole="button" focusable={controlsEnabled} disabled={!controlsEnabled}
                   onPress={() => {if (controlsCurrent() && props.goLive) {controls.reveal(fence); props.goLive(fence);}}}
@@ -634,26 +643,23 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
                 : <Text style={[theme.type.bodyStrong, shellType(12.5, 600, 'normal', 0, 1), {color: theme.colors.textSecondary, fontVariant: ['tabular-nums']}]}>{liveTime(visible, pos => clockText(Math.max(0, source.playback.duration - pos)) ?? '')}</Text>)}
             {compact && !linear && <>{qualityChip(true)}{props.fullWindowRequest?.() && controls.canFullWindow() && !controls.getSnapshot().fullWindow && icon('fullscreen', 'i-fs', t('next.states.shortcut.fullscreen'), () => {if (current() && props.fullWindowRequest?.()) controls.setFullWindow(fence, true);})}</>}
           </View>
-          {compact && linear && <View testID="watch-live-pills" style={{flexDirection: 'row', alignItems: 'center', marginTop: 6, gap: 8}}>
-            {props.onGuide && chip('episodes', 'i-list', t('player.live.guide'), undefined, props.onGuide)}
-            <View style={{flex: 1}}/>{qualityChip(true)}
-            {props.fullWindowRequest?.() && controls.canFullWindow() && !controls.getSnapshot().fullWindow && icon('fullscreen', 'i-fs', t('next.states.shortcut.fullscreen'), () => {if (current() && props.fullWindowRequest?.()) controls.setFullWindow(fence, true);})}
+          {compact && linear && <View testID="watch-live-pills" pointerEvents="box-none" style={{flexDirection: 'row', alignItems: 'center', marginTop: 6, gap: 8}}>
+            {props.onGuide && chip('episodes', 'i-list', t('player.live.guide'), undefined, () => {controls.reveal(fence); props.onGuide!();})}
+            <View pointerEvents="none" style={{flex: 1}}/>{qualityChip(true)}
+            {props.fullWindowRequest?.() && controls.canFullWindow() && !controls.getSnapshot().fullWindow && icon('fullscreen', 'i-fs', t('next.states.shortcut.fullscreen'), () => {if (current() && props.fullWindowRequest?.()) controls.setFullWindow(fence, true);}, false, false, 36)}
           </View>}
           {/* phone-player 1b: while you drag, the chips step aside (kept in place, hidden) until you let go. */}
-          {!compact && <View testID="watch-chip-row" pointerEvents={scrubbing ? 'none' : 'auto'} accessibilityElementsHidden={scrubbing} importantForAccessibility={scrubbing ? 'no-hide-descendants' : 'auto'}
+          {!compact && <View testID="watch-chip-row" pointerEvents={scrubbing ? 'none' : 'box-none'} accessibilityElementsHidden={scrubbing} importantForAccessibility={scrubbing ? 'no-hide-descendants' : 'auto'}
             style={{flexDirection: 'row', alignItems: 'center', marginTop: 10, gap: 8, opacity: scrubbing ? 0 : 1}}>
             {linear
-              ? (props.onGuide ? chip('episodes', 'i-list', t('player.live.guide'), undefined, () => {if (controlsCurrent() && props.onGuide) props.onGuide();}) : null)
+              ? (props.onGuide ? chip('episodes', 'i-list', t('player.live.guide'), undefined, () => {if (controlsCurrent() && props.onGuide) {controls.reveal(fence); props.onGuide();}}) : null)
               : fence.kind === 'queue' && fence.showId ? chip('episodes', 'i-stack', t('title.episodes'), undefined) : null}
-            <View style={{flex: 1}}/>
+            <View pointerEvents="none" style={{flex: 1}}/>
             {source.capabilities.subtitleTrack && chip('subtitles', 'i-cc', linear ? t('player.live.captions') : t('player.opt.subtitles'), props.subtitle ?? (linear ? t('player.opt.off') : undefined))}
             {source.capabilities.audioTrack && audioTracks > 1 && chip('audio', 'i-audio', t('title.audio'), props.audio)}
             {qualityChip()}
           </View>}
         </View>
-        {compact && <View style={{position: 'absolute', left: (props.edgeInsets?.left ?? 0), right: (props.edgeInsets?.right ?? 0), bottom: -21}}>
-          <NativeWatchTimeline source={source} controls={controls} playback={playback} artwork={props.artwork} compact enabled={controlsEnabled} onPreview={setLanding} reportError={props.reportError} skipBackSeconds={props.skipBackSeconds} skipForwardSeconds={props.skipForwardSeconds}/>
-        </View>}
       </FocusRegion>
     </Animated.View>
     {props.notice && state.panel === undefined && <LossNotice notice={props.notice} top={64} gutter={54} available={width}/>}

@@ -24,9 +24,9 @@ export function WatchHostView({surface, authority, playback, outlet, runtime, co
   const content = <Animated.View testID="watch-panes" pointerEvents={initialPlayer && !initialPlayer.controlsAdmitted ? 'none' : 'box-none'} accessibilityElementsHidden={!!initialPlayer && !initialPlayer.controlsAdmitted}
     importantForAccessibility={initialPlayer && !initialPlayer.controlsAdmitted ? 'no-hide-descendants' : 'auto'} style={[{position: 'absolute', inset: 0}, paneFadeStyle]}>
     {postPlay ? <View testID="watch-post-play-pane" style={{position: 'absolute', inset: 0}}>{postPlay}</View> : <>
-    {layout.content && <View testID="watch-content-pane" style={pagePane(layout.content)} pointerEvents="box-none">{bindings.content?.(context)}</View>}
-    {layout.details && <View testID="watch-details-pane" style={pagePane(layout.details)} pointerEvents="box-none">{bindings.details?.(context)}</View>}
-    {layout.episodes && <View testID="watch-episodes-pane" style={pagePane(layout.episodes)} pointerEvents="box-none">{bindings.episodes?.(context)}</View>}
+    {layout.content && <View testID="watch-content-pane" style={pagePane(layout.content)} pointerEvents={isTV ? 'box-none' : 'auto'}>{bindings.content?.(context)}</View>}
+    {layout.details && <View testID="watch-details-pane" style={pagePane(layout.details)} pointerEvents={isTV ? 'box-none' : 'auto'}>{bindings.details?.(context)}</View>}
+    {layout.episodes && <View testID="watch-episodes-pane" style={pagePane(layout.episodes)} pointerEvents={isTV ? 'box-none' : 'auto'}>{bindings.episodes?.(context)}</View>}
     {chromePane && <View testID="watch-controls-pane" pointerEvents="box-none" style={positioned(television ? {x: 0, y: 0, width: television.canvas.width, height: television.canvas.height} : chromePane)}>
       <WatchChromePage {...bindings.chrome(source, runtime)} waiting={waiting.waiting} onPictureControlsLayout={setWaitingBottomInset} notice={(noticesEnabled || lossNotice?.value.required) && expanded && lossNotice && lossNotice.key === noticeKey && layout.mode !== 'watch' && layout.mode !== 'book' ? {key: lossNotice.key, value: lossNotice.value, shownAt: 0} : undefined} source={source} controls={controls} playback={playback} text={runtime.text}
         width={television?.canvas.width ?? chromePane.width} height={television?.canvas.height ?? chromePane.height} compact={layout.mode === 'watch' || layout.mode === 'book'} fullWindowRequest={fullWindowRequest} tablet={!isTV && Math.min(window.width, window.height) >= 600}

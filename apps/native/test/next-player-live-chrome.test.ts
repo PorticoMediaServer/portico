@@ -61,7 +61,7 @@ async function fixture(input: {compact?: boolean; bar?: boolean; tabletop?: 'col
   });
   const render = () => h.render(() => NativeWatchChrome({source, controls, playback, text: {locale: 'en-CA', t}, quality: 'Auto 720p',
     width: input.bar ? 1180 : input.compact ? 390 : 844, height: input.bar ? 820 : input.compact ? 219.375 : 390, compact: !!input.compact, bar: input.bar, tabletop: input.tabletop,
-    skipBackSeconds: 15, skipForwardSeconds: 45, onMinimize() {}, onGuide: () => {calls.push(['guide']);},
+    skipBackSeconds: 15, skipForwardSeconds: 45, onMinimize(f: unknown) {calls.push(['minimize', f]);}, onGuide: () => {calls.push(['guide']);},
     onCast: (f: unknown, anchor: unknown) => {calls.push(['cast', f, anchor]);}, liveGuide: input.queue ? undefined : guide, liveActions: input.queue ? undefined : actions, reportError: assert.fail}));
   return {render, calls, fence, row, previous, next, source: () => source, guideState: () => guideState, actionState: () => actionState,
     changeSource: (value: any) => {source = {...source, ...value};}, changeGuide: (value: any) => {guideState = {...guideState, ...value};}, changeActions: (value: any) => {actionState = {...actionState, ...value};}};
@@ -83,6 +83,15 @@ for (const input of [{name: 'compact phone', compact: true}, {name: 'landscape p
       assert.doesNotMatch(strings(tree), /\/ /, 'a channel shows no "/ duration" (it read "0:31 / 0:00")');
       const pills = all.find(node => node.props.testID === 'watch-live-pills');assert.ok(pills);
       assert.ok(nodes(pills).includes(guide));assert.ok(nodes(pills).some(node => node.props.testID === 'watch-option-quality'));
+      const controlsRegion = all.find(node => node.type === 'FocusRegion' && node.props.id === 'watch-controls');
+      assert.equal(controlsRegion?.props.pointerEvents, 'box-none', 'watch-controls lets empty space pass through to watch-picture');
+      const pictureControls = all.find(node => node.props.testID === 'watch-picture-controls');
+      assert.ok(pictureControls && pictureControls.props.style.bottom >= 20, 'compact live pills sit clear of the bottom scrubber touch target');
+      const timelineIndex = all.findIndex(node => node.type === 'Timeline');
+      const controlsIndex = all.indexOf(pictureControls);
+      assert.ok(timelineIndex >= 0 && timelineIndex < controlsIndex, 'compact timeline renders beneath watch-picture-controls so Guide/Quality always win hit-testing');
+      assert.ok(guide.props.hitSlop, 'compact Guide pill exposes touch hitSlop');
+      assert.ok(up.props.hitSlop, 'channel-up button exposes touch hitSlop');
     }
     guide.props.onPress();down.props.onPress();up.props.onPress();
     assert.deepEqual(f.calls.slice(0, 3), [['guide'], ['tune', f.previous, f.guideState()], ['tune', f.next, f.guideState()]]);
@@ -99,6 +108,20 @@ for (const input of [{name: 'compact phone', compact: true}, {name: 'landscape p
       down.props.onPress();up.props.onPress();guide.props.onPress();actions.props.record.onPress();actions.props.more.onPress();
       assert.equal(f.calls.length, calls, 'retained controls cannot dispatch under a mini guide drawn over the picture');
     }
+    // BUG-038: Playback stopped hides transport buttons on handheld so failure text never overlaps them,
+    // while Minimize remains enabled and responsive.
+    f.changeGuide({open: false});
+    f.changeSource({playback: {...f.source().playback, phase: 'error'}});
+    const failedNodes = nodes(f.render());
+    for (const id of ['watch-toggle', 'watch-skip-back', 'watch-skip-forward', 'watch-channel-up', 'watch-channel-down']) {
+      assert.equal(failedNodes.some(node => node.props.testID === id), false, `${id} gives way during playback error`);
+    }
+    const minimize = failedNodes.find(node => node.props.testID === 'watch-minimize');
+    assert.ok(minimize, 'Minimize stays mounted during playback error');
+    assert.equal(minimize.props.disabled, false, 'Minimize stays enabled during playback error');
+    const beforeMin = f.calls.length;
+    minimize.props.onPress();
+    assert.deepEqual(f.calls.slice(beforeMin), [['minimize', f.fence]]);
   });
 }
 

@@ -13,7 +13,7 @@ export function NativeHandheldPlaybackFailed({failure, retry, differentVersion}:
   const t = defaultI18n.t, theme = useTheme();
   return <View testID="watch-handheld-failed" pointerEvents="box-none" style={{position: 'absolute', inset: 0, justifyContent: 'center', alignItems: 'center'}}>
     <View pointerEvents="none" style={{position: 'absolute', inset: 0, backgroundColor: '#03080c8c'}}/>
-    <View testID="watch-handheld-failure" style={{maxWidth: '80%', alignItems: 'center', gap: 4}}>
+    <View testID="watch-handheld-failure" pointerEvents="box-none" style={{maxWidth: '80%', alignItems: 'center', gap: 4}}>
       <Text accessibilityRole="header" {...textLines(1)} style={[shellType(16, 700), {color: theme.colors.text, textAlign: 'center'}]}>{failureTitle(failure.ended)}</Text>
       <Text {...textLines(2)} style={[shellType(13, 400), {color: theme.colors.textSecondary, textAlign: 'center'}]}>{failureBody(failure.reason, clockText(failure.positionSeconds) ?? '', failure.ended)}</Text>
       {retry && <Button testID="watch-handheld-retry" size="compact" onPress={retry}>{t('next.states.tryAgain')}</Button>}
