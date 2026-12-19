@@ -352,6 +352,14 @@ test('BUG-075: shared TV search and focus edits never use CSS inset shorthand (V
   }
 });
 
+test('BUG-096: retained TV Search/Genre hosts hide via plain View opacity+display around CoveredLayer so TVFocusGuideView never bleeds through', () => {
+  const source = fs.readFileSync(new URL('../src-next/shell/search-route.tsx', import.meta.url), 'utf8');
+  assert.equal(/<CoveredLayer[^>]*display:/.test(source), false, 'display: none must live on a plain outer View, never directly on TVFocusGuideView/CoveredLayer');
+  assert.match(source, /opacity:\s*active\.visible \|\| stacked \? 1 : 0,\s*display:\s*active\.visible \|\| stacked \? 'flex' : 'none'/);
+  assert.match(source, /opacity:\s*live \|\| stackedAll \? 1 : 0,\s*display:\s*live \|\| stackedAll \? 'flex' : 'none'/);
+  assert.match(source, /opacity:\s*active \? 1 : 0,\s*display:\s*active \? 'flex' : 'none'/);
+});
+
 test('BUG-092: TV Settings This device (Match frame rate, Audio passthrough) and Server connection render descriptions inside SettingsRow cards', async () => {
   const host = hooks();
   const react = {...host.react, default: host.react};
