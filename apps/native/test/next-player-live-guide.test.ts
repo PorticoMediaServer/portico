@@ -128,3 +128,17 @@ test('disposing a pending current-channel read aborts it and prevents late neigh
 test('a retained origin from an old channel generation cannot open the new player guide', async () => {
  const f=await fixture({invalid:'generation'});try{await settle();assert.equal(f.guide.getSnapshot().phase,'unavailable');assert.equal(f.requests.length,0);}finally{f.dispose();}
 });
+
+test('touch fullGuide and unavailable guideAction collapse the expanded dock before opening the Live TV Guide', async () => {
+  const f = await fixture();
+  const collapsed: unknown[] = [];
+  f.context.playback.dock = {collapse: (target: unknown) => ({collapsed: target})};
+  f.context.playback.onTransition = async (transition: unknown) => {collapsed.push(transition);};
+  try {
+    await settle();
+    assert.equal(f.guide.open(), true);
+    f.guide.fullGuide(f.guide.getSnapshot());
+    assert.deepEqual(collapsed, [{collapsed: fence}]);
+    assert.deepEqual(f.navigations.at(-1)?.route, {kind: 'shell', destination: {kind: 'live'}});
+  } finally {f.dispose();}
+});

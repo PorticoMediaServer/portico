@@ -77,6 +77,7 @@ export type WatchHostProps = Readonly<{
   setPresentation: (context: Omit<NativeWatchControlContext, 'expanded' | 'paused'>) => void;
 }>;
 const noNoticeSubscription = () => () => {};
+const noNavigationSnapshot = () => undefined;
 const noticesOn = () => true;
 const groupPlayerVisible = () => groupPort()?.playerVisible?.() !== false;
 const rectKey = (pane: PlayerRect | undefined) => pane ? `${pane.x},${pane.y},${pane.width},${pane.height}` : '';
@@ -199,6 +200,8 @@ export function useWatchHost({authority, current, playback, outlet, runtime, con
   const groupVisible = useSyncExternalStore(subscribeGroupPort, groupPlayerVisible, noticesOn);
   const state = useSyncExternalStore(controls.subscribe, controls.getSnapshot);
   const liveGuide = useSyncExternalStore(bindings.liveGuide?.subscribe ?? noLiveGuideSubscription, bindings.liveGuide?.getSnapshot ?? emptyLiveGuide);
+  // Keep bindings.chrome (e.g. liveGuide.guideAction) bound to the live route after launch pop or navigation transitions.
+  useSyncExternalStore(runtime.navigation?.subscribe ?? noNoticeSubscription, runtime.navigation?.getSnapshot ?? noNavigationSnapshot);
   const window = useWindowDimensions(), posture = usePlatformPosture(), safeTop = useSafeAreaInsets().top;
   const local = source.dock.local, fence = source.fence;
   const {scrubbing, focusHeld, presentation} = bindings;
@@ -266,8 +269,8 @@ export function useWatchHost({authority, current, playback, outlet, runtime, con
   useLayoutEffect(() => {
     // Apply suppression/pinning first. Repeated progress and panel close alone
     // cannot issue another fold reveal or extend its three-second deadline.
-    // states 11 keeps the retained bar up while nothing can play, so it never auto-hides on TV.
-    setPresentation({autoHide: isTV && source.playback.phase === 'error' ? false : layout?.controlsAutoHide ?? false, hiddenByPanel: layout?.controlsHidden ?? false,
+    // states 11 keeps the retained bar up while nothing can play, so Minimize/Back and recovery never auto-hide.
+    setPresentation({autoHide: source.playback.phase === 'error' ? false : layout?.controlsAutoHide ?? false, hiddenByPanel: layout?.controlsHidden ?? false,
       scrubbing: scrubbing === true, focusHeld: focusHeld === true || screenReader});
     const next = isTV && panelOpen ? 0 : playerControlsRevealDeadline(previous.current, input, Date.now(), deadline.current);
     if (fence && next !== deadline.current && next > 0) controls.revealAfterLayout(fence, next);

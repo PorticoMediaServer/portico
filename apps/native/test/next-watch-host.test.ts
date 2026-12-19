@@ -119,7 +119,35 @@ test('the upright watch page is opaque under the player, so the page that starte
     const pane = child(d.tree(), 'watch-content-pane');
     assert.ok(pane, 'the upright player draws its page pane');
     assert.equal(pane.props.style.backgroundColor, '#08121b');
+    assert.equal(pane.props.pointerEvents, 'auto', 'opaque handheld content pane blocks touch pass-through when empty (e.g. Live TV)');
   } finally {await d.dispose();}
+});
+test('handheld book and tabletop opaque panes block touch pass-through and error state pins controls for minimize', async () => {
+  const presentations: any[] = [];
+  window = {width: 890, height: 626};
+  posture = {status: 'available', window, folds: [{bounds: {left: 445, right: 445, top: 0, bottom: 626}, orientation: 'vertical', state: 'half-opened'}]};
+  let source: any = {authority, fence, retired: false, dock: {local: {fence, expanded: true, kind: 'live'}}, playback: {intent: 'playing', phase: 'ready'}};
+  const listeners = new Set<() => void>(), navListeners = new Set<() => void>();
+  let navSnapshot = {revision: 1}, chromeReads = 0;
+  const controls = new NativeWatchControls(false);
+  const outlet = new NativeWatchOutlet(() => ({authority, fence: source.fence, window}));
+  const playback = {getSnapshot: () => source, subscribe: (f: () => void) => {listeners.add(f); return () => {listeners.delete(f);};}};
+  const navigation = {getSnapshot: () => navSnapshot, subscribe: (f: () => void) => {navListeners.add(f); return () => {navListeners.delete(f);};}};
+  const setPresentation = (context: any) => {presentations.push(context); controls.source(source.fence, {...context, expanded: true, paused: false});};
+  const bindings = {chrome: () => {chromeReads++; return {quality: '720p', onMinimize: () => {}};}, panel: () => null, content: () => null, details: () => null, episodes: () => null, failed: () => 'failure'};
+  let tree: any;
+  const host = createFabricHookHost(() => {tree = NativeWatchHost({authority, current: () => authority, playback, outlet, runtime: {text: {}, navigation}, controls, bindings, setPresentation, isTV: false});});
+  await host.mount();
+  try {
+    assert.equal(child(tree, 'watch-content-pane').props.pointerEvents, 'auto');
+    assert.equal(child(tree, 'watch-details-pane').props.pointerEvents, 'auto');
+    const readsBeforeNav = chromeReads;
+    await act(() => {navSnapshot = {revision: 2}; for (const listener of navListeners) listener();});
+    assert.ok(chromeReads > readsBeforeNav, 'navigation change refreshes chrome bindings (such as liveGuide.guideAction)');
+    await act(() => {source = {...source, playback: {intent: 'playing', phase: 'error', positionSeconds: 179}}; for (const listener of listeners) listener();});
+    assert.equal(presentations.at(-1)?.autoHide, false, 'handheld error state pins controls so Minimize never auto-hides');
+    assert.equal(controls.getSnapshot().visible, true, 'handheld error state keeps controls visible');
+  } finally {await host.unmount(); controls.dispose(); outlet.dispose();}
 });
 test('TV uses one logical canvas while its actual native pane remains whole and unscaled beneath Options and Info', async () => {
   const d = await fixture(true);
