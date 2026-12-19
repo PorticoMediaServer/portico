@@ -9,7 +9,7 @@
 #import "PorticoSubtitleOverlay.h"
 #import "PorticoVideoSnapshot.h"
 static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
-@implementation PorticoPlayerView { AVPlayerLayer *_layer; UILabel *_subtitle; UIImageView *_richSubtitle; CADisplayLink *_subtitleClock; BOOL _presentationMissing; BOOL _resumeAfterPiPStop; NSDictionary *_activePictureBinding;NSInteger _submittedPictureRequest; }
+@implementation PorticoPlayerView { AVPlayerLayer *_layer; UILabel *_subtitle; UIImageView *_richSubtitle; CADisplayLink *_subtitleClock; BOOL _presentationMissing; NSDictionary *_activePictureBinding; NSInteger _submittedPictureRequest; void (^_pendingPiPRestoreCompletion)(BOOL); NSString *_pendingPiPRestoreLease; NSInteger _pendingPiPRestoreEpoch; }
 - (void)setReactTag:(NSNumber *)tag {
  if(self.reactTag&&[PorticoSnapshotViews objectForKey:self.reactTag]==self)[PorticoSnapshotViews removeObjectForKey:self.reactTag];
  [super setReactTag:tag];
@@ -26,9 +26,6 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
  [self addSubview:_richSubtitle];_subtitle=[UILabel new];_subtitle.textColor=UIColor.whiteColor;_subtitle.backgroundColor=[UIColor colorWithWhite:0 alpha:0.7];_subtitle.textAlignment=NSTextAlignmentCenter;_subtitle.numberOfLines=0;_subtitle.userInteractionEnabled=NO;_subtitle.hidden=YES;_subtitle.isAccessibilityElement=YES;[self addSubview:_subtitle];[[NSNotificationCenter defaultCenter]addObserver:self selector:@selector(updateSubtitle) name:@"PorticoPlaybackSubtitleChanged" object:nil];[_layer addObserver:self forKeyPath:@"readyForDisplay" options:NSKeyValueObservingOptionNew context:NULL];[[NSNotificationCenter defaultCenter]addObserver:self selector:@selector(attachLayer) name:@"PorticoPlaybackAttachmentChanged" object:nil];
  // The viewer's caption style in the device's Accessibility settings is followed as it changes.
  [[NSNotificationCenter defaultCenter]addObserver:self selector:@selector(updateSubtitle) name:(__bridge NSString *)kMACaptionAppearanceSettingsChangedNotification object:nil];
-#if !TARGET_OS_TV
- [[NSNotificationCenter defaultCenter]addObserver:self selector:@selector(applicationDidBecomeActive) name:UIApplicationDidBecomeActiveNotification object:nil];
-#endif
 }return self;}
 - (void)setLease:(NSString *)lease {
  if(_lease==lease||[_lease isEqualToString:lease])return;
@@ -39,18 +36,23 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
  _controller.subtitleOverlay.onImage=nil;_controller=controller;_richSubtitle.image=nil;
  __weak PorticoPlayerView *weakSelf=self;controller.subtitleOverlay.onImage=^(UIImage *image){PorticoPlayerView *v=weakSelf;if(v)v->_richSubtitle.image=(v->_lease.length&&[v->_lease isEqual:v->_controller.lease])?image:nil;};[self attachLayer];[NSNotificationCenter.defaultCenter postNotificationName:@"PorticoVideoSnapshotSourceChanged" object:self];
 }
+- (void)completePendingPiPRestore:(BOOL)restored {
+ void (^completion)(BOOL)=_pendingPiPRestoreCompletion;
+ _pendingPiPRestoreCompletion=nil;_pendingPiPRestoreLease=nil;_pendingPiPRestoreEpoch++;
+ if(completion)completion(restored);
+}
 - (void)subtitleFrame {
  if(_presentationMissing&&[self recoverPresentation])_presentationMissing=NO;
- if(!_lease.length||![_lease isEqual:_controller.lease]||!self.window||!_controller.subtitleOverlay.active||self.pictureInPicture.isPictureInPictureActive){_richSubtitle.image=nil;return;}
+ if(!_lease.length||![_lease isEqual:_controller.lease]||!self.window||!_controller.subtitleOverlay.active||_controller.pipState!=PorticoPiPStateIdle||self.pictureInPicture.isPictureInPictureActive){_richSubtitle.image=nil;return;}
  CGRect video=_layer.videoRect;if(CGRectIsEmpty(video))return;CGFloat scale=self.window.screen.scale;
  if(!CGRectEqualToRect(_richSubtitle.frame,video))_richSubtitle.frame=video;
  [_controller.subtitleOverlay renderAtSourceTime:_controller.currentSubtitlePosition size:CGSizeMake(video.size.width*scale,video.size.height*scale)];
 }
 - (void)attachLayer {
  BOOL valid=_lease.length&&[_lease isEqual:_controller.lease];
- if(!valid){_resumeAfterPiPStop=NO;_controller.pictureInPictureActive=NO;[self.pictureInPicture stopPictureInPicture];self.pictureInPicture=nil;_richSubtitle.image=nil;}
+ if(!valid){[self completePendingPiPRestore:NO];[_controller transitionPiPState:PorticoPiPStateIdle];[self.pictureInPicture stopPictureInPicture];self.pictureInPicture=nil;_richSubtitle.image=nil;}
 #if TARGET_OS_TV
- if(!valid)self.window.avDisplayManager.preferredDisplayCriteria=nil;
+ if(!valid)[_controller clearOwnedDisplayCriteria];
  else if(self.window)_controller.displayWindow=self.window;
 #endif
  AVPlayer *player=valid?_controller.player:nil;
@@ -99,41 +101,44 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
 // OS-02: `subtitlesCarried` is NO when the chosen subtitles are drawn by the app, which PiP can't
 // show; the player can say so instead of blocking PiP or letting them vanish silently.
 - (void)pictureInPictureControllerDidStartPictureInPicture:(AVPictureInPictureController *)controller {
- if(![_activePictureBinding isEqual:_controller.externalPresentationBinding]){_controller.pictureInPictureActive=NO;[controller stopPictureInPicture];[self pictureInPictureChanged:@{@"state":@"unavailable",@"subtitlesCarried":@NO}];return;}
- _controller.pictureInPictureActive=YES;
+ if(![_activePictureBinding isEqual:_controller.externalPresentationBinding]){[_controller transitionPiPState:PorticoPiPStateStopping];[controller stopPictureInPicture];[self pictureInPictureChanged:@{@"state":@"unavailable",@"subtitlesCarried":@NO}];return;}
+ [_controller transitionPiPState:PorticoPiPStateActive];
  [self updateSubtitle];_richSubtitle.image=nil;
  [self pictureInPictureChanged:@{@"state":@"started",@"subtitlesCarried":@(!_controller.subtitleOverlayActive)}];
 }
 - (void)pictureInPictureControllerWillStartPictureInPicture:(AVPictureInPictureController *)controller {
- _controller.pictureInPictureActive=YES;_resumeAfterPiPStop=NO;
+ [_controller transitionPiPState:PorticoPiPStateStarting];
  [self updateSubtitle];_richSubtitle.image=nil;
  if(!_activePictureBinding){_activePictureBinding=[_controller.externalPresentationBinding copy];_submittedPictureRequest=0;}
 }
-- (void)pictureInPictureControllerDidStopPictureInPicture:(AVPictureInPictureController *)controller {
- _controller.pictureInPictureActive=NO;
+- (void)pictureInPictureControllerWillStopPictureInPicture:(AVPictureInPictureController *)controller {
+ [_controller transitionPiPState:PorticoPiPStateStopping];
  [self updateSubtitle];
- if(_resumeAfterPiPStop){
-  _resumeAfterPiPStop=NO;
-  if(_lease.length&&[_lease isEqual:_controller.lease]&&_controller.player.timeControlStatus==AVPlayerTimeControlStatusPaused){
-   [_controller.player play];
-  }
- }
+}
+- (void)pictureInPictureControllerDidStopPictureInPicture:(AVPictureInPictureController *)controller {
+ [_controller transitionPiPState:PorticoPiPStateIdle];
+ if(_pendingPiPRestoreCompletion){BOOL matches=_pendingPiPRestoreLease.length&&[_pendingPiPRestoreLease isEqual:_lease]&&[_lease isEqual:_controller.lease];[self completePendingPiPRestore:matches];}
+ [self updateSubtitle];
  [self pictureInPictureChanged:@{@"state":@"stopped"}];_activePictureBinding=nil;
 }
-- (void)pictureInPictureController:(AVPictureInPictureController *)controller failedToStartPictureInPictureWithError:(NSError *)error {_controller.pictureInPictureActive=NO;_resumeAfterPiPStop=NO;[self updateSubtitle];[self pictureInPictureChanged:@{@"state":@"unavailable"}];_activePictureBinding=nil;}
-- (void)pictureInPictureController:(AVPictureInPictureController *)controller restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL restored))completionHandler {[self pictureInPictureChanged:@{@"state":@"restore"}];completionHandler(YES);}
-#if !TARGET_OS_TV
-// Returning to the app while PiP is floating docks the video smoothly back inline instead of
-// leaving PiP open over the player or pausing playback on foreground handoff.
-- (void)applicationDidBecomeActive {
- if(!self.pictureInPicture.isPictureInPictureActive||!self.window||!_lease.length||![_lease isEqual:_controller.lease])return;
- _controller.pictureInPictureActive=YES;
- _resumeAfterPiPStop=_controller.player.timeControlStatus!=AVPlayerTimeControlStatusPaused;
- [self.pictureInPicture stopPictureInPicture];
+- (void)pictureInPictureController:(AVPictureInPictureController *)controller failedToStartPictureInPictureWithError:(NSError *)error {[_controller transitionPiPState:PorticoPiPStateIdle];[self completePendingPiPRestore:NO];[self updateSubtitle];[self pictureInPictureChanged:@{@"state":@"unavailable"}];_activePictureBinding=nil;}
+- (void)pictureInPictureController:(AVPictureInPictureController *)controller restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL restored))completionHandler {
+ [self completePendingPiPRestore:NO];
+ _pendingPiPRestoreCompletion=[completionHandler copy];
+ _pendingPiPRestoreLease=[_lease copy];
+ NSInteger epoch=++_pendingPiPRestoreEpoch;
+ [self pictureInPictureChanged:@{@"state":@"restore"}];
+ [self setNeedsLayout];
+ __weak PorticoPlayerView *weakSelf=self;
+ // Hold completion briefly until the expanded player frame commits (400 ms max timeout).
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.4*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+  PorticoPlayerView *view=weakSelf;if(!view||view->_pendingPiPRestoreEpoch!=epoch)return;
+  BOOL matches=view->_pendingPiPRestoreLease.length&&[view->_pendingPiPRestoreLease isEqual:view->_lease]&&[view->_lease isEqual:view->_controller.lease]&&view.window!=nil;
+  [view completePendingPiPRestore:matches];
+ });
 }
-#endif
 - (void)updateSubtitle {
- BOOL active=_lease.length&&[_lease isEqual:_controller.lease]&&!self.pictureInPicture.isPictureInPictureActive;
+ BOOL active=_lease.length&&[_lease isEqual:_controller.lease]&&_controller.pipState==PorticoPiPStateIdle&&!self.pictureInPicture.isPictureInPictureActive;
  _subtitle.text=active?_controller.subtitleText:@"";
  _subtitle.hidden=!active||!_subtitle.text.length;
  if(!active)_richSubtitle.image=nil;
@@ -152,7 +157,7 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
 // while the live item clock advances. Replace only that presentation surface;
 // keep the exact view, controller, player, item, lease and video output intact.
 - (BOOL)recoverPresentation {
- if(self.hidden||CGRectIsEmpty(self.bounds)||!self.window||![_lease isEqual:_controller.lease]||_layer.player!=_controller.player||!_controller.externalPresentationBinding||_controller.player.externalPlaybackActive||self.pictureInPicture.isPictureInPictureActive)return NO;
+ if(self.hidden||CGRectIsEmpty(self.bounds)||!self.window||![_lease isEqual:_controller.lease]||_layer.player!=_controller.player||!_controller.externalPresentationBinding||_controller.player.externalPlaybackActive||_controller.pipState!=PorticoPiPStateIdle||self.pictureInPicture.isPictureInPictureActive)return NO;
  AVPlayerLayer *previous=_layer;
  AVPlayerLayer *next=[AVPlayerLayer playerLayerWithPlayer:previous.player];next.videoGravity=previous.videoGravity;next.frame=self.bounds;
  [CATransaction begin];[CATransaction setDisableActions:YES];
@@ -176,9 +181,14 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
   // aspect-fit layer immediately, without a second implicit Core Animation transition.
   [CATransaction begin];[CATransaction setDisableActions:YES];_layer.frame=self.bounds;[CATransaction commit];
  }
+ if(_pendingPiPRestoreCompletion&&!CGRectIsEmpty(self.bounds)&&self.window){
+  BOOL matches=_pendingPiPRestoreLease.length&&[_pendingPiPRestoreLease isEqual:_lease]&&[_lease isEqual:_controller.lease];
+  [self completePendingPiPRestore:matches];
+ }
  CGRect video=_layer.videoRect;if(CGRectIsEmpty(video))video=self.bounds;
  _richSubtitle.frame=video;CGFloat width=video.size.width*0.9;
- [self styleSubtitle:MAX(12,MIN(40,video.size.width*0.035))];
+ // Height-based text scaling (~5% of picture height at medium) keeps captions proportional across aspect ratios.
+ [self styleSubtitle:MAX(12,MIN(44,video.size.height*0.05))];
  CGSize size=[_subtitle sizeThatFits:CGSizeMake(width,video.size.height*0.6)];CGFloat height=MIN(size.height+8,video.size.height*0.6);
  CGFloat baseInset=MAX(8,video.size.height*([_controller.subtitleStyle[@"position"] isEqual:@"raised"]?.20:.08));
  CGFloat letterboxTop=MAX(0,CGRectGetMinY(video)-CGRectGetMinY(self.bounds));
@@ -208,21 +218,22 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
 }
 - (void)willMoveToWindow:(UIWindow *)newWindow {
 #if TARGET_OS_TV
- if(self.window&&self.window!=newWindow)self.window.avDisplayManager.preferredDisplayCriteria=nil;
+ if(self.window&&self.window!=newWindow)[_controller clearOwnedDisplayCriteria];
 #endif
  [super willMoveToWindow:newWindow];
 }
 - (void)dealloc{
+ [self completePendingPiPRestore:NO];
  if(self.reactTag&&[PorticoSnapshotViews objectForKey:self.reactTag]==self)[PorticoSnapshotViews removeObjectForKey:self.reactTag];
  [NSNotificationCenter.defaultCenter postNotificationName:@"PorticoVideoSnapshotSourceChanged" object:self];
 #if TARGET_OS_TV
- self.window.avDisplayManager.preferredDisplayCriteria=nil;
+ [_controller clearOwnedDisplayCriteria];
 #endif
  // This view is the app's strong owner of the PiP controller and its delegate is
  // weak, so teardown ends PiP here rather than leaving a controller running
  // against a layer whose player is about to go away. Exactly once: the property
  // is cleared immediately after.
- if(_pictureInPicture){_controller.pictureInPictureActive=NO;[_pictureInPicture stopPictureInPicture];_pictureInPicture.delegate=nil;_pictureInPicture=nil;}
+ if(_pictureInPicture){[_controller transitionPiPState:PorticoPiPStateIdle];[_pictureInPicture stopPictureInPicture];_pictureInPicture.delegate=nil;_pictureInPicture=nil;}
  [_subtitleClock invalidate];_controller.subtitleOverlay.onImage=nil;[_layer removeObserver:self forKeyPath:@"readyForDisplay"];[[NSNotificationCenter defaultCenter]removeObserver:self];_layer.player=nil;}
 @end
 PorticoPlaybackController *PorticoSnapshotController(NSNumber *reactTag,NSString *lease) {

@@ -297,6 +297,25 @@ export function trackNativeConnection(api: HttpLocalApi) {
  * that this server, its identity or the Internet is reachable. */
 export function deviceOnline(): boolean | undefined {return pathOnline;}
 const networkListeners = new Set<(online: boolean | undefined) => void>();
+let playbackForegroundGuard: (() => boolean) | undefined;
+let deferredForegroundActivity = false;
+/** L-6: defer speculative foreground route promotion while video playback or PiP is active so
+ * returning to the app on LAN HTTP cannot trigger a mid-stream AVPlayer reload. */
+export function registerPlaybackForegroundGuard(isPlaying: () => boolean): () => void {
+  playbackForegroundGuard = isPlaying;
+  return () => {
+    if (playbackForegroundGuard === isPlaying) playbackForegroundGuard = undefined;
+    if (deferredForegroundActivity && AppState.currentState === 'active') {
+      deferredForegroundActivity = false;
+      active?.foregroundActivity();
+    }
+  };
+}
+export function flushDeferredForegroundActivity(): void {
+  if (!deferredForegroundActivity || playbackForegroundGuard?.()) return;
+  deferredForegroundActivity = false;
+  if (AppState.currentState === 'active') active?.foregroundActivity();
+}
 function ensureMonitoring() {
   if (monitoring) return;
   monitoring = true;
@@ -316,8 +335,13 @@ function ensureMonitoring() {
   let previous = AppState.currentState;
   AppState.addEventListener('change', state => {
     active?.setForeground(state === 'active');
-    if (state === 'active' && previous !== 'active')
-      active?.foregroundActivity();
+    if (state === 'active' && previous !== 'active') {
+      if (playbackForegroundGuard?.()) deferredForegroundActivity = true;
+      else {
+        deferredForegroundActivity = false;
+        active?.foregroundActivity();
+      }
+    }
     previous = state;
   });
 }

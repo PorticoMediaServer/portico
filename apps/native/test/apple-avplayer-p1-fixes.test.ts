@@ -1,0 +1,142 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {NativeExternalPresentation} from '../src-next/platform/playback/runtime-external.ts';
+import {deviceCapabilityDocument} from '../src-next/platform/playback/capability-document.ios.ts';
+import {capabilityDocumentProblem} from '../../../packages/client-core/src/client-profile.ts';
+
+const read = (rel: string) => readFileSync(new URL('../' + rel, import.meta.url), 'utf8');
+
+test('L-3: terminal PiP stopped clears active auto-PiP and explicit PiP even when externalPresentationBinding is temporarily null', () => {
+  const lease = 'lease-1';
+  const binding = {lease, intentId: 1, sessionId: 'sess-1', generation: 2, itemId: 'item-1'};
+  let externalBinding: typeof binding | null = binding;
+  let published = 0;
+  const host: any = {
+    pictureInPictureControls: true,
+    autoPictureInPicture: () => true,
+    isRetired: () => false,
+    active: () => true,
+    matches: () => true,
+    startEpoch: () => 1,
+    lease: () => lease,
+    currentSession: () => undefined,
+    subtitles: () => undefined,
+    snapshot: () => ({externalPresentationBinding: externalBinding}),
+    subscribe: () => () => {},
+    publish: () => {published++;},
+  };
+  const ext = new NativeExternalPresentation(host);
+  ext.acceptFact({externalPresentationBinding: binding}, binding);
+  // 1. Auto-PiP starts (requestId: 0)
+  assert.equal(ext.admitPictureInPicture({lease, requestId: 0, binding, state: 'started'}), true);
+  assert.equal(ext.snapshotFields({intentId: 1, itemId: 'item-1', phase: 'ready'} as any, {sessionId: 'sess-1', generation: 2} as any, binding).pictureInPicture?.active, true);
+  // 2. While seeking/replanning/restoring, externalPresentationBinding transiently drops to null
+  externalBinding = null;
+  assert.equal(ext.admitPictureInPicture({lease, requestId: 0, binding, state: 'stopped'}), true, 'terminal stopped must still clear active auto-PiP');
+  const after = ext.snapshotFields({intentId: 1, itemId: 'item-1', phase: 'ready'} as any, {sessionId: 'sess-1', generation: 2} as any, binding);
+  assert.equal(after.pictureInPicture?.active, false);
+  assert.equal(after.pictureInPicture?.state, 'stopped');
+  assert.ok(published >= 2);
+});
+
+test('C-2, C-5, C-6: Apple capability document honors spatial channel headroom, H.264 levels, pre-A11 limits, and probed HLS fMP4 MP3', () => {
+  const spatialPhone = deviceCapabilityDocument({
+    appVersion: '0.1.0',
+    device: {television: false, pad: false, osVersion: '18.4'},
+    native: {
+      model: 'iPhone17,2',
+      osVersion: '18.4',
+      hardwareDecode: {hevc: true, av1: true, dolbyVision: true},
+      hdrModes: {hdr10: true, hlg: true, dolbyVision: true},
+      eligibleForHDRPlayback: true,
+      screen: {width: 2868, height: 1320, maxFrameRate: 120},
+      audio: {maxOutputChannels: 2, maximumOutputNumberOfChannels: 2, route: 'bluetooth', spatial: true, eac3JocEligible: true, hlsFmp4Mp3: false} as any,
+    } as any,
+  });
+  assert.equal(capabilityDocumentProblem(spatialPhone), null);
+  assert.equal(spatialPhone.audioOutput?.maxChannels, 6, 'C-2: spatial audio route avoids stereo conversion clamp');
+  const h264 = spatialPhone.engines.native.video!.find(v => v.codec === 'h264')!;
+  assert.equal(h264.maxLevel, 51, 'C-5: modern Apple device declares H.264 level 5.1');
+  const fmp4 = spatialPhone.engines.native.transports!.find(t => t.transport === 'hls_fmp4')!;
+  assert.equal(fmp4.audio!.includes('mp3'), false, 'C-6: unverified MP3 excluded from hls_fmp4');
+
+  // forceStereo override still keeps 2 channels.
+  const forcedStereo = deviceCapabilityDocument({
+    appVersion: '0.1.0',
+    overrides: {forceStereo: true},
+    device: {television: false, pad: false, osVersion: '18.4'},
+    native: {
+      model: 'iPhone17,2',
+      audio: {maxOutputChannels: 2, maximumOutputNumberOfChannels: 2, route: 'bluetooth', spatial: true, eac3JocEligible: true},
+    } as any,
+  });
+  assert.equal(forcedStereo.audioOutput?.maxChannels, 2);
+
+  // Apple TV HD (AppleTV5,3) gets level 42; pre-A11 iPhone gets 4K30 operating-point limits.
+  const atvHd = deviceCapabilityDocument({
+    appVersion: '0.1.0',
+    device: {television: true, pad: false, osVersion: '18.0'},
+    native: {model: 'AppleTV5,3', hardwareDecode: {hevc: false, av1: false, dolbyVision: false}} as any,
+  });
+  assert.equal(atvHd.engines.native.video!.find(v => v.codec === 'h264')!.maxLevel, 42);
+
+  const preA11 = deviceCapabilityDocument({
+    appVersion: '0.1.0',
+    device: {television: false, pad: false, osVersion: '16.7'},
+    native: {model: 'iPhone9,3', hardwareDecode: {hevc: true, av1: false, dolbyVision: false}} as any,
+  });
+  assert.equal(capabilityDocumentProblem(preA11), null);
+  assert.deepEqual(preA11.engines.native.video!.find(v => v.codec === 'hevc')!.limits, [
+    {maxWidth: 1920, maxHeight: 1080, maxFrameRate: 60},
+    {maxWidth: 3840, maxHeight: 2160, maxFrameRate: 30},
+  ]);
+});
+
+test('D8, D9, T-1, L-1..L-8, S-1..S-5, C-1/C-7/C-8, D-1, A-1 native Obj-C invariants', () => {
+  const controllerH = read('Native/PorticoPlaybackController.h');
+  const controllerM = read('Native/PorticoPlaybackController.m');
+  const viewM = read('Native/PorticoPlayerView.m');
+  const subM = read('Native/PorticoSubtitleSelection.m');
+  const overlayM = read('Native/PorticoSubtitleOverlay.m');
+  const capsM = read('Native/PorticoCapabilities.m');
+  const moduleM = read('Native/PorticoPlaybackModule.m');
+  const optionsTs = read('src-next/platform/playback/runtime-options.ts');
+
+  // D9 / L-1: No forced stopPictureInPicture in applicationDidBecomeActive, no direct [player play] in view.
+  assert.doesNotMatch(viewM, /applicationDidBecomeActive/);
+  assert.doesNotMatch(viewM, /\[_controller\.player play\]/);
+  assert.match(controllerH, /typedef NS_ENUM\(NSInteger, PorticoPiPState\)/);
+  assert.match(viewM, /pictureInPictureControllerWillStopPictureInPicture:/);
+  assert.match(viewM, /_pendingPiPRestoreCompletion/);
+  assert.match(viewM, /_controller\.pipState!=PorticoPiPStateIdle/);
+
+  // L-2 / L-7 / L-8 / A-1 / D-1
+  assert.match(controllerM, /PorticoTimeControlStatusContext/);
+  assert.match(controllerM, /AVAudioSessionInterruptionTypeEnded/);
+  assert.match(controllerM, /AVAudioSessionInterruptionOptionShouldResume/);
+  assert.match(controllerM, /AVAudioSessionMediaServicesWereResetNotification/);
+  assert.doesNotMatch(viewM, /avDisplayManager\.preferredDisplayCriteria=nil/);
+  assert.match(viewM, /\[_controller clearOwnedDisplayCriteria\]/);
+  assert.match(controllerM, /setActive:YES error:&activeError/);
+
+  // T-1 / C-8: Strict trackID == streamIndex + 1 with read-back verification, no raw fallback.
+  assert.doesNotMatch(controllerM, /trackID==streamIndex\)/);
+  assert.match(controllerM, /NSInteger expectedTrackID=streamIndex\+1;/);
+  assert.match(controllerM, /selectedMediaOptionInMediaSelectionGroup:group/);
+  assert.match(moduleM, /@"audioTrackSwitching":@YES/);
+  assert.match(moduleM, /@"pictureInPicture":@\(\(BOOL\)!TARGET_OS_TV\)/);
+
+  // D8 / S-1..S-5: Inline text always via Portico overlay with height-based sizing; PiP uses AVTextStyleRule; auto-selection disabled.
+  assert.match(controllerM, /_player\.appliesMediaSelectionCriteriaAutomatically=NO;/);
+  assert.match(subM, /kCMTextMarkupAttribute_BaseFontSizePercentageRelativeToVideoHeight/);
+  assert.match(subM, /if\(self->_pipActive&&/);
+  assert.match(viewM, /video\.size\.height\*0\.05/);
+  assert.match(overlayM, /baseSize:18/);
+  assert.match(optionsTs, /origin: resource\?\.origin \?\? 'sidecar'/);
+  assert.match(optionsTs, /origin: offered\?\.source === 'embedded' \? 'embedded' : 'sidecar'/);
+
+  // C-1 / C-7: Multichannel setup on iOS+tvOS and off-main-thread probe queue.
+  assert.match(capsM, /PorticoCapabilitiesProbeQueue/);
+  assert.match(capsM, /if \(@available\(iOS 15\.0, tvOS 15\.0, \*\)\) \[audio setSupportsMultichannelContent:YES error:nil\];/);
+});
