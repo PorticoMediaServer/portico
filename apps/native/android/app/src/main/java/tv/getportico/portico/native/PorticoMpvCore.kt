@@ -327,6 +327,7 @@ internal class PorticoMpvCore private constructor() : PorticoMpvNative.Listener 
       val current = handle
       if (current == 0L || !surfaceAttached) return
       PorticoMpvNative.setProperty(current, "vo", "null".toByteArray())
+      PorticoMpvNative.setProperty(current, "hwdec", "no".toByteArray())
       PorticoMpvNative.setOption(current, "force-window", "no".toByteArray())
       PorticoMpvNative.setSurface(current, null)
       surfaceAttached = false

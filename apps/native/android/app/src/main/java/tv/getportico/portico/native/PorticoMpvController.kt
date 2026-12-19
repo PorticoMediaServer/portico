@@ -159,6 +159,10 @@ internal class PorticoMpvController(private val context: Context) {
   private var surfaceHeight = 0
   /** The decoder could not draw straight onto the surface for this file; mpv draws it instead. */
   private var directRefused = false
+  /** Hardware decoding failed for this file; mpv decodes in software (`hwdec=no`) instead. */
+  private var hwdecRefused = false
+  /** Current `hwdec` string configured on the core. */
+  private var decodingOutput = "no"
   /** When the way the picture is drawn last changed (`SystemClock.elapsedRealtime()`). */
   private var outputChangedAt = 0L
   private var pictureRetried = false
@@ -495,7 +499,7 @@ internal class PorticoMpvController(private val context: Context) {
 
   /** Hardware decoding while mpv draws the picture itself. */
   private fun gpuDecoding(): String {
-    if (PorticoMpvDevice.hardwareDecoders.isEmpty()) return "no"
+    if (hwdecRefused || PorticoMpvDevice.hardwareDecoders.isEmpty()) return "no"
     // A television's processor cannot copy 4K frames fast enough, so its decoder's frames are
     // drawn where they are; a phone or tablet copies them, which keeps every colour exact.
     return if (PorticoMpvDevice.isTelevision) "mediacodec,mediacodec-copy" else "mediacodec-copy,mediacodec"
@@ -520,8 +524,10 @@ internal class PorticoMpvController(private val context: Context) {
         // Picture: nothing is opened until a view lends its surface. Then mpv draws through
         // OpenGL ES, or the decoder draws straight onto the surface (see updateOutput).
         "vo" to "null", "force-window" to "no", "gpu-context" to "android", "opengl-es" to "yes",
-        // Decoding: MediaCodec for the codecs the chip has, mpv's own software decoders otherwise.
-        "hwdec" to gpuDecoding(), "hwdec-codecs" to PorticoMpvDevice.hardwareDecoders.keys.joinToString(",").ifEmpty { "h264" },
+        // Decoding: start with `hwdec=no` while `vo=null` so mpv never allocates MediaCodec
+        // with a NULL surface before SurfaceView attaches (`attachSurfaceLocked` enables hwdec).
+        "hwdec" to PorticoMpvSupport.initialHwdecOption(),
+        "hwdec-codecs" to PorticoMpvSupport.hwdecCodecsOption(PorticoMpvDevice.hardwareDecoders.keys),
         "target-colorspace-hint" to "yes",
         "tone-mapping" to "auto",
         // Interlaced video (DVD rips, broadcast recordings) is deinterlaced when its frames say
@@ -573,7 +579,8 @@ internal class PorticoMpvController(private val context: Context) {
     core = made
     directOutput = false
     drawnOutput = "gpu"
-    made.configureOutput("gpu", gpuDecoding())
+    decodingOutput = gpuDecoding()
+    made.configureOutput("gpu", decodingOutput)
     surface?.let { if (it.isValid) made.attachSurface(it, surfaceWidth, surfaceHeight) }
     if (!watchingDevices) {
       watchingDevices = true
@@ -635,6 +642,7 @@ internal class PorticoMpvController(private val context: Context) {
     chapters = emptyList()
     videoParams = emptyMap()
     directRefused = false
+    hwdecRefused = false
     if (engineSubtitleKey != null) { engineSubtitleKey = null; externalSubtitleAddress = null }
     subtitleToken = 0
     fontFetcher.cancel()
@@ -683,6 +691,7 @@ internal class PorticoMpvController(private val context: Context) {
     displayHold = false
     endedEmitted = false
     directRefused = false
+    hwdecRefused = false
     pictureRetried = false
     lastPosition = Double.NaN
     lastProgressFact = Double.NaN
@@ -897,6 +906,11 @@ internal class PorticoMpvController(private val context: Context) {
     // mpv plays on without a picture, or without sound, when it has no decoder for a track.
     // That is a failure of this engine for this file, and the server is told so.
     if (PorticoMpvSupport.hasVideo(tracks) && snapshot.vid == "no") {
+      if (fallbackToSoftwareDecode()) {
+        // Wait for the software-decoded video track to restart playback and re-enter firstFrame().
+        restarted = false
+        return
+      }
       publishFailure(PorticoMpvNative.ERROR_UNSUPPORTED, "video track could not be decoded", emptyList(), "decode_error")
       return
     }
@@ -1723,7 +1737,7 @@ internal class PorticoMpvController(private val context: Context) {
    * so HDR10/HLG titles stay HDR instead of downgrading to SDR.
    */
   private fun wantsDirectOutput(): Boolean {
-    if (!HDR_DIRECT_OUTPUT || directRefused || !fileRequested || !restarted || engineSubtitleKey != null) return false
+    if (!HDR_DIRECT_OUTPUT || directRefused || hwdecRefused || !fileRequested || !restarted || engineSubtitleKey != null) return false
     val range = sourceRange()
     if (range == "sdr") return false
     val shown = PorticoMpvDevice.displayHdr(context)
@@ -1754,22 +1768,44 @@ internal class PorticoMpvController(private val context: Context) {
   private fun updateOutput() {
     val wanted = wantsDirectOutput()
     val drawn = drawOutput()
-    if (wanted == directOutput && drawn == drawnOutput) return
+    val decoding = if (wanted) "mediacodec" else gpuDecoding()
+    if (wanted == directOutput && drawn == drawnOutput && decoding == decodingOutput) return
     directOutput = wanted
     drawnOutput = drawn
+    decodingOutput = decoding
     outputChangedAt = SystemClock.elapsedRealtime()
     // With a title open the change is made at once, in step with the surface. With none (the
     // title was just closed) it waits its turn, and costs nothing.
-    if (fileRequested) core?.configureOutput(if (wanted) "mediacodec_embed" else drawn, if (wanted) "mediacodec" else gpuDecoding())
-    else { drawnOutput = "gpu"; core?.configureOutputLater("gpu", gpuDecoding()) }
+    if (fileRequested) core?.configureOutput(if (wanted) "mediacodec_embed" else drawn, decoding)
+    else { drawnOutput = "gpu"; decodingOutput = gpuDecoding(); core?.configureOutputLater("gpu", decodingOutput) }
     overlayListeners.toList().forEach { it() }
     publishMediaInfo()
   }
 
   /**
+   * When MediaCodec hardware decoding drops or refuses the video track, fall back once to FFmpeg
+   * software decoding (`hwdec=no`) on the GPU output rather than failing playback immediately.
+   */
+  private fun fallbackToSoftwareDecode(): Boolean {
+    val activeHwdec = if (surface != null) decodingOutput else "no"
+    if (!PorticoMpvSupport.shouldFallbackToSoftwareDecode(
+        hasVideo = PorticoMpvSupport.hasVideo(tracks),
+        vid = snapshot.vid,
+        hwdecRefused = hwdecRefused,
+        currentHwdec = activeHwdec,
+    )) return false
+    hwdecRefused = true
+    directRefused = true
+    updateOutput()
+    core?.set("vid", "auto")
+    return true
+  }
+
+  /**
    * mpv dropped the picture track after playback had begun. While the decoder was drawing
    * straight onto the surface, that way of drawing does not work for this file: mpv draws it
-   * instead. Just after any other change of output or surface, the track is chosen again, once.
+   * instead. If hardware decoding itself failed, fall back to software decoding (`hwdec=no`).
+   * Just after any other change of output or surface, the track is chosen again, once.
    */
   private fun pictureLost() {
     if (snapshot.vid != "no" || !restarted || !PorticoMpvSupport.hasVideo(tracks)) return
@@ -1777,6 +1813,8 @@ internal class PorticoMpvController(private val context: Context) {
       directRefused = true
       updateOutput()
       core?.set("vid", "auto")
+    } else if (fallbackToSoftwareDecode()) {
+      // Handled by switching to software decode (`hwdec=no`) and re-selecting video.
     } else if (!pictureRetried && SystemClock.elapsedRealtime() - outputChangedAt < 5000) {
       pictureRetried = true
       core?.set("vid", "auto")

@@ -114,7 +114,7 @@ export const LiteFocusable = forwardRef<View, FocusableProps>(function LiteFocus
     onHoverOut={event => {if (!paint.interactive) return; setHovered(false); onHoverOut?.(event);}}
     onPressIn={disabled || inert ? undefined : event => {noteTouch(); setPressedState(true); onPressIn?.(event);}}
     onPressOut={disabled || inert ? undefined : event => {setPressedState(false); onPressOut?.(event);}}
-    onLongPress={disabled || waiting || inert ? undefined : event => {onLongPressAction?.(); onLongPress?.(event);}}
+    onLongPress={disabled || waiting || inert || (!onLongPressAction && !onLongPress) ? undefined : event => {onLongPressAction?.(); onLongPress?.(event);}}
     pressableStyleInput={typeof style === 'function' ? style : undefined}
     observeResolvedStyle={typeof __DEV__ !== 'undefined' && __DEV__ ? observation.recordDeclaredStyle : undefined}
     style={[typeof style === 'function' ? undefined : style, {zIndex: focused ? layers.tvFocus : undefined}, currentScale !== 1 ? {transform: [{scale: currentScale}]} : undefined]}>
@@ -226,7 +226,7 @@ const FullFocusable = forwardRef<View, FocusableProps>(function FullFocusable({
     onHoverOut={event => {if (!paint.interactive) return; setHovered(false); onHoverOut?.(event);}}
     onPressIn={disabled || inert ? undefined : event => {noteTouch(); pressed.value = withTiming(1, {...motion.timing('quick'), ...(pressDurationMs !== undefined && !motion.reduce ? {duration: pressDurationMs} : {})}); onPressIn?.(event);}}
     onPressOut={disabled || inert ? undefined : event => {pressed.value = withTiming(0, {...motion.timing('quick'), ...(pressDurationMs !== undefined && !motion.reduce ? {duration: pressDurationMs} : {})}); onPressOut?.(event);}}
-    onLongPress={disabled || waiting || inert ? undefined : event => {onLongPressAction?.(); onLongPress?.(event);}}
+    onLongPress={disabled || waiting || inert || (!onLongPressAction && !onLongPress) ? undefined : event => {onLongPressAction?.(); onLongPress?.(event);}}
     pressableStyleInput={typeof style === 'function' ? style : undefined}
     observeResolvedStyle={typeof __DEV__ !== 'undefined' && __DEV__ ? observation.recordDeclaredStyle : undefined}
     style={[typeof style === 'function' ? undefined : style, {zIndex: focused ? layers.tvFocus : undefined}, animated]}>

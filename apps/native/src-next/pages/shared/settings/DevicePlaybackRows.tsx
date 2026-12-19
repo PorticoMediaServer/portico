@@ -1,6 +1,6 @@
 import React from 'react';
 import {defaultI18n} from '../../../../../../packages/i18n/src';
-import {Select, Switch} from '../../../kit/controls';
+import {Switch} from '../../../kit/controls';
 import {SettingsRow} from '../../../kit/shell';
 import {DeviceRowBlock, RowValueSelect} from '../../../kit/settings/DeviceRows';
 import type {NativeShellBootstrapContext} from '../../../shell/bootstrap';
@@ -10,48 +10,50 @@ import type {NativeDevicePreferences} from '../../../screens/settings-live/devic
 import {nativeDynamicRangeFocusId, nativeFrameRateFocusId, nativeLossNoticesFocusId, nativePassthroughFocusId, nativeSafeModeFocusId,
   useApplePassthrough, useDisplayMatch, useLossNotices, usePassthrough, useSafeMode} from './useDeviceRows';
 
-type Row = {context: NativeShellBootstrapContext; runtime: NativeShellRuntime};
+type Row = {context: NativeShellBootstrapContext; runtime: NativeShellRuntime; first?: boolean};
 const D = 'next.settingsSpec.account.device.groups.1.rows';
 
 /** Match frame rate: the device record feeds both installed Android display-matching engines. */
-export function NativeFrameRateRow({context, runtime}: Row) {
+export function NativeFrameRateRow({context, runtime, first}: Row) {
   const t = runtime.text.t, view = useDisplayMatch(context, 'matchFrameRate');
   if (!view.value) return null;
   return <DeviceRowBlock error={view.error} onDismiss={view.clearError} runtime={runtime}>
-    <Select testID={nativeFrameRateFocusId} focusId={nativeFrameRateFocusId} rowLabel={t(`${D}.0.label`)} description={t(`${D}.0.help`)} disabled={view.busy} value={view.value}
-      options={[{value: 'auto', label: t(`${D}.0.control.options.0.label`)}, {value: 'off', label: t(`${D}.0.control.options.1.label`)}]} onValueChange={view.choose}/>
+    <SettingsRow first={first} testID={`${nativeFrameRateFocusId}-row`} label={t(`${D}.0.label`)} description={t(`${D}.0.help`)} scope={t('settings.thisDevice')}
+      control={<RowValueSelect testID={nativeFrameRateFocusId} focusId={nativeFrameRateFocusId} accessibilityLabel={t(`${D}.0.label`)} disabled={view.busy} value={view.value}
+        options={[{value: 'auto', label: t(`${D}.0.control.options.0.label`)}, {value: 'off', label: t(`${D}.0.control.options.1.label`)}]} onValueChange={view.choose}/>}/>
   </DeviceRowBlock>;
 }
 
 /** Match dynamic range: an ordinary row of the Picture and sound card (tv-more 31). */
-export function NativeDynamicRangeRow({context, runtime}: Row) {
+export function NativeDynamicRangeRow({context, runtime, first}: Row) {
   const t = runtime.text.t, view = useDisplayMatch(context, 'matchDynamicRange');
   if (!view.value) return null;
   return <DeviceRowBlock error={view.error} onDismiss={view.clearError} runtime={runtime}>
-    <SettingsRow testID={`${nativeDynamicRangeFocusId}-row`} label={t(`${D}.2.label`)} scope={t('settings.thisDevice')}
+    <SettingsRow first={first} testID={`${nativeDynamicRangeFocusId}-row`} label={t(`${D}.2.label`)} scope={t('settings.thisDevice')}
       control={<RowValueSelect testID={nativeDynamicRangeFocusId} focusId={nativeDynamicRangeFocusId} accessibilityLabel={t(`${D}.2.label`)} disabled={view.busy} value={view.value}
         options={[{value: 'auto', label: t(`${D}.2.control.options.0.label`)}, {value: 'off', label: t(`${D}.2.control.options.1.label`)}]} onValueChange={view.choose}/>}/>
   </DeviceRowBlock>;
 }
 
 /** Audio passthrough for every format, or one format under Advanced. */
-export function NativePassthroughRow({context, runtime, format}: Row & {format?: PassthroughFormat}) {
+export function NativePassthroughRow({context, runtime, format, first}: Row & {format?: PassthroughFormat}) {
   const t = runtime.text.t, view = usePassthrough(context, format);
   const focusId = format ? `settings-passthrough-${format}` : nativePassthroughFocusId;
   const label = format ? t(`next.settingsSpec.account.device.advanced.groups.1.rows.0.control.items.${passthroughFormats.indexOf(format)}.label` as Parameters<typeof t>[0]) : t(`${D}.6.label`);
   return <DeviceRowBlock error={view.error} onDismiss={view.clearError} runtime={runtime}>
-    <Select testID={focusId} focusId={focusId} rowLabel={label} description={format ? undefined : t(`${D}.6.help`)} disabled={view.busy} value={view.value}
-      options={[{value: 'auto', label: t(`${D}.6.control.options.0.label`)}, {value: 'off', label: t(`${D}.6.control.options.1.label`)},
-        ...(!format ? [{value: 'custom', label: t(`${D}.6.control.options.2.label`), disabled: true}] : [])]} onValueChange={view.choose}/>
+    <SettingsRow first={first} testID={`${focusId}-row`} label={label} description={format ? undefined : t(`${D}.6.help`)} scope={format ? undefined : t('settings.thisDevice')}
+      control={<RowValueSelect testID={focusId} focusId={focusId} accessibilityLabel={label} disabled={view.busy} value={view.value}
+        options={[{value: 'auto', label: t(`${D}.6.control.options.0.label`)}, {value: 'off', label: t(`${D}.6.control.options.1.label`)},
+          ...(!format ? [{value: 'custom', label: t(`${D}.6.control.options.2.label`), disabled: true}] : [])]} onValueChange={view.choose}/>}/>
   </DeviceRowBlock>;
 }
 
 /** Show loss notices. */
-export function NativeLossNoticesRow({context, runtime}: Row) {
+export function NativeLossNoticesRow({context, runtime, first}: Row) {
   const t = runtime.text.t, view = useLossNotices(context);
   if (view.value === undefined) return null;
   return <DeviceRowBlock error={view.error} onDismiss={view.clearError} runtime={runtime}>
-    <SettingsRow testID={nativeLossNoticesFocusId} label={t(`${D}.8.label`)} description={t(`${D}.8.help`)} scope={t('settings.thisDevice')}
+    <SettingsRow first={first} testID={nativeLossNoticesFocusId} label={t(`${D}.8.label`)} description={t(`${D}.8.help`)} scope={t('settings.thisDevice')}
       control={<Switch testID={nativeLossNoticesFocusId} checked={view.value} disabled={view.busy} accessibilityLabel={t(`${D}.8.label`)} onCheckedChange={view.set}/>}/>
   </DeviceRowBlock>;
 }

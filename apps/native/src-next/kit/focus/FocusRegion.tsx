@@ -277,7 +277,8 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
   const order = regionId && (config?.orientation === 'horizontal' || config?.orientation === 'vertical') ? activeRegistry.order(regionId) : undefined;
   const address: FocusAddress | undefined = regionId && childId ? {regionId, childId} : undefined;
   const selfHandle = leaves && address ? nativeHandle(activeRegistry.child(address)) : null;
-  if (config && childId) {
+  const isCellGrid = !!(config?.grid || config?.timeGrid);
+  if (config && childId && !isCellGrid) {
     const key = {up: 'nextFocusUp', down: 'nextFocusDown', left: 'nextFocusLeft', right: 'nextFocusRight'} as const;
     const singleChild = config.order?.length === 1 && config.order[0] === childId;
     for (const direction of ['up', 'down', 'left', 'right'] as const) {
