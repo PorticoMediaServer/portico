@@ -30,6 +30,88 @@ export const Unreachable = createContext(false);
 
 type FocusNode = {requestTVFocus?: () => void};
 
+export type KeplerFocusDirection = 'up' | 'down' | 'left' | 'right' | 'all';
+export type NextFocusDirection = 'up' | 'down' | 'left' | 'right';
+export type NextFocusMap = Partial<Record<NextFocusDirection, number | undefined>>;
+export type KeplerFocusManagerLike = Readonly<{
+  getFocused?: () => number | undefined;
+  focus?: (tag: number) => void;
+  blur?: (tag: number) => void;
+  setNextFocus?: (fromTag: number, toTag: number, direction: KeplerFocusDirection) => void;
+  clearNextFocus?: (fromTag: number, direction?: KeplerFocusDirection) => void;
+}>;
+
+const NEXT_FOCUS_DIRECTIONS: readonly NextFocusDirection[] = ['up', 'down', 'left', 'right'];
+
+export function keplerFocusManager(): KeplerFocusManagerLike | undefined {
+  try { return (Vega as {FocusManager?: KeplerFocusManagerLike}).FocusManager; } catch { return undefined; }
+}
+
+/** Resolves a positive numeric Kepler native view tag from a host ref or existing handle. */
+export function resolveKeplerTag(node: unknown): number | null {
+  if (typeof node === 'number') return Number.isInteger(node) && node > 0 ? node : null;
+  if (!node || typeof node !== 'object') return null;
+  try {
+    const tag = typeof Vega.findNodeHandle === 'function' ? Vega.findNodeHandle(node as never) : null;
+    if (typeof tag === 'number' && Number.isInteger(tag) && tag > 0) return tag;
+  } catch { /* host may already be detaching */ }
+  const raw = (node as {_nativeTag?: unknown})._nativeTag;
+  return typeof raw === 'number' && Number.isInteger(raw) && raw > 0 ? raw : null;
+}
+
+/**
+ * Synchronizes dynamic `nextFocus{Up,Down,Left,Right}` numeric tags with Kepler's native
+ * `FocusManager` TurboModule. Kepler Fabric prop updates on already-mounted views (such as
+ * `TVRail` items whose `nextFocusRight` changes when switching between Home, Search, and Music)
+ * do not reliably update Volta's directional graph unless pushed through `FocusManager`.
+ */
+export function syncKeplerNextFocus(
+  node: unknown,
+  desired: NextFocusMap,
+  applied: NextFocusMap,
+  manager: KeplerFocusManagerLike | undefined = keplerFocusManager(),
+): void {
+  const fromTag = resolveKeplerTag(node);
+  if (fromTag === null || !manager) return;
+  for (const direction of NEXT_FOCUS_DIRECTIONS) {
+    const raw = desired[direction];
+    const nextTag = typeof raw === 'number' && Number.isInteger(raw) && raw > 0 ? raw : undefined;
+    if (applied[direction] === nextTag) continue;
+    if (nextTag !== undefined) {
+      if (typeof manager.setNextFocus === 'function') {
+        try {
+          manager.setNextFocus(fromTag, nextTag, direction);
+          applied[direction] = nextTag;
+        } catch { /* host or target may be unmounting */ }
+      }
+    } else if (applied[direction] !== undefined) {
+      if (typeof manager.clearNextFocus === 'function') {
+        try {
+          manager.clearNextFocus(fromTag, direction);
+          applied[direction] = undefined;
+        } catch { /* host may be unmounting */ }
+      }
+    }
+  }
+}
+
+/**
+ * Moves native focus to `node` on Kepler. Fabric's `Commands.requestTVFocus` alone is dropped
+ * after native `<Modal>` teardown or across rail/content handoffs; calling `FocusManager.focus(tag)`
+ * directly targets Volta's native focus manager while preserving `requestTVFocus` as a fallback.
+ */
+export function focusHost(node: unknown, fallbackRequest?: () => void, manager: KeplerFocusManagerLike | undefined = keplerFocusManager()): void {
+  if (!node) return;
+  const tag = resolveKeplerTag(node);
+  if (tag !== null && typeof manager?.focus === 'function') {
+    try { manager.focus(tag); } catch { /* fall through to command fallback */ }
+  }
+  const request = fallbackRequest ?? (node as FocusNode | null | undefined)?.requestTVFocus;
+  if (typeof request === 'function') {
+    try { request.call(node); } catch { /* host may have unmounted */ }
+  }
+}
+
 /**
  * A control that can take focus, as a guide knows it: `open` as of its last render (not inside an
  * unreachable guide), `live` once the guides around it know it is in reach, `prefers` while it
@@ -52,6 +134,7 @@ const ScopeContext = createContext<Scope | null>(null);
 /** The control that has focus, as far as its own focus and blur events tell. */
 let holder: Member | null = null;
 const watchers = new Set<() => void>();
+const modalWatchers = new Set<() => void>();
 
 function hold(member: Member | null): void {
   if (holder === member) return;
@@ -60,6 +143,28 @@ function hold(member: Member | null): void {
 }
 
 export const focusHolder = (): Member | null => holder;
+
+const holderLive = (): boolean => !!holder && holder.open && holder.live && !!holder.node();
+
+/**
+ * Blurs any currently focused native view before a `<Modal>` tears down its `RCTModalHostView`.
+ * Without blurring first, Volta retains a dangling `RenderObject` pointer (`IView not found for
+ * the RenderObject`) and ignores subsequent D-pad input on the underlying screen.
+ */
+export function blurKeplerFocus(manager: KeplerFocusManagerLike | undefined = keplerFocusManager()): void {
+  if (typeof manager?.getFocused === 'function' && typeof manager?.blur === 'function') {
+    try {
+      const tag = manager.getFocused();
+      if (typeof tag === 'number' && Number.isInteger(tag) && tag > 0) manager.blur(tag);
+    } catch { /* focus manager unavailable or already blurred */ }
+  }
+  hold(null);
+}
+
+/** Notifies front `Remembering` guides that a `<Modal>` closed so they can re-claim lost focus. */
+export function notifyModalClosed(): void {
+  for (const watcher of [...modalWatchers]) watcher();
+}
 
 /** What a control tells the guides around it: that it is in reach, out of reach, detached, focused or not. */
 export function useGuides(): {join(member: Member): () => void; detached(member: Member): void; focused(member: Member): void; blurred(member: Member): void} {
@@ -115,7 +220,7 @@ export function seekFocus(target: () => Member | null | undefined, done: () => b
   tries.forEach((delay, index) => timers.push(setTimeout(() => {
     if (over) return;
     if (done()) { finish(); return; }
-    (target()?.node() as FocusNode | null | undefined)?.requestTVFocus?.();
+    focusHost(target()?.node());
     if (index === tries.length - 1) timers.push(setTimeout(finish, 300));
   }, delay)));
   return () => { stop(); };
@@ -126,7 +231,7 @@ type GuideNode = React.ComponentRef<typeof Vega.TVFocusGuideView>;
 
 const HISTORY = 24;
 /** Bounded retries while a freshly shown screen or closing Modal settles native layout. Stops immediately once focus lands. */
-const FRONT_FOCUS_TRIES: readonly number[] = [0, 60, 180, 350];
+const FRONT_FOCUS_TRIES: readonly number[] = [0, 60, 180, 350, 600];
 
 /** Pure check for whether two imperative destination arrays are identical. */
 export function sameDestinations(a: readonly unknown[] | null, b: readonly unknown[]): boolean {
@@ -211,11 +316,11 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
     // Anything already holding focus stays where it is. A landing inside this region is the
     // viewer's or the native guide's, and there is no window in which it is "put right": that
     // window was a second manager, and it could take a valid in-region landing away.
-    if (holder) return;
+    if (holderLive()) return;
     const intended = chosen();
     // No reachable control mounted yet: wait for the first member to join and claim focus.
     if (!intended) return;
-    const settled = () => !!holder;
+    const settled = () => holderLive();
     // Ask with bounded retries while focus is nowhere (e.g., while a Modal closes or layout settles);
     // seekFocus stops immediately via `watchers` as soon as any control takes focus.
     seeking.current = seekFocus(chosen, settled, FRONT_FOCUS_TRIES, () => { seeking.current = undefined; });
@@ -228,7 +333,7 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
     void Promise.resolve().then(decide);
   }, [decide]);
   const claimIfLost = useCallback(() => {
-    if (!holder) claim();
+    if (!holderLive()) claim();
   }, [claim]);
   // Coalesce member mount/unmount/focus bursts in a commit into one destination update so
   // mounting or covering N controls stays O(N) instead of O(N^2) and preserves the focused item.
@@ -290,8 +395,10 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
     claim();
     // The screen that was in front may still hold focus until it has gone.
     watchers.add(claimIfLost);
+    modalWatchers.add(claim);
     return () => {
       watchers.delete(claimIfLost);
+      modalWatchers.delete(claim);
       for (let around = parent; around; around = around.parent) around.fronts(-1);
       seeking.current?.();
       seeking.current = undefined;
@@ -346,8 +453,10 @@ const Guide = forwardRef<GuideNode, GuideProps>(function TVFocusGuideView(props,
         wrapped.current = {node, own};
         node.setDestinations = destinations => {
           const next = Array.isArray(destinations) ? [...destinations] : [];
+          // Drive Kepler's `TVFocusGuideView` exclusively through its reconciled `destinations`
+          // prop instead of firing synchronous `Commands.setDestinations` during mount before the
+          // Fabric host view is committed (which triggers `[UIManager::tryGetViewFromTag]` noise).
           setImperative(current => (sameDestinations(current, next) ? current : next));
-          own.call(node, next as never);
         };
       }
     }
@@ -355,6 +464,9 @@ const Guide = forwardRef<GuideNode, GuideProps>(function TVFocusGuideView(props,
     else if (ref) (ref as {current: GuideNode | null}).current = node;
   }, [ref, unwrap]);
   useEffect(() => unwrap, [unwrap]);
+  useEffect(() => {
+    if (unreachable) setImperative(current => (current === null ? current : null));
+  }, [unreachable]);
   // A guide given its destinations decides for itself; one the caller drives does not.
   const managing = props.autoFocus === true && props.destinations === undefined && imperative === null;
   return (

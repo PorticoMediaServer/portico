@@ -1047,3 +1047,118 @@ test('BUG-078: opening a full-screen route (Switch server) from an expanded rail
     await h.dispose();
   }
 });
+
+test('BUG-095: opening a full-screen route (Server settings) from Owner in the rail does not let TVShell rail Back swallow KEY_BACK while the rail opener is retained', async () => {
+  const h = await createTVShellHarness({initialDestination: {kind: 'home'}, platform: 'android'});
+  try {
+    const profileRailTestID = registryModule.focusTestID(ids.rail, ids.profile);
+    await h.engine.focus(profileRailTestID);
+    await h.engine.settle();
+    h.assertRailLockstep(true, 'rail open on Owner before opening Server settings');
+
+    // Open full-screen server-settings route (does NOT keep the rail visible).
+    // Even if TVLayerStack retains the rail opener so registry.capture() still mentions ids.rail,
+    // TVShell's surface-scoped rail Back handler MUST NOT intercept KEY_BACK when railVisible is false.
+    await h.openRoute({kind: 'server-settings', page: 'general'});
+    await h.engine.settle();
+
+    let serverSettingsBackCalled = 0;
+    const offPageBack = h.back.registerBack(() => {
+      serverSettingsBackCalled++;
+      return true;
+    }, {scope: 'shell'});
+    try {
+      assert.equal(h.back.dispatchBack(), true, 'KEY_BACK reaches server-settings/shell Back handler');
+      assert.equal(serverSettingsBackCalled, 1, 'TVShell rail Back did not swallow KEY_BACK on full-screen Server settings');
+    } finally {
+      offPageBack();
+    }
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('BUG-078 / BUG-095: useScreenEntry on Kepler retries bounded frames when initial focus is zero after Modal teardown and stops once landed', async () => {
+  const registry = registryModule.createFocusRegistry();
+  let focusCalls = 0;
+  let hostFocused = false;
+  const host = {
+    requestTVFocus() {
+      focusCalls++;
+      // Drop the very first request (simulating Kepler Modal teardown frame), succeed on the second.
+      if (focusCalls === 2) {
+        hostFocused = true;
+        registry.didFocus({regionId: 'server-chooser', childId: 'server-0'});
+      }
+    },
+  };
+  registry.configure({id: 'server-chooser', order: ['server-0']});
+  registry.attach({regionId: 'server-chooser', childId: 'server-0'}, host);
+
+  const frames: Array<() => void> = [];
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancel = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = (fn: FrameRequestCallback) => { frames.push(() => fn(0)); return frames.length; };
+  globalThis.cancelAnimationFrame = () => {};
+
+  const screenMod = await screenModule(new URL('../src-next/kit/layout/Screen.tsx', import.meta.url), {
+    react: React,
+    'react-native': {Platform: {OS: 'kepler', isTV: true}, Text: 'Text', View: 'View'},
+    '../../kit/theme': {useTheme: () => ({isTV: true, colors: {text: '#fff', textSecondary: '#aaa'}})},
+    '../../kit/shell/visual': {shellType: () => ({})},
+    '../../kit/focus': {useFocusRegistry: () => registry},
+    '../navigation/back': {registerBack: () => () => {}},
+  });
+
+  let onLayout: (() => void) | undefined;
+  const hookHost = createFabricHookHost(() => {
+    onLayout = screenMod.useScreenEntry({regionId: 'server-chooser', childId: 'server-0'}, () => true);
+  });
+  try {
+    await hookHost.mount();
+    // Simulate zero focus after closing TVProfileMenu Modal.
+    assert.equal(registry.capture(), undefined);
+    onLayout?.();
+    assert.equal(frames.length, 1, 'initial entry scheduled on next animation frame');
+    frames.shift()?.();
+    assert.equal(focusCalls, 1, 'first request sent while focus was zero');
+    assert.equal(hostFocused, false);
+    assert.equal(frames.length, 1, 'Kepler schedules confirmation retry when focus remained zero');
+    frames.shift()?.();
+    assert.equal(focusCalls, 2, 'retry lands focus after Modal teardown');
+    assert.equal(hostFocused, true);
+    assert.equal(frames.length, 0, 'confirmation loop stops immediately once focus lands');
+  } finally {
+    await hookHost.unmount();
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCancel;
+  }
+});
+
+test('BUG-090: Music library tabs region screenStart routes Right from Music rail directly into Timecode Sessions instead of stopping on Discover tab', async () => {
+  const registry = registryModule.createFocusRegistry();
+  const tabsId = 'music.tabs';
+  const shelfId = 'music.row.recently_added';
+  const cardId = 'album:timecode-sessions';
+  registry.mountRegion(tabsId, {});
+  registry.mountRegion(shelfId, {});
+  registry.configure({
+    id: tabsId,
+    entry: 'discover',
+    order: ['discover', 'artists', 'albums'],
+    edges: {left: ids.rail, down: shelfId},
+    screenStart: {regionId: shelfId, childId: cardId},
+    enabled: true,
+  });
+  registry.configure({
+    id: shelfId,
+    order: [cardId],
+    edges: {left: ids.rail, up: tabsId},
+    enabled: true,
+  });
+  registry.attach({regionId: tabsId, childId: 'discover'}, {requestTVFocus() {}});
+  registry.attach({regionId: shelfId, childId: cardId}, {requestTVFocus() {}});
+
+  const target = registry.fallbackReturnTo(ids.rail, 'left');
+  assert.deepEqual(target, {regionId: shelfId, childId: cardId}, 'fallbackReturnTo uses tabs.region.screenStart to jump straight to Timecode Sessions');
+});

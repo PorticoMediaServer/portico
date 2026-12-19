@@ -269,13 +269,16 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     // motion.html 4.2: the scrim's darkness follows the same timing as the slide, so closed and open cross-fade.
     opened.value = withTiming(value ? 1 : 0, motion.timing('standard'));
   }, [motion, opened, registry, shift]);
+  const railVisibleRef = useRef(false);
   useEffect(() => {
     const original = runtime.retirementSignal;
     if (original?.aborted) return;
-    // TV rail Back runs in the `surface` scope ONLY when the rail holds focus and no player/overlay is active,
-    // so overlays and expanded media take precedence and the rail still closes before any page Back handler.
+    const railHasLiveFocus = () => railVisibleRef.current && registry.capture()?.regionId === ids.rail;
+    // TV rail Back runs in the `surface` scope ONLY when the rail is visible, holds live attached
+    // focus, and no player/overlay is active — never when a full-screen route (e.g. Server Settings
+    // or Switch Server) unmounted the rail while TVLayerStack retains the rail opener for Back restore.
     const off = registerBack(() => {
-      if (original?.aborted || registry.capture()?.regionId !== ids.rail) return false;
+      if (original?.aborted || !railHasLiveFocus()) return false;
       clearRailHandoff();
       railRelease.current?.(); railRelease.current = undefined;
       const owner = pageOwner.current(), saved = owner === undefined ? undefined : pageFocus.current.get(owner);
@@ -298,20 +301,19 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
           }
         }
       }
-      if (!requested && registry.capture()?.regionId === ids.rail) {
+      if (!requested && railHasLiveFocus()) {
         requestNativeFocus(pageInRouteLayer.current ? routeLayer.current : baseLayer.current);
       }
       // Collapse immediately when focus already left the rail synchronously; otherwise TVRail's onFocusChange(false)
       // collapses both shell and rail in lockstep once native focus arrives on the page.
-      if (registry.capture()?.regionId !== ids.rail) expanded(false);
+      if (!railHasLiveFocus()) expanded(false);
       return true;
     }, {
       scope: 'surface',
       active: () => {
-        if (original?.aborted) return false;
+        if (original?.aborted || !railHasLiveFocus()) return false;
         const now = runtime.getSnapshot();
-        return !now.mediaExpanded && !tvListeningPresentRef.current && !now.selectionActive && !now.homeObscured
-          && registry.capture()?.regionId === ids.rail;
+        return !now.mediaExpanded && !tvListeningPresentRef.current && !now.selectionActive && !now.homeObscured;
       },
     });
     original?.addEventListener('abort', off, {once: true});
@@ -349,6 +351,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
    * page (Search is kept alive there) or a pushed page that keeps the rail. */
   const railShown = topLayer === 'page' ? snapshot.contentVisible !== false : routeRail;
   const railVisible = railShown && !snapshot.selectionActive && !chromeHidden;
+  railVisibleRef.current = railVisible;
   useLayoutEffect(() => {
     if (railVisible) return;
     clearRailHandoff();

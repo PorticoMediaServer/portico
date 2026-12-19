@@ -34,7 +34,7 @@ export function useTVServerSettings({ports, runtime, initialPage}: {ports: Nativ
     const original = runtime.retirementSignal;
     if (original?.aborted) return;
     const off = registerBack(() => {
-      const focused = registry.capture()?.regionId;
+      const focused = (registry.attachedFocus ? registry.attachedFocus() : registry.capture())?.regionId;
       return !!focused && focused !== column && focused !== ids.rail && lifetime.current() && registry.focus({regionId: column, childId: page});
     }, {
       scope: 'page',

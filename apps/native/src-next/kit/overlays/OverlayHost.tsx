@@ -166,9 +166,10 @@ export function useOverlayLifecycle(open: boolean, modal: boolean, dismiss: (rea
         else registry?.restore(opener);
       }
       releaseOpener?.();
-      // On tvOS, native Menu dismissal can hand focus to the underlying region's entry row on the
-      // frame after Modal teardown; confirm opener focus on the next frames if it drifted away.
-      if (shouldRestore && (Platform as typeof Platform | undefined)?.OS === 'ios' && (Platform as typeof Platform | undefined)?.isTV
+      // On tvOS and Vega Kepler, native Modal dismissal can drop or drift focus on the frame after
+      // RCTModalHostView teardown; confirm opener focus on the next frames if it did not land.
+      const os = (Platform as typeof Platform | undefined)?.OS as string | undefined;
+      if (shouldRestore && (os === 'ios' || os === 'kepler') && (Platform as typeof Platform | undefined)?.isTV
         && typeof requestAnimationFrame === 'function') {
         const confirm = (remaining: number) => {
           requestAnimationFrame(() => {
@@ -176,8 +177,10 @@ export function useOverlayLifecycle(open: boolean, modal: boolean, dismiss: (rea
             let stillCurrent = !returnPermit.current;
             try {if (returnPermit.current) stillCurrent = returnPermit.current();} catch {stillCurrent = false;}
             if (!stillCurrent) return;
-            const focusedNow = registry?.capture();
-            const landed = !!opener && !!focusedNow && focusedNow.regionId === opener.regionId && focusedNow.childId === opener.childId;
+            const focusedNow = registry?.attachedFocus ? registry.attachedFocus() : registry?.capture();
+            const landed = opener
+              ? !!focusedNow && focusedNow.regionId === opener.regionId && focusedNow.childId === opener.childId
+              : !!focusedNow;
             if (!landed) {
               if (target) focusTarget(target);
               else registry?.restore(opener);

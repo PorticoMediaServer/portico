@@ -350,9 +350,9 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
     if (searching) {settling.current = true; settleAim.current = undefined; setSearching(false); setQuery(''); setRestoreRevision(value => value + 1); return true;}
     // W-14: Back from anywhere in the page's content (its rows, or a custom page's own panels)
     // returns to that page in the column, never out of Settings.
-    const focused = registry.capture()?.regionId;
+    const focused = (registry.attachedFocus ? registry.attachedFocus() : registry.capture())?.regionId;
     if (theme.isTV && page && focused && focused !== column && focused !== searchField && focused !== ids.rail && !focused.startsWith(keyboard)) return registry.focus({regionId: column, childId: page.id});
-    if (registry.capture()?.regionId === rows && page) return registry.focus({regionId: column, childId: page.id});
+    if (focused === rows && page) return registry.focus({regionId: column, childId: page.id});
     if (page && page.id !== accountPages[0]?.id) {pageState.current = {...pageState.current, selected: accountPages[0].id}; setSelected(accountPages[0].id); registry.focus({regionId: column, childId: accountPages[0].id}); return true;}
     return false;
   }, [registry, column, rows, page, accountPages, searching, remoteSourcesPage, segmentsPage, theme.platform, theme.isTV, viewCurrent, searchField, keyboard, ids]);

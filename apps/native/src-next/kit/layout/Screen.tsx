@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useRef, type ReactNode} from 'react';
-import {Text, View, type StyleProp, type ViewStyle} from 'react-native';
+import {Platform, Text, View, type StyleProp, type ViewStyle} from 'react-native';
 import {useTheme} from '../../kit/theme';
 import {shellType} from '../../kit/shell/visual';
 import {useFocusRegistry} from '../../kit/focus';
@@ -27,16 +27,31 @@ export function useScreenEntry(target: FocusAddress | undefined, current: () => 
     frame.current = requestAnimationFrame(() => {
       frame.current = undefined;
       if (!current() || entered.current) return;
-      const before = registry.capture();
+      const before = registry.attachedFocus ? registry.attachedFocus() : registry.capture();
       if (!registry.focus({regionId, childId})) return;
       entered.current = true;
-      if (before && (before.regionId !== regionId || before.childId !== childId)) {
-        reaskFrame.current = requestAnimationFrame(() => {
-          reaskFrame.current = undefined;
-          if (!current()) return;
-          const now = registry.capture();
-          if (now?.regionId === before.regionId && now.childId === before.childId) registry.focus({regionId, childId});
-        });
+      const isKepler = (Platform as {OS?: string} | undefined)?.OS === 'kepler';
+      const needsConfirm = (before && (before.regionId !== regionId || before.childId !== childId))
+        || (isKepler && !before);
+      if (needsConfirm) {
+        const confirm = (remaining: number) => {
+          reaskFrame.current = requestAnimationFrame(() => {
+            reaskFrame.current = undefined;
+            if (!current()) return;
+            const now = registry.attachedFocus ? registry.attachedFocus() : registry.capture();
+            const landed = !!now && now.regionId === regionId && now.childId === childId;
+            if (landed) return;
+            const stuckOnBefore = !!before && now?.regionId === before.regionId && now.childId === before.childId;
+            const stuckZeroFocus = isKepler && !now;
+            if (stuckOnBefore || stuckZeroFocus) {
+              registry.focus({regionId, childId});
+              const after = registry.attachedFocus ? registry.attachedFocus() : registry.capture();
+              const landedNow = !!after && after.regionId === regionId && after.childId === childId;
+              if (!landedNow && remaining > 0) confirm(remaining - 1);
+            }
+          });
+        };
+        confirm(isKepler ? 2 : 0);
       }
     });
   }, [current, registry, regionId, childId]);
