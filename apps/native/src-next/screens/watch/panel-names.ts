@@ -1,5 +1,6 @@
 import {qualityControlModel, type TextEnvironment} from '../../../../../packages/client-core/src/presentation/kit-model';
-import {qualityOptionSelected} from '../../../../../packages/client-core/src/playback-v1/quality';
+import {qualityLadder, qualityOptionSelected, type QualityOption} from '../../../../../packages/client-core/src/playback-v1/quality';
+import {qualityPresentation} from '../../../../../packages/client-core/src/playback-v1/quality-presentation';
 import {videoTrackName, videoTrackWords} from '../../../../../packages/client-core/src/video-track-labels';
 import {defaultI18n} from '../../../../../packages/i18n/src';
 import {sameFence} from '../../../../../packages/player-core/src';
@@ -12,6 +13,21 @@ import {reconciledPlaybackLosses} from '../../../../../packages/client-core/src/
 export function createNativeWatchPanelNames(text: TextEnvironment): NativeWatchPanelNames {
   const words = videoTrackWords(defaultI18n.t, text.locale);
   const unnamed = (rows: readonly {id: string}[], id: string) => text.t('next.kit.track', {number: Math.max(0, rows.findIndex(row => row.id === id)) + 1});
+  const qualityName = (choice: QualityOption, source?: Parameters<NativeWatchPanelNames['quality']>[1]) => {
+    if (choice.mode === 'cd-quality') return {primary: defaultI18n.t('quality.cdQuality'), unavailable: choice.applicable === false};
+    const step = choice.mode === 'fixed' && choice.id ? qualityLadder.find(rung => rung.id === choice.id) : undefined;
+    const height = choice.maxHeight ?? step?.height;
+    const bitrateKbps = choice.maxVideoBitrateKbps ?? step?.videoKbps;
+    if (choice.mode === 'limit' && !height && !bitrateKbps && choice.maxAudioBitrateKbps) {
+      return {primary: defaultI18n.t('pref.unit.kbps', {value: choice.maxAudioBitrateKbps}), unavailable: choice.applicable === false};
+    }
+    const model = qualityControlModel({
+      choice: choice.mode === 'fixed' || choice.mode === 'limit' ? {kind: 'fixed', height, bitrateKbps} : {kind: choice.mode},
+    }, 'viewer', text);
+    const primary = step ? qualityPresentation(step.id, choice.sameAsOriginal === true, defaultI18n).label : model.optionName;
+    const details = [...model.detail.map(part => part.text), ...(choice.sameAsOriginal ? [defaultI18n.t('quality.sameAsOriginal')] : [])];
+    return {primary, secondary: details.join(' · ') || undefined, unavailable: choice.applicable === false};
+  };
   return {
     audio: (track, source) => {
       const version = source.options?.versions.find(value => value.id === source.session?.versionId);
@@ -30,11 +46,7 @@ export function createNativeWatchPanelNames(text: TextEnvironment): NativeWatchP
       const name = videoTrackName({...track, source: origin}, words);
       return {primary: name.first || unnamed(rows, track.id), secondary: name.rest || undefined};
     },
-    quality: choice => {
-      if (choice.mode === 'cd-quality') return {primary: defaultI18n.t('quality.cdQuality'), unavailable: choice.applicable === false};
-      const model = qualityControlModel({choice: choice.mode === 'fixed' || choice.mode === 'limit' ? {kind: 'fixed', height: choice.maxHeight} : {kind: choice.mode}}, 'viewer', text);
-      return {primary: model.optionName, secondary: model.detail.map(part => part.text).join(' · ') || undefined, unavailable: choice.applicable === false};
-    },
+    quality: (choice, source) => qualityName(choice, source),
     // tv-player 4 / phone-player 3: the audio footer names what this device loses,
     // and the quality footer says what the server is doing with the picture.
     audioFooter: source => {
@@ -56,9 +68,7 @@ export function createNativeWatchPanelNames(text: TextEnvironment): NativeWatchP
       if (!plan) return [];
       const inForce = source.session?.presentation.quality;
       const option = source.options?.qualities.find(value => qualityOptionSelected(value, inForce));
-      const label = option
-        ? option.mode === 'cd-quality' ? defaultI18n.t('quality.cdQuality') : qualityControlModel({choice: option.mode === 'fixed' || option.mode === 'limit' ? {kind: 'fixed', height: option.maxHeight} : {kind: option.mode}}, 'viewer', text).optionName
-        : undefined;
+      const label = option ? qualityName(option, source).primary : undefined;
       return [plan.mode === 'direct' ? defaultI18n.t('player.quality.playingOriginal') : defaultI18n.t('player.quality.converting', {quality: label ?? defaultI18n.t('player.opt.automatic')}),
         ...(plan.streams.some(stream => stream.reasons.includes('transcoding_disabled')) ? [defaultI18n.t('player.quality.conversionOff')] : [])];
     },

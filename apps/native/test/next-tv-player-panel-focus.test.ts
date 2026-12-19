@@ -6,6 +6,13 @@ import {loadWatchChrome} from './helpers/load-watch-chrome.mjs';
 import {screenModule} from './helpers/screen-harness.mjs';
 import {stubsFrom} from './helpers/stubs-from.mjs';
 import {act, createFabricHookHost} from './helpers/fabric-hooks.mjs';
+import {tvFocusEngine} from './helpers/tv-focus-engine.mjs';
+import {liveOverlayPaint} from './helpers/screen-harness.mjs';
+import * as useHostRefModule from '../src-next/kit/focus/useHostRef.ts';
+import * as cellNav from '../src-next/kit/focus/cell-navigation.ts';
+import * as controlModel from '../src-next/kit/controls/control-model.ts';
+import {createTheme} from '../src-next/kit/theme';
+import {focusSpec} from '@portico/design';
 import * as playerCore from '../../../packages/player-core/src/index.ts';
 import {parseOptions} from '../../../packages/client-core/src/playback-v1/types.ts';
 import {channelSeconds} from '../../../packages/client-core/src/playback/linear-protocol.ts';
@@ -289,7 +296,7 @@ test('TV WatchPanels enters the active section target directly on landing with n
   }
 });
 
-test('TVPanelSlide gates descendant paint interactivity and omits autoFocus so child FocusRegion destinations own entry', async () => {
+test('TVPanelSlide gates descendant paint interactivity and keeps autoFocus so tvOS unblocks and Android TV never traps on wrapper', async () => {
   const animations: ((done: boolean) => void)[] = [];
   const motion = {reduce: false, timing: () => ({duration: 0})};
   let transitionContext: any, transitionValue: any;
@@ -327,16 +334,93 @@ test('TVPanelSlide gates descendant paint interactivity and omits autoFocus so c
   try {
     const guideBefore = slideTree.props.children;
     assert.equal(guideBefore.type, 'TVFocusGuideView');
-    assert.equal(guideBefore.props.autoFocus, undefined, 'TVPanelSlide does not set autoFocus that fights child FocusRegion');
+    assert.equal(guideBefore.props.autoFocus, true, 'TVPanelSlide keeps autoFocus so tvOS lifts isTVSelectable when interactive turns true (BUG-063)');
     assert.equal(guideBefore.props.focusable, false, 'TVFocusGuideView stays non-focusable while sliding in');
     assert.equal(guideBefore.props.children.type, 'OverlayPaintProvider');
     assert.equal(guideBefore.props.children.props.mode.interactive, false, 'panel descendants are inert while sliding in');
     await act(async () => {animations.at(-1)!(true); await host.flush();});
     const guideAfter = slideTree.props.children;
+    assert.equal(guideAfter.props.autoFocus, true, 'TVPanelSlide keeps autoFocus after landing');
     assert.equal(guideAfter.props.focusable, true, 'TVFocusGuideView becomes focusable once slide lands');
     assert.equal(guideAfter.props.children.props.mode.interactive, true, 'panel descendants become interactive once slide lands');
   } finally {
     await host.unmount();
+  }
+});
+
+test('BUG-063: TVPanelSlide + held entryPolicy=entry FocusRegion without destinations allows full D-pad Up/Down/Select after landing on both tvOS and Android TV', async () => {
+  for (const platform of ['tvos', 'android'] as const) {
+    const engine = await tvFocusEngine({platform, width: 1920, height: 1080});
+    const R = engine.React;
+    const react = {...R, default: R};
+    const e = R.createElement;
+    const theme = createTheme({isTV: true, width: 1920});
+    const motion = {reduce: false, transforms: true, timing: () => ({duration: 0})};
+    const paintMod = await screenModule(new URL('../src-next/kit/overlays/OverlayPaintContext.tsx', import.meta.url), {react});
+    const coveredMod = await screenModule(new URL('../src-next/kit/focus/CoveredLayer.tsx', import.meta.url), {
+      react, 'react-native': engine.native, 'react-native-reanimated': engine.animated, '../theme': {useTheme: () => theme},
+    });
+    const focusRegionMod = await screenModule(new URL('../src-next/kit/focus/FocusRegion.tsx', import.meta.url), {
+      react, 'react-native': engine.native, 'react-native-reanimated': engine.animated,
+      '../theme': {useTheme: () => theme}, './registry': registryModule, './cell-navigation': cellNav,
+      './CoveredLayer': coveredMod, './useHostRef': useHostRefModule,
+    });
+    const focus = {...registryModule, ...focusRegionMod, ...coveredMod};
+    const {Focusable} = await screenModule(new URL('../src-next/kit/controls/Focusable.tsx', import.meta.url), {
+      react, 'react-native': engine.native, 'react-native-reanimated': engine.animated,
+      '@portico/design': {focusSpec, fieldSpec: {focusGlow: true}},
+      '../theme': {useTheme: () => theme}, '../useMotion': {useMotion: () => motion},
+      './control-model': controlModel, './useFocusedMenu': {useFocusedMenu() {}},
+      '../overlays/OverlayHost': {useInTopLayer: () => true},
+      '../overlays/OverlayPaintContext': paintMod, '../focus': focus,
+      '../dev-observation': {useNativeObservation: (_facts: unknown, ref: unknown) => ({ref, recordFocus() {}, recordDeclaredStyle() {}})},
+    });
+    const slideAnimations: Array<(done: boolean) => void> = [];
+    const animatedWithTiming = {
+      ...engine.animated,
+      withTiming: (value: number, _config: unknown, done?: (complete: boolean) => void) => {if (done) slideAnimations.push(done); return value;},
+      runOnJS: (run: (...args: any[]) => void) => run,
+    };
+    const {TVPanelTransition, TVPanelSlide, useTVPanelInteractive} = await screenModule(new URL('../src-next/kit/overlays/TVPanelMotion.tsx', import.meta.url), {
+      react, 'react-native': engine.native, 'react-native-reanimated': animatedWithTiming,
+      '../useMotion': {useMotion: () => motion},
+      './native-dismissal': {useNativeModalPresence: () => ({mounted: true, visible: true, onDismiss() {}})},
+      './OverlayPaintContext': paintMod,
+    });
+    const registry = registryModule.createFocusRegistry();
+    const pressed: string[] = [];
+    function Drawer() {
+      const interactive = useTVPanelInteractive();
+      return e(focus.FocusRegion, {
+        id: 'watch-panel', hold: true, orientation: 'vertical', entry: 'row-1', entryPolicy: 'entry', enabled: interactive,
+        style: {width: 640, height: 600},
+      },
+      e(Focusable, {focusId: 'row-1', testID: 'row-1', preferredFocus: interactive, onPress: () => pressed.push('row-1'), style: {width: 600, height: 60}}, 'Audio 1'),
+      e(Focusable, {focusId: 'row-2', testID: 'row-2', onPress: () => pressed.push('row-2'), style: {width: 600, height: 60}}, 'Audio 2'),
+      e(Focusable, {focusId: 'row-3', testID: 'row-3', onPress: () => pressed.push('row-3'), style: {width: 600, height: 60}}, 'Quality'));
+    }
+    try {
+      await engine.render(e(focus.FocusProvider, {registry},
+        e(paintMod.OverlayPaintProvider, {mode: liveOverlayPaint.useOverlayPaintMode()},
+          e(TVPanelTransition, {open: true, onExited() {}},
+            e(TVPanelSlide, {width: 640, style: {position: 'absolute', right: 0, top: 0, bottom: 0, width: 640}},
+              e(Drawer, {}))))));
+      assert.equal(engine.focused, undefined, `${platform}: panel stays inert while sliding in`);
+      assert.ok(slideAnimations.length > 0, `${platform}: slide animation started`);
+      slideAnimations.at(-1)!(true);
+      await engine.settle();
+      assert.equal(engine.focused, 'row-1', `${platform}: focus lands directly on entry row after slide lands`);
+      await engine.press('down');
+      assert.equal(engine.focused, 'row-2', `${platform}: D-pad Down moves to second row (no focus trap)`);
+      await engine.press('down');
+      assert.equal(engine.focused, 'row-3', `${platform}: D-pad Down moves to third row`);
+      await engine.press('select');
+      assert.deepEqual(pressed, ['row-3'], `${platform}: Select activates focused row`);
+      await engine.press('up');
+      assert.equal(engine.focused, 'row-2', `${platform}: D-pad Up moves back up`);
+    } finally {
+      await engine.unmount();
+    }
   }
 });
 

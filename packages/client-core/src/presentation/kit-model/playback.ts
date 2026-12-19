@@ -99,7 +99,7 @@ export function sessionFactParts(facts: SessionFacts, env: TimeEnvironment): rea
 }
 
 export type QualityFacts = Readonly<{
-  choice: Readonly<{kind: 'automatic'}> | Readonly<{kind: 'original'}> | Readonly<{kind: 'fixed'; height?: number}>;
+  choice: Readonly<{kind: 'automatic'}> | Readonly<{kind: 'original'}> | Readonly<{kind: 'fixed'; height?: number; bitrateKbps?: number}>;
   /** Current decoded/delivered picture only. Never the policy ceiling or source-file resolution. */
   observedHeight?: number;
   policy?: Readonly<{network: 'home' | 'away' | 'unknown'; maxHeight?: number}>;
@@ -108,13 +108,17 @@ export type QualityControlModel = Readonly<{label: string; parts: readonly FactP
 
 export function qualityControlModel(facts: QualityFacts, audience: 'viewer' | 'owner', env: TextEnvironment): QualityControlModel {
   const {t} = env, observed = heightText(facts.observedHeight, t), fixed = facts.choice.kind === 'fixed' ? heightText(facts.choice.height, t) : undefined;
+  const fixedBitrate = facts.choice.kind === 'fixed' && positive(facts.choice.bitrateKbps) ? bitRateText(facts.choice.bitrateKbps * 1000, t) : undefined;
   const automatic = facts.choice.kind === 'automatic';
   const label = automatic ? observed ? t('next.kit.quality.autoNow', {quality: observed}) : t('next.kit.quality.auto') : facts.choice.kind === 'original' ? t('next.kit.quality.original') : fixed;
   const ceiling = heightText(facts.policy?.maxHeight, t);
   return Object.freeze({label: label ?? '',
     parts: compact(automatic ? [part('mode', t('next.kit.quality.auto'), 'context'), observed ? part('observed-quality', observed) : undefined] : [label ? part(fixed ? 'fixed-quality' : 'mode', label) : undefined]),
     optionName: automatic ? t('next.kit.quality.automatic') : label ?? '',
-    detail: compact([automatic && observed ? part('observed-quality', t('next.kit.quality.adjusts', {quality: observed}), 'supplement') : facts.choice.kind === 'original' ? part('original', t('next.kit.quality.originalDetail'), 'supplement') : undefined]),
+    detail: compact([automatic && observed ? part('observed-quality', t('next.kit.quality.adjusts', {quality: observed}), 'supplement')
+      : facts.choice.kind === 'original' ? part('original', t('next.kit.quality.originalDetail'), 'supplement')
+      : fixedBitrate ? part('bitrate', fixedBitrate, 'supplement')
+      : undefined]),
     footer: compact([ceiling && facts.policy?.network !== 'unknown' && (facts.policy?.network === 'home' || audience === 'owner') ? part('network-limit', t(facts.policy?.network === 'away' ? 'next.kit.quality.away' : 'next.kit.quality.home', {quality: ceiling}), 'supplement') : undefined]),
   });
 }

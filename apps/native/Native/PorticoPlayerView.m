@@ -69,6 +69,7 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
 - (void)pictureInPictureChanged:(NSDictionary *)change {NSMutableDictionary *body=[change mutableCopy];body[@"lease"]=_lease?:@"";body[@"binding"]=_activePictureBinding?:_pictureInPictureBinding?:NSNull.null;body[@"requestId"]=@(_submittedPictureRequest);if(_controller.onPictureInPicture)_controller.onPictureInPicture(body);}
 /** A change applies to the video playing now: the controller is re-told at once. */
 - (void)setAutoPictureInPicture:(BOOL)value {if(value==_autoPictureInPicture)return;_autoPictureInPicture=value;[self preparePictureInPicture];}
+- (void)setSubtitleBottomInset:(CGFloat)value {CGFloat next=(isfinite(value)&&value>0)?value:0;if(next==_subtitleBottomInset)return;_subtitleBottomInset=next;[self setNeedsLayout];}
 - (void)setPictureInPictureRequest:(NSInteger)value {if(value==_pictureInPictureRequest)return;_pictureInPictureRequest=value;
  // React may assign the request counter before its companion binding prop. Settle both
  // on the same main loop, then check the actual source-ready native binding again.
@@ -143,7 +144,11 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
  _richSubtitle.frame=video;CGFloat width=video.size.width*0.9;
  [self styleSubtitle:MAX(12,MIN(40,video.size.width*0.035))];
  CGSize size=[_subtitle sizeThatFits:CGSizeMake(width,video.size.height*0.6)];CGFloat height=MIN(size.height+8,video.size.height*0.6);
- _subtitle.frame=CGRectMake(CGRectGetMidX(video)-width/2,(([_controller.subtitleCue[@"top"]boolValue]||[_controller.subtitleStyle[@"position"] isEqual:@"top"])?MAX(CGRectGetMinY(video)+8,self.safeAreaInsets.top):CGRectGetMaxY(video)-MAX(8,video.size.height*([_controller.subtitleStyle[@"position"] isEqual:@"raised"]?.20:.08))-height),width,height);
+ CGFloat baseInset=MAX(8,video.size.height*([_controller.subtitleStyle[@"position"] isEqual:@"raised"]?.20:.08));
+ CGFloat letterboxBottom=MAX(0,CGRectGetMaxY(self.bounds)-CGRectGetMaxY(video));
+ CGFloat hudInset=(_subtitleBottomInset>0&&isfinite(_subtitleBottomInset))?MAX(0,_subtitleBottomInset-letterboxBottom):0;
+ CGFloat bottomInset=MIN(MAX(baseInset,hudInset),MAX(baseInset,video.size.height-height-8));
+ _subtitle.frame=CGRectMake(CGRectGetMidX(video)-width/2,(([_controller.subtitleCue[@"top"]boolValue]||[_controller.subtitleStyle[@"position"] isEqual:@"top"])?MAX(CGRectGetMinY(video)+8,self.safeAreaInsets.top):CGRectGetMaxY(video)-bottomInset-height),width,height);
 }
 // The display is matched to the title by the controller before the title is announced ready
 // (it used to be asked for here, at the first frame, when the title was already playing).
@@ -190,4 +195,5 @@ RCT_EXPORT_VIEW_PROPERTY(lease,NSString)
 RCT_EXPORT_VIEW_PROPERTY(pictureInPictureRequest,NSInteger)
 RCT_EXPORT_VIEW_PROPERTY(pictureInPictureBinding,NSDictionary)
 RCT_EXPORT_VIEW_PROPERTY(autoPictureInPicture,BOOL)
+RCT_EXPORT_VIEW_PROPERTY(subtitleBottomInset,CGFloat)
 @end

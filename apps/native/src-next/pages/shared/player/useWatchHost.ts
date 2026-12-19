@@ -316,6 +316,15 @@ export function useWatchHost({authority, current, playback, outlet, runtime, con
     }
     return {opacity: 1};
   });
+  // TV captions clear the visible bottom transport HUD without disturbing the measured picture slot.
+  const tvHudSubtitleInset = expanded && isTV && !panelOpen && state.visible && !state.panelReturning
+    && waitingBottomInset > 0 && source.playback.phase !== 'error'
+    && !(bindings.postPlay && showsOwnEnd(source.playback.phase, source.playback.itemId, source.queue.view))
+    ? Math.round((waitingBottomInset + 16) * (television?.canvas.scale ?? 1)) : 0;
+  useEffect(() => {
+    outlet.setSubtitleInset?.(tvHudSubtitleInset);
+  }, [outlet, tvHudSubtitleInset]);
+  useEffect(() => () => {outlet.setSubtitleInset?.(0);}, [outlet]);
   // states 11: one failure names one exact fence, session and place. The hook is
   // declared above every conditional return; it only ever captures with a valid fence.
   const failureRef = useRef<{key: string; failure: NativePlaybackFailure} | undefined>(undefined);

@@ -9,7 +9,7 @@ import {createFabricHookHost} from './helpers/fabric-hooks.mjs';
 import {screenModule} from './helpers/screen-harness.mjs';
 
 type Host = {nativeTag: number; requestTVFocus(): void};
-async function focusModule(isTV = true, os: 'android' | 'ios' = 'android') {
+async function focusModule(isTV = true, os: 'android' | 'ios' | 'kepler' = 'android') {
   const contexts: {current: unknown}[] = [];
   const controlledReact = {...React, default: React,
     createContext: (current: unknown) => {const context = {current}; contexts.push(context); return context;},
@@ -424,4 +424,69 @@ test('BUG-007 (Android TV): useFocusTarget self-clamps declared boundary stops o
     bound.ref(freeHost); await freeDriver.flush();
     assert.equal(bound.nextFocusDown, undefined, 'multi-child free region preserves internal vertical search');
   } finally {await freeDriver.unmount();}
+});
+
+test('BUG-063: tvOS entryPolicy=entry FocusRegion without destinations always sends setDestinations([]) on focus entry even when initial entry handle was null, and Vega skips the tvOS two-commit hold', async () => {
+  // 1. tvOS: mount entryPolicy=entry region BEFORE entry child attaches (initial handle=null), then focus enters.
+  const {mod: tvosMod, contexts: tvosContexts} = await focusModule(true, 'ios');
+  const tvosRegistry = registryModule.createFocusRegistry();
+  tvosContexts[0]!.current = tvosRegistry;
+  const tvosSent: number[][] = [];
+  const tvosGuide = {nativeTag: 501, requestTVFocus() {}, setDestinations: (handles: number[]) => tvosSent.push(handles)};
+  let outer: any, native: any;
+  const root = createFabricHookHost(() => {
+    outer = tvosMod.FocusRegion.render({id: 'watch-panel', hold: true, entry: 'choice-1', entryPolicy: 'entry', children: null}, null);
+  });
+  await root.mount();
+  const host = createFabricHookHost(() => {native = outer.type.render(outer.props, null);});
+  await host.mount();
+  try {
+    native.props.ref(tvosGuide); await host.flush();
+    assert.deepEqual(tvosSent, [[]], 'initial mount with unresolved entry sent [] while autoFocus=true');
+    assert.equal(native.props.autoFocus, true);
+    const choiceNode = {nativeTag: 502, requestTVFocus() {}} as unknown as Host;
+    tvosRegistry.attach({regionId: 'watch-panel', childId: 'choice-1'}, choiceNode);
+    // Focus arrives directly before a separate non-null destination commit or with null cached handle:
+    // reset sent count after entry attaches or test immediate didFocus while handle is still null.
+    tvosRegistry.attach({regionId: 'watch-panel', childId: 'choice-1'}, null);
+    await host.flush();
+    const sentBeforeEnter = tvosSent.length;
+    tvosRegistry.didFocus({regionId: 'watch-panel', childId: 'choice-1'});
+    await host.flush();
+    assert.ok(tvosSent.length > sentBeforeEnter, 'clearingEntryGuide MUST send setDestinations([]) even when previous handle was null so tvOS removes self.focusGuide');
+    assert.deepEqual(tvosSent.at(-1), []);
+    assert.equal(native.props.autoFocus, false);
+    assert.equal(native.props.destinations, undefined);
+  } finally {
+    native.props.ref(null);
+    await host.unmount();
+    await root.unmount();
+  }
+
+  // 2. Vega Kepler: skips tvOS-only clearingEntryGuide two-commit emptyDestinations hold.
+  const {mod: vegaMod, contexts: vegaContexts} = await focusModule(true, 'kepler');
+  const vegaRegistry = registryModule.createFocusRegistry();
+  vegaContexts[0]!.current = vegaRegistry;
+  const vegaGuide = {nativeTag: 601, requestTVFocus() {}, setDestinations() {}};
+  let vOuter: any, vNative: any;
+  const observedVegaDests: unknown[] = [];
+  const vRoot = createFabricHookHost(() => {
+    vOuter = vegaMod.FocusRegion.render({id: 'watch-panel', hold: true, entry: 'choice-1', entryPolicy: 'entry', children: null}, null);
+  });
+  await vRoot.mount();
+  const vHost = createFabricHookHost(() => {
+    vNative = vOuter.type.render(vOuter.props, null);
+    observedVegaDests.push(vNative.props.destinations);
+  });
+  await vHost.mount();
+  try {
+    vNative.props.ref(vegaGuide); await vHost.flush();
+    vegaRegistry.didFocus({regionId: 'watch-panel', childId: 'choice-1'});
+    await vHost.flush();
+    assert.ok(observedVegaDests.every(d => d === undefined), 'Vega never receives emptyDestinations prop during entry focus clear');
+  } finally {
+    vNative.props.ref(null);
+    await vHost.unmount();
+    await vRoot.unmount();
+  }
 });

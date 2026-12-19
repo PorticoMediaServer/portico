@@ -30,6 +30,7 @@ import com.facebook.react.uimanager.annotations.ReactProp
 internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
   val surface = SurfaceView(context)
   private val subtitle = TextView(context)
+  private var subtitleBottomInset = 0f
   private val suppliedSurface: () -> android.view.Surface? = { surface.holder.surface }
   private val binding = PorticoSurfaceBinding<ExoPlayer>(
     visible = { active ->
@@ -77,6 +78,13 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
   /** Shows [player]'s picture here (or nothing). A surface belongs to one player at a time. */
   fun show(player: ExoPlayer?) = binding.show(player)
 
+  fun setSubtitleBottomInset(value: Float) {
+    val next = if (value.isFinite() && value > 0f) value else 0f
+    if (subtitleBottomInset == next) return
+    subtitleBottomInset = next
+    place(PorticoPlaybackController.shared)
+  }
+
   fun shows(player: ExoPlayer?): Boolean = binding.shows(player)
 
   fun update(controller: PorticoPlaybackController?, active: Boolean) {
@@ -113,8 +121,11 @@ internal class PorticoVideoStage(context: Context) : FrameLayout(context) {
     subtitle.measure(MeasureSpec.makeMeasureSpec(line, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec((h * 0.6f).toInt(), MeasureSpec.AT_MOST))
     val textHeight = subtitle.measuredHeight
     val x = left + (w - line) / 2
+    val bottomInset = PorticoMpvSupport.captionBottomClearance(
+      controller?.subtitleStyle, height, top, h, textHeight, density, subtitleBottomInset
+    )
     val y = if (PorticoMpvSupport.captionAtTop(controller?.subtitleStyle, controller?.subtitleCue?.top == true)) top + (8 * density).toInt()
-      else top + h - Math.max((8 * density).toInt(), (h * PorticoMpvSupport.captionBottomInset(controller?.subtitleStyle)).toInt()) - textHeight
+      else top + h - bottomInset - textHeight
     subtitle.layout(x, y, x + line, y + textHeight)
   }
 
@@ -177,6 +188,8 @@ internal class PorticoPlayerView(private val reactContext: ThemedReactContext) :
     autoPictureInPicture = value
     attach()
   }
+
+  fun setSubtitleBottomInset(value: Float) = stage.setSubtitleBottomInset(value)
 
   fun snapshotTarget(expected: Map<String, Any?>): PorticoSnapshotTarget? {
     val controller = PorticoPlaybackController.shared ?: return null
@@ -300,6 +313,9 @@ class PorticoPlayerManager : SimpleViewManager<FrameLayout>() {
 
   @ReactProp(name = "autoPictureInPicture", defaultBoolean = true)
   fun setAutoPictureInPicture(view: FrameLayout, automatic: Boolean) = (view as PorticoPlayerView).setAutoPictureInPicture(automatic)
+
+  @ReactProp(name = "subtitleBottomInset", defaultFloat = 0f)
+  fun setSubtitleBottomInset(view: FrameLayout, inset: Float) = (view as PorticoPlayerView).setSubtitleBottomInset(inset)
 }
 
 /**
