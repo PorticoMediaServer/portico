@@ -256,19 +256,29 @@ export class NativeServerSignIn {
       if (!candidates.length) throw new CodedError('route_unavailable', 'This server has no reachable address yet.');
       const fatal = (error: unknown) => {
         if (!error || typeof error !== 'object') return false;
-        const {name, code} = error as {name?: unknown; code?: unknown};
-        return name === 'AbortError' || code === 'cancelled' || code === 'challenge_not_proven' || code === 'identity_mismatch'
+        const {code} = error as {name?: unknown; code?: unknown};
+        return code === 'challenge_not_proven' || code === 'identity_mismatch'
           || code === 'first_contact_required' || code === 'certificate_untrusted' || code === 'certificate_changed';
       };
       const knownRoutes = knownServerRoutes(await nativeAppSessions.read()); this.assertCurrent();
-      const winner = await raceServerInspect(candidates, async (address, signal) => {
-        const pin = await inspectDirectServer(address, env, signal); this.assertCurrent();
-        // In place of the old server's signed challenge proof: a server answering at the listed
-        // address with any other id or key is refused here, before any note is asked for.
-        if (pin.serverId !== server.id || pin.publicKey !== server.publicKey) throw new CodedError('challenge_not_proven', challengeNotProven);
-        assertFirstContactIdentity(address, pin, {knownRoutes}); this.assertCurrent();
-        return pin;
-      }, {signal: this.controller.signal, policy: env.policy?.(), source: 'listed', isFatal: error => fatal(error) || !this.current() || this.controller.signal.aborted});
+      let winner: Awaited<ReturnType<typeof raceServerInspect<ServerPin>>>;
+      try {
+        winner = await raceServerInspect(candidates, async (address, signal) => {
+          const pin = await inspectDirectServer(address, env, signal); this.assertCurrent();
+          // In place of the old server's signed challenge proof: a server answering at the listed
+          // address with any other id or key is refused here, before any note is asked for.
+          if (pin.serverId !== server.id || pin.publicKey !== server.publicKey) throw new CodedError('challenge_not_proven', challengeNotProven);
+          assertFirstContactIdentity(address, pin, {knownRoutes}); this.assertCurrent();
+          return pin;
+        }, {signal: this.controller.signal, policy: env.policy?.(), source: 'listed', isFatal: error => fatal(error) || !this.current() || this.controller.signal.aborted});
+      } catch (failure) {
+        // A per-candidate transport abort while the caller did not cancel is an unreachable server, never a silent cancel.
+        if (this.current() && !this.controller.signal.aborted && failure && typeof failure === 'object'
+          && ((failure as {name?: unknown}).name === 'AbortError' || (failure as {code?: unknown}).code === 'cancelled')) {
+          throw new CodedError('route_unavailable', 'The server did not answer.');
+        }
+        throw failure;
+      }
       this.assertCurrent();
       const expected = accountExpectation(account);
       const source = nativeHostedSource(hostedUrl, credentials, account.account.id, expected);

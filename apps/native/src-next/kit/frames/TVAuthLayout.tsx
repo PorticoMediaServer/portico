@@ -37,7 +37,7 @@ export function TVAccountCanvas({children, testID, shape = 'side', onAccessibili
 
 type TVAuthLayoutProps = Pick<StateLayoutProps, 'title' | 'body' | 'children' | 'testID' | 'beforeActions' | 'kicker' |
   'primaryAction' | 'secondaryAction' | 'additionalActions' | 'detailsAction' | 'avoidKeyboard'> & {
-  eyebrow?: string; portico?: boolean; aside?: React.ReactNode;
+  eyebrow?: string; portico?: boolean; aside?: React.ReactNode; onAccessibilityEscape?: () => void;
 };
 
 /** Account fields keep the mock's width and one shared gap before the actions. */
@@ -47,7 +47,7 @@ export function TVAccountFields({children}: {children: React.ReactNode}) {
 
 /** connect36 / auth8: every account form uses this column and type rhythm. */
 export function TVAuthLayout({title, eyebrow, body, children, portico, aside, testID, beforeActions, kicker,
-  primaryAction, secondaryAction, additionalActions, detailsAction}: TVAuthLayoutProps) {
+  primaryAction, secondaryAction, additionalActions, detailsAction, onAccessibilityEscape}: TVAuthLayoutProps) {
   const theme = useTheme(), window = useWindowDimensions(), [primaryHost, setPrimaryHost] = useState<View | null>(null);
   const primaryReady = !!primaryAction && !primaryAction.disabled && !primaryAction.loading;
   // One array per aim, so the guide is not sent its destinations again on every keystroke.
@@ -60,7 +60,7 @@ export function TVAuthLayout({title, eyebrow, body, children, portico, aside, te
     flattenedStyle: typeof __DEV__ !== 'undefined' && __DEV__ ? StyleSheet.flatten(titleStyle) : undefined,
     declaredStyleComplete: typeof __DEV__ !== 'undefined' && __DEV__ ? true : undefined}, undefined, revision);
   const actions = [primaryAction, secondaryAction, ...(additionalActions ?? []), detailsAction].filter(item => item !== undefined);
-  return <TVAccountCanvas testID={testID}>
+  return <TVAccountCanvas testID={testID} onAccessibilityEscape={onAccessibilityEscape}>
     {/* The scroll view starts at the window edge and pads the column in, so a focused control's ring, scale and
         glow are never clipped at the column's own edge. */}
     <ScrollView style={{position: 'absolute', left: 0, top: 0, bottom: 0, width: theme.layout.gutter.tvAuth * 2 + tvAccountSpec.column}}

@@ -1001,7 +1001,8 @@ export class NativePlaybackRuntime {
     const seekWindow = playback.channel && playback.linear ? {startSeconds: channelSeconds(playback.linear.media.windowStartUs), endSeconds: channelSeconds(playback.linear.media.windowEndUs)} : undefined;
     const channelGuide = this.channels?.guideFor(fence);
     const queuedItem = fence?.kind === 'queue' ? view?.items.find(item => item.entryId === fence.entryId) : undefined;
-    const subject = this.subject ?? (queuedItem ? queueItemSubject(queuedItem) : undefined);
+    const matchedSubject = this.subject && (fence?.kind !== 'queue' || this.subject.kind === 'channel' || this.subject.item.id === fence.itemId) ? this.subject : undefined;
+    const subject = matchedSubject ?? (queuedItem ? queueItemSubject(queuedItem) : undefined);
     return Object.freeze({authority: this.bound, sequence, dock: this.dock.getSnapshot(), playback, fence, subject, entry: this.entry, queue, session, policy: this.videoPolicy.getSnapshot(),
       ...(channelGuide ? {channelGuide} : {}),
       ...(this.failure && playback.phase === 'error' && this.failure.intentId === playback.intentId && this.failure.run === playback.playbackRun ? {failureReason: this.failure.reason} : {}),

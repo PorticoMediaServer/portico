@@ -1,5 +1,6 @@
 import {playbackUserMessage} from '../playback-messages.ts';
 import {appLogShownError, registerKnownErrorCodes} from '../app-log.ts';
+import {serverDidNotAnswer} from '../no-answer.ts';
 import {defaultI18n, type I18n, type MessageId} from '../../../i18n/src/index.ts';
 
 /**
@@ -95,11 +96,11 @@ const unknownBody: Body = {id: 'error.unknown', action: 'try-again'};
 
 const actionLabelIds: Partial<Record<ErrorAction, MessageId>> = {'try-again': 'action.tryAgain', refresh: 'action.refresh', 'sign-in': 'action.signIn', update: 'action.update'};
 
-type Facts = {code: string; status?: number; retryable?: boolean; retryAfterSeconds?: number; name?: string; isTypeError: boolean};
+type Facts = {code: string; status?: number; retryable?: boolean; retryAfterSeconds?: number; name?: string; isTypeError: boolean; noAnswer: boolean};
 
 function factsOf(error: unknown): Facts {
-  if (typeof error === 'string') return {code: error, isTypeError: false};
-  if (!error || typeof error !== 'object') return {code: '', isTypeError: false};
+  if (typeof error === 'string') return {code: error, isTypeError: false, noAnswer: false};
+  if (!error || typeof error !== 'object') return {code: '', isTypeError: false, noAnswer: false};
   const e = error as {code?: unknown; status?: unknown; retryable?: unknown; retryAfterSeconds?: unknown; name?: unknown};
   return {
     code: typeof e.code === 'string' ? e.code : '',
@@ -108,6 +109,7 @@ function factsOf(error: unknown): Facts {
     retryAfterSeconds: typeof e.retryAfterSeconds === 'number' && Number.isFinite(e.retryAfterSeconds) && e.retryAfterSeconds > 0 ? Math.ceil(e.retryAfterSeconds) : undefined,
     name: typeof e.name === 'string' ? e.name : undefined,
     isTypeError: error instanceof TypeError,
+    noAnswer: serverDidNotAnswer(error),
   };
 }
 
@@ -163,8 +165,8 @@ function categorize(f: Facts, deviceOnline: boolean | undefined): ErrorCategory 
   if (f.status === 408 || f.status === 504) return 'timeout';
   if (f.status === 503) return 'busy';
   if (f.status === 400 || f.status === 422) return 'invalid-input';
-  // A dropped connection surfaces as a TypeError ("Failed to fetch", "Load failed"): never show that text.
-  if (f.isTypeError) return deviceOnline === false ? 'offline' : 'unreachable';
+  // A dropped connection surfaces as a TypeError ("Failed to fetch", "Load failed") or native queue_transport drop: never show unknown.
+  if (f.isTypeError || f.noAnswer) return deviceOnline === false ? 'offline' : 'unreachable';
   if (deviceOnline === false) return 'offline';
   return 'unknown';
 }

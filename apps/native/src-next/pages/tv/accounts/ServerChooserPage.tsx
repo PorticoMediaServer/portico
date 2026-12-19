@@ -17,7 +17,7 @@ export const TV_SERVER_SETTINGS_REGION = 'accounts.chooser';
 /** Connect24. Presence is omitted until a real directory observation exists. */
 export function TVServerChooserPage(props: ChooserProps) {
   return <FocusProvider><TVAuthLayout testID="tv-server-chooser" title={defaultI18n.t('web.servers.switchServer')}
-    body={defaultI18n.t('web.chooser.lede')}>
+    body={defaultI18n.t('web.chooser.lede')} onAccessibilityEscape={props.onBack}>
     <TVAccountRowColumn><Chooser {...props}/></TVAccountRowColumn>
   </TVAuthLayout></FocusProvider>;
 }
@@ -48,51 +48,58 @@ function Chooser(props: ChooserProps & {embedded?: boolean}) {
   const t = defaultI18n.t;
   const chooser = useTVServerChooser(snapshot, busy, embedded);
   const {selected, groups, preferred, serverOrder, addHandle, bindAdd, refreshHandle, bindRefresh, handles, bindHandle} = chooser;
-  const firstServer = serverOrder[0];
+  const connectedSelectable = !embedded && !!selected?.signedIn;
+  const offeredOrder = groups.flatMap(group => group.rows).map(value => `server:${value.id}`);
+  const firstOffered = offeredOrder[0];
   const lastServer = serverOrder.at(-1);
   const foot = typeof footer === 'function' ? footer(bindHandle) : footer;
   // In Settings every control is in one region whose Left goes to Settings' list, so the buttons beside a row point Left
-  // along the row themselves (Forget to Sign out, Sign out to its row; a connected row can't be chosen, so its Sign out
-  // keeps the list). Outside Settings the same within-row links keep horizontal traversal deterministic across TV platforms.
+  // along the row themselves (Forget to Sign out, Sign out to its row; an embedded connected row can't be chosen, so its
+  // Sign out keeps the list). Outside Settings the connected signed-in row is selectable to return to Portico, and the same
+  // within-row links keep horizontal traversal deterministic across TV platforms.
   const handle = (id: string | undefined) => id ? handles[id] : undefined;
   // TV focus engines move Up and Down by column alignment, and the buttons beside the connected row, the two actions,
   // and the footer links sit outside each other's horizontal span. Wire those vertical and within-row moves in both
   // embedded (Settings) and full-screen (Switch server) modes so focus is never trapped on Refresh servers when only
   // the connected server is present (or when 1+ other servers are listed). Trusted certificates, when present, sit
   // between the servers and the actions: the moves pass through their Refresh.
-  const connectedTop = selected ? (selected.signedIn ? `signout:${selected.id}` : `forget:${selected.id}`) : undefined;
+  const connectedTop = selected
+    ? (connectedSelectable ? `server:${selected.id}` : selected.signedIn ? `signout:${selected.id}` : `forget:${selected.id}`)
+    : undefined;
   const certificatesLink = handles['certificates-refresh'];
   const belowServers = certificatesLink ?? refreshHandle;
   const actionsUp = certificatesLink ?? handle(lastServer ?? connectedTop);
-  const connectedDown = firstServer ? handles[firstServer] : belowServers;
+  const connectedDown = firstOffered ? handles[firstOffered] : belowServers;
   const hasRowTarget = serverOrder.length > 0 || connectedTop !== undefined;
   const certificatesNode = typeof certificates === 'function' ? certificates(bindHandle, refreshHandle) : certificates;
   const row = (value: ServerRow, connected = false) => {
     const serverId = `server:${value.id}`;
-    const isFirst = !connected && serverId === firstServer;
-    const isLast = !connected && serverId === lastServer;
+    const selectable = !connected || connectedSelectable;
+    const isFirstOffered = !connected && serverId === firstOffered;
+    const isLast = serverId === lastServer;
     const rowDown = connected ? connectedDown : isLast ? belowServers : undefined;
     const hasForget = value.saved !== false;
     const rowRight = value.signedIn ? `signout:${value.id}` : hasForget ? `forget:${value.id}` : undefined;
     return <TVAccountRow key={value.id} title={value.name} detail={serverRowDetail(value)}
-      icon="i-server" active={connected} rowRef={!connected ? bindHandle(serverId) : undefined}
-      focusId={serverId} disabled={busy || connected} preferredFocus={!embedded && !connected && value.id === preferred}
-      // Up from the first selectable server reaches the connected row's Sign out / Forget (which sit to the right);
+      icon="i-server" active={connected} rowRef={selectable ? bindHandle(serverId) : undefined}
+      focusId={serverId} disabled={busy || !selectable} preferredFocus={!embedded && selectable && value.id === preferred}
+      // Up from the first offered server reaches the connected row (when selectable) or its Sign out / Forget;
+      // Down from the connected row reaches the first offered server or Refresh servers;
       // Down from the last server reaches certificates' Refresh, else Refresh servers (by position it could hit Use a local server).
-      nextFocusUp={isFirst ? handle(connectedTop) : undefined}
-      nextFocusDown={isLast ? belowServers : undefined}
-      nextFocusRight={!connected ? handle(rowRight) : undefined}
+      nextFocusUp={isFirstOffered ? handle(connectedTop) : undefined}
+      nextFocusDown={rowDown}
+      nextFocusRight={selectable ? handle(rowRight) : undefined}
       accessibilityLabel={value.name} accessibilityState={{selected: connected}} onPress={() => onSelect(value)}
       badge={connected && owner ? t('accounts.settings.owner') : undefined}>
       {value.signedIn && <Button ref={bindHandle(`signout:${value.id}`)} focusId={`signout:${value.id}`}
-        variant="glass" size="small" disabled={busy} nextFocusLeft={handle(connected ? undefined : serverId)}
+        variant="glass" size="small" disabled={busy} nextFocusLeft={handle(selectable ? serverId : undefined)}
         nextFocusRight={hasForget ? handle(`forget:${value.id}`) : undefined} nextFocusDown={rowDown}
         accessibilityLabel={t('accounts.signOut.server', {server: value.name})} onPress={() => onSignOut(value)}>
         {t('action.signOut')}
       </Button>}
       {hasForget && <Button ref={bindHandle(`forget:${value.id}`)} focusId={`forget:${value.id}`} variant="glass"
         size="small" disabled={busy} nextFocusDown={rowDown}
-        nextFocusLeft={handle(value.signedIn ? `signout:${value.id}` : connected ? undefined : serverId)}
+        nextFocusLeft={handle(value.signedIn ? `signout:${value.id}` : selectable ? serverId : undefined)}
         accessibilityLabel={t('connection.identity.forget', {server: value.name})} onPress={() => onForget(value)}>
         {t('connection.identity.forgetAction')}
       </Button>}

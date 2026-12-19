@@ -14,6 +14,7 @@ import type {NativeServersPanel} from '../../../shell/routes';
 import {offlineDownloads, offlineOwnerKey} from '../../../platform/offline-downloads';
 import {useTheme} from '../../../kit/theme';
 import {registerBack} from '../../../kit/navigation/back';
+import {useTVMenuCapture} from '../../../platform/tv-menu';
 import {createAccountDownloadsEntry, type AccountDownloadsEntry} from '../../../screens/accounts/downloads-entry';
 import {completeTVLinkCode, formatTVLinkCode} from '../../../screens/accounts/account-form-values';
 import {removeCapturedServerDownloads} from '../../../screens/accounts/sign-out-downloads';
@@ -136,17 +137,23 @@ export function useServersRoute(props: ServersRouteProps) {
     retireAdd(); approver.current?.dispose(); approver.current = undefined;
     setConnectingHosted(undefined); setPreview(undefined); setCode(''); setError(undefined);
     if (leaveOnClose) onBack?.(); else setPanel('servers');};
-  const cancel = () => {if (panel === 'servers') onBack?.(); else close();};
+  const canReturnToSelected = !embedded && !!servers?.selectedServerId
+    && servers.servers.some(row => row.id === servers.selectedServerId && row.signedIn) && !!onComplete;
+  const returnToApp = onBack ?? (canReturnToSelected ? () => {onComplete?.();} : undefined);
+  const cancel = () => {if (panel === 'servers') returnToApp?.(); else close();};
   useEffect(() => {if (isEntryPanel(panel) || embedded && panel === 'servers') return; const subscription = registerBack(() => {
     if (busyRef.current || busy) return true;
-    if (panel === 'servers' && !onBack) return false;
+    if (panel === 'servers' && !returnToApp) return false;
     cancel(); return true;
   }, {scope: 'surface'}); return () => subscription();});
+  // BUG-044: capture tvOS Menu whenever Switch server (or a sub-panel) can return cleanly to Portico,
+  // so pressing Menu never drops the viewer to Apple TV Home while leaving Portico stuck on Switch server.
+  useTVMenuCapture(Platform.isTV && !embedded && !isEntryPanel(panel) && (panel !== 'servers' || !!returnToApp));
   const action = (id: string, label: string, work: () => Promise<void>, disabled = false) => ({id, label, disabled: busy || disabled, loading: busy, onPress: () => {void run(work);}});
   const presentedError = error ? presentError(error, 'account')
     : panel === 'servers' && directoryError ? presentError(directoryError, 'portico-account') : undefined;
   const errorBody = presentedError && !presentedError.silent && presentedError.body ? presentedError.body : undefined;
-  const secondaryAction = panel !== 'servers' || onBack ? {id: 'back', label: t('action.back'), disabled: busy, onPress: cancel} : undefined;
+  const secondaryAction = panel !== 'servers' || returnToApp ? {id: 'back', label: t('action.back'), disabled: busy, onPress: cancel} : undefined;
 
   const addDownloads = addCurrent() ? committedAdd?.downloads : undefined;
   const addBack = () => {if (addCurrent()) close();};
@@ -187,11 +194,14 @@ export function useServersRoute(props: ServersRouteProps) {
   const deviceNoun = Platform.isTV ? Platform.OS === 'ios' ? 'device.noun.appleTV' : String((Platform.constants as {Manufacturer?: string}).Manufacturer ?? '').toLowerCase() === 'amazon' ? 'device.noun.fireTV' : 'device.noun.androidTV'
     : Platform.OS === 'ios' ? (Platform as {isPad?: boolean}).isPad ? 'device.noun.iPad' : 'device.noun.iPhone' : Math.min(Dimensions.get('screen').width, Dimensions.get('screen').height) >= 600 ? 'device.noun.tablet' : 'device.noun.phone';
   const selectedServer = !!captured && servers?.selectedServerId === captured.session.connection.pin.serverId;
+  // BUG-043: TV platforms (tvOS, Android TV, Vega) do not support offline downloads; gate downloads copy & toggle.
+  const downloadsSupported = !theme.isTV && !Platform.isTV;
+  const canRemoveDownloads = downloadsSupported && selectedServer;
   // Sign out and Forget share one confirmation: the same downloads choice, a different title, line and action.
   const forgetting = panel === 'forget-server';
   const dismissSheet = () => {setRemoveDownloads(false); close();};
   const confirmSheet = () => {if (!captured) return; void run(async () => {
-    if (removeDownloads && selectedServer) await removeCapturedServerDownloads(captured, {
+    if (removeDownloads && canRemoveDownloads) await removeCapturedServerDownloads(captured, {
       selected: () => nativeAppSessions.selected(),
       entries: () => offlineDownloads.getSnapshot().entries,
       remove: async entry => {
@@ -207,8 +217,9 @@ export function useServersRoute(props: ServersRouteProps) {
     else await nativeAccounts.signOutServer(pin.serverId, familyId);
     setRemoveDownloads(false); close(); onComplete?.();
   });};
-  const sheet = captured ? {open: panel === 'sign-out-server' || forgetting, forgetting, selectedServer, removeDownloads,
+  const sheet = captured ? {open: panel === 'sign-out-server' || forgetting, forgetting, selectedServer, canRemoveDownloads, removeDownloads,
     title: forgetting ? t('connection.identity.forgetTitle', {server: captured.name}) : t('settings.signOutConfirm.title', {server: captured.name, device: t(deviceNoun)}),
+    body: t(downloadsSupported ? 'settings.signOutConfirm.bodyDownloads' : 'settings.signOutConfirm.bodyTV'),
     confirmLabel: forgetting ? t('connection.identity.forgetAction') : t('action.signOut'),
     forgetBody: forgetting ? t('accounts.servers.forgetBody', {server: captured.name}) : undefined,
     toggleRemove: () => setRemoveDownloads(value => !value), confirm: confirmSheet, dismiss: dismissSheet} : undefined;
@@ -234,6 +245,10 @@ export function useServersRoute(props: ServersRouteProps) {
   };
   const select = (value: ServerRow) => {
     if (value.saved === false) {openHosted(value.hosted); return;}
+    // BUG-044: choosing the already-connected signed-in server returns cleanly to Portico.
+    if (value.id === servers?.selectedServerId && value.signedIn) {
+      if (returnToApp) {returnToApp(); return;}
+    }
     void run(async () => {await nativeAccounts.switchServer(value.id); onComplete?.();});
   };
   const refresh = () => {
@@ -296,7 +311,7 @@ export function useServersRoute(props: ServersRouteProps) {
   const tvLinkTV = opens ? () => opens('consent-kind') : linkTV;
   const tvSignOutPortico = opens ? () => signOutFromSettings(opens) : signOutPortico;
 
-  return {tv: theme.isTV, panel, busy, refreshing, errorBody, secondaryAction, back: onBack ? cancel : undefined, addGeneration, addDownloads, addBack, addComplete, connectingHosted,
+  return {tv: theme.isTV, panel, busy, refreshing, errorBody, secondaryAction, back: returnToApp ? cancel : undefined, addGeneration, addDownloads, addBack, addComplete, connectingHosted,
     signOutAccountAction, localConsentOffered, consentUnavailable, consentPortico: consentKind === 'portico', chooseLocalConsent, choosePorticoConsent, code, changeCode, reviewAction, previewFacts, reviewTitle, approveAction, deny,
     done, doneAction, sheet, servers, select, signOut: capture('sign-out-server'), forget: capture('forget-server'), refresh, add, linkTV, signOutPortico,
     accountHeld, owner, tvAdd, tvLinkTV, tvSignOutPortico};

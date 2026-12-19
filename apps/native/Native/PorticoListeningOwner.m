@@ -541,11 +541,10 @@ static NSDictionary *V1DecodePlan(NSDictionary *presentation){
   if(status==409&&[V1ErrorCode(value) isEqual:@"queue_ended"]){self->_safetyPaused=YES;[self apply];[self emit];return;}
   NSDictionary *result=V1Dictionary(value),*queue=V1Dictionary(result[@"queue"])?:result;
   if(status<200||status>=300||!V1Queue(queue)){self->_error=[self sessionGone:status value:value]?@"playback_queue_unavailable":@"playback_queue_advance_failed";[self emit];return;}
-  [self acceptQueue:queue];
   if(V1Session(result[@"session"])){[self moveTo:result[@"session"] started:started queue:queue automatic:[action[@"reason"] isEqual:@"completion"]];return;}
   NSDictionary *current=V1Dictionary(queue[@"current"]);
   if(V1ID(current[@"entryId"]))[self startEntry:current[@"entryId"] queue:queue automatic:[action[@"reason"] isEqual:@"completion"] startMs:[current[@"entryId"] isEqual:action[@"entryId"]]&&[action[@"startMs"] isKindOfClass:NSNumber.class]?action[@"startMs"]:nil];
-  else{self->_safetyPaused=YES;[self apply];[self emit];}
+  else{[self acceptQueue:queue];self->_safetyPaused=YES;[self apply];[self emit];}
  }];
 }
 /** An advance that didn't start the next session itself (spec §18.5 says it does; older servers
@@ -562,7 +561,9 @@ static NSDictionary *V1DecodePlan(NSDictionary *presentation){
   if(self->_startPending!=pending)return;
   if(status==202){double wait=[V1Dictionary(value)[@"retryAfterMs"] doubleValue]/1000.0;self->_retryAt=Mono()+MIN(10,MAX(.25,isfinite(wait)&&wait>0?wait:1));return;} // preparing: the same request again
   self->_startPending=nil;
-  if((status==200||status==201)&&V1Session(value)){[self moveTo:value started:started queue:V1Dictionary(pending[@"queue"]) automatic:[pending[@"automatic"] boolValue]];return;}
+  NSDictionary *moved=V1Dictionary(pending[@"queue"]);
+  if((status==200||status==201)&&V1Session(value)){[self moveTo:value started:started queue:moved automatic:[pending[@"automatic"] boolValue]];return;}
+  if(V1Queue(moved))[self acceptQueue:moved];
   [self fail:@"playback_next_failed" terminal:NO];
  }];
 }
@@ -575,6 +576,7 @@ static NSDictionary *V1DecodePlan(NSDictionary *presentation){
  [self moveTo:session started:started queue:queue automatic:NO];
 }
 - (void)moveTo:(NSDictionary *)session started:(double)started queue:(NSDictionary *)queue automatic:(BOOL)automatic {
+ if(V1Queue(queue))[self acceptQueue:queue];
  [self carryTimerTo:session automatic:automatic];
  NSString *previous=_audible[@"id"]?:_session[@"id"];
  if(previous||_transition){_transition=@{@"previousSessionId":_transition?_transition[@"previousSessionId"]:previous,@"queue":queue?:NSNull.null};_transitionSequence=_sequence+1;}

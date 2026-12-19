@@ -12,6 +12,12 @@ import {TVTextField} from './TVTextField';
 
 export type TextFieldProps = TextInputProps & {
   focusId?: string;
+  /** TV: ref to the drawn field's focusable host, for explicit focus steering (`nextFocus*` / `TVFocusGuideView`). */
+  focusRef?: React.Ref<View>;
+  nextFocusUp?: number;
+  nextFocusDown?: number;
+  nextFocusLeft?: number;
+  nextFocusRight?: number;
   label?: React.ReactNode;
   description?: React.ReactNode;
   error?: React.ReactNode;

@@ -115,5 +115,6 @@ export function createEntryPrimitives(view: AccountEntryView) {
     : failure && !failure.silent ? failure.category === 'unreachable' || failure.category === 'timeout' ? t('activation.unreachable') : failure.body
     : accountEnded ? t('web.signIn.error.accountEnded') : undefined;
 
-  return {field, codeField, twoStepField, fields, ageTerms, status, providerNoticeView, FormLayout, EntryLayout, formStep, layout, legalFooter, tvReason};
+  const errorBanner = (message: string) => <FormError placement="block">{message}</FormError>;
+  return {field, codeField, twoStepField, fields, ageTerms, status, errorBanner, providerNoticeView, FormLayout, EntryLayout, formStep, layout, legalFooter, tvReason};
 }

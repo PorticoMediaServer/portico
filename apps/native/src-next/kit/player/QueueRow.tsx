@@ -57,11 +57,11 @@ export function QueueRow({testID, menuTestID, focusId, title, detail, seconds, s
     {source && <Artwork source={source} width={spec.rowArt} height={spec.rowArt}
       style={{borderRadius: spec.rowArtRadius, overflow: 'hidden', flexShrink: 0}}/>}
     <View style={{flex: 1, minWidth: 0}}>
-      <Text style={[theme.type.rowLabel, {color: current ? theme.colors.accentStrong : theme.colors.text}]}>{title}</Text>
+      <Text textBreakStrategy="simple" style={[theme.type.rowLabel, {color: current ? theme.colors.accentStrong : theme.colors.text}]}>{title}</Text>
       {!!detail?.length && <Text style={[theme.type.rowHelp, {color: theme.colors.textTertiary}]}>{detail.join(' · ')}</Text>}
+      {current && theme.isTV && <Text style={[theme.type.caption, {color: theme.colors.accentStrong}]}>{t('player.queueNowPlaying')}</Text>}
     </View>
-    {current && theme.isTV && <Text style={[theme.type.caption, {color: theme.colors.accentStrong}]}>{t('player.queueNowPlaying')}</Text>}
-    {!!seconds && <Text style={[theme.type.rowHelp, {color: theme.colors.textTertiary, fontVariant: ['tabular-nums']}]}>
+    {!!seconds && <Text style={[theme.type.rowHelp, {color: theme.colors.textTertiary, fontVariant: ['tabular-nums'], flexShrink: 0}]}>
       {clockText(seconds)}
     </Text>}
   </Focusable>;

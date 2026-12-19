@@ -144,7 +144,7 @@ const focusIdOf = (focused: string | undefined) => {
 
 const noopProps = {busy: false, owner: true, onSelect() {}, onSignOut() {}, onForget() {}, onRefresh() {}, onAdd() {}};
 
-test('BUG-011: full-screen TVServerChooserPage with 0 other servers never traps focus on Refresh servers on Android TV or tvOS', async () => {
+test('BUG-011 & BUG-044: full-screen TVServerChooserPage with 0 other servers keeps connected server selectable and never traps focus on Android TV or tvOS', async () => {
   for (const platform of ['android', 'ios'] as const) {
     const h = await mountChooserHarness(platform);
     const snapshot = {
@@ -153,22 +153,28 @@ test('BUG-011: full-screen TVServerChooserPage with 0 other servers never traps 
     };
     try {
       await h.engine.render(h.e(h.TVServerChooserPage, {...noopProps, snapshot, footer: (bind: any) => h.footer(bind, true)}));
-      assert.equal(focusIdOf(h.engine.focused), 'refresh', `${platform}: focus lands on Refresh servers when no other server is offered`);
+      assert.equal(focusIdOf(h.engine.focused), 'server:living-room', `${platform}: focus lands on selectable connected server when no other server is offered`);
 
-      // Up from Refresh servers reaches connected server's Sign out (not trapped).
-      await h.engine.press('up');
-      assert.equal(focusIdOf(h.engine.focused), 'signout:living-room', `${platform}: Up from Refresh servers reaches Sign out`);
-
-      // Right reaches Forget; Left returns to Sign out.
+      // Right reaches Sign out -> Forget; Left returns to Sign out -> connected server row.
+      await h.engine.press('right');
+      assert.equal(focusIdOf(h.engine.focused), 'signout:living-room', `${platform}: Right from connected server reaches Sign out`);
       await h.engine.press('right');
       assert.equal(focusIdOf(h.engine.focused), 'forget:living-room', `${platform}: Right from Sign out reaches Forget`);
       await h.engine.press('left');
       assert.equal(focusIdOf(h.engine.focused), 'signout:living-room', `${platform}: Left from Forget returns to Sign out`);
+      await h.engine.press('left');
+      assert.equal(focusIdOf(h.engine.focused), 'server:living-room', `${platform}: Left from Sign out returns to connected server`);
 
-      // Down from Sign out returns to Refresh servers, and Down from Forget also returns to Refresh servers.
+      // Down from connected server, Sign out, and Forget all reach Refresh servers; Up returns to connected server.
+      await h.engine.press('down');
+      assert.equal(focusIdOf(h.engine.focused), 'refresh', `${platform}: Down from connected server reaches Refresh servers`);
+      await h.engine.press('up');
+      assert.equal(focusIdOf(h.engine.focused), 'server:living-room', `${platform}: Up from Refresh servers returns to connected server`);
+      await h.engine.press('right');
       await h.engine.press('down');
       assert.equal(focusIdOf(h.engine.focused), 'refresh', `${platform}: Down from Sign out returns to Refresh servers`);
       await h.engine.press('up');
+      await h.engine.press('right');
       await h.engine.press('right');
       assert.equal(focusIdOf(h.engine.focused), 'forget:living-room');
       await h.engine.press('down');
@@ -182,9 +188,9 @@ test('BUG-011: full-screen TVServerChooserPage with 0 other servers never traps 
       await h.engine.press('down');
       assert.equal(focusIdOf(h.engine.focused), 'add', `${platform}: Down from Refresh servers reaches Use a local server`);
 
-      // Up from Use a local server reaches connected Sign out.
+      // Up from Use a local server reaches connected server row.
       await h.engine.press('up');
-      assert.equal(focusIdOf(h.engine.focused), 'signout:living-room', `${platform}: Up from Use a local server reaches Sign out`);
+      assert.equal(focusIdOf(h.engine.focused), 'server:living-room', `${platform}: Up from Use a local server reaches connected server`);
       await h.engine.press('down');
       await h.engine.press('right');
       assert.equal(focusIdOf(h.engine.focused), 'add');
@@ -251,9 +257,11 @@ test('BUG-011: full-screen TVServerChooserPage with 2+ servers traverses connect
       await h.engine.render(h.e(h.TVServerChooserPage, {...noopProps, snapshot, footer: (bind: any) => h.footer(bind, true)}));
       assert.equal(focusIdOf(h.engine.focused), 'server:office', `${platform}: starts on first offered server`);
 
-      // Up from first offered server reaches connected server's Sign out; Down returns to first offered server.
+      // Up from first offered server reaches selectable connected server; Right reaches Sign out -> Forget; Down returns to first offered server.
       await h.engine.press('up');
-      assert.equal(focusIdOf(h.engine.focused), 'signout:living-room', `${platform}: Up from first offered server reaches connected Sign out`);
+      assert.equal(focusIdOf(h.engine.focused), 'server:living-room', `${platform}: Up from first offered server reaches connected server`);
+      await h.engine.press('right');
+      assert.equal(focusIdOf(h.engine.focused), 'signout:living-room', `${platform}: Right reaches connected Sign out`);
       await h.engine.press('right');
       assert.equal(focusIdOf(h.engine.focused), 'forget:living-room', `${platform}: Right reaches connected Forget`);
       await h.engine.press('down');

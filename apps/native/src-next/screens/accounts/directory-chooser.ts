@@ -1,5 +1,6 @@
 import {serverNow} from '../../../../../packages/client-core/src/server-clock';
 import {needsOfflineServerDialog, presenceLabel, sortServersByPresence, type HostedServer} from '../../../../../packages/client-core/src';
+import {serverDidNotAnswer} from '../../../../../packages/client-core/src/no-answer';
 import {presentError, type ErrorCategory} from '../../../../../packages/client-core/src/presentation/errors';
 import {defaultI18n} from '../../../../../packages/i18n/src';
 
@@ -39,7 +40,8 @@ export function directoryFailure(server: HostedServer | undefined, error: unknow
   if (error === undefined) return 'opening';
   const presentation = presentError(error, 'sign-in');
   const connection = presentation.category === 'offline' || presentation.category === 'unreachable' || presentation.category === 'timeout'
-    || presentation.category === 'unavailable' && !!presentation.code && connectionCodes.has(presentation.code);
+    || presentation.category === 'unavailable' && !!presentation.code && connectionCodes.has(presentation.code)
+    || serverDidNotAnswer(error);
   if (presentation.silent || !connection) return 'other';
   return needsOfflineServerDialog(server.presence, true, nowMs) ? 'unreachable' : 'waiting';
 }

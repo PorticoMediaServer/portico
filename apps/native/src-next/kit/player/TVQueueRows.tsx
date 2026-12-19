@@ -29,9 +29,9 @@ export function TVQueueRows({model, testID, interactive, regionId, edges, artwor
         <QueueRow testID={`${testID}-row-${row.entryId}`} focusId={`${testID}-${row.entryId}`}
           title={row.title} detail={row.artist ? [row.artist] : undefined} seconds={row.seconds}
           source={artwork?.(row.posterUrl) ?? undefined} current={row.current}
-          disabled={!interactive || !model.canPlay && !canHold} focusableWhenDisabled={interactive}
+          disabled={!interactive || (row.current || !model.canPlay) && !canHold} focusableWhenDisabled={interactive}
           onFocus={() => model.remember(row.entryId)}
-          onPress={model.canPlay && interactive ? () => model.play(row.entryId) : undefined}
+          onPress={model.canPlay && interactive && !row.current ? () => model.play(row.entryId) : undefined}
           onLongPress={canHold ? () => songMenu.open(row) : undefined}/>
       </React.Fragment>;
     })}
