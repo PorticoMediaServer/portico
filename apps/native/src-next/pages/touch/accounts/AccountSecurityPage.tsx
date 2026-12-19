@@ -53,7 +53,7 @@ export function AccountSecurityPage({workspace, security}: {workspace: NativeAcc
  * page, as the web's Set a password does. */
 export function PasswordResetSheet({source, open, onClose, onFinished}: {source?: NativeAccountSecurity; open: boolean; onClose: () => void; onFinished: () => void}) {
   const t = defaultI18n.t, reset = usePasswordReset({source, open, onClose, onFinished});
-  return <BottomSheet testID="account-password-reset-sheet" open={open} onOpenChange={value => {if (!value && !reset.busy) onClose();}} title={t('web.hostedSecurity.addPassword')}
+  return <BottomSheet testID="account-password-reset-sheet" open={open} onOpenChange={value => {if (!value && !reset.busy) onClose();}} title={t('web.hostedSecurity.addPassword')} fitContent contentInset
     footer={<SecurityFooter>
       <Button testID="account-password-reset-continue" loading={reset.busy} disabled={!source} onPress={reset.go}>{t('action.continue')}</Button>
       <Button variant="text" disabled={reset.busy} onPress={onClose}>{t('action.cancel')}</Button>
@@ -69,7 +69,7 @@ export function PasswordResetSheet({source, open, onClose, onFinished}: {source?
 export function AccountSecuritySheet({security, source, onFinished}: {security: SecurityState; source?: NativeAccountSecurity; onFinished: () => void}) {
   const t = defaultI18n.t, sheet = useAccountSecuritySheet({security, source, onFinished}), {state} = sheet;
   return (
-    <BottomSheet testID="account-security-sheet" open={!!state.kind} onOpenChange={value => {if (!value) sheet.close();}} title={sheet.title ? t(sheet.title) : ''}
+    <BottomSheet testID="account-security-sheet" open={!!state.kind} onOpenChange={value => {if (!value) sheet.close();}} title={sheet.title ? t(sheet.title) : ''} contentInset keyboardAvoiding
       footer={<SecurityFooter>
         {sheet.complete ? <Button onPress={sheet.close}>{t('action.done')}</Button>
           // Deleting can't be undone: the destructive button, never the default, and only it sends the command.

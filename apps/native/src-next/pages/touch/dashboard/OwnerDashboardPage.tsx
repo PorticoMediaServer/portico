@@ -18,12 +18,12 @@ export function OwnerDashboardPage(props: {controller: NativeDashboardController
     <Menu open={streamMenu.open} onOpenChange={open => {if (!open) streamMenu.close();}} presentation="sheet" testID="owner-stream-menu"
       title={streamMenu.title} description={streamMenu.description} items={streamMenu.items}/>
     <Menu open={jobMenu.open} onOpenChange={open => {if (!open) jobMenu.close();}} presentation="sheet" testID="owner-job-menu" title={jobMenu.title} description={jobMenu.description} items={jobMenu.items}/>
-    <BottomSheet open={stop.open} onOpenChange={open => {if (!open) stop.dismiss();}} testID="owner-stop-sheet" keyboardAvoiding title={stop.title} description={stop.description}
+    <BottomSheet open={stop.open} onOpenChange={open => {if (!open) stop.dismiss();}} testID="owner-stop-sheet" fitContent contentInset keyboardAvoiding title={stop.title} description={stop.description}
       footer={<OwnerSheetFooter stop cancelLabel={t('action.cancel')} actionLabel={t('web.nowPlaying.stopConfirm')} busy={busy} onCancel={stop.cancel} onAction={stop.confirm}/>}>
       <TextField testID="owner-stop-message" label={t('web.nowPlaying.messageLabel')} description={t('web.nowPlaying.messageHelp')} placeholder={t('web.nowPlaying.messagePlaceholder')}
         value={stop.message} onChangeText={stop.setMessage} maxLength={stop.maxLength} multiline/>
     </BottomSheet>
-    <BottomSheet open={fix.open} onOpenChange={open => {if (!open) fix.dismiss();}} testID="owner-fix-permissions-sheet" title={t('next.dashboard.fixPermissions')} description={fix.description}
+    <BottomSheet open={fix.open} onOpenChange={open => {if (!open) fix.dismiss();}} testID="owner-fix-permissions-sheet" fitContent contentInset title={t('next.dashboard.fixPermissions')} description={fix.description}
       footer={<OwnerSheetFooter cancelLabel={t('action.cancel')} actionLabel={t('next.dashboard.fixPermissions')} busy={busy} onCancel={fix.cancel} onAction={fix.confirm}/>}>
       {fix.refusal ? <FormError placement="inline">{fix.refusal}</FormError> : null}
     </BottomSheet>

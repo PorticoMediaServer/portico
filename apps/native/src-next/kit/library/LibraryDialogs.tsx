@@ -48,7 +48,7 @@ export function NativeLibrarySaveViewSheet({controller}: {controller: NativeLibr
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot), input = useRef<TextInput>(null), theme = useTheme();
   const t = defaultI18n.t;
   return <BottomSheet open={state.open} onOpenChange={open => {if (!open) controller.close();}} testID="library-save-view-sheet"
-    title={t('lib.saveViewTitle')} description={t('lib.saveViewLede')} initialFocusRef={input} showClose={false} fitContent keyboardAvoiding
+    title={t('lib.saveViewTitle')} description={t('lib.saveViewLede')} initialFocusRef={input} showClose={false} fitContent contentInset keyboardAvoiding
     dismissOnBack={!state.busy} dismissOnOutsidePress={!state.busy} dismissOnGesture={!state.busy}
     footer={<View style={{flexDirection: 'row', gap: theme.space.sm - 4}}>
       <Button testID="library-save-view-cancel" focusId="save-view-cancel" variant="glass" disabled={state.busy} onPress={controller.close} style={{flex: 1}}>{t('action.cancel')}</Button>

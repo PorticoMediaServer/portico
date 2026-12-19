@@ -131,7 +131,7 @@ export function LibraryTrashGroup({api, libraryId, parentCurrent, t: translate}:
         {data && data.total > data.items.length && <PageNote>{translate('next.ownerLibraries.missingMore', {shown: data.items.length, count: data.total})}</PageNote>}
       </SheetBody>
     </BottomSheet>
-    <BottomSheet open={trash.confirming && !!data} onOpenChange={value => {if (!value) trash.setConfirming(false);}} title={translate('next.ownerLibraries.emptyTrashTitle')}
+    <BottomSheet open={trash.confirming && !!data} onOpenChange={value => {if (!value) trash.setConfirming(false);}} title={translate('next.ownerLibraries.emptyTrashTitle')} fitContent keyboardAvoiding
       description={data ? translate('next.ownerLibraries.emptyTrashBody', {count: data.total, library: data.name}) : undefined}
       footer={<OverlayFootRow layout="halves"><Button variant="glass" disabled={trash.busy} onPress={() => trash.setConfirming(false)}>{translate('action.cancel')}</Button>
         <Button variant="danger" loading={trash.busy} disabled={trash.busy || !data || trash.typed.trim() !== String(data.total)} onPress={trash.empty}>{translate('next.ownerLibraries.emptyTrash')}</Button></OverlayFootRow>}>

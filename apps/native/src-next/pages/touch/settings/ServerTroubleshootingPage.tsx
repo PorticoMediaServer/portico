@@ -89,7 +89,7 @@ export function Feedback({group, ports, runtime}: {group: FeedbackGroup; ports: 
     {state.phase === 'ready' && !state.reports.length && <><PageNote strong onPage>{t('web.feedback.inboxEmpty')}</PageNote><PageNote onPage>{t('web.feedback.inboxEmptyBody')}</PageNote></>}
     {!!view.rows.length && <PageList>{view.rows.map((row, index) => <TroubleshootingRow key={row.key} first={index === 0} title={row.title} detail={row.detail} status={row.status} onPress={row.open}/>)}</PageList>}
     {state.next && <PageActions onPage><Button size="compact" variant="glass" disabled={state.phase === 'loading'} onPress={view.more}>{t('action.showMore')}</Button></PageActions>}
-    <BottomSheet open={view.held} onOpenChange={value => {if (!value) view.close();}} title={sheet?.title} description={sheet?.description}
+    <BottomSheet open={view.held} onOpenChange={value => {if (!value) view.close();}} title={sheet?.title} description={sheet?.description} keyboardAvoiding
       footer={<OverlayFootRow layout="halves"><Button variant="glass" onPress={view.close}>{t('action.cancel')}</Button>
         <Button disabled={!shown || view.loading || view.busy} loading={view.busy} onPress={view.save}>{t('web.feedback.updateReport')}</Button></OverlayFootRow>}>
       <SheetBody>

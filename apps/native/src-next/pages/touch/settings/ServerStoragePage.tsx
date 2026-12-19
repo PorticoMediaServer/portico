@@ -120,7 +120,7 @@ function Backups({group, t}: {group: BackupsGroup; t: Translate}) {
       {id: 'restore', label: t('web.maintenance.restoreBackup'), onSelect: () => view.restoreFromMenu(menu)},
       {id: 'delete', label: t('action.delete'), destructive: true, onSelect: () => view.deleteFromMenu(menu)},
     ] : []}/>
-    <BottomSheet open={!!deleting} onOpenChange={value => {if (!value) view.setDeleting(undefined);}} title={t('web.maintenance.deleteBackupTitle')} description={t('web.maintenance.deleteBackupBody', {id: 'delete'})}
+    <BottomSheet open={!!deleting} onOpenChange={value => {if (!value) view.setDeleting(undefined);}} title={t('web.maintenance.deleteBackupTitle')} description={t('web.maintenance.deleteBackupBody', {id: 'delete'})} fitContent keyboardAvoiding
       footer={<OverlayFootRow layout="halves"><Button variant="glass" onPress={() => view.setDeleting(undefined)}>{t('action.cancel')}</Button>
         <Button variant="danger" loading={state.busy} disabled={state.busy || view.typed.trim() !== 'delete'} onPress={view.confirmDelete}>{t('action.delete')}</Button></OverlayFootRow>}>
       <StorageSheetBody><TextField value={view.typed} onChangeText={view.setTyped} autoCapitalize="none" autoCorrect={false} accessibilityLabel={t('web.deleteAccount.typeLabel', {value: 'delete'})} placeholder={t('web.deleteAccount.typeLabel', {value: 'delete'})}/></StorageSheetBody>
@@ -150,7 +150,7 @@ function Passphrase({group, t, first}: {group: BackupsGroup; t: Translate; first
       {view.on && <Button size="compact" variant="glass" disabled={view.disabled} accessibilityLabel={t('next.settings.backup.changeTitle')} onPress={view.change}>{t('next.settings.changeFolder')}</Button>}
       <Switch testID="server-backup-passphrase" checked={view.on} disabled={view.disabled} accessibilityLabel={label} onCheckedChange={view.toggle}/>
     </StorageActions>}/>
-    <BottomSheet open={!!view.editing} onOpenChange={value => {if (!value) view.close();}} title={t(view.editing === 'change' ? 'next.settings.backup.changeTitle' : 'next.settings.backup.protectTitle')} description={t('server.backups.passphraseFuture')}
+    <BottomSheet open={!!view.editing} onOpenChange={value => {if (!value) view.close();}} title={t(view.editing === 'change' ? 'next.settings.backup.changeTitle' : 'next.settings.backup.protectTitle')} description={t('server.backups.passphraseFuture')} fitContent keyboardAvoiding
       footer={<OverlayFootRow layout="halves"><Button variant="glass" onPress={view.close}>{t('next.settings.cancel')}</Button>
         <Button loading={view.busy} disabled={!view.ready} onPress={view.save}>{t(view.editing === 'change' ? 'server.backups.savePassphrase' : 'next.settings.backup.protect')}</Button></OverlayFootRow>}>
       <StorageSheetBody>
@@ -187,7 +187,7 @@ function PendingRestore({group, t}: {group: BackupsGroup; t: Translate}) {
 function RestoreSheet({group, t, target, when: madeAt, locked, onClose}: {group: BackupsGroup; t: Translate; target?: RestoreTarget; when?: string; locked?: boolean; onClose: () => void}) {
   const view = useRestore({group, t, target, locked, onClose}), {inspection} = view;
   const field = {autoCapitalize: 'none' as const, autoCorrect: false, editable: !view.busy};
-  return <BottomSheet open={!!target} onOpenChange={value => {if (!value) view.close();}} scrollable
+  return <BottomSheet open={!!target} onOpenChange={value => {if (!value) view.close();}} scrollable keyboardAvoiding
     title={t(target && 'path' in target ? 'web.maintenance.restoreFileTitle' : 'web.maintenance.restoreTitle')} description={madeAt ? t('server.backups.restoreWhich', {when: madeAt}) : undefined}
     footer={<OverlayFootRow layout="halves"><Button variant="glass" onPress={view.close}>{t('next.settings.cancel')}</Button>
       <Button loading={view.busy} disabled={!view.ready} onPress={view.restore}>{t('web.maintenance.restoreConfirm')}</Button></OverlayFootRow>}>

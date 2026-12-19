@@ -54,7 +54,7 @@ export function LibrarySettingsRows(props: LibrarySettingsRowsProps) {
     {view.groups.map(group => <View key={group.key}>{group.title && <LibraryGroupTitle>{t(group.title)}</LibraryGroupTitle>}
       <SettingsGroup style={group.title ? undefined : {marginTop: 12}}>{group.rows.map(renderRow)}</SettingsGroup></View>)}
     {view.error && <FormError placement="field">{view.error}</FormError>}
-    <BottomSheet open={!!editing} onOpenChange={open => {if (!open) view.setEditing(undefined);}} title={editing ? t(editing.label) : ''}
+    <BottomSheet open={!!editing} onOpenChange={open => {if (!open) view.setEditing(undefined);}} title={editing ? t(editing.label) : ''} fitContent contentInset keyboardAvoiding
       footer={<Button disabled={busy || view.number === undefined} onPress={view.saveNumber}>{t('action.save')}</Button>}>
       <TextField value={view.text} onChangeText={view.setText} keyboardType="number-pad" label={editing ? t(editing.label) : ''} description={editing?.control.unit ? t(editing.control.unit) : undefined}/>
     </BottomSheet>
