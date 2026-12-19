@@ -150,7 +150,12 @@ export function useLibraryGrid(props: NativeLibraryScreenProps, source: NativeLi
   const revision = useRef(0);
   const unregister = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => unregister.current?.(), [collection]);
-  const top = useCallback(() => grid.current?.scrollToIndex(0), []);
+  const restoreUntil = useRef(0);
+  const top = useCallback(() => {
+    restoreUntil.current = 0;
+    offset.current = 0;
+    grid.current?.scrollToIndex(0);
+  }, []);
   const lastQueryRevision = useRef(source.queryRevision);
   useEffect(() => {
     if (source.queryRevision !== lastQueryRevision.current) {
@@ -171,11 +176,18 @@ export function useLibraryGrid(props: NativeLibraryScreenProps, source: NativeLi
     wasVisible.current = isVisible;
     if (tv || !returning || activeIntent !== 'restore') return;
     const remembered = destination.getMemory?.() ?? source.memory;
-    if (remembered.offset > 0) grid.current?.scrollToOffset(remembered.offset);
-    else if (remembered.firstVisibleIndex > 0) grid.current?.scrollToIndex(remembered.firstVisibleIndex);
+    if (remembered.offset > 0) {
+      restoreUntil.current = Date.now() + 600;
+      offset.current = remembered.offset;
+      grid.current?.scrollToOffset(remembered.offset, {restore: true});
+    } else if (remembered.firstVisibleIndex > 0) {
+      restoreUntil.current = Date.now() + 600;
+      grid.current?.scrollToIndex(remembered.firstVisibleIndex);
+    }
   }, [activeIntent, destination, isVisible, source.memory, tv]);
   const onVisibleRange = useCallback((first: number, last: number) => {
     if (revision.current !== view.revision) return;
+    if (Date.now() < restoreUntil.current && first === 0 && offset.current > 20) return;
     lastRange.current = {first, last};
     setRange(previous => previous.first === first && previous.last === last ? previous : lastRange.current);
     if (activation.getSnapshot().visible) destination.remember(first, offset.current);
@@ -190,6 +202,7 @@ export function useLibraryGrid(props: NativeLibraryScreenProps, source: NativeLi
   }, [activation, collection, destination, selection, view.revision]);
   const onScrollOffset = useCallback((value: number) => {
     if (revision.current !== view.revision || !activation.getSnapshot().visible) return;
+    if (Date.now() < restoreUntil.current && value <= 2 && offset.current > 20) return;
     offset.current = value;
     destination.remember(lastRange.current.first, value);
   }, [activation, destination, view.revision]);

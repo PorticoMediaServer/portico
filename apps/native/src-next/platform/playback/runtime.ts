@@ -1327,7 +1327,7 @@ export class NativePlaybackRuntime {
     if (!this.matches(fence) || !this.snapshot.supportedRates.includes(rate)) return;
     if (this.choices.set('speed', fence.playback, rate, fence)) {this.playback.setPlaybackRate(rate); this.applyOptions(); this.publish();}
   };
-  onTransition = async (transition: DockTransition): Promise<void> => {await this.applyTransition(transition);};
+  onTransition = async (transition: DockTransition): Promise<void> => {await this.applyTransition(transition, {implicitRestore: true});};
 
   /** Resume actions name the offered bookmark. They never toggle whatever became current. */
   restoreBookmark = async (expected: PlaybackFence, playExplicitly: boolean): Promise<PlaybackFence | undefined> => {
@@ -1340,18 +1340,23 @@ export class NativePlaybackRuntime {
     if (state.parkedAudio && sameFence(state.parkedAudio.fence, expected)) transition = this.dock.restoreAudio();
     else if (state.resumeVideo && sameFence(state.resumeVideo.fence, expected)) transition = this.dock.restoreVideo();
     else transition = {state, effects: [{kind: 'restore', playback: offered, playing: false}]};
-    const result = await this.applyTransition(transition);
+    const result = await this.applyTransition(transition, {implicitRestore: false});
     if (!result || result.epoch !== this.startEpoch || !this.matches(result.fence)) return;
     if (playExplicitly) this.playback.resume();
     return result.fence;
   };
 
-  private applyTransition = async (transition: DockTransition): Promise<{fence: PlaybackFence; epoch: number} | undefined> => {
+  private applyTransition = async (transition: DockTransition, options?: {implicitRestore?: boolean}): Promise<{fence: PlaybackFence; epoch: number} | undefined> => {
     if (!this.active() || transition.state !== this.dock.getSnapshot()) return;
     if (!transition.effects.length) {
       this.expanded = transition.state.local?.expanded ?? false;
       this.applyOptions(); this.publish(); return;
     }
+    const implicitRestore = options?.implicitRestore === true && transition.effects.some(effect => effect.kind === 'stop');
+    const isStaleRestoreError = (error: unknown): boolean => {
+      const value = error as {status?: unknown; code?: unknown} | null;
+      return value?.status === 409 || value?.status === 404 || value?.code === 'queue_entry_changed' || value?.code === 'not_found';
+    };
     const epoch = this.beginOperation();
     const controller = new AbortController(); this.startController = controller;
     this.transitionEpoch = epoch;
@@ -1365,7 +1370,10 @@ export class NativePlaybackRuntime {
         const fence = this.fence();
         if (effect.kind === 'restore') {
           const saved = this.bookmarks.get(effect.playback.fence.sessionId);
-          if (!saved) throw new Error('Playback bookmark is unavailable.');
+          if (!saved) {
+            if (implicitRestore) {this.dock.close(effect.playback.fence); this.playback.leave(); continue;}
+            throw new Error('Playback bookmark is unavailable.');
+          }
           this.entry = saved.entry; this.subject = saved.subject; this.expanded = false;
           if (effect.playback.fence.kind === 'channel') {
             if (!saved.channel) throw new Error('Playback bookmark is unavailable.');
@@ -1387,9 +1395,25 @@ export class NativePlaybackRuntime {
           } else if (effect.playback.fence.kind === 'local') {
             await reopenOfflineBookmark(this.offlineHost(), saved.offline, effect.playback.positionSeconds, epoch, controller.signal);
           } else {
-            if (!saved.queueId || !saved.entryId) throw new Error('Playback bookmark is unavailable.');
-            // Canonical restore starts the actual queue entry paused, with no transient play.
-            await this.queue.restorePaused(saved.queueId, saved.entryId, effect.playback.positionSeconds);
+            if (!saved.queueId || !saved.entryId) {
+              if (implicitRestore) {this.bookmarks.delete(effect.playback.fence.sessionId); this.dock.close(effect.playback.fence); this.playback.leave(); continue;}
+              throw new Error('Playback bookmark is unavailable.');
+            }
+            try {
+              // Canonical restore starts the actual queue entry paused, with no transient play.
+              await this.queue.restorePaused(saved.queueId, saved.entryId, effect.playback.positionSeconds);
+            } catch (error) {
+              // Closing a video implicitly restores parked background audio; if that audio queue moved
+              // on (409 queue_entry_changed) or expired (404), discard the stale bookmark cleanly
+              // instead of surfacing a 409 error toast over Title Detail.
+              if (implicitRestore && epoch === this.startEpoch && this.currentAuthority() && isStaleRestoreError(error)) {
+                this.bookmarks.delete(effect.playback.fence.sessionId);
+                this.dock.close(effect.playback.fence);
+                this.playback.leave();
+                continue;
+              }
+              throw error;
+            }
           }
           if (this.active() && epoch === this.startEpoch) {
             if (this.playback.getSnapshot().intent !== 'paused') throw new Error('Playback bookmark did not restore paused.');

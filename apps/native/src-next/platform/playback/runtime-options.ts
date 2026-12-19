@@ -1,6 +1,6 @@
 import {readPlaybackSubtitleFonts, readPlaybackSubtitleLines} from '../../../../../packages/client-core/src/query/playback';
 import type {HttpLocalApi, PlaybackService} from '../../../../../packages/client-core/src/index';
-import {presentedSidecarSubtitle} from '../../../../../packages/client-core/src/playback-v1/sidecar-subtitle';
+import {presentedSidecarSubtitle, presentedSubtitleDocumentUrl} from '../../../../../packages/client-core/src/playback-v1/sidecar-subtitle';
 import type {PlaybackOptions, Session} from '../../../../../packages/client-core/src/playback-v1/types';
 import {forcedChoiceOf, parseSubtitleLines} from '../../../../../packages/client-core/src/subtitle-originals';
 import type {SubtitleSnapshot} from '../../../../../packages/client-core/src/subtitles';
@@ -171,37 +171,47 @@ export function applyPlaybackOptions(host: NativeOptionsHost): void {
       if (host.active() && epoch === host.getSourceEpoch() && host.getFontsKey() === listUrl) {host.setFonts(listUrl, parseSubtitleFonts(raw, listUrl)); host.reapply();}
     }).catch(() => {if (host.active() && epoch === host.getSourceEpoch() && host.getFontsKey() === listUrl) {host.setFonts(listUrl, parseSubtitleFonts(null, listUrl)); host.reapply();}});
   }
+  const resolveMediaUrl = (path: string) => host.api.mediaUrl(path);
+  const subtitleRendering = (engine: EngineKind) => {
+    const raw = host.engineFeatures(engine).subtitleRendering;
+    return (Array.isArray(raw) ? raw : []).filter(kind => engine === 'mpv' || kind !== 'text');
+  };
   if (plan) subtitles = {binding, mode: 'off', revision: plan.revision};
   if (visible && plan && !burned && (selected || drawn)) {
     // mediaUrl enforces the current selected origin/media grant. No raw URL concatenation.
     const engine: EngineKind = host.coordinator.getEngine() === 'mpv' ? 'mpv' : 'native';
     // A native engine may genuinely install the rich subtitle producer too.
     // Plain cue documents retain their existing platform selection path.
-    const rendering = host.engineFeatures(engine).subtitleRendering.filter(kind => engine === 'mpv' || kind !== 'text');
-    const render = engineSubtitleRender(plan, state.session, rendering, path => host.api.mediaUrl(path), host.getFonts(), session);
+    const rendering = subtitleRendering(engine);
+    const render = engineSubtitleRender(plan, state.session, rendering, resolveMediaUrl, host.getFonts(), session);
     if (selected && plan.documentUrl || render) {
       const resource = selected ?? drawn?.resource;
       if (engine === 'mpv') {
         // The service keeps a route-relative media path. Resolve it through
         // the same authority-local route used by the actual native producer.
-        try {forcedPath = forcedImageLinesPath(host.api.mediaUrl(state.session.streamUrl), render, resource, linesUrlOf(plan, session));}
+        try {forcedPath = forcedImageLinesPath(resolveMediaUrl(state.session.streamUrl), render, resource, linesUrlOf(plan, session));}
         catch { /* an unavailable route cannot grant an optional filter */ }
       }
       subtitles = {binding, mode: 'track', revision: plan.revision, resourceId: selected?.id ?? drawn?.id, resourceRevision: resource?.revision ?? 1,
         manifestName: resource?.manifestName, origin: resource?.origin ?? 'embedded', language: resource?.language ?? '', title: resource?.title ?? '', offsetUs: selected ? plan.offsetUs : '0',
-        ...(selected && plan.documentUrl ? {documentUrl: host.api.mediaUrl(plan.documentUrl)} : {}), ...(render ? {render} : {}), refreshRevision: 0, style};
+        ...(selected && plan.documentUrl ? {documentUrl: resolveMediaUrl(plan.documentUrl)} : {}), ...(render ? {render} : {}), refreshRevision: 0, style};
     }
   }
-  // The rebuilt server keeps no subtitle plan: the session names the track in force and lists its
-  // WebVTT file, which the engine reads like a planned document. A burned track is in the picture.
+  // When the subtitle plan is not yet built (for example before playback-options settles), still
+  // dispatch the session's active subtitle — both plain sidecar WebVTT and device-drawn tracks
+  // (e.g. embedded MKV ASS) — instead of turning captions off. A burned track is in the picture.
   const shown = !plan && session?.kind === 'vod' ? session.presentation.subtitle : undefined;
   if (session && shown && shown.delivery !== 'burn') {
+    const engine: EngineKind = host.coordinator.getEngine() === 'mpv' ? 'mpv' : 'native';
+    const rendering = subtitleRendering(engine);
+    const render = visible ? engineSubtitleRender(null, state.session, rendering, resolveMediaUrl, host.getFonts(), session) : undefined;
     const file = presentedSidecarSubtitle(host.api, session.presentation);
+    const documentUrl = presentedSubtitleDocumentUrl(host.api, session.presentation);
     const offered = host.options?.versions.find(value => value.id === session.versionId)?.subtitles.find(value => value.id === shown.trackId);
     const revision = Math.max(1, session.presentation.generation);
-    subtitles = visible && file ? {binding, mode: 'track', revision, resourceId: file.trackId, resourceRevision: file.fileRevision,
+    subtitles = visible && (file || render) ? {binding, mode: 'track', revision, resourceId: file?.trackId ?? shown.trackId, resourceRevision: file?.fileRevision ?? 1,
       origin: offered?.source === 'sidecar' ? 'sidecar' : 'embedded', language: offered?.language ?? '', title: offered?.title ?? '',
-      offsetUs: String(Math.round(file.offsetMs * 1000)), documentUrl: file.documentUrl, refreshRevision: 0, style}
+      offsetUs: String(Math.round((file?.offsetMs ?? render?.offsetMs ?? 0) * 1000)), ...(documentUrl ? {documentUrl} : {}), ...(render ? {render} : {}), refreshRevision: 0, style}
       : {binding, mode: 'off', revision};
   }
   readForcedImage(host, fence, forcedPath);

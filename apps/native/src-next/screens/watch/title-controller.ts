@@ -30,6 +30,10 @@ export type NativeTitleControllerOptions = Readonly<{
    * full-screen player or another route). Returning from covered refreshes
    * watch progress and personal state in place. */
   active?: () => boolean;
+  /** Whether a playback session teardown is still committing final watch progress
+   * on the server; return refresh waits until teardown settles so Title Detail
+   * reads the persisted resume point instead of racing ahead of DELETE /sessions/{id}. */
+  settling?: () => boolean;
   /** Fires when the route or the playback source changes, so a write in flight
    * from a page that has left is aborted on the wire. */
   subscribeHost?: (listener: () => void) => () => void;
@@ -76,6 +80,8 @@ export class NativeTitleController {
   private snapshot: ReturnType<NativeTitleController['read']>;
   private opened = false;
   private wasActive: boolean;
+  private wasSettling: boolean;
+  private pendingReturnRefresh = false;
 
   constructor(options: NativeTitleControllerOptions) {
     this.options = options; this.entry = options.entry;
@@ -86,14 +92,24 @@ export class NativeTitleController {
       current: () => this.current() && !this.retired, play: (entry, target, startIntent) => this.options.playback.start({entry, target, startIntent})});
     this.snapshot = this.read();
     this.wasActive = options.active?.() ?? true;
+    this.wasSettling = options.settling?.() ?? false;
     this.off = [this.detail.subscribe(this.changed), this.workspace.subscribe(this.changed), options.subscribeCurrent(() => {if (!this.current()) this.dispose();})];
     this.offHost = options.subscribeHost?.(() => {
       if (this.creditReadHost && !this.sameHost(this.creditReadHost)) this.credits?.cancel();
       if (this.options.active) {
         const nowActive = this.options.active();
+        const settling = this.options.settling?.() ?? false;
         const returned = nowActive && !this.wasActive;
+        const settled = nowActive && this.wasSettling && !settling;
         this.wasActive = nowActive;
-        if (returned) this.refreshOnReturn();
+        this.wasSettling = settling;
+        if (returned) {
+          if (settling) this.pendingReturnRefresh = true;
+          else {this.pendingReturnRefresh = false; this.refreshOnReturn();}
+        } else if (settled || (nowActive && !settling && this.pendingReturnRefresh)) {
+          this.pendingReturnRefresh = false;
+          this.refreshOnReturn();
+        }
       }
     }) ?? (() => {});
   }

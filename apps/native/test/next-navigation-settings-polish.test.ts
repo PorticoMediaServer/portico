@@ -380,3 +380,126 @@ test('BUG-047: TV Settings dialogs wire explicit returnFocusRef and OverlayHost 
   cleanup!();
   assert.deepEqual(events, ['restoreFocus', 'releaseOpener'], 'restores focus to triggering row before releasing opener retention');
 });
+
+test('BUG-025 Wave 2: WindowedGrid guards against spurious pop-transition y=0 resets until user scrolls', async () => {
+  const h = hooks(), offset = {value: 0}, moved: number[] = [], directCalls: number[] = [], measured: number[] = [];
+  const anchor = {
+    offset,
+    scrollRef: {current: {scrollTo: ({y}: {y: number}) => directCalls.push(y)}},
+    move: (value: number) => moved.push(value),
+    anchor() {},
+    stop() {},
+  };
+  const react = {...h.react, useLayoutEffect: (run: () => void) => run(), forwardRef: (render: unknown) => render, useImperativeHandle: (ref: {current: unknown}, create: () => unknown) => {ref.current = create();}};
+  const items = Array.from({length: 60}, (_, i) => `movie-${i}`);
+  const collection = createWindowedCollection({fetchPage: async () => ({items, total: items.length}), pageSize: 60, maxResidentPages: 4, keyOf: (value: string) => value});
+  collection.ensureRange(0, 59); await new Promise<void>(resolve => setImmediate(resolve));
+  const {WindowedGrid} = await screenModule(new URL('../src-next/kit/layout/WindowedGrid.tsx', import.meta.url), {
+    react: {...react, default: react}, 'react-native': {View: 'View'},
+    'react-native-reanimated': {default: {ScrollView: 'ScrollView'}, runOnJS: (run: unknown) => run, useAnimatedScrollHandler: (handler: unknown) => handler, useSharedValue: (value: unknown) => ({value})},
+    '../theme': {useTheme: () => createTheme({isTV: false, width: 1024})}, './FocusAnchor': {useFocusAnchor: () => anchor},
+    './model': layoutModel, './types': {itemSelection}, '../focus/windowed-slots': {nativeSlotOwnerKey, projectNativeSlots},
+  });
+  const ref: {current: {scrollToOffset: (value: number, options?: {restore?: boolean}) => void} | null} = {current: null};
+  try {
+    const first = h.render(() => WindowedGrid({
+      collection, getKey: String, renderItem: () => null, renderPlaceholder: () => null,
+      itemWidth: 180, itemHeight: 300, onScrollOffset: (value: number) => measured.push(value),
+    }, ref));
+    assert.equal(first.props.contentInsetAdjustmentBehavior, 'never');
+    assert.equal(first.props.automaticallyAdjustContentInsets, false);
+    first.props.onLayout({nativeEvent: {layout: {width: 900, height: 700}}});
+    const laidOut = h.render(() => WindowedGrid({
+      collection, getKey: String, renderItem: () => null, renderPlaceholder: () => null,
+      itemWidth: 180, itemHeight: 300, onScrollOffset: (value: number) => measured.push(value),
+    }, ref));
+    ref.current!.scrollToOffset(900, {restore: true});
+    assert.equal(directCalls.at(-1), 900, 'restores via direct scrollTo as well as FocusAnchor');
+    // Spurious UIKit pop-transition scroll event to y=0 must be ignored and re-asserted.
+    laidOut.props.onScroll({contentOffset: {y: 0}});
+    assert.deepEqual(measured, [], 'spurious y=0 during restore guard must not overwrite scroll memory');
+    assert.equal(directCalls.at(-1), 900, 're-asserts remembered offset after spurious y=0');
+    // Once the user begins dragging, the restore guard clears and y=0 is respected.
+    laidOut.props.onScrollBeginDrag();
+    laidOut.props.onScroll({contentOffset: {y: 0}});
+    assert.deepEqual(measured, [0], 'real user scroll to y=0 after drag start is reported');
+  } finally {collection.dispose();}
+});
+
+test('BUG-047 Wave 2: tvOS Menu native-gone dismissal ends modal presence immediately and re-confirms drifted opener focus', async () => {
+  const {React: FabricReact} = await import('./helpers/fabric-host.mjs');
+  const {act, createFabricHookHost} = await import('./helpers/fabric-hooks.mjs');
+  const {useNativeModalPresence} = await screenModule(new URL('../src-next/kit/overlays/native-dismissal.ts', import.meta.url), {
+    react: {...FabricReact, default: FabricReact}, 'react-native': {Platform: {OS: 'ios'}}, '../focus/layer-stack': {LAYER_FOCUS_WAIT_MS: 60_000},
+  });
+  const view = {present: true, shown: true, closing: false, now: undefined as any};
+  const host = createFabricHookHost(() => {view.now = useNativeModalPresence(view.present, view.shown, 60_000, view.closing);});
+  await host.mount();
+  try {
+    assert.equal(view.now.mounted, true);
+    assert.equal(view.now.visible, true);
+    // D16: UIKit fires onDismiss first on Menu, then onRequestClose starts the closing fade (present still true).
+    await act(() => view.now.onDismiss());
+    view.closing = true;
+    await act(() => host.rerender());
+    assert.equal(view.now.mounted, false, 'retires mounted immediately once UIKit dismissed and overlay is closing');
+    assert.equal(view.now.visible, false);
+    // Stays unmounted on subsequent renders during the remaining exit window.
+    await act(() => host.rerender());
+    assert.equal(view.now.mounted, false);
+    // Re-opening mounts cleanly on a new presentation token.
+    view.closing = false;
+    await act(() => host.rerender());
+    assert.equal(view.now.mounted, true);
+    assert.equal(view.now.visible, true);
+  } finally {await host.unmount();}
+
+  // OverlayHost re-confirms opener focus on tvOS next frame if UIKit drifted focus to the top row.
+  const oh = hooks();
+  const focusCalls: string[] = [];
+  const frames: (() => void)[] = [];
+  const origRaf = globalThis.requestAnimationFrame;
+  (globalThis as any).requestAnimationFrame = (cb: () => void) => {frames.push(cb); return frames.length;};
+  try {
+    const registry = createFocusRegistry();
+    let cleanup: (() => void) | undefined;
+    const ohReact = {...oh.react, createContext: (value: unknown) => ({value, Provider: 'Provider'}), useLayoutEffect: (fn: () => void | (() => void)) => {const out = fn(); if (typeof out === 'function') cleanup = out;}};
+    const {useOverlayLifecycle} = await screenModule(new URL('../src-next/kit/overlays/OverlayHost.tsx', import.meta.url), {
+      react: {...ohReact, default: ohReact},
+      'react-native': {Platform: {OS: 'ios', isTV: true}, StyleSheet: {create: (s: unknown) => s, absoluteFill: {}}, View: 'View'},
+      '../../platform/overlay-keys': {registerOverlayKeys: () => () => {}},
+      '../../platform/tv-menu': {captureTVMenuKey: () => () => {}},
+      './OverlayPaintContext': {OverlayPaintProvider: 'OverlayPaintProvider', useOverlayPaintMode: () => ({visible: true, interactive: true, root: true}), useOverlayPaintReturnCurrent: () => () => true},
+      '../theme': {useTheme: () => ({layers: {menu: 10}})},
+      '../focus': {
+        FocusProvider: 'FocusProvider',
+        requestNativeFocus: () => {focusCalls.push('restore'); return true;},
+        useLayerCovered: () => false,
+        useOptionalFocusRegistry: () => registry,
+      },
+      './geometry': {containsPoint: () => false},
+      './overlay-stack': await import('../src-next/kit/overlays/overlay-stack.ts'),
+      '../navigation/back': {registerBack: () => () => {}},
+      '../controls/touch-focus': {noteTouch() {}},
+    });
+    registry.mountRegion('settings.rows.device', {});
+    registry.attach({regionId: 'settings.rows.device', childId: 'settings-app-version'}, {requestTVFocus() {}}, {});
+    registry.attach({regionId: 'settings.rows.device', childId: 'settings-send-app-log'}, {requestTVFocus() {}}, {});
+    registry.didFocus({regionId: 'settings.rows.device', childId: 'settings-send-app-log'});
+    const triggerHost = {requestTVFocus() {}} as any;
+    oh.render(() => useOverlayLifecycle(true, true, () => {}, undefined, {current: triggerHost}, 0, 'settings-send-app-log-confirm', true));
+    cleanup!();
+    assert.equal(focusCalls.length, 1);
+    // Simulate UIKit Menu teardown drifting focus to the top row ('settings-app-version').
+    registry.didFocus({regionId: 'settings.rows.device', childId: 'settings-app-version'});
+    assert.equal(frames.length, 1);
+    frames.shift()!();
+    assert.equal(focusCalls.length, 2, 're-dispatches focus to opener when tvOS drifted to top row');
+    // Once focus lands on the opener, subsequent frames stop re-dispatching.
+    registry.didFocus({regionId: 'settings.rows.device', childId: 'settings-send-app-log'});
+    frames.shift()!();
+    assert.equal(focusCalls.length, 2, 'stops re-dispatching once opener holds focus');
+  } finally {
+    (globalThis as any).requestAnimationFrame = origRaf;
+  }
+});

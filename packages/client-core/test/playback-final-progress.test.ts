@@ -209,3 +209,44 @@ test('A3 P1-5: detachForStop preserves progressToken, positionMs, madeAgoMs, and
     controller.dispose();
   }
 });
+
+test('BUG-067: completed seek immediately reports updated position without waiting for periodic heartbeat', async () => {
+  let now = 5_000;
+  const timers = {
+    now: () => now,
+    setTimer: () => 1,
+    clearTimer: () => {},
+  };
+  const puts: {state: string; positionMs: number}[] = [];
+  let obs = {generation: 1, state: 'playing' as const, positionMs: 38_000, rate: 1};
+  let emit!: (e: PlayerEvent) => void;
+  const player: MediaPlayer = {
+    load() {}, play() {}, pause() {}, seek() {}, setRate() {}, selectSidecarSubtitle() {}, dispose() {},
+    observe: () => obs,
+    onEvent(fn) { emit = fn; return () => {}; },
+  };
+  const http = {
+    send: async (req: {method: string; body?: unknown}) => {
+      if (req.method === 'POST') return {status: 201, headers: {}, body: session};
+      if (req.method === 'PUT') {
+        const body = req.body as {state: string; positionMs: number};
+        puts.push({state: body.state, positionMs: body.positionMs});
+        return {status: 200, headers: {}, body: {state: body.state, generation: 1, lease: {reportEveryMs: 10_000}}};
+      }
+      return {status: 204, headers: {}};
+    },
+  };
+  const controller = new PlaybackSessionController({http, player, timers});
+  try {
+    await controller.start({itemId: 'itm_film'});
+    emit({type: 'time', observation: obs});
+    await settle();
+    assert.equal(puts.length, 0, 'periodic time tick waits for timer');
+    obs = {generation: 1, state: 'playing' as const, positionMs: 138_000, rate: 1};
+    emit({type: 'seeked', observation: obs});
+    await settle();
+    assert.deepEqual(puts, [{state: 'playing', positionMs: 138_000}], 'completed seek reports immediately');
+  } finally {
+    controller.dispose();
+  }
+});

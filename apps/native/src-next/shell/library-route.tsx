@@ -41,12 +41,21 @@ export function createNativeHandheldLibraryModule(context: NativeShellBootstrapC
   const closeMarkAll = () => {markAll?.dispose(); markAll = undefined; emit();};
   const store: NamingStore = {subscribe: listener => {listeners.add(listener); return () => {listeners.delete(listener);};}, getSnapshot: () => naming};
   const markAllStore: MarkAllStore = {subscribe: listener => {listeners.add(listener); return () => {listeners.delete(listener);};}, getSnapshot: () => markAll};
+  const activations = new Map<string, ReturnType<typeof nativeDestinationActivation>>();
+  const activationFor = (libraryId: string) => {
+    let port = activations.get(libraryId);
+    if (!port) {
+      port = nativeDestinationActivation(context.navigation, {kind: 'library', libraryId});
+      activations.set(libraryId, port);
+    }
+    return port;
+  };
   const renderer = createNativeLibraryRenderer(context, {
-    activation: libraryId => nativeDestinationActivation(context.navigation, {kind: 'library', libraryId}), labels: {field: label, sort: label, quick: label},
+    activation: activationFor, labels: {field: label, sort: label, quick: label},
     selection: destination => createNativeLibrarySelection(context, destination,
-      nativeDestinationActivation(context.navigation, {kind: 'library', libraryId: destination.getSnapshot().library.id})),
+      activationFor(destination.getSnapshot().library.id)),
     actions: destination => {
-      const activation = nativeDestinationActivation(context.navigation, {kind: 'library', libraryId: destination.getSnapshot().library.id});
+      const activation = activationFor(destination.getSnapshot().library.id);
       const actions = createNativeEntryActions(context, {
         current: () => !disposed && activation.getSnapshot().visible,
         contains: destination.contains,

@@ -200,6 +200,8 @@ export type NativeShellSurfaceProps = Readonly<{
   subtitlesVisible: boolean;
   /** Optional bottom clearance (window dp) for app-drawn captions above visible TV transport HUD. */
   subtitleBottomInset?: number;
+  /** Optional top clearance (window dp) for top-anchored captions below visible handheld top HUD. */
+  subtitleTopInset?: number;
   /** Producer composition visibility; false when idle or audio-only. */
   surfaceActive: boolean;
 }>;

@@ -65,6 +65,8 @@ export type PlayerChromeFrameProps = Readonly<{
   /** The host owns the geometry (WatchHost): the frame draws only the picture's chrome inside the pane it is given, with
    * no stage, watch page or panel placement of its own; `form` says which chrome. */
   pane?: boolean;
+  /** Omit the bottom time/scrubber/options row (e.g. while an in-picture playback failure overlay is shown). */
+  hideBottom?: boolean;
   /** The measured height of the bar's box, its bottom inset included, so a host keeps what it draws clear of it. */
   onControlsLayout?: (height: number) => void;
   testID?: string;
@@ -92,7 +94,7 @@ const Shade = React.memo(function Shade() {
 export function PlayerChromeFrame({startFocus, ...props}: PlayerChromeFrameProps) {
   return <StartFocusScope id={startFocus}><PlayerChromeFrameBody {...props}/></StartFocusScope>;
 }
-function PlayerChromeFrameBody({picture, chromeVisible, close, title, tools, scrubber, times, markers, timeAction, focus, transport, leading, trailing, prompts, card, panel, panelWide = false, band, scrubbing = false, hints, body, testID, form: chosen, pane = false, onControlsLayout}: Omit<PlayerChromeFrameProps, 'startFocus'>) {
+function PlayerChromeFrameBody({picture, chromeVisible, close, title, tools, scrubber, times, markers, timeAction, focus, transport, leading, trailing, prompts, card, panel, panelWide = false, band, scrubbing = false, hints, body, testID, form: chosen, pane = false, hideBottom = false, onControlsLayout}: Omit<PlayerChromeFrameProps, 'startFocus'>) {
   const theme = useTheme(), frame = useFrameMetrics(), insets = useSafeAreaInsets(), spec = frameSpec.player, {form} = frame;
   const windowUpright = usePlayerUpright();
   const drawn: PlayerForm = chosen ?? (form === 'tv' ? 'tv' : windowUpright ? 'upright' : form === 'phone' ? 'sideways' : 'wide');
@@ -128,7 +130,7 @@ function PlayerChromeFrameBody({picture, chromeVisible, close, title, tools, scr
     <View style={[row, {flexShrink: 0, gap: spec.endGap[form]}]}>{leading}</View>
     <View style={[row, {flexShrink: 1, minWidth: 0, justifyContent: 'flex-end', gap: spec.endGap[form]}]}>{trailing}</View>
   </View>;
-  const bottom = <View pointerEvents="box-none" style={{position: 'absolute', left: 0, right: 0, bottom: 0}}>
+  const bottom = hideBottom ? null : <View pointerEvents="box-none" style={{position: 'absolute', left: 0, right: 0, bottom: 0}}>
       {!upright && !panel && !card && !banded && <View pointerEvents="box-none" style={{alignItems: 'flex-end', paddingHorizontal: edge, paddingBottom: theme.space.sm}}>{prompts}</View>}
       {upright ? <View pointerEvents="box-none" onLayout={measureBar}>
         <View pointerEvents="box-none" style={[row, {gap: theme.space.xs, paddingLeft: spec.portrait.timeInset, paddingRight: edge, paddingBottom: spec.portrait.bottom, minHeight: theme.targets.touch}]}>

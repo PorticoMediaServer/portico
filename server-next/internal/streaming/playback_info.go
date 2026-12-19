@@ -357,7 +357,10 @@ func PlaybackInfoForPlan(p DeliveryPlan, subtitle *PlaybackSubtitleFacts) *Playb
 	switch out.Route {
 	case "repackaged":
 		out.Reason.Kind = "container"
-		out.Reason.Container = p.OutputContainer
+		out.Reason.Container = p.Trace.Container
+		if out.Reason.Container == "" {
+			out.Reason.Container = p.SourceContainer
+		}
 	case "converted":
 		out.Reason.Kind = "format"
 	}

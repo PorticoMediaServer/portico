@@ -104,6 +104,8 @@ export type NativePlaybackSurfaceProps = Readonly<{
   dockBounds?: NativePlaybackBounds; expandedBounds?: NativePlaybackBounds; docked: boolean; subtitlesVisible: boolean;
   /** Optional bottom clearance (window dp) for app-drawn captions above visible TV transport HUD. */
   subtitleBottomInset?: number;
+  /** Optional top clearance (window dp) for top-anchored captions below visible handheld top HUD. */
+  subtitleTopInset?: number;
   /** Composition visibility for the live producer without unmounting it. */
   surfaceActive: boolean;
 }>;

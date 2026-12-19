@@ -96,3 +96,9 @@ test('BUG-071: playbackContainerName formats raw HLS and container tokens human-
  assert.equal(playbackContainerName('',hls),undefined);
  assert.equal(playbackContainerName(undefined,hls),undefined);
 });
+
+test('PLEX-04: repackaged container reason uses the source container rather than the output container',()=>{
+ const info=parsePlaybackInfo({route:'repackaged',routes:{picture:'repackaged',sound:'repackaged'},reason:{kind:'container',container:'fmp4_hls'},source:{video:{container:'matroska',codec:'h264',height:1080}},delivered:{video:{container:'fmp4_hls',codec:'h264',height:1080}},losses:[],network:'home',basis:'committed_delivery_plan'});assert.ok(info);
+ const model=playbackInfoProjection(info,undefined,{...words,reason:r=>r.kind==='container'?`no ${playbackContainerName(r.container,words.hls)}`:r.kind});
+ assert.equal(model.explanation,'no MKV');
+});

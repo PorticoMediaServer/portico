@@ -114,7 +114,8 @@ export function playbackInfoProjection(info:PlaybackInfo,observed:ObservedPlayba
  if(info.routes.subtitles){
   sections.push(Object.freeze({kind:'subtitles',route:info.routes.subtitles,rows:rows({track:subtitleName(info.source.subtitles,words)},{track:subtitleName(info.delivered.subtitles,words),shown:observed?.subtitles?words.shown(observed.subtitles.rendering):undefined},['track','shown']),losses:Object.freeze([])}));
  }
- const explanation=proper(words.reason(info.reason));
+ const reason=info.reason.kind==='container'&&info.source.video?.container?{...info.reason,container:info.source.video.container}:info.reason;
+ const explanation=proper(words.reason(reason));
  // Only the actual renderer's delivered rate is labelled as delivered. A
  // partial/video-only or quality-mode estimate never fills this line.
  const networkAndBitrate=proper(words.network(info.network,observed?.deliveredBitrateKbps||undefined));

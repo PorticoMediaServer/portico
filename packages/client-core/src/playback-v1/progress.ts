@@ -102,16 +102,16 @@ export class ProgressReporter {
     this.followUp = false;
   }
 
-  /** A player reading. A change of state (a pause, an end, an error) is reported at once. */
-  observe(observation: PlayerObservation, _cause: 'time' | 'state' | 'seeked' = 'time'): void {
+  /** A player reading. A seek or a change of state (a pause, an end, an error) is reported at once. */
+  observe(observation: PlayerObservation, cause: 'time' | 'state' | 'seeked' = 'time'): void {
     if (this.stopped || !this.gate.accepts(observation.generation)) return;
     const state = reportable[observation.state];
     if (!state) return;
     this.mark();
     this.latest = observation;
     this.playingSince = state === 'playing' ? this.now() : undefined;
-    // Buffering after a seek or at the start is not news; anything else that changed is.
-    if (this.sentState !== undefined && state !== this.sentState && state !== 'buffering') void this.tick(true);
+    // Buffering after a seek or at the start is not news; a completed seek or state change is.
+    if ((cause === 'seeked' || this.sentState !== undefined && state !== this.sentState) && state !== 'buffering') void this.tick(true);
     else this.schedule();
   }
 

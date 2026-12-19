@@ -15,3 +15,14 @@ export function presentedSidecarSubtitle(api: Pick<HttpLocalApi, 'mediaUrl'>, pr
   if (!file || !Number.isSafeInteger(fileRevision) || fileRevision < 1) return undefined;
   return {trackId: shown.trackId, fileRevision, documentUrl: api.mediaUrl(file.url), offsetMs: file.offsetMs ?? 0};
 }
+
+/** The WebVTT document URL for the active presentation subtitle, whether served as sidecar or
+ * as a server-provided VTT fallback beside a device-drawn track. */
+export function presentedSubtitleDocumentUrl(api: Pick<HttpLocalApi, 'mediaUrl'>, presentation: Presentation): string | undefined {
+  const sidecar = presentedSidecarSubtitle(api, presentation);
+  if (sidecar) return sidecar.documentUrl;
+  const shown = presentation.subtitle;
+  if (!shown || shown.delivery === 'burn') return undefined;
+  const vtt = presentation.subtitles.find(value => value.trackId === shown.trackId && value.format === 'vtt');
+  return vtt ? api.mediaUrl(vtt.url) : undefined;
+}

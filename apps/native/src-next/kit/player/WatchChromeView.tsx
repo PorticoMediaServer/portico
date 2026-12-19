@@ -313,9 +313,10 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
   const skipNodes = skipOfferNode ?? skipNoticeNode ?? skipPromptNode;
   if (!theme.isTV && compact && width < 600 && !tablet && !linear && !props.edgeInsets?.right) {
     const admitted = !initialPlayer || initialPlayer.controlsAdmitted;
+    const failed = source.playback.phase === 'error';
     return <GestureDetector gesture={minimizeSwipe}><Animated.View testID="watch-chrome" pointerEvents={admitted ? 'box-none' : 'none'}
       accessibilityElementsHidden={!admitted} importantForAccessibility={admitted ? 'auto' : 'no-hide-descendants'} style={[{width, height}, chromeMorphStyle]}>
-      <PlayerPage chromeVisible={visible} controlsEnabled={controlsEnabled} scrubbing={scrubbing}
+      <PlayerPage chromeVisible={visible} controlsEnabled={controlsEnabled} scrubbing={scrubbing} hideBottom={failed}
         picture={<Focusable ref={picture} testID="watch-picture" accessibilityRole="button" accessibilityLabel={identity?.title ?? t('player.opt.menu')}
           onPress={() => {if (controlsCurrent()) controls.toggleVisibility(fence);}} style={{flex: 1}}/>}
         onMinimize={() => {if (minimizeCurrent()) props.onMinimize(fence);}}
@@ -328,7 +329,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
           {pipOffered && icon('pip', 'i-pip', t('player.pictureInPicture'), () => props.onPictureInPicture!(fence))}
           {icon('options', 'i-sliders', t('player.opt.menu'), () => panel('options'))}
         </>}
-        transport={props.waiting || stillWatching ? null : transport}
+        transport={failed || props.waiting || stillWatching ? null : transport}
         times={{position: liveTime(visible, pos => clockText(pos) ?? ''), duration: clockText(source.playback.duration)}}
         scrubber={<NativeWatchTimeline source={source} controls={controls} playback={playback} artwork={props.artwork} compact
           enabled={controlsEnabled} onPreview={setLanding} reportError={props.reportError} skipBackSeconds={props.skipBackSeconds}
@@ -563,7 +564,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     const pill = (id: NativeWatchPanel, icon: IconName, name: string, value?: string): SidewaysPill => ({id, icon, name, value, open: state.panel === id});
     return <GestureDetector gesture={minimizeSwipe}><Animated.View testID="watch-chrome" pointerEvents={admitted ? 'box-none' : 'none'}
       accessibilityElementsHidden={!admitted} importantForAccessibility={admitted ? 'auto' : 'no-hide-descendants'} style={[{width, height}, chromeMorphStyle]}>
-      <SidewaysPlayerPage chromeVisible={visible} scrubbing={scrubbing}
+      <SidewaysPlayerPage chromeVisible={visible} scrubbing={scrubbing} hideBottom={source.playback.phase === 'error'}
         identity={identity ? {title: identity.title, subtitle: identity.subtitle.map(part => part.text).join('  ')} : undefined}
         picture={<Focusable ref={picture} testID="watch-picture" accessibilityRole="button" accessibilityLabel={identity?.title ?? t('player.opt.menu')}
           onPress={() => {if (controlsCurrent()) controls.toggleVisibility(fence);}} style={{flex: 1}}/>}
@@ -571,7 +572,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
         controlsEnabled={controlsEnabled} castRef={castButton} onOptions={() => {if (controlsCurrent()) panel('options');}}
         onCast={props.onCast ? () => {if (controlsCurrent()) props.onCast!(fence, castButton);} : undefined}
         onPictureInPicture={pipOffered ? () => {if (controlsCurrent()) props.onPictureInPicture!(fence);} : undefined}
-        transport={props.waiting || stillWatching ? null : transport}
+        transport={source.playback.phase === 'error' || props.waiting || stillWatching ? null : transport}
         times={{position: liveTime(visible, pos => clockText(pos) ?? ''),
           remaining: liveTime(visible, pos => `-${clockText(Math.max(0, source.playback.duration - pos))}`)}}
         scrubber={<NativeWatchTimeline source={source} controls={controls} playback={playback} artwork={props.artwork} compact={false}
