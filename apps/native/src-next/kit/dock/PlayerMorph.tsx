@@ -1,7 +1,7 @@
 import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Platform, View} from 'react-native';
 import {Gesture} from 'react-native-gesture-handler';
-import Animated, {cancelAnimation, runOnJS, runOnUI, useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue} from 'react-native-reanimated';
+import Animated, {cancelAnimation, runOnJS, runOnUI, useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue, type WithSpringConfig} from 'react-native-reanimated';
 import {type PlaybackFence} from '../../../../../packages/player-core/src/index';
 import {Icon} from '../Icon';
 import {useTheme} from '../theme';
@@ -60,8 +60,15 @@ export function usePlayerMorph({docked, travel, fence, dockMotionHosted = false,
   const spring = useMemo(() => {
     const base = motion.spring('player');
     if (!base) return undefined;
+    const physics = base as {stiffness?: number; damping?: number; mass?: number; reduceMotion?: WithSpringConfig['reduceMotion']};
     // Near-critically-damped crisp flight with no overshoot stall at the mini-player slot.
-    return {...base, stiffness: Math.max(base.stiffness ?? 200, 320), damping: Math.max(base.damping ?? 24, 34), overshootClamping: true};
+    return {
+      stiffness: Math.max(physics.stiffness ?? 200, 320),
+      damping: Math.max(physics.damping ?? 24, 34),
+      mass: physics.mass ?? 1,
+      overshootClamping: true,
+      ...(physics.reduceMotion !== undefined ? {reduceMotion: physics.reduceMotion} : {}),
+    };
   }, [motion]);
   const timing = useMemo(() => motion.timing(), [motion]);
   const completionFor = useCallback((goal: number) => {
