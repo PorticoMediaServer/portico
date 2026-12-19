@@ -159,7 +159,11 @@ static NSMapTable<NSNumber *,UIView *> *PorticoSnapshotViews;
 }
 // The display is matched to the title by the controller before the title is announced ready
 // (it used to be asked for here, at the first frame, when the title was already playing).
-- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {if(object==_layer&&_layer.readyForDisplay){[self setNeedsLayout];[_controller displayReadyForLease:_lease];}}
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+ if(object!=_layer)return;
+ void (^deliver)(void)=^{if(_layer.readyForDisplay){[self setNeedsLayout];[_controller displayReadyForLease:_lease];}};
+ if(NSThread.isMainThread)deliver();else dispatch_async(dispatch_get_main_queue(),deliver);
+}
 - (void)didMoveToWindow {[super didMoveToWindow];
  [NSNotificationCenter.defaultCenter postNotificationName:@"PorticoVideoSnapshotSourceChanged" object:self];
  [_subtitleClock invalidate];_subtitleClock=nil;

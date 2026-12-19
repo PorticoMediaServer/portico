@@ -358,15 +358,26 @@ export class HlsSource {
     return Number.isFinite(at) && this.spans(track.buffer).some(([start, end]) => start <= at + 0.05 && end > at + 0.05);
   }
 
-  /** Seconds of media held ahead of where playback is. */
+  /** Seconds of media held ahead of where playback is (minimum across all active tracks). */
   bufferedSeconds(): number {
-    const track = this.tracks[0];
-    if (!track) return 0;
-    try {
-      const ranges = track.buffer.buffered, now = Number(this.player.currentTime);
-      for (let index = 0; index < ranges.length; index++) if (ranges.start(index) <= now + 0.1 && ranges.end(index) > now) return Math.max(0, ranges.end(index) - now);
-    } catch { /* not readable while updating */ }
-    return 0;
+    if (this.tracks.length === 0) return 0;
+    const now = Number(this.player.currentTime);
+    if (!Number.isFinite(now)) return 0;
+    let lowest = Infinity;
+    for (const track of this.tracks) {
+      let trackAhead = 0;
+      try {
+        const ranges = track.buffer.buffered;
+        for (let index = 0; index < ranges.length; index++) {
+          if (ranges.start(index) <= now + 0.1 && ranges.end(index) > now) {
+            trackAhead = Math.max(0, ranges.end(index) - now);
+            break;
+          }
+        }
+      } catch { /* not readable while updating */ }
+      if (trackAhead < lowest) lowest = trackAhead;
+    }
+    return Number.isFinite(lowest) ? lowest : 0;
   }
 
   /** Reserve the full unknown response before creating its XHR. Each caller owns one wait. */

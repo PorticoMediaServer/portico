@@ -114,6 +114,7 @@ internal class PorticoMpvController(private val context: Context) {
   private var core: PorticoMpvCore? = null
   private val relay = PorticoMpvRelay()
   private var loadEpoch = 0
+  private var softwareFallbackRunnable: Runnable? = null
   /** A load was asked for the current source. */
   private var fileRequested = false
   private var loaded = false
@@ -624,6 +625,7 @@ internal class PorticoMpvController(private val context: Context) {
   private fun unload() {
     val wasOpen = fileRequested
     loadEpoch++
+    cancelSoftwareFallbackTimeout()
     fileRequested = false
     loaded = false
     sourceFailed = false
@@ -857,7 +859,14 @@ internal class PorticoMpvController(private val context: Context) {
           sampleAudio()
           confirmAudioTrack()
         }
-        "vid" -> pictureLost()
+        "vid" -> {
+          if (!restarted && hwdecRefused && snapshot.vid != "no" && loaded) {
+            restarted = true
+            firstFrame()
+          } else {
+            pictureLost()
+          }
+        }
         "pause", "speed", "core-idle" -> {
           emit("rateStatus", null)
           sessionPlayer.changed()
@@ -901,14 +910,30 @@ internal class PorticoMpvController(private val context: Context) {
     }
   }
 
+  private fun cancelSoftwareFallbackTimeout() {
+    softwareFallbackRunnable?.let { main.removeCallbacks(it) }
+    softwareFallbackRunnable = null
+  }
+
   /** The first frame of a newly opened file is decoded and on screen. */
   private fun firstFrame() {
+    cancelSoftwareFallbackTimeout()
     // mpv plays on without a picture, or without sound, when it has no decoder for a track.
     // That is a failure of this engine for this file, and the server is told so.
     if (PorticoMpvSupport.hasVideo(tracks) && snapshot.vid == "no") {
       if (fallbackToSoftwareDecode()) {
-        // Wait for the software-decoded video track to restart playback and re-enter firstFrame().
+        // Wait briefly for the software-decoded video track to come up; if the codec is truly
+        // unsupported in this build, fail fast so the server can re-plan to a transcode.
         restarted = false
+        val epoch = loadEpoch
+        val timeout = Runnable {
+          softwareFallbackRunnable = null
+          if (!invalidated && loadEpoch == epoch && !restarted && PorticoMpvSupport.hasVideo(tracks) && snapshot.vid == "no") {
+            publishFailure(PorticoMpvNative.ERROR_UNSUPPORTED, "video track could not be decoded", emptyList(), "decode_error")
+          }
+        }
+        softwareFallbackRunnable = timeout
+        main.postDelayed(timeout, 3_500)
         return
       }
       publishFailure(PorticoMpvNative.ERROR_UNSUPPORTED, "video track could not be decoded", emptyList(), "decode_error")

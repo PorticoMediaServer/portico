@@ -13,10 +13,6 @@ import (
 	"github.com/PorticoMediaServer/portico/server-next/internal/artwork"
 )
 
-// imageSmallMaxEdge is the longest-edge threshold for mapping ?w=&h= requests onto the
-// 500px small artwork tier; requests above this threshold receive the 1920px large tier.
-const imageSmallMaxEdge = 550
-
 // imageRoutes serves artwork. An item, a person or a credit carries the address of each of
 // its pictures, and an app fetches it as it is, adding only the size it will draw at.
 //
@@ -64,15 +60,7 @@ func (s *Server) imageRoutes() {
 			case "large":
 				width, height = 0, 0
 			default:
-				if width > 0 || height > 0 {
-					if max(width, height) <= imageSmallMaxEdge {
-						width, height = 1, 1
-						variant = "small"
-					} else {
-						width, height = 0, 0
-						variant = "large"
-					}
-				} else {
+				if width == 0 && height == 0 {
 					variant = "large"
 				}
 			}

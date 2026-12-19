@@ -165,6 +165,7 @@ export function useOverlayLifecycle(open: boolean, modal: boolean, dismiss: (rea
         if (target) focusTarget(target);
         else registry?.restore(opener);
       }
+      const afterRestore = registry?.attachedFocus ? registry.attachedFocus() : registry?.capture();
       releaseOpener?.();
       // On tvOS and Vega Kepler, native Modal dismissal can drop or drift focus after
       // RCTModalHostView teardown; confirm opener focus if it did not land. Kepler Modal surface
@@ -180,7 +181,9 @@ export function useOverlayLifecycle(open: boolean, modal: boolean, dismiss: (rea
           const landed = opener
             ? !!focusedNow && focusedNow.regionId === opener.regionId && focusedNow.childId === opener.childId
             : !!focusedNow;
-          if (landed) return true;
+          const movedElsewhere = os === 'kepler' && !!afterRestore && !!focusedNow
+            && (focusedNow.regionId !== afterRestore.regionId || focusedNow.childId !== afterRestore.childId);
+          if (landed || movedElsewhere) return true;
           if (target) focusTarget(target);
           else registry?.restore(opener);
           return false;

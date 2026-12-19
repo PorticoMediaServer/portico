@@ -161,13 +161,21 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
         (timer as unknown as {unref?: () => void}).unref?.();
         guard.timers.push(timer);
       }
-      const expire = setTimeout(() => {
+      const scheduleExpire = () => {
         const active = restoreGuard.current;
-        if (active.until > 0 && Date.now() >= active.until) {
-          if (latestRestore.current.totalSettled) active.desired = 0;
-          if (active.desired <= 0) restoreTargetShared.value = 0;
+        const remaining = active.until - Date.now();
+        if (active.until > 0 && remaining > 0) {
+          const nextTimer = setTimeout(scheduleExpire, remaining + 20);
+          (nextTimer as unknown as {unref?: () => void}).unref?.();
+          active.timers.push(nextTimer);
+          return;
         }
-      }, 820);
+        active.desired = 0;
+        active.target = 0;
+        active.until = 0;
+        restoreTargetShared.value = 0;
+      };
+      const expire = setTimeout(scheduleExpire, 820);
       (expire as unknown as {unref?: () => void}).unref?.();
       guard.timers.push(expire);
     }
@@ -273,8 +281,11 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
   const scrollOffset = anchor.offset;
   const ignoreSpuriousRestoreDrift = useCallback((y: number) => {
     const guard = restoreGuard.current;
-    const active = (guard.target > 20 && Date.now() < guard.until) || (guard.desired > 20 && (!totalSettled || Date.now() < guard.until));
-    if (!active) return false;
+    const active = (guard.target > 20 || guard.desired > 20) && Date.now() < guard.until;
+    if (!active) {
+      if (restoreTargetShared.value !== 0) restoreTargetShared.value = 0;
+      return false;
+    }
     const target = guard.target > 20 ? guard.target : guard.desired;
     const driftThreshold = Math.max(stride, 64);
     if (y <= 2 || Math.abs(y - target) > driftThreshold) {
@@ -283,7 +294,7 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
       return true;
     }
     return false;
-  }, [applyScrollOffset, stride, totalSettled]);
+  }, [applyScrollOffset, restoreTargetShared, stride]);
   const reportScroll = useCallback((y: number) => {
     if (ignoreSpuriousRestoreDrift(y)) return;
     setScroll(y);

@@ -319,6 +319,8 @@ sub prepareServerListView()
     m.top.findNode("listCount").text = ""
     m.top.findNode("listHelp").text = ""
     setListLoading(true, "Looking for your servers…")
+    m.inRows = true
+    focusList()
 end sub
 
 sub loadServers()

@@ -65,8 +65,9 @@ func TestImageThresholdNoVaryAcceptEncodingAndWeakIfNoneMatch(t *testing.T) {
 		wantH int
 	}{
 		{"?w=400", 500, 281},
-		{"?w=550&h=310", 500, 281},
+		{"?w=500&h=281", 500, 281},
 		{"?size=small", 500, 281},
+		{"?w=480&h=480", 1920, 1080},
 		{"?w=551&h=310", 1920, 1080},
 		{"?w=1280&h=720", 1920, 1080},
 		{"?size=large", 1920, 1080},

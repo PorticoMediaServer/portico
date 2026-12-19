@@ -453,7 +453,11 @@ class Engine {
     this.applyAudio(inBinding(command.audio?.binding, command.binding) ? command.audio : null);
     const held = this.heldAway();
     if (this.wantPaused || held || command.rate !== 1 || !!pending || !!this.seek) { if (!this.player.paused) this.player.pause(); }
-    else if (this.player.paused && !this.over) void this.player.play().catch(() => this.fail(this.played ? {uncertain: true} : {engineCode: 'decode_error'}, 'play'));
+    else if (this.player.paused && !this.over) void this.player.play().catch(error => {
+      if (this.closed || this.failed || this.wantPaused || this.heldAway() || !!this.seek) return;
+      const aborted = (error as {name?: unknown} | null | undefined)?.name === 'AbortError';
+      this.fail(this.played || aborted ? {uncertain: true} : {engineCode: 'decode_error'}, 'play');
+    });
   }
 
   /**
