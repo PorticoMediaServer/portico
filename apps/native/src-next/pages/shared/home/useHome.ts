@@ -10,7 +10,7 @@ import {homeRowPresentation, homeSpotlightModels, homeTitleFactParts} from '../.
 import {presentError} from '../../../../../../packages/client-core/src/presentation/errors';
 import {serverTextLabel} from '../../../../../../packages/client-core/src/presentation/server-text';
 import type {HeroCandidate} from '../../../kit/layout';
-import {extractLogoUrl} from '../../../kit/layout/cinematic';
+import {extractLogoDimensions, extractLogoUrl} from '../../../kit/layout/cinematic';
 import {useFocusAnchor} from '../../../kit/layout/FocusAnchor';
 import {homeRowMetrics, type HomeHeroAction} from '../../../kit/home';
 import type {PageStateProps} from '../../../kit/frames';
@@ -178,9 +178,11 @@ export function useHome({runtime, authority, active = true, heroObscured = false
       ? [...baseFacts, {id: 'content-rating', text: model.entry.contentRating, role: 'context' as const}]
       : baseFacts;
     const logoUrl = extractLogoUrl(model.entry);
+    const logoDimensions = model.artwork?.logoDimensions ?? extractLogoDimensions(model.entry);
     return {
       id: model.entry.id, title: model.entry.displayTitle || model.entry.title,
       ...(logoUrl ? {logo: runtime.artwork(logoUrl)} : {}),
+      ...(logoDimensions ? {logoDimensions} : {}),
       long: form === 'expanded' && (model.entry.displayTitle || model.entry.title).length > 20, entry: model.entry, overview: model.overview,
       reason: serverTextLabel(labels, model.reason.text), facts,
       target: model.primary?.entry, primaryLabel: model.primary ? t(model.primary.label.key, model.primary.label.params) : undefined,

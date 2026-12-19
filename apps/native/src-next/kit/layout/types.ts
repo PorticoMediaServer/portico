@@ -4,7 +4,7 @@ import type {FactPart} from '../../../../../packages/client-core/src/presentatio
 import type {ArtworkSource} from '../artwork';
 
 export type LayoutVariant = 'desktop' | 'phone-app' | 'phone-web' | 'tv';
-export type HeroCandidate = Readonly<{id: string; title: string; logo?: ArtworkSource; long?: boolean; reason?: string; overview?: string; facts?: readonly FactPart[]; thumbnail?: unknown}>;
+export type HeroCandidate = Readonly<{id: string; title: string; logo?: ArtworkSource; logoDimensions?: Readonly<{width: number; height: number}>; long?: boolean; reason?: string; overview?: string; facts?: readonly FactPart[]; thumbnail?: unknown}>;
 export type CardSelection = Readonly<{active: boolean; selected: boolean; onToggle: () => void; onEnter: () => void}>;
 export type LayoutSelection = Readonly<{active: boolean; isSelected: (id: string) => boolean; onToggle: (id: string) => void; onEnter: (id: string) => void}>;
 export type LayoutItemContext = Readonly<{index: number; id: string; focusId?: string; testID?: string; waiting?: boolean; selection?: CardSelection; onFocus: () => void; onBlur: () => void}>;

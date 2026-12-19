@@ -93,6 +93,8 @@ export type TitleFrameProps = Readonly<{
   title: string;
   /** Optional transparent clearlogo (`images.logo` / `logoUrl`) rendered via `HeroTitleLogo` with automatic Lockup fallback. */
   logo?: ArtworkSource;
+  /** Optional server-provided intrinsic clearlogo dimensions (`imageMeta.logo`) for deterministic Frame 0 sizing. */
+  logoDimensions?: Readonly<{width: number; height: number}>;
   /** The metadata line (`HeroMetadata`). Its line is kept when there is nothing to show. */
   metadata?: ReactNode;
   /** The audio and subtitles for the next play (`TrackPicker`), under the synopsis on a phone and an upright tablet. */
@@ -175,7 +177,7 @@ export function TitleSection({children}: Readonly<{tab: string; children?: React
 const titlePrimaryId = 'title-primary';
 /** How far the folded head's words fade: almost away, never to zero (tvOS will not focus a transparent view). */
 const tvFoldedCopy = .03;
-function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, place, title, logo, metadata, picker, primary, actions = [], tagline, synopsis, note, quote, readMore, credits, cast, beside, tabs, seasons, children, aside, collapsed, state, scroller, topControl, artRef, scrollMemory, onEnd, selectionBar, testID, focusScope, onFoldedChange}: Omit<TitleFrameProps, 'startFocus'>) {
+function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, place, title, logo, logoDimensions, metadata, picker, primary, actions = [], tagline, synopsis, note, quote, readMore, credits, cast, beside, tabs, seasons, children, aside, collapsed, state, scroller, topControl, artRef, scrollMemory, onEnd, selectionBar, testID, focusScope, onFoldedChange}: Omit<TitleFrameProps, 'startFocus'>) {
   const theme = useTheme(), frame = useFrameMetrics(), insets = useSafeAreaInsets(), window = useWindowDimensions(), spec = frameSpec.hero.title;
   const [synopsisOpen, setSynopsisOpen] = useState(false);
   const {form} = frame, tv = form === 'tv', split = form === 'medium' && window.width > window.height, stacked = form === 'phone' || form === 'medium';
@@ -296,7 +298,7 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   const identity = <>
     {kickerLine}
     {loading && !title ? (showSkeleton ? <SkeletonBlock width="70%" height={lockup}/> : <View style={{height: lockup}}/>)
-      : logo ? <HeroTitleLogo title={title} logo={logo} align={stacked ? 'center' : 'left'} size={lockup} lineRatio={frameSpec.hero.lockupLine} tracking={frameSpec.hero.lockupTracking} maxHeight={tv ? 160 : undefined} lockupStyle={{textAlign: stacked ? 'center' : 'left'}}/>
+      : logo ? <HeroTitleLogo title={title} logo={logo} logoDimensions={logoDimensions} align={stacked ? 'center' : 'left'} size={lockup} lineRatio={frameSpec.hero.lockupLine} tracking={frameSpec.hero.lockupTracking} maxHeight={tv ? 160 : undefined} lockupStyle={{textAlign: stacked ? 'center' : 'left'}}/>
       : <Lockup title={title} size={lockup} lineRatio={frameSpec.hero.lockupLine} tracking={frameSpec.hero.lockupTracking} style={{textAlign: stacked ? 'center' : 'left'}}/>}
     {byline && tvCover ? <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spec.parts.bylineRowTV.gap, rowGap: theme.space.controlGap, marginTop: theme.space.lg}}>
       {/* tv-more 6 `.mrow`: the artist (a 44 circle and the name in bold) and the facts on one line, in the line's colours. */}

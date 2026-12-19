@@ -4,9 +4,15 @@ import {authenticatedArtwork, artworkFailure, foregroundArtwork} from '../src/sh
 
 const identity = {serverId: 'server', viewerId: 'account-profile', authorityKey: 'current-authority'};
 const url = '/v1/images/' + 'a'.repeat(64);
-test('foreground sizes the rebuilt image and refuses retired or foreign addresses', () => {
-  const source = foregroundArtwork(url, 620, 16 / 9, identity);
-  assert.equal(source?.url, url + '?w=640&h=360');
+test('foreground sizes the rebuilt image strictly onto 2 sharp tiers and refuses retired or foreign addresses', () => {
+  const small = foregroundArtwork(url, 620, 16 / 9, identity);
+  assert.equal(small?.url, url + '?size=small');
+  const large = foregroundArtwork(url, 1920, 16 / 9, identity);
+  assert.equal(large?.url, url + '?size=large');
+  const forcedSmall = foregroundArtwork(url, 1920, 3, identity, 'small');
+  assert.equal(forcedSmall?.url, url + '?size=small');
+  const forcedLarge = foregroundArtwork(url, 400, 16 / 9, identity, 'large');
+  assert.equal(forcedLarge?.url, url + '?size=large');
   assert.equal(foregroundArtwork('/assets/reference.jpg', 620, 1, identity), undefined);
   assert.equal(foregroundArtwork('/v1/items/item/art/backdrop?v=' + 'a'.repeat(64), 620, 1, identity), undefined);
   assert.equal(foregroundArtwork('https://other.invalid' + url, 620, 1, identity), undefined);
@@ -45,6 +51,29 @@ test('authenticated bytes renew once on 401 and late authority cannot publish a 
     const changed = runtime.foreground(url, 400, 16 / 9)!;
     await assert.rejects(changed.scheduler.load(changed.key));
     assert.equal(requested.length, 2);
+  } finally { runtime.dispose(); globalThis.createImageBitmap = original; }
+});
+test('foreground skips eager createImageBitmap double-decode while preserving ambient 64px bound', async () => {
+  const original = globalThis.createImageBitmap;
+  let bitmapCalls = 0;
+  globalThis.createImageBitmap = async () => {
+    bitmapCalls++;
+    return {width: 64, height: 36, close() {}} as ImageBitmap;
+  };
+  const runtime = authenticatedArtwork({identity, currentToken: () => 'private-token', isCurrent: () => true,
+    auth: {token: async value => value, recover: async () => undefined},
+    api: {baseUrl: 'https://server.invalid', routeFetch: async () => new Response(new Uint8Array([1, 2, 3, 4]), {headers: {'Content-Type': 'image/jpeg'}})},
+  });
+  try {
+    const fg = runtime.foreground(url, 500, 3, {tier: 'small'})!;
+    const image = await fg.scheduler.load(fg.key);
+    assert.equal(bitmapCalls, 0, 'foreground images must not call createImageBitmap before <img> decode');
+    assert.equal(image.bytes, 4);
+    assert.ok(image.src.startsWith('blob:'));
+
+    const amb = runtime.ambient(url)!;
+    await amb.scheduler.load(amb.key);
+    assert.equal(bitmapCalls, 1, 'ambient wash still verifies decoded dimensions');
   } finally { runtime.dispose(); globalThis.createImageBitmap = original; }
 });
 test('ambient accepts only the real bounded decoded representation', async () => {

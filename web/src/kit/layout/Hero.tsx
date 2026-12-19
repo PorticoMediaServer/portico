@@ -8,7 +8,7 @@ import {boundedIndex} from './geometry';
 import {useLayoutMotion} from './motion';
 import styles from './layout.module.css';
 
-export type HeroCandidate = Readonly<{id: string; title: string; navigationLabel?: string; long?: boolean; reason?: string; overview?: string; facts?: readonly FactPart[]; thumbnail?: string}>;
+export type HeroCandidate = Readonly<{id: string; title: string; logoDimensions?: Readonly<{width: number; height: number}>; navigationLabel?: string; long?: boolean; reason?: string; overview?: string; facts?: readonly FactPart[]; thumbnail?: string}>;
 export type HeroRenderContext = Readonly<{index: number; active: boolean; visible: boolean; paused: boolean; reducedMotion: boolean; platform: LayoutPlatform; onReady?: () => void; onError?: () => void}>;
 export type HeroProps<T extends HeroCandidate> = Omit<HTMLAttributes<HTMLElement>, 'children' | 'onChange'> & {
   /** A bounded, server-authored spotlight set. This primitive never chooses library entries. */
@@ -107,7 +107,7 @@ export function Hero<T extends HeroCandidate>({candidates, renderArtwork, logoSo
     {entry && context && <div id={`${id}-panel`} className={styles.copy} data-active={contentVisible && copyId === currentId} inert={!contentVisible} aria-hidden={!contentVisible || undefined}
       role={platform !== 'tv' && showNavigation && candidates.length > 1 ? 'tabpanel' : undefined} aria-labelledby={platform !== 'tv' && showNavigation && candidates.length > 1 ? `${id}-tab-${index}` : undefined}>
       {reason && <p className={styles.reason} style={{...layoutType(type.eyebrow), ...(sizeClass === 'medium' ? {fontSize: 15} : {})}}>{reason}</p>}
-      <HeroTitleLogo source={logo} title={entry.title} visible={context.visible} align={phone || sizeClass === 'medium' ? 'center' : 'left'} wrap={wrapTitleLink} fallback={lockup} />
+      <HeroTitleLogo source={logo} logoDimensions={entry.logoDimensions} title={entry.title} visible={context.visible} align={phone || sizeClass === 'medium' ? 'center' : 'left'} wrap={wrapTitleLink} fallback={lockup} />
       {renderMetadata ? renderMetadata(entry, context) : entry.facts?.length ? <HeroFacts parts={entry.facts} platform={platform} runtimeChip /> : null}
       {entry.overview && <p className={styles.overview} style={layoutType(type.synopsis)}>{entry.overview}</p>}
       {renderActions && <div className={styles.actions}>{renderActions(entry, context)}</div>}

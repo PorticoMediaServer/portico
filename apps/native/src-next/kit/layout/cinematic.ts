@@ -5,11 +5,12 @@ import type {LayoutVariant} from './types';
 type LogoCarrier = Readonly<{
   logoUrl?: unknown;
   images?: Readonly<{logo?: unknown}> | null;
+  imageMeta?: Readonly<{logo?: unknown}> | null;
 }>;
 
 /**
  * Defensively reads an optional clearlogo URL from either `item.logoUrl` or
- * `item.images?.logo` without modifying `packages/client-core/`.
+ * `item.images?.logo`.
  */
 export function extractLogoUrl(item: unknown): string | undefined {
   if (!item || typeof item !== 'object') return undefined;
@@ -19,6 +20,37 @@ export function extractLogoUrl(item: unknown): string | undefined {
   const nested = carrier.images && typeof carrier.images === 'object' && typeof carrier.images.logo === 'string'
     ? carrier.images.logo.trim() : '';
   return nested || undefined;
+}
+
+/**
+ * Defensively reads intrinsic clearlogo dimensions from `item.imageMeta?.logo`
+ * so `HeroTitleLogo` sizes its container deterministically on Frame 0.
+ */
+export function extractLogoDimensions(item: unknown): Readonly<{width: number; height: number}> | undefined {
+  if (!item || typeof item !== 'object') return undefined;
+  const logo = (item as LogoCarrier).imageMeta?.logo;
+  if (!logo || typeof logo !== 'object') return undefined;
+  const {width, height} = logo as {width?: unknown; height?: unknown};
+  if (typeof width !== 'number' || typeof height !== 'number' || !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return undefined;
+  }
+  return {width, height};
+}
+
+const ARTWORK_SLOT_PARAMS = new Set(['sd', 'ld', 'w', 'h', 'size', 'r']);
+
+/**
+ * Pins a server clearlogo artwork URL strictly to the `small` (500px) tier so
+ * clearlogos never request the 1920px `large` tier on high-DPR or 10-foot TVs.
+ */
+export function smallArtworkUrl(uri: string): string {
+  if (!/\/v1\/(?:images|items)\//.test(uri)) return uri;
+  const [path, query = ''] = uri.split('?');
+  const params = new URLSearchParams(query);
+  for (const key of ARTWORK_SLOT_PARAMS) params.delete(key);
+  params.set('size', 'small');
+  params.sort();
+  return `${path}?${params.toString()}`;
 }
 
 export type HeroLogoBounds = Readonly<{maxWidth: number; maxHeight: number}>;

@@ -39,6 +39,7 @@
       <Label id="eyebrowMore"/>
     </Group>
     <Poster id="logo" loadWidth="560" loadHeight="108" loadDisplayMode="scaleToFit" visible="false"/>
+    <Timer id="logoFallback" duration="2.5" repeat="false"/>
     <Label id="title" ellipsizeOnBoundary="true"/>
     <Group id="details">
     <LayoutGroup id="meta" layoutDirection="horiz" vertAlignment="center" itemSpacings="[26]">

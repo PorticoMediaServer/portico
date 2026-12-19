@@ -41,8 +41,26 @@ sub init()
     m.customizer.observeField("holding", "onCustomizeHolding")
     m.onCustomize = false   ' focus is on the Customize Home button, under the row in focus
     m.loaded = false
+    m.dirtySeen = 0
+    m.renderedAt = 0
     m.memory = {}
 end sub
+
+function homeClockSeconds() as integer
+    dt = createObject("roDateTime")
+    if dt = invalid then return 0
+    return dt.asSeconds()
+end function
+
+function homeDirtyVersion() as integer
+    if m.global = invalid then return 0
+    if type(m.global) = "roSGNode" or type(m.global) = "Node"
+        if m.global.hasField("homeDirty") then return m.global.homeDirty
+        return 0
+    end if
+    if m.global.homeDirty <> invalid then return m.global.homeDirty
+    return 0
+end function
 
 ' Home's rows, or a library's own (its Discover tab), which have the same shape.
 function homePath() as string
@@ -68,13 +86,14 @@ sub load()
     if m.tries = 0 then m.notice.visible = false else m.notice.status = "Trying again now"
     m.retry.control = "stop"
     if m.tries = 0 then m.loadingDelay.control = "start"
-    api("GET", homePath(), invalid, "onHome", {path: homePath()})
+    api("GET", homePath(), invalid, "onHome", {path: homePath(), dirtyAt: homeDirtyVersion()})
 end sub
 
 sub onHome(event as object)
     result = event.getData()
+    ctx = event.getRoSGNode().ctx
     ' a Discover tab is made as Home and then told its library: Home's own answer is not its
-    if event.getRoSGNode().ctx.path <> homePath() then return
+    if ctx.path <> homePath() then return
     if not result.ok
         if result.status = 0
             unreachable()
@@ -85,10 +104,18 @@ sub onHome(event as object)
         end if
         return
     end if
+    if ctx.dirtyAt <> invalid then m.dirtyAsked = ctx.dirtyAt else m.dirtyAsked = homeDirtyVersion()
     renderHome(result.data)
 end sub
 
 sub renderHome(home as object)
+    if m.dirtyAsked <> invalid
+        m.dirtySeen = m.dirtyAsked
+        m.dirtyAsked = invalid
+    else
+        m.dirtySeen = homeDirtyVersion()
+    end if
+    m.renderedAt = homeClockSeconds()
     if m.tries > 0
         ' the server answers again: the notice goes and Home opens as usual
         m.tries = 0
@@ -375,11 +402,13 @@ end sub
 sub onActive()
     if not m.top.active then return
     if m.loaded <> true then load()
-    ' back from a title's page or the player: what was played or changed there shows here
+    ' back from a title's page or the player: refresh if playback/mutation dirtied Home, or after 60 s so remote scans/activity show up
     if m.covered = true and not m.notice.visible
         m.covered = false
         m.top.covered = false
-        refresh()
+        nowSec = homeClockSeconds()
+        staleByAge = (m.renderedAt <> invalid and m.renderedAt > 0 and nowSec > 0 and (nowSec - m.renderedAt) >= 60)
+        if homeDirtyVersion() <> m.dirtySeen or staleByAge then refresh()
     end if
     if m.notice.visible
         m.notice.active = true
@@ -515,12 +544,12 @@ sub describe()
         m.rest.control = "start"
     end if
     if item.kind = "episode"
-        ' an episode keeps its own eyebrow, title and progress; its show gives the meta line, the
-        ' synopsis and the backdrop (tv.html frame 1)
+        ' an episode keeps its own eyebrow, title, progress, and PR A logo/logoMeta; its show fills meta, synopsis, backdrop
         model = heroFor(item)
         if full <> invalid
             show = heroFor(full)
-            model.logo = show.logo
+            if show.logo <> "" then model.logo = show.logo
+            if show.logoMeta <> invalid then model.logoMeta = show.logoMeta
             model.year = show.year
             model.facts = show.facts
             model.tag = show.tag
@@ -694,7 +723,7 @@ sub refresh()
     end for
     m.keep.customize = m.onCustomize     ' back on the Customize Home button after a save
     m.details = {}     ' progress and played may have changed
-    api("GET", homePath(), invalid, "onHome", {path: homePath()})
+    api("GET", homePath(), invalid, "onHome", {path: homePath(), dirtyAt: homeDirtyVersion()})
 end sub
 
 function pressKey(key as string) as boolean

@@ -149,3 +149,6 @@ export type {PlaybackInfo, PlaybackRoute, PlaybackPictureFacts, PlaybackSoundFac
 export {playbackContainerName, playbackInfoProjection, reconciledPlaybackLosses} from './playback-info-projection.ts';
 export type {PlaybackInfoWords, PlaybackComparisonProjection, PlaybackInfoRow, PlaybackInfoField} from './playback-info-projection.ts';
 export {videoAudioChannelName} from './video-track-labels.ts';
+export * from './image-meta.ts';
+export * from './etag-cache.ts';
+export * from './focus-dwell-prefetch.ts';

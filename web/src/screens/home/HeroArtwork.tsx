@@ -52,8 +52,8 @@ export function HomeHeroArtwork({slide, context, platform, artwork, appearance, 
       <span className={styles.heroPosterArt} data-shape={slide.coverShape === 'square' ? 'square' : undefined}><Artwork source={artwork.foreground(poster, posterPixels, ratio, {group: `${group}-poster-art`, order: context.index, priority: 'high', large: true})} alt="" fetchPriority={priority} visible={context.visible} onReady={context.onReady} onError={context.onError}/></span>
     </div>;
   }
-  if (treatment === 'panel') return <span className={styles.heroPanelBackdrop}><Artwork source={artwork.foreground(backdrop, heroPixels, 16 / 9, {group: `${group}-panel`, order: context.index})} alt="" fetchPriority={priority} visible={context.visible} onReady={context.onReady} onError={context.onError}/></span>;
+  if (treatment === 'panel') return <span className={styles.heroPanelBackdrop}><Artwork source={artwork.foreground(backdrop, heroPixels, 16 / 9, {group: `${group}-panel`, order: context.index, tier: 'large'})} alt="" fetchPriority={priority} visible={context.visible} onReady={context.onReady} onError={context.onError}/></span>;
   return <AmbientArt source={artwork.ambient(backdrop, {group, order: context.index, priority: 'high'})}
-    foreground={artwork.foreground(backdrop, heroPixels, 16 / 9, {group, order: context.index, priority: 'high', large: true})}
+    foreground={artwork.foreground(backdrop, heroPixels, 16 / 9, {group, order: context.index, priority: 'high', large: true, tier: 'large'})}
     fetchPriority={priority} treatment={platform === 'desktop' ? 'hero' : 'phone'} visible={context.visible} onReady={context.onReady} onError={context.onError} />;
 }

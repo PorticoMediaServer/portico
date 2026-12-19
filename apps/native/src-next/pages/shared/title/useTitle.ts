@@ -11,7 +11,7 @@ import type {AmbientArtSource, ArtworkSource} from '../../../kit/artwork';
 import type {CollectionCardProps} from '../../../kit/cards';
 import type {EpisodeCreditPerson, EpisodeListProps, EpisodePlateProps, PageStateProps, PeopleSheetProps, TitleAction, TitleKicker, TitlePrimary, TitleDetailsProps, CastPerson} from '../../../kit/frames';
 import type {PosterRowProps} from '../../../kit/layout';
-import {extractLogoUrl} from '../../../kit/layout/cinematic';
+import {extractLogoDimensions, extractLogoUrl} from '../../../kit/layout/cinematic';
 import type {SeasonSheetProps, SeasonSheetRow} from '../../../kit/layout/SeasonSheet';
 import type {NativeTitlePageLease} from '../../../screens/watch/title-controller';
 import type {NativeTitleScreenProps} from '../../../pages/shared/player/useTitleScreen';
@@ -35,6 +35,7 @@ export type TitleView = Readonly<{
   entry: ContentEntry;
   title: string;
   logo?: ArtworkSource;
+  logoDimensions?: Readonly<{width: number; height: number}>;
   art: Readonly<{path?: string; source?: AmbientArtSource; foreground?: ArtworkSource; ref: RefObject<View | null>; onReady: (art: ArtworkSource) => void; onError: (art: ArtworkSource) => void}>;
   /** Where the page was scrolled, kept by the title controller (Back to the page returns there). */
   scroll: Readonly<{offset: number; onOffset: (y: number) => void}>;
@@ -118,6 +119,7 @@ export function useTitle(props: NativeTitleScreenProps): TitleView {
     ?? detail?.item.stillUrl ?? entry.stillUrl
     ?? workspace?.show.posterUrl ?? detail?.item.posterUrl ?? entry.posterUrl;
   const logoUrl = workspace?.show.logoUrl ?? extractLogoUrl(detail?.item) ?? extractLogoUrl(entry);
+  const logoDimensions = extractLogoDimensions(workspace?.show) ?? extractLogoDimensions(detail?.item) ?? extractLogoDimensions(entry);
   const logo = logoUrl ? props.artwork(logoUrl) : undefined;
 
   // Facts: year, genres, then a movie's length or a show's seasons (final3-tv-03 "1 season"); the rating as its outlined tag
@@ -384,7 +386,7 @@ export function useTitle(props: NativeTitleScreenProps): TitleView {
   }
 
   const anchor = snapshot.place.anchor;
-  return {retired: snapshot.retired, entry, title, logo, kicker,
+  return {retired: snapshot.retired, entry, title, logo, ...(logoDimensions ? {logoDimensions} : {}), kicker,
     art: {path: backdrop, source: props.ambient(backdrop), foreground, ref: artRef, onReady: art => {drawn.current = art;}, onError: art => {if (drawn.current === art) {drawn.current = undefined; tell();}}},
     scroll: {offset: anchor && !anchor.itemId ? anchor.offset : 0, onOffset: y => {moved.current++; tell(); controller.remember({itemId: null, offset: y});}}, facts, primary, actions,
     tagline: detail?.facts?.tagline || undefined, synopsis: workspace?.show.overview ?? detail?.item.overview ?? entry.overview,

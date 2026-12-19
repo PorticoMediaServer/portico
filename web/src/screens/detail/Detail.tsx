@@ -180,13 +180,13 @@ function FilmTitle({binding, data, artworkClaim, showBackdrops, tabs, tab, child
   const phone = width < 1024;
   // Up to 1024 the year and genres lead (phone-detail d1), as the page had them.
   const parts = phone ? [...all.filter(part => part.id === 'year' || part.id === 'genres'), ...all.filter(part => part.id !== 'year' && part.id !== 'genres')] : all;
-  const picture = item.stillUrl ?? item.backdropUrl ?? item.posterUrl, foreground = art.foreground(picture, phone ? 800 : 1920, 16 / 9, {priority: 'high'});
-  const logo = item.logoUrl ? art.foreground(item.logoUrl, phone ? 640 : 920, 3, {priority: 'high'}) : undefined;
+  const picture = item.stillUrl ?? item.backdropUrl ?? item.posterUrl, foreground = art.foreground(picture, 1920, 16 / 9, {priority: 'high', tier: 'large'});
+  const logo = item.logoUrl ? art.foreground(item.logoUrl, 500, 3, {priority: 'high', tier: 'small'}) : undefined;
   return <TitleFrame
     art={showBackdrops && <TitleArtwork key={phone ? 'phone' : 'desktop'} artworkClaim={artworkClaim} titleKey={item.id} reduced={reduced} treatment={phone ? 'phone' : 'title'} fetchPriority="high" source={art.ambient(picture)} foreground={foreground} />}
     back={binding.context.effects.back ? {label: t('next.states.back'), onPress: command(() => binding.context.effects.back?.())} : undefined}
     kicker={kicker || undefined}
-    title={item.title} logo={logo} metadata={<TitleFactsLine parts={parts} genres={genres} />} primary={primary} actions={actions}
+    title={item.title} logo={logo} logoDimensions={item.imageMeta?.logo} metadata={<TitleFactsLine parts={parts} genres={genres} />} primary={primary} actions={actions}
     tagline={facts?.tagline} synopsis={item.overview} credits={credits}
     tabs={{items: tabs, value: tab, onValueChange: value => runScreenCommand(binding.context, () => { binding.current(data); if (value === 'related' || value === 'details' || value === 'extras') binding.view.tab(value); })}}>{children}</TitleFrame>;
 }
@@ -196,7 +196,7 @@ function TitleHero({binding, data, artworkClaim, showBackdrops}: {binding: Detai
   const [copyNode, setCopyNode] = useState<HTMLDivElement | null>(null);
   const {reduced} = useLayoutMotion();
   // The route owner supplies the one claim; nothing is taken during render.
-  const foreground = art.foreground(item.backdropUrl ?? item.posterUrl, phone ? 800 : 1920, 16 / 9, {priority: 'high'});
+  const foreground = art.foreground(item.backdropUrl ?? item.posterUrl, 1920, 16 / 9, {priority: 'high', tier: 'large'});
 
   useTitleCopyEntrance(copyNode, item.id, reduced, !!artworkClaim);
   const directed = metadata.credits.filter(credit => credit.role.toLowerCase() === 'director');

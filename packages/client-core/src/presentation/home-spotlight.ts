@@ -1,6 +1,7 @@
 /** Semantic Home presentation for the new UI. Selection, order and reasons remain server-owned. */
 import type {HomeDocument, HomeRow, HomeSpotlight} from '../home.ts';
 import type {ContentEntry} from '../library-content.ts';
+import type {ImageDimensions, ImageMetaMap} from '../image-meta.ts';
 import type {HomeContractsMessageId} from '../../../i18n/src/catalog/en-US/next/home-contracts.ts';
 import {collectionCaptionParts, titleFactParts, type FactPart, type TextEnvironment, type TitleFactContext} from './kit-model/index.ts';
 
@@ -38,7 +39,7 @@ export type HomeMessage = Readonly<{key:HomeContractsMessageId;params?:Readonly<
 export type HomeSpotlightModel = Readonly<{
   entry:ContentEntry; reason:HomeSpotlight['reason']; overview?:string;
   facts:Readonly<{year?:number;genres:readonly string[];runtimeSeconds?:number;seasonCount?:number}>;
-  artwork:Readonly<{backdropUrl?:string;posterUrl?:string;logoUrl?:string}>;
+  artwork:Readonly<{backdropUrl?:string;posterUrl?:string;logoUrl?:string;logoDimensions?:ImageDimensions;imageMeta?:ImageMetaMap}>;
   primary?:Readonly<{target:NonNullable<ContentEntry['playback']>;entry:ContentEntry;label:HomeMessage}>;
   actions:readonly HomeMessage[];
 }>;
@@ -53,7 +54,7 @@ export function homeSpotlightModels(document:Pick<HomeDocument,'spotlight'>):rea
       : {key:resume?'next.home.resume':'next.home.play'};
     return Object.freeze({entry,reason:slide.reason,...(entry.overview?{overview:entry.overview}:{}),
       facts:Object.freeze({...(entry.year===undefined?{}:{year:entry.year}),genres:entry.genres??Object.freeze([]),...(entry.duration===undefined?{}:{runtimeSeconds:entry.duration}),...(entry.seasonCount===undefined?{}:{seasonCount:entry.seasonCount})}),
-      artwork:Object.freeze({...(entry.backdropUrl?{backdropUrl:entry.backdropUrl}:{}),...(entry.posterUrl?{posterUrl:entry.posterUrl}:{}),...(entry.logoUrl?{logoUrl:entry.logoUrl}:{})}),
+      artwork:Object.freeze({...(entry.backdropUrl?{backdropUrl:entry.backdropUrl}:{}),...(entry.posterUrl?{posterUrl:entry.posterUrl}:{}),...(entry.logoUrl?{logoUrl:entry.logoUrl}:{}),...(entry.imageMeta?.logo?{logoDimensions:entry.imageMeta.logo}:{}),...(entry.imageMeta?{imageMeta:entry.imageMeta}:{})}),
       ...(target.playback&&target.available!==false&&!target.missing?{primary:Object.freeze({target:target.playback,entry:target,label:Object.freeze(label)})}:{}),
       actions:Object.freeze([{key:'next.home.myList'}] as const)});
   }));

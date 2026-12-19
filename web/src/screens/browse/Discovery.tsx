@@ -111,7 +111,6 @@ export function LibraryDiscoveryScreen({menuContext, service, route, header, emp
     primary={{id: 'retry', label: t('next.states.tryAgain'), onPress: () => {void service.retry();}}}/></>;
   const orderBase = new Map<string, number>(); let offset = 0;
   for (const section of ordered) {orderBase.set(section.id, offset); offset += section.entries.length;}
-  const dpr = artworkDpr();
   const heroPixels = heroBackdropPixels(width, platform, sizeClass);
   const heroAppearance = {showBackdrops: appearance.backdrops};
   const renderSection = (section: ContentSection) => {
@@ -148,7 +147,7 @@ export function LibraryDiscoveryScreen({menuContext, service, route, header, emp
     {heroCandidates.length > 0 && <div ref={heroVisible.ref} className={styles.discoverHero} data-discover-hero="">
       <HomeHero<DiscoverHeroCandidate> candidates={heroCandidates} visible={heroVisible.visible} reducedMotion={preferences?.reducedMotion ?? reducedMotion}
         renderReason={slide => slide.reason}
-        logoSource={(slide, context) => slide.artwork.logoUrl ? artwork.foreground(slide.artwork.logoUrl, (platform === 'desktop' ? 440 : 320) * dpr, 3, {group: 'library-discover-hero-logo', order: context.index, priority: 'high'}) : undefined}
+        logoSource={(slide, context) => slide.artwork.logoUrl ? artwork.foreground(slide.artwork.logoUrl, 500, 3, {group: 'library-discover-hero-logo', order: context.index, priority: 'high', tier: 'small'}) : undefined}
         renderMetadata={slide => slide.facts?.length || slide.progress !== undefined
           ? <HeroFacts parts={slide.facts ?? []} platform={platform} sizeClass={sizeClass} runtimeChip>{slide.progress !== undefined && slide.remaining && <HeroProgress progress={slide.progress} remaining={slide.remaining}/>}</HeroFacts>
           : null}

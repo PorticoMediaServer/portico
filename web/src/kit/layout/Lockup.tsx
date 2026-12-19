@@ -1,4 +1,4 @@
-import {useCallback, useState, type CSSProperties, type HTMLAttributes, type ReactNode} from 'react';
+import {useCallback, useEffect, useState, type CSSProperties, type HTMLAttributes, type ReactNode} from 'react';
 import {typeScale, type TypeStyle} from '@design';
 import {Artwork, type ArtworkSource, type ArtworkStatus} from '../artwork';
 import styles from './layout.module.css';
@@ -23,8 +23,28 @@ export function Lockup({title, long, lines, platform = 'desktop', as: Tag = 'h1'
     style={{...layoutType(long ? type.lockupLong : type.lockup), ...clamp, ...style}}>{title}</Tag>;
 }
 
+export const HERO_LOGO_FALLBACK_TIMEOUT_MS = 2500;
+export const HERO_LOGO_ARRIVAL_MS = 160;
+
+export type HeroLogoDimensions = Readonly<{width: number; height: number}>;
+
+/** Fits intrinsic server clearlogo dimensions (`imageMeta.logo`) inside the Web hero bounds on Frame 0. */
+export function fittedWebLogoSize(dimensions: HeroLogoDimensions | undefined, align: 'left' | 'center'): HeroLogoDimensions | undefined {
+  if (!dimensions || !Number.isFinite(dimensions.width) || !Number.isFinite(dimensions.height) || dimensions.width <= 0 || dimensions.height <= 0) {
+    return undefined;
+  }
+  const maxWidth = align === 'center' ? 320 : 440;
+  const maxHeight = align === 'center' ? 74 : 114;
+  const scale = Math.min(maxWidth / dimensions.width, maxHeight / dimensions.height);
+  return {
+    width: Math.max(1, Math.round(dimensions.width * scale)),
+    height: Math.max(1, Math.round(dimensions.height * scale)),
+  };
+}
+
 export type HeroTitleLogoProps = Readonly<{
   source?: ArtworkSource;
+  logoDimensions?: HeroLogoDimensions;
   title: string;
   visible?: boolean;
   align?: 'left' | 'center';
@@ -32,24 +52,41 @@ export type HeroTitleLogoProps = Readonly<{
   wrap?: (content: ReactNode) => ReactNode;
   fallback: ReactNode;
 }>;
-/** Renders a transparent title clearlogo when present and decoded, falling back seamlessly to display typography. */
-export function HeroTitleLogo({source, title, visible = true, align = 'left', className, wrap, fallback}: HeroTitleLogoProps) {
+/**
+ * Renders a transparent title clearlogo inside a deterministic bottom-anchored box with zero
+ * text-Lockup flash while loading. Falls back to display typography only when absent, errored,
+ * or past the 2500 ms safety timeout.
+ */
+export function HeroTitleLogo({source, logoDimensions, title, visible = true, align = 'left', className, wrap, fallback}: HeroTitleLogoProps) {
   const key = source?.key;
   const [read, setRead] = useState<{key?: string; status: ArtworkStatus}>({status: 'empty'});
   const onStatusChange = useCallback((status: ArtworkStatus) => {
     setRead(previous => previous.key === key && previous.status === status ? previous : {key, status});
   }, [key]);
-  if (!source) return <>{fallback}</>;
-  const status = read.key === key ? read.status : 'loading';
+  const status = key ? (read.key === key ? read.status : 'loading') : 'empty';
   const ready = status === 'ready';
   const failed = status === 'error';
-  if (failed) return <>{fallback}</>;
-  const logoArtwork = <span className={styles.titleLogoFrame} data-align={align}>
-    <Artwork source={source} alt="" fit="contain" position={align === 'center' ? 'center bottom' : 'left bottom'} visible={visible} onStatusChange={onStatusChange} className={styles.titleLogoArt} />
+
+  useEffect(() => {
+    if (!key || !visible || ready || failed) return;
+    const timer = globalThis.setTimeout(() => {
+      setRead(previous => previous.key === key && previous.status === 'ready' ? previous : {key, status: 'error'});
+    }, HERO_LOGO_FALLBACK_TIMEOUT_MS);
+    return () => globalThis.clearTimeout(timer);
+  }, [failed, key, ready, visible]);
+
+  if (!source || failed) return <>{fallback}</>;
+  const fitted = fittedWebLogoSize(logoDimensions, align);
+  const frameStyle: CSSProperties | undefined = fitted && logoDimensions
+    ? align === 'center'
+      ? {width: `min(${fitted.width}px, 84%)`, height: `${fitted.height}px`}
+      : {width: 'auto', maxWidth: `min(${fitted.width}px, 100%)`, height: `min(${fitted.height}px, clamp(68px, 7.6vw, 114px))`, aspectRatio: `${logoDimensions.width} / ${logoDimensions.height}`}
+    : undefined;
+  const logoArtwork = <span className={styles.titleLogoFrame} data-align={align} style={frameStyle}>
+    <Artwork source={source} alt="" fit="contain" position={align === 'center' ? 'center bottom' : 'left bottom'} visible={visible} shimmer={false} arrivalDurationMs={HERO_LOGO_ARRIVAL_MS} onStatusChange={onStatusChange} className={styles.titleLogoArt} />
     <span className={styles.srOnly}>{title}</span>
   </span>;
   return <div className={[styles.titleLogoSlot, className].filter(Boolean).join(' ')} data-logo-ready={ready || undefined} data-align={align}>
-    <div className={styles.titleLogoFallback} aria-hidden={ready || undefined}>{fallback}</div>
-    <h1 className={styles.titleLogoHeading} aria-hidden={!ready || undefined}>{wrap ? wrap(logoArtwork) : logoArtwork}</h1>
+    <h1 className={styles.titleLogoHeading}>{wrap ? wrap(logoArtwork) : logoArtwork}</h1>
   </div>;
 }

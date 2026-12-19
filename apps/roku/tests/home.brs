@@ -54,7 +54,11 @@ sub main()
         findNode: function(id as string) as object : return m.loadingRow : end function
     }
     m.hero = {item: invalid, folded: false}
-    m.global = {origin: "http://home.example", looks: {reduceMotion: true}}
+    m.global = {origin: "http://home.example", looks: {reduceMotion: true}, homeDirty: 0}
+    m.dirtySeen = 0
+    m.loaded = true
+    m.notice = {visible: false, active: false}
+    m.apiCalls = []
 
     ' P1 #2: Customize Home hidden on Library Discover
     place()
@@ -111,6 +115,22 @@ sub main()
     appendCards(batchTarget, "poster", sampleItems, true)
     check("appendCards with beforeLast uses a single insertChildren batch call", batchTarget.insertBatchCalls = 1 and batchTarget.children.count() = 6)
 
+    ' PR B: Back from Detail without playback or mutation skips redundant full-Home refresh(); dirty bump triggers refresh()
+    m.top.active = true
+    m.top.covered = true
+    m.covered = true
+    m.dirtySeen = 0
+    m.global.homeDirty = 0
+    m.apiCalls = []
+    onActive()
+    check("Back to Home without mutations skips redundant full-Home refresh", m.apiCalls.count() = 0 and m.covered = false and m.top.covered = false)
+
+    m.top.covered = true
+    m.covered = true
+    m.global.homeDirty = 1
+    onActive()
+    check("Back to Home after playback/mutation triggers refresh()", m.apiCalls.count() = 1 and m.apiCalls[0] = "/v1/home")
+
     ' P3a: onCleanup stops all timers/animations, calls stopHold(), recycles all shelves, clears details & hero
     m.retry = {control: "start"}
     m.rest.control = "start"
@@ -143,6 +163,7 @@ sub check(name as string, ok as boolean)
 end sub
 
 function api(method as string, path as string, body as dynamic, callback as string, ctx = invalid as dynamic) as object
+    if m.apiCalls <> invalid then m.apiCalls.push(path)
     return {}
 end function
 

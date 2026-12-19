@@ -3,7 +3,7 @@ import {homeCardText} from '../../../../../packages/client-core/src/presentation
 import {homeTitleFactParts} from '../../../../../packages/client-core/src/presentation/home-spotlight';
 import type {FactPart, TextEnvironment} from '../../../../../packages/client-core/src/presentation/kit-model';
 import type {ArtworkSource} from '../artwork/types';
-import {extractLogoUrl} from '../layout/cinematic';
+import {extractLogoDimensions, extractLogoUrl} from '../layout/cinematic';
 import type {HeroCandidate} from '../layout/types';
 
 export type TVFocusHeroCandidate = HeroCandidate & Readonly<{
@@ -31,11 +31,13 @@ export function tvFocusHeroCandidate(
   }
   const resolvedTarget = target ?? (entry.playback && entry.available !== false && !entry.missing ? entry : undefined);
   const logoUrl = extractLogoUrl(entry);
+  const logoDimensions = extractLogoDimensions(entry);
   const logo = logoUrl && artwork ? artwork(logoUrl) : undefined;
   return {
     id: entry.id,
     title: homeCardText(entry, true, text).title,
     ...(logo ? {logo} : {}),
+    ...(logoDimensions ? {logoDimensions} : {}),
     entry,
     facts,
     overview: entry.overview,

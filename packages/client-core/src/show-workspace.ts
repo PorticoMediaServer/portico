@@ -6,7 +6,8 @@ import {QueryObserver} from '@tanstack/query-core';
 import type {ViewerQueries} from './query/viewer-queries.ts';
 import type {ViewerQueryOptions} from './query/react.ts';
 import {queryKeys} from './query/keys.ts';
-import {entriesFromItems,entryFromItem,readAllItems,readItem,readItems} from './items.ts';
+import {entriesFromItems,entryFromItem,readAllItems,readItem,readItems,type Item} from './items.ts';
+import type {ImageMetaMap} from './image-meta.ts';
 import {childrenQuery} from './library-browse.ts';
 import type {ServerRequester} from './query/server-api.ts';
 import {dependsOn, titlesWithPersonalState} from './freshness-hub.ts';
@@ -20,7 +21,8 @@ const SHOW_GROUP=/^(unassigned_absolute|all|specials|range:\d{1,7})$/;
 const group=(v:unknown):v is string=>typeof v==='string'&&SHOW_GROUP.test(v);
 /** One of a show's people (cast first, then creators, writers and directors), from the server's show credits. */
 export type WorkspaceShowCredit=Readonly<{id?:string;name:string;role?:string;department?:string;ordinal:number;portraitUrl?:string}>;
-export type WorkspaceShow=Readonly<{episodeCount?:number;addedAt?:string;originalLanguage?:string;status?:string;firstAired?:string;lastAired?:string;id:string;libraryId:string;title:string;credits?:readonly WorkspaceShowCredit[];year?:number;overview?:string;posterUrl?:string;backdropUrl?:string;logoUrl?:string;network?:string;studio?:string;contentRating?:string;originalTitle?:string;country?:string;genres?:readonly string[];providerSourceUrl?:string;providerObservedAt?:string;libraryKind:'tv'|'anime';providerMatchStatus:string}>;
+export type WorkspaceShowState=Readonly<{watched:boolean;inList:boolean;favorite:boolean;watchedCount?:number;unwatchedCount?:number}>;
+export type WorkspaceShow=Readonly<{episodeCount?:number;addedAt?:string;originalLanguage?:string;status?:string;firstAired?:string;lastAired?:string;id:string;libraryId:string;title:string;credits?:readonly WorkspaceShowCredit[];year?:number;overview?:string;posterUrl?:string;backdropUrl?:string;logoUrl?:string;imageMeta?:ImageMetaMap;state?:WorkspaceShowState;network?:string;studio?:string;contentRating?:string;originalTitle?:string;country?:string;genres?:readonly string[];providerSourceUrl?:string;providerObservedAt?:string;libraryKind:'tv'|'anime';providerMatchStatus:string}>;
 export type WorkspaceSeason=Readonly<{episodeCount?:number;watchedCount?:number;unwatchedCount?:number;firstAired?:string;lastAired?:string;overview?:string;id:string;showId:string;number:number;title:string}>;
 export type ShowWorkspaceData=Readonly<{scope:Readonly<{serverId:string;libraryId:string}>;show:WorkspaceShow;seasons:readonly WorkspaceSeason[];seasonTotalCount:number;nextSeasonCursor:string;groups:readonly Readonly<{id:string;title:string;count:number}>[];selected:Readonly<{seasonId:string|null;group?:string;episodeId?:string}>;episodes:ContentProjection;nextUp?:ContentEntry;settings:ShowSettings}>;
 export type ShowWorkspaceAnchor=Readonly<{expandedEpisodeId:string|null;focusedEpisodeId:string|null;scrollOffset:number}>;
@@ -46,26 +48,48 @@ async function readShow(api:ServerRequester,r:ShowWorkspaceRoute,s:ContentScope,
  const opened=r.showId?undefined:await readItem(api,(r.episodeId??r.seasonId)!,signal);
  const showId=r.showId??opened?.rootId??opened?.parentId;if(!showId)invalid();
  const asked=r.selectedSeasonId??r.seasonId??(opened?.kind==='episode'?opened.parentId:opened?.kind==='season'?opened.id:undefined);
- // With no season asked for, the episodes last played in the library name this show's last one played, if recent.
- const [show,seasonItems,recent]=await Promise.all([readItem(api,showId,signal),readAllItems(api,childrenQuery(showId,'season'),signal),
-  asked?undefined:readItems(api,{library:r.libraryId,kind:'episode',sort:'lastPlayed',order:'desc'},{limit:50},signal).catch(()=>undefined)]);
+ const direction=r.episodeDirection??'asc';
+ const defaultEpisodes=!cursor&&direction==='asc'&&(!r.playState||r.playState==='all');
+ // 1-RTT Show Detail contract (PR A): request seasons & active season episodes inline on GET /v1/items/{id}.
+ const show=await readItem(api,showId,signal,{include:defaultEpisodes&&!asked?['seasons','episodes']:['seasons']});
  if(show.kind!=='show'||show.libraryId!==r.libraryId)throw new Failure('not_found','This show is not in this library.');
+ let seasonItems:readonly Item[];
+ let recent:{items:readonly Item[]}|undefined;
+ if(Array.isArray(show.seasons)){
+  seasonItems=show.seasons;
+ }else if(show.counts?.children===0){
+  seasonItems=[];
+ }else{
+  // Graceful fallback for older servers that do not expand ?include=seasons,episodes.
+  const [fallbackSeasons,fallbackRecent]=await Promise.all([
+   readAllItems(api,childrenQuery(showId,'season'),signal),
+   asked||show.nextEpisode?undefined:readItems(api,{library:r.libraryId,kind:'episode',sort:'lastPlayed',order:'desc'},{limit:50},signal).catch(()=>undefined),
+  ]);
+  seasonItems=fallbackSeasons;
+  recent=fallbackRecent;
+ }
  const seasons=seasonItems.filter(season=>season.kind==='season').map(season=>Object.freeze(present({id:season.id,showId,number:season.index??0,title:season.title,episodeCount:season.counts?.leaves,
   watchedCount:season.counts?season.counts.leaves-season.counts.unwatchedLeaves:undefined,unwatchedCount:season.counts?.unwatchedLeaves}) as WorkspaceSeason));
  // Specials are their own season and are not where a show opens.
  const wanted=asked;
- // With no season asked for, the page opens where the show continues (05-browse rule 23): the season of the
- // episode in progress, else from the season last played (by the library's recent plays, else the last season
- // with a watched episode) while it has more to watch, else the next season after it that has, else the first
- // season with one unwatched, else the first season.
+ // With no season asked for, the page opens where the show continues (05-browse rule 23): the server's
+ // nextEpisode season when provided, else the season of the episode in progress / last played while it has
+ // more to watch, else the next season after it that has, else the first season with one unwatched, else the first season.
  const pool=[...seasons.filter(season=>season.number>0)].sort((a,b)=>a.number-b.number),left=(season:WorkspaceSeason)=>(season.unwatchedCount??0)>0;
+ const nextEpisodeSeason=show.nextEpisode?.parentId?pool.find(season=>season.id===show.nextEpisode!.parentId):undefined;
  const last=recent?.items.find(item=>item.rootId===showId&&!!item.state?.lastPlayedAt);
  const playing=last&&!last.state?.watched&&(last.state?.positionMs??0)>0?pool.find(season=>season.id===last.parentId):undefined;
  const anchor=last?pool.findIndex(season=>season.id===last.parentId):pool.reduce((found,season,n)=>(season.watchedCount??0)>0?n:found,-1);
- const continues=playing??(anchor<0?pool.find(left):left(pool[anchor]!)?pool[anchor]:pool.slice(anchor+1).find(left)??pool.find(left));
+ const continues=nextEpisodeSeason??playing??(anchor<0?pool.find(left):left(pool[anchor]!)?pool[anchor]:pool.slice(anchor+1).find(left)??pool.find(left));
  const selected=seasons.find(season=>season.id===wanted)??continues??pool[0]??seasons[0];
- const direction=r.episodeDirection??'asc';
- const page=selected?await readItems(api,{...childrenQuery(selected.id,'episode'),order:direction,...(r.playState==='played'?{watched:true}:r.playState==='unplayed'?{watched:false}:{})},{cursor:cursor??undefined,limit:pageSize,total:true},signal):{items:[]};
+ const serverDefaultSeasonId=show.nextEpisode?.parentId??pool[0]?.id??seasons[0]?.id;
+ const embeddedEpisodes=show.episodes&&Array.isArray(show.episodes.items)?show.episodes:undefined;
+ const canUseEmbeddedEpisodes=!!selected&&!!embeddedEpisodes&&defaultEpisodes
+  &&(embeddedEpisodes.items.length>0?embeddedEpisodes.items[0]?.parentId===selected.id:selected.id===serverDefaultSeasonId)
+  &&(embeddedEpisodes.items.length<=pageSize&&(!embeddedEpisodes.nextCursor||pageSize===40));
+ const page=selected
+  ?(canUseEmbeddedEpisodes?embeddedEpisodes!:await readItems(api,{...childrenQuery(selected.id,'episode'),order:direction,...(r.playState==='played'?{watched:true}:r.playState==='unplayed'?{watched:false}:{})},{cursor:cursor??undefined,limit:pageSize,total:true},signal))
+  :{items:[]};
  let entries=entriesFromItems(page.items,r.libraryId).filter(entry=>entry.kind==='episode');
  if(r.playState==='in-progress')entries=entries.filter(entry=>!!entry.progressSeconds&&!entry.watched);
  const heading=Object.freeze({key:'library.episodes',fallback:'Episodes'});
@@ -75,7 +99,15 @@ async function readShow(api:ServerRequester,r:ShowWorkspaceRoute,s:ContentScope,
  const tag=(kind:string)=>show.tags?.find(each=>each.kind===kind)?.name,card=entryFromItem(show,r.libraryId);
  const credits=(show.credits??[]).map((credit,ordinal)=>Object.freeze(present({id:credit.personId,name:credit.name,role:credit.character||credit.role,department:['actor','guest'].includes(credit.role)?'cast':credit.role,ordinal,portraitUrl:credit.image}) as WorkspaceShowCredit));
  const genres=(show.tags??[]).filter(each=>each.kind==='genre').map(each=>each.name);
+ const showCounts=show.counts;
+ const showState:WorkspaceShowState|undefined=show.state?Object.freeze({
+  watched:showCounts?showCounts.leaves>0&&showCounts.unwatchedLeaves===0:show.state.watched,
+  inList:show.state.inList,
+  favorite:show.state.favorite,
+  ...(showCounts?{watchedCount:showCounts.leaves-showCounts.unwatchedLeaves,unwatchedCount:showCounts.unwatchedLeaves}:{}),
+ }):undefined;
  const parsedShow=Object.freeze(present({id:show.id,libraryId:r.libraryId,title:show.title,libraryKind:'tv' as const,providerMatchStatus:'',year:show.year,overview:show.summary,posterUrl:card?.posterUrl,backdropUrl:card?.backdropUrl,logoUrl:show.images?.logo,
+  ...(card?.imageMeta?{imageMeta:card.imageMeta}:{}),...(showState?{state:showState}:{}),
   network:tag('network'),studio:tag('studio'),contentRating:show.contentRating,originalTitle:show.originalTitle,addedAt:show.addedAt,episodeCount:show.counts?.leaves,
   ...(genres.length?{genres:Object.freeze(genres)}:{}),...(credits.length?{credits:Object.freeze(credits)}:{})}) as WorkspaceShow);
  // The episode the main action plays: the one in progress, else the next not yet watched after the last one

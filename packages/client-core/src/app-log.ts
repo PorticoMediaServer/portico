@@ -99,7 +99,7 @@ export function appLogFetch(fetcher: typeof fetch): typeof fetch {
   const method = (init?.method ?? (typeof input === 'object' && input && 'method' in input ? (input as Request).method : 'GET')).toUpperCase();
   try {
    const response = await fetcher(input,init);
-   if (!response.ok) appLog.write('warn','network','network-failure',{method,status:response.status,code:'http_error',requestId:response.headers.get('X-Request-ID')});
+   if (!response.ok && response.status !== 304) appLog.write('warn','network','network-failure',{method,status:response.status,code:'http_error',requestId:response.headers.get('X-Request-ID')});
    return response;
   } catch (error) {
    if (!init?.signal?.aborted) appLog.write('warn','network','network-failure',{method,status:0,code:'network_error'});

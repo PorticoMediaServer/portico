@@ -3,6 +3,7 @@ import type {ReactNode, RefObject} from 'react';
 import type {View} from 'react-native';
 import type {Library} from '../../../../packages/client-core/src/index';
 import type {HomeService} from '../../../../packages/client-core/src/home-service';
+import type {ViewerQueries} from '../../../../packages/client-core/src/query/viewer-queries';
 import type {HomeChannel, HomeCollection, HomeRow, HomeSeeAll} from '../../../../packages/client-core/src/home';
 import type {ContentEntry} from '../../../../packages/client-core/src/library-content';
 import type {TextEnvironment} from '../../../../packages/client-core/src/presentation/kit-model';
@@ -86,6 +87,14 @@ export interface NativeShellRuntime {
   subscribe: (listener: () => void) => () => void;
   getSnapshot: () => NativeShellSnapshot;
   home: HomeService;
+  /** Shared viewer-scoped query cache for silent focus-dwell Detail prefetch on TV. */
+  queries?: ViewerQueries;
+  /** Creates a cancellable 250 ms TV focus-dwell Detail prefetcher bound to this runtime's query cache. */
+  createDetailPrefetch?: (isCurrent: () => boolean) => Readonly<{
+    focus: (target: Readonly<{id: string; kind: string; libraryId?: string; showId?: string}> | undefined) => void;
+    cancel: () => void;
+    dispose: () => void;
+  }>;
   memory: LastLibraryMemory;
   text: Omit<TextEnvironment, 't'> & Pick<I18n, 't'> & Readonly<{region?: I18n['region']}>;
   actions: NativeHomeActions;

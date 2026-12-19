@@ -572,6 +572,26 @@ export function useTVLibrary(props: LibraryProps) {
     () => focusedDiscoverEntry ? tvFocusHeroCandidate(focusedDiscoverEntry, props.runtime.text, undefined, props.runtime.artwork) : undefined,
     [focusedDiscoverEntry, props.runtime.artwork, props.runtime.text],
   );
+  const discoverRepeating = repeating || vertical.repeating;
+  const createDiscoverPrefetch = props.runtime.createDetailPrefetch;
+  const discoverDwellPrefetch = useMemo(
+    () => createDiscoverPrefetch?.(() => props.activation.getSnapshot().visible),
+    [createDiscoverPrefetch, props.activation],
+  );
+  useEffect(() => () => discoverDwellPrefetch?.dispose(), [discoverDwellPrefetch]);
+  useEffect(() => {
+    if (!discoverDwellPrefetch) return;
+    if (!active.visible || !hasDiscoverMedia || discoverRepeating || !focusedDiscoverEntry) {
+      discoverDwellPrefetch.cancel();
+      return;
+    }
+    discoverDwellPrefetch.focus({
+      id: focusedDiscoverEntry.id,
+      kind: focusedDiscoverEntry.kind,
+      libraryId: focusedDiscoverEntry.libraryId,
+      showId: focusedDiscoverEntry.show?.id,
+    });
+  }, [active.visible, discoverDwellPrefetch, discoverRepeating, focusedDiscoverEntry, hasDiscoverMedia]);
   const discoverScroll = useMemo(() => hasDiscoverMedia ? {
     testID: 'tv-library-discover-scroll',
     ref: vertical.scrollRef,

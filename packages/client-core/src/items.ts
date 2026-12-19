@@ -7,6 +7,7 @@
  * and "set watched".
  */
 import {albumAudioBadges} from './music-badges.ts';
+import {imageMetaFromItem} from './image-meta.ts';
 import type {Item, ItemState, Library as WireLibrary, Person, StateReply, StateRequest} from '../../contracts/src/next/api.ts';
 import type {ContentEntry, ContentEntryKind, ContentView} from './library-content.ts';
 import {callServer, serverPath, type ServerRequester} from './query/server-api.ts';
@@ -59,6 +60,7 @@ export function entryFromItem(item: Item, libraryId?: string): ContentEntry | un
   const entry: Record<string, unknown> = {
     id: item.id, kind, title: item.title, libraryId: library, posterUrl: picture, backdropUrl: item.images?.backdrop, logoUrl: item.images?.logo,
     stillUrl: item.kind === 'episode' ? item.images?.thumb : undefined,
+    imageMeta: imageMetaFromItem(item.imageMeta, item.kind, item.images),
     overview: item.summary, author: item.author, year: item.year, releaseDate: item.releaseDate, airDate: item.kind === 'episode' ? item.releaseDate : undefined,
     contentRating: item.contentRating, addedAt: item.addedAt, rating: item.ratings?.community, userRating: stars(state?.rating),
     duration: item.durationMs === undefined ? undefined : Math.round(item.durationMs / 1000),
@@ -153,7 +155,16 @@ export async function readAllItems(api: ServerRequester, query: ItemListQuery, s
   }
   return out;
 }
-export const readItem = (api: ServerRequester, id: string, signal?: AbortSignal): Promise<Item> => callServer(api, 'GET /v1/items/{id}', {id, signal});
+export type ReadItemInclude = 'seasons' | 'episodes';
+export const readItem = (
+  api: ServerRequester,
+  id: string,
+  signal?: AbortSignal,
+  options?: Readonly<{include?: readonly ReadItemInclude[]}>,
+): Promise<Item> => {
+  const include = options?.include?.length ? options.include.join(',') : undefined;
+  return callServer(api, 'GET /v1/items/{id}', {id, ...(include ? {query: {include}} : {}), signal});
+};
 export const readItemCredits = (api: ServerRequester, id: string, page: Readonly<{cursor?: string; limit?: number}> = {}, signal?: AbortSignal) =>
   callServer(api, 'GET /v1/items/{id}/credits', {id, query: page, signal});
 export const readRelatedItems = (api: ServerRequester, id: string, signal?: AbortSignal, page: Readonly<{relation?: 'more_like_this'; cursor?: string; limit?: number}> = {}) =>
