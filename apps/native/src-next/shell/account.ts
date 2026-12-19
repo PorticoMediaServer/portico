@@ -1,7 +1,7 @@
 import type {NativeShellPlaybackAdapter, NativeShellPlaybackSnapshot} from './playback';
 import type {DockTransition} from '../../../../packages/player-core/src';
 import {defaultI18n} from '../../../../packages/i18n/src';
-import type {DirectSnapshot} from '../../../../packages/client-core/src/profile-management';
+import {effectiveServerRole, type DirectSnapshot} from '../../../../packages/client-core/src/profile-management';
 import type {ProfileOption} from '../kit/artwork';
 import type {IconName} from '../kit/Icon';
 import {nativeShellRoutes} from './route-registry';
@@ -21,7 +21,8 @@ export function nativeMenuRouteAvailable(route: NativeShellRoute): boolean {
 export function nativeAccountMenu(account: DirectSnapshot, open: (route: NativeShellRoute) => void, tv = false,
   available: (route: NativeShellRoute) => boolean = () => true, forgetRemembered?: () => void, currentProfileId?: string): NativeShellSnapshot['account'] {
   const t = defaultI18n.t;
-  const viewerRole = account.account.role === 'admin' ? 'administrator' : account.account.role;
+  const effectiveRole = effectiveServerRole(account, currentProfileId !== undefined ? {profileId: currentProfileId} : undefined);
+  const viewerRole = effectiveRole === 'admin' ? 'administrator' : effectiveRole;
   const profileList = Array.isArray(account.profiles) ? account.profiles : [];
   const entries: MenuEntry[] = [
     ...(!tv || profileList.length > 1 ? [{id: 'profiles', label: t('settings.switchProfile'), icon: 'i-switch' as const, route: {kind: 'profiles' as const}, onPress: () => open({kind: 'profiles'})}] : []),

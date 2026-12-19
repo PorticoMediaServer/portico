@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore} from 'react';
+import {effectiveServerRole} from '../../../../../../packages/client-core/src/profile-management';
 import type {LibraryContentApi} from '../../../../../../packages/client-core/src/library-content';
 import type {ManagedLibrary} from '../../../../../../packages/client-core/src/library-management';
 import type {InventorySource} from '../../../../../../packages/client-core/src/library-inventory';
@@ -49,7 +50,7 @@ export function useServerLibraries({ports, runtime, initialLibraryId, lifetime}:
   const scope = useMemo(() => ({serverId: authority.serverId, viewerId: JSON.stringify([authority.epoch, authority.accountId, authority.profileId])}), [authority]);
   const controller = useMemo(() => new NativeOwnerLibrariesController(api, scope, ports.requestId, viewerQueriesFor(context.api, {serverId: authority.serverId})), [api, scope, ports, context, authority]);
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
-  const owner = context.account.account.role === 'owner';
+  const owner = effectiveServerRole(context.account, context.session?.()?.viewer ?? authority) === 'owner';
   const parentCurrent = useCallback(() => context.current() && context.authority() === authority, [context, authority]);
   const initialOwnerLibrary = context.current() && context.account.canManage && owner && !context.account.account.disabled && context.account.account.primaryProfileId === authority.profileId ? initialLibraryId : undefined;
   const [openId, setOpenId] = useState<string | undefined>(initialOwnerLibrary), [tab, setTab] = useState<LibraryPageTab>('general');

@@ -27,7 +27,13 @@ test('UX-34 omits the Dashboard/Activity button from the phone Home header and t
     const castControl = React.createElement('View', {testID: 'cast-control'});
     for (const role of ['owner', 'admin', 'member'] as const) {
       const opened: unknown[] = [];
-      const account = nativeAccountMenu({account: {role, username: 'verified-user'}} as DirectSnapshot, route => opened.push(route));
+      const account = nativeAccountMenu({
+        serverId: 'server',
+        account: {id: 'account', role, username: 'verified-user', primaryProfileId: 'main', disabled: false, allowedLibraries: []},
+        canManage: true,
+        capabilities: {manageAccount: true, managePeople: role !== 'member', manageServer: role !== 'member', manageSignIn: role === 'owner'},
+        profiles: [],
+      } as unknown as DirectSnapshot, route => opened.push(route));
       assert.equal(!!account.serverAction, role !== 'member', 'owners and administrators retain Dashboard access outside the mobile Home header');
       const activity = {getSnapshot: () => ({known: true, count: 2, busy: true, update: false}), subscribe: () => () => {}, hold: () => () => {}, dispose() {}};
       for (const withActivity of [false, true]) {

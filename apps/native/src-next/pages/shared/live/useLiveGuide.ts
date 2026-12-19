@@ -429,12 +429,13 @@ export function useLiveGuide({controller, recordings, owner, ports, runtime}: Gu
   }, [sortedGroups, groupChipLimit, state.options.group]);
   const hiddenGroupCount = Math.max(0, sortedGroups.length - visibleGroups.length);
   const allCount = filterActive ? totalChannelCount : data.total;
+  const isOwner = nativeServerAdmission(ports.context.account, controller.lifetime) === 'owner';
   const filterChips = [
     {id: 'all', testID: 'live-filter-all', label: t('channels.filterAll'), count: allCount, selected: !filterActive,
       onPress: () => select({favorites: false, group: undefined})},
     {id: 'favorites', testID: 'live-filter-favorites', label: t('channels.favorites'), count: favoriteCount, selected: state.options.favorites === true,
       onPress: () => select({favorites: !state.options.favorites, group: undefined})},
-    ...(ports.context.account.account.role === 'owner' ? [{id: 'hidden', testID: 'live-filter-hidden', label: t('channels.showHidden'),
+    ...(isOwner ? [{id: 'hidden', testID: 'live-filter-hidden', label: t('channels.showHidden'),
       selected: state.options.includeServerHidden === true, onPress: () => select({includeServerHidden: !state.options.includeServerHidden})}] : []),
     ...visibleGroups.map(group => ({id: `group:${group}`, testID: `live-filter-${group}`, label: group, count: groupCounts.get(group), selected: state.options.group === group,
       onPress: () => select({group, favorites: false})})),
@@ -488,5 +489,5 @@ export function useLiveGuide({controller, recordings, owner, ports, runtime}: Gu
     overscan, clock, goNow, nowX, inNowSpan, ticks, onListLayout, onListScroll, getRowLayout, open, openChannelMenu, changeChannel, remind, recordLater, askSeries, favorite,
     watch, select, chooseSource, sourceOptions, chooseDay, shortDate, fullDate, dayName, dayTrailing, dayNote, days, daysCount,
     today, currentDay, sortOptions, chooseSort, controls, grid, filters, empty, filterEmpty, filterChips,
-    managesServer, hasRecordings, conflicts, recordingsLabel, managementUrl, openManagement, serverWide, stale};
+    isOwner, managesServer, hasRecordings, conflicts, recordingsLabel, managementUrl, openManagement, serverWide, stale};
 }

@@ -15,6 +15,7 @@ import type {HomeRow, HomeSpotlight} from '../../../../packages/client-core/src/
 import type {ContentEntry} from '../../../../packages/client-core/src/library-content';
 import type {SelectionContext} from '../../../../packages/client-core/src/selection-model/index';
 import {LibraryManagementService} from '../../../../packages/client-core/src/library-management';
+import {effectiveServerRole} from '../../../../packages/client-core/src/profile-management';
 import {homeSpotlightModels} from '../../../../packages/client-core/src/presentation/home-spotlight';
 import {selectionHaptic} from '../platform/haptics';
 import {beginArtworkScreen} from '../platform/ArtworkPipeline';
@@ -94,12 +95,13 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
   // An edit made out of reach of the server that will never be saved is said once.
   const offDropped = context.api.onOutboxDropped(kind => {if (alive && context.current()) feedback.notice(defaultI18n.t(kind === 'list' ? 'sync.notSaved.list' : kind === 'settings' ? 'sync.notSaved.settings' : 'sync.notSaved.personal'));});
   const platform = {platform: Platform.isTV ? 'tv' as const : 'phone-app' as const, playbackAvailable: true, queueAvailable: true};
+  const isOwner = () => effectiveServerRole(context.account, context.session()?.viewer ?? session.viewer) === 'owner';
   const environment = () => {
     const document = context.home.getSnapshot().document;
     const canEditMetadata = document?.spotlight.some(value => value.entry.homeActions?.editMetadata || value.entry.homeActions?.selection.edit)
       || document?.rows.some(row => row.entries.some(entry => entry.homeActions?.editMetadata || entry.homeActions?.selection.edit)
         || row.collection?.actions?.editMetadata || row.collection?.actions?.selection.edit);
-    return {platform: Platform.isTV ? 'tv' as const : 'phone-app' as const, isOwner: context.account.account.role === 'owner', canEditMetadata: canEditMetadata === true};
+    return {platform: Platform.isTV ? 'tv' as const : 'phone-app' as const, isOwner: isOwner(), canEditMetadata: canEditMetadata === true};
   };
   const playback = context.playback.selectionPlayback(isCurrent);
   const controller = new HomeSelectionController({queries: viewerQueriesFor(context.api, {serverId: scope.serverId}), api: context.api, events: context.events, home: context.home, context: homeSelectionContext(scope, initial), environment: environment(), isCurrent,
@@ -262,7 +264,7 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
     publish();
   };
   const scopeForServices = {serverId: scope.serverId, viewerId: JSON.stringify([scope.authority, scope.accountId, scope.profileId])};
-  const management = context.account.account.role === 'owner' ? new LibraryManagementService({api: context.api, scope: scopeForServices, queries: viewerQueriesFor(context.api, {serverId: scope.serverId})}) : undefined;
+  const management = isOwner() ? new LibraryManagementService({api: context.api, scope: scopeForServices, queries: viewerQueriesFor(context.api, {serverId: scope.serverId})}) : undefined;
   // owner-dashboard 1a: the glyph beside the avatar (phone) and the rail's activity button (tablet) read the owner's summary.
   const ownerActivity = createNativeOwnerActivity(context, Platform.isTV);
   let lastArtworkRoute: NativeShellRoute | undefined = context.navigation.getSnapshot().route;
@@ -501,7 +503,7 @@ export function createNativeShellBindings(context: NativeShellBootstrapContext):
     },
     renderDestination: destination => render({kind: 'shell', destination}),
     renderWatch: () => runtime ? routes.renderWatch(runtime) : null,
-    renderHomeEmpty: () => <NativeHomeEmpty owner={context.account.account.role === 'owner'} serverName={context.serverName}
+    renderHomeEmpty: () => <NativeHomeEmpty owner={isOwner()} serverName={context.serverName}
       hasLibraries={context.libraries().length > 0} onSwitchServer={nativeMenuRouteAvailable({kind: 'servers'}) ? () => open({kind: 'servers'}) : undefined}/>,
     renderDownloads: () => <NativeDownloadSheet context={context}/>,
     openServers: nativeMenuRouteAvailable({kind: 'servers'}) ? initialPanel => open({kind: 'servers', ...(initialPanel ? {initialPanel} : {})}) : undefined,

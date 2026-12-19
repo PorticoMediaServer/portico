@@ -2,6 +2,7 @@ import {readOwnerLibraries} from '../../../../../../packages/client-core/src/own
 import {parseLibraryList} from '../../../../../../packages/client-core/src/library-list';
 import type {Library} from '../../../../../../packages/client-core/src';
 import {SettingsPeopleClient, type SettingsPeoplePage, type SettingsPeopleQuery, type SettingsPersonRow} from '../../../../../../packages/client-core/src/settings-people';
+import {effectiveServerRole} from '../../../../../../packages/client-core/src/profile-management';
 import {PeopleInvitationsClient, privatePersonNotes, type PeopleInvitationPage, type ServerInvitation} from '../../../../../../packages/client-core/src/direct-account';
 import {deleteMember, previewMemberDeletion, readMemberDevices, signOutMemberDevice, signOutMemberDevices, type AccessDevice, type AccessMember, type MemberDeletionPreview, type MemberLimits} from '../../../../../../packages/client-core/src/server-administration';
 import type {NativeShellBootstrapContext} from '../../../shell/bootstrap';
@@ -53,8 +54,7 @@ export class NativePeopleSource {
   ownerControls = () => nativeStorageOwner(this.context);
   current = () => {
     const {account} = this.context, authority = this.context.authority();
-    const administrator = account.account.role === 'admin' && !account.account.disabled && account.serverId === authority.serverId
-      && account.account.id === authority.accountId && account.account.primaryProfileId === authority.profileId;
+    const administrator = effectiveServerRole(account, this.context.session?.()?.viewer ?? authority) === 'admin';
     return this.lifetime.current() && (this.ownerControls() || administrator) && account.capabilities.managePeople;
   };
   getSnapshot = (): Snapshot => this.current() ? this.state : this.refusal ?? initial;

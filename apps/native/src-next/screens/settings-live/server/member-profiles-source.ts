@@ -1,7 +1,7 @@
 import {MemberProfilesClient, type MemberProfile} from '../../../../../../packages/client-core/src/member-profiles';
 import {IdentityClient} from '../../../../../../packages/client-core/src/identity-client';
 import type {ProfileRestrictions, RatingSystem} from '../../../../../../packages/client-core/src/identity-restrictions';
-import type {ProfileArt} from '../../../../../../packages/client-core/src/profile-management';
+import {effectiveServerRole, type ProfileArt} from '../../../../../../packages/client-core/src/profile-management';
 import type {AccessMember} from '../../../../../../packages/client-core/src/server-administration';
 import type {NativeShellBootstrapContext} from '../../../shell/bootstrap';
 import type {ArtworkSource} from '../../../kit/artwork/types';
@@ -41,7 +41,7 @@ export class NativeMemberProfilesSource {
     this.identity = new IdentityClient(api);
   }
   current = () => this.lifetime.current() && this.personCurrent();
-  private tier = () => memberProfileTier(this.context.account.account.role, this.person.role) && this.context.account.capabilities.managePeople
+  private tier = () => memberProfileTier(effectiveServerRole(this.context.account, this.context.session?.()?.viewer ?? this.lifetime.authority), this.person.role) && this.context.account.capabilities.managePeople
     && this.person.accountId !== this.context.account.account.id;
   getSnapshot = (): Snapshot => this.current() ? this.state : initial;
   subscribe = (listener: () => void) => {this.listeners.add(listener); return () => {this.listeners.delete(listener);};};

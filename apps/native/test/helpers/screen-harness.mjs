@@ -13,6 +13,7 @@ import * as ownerLibraryRequests from '../../../../packages/client-core/src/owne
 import * as settingsDocument from '../../../../packages/client-core/src/settings-document.ts';
 import * as ownerUploadRequests from '../../../../packages/client-core/src/owner-upload-requests.ts';
 import * as ownerAccountClients from '../../../../packages/client-core/src/owner-account-clients.ts';
+import * as profileManagement from '../../../../packages/client-core/src/profile-management.ts';
 import {access, readFile} from 'node:fs/promises';
 import {dirname, relative} from 'node:path';
 import {compileFunction} from 'node:vm';
@@ -106,7 +107,9 @@ function frameMetricsLeaf(react) {
 const defaultTextLines = count => ({numberOfLines: Math.max(1, Math.floor(count)), ellipsizeMode: 'tail'});
 const augment = (source, ns) => ns && typeof ns === 'object' && /(^|\/)theme(?:\.ts)?$/.test(source) && !('textLines' in ns)
   ? new Proxy(ns, {get: (target, key, receiver) => key === 'textLines' ? defaultTextLines : Reflect.get(target, key, receiver)})
-  : ns;
+  : ns && typeof ns === 'object' && /client-core\/src\/profile-management(?:\.ts)?$/.test(source) && !('effectiveServerRole' in ns)
+    ? new Proxy(ns, {get: (target, key, receiver) => key === 'effectiveServerRole' ? profileManagement.effectiveServerRole : Reflect.get(target, key, receiver)})
+    : ns;
 const layerHost = {Layer: 'Layer', LayerStatusBar: 'LayerStatusBar'};
 const leaf = (source, react, native) => source === '@portico/design' ? design : /(^|\/)kit\/shell\/Layer$|^\.\.\/shell\/Layer$/.test(source) ? layerHost : /client-core\/src\/query\/playback(\.ts)?$/.test(source) ? playbackQueries
   : /client-core\/src\/query\/catalogue-query-delete(?:\.ts)?$/.test(source) ? catalogueQueryDelete
@@ -127,6 +130,7 @@ const leaf = (source, react, native) => source === '@portico/design' ? design : 
   : /(^|\/)settings-document(?:\.ts)?$/.test(source) ? settingsDocument
   : /(^|\/)owner-upload-requests(?:\.ts)?$/.test(source) ? ownerUploadRequests
   : /(^|\/)owner-account-clients(?:\.ts)?$/.test(source) ? ownerAccountClients
+  : /client-core\/src\/profile-management(?:\.ts)?$/.test(source) ? profileManagement
   : /(^|\/)failure-words$/.test(source) ? failureWords
   : /(^|\/)platform\/tv-play-pause$/.test(source) ? tvPlayPause
   // The Play/Pause owner hook over the fixture's own React (TV focus step 6).

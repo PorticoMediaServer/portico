@@ -58,9 +58,19 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
     // Match its actual original route; do not assume every such opening is a shell destination.
     return owns() && now.route === route.route && now.revision === route.revision && controller.lifetime.current() && owns();
   }, [controller, runtime, ports.context, navigation, route.route, route.revision, opening]);
-  const structure = settingsStructure(ports.settingsContext());
+  const settingsContext = ports.settingsContext();
+  const structure = settingsStructure(settingsContext);
   const accountPages = useMemo(() => structure.headings.find(heading => heading.id === 'account')?.pages ?? [], [structure]);
-  const managesServer = ports.context.account.account.role === 'owner';
+  const accountSnapshot = ports.context.account;
+  const activeProfileId = ports.context.session?.()?.viewer.profileId ?? ports.context.authority?.()?.profileId;
+  const serverAllowed = structure.headings.some(heading => heading.id === 'server')
+    && settingsContext?.isPrimary !== false
+    && settingsContext?.capabilities?.manageServer !== false
+    && !accountSnapshot.account.disabled
+    && accountSnapshot.canManage !== false
+    && accountSnapshot.capabilities?.manageServer !== false
+    && (activeProfileId === undefined || accountSnapshot.account.primaryProfileId === undefined || activeProfileId === accountSnapshot.account.primaryProfileId);
+  const managesServer = serverAllowed && accountSnapshot.account.role === 'owner' && settingsContext?.owner !== false;
   const compact = theme.platform === 'phone';
   // What the television itself reports, read live: HDR from the display's own modes
   // and surround from the audio output's channels. It only fills the drawn choice
@@ -347,7 +357,9 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
   const leaveServerPage = () => {if (!viewCurrent()) return; const first = accountPages[0]?.id; if (first) {pageState.current = {...pageState.current, selected: first}; setSelected(first); registry.focus({regionId: column, childId: first});}};
   const choose = (id: string) => {if (!viewCurrent()) return; pageState.current = {...pageState.current, selected: id, pushed: !theme.isTV}; setSelected(id); setTarget(undefined); if (!theme.isTV) setPushed(true);};
   const phoneBack = () => {if (!viewCurrent()) return; if (!remoteSourcesPage || !remoteBack.current?.()) popPage();};
-  const viewerRole = ports.context.account.account.role === 'owner' ? 'owner' as const : ports.context.account.canManage ? 'administrator' as const : 'member' as const;
+  const viewerRole = managesServer ? 'owner' as const
+    : serverAllowed && accountSnapshot.account.role === 'admin' ? 'administrator' as const
+    : 'member' as const;
   const customPage = dashboardPage || remoteSourcesPage;
   const accountGroups = compact ? [orderedPages] : grouped(orderedPages, theme.isTV ? tvPageGroups : tabletAccountClusters);
   const serverGroups = grouped(serverGroupPages, compact ? [] : tabletServerClusters);

@@ -19,11 +19,13 @@ export function createOwnerActivity(context: ShellAssemblyContext, time: TimeEnv
   const mounted = new Set<ActivitySummaryService>();
   let retired = false;
   const sourceListeners = new Set<() => void>();
-  const session = context.session(), admitted = context.facts.identity.capabilities?.manageServer === true && session.viewer.role === 'owner';
+  const session = context.session();
+  const isAdmitted = () => context.facts.identity.primaryProfile !== false && context.facts.identity.capabilities?.manageServer === true && session.viewer.role === 'owner';
+  const admitted = isAdmitted();
   const offFacts = subscribeFacts(context, () => {if (!retired) for (const listener of [...sourceListeners]) listener();});
   const value: ActivitySummarySource = {http: localV1Http(context.api), scope: {...session.viewer, sessionFamilyId: session.sessionFamilyId, authorizationEpoch: String(context.epoch)}};
   const source: ActivitySummarySourceStore = {
-    getSnapshot: () => admitted && !retired && context.isCurrent() && context.facts.identity.capabilities?.manageServer === true && session.viewer.role==='owner' ? value : null,
+    getSnapshot: () => admitted && !retired && context.isCurrent() && isAdmitted() ? value : null,
     subscribe: listener => { sourceListeners.add(listener); return () => { sourceListeners.delete(listener); }; },
   };
   function OwnerActivity({presentation = 'topbar', className}: OwnerActivityProps) {

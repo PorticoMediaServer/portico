@@ -85,9 +85,23 @@ test('Troubleshooting is a settings page with tabs: Messages and stuck files for
   const react = {...host.react, ...layout, default: {...host.react.default, ...layout}};
   const page = await troubleshootingPage(react, {});
   const runtime = {text: {t}, reportError() {}};
-  const render = (role: string) => host.render(() => page.ServerTroubleshootingPage({ports: {context: {account: {account: {role}, canManage: true}}}, runtime, back: {label: 'Settings', onPress() {}}}));
+  const render = (role: 'owner' | 'admin' | 'member', primary = true) => host.render(() => page.ServerTroubleshootingPage({
+    ports: {context: {
+      authority: () => ({serverId: 'server', accountId: 'acc', profileId: primary ? 'main' : 'kids'}),
+      session: () => ({viewer: {serverId: 'server', accountId: 'acc', profileId: primary ? 'main' : 'kids', role: primary ? role : 'member'}}),
+      account: {
+        serverId: 'server',
+        account: {id: 'acc', role, primaryProfileId: 'main', disabled: false},
+        canManage: primary,
+        capabilities: {manageAccount: primary, managePeople: primary && role !== 'member', manageServer: primary && role !== 'member', manageSignIn: primary && role === 'owner'},
+      },
+    }},
+    runtime, back: {label: 'Settings', onPress() {}},
+  }));
   const owner = render('owner');
   assert.equal(owner.type, 'SettingsPageFrame'); assert.equal(owner.props.title, 'settings.server.troubleshooting');
   assert.deepEqual(owner.props.tabs.props.items.map((item: any) => item.value), ['messages', 'skipped', 'feedback', 'reports', 'support']);
-  assert.deepEqual(render('administrator').props.tabs.props.items.map((item: any) => item.value), ['messages', 'skipped']);
+  assert.deepEqual(render('admin').props.tabs.props.items.map((item: any) => item.value), ['messages', 'skipped']);
+  // Owner account on a non-primary Kids profile never sees owner-only troubleshooting tabs.
+  assert.deepEqual(render('owner', false).props.tabs.props.items.map((item: any) => item.value), ['messages', 'skipped']);
 });

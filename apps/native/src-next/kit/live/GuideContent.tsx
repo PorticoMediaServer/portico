@@ -37,7 +37,7 @@ export function guideFrame(props: GuidePageProps, model: ReturnType<typeof useLi
     clock, goNow, nowX, inNowSpan, ticks, onListLayout, onListScroll, getRowLayout, open, openChannelMenu, changeChannel, remind, recordLater, askSeries, favorite,
     watch, select, chooseSource, sourceOptions, chooseDay, shortDate, fullDate, dayName, dayTrailing, dayNote, days, daysCount,
     today, currentDay, sortOptions, chooseSort, controls, grid, filters, empty, filterEmpty, filterChips,
-    managesServer, hasRecordings, conflicts, recordingsLabel, managementUrl, openManagement, serverWide, stale} = model;
+    isOwner, managesServer, hasRecordings, conflicts, recordingsLabel, managementUrl, openManagement, serverWide, stale} = model;
   const guideNotices = <GuideNotices reason={serverWide && {title: t(serverWide.title), body: t(serverWide.body)}} stale={stale ? t('guide.stale') : undefined}/>;
 
   // A later programme leads with Record and offers Remind me; Watch live appears once it is on.
@@ -218,7 +218,7 @@ export function guideFrame(props: GuidePageProps, model: ReturnType<typeof useLi
     <Menu testID="live-channel-menu" open={!!channelMenu && channelMenu.scope === scopeKey} onOpenChange={open => {if (!open) setChannelMenu(undefined);}} title={channelMenu?.channel.name} anchorRef={channelMenuAnchor} returnFocusRef={channelMenuAnchor} touchContext
       footer={channelMenu && channelMenuError !== undefined ? <StateView {...runtime.error(channelMenuError, () => setChannelMenuError(undefined), 'live')}/> : undefined}
       items={channelMenu ? [
-        ...nativeChannelMenuEntries(channelMenu.channel, legacyChannel(channelMenu.channel)?.serverHidden === true, ports.context.account.account.role === 'owner', t, theme.isTV)
+        ...nativeChannelMenuEntries(channelMenu.channel, legacyChannel(channelMenu.channel)?.serverHidden === true, isOwner, t, theme.isTV)
           .map(entry => ({...entry, disabled: channelMenuBusy || state.mutating, closeOnSelect: false, onSelect: () => changeChannel(entry.id)})),
       ] : []}/>
     <NativeSeriesRuleSheet controller={recordings} draft={series?.draft} defaults={series?.defaults} runtime={runtime} open={series !== undefined}

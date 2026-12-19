@@ -1,6 +1,7 @@
 import {useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
 import type {View} from 'react-native';
 import {defaultI18n} from '../../../../../../packages/i18n/src';
+import {effectiveServerRole} from '../../../../../../packages/client-core/src/profile-management';
 import {importSkipped, liveSourceState} from '../../../../../../packages/client-core/src/server-admin/live-words';
 import type {MenuEntry} from '../../../kit/overlays/types';
 import type {NativeShellRuntime} from '../../../shell/runtime';
@@ -33,7 +34,8 @@ export function useLiveOwner({controller, ports, runtime, initialAction, initial
   const navigation = ports.context.navigation, mounted = useRef(true);
   useLayoutEffect(() => {mounted.current = true; return () => {mounted.current = false; removeRef.current = undefined; removeFlight.current = undefined;};}, []);
   if (owner.current !== controller) {owner.current = controller; removeRef.current = undefined; removeFlight.current = undefined;}
-  const role = ports.context.account.account.role === 'owner' ? 'owner' as const : ports.context.account.account.role === 'admin' ? 'administrator' as const : 'member' as const;
+  const effectiveRole = effectiveServerRole(ports.context.account, ports.context.session?.()?.viewer ?? controller.lifetime.authority);
+  const role = effectiveRole === 'owner' ? 'owner' as const : effectiveRole === 'admin' ? 'administrator' as const : 'member' as const;
   useEffect(() => {void controller.ensure();}, [controller]);
   const sources = state.list?.sources ?? [];
   const refresh = (id: string) => state.list?.refresh.find(value => value.sourceId === id);

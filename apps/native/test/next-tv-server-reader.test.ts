@@ -5,7 +5,7 @@ import {routePath} from '../../../packages/contracts/src/routes';
 import {NativeScreenLifetime} from '../src-next/screens/settings-live/lifetime';
 import {createTVServerReader, nativeServerAdmission} from '../src-next/screens/settings-live/server/tv-server-reader';
 const authority = {serverId: 'server', accountId: 'account', profileId: 'primary', epoch: 'one', viewerFence: 'fence'};
-const account = {canManage: true, account: {role: 'owner', primaryProfileId: 'primary', disabled: false}} as DirectSnapshot;
+const account = {serverId: 'server', canManage: true, capabilities: {manageAccount: true, managePeople: true, manageServer: true, manageSignIn: true}, account: {id: 'account', role: 'owner', primaryProfileId: 'primary', disabled: false}} as DirectSnapshot;
 function scope() {return new NativeScreenLifetime({authority: () => authority, current: () => true, subscribeAuthority: () => () => {}});}
 
 test('members, secondary profiles and disabled accounts never read owner TV settings', async () => {

@@ -37,6 +37,28 @@ export type ManagementCapabilities=Readonly<{manageAccount:boolean;managePeople:
  * (`profile_pin_manage`). It acted on nothing, so what the screen holds is still current; the app's shell asks for the PIN. */
 export const managementPinRefused = (error: unknown): boolean => (error as {code?: unknown} | null)?.code === 'profile_pin_manage';
 export type DirectSnapshot=Readonly<{capabilities:ManagementCapabilities;authority:'local';serverId:string;account:DirectAccount;profiles:readonly ManagedProfile[];canManage:boolean;custodyPending?:boolean;twoStepSetupRequired?:true;rememberProfiles?:boolean;pinRememberDays?:number;managePinRequired?:true}>;
+export type EffectiveServerRole='owner'|'admin'|'member';
+/**
+ * Effective server administration role for the active profile/session.
+ *
+ * `snapshot.account.role` is the account's own role and remains `'owner'` or `'admin'` even
+ * while signed in on a secondary/Kids profile or a member-only session. Only the account's
+ * primary profile with active server-management authority carries `'owner'` or `'admin'`;
+ * every other profile or revoked/disabled session resolves to `'member'`.
+ */
+export function effectiveServerRole(
+ snapshot:Pick<DirectSnapshot,'serverId'|'account'|'canManage'|'capabilities'>|undefined,
+ viewer?:Readonly<{serverId?:string;accountId?:string;profileId?:string;role?:string}>,
+):EffectiveServerRole{
+ if(!snapshot||!snapshot.account||snapshot.account.disabled||!snapshot.canManage||!snapshot.capabilities?.manageServer)return 'member';
+ if(viewer){
+  if(viewer.serverId!==undefined&&snapshot.serverId!==undefined&&viewer.serverId!==snapshot.serverId)return 'member';
+  if(viewer.accountId!==undefined&&snapshot.account.id!==undefined&&viewer.accountId!==snapshot.account.id)return 'member';
+  if(viewer.profileId!==undefined&&viewer.profileId!==snapshot.account.primaryProfileId)return 'member';
+  if(viewer.role!==undefined&&viewer.role!==snapshot.account.role)return 'member';
+ }
+ return snapshot.account.role==='owner'?'owner':snapshot.account.role==='admin'?'admin':'member';
+}
 /**
  * The answer to a sign-in:
  * - `signed-in`: one `session` for this device. Until a profile is chosen it has the role `account`

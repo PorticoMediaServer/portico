@@ -1,4 +1,5 @@
 import React from 'react';
+import {effectiveServerRole} from '../../../../../../packages/client-core/src/profile-management';
 import type {AccessMember} from '../../../../../../packages/client-core/src/server-administration';
 import type {MemberProfile} from '../../../../../../packages/client-core/src/member-profiles';
 import {Button, TextField} from '../../../kit/controls';
@@ -72,7 +73,7 @@ function MemberProfileEditor({source, profile, runtime}: {source: NativeMemberPr
       {action?.kind === 'colour' && <PanelBlock><ProfileColorPicker testID="people-profile-colours" value={art}
         disabled={state.busy} onChange={model.setArt}/></PanelBlock>}
       {action?.kind === 'limits' && <PanelBlock><ProfileRestrictionsFields draft={draft} systems={state.systems} disabled={state.busy}
-        recordingLocked={source.context.account.account.role !== 'owner' && !profile.restrictions.allowDvr} current={model.current}
+        recordingLocked={effectiveServerRole(source.context.account, source.context.session?.()?.viewer ?? source.context.authority?.()) !== 'owner' && !profile.restrictions.allowDvr} current={model.current}
         onChange={model.changeDraft}/></PanelBlock>}
       {state.changed && <SettingsHelp>{t('error.changed')}</SettingsHelp>}
       {state.error !== undefined && <StateView variant="inline" {...runtime.error(state.error, model.retry, 'server-console')}/>}

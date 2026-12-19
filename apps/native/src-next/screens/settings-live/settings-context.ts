@@ -1,6 +1,6 @@
 import type {LocalSession} from '../../../../../packages/client-core/src/index';
 import type {PreferenceSnapshot} from '../../../../../packages/client-core/src/preferences';
-import type {DirectSnapshot} from '../../../../../packages/client-core/src/profile-management';
+import {effectiveServerRole, type DirectSnapshot} from '../../../../../packages/client-core/src/profile-management';
 import type {SettingsContext, SettingsCustomId, SettingsPlatform} from '../../../../../packages/client-core/src/presentation/settings-structure';
 import {playerSettingsSupport} from '../../platform/playback/native-listening-kinds';
 import {nativeEqualizer} from '../../platform/playback/equalizer';
@@ -23,14 +23,22 @@ export type NativeSettingsContextSource = Readonly<{
  */
 export function nativeSettingsContext(source: NativeSettingsContextSource, platform: SettingsPlatform = 'phone', downloads = false): SettingsContext {
   const account = source.account.account;
+  const session = source.session();
+  const serverRole = session ? effectiveServerRole(source.account, session.viewer) : 'member';
+  const isPrimary = !!session && !account.disabled && source.account.canManage
+    && session.viewer.serverId === source.account.serverId
+    && session.viewer.accountId === account.id
+    && session.viewer.profileId === account.primaryProfileId;
   const hosted = !!account.hostedAccountId;
   const preferenceKeys = new Set(source.preferences().registry.fields.map(field => field.key));
   return Object.freeze({
-    owner: account.role === 'owner',
-    administrator: account.role === 'admin',
+    owner: serverRole === 'owner',
+    administrator: serverRole === 'admin',
+    isPrimary,
     platform,
     capabilities: Object.freeze({
       preferenceKeys,
+      manageServer: serverRole === 'owner' || serverRole === 'admin',
       localAccount: !hosted,
       porticoMember: hosted,
       hostedAccount: hosted,

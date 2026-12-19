@@ -5,6 +5,7 @@ import type {HostedServer} from '../../../../../../packages/client-core/src';
 import {presentError} from '../../../../../../packages/client-core/src/presentation/errors';
 import type {SetupPreview} from '../../../../../../packages/client-core/src/setup-code';
 import type {TVConsentApprover} from '../../../../../../packages/client-core/src/tv-consent';
+import {effectiveServerRole} from '../../../../../../packages/client-core/src/profile-management';
 import type {AppServerSession} from '../../../../../../packages/client-core/src/app-sessions';
 import {nativeAccounts} from '../../../platform/accounts';
 import {nativeAppSessions, subscribeNativeAppSessions} from '../../../platform/app-session-storage';
@@ -290,7 +291,7 @@ export function useServersRoute(props: ServersRouteProps) {
       .finally(() => {openingSignOut.current = false;});
   };
   const owner = !!context && context.current() && context.account.serverId === servers?.selectedServerId
-    && context.account.account.role === 'owner';
+    && effectiveServerRole(context.account, context.session?.()?.viewer ?? context.authority?.()) === 'owner';
   const tvAdd = opens ? () => opens('add') : add;
   const tvLinkTV = opens ? () => opens('consent-kind') : linkTV;
   const tvSignOutPortico = opens ? () => signOutFromSettings(opens) : signOutPortico;

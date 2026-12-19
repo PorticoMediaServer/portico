@@ -118,3 +118,46 @@ test('a missing session, secondary profile, or revoked account-management capabi
     assert.equal(rows.some(row => row.kind === 'custom' && ['password', 'twoStep', 'devices'].includes(row.id)), false);
   }
 });
+
+test('BUG-002: non-primary Kids profile on an Owner or Admin account never sees Server Dashboard or Owner-only Server Settings on phone or TV', () => {
+  for (const accountRole of ['owner', 'admin'] as const) {
+    const primary = source(accountRole);
+    const primarySession = primary.session();
+    const kidsSnapshot: DirectSnapshot = Object.freeze({
+      ...primary.account,
+      canManage: false,
+      capabilities: {manageAccount: false, managePeople: false, manageServer: false, manageSignIn: false},
+      profiles: [
+        ...primary.account.profiles,
+        {id: 'profile-kids', name: 'Kids', primary: false, position: 1, art: 'mint' as const, accessMarker: 'b', pinRequired: false},
+      ],
+    });
+    const kidsSource = {
+      ...primary,
+      account: kidsSnapshot,
+      session: () => ({...primarySession, viewer: {...primarySession.viewer, profileId: 'profile-kids', role: 'member'}} as LocalSession),
+    };
+    // Also guard against a stale snapshot that still claims canManage/manageServer while the active session is on Kids.
+    const staleKidsSource = {
+      ...primary,
+      session: () => ({...primarySession, viewer: {...primarySession.viewer, profileId: 'profile-kids', role: 'member'}} as LocalSession),
+    };
+    for (const platform of ['phone', 'tv'] as const) {
+      const primaryContext = nativeSettingsContext(primary, platform);
+      assert.equal(primaryContext.owner, accountRole === 'owner');
+      assert.equal(primaryContext.administrator, accountRole === 'admin');
+      assert.equal(primaryContext.isPrimary, true);
+      assert.equal(primaryContext.capabilities.manageServer, true);
+      assert.equal(settingsStructure(primaryContext).headings.some(heading => heading.id === 'server'), true);
+
+      for (const candidate of [kidsSource, staleKidsSource]) {
+        const deniedContext = nativeSettingsContext(candidate, platform);
+        assert.equal(deniedContext.owner, false, `${accountRole}/${platform}: Kids profile must not be owner`);
+        assert.equal(deniedContext.administrator, false, `${accountRole}/${platform}: Kids profile must not be administrator`);
+        assert.equal(deniedContext.isPrimary, false, `${accountRole}/${platform}: Kids profile isPrimary must be false`);
+        assert.equal(deniedContext.capabilities.manageServer, false, `${accountRole}/${platform}: Kids profile manageServer must be false`);
+        assert.equal(settingsStructure(deniedContext).headings.some(heading => heading.id === 'server'), false, `${accountRole}/${platform}: Server heading must be hidden`);
+      }
+    }
+  }
+});
