@@ -213,10 +213,6 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   const [primaryNode, setPrimaryNode] = useState<View | null>(null), [headNode, setHeadNode] = useState<View | null>(null);
   const upTarget = folded ? primaryNode ?? headNode : null;
   const upDestinations = useMemo(() => upTarget ? [upTarget] : [], [upTarget]);
-  const tvBandGradient = useMemo(
-    () => `linear-gradient(to bottom, ${spec.tvBand.map(([opacity, at]) => `${alpha(theme.colors.ink, opacity)} ${Math.round(at * 1000) / 10}%`).join(', ')})`,
-    [spec.tvBand, theme.colors.ink],
-  );
   useEffect(() => {fold.value = withTiming(folded ? 1 : 0, motion.timing('standard'));}, [fold, folded, motion]);
   // The words fade as the page folds, so they never show through the band; never to nothing, since tvOS will not move
   // focus to a fully transparent view and Up must still reach Play.
@@ -525,12 +521,10 @@ function TitlePage({shortHead, art, cover, back, topAction, kicker, byline, plac
   const band = tv && !scroller && <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onLayout={event => {const h = event.nativeEvent.layout.height; if (h > 0) setBandHeight(prev => prev === h ? prev : h);}}
     style={[{position: 'absolute', left: 0, right: 0, top: 0, height: spec.tvFoldedSectionTop, paddingTop: frame.titleTop}, bandStyle]}>
     {/* Sized and placed by number: tvOS draws nothing for this wash when it is laid out by absoluteFill. */}
-    {bandHeight > 0 && (motion.lite
-      ? <View pointerEvents="none" accessible={false} style={{position: 'absolute', left: 0, right: 0, top: 0, height: bandHeight, experimental_backgroundImage: tvBandGradient}}/>
-      : <Svg pointerEvents="none" accessible={false} width="100%" height={bandHeight} style={{position: 'absolute', left: 0, top: 0}}>
-        <Defs><LinearGradient id="title-band" x1="0" y1="0" x2="0" y2="1">{spec.tvBand.map(([opacity, at]) => <Stop key={at} offset={at} stopColor={theme.colors.ink} stopOpacity={opacity}/>)}</LinearGradient></Defs>
-        <Rect width="100%" height="100%" fill="url(#title-band)"/>
-      </Svg>)}
+    {bandHeight > 0 && <Svg pointerEvents="none" accessible={false} width="100%" height={bandHeight} style={{position: 'absolute', left: 0, top: 0}}>
+      <Defs><LinearGradient id="title-band" x1="0" y1="0" x2="0" y2="1">{spec.tvBand.map(([opacity, at]) => <Stop key={at} offset={at} stopColor={theme.colors.ink} stopOpacity={opacity}/>)}</LinearGradient></Defs>
+      <Rect width="100%" height="100%" fill="url(#title-band)"/>
+    </Svg>}
     <View style={{paddingLeft: frame.gutter, paddingRight: frame.rightGutter}}><Lockup title={title} size={spec.tvFoldedLockup} lineRatio={frameSpec.hero.lockupLine} tracking={frameSpec.hero.lockupTracking} lines={1}/></View>
     {tabs && <View style={{position: 'absolute', left: 0, right: 0, top: spec.tvFoldedTabsTop}}>{tabBar()}</View>}
   </Animated.View>;

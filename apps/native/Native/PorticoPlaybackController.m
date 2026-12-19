@@ -285,7 +285,7 @@ static __weak PorticoPlaybackController *PorticoSharedPlaybackController;
  }
 }
 - (void)becameActive {
- if(_invalidated||_listeningOwner||_audioRender.active||!_lease||!_source.length||_paused||_seeking||_routeSuspended||_routeResume||_routeSeeking||_routeFailed)return;
+ if(_invalidated||_listeningOwner||_audioRender.active||!_lease||!_source.length||_paused||_seeking||_routeSuspended||_routeResume||_routeSeeking||_routeFailed||_pictureInPictureActive)return;
  if([_command[@"pendingSeek"] isKindOfClass:NSDictionary.class])return;
  AVPlayerItem *item=_player.currentItem;
  if(!item||item.status!=AVPlayerItemStatusReadyToPlay||_player.timeControlStatus!=AVPlayerTimeControlStatusPaused)return;

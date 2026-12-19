@@ -108,7 +108,7 @@ export function TitleScreenView({props, controller, text, snapshot, openEpisode,
       .catch(error => {if (!controller.signal.aborted && (error as {name?: string}).name !== 'AbortError') props.reportError(error);})
       .finally(() => {if (continueController.current === controller) {continueController.current = undefined; setContinueBusy(false);}});
   };
-  if (loading && !detail && !workspace) return <TitleSkeleton elapsedMs={elapsed} pressed={{title, ...(source ? {art: {source, foreground}} : {})}}
+  if (loading && !detail && !workspace) return <TitleSkeleton elapsedMs={elapsed} pressed={{title, ...(source ? {art: {source, ...(props.watch ? {} : {foreground})}} : {})}}
     shell={header} tabs={tabs} playAction={props.watch ? {id: 'toggle', label: t(props.watch.source.playback.intent === 'playing' ? 'action.pause' : 'action.play'), onPress: toggle}
       : snapshot.entry.playback ? {id: 'play', label: t('action.play'), onPress: play} : undefined}/>;
   const error = show ? snapshot.workspace?.error : snapshot.detail?.error;
@@ -276,9 +276,11 @@ export function TitleScreenView({props, controller, text, snapshot, openEpisode,
       {startOver && <Button variant="text" size="small" icon="i-replay" onPress={() => {void controller.play(snapshot.entry, true).catch(props.reportError);}}>{t('action.startOver')}</Button>}
     </View>
   </View>;
-  const heroArt = <AmbientArt source={source} foreground={foreground} treatment="title" height={props.watch ? 520 : heroHeight + 120}
-    onReady={!theme.isTV && !props.watch ? value => {readyArt.current = value;} : undefined}
-    onError={!theme.isTV && !props.watch ? value => {if (readyArt.current === value) readyArt.current = undefined;} : undefined}/>;
+  const heroArt = props.watch
+    ? <AmbientArt source={source} treatment="page" height={360}/>
+    : <AmbientArt source={source} foreground={foreground} treatment="title" height={heroHeight + 120}
+        onReady={!theme.isTV ? value => {readyArt.current = value;} : undefined}
+        onError={!theme.isTV ? value => {if (readyArt.current === value) readyArt.current = undefined;} : undefined}/>;
   const hero = (
       <View testID="watch-title-hero" style={props.watch ? {paddingTop: 18, paddingBottom: 18} : {height: heroHeight}}>
         {!theme.isTV && !props.watch ? <View ref={titleArt} collapsable={false} pointerEvents="none"

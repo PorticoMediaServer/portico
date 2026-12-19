@@ -57,7 +57,12 @@ export function usePlayerMorph({docked, travel, fence, dockMotionHosted = false,
     callback.current(target, original, current.docked);
   }, [epoch, run]);
   useEffect(() => {span.value = Math.max(1, travel);}, [travel, span]);
-  const spring = useMemo(() => motion.spring('player'), [motion]);
+  const spring = useMemo(() => {
+    const base = motion.spring('player');
+    if (!base) return undefined;
+    // Near-critically-damped crisp flight with no overshoot stall at the mini-player slot.
+    return {...base, stiffness: Math.max(base.stiffness ?? 200, 320), damping: Math.max(base.damping ?? 24, 34), overshootClamping: true};
+  }, [motion]);
   const timing = useMemo(() => motion.timing(), [motion]);
   const completionFor = useCallback((goal: number) => {
     'worklet';
@@ -73,7 +78,7 @@ export function usePlayerMorph({docked, travel, fence, dockMotionHosted = false,
     // Capture the ticket on UI after preceding source/goal retirement writes.
     runOnUI((goal: number, requestedSpeed?: number) => {
       'worklet';
-      const inherited = requestedSpeed ?? velocity.value;
+      const inherited = Math.max(-2.6, Math.min(2.6, requestedSpeed ?? velocity.value));
       presentationGoal.value = goal;
       releaseVelocity.value = inherited;
       const finish = completionFor(goal);
@@ -163,11 +168,12 @@ export function usePlayerMorph({docked, travel, fence, dockMotionHosted = false,
         // RNGH calls onEnd(false) BEFORE onFinalize(false) for ACTIVE cancellation.
         if (!success || current && !current.value || !dragging.value || epoch.value !== source.epoch || started.value !== run.value || !source.fence) return;
         const target = releaseDock(progress.value, event.velocityY);
+        const launchVelocity = Math.max(-2.6, Math.min(2.6, velocity.value));
         presentationGoal.value = target;
         dragging.value = false;
-        releaseVelocity.value = velocity.value;
+        releaseVelocity.value = launchVelocity;
         const finish = completionFor(target);
-        progress.value = spring ? withSpring(target, {...spring, velocity: velocity.value}, finish) : withTiming(target, timing, finish);
+        progress.value = spring ? withSpring(target, {...spring, velocity: launchVelocity}, finish) : withTiming(target, timing, finish);
         runOnJS(releaseFromTarget)(target === 1, source.fence, source.epoch, started.value);
       })
       .onFinalize((_event, success) => {

@@ -310,8 +310,10 @@ export function useWatchHost({authority, current, playback, outlet, runtime, con
     if (initialPage) return {opacity: paneFade.value * initialPage.value, transform: [{translateY: reduced ? 0 : 24 * (1 - initialPage.value)}]};
     if (morphProgress) {
       const p = Math.max(0, Math.min(1, morphProgress.value));
-      const open = Math.max(0, Math.min(1, 1 - p * 1.4));
-      return {opacity: paneFade.value * open, transform: [{translateY: reduced ? 0 : 28 * p}]};
+      // Clear the companion watch pane quickly on drag start so it never double-exposes over
+      // the underlying title detail page while shrinking into the mini-player bar.
+      const open = Math.max(0, Math.min(1, 1 - p * 4.5));
+      return {opacity: paneFade.value * open, transform: [{translateY: reduced ? 0 : 16 * p}]};
     }
     return {opacity: paneFade.value};
   });
@@ -319,7 +321,7 @@ export function useWatchHost({authority, current, playback, outlet, runtime, con
     if (initialPage) return {opacity: initialPage.value};
     if (morphProgress) {
       const p = Math.max(0, Math.min(1, morphProgress.value));
-      return {opacity: Math.max(0, Math.min(1, 1 - p * 1.4))};
+      return {opacity: Math.max(0, Math.min(1, 1 - p * 4.5))};
     }
     return {opacity: 1};
   });

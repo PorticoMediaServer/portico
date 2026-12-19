@@ -81,8 +81,8 @@ function LossNotice({notice, top, gutter, available}: {notice: NonNullable<Nativ
 
 function SkipIcon({seconds, forward, size, color}: {seconds: number; forward?: boolean; size: number; color: string}) {
   return <Svg width={size} height={size} color={color} viewBox="0 0 32 32" accessible={false}>
-    <Path d={forward ? 'M25 10a11 11 0 1 1-8-4M25 3v7h-7' : 'M7 10a11 11 0 1 0 8-4M7 3v7h7'} stroke="currentColor" strokeWidth={2.3} fill="none" strokeLinecap="round" strokeLinejoin="round"/>
-    <SvgText x={16} y={23} textAnchor="middle" {...(({fontFamily, fontSize}) => ({fontFamily, fontSize}))(shellType(11, 700, 'normal', 0, 1))} fill="currentColor">{seconds}</SvgText>
+    <Path d={forward ? 'M25 9a11 11 0 1 1-8-4M25 2v7h-7' : 'M7 9a11 11 0 1 0 8-4M7 2v7h7'} stroke="currentColor" strokeWidth={2.3} fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+    <SvgText x={16} y={19.9} textAnchor="middle" {...(({fontFamily, fontSize}) => ({fontFamily, fontSize}))(shellType(11, 700, 'normal', 0, 1))} fill="currentColor">{seconds}</SvgText>
   </Svg>;
 }
 
@@ -174,7 +174,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
   const minimizeCurrent = () => !source.retired && !playback.getSnapshot().retired;
   const icon = (id: string, name: IconName, label: string, onPress: () => void, primary = false, disabled = false, size?: number, gate: () => boolean = controlsCurrent) => {
     const enabled = gate === minimizeCurrent ? visible && minimizeCurrent() : controlsEnabled;
-    return <TVControlLabel focused={enabled && focus?.childId === `watch-${id}`} label={label} primary={primary} align={id === 'options' || id === 'pip' ? 'end' : 'center'}><Button ref={id === 'cast' ? castButton : undefined} focusId={`watch-${id}`} testID={`watch-${id}`} variant={primary ? 'primary' : theme.isTV ? 'glass' : 'text'} iconOnly icon={name} accessibilityLabel={label}
+    return <TVControlLabel focused={enabled && focus?.childId === `watch-${id}`} label={label} primary={primary} align={id === 'options' || id === 'pip' ? 'end' : 'center'}><Button ref={id === 'cast' ? castButton : undefined} focusId={`watch-${id}`} testID={`watch-${id}`} variant={primary ? 'primary' : theme.isTV ? 'glass' : 'text'} iconOnly icon={name} align="center" accessibilityLabel={label}
       // phone-player `.ib`: the player's own glyphs are the text colour; the `text` variant's accent is for words such as Clear.
       iconColor={primary || theme.isTV ? undefined : theme.colors.text}
       focusable={enabled} disabled={disabled || !enabled} onPress={() => {if (gate()) onPress();}} style={{width: size ?? (primary ? big : small), height: size ?? (primary ? big : small), borderRadius: (size ?? (primary ? big : small)) / 2}}
@@ -234,7 +234,7 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
   const transport = source.playback.phase === 'error' ? null : <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.isTV ? 22 : bar ? 14 : tabletop ? 36 : compact ? 12 : 38}}>
     {fence.kind === 'channel' ? channelStep(-1) : queue && icon('previous', 'i-prev', t('player.previous'), () => act(playback.previous), false, !source.capabilities.previous, bar ? 48 : theme.isTV || compact ? undefined : 46)}
     {skip(false)}
-    <TVControlLabel focused={controlsEnabled && focus?.childId === 'watch-toggle'} label={t(source.playback.intent === 'playing' ? 'action.pause' : 'action.play')} primary><Button ref={toggle} testID="watch-toggle" focusId="watch-toggle" variant="primary" iconOnly icon={source.playback.intent === 'playing' ? 'i-pause' : 'i-play'}
+    <TVControlLabel focused={controlsEnabled && focus?.childId === 'watch-toggle'} label={t(source.playback.intent === 'playing' ? 'action.pause' : 'action.play')} primary><Button ref={toggle} testID="watch-toggle" focusId="watch-toggle" variant="primary" iconOnly align="center" icon={source.playback.intent === 'playing' ? 'i-pause' : 'i-play'}
       accessibilityLabel={t(source.playback.intent === 'playing' ? 'action.pause' : 'action.play')} preferredFocus={false}
       focusable={controlsEnabled} disabled={!controlsEnabled || !source.capabilities.play && !source.capabilities.pause} onPress={() => act(playback.toggle)}
       style={{width: big, height: big, borderRadius: big / 2}} iconSize={theme.isTV ? 40 : compact && tablet ? 34 : 28}/></TVControlLabel>

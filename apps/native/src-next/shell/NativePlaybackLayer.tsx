@@ -238,6 +238,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
       return bound(command);
     };
   }, [adapter, playOn,playOnState?.cast?.control]);
+  const effectiveDockFrame = dockSlot ?? (pictureFence ? estimatedDockFrame : undefined) ?? fullFrame;
   const morph = usePlayerMorph({docked, fence: snapshot.fence, dockMotionHosted: true, travel: height, onRelease: (collapse, original, fromDocked) => {
     const current = adapter.getSnapshot();
     if (!alive.current || !sameAuthority(current.authority, authority) || !sameFence(current.fence, original)
@@ -452,7 +453,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
   }} pointerEvents="box-none" testID="native-persistent-playback" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.player}}>
     <Animated.View pointerEvents="box-none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, dockMotion]}>
       {theme.isTV && isVideo && !docked && <View testID="native-tv-player-backdrop" pointerEvents="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#000'}}/>}
-      <PlayerMorph controller={morph} fence={pictureFence} docked={docked} fullFrame={fullFrame} dockFrame={dockSlot ?? (pictureFence ? estimatedDockFrame : undefined) ?? fullFrame}>
+      <PlayerMorph controller={morph} fence={pictureFence} docked={docked} fullFrame={fullFrame} dockFrame={effectiveDockFrame}>
         {context => <Surface dockBounds={pictureFence && (dockSlot || collapsingVideo) ? context.bounds : undefined} expandedBounds={pictureFence && expandedReady ? context.bounds : undefined} docked={context.docked || (!expandedReady && !!dockSlot)} subtitlesVisible={context.subtitlesVisible} subtitleBottomInset={!context.docked && expandedReady ? subtitleBottomInset : 0} subtitleTopInset={!context.docked && expandedReady ? subtitleTopInset : 0} surfaceActive={!!pictureFence && context.surfaceActive}/>}
       </PlayerMorph>
       {pictureFence && local?.expanded && !theme.isTV && expandedReady && <GestureDetector gesture={morph.gesture}>
