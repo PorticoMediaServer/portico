@@ -66,7 +66,10 @@ export function useFocusAnchor(horizontal: boolean, ownsFocus = true, alignment:
       if (release.current) clearTimeout(release.current);
     }
   }, [ownsFocus, stop]);
+  const previousTransforms = useRef(motion.transforms);
   useEffect(() => {
+    if (previousTransforms.current === motion.transforms) return;
+    previousTransforms.current = motion.transforms;
     if (!motion.transforms && driving.value) {cancelAnimation(target); target.value = destination.current; opacity.value = 0; opacity.value = withTiming(1, motion.timing());}
     if (motion.transforms) {cancelAnimation(opacity); opacity.value = 1;}
   }, [driving, motion, opacity, target]);

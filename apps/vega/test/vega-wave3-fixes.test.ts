@@ -6,7 +6,9 @@ import {fileURLToPath} from 'node:url';
 import ts from 'typescript';
 import {createKeplerAnimated} from '../src/shims/animated.ts';
 import {nextManagedDestination, resolveGuideDestinations, sameDestinations, seekFocus, type Member} from '../src/shims/focus.tsx';
-import {createForegroundRefreshGuard, probeVegaPlayer} from '../src/bridge/capability-probe.ts';
+import {createCapabilityController, createForegroundRefreshGuard, probeVegaPlayer} from '../src/bridge/capability-probe.ts';
+import {probeVegaOutputs} from '../src/bridge/capability-output.ts';
+import {vegaCapabilityDocument} from '../src/bridge/capability-profile.ts';
 import {MediaSource, resetWorld, world} from './stubs/w3cmedia.mjs';
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -176,13 +178,92 @@ test('startup capability probe memoizes MediaSource.isTypeSupported per MIME typ
   }
 });
 
-test('BUG-089: foreground capability refresh ignores redundant cold-launch active events and re-probes only after background/inactive', () => {
-  const guard = createForegroundRefreshGuard('active');
-  assert.equal(guard('active'), false, 'initial active -> active does not trigger duplicate cold-boot probe');
-  assert.equal(guard('active'), false, 'repeated active stays no-op');
-  assert.equal(guard('background'), false);
-  assert.equal(guard('active'), true, 'background -> active re-probes HDMI/AVR capabilities');
-  assert.equal(guard('active'), false, 'subsequent active does not re-probe until leaving active again');
-  assert.equal(guard('inactive'), false);
-  assert.equal(guard('active'), true, 'inactive -> active re-probes');
+test('BUG-089: foreground capability refresh ignores cold-launch unknown/active events and re-probes only after background/inactive', () => {
+  const fromActive = createForegroundRefreshGuard('active');
+  assert.equal(fromActive('active'), false, 'initial active -> active does not trigger duplicate cold-boot probe');
+  assert.equal(fromActive('active'), false, 'repeated active stays no-op');
+  assert.equal(fromActive('background'), false);
+  assert.equal(fromActive('active'), true, 'background -> active re-probes HDMI/AVR capabilities');
+  assert.equal(fromActive('active'), false, 'subsequent active does not re-probe until leaving active again');
+  assert.equal(fromActive('inactive'), false);
+  assert.equal(fromActive('active'), true, 'inactive -> active re-probes');
+
+  // Kepler cold launch starts in 'unknown' before delivering the first 'active' event.
+  const fromUnknown = createForegroundRefreshGuard('unknown');
+  assert.equal(fromUnknown('active'), false, 'cold-launch unknown -> active must not duplicate startup probe');
+  assert.equal(fromUnknown('active'), false, 'subsequent active stays no-op');
+  assert.equal(fromUnknown('background'), false);
+  assert.equal(fromUnknown('active'), true, 'actual resume after background re-probes');
+});
+
+test('BUG-089: cold-boot capability controller returns immediately without blocking boot and runs one deferred probe', async () => {
+  let probeRuns = 0;
+  let emitted = 0;
+  const fakeProfile = vegaCapabilityDocument({model: 'AFTKRT'});
+  const controller = createCapabilityController(
+    async () => {
+      probeRuns++;
+      return fakeProfile;
+    },
+    () => { emitted++; },
+    25,
+  );
+  try {
+    // Multiple cold-boot facts() reads must return null immediately with zero synchronous probe work.
+    assert.equal(controller.readImmediate(), null);
+    assert.equal(controller.readImmediate(), null);
+    assert.equal(probeRuns, 0, 'cold-boot readImmediate must never run native decoder probes synchronously');
+
+    await new Promise(resolve => setTimeout(resolve, 60));
+    assert.equal(probeRuns, 1, 'deferred probe runs once after startup settles');
+    assert.equal(emitted, 1, 'deferred probe emits portico.capabilities upon completion');
+    assert.equal(controller.readImmediate(), fakeProfile, 'subsequent facts() reads serve cached probed profile');
+  } finally {
+    controller.dispose();
+  }
+});
+
+test('BUG-089: probeVegaPlayer and probeVegaOutputs yield macrotask slices sequentially with max concurrency 1', async () => {
+  let yields = 0;
+  const doc = await probeVegaPlayer(true, {
+    yieldSlice: async () => { yields++; },
+  });
+  assert.ok(doc, 'yielded probeVegaPlayer resolves a valid capability document');
+  assert.ok(yields >= 20, `expected macrotask yields between native decoder queries (got ${yields})`);
+
+  let inFlight = 0;
+  let maxInFlight = 0;
+  let outputYields = 0;
+  const base = {
+    ...vegaCapabilityDocument(null),
+    engines: {
+      native: {
+        name: 'w3cmedia',
+        evidence: 'probed' as const,
+        video: [
+          {codec: 'hevc' as const, bitDepths: [8, 10], dynamicRanges: ['sdr' as const], maxWidth: 1920, maxHeight: 1080},
+          {codec: 'av1' as const, bitDepths: [8, 10], dynamicRanges: ['sdr' as const], maxWidth: 1920, maxHeight: 1080},
+        ],
+        audio: [
+          {codec: 'aac' as const, maxChannels: 6},
+          {codec: 'flac' as const, maxChannels: 6},
+          {codec: 'opus' as const, maxChannels: 6},
+        ],
+        transports: [{transport: 'hls_fmp4' as const, containers: ['fmp4'], video: ['hevc', 'av1'], audio: ['aac', 'flac', 'opus']}],
+      },
+    },
+  };
+  await probeVegaOutputs(
+    base,
+    async () => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      inFlight--;
+      return {supported: true};
+    },
+    {yieldSlice: async () => { outputYields++; }},
+  );
+  assert.equal(maxInFlight, 1, 'probeVegaOutputs must run sequentially to avoid MediaTransform bursts on JSReactThread');
+  assert.ok(outputYields >= 10, `probeVegaOutputs must yield between native queries (got ${outputYields})`);
 });

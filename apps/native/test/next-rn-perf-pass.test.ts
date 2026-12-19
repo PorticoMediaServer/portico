@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
 import {act, createFabricHookHost} from './helpers/fabric-hooks.mjs';
+import {fabricHost} from './helpers/fabric-host.mjs';
 import {screenModule} from './helpers/screen-harness.mjs';
 import {createTheme} from '../src-next/kit/theme.ts';
 import {createFocusRegistry} from '../src-next/kit/focus/registry.ts';
@@ -21,7 +22,7 @@ import {defaultI18n} from '../../../packages/i18n/src';
 import {fieldSpec, focusSpec, tvFocusRoom} from '@portico/design';
 
 const nodes = (value: any): any[] => Array.isArray(value) ? value.flatMap(nodes)
-  : value && typeof value === 'object' && 'props' in value ? [value, ...nodes(value.props.children)] : [];
+  : value && typeof value === 'object' && 'props' in value ? [value, ...nodes(value.children ?? value.props.children)] : [];
 
 const flatten = (style: unknown): Record<string, any> =>
   Array.isArray(style) ? Object.assign({}, ...style.map(flatten)) : style && typeof style === 'object' ? style as Record<string, any> : {};
@@ -301,18 +302,25 @@ test('WindowedRow caches cell elements across focus moves so unaffected cards do
 test('ArtFrame and Focusable skip no-op mount animations, lazy-mount rings, and respect lite glow/shadow policy', async () => {
   const react = {...React, default: React};
   const theme = createTheme({isTV: true, width: 1920});
-  let glow = false, shadows = false;
-  let timingCalls = 0;
+  let glow = false, shadows = false, lite = false;
+  let timingCalls = 0, animatedStyleCalls = 0, sharedValueCalls = 0;
   const reanimated = {
     default: {View: 'AnimatedView', createAnimatedComponent: (C: any) => C},
-    useSharedValue: <T,>(v: T) => React.useRef({value: v}).current,
-    useAnimatedStyle: (fn: () => unknown) => fn(),
+    useSharedValue: <T,>(v: T) => {sharedValueCalls++; return React.useRef({value: v}).current;},
+    useAnimatedStyle: (fn: () => unknown) => {animatedStyleCalls++; return fn();},
     withTiming: <T,>(v: T) => {timingCalls++; return v;},
   };
 
-  const {ArtFrame, Scrim} = await screenModule(new URL('../src-next/kit/cards/primitives.tsx', import.meta.url), {
+  const Pressable = React.forwardRef(({children, style, ...props}: Record<string, unknown>, ref: unknown) =>
+    React.createElement(
+      'Pressable',
+      {...props, ref, style: typeof style === 'function' ? (style as (state: {pressed: boolean}) => unknown)({pressed: false}) : style},
+      (typeof children === 'function' ? (children as (state: {pressed: boolean}) => React.ReactNode)({pressed: false}) : children) as React.ReactNode,
+    ),
+  );
+  const {ArtFrame, CardFrame, Scrim} = await screenModule(new URL('../src-next/kit/cards/primitives.tsx', import.meta.url), {
     react,
-    'react-native': {Pressable: 'Pressable', StyleSheet: {absoluteFill: {position: 'absolute', inset: 0}, flatten}, Text: 'Text', View: 'View'},
+    'react-native': {Pressable, StyleSheet: {absoluteFill: {position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, flatten}, Text: 'Text', View: 'View'},
     'react-native-reanimated': reanimated,
     '../../../../../packages/i18n/src/index': {defaultI18n},
     '../browse/useTouchHold': {useTouchHold: () => ({phase: 'idle', handlers: {}, consumePress: () => false, end() {}, cancel() {}})},
@@ -321,7 +329,7 @@ test('ArtFrame and Focusable skip no-op mount animations, lazy-mount rings, and 
     '../Icon': {Icon: 'Icon'},
     '../selection/index': {SelectionHoldFeedback: 'SelectionHoldFeedback'},
     '../theme': {nativeType: () => ({}), useTheme: () => theme},
-    '../useMotion': {useMotion: () => ({transforms: true, effects: {glow, shadows}, timing: () => ({duration: 120})})},
+    '../useMotion': {useMotion: () => ({lite, transforms: true, effects: {glow, shadows}, timing: () => ({duration: 120})})},
     '../focus': {useCovered: () => false, useFocusTarget: () => ({waiting: false, onFocus() {}, onBlur() {}}), useFocusWaiting: () => false, useLayerCovered: () => false},
     '../controls/touch-focus': {focusFromTouch: () => false, noteTouch() {}},
     '../live/GuideProgrammeTitle': {GuideProgrammeTitle: 'GuideProgrammeTitle'},
@@ -330,31 +338,49 @@ test('ArtFrame and Focusable skip no-op mount animations, lazy-mount rings, and 
     './model': cardModel,
   });
 
-  // 1. Unfocused ArtFrame mounts zero ring layers and fires zero withTiming calls
-  let focused = false, holding = false, artTree: any;
-  const artHost = createFabricHookHost(() => {artTree = ArtFrame({height: 225, focused, holding, children: null}); return artTree;});
+  // 1. Resting TV ArtFrame mounts zero ring layers and allocates zero Reanimated hooks (BUG-089)
+  const artHost = await fabricHost();
   try {
-    await act(() => artHost.mount());
+    await artHost.render(React.createElement(ArtFrame, {height: 225, focused: false, holding: false}, null));
     assert.equal(timingCalls, 0, 'resting ArtFrame fires zero no-op withTiming animations on mount');
-    const initialRings = nodes(artTree).filter(n => n.type === 'AnimatedView');
-    assert.equal(initialRings.length, 1, 'resting ArtFrame mounts only its outer art AnimatedView (no hidden focus/selection rings)');
+    assert.equal(animatedStyleCalls, 0, 'resting TV ArtFrame registers zero useAnimatedStyle mappers');
+    assert.equal(sharedValueCalls, 0, 'resting TV ArtFrame allocates zero useSharedValue mutables');
+    const initialRings = nodes(artHost.root).filter(n => n.type === 'AnimatedView');
+    assert.equal(initialRings.length, 0, 'resting TV ArtFrame mounts zero AnimatedView ring/hover layers');
 
-    // 2. Focus on lite tier (glow: false) mounts ring WITHOUT boxShadow
-    focused = true; holding = true;
-    await act(() => artHost.rerender());
-    assert.equal(timingCalls, 1, 'focus transition fires only the changed focusOpacity animation');
-    const focusedRings = nodes(artTree).filter(n => n.type === 'AnimatedView');
-    assert.equal(focusedRings.length, 3, 'focus + hold lazily mounts focus and selection rings');
-    assert.ok(focusedRings.every(n => flatten(n.props.style).boxShadow === undefined), 'lite tier omits TV focus boxShadow glow');
-    assert.ok(focusedRings.every(n => flatten(n.props.style).shadowRadius === undefined), 'lite tier omits holding drop shadow');
+    // 2. Focus + hold with glow:false, shadows:false lazily mounts focus & selection rings WITHOUT boxShadow
+    await artHost.render(React.createElement(ArtFrame, {height: 225, focused: true, holding: true}, null));
+    const focusedRings = nodes(artHost.root).filter(n => n.type === 'AnimatedView');
+    assert.equal(focusedRings.length, 2, 'focus + hold lazily mounts focus and selection AnimatedView rings');
+    assert.ok(focusedRings.every(n => flatten(n.props.style).boxShadow === undefined), 'lite glow:false omits TV focus boxShadow glow');
+    assert.ok(focusedRings.every(n => flatten(n.props.style).shadowRadius === undefined), 'lite shadows:false omits holding drop shadow');
 
     // 3. Full tier (glow: true, shadows: true) restores boxShadow & holding shadow
     glow = true; shadows = true;
-    await act(() => artHost.rerender());
-    const fullRings = nodes(artTree).filter(n => n.type === 'AnimatedView');
+    await artHost.render(React.createElement(ArtFrame, {height: 225, focused: true, holding: true}, null));
+    const fullRings = nodes(artHost.root).filter(n => n.type === 'AnimatedView');
     assert.ok(fullRings.some(n => Array.isArray(flatten(n.props.style).boxShadow)), 'full tier paints TV focus boxShadow glow');
     assert.ok(fullRings.some(n => flatten(n.props.style).shadowRadius === 20), 'full tier paints holding drop shadow');
   } finally {await artHost.unmount();}
+
+  // 3b. Lite tier CardFrame + ArtFrame allocate zero Reanimated shared values/mappers even when focused (BUG-089)
+  lite = true; glow = false; shadows = false; animatedStyleCalls = 0; sharedValueCalls = 0;
+  const liteCardHost = await fabricHost();
+  try {
+    await liteCardHost.render(React.createElement(
+      CardFrame as React.ComponentType<any>,
+      {title: 'Sample', onNavigate() {}, children: (s: any) => React.createElement(ArtFrame, {height: 225, focused: s.focused, holding: s.holding}, null)},
+    ));
+    assert.equal(animatedStyleCalls, 0, 'lite CardFrame + ArtFrame register zero useAnimatedStyle mappers on mount');
+    assert.equal(sharedValueCalls, 0, 'lite CardFrame + ArtFrame allocate zero useSharedValue mutables on mount');
+    const cardPressable = nodes(liteCardHost.root).find(n => n.type === 'Pressable')!;
+    cardPressable.props.onFocus({});
+    await liteCardHost.settle();
+    assert.equal(animatedStyleCalls, 0, 'lite CardFrame + ArtFrame register zero useAnimatedStyle mappers even when focused');
+    assert.equal(sharedValueCalls, 0, 'lite CardFrame + ArtFrame allocate zero useSharedValue mutables even when focused');
+    assert.equal(nodes(liteCardHost.root).filter(n => n.type === 'AnimatedView').length, 0, 'lite CardFrame + ArtFrame mount zero AnimatedView layers');
+  } finally {await liteCardHost.unmount();}
+  lite = false;
 
   // 4. Scrim uses native View experimental_backgroundImage instead of react-native-svg
   let scrimTree: any;
@@ -365,15 +391,15 @@ test('ArtFrame and Focusable skip no-op mount animations, lazy-mount rings, and 
     assert.match(flatten(scrimTree.props.style).experimental_backgroundImage, /^linear-gradient\(to bottom,/);
   } finally {await scrimHost.unmount();}
 
-  // 5. Focusable skips mount animations and respects lite glow flag
-  timingCalls = 0; glow = false;
-  const {Focusable} = await screenModule(new URL('../src-next/kit/controls/Focusable.tsx', import.meta.url), {
+  // 5. Focusable skips mount animations, lazy-mounts rings, and respects lite glow flag
+  timingCalls = 0; glow = false; animatedStyleCalls = 0;
+  const {Focusable, LiteFocusable} = await screenModule(new URL('../src-next/kit/controls/Focusable.tsx', import.meta.url), {
     react,
-    'react-native': {Pressable: 'Pressable', StyleSheet: {create: (s: any) => s, flatten}, View: 'View'},
+    'react-native': {Pressable, StyleSheet: {create: (s: any) => s, flatten}, View: 'View'},
     'react-native-reanimated': reanimated,
     '@portico/design': {fieldSpec, focusSpec},
     '../theme': {useTheme: () => theme},
-    '../useMotion': {useMotion: () => ({transforms: true, effects: {glow}, timing: () => ({duration: 120})})},
+    '../useMotion': {useMotion: () => ({lite, transforms: true, effects: {glow}, timing: () => ({duration: 120})})},
     './control-model': controlModel,
     './useFocusedMenu': {useFocusedMenu() {}},
     '../overlays/OverlayPaintContext': {useOverlayPaintMode: () => ({interactive: true})},
@@ -383,20 +409,35 @@ test('ArtFrame and Focusable skip no-op mount animations, lazy-mount rings, and 
     './touch-focus': {focusFromTouch: () => false, noteTouch() {}},
   });
 
-  let focusTree: any;
-  const focusHost = createFabricHookHost(() => {focusTree = (Focusable as any).render({focusKind: 'button', children: 'Play'}, null); return focusTree;});
+  const focusHost = await fabricHost();
   try {
-    await act(() => focusHost.mount());
+    await focusHost.render(React.createElement(Focusable, {focusKind: 'button'}, 'Play'));
     assert.equal(timingCalls, 0, 'unfocused Focusable fires zero no-op withTiming animations on mount');
-    const idleChildren = nodes(focusTree.props.children({pressed: false}));
-    assert.equal(idleChildren.filter(n => n.type === 'AnimatedView').length, 0, 'unfocused Focusable mounts zero ring AnimatedViews');
+    assert.equal(nodes(focusHost.root).filter(n => n.type === 'AnimatedView').length, 0, 'unfocused Focusable mounts zero ring AnimatedViews');
 
-    await act(() => focusTree.props.onFocus({}));
-    const focusedChildren = nodes(focusTree.props.children({pressed: false}));
-    const focusRings = focusedChildren.filter(n => n.type === 'AnimatedView');
+    const pressable = nodes(focusHost.root).find(n => n.type === 'Pressable')!;
+    pressable.props.onFocus({});
+    await focusHost.settle();
+    const focusRings = nodes(focusHost.root).filter(n => n.type === 'AnimatedView');
     assert.equal(focusRings.length, 2, 'focused TV Focusable lazily mounts its rings');
     assert.ok(focusRings.every(n => flatten(n.props.style).boxShadow === undefined), 'lite tier omits Focusable TV boxShadow glow');
   } finally {await focusHost.unmount();}
+
+  // 5b. Lite-tier Focusable (Vega Kepler) allocates zero Reanimated shared values, mappers, or AnimatedViews even when focused (BUG-089)
+  lite = true; glow = false; timingCalls = 0; animatedStyleCalls = 0; sharedValueCalls = 0;
+  const liteFocusHost = await fabricHost();
+  try {
+    await liteFocusHost.render(React.createElement(LiteFocusable, {focusKind: 'button'}, 'Play'));
+    assert.equal(animatedStyleCalls, 0, 'lite Focusable registers zero useAnimatedStyle mappers on mount');
+    assert.equal(sharedValueCalls, 0, 'lite Focusable allocates zero useSharedValue mutables on mount');
+    const pressable = nodes(liteFocusHost.root).find(n => n.type === 'Pressable')!;
+    pressable.props.onFocus({});
+    await liteFocusHost.settle();
+    assert.equal(animatedStyleCalls, 0, 'lite Focusable registers zero useAnimatedStyle mappers even when focused');
+    assert.equal(sharedValueCalls, 0, 'lite Focusable allocates zero useSharedValue mutables even when focused');
+    assert.equal(nodes(liteFocusHost.root).filter(n => n.type === 'AnimatedView').length, 0, 'lite Focusable mounts zero AnimatedView layers');
+  } finally {await liteFocusHost.unmount();}
+  lite = false;
 });
 
 test('Artwork keeps Picture source referentially stable across re-renders and BookSpine uses native linear-gradient', async () => {

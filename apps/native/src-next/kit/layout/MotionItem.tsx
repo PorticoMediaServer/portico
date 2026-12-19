@@ -1,13 +1,12 @@
 import React, {useLayoutEffect, useMemo} from 'react';
-import type {ViewProps} from 'react-native';
+import {View, type ViewProps} from 'react-native';
 import Animated, {cancelAnimation, useAnimatedStyle, useSharedValue, withTiming, type EntryExitAnimationFunction, type LayoutAnimationFunction} from 'react-native-reanimated';
 import {useMotion} from '../useMotion';
 
-/** Yoga adopts the final geometry; only the retained visual translation animates. */
-/** `enter` fades a genuinely inserted item; cached or windowed mounts appear at once (motion.html 2.14).
- * `exit` is opt-out for windowed rows where unmounting on scroll or page tear-down must not hold zombie views. */
-export function MotionItem({mode = 'row', enter: animateEnter = true, exit: animateExit = true, style, ...props}: ViewProps & {mode?: 'row' | 'section'; enter?: boolean; exit?: boolean}) {
-  const motion = useMotion(), x = useSharedValue(0), y = useSharedValue(0);
+type MotionItemProps = ViewProps & {mode?: 'row' | 'section'; enter?: boolean; exit?: boolean};
+
+function AnimatedMotionItem({mode = 'row', enter: animateEnter = true, exit: animateExit = true, style, motion, ...props}: MotionItemProps & {motion: ReturnType<typeof useMotion>}) {
+  const x = useSharedValue(0), y = useSharedValue(0);
   const transforms = motion.transforms;
   const fades = motion.effects?.enterFades !== false;
   const needEnter = animateEnter && fades, needExit = animateExit && fades;
@@ -37,4 +36,14 @@ export function MotionItem({mode = 'row', enter: animateEnter = true, exit: anim
   useLayoutEffect(() => {if (!transforms) {cancelAnimation(x); cancelAnimation(y); x.value = 0; y.value = 0;}}, [transforms, x, y]);
   const position = useAnimatedStyle(() => ({transform: [{translateX: x.value}, {translateY: y.value}]}));
   return <Animated.View {...props} collapsable={transforms || needEnter || needExit ? false : undefined} entering={entering} exiting={exiting} layout={layout} style={transforms ? [style, position] : style} />;
+}
+
+/** Yoga adopts the final geometry; only the retained visual translation animates. */
+/** `enter` fades a genuinely inserted item; cached or windowed mounts appear at once (motion.html 2.14).
+ * `exit` is opt-out for windowed rows where unmounting on scroll or page tear-down must not hold zombie views.
+ * On `motion.lite` (Vega / low-RAM Fire TV), renders a plain View with zero Reanimated shared values or worklets. */
+export function MotionItem({mode = 'row', enter = true, exit = true, style, ...props}: MotionItemProps) {
+  const motion = useMotion();
+  if (motion.lite) return <View {...props} style={style} />;
+  return <AnimatedMotionItem {...props} mode={mode} enter={enter} exit={exit} style={style} motion={motion} />;
 }
