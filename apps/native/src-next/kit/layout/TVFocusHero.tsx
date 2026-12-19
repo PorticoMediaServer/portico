@@ -173,7 +173,7 @@ function BackdropLayer<T extends HeroCandidate>({
   const foregroundStyle = useAnimatedStyle<ViewStyle>(() => ({}));
   return (
     <Animated.View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-      style={[{position: 'absolute', inset: 0}, layerStyle]}>
+      style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, layerStyle]}>
       {renderArtwork(layer.entry, {onReady, onError, visible, active: shown, foregroundStyle})}
     </Animated.View>
   );

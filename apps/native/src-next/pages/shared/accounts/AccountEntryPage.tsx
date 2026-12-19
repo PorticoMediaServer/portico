@@ -43,7 +43,7 @@ export function AccountEntryPage(props: AccountEntryProps) {
   // belongs between them. Decision forms (username/contact/MFA) remain distinct.
   if ((stage === 'portico' && providerLoading && providerLoading === account.current)
     || (stage === 'servers' && directoryList === 'loading')) {
-    return <StateLayout testID="accounts-server-list-loading" title={t('web.chooser.loading')}/>;
+    return <StateLayout standalone loading testID="accounts-server-list-loading" title={t('web.chooser.loading')}/>;
   }
 
   const kit = createEntryPrimitives(view);

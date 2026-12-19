@@ -31,7 +31,7 @@ export function TogetherTVInvitation({art, faces, privateLabel, title, body, chi
   return <View style={{maxWidth: spec.card, marginLeft: frame.cardInset, marginRight: frame.cardInset, borderRadius: frame.cardRadius + theme.space.xs, overflow: 'hidden', backgroundColor: theme.colors.raised,
     paddingTop: spec.cardPad.top, paddingHorizontal: spec.cardPad.x, paddingBottom: spec.cardPad.bottom}}>
     {art && <AmbientArt testID="together-lobby-art" source={art} treatment="wash"/>}
-    <View pointerEvents="none" style={{position: 'absolute', inset: 0, borderRadius: frame.cardRadius + theme.space.xs, borderWidth: theme.space.hairline * 1.5, borderColor: alpha(theme.colors.text, .08)}}/>
+    <View pointerEvents="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: frame.cardRadius + theme.space.xs, borderWidth: theme.space.hairline * 1.5, borderColor: alpha(theme.colors.text, .08)}}/>
     <View testID="together-lobby-faces" style={{flexDirection: 'row'}}>
       {faces.map((face, index) => <View key={face.id} style={{marginLeft: index ? -spec.faceOverlap : 0, borderRadius: spec.lobbyFace / 2 + ring,
         borderWidth: ring, borderColor: theme.colors.raised}}><Face face={face} size={spec.lobbyFace} privateLabel={privateLabel}/></View>)}
@@ -106,7 +106,7 @@ export function TogetherTVNowCard({art, away, label, title, facts, readiness, pr
   const theme = useTheme(), frame = useFrameMetrics();
   return <View testID="together-now-card" style={{height: spec.nowHeight, borderRadius: frame.cardRadius, overflow: 'hidden', backgroundColor: theme.colors.raised,
     justifyContent: 'flex-end', paddingHorizontal: theme.space.lg, paddingBottom: theme.space.md}}>
-    {art && <View style={{position: 'absolute', inset: 0, opacity: .62}}><Artwork source={art}/></View>}
+    {art && <View style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, opacity: .62}}><Artwork source={art}/></View>}
     <Text style={[theme.type.captionStrong, {color: away ? theme.colors.amber : theme.colors.healthy, marginBottom: theme.space.xs}]}>{label}</Text>
     <Text style={[theme.type.title, {color: theme.colors.text}]}>{title}</Text>
     <Facts parts={facts} role="body"/>

@@ -54,7 +54,7 @@ export function TitlePeople({credits, artwork, onPerson, focus, paging}: TitlePe
       <View accessible={false} pointerEvents="none" style={{position: 'absolute', width: 150, height: 150, alignItems: 'center', justifyContent: 'center'}}>
         <Text accessible={false} style={[shellType(44, 800, 'normal', -.02, theme.textScale), {textAlign: 'center', color: focused ? theme.colors.text : theme.colors.textSecondary}]}>{initials(credit.name)}</Text>
       </View>
-      {portrait && <Artwork source={portrait} width={150} height={150} fallback={null} style={{position: 'absolute', inset: 0}}/>}
+      {portrait && <Artwork source={portrait} width={150} height={150} fallback={null} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/>}
     </View>}>
       <Text {...textLines(2)} style={[shellType(21, 700, 26.25, 0, theme.textScale),
         {marginTop: 14, textAlign: 'center', color: focused ? theme.colors.text : theme.colors.textSecondary}]}>{credit.name}</Text>

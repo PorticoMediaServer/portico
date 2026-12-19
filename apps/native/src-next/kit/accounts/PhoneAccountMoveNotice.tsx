@@ -45,7 +45,7 @@ export function PhoneAccountMoveNotice({state, busy = false}: {state: PhoneAccou
     <ScrollView contentContainerStyle={{flexGrow: 1, paddingHorizontal: 30, paddingVertical: safePadding}}>
       <View style={{flex: 1, justifyContent: 'center', alignItems: 'center'}}>
         <View style={{width: 76, height: 76, borderRadius: 38, backgroundColor: `${color}${local ? '24' : '1F'}`, alignItems: 'center', justifyContent: 'center', marginBottom: 22}}>
-          <View pointerEvents="none" style={{position: 'absolute', inset: -10, borderRadius: 48, borderWidth: 10, borderColor: `${color}0D`}}/>
+          <View pointerEvents="none" style={{position: 'absolute', top: -10, right: -10, bottom: -10, left: -10, borderRadius: 48, borderWidth: 10, borderColor: `${color}0D`}}/>
           <Icon name={icon} size={34} color={color}/>
         </View>
         <Text accessibilityRole="header" style={[theme.type.moveNoticeTitle, {color: theme.colors.text, textAlign: 'center', marginBottom: 10}]}>{title}</Text>

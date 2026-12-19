@@ -242,8 +242,8 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
   const endCurrent = () => {const live = playback.getSnapshot();return controlsCurrent() && live.policy?.finished === true && live.policy.attention === policy?.attention && live.queue.view?.next.entryId === nextItem?.entryId;};
   // phone-player 6e: on handhelds, Still watching? is its own centred question over a dimmed picture.
   const stillWatching = phone && endCard && policy?.attention === 'still-watching' && !!nextItem;
-  const stillWatchingNode = stillWatching && nextItem ? <View pointerEvents="box-none" style={{position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center'}}>
-    <View pointerEvents="none" style={{position: 'absolute', inset: 0, backgroundColor: 'rgba(3,8,12,.42)'}}/>
+  const stillWatchingNode = stillWatching && nextItem ? <View pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center'}}>
+    <View pointerEvents="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(3,8,12,.42)'}}/>
     <NativeStillWatchingCard item={nextItem}
       onConfirm={() => {
         const live = playback.getSnapshot();
@@ -338,17 +338,17 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
   // the times and one row holding the pills either side of a centred transport.
   if (bar) return <GestureDetector gesture={minimizeSwipe}><Animated.View testID="watch-chrome" pointerEvents={initialPlayer && !initialPlayer.controlsAdmitted ? 'none' : 'box-none'} accessibilityElementsHidden={!!initialPlayer && !initialPlayer.controlsAdmitted} importantForAccessibility={initialPlayer && !initialPlayer.controlsAdmitted ? 'no-hide-descendants' : 'auto'} style={[{width, height}, chromeMorphStyle]}>
     {/* finisher 21 Nov 14:30: a tap on the picture brings the hidden controls back (and hides them), as on every other form. */}
-    <FocusRegion id="watch-surface" entry="watch-picture" style={{position: 'absolute', inset: 0}}><Focusable ref={picture} focusId="watch-picture" testID="watch-picture" focusTreatment="none" accessibilityRole="button" accessibilityLabel={identity?.title ?? t('player.opt.menu')}
-      focusable={false} onPress={() => {if (controlsCurrent()) controls.toggleVisibility(fence);}} style={{position: 'absolute', inset: 0}}/></FocusRegion>
-    <Animated.View pointerEvents={visible ? 'box-none' : 'none'} accessibilityElementsHidden={!visible} importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'} style={[{position: 'absolute', inset: 0}, fade]}>
-      <FocusRegion id="watch-controls" orientation="horizontal" entry="watch-toggle" pointerEvents="box-none" style={{position: 'absolute', inset: 0}}>
+    <FocusRegion id="watch-surface" entry="watch-picture" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}><Focusable ref={picture} focusId="watch-picture" testID="watch-picture" focusTreatment="none" accessibilityRole="button" accessibilityLabel={identity?.title ?? t('player.opt.menu')}
+      focusable={false} onPress={() => {if (controlsCurrent()) controls.toggleVisibility(fence);}} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/></FocusRegion>
+    <Animated.View pointerEvents={visible ? 'box-none' : 'none'} accessibilityElementsHidden={!visible} importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'} style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, fade]}>
+      <FocusRegion id="watch-controls" orientation="horizontal" entry="watch-toggle" pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
         <View pointerEvents="box-none" style={{flex: 1}}>
           <View pointerEvents="box-none" style={{height: 115, paddingTop: 26, paddingHorizontal: 32, flexDirection: 'row', alignItems: 'flex-start', gap: 16}}>
             {icon('minimize', 'i-down', t('player.minimize'), () => props.onMinimize(fence), false, false, 48, minimizeCurrent)}
             {linear && <View testID="watch-live-identity" style={{flexDirection: 'row', alignItems: 'flex-start', gap: 14, flexShrink: 1, minWidth: 0, paddingTop: 2}}>
               <View style={{width: 48, height: 48, borderRadius: 11, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: liveRow?.mark ? channelTint(liveRow.mark.seed) : '#edf5fa14'}}>
                 <Text {...textLines(1)} style={[shellType(13, 800, 'normal', -.01, theme.textScale), {color: theme.colors.text}]}>{liveRow?.mark?.text ?? channelNumber}</Text>
-                {linear.media.logoUrl && <Artwork source={props.artwork?.(linear.media.logoUrl)} width={48} height={48} style={{position: 'absolute', inset: 0}}/>}
+                {linear.media.logoUrl && <Artwork source={props.artwork?.(linear.media.logoUrl)} width={48} height={48} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/>}
               </View>
               <View style={{flexShrink: 1, minWidth: 0}}>
                 <Text {...textLines(1)} style={[shellType(26, 800, 'normal', -.03, theme.textScale), {color: theme.colors.text}]}>{liveTitle}</Text>
@@ -418,8 +418,8 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     {props.notice && state.panel === undefined && <LossNotice notice={props.notice} top={115} gutter={32} available={width}/>}
   </Animated.View></GestureDetector>;
   if (tabletop) return <GestureDetector gesture={minimizeSwipe}><Animated.View testID="watch-chrome" pointerEvents={initialPlayer && !initialPlayer.controlsAdmitted ? 'none' : 'box-none'} accessibilityElementsHidden={!!initialPlayer && !initialPlayer.controlsAdmitted} importantForAccessibility={initialPlayer && !initialPlayer.controlsAdmitted ? 'no-hide-descendants' : 'auto'} style={[{width, height}, chromeMorphStyle]}>
-    <Animated.View pointerEvents={visible ? 'box-none' : 'none'} accessibilityElementsHidden={!visible} importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'} style={[{position: 'absolute', inset: 0}, fade]}>
-      <FocusRegion id="watch-controls" orientation="horizontal" entry="watch-toggle" style={{position: 'absolute', inset: 0}}>
+    <Animated.View pointerEvents={visible ? 'box-none' : 'none'} accessibilityElementsHidden={!visible} importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'} style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, fade]}>
+      <FocusRegion id="watch-controls" orientation="horizontal" entry="watch-toggle" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
         <View style={{flex: 1, flexDirection: 'column', justifyContent: stacked ? 'flex-start' : 'space-between', paddingTop: stacked ? 12 : 0}}>
           <View style={{height: 44, flexDirection: 'row', alignItems: 'center', gap: 6}}>
             {icon('minimize', 'i-down', t('player.minimize'), () => props.onMinimize(fence), false, false, 44, minimizeCurrent)}
@@ -506,8 +506,8 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     return <GestureDetector gesture={minimizeSwipe}><Animated.View testID="watch-chrome" pointerEvents={initialPlayer && !initialPlayer.controlsAdmitted ? 'none' : 'box-none'}
       accessibilityElementsHidden={!!initialPlayer && !initialPlayer.controlsAdmitted}
       importantForAccessibility={initialPlayer && !initialPlayer.controlsAdmitted ? 'no-hide-descendants' : 'auto'} style={[{width, height}, chromeMorphStyle]}>
-      <TVPlayerPage testID="watch-tv-frame" chromeVisible={tvChromeVisible} identity={titleData} tools={liveTools} picture={<FocusRegion id="watch-surface" entry="watch-picture" style={{position: 'absolute', inset: 0}}><Focusable ref={picture} focusId="watch-picture" testID="watch-picture" focusTreatment="none" accessibilityRole="button" accessibilityLabel={identity?.title ?? t('player.opt.menu')}
-      preferredFocus={!visible && !state.panel && !state.panelReturning && !liveOverlayOpen && !miniPaintPresent && !groupSheetOpen && !promptEntry} focusable={!visible && !state.panel && !state.panelReturning && !liveOverlayOpen && !miniPaintPresent && !groupSheetOpen} onPress={() => {if (controlsCurrent()) controls.key(fence);}} style={{position: 'absolute', inset: 0}}/></FocusRegion>}
+      <TVPlayerPage testID="watch-tv-frame" chromeVisible={tvChromeVisible} identity={titleData} tools={liveTools} picture={<FocusRegion id="watch-surface" entry="watch-picture" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}><Focusable ref={picture} focusId="watch-picture" testID="watch-picture" focusTreatment="none" accessibilityRole="button" accessibilityLabel={identity?.title ?? t('player.opt.menu')}
+      preferredFocus={!visible && !state.panel && !state.panelReturning && !liveOverlayOpen && !miniPaintPresent && !groupSheetOpen && !promptEntry} focusable={!visible && !state.panel && !state.panelReturning && !liveOverlayOpen && !miniPaintPresent && !groupSheetOpen} onPress={() => {if (controlsCurrent()) controls.key(fence);}} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/></FocusRegion>}
         focus={{controls: {id: 'watch-controls', entryRegion: 'watch-transport', enabled: controlsEnabled},
           transport: {id: 'watch-transport', orientation: 'horizontal', entry: barEntry, enabled: controlsEnabled, stops: {down: true},
             edges: {up: barUp ? 'watch-failed' : liveEdgeAction ? 'watch-live-edge' : 'watch-seek-region', right: promptEntry ? 'watch-skip' : undefined}}}}
@@ -583,14 +583,14 @@ export function WatchChromeView({props, dismissUndo, source, controls, width, he
     </Animated.View></GestureDetector>;
   }
   return <GestureDetector gesture={minimizeSwipe}><Animated.View testID="watch-chrome" pointerEvents={initialPlayer && !initialPlayer.controlsAdmitted ? 'none' : 'box-none'} accessibilityElementsHidden={!!initialPlayer && !initialPlayer.controlsAdmitted} importantForAccessibility={initialPlayer && !initialPlayer.controlsAdmitted ? 'no-hide-descendants' : 'auto'} style={[{width, height}, chromeMorphStyle]}>
-    <FocusRegion id="watch-surface" entry="watch-picture" style={{position: 'absolute', inset: 0}}><Focusable ref={picture} focusId="watch-picture" testID="watch-picture" focusTreatment="none" accessibilityRole="button" accessibilityLabel={identity?.title ?? t('player.opt.menu')}
-      focusable={false} onPress={() => {if (controlsCurrent()) controls.toggleVisibility(fence);}} style={{position: 'absolute', inset: 0}}/></FocusRegion>
-    <Animated.View pointerEvents={visible ? 'box-none' : 'none'} accessibilityElementsHidden={!visible} importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'} style={[{position: 'absolute', inset: 0}, fade]}>
+    <FocusRegion id="watch-surface" entry="watch-picture" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}><Focusable ref={picture} focusId="watch-picture" testID="watch-picture" focusTreatment="none" accessibilityRole="button" accessibilityLabel={identity?.title ?? t('player.opt.menu')}
+      focusable={false} onPress={() => {if (controlsCurrent()) controls.toggleVisibility(fence);}} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/></FocusRegion>
+    <Animated.View pointerEvents={visible ? 'box-none' : 'none'} accessibilityElementsHidden={!visible} importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'} style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, fade]}>
       {width > 0 && height > 0 && <>
         <View pointerEvents="none" accessible={false} style={{position: 'absolute', left: 0, top: 0, width, height, experimental_backgroundImage: 'linear-gradient(to bottom, rgba(3,8,12,0.82) 0%, rgba(3,8,12,0) 36%)'}}/>
         <View pointerEvents="none" accessible={false} style={{position: 'absolute', left: 0, top: 0, width, height, experimental_backgroundImage: 'linear-gradient(to top, rgba(3,8,12,0.92) 0%, rgba(3,8,12,0) 50%)'}}/>
       </>}
-      <FocusRegion id="watch-controls" orientation="horizontal" entry={barEntry} pointerEvents="box-none" style={{position: 'absolute', inset: 0}}>
+      <FocusRegion id="watch-controls" orientation="horizontal" entry={barEntry} pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
         <View pointerEvents="box-none" style={{position: 'absolute', top: (compact ? 4 : 12) + (props.edgeInsets?.top ?? 0), left: (side ?? (compact ? 6 : 54)) + (props.edgeInsets?.left ?? 0), right: (side ?? (compact ? 6 : 54)) + (props.edgeInsets?.right ?? 0), flexDirection: 'row', alignItems: 'center'}}>
           {icon('minimize', 'i-down', t('player.minimize'), () => props.onMinimize(fence), false, false, undefined, minimizeCurrent)}
           {linear && <View pointerEvents="none" style={{flexShrink: 1, minWidth: 0}}>

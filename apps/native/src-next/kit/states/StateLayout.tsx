@@ -1,11 +1,13 @@
 import React, {useEffect} from 'react';
-import {Platform, Text, View, type StyleProp, type ViewStyle} from 'react-native';
+import {ActivityIndicator, Image, Platform, StyleSheet, Text, View, type StyleProp, type ViewStyle} from 'react-native';
 import Animated, {useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
+import {tvAccountSpec} from '@portico/design';
 import {Icon} from '../Icon';
 import {nativeType, useTheme} from '../theme';
 import {useMotion} from '../useMotion';
 import {BlurView, glassRecipe} from '../../platform/native-blur';
 import {useKeyboardHeight} from '../../platform/keyboard';
+import {TVDesignCanvas} from '../overlays/TVDesignCanvas';
 import {CountdownRing} from './CountdownRing';
 import type {StateAction, StateContentProps} from './types';
 import {StateActionButton} from './StateActionButton';
@@ -34,11 +36,15 @@ export type StateLayoutProps = StateContentProps & Readonly<{
   contentStyle?: StyleProp<ViewStyle>;
   /** A page that takes typing (the PIN page) centres in the space the keyboard leaves, so its last button stays tappable. */
   avoidKeyboard?: boolean;
+  /** Full-page standalone screen outside TVShell/TVAccountCanvas: scales to 1920×1080 and draws the Portico wordmark on TV. */
+  standalone?: boolean;
+  /** Renders an understated animated loading indicator so loading interstitials feel alive. */
+  loading?: boolean;
 }> & (Readonly<{variant?: 'page'; frozenPicture?: never; playerChrome?: never}> | Readonly<{variant: 'player'; frozenPicture: React.ReactNode; playerChrome?: React.ReactNode}>);
 
 /** Full-page state anatomy; all recovery, retry timing and navigation are supplied. */
 export function StateLayout({title, body, icon, tone = 'neutral', primaryAction, secondaryAction, additionalActions, variant = 'page', frozenPicture, playerChrome,
-  shell, alive, retry, beforeActions, detailsAction, detailsPresentation = 'row', details, help, kicker, children, visible = true, contentTop, contentStyle, avoidKeyboard = false, style, testID, titleRef}: StateLayoutProps) {
+  shell, alive, retry, beforeActions, detailsAction, detailsPresentation = 'row', details, help, kicker, children, visible = true, contentTop, contentStyle, avoidKeyboard = false, standalone = false, loading = false, style, testID, titleRef}: StateLayoutProps) {
   const theme = useTheme();
   const policy = useMotion();
   const tv = theme.isTV;
@@ -58,25 +64,32 @@ export function StateLayout({title, body, icon, tone = 'neutral', primaryAction,
   const bodySize = tv ? 28 : player ? 14 : 15;
   // Frame 9: centred with full-width buttons on a phone; on a tablet at the gutter with buttons at their own width, as on TV (tablets SC-11).
   const stacked = !tv && !player && theme.platform === 'phone';
-  const left = tv ? player ? 96 : theme.gutter : player ? 64 : stacked ? 24 : theme.gutter;
+  const left = tv ? player ? 96 : standalone ? theme.layout.gutter.tvAuth : theme.gutter : player ? 64 : stacked ? 24 : theme.gutter;
   const buttonStyle: ViewStyle | undefined = stacked ? {width: '100%', height: 50} : player && !tv ? {height: 40, paddingHorizontal: 16} : undefined;
   const action = (item: StateAction, primary: boolean) => <StateActionButton testID={testID} key={item.id} action={visible ? item : {...item, disabled: true}} size={player && !tv ? 'small' : 'hero'} variant={primary ? 'primary' : 'glass'} style={buttonStyle} textStyle={player && !tv ? {fontSize: 14.5 * theme.textScale} : undefined} />;
-  return <View testID={testID} style={[{flex: 1, overflow: 'hidden'}, style]}>
-    {player && <View pointerEvents="none" style={{position: 'absolute', inset: 0}}>{frozenPicture}</View>}
-    {shell}
+  const tvBrand = standalone && tv && !player && shell === undefined
+    ? <Image accessible={false} source={require('../../../assets/wordmark.png')} resizeMode="contain"
+        style={{position: 'absolute', left: theme.layout.gutter.tvAuth, top: tvAccountSpec.wordmark.top,
+          width: tvAccountSpec.wordmark.width, height: tvAccountSpec.wordmark.height}}/>
+    : shell;
+  const contentLayer = <>
+    {tvBrand}
     <Animated.View pointerEvents={visible ? 'box-none' : 'none'} accessibilityElementsHidden={!visible} importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
-      style={[{position: 'absolute', inset: 0, justifyContent: contentTop === undefined ? 'center' : 'flex-start', paddingTop: contentTop, paddingBottom: keyboardHeight}, animated]}>
+      style={[{...StyleSheet.absoluteFillObject, justifyContent: contentTop === undefined ? 'center' : 'flex-start', paddingTop: contentTop, paddingBottom: keyboardHeight}, animated]}>
       <View style={[{marginLeft: left, marginRight: stacked ? 24 : tv ? 96 : undefined, width: stacked ? undefined : tv ? 1000 : 380, alignItems: stacked ? 'center' : 'flex-start'}, contentStyle]}>
         {kicker != null && <View style={{marginBottom: tv ? 24 : 18}}>{kicker}</View>}
+        {loading && !icon && <View style={{marginBottom: tv ? 28 : 16}}>
+          <ActivityIndicator size={tv ? 'large' : 'small'} color={theme.colors.accentStrong} accessibilityElementsHidden importantForAccessibility="no"/>
+        </View>}
         {icon && <View style={{width: iconSize, height: iconSize, borderRadius: theme.baseRadii.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center',
           backgroundColor: androidGlass ? 'transparent' : `${theme.colors.text}1A`, borderWidth: androidGlass ? 0 : 1, borderColor: `${theme.colors.text}1F`, marginBottom: tv ? 34 : player ? 12 : 18}}>
-          {androidGlass ? <BlurView pointerEvents="none" blurType="dark" blurAmount={20} overlayColor={`${theme.colors.text}1A`} reducedTransparencyFallbackColor={theme.colors.raised} style={{position: 'absolute', inset: 0}}>
-            <View collapsable={false} style={{position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center'}}>
-              <View pointerEvents="none" style={{position: 'absolute', inset: 0, borderRadius: theme.baseRadii.pill, borderWidth: 1, borderColor: `${theme.colors.text}1F`}} />
+          {androidGlass ? <BlurView pointerEvents="none" blurType="dark" blurAmount={20} overlayColor={`${theme.colors.text}1A`} reducedTransparencyFallbackColor={theme.colors.raised} style={StyleSheet.absoluteFillObject}>
+            <View collapsable={false} style={{...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center'}}>
+              <View pointerEvents="none" style={{...StyleSheet.absoluteFillObject, borderRadius: theme.baseRadii.pill, borderWidth: 1, borderColor: `${theme.colors.text}1F`}} />
               {emblem}
             </View>
           </BlurView> : <>
-            {glass.nativeBlur && <BlurView pointerEvents="none" blurType="dark" blurAmount={20} reducedTransparencyFallbackColor={theme.colors.raised} style={{position: 'absolute', inset: 0}} />}
+            {glass.nativeBlur && <BlurView pointerEvents="none" blurType="dark" blurAmount={20} reducedTransparencyFallbackColor={theme.colors.raised} style={StyleSheet.absoluteFillObject} />}
             {emblem}
           </>}
         </View>}
@@ -104,6 +117,10 @@ export function StateLayout({title, body, icon, tone = 'neutral', primaryAction,
         {children}
       </View>
     </Animated.View>
+  </>;
+  return <View testID={testID} style={[{flex: 1, overflow: 'hidden'}, style]}>
+    {player && <View pointerEvents="none" style={StyleSheet.absoluteFillObject}>{frozenPicture}</View>}
+    {standalone && tv && !player ? <TVDesignCanvas>{contentLayer}</TVDesignCanvas> : contentLayer}
     {playerChrome}
   </View>;
 }

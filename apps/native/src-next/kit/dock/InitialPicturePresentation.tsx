@@ -200,7 +200,7 @@ export function InitialPicturePresentation({offer, host, full, dock, docked, fir
     return {transform: [{scaleX: 1 / transform.scaleX}, {scaleY: 1 / transform.scaleY}]};
   });
   if (!valid || retired || finished || !placement) return null;
-  return <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{position: 'absolute', inset: 0}}>
+  return <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
     {/* Opaque until a genuine current first frame can replace the landed poster.
         This never changes the native producer's lease, host or readiness. */}
     {(!landed || !firstFrame) && <View style={{position: 'absolute', left: full.x, top: full.y, width: full.width, height: full.height, backgroundColor: theme.colors.ink}}/>}

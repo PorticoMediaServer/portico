@@ -60,7 +60,7 @@ export function FiltersOver({open, onDismiss, onExited, children}: {open: boolea
   useEffect(() => {if (open) return; const timer = setTimeout(() => exited.current(), motion.reduce ? motion.duration('standard') : 240); return () => clearTimeout(timer);}, [open, motion]);
   const pane = useAnimatedStyle(() => ({transform: motion.transforms ? [{translateX: (1 - progress.value) * width}] : [], opacity: motion.reduce ? progress.value : 1}));
   const scrim = useAnimatedStyle(() => ({opacity: progress.value * .62}));
-  return <View style={{position: 'absolute', inset: 0, zIndex: theme.layers.navigation}}>
+  return <View style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.navigation}}>
     <Animated.View style={[StyleSheet.absoluteFill, {backgroundColor: '#03080c'}, scrim]}>
       <Pressable accessible={false} onPress={onDismiss} style={StyleSheet.absoluteFill}/>
     </Animated.View>

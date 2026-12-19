@@ -79,7 +79,7 @@ function ArrowBackdrop({back}: {back: boolean}) {
   const {colors} = useTheme();
   const base = colors.ink.slice(0, 7);
   const backgroundImage = `linear-gradient(${back ? 'to right' : 'to left'}, ${base}e6 0%, ${base}00 100%)`;
-  return <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={{position: 'absolute', inset: 0, experimental_backgroundImage: backgroundImage}}/>;
+  return <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, experimental_backgroundImage: backgroundImage}}/>;
 }
 
 export function Row<T>(props: RowProps<T>) {

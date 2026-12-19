@@ -40,14 +40,14 @@ export function DockPaintRow({opener, art, words, controls, tools, line, expande
   const toolsView = toolsElement
     ? <Animated.View {...toolsElement.props} style={[toolsElement.props.style, controlStyle]}/>
     : tools ? <Animated.View style={[{flexDirection: 'row', alignItems: 'center', gap: rowGap}, controlStyle]}>{tools}</Animated.View> : null;
-  return <View style={[{position: 'absolute', inset: 0}, containerStyle]}>
+  return <View style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, containerStyle]}>
     {React.cloneElement(opener as React.ReactElement<{children?: React.ReactNode}>, {}, <>
       <Animated.View style={artStyle}>{art}</Animated.View>
       <Animated.View style={[textStyle, wordsStyle]}>{words}</Animated.View>
     </>)}
     {expanded && <View style={{flex: 1}}/>}{toolsView}
     {controls && <Animated.View {...controls.props} style={[controls.props.style, controlStyle]}/>}
-    {line && <Animated.View pointerEvents="none" style={[{position: 'absolute', inset: 0}, lineStyle]}>{line}</Animated.View>}
+    {line && <Animated.View pointerEvents="none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, lineStyle]}>{line}</Animated.View>}
   </View>;
 }
 
@@ -72,7 +72,7 @@ function RetiringRow({entry, done}: {entry: Retiring; done: (key: string) => voi
     const timer = setTimeout(() => done(entry.key), config.duration * 2);
     return () => {clearTimeout(timer); cancelAnimation(alpha); cancelAnimation(x); cancelAnimation(y); cancelAnimation(scale);};
   }, [entry, done, motion, alpha, x, y, scale]);
-  return <OverlayPaintProvider mode={OVERLAY_PAINT_INERT}><View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{position: 'absolute', inset: 0}}>
+  return <OverlayPaintProvider mode={OVERLAY_PAINT_INERT}><View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
     <Phase.Provider value={{alpha, x, y, scale, hideArt: entry.skipArt}}>{entry.node}</Phase.Provider>
   </View></OverlayPaintProvider>;
 }
@@ -115,7 +115,7 @@ export function DockHandover({occupant, row, allowedTypes}: {occupant: DockRende
     committed.current = {occupant, row, policy: motion};
   }, [occupant, row, allowedTypes, motion, alpha, x, y, scale]);
   useEffect(() => () => {cancelAnimation(alpha); cancelAnimation(x); cancelAnimation(y); cancelAnimation(scale);}, [alpha, x, y, scale]);
-  return <View pointerEvents="box-none" style={{position: 'absolute', inset: 0}}>
+  return <View pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
     {retiring.map(entry => <RetiringRow key={entry.key} entry={entry} done={done}/>)}
     <Phase.Provider value={{alpha, x, y, scale}}>{row}</Phase.Provider>
   </View>;

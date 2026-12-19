@@ -40,6 +40,6 @@ export function SkeletonBlock({width, height = 14, radius, shine = false, accent
     : undefined;
   return <Animated.View testID={testID} accessible={false} focusable={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
     style={[{width, height, borderRadius: radius ?? theme.radii.artwork, overflow: 'hidden', backgroundColor: accent ? `${theme.colors.accent}2E` : theme.colors.raised}, style, arrival]}>
-    {shineGradient ? <View pointerEvents="none" style={{position: 'absolute', inset: 0, experimental_backgroundImage: shineGradient}}/> : null}
+    {shineGradient ? <View pointerEvents="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, experimental_backgroundImage: shineGradient}}/> : null}
   </Animated.View>;
 }

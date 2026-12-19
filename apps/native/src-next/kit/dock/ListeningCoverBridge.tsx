@@ -124,7 +124,7 @@ export function ListeningCoverProvider({children}: {children: React.ReactNode}) 
   const value = useMemo(() => ({canvas, revision, binding, full, mini, decoded, active, pageAlpha, pageHeight, reportPageHeight, groups, pageOwner, holdPage, publish, report}), [revision, binding, full, mini, decoded, active, pageAlpha, pageHeight, reportPageHeight, groups, pageOwner, holdPage, publish, report]);
   return <Context.Provider value={value}><CommittedPaintProvider><ScrubberPublication.Provider value={publishScrubber}><ScrubberValue.Provider value={scrubber}>{children}{!theme.isTV && <View ref={canvas} collapsable={false} pointerEvents="none" accessible={false}
     accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onLayout={() => setRevision(value => value + 1)}
-    style={{position: 'absolute', inset: 0, zIndex: theme.layers.player + 1}}>
+    style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.player + 1}}>
     {active && binding?.source && miniFrame && decodeFrame && <CoverLayer binding={binding as Publication & {source: ArtworkSource}} full={fullFrame} mini={miniFrame} decoded={decoded}
       onReady={source => {if (latestRequest.current === request && binding.current() && binding.source && sameSource(source, binding.source)) setDecodedSource({source, width: decodeFrame.width, height: decodeFrame.height});}}/>}
   </View>}</ScrubberValue.Provider></ScrubberPublication.Provider></CommittedPaintProvider></Context.Provider>;
@@ -140,7 +140,7 @@ function CoverLayer({binding, full, mini, decoded, onReady}: {binding: Publicati
   // Before the full slot exists, decode the same source at the actual mini frame.
   // This is never promoted to a guessed full target or shown as a moving cover.
   return <Animated.View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-    style={[{position: 'absolute', inset: 0}, moving]}>
+    style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, moving]}>
     <ListeningCoverPaint source={binding.source} full={full ?? mini} mini={mini} progress={progress} onReady={onReady}/>
   </Animated.View>;
 }

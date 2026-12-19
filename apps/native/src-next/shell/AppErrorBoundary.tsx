@@ -74,7 +74,7 @@ function AppFailure({failedAt, onRetry}: {failedAt: number; onRetry: () => void}
     catch (error) {setCopyError(presentError(error, 'generic').body);}
     finally {setCopying(false);}
   };
-  return <StateLayout testID="native-app-failed" icon="i-warn" tone="error"
+  return <StateLayout standalone testID="native-app-failed" icon="i-warn" tone="error"
     title={t('next.states.crashed')} body={t('next.states.native.phoneCrashBody')}
     contentTop={theme.isTV ? undefined : 250}
     primaryAction={{id: 'retry-app', label: t('next.states.tryAgain'), icon: 'i-retry', onPress: onRetry, preferredFocus: theme.isTV}}

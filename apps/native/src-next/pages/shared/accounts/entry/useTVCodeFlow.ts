@@ -53,7 +53,9 @@ export function useTVCodeFlow(params: TVCodeFlowParams) {
   const [tvView, setTVView] = useState<{opening: TVCodeOpening; state: SetupCodeSnapshot<unknown>}>();
   const tvState: SetupCodeSnapshot<unknown> = tvView?.state ?? {phase: 'idle'};
   const [tvKind, setTVKind] = useState<'local' | 'portico'>('portico');
+  const [tvDeclined, setTVDeclined] = useState(false);
   const tvOpening = useRef<TVCodeOpening | undefined>(undefined);
+  const autoReplacedOpening = useRef<TVCodeOpening | undefined>(undefined);
   const adoptingTV = useRef(false);
   const tvDoorTried = useRef(false);
 
@@ -65,7 +67,13 @@ export function useTVCodeFlow(params: TVCodeFlowParams) {
     if (publish && paramsRef.current.lifetime.current) paramsRef.current.setBusy(paramsRef.current.acting.current);
   }, []);
 
-  useLayoutEffect(() => {if (stage !== 'tv') retireTVOpening();}, [stage, retireTVOpening]);
+  useLayoutEffect(() => {
+    if (stage !== 'tv') {
+      retireTVOpening();
+      setTVDeclined(false);
+      autoReplacedOpening.current = undefined;
+    }
+  }, [stage, retireTVOpening]);
 
   const typeTVCredentials = async (kind: TVCodeKind, current: () => boolean, opening: TVCodeOpening) => {
     if (!current()) return;
@@ -92,6 +100,7 @@ export function useTVCodeFlow(params: TVCodeFlowParams) {
       create: (grant: T, current: () => boolean) => TVApprovalFinalization;
       finish: () => Promise<void>;
     }>,
+    preserveDeclined = false,
   ) {
     const opening: TVCodeOpening = createTVCodeOpening(capture, {
       owns: value => tvOpening.current === value,
@@ -107,25 +116,27 @@ export function useTVCodeFlow(params: TVCodeFlowParams) {
         const completed = await original.service.complete(grant);
         if (!current() || !completed) return;
         retireTVOpening(false, opening);
+        setTVDeclined(false);
         await finish();
       },
       watchApproval: approval?.watch,
       approval: approval ? (_original, grant, current) => approval.create(grant, current) : undefined,
-      approved: approval ? async () => {retireTVOpening(false, opening); setError(undefined); await approval.finish();} : undefined,
+      approved: approval ? async () => {retireTVOpening(false, opening); setTVDeclined(false); setError(undefined); await approval.finish();} : undefined,
       approvalRetired: () => {
         if (tvOpening.current !== opening || !lifetime.current || stageRef.current !== 'tv') return;
-        retireTVOpening(false, opening); stageRef.current = 'welcome'; setStage('welcome');
+        retireTVOpening(false, opening); setTVDeclined(false); stageRef.current = 'welcome'; setStage('welcome');
       },
-      replace: async (original, current) => {if (current()) await startTV(original.kind, original.source);},
+      replace: async (original, current) => {if (current()) await startTV(original.kind, original.source, autoReplacedOpening.current === opening);},
       credentials: async (original, current) => {await typeTVCredentials(original.kind, current, opening);},
     });
     retireTVOpening();
     tvOpening.current = opening; stageRef.current = 'tv';
+    if (!preserveDeclined) setTVDeclined(false);
     setTVKind(capture.kind); setTVView({opening, state: {phase: 'idle'}}); setError(undefined);
     setStage('tv'); void opening.start();
   }
 
-  const startTV = async (kind: TVCodeKind, originalSource = operation.current) => {
+  const startTV = async (kind: TVCodeKind, originalSource = operation.current, preserveDeclined = false) => {
     if (!lifetime.current) return;
     if (kind === 'local') {
       const source = originalSource;
@@ -134,7 +145,7 @@ export function useTVCodeFlow(params: TVCodeFlowParams) {
         if (!current()) return;
         const result = await source.acceptLocalTVSession(grant);
         if (current()) return () => consume(result);
-      });
+      }, undefined, preserveDeclined);
     }
     const service = createNativePorticoTVSignIn(), credentials = nativeAccounts.accountCredentials();
     let credentialOpening: TVApprovalCredentialOpening | undefined;
@@ -145,7 +156,7 @@ export function useTVCodeFlow(params: TVCodeFlowParams) {
         adopt: (original, callerCurrent) => nativeAccounts.adoptPorticoTVSession(original, callerCurrent),
       }),
       finish: () => directoryRef.current(),
-    });
+    }, preserveDeclined);
   };
 
   const returnToTVCode = async () => {
@@ -153,6 +164,17 @@ export function useTVCodeFlow(params: TVCodeFlowParams) {
     setPassword(''); setCode(''); setRecoveryCode(''); setRecovery(false); setRequiredSetup(undefined);
     if (tvKind === 'local') await inspectRef.current(address); else await startTV('portico');
   };
+
+  // When the other device declines a code, immediately request a fresh one (once per declined opening)
+  // while preserving a helpful status note, rather than stranding the user on an empty card.
+  useEffect(() => {
+    if (stage !== 'tv' || tvState.phase !== 'denied') return;
+    const opening = tvView?.opening;
+    if (!opening || autoReplacedOpening.current === opening || !opening.current() || opening.pending()) return;
+    autoReplacedOpening.current = opening;
+    setTVDeclined(true);
+    void opening.newCode();
+  }, [stage, tvState.phase, tvView]);
 
   const {selfRetrying, noCodeNow} = computeTVNoCodeState(Platform.isTV, stage, tvKind, tvState, tvView?.opening.approval()?.phase, stageError);
   useCodeRetry(noCodeNow && !selfRetrying && !busy, () => {
@@ -162,5 +184,5 @@ export function useTVCodeFlow(params: TVCodeFlowParams) {
   useEffect(() => {if (stage === 'address') tvDoorTried.current = false;}, [stage]);
 
   const renderedTV = stage === 'tv' ? tvView?.opening : undefined;
-  return {tvState, tvKind, tvOpening, adoptingTV, tvDoorTried, noCodeNow, renderedTV, retireTVOpening, startTV, returnToTVCode};
+  return {tvState, tvKind, tvDeclined, tvOpening, adoptingTV, tvDoorTried, noCodeNow, renderedTV, retireTVOpening, startTV, returnToTVCode};
 }

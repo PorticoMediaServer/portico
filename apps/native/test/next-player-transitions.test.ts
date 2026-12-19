@@ -850,7 +850,7 @@ test('UX-12 TV NativePlaybackLayer: full-screen start (never top-right pill), vi
     await act(() => notify());
     await sync();
     assert.ok(startTree, 'TV starting video renders full-screen StartingDock');
-    assert.equal(startTree.props.style.inset, 0, 'TV starting video is full-screen, never a top-right mini-pill');
+    assert.deepEqual([startTree.props.style.top, startTree.props.style.right, startTree.props.style.bottom, startTree.props.style.left], [0, 0, 0, 0], 'TV starting video is full-screen, never a top-right mini-pill');
     assert.equal(nodes(tree).some(n => n.type === DockHost), false, 'DockHost is not mounted while TV video is starting');
     assert.equal(nodes(dockTree).some(n => n.type === 'NowPlayingCard'), false, 'NowPlayingCard never renders for starting video');
     // Back during TV starting cancels the start cleanly.

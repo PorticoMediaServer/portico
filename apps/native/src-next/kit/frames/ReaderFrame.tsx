@@ -13,7 +13,7 @@ export function ReaderFrame({active, back, state, backgroundColor, children}: {
 }) {
   const stacked = useNativeStackHosted();
   const ready = children != null;
-  return <CoveredLayer covered={!active} style={{position: 'absolute', inset: 0, opacity: active || stacked ? 1 : 0, ...(backgroundColor ? {backgroundColor} : {})}}>
+  return <CoveredLayer covered={!active} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, opacity: active || stacked ? 1 : 0, ...(backgroundColor ? {backgroundColor} : {})}}>
     <Layer>
       {state ? <PageStateFrame icon="i-alert" {...state}/> : <LoadingPaint ready={ready} immediate={ready}
         skeleton={<SkeletonBlock width="100%" style={{flex: 1}}/>}>{children}</LoadingPaint>}

@@ -37,7 +37,7 @@ export function TVMusicFocus({id, visible, covered = false, interactive = true, 
     return () => releaseBack();
   }, [theme.isTV]);
   if (!theme.isTV) return <>{children}</>;
-  return <FocusRegion id={id} hold enabled={interactive} style={{position: 'absolute', inset: 0}}>
+  return <FocusRegion id={id} hold enabled={interactive} style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}>
     <Entry region={`${id}.transport`} child={entry} visible={visible && interactive}/>{children}
   </FocusRegion>;
 }

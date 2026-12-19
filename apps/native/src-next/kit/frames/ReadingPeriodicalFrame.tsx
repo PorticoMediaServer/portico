@@ -24,7 +24,7 @@ export function ReadingPeriodicalFrame({testID, back, magazine, ready, state, er
   const header = hero({theme, tablet}), archive = body({theme, tablet, width, hero: <View style={{paddingTop: top}}>{header}</View>, bottom});
   return <View testID={testID} style={{flex: 1}} onLayout={event => setPaneWidth(event.nativeEvent.layout.width)}>
     {tablet && backdrop && <View pointerEvents="none" style={{position: 'absolute', top: 0, left: 0, right: 0, height: 760, overflow: 'hidden'}}>
-      <AmbientArt source={backdrop} treatment="title" style={{position: 'absolute', inset: 0}}/>
+      <AmbientArt source={backdrop} treatment="title" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}}/>
     </View>}
     <View pointerEvents="box-none" style={{position: 'absolute', top: 0, left: 0, right: 0, zIndex: theme.layers.sticky}}>
       <TopBar overArtwork back={back}/>

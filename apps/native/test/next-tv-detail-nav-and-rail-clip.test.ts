@@ -508,6 +508,6 @@ test('UX-13: WindowedRow, MusicMixesRow, and LiveFrame clip horizontal TV tracks
   });
   const spotlightTree = TVHomeSpotlight({hero: React.createElement('Hero'), preview: React.createElement('Preview')});
   const previewWrap = nodes(spotlightTree).find(node => node.type === 'View' && node.props.style?.position === 'absolute');
-  assert.equal(previewWrap.props.style.inset, 0, 'Layer 0 hero ambient backdrop remains full-bleed from left: 0 behind the collapsed rail');
+  assert.deepEqual([previewWrap.props.style.top, previewWrap.props.style.right, previewWrap.props.style.bottom, previewWrap.props.style.left], [0, 0, 0, 0], 'Layer 0 hero ambient backdrop remains full-bleed from left: 0 behind the collapsed rail');
   assert.equal(previewWrap.props.style.marginLeft, undefined);
 });

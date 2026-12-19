@@ -24,7 +24,7 @@ export function SecureRecordsRecovery({opening}: {opening: OriginalRoot}) {
   const state = useSyncExternalStore(recovery?.subscribe ?? noSubscription, recovery?.getSnapshot ?? idleSnapshot);
   const busy = state.phase === 'working', reopen = state.phase === 'reopen';
   return <>
-    <StateLayout testID="native-secure-records-recovery" title={t('signIn.reset.title')} body={t('signIn.reset.body')} tone="warning"
+    <StateLayout standalone testID="native-secure-records-recovery" title={t('signIn.reset.title')} body={t('signIn.reset.body')} tone="warning"
       beforeActions={busy || reopen ? <Text accessibilityLiveRegion="polite" style={[theme.type.body, {color: theme.colors.textSecondary}]}>{t(reopen ? 'signIn.reset.reopen' : 'signIn.reset.working')}</Text> : undefined}
       primaryAction={!busy && !reopen && canResetSecureRecords() ? {id: 'reset', label: t('signIn.reset.action'), disabled: !recovery, onPress: () => recovery?.open(), preferredFocus: theme.isTV} : undefined}
       secondaryAction={!busy && !reopen ? {id: 'retry', label: t('action.tryAgain'), disabled: !recovery, onPress: () => recovery?.retry()} : undefined}/>

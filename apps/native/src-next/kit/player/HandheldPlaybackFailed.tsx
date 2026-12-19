@@ -11,8 +11,8 @@ import {failureBody, failureTitle} from '../../screens/watch/failure-words';
 /** A compact state inside the picture, leaving the player's own exit controls usable. */
 export function NativeHandheldPlaybackFailed({failure, retry, differentVersion}: {failure: NativePlaybackFailure; retry?: () => void; differentVersion?: () => void}) {
   const t = defaultI18n.t, theme = useTheme();
-  return <View testID="watch-handheld-failed" pointerEvents="box-none" style={{position: 'absolute', inset: 0, justifyContent: 'center', alignItems: 'center'}}>
-    <View pointerEvents="none" style={{position: 'absolute', inset: 0, backgroundColor: '#03080c8c'}}/>
+  return <View testID="watch-handheld-failed" pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, justifyContent: 'center', alignItems: 'center'}}>
+    <View pointerEvents="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#03080c8c'}}/>
     <View testID="watch-handheld-failure" pointerEvents="box-none" style={{maxWidth: '80%', alignItems: 'center', gap: 4}}>
       <Text accessibilityRole="header" {...textLines(1)} style={[shellType(16, 700), {color: theme.colors.text, textAlign: 'center'}]}>{failureTitle(failure.ended)}</Text>
       <Text {...textLines(2)} style={[shellType(13, 400), {color: theme.colors.textSecondary, textAlign: 'center'}]}>{failureBody(failure.reason, clockText(failure.positionSeconds) ?? '', failure.ended)}</Text>

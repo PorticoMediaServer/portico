@@ -7,7 +7,7 @@ export function DirectoryAccessRefused({serverName, busy, onOther, onRefresh}: R
   serverName: string; busy: boolean; onOther: () => void; onRefresh: () => void;
 }>) {
   const t = defaultI18n.t;
-  return <StateLayout testID="accounts-server-refused" icon="i-userx" tone="error"
+  return <StateLayout standalone testID="accounts-server-refused" icon="i-userx" tone="error"
     title={t('web.chooser.refusedTitle', {server: serverName})} body={t('web.chooser.refusedBody')}
     // connect#12: Choose another server goes back to the list and holds the starting focus.
     primaryAction={{id: 'choose-another', label: t('web.chooser.otherServer'), disabled: busy, preferredFocus: true, onPress: onOther}}

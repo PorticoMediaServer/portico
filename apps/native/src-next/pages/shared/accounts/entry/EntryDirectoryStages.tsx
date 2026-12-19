@@ -1,6 +1,5 @@
 import React from 'react';
 import {defaultI18n} from '../../../../../../../packages/i18n/src';
-import {Button} from '../../../../kit/controls';
 import {StateLayout} from '../../../../kit/states';
 import {AccountEntryServerList, AccountEntryServerRow} from '../../../../kit/accounts/AccountEntryParts';
 import {DirectoryAccessRefused} from '../../../../kit/accounts/DirectoryAccessRefused';
@@ -32,13 +31,13 @@ export function renderEntryDirectoryStage({view, props, kit}: EntryStageContext)
   if (stage !== 'servers') return undefined;
 
   if (directoryList === 'failed') {
-    return <StateLayout testID="accounts-server-list-failed" icon="i-warn" tone="error"
+    return <StateLayout standalone testID="accounts-server-list-failed" icon="i-warn" tone="error"
       title={t('web.chooser.loadFailed')} body={t('web.chooser.loadFailedBody')}
       primaryAction={{id: 'retry-server-list', label: t('web.chooser.tryAgain'), icon: 'i-retry', loading: busy, disabled: busy, preferredFocus: true, onPress: () => {void run(directory);}}}/>;
   }
 
   if (target && directoryIdentityUnconfirmed(error)) {
-    return <StateLayout testID="accounts-server-unconfirmed" icon="i-question"
+    return <StateLayout standalone testID="accounts-server-unconfirmed" icon="i-question"
       title={t('web.chooser.unconfirmedTitle', {server: target.name})} body={t('web.chooser.unconfirmedBody')}
       primaryAction={{id: 'retry-identity', label: t('web.chooser.tryAgain'), icon: 'i-retry', loading: busy, disabled: busy, onPress: () => connectDirectory(target, true)}}
       secondaryAction={{id: 'choose-another', label: t('web.chooser.otherServer'), disabled: busy, onPress: chooseAnother}}/>;
@@ -49,7 +48,7 @@ export function renderEntryDirectoryStage({view, props, kit}: EntryStageContext)
     && servers[0].id === target.id && directoryAccessRefused(error);
 
   if (target && directoryClockSkew(error)) {
-    return <StateLayout testID="accounts-server-clock" icon="i-clock"
+    return <StateLayout standalone testID="accounts-server-clock" icon="i-clock"
       title={t('web.chooser.clockTitle', {server: target.name})} body={t('web.chooser.clockBody')}
       primaryAction={{id: 'retry-clock', label: t('web.chooser.tryAgain'), icon: 'i-retry', loading: busy, disabled: busy, onPress: () => connectDirectory(target, true)}}
       secondaryAction={{id: 'choose-another', label: t('web.chooser.otherServer'), disabled: busy, onPress: chooseAnother}}/>;
@@ -64,7 +63,7 @@ export function renderEntryDirectoryStage({view, props, kit}: EntryStageContext)
   }
 
   if (target && directoryView === 'opening' && !allDirectoryOffline) {
-    return <StateLayout testID="accounts-server-opening" title={t('web.chooser.connecting', {server: target.name})}
+    return <StateLayout standalone loading testID="accounts-server-opening" title={t('web.chooser.connecting', {server: target.name})}
       primaryAction={{id: 'choose-another', label: t('web.chooser.otherServer'), onPress: chooseAnother}}/>;
   }
 
@@ -93,7 +92,7 @@ export function renderEntryDirectoryStage({view, props, kit}: EntryStageContext)
 
   if (target && directoryView === 'unreachable' && !singleTVFailure) {
     const body = directoryOfflineBody(target);
-    return <StateLayout testID="accounts-server-unreachable" title={t('web.chooser.unreachableTitle', {server: target.name})} body={t(body.key, body.values)}
+    return <StateLayout standalone testID="accounts-server-unreachable" title={t('web.chooser.unreachableTitle', {server: target.name})} body={t(body.key, body.values)}
       primaryAction={{id: 'try-again', label: t('web.chooser.tryAgain'), loading: busy, onPress: () => connectDirectory(target, true)}}
       secondaryAction={{id: 'choose-another', label: t('web.chooser.otherServer'), onPress: chooseAnother}}/>;
   }
@@ -110,7 +109,7 @@ export function renderEntryDirectoryStage({view, props, kit}: EntryStageContext)
             && captured.baseUrl === original.baseUrl && captured.id === original.serverId && captured.publicKey === original.publicKey
             && (!scope || live?.account.id === scope.accountId && live.familyId === scope.familyId));
     };
-    return <StateLayout testID="accounts-hosted-waiting" icon="i-cloud-off" title={t('web.chooser.accountWaitingTitle')}
+    return <StateLayout standalone testID="accounts-hosted-waiting" icon="i-cloud-off" title={t('web.chooser.accountWaitingTitle')}
       body={t('web.chooser.accountWaitingBody', {server: captured.name})}
       retry={{progress: retryIn <= 0 ? 1 : 1 - retryIn / Math.max(retryDelay.current, 1), label: t('web.chooser.checkingAgain', {seconds: retryIn})}}
       primaryAction={{id: 'check-hosted-now', label: t('web.chooser.checkNow'), loading: busy, disabled: busy, preferredFocus: true, onPress: () => {if (current()) connectDirectory(captured, true);}}}
@@ -118,7 +117,7 @@ export function renderEntryDirectoryStage({view, props, kit}: EntryStageContext)
   }
 
   if (target && directoryView === 'waiting') {
-    return <StateLayout testID="accounts-server-waiting" title={t('web.chooser.waitingTitle', {server: target.name})}
+    return <StateLayout standalone testID="accounts-server-waiting" title={t('web.chooser.waitingTitle', {server: target.name})}
       body={t('web.chooser.waitingBody')}
       retry={{progress: retryIn <= 0 ? 1 : 1 - retryIn / Math.max(retryDelay.current, 1), label: t('web.chooser.checkingAgain', {seconds: retryIn})}}
       primaryAction={{id: 'check-now', label: t('web.chooser.checkNow'), loading: busy, onPress: () => connectDirectory(target, true)}}
@@ -176,6 +175,7 @@ export function renderEntryDirectoryStage({view, props, kit}: EntryStageContext)
         onPress={() => connectDirectory(value)}/>;
     })}</AccountEntryServerList>,
     undefined,
-    <Button variant="link" disabled={busy} onPress={() => setStage('account-sign-out')}>{t('accounts.signOut.portico')}</Button>,
+    undefined,
+    {id: 'sign-out-portico', label: t('accounts.signOut.portico'), disabled: busy, onPress: () => setStage('account-sign-out')},
   );
 }

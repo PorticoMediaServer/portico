@@ -119,7 +119,7 @@ export function ChapterTicks({ticks, testID, children}: {ticks: readonly number[
   const theme = useTheme(), {form} = useFrameMetrics();
   return <View>
     {children}
-    <View testID={testID} pointerEvents="none" style={{position: 'absolute', inset: 0, justifyContent: 'center'}}>
+    <View testID={testID} pointerEvents="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, justifyContent: 'center'}}>
       {ticks.map(tick => <View key={tick} style={{position: 'absolute', left: `${tick * 100}%`, width: theme.space.hairline,
         height: frameSpec.player.track[form], backgroundColor: alpha(theme.colors.ink, .75)}}/>)}
     </View>

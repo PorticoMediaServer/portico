@@ -140,7 +140,7 @@ function SavedTVViewTile({resource, libraries, runtime, onOpen, disabled}: {reso
   return <CardFrame disabled={disabled} testID={tileId('views', resource.id)} focusId={tileId('views', resource.id)} title={resource.name} width={520} onNavigate={onOpen}>
     {state => <ArtFrame width={520} height={300} radius={16} focused={state.focused} hovered={state.hovered}>
     <View style={{width: 520, height: 300, borderRadius: 16, overflow: 'hidden', backgroundColor: theme.colors.raised}}>
-      {!!samples[0] && <View pointerEvents="none" style={{position: 'absolute', inset: 0, opacity: .32}}><AmbientArt source={runtime.ambient(samples[0]!.backdropUrl ?? samples[0]!.posterUrl)} treatment="library"/></View>}
+      {!!samples[0] && <View pointerEvents="none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, opacity: .32}}><AmbientArt source={runtime.ambient(samples[0]!.backdropUrl ?? samples[0]!.posterUrl)} treatment="library"/></View>}
       <View style={{flex: 1, paddingHorizontal: 28, paddingVertical: 26}}>
         <View style={{flexDirection: 'row', alignItems: 'center', gap: 14}}>
           <View style={{width: 52, height: 52, borderRadius: 13, backgroundColor: alpha(theme.colors.text, .1), alignItems: 'center', justifyContent: 'center'}}>

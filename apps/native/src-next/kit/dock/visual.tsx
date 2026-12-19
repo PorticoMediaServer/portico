@@ -24,7 +24,7 @@ export function LevelMeter({large = false, color}: {large?: boolean; color?: str
 }
 
 export const dockStyles = StyleSheet.create({
-  fill: {position: 'absolute', inset: 0},
+  fill: {position: 'absolute', top: 0, right: 0, bottom: 0, left: 0},
   center: {alignItems: 'center', justifyContent: 'center'},
   phone: {height: 62, borderRadius: 14, flexDirection: 'row', alignItems: 'center', paddingLeft: 9, paddingRight: 6, gap: 12, overflow: 'hidden'},
   medium: {height: mediumDockMetrics.height, gap: mediumDockMetrics.gap},

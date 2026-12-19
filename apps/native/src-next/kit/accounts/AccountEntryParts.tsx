@@ -1,10 +1,11 @@
 import React, {type ReactNode} from 'react';
 import {Image, Text, View} from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
+import {rowSpec, tvAccountSpec} from '@portico/design';
 import {Button, Focusable} from '../controls';
 import {Icon} from '../Icon';
 import {TVAccountFields} from '../frames/TVAuthLayout';
-import {useTheme} from '../theme';
+import {textLines, useTheme} from '../theme';
 import {LegalAgreement} from './LegalAgreement';
 
 /** A sign-in step's fields: inside the TV account fields on a TV, one stacked column above the actions elsewhere. */
@@ -157,24 +158,61 @@ export function AccountEntryCodeNote({children}: {children: string}) {
 
 /** The Portico Account's servers, one row each, stacked above the step's actions. */
 export function AccountEntryServerList({children}: {children: ReactNode}) {
-  return <View style={{alignSelf: 'stretch', gap: 12, marginBottom: 18}}>{children}</View>;
+  const theme = useTheme();
+  return <View style={theme.isTV
+    ? {alignSelf: 'stretch', width: tvAccountSpec.fieldsWidth, gap: tvAccountSpec.wide.list.gap, marginBottom: tvAccountSpec.beforeActionsGap}
+    : {alignSelf: 'stretch', gap: 10, marginBottom: 8}}>{children}</View>;
 }
 
-/** One server on the Portico Account: its name (and Owner), why it can't be reached, and an arrow; a server that is offline is dimmed. */
+/** One server on the Portico Account: leading server icon tile, title + subtitle stack, subtle Owner pill, and trailing chevron. */
 export function AccountEntryServerRow({name, owner, subtitle, offline, disabled, preferredFocus, accessibilityLabel, onPress}: {
   name: string; owner?: string; subtitle?: string; offline: boolean; disabled: boolean; preferredFocus: boolean; accessibilityLabel: string; onPress: () => void;
 }) {
   const theme = useTheme();
-  return <Focusable focusTreatment="none" disabled={disabled} preferredFocus={preferredFocus} accessibilityLabel={accessibilityLabel} onPress={onPress}
-    style={({focused}) => ({flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 14, borderRadius: 14, borderWidth: 1.5,
-      borderColor: focused ? theme.colors.accentStrong : theme.colors.line, backgroundColor: focused ? `${theme.colors.text}14` : `${theme.colors.text}0A`,
+  if (theme.isTV) {
+    const tile = tvAccountSpec.rowIcon;
+    const accent = theme.colors.accentStrong ?? '#5cb3e2';
+    return <Focusable accessibilityRole="button" focusKind="row" focusRadius={rowSpec.group.radius.tv}
+      disabled={disabled} preferredFocus={preferredFocus} accessibilityLabel={accessibilityLabel} onPress={onPress}
+      style={{flexDirection: 'row', alignItems: 'center', gap: rowSpec.leadingGap.tv,
+        minHeight: rowSpec.minHeight.withSubtitle.tv, paddingHorizontal: rowSpec.paddingX.tv, paddingVertical: rowSpec.paddingY.tv,
+        borderRadius: rowSpec.group.radius.tv, backgroundColor: theme.colors.raised,
+        borderWidth: 1, borderColor: theme.colors.lineSoft, opacity: offline ? .55 : 1}}>
+      <View style={{width: tile.box, height: tile.box, borderRadius: tile.radius, alignItems: 'center', justifyContent: 'center',
+        backgroundColor: theme.colors.raisedBright}}>
+        <Icon name="i-server" size={tile.glyph} color={offline ? theme.colors.textTertiary : theme.colors.accentStrong}/>
+      </View>
+      <View style={{flex: 1, minWidth: 0, gap: 6}}>
+        <Text {...textLines(1)} style={[theme.type.bodyStrong, {color: theme.colors.text}]}>{name}</Text>
+        {subtitle && <Text {...textLines(1)} style={[theme.type.caption, {color: theme.colors.textTertiary}]}>{subtitle}</Text>}
+      </View>
+      {owner && <View style={{paddingHorizontal: 14, paddingVertical: 5, borderRadius: 999,
+        backgroundColor: `${accent}1F`, borderWidth: 1, borderColor: `${accent}38`}}>
+        <Text style={[theme.type.captionStrong, {color: theme.colors.accentStrong}]}>{owner}</Text>
+      </View>}
+      <Icon name="i-right" size={26} color={theme.colors.textTertiary}/>
+    </Focusable>;
+  }
+  const accent = theme.colors.accent ?? '#2f86bb';
+  return <Focusable accessibilityRole="button" focusTreatment="none" focusRadius={14}
+    disabled={disabled} preferredFocus={preferredFocus} accessibilityLabel={accessibilityLabel} onPress={onPress}
+    style={({focused, pressed}) => ({flexDirection: 'row', alignItems: 'center', gap: 12,
+      minHeight: 64, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 14, borderWidth: 1,
+      borderColor: focused ? theme.colors.accentStrong : theme.colors.lineStrong,
+      backgroundColor: pressed || focused ? theme.colors.raisedHigh : theme.colors.raised,
       opacity: offline ? .55 : 1})}>
-    <Icon name="i-server" size={22} color={theme.colors.textSecondary}/>
-    <View style={{flex: 1, gap: 2}}>
-      <View style={{flexDirection: 'row', alignItems: 'center', gap: 8}}><Text style={[theme.type.bodyStrong, {color: theme.colors.text}]}>{name}</Text>
-        {owner && <Text style={[theme.type.caption, {color: theme.colors.textSecondary}]}>{owner}</Text>}</View>
-      {subtitle && <Text style={[theme.type.caption, {color: theme.colors.textSecondary}]}>{subtitle}</Text>}
+    <View style={{width: 38, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: `${accent}1F`}}>
+      <Icon name="i-server" size={19} color={offline ? theme.colors.textTertiary : theme.colors.accentStrong}/>
     </View>
-    <Icon name="i-right" size={20} color={theme.colors.textTertiary}/>
+    <View style={{flex: 1, minWidth: 0, gap: 3}}>
+      <Text {...textLines(1)} style={[theme.type.bodyStrong, {color: theme.colors.text}]}>{name}</Text>
+      {subtitle && <Text {...textLines(1)} style={[theme.type.caption, {color: theme.colors.textSecondary}]}>{subtitle}</Text>}
+    </View>
+    {owner && <View style={{paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999,
+      backgroundColor: `${accent}1F`}}>
+      <Text style={[theme.type.captionStrong, {color: theme.colors.accentStrong}]}>{owner}</Text>
+    </View>}
+    <Icon name="i-right" size={16} color={theme.colors.textTertiary}/>
   </Focusable>;
 }

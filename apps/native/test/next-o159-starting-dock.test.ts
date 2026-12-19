@@ -44,9 +44,10 @@ test('O-159 StartingDock: spinner + Stop only (no Play/Pause/progress/scrub) and
       const all = nodes(tree);
       if (isTV) {
         assert.equal(tree.props.style.position, 'absolute', 'TV starting surface fills the screen');
-        assert.equal(tree.props.style.inset, 0, 'TV starting surface renders full-screen, never a top-right mini-pill');
-        assert.equal(tree.props.style.top, undefined);
-        assert.equal(tree.props.style.right, undefined);
+        assert.equal(tree.props.style.top, 0, 'TV starting surface renders full-screen, never a top-right mini-pill');
+        assert.equal(tree.props.style.right, 0);
+        assert.equal(tree.props.style.bottom, 0);
+        assert.equal(tree.props.style.left, 0);
       } else {
         assert.equal(tree.props.style.position, 'absolute');
         assert.equal(typeof tree.props.style.bottom, 'number', 'touch starting dock stays anchored to the bottom bar');
