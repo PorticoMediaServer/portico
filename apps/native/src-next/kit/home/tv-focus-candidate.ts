@@ -23,7 +23,7 @@ export function tvFocusHeroCandidate(
   // On episode items (Continue Watching / Up Next), surface the compact S1 E2 code first
   // in the metadata row and omit redundant show season count ("1 season").
   const baseFacts = entry.kind === 'episode'
-    ? rawFacts.filter(part => part.id !== 'seasons')
+    ? rawFacts.filter(part => part.id !== 'season-count' && part.id !== 'seasons')
     : rawFacts;
   const rating = entry.contentRating?.trim();
   let facts: readonly FactPart[] = baseFacts;
