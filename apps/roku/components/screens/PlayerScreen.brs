@@ -51,6 +51,7 @@ sub init()
     m.duration = 0
     m.ended = false
     m.failed = false     ' the Playback failed page is up
+    m.fetchingEndedId = invalid
     m.sheetOpen = false  ' a side sheet is open over the picture: keep m.controls hidden (UX-10)
     m.restarts = 0       ' consecutive 404 session restarts since playback last ran
     m.clock = createObject("roTimespan")
@@ -566,6 +567,7 @@ sub onCloseNow()
     stopSession()
     m.video.control = "stop"
     releasePlayerResources()
+    m.fetchingEndedId = invalid
     m.session = invalid
 end sub
 
@@ -955,6 +957,7 @@ sub onChanged(event as object)
         if ctx.seq <> invalid and ctx.seq <> curSeq("change") then return
     end if
     if not result.ok
+        if handleSessionLease(result) then return
         raise()
         return
     end if
@@ -1139,52 +1142,112 @@ sub again()
     api("GET", "/v1/playback/sessions/" + m.session.id, invalid, "onRecheck", {id: m.session.id, failed: true})
 end sub
 
-' Shared lease/session error classifier for onProgress, onRecheck (GET), and onFailureAnswer.
-' Returns {action: "none"|"fail"|"restart", message: string}.
+function trimText(value as dynamic) as string
+    if value = invalid then return ""
+    if getInterface(value, "ifString") = invalid then return ""
+    return value.trim()
+end function
+
+' Extracts an explicit stop reason / owner message if carried directly on an error or payload object.
+function explicitStopReason(obj as dynamic) as string
+    if obj = invalid or type(obj) <> "roAssociativeArray" then return ""
+    for each key in ["stop_reason", "stopReason"]
+        s = trimText(obj[key])
+        if s <> "" then return s
+    end for
+    if obj.end <> invalid and type(obj.end) = "roAssociativeArray"
+        for each key in ["message", "stop_reason", "stopReason"]
+            s = trimText(obj.end[key])
+            if s <> "" then return s
+        end for
+    end if
+    if obj.details <> invalid and type(obj.details) = "roAssociativeArray"
+        for each key in ["stop_reason", "stopReason", "message"]
+            s = trimText(obj.details[key])
+            if s <> "" then return s
+        end for
+    end if
+    return ""
+end function
+
+' Shared lease/session error classifier for onProgress, onRecheck (GET), onChanged, onSeekAnswer, and onFailureAnswer.
+' Returns {action: "none"|"fail"|"restart", title: string, message: string, fetchEnded: boolean}.
 function sessionLeaseOutcome(result as object, isLive as boolean) as object
     fallback = "This title could not be played on this TV."
     if isLive then fallback = "This channel could not be played on this TV."
     if result.ok and result.data <> invalid and result.data.state = "ended"
+        title = "Playback failed"
+        reason = ""
         message = ""
-        if result.data.end <> invalid and result.data.end.message <> invalid then message = result.data.end.message
-        if message = ""
+        if result.data.end <> invalid and type(result.data.end) = "roAssociativeArray"
+            reason = trimText(result.data.end.reason)
+            message = trimText(result.data.end.message)
+            if message = "" then message = trimText(result.data.end.stop_reason)
+            if message = "" then message = trimText(result.data.end.stopReason)
+        end if
+        if message = "" then message = explicitStopReason(result.data)
+        if reason = "terminated" or (result.data.end <> invalid and (trimText(result.data.end.stop_reason) <> "" or trimText(result.data.end.stopReason) <> ""))
+            title = "Playback stopped"
+            if message = "" then message = "The server owner stopped this playback."
+        else if message = ""
             if isLive then message = "This channel stopped playing." else message = "This playback session ended."
         end if
-        return {action: "fail", message: message}
+        return {action: "fail", title: title, message: message, fetchEnded: false}
     end if
     if result.status = 403
+        stopMsg = explicitStopReason(result.error)
+        if stopMsg = "" then stopMsg = explicitStopReason(result.data)
+        if stopMsg <> "" then return {action: "fail", title: "Playback stopped", message: stopMsg, fetchEnded: false}
         message = ""
-        if result.error <> invalid and result.error.message <> invalid then message = result.error.message
+        if result.error <> invalid then message = trimText(result.error.message)
         if message = "" then message = "You can’t play this right now."
-        return {action: "fail", message: message}
+        return {action: "fail", title: "Playback failed", message: message, fetchEnded: false}
     end if
     if result.status = 410
+        stopMsg = explicitStopReason(result.error)
+        if stopMsg = "" then stopMsg = explicitStopReason(result.data)
+        if stopMsg <> "" then return {action: "fail", title: "Playback stopped", message: stopMsg, fetchEnded: false}
         message = ""
-        if result.error <> invalid and result.error.message <> invalid then message = result.error.message
+        if result.error <> invalid then message = trimText(result.error.message)
         if message = ""
             if isLive then message = "This channel stopped playing." else message = "This playback session ended."
         end if
-        return {action: "fail", message: message}
+        return {action: "fail", title: "Playback failed", message: message, fetchEnded: true}
     end if
     if result.status = 404
-        return {action: "restart", message: fallback}
+        return {action: "restart", title: "Playback failed", message: fallback, fetchEnded: false}
     end if
-    return {action: "none", message: ""}
+    return {action: "none", title: "", message: "", fetchEnded: false}
 end function
 
-function handleSessionLease(result as object) as boolean
+function handleSessionLease(result as object, allowEndedFetch = true as boolean) as boolean
     outcome = sessionLeaseOutcome(result, m.live = true)
     if outcome.action = "none" then return false
     if outcome.action = "fail"
+        ' HTTP 410 session_ended on PUT /progress or PATCH omits the owner's custom stop message;
+        ' read GET /v1/playback/sessions/{id} once to retrieve end.reason and end.message.
+        if allowEndedFetch and outcome.fetchEnded = true and m.session <> invalid and m.session.id <> invalid and m.session.id <> ""
+            sid = m.session.id
+            if m.fetchingEndedId <> sid
+                m.fetchingEndedId = sid
+                if m.report <> invalid then m.report.control = "stop"
+                if m.tick <> invalid then m.tick.control = "stop"
+                if m.video <> invalid then m.video.control = "stop"
+                api("GET", "/v1/playback/sessions/" + sid, invalid, "onSessionEndedRead", {id: sid, fallback: outcome.message, title: outcome.title})
+            end if
+            return true
+        end if
+        m.fetchingEndedId = invalid
         m.session = invalid
-        fail(outcome.message)
+        fail(outcome.message, outcome.title)
         return true
     end if
     ' 404: session vanished (e.g. server restarted) — restart cleanly up to 2 times.
     if m.restarts = invalid then m.restarts = 0
     if m.restarts >= 2
+        m.fetchingEndedId = invalid
         m.session = invalid
-        fail(outcome.message)
+        fail(outcome.message, outcome.title)
         return true
     end if
     m.restarts = m.restarts + 1
@@ -1194,12 +1257,29 @@ function handleSessionLease(result as object) as boolean
         if at <= 0 and m.last > 0 then at = m.last
         m.resumeAt = int(at * 1000)
     end if
+    m.fetchingEndedId = invalid
     m.session = invalid
     m.startKey = invalid
     m.video.control = "stop"
     start()
     return true
 end function
+
+sub onSessionEndedRead(event as object)
+    ctx = eventCtx(event)
+    if m.ended or ctx = invalid or m.fetchingEndedId <> ctx.id then return
+    m.fetchingEndedId = invalid
+    m.session = invalid
+    result = event.getData()
+    if result.ok and result.data <> invalid and result.data.state = "ended"
+        outcome = sessionLeaseOutcome(result, m.live = true)
+        fail(outcome.message, outcome.title)
+        return
+    end if
+    title = "Playback failed"
+    if ctx.title <> invalid and ctx.title <> "" then title = ctx.title
+    fail(ctx.fallback, title)
+end sub
 
 ' The session as the server has it now. A newer stream than the one loaded is played from where
 ' the picture was. Otherwise, after a failure, the server is told the player could not play this;
@@ -1208,7 +1288,7 @@ sub onRecheck(event as object)
     result = event.getData()
     ctx = event.getRoSGNode().ctx
     if m.session = invalid or m.ended or ctx.id <> m.session.id then return
-    if handleSessionLease(result) then return
+    if handleSessionLease(result, false) then return
     if result.ok and result.data <> invalid and result.data.presentation <> invalid and result.data.presentation.generation <> m.presentation.generation
         m.session = result.data
         p = m.session.presentation
@@ -1368,6 +1448,7 @@ sub leave(tell as boolean)
     if tell then stopSession()
     m.video.control = "stop"
     releasePlayerResources()
+    m.fetchingEndedId = invalid
     m.session = invalid
     m.top.closed = true
 end sub
@@ -1423,15 +1504,16 @@ sub onVideoState()
     end if
 end sub
 
-' Playback failed (states frame 11): the title and where it stopped stay on screen, focus starts on
-' Try again, which picks up at the saved place; Back leaves the player.
-sub fail(message as string)
+' Playback failed / stopped (states frame 11): hides the HUD so Try again never overlaps the
+' seek bar or timestamps; focus starts on Try again, which picks up at the saved place; Back leaves.
+sub fail(message as string, title = "Playback failed" as string)
     busy(invalid)
     for each timer in [m.report, m.tick, m.hide, m.retry, m.again, m.settle]
         timer.control = "stop"
     end for
     m.video.control = "stop"
     m.failed = true
+    m.fetchingEndedId = invalid
     closeOptions()
     if m.miniGuide <> invalid
         m.miniGuide.visible = false
@@ -1443,12 +1525,21 @@ sub fail(message as string)
     hidePrompt()
     hideUndo()
     cancelScrub()
-    m.controls.visible = true
-    paint()
+    if m.controls <> invalid then m.controls.visible = false
+    if m.ring <> invalid then m.ring.visible = false
     ' live has no place to keep: Try again joins the channel live
-    if m.last > 0 and m.live <> true then message = message + " Your place is saved at " + clockText(m.last) + ", so Try again picks up right there."
+    if m.last > 0 and m.live <> true
+        trimmed = message.trim()
+        if trimmed <> ""
+            tail = right(trimmed, 1)
+            if tail <> "." and tail <> "!" and tail <> "?" then trimmed = trimmed + "."
+            message = trimmed + " Your place is saved at " + clockText(m.last) + ", so Try again picks up right there."
+        else
+            message = "Your place is saved at " + clockText(m.last) + ", so Try again picks up right there."
+        end if
+    end if
     m.notice.icon = "warning"
-    m.notice.title = "Playback failed"
+    m.notice.title = title
     m.notice.body = message
     logApp("error", "playback", "failed: item " + m.top.item.id + ", Roku Video error " + m.video.errorCode.toStr())
     m.notice.buttons = [{id: "retry", text: "Try again", icon: "refresh"}]
@@ -1462,6 +1553,7 @@ sub onNotice(event as object)
     m.notice.visible = false
     m.notice.active = false
     m.failed = false
+    m.fetchingEndedId = invalid
     m.controls.visible = false
     hideTrickplay(false)
     m.tries = 0
@@ -2253,6 +2345,7 @@ sub fresh()
     m.dismissed = {}
     m.promptKey = ""
     m.startKey = invalid
+    m.fetchingEndedId = invalid
     resetTrickplay()
 end sub
 
@@ -2331,10 +2424,21 @@ sub layoutCard()
     sub_ = m.top.findNode("unSub")
     when = m.top.findNode("unWhen")
     whenTime = m.top.findNode("unWhenTime")
+    hasTime = (whenTime.text <> "")
+    ' When a countdown time follows ("Starts in 0:20" / "Playing in 5s"), let unWhen size to its
+    ' own text so boundingRect().width measures the prefix instead of the 350 px wrap box.
+    if hasTime
+        when.wrap = false
+        when.width = 0
+    else
+        when.width = 350
+        when.wrap = true
+        when.maxLines = 2
+    end if
     titleHeight = title.boundingRect().height
     whenHeight = 0
-    if when.text <> "" or whenTime.text <> "" then whenHeight = 10 + when.boundingRect().height
-    if when.text = "" and whenTime.text <> "" then whenHeight = 10 + whenTime.boundingRect().height
+    if when.text <> "" or hasTime then whenHeight = 10 + when.boundingRect().height
+    if when.text = "" and hasTime then whenHeight = 10 + whenTime.boundingRect().height
     words = 24 + 6 + titleHeight + 4 + 27 + whenHeight
     top = 26
     if words < 144 then top = 26 + (144 - words) / 2
@@ -2344,7 +2448,9 @@ sub layoutCard()
     sub_.translation = [306, y]
     y = y + 27 + 10
     when.translation = [306, y]
-    whenTime.translation = [306 + when.boundingRect().width + 6, y]
+    whenTimeX = 306
+    if when.text <> "" then whenTimeX = 306 + when.boundingRect().width + 8
+    whenTime.translation = [whenTimeX, y]
     bottom = top + words
     if bottom < 26 + 144 then bottom = 26 + 144
     track = m.top.findNode("unTrack")
@@ -2850,6 +2956,9 @@ sub onSeekAnswer(event as object)
     if ctx <> invalid
         if ctx.sessionId <> invalid and ctx.sessionId <> m.session.id then return
         if ctx.seq <> invalid and ctx.seq <> curSeq("seek") then return
+    end if
+    if not result.ok
+        if handleSessionLease(result) then return
     end if
     target = 0.0
     if ctx <> invalid and ctx.target <> invalid then target = ctx.target

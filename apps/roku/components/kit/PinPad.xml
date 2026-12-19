@@ -10,6 +10,8 @@
     <field id="extra" type="string" onChange="reset"/>
     <field id="active" type="boolean" alwaysNotify="true" onChange="onActive"/>
     <field id="entered" type="string" alwaysNotify="true"/>
+    <!-- Fires when the viewer starts typing a digit so screens can clear a prior error message. -->
+    <field id="typing" type="boolean" alwaysNotify="true"/>
     <field id="extraPressed" type="boolean" alwaysNotify="true"/>
     <!-- Set true after a wrong entry: the boxes show the error colour, then empty. -->
     <field id="wrong" type="boolean" alwaysNotify="true" onChange="onWrong"/>

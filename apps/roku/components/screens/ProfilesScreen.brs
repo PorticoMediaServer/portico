@@ -50,8 +50,9 @@ sub init()
     setType(m.top.findNode("pinTitle"), "pinTitle", c.text)
     setType(m.top.findNode("pinName"), "lede", c.textSecondary)
     setType(m.top.findNode("pinInitial"), "faceInitial", c.text)
-    setType(m.pinNote, "body", c.textSecondary)
+    setType(m.pinNote, "body", c.danger)
     m.pad.observeField("entered", "onPin")
+    m.pad.observeField("typing", "onPinTyping")
     m.pad.observeField("extraPressed", "onForgot")
     m.cells = []
     m.shift = 0
@@ -187,8 +188,9 @@ sub onSelected(event as object)
     result = event.getData()
     if result.ok and result.data.accessToken <> invalid
         m.top.chosen = {session: result.data, profile: m.top.profiles[m.focus], pinToken: result.data.pinToken}
-    else if m.stage = "pin" and result.error.code = "profile_pin_invalid"
+    else if m.stage = "pin" and result.error <> invalid and result.error.code = "profile_pin_invalid"
         m.pad.wrong = true
+        m.pinNote.text = "That PIN isn't right. Try again."
     else if m.stage = "pin"
         ' any other refusal (too many tries, a limit on the account) is not a wrong PIN: give the reason
         m.pinNote.text = result.error.message
@@ -219,6 +221,10 @@ end sub
 
 sub onPin(event as object)
     choose(event.getData())
+end sub
+
+sub onPinTyping()
+    if m.pinNote <> invalid and m.pinNote.text <> "" then m.pinNote.text = ""
 end sub
 
 ' Forgot PIN? on a TV hands over to a phone or computer, as the other TV apps do: setting a new PIN

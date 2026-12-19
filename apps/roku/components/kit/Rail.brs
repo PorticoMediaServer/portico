@@ -49,6 +49,9 @@ function makeRow(parent as object, y as integer, entry as object) as object
     bar.height = 28
     bar.translation = [56, 22]
     bar.color = colours().accent
+    face = invalid
+    initial = invalid
+    fallback = invalid
     if entry.icon = "profile"
         face = row.createChild("Poster")
         face.uri = "pkg:/images/round-20.9.png"
@@ -62,6 +65,12 @@ function makeRow(parent as object, y as integer, entry as object) as object
         initial.horizAlign = "center"
         initial.vertAlign = "center"
         setType(initial, "tag", colours().text)
+        fallback = row.createChild("Poster")
+        fallback.uri = "pkg:/images/i-profile-28.png"
+        fallback.width = 28
+        fallback.height = 28
+        fallback.translation = [90, 22]
+        fallback.visible = false
     else
         icon = row.createChild("Poster")
         icon.uri = "pkg:/images/i-" + entry.icon + "-32.png"
@@ -76,7 +85,7 @@ function makeRow(parent as object, y as integer, entry as object) as object
     label.vertAlign = "center"
     label.text = entry.label
     setType(label, "nav")
-    return {id: entry.id, node: row, bar: bar, icon: row.getChild(1), label: label, y: y, h: 72}
+    return {id: entry.id, node: row, bar: bar, icon: row.getChild(1), face: face, initial: initial, fallback: fallback, label: label, y: y, h: 72}
 end function
 
 ' Canonical UX-4 grouping: Search -> Home -> Saved at top, [Libraries + Live TV] as peers in the middle.
@@ -169,11 +178,19 @@ end sub
 sub onProfile()
     if m.profileRow = invalid then return
     row = m.profileRow
-    name = m.top.profileName
-    row.label.text = name
-    row.node.getChild(1).visible = (name <> "")       ' no face until the profile is known
-    if m.top.profileColour <> "" then row.node.getChild(1).blendColor = m.top.profileColour
-    row.node.getChild(2).text = ucase(left(name, 1))
+    name = ""
+    if m.top.profileName <> invalid then name = m.top.profileName.trim()
+    hasName = (name <> "")
+    if hasName then row.label.text = name else row.label.text = "Profile"
+    if row.face <> invalid
+        row.face.visible = hasName
+        if hasName and m.top.profileColour <> "" then row.face.blendColor = m.top.profileColour
+    end if
+    if row.initial <> invalid
+        row.initial.visible = hasName
+        if hasName then row.initial.text = ucase(left(name, 1)) else row.initial.text = ""
+    end if
+    if row.fallback <> invalid then row.fallback.visible = not hasName
 end sub
 
 sub onCurrent()
@@ -305,7 +322,11 @@ sub paint()
         tint = c.textTertiary
         if isCurrent or hasFocus then tint = c.text
         row.label.color = tint
-        if row.id <> "profile" then row.icon.blendColor = tint
+        if row.id <> "profile"
+            row.icon.blendColor = tint
+        else if row.fallback <> invalid
+            row.fallback.blendColor = tint
+        end if
     end for
     m.plate.visible = m.open
     m.ring.visible = m.open

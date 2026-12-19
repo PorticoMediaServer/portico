@@ -100,9 +100,9 @@ function applyBox() as boolean
     m.plate.width = w
     m.plate.height = h
     m.madeRule.width = w * 0.09
-    m.madeRule.translation = [w * 0.13, w * 0.12]
-    m.madeTitle.width = w * 0.76
-    m.madeTitle.translation = [w * 0.13, w * 0.12 + w * 0.077]
+    m.madeRule.translation = [w * 0.10, w * 0.12]
+    m.madeTitle.width = w * 0.80
+    m.madeTitle.translation = [w * 0.10, w * 0.12 + w * 0.077]
     m.madeGlyph.width = w
     m.madeGlyph.translation = [0, h - 128]
     maskUri = "pkg:/images/mask-" + int(w).toStr() + "x" + int(h).toStr() + ".png"
@@ -232,7 +232,7 @@ sub onContent()
             if m.art.uri <> wantArt then m.art.uri = wantArt
             ' (a grid's card words it under the cover too, but the cover carries the name: rule 12)
             if not overlay and (not under or item.oneLine = true)
-                m.madeTitle.text = item.title
+                fitMadeTitle(item.title)
                 m.madeGlyph.text = ucase(left(item.title, 1))
             end if
         else
@@ -412,6 +412,38 @@ sub grow(s as float)
     m.shade.width = w
     m.shade.height = h * 0.62
     m.shade.translation = [0, h - h * 0.62]
+end sub
+
+' Steps a generated cover's title down when a single word would exceed the card's text width and
+' break mid-word (e.g. "Brotherhood" on a 200 px grid card).
+sub fitMadeTitle(text as string)
+    c = colours()
+    maxW = m.w * 0.80
+    roles = ["coverTitle", "cardTitle", "badge"]
+    for i = 0 to roles.count() - 1
+        setType(m.madeTitle, roles[i], c.text)
+        fits = true
+        if i < roles.count() - 1 and maxW > 0
+            m.madeTitle.wrap = false
+            m.madeTitle.width = 0
+            for each word in text.split(" ")
+                if word <> ""
+                    m.madeTitle.text = word
+                    if m.madeTitle.boundingRect().width > maxW
+                        fits = false
+                        exit for
+                    end if
+                end if
+            end for
+        end if
+        if fits
+            m.madeTitle.text = text
+            m.madeTitle.width = maxW
+            m.madeTitle.wrap = true
+            m.madeTitle.maxLines = 5
+            return
+        end if
+    end for
 end sub
 
 ' The cut is made a hundredth of a pixel taller or back again: a real change, so it is drawn anew.

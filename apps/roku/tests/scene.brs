@@ -122,10 +122,12 @@ sub main()
     end for
     check("onLibrariesAgain appends Live TV once as peer library without resetting current", ids2.join(",") = "search,home,saved,lib_movies,lib_tv,live" and m.rail.current = "lib_movies")
 
-    ' Poster-only titles set both rounded poster and blurred ambient backdrop wash
+    ' Poster-only titles set both rounded poster and blurred ambient backdrop wash; square covers set posterSquare=true
     m.global.looks = {showBackdrops: true, reduceMotion: false}
     setArt("poster|/v1/images/p1")
-    check("poster-only art drives both ambient backdrop wash and poster", m.backdrop.art = "ambient:/v1/images/p1" and m.backdrop.poster = "img:/v1/images/p1:240x360")
+    check("poster-only art drives both ambient backdrop wash and poster", m.backdrop.art = "ambient:/v1/images/p1" and m.backdrop.poster = "img:/v1/images/p1:240x360" and m.backdrop.posterSquare = false)
+    setArt("square|/v1/images/ab1")
+    check("square cover art sets posterSquare=true with 280x280 imageUrl", m.backdrop.art = "ambient:/v1/images/ab1" and m.backdrop.poster = "img:/v1/images/ab1:280x280" and m.backdrop.posterSquare = true)
 
     ' P3a: Navigation soak — push/pop x 20 triggers cleanup + unobserveField on every popped screen,
     ' show() cleans up buried stack screens too, and PlayerScreen clears/restores Backdrop art.
@@ -330,6 +332,19 @@ sub main()
     useProfile({profile: {id: "p_main", name: "Main", isPrimary: true}, session: {accessToken: "at_main"}})
     onMe({data: {ok: true, data: {role: "owner", account: {role: "owner"}, profile: {id: "p_main", name: "Main", color: "blue", isPrimary: true}, rememberProfiles: true}}, getData: function() as object : return m.data : end function})
     check("switching back to primary Owner profile restores owner role", m.role = "owner" and m.entered = true)
+
+    ' BUG-074(a): Offline profile menu falls back to "Profile" title and exposes "Switch server" -> opens SettingsScreen on servers page
+    m.rail.profileName = ""
+    m.screens = makeScreens()
+    m.sheet = {visible: false, active: false, model: invalid, hasField: function(f as string) as boolean : return false : end function}
+    openProfileMenu("")
+    hasSwitchServerRow = false
+    for each r in m.sheet.model.rows
+        if r.id = "switchServer" then hasSwitchServerRow = true
+    end for
+    check("offline openProfileMenu uses Profile title fallback and includes Switch server row", m.sheet.model.title = "Profile" and hasSwitchServerRow = true)
+    onSheetChosen({getData: function() as string : return "switchServer" : end function})
+    check("choosing Switch server from profile menu opens SettingsScreen on servers page", m.screen.subtype() = "SettingsScreen" and m.screen.initialPage = "servers" and m.rail.current = "settings")
 
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub

@@ -82,6 +82,7 @@ sub init()
     m.top.findNode("again").observeField("fire", "startSession")
     m.clock = createObject("roTimespan")
     m.session = invalid
+    m.fetchingEndedId = invalid
     m.queue = invalid
     m.upNext = []
     m.chapters = []
@@ -200,11 +201,50 @@ function clockOf(seconds as float) as string
     return mins.toStr() + ":" + text
 end function
 
+' True when every space-separated word in `text` fits inside `maxW` at `label`'s current font
+' (so Roku's word wrap never splits a single word across two lines).
+function audioWordsFit(label as object, text as string, maxW as integer) as boolean
+    label.wrap = false
+    label.width = 0
+    for each word in text.split(" ")
+        if word <> ""
+            label.text = word
+            if label.boundingRect().width > maxW then return false
+        end if
+    end for
+    return true
+end function
+
+' Steps the Now Playing title down from display (96 px) when any single word would break mid-word
+' or the title would overflow two lines inside `maxW`.
+sub fitAudioTitle(label as object, text as string, maxW as integer)
+    c = colours()
+    tiers = [["display", -22], ["authTitle", -18], ["pageTitle", -14], ["title", -8]]
+    for i = 0 to tiers.count() - 1
+        role = tiers[i][0]
+        spacing = tiers[i][1]
+        setType(label, role, c.text)
+        label.wrap = false
+        label.width = 0
+        label.lineSpacing = 0
+        label.text = text
+        fullW = label.boundingRect().width
+        if i = tiers.count() - 1 or (fullW <= maxW * 1.85 and audioWordsFit(label, text, maxW))
+            label.text = text
+            label.width = maxW
+            label.wrap = true
+            label.maxLines = 2
+            label.lineSpacing = spacing
+            return
+        end if
+    end for
+end sub
+
 ' The title slot: the song over its artist and album, two lines at most, set on the slot's foot.
 sub drawItem(entry as object)
     f = m.f
     title = m.top.findNode("title")
-    title.text = entry.title
+    fitAudioTitle(title, entry.title, f.titleWidth)
     artist = m.top.findNode("artist")
     artist.text = ""
     if entry.rootTitle <> invalid then artist.text = entry.rootTitle else if m.author <> invalid then artist.text = m.author
@@ -916,18 +956,34 @@ sub onProgress(event as object)
     ctx = event.getRoSGNode().ctx
     if m.session = invalid or ctx = invalid or ctx.id <> m.session.id then return
     if result.ok and result.data <> invalid and result.data.state = "ended"
-        msg = "This playback session ended."
-        if result.data.end <> invalid and result.data.end.message <> invalid and result.data.end.message <> "" then msg = result.data.end.message
-        m.session = invalid
-        showError(msg)
-    else if result.status = 403 or result.status = 410
-        msg = "This playback session ended."
-        if result.status = 403 then msg = "You can’t play this right now."
+        showEndedSession(result.data, "This playback session ended.")
+    else if result.status = 403
+        msg = "You can’t play this right now."
         if result.error <> invalid and result.error.message <> invalid and result.error.message <> "" then msg = result.error.message
+        m.fetchingEndedId = invalid
         m.session = invalid
         showError(msg)
+    else if result.status = 410
+        stopMsg = audioExplicitStopReason(result.error)
+        if stopMsg = "" then stopMsg = audioExplicitStopReason(result.data)
+        if stopMsg <> ""
+            m.fetchingEndedId = invalid
+            m.session = invalid
+            showError(stopMsg, "Playback stopped")
+            return
+        end if
+        fallback = "This playback session ended."
+        if result.error <> invalid and result.error.message <> invalid and result.error.message <> "" then fallback = result.error.message
+        sid = m.session.id
+        if m.fetchingEndedId <> sid
+            m.fetchingEndedId = sid
+            m.top.findNode("report").control = "stop"
+            m.audio.control = "stop"
+            api("GET", "/v1/playback/sessions/" + sid, invalid, "onSessionEndedRead", {id: sid, fallback: fallback})
+        end if
     else if result.status = 404
         if m.restarts >= 2
+            m.fetchingEndedId = invalid
             m.session = invalid
             showError("This track could not be played on this TV.")
             return
@@ -935,10 +991,57 @@ sub onProgress(event as object)
         m.restarts = m.restarts + 1
         m.top.findNode("report").control = "stop"
         m.resumeAtMs = int(here() * 1000)
+        m.fetchingEndedId = invalid
         m.session = invalid
         m.startKey = invalid
         m.audio.control = "stop"
         startSession()
+    end if
+end sub
+
+function audioExplicitStopReason(obj as dynamic) as string
+    if obj = invalid or type(obj) <> "roAssociativeArray" then return ""
+    for each key in ["stop_reason", "stopReason"]
+        if obj[key] <> invalid and getInterface(obj[key], "ifString") <> invalid and obj[key].trim() <> "" then return obj[key].trim()
+    end for
+    if obj.end <> invalid and type(obj.end) = "roAssociativeArray"
+        for each key in ["message", "stop_reason", "stopReason"]
+            if obj.end[key] <> invalid and getInterface(obj.end[key], "ifString") <> invalid and obj.end[key].trim() <> "" then return obj.end[key].trim()
+        end for
+    end if
+    return ""
+end function
+
+sub showEndedSession(data as object, fallback as string)
+    title = "Playback failed"
+    msg = ""
+    reason = ""
+    if data.end <> invalid and type(data.end) = "roAssociativeArray"
+        if data.end.reason <> invalid and getInterface(data.end.reason, "ifString") <> invalid then reason = data.end.reason.trim()
+        if data.end.message <> invalid and getInterface(data.end.message, "ifString") <> invalid then msg = data.end.message.trim()
+    end if
+    if msg = "" then msg = audioExplicitStopReason(data)
+    if reason = "terminated"
+        title = "Playback stopped"
+        if msg = "" then msg = "The server owner stopped this playback."
+    else if msg = ""
+        msg = fallback
+    end if
+    m.fetchingEndedId = invalid
+    m.session = invalid
+    showError(msg, title)
+end sub
+
+sub onSessionEndedRead(event as object)
+    ctx = eventCtx(event)
+    if ctx = invalid or m.fetchingEndedId <> ctx.id then return
+    m.fetchingEndedId = invalid
+    m.session = invalid
+    result = event.getData()
+    if result.ok and result.data <> invalid and result.data.state = "ended"
+        showEndedSession(result.data, ctx.fallback)
+    else
+        showError(ctx.fallback)
     end if
 end sub
 
@@ -948,6 +1051,7 @@ end sub
 ' The session ends with where the song got to and the time played, in one step (as the video player does).
 sub stopSession()
     nextSeq("session")
+    m.fetchingEndedId = invalid
     m.top.findNode("report").control = "stop"
     if m.session = invalid then return
     body = {positionMs: int(here() * 1000)}
@@ -968,12 +1072,12 @@ sub showNoticeUi(showing as boolean)
     m.notice.visible = showing
 end sub
 
-sub showError(message as string)
+sub showError(message as string, title = "Playback failed" as string)
     m.top.findNode("report").control = "stop"
     m.top.findNode("again").control = "stop"
     m.audio.control = "stop"
     m.notice.icon = "warning"
-    m.notice.title = "Playback failed"
+    m.notice.title = title
     m.notice.body = message
     m.notice.buttons = [{id: "retry", text: "Try again", icon: "refresh"}, {id: "close", text: "Close", icon: ""}]
     showNoticeUi(true)

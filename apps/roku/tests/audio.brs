@@ -115,6 +115,30 @@ sub main()
     onCommitted(ev({ok: true, status: 200, data: {session: {id: "ses_stale"}, queue: {id: "q_old"}}}, {queueId: "q_old", seq: 1}))
     check("stale onCommitted preserves current queue/session and deletes orphaned session", m.queue.id = "q_new" and m.session.id = "ses_new" and m.sent.count() = 1 and m.sent[0].method = "DELETE" and m.sent[0].path = "/v1/playback/sessions/ses_stale")
 
+    ' BUG-073(c): fitAudioTitle steps down font size when a single word would break mid-word
+    m._fonts = invalid
+    m.global = invalid
+    titleLbl = {
+        text: "", width: 0, wrap: false, maxLines: 1, lineSpacing: 0, color: "", font: invalid,
+        boundingRect: function() as object
+            sz = 96
+            if m.font <> invalid and m.font.size <> invalid then sz = m.font.size
+            return {width: int(len(m.text) * sz * 0.52), height: int(sz * 1.25)}
+        end function
+    }
+    fitAudioTitle(titleLbl, "Calibration Prelude", 500)
+    check("fitAudioTitle steps down from 96px display so Calibration never wraps mid-word", titleLbl.font.size < 96 and titleLbl.text = "Calibration Prelude" and titleLbl.width = 500 and titleLbl.wrap = true)
+    fitAudioTitle(titleLbl, "Dune", 500)
+    check("fitAudioTitle keeps 96px display for short titles", titleLbl.font.size = 96)
+
+    ' BUG-074(c): AudioScreen onProgress 410 fetches session end reason and surfaces owner stop message
+    setupAudio()
+    m.session = {id: "ses_audio_stop"}
+    onProgress(ev({ok: false, status: 410, error: {code: "session_ended", message: "This playback has ended."}}, {id: "ses_audio_stop"}))
+    check("AudioScreen onProgress 410 fetches GET /v1/playback/sessions/{id} for owner stop message", m.sent.count() = 1 and m.sent[0].path = "/v1/playback/sessions/ses_audio_stop" and m.sent[0].callback = "onSessionEndedRead")
+    onSessionEndedRead(ev({ok: true, status: 200, data: {state: "ended", end: {reason: "terminated", message: "Owner stopped music"}}}, m.sent[0].ctx))
+    check("AudioScreen onSessionEndedRead shows Playback stopped with owner message", m.notice.visible = true and m.notice.title = "Playback stopped" and m.notice.body = "Owner stopped music" and m.session = invalid)
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 

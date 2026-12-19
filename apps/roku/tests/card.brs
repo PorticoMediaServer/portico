@@ -51,6 +51,29 @@ sub main()
     onContent()
     check("invalid itemContent clears m.art.uri", m.art.uri = "")
 
+    ' 6. BUG-073(c): Generated cover title steps down when a long word would break mid-word ("Brotherhood")
+    m.madeTitle.boundingRect = function() as object
+        sz = 26
+        if m.font <> invalid and m.font.size <> invalid then sz = m.font.size
+        return {width: int(len(m.text) * sz * 0.62), height: int(sz * 1.2)}
+    end function
+    m.top.width = 228
+    m.top.height = 424
+    m.top.itemContent = {
+        id: "sh_fma", kind: "show", art: "", whole: false,
+        title: "Fullmetal Alchemist: Brotherhood", sub: "2009", progress: -1, badge: "",
+        overlay: false, under: true, oneLine: true, artHeight: 300, padX: 14, padY: 20
+    }
+    onContent()
+    check("generated cover steps down from 26px coverTitle when Brotherhood exceeds card width", m.madeTitle.font.size = 22 and m.madeTitle.text = "Fullmetal Alchemist: Brotherhood" and m.madeTitle.wrap = true)
+    m.top.itemContent = {
+        id: "sh_short", kind: "show", art: "", whole: false,
+        title: "Dune Part Two", sub: "2024", progress: -1, badge: "",
+        overlay: false, under: true, oneLine: true, artHeight: 300, padX: 14, padY: 20
+    }
+    onContent()
+    check("generated cover keeps 26px coverTitle when all words fit cleanly", m.madeTitle.font.size = 26)
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 

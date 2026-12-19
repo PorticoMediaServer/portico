@@ -66,8 +66,8 @@ echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/trickplay.brs source/Trickplay.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
-# AudioScreen: HLS/ogg/opus/aac streamFormat, lease expiry, one-shot startAtMs, error notice, seek keys.
-out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/audio.brs components/screens/AudioScreen.brs source/Present.brs source/Queue.brs 2>&1) || true
+# AudioScreen: HLS/ogg/opus/aac streamFormat, lease expiry, one-shot startAtMs, error notice, seek keys, title fitting.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/audio.brs components/screens/AudioScreen.brs source/Present.brs source/Queue.brs source/Theme.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # Rail: unified ordering (Search -> Home -> Saved, Libraries + Live TV, Settings -> Profile) and dividers.
@@ -120,5 +120,16 @@ echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # ServerScreen lazy active-tab fetching, brief in-memory caching, explicit refresh, and teardown cleanup.
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/serverscreen.brs components/screens/ServerScreen.brs source/Server.brs source/ServerPages.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# ProfilesScreen wrong-PIN error text & clear-on-typing, plus PinPad typing signal (BUG-074).
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/profiles.brs components/screens/ProfilesScreen.brs source/Theme.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/pinpad.brs components/kit/PinPad.brs source/Theme.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# SettingsScreen offline Switch server access (BUG-074).
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/settings.brs components/screens/SettingsScreen.brs source/Theme.brs source/Settings.brs source/Servers.brs source/Address.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
