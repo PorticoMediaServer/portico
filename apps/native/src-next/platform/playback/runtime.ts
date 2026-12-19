@@ -5,7 +5,7 @@ import {AppState, NativeModules, type View} from 'react-native';
 import type {RefObject} from 'react';
 import {startFailureHttp, type NativePlaybackStartFailure} from './start-failure';
 import {capacityRetryHttp, type NativePlaybackCapacityWait} from './capacity-retry';
-import {PlaybackService, type LocalSession, type PlaybackSession} from '../../../../../packages/client-core/src/index';
+import {PlaybackService, type LocalSession, type PlaybackSession, type PlaybackSnapshot} from '../../../../../packages/client-core/src/index';
 import {signInHolds} from './paint-authority';
 import {DetailService, type DetailProjection} from '../../../../../packages/client-core/src/detail';
 import type {ContentEntry} from '../../../../../packages/client-core/src/library-content';
@@ -144,7 +144,9 @@ export class NativePlaybackRuntime {
   private sourceEpoch = 0;
   private sourceController?: AbortController;
   private sourceKey = '';
+  private sourceValid?: () => boolean;
   private subtitleService?: SubtitleService;
+  private subtitleSession?: Session;
   private subtitleOff?: () => void;
   private fonts?: SubtitleFonts | 'pending';
   private fontsKey?: string;
@@ -799,6 +801,7 @@ export class NativePlaybackRuntime {
       } else if (state.phase === 'idle') this.subtitleStyles.clear();
       const key = state.session && state.itemId && (state.phase === 'starting' || state.phase === 'ready') ? `${state.intentId}/${state.session.id}/${state.session.generation}/${state.itemId}` : '';
       if (key !== this.sourceKey) this.selectSource(key);
+      else this.syncSubtitleService(state);
       this.applyOptions();
       this.publish();
     } finally {this.updating = false;}
@@ -839,8 +842,9 @@ export class NativePlaybackRuntime {
     this.recovery.retain(playback.session && (playback.phase === 'starting' || playback.phase === 'ready') ? `${playback.intentId}/${playback.playbackRun}` : undefined);
     this.audioTrackSelection.clear(); this.coordinator.setAudioTrack(null); this.coordinator.setLocalAudioTrack(null); this.localTracks = undefined;
     this.sourceController?.abort();
+    this.sourceValid = undefined;
     this.subtitleOff?.(); this.subtitleOff = undefined;
-    const subtitles = this.subtitleService; this.subtitleService = undefined; subtitles?.stop();
+    const subtitles = this.subtitleService; this.subtitleService = undefined; this.subtitleSession = undefined; subtitles?.stop();
     this.detailOff?.(); this.detailOff = undefined;
     this.detail?.service.dispose(); this.detail = undefined; this.fonts = undefined; this.fontsKey = undefined;
     const sourceSession = this.currentSession(), selected = this.options?.versions.find(value => value.id === sourceSession?.versionId);
@@ -866,10 +870,11 @@ export class NativePlaybackRuntime {
         && !current.channel && current.intentId === state.intentId && current.itemId === itemId
         && current.session?.id === state.session?.id && current.session?.generation === state.session?.generation;
     };
+    this.sourceValid = valid;
     // PB-5: a failed read keeps the options already shown and is tried once more after a moment.
     const readOptions = (retried: boolean): void => {
       void this.optionsClient.options(itemId, session?.versionId ? {versionId: session.versionId, ...(session.discTitle ? {discTitle: session.discTitle} : {})} : {}, controller.signal).then(value => {
-        if (!valid() || value.itemId !== itemId) return; this.options = value; void this.subtitleService?.refresh(); this.applyOptions(); this.publish();
+        if (!valid() || value.itemId !== itemId) return; this.options = value; this.subtitleSession = this.currentSession(); void this.subtitleService?.refresh(); this.applyOptions(); this.publish();
       }, () => {
         if (retried || !valid()) return;
         const setTimer = this.o.timers?.setTimer ?? ((run: () => void, ms: number) => setTimeout(run, ms));
@@ -910,16 +915,34 @@ export class NativePlaybackRuntime {
       });
       void detail.select({itemId, libraryId: item.libraryId});
     }).catch(() => {});
-    if (state.session && session?.kind === 'vod') {
-      // The plan is the session's own, from it and this title's playback options (as web makes it); read when either changes.
-      const service = new SubtitleService({request: this.request}, itemId, () => {
-        const playing = this.currentSession(), version = this.options?.versions.find(value => value.id === playing?.versionId);
-        return playing && version && playing.id === state.session!.id ? sessionSubtitlePlan(playing, version) : null;
-      });
-      this.subtitleService = service;
-      const offs = [service.subscribe(() => {if (valid()) {this.applyOptions(); this.publish();}})];
-      this.subtitleOff = () => {for (const off of offs) off();};
-      service.start();
+    this.attachSubtitleService(state, session, itemId, valid);
+  }
+
+  private attachSubtitleService(state: PlaybackSnapshot, session: Session | undefined, itemId: string, valid: () => boolean): void {
+    if (this.subtitleService || !state.session || session?.kind !== 'vod') return;
+    // The plan is the session's own, from it and this title's playback options (as web makes it); read when either changes.
+    const sessionId = state.session.id;
+    const service = new SubtitleService({request: this.request}, itemId, () => {
+      const playing = this.currentSession(), version = this.options?.versions.find(value => value.id === playing?.versionId);
+      return playing && version && playing.id === sessionId ? sessionSubtitlePlan(playing, version) : null;
+    });
+    this.subtitleService = service;
+    this.subtitleSession = session;
+    const offs = [service.subscribe(() => {if (!this.updating && valid()) {this.applyOptions(); this.publish();}})];
+    this.subtitleOff = () => {for (const off of offs) off();};
+    service.start();
+  }
+
+  private syncSubtitleService(state: PlaybackSnapshot): void {
+    if (!this.sourceKey || state.session?.mode === 'local' || state.channel || !state.itemId) return;
+    const current = this.currentSession();
+    if (!this.subtitleService) {
+      if (this.sourceValid) this.attachSubtitleService(state, current, state.itemId, this.sourceValid);
+      return;
+    }
+    if (current !== this.subtitleSession) {
+      this.subtitleSession = current;
+      void this.subtitleService.refresh();
     }
   }
 
@@ -1268,7 +1291,7 @@ export class NativePlaybackRuntime {
       if (!current() || !playing) return;
       const options = await this.optionsClient.options(fence.itemId, playing.versionId ? {versionId: playing.versionId, ...(playing.discTitle ? {discTitle: playing.discTitle} : {})} : {}, this.sourceController?.signal);
       if (!current() || options.itemId !== fence.itemId) return;
-      this.options = options; void service.refresh(); this.publish();
+      this.options = options; this.subtitleSession = this.currentSession(); void service.refresh(); this.publish();
       await this.change(fence, {subtitleTrackId: trackId});
     });
   };
@@ -1413,7 +1436,7 @@ export class NativePlaybackRuntime {
     this.http.dispose(); this.videoPolicy.dispose();
     const identity = this.snapshot.fence?.playback; if (identity) this.choices.stop(identity); this.subtitleStyles.clear();
     this.recovery.clear(); this.audioTrackSelection.clear(); this.localTracks = undefined;
-    this.subtitleOff?.(); this.subtitleService?.stop(); this.subtitleService = undefined;
+    this.subtitleOff?.(); this.subtitleService?.stop(); this.subtitleService = undefined; this.subtitleSession = undefined; this.sourceValid = undefined;
     this.detailOff?.(); this.detailOff = undefined;
     this.detail?.service.dispose(); this.detail = undefined;
     for (const off of this.offs.splice(0).reverse()) off();
