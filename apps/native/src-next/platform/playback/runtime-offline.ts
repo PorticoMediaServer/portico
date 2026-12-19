@@ -9,9 +9,9 @@ import type {NativeOfflinePlaybackLifetime} from './types';
 export const offlineContentKind = (kind: string | undefined) =>
   kind === 'movie' || kind === 'episode' || kind === 'song' || kind === 'audiobook_file' ? kind : undefined;
 
-const audioKind = (kind: string | undefined) => kind === 'song' || kind === 'track' || kind === 'audiobook_file' || kind === 'audiobook';
+const audioKind = (kind: string | undefined) => kind === 'song' || kind === 'track' || kind === 'audiobook_file' || kind === 'audiobook' || kind === 'book' || kind === 'chapter';
 const kindOf = (kind: string | undefined): 'video' | 'music' | 'audiobook' =>
-  kind === 'song' || kind === 'track' ? 'music' : kind === 'audiobook_file' || kind === 'audiobook' ? 'audiobook' : 'video';
+  kind === 'song' || kind === 'track' ? 'music' : kind === 'audiobook_file' || kind === 'audiobook' || kind === 'book' || kind === 'chapter' ? 'audiobook' : 'video';
 
 export type NativeOfflineHost = Readonly<{
   playback: PlaybackService;

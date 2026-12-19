@@ -84,7 +84,8 @@ export function AudiobookListening({snapshot, title, subtitleParts = [], cover, 
   // desktop-listen, audiobook player: under Speed, the whole book's time left at this speed; under
   // Sleep timer, when it stops. Each is drawn only from facts the player has.
   // phone-app 15: the chapter count (the whole book's, else this part's), and the bar over the playing chapter.
-  const chapterTotal = book ? book.chapters.length : chapters?.data?.status === 'available' ? chapters.data.totalCount : undefined;
+  const rawChapterTotal = book ? book.chapters.length : chapters?.data?.status === 'available' ? chapters.data.totalCount : undefined;
+  const chapterTotal = rawChapterTotal !== undefined && rawChapterTotal > 0 ? rawChapterTotal : undefined;
   const chapterBar = phone && active && active.endSeconds > active.startSeconds ? {offset: active.startSeconds, duration: active.endSeconds, chapters: [],
     bounds: bounds && Math.min(bounds.end, active.endSeconds) > Math.max(bounds.start, active.startSeconds) ? {start: Math.max(bounds.start, active.startSeconds), end: Math.min(bounds.end, active.endSeconds)} : null} : undefined;
   const bookLeft = book && active && 'number' in active ? book.chapters.slice(book.current + 1).reduce((sum, chapter) => sum + (chapter.endSeconds - chapter.startSeconds), Math.max(0, active.endSeconds - p.positionSeconds)) : undefined;
@@ -108,7 +109,7 @@ export function AudiobookListening({snapshot, title, subtitleParts = [], cover, 
       more={{icon: 'i-more', label: t('player.opt.menu'), disabled: !onShowPanel, onPress: show('options')}}
       icon="i-book" cover={<ListeningCover cover={cover} title={title}/>}
       title={title} byline={subtitleParts}
-      chapter={{label: active?.title ?? '', of: phone ? (chapterTotal !== undefined ? t('player.chapterTotal', {total: chapterTotal}) : '')
+      chapter={{label: active?.title ?? '', of: phone ? (chapterTotal !== undefined && active ? t('player.chapterTotal', {total: chapterTotal}) : '')
         : active ? t('player.clockOf', {position: watchClock(Math.max(0, p.positionSeconds - active.startSeconds)), duration: watchClock(active.endSeconds - active.startSeconds)}) : ''}}
       scrubber={<SeekLine variant="player" value={hi > lo ? (at - lo) / (hi - lo) : 0}
         marks={chapterBar || !(p.durationSeconds > 0) ? [] : ticks.map(chapter => ({id: String(chapter.startSeconds), kind: 'chapter' as const, start: chapter.startSeconds / p.durationSeconds, end: chapter.startSeconds / p.durationSeconds}))}
@@ -131,7 +132,7 @@ export function AudiobookListening({snapshot, title, subtitleParts = [], cover, 
       sleep={sleepChoices.length ? {icon: 'i-moon', label: t('player.opt.sleepTimer'), value: typeof sleepChoice === 'number' && sleepChoice > 0 ? t('duration.minutes', {minutes: sleepChoice}) : sleepChoiceLabel(sleepChoice),
         active: sleepChoice !== 0, ...(sleepStops ? {help: sleepStops} : {}), onPress: show('sleep'),
         choices: sleepChoices.map(choice => ({label: typeof choice === 'number' && choice > 0 ? t('next.kit.duration.minutes', {minutes: choice}) : sleepChoiceLabel(choice), selected: sleepChoiceValue(choice) === sleepChoiceValue(sleepChoice), onPress: () => onSleep(snapshot, choice)}))} : undefined}
-      chapters={phone ? {icon: 'i-chapters', label: t('player.opt.chapters'), value: chapterTotal !== undefined ? String(chapterTotal) : '', disabled: !onShowPanel || !chapters && !book, onPress: show('chapters')} : undefined}
+      chapters={phone ? {icon: 'i-chapters', label: t('player.opt.chapters'), value: chapterTotal !== undefined ? String(chapterTotal) : undefined, disabled: !onShowPanel || !chapters && !book, onPress: show('chapters')} : undefined}
       panel={phone ? undefined : <AudioPanelSurface label={t('player.opt.chapters')}><div className={styles.side}>
         {aside ?? <>
         <h2>{t('player.opt.chapters')}</h2>

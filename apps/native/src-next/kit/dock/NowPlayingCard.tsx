@@ -19,18 +19,20 @@ import type {DockAction, DockProgressSource, DockRenderOccupant, DockRenderProps
 import {registerBack} from '../navigation/back';
 
 const noProgressSubscribe = () => () => {};
+const isLiveProgressSource = (value: DockProgressSource | undefined): value is DockProgressSource =>
+  !!value && typeof value.subscribe === 'function' && typeof value.getPositionSeconds === 'function';
 
 /** Isolated progress strip for the quiet TV top-right pill so 2-4 Hz ticks never re-render NowPlayingCard. */
 function NowPlayingQuietProgress({occupant, progressSource, playing}: {occupant: DockRenderOccupant; progressSource?: DockProgressSource; playing: boolean}) {
-  const theme = useTheme();
+  const theme = useTheme(), liveSource = isLiveProgressSource(progressSource) ? progressSource : undefined;
   const readProgress = useCallback(() => {
-    if (!progressSource) return progressOf(occupant);
+    if (!liveSource) return progressOf(occupant);
     const bounds = seekBounds(occupant);
     if (!bounds) return undefined;
     const span = bounds.end - bounds.start;
-    return span > 0 ? Math.max(0, Math.min(1, (progressSource.getPositionSeconds() - bounds.start) / span)) : 0;
-  }, [occupant, progressSource]);
-  const progress = useSyncExternalStore(progressSource ? progressSource.subscribe : noProgressSubscribe, readProgress);
+    return span > 0 ? Math.max(0, Math.min(1, (liveSource.getPositionSeconds() - bounds.start) / span)) : 0;
+  }, [occupant, liveSource]);
+  const progress = useSyncExternalStore(liveSource ? liveSource.subscribe : noProgressSubscribe, readProgress);
   if (progress === undefined) return null;
   return <View pointerEvents="none" style={{position: 'absolute', left: 0, right: 0, bottom: 0, height: 4, backgroundColor: alpha(theme.colors.text, .14)}}>
     <View style={{height: 4, width: `${progress * 100}%`, backgroundColor: playing ? theme.colors.accentStrong : alpha(theme.colors.text, .5)}}/>
@@ -44,11 +46,12 @@ function NowPlayingExpandedSeek({occupant, progressSource, bounds, testID, visib
   onFocusChange: (focused: boolean) => void; seekWidth: React.MutableRefObject<number>;
 }) {
   const theme = useTheme(), t = defaultI18n.t, p = occupant.presentation;
+  const liveSource = isLiveProgressSource(progressSource) ? progressSource : undefined;
   const readPosition = useCallback(
-    () => progressSource ? progressSource.getPositionSeconds() : playbackPosition(occupant),
-    [occupant, progressSource],
+    () => liveSource ? liveSource.getPositionSeconds() : playbackPosition(occupant),
+    [occupant, liveSource],
   );
-  const position = useSyncExternalStore(progressSource ? progressSource.subscribe : noProgressSubscribe, readPosition);
+  const position = useSyncExternalStore(liveSource ? liveSource.subscribe : noProgressSubscribe, readPosition);
   const progress = bounds && bounds.end > bounds.start ? Math.max(0, Math.min(1, (position - bounds.start) / (bounds.end - bounds.start))) : undefined;
   return <>
     <Focusable testID={controlID(testID, 'seek')} accessibilityRole="adjustable" accessibilityLabel={t('player.position')} focusRadius={8} disabled={!visible || !p.capabilities.seek || !bounds}
@@ -148,7 +151,7 @@ export function NowPlayingCard({occupant, onAction, progressSource, expanded = f
     if (!expanded || !visible || event.phase !== 'press') return;
     if (event.key === 'down') fold();
     else if (seekFocused && (event.key === 'left' || event.key === 'right')) {
-      const livePos = progressSource ? progressSource.getPositionSeconds() : playbackPosition(occupant);
+      const livePos = isLiveProgressSource(progressSource) ? progressSource.getPositionSeconds() : playbackPosition(occupant);
       seek(livePos + (event.key === 'left' ? -p.skipBackSeconds : p.skipForwardSeconds ?? p.skipBackSeconds));
     }
   });

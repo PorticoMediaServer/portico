@@ -16,7 +16,7 @@ import type {NativePlaybackStart, NativePlaybackVersionSelection, NativeStartDis
 
 const authorityKey = (value: PlaybackAuthority) => JSON.stringify([value.serverId, value.accountId, value.profileId, value.epoch, value.privacyFence ?? value.viewerFence]);
 const wireId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_.-]{1,128}$/.test(value);
-const audioKind = (kind: string | undefined) => kind === 'song' || kind === 'track' || kind === 'audiobook_file' || kind === 'audiobook';
+const audioKind = (kind: string | undefined) => kind === 'song' || kind === 'track' || kind === 'audiobook_file' || kind === 'audiobook' || kind === 'book' || kind === 'chapter';
 
 export type NativeStartHost = Readonly<{
   api: HttpLocalApi;

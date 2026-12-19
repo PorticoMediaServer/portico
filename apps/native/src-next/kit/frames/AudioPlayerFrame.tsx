@@ -144,9 +144,9 @@ function Glyph({item, loading, size, disc = false}: {item: AudioControl; loading
 }
 
 function ChapterLine({chapter, loading, wide}: {chapter: NonNullable<AudioPlayerFrameProps['chapter']>; loading: boolean; wide: boolean}) {
-  const theme = useTheme();
+  const theme = useTheme(), hasChapter = !loading && Boolean(chapter.label || chapter.of);
   return <View style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.xs, minHeight: theme.type.rowLabel.lineHeight}}>
-    {!wide && <Icon name="i-list" size={frameSpec.player.pillIcon} color={theme.colors.textSecondary}/>}
+    {!wide && hasChapter && <Icon name="i-list" size={frameSpec.player.pillIcon} color={theme.colors.textSecondary}/>}
     <Text numberOfLines={1} style={[theme.type.rowLabel, {flex: 1, color: wide ? theme.colors.text : theme.colors.textSecondary, fontFamily: wide ? theme.type.groupLabel.fontFamily : theme.type.rowLabel.fontFamily}]}>{loading ? '' : chapter.label}</Text>
     <Text style={[theme.type.rowHelp, {color: theme.colors.textTertiary, fontVariant: ['tabular-nums']}]}>{loading ? '' : chapter.of}</Text>
   </View>;
