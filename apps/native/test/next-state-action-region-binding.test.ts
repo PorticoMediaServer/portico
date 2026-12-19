@@ -183,7 +183,7 @@ test('the actual TVPeoplePanel failure retry registers in its region and re-read
     if (optional.has(path)) throw Object.assign(new Error('people_unreachable'), {code: 'unreachable'});
     throw Object.assign(new Error('unexpected_read'), {code: 'unexpected'});
   }};
-  const ports = {context: {account: {canManage: true, account: {role: 'owner', primaryProfileId: 'primary', disabled: false}},
+  const ports = {context: {account: {canManage: true, capabilities: {manageServer: true}, account: {role: 'owner', primaryProfileId: 'primary', disabled: false}},
     api: api as unknown as Parameters<typeof TVPeoplePanel>[0]['ports']['context']['api']}};
   const runtime = {text: {t: defaultI18n.t, locale: 'en-US'},
     error: (_error: unknown, again: () => void) => ({title: 'Something went wrong', primaryAction: {id: 'retry', label: 'Try again', onPress: again}})};

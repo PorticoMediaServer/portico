@@ -182,7 +182,7 @@ test('managed-member picture actions do not open the picker or write on a Portic
   });
   const authority = {serverId: 'server', accountId: 'owner', profileId: 'primary', authority: 'local', epoch: 'epoch', viewerFence: 'fence'};
   const context = {api, signIn: 'portico', current: () => true, authority: () => authority, subscribeAuthority: () => () => {},
-    account: {account: {id: 'owner', role: 'owner'}, capabilities: {managePeople: true}}, session: () => ({accessToken: 'owner-token'})};
+    account: {canManage: true, account: {id: 'owner', role: 'owner', primaryProfileId: 'primary', disabled: false}, capabilities: {managePeople: true, manageServer: true}}, session: () => ({accessToken: 'owner-token'})};
   const person = {accountId: 'member', role: 'member'};
   const source = new NativeMemberProfilesSource(context as never, person as never, () => true, error => {throw error;});
   t.after(() => source.dispose()); await source.load();
