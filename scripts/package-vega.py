@@ -484,7 +484,7 @@ def validate_licences(source_dir: pathlib.Path, repo_root: pathlib.Path) -> dict
     return {'components': len(components), 'texts': len(texts), 'inputs': len(inputs)}
 
 
-def run_metro_bundle_check(source_dir: pathlib.Path, *, max_workers: int = 2) -> dict[str, object]:
+def run_metro_bundle_check(source_dir: pathlib.Path, *, max_workers: int = 1) -> dict[str, object]:
     """Verify the production `kepler` JS bundle compiles cleanly via Metro without requiring the Vega SDK."""
     if not (source_dir / 'node_modules' / 'metro').is_dir():
         fail(

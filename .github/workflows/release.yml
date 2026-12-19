@@ -1305,7 +1305,7 @@ jobs:
           set -euo pipefail
           python3 scripts/test-release-version.py
           python3 scripts/test-package-vega.py
-          python3 scripts/package-vega.py verify --version "$VERSION" --build "$BUILD" --bundle-check --max-workers 2
+          python3 scripts/package-vega.py verify --version "$VERSION" --build "$BUILD" --bundle-check --max-workers 1
           (cd apps/vega && npm run typecheck && npm run typecheck:test && npm run lint:strings && npm test)
           node --experimental-transform-types --test apps/native/test/licences.test.ts
           node --experimental-strip-types apps/native/scripts/licences.mts --client vega --check
