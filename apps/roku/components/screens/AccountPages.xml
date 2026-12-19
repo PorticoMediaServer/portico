@@ -39,16 +39,29 @@
     </Group>
     <Group id="list" visible="false">
       <Poster id="listMark" uri="pkg:/images/wordmark.png" width="176" height="40"/>
-      <Label id="signedInAs"/>
-      <Label id="listTitle" text="Choose a server"/>
-      <Label id="listBody" text="Choose the server to watch from."/>
-      <Group id="window">
-        <Group id="rows"/>
+      <Group id="listLoading" visible="false">
+        <Label id="listWaitEyebrow"/>
+        <Label id="listWaitTitle" text="Choose a server"/>
+        <Group id="listWaitRow">
+          <Poster id="listSpinner" uri="pkg:/images/i-spinner-64.png" width="44" height="44" scaleRotateCenter="[22,22]"/>
+          <Label id="listWaitText" width="900" height="44" vertAlign="center"/>
+        </Group>
       </Group>
-      <ButtonRow id="listButtons"/>
-      <!-- when every server is away (connect.html frame 37): when it checks again, and what to look at -->
-      <Label id="listCount"/>
-      <Label id="listHelp" width="1400" wrap="true" maxLines="2"/>
+      <Animation id="listSpin" duration="1" repeat="true" easeFunction="linear">
+        <FloatFieldInterpolator key="[0, 1]" keyValue="[0, -6.2832]" fieldToInterp="listSpinner.rotation"/>
+      </Animation>
+      <Group id="listContent">
+        <Label id="signedInAs"/>
+        <Label id="listTitle" text="Choose a server"/>
+        <Label id="listBody" text="Choose the server to watch from." width="1200" wrap="true" maxLines="2"/>
+        <Group id="window">
+          <Group id="rows"/>
+        </Group>
+        <ButtonRow id="listButtons"/>
+        <!-- when every server is away (connect.html frame 37): when it checks again, and what to look at -->
+        <Label id="listCount"/>
+        <Label id="listHelp" width="1400" wrap="true" maxLines="2"/>
+      </Group>
     </Group>
     <JoinPages id="joinPages" visible="false"/>
     <Group id="state" visible="false">

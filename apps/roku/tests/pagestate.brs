@@ -43,6 +43,27 @@ sub main()
     b = m.nodes.body
     check("small state uses bottom-aligned authTitle and lowered body", t.role = "authTitle" and t.vertAlign = "bottom" and t.wrap = true and b.translation[1] = 600)
 
+    ' 5. icon = "spinner" shows animated spinner inside disc and stops it when switched away
+    fresh()
+    m.top.icon = "spinner"
+    m.top.title = "Opening Home…"
+    onChange()
+    check("spinner icon shows disc + discSpinner, hides static icon, and starts discTurn", m.nodes.disc.visible = true and m.nodes.discSpinner.visible = true and m.nodes.icon.visible = false and m.nodes.discTurn.control = "start")
+    m.top.icon = "warning"
+    onChange()
+    check("switching to warning hides discSpinner, stops discTurn, and shows warning icon", m.nodes.disc.visible = true and m.nodes.discSpinner.visible = false and m.nodes.icon.visible = true and m.nodes.discTurn.control = "stop" and m.nodes.icon.uri = "pkg:/images/i-warning-32.png")
+    m.top.icon = ""
+    onChange()
+    check("clearing icon hides disc and stops discTurn", m.nodes.disc.visible = false and m.nodes.discSpinner.visible = false and m.nodes.icon.visible = false and m.nodes.discTurn.control = "stop")
+
+    ' 6. status line shows and starts turn animation when non-empty and stops when cleared
+    m.top.status = "Checking again in 20 seconds"
+    onStatus()
+    check("non-empty status shows statusLine and starts turn animation", m.nodes.statusLine.visible = true and m.nodes.turn.control = "start")
+    m.top.status = ""
+    onStatus()
+    check("empty status hides statusLine and stops turn animation", m.nodes.statusLine.visible = false and m.nodes.turn.control = "stop")
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 
