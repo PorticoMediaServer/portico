@@ -90,7 +90,9 @@ sudo journalctl -u portico-media-server -n 100
 
 The first install starts the service (`portico-media-server`, user `portico`). An upgrade
 restarts it if it was running. Removing the package stops it and keeps `/var/lib/portico`. The
-program is in `/usr/lib/portico-media-server`.
+program is in `/usr/lib/portico-media-server`. On Debian and Ubuntu, installing the `.deb` with
+`apt` pulls the recommended Intel and AMD VA-API userspace drivers for hardware transcoding
+automatically, and the package adds `portico` to the `render` and `video` groups when present.
 
 The service may read anything the `portico` user can read, but it may only **write** to its own
 folders. To let it write somewhere else (a recordings folder, a conversion or backup folder on
