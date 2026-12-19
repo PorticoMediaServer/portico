@@ -5,12 +5,12 @@ import {BottomSheet, Dialog} from '../overlays';
 import {dialogSheetGutter} from '../overlays/surface';
 import {useTheme} from '../theme';
 
-export function SecuritySheet({id, open, onClose, title, description, locked, actions, children}: {
+export function SecuritySheet({id, open, onClose, title, description, locked, initialFocusRef, returnFocusRef, actions, children}: {
   id: string; open: boolean; onClose: () => void; title: string; description?: string;
-  locked?: boolean; actions: ReactNode; children: ReactNode;
+  locked?: boolean; initialFocusRef?: React.RefObject<View | null>; returnFocusRef?: React.RefObject<View | null>; actions: ReactNode; children: ReactNode;
 }) {
   const theme = useTheme();
-  const surface = {testID: id, open, title, description, dismissOnBack: !locked,
+  const surface = {testID: id, open, title, description, initialFocusRef, returnFocusRef, dismissOnBack: !locked,
     dismissOnOutsidePress: !locked, showClose: !locked, onOpenChange: (value: boolean) => {if (!value) onClose();}};
   const content = <View style={{gap: theme.space.sm}}>{children}</View>;
   const footer = <View style={{flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: theme.space.xs}}>{actions}</View>;

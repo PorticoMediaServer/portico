@@ -152,13 +152,16 @@ export function useOverlayLifecycle(open: boolean, modal: boolean, dismiss: (rea
       releaseKeys();
       releaseMenu();
       releaseReturn?.();
-      releaseOpener?.();
       let originalCurrent = !returnPermit.current;
       try {if (returnPermit.current) originalCurrent = returnPermit.current();} catch {originalCurrent = false;}
+      // Dispatch focus restoration before releasing the opener's region retention so an
+      // `entryPolicy="entry"` region (like TV Settings rows) does not re-arm its top-row guide
+      // ahead of the restored triggering row.
       if (wasTop && restoring.current && originalCurrent && !coveredRef.current) {
         if (restore.current?.current) focusTarget(restore.current.current);
         else registry?.restore(opener);
       }
+      releaseOpener?.();
     };
   }, [open, modal, registry, regionId, layer]);
   // The overlay's layer id, for its `FocusBoundary` (only the top layer draws a ring); none while it is not open.

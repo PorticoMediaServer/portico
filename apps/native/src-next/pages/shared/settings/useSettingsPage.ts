@@ -251,11 +251,36 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
   // A result chosen in search is that settle's aim: when the dropped focus lands on the field (after the row's own entry ask
   // has landed, so that ask has stopped), the row asks again (`focusSearch`).
   const settling = useRef(true), settleAim = useRef<FocusAddress | undefined>(undefined), matchesPrefix = ids.surface('settings.matches.');
-  useLayoutEffect(() => theme.isTV ? registry.subscribe(() => {
-    const now = registry.capture();
-    if (!settling.current || !now) return;
-    if (now.regionId !== searchField && now.regionId !== ids.rail && !now.regionId.startsWith(keyboard) && !now.regionId.startsWith(matchesPrefix)) {settling.current = false; settleAim.current = undefined;}
-  }) : undefined, [registry, searchField, keyboard, matchesPrefix, ids, theme.isTV]);
+  // Track when an overlay (Dialog/Menu/Sheet) is open or just finished dismissing so a transient
+  // UIKit focus drop onto `settings-search` during tvOS Modal teardown never hijacks Settings into
+  // Search mode before the overlay restores focus to the triggering row.
+  const overlayHeld = useRef(false), overlayJustClosed = useRef(false), overlayCloseFrame = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!theme.isTV) return;
+    const syncOverlay = () => {
+      const open = registry.hasRetainedFocus?.() ?? false;
+      if (overlayHeld.current && !open) {
+        overlayJustClosed.current = true;
+        if (overlayCloseFrame.current !== undefined) cancelAnimationFrame(overlayCloseFrame.current);
+        overlayCloseFrame.current = requestAnimationFrame(() => {overlayCloseFrame.current = undefined; overlayJustClosed.current = false;});
+      } else if (open) {
+        overlayJustClosed.current = false;
+        if (overlayCloseFrame.current !== undefined) {cancelAnimationFrame(overlayCloseFrame.current); overlayCloseFrame.current = undefined;}
+      }
+      overlayHeld.current = open;
+    };
+    syncOverlay();
+    const off = registry.subscribe(() => {
+      syncOverlay();
+      const now = registry.capture();
+      if (!settling.current || !now) return;
+      if (now.regionId !== searchField && now.regionId !== ids.rail && !now.regionId.startsWith(keyboard) && !now.regionId.startsWith(matchesPrefix)) {settling.current = false; settleAim.current = undefined;}
+    });
+    return () => {
+      off();
+      if (overlayCloseFrame.current !== undefined) {cancelAnimationFrame(overlayCloseFrame.current); overlayCloseFrame.current = undefined;}
+    };
+  }, [registry, searchField, keyboard, matchesPrefix, ids, theme.isTV]);
   // Actual attached controls decide which result groups participate in the focus graph.
   // Conditional/unavailable rows must not strand focus in an empty intermediate group.
   const matchRegions = tvSettingsResultGroups(matchingPages.map(value => ids.surface(`settings.matches.${value.id}`)), registry.entryAddress);
@@ -364,6 +389,7 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
   const accountGroups = compact ? [orderedPages] : grouped(orderedPages, theme.isTV ? tvPageGroups : tabletAccountClusters);
   const serverGroups = grouped(serverGroupPages, compact ? [] : tabletServerClusters);
   const focusSearch = () => {
+    if (theme.isTV && !searching && (overlayHeld.current || overlayJustClosed.current || registry.hasRetainedFocus?.())) return;
     if (theme.isTV && !searching && settling.current) {
       const aim = settleAim.current;
       if (aim) requestAnimationFrame(() => {

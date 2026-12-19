@@ -88,7 +88,7 @@ function PeoplePanel({source, ports, runtime, retry}: Props & {source: NativePeo
         onValueChange={people.filterInvitation}/>}/>}
     </SectionCard>
     </BottomSheet>
-    <SettingsDataList testID="server-people" items={people.rows} itemKey={row => 'username' in row ? row.accountId : row.id}
+    <SettingsDataList testID="server-people" items={people.rows} itemKey={row => 'username' in row ? row.accountId : row.id} itemGap={12}
       header={header} empty={!loading && page && <SectionCard><StateRow kind="empty" icon="i-person" title={t('web.people.noResults')}/></SectionCard>}
       row={item => 'username' in item
         ? <SectionCard>

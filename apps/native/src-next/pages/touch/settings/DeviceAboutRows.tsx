@@ -1,4 +1,5 @@
 import React, {useRef} from 'react';
+import type {View} from 'react-native';
 import {Button} from '../../../kit/controls';
 import {AboutNote, PanelBlock} from '../../../kit/frames';
 import {Banner, Dialog} from '../../../kit/overlays';
@@ -12,7 +13,7 @@ import {deviceHelpAddress, useDeviceAbout, useDeviceReport} from '../../shared/s
 export function DeviceAboutRows(props: Parameters<typeof useDeviceAbout>[0]) {
   const {context, t, runtime} = props;
   const about = useDeviceAbout(props), report = useDeviceReport(props);
-  const {isTV} = useTheme(), cancel = useRef<React.ComponentRef<typeof Button>>(null);
+  const {isTV} = useTheme(), cancel = useRef<React.ComponentRef<typeof Button>>(null), reportTrigger = useRef<View>(null);
   return <>
     <PanelBlock><AboutNote text={t('about.legal')} source={t('about.datasetCredit')}/></PanelBlock>
     <SettingsRow first testID="settings-app-version" label={t('about.appVersion')} value={context.appVersion}/>
@@ -23,10 +24,10 @@ export function DeviceAboutRows(props: Parameters<typeof useDeviceAbout>[0]) {
     {about.versionError !== undefined && <StateView variant="inline" {...runtime.error(about.versionError, about.retry)}/>}
     <SettingsRow navigates testID="settings-open-licenses" label={t('licenses.title')} value={t('next.settingsSpec.account.device.groups.5.rows.3.control.label')} onPress={about.openLicences}/>
     {!isTV && <SettingsRow navigates testID="settings-device-help" label={t('next.settingsSpec.account.device.groups.5.rows.4.label')} value={deviceHelpAddress} onPress={about.help}/>}
-    <SettingsRow testID="settings-send-app-log" label={t('next.settingsSpec.account.device.groups.5.rows.5.label')}
+    <SettingsRow focusRef={reportTrigger} testID="settings-send-app-log" label={t('next.settingsSpec.account.device.groups.5.rows.5.label')}
       description={t('next.settingsSpec.account.device.groups.5.rows.5.help')} onPress={report.open}/>
     {report.sent && <Banner testID="settings-send-app-log-receipt" variant="notice" placement="inline" tone="success" message={t('about.report.sent', {server: context.serverName})}/>}
-    <Dialog testID="settings-send-app-log-confirm" open={report.active} initialFocusRef={cancel} onOpenChange={next => {if (!next) report.close();}}
+    <Dialog testID="settings-send-app-log-confirm" open={report.active} initialFocusRef={cancel} returnFocusRef={reportTrigger} onOpenChange={next => {if (!next) report.close();}}
       title={t('about.report.confirmTitle', {server: context.serverName})} description={t('about.report.confirmBody')}
       footer={<OverlayFootRow layout="end">
         <Button ref={cancel} testID="settings-send-app-log-cancel" variant="glass" disabled={report.busy} onPress={report.close}>{t('action.cancel')}</Button>

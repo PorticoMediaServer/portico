@@ -42,6 +42,8 @@ export type SettingsRowProps = {
   stack?: boolean;
   style?: StyleProp<ViewStyle>;
   nextFocusLeft?: number;
+  /** Native host ref for explicit TV overlay focus restoration (`returnFocusRef`). */
+  focusRef?: React.Ref<View>;
 };
 /** A settings group: one raised card of rows, one per meaning (settings.html, owner-libraries). */
 export function SettingsGroup({children, style, testID}: {children: ReactNode; style?: StyleProp<ViewStyle>; testID?: string}) {
@@ -51,7 +53,7 @@ export function SettingsGroup({children, style, testID}: {children: ReactNode; s
   return <View testID={testID} style={[{backgroundColor: theme.colors.raised, borderRadius: 14, overflow: theme.isTV ? undefined : 'hidden'}, style]}>{children}</View>;
 }
 /** A slotted control keeps its sole focus target. A TV readable row intentionally has no OK action. */
-export function SettingsRow({label, highlightQuery, description, scope, icon, navigates = false, accessibilityLabel, control, value, onPress, readable = false, toggle, dependent = false, continuesBranch = false, highlighted = false, destructive = false, first = false, stack: stacked = false, style, nextFocusLeft, testID}: SettingsRowProps) {
+export function SettingsRow({label, highlightQuery, description, scope, icon, navigates = false, accessibilityLabel, control, value, onPress, readable = false, toggle, dependent = false, continuesBranch = false, highlighted = false, destructive = false, first = false, stack: stacked = false, style, nextFocusLeft, focusRef, testID}: SettingsRowProps) {
   const theme = useTheme();
   const tv = theme.isTV, stack = stacked && !tv;
   // Settings search (SettingsRowTarget): a TV match opens its page on OK; the row a match opened is highlighted (TV) or flashes (touch).
@@ -69,7 +71,7 @@ export function SettingsRow({label, highlightQuery, description, scope, icon, na
     {icon && <View style={{width: tv ? 40 : 30, height: tv ? 40 : 30, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(destructive ? theme.colors.record : theme.colors.text, .1)}}><Icon name={icon} size={tv ? 22 : 17} color={destructive ? theme.colors.record : theme.colors.textSecondary}/></View>}
     <View style={stack ? {alignSelf: 'stretch'} : {flex: 1, minWidth: 0}}><HighlightedText text={label} query={highlightQuery} style={[shellType(tv ? 24 : 15.5), {color: destructive ? theme.colors.record : theme.colors.text}]}/>
       {typeof description === 'string' && <Text style={[shellType(tv ? 20 : 12.5, tv ? 400 : 500, tv ? 29 : 17.5), {color: theme.colors.textTertiary, marginTop: 3}]}>{description}</Text>}
-      {Array.isArray(description) && description.length > 0 && <View style={{flexDirection: 'row', flexWrap: 'wrap', columnGap: 10, rowGap: 3, marginTop: 3}}>{description.map((part, index) => <Text key={index} style={[shellType(tv ? 20 : 12.5, tv ? 400 : 500, tv ? 29 : 17.5), {color: theme.colors.textTertiary, flexShrink: 1}]}>{part}</Text>)}</View>}
+      {Array.isArray(description) && description.length > 0 && <Text style={[shellType(tv ? 20 : 12.5, tv ? 400 : 500, tv ? 29 : 17.5), {color: theme.colors.textTertiary, marginTop: 3}]}>{description.join('   ')}</Text>}
       {/* TV (tv-more 21-29 `small.scope`): 20 regular, as the row's help line. */}
       {scope && <Text style={[tv ? shellType(20, 400) : shellType(12, 600), {color: theme.colors.textTertiary, marginTop: 3}]}>{scope}</Text>}
     </View>
@@ -83,7 +85,7 @@ export function SettingsRow({label, highlightQuery, description, scope, icon, na
   const layout: StyleProp<ViewStyle> = [{flexDirection: stack ? 'column' : 'row', alignItems: stack ? 'stretch' : 'center', gap: tv ? 20 : 12, paddingHorizontal: tv ? 24 : 14, paddingVertical: tv ? 12 : 8, paddingLeft: dependent ? tv ? 64 : 58 : tv ? lit ? 28 : 24 : 14, minHeight: tv ? 80 : 48, borderTopWidth: first ? 0 : 1, borderTopColor: theme.colors.lineSoft, borderRadius: tv ? 18 : 0, backgroundColor: lit ? alpha(theme.colors.accent, .16) : 'transparent'}, style];
   // TV: a value-only row is a readable stop (OK does nothing) so every line can be reached and read.
   const readableStop = tv && !press && (readable || toggle !== undefined || value !== undefined);
-  return (press || readableStop) && !control ? <Focusable testID={testID} accessibilityRole={toggle && !opens ? 'switch' : press ? 'button' : 'text'} accessibilityLabel={accessibilityLabel ?? label} accessibilityHint={typeof description === 'string' ? description : description?.join(', ')} accessibilityValue={value ? {text: value} : undefined} accessibilityState={toggle && !opens ? {checked: toggle.checked} : undefined} onPress={press} focusKind="row" focusRadius={tv ? 18 : 10} nextFocusLeft={nextFocusLeft} style={layout}>{content}</Focusable> : <View style={layout}>{content}</View>;
+  return (press || readableStop) && !control ? <Focusable ref={focusRef} testID={testID} accessibilityRole={toggle && !opens ? 'switch' : press ? 'button' : 'text'} accessibilityLabel={accessibilityLabel ?? label} accessibilityHint={typeof description === 'string' ? description : description?.join(', ')} accessibilityValue={value ? {text: value} : undefined} accessibilityState={toggle && !opens ? {checked: toggle.checked} : undefined} onPress={press} focusKind="row" focusRadius={tv ? 18 : 10} nextFocusLeft={nextFocusLeft} style={layout}>{content}</Focusable> : <View ref={focusRef} style={layout}>{content}</View>;
 }
 export function DefaultHint({value, onReset, changed, testID, inset}: {testID?: string; value: string; onReset: () => void; changed: boolean; inset?: boolean}) {
   const theme = useTheme();
