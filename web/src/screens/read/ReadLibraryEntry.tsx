@@ -93,7 +93,7 @@ function LibraryRows({resources, libraryId, name, comic, view, onMore, onRetry, 
     const stopClearance = observeShellClearance(element, read);
     return () => {observer.disconnect(); stopClearance(); window.removeEventListener('resize', read);};
     // The grid mounts only on Books (or when Discover has no rows); re-measure and observe it then.
-  }, [failed, reading.status, view, selecting]);
+  }, [failed, reading.status, view, selecting, recent]);
   useEffect(() => {resources.resume.collection.ensureRange(0, 11);}, [resources]);
   /** phone-read 1: the server's own recently-added row. An empty row draws nothing; a failed
    *  request is reported through the screen's error channel rather than pretending the library
@@ -201,8 +201,9 @@ function LibraryRows({resources, libraryId, name, comic, view, onMore, onRetry, 
     }] : []),
   ];
   /** Root §3: Discover draws the server's rows; Books draws the bounded Reading list. When no
-   *  authorized row exists there is nothing to draw on Discover, so the list stays reachable. */
-  const showGrid = view === 'books' || rows.length === 0 && !newspaper;
+   *  authorized row exists once Discover settles, the list stays reachable. */
+  const discoverPending = view === 'discover' && recent === undefined;
+  const showGrid = view === 'books' || !discoverPending && rows.length === 0 && !newspaper;
   return <div className={styles.library}>
     <ReadDiscovery focusScope={resources} rows={view === 'books' ? [] : rows} platform={platform} reducedMotion={reducedMotion}
       newspaper={view !== 'books' && newspaper ? <Row heading={t('library.tab.newspapers')} subtitle={t('next.reader.yourArchive')} platform={platform}>
@@ -223,7 +224,8 @@ function LibraryRows({resources, libraryId, name, comic, view, onMore, onRetry, 
         if (row.kind === 'resume') resources.resume.collection.ensureRange(Math.max(0, range.first), Math.max(0, range.last));
         else if (pagedRows.includes(row.id) && range.last >= row.items.length - 4) continueRow(row.id as ReadingDiscoverRowKey);
       }}>
-      {state.total === 0 || !showGrid ? null : <div ref={grid} className={styles.books} data-view="grid">
+      {discoverPending && rows.length === 0 && !newspaper ? <Skeleton height={320}/>
+        : state.total === 0 || !showGrid ? null : <div ref={grid} className={styles.books} data-view="grid">
         <WindowedGrid collection={resources.books.collection} label={name}
           height={height} cardWidth={cardWidth} rowHeight={cardWidth * 1.5 + 58} gap={20} rowGap={30} renderPlaceholder={() => <Skeleton width={cardWidth} height={cardWidth * 1.5}/>}
           renderItem={item => <CoverCard artwork={resources.artwork.foreground(item.coverUrl, cardWidth * 2, 2 / 3)} kind={comic ? 'comic' : 'book'} model={{title: item.title, caption: authorFacts(item.author)}} context="grid" density="grid" visible
