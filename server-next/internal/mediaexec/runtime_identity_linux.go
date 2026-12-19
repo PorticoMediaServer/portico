@@ -133,3 +133,55 @@ func RuntimeIdentity(ctx context.Context, executable string) (string, bool, erro
 	}
 	return identity, native, nil
 }
+
+// RuntimeFingerprint hashes the stat/symlink metadata of executable and its
+// resolved library closure plus the child environment allowlist, without
+// reading file contents. Any change that would alter RuntimeIdentity (including
+// PATH, driver environment, extra libraries, symlink targets, inodes, or
+// ctimes) changes this fingerprint so on-disk toolchain caches invalidate
+// automatically.
+func RuntimeFingerprint(executable string) string {
+	if !filepath.IsAbs(executable) || filepath.Clean(executable) != executable {
+		return ""
+	}
+	extra := append([]string(nil), configuredLibraries()...)
+	libraries, err := ResolveLibraries(executable, executable, extra)
+	if err != nil {
+		return ""
+	}
+	paths := append([]string{executable}, libraries...)
+	sort.Strings(paths)
+	sum := sha256.New()
+	sum.Write([]byte("v2\x00"))
+	last := ""
+	for _, path := range paths {
+		if path == last {
+			continue
+		}
+		last = path
+		resolved, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return ""
+		}
+		before, err := os.Stat(path)
+		if err != nil || !before.Mode().IsRegular() {
+			return ""
+		}
+		entry, err := os.Lstat(path)
+		if err != nil {
+			return ""
+		}
+		fileStat, ok := before.Sys().(*syscall.Stat_t)
+		entryStat, entryOK := entry.Sys().(*syscall.Stat_t)
+		if !ok || !entryOK {
+			return ""
+		}
+		fmt.Fprintf(sum, "%s\x00%s\x00%d:%d:%d:%d:%v:%v\x00%d:%d:%d:%d:%v:%v\x00", path, resolved,
+			fileStat.Dev, fileStat.Ino, fileStat.Mode, before.Size(), fileStat.Mtim, fileStat.Ctim,
+			entryStat.Dev, entryStat.Ino, entryStat.Mode, entry.Size(), entryStat.Mtim, entryStat.Ctim)
+	}
+	for _, entry := range environment() {
+		fmt.Fprintf(sum, "%s\x00", entry)
+	}
+	return hex.EncodeToString(sum.Sum(nil))
+}
