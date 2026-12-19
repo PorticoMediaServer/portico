@@ -346,6 +346,46 @@ sub main()
     onSheetChosen({getData: function() as string : return "switchServer" : end function})
     check("choosing Switch server from profile menu opens SettingsScreen on servers page", m.screen.subtype() = "SettingsScreen" and m.screen.initialPage = "servers" and m.rail.current = "settings")
 
+    ' PR-P3 (R-9): Capability publish retry with bounded backoff, digest deduplication, and dynamic refresh
+    m.entered = true
+    m.lastCapsHash = ""
+    m.capsRetryCount = 0
+    m.capsInFlight = false
+    m.capsDirty = false
+    m.global.capsState = {published: false, digest: ""}
+    m.capsDoc = {version: 2, display: {width: 1920, height: 1080}}
+    m.sent = []
+    m.logged = []
+    m.top.capsRetryTimer.control = "stop"
+    m.top.capsRetryTimer.duration = 0
+    publishCapabilities(true)
+    check("publishCapabilities dispatches PUT /v1/devices/current/capabilities", m.sent.count() = 1 and m.sent[0].path = "/v1/devices/current/capabilities" and m.capsInFlight = true)
+    ' Transient 503 failure logs warning and schedules retry timer with backoff 2s
+    onCapabilitiesSent({data: {ok: false, status: 503}, node: {ctx: m.sent[0].ctx}, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m.node : end function})
+    check("failed capability publish schedules retry timer with backoff and logs warning", m.capsInFlight = false and m.capsRetryCount = 1 and m.top.capsRetryTimer.control = "start" and m.top.capsRetryTimer.duration = 2 and m.logged.count() = 1)
+    ' Retry timer fires -> second attempt succeeds -> saves digest and resets retry count
+    onCapsRetryTimer()
+    check("onCapsRetryTimer dispatches retry PUT", m.sent.count() = 2 and m.sent[1].path = "/v1/devices/current/capabilities")
+    onCapabilitiesSent({data: {ok: true, status: 200}, node: {ctx: m.sent[1].ctx}, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m.node : end function})
+    check("successful capability publish records lastCapsHash, updates capsState, and resets retry count", m.capsRetryCount = 0 and m.lastCapsHash <> "" and m.global.capsState.published = true and m.global.capsState.digest = m.lastCapsHash)
+    ' Unchanged capabilities skip duplicate PUT
+    publishCapabilities(false)
+    check("unchanged capabilities skip duplicate PUT", m.sent.count() = 2)
+    ' Hardware change (roDeviceInfoEvent -> onCapabilitiesChanged) republishes when profile changes
+    m.capsDoc = {version: 2, display: {width: 3840, height: 2160}}
+    onCapabilitiesChanged()
+    check("onCapabilitiesChanged republishes when deviceProfile digest changes", m.sent.count() = 3 and m.capsInFlight = true)
+    ' A second change arriving while in flight marks capsDirty and republishes once the first completes
+    m.capsDoc = {version: 2, display: {width: 3840, height: 2160}, audioOutput: {maxChannels: 6}}
+    onCapabilitiesChanged()
+    check("capability change while PUT is in flight marks capsDirty without concurrent duplicate PUT", m.sent.count() = 3 and m.capsDirty = true)
+    onCapabilitiesSent({data: {ok: true, status: 200}, node: {ctx: m.sent[2].ctx}, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m.node : end function})
+    check("in-flight completion immediately dispatches queued dirty capabilities update", m.sent.count() = 4 and m.capsDirty = false)
+    ' Schema refusal (HTTP 400) does NOT schedule retry timer
+    m.top.capsRetryTimer.control = "stop"
+    onCapabilitiesSent({data: {ok: false, status: 400}, node: {ctx: m.sent[3].ctx}, getData: function() as object : return m.data : end function, getRoSGNode: function() as object : return m.node : end function})
+    check("HTTP 400 schema rejection does not schedule retry timer", m.top.capsRetryTimer.control = "stop" and m.capsRetryCount = 0)
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 
@@ -396,12 +436,14 @@ function makeSceneTop() as object
         deepLink: invalid, exitApp: false, beacons: [],
         audioPlayer: {visible: false, now: invalid, command: ""},
         nowPlaying: {visible: false},
+        capsRetryTimer: {control: "stop", duration: 2},
         signalBeacon: sub(name as string)
             m.beacons.push(name)
         end sub,
         findNode: function(id as string) as dynamic
             if id = "audioPlayer" then return m.audioPlayer
             if id = "nowPlaying" then return m.nowPlaying
+            if id = "capsRetryTimer" then return m.capsRetryTimer
             return invalid
         end function
     }
@@ -416,6 +458,7 @@ function faceColour(name as dynamic) as string
 end function
 
 function deviceProfile() as object
+    if m.capsDoc <> invalid then return m.capsDoc
     return {}
 end function
 

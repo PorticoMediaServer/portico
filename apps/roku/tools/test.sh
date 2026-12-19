@@ -58,8 +58,8 @@ if grep -rln 'roUrlTransfer' components source | grep -v '^components/tasks/'; t
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/account.brs components/screens/AccountPages.brs source/Servers.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
-# PlayerScreen: caption mode non-clobbering, lease recovery, audio track matching, sheet chrome hiding, trickplay scrub previews, overlay focus handoff.
-out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/player.brs components/screens/PlayerScreen.brs components/kit/Hold.brs source/Present.brs source/Live.brs source/Together.brs source/Queue.brs source/Theme.brs source/Trickplay.brs 2>&1) || true
+# PlayerScreen: caption mode toggle/restore, error classification, lease recovery, audio track matching, sheet chrome hiding, trickplay scrub previews, overlay focus handoff.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/player.brs components/screens/PlayerScreen.brs components/kit/Hold.brs source/Present.brs source/Live.brs source/Together.brs source/Queue.brs source/Theme.brs source/Trickplay.brs source/Capabilities.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # Trickplay scrub previews (source/Trickplay.brs): capability gating, ScrubPreviews validation, clamping & sheet math.

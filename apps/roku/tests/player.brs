@@ -18,23 +18,49 @@ sub main()
     check("fontFor caches and returns the same Font node for a role", f1.isSameNode(f2))
     check("fontFor returns a distinct Font node for a different role", not f1.isSameNode(f3))
 
-    ' P0 #5c: drawSubtitle & toggleCaptions do not clobber globalCaptionMode
+    ' P0 #5c / R-1 (D11): scoped globalCaptionMode activation on explicit subtitle selection + restore on Off / exit
     m.global = {origin: "http://home.example"}
+    m.priorCaptionMode = invalid
+    m.captionModeOverridden = false
     m.video = {subtitleTrack: "", globalCaptionMode: "Instant replay", availableSubtitleTracks: [{TrackName: "cc1"}], state: "playing", position: 10.0, duration: 100.0, control: "play", errorCode: 0, errorMsg: ""}
     pWithSub = {subtitle: {trackId: "s1"}, subtitles: [{trackId: "s1", format: "vtt", url: "/subs/en.vtt"}]}
     drawSubtitle(pWithSub, false)
-    check("drawSubtitle selects subtitleTrack without modifying globalCaptionMode", m.video.subtitleTrack = "http://home.example/subs/en.vtt" and m.video.globalCaptionMode = "Instant replay")
+    check("drawSubtitle(chosenHere=false) selects subtitleTrack without modifying globalCaptionMode", m.video.subtitleTrack = "http://home.example/subs/en.vtt" and m.video.globalCaptionMode = "Instant replay" and m.captionModeOverridden = false)
+    drawSubtitle(pWithSub, true)
+    check("drawSubtitle(chosenHere=true) saves prior mode and temporarily enables globalCaptionMode=On", m.video.subtitleTrack = "http://home.example/subs/en.vtt" and m.video.globalCaptionMode = "On" and m.priorCaptionMode = "Instant replay" and m.captionModeOverridden = true)
     drawSubtitle({subtitle: invalid, subtitles: []}, true)
-    check("drawSubtitle clears subtitleTrack on Off without modifying globalCaptionMode", m.video.subtitleTrack = "" and m.video.globalCaptionMode = "Instant replay")
+    check("drawSubtitle(Off, chosenHere=true) clears subtitleTrack and restores prior globalCaptionMode", m.video.subtitleTrack = "" and m.video.globalCaptionMode = "Instant replay" and m.captionModeOverridden = false)
 
+    ' When device starts Off and user picks subtitles then exits via leave() or onCloseNow(), prior Off mode restores
+    m.priorCaptionMode = invalid
+    m.captionModeOverridden = false
+    m.video.globalCaptionMode = "Off"
+    drawSubtitle(pWithSub, true)
+    check("explicit subtitle pick from Off enables globalCaptionMode=On", m.video.globalCaptionMode = "On" and m.priorCaptionMode = "Off" and m.captionModeOverridden = true)
+    restoreCaptionMode()
+    check("restoreCaptionMode restores Off on player exit", m.video.globalCaptionMode = "Off" and m.captionModeOverridden = false)
+
+    ' When device is already On, explicit pick does not mark overridden and Off/exit keeps On
+    m.priorCaptionMode = invalid
+    m.captionModeOverridden = false
+    m.video.globalCaptionMode = "On"
+    drawSubtitle(pWithSub, true)
+    check("when system caption mode is already On, captionModeOverridden stays false", m.video.globalCaptionMode = "On" and m.captionModeOverridden = false)
+    drawSubtitle({subtitle: invalid, subtitles: []}, true)
+    check("turning subtitles Off when system was already On keeps globalCaptionMode=On", m.video.subtitleTrack = "" and m.video.globalCaptionMode = "On")
+
+    ' Live TV toggleCaptions temporarily activates On and restores prior mode on Off
+    m.priorCaptionMode = invalid
+    m.captionModeOverridden = false
+    m.video.globalCaptionMode = "Instant replay"
     m.captionsOn = false
     m.sheetOpen = true ' suppress raise() side effects during unit test
     m.miniGuide = {visible: false}
     m.pillValues = "x"
     toggleCaptions()
-    check("Live toggleCaptions turns on via subtitleTrack without modifying globalCaptionMode", m.video.subtitleTrack = "cc1" and m.video.globalCaptionMode = "Instant replay")
+    check("Live toggleCaptions turns on subtitleTrack and temporarily activates globalCaptionMode=On", m.video.subtitleTrack = "cc1" and m.video.globalCaptionMode = "On" and m.captionModeOverridden = true)
     toggleCaptions()
-    check("Live toggleCaptions turns off via subtitleTrack without modifying globalCaptionMode", m.video.subtitleTrack = "" and m.video.globalCaptionMode = "Instant replay")
+    check("Live toggleCaptions turns off subtitleTrack and restores prior globalCaptionMode", m.video.subtitleTrack = "" and m.video.globalCaptionMode = "Instant replay" and m.captionModeOverridden = false)
 
     ' P1 #4: Hide player chrome when side sheet or mini-guide opens
     m.sheetOpen = false
@@ -789,6 +815,120 @@ sub main()
     check("onProgress 410 session_ended fetches session details before failing", m.sent.count() = 1 and m.sent[0].method = "GET" and m.sent[0].path = "/v1/playback/sessions/ses_owner_stop" and m.sent[0].callback = "onSessionEndedRead" and m.video.control = "stop")
     onSessionEndedRead(ev({ok: true, status: 200, data: {id: "ses_owner_stop", state: "ended", end: {reason: "terminated", message: "Dinner is ready!"}}}, m.sent[0].ctx))
     check("onSessionEndedRead surfaces owner custom message with Playback stopped title and hidden HUD", m.notice.visible = true and m.notice.title = "Playback stopped" and instr(1, m.notice.body, "Dinner is ready!") > 0 and m.controls.visible = false)
+
+    ' --- PR-P3 (R-2, R-3): Error classification — network retries never poison routes, media errors use canonical codes ---
+    cNet1 = classifyVideoError(-1, "HTTP connect error", {category: "http", errcode: 503, dbgmsg: "503 Service Unavailable"}, false, false)
+    check("errorCode -1 / category=http classifies as transient network_error with reportToServer=false", cNet1.code = "network_error" and cNet1.reportToServer = false and instr(1, cNet1.detail, "code=-1") > 0 and instr(1, cNet1.detail, "cat=http") > 0)
+    cNet2 = classifyVideoError(-2, "Connection timed out", invalid, true, false)
+    check("errorCode -2 timeout classifies as transient network_error with reportToServer=false", cNet2.code = "network_error" and cNet2.reportToServer = false)
+    cHttpStatus = classifyVideoError(-3, "Segment fetch failed", {httpStatus: 404, dbgmsg: "segment preparing"}, true, false)
+    check("errorInfo.httpStatus=404 classifies as transient network_error with reportToServer=false", cHttpStatus.code = "network_error" and cHttpStatus.reportToServer = false and instr(1, cHttpStatus.detail, "http=404") > 0)
+    cEmptyManifest = classifyVideoError(-4, "Empty stream list", invalid, false, false)
+    check("errorCode -4 empty manifest classifies as manifest_incompatible with reportToServer=true", cEmptyManifest.code = "manifest_incompatible" and cEmptyManifest.reportToServer = true)
+    cEmptyManifestNet = classifyVideoError(-4, "HTTP 503 preparing playlist", invalid, false, false)
+    check("errorCode -4 caused by HTTP 503 classifies as transient network_error", cEmptyManifestNet.code = "network_error" and cEmptyManifestNet.reportToServer = false)
+    cMediaPre = classifyVideoError(-5, "Unsupported codec", {category: "mediaerror", dbgmsg: "hevc 10bit failed"}, false, false)
+    check("errorCode -5 pre-first-frame classifies as source_not_supported", cMediaPre.code = "source_not_supported" and cMediaPre.reportToServer = true and instr(1, cMediaPre.detail, "cat=mediaerror") > 0)
+    cMediaPost = classifyVideoError(-5, "Decoder error", {category: "mediaerror"}, true, false)
+    check("errorCode -5 post-first-frame classifies as decode_error", cMediaPost.code = "decode_error" and cMediaPost.reportToServer = true)
+    cAudioDec = classifyVideoError(-5, "Audio codec unsupported", {category: "mediaerror", dbgmsg: "audio decode failed"}, false, false)
+    check("errorCode -5 audio decode classifies as audio_decode_error", cAudioDec.code = "audio_decode_error" and cAudioDec.reportToServer = true)
+    cDrm = classifyVideoError(-6, "License failed", {category: "drm"}, false, false)
+    check("errorCode -6 DRM classifies as source_not_supported", cDrm.code = "source_not_supported" and cDrm.reportToServer = true)
+    cUnknown = classifyVideoError(-3, "Unknown error", invalid, true, false)
+    check("errorCode -3 unknown classifies as engine_error (never legacy player_error)", cUnknown.code = "engine_error" and cUnknown.reportToServer = true)
+    cPremature = classifyVideoError(0, "", invalid, true, true)
+    check("premature finished classifies as engine_error (never legacy player_error)", cPremature.code = "engine_error" and cPremature.reportToServer = true and cPremature.detail = "premature_finish")
+
+    ' End-to-end again() -> onRecheck() for network blip (-1): retries in place, sends ZERO PATCH failure!
+    m.sent = []
+    m.ended = false
+    m.failed = false
+    m.live = false
+    m.tries = 0
+    m.hasPlayed = true
+    m.last = 45.0
+    m.session = {id: "ses_net"}
+    m.presentation = {url: "/s/movie.mp4", mode: "direct", generation: 1}
+    m.retry = {control: "stop", duration: 0}
+    m.video = {state: "error", position: 45.0, duration: 1000.0, control: "play", errorCode: -1, errorMsg: "Network lost", errorInfo: {category: "http", httpStatus: 503}, subtitleTrack: "", globalCaptionMode: "Off"}
+    again(false)
+    check("network error again() rechecks session first with network classification", m.sent.count() = 1 and m.sent[0].method = "GET" and m.sent[0].path = "/v1/playback/sessions/ses_net" and m.sent[0].ctx.failure.reportToServer = false)
+    onRecheck(ev({ok: true, status: 200, data: {id: "ses_net", state: "active", presentation: {url: "/s/movie.mp4", mode: "direct", generation: 1}}}, m.sent[0].ctx))
+    check("network error onRecheck schedules backoff retry and sends ZERO PATCH failure", m.sent.count() = 1 and m.retry.control = "start" and m.retry.duration = 1)
+
+    ' End-to-end again() -> onRecheck() for media error (-5 pre-first-frame): sends PATCH with source_not_supported!
+    m.sent = []
+    m.tries = 0
+    m.hasPlayed = false
+    m.video.errorCode = -5
+    m.video.errorMsg = "Unsupported video profile"
+    m.video.errorInfo = {category: "mediaerror", dbgmsg: "h264 10bit"}
+    again(false)
+    onRecheck(ev({ok: true, status: 200, data: {id: "ses_net", state: "active", presentation: {url: "/s/movie.mp4", mode: "direct", generation: 1}}}, m.sent[0].ctx))
+    check("media error onRecheck sends PATCH failure with canonical source_not_supported code", m.sent.count() = 2 and m.sent[1].method = "PATCH" and m.sent[1].body.failure.code = "source_not_supported" and instr(1, m.sent[1].body.failure.detail, "code=-5") > 0)
+
+    ' --- PR-P3 (R-11): Live TV error escalation & fallback reload without stale startPositionMs ---
+    m.sent = []
+    m.ended = false
+    m.failed = false
+    m.live = true
+    m.liveWindow = true
+    m.tries = 0
+    m.hasPlayed = false
+    m.last = 90.0
+    m.session = {id: "ses_live_fb"}
+    m.presentation = {url: "/v1/live/ch1/master.m3u8", mode: "live", generation: 1}
+    m.video = {state: "error", position: 90.0, duration: 120.0, control: "play", content: invalid, errorCode: -5, errorMsg: "Codec error", errorInfo: {category: "mediaerror"}, subtitleTrack: "", globalCaptionMode: "Off"}
+    again(false)
+    onRecheck(ev({ok: true, status: 200, data: {id: "ses_live_fb", state: "active", presentation: {url: "/v1/live/ch1/master.m3u8", mode: "live", generation: 1}}}, m.sent[0].ctx))
+    check("live TV media error sends PATCH failure without bogus positionMs", m.sent.count() = 2 and m.sent[1].method = "PATCH" and m.sent[1].body.failure.code = "source_not_supported" and m.sent[1].body.positionMs = invalid)
+    ' Server answers with bumped generation (same URL, transcoded fallback rung) -> reloads at live edge!
+    onFailureAnswer(ev({ok: true, status: 200, data: {id: "ses_live_fb", state: "active", presentation: {url: "/v1/live/ch1/master.m3u8", mode: "live", generation: 2}}}, m.sent[1].ctx))
+    check("live TV onFailureAnswer adopts new generation fallback and reloads at live edge", m.presentation.generation = 2 and m.atLiveEdge = true and m.video.content <> invalid and m.video.content.streamFormat = "hls")
+
+    ' --- PR-P3 (R-8): streamFormat() never returns invalid "ts" ---
+    check("streamFormat never returns invalid ts for live or direct ts/m2ts", streamFormat({url: "/live/ch1", mode: "live"}) = "hls" and streamFormat({url: "/media/clip.ts", mode: "direct", container: "ts"}) = "hls" and streamFormat({url: "/media/disc.m2ts", mode: "direct", container: "m2ts"}) = "hls" and streamFormat({url: "/media/film.mkv", mode: "direct", container: "mkv"}) = "mkv" and streamFormat({url: "/media/film.mp4", mode: "direct", container: "mp4"}) = "mp4")
+
+    ' --- PR-P3 (R-12): HTTPS ContentNode sets common:/certs/ca-bundle.crt ---
+    m.live = false
+    m.global = {origin: "https://demo.getportico.tv"}
+    load({url: "/v1/media/s1/master.m3u8", mode: "transcode"})
+    check("load() sets httpCertificatesFile=common:/certs/ca-bundle.crt on HTTPS streams", m.video.content <> invalid and m.video.content.httpCertificatesFile = "common:/certs/ca-bundle.crt")
+    m.global = {origin: "http://192.168.1.20:32500"}
+    load({url: "/v1/media/s1/master.m3u8", mode: "transcode"})
+    check("load() leaves httpCertificatesFile unset on plain HTTP streams", m.video.content <> invalid and (m.video.content.httpCertificatesFile = invalid or m.video.content.httpCertificatesFile = ""))
+
+    ' --- PR-P3 (R-9): Pre-play capability dirty check before POST /v1/playback/sessions ---
+    m.sent = []
+    m.ended = false
+    m.live = false
+    m.capsSyncedThisStart = false
+    m.global = {origin: "http://home.example", capsState: {published: false, digest: ""}}
+    m.queueAsked = true
+    m.queue = invalid
+    m.options = {versions: []}
+    m.prefs = {}
+    m.top.item = {id: "mv_cap_test", kind: "movie", title: "Cap Film"}
+    start()
+    check("unpublished capsState triggers PUT /v1/devices/current/capabilities before POST /v1/playback/sessions", m.sent.count() = 1 and m.sent[0].method = "PUT" and m.sent[0].path = "/v1/devices/current/capabilities")
+    onPrePlayCaps(ev({ok: true, status: 200, data: {}}, m.sent[0].ctx))
+    check("onPrePlayCaps updates global capsState and proceeds to POST /v1/playback/sessions", m.global.capsState.published = true and m.sent.count() = 2 and m.sent[1].method = "POST" and m.sent[1].path = "/v1/playback/sessions")
+    ' Second start with matching published digest skips PUT completely!
+    m.sent = []
+    m.capsSyncedThisStart = false
+    start()
+    check("matching published capsState skips PUT and goes directly to POST /v1/playback/sessions", m.sent.count() = 1 and m.sent[0].method = "POST" and m.sent[0].path = "/v1/playback/sessions")
+
+    ' leave() restores overridden caption mode on exit
+    m.ended = false
+    m.session = invalid
+    m.group = invalid
+    m.priorCaptionMode = "Off"
+    m.captionModeOverridden = true
+    m.video.globalCaptionMode = "On"
+    leave(false)
+    check("leave() restores prior globalCaptionMode on player exit", m.video.globalCaptionMode = "Off" and m.captionModeOverridden = false)
 
     ? "PASSED "; m._passed; " FAILED "; m._failed
 end sub
