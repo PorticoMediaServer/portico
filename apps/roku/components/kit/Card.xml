@@ -50,9 +50,9 @@
       <Group id="made" visible="false">
         <Label id="madeGlyph" horizAlign="right" opacity="0.085"/>
         <Rectangle id="madeRule" height="3"/>
-        <Label id="madeTitle" wrap="true" maxLines="5" ellipsizeOnBoundary="word"/>
+        <Label id="madeTitle" wrap="true" maxLines="5" ellipsizeOnBoundary="true"/>
       </Group>
-      <Label id="title" visible="false" ellipsizeOnBoundary="word"/>
+      <Label id="title" visible="false" ellipsizeOnBoundary="true"/>
       <Label id="sub" visible="false"/>
       <Rectangle id="track" height="6" visible="false"/>
       <Rectangle id="bar" height="6" visible="false"/>
