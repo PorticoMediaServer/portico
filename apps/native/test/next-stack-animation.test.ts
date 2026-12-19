@@ -28,6 +28,7 @@ test('every stack page sits on the one standard backdrop, and the Settings modal
       useSharedValue: (value: number) => ({value}), useAnimatedStyle: () => ({}), withTiming: (value: number) => value},
     'react-native-screens': {ScreenStack: 'ScreenStack', ScreenStackItem: 'ScreenStackItem'},
     '../kit/navigation/stack-slot': {NativeStackSlotOutlet: 'Outlet'}, './routes': {isModalRoot: (route: {modal?: boolean}) => route.modal === true},
+    '../kit/overlays/OverlayPaintContext': {useOverlayPaintMode: () => ({visible: true, interactive: true, root: true}), OverlayPaintProvider: ({children}: {children: unknown}) => children},
     '../kit/artwork': {StandardBackdrop: 'StandardBackdrop'},
   });
   const presentations = [{route: {kind: 'shell'}, occurrence: 'home'}, {route: {kind: 'title'}, occurrence: 'title'}, {route: {kind: 'shell', modal: true}, occurrence: 'settings'}];

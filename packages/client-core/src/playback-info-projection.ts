@@ -26,10 +26,20 @@ export type PlaybackInfoWords = Readonly<{
  shown(rendering:NonNullable<ObservedPlayback['subtitles']>['rendering']):string;
 }>;
 const VIDEO:Readonly<Record<string,string>>={h264:'H.264',hevc:'HEVC',av1:'AV1',vp9:'VP9',vp8:'VP8',vc1:'VC-1',mpeg2video:'MPEG-2',mpeg1video:'MPEG-1',mpeg4:'MPEG-4',prores:'ProRes'};
-const CONTAINERS:Readonly<Record<string,string>>={mp4:'MP4',mov:'MOV',matroska:'MKV',mkv:'MKV',webm:'WebM',mpegts:'MPEG-TS',mpeg:'MPEG-PS',avi:'AVI'};
+const CONTAINERS:Readonly<Record<string,string>>={mp4:'MP4',mov:'MOV',matroska:'MKV',mkv:'MKV',webm:'WebM',mpegts:'MPEG-TS',ts:'MPEG-TS',m2ts:'MPEG-TS',mpeg:'MPEG-PS',avi:'AVI',flv:'FLV',fmp4:'fMP4',m4v:'M4V',ogg:'Ogg',ogv:'Ogg',wmv:'WMV',asf:'ASF'};
 const proper=(value:string|undefined)=>value?.trim()||undefined;
+/** Human-readable container name for Playback info tables and reason sentences; never leaks raw snake_case protocol tokens. */
+export function playbackContainerName(value:string|undefined,hls:(container:string)=>string):string|undefined {
+ const trimmed=proper(value);if(!trimmed)return undefined;
+ const normalized=trimmed.toLowerCase();
+ if(normalized==='fmp4_hls')return hls('MP4');
+ if(normalized==='mpegts_hls')return hls('MPEG-TS');
+ if(CONTAINERS[normalized])return CONTAINERS[normalized];
+ if(normalized.endsWith('_hls')){const inner=normalized.slice(0,-4);if(inner)return hls(CONTAINERS[inner]??inner.replace(/_/g,' ').toUpperCase());}
+ return trimmed.includes('_')?trimmed.replace(/_/g,' ').toUpperCase():trimmed;
+}
 function container(value:string|undefined,words:PlaybackInfoWords):string|undefined {
- if(!value)return undefined;if(value==='fmp4_hls')return words.hls('MP4');if(value==='mpegts_hls')return words.hls('MPEG-TS');return CONTAINERS[value]??proper(value);
+ return playbackContainerName(value,words.hls);
 }
 function hdr(v:PlaybackPictureFacts|undefined,words:PlaybackInfoWords):string|undefined {
  if(!v?.dynamicRange)return undefined;

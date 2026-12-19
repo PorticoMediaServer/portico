@@ -3,6 +3,7 @@ import {Platform, StyleSheet, View} from 'react-native';
 import Animated, {Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
 import {ScreenStack, ScreenStackItem, type StackAnimationTypes} from 'react-native-screens';
 import {NativeStackSlotOutlet, type NativeStackSlots} from '../kit/navigation/stack-slot';
+import {OverlayPaintProvider, useOverlayPaintMode} from '../kit/overlays/OverlayPaintContext';
 import {Layer} from '../kit/shell/Layer';
 import {pageInsetElement} from '../kit/layout/page-inset';
 import {isModalRoot, type NativeRoutePresentation, type NativeShellRoute, type NativeTabStack} from './routes';
@@ -117,6 +118,7 @@ function Stack({id, presentations, modal, tabActive, active, port, slots, tier, 
       latest.current = latest.current.slice(0, -1);
     }
   }, [onResync, port]);
+  const parentPaint = useOverlayPaintMode();
   const animation = nativeStackAnimation(tier);
   return <ScreenStack key={generation} style={StyleSheet.absoluteFill}>
     {presentations.map((presentation, index) => {
@@ -133,13 +135,14 @@ function Stack({id, presentations, modal, tabActive, active, port, slots, tier, 
       // Reduced: a pushed page fades in, and so does the page a pop returns to (the same 160 ms).
       // Only this stack's own pushes and pops count; a tab switch has the tab's fade.
       const content = tier === 'reduced' ? <FadeIn run={index === presentations.length - 1} appear={index > 0} ms={swiped.current ? 0 : NATIVE_PUSH_FADE_MS}>{page}</FadeIn> : page;
+      const paintMode = top ? parentPaint : {visible: parentPaint.visible, interactive: false, root: parentPaint.root};
       return <ScreenStackItem key={key} screenId={key} headerConfig={{hidden: true}} stackPresentation="push" stackAnimation={animation}
         gestureEnabled={index > 0} onDismissed={index > 0 ? event => dismissed(presentation.occurrence, event.nativeEvent.dismissCount) : undefined}
         style={StyleSheet.absoluteFill} contentStyle={{flex: 1, backgroundColor: modal && index === 0 ? 'transparent' : background}}>
         {/* Each stack screen is a layer: it covers the screen under it and draws the backdrop once. Settings' modal
             root is the exception: the shell decides whether it is a sheet over the live page or a page of its own. */}
         {!(modal && index === 0) && <Layer style={StyleSheet.absoluteFill}/>}
-        {content}
+        <OverlayPaintProvider mode={paintMode}>{content}</OverlayPaintProvider>
       </ScreenStackItem>;
     })}
   </ScreenStack>;

@@ -174,7 +174,7 @@ test('Playback Info missing comparison settles on a named, focused Retry and ret
   const h = watchHooks(); let reads = 0;
   const {NativePlaybackInfoPanel} = await screenModule(new URL('../src-next/kit/player/PlaybackInfoPanel.tsx', import.meta.url), {'../states': {Quiet: ({children}: any) => children}, 
     react: h.react, 'react-native': nativeAtoms, '../../../../../packages/i18n/src': i18n, '../../../../../packages/player-core/src': playerCore,
-    '../../../../../packages/client-core/src/video-track-labels': {videoTrackWords: () => ({})}, '../../../../../packages/client-core/src/presentation/playback-info': {codecName: String},
+    '../../../../../packages/client-core/src/video-track-labels': {videoTrackWords: () => ({})}, '../../../../../packages/client-core/src/presentation/playback-info': {codecName: String}, '../../../../../packages/client-core/src/playback-info-projection': {playbackContainerName: String},
     '../controls': controlsAtoms, '../overlays/TVPanelMotion': {useTVPanelInteractive: () => true}, '../theme': themed, './PlaybackInfo': {PlaybackInfoComparison: 'PlaybackInfoComparison'}, '../../screens/watch/playback-info': {lossSentence: () => undefined},
   });
   const context: any = {fence, source: {lease: 'lease', fence}, state: {panel: 'playback-info', fence}, runtime: {}, panelCurrent: () => true};
@@ -191,7 +191,7 @@ test('Playback Info timeout settles on the same focused recovery without a rende
   const h = watchHooks();
   const {NativePlaybackInfoPanel} = await screenModule(new URL('../src-next/kit/player/PlaybackInfoPanel.tsx', import.meta.url), {'../states': {Quiet: ({children}: any) => children}, 
     react: h.react, 'react-native': nativeAtoms, '../../../../../packages/i18n/src': i18n, '../../../../../packages/player-core/src': playerCore,
-    '../../../../../packages/client-core/src/video-track-labels': {videoTrackWords: () => ({})}, '../../../../../packages/client-core/src/presentation/playback-info': {codecName: String},
+    '../../../../../packages/client-core/src/video-track-labels': {videoTrackWords: () => ({})}, '../../../../../packages/client-core/src/presentation/playback-info': {codecName: String}, '../../../../../packages/client-core/src/playback-info-projection': {playbackContainerName: String},
     '../controls': controlsAtoms, '../overlays/TVPanelMotion': {useTVPanelInteractive: () => true}, '../theme': themed, './PlaybackInfo': {PlaybackInfoComparison: 'PlaybackInfoComparison'}, '../../screens/watch/playback-info': {lossSentence: () => undefined},
   });
   const host: any = {fence, source: {lease: 'lease', fence}, state: {panel: 'playback-info', fence}, runtime: {}, panelCurrent: () => true};

@@ -20,6 +20,7 @@ import {createNativeWatchPanelNames} from '../src-next/screens/watch/panel-names
 import {lossSentence} from '../src-next/screens/watch/playback-info.ts';
 import {videoTrackWords} from '../../../packages/client-core/src/video-track-labels.ts';
 import {codecName} from '../../../packages/client-core/src/presentation/playback-info.ts';
+import {playbackContainerName} from '../../../packages/client-core/src/playback-info-projection.ts';
 import {defaultI18n} from '../../../packages/i18n/src/index.ts';
 
 const {react} = hooks();
@@ -28,6 +29,7 @@ const infoPanel = await screenModule(new URL('../src-next/kit/player/PlaybackInf
   '../../../../../packages/i18n/src': {defaultI18n}, '../../../../../packages/player-core/src': {sameFence},
   '../../../../../packages/client-core/src/video-track-labels': {videoTrackWords},
   '../../../../../packages/client-core/src/presentation/playback-info': {codecName},
+  '../../../../../packages/client-core/src/playback-info-projection': {playbackContainerName},
   '../controls': {Button: 'Button', Focusable: 'Focusable'}, '../overlays/TVPanelMotion': {useTVPanelInteractive: () => true}, '../theme': {nativeType: (value: unknown) => value, useTheme: () => ({})},
   './PlaybackInfo': {PlaybackInfoComparison: 'PlaybackInfoComparison'}, '../../screens/watch/playback-info': {lossSentence},
 });

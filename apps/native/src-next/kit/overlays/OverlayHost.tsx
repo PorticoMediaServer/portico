@@ -108,6 +108,8 @@ export function useOverlayLifecycle(open: boolean, modal: boolean, dismiss: (rea
   restoreFocus = restoreFocus && paint.visible && (paint.interactive || paint.root);
   const dismissRef = useRef(dismiss);
   dismissRef.current = dismiss;
+  const interactiveRef = useRef(paint.interactive);
+  interactiveRef.current = paint.interactive;
   const initial = useRef(initialFocusRef);
   initial.current = initialFocusRef;
   const restore = useRef(returnFocusRef);
@@ -129,7 +131,7 @@ export function useOverlayLifecycle(open: boolean, modal: boolean, dismiss: (rea
     const releaseReturn = regionId && restoring.current ? registry?.registerReturn(regionId, opener) : undefined;
     const releaseOpener = opener && restoring.current ? registry?.retain(opener) : undefined;
     const registration = layer;
-    const remove = stack.register(registration, reason => dismissRef.current(reason));
+    const remove = stack.register(registration, reason => dismissRef.current(reason), () => interactiveRef.current);
     const releaseKeys = retainOverlayKeys();
     const releaseMenu = captureTVMenuKey();
     // TV: an overlay opened without an initial target (a library Sort or Card size popover) enters its own region;
@@ -141,10 +143,10 @@ export function useOverlayLifecycle(open: boolean, modal: boolean, dismiss: (rea
       if (target) focusTarget(target); else if (regionId && (Platform as typeof Platform | undefined)?.isTV && registry?.capture()?.regionId !== regionId) registry?.focusRegion(regionId);
     }, delay.current);
     const releaseBack = registerBack(() => {
-      if (!stack.isTop(registration)) return false;
+      if (!interactiveRef.current || !stack.isTop(registration)) return false;
       dismissRef.current('back');
       return true;
-    }, {scope: 'overlay'});
+    }, {scope: 'overlay', active: () => interactiveRef.current});
     return () => {
       clearTimeout(timer);
       releaseBack();

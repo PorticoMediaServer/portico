@@ -55,6 +55,7 @@ test('BUG-025: TouchStacks ignores late onDismissed for an already-popped occurr
     '../kit/navigation/stack-slot': {NativeStackSlotOutlet: 'NativeStackSlotOutlet'},
     '../kit/shell/Layer': {Layer: 'Layer'},
     '../kit/layout/page-inset': {pageInsetElement: (_inset: number, node: unknown) => node},
+    '../kit/overlays/OverlayPaintContext': {OverlayPaintProvider: ({children}: any) => children, useOverlayPaintMode: () => ({interactive: true})},
     './routes': {isModalRoot: () => false},
   });
 

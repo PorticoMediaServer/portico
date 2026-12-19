@@ -85,6 +85,10 @@ test('Saved, pins, history, preferences and the owner\'s libraries move what sho
   assert.deepEqual(deps('patch_preferences', {}), ['settings:preferences']);
   assert.deepEqual(deps('patch_admin_libraries_id', {id: 'L'}), ['directory', 'settings:server']);
   assert.ok(deps('post_library_channels_preferences', {}).includes('event:list.changed:libraryChannels'));
+  const stopped = deps('stop_playback_session', {id: 'sess-1'}, undefined, {title: () => undefined, libraries: () => ['L1']});
+  for (const d of ['personal:*', 'progress:*', 'personal:L1', 'progress:L1', 'personal:any:L1', 'progress:any:L1']) {
+    assert.ok(stopped.includes(d), `stop_playback_session moves ${d}`);
+  }
 });
 
 // ── The transport ────────────────────────────────────────────────────────────

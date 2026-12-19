@@ -65,6 +65,12 @@ export function useSavedPage({destination, runtime, device, actions, selection, 
   const active = useSyncExternalStore(activation.subscribe, activation.getSnapshot);
   const report = useCallback((error: unknown) => runtime.reportError(error), [runtime]);
   useEffect(() => {void destination.load().catch(report); void device.open().catch(report);}, [destination, device, report]);
+  const shown = useRef(active.visible);
+  useEffect(() => {
+    const returned = active.visible && !shown.current;
+    shown.current = active.visible;
+    if (returned) void destination.refreshIfStale?.().catch(report);
+  }, [active.visible, destination, report]);
   const pull = usePullRefresh(() => destination.load({quiet: true}), report);
   useEffect(() => selection?.register(snapshot.myList), [selection, snapshot.myList]);
   useEffect(() => runtime.registerScrollToTop({kind: 'saved'}, () => scroll.current?.scrollTo({y: 0, animated: !theme.reduceMotion})), [runtime, theme.reduceMotion]);

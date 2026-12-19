@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {playbackInfoProjection,reconciledPlaybackLosses,type PlaybackInfoWords} from '../src/playback-info-projection.ts';
+import {playbackContainerName,playbackInfoProjection,reconciledPlaybackLosses,type PlaybackInfoWords} from '../src/playback-info-projection.ts';
 import {parsePlaybackInfo} from '../src/playback-v1/playback-info.ts';
 
 const raw=()=>({route:'converted',routes:{picture:'converted',sound:'converted',subtitles:'original'},reason:{kind:'format'},
@@ -80,4 +80,19 @@ test('the exported reconciliation is what the comparison shows, and keeps every 
  assert.deepEqual(reconciledPlaybackLosses(info,{audio:{handling:'passthrough',codec:'eac3'}}).map(loss=>loss.feature),['hdr']);
  assert.deepEqual(reconciledPlaybackLosses(info,undefined).map(loss=>loss.feature),['atmos','hdr']);
  assert.deepEqual(reconciledPlaybackLosses({...info,routes:{}},{audio:{handling:'passthrough',codec:'eac3'}}).map(loss=>loss.feature),['atmos','hdr'],'no sound route: nothing is reconciled');
+});
+
+test('BUG-071: playbackContainerName formats raw HLS and container tokens human-readably',()=>{
+ const hls=(c:string)=>`${c} (HLS)`;
+ assert.equal(playbackContainerName('fmp4_hls',hls),'MP4 (HLS)');
+ assert.equal(playbackContainerName('mpegts_hls',hls),'MPEG-TS (HLS)');
+ assert.equal(playbackContainerName('FMP4_HLS',hls),'MP4 (HLS)');
+ assert.equal(playbackContainerName('matroska',hls),'MKV');
+ assert.equal(playbackContainerName('mkv',hls),'MKV');
+ assert.equal(playbackContainerName('mpegts',hls),'MPEG-TS');
+ assert.equal(playbackContainerName('mpeg',hls),'MPEG-PS');
+ assert.equal(playbackContainerName('webm_hls',hls),'WebM (HLS)');
+ assert.equal(playbackContainerName('custom_container',hls),'CUSTOM CONTAINER');
+ assert.equal(playbackContainerName('',hls),undefined);
+ assert.equal(playbackContainerName(undefined,hls),undefined);
 });

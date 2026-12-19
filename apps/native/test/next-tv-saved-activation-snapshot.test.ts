@@ -8,7 +8,9 @@ test('the TV Saved activation returns one snapshot until navigation actually cha
   class Service {subscribe() {return () => {};} getSnapshot() {return {};} dispose() {}}
   const {createNativeTVSavedDestination} = await screenModule(new URL('../src-next/screens/destinations/saved/model.ts', import.meta.url), {
     '../../../../../../packages/client-core/src/saved': {savedListSorts: [], SavedService: Service, fetchSavedSummary: async () => ({})},
+    '../../../../../../packages/client-core/src/freshness-hub': {dependsOn: () => []},
     '../../../../../../packages/contracts/src/routes': {routePath: () => '/v1/saved'},
+    '../../../shell/freshness': {viewerQueriesFor: () => ({keepCurrent: () => () => {}})},
     '../../saved/view-model': {NativeSavedViewDestination: class {}},
     '../lifetime': {nativeDestinationLifetime: () => ({scope: {}, current: () => true})},
     '../../native-screen-services': {nativeScreenServices: () => ({requestId: () => 'request'})},
@@ -41,6 +43,8 @@ test('TV Saved sends title A to Z to both lists and honors an explicit direction
   }
   const {NativeTVSavedController} = await screenModule(new URL('../src-next/screens/destinations/saved/model.ts', import.meta.url), {
     '../../../../../../packages/client-core/src/saved': {savedListSorts: [], SavedService: Service},
+    '../../../../../../packages/client-core/src/freshness-hub': {dependsOn: () => []},
+    '../../../shell/freshness': {viewerQueriesFor: () => ({keepCurrent: () => () => {}})},
     '../../saved/view-model': {NativeSavedViewDestination: Service}, '../lifetime': {}, '../../native-screen-services': {}, react: {default: {}},
   });
   const controller = new NativeTVSavedController({api: {}, scope: {}, current: () => true});
@@ -68,6 +72,8 @@ test('TV Saved reads the shown tab again in place when its page comes back, so a
   }
   const {NativeTVSavedController} = await screenModule(new URL('../src-next/screens/destinations/saved/model.ts', import.meta.url), {
     '../../../../../../packages/client-core/src/saved': {savedListSorts: ['title'], SavedService: Service},
+    '../../../../../../packages/client-core/src/freshness-hub': {dependsOn: () => []},
+    '../../../shell/freshness': {viewerQueriesFor: () => ({keepCurrent: () => () => {}})},
     '../../saved/view-model': {NativeSavedViewDestination: Service}, '../lifetime': {}, '../../native-screen-services': {}, react: {default: {}},
   });
   const controller = new NativeTVSavedController({api: {}, scope: {}, current: () => true});

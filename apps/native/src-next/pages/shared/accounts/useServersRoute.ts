@@ -130,9 +130,9 @@ export function useServersRoute(props: ServersRouteProps) {
   const run = async (work: () => Promise<void>) => {if (busyRef.current || busy || context && !context.current()) return; busyRef.current = true; setBusy(true); setError(undefined);
     try {await work();} catch (failure) {if (alive.current) setError(failure);} finally {busyRef.current = false; if (alive.current) setBusy(false);}
   };
-  // A route opened on Use a local server, Sign out of Portico Account or connecting to a hosted server from Settings goes back there, not to a second chooser.
-  const leaveOnClose = initialPanel === 'add' || initialPanel === 'sign-out-account' || initialPanel === 'connect-hosted'
-    || Platform.isTV && initialPanel === 'consent-kind';
+  // A route opened directly on a sub-panel (Use a local server, Link a TV, Sign out of Portico Account or
+  // connecting to a hosted server) returns to its caller on Back/close instead of dropping into Switch server.
+  const leaveOnClose = initialPanel !== 'servers';
   const close = () => {
     retireAdd(); approver.current?.dispose(); approver.current = undefined;
     setConnectingHosted(undefined); setPreview(undefined); setCode(''); setError(undefined);
