@@ -69,11 +69,11 @@ function SettingsListBody({bar, backdrop, search, list, profile, shortcuts, page
     {/* The list's column is already placed from the gutter, so the cards in it start at the column's own edges. */}
     <View style={phone ? page ? hidden : shown : {width}}>
       {phone && <SheetBar {...bar}/>}
+      {!phone && !searching && <Text accessibilityRole="header" style={[theme.type.pageTitle, {color: theme.colors.text, paddingTop: tv ? frameSpec.settings.tvTop : frame.titleTop || frame.headerGap, marginBottom: tv ? frameSpec.settings.tvTitleGap : frame.headerGap}]}>{bar.title}</Text>}
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" style={phone ? undefined : {flex: 1, width: width + 2 * listBleed, marginLeft: -listBleed}}
-        contentContainerStyle={phone ? {paddingBottom: phoneSheetBottom} : {paddingTop: tv ? frameSpec.settings.tvTop : frame.titleTop || frame.headerGap, paddingBottom: Math.max(hints ? frame.headerGap : frame.bottomClear, listRoom?.bottom ?? 0), paddingHorizontal: listBleed}}>
+        contentContainerStyle={phone ? {paddingBottom: phoneSheetBottom} : {paddingTop: searching ? (tv ? frameSpec.settings.tvTop : frame.titleTop || frame.headerGap) : (listRoom?.top ?? 0), paddingBottom: Math.max(hints ? frame.headerGap : frame.bottomClear, listRoom?.bottom ?? 0), paddingHorizontal: listBleed}}>
         <FrameColumn.Provider value={!phone || column}>
-          {!phone && !searching && <Text accessibilityRole="header" style={[theme.type.pageTitle, {color: theme.colors.text, marginBottom: tv ? frameSpec.settings.tvTitleGap : frame.headerGap}]}>{bar.title}</Text>}
-          {phone ? <View style={{marginHorizontal: frame.cardInset, marginBottom: theme.space.xs}}>{search}</View> : search ? <View style={{marginBottom: tv ? frameSpec.settings.tvFindGap : theme.space.sm}}>{search}</View> : null}{phone && profile}{phone && shortcuts}{list}
+          {search ? (phone ? <View style={{marginHorizontal: frame.cardInset, marginBottom: theme.space.xs}}>{search}</View> : <View style={{marginBottom: tv ? frameSpec.settings.tvFindGap : theme.space.sm}}>{search}</View>) : null}{phone && profile}{phone && shortcuts}{list}
         </FrameColumn.Provider>
       </ScrollView>
       {form === 'tv' && hints ? <View style={{paddingBottom: frame.bottomClear}}>{hints}</View> : null}
