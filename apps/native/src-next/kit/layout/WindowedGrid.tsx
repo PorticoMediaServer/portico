@@ -9,7 +9,7 @@ import {captionItemHeight, captureGridAnchor, gridAnchorOffset, gridWindow, type
 import {itemSelection, type LayoutItemContext, type LayoutSelection} from './types';
 import {nativeSlotOwnerKey, projectNativeSlots, type NativeSlotProjection} from '../focus/windowed-slots';
 
-export type WindowedGridHandle = {scrollToIndex: (index: number) => void; scrollToLetter: (key: string) => void; scrollToOffset: (offset: number, options?: {restore?: boolean}) => void};
+export type WindowedGridHandle = {scrollToIndex: (index: number, options?: {restore?: boolean}) => void; scrollToLetter: (key: string) => void; scrollToOffset: (offset: number, options?: {restore?: boolean}) => void};
 export type NativeGridSlotContext = LayoutItemContext & Readonly<{focusId: string; entityId?: string; waiting: boolean; source: string}>;
 export type WindowedGridProps<T> = {
   collection: WindowedCollection<T>;
@@ -72,16 +72,19 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
   const [scroll, setScroll] = useState(initialScrollOffset.current), [focused, setFocused] = useState<number>();
   const anchor = useFocusAnchor(false, focused !== undefined);
   const reported = useSharedValue('');
-  const restoreGuard = useRef<{target: number; until: number; raf?: number; timers: ReturnType<typeof setTimeout>[]}>({target: 0, until: 0, timers: []});
+  const restoreTargetShared = useSharedValue(0);
+  const restoreGuard = useRef<{target: number; desired: number; until: number; raf?: number; timers: ReturnType<typeof setTimeout>[]}>({target: 0, desired: 0, until: 0, timers: []});
   const clearRestoreGuard = useCallback(() => {
     const guard = restoreGuard.current;
     if (guard.raf !== undefined && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(guard.raf);
     for (const timer of guard.timers) clearTimeout(timer);
     guard.target = 0;
+    guard.desired = 0;
     guard.until = 0;
     guard.raf = undefined;
     guard.timers = [];
-  }, []);
+    restoreTargetShared.value = 0;
+  }, [restoreTargetShared]);
   useEffect(() => clearRestoreGuard, [clearRestoreGuard]);
   // The last focused card keeps its page in memory until another card takes focus, so
   // a covered page, an interrupted scroll, Back or Undo always finds it (never on blur:
@@ -93,6 +96,7 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
   const stride = itemHeight + verticalGap;
   useLayoutEffect(() => {if (viewport.width > 0) onGeometry?.(columns, stride);}, [columns, onGeometry, stride, viewport.width]);
   const total = snapshot.total ?? collection.pageSize;
+  const totalSettled = snapshot.total !== undefined && !snapshot.totalIsLowerBound;
   // The scroller's top is raised by the ring room, so what is in view starts that much further down the content.
   const window = gridWindow(total, columns, stride, Math.max(0, scroll + ringRoom + stickyOffset - paddingTop), Math.max(0, viewport.height - ringRoom - stickyOffset), overscanRows);
   const firstMounted = window.startRow * columns, lastMounted = Math.min(total - 1, (window.endRow + 1) * columns - 1);
@@ -121,8 +125,56 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
     const node = anchor.scrollRef.current as unknown as {scrollTo?: (o: {x: number; y: number; animated: boolean}) => void} | null;
     node?.scrollTo?.({x: 0, y: next, animated: false});
   }, [anchor, reported]);
-  const moveToIndex = useCallback((index: number) => {
+  const latestRestore = useRef({applyScrollOffset, height, viewportHeight: viewport.height, totalSettled});
+  latestRestore.current = {applyScrollOffset, height, viewportHeight: viewport.height, totalSettled};
+  const startRestore = useCallback((rawOffset: number) => {
+    const clean = Math.max(0, rawOffset);
     clearRestoreGuard();
+    const hasMeasuredExtent = viewport.height > 0 && height > viewport.height;
+    const reachable = hasMeasuredExtent ? Math.max(0, height - viewport.height) : Infinity;
+    const next = hasMeasuredExtent ? Math.max(0, Math.min(reachable, clean)) : clean;
+    if (clean > 0) {
+      const guard = restoreGuard.current;
+      guard.target = next;
+      // Preserve the unclamped target whenever total/content height is still growing
+      // (e.g. deep A-Z letters beyond Page 0) so we re-apply once the full extent arrives.
+      guard.desired = (!hasMeasuredExtent || !totalSettled || reachable < clean) ? clean : 0;
+      guard.until = Date.now() + 800;
+      restoreTargetShared.value = next;
+      const reassert = () => {
+        const active = restoreGuard.current;
+        if ((active.target <= 0 && active.desired <= 0) || Date.now() >= active.until) return;
+        const latest = latestRestore.current;
+        const measured = latest.viewportHeight > 0 && latest.height > latest.viewportHeight;
+        const maxReach = measured ? Math.max(0, latest.height - latest.viewportHeight) : Infinity;
+        const want = active.desired > 0 ? active.desired : active.target;
+        const applied = measured ? Math.max(0, Math.min(maxReach, want)) : want;
+        active.target = applied;
+        restoreTargetShared.value = applied;
+        if (active.desired > 0 && measured && latest.totalSettled && maxReach >= active.desired) active.desired = 0;
+        latest.applyScrollOffset(applied);
+        setScroll(applied);
+      };
+      if (typeof requestAnimationFrame === 'function') guard.raf = requestAnimationFrame(reassert);
+      for (const delay of [60, 180, 420]) {
+        const timer = setTimeout(reassert, delay);
+        (timer as unknown as {unref?: () => void}).unref?.();
+        guard.timers.push(timer);
+      }
+      const expire = setTimeout(() => {
+        const active = restoreGuard.current;
+        if (active.until > 0 && Date.now() >= active.until) {
+          if (latestRestore.current.totalSettled) active.desired = 0;
+          if (active.desired <= 0) restoreTargetShared.value = 0;
+        }
+      }, 820);
+      (expire as unknown as {unref?: () => void}).unref?.();
+      guard.timers.push(expire);
+    }
+    applyScrollOffset(next);
+    setScroll(next);
+  }, [applyScrollOffset, clearRestoreGuard, height, restoreTargetShared, totalSettled, viewport.height]);
+  const moveToIndex = useCallback((index: number, options?: {restore?: boolean}) => {
     const bounded = Math.max(0, Math.min(total - 1, Math.floor(index)));
     // An index/rail jump lands directly; traversing every intervening viewport
     // would ask the sparse collection for pages that the user never sees.
@@ -130,35 +182,29 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
     // above the first row is drawn under the scroller's raised top, so it is not scrolled past.
     const row = Math.floor(bounded / columns);
     const maxOffset = Math.max(0, height - viewport.height);
-    const next = row === 0 ? 0 : Math.max(0, Math.min(maxOffset, paddingTop - ringRoom + row * stride - stickyOffset));
+    const raw = row === 0 ? 0 : Math.max(0, paddingTop - ringRoom + row * stride - stickyOffset);
+    if (options?.restore && raw > 0) {
+      startRestore(raw);
+      return;
+    }
+    clearRestoreGuard();
+    const next = row === 0 ? 0 : Math.max(0, Math.min(maxOffset, raw));
     applyScrollOffset(next);
     setScroll(next);
     onScrollOffset?.(next);
-  }, [applyScrollOffset, clearRestoreGuard, columns, height, onScrollOffset, paddingTop, ringRoom, stickyOffset, stride, total, viewport.height]);
+  }, [applyScrollOffset, clearRestoreGuard, columns, height, onScrollOffset, paddingTop, ringRoom, startRestore, stickyOffset, stride, total, viewport.height]);
   const moveToOffset = useCallback((offset: number, options?: {restore?: boolean}) => {
     if (!Number.isFinite(offset)) return;
+    if (options?.restore) {
+      startRestore(offset);
+      return;
+    }
+    clearRestoreGuard();
     const maxOffset = viewport.height > 0 && height > viewport.height ? Math.max(0, height - viewport.height) : Infinity;
     const next = Math.max(0, Math.min(maxOffset, offset));
-    clearRestoreGuard();
-    if (options?.restore && next > 0) {
-      const guard = restoreGuard.current;
-      guard.target = next;
-      guard.until = Date.now() + 600;
-      const reassert = () => {
-        if (restoreGuard.current.target !== next || Date.now() >= restoreGuard.current.until) return;
-        applyScrollOffset(next);
-        setScroll(next);
-      };
-      if (typeof requestAnimationFrame === 'function') guard.raf = requestAnimationFrame(reassert);
-      for (const delay of [120, 380]) {
-        const timer = setTimeout(reassert, delay);
-        (timer as unknown as {unref?: () => void}).unref?.();
-        guard.timers.push(timer);
-      }
-    }
     applyScrollOffset(next);
     setScroll(next);
-  }, [applyScrollOffset, clearRestoreGuard, height, viewport.height]);
+  }, [applyScrollOffset, clearRestoreGuard, height, startRestore, viewport.height]);
   useImperativeHandle(ref, () => ({scrollToIndex: moveToIndex, scrollToOffset: moveToOffset, scrollToLetter(key) {
     const index = collection.indexOfLetter(key);
     if (index !== undefined) moveToIndex(index);
@@ -181,17 +227,39 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
     retained.current = undefined;
     geometry.current = {collection, generation: snapshot.generation, columns, stride, paddingTop, stickyOffset};
     if (!previous) {
-      const maxOffset = Math.max(0, height - viewport.height);
       const opening = initialScrollOffset.current > 0
-        ? Math.max(0, Math.min(maxOffset, initialScrollOffset.current))
-        : initialIndex === 0 ? 0 : Math.max(0, Math.min(maxOffset, paddingTop + Math.floor(initialIndex / columns) * stride - stickyOffset));
-      if (opening) {applyScrollOffset(opening); setScroll(opening);}
+        ? initialScrollOffset.current
+        : initialIndex === 0 ? 0 : Math.max(0, paddingTop + Math.floor(initialIndex / columns) * stride - stickyOffset);
+      if (opening > 0) startRestore(opening);
+      return;
+    }
+    const guard = restoreGuard.current;
+    if (guard.desired > 0) {
+      const hasMeasuredExtent = height > viewport.height;
+      const reachable = hasMeasuredExtent ? Math.max(0, height - viewport.height) : Infinity;
+      const next = hasMeasuredExtent ? Math.max(0, Math.min(reachable, guard.desired)) : guard.desired;
+      if (next !== guard.target || (totalSettled && hasMeasuredExtent && reachable >= guard.desired)) {
+        guard.target = next;
+        restoreTargetShared.value = next;
+        guard.until = Math.max(guard.until, Date.now() + 800);
+        if (totalSettled && hasMeasuredExtent && reachable >= guard.desired) guard.desired = 0;
+        applyScrollOffset(next);
+        setScroll(next);
+      }
       return;
     }
     // A new result generation owns its own restoration. Never carry an old
     // library/filter anchor into it, and never scan the collection to find one.
     if (previous.collection !== collection || previous.generation !== snapshot.generation
       || previous.columns === columns && previous.stride === stride && previous.paddingTop === paddingTop && previous.stickyOffset === stickyOffset) return;
+    if (guard.target > 0 && Date.now() < guard.until) {
+      const maxOffset = height > viewport.height ? Math.max(0, height - viewport.height) : Infinity;
+      const next = Math.max(0, Math.min(maxOffset, guard.target));
+      guard.target = next;
+      restoreTargetShared.value = next;
+      applyScrollOffset(next); setScroll(next);
+      return;
+    }
     const captured = witness?.collection === collection && witness.generation === snapshot.generation ? witness.anchor
       : captureGridAnchor(measuredOffset.value, previous.columns, previous.stride, previous.paddingTop, previous.stickyOffset, total);
     if (!captured) return; // The viewport is still in the header, not the grid.
@@ -201,34 +269,61 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
     }
     const next = gridAnchorOffset(captured, columns, stride, paddingTop, stickyOffset, height, viewport.height);
     applyScrollOffset(next); setScroll(next); onScrollOffset?.(next);
-  }, [applyScrollOffset, collection, columns, getKey, height, initialIndex, measuredOffset, onScrollOffset, paddingTop, snapshot.generation, stickyOffset, stride, total, viewport.height, viewport.width]);
+  }, [applyScrollOffset, collection, columns, getKey, height, initialIndex, measuredOffset, onScrollOffset, paddingTop, restoreTargetShared, snapshot.generation, startRestore, stickyOffset, stride, total, totalSettled, viewport.height, viewport.width]);
   const scrollOffset = anchor.offset;
-  const ignoreSpuriousZero = useCallback((y: number) => {
+  const ignoreSpuriousRestoreDrift = useCallback((y: number) => {
     const guard = restoreGuard.current;
-    if (guard.target > 20 && Date.now() < guard.until && y <= 2) {
-      applyScrollOffset(guard.target);
-      setScroll(guard.target);
+    const active = (guard.target > 20 && Date.now() < guard.until) || (guard.desired > 20 && (!totalSettled || Date.now() < guard.until));
+    if (!active) return false;
+    const target = guard.target > 20 ? guard.target : guard.desired;
+    const driftThreshold = Math.max(stride, 64);
+    if (y <= 2 || Math.abs(y - target) > driftThreshold) {
+      applyScrollOffset(target);
+      setScroll(target);
       return true;
     }
     return false;
-  }, [applyScrollOffset]);
+  }, [applyScrollOffset, stride, totalSettled]);
   const reportScroll = useCallback((y: number) => {
-    if (ignoreSpuriousZero(y)) return;
+    if (ignoreSpuriousRestoreDrift(y)) return;
     setScroll(y);
     onScrollOffset?.(y);
-  }, [ignoreSpuriousZero, onScrollOffset]);
+  }, [ignoreSpuriousRestoreDrift, onScrollOffset]);
   const reportOffsetEnd = useCallback((event: {nativeEvent: {contentOffset: {y: number}}}) => {
     const y = event.nativeEvent.contentOffset.y;
-    if (ignoreSpuriousZero(y)) return;
+    if (ignoreSpuriousRestoreDrift(y)) return;
     scrollOffset.value = y;
     onScrollOffset?.(y);
-  }, [ignoreSpuriousZero, onScrollOffset, scrollOffset]);
+  }, [ignoreSpuriousRestoreDrift, onScrollOffset, scrollOffset]);
+  const onContentSizeChange = useCallback((_width: number, contentHeight: number) => {
+    const guard = restoreGuard.current;
+    const active = (guard.target > 0 && Date.now() < guard.until) || guard.desired > 0;
+    if (!active || contentHeight <= 0) return;
+    const want = guard.desired > 0 ? guard.desired : guard.target;
+    const measured = viewport.height > 0 && contentHeight > viewport.height;
+    const applied = measured ? Math.max(0, Math.min(contentHeight - viewport.height, want)) : want;
+    if (applied <= 0) return;
+    guard.target = applied;
+    restoreTargetShared.value = applied;
+    if (guard.desired > 0 && measured && totalSettled && contentHeight - viewport.height >= guard.desired) {
+      guard.desired = 0;
+    }
+    applyScrollOffset(applied);
+    setScroll(applied);
+  }, [applyScrollOffset, restoreTargetShared, totalSettled, viewport.height]);
   const stopForInteraction = useCallback(() => {
     clearRestoreGuard();
     anchor.stop();
   }, [anchor, clearRestoreGuard]);
   const onScroll = useAnimatedScrollHandler(event => {
     const y = event.contentOffset.y;
+    const guarded = restoreTargetShared.value;
+    if (guarded > 20 && (y <= 2 || Math.abs(y - guarded) > Math.max(stride, 64))) {
+      scrollOffset.value = guarded;
+      reported.value = '';
+      runOnJS(reportScroll)(y);
+      return;
+    }
     scrollOffset.value = y;
     const next = `${Math.floor((y + stickyOffset - paddingTop) / stride)}:${Math.ceil((y + viewport.height - paddingTop) / stride)}`;
     if (reported.value !== next) {reported.value = next; runOnJS(reportScroll)(y);}
@@ -294,7 +389,7 @@ function Grid<T>({collection, getKey, renderItem, renderPlaceholder, renderNativ
     contentOffset={initialContentOffset}
     contentInsetAdjustmentBehavior="never" automaticallyAdjustContentInsets={false}
     stickyHeaderIndices={stickyHeader ? [header ? 1 : 0] : undefined}
-    onLayout={event => {captureBeforeLayout(); setViewport(event.nativeEvent.layout);}} onScroll={onScroll} scrollEventThrottle={16}
+    onLayout={event => {captureBeforeLayout(); setViewport(event.nativeEvent.layout);}} onContentSizeChange={onContentSizeChange} onScroll={onScroll} scrollEventThrottle={16}
     onScrollEndDrag={onScrollOffset ? reportOffsetEnd : undefined}
     onMomentumScrollEnd={onScrollOffset ? reportOffsetEnd : undefined}
     onScrollBeginDrag={stopForInteraction} onTouchStart={stopForInteraction} scrollAnimationEnabled={false} removeClippedSubviews={false}>

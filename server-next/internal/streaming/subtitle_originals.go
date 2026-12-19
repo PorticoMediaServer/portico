@@ -160,7 +160,11 @@ func (s *Streams) extractSubtitleOriginal(ctx context.Context, st *stream, track
 		if err != nil {
 			return nil, err
 		}
-		return subtitles.DecodeSubtitleText(body, track.Language)
+		decoded, err := subtitles.DecodeSubtitleText(body, track.Language)
+		if err != nil {
+			return nil, err
+		}
+		return stripSubtitleNULBytes(decoded), nil
 	}
 	if source, ok := st.source.(remoteFile); ok {
 		return s.remoteSubtitleOriginal(ctx, source, track.Track, track.Format)
@@ -284,9 +288,18 @@ func (s *Streams) subtitleFontNames(ctx context.Context, st *stream) ([]string, 
 // Remote originals use the existing isolated input bridge, never a source URL
 // in ffmpeg's host network namespace.
 func (s *Streams) remoteSubtitleOriginal(ctx context.Context, source remoteFile, track int, format string) ([]byte, error) {
+	textOutput := isTextSubtitleFormat(format)
 	cacheKey := s.subtitleCacheKey(source, track, []string{"remote", format})
 	if cacheKey != "" {
 		if cached, ok := s.readSubtitleCache(cacheKey, subtitles.BinaryLimitBytes()); ok {
+			if textOutput {
+				if cleaned := stripSubtitleNULBytes(cached); len(cleaned) != len(cached) {
+					if len(cleaned) > 0 {
+						s.writeSubtitleCache(cacheKey, cleaned)
+					}
+					return cleaned, nil
+				}
+			}
 			return cached, nil
 		}
 	}
@@ -301,6 +314,9 @@ func (s *Streams) remoteSubtitleOriginal(ctx context.Context, source remoteFile,
 		return nil, err
 	}
 	data, err := decoder.RunSubtitleExtract(ctx, s.processes, token(), s.hls.binary, bridge.bridge.URL(), reservation, track, format, bridge.libraries...)
+	if err == nil && textOutput {
+		data = stripSubtitleNULBytes(data)
+	}
 	if err == nil && cacheKey != "" && len(data) > 0 {
 		s.writeSubtitleCache(cacheKey, data)
 	}

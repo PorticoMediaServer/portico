@@ -97,6 +97,30 @@ static int ps_bitmap_open(PSRenderer *r) {
     r->decoder=avcodec_alloc_context3(avcodec_find_decoder(r->codec_id));if(!r->decoder)return 0;
     return avcodec_parameters_to_context(r->decoder,r->format->streams[r->stream]->codecpar)>=0&&avcodec_open2(r->decoder,NULL,NULL)>=0;
 }
+static int ps_is_utf16_bom(const uint8_t *bytes,size_t size) {
+    return size>=2&&((bytes[0]==0xFF&&bytes[1]==0xFE)||(bytes[0]==0xFE&&bytes[1]==0xFF));
+}
+static int ps_has_dialogue_line(const uint8_t *bytes,size_t size) {
+    static const char tag[]="dialogue:";
+    size_t i=0;
+    while(i<size){
+        size_t start=i;
+        while(i<size&&bytes[i]!='\n'&&bytes[i]!='\r')i++;
+        size_t p=start;
+        while(p<i&&(bytes[p]==' '||bytes[p]=='\t'))p++;
+        if(i-p>=9){
+            int match=1;
+            for(size_t k=0;k<9;k++){
+                uint8_t c=bytes[p+k];
+                if(c>='A'&&c<='Z')c=(uint8_t)(c-'A'+'a');
+                if(c!=(uint8_t)tag[k]){match=0;break;}
+            }
+            if(match)return 1;
+        }
+        while(i<size&&(bytes[i]=='\n'||bytes[i]=='\r'))i++;
+    }
+    return 0;
+}
 PSRenderer *ps_open(const char *kind,const uint8_t *bytes,size_t size,const uint8_t *companion,size_t companion_size,const PSFont *fonts,size_t font_count,char *error,size_t error_size) {
     if(!kind||!bytes||!size||size>PS_BYTES||companion_size>PS_BYTES-size||font_count>16){ps_error(error,error_size,"Invalid or oversized subtitle payload.");return NULL;}
     PSRenderer *r=calloc(1,sizeof(*r));if(!r)return NULL;r->last_us=-1;
@@ -109,7 +133,18 @@ PSRenderer *ps_open(const char *kind,const uint8_t *bytes,size_t size,const uint
         r->ass=ass_renderer_init(r->library);if(!r->ass)goto fail;
         ass_set_cache_limits(r->ass,1000,32);
         ass_set_fonts(r->ass,NULL,"sans-serif",ASS_FONTPROVIDER_AUTODETECT,NULL,1);
-        r->track=ass_read_memory(r->library,(char *)bytes,size,NULL);if(!r->track)goto fail;
+        const uint8_t *ass_bytes=bytes;size_t ass_size=size;uint8_t *sanitized=NULL;
+        /* Strip embedded NUL bytes (e.g. MKV CodecPrivate trailing NUL) before libass
+         * ass_read_memory, which stops parsing at the first NUL and returns 0 events. */
+        if(!ps_is_utf16_bom(bytes,size)&&memchr(bytes,0,size)){
+            sanitized=malloc(size);if(!sanitized)goto fail;
+            size_t out=0;for(size_t i=0;i<size;i++)if(bytes[i]!=0)sanitized[out++]=bytes[i];
+            ass_bytes=sanitized;ass_size=out;
+        }
+        r->track=ass_size?ass_read_memory(r->library,(char *)ass_bytes,ass_size,NULL):NULL;
+        int silent_empty=r->track&&r->track->n_events==0&&!ps_is_utf16_bom(ass_bytes,ass_size)&&ps_has_dialogue_line(ass_bytes,ass_size);
+        free(sanitized);
+        if(!r->track||silent_empty)goto fail;
         return r;
     }
     const char *demux=!strcmp(kind,"pgs")?"sup":!strcmp(kind,"vobsub")?"vobsub":!strcmp(kind,"dvb")?"matroska":NULL;

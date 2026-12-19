@@ -503,3 +503,66 @@ test('BUG-047 Wave 2: tvOS Menu native-gone dismissal ends modal presence immedi
     (globalThis as any).requestAnimationFrame = origRaf;
   }
 });
+
+test('BUG-025 Wave 3: WindowedGrid preserves deep A-Z offset (y > 4000) across lower-bound total growth, contentSize updates, and non-zero pop drift', async () => {
+  const h = hooks(), offset = {value: 0}, moved: number[] = [], directCalls: number[] = [], measured: number[] = [];
+  const anchor = {
+    offset,
+    scrollRef: {current: {scrollTo: ({y}: {y: number}) => directCalls.push(y)}},
+    move: (value: number) => moved.push(value),
+    anchor() {},
+    stop() {},
+  };
+  const react = {...h.react, useLayoutEffect: (run: () => void) => run(), forwardRef: (render: unknown) => render, useImperativeHandle: (ref: {current: unknown}, create: () => unknown) => {ref.current = create();}};
+  const page0 = Array.from({length: 60}, (_, i) => `movie-${i}`);
+  const fetchPage = async () => ({items: page0, total: 60, totalIsLowerBound: true});
+  const collection = createWindowedCollection({fetchPage, pageSize: 60, maxResidentPages: 4, keyOf: (value: string) => value});
+  collection.ensureRange(0, 29); await new Promise<void>(resolve => setImmediate(resolve));
+  const {WindowedGrid} = await screenModule(new URL('../src-next/kit/layout/WindowedGrid.tsx', import.meta.url), {
+    react: {...react, default: react}, 'react-native': {View: 'View'},
+    'react-native-reanimated': {default: {ScrollView: 'ScrollView'}, runOnJS: (run: unknown) => run, useAnimatedScrollHandler: (handler: unknown) => handler, useSharedValue: (value: unknown) => ({value})},
+    '../theme': {useTheme: () => createTheme({isTV: false, width: 1024})}, './FocusAnchor': {useFocusAnchor: () => anchor},
+    './model': layoutModel, './types': {itemSelection}, '../focus/windowed-slots': {nativeSlotOwnerKey, projectNativeSlots},
+  });
+  const ref: {current: {scrollToOffset: (value: number, options?: {restore?: boolean}) => void} | null} = {current: null};
+  const renderGrid = () => h.render(() => WindowedGrid({
+    collection, getKey: String, renderItem: () => null, renderPlaceholder: () => null,
+    itemWidth: 180, itemHeight: 300, onScrollOffset: (value: number) => measured.push(value),
+  }, ref));
+  try {
+    const first = renderGrid();
+    first.props.onLayout({nativeEvent: {layout: {width: 900, height: 700}}});
+    let tree = renderGrid();
+
+    // Restore a deep A-Z letter offset (y = 5400, e.g. O/N) while only Page 0 (60 items, height < 5400) is known.
+    ref.current!.scrollToOffset(5400, {restore: true});
+    assert.ok(directCalls.at(-1)! > 0 && directCalls.at(-1)! < 5400, 'temporarily clamps while only lower-bound page 0 height exists');
+
+    // Spurious pop-transition drift (both y=0 and non-zero y=24) must not corrupt offset.value or report to memory.
+    tree.props.onScroll({contentOffset: {y: 0}});
+    tree.props.onScroll({contentOffset: {y: 24}});
+    assert.deepEqual(measured, [], 'spurious pop drift must not clobber remembered deep offset');
+    assert.ok(offset.value > 1000, 'UI-thread scrollOffset shared value stays protected from spurious reset');
+
+    // Once the full library total arrives (240 items -> height ~19,000px), the unclamped deep offset 5400 is restored.
+    collection.learn!(fetchPage, {total: 240});
+    tree = renderGrid();
+    assert.equal(directCalls.at(-1), 5400, 'advances to the full deep offset once total/height settles');
+    assert.equal(offset.value, 5400);
+
+    // Late native contentSize settlement during pop transition reasserts the exact deep offset.
+    const callsBeforeContentSize = directCalls.length;
+    tree.props.onContentSizeChange(900, 19000);
+    assert.ok(directCalls.length > callsBeforeContentSize && directCalls.at(-1) === 5400, 'onContentSizeChange reasserts deep restore target');
+
+    // Spurious drift after full total settled is still blocked until user drags.
+    tree.props.onScroll({contentOffset: {y: 0}});
+    assert.deepEqual(measured, []);
+    assert.equal(directCalls.at(-1), 5400);
+
+    // User interaction clears the guard and normal scrolling resumes.
+    tree.props.onScrollBeginDrag();
+    tree.props.onScroll({contentOffset: {y: 1200}});
+    assert.deepEqual(measured, [1200]);
+  } finally {collection.dispose();}
+});
