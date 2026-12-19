@@ -433,7 +433,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     {/* The rail's one scrim: the closed rail's own fade, cross-fading to the open panel running into one even dim over the page
         (tv.html f2). Plain views with a gradient and no input: tvOS's focus engine looks through them.
         Kepler (Vega OS) ignores experimental_backgroundImage, so fall back to feathered ink bands there. */}
-    {Platform?.OS === 'kepler' ? <>
+    {(Platform?.OS as string | undefined) === 'kepler' ? <>
       <Animated.View pointerEvents="none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0}, closedScrim]}>
         <View pointerEvents="none" style={{position: 'absolute', top: 0, bottom: 0, left: 0, width: 96, backgroundColor: theme.colors.ink, opacity: 0.72}}/>
         <View pointerEvents="none" style={{position: 'absolute', top: 0, bottom: 0, left: 96, width: 48, backgroundColor: theme.colors.ink, opacity: 0.36}}/>
