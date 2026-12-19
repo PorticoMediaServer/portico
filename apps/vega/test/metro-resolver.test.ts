@@ -82,3 +82,20 @@ test('monorepo shared design resolves directly and retains the Vega SDK shim', {
   assert.deepEqual(calls.map(call => call.requested), [path.join(root, 'packages/design/src/index.ts')]);
   assert.deepEqual(appResolver()(context, 'react-native', 'tv'), {type: 'sourceFile', filePath: path.join(app, 'src/shims/react-native.ts')});
 });
+
+test('touch reader pages resolve to Vega fail-closed overrides so Metro never traverses react-native-webview', {skip}, () => {
+  const resolveRequest = appResolver();
+  const sharedReadRoot = path.resolve(app, '../native/src-next/pages/touch/reading');
+  const vegaReadRoot = path.join(app, 'src/overrides/native-next/pages/touch/reading');
+  for (const name of ['ReaderPage', 'ReaderGuestPage']) {
+    const context = {
+      originModulePath: path.resolve(app, '../native/src-next/pages/touch/downloads/RememberedReadingPage.tsx'),
+      resolveRequest: () => ({type: 'sourceFile', filePath: path.join(sharedReadRoot, `${name}.tsx`)}),
+    };
+    assert.deepEqual(
+      resolveRequest(context, `../reading/${name}`, 'kepler'),
+      {type: 'sourceFile', filePath: path.join(vegaReadRoot, `${name}.tsx`)},
+      name,
+    );
+  }
+});

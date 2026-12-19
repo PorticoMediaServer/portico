@@ -4,6 +4,7 @@ schema-version = 1
 title = "Portico"
 version = "0.0.0"
 id = "tv.getportico.vega"
+icon = "@image/icon.png"
 
 [os.version]
 min = "1.2"
