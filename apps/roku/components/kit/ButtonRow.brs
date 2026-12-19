@@ -3,6 +3,7 @@ sub init()
     m.focused = 0
     m.places = {}        ' where each button stood the last time the row was drawn
     m.top.observeField("focusedChild", "paint")
+    m.top.observeField("visible", "onVisible")
 end sub
 
 sub onButtons()
@@ -68,12 +69,21 @@ sub widenFlexible()
 end sub
 
 sub onActive()
-    if m.top.active then m.top.setFocus(true)
+    if m.top.active and m.top.visible
+        m.top.setFocus(true)
+    else if not m.top.active and m.top.hasFocus()
+        m.top.setFocus(false)
+    end if
+    paint()
+end sub
+
+sub onVisible()
+    if not m.top.visible and m.top.hasFocus() then m.top.setFocus(false)
     paint()
 end sub
 
 sub paint()
-    has = m.top.hasFocus()
+    has = m.top.hasFocus() and m.top.visible
     m.top.focusedIndex = m.focused
     for i = 0 to m.nodes.count() - 1
         m.nodes[i].on = (has and i = m.focused)

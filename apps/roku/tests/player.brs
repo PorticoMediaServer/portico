@@ -539,6 +539,201 @@ sub main()
     hideAll()
     check("hideAll clears all child overlays and transfers focus to focusStop", m.miniGuide.visible = false and m.miniGuide.active = false and m.confirm.visible = false and m.notice.visible = false and m.notice.active = false and m.prompt.active = false and focusState.holder = "undoStop")
 
+    ' --- BUG-064: Systemic m.prompt / HUD / Up Next / Undo focus handoffs & single focus ring ---
+    makeFocusChild = function(state as object, name as string) as object
+        return {
+            _state: state, _name: name, visible: false, active: false, buttons: [], translation: [0, 0],
+            hasFocus: function() as boolean : return m._state.holder = m._name : end function,
+            isInFocusChain: function() as boolean : return m._state.holder = m._name : end function,
+            setFocus: sub(v as boolean)
+                if v
+                    m._state.holder = m._name
+                else if m._state.holder = m._name
+                    m._state.holder = ""
+                end if
+            end sub,
+            boundingRect: function() as object : return {width: 180, height: 72} : end function
+        }
+    end function
+
+    m.live = false
+    m.ended = false
+    m.failed = false
+    m.sheetOpen = false
+    m.group = invalid
+    m.scrub = false
+    m.pending = -1
+    m.duration = 1400.0
+    m.playedMs = 0
+    m.clockRunning = false
+    m.dismissed = {}
+    m.promptKey = ""
+    m.cardMode = ""
+    m.counting = false
+    m.prefs = invalid
+    m.next = invalid
+    m.f = {left: 96, right: 1824, top: 80, liveTextX: 184, barY: 828, timeY: 862, buttonsY: 912, promptBottom: 790, scrubWidth: 320, scrubHeight: 180, scrubGap: 44, scrubPad: 8, scrubFooter: 42}
+    m.top.item = {id: "ep_2", kind: "episode", title: "The First Day", rootTitle: "Fullmetal Alchemist", durationMs: 1400000}
+    m.queue = {id: "q_fma", current: {entryId: "e_2", position: 1}}
+    m.session = {id: "ses_fma"}
+    m.presentation = {url: "/s/fma.mp4", mode: "direct", audioTrackId: "a1", subtitle: invalid, quality: {mode: "original"}}
+    m.options = {
+        versions: [{id: "v1", audio: [{id: "a1", language: "en"}], subtitles: []}],
+        qualities: [{mode: "original"}],
+        markers: [{id: "m_intro", type: "intro", startMs: 10000, endMs: 90000, automaticSafe: false}]
+    }
+    m.video = {state: "playing", position: 32.0, duration: 1400.0, control: "play", seek: 0.0, content: invalid, errorCode: 0, errorMsg: "", subtitleTrack: "", audioTrack: "", availableAudioTracks: [], availableSubtitleTracks: []}
+    m.prompt = makeFocusChild(focusState, "prompt")
+    m.unRow = makeFocusChild(focusState, "unRow")
+    m.undoRow = makeFocusChild(focusState, "undoRow")
+    m.confirm = makeFocusChild(focusState, "confirm")
+    m.confirm.chosen = "cancel"
+    m.undo = {visible: false, translation: [0, 0]}
+    m.upNext = {visible: false, translation: [0, 0]}
+    m.controls = {visible: false}
+    m.miniGuide = {visible: false, active: false, lineup: invalid, current: ""}
+    m.notice = {visible: false, active: false, icon: "", title: "", body: "", buttons: []}
+    m.finished = {visible: false}
+    m.finRow = {active: false}
+    m.finStars = {active: false}
+    m.finRelated = {active: false, cards: invalid}
+    makeButtons(true, true)
+
+    ' 1. Entering intro with HUD hidden focuses Skip intro; pressing Down wakes HUD, deactivates Skip intro (no dual ring), and lets Right move across HUD
+    focusState.holder = "undoStop"
+    updatePrompt()
+    if m.prompt.active then focusState.holder = "prompt"
+    check("updatePrompt shows and activates Skip intro while HUD is hidden", m.prompt.visible = true and m.prompt.active = true and focusState.holder = "prompt")
+
+    check("pressing Down while Skip intro is focused wakes HUD, clears prompt.active, transfers focus to focusStop, and lights Pause ring", onKeyEvent("down", true) = true and m.controls.visible = true and m.prompt.visible = true and m.prompt.active = false and focusState.holder = "undoStop" and m.focus = m.playIndex and m.ring.visible = true)
+    check("Right on woken HUD moves focus from Pause to Skip Forward", onKeyEvent("right", true) = true and m.focus = m.playIndex + 1)
+    check("subsequent Right moves further across HUD transport/pills without deadlock", onKeyEvent("right", true) = true and m.focus = m.playIndex + 2)
+    check("Back while playing hides HUD and hands focus cleanly back to Skip intro", onKeyEvent("back", true) = true and m.controls.visible = false and m.prompt.active = true)
+
+    ' 2. BUG-064 repro: Activating Skip intro while HUD is visible hides prompt, transfers focus to focusStop, seeks past intro, and keeps HUD D-pad unlocked
+    m.controls.visible = true
+    m.prompt.visible = true
+    m.prompt.active = true
+    focusState.holder = "prompt"
+    m.focus = m.playIndex
+    m.video.position = 32.0
+    m.dismissed = {}
+    onPrompt({getData: function() as string : return "skip" : end function})
+    check("clicking Skip intro while HUD is visible hides/deactivates prompt, restores focusStop, seeks past intro, and keeps HUD ring active", m.prompt.visible = false and m.prompt.active = false and focusState.holder = "undoStop" and m.controls.visible = true and m.video.seek = 89.0 and m.ring.visible = true)
+    check("HUD Right moves cleanly from Pause to Skip Forward after Skip intro", onKeyEvent("right", true) = true and m.focus = m.playIndex + 1)
+    check("HUD Left moves cleanly back to Pause after Skip intro", onKeyEvent("left", true) = true and m.focus = m.playIndex)
+
+    ' 3. Activating Skip intro right as marker expires (activeMarker=invalid) still hides prompt and restores focus
+    m.controls.visible = true
+    m.prompt.visible = true
+    m.prompt.active = true
+    focusState.holder = "prompt"
+    m.video.position = 95.0
+    onPrompt({getData: function() as string : return "skip" : end function})
+    check("onPrompt with expired marker still hides/deactivates prompt and transfers focus to focusStop", m.prompt.visible = false and m.prompt.active = false and focusState.holder = "undoStop" and m.ring.visible = true)
+
+    ' 4. Natural intro expiry (updatePrompt sees marker=invalid) restores focus whether controls are hidden OR visible
+    m.controls.visible = false
+    m.prompt.visible = true
+    m.prompt.active = true
+    m.promptKey = "m_intro"
+    focusState.holder = "prompt"
+    m.video.position = 95.0
+    updatePrompt()
+    check("updatePrompt hides expired prompt and restores focusStop when HUD is hidden", m.prompt.visible = false and m.prompt.active = false and focusState.holder = "undoStop")
+
+    m.controls.visible = true
+    m.prompt.visible = true
+    m.prompt.active = true
+    m.promptKey = "m_intro"
+    focusState.holder = "prompt"
+    m.ring.visible = false
+    updatePrompt()
+    check("updatePrompt hides expired prompt and restores focusStop + HUD ring when HUD is visible", m.prompt.visible = false and m.prompt.active = false and focusState.holder = "undoStop" and m.ring.visible = true)
+
+    ' 5. Natural intro expiry while side Sheet is open or Undo toast holds focus does NOT steal focus!
+    m.sheetOpen = true
+    m.controls.visible = false
+    m.prompt.visible = true
+    m.prompt.active = false
+    m.promptKey = "m_intro"
+    focusState.holder = "sheet"
+    updatePrompt()
+    check("updatePrompt hiding expired prompt does not steal focus from an open side Sheet", m.prompt.visible = false and focusState.holder = "sheet")
+
+    m.sheetOpen = false
+    m.undo.visible = true
+    m.undoRow.active = true
+    m.prompt.visible = true
+    m.promptKey = "m_intro"
+    focusState.holder = "undoRow"
+    updatePrompt()
+    check("updatePrompt hiding expired prompt does not steal focus from focused Undo toast", m.prompt.visible = false and focusState.holder = "undoRow")
+
+    ' 6. Up Next card: Skip credits clears upNext + unRow.active and restores focus; stopCard restores focus when unRow held focus
+    m.undo.visible = false
+    m.undoRow.active = false
+    m.controls.visible = false
+    m.options.markers = [{id: "m_cred", type: "credits", startMs: 1200000, endMs: 1380000, automaticSafe: false}]
+    m.dismissed = {}
+    m.video.position = 1210.0
+    m.upNext.visible = true
+    m.unRow.active = true
+    focusState.holder = "unRow"
+    onPrompt({getData: function() as string : return "skip" : end function})
+    check("Skip credits from Up Next hides upNext, clears unRow.active, and restores focusStop", m.upNext.visible = false and m.unRow.active = false and focusState.holder = "undoStop" and m.video.seek = 1380.0)
+
+    m.controls.visible = true
+    m.upNext.visible = true
+    m.unRow.active = true
+    focusState.holder = "unRow"
+    stopCard()
+    check("stopCard transfers focus back to focusStop when unRow held focus", m.upNext.visible = false and m.unRow.active = false and focusState.holder = "undoStop")
+
+    ' 7. Undo toast natural stop (onUndoRun) captures focus before clearing active and hands focus cleanly back to focusStop
+    m.controls.visible = false
+    m.prompt.visible = false
+    m.upNext.visible = false
+    m.undo.visible = true
+    m.undoRow.active = true
+    focusState.holder = "undoRow"
+    onUndoRun({getData: function() as string : return "stopped" : end function})
+    check("onUndoRun(stopped) hides undo, clears undoRow.active, and restores focusStop", m.undo.visible = false and m.undoRow.active = false and focusState.holder = "undoStop")
+
+    ' 8. paint() suppresses HUD focus ring whenever a child prompt or Confirm dialog holds focus (zero dual focus rings)
+    m.controls.visible = true
+    m.focus = m.playIndex
+    focusState.holder = "prompt"
+    paint()
+    check("paint hides HUD focus ring while prompt holds focus", m.ring.visible = false)
+
+    m.confirm.visible = true
+    focusState.holder = "confirm"
+    paint()
+    check("paint hides HUD focus ring while Confirm dialog is open", m.ring.visible = false)
+
+    m.confirm.visible = false
+    focusState.holder = "undoStop"
+    paint()
+    check("paint shows HUD focus ring once focus returns to focusStop", m.ring.visible = true)
+
+    ' 9. openSheet deactivates visible prompt rows; fail() clears all prompts and sheet before focusing notice
+    m.prompt.visible = true
+    m.prompt.active = true
+    m.unRow.active = true
+    m.undoRow.active = true
+    openSheet({title: "Playback options", rows: []})
+    check("openSheet deactivates all prompt rows while sheet is open", m.prompt.active = false and m.unRow.active = false and m.undoRow.active = false)
+
+    m.prompt.visible = true
+    m.prompt.active = true
+    m.upNext.visible = true
+    m.unRow.active = true
+    m.undo.visible = true
+    m.undoRow.active = true
+    fail("Stream unavailable")
+    check("fail() hides and deactivates prompt, upNext, undo, and closes sheet before activating notice", m.prompt.visible = false and m.prompt.active = false and m.upNext.visible = false and m.unRow.active = false and m.undo.visible = false and m.undoRow.active = false and m.sheetOpen = false and m.notice.visible = true and m.notice.active = true)
+
     ? "PASSED "; m._passed; " FAILED "; m._failed
 end sub
 

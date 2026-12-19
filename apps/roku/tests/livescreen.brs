@@ -104,7 +104,9 @@ sub main()
     draw()
     paint()
 
-    check("repeated drawNow calls never widen Now pill or drift its translation", nowPillNode.width = firstPillW and nowTextNode.width = firstTextW and nowPillNode.translation[0] = firstPillX and nowPillNode.translation[1] = firstPillY and nowTextNode.translation[0] = firstPillX and nowTextNode.translation[1] = firstPillY)
+    expectedPillW = len(nowTextNode.text) * 12 + 20
+    expectedPillX = (nowLineNode.translation[0] + 1) - expectedPillW / 2
+    check("repeated drawNow calls never widen Now pill or drift its translation", nowPillNode.width = expectedPillW and nowTextNode.width = expectedPillW and abs(nowPillNode.translation[0] - expectedPillX) < 0.01 and nowPillNode.translation[1] = firstPillY and nowTextNode.translation[0] = nowPillNode.translation[0] and nowTextNode.translation[1] = firstPillY)
     check("nowText resets width=0 before measuring on every drawNow call", nowTextNode.measuredZeroCount >= 5)
 
     ' 3. Returning after > 60 s triggers onGuide() while focused on channel 102 (m.r = 1, m.first = 0)
@@ -112,13 +114,15 @@ sub main()
     m.first = 0
     m.seq = 1
     onGuide(ev({ok: true, data: {items: items, nextCursor: ""}}, {seq: 1, more: false}))
-    check("onGuide returning on channel 102 preserves m.first=0 and keeps Now pill exact", m.r = 1 and m.first = 0 and nowPillNode.width = firstPillW and nowTextNode.width = firstTextW and rowsNode.translation[1] = m.g.rowsY)
+    expectedPillW = len(nowTextNode.text) * 12 + 20
+    check("onGuide returning on channel 102 preserves m.first=0 and keeps Now pill exact", m.r = 1 and m.first = 0 and nowPillNode.width = expectedPillW and nowTextNode.width = expectedPillW and rowsNode.translation[1] = m.g.rowsY)
 
     ' 4. Returning after > 60 s while scrolled down on channel 109 (m.r = 8, m.first = 2)
     m.r = 8
     m.first = 2
     onGuide(ev({ok: true, data: {items: items, nextCursor: ""}}, {seq: 1, more: false}))
-    check("onGuide returning scrolled on channel 109 keeps m.first=2, unclipped header, and exact Now pill", m.r = 8 and m.first = 2 and nowPillNode.width = firstPillW and rowsNode.translation[1] = m.g.rowsY - 2 * m.g.pitch)
+    expectedPillW = len(nowTextNode.text) * 12 + 20
+    check("onGuide returning scrolled on channel 109 keeps m.first=2, unclipped header, and exact Now pill", m.r = 8 and m.first = 2 and nowPillNode.width = expectedPillW and rowsNode.translation[1] = m.g.rowsY - 2 * m.g.pitch)
 
     ' 5. When now moves off the visible grid (e.g. Tomorrow), Now pill hides and all header labels are visible
     m.from = m.start + 86400
