@@ -335,8 +335,8 @@ export function DownloadsTransfers({requests, keepNextRules = [], onUpdateKeepNe
 
 export function OtherProfileDownloads({size, pending, openRemoveOthers, copy}: {size: number; pending: boolean; openRemoveOthers: () => void; copy: NativeDownloadsCopy}) {
   const theme = useTheme();
-  return <View style={{marginHorizontal: 16, marginTop: 14, paddingLeft: 14, paddingRight: 12, paddingVertical: 12, borderRadius: 12, borderWidth: 1, borderColor: alpha(theme.colors.text, .08), flexDirection: 'row', gap: 10, alignItems: 'center'}}>
-    <Icon name="i-info" size={18} color={theme.colors.textSecondary}/><Text style={[theme.type.rowHelp, {color: theme.colors.textSecondary, flex: 1}]}>{t(copy.otherProfiles, {size: defaultI18n.bytes(size)})}</Text>
+  return <View style={{marginHorizontal: 16, marginTop: 14, paddingLeft: 14, paddingRight: 12, paddingVertical: 12, borderRadius: 12, borderWidth: 1, borderColor: alpha(theme.colors.text, .08), flexDirection: 'row', gap: 10, alignItems: 'center', maxWidth: '100%'}}>
+    <Icon name="i-info" size={18} color={theme.colors.textSecondary}/><Text style={[theme.type.rowHelp, {color: theme.colors.textSecondary, flexGrow: 1, flexShrink: 1, minWidth: 0}]}>{t(copy.otherProfiles, {size: defaultI18n.bytes(size)})}</Text>
     <Chip testID="downloads-remove-other-profiles" disabled={pending || size <= 0} onPress={openRemoveOthers}>{t('action.remove')}</Chip>
   </View>;
 }
