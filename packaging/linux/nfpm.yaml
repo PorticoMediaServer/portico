@@ -13,13 +13,17 @@ recommends:
   - bubblewrap
 overrides:
   deb:
-    suggests:
+    recommends:
+      - bubblewrap
       - libva2
       - libva-drm2
       - mesa-va-drivers
+      - intel-media-va-driver-non-free | intel-media-va-driver
   rpm:
     suggests:
       - libva
+      - mesa-va-drivers
+      - intel-media-driver
 contents:
   - src: ${PORTICO_PACKAGE_ROOT}/portico-server
     dst: /usr/lib/portico-media-server/portico-server

@@ -4,7 +4,7 @@ description: Install Portico Server as a managed service on a supported Linux sy
 category: install
 order: 3
 audience: Server owners
-updated: 2026-12-12
+updated: 2026-12-18
 ---
 
 Download the Linux package that matches your server's architecture. Keep Portico's executable, data, and media folders separate.
@@ -32,6 +32,8 @@ On an RPM system:
 ```sh
 sudo dnf install ./portico-media-server-linux-x64….rpm
 ```
+
+On Debian and Ubuntu, installing the `.deb` with `apt` pulls the recommended Intel and AMD VA-API userspace drivers for hardware transcoding automatically, and the package adds `portico` to the `render` and `video` groups when present. On RPM systems, VA-API driver packages are listed as optional `Suggests` dependencies.
 
 ## Service account and data
 
