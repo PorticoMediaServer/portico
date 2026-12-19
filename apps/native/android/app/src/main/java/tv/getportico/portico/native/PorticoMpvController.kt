@@ -188,6 +188,7 @@ internal class PorticoMpvController(private val context: Context) {
   private class SeekFlight(val token: Long, val revision: Long, val target: Double) {
     var commandAccepted = false
     var restartSeen = false
+    var seekingObserved = false
   }
 
   private val visibility: (Boolean) -> Unit = { visible -> if (visible) enteredForeground() else enteredBackground() }
@@ -573,6 +574,7 @@ internal class PorticoMpvController(private val context: Context) {
     directOutput = false
     drawnOutput = "gpu"
     made.configureOutput("gpu", gpuDecoding())
+    surface?.let { if (it.isValid) made.attachSurface(it, surfaceWidth, surfaceHeight) }
     if (!watchingDevices) {
       watchingDevices = true
       audioManager.registerAudioDeviceCallback(devicesChanged, main)
@@ -774,6 +776,7 @@ internal class PorticoMpvController(private val context: Context) {
     }
     val before = snapshot
     snapshot = next
+    if (next.seeking) seekInFlight?.seekingObserved = true
     if (next.timePos.isFinite()) lastPosition = next.timePos
     when (event) {
       is PorticoMpvEvent.FileLoaded -> {
@@ -914,7 +917,7 @@ internal class PorticoMpvController(private val context: Context) {
       routeSeeking = false
       val actual = currentPosition()
       // A channel reopens at the segment holding the position: within one segment of it.
-      val tolerance = if (linear != null) 8.0 else 0.5
+      val tolerance = if (linear != null) 8.0 else seekLandingTolerance()
       if (!actual.isFinite() || Math.abs(actual - routePosition) > tolerance) {
         routeResume = false
         routeFailed = true
@@ -1009,16 +1012,26 @@ internal class PorticoMpvController(private val context: Context) {
     // A channel position is sought as the media time its clock maps it to.
     val media = linear?.media(target, snapshot.timePos) ?: target
     core.command(listOf("seek", PorticoMpvSupport.decimal(media), "absolute+exact"), seekToken)
+    val flight = seekInFlight
     if (linear != null) {
       // Outside what mpv holds of a live playlist the seek is accepted and then quietly not
       // made: no new frame comes. That is a refusal too.
-      val flight = seekInFlight
       main.postDelayed({
         if (!invalidated && seekInFlight === flight && flight != null && !flight.restartSeen) {
           seekInFlight = null
           if (!reopenLinearAt(flight.revision, flight.target)) completeSeek(flight.revision, flight.target, false)
         }
       }, 3_000)
+    } else {
+      // If mpv accepts a seek command asynchronously but silently refuses or no-ops it
+      // (never entering seeking or emitting PlaybackRestart), settle instead of wedging
+      // paused behind a perpetual "Getting ready" spinner.
+      main.postDelayed({
+        if (!invalidated && seekInFlight === flight && flight != null && flight.commandAccepted && !flight.restartSeen && !flight.seekingObserved && !snapshot.seeking) {
+          seekInFlight = null
+          completeSeek(flight.revision, flight.target, true)
+        }
+      }, 5_000)
     }
   }
 
@@ -1048,13 +1061,18 @@ internal class PorticoMpvController(private val context: Context) {
     completeSeek(flight.revision, flight.target, true)
   }
 
+  private fun seekLandingTolerance(): Double {
+    val hls = linear != null || referencesAllowed || source?.substringBefore('?')?.endsWith(".m3u8", ignoreCase = true) == true
+    return if (hls) 4.0 else 2.5
+  }
+
   private fun completeSeek(revision: Long, target: Double, finished: Boolean) {
     val current = pendingSeekCommand()
     if (seekRevision != revision || current == null || PorticoMpvSupport.integer(current["revision"]) != revision) return
     seeking = false
     endedEmitted = false
     val observed = currentPosition()
-    val applied = finished && observed.isFinite() && Math.abs(observed - target) <= 0.5
+    val applied = finished && observed.isFinite() && Math.abs(observed - target) <= seekLandingTolerance()
     val fact = HashMap<String, Any?>()
     fact["instanceId"] = instanceId
     fact["type"] = if (applied) "seekApplied" else "seekFailed"
@@ -2177,6 +2195,13 @@ internal class PorticoMpvController(private val context: Context) {
       options["access-references"] = if (referencesAllowed) "yes" else "no"
       if (isRelayHls) {
         options["demuxer-lavf-format"] = "hls"
+        if (!linear) {
+          // Rewritten relay playlists omit byte-range headers, so mpv's stream_lavf can
+          // classify the playlist socket as unseekable even for complete VOD HLS manifests.
+          // Force seekability so start offsets, user seeks, and track switches never fail.
+          options["force-seekable"] = "yes"
+          options["demuxer-seekable-cache"] = "yes"
+        }
       }
       return LoadPlan(isLocal, referencesAllowed, streamLavfO, demuxerLavfO, options)
     }

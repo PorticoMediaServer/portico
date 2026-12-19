@@ -147,10 +147,17 @@ internal object PorticoMpvSupport {
       if (!subtitleFileBelongs(remote, source)) return null
       return local(remote)
     }
+    val rawLines = text.split("\n")
+    // FFmpeg's HLS demuxer creates a phantom empty unfinished playlist 0 when
+    // #EXT-X-START appears in a multivariant master playlist (#EXT-X-STREAM-INF),
+    // dropping VOD duration and marking the stream unseekable. Child media
+    // playlists carry their own #EXT-X-START, so omit it from master playlists.
+    val isMultivariant = rawLines.any { it.trim().startsWith("#EXT-X-STREAM-INF:") }
     val lines = ArrayList<String>()
-    for (line in text.split("\n")) {
+    for (line in rawLines) {
       val clean = line.trim()
       if (clean.isEmpty()) { lines.add(""); continue }
+      if (isMultivariant && clean.startsWith("#EXT-X-START:")) continue
       if (!clean.startsWith("#")) {
         lines.add(address(clean) ?: return null)
         continue

@@ -62,6 +62,8 @@ class PorticoMpvLoadIsolationTest {
     )
     assertIsolation(plan, expectLocal = false, expectRefs = true)
     assertEquals("hls", plan.options["demuxer-lavf-format"])
+    assertEquals("yes", plan.options["force-seekable"])
+    assertEquals("yes", plan.options["demuxer-seekable-cache"])
   }
 
   @Test fun remoteLinearOpenedAtSetsLiveStartIndexWithoutFileProtocol() {
@@ -76,6 +78,7 @@ class PorticoMpvLoadIsolationTest {
     assertFalse("file" in plan.demuxerLavfO)
     assertEquals("no", plan.options["rebase-start-time"])
     assertEquals("yes", plan.options["demuxer-seekable-cache"])
+    assertNull(plan.options["force-seekable"])
   }
 
   @Test fun remoteNonRelayM3u8NeverEnablesAccessReferences() {

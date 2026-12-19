@@ -214,6 +214,9 @@ internal class PorticoMpvCore private constructor() : PorticoMpvNative.Listener 
       synchronized(lock) {
         val current = handle
         handle = 0
+        pendingSurface = null
+        attachedSurface = null
+        surfaceAttached = false
         if (current != 0L) PorticoMpvNative.destroy(current)
       }
       if (completion != null) main.post(completion)
@@ -226,6 +229,10 @@ internal class PorticoMpvCore private constructor() : PorticoMpvNative.Listener 
 
   // Guarded by `lock`.
   private var surfaceAttached = false
+  private var attachedSurface: Surface? = null
+  private var pendingSurface: Surface? = null
+  private var pendingWidth = 0
+  private var pendingHeight = 0
   private var output = "gpu"
   private var decoding = "no"
 
@@ -264,28 +271,51 @@ internal class PorticoMpvCore private constructor() : PorticoMpvNative.Listener 
   fun attachSurface(surface: Surface, width: Int, height: Int) {
     synchronized(lock) {
       val current = handle
-      if (current == 0L) return
-      if (surfaceAttached) {
-        PorticoMpvNative.setProperty(current, "vo", "null".toByteArray())
-        PorticoMpvNative.setOption(current, "force-window", "no".toByteArray())
-      }
-      if (PorticoMpvNative.setSurface(current, surface) < 0) {
-        surfaceAttached = false
+      if (current == 0L) {
+        // Remember the surface so start() attaches it right after mpv_initialize,
+        // before any queued loadfile command runs on the core thread.
+        pendingSurface = surface
+        pendingWidth = width
+        pendingHeight = height
         return
       }
-      if (width > 0 && height > 0) PorticoMpvNative.setProperty(current, "android-surface-size", "${width}x$height".toByteArray())
-      PorticoMpvNative.setOption(current, "force-window", "yes".toByteArray())
-      PorticoMpvNative.setProperty(current, "hwdec", decoding.toByteArray())
-      PorticoMpvNative.setProperty(current, "vo", output.toByteArray())
-      surfaceAttached = true
+      pendingSurface = null
+      if (surfaceAttached && attachedSurface === surface) {
+        if (width > 0 && height > 0) PorticoMpvNative.setProperty(current, "android-surface-size", "${width}x$height".toByteArray())
+        return
+      }
+      attachSurfaceLocked(current, surface, width, height)
     }
+  }
+
+  private fun attachSurfaceLocked(current: Long, surface: Surface, width: Int, height: Int) {
+    if (surfaceAttached) {
+      PorticoMpvNative.setProperty(current, "vo", "null".toByteArray())
+      PorticoMpvNative.setOption(current, "force-window", "no".toByteArray())
+    }
+    if (PorticoMpvNative.setSurface(current, surface) < 0) {
+      surfaceAttached = false
+      attachedSurface = null
+      return
+    }
+    if (width > 0 && height > 0) PorticoMpvNative.setProperty(current, "android-surface-size", "${width}x$height".toByteArray())
+    PorticoMpvNative.setOption(current, "force-window", "yes".toByteArray())
+    PorticoMpvNative.setProperty(current, "hwdec", decoding.toByteArray())
+    PorticoMpvNative.setProperty(current, "vo", output.toByteArray())
+    surfaceAttached = true
+    attachedSurface = surface
   }
 
   /** The surface changed size. */
   fun surfaceSize(width: Int, height: Int) {
     synchronized(lock) {
+      if (width <= 0 || height <= 0) return
       val current = handle
-      if (current == 0L || !surfaceAttached || width <= 0 || height <= 0) return
+      if (current == 0L) {
+        if (pendingSurface != null) { pendingWidth = width; pendingHeight = height }
+        return
+      }
+      if (!surfaceAttached) return
       PorticoMpvNative.setProperty(current, "android-surface-size", "${width}x$height".toByteArray())
     }
   }
@@ -293,12 +323,14 @@ internal class PorticoMpvCore private constructor() : PorticoMpvNative.Listener 
   /** Closes the video output and takes the surface away. When this returns, mpv no longer touches it. */
   fun detachSurface() {
     synchronized(lock) {
+      pendingSurface = null
       val current = handle
       if (current == 0L || !surfaceAttached) return
       PorticoMpvNative.setProperty(current, "vo", "null".toByteArray())
       PorticoMpvNative.setOption(current, "force-window", "no".toByteArray())
       PorticoMpvNative.setSurface(current, null)
       surfaceAttached = false
+      attachedSurface = null
     }
   }
 
@@ -482,7 +514,12 @@ internal class PorticoMpvCore private constructor() : PorticoMpvNative.Listener 
           if (failure != null) PorticoMpvNative.destroy(handle)
         }
         if (failure == null) {
-          synchronized(core.lock) { core.handle = handle }
+          synchronized(core.lock) {
+            core.handle = handle
+            val waiting = core.pendingSurface
+            core.pendingSurface = null
+            if (waiting != null && waiting.isValid) core.attachSurfaceLocked(handle, waiting, core.pendingWidth, core.pendingHeight)
+          }
           core.version = PorticoMpvNative.getString(handle, "mpv-version")?.let { String(it, Charsets.UTF_8) } ?: ""
           for (name in OBSERVED) PorticoMpvNative.observe(handle, name)
         }

@@ -209,3 +209,25 @@ func TestNoRewindKeepingFreesOnlyPiecesBehindTheViewer(t *testing.T) {
 		t.Fatal(removed, from)
 	}
 }
+
+func TestSourceOriginManifestSkipsMultivariantMaster(t *testing.T) {
+	master := "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n" +
+		"#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"eng\",LANGUAGE=\"eng\",DEFAULT=YES,AUTOSELECT=YES,CHANNELS=\"2\",URI=\"audio-0.m3u8\"\n" +
+		"#EXT-X-STREAM-INF:BANDWIDTH=5000000,AUDIO=\"audio\"\nvideo.m3u8\n"
+	gotMaster, err := sourceOriginManifest([]byte(master), true)
+	if err != nil {
+		t.Fatalf("unexpected error for multivariant master: %v", err)
+	}
+	if strings.Contains(string(gotMaster), "#EXT-X-START:") {
+		t.Fatalf("multivariant master must not inject EXT-X-START (triggers FFmpeg hls Empty segment / unseekable bug): %s", gotMaster)
+	}
+
+	event := "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nsegment-000000.ts\n"
+	gotEvent, err := sourceOriginManifest([]byte(event), true)
+	if err != nil {
+		t.Fatalf("unexpected error for EVENT playlist: %v", err)
+	}
+	if !strings.Contains(string(gotEvent), hlsStartAtSourceOrigin) {
+		t.Fatalf("single-variant EVENT playlist must keep EXT-X-START: %s", gotEvent)
+	}
+}

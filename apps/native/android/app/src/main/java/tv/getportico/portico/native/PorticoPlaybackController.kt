@@ -24,6 +24,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.TsExtractor
@@ -535,7 +536,7 @@ internal class PorticoPlaybackController(private val context: Context) {
     val gain = if (listening) PorticoAudioGain() else null
     val policy = passthroughPolicy
     val renderers = if (gain != null) PorticoAudioRenderers(context, gain) else PorticoPassthroughRenderers(context, policy)
-    val made = ExoPlayer.Builder(context, renderers.setEnableDecoderFallback(true))
+    val made = ExoPlayer.Builder(context, renderers.setEnableDecoderFallback(true).setMediaCodecSelector(CODEC_SELECTOR))
         .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http), extractors))
         .setLoadControl(load.build())
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(if (music) C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_MOVIE).build(), ownsFocus)
@@ -1685,6 +1686,13 @@ internal class PorticoPlaybackController(private val context: Context) {
   }
 
   companion object {
+    /** Filters out broken vendor hardware decoders (e.g. Amlogic MPEG-2) so ExoPlayer selects software fallback or fails over cleanly. */
+    private val CODEC_SELECTOR = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+      MediaCodecSelector.DEFAULT
+          .getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
+          .filterNot { PorticoVideoCodecs.isBrokenHardwareDecoder(it.name, mimeType) }
+    }
+
     private const val MAX_INTEGER = 9007199254740991.0
     private val CONNECTION_STATES = setOf("ready", "verifying")
     // 2.5x and 3x are for audiobooks (the menu offers them only there), as on web.

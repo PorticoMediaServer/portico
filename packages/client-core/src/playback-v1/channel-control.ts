@@ -571,7 +571,7 @@ export class V1ChannelControl implements ChannelPlayback {
 
   /** Where the engine is (a seek it reached, or ordinary progress). The latest wins: the next
    * sample (within a second) carries it, and a reached seek is sent at once. */
-  async observe(seconds: number, seekId: string | null = null, _errorCode: string | null = null): Promise<boolean> {
+  async observe(seconds: number, seekId: string | null = null, errorCode: string | null = null): Promise<boolean> {
     const a = this.active, s = a?.session;
     if (!a?.id || !s || !a.reporter || !this.current(a) || !Number.isFinite(seconds)) return false;
     if (seekId && a.at.seekId !== seekId) return false;
@@ -582,7 +582,21 @@ export class V1ChannelControl implements ChannelPlayback {
     // (or within LIVE_SLACK_MS when playing at live after a slight duration/buffer drift) goes on
     // cleanly to the next programme without permanent desync.
     const length = this.programmeMs(a), end = s.channel?.endsAtMs;
-    if (length !== undefined && end !== undefined && positionMs >= length - END_SLACK_MS) {
+    if (errorCode === 'ended' && s.kind === 'title' && end !== undefined) {
+      const remaining = end - this.serverNow();
+      if (remaining <= 0) this.retune(a, !this.atLive(a));
+      else if (this.wanted === 'playing' && remaining <= SLATE_RETRY_MAX_MS) {
+        // The media file reached EOF slightly before the scheduled boundary (e.g. schedule
+        // rounding or minor drift): wait until the boundary passes so Tune() returns the next
+        // programme rather than re-tuning the tail of the finished one.
+        this.clearRetune(a);
+        a.retune = setTimeout(() => {
+          a.retune = undefined;
+          if (this.current(a) && this.wanted === 'playing') this.retune(a, false);
+        }, remaining + 50);
+        (a.retune as {unref?: () => void}).unref?.();
+      }
+    } else if (length !== undefined && end !== undefined && positionMs >= length - END_SLACK_MS) {
       if (this.serverNow() >= end) this.retune(a, true);
       else if (this.wanted === 'playing' && this.serverNow() >= end - LIVE_SLACK_MS) this.retune(a, false);
     }

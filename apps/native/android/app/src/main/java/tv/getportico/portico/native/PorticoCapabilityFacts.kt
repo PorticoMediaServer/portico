@@ -2,6 +2,27 @@ package tv.getportico.portico.native
 
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import java.util.Locale
+
+/**
+ * Hardware video decoders known to emit severely corrupted frames on specific vendor HALs.
+ *
+ * Amlogic's Codec2/OMX MPEG-2 hardware decoders (`c2.amlogic.mpeg2.*`, `omx.amlogic.mpeg2.*`)
+ * output garbled green/magenta tiled horizontal scanlines on Android TV devices (e.g. Amlogic
+ * S805X2 / onn Google TV) through SurfaceView + `hwc_di`. Excluding them consistently across
+ * ExoPlayer codec selection, device capability probing, and mpv `hwdec-codecs` lets ExoPlayer
+ * fall back to the AOSP software MPEG-2 decoder (`c2.android.mpeg2.decoder`) when present, lets
+ * mpv decode MPEG-2 in FFmpeg software, and keeps server capability reporting truthful so devices
+ * without a working MPEG-2 decoder transcode cleanly instead of showing corrupted frames.
+ */
+internal object PorticoVideoCodecs {
+  fun isBrokenHardwareDecoder(codecName: String?, mimeType: String?): Boolean {
+    val name = codecName?.lowercase(Locale.ROOT) ?: return false
+    val mime = mimeType?.lowercase(Locale.ROOT)
+    if (mime != null && mime != "video/mpeg2") return false
+    return name.startsWith("c2.amlogic.mpeg2") || name.startsWith("omx.amlogic.mpeg2")
+  }
+}
 
 /** Keep every published video limit and profile on the decoder that reported it. */
 internal class PorticoVideoDecoder(val codec: String) {

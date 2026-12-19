@@ -55,6 +55,7 @@ internal object PorticoMpvDevice {
     val codecs = try { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder && hardware(it) } } catch (_: Exception) { emptyList() }
     for (info in codecs) {
       for (type in info.supportedTypes) {
+        if (PorticoVideoCodecs.isBrokenHardwareDecoder(info.name, type)) continue
         val codec = MEDIACODEC_TYPES[type.lowercase()] ?: continue
         val capabilities = try { info.getCapabilitiesForType(type) } catch (_: Exception) { continue }
         val video = capabilities.videoCapabilities ?: continue
