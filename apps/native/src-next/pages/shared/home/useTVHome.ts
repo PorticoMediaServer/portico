@@ -13,6 +13,7 @@ import {useFocusAnchor} from '../../../kit/layout/FocusAnchor';
 import {tvFocusHeroSpec} from '../../../kit/layout';
 import {skeletonTiming} from '../../../kit/states';
 import {useTheme} from '../../../kit/theme';
+import {useMotion} from '../../../kit/useMotion';
 import {noteHomeRead} from '../../../shell/home-read-log';
 import {logBootMilestone} from '../../../shell/boot-timing';
 import {type ShellAuthority, sameAuthority} from '../../../shell/model';
@@ -21,7 +22,7 @@ import type {NativeShellRuntime} from '../../../shell/runtime';
 import {tvFocusIds, tvHomeRegionMap} from '../../../shell/tv-focus';
 import {useTVPageBack} from '../../../screens/destinations/useTVPageBack';
 import {homeMixesFocusRow as mixesFocusRow, homeSpotlightFocusActions, homeStartModel, resolveTVHomeStart} from '../../../screens/home/home-start';
-import {homeMountedRows, homeVisibleRange, type HomeRowBox} from '../../../screens/home/home-window';
+import {HOME_LITE_INITIAL_ROWS, HOME_LITE_OVERSCAN, HOME_LITE_REVEAL_DELAY_MS, HOME_LITE_REVEAL_STEP, homeMountedRows, homeVisibleRange, type HomeRowBox} from '../../../screens/home/home-window';
 import {liveRereadPlan, type LiveRereadMemory} from '../../../screens/home/live-expiry';
 import {authorizedHome, homePlayTarget, homeRowHasContent, pageAtVisibleEnd, platformRows} from '../../../screens/home/model';
 import {tvHomeRows} from '../../../screens/home/tv-presentation';
@@ -45,7 +46,7 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
   const registry = useFocusRegistry();
   const ids = useMemo(() => tvFocusIds(authority), [authority]);
   const homeCardFocusId = useCallback((item: HomeCardModel) => ids.entry(item.entry), [ids]);
-  const theme = useTheme(), t = runtime.text.t;
+  const theme = useTheme(), lite = useMotion().lite === true, t = runtime.text.t;
   const labels = useMemo(() => ({t, has: defaultI18n.has}), [t]);
   const spec = theme.spec.hero.tvHome;
   const cardScale = (runtime.appearanceCardSizePercent ?? 100) / 100, showBackdrops = runtime.appearanceShowBackdrops !== false;
@@ -188,8 +189,47 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
   }, [measuredRows, rowLayoutKey, rowModels, rowsTop, topBleed]);
   const boxesRef = useRef(rowBoxes), scrollBoxes = useSharedValue<readonly HomeRowBox[]>([]), reportedRange = useSharedValue('');
   boxesRef.current = rowBoxes;
+  const liteInitialRows = HOME_LITE_INITIAL_ROWS ?? 2;
+  const liteRevealStep = HOME_LITE_REVEAL_STEP ?? 1;
+  const liteRevealDelayMs = HOME_LITE_REVEAL_DELAY_MS ?? 60;
+  const liteOverscan = HOME_LITE_OVERSCAN ?? 1;
+  const [revealCount, setRevealCount] = useState(liteInitialRows);
+  const revealScope = `${authority.serverId}:${authority.accountId}:${authority.profileId}:${authority.epoch}`;
+  const lastRevealScope = useRef(revealScope);
+  if (lastRevealScope.current !== revealScope) {
+    lastRevealScope.current = revealScope;
+    if (revealCount !== liteInitialRows) setRevealCount(liteInitialRows);
+  }
+  useEffect(() => {
+    if (!lite || !active || !foreground || revealCount >= rows.length) return;
+    let frame: number | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleStep = () => {
+      timer = setTimeout(() => {
+        timer = undefined;
+        setRevealCount(count => Math.min(rows.length, count + liteRevealStep));
+      }, liteRevealDelayMs);
+      (timer as {unref?: () => void}).unref?.();
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      frame = requestAnimationFrame(() => {frame = undefined; scheduleStep();});
+    } else {
+      scheduleStep();
+    }
+    return () => {
+      if (frame !== undefined && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [active, foreground, lite, liteRevealDelayMs, liteRevealStep, revealCount, rows.length]);
   const capturedRegion = registry.capture()?.regionId;
-  const mountedRows = homeMountedRows(rows.length, visibleRange[0], visibleRange[1], [rows.findIndex(row => row.id === focus?.rowId), rows.findIndex(row => ids.row(row.id) === capturedRegion)]);
+  const mountedRows = homeMountedRows(
+    rows.length,
+    visibleRange[0],
+    visibleRange[1],
+    [rows.findIndex(row => row.id === focus?.rowId), rows.findIndex(row => ids.row(row.id) === capturedRegion)],
+    lite ? liteOverscan : 2,
+    lite && revealCount < rows.length ? revealCount : undefined,
+  );
   // F04: only rows that are mounted (visible, overscan or focus-pinned) ask the server for their shelf.
   // The drawn skeleton rows are demanded too: they are not in `rows` until they load, so leaving them out
   // parked every deferred row after a restore forever (E-tv-02, E-mobile-08).

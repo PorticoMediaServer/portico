@@ -94,7 +94,14 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
       if (!regionId && destination.kind === 'home' && (registry.entryTarget(ids.spotlight) || registry.host(ids.spotlight))) {
         regionId = ids.spotlight;
       }
-      if (regionId && !host) host = registry.entryTarget(regionId);
+      if (regionId && !host) {
+        if ((Platform as {OS?: string} | undefined)?.OS === 'kepler') {
+          const leaf = registry.entryAddress(regionId);
+          host = leaf ? registry.child(leaf) : undefined;
+        } else {
+          host = registry.entryTarget(regionId);
+        }
+      }
       if (previous && previous.regionId === regionId && previous.host === host) return previous;
       return previous = {regionId, host};
     };

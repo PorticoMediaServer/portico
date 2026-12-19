@@ -10,7 +10,7 @@ const base = () => ({...vegaCapabilityDocument(null), engines: {native: {name: '
   transports: [{transport: 'hls_fmp4' as const, containers: ['fmp4'], video: ['hevc'], audio: ['aac','flac','eac3']}],
 }}});
 
-test('SDK screen/AVR answers reach the capability publisher input without SDR/stereo stripping', async () => {
+test('SDK decoder/audio answers stay truthful without inventing HDMI HDR display output', async () => {
   const calls: unknown[] = [];
   const result = await probeVegaOutputs(base(), async q => {
     calls.push(q);
@@ -18,7 +18,11 @@ test('SDK screen/AVR answers reach the capability publisher input without SDR/st
   });
   const document = vegaCapabilityDocument({model:'AFTKRT'}, null, {}, result);
   assert.equal(capabilityDocumentProblem(document), null);
-  assert.deepEqual(document.display?.dynamicRanges, ['sdr','hdr10','dolby_vision']);
+  // decodingInfo is decoder-only on Vega OS SDK 0.24 and never inspects HDMI EDID:
+  // display.dynamicRanges stays SDR so SDR sticks receive server-side HDR->SDR tone mapping,
+  // while decoder dynamicRanges/DV profiles are recorded on the codec entry.
+  assert.deepEqual(document.display?.dynamicRanges, ['sdr']);
+  assert.deepEqual(document.engines.native.video?.[0].dynamicRanges, ['sdr', 'hdr10', 'dolby_vision']);
   assert.deepEqual(document.engines.native.video?.[0].dolbyVisionProfiles, [5]);
   assert.equal(document.audioOutput?.maxChannels, 6);
   assert.equal(document.engines.native.audio?.find(a => a.codec === 'flac')?.maxSampleRate, 96000);

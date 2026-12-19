@@ -31,8 +31,11 @@ export function requestNativeFocus(host: FocusHost | null | undefined): boolean 
  * 0 of 3), and a return does not land at all (Android puts focus on the layer's first control: Back from the TV artist page
  * landed on the Music tab, not the artist's card). The kit's focus module sets this once from the platform. */
 let layerNextFrame = false;
+let startFocusConfirmDelays: readonly number[] = [];
 export function deferStartFocus(value: boolean): void {layerNextFrame = value;}
 export function isStartFocusDeferred(): boolean {return layerNextFrame;}
+export function setStartFocusRetryDelays(delays: readonly number[]): void {startFocusConfirmDelays = delays;}
+export function startFocusRetryDelays(): readonly number[] {return startFocusConfirmDelays;}
 /** Runs `ask` now, or on Android TV on the next frame; says whether a request was (or will be) sent. */
 export function afterLayerChange(ask: () => boolean, sendable = true): boolean {
   if (!layerNextFrame || typeof requestAnimationFrame !== 'function') return ask();

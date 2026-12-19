@@ -110,6 +110,8 @@ export function probedSettings(document: CapabilityDocument): Readonly<{audioPas
   const native = document.engines.native;
   return {
     audioPassthrough: !!native.audioPassthrough?.length && receiverRoutes.includes(document.audioOutput?.route ?? ''),
-    hdr: hdr(document.display?.dynamicRanges) || !!native.video?.some(codec => hdr(codec.dynamicRanges)),
+    // Only offer "Turn off HDR" when the display (or native tone-mapper) actually claims HDR output;
+    // decoder-only HDR support on an SDR display already requests server-side HDR->SDR tone mapping.
+    hdr: hdr(document.display?.dynamicRanges) || native.toneMapsHdr === true,
   };
 }

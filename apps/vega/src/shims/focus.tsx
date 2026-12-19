@@ -42,6 +42,18 @@ export type KeplerFocusManagerLike = Readonly<{
 }>;
 
 const NEXT_FOCUS_DIRECTIONS: readonly NextFocusDirection[] = ['up', 'down', 'left', 'right'];
+const RAW_REQUEST_TV_FOCUS = Symbol('porticoRawRequestTVFocus');
+type WrappedFocusNode = FocusNode & {[RAW_REQUEST_TV_FOCUS]?: (() => void) | null};
+
+export function markRawRequestTVFocus(node: unknown, own: (() => void) | undefined): void {
+  if (!node || typeof node !== 'object') return;
+  try { (node as WrappedFocusNode)[RAW_REQUEST_TV_FOCUS] = own ?? null; } catch { /* frozen stub */ }
+}
+
+export function clearRawRequestTVFocus(node: unknown): void {
+  if (!node || typeof node !== 'object') return;
+  try { delete (node as WrappedFocusNode)[RAW_REQUEST_TV_FOCUS]; } catch { /* frozen stub */ }
+}
 
 export function keplerFocusManager(): KeplerFocusManagerLike | undefined {
   try { return (Vega as {FocusManager?: KeplerFocusManagerLike}).FocusManager; } catch { return undefined; }
@@ -96,9 +108,47 @@ export function syncKeplerNextFocus(
 }
 
 /**
+ * Clears all previously applied native `nextFocus*` links for a detaching or unfocusable node so
+ * Volta never follows stale directional handles after unmount.
+ */
+export function clearKeplerNextFocus(
+  node: unknown,
+  applied: NextFocusMap,
+  manager: KeplerFocusManagerLike | undefined = keplerFocusManager(),
+): void {
+  const fromTag = resolveKeplerTag(node);
+  if (fromTag !== null && manager && typeof manager.clearNextFocus === 'function') {
+    for (const direction of NEXT_FOCUS_DIRECTIONS) {
+      if (applied[direction] === undefined) continue;
+      try { manager.clearNextFocus(fromTag, direction); } catch { /* host may already be detaching */ }
+      applied[direction] = undefined;
+    }
+    return;
+  }
+  for (const direction of NEXT_FOCUS_DIRECTIONS) applied[direction] = undefined;
+}
+
+/**
+ * Blurs a single host if Volta's native focus manager currently holds it. Called when a focused
+ * `Pressable` unmounts or becomes unreachable so Volta never keeps a dangling `RenderObject`
+ * pointer (`ERROR Volta: [AbiUtils] IView not found for the RenderObject`).
+ */
+export function blurHostIfFocused(
+  node: unknown,
+  manager: KeplerFocusManagerLike | undefined = keplerFocusManager(),
+): void {
+  const tag = resolveKeplerTag(node);
+  if (tag === null || typeof manager?.getFocused !== 'function' || typeof manager?.blur !== 'function') return;
+  try {
+    if (manager.getFocused() === tag) manager.blur(tag);
+  } catch { /* focus manager unavailable or view already gone */ }
+}
+
+/**
  * Moves native focus to `node` on Kepler. Fabric's `Commands.requestTVFocus` alone is dropped
  * after native `<Modal>` teardown or across rail/content handoffs; calling `FocusManager.focus(tag)`
  * directly targets Volta's native focus manager while preserving `requestTVFocus` as a fallback.
+ * Never re-enters a wrapped `Pressable` `requestTVFocus` when `fallbackRequest` is omitted.
  */
 export function focusHost(node: unknown, fallbackRequest?: () => void, manager: KeplerFocusManagerLike | undefined = keplerFocusManager()): void {
   if (!node) return;
@@ -106,7 +156,9 @@ export function focusHost(node: unknown, fallbackRequest?: () => void, manager: 
   if (tag !== null && typeof manager?.focus === 'function') {
     try { manager.focus(tag); } catch { /* fall through to command fallback */ }
   }
-  const request = fallbackRequest ?? (node as FocusNode | null | undefined)?.requestTVFocus;
+  const wrapped = node as WrappedFocusNode | null | undefined;
+  const hasRaw = !!wrapped && RAW_REQUEST_TV_FOCUS in wrapped;
+  const request = fallbackRequest ?? (hasRaw ? wrapped[RAW_REQUEST_TV_FOCUS] ?? undefined : wrapped?.requestTVFocus);
   if (typeof request === 'function') {
     try { request.call(node); } catch { /* host may have unmounted */ }
   }
@@ -335,6 +387,15 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
   const claimIfLost = useCallback(() => {
     if (!holderLive()) claim();
   }, [claim]);
+  // After a native `<Modal>` closes, cancel any expiring seek loop and run a fresh retry window
+  // so focus lands after Volta finishes tearing down the modal's native surface.
+  const reclaimAfterModal = useCallback(() => {
+    if (seeking.current) {
+      seeking.current();
+      seeking.current = undefined;
+    }
+    claim();
+  }, [claim]);
   // Coalesce member mount/unmount/focus bursts in a commit into one destination update so
   // mounting or covering N controls stays O(N) instead of O(N^2) and preserves the focused item.
   const applyChoice = useCallback(() => {
@@ -386,7 +447,13 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
         }
         scheduleChoose();
       },
-      fronts(change) { inner.current += change; },
+      fronts(change) {
+        inner.current = Math.max(0, inner.current + change);
+        // When inner `FocusRegion`s finish switching from `managing` to imperative destinations
+        // (or unmount), the outer screen guide becomes the active front again and must reclaim
+        // focus if nothing currently holds it.
+        if (inner.current === 0 && !holderLive()) claim();
+      },
     };
   }, [parent, scheduleChoose, claim]);
   useEffect(() => {
@@ -395,15 +462,15 @@ const Remembering = forwardRef<GuideNode, GuideProps & {reachable: boolean; mana
     claim();
     // The screen that was in front may still hold focus until it has gone.
     watchers.add(claimIfLost);
-    modalWatchers.add(claim);
+    modalWatchers.add(reclaimAfterModal);
     return () => {
       watchers.delete(claimIfLost);
-      modalWatchers.delete(claim);
+      modalWatchers.delete(reclaimAfterModal);
       for (let around = parent; around; around = around.parent) around.fronts(-1);
       seeking.current?.();
       seeking.current = undefined;
     };
-  }, [front, parent, claim, claimIfLost]);
+  }, [front, parent, claim, claimIfLost, reclaimAfterModal]);
   useEffect(() => () => {
     state.current.mounted = false;
     members.current.clear();

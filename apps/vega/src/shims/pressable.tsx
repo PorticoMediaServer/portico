@@ -1,7 +1,11 @@
 import * as Vega from '@amazon-devices/react-native-kepler';
 import React, {forwardRef, useCallback, useContext, useEffect, useLayoutEffect, useRef} from 'react';
 import {
+  blurHostIfFocused,
+  clearKeplerNextFocus,
+  clearRawRequestTVFocus,
   focusHost,
+  markRawRequestTVFocus,
   resolveKeplerTag,
   syncKeplerNextFocus,
   Unreachable,
@@ -53,11 +57,16 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
     const previous = wrappedFocus.current;
     if (!previous) return;
     previous.node.requestTVFocus = previous.own;
+    clearRawRequestTVFocus(previous.node);
     wrappedFocus.current = undefined;
   }, []);
   const attach = useCallback((value: React.ComponentRef<typeof Vega.Pressable> | null) => {
-    const hadNode = node.current !== null;
+    const previousNode = node.current;
     const target = value ? wrapCanvasMeasure(value) : null;
+    if (previousNode && previousNode !== target) {
+      clearKeplerNextFocus(previousNode, appliedNextFocus.current);
+      if (target === null) blurHostIfFocused(previousNode);
+    }
     if (wrappedFocus.current && wrappedFocus.current.node !== (target as FocusNode | null)) {
       unwrapFocus();
       appliedNextFocus.current = {};
@@ -66,10 +75,11 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
       const focusNode = target as FocusNode;
       const own = focusNode.requestTVFocus;
       wrappedFocus.current = {node: focusNode, own};
+      markRawRequestTVFocus(target, own);
       focusNode.requestTVFocus = () => focusHost(target, own);
     }
     node.current = target;
-    if (hadNode && target === null) guidesRef.current.detached(member);
+    if (previousNode && target === null) guidesRef.current.detached(member);
     if (typeof forwarded === 'function') forwarded(target);
     else if (forwarded) forwarded.current = target;
   }, [forwarded, member, unwrapFocus]);
@@ -77,9 +87,10 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
   useLayoutEffect(() => {
     const currentNode = node.current;
     if (!currentNode) return;
+    if (!available) blurHostIfFocused(currentNode);
     syncKeplerNextFocus(
       currentNode,
-      unreachable
+      unreachable || !available
         ? {up: undefined, down: undefined, left: undefined, right: undefined}
         : {
           up: resolveKeplerTag(props.nextFocusUp) ?? undefined,
@@ -89,7 +100,7 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
         },
       appliedNextFocus.current,
     );
-  }, [unreachable, props.nextFocusUp, props.nextFocusDown, props.nextFocusLeft, props.nextFocusRight]);
+  }, [available, unreachable, props.nextFocusUp, props.nextFocusDown, props.nextFocusLeft, props.nextFocusRight]);
   const wants = hasTVPreferredFocus === true;
   member.prefers = wants;
   member.open = available;

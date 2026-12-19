@@ -58,6 +58,7 @@ export async function withHomeCards(stubs, actualSpotlight = false) {
   const pageLayout = {TVFocusHero: 'TVFocusHero', TVFocusHeroBackdrop: 'TVFocusHeroBackdrop', tvFocusHeroSpec, useTVFocusHero, ...(stubs['../../kit/layout'] ?? {})};
   const page = {...Object.fromEntries(Object.entries(stubs).map(([key, value]) => [deeper(key), value])),
     '../../../kit/layout': pageLayout,
+    '../../../kit/useMotion': stubs['../../kit/useMotion'] ?? {useLiteEffects: () => false, useMotion: () => ({lite: false})},
     '../../../kit/music/MusicMixesRow': mixesStub,
     '@portico/design': {...design, ...stubs['@portico/design']}, '../../../kit/home': home, '../../../kit/frames/metrics': layout,
     '../../../kit/home/HomeTVParts': {TVHomeSpotlight: 'TVHomeSpotlight',
