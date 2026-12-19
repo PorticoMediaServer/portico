@@ -49,7 +49,8 @@ export function NativeSettingsPage(props: SettingsProps) {
   const row = (value: Setting, server = false) => <SettingsPageLink key={value.id} id={value.id} title={t(value.title)}
     icon={nativeSettingsIcon(value.icon)} selected={value.id === page.id} server={server}
     onFocus={tv ? () => selectPage(value.id) : undefined} onPress={() => server ? openServerPage(value.id) : choose(value.id)}/>;
-  const search = <FocusRegion id={searchField} entry="input" edges={{left: ids.rail, down: tvSearch ? `${keyboard}.row.0` : column}}>
+  const search = <FocusRegion id={searchField} entry="input" edges={{left: ids.rail, down: tvSearch ? `${keyboard}.row.0` : column}}
+    stops={{up: true, right: !tvSearch}}>
     <TextField focusId="input" testID="settings-search" variant="find" leadingIcon="i-search" accessibilityLabel={t('next.shell.searchSettings')}
       placeholder={t('next.shell.searchSettings')} value={query} onChangeText={setQuery} showSoftInputOnFocus={!tv} onFocus={focusSearch}/>
   </FocusRegion>;
@@ -61,7 +62,7 @@ export function NativeSettingsPage(props: SettingsProps) {
   </> : searchingQuery ? <SettingsSearchResults matches={matches} query={query} onNavigate={openMatch}/> : <>
     <FocusRegion id={column} entry={orderedPages[0]?.id} orientation="vertical"
       order={[...orderedPages.map(value => value.id), ...tvMoreLinks.map(link => link.id)]}
-      edges={{left: ids.rail, right: rows, up: searchField}} onLayout={enter}>
+      edges={{left: ids.rail, right: rows, up: searchField}} stops={{down: true}} onLayout={enter}>
       <SettingsSectionLabel label={t('settings.heading.account')} first={!compact}/>
       {accountGroups.map(group => <React.Fragment key={group[0]?.id}>
         {/* connect-24: a TV's Switch server sits under More. */}

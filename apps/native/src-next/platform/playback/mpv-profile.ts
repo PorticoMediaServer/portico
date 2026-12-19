@@ -21,8 +21,9 @@ import type {ClientAudioCodec, ClientTransport, ClientVideoCodec, DynamicRange, 
  * - Native hardware Dolby Vision and OS-licensed Dolby/DTS decoding stay on ExoPlayer/MediaCodec.
  * - Software audio decoding in mpv covers expired-patent AC-3 and open/PCM codecs (`aac`, `ac3`,
  *   `mp3`, `mp2`, `flac`, `alac`, `opus`, `vorbis`, `pcm`, `wmav2`, `wmapro`).
- * - Hardware HDMI/optical bitstream passthrough (`audioPassthrough`) is still advertised whenever
- *   the active Android audio route reports receiver support.
+ * - Bitstream passthrough (`audioPassthrough`) is advertised on `engines.mpv` only when mpv's own
+ *   facts explicitly report it (Android `portico-mpv` builds FFmpeg with `--disable-muxers`, so
+ *   HDMI/optical passthrough stays on ExoPlayer / `engines.native`).
  * - An HDR10/HLG title on an HDR screen is shown in HDR (direct decoder output, or `gpu-next` when
  *   mpv composites ASS/PGS/VobSub/DVB subtitles).
  */

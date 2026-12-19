@@ -31,7 +31,8 @@ export function SettingsPreferences(props: SettingsPreferencesProps) {
   return <><SettingsControlRows id={region} entry={hostedRows ? rowIds[0] : undefined}
     // A TV's Switch server page enters through its chooser's region (pages/tv/accounts/ServerChooserPage).
     entryRegion={isTV && page.id === 'servers' ? 'accounts.chooser' : undefined} entryPolicy="entry"
-    order={hostedRows ? rowIds : undefined} orientation="vertical" edges={{left: column, ...verticalEdges}}>
+    order={hostedRows ? rowIds : undefined} orientation="vertical" edges={{left: column, ...verticalEdges}}
+    stops={{up: !verticalEdges?.up, down: !verticalEdges?.down, right: true}}>
     {actionError !== undefined && <StateView {...runtime.error(actionError, () => setActionError(undefined), 'settings')}/>}
     {sections.map(section => <React.Fragment key={section.id}><SectionCard label={section.title && t(section.title)}
       help={section.description && t(section.description)} plain={isTV && (section.id === 'note' || page.id === 'servers')}>

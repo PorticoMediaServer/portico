@@ -37,6 +37,22 @@ internal object PorticoMpvSupport {
   fun shouldFallbackToSoftwareDecode(hasVideo: Boolean, vid: String, hwdecRefused: Boolean, currentHwdec: String): Boolean =
       hasVideo && vid == "no" && !hwdecRefused && currentHwdec != "no"
 
+  // --- audio passthrough policy -----------------------------------------------------------
+
+  /**
+   * Android `portico-mpv` builds FFmpeg with `--disable-muxers` and
+   * `--disable-decoder=eac3,truehd,mlp,dca` (`third_party/media-engine/lib/common.sh`,
+   * verified by `third_party/media-engine/verify.py`). Without FFmpeg's `spdif` muxer,
+   * mpv's `ad_spdif` cannot encapsulate IEC 61937 bitstreams, so Android `mpv` must never
+   * advertise bitstream passthrough (`audioPassthrough`) or ask for `audio-spdif`.
+   * OS-licensed Dolby/DTS decoding and HDMI/optical passthrough stay on ExoPlayer (`engines.native`).
+   */
+  const val SPDIF_PASSTHROUGH_SUPPORTED = false
+
+  /** Build mpv's `audio-spdif` option strictly when this libmpv build has an SPDIF muxer. */
+  fun audioSpdifOption(tokens: Collection<String>): String =
+      if (SPDIF_PASSTHROUGH_SUPPORTED) tokens.joinToString(",") else ""
+
   // --- values from JavaScript -------------------------------------------------------------
 
   /** A JSON boolean, and nothing that merely converts to one. */

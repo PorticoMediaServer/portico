@@ -300,4 +300,11 @@ class PorticoMpvSupportTest {
     assertFalse("video track is active", support.shouldFallbackToSoftwareDecode(hasVideo = true, vid = "1", hwdecRefused = false, currentHwdec = "mediacodec"))
     assertFalse("audio-only stream", support.shouldFallbackToSoftwareDecode(hasVideo = false, vid = "no", hwdecRefused = false, currentHwdec = "mediacodec"))
   }
+
+  @Test
+  fun androidMpvDisablesSpdifPassthroughWhenMuxersAreDisabled() {
+    assertFalse(support.SPDIF_PASSTHROUGH_SUPPORTED)
+    assertEquals("", support.audioSpdifOption(listOf("ac3", "eac3", "truehd", "dts", "dts-hd")))
+    assertEquals("", support.audioSpdifOption(emptyList()))
+  }
 }

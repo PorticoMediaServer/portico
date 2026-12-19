@@ -141,14 +141,22 @@ test('BUG-082 & BUG-088: TV Settings Search reactively binds matchRegions and ig
     };
 
     const columnId = ids.surface('settings.pages');
+    const searchFieldId = ids.surface('settings.search');
     const playbackRowsId = ids.surface('settings.rows.playback');
+    const languagesRowsId = ids.surface('settings.rows.languages');
     const matchPlaybackId = ids.surface('settings.matches.playback');
     const matchQualityId = ids.surface('settings.matches.quality');
 
-    registry.configure({id: columnId, entry: 'playback'});
+    registry.configure({id: columnId, entry: 'profile'});
+    registry.attach({regionId: columnId, childId: 'profile'}, {requestTVFocus: () => {}});
     registry.attach({regionId: columnId, childId: 'playback'}, {requestTVFocus: () => {}});
+    registry.attach({regionId: columnId, childId: 'languages'}, {requestTVFocus: () => {}});
+    registry.configure({id: searchFieldId, entry: 'input'});
+    registry.attach({regionId: searchFieldId, childId: 'input'}, {requestTVFocus: () => {}});
     registry.configure({id: playbackRowsId, entry: 'playback.autoplay'});
     registry.attach({regionId: playbackRowsId, childId: 'playback.autoplay'}, {requestTVFocus: () => {}});
+    registry.configure({id: languagesRowsId, entry: 'playback.preferredAudioLanguages'});
+    registry.attach({regionId: languagesRowsId, childId: 'playback.preferredAudioLanguages'}, {requestTVFocus: () => {}});
 
     let model: any;
     const host = createFabricHookHost(() => {model = useSettingsPage(props);});
@@ -195,11 +203,25 @@ test('BUG-082 & BUG-088: TV Settings Search reactively binds matchRegions and ig
       });
       assert.equal(model.searching, false, 'post-modal dismissal guard must outlast a single animation frame on Android TV');
 
-      // Wait 420ms for post-modal + busy-clear grace windows to expire, then verify deliberate Up from column opens search.
+      // Wait 420ms for post-modal + busy-clear grace windows to expire.
       await new Promise(resolve => setTimeout(resolve, 420));
+
+      // BUG-088 (d): Focus drop onto settings-search from non-top column items (e.g. Audio & subtitles
+      // or Playback on D-pad Right fallback) must NOT open Search — ONLY top item (`orderedPages[0]`) may.
+      const topColumnId = model.orderedPages[0].id;
+      assert.notEqual(topColumnId, 'languages');
+      await act(async () => {registry.didFocus({regionId: columnId, childId: 'languages'});});
+      await act(async () => {model.focusSearch(); flushRaf();});
+      assert.equal(model.searching, false, 'focus drop from non-top Audio & subtitles sidebar item must not hijack into search');
+
       await act(async () => {registry.didFocus({regionId: columnId, childId: 'playback'});});
+      await act(async () => {model.focusSearch(); flushRaf();});
+      assert.equal(model.searching, false, 'focus drop from non-top Playback sidebar item must not hijack into search');
+
+      // Deliberate D-pad Up from the top item of the settings column (`orderedPages[0]`) DOES open TV Settings Search.
+      await act(async () => {registry.didFocus({regionId: columnId, childId: topColumnId});});
       await act(async () => {model.focusSearch();});
-      assert.equal(model.searching, true, 'deliberate D-pad Up from settings column opens TV Settings Search');
+      assert.equal(model.searching, true, 'deliberate D-pad Up from top item of settings column opens TV Settings Search');
 
       // BUG-082: Type a query ("play") BEFORE match regions have mounted controls -> matchRegions initially empty.
       await act(async () => {model.setQuery('play');});
@@ -216,6 +238,42 @@ test('BUG-082 & BUG-088: TV Settings Search reactively binds matchRegions and ig
         `matchRegions must reactively include ${matchPlaybackId} once controls attach so NativeTVKeyboard rightRegionId updates`,
       );
       assert.ok(!model.matchRegions.includes(matchQualityId), 'empty match group stays excluded');
+
+      // BUG-088 (e): Selecting a Settings Search match focuses the target row even when Android TV
+      // synchronously drops focus onto `settings-search` as the match list unmounts and even when
+      // the matched row (e.g. under Advanced) attaches on a later commit!
+      const focusedTargets: string[] = [];
+      registry.focus = ((addr: any) => {
+        if (addr?.regionId && addr?.childId) focusedTargets.push(`${addr.regionId}:${addr.childId}`);
+        return prevFocus(addr);
+      }) as typeof registry.focus;
+      await act(async () => {registry.didFocus({regionId: matchPlaybackId, childId: 'playback.autoplay'});});
+      await act(async () => {
+        model.openMatch('languages', 'subtitles.fontSize');
+      });
+      assert.equal(model.searching, false, 'selecting a search match exits TV Settings Search');
+      // Simulate Android immediately dropping native focus onto `settings-search` before the target row attaches.
+      await act(async () => {
+        registry.didFocus({regionId: searchFieldId, childId: 'input'});
+        model.focusSearch();
+        flushRaf();
+      });
+      assert.equal(model.searching, false, 'dropped focus onto settings-search during match jump must never reopen search');
+      // Now the matched row (e.g. inside Advanced) mounts and attaches on the next commit.
+      let matchedRowFocused = false;
+      await act(async () => {
+        registry.attach({regionId: languagesRowsId, childId: 'subtitles.fontSize'}, {
+          requestTVFocus: () => {
+            matchedRowFocused = true;
+            registry.didFocus({regionId: languagesRowsId, childId: 'subtitles.fontSize'});
+          },
+        });
+        flushRaf();
+      });
+      assert.equal(matchedRowFocused, true, 'match jump must land native focus on the matched row once attached');
+      assert.equal(registry.capture()?.regionId, languagesRowsId);
+      assert.equal(registry.capture()?.childId, 'subtitles.fontSize');
+      assert.equal(model.searching, false, 'search remains closed after settling on matched row');
     } finally {
       await host.unmount();
     }
@@ -387,5 +445,84 @@ test('BUG-084: useTVLibrary preserves active Movies tab across Back restore desp
     assert.deepEqual(switchedTabs, ['discover'], 'deliberate tab navigation after restore settles must still switch tabs');
   } finally {
     await host.unmount();
+  }
+});
+
+test('BUG-088: Audio & subtitles and Privacy exclude non-focusable custom previews from rowIds/hostedRows so sidebar Right enters the first real row', async () => {
+  const theme = createTheme({isTV: true, width: 1920});
+  const structure = settingsStructure.settingsStructure({
+    platform: 'tv',
+    isPrimary: true, owner: true, capabilities: {manageServer: true},
+  });
+  const accountPages = structure.headings.find(h => h.id === 'account')!.pages;
+  const languagesPage = accountPages.find(p => p.id === 'languages')!;
+  const privacyPage = accountPages.find(p => p.id === 'privacy')!;
+  assert.ok(languagesPage, 'languages (Audio & subtitles) page exists');
+  assert.ok(privacyPage, 'privacy page exists');
+
+  const eqSnap = {supported: false, ready: true, pending: false};
+  const {useSettingsPreferences} = await screenModule(new URL('../src-next/pages/shared/settings/useSettingsPreferences.ts', import.meta.url), {
+    react: {...React, default: React},
+    'react-native': {Platform: {OS: 'android', isTV: true, constants: {}}, Dimensions: {get: () => ({width: 1920, height: 1080})}},
+    '../../../../../../packages/client-core/src/presentation/settings-structure': settingsStructure,
+    '../../../../../../packages/client-core/src/recommendation-feedback': {resetRecommendations: async () => {}},
+    '../../../kit/theme': {useTheme: () => theme},
+    '../../../platform/playback/passthrough-formats': {passthroughFormats: ['ac3', 'eac3']},
+    '../../../platform/playback/dynamic-range-matching': {nativeDynamicRangeMatchingAvailable: () => false},
+    '../../../platform/playback/equalizer': {nativeEqualizer: {subscribe: () => () => {}, getSnapshot: () => eqSnap, refresh: async () => {}}},
+    './useDeviceRows': {
+      nativeDynamicRangeFocusId: 'dr', nativeFrameRateFocusId: 'fr', nativeLossNoticesFocusId: 'ln',
+      nativePassthroughFocusId: 'pt', nativeSafeModeAvailable: () => false, nativeSafeModeFocusId: 'sm',
+    },
+  });
+
+  const controllerSnap = {
+    phase: 'ready', busy: false, error: undefined,
+    preferences: {effective: {'playback.preferredAudioLanguages': ['en'], 'playback.preferredSubtitleLanguages': ['en']}, registry: {fields: []}},
+  };
+  const navSnap = {route: {kind: 'shell', destination: {kind: 'settings'}}, revision: 1};
+  const devPrefSnap = {};
+  const runtimeSnap = {contentVisible: true};
+  const makeProps = (page: any) => ({
+    page,
+    region: `settings.rows.${page.id}`,
+    column: 'settings.pages',
+    ports: {
+      context: {
+        current: () => true,
+        authority: () => ({serverId: 'srv', accountId: 'acc', profileId: 'prof', epoch: 'ep', viewerFence: 'vf'}),
+        navigation: {subscribe: () => () => {}, getSnapshot: () => navSnap, isCurrent: () => true},
+        api: {request: async () => ({})},
+      },
+      accountActions: {signOut: async () => {}, linkTV: () => {}},
+      settingsContext: () => ({platform: 'tv', isPrimary: true, owner: true, capabilities: {manageServer: true}}),
+      requestId: () => 'req-1',
+    },
+    controller: {
+      subscribe: () => () => {},
+      getSnapshot: () => controllerSnap,
+      lifetime: {authority: {serverId: 'srv'}, current: () => true, assert: () => {}, request: async (fn: any) => fn()},
+      apply: async () => {},
+    },
+    runtime: {text: defaultI18n, getSnapshot: () => runtimeSnap, reportError: () => {}},
+    devicePreferences: {subscribe: () => () => {}, getSnapshot: () => devPrefSnap, read: () => undefined, write: async () => {}},
+    onStreaming: () => {},
+    onQuality: () => {},
+  });
+
+  for (const [page, excludedCustomId] of [[languagesPage, 'subtitlePreview'], [privacyPage, 'privacyNote']] as const) {
+    let result: any;
+    const host = createFabricHookHost(() => {result = useSettingsPreferences(makeProps(page));});
+    try {
+      await act(async () => {await host.mount();});
+      assert.equal(result.hostedRows, true, `${page.id} must keep hostedRows=true so SettingsControlRows gets explicit entry and order`);
+      assert.ok(result.rowIds.length > 0, `${page.id} must have focusable rowIds`);
+      assert.ok(!result.rowIds.includes(excludedCustomId), `${page.id} must exclude non-focusable ${excludedCustomId} from rowIds`);
+      if (page.id === 'languages') {
+        assert.equal(result.rowIds[0], 'playback.preferredAudioLanguages', 'Audio & subtitles entry must be its first real control row');
+      }
+    } finally {
+      await host.unmount();
+    }
   }
 });

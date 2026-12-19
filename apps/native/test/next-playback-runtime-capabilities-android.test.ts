@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mpvDeviceClass, mpvDisplayRanges, mpvEngineCapabilities, softwareLimit, type EngineCapabilities, type MpvDeviceFacts} from '../src-next/platform/playback/mpv-profile.ts';
-import {deviceCapabilityDocument} from '../src-next/platform/playback/capability-document.ts';
+import {deviceCapabilityDocument, probedDevice} from '../src-next/platform/playback/capability-document.ts';
 
 const GiB = 1024 ** 3;
 const codec = (e: EngineCapabilities, name: string) => e.video.find(v => v.codec === name);
@@ -113,10 +113,44 @@ test('the Android platform player declares only the subtitles it draws: plain te
   assert.deepEqual([...d.engines.native.subtitleRendering!], ['text']);
   assert.equal(d.engines.native.embeddedAudioSwitching, true);
   assert.deepEqual([...d.engines.mpv!.subtitleRendering!], ['text', 'ass', 'pgs', 'vobsub', 'dvb']);
-  assert.ok(d.engines.mpv!.audioPassthrough!.some(a => a.codec === 'dts'), 'Android mpv forwards receiver passthrough capabilities');
-  assert.ok(!d.engines.mpv!.audio!.some(a => a.codec === 'dts'), 'passthrough does not add DTS to software decode');
-  assert.ok(d.engines.mpv!.transports!.find(t => t.transport === 'direct')!.audio!.includes('dts'), 'direct transport carries receiver passthrough codecs');
+  // BUG-086: Android portico-mpv builds FFmpeg with --disable-muxers and --disable-decoder=eac3,truehd,mlp,dca,
+  // so ExoPlayer's HDMI passthrough must NOT be copied onto engines.mpv unless mpv's own facts report it.
+  assert.deepEqual([...d.engines.mpv!.audioPassthrough!], [], 'Android mpv does not inherit ExoPlayer HDMI passthrough');
+  assert.ok(!d.engines.mpv!.audio!.some(a => a.codec === 'dts'), 'DTS is excluded from mpv software decode');
+  assert.ok(!d.engines.mpv!.transports!.find(t => t.transport === 'direct')!.audio!.includes('dts'), 'mpv direct transport never claims unsupported DTS passthrough');
+  assert.equal(probedDevice(d).audioPassthrough, true, 'Settings still sees HDMI passthrough from engines.native');
   assert.ok(JSON.stringify(d).length < 64 * 1024);
+});
+
+test('BUG-086: Android mpv omits eac3/truehd/dts even when HDMI reports eac3 passthrough, while ExoPlayer retains decode and passthrough', () => {
+  const stickWithHdmiEac3 = {
+    ...boxFacts,
+    passthrough: [
+      {codec: 'ac3', maxChannels: 6},
+      {codec: 'eac3', maxChannels: 8, objectAudio: ['atmos']},
+      {codec: 'truehd', maxChannels: 8, variants: ['truehd', 'truehd_atmos'], objectAudio: ['atmos']},
+      {codec: 'dts', maxChannels: 6, variants: ['dts_core']},
+    ],
+  };
+  for (const mpvFacts of [stick, {...stick, audioPassthrough: []}, null]) {
+    const d = deviceCapabilityDocument({setting: 'mpv', native: stickWithHdmiEac3 as never, mpv: mpvFacts, mpvAvailable: true, appVersion: '0.1.0', device: box});
+    const mpv = d.engines.mpv!;
+    assert.deepEqual([...mpv.audioPassthrough!], [], 'mpv reports no bitstream passthrough');
+    for (const unsupported of ['eac3', 'truehd', 'mlp', 'dts']) {
+      assert.ok(!mpv.audio!.some(a => a.codec === unsupported), `mpv audio must exclude ${unsupported}`);
+      for (const transport of mpv.transports!) {
+        assert.ok(!(transport.audio ?? []).includes(unsupported), `mpv transport ${transport.transport} must exclude ${unsupported}`);
+      }
+    }
+    assert.ok(mpv.audio!.some(a => a.codec === 'aac'), 'mpv retains software AAC decode');
+    assert.ok(mpv.audio!.some(a => a.codec === 'ac3'), 'mpv retains expired-patent AC-3 decode');
+    // ExoPlayer (engines.native) keeps MediaCodec eac3 decode AND full HDMI passthrough untouched.
+    assert.ok(d.engines.native.audio!.some(a => a.codec === 'eac3'), 'ExoPlayer retains MediaCodec eac3 decode');
+    assert.ok(d.engines.native.audioPassthrough!.some(a => a.codec === 'eac3'), 'ExoPlayer retains HDMI eac3 passthrough');
+    assert.ok(d.engines.native.audioPassthrough!.some(a => a.codec === 'truehd'), 'ExoPlayer retains HDMI truehd passthrough');
+    assert.ok(d.engines.native.audioPassthrough!.some(a => a.codec === 'dts'), 'ExoPlayer retains HDMI dts passthrough');
+    assert.equal(probedDevice(d).audioPassthrough, true, 'probedDevice preserves HDMI passthrough from ExoPlayer');
+  }
 });
 
 test('a codec Android decodes only in software is declared at what software keeps up with, or left out', () => {

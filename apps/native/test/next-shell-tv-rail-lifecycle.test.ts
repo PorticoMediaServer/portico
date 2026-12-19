@@ -668,11 +668,15 @@ test('BUG-007: overflowing TVRail disables conflicting Android scroll animations
   // 1. On Android TV, ScrollView disables competing scroll animations/clipping and wires vertical + left handles even before `open` flips true.
   const closedAndroid = renderRail(false);
   const scroller = closedAndroid.find(node => node.type === 'ScrollView');
+  assert.equal(scroller.props.focusable, false, 'Android TV TVRail ScrollView is non-focusable so it never steals focus or escapes to page content');
   assert.equal(scroller.props.scrollAnimationEnabled, false, 'TVRail ScrollView disables native scroll animations that fight rapid D-pad repeats');
   assert.equal(scroller.props.removeClippedSubviews, false, 'TVRail ScrollView never clips off-screen rail items');
   assert.equal(scroller.props.snapToAlignment, 'item', 'Android TV TVRail uses item snap alignment so ReactScrollView.arrowScroll bypasses AOSP ScrollView self-focus-stealing');
   const focusRegion = closedAndroid.find(node => node.type === 'FocusRegion');
-  assert.deepEqual(focusRegion.props.stops, {left: true}, 'TVRail FocusRegion traps Left');
+  assert.deepEqual(focusRegion.props.stops, {left: true, up: true, down: true}, 'TVRail FocusRegion traps Left, Up, and Down');
+  assert.equal(focusRegion.props.nextFocusUp, handles.get('search'), 'Android TV FocusRegion clamps Up to top rail item');
+  assert.equal(focusRegion.props.nextFocusDown, handles.get(ids.profile), 'Android TV FocusRegion clamps Down to bottom rail item');
+  assert.equal(focusRegion.props.nextFocusLeft, handles.get('home'), 'Android TV FocusRegion clamps Left to active rail entry');
   const homeClosed = closedAndroid.find(node => node.type === 'Focusable' && node.props.focusId === 'home');
   const searchClosed = closedAndroid.find(node => node.type === 'Focusable' && node.props.focusId === 'search');
   const profileClosed = closedAndroid.find(node => node.type === 'Focusable' && node.props.focusId === ids.profile);
@@ -680,6 +684,15 @@ test('BUG-007: overflowing TVRail disables conflicting Android scroll animations
   assert.equal(searchClosed.props.nextFocusUp, handles.get('search'), 'top rail item clamps nextFocusUp to self');
   assert.equal(profileClosed.props.nextFocusDown, handles.get(ids.profile), 'bottom rail item clamps nextFocusDown to self');
   assert.equal(profileClosed.props.nextFocusLeft, handles.get(ids.profile), 'rail items clamp nextFocusLeft to self');
+
+  // If a neighbor node temporarily detaches (e.g. during library list update), verticalProps self-clamps
+  // instead of omitting nextFocusDown and letting Android ViewGroup focus search escape to Customize Home.
+  const savedNode = firstTree.find(node => node.type === 'Focusable' && node.props.focusId === 'saved');
+  savedNode.props.ref(null);
+  const detachedNeighborTree = renderRail(true);
+  const homeWithDetachedNeighbor = detachedNeighborTree.find(node => node.type === 'Focusable' && node.props.focusId === 'home');
+  assert.equal(homeWithDetachedNeighbor.props.nextFocusDown, handles.get('home'), 'missing neighbor self-clamps nextFocusDown instead of leaking out of rail');
+  savedNode.props.ref(hosts.get('saved'));
 
   // 2. Wire layout geometry for the overflowing 14-library rail and verify Android rapid reveals use animated: false and close resets scroll to Home.
   const openTree = renderRail(true);

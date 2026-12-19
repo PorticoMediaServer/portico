@@ -2095,7 +2095,7 @@ internal class PorticoMpvController(private val context: Context) {
 
   /** Build mpv's `audio-spdif` bitstream list for the active digital route and viewer passthrough policy. */
   private fun computeAudioSpdif(): String {
-    if (passthroughPolicy.disabled) return ""
+    if (!PorticoMpvSupport.SPDIF_PASSTHROUGH_SUPPORTED || passthroughPolicy.disabled) return ""
     val outputs = try { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { PorticoOutputDevice(it.type, it.channelCounts.toList(), it.encodings.toList()) } } catch (_: Exception) { emptyList() }
     val output = PorticoCapabilityAudio.output(outputs, PorticoMpvDevice.isTelevision, null)
     if (!output.digital) return ""
@@ -2112,7 +2112,7 @@ internal class PorticoMpvController(private val context: Context) {
         }
       }
     }
-    return tokens.joinToString(",")
+    return PorticoMpvSupport.audioSpdifOption(tokens)
   }
 
   /** Another output (a receiver, headphones) may take a different number of channels or bitstreams. */
