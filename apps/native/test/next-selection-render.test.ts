@@ -1222,7 +1222,7 @@ test('phone Delete result keeps the drawn warning insets and type while preservi
         assert.equal(box.borderWidth, 1); assert.equal(box.gap, 10);
         assert.equal(box.paddingVertical ?? box.padding, phone ? 10 : 12);
         assert.equal(box.paddingHorizontal ?? box.padding, phone ? 11 : 12);
-        const copy = elements(warning).find(node => flattenStyle(node.props.style).flex === 1)!;
+        const copy = elements(warning).find(node => flattenStyle(node.props.style).flexShrink === 1)!;
         assert.equal(flattenStyle(copy.props.style).gap, phone ? 0 : 3);
         const [title, helper] = ofType(warning, SelectionText);
         assert.equal(text(title), 'Actual kept title'); assert.match(text(helper), /Kept — couldn’t delete the file/);
