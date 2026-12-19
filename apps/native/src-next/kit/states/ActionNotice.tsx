@@ -35,9 +35,9 @@ export function ActionNotice<T, A extends readonly unknown[]>({snapshot, action,
   const line = title ?? t(notice.message), retryable = notice.retryable;
   const tv = theme.isTV, phone = theme.layoutMode === 'phone';
   const size = tv ? 22 : phone ? 13.5 : 14, titleSize = tv ? 24 : phone ? 14.5 : 15;
-  return <View testID={testID} accessibilityRole="alert" accessibilityLiveRegion="assertive" style={{flexDirection: 'row', gap: tv ? 16 : phone ? 10 : 12, paddingVertical: tv ? 18 : phone ? 12 : 14, paddingHorizontal: tv ? 20 : phone ? 14 : 16, borderRadius: tv ? 14 : 12, backgroundColor: alpha(theme.colors.danger, 0.1), borderWidth: tv ? 1.5 : 1, borderColor: alpha(theme.colors.danger, tv ? 0.4 : 0.35)}}>
+  return <View testID={testID} accessibilityRole="alert" accessibilityLiveRegion="assertive" style={{flexDirection: 'row', gap: tv ? 16 : phone ? 10 : 12, paddingVertical: tv ? 18 : phone ? 12 : 14, paddingHorizontal: tv ? 20 : phone ? 14 : 16, borderRadius: tv ? 14 : 12, backgroundColor: alpha(theme.colors.danger, 0.1), borderWidth: tv ? 1.5 : 1, borderColor: alpha(theme.colors.danger, tv ? 0.4 : 0.35), maxWidth: '100%'}}>
     <View style={{marginTop: tv ? 4 : 2}}><Icon name="i-warn" color={theme.colors.danger} size={tv ? 30 : 20}/></View>
-    <View style={{flexShrink: 1}}>
+    <View style={{flexShrink: 1, minWidth: 0}}>
       <Text style={[nativeType({size: titleSize, lineHeight: titleSize * 1.45, weight: 700, tracking: 0}, theme.textScale), {color: theme.colors.text, marginBottom: tv ? 4 : 2}]}>{line}</Text>
       {body ? <Text style={[nativeType({size, lineHeight: size * (tv ? 1.45 : 1.5), weight: 400, tracking: 0}, theme.textScale), {color: theme.colors.textSecondary}]}>{body}</Text> : null}
       {retryable ? <View style={{flexDirection: 'row', gap: 8, marginTop: tv ? 14 : 10}}>

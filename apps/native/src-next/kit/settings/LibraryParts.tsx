@@ -62,10 +62,10 @@ export function OwnerLibraryHeader({counts, scanning, status, actions}: {counts:
 /** While a scan runs: a line saying the server is scanning, and Open dashboard under it. */
 export function LibraryScanningNote({text, action}: {text: string; action: ReactNode}) {
   const theme = useTheme();
-  return <View style={{gap: theme.space.xs, padding: theme.space.sm - 4, borderRadius: 12, backgroundColor: alpha(theme.colors.accent, .12)}}>
+  return <View style={{gap: theme.space.xs, padding: theme.space.sm - 4, borderRadius: 12, backgroundColor: alpha(theme.colors.accent, .12), maxWidth: '100%'}}>
     <View style={{flexDirection: 'row', gap: theme.space.controlGap}}>
       <Icon name="i-info" size={18} color={theme.colors.accentStrong}/>
-      <Text style={[theme.type.rowHelp, {color: theme.colors.textSecondary, flex: 1}]}>{text}</Text>
+      <Text style={[theme.type.rowHelp, {color: theme.colors.textSecondary, flexShrink: 1, minWidth: 0}]}>{text}</Text>
     </View>
     <View style={{flexDirection: 'row', marginLeft: 28}}>{action}</View>
   </View>;

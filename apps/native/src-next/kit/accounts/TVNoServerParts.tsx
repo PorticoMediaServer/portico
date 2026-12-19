@@ -38,9 +38,9 @@ export function TVAccountWidePage({kicker, title, body, notice, children, foot, 
 export function TVAccountNotice({title, body, action}: {title: string; body: string; action?: ReactNode}) {
   const theme = useTheme();
   return <View accessibilityRole="alert" style={{flexDirection: 'row', alignItems: 'center', gap: theme.space.md, paddingHorizontal: theme.space.lg, paddingVertical: theme.space.md,
-    borderRadius: theme.baseRadii.control * 2, backgroundColor: theme.colors.raised, borderWidth: theme.space.hairline * 1.5, borderColor: theme.colors.lineSoft}}>
+    borderRadius: theme.baseRadii.control * 2, backgroundColor: theme.colors.raised, borderWidth: theme.space.hairline * 1.5, borderColor: theme.colors.lineSoft, maxWidth: '100%'}}>
     <Icon name="i-info" size={theme.type.body.fontSize} color={theme.colors.accentStrong}/>
-    <Text style={[theme.type.body, {flex: 1, color: theme.colors.textSecondary}]}><Text style={[theme.type.bodyStrong, {color: theme.colors.text}]}>{title}.</Text> {body}</Text>
+    <Text style={[theme.type.body, {flexGrow: 1, flexShrink: 1, minWidth: 0, color: theme.colors.textSecondary}]}><Text style={[theme.type.bodyStrong, {color: theme.colors.text}]}>{title}.</Text> {body}</Text>
     {action}
   </View>;
 }
