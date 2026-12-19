@@ -328,26 +328,42 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
   const allRailKeys = [...entries.map(entry => entry.key), 'settings', ids.profile];
   // UX-26 / BUG-007: chain explicit native nextFocusUp/nextFocusDown handles between consecutive rail items,
   // self-clamping top (Search Up), bottom (Profile Down), and Left on every item so rapid D-pad navigation stays
-  // strictly inside the rail (including frame 0 on Android TV/Vega before `open` commits, and even when Android
-  // Fabric omits trapFocus* from getDiffProps). On tvOS, keep vertical handles only while open so closed-rail
-  // UIFocusGuides do not interfere with single-entry targeting.
-  const wireVerticalChain = open || (enabled && Platform.OS !== 'ios');
+  // strictly inside the rail (including frame 0 on Android TV/Vega before `open` commits or during library updates,
+  // and even when Android Fabric omits trapFocus* from getDiffProps). Fall back to `registry.child` and self-clamp
+  // if a neighbor node is not yet attached so no rail item ever renders with an unclamped vertical edge.
+  // On tvOS, keep vertical handles only while open so closed-rail UIFocusGuides keep single-entry targeting.
+  const wireVerticalChain = open || Platform.OS !== 'ios';
+  const railNodeFor = (key: string): View | undefined =>
+    itemNodes.current.get(key) ?? (registry.child({regionId: ids.rail, childId: key}) as View | undefined);
+  const railHandleFor = (key: string): number | null => {
+    const node = railNodeFor(key);
+    return node ? findNodeHandle(node) : null;
+  };
   const verticalProps = (key: string) => {
     if (!wireVerticalChain) return {};
     const index = allRailKeys.indexOf(key);
     if (index < 0) return {};
-    const selfNode = itemNodes.current.get(key);
-    const upNode = index > 0 ? itemNodes.current.get(allRailKeys[index - 1]!) : selfNode;
-    const downNode = index < allRailKeys.length - 1 ? itemNodes.current.get(allRailKeys[index + 1]!) : selfNode;
-    const upHandle = upNode ? findNodeHandle(upNode) : null;
-    const downHandle = downNode ? findNodeHandle(downNode) : null;
-    const leftHandle = selfNode ? findNodeHandle(selfNode) : null;
+    const selfHandle = railHandleFor(key);
+    const upHandle = (index > 0 ? railHandleFor(allRailKeys[index - 1]!) : selfHandle) ?? selfHandle;
+    const downHandle = (index < allRailKeys.length - 1 ? railHandleFor(allRailKeys[index + 1]!) : selfHandle) ?? selfHandle;
+    const leftHandle = selfHandle;
     return {
       ...(upHandle != null ? {nextFocusUp: upHandle} : {}),
       ...(downHandle != null ? {nextFocusDown: downHandle} : {}),
       ...(leftHandle != null ? {nextFocusLeft: leftHandle} : {}),
     };
   };
+  // On Android, TVFocusGuideView sets `tvFocusable={enabled}` which leaves the outer guide natively focusable
+  // after focus enters the rail; clamp its vertical/left nextFocus targets to real rail items so ViewGroup
+  // focus search can never leak onto page controls like Customize Home during rapid D-pad repeats.
+  const firstRailHandle = Platform.OS === 'android' ? railHandleFor(allRailKeys[0]!) : null;
+  const lastRailHandle = Platform.OS === 'android' ? railHandleFor(allRailKeys[allRailKeys.length - 1]!) : null;
+  const entryRailHandle = Platform.OS === 'android' ? (railHandleFor(entryKey) ?? firstRailHandle) : null;
+  const regionClampProps = Platform.OS === 'android' ? {
+    ...(firstRailHandle != null ? {nextFocusUp: firstRailHandle} : {}),
+    ...(lastRailHandle != null ? {nextFocusDown: lastRailHandle} : {}),
+    ...(entryRailHandle != null ? {nextFocusLeft: entryRailHandle} : {}),
+  } : {};
   // On tvOS, UIKit prefers a directly-focusable subview aligned with the beam (e.g. Owner across from
   // Customize Home) over the enclosing UIFocusGuide. Keeping non-entry items unfocusable while the rail
   // is closed lets the outer TVFocusGuideView redirect Left straight to the active destination in 1 frame.
@@ -372,7 +388,7 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
     {/* The rail's scrim is the shell's one rail scrim (NativeShell `tvRailScrim`), not drawn here. */}
     <FocusRegion id={ids.rail} enabled={enabled} entry={entryKey} entryPolicy="entry" orientation="vertical"
       destinations={railDestinations}
-      order={allRailKeys} edges={{right: returnRegion}} stops={{left: true}} onFocusChange={focusChanged}
+      order={allRailKeys} edges={{right: returnRegion}} stops={{left: true, up: true, down: true}} {...regionClampProps} onFocusChange={focusChanged}
       accessibilityLabel={defaultI18n.t('next.home.native.mainNavigation')} style={{flex: 1}}>
     <View collapsable={false} style={{flex: 1, width: innerOpenWidth, paddingLeft: spec.insetLeft, paddingTop: spec.paddingTop, paddingBottom: spec.paddingBottom}}>
       {/* Closed, the column ends at the page's 200 gutter: anything wider (the 512-wide entry list) lies over the page's first
@@ -390,6 +406,7 @@ export function TVRail({libraries, hasLiveTV, destination, profile, unread = fal
             first/last items are never clipped, and fades at whichever edge has more items beyond it. */}
         <View testID="tv-rail-list" collapsable={false} style={{flex: 1, marginLeft: -railGlow, marginRight: -railGlow, marginTop: -tvRailScrollPadTop, marginBottom: -tvRailScrollPadBottom}}>
           <ScrollView ref={scrollRef} {...scroll} scrollEventThrottle={16}
+            focusable={Platform.OS === 'android' ? false : undefined}
             scrollAnimationEnabled={false}
             removeClippedSubviews={false}
             snapToAlignment={Platform.OS === 'android' ? 'item' : undefined}

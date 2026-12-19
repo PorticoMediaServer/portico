@@ -175,6 +175,11 @@ class PorticoMpvPlaybackModule(context: ReactApplicationContext) : PorticoEventM
         putArray("hdrOutputRanges", Arguments.fromList(if (hdr) listOf("hdr10", "hlg").filter { shown.contains(it) } else emptyList<String>()))
         // libdovi is excluded from Android portico-mpv; hardware Dolby Vision stays on ExoPlayer/MediaCodec.
         putArray("dolbyVisionProfiles", Arguments.fromList(emptyList<Int>()))
+        // FFmpeg is built with --disable-muxers and --disable-decoder=eac3,truehd,mlp,dca; without
+        // the spdif muxer mpv cannot bitstream passthrough, so HDMI/optical passthrough stays on ExoPlayer.
+        if (!PorticoMpvSupport.SPDIF_PASSTHROUGH_SUPPORTED) {
+          putArray("audioPassthrough", Arguments.createArray())
+        }
         // mpv deinterlaces interlaced frames itself (deinterlace=auto, FFmpeg's bwdif).
         putBoolean("softwareDeinterlace", true)
         putBoolean("liveChannels", PorticoMpvController.LIVE_CHANNELS)

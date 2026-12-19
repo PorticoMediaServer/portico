@@ -197,7 +197,12 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
     if (!found || !viewCurrent()) return;
     // TV: closing search here is a settle too, as on Back: the field focus Android drops as the keyboard goes must not
     // reopen search before focus reaches the chosen page's row.
-    if (theme.isTV) {settling.current = true; settleAim.current = rowId ? {regionId: ids.surface(`settings.rows.${found.page.id}`), childId: rowId} : undefined; setSearching(false); setQuery('');}
+    if (theme.isTV) {
+      settling.current = true;
+      settleAim.current = {regionId: ids.surface(`settings.rows.${found.page.id}`), childId: rowId ?? ''};
+      setSearching(false);
+      setQuery('');
+    }
     else Keyboard.dismiss();
     choose(found.page.id);
     if (rowId) setTarget({opening, page: found.page.id, rowId, serial: ++targetSerial.current});
@@ -278,6 +283,69 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
   // UIKit or Android TV Modal focus drop onto `settings-search` never hijacks Settings into
   // Search mode before the overlay restores focus to the triggering row.
   const overlayHeld = useRef(false), overlayJustClosed = useRef(false), overlayCloseTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const coveredRef = useRef(covered); coveredRef.current = covered;
+  const registryRef = useRef(registry); registryRef.current = registry;
+  const settleRaf = useRef<number | undefined>(undefined), settleGen = useRef(0);
+  const cancelSettleRaf = useCallback(() => {
+    settleGen.current++;
+    if (settleRaf.current !== undefined) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(settleRaf.current);
+      settleRaf.current = undefined;
+    }
+  }, []);
+  const revealFocusedHost = useCallback((aim: FocusAddress) => {
+    if (!aim.childId) return;
+    const host = registryRef.current.child?.(aim) as View | undefined, scroll = pageScroll.current, native = scroll?.getNativeScrollRef?.(), viewport = pageViewport.current;
+    if (host?.measureLayout && scroll && native && viewport && viewport.height > 0)
+      host.measureLayout(native as never, (_x, y, _width, height) => scroll.scrollTo({y: Math.max(0, y - (viewport.height - height) / 2), animated: false}));
+  }, []);
+  // Bounded settle-aim delivery for TV Search match jumps and Search exits: on Android TV,
+  // unmounting the search match row drops focus onto `settings-search` before deferred
+  // `useDestinationEntryFocus` rAF runs (causing it to abort), and rows under `Advanced` mount
+  // one commit later. Retry cleanly across bounded frames until focus lands on the target.
+  const driveSettleAim = useCallback((aim: FocusAddress, maxFrames = 12) => {
+    cancelSettleRaf();
+    if (typeof requestAnimationFrame !== 'function') return;
+    const gen = settleGen.current;
+    let frames = 0, askedFrames = 0;
+    const isAtAim = (now: FocusSnapshot | undefined) =>
+      aim.childId ? now?.regionId === aim.regionId && now.childId === aim.childId : now?.regionId === aim.regionId;
+    const step = () => {
+      if (settleGen.current !== gen) return;
+      settleRaf.current = undefined;
+      const currentRegistry = registryRef.current;
+      if (!settling.current || settleAim.current !== aim || coveredRef.current || overlayHeld.current || currentRegistry.hasRetainedFocus?.()) return;
+      if (isAtAim(currentRegistry.capture())) {
+        settling.current = false; settleAim.current = undefined; revealFocusedHost(aim); return;
+      }
+      const ok = aim.childId ? currentRegistry.focus(aim) : currentRegistry.focusRegion(aim.regionId);
+      if (ok) {askedFrames++; revealFocusedHost(aim);}
+      if (isAtAim(currentRegistry.capture())) {
+        settling.current = false; settleAim.current = undefined; return;
+      }
+      if (++frames < maxFrames && askedFrames < 4) settleRaf.current = requestAnimationFrame(step);
+    };
+    settleRaf.current = requestAnimationFrame(step);
+  }, [cancelSettleRaf, revealFocusedHost]);
+  useEffect(() => cancelSettleRaf, [cancelSettleRaf]);
+  // Reset right-pane scroll when switching TV category pages (unless aimed at a specific match row)
+  // so entering Audio & subtitles after scrolling Playback starts with its first control in view.
+  const prevTVPageId = useRef<string | undefined>(page?.id);
+  useLayoutEffect(() => {
+    if (!theme.isTV) return;
+    if (prevTVPageId.current !== page?.id) {
+      prevTVPageId.current = page?.id;
+      if (!searching && !aimed) pageScroll.current?.scrollTo({y: 0, animated: false});
+    }
+  }, [aimed, page?.id, searching, theme.isTV]);
+  useLayoutEffect(() => {
+    if (!theme.isTV) return;
+    if (covered) {
+      if (settling.current && settleAim.current) {settleAim.current = undefined; cancelSettleRaf();}
+      return;
+    }
+    if (!searching && settling.current && settleAim.current) driveSettleAim(settleAim.current);
+  }, [aimed, cancelSettleRaf, covered, driveSettleAim, page?.id, searching, theme.isTV]);
   useLayoutEffect(() => {
     if (!theme.isTV) return;
     const syncOverlay = () => {
@@ -298,14 +366,22 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
       syncOverlay();
       const now = registry.capture();
       if (now && now.regionId !== searchField) lastFocused.current = now;
-      if (!settling.current || !now) return;
-      if (now.regionId !== searchField && now.regionId !== ids.rail && !now.regionId.startsWith(keyboard) && !now.regionId.startsWith(matchesPrefix)) {settling.current = false; settleAim.current = undefined;}
+      if (!settling.current) return;
+      if (now && now.regionId !== searchField && now.regionId !== ids.rail && !now.regionId.startsWith(keyboard) && !now.regionId.startsWith(matchesPrefix)) {
+        settling.current = false; settleAim.current = undefined; cancelSettleRaf();
+        return;
+      }
+      const aim = settleAim.current;
+      if (aim && !coveredRef.current && settleRaf.current === undefined && (!now || now.regionId === searchField)) {
+        const ready = aim.childId ? !!registry.child?.(aim) : !!registry.entryTarget?.(aim.regionId);
+        if (ready) driveSettleAim(aim);
+      }
     });
     return () => {
       off();
       if (overlayCloseTimer.current !== undefined) {clearTimeout(overlayCloseTimer.current); overlayCloseTimer.current = undefined;}
     };
-  }, [registry, searchField, keyboard, matchesPrefix, ids, theme.isTV]);
+  }, [cancelSettleRaf, driveSettleAim, registry, searchField, keyboard, matchesPrefix, ids, theme.isTV]);
   // Actual attached controls decide which result groups participate in the focus graph.
   // Subscribe to candidate match regions so `rightRegionId` on the TV keyboard updates reactively
   // as soon as `<SettingsPreferences>` mounts and attaches its match rows.
@@ -327,7 +403,7 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
   const matchRegions = useMemo<readonly string[]>(() => JSON.parse(matchRegionsKey) as string[], [matchRegionsKey]);
   const matchEdges = (id: string) => tvGroupEdges(matchRegions, id, searchField);
   const enter = useScreenEntry(theme.isTV && page ? {regionId: column, childId: accountPages[0].id} : undefined, controller.lifetime.current);
-  useDestinationEntryFocus({visible: theme.isTV && !searching, intent: restoreRevision ? 'enter' : 'restore', revision: restoreRevision}, page ? {regionId: column, childId: page.id} : undefined);
+  useDestinationEntryFocus({visible: theme.isTV && !searching && !aimed, intent: restoreRevision ? 'enter' : 'restore', revision: restoreRevision}, page ? {regionId: column, childId: page.id} : undefined);
   // TV: the page a match opened enters on that row. Asked once per opening and only while Settings is the top layer: an
   // opening that was covered before its row took focus never asks, then or after it is uncovered.
   if (covered && aimed) aimedCovered.current = aimed.serial;
@@ -347,7 +423,7 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
       if (theme.platform !== 'phone' && accountPages[0]) {pageState.current = {...pageState.current, selected: accountPages[0].id}; setSelected(accountPages[0].id);}
       return true;
     }
-    if (searching) {settling.current = true; settleAim.current = undefined; setSearching(false); setQuery(''); setRestoreRevision(value => value + 1); return true;}
+    if (searching) {settling.current = true; settleAim.current = page ? {regionId: column, childId: page.id} : undefined; setSearching(false); setQuery(''); setRestoreRevision(value => value + 1); return true;}
     // W-14: Back from anywhere in the page's content (its rows, or a custom page's own panels)
     // returns to that page in the column, never out of Settings.
     const focused = (registry.attachedFocus ? registry.attachedFocus() : registry.capture())?.regionId;
@@ -434,27 +510,34 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
     if (overlayHeld.current || overlayJustClosed.current || registry.hasRetainedFocus?.()) return;
     if (settling.current) {
       const aim = settleAim.current;
-      if (aim) requestAnimationFrame(() => {
-        if (!settling.current || settleAim.current !== aim || !registry.focus(aim)) return;
-        // The row may be below the fold, and a focus asked for in code does not scroll the page to it: bring it to the
-        // middle, as the phone's reveal does.
-        const host = registry.child?.(aim) as View | undefined, scroll = pageScroll.current, native = scroll?.getNativeScrollRef?.(), viewport = pageViewport.current;
-        if (host?.measureLayout && scroll && native && viewport && viewport.height > 0)
-          host.measureLayout(native as never, (_x, y, _width, height) => scroll.scrollTo({y: Math.max(0, y - (viewport.height - height) / 2), animated: false}));
-      });
+      if (aim) driveSettleAim(aim);
       return;
     }
-    // On TV, the only D-pad path into `settings-search` when not searching is Up from the left
-    // category column (`column`). If focus drops onto `settings-search` from a right-pane row
-    // or while a save disables controls (Android ViewGroup fallback on switch toggle or modal
-    // transition), never hijack into Search — restore focus back to the row instead.
+    // On TV, the ONLY deliberate D-pad path into `settings-search` when not searching is pressing
+    // Up from the top item of the left category column (`orderedPages[0]`). Any other focus drop
+    // onto `settings-search` (e.g. pressing Right from a non-top category like Audio & subtitles,
+    // Android ViewGroup fallback on switch toggle/modal transition, or coming from right-pane rows
+    // or the rail) must NEVER hijack into Search — restore focus cleanly instead (BUG-088).
     const prior = lastFocused.current;
-    const fromRightPane = !!prior && prior.regionId !== column && prior.regionId !== ids.rail && prior.regionId !== searchField;
-    if (busyRef.current || busyJustCleared.current || fromRightPane) {
-      if (prior) {
+    const topColumnId = orderedPages[0]?.id;
+    const allowedFromColumnTop = !!prior && prior.regionId === column && (topColumnId === undefined || prior.childId === topColumnId);
+    if (busyRef.current || busyJustCleared.current || !allowedFromColumnTop) {
+      const priorSnapshot = prior && prior.regionId !== searchField ? prior : undefined;
+      const columnFallback = page ? {regionId: column, childId: page.id} : undefined;
+      if ((priorSnapshot || columnFallback) && typeof requestAnimationFrame === 'function') {
         requestAnimationFrame(() => {
           if (overlayHeld.current || registry.hasRetainedFocus?.()) return;
-          if (!registry.restore?.(prior) && !registry.focus(prior)) registry.focusRegion?.(rows);
+          if (priorSnapshot?.regionId === column) {
+            if (!registry.focus(priorSnapshot)) registry.focusRegion?.(column);
+            return;
+          }
+          if (priorSnapshot) {
+            if (!registry.restore?.(priorSnapshot) && !registry.focus(priorSnapshot)) {
+              if (!registry.focusRegion?.(rows) && columnFallback) registry.focus(columnFallback);
+            }
+            return;
+          }
+          if (columnFallback && !registry.focus(columnFallback)) registry.focusRegion?.(column);
         });
       }
       return;

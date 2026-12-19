@@ -101,14 +101,13 @@ function baseDeviceCapabilityDocument(input: CapabilityDocumentInput): Capabilit
   };
   const withoutMpv = withViewerSettings(base, settings);
   if (!input.mpvAvailable) return capabilityDocumentProblem(withoutMpv) ? withViewerSettings(shared, settings) : withoutMpv;
-  // On Android, mpv's ao=audiotrack supports bitstream passthrough over the active digital route.
-  // Forward the probed HDMI/optical passthrough entries unless mpv facts already supplied them.
-  const androidMpvPassthrough = !apple && !input.mpv?.audioPassthrough && shared.engines.native.audioPassthrough?.length
-    ? shared.engines.native.audioPassthrough : undefined;
-  const mpvFacts = input.mpv
-    ? (androidMpvPassthrough ? {...input.mpv, audioPassthrough: androidMpvPassthrough} : input.mpv)
-    : (androidMpvPassthrough ? {audioPassthrough: androidMpvPassthrough} : null);
-  const both = withViewerSettings({...base, engines: {native, mpv: documentEngine(mpvEngineCapabilities(mpvFacts))}}, settings);
+  // Never copy ExoPlayer's HDMI/optical `audioPassthrough` into `engines.mpv`: Android `portico-mpv`
+  // builds FFmpeg with `--disable-muxers` (no `spdif` muxer for `ad_spdif`) and
+  // `--disable-decoder=eac3,truehd,mlp,dca`, so advertising ExoPlayer's passthrough formats on
+  // `engines.mpv` causes the server to Direct Play `eac3`/Dolby/DTS streams that mpv fails to open
+  // at 0:00 (BUG-086). `engines.mpv` advertises passthrough only when `input.mpv.audioPassthrough`
+  // explicitly reports formats supported by the mpv build itself.
+  const both = withViewerSettings({...base, engines: {native, mpv: documentEngine(mpvEngineCapabilities(input.mpv))}}, settings);
   // A document the server would refuse is never sent: the title would then be planned against
   // nothing at all. The mpv profile is the newest part, so it is the part that is left out.
   return capabilityDocumentProblem(both) ? (capabilityDocumentProblem(withoutMpv) ? withViewerSettings(shared, settings) : withoutMpv) : both;

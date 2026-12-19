@@ -184,7 +184,12 @@ export function useSettingsPreferences({page, ports, controller, runtime, device
   }, [showEqualizer, equalizer.ready, runtime.reportError]);
   const showSafeMode = theme.isTV && page.id === 'quality' && nativeSafeModeAvailable(devicePreferences);
   const showDynamicRange = theme.isTV && nativeDynamicRangeMatchingAvailable();
-  const rowIds = sections.flatMap(section => [...section.rows.filter(visible).map(settingsRowId).filter(id => id !== 'equalizer'),
+  // Non-focusable decorative/informational custom rows (e.g. SubtitlePreview on Audio & subtitles,
+  // SettingsPrivacyNote on Privacy) must neither appear in `rowIds` nor disable `hostedRows`,
+  // otherwise `<SettingsControlRows>` drops `entry` and `order` and D-pad Right from the sidebar
+  // falls back to Android ViewGroup geometry (BUG-088).
+  const nonFocusableCustomRows = new Set(['equalizer', 'subtitlePreview', 'privacyNote']);
+  const rowIds = sections.flatMap(section => [...section.rows.filter(visible).map(settingsRowId).filter(id => !nonFocusableCustomRows.has(id)),
     ...(showEqualizer && section.id === 'sound' ? ['settings-equalizer'] : []),
     ...(showSafeMode && section.id === 'tvOutputs' ? [nativeSafeModeFocusId] : []),
     ...(section.id === 'limits' && awayLimitLabel ? ['settings-away-limit', ...(!theme.isTV ? ['settings-away-limit-change'] : [])] : []),
@@ -193,7 +198,7 @@ export function useSettingsPreferences({page, ports, controller, runtime, device
   // A custom panel hosts its own rows under ids that are not these (settings-panel-profiles for
   // 'profiles'), so naming rowIds[0] as the entry finds no host and the entry falls through to the
   // only id that does match: the last row. With panels the region enters at its first mounted row.
-  const hostedRows = !sections.some(section => section.rows.some(row => row.kind === 'custom' && visible(row)));
+  const hostedRows = !sections.some(section => section.rows.some(row => row.kind === 'custom' && row.id !== 'subtitlePreview' && row.id !== 'privacyNote' && visible(row)));
   const skipMatrix = !theme.isTV && theme.platform !== 'phone';
   const change = (row: Extract<Row, {kind: 'preference' | 'composite'}>, value: string | number | boolean | readonly string[]) => {
     if (!enabled(row)) return;
