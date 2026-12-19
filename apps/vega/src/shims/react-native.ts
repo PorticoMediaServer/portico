@@ -31,6 +31,7 @@ import React, {useEffect, useMemo, useRef} from 'react';
 import {porticoModules, porticoViewConfigs, porticoViews} from '../bridge';
 import {eventsOf, type ModuleEvents} from '../bridge/events';
 import {createSafeAccessibilityInfo} from './accessibility';
+import {createKeplerAnimated} from './animated';
 import {Canvas, canvasFor, currentCanvas} from './canvas';
 import {keyboardHasBack} from './typing';
 import {createRemoteEventMultiplexer, type TVRemoteEvent} from './tv-events';
@@ -116,6 +117,22 @@ export const UIManager: typeof Vega.UIManager & {hasViewManagerConfig(name: stri
 }) as never;
 
 export const AccessibilityInfo: typeof Vega.AccessibilityInfo = createSafeAccessibilityInfo(Vega.AccessibilityInfo);
+
+export const Animated: typeof Vega.Animated = createKeplerAnimated(Vega.Animated);
+export namespace Animated {
+  export type Value = Vega.Animated.Value;
+  export type ValueXY = Vega.Animated.ValueXY;
+  export type CompositeAnimation = Vega.Animated.CompositeAnimation;
+  export type TimingAnimationConfig = Vega.Animated.TimingAnimationConfig;
+  export type SpringAnimationConfig = Vega.Animated.SpringAnimationConfig;
+  export type DecayAnimationConfig = Vega.Animated.DecayAnimationConfig;
+  export type EndCallback = Vega.Animated.EndCallback;
+  export type EndResult = Vega.Animated.EndResult;
+  export type AnimatedProps<T> = Vega.Animated.AnimatedProps<T>;
+  export type WithAnimatedValue<T> = Vega.Animated.WithAnimatedValue<T>;
+  export type WithAnimatedObject<T> = Vega.Animated.WithAnimatedObject<T>;
+  export type InterpolationConfigType = Vega.Animated.InterpolationConfigType;
+}
 
 /**
  * On an Apple TV this decides whether Menu reaches the app or leaves it. Here Back always

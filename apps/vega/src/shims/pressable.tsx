@@ -31,18 +31,22 @@ export const Pressable = forwardRef<React.ComponentRef<typeof Vega.Pressable>, P
   forwarded,
 ) {
   const node = useRef<React.ComponentRef<typeof Vega.Pressable> | null>(null);
-  const attach = useCallback((value: React.ComponentRef<typeof Vega.Pressable> | null) => {
-    const target = value ? wrapCanvasMeasure(value) : null;
-    node.current = target;
-    if (typeof forwarded === 'function') forwarded(target);
-    else if (forwarded) forwarded.current = target;
-  }, [forwarded]);
   const snap = useSnap();
   // Inside a guide that cannot be reached, neither can this (see `focus.tsx`).
   const unreachable = useContext(Unreachable);
   const available = !unreachable && props.focusable !== false && props.disabled !== true;
   const guides = useGuides();
+  const guidesRef = useRef(guides);
+  guidesRef.current = guides;
   const member = useRef<Member>({node: () => node.current, open: false, live: false, prefers: false}).current;
+  const attach = useCallback((value: React.ComponentRef<typeof Vega.Pressable> | null) => {
+    const hadNode = node.current !== null;
+    const target = value ? wrapCanvasMeasure(value) : null;
+    node.current = target;
+    if (hadNode && target === null) guidesRef.current.detached(member);
+    if (typeof forwarded === 'function') forwarded(target);
+    else if (forwarded) forwarded.current = target;
+  }, [forwarded, member]);
   const wants = hasTVPreferredFocus === true;
   member.prefers = wants;
   member.open = available;

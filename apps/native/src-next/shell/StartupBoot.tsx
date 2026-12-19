@@ -113,7 +113,10 @@ export function BootWaitLine({active, serverName, testID}: {active: boolean; ser
 function BootMessage({visible, size, children}: {visible: boolean; size: number; children: string}) {
   const theme = useTheme(), motion = useMotion();
   const opacity = useRef(new Animated.Value(visible ? 1 : 0)).current;
+  const lastVisible = useRef(visible);
   useEffect(() => {
+    if (lastVisible.current === visible) return;
+    lastVisible.current = visible;
     const fade = Animated.timing(opacity, {toValue: visible ? 1 : 0, duration: motion.duration('standard'),
       easing: motion.reduce ? Easing.linear : Easing.bezier(.2, .8, .2, 1), useNativeDriver: true});
     fade.start(); return () => fade.stop();
@@ -125,7 +128,10 @@ function BootMessage({visible, size, children}: {visible: boolean; size: number;
 function BootSpinner({shown, size, stroke}: {shown: boolean; size: number; stroke: number}) {
   const theme = useTheme(), motion = useMotion();
   const turn = useRef(new Animated.Value(0)).current, pulse = useRef(new Animated.Value(1)).current, opacity = useRef(new Animated.Value(shown ? 1 : 0)).current;
+  const lastShown = useRef(shown);
   useEffect(() => {
+    if (lastShown.current === shown) return;
+    lastShown.current = shown;
     const fade = Animated.timing(opacity, {toValue: shown ? 1 : 0, duration: motion.duration('slow'),
       easing: motion.reduce ? Easing.linear : Easing.bezier(.2, .8, .2, 1), useNativeDriver: true});
     fade.start(); return () => fade.stop();

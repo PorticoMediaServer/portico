@@ -453,3 +453,49 @@ test('full-screen Switch server lands focus on the preferred server once async s
     }
   }
 });
+
+test('TVAccountRow without trailing actions does not render an empty trailing column spacer even when a sibling row reports action width', async () => {
+  const kit = await tvFocusKit({platform: 'android'});
+  const {engine, React, e, Focusable} = kit;
+  const {TVAccountRow, TVAccountRowColumn} = await screenModule(src('kit/controls/TVAccountRow.tsx'), {
+    react: {...React, default: React},
+    'react-native': engine.native,
+    'react-native-svg': {default: 'Svg', Defs: 'Defs', LinearGradient: 'LinearGradient', Rect: 'Rect', Stop: 'Stop'},
+    '@portico/design': {rowSpec, tvAccountSpec},
+    './Focusable': {Focusable},
+    '../Icon': {Icon: () => null},
+    '../theme': {useTheme: () => ({
+      ...kit.theme,
+      colors: {...kit.theme.colors, raised: '#16202a', raisedBright: '#1f2d3a', lineSoft: '#223', textSecondary: '#aaa', textTertiary: '#888', accentDeep: '#135', generatedGreen: '#164'},
+      type: {bodyStrong: {}, captionStrong: {}, rowSubtitle: {}},
+    })},
+  });
+  const renderedRows: Record<string, any> = {};
+  function CaptureRow(props: any) {
+    const el = TVAccountRow(props);
+    renderedRows[props.title] = el;
+    return el;
+  }
+  try {
+    await engine.render(e(TVAccountRowColumn, null,
+      e(CaptureRow, {title: 'Portico Local QA', detail: 'Connected', icon: 'i-server', onPress() {}},
+        e(Focusable, {key: 'signout', focusId: 'signout'}, 'Sign out'),
+        e(Focusable, {key: 'forget', focusId: 'forget'}, 'Forget')),
+      e(CaptureRow, {title: 'Portico Demo', detail: 'Portico account', icon: 'i-server', onPress() {}}),
+    ));
+    const localChildren = React.Children.toArray(renderedRows['Portico Local QA'].props.children);
+    assert.equal(localChildren.length, 2, 'row with actions renders Focusable + trailing actions container');
+    // Simulate layout measurement reporting 180px width for Sign out + Forget on Portico Local QA.
+    const trailingBox = localChildren[1] as any;
+    const measuredInner = trailingBox.props.children;
+    measuredInner.props.onLayout({nativeEvent: {layout: {width: 180}}});
+    await engine.settle();
+    const localAfter = React.Children.toArray(renderedRows['Portico Local QA'].props.children);
+    const demoAfter = React.Children.toArray(renderedRows['Portico Demo'].props.children);
+    assert.equal(localAfter.length, 2, 'row with actions keeps aligned trailing container');
+    assert.equal((localAfter[1] as any).props.style.minWidth, 180, 'row with actions aligns to shared column width');
+    assert.equal(demoAfter.length, 1, 'actionless row omits trailing spacer so Focusable spans full card width');
+  } finally {
+    await engine.unmount();
+  }
+});

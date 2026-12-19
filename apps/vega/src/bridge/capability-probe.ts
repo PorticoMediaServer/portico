@@ -11,8 +11,38 @@ import {boundedVegaProbe, probeVegaOutputs} from './capability-output';
  */
 const H264 = 'video/mp4; codecs="avc1.640028"';
 
-function supports(type: string): boolean {
-  try { return MediaSource.isTypeSupported(type) === true; } catch { return false; }
+function isW3cMediaProbeNoise(args: readonly unknown[]): boolean {
+  const joined = args.map(arg => (typeof arg === 'string' ? arg : '')).join(' ');
+  return joined.includes('is not supported by platform')
+    || joined.includes('only supports audio codecs')
+    || joined.includes('not a valid audio codec');
+}
+
+function supports(type: string, cache?: Map<string, boolean>): boolean {
+  if (cache?.has(type)) return cache.get(type)!;
+  const originalError = console.error;
+  let wrapped = false;
+  try {
+    console.error = (...args: unknown[]) => {
+      if (isW3cMediaProbeNoise(args)) return;
+      originalError.apply(console, args as never);
+    };
+    wrapped = true;
+  } catch {
+    // Non-writable console.error in restricted runtimes: fall through cleanly.
+  }
+  let result = false;
+  try {
+    result = MediaSource.isTypeSupported(type) === true;
+  } catch {
+    result = false;
+  } finally {
+    if (wrapped) {
+      try { console.error = originalError; } catch {}
+    }
+  }
+  cache?.set(type, result);
+  return result;
 }
 
 /**
@@ -32,16 +62,35 @@ async function decoding(question: VideoDecodingQuestion): Promise<DecodingAnswer
   return {supported, smooth: supported, powerEfficient: answer?.powerEfficient === true};
 }
 
+/**
+ * Tracks foreground resume transitions so output capabilities re-probe only after returning from
+ * background/inactive, never on a redundant cold-launch `'active'` event.
+ */
+export function createForegroundRefreshGuard(initialState: string | null | undefined): (nextState: string) => boolean {
+  let wasInactive = initialState !== 'active';
+  return (nextState: string) => {
+    if (nextState !== 'active') {
+      wasInactive = true;
+      return false;
+    }
+    if (!wasInactive) return false;
+    wasInactive = false;
+    return true;
+  };
+}
+
 let asked: Promise<CapabilityDocument | null> | undefined;
 
 export function probeVegaPlayer(refresh = false): Promise<CapabilityDocument | null> {
   if (refresh) asked = undefined;
   asked ??= (async () => {
     try {
-      if (!supports(H264)) { trace('capability probe: the device did not answer; using the declared table'); return null; }
+      const supportCache = new Map<string, boolean>();
+      const cachedSupports = (type: string) => supports(type, supportCache);
+      if (!cachedSupports(H264)) { trace('capability probe: the device did not answer; using the declared table'); return null; }
       const document = await probeWebProfile({
-        canPlayType: type => (type === 'application/vnd.apple.mpegurl' ? '' : supports(type) ? 'probably' : ''),
-        mediaSourceSupports: supports,
+        canPlayType: type => (type === 'application/vnd.apple.mpegurl' ? '' : cachedSupports(type) ? 'probably' : ''),
+        mediaSourceSupports: cachedSupports,
         decodingInfo: decoding,
         identity: {engine: 'w3cmedia'},
       });

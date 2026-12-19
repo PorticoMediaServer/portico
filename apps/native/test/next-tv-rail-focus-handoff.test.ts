@@ -95,6 +95,7 @@ async function createTVShellHarness(options: {
     return {};
   };
   let pageShiftReader: (() => number) = () => 0;
+  let routePageShiftReader: (() => number) = () => 0;
   let openScrimReader: (() => number) = () => 0;
   let railLabelOpacityReader: (() => number) = () => 0;
   const AnimatedView = R.forwardRef(function AnimatedView(props: any, ref: any) {
@@ -104,6 +105,9 @@ async function createTVShellHarness(options: {
       if (typeof tx === 'number' && props.accessibilityElementsHidden !== undefined) {
         const styleProp = props.style;
         pageShiftReader = () => (readStyle(styleProp).transform?.find((entry: any) => 'translateX' in entry)?.translateX ?? 0);
+      } else if (typeof tx === 'number' && props.pointerEvents === 'box-none' && flat.zIndex === theme.layers.content) {
+        const styleProp = props.style;
+        routePageShiftReader = () => (readStyle(styleProp).transform?.find((entry: any) => 'translateX' in entry)?.translateX ?? 0);
       }
     }
     if (typeof flat.experimental_backgroundImage === 'string' && flat.experimental_backgroundImage.includes('560px')) {
@@ -259,7 +263,22 @@ async function createTVShellHarness(options: {
                   id: 'title.actions', entry: 'title-play', orientation: 'horizontal', order: ['title-play'],
                   edges: {left: ids.rail}, style: {position: 'absolute', left: 200, top: 200, width: 400, height: 100},
                 }, e(Focusable, {focusId: 'title-play', testID: 'title-play', style: {width: 240, height: 64}}, 'Play')))
-        : null;
+        : topRoute.kind === 'shell' && topRoute.destination.kind === 'search'
+          ? e(focus.FocusRegion, {
+              id: 'search.keyboard', entryRegion: 'search.keyboard.row.0', enabled: true,
+              style: {position: 'absolute', left: 200, top: 380, width: 500, height: 320},
+            },
+            e(focus.FocusRegion, {
+              id: 'search.keyboard.row.0', entry: 'a', order: ['a'], orientation: 'horizontal',
+              screenStart: {regionId: 'search.keyboard.row.0', childId: 'a'},
+              edges: {left: ids.rail}, enabled: true, style: {width: 500, height: 72},
+            }, e(Focusable, {focusId: 'a', testID: 'search-key-a', style: {width: 72, height: 72}}, 'a')))
+          : topRoute.kind === 'servers'
+            ? e(focus.FocusRegion, {
+                id: 'servers.rows', entry: 'demo', order: ['demo'], orientation: 'vertical', enabled: true,
+                style: {position: 'absolute', left: 120, top: 240, width: 600, height: 100},
+              }, e(Focusable, {focusId: 'demo', testID: 'server-demo', preferredFocus: true, style: {width: 560, height: 72}}, 'Portico Demo'))
+            : null;
       const wrapped = (options?.wrapPages ?? ((v: any) => v))(
         e(focus.CoveredLayer, {covered: routeLayerCovered, hostRef: routeHostRef, testID: 'native-shell-routes', style: {position: 'absolute', inset: 0}}, pages),
       );
@@ -409,6 +428,7 @@ async function createTVShellHarness(options: {
     },
     railGuideProps: () => railGuideProps,
     observedRailDestinations: () => observedRailDestinations,
+    routePageShiftX: () => routePageShiftReader(),
     railVisualState,
     assertRailLockstep,
     flushFrames,
@@ -978,3 +998,52 @@ for (const platform of ['android', 'tvos'] as const) {
     }
   });
 }
+
+test('BUG-076: Search rail wires fallbackReturn nextFocusRight to keyboard key "a" so Right and Back exit the rail even with no prior pageFocus', async () => {
+  const h = await createTVShellHarness({initialDestination: {kind: 'search'}, platform: 'android'});
+  try {
+    const searchRailTestID = registryModule.focusTestID(ids.rail, 'search');
+    await h.engine.focus(searchRailTestID);
+    await h.engine.settle();
+    h.assertRailLockstep(true, 'rail open on Search with no prior pageFocus');
+    assert.equal(h.routePageShiftX(), 270, 'Search route page shifts +270 while rail is open');
+
+    // Right must jump straight to keyboard key 'a' (even though key 'a' sits far below Search rail item at y=380).
+    await h.engine.press('right');
+    await h.engine.settle();
+    assert.equal(h.engine.focused, 'search-key-a', 'Right from Search rail item focuses keyboard key "a" via fallbackReturn');
+    h.assertRailLockstep(false, 'rail collapses cleanly after Right into Search keyboard');
+    assert.equal(h.routePageShiftX(), 0, 'Search route page shift returns to 0');
+
+    // Fresh Search open: Back from open rail with no prior pageFocus also hands focus to key 'a' and collapses rail.
+    const h2 = await createTVShellHarness({initialDestination: {kind: 'search'}, platform: 'android'});
+    try {
+      await h2.engine.focus(searchRailTestID);
+      await h2.engine.settle();
+      assert.equal(h2.back.dispatchBack(), true, 'Back from Search rail item is handled');
+      await h2.engine.settle();
+      assert.equal(h2.engine.focused, 'search-key-a', 'Back from Search rail item moves focus to keyboard key "a"');
+      h2.assertRailLockstep(false, 'rail collapses cleanly after Back on Search');
+    } finally {
+      await h2.dispose();
+    }
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('BUG-078: opening a full-screen route (Switch server) from an expanded rail resets wrapPages translateX to 0 via the always-attached animated style', async () => {
+  const h = await createTVShellHarness({initialDestination: {kind: 'search'}, platform: 'android'});
+  try {
+    const searchRailTestID = registryModule.focusTestID(ids.rail, 'search');
+    await h.engine.focus(searchRailTestID);
+    await h.engine.settle();
+    assert.equal(h.routePageShiftX(), 270, 'wrapPages is shifted +270 while rail is expanded on Search');
+
+    // Push full-screen Switch server route (does not keep rail): wrapPages MUST reset to translateX: 0!
+    await h.openRoute({kind: 'servers'});
+    assert.equal(h.routePageShiftX(), 0, 'full-screen pushed route resets wrapPages translateX to 0 (no +270px right shift)');
+  } finally {
+    await h.dispose();
+  }
+});
