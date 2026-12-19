@@ -7,7 +7,7 @@ import type {SubtitleSnapshot} from '../../../../../packages/client-core/src/sub
 import {serviceText} from '../../../../../packages/client-core/src/presentation/service-text';
 import {sameFence, type DockPlayback, type PlaybackFence, type PlayerSessionChoices} from '../../../../../packages/player-core/src';
 import type {NativePlaybackCoordinator} from './NativePlaybackCoordinator';
-import {directAudioStreamIndex, type NativeAudioTrackSelection} from './audio-track-selection';
+import {directAudioStreamIndex, directAudioTrackMetadata, type NativeAudioTrackSelection} from './audio-track-selection';
 import {captionStyle} from './caption-style';
 import type {EngineFeatures, EngineKind} from './engine-choice';
 import {deviceDrawnTrack, engineSubtitleRender, fontsUrlOf, linesUrlOf, parseSubtitleFonts, type SubtitleFonts} from './engine-media';
@@ -149,17 +149,23 @@ export function applyPlaybackOptions(host: NativeOptionsHost): void {
   host.path.setRate(rate);
   const session = host.currentSession(), plan = host.subtitles?.plan;
   const binding = {intentId: state.intentId, sessionId: state.session.id, generation: state.session.generation};
-  const audioIndex = directAudioStreamIndex(host.coordinator.getEngine(), session, host.options);
-  host.coordinator.setAudioTrack(host.audioTrackSelection.select(binding, audioIndex));
+  const engine = host.coordinator.getEngine();
+  const audioIndex = directAudioStreamIndex(engine, session, host.options);
+  const audioMetadata = directAudioTrackMetadata(session, host.options);
+  // Media3 maps direct-play audio tracks by audio-ordinal + (language, codec, channels)
+  // rather than raw FFmpeg streamIndex; wait until options arrive before issuing a Media3
+  // direct track command so multi-audio TS/MKV/MP4 starts do not spuriously re-plan.
+  const effectiveAudioIndex = engine === 'native' && audioIndex !== undefined && !audioMetadata ? undefined : audioIndex;
+  host.coordinator.setAudioTrack(host.audioTrackSelection.select(binding, effectiveAudioIndex, audioMetadata));
   const optionsForOtherItem = !!host.options && !!session && host.options.itemId !== session.itemId;
   const switchingToNative = session?.presentation.engine === 'native';
-  if (host.coordinator.getEngine() === 'mpv' && !switchingToNative && !optionsForOtherItem
+  if (engine === 'mpv' && !switchingToNative && !optionsForOtherItem
     && session?.kind === 'vod' && session.role === 'local' && session.presentation.mode === 'direct'
     && session.presentation.audioTrackId && audioIndex === undefined && (state.phase === 'starting' || state.phase === 'ready')) {
     host.playback.fail(state.intentId, serviceText('player.opt.unavailable')); return;
   }
   const audioTrack = host.audioTrackSelection.getSnapshot();
-  host.path.setTracks(host.coordinator.getEngine() === 'mpv' && session?.presentation.mode === 'direct'
+  host.path.setTracks((engine === 'mpv' || engine === 'native') && session?.presentation.mode === 'direct'
     ? audioTrack?.state === 'applied' ? session.presentation.audioTrackId : undefined : session?.presentation.audioTrackId,
   session?.presentation.subtitle?.trackId ?? null);
   let subtitles: Record<string, unknown> | null = null;

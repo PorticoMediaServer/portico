@@ -149,6 +149,29 @@ test('runtime sends the accepted nonfirst mpv audio and reports only its applied
   assert.equal(f.commands.at(-1).audioTrack, undefined, 'stream delivery carries no direct file selection');
 });
 
+test('runtime sends Media3 audio-ordinal metadata once options arrive and gates reported audio on applied state', async t => {
+  const f = await fixture('native', false, false); t.after(() => f.dispose());
+  assert.equal(f.commands.at(-1).audioTrack, undefined, 'Media3 waits for options metadata before sending direct audio track');
+  assert.equal(f.reportedAudio(), undefined);
+  f.runtime.options = {
+    itemId: 'item',
+    versions: [{
+      id: 'version',
+      audio: [
+        {id: 'a1', language: 'eng', codec: 'ac3', channels: 6},
+        {id: 'a7', language: 'spa', codec: 'eac3', channels: 2},
+      ],
+      subtitles: [],
+    }],
+  };
+  f.runtime.applyOptions(); await drain();
+  const command = f.commands.at(-1);
+  assert.deepEqual(plain(command.audioTrack), {revision: command.audioTrack.revision, streamIndex: 7, audioOrdinal: 1, audioCount: 2, language: 'spa', codec: 'eac3', channels: 2});
+  assert.equal(f.reportedAudio(), undefined, 'reported audio remains gated until native acknowledges applied');
+  f.emit('audioTrackApplied', {audioTrackRevision: command.audioTrack.revision, streamIndex: 7});
+  assert.equal(f.reportedAudio(), 'a7');
+});
+
 test('local rate facts agree with the speed configured on the engine', async t => {
   const f = await fixture('native', true); t.after(() => f.dispose());
   f.runtime.local = () => ({kind: 'audiobook'});

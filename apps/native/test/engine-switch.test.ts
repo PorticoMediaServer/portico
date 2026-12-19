@@ -109,6 +109,9 @@ test('an audio track chosen for the engine travels in the command, bound to its 
   coordinator.setAudioTrack({binding: {intentId: 1, sessionId: 'session-1', generation: 1}, revision: 3, streamIndex: 2});
   await settle();
   assert.deepEqual(mpv.commands.at(-1)!.audioTrack, {revision: 3, streamIndex: 2});
+  coordinator.setAudioTrack({binding: {intentId: 1, sessionId: 'session-1', generation: 1}, revision: 5, streamIndex: 2, audioOrdinal: 1, audioCount: 2, language: 'spa', codec: 'ac3', channels: 2});
+  await settle();
+  assert.deepEqual(mpv.commands.at(-1)!.audioTrack, {revision: 5, streamIndex: 2, audioOrdinal: 1, audioCount: 2, language: 'spa', codec: 'ac3', channels: 2});
   coordinator.setAudioTrack({binding: {intentId: 1, sessionId: 'another', generation: 1}, revision: 4, streamIndex: 1});
   await settle();
   assert.equal('audioTrack' in mpv.commands.at(-1)!, false, 'a choice made for another playback is not sent');
