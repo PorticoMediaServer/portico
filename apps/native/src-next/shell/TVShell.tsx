@@ -22,7 +22,6 @@ import {ShellUnreachableLine} from './UnreachableLine';
 const noNavigation = () => () => {};
 const fullFlex = {flex: 1} as const;
 const hiddenHomeStyle = {position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, display: 'none'} as const;
-const noShiftStyle = {transform: [{translateX: 0}]} as const;
 
 export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snapshot: NativeShellSnapshot}) {
   const theme = useTheme(), motion = useMotion(), dimensions = useWindowDimensions();
@@ -228,6 +227,9 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   useTVMenuCapture(!homeStart);
   const avatarRef = useRef<View>(null), alive = useRef<{runtime: NativeShellRuntime} | undefined>(undefined);
   const shift = useSharedValue(0), opened = useSharedValue(0);
+  const shiftsRoutePages = routeRail || pageInRouteLayer.current;
+  const shiftsRoute = useSharedValue(shiftsRoutePages ? 1 : 0);
+  useLayoutEffect(() => {shiftsRoute.value = shiftsRoutePages ? 1 : 0;}, [shiftsRoute, shiftsRoutePages]);
   const current = useCallback(() => alive.current?.runtime === runtime && !runtime.retirementSignal?.aborted && sameAuthority(snapshot.authority, runtime.getSnapshot().authority), [runtime, snapshot.authority]);
   useEffect(() => {
     const lifetime = alive, session = {runtime};
@@ -287,6 +289,10 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
           const beforeRequests = registry.requestCount?.() ?? 0;
           runtime.scrollToTop(now.destination);
           requested = (registry.requestCount?.() ?? 0) > beforeRequests;
+          if (!requested) {
+            const fallback = registry.fallbackReturnTo?.(ids.rail, 'left');
+            if (fallback) requested = registry.focus(fallback);
+          }
         }
       }
       if (!requested && registry.capture()?.regionId === ids.rail) {
@@ -328,6 +334,10 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   }, [accountOpen, chromeHidden, current, expanded, ids.rail, registry, runtime, tvListeningPresent]);
   useEffect(() => {if (!motion.transforms) shift.value = railExpanded ? 270 : 0;}, [motion.transforms, railExpanded, shift]);
   const pageStyle = useAnimatedStyle(() => ({transform: [{translateX: shift.value}]}));
+  // Always keep one animated style attached to wrapPages so toggling shiftsRoutePages off (opening a
+  // full-screen route like Switch server or Who's watching after an expanded rail) writes translateX: 0
+  // on the native UI thread instead of detaching pageStyle and leaving +270px stuck on Vega Reanimated.
+  const routePageStyle = useAnimatedStyle(() => ({transform: [{translateX: shiftsRoute.value ? shift.value : 0}]}));
   const openScrim = useAnimatedStyle(() => ({opacity: opened.value}));
   const closedScrim = useAnimatedStyle(() => ({opacity: 1 - opened.value}));
   /** The rail and its dim sit in the route layer, above the page under them and under that page's own sheets: a rail
@@ -340,6 +350,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     if (railExpanded) expanded(false);
   }, [clearRailHandoff, expanded, railExpanded, railVisible]);
   const fallbackHomeReturn = useCallback(() => homeStartNow().address, [homeStartNow]);
+  const fallbackPageReturn = useCallback(() => registry.fallbackReturnTo?.(ids.rail, 'left'), [ids.rail, registry]);
   // On TV the page is covered whenever another layer is on top (the stack's one answer).
   const baseHidden = topLayer !== 'page';
   // Keep TV Home mounted across rail switches so returning to Home avoids full subtree remount,
@@ -358,7 +369,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
       {runtime.renderDestination(destination, openLibrary)}
     </View>}
   </>;
-  const tvRail = <TVRail authority={snapshot.authority} expanded={railExpanded} enabled={!railGuarded} returnTo={currentPageFocus} fallbackReturn={destination.kind === 'home' && !routeRail ? fallbackHomeReturn : undefined} libraries={snapshot.libraries} hasLiveTV={snapshot.hasLiveTV} destination={snapshot.railDestination ?? destination} profile={snapshot.profile} unread={snapshot.unreadNotifications} dimmed={destination.kind === 'home' && snapshot.homeVisible && !snapshot.mediaExpanded && !!railDim && !railDim.retired} onNavigate={next => {
+  const tvRail = <TVRail authority={snapshot.authority} expanded={railExpanded} enabled={!railGuarded} returnTo={currentPageFocus} fallbackReturn={destination.kind === 'home' && !routeRail ? fallbackHomeReturn : fallbackPageReturn} libraries={snapshot.libraries} hasLiveTV={snapshot.hasLiveTV} destination={snapshot.railDestination ?? destination} profile={snapshot.profile} unread={snapshot.unreadNotifications} dimmed={destination.kind === 'home' && snapshot.homeVisible && !snapshot.mediaExpanded && !!railDim && !railDim.retired} onNavigate={next => {
     railRelease.current?.(); railRelease.current = undefined;
     const focused = registry.capture(), inRail = focused?.regionId === ids.rail;
     const nextKey = JSON.stringify(next);
@@ -374,7 +385,12 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
             if (destination.kind === 'home') {
               const start = homeStartNow();
               if (start.kind === 'ready') registry.focus(start.address);
-            } else requestNativeFocus(pageInRouteLayer.current ? routeLayer.current : baseLayer.current);
+            } else {
+              const fallback = fallbackPageReturn();
+              if (!fallback || !registry.focus(fallback)) {
+                requestNativeFocus(pageInRouteLayer.current ? routeLayer.current : baseLayer.current);
+              }
+            }
           }
         }
         if (registry.capture()?.regionId !== ids.rail) {clearRailHandoff(); expanded(false);}
@@ -405,7 +421,6 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     <Animated.View pointerEvents="none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, experimental_backgroundImage: tvRailScrim(theme.colors.ink, true)}, openScrim]}/>
     {tvRail}
   </View> : undefined;
-  const shiftsRoutePages = routeRail || pageInRouteLayer.current;
   const content = <>
     <Animated.View pointerEvents="auto" accessibilityElementsHidden={baseHidden} importantForAccessibility={baseHidden ? 'no-hide-descendants' : 'auto'} style={[{flex: 1}, pageStyle]}>
       {/* A pushed TV route covers this page: nothing under it may take D-pad focus (CoveredLayer). */}
@@ -423,7 +438,7 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     {runtime.renderWatch && <View pointerEvents="box-none" style={{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.player + 1}}>
       <CoveredSignal covered={pageModalOpen}>{runtime.renderWatch()}</CoveredSignal>
     </View>}
-    <CoveredSignal covered={pageModalOpen}>{runtime.renderRoutes({covered: !topLayer?.startsWith('route:') && !pageInRouteLayer.current, hostRef: routeLayer, rail: routeRailLayer, wrapPages: pages => <Animated.View pointerEvents="box-none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.content}, shiftsRoutePages ? pageStyle : noShiftStyle]}>{pages}</Animated.View>})}</CoveredSignal>
+    <CoveredSignal covered={pageModalOpen}>{runtime.renderRoutes({covered: !topLayer?.startsWith('route:') && !pageInRouteLayer.current, hostRef: routeLayer, rail: routeRailLayer, wrapPages: pages => <Animated.View pointerEvents="box-none" style={[{position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: theme.layers.content}, routePageStyle]}>{pages}</Animated.View>})}</CoveredSignal>
     <ShellUnreachableLine reachability={runtime.reachability} serverName={snapshot.serverName} layout={layout}
       hidden={!!snapshot.mediaExpanded || tvListeningPresent}/>
     {runtime.renderSelection()}

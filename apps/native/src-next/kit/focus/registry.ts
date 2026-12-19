@@ -344,6 +344,19 @@ export function createFocusRegistry() {
       }
       return false;
     },
+    /** First enabled mounted non-hold region whose declared edge points back at `targetId`,
+     * returning its live `screenStart` or entry address when no page focus has been recorded yet. */
+    fallbackReturnTo: (targetId: string, direction: 'up' | 'down' | 'left' | 'right' = 'left'): FocusAddress | undefined => {
+      for (const [id, r] of regions) {
+        if (!r.owner || id === targetId || r.config.hold || r.config.loadingHold) continue;
+        if (r.config.edges?.[direction] !== targetId || !enabledPath(id)) continue;
+        const start = r.config.screenStart;
+        if (start && enabledPath(start.regionId) && regions.get(start.regionId)?.children.has(start.childId)) return start;
+        const entry = entryAddress(id);
+        if (entry) return entry;
+      }
+      return undefined;
+    },
     cellPosition: (id: string) => regions.get(id)?.cellMemory,
     destinations(address: FocusAddress) {
       const r = regions.get(address.regionId);

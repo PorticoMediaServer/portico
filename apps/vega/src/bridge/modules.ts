@@ -1,6 +1,6 @@
 import DeviceInfo from '@amazon-devices/react-native-device-info';
 import {AppState, Platform} from '@amazon-devices/react-native-kepler';
-import {probeVegaPlayer} from './capability-probe';
+import {createForegroundRefreshGuard, probeVegaPlayer} from './capability-probe';
 import {boundedVegaProbe} from './capability-output';
 import type {CapabilityDocument} from '../../../../packages/client-core/src/client-profile';
 import {base64Url} from './encoding';
@@ -54,9 +54,11 @@ function capabilityProfile(refresh = false): Promise<CapabilityDocument | null> 
   });
   return boundedVegaProbe(probing, 2000).then(profile => generation === capabilityGeneration ? profile ?? playerProfile : null);
 }
-// Output facts must be asked again after the television/receiver could have changed.
+// Output facts must be asked again after the television/receiver could have changed (returning from
+// background/inactive). Ignore redundant cold-launch 'active' emissions so startup does not double-probe.
+const shouldRefreshCapabilities = createForegroundRefreshGuard(AppState.currentState);
 AppState.addEventListener('change', state => {
-  if (state !== 'active') return;
+  if (!shouldRefreshCapabilities(state)) return;
   void capabilityProfile(true);
   capabilityEvents.emit('portico.capabilities');
 });

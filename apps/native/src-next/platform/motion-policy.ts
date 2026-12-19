@@ -62,11 +62,14 @@ export function motionPolicy(reduce: boolean, lite = false) {
 }
 
 /**
- * Pure hardware-tier heuristic: Fire TV and low-RAM (<= 3 GiB) or low-core (<= 4) Android
- * devices default to lite effects. Apple platforms (iOS / iPadOS / tvOS) stay on full effects.
+ * Pure hardware-tier heuristic: Vega OS (Fire TV Kepler sticks) and Fire TV / low-RAM (<= 3 GiB)
+ * or low-core (<= 4) Android devices default to lite effects. Apple platforms (iOS / iPadOS / tvOS)
+ * stay on full effects.
  */
 export function shouldUseLiteEffects(facts: LiteEffectsFacts | null | undefined): boolean {
-  if (!facts || facts.os !== 'android') return false;
+  if (!facts) return false;
+  if (facts.os === 'kepler') return true;
+  if (facts.os !== 'android') return false;
   const manufacturer = typeof facts.manufacturer === 'string' ? facts.manufacturer.trim().toLowerCase() : '';
   if (facts.isTV === true && manufacturer === 'amazon') return true;
   const memory = facts.memoryBytes;

@@ -52,7 +52,7 @@ export function NativeTVKeyboard({id, value, onChangeText, activation, leftRegio
   // row's remembered key). A key's cell is its row times the columns plus its place in the row; a short row leaves a gap.
   const letters = `${id}.row.0`, actionRow = `${id}.row.${rows.length}`;
   const count = rows.length ? (rows.length - 1) * columns + rows[rows.length - 1]!.length : 0;
-  return <FocusRegion id={id} enabled={activation.visible} testID={testID} style={{width, gap: 10}}>
+  return <FocusRegion id={id} entryRegion={letters} enabled={activation.visible} testID={testID} style={{width, gap: 10}}>
     <FocusRegion id={letters} entry={first.childId} grid={{columns, count, shortRow: 'last'}} enabled={activation.visible} screenStart={first}
       edges={{...edges, down: actionRow}} onFocusChange={rowFocus(letters)} style={{gap: 10}}>
       {rows.map((row, rowIndex) => <View key={rowIndex} style={{flexDirection: 'row', gap: 10}}>

@@ -39,7 +39,9 @@ export function TVAccountRow({title, detail, icon, badge, children, onPress, act
   const report = column?.report;
   useEffect(() => () => report?.(key, undefined), [report, key]);
   const measure = column ? (event: LayoutChangeEvent) => column.report(key, event.nativeEvent.layout.width) : undefined;
-  const trailing = hasActions || (column?.width ?? 0) > 0;
+  // Reserve the shared trailing column only for rows that actually have trailing actions so rows
+  // without actions (e.g. unsaved directory servers) span the full card width with no empty tail.
+  const trailing = hasActions;
   const style = {flex: 1, minHeight: rowSpec.minHeight.withSubtitle.tv, paddingHorizontal: rowSpec.paddingX.tv,
     paddingVertical: rowSpec.paddingY.tv, flexDirection: 'row' as const, alignItems: 'center' as const, gap: rowSpec.leadingGap.tv};
   const content = <>

@@ -53,9 +53,11 @@ test('shouldUseLiteEffects classifies Fire TV and low-RAM / low-core Android as 
   assert.equal(shouldUseLiteEffects({os: 'ios', isTV: false, memoryBytes: 2 * GiB, processorCount: 2}), false);
   assert.equal(shouldUseLiteEffects({os: 'ios', isTV: true, memoryBytes: 2 * GiB, processorCount: 2}), false);
 
-  // Amazon Fire TV always defaults to lite effects even without RAM/core counts or with higher specs.
+  // Amazon Fire TV (Android TV and Vega OS kepler) always defaults to lite effects even without RAM/core counts or with higher specs.
   assert.equal(shouldUseLiteEffects({os: 'android', isTV: true, manufacturer: 'Amazon'}), true);
   assert.equal(shouldUseLiteEffects({os: 'android', isTV: true, manufacturer: 'amazon', memoryBytes: 6 * GiB, processorCount: 8}), true);
+  assert.equal(shouldUseLiteEffects({os: 'kepler', isTV: true}), true);
+  assert.equal(shouldUseLiteEffects({os: 'kepler', isTV: true, memoryBytes: 6 * GiB, processorCount: 8}), true);
 
   // Low-RAM (<= 3 GiB) or low-core (<= 4) Android phones, tablets, and TVs default to lite effects.
   assert.equal(shouldUseLiteEffects({os: 'android', isTV: false, memoryBytes: 3 * GiB, processorCount: 8}), true);
@@ -99,6 +101,24 @@ test('detectLiteEffects enables lite synchronously on Fire TV and asynchronously
       assert.equal(mod.getLiteEffects(), true, 'Fire TV enables lite synchronously before first render');
       assert.equal(await promise, true);
       assert.equal(notifications, 1);
+      assert.equal(capCalls, 0);
+    } finally {
+      restore();
+    }
+  }
+
+  // Vega OS (kepler) fast path enables lite synchronously without calling any native module.
+  {
+    let capCalls = 0;
+    const {mod, restore} = await loadPolicy({
+      os: 'kepler',
+      isTV: true,
+      nativeModules: {PorticoCapabilities: {facts: async () => {capCalls++; return {};}}},
+    });
+    try {
+      const promise = mod.detectLiteEffects();
+      assert.equal(mod.getLiteEffects(), true, 'Vega OS kepler enables lite synchronously before first render');
+      assert.equal(await promise, true);
       assert.equal(capCalls, 0);
     } finally {
       restore();
