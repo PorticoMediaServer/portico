@@ -129,10 +129,10 @@
         <Poster id="unStill" width="256" height="144" loadWidth="256" loadHeight="144" loadDisplayMode="scaleToZoom"/>
       </MaskGroup>
       <Label id="unLabel" text="Up next"/>
-      <Label id="unTitle" width="350" wrap="true" maxLines="3" ellipsizeOnBoundary="word"/>
+      <Label id="unTitle" width="350" wrap="true" maxLines="3" ellipsizeOnBoundary="true"/>
       <Label id="unSub" width="350"/>
       <!-- "Starts in" and, in white, the time (tv-player frame 5) -->
-      <Label id="unWhen" width="350" wrap="true" maxLines="2" ellipsizeOnBoundary="word"/>
+      <Label id="unWhen" width="350" wrap="true" maxLines="2" ellipsizeOnBoundary="true"/>
       <Label id="unWhenTime"/>
       <!-- the count when the next episode starts during the credits by itself (frame 5, below) -->
       <Rectangle id="unTrack" width="628" height="4" visible="false"/>
@@ -145,7 +145,7 @@
       <Poster id="finArt" width="1920" height="1080" loadWidth="1280" loadHeight="720" loadDisplayMode="scaleToZoom" opacity="0.55"/>
       <Poster uri="pkg:/images/fade-down.png" width="1920" height="540" translation="[0,540]"/>
       <Label id="finLabel" text="Finished"/>
-      <Label id="finTitle" width="760" wrap="true" maxLines="2" ellipsizeOnBoundary="word"/>
+      <Label id="finTitle" width="760" wrap="true" maxLines="2" ellipsizeOnBoundary="true"/>
       <Label id="finMeta" width="1100"/>
       <ButtonRow id="finRow"/>
       <!-- Rate this, once the title's own read says what you gave it (tv-player frame 7). -->
