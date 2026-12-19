@@ -48,44 +48,56 @@ function Chooser(props: ChooserProps & {embedded?: boolean}) {
   const t = defaultI18n.t;
   const chooser = useTVServerChooser(snapshot, busy, embedded);
   const {selected, groups, preferred, serverOrder, addHandle, bindAdd, refreshHandle, bindRefresh, handles, bindHandle} = chooser;
+  const firstServer = serverOrder[0];
   const lastServer = serverOrder.at(-1);
   const foot = typeof footer === 'function' ? footer(bindHandle) : footer;
   // In Settings every control is in one region whose Left goes to Settings' list, so the buttons beside a row point Left
   // along the row themselves (Forget to Sign out, Sign out to its row; a connected row can't be chosen, so its Sign out
-  // keeps the list).
-  const left = (id: string | undefined) => embedded && id ? handles[id] : undefined;
-  // Apple TV moves Up and Down by position, and the buttons beside the connected row and the two actions sit outside each
-  // other's column, so in Settings the vertical moves are named too (TV lane 9: Up and Down from Refresh servers did
-  // nothing): Up from the actions goes to the last server (else the connected row's Sign out or Forget), Down from those
-  // buttons to the first server (else Refresh servers), and Down from Use a local server to Link a TV. Trusted
-  // certificates, when there are any, sit between the servers and the actions: the moves pass through their Refresh.
+  // keeps the list). Outside Settings the same within-row links keep horizontal traversal deterministic across TV platforms.
+  const handle = (id: string | undefined) => id ? handles[id] : undefined;
+  // TV focus engines move Up and Down by column alignment, and the buttons beside the connected row, the two actions,
+  // and the footer links sit outside each other's horizontal span. Wire those vertical and within-row moves in both
+  // embedded (Settings) and full-screen (Switch server) modes so focus is never trapped on Refresh servers when only
+  // the connected server is present (or when 1+ other servers are listed). Trusted certificates, when present, sit
+  // between the servers and the actions: the moves pass through their Refresh.
   const connectedTop = selected ? (selected.signedIn ? `signout:${selected.id}` : `forget:${selected.id}`) : undefined;
-  const certificatesLink = embedded ? handles['certificates-refresh'] : undefined;
+  const certificatesLink = handles['certificates-refresh'];
   const belowServers = certificatesLink ?? refreshHandle;
-  const actionsUp = embedded ? certificatesLink ?? handles[lastServer ?? connectedTop ?? ''] : undefined;
-  const connectedDown = embedded ? (serverOrder[0] ? handles[serverOrder[0]] : belowServers) : undefined;
-  const certificatesNode = typeof certificates === 'function' ? certificates(bindHandle, embedded ? refreshHandle : undefined) : certificates;
-  const row = (value: ServerRow, connected = false) => <TVAccountRow key={value.id} title={value.name} detail={serverRowDetail(value)}
-    icon="i-server" active={connected} rowRef={embedded && !connected ? bindHandle(`server:${value.id}`) : undefined}
-    focusId={`server:${value.id}`} disabled={busy || connected} preferredFocus={!embedded && !connected && value.id === preferred}
-    // In Settings, Down from the last server is pointed at the certificates' Refresh, else Refresh servers: by position it
-    // would reach Use a local server.
-    nextFocusDown={embedded && `server:${value.id}` === lastServer ? belowServers : undefined}
-    accessibilityLabel={value.name} accessibilityState={{selected: connected}} onPress={() => onSelect(value)}
-    badge={connected && owner ? t('accounts.settings.owner') : undefined}>
-    {value.signedIn && <Button ref={embedded ? bindHandle(`signout:${value.id}`) : undefined} focusId={`signout:${value.id}`}
-      variant="glass" size="small" disabled={busy} nextFocusLeft={left(connected ? undefined : `server:${value.id}`)}
-      nextFocusDown={connected ? connectedDown : undefined}
-      accessibilityLabel={t('accounts.signOut.server', {server: value.name})} onPress={() => onSignOut(value)}>
-      {t('action.signOut')}
-    </Button>}
-    {value.saved !== false && <Button ref={embedded ? bindHandle(`forget:${value.id}`) : undefined} focusId={`forget:${value.id}`} variant="glass"
-      size="small" disabled={busy} nextFocusDown={connected ? connectedDown : undefined}
-      nextFocusLeft={left(value.signedIn ? `signout:${value.id}` : connected ? undefined : `server:${value.id}`)}
-      accessibilityLabel={t('connection.identity.forget', {server: value.name})} onPress={() => onForget(value)}>
-      {t('connection.identity.forgetAction')}
-    </Button>}
-  </TVAccountRow>;
+  const actionsUp = certificatesLink ?? handle(lastServer ?? connectedTop);
+  const connectedDown = firstServer ? handles[firstServer] : belowServers;
+  const hasRowTarget = serverOrder.length > 0 || connectedTop !== undefined;
+  const certificatesNode = typeof certificates === 'function' ? certificates(bindHandle, refreshHandle) : certificates;
+  const row = (value: ServerRow, connected = false) => {
+    const serverId = `server:${value.id}`;
+    const isFirst = !connected && serverId === firstServer;
+    const isLast = !connected && serverId === lastServer;
+    const rowDown = connected ? connectedDown : isLast ? belowServers : undefined;
+    const hasForget = value.saved !== false;
+    const rowRight = value.signedIn ? `signout:${value.id}` : hasForget ? `forget:${value.id}` : undefined;
+    return <TVAccountRow key={value.id} title={value.name} detail={serverRowDetail(value)}
+      icon="i-server" active={connected} rowRef={!connected ? bindHandle(serverId) : undefined}
+      focusId={serverId} disabled={busy || connected} preferredFocus={!embedded && !connected && value.id === preferred}
+      // Up from the first selectable server reaches the connected row's Sign out / Forget (which sit to the right);
+      // Down from the last server reaches certificates' Refresh, else Refresh servers (by position it could hit Use a local server).
+      nextFocusUp={isFirst ? handle(connectedTop) : undefined}
+      nextFocusDown={isLast ? belowServers : undefined}
+      nextFocusRight={!connected ? handle(rowRight) : undefined}
+      accessibilityLabel={value.name} accessibilityState={{selected: connected}} onPress={() => onSelect(value)}
+      badge={connected && owner ? t('accounts.settings.owner') : undefined}>
+      {value.signedIn && <Button ref={bindHandle(`signout:${value.id}`)} focusId={`signout:${value.id}`}
+        variant="glass" size="small" disabled={busy} nextFocusLeft={handle(connected ? undefined : serverId)}
+        nextFocusRight={hasForget ? handle(`forget:${value.id}`) : undefined} nextFocusDown={rowDown}
+        accessibilityLabel={t('accounts.signOut.server', {server: value.name})} onPress={() => onSignOut(value)}>
+        {t('action.signOut')}
+      </Button>}
+      {hasForget && <Button ref={bindHandle(`forget:${value.id}`)} focusId={`forget:${value.id}`} variant="glass"
+        size="small" disabled={busy} nextFocusDown={rowDown}
+        nextFocusLeft={handle(value.signedIn ? `signout:${value.id}` : connected ? undefined : serverId)}
+        accessibilityLabel={t('connection.identity.forget', {server: value.name})} onPress={() => onForget(value)}>
+        {t('connection.identity.forgetAction')}
+      </Button>}
+    </TVAccountRow>;
+  };
   const servers = <AccountFields>
     {selected && <ServerGroup title={t('servers.connectedTo')}>{row(selected, true)}</ServerGroup>}
     {groups.filter(group => group.rows.length).map(group => <ServerGroup key={group.id} title={group.title}>
@@ -93,11 +105,12 @@ function Chooser(props: ChooserProps & {embedded?: boolean}) {
     </ServerGroup>)}
   </AccountFields>;
   const refresh = <Button ref={bindRefresh} focusId="refresh" variant="glass" preferredFocus={!embedded && !preferred}
-    icon="i-refresh" disabled={busy} loading={refreshing} nextFocusUp={actionsUp}
+    icon="i-refresh" disabled={busy} loading={refreshing} nextFocusUp={actionsUp} nextFocusRight={addHandle}
     onPress={onRefresh} nextFocusDown={addHandle}>{t('accounts.servers.refresh')}</Button>;
-  // In Settings, Left from Use a local server goes to Refresh servers beside it, not past it to Settings' list.
-  const add = <Button ref={bindAdd} focusId="add" variant="glass" disabled={busy} nextFocusLeft={embedded ? refreshHandle : undefined}
-    nextFocusUp={actionsUp} nextFocusDown={embedded ? handles['link-tv'] : undefined} onPress={onAdd}>{t('accounts.signIn.local')}</Button>;
+  // Left from Use a local server goes to Refresh servers beside it (and never past it to Settings' list);
+  // Down reaches Link a TV when the footer binds it.
+  const add = <Button ref={bindAdd} focusId="add" variant="glass" disabled={busy} nextFocusLeft={refreshHandle}
+    nextFocusUp={actionsUp} nextFocusDown={handles['link-tv']} onPress={onAdd}>{t('accounts.signIn.local')}</Button>;
   if (embedded) {
     // In Settings every control is a stop of this one region, as This device's rows are: Right from the list enters the
     // first server (Refresh servers when there is none). Down runs server to server, then Refresh and Use a local server;
@@ -117,13 +130,13 @@ function Chooser(props: ChooserProps & {embedded?: boolean}) {
   return <AccountFields>
     {error}
     {!snapshot && <StateView variant="inline" title={t('status.loading')}/>}
-    <FocusRegion id="accounts.chooser.rows" entry={preferred ? `server:${preferred}` : undefined} order={serverOrder}
+    <FocusRegion id="accounts.chooser.rows" entry={preferred ? `server:${preferred}` : connectedTop} order={serverOrder}
       orientation="vertical" edges={{down: 'accounts.chooser.actions'}} enabled={!busy}>
       {servers}
     </FocusRegion>
     {certificatesNode}
     <TVAccountActions id="accounts.chooser.actions" entry="refresh" order={['refresh', 'add']}
-      edges={serverOrder.length ? {up: 'accounts.chooser.rows'} : undefined} enabled={!busy}>
+      edges={hasRowTarget ? {up: 'accounts.chooser.rows'} : undefined} enabled={!busy}>
       {refresh}{add}
     </TVAccountActions>
     {foot}

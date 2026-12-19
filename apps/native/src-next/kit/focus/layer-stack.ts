@@ -89,7 +89,10 @@ export function createTVLayerStack(registry: Registry, clock: Clock = realClock,
     // A page that asked for its own start since the last layer change (Play on a title page) is claimed on that control,
     // not on the layer's host: the host would land on what the layer remembered from an earlier page.
     const start = registry.preferredAsk?.(), named = start && start.seq > seenPreferred ? start.host : undefined;
-    const ask = target?.claim ?? (named ? () => requestStartFocus(named) : target?.host ? () => requestNativeFocus(host(key)) : undefined);
+    // On Android TV, requesting focus on a freshly uncovered CoveredLayer host in the same commit that flips
+    // FOCUS_BLOCK_DESCENDANTS -> FOCUS_AFTER_DESCENDANTS can trap D-pad focus on the first control (d836835f68).
+    // Defer the layer-host claim by one frame on Android TV just like a named start ask.
+    const ask = target?.claim ?? (named ? () => requestStartFocus(named) : target?.host ? () => requestStartFocus(host(key)) : undefined);
     if (!ask) return;
     // At the deadline, a layer whose focus is still outside it (or never moved) asks once more.
     settle(ask, () => {const now = registry.capture(); if (!now || outside(now)) ask();}, undefined, !!named && !target?.claim);

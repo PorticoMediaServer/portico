@@ -11,6 +11,8 @@
  * its own entry, not the old page's element. The shell provides its page identity; a hold captures it at open and
  * compares it at close.
  */
+import {afterLayerChange} from './registry';
+
 type Page = Readonly<{identity: () => string; enter: () => void}>;
 let page: Page | undefined, holds = 0, open = false;
 const listeners = new Set<() => void>();
@@ -43,7 +45,7 @@ export function holdTVPageModal(): TVPageModalHold {
     release() {
       if (released) return;
       released = true;
-      if (!pageCurrent()) page?.enter();
+      if (!pageCurrent()) afterLayerChange(() => {page?.enter(); return true;});
       holds--; publish();
     },
   };
