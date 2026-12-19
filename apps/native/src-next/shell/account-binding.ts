@@ -36,21 +36,43 @@ export function createNativeShellAccountBinding(selected: AppServerSession, sess
   const connection = selected.connection;
   const pin = Object.freeze({...connection.pin}), viewer = Object.freeze({...session.viewer});
   const family = session.sessionFamilyId, horizon = session.authorizationHorizon;
+  const minimumHorizon = Date.parse(horizon);
   const device = session.deviceId, installation = session.installationId;
+  const parseGeneration = (value: string): bigint | undefined => /^\d{1,30}$/.test(value) ? BigInt(value) : undefined;
   const minimumGeneration = BigInt(session.tokenGeneration);
   const signIn = selected.signIn, resetOwner = selected.resetFileOwner;
   const origin = connection.logicalOrigin, selectionId = connection.selectionId;
   const hosted = connection.hosted && Object.freeze({origin: connection.hosted.origin, accountId: connection.hosted.accountId});
   const samePin = (value: ServerPin | undefined) => !!value && value.serverId === pin.serverId
     && value.publicKey === pin.publicKey && value.fingerprint === pin.fingerprint;
-  const sameSession = (value: LocalSession | undefined) => !!value && value.viewer.authority === 'local'
-    && value.sessionFamilyId === family && value.authorizationHorizon === horizon
-    && value.deviceId === device && value.installationId === installation
-    && (['serverId', 'accountId', 'profileId', 'authority', 'role'] as const).every(key => value.viewer[key] === viewer[key])
-    && BigInt(value.tokenGeneration) >= minimumGeneration;
+  const horizonFollows = (next: LocalSession, nextGen: bigint, baseHorizon: string, baseHorizonMs: number, baseGen: bigint): boolean => {
+    if (next.authorizationHorizon === baseHorizon) return true;
+    if (nextGen <= baseGen) return false;
+    const nextHorizonMs = Date.parse(next.authorizationHorizon);
+    return Number.isFinite(baseHorizonMs) && Number.isFinite(nextHorizonMs) && nextHorizonMs > baseHorizonMs;
+  };
+  const sameSession = (value: LocalSession | undefined) => {
+    if (!value || value.viewer.authority !== 'local'
+      || value.sessionFamilyId !== family
+      || value.deviceId !== device || value.installationId !== installation
+      || !(['serverId', 'accountId', 'profileId', 'authority', 'role'] as const).every(key => value.viewer[key] === viewer[key])) {
+      return false;
+    }
+    const generation = parseGeneration(value.tokenGeneration);
+    return generation !== undefined && generation >= minimumGeneration
+      && horizonFollows(value, generation, horizon, minimumHorizon, minimumGeneration);
+  };
+  const notBehindLive = (value: LocalSession): boolean => {
+    const live = options.session();
+    if (!live) return false;
+    const storedGen = parseGeneration(value.tokenGeneration), liveGen = parseGeneration(live.tokenGeneration);
+    if (storedGen === undefined || liveGen === undefined || storedGen < liveGen) return false;
+    return horizonFollows(value, storedGen, live.authorizationHorizon, Date.parse(live.authorizationHorizon), liveGen);
+  };
   const sameSelection = (value: AppServerSession | undefined) => !!value && value.signIn === signIn
     && value.resetFileOwner === resetOwner && value.connection.logicalOrigin === origin
-    && value.connection.selectionId === selectionId && samePin(value.connection.pin) && sameSession(value.connection.session)
+    && value.connection.selectionId === selectionId && samePin(value.connection.pin)
+    && sameSession(value.connection.session) && notBehindLive(value.connection.session)
     && (hosted ? value.connection.hosted?.origin === hosted.origin && value.connection.hosted.accountId === hosted.accountId : !value.connection.hosted);
   const current = () => options.current() && samePin(options.pin()) && sameSession(options.session());
   const sameAccount = (snapshot: DirectSnapshot) => {

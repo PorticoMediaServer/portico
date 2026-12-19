@@ -466,14 +466,16 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
       local.setOutboxSession(renewed);
       if (renewed.viewer.role !== session!.viewer.role) {session = renewed; rebuild(); return;}
       if (renewed.authorizationHorizon !== session!.authorizationHorizon) {
-        // Local renewal slides its inactivity horizon. Re-enter the normal
-        // bootstrap from the committed selection instead of treating a new
-        // authorization epoch as either signed out or already admitted.
-        const localAdvance = selected.signIn === 'local'
+        // Both local and Portico Account servers issue server-local sessions whose renewal
+        // slides the inactivity horizon forward (`POST /v1/auth/refresh`). Accept a forward
+        // advance for the same installation, device, family, and viewer in place so routine
+        // background token refresh never tears down the shell or active playback.
+        const horizonAdvance = (selected.signIn === 'local' || selected.signIn === 'portico')
+          && renewed.viewer.authority === 'local'
           && renewed.installationId === session!.installationId && renewed.deviceId === session!.deviceId
           && BigInt(renewed.tokenGeneration) > BigInt(session!.tokenGeneration)
           && Date.parse(renewed.authorizationHorizon) > Date.parse(session!.authorizationHorizon);
-        if (!localAdvance) {end(); return;}
+        if (!horizonAdvance) {end(); return;}
         session = renewed;
         void readNativeSelectedViewer().then(selectedViewer => {
           if (!alive || session !== renewed) return;

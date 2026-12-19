@@ -12,7 +12,7 @@ export function me(viewer: Partial<Viewer> & Pick<Viewer, 'accountId' | 'role'>)
 
 // The same answers built from the account, profile and server descriptions the app tests hold.
 type Described = {id: string; name: string; primary?: boolean; isPrimary?: boolean; art?: string; color?: string; pinRequired?: boolean};
-type Account = {account: {id: string; username: string; role: string}; profiles: readonly Described[]; canManage?: boolean};
+type Account = {account: {id: string; username: string; role: string; hostedAccountId?: string}; profiles: readonly Described[]; canManage?: boolean};
 type Role = {role?: string; profileId?: string};
 
 const profileRow = (profile: Described) => ({id: profile.id, name: profile.name, color: profile.color ?? profile.art ?? 'blue', isPrimary: profile.isPrimary ?? profile.primary === true, pinRequired: profile.pinRequired === true});
@@ -23,7 +23,7 @@ export function accountAnswer(path: string, described: unknown, as: Role = {}): 
   const value = described as Account, main = value.profiles.find(profile => profile.isPrimary ?? profile.primary) ?? value.profiles[0]!;
   const current = value.profiles.find(profile => profile.id === as.profileId) ?? main, manages = value.canManage !== false && current === main;
   if (path === '/v1/profiles') return {items: value.profiles.map(profileRow)};
-  if (path === '/v1/me') return {account: {id: value.account.id, username: value.account.username, role: value.account.role}, profile: profileRow(current),
+  if (path === '/v1/me') return {account: {id: value.account.id, username: value.account.username, role: value.account.role, ...(value.account.hostedAccountId ? {hostedAccountId: value.account.hostedAccountId} : {})}, profile: profileRow(current),
     role: as.role ?? (manages ? value.account.role : 'member'), canManageAccount: manages};
   return undefined;
 }
