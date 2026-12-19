@@ -17,10 +17,13 @@ export function Screen({children, title, style}: {children: ReactNode; title?: s
   </View>;
 }
 
+const KEPLER_SCREEN_ENTRY_RETRY_MS: readonly number[] = [60, 180, 350, 600];
+
 /** First entry is requested only after the real target's native layout exists. */
 export function useScreenEntry(target: FocusAddress | undefined, current: () => boolean) {
   const registry = useFocusRegistry(), entered = useRef(false), laidOut = useRef(false);
   const frame = useRef<number | undefined>(undefined), reaskFrame = useRef<number | undefined>(undefined);
+  const reaskTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const regionId = target?.regionId, childId = target?.childId;
   const request = useCallback(() => {
     if (!laidOut.current || !regionId || !childId || entered.current || frame.current !== undefined) return;
@@ -34,24 +37,40 @@ export function useScreenEntry(target: FocusAddress | undefined, current: () => 
       const needsConfirm = (before && (before.regionId !== regionId || before.childId !== childId))
         || (isKepler && !before);
       if (needsConfirm) {
-        const confirm = (remaining: number) => {
+        const tryReask = () => {
+          if (!current()) return false;
+          const now = registry.attachedFocus ? registry.attachedFocus() : registry.capture();
+          const landed = !!now && now.regionId === regionId && now.childId === childId;
+          if (landed) return false;
+          const stuckOnBefore = !!before && now?.regionId === before.regionId && now.childId === before.childId;
+          const stuckZeroFocus = isKepler && !now;
+          if (!stuckOnBefore && !stuckZeroFocus) return false;
+          registry.focus({regionId, childId});
+          const after = registry.attachedFocus ? registry.attachedFocus() : registry.capture();
+          return !(after && after.regionId === regionId && after.childId === childId);
+        };
+        if (isKepler) {
+          // Check once on the next frame immediately, then retry across bounded timer delays
+          // to outlive Kepler native Modal surface teardown (~180 ms, e.g. TVProfileMenu -> Server settings).
+          const step = (index: number) => {
+            if (index >= KEPLER_SCREEN_ENTRY_RETRY_MS.length) return;
+            const timer = setTimeout(() => {
+              if (reaskTimer.current === timer) reaskTimer.current = undefined;
+              if (tryReask()) step(index + 1);
+            }, KEPLER_SCREEN_ENTRY_RETRY_MS[index]!);
+            (timer as {unref?: () => void}).unref?.();
+            reaskTimer.current = timer;
+          };
           reaskFrame.current = requestAnimationFrame(() => {
             reaskFrame.current = undefined;
-            if (!current()) return;
-            const now = registry.attachedFocus ? registry.attachedFocus() : registry.capture();
-            const landed = !!now && now.regionId === regionId && now.childId === childId;
-            if (landed) return;
-            const stuckOnBefore = !!before && now?.regionId === before.regionId && now.childId === before.childId;
-            const stuckZeroFocus = isKepler && !now;
-            if (stuckOnBefore || stuckZeroFocus) {
-              registry.focus({regionId, childId});
-              const after = registry.attachedFocus ? registry.attachedFocus() : registry.capture();
-              const landedNow = !!after && after.regionId === regionId && after.childId === childId;
-              if (!landedNow && remaining > 0) confirm(remaining - 1);
-            }
+            if (tryReask()) step(0);
           });
-        };
-        confirm(isKepler ? 2 : 0);
+        } else {
+          reaskFrame.current = requestAnimationFrame(() => {
+            reaskFrame.current = undefined;
+            tryReask();
+          });
+        }
       }
     });
   }, [current, registry, regionId, childId]);
@@ -61,6 +80,7 @@ export function useScreenEntry(target: FocusAddress | undefined, current: () => 
   useEffect(() => () => {
     if (frame.current !== undefined) cancelAnimationFrame(frame.current);
     if (reaskFrame.current !== undefined) cancelAnimationFrame(reaskFrame.current);
+    if (reaskTimer.current !== undefined) clearTimeout(reaskTimer.current);
   }, []);
   return useCallback(() => {laidOut.current = true; request();}, [request]);
 }

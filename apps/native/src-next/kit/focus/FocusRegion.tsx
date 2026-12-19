@@ -1,13 +1,14 @@
 import React, {createContext, forwardRef, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {findNodeHandle, Platform, TVFocusGuideView, View, type FocusGuideMethods, type ViewProps} from 'react-native';
 import {useTheme} from '../theme';
-import {createFocusHandleResolver, createFocusRegistry, deferStartFocus, focusTestID, requestStartFocus, type FocusAddress, type FocusHost, type FocusRegionConfig, type FocusRegistry} from './registry';
+import {createFocusHandleResolver, createFocusRegistry, deferStartFocus, focusTestID, requestStartFocus, setStartFocusRetryDelays, type FocusAddress, type FocusHost, type FocusRegionConfig, type FocusRegistry} from './registry';
 import type {FocusCell} from './cell-navigation';
 import {useHostRef} from './useHostRef';
 import {useLayerCovered} from './CoveredLayer';
 
 const platformOS = (): string | undefined => Platform?.OS as string | undefined;
 deferStartFocus(platformOS() === 'android' || platformOS() === 'kepler');
+setStartFocusRetryDelays(platformOS() === 'kepler' ? [60, 180, 350] : []);
 const nativeHandle = createFocusHandleResolver((host: FocusHost) => findNodeHandle(host as View));
 // R1: a declared edge is real on Android TV. Android drops a next-focus aimed at a region's TVFocusGuideView (the guide
 // is often not focusable natively, e.g. after react-native-tvos's focus recovery), and plain geometry decides instead. So
@@ -272,7 +273,17 @@ export function useFocusTarget<T extends FocusHost = View>({focusId, testID, dis
       onBlur: () => {within?.(false, native.current);},
     };
   }
-  const regionTarget = (id: string) => (leaves ? activeRegistry.entryTarget(id) : undefined) ?? activeRegistry.host(id);
+  // On Kepler, `TVFocusGuideView` is a plain container View, not a focusable leaf; targeting an
+  // empty region's guide host with `FocusManager.setNextFocus` triggers Volta `IView not found`
+  // errors and drops directional navigation. Resolve real attached focusable leaves only on Kepler.
+  const isKepler = platformOS() === 'kepler';
+  const regionTarget = (id: string) => {
+    if (isKepler) {
+      const leaf = activeRegistry.entryAddress(id);
+      return leaf ? activeRegistry.child(leaf) : undefined;
+    }
+    return (leaves ? activeRegistry.entryTarget(id) : undefined) ?? activeRegistry.host(id);
+  };
   const edgeProps: Pick<ViewProps, 'nextFocusUp' | 'nextFocusDown' | 'nextFocusLeft' | 'nextFocusRight'> = {};
   const order = regionId && (config?.orientation === 'horizontal' || config?.orientation === 'vertical') ? activeRegistry.order(regionId) : undefined;
   const address: FocusAddress | undefined = regionId && childId ? {regionId, childId} : undefined;

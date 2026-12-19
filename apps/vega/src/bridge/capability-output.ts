@@ -72,7 +72,14 @@ export async function probeVegaOutputs(
     const {objectAudio: _unverifiedObjects, ...plain} = codec;
     audio.push({...plain, maxChannels, ...(maxSampleRate ? {maxSampleRate} : {}), evidence: answered ? 'probed' as const : 'declared' as const});
   }
+  // Keep `display.dynamicRanges` at the declared SDR floor (`['sdr']`). On Vega OS SDK 0.24,
+  // `w3cmedia.decodingInfo` only queries `KeplerMediaDescriptor` (hardware video decoder support)
+  // and does NOT inspect HDMI display EDID / HDR output modes. Promoting decoder-only HDR10/HLG
+  // answers onto `display.dynamicRanges` tells the server an SDR stick/TV can display raw
+  // bt2100-pq HDR10, skipping server-side HDR->SDR tone mapping and freezing `kepler_viddec_hw_h265`.
+  // Viewers with HDR displays explicitly opt in via Settings (`withDeclaredOutputs(..., {hdr: true})`).
+  const displayRanges = document.display?.dynamicRanges?.length ? [...document.display.dynamicRanges] : ['sdr' as const];
   // The player accepts Dolby through the SDK; its answer does not distinguish decode from
   // passthrough. Declare playable audio, without asserting an unobserved receiver route.
-  return {...document, display: {...document.display, dynamicRanges: [...new Set(video.flatMap(codec => codec.dynamicRanges))]}, audioOutput: {maxChannels: Math.max(2, ...audio.map(codec => codec.maxChannels ?? 2))}, engines: {native: {...native, video, audio, audioPassthrough: []}}};
+  return {...document, display: {...document.display, dynamicRanges: displayRanges}, audioOutput: {maxChannels: Math.max(2, ...audio.map(codec => codec.maxChannels ?? 2))}, engines: {native: {...native, video, audio, audioPassthrough: []}}};
 }

@@ -166,29 +166,43 @@ export function useOverlayLifecycle(open: boolean, modal: boolean, dismiss: (rea
         else registry?.restore(opener);
       }
       releaseOpener?.();
-      // On tvOS and Vega Kepler, native Modal dismissal can drop or drift focus on the frame after
-      // RCTModalHostView teardown; confirm opener focus on the next frames if it did not land.
+      // On tvOS and Vega Kepler, native Modal dismissal can drop or drift focus after
+      // RCTModalHostView teardown; confirm opener focus if it did not land. Kepler Modal surface
+      // teardown (~180 ms) outlives two animation frames, so Kepler uses bounded timer retries.
       const os = (Platform as typeof Platform | undefined)?.OS as string | undefined;
-      if (shouldRestore && (os === 'ios' || os === 'kepler') && (Platform as typeof Platform | undefined)?.isTV
-        && typeof requestAnimationFrame === 'function') {
-        const confirm = (remaining: number) => {
-          requestAnimationFrame(() => {
-            if (stack.isOpen() || coveredRef.current) return;
-            let stillCurrent = !returnPermit.current;
-            try {if (returnPermit.current) stillCurrent = returnPermit.current();} catch {stillCurrent = false;}
-            if (!stillCurrent) return;
-            const focusedNow = registry?.attachedFocus ? registry.attachedFocus() : registry?.capture();
-            const landed = opener
-              ? !!focusedNow && focusedNow.regionId === opener.regionId && focusedNow.childId === opener.childId
-              : !!focusedNow;
-            if (!landed) {
-              if (target) focusTarget(target);
-              else registry?.restore(opener);
-              if (remaining > 0) confirm(remaining - 1);
-            }
-          });
+      if (shouldRestore && (Platform as typeof Platform | undefined)?.isTV) {
+        const tryRestore = () => {
+          if (stack.isOpen() || coveredRef.current) return true;
+          let stillCurrent = !returnPermit.current;
+          try {if (returnPermit.current) stillCurrent = returnPermit.current();} catch {stillCurrent = false;}
+          if (!stillCurrent) return true;
+          const focusedNow = registry?.attachedFocus ? registry.attachedFocus() : registry?.capture();
+          const landed = opener
+            ? !!focusedNow && focusedNow.regionId === opener.regionId && focusedNow.childId === opener.childId
+            : !!focusedNow;
+          if (landed) return true;
+          if (target) focusTarget(target);
+          else registry?.restore(opener);
+          return false;
         };
-        confirm(2);
+        if (os === 'kepler') {
+          const delays = [32, 120, 260, 480];
+          const step = (index: number) => {
+            if (index >= delays.length) return;
+            const retryTimer = setTimeout(() => {
+              if (!tryRestore()) step(index + 1);
+            }, delays[index]!);
+            (retryTimer as {unref?: () => void}).unref?.();
+          };
+          step(0);
+        } else if (os === 'ios' && typeof requestAnimationFrame === 'function') {
+          const confirm = (remaining: number) => {
+            requestAnimationFrame(() => {
+              if (!tryRestore() && remaining > 0) confirm(remaining - 1);
+            });
+          };
+          confirm(2);
+        }
       }
     };
   }, [open, modal, registry, regionId, layer]);

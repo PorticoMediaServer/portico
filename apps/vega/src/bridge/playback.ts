@@ -71,6 +71,47 @@ const inBinding = (value: unknown, binding: Binding): boolean => {
 
 const PROGRESS_MS = 500, SUBTITLE_MS = 100;
 const SEEK_LIMIT_MS = 10000;
+export const STARTUP_DECODE_STALL_MS = 8000;
+
+export type StartupStallState = Readonly<{sinceMs: number; position: number}>;
+export type StartupStallSample = Readonly<{
+  pictured: boolean;
+  active: boolean;
+  advanced: boolean;
+  shown: boolean;
+  bufferedSeconds: number;
+  videoWidth: number;
+  position: number;
+  nowMs: number;
+  thresholdMs?: number;
+}>;
+
+/**
+ * Pure detector for startup/post-resume GStreamer video decode stalls (e.g. `GST_STATE_CHANGE_FAILURE`
+ * or `keplermediaxformviddec: discarding ghost frame` leaving a frozen/black picture despite buffered
+ * media). Never triggers for audio-only, paused, seeking, empty-buffer, or already-advancing streams.
+ */
+export function evaluateStartupDecodeStall(
+  previous: StartupStallState | undefined,
+  sample: StartupStallSample,
+): Readonly<{state: StartupStallState | undefined; stalled: boolean; reason?: string}> {
+  if (!sample.pictured || !sample.active || sample.advanced) return {state: undefined, stalled: false};
+  const zeroVideo = Number.isFinite(sample.videoWidth) && sample.videoWidth === 0;
+  const hasBuffer = Number.isFinite(sample.bufferedSeconds) && sample.bufferedSeconds > 0.1;
+  if (!hasBuffer && !(zeroVideo && sample.shown)) return {state: undefined, stalled: false};
+  const jumped = previous !== undefined && Number.isFinite(sample.position) && Number.isFinite(previous.position)
+    && Math.abs(sample.position - previous.position) > 0.25;
+  const state = !previous || jumped ? {sinceMs: sample.nowMs, position: sample.position} : previous;
+  const threshold = sample.thresholdMs ?? STARTUP_DECODE_STALL_MS;
+  if (sample.nowMs - state.sinceMs >= threshold) {
+    return {
+      state,
+      stalled: true,
+      reason: zeroVideo ? 'video decoder produced zero-size frames' : 'video decode stalled before first advancing frame',
+    };
+  }
+  return {state, stalled: false};
+}
 // The shared player shows these engine facts using the product catalogue.
 const RATE_UNAVAILABLE = defaultI18n.t('playback.engine.rateUnavailable');
 const SEEK_UNAVAILABLE = defaultI18n.t('playback.engine.seekUnavailable');
@@ -136,6 +177,9 @@ class Engine {
   private filled = false;
   /** A picture was shown or time advanced: a failure after that is not an incompatibility. */
   private played = false;
+  /** Playback clock actually advanced with decoded video frames (distinguishes real playback from a frozen resume frame). */
+  private advanced = false;
+  private startupStall?: StartupStallState;
   private lastProgress = '';
   private lastPosition = NaN;
   /** The viewer has been told the video was paused because the app left the screen. */
@@ -167,7 +211,12 @@ class Engine {
     if (this.closed) { void this.player.deinitialize().catch(() => {}); return; }
     this.opened = true;
     this.on('loadedmetadata', () => { this.described = true; this.loaded(); });
-    this.on('playing', () => { this.waiting = false; this.played = true; if (!this.shown) { this.shown = true; this.publish('firstFrame'); } this.publish('rateStatus'); });
+    this.on('playing', () => {
+      this.waiting = false;
+      if (this.hasDecodedPicture()) this.played = true;
+      if (!this.shown) { this.shown = true; this.publish('firstFrame'); }
+      this.publish('rateStatus');
+    });
     this.on('pause', () => this.publish('rateStatus'));
     // Running dry while playing is a stall; waiting for a seek or for the first picture is not.
     this.on('waiting', () => { this.waiting = true; if (this.shown && !this.seek) this.publish('stalled'); });
@@ -225,6 +274,21 @@ class Engine {
     }
   }
 
+  private hasDecodedPicture(): boolean {
+    if (!this.pictured()) return true;
+    try {
+      const width = Number((this.player as {videoWidth?: number}).videoWidth);
+      return !Number.isFinite(width) || width > 0;
+    } catch {
+      return true;
+    }
+  }
+
+  private bufferedAhead(): number {
+    const info = this.connection();
+    return typeof info.bufferedSeconds === 'number' && Number.isFinite(info.bufferedSeconds) ? info.bufferedSeconds : 0;
+  }
+
   /** Progress: twice a second while the position moves, and once when it stops. A paused or
    * waiting picture is not reported again and again. */
   private tick(): void {
@@ -232,8 +296,32 @@ class Engine {
     this.sampleAudio();
     const position = this.position(), paused = this.player.paused;
     const moving = !paused && !this.waiting;
-    if (moving && Number.isFinite(position) && Number.isFinite(this.lastPosition) && position > this.lastPosition + 0.05) this.played = true;
+    if (moving && Number.isFinite(position) && Number.isFinite(this.lastPosition) && position > this.lastPosition + 0.05 && this.hasDecodedPicture()) {
+      this.played = true;
+      this.advanced = true;
+      this.startupStall = undefined;
+    }
     this.lastPosition = position;
+    if (!this.advanced) {
+      let videoWidth = NaN;
+      try { videoWidth = Number((this.player as {videoWidth?: number}).videoWidth); } catch { /* not readable */ }
+      const verdict = evaluateStartupDecodeStall(this.startupStall, {
+        pictured: this.pictured(),
+        active: !this.wantPaused && !paused && !this.heldAway() && !this.seek && !this.restoring,
+        advanced: this.advanced,
+        shown: this.shown,
+        bufferedSeconds: this.bufferedAhead(),
+        videoWidth,
+        position,
+        nowMs: Date.now(),
+      });
+      this.startupStall = verdict.state;
+      if (verdict.stalled) {
+        this.played = false;
+        this.fail({engineCode: 'decode_error'}, verdict.reason ?? 'video decode stalled at startup');
+        return;
+      }
+    }
     const signature = `${Number.isFinite(position) ? Math.floor(position * 2) : -1}/${paused}/${this.waiting}`;
     if (!moving && signature === this.lastProgress) return;
     this.lastProgress = signature;

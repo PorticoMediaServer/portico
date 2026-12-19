@@ -22,13 +22,14 @@ export function ServerSettingsPage({ports, runtime, dashboard, initialPage = 'ge
   ports: NativeSettingsLivePorts; runtime: NativeShellRuntime; dashboard: NativeDashboardController; initialPage?: TVServerPage;
 }) {
   const {t} = runtime.text;
-  const {page, role, audience, lifetime, state, service, column, rows, rail, enter, url, select} = useTVServerSettings({ports, runtime, initialPage});
+  const {page, role, audience, lifetime, state, service, column, rows, enter, url, select} = useTVServerSettings({ports, runtime, initialPage});
   const serverName = ports.serverName();
+  const pages = tvServerPagesFor(role);
   const list = <>
     <ServerHeader serverName={serverName} viewerRole={role} audience={role === 'owner' ? 'owner' : 'administrators'} variant="group"/>
-    <FocusRegion id={column} entry={page} orientation="vertical" edges={{left: rail, right: rows}} onLayout={enter}>
+    <FocusRegion id={column} entry={page} order={pages.map(item => item.id)} orientation="vertical" edges={{right: rows}} onLayout={enter}>
       <SettingsNavigationGroup server>
-        {tvServerPagesFor(role).map(item => <SettingsPageLink key={item.id} id={item.id} testID={`server-page-${item.id}`}
+        {pages.map(item => <SettingsPageLink key={item.id} id={item.id} testID={`server-page-${item.id}`}
           selected={page === item.id} title={t(item.label)} icon={item.icon} server
           onFocus={page !== item.id ? () => select(item.id) : undefined} onPress={() => select(item.id)}/>)}
       </SettingsNavigationGroup>
