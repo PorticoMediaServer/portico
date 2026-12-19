@@ -7,7 +7,7 @@ import {AppState, Keyboard, NativeModules, Platform, type ScrollView, type View}
 import {settingsStructure, settingsRowId, searchSettings, findSettingsPage, type SettingsPage} from '../../../../../../packages/client-core/src/presentation/settings-structure';
 import {defaultI18n, type MessageId} from '../../../../../../packages/i18n/src';
 import {useTheme} from '../../../kit/theme';
-import {useCovered, useFocusRegistry, type FocusAddress} from '../../../kit/focus';
+import {useCovered, useFocusRegistry, type FocusAddress, type FocusSnapshot} from '../../../kit/focus';
 import type {SettingsRowTargeting} from '../../../kit/shell';
 import type {NativeShellRuntime} from '../../../shell/runtime';
 import {tvFocusIds} from '../../../shell/tv-focus';
@@ -251,21 +251,45 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
   // A result chosen in search is that settle's aim: when the dropped focus lands on the field (after the row's own entry ask
   // has landed, so that ask has stopped), the row asks again (`focusSearch`).
   const settling = useRef(true), settleAim = useRef<FocusAddress | undefined>(undefined), matchesPrefix = ids.surface('settings.matches.');
+  // Track the last non-search focus location so Android TV ViewGroup focus fallbacks (when a
+  // right-pane switch briefly disables while saving or a SelectRow/Modal opens/closes) never
+  // hijack Settings into Search mode.
+  const lastFocused = useRef<FocusSnapshot | undefined>(undefined);
+  const busyRef = useRef(state.busy);
+  const busyJustCleared = useRef(false);
+  const busyClearTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    const wasBusy = busyRef.current;
+    busyRef.current = state.busy;
+    if (state.busy) {
+      busyJustCleared.current = false;
+      if (busyClearTimer.current !== undefined) {clearTimeout(busyClearTimer.current); busyClearTimer.current = undefined;}
+    } else if (wasBusy) {
+      busyJustCleared.current = true;
+      if (busyClearTimer.current !== undefined) clearTimeout(busyClearTimer.current);
+      busyClearTimer.current = setTimeout(() => {busyClearTimer.current = undefined; busyJustCleared.current = false;}, 250);
+      (busyClearTimer.current as {unref?: () => void} | undefined)?.unref?.();
+    }
+  }, [state.busy]);
+  useEffect(() => () => {
+    if (busyClearTimer.current !== undefined) {clearTimeout(busyClearTimer.current); busyClearTimer.current = undefined;}
+  }, []);
   // Track when an overlay (Dialog/Menu/Sheet) is open or just finished dismissing so a transient
-  // UIKit focus drop onto `settings-search` during tvOS Modal teardown never hijacks Settings into
+  // UIKit or Android TV Modal focus drop onto `settings-search` never hijacks Settings into
   // Search mode before the overlay restores focus to the triggering row.
-  const overlayHeld = useRef(false), overlayJustClosed = useRef(false), overlayCloseFrame = useRef<number | undefined>(undefined);
+  const overlayHeld = useRef(false), overlayJustClosed = useRef(false), overlayCloseTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useLayoutEffect(() => {
     if (!theme.isTV) return;
     const syncOverlay = () => {
       const open = registry.hasRetainedFocus?.() ?? false;
       if (overlayHeld.current && !open) {
         overlayJustClosed.current = true;
-        if (overlayCloseFrame.current !== undefined) cancelAnimationFrame(overlayCloseFrame.current);
-        overlayCloseFrame.current = requestAnimationFrame(() => {overlayCloseFrame.current = undefined; overlayJustClosed.current = false;});
+        if (overlayCloseTimer.current !== undefined) clearTimeout(overlayCloseTimer.current);
+        overlayCloseTimer.current = setTimeout(() => {overlayCloseTimer.current = undefined; overlayJustClosed.current = false;}, 350);
+        (overlayCloseTimer.current as {unref?: () => void} | undefined)?.unref?.();
       } else if (open) {
         overlayJustClosed.current = false;
-        if (overlayCloseFrame.current !== undefined) {cancelAnimationFrame(overlayCloseFrame.current); overlayCloseFrame.current = undefined;}
+        if (overlayCloseTimer.current !== undefined) {clearTimeout(overlayCloseTimer.current); overlayCloseTimer.current = undefined;}
       }
       overlayHeld.current = open;
     };
@@ -273,17 +297,34 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
     const off = registry.subscribe(() => {
       syncOverlay();
       const now = registry.capture();
+      if (now && now.regionId !== searchField) lastFocused.current = now;
       if (!settling.current || !now) return;
       if (now.regionId !== searchField && now.regionId !== ids.rail && !now.regionId.startsWith(keyboard) && !now.regionId.startsWith(matchesPrefix)) {settling.current = false; settleAim.current = undefined;}
     });
     return () => {
       off();
-      if (overlayCloseFrame.current !== undefined) {cancelAnimationFrame(overlayCloseFrame.current); overlayCloseFrame.current = undefined;}
+      if (overlayCloseTimer.current !== undefined) {clearTimeout(overlayCloseTimer.current); overlayCloseTimer.current = undefined;}
     };
   }, [registry, searchField, keyboard, matchesPrefix, ids, theme.isTV]);
   // Actual attached controls decide which result groups participate in the focus graph.
-  // Conditional/unavailable rows must not strand focus in an empty intermediate group.
-  const matchRegions = tvSettingsResultGroups(matchingPages.map(value => ids.surface(`settings.matches.${value.id}`)), registry.entryAddress);
+  // Subscribe to candidate match regions so `rightRegionId` on the TV keyboard updates reactively
+  // as soon as `<SettingsPreferences>` mounts and attaches its match rows.
+  const candidateMatchIdsKey = matchingPages.map(value => ids.surface(`settings.matches.${value.id}`)).join('\n');
+  const candidateMatchRegions = useMemo(() => candidateMatchIdsKey ? candidateMatchIdsKey.split('\n') : [], [candidateMatchIdsKey]);
+  const subscribeMatchRegions = useCallback((listener: () => void) => {
+    if (!theme.isTV || !searching || !candidateMatchRegions.length) return () => {};
+    if (!registry.subscribeRegion) return registry.subscribe(listener);
+    const offs = candidateMatchRegions.map(regionId => registry.subscribeRegion(regionId, listener));
+    return () => {offs.forEach(off => off());};
+  }, [candidateMatchRegions, registry, searching, theme.isTV]);
+  const readMatchRegions = useCallback(
+    () => theme.isTV && searching && candidateMatchRegions.length
+      ? JSON.stringify(tvSettingsResultGroups(candidateMatchRegions, registry.entryAddress))
+      : '[]',
+    [candidateMatchRegions, registry.entryAddress, searching, theme.isTV],
+  );
+  const matchRegionsKey = useSyncExternalStore(subscribeMatchRegions, readMatchRegions, () => '[]');
+  const matchRegions = useMemo<readonly string[]>(() => JSON.parse(matchRegionsKey) as string[], [matchRegionsKey]);
   const matchEdges = (id: string) => tvGroupEdges(matchRegions, id, searchField);
   const enter = useScreenEntry(theme.isTV && page ? {regionId: column, childId: accountPages[0].id} : undefined, controller.lifetime.current);
   useDestinationEntryFocus({visible: theme.isTV && !searching, intent: restoreRevision ? 'enter' : 'restore', revision: restoreRevision}, page ? {regionId: column, childId: page.id} : undefined);
@@ -389,8 +430,9 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
   const accountGroups = compact ? [orderedPages] : grouped(orderedPages, theme.isTV ? tvPageGroups : tabletAccountClusters);
   const serverGroups = grouped(serverGroupPages, compact ? [] : tabletServerClusters);
   const focusSearch = () => {
-    if (theme.isTV && !searching && (overlayHeld.current || overlayJustClosed.current || registry.hasRetainedFocus?.())) return;
-    if (theme.isTV && !searching && settling.current) {
+    if (!theme.isTV || searching) return;
+    if (overlayHeld.current || overlayJustClosed.current || registry.hasRetainedFocus?.()) return;
+    if (settling.current) {
       const aim = settleAim.current;
       if (aim) requestAnimationFrame(() => {
         if (!settling.current || settleAim.current !== aim || !registry.focus(aim)) return;
@@ -402,7 +444,23 @@ export function useSettingsPage({ports, controller, runtime, devicePreferences, 
       });
       return;
     }
-    if (theme.isTV && !searching) {setSearching(true); setSearchRevision(value => value + 1);}
+    // On TV, the only D-pad path into `settings-search` when not searching is Up from the left
+    // category column (`column`). If focus drops onto `settings-search` from a right-pane row
+    // or while a save disables controls (Android ViewGroup fallback on switch toggle or modal
+    // transition), never hijack into Search — restore focus back to the row instead.
+    const prior = lastFocused.current;
+    const fromRightPane = !!prior && prior.regionId !== column && prior.regionId !== ids.rail && prior.regionId !== searchField;
+    if (busyRef.current || busyJustCleared.current || fromRightPane) {
+      if (prior) {
+        requestAnimationFrame(() => {
+          if (overlayHeld.current || registry.hasRetainedFocus?.()) return;
+          if (!registry.restore?.(prior) && !registry.focus(prior)) registry.focusRegion?.(rows);
+        });
+      }
+      return;
+    }
+    setSearching(true);
+    setSearchRevision(value => value + 1);
   };
   const openDashboard = () => {if (viewCurrent()) navigation.open({kind: 'server-dashboard'}, ports.context.authority());};
   // connect-24: a TV's More group lists Notifications and Watch Together under Switch server. They open their own routes, so

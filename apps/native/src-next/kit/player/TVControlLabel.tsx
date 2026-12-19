@@ -1,4 +1,4 @@
-import React, {useEffect, type ReactNode} from 'react';
+import React, {useEffect, useRef, type ReactNode} from 'react';
 import {Text, View} from 'react-native';
 import Animated, {cancelAnimation, useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
 import {textLines, useTheme} from '../../kit/theme';
@@ -10,8 +10,11 @@ import {useMotion} from '../../kit/useMotion';
 export function TVControlLabel({focused, label, detail, primary = false, align = 'center', children}: {
   focused: boolean; label: string; detail?: string; primary?: boolean; align?: 'center' | 'end'; children: ReactNode;
 }) {
-  const theme = useTheme(), motion = useMotion(), opacity = useSharedValue(0);
+  const theme = useTheme(), motion = useMotion(), opacity = useSharedValue(focused ? 1 : 0);
+  const previousFocused = useRef(focused);
   useEffect(() => {
+    if (previousFocused.current === focused) return;
+    previousFocused.current = focused;
     opacity.value = withTiming(focused ? 1 : 0, motion.timing('quick'));
     return () => cancelAnimation(opacity);
   }, [focused, motion, opacity]);

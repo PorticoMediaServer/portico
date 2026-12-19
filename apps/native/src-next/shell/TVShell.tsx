@@ -22,6 +22,12 @@ import {ShellUnreachableLine} from './UnreachableLine';
 const noNavigation = () => () => {};
 const fullFlex = {flex: 1} as const;
 const hiddenHomeStyle = {position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, display: 'none'} as const;
+/** Whether the route-pages container should follow the TV rail's horizontal shift.
+ * Only routes that keep the rail (`routeRail`) or Search while it is the active top-level page
+ * shift right when the rail expands; full-screen routes (e.g. Server Settings / Dashboard) stay flush at x=0. */
+export function tvRoutePagesShift(routeRail: boolean, topLayer: string | undefined, pageInRouteLayer: boolean): boolean {
+  return routeRail || (topLayer === 'page' && pageInRouteLayer);
+}
 
 export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snapshot: NativeShellSnapshot}) {
   const theme = useTheme(), motion = useMotion(), dimensions = useWindowDimensions();
@@ -227,9 +233,6 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
   useTVMenuCapture(!homeStart);
   const avatarRef = useRef<View>(null), alive = useRef<{runtime: NativeShellRuntime} | undefined>(undefined);
   const shift = useSharedValue(0), opened = useSharedValue(0);
-  const shiftsRoutePages = routeRail || pageInRouteLayer.current;
-  const shiftsRoute = useSharedValue(shiftsRoutePages ? 1 : 0);
-  useLayoutEffect(() => {shiftsRoute.value = shiftsRoutePages ? 1 : 0;}, [shiftsRoute, shiftsRoutePages]);
   const current = useCallback(() => alive.current?.runtime === runtime && !runtime.retirementSignal?.aborted && sameAuthority(snapshot.authority, runtime.getSnapshot().authority), [runtime, snapshot.authority]);
   useEffect(() => {
     const lifetime = alive, session = {runtime};
@@ -333,11 +336,13 @@ export function TVShell({runtime, snapshot}: {runtime: NativeShellRuntime; snaps
     return () => {original?.removeEventListener('abort', off); off();};
   }, [accountOpen, chromeHidden, current, expanded, ids.rail, registry, runtime, tvListeningPresent]);
   useEffect(() => {if (!motion.transforms) shift.value = railExpanded ? 270 : 0;}, [motion.transforms, railExpanded, shift]);
+  const shiftsRoutePages = tvRoutePagesShift(routeRail, topLayer, pageInRouteLayer.current);
+  const routeShifts = useSharedValue(shiftsRoutePages ? 1 : 0);
+  useLayoutEffect(() => {routeShifts.value = shiftsRoutePages ? 1 : 0;}, [routeShifts, shiftsRoutePages]);
   const pageStyle = useAnimatedStyle(() => ({transform: [{translateX: shift.value}]}));
-  // Always keep one animated style attached to wrapPages so toggling shiftsRoutePages off (opening a
-  // full-screen route like Switch server or Who's watching after an expanded rail) writes translateX: 0
-  // on the native UI thread instead of detaching pageStyle and leaving +270px stuck on Vega Reanimated.
-  const routePageStyle = useAnimatedStyle(() => ({transform: [{translateX: shiftsRoute.value ? shift.value : 0}]}));
+  // Keep one permanently attached animated style on the route-pages container so Reanimated never
+  // detaches mid-shift and leaves a stale translateX=270 on full-screen routes (Server Settings, Switch server, Who's watching).
+  const routePageStyle = useAnimatedStyle(() => ({transform: [{translateX: routeShifts.value ? shift.value : 0}]}));
   const openScrim = useAnimatedStyle(() => ({opacity: opened.value}));
   const closedScrim = useAnimatedStyle(() => ({opacity: 1 - opened.value}));
   /** The rail and its dim sit in the route layer, above the page under them and under that page's own sheets: a rail

@@ -41,7 +41,7 @@ static NSMutableArray *PorticoWebVTTCues(NSString *text){
   NSString *raw=[body componentsJoinedByString:@"\n"];
   BOOL italic=[raw containsString:@"<i>"]||[raw containsString:@"<i."];
   NSString *plain=[tags stringByReplacingMatchesInString:raw options:0 range:NSMakeRange(0,raw.length) withTemplate:@""];
-  for(NSArray<NSString *> *entity in @[@[@"&lt;",@"<"],@[@"&gt;",@">"],@[@"&nbsp;",@" "],@[@"&lrm;",@""],@[@"&rlm;",@""],@[@"&amp;",@"&"]])plain=[plain stringByReplacingOccurrencesOfString:entity[0] withString:entity[1]];
+  for(NSArray<NSString *> *entity in @[@[@"&lt;",@"<"],@[@"&gt;",@">"],@[@"&quot;",@"\""],@[@"&#34;",@"\""],@[@"&#x22;",@"\""],@[@"&#X22;",@"\""],@[@"&apos;",@"'"],@[@"&#39;",@"'"],@[@"&#x27;",@"'"],@[@"&#X27;",@"'"],@[@"&nbsp;",@" "],@[@"&lrm;",@""],@[@"&rlm;",@""],@[@"&amp;",@"&"]])plain=[plain stringByReplacingOccurrencesOfString:entity[0] withString:entity[1]];
   plain=[plain stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
   if(end<=start||end>86400000000||!PlainText(plain))continue;
   textBytes+=[plain lengthOfBytesUsingEncoding:NSUTF8StringEncoding];if(textBytes>4194304)break;

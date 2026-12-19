@@ -3,11 +3,15 @@ package subtitles
 import (
 	"encoding/json"
 	"fmt"
-	"html"
 	"io"
 	"strconv"
 	"strings"
 )
+
+// WebVTT cue text only allows &amp;, &lt;, and &gt; escapes (plus lrm/rlm/nbsp).
+// Numeric HTML character references like &#39; or &#34; (emitted by html.EscapeString)
+// are NOT part of the WebVTT spec and render literally on compliant WebVTT parsers.
+var webVTTEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
 // ManifestWebVTT uses the title clock. Cues crossing a segment edge are repeated
 // with their original timestamps, as required by HLS WebVTT. Empty windows are
@@ -48,7 +52,7 @@ func ManifestWebVTT(reader io.Reader, offset int64, segment int) ([]byte, error)
 		if end <= start {
 			return nil, ErrInput
 		}
-		text := html.EscapeString(c.Text)
+		text := webVTTEscaper.Replace(c.Text)
 		if c.Italic {
 			text = "<i>" + text + "</i>"
 		}

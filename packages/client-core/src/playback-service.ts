@@ -672,7 +672,9 @@ export class PlaybackService {
   /** `fresh`: the viewer started a new playback (a new queue), not the queue moving on. */
   beginQueueIntent(itemId?:string,fresh=false,state:'playing'|'paused'='playing'):number{
     // Live uses another lane and never becomes a queue replacement predecessor.
-    if(this.snapshot.channel)this.leave(false);
+    // A fresh start also retires any failed or ended predecessor immediately so stale error phase
+    // or late teardown of the dead session cannot invalidate the new queue intent before adoption.
+    if(this.snapshot.channel||(fresh&&(this.snapshot.phase==='error'||this.snapshot.phase==='ended')))this.leave(false);
     const run=fresh?{playbackRun:this.snapshot.playbackRun+1}:{};
     // A parked restore or server-selected start has no new per-title choices to retain.
     if(fresh&&(state==='paused'||itemId===undefined)){this.lastPlay=undefined;this.escalations=0;}

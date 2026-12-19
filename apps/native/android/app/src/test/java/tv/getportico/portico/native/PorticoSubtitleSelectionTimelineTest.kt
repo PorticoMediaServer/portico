@@ -318,4 +318,18 @@ class PorticoSubtitleSelectionTimelineTest {
     private const val POSITION_US = 2_000_000L
     private fun document(text: String) = """{"version":1,"timeDomain":"source-relative","cues":[{"startUs":"0","endUs":"120000000","text":"$text","italic":true,"top":true}]}"""
   }
+
+  @Test
+  fun parseWebVttDecodesNumericAndNamedEntitiesInSinglePass() {
+    val vtt = """
+      WEBVTT
+
+      1
+      00:00:01.000 --> 00:00:04.000
+      Nous t&#39;attendions. &#x27;C&apos;est &#34;bon&quot;&#34; &amp;#39; &lt;ok&gt; &amp; fin.
+    """.trimIndent()
+    val cues = PorticoSubtitleSelection.parseWebVtt(vtt)
+    assertEquals(1, cues.size)
+    assertEquals("""Nous t'attendions. 'C'est "bon"" &#39; <ok> & fin.""", cues[0].text)
+  }
 }
