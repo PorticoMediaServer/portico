@@ -9,6 +9,8 @@
  *   not have: reading it throws.)
  * - `NativeEventEmitter`: listens to a Portico module's events when given one.
  * - `requireNativeComponent`, `UIManager.hasViewManagerConfig`: Portico's views.
+ * - `AccessibilityInfo`: guards legacy `setAccessibilityFocus` / `sendAccessibilityEvent` calls
+ *   against Bridgeless `UIManager.getConstants()` returning `null` (see `accessibility.ts`).
  * - `useTVEventHandler`: the remote's keys in the Apple TV's vocabulary.
  * - `TVEventControl`: the Apple TV's Menu-key switch, which has nothing to switch here.
  * - `Pressable`: `hasTVPreferredFocus` as a preference read once (see `pressable.tsx`).
@@ -28,6 +30,7 @@ import * as Vega from '@amazon-devices/react-native-kepler';
 import React, {useEffect, useMemo, useRef} from 'react';
 import {porticoModules, porticoViewConfigs, porticoViews} from '../bridge';
 import {eventsOf, type ModuleEvents} from '../bridge/events';
+import {createSafeAccessibilityInfo} from './accessibility';
 import {Canvas, canvasFor, currentCanvas} from './canvas';
 import {keyboardHasBack} from './typing';
 import {createRemoteEventMultiplexer, type TVRemoteEvent} from './tv-events';
@@ -111,6 +114,8 @@ export const UIManager: typeof Vega.UIManager & {hasViewManagerConfig(name: stri
     return target[name];
   },
 }) as never;
+
+export const AccessibilityInfo: typeof Vega.AccessibilityInfo = createSafeAccessibilityInfo(Vega.AccessibilityInfo);
 
 /**
  * On an Apple TV this decides whether Menu reaches the app or leaves it. Here Back always

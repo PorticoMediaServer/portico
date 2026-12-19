@@ -12,6 +12,9 @@ export type {DevicePlatform};
 /** A television, never a tablet. */
 export const isTablet: boolean = false;
 
+/** The kind of device this is, as the server keeps settings for each kind. */
+export const nativeDeviceClass: 'mobile' | 'tablet' | 'television' = 'television';
+
 /** The platform word servers and the Portico Account record for this device: `vega`. */
 export const devicePlatform: DevicePlatform = platformId;
 export const installationPlatform: DevicePlatform | 'ipados' = devicePlatform;
