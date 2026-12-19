@@ -321,7 +321,7 @@ export function ReadOwnerEditSheet({context, lease, owner, itemId, libraryId, ma
       {coverFailed ? <Text style={[browseType(theme, 12, 500), {color: theme.colors.record}]}>{t('error.unknown')}</Text> : null}
     </View> : null}
     {coverOpening ? <RetainedOverlay permit={paintPermit} allowedTypes={paintTypes}><BottomSheet open onOpenChange={open => {if (!open) dismissCover(coverOpening);}} title={t('next.reader.chooseCoverPage')}
-      description={t('next.reader.ownerOnly')} testID="native-read-cover-page" keyboardAvoiding>
+      description={t('next.reader.ownerOnly')} testID="native-read-cover-page" contentInset keyboardAvoiding>
       <View style={{gap: 10}}>
         <Text style={[browseType(theme, 13, 500), {color: theme.colors.textSecondary}]}>{t('next.reader.pageCount', {count: coverOpening.pageCount})}</Text>
         {coverPages?.opening === coverOpening && coverPages.phase === 'failed' ? <Text style={[browseType(theme, 12, 500), {color: theme.colors.record}]}>{t('error.unknown')}</Text> : null}

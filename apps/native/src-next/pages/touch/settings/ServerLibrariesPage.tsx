@@ -208,7 +208,7 @@ function RemoveLibrarySheet({view, library}: {view: View; library: ManagedLibrar
   const {t, state} = view, [typed, setTyped] = useState('');
   useEffect(() => {if (view.leaving) setTyped('');}, [view.leaving]);
   const confirmed = typed === library.name;
-  return <BottomSheet open={view.leaving} onOpenChange={next => view.setLeaving(next)} title={t('server.library.removeTitle', {name: library.name})} scrollable
+  return <BottomSheet open={view.leaving} onOpenChange={next => view.setLeaving(next)} title={t('server.library.removeTitle', {name: library.name})} scrollable keyboardAvoiding
     footer={<OverlayFootRow layout="halves"><Button variant="glass" size="small" onPress={() => view.setLeaving(false)}>{t('action.cancel')}</Button>
       <Button variant="danger" size="small" loading={state.busy} disabled={!confirmed || state.busy} onPress={() => view.removeLibrary(typed)}>{t('server.library.remove')}</Button></OverlayFootRow>}>
     <SheetColumn>
@@ -223,7 +223,7 @@ function RemoveFolderSheet({view, source}: {view: View; source?: InventorySource
   const {t, state} = view, [typed, setTyped] = useState(''), open = Boolean(source);
   useEffect(() => {if (open) setTyped('');}, [open]);
   const name = source?.name || source?.path || '', confirmed = Boolean(name) && typed === name;
-  return <BottomSheet open={open} onOpenChange={() => view.setRemovingFolder(undefined)} title={t('web.libraries.removeFolderTitle', {name})} description={t('next.ownerLibraries.removeFolderBody')}
+  return <BottomSheet open={open} onOpenChange={() => view.setRemovingFolder(undefined)} title={t('web.libraries.removeFolderTitle', {name})} description={t('next.ownerLibraries.removeFolderBody')} fitContent keyboardAvoiding
     footer={<OverlayFootRow layout="halves"><Button variant="glass" size="small" onPress={() => view.setRemovingFolder(undefined)}>{t('action.cancel')}</Button>
       <Button variant="danger" size="small" loading={state.busy} disabled={!confirmed || state.busy} onPress={view.removeFolder}>{t('web.libraries.removeFolder')}</Button></OverlayFootRow>}>
     <SheetColumn>
@@ -237,7 +237,7 @@ function RenameSheet({view, library}: {view: View; library: ManagedLibrary}) {
   const {t, state} = view, [name, setName] = useState(library.name);
   useEffect(() => {if (view.rename) setName(library.name);}, [view.rename, library.name]);
   const valid = name.trim().length > 0 && name.trim() !== library.name;
-  return <BottomSheet open={view.rename} onOpenChange={next => view.setRename(next)} title={t('next.ownerLibraries.renameTitle')}
+  return <BottomSheet open={view.rename} onOpenChange={next => view.setRename(next)} title={t('next.ownerLibraries.renameTitle')} fitContent keyboardAvoiding
     footer={<OverlayFootRow layout="halves"><Button variant="glass" size="small" onPress={() => view.setRename(false)}>{t('action.cancel')}</Button>
       <Button size="small" loading={state.busy} disabled={!valid || state.busy} onPress={() => view.renameLibrary(name.trim())}>{t('next.ownerLibraries.save')}</Button></OverlayFootRow>}>
     <SheetColumn>

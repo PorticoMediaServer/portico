@@ -21,7 +21,7 @@ import type {BottomSheetProps, OverlayReason} from './types';
 
 /** A TV side sheet's own inset (detail-tv 5c): its rows start 56 in and stop 96 short of the screen's edge. */
 const tvPadding = {left: 56, right: 96} as const;
-export function BottomSheet({open, onOpenChange, title, description, children, footer, headerAction, headerContext, headerContent, initialFocusRef, returnFocusRef, restoreFocus = true, accessibilityLabel, testID, style, contentStyle, titleType, titleTextStyle, descriptionTextStyle, detents, width, detent, defaultDetent = 0, onDetentChange, dismissOnOutsidePress = true, dismissOnBack = true, dismissOnGesture = true, scrollable = true, contentClearsBottom = false, showClose = true, showGrabber = true, fitContent = false, contentFooterGap = 16, keyboardAvoiding = false, footerPadding, showFooterSeparator = true, backdropOpacity = 0.64, host = 'modal', presentation = 'sheet', onExited}: BottomSheetProps) {
+export function BottomSheet({open, onOpenChange, title, description, children, footer, headerAction, headerContext, headerContent, initialFocusRef, returnFocusRef, restoreFocus = true, accessibilityLabel, testID, style, contentStyle, titleType, titleTextStyle, descriptionTextStyle, detents, width, detent, defaultDetent = 0, onDetentChange, dismissOnOutsidePress = true, dismissOnBack = true, dismissOnGesture = true, scrollable = true, contentClearsBottom = false, contentInset = false, showClose = true, showGrabber = true, fitContent = false, contentFooterGap = 16, keyboardAvoiding = false, footerPadding, showFooterSeparator = true, backdropOpacity = 0.64, host = 'modal', presentation = 'sheet', onExited}: BottomSheetProps) {
   const theme = useTheme(), paint = useOverlayPaintMode();
   const page = host === 'inline' && presentation === 'page';
   const side = !page && theme.platform !== 'phone';
@@ -68,7 +68,10 @@ export function BottomSheet({open, onOpenChange, title, description, children, f
   const heights = useMemo(() => sheetHeights(fitContent ? [naturalHeight] : detents, availableHeight, insets.top), [fitContent, naturalHeight, detents, availableHeight, insets.top]);
   const [internal, setInternal] = useState(defaultDetent);
   const index = Math.max(0, Math.min(heights.length - 1, detent ?? internal));
-  const [settled, setSettled] = useState(index);
+  // Expand uncontrolled multi-detent text-entry sheets above the IME so the body and footer fit and scroll cleanly.
+  const effectiveIndex = avoidKeyboard && keyboardHeight > 0 && detent === undefined ? heights.length - 1 : index;
+  const [settled, setSettled] = useState(effectiveIndex);
+  const baseHeight = heights[0];
   const max = heights[heights.length - 1];
   const shown = useSharedValue(0);
   const opacity = useSharedValue(0);
@@ -95,14 +98,14 @@ export function BottomSheet({open, onOpenChange, title, description, children, f
   useEffect(() => {
     // tv-more 4.7: a TV side sheet slides at full opacity; reduced motion keeps the fade.
     opacity.value = motion.reduce ? withTiming(open ? 1 : 0, motion.timing()) : side && theme.isTV ? 1 : open ? withTiming(1, motion.timing('standard')) : 1;
-    const target = open ? heights[index] : 0;
-    const spring = motion.spring('settle', !open ? -closeVelocity.current : releaseVelocity.current?.index === index ? -releaseVelocity.current.velocity : 0);
+    const target = open ? heights[effectiveIndex] : 0;
+    const spring = motion.spring('settle', !open ? -closeVelocity.current : releaseVelocity.current?.index === effectiveIndex ? -releaseVelocity.current.velocity : 0);
     releaseVelocity.current = undefined;
     closeVelocity.current = 0;
     sideProgress.value = withTiming(open ? 1 : 0, {...motion.timing(open ? 'slow' : 'quick', open ? 'out' : 'in'), duration: motion.reduce ? 160 : open ? 320 : 240});
     shown.value = motion.reduce ? target : !open && done.current ? withTiming(0, motion.timing('slow', 'in')) : withSpring(target, spring);
-    if (open) {setSettled(index); done.current = false;}
-  }, [open, heights, index, motion, shown, opacity, sideProgress, side, theme.isTV]);
+    if (open) {setSettled(effectiveIndex); done.current = false;}
+  }, [open, heights, effectiveIndex, motion, shown, opacity, sideProgress, side, theme.isTV]);
   const choose = useCallback((next: number, velocityY = 0) => {
     const targetIndex = Math.max(0, Math.min(heights.length - 1, next));
     releaseVelocity.current = targetIndex === index ? undefined : {index: targetIndex, velocity: velocityY};
@@ -125,7 +128,9 @@ export function BottomSheet({open, onOpenChange, title, description, children, f
   });
   const sheetStyle = useAnimatedStyle(() => ({opacity: opacity.value, transform: [{translateY: max - shown.value}]}));
   const scrimStyle = useAnimatedStyle(() => ({opacity: motion.reduce ? opacity.value : side ? sideProgress.value : Math.max(0, Math.min(1, shown.value / max))}));
-  const footerStyle = useAnimatedStyle(() => ({opacity: opacity.value, transform: side || motion.reduce ? [] : [{translateY: shown.value - max + Math.max(0, (1 - shown.value / heights[0]) * footerHeight)}]}));
+  // Always counter-translate a phone sheet's footer against the max-height sheet shift (including under reduced motion),
+  // so the footer stays pinned to the visible bottom edge at partial detents instead of sitting off-screen.
+  const footerStyle = useAnimatedStyle(() => ({opacity: opacity.value, transform: side ? [] : [{translateY: shown.value - max + Math.max(0, (1 - shown.value / baseHeight) * footerHeight)}]}));
   const tvStyle = useAnimatedStyle(() => ({opacity: opacity.value, transform: motion.reduce ? [] : [{translateX: (1 - sideProgress.value) * sideWidth}]}));
   // A sheet's footer holds its own way out (a confirm sheet's Cancel under its verb, states.html 4): the header Done
   // is only for a sheet with no footer, so a sheet never offers both Done and Cancel.
@@ -157,7 +162,7 @@ export function BottomSheet({open, onOpenChange, title, description, children, f
   // The first row keeps its place: the ring's gap it always had under the header stays; the rest is taken back.
   const room = {left: Math.min(tvRing, tvPadding.left), right: Math.min(tvRing, tvPadding.right), top: focusRoom?.top ?? 0}, ringGap = focusSpec.offsetOuter.tv + focusSpec.ringWidth.tv;
   // A TV side sheet's list that runs past the sheet fades into it at that edge, as the player panel's does (tv-focus 36).
-  const body = <View style={[styles.body, contentStyle]}>{scrollable ? <ScrollView ref={scrollRef} onLayout={event => {revealFocusedInput(); if (tvRing) {scrollViewport.current = event.nativeEvent.layout.height; edges.scroll.onLayout?.(event);}}} onScroll={event => {scrollOffset.current = event.nativeEvent.contentOffset.y; if (tvRing) edges.scroll.onScroll?.(event);}} scrollEventThrottle={16} onContentSizeChange={(width, height) => {setBodyHeight(Math.max(0, height - contentPadding)); if (tvRing) {edges.scroll.onContentSizeChange?.(width, height); revealFocused(true, focusedNode.current);}}} scrollEnabled={page || side || settled === heights.length - 1} keyboardShouldPersistTaps="handled" style={tvRing ? {marginLeft: -room.left, marginRight: -room.right, marginTop: ringGap - room.top} : undefined} contentContainerStyle={{paddingBottom: page ? 0 : contentPadding, ...(tvRing ? {paddingLeft: room.left, paddingRight: room.right, paddingTop: room.top} : {})}}>{tvRing ? <FocusWithin onChange={revealFocused}><View ref={scrollContent} collapsable={false}>{children}</View></FocusWithin> : children}</ScrollView> : <View style={fitContent ? undefined : [styles.body, {paddingBottom: page || side || contentClearsBottom ? 0 : contentPadding}]} onLayout={event => setBodyHeight(event.nativeEvent.layout.height)}>{children}</View>}
+  const body = <View style={[styles.body, contentInset && !side && !page ? styles.bodyInset : undefined, contentStyle]}>{scrollable ? <ScrollView ref={scrollRef} onLayout={event => {revealFocusedInput(); if (tvRing) {scrollViewport.current = event.nativeEvent.layout.height; edges.scroll.onLayout?.(event);}}} onScroll={event => {scrollOffset.current = event.nativeEvent.contentOffset.y; if (tvRing) edges.scroll.onScroll?.(event);}} scrollEventThrottle={16} onContentSizeChange={(width, height) => {setBodyHeight(Math.max(0, height - contentPadding)); if (tvRing) {edges.scroll.onContentSizeChange?.(width, height); revealFocused(true, focusedNode.current);}}} scrollEnabled={page || side || settled === heights.length - 1 || effectiveIndex === heights.length - 1} keyboardShouldPersistTaps="handled" style={tvRing ? {marginLeft: -room.left, marginRight: -room.right, marginTop: ringGap - room.top} : undefined} contentContainerStyle={{paddingBottom: page ? 0 : contentPadding, ...(tvRing ? {paddingLeft: room.left, paddingRight: room.right, paddingTop: room.top} : {})}}>{tvRing ? <FocusWithin onChange={revealFocused}><View ref={scrollContent} collapsable={false}>{children}</View></FocusWithin> : children}</ScrollView> : <View style={fitContent ? undefined : [styles.body, {paddingBottom: page || side || contentClearsBottom ? 0 : contentPadding}]} onLayout={event => setBodyHeight(event.nativeEvent.layout.height)}>{children}</View>}
     {tvRing > 0 && edges.edges.top && <ListEdgeFade edge="top" length={spacing.xl} opacity={1} color={theme.colors.raised}/>}
     {tvRing > 0 && edges.edges.bottom && <ListEdgeFade edge="bottom" length={spacing.xl} opacity={1} color={theme.colors.raised}/>}</View>;
   const surface = <TVDesignCanvas><View pointerEvents={paint.interactive ? 'auto' : 'none'} accessibilityElementsHidden={!paint.interactive} importantForAccessibility={paint.interactive ? 'auto' : 'no-hide-descendants'} style={styles.root} onLayout={event => setWindowHeight(event.nativeEvent.layout.height)}><View testID={testID ? `${testID}-keyboard-boundary` : undefined} style={[styles.root, {marginBottom: keyboardInset}]} accessibilityViewIsModal={!page} onAccessibilityEscape={() => {if (!page) dismiss('escape');}}>
@@ -182,7 +187,7 @@ export function BottomSheet({open, onOpenChange, title, description, children, f
           {body}
           {!page && (footer != null || side && showClose) && <Animated.View onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}
             style={[side ? {paddingTop: 20} : styles.footer,
-              side ? undefined : {backgroundColor: theme.colors.raised, paddingTop: footerPadding?.top ?? 14, paddingBottom: footerPadding ? keyboardTop !== undefined ? footerPadding.keyboardBottom : Math.max(insets.bottom, footerPadding.bottom) : (keyboardInset > 0 ? 0 : insets.bottom) + 16,
+              side ? undefined : {backgroundColor: theme.colors.raised, paddingTop: footerPadding?.top ?? 14, paddingBottom: footerPadding ? keyboardTop !== undefined ? footerPadding.keyboardBottom : Math.max(insets.bottom, footerPadding.bottom) : (keyboardTop !== undefined ? 0 : insets.bottom) + 16,
                 borderTopWidth: showFooterSeparator ? 1 : 0, borderTopColor: alpha(theme.colors.text, 0.08)}, footerStyle]}>
               {/* R9: a touch sheet's foot buttons take equal halves or the full width, never hugging the left. */}
               {side || theme.isTV ? footer ?? close : <OverlayFootRow layout="halves">{footer}</OverlayFootRow>}</Animated.View>}
@@ -192,7 +197,7 @@ export function BottomSheet({open, onOpenChange, title, description, children, f
   return <OverlayPaintDescendants>{host === 'inline' ? surface : <Modal key={native.key} transparent visible={native.visible} onDismiss={native.onDismiss} onShow={native.onShow} animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={() => dismiss('back')} supportedOrientations={['portrait', 'landscape']}>{surface}</Modal>}</OverlayPaintDescendants>;
 }
 const styles = StyleSheet.create({
-  root: {flex: 1}, body: {flex: 1, minHeight: 0},
+  root: {flex: 1}, body: {flex: 1, minHeight: 0}, bodyInset: {paddingHorizontal: 20},
   sheet: {position: 'absolute', bottom: 0, left: 0, right: 0, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 8, overflow: 'hidden', borderTopWidth: 1, shadowColor: '#000', shadowOpacity: 0.8, shadowRadius: 30, shadowOffset: {width: 0, height: -12}},
   grabber: {width: 38, height: 5, borderRadius: 3, alignSelf: 'center', marginBottom: 10},
   footer: {position: 'absolute', bottom: 0, left: 0, right: 0, paddingTop: 14, paddingHorizontal: 16, borderTopWidth: 1},

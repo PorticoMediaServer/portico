@@ -16,7 +16,7 @@ export function AccountWorkspacePage({createSource, username, onDone, onFind, on
   createSource: () => NativeAccountWorkspace; username: string; onDone: () => void; onFind: () => void; onJoin: () => void; onSignOut: () => void;
 }) {
   const t = defaultI18n.t, workspace = useAccountWorkspace({createSource, onDone, onFind, onJoin, onSignOut}), {state, source, confirm, ending} = workspace;
-  const sheet = <BottomSheet testID="account-workspace-confirm" open={!!confirm} onOpenChange={workspace.dismissConfirm}
+  const sheet = <BottomSheet testID="account-workspace-confirm" open={!!confirm} onOpenChange={workspace.dismissConfirm} fitContent contentInset
     title={confirm?.kind === 'server' ? t('web.hostedAccount.leaveTitle', {server: confirm.row.name}) : confirm?.kind === 'others' ? t('web.hostedAccount.signOutOthersTitle')
       : t('web.hostedAccount.signOutDeviceTitle', {device: confirm?.kind === 'session' ? accountSessionDevice(confirm.row).name : ''})}
     footer={<WorkspaceFooter><Button variant="glass" disabled={ending} onPress={workspace.cancelConfirm}>{t('action.cancel')}</Button>

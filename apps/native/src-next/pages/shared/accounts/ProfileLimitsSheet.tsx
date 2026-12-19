@@ -94,7 +94,7 @@ export function useProfileLimits({profile, lease, identityFor, onClose, onSaved}
  * manages the profile may switch it off. */
 export function ProfileLimitsSheet({profile, lease, serverOwner, identityFor, onClose, onSaved}: {profile: ManagedProfile; lease: ProfileLease; serverOwner: boolean; identityFor: (controller: AbortController) => IdentityClient; onClose: () => void; onSaved: () => void}) {
   const limits = useProfileLimits({profile, lease, identityFor, onClose, onSaved}), {draft, busy, error} = limits;
-  return <BottomSheet open onOpenChange={open => {if (!open) limits.close();}} title={t('limits.title', {name: profile.name})} description={t('limits.subtitle')}
+  return <BottomSheet open onOpenChange={open => {if (!open) limits.close();}} title={t('limits.title', {name: profile.name})} description={t('limits.subtitle')} contentInset
     testID="profile-limits" footer={<ProfileLimitsFooter><Button focusId="cancel" variant="glass" disabled={busy} onPress={limits.close}>{t('action.cancel')}</Button><Button focusId="save" loading={busy} disabled={!draft || !limits.current()} onPress={limits.save}>{t('limits.save')}</Button></ProfileLimitsFooter>}>
     {error ? <StateView title={presentError(error, 'profiles').title} body={presentError(error, 'profiles').body} primaryAction={{id: 'retry', label: t('action.tryAgain'), onPress: limits.retry}}/> : !draft ? <StateView title={t('status.loading')}/> : <ProfileLimitsBody>
       <ProfileRestrictionsFields draft={draft} systems={limits.systems ?? []} disabled={busy} recordingLocked={!serverOwner && !limits.restrictions?.allowDvr} current={limits.current} onChange={limits.updateDraft}/>

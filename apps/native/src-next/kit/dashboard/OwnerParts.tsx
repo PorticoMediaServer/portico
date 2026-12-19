@@ -117,7 +117,7 @@ export function OwnerSheetFooter({cancelLabel, actionLabel, busy, stop = false, 
   /** Stop a stream: a glass button in the record colour; otherwise the primary button. */ stop?: boolean; onCancel: () => void; onAction: () => void}) {
   const theme = useTheme();
   return <View style={{flexDirection: 'row', gap: 8}}>
-    <Button variant="glass" disabled={busy} onPress={onCancel}>{cancelLabel}</Button>
-    <Button variant={stop ? 'glass' : 'primary'} disabled={busy} loading={busy} textStyle={stop ? {color: theme.colors.record} : undefined} onPress={onAction}>{actionLabel}</Button>
+    <Button variant="glass" disabled={busy} align="stretch" labelLines={2} style={{flex: 1}} onPress={onCancel}>{cancelLabel}</Button>
+    <Button variant={stop ? 'glass' : 'primary'} disabled={busy} loading={busy} align="stretch" labelLines={2} style={{flex: 1}} textStyle={stop ? {color: theme.colors.record} : undefined} onPress={onAction}>{actionLabel}</Button>
   </View>;
 }

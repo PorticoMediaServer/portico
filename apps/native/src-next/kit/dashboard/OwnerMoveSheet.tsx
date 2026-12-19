@@ -31,7 +31,7 @@ export function OwnerMoveSheet({session, t, busy, onCancel, onMove}: {
     onPanResponderMove: event => setTarget(span > 0 ? clampToLength(Math.max(0, Math.min(1, event.nativeEvent.locationX / Math.max(1, width.current))) * span, span) : 0),
   }), [span]);
   const fraction = (position: number) => span > 0 ? Math.max(0, Math.min(1, position / span)) : 0;
-  return <BottomSheet open={Boolean(session)} onOpenChange={open => {if (!open && !busy) onCancel();}} testID="owner-move-sheet"
+  return <BottomSheet open={Boolean(session)} onOpenChange={open => {if (!open && !busy) onCancel();}} testID="owner-move-sheet" fitContent contentInset
     title={session ? t('web.nowPlaying.moveTitle', {title: session.title || t('web.nowPlaying.untitled')}) : t('web.nowPlaying.moveTo')}
     description={session ? t('next.dashboard.moveBody', {viewer: sessionViewer(session, t), device: session.device}) : undefined}
     footer={<View style={{flexDirection: 'row', gap: 8}}>

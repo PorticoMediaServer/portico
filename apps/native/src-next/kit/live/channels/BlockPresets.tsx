@@ -14,7 +14,7 @@ const t=defaultI18n.t;
 export function NativeBlockPresets({group}:{group:NativeChannelsGroup}){
  const theme=useTheme(),view=useBlockPresets(group),{source,state,open,remove,setRemove,tried,editor,draft,locked,edit,valid}=view;
  return <><Button size="compact" variant="glass" disabled={!!state.editor||state.busy} onPress={view.show}>{t('builder.preset.title')}</Button>
-  <BottomSheet open={open} onOpenChange={view.openChange} title={t('builder.preset.title')}>
+  <BottomSheet open={open} onOpenChange={view.openChange} title={t('builder.preset.title')} keyboardAvoiding>
    <View style={{paddingHorizontal:theme.isTV?0:20,gap:14}}>{state.pendingPreset&&<Button disabled={state.busy} onPress={()=>source.presetResume()}>{t('action.tryAgain')}</Button>}
     {!editor&&<>{state.presets.map(row=><View key={row.id} style={{gap:8}}><Button size="compact" variant="glass" disabled={locked} onPress={()=>view.openPreset(row)}>{row.name}</Button><Button size="compact" variant="text" disabled={locked} onPress={()=>setRemove(row)}>{t('builder.remove')}</Button></View>)}{state.presetCursor&&<Button disabled={locked} onPress={()=>{void source.presets(true);}}>{t('action.showMore')}</Button>}<Button size="compact" disabled={locked} onPress={()=>view.openPreset()}>{t('builder.preset.new')}</Button></>}
     {editor&&draft&&<><TextField label={t('builder.name')} value={draft.name} maxLength={120} editable={!locked} onChangeText={name=>edit({name})}/><TextField label={t('builder.description')} value={draft.description} maxLength={2048} editable={!locked} onChangeText={description=>edit({description})}/>

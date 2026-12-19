@@ -82,7 +82,7 @@ export function ServerSegmentReview({context, lifetime, t, runtime, model}: Prop
         <Button disabled={state.busy} onPress={model.redetect}>{t('web.segments.detectAgain')}</Button>
       </OverlayFootRow>}>{null}</Dialog>
     <BottomSheet open={!!model.adding} onOpenChange={open => {if (!open) model.closeAdd();}} title={t('web.segments.addTitle')}
-      description={t('web.segments.timeHelp')} keyboardAvoiding
+      description={t('web.segments.timeHelp')} fitContent contentInset keyboardAvoiding
       footer={<Button disabled={!model.valid || state.busy} onPress={model.save}>{t('action.save')}</Button>}>
       <Select label={t('web.segments.kindLabel')} value={model.kind}
         options={segmentKinds.map(value => ({value, label: t('web.segments.kind', {kind: value})}))}
