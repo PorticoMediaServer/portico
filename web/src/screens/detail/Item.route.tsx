@@ -1,6 +1,6 @@
 import {useGuardedLibraryContext, useLibraryRouteGuard} from '../browse/library-route-guard';
 import {forwardFacts} from '../../shell/fact-source';
-import {useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {useLocation, useParams} from '@tanstack/react-router';
 import {defineWebScreen} from '../../route-registry';
 import {useProtectedWebScreenContext} from '../../route-registry-view';
@@ -20,6 +20,8 @@ import type {ContentView} from '@core/library-content.ts';
 import {redirectOnce, type RedirectMemory} from '../../shell/navigation';
 import {titleLibrary} from '../../shell/title-library';
 import {isReadingLibrary} from '../browse/reading-library';
+import {ReadingError} from '@portico/client-core';
+import {presentError} from '@core/presentation/errors.ts';
 import {ScreenProblem} from './ScreenProblem';
 
 type DetailLease = {id: number; context: ScreenContext; itemId: string; live: boolean; binding: ReturnType<typeof createDetailBindings>};
@@ -56,8 +58,9 @@ function BoundItem({captured, itemId}: {captured: ProtectedLibraryScreen; itemId
   // The redirect to a holder's page is remembered here: this route stays mounted until the router arrives there,
   // while the screens under it are made again as it resolves.
   const redirect = useRef<string | undefined>(undefined) as RedirectMemory;
-  const entry = useLocation({select: location => ({key: location.state.__TSR_key ?? '', href: location.href, pathname: location.pathname})});
-  const href = entry.href, opening = useLocation({select: location => location});
+  const opening = useLocation();
+  const entry = useMemo(() => ({key: opening.state.__TSR_key ?? '', href: opening.href, pathname: opening.pathname}), [opening]);
+  const href = entry.href;
   const guard = useLibraryRouteGuard(captured.context, opening, () => router.state.location === opening, {itemId}, captured.binding.home.effects.reportError);
   const guardedContext = useGuardedLibraryContext(captured.context, guard)!;
   const guarded = {...captured, context: guardedContext};
@@ -97,8 +100,12 @@ function ResolveItem({captured, handoff, context, itemId, redirect, artworkClaim
     void resolveItemRead(reading.client, context.queries, itemId, request.signal, current)
       .then(eligibility => {if (current()) publish({lease: held, resolution: {phase: 'ready', eligibility}});})
       // A refused reading client may already have retired its own authority.
-      // The live route still owns the refusal surface, never an ordinary-item fallback.
-      .catch(error => {if (owns()) publish({lease: held, resolution: {phase: 'error', error}});});
+      // The live route still owns the refusal surface, never an ordinary-item fallback or silent blank.
+      .catch(error => {
+        if (!owns()) return;
+        const surfaced = presentError(error, 'detail').silent ? new ReadingError('request_failed') : error;
+        publish({lease: held, resolution: {phase: 'error', error: surfaced}});
+      });
     return () => {
       held.live = false;if (active.current === held) active.current = undefined;
       request.abort();off();void reading.dispose().catch(() => {});

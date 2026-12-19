@@ -77,12 +77,16 @@ export class SubtitleSurface implements SubtitleTimeline {
     if (preferences && !preferences.useSystemCaptionStyle && this.host.ownerDocument && this.host.setAttribute) {
       const key = this.styleKey ??= 'portico-cue-' + (++styleSerial);
       this.host.setAttribute('data-portico-caption-style', key);
+      this.host.setAttribute('data-portico-caption-position', preferences.position);
       this.style = this.host.ownerDocument.createElement('style');
       const nonce = this.host.ownerDocument.querySelector<HTMLMetaElement>('meta[name="portico-style-nonce"]')?.content;
       if (nonce && nonce !== '__PORTICO_STYLE_NONCE__') this.style.nonce = nonce;
       this.style.textContent = captionStyle(key, preferences);
       this.host.ownerDocument.head.append(this.style);
-    } else this.host.removeAttribute?.('data-portico-caption-style');
+    } else {
+      this.host.removeAttribute?.('data-portico-caption-style');
+      this.host.removeAttribute?.('data-portico-caption-position');
+    }
     this.render();
   }
 
@@ -121,7 +125,7 @@ export class SubtitleSurface implements SubtitleTimeline {
     this.cues = null;
     this.render();
     this.disposed = true;
-    this.style?.remove(); this.host.removeAttribute?.('data-portico-caption-style');
+    this.style?.remove(); this.host.removeAttribute?.('data-portico-caption-style'); this.host.removeAttribute?.('data-portico-caption-position');
   }
 
   private own(): TextTrackLike {
