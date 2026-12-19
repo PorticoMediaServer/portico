@@ -26,6 +26,8 @@ export function ServersRoutePage(props: ServersRouteProps) {
     beforeActions={<>{before}{errorView}</>} primaryAction={primary} secondaryAction={view.secondaryAction}>{more}</AccountLayout>;
   if (panel === 'add') return <AccountEntryPage key={view.addGeneration} downloads={view.addDownloads} onSetupComplete={props.onSetupComplete} initialStage="address"
     onBack={view.addBack} onComplete={view.addComplete}/>;
+  if (panel === 'connect-hosted' && view.connectingHosted) return <AccountEntryPage key={view.addGeneration} downloads={view.addDownloads} onSetupComplete={props.onSetupComplete}
+    initialHostedServer={view.connectingHosted} onBack={view.addBack} onComplete={view.addComplete}/>;
   if (panel === 'sign-out-account') return layout(t('accounts.signOut.portico'), undefined, undefined, view.signOutAccountAction);
   if (panel === 'consent-kind') return layout(t('settings.linkTV'), t(view.consentUnavailable ? 'linkTV.signInFirst' : 'linkTV.enterCode'), <ServersConsentChoices>
     {view.localConsentOffered && <Button variant="glass" disabled={busy} onPress={view.chooseLocalConsent}>{t('accounts.session.local')}</Button>}
@@ -48,13 +50,13 @@ export function ServersRoutePage(props: ServersRouteProps) {
       {sheet.selectedServer && <ServerRemoveDownloads checked={sheet.removeDownloads} label={t('settings.signOutConfirm.removeDownloads')} onToggle={sheet.toggleRemove}/>}
     </ServerSignOutBody>
   </BottomSheet> : null;
-  if (!view.tv) return <><ServerChooserPage certificates={<TrustedCertificatesPage context={props.context}/>} snapshot={view.servers} busy={busy} error={errorView} onBack={view.back}
+  if (!view.tv) return <><ServerChooserPage certificates={<TrustedCertificatesPage context={props.context}/>} snapshot={view.servers} busy={busy} refreshing={view.refreshing} error={errorView} onBack={view.back}
     onSelect={view.select} onSignOut={view.signOut} onForget={view.forget} onRefresh={view.refresh} onAdd={view.add}
     footer={<ServersFooter>
       <Button variant="text" disabled={busy} onPress={view.linkTV}>{t('settings.linkTV')}</Button>
       {view.accountHeld && <Button variant="text" disabled={busy} onPress={view.signOutPortico}>{t('accounts.signOut.portico')}</Button>}
     </ServersFooter>}/>{signOutSheet}</>;
-  const tvProps: React.ComponentProps<typeof TVServerChooserPage> = {snapshot: view.servers, busy, error: errorView, onBack: view.back, owner: view.owner,
+  const tvProps: React.ComponentProps<typeof TVServerChooserPage> = {snapshot: view.servers, busy, refreshing: view.refreshing, error: errorView, onBack: view.back, owner: view.owner,
     onSelect: view.select, onSignOut: view.signOut, onForget: view.forget, onRefresh: view.refresh, onAdd: view.tvAdd,
     certificates: (bind, refreshServers) => <TrustedCertificatesPage context={props.context} refreshRef={bind('certificates-refresh')}
       refreshDown={refreshServers}/>,

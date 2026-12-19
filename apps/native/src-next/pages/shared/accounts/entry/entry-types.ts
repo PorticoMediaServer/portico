@@ -1,3 +1,4 @@
+import type {HostedServer} from '../../../../../../../packages/client-core/src';
 import type {IdentityTransaction, Registration} from '../../../../../../../packages/client-core/src/hosted-security';
 import type {ManagedProfile} from '../../../../../../../packages/client-core/src/profile-management';
 import type {ServerSignIn} from '../../../../../../../packages/client-core/src/sign-in';
@@ -29,6 +30,8 @@ export type AccountEntryProps = {
   onStageChange?: (stage: NativeAccountEntryStage) => void;
   initialStage?: 'welcome' | 'address';
   initialAddress?: string;
+  /** Direct handoff to a hosted Portico server from Switch server (connects immediately without reloading welcome or directory list). */
+  initialHostedServer?: HostedServer;
   endedSignIn?: NativeSignInHint;
   /** Launch with no saved server: a Portico Account kept on this device opens its server list, not welcome. */
   resumeAccount?: boolean;

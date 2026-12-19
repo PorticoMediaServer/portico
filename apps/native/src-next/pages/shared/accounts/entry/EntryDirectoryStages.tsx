@@ -57,7 +57,10 @@ export function renderEntryDirectoryStage({view, props, kit}: EntryStageContext)
 
   if (target && directoryAccessRefused(error) && !singleTVFailure && !singlePhoneRefusal) {
     return <DirectoryAccessRefused serverName={target.name} busy={busy}
-      onOther={chooseAnother} onRefresh={() => {cancelDirectory(); void run(directory);}}/>;
+      onOther={chooseAnother} onRefresh={() => {
+        if (props.initialHostedServer) connectDirectory(target);
+        else {cancelDirectory(); void run(directory);}
+      }}/>;
   }
 
   if (target && directoryView === 'opening' && !allDirectoryOffline) {
@@ -151,6 +154,15 @@ export function renderEntryDirectoryStage({view, props, kit}: EntryStageContext)
       onRefresh={() => {if (current()) void run(directory);}}
       onShare={() => {if (!current() || busyRef.current) return; void run(async () => {if (!current()) return; await shareDownloadPage();});}}
       onSignOut={() => {if (current() && !busyRef.current) {stageRef.current = 'account-sign-out'; setStage('account-sign-out');}}}/>;
+  }
+
+  if (props.initialHostedServer && target) {
+    return layout(
+      target.name,
+      undefined,
+      undefined,
+      {id: 'retry-server', label: t('web.chooser.tryAgain'), loading: busy, disabled: busy, onPress: () => connectDirectory(target)},
+    );
   }
 
   return layout(

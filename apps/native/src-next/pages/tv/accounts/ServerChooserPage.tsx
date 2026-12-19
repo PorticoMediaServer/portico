@@ -27,7 +27,7 @@ export function TVServerSettingsPanel(props: ChooserProps) {
   return <TVAccountRowColumn><Chooser {...props} embedded/></TVAccountRowColumn>;
 }
 type ChooserProps = {
-  snapshot?: Snapshot; busy: boolean; error?: React.ReactNode; owner: boolean; onBack?: () => void;
+  snapshot?: Snapshot; busy: boolean; refreshing?: boolean; error?: React.ReactNode; owner: boolean; onBack?: () => void;
   onSelect: (row: ServerRow) => void; onSignOut: (row: ServerRow) => void; onForget: (row: ServerRow) => void;
   onRefresh: () => void; onAdd: () => void;
   /** Trusted certificates; given the chooser's binder and Refresh servers' handle, their links take part in its moves. */
@@ -43,7 +43,7 @@ type ChooserProps = {
  * sign-out or refresh detaches every control, so the chooser asks for that start again when the
  * run ends. */
 function Chooser(props: ChooserProps & {embedded?: boolean}) {
-  const {snapshot, busy, error, owner, onSelect, onSignOut, onForget, onRefresh, onAdd, certificates, footer} = props;
+  const {snapshot, busy, refreshing, error, owner, onSelect, onSignOut, onForget, onRefresh, onAdd, certificates, footer} = props;
   const embedded = props.embedded ?? false;
   const t = defaultI18n.t;
   const chooser = useTVServerChooser(snapshot, busy, embedded);
@@ -79,12 +79,12 @@ function Chooser(props: ChooserProps & {embedded?: boolean}) {
       accessibilityLabel={t('accounts.signOut.server', {server: value.name})} onPress={() => onSignOut(value)}>
       {t('action.signOut')}
     </Button>}
-    <Button ref={embedded ? bindHandle(`forget:${value.id}`) : undefined} focusId={`forget:${value.id}`} variant="glass"
+    {value.saved !== false && <Button ref={embedded ? bindHandle(`forget:${value.id}`) : undefined} focusId={`forget:${value.id}`} variant="glass"
       size="small" disabled={busy} nextFocusDown={connected ? connectedDown : undefined}
       nextFocusLeft={left(value.signedIn ? `signout:${value.id}` : connected ? undefined : `server:${value.id}`)}
       accessibilityLabel={t('connection.identity.forget', {server: value.name})} onPress={() => onForget(value)}>
       {t('connection.identity.forgetAction')}
-    </Button>
+    </Button>}
   </TVAccountRow>;
   const servers = <AccountFields>
     {selected && <ServerGroup title={t('servers.connectedTo')}>{row(selected, true)}</ServerGroup>}
@@ -93,7 +93,7 @@ function Chooser(props: ChooserProps & {embedded?: boolean}) {
     </ServerGroup>)}
   </AccountFields>;
   const refresh = <Button ref={bindRefresh} focusId="refresh" variant="glass" preferredFocus={!embedded && !preferred}
-    icon="i-refresh" disabled={busy} nextFocusUp={actionsUp}
+    icon="i-refresh" disabled={busy} loading={refreshing} nextFocusUp={actionsUp}
     onPress={onRefresh} nextFocusDown={addHandle}>{t('accounts.servers.refresh')}</Button>;
   // In Settings, Left from Use a local server goes to Refresh servers beside it, not past it to Settings' list.
   const add = <Button ref={bindAdd} focusId="add" variant="glass" disabled={busy} nextFocusLeft={embedded ? refreshHandle : undefined}

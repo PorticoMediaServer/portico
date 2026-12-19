@@ -8,7 +8,7 @@ import {NativeModules, Platform} from 'react-native';
 import {PorticoServicesAccountClient, heldFor, porticoApiError, readPorticoAccount} from '../../../../packages/client-core/src/portico-services-native';
 import {providerPINIdentity} from '../../../../packages/client-core/src/portico-pin-provider';
 import {porticoAccount} from '../../../../packages/client-core/src/portico-account';
-import {HttpLocalApi, type HostedSession, type LocalSession} from '../../../../packages/client-core/src';
+import {HttpLocalApi, type HostedServer, type HostedSession, type LocalSession} from '../../../../packages/client-core/src';
 import {ServerSignInProbe, signInLabelKey} from '../../../../packages/client-core/src/sign-in';
 import type {AppServerSession, NewServerConnection, PorticoAccountScope} from '../../../../packages/client-core/src/app-sessions';
 import {restoreNativeSession, rememberNativeSession, type ConnectionEnvironment} from '../../../../packages/client-core/src/server-connections';
@@ -190,6 +190,31 @@ export class NativeAccounts {
   porticoServers(issued: Pick<HostedSession, 'accessToken' | 'account'>, signal?: AbortSignal) {
     return readPorticoServerList(hostedUrl, issued.accessToken, issued.account.id, nativeRouteCrypto, {fetcher: nativeNetworkFetch, signal})
       .catch(error => {throw porticoApiError(error);});
+  }
+  /** The signed-in Portico Account's hosted server directory, if this device holds one.
+   * Returns `undefined` when no Portico Account is signed in (local-only mode does no network IO). */
+  async porticoDirectory(signal?: AbortSignal): Promise<readonly HostedServer[] | undefined> {
+    const generation = this.generation; this.assertCurrent(generation);
+    const credentials = this.accountCredentials();
+    await credentials.synchronize(); this.assertCurrent(generation);
+    const session = credentials.getSnapshot().session;
+    if (!session) return undefined;
+    const expected = accountExpectation(session);
+    const isCurrent = () => {
+      const live = credentials.getSnapshot().session;
+      return !this.disposed && generation === this.generation && !signal?.aborted
+        && live?.account.id === expected.accountId && live.familyId === expected.familyId;
+    };
+    const out = await nativeAccountRead(credentials, issued => this.porticoServers(issued, signal), {expected, isCurrent, signal});
+    if (!isCurrent()) throw Object.assign(new Error('native_accounts_cancelled'), {name: 'AbortError'});
+    const items = out?.items;
+    if (!Array.isArray(items) || items.some(value => !value || typeof value.id !== 'string' || !value.id
+      || typeof value.name !== 'string' || !value.name || typeof value.baseUrl !== 'string' || typeof value.publicKey !== 'string'
+      || !Number.isSafeInteger(value.policyRevision) || value.policyRevision < 0)
+      || new Set(items.map(value => value.id)).size !== items.length) {
+      throw Object.assign(new Error('native_directory_invalid'), {code: 'invalid_response'});
+    }
+    return Object.freeze(items);
   }
   /** A sign-in note from Portico Services for one server and the challenge that server gave. */
   porticoIdentity(issued: Pick<HostedSession, 'accessToken'>, serverId: string, challenge: string, signal?: AbortSignal) {
