@@ -85,6 +85,17 @@ int main(void){@autoreleasepool{
  r=make(@"HEAD",@"source",@65536);task=install(r);
  check(respond(task,200,@{@"Content-Length":@"2147483648",@"Content-Type":@"application/pdf"})==NSURLSessionResponseAllow,"HEAD full resource size is not received body length");
  [transport URLSession:session task:task didCompleteWithError:nil];check([answer[@"bodyBase64"]isEqual:@""]&&[header(@"Content-Length")isEqual:@"2147483648"],"HEAD keeps actual total size with empty bytes");
+ r=make(@"GET",@"parts/OEBPS/ch1.xhtml",@1024);task=install(r);
+ check(respond(task,200,@{@"Content-Encoding":@"gzip",@"Content-Length":@"2",@"Content-Type":@"application/xhtml+xml",@"ETag":@"\"rev\""})==NSURLSessionResponseAllow,"compressed EPUB part accepted");
+ [transport URLSession:session dataTask:task didReceiveData:bytes];
+ [transport URLSession:session task:task didCompleteWithError:nil];
+ check(resolved==1&&!failure&&!header(@"Content-Encoding")&&!header(@"Content-Length")&&[header(@"Content-Type")isEqual:@"application/xhtml+xml"]&&[header(@"ETag")isEqual:@"\"rev\""],"decoded compressed GET strips wire Content-Encoding and Content-Length");
+ check([[[NSData alloc]initWithBase64EncodedString:answer[@"bodyBase64"] options:0]isEqual:bytes],"decoded compressed GET preserves full decoded body bytes");
+ r=make(@"GET",@"parts/OEBPS/ch2.xhtml",@1024);task=install(r);
+ check(respond(task,200,@{@"Content-Encoding":@"identity",@"Content-Length":@"5",@"Content-Type":@"application/xhtml+xml"})==NSURLSessionResponseAllow,"identity EPUB part accepted");
+ [transport URLSession:session dataTask:task didReceiveData:bytes];
+ [transport URLSession:session task:task didCompleteWithError:nil];
+ check(resolved==1&&!failure&&[header(@"Content-Length")isEqual:@"5"],"identity GET preserves Content-Length");
  r=make(@"GET",@"pages/0",@4);task=install(r);check(respond(task,200,@{@"Content-Length":@"5"})==NSURLSessionResponseCancel&&rejected==1&&task.cancelled,"declared oversized body rejected before data");
  r=make(@"GET",@"parts/x.xhtml",@4);task=install(r);respond(task,200,@{});
  [transport URLSession:session dataTask:task didReceiveData:[NSMutableData dataWithLength:3]];

@@ -43,6 +43,10 @@ export function useReaderGuest({owner, active, preferences, onBack, onSettings, 
     guestObserver.current = port;
     return () => {if (guestObserver.current === port) guestObserver.current = undefined;};
   }, [onGuestState]);
+  const retryDisabled = (() => {
+    if (!active) return true;
+    try {return !owner.current() || (activeCurrent ? !activeCurrent() : false);} catch {return true;}
+  })();
   const retryOriginal = () => {
     const same = () => mounted.current && !retryTicket.spent && latest.current.owner === owner && latest.current.state === state
       && latest.current.attempt === attempt && latest.current.active && latest.current.activeCurrent === activeCurrent
@@ -89,5 +93,5 @@ export function useReaderGuest({owner, active, preferences, onBack, onSettings, 
   // The inset can change while the page is open (split screen, a fold's posture): the open page is told again.
   const toldTop = useRef(safeTop);
   useLayoutEffect(() => {if (toldTop.current === safeTop) return; toldTop.current = safeTop; view.current?.injectJavaScript(nativeSafeTop(safeTop));}, [safeTop, view]);
-  return {state, view, currentReader: () => reader.current, onFailure: failure, back, retryOriginal, safeTop};
+  return {state, view, currentReader: () => reader.current, onFailure: failure, back, retryDisabled, retryOriginal, safeTop};
 }

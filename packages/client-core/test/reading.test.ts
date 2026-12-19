@@ -126,3 +126,42 @@ test('a book is saved from its full save address, asked for again when it has en
   assert.equal(await session.saveAddress(), 'http://127.0.0.1:39117/v1/media/b.second/source?save=1');
   assert.deepEqual(s.calls.filter(call => call.url.pathname.startsWith('/v1/media/')).map(call => call.init.method), ['HEAD', 'HEAD'], 'only headers are read');
 });
+
+test('EPUB parts compressed by a proxy with wire Content-Length still read when decoded bytes match entry size, and reject mismatched decoded size', async () => {
+  const wireCompressedSize = 18;
+  let mode: 'gzip-ok' | 'br-wrong-size' | 'identity-wrong-header' = 'gzip-ok';
+  const fetcher: typeof fetch = async (input) => {
+    const path = decodeURIComponent(new URL(String(input)).pathname);
+    if (path === '/v1/items/itm_book/book') {
+      return json({
+        itemId: 'itm_book', version: 'med_one', versions: [{id: 'med_one', format: 'epub'}],
+        format: 'epub', fingerprint, size: 4096, mediaUrl: '/v1/media/b.first',
+        parts: [{path: 'OEBPS/chapter 1.xhtml', type: 'application/xhtml+xml', size: chapter.length}],
+        spine: ['OEBPS/chapter 1.xhtml'],
+      });
+    }
+    if (path === '/v1/items/itm_book') return json({id: 'itm_book', title: 'A Book', state: {}});
+    if (path === '/v1/media/b.first/parts/OEBPS/chapter 1.xhtml') {
+      if (mode === 'gzip-ok') {
+        return new Response(chapter, {headers: {'Content-Type': 'application/xhtml+xml', 'Content-Encoding': 'gzip', 'Content-Length': String(wireCompressedSize)}});
+      }
+      if (mode === 'br-wrong-size') {
+        return new Response(chapter.subarray(0, chapter.length - 1), {headers: {'Content-Type': 'application/xhtml+xml', 'Content-Encoding': 'br', 'Content-Length': String(wireCompressedSize)}});
+      }
+      return new Response(chapter, {headers: {'Content-Type': 'application/xhtml+xml', 'Content-Encoding': 'identity', 'Content-Length': String(wireCompressedSize)}});
+    }
+    throw new Error('unexpected ' + path);
+  };
+  const client = new HttpLocalApi('http://127.0.0.1:39117', 'token', fetcher).reading({viewer, isCurrent: () => true});
+  const session = await client.open({itemId: 'itm_book', sourceId: 'med_one'});
+  assert.deepEqual(await session.readAsset('OEBPS/chapter 1.xhtml'), chapter);
+  assert.equal(session.signal.aborted, false, 'gzip-encoded part with wire Content-Length does not retire the session');
+
+  mode = 'br-wrong-size';
+  await assert.rejects(session.readAsset('OEBPS/chapter 1.xhtml'), (error: unknown) => error instanceof ReadingError && error.code === 'response_size');
+  assert.equal(session.signal.aborted, true, 'decoded size mismatch still rejects and retires');
+
+  const second = await client.open({itemId: 'itm_book', sourceId: 'med_one'});
+  mode = 'identity-wrong-header';
+  await assert.rejects(second.readAsset('OEBPS/chapter 1.xhtml'), (error: unknown) => error instanceof ReadingError && error.code === 'response_size');
+});

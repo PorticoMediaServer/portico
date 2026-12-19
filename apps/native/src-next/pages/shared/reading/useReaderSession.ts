@@ -114,12 +114,16 @@ export function useReaderSession({context, target, active, preferences, onBack, 
   const snapshot = useSyncExternalStore(owner.subscribe, owner.snapshot, owner.snapshot);
   const latest = useRef({owner, snapshot, retry, active, resident}); latest.current = {owner, snapshot, retry, active, resident};
   const retryTicket = useMemo(() => ({spent: false, owner, snapshot}), [owner, snapshot]);
+  const retryDisabled = (() => {
+    if (!active) return true;
+    try {return !context.current() || (binding ? !binding.activeCurrent() : false);} catch {return true;}
+  })();
   const retryOriginal = () => {
     const same = () => mounted.current && !retryTicket.spent && rendered.current === owner && latest.current.owner === owner
       && latest.current.snapshot === snapshot && latest.current.retry === retry && latest.current.active && latest.current.resident
-      && callbacks.current.active && snapshot.phase === 'failed' && !snapshot.session;
+      && callbacks.current.active && (snapshot.phase === 'failed' || snapshot.phase === 'retired');
     if (!same()) return;
-    try {if (!owner.current() || !context.current() || (binding && !binding.activeCurrent()) || !owner.current() || owner.snapshot() !== snapshot) return;} catch {return;}
+    try {if (!context.current() || (binding && !binding.activeCurrent()) || owner.snapshot() !== snapshot) return;} catch {return;}
     if (!same()) return; retryTicket.spent = true; setRetry(value => value + 1);
   };
   /** RD-7: Open again after the server ended the session. The ended owner is retired, so this opens a
@@ -127,7 +131,7 @@ export function useReaderSession({context, target, active, preferences, onBack, 
   const reopenEnded = () => {
     if (!mounted.current || retryTicket.spent || rendered.current !== owner || latest.current.owner !== owner || latest.current.snapshot !== snapshot
       || latest.current.retry !== retry || !latest.current.active || !latest.current.resident || !callbacks.current.active) return;
-    try {if (!context.current() || (binding && !binding.activeCurrent())) return;} catch {return;}
+    try {if (!context.current() || (binding && !binding.activeCurrent()) || owner.snapshot() !== snapshot) return;} catch {return;}
     retryTicket.spent = true; setRetry(value => value + 1);
   };
   useEffect(() => {void Promise.resolve().then(() => owner.ensure()).catch(() => {}); return () => {void owner.dispose().catch(() => {});};}, [owner]);
@@ -143,5 +147,5 @@ export function useReaderSession({context, target, active, preferences, onBack, 
   const tooLarge = failed && (snapshot as {error?: {code?: unknown}}).error?.code === 'reading_publication_too_large';
   const back = () => {if (callbacks.current.active) onBack();};
   const hint = useMemo(() => nativeReaderHintMemory(context), [context]);
-  return {owner, snapshot, failed, busy, ended, tooLarge, retryOriginal, reopenEnded, back, hint};
+  return {owner, snapshot, failed, busy, ended, tooLarge, retryDisabled, retryOriginal, reopenEnded, back, hint};
 }
