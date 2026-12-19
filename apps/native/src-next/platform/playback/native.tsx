@@ -31,7 +31,7 @@ type EngineModule = NativeListeningBridge & {
   features?: unknown;
   purgeAudioCache?: () => Promise<unknown>;
 };
-type NativeSurfaceProps = ViewProps & {lease: string; surfaceActive?: boolean; pictureInPictureRequest?: number; pictureInPictureBinding?: unknown; autoPictureInPicture?: boolean};
+type NativeSurfaceProps = ViewProps & {lease: string; surfaceActive?: boolean; pictureInPictureRequest?: number; pictureInPictureBinding?: unknown; autoPictureInPicture?: boolean; subtitleBottomInset?: number};
 function viewAvailable(name: string): boolean { try { return !!UIManager.hasViewManagerConfig(name); } catch { return false; } }
 function moduleConstants(module: EngineModule) { try { return module.getConstants?.() ?? module; } catch { return module; } }
 function transport(module: EngineModule, event: string): NativePlaybackTransport {
@@ -113,7 +113,7 @@ export function createNativeShellPlaybackAdapter(options: NativePlaybackFactoryO
   const appState = AppState.addEventListener('change', state => { if (state === 'active') { void publishCapabilities(); void runtime.refreshAuthority().catch(() => {}); } else void runtime.flush().catch(() => {}); });
 
   /** The only new component is a native-module view bridge; all player chrome belongs later. */
-  function Surface({dockBounds, expandedBounds, docked, subtitlesVisible, surfaceActive}: NativePlaybackSurfaceProps) {
+  function Surface({dockBounds, expandedBounds, docked, subtitlesVisible, subtitleBottomInset, surfaceActive}: NativePlaybackSurfaceProps) {
     const owner = useRef<object>({});
     const state = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot);
     useEffect(() => runtime.attachSurface(owner.current), []);
@@ -129,7 +129,7 @@ export function createNativeShellPlaybackAdapter(options: NativePlaybackFactoryO
     // as well, including close before the asynchronous lease release completes.
     // Keep this host/owner stable; expanded -> docked does not revoke it.
     return <SurfaceView lease={state.lease} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
-      {...(Platform.OS === 'android' ? {surfaceActive: producerActive, pictureInPictureRequest: state.pictureInPicture?.request ?? 0, pictureInPictureBinding: state.pictureInPicture?.binding ?? null, autoPictureInPicture: state.pictureInPicture?.automatic ?? true} : {})}
+      {...(Platform.OS === 'android' ? {surfaceActive: producerActive, pictureInPictureRequest: state.pictureInPicture?.request ?? 0, pictureInPictureBinding: state.pictureInPicture?.binding ?? null, autoPictureInPicture: state.pictureInPicture?.automatic ?? true, subtitleBottomInset: docked ? 0 : (subtitleBottomInset ?? 0)} : {})}
       style={{position: 'absolute', left: bounds?.x ?? 0, top: bounds?.y ?? 0, width: bounds?.width ?? 0, height: bounds?.height ?? 0, display: visible ? 'flex' : 'none', opacity: visible ? 1 : 0}} />;
   }
   return createNativePlaybackAdapterReturn(runtime, Surface, {offline: true, cast: !!options.openDestinations});

@@ -72,7 +72,12 @@ export function TVPanelScrim({color = '#0710189e'}: {color?: string}) {
   return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, {backgroundColor: color}, fade]}/>;
 }
 
-/** An ancestor guide gates native admission until landing; it chooses no targets. */
+/** An ancestor guide gates native admission until landing; it chooses no targets.
+ * Keeps `autoFocus` (same rule as `CoveredLayer` §4.4.1): on tvOS a guide without `autoFocus` or
+ * `destinations` leaves `isTVSelectable=false` when `focusable` flips `false -> true` without a layout
+ * pass, keeping its mount-time `focusGuide` alive with `isUserInteractionEnabled=NO` and freezing D-pad
+ * navigation inside the panel (BUG-063). On Android TV `autoFocus` keeps the wrapper a focus guide so
+ * the container itself cannot steal focus when the chrome unmounts (BUG-058). */
 export function TVPanelSlide({width, children, style}: {width: number; children: ReactNode; style?: StyleProp<ViewStyle>}) {
   const context = useContext(Context), interactive = context?.interactive ?? true;
   const parentPaint = useOverlayPaintMode(), parentReturnCurrent = useOverlayPaintReturnCurrent();
@@ -85,7 +90,7 @@ export function TVPanelSlide({width, children, style}: {width: number; children:
     transform: [{translateX: context && !context.reduced ? (1 - context.progress.value) * width : 0}]}));
   return <Animated.View pointerEvents={interactive ? 'box-none' : 'none'} accessibilityElementsHidden={!interactive}
     importantForAccessibility={interactive ? 'auto' : 'no-hide-descendants'} style={[{flex: 1}, style, slide]}>
-    <TVFocusGuideView focusable={interactive} style={{flex: 1}}>
+    <TVFocusGuideView autoFocus focusable={interactive} style={{flex: 1}}>
       <OverlayPaintProvider mode={paintMode} returnCurrent={parentReturnCurrent}>{children}</OverlayPaintProvider>
     </TVFocusGuideView>
   </Animated.View>;

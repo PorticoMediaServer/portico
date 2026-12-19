@@ -6,6 +6,7 @@ import {nativeDeviceSettings} from '../src-next/platform/device-settings';
 import * as groupPort from '../src-next/screens/settings-live/group-port.ts';
 import {browseValueLabel} from '../../../packages/client-core/src/presentation/browse-toolbar.ts';
 import {sameAuthority} from '../src-next/shell/model.ts';
+import {NativeWatchOutlet} from '../src-next/shell/watch-outlet.ts';
 import {NativeShellNavigation} from '../src-next/shell/routes.ts';
 import test from 'node:test';
 import {audiobookPreferences} from '../../../packages/client-core/src/audiobook-preferences';
@@ -135,4 +136,62 @@ test('N5-6 wiring: a title menu\'s Share and Copy link speak for the signed-in s
     live = false;
     assert.equal(captured.shareScope(), undefined, 'a retired module offers no link');
   } finally {module.dispose();}
+});
+
+test('BUG-058: createNativeWatchPanelNames formats distinct tier labels and bitrates for every quality ladder rung', () => {
+  const realNames = createNativeWatchPanelNames({locale: 'en-US', t: defaultI18n.t as never});
+  const live = source();
+  const formatted = [
+    {mode: 'original' as const},
+    {mode: 'automatic' as const},
+    {mode: 'fixed' as const, id: '2160p' as const, maxHeight: 2160, maxVideoBitrateKbps: 40000, sameAsOriginal: true},
+    {mode: 'fixed' as const, id: '1080p-high' as const, maxHeight: 1080, maxVideoBitrateKbps: 20000},
+    {mode: 'fixed' as const, id: '1080p-low' as const, maxHeight: 1080, maxVideoBitrateKbps: 8000},
+    {mode: 'fixed' as const, id: '720p-high' as const, maxHeight: 720, maxVideoBitrateKbps: 4000},
+    {mode: 'fixed' as const, id: '720p-low' as const, maxHeight: 720, maxVideoBitrateKbps: 2000},
+    {mode: 'fixed' as const, id: '480p' as const, maxHeight: 480, maxVideoBitrateKbps: 1500},
+    {mode: 'fixed' as const, id: '240p' as const, maxHeight: 240, maxVideoBitrateKbps: 500},
+  ].map(option => realNames.quality(option, live));
+
+  assert.deepEqual(formatted.map(row => [row.primary, row.secondary]), [
+    ['Original', 'Plays the file as is'],
+    ['Automatic', undefined],
+    ['4K', '40 Mbps · Same as the original'],
+    ['1080p High', '20 Mbps'],
+    ['1080p Low', '8.0 Mbps'],
+    ['720p High', '4.0 Mbps'],
+    ['720p Low', '2.0 Mbps'],
+    ['480p', '1.5 Mbps'],
+    ['240p', '500 kbps'],
+  ]);
+  // No duplicate primary labels across the entire ladder.
+  assert.equal(new Set(formatted.map(row => row.primary)).size, formatted.length);
+  // Ladder fallback still works when server omits maxHeight/maxVideoBitrateKbps on fixed rung.
+  assert.deepEqual(realNames.quality({mode: 'fixed', id: '1080p-low'}, live), {primary: '1080p Low', secondary: '8.0 Mbps', unavailable: false});
+});
+
+test('BUG-058: NativeWatchOutlet publishes TV HUD subtitle bottom inset independently without disturbing measured video slot', () => {
+  const outlet = new NativeWatchOutlet(() => ({authority, fence, window: {width: 1920, height: 1080}}));
+  let slotEvents = 0, insetEvents = 0;
+  const offSlot = outlet.subscribe(() => {slotEvents++;});
+  const offInset = outlet.subscribeSubtitleInset(() => {insetEvents++;});
+  const lease = outlet.register(authority);
+  try {
+    lease.publish({authority, fence, layoutRevision: 1, window: {width: 1920, height: 1080}, frameInWindow: {x: 0, y: 0, width: 1920, height: 1080}});
+    const before = outlet.getSnapshot();
+    const beforeSlotEvents = slotEvents;
+    outlet.setSubtitleInset(236);
+    assert.equal(outlet.getSubtitleInset(), 236);
+    assert.equal(insetEvents, 1);
+    assert.equal(slotEvents, beforeSlotEvents, 'HUD subtitle inset updates never emit a video slot change');
+    assert.equal(outlet.getSnapshot(), before, 'measured slot identity stays unchanged (zero surface flicker)');
+    outlet.setSubtitleInset(0);
+    assert.equal(outlet.getSubtitleInset(), 0);
+    assert.equal(insetEvents, 2);
+  } finally {
+    lease.dispose();
+    offSlot();
+    offInset();
+    outlet.dispose();
+  }
 });

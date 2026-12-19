@@ -38,6 +38,10 @@ test('the parent uses the actual selected grouped version and selected stream, n
  assert.equal(model.audio[0].selected,true);assert.equal(model.audio[1].selected,false);assert.equal(model.audio[1].unavailable,true);
  assert.equal(model.audioLabel,'English');assert.equal(model.subtitles.find(row=>row.selected)?.id,'resource:real-subtitle');
  assert.equal(model.automatic,true);assert.equal(model.qualityLabel,'720p');assert.equal(model.quality.find(row=>row.selected)?.id,'auto');
+ assert.equal(model.quality.find(row=>row.id==='720p-low')?.label,'720p Low');
+ assert.equal(model.quality.find(row=>row.id==='720p-low')?.detail,'2 Mbps');
+ assert.equal(model.quality.find(row=>row.id==='1080p-high')?.label,'1080p High');
+ assert.equal(model.quality.find(row=>row.id==='1080p-high')?.detail,'20 Mbps');
  assert.equal(model.speed.find(row=>row.selected)?.id,'1.5');assert.equal(model.speed.find(row=>row.id==='1')?.label,'Normal');assert.deepEqual(f.calls,[]);
 });
 

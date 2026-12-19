@@ -30,6 +30,7 @@ internal class PorticoMpvPlayerView(private val reactContext: ThemedReactContext
   private val subtitle = TextView(reactContext)
   private var lease = ""
   private var surfaceActive = true
+  private var subtitleBottomInset = 0f
   private var request = 0
   private var listening = false
   /** The surface exists (between `surfaceCreated` and `surfaceDestroyed`). */
@@ -64,6 +65,13 @@ internal class PorticoMpvPlayerView(private val reactContext: ThemedReactContext
     if (surfaceActive == value) return
     surfaceActive = value
     attach()
+  }
+
+  fun setSubtitleBottomInset(value: Float) {
+    val next = if (value.isFinite() && value > 0f) value else 0f
+    if (subtitleBottomInset == next) return
+    subtitleBottomInset = next
+    place()
   }
 
   fun snapshotTarget(expected: Map<String, Any?>): PorticoSnapshotTarget? {
@@ -161,8 +169,11 @@ internal class PorticoMpvPlayerView(private val reactContext: ThemedReactContext
     subtitle.measure(MeasureSpec.makeMeasureSpec(line, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec((h * 0.6f).toInt(), MeasureSpec.AT_MOST))
     val textHeight = subtitle.measuredHeight
     val x = left + (w - line) / 2
+    val bottomInset = PorticoMpvSupport.captionBottomClearance(
+      controller?.captionStyle, height, top, h, textHeight, density, subtitleBottomInset
+    )
     val y = if (PorticoMpvSupport.captionAtTop(controller?.captionStyle, controller?.overlayCue?.top == true)) top + (8 * density).toInt()
-      else top + h - Math.max((8 * density).toInt(), (h * PorticoMpvSupport.captionBottomInset(controller?.captionStyle)).toInt()) - textHeight
+      else top + h - bottomInset - textHeight
     subtitle.layout(x, y, x + line, y + textHeight)
   }
 
@@ -236,4 +247,7 @@ class PorticoMpvPlayerManager : SimpleViewManager<FrameLayout>() {
 
   @ReactProp(name = "pictureInPictureRequest", defaultInt = 0)
   fun setPictureInPictureRequest(view: FrameLayout, request: Int) = (view as PorticoMpvPlayerView).setPictureInPictureRequest(request)
+
+  @ReactProp(name = "subtitleBottomInset", defaultFloat = 0f)
+  fun setSubtitleBottomInset(view: FrameLayout, inset: Float) = (view as PorticoMpvPlayerView).setSubtitleBottomInset(inset)
 }

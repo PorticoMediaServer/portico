@@ -102,6 +102,8 @@ export type NativeOfflinePlaybackLifetime = Readonly<{signal: AbortSignal; isCur
 export type NativePlaybackBounds = Readonly<{x: number; y: number; width: number; height: number}>;
 export type NativePlaybackSurfaceProps = Readonly<{
   dockBounds?: NativePlaybackBounds; expandedBounds?: NativePlaybackBounds; docked: boolean; subtitlesVisible: boolean;
+  /** Optional bottom clearance (window dp) for app-drawn captions above visible TV transport HUD. */
+  subtitleBottomInset?: number;
   /** Composition visibility for the live producer without unmounting it. */
   surfaceActive: boolean;
 }>;

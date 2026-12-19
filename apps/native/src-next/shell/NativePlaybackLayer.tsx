@@ -78,6 +78,9 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
   const subscribeWatch = useCallback((listener: () => void) => watch ? watch.subscribe(listener) : () => {}, [watch]);
   const readWatchSlot = useCallback(() => watch?.getSnapshot(), [watch]);
   const watchSlot = useSyncExternalStore(subscribeWatch, readWatchSlot);
+  const subscribeSubtitleInset = useCallback((listener: () => void) => watch?.subscribeSubtitleInset ? watch.subscribeSubtitleInset(listener) : () => {}, [watch]);
+  const readSubtitleInset = useCallback(() => watch?.getSubtitleInset?.() ?? 0, [watch]);
+  const subtitleBottomInset = useSyncExternalStore(subscribeSubtitleInset, readSubtitleInset);
   const window = useMemo(() => ({width, height}), [width, height]);
   const windowFrame = useMemo(() => ({x: 0, y: 0, width, height}), [width, height]);
   const currentWindow = useRef(window), currentWatch = useRef(watch); currentWindow.current = window; currentWatch.current = watch;
@@ -440,7 +443,7 @@ export function NativePlaybackLayer({adapter, runtime, authority, contentInset, 
   }} pointerEvents="box-none" testID="native-persistent-playback" style={{position: 'absolute', inset: 0, zIndex: theme.layers.player}}>
     <Animated.View pointerEvents="box-none" style={[{position: 'absolute', inset: 0}, dockMotion]}>
       <PlayerMorph controller={morph} fence={pictureFence} docked={docked} fullFrame={fullFrame} dockFrame={dockSlot ?? (pictureFence ? estimatedDockFrame : undefined) ?? fullFrame}>
-        {context => <Surface dockBounds={pictureFence && (dockSlot || collapsingVideo) ? context.bounds : undefined} expandedBounds={pictureFence && expandedReady ? context.bounds : undefined} docked={context.docked || (!expandedReady && !!dockSlot)} subtitlesVisible={context.subtitlesVisible} surfaceActive={!!pictureFence && context.surfaceActive}/>}
+        {context => <Surface dockBounds={pictureFence && (dockSlot || collapsingVideo) ? context.bounds : undefined} expandedBounds={pictureFence && expandedReady ? context.bounds : undefined} docked={context.docked || (!expandedReady && !!dockSlot)} subtitlesVisible={context.subtitlesVisible} subtitleBottomInset={!context.docked && expandedReady ? subtitleBottomInset : 0} surfaceActive={!!pictureFence && context.surfaceActive}/>}
       </PlayerMorph>
       {pictureFence && local?.expanded && !theme.isTV && expandedReady && <GestureDetector gesture={morph.gesture}>
         <View accessible={false} style={watch ? {position: 'absolute', left: fullFrame.x, top: fullFrame.y, width: fullFrame.width, height: fullFrame.height} : {position: 'absolute', inset: 0}}/>

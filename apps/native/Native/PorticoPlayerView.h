@@ -7,6 +7,7 @@
 @property(nonatomic,copy) NSDictionary *pictureInPictureBinding;
 /** Settings › Device › Start Picture in Picture automatically. YES until JavaScript says otherwise. */
 @property(nonatomic) BOOL autoPictureInPicture;
+@property(nonatomic) CGFloat subtitleBottomInset;
 @property(nonatomic,strong) AVPictureInPictureController *pictureInPicture;
 @property(nonatomic,strong) PorticoPlaybackController *controller;
 @end

@@ -112,7 +112,7 @@ export function WatchPanelsView({context, options, playback, names, copy, render
   const fallbackEntryId = state.panel !== 'options' && state.panel !== 'style' && state.panel !== 'playback-info' ? `watch-option-${state.panel}` : undefined;
   const panelEntry = initialEntryId ?? fallbackEntryId;
   const entryProps = (focusId: string) => {
-    const target = initialEntryId === focusId;
+    const target = panelEntry === focusId;
     return {ref: target ? first : undefined, ...(theme.isTV ? {preferredFocus: panelInteractive && target} : {})};
   };
   const chooseRow = <T,>(row: NativeWatchChoiceRow<T>, action: (value: T) => Promise<void>) => <Focusable key={row.id} {...entryProps(`watch-choice-${row.id}`)}

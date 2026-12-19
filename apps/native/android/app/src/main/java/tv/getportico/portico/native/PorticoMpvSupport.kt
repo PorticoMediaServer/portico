@@ -413,6 +413,27 @@ internal object PorticoMpvSupport {
 
   fun captionBottomInset(style: Map<*, *>?): Float = if (style?.get("position") == "raised") .20f else .08f
 
+  /** Bottom clearance (px inside the aspect-fitted video rect) for app-drawn captions: lifts above
+   * a visible TV bottom transport HUD while subtracting any bottom letterbox band and never pushing
+   * captions past the top of the video picture. */
+  fun captionBottomClearance(
+    style: Map<*, *>?,
+    surfaceHeight: Int,
+    videoTop: Int,
+    videoHeight: Int,
+    textHeight: Int,
+    density: Float,
+    hudBottomInsetDp: Float,
+  ): Int {
+    val minEdge = (8 * density).toInt()
+    val baseInset = Math.max(minEdge, (videoHeight * captionBottomInset(style)).toInt())
+    if (!hudBottomInsetDp.isFinite() || hudBottomInsetDp <= 0f) return baseInset
+    val letterboxBottom = Math.max(0, surfaceHeight - (videoTop + videoHeight))
+    val hudInVideo = Math.max(0, Math.round(hudBottomInsetDp * density) - letterboxBottom)
+    val maxInset = Math.max(baseInset, videoHeight - textHeight - minEdge)
+    return Math.min(Math.max(baseInset, hudInVideo), maxInset)
+  }
+
   /** mpv 0.41 sub-margin-y uses scaled pixels at a 720-high window, not native
    * view pixels or dp (DOCS/man/options.rst, sub-font-size/sub-margin-y). */
   fun mpvCaptionMargin(style: Map<*, *>?): Int = Math.round(720 * captionBottomInset(style))

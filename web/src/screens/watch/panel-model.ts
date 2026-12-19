@@ -1,6 +1,7 @@
 import type {WebPlaybackRuntimeSnapshot,WebShellPlaybackRuntime} from '../../platform/playback';
 import type {QualityChoice} from '@core/playback-v1/choices.ts';
 import {audioStreamIndex,fixedQuality,isQualityChoice,qualityChoiceOf} from '@core/playback-v1/choices.ts';
+import {qualityPresentation} from '@core/playback-v1/quality-presentation.ts';
 import {videoTrackName,videoTrackWords} from '@core/video-track-labels.ts';
 import {subtitleReason} from '@core/subtitles.ts';
 import {sameFence} from '../../../../packages/player-core/src/index.ts';
@@ -76,12 +77,13 @@ export function watchPanelModel(runtime:WebShellPlaybackRuntime,snapshot:WebPlay
  for(const offer of source.qualities){
   const choice=offer.kind==='automatic'?'automatic':offer.kind==='original'?'original':isQualityChoice(offer.id)?offer.id:undefined;
   if(!choice)continue;qualityIds.set(offer.id,choice);
-  const step=fixedQuality(choice),label=choice==='automatic'?t('next.kit.quality.automatic'):choice==='original'?t('next.kit.quality.original'):step?heightLabel(step.height,t):undefined;
+  const step=fixedQuality(choice),label=choice==='automatic'?t('next.kit.quality.automatic'):choice==='original'?t('next.kit.quality.original'):step?qualityPresentation(step.id,offer.sameAsOriginal===true,i18n).label:undefined;
   if(!label)continue;
   const enabled=offer.enabled&&options.qualities.some(option=>option.applicable!==false&&qualityChoiceOf(option)===choice);
   // f3b: with conversion off every converted step says who turned it off, not a bit rate.
+  const mbps=typeof offer.maxVideoBitrateBps==='number'?offer.maxVideoBitrateBps/1e6:step?.videoKbps?step.videoKbps/1000:undefined;
   const detail=conversionOff&&choice!=='original'?t('player.ownerOff'):choice==='automatic'&&qualityLabel?t('next.kit.quality.adjusts',{quality:qualityLabel}):choice==='original'?t('next.kit.quality.originalDetail'):
-   typeof offer.maxVideoBitrateBps==='number'?t('web.player.quality.rate',{mbps:offer.maxVideoBitrateBps/1e6}):undefined;
+   mbps!==undefined?t('web.player.quality.rate',{mbps}):undefined;
   qualityRows.push({id:offer.id,label,detail,selected:selected===choice,enabled});
  }
  // These ports are capabilities: a host that predates one simply has no such control, so a

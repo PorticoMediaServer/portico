@@ -153,6 +153,9 @@ test('Auto 1080p uses observed picture; ceiling/source resolution is never curre
 test('quality supports Original and fixed choices; owners alone get away-limit explanation', () => {
   assert.equal(qualityControlModel({choice: {kind: 'original'}, observedHeight: 1080}, 'viewer', env).label, 'Original');
   assert.equal(qualityControlModel({choice: {kind: 'fixed', height: 720}, observedHeight: 1080}, 'viewer', env).label, '720p');
+  assert.deepEqual(texts(qualityControlModel({choice: {kind: 'fixed', height: 1080, bitrateKbps: 20000}}, 'viewer', env).detail), ['20 Mbps']);
+  assert.deepEqual(texts(qualityControlModel({choice: {kind: 'fixed', height: 1080, bitrateKbps: 8000}}, 'viewer', env).detail), ['8.0 Mbps']);
+  assert.deepEqual(texts(qualityControlModel({choice: {kind: 'fixed', height: 240, bitrateKbps: 500}}, 'viewer', env).detail), ['500 kbps']);
   assert.equal(qualityControlModel({choice: {kind: 'fixed'}}, 'viewer', env).label, '');
   assert.deepEqual(texts(qualityControlModel({choice: {kind: 'automatic'}, policy: {network: 'away', maxHeight: 1080}}, 'owner', env).footer), ['Away from home, up to 1080p']);
   assert.deepEqual(qualityControlModel({choice: {kind: 'automatic'}, policy: {network: 'unknown', maxHeight: 1080}}, 'owner', env).footer, []);
