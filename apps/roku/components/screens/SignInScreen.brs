@@ -1,8 +1,8 @@
 sub init()
     c = colours()
     f = frames().signIn
-    ' the front door at the gutter (connect.html frame 40); the other pages from the hand-off column
-    m.top.findNode("doorMark").translation = [frames().gutter, f.markY]
+    ' the wordmark stays locked at [markX, markY] across every sign-in page
+    m.top.findNode("doorMark").translation = [f.markX, f.markY]
     m.top.findNode("welcome").translation = [frames().gutter - 4, f.doorTitleY]     ' 4 left: the W's own margin
     m.top.findNode("doorButtons").translation = [frames().gutter, f.doorButtonsY]
     m.top.findNode("doorNote").translation = [frames().gutter, f.doorNoteY]
@@ -15,7 +15,7 @@ sub init()
     end for
     m.top.findNode("server").translation = [f.pageX - 3, f.titleY]     ' 3 left: the capital's own margin
     ' Use a local server, at the gutter like the front door
-    m.top.findNode("localMark").translation = [frames().gutter, f.markY]
+    m.top.findNode("localMark").translation = [f.markX, f.markY]
     lines = {localTitle: [f.localTitleY, "authTitle", c.text], localBody: [f.localBodyY, "authBody", c.textSecondary],
         nearbyLabel: [f.nearbyLabelY, "groupLabel", c.textSecondary], elsewhereLabel: [f.elsewhereLabelY, "groupLabel", c.textSecondary],
         localNote: [f.localNoteY, "body", c.danger]}
@@ -524,7 +524,7 @@ sub onRedeem(event as object)
         m.poll.control = "start"   ' still waiting (or the server was out of reach for a moment)
     else
         ' The code ran out or was refused: say so, and show a new one.
-        if result.error.code = "sign_in_denied" then m.codeNote.text = "That sign-in was not approved. Here is a new code." else m.codeNote.text = ""
+        if result.error <> invalid and result.error.code = "sign_in_denied" then m.codeNote.text = "That sign-in was not approved. Here is a new code." else m.codeNote.text = ""
         newCode()
     end if
 end sub

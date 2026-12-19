@@ -198,12 +198,13 @@ function api(method as string, path as string, body as dynamic, callback as stri
 end function
 
 function colours() as object
-    return {text: "0xEDF5FAFF", accentStrong: "", danger: "", textTertiary: "", textSecondary: "0xBDCCD6FF"}
+    return {accent: "0x409FD4FF", text: "0xEDF5FAFF", accentStrong: "", danger: "", textTertiary: "", textSecondary: "0xBDCCD6FF"}
 end function
 
 function frames() as object
-    return {gutter: 200, signIn: {markX: 0, markY: 0, pageX: 0, noteY: 0, cardX: 0, cardY: 0, activateTitleBottom: 0, activateBodyY: 0, activateButtonsY: 0, termsY: 0,
-        chooserEyebrowY: 0, chooserTitleY: 0, chooserBodyY: 0, rowsY: 0, rowsHeight: 360, chooserButtonsY: 0}}
+    return {gutter: 200, signIn: {markX: 120, markY: 72, pageX: 120, noteY: 760, cardX: 1060, cardY: 212, activateTitleBottom: 452, activateBodyY: 470, activateButtonsY: 628, termsY: 937,
+        chooserEyebrowY: 200, chooserTitleY: 236, chooserBodyY: 336, rowsY: 412, rowsHeight: 376, chooserButtonsY: 828,
+        chooserWaitEyebrowY: 396, chooserWaitTitleY: 432, chooserWaitRowY: 552, chooserCountY: 924, chooserHelpY: 960}}
 end function
 
 function typeRoles() as object

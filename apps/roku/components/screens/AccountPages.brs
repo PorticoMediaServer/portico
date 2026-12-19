@@ -3,6 +3,9 @@ sub init()
     f = frames().signIn
     m.code = m.top.findNode("code")
     m.list = m.top.findNode("list")
+    m.listLoading = m.top.findNode("listLoading")
+    m.listContent = m.top.findNode("listContent")
+    m.listSpin = m.top.findNode("listSpin")
     m.state = m.top.findNode("state")
     m.page = m.top.findNode("page")
     m.card = m.top.findNode("card")
@@ -36,10 +39,21 @@ sub init()
     ' auth.html frame 8: Sign in on this TV (the account typed with the remote) is the main button
     m.codeButtons.buttons = [{id: "onTV", text: "Sign in on this TV", icon: ""}, {id: "back", text: "Back", icon: ""}]
     m.codeButtons.observeField("pressed", "onButton")
-    ' the chooser as connect-01, at the gutter
-    x = frames().gutter
-    m.top.findNode("listMark").translation = [x, f.markY]
-    m.top.findNode("stateMark").translation = [x, f.markY]
+    ' the chooser aligned with pageX and wordmarks locked at [markX, markY] across all sign-in pages
+    x = f.pageX
+    m.top.findNode("listMark").translation = [f.markX, f.markY]
+    m.top.findNode("stateMark").translation = [f.markX, f.markY]
+    m.page.translation = [f.pageX - frames().gutter, 0]
+    m.top.findNode("listWaitEyebrow").translation = [x, f.chooserWaitEyebrowY]
+    m.top.findNode("listWaitTitle").translation = [x, f.chooserWaitTitleY]
+    m.top.findNode("listWaitRow").translation = [x, f.chooserWaitRowY]
+    setType(m.top.findNode("listWaitEyebrow"), "eyebrow", c.accentStrong)
+    setType(m.top.findNode("listWaitTitle"), "authTitle", c.text)
+    listSpinner = m.top.findNode("listSpinner")
+    if c.accent <> invalid then listSpinner.blendColor = c.accent else listSpinner.blendColor = c.accentStrong
+    listWaitText = m.top.findNode("listWaitText")
+    listWaitText.translation = [64, 0]
+    setType(listWaitText, "lede", c.textSecondary)
     lines = {signedInAs: f.chooserEyebrowY, listTitle: f.chooserTitleY, listBody: f.chooserBodyY, window: f.rowsY, listButtons: f.chooserButtonsY}
     for each id in lines
         m.top.findNode(id).translation = [x, lines[id]]
@@ -48,7 +62,7 @@ sub init()
     setType(m.top.findNode("listTitle"), "authTitle", c.text)
     setType(m.top.findNode("listBody"), "authBody", c.textSecondary)
     ' the rows show inside their room above the buttons, with space for the focus ring
-    m.top.findNode("window").clippingRect = [-60, -40, 1220, f.rowsHeight + 50]
+    m.top.findNode("window").clippingRect = [-60, -40, 1220, f.rowsHeight + 80]
     m.listButtons.buttons = [{id: "refresh", text: "Refresh servers", icon: "refresh"}, {id: "local", text: "Use a local server", icon: ""}]
     m.listButtons.observeField("pressed", "onButton")
     m.page.observeField("pressed", "onButton")
@@ -68,6 +82,7 @@ sub init()
     m.servers = []
     m.focus = 0
     m.inRows = true
+    m.pendingCodeNote = ""
 end sub
 
 sub onActive()
@@ -93,6 +108,11 @@ sub go(stage as string)
     m.poll.control = "stop"
     m.again.control = "stop"
     m.tick.control = "stop"
+    if stage <> "list" then setListLoading(false)
+    if not m.state.visible
+        m.page.status = ""
+        m.page.icon = ""
+    end if
     onActive()
 end sub
 
@@ -132,10 +152,7 @@ sub resume(serverId as string)
     m.tokens = invalid
     m.wanted = serverId
     m.username = storeRead("porticoUser")
-    go("list")
-    m.rows.removeChildrenIndex(m.rows.getChildCount(), 0)
-    m.listButtons.visible = false
-    showWait("Looking for your servers…")
+    prepareServerListView()
     ask("POST", services(), "/v1/sessions/refresh", {refreshToken: storeRead("porticoRefresh")}, "onRenewed")
 end sub
 
@@ -156,15 +173,18 @@ end sub
 sub showCode()
     go("code")
     m.top.findNode("codeHow").text = "Scan the QR code, or visit <b>web.getportico.tv/tv</b> and enter the code. Sign in with Google, Apple, or your Portico Account in the browser."
+    m.pendingCodeNote = ""
     m.codeNote.text = ""
     newCode()
 end sub
 
 ' A new code each time: a secret only this TV knows, whose digest Services keeps, so only this TV
 ' can collect the sign-in the code is approved for.
-sub newCode()
+sub newCode(note = "" as string)
     m.poll.control = "stop"
     m.tv = invalid
+    m.pendingCodeNote = note
+    m.codeNote.text = note
     m.card.code = ""
     m.card.link = ""
     m.card.address = "web.getportico.tv/tv"
@@ -182,7 +202,8 @@ sub onCode(event as object)
         m.poll.control = "start"
         return
     end if
-    m.codeNote.text = ""
+    m.codeNote.text = m.pendingCodeNote
+    m.pendingCodeNote = ""
     m.tv = {id: result.data.id, code: result.data.code, secret: m.secret}
     m.card.code = result.data.code
     m.card.link = result.data.verifyUrlWithCode
@@ -204,7 +225,7 @@ end sub
 sub onPoll()
     if m.stage <> "code" then return
     if m.tv = invalid
-        newCode()
+        newCode(m.pendingCodeNote)
     else
         ask("POST", services(), "/v1/tv-codes/" + m.tv.id + "/redeem", {secret: m.tv.secret}, "onRedeem", {code: m.tv.id})
     end if
@@ -213,18 +234,27 @@ end sub
 sub onRedeem(event as object)
     if late(event) or m.tv = invalid or event.getRoSGNode().ctx.code <> m.tv.id then return
     result = event.getData()
-    if result.ok and result.data.state = "approved" and result.data.tokens <> invalid
+    if result.ok and result.data <> invalid and result.data.state = "approved" and result.data.tokens <> invalid
         m.tokens = result.data.tokens
         m.tv = invalid
         ask("GET", services(), "/v1/account", invalid, "onAccount", {}, "", accountToken())
+    else if result.ok and result.data <> invalid and (result.data.state = "denied" or result.data.state = "declined")
+        newCode("That sign-in was not approved. Here is a new code.")
+    else if result.ok and result.data <> invalid and result.data.state = "expired"
+        newCode()
     else if result.ok
         waitFor(result.data.pollAfterMs)     ' not approved yet
     else if result.status = 0 or result.status = 429 or result.status >= 500
         waitFor(retryDelaySeconds(5, retryAfterOf(result)) * 1000)     ' Services out of reach or rate-limited: ask again with jitter
     else
         ' the code ran out or was turned down: say so, and show a new one
-        if result.error.code = "tv_code_denied" then m.codeNote.text = "That sign-in was not approved. Here is a new code." else m.codeNote.text = ""
-        newCode()
+        errCode = ""
+        if result.error <> invalid and result.error.code <> invalid then errCode = result.error.code
+        if errCode = "tv_code_denied" or errCode = "access_denied"
+            newCode("That sign-in was not approved. Here is a new code.")
+        else
+            newCode()
+        end if
     end if
 end sub
 
@@ -281,10 +311,14 @@ end sub
 
 sub prepareServerListView()
     go("list")
-    m.top.findNode("signedInAs").text = "Signed in as " + m.username
+    eyebrow = ""
+    if m.username <> invalid and m.username <> "" then eyebrow = "Signed in as " + m.username
+    m.top.findNode("signedInAs").text = eyebrow
     m.rows.removeChildrenIndex(m.rows.getChildCount(), 0)
     m.listButtons.visible = false
-    showWait("Looking for your servers…")
+    m.top.findNode("listCount").text = ""
+    m.top.findNode("listHelp").text = ""
+    setListLoading(true, "Looking for your servers…")
 end sub
 
 sub loadServers()
@@ -419,7 +453,7 @@ sub checked()
     if m.allOffline
         m.top.findNode("signedInAs").text = "Your Portico Account is signed in"
         m.top.findNode("listTitle").text = "Your servers aren’t answering"
-        showWait("Portico keeps checking and opens one the moment it answers.")
+        m.top.findNode("listBody").text = "Portico keeps checking and opens one the moment it answers."
         m.top.findNode("listHelp").text = "If one of these is your own server, check that its computer is on and connected. Your Portico Account is still signed in."
         countDown()
         return
@@ -444,9 +478,15 @@ sub checked()
 end sub
 
 sub drawList()
-    m.top.findNode("signedInAs").text = "Signed in as " + m.username
-    showWait("")
+    f = frames().signIn
+    x = f.pageX
+    setListLoading(false)
+    eyebrow = ""
+    if m.username <> invalid and m.username <> "" then eyebrow = "Signed in as " + m.username
+    m.top.findNode("signedInAs").text = eyebrow
+    m.top.findNode("listBody").text = "Choose the server to watch from."
     m.rows.removeChildrenIndex(m.rows.getChildCount(), 0)
+    m.rows.translation = [0, 0]
     y = 0
     for each server in m.servers
         row = m.rows.createChild("ListRow")
@@ -459,15 +499,40 @@ sub drawList()
         row.separator = (y > 0)
         y = y + row.rowHeight
     end for
+    shownH = y
+    if shownH > f.rowsHeight then shownH = f.rowsHeight
+    buttonsY = f.rowsY + shownH + 40
+    if buttonsY > f.chooserButtonsY then buttonsY = f.chooserButtonsY
+    m.listButtons.translation = [x, buttonsY]
+    m.top.findNode("listCount").translation = [x, buttonsY + 96]
+    m.top.findNode("listHelp").translation = [x, buttonsY + 132]
     m.listButtons.visible = true
     m.focus = 0
     m.inRows = true
     focusList()
 end sub
 
+sub setListLoading(on as boolean, text = "" as string)
+    if m.listLoading <> invalid then m.listLoading.visible = on
+    if m.listContent <> invalid then m.listContent.visible = not on
+    if on
+        eyebrow = ""
+        if m.username <> invalid and m.username <> "" then eyebrow = "Signed in as " + m.username
+        m.top.findNode("listWaitEyebrow").text = eyebrow
+        m.top.findNode("listWaitText").text = text
+        if m.listSpin <> invalid then m.listSpin.control = "start"
+    else
+        if m.listSpin <> invalid then m.listSpin.control = "stop"
+    end if
+end sub
+
 sub showWait(text as string)
-    body = m.top.findNode("listBody")
-    if text = "" then body.text = "Choose the server to watch from." else body.text = text
+    if text = ""
+        setListLoading(false)
+        m.top.findNode("listBody").text = "Choose the server to watch from."
+    else
+        setListLoading(true, text)
+    end if
 end sub
 
 sub focusList()
@@ -786,7 +851,7 @@ sub showState(kind as string, why = "" as string, retryAfter = 0 as integer)
     if m.server <> invalid then name = m.server.name
     m.page.footnote = ""
     if kind = "opening"
-        setPage("", "Opening " + name + "…", "Portico is checking that it’s online and signing you in.", [["choose", "Choose another server"]])
+        setPage("spinner", "Opening " + name + "…", "Portico is checking that it’s online and signing you in.", [["choose", "Choose another server"]])
     else if kind = "waiting"
         setPage("warning", "Waiting for " + name, "Portico will connect by itself when it’s back.", [["again", "Check now"], ["choose", "Choose another server"]])
         countDown(retryAfter)
@@ -807,6 +872,9 @@ sub showState(kind as string, why = "" as string, retryAfter = 0 as integer)
 end sub
 
 sub setPage(icon as string, title as string, body as string, buttons as object)
+    m.page.status = ""
+    m.page.statusMore = ""
+    m.page.footnote = ""
     m.page.icon = icon
     m.page.title = title
     m.page.body = body
@@ -835,7 +903,7 @@ end sub
 sub onTick()
     if m.left < 0 then m.left = 0
     words = "Checking again in " + m.left.toStr() + " seconds"
-    if m.stage = "list" then m.top.findNode("listCount").text = words else m.page.footnote = words
+    if m.stage = "list" then m.top.findNode("listCount").text = words else m.page.status = words
     m.left = m.left - 1
 end sub
 
@@ -867,7 +935,7 @@ sub onAgain()
     if m.invitation <> invalid then return      ' a join's pages have no automatic retry
     if m.stage = "waiting" or m.stage = "accounts" or m.stage = "cant"
         m.tick.control = "stop"
-        m.page.footnote = "Checking now…"
+        m.page.status = "Checking now…"
         openServer()
     end if
 end sub
@@ -878,6 +946,11 @@ end sub
 sub onCleanup()
     m.step = m.step + 1
     m.stage = ""
+    setListLoading(false)
+    if m.page <> invalid
+        m.page.status = ""
+        m.page.icon = ""
+    end if
     if m.poll <> invalid then m.poll.control = "stop"
     if m.again <> invalid then m.again.control = "stop"
     if m.tick <> invalid then m.tick.control = "stop"
@@ -891,6 +964,7 @@ end sub
 sub onButton(event as object)
     which = event.getData()
     if which = "onTV"
+        m.pendingCodeNote = ""
         m.codeNote.text = ""
         typeIn("Username or email", "The username or email of your Portico Account.", "", false, "login")
     else if which = "back"

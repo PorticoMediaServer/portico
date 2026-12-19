@@ -151,6 +151,7 @@ sub main()
 
     ' Local discovery card shows spinner status when empty and hides it when servers arrive
     fresh()
+    check("all SignInScreen wordmarks share exact [markX, markY] anchor", m.nodes.doorMark.translation[0] = 120 and m.nodes.doorMark.translation[1] = 72 and m.nodes.localMark.translation[0] = 120 and m.nodes.localMark.translation[1] = 72 and m.nodes.codeMark.translation[0] = 120 and m.nodes.codeMark.translation[1] = 72 and m.nodes.factorMark.translation[0] = 120 and m.nodes.factorMark.translation[1] = 72)
     showLocal()
     check("local screen shows On this network label and discovery status card while empty", m.nodes.nearbyLabel.text = "On this network" and m.nodes.nearbyEmpty.visible = true and m.nodes.nearbyStatus.text = "Looking on this network…" and m.nodes.nearbySpin.control = "start")
     m.discovery = {isSameNode: function(other as object) as boolean : return true : end function}
@@ -224,7 +225,7 @@ function colours() as object
 end function
 
 function frames() as object
-    return {gutter: 0, signIn: {markX: 0, markY: 0, doorTitleY: 0, doorButtonsY: 0, doorNoteY: 0, localTitleY: 0, localBodyY: 0, nearbyLabelY: 0, nearbyRowsY: 0, elsewhereLabelY: 0, localButtonsY: 0, localNoteY: 0, pageX: 0, eyebrowY: 0, titleY: 0, bodyY: 0,
+    return {gutter: 200, signIn: {markX: 120, markY: 72, doorTitleY: 0, doorButtonsY: 0, doorNoteY: 0, localTitleY: 0, localBodyY: 0, nearbyLabelY: 0, nearbyRowsY: 0, elsewhereLabelY: 0, localButtonsY: 0, localNoteY: 0, pageX: 120, eyebrowY: 0, titleY: 0, bodyY: 0,
         buttonsY: 0, noteY: 0, pressY: 0, factorTitleY: 0, factorBodyY: 0, factorBoxesY: 0, cardX: 0, cardY: 0, keysX: 0, keysY: 0}}
 end function
 

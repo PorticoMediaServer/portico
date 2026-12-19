@@ -10,6 +10,9 @@ sub init()
     icon = m.top.findNode("icon")
     icon.blendColor = c.warning
     icon.translation = [x + 28, y + 28]
+    discSpinner = m.top.findNode("discSpinner")
+    discSpinner.blendColor = c.accent
+    discSpinner.translation = [x + 24, y + 24]
     title = m.top.findNode("title")
     setType(title, "display", c.text)
     title.translation = [x - 4, y + 110]
@@ -49,9 +52,18 @@ sub onChange()
     m.top.findNode("body").text = m.top.body
     m.top.findNode("footnote").text = m.top.footnote
     icon = m.top.findNode("icon")
-    icon.visible = (m.top.icon <> "")
+    discSpinner = m.top.findNode("discSpinner")
+    discTurn = m.top.findNode("discTurn")
+    isSpin = (m.top.icon = "spinner")
+    icon.visible = (m.top.icon <> "" and not isSpin)
+    discSpinner.visible = isSpin
     m.top.findNode("disc").visible = (m.top.icon <> "")
-    if m.top.icon <> "" then icon.uri = "pkg:/images/i-" + m.top.icon + "-32.png"
+    if isSpin
+        discTurn.control = "start"
+    else
+        discTurn.control = "stop"
+        if m.top.icon <> "" then icon.uri = "pkg:/images/i-" + m.top.icon + "-32.png"
+    end if
     fitTitle()
 end sub
 

@@ -190,6 +190,65 @@ sub main()
     answer(lastSent(), {ok: false, status: 200, error: {code: "list_key_unknown", message: "Update Portico on this TV to sign in with your Portico Account."}})
     check("unknown signing key shows update stage", m.stage = "update")
 
+    ' BUG-004: wordmarks stay locked at [markX, markY] ([120, 72]) across code, list, and state,
+    ' and chooser + PageState align cleanly with pageX (120) with generous headroom below wordmark
+    fresh()
+    check("codeMark, listMark, stateMark share exact [120, 72] anchor", m.nodes.codeMark.translation[0] = 120 and m.nodes.codeMark.translation[1] = 72 and m.nodes.listMark.translation[0] = 120 and m.nodes.listMark.translation[1] = 72 and m.nodes.stateMark.translation[0] = 120 and m.nodes.stateMark.translation[1] = 72)
+    check("PageState aligns with pageX (120) by offsetting from gutter (200)", m.nodes.page.translation[0] = -80 and m.nodes.page.translation[1] = 0)
+    check("chooser header sits at pageX (120) well clear of wordmark bottom (112)", m.nodes.signedInAs.translation[0] = 120 and m.nodes.signedInAs.translation[1] = 200 and m.nodes.listTitle.translation[1] = 236 and m.nodes.listBody.translation[1] = 336 and m.nodes.window.translation[1] = 412)
+    check("loading state sits vertically balanced at pageX (120)", m.nodes.listWaitEyebrow.translation[0] = 120 and m.nodes.listWaitEyebrow.translation[1] = 396 and m.nodes.listWaitTitle.translation[1] = 432 and m.nodes.listWaitRow.translation[1] = 552)
+
+    ' BUG-004: loading state shows animated spinner + copy while fetching/probing, stops & hides when list renders
+    signedInToServices()
+    check("Looking for your servers shows centered loading group and starts spinner", m.nodes.listLoading.visible = true and m.nodes.listContent.visible = false and m.nodes.listWaitText.text = "Looking for your servers…" and m.nodes.listWaitEyebrow.text = "Signed in as sam" and m.nodes.listSpin.control = "start")
+    listOf([{serverId: "srv_1", name: "One", addresses: [home]}])
+    answer(lastSent(), {ok: true, status: 200, data: {id: "srv_1"}})
+    check("loaded server list stops spinner, hides loading group, and positions buttons cleanly below 1 row", m.nodes.listLoading.visible = false and m.nodes.listContent.visible = true and m.nodes.listSpin.control = "stop" and m.nodes.listButtons.translation[0] = 120 and m.nodes.listButtons.translation[1] = 412 + 84 + 40)
+
+    ' BUG-004: 5+ servers cap button position at chooserButtonsY (828) so nothing clips at 1080p
+    fresh()
+    signedInToServices()
+    listOf([
+        {serverId: "s1", name: "S1", addresses: [home]},
+        {serverId: "s2", name: "S2", addresses: [home]},
+        {serverId: "s3", name: "S3", addresses: [home]},
+        {serverId: "s4", name: "S4", addresses: [home]},
+        {serverId: "s5", name: "S5", addresses: [home]}
+    ])
+    probes = sentTo("/v1/system")
+    for i = 0 to probes.count() - 1
+        answer(probes[i], {ok: true, status: 200, data: {id: "s" + (i + 1).toStr()}})
+    end for
+    check("5+ servers clamp chooser buttons at 828 with help ending inside 1080p", m.nodes.listButtons.translation[1] = 828 and m.nodes.listHelp.translation[1] = 960)
+
+    ' BUG-004: opening interstitial uses spinner icon; waiting/accounts use PageState status spinner; cleanup stops spinners
+    m.focus = 0
+    openServer()
+    check("opening stage shows spinner icon on PageState", m.stage = "opening" and m.nodes.page.icon = "spinner" and m.nodes.page.status = "")
+    answer(lastSent(), {ok: false, status: 0, error: {code: "unreachable", message: ""}})
+    check("waiting stage shows warning icon and animated countdown status line", m.stage = "waiting" and m.nodes.page.icon = "warning" and instr(1, m.nodes.page.status, "Checking again in ") = 1)
+    onCleanup()
+    check("onCleanup stops list spinner and clears PageState spinner/status", m.nodes.listSpin.control = "stop" and m.nodes.page.status = "" and m.nodes.page.icon = "")
+
+    ' BUG-005 parity: activation code decline auto-refreshes a fresh code and preserves status note after onCode succeeds
+    fresh()
+    start()
+    answer(lastSent(), {ok: true, status: 200, data: {id: "tv_dec1", code: "1111-2222", verifyUrl: "https://web.getportico.tv/tv", verifyUrlWithCode: "https://web.getportico.tv/tv?code=1111-2222", pollAfterMs: 5000}})
+    onPoll()
+    answer(lastSent(), {ok: false, status: 410, error: {code: "tv_code_denied", message: "Denied"}})
+    check("tv_code_denied immediately fetches a fresh tv-code and sets decline note", lastSent().path = "/v1/tv-codes" and m.nodes.codeNote.text = "That sign-in was not approved. Here is a new code.")
+    answer(lastSent(), {ok: true, status: 200, data: {id: "tv_dec2", code: "3333-4444", verifyUrl: "https://web.getportico.tv/tv", verifyUrlWithCode: "https://web.getportico.tv/tv?code=3333-4444", pollAfterMs: 5000}})
+    check("decline note survives fresh code arrival while showing the new code", m.nodes.card.code = "3333-4444" and m.nodes.codeNote.text = "That sign-in was not approved. Here is a new code.")
+    ' 200 {state: "denied"} also auto-refreshes with decline note; subsequent expiry clears it
+    onPoll()
+    answer(lastSent(), {ok: true, status: 200, data: {state: "denied"}})
+    answer(lastSent(), {ok: true, status: 200, data: {id: "tv_dec3", code: "5555-6666", verifyUrl: "https://web.getportico.tv/tv", verifyUrlWithCode: "https://web.getportico.tv/tv?code=5555-6666", pollAfterMs: 5000}})
+    check("200 state=denied also fetches fresh code and keeps decline note", m.nodes.card.code = "5555-6666" and m.nodes.codeNote.text = "That sign-in was not approved. Here is a new code.")
+    onPoll()
+    answer(lastSent(), {ok: false, status: 410, error: {code: "tv_code_gone", message: "Expired"}})
+    answer(lastSent(), {ok: true, status: 200, data: {id: "tv_dec4", code: "7777-8888", verifyUrl: "https://web.getportico.tv/tv", verifyUrlWithCode: "https://web.getportico.tv/tv?code=7777-8888", pollAfterMs: 5000}})
+    check("expired code fetches fresh code and clears previous decline note", m.nodes.card.code = "7777-8888" and m.nodes.codeNote.text = "")
+
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub
 
@@ -282,12 +341,13 @@ function api(method as string, path as string, body as dynamic, callback as stri
 end function
 
 function colours() as object
-    return {text: "0xEDF5FAFF", accentStrong: "", danger: "", textTertiary: "", textSecondary: "0xBDCCD6FF"}
+    return {accent: "0x409FD4FF", text: "0xEDF5FAFF", accentStrong: "", danger: "", textTertiary: "", textSecondary: "0xBDCCD6FF"}
 end function
 
 function frames() as object
-    return {gutter: 200, signIn: {markX: 0, markY: 0, pageX: 0, noteY: 0, cardX: 0, cardY: 0, activateTitleBottom: 0, activateBodyY: 0, activateButtonsY: 0, termsY: 0,
-        chooserEyebrowY: 0, chooserTitleY: 0, chooserBodyY: 0, rowsY: 0, rowsHeight: 360, chooserButtonsY: 0}}
+    return {gutter: 200, signIn: {markX: 120, markY: 72, pageX: 120, noteY: 760, cardX: 1060, cardY: 212, activateTitleBottom: 452, activateBodyY: 470, activateButtonsY: 628, termsY: 937,
+        chooserEyebrowY: 200, chooserTitleY: 236, chooserBodyY: 336, rowsY: 412, rowsHeight: 376, chooserButtonsY: 828,
+        chooserWaitEyebrowY: 396, chooserWaitTitleY: 432, chooserWaitRowY: 552, chooserCountY: 924, chooserHelpY: 960}}
 end function
 
 function typeRoles() as object
