@@ -400,15 +400,91 @@ function hasPlayerFocus() as boolean
     return false
 end function
 
+' True when `node` (or any descendant) currently holds SceneGraph focus.
+function nodeInFocusChain(node as dynamic) as boolean
+    if node = invalid then return false
+    t = type(node)
+    if t = "roSGNode" or t = "Node" then return node.isInFocusChain()
+    if node.isInFocusChain <> invalid then return node.isInFocusChain()
+    if node.hasFocus <> invalid then return node.hasFocus()
+    return false
+end function
+
+function playerInFocusChain() as boolean
+    return nodeInFocusChain(m.top)
+end function
+
+' True when the HUD overlay itself owns SceneGraph focus (no modal child or prompt holds focus).
+function hudHasFocus() as boolean
+    if m.failed = true or m.ended = true or m.sheetOpen = true then return false
+    if m.miniGuide <> invalid and m.miniGuide.visible then return false
+    if m.confirm <> invalid and m.confirm.visible then return false
+    if m.notice <> invalid and m.notice.visible then return false
+    if m.finished <> invalid and m.finished.visible then return false
+    if nodeInFocusChain(m.prompt) or nodeInFocusChain(m.unRow) or nodeInFocusChain(m.undoRow) then return false
+    return hasPlayerFocus()
+end function
+
+' Clears active flags on transient prompt rows when HUD controls or another overlay take focus.
+sub deactivatePrompts()
+    if m.prompt <> invalid then m.prompt.active = false
+    if m.unRow <> invalid then m.unRow.active = false
+    if m.undoRow <> invalid then m.undoRow.active = false
+end sub
+
+' Hands focus back to the player (HUD controls when visible, focusStop otherwise) after a prompt
+' that held focus is hidden, without stealing focus from an open Sheet or modal overlay.
+sub restorePlayerFocus(hadFocus as boolean)
+    if not hadFocus then return
+    if m.sheetOpen = true or m.ended = true or m.failed = true then return
+    if m.finished <> invalid and m.finished.visible then return
+    if m.notice <> invalid and m.notice.visible then return
+    if m.miniGuide <> invalid and m.miniGuide.visible then return
+    if m.confirm <> invalid and m.confirm.visible then return
+    takeFocus()
+    if m.controls <> invalid and m.controls.visible then paint()
+end sub
+
+' Hides the Skip prompt and restores focus cleanly if the prompt held focus.
+sub hidePrompt()
+    if m.prompt = invalid then return
+    hadFocus = nodeInFocusChain(m.prompt)
+    m.prompt.visible = false
+    m.prompt.active = false
+    restorePlayerFocus(hadFocus)
+end sub
+
+' Hides the Auto-skip Undo toast and restores focus cleanly if the Undo row held focus.
+sub hideUndo(refocusPrompt = false as boolean)
+    if m.undo = invalid then return
+    hadFocus = nodeInFocusChain(m.undoRow)
+    if m.top <> invalid
+        anim = m.top.findNode("undoRun")
+        if anim <> invalid then anim.control = "stop"
+    end if
+    m.undo.visible = false
+    if m.undoRow <> invalid then m.undoRow.active = false
+    restorePlayerFocus(hadFocus)
+    if refocusPrompt and hadFocus and (m.controls = invalid or not m.controls.visible) then focusPrompt()
+end sub
+
 sub onActive()
     if not m.top.active then return
+    if m.confirm <> invalid and m.confirm.visible and nodeInFocusChain(m.confirm) then return
     takeFocus()
-    if m.finished.visible
-        m.finRow.active = true
-    else if m.notice.visible
+    if m.finished <> invalid and m.finished.visible
+        if m.finStars <> invalid then m.finStars.active = false
+        if m.finRelated <> invalid then m.finRelated.active = false
+        if m.finRow <> invalid then m.finRow.active = true
+    else if m.notice <> invalid and m.notice.visible
         m.notice.active = true
-    else if m.miniGuide.visible
+    else if m.miniGuide <> invalid and m.miniGuide.visible
         m.miniGuide.active = true
+    else if m.controls <> invalid and m.controls.visible
+        deactivatePrompts()
+        paint()
+    else
+        focusPrompt()
     end if
     if m.session = invalid and not m.ended then start()
 end sub
@@ -419,6 +495,7 @@ sub openSheet(model as object)
     m.hide.control = "stop"
     m.controls.visible = false
     hideTrickplay(false)
+    deactivatePrompts()
     m.top.menu = model
 end sub
 
@@ -462,6 +539,22 @@ sub onCloseNow()
         m.miniGuide.active = false
     end if
     if m.confirm <> invalid then m.confirm.visible = false
+    if m.notice <> invalid
+        m.notice.visible = false
+        m.notice.active = false
+    end if
+    if m.prompt <> invalid
+        m.prompt.visible = false
+        m.prompt.active = false
+    end if
+    if m.upNext <> invalid then m.upNext.visible = false
+    if m.unRow <> invalid then m.unRow.active = false
+    if m.undo <> invalid then m.undo.visible = false
+    if m.undoRow <> invalid then m.undoRow.active = false
+    if m.finished <> invalid then m.finished.visible = false
+    if m.finRow <> invalid then m.finRow.active = false
+    if m.finStars <> invalid then m.finStars.active = false
+    if m.finRelated <> invalid then m.finRelated.active = false
     for each timer in [m.report, m.tick, m.hide, m.settle, m.again, m.retry, m.top.findNode("count"), m.top.findNode("sleep"), m.top.findNode("follow")]
         if timer <> invalid then timer.control = "stop"
     end for
@@ -828,7 +921,11 @@ sub onMenuChosen(event as object)
         return
     end if
     if kind = "epi:"
-        if m.queue <> invalid and m.queue.current <> invalid and value <> m.queue.current.entryId then moveQueue("entry", value)
+        if m.queue <> invalid and m.queue.current <> invalid and value <> m.queue.current.entryId
+            moveQueue("entry", value)
+        else
+            raise()
+        end if
         return
     end if
     change = {}
@@ -1243,6 +1340,22 @@ sub leave(tell as boolean)
         m.miniGuide.active = false
     end if
     if m.confirm <> invalid then m.confirm.visible = false
+    if m.notice <> invalid
+        m.notice.visible = false
+        m.notice.active = false
+    end if
+    if m.prompt <> invalid
+        m.prompt.visible = false
+        m.prompt.active = false
+    end if
+    if m.upNext <> invalid then m.upNext.visible = false
+    if m.unRow <> invalid then m.unRow.active = false
+    if m.undo <> invalid then m.undo.visible = false
+    if m.undoRow <> invalid then m.undoRow.active = false
+    if m.finished <> invalid then m.finished.visible = false
+    if m.finRow <> invalid then m.finRow.active = false
+    if m.finStars <> invalid then m.finStars.active = false
+    if m.finRelated <> invalid then m.finRelated.active = false
     for each timer in [m.report, m.tick, m.hide, m.settle, m.again, m.retry, m.top.findNode("count"), m.top.findNode("sleep"), m.top.findNode("follow")]
         if timer <> invalid then timer.control = "stop"
     end for
@@ -1319,12 +1432,16 @@ sub fail(message as string)
     end for
     m.video.control = "stop"
     m.failed = true
+    closeOptions()
     if m.miniGuide <> invalid
         m.miniGuide.visible = false
         m.miniGuide.active = false
     end if
     if m.tools <> invalid then m.tools.visible = true
     if m.confirm <> invalid then m.confirm.visible = false
+    stopCard()
+    hidePrompt()
+    hideUndo()
     cancelScrub()
     m.controls.visible = true
     paint()
@@ -1404,9 +1521,7 @@ sub updatePrompt()
     end if
     stopCard()
     if marker = invalid
-        m.prompt.visible = false
-        m.prompt.active = false
-        if not hasPlayerFocus() and not m.controls.visible then takeFocus()
+        hidePrompt()
         return
     end if
     words = {intro: "Skip intro", recap: "Skip recap", credits: "Skip credits", outro: "Skip outro", commercial: "Skip ad"}
@@ -1425,14 +1540,25 @@ sub placePrompt()
     m.prompt.translation = [m.f.right - width, m.f.promptBottom - 72]
 end sub
 
-' The prompt takes focus by itself only while no control has it (the overlay is down).
+' The prompt takes focus by itself only while no control or modal overlay has it (the overlay is down).
 sub focusPrompt()
-    if m.controls.visible or m.failed or not m.top.isInFocusChain() then return
-    if m.undo.visible
+    if m.controls.visible or m.failed or m.ended or m.sheetOpen = true then return
+    if m.miniGuide <> invalid and m.miniGuide.visible then return
+    if m.confirm <> invalid and m.confirm.visible then return
+    if m.notice <> invalid and m.notice.visible then return
+    if m.finished <> invalid and m.finished.visible then return
+    if not playerInFocusChain() then return
+    if m.undo <> invalid and m.undo.visible
+        if m.unRow <> invalid then m.unRow.active = false
+        if m.prompt <> invalid then m.prompt.active = false
         m.undoRow.active = true
-    else if m.upNext.visible
+    else if m.upNext <> invalid and m.upNext.visible
+        if m.undoRow <> invalid then m.undoRow.active = false
+        if m.prompt <> invalid then m.prompt.active = false
         m.unRow.active = true
-    else if m.prompt.visible
+    else if m.prompt <> invalid and m.prompt.visible
+        if m.undoRow <> invalid then m.undoRow.active = false
+        if m.unRow <> invalid then m.unRow.active = false
         m.prompt.active = true
     end if
 end sub
@@ -1465,16 +1591,26 @@ sub onPrompt(event as object)
         m.dismissed["next"] = true
         stopCard()
         m.promptKey = ""
-        takeFocus()
+        if not hasPlayerFocus() then takeFocus()
+        if m.controls <> invalid and m.controls.visible then paint()
         return
     end if
     marker = activeMarker(m.video.position)
-    if marker = invalid then return
-    m.prompt.visible = false
-    m.prompt.active = false
-    takeFocus()
+    hadControls = (m.controls <> invalid and m.controls.visible)
+    stopCard()
+    hidePrompt()
+    m.promptKey = ""
+    if not hasPlayerFocus() then takeFocus()
+    if marker = invalid
+        if hadControls then paint()
+        return
+    end if
     skipTo(marker)
-    lower()
+    if hadControls
+        raise()
+    else
+        lower()
+    end if
 end sub
 
 ' --- the profile's playback settings --------------------------------------------------------
@@ -1520,7 +1656,7 @@ sub skipTo(marker as object)
     target = marker.endMs / 1000
     if marker.type <> "credits" and marker.type <> "outro" then target = target - 1
     if target < marker.startMs / 1000 then target = marker.startMs / 1000
-    m.prompt.visible = false
+    hidePrompt()
     m.promptKey = ""
     m.pending = target
     applySeek()
@@ -1552,21 +1688,25 @@ end sub
 
 sub onUndoRun(event as object)
     if event.getData() <> "stopped" then return
-    m.undo.visible = false
-    m.undoRow.active = false
-    if m.undoRow.isInFocusChain() then takeFocus()
+    hideUndo(true)
 end sub
 
 sub onUndo()
-    m.top.findNode("undoRun").control = "stop"
-    m.undo.visible = false
-    m.undoRow.active = false
-    takeFocus()
-    if m.undoMarker = invalid then return
+    hadControls = (m.controls <> invalid and m.controls.visible)
+    hideUndo()
+    if not hasPlayerFocus() then takeFocus()
+    if m.undoMarker = invalid
+        if hadControls then paint()
+        return
+    end if
     m.pending = m.undoMarker.startMs / 1000
     m.undoMarker = invalid
     applySeek()
-    lower()
+    if hadControls
+        raise()
+    else
+        lower()
+    end if
 end sub
 
 ' --- the wait before the next title --------------------------------------------------------
@@ -1584,11 +1724,16 @@ end sub
 
 ' Puts the Up next card away, and any count it was running.
 sub stopCard()
-    m.top.findNode("count").control = "stop"
+    hadFocus = nodeInFocusChain(m.unRow)
+    if m.top <> invalid
+        count = m.top.findNode("count")
+        if count <> invalid then count.control = "stop"
+    end if
     m.counting = false
     m.cardMode = ""
-    m.upNext.visible = false
+    if m.upNext <> invalid then m.upNext.visible = false
     if m.unRow <> invalid then m.unRow.active = false
+    restorePlayerFocus(hadFocus)
 end sub
 
 sub countDown(seconds as integer)
@@ -1774,7 +1919,7 @@ sub paintLive()
 end sub
 
 sub paintGoLive(c as object, goLiveNode as object)
-    on = (m.focus = -1)
+    on = (m.focus = -1 and hudHasFocus())
     if on then m.top.findNode("goLivePlate").blendColor = c.glassOn else m.top.findNode("goLivePlate").blendColor = c.glass
     pillRing = m.top.findNode("pillRing")
     if on
@@ -1816,8 +1961,9 @@ sub drawTools()
 end sub
 
 sub paintTools()
+    hudFocused = hudHasFocus()
     for i = 0 to m.toolSpecs.count() - 1
-        m.toolSpecs[i].node.on = (m.focus = -2 and i = m.toolFocus)
+        m.toolSpecs[i].node.on = (m.focus = -2 and i = m.toolFocus and hudFocused)
     end for
 end sub
 
@@ -1838,6 +1984,7 @@ sub pressTool(kind as string)
     else if kind = "booked"
         m.hide.control = "stop"       ' the controls stay up under the question
         m.confirm.model = recordingConfirm(p.title, m.liveBooking)
+        paint()
     else
         openMore()
     end if
@@ -1937,6 +2084,7 @@ sub openMiniGuide()
     m.hide.control = "stop"
     m.controls.visible = false
     hideTrickplay(false)
+    deactivatePrompts()
     m.tools.visible = false
     m.miniGuide.lineup = m.top.item.lineup
     m.miniGuide.current = ""
@@ -2120,16 +2268,27 @@ sub hideAll()
         m.notice.visible = false
         m.notice.active = false
     end if
-    m.top.findNode("count").control = "stop"
+    if m.finished <> invalid then m.finished.visible = false
+    if m.finRow <> invalid then m.finRow.active = false
+    if m.finStars <> invalid then m.finStars.active = false
+    if m.finRelated <> invalid then m.finRelated.active = false
+    if m.top <> invalid
+        count = m.top.findNode("count")
+        if count <> invalid then count.control = "stop"
+        undoRun = m.top.findNode("undoRun")
+        if undoRun <> invalid then undoRun.control = "stop"
+    end if
     m.counting = false
     m.cardMode = ""
-    m.undo.visible = false
+    if m.undo <> invalid then m.undo.visible = false
     if m.undoRow <> invalid then m.undoRow.active = false
     m.controls.visible = false
     hideTrickplay(false)
-    m.prompt.visible = false
-    m.prompt.active = false
-    m.upNext.visible = false
+    if m.prompt <> invalid
+        m.prompt.visible = false
+        m.prompt.active = false
+    end if
+    if m.upNext <> invalid then m.upNext.visible = false
     if m.unRow <> invalid then m.unRow.active = false
     m.promptKey = ""
     takeFocus()
@@ -2160,7 +2319,7 @@ sub showUpNext(marker as dynamic, mode as string)
     m.unRow.buttons = buttons
     layoutCard()
     m.upNext.visible = true
-    m.prompt.visible = false
+    hidePrompt()
 end sub
 
 ' The frame's card: 26 in from its edges, the words 24 after the 256 wide still and set on its
@@ -2223,6 +2382,8 @@ sub ended()
         m.promptKey = ""
         m.controls.visible = false
         hideTrickplay(false)
+        hideUndo()
+        hidePrompt()
         if passoutCheckDue()
             showUpNext(invalid, "still")
         else if pref("playback.autoplayNext") <> true
@@ -2348,7 +2509,11 @@ end sub
 ' --- the controls ---------------------------------------------------------------------------
 
 sub raise()
-    if m.sheetOpen = true or m.miniGuide.visible then return
+    if m.sheetOpen = true or m.miniGuide.visible or m.failed = true or m.ended = true then return
+    if m.finished <> invalid and m.finished.visible then return
+    if m.notice <> invalid and m.notice.visible then return
+    if m.confirm <> invalid and m.confirm.visible then return
+    deactivatePrompts()
     if not hasPlayerFocus() then takeFocus()
     m.controls.visible = true
     m.hide.control = "stop"
@@ -2364,7 +2529,10 @@ sub showControls()
 end sub
 
 sub lower()
-    if m.miniGuide.visible or m.sheetOpen = true then return       ' chrome is already hidden while a sheet or mini-guide is open
+    if m.miniGuide.visible or m.sheetOpen = true or m.ended = true then return       ' chrome is already hidden while a sheet or mini-guide is open
+    if m.confirm <> invalid and m.confirm.visible then return
+    if m.finished <> invalid and m.finished.visible then return
+    if m.notice <> invalid and m.notice.visible then return
     if m.video.state = "paused" or m.scrub or m.failed then return     ' paused, a scrub waiting, or failed: the controls stay
     ' still catching up after a jump: the controls stay, and their time runs again once the picture plays
     if m.video.state = "buffering" or m.pending >= 0 then return
@@ -2423,7 +2591,8 @@ sub paint()
     now = m.video.position
     position = now
     if m.pending >= 0 then position = m.pending
-    seeking = (m.focus = -1)      ' -2 is the Watch Together pill
+    hudFocused = hudHasFocus()
+    seeking = (m.focus = -1 and hudFocused)      ' -2 is the Watch Together pill
     ' the seek bar: played, and while a scrub waits the stretch it would skip, lighter, with a tick where the picture is
     trackY = m.f.barY
     height = 8
@@ -2467,7 +2636,7 @@ sub paint()
     m.ring.visible = false
     for i = m.firstTransport to m.firstPill - 1
         spot = m.row[i]
-        on = (i = m.focus and not m.scrub)
+        on = (i = m.focus and not m.scrub and hudFocused)
         if spot.kind = "play"
             if paused then spot.icon.uri = "pkg:/images/i-play-40.png" else spot.icon.uri = "pkg:/images/i-pause-40.png"
             spot.plate.blendColor = c.text
@@ -2498,7 +2667,7 @@ sub paint()
     pillRing.visible = false
     for i = m.firstPill to m.row.count() - 1
         pill = m.row[i]
-        if i = m.focus and not m.scrub
+        if i = m.focus and not m.scrub and hudFocused
             pill.plate.blendColor = c.glassOn
             pill.value.color = c.text
             out = metrics().focusSpread + 6
@@ -2514,7 +2683,7 @@ sub paint()
     end for
     if m.firstTransport > 0
         episodes = m.row[0]
-        if m.focus = 0 and not m.scrub
+        if m.focus = 0 and not m.scrub and hudFocused
             episodes.plate.blendColor = c.glassOn
             out = metrics().focusSpread + 6
             pillRing.translation = [episodes.x - out, m.f.buttonsY + 12 - out]
@@ -2537,7 +2706,7 @@ sub paint()
     end if
     if m.group <> invalid
         paintPill()
-        if m.focus = -2
+        if m.focus = -2 and hudFocused
             out = metrics().focusSpread + 6
             pillRing.translation = [m.top.findNode("pill").translation[0] - out, m.top.findNode("pill").translation[1] - out]
             pillRing.width = m.pillWidth + out * 2
@@ -2723,6 +2892,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
             cancelScrub()
             raise()
         else if m.controls.visible and m.video.state <> "paused"
+            m.hide.control = "stop"
             m.controls.visible = false
             hideTrickplay(false)
             m.focus = m.playIndex
@@ -2965,7 +3135,10 @@ sub switchTo(entry as object)
     m.followed = invalid
     m.switchingEntryId = entry.entryId
     m.failed = false
-    if m.notice <> invalid then m.notice.visible = false
+    if m.notice <> invalid
+        m.notice.visible = false
+        m.notice.active = false
+    end if
     m.atEnd = false
     stopSession()
     hideAll()

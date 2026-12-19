@@ -35,6 +35,10 @@ echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/miniguide.brs components/screens/MiniGuide.brs components/kit/Hold.brs source/Theme.brs source/Present.brs source/Live.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# ButtonRow focus release on deactivate/hide and hidden-state key guard (BUG-064).
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/buttonrow.brs components/kit/ButtonRow.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # Watch Together's rules: codes, who may control, keeping in step, what a newer room changes.
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/together.brs source/Together.brs 2>&1) || true
 echo "$out" | tail -20

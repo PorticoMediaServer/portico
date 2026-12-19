@@ -10,6 +10,11 @@ sub init()
     setType(m.top.findNode("body"), "body", c.textSecondary)
     m.buttons = m.top.findNode("buttons")
     m.buttons.observeField("pressed", "onPressed")
+    m.top.observeField("visible", "onVisible")
+end sub
+
+sub onVisible()
+    if not m.top.visible and m.buttons <> invalid then m.buttons.active = false
 end sub
 
 ' The panel sits in the middle of the screen, as tall as its words; the buttons end at its right.
