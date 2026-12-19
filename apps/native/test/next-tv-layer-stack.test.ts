@@ -552,6 +552,28 @@ test('Android TV: a page\'s start ask and a return to its opener go on the next 
     const returned: string[] = [];
     assert.equal(afterLayerChange(() => {returned.push('card'); return true;}), true);
     assert.deepEqual(returned, [], 'a return to the opener waits a frame too'); frames.shift()!(); assert.deepEqual(returned, ['card']);
+    // Layer-host claim and TV page Modal release also wait a frame on Android TV so opening a route
+    // from a modal (e.g. Profile & Server sheet -> Switch server) never asks in the uncover commit.
+    const registry = createFocusRegistry(), hostAsked: string[] = [], stack = createTVLayerStack(registry, clock());
+    stack.sync([{key: 'page', host: () => ({requestTVFocus() {hostAsked.push('page');}})}]);
+    stack.sync([{key: 'page'}, {key: 'route:servers', host: () => ({requestTVFocus() {hostAsked.push('route-host');}})}]);
+    assert.deepEqual(hostAsked, [], 'Android TV defers layer-host claim to the next frame');
+    assert.equal(frames.length, 1);
+    frames.shift()!();
+    assert.deepEqual(hostAsked, ['route-host'], 'layer-host claim runs on the next frame');
+    stack.dispose();
+    let pageId = 'page';
+    const entered: string[] = [];
+    const offPage = provideTVPage({identity: () => pageId, enter: () => {entered.push('enter');}});
+    try {
+      const lease = holdTVPageModal();
+      pageId = 'route:servers';
+      lease.release();
+      assert.deepEqual(entered, [], 'Android TV defers modal-close page entry to the next frame');
+      assert.equal(frames.length, 1);
+      frames.shift()!();
+      assert.deepEqual(entered, ['enter'], 'modal-close page entry runs on the next frame');
+    } finally {offPage();}
   } finally {deferStartFocus(false); (globalThis as any).requestAnimationFrame = raf;}
 });
 

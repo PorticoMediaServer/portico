@@ -7,7 +7,7 @@ import {Icon, type IconName} from '../Icon';
 import {useTheme} from '../theme';
 
 type TVAccountRowProps = Pick<FocusableProps,
-  'focusId' | 'preferredFocus' | 'disabled' | 'accessibilityLabel' | 'accessibilityState' | 'onPress' | 'nextFocusDown'> & {
+  'focusId' | 'preferredFocus' | 'disabled' | 'accessibilityLabel' | 'accessibilityState' | 'onPress' | 'nextFocusUp' | 'nextFocusDown' | 'nextFocusRight'> & {
   /** The row's own focus stop, for a control beside it that points Left back at it. */
   rowRef?: React.Ref<View>;
   title: string; detail: string; icon: IconName; badge?: string; children?: React.ReactNode;
