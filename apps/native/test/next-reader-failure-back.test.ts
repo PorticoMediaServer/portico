@@ -188,7 +188,7 @@ test(`a ${at} failure keeps Retry and the native Back reachable`, async () => {
   assert.ok(state, `the ${at} rejection keeps the existing StateView`);
   assert.equal(state!.props.primaryAction.id, 'retry', 'Retry stays the existing primary action');
   assert.equal(state!.props.primaryAction.label, defaultI18n.t('next.states.tryAgain'));
-  assert.equal(state!.props.primaryAction.disabled, at === 'progress', 'only a pre-session failure can open another session');
+  assert.equal(state!.props.primaryAction.disabled, false, 'Retry stays enabled while viewer authority holds');
   const back = byTestID(display.tree, 'native-read-host-back');
   assert.ok(back, `the ${at} failure keeps a native Back outside the guest`);
   back!.props.onPress();
@@ -467,13 +467,53 @@ test('RD-7: when the server ends the session mid-read, the reader says so with O
   await view.host.unmount();
 });
 
-test('RD-7: a session retired for any other reason keeps the plain failed page (no Open again)', async () => {
+test('RD-7: a session retired for any other reason keeps the plain failed page (no Open again) and lets Retry reopen once while authority holds', async () => {
   const fixture = await harness({at: 'none'});
   const view = mount(fixture.ReadNativeHost, propsFor(fixture.context, {onBack: () => {}}));
   await act(async () => {await view.host.mount(); await new Promise<void>(resolve => setImmediate(resolve));});
-  await act(async () => {fixture.endSession('forbidden'); await new Promise<void>(resolve => setImmediate(resolve));});
+  assert.equal(fixture.openCalls, 1);
+  await act(async () => {fixture.endSession('response_size'); await new Promise<void>(resolve => setImmediate(resolve));});
   const state = byType(view.tree, 'StateView');
   assert.ok(state); assert.equal(state!.props.title, defaultI18n.t('next.states.pageFailed'));
-  assert.equal(state!.props.primaryAction.id, 'retry'); assert.equal(state!.props.primaryAction.disabled, true, 'a retired owner is not retried');
+  assert.equal(state!.props.primaryAction.id, 'retry');
+  assert.equal(state!.props.primaryAction.disabled, false, 'Try again is enabled while viewer authority still holds');
+  const retry = state!.props.primaryAction.onPress;
+  await act(async () => {retry(); retry(); await new Promise<void>(resolve => setImmediate(resolve)); await new Promise<void>(resolve => setImmediate(resolve));});
+  assert.equal(fixture.openCalls, 2, 'Try again reopens once from a retired reader failure');
+  assert.ok(byType(view.tree, 'NativeReadingGuestHost'), 'reader mounts again after retry');
   await view.host.unmount();
+});
+
+test('a progress failure Retry disposes the failed session and reopens cleanly', async () => {
+  const fixture = await harness({at: 'progress'});
+  const view = mount(fixture.ReadNativeHost, propsFor(fixture.context, {onBack: () => {}}));
+  try {
+    await act(async () => {await view.host.mount(); await new Promise<void>(resolve => setImmediate(resolve));});
+    const state = byType(view.tree, 'StateView');
+    assert.ok(state);
+    assert.equal(state!.props.primaryAction.id, 'retry');
+    assert.equal(state!.props.primaryAction.disabled, false, 'Try again stays enabled after a progress load failure');
+    assert.equal(fixture.openCalls, 1);
+    fixture.setFailureAt('none');
+    await act(async () => {state!.props.primaryAction.onPress(); await new Promise<void>(resolve => setImmediate(resolve)); await new Promise<void>(resolve => setImmediate(resolve));});
+    assert.equal(fixture.openCalls, 2, 'Retry opens a fresh session');
+    assert.equal(fixture.disposals.filter(value => value === 'session').length, 1, 'previous failed session is closed once');
+    assert.ok(byType(view.tree, 'NativeReadingGuestHost'), 'retried reader reaches ready guest');
+  } finally {await view.host.unmount();}
+});
+
+test('revoking viewer authority disables Retry and prevents reopening', async () => {
+  const fixture = await harness({at: 'none'});
+  const view = mount(fixture.ReadNativeHost, propsFor(fixture.context, {onBack: () => {}}));
+  try {
+    await act(async () => {await view.host.mount(); await new Promise<void>(resolve => setImmediate(resolve));});
+    assert.equal(fixture.openCalls, 1);
+    await act(async () => {fixture.setCurrent(false); await new Promise<void>(resolve => setImmediate(resolve));});
+    const state = byType(view.tree, 'StateView');
+    assert.ok(state);
+    assert.equal(state!.props.primaryAction.id, 'retry');
+    assert.equal(state!.props.primaryAction.disabled, true, 'revoked viewer authority disables Try again');
+    await act(async () => {state!.props.primaryAction.onPress(); await new Promise<void>(resolve => setImmediate(resolve));});
+    assert.equal(fixture.openCalls, 1, 'revoked authority cannot reopen a session');
+  } finally {await view.host.unmount();}
 });

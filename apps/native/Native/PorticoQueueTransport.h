@@ -64,9 +64,26 @@ static BOOL PorticoBulkMetadataPreview(NSURLRequest *wire) {
  return [wire.HTTPMethod isEqualToString:@"POST"]&&[wire.URL.path isEqualToString:@"/v1/metadata/bulk/preview"]&&wire.URL.query==nil;
 }
 
-static NSDictionary *PorticoQueueResponseHeaders(NSHTTPURLResponse *response) {
+static BOOL PorticoResponseHasContentEncoding(NSHTTPURLResponse *response) {
+ for(id key in response.allHeaderFields){
+  if([[key description] caseInsensitiveCompare:@"Content-Encoding"]==NSOrderedSame){
+   NSString *value=[[response.allHeaderFields[key] description] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+   return value.length>0&&[value caseInsensitiveCompare:@"identity"]!=NSOrderedSame;
+  }
+ }
+ return NO;
+}
+// NSURLSession transparently decompresses gzip/deflate/br response bodies while keeping the
+// wire Content-Encoding and compressed Content-Length in allHeaderFields. Strip both on decoded
+// non-HEAD responses (matching Android OkHttp) so callers never compare wire length to decoded bytes.
+static NSDictionary *PorticoQueueResponseHeaders(NSHTTPURLResponse *response,BOOL stripDecodedBodyHeaders) {
+ BOOL encoded=stripDecodedBodyHeaders&&PorticoResponseHasContentEncoding(response);
  NSMutableDictionary *headers=[NSMutableDictionary dictionary];
- for(id key in response.allHeaderFields)headers[[key description]]=[response.allHeaderFields[key] description];
+ for(id key in response.allHeaderFields){
+  NSString *name=[key description];
+  if(encoded&&([name caseInsensitiveCompare:@"Content-Encoding"]==NSOrderedSame||[name caseInsensitiveCompare:@"Content-Length"]==NSOrderedSame))continue;
+  headers[name]=[response.allHeaderFields[key] description];
+ }
  return headers;
 }
 
@@ -278,7 +295,7 @@ static NSDictionary *PorticoQueueResponseHeaders(NSHTTPURLResponse *response) {
   else{
    self.response=response;self.streamOpened=YES;
    PorticoTransportResolve resolve=self.resolve;self.resolve=nil;self.reject=nil;
-   resolve(@{@"status":@(response.statusCode),@"headers":PorticoQueueResponseHeaders(response)});
+   resolve(@{@"status":@(response.statusCode),@"headers":PorticoQueueResponseHeaders(response,YES)});
   }
  }
  if(ready.count)[PorticoQueueTransport launchRequests:ready];
@@ -373,7 +390,7 @@ static NSDictionary *PorticoQueueResponseHeaders(NSHTTPURLResponse *response) {
  }else if(failure){self.reject(self.failureCode?:@"queue_transport",failure,nil);}else{
   NSString *body=self.binaryResponse?[self.data base64EncodedStringWithOptions:0]:[[NSString alloc] initWithData:self.data encoding:NSUTF8StringEncoding];
   if(!body||!self.response){self.reject(@"queue_transport",@"Invalid queue response.",nil);}else{
-   self.resolve(@{@"status":@(self.response.statusCode),@"headers":PorticoQueueResponseHeaders(self.response),self.binaryResponse?@"bodyBase64":@"body":body});
+   self.resolve(@{@"status":@(self.response.statusCode),@"headers":PorticoQueueResponseHeaders(self.response,![self.wire.HTTPMethod isEqualToString:@"HEAD"]),self.binaryResponse?@"bodyBase64":@"body":body});
   }
  }
  self.resolve=nil;self.reject=nil;self.task=nil;self.streamDriver=nil;self.wire=nil;self.data=nil;self.response=nil;

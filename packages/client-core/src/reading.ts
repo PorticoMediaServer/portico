@@ -355,16 +355,23 @@ async function received(pending: Promise<Response>, signal: AbortSignal): Promis
   });
 }
 
+/** RFC 9110 §8.6: Content-Length is the encoded wire length, so when a server or
+ * proxy compressed the body (gzip/br/deflate) and fetch/NSURLSession decoded it,
+ * compare Content-Length only for identity responses while still enforcing max/exact. */
+function responseEncoded(response: Response): boolean {
+  const encoding = response.headers.get('Content-Encoding')?.trim().toLowerCase();
+  return !!encoding && encoding !== 'identity';
+}
 /** Bounded streaming consumption; cancellation also works with a stalled body. */
 async function text(response: Response, max: number, check: () => void): Promise<Uint8Array> {
-  const declared = response.headers.get('Content-Length');
+  const declared = responseEncoded(response) ? null : response.headers.get('Content-Length');
   if (declared !== null && (!/^\d+$/.test(declared) || !integer(Number(declared), 0, max))) { await discard(response); return fail('response_size'); }
   const out = new TextEncoder().encode(await response.text());
   check();
   return out.length > max ? fail('response_size') : out;
 }
 async function bytes(response: Response, max: number, signal: AbortSignal, check: () => void, exact?: number): Promise<Uint8Array> {
-  const declared = response.headers.get('Content-Length');
+  const declared = responseEncoded(response) ? null : response.headers.get('Content-Length');
   if (declared !== null && (!/^\d+$/.test(declared) || !integer(Number(declared), 0, max) || (exact !== undefined && Number(declared) !== exact))) {
     await discard(response); return fail('response_size');
   }
