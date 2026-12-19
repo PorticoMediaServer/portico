@@ -6,7 +6,7 @@ sub init()
     m.rail = m.top.findNode("rail")
     m.screen = invalid
     m.task = createObject("roSGNode", "ApiTask")
-    m.global.addFields({api: m.task, origin: "", pageShownAgain: 0})
+    m.global.addFields({api: m.task, origin: "", pageShownAgain: 0, homeDirty: 0})
     m.task.observeField("signInEnded", "onSignInEnded")
     m.task.observeField("routeChanged", "onRouteChanged")
     m.task.observeField("logEntry", "onTaskLog")
@@ -512,7 +512,17 @@ sub onAudioOpen(event as object)
     onOpen(event)
 end sub
 
+sub bumpHomeDirty()
+    if m.global = invalid then return
+    if type(m.global) = "roSGNode" or type(m.global) = "Node"
+        if m.global.hasField("homeDirty") then m.global.homeDirty = m.global.homeDirty + 1
+    else if m.global.homeDirty <> invalid
+        m.global.homeDirty = m.global.homeDirty + 1
+    end if
+end sub
+
 sub onAudioClosed()
+    bumpHomeDirty()
     m.top.findNode("audioPlayer").visible = false
     m.rail.visible = true
     showCard()
@@ -575,6 +585,7 @@ function focusedLeaf() as dynamic
 end function
 
 sub onPlayerClosed()
+    bumpHomeDirty()
     m.rail.visible = true
     pop()
     showCard()

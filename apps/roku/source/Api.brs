@@ -26,14 +26,34 @@ function api(method as string, path as string, body as dynamic, callback as stri
         if ctx.accept <> invalid then req.accept = ctx.accept
     end if
     m.global.api.request = req
+    if method <> "GET" and method <> "HEAD" then markHomeDirty()
     return reply
 end function
+
+' Marks Home stale after state/content mutations so Back-to-Home refreshes only when data changed.
+sub markHomeDirty()
+    if m.global = invalid then return
+    if type(m.global) = "roSGNode" or type(m.global) = "Node"
+        if m.global.hasField("homeDirty") then m.global.homeDirty = m.global.homeDirty + 1
+    else if m.global.homeDirty <> invalid
+        m.global.homeDirty = m.global.homeDirty + 1
+    end if
+end sub
 
 ' Where a picture lives, with the size it will be drawn at so the server can send its small copy.
 function imageUrl(path as dynamic, w as integer, h as integer) as string
     if path = invalid or path = "" then return ""
     if left(path, 7) = "http://" or left(path, 8) = "https://" then return path
     return m.global.origin + path + "?w=" + w.toStr() + "&h=" + h.toStr()
+end function
+
+' Where a picture lives at one of the server's two sharp tiers ("small" = 500px, "large" = 1920px).
+function imageSizeUrl(path as dynamic, size as string) as string
+    if path = invalid or path = "" then return ""
+    if left(path, 7) = "http://" or left(path, 8) = "https://" then return path
+    sep = "?"
+    if instr(1, path, "?") > 0 then sep = "&"
+    return m.global.origin + path + sep + "size=" + size
 end function
 
 ' A cover's colour for the room behind it: the server's small preblurred copy (ambient-v2, the

@@ -1,7 +1,7 @@
 import {serverPath} from '../query/server-api.ts';
 import {retryAfterSecondsFrom, type AuthRecovery, type HttpLocalApi} from '../index.ts';
 import {ambientArtworkSource, type AmbientArtworkIdentity} from './ambient.ts';
-import {artworkRenditionFor} from './renditions.ts';
+import {artworkRenditionFor, artworkSlotFor, type ArtworkSlotName} from './renditions.ts';
 import type {ArtworkFailure} from './scheduler.ts';
 import type {ProfileAvatar} from '../identity-restrictions.ts';
 import {throwIfAborted} from '../abort-lifetime.ts';
@@ -11,19 +11,22 @@ import {throwIfAborted} from '../abort-lifetime.ts';
  * requested by name and token, so each picture downloads once per slot. */
 /** A picture on the rebuilt server: named by a long hash, never changing, fetched with no token. */
 const pictureAddress = /^\/v1\/images\/[A-Za-z0-9_-]{1,128}$/;
-const sizedPicture = /^\/v1\/images\/[A-Za-z0-9_-]{1,128}\?w=\d{1,5}&h=\d{1,5}$/;
-export function foregroundArtwork(url: string | undefined, pixels: number, aspect: number, identity: AmbientArtworkIdentity) {
+const sizedPicture = /^\/v1\/images\/[A-Za-z0-9_-]{1,128}\?(?:size=(?:small|large)|w=\d{1,5}&h=\d{1,5})$/;
+export function foregroundArtwork(url: string | undefined, pixels: number, aspect: number, identity: AmbientArtworkIdentity, tier?: ArtworkSlotName) {
   if (url && pictureAddress.test(url)) {
-    // The server keeps a small and a large size and sends the one that covers the box asked for.
-    // Sizes are asked in steps of 160 so a card that grows a little reuses what is cached.
-    const ratio = aspect > 0 && Number.isFinite(aspect) ? aspect : 1, width = Math.max(160, Math.ceil(pixels / 160) * 160);
-    const selected = `${url}?w=${width}&h=${Math.ceil(width / ratio)}`;
+    // Canonical 2-tier policy (PR A #5527): strictly ?size=small (500px) or ?size=large (1920px),
+    // ensuring 100% HTTP and in-memory cache reuse across Home, Library, Search, and Detail.
+    const ratio = aspect > 0 && Number.isFinite(aspect) ? aspect : 1;
+    const slot: ArtworkSlotName = tier ?? artworkSlotFor(undefined, {width: pixels, height: pixels / ratio, dpr: 1});
+    const selected = `${url}?size=${slot}`;
     return {url: selected, cacheKey: JSON.stringify([identity.serverId, selected])};
   }
   // The accepted ambient parser also validates selected route, digest and query identity.
   if (!ambientArtworkSource(url, identity)) return undefined;
   const ratio = aspect > 0 && Number.isFinite(aspect) ? aspect : 1;
-  const selected = artworkRenditionFor(url!, {width: pixels, height: pixels / ratio, dpr: 1}).url;
+  const selected = tier
+    ? artworkRenditionFor(url!, tier === 'small' ? {width: 1, height: 1, dpr: 1} : {width: 1920, height: 1080, dpr: 1}).url
+    : artworkRenditionFor(url!, {width: pixels, height: pixels / ratio, dpr: 1}).url;
   return {url: selected, cacheKey: JSON.stringify([identity.serverId, identity.viewerId, identity.authorityKey, selected])};
 }
 /** A member's profile picture, as the rebuilt profile answer names it for People (`?v=…&member=…`), at one of the

@@ -45,7 +45,7 @@ export type ArtworkRendition = Readonly<{
 }>;
 
 const slotPattern = /^([1-9]\d{0,4})x([1-9]\d{0,4})\.(\d{1,9})\.([0-9a-f]{16})$/;
-const descriptorKeys = new Set(['sd', 'ld', 'w', 'size', 'r']);
+const descriptorKeys = new Set(['sd', 'ld', 'w', 'h', 'size', 'r']);
 
 function parseSlot(value: string | null): ArtworkSlot | undefined {
   const match = value ? slotPattern.exec(value) : null;
@@ -104,4 +104,18 @@ export function artworkRenditionFor(url: string, box: ArtworkBox): ArtworkRendit
   params.sort();
   const out = path + '?' + params.toString();
   return chosen ? {url: out, slot, width: chosen.width, height: chosen.height, bytes: chosen.bytes} : {url: out, slot};
+}
+
+/**
+ * Canonicalizes a server artwork URL onto one of the server's two sharp tiers (`small` = 500px,
+ * `large` = 1920px), stripping any legacy `?w=&h=` or slot descriptors so all surfaces share
+ * identical HTTP and memory cache keys.
+ */
+export function artworkSizeUrl(url: string, size: ArtworkSlotName): string {
+  const [path, query = ''] = url.split('?');
+  const params = new URLSearchParams(query);
+  for (const key of descriptorKeys) params.delete(key);
+  params.set('size', size);
+  params.sort();
+  return path + '?' + params.toString();
 }

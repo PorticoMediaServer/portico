@@ -22,6 +22,8 @@ export function heroBackdropPixels(width: number, platform: string, sizeClass?: 
   return Math.min(cap, Math.round(Math.max(width, floor) * artworkDpr()));
 }
 
+export type ForegroundArtworkOptions = Omit<ArtworkRequestOptions, 'signal'> & Readonly<{tier?: 'small' | 'large'}>;
+
 /** Real credentials go through the selected route transport, never an img URL or localStorage. */
 export function authenticatedArtwork(options: {
   api: Pick<HttpLocalApi, 'baseUrl' | 'routeFetch'>;
@@ -36,22 +38,26 @@ export function authenticatedArtwork(options: {
     classify: artworkFailure,
     load: async (request: ArtworkLoadRequest, signal: AbortSignal): Promise<ArtworkImage> => {
       const blob = await readAuthenticatedArtworkBytes({api, auth, identity, isCurrent, currentToken: () => options.currentToken()}, request, signal);
-      let width: number, height: number;
-      try {
-        const image = await createImageBitmap(blob);
-        width = image.width; height = image.height; image.close();
-      } catch { throw Object.assign(new Error('Artwork could not be decoded.'), {status: 422}); }
-      if (request.kind === 'ambient' && Math.max(width, height) > 64) throw Object.assign(new Error('Ambient artwork exceeds its dimensions.'), {status: 422});
+      let width: number | undefined, height: number | undefined;
+      // Only ambient washes (<= 64px bound) and trickplay sprite sheets (tile dimensions) need eager
+      // createImageBitmap inspection; normal foreground images decode once directly in <img>.
+      if (request.kind === 'ambient' || request.url.includes('/scrub-previews')) {
+        try {
+          const image = await createImageBitmap(blob);
+          width = image.width; height = image.height; image.close();
+        } catch { throw Object.assign(new Error('Artwork could not be decoded.'), {status: 422}); }
+        if (request.kind === 'ambient' && Math.max(width, height) > 64) throw Object.assign(new Error('Ambient artwork exceeds its dimensions.'), {status: 422});
+      }
       signal.throwIfAborted();
       if (!isCurrent()) throw Object.assign(new Error('Artwork authority changed.'), {status: 403});
-      return {src: URL.createObjectURL(blob), bytes: blob.size, width, height};
+      return {src: URL.createObjectURL(blob), bytes: blob.size, ...(width !== undefined && height !== undefined ? {width, height} : {})};
     },
     release: image => URL.revokeObjectURL(image.src),
   });
   return {
     ...runtime,
-    foreground(url: string | undefined, pixels: number, aspect: number, request?: Omit<ArtworkRequestOptions, 'signal'>) {
-      const selected = foregroundArtwork(url, pixels, aspect, identity);
+    foreground(url: string | undefined, pixels: number, aspect: number, request?: ForegroundArtworkOptions) {
+      const selected = foregroundArtwork(url, pixels, aspect, identity, request?.tier);
       return selected ? runtime.source(selected, request) : undefined;
     },
     /** One sheet of a parsed preview set, by tile; the set is the server's (`readScrubPreviews`). */

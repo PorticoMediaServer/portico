@@ -17,7 +17,11 @@ sub init()
     m.logo.loadWidth = m.slots.logoMaxW
     m.logo.loadHeight = m.slots.logoMaxH
     m.logo.observeField("loadStatus", "onLogoStatus")
+    m.logoFallback = m.top.findNode("logoFallback")
+    if m.logoFallback <> invalid then m.logoFallback.observeField("fire", "onLogoTimeout")
     m.logoUri = ""
+    m.logoMeta = invalid
+    m.logoTimedOut = false
     m.folded = false
     m.title = m.top.findNode("title")
     m.meta = m.top.findNode("meta")
@@ -180,26 +184,59 @@ sub fitTitle(text as string)
     t.translation = [x, m.slots.titleBase + size * 0.3 - t.boundingRect().height]
 end sub
 
-' Transparent clearlogo (images.logo) replaces the text lockup once loaded; falls back to the
-' title text label whenever absent, folded, or failing to load.
+' Transparent clearlogo (images.logo) uses the server's crisp small (500px) tier and pre-sizes
+' deterministically from imageMeta.logo with zero text-title flash while loading. Falls back to
+' the title text label only when absent, folded, failed, or past the 2.5 s safety timeout.
 function logoUrlFor(path as dynamic) as string
     if path = invalid or path = "" then return ""
-    if left(path, 1) = "/" then return imageUrl(path, m.slots.logoMaxW, m.slots.logoMaxH)
+    if left(path, 1) = "/" then return imageSizeUrl(path, "small")
     return path
 end function
 
+function sizeLogoBox(bw as dynamic, bh as dynamic) as boolean
+    if bw = invalid or bh = invalid or bw <= 0 or bh <= 0 then return false
+    scale = m.slots.logoMaxW / bw
+    if m.slots.logoMaxH / bh < scale then scale = m.slots.logoMaxH / bh
+    if scale > 1 then scale = 1
+    w = int(bw * scale)
+    h = int(bh * scale)
+    if w <= 0 or h <= 0 then return false
+    m.logo.width = w
+    m.logo.height = h
+    m.logo.translation = [0, m.slots.titleBase - h]
+    return true
+end function
+
+sub stopLogoFallback()
+    if m.logoFallback <> invalid then m.logoFallback.control = "stop"
+end sub
+
+sub startLogoFallback()
+    if m.logoFallback <> invalid
+        m.logoFallback.control = "stop"
+        m.logoFallback.control = "start"
+    end if
+end sub
+
 sub applyLogo(model as object, folded as boolean)
     if folded or model = invalid or model.logo = invalid or model.logo = ""
+        stopLogoFallback()
         m.logoUri = ""
+        m.logoMeta = invalid
+        m.logoTimedOut = false
         m.logo.uri = ""
         updateLogoDisplay()
         return
     end if
+    m.logoMeta = model.logoMeta
+    if m.logoMeta <> invalid then sizeLogoBox(m.logoMeta.width, m.logoMeta.height)
     uri = logoUrlFor(model.logo)
     if uri <> m.logoUri
         m.logoUri = uri
+        m.logoTimedOut = false
         m.logo.visible = false
-        m.title.visible = not m.top.loading
+        m.title.visible = false
+        startLogoFallback()
         m.logo.uri = uri
     end if
     updateLogoDisplay()
@@ -209,31 +246,37 @@ sub onLogoStatus()
     updateLogoDisplay()
 end sub
 
+sub onLogoTimeout()
+    if m.logoUri = "" or m.logo.loadStatus = "ready" then return
+    m.logoTimedOut = true
+    updateLogoDisplay()
+end sub
+
 sub updateLogoDisplay()
     if m.top.loading
+        stopLogoFallback()
         m.logo.visible = false
         m.title.visible = false
         return
     end if
-    if not m.folded and m.logoUri <> "" and m.logo.loadStatus = "ready"
-        bw = m.logo.bitmapWidth
-        bh = m.logo.bitmapHeight
-        if bw > 0 and bh > 0
-            scale = m.slots.logoMaxW / bw
-            if m.slots.logoMaxH / bh < scale then scale = m.slots.logoMaxH / bh
-            if scale > 1 then scale = 1
-            w = int(bw * scale)
-            h = int(bh * scale)
-            if w > 0 and h > 0
-                m.logo.width = w
-                m.logo.height = h
-                m.logo.translation = [0, m.slots.titleBase - h]
+    if not m.folded and m.logoUri <> ""
+        if m.logo.loadStatus = "ready"
+            stopLogoFallback()
+            sized = sizeLogoBox(m.logo.bitmapWidth, m.logo.bitmapHeight)
+            if not sized and m.logoMeta <> invalid then sized = sizeLogoBox(m.logoMeta.width, m.logoMeta.height)
+            if sized
                 m.logo.visible = true
                 m.title.visible = false
                 return
             end if
+        else if m.logo.loadStatus <> "failed" and m.logoTimedOut <> true
+            ' Hold text hidden while clearlogo is decoding so the hero never flashes text -> logo.
+            m.logo.visible = false
+            m.title.visible = false
+            return
         end if
     end if
+    stopLogoFallback()
     m.logo.visible = false
     m.title.visible = true
 end sub
@@ -316,6 +359,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
 end function
 
 sub onCleanup()
+    stopLogoFallback()
     m.logoUri = ""
+    m.logoMeta = invalid
+    m.logoTimedOut = false
     if m.logo <> invalid and m.logo.uri <> "" then m.logo.uri = ""
 end sub

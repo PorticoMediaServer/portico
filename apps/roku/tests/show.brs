@@ -1,0 +1,122 @@
+' ShowScreen 1-RTT ?include=seasons,episodes adoption & older-server fallback tests.
+
+sub main()
+    m.failed = 0
+    m.passed = 0
+
+    ' 1. PR A 1-RTT hydration: show + seasons + active season episodes in ONE request
+    setupShow("show-1")
+    onItem()
+    check("onItem sends single 1-RTT ?include=seasons,episodes request", m.apiCalls.count() = 1 and m.apiCalls[0] = "/v1/items/show-1?include=seasons,episodes")
+
+    ev = mockEvent({
+        ok: true,
+        data: {
+            id: "show-1",
+            kind: "show",
+            title: "Severance",
+            images: {logo: "/v1/images/logo1", backdrop: "/v1/images/bd1"},
+            imageMeta: {logo: {width: 800, height: 200}},
+            state: {inList: true, watched: false},
+            counts: {children: 2, leaves: 10, unwatchedLeaves: 6},
+            nextEpisode: {id: "ep-201", kind: "episode", parentId: "s2", parentIndex: 2, index: 1, title: "Hello Ms. Cobel", state: {watched: false}},
+            seasons: [
+                {id: "s1", kind: "season", index: 1, title: "Season 1", counts: {leaves: 5, unwatchedLeaves: 0}},
+                {id: "s2", kind: "season", index: 2, title: "Season 2", counts: {leaves: 5, unwatchedLeaves: 5}}
+            ],
+            episodes: {
+                items: [
+                    {id: "ep-201", kind: "episode", parentId: "s2", parentIndex: 2, index: 1, title: "Hello Ms. Cobel", images: {still: "/v1/images/st1"}, state: {watched: false}},
+                    {id: "ep-202", kind: "episode", parentId: "s2", parentIndex: 2, index: 2, title: "Goodbye Mrs. Selvig", images: {still: "/v1/images/st2"}, state: {watched: false}}
+                ],
+                total: 5
+            }
+        }
+    }, {id: "show-1", mode: "initial"})
+    onDetail(ev)
+    check("1-RTT reply hydrates seasons and active episodes with zero follow-up requests", m.apiCalls.count() = 1 and m.list.count() = 2 and m.shown = "s2" and m.loaded["s2"].count() = 2 and m.seasons.index = 1)
+    check("1-RTT reply threads imageMeta.logo into hero model", m.hero.model.logoMeta <> invalid and m.hero.model.logoMeta.width = 800 and m.hero.model.logoMeta.height = 200)
+
+    ' 2. Older-server fallback when seasons/episodes are omitted
+    setupShow("show-old")
+    onItem()
+    oldEv = mockEvent({
+        ok: true,
+        data: {
+            id: "show-old",
+            kind: "show",
+            title: "Legacy Show",
+            images: {},
+            state: {inList: false, watched: false},
+            counts: {children: 1, leaves: 4, unwatchedLeaves: 4}
+        }
+    }, {id: "show-old", mode: "initial"})
+    onDetail(oldEv)
+    check("older server without embedded seasons falls back cleanly to /v1/items?parent=", m.apiCalls.count() = 2 and m.apiCalls[1] = "/v1/items?parent=show-old&limit=100")
+
+    ? "PASSED "; m.passed; " FAILED "; m.failed
+end sub
+
+sub setupShow(showId as string)
+    m.apiCalls = []
+    m.global = {origin: "http://home.example"}
+    m.list = []
+    m.loaded = {}
+    m.kept = {}
+    m.details = {}
+    m.shown = ""
+    m.started = false
+    m.follow = false
+    m.followTo = invalid
+    m.stop = -1
+    m.inRow = true
+    m.top = {
+        item: {id: showId, kind: "show", title: "Loading", images: {}},
+        art: "",
+        isInFocusChain: function() as boolean : return false : end function
+    }
+    m.hero = {model: invalid, buttons: invalid}
+    m.sections = {item: invalid}
+    m.seasons = {seasons: [], index: 0}
+    m.episodes = {cards: invalid, focusedIndex: 0, jumpTo: 0}
+    m.band = {x: 0, headBottom: 0, width: 600}
+    m.bandHead = {text: "", translation: [0, 0], boundingRect: function() as object : return {width: 100, height: 30} : end function}
+    m.bandCode = {text: "", translation: [0, 0], boundingRect: function() as object : return {width: 60, height: 24} : end function}
+    m.bandFacts = {text: "", translation: [0, 0]}
+    m.bandText = {text: ""}
+    m.bandResume = {visible: false}
+    m.bandRest = {control: "stop"}
+    m.bandHint = {hints: []}
+    m.credits = {
+        getChildCount: function() as integer : return 0 : end function,
+        removeChildrenIndex: sub(c as integer, i as integer) : end sub
+    }
+end sub
+
+function mockEvent(result as object, ctx as object) as object
+    return {
+        _result: result,
+        _node: {ctx: ctx},
+        getData: function() as object : return m._result : end function,
+        getRoSGNode: function() as object : return m._node : end function
+    }
+end function
+
+function api(method as string, path as string, body as dynamic, callback as string, ctx = invalid as dynamic) as object
+    m.apiCalls.push(path)
+    return {}
+end function
+
+function imageUrl(path as dynamic, w as integer, h as integer) as string
+    if path = invalid then return ""
+    return path
+end function
+
+sub check(name as string, ok as boolean)
+    if ok
+        m.passed = m.passed + 1
+    else
+        m.failed = m.failed + 1
+        ? "FAIL "; name
+    end if
+end sub

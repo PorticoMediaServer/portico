@@ -171,7 +171,7 @@ function HeroCopy<T extends HeroCandidate>({entry, fade, variant, renderActions,
     {(renderReason || entry.reason) ? <CopyPart {...partProps} step={step++}>{renderReason ? renderReason(entry) : <Text style={[theme.type.eyebrow, {includeFontPadding: false, textAlign: side ? 'left' : phone ? 'center' : 'left', color: theme.colors.accentStrong, marginBottom: phone ? 8 : tv ? 16 : 14}, reasonTextStyle]}>{entry.reason}</Text>}</CopyPart> : null}
     <CopyPart {...partProps} step={step++}>
       {entry.logo
-        ? <HeroTitleLogo title={entry.title} logo={entry.logo} align={side ? 'left' : phone ? 'center' : 'left'} variant={variant} long={longTitle} lines={tv ? 2 : undefined}
+        ? <HeroTitleLogo title={entry.title} logo={entry.logo} logoDimensions={entry.logoDimensions} align={side ? 'left' : phone ? 'center' : 'left'} variant={variant} long={longTitle} lines={tv ? 2 : undefined}
             lockupStyle={[{textAlign: side ? 'left' : phone ? 'center' : 'left'}, lockupStyle, longTitle && longLockupStyle]}
             style={{marginBottom: phone ? 10 : tv ? 22 : 20}} />
         : <Lockup title={entry.title} long={longTitle} variant={variant} lines={tv ? 2 : undefined} style={[{textAlign: side ? 'left' : phone ? 'center' : 'left', marginBottom: phone ? 10 : tv ? 22 : 20}, lockupStyle, longTitle && longLockupStyle]} />}

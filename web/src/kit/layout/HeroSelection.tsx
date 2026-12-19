@@ -297,7 +297,7 @@ export function SelectionHero<T extends HeroCandidate>({
         <div className={styles.copy} data-active="true">
           <div key={entry.id} className={styles.selectionCopyInner} data-animate={animateCopy || undefined}>
             {reason && <p className={styles.reason} style={{...layoutType(type.eyebrow), ...(sizeClass === 'medium' ? {fontSize: 15} : {})}}>{reason}</p>}
-            <HeroTitleLogo source={logo} title={entry.title} visible={copyContext.visible} align={phone || sizeClass === 'medium' ? 'center' : 'left'} wrap={wrapTitleLink} fallback={lockup} />
+            <HeroTitleLogo source={logo} logoDimensions={entry.logoDimensions} title={entry.title} visible={copyContext.visible} align={phone || sizeClass === 'medium' ? 'center' : 'left'} wrap={wrapTitleLink} fallback={lockup} />
             {renderMetadata ? renderMetadata(entry, copyContext) : entry.facts?.length ? <HeroFacts parts={entry.facts} platform={platform} runtimeChip /> : null}
             {entry.overview && <p className={styles.overview} style={layoutType(type.synopsis)}>{entry.overview}</p>}
             {renderActions && <div className={styles.actions}>{renderActions(entry, copyContext)}</div>}

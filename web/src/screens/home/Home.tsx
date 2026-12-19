@@ -167,7 +167,6 @@ export function HomeView({service, customization, document, nowMs, onMore, refre
   const i18n = useI18n() ?? defaultI18n, t = i18n.t;
   const locale = i18n === defaultI18n ? time.locale : i18n.region.formatLocale;
   const width = useShellWidth(), layout = homeLayout(width), {platform, sizeClass} = layout;
-  const dpr = artworkDpr();
   const heroPixels = heroBackdropPixels(width, platform, sizeClass);
   const hero = useVisible(), env = useMemo(() => ({t, locale}), [t, locale]);
   const hoverCapable = useHoverCapable();
@@ -227,7 +226,7 @@ export function HomeView({service, customization, document, nowMs, onMore, refre
     <BrowseFrame hero={activeHero ? <div ref={hero.ref}><SelectionHero<WebHomeFocusCandidate> entry={activeHero} moderate platform={platform} sizeClass={sizeClass} visible={hero.visible} reducedMotion={appearance?.reducedMotion ?? reducedMotion}
       renderReason={slide => slide.reason}
       titleLink={slide => { const href = effects.entryHref?.(slide.entry); return href ? {href, open: () => effects.openEntry(slide.entry)} : undefined; }}
-      logoSource={(slide, context) => slide.artwork.logoUrl ? artwork.foreground(slide.artwork.logoUrl, (platform === 'desktop' ? 440 : 320) * dpr, 3, {group: 'home-hero-logo', order: context.index, priority: 'high'}) : undefined}
+      logoSource={(slide, context) => slide.artwork.logoUrl ? artwork.foreground(slide.artwork.logoUrl, 500, 3, {group: 'home-hero-logo', order: context.index, priority: 'high', tier: 'small'}) : undefined}
       renderMetadata={slide => (slide.facts?.length || slide.progress !== undefined)
         ? <HeroFacts parts={slide.facts ?? []} platform={platform} sizeClass={sizeClass}>{slide.progress !== undefined && slide.remaining && <HeroProgress progress={slide.progress} remaining={slide.remaining}/>}</HeroFacts>
         : null}

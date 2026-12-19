@@ -242,11 +242,11 @@ export function ShowBody({binding, compact = false, selection}: {binding: ShowBi
     const person = (credit: WorkspaceShowCredit) => ({text: credit.name, ...(credit.id ? {onPress: () => runScreenCommand(binding.context, () => { binding.current(data); binding.context.effects.openEntry({id: credit.id!, kind: 'person', title: credit.name, navigation: {view: 'person', entityId: credit.id!}}); })} : {})});
     const frameCredits: TitleCredit[] = starring.length ? [{label: (starringBefore ?? '').trim(), names: starring.map(person)}] : [];
     const source = show.backdropUrl ?? show.posterUrl;
-    const logo = show.logoUrl ? art.foreground(show.logoUrl, phone ? 640 : 920, 3, {priority: 'high'}) : undefined;
+    const logo = show.logoUrl ? art.foreground(show.logoUrl, 500, 3, {priority: 'high', tier: 'small'}) : undefined;
     return <div data-show-id={show.id}><TitleFrame
-      art={showBackdrops && <AmbientArt treatment={phone ? 'phone' : 'title'} fetchPriority="high" source={art.ambient(source)} foreground={art.foreground(source, phone ? 800 : 1920, 16 / 9, {priority: 'high'})} />}
+      art={showBackdrops && <AmbientArt treatment={phone ? 'phone' : 'title'} fetchPriority="high" source={art.ambient(source)} foreground={art.foreground(source, 1920, 16 / 9, {priority: 'high', tier: 'large'})} />}
       back={binding.context.effects.back ? {label: t('next.states.back'), onPress: () => runScreenCommand(binding.context, () => { binding.current(data); binding.context.effects.back?.(); })} : undefined}
-      title={show.title} logo={logo} metadata={titleFacts} primary={framePrimary} actions={frameActions} synopsis={show.overview} credits={frameCredits}
+      title={show.title} logo={logo} logoDimensions={show.imageMeta?.logo} metadata={titleFacts} primary={framePrimary} actions={frameActions} synopsis={show.overview} credits={frameCredits}
       tabs={{items: tabItems, value: tab, onValueChange: onTab}}>{panel}</TitleFrame></div>;
   }
   return <article className={`${detail.page} ${styles.showPage}`} data-show-id={show.id} data-compact>

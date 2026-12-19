@@ -78,8 +78,12 @@ echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/hero.brs components/kit/Hero.brs source/Theme.brs source/Api.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
-# HomeScreen: Back-to-origin, Customize Home hidden in library Discover, off-screen shelf recycling, pre-fetched landing.
+# HomeScreen: Back-to-origin, Customize Home hidden in library Discover, off-screen shelf recycling, pre-fetched landing, Back-to-Home dirty guard.
 out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/home.brs components/screens/HomeScreen.brs source/Theme.brs source/Present.brs 2>&1) || true
+echo "$out" | tail -20
+echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
+# ShowScreen: 1-RTT ?include=seasons,episodes hydration, imageMeta.logo threading, and legacy fallback.
+out=$(npx --yes --package @rokucommunity/brs@0.47.6 brs tests/show.brs components/screens/ShowScreen.brs source/Theme.brs source/Present.brs 2>&1) || true
 echo "$out" | tail -20
 echo "$out" | grep -q '^PASSED *[0-9]* FAILED *0$'
 # LibraryScreen: Discover default with zero wasted grid fetch, Save view Idempotency-Key preservation, list mode & toolbar non-overlap.

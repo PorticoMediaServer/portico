@@ -29,6 +29,8 @@ import {serverPath} from './query/server-api.ts';
 import {Outbox, sameOutboxScope, type OutboxAnswer, type OutboxEntry, type OutboxScope, type OutboxStore} from './outbox.ts';
 import {isOutboxRoute, outboxBody, outboxKind, type OutboxKind} from './outbox-routes.ts';
 import {readWriteAnswer, writeRoute, type ConfirmedWrite, type WriteAnswer} from './query/write-dependencies.ts';
+import {WeakETagCache} from './etag-cache.ts';
+import type {ImageMetaMap} from './image-meta.ts';
 /** Portable wire types and services. No renderer, native module or process globals. */
 export type Viewer = {
   accountId: string;
@@ -77,6 +79,7 @@ export type MediaItem = {
   posterUrl?: string;
   backdropUrl?: string;
   logoUrl?: string;
+  imageMeta?: ImageMetaMap;
   progressSeconds: number;
   available: boolean;
 };
@@ -282,14 +285,39 @@ export function transportJSON(value:unknown):string {return JSON.stringify(value
 export type ProfileGateRefusal = Readonly<{error: ApiError; accessToken: string | undefined}>;
 
 export class HttpLocalApi {
+  private readonly etagCache = new WeakETagCache();
   private outbox?: Outbox;
   private outboxSession?: LocalSession;
+  private retainingSessionETag = false;
+  clearETagCache(): void { this.etagCache.clear(); }
+  private etagScopeKey(): string {
+    const session = this.getOutboxSession();
+    const viewerScope = session
+      ? `${session.viewer.serverId}|${session.viewer.authority}|${session.viewer.accountId}|${session.viewer.profileId}`
+      : `tok:${this.token}`;
+    const delivery = this.deliveryHeaders();
+    const deliveryKey = Object.keys(delivery).sort().map(k => `${k}=${delivery[k]}`).join('&');
+    return `${this.baseUrl}\u0000${viewerScope}\u0000${deliveryKey}`;
+  }
   getOutbox(): Outbox | undefined { return this.outbox; }
   /** The signed-in session, supplied by its owner and never inferred from a token. The outbox sends a
    * profile's edits only while that profile's token is the one in use. */
   setOutboxSession(session: LocalSession | undefined) {
+    const prevViewer = this.outboxSession?.viewer;
+    const nextViewer = session?.viewer;
+    const sameViewer = !!prevViewer && !!nextViewer
+      && prevViewer.serverId === nextViewer.serverId
+      && prevViewer.authority === nextViewer.authority
+      && prevViewer.accountId === nextViewer.accountId
+      && prevViewer.profileId === nextViewer.profileId;
+    if (!sameViewer) this.etagCache.clear();
     this.outboxSession = session ? {...session, viewer: {...session.viewer}} : undefined;
-    this.setAccessToken(session?.accessToken ?? '');
+    this.retainingSessionETag = sameViewer;
+    try {
+      this.setAccessToken(session?.accessToken ?? '');
+    } finally {
+      this.retainingSessionETag = false;
+    }
     this.outbox?.wake();
   }
   /** The session the outbox sends for, while its token is the one in use. */
@@ -370,12 +398,14 @@ export class HttpLocalApi {
     const id = header('idempotency-key') || named || stop || randomId();
     const again = Object.fromEntries(Object.entries(headers ?? {}).filter(([key]) => ['content-type', 'if-match'].includes(key.toLowerCase())));
     const write = {id, method, path, ...(body === undefined ? {} : {body: JSON.parse(JSON.stringify(body))}), ...(Object.keys(again).length ? {headers: again} : {})};
-    return this.outbox!.add(write, signal).catch(error => {
+    const answer = await this.outbox!.add(write, signal).catch(error => {
       // A device whose storage cannot keep the write still sends it once: the person hears the answer, or the failure, directly.
       const scope = this.outboxScope();
       if ((error as {code?: unknown} | null)?.code !== 'outbox_store_failed' || !scope) throw error;
       return this.outboxSend({...write, scope, createdAt: Date.now(), attempts: 0}, signal ?? new AbortController().signal);
     });
+    if (answer.status >= 200 && answer.status < 300) this.etagCache.clear();
+    return answer;
   }
   readonly baseUrl: string;
   private token: string;
@@ -433,6 +463,7 @@ export class HttpLocalApi {
     if (routes.logicalOrigin !== this.baseUrl) throw new Error('This route belongs to another logical server origin.');
     if (this.routes === routes) return;
     this.routeUnsubscribe?.(); this.routeUnsubscribe = undefined; this.routes = routes;
+    this.etagCache.clear();
     this.fetcher = appLogFetch(jsonEmptyWrites(routes.fetch));
     this.observeRoutes();
     if (this.token) bindSessionRoute(this.token,routes);
@@ -487,6 +518,7 @@ export class HttpLocalApi {
   setAccessToken(token: string) {
     if (this.token === token) return;
     this.token = token;
+    if (!this.retainingSessionETag) this.etagCache.clear();
     if (this.routes && token) bindSessionRoute(token,this.routes);
     this.certificateSessionEpoch++;
     for (const listener of this.certificateSessionListeners) listener();
@@ -628,6 +660,7 @@ export class HttpLocalApi {
       ...(body === undefined ? {} : { body: typeof Blob !== 'undefined' && body instanceof Blob || body instanceof ArrayBuffer || ArrayBuffer.isView(body) ? body as BodyInit : transportJSON(body) }),
     });
     if (token) this.sentWith.set(response, token);
+    if (method !== 'GET' && method !== 'HEAD' && response.ok) this.etagCache.clear();
     if (this.writeListeners.size && response.ok) this.announceWrite(path, method, response);
     // No client-clock requirements: every answer teaches this server's clock (server-clock.ts).
     observeResponseClock(clockOrigin(this.baseUrl) || clockOrigin(response.url), response, sentAt);
@@ -758,9 +791,36 @@ export class HttpLocalApi {
     );
   }
   private async answered<T>(path: string, method: string, body: unknown, signal: AbortSignal, announce = true, headers?: Readonly<Record<string, string>>): Promise<T> {
+    const callerConditional = !!headers && Object.keys(headers).some(k => k.toLowerCase() === 'if-none-match');
+    const useETagCache = method === 'GET' && !callerConditional && !provesIdentity(path, method) && !/^\/v1\/(?:auth\/|setup\/)/.test(path);
+    const scopeBefore = useETagCache ? this.etagScopeKey() : '';
+    const cacheKey = useETagCache ? `${scopeBefore}\u0000${path}` : '';
+    const cached = useETagCache ? this.etagCache.get<T>(cacheKey) : undefined;
+    const sentHeaders = cached ? {...headers, 'If-None-Match': cached.etag} : headers;
     // A 401 means the server did not act on the request, so one retry with a renewed token is safe for any method.
-    const response = await this.exchange(path, method, body, signal, headers);
-    return this.readAnswered<T>(response, signal, announce);
+    const response = await this.exchange(path, method, body, signal, sentHeaders);
+    if (useETagCache && response.status === 304 && cached) {
+      void response.body?.cancel().catch(() => {});
+      const refreshedETag = response.headers.get('ETag');
+      if (refreshedETag && this.etagScopeKey() === scopeBefore) {
+        this.etagCache.set(cacheKey, refreshedETag, cached.value, cached.bytes);
+      }
+      return cached.value;
+    }
+    if (useETagCache && !response.ok) {
+      if (response.status === 401 || response.status === 403 || response.status === 404 || response.status === 410) {
+        this.etagCache.delete(cacheKey);
+      }
+    }
+    const value = await this.readAnswered<T>(response, signal, announce);
+    if (useETagCache && response.ok && response.status !== 204 && this.etagScopeKey() === scopeBefore) {
+      const etag = response.headers.get('ETag');
+      const contentLength = Number(response.headers.get('Content-Length'));
+      const sizeBytes = Number.isFinite(contentLength) && contentLength > 0 ? contentLength : undefined;
+      if (etag) this.etagCache.set(cacheKey, etag, value, sizeBytes);
+      else this.etagCache.delete(cacheKey);
+    }
+    return value;
   }
   private async readAnswered<T>(response: Response, signal?: AbortSignal, announce = true): Promise<T> {
     if (!response.ok) {

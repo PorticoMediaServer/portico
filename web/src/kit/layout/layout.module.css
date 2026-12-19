@@ -2,11 +2,7 @@
 /* Clamped display lockups use overflow:hidden; keep descender clearance inside the clip box without shifting layout rhythm. */
 .lockup[data-clamped='true'] { padding-bottom: 0.14em; margin-bottom: calc(18px - 0.14em); }
 .titleLogoSlot { position: relative; margin: 0 0 18px; }
-.titleLogoFallback { transition: opacity 220ms var(--ease-out); }
-.titleLogoFallback .lockup { margin: 0; }
-.titleLogoHeading { display: block; width: 100%; position: absolute; inset: auto 0 0 0; margin: 0; pointer-events: none; opacity: 0; transition: opacity 260ms var(--ease-out); }
-.titleLogoSlot[data-logo-ready='true'] .titleLogoFallback { opacity: 0; pointer-events: none; visibility: hidden; height: 0; overflow: hidden; }
-.titleLogoSlot[data-logo-ready='true'] .titleLogoHeading { position: relative; opacity: 1; pointer-events: auto; }
+.titleLogoHeading { display: block; width: 100%; position: relative; margin: 0; pointer-events: auto; }
 .titleLogoFrame { display: block; width: min(440px, 100%); height: clamp(68px, 7.6vw, 114px); filter: drop-shadow(0 8px 28px rgba(7,16,24,.76)) drop-shadow(0 2px 6px rgba(7,16,24,.56)); }
 .titleLogoFrame[data-align='center'] { margin-inline: auto; width: min(320px, 84%); height: 74px; }
 /* When HeroTitleLogo wraps its logo frame in an inline-block link (.titleLink), percentage widths

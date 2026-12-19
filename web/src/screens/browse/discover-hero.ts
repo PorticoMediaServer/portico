@@ -107,6 +107,7 @@ export function selectDiscoverHero(
     ? t(resume ? 'next.home.resumeEpisode' : 'next.home.playEpisode', {season: entry.seasonNumber!, episode: entry.episodeNumber!})
     : t(resume ? 'next.controls.resume' : 'next.controls.play');
   const backdropUrl = entry.backdropUrl ?? entry.stillUrl;
+  const logoDimensions = entry.imageMeta?.logo;
   const coverShape: 'poster' | 'square' = squareKinds.has(entry.kind) || libraryKind === 'music' || libraryKind === 'audiobook' ? 'square' : 'poster';
   return {
     id: entry.id,
@@ -114,6 +115,7 @@ export function selectDiscoverHero(
     entry,
     index,
     title,
+    ...(logoDimensions ? {logoDimensions} : {}),
     long: longTitle(title),
     reason,
     ...(entry.overview ? {overview: entry.overview} : {}),

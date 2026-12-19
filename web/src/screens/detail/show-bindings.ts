@@ -93,7 +93,27 @@ export function createShowBindings(context: ScreenContext) {
         await service.select(route); life.assert(); active.throwIfAborted(); if (generation !== intent) return;
         const data = service.getSnapshot().data;
         if (data) { const identity = JSON.stringify([data.scope.libraryId, data.show.id]); if (identity !== viewIdentity) { viewIdentity = identity; view.reset(); } }
-        if (data) { const value = await getContainerState(life.api, 'show', data.show.id, active); if (generation !== intent) return; current(data); personal = value; publish(); }
+        if (data) {
+          const embedded = data.show.state;
+          if (embedded) {
+            current(data);
+            personal = Object.freeze({
+              libraryId: data.scope.libraryId,
+              watched: embedded.watched,
+              watchlisted: embedded.inList,
+              favorite: embedded.favorite,
+              ...(embedded.watchedCount !== undefined ? {watchedCount: embedded.watchedCount} : {}),
+              ...(embedded.unwatchedCount !== undefined ? {unwatchedCount: embedded.unwatchedCount} : {}),
+            });
+            publish();
+          } else {
+            const value = await getContainerState(life.api, 'show', data.show.id, active);
+            if (generation !== intent) return;
+            current(data);
+            personal = value;
+            publish();
+          }
+        }
         if (data?.nextUp?.libraryId && data.nextUp.playback) await primary.select({libraryId: data.nextUp.libraryId, itemId: data.nextUp.playback.itemId}, active);
       } finally { active.removeEventListener('abort', cancel); }
     },

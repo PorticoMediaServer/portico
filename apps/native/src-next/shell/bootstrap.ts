@@ -67,6 +67,7 @@ import {NativeShellBootstrapServices, nativeShellDirectViewer, nativeShellPermis
 import {createNativeShellAccountBinding} from './account-binding';
 import {homeActionDiagnostics} from '../platform/home-action-diagnostics';
 import {NativeReadOrder, NativeShellFreshness, nativeQueuedRefresh} from './freshness';
+import {createFocusDwellPrefetch, DEFAULT_FOCUS_DWELL_PREFETCH_MS} from '../../../../packages/client-core/src/focus-dwell-prefetch';
 import {retainNativeDownloadsDevice} from '../screens/downloads/device';
 import {bindNativeTopShelf} from '../platform/top-shelf';
 import {bindNativeAppleActivity} from '../platform/apple-activity';
@@ -672,6 +673,11 @@ export async function restoreNativeShellRuntime(makeBindings: NativeShellBinding
       return value / 1000;
     };
     const runtime: RestoredNativeShellRuntime = {...bound, retirementSignal: signal.signal, playback, watch, firstLibraryContext: context, playOn,
+      queries: freshness.queries,
+      createDetailPrefetch: isCurrent => {
+        const prefetcher = createFocusDwellPrefetch({queries: freshness.queries, dwellMs: DEFAULT_FOCUS_DWELL_PREFETCH_MS, isCurrent: () => current() && isCurrent()});
+        return Object.freeze({focus: target => prefetcher.schedule(target), cancel: () => prefetcher.cancel(), dispose: () => prefetcher.dispose()});
+      },
       retryLibraries: () => {if (current()) freshness.invalidateLibraries();},
       reachability: Object.freeze({getSnapshot: () => freshness.hub.getReachability(), subscribe: (listener: () => void) => freshness.hub.subscribeReachability(listener)}),
       shareScope: () => current() && session ? Object.freeze({serverId: authority.serverId, hosted: session.viewer.authority === 'hosted', origin: local.baseUrl}) : undefined,

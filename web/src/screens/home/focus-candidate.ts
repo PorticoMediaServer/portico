@@ -111,12 +111,14 @@ export function homeFocusCandidate(
   const backdropUrl = entry.backdropUrl ?? entry.stillUrl ?? target.backdropUrl ?? target.stillUrl;
   const posterUrl = entry.posterUrl ?? target.posterUrl;
   const logoUrl = entry.logoUrl ?? target.logoUrl;
+  const logoDimensions = entry.imageMeta?.logo ?? target.imageMeta?.logo;
   const overview = entry.overview ?? target.overview;
   const coverShape: 'poster' | 'square' = squareKinds.has(entry.kind) || row?.artworkShape === 'square' ? 'square' : 'poster';
 
   return {
     id: entry.id,
     title,
+    ...(logoDimensions ? {logoDimensions} : {}),
     long: longTitle(title),
     ...(reason ? {reason} : {}),
     ...(overview ? {overview} : {}),

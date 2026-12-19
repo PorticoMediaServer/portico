@@ -337,6 +337,26 @@ export function useTVHome({runtime, authority, active = true, heroObscured = fal
   });
   const focusedRow = useMemo(() => rows.find(row => row.id === heroFocus?.rowId), [heroFocus?.rowId, rows]);
   const focusedEntry = useMemo(() => focusedRow?.entries.find(entry => entry.id === heroFocus?.entryId), [focusedRow, heroFocus?.entryId]);
+  const isRepeating = repeating || vertical.repeating;
+  const createDetailPrefetch = runtime.createDetailPrefetch;
+  const dwellPrefetch = useMemo(
+    () => createDetailPrefetch?.(() => currentRef.current()),
+    [createDetailPrefetch],
+  );
+  useEffect(() => () => dwellPrefetch?.dispose(), [dwellPrefetch]);
+  useEffect(() => {
+    if (!dwellPrefetch) return;
+    if (!active || !foreground || railExpanded || heroObscured || recovery.visible || isRepeating || !focusedEntry) {
+      dwellPrefetch.cancel();
+      return;
+    }
+    dwellPrefetch.focus({
+      id: focusedEntry.id,
+      kind: focusedEntry.kind,
+      libraryId: focusedEntry.libraryId,
+      showId: focusedEntry.show?.id,
+    });
+  }, [active, dwellPrefetch, focusedEntry, foreground, heroObscured, isRepeating, railExpanded, recovery.visible]);
   const preview = useMemo(() => {
     void t;
     const target = focusedEntry && focusedRow ? homePlayTarget(focusedRow, focusedEntry) : undefined;

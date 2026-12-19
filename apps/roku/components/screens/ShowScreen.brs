@@ -30,6 +30,7 @@ sub init()
     m.inRow = true        ' focus is in the episode row (not the season list)
     m.list = []           ' the seasons as the server lists them
     m.loaded = {}         ' season id -> its episodes
+    m.inflight = {}       ' season id -> true while a paged read is already in flight
     m.kept = {}           ' season id -> the episode it remembers
     m.shown = ""          ' the season whose episodes are in the row
     m.started = false
@@ -40,18 +41,78 @@ sub onItem()
     m.full = item
     drawTop()
     m.sections.item = item
-    api("GET", "/v1/items/" + item.id, invalid, "onDetail", {id: item.id})
-    api("GET", "/v1/items?parent=" + item.id + "&limit=100", invalid, "onSeasons", {id: item.id})
+    api("GET", "/v1/items/" + item.id + "?include=seasons,episodes", invalid, "onDetail", {id: item.id, mode: "initial"})
 end sub
+
+' Season id the server expanded episodes for in ?include=seasons,episodes (nextEpisode's season, else first regular season).
+function embeddedEpisodesSeasonId(show as object, seasons as object) as string
+    if show.episodes <> invalid and show.episodes.items <> invalid and show.episodes.items.count() > 0
+        first = show.episodes.items[0]
+        if first.parentId <> invalid and first.parentId <> "" then return first.parentId
+    end if
+    if show.nextEpisode <> invalid and show.nextEpisode.parentId <> invalid and show.nextEpisode.parentId <> ""
+        return show.nextEpisode.parentId
+    end if
+    for each season in seasons
+        if season.index <> invalid and season.index > 0 then return season.id
+    end for
+    if seasons.count() > 0 then return seasons[0].id
+    return ""
+end function
 
 sub onDetail(event as object)
     result = event.getData()
-    if result.ok and event.getRoSGNode().ctx.id = m.top.item.id
-        m.sections.item = result.data
-        m.full = result.data
-        drawTop()
-        if m.follow = true then followNext(result.data.nextEpisode)
+    ctx = event.getRoSGNode().ctx
+    if not result.ok or ctx.id <> m.top.item.id then return
+    data = result.data
+    m.sections.item = data
+    m.full = data
+    drawTop()
+    mode = ctx.mode
+    if mode = invalid then mode = "initial"
+
+    if mode = "reread"
+        if data.seasons <> invalid
+            applySeasonsAgain(data.seasons)
+        else
+            api("GET", "/v1/items?parent=" + m.top.item.id + "&limit=100", invalid, "onSeasonsAgain", {id: m.top.item.id})
+        end if
+        if m.follow = true then followNext(data.nextEpisode)
+        if m.shown <> ""
+            if data.episodes <> invalid and data.episodes.items <> invalid
+                epSeasonId = embeddedEpisodesSeasonId(data, m.list)
+                if epSeasonId = m.shown
+                    applyEpisodesAgain(m.shown, data.episodes.items, data.episodes.nextCursor)
+                    return
+                end if
+            end if
+            api("GET", episodesPath(m.shown, invalid), invalid, "onEpisodesAgain", {id: m.shown, items: []})
+        end if
+        return
     end if
+
+    if data.seasons <> invalid
+        m.list = []
+        m.list.append(data.seasons)
+        if data.episodes <> invalid and data.episodes.items <> invalid
+            epSeasonId = embeddedEpisodesSeasonId(data, m.list)
+            if epSeasonId <> ""
+                if data.episodes.nextCursor <> invalid
+                    seed = []
+                    seed.append(data.episodes.items)
+                    m.inflight[epSeasonId] = true
+                    api("GET", episodesPath(epSeasonId, data.episodes.nextCursor), invalid, "onEpisodes", {id: epSeasonId, items: seed})
+                else
+                    m.loaded[epSeasonId] = data.episodes.items
+                end if
+            end if
+        end if
+        applySeasonsList()
+    else if m.list.count() = 0 and (data.counts = invalid or data.counts.children > 0)
+        ' Fallback for older servers that do not expand ?include=seasons,episodes
+        api("GET", "/v1/items?parent=" + m.top.item.id + "&limit=100", invalid, "onSeasons", {id: m.top.item.id})
+    end if
+    if m.follow = true then followNext(data.nextEpisode)
 end sub
 
 ' The episode the row follows back to, once, when it is in this season; else `at` as it was.
@@ -98,6 +159,11 @@ sub onSeasons(event as object)
         api("GET", "/v1/items?parent=" + m.top.item.id + "&limit=100&cursor=" + result.data.nextCursor, invalid, "onSeasons", {id: m.top.item.id})
         return
     end if
+    applySeasonsList()
+end sub
+
+sub applySeasonsList()
+    if m.list.count() = 0 then return
     rows = []
     start = -1
     for i = 0 to m.list.count() - 1
@@ -109,6 +175,12 @@ sub onSeasons(event as object)
         if start < 0 and season.counts <> invalid and season.counts.unwatchedLeaves > 0 and season.index <> 0 then start = i
     end for
     if start < 0 then start = 0
+    ' prefer the server's nextEpisode season when present (never Specials, season 0)
+    if m.full <> invalid and m.full.nextEpisode <> invalid and m.full.nextEpisode.parentId <> invalid
+        for i = 0 to m.list.count() - 1
+            if m.list[i].id = m.full.nextEpisode.parentId and m.list[i].index <> 0 then start = i
+        end for
+    end if
     ' opened on a season (an episode asked for to look at): that season, whatever is left to play
     for i = 0 to m.list.count() - 1
         if m.list[i].id = m.top.item.seasonId then start = i
@@ -129,6 +201,9 @@ sub showSeason()
     if m.list.count() = 0 then return
     season = m.list[m.seasons.index]
     if m.loaded[season.id] = invalid
+        if m.inflight = invalid then m.inflight = {}
+        if m.inflight[season.id] = true then return
+        m.inflight[season.id] = true
         api("GET", episodesPath(season.id, invalid), invalid, "onEpisodes", {id: season.id, items: []})
         return
     end if
@@ -186,12 +261,16 @@ end function
 sub onEpisodes(event as object)
     result = event.getData()
     ctx = event.getRoSGNode().ctx
-    if not result.ok then return
+    if not result.ok
+        if m.inflight <> invalid then m.inflight.delete(ctx.id)
+        return
+    end if
     ctx.items.append(result.data.items)
     if result.data.nextCursor <> invalid
         api("GET", episodesPath(ctx.id, result.data.nextCursor), invalid, "onEpisodes", ctx)
         return
     end if
+    if m.inflight <> invalid then m.inflight.delete(ctx.id)
     m.loaded[ctx.id] = ctx.items
     if m.list.count() > 0 and m.list[m.seasons.index].id = ctx.id then showSeason()
 end sub
@@ -593,17 +672,20 @@ function onKeyEvent(key as string, press as boolean) as boolean
     return false
 end function
 
-' Read the show (its next episode), the seasons and the shown season's episodes again, keeping focus where it is.
+' Read the show (its next episode), the seasons and the active season's episodes again in 1 RTT, keeping focus where it is.
 sub reread()
-    api("GET", "/v1/items/" + m.top.item.id, invalid, "onDetail", {id: m.top.item.id})
-    api("GET", "/v1/items?parent=" + m.top.item.id + "&limit=100", invalid, "onSeasonsAgain", {id: m.top.item.id})
-    if m.shown <> "" then api("GET", episodesPath(m.shown, invalid), invalid, "onEpisodesAgain", {id: m.shown, items: []})
+    api("GET", "/v1/items/" + m.top.item.id + "?include=seasons,episodes", invalid, "onDetail", {id: m.top.item.id, mode: "reread"})
 end sub
 
 sub onSeasonsAgain(event as object)
     result = event.getData()
-    if not result.ok or result.data.items.count() <> m.list.count() then return
-    m.list = result.data.items
+    if not result.ok then return
+    applySeasonsAgain(result.data.items)
+end sub
+
+sub applySeasonsAgain(items as object)
+    if items.count() <> m.list.count() then return
+    m.list = items
     rows = []
     for each season in m.list
         line = seasonLine(season)
@@ -620,19 +702,26 @@ sub onEpisodesAgain(event as object)
     id = ctx.id
     if not result.ok or id <> m.shown then return
     ctx.items.append(result.data.items)
-    if result.data.nextCursor <> invalid
-        api("GET", episodesPath(id, result.data.nextCursor), invalid, "onEpisodesAgain", ctx)
+    applyEpisodesAgain(id, ctx.items, result.data.nextCursor)
+end sub
+
+sub applyEpisodesAgain(id as string, items as object, nextCursor as dynamic)
+    if id <> m.shown then return
+    if nextCursor <> invalid
+        seed = []
+        seed.append(items)
+        api("GET", episodesPath(id, nextCursor), invalid, "onEpisodesAgain", {id: id, items: seed})
         return
     end if
     m.loaded = {}                  ' other seasons are read again when they are next shown
-    m.loaded[id] = ctx.items
+    m.loaded[id] = items
     at = m.episodes.focusedIndex
     ' back from the player after it played on (Up next): the row is at the episode last played,
     ' the one that was playing, not the one first opened
-    newest = newestPlayed(ctx.items)
+    newest = newestPlayed(items)
     if newest.at >= 0 and m.newest <> invalid and newest.when > m.newest then at = newest.at
     m.newest = newest.when
-    at = followedTo(id, ctx.items, at)
+    at = followedTo(id, items, at)
     m.kept[id] = at
     m.shown = ""
     showSeason()

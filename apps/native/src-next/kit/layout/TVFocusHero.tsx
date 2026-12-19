@@ -408,7 +408,7 @@ export function TVFocusHero<T extends HeroCandidate>({
           <View onLayout={handleCopyLayout} style={{width: '100%', flexShrink: 0}}>
             {reason ? <View style={{marginBottom: spec.eyebrowGap}}>{reason}</View> : null}
             {entry.logo ? (
-              <HeroTitleLogo title={entry.title} logo={entry.logo} variant="tv" align="left" size={titleSize}
+              <HeroTitleLogo title={entry.title} logo={entry.logo} logoDimensions={entry.logoDimensions} variant="tv" align="left" size={titleSize}
                 lineRatio={spec.titleLineRatio} lines={2} maxWidth={560} maxHeight={stage === 'home' ? 120 : 88}
                 style={{flexShrink: 0, marginBottom: spec.titleGap}} lockupStyle={{textAlign: 'left', flexShrink: 0}}/>
             ) : (

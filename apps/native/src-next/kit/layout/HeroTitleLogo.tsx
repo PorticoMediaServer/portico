@@ -1,9 +1,9 @@
-import React, {useCallback, useEffect, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {View, type StyleProp, type TextStyle, type ViewStyle} from 'react-native';
 import {Artwork, type ArtworkSource} from '../artwork';
 import {useTheme} from '../theme';
 import {Lockup, type LockupProps} from './Lockup';
-import {fittedLogoSize, heroTitleLogoBounds} from './cinematic';
+import {fittedLogoSize, heroTitleLogoBounds, smallArtworkUrl} from './cinematic';
 import type {LayoutVariant} from './types';
 
 export const HERO_LOGO_FALLBACK_TIMEOUT_MS = 2500;
@@ -64,7 +64,13 @@ export function HeroTitleLogo({
     maxWidth: maxWidth ?? defaultBounds.maxWidth,
     maxHeight: maxHeight ?? defaultBounds.maxHeight,
   };
-  const cacheKey = logo?.cacheKey ?? '';
+  const sizedLogo = useMemo<ArtworkSource | null | undefined>(() => {
+    if (!logo) return logo;
+    const uri = smallArtworkUrl(logo.uri);
+    if (uri === logo.uri) return logo;
+    return {...logo, uri, cacheKey: `${logo.cacheKey}|size=small`};
+  }, [logo]);
+  const cacheKey = sizedLogo?.cacheKey ?? '';
   const [loadState, setLoadState] = useState<LogoLoadState | undefined>();
   const activeState = cacheKey && loadState?.key === cacheKey ? loadState : undefined;
   const ready = activeState?.status === 'ready';
@@ -107,7 +113,7 @@ export function HeroTitleLogo({
 
   const alignmentStyle: ViewStyle = {alignItems: resolvedAlign === 'center' ? 'center' : 'flex-start'};
 
-  if (!logo || failed) {
+  if (!sizedLogo || failed) {
     return <View testID={testID} style={[alignmentStyle, style]}>
       <Lockup {...lockupProps} />
     </View>;
@@ -124,7 +130,7 @@ export function HeroTitleLogo({
       accessibilityLabel={title}
       style={{width: box.width, height: box.height, maxWidth: '100%', justifyContent: 'flex-end'}}>
       <Artwork
-        source={logo}
+        source={sizedLogo}
         alt={title}
         width={box.width}
         height={box.height}

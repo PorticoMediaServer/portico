@@ -1,6 +1,7 @@
 import type {AlbumAudioFacts} from './presentation/kit-model/album-audio.ts';
 import {callServer, serverPath} from './query/server-api.ts';
 import {entriesFromItems} from './items.ts';
+import {parseImageMeta, type ImageMetaMap} from './image-meta.ts';
 import {parseMusicTechnicalFacts, type MusicTechnicalFacts} from './music-facts.ts';
 import {parseMusicBadges, type MusicFormatBadge} from './music-badges.ts';
 import {wireDisplayDurations} from './wire-units.ts';
@@ -57,7 +58,7 @@ export type ContentEntry = Readonly<{
   publicationType?: 'book' | 'magazine' | 'newspaper';
   dateBased?:boolean;special?:boolean;new?:boolean; show?:Readonly<{id:string;name:string}>;
   favorite?:boolean;releaseDate?:string;artistType?:'Group'|'Person';albumCount?:number;displayTitle?:string;narrators?:readonly string[];series?:readonly Readonly<{name:string;position?:string}>[];publisher?:string;language?:string;edition?:string;publishedYear?:number;bookProgress?:BookProgress;
-  id: string; libraryId?: string; kind: ContentEntryKind; title: string; subtitle?: string; posterUrl?: string; backdropUrl?: string; logoUrl?: string; /** An episode's own still, never inherited from the season or show (absent when it has none). */ stillUrl?: string; overview?: string;
+  id: string; libraryId?: string; kind: ContentEntryKind; title: string; subtitle?: string; posterUrl?: string; backdropUrl?: string; logoUrl?: string; /** An episode's own still, never inherited from the season or show (absent when it has none). */ stillUrl?: string; imageMeta?: ImageMetaMap; overview?: string;
   /** The letter a browse page files the entry under (its sort title's, articles already set aside): a key of the page's `positionIndex`. */
   sortLetter?: string;
   missing?:boolean; available?: boolean; watched?:boolean;discNumber?:number;trackNumber?:number;episodeNumber?:number;seasonNumber?:number; duration?: number; progressSeconds?: number; addedAt?: string | null; count?: number;
@@ -229,6 +230,10 @@ function entry(v: unknown): ContentEntry {
   if (synopsis(v.overview)) row.overview = v.overview; else left('entry.overview', v.overview);
   for (const field of ['subtitle', 'posterUrl', 'backdropUrl', 'logoUrl', 'stillUrl'] as const) {
     if (string(v[field], 4096)) row[field] = v[field] as string; else left('entry.' + field, v[field]);
+  }
+  if (v.imageMeta !== undefined) {
+    const parsedMeta = parseImageMeta(v.imageMeta);
+    if (parsedMeta) row.imageMeta = parsedMeta; else left('entry.imageMeta', v.imageMeta);
   }
   if (v.addedAt === null || string(v.addedAt, 128)) row.addedAt = v.addedAt as string | null; else left('entry.addedAt', v.addedAt);
   if (string(v.sortLetter, 8) && v.sortLetter) row.sortLetter = v.sortLetter as string; else left('entry.sortLetter', v.sortLetter);

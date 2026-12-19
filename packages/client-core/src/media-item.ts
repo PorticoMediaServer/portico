@@ -1,4 +1,5 @@
 import {parseMusicTechnicalFacts} from './music-facts.ts';
+import {imageMetaFromItem} from './image-meta.ts';
 import type {MediaItem} from './index.ts';
 import {wireDurations} from './wire-units.ts';
 import {unreadableServerResponse} from './server-messages.ts';
@@ -24,6 +25,8 @@ export function parseMediaItem(raw:unknown):MediaItem {
  item.posterUrl=images?.poster??images?.cover??images?.thumb??item.posterUrl;
  item.backdropUrl=images?.backdrop??item.backdropUrl;
  item.logoUrl=images?.logo??item.logoUrl;
+ const imageMeta=imageMetaFromItem(raw.imageMeta,String(raw.kind??''),images as Record<string,string|undefined>|undefined);
+ if(imageMeta)item.imageMeta=imageMeta;else delete item.imageMeta;
  item.overview=raw.summary??item.overview;
  const audioFacts=item.kind==='song'?parseMusicTechnicalFacts(item.audioFacts):undefined;
  if(audioFacts)item.audioFacts=audioFacts;else delete item.audioFacts;
