@@ -153,17 +153,9 @@ test('BUG-041: frozen DockHandover row strips progressSource functions without c
 });
 
 test('BUG-041: resuming an audiobook from BookPage (entry.kind === "book") starts immediately as audiobook and never flips from video', async () => {
-  const viewer = {serverId: 'srv_1', authority: 'local' as const, accountId: 'acc_1', profileId: 'pro_1'};
-  const authority = {serverId: 'srv_1', accountId: 'acc_1', profileId: 'pro_1', epoch: 1, viewerFence: 'v1'};
-  const backend = new FakePlaybackServer({
-    items: {
-      book_martian: {
-        kind: 'audiobook',
-        durationMs: 60_000,
-        versions: [{id: 'v1', durationMs: 60_000, audio: [{id: 'a1', codec: 'aac', channels: 2, default: true}], video: [], subtitles: []}],
-      } as any,
-    },
-  });
+  const viewer = {serverId: 'srv_1', authority: 'local' as const, accountId: 'acc_1', profileId: 'pro_1', role: 'owner' as const};
+  const authority = {serverId: 'srv_1', accountId: 'acc_1', profileId: 'pro_1', epoch: '1', viewerFence: 'v1'};
+  const backend = new FakePlaybackServer({viewer, deviceId: 'dev_1'});
   let reqId = 0, leases = 0;
   const transport: NativePlaybackTransport = {
     acquire: async () => ({lease: `lease_${++leases}`, instanceId: `inst_${leases}`}),
