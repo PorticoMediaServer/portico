@@ -153,6 +153,7 @@ sub resetServerState()
     end if
     if m.rail <> invalid
         m.rail.entries = buildRailEntries()
+        m.rail.profileName = ""
         m.railHome = invalid
     end if
     if m.top <> invalid
@@ -337,11 +338,14 @@ end sub
 sub openProfileMenu(focusOn as string)
     m.sheetIsOwn = true
     rows = [{id: "switch", text: "Switch profile", icon: "", focus: focusOn = "switch"},
+        {id: "switchServer", text: "Switch server", icon: "", focus: focusOn = "switchServer"},
         {id: "together", text: togetherRowText(), icon: "", focus: focusOn = "together"}]
     ' the owner and administrators have Server settings under a rule, View only (tv-more frame 10)
     if m.role = "owner" or m.role = "admin" then rows.push({id: "server", text: "Server settings", icon: "", value: "View only", gapBefore: true, focus: focusOn = "server"})
     rows.push({id: "signout", text: "Sign out", icon: "", gapBefore: true, focus: focusOn = "signout"})
-    m.sheet.model = {eyebrow: storeRead("serverName"), title: m.rail.profileName, status: "", rows: rows}
+    title = m.rail.profileName
+    if title = invalid or title = "" then title = "Profile"
+    m.sheet.model = {eyebrow: storeRead("serverName"), title: title, status: "", rows: rows}
     m.sheet.visible = true
     m.sheet.active = true
 end sub
@@ -355,6 +359,8 @@ sub onSheetChosen(event as object)
             ' choosing again: the profile this TV remembered is forgotten, and Who's watching shows
             storeWrite({pinProfile: "", pinToken: ""})
             api("GET", "/v1/profiles", invalid, "onProfiles", epochCtx())
+        else if which = "switchServer"
+            openSettings("servers")
         else if which = "server"
             showServer()
         else if which = "together"
@@ -1170,19 +1176,29 @@ sub setArt(art as dynamic)
     if m.global.looks.showBackdrops = false then art = ""
     if left(art, 7) = "poster|"
         path = mid(art, 8)
+        m.backdrop.posterSquare = false
         m.backdrop.poster = imageUrl(path, 240, 360)
         m.backdrop.tint = ""
         m.backdrop.art = ambientUrl(path)
+    else if left(art, 7) = "square|"
+        path = mid(art, 8)
+        m.backdrop.posterSquare = true
+        m.backdrop.poster = imageUrl(path, 280, 280)
+        m.backdrop.tint = ""
+        m.backdrop.art = ambientUrl(path)
     else if left(art, 6) = "cover|"
+        m.backdrop.posterSquare = false
         m.backdrop.poster = ""
         m.backdrop.tint = "pkg:/images/cover-" + mid(art, 7) + ".jpg"
         m.backdrop.art = ""
     else if left(art, 5) = "glow|"
         ' a music or book page: the room takes its colour from the cover (tv-more frame 6)
+        m.backdrop.posterSquare = false
         m.backdrop.poster = ""
         m.backdrop.tint = ""
         m.backdrop.art = ambientUrl(mid(art, 6))
     else
+        m.backdrop.posterSquare = false
         m.backdrop.poster = ""
         m.backdrop.tint = ""
         m.backdrop.art = imageUrl(art, 1344, 756)
@@ -1339,6 +1355,16 @@ sub onRailOpen()
 end sub
 
 ' The Live TV guide, from the rail or from Search's Live TV chip.
+sub openSettings(initialPage = "" as string)
+    show("SettingsScreen")
+    m.screen.observeField("menu", "onMenu")
+    m.screen.observeField("account", "onSettingsAsk")
+    if initialPage <> "" then m.screen.initialPage = initialPage
+    m.rail.visible = true
+    m.rail.current = "settings"
+    m.screen.active = true
+end sub
+
 sub showLive()
     show("LiveScreen")
     m.screen.observeField("open", "onOpen")
@@ -1390,12 +1416,7 @@ sub onRailChosen(event as object)
         return
     end if
     if id = "settings"
-        show("SettingsScreen")
-        m.screen.observeField("menu", "onMenu")
-        m.screen.observeField("account", "onSettingsAsk")
-        m.rail.visible = true
-        m.rail.current = id
-        m.screen.active = true
+        openSettings()
         return
     end if
     if m.libraries <> invalid and m.libraries.ok

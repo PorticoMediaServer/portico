@@ -45,10 +45,11 @@ sub init()
     m.top.findNode("listBar").color = c.accent
     m.ring = m.top.findNode("listRing")
     m.state = m.top.findNode("state")
-    m.state.observeField("pressed", "load")
+    m.state.observeField("pressed", "onStatePressed")
     m.confirm = m.top.findNode("confirm")
     m.confirm.observeField("chosen", "onConfirmed")
     m.spec = settingsPages()
+    m.offline = false
     m.region = "list"     ' or "rows"
     m.page = 0
     m.row = 0
@@ -133,18 +134,64 @@ sub onAccountServers(event as object)
     redraw()
 end sub
 
+function pageIndex(id as string) as integer
+    if m.spec = invalid then return -1
+    for i = 0 to m.spec.count() - 1
+        if m.spec[i].id = id then return i
+    end for
+    return -1
+end function
+
+sub onInitialPage()
+    if m.top.initialPage = invalid or m.top.initialPage = "" then return
+    idx = pageIndex(m.top.initialPage)
+    if idx < 0 then return
+    m.page = idx
+    m.row = 0
+    m.region = "rows"
+    showPageState(false)
+    redraw()
+    if m.top.isInFocusChain() then m.top.setFocus(true)
+    paint()
+end sub
+
+sub onStatePressed(event as object)
+    if event.getData() = "servers"
+        openSwitchServer()
+        return
+    end if
+    load()
+end sub
+
+sub openSwitchServer()
+    idx = pageIndex("servers")
+    if idx >= 0 then m.page = idx
+    m.row = 0
+    m.region = "rows"
+    showPageState(false)
+    redraw()
+    if m.top.isInFocusChain() then m.top.setFocus(true)
+    paint()
+end sub
+
 sub onPreferences(event as object)
     result = event.getData()
     if not result.ok
+        m.offline = true
+        if m.spec <> invalid and m.page >= 0 and m.page < m.spec.count() and m.spec[m.page].id = "servers" and not m.state.visible
+            redraw()
+            return
+        end if
         m.state.icon = "warning"
         m.state.title = "Can't reach the server"
-        m.state.body = "You're still signed in. Try again in a moment."
-        m.state.buttons = [{id: "retry", text: "Try again now", icon: "refresh"}]
+        m.state.body = "You're still signed in. Try again in a moment, or switch to another server."
+        m.state.buttons = [{id: "retry", text: "Try again now", icon: "refresh"}, {id: "servers", text: "Switch server", icon: "server"}]
         showPageState(true)
         m.region = "list"
         if m.top.isInFocusChain() then m.state.active = true
         return
     end if
+    m.offline = false
     showPageState(false)
     took(result.data)
 end sub
@@ -303,6 +350,9 @@ function drawPage(page as object) as object
             end if
         end if
     end for
+    if stops.count() = 0 and m.offline = true
+        y = drawCard(node, stops, y, [{label: "Can't reach the server", help: "Try again in a moment, or open Switch server.", icon: "refresh", act: {kind: "action", id: "retry"}}])
+    end if
     return {group: node, stops: stops, bottom: y - f.sectionGap}
 end function
 
@@ -412,12 +462,16 @@ function accountRows(spec as object) as object
         end for
         return []
     else if id = "connected"
-        if m.me = invalid then return []
+        name = storeRead("serverName")
+        if m.me = invalid
+            if name = "" then return []
+            return [{label: name, help: "Server unreachable", icon: "server", act: does}]
+        end if
         help = "Signed in with a local account"
         if m.me.account.hostedAccountId <> invalid then help = "Signed in with your Portico Account"
         value = ""
         if m.me.role = "owner" then value = "Owner"
-        return [{label: storeRead("serverName"), help: help, value: value, icon: "server", act: does}]
+        return [{label: name, help: help, value: value, icon: "server", act: does}]
     else if id = "accountServers"
         if m.accountServers = invalid then return []
         rows = []
@@ -769,6 +823,8 @@ sub act(a as object)
         id = m.spec[m.page].id
         m.advanced[id] = not (m.advanced[id] = true)
         redraw()
+    else if a.id = "retry"
+        load()
     else if a.id = "signout"
         m.top.account = "signout"      ' the scene asks first, as it does from the rail's profile menu
     else if a.id = "server" and a.origin <> invalid

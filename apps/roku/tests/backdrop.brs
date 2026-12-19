@@ -12,7 +12,7 @@ sub main()
         artA: artA, artB: artB,
         pictures: {opacity: 1.0},
         poster: mkPoster("poster"),
-        posterMask: {visible: false},
+        posterMask: {visible: false, translation: [1520, 104], maskUri: "pkg:/images/mask-200x300.png", maskSize: [240, 360]},
         scrim: {visible: false},
         tint: mkPoster("tint"),
         window: {clippingRect: [0, 0, 1344, 756]},
@@ -22,7 +22,7 @@ sub main()
         fadeOut: {fieldToInterp: "", keyValue: []}
     }
     m.top = {
-        art: "", poster: "", tint: "", quiet: false,
+        art: "", poster: "", posterSquare: false, tint: "", quiet: false,
         nodes: m.nodes,
         findNode: function(id as string) as object : return m.nodes[id] : end function
     }
@@ -48,6 +48,16 @@ sub main()
     m.fade.state = "stopped"
     onFadeState()
     check("after fade stops, m.back.uri is cleared too", m.back.uri = "")
+
+    ' BUG-073(b): Square audiobook/album cover renders 1:1 with scaleToFit instead of 2:3 crop
+    m.top.posterSquare = true
+    m.top.poster = "http://tv.example/v1/images/hp?w=280&h=280"
+    onPoster()
+    check("posterSquare=true renders 280x280 square mask with scaleToFit", m.poster.width = 280 and m.poster.height = 280 and m.poster.loadWidth = 280 and m.poster.loadHeight = 280 and m.poster.loadDisplayMode = "scaleToFit" and m.posterMask.maskUri = "pkg:/images/mask-200x200.png" and m.posterMask.visible = true)
+    m.top.posterSquare = false
+    m.top.poster = "http://tv.example/v1/images/mv?w=240&h=360"
+    onPoster()
+    check("posterSquare=false restores 240x360 portrait poster mask", m.poster.width = 240 and m.poster.height = 360 and m.poster.loadDisplayMode = "scaleToZoom" and m.posterMask.maskUri = "pkg:/images/mask-200x300.png")
 
     ? "PASSED "; m.passed; " FAILED "; m.failed
 end sub

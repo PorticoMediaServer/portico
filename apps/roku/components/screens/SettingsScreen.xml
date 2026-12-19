@@ -6,6 +6,8 @@
   <interface>
     <field id="active" type="boolean" alwaysNotify="true" onChange="onActive"/>
     <field id="toTop" type="boolean" alwaysNotify="true" onChange="onToTop"/>
+    <!-- Optional page id to open directly (e.g. "servers" for Switch server from the Profile menu). -->
+    <field id="initialPage" type="string" alwaysNotify="true" onChange="onInitialPage"/>
     <field id="menu" type="assocarray" alwaysNotify="true"/>
     <field id="menuChosen" type="string" alwaysNotify="true" onChange="onMenuChosen"/>
     <!-- Set by the scene when Back closes the side sheet without a choice. -->

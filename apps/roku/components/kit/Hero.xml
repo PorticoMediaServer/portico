@@ -39,7 +39,7 @@
       <Label id="eyebrowMore"/>
     </Group>
     <Poster id="logo" loadWidth="560" loadHeight="108" loadDisplayMode="scaleToFit" visible="false"/>
-    <Label id="title"/>
+    <Label id="title" ellipsizeOnBoundary="word"/>
     <Group id="details">
     <LayoutGroup id="meta" layoutDirection="horiz" vertAlignment="center" itemSpacings="[26]">
       <Label id="year"/>
@@ -55,7 +55,7 @@
       </Group>
       <Label id="left"/>
     </LayoutGroup>
-    <Label id="synopsis" width="800" wrap="true" maxLines="2"/>
+    <Label id="synopsis" width="800" wrap="true" maxLines="2" ellipsizeOnBoundary="word"/>
     <KeyHints id="hints"/>
     <Label id="credits" width="1300"/>
     <ButtonRow id="buttonRow"/>

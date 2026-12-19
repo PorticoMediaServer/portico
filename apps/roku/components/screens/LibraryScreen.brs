@@ -577,6 +577,11 @@ end sub
 function gridShape() as string
     kind = m.detail.views[m.view].kind
     if kind = "artist" or kind = "collection" or isCover(kind) then return "gridSquare"
+    if kind = "" and m.list <> invalid and m.list.shape = "square" then return "gridSquare"
+    if kind = "" and m.top.library <> invalid and m.top.library.kind <> invalid
+        lk = m.top.library.kind
+        if lk = "music" or lk = "audiobooks" or isCover(lk) then return "gridSquare"
+    end if
     return "gridPoster"
 end function
 

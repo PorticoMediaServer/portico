@@ -25,6 +25,29 @@ sub onQuiet()
 end sub
 
 sub onPoster()
+    if m.top.posterSquare = true
+        if m.posterMask <> invalid
+            m.posterMask.translation = [1500, 144]
+            m.posterMask.maskUri = "pkg:/images/mask-200x200.png"
+            m.posterMask.maskSize = [280, 280]
+        end if
+        m.poster.width = 280
+        m.poster.height = 280
+        m.poster.loadWidth = 280
+        m.poster.loadHeight = 280
+        m.poster.loadDisplayMode = "scaleToFit"
+    else
+        if m.posterMask <> invalid
+            m.posterMask.translation = [1520, 104]
+            m.posterMask.maskUri = "pkg:/images/mask-200x300.png"
+            m.posterMask.maskSize = [240, 360]
+        end if
+        m.poster.width = 240
+        m.poster.height = 360
+        m.poster.loadWidth = 240
+        m.poster.loadHeight = 360
+        m.poster.loadDisplayMode = "scaleToZoom"
+    end if
     if m.poster.uri <> m.top.poster then m.poster.uri = m.top.poster
     syncPoster()
 end sub

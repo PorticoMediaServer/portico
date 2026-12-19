@@ -725,6 +725,8 @@ sub main()
     openSheet({title: "Playback options", rows: []})
     check("openSheet deactivates all prompt rows while sheet is open", m.prompt.active = false and m.unRow.active = false and m.undoRow.active = false)
 
+    m.controls.visible = true
+    m.ring.visible = true
     m.prompt.visible = true
     m.prompt.active = true
     m.upNext.visible = true
@@ -732,7 +734,61 @@ sub main()
     m.undo.visible = true
     m.undoRow.active = true
     fail("Stream unavailable")
-    check("fail() hides and deactivates prompt, upNext, undo, and closes sheet before activating notice", m.prompt.visible = false and m.prompt.active = false and m.upNext.visible = false and m.unRow.active = false and m.undo.visible = false and m.undoRow.active = false and m.sheetOpen = false and m.notice.visible = true and m.notice.active = true)
+    check("fail() hides HUD controls/ring, clears prompts/sheet, and activates notice without overlap", m.controls.visible = false and m.ring.visible = false and m.prompt.visible = false and m.prompt.active = false and m.upNext.visible = false and m.unRow.active = false and m.undo.visible = false and m.undoRow.active = false and m.sheetOpen = false and m.notice.visible = true and m.notice.active = true)
+
+    ' --- BUG-073(d): Up Next countdown time sits right beside "Starts in" (not +350px to the right) ---
+    unNodes = {
+        unLabel: {text: "Up next", translation: [0, 0]},
+        unTitle: {text: "The First Day", translation: [0, 0], boundingRect: function() as object : return {width: 200, height: 42} : end function},
+        unSub: {text: "S1 E2   24 min", translation: [0, 0]},
+        unWhen: {
+            text: "Starts in", width: 350, wrap: true, maxLines: 2, translation: [0, 0],
+            boundingRect: function() as object
+                if m.width > 0 then return {width: m.width, height: 24}
+                return {width: len(m.text) * 9, height: 24}
+            end function
+        },
+        unWhenTime: {text: "0:20", translation: [0, 0], boundingRect: function() as object : return {width: 44, height: 24} : end function},
+        unTrack: {visible: false, translation: [0, 0]},
+        unBar: {visible: false, translation: [0, 0], width: 0},
+        unPlate: {height: 0}
+    }
+    savedTop = m.top
+    m.top = {
+        _un: unNodes,
+        findNode: function(id as string) as dynamic : return m._un[id] : end function
+    }
+    m.counting = false
+    layoutCard()
+    check("layoutCard sizes unWhen to its text when time is shown so countdown sits cleanly beside Starts in", unNodes.unWhen.width = 0 and unNodes.unWhen.wrap = false and unNodes.unWhenTime.translation[0] = 306 + 81 + 8)
+    unNodes.unWhen.text = "Playback paused after several episodes. Confirm to keep going."
+    unNodes.unWhenTime.text = ""
+    layoutCard()
+    check("layoutCard restores 350px wrap box on unWhen when no countdown time follows", unNodes.unWhen.width = 350 and unNodes.unWhen.wrap = true)
+    m.top = savedTop
+
+    ' --- BUG-074(c): Owner Stop stream custom reason message surfaced in PlayerScreen fail() ---
+    oTerm = sessionLeaseOutcome({ok: true, status: 200, data: {state: "ended", end: {reason: "terminated", message: "Server going down for maintenance"}}}, false)
+    check("sessionLeaseOutcome surfaces owner stop message and Playback stopped title", oTerm.action = "fail" and oTerm.title = "Playback stopped" and oTerm.message = "Server going down for maintenance")
+    oTermEmpty = sessionLeaseOutcome({ok: true, status: 200, data: {state: "ended", end: {reason: "terminated", message: "  "}}}, false)
+    check("sessionLeaseOutcome uses owner-stopped fallback when terminated message is blank", oTermEmpty.action = "fail" and oTermEmpty.title = "Playback stopped" and oTermEmpty.message = "The server owner stopped this playback.")
+    oStopReason = sessionLeaseOutcome({ok: false, status: 410, error: {code: "session_ended", message: "This playback has ended.", stop_reason: "Bedtime!"}}, false)
+    check("sessionLeaseOutcome extracts explicit stop_reason directly from 410 error payload", oStopReason.action = "fail" and oStopReason.title = "Playback stopped" and oStopReason.message = "Bedtime!" and oStopReason.fetchEnded = false)
+
+    ' End-to-end: PUT /progress gets 410 session_ended -> fetches GET /v1/playback/sessions/{id} -> shows owner message & hides HUD
+    m.sent = []
+    m.ended = false
+    m.failed = false
+    m.live = false
+    m.last = 71.0
+    m.fetchingEndedId = invalid
+    m.session = {id: "ses_owner_stop"}
+    m.controls.visible = true
+    m.notice = {visible: false, active: false, icon: "", title: "", body: "", buttons: []}
+    onProgress(ev({ok: false, status: 410, error: {code: "session_ended", message: "This playback has ended."}}, {id: "ses_owner_stop"}))
+    check("onProgress 410 session_ended fetches session details before failing", m.sent.count() = 1 and m.sent[0].method = "GET" and m.sent[0].path = "/v1/playback/sessions/ses_owner_stop" and m.sent[0].callback = "onSessionEndedRead" and m.video.control = "stop")
+    onSessionEndedRead(ev({ok: true, status: 200, data: {id: "ses_owner_stop", state: "ended", end: {reason: "terminated", message: "Dinner is ready!"}}}, m.sent[0].ctx))
+    check("onSessionEndedRead surfaces owner custom message with Playback stopped title and hidden HUD", m.notice.visible = true and m.notice.title = "Playback stopped" and instr(1, m.notice.body, "Dinner is ready!") > 0 and m.controls.visible = false)
 
     ? "PASSED "; m._passed; " FAILED "; m._failed
 end sub

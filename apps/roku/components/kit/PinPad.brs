@@ -144,7 +144,10 @@ function onKeyEvent(key as string, press as boolean) as boolean
         else
             digit = "0"
             if m.row < 3 then digit = (m.row * 3 + m.col + 1).toStr()
-            if len(m.value) < m.top.digits then m.value = m.value + digit
+            if len(m.value) < m.top.digits
+                m.value = m.value + digit
+                m.top.typing = true
+            end if
             paint()
             if len(m.value) = m.top.digits then m.top.entered = m.value
         end if

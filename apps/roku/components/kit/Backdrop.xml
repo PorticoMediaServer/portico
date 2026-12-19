@@ -8,6 +8,8 @@
     <field id="art" type="string" onChange="onArt"/>
     <!-- For a title with only a poster: its address, shown whole at the right. -->
     <field id="poster" type="string" onChange="onPoster"/>
+    <!-- True when the right-side artwork is a square cover (audiobook/album) rather than a 2:3 poster. -->
+    <field id="posterSquare" type="boolean" onChange="onPoster"/>
     <!-- For a title with no picture: its generated cover's tint (a picture in the package), or "". -->
     <field id="tint" type="string" onChange="onTint"/>
     <!-- True where a page's own words and rows lie over the art (a title page below its top): the art goes dim. -->

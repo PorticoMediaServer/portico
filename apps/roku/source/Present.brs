@@ -147,13 +147,17 @@ function oneParagraph(text as string) as string
     return createObject("roRegex", "\s*[\r\n]+\s*", "").replaceAll(text, " ")
 end function
 
-' The art a page stands on: the title's backdrop; with only a poster, "poster|<path>" (the poster is
-' shown whole at the right); with no picture at all, "cover|<n>", its generated cover's tint.
+' The art a page stands on: the title's backdrop; with only a poster, "poster|<path>" (or
+' "square|<path>" for a square cover such as an audiobook or album); with no picture at all,
+' "cover|<n>", its generated cover's tint.
 function pageArt(item as object) as string
     art = pick(item.images, ["backdrop", "still", "thumb"])
     if art <> "" then return art
     poster = pick(item.images, ["poster", "cover"])
-    if poster <> "" then return "poster|" + poster
+    if poster <> ""
+        if isCover(item.kind) then return "square|" + poster
+        return "poster|" + poster
+    end if
     title = item.title
     if item.kind = "episode" and item.rootTitle <> invalid then title = item.rootTitle
     return "cover|" + coverTint(title).toStr()

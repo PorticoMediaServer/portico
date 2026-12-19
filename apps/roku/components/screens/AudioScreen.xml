@@ -39,7 +39,7 @@
       <Poster id="artBack" uri="pkg:/images/round-20.9.png"/>
       <Poster id="artMark" uri="pkg:/images/i-music-32.png" width="96" height="96"/>
       <Poster id="art" loadWidth="600" loadHeight="600" loadDisplayMode="scaleToZoom"/>
-      <Label id="title" wrap="true" maxLines="2"/>
+      <Label id="title" wrap="true" maxLines="2" ellipsizeOnBoundary="word"/>
       <Label id="artist"/>
       <Label id="album"/>
       <Rectangle id="track" height="6"/>
