@@ -13,7 +13,7 @@ import {AccountTwoStep} from './AccountTwoStep';
 import styles from './services.module.css';
 
 /** Only a path on this address may be returned to after signing in. */
-export function returnPath(search = location.search, fallback = '/account'): string {
+export function returnPath(search = location.search, fallback = '/servers'): string {
   const next = new URLSearchParams(search).get('next');
   return (next && pathOnThisAddress(next)) || fallback;
 }

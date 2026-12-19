@@ -118,3 +118,20 @@ test('isIdentityProofRequest accepts valid GET/POST proofs and rejects unexpecte
  assert.equal(isIdentityProofRequest(origin,`${origin}/v1/system/identity-proof?nonce=${nonce}`,'GET','body'),false);
  assert.equal(isIdentityProofRequest(origin,`${origin}/v1/system`,'GET'),false);
 });
+test('probeRoute converts its internal timeout into RouteError(route_unavailable) rather than AbortError',async()=>{
+ const {probeRoute,RouteError}=await import('../src/route-identity.ts');
+ const hangingFetch=((_input:RequestInfo|URL,init?:RequestInit)=>new Promise<Response>((_resolve,reject)=>{
+  init?.signal?.addEventListener('abort',()=>reject(new DOMException('The operation was aborted.','AbortError')),{once:true});
+ })) as typeof fetch;
+ await assert.rejects(
+  probeRoute('https://192-168-1-20.ptc-bbbbbbbbbbbbbbbbbbbq.portico.direct:32400',pin,{fetcher:hangingFetch,timeoutMs:20}),
+  (error:unknown)=>error instanceof RouteError&&error.code==='route_unavailable',
+ );
+ // Caller cancellation still aborts cleanly rather than being misclassified as a server timeout.
+ const caller=new AbortController();
+ setTimeout(()=>caller.abort(),10);
+ await assert.rejects(
+  probeRoute('https://192-168-1-20.ptc-bbbbbbbbbbbbbbbbbbbq.portico.direct:32400',pin,{fetcher:hangingFetch,signal:caller.signal,timeoutMs:500}),
+  (error:unknown)=>error instanceof DOMException&&error.name==='AbortError',
+ );
+});

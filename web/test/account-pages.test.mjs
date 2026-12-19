@@ -53,7 +53,8 @@ async function pages() {
   const approve = await componentModule(new URL('../src/services/ApproveServer.tsx', import.meta.url), {...common, './AccountSignIn': signIn, './AccountSignUp': signUp});
   const tv = await componentModule(new URL('../src/services/LinkTV.tsx', import.meta.url), {...common, './AccountSignIn': signIn, './AccountSignUp': signUp});
   const security = await componentModule(new URL('../src/services/AccountSecurity.tsx', import.meta.url), {...common, '../kit/accounts/ServicesWorkspace': named, '../kit/overlays': named, './AccountSignUp': signUp});
-  return {h, went, signIn, signUp, reset, approve, tv, security};
+  const servers = await componentModule(new URL('../src/services/AccountServers.tsx', import.meta.url), {...common, '../kit/accounts/ServicesWorkspace': named, '../kit/overlays': named});
+  return {h, went, signIn, signUp, reset, approve, tv, security, servers};
 }
 const nodes = rendered => tree(rendered);
 const field = (rendered, name) => nodes(rendered).find(node => node.props?.name === name);
@@ -216,6 +217,57 @@ test("a TV's code leaves the address at once, is never stored, and is looked up 
   assert.ok(!localStorage.dump().includes('RHCB') && !sessionStorage.dump().includes('RHCB'));
   assert.ok(calls.every(call => !call.route.includes('RHCB')), 'the code travels only in the lookup body');
   assert.equal(calls.filter(call => call.route.includes('/decision')).length, 0);
+
+  // Approving transitions cleanly to the completed confirmation state: no question heading,
+  // no Approve or Deny buttons, and direct next steps to /servers or linking another TV.
+  routes['POST /v1/tv-codes/tvc_1/decision'] = body => [200, {state: body.approve ? 'approved' : 'denied'}];
+  await press(page, 'next.account.tv.approve'); await settle();
+  const done = draw();
+  assert.match(text(done), /next\.account\.tv\.approvedTitle/);
+  assert.match(text(done), /next\.account\.tv\.approved\b/);
+  assert.doesNotMatch(text(done), /next\.account\.tv\.title\b/, 'completed TV screen must not keep the question heading');
+  assert.ok(!nodes(done).some(node => textOf(node.props?.children) === 'next.account.tv.approve'), 'Approve hidden once resolved');
+  assert.ok(!nodes(done).some(node => textOf(node.props?.children) === 'next.account.tv.deny'), 'Deny hidden once resolved');
+  assert.ok(nodes(done).some(node => textOf(node.props?.children) === 'next.account.tv.another'), 'offers Link another TV');
+  await press(done, 'next.account.tv.goToServers');
+  h.dispose();
+});
+
+test('denying a TV transitions to the denied confirmation state without Approve or Deny buttons', async () => {
+  fresh();
+  session.accountSession.keep(tokens);
+  globalThis.location.pathname = '/tv'; globalThis.location.hash = '#code=rhcb-pw3v';
+  const {h, went, tv} = await pages();
+  routes['POST /v1/tv-codes/lookup'] = () => [200, {id: 'tvc_2', device: {name: 'Bedroom', kind: 'Roku'}}];
+  routes['GET /v1/account'] = () => [200, {username: 'ada'}];
+  routes['POST /v1/tv-codes/tvc_2/decision'] = () => [200, {state: 'denied'}];
+  const draw = () => h.render(() => h.react.createElement(tv.LinkTV));
+  draw(); draw(); await settle();
+  await press(draw(), 'next.account.tv.deny'); await settle();
+  const done = draw();
+  assert.match(text(done), /next\.account\.tv\.deniedTitle/);
+  assert.match(text(done), /next\.account\.tv\.denied\b/);
+  assert.doesNotMatch(text(done), /next\.account\.tv\.title\b/);
+  assert.ok(!nodes(done).some(node => textOf(node.props?.children) === 'next.account.tv.approve'));
+  assert.ok(!nodes(done).some(node => textOf(node.props?.children) === 'next.account.tv.deny'));
+  await press(done, 'next.account.tv.goToServers');
+  assert.equal(went.at(-1), '/servers');
+  h.dispose();
+});
+
+test('AccountServers offers Open for each server and a link to the server chooser', async () => {
+  fresh();
+  session.accountSession.keep(tokens);
+  const {h, went, servers} = await pages();
+  const payload = Buffer.from(JSON.stringify({servers: [{serverId: 'srv_1', name: 'Living Room', owner: true, role: 'owner'}]})).toString('base64url');
+  routes['GET /v1/servers'] = () => [200, {list: {payload}}];
+  const draw = () => h.render(() => h.react.createElement(servers.AccountServers));
+  draw(); await settle();
+  const page = draw();
+  await press(page, 'next.account.servers.open');
+  assert.equal(went.at(-1), '/servers?open=srv_1');
+  await press(page, 'next.account.serverReturn.chooseServer');
+  assert.equal(went.at(-1), '/servers');
   h.dispose();
 });
 
@@ -281,7 +333,9 @@ test('after signing in, only a path on this address is opened', async () => {
     assert.ok(!path.startsWith('//'), `next=${JSON.stringify(next)} gives ${path}`);
   }
   assert.equal(signIn.returnPath('?next=' + encodeURIComponent('/approve/abc?x=1#y')), '/approve/abc?x=1#y');
-  assert.equal(signIn.returnPath(''), '/account');
+  assert.equal(signIn.returnPath('?next=' + encodeURIComponent('/account?tab=security')), '/account?tab=security');
+  assert.equal(signIn.returnPath('?next=' + encodeURIComponent('/tv')), '/tv');
+  assert.equal(signIn.returnPath(''), '/servers');
 });
 
 test('the sign-in is kept where no script can read it: storage holds only a flag, and a new page renews once from the cookie', async () => {

@@ -676,6 +676,7 @@ export const webMessages = {
   'web.chooser.unreachableTitle': 'Portico can’t reach {server}',
   'web.chooser.unreachableBody': 'It was last online {date}.',
   'web.chooser.unreachableBodyNever': 'It hasn’t been online yet.',
+  'web.chooser.unreachableBodyUnknown': 'Check that the server is running and reachable from this network.',
   'web.chooser.refusedTitle': 'You no longer have access to {server}',
   'web.chooser.refusedBody': 'The owner removed you or ended your invitation. They can invite you again.',
   'web.chooser.clockTitle': 'The clock on {server} is off',

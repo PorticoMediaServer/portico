@@ -50,7 +50,7 @@ function SignedInWorkspace() {
   if (!account) return <ServicesAuthStage><></></ServicesAuthStage>;
   const name = account.displayName || account.username;
   const initial = Array.from(name)[0]?.toLocaleUpperCase() ?? '';
-  return <ServicesWorkspace header={<ServicesHeader notifications={false} avatar={<ProfileAvatarFace initial={initial} size={40} />} />}
+  return <ServicesWorkspace header={<ServicesHeader notifications={false} serversHref="/servers" avatar={<ProfileAvatarFace initial={initial} size={40} />} />}
     account={{name, email: account.email, initial}} section={section} onSection={open} shown={shown} onSignOut={() => void services.signOut()}>
     {section === 'devices' ? <AccountDevices /> : section === 'servers' ? <AccountServers /> : <AccountSecurity account={account} reload={reload} />}
   </ServicesWorkspace>;

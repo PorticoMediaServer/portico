@@ -1,6 +1,6 @@
 import {RouteError} from '@core/route-identity.ts';
 import type {ListedServerRow, ListedServers} from '../platform/portico-account-holder';
-import {accountDirectoryFailure, directoryFailurePhase} from './directory-errors';
+import {DirectoryAccountUnavailable, accountDirectoryFailure, directoryFailurePhase} from './directory-errors';
 
 export type DirectoryItem = ListedServerRow;
 export type DirectorySnapshot<A = unknown> = Readonly<{items: readonly DirectoryItem[]; phase: 'idle'|'reading'|'opening'|'opened'; target?: DirectoryItem; showTarget?: boolean; status?: ReturnType<typeof directoryFailurePhase>; checkedAt: number; pendingId?: string; error?: unknown; errorSource?: 'account' | 'server'; waitingId?: string; seconds: number; admitted?: A}>;
@@ -9,7 +9,8 @@ export type DirectorySnapshot<A = unknown> = Readonly<{items: readonly Directory
 export type DirectoryErrorSource = NonNullable<DirectorySnapshot['errorSource']>;
 /** An admission is the server's own sign-in state, owned by the caller once it is published. */
 type Admission = Readonly<{dispose: () => void}>;
-type Ports<A extends Admission> = Readonly<{current: () => boolean; read: (signal: AbortSignal) => Promise<ListedServers>; admit: (server: DirectoryItem, signal: AbortSignal) => Promise<A>; empty: () => void; now?: () => number}>;
+type Ports<A extends Admission> = Readonly<{current: () => boolean; read: (signal: AbortSignal) => Promise<ListedServers>; admit: (server: DirectoryItem, signal: AbortSignal) => Promise<A>; empty: () => void; now?: () => number; openTimeoutMs?: number}>;
+const DEFAULT_OPEN_TIMEOUT_MS = 15_000;
 
 /** The account's server chooser at web.getportico.tv (connect 1-31). Opening a server signs in
  * to it here, on this page's own address: the browser is never sent to the server. Waiting and
@@ -84,23 +85,47 @@ export class ServicesDirectoryFlow<A extends Admission = Admission> {
   async open(server: DirectoryItem, expected: DirectorySnapshot<A>, automatic = false) {
     if (!this.current() || this.state !== expected || this.active || expected.phase === 'opened' || !expected.items.includes(server) && expected.target !== server) return;
     const captured = Object.freeze({...server}), active = {controller: new AbortController(), automatic}; this.active = active;
+    let timedOut = false;
+    const timeoutMs = this.ports.openTimeoutMs ?? DEFAULT_OPEN_TIMEOUT_MS;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    const deadlinePromise = timeoutMs > 0 ? new Promise<never>((_resolve, reject) => {
+      deadline = setTimeout(() => {
+        if (this.active !== active || active.controller.signal.aborted) return;
+        timedOut = true;
+        active.controller.abort();
+        reject(new RouteError('route_unavailable', 'The server did not answer in time.'));
+      }, timeoutMs);
+    }) : undefined;
+    // Prevent an unhandled rejection if the operation finishes or is cancelled before the deadline.
+    deadlinePromise?.catch(() => undefined);
+    const raceDeadline = <T,>(promise: Promise<T>): Promise<T> => deadlinePromise ? Promise.race([promise, deadlinePromise]) : promise;
     const current = () => this.current() && this.active === active && !active.controller.signal.aborted;
     this.publish({...expected, phase: 'opening', pendingId: captured.id, target: captured, status: undefined, showTarget: !automatic || expected.showTarget || expected.items.length === 1 && captured.status === 'listed', error: undefined, errorSource: undefined});
     let readingAccount = true;
     try {
-      const result = await this.ports.read(active.controller.signal); if (!current()) return;
+      const readPromise = this.ports.read(active.controller.signal);
+      readPromise.catch(() => undefined);
+      const result = await raceDeadline(readPromise); if (!current()) return;
       readingAccount = false;
       const matches = result.items.filter(item => item.id === captured.id), fresh = matches[0];
       if (!result.items.length) {this.publish({...this.state, items: result.items, phase: 'idle', pendingId: undefined, target: undefined, waitingId: undefined, checkedAt: this.now()}); if (current()) this.ports.empty(); return;}
       if (matches.length !== 1 || fresh.publicKey !== captured.publicKey) throw new RouteError('identity_mismatch', 'The selected server identity or membership changed.');
       this.publish({...this.state, items: result.items, checkedAt: this.now()});
-      const admitted = await this.ports.admit(Object.freeze({...fresh}), active.controller.signal);
-      if (!current()) {admitted.dispose(); return;}
+      const admitPromise = this.ports.admit(Object.freeze({...fresh}), active.controller.signal);
+      let settled = false, published = false, released = false;
+      const release = (value: A) => { if (!released) { released = true; value.dispose(); } };
+      admitPromise.then(value => { if (settled && !published) release(value); }, () => undefined);
+      let admitted: A;
+      try { admitted = await raceDeadline(admitPromise); } finally { settled = true; }
+      if (!current()) {release(admitted); return;}
+      published = true;
       this.delay = 20;
       this.publish({...this.state, phase: 'opened', pendingId: undefined, waitingId: undefined, status: undefined, error: undefined, errorSource: undefined, admitted});
     } catch (error) {
-      if (current()) {
-        const failure = readingAccount ? accountDirectoryFailure(error) : error;
+      if (this.current() && this.active === active && (timedOut || !active.controller.signal.aborted)) {
+        const failure = timedOut
+          ? (readingAccount ? new DirectoryAccountUnavailable(new RouteError('route_unavailable', 'Portico Accounts did not answer in time.')) : new RouteError('route_unavailable', 'The server did not answer in time.'))
+          : (readingAccount ? accountDirectoryFailure(error) : error);
         const retry = Number((failure as {retryAfterSeconds?: unknown})?.retryAfterSeconds);
         const floor = Number.isFinite(retry) && retry > 0 ? Math.min(86400, Math.ceil(retry)) : 0;
         this.delay = Math.max(floor, Math.min(300, automatic ? this.delay * 2 : 20));
@@ -109,7 +134,10 @@ export class ServicesDirectoryFlow<A extends Admission = Admission> {
         const waiting = status === 'waiting' || status === 'account-waiting' || status === 'unreachable';
         this.publish({...this.state, phase: 'idle', pendingId: undefined, waitingId: waiting ? captured.id : undefined, error: failure, errorSource: readingAccount ? 'account' : 'server', status, seconds: this.delay});
       }
-    } finally {if (this.active === active) this.active = undefined;}
+    } finally {
+      if (deadline !== undefined) clearTimeout(deadline);
+      if (this.active === active) this.active = undefined;
+    }
   }
   dispose() {
     if (this.disposed) return; this.disposed = true;

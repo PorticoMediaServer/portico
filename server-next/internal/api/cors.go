@@ -72,15 +72,25 @@ func (s *Server) crossOrigin(w http.ResponseWriter, r *http.Request) bool {
 	// The origin itself, never "*", and never Access-Control-Allow-Credentials: the browser
 	// then sends no cookie and no saved password with these requests.
 	w.Header().Set("Access-Control-Allow-Origin", origin)
-	if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
+	if r.Method == http.MethodOptions && (r.Header.Get("Access-Control-Request-Method") != "" || wantsPrivateNetwork(r)) {
+		w.Header().Add("Vary", "Access-Control-Request-Private-Network")
 		w.Header().Set("Access-Control-Allow-Methods", corsMethods)
 		w.Header().Set("Access-Control-Allow-Headers", corsHeaders)
 		w.Header().Set("Access-Control-Max-Age", corsMaxAge)
+		if wantsPrivateNetwork(r) {
+			w.Header().Set("Access-Control-Allow-Private-Network", "true")
+		}
 		w.WriteHeader(http.StatusNoContent)
 		return true
 	}
 	w.Header().Set("Access-Control-Expose-Headers", corsExposed)
 	return false
+}
+
+// wantsPrivateNetwork reports whether a CORS preflight asks for Private/Local Network Access
+// (e.g. Chromium reaching a LAN *.portico.direct server from https://web.getportico.tv).
+func wantsPrivateNetwork(r *http.Request) bool {
+	return strings.EqualFold(strings.TrimSpace(r.Header.Get("Access-Control-Request-Private-Network")), "true")
 }
 
 // desktopAppOrigins are Portico's desktop app, which shows the web app from its own files: Tauri

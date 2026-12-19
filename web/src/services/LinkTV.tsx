@@ -2,6 +2,7 @@ import {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {AuthLinks} from '../kit/accounts/AuthStage';
 import {ServicesActions, ServicesAuthStage, ServicesHeading, ServicesLead, ServicesNotice, ServicesStateIcon} from '../kit/accounts/ServicesAuth';
 import {Button, TextField} from '../kit/controls';
+import {goTo} from '../platform/hosted-navigation';
 import {servicesI18n} from './i18n';
 import {account as services, accountSession} from './account-session';
 import {ServicesError} from './services-api';
@@ -77,31 +78,21 @@ function tvProblem(error: unknown, deciding = false) {
 
 function TVDecision({found, onAnother}: {found: Found; onAnother: () => void}) {
   const {t} = servicesI18n();
-  const [account, setAccount] = useState<string>(), [answer, setAnswer] = useState<'approved' | 'denied'>(), [canDeny, setCanDeny] = useState(true);
+  const [account, setAccount] = useState<string>(), [answer, setAnswer] = useState<'approved' | 'denied'>();
   const {busy, error, run} = useAction();
   useEffect(() => { void services.account().then(value => setAccount(value.username), () => undefined); }, []);
-  // The person who approved may still deny until the TV collects its sign-in, which it does
-  // within seconds; after that a denial would only be refused.
-  useEffect(() => {
-    if (answer !== 'approved') return;
-    const timer = setTimeout(() => setCanDeny(false), 15_000);
-    return () => clearTimeout(timer);
-  }, [answer]);
   const decide = (approve: boolean) => run(async () => {
     await services.decideTV(found.id, approve);
     setAnswer(approve ? 'approved' : 'denied');
   });
   const name = plain(found.device.name, 40), kind = plain(found.device.kind, 20);
-  // A denial after approving that finds the code used up means the TV has already signed in.
-  const signedInAlready = answer === 'approved' && error instanceof ServicesError && error.code === 'tv_code_gone';
-  const problem = error ? <ServicesNotice tone="error">{t(signedInAlready ? 'next.account.tv.alreadyIn' : tvProblem(error, true))}</ServicesNotice> : null;
+  const problem = error ? <ServicesNotice tone="error">{t(tvProblem(error, true))}</ServicesNotice> : null;
   if (answer) return <ServicesAuthStage variant="state">
     <ServicesStateIcon tone={answer === 'approved' ? 'success' : 'info'} icon={answer === 'approved' ? 'i-check' : 'i-info'} />
-    <ServicesHeading>{t('next.account.tv.title')}</ServicesHeading>
+    <ServicesHeading>{t(answer === 'approved' ? 'next.account.tv.approvedTitle' : 'next.account.tv.deniedTitle')}</ServicesHeading>
     <ServicesLead>{t(answer === 'approved' ? 'next.account.tv.approved' : 'next.account.tv.denied')}</ServicesLead>
-    {problem}
-    {answer === 'approved' && canDeny && !error && <ServicesActions><Button loading={busy} onClick={() => void decide(false)()}>{t('next.account.tv.deny')}</Button></ServicesActions>}
-    <AuthLinks><button type="button" disabled={busy} onClick={onAnother}>{t('next.account.tv.another')}</button></AuthLinks>
+    <ServicesActions><Button variant="primary" onClick={() => goTo('/servers')}>{t('next.account.tv.goToServers')}</Button></ServicesActions>
+    <AuthLinks><button type="button" onClick={onAnother}>{t('next.account.tv.another')}</button></AuthLinks>
   </ServicesAuthStage>;
   return <ServicesAuthStage variant="deviceReview">
     <ServicesHeading>{t('next.account.tv.title')}</ServicesHeading>
@@ -112,7 +103,7 @@ function TVDecision({found, onAnother}: {found: Found; onAnother: () => void}) {
     <ServicesLead>{t('next.account.tv.grants', {account: account ?? ''})}</ServicesLead>
     {problem}
     <ServicesActions>
-      <Button loading={busy} disabled={!account} onClick={() => void decide(true)()}>{t('next.account.tv.approve')}</Button>
+      <Button variant="primary" loading={busy} disabled={!account} onClick={() => void decide(true)()}>{t('next.account.tv.approve')}</Button>
       <Button disabled={busy} onClick={() => void decide(false)()}>{t('next.account.tv.deny')}</Button>
     </ServicesActions>
   </ServicesAuthStage>;

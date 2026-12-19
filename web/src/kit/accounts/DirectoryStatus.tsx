@@ -14,7 +14,7 @@ export type DirectoryStatusPhase = 'opening' | 'waiting' | 'unreachable' | 'acco
  * server only this network can reach, or its direct address when this app can't open it. */
 export type DirectoryFallback = Readonly<{kind: 'local' | 'direct'; onPress: () => void}>;
 
-export function ServicesDirectoryStatus({header, phase, server, lastSeen, seconds, owner = false, onCheck, onChoose, fallback, busy = false, error}: {
+export function ServicesDirectoryStatus({header, phase, server, lastSeen, seconds, owner = false, onCheck, onChoose, fallback, localAccessHint = false, busy = false, error}: {
   header: ReactNode;
   busy?: boolean;
   error?: ReactNode;
@@ -30,6 +30,8 @@ export function ServicesDirectoryStatus({header, phase, server, lastSeen, second
   onChoose: () => void;
   /** Never followed by itself: the person presses it. */
   fallback?: DirectoryFallback;
+  /** Mention browser Local Network Access permission when a hosted server cannot be reached. */
+  localAccessHint?: boolean;
 }) {
   const opening = phase === 'opening';
   const spinning = opening;
@@ -44,7 +46,7 @@ export function ServicesDirectoryStatus({header, phase, server, lastSeen, second
               : t('web.chooser.clockTitle', {server});
   const body = phase === 'opening' ? t('web.chooser.openingBody')
     : phase === 'waiting' ? t('web.chooser.waitingBody')
-      : phase === 'unreachable' ? (lastSeen === undefined ? t('web.chooser.unreachableBodyNever') : t('web.chooser.unreachableBody', {date: lastSeen}))
+      : phase === 'unreachable' ? (lastSeen === undefined ? t('web.chooser.unreachableBodyUnknown') : t('web.chooser.unreachableBody', {date: lastSeen}))
         : phase === 'account-waiting' ? t('web.chooser.accountWaitingBody', {server})
           : phase === 'identity' ? t('web.chooser.unconfirmedBody')
             : phase === 'update' ? t(owner ? 'web.chooser.updateOwnerBody' : 'web.chooser.updateBody')
@@ -71,7 +73,7 @@ export function ServicesDirectoryStatus({header, phase, server, lastSeen, second
             : <Button onClick={onChoose}>{t('web.chooser.otherServer')}</Button>}
           {!opening && fallback && <button type="button" className={styles.quiet} disabled={busy} onClick={fallback.onPress}>{t(fallback.kind === 'local' ? 'web.chooser.openLocal' : 'web.chooser.openDirect')}</button>}
         </div>
-        {!opening && fallback?.kind === 'local' && <p className={styles.help}>{t('web.chooser.localAccess')}</p>}
+        {!opening && (fallback?.kind === 'local' || localAccessHint) && <p className={styles.help}>{t('web.chooser.localAccess')}</p>}
         {phase === 'unreachable' && owner && <p className={styles.help}>{t('web.hostedAccount.offlineOwnerHint')}</p>}
       </section>
     </main>
