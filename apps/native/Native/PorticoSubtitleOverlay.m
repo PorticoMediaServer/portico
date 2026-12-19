@@ -171,7 +171,8 @@ typedef NS_ENUM(NSInteger,PSFetchFailure){PSFetchOK,PSFetchTransient,PSFetchDeni
     BOOL fontsValid=YES;PSFont attached[16]={0};for(NSUInteger i=0;i<fonts.count;i++){
      CFArrayRef descriptors=CTFontManagerCreateFontDescriptorsFromData((__bridge CFDataRef)fonts[i][@"data"]);BOOL valid=descriptors&&CFArrayGetCount(descriptors)>0;if(descriptors)CFRelease(descriptors);
      if(!valid){fontsValid=NO;break;}attached[i].name=[fonts[i][@"name"] UTF8String];attached[i].bytes=[fonts[i][@"data"] bytes];attached[i].size=[fonts[i][@"data"] length];}
-    char error[256]={0};PSRenderer *next=fontsValid?ps_open(kind.UTF8String,data.bytes,data.length,pair.bytes,pair.length,attached,fonts.count,error,sizeof(error)):NULL;
+    char error[256]={0};NSData *payload=[kind isEqual:@"ass"]?PorticoSanitizeASSPayload(data):data;
+    PSRenderer *next=fontsValid?ps_open(kind.UTF8String,payload.bytes,payload.length,pair.bytes,pair.length,attached,fonts.count,error,sizeof(error)):NULL;
     if(next&&overrideStyle){BOOL box=[@[@"translucent",@"opaque"] containsObject:style[@"background"]];PSStyle override={fontName.UTF8String,fontSize,foreground,background,box?3:1,[style[@"position"] isEqual:@"top"]?8:2,[style[@"background"] isEqual:@"none"]?0:2,[style[@"background"] isEqual:@"shadow"]?2:0,[style[@"position"] isEqual:@"raised"]?.20:.08};ps_style(next,&override);}
     NSString *failure=next?@"":fontsValid?@"subtitle_decode_failed":@"subtitle_font_invalid";
     dispatch_async(dispatch_get_main_queue(),^{PorticoSubtitleOverlay *view=weakSelf;if(!view||view->_epoch!=epoch){dispatch_async(owner->_queue,^{ps_close(next);});return;}

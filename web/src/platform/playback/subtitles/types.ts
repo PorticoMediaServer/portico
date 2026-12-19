@@ -67,5 +67,5 @@ export function decodeSubtitleText(bytes: Uint8Array, charset: string): string {
   else if (bytes[0] === 0xfe && bytes[1] === 0xff) label = 'utf-16be';
   let decoder: TextDecoder;
   try { decoder = new TextDecoder(label || 'utf-8'); } catch { decoder = new TextDecoder('utf-8'); }
-  return decoder.decode(bytes);
+  return decoder.decode(bytes).replace(/\0/g, '');
 }

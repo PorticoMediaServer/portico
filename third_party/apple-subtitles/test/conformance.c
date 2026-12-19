@@ -44,7 +44,26 @@ static int ass_test(const char *font_path){
    if(!pixels||aw!=w||ah!=h||memcmp(pixels,expected,(size_t)w*h*4)){fprintf(stderr,"ASS pixel mismatch: %dx%d at %ldms\n",w,h,times[i]);ok=0;}free(expected);
   }
  }
- ps_close(actual);ass_free_track(track);ass_renderer_done(renderer);ass_library_done(library);free(font);printf("ASS attached-font animated/clipped/seek/resize reference pixels: %s\n",ok?"PASS":"FAIL");return ok;
+ ps_close(actual);
+ const char *events_pos=strstr(script,"[Events]");
+ if(ok&&events_pos){
+  size_t prefix=(size_t)(events_pos-script),total_len=strlen(script);
+  uint8_t *nul_script=malloc(total_len+1);
+  if(!nul_script){ok=0;}else{
+   memcpy(nul_script,script,prefix);nul_script[prefix]=0;memcpy(nul_script+prefix+1,events_pos,total_len-prefix);
+   PSRenderer *healed=ps_open("ass",nul_script,total_len+1,NULL,0,&attached,1,error,sizeof(error));
+   free(nul_script);
+   if(!healed){fprintf(stderr,"ASS embedded NUL open failed: %s\n",error);ok=0;}
+   else{
+    int changed=0,aw=0,ah=0;ass_set_frame_size(renderer,640,360);ass_set_storage_size(renderer,0,0);
+    ASS_Image *images=ass_render_frame(renderer,track,1000,&changed);uint8_t *expected=calloc(640*360,4);reference(expected,640,360,images);
+    const uint8_t *pixels=ps_render(healed,1000*1000,640,360,&aw,&ah,&changed);
+    if(!pixels||aw!=640||ah!=360||memcmp(pixels,expected,640*360*4)){fprintf(stderr,"ASS embedded NUL pixel mismatch\n");ok=0;}
+    free(expected);ps_close(healed);
+   }
+  }
+ }
+ ass_free_track(track);ass_renderer_done(renderer);ass_library_done(library);free(font);printf("ASS attached-font animated/clipped/seek/resize reference pixels: %s\n",ok?"PASS":"FAIL");return ok;
 }
 static int pgs_test(const char *path){
  size_t size=0;uint8_t *bytes=read_file(path,&size);char error[256]={0};PSRenderer *r=ps_open("pgs",bytes,size,NULL,0,NULL,0,error,sizeof(error));free(bytes);if(!r){fprintf(stderr,"PGS open: %s\n",error);return 0;}

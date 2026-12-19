@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <string.h>
 
 /* The original payload and every font/IDX companion stay within the current media
  * grant and selected resource. This helper performs no fetch or authorization. */
@@ -20,4 +21,22 @@ static NSURL *PorticoVobSubCompanionURL(NSDictionary *render,NSString *source,NS
  if(!index||![index.pathExtension.lowercaseString isEqual:@"idx"])return nil;
  NSURL *pair=PorticoScopedSubtitleURL(render[@"companionUrl"],source,[index.path stringByDeletingLastPathComponent]);
  return [pair.pathExtension.lowercaseString isEqual:@"sub"]?pair:nil;
+}
+
+/* Strip embedded NUL bytes (for example trailing NULs from MKV CodecPrivate headers)
+ * before passing ASS/SSA bytes to libass ass_read_memory, which truncates at the first NUL. */
+static NSData *PorticoSanitizeASSPayload(NSData *data) {
+ if(!data.length)return data;
+ const uint8_t *bytes=(const uint8_t *)data.bytes;NSUInteger length=data.length;
+ if(length>=2&&((bytes[0]==0xFF&&bytes[1]==0xFE)||(bytes[0]==0xFE&&bytes[1]==0xFF)))return data;
+ if(!memchr(bytes,0,length))return data;
+ NSMutableData *clean=[NSMutableData dataWithCapacity:length];
+ NSUInteger runStart=0;
+ for(NSUInteger i=0;i<length;i++){
+  if(bytes[i]!=0)continue;
+  if(i>runStart)[clean appendBytes:bytes+runStart length:i-runStart];
+  runStart=i+1;
+ }
+ if(length>runStart)[clean appendBytes:bytes+runStart length:length-runStart];
+ return clean;
 }

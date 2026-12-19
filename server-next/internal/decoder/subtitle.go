@@ -1,6 +1,7 @@
 package decoder
 
 import (
+	"bytes"
 	"context"
 	"github.com/PorticoMediaServer/portico/server-next/internal/medialimits"
 	"github.com/PorticoMediaServer/portico/server-next/internal/processpool"
@@ -109,10 +110,15 @@ func RunSubtitleExtract(ctx context.Context, sup *processpool.Supervisor, key, e
 		return nil, err
 	}
 	limit := int64(medialimits.SubtitleFileBytes())
-	if format == "srt" || format == "vtt" || format == "ass" || format == "ssa" {
+	textFormat := format == "srt" || format == "vtt" || format == "ass" || format == "ssa"
+	if textFormat {
 		limit = 4 << 20
 	}
-	return runSubtitleOwned(ctx, sup, key, cmd, input, res, limit)
+	data, err := runSubtitleOwned(ctx, sup, key, cmd, input, res, limit)
+	if err == nil && textFormat && bytes.IndexByte(data, 0) >= 0 {
+		data = bytes.ReplaceAll(data, []byte{0}, nil)
+	}
+	return data, err
 }
 
 // P01's owned-command reservation additionally binds inherited endpoint handles.

@@ -185,13 +185,54 @@ func (s *Streams) LibrarySource(path string, size int64, modified time.Time) Sou
 // disk in a bounded cache keyed by source identity (file path/id, size, mtime),
 // stream index, and output format so multi-GB remuxes are not re-demuxed on
 // every playback start.
+func isTextSubtitleFormat(format string) bool {
+	switch strings.ToLower(strings.TrimSpace(format)) {
+	case "ass", "ssa", "srt", "vtt", "webvtt":
+		return true
+	default:
+		return false
+	}
+}
+
+func isTextSubtitleOutput(output []string) bool {
+	for i := 0; i < len(output); i++ {
+		if output[i] == "-f" && i+1 < len(output) {
+			return isTextSubtitleFormat(output[i+1])
+		}
+	}
+	return false
+}
+
+// stripSubtitleNULBytes removes embedded NUL bytes (for example trailing NULs
+// from Matroska CodecPrivate headers written into ASS/SSA outputs) that cause
+// libass ass_read_memory to stop parsing before [Events]. UTF-16 payloads with
+// a BOM are left intact until decoded.
+func stripSubtitleNULBytes(data []byte) []byte {
+	if len(data) == 0 || bytes.IndexByte(data, 0) < 0 {
+		return data
+	}
+	if len(data) >= 2 && ((data[0] == 0xff && data[1] == 0xfe) || (data[0] == 0xfe && data[1] == 0xff)) {
+		return data
+	}
+	return bytes.ReplaceAll(data, []byte{0}, nil)
+}
+
 func (s *Streams) extractTrack(ctx context.Context, source Source, track, limit int, output ...string) ([]byte, error) {
 	if s.hls.binary == "" {
 		return nil, ErrNoConverter
 	}
+	textOutput := isTextSubtitleOutput(output)
 	cacheKey := s.subtitleCacheKey(source, track, output)
 	if cacheKey != "" {
 		if cached, ok := s.readSubtitleCache(cacheKey, limit); ok {
+			if textOutput {
+				if cleaned := stripSubtitleNULBytes(cached); len(cleaned) != len(cached) {
+					if len(cleaned) > 0 {
+						s.writeSubtitleCache(cacheKey, cleaned)
+					}
+					return cleaned, nil
+				}
+			}
 			return cached, nil
 		}
 	}
@@ -218,6 +259,9 @@ func (s *Streams) extractTrack(ctx context.Context, source Source, track, limit 
 		return nil, err
 	}
 	data := out.Bytes()
+	if textOutput {
+		data = stripSubtitleNULBytes(data)
+	}
 	if cacheKey != "" && len(data) > 0 {
 		s.writeSubtitleCache(cacheKey, data)
 	}

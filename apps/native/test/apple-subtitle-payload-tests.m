@@ -33,6 +33,13 @@ int main(void){@autoreleasepool{
  NSString *defaultSource=@"https://media.example/v1/media/grant/video.mp4";
  NSURL *defaultIndex=PorticoScopedSubtitleURL(@"https://media.example:443/v1/media/subtitles/grant/resource/3/original.idx",defaultSource,nil);
  check(PorticoVobSubCompanionURL(@{@"companionUrl":@"https://media.example/v1/media/subtitles/grant/resource/3/original.sub"},defaultSource,defaultIndex)!=nil,"implicit and explicit HTTPS default ports identify the same origin");
+ const char rawAss[]="[V4+ Styles]\nStyle: Default,Arial,20\n\0\n[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hi\n";
+ NSData *sanitizedAss=PorticoSanitizeASSPayload([NSData dataWithBytes:rawAss length:sizeof(rawAss)-1]);
+ NSData *expectedAss=[@"[V4+ Styles]\nStyle: Default,Arial,20\n\n[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hi\n" dataUsingEncoding:NSUTF8StringEncoding];
+ check([sanitizedAss isEqualToData:expectedAss],"embedded NUL bytes after CodecPrivate are stripped from ASS payloads");
+ const uint8_t utf16Bom[]={0xFF,0xFE,'A',0x00};
+ NSData *utf16Data=[NSData dataWithBytes:utf16Bom length:sizeof(utf16Bom)];
+ check([PorticoSanitizeASSPayload(utf16Data) isEqualToData:utf16Data],"UTF-16 BOM payloads keep their byte layout intact");
  printf("Apple subtitle payload scope: %lu checks passed\n",(unsigned long)checks);
  return 0;
 }}

@@ -3,6 +3,7 @@ package streaming
 import (
 	"bytes"
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -72,5 +73,72 @@ func TestExtractSubtitleOriginalFallsBackFromStreamCopyToASSReencode(t *testing.
 	}
 	if !bytes.Equal(got, payload) {
 		t.Fatalf("fallback ASS mismatch: got %q, want %q", got, payload)
+	}
+}
+
+func TestSubtitleStripsEmbeddedNULFromCachedAndSidecarASS(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "hls")
+	streams := &Streams{hls: &HLS{root: dir, binary: "/nonexistent/ffmpeg"}, libraries: func() []string { return []string{dir} }}
+	mod := time.Unix(1700000000, 0)
+	src := libraryFile{path: filepath.Join(dir, "abbott-s01e02.mkv"), size: 2 << 30, modified: mod, roots: func() []string { return []string{dir} }}
+
+	header := "[Script Info]\nScriptType: v4.00+\n[V4+ Styles]\nStyle: Default,Arial,20,&H00FFFFFF,&H0000FFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,2,2,10,10,10,1\n"
+	events := "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,Hello class\n"
+	dirty := append(append([]byte(header), 0x00), []byte(events)...)
+	clean := []byte(header + events)
+
+	// Already-cached .subtitle-cache/*.sub file containing an embedded NUL between
+	// [V4+ Styles] and [Events] is sanitized on read and healed on disk.
+	copyKey := streams.subtitleCacheKey(src, 2, []string{"-c:s", "copy", "-f", "ass"})
+	streams.writeSubtitleCache(copyKey, dirty)
+
+	st := &stream{source: src}
+	got, err := streams.extractSubtitleOriginal(context.Background(), st, TextRenditionPlan{Track: 2, Format: "ass"})
+	if err != nil {
+		t.Fatalf("extractSubtitleOriginal cached dirty ASS: %v", err)
+	}
+	if bytes.IndexByte(got, 0) >= 0 {
+		t.Fatalf("expected embedded NUL byte to be stripped, got %q", got)
+	}
+	if !bytes.Equal(got, clean) {
+		t.Fatalf("sanitized ASS mismatch:\ngot:  %q\nwant: %q", got, clean)
+	}
+	healed, ok := streams.readSubtitleCache(copyKey, 1<<20)
+	if !ok || bytes.IndexByte(healed, 0) >= 0 || !bytes.Equal(healed, clean) {
+		t.Fatalf("expected disk cache entry to be healed in place, ok=%v got=%q", ok, healed)
+	}
+
+	// Sidecar ASS file with an embedded NUL is also stripped cleanly.
+	sidecarPath := filepath.Join(dir, "abbott-s01e02.ass")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sidecarPath, dirty, 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(sidecarPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sidecarGot, err := streams.extractSubtitleOriginal(context.Background(), st, TextRenditionPlan{
+		Path: sidecarPath, Size: info.Size(), Modified: info.ModTime(), Format: "ass", Language: "en",
+	})
+	if err != nil {
+		t.Fatalf("extractSubtitleOriginal sidecar dirty ASS: %v", err)
+	}
+	if !bytes.Equal(sidecarGot, clean) {
+		t.Fatalf("sidecar sanitized ASS mismatch:\ngot:  %q\nwant: %q", sidecarGot, clean)
+	}
+
+	// Binary subtitle cache entries (Matroska/PGS) must keep their NUL bytes untouched.
+	binaryPayload := []byte{0x1a, 0x45, 0xdf, 0xa3, 0x00, 0x01, 0x00, 0x02}
+	binKey := streams.subtitleCacheKey(src, 5, []string{"-c:s", "copy", "-f", "matroska"})
+	streams.writeSubtitleCache(binKey, binaryPayload)
+	binGot, err := streams.extractTrack(context.Background(), src, 5, 1<<20, "-c:s", "copy", "-f", "matroska")
+	if err != nil {
+		t.Fatalf("extractTrack binary cache hit: %v", err)
+	}
+	if !bytes.Equal(binGot, binaryPayload) {
+		t.Fatalf("binary subtitle cache corrupted: got %x, want %x", binGot, binaryPayload)
 	}
 }

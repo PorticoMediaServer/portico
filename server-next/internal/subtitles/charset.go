@@ -45,7 +45,13 @@ var subtitleCharsets = []charsetCandidate{
 // track language as a prior; decoding tables come from the existing x/text module.
 func DecodeSubtitleText(raw []byte, language string) ([]byte, error) {
 	decoded, _, e := decodeSubtitleText(raw, language)
-	return decoded, e
+	if e != nil {
+		return nil, e
+	}
+	if bytes.IndexByte(decoded, 0) >= 0 {
+		decoded = bytes.ReplaceAll(decoded, []byte{0}, nil)
+	}
+	return decoded, nil
 }
 func decodeSubtitleText(raw []byte, language string) ([]byte, string, error) {
 	if len(raw) == 0 || len(raw) > MaxInputBytes {
