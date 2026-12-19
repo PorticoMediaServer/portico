@@ -123,7 +123,7 @@ export function SessionCard(props: SessionCardProps) {
         <View style={{flex: 1, minWidth: 0}}>
           <Text numberOfLines={1} style={[titleStyle(t, t.isTV ? 24 : 16, 700, -0.01), { color: t.colors.text, paddingRight: props.paused ? 66 : 0}]}>{props.title}</Text>
           <View style={{marginTop: 2}}><Parts parts={props.identity} style={{color: t.colors.textSecondary}} /></View>
-          <View style={{marginTop: 9, flexDirection: 'row', alignItems: 'center', gap: 7}}>{props.viewerBadge}<Parts parts={who} /></View>
+          <View style={{marginTop: 9, flexDirection: 'row', alignItems: 'center', gap: 7}}>{props.viewerBadge}<View style={{flex: 1, minWidth: 0}}><Parts parts={who} /></View></View>
         </View>
       </View>
       <View style={{marginTop: 12, flexDirection: 'row', gap: 6, flexWrap: 'wrap'}}>{facts.map(p => <View key={p.id} style={{paddingVertical: 3, paddingHorizontal: 8, borderRadius: 6, backgroundColor: alpha(p.role === 'status' ? t.colors.accent : t.colors.text, p.role === 'status' ? 0.16 : 0.07)}}><Text style={[titleStyle(t, 12, 700), {color: p.role === 'status' ? t.colors.accentStrong : t.colors.textSecondary}]}>{p.text}</Text></View>)}</View>

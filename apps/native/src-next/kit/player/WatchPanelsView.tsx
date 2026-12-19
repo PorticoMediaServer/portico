@@ -356,8 +356,11 @@ export function WatchPanelsView({context, options, playback, names, copy, render
   // foldable3d: a panel on a physical page is square to the crease and uses the
   // frame's own fill; the sheet and the floating phone panel keep the raised card.
   const paged = context.layout.panelPaged === true;
+  const dockedSide = !theme.isTV && !upright && !paged && context.layout.mode === 'full-window' && !!context.layout.surface && context.layout.surface.width < context.renderer.width;
+  const panelAtTop = !theme.isTV && !upright && (dockedSide || paged);
+  const safeTop = context.safeInsets?.top ?? 0, safeRight = context.safeInsets?.right ?? 0, safeBottom = context.safeInsets?.bottom ?? 0;
   const panelRegion = <FocusRegion id="watch-panel" hold orientation="vertical" entry={panelEntry} entryPolicy="entry" enabled={panelInteractive} style={{flex: 1}}>
-      <View style={{flexDirection: 'row', alignItems: 'center', paddingHorizontal: theme.isTV ? 0 : 6, paddingBottom: theme.isTV ? 0 : 8}}>
+      <View style={{flexDirection: 'row', alignItems: 'center', paddingLeft: theme.isTV ? 0 : state.panel === 'options' ? 14 : 6, paddingRight: theme.isTV ? 0 : 6, paddingBottom: theme.isTV ? 0 : 8}}>
         {!theme.isTV && state.panel !== 'options' && <Button focusId="watch-panel-back" variant="text" iconOnly icon="i-left" accessibilityLabel={t('player.opt.menu')} onPress={back}/>}
         <Text accessibilityRole="header" style={[shellType(theme.isTV ? 44 : upright ? 19 : 18, 800, 'normal', theme.isTV ? -.03 : -.02, theme.textScale), {color: theme.colors.text, flex: 1}]}>{theme.isTV && state.panel !== 'playback-info' ? t('player.opt.menu') : labels[state.panel]}</Text>
         {!theme.isTV && (upright ? <Button focusId="watch-panel-close" variant="text" textStyle={{color: theme.colors.accentStrong}} onPress={context.closePanel}>{t('action.done')}</Button>
@@ -369,8 +372,8 @@ export function WatchPanelsView({context, options, playback, names, copy, render
         : <ScrollView ref={scroll} contentContainerStyle={{paddingTop: theme.isTV ? 4 : 0, paddingBottom: theme.isTV ? 72 : 12}} onScroll={event => {if (current()) context.rememberPanel(event.nativeEvent.contentOffset.y);}} scrollEventThrottle={32}>{body}</ScrollView>}
       {theme.isTV && <View style={{flexDirection: 'row', gap: 12, alignItems: 'center', marginTop: 14}}><Text style={[theme.type.caption, {color: theme.colors.textSecondary, borderWidth: 1, borderColor: theme.colors.textTertiary, borderRadius: 6, padding: 4}]}>{t('action.back')}</Text><Text style={[theme.type.caption, {color: theme.colors.textTertiary}]}>{t('action.close')}</Text></View>}
     </FocusRegion>;
-  return <View testID="watch-panels" style={{flex: 1, backgroundColor: paged ? 'rgba(22,44,58,.98)' : theme.colors.raised, borderRadius: theme.isTV || paged ? 0 : 20, overflow: 'hidden',
-    paddingTop: theme.isTV ? 60 : paged ? 14 : 8, paddingLeft: theme.isTV ? 56 : 0, paddingRight: theme.isTV ? 96 : 0, paddingBottom: theme.isTV ? 56 : 20}}>
+  return <View testID="watch-panels" style={{flex: 1, backgroundColor: paged ? 'rgba(22,44,58,.98)' : theme.colors.raised, borderRadius: theme.isTV || paged || dockedSide ? 0 : 20, overflow: 'hidden',
+    paddingTop: theme.isTV ? 60 : panelAtTop ? Math.max(dockedSide ? 26 : 14, safeTop + 8) : 8, paddingLeft: theme.isTV ? 56 : 0, paddingRight: theme.isTV ? 96 : panelAtTop ? Math.max(dockedSide ? 10 : 0, safeRight) : 0, paddingBottom: theme.isTV ? 56 : Math.max(20, safeBottom)}}>
     {theme.isTV && <PanelBackground/>}
     {upright && <View pointerEvents="none" style={{height: 5, width: 36, borderRadius: 3, backgroundColor: '#9bbdce66', alignSelf: 'center', marginBottom: 10}}/>}
     {overlayLayer ? <OverlayLayer.Provider value={overlayLayer}>{panelRegion}</OverlayLayer.Provider> : panelRegion}

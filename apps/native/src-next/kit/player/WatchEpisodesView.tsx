@@ -18,7 +18,7 @@ export type WatchEpisodesViewProps = ReturnType<typeof useWatchEpisodes>;
 /** The player's episode list: a band of title-page tiles over the picture on a TV (tv-player 1), the sideways panel and
  * the upright tab's sheet on a phone or tablet (collections 37/38), or the following episodes alone (foldable4/5). */
 export function WatchEpisodesView(view: WatchEpisodesViewProps) {
-  const {pane, playing, onClose, episodes, following, initialId, loading, count, seasonLabel, seasons, selected, interactive, total, hideWatched,
+  const {pane, docked, safeInsets, playing, onClose, episodes, following, initialId, loading, count, seasonLabel, seasons, selected, interactive, total, hideWatched,
     scroll, first, seasonOpener, seasonsOpen, openSeasons, closeSeasons, episode, nearEnd, selectSeason, moreSeasons, sheetHideWatched, panelHideWatched} = view;
   const theme = useTheme(), t = defaultI18n.t;
   const row = (value: (typeof episodes)[number]) => {
@@ -84,8 +84,11 @@ export function WatchEpisodesView(view: WatchEpisodesViewProps) {
         total={total} selectedId={selected} onSelect={selectSeason} onMore={moreSeasons} hideWatched={hideWatched} onHideWatched={sheetHideWatched}/>
     </FocusRegion>;
   }
-  const body = <View testID="watch-episodes-panel" style={{flex: 1, backgroundColor: pane ? 'transparent' : theme.colors.raised, borderRadius: pane || theme.isTV ? 0 : 20, overflow: 'hidden'}}>
-    {!pane && <View style={{flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8}}>
+  const safeTop = safeInsets?.top ?? 0, safeRight = safeInsets?.right ?? 0, safeBottom = safeInsets?.bottom ?? 0;
+  const headerTop = !pane && docked ? Math.max(26, safeTop + 8) : 12;
+  const headerRight = !pane && docked ? Math.max(16, safeRight + 10) : 16;
+  const body = <View testID="watch-episodes-panel" style={{flex: 1, backgroundColor: pane ? 'transparent' : theme.colors.raised, borderRadius: pane || theme.isTV || docked ? 0 : 20, overflow: 'hidden'}}>
+    {!pane && <View style={{flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 16, paddingRight: headerRight, paddingTop: headerTop, paddingBottom: 8}}>
       <Text accessibilityRole="header" {...textLines(1)} style={[shellType(18, 800, 'normal', -.02 / 18, 1), {color: theme.colors.text, flexShrink: 1}]}>{t('title.episodes')}</Text>
       <View style={{flex: 1}}/>
       <Button ref={seasonOpener} testID="watch-episodes-seasons" variant="glass" size="small" trailingIcon="i-chdown" onPress={openSeasons}>{seasonLabel}</Button>
@@ -101,7 +104,7 @@ export function WatchEpisodesView(view: WatchEpisodesViewProps) {
     </View>}
     {pane && following.length > 0 && <Text testID="watch-episodes-pane-heading" accessibilityRole="header" style={[shellType(12.5, 700, 'normal', 0, 1), {paddingHorizontal: 0, paddingBottom: 4,
       color: theme.colors.accentStrong}]}>{t('player.post.upNext')}</Text>}
-    <ScrollView ref={scroll} style={{flex: 1}} contentContainerStyle={pane ? {paddingHorizontal: 8, paddingBottom: 12, gap: 10} : {paddingHorizontal: 8, paddingBottom: 16}} scrollEventThrottle={32}
+    <ScrollView ref={scroll} style={{flex: 1}} contentContainerStyle={pane ? {paddingHorizontal: 8, paddingBottom: 12, gap: 10} : {paddingHorizontal: 8, paddingBottom: Math.max(16, safeBottom)}} scrollEventThrottle={32}
       onScroll={event => {
         // foldable3g/5: the season keeps going as the list reaches its end.
         const {contentOffset, contentSize, layoutMeasurement} = event.nativeEvent;
