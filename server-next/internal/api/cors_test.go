@@ -189,6 +189,70 @@ func TestAPreflightFromAnAllowedOriginIsAnsweredWithoutSignIn(t *testing.T) {
 	}
 }
 
+// Chromium's Private/Local Network Access preflight asks Access-Control-Request-Private-Network: true
+// before letting https://web.getportico.tv (or an owner-allowed origin) reach a server on a LAN IP.
+// Allowed origins get Access-Control-Allow-Private-Network: true; rejected origins get nothing.
+func TestPrivateNetworkAccessPreflight(t *testing.T) {
+	t.Parallel()
+	s := openTestServer(t, filepath.Join(t.TempDir(), "main.db"))
+	owner := onMainProfile(t, s)
+	const (
+		hosted = "https://web.getportico.tv"
+		custom = "https://tools.example"
+	)
+	if got := status(t, s, "PUT", "/v1/admin/settings/network", owner.AccessToken, NetworkSettingsEdit{TrustedProxies: []string{}, WebOrigins: &[]string{custom}}); got != 200 {
+		t.Fatalf("allowing custom origin answered %d", got)
+	}
+	for _, tc := range []struct {
+		name   string
+		origin string
+		header string
+		value  string
+		method string
+	}{
+		{"hosted canonical", hosted, "Access-Control-Request-Private-Network", "true", "GET"},
+		{"hosted lowercase header and uppercase value", hosted, "access-control-request-private-network", "TRUE", "POST"},
+		{"hosted without request-method", hosted, "Access-Control-Request-Private-Network", "true", ""},
+		{"owner-added origin", custom, "Access-Control-Request-Private-Network", "true", "GET"},
+		{"desktop app origin", "tauri://localhost", "Access-Control-Request-Private-Network", "true", "GET"},
+	} {
+		headers := []string{tc.header, tc.value}
+		if tc.method != "" {
+			headers = append(headers, "Access-Control-Request-Method", tc.method)
+		}
+		w := asked(s, tc.origin, "OPTIONS", "/v1/system/identity-proof", "", headers...)
+		h := w.Header()
+		if w.Code != http.StatusNoContent || !readable(w, tc.origin) ||
+			h.Get("Access-Control-Allow-Private-Network") != "true" ||
+			h.Get("Access-Control-Allow-Credentials") != "" ||
+			!slices.Contains(h.Values("Vary"), "Origin") ||
+			!slices.Contains(h.Values("Vary"), "Access-Control-Request-Private-Network") {
+			t.Errorf("%s: answered %d with headers %v", tc.name, w.Code, h)
+		}
+	}
+	// Allowed origins that did not ask for Private Network Access do not receive the header.
+	for _, value := range []string{"", "false", "1"} {
+		headers := []string{"Access-Control-Request-Method", "GET"}
+		if value != "" {
+			headers = append(headers, "Access-Control-Request-Private-Network", value)
+		}
+		w := asked(s, hosted, "OPTIONS", "/v1/system/identity-proof", "", headers...)
+		if w.Code != http.StatusNoContent || w.Header().Get("Access-Control-Allow-Private-Network") != "" {
+			t.Errorf("value=%q: answered %d with headers %v", value, w.Code, w.Header())
+		}
+	}
+	// Disallowed origins never receive Access-Control-Allow-Private-Network or Access-Control-Allow-Origin.
+	for _, rejected := range []string{"https://evil.example", "http://web.getportico.tv", "https://web.getportico.tv.evil.example", "null"} {
+		w := asked(s, rejected, "OPTIONS", "/v1/system/identity-proof", "",
+			"Access-Control-Request-Method", "GET",
+			"Access-Control-Request-Private-Network", "true")
+		h := w.Header()
+		if w.Code < 400 || h.Get("Access-Control-Allow-Origin") != "" || h.Get("Access-Control-Allow-Private-Network") != "" {
+			t.Errorf("rejected origin %q: answered %d with headers %v", rejected, w.Code, h)
+		}
+	}
+}
+
 // The owner allows a web address of their own in the network settings: exactly one origin
 // each, kept as a browser sends it. Anything that is not one origin is refused.
 func TestTheOwnerAddsWebOrigins(t *testing.T) {

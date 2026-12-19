@@ -8,6 +8,7 @@ import {router} from '../router';
 import {rememberRequestedPath} from '../platform/requested-path';
 import {currentWebEnvironment} from '../platform/environment';
 import {currentServedServerOrigin} from '../platform/served-origin';
+import {accountSession} from '../services/account-session';
 import {isAccountEntryPath} from '../route-registry-lifecycle';
 import {BootProgress} from './Boot';
 import {DocumentBootReady} from './DocumentBootReady';
@@ -36,11 +37,14 @@ export function BootstrapContent({children}: {children: ReactNode}) {
     let active = true;
     // The page asked for opens once a profile does (sign-in and Who's watching come first).
     rememberRequestedPath(router.state.location.href);
-    // Sign-in is for a server: this page's own, or web.getportico.tv's Portico Account. A page no
-    // server served (the desktop app) has neither and starts at the server chooser.
+    // Sign-in is for a server: this page's own, or web.getportico.tv's Portico Account. When the
+    // person is already signed in to their Portico Account on hosted web (with no server open yet),
+    // go straight to the server chooser instead of bouncing through /sign-in. A page no server
+    // served (the desktop app) has neither and starts at the server chooser.
     // Never run a View Transition behind the #boot cover, and never let a rejected redirect trap #boot.
+    const hosted = currentWebEnvironment().hostedWeb;
     const target = needsSignIn
-      ? {to: (currentWebEnvironment().hostedWeb || currentServedServerOrigin() ? '/sign-in' : '/servers') as '/sign-in' | '/servers', replace: true, viewTransition: false as const}
+      ? {to: (hosted ? (accountSession.signedIn() ? '/servers' : '/sign-in') : currentServedServerOrigin() ? '/sign-in' : '/servers') as '/sign-in' | '/servers', replace: true, viewTransition: false as const}
       : {to: '/profiles' as const, replace: true, viewTransition: false as const, ...(focus ? {search: {profileId: focus}} : {})};
     void router.navigate(target).catch(() => {
       const currentPath = (router.state.resolvedLocation ?? router.state.location).pathname;

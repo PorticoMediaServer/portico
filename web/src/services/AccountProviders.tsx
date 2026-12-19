@@ -144,7 +144,7 @@ function ProviderSignInReturn({arrival}: {arrival: {id?: string; code?: string; 
     setBusy(true);
     try { await finish({username, displayName: name, acceptTerms: accepted}); } finally { setBusy(false); }
   };
-  if (state.phase === 'twoStep' && state.challenge) return <AccountTwoStep challenge={state.challenge} next={flow?.next ?? '/account'} onGone={() => setState({phase: 'failed', error: new ServicesError(410, 'challenge_gone')})} />;
+  if (state.phase === 'twoStep' && state.challenge) return <AccountTwoStep challenge={state.challenge} next={flow?.next ?? '/servers'} onGone={() => setState({phase: 'failed', error: new ServicesError(410, 'challenge_gone')})} />;
   if (state.phase === 'username' && flow) {
     const field = problemField(state.error);
     return <ServicesAuthStage variant="providerOnboarding">
@@ -165,7 +165,7 @@ function ProviderSignInReturn({arrival}: {arrival: {id?: string; code?: string; 
   if (state.phase === 'failed') return <ServicesAuthStage variant="state">
     <ServicesHeading>{t('next.account.provider.failedTitle')}</ServicesHeading>
     <ServicesNotice tone="error">{t(state.error ? providerProblem(state.error) : 'next.account.provider.failed')}</ServicesNotice>
-    <ServicesActions><Button variant="primary" onClick={() => goTo(signInPath(flow?.next ?? '/account'), {replace: true})}>{t('next.account.backToSignIn')}</Button></ServicesActions>
+    <ServicesActions><Button variant="primary" onClick={() => goTo(signInPath(flow?.next ?? '/servers'), {replace: true})}>{t('next.account.backToSignIn')}</Button></ServicesActions>
     {flow?.connect && <AuthLinks><button type="button" onClick={() => goTo('/account?tab=security', {replace: true})}>{t('next.account.provider.backToAccount')}</button></AuthLinks>}
   </ServicesAuthStage>;
   return <ServicesAuthStage variant="state"><ServicesHeading>{t('next.account.provider.finishing')}</ServicesHeading></ServicesAuthStage>;

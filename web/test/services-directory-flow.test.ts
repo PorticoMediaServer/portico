@@ -87,3 +87,49 @@ test('the connecting grace lasts40 seconds from this opening and refresh never r
  await f.flow.refresh(f.flow.getSnapshot());assert.equal(f.flow.inConnectingGrace(),false);
  f.now(90000);assert.equal(f.flow.inConnectingGrace(),false);f.flow.dispose();
 });
+test('a stalled server opening times out cleanly into unreachable instead of hanging on opening',async()=>{
+ let aborted=false,released=0;
+ const late=deferred<Admission>();
+ const flow=new ServicesDirectoryFlow<Admission>(directory([server]),{
+  current:()=>true,
+  read:async()=>directory([server]),
+  admit:(_chosen,signal)=>{
+   signal.addEventListener('abort',()=>{aborted=true;},{once:true});
+   // Even if the underlying promise ignores abort, the deadline still transitions cleanly.
+   return late.promise;
+  },
+  empty:()=>{},
+  openTimeoutMs:25,
+ });
+ await flow.open(server,flow.getSnapshot());
+ const state=flow.getSnapshot();
+ assert.equal(aborted,true);
+ assert.equal(state.phase,'idle');
+ assert.equal(state.status,'unreachable');
+ assert.equal(state.errorSource,'server');
+ assert.equal(state.waitingId,server.id);
+ // A late admission resolving after timeout is disposed and never published.
+ late.resolve({id:server.id,dispose:()=>{released++;}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(released,1);
+ assert.equal(flow.getSnapshot().phase,'idle');
+ flow.dispose();
+});
+test('a stalled directory read during opening times out into account-waiting',async()=>{
+ const flow=new ServicesDirectoryFlow<Admission>(directory([server]),{
+  current:()=>true,
+  read:signal=>new Promise<ReturnType<typeof directory>>((_resolve,reject)=>{
+   signal.addEventListener('abort',()=>reject(new DOMException('aborted','AbortError')),{once:true});
+  }),
+  admit:async chosen=>({id:chosen.id,dispose:()=>{}}),
+  empty:()=>{},
+  openTimeoutMs:25,
+ });
+ await flow.open(server,flow.getSnapshot());
+ const state=flow.getSnapshot();
+ assert.equal(state.phase,'idle');
+ assert.equal(state.status,'account-waiting');
+ assert.equal(state.errorSource,'account');
+ assert.equal(state.waitingId,server.id);
+ flow.dispose();
+});

@@ -252,13 +252,15 @@ function proofEnvelope(value:unknown):{signed:SignedRoutes;connection?:ProofConn
  const connection=parseProofConnection(value.connection);
  return {signed:Object.freeze({payload:value.payload,signature:value.signature}),...(connection?{connection}:{})};
 }
-export async function probeRoute(origin:string,pin:ServerPin|undefined,options:{fetcher?:typeof fetch;crypto?:RouteCrypto;signal?:AbortSignal;now?:()=>number;
+export async function probeRoute(origin:string,pin:ServerPin|undefined,options:{fetcher?:typeof fetch;crypto?:RouteCrypto;signal?:AbortSignal;now?:()=>number;timeoutMs?:number;
  /** A trusted native bridge reads its actual TLS observation keyed by this exact proof
   * Response. Not an HTTP header. Absence cannot establish Bonjour-based home trust. */
  observedTLSLeaf?:(response:Response)=>string|undefined;
 }={}):Promise<RouteProof> {
  const baseUrl=routeOrigin(origin),crypto=options.crypto??webRouteCrypto,nonce=routeBase64(crypto.random(32));
- const controller=new AbortController(),cancel=()=>controller.abort();options.signal?.addEventListener('abort',cancel,{once:true});const timer=setTimeout(cancel,3000);
+ const controller=new AbortController(),cancel=()=>controller.abort();let timedOut=false;
+ options.signal?.addEventListener('abort',cancel,{once:true});
+ const timer=setTimeout(()=>{timedOut=true;cancel();},options.timeoutMs??3000);
  try{
   if(options.signal?.aborted)cancel();if(controller.signal.aborted)throw new RouteError('cancelled','Connection check cancelled.');
   const fetcher=options.fetcher??globalThis.fetch;
@@ -295,5 +297,8 @@ export async function probeRoute(origin:string,pin:ServerPin|undefined,options:{
    ?Object.freeze({...actual,...(fingerprints?{tlsCertificateFingerprints:fingerprints}:{}),...(connection?{connection}:{})})
    :actual;
   proofObservations.set(proof,Object.freeze({origin:baseUrl,receivedAt,...(tlsLeaf===undefined?{}:{tlsLeaf}),...(connection?{connection}:{})}));return proof;
+ }catch(error){
+  if(timedOut&&!options.signal?.aborted)throw new RouteError('route_unavailable','The server did not answer in time.');
+  throw error;
  }finally{clearTimeout(timer);options.signal?.removeEventListener('abort',cancel);controller.abort();}
 }

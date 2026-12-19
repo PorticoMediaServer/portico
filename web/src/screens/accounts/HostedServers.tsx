@@ -230,8 +230,13 @@ function Chooser({who, flow, saved}: {who: Account; flow: ServicesDirectoryFlow<
   const transient = state.status === 'waiting' || state.status === 'unreachable';
   if (target && state.showTarget && (state.phase === 'opening' || state.status)) {
     const lastSeen = target.presence.lastSeenAt ? defaultI18n.date(target.presence.lastSeenAt) : undefined;
-    return <ServicesDirectoryStatus header={header} phase={connecting && transient || state.phase === 'opening' ? 'opening' : state.status!}
-      server={target.name} lastSeen={lastSeen} owner={target.ownedByMe} seconds={state.seconds} fallback={fallbackFor(state, target, saved, address => location.assign(address))}
+    // Never mask a failed or timed-out attempt behind "Opening…": surface unreachable/waiting
+    // immediately with Retry, Back, and the browser local-network-access hint.
+    const phase = state.phase === 'opening' ? 'opening' : state.status!;
+    return <ServicesDirectoryStatus header={header} phase={phase}
+      server={target.name} lastSeen={lastSeen} owner={target.ownedByMe} seconds={state.seconds}
+      localAccessHint={phase === 'waiting' || phase === 'unreachable'}
+      fallback={fallbackFor(state, target, saved, address => location.assign(address))}
       error={<Notice notice={directoryNotice(state, 'frame', target.name)} />}
       onCheck={() => {void flow.open(target, flow.getSnapshot());}} onChoose={() => flow.cancelOpening(flow.getSnapshot())} />;
   }
