@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import {Platform, StyleSheet} from 'react-native';
+import {StyleSheet} from 'react-native';
 import MaskedView from '@react-native-masked-view/masked-view';
 import Svg, {Defs, LinearGradient, Mask, Rect, Stop} from 'react-native-svg';
 
@@ -28,41 +28,12 @@ export function ArtworkAlphaMask({leftOpaqueAt, bottomOpaqueAt, width, height, c
   const leftStops = leftOpaqueAt > 0 ? easedAlphaStops(leftOpaqueAt) : undefined;
   const bottomStops = bottomOpaqueAt > 0 ? easedAlphaStops(bottomOpaqueAt) : undefined;
   const svgKey = !explicitSize && measured ? `${Math.round(measured.width)}x${Math.round(measured.height)}` : undefined;
-  const onLayout = explicitSize ? undefined : (event: {nativeEvent: {layout: {width: number; height: number}}}) => {
-    const {width: nextWidth, height: nextHeight} = event.nativeEvent.layout;
-    if (nextWidth <= 0 || nextHeight <= 0) return;
-    setMeasured(current => current && Math.round(current.width) === Math.round(nextWidth) && Math.round(current.height) === Math.round(nextHeight) ? current : {width: nextWidth, height: nextHeight});
-  };
-  // @amazon-devices/react-native-svg on Kepler/Vega ignores SVG <Mask maskType="alpha">, so
-  // intersecting left + bottom gradients inside one SVG dropped the left alpha fade completely.
-  // Nesting two single-gradient MaskedViews avoids <Mask> while giving identical C2 alpha dissolve.
-  if ((Platform?.OS as string | undefined) === 'kepler' && leftStops && bottomStops) {
-    return <MaskedView style={StyleSheet.absoluteFillObject} onLayout={onLayout}
-      maskElement={
-        <Svg key={svgKey} accessible={false} pointerEvents="none" width={size?.width ?? '100%'} height={size?.height ?? '100%'} viewBox="0 0 1000 1000" preserveAspectRatio="none">
-          <Defs>
-            <LinearGradient id="alpha-left" x1="0%" y1="0%" x2="100%" y2="0%">
-              {leftStops.map(stop => <Stop key={stop.offset} offset={stop.offset} stopColor="#fff" stopOpacity={stop.opacity}/>)}
-            </LinearGradient>
-          </Defs>
-          <Rect width="1000" height="1000" fill="url(#alpha-left)"/>
-        </Svg>
-      }>
-      <MaskedView style={StyleSheet.absoluteFillObject}
-        maskElement={
-          <Svg key={svgKey} accessible={false} pointerEvents="none" width={size?.width ?? '100%'} height={size?.height ?? '100%'} viewBox="0 0 1000 1000" preserveAspectRatio="none">
-            <Defs>
-              <LinearGradient id="alpha-bottom" x1="0%" y1="100%" x2="0%" y2="0%">
-                {bottomStops.map(stop => <Stop key={stop.offset} offset={stop.offset} stopColor="#fff" stopOpacity={stop.opacity}/>)}
-              </LinearGradient>
-            </Defs>
-            <Rect width="1000" height="1000" fill="url(#alpha-bottom)"/>
-          </Svg>
-        }>{children}</MaskedView>
-    </MaskedView>;
-  }
   return <MaskedView style={StyleSheet.absoluteFillObject} androidRenderingMode="hardware"
-    onLayout={onLayout}
+    onLayout={explicitSize ? undefined : event => {
+      const {width: nextWidth, height: nextHeight} = event.nativeEvent.layout;
+      if (nextWidth <= 0 || nextHeight <= 0) return;
+      setMeasured(current => current && Math.round(current.width) === Math.round(nextWidth) && Math.round(current.height) === Math.round(nextHeight) ? current : {width: nextWidth, height: nextHeight});
+    }}
     maskElement={
       <Svg key={svgKey} accessible={false} pointerEvents="none" width={size?.width ?? '100%'} height={size?.height ?? '100%'} viewBox="0 0 1000 1000" preserveAspectRatio="none">
         <Defs>
