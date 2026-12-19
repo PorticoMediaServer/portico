@@ -1,5 +1,5 @@
 import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {Animated, StyleSheet, View} from 'react-native';
+import {Animated, Platform, StyleSheet, View} from 'react-native';
 import Reanimated from 'react-native-reanimated';
 import Svg, {Defs, LinearGradient, Mask, RadialGradient, Rect, Stop} from 'react-native-svg';
 import {useTheme} from '../theme';
@@ -100,15 +100,15 @@ function ArtScrims({phone, side, bottom = true, bottomAt = 0.42, top = false, ph
   const [measured, setMeasured] = useState<Readonly<{width: number; height: number}>>();
   const size = explicitSize ?? measured;
   const tvFadeStops = tvSide && tvSideBottomFade > 0 ? easedFadeStops(tvSideBottomFade) : undefined;
-  return <View pointerEvents="none" style={StyleSheet.absoluteFillObject} onLayout={explicitSize ? undefined : event => {const {width: w, height: h} = event.nativeEvent.layout; if (w > 0 && h > 0) setMeasured(prev => prev?.width === w && prev.height === h ? prev : {width: w, height: h});}}>
-    <Svg accessible={false} pointerEvents="none" width={size?.width ?? '100%'} height={size?.height ?? '100%'} viewBox="0 0 1000 1000" preserveAspectRatio="none">
+  const keplerTvSideFade = tvSide && tvSideBottomFade > 0 && (Platform?.OS as string | undefined) === 'kepler';
+  const svgNode = <Svg accessible={false} pointerEvents="none" width={size?.width ?? '100%'} height={size?.height ?? '100%'} viewBox="0 0 1000 1000" preserveAspectRatio="none">
     <Defs>
       {bottom ? <LinearGradient id="art-bottom" x1="0" y1="100%" x2="0" y2="0"><Stop offset="0" stopColor={colors.ink}/><Stop offset={bottomAt} stopColor={colors.ink} stopOpacity={0}/></LinearGradient> : null}
       {side ? <LinearGradient id="art-side"><Stop offset="0" stopColor={colors.ink}/><Stop offset={phone ? 0.48 : 0.38} stopColor={colors.ink} stopOpacity={0}/></LinearGradient> : null}
       {top ? <LinearGradient id="art-top" x1="0" y1="0" x2="0" y2="100%"><Stop offset="0" stopColor={colors.ink} stopOpacity={0.4}/><Stop offset="0.35" stopColor={colors.ink} stopOpacity={0}/></LinearGradient> : null}
       {phoneOverlay ? <LinearGradient id="phone-overlay" x1="0" y1="0" x2="0" y2="100%">{spec.hero.scrim.phoneOverlay.map(stop => <Stop key={stop.at} offset={stop.at} stopColor={colors.ink} stopOpacity={stop.alpha}/>)}</LinearGradient> : null}
       {tvSide ? <LinearGradient id="art-tv-side" x1="0%" y1="0%" x2="100%" y2="0%">{spec.hero.scrim.tvLeft.map(stop => <Stop key={stop.at} offset={stop.at} stopColor={colors.ink} stopOpacity={stop.alpha}/>)}</LinearGradient> : null}
-      {tvFadeStops ? <>
+      {tvFadeStops && !keplerTvSideFade ? <>
         <LinearGradient id="art-tv-side-bottom" x1="0%" y1="100%" x2="0%" y2="0%">
           {tvFadeStops.map(stop => <Stop key={stop.offset} offset={stop.offset} stopColor="#fff" stopOpacity={stop.opacity}/>)}
         </LinearGradient>
@@ -121,8 +121,11 @@ function ArtScrims({phone, side, bottom = true, bottomAt = 0.42, top = false, ph
     {side ? <Rect width="1000" height="1000" fill="url(#art-side)"/> : null}
     {top ? <Rect width="1000" height="1000" fill="url(#art-top)"/> : null}
     {phoneOverlay ? <Rect width="1000" height="1000" fill="url(#phone-overlay)"/> : null}
-    {tvSide ? <Rect width="1000" height="1000" fill="url(#art-tv-side)" mask={tvFadeStops ? 'url(#art-tv-side-mask)' : undefined}/> : null}
-  </Svg></View>;
+    {tvSide ? <Rect width="1000" height="1000" fill="url(#art-tv-side)" mask={tvFadeStops && !keplerTvSideFade ? 'url(#art-tv-side-mask)' : undefined}/> : null}
+  </Svg>;
+  return <View pointerEvents="none" style={StyleSheet.absoluteFillObject} onLayout={explicitSize ? undefined : event => {const {width: w, height: h} = event.nativeEvent.layout; if (w > 0 && h > 0) setMeasured(prev => prev?.width === w && prev.height === h ? prev : {width: w, height: h});}}>
+    {keplerTvSideFade ? <ArtworkAlphaMask leftOpaqueAt={0} bottomOpaqueAt={tvSideBottomFade} width={size?.width} height={size?.height}>{svgNode}</ArtworkAlphaMask> : svgNode}
+  </View>;
 }
 
 /** An ink overlay drawn from a token's stops, top to bottom, using a native linear-gradient (zero SVG or layout re-measure). */
