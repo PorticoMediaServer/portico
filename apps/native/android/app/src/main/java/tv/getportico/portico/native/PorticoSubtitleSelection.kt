@@ -358,6 +358,39 @@ internal class PorticoSubtitleSelection(
     private val VTT_TIMING = Regex("^\\s*(?:(\\d{1,3}):)?(\\d{2}):(\\d{2})[.,](\\d{3})\\s+-->\\s+(?:(\\d{1,3}):)?(\\d{2}):(\\d{2})[.,](\\d{3})(.*)$")
     private val VTT_TAG = Regex("<[^>]{0,64}>")
     private val VTT_LINE = Regex("\\bline:(-?\\d{1,3})(%?)")
+    private val VTT_ENTITY = Regex("&(?:#([0-9]{1,7})|#[xX]([0-9a-fA-F]{1,6})|(lt|gt|amp|quot|apos|nbsp|lrm|rlm));")
+
+    /** Decode WebVTT and HTML character references in a single pass so `&amp;#39;` is never double-decoded. */
+    internal fun decodeWebVttEntities(text: String): String {
+      if (!text.contains('&')) return text
+      return VTT_ENTITY.replace(text) { match ->
+        val decimal = match.groupValues[1]
+        val hex = match.groupValues[2]
+        val named = match.groupValues[3]
+        when {
+          decimal.isNotEmpty() -> decodeCodePoint(decimal.toIntOrNull(10), match.value)
+          hex.isNotEmpty() -> decodeCodePoint(hex.toIntOrNull(16), match.value)
+          else -> when (named) {
+            "lt" -> "<"
+            "gt" -> ">"
+            "amp" -> "&"
+            "quot" -> "\""
+            "apos" -> "'"
+            "nbsp" -> " "
+            "lrm" -> ""
+            "rlm" -> ""
+            else -> match.value
+          }
+        }
+      }
+    }
+
+    private fun decodeCodePoint(codePoint: Int?, fallback: String): String {
+      if (codePoint == null || codePoint > 0x10FFFF || codePoint in 0xD800..0xDFFF) return fallback
+      if (codePoint < 0x20 && codePoint != 0x09 && codePoint != 0x0A) return fallback
+      if (codePoint == 0x7F) return fallback
+      return String(Character.toChars(codePoint))
+    }
 
     /** The cues of a WebVTT file, in order. Bounded like the server's cue document. */
     internal fun parseWebVtt(text: String): List<Cue> {
@@ -380,7 +413,7 @@ internal class PorticoSubtitleSelection(
         while (i < lines.size && lines[i].isNotEmpty()) { body.add(lines[i]); i++ }
         val raw = body.joinToString("\n")
         val italic = raw.contains("<i>") || raw.contains("<i.")
-        val plain = VTT_TAG.replace(raw, "").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ").replace("&lrm;", "").replace("&rlm;", "").replace("&amp;", "&").trim()
+        val plain = decodeWebVttEntities(VTT_TAG.replace(raw, "")).trim()
         if (end <= start || end > DAY_US || !plainText(plain)) continue
         textBytes += plain.toByteArray(Charsets.UTF_8).size
         if (textBytes > 4_194_304) break

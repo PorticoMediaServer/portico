@@ -36,3 +36,20 @@ func TestTolerantTextDocumentReportsSkippedCues(t *testing.T) {
 		t.Fatal(doc, e)
 	}
 }
+
+func TestManifestWebVTTPreservesApostrophesAndQuotesWhileEscapingMarkup(t *testing.T) {
+	raw, _ := json.Marshal(Document{Version: 1, TimeDomain: "source", Cues: []TextCue{
+		{StartUS: "1000000", EndUS: "3000000", Text: `Nous t'attendions. "C'est bon" & <ok>`},
+	}})
+	v, e := ManifestWebVTT(bytes.NewReader(raw), 0, -1)
+	if e != nil {
+		t.Fatal(e)
+	}
+	out := string(v)
+	if strings.Contains(out, "&#39;") || strings.Contains(out, "&#34;") {
+		t.Fatalf("WebVTT must not emit numeric HTML entities for quotes/apostrophes: %s", out)
+	}
+	if !strings.Contains(out, `Nous t'attendions. "C'est bon" &amp; &lt;ok&gt;`) {
+		t.Fatalf("unexpected WebVTT cue output: %s", out)
+	}
+}

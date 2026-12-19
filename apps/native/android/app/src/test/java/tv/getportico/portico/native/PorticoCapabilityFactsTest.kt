@@ -199,4 +199,17 @@ class PorticoCapabilityFactsTest {
     assertFalse(PorticoVideoCodecs.isBrokenHardwareDecoder("c2.amlogic.mpeg2.decoder", "video/avc"))
     assertFalse(PorticoVideoCodecs.isBrokenHardwareDecoder(null, "video/mpeg2"))
   }
+
+  @Test
+  fun amlogicHevcDecodersAreExcludedOnlyForMpvWhileExoPlayerKeepsThem() {
+    assertFalse(PorticoVideoCodecs.isBrokenHardwareDecoder("c2.amlogic.hevc.decoder", "video/hevc"))
+    assertTrue(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("c2.amlogic.hevc.decoder", "video/hevc"))
+    assertTrue(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("C2.AMLOGIC.HEVC.DECODER", "VIDEO/HEVC"))
+    assertTrue(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("OMX.amlogic.hevc.decoder.awesome", "video/hevc"))
+    assertTrue(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("c2.amlogic.mpeg2.decoder", "video/mpeg2"))
+    assertFalse(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("c2.android.hevc.decoder", "video/hevc"))
+    assertFalse(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("c2.qti.hevc.decoder", "video/hevc"))
+    assertFalse(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("c2.amlogic.avc.decoder", "video/avc"))
+    assertFalse(PorticoVideoCodecs.isBrokenMpvHardwareDecoder("c2.amlogic.hevc.decoder", "video/avc"))
+  }
 }

@@ -1734,11 +1734,13 @@ internal class PorticoMpvController(private val context: Context) {
 
   /** HDR10/HLG rendered by mpv's `gpu-next` with `target-colorspace-hint=yes` so subtitles do not downgrade HDR to SDR. */
   private fun wantsHdrOverlayOutput(): Boolean {
-    if (!HDR_DIRECT_OUTPUT || !fileRequested || !restarted) return false
+    if (!HDR_DIRECT_OUTPUT || directRefused || !fileRequested || !restarted) return false
     val range = sourceRange()
     if (range != "hdr10" && range != "hlg") return false
     val shown = PorticoMpvDevice.displayHdr(context)
-    return shown.contains(range)
+    if (!shown.contains(range)) return false
+    val codec = selectedVideo()?.get("codec") as? String ?: return false
+    return PorticoMpvDevice.hardwareDecoders[codec]?.tenBit == true
   }
 
   /**
@@ -1771,7 +1773,7 @@ internal class PorticoMpvController(private val context: Context) {
    */
   private fun pictureLost() {
     if (snapshot.vid != "no" || !restarted || !PorticoMpvSupport.hasVideo(tracks)) return
-    if (directOutput) {
+    if (directOutput || drawnOutput == "gpu-next") {
       directRefused = true
       updateOutput()
       core?.set("vid", "auto")

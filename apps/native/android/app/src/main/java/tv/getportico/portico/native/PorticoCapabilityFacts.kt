@@ -22,6 +22,24 @@ internal object PorticoVideoCodecs {
     if (mime != null && mime != "video/mpeg2") return false
     return name.startsWith("c2.amlogic.mpeg2") || name.startsWith("omx.amlogic.mpeg2")
   }
+
+  /**
+   * Hardware decoders that stall or enter a `MediaCodec::reclaim` surface loop when driven by
+   * mpv's synchronous NDK AMediaCodec path, even though Media3/ExoPlayer's async adapter decodes
+   * them cleanly.
+   *
+   * On Amlogic S805X2 / onn Google TV sticks (Android 14), mpv's `c2.amlogic.hevc.decoder`
+   * surface integration repeatedly tears down and reclaims the decoder on 10-bit HDR10 MKVs.
+   * Excluding Amlogic HEVC from mpv's hardware decoder inventory keeps ExoPlayer's working HEVC
+   * hardware path intact while preventing mpv from entering the Amlogic HEVC surface reclaim loop.
+   */
+  fun isBrokenMpvHardwareDecoder(codecName: String?, mimeType: String?): Boolean {
+    if (isBrokenHardwareDecoder(codecName, mimeType)) return true
+    val name = codecName?.lowercase(Locale.ROOT) ?: return false
+    val mime = mimeType?.lowercase(Locale.ROOT)
+    if (mime != null && mime != "video/hevc") return false
+    return name.startsWith("c2.amlogic.hevc") || name.startsWith("omx.amlogic.hevc")
+  }
 }
 
 /** Keep every published video limit and profile on the decoder that reported it. */

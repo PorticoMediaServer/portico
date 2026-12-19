@@ -457,9 +457,10 @@ export class V1QueuePlayer implements QueueController {
     const chosen: PlaybackChoices = {...choices, ...(track ? {audioTrackId: track} : {}),
       ...(choices?.discTitle === undefined ? {} : {discTitle: parseDiscTitleRef(choices.discTitle)})};
     // Replay, a retry on another route: the title is the queue's current entry, which starts again
-    // in place. The rest of the queue is untouched.
-    const current = this.currentEntry();
-    if (current && current.itemId === itemId && this.session?.itemId === itemId && !this.nativeOwns()) return this.restartCurrent(startSeconds, chosen, context?.state ?? 'playing', false, context);
+    // in place. Only reuse the active queue slot while playback still owns that live session;
+    // a failed or idle session starts a clean fresh queue instead of carrying stale state.
+    const current = this.currentEntry(), playback = this.playback.getSnapshot();
+    if (current && current.itemId === itemId && this.session?.itemId === itemId && playback.session?.id === this.session.id && !['idle', 'error'].includes(playback.phase) && !this.nativeOwns()) return this.restartCurrent(startSeconds, chosen, context?.state ?? 'playing', false, context);
     const from = context?.from;
     if (!from) return this.play(segments([itemId], false), itemId, {startSeconds, ...context}, chosen).then(() => {});
     // A music container starts with the viewer's music defaults, as its own Play does; the
@@ -620,8 +621,9 @@ export class V1QueuePlayer implements QueueController {
     this.publish({phase: 'preparing', error: null, completion: null});
     try {
       if (!keepIntent && (!await this.playback.prepareQueueIntent(intent) || !current())) return;
-      await this.startEntry(header.id, header.current.entryId, intent, startSeconds, generation, choices, state, context?.signal, context ? current : undefined);
-      if (context?.propagateError && current() && this.playback.getSnapshot().phase === 'error') throw new ContractError('queue playback adoption');
+      const adopted = await this.startEntry(header.id, header.current.entryId, intent, startSeconds, generation, choices, state, context?.signal, context ? current : undefined);
+      const adoptedSession = !!this.session && (this.playback.getSnapshot().session?.id === this.session.id || this.nativeOwns());
+      if (context?.propagateError && current() && (!adopted || !adoptedSession)) throw new ContractError('queue playback adoption');
       if (current()) this.publish({phase: 'ready'});
     } catch (e) {
       if (!current()) {if (context?.propagateError) throw new DOMException('Playback start retired', 'AbortError'); return;}
@@ -820,9 +822,11 @@ export class V1QueuePlayer implements QueueController {
         if (!current()) return;
         this.accept(header);
       }
-      if (header.current) await this.startEntry(header.id, header.current.entryId, intent, at, generation, choices, state, options.signal, current);
+      const adopted = header.current ? await this.startEntry(header.id, header.current.entryId, intent, at, generation, choices, state, options.signal, current) : false;
       if (!current()) return;
-      if (options.propagateError && (!this.session || this.session.queue?.queueId !== header.id || this.playback.getSnapshot().phase === 'error')) throw new ContractError('queue playback adoption');
+      const adoptedSession = !!this.session && this.session.queue?.queueId === header.id
+        && (this.playback.getSnapshot().session?.id === this.session.id || this.nativeOwns());
+      if (options.propagateError && (!adopted || !adoptedSession)) throw new ContractError('queue playback adoption');
       this.publish({phase: 'ready'});
       return current() ? this.header : undefined;
     } catch (e) {
@@ -856,7 +860,7 @@ export class V1QueuePlayer implements QueueController {
         this.publish({});
       }
     }
-    if (!current()) { this.api.forget(r.session.id); this.abandon(r.session); return; }
+    if (!current()) { this.api.forget(r.session.id); this.abandon(r.session); return false; }
     if (isCurrent && (r.session.queue?.queueId !== queueId || r.session.queue.entryId !== entryId || !entry?.available || r.session.itemId !== entry.itemId)) {
       this.api.forget(r.session.id); this.abandon(r.session); throw new ContractError('queue playback session');
     }
@@ -878,7 +882,7 @@ export class V1QueuePlayer implements QueueController {
     }
     if(automatic)this.listening.acceptAutomaticTransition(r.session);
     // The presentation's timeline is the whole title: the engine starts at the chosen position.
-    await this.adoptPlayback(r.session, startSeconds === undefined ? r.playback : {...r.playback, resumeSeconds: startSeconds}, intent, current);
+    return await this.adoptPlayback(r.session, startSeconds === undefined ? r.playback : {...r.playback, resumeSeconds: startSeconds}, intent, current);
   }
 
   /** Adopts a session a queue request started (create with startPlayback, or advance). */
@@ -895,8 +899,8 @@ export class V1QueuePlayer implements QueueController {
     await this.adoptPlayback(session, this.api.adopt(session, duration), intent, current);
   }
 
-  private async adoptPlayback(session: Session, playback: PlaybackSession, intent: number, isCurrent?: () => boolean, retireOnFailure = true) {
-    if (isCurrent?.() === false) {if (retireOnFailure) {this.api.forget(session.id); this.abandon(session);} return;}
+  private async adoptPlayback(session: Session, playback: PlaybackSession, intent: number, isCurrent?: () => boolean, retireOnFailure = true): Promise<boolean> {
+    if (isCurrent?.() === false) {if (retireOnFailure) {this.api.forget(session.id); this.abandon(session);} return false;}
     const previous = this.session;
     this.session = session;
     this.sessionStartedAt = Date.now();
@@ -905,34 +909,36 @@ export class V1QueuePlayer implements QueueController {
     this.endedId = undefined;
     this.nativeSession = undefined;
     if (this.header) this.accept(this.header);
-    if (isCurrent?.() === false) {if (retireOnFailure) {this.api.forget(session.id); this.abandon(session);} return;}
+    if (isCurrent?.() === false) {if (retireOnFailure) {this.api.forget(session.id); this.abandon(session);} return false;}
     const itemKind = this.window.find(e => e.entryId === session.queue?.entryId)?.kind ?? '';
-    if (this.native && session.kind === 'audio' && this.nativeFor(itemKind)) { await this.adoptNative(session, playback, intent); return; }
+    if (this.native && session.kind === 'audio' && this.nativeFor(itemKind)) return await this.adoptNative(session, playback, intent);
     if (!await this.playback.adoptQueueSession(session.itemId ?? '', playback, intent)) {
       // The viewer did something else while this session was being made. Unless that already put
       // another session here, this one has no player: it ends now instead of holding a stream.
       if (retireOnFailure && this.session?.id === session.id && this.playback.getSnapshot().session?.id !== session.id) { this.api.forget(session.id); this.abandon(session); }
+      return false;
     }
+    return true;
   }
 
   // ── Native listening (plan §9.3 C3) ─────────────────────────────────
 
   /** Hands an audio session to the native owner, with the timeline `seq` reached so far. */
-  private async adoptNative(session: Session, playback: PlaybackSession, intent: number) {
+  private async adoptNative(session: Session, playback: PlaybackSession, intent: number): Promise<boolean> {
     const native = this.native!, epoch = ++this.nativeEpoch, header = this.header;
     const durationSeconds = playback.duration;
     // INT T4: another playback began while this session's request was in flight. Nobody will own
     // it (the handover would be refused), so it ends now rather than lapsing with its lease.
     if (this.playback.getSnapshot().intentId !== intent) {
       await this.api.stopPlayback(session.id).catch(() => {});
-      return;
+      return false;
     }
     // From here on the owner reports this session; JS never does. It claims with the epoch JS held.
     const observerEpoch = this.api.handOverObserver(session.id);
     this.api.forget(session.id);
     this.nativeSession = session.id;
     try {
-      await this.playback.adoptNativeQueueSession(session.itemId ?? '', intent, native, () => native.adopt({
+      return await this.playback.adoptNativeQueueSession(session.itemId ?? '', intent, native, () => native.adopt({
         session, playbackRun:this.playback.getSnapshot().playbackRun, queueId: header?.id ?? null, queueRevision: header?.revision ?? null, durationSeconds, lastSeq: 0, ...(observerEpoch ? {observerEpoch} : {}),
         leaseMs: Math.max(0, 120_000 - (Date.now() - this.sessionStartedAt)), transitions: this.transitions,
         intent: session.state === 'paused' ? 'paused' : 'playing',
@@ -940,10 +946,10 @@ export class V1QueuePlayer implements QueueController {
     } catch {
       // The native owner refused the handover: the session isn't left without an owner (its lease
       // would run on with nobody reporting). JS plays it, as without a native owner.
-      if (this.disposed || epoch !== this.nativeEpoch) return;
+      if (this.disposed || epoch !== this.nativeEpoch) return false;
       this.nativeSession = undefined;
       ++this.nativeEpoch;
-      await this.playback.adoptQueueSession(session.itemId ?? '', this.api.adopt(session, durationSeconds), this.playback.beginQueueIntent(session.itemId));
+      return await this.playback.adoptQueueSession(session.itemId ?? '', this.api.adopt(session, durationSeconds), this.playback.beginQueueIntent(session.itemId));
     }
   }
 

@@ -404,6 +404,32 @@ export function useTVLibrary(props: LibraryProps) {
   // Between two catalogues (Artists to Albums) the page is drawn twice, loading then the grid, so the ask lasts until the
   // tab has focus on the loaded page.
   const tabChosen = useRef<number | undefined>(undefined), [refocusTab, setRefocusTab] = useState<string>();
+  // When returning via Back from a pushed detail route onto an already-mounted Library page,
+  // Android TV uncovers baseLayer synchronously before layer-stack's rAF restores focus to the
+  // opener card. Guard against Frame-0 native focus recovery dropping onto the first tab ("Discover")
+  // and wiping the active tab, filter, and scroll position before focus restoration completes.
+  const wasVisible = useRef(active.visible);
+  const restoreTabGuard = useRef(false);
+  const restoreGuardTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const clearRestoreGuard = useCallback(() => {
+    restoreTabGuard.current = false;
+    if (restoreGuardTimer.current !== undefined) {clearTimeout(restoreGuardTimer.current); restoreGuardTimer.current = undefined;}
+  }, []);
+  if (!wasVisible.current && active.visible && active.intent === 'restore') restoreTabGuard.current = true;
+  wasVisible.current = active.visible;
+  useEffect(() => {
+    if (!active.visible || active.intent !== 'restore') {clearRestoreGuard(); return;}
+    restoreTabGuard.current = true;
+    if (restoreGuardTimer.current !== undefined) clearTimeout(restoreGuardTimer.current);
+    restoreGuardTimer.current = setTimeout(() => {restoreGuardTimer.current = undefined; restoreTabGuard.current = false;}, 400);
+    (restoreGuardTimer.current as {unref?: () => void} | undefined)?.unref?.();
+    const off = registry.subscribe(() => {
+      const focused = registry.capture();
+      if (!focused) return;
+      if (focused.regionId !== tabsId || focused.childId === state.tab.id) clearRestoreGuard();
+    });
+    return () => {off(); clearRestoreGuard();};
+  }, [active.visible, active.intent, active.revision, clearRestoreGuard, registry, state.tab.id, tabsId]);
   const settled = state.phase !== 'loading' && state.phase !== 'idle';
   const discoverRows = state.tab.shows === 'rows';
   const musicDiscover = state.library.kind === 'music' && state.tab.id === 'discover';
@@ -535,11 +561,16 @@ export function useTVLibrary(props: LibraryProps) {
     onContentHeight: (height: number) => {contentHeightRef.current = height;},
   } : undefined, [hasDiscoverMedia, vertical.onScroll, vertical.scrollRef, vertical.scrollStyle, vertical.stop]);
   return {...view, failure, emptyState, gridId, toolbarId, tabsId, stateId, tabChosen: tabChosen.current === active.revision,
-    tabs: {...view.tabs, region: {id: tabsId, enabled: active.visible, edges: {left: ids.rail,
+    tabs: {...view.tabs, region: {id: tabsId, entry: state.tab.id, enabled: active.visible, edges: {left: ids.rail,
       down: firstAction ? stateId : state.collection ? toolbarId : regions[0]}},
       itemProps: (item: {value: string}) => ({focusId: item.value, preferredFocus: refocusTab === item.value, onFocus: () => {
-        if (state.tab.id !== item.value) {tabChosen.current = active.revision; setRefocusTab(item.value); view.tabs.onValueChange(item.value);}
-        else if (refocusTab && settled) setRefocusTab(undefined);
+        if (state.tab.id !== item.value) {
+          if (restoreTabGuard.current) return;
+          tabChosen.current = active.revision; setRefocusTab(item.value); view.tabs.onValueChange(item.value);
+        } else {
+          clearRestoreGuard();
+          if (refocusTab && settled) setRefocusTab(undefined);
+        }
       }})},
     shelves: rows.map((row, index) => ({...row, focus: {id: rowId(index), enabled: active.visible, edges: edges(rowId(index))},
       onLayout: onShelfLayout(row.id), onCardFocus: (entry: ContentEntry) => onShelfCardFocus(row.id, entry)})),
